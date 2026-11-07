@@ -49,12 +49,17 @@ impl Rule for FinalNewline {
         let last = tree.last_leaf(root);
         if self.insert_final_newline {
             if !tree.is_white_space(last) || tree.is_white_space_without_newline(last) {
-                emit_with_fix(ctx, root, len - 1, "File must end with a newline (\\n)", || vec![insert_at(len, "\n")]);
+                emit_with_fix(ctx, root, last_char_start(ctx.text()), "File must end with a newline (\\n)", || vec![insert_at(len, "\n")]);
             }
         } else if tree.is_white_space_with_newline(last) {
             emit_with_fix(ctx, root, tree.start(last), "Redundant newline (\\n) at the end of file", || vec![remove(tree, last)]);
         }
     }
+}
+
+/// `textLength - 1`: the start of the last character (UTF-16 based in ktlint).
+fn last_char_start(text: &str) -> u32 {
+    text.char_indices().next_back().map_or(0, |(i, _)| i as u32)
 }
 
 #[cfg(test)]
@@ -105,5 +110,15 @@ mod tests {
         let t = lint(ID, "fun name() {\n}\n").prop("insertFinalNewLine", false);
         t.assert_violations(&[(2, 2, "Redundant newline (\\n) at the end of file")]);
         t.assert_formatted("fun name() {\n}");
+    }
+}
+
+#[cfg(test)]
+mod non_ascii_tests {
+    use crate::rules::ktlint::test_support::lint;
+
+    #[test]
+    fn missing_newline_after_multibyte_char() {
+        lint("FinalNewline", "val x = \"é\"\n// 日本").assert_violations(&[(2, 5, "File must end with a newline (\\n)")]);
     }
 }

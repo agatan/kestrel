@@ -212,6 +212,7 @@ impl IndentConfig {
 /// made while visiting `node`: the finding's entity is `node`, its location is `offset`
 /// (`TextLocation(offset, offset + 1)`).
 pub fn emit(ctx: &mut FileContext<'_>, node: NodeId, offset: u32, message: impl Into<String>) {
+    let offset = floor_char_boundary(ctx.text(), offset);
     let end = char_end(ctx.text(), offset);
     ctx.report_range(node, offset, end, message);
 }
@@ -224,9 +225,20 @@ pub fn emit_with_fix(
     message: impl Into<String>,
     fix: impl FnOnce() -> Vec<Edit>,
 ) {
+    let offset = floor_char_boundary(ctx.text(), offset);
     let end = char_end(ctx.text(), offset);
     let edits = if ctx.autocorrect { fix() } else { Vec::new() };
     ctx.report_with_fix(node, offset, end, message, edits);
+}
+
+/// ktlint offsets are UTF-16 based; a port computing an offset inside a multi-byte character
+/// (e.g. `textLength - 1`) is mapped to the start of that character instead of panicking later.
+fn floor_char_boundary(text: &str, offset: u32) -> u32 {
+    let mut o = (offset as usize).min(text.len());
+    while !text.is_char_boundary(o) {
+        o -= 1;
+    }
+    o as u32
 }
 
 /// End of the character starting at `offset` (clamped to the text).
