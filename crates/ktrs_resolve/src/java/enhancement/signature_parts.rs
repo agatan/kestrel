@@ -126,14 +126,19 @@ impl<'a> SignatureParts<'a> {
         }
     }
 
-    /// `extractQualifiers` (of an overridden type component).
-    fn extract_qualifiers(&self, t: TypeId) -> JavaTypeQualifiers {
+    /// `extractQualifiers` (of an overridden type component); `for_warnings` is its
+    /// `enhancedForWarnings`, known for the top-level component of enhanced Java members.
+    fn extract_qualifiers(&self, t: TypeId, for_warnings: Option<TypeId>) -> JavaTypeQualifiers {
+        let nullability_for_errors = self.nullability_qualifier(t);
+        let nullability = nullability_for_errors.or_else(|| for_warnings.and_then(|w| self.nullability_qualifier(w)));
+        let mutability_for_errors = self.mutability_qualifier(t);
+        let mutability = mutability_for_errors.or_else(|| for_warnings.and_then(|w| self.mutability_qualifier(w)));
         JavaTypeQualifiers {
-            nullability: self.nullability_qualifier(t),
-            mutability: self.mutability_qualifier(t),
+            nullability,
+            mutability,
             definitely_not_null: self.ctx().is_definitely_not_null_type(t),
-            is_nullability_qualifier_for_warning: false,
-            is_mutability_qualifier_for_warning: false,
+            is_nullability_qualifier_for_warning: nullability != nullability_for_errors,
+            is_mutability_qualifier_for_warning: mutability != mutability_for_errors,
         }
     }
 
@@ -265,6 +270,7 @@ impl<'a> SignatureParts<'a> {
         &self,
         t: TypeId,
         overrides: &[TypeId],
+        overrides_for_warnings: &[Option<TypeId>],
         predefined: Option<&'p TypeEnhancementInfo>,
         ignore_declaration_nullability_annotations: bool,
     ) -> IndexedQualifiers<'p> {
@@ -288,7 +294,11 @@ impl<'a> SignatureParts<'a> {
                 let qualifiers = self.extract_qualifiers_from_annotations(entry, default);
                 let super_qualifiers: Vec<JavaTypeQualifiers> = indexed_from_supertypes
                     .iter()
-                    .filter_map(|s| s.get(index).and_then(|e| e.ty).map(|ty| self.extract_qualifiers(ty)))
+                    .enumerate()
+                    .filter_map(|(k, s)| {
+                        let w = if index == 0 { overrides_for_warnings.get(k).copied().flatten() } else { None };
+                        s.get(index).and_then(|e| e.ty).map(|ty| self.extract_qualifiers(ty, w))
+                    })
                     .collect();
                 qualifiers.compute_qualifiers_for_override(
                     &super_qualifiers,

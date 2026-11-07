@@ -59,14 +59,20 @@ pub fn class_default_qualifiers(sym: ClassSymbol) -> Option<JavaTypeQualifiersBy
             Some(outer) => class_default_qualifiers(outer),
             None => {
                 // Module annotations (`module-info`) are not loaded.
-                let package_info = ClassId::top_level(sym.class_id().package(), Name::new("package-info"));
-                match info.facade.model_class(package_info) {
-                    Some(p) => {
-                        let annotations = convert_annotations(info.facade, &p.annotations, false);
-                        resolver.extract_and_merge_default_qualifiers(None, &annotations, false)
-                    }
-                    None => None,
-                }
+                let package = sym.class_id().package();
+                let package_info = ClassId::top_level(package, Name::new("package-info"));
+                let java_annotations = match info.facade.model_class(package_info) {
+                    Some(p) => p.annotations.clone(),
+                    None => match info.facade.model().source_package_annotations(package) {
+                        Ok(a) => a,
+                        Err(e) => {
+                            info.facade.report(format!("package-info of {}: {e}", package.as_string()));
+                            Vec::new()
+                        }
+                    },
+                };
+                let annotations = convert_annotations(info.facade, &java_annotations, false);
+                resolver.extract_and_merge_default_qualifiers(None, &annotations, false)
             }
         };
         let annotations = class_annotations(sym, info);
@@ -111,13 +117,14 @@ fn parts<'a>(
 fn enhance_type(
     p: &SignatureParts<'_>,
     t: TypeId,
-    overridden: &[TypeId],
+    overridden: &[(TypeId, Option<TypeId>)],
     predefined: Option<&TypeEnhancementInfo>,
 ) -> (TypeId, Option<TypeId>) {
-    let qualifiers = p.compute_indexed_qualifiers(t, overridden, predefined, false);
+    let types: SmallVec<[TypeId; 2]> = overridden.iter().map(|(t, _)| *t).collect();
+    let warnings: SmallVec<[Option<TypeId>; 2]> = overridden.iter().map(|(_, w)| *w).collect();
+    let qualifiers = p.compute_indexed_qualifiers(t, &types, &warnings, predefined, false);
     let enhanced = enhance(p.env, t, &qualifiers, false).unwrap_or(t);
-    let for_warnings = enhance(p.env, t, &qualifiers, true).unwrap_or(t);
-    (enhanced, (for_warnings != enhanced).then_some(for_warnings))
+    (enhanced, super::type_enhancement::enhanced_type_for_warning(p.env, t, &qualifiers))
 }
 
 /// `enhanceTypeParameterBounds` for the own type parameters of a class: second round of
@@ -351,6 +358,26 @@ impl EnhancedSymbolsStorage {
     }
 }
 
+/// The warnings of the enhanced Java member an overridden member was copied from.
+fn overridden_warnings(member: CallableSymbol) -> Option<&'static EnhancementWarnings> {
+    enhanced_member_info(crate::member_scopes::unwrap_fake_overrides(member))?.warnings.as_ref()
+}
+
+/// The type enhanced for warnings of the `index`-th parameter position of an overridden member.
+fn overridden_parameter_warning(member: CallableSymbol, index: usize) -> Option<TypeId> {
+    let w = overridden_warnings(member)?;
+    let sig = member.data().signature.get()?;
+    let contexts = sig.context_parameters.len();
+    if index < contexts {
+        return None;
+    }
+    if sig.receiver.is_some() && index == contexts {
+        return w.receiver;
+    }
+    let shift = contexts + usize::from(sig.receiver.is_some());
+    w.value_parameters.get(index.checked_sub(shift)?).copied().flatten()
+}
+
 /// `TypeInSignature.ValueParameter(index).getTypeRef(member)` for an overridden member.
 fn overridden_parameter_type(member: CallableSymbol, index: usize) -> Option<TypeId> {
     let d = member.data();
@@ -533,7 +560,10 @@ fn enhance_member(
     let is_function = d.kind == CallableKind::Function;
     // Return type.
     let (new_return, return_warning) = if is_function {
-        let overridden_returns: Vec<TypeId> = overridden.iter().filter_map(|o| o.data().return_type.get().copied()).collect();
+        let overridden_returns: Vec<(TypeId, Option<TypeId>)> = overridden
+            .iter()
+            .filter_map(|o| Some((o.data().return_type.get().copied()?, overridden_warnings(*o).and_then(|w| w.return_type))))
+            .collect();
         let applicability = A::MethodReturnType;
         let p = parts(env, &resolver, annotations, true, false, applicability, default_qualifiers, false);
         enhance_type(&p, return_type, &overridden_returns, predefined.as_ref().and_then(|i| i.return_type_info.as_ref()))
@@ -560,7 +590,10 @@ fn enhance_member(
     for (index, vp) in sig.value_parameters.iter().enumerate() {
         let param_annotations = parameter_annotations(class_info, info.kind, index);
         let defaults = resolver.extract_and_merge_default_qualifiers(default_qualifiers, &param_annotations, false);
-        let overridden_types: Vec<TypeId> = overridden.iter().filter_map(|o| overridden_parameter_type(*o, index)).collect();
+        let overridden_types: Vec<(TypeId, Option<TypeId>)> = overridden
+            .iter()
+            .filter_map(|o| Some((overridden_parameter_type(*o, index)?, overridden_parameter_warning(*o, index))))
+            .collect();
         let p = parts(env, &resolver, &param_annotations, false, false, A::ValueParameter, defaults, vp.vararg_element.is_some());
         let predefined_param = predefined.as_ref().and_then(|i| i.parameters_info.get(index)).and_then(|p| p.as_ref());
         let _ = is_annotation_class;

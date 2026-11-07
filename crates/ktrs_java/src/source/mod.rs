@@ -378,6 +378,15 @@ fn span(s: SourceSpan) -> Option<SourceSpan> {
     Some(s)
 }
 
+/// Annotations of a `package-info.java` package declaration, resolved in the file's scope.
+pub(crate) fn package_annotations(
+    s: &JavaModelSession,
+    file: Arc<ParsedFile>,
+    annotations: &[crate::syntax::ast::AnnotationAst],
+) -> Result<Vec<JavaAnnotation>> {
+    types::annotations(s, &Scope::file_scope(file), annotations)
+}
+
 /// `JavaClassOverAst.annotations` alone.
 pub(crate) fn class_annotations(
     s: &JavaModelSession,

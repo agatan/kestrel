@@ -25,6 +25,28 @@ pub fn enhance(env: JavaAwareEnv<'_>, t: TypeId, qualifiers: &IndexedQualifiers<
     Enhancer { env, qualifiers, sizes, for_warnings }.enhance_cone(t, 0)
 }
 
+/// The type `EnhancedTypeForWarningAttribute` would hold for the top-level component of `t`
+/// (`enhancedTypeForWarningOrSelf` of the enhanced lower bound for flexible types), when
+/// warning-level qualifiers change it; `None` otherwise.
+pub fn enhanced_type_for_warning(env: JavaAwareEnv<'_>, t: TypeId, qualifiers: &IndexedQualifiers<'_>) -> Option<TypeId> {
+    let mut sizes = Vec::new();
+    compute_subtree_sizes(t, &mut sizes);
+    let strict = Enhancer { env, qualifiers, sizes: sizes.clone(), for_warnings: false };
+    let warn = Enhancer { env, qualifiers, sizes, for_warnings: true };
+    match t.kind() {
+        TypeKind::Flexible { lower, .. } => {
+            let s = strict.enhance_inflexible(*lower, TypeComponentPosition::FlexibleLower, 0, None, false).unwrap_or(*lower);
+            let w = warn.enhance_inflexible(*lower, TypeComponentPosition::FlexibleLower, 0, None, false).unwrap_or(*lower);
+            (s != w).then_some(w)
+        }
+        _ => {
+            let s = strict.enhance_cone(t, 0).unwrap_or(t);
+            let w = warn.enhance_cone(t, 0).unwrap_or(t);
+            (s != w).then_some(w)
+        }
+    }
+}
+
 /// `computeSubtreeSizes`: the size of each type component's subtree in a pre-order walk.
 fn compute_subtree_sizes(t: TypeId, result: &mut Vec<usize>) -> usize {
     let index = result.len();

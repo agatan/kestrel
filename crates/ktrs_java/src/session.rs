@@ -183,6 +183,25 @@ impl JavaModelSession {
         Ok(out)
     }
 
+    /// Annotations of a package declared in sources (`package-info.java`, `JavaPackage.annotations`
+    /// of java-direct), resolved in that file. Empty when the package has no `package-info.java`
+    /// source; class-file `package-info` classes are found by [`Self::find_class`].
+    pub fn source_package_annotations(&self, fq: FqName) -> Result<Vec<JavaAnnotation>> {
+        for i in 0..self.sources.len() {
+            let path = &self.sources[i].file.path;
+            if path.file_name().is_none_or(|n| n != "package-info.java") {
+                continue;
+            }
+            let parsed = self.parse(i as u32)?;
+            if parsed.package != fq {
+                continue;
+            }
+            let Some(package) = &parsed.unit.package else { continue };
+            return source::package_annotations(self, parsed.clone(), &package.annotations);
+        }
+        Ok(Vec::new())
+    }
+
     /// Parse errors of a source file (for diagnostics / robustness reporting).
     pub fn parsed_file(&self, file: SourceFileId) -> Result<Arc<ParsedFile>> {
         self.parse(file.0)
