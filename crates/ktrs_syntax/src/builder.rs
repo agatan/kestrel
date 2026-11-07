@@ -163,6 +163,8 @@ struct MarkerData {
     collapsed: bool,
     message: Option<u32>,
     lexeme: u32,
+    /// Root of a lazily reparsed element: it was built by a separate `PsiBuilder`.
+    lazy_root: bool,
 }
 
 pub struct Builder<'t> {
@@ -188,6 +190,8 @@ pub struct Builder<'t> {
 struct LazyFrame {
     end: usize,
     eof_limits: Vec<u32>,
+    /// Index in `prods` of the region's root marker start.
+    first_prod: usize,
 }
 
 const COMPLEX_TOKENS: TokenSet = TokenSet::new(&[SAFE_ACCESS, ERROR_SAFE_ACCESS, ELVIS, EXCLEXCL]);
@@ -475,7 +479,7 @@ impl<'t> Builder<'t> {
         debug_assert!(end <= self.end && self.cur <= end);
         self.kinds[self.cur..end].copy_from_slice(&self.orig_kinds[self.cur..end]);
         let eof_limits = std::mem::take(&mut self.eof_limits);
-        self.lazy_frames.push(LazyFrame { end: self.end, eof_limits });
+        self.lazy_frames.push(LazyFrame { end: self.end, eof_limits, first_prod: self.prods.len() });
         self.end = end;
         self.join_complex.push(true);
         self.newlines_enabled.push(true);
@@ -491,6 +495,9 @@ impl<'t> Builder<'t> {
             self.cur = self.end;
         }
         let frame = self.lazy_frames.pop().expect("unbalanced exit_lazy");
+        let root = self.prods[frame.first_prod];
+        debug_assert_eq!(root.kind, ProdKind::Start);
+        self.markers[root.id as usize].lazy_root = true;
         self.end = frame.end;
         self.eof_limits = frame.eof_limits;
         self.join_complex.pop();
@@ -525,6 +532,7 @@ impl<'t> Builder<'t> {
             collapsed: false,
             message: None,
             lexeme: self.cur as u32,
+            lazy_root: false,
         });
         self.prods.push(Prod { kind: ProdKind::Start, id, lexeme: self.cur as u32 });
         Marker(id)
@@ -579,6 +587,7 @@ impl<'t> Builder<'t> {
             collapsed: false,
             message: None,
             lexeme,
+            lazy_root: false,
         });
         self.prods.insert(idx, Prod { kind: ProdKind::Start, id, lexeme });
         Marker(id)
@@ -698,11 +707,19 @@ impl<'t> Builder<'t> {
         let mut lex = 0usize;
         let starts = &self.starts;
 
+        // `PsiBuilderImpl.insertLeaves` skips zero-length tokens (e.g. `DANGLING_NEWLINE`).
         let push_token = |nodes: &mut Vec<Node>, stack: &Vec<u32>, kind: SyntaxKind, a: u32, b: u32| {
+            if a == b {
+                return;
+            }
             let idx = nodes.len() as u32;
             nodes.push(Node { kind, start: a, end: b, parent: *stack.last().unwrap_or(&u32::MAX), subtree_end: idx + 1 });
         };
 
+        // `prepareLightTree` drops an error item at the same (balanced) lexeme as the previous one.
+        let mut last_error_index = usize::MAX;
+        // Saved `last_error_index` of enclosing builders while inside lazily reparsed elements.
+        let mut lazy_error_index_stack: Vec<(u32, usize)> = Vec::new();
         let mut i = 0usize;
         let prods = &self.prods;
         while i < prods.len() {
@@ -733,16 +750,25 @@ impl<'t> Builder<'t> {
                     if let Some(m) = md.message {
                         errors.push((idx, self.messages[m as usize].clone()));
                     }
+                    if md.lazy_root {
+                        lazy_error_index_stack.push((p.id, last_error_index));
+                        last_error_index = usize::MAX;
+                    }
                     stack.push(idx);
                 }
                 ProdKind::Done => {
+                    if lazy_error_index_stack.last().is_some_and(|&(id, _)| id == p.id) {
+                        last_error_index = lazy_error_index_stack.pop().unwrap().1;
+                    }
                     let idx = stack.pop().expect("unbalanced done");
                     let end = nodes.len() as u32;
                     let node = &mut nodes[idx as usize];
                     node.subtree_end = end;
                     node.end = starts[lex.min(n_lex)];
                 }
+                ProdKind::ErrorItem if target == last_error_index => {}
                 ProdKind::ErrorItem => {
+                    last_error_index = target;
                     let idx = nodes.len() as u32;
                     let a = starts[lex.min(n_lex)];
                     nodes.push(Node { kind: ERROR_ELEMENT, start: a, end: a, parent: *stack.last().unwrap_or(&u32::MAX), subtree_end: idx + 1 });
