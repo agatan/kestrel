@@ -1336,3 +1336,25 @@ fn dump_variable_initialized_in_try_block() {
     let expected = std::fs::read_to_string(kotlin_repo().join("compiler/testData/diagnostics/tests/cfg/variableInitializedInTryBlock.dot")).expect("Kotlin checkout with test data");
     assert_eq!(out.trim_end(), expected.trim_end());
 }
+
+/// Joins cost O(changes): a long function with many smart-cast variables and branches.
+#[test]
+fn long_function_scales() {
+    let mut t = T::new("fun f() {}");
+    let n = 2000;
+    let vars: Vec<CallableSymbol> = (0..n).map(|i| t.param(&format!("p{}", i), ns())).collect();
+    t.start();
+    let start = std::time::Instant::now();
+    for v in &vars {
+        let v = *v;
+        // if (v != null) { v } else { v = ... }-like branching: two-way joins over a growing flow.
+        t.if_(|t| t.eq_null(v, false), |t| assert_eq!(t.stable_types(v), vec![st().any]), Some(Box::new(|_: &mut T| {})));
+        t.if_(|t| t.eq_null(v, true), |t| t.return_(), None);
+    }
+    assert_eq!(t.stable_types(vars[0]), vec![st().any]);
+    assert_eq!(t.stable_types(vars[n - 1]), vec![st().any]);
+    let elapsed = start.elapsed();
+    // The function exit joins all `return` flows (quadratic upstream too); only the body is timed.
+    t.finish();
+    assert!(elapsed < std::time::Duration::from_secs(10), "took {:?}", elapsed);
+}

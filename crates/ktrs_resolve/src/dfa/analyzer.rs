@@ -1807,8 +1807,17 @@ impl DataFlowAnalyzer {
 
     /// `getTypeStatementsNotInheritedFrom`.
     fn get_type_statements_not_inherited_from(&self, flow: &Flow, parent: &Flow) -> TypeStatements {
+        // Upstream visits all of `parent.knownVariables`; statements can only differ for variables
+        // whose statement or alias differs between the two flows (shared subtrees are skipped).
+        let mut candidates: Vec<DataFlowVariable> = Vec::new();
+        parent.approved_type_statements.for_each_diff(&flow.approved_type_statements, &mut |v| candidates.push(v.clone()));
+        parent.direct_alias_map.for_each_diff(&flow.direct_alias_map, &mut |v| candidates.push(DataFlowVariable::Real(v.clone())));
         let mut out = TypeStatements::default();
-        for v in parent.known_variables() {
+        for v in candidates {
+            let known = parent.approved_type_statements.contains_key(&v) || v.as_real().is_some_and(|r| parent.direct_alias_map.contains_key(r));
+            if !known || out.contains_key(&v) {
+                continue;
+            }
             if flow.unwrap_variable(&v) != v {
                 continue; // will add a statement for the aliased variable instead
             }

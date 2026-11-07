@@ -32,6 +32,19 @@ pub struct Flow {
     pub(crate) member_variables: PMap<RealVariable, PSet<RealVariable>>,
 }
 
+impl Drop for Flow {
+    /// Flows form long `previous_flow` chains (one link per CFG node): drop them iteratively.
+    fn drop(&mut self) {
+        let mut next = self.previous_flow.take();
+        while let Some(p) = next {
+            next = match Arc::try_unwrap(p.0) {
+                Ok(mut f) => f.previous_flow.take(),
+                Err(_) => None,
+            };
+        }
+    }
+}
+
 /// `PersistentFlow`.
 #[derive(Clone)]
 pub struct PersistentFlow(Arc<Flow>);

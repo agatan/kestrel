@@ -283,6 +283,69 @@ impl<K: Clone + Eq + Hash, V: Clone> PMap<K, V> {
     }
 }
 
+impl<K: Clone + Eq + Hash, V: Clone + PartialEq> PMap<K, V> {
+    /// Calls `f` with every key whose entry differs between `self` and `other` (present in only
+    /// one of them, or with unequal values). Subtrees shared by both maps are skipped, so the cost
+    /// is proportional to the difference between maps derived from a common ancestor.
+    pub fn for_each_diff(&self, other: &Self, f: &mut dyn FnMut(&K)) {
+        match (&self.root, &other.root) {
+            (None, None) => {}
+            (Some(a), None) => for_each_leaf(a, &mut |_, k, _| f(k)),
+            (None, Some(b)) => for_each_leaf(b, &mut |_, k, _| f(k)),
+            (Some(a), Some(b)) => diff_node(a, b, f),
+        }
+    }
+}
+
+fn diff_node<K: Eq, V: PartialEq>(a: &Arc<Node<K, V>>, b: &Arc<Node<K, V>>, f: &mut dyn FnMut(&K)) {
+    if Arc::ptr_eq(a, b) {
+        return;
+    }
+    let bitmap = a.bitmap | b.bitmap;
+    let mut bits = bitmap;
+    while bits != 0 {
+        let bit = bits & bits.wrapping_neg();
+        bits &= !bit;
+        let ea = (a.bitmap & bit != 0).then(|| &a.entries[index(a.bitmap, bit)]);
+        let eb = (b.bitmap & bit != 0).then(|| &b.entries[index(b.bitmap, bit)]);
+        match (ea, eb) {
+            (Some(Entry::Sub(x)), Some(Entry::Sub(y))) => diff_node(x, y, f),
+            (ea, eb) => {
+                let mut la: Vec<(&K, &V)> = Vec::new();
+                let mut lb: Vec<(&K, &V)> = Vec::new();
+                if let Some(e) = ea {
+                    entry_leaves(e, &mut la);
+                }
+                if let Some(e) = eb {
+                    entry_leaves(e, &mut lb);
+                }
+                for (k, v) in &la {
+                    if !lb.iter().any(|(k2, v2)| k2 == k && v2 == v) {
+                        f(k);
+                    }
+                }
+                for (k, _) in &lb {
+                    if !la.iter().any(|(k2, _)| k2 == k) {
+                        f(k);
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn entry_leaves<'a, K, V>(e: &'a Entry<K, V>, out: &mut Vec<(&'a K, &'a V)>) {
+    match e {
+        Entry::Leaf(_, k, v) => out.push((k, v)),
+        Entry::Collision(_, kvs) => out.extend(kvs.iter().map(|(k, v)| (k, v))),
+        Entry::Sub(n) => {
+            for e in &n.entries {
+                entry_leaves(e, out);
+            }
+        }
+    }
+}
+
 fn merge_node<K: Clone + Eq + Hash, V: Clone>(
     mine: &mut Arc<Node<K, V>>,
     theirs: &Arc<Node<K, V>>,
@@ -537,6 +600,25 @@ mod tests {
         assert_eq!(a.get(&6000), Some(&2));
         assert_eq!(a.get(&5000), Some(&1));
         assert_eq!(a.iter().count(), 1002);
+    }
+
+    #[test]
+    fn diff() {
+        let mut base: PMap<u32, u32> = PMap::new();
+        for i in 0..2000 {
+            base.insert(i, i);
+        }
+        let mut a = base.clone();
+        a.insert(7, 0);
+        a.remove(&9);
+        a.insert(5000, 1);
+        let mut keys = Vec::new();
+        base.for_each_diff(&a, &mut |k| keys.push(*k));
+        keys.sort();
+        assert_eq!(keys, vec![7, 9, 5000]);
+        let mut none = Vec::new();
+        base.for_each_diff(&base.clone(), &mut |k| none.push(*k));
+        assert!(none.is_empty());
     }
 
     #[test]

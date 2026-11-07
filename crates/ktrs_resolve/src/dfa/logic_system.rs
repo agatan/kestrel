@@ -228,12 +228,13 @@ impl LogicSystem {
             if flow.assignment_index.ptr_eq(&result.assignment_index) {
                 continue;
             }
-            for (variable, index) in flow.assignment_index.iter() {
-                if result.assignment_index.get(variable) != Some(index) {
+            // Only entries that differ from the common ancestor (shared subtrees are skipped).
+            flow.assignment_index.for_each_diff(&result.assignment_index, &mut |variable| {
+                if let Some(index) = flow.assignment_index.get(variable) {
                     let e = reassigned.entry(variable.clone()).or_insert(0);
                     *e = (*e).max(*index);
                 }
-            }
+            });
         }
         for (variable, index) in reassigned {
             Self::record_new_assignment(result, &variable, index);
@@ -281,13 +282,26 @@ impl LogicSystem {
     }
 
     fn copy_statements<H: DfaHost + ?Sized>(host: &H, result: &mut MutableFlow, flows: &[PersistentFlow], common: &PersistentFlow, union: bool) {
+        // Upstream visits `flows.flatMap { it.knownVariables }`. A variable whose statement and alias are
+        // the same in every flow and in `result` (forked from `common`) keeps its statement, so only
+        // variables that differ somewhere need to be visited: this keeps joins O(changes).
         let mut variables: Vec<DataFlowVariable> = Vec::new();
         let mut seen: FxHashSet<DataFlowVariable> = FxHashSet::default();
+        let mut changed: Vec<DataFlowVariable> = Vec::new();
         for f in flows {
-            for v in f.known_variables() {
-                if seen.insert(v.clone()) {
-                    variables.push(v);
-                }
+            f.approved_type_statements.for_each_diff(&common.approved_type_statements, &mut |v| changed.push(v.clone()));
+            f.direct_alias_map.for_each_diff(&common.direct_alias_map, &mut |v| changed.push(DataFlowVariable::Real(v.clone())));
+        }
+        result.approved_type_statements.for_each_diff(&common.approved_type_statements, &mut |v| changed.push(v.clone()));
+        result.direct_alias_map.for_each_diff(&common.direct_alias_map, &mut |v| changed.push(DataFlowVariable::Real(v.clone())));
+        for v in changed {
+            if seen.contains(&v) {
+                continue;
+            }
+            let known = flows.iter().any(|f| f.approved_type_statements.contains_key(&v) || v.as_real().is_some_and(|r| f.direct_alias_map.contains_key(r)));
+            if known {
+                seen.insert(v.clone());
+                variables.push(v);
             }
         }
         'vars: for variable in variables {
