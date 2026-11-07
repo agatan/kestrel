@@ -62,6 +62,7 @@ mod double_negative_lambda;
 mod use_let;
 
 // Rules requiring type resolution.
+mod unnecessary_filter;
 mod unnecessary_apply;
 mod use_is_null_or_empty;
 mod forbidden_void;
@@ -139,5 +140,6 @@ pub fn providers() -> Vec<RuleProvider> {
         forbidden_void::provider(),
         use_is_null_or_empty::provider(),
         unnecessary_apply::provider(),
+        unnecessary_filter::provider(),
     ]
 }

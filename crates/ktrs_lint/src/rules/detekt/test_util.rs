@@ -275,3 +275,18 @@ macro_rules! typed_messages {
         }
     };
 }
+
+/// [`typed_messages!`] for a case that cannot pass yet because the resolver lacks a fact.
+#[macro_export]
+macro_rules! typed_messages_ignored {
+    ($reason:literal, $name:ident, $cfg:expr, $code:expr, [$($m:expr),* $(,)?]) => {
+        #[test]
+        #[ignore = $reason]
+        fn $name() {
+            let code = $crate::rules::detekt::test_util::trim_indent($code);
+            let Some(issues) = $crate::rules::detekt::test_util::lint_typed(super::provider(), $cfg, &code) else { return };
+            let expected: Vec<&str> = vec![$($m),*];
+            assert_eq!($crate::rules::detekt::test_util::messages(&issues), expected);
+        }
+    };
+}
