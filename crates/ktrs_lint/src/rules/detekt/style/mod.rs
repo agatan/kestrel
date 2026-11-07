@@ -62,6 +62,8 @@ mod double_negative_lambda;
 mod use_let;
 
 // Rules requiring type resolution.
+mod unused_variable;
+mod abstract_class_can_be_concrete_class;
 mod var_could_be_val;
 mod redundant_higher_order_map_usage;
 mod unnecessary_filter;
@@ -145,5 +147,7 @@ pub fn providers() -> Vec<RuleProvider> {
         unnecessary_filter::provider(),
         redundant_higher_order_map_usage::provider(),
         var_could_be_val::provider(),
+        abstract_class_can_be_concrete_class::provider(),
+        unused_variable::provider(),
     ]
 }

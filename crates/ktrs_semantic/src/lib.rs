@@ -395,6 +395,9 @@ pub trait SemanticBackend: Sync {
     fn declaration_node(&self, symbol: SymbolHandle) -> Option<NodeId>;
     /// Declared member callables and nested classifiers of a class (no inherited members).
     fn declared_members(&self, class: SymbolHandle) -> Vec<SymbolHandle>;
+    /// Member functions and properties of the class's member scope, including inherited ones
+    /// (`memberScope.callables`), in name order.
+    fn member_scope_callables(&self, class: SymbolHandle) -> Vec<SymbolHandle>;
 }
 
 // ----------------------------------------------------------------------------- views
@@ -668,6 +671,10 @@ impl<'a> Symbol<'a> {
     }
     pub fn declared_members(self) -> Vec<Symbol<'a>> {
         self.sem.backend.declared_members(self.handle).into_iter().map(|s| self.sem.symbol(s)).collect()
+    }
+    /// Member functions and properties including inherited ones (`memberScope.callables`).
+    pub fn member_scope_callables(self) -> Vec<Symbol<'a>> {
+        self.sem.backend.member_scope_callables(self.handle).into_iter().map(|s| self.sem.symbol(s)).collect()
     }
 }
 

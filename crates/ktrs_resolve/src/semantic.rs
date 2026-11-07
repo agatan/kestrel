@@ -663,28 +663,50 @@ impl SemanticBackend for FileSemantic<'_> {
     }
 
     fn reference(&self, node: NodeId) -> Option<SymbolHandle> {
-        if let Some(&(b, e)) = self.callees.get(&node.0) {
-            if let Some(Reference::ResolvedNamed { symbol, .. } | Reference::ResolvedError { symbol, .. }) = callee_of(&self.arena(b).expr(e).kind) {
-                return Some(match *symbol {
-                    ResolvedSymbol::Callable(c) => SymbolHandle::Callable(crate::member_scopes::unwrap_substitution_overrides(c).0),
-                    s => sym_handle(s),
-                });
-            }
-        }
-        if let Some(&(b, e)) = self.exprs.get(&node.0) {
-            if let ExprKind::ResolvedQualifier(q) = &self.arena(b).expr(e).kind {
-                return q.symbol.map(|c| SymbolHandle::Class(c.0));
-            }
-        }
-        // A name whose reference has no source of its own (selectors, assignment targets).
-        let (b, e) = self.call_expr(node)?;
-        match callee_of(&self.arena(b).expr(e).kind)? {
+        let resolved = |r: &Reference| match r {
             Reference::ResolvedNamed { symbol: ResolvedSymbol::Callable(c), .. } | Reference::ResolvedError { symbol: ResolvedSymbol::Callable(c), .. } => {
                 Some(SymbolHandle::Callable(crate::member_scopes::unwrap_substitution_overrides(*c).0))
             }
             Reference::ResolvedNamed { symbol, .. } | Reference::ResolvedError { symbol, .. } => Some(sym_handle(*symbol)),
             _ => None,
+        };
+        // The access whose source is the node (e.g. the variable of an implicit `invoke`, whose
+        // call shares the callee's node), then the expression owning the callee reference.
+        if let Some(&(b, e)) = self.exprs.get(&node.0) {
+            let arena = self.arena(b);
+            let mut x = e;
+            while let ExprKind::SmartCast { original, .. } = &arena.expr(x).kind {
+                x = *original;
+            }
+            match &arena.expr(x).kind {
+                ExprKind::ResolvedQualifier(q) => return q.symbol.map(|c| SymbolHandle::Class(c.0)),
+                ExprKind::QualifiedAccess { callee, .. } | ExprKind::CallableReference { callee, .. } => {
+                    if let Some(s) = resolved(callee) {
+                        return Some(s);
+                    }
+                }
+                _ => {}
+            }
         }
+        if let Some(&(b, e)) = self.callees.get(&node.0) {
+            if let Some(s) = callee_of(&self.arena(b).expr(e).kind).and_then(resolved) {
+                return Some(s);
+            }
+        }
+        // The callee name of an implicit `invoke` (`f(x)` with a variable `f`): the variable.
+        let t = self.tree;
+        if let Some(call) = t.parent(node).filter(|p| t.node(*p).kind == CALL_EXPRESSION && t.children(*p).find(|c| ktrs_lint_psi_is_expression(t.node(*c).kind)) == Some(node)) {
+            if let Some((b, e)) = self.call_expr(call) {
+                let arena = self.arena(b);
+                if let ExprKind::Call { is_implicit_invoke: true, explicit_receiver: Some(r), .. } = &arena.expr(e).kind {
+                    let r = self.unwrap_call(b, *r);
+                    return callee_of(&arena.expr(r).kind).and_then(resolved);
+                }
+            }
+        }
+        // A name whose reference has no source of its own (selectors, assignment targets).
+        let (b, e) = self.call_expr(node)?;
+        callee_of(&self.arena(b).expr(e).kind).and_then(resolved)
     }
 
     fn declaration(&self, node: NodeId) -> Option<SymbolHandle> {
@@ -1022,6 +1044,19 @@ impl SemanticBackend for FileSemantic<'_> {
         let mut nested: Vec<ClassId> = m.classifiers.values().copied().collect();
         nested.sort_by_key(|c| c.as_string());
         out.extend(nested.into_iter().filter_map(|id| self.class_symbol(id)).map(|s| SymbolHandle::Class(s.0)));
+        out
+    }
+
+    fn member_scope_callables(&self, class: SymbolHandle) -> Vec<SymbolHandle> {
+        let SymbolHandle::Class(c) = class else { return Vec::new() };
+        let scope = self.phase.scope_session(self.session).unsubstituted_scope(ClassSymbol(c));
+        let mut names: Vec<Name> = scope.callable_names().iter().copied().collect();
+        names.sort_by(|a, b| a.as_str().cmp(b.as_str()));
+        let mut out = Vec::new();
+        for n in names {
+            scope.process_functions_by_name(n, &mut |f| out.push(SymbolHandle::Callable(f.0)));
+            scope.process_properties_by_name(n, &mut |p| out.push(SymbolHandle::Callable(p.0)));
+        }
         out
     }
 }
