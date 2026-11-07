@@ -1037,7 +1037,7 @@ fn dump_elvis_return_simple() {
 
     let roots = root_graphs(t.a.cfg());
     let out = render_graphs(t.a.cfg(), &t.h, "elvisReturnSimple.kt", &roots, &RenderOptions::default());
-    let out = out.replace("test.kt", "elvisReturnSimple.kt").replace("lval s1: R|kotlin/Nothing|", "lval s1: R|kotlin/Nothing|");
+    let out = out.replace("test.kt", "elvisReturnSimple.kt");
     let expected = std::fs::read_to_string(kotlin_repo().join("compiler/testData/diagnostics/tests/elvisReturnSimple.dot")).expect("Kotlin checkout with test data");
     assert_eq!(out.trim_end(), expected.trim_end());
 }
