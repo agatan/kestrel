@@ -4,9 +4,10 @@
 //! s.r.o. and Kotlin Programming Language contributors, Apache License 2.0). Modified:
 //! translated to Rust.
 //!
-//! The lexicographic `VariableReadinessCalculator` (LanguageFeature
-//! LexicographicVariableReadinessCalculation, Kotlin 2.4) is not ported; `InferenceComponents`
-//! refuses settings that enable it.
+//! The lexicographic `VariableReadinessCalculator.kt` (LanguageFeature
+//! LexicographicVariableReadinessCalculation, Kotlin 2.4) is ported as [`lexicographic_readiness`],
+//! except `hasDependencyToOtherTypeVariablesViaSelfTypeAndShallowConstraint`, which only applies
+//! with EliminateSecondKindIncorporation (2.5); `InferenceComponents` refuses that feature.
 
 use ktrs_sema::typesystem::TypeConstructor;
 use ktrs_sema::types::{TypeId, TypeVarId};
@@ -82,6 +83,10 @@ pub fn find_first_variable_for_fixation(
 /// `VariableFixationFinder.typeVariableHasProperConstraint(typeVariable)`.
 pub fn type_variable_has_proper_constraint(c: &NewConstraintSystemImpl<'_>, type_variable: TypeVarId) -> bool {
     let dependency_provider = TypeVariableDependencyInformationProvider::new(c, &[], None);
+    if c.components.features.lexicographic_variable_readiness_calculation {
+        let r = lexicographic_readiness(c, type_variable, &dependency_provider);
+        return r & Q_ALLOWED != 0 && r & Q_HAS_PROPER_CONSTRAINTS != 0;
+    }
     !matches!(
         get_readiness(c, type_variable, &dependency_provider),
         TypeVariableFixationReadiness::Forbidden | TypeVariableFixationReadiness::WithoutProperArgumentConstraint
@@ -114,6 +119,17 @@ pub fn choose_best_type_variable_candidate(
     all_type_variables: &[TypeVarId],
     dependency_provider: &TypeVariableDependencyInformationProvider,
 ) -> Option<TypeVarId> {
+    if c.components.features.lexicographic_variable_readiness_calculation {
+        let mut best: Option<(TypeVarId, u32)> = None;
+        for &v in all_type_variables {
+            let r = lexicographic_readiness(c, v, dependency_provider);
+            match best {
+                Some((_, br)) if br >= r => {}
+                _ => best = Some((v, r)),
+            }
+        }
+        return best.map(|(v, _)| v);
+    }
     let mut best: Option<(TypeVarId, TypeVariableFixationReadiness)> = None;
     for &v in all_type_variables {
         let r = get_readiness(c, v, dependency_provider);
@@ -132,6 +148,17 @@ pub fn prepare_variable_for_fixation(
     dependency_provider: &TypeVariableDependencyInformationProvider,
 ) -> Option<VariableForFixation> {
     use TypeVariableFixationReadiness as R;
+    if c.components.features.lexicographic_variable_readiness_calculation {
+        let r = lexicographic_readiness(c, candidate, dependency_provider);
+        if r & Q_ALLOWED == 0 {
+            return None;
+        }
+        return Some(VariableForFixation {
+            variable: candidate,
+            has_proper_constraint: r & Q_HAS_PROPER_CONSTRAINTS != 0,
+            has_dependency_on_outer_type_variable: r & Q_HAS_NO_OUTER_TYPE_VARIABLE_DEPENDENCY == 0,
+        });
+    }
     match get_readiness(c, candidate, dependency_provider) {
         R::Forbidden => None,
         R::WithoutProperArgumentConstraint => {
@@ -385,4 +412,81 @@ fn are_all_proper_constraints_self_type_based(c: &NewConstraintSystemImpl<'_>, v
         }
     }
     has_self_type_constraint && !has_other_proper_constraint
+}
+
+// ------------------------------------------------------------------ VariableReadinessCalculator
+
+/// `TypeVariableFixationReadinessQuality` masks: `1 shl (30 - ordinal)`; readiness values compare
+/// as integers (lexicographic order of the qualities).
+const fn q(ordinal: u32) -> u32 {
+    1 << (30 - ordinal)
+}
+const Q_ALLOWED: u32 = q(0);
+const Q_HAS_PROPER_CONSTRAINTS: u32 = q(1);
+const Q_HAS_NO_OUTER_TYPE_VARIABLE_DEPENDENCY: u32 = q(2);
+const Q_HAS_CAPTURED_UPPER_BOUND_WITH_SELF_TYPES: u32 = q(3);
+const Q_HAS_PROPER_NON_SELF_TYPE_BASED_CONSTRAINT: u32 = q(4);
+const Q_HAS_NO_DEPENDENCIES_TO_OTHER_VARIABLES: u32 = q(5);
+const Q_HAS_PROPER_NON_TRIVIAL_CONSTRAINTS: u32 = q(6);
+const Q_HAS_PROPER_NON_TRIVIAL_CONSTRAINTS_OTHER_THAN_INCORPORATED_FROM_DECLARED_UPPER_BOUND: u32 = q(7);
+const Q_REIFIED: u32 = q(8);
+const Q_HAS_PROPER_FLEXIBLE_LOWER_CONSTRAINT: u32 = q(9);
+const Q_HAS_PROPER_NON_ILT_CONSTRAINT: u32 = q(10);
+const Q_HAS_NO_EXPLICIT_LOWER_NOTHING_CONSTRAINT: u32 = q(11);
+const Q_HAS_PROPER_EQUALITY_CONSTRAINT: u32 = q(12);
+const Q_HAS_PROPER_NON_NOTHING_NON_UPPER_CONSTRAINT: u32 = q(13);
+
+/// `VariableReadinessCalculator.getReadiness(dependencyProvider)` as a bit mask.
+pub fn lexicographic_readiness(c: &NewConstraintSystemImpl<'_>, v: TypeVarId, dependency_provider: &TypeVariableDependencyInformationProvider) -> u32 {
+    assert!(!c.components.features.eliminate_second_kind_incorporation, "EliminateSecondKindIncorporation (Kotlin 2.5) is not supported yet");
+    let forbidden = !c.not_fixed_type_variables().contains_key(&v)
+        || dependency_provider.is_variable_related_to_top_level_type(v)
+        || has_unprocessed_constraints_in_forks(c, v)
+        || dependency_provider.is_related_to_atom_with_expected_type_as_static_receiver(v);
+    if forbidden {
+        return 0;
+    }
+    let ctx = c.ctx();
+    let self_type_based = are_all_proper_constraints_self_type_based(c, v);
+    let mut r = Q_ALLOWED;
+    let mut set = |m: u32, b: bool| {
+        if b {
+            r |= m;
+        }
+    };
+    let has_proper = has_proper_argument_constraints(c, v) || self_type_based;
+    set(Q_HAS_PROPER_CONSTRAINTS, has_proper);
+    set(Q_HAS_NO_OUTER_TYPE_VARIABLE_DEPENDENCY, !dependency_provider.is_related_to_outer_type_variable(v));
+    set(
+        Q_HAS_CAPTURED_UPPER_BOUND_WITH_SELF_TYPES,
+        self_type_based && c.components.features.fixation_enhancements_in_22 && !is_reified(c, v) && has_direct_constraint_to_not_fixed_relevant_variable(c, v),
+    );
+    set(Q_HAS_PROPER_NON_SELF_TYPE_BASED_CONSTRAINT, has_proper && !self_type_based);
+    set(Q_HAS_NO_DEPENDENCIES_TO_OTHER_VARIABLES, !has_dependency_to_other_type_variables(c, v));
+    set(Q_HAS_PROPER_NON_TRIVIAL_CONSTRAINTS, !all_constraints_trivial_or_non_proper(c, v));
+    set(Q_HAS_PROPER_NON_TRIVIAL_CONSTRAINTS_OTHER_THAN_INCORPORATED_FROM_DECLARED_UPPER_BOUND, !has_only_incorporated_constraints_from_declared_upper_bound(c, v));
+    let list = constraints_of(c, v).expect("not fixed variable");
+    let constraints = list.borrow();
+    set(Q_HAS_PROPER_FLEXIBLE_LOWER_CONSTRAINT, constraints.iter().any(|it| it.kind.is_lower() && is_proper_argument_constraint(c, it) && ctx.is_flexible(it.type_)));
+    let (_, has_proper_non_ilt_constraint) = compute_ilt_constraints_related_flags(c, v);
+    set(Q_REIFIED, is_reified(c, v));
+    set(Q_HAS_PROPER_NON_ILT_CONSTRAINT, has_proper_non_ilt_constraint);
+    set(Q_HAS_NO_EXPLICIT_LOWER_NOTHING_CONSTRAINT, !constraints.iter().any(|it| it.kind.is_lower() && ctx.is_nothing_constructor(ctx.type_constructor(it.type_))));
+    set(Q_HAS_PROPER_EQUALITY_CONSTRAINT, constraints.iter().any(|it| it.kind.is_equal() && is_proper_argument_constraint(c, it)));
+    set(
+        Q_HAS_PROPER_NON_NOTHING_NON_UPPER_CONSTRAINT,
+        constraints.iter().any(|it| !it.kind.is_upper() && is_proper_argument_constraint(c, it) && !ctx.is_nothing_constructor(ctx.type_constructor(it.type_))),
+    );
+    r
+}
+
+/// `hasOnlyIncorporatedConstraintsFromDeclaredUpperBound` (non-legacy: trivial constraints ignored).
+fn has_only_incorporated_constraints_from_declared_upper_bound(c: &NewConstraintSystemImpl<'_>, v: TypeVarId) -> bool {
+    let Some(list) = constraints_of(c, v) else { return false };
+    let constraints = list.borrow();
+    let ctx = c.ctx();
+    let is_trivial = |it: &Constraint| {
+        (it.kind == ConstraintKind::Lower && ctx.is_nothing_marker(it.type_)) || (it.kind == ConstraintKind::Upper && ctx.is_nullable_any_marker(it.type_))
+    };
+    constraints.iter().filter(|it| is_proper_argument_constraint(c, it) && !is_trivial(it)).all(|it| it.position.is_from_declared_upper_bound)
 }

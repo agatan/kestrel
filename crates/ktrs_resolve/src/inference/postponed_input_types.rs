@@ -583,8 +583,17 @@ pub fn find_next_ready_variable_for_parameter_type(
 ) -> Option<VariableForFixation> {
     let ctx = c.ctx();
     let expected_type = expected_function_type(c, argument)?;
-    // (lexicographicVariableReadinessCalculation is rejected by InferenceComponents)
-    let types = ctx.extract_arguments_for_function_type_or_subtype(expected_type);
+    let lexicographic = c.components.features.lexicographic_variable_readiness_calculation;
+    if lexicographic {
+        if let Some(r) = argument.as_revisable() {
+            match r.revisable_kind() {
+                crate::inference::postponed::RevisableAtomKind::Lambda(_) => return None,
+                crate::inference::postponed::RevisableAtomKind::CallableReference { needs_resolution: false } => return None,
+                _ => {}
+            }
+        }
+    }
+    let types = if lexicographic { argument.input_types().into_iter().collect() } else { ctx.extract_arguments_for_function_type_or_subtype(expected_type) };
     find_next_variable_for_parameter_type(c, &types, dependency_provider, postponed_arguments, completion_mode, top_level_type)
 }
 

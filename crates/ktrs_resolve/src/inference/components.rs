@@ -172,11 +172,11 @@ pub struct InferenceComponents<'a> {
 impl<'a> InferenceComponents<'a> {
     pub fn new(ctx: TypeContext<'a>, approximator: &'a ConeTypeApproximator<'a>) -> Self {
         let features = InferenceFeatures::from_context(ctx);
-        // The lexicographic readiness calculator (`VariableReadinessCalculator`, Kotlin 2.4+) is
-        // not ported; refuse to silently fall back to the legacy one.
+        // `hasDependencyToOtherTypeVariablesViaSelfTypeAndShallowConstraint` of the
+        // lexicographic readiness calculator is not ported (Kotlin 2.5); refuse it.
         assert!(
-            !features.lexicographic_variable_readiness_calculation,
-            "LanguageFeature.LexicographicVariableReadinessCalculation (Kotlin 2.4) is not supported yet"
+            !features.eliminate_second_kind_incorporation || !features.lexicographic_variable_readiness_calculation,
+            "LanguageFeature.EliminateSecondKindIncorporation (Kotlin 2.5) is not supported yet"
         );
         InferenceComponents { ctx, approximator, util: ConeConstraintSystemUtilContext { ctx }, features }
     }
