@@ -238,3 +238,12 @@ fn overrides_and_parameter_names() {
         "{d:#?}"
     );
 }
+
+#[test]
+fn redundant_conversion() {
+    if stdlib_jar().is_none() {
+        return;
+    }
+    let d = check_resolved("fun f(s: String, i: Int, n: Int?) { s.toString(); i.toInt(); i.toLong(); n?.toInt(); 1.toInt() }\n", &["REDUNDANT_CALL_OF_CONVERSION_METHOD"]);
+    assert_eq!(d.len(), 3, "{d:#?}");
+}
