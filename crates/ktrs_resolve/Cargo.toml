@@ -1,0 +1,12 @@
+[package]
+name = "ktrs_resolve"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+ktrs_sema = { path = "../ktrs_sema" }
+ktrs_jvm = { path = "../ktrs_jvm" }
+ktrs_project = { path = "../ktrs_project" }
+smallvec = { version = "1", features = ["union", "const_generics"] }
+rustc-hash = "2"

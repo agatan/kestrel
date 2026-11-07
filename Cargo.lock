@@ -236,6 +236,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ktrs_resolve"
+version = "0.1.0"
+dependencies = [
+ "ktrs_jvm",
+ "ktrs_project",
+ "ktrs_sema",
+ "rustc-hash",
+ "smallvec",
+]
+
+[[package]]
 name = "ktrs_sema"
 version = "0.1.0"
 dependencies = [
