@@ -77,6 +77,8 @@ pub struct BodyResolver {
     pub extra_diagnostics: Vec<ConeDiagnosticId>,
     /// The implicit value of materialized implicit receivers.
     pub implicit_values_of: rustc_hash::FxHashMap<ExprId, crate::tower_data::ImplicitValueRef>,
+    /// `BodyResolveContext.inferenceSession` (`None`: `FirInferenceSession.DEFAULT`).
+    pub inference_session: Option<crate::calls::completion::InferenceSession>,
     /// Trailing lambda arguments (`isTrailingLambda`).
     pub trailing_lambdas: rustc_hash::FxHashSet<ExprId>,
     /// `FirDataFlowAnalyzer` + `DataFlowAnalyzerContext` of the file.
@@ -119,6 +121,7 @@ impl BodyResolver {
             extra_diagnostics: Vec::new(),
             implicit_values_of: Default::default(),
             trailing_lambdas: Default::default(),
+            inference_session: None,
             dfa: Default::default(),
             context: BodyResolveContext::new(),
             implicit_type_only,

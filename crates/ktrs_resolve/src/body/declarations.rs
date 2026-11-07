@@ -877,6 +877,9 @@ impl BodyResolver {
                     return this.transform_expr(root, ResolutionMode::Delegate);
                 };
                 let e = this.transform_expr(expression, ResolutionMode::Delegate);
+                // Delegate inference sessions (`FirDelegatedPropertyInferenceSession`) are not
+                // wired: the delegate expression is completed on its own.
+                let e = this.complete_call(e, &ResolutionMode::ContextIndependent, false);
                 let _ = provide_delegate_call;
                 if let ExprKind::WrappedDelegate { expression, .. } = &mut this.e_mut(root).kind {
                     *expression = e;

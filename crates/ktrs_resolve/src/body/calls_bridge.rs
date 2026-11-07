@@ -316,7 +316,19 @@ impl BodyResolver {
                     self.approximate_integer_literal_and_operator(e, Some(ty));
                 }
             }
-            CompletionWrite::SubstituteAfterPcla { .. } => {}
+            CompletionWrite::SubstituteAfterPcla { lambda, substitutor } => {
+                // `FirTypeVariablesAfterPCLATransformer`: final types of the lambda's expressions.
+                use ktrs_sema::typesystem::substitution::ConeSubstitutor;
+                let root = self.expr_of_ref(lambda);
+                let mut nodes = Vec::new();
+                super::model::walk(&self.arena, root, &mut |x| nodes.push(x));
+                for x in nodes {
+                    if let Some(t) = self.ty(x) {
+                        let n = substitutor.0.substitute_or_self(self.ctx, t);
+                        self.set_ty(x, n);
+                    }
+                }
+            }
         }
     }
 
@@ -535,7 +547,53 @@ impl BodyResolver {
 
     // ------------------------------------------------------------------ synthetic calls
 
+    /// Completes the not yet completed call a branch of a synthetic call ends with (the
+    /// synthetic call itself is not generated, so its arguments are completed on their own).
+    fn complete_branch(&mut self, e: ExprId, mode: &ResolutionMode) {
+        let mode = match mode {
+            ResolutionMode::WithExpected(w) if !w.from_cast => ResolutionMode::with_expected_type(w.expected_type),
+            _ => ResolutionMode::ContextIndependent,
+        };
+        let mut cur = e;
+        loop {
+            match self.kind(cur).clone() {
+                ExprKind::Block { .. } => match self.last_expression(cur) {
+                    Some(l) => {
+                        let before = self.ty(l);
+                        self.complete_branch(l, &mode);
+                        if self.ty(l) != before {
+                            if let Some(t) = self.ty(l) {
+                                if !self.unit_coerced_blocks.contains(&cur) {
+                                    self.set_ty(cur, t);
+                                }
+                            }
+                        }
+                        return;
+                    }
+                    None => return,
+                },
+                ExprKind::SmartCast { original, .. } => cur = original,
+                ExprKind::IntegerLiteralOperatorCall { .. } | ExprKind::Literal { .. } => {
+                    self.approximate_integer_literal_and_operator(cur, mode.expected_type());
+                    return;
+                }
+                _ => {
+                    if self.has_candidate(cur) {
+                        self.complete_call(cur, &mode, false);
+                    }
+                    return;
+                }
+            }
+        }
+    }
+
     fn synthetic_call_type(&self, branch_types: &[TypeId], mode: &ResolutionMode) -> TypeId {
+        let improper = |t: TypeId| {
+            tu::contains(t, &mut |x| matches!(x.kind(), ktrs_sema::types::TypeKind::TypeVariable { .. } | ktrs_sema::types::TypeKind::Stub { .. } | ktrs_sema::types::TypeKind::IntegerLiteral { .. }))
+        };
+        if branch_types.iter().any(|t| improper(*t)) {
+            return TypeId::error(ErrorKind::Other("synthetic call over non-proper types".into()));
+        }
         if branch_types.iter().any(|t| t.is_error()) {
             return TypeId::error(ErrorKind::Other("synthetic call with error branch".into()));
         }
@@ -553,6 +611,9 @@ impl BodyResolver {
     /// `generateCalleeForWhenExpression` + completion.
     pub fn complete_synthetic_when_call(&mut self, id: ExprId, mode: &ResolutionMode) {
         let ExprKind::When { branches, .. } = self.kind(id).clone() else { unreachable!() };
+        for b in &branches {
+            self.complete_branch(b.result, mode);
+        }
         let types: Vec<TypeId> = branches.iter().map(|b| self.resolved_type(b.result)).collect();
         let t = self.synthetic_call_type(&types, mode);
         self.set_ty(id, t);
@@ -561,6 +622,10 @@ impl BodyResolver {
     /// `generateCalleeForTryExpression` + completion.
     pub fn complete_synthetic_try_call(&mut self, id: ExprId, mode: &ResolutionMode) {
         let ExprKind::Try { block, catches, .. } = self.kind(id).clone() else { unreachable!() };
+        self.complete_branch(block, mode);
+        for c in &catches {
+            self.complete_branch(c.block, mode);
+        }
         let mut types = vec![self.resolved_type(block)];
         for c in &catches {
             types.push(self.resolved_type(c.block));
@@ -572,6 +637,12 @@ impl BodyResolver {
     /// `generateCalleeForElvisExpression` + completion.
     pub fn complete_synthetic_elvis_call(&mut self, id: ExprId, mode: &ResolutionMode) {
         let ExprKind::Elvis { lhs, rhs } = self.kind(id).clone() else { unreachable!() };
+        let nullable_mode = match mode.expected_type() {
+            Some(t) => ResolutionMode::with_expected_type(self.ctx.with_nullability(t, true)),
+            None => ResolutionMode::ContextIndependent,
+        };
+        self.complete_branch(lhs, &nullable_mode);
+        self.complete_branch(rhs, mode);
         let lhs_type = self.resolved_type(lhs);
         let lhs_not_null = self.ctx.make_definitely_not_null_or_not_null(lhs_type, false);
         let t = self.synthetic_call_type(&[lhs_not_null, self.resolved_type(rhs)], mode);
@@ -581,6 +652,7 @@ impl BodyResolver {
     /// `generateCalleeForCheckNotNullCall` + completion.
     pub fn complete_synthetic_check_not_null_call(&mut self, id: ExprId, _mode: &ResolutionMode) {
         let ExprKind::CheckNotNull { argument } = self.kind(id).clone() else { unreachable!() };
+        self.complete_branch(argument, &ResolutionMode::ContextIndependent);
         let t = self.resolved_type(argument);
         let t = if t.is_error() { t } else { self.ctx.make_definitely_not_null_or_not_null(t, false) };
         self.set_ty(id, t);
@@ -721,6 +793,10 @@ impl ResolutionHost for BodyResolver {
         super::implicit::return_type(self.phase, symbol)
     }
 
+    fn inference_session(&self) -> Option<completion::InferenceSession> {
+        self.inference_session.clone()
+    }
+
     fn build_resolved_qualifier(&mut self, q: crate::calls::ResolvedQualifier) -> ExprRef {
         let class_id = q.relative_class_name.map(|rel| q.symbol.map(|s| s.class_id()).unwrap_or_else(|| ktrs_sema::name::ClassId::new(q.package, rel, false)));
         let node = ktrs_sema::hir::ResolvedQualifier {
@@ -793,7 +869,16 @@ impl ResolutionHost for BodyResolver {
             self.context.anonymous_functions_analyzed_in_dependent_context.insert(key);
         }
         let saved = self.context.anonymous_function_contexts.get(&key).cloned();
-        let run = |this: &mut Self| this.transform_anonymous_function_body(e, d, request.receiver_type, request.expected_return_type);
+        let pcla = request.pcla_session.clone().map(completion::InferenceSession::Pcla);
+        let run = |this: &mut Self| {
+            let old = match pcla {
+                Some(p) => std::mem::replace(&mut this.inference_session, Some(p)),
+                None => this.inference_session.clone(),
+            };
+            let t = this.transform_anonymous_function_body(e, d, request.receiver_type, request.expected_return_type);
+            this.inference_session = old;
+            t
+        };
         let _ = match saved {
             Some(ctx) => self.with_tower_data_context(ctx, run),
             None => run(self),

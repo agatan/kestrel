@@ -89,6 +89,21 @@ pub struct BodyTimings {
     pub implicit_types: Duration,
     pub body_resolve: Duration,
     pub diagnostics: Duration,
+    /// Files whose resolution panicked (internal errors), with the panic message.
+    pub failures: Vec<(FileId, String)>,
+}
+
+/// Resolves one file; a panic is turned into an internal error of that file (the other files
+/// are still resolved, the failure is reported by the caller).
+fn resolve_file_guarded(phase: &'static BodyPhase, s: SessionId, i: u32, implicit: bool) -> Option<(FileId, String)> {
+    let file = phase.r.session(s).file(i).id;
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| super::declarations::resolve_file(phase, s, i, implicit))) {
+        Ok(()) => None,
+        Err(e) => {
+            let msg = e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_else(|| "panic".into());
+            Some((file, msg))
+        }
+    }
 }
 
 /// Creates the body phase over a resolver (after the header phases).
@@ -130,18 +145,16 @@ pub fn run(phase: &'static BodyPhase, parallel: bool) -> BodyTimings {
         }
     }
     let t1 = Instant::now();
-    let run_phase = |implicit: bool| {
+    let run_phase = |implicit: bool| -> Vec<(FileId, String)> {
         if parallel {
-            files.par_iter().for_each(|(s, i)| super::declarations::resolve_file(phase, *s, *i, implicit));
+            files.par_iter().filter_map(|(s, i)| resolve_file_guarded(phase, *s, *i, implicit)).collect()
         } else {
-            for (s, i) in &files {
-                super::declarations::resolve_file(phase, *s, *i, implicit);
-            }
+            files.iter().filter_map(|(s, i)| resolve_file_guarded(phase, *s, *i, implicit)).collect()
         }
     };
-    run_phase(true);
+    t.failures.extend(run_phase(true));
     let t2 = Instant::now();
-    run_phase(false);
+    t.failures.extend(run_phase(false));
     let t3 = Instant::now();
     t.status = t1 - t0;
     t.implicit_types = t2 - t1;

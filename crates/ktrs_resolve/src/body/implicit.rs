@@ -271,18 +271,10 @@ impl BodyResolver {
 /// `isWrappedIntegerOperator` (`FirIntegerConstantOperatorScope`): integer literal operators are
 /// produced by call resolution; `Some(is_unsigned)` when `symbol` is one.
 pub fn wrapped_integer_operator(symbol: CallableSymbol) -> Option<bool> {
-    let ids = standard_class_ids();
-    let class = symbol.data().dispatch_class?;
-    if !matches!(symbol.data().origin, Origin::Synthetic { .. }) {
+    if !crate::calls::integer_operators::is_wrapped_integer_operator(symbol) {
         return None;
     }
-    if class == ids.int || class == ids.long {
-        Some(false)
-    } else if class == ids.uint || class == ids.ulong {
-        Some(true)
-    } else {
-        None
-    }
+    Some(crate::calls::integer_operators::is_wrapped_integer_operator_for_unsigned_type(symbol))
 }
 
 /// `FirContractDescriptionOwner.contractDescription != null` for a resolved callee.

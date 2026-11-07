@@ -530,7 +530,14 @@ fn cmd_check(args: &[String]) -> ExitCode {
         let args = if d.args.is_empty() { String::new() } else { format!(": {}", d.args.join(", ")) };
         println!("{prefix}: file://{}:{line}:{col} {}{args}", f.path.display(), d.factory);
     }
-    eprintln!("{} diagnostics ({} errors); {} diagnostics in incomplete sessions not reported", reported.len(), errors, skipped_diagnostics);
+    let mut failures = b.failures.clone();
+    failures.sort();
+    failures.dedup_by(|a, b| a.0 == b.0);
+    for (f, msg) in &failures {
+        println!("e: file://{}: internal error: {}", analysis.files[f.idx()].path.display(), msg.lines().next().unwrap_or(""));
+        errors += 1;
+    }
+    eprintln!("{} diagnostics ({} errors); {} diagnostics in incomplete sessions not reported; {} files failed", reported.len(), errors, skipped_diagnostics, failures.len());
     for (f, n) in &counts {
         eprintln!("  {f}: {n}");
     }
