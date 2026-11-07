@@ -718,7 +718,8 @@ impl Cfg {
             }
         }
         if is_complete {
-            assert_eq!(result.len(), graph.node_count as usize, "some nodes are not reachable or form loops in control flow graph {}", graph.name);
+            // `assert` (disabled in kotlinc): e.g. the exit of an exhaustive `when` without branches.
+            debug_assert_eq!(result.len(), graph.node_count as usize, "some nodes are not reachable or form loops in control flow graph {}", graph.name);
         }
         result
     }

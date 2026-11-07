@@ -272,15 +272,18 @@ impl BodyResolver {
         }
         self.calls.candidate_of.remove(&r);
         let mut synthetic = Vec::new();
+        let mut written = rustc_hash::FxHashSet::default();
         for w in result.writes {
             if let CompletionWrite::Call(c) = &w {
                 let e = self.expr_of_ref(c.expr);
+                written.insert(e);
                 if self.is_synthetic_call(e) {
                     synthetic.push(e);
                 }
             }
             self.apply_completion_write(w);
         }
+        self.write_safe_call_types(id, &written);
         // Blocks of synthetic calls get their type after the calls they end with are written.
         for e in synthetic.into_iter().rev() {
             self.write_result_types_of_synthetic_call_blocks(e);

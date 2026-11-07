@@ -354,6 +354,9 @@ impl BodyResolver {
             let lhs_type = self.resolved_type(l);
             let t = ktrs_sema::typesystem::type_utils::convert_to_non_raw_version(self.ctx.make_definitely_not_null_or_not_null(lhs_type, false));
             self.set_ty(id, t);
+            // `inferenceSession.updateExpressionReturnTypeWithCurrentSubstitutorInPCLA`: the lhs type
+            // may still contain type variables of the session.
+            self.update_expression_return_type_with_current_substitutor_in_pcla(id, &mode);
         }
         let result_type = self.resolved_type(id);
         if !matches!(result_type.kind(), ktrs_sema::types::TypeKind::TypeVariable { .. }) && self.ctx.can_be_null(result_type, false) {
@@ -367,6 +370,25 @@ impl BodyResolver {
         let full = mode.force_full_completion();
         self.with_dfa(|d, h| d.exit_elvis(h, er, lr, rr, is_lhs_not_null, full));
         id
+    }
+
+    /// `FirPCLAInferenceSession.updateExpressionReturnTypeWithCurrentSubstitutorInPCLA` (no-op
+    /// outside PCLA).
+    fn update_expression_return_type_with_current_substitutor_in_pcla(&mut self, id: ExprId, mode: &ResolutionMode) {
+        use ktrs_sema::typesystem::substitution::ConeSubstitutor;
+        let Some(crate::calls::completion::InferenceSession::Pcla(session)) = self.inference_session.clone() else { return };
+        let t = self.resolved_type(id);
+        let r = self.xref(id);
+        let receiver = matches!(mode, ResolutionMode::ReceiverResolution { .. });
+        let update = |cs: &mut crate::inference::model::system::NewConstraintSystemImpl<'static>| -> TypeId {
+            let binding: Vec<_> = if receiver { session.semi_fix_current_result_if_type_variable_and_return_binding(t, cs, false).into_iter().collect() } else { Vec::new() };
+            cs.build_current_substitutor_with(&binding).substitute_or_self(cs.ctx(), t)
+        };
+        let updated = match self.calls.candidate_of.get(&r).cloned() {
+            Some(c) => update(&mut c.system()),
+            None => session.with_common_system(update),
+        };
+        self.set_ty(id, updated);
     }
 
     /// `computeResolutionModeForElvisLhs`.

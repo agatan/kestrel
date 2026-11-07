@@ -1321,20 +1321,21 @@ impl BodyResolver {
         if let ExprKind::SafeCall { selector, .. } = &mut self.e_mut(id).kind {
             *selector = s;
         }
-        // `propagateTypeFromQualifiedAccessAfterNullCheck`
-        let selector_type = self.ty(s);
-        let t = match selector_type {
-            Some(t) if self.is_statement_like_selector(s) => {
-                let _ = t;
-                self.builtin_types().unit
-            }
+        self.propagate_type_from_qualified_access_after_null_check(id);
+        self.with_dfa(|d, h| d.exit_safe_call(h, sr, kind));
+        self.containing_safe_call_expression = old;
+        id
+    }
+
+    /// `propagateTypeFromQualifiedAccessAfterNullCheck`: the type of a safe call from its selector.
+    pub fn propagate_type_from_qualified_access_after_null_check(&mut self, id: ExprId) {
+        let ExprKind::SafeCall { selector: s, .. } = *self.kind(id) else { unreachable!() };
+        let t = match self.ty(s) {
+            Some(_) if self.is_statement_like_selector(s) => self.builtin_types().unit,
             Some(t) => self.ctx.with_nullability(t, true),
             None => self.builtin_types().unit,
         };
         self.set_ty(id, t);
-        self.with_dfa(|d, h| d.exit_safe_call(h, sr, kind));
-        self.containing_safe_call_expression = old;
-        id
     }
 
     /// Whether the selector of a safe call is a statement (`a?.b = c`): the safe call then has

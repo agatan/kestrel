@@ -381,6 +381,51 @@ impl BodyResolver {
         }
     }
 
+    /// `transformSafeCallExpression` of the results writer: safe calls whose selector was written
+    /// get the selector's final type (`propagateTypeFromQualifiedAccessAfterNullCheck`), in the
+    /// tree of `root` including bodies of lambdas.
+    pub fn write_safe_call_types(&mut self, root: ExprId, written: &rustc_hash::FxHashSet<ExprId>) {
+        if written.is_empty() {
+            return;
+        }
+        // Post-order: inner safe calls (`a?.b?.c`) first.
+        let mut stack = vec![(root, false)];
+        while let Some((e, done)) = stack.pop() {
+            if done {
+                if let ExprKind::SafeCall { selector, .. } = self.kind(e) {
+                    let s = *selector;
+                    if written.contains(&self.unwrap_smartcast_expression(s)) {
+                        self.propagate_type_from_qualified_access_after_null_check(e);
+                    }
+                }
+                continue;
+            }
+            stack.push((e, true));
+            if let ExprKind::AnonymousFunction(d) = self.kind(e) {
+                if let ktrs_sema::hir::DeclKind::AnonymousFunction(f) = &self.arena.decls[d.idx()].kind {
+                    if let Some(b) = f.body {
+                        stack.push((b.root, false));
+                    }
+                }
+                continue;
+            }
+            let mut children = Vec::new();
+            super::model::for_each_child(self.kind(e), &mut |c| children.push(c));
+            if let ExprKind::Block { statements } = self.kind(e) {
+                for st in statements {
+                    if let ktrs_sema::hir::Stmt::Decl(d) = st {
+                        if let ktrs_sema::hir::DeclKind::Property(p) = &self.arena.decls[d.idx()].kind {
+                            if let Some(i) = p.initializer.filter(|i| Some(i.body) == self.body_id) {
+                                children.push(i.root);
+                            }
+                        }
+                    }
+                }
+            }
+            stack.extend(children.into_iter().map(|c| (c, false)));
+        }
+    }
+
     /// Whether `e` is a synthetic call (its callee is in `synthetic_callees`).
     pub fn is_synthetic_call(&self, e: ExprId) -> bool {
         self.synthetic_callees.contains_key(&e)

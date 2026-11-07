@@ -912,6 +912,8 @@ impl BodyResolver {
                 // wired: the delegate expression is completed on its own.
                 let e = this.complete_call(e, &ResolutionMode::ContextIndependent, false);
                 this.analyze_remaining_lambda_arguments(e);
+                // `integerLiteralAndOperatorApproximationTransformer`
+                this.approximate_integer_literal_and_operator(e, None);
                 let e = this.resolved_provide_delegate_if_successful(provide_delegate_call, e).unwrap_or(e);
                 if let ExprKind::WrappedDelegate { expression, .. } = &mut this.e_mut(root).kind {
                     *expression = e;
