@@ -326,6 +326,6 @@ impl TypeScope for ClassUseSiteMemberScope {
         self.process_direct_overridden(property, OverriddenKind::Property, processor)
     }
     fn describe(&self) -> String {
-        format!("Use site scope of {}", self.class.class_id().as_string())
+        format!("Use site scope of {}", super::fir_class_id_string(self.class.class_id()))
     }
 }

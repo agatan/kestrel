@@ -292,16 +292,6 @@ impl TypeScope for ClassSubstitutionScope {
         self.process_direct_overridden(property, OverriddenKind::Property, processor)
     }
     fn describe(&self) -> String {
-        format!("Substitution scope for [{}] for type {:?}", self.use_site_member_scope.describe(), self.dispatch_receiver_type_for_substituted_members)
+        format!("Substitution scope for [{}] for type {}", self.use_site_member_scope.describe(), crate::library::render::render_type(self.dispatch_receiver_type_for_substituted_members))
     }
 }
-
-/// The override created by this scope for `original`, if any (tests, debugging).
-impl ClassSubstitutionScope {
-    pub fn computed_override(&self, original: CallableSymbol) -> Option<CallableSymbol> {
-        self.overrides.get(&original)
-    }
-}
-
-#[allow(dead_code)]
-fn _assert_kind(_: SyntheticKind) {}

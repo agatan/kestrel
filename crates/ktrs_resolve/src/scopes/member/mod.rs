@@ -50,6 +50,7 @@ pub mod fake_override;
 pub mod intersection;
 pub mod override_checker;
 pub mod provider;
+pub mod resolver_env;
 pub mod session;
 pub mod subst;
 pub mod substitution;
@@ -525,6 +526,15 @@ pub fn containing_class_lookup_tag(s: CallableSymbol) -> Option<ClassId> {
             _ => None,
         },
         None => d.dispatch_class,
+    }
+}
+
+/// `ClassId.toString()` upstream (`/Name` in the root package).
+pub fn fir_class_id_string(id: ClassId) -> String {
+    if id.package().is_root() {
+        format!("/{}", id.relative().as_string())
+    } else {
+        id.as_string()
     }
 }
 
