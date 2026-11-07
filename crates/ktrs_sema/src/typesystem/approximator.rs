@@ -35,6 +35,9 @@ pub enum TypeApproximatorConfiguration {
     /// (false, true), `ApproximateLocalAndAnonymousTypes` (true, true).
     PublicDeclaration { approximate_local_types: bool, approximate_anonymous: bool },
     IncorporationConfiguration,
+    /// `VariableReadinessCalculator.StubTypesAwareIncorporationConfiguration`: an
+    /// `AbstractIncorporationConfiguration` with `stubTypesEqualToAnything = false`.
+    StubTypesAwareIncorporation,
     SubtypeCapturedTypesApproximation,
     TopLevelIntegerLiteralTypeApproximationWithExpectedType { expected_type_for_integer_literal_type: Option<TypeId> },
     InternalTypesApproximation,
@@ -55,7 +58,7 @@ impl TypeApproximatorConfiguration {
     /// configurations that are not of that kind.
     fn captured_types_and_ilt_approximation(self) -> Option<Option<CaptureStatus>> {
         match self {
-            Conf::IncorporationConfiguration => Some(Some(CaptureStatus::ForIncorporation)),
+            Conf::IncorporationConfiguration | Conf::StubTypesAwareIncorporation => Some(Some(CaptureStatus::ForIncorporation)),
             Conf::SubtypeCapturedTypesApproximation => Some(Some(CaptureStatus::ForSubtyping)),
             Conf::InternalTypesApproximation | Conf::FinalApproximationAfterResolutionAndInference => Some(Some(CaptureStatus::FromExpression)),
             Conf::IntermediateApproximationToSupertypeAfterCompletionInK2 | Conf::TypeArgumentApproximationAfterCompletionInK2 => Some(None),
@@ -88,7 +91,7 @@ impl TypeApproximatorConfiguration {
     }
 
     pub fn stub_types_equal_to_anything(self) -> bool {
-        true
+        self != Conf::StubTypesAwareIncorporation
     }
 
     pub fn approximate_integer_literal_constant_types(self) -> bool {
@@ -175,7 +178,7 @@ impl TypeApproximatorConfiguration {
                 // Only approximate captured types when they contain a raw supertype (K1 compatibility).
                 ctx.capture_status(cc) == CaptureStatus::FromExpression && ctx.has_raw_super_type_recursive(cc)
             }
-            Conf::IncorporationConfiguration => {
+            Conf::IncorporationConfiguration | Conf::StubTypesAwareIncorporation => {
                 let base = |c: CapturedConstructorId| ctx.capture_status(c) == CaptureStatus::ForIncorporation;
                 if base(cc) {
                     return true;

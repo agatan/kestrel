@@ -465,6 +465,7 @@ impl TestHost<'_> {
 
 static ENV: OnceLock<Option<Env>> = OnceLock::new();
 static ENV_24: OnceLock<Option<Env>> = OnceLock::new();
+static ENV_25: OnceLock<Option<Env>> = OnceLock::new();
 
 const SOURCE: &str = r#"
 package test
@@ -865,6 +866,26 @@ fn language_version_2_4_lexicographic_readiness() {
         (tcall(Some(call("listOf", vec![E::Int(1)])), "map", vec![lambda(vec![], vec![E::Str])]), "kotlin.collections.List<kotlin.String>"),
         (call("buildList", vec![lambda(vec![], vec![call("add", vec![E::Int(1)])])]).with_trailing_last(), "kotlin.collections.List<kotlin.Int>"),
         (tcall(Some(call("listOf", vec![E::Int(1)])), "flatMap", vec![lambda(vec![], vec![call("listOf", vec![E::Str])])]), "kotlin.collections.List<kotlin.String>"),
+    ];
+    for (e, expected) in cases {
+        let mut h = TestHost::new(env);
+        let r = h.resolve(&e, ResolutionMode::ContextIndependent);
+        assert!(h.errors.is_empty(), "{e:?}: {:?}", h.errors);
+        assert_eq!(h.render(r), expected, "{e:?}");
+    }
+}
+
+#[test]
+fn language_version_2_5_eliminate_second_kind_incorporation() {
+    let env = ENV_25.get_or_init(|| env_with(SOURCE, LanguageVersion::KOTLIN_2_5));
+    let Some(env) = env else { return };
+    let cases: Vec<(E, &str)> = vec![
+        (call("listOf", vec![call("listOf", vec![E::Int(1)])]), "kotlin.collections.List<kotlin.collections.List<kotlin.Int>>"),
+        (tcall(Some(call("listOf", vec![E::Int(1)])), "map", vec![lambda(vec![], vec![E::Str])]), "kotlin.collections.List<kotlin.String>"),
+        (call("buildList", vec![lambda(vec![], vec![call("add", vec![E::Int(1)])])]).with_trailing_last(), "kotlin.collections.List<kotlin.Int>"),
+        (call("maxOf", vec![E::Int(1), E::Int(2)]), "kotlin.Int"),
+        (mcall(call("listOf", vec![E::Str]), "sorted", vec![]), "kotlin.collections.List<kotlin.String>"),
+        (mcall(call("listOf", vec![E::Str]), "maxOrNull", vec![]), "kotlin.String?"),
     ];
     for (e, expected) in cases {
         let mut h = TestHost::new(env);

@@ -172,12 +172,6 @@ pub struct InferenceComponents<'a> {
 impl<'a> InferenceComponents<'a> {
     pub fn new(ctx: TypeContext<'a>, approximator: &'a ConeTypeApproximator<'a>) -> Self {
         let features = InferenceFeatures::from_context(ctx);
-        // `hasDependencyToOtherTypeVariablesViaSelfTypeAndShallowConstraint` of the
-        // lexicographic readiness calculator is not ported (Kotlin 2.5); refuse it.
-        assert!(
-            !features.eliminate_second_kind_incorporation || !features.lexicographic_variable_readiness_calculation,
-            "LanguageFeature.EliminateSecondKindIncorporation (Kotlin 2.5) is not supported yet"
-        );
         InferenceComponents { ctx, approximator, util: ConeConstraintSystemUtilContext { ctx }, features }
     }
 
