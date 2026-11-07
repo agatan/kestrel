@@ -310,6 +310,7 @@ dependencies = [
  "ktrs_project",
  "ktrs_sema",
  "ktrs_syntax",
+ "parking_lot",
  "rayon",
  "rustc-hash",
  "smallvec",

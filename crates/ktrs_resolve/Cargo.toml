@@ -14,3 +14,4 @@ indexmap = "2"
 ktrs_syntax = { path = "../ktrs_syntax" }
 ktrs_hir_builder = { path = "../ktrs_hir_builder" }
 rayon = "1"
+parking_lot = "0.12"
