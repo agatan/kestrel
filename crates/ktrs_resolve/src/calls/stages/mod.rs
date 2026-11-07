@@ -12,6 +12,7 @@
 pub mod argument_checking;
 pub mod arguments_mapper;
 pub mod callable_references;
+pub mod dsl;
 pub mod function_types;
 
 use std::rc::Rc;
@@ -109,7 +110,7 @@ fn check(stage: Stage, host: &mut dyn ResolutionHost, candidate: &CandidateRef, 
         CheckExtensionReceiver => argument_checking::check_extension_receiver(host, candidate, sink),
         CheckArguments => argument_checking::check_arguments(host, candidate, sink),
         CheckContextArguments => argument_checking::check_context_arguments(host, candidate, sink),
-        CheckShadowedImplicits => Ok(()),
+        CheckShadowedImplicits => dsl::check_shadowed_implicits(host, candidate, sink),
         CheckCallModifiers => check_call_modifiers(candidate, sink),
         EagerResolveOfCallableReferences => callable_references::eager_resolve_of_callable_references(host, candidate, sink),
         EagerResolveOfCollectionLiteral | EagerResolveOfContextSensitiveSimpleName => Ok(()),
@@ -143,6 +144,7 @@ fn check(stage: Stage, host: &mut dyn ResolutionHost, candidate: &CandidateRef, 
             Ok(())
         }
         TypeVariablesInExplicitReceivers => type_variables_in_explicit_receivers(host, candidate, sink),
+        // `LanguageFeature.InferThrowableTypeParameterToUpperBound` is not enabled by any language version.
         InferThrowableTypeParameterToUpperBound => Ok(()),
         CheckLambdaAgainstTypeVariableContradiction => argument_checking::check_lambda_against_type_variable_contradiction(host, candidate, sink),
         CheckCallableReferenceExpectedType => callable_references::check_callable_reference_expected_type(host, candidate, sink),

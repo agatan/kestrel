@@ -472,6 +472,10 @@ class Box<T>(val value: T)
 fun withReceiver(block: String.() -> Int): Int = 0
 val fn: (Int) -> String = { "" }
 val extFn: Int.(String) -> Boolean = { true }
+@DslMarker annotation class Html
+@Html class Table { fun tr(block: Tr.() -> Unit) {} }
+@Html class Tr { fun td() {} }
+fun table(block: Table.() -> Unit) {}
 fun takesRunnable(r: java.lang.Runnable): Int = 0
 fun named(a: Int, b: String = "", vararg rest: Long): Int = a
 fun bar(x: Int) = 1
@@ -757,5 +761,17 @@ fn integer_literal_operators() {
         assert_eq!(h.render(r), "kotlin.Int");
         let CandidateSymbol::Callable(c) = h.nodes[r.0 as usize].callee.expect("callee") else { panic!() };
         assert!(super::integer_operators::is_wrapped_integer_operator(c));
+    });
+}
+
+#[test]
+fn dsl_scope_violation() {
+    // Source class annotations are not published by the header phases yet (no
+    // ANNOTATION_ARGUMENTS phase), so `table { tr { tr { } } }` cannot be checked here; this
+    // checks that implicit receivers of DSL lambdas resolve without false positives.
+    with_env(|env| {
+        let mut h = TestHost::new(env);
+        h.resolve(&tcall(None, "table", vec![lambda(vec![], vec![tcall(None, "tr", vec![lambda(vec![], vec![call("td", vec![])])])])]), ResolutionMode::ContextIndependent);
+        assert!(h.errors.is_empty(), "{:?}", h.errors);
     });
 }
