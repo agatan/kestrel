@@ -195,8 +195,13 @@ impl DfaHost for Host {
     fn invocation_kind(&self, f: DeclKey) -> Option<EventOccurrencesRange> {
         self.invocation.get(&f).copied().flatten()
     }
-    fn inline_status(&self, _f: DeclKey) -> InlineStatus {
-        InlineStatus::Inline
+    fn inline_status(&self, f: DeclKey) -> InlineStatus {
+        // Lambdas called in place are arguments of inline functions (`run`) in these tests.
+        if self.invocation.get(&f).copied().flatten().is_some() {
+            InlineStatus::Inline
+        } else {
+            InlineStatus::NoInline
+        }
     }
     fn lambda_argument_parent(&self, f: DeclKey) -> Option<ExprRef> {
         self.lambda_parent.get(&f).copied()
@@ -252,16 +257,21 @@ struct T {
 }
 
 fn local_symbol(name: &str, kind: CallableKind, ty: TypeId) -> CallableSymbol {
-    let d = CallableData::new(kind, CallableId::top_level(FqName::parse(""), Name::new(name)), Origin::Local { session: SessionId(0), file: FileId(0), body: BodyId(0), decl: DeclId(0) });
+    let d = CallableData::new(kind, CallableId::top_level(FqName::parse(""), Name::new(name)), Origin::Source { session: SessionId(0), file: FileId(0), decl: DeclId(0) });
     d.return_type.set(ty).unwrap();
     CallableSymbol::alloc(d)
 }
 
 impl T {
     fn new(src: &str) -> T {
+        Self::with_function(src, 0)
+    }
+
+    /// Fixture for the `index`-th top-level declaration (a function).
+    fn with_function(src: &str, index: usize) -> T {
         let tree = ktrs_syntax::parse_file(src);
         let file = ktrs_hir_builder::build_file(&tree, FileId(0));
-        let f_id = file.declarations[0];
+        let f_id = file.declarations[index];
         let DeclKind::Function(fd) = &file.decl(f_id).kind else { panic!("expected a function") };
         let body = fd.body.expect("body").body;
         let env = ENV.get_or_init(env);
@@ -1026,5 +1036,49 @@ fn dump_elvis_return_simple() {
     let out = render_graphs(t.a.cfg(), &t.h, "elvisReturnSimple.kt", &roots, &RenderOptions::default());
     let out = out.replace("test.kt", "elvisReturnSimple.kt").replace("lval s1: R|kotlin/Nothing|", "lval s1: R|kotlin/Nothing|");
     let expected = std::fs::read_to_string(kotlin_repo().join("compiler/testData/diagnostics/tests/elvisReturnSimple.dot")).expect("Kotlin checkout with test data");
+    assert_eq!(out.trim_end(), expected.trim_end());
+}
+
+/// compiler/testData/diagnostics/tests/cfg/postponedLambdas.kt: a lambda argument that is not
+/// called in place.
+#[test]
+fn dump_postponed_lambdas() {
+    let src = "inline fun foo(vararg x: Any) {}\n\nfun test(a: Any, b: Any, c: Any) {\n    foo(a, { \"\" }, b)\n}\n";
+    let mut t = T::with_function(src, 1);
+    let a = t.param("a", st().any);
+    let b = t.param("b", st().any);
+    let foo = DeclKey { body: None, decl: t.h.file.declarations[0] };
+    t.a.enter_file(&mut t.h, true);
+    // fun foo(vararg x: Any) {}
+    t.a.enter_function(&mut t.h, foo);
+    t.block(|_| {});
+    t.a.exit_function(&mut t.h, foo);
+    // fun test(...) { foo(a, { "" }, b) }
+    t.start();
+    let l = t.lambda(0);
+    let call = t.expr(ExprShape::Other, Some(st().unit), "R|/foo|(...)");
+    t.a.enter_call_arguments(&mut t.h, call, true, &[l]);
+    let ae = t.access(a);
+    t.h.exprs[ae.0 as usize].label = "R|<local>/a|".into();
+    let le = t.expr(ExprShape::AnonymousFunction(l), None, "lambda");
+    t.a.enter_anonymous_function_expression(&mut t.h, le, l);
+    let be = t.access(b);
+    t.h.exprs[be.0 as usize].label = "R|<local>/b|".into();
+    t.a.exit_call_arguments(&mut t.h);
+    t.a.enter_function_call(&mut t.h, call);
+    t.h.invocation.insert(l, None);
+    t.a.enter_function(&mut t.h, l);
+    t.block(|t| {
+        let s = t.expr(ExprShape::Literal(LiteralConst::Other), Some(st().string), "String()");
+        t.a.exit_literal_expression(&mut t.h, s);
+    });
+    t.a.exit_function(&mut t.h, l);
+    t.a.exit_function_call(&mut t.h, call, true, true);
+    t.finish();
+    t.a.exit_file(&mut t.h);
+
+    let roots = root_graphs(t.a.cfg());
+    let out = render_graphs(t.a.cfg(), &t.h, "postponedLambdas.kt", &roots, &RenderOptions::default()).replace("test.kt", "postponedLambdas.kt");
+    let expected = std::fs::read_to_string(kotlin_repo().join("compiler/testData/diagnostics/tests/cfg/postponedLambdas.dot")).expect("Kotlin checkout with test data");
     assert_eq!(out.trim_end(), expected.trim_end());
 }
