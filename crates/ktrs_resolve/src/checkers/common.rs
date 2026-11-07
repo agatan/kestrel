@@ -1,0 +1,33 @@
+//! `CommonDeclarationCheckers`, `CommonExpressionCheckers`, `CommonTypeCheckers`.
+//!
+//! Port of the checker sets of compiler/fir/checkers/checkers.common/src/org/jetbrains/kotlin/fir/
+//! analysis/checkers/{CommonDeclarationCheckers,CommonExpressionCheckers,CommonTypeCheckers}.kt
+//! from the Kotlin project (Copyright 2010-2026 JetBrains s.r.o. and Kotlin Programming Language
+//! contributors, Apache License 2.0). Modified: translated to Rust; only ported checkers are
+//! listed, in upstream order.
+
+use super::declaration::{modifier, type_parameter_bounds};
+use super::registry::{Checkers, DeclarationCheckers, ExpressionCheckers, TypeCheckers};
+use super::types::{platform_class_mapped, redundant_nullable};
+
+pub fn common_checkers() -> Checkers {
+    Checkers { declarations: declaration_checkers(), expressions: expression_checkers(), types: type_checkers() }
+}
+
+fn declaration_checkers() -> DeclarationCheckers {
+    DeclarationCheckers {
+        basic: vec![modifier::modifier_checker],
+        type_parameter: vec![type_parameter_bounds::type_parameter_bounds_checker],
+        ..Default::default()
+    }
+}
+
+fn expression_checkers() -> ExpressionCheckers {
+    ExpressionCheckers::default()
+}
+
+fn type_checkers() -> TypeCheckers {
+    TypeCheckers {
+        type_ref: vec![redundant_nullable::redundant_nullable_checker, platform_class_mapped::platform_class_mapped_to_kotlin_type_ref_checker],
+    }
+}

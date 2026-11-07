@@ -24,6 +24,9 @@ use ktrs_syntax::{NodeId, SyntaxTree};
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, PartialOrd, Ord)]
 pub enum Severity {
     Warning,
+    /// `FIXED_WARNING`: a warning whose level was set by `-Xwarning-level=NAME:warning` (not
+    /// affected by `-Werror`).
+    FixedWarning,
     Error,
 }
 
@@ -50,6 +53,8 @@ pub enum Positioning {
     /// The `KtTypeArgumentList` of the user type whose reference expression is the source
     /// (`FirTypeArgumentList.source` of a qualifier part); the source itself when it has none.
     TypeArgumentListOfQualifierPart,
+    /// A `SourceElementPositioningStrategies` entry of the checkers' factories.
+    Strategy(crate::checkers::positioning::Strategy),
 }
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
@@ -77,6 +82,9 @@ impl Diagnostic {
             return None;
         }
         let node = NodeId(self.source.node.0);
+        if let Positioning::Strategy(s) = self.positioning {
+            return crate::checkers::positioning::mark(tree, node, s);
+        }
         // `PositioningStrategy.isValid`: diagnostics on elements ending in a syntax error are
         // not reported.
         if has_syntax_errors(tree, node) {
@@ -99,6 +107,7 @@ impl Diagnostic {
                 Some(s) => NodeId(s.0),
                 None => node,
             },
+            Positioning::Strategy(_) => unreachable!("handled above"),
         };
         Some(mark_element(tree, target))
     }

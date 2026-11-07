@@ -1,0 +1,49 @@
+//! Language features consulted by checkers.
+//!
+//! The entries are `org.jetbrains.kotlin.config.LanguageFeature` names and `sinceVersion`s from
+//! core/language.version-settings/src/org/jetbrains/kotlin/config/LanguageVersionSettings.kt of
+//! the Kotlin project (Copyright 2010-2026 JetBrains s.r.o. and Kotlin Programming Language
+//! contributors, Apache License 2.0). Modified: translated to Rust. They are kept here rather
+//! than in `typesystem::LanguageFeature` because only checkers read them.
+
+use ktrs_sema::typesystem::LanguageVersion;
+
+use crate::session::LanguageVersionSettings;
+
+/// A language feature read by checkers: upstream name and `sinceVersion` (`None`: not enabled
+/// by default).
+#[derive(Clone, Copy, Debug)]
+pub struct Feature {
+    pub name: &'static str,
+    pub since: Option<LanguageVersion>,
+}
+
+macro_rules! features {
+    ($($id:ident = $since:expr,)*) => {$(
+        #[allow(non_upper_case_globals)]
+        pub const $id: Feature = Feature { name: stringify!($id), since: $since };
+    )*};
+}
+
+const V2_1: Option<LanguageVersion> = Some(LanguageVersion::KOTLIN_2_1);
+const V2_4: Option<LanguageVersion> = Some(LanguageVersion::KOTLIN_2_4);
+const V2_5: Option<LanguageVersion> = Some(LanguageVersion::KOTLIN_2_5);
+
+features! {
+    ProhibitInlineModifierOnPrimaryConstructorParameters = V2_1,
+    LocalVariableTargetedAnnotationOnDestructuring = V2_4,
+    ForbidInlineEnumEntries = V2_4,
+    ForbidExternalEnumEntriesAndPrimaryConstructorProperties = V2_5,
+    ExplicitInlineValueClassesSyntax = V2_5,
+    MultiPlatformProjects = None,
+    CompanionExtensions = None,
+    FullValueClasses = None,
+}
+
+/// `languageVersionSettings.supportsFeature(feature)`.
+pub fn supports(settings: &LanguageVersionSettings, f: Feature) -> bool {
+    if let Some(on) = settings.explicit_features.get(f.name) {
+        return *on;
+    }
+    f.since.is_some_and(|since| since <= settings.language_version)
+}
