@@ -189,6 +189,20 @@ impl<'t> FileSemantic<'t> {
         if let Some(&(b, e)) = self.callees.get(&node.0) {
             return Some((b, e));
         }
+        // The target of an assignment (`x = ...`, `a.x = ...`): the assignment's lvalue.
+        if let Some(p) = t.parent(node).filter(|p| t.node(*p).kind == BINARY_EXPRESSION) {
+            let is_left = t.children(p).find(|c| ktrs_lint_psi_is_expression(t.node(*c).kind)) == Some(node);
+            if is_left {
+                if let Some(&(b, e)) = self.exprs.get(&p.0) {
+                    if let ExprKind::Assignment { lvalue, .. } = &self.arena(b).expr(e).kind {
+                        let l = self.unwrap_call(b, *lvalue);
+                        if callee_of(&self.arena(b).expr(l).kind).is_some() {
+                            return Some((b, l));
+                        }
+                    }
+                }
+            }
+        }
         match t.node(node).kind {
             CALL_EXPRESSION => {
                 let callee = t.children(node).find(|c| ktrs_lint_psi_is_expression(t.node(*c).kind))?;
@@ -657,9 +671,18 @@ impl SemanticBackend for FileSemantic<'_> {
                 });
             }
         }
-        let &(b, e) = self.exprs.get(&node.0)?;
-        match &self.arena(b).expr(e).kind {
-            ExprKind::ResolvedQualifier(q) => q.symbol.map(|c| SymbolHandle::Class(c.0)),
+        if let Some(&(b, e)) = self.exprs.get(&node.0) {
+            if let ExprKind::ResolvedQualifier(q) = &self.arena(b).expr(e).kind {
+                return q.symbol.map(|c| SymbolHandle::Class(c.0));
+            }
+        }
+        // A name whose reference has no source of its own (selectors, assignment targets).
+        let (b, e) = self.call_expr(node)?;
+        match callee_of(&self.arena(b).expr(e).kind)? {
+            Reference::ResolvedNamed { symbol: ResolvedSymbol::Callable(c), .. } | Reference::ResolvedError { symbol: ResolvedSymbol::Callable(c), .. } => {
+                Some(SymbolHandle::Callable(crate::member_scopes::unwrap_substitution_overrides(*c).0))
+            }
+            Reference::ResolvedNamed { symbol, .. } | Reference::ResolvedError { symbol, .. } => Some(sym_handle(*symbol)),
             _ => None,
         }
     }
