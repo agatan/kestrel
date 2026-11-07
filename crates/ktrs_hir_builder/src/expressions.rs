@@ -333,7 +333,7 @@ impl Builder<'_> {
     pub(crate) fn generate_resolved_access_expression(&mut self, source: Source, variable: DeclLoc) -> ExprId {
         let name = self.decl_name(variable);
         let target = self.decl_ref(variable);
-        self.expr(source, ExprKind::QualifiedAccess { callee: Reference::Resolved { name, target, source }, explicit_receiver: None, type_arguments: Vec::new() })
+        self.expr(source, ExprKind::QualifiedAccess { callee: Reference::Resolved { name, target, source }, explicit_receiver: None, type_arguments: Vec::new(), resolved: None })
     }
 
     pub(crate) fn decl_name(&self, loc: DeclLoc) -> Name {
@@ -383,7 +383,7 @@ impl Builder<'_> {
     pub(crate) fn call(&mut self, source: Source, callee: Reference, receiver: Option<ExprId>, arguments: Vec<Argument>, origin: CallOrigin) -> ExprId {
         self.expr(
             source,
-            ExprKind::Call { callee, explicit_receiver: receiver, type_arguments: Vec::new(), arguments, origin, is_implicit_invoke: false },
+            ExprKind::Call { callee, explicit_receiver: receiver, type_arguments: Vec::new(), arguments, origin, is_implicit_invoke: false, resolved: None },
         )
     }
 
@@ -596,7 +596,7 @@ impl Builder<'_> {
             ExprKind::QualifiedAccess {
                 callee: Reference::Named { name, source: reference_source },
                 explicit_receiver: None,
-                type_arguments: Vec::new(),
+                type_arguments: Vec::new(), resolved: None
             },
         )
     }
@@ -754,7 +754,7 @@ impl Builder<'_> {
         }
         let used_as_expression = self.used_as_expression(expression.0);
         let source = self.src(expression.0);
-        self.expr(source, ExprKind::When { subject_variable: None, branches, used_as_expression })
+        self.expr(source, ExprKind::When { subject_variable: None, branches, used_as_expression, exhaustiveness: None })
     }
 
     fn visit_when_expression(&mut self, expression: KtWhenExpression) -> ExprId {
@@ -862,7 +862,7 @@ impl Builder<'_> {
             branches.push(WhenBranch { source: entry_source, condition, result: branch_body, has_guard });
         }
         let source = self.src(expression.0);
-        self.expr(source, ExprKind::When { subject_variable, branches, used_as_expression })
+        self.expr(source, ExprKind::When { subject_variable, branches, used_as_expression, exhaustiveness: None })
     }
 
     /// `Array<KtWhenCondition>.toFirWhenCondition`.
@@ -960,7 +960,7 @@ impl Builder<'_> {
         let condition = self.to_fir_expression(expression.condition(t).map(|e| e.0), "No condition in do-while loop", condition_node);
         let block = self.to_fir_block(expression.body(t).map(|e| e.0));
         self.ctx.fir_loop_targets.pop();
-        *self.e_mut(loop_expr) = Expr { source, kind: ExprKind::DoWhile { label, condition, block }, annotations: Vec::new() };
+        *self.e_mut(loop_expr) = Expr { source, kind: ExprKind::DoWhile { label, condition, block }, annotations: Vec::new(), ty: None };
         loop_expr
     }
 
@@ -972,7 +972,7 @@ impl Builder<'_> {
         let (loop_expr, label) = self.prepare_target(expression.0);
         let block = self.to_fir_block(expression.body(t).map(|e| e.0));
         self.ctx.fir_loop_targets.pop();
-        *self.e_mut(loop_expr) = Expr { source, kind: ExprKind::While { label, condition, block }, annotations: Vec::new() };
+        *self.e_mut(loop_expr) = Expr { source, kind: ExprKind::While { label, condition, block }, annotations: Vec::new(), ty: None };
         loop_expr
     }
 
@@ -1031,7 +1031,7 @@ impl Builder<'_> {
         block_statements.push(Stmt::Expr(body));
         let block = self.block(while_source, block_statements);
         self.ctx.fir_loop_targets.pop();
-        *self.e_mut(loop_expr) = Expr { source: while_source, kind: ExprKind::While { label, condition, block }, annotations: Vec::new() };
+        *self.e_mut(loop_expr) = Expr { source: while_source, kind: ExprKind::While { label, condition, block }, annotations: Vec::new(), ty: None };
         statements.push(Stmt::Expr(loop_expr));
         self.block(fake_source, statements)
     }
@@ -1653,7 +1653,7 @@ impl Builder<'_> {
         let (callee_reference, receiver_for_invoke) = self.split_to_callee_and_receiver(expression.callee_expression(t), source);
         let has_arguments = expression.value_argument_list(t).is_some() || expression.lambda_arguments(t).next().is_some();
         let result = if !has_arguments {
-            self.expr(source, ExprKind::QualifiedAccess { callee: callee_reference, explicit_receiver: None, type_arguments: Vec::new() })
+            self.expr(source, ExprKind::QualifiedAccess { callee: callee_reference, explicit_receiver: None, type_arguments: Vec::new(), resolved: None })
         } else {
             let callee_name = match &callee_reference {
                 Reference::Named { name, .. } => *name,
@@ -1670,7 +1670,7 @@ impl Builder<'_> {
                     type_arguments: Vec::new(),
                     arguments,
                     origin: CallOrigin::Regular,
-                    is_implicit_invoke: receiver_for_invoke.is_some(),
+                    is_implicit_invoke: receiver_for_invoke.is_some(), resolved: None
                 },
             )
         };
@@ -1754,7 +1754,7 @@ impl Builder<'_> {
             new_arguments.extend(arguments);
             let e = self.expr(
                 source,
-                ExprKind::Call { callee, explicit_receiver, type_arguments, arguments: new_arguments, origin, is_implicit_invoke: true },
+                ExprKind::Call { callee, explicit_receiver, type_arguments, arguments: new_arguments, origin, is_implicit_invoke: true, resolved: None },
             );
             self.e_mut(e).annotations = old.annotations;
             return e;
@@ -1788,7 +1788,7 @@ impl Builder<'_> {
             ExprKind::QualifiedAccess {
                 callee: Reference::This { label, source: source.with_kind(Desugaring::ReferenceInAtomicQualifiedAccess) },
                 explicit_receiver: None,
-                type_arguments: Vec::new(),
+                type_arguments: Vec::new(), resolved: None
             },
         )
     }
@@ -1803,7 +1803,7 @@ impl Builder<'_> {
             ExprKind::QualifiedAccess {
                 callee: Reference::Super { label, super_type, source: source.with_kind(Desugaring::ReferenceInAtomicQualifiedAccess) },
                 explicit_receiver: None,
-                type_arguments: Vec::new(),
+                type_arguments: Vec::new(), resolved: None
             },
         )
     }
@@ -1909,7 +1909,7 @@ impl Builder<'_> {
         let source = self.src(expression.0);
         self.expr(
             source,
-            ExprKind::CallableReference { callee, explicit_receiver, has_question_mark_at_lhs, type_arguments: Vec::new(), error_arguments },
+            ExprKind::CallableReference { callee, explicit_receiver, has_question_mark_at_lhs, type_arguments: Vec::new(), error_arguments, resolved: None },
         )
     }
 
@@ -2023,7 +2023,7 @@ impl Builder<'_> {
                             ExprKind::QualifiedAccess {
                                 callee: Reference::Named { name: initializer_name.unwrap_or(name), source: initializer_fake_source },
                                 explicit_receiver: Some(receiver),
-                                type_arguments: Vec::new(),
+                                type_arguments: Vec::new(), resolved: None
                             },
                         )
                     }
@@ -2034,10 +2034,11 @@ impl Builder<'_> {
                     b.expr(
                         component_call_source,
                         ExprKind::ComponentCall {
+                            callee: Reference::Named { name: Name::identifier(&format!("component{}", index + 1)), source: component_call_source },
                             receiver,
                             index: index as u32 + 1,
                             initializer_name: initializer_name.unwrap_or(name),
-                            is_short_form_with_parentheses: kind == DestructuringKind::PositionalWithParentheses,
+                            is_short_form_with_parentheses: kind == DestructuringKind::PositionalWithParentheses, resolved: None
                         },
                     )
                 }

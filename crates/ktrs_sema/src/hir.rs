@@ -16,11 +16,30 @@
 //!   [`DeclRef`]s into the arenas.
 //! - Declaration status is the declared modifier set ([`Modifiers`]); the raw builder adds the
 //!   bits FIR sets explicitly on generated declarations.
+//!
+//! # Resolved state
+//!
+//! Body resolution works on a private clone of a [`Body`] arena and turns it into the
+//! equivalent of FIR's resolved tree, in place: expressions get their type ([`Expr::ty`],
+//! `coneTypeOrNull`), body-arena type refs their resolved type ([`TypeRef::ty`]), references
+//! become [`Reference::ResolvedNamed`] / [`Reference::ResolvedError`] / ... (via
+//! [`Reference::WithCandidate`] during resolution), qualified accesses and calls get their
+//! receivers, context arguments, type arguments and argument mapping ([`ResolvedAccess`]), and
+//! new nodes are allocated in the arena for what FIR creates during resolution (implicit
+//! receivers, smart casts, resolved qualifiers, vararg groups, SAM conversions, desugared
+//! augmented assignments and increments, ...). Like FIR transformers, resolution replaces a
+//! child by storing the id of its replacement in the parent; replaced nodes stay in the arena
+//! unreferenced, so an [`ExprId`] keeps denoting the same node (FIR object identity).
+//!
+//! Rich resolution data that lives in `ktrs_resolve` (call candidates, `ConeDiagnostic`s) is
+//! referenced through [`CandidateId`] / [`ConeDiagnosticId`] handles into the storage of the
+//! resolved body that owns the arena.
 
 use smallvec::SmallVec;
 
-use crate::name::{ClassId, FqName, Name};
-use crate::types::TypeId;
+use crate::name::{CallableId, ClassId, FqName, Name};
+use crate::symbols::{CallableSymbol, ClassSymbol};
+use crate::types::{Projection, TypeId, TypeParamId};
 
 /// CST node id (`ktrs_syntax::NodeId`), `Src::NONE` for synthetic nodes without source.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, PartialOrd, Ord)]
@@ -359,6 +378,10 @@ pub struct TypeRef {
     pub source: Source,
     pub kind: TypeRefKind,
     pub annotations: Vec<ExprId>,
+    /// `FirResolvedTypeRef.coneType`: set by body resolution on type refs of body arenas (the
+    /// raw `kind` is kept as `delegatedTypeRef`). Header type refs stay unresolved: their types
+    /// are stored in the symbols.
+    pub ty: Option<TypeId>,
 }
 
 #[derive(Clone, Debug)]
@@ -655,6 +678,39 @@ pub struct AnonymousFunctionDecl {
     pub body: Option<Code>,
     pub has_expression_body: bool,
     pub contract: Option<ContractDescription>,
+    /// Set by body resolution.
+    pub resolved: Option<Box<ResolvedAnonymousFunction>>,
+}
+
+/// Resolved state of a `FirAnonymousFunction` beyond its symbol's signature.
+#[derive(Clone, Debug)]
+pub struct ResolvedAnonymousFunction {
+    /// `invocationKind` (from the callee's contract).
+    pub invocation_kind: Option<InvocationKind>,
+    pub inline_status: InlineStatus,
+    /// `typeRef`: the function type of the anonymous function.
+    pub function_type: TypeId,
+    /// `it` created by resolution (`hasExplicitParameterList == false` with one parameter):
+    /// the declaration appended to the arena and to `value_parameters`.
+    pub implicit_it: Option<DeclId>,
+}
+
+/// `EventOccurrencesRange` values an anonymous function's `invocationKind` can take.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum InvocationKind {
+    AtMostOnce,
+    ExactlyOnce,
+    AtLeastOnce,
+    Unknown,
+}
+
+/// `InlineStatus`.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum InlineStatus {
+    Inline,
+    NoInline,
+    CrossInline,
+    Unknown,
 }
 
 /// `FirLabel`.
@@ -672,6 +728,8 @@ pub struct Expr {
     pub kind: ExprKind,
     /// Annotations on annotated expressions / statements.
     pub annotations: Vec<ExprId>,
+    /// `coneTypeOrNull`: `None` in raw HIR and for statements that are not expressions.
+    pub ty: Option<TypeId>,
 }
 
 /// `ConstantValueKind`.
@@ -732,6 +790,170 @@ pub enum Reference {
     ToSymbol(crate::hir::SymbolRef),
     /// `FirErrorNamedReference`.
     Error { name: Option<Name>, diagnostic: Diagnostic, source: Source },
+
+    // ---- resolved references (body resolution)
+    /// `FirNamedReferenceWithCandidate` (`error == None`) / `FirErrorReferenceWithCandidate`:
+    /// the selected candidate of a call before completion.
+    WithCandidate { name: Name, candidate: CandidateId, error: Option<ConeDiagnosticId>, source: Source },
+    /// `FirResolvedNamedReference` and its subclasses.
+    ResolvedNamed { name: Name, symbol: ResolvedSymbol, kind: ResolvedReferenceKind, source: Source },
+    /// `FirResolvedErrorReference`: resolved to `symbol`, but with an error.
+    ResolvedError { name: Name, symbol: ResolvedSymbol, diagnostic: ConeDiagnosticId, source: Source },
+    /// `FirErrorNamedReference` created by resolution (`ConeUnresolvedNameError`, ...).
+    ConeError { name: Name, diagnostic: ConeDiagnosticId, source: Source },
+    /// `FirThisReference` after resolution (explicit or implicit receiver).
+    BoundThis {
+        label: Option<Name>,
+        /// `boundSymbol`; `None` when unresolved (`diagnostic` is then set).
+        bound: Option<ThisOwner>,
+        /// `contextReceiverNumber` of legacy context receivers.
+        context_receiver_number: Option<u32>,
+        is_implicit: bool,
+        diagnostic: Option<ConeDiagnosticId>,
+        source: Source,
+    },
+}
+
+/// `FirBasedSymbol` a resolved reference points to.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum ResolvedSymbol {
+    Callable(CallableSymbol),
+    /// Class-like (class, object, type alias); constructors are callables.
+    Class(ClassSymbol),
+    TypeParameter(TypeParamId),
+}
+
+impl ResolvedSymbol {
+    pub fn callable(self) -> Option<CallableSymbol> {
+        match self {
+            ResolvedSymbol::Callable(c) => Some(c),
+            _ => None,
+        }
+    }
+}
+
+/// Which `FirResolvedNamedReference` subclass a resolved reference is.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ResolvedReferenceKind {
+    /// `FirResolvedNamedReferenceImpl`.
+    Plain,
+    /// `FirPropertyFromParameterResolvedNamedReference` (constructor parameter access that
+    /// resolved to the property generated from it).
+    PropertyFromParameter,
+    /// `FirPropertyWithExplicitBackingFieldResolvedNamedReference`.
+    PropertyWithExplicitBackingField { has_visible_backing_field: bool },
+    /// `FirResolvedCallableReference` (`a::b`).
+    Callable { inferred_type_arguments: Vec<TypeId>, mapped_arguments: Option<Vec<ExprId>> },
+}
+
+/// `FirThisOwnerSymbol`: what `this` is bound to.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum ThisOwner {
+    /// Dispatch receiver of a class/object (or a companion object / object as static receiver).
+    Class(ClassSymbol),
+    /// The extension receiver (`FirReceiverParameterSymbol`) of a function, property or
+    /// anonymous function.
+    ExtensionReceiver(CallableSymbol),
+    /// A context parameter / legacy context receiver of a callable.
+    ContextReceiver(CallableSymbol, u32),
+}
+
+/// Handle of a call candidate in the candidate storage of the resolution that created it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct CandidateId(pub u32);
+
+/// Handle of a `ConeDiagnostic` in the storage of the resolved body that owns the arena.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, PartialOrd, Ord)]
+pub struct ConeDiagnosticId(pub u32);
+
+/// Resolution results of a `FirQualifiedAccessExpression` / `FirCall` / `FirDelegatedConstructorCall`.
+#[derive(Clone, Debug, Default)]
+pub struct ResolvedAccess {
+    pub dispatch_receiver: Option<ExprId>,
+    pub extension_receiver: Option<ExprId>,
+    /// `contextArguments`.
+    pub context_arguments: Vec<ExprId>,
+    /// `typeArguments` after completion (explicit or inferred), in type parameter order.
+    pub type_arguments: Vec<Projection>,
+    /// `FirResolvedArgumentList`: arguments in call order after completion (named/spread
+    /// wrappers removed, vararg elements grouped into `VarargArguments`), each with the index
+    /// of its value parameter in the callee's signature. `None` for property accesses and
+    /// unresolved calls (whose arguments stay in the raw list).
+    pub argument_mapping: Option<Vec<MappedArgument>>,
+    /// `nonFatalDiagnostics`.
+    pub non_fatal_diagnostics: Vec<ConeDiagnosticId>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MappedArgument {
+    pub expr: ExprId,
+    pub parameter: u32,
+}
+
+/// `SmartcastStability`.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum SmartcastStability {
+    StableValue,
+    ExpectProperty,
+    PropertyWithGetter,
+    AlienPublicProperty,
+    CapturedVariable,
+    MutableProperty,
+    DelegatedProperty,
+}
+
+/// Element of `lowerTypesFromSmartCast` (`DfaType`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum SmartcastLowerType {
+    Cone(TypeId),
+    Symbol(ResolvedSymbol),
+    BooleanLiteral(bool),
+}
+
+/// `FirFunctionConversionKind`.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum FunctionConversionKind {
+    SamConversion,
+    /// `SuspendConversion` (function value used where a suspend function type is expected).
+    SuspendConversion,
+}
+
+/// `ExhaustivenessStatus`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ExhaustivenessStatus {
+    ProperlyExhaustive,
+    RedundantlyExhaustive,
+    ExhaustiveAsNothing,
+    NotExhaustive { reasons: Vec<WhenMissingCase>, subject_type: Option<TypeId> },
+}
+
+impl ExhaustivenessStatus {
+    /// `FirWhenExpression.isExhaustive`.
+    pub fn is_exhaustive(&self) -> bool {
+        !matches!(self, ExhaustivenessStatus::NotExhaustive { .. })
+    }
+}
+
+/// `WhenMissingCase`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WhenMissingCase {
+    Unknown,
+    NullIsMissing,
+    BooleanIsMissing(bool),
+    /// `IsTypeCheckIsMissing` (`is_singleton`: object, checked with `==`).
+    IsTypeCheckIsMissing { class_id: ClassId, is_singleton: bool, num_type_args: u32 },
+    EnumCheckIsMissing(CallableId),
+}
+
+/// Resolution results of an annotation call.
+#[derive(Clone, Debug)]
+pub struct ResolvedAnnotation {
+    /// `calleeReference` (the annotation class constructor).
+    pub callee: Reference,
+    /// `argumentMapping`: parameter name → argument expression (in `arguments_body`).
+    pub argument_mapping: Vec<(Name, ExprId)>,
+    /// Annotation type (`annotationTypeRef.coneType`).
+    pub ty: TypeId,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -865,7 +1087,12 @@ pub enum ExprKind {
     /// `FirStringConcatenationCall` (templates with expressions; folded `"a" + "b"`).
     StringConcatenation { arguments: Vec<ExprId>, interpolation_prefix: Box<str>, is_folded_strings: bool },
     /// `FirPropertyAccessExpression` (also simple names, `this`, `super`).
-    QualifiedAccess { callee: Reference, explicit_receiver: Option<ExprId>, type_arguments: Vec<TypeProjectionRef> },
+    QualifiedAccess {
+        callee: Reference,
+        explicit_receiver: Option<ExprId>,
+        type_arguments: Vec<TypeProjectionRef>,
+        resolved: Option<Box<ResolvedAccess>>,
+    },
     /// `FirFunctionCall` / `FirImplicitInvokeCall`.
     Call {
         callee: Reference,
@@ -875,13 +1102,28 @@ pub enum ExprKind {
         origin: CallOrigin,
         /// `FirImplicitInvokeCall` (`expr(args)` → `expr.invoke(args)`).
         is_implicit_invoke: bool,
+        resolved: Option<Box<ResolvedAccess>>,
     },
     /// `FirComponentCall` (`componentN()` of a positional destructuring declaration).
-    ComponentCall { receiver: ExprId, index: u32, initializer_name: Name, is_short_form_with_parentheses: bool },
+    ComponentCall {
+        /// `componentN` (a `Named` reference in raw HIR).
+        callee: Reference,
+        receiver: ExprId,
+        index: u32,
+        initializer_name: Name,
+        is_short_form_with_parentheses: bool,
+        resolved: Option<Box<ResolvedAccess>>,
+    },
     /// `FirBlock` / `FirSingleExpressionBlock`.
     Block { statements: Vec<Stmt> },
     /// `FirWhenExpression` (also `if`).
-    When { subject_variable: Option<DeclId>, branches: Vec<WhenBranch>, used_as_expression: bool },
+    When {
+        subject_variable: Option<DeclId>,
+        branches: Vec<WhenBranch>,
+        used_as_expression: bool,
+        /// `exhaustivenessStatus` (set by `FirWhenExhaustivenessTransformer`).
+        exhaustiveness: Option<Box<ExhaustivenessStatus>>,
+    },
     /// `FirWhenSubjectExpression`: access to the subject variable (`None` without subject).
     WhenSubject { variable: Option<DeclId> },
     /// `FirElseIfTrueCondition`.
@@ -932,15 +1174,24 @@ pub enum ExprKind {
         type_arguments: Vec<TypeProjectionRef>,
         /// Arguments of the invalid `::foo(args)` syntax.
         error_arguments: Option<Vec<ExprId>>,
+        resolved: Option<Box<ResolvedAccess>>,
     },
     /// `FirGetClassCall`: `A::class` / `expr::class`.
     GetClass { argument: ExprId },
-    /// `FirResolvedQualifier` (only from generated code).
-    ResolvedQualifier { package: FqName, class: Option<ClassId> },
+    /// `FirResolvedQualifier` / `FirErrorResolvedQualifier` (created by resolution).
+    ResolvedQualifier(Box<ResolvedQualifier>),
     /// `FirCollectionLiteral` (`[a, b]`).
     CollectionLiteral { elements: Vec<ExprId> },
     /// `FirDelegatedConstructorCall`.
-    DelegatedConstructorCall { is_this: bool, constructed_type: TypeRefId, callee_source: Source, arguments: Vec<Argument> },
+    DelegatedConstructorCall {
+        is_this: bool,
+        constructed_type: TypeRefId,
+        /// `This`/`Super` reference in raw HIR, the constructor after resolution.
+        callee: Reference,
+        callee_source: Source,
+        arguments: Vec<Argument>,
+        resolved: Option<Box<ResolvedAccess>>,
+    },
     /// `FirMultiDelegatedConstructorCall` (several super type call entries, red code).
     MultiDelegatedConstructorCall { calls: Vec<ExprId> },
     /// `FirAnnotationCall` / `FirErrorAnnotationCall` (`error` set).
@@ -957,6 +1208,7 @@ pub enum ExprKind {
         arguments_body: BodyId,
         type_arguments: Vec<TypeProjectionRef>,
         error: Option<Diagnostic>,
+        resolved: Option<Box<ResolvedAnnotation>>,
     },
     /// `FirWrappedDelegateExpression` (`by expr`).
     WrappedDelegate { expression: ExprId, provide_delegate_call: ExprId },
@@ -970,7 +1222,53 @@ pub enum ExprKind {
     QualifiedErrorAccess { receiver: ExprId, selector: ExprId, diagnostic: Diagnostic },
     /// `FirErrorExpression`; `expression`/`non_expression` keep the wrapped element.
     Error { diagnostic: Diagnostic, expression: Option<ExprId>, non_expression: Option<Stmt> },
+
+    // ---- nodes created by body resolution
+    /// `FirSmartCastExpression`.
+    SmartCast {
+        original: ExprId,
+        /// `smartcastType`.
+        smartcast_type: TypeId,
+        smartcast_type_without_nullable_nothing: Option<TypeId>,
+        upper_types: Vec<TypeId>,
+        lower_types: Vec<SmartcastLowerType>,
+        stability: SmartcastStability,
+    },
+    /// `FirVarargArgumentsExpression` (in a resolved argument list).
+    VarargArguments { arguments: Vec<ExprId>, element_type: TypeId },
+    /// `FirFunctionTypeConversionExpression` (SAM / suspend conversion of an argument).
+    FunctionTypeConversion { expression: ExprId, kind: FunctionConversionKind },
+    /// `FirResolvedReifiedParameterReference` (`T` in `T::class`).
+    ResolvedReifiedParameterReference { param: TypeParamId },
+    /// `FirInaccessibleReceiverExpression`.
+    InaccessibleReceiver { bound: ThisOwner },
+    /// `FirIntegerLiteralOperatorCall` marker: `call` is the `Call` node of an operator on
+    /// integer literals (`1 + 2`), whose type is an integer literal operator type until
+    /// approximation.
+    IntegerLiteralOperatorCall { call: ExprId },
 }
+
+/// `FirResolvedQualifier` / `FirErrorResolvedQualifier`.
+#[derive(Clone, Debug)]
+pub struct ResolvedQualifier {
+    pub package: FqName,
+    /// `classId` (`packageFqName` + `relativeClassFqName`).
+    pub class_id: Option<ClassId>,
+    /// `qualifierSymbol` (class or type alias).
+    pub symbol: Option<ClassSymbol>,
+    /// `accessedObjectSymbol` (object or companion the qualifier stands for as a value).
+    pub accessed_object: Option<ClassSymbol>,
+    pub explicit_parent: Option<ExprId>,
+    pub is_nullable_lhs_for_callable_reference: bool,
+    pub resolved_lhs_type_for_callable_reference: Option<TypeId>,
+    pub resolved_to_companion_object: bool,
+    /// `typeArguments` (as written; resolved types).
+    pub type_arguments: Vec<Projection>,
+    pub non_fatal_diagnostics: Vec<ConeDiagnosticId>,
+    /// `FirErrorResolvedQualifier.diagnostic`.
+    pub error: Option<ConeDiagnosticId>,
+}
+
 
 /// Arena for one non-local executable body (function body, property initializer, default
 /// value, delegate, ...) together with everything nested in it: local declarations,

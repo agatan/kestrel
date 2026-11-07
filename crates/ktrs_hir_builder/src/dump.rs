@@ -418,6 +418,13 @@ impl<'a> Dumper<'a> {
             Reference::DelegateField { property, .. } => format!("D|{}|", self.decl_by_ref(a, *property).name),
             Reference::ToSymbol(s) => format!("S|{}|", s.0),
             Reference::Error { diagnostic, .. } => format!("<ERROR REF: {}>", diagnostic.message),
+            Reference::WithCandidate { name, .. } => format!("C|{name}|"),
+            Reference::ResolvedNamed { symbol, .. } => format!("R|{}|", render_symbol(*symbol)),
+            Reference::ResolvedError { symbol, .. } => format!("<ERROR R|{}|>", render_symbol(*symbol)),
+            Reference::ConeError { name, .. } => format!("<ERROR {name}>"),
+            Reference::BoundThis { label, is_implicit, .. } => {
+                format!("{}this{}", if *is_implicit { "<implicit>" } else { "" }, label.map(|l| format!("@{l}")).unwrap_or_default())
+            }
         }
     }
 
@@ -541,13 +548,13 @@ impl<'a> Dumper<'a> {
                 let parts: Vec<String> = arguments.iter().map(|x| self.expr(a, *x)).collect();
                 format!("<strcat{}>({})", if *is_folded_strings { " folded" } else { "" }, parts.join(", "))
             }
-            ExprKind::QualifiedAccess { callee, explicit_receiver, type_arguments } => {
+            ExprKind::QualifiedAccess { callee, explicit_receiver, type_arguments, .. } => {
                 let r = explicit_receiver.map(|x| format!("{}.", self.expr(a, x))).unwrap_or_default();
                 let c = self.reference(a, callee);
                 let ta = self.type_args(a, type_arguments);
                 format!("{r}{c}{ta}")
             }
-            ExprKind::Call { callee, explicit_receiver, type_arguments, arguments, origin, is_implicit_invoke } => {
+            ExprKind::Call { callee, explicit_receiver, type_arguments, arguments, origin, is_implicit_invoke, .. } => {
                 let r = explicit_receiver.map(|x| format!("{}.", self.expr(a, x))).unwrap_or_default();
                 let c = self.reference(a, callee);
                 let ta = self.type_args(a, type_arguments);
@@ -665,7 +672,16 @@ impl<'a> Dumper<'a> {
                 format!("{r}{}::{}", if *has_question_mark_at_lhs { "?" } else { "" }, self.reference(a, callee))
             }
             ExprKind::GetClass { argument } => format!("{}::class", self.expr(a, *argument)),
-            ExprKind::ResolvedQualifier { package, class } => format!("Q|{package}/{}|", class.map(|c| c.to_string()).unwrap_or_default()),
+            ExprKind::ResolvedQualifier(q) => format!("Q|{}/{}|", q.package, q.class_id.map(|c| c.to_string()).unwrap_or_default()),
+            ExprKind::SmartCast { original, smartcast_type, .. } => format!("SC<{smartcast_type:?}>({})", self.expr(a, *original)),
+            ExprKind::VarargArguments { arguments, .. } => {
+                let el: Vec<String> = arguments.iter().map(|x| self.expr(a, *x)).collect();
+                format!("vararg({})", el.join(", "))
+            }
+            ExprKind::FunctionTypeConversion { expression, kind } => format!("<{kind:?}>({})", self.expr(a, *expression)),
+            ExprKind::ResolvedReifiedParameterReference { param } => format!("R|{}|", param.name()),
+            ExprKind::InaccessibleReceiver { bound } => format!("<inaccessible {bound:?}>"),
+            ExprKind::IntegerLiteralOperatorCall { call } => self.expr(a, *call),
             ExprKind::CollectionLiteral { elements } => {
                 let el: Vec<String> = elements.iter().map(|x| self.expr(a, *x)).collect();
                 format!("[{}]", el.join(", "))
@@ -716,5 +732,19 @@ fn aug(op: AugmentedOperator) -> &'static str {
         AugmentedOperator::TimesAssign => "*=",
         AugmentedOperator::DivAssign => "/=",
         AugmentedOperator::RemAssign => "%=",
+    }
+}
+
+fn render_symbol(s: ktrs_sema::hir::ResolvedSymbol) -> String {
+    match s {
+        ktrs_sema::hir::ResolvedSymbol::Callable(c) => {
+            let id = c.data().id;
+            match id.class {
+                Some(cls) => format!("{cls}.{}", id.name),
+                None => format!("{}/{}", id.package, id.name),
+            }
+        }
+        ktrs_sema::hir::ResolvedSymbol::Class(c) => c.class_id().to_string(),
+        ktrs_sema::hir::ResolvedSymbol::TypeParameter(p) => p.name().to_string(),
     }
 }
