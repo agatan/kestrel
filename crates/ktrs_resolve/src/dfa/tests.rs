@@ -18,7 +18,7 @@ use ktrs_sema::types::TypeId;
 use super::analyzer::{DataFlowAnalyzer, SmartCastStatement};
 use super::cfg::builder::LambdaLastStatement;
 use super::cfg::render::{render_graphs, root_graphs, CfgRenderHost, RenderOptions};
-use super::cfg::{BranchRef, JumpTarget, LoopRef};
+use super::cfg::{BranchRef, CatchRef, JumpTarget, LoopRef};
 use super::contracts::{BooleanExpression, ConstantReference, EffectDeclaration, EventOccurrencesRange, ResolvedContract};
 use super::host::*;
 use super::variables::SmartcastStability;
@@ -102,6 +102,8 @@ struct Host {
     invocation: FxHashMap<DeclKey, Option<EventOccurrencesRange>>,
     lambda_parent: FxHashMap<DeclKey, ExprRef>,
     last_statement: FxHashMap<DeclKey, LambdaLastStatement>,
+    /// `renderAsCallableDeclarationString` of declarations.
+    decl_labels: FxHashMap<DeclKey, String>,
 }
 
 static ENV: OnceLock<Env> = OnceLock::new();
@@ -229,7 +231,7 @@ impl CfgRenderHost for Host {
         self.exprs[e.0 as usize].label.clone()
     }
     fn render_callable_declaration(&self, d: DeclKey) -> String {
-        format!("lval {}: R|kotlin/Nothing|", super::cfg::builder::hir_decl(&self.file, d).name)
+        self.decl_labels.get(&d).cloned().unwrap_or_else(|| format!("lval {}: R|kotlin/Nothing|", super::cfg::builder::hir_decl(&self.file, d).name))
     }
     fn resolved_qualifier_class_id(&self, _e: ExprRef) -> Option<ClassId> {
         None
@@ -285,6 +287,7 @@ impl T {
             invocation: FxHashMap::default(),
             lambda_parent: FxHashMap::default(),
             last_statement: FxHashMap::default(),
+            decl_labels: FxHashMap::default(),
         };
         T { h, a: DataFlowAnalyzer::new(), f: DeclKey { body: None, decl: f_id }, body, blocks: Vec::new() }
     }
@@ -1080,5 +1083,153 @@ fn dump_postponed_lambdas() {
     let roots = root_graphs(t.a.cfg());
     let out = render_graphs(t.a.cfg(), &t.h, "postponedLambdas.kt", &roots, &RenderOptions::default()).replace("test.kt", "postponedLambdas.kt");
     let expected = std::fs::read_to_string(kotlin_repo().join("compiler/testData/diagnostics/tests/cfg/postponedLambdas.dot")).expect("Kotlin checkout with test data");
+    assert_eq!(out.trim_end(), expected.trim_end());
+}
+
+impl T {
+    /// Switches the fixture to the `index`-th top-level function.
+    fn switch_to(&mut self, index: usize) {
+        let f_id = self.h.file.declarations[index];
+        let DeclKind::Function(fd) = &self.h.file.decl(f_id).kind else { panic!("expected a function") };
+        self.body = fd.body.expect("body").body;
+        self.f = DeclKey { body: None, decl: f_id };
+    }
+
+    /// The `n`-th declaration named `name` in the current body arena.
+    fn nth_decl(&self, name: &str, n: usize) -> DeclKey {
+        let b = self.h.file.body(self.body);
+        let i = b.decls.iter().enumerate().filter(|(_, d)| d.name.as_str() == name).nth(n).unwrap_or_else(|| panic!("no declaration {}", name)).0;
+        DeclKey { body: Some(self.body), decl: DeclId(i as u32) }
+    }
+
+    fn labeled_access(&mut self, s: CallableSymbol, label: &str) -> ExprRef {
+        let e = self.access(s);
+        self.h.exprs[e.0 as usize].label = label.into();
+        e
+    }
+
+    fn int(&mut self, v: u32) -> ExprRef {
+        let e = self.expr(ExprShape::Literal(LiteralConst::Other), Some(st().int), &format!("Int({})", v));
+        self.a.exit_literal_expression(&mut self.h, e);
+        e
+    }
+
+    /// `val name = <init>` (the `n`-th declaration with that name) rendered as `lval name: R|kotlin/Int|`.
+    fn val_int(&mut self, name: &str, n: usize, v: u32) {
+        let d = self.nth_decl(name, n);
+        self.h.decl_labels.insert(d, format!("lval {}: R|kotlin/Int|", name));
+        let s = self.local_with_info(d, name, st().int, PropertyInfo { is_local: true, is_effectively_local: true, is_final: true, ..Default::default() });
+        self.a.enter_local_variable_declaration(&mut self.h, d);
+        let i = self.int(v);
+        self.a.exit_local_variable_declaration(&mut self.h, d, s, Some(i), false);
+    }
+
+    /// `catch (e: T) { body }` of the `index`-th catch (catch parameters are the `n`-th `e`).
+    fn catch_clause(&mut self, try_expr: ExprRef, index: u32, n: usize, ty: &str, body: impl FnOnce(&mut T)) {
+        let c = CatchRef { try_expr, index };
+        self.a.enter_catch_clause(&mut self.h, c);
+        let d = self.nth_decl("e", n);
+        self.h.decl_labels.insert(d, format!("e: R|{{kotlin/{0}=}} java/lang/{0}|", ty));
+        let s = self.local_with_info(d, "e", st().any, PropertyInfo { is_local: true, is_effectively_local: true, is_final: true, ..Default::default() });
+        self.a.enter_local_variable_declaration(&mut self.h, d);
+        self.a.exit_local_variable_declaration(&mut self.h, d, s, None, true);
+        self.block(body);
+        self.a.exit_catch_clause(&mut self.h, c);
+    }
+
+    fn jump(&mut self, target: JumpTarget, label: &str) {
+        self.a.enter_jump(target);
+        let e = self.expr(ExprShape::Other, Some(st().nothing), label);
+        self.a.exit_jump(&mut self.h, e, target);
+    }
+}
+
+/// compiler/testData/diagnostics/tests/cfg/tryCatch.kt: try/catch, loops, break/continue/return.
+#[test]
+fn dump_try_catch() {
+    let src = std::fs::read_to_string(kotlin_repo().join("compiler/testData/diagnostics/tests/cfg/tryCatch.kt")).expect("Kotlin checkout with test data");
+    let mut t = T::new(&src);
+    t.a.enter_file(&mut t.h, true);
+
+    // test_1
+    t.start();
+    let tr = t.expr(ExprShape::Other, Some(st().unit), "try");
+    t.a.enter_try_expression(&mut t.h, tr, 2, false);
+    t.block(|t| t.val_int("x", 0, 1));
+    t.a.exit_try_main_block(&mut t.h);
+    t.catch_clause(tr, 0, 0, "RuntimeException", |t| t.val_int("y", 0, 2));
+    t.catch_clause(tr, 1, 1, "Exception", |t| t.val_int("z", 0, 3));
+    t.a.exit_try_expression(&mut t.h, true);
+    t.finish();
+
+    // test_2
+    t.switch_to(1);
+    t.start();
+    let x = t.nth_decl("x", 0);
+    t.h.decl_labels.insert(x, "lval x: R|kotlin/Int|".into());
+    let xs = t.local_with_info(x, "x", st().int, PropertyInfo { is_local: true, is_effectively_local: true, is_final: true, ..Default::default() });
+    t.a.enter_local_variable_declaration(&mut t.h, x);
+    let tr = t.expr(ExprShape::Other, Some(st().int), "try");
+    t.a.enter_try_expression(&mut t.h, tr, 1, false);
+    t.block(|t| {
+        t.int(1);
+    });
+    t.a.exit_try_main_block(&mut t.h);
+    t.catch_clause(tr, 0, 0, "Exception", |t| {
+        t.int(2);
+    });
+    t.a.exit_try_expression(&mut t.h, true);
+    t.a.exit_local_variable_declaration(&mut t.h, x, xs, Some(tr), false);
+    t.finish();
+
+    // test_3
+    t.switch_to(2);
+    let b = t.param("b", st().boolean);
+    let lk = t.loop_key(0);
+    t.start();
+    let l = t.expr(ExprShape::Other, None, "while");
+    let lr = LoopRef { expr: l, is_do_while: false };
+    let cond_id = ExprRef(t.h.exprs.len() as u32);
+    t.a.enter_while_loop(&mut t.h, lr, lk, cond_id);
+    let c = t.expr(ExprShape::Literal(LiteralConst::Bool(true)), Some(st().boolean), "Boolean(true)");
+    assert_eq!(c, cond_id);
+    t.a.exit_literal_expression(&mut t.h, c);
+    t.a.exit_while_loop_condition(&mut t.h, lr, c, Some(true));
+    t.block(|t| {
+        let tr = t.expr(ExprShape::Other, Some(st().unit), "try");
+        t.a.enter_try_expression(&mut t.h, tr, 2, false);
+        t.block(|t| {
+            let f = t.f;
+            t.if_(|t| t.labeled_access(b, "R|<local>/b|"), |t| t.jump(JumpTarget::Return { function: f, is_anonymous: false }, "^test_3 Unit"), None);
+            t.val_int("x", 0, 1);
+            t.if_(
+                |t| {
+                    let call = t.expr(ExprShape::Other, Some(st().boolean), "R|<local>/b|.R|kotlin/Boolean.not|()");
+                    t.a.enter_call_arguments(&mut t.h, call, true, &[]);
+                    t.labeled_access(b, "R|<local>/b|");
+                    t.a.exit_call_explicit_receiver();
+                    t.a.exit_call_arguments(&mut t.h);
+                    t.a.enter_function_call(&mut t.h, call);
+                    t.a.exit_function_call(&mut t.h, call, true, true);
+                    call
+                },
+                |t| t.jump(JumpTarget::Break(lr), "break@@@[Boolean(true)] "),
+                None,
+            );
+        });
+        t.a.exit_try_main_block(&mut t.h);
+        t.catch_clause(tr, 0, 0, "Exception", |t| t.jump(JumpTarget::Continue(lr), "continue@@@[Boolean(true)] "));
+        t.catch_clause(tr, 1, 1, "RuntimeException", |t| t.jump(JumpTarget::Break(lr), "break@@@[Boolean(true)] "));
+        t.a.exit_try_expression(&mut t.h, true);
+        t.val_int("y", 0, 2);
+    });
+    t.a.exit_while_loop(&mut t.h, lr);
+    t.val_int("z", 0, 3);
+    t.finish();
+    t.a.exit_file(&mut t.h);
+
+    let roots = root_graphs(t.a.cfg());
+    let out = render_graphs(t.a.cfg(), &t.h, "tryCatch.kt", &roots, &RenderOptions::default()).replace("test.kt", "tryCatch.kt");
+    let expected = std::fs::read_to_string(kotlin_repo().join("compiler/testData/diagnostics/tests/cfg/tryCatch.dot")).expect("Kotlin checkout with test data");
     assert_eq!(out.trim_end(), expected.trim_end());
 }
