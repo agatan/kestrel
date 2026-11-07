@@ -300,6 +300,9 @@ pub struct CallInfo {
     pub type_arguments: Vec<TypeHandle>,
     /// `x.invoke()` called as `x()`.
     pub is_implicit_invoke: bool,
+    /// Return type of the callee with the call's type arguments substituted
+    /// (`signature.returnType`; for `a?.f()` the type of `f()`, not made nullable).
+    pub return_type: Option<TypeHandle>,
     /// The owner of the implicit receiver the call uses (dispatch receiver first, then extension
     /// receiver), `None` when the receivers are explicit or absent.
     pub implicit_receiver: Option<ReceiverOwner>,
@@ -694,6 +697,10 @@ impl<'a> Call<'a> {
     /// Argument expressions mapped to parameter `index`.
     pub fn arguments_of(&self, index: u32) -> impl Iterator<Item = NodeId> + '_ {
         self.info.arguments.iter().filter(move |a| a.parameter == index).map(|a| a.node)
+    }
+    /// `signature.returnType`.
+    pub fn return_type(&self) -> Option<Type<'a>> {
+        self.info.return_type.map(|t| self.sem.ty(t))
     }
     /// The owner of the implicit receiver used by the call.
     pub fn implicit_receiver(&self) -> Option<ReceiverOwner> {

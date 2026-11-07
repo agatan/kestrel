@@ -86,3 +86,173 @@ pub fn is_non_null_check(t: &SyntaxTree, binary: NodeId) -> bool {
         && t.operation_token(binary) == Some(EXCLEQ)
         && (t.binary_left(binary).is_some_and(|l| t.node_text(l) == "null") || t.binary_right(binary).is_some_and(|r| t.node_text(r) == "null"))
 }
+
+/// detekt-psi-utils `FunctionMatcher` (symbol matching): `a.b.f` matches by name,
+/// `a.b.f(kotlin.String, vararg kotlin.Int)` by name and parameter types (receiver first).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FunctionMatcher {
+    pub fully_qualified_name: String,
+    pub parameters: Option<Vec<String>>,
+}
+
+impl FunctionMatcher {
+    /// `FunctionMatcher.fromFunctionSignature`; `None` when the signature is malformed.
+    pub fn from_signature(signature: &str) -> Option<FunctionMatcher> {
+        // `((?:[^()`]|`.*`)*)(?:\((.*)\))?`
+        let (name, params) = match signature.find('(').filter(|_| !signature.starts_with('`') || signature.matches('`').count() % 2 == 0) {
+            Some(i) if signature.ends_with(')') => (&signature[..i], Some(&signature[i + 1..signature.len() - 1])),
+            Some(_) => return None,
+            None => (signature, None),
+        };
+        let parameters = match params {
+            Some(p) => Some(split_params(p)?.into_iter().map(|x| change_if_lambda(&x).unwrap_or(x)).collect()),
+            None => None,
+        };
+        Some(FunctionMatcher { fully_qualified_name: name.replace('`', ""), parameters })
+    }
+
+    /// `match(symbol: KaCallableSymbol)`.
+    pub fn matches(&self, sem: Semantic<'_>, symbol: ktrs_semantic::Symbol<'_>) -> bool {
+        if callable_fq_name_string(sem, symbol) != self.fully_qualified_name {
+            return false;
+        }
+        let Some(expected) = &self.parameters else { return true };
+        let mut encountered: Vec<String> = Vec::new();
+        encountered.extend(symbol.receiver_type().map(type_fq_name_string));
+        for p in symbol.value_parameters() {
+            match p.vararg_element {
+                Some(e) => encountered.push(format!("vararg {}", type_fq_name_string(sem.ty(e)))),
+                None => encountered.push(type_fq_name_string(sem.ty(p.ty))),
+            }
+        }
+        encountered == *expected
+    }
+}
+
+/// `KaType.asFqNameString()`.
+pub fn type_fq_name_string(ty: ktrs_semantic::Type<'_>) -> String {
+    match ty.class_symbol() {
+        Some(c) => c.fq_name(),
+        None => ty.render().replace('/', ".").trim_end_matches('!').to_owned(),
+    }
+}
+
+/// `KaCallableSymbol.asFqNameString()`.
+pub fn callable_fq_name_string(sem: Semantic<'_>, symbol: ktrs_semantic::Symbol<'_>) -> String {
+    let info = symbol.info();
+    if info.kind == ktrs_semantic::SymbolKind::Constructor {
+        return format!("{}.<init>", info.containing_class.unwrap_or_default());
+    }
+    if info.is_local {
+        return symbol.return_type().map(type_fq_name_string).unwrap_or(info.fq_name);
+    }
+    let _ = sem;
+    info.fq_name
+}
+
+fn split_params(s: &str) -> Option<Vec<String>> {
+    let mut out = Vec::new();
+    let mut level = 0i32;
+    let mut cur = String::new();
+    for c in s.chars() {
+        if c == ',' && level == 0 {
+            out.push(cur.trim().to_owned());
+            cur.clear();
+        } else {
+            if c == '(' {
+                level += 1;
+            }
+            if c == ')' {
+                level -= 1;
+            }
+            if level < 0 {
+                return None;
+            }
+            cur.push(c);
+        }
+    }
+    let last = cur.trim();
+    if !last.is_empty() {
+        out.push(last.to_owned());
+    }
+    Some(out)
+}
+
+/// `changeIfLambda`: `(A, B) -> C` is `kotlin.Function2`.
+fn change_if_lambda(param: &str) -> Option<String> {
+    let rest = param.strip_prefix('(')?;
+    let mut level = 0i32;
+    let mut end = None;
+    for (i, c) in rest.char_indices() {
+        if c == '(' {
+            level += 1;
+        }
+        if c == ')' {
+            if level == 0 {
+                end = Some(i);
+                break;
+            }
+            level -= 1;
+        }
+    }
+    let end = end?;
+    let params = split_params(&rest[..end])?;
+    Some(format!("kotlin.Function{}", params.len()))
+}
+
+/// The Analysis API's `KtExpression.isUsedAsExpression` over the PSI-shaped tree: whether the
+/// value of `e` is used by its parent. The upstream implementation
+/// (`KaFirExpressionInformationProvider`) is not part of the local Kotlin checkout, so this
+/// follows its documented contract — values are used unless they are non-final block
+/// statements, block bodies' results, loop bodies, `finally` blocks or assignment targets, and a
+/// branch/selector is used iff its enclosing expression is; lambda results are used unless the
+/// lambda returns `Unit` — and is validated by the ported detekt tests of the rules using it.
+pub fn is_used_as_expression(t: &SyntaxTree, sem: Semantic<'_>, e: NodeId) -> bool {
+    let Some(p) = t.parent(e) else { return false };
+    match t.kind(p) {
+        PARENTHESIZED | LABELED_EXPRESSION | ANNOTATED_EXPRESSION => is_used_as_expression(t, sem, p),
+        BLOCK => {
+            if t.block_statements(p).last() != Some(&e) {
+                return false;
+            }
+            let Some(owner) = t.parent(p) else { return false };
+            match t.kind(owner) {
+                FUNCTION_LITERAL => sem.declaration(owner).and_then(|s| s.return_type()).is_some_and(|r| !r.is_unit()),
+                THEN | ELSE => t.parent(owner).is_some_and(|i| is_used_as_expression(t, sem, i)),
+                WHEN_ENTRY => t.parent(owner).is_some_and(|w| is_used_as_expression(t, sem, w)),
+                TRY | CATCH => {
+                    let try_expr = if t.kind(owner) == TRY { owner } else { t.parent(owner).unwrap_or(owner) };
+                    is_used_as_expression(t, sem, try_expr)
+                }
+                // Block bodies of declarations, loop bodies, `finally`, script/file level blocks.
+                _ => false,
+            }
+        }
+        THEN | ELSE => t.parent(p).is_some_and(|i| is_used_as_expression(t, sem, i)),
+        BODY => false,
+        WHEN_ENTRY => {
+            // Conditions are `WHEN_CONDITION_*` nodes; the direct expression child is the result.
+            t.parent(p).is_some_and(|w| is_used_as_expression(t, sem, w))
+        }
+        DOT_QUALIFIED_EXPRESSION | SAFE_ACCESS_EXPRESSION => {
+            if t.receiver_expression(p) == Some(e) {
+                true
+            } else {
+                is_used_as_expression(t, sem, p)
+            }
+        }
+        BINARY_EXPRESSION => {
+            let op = t.operation_token(p);
+            let is_assignment = matches!(op, Some(EQ | PLUSEQ | MINUSEQ | MULTEQ | DIVEQ | PERCEQ));
+            if is_assignment {
+                t.binary_right(p) == Some(e)
+            } else if op == Some(ELVIS) && t.binary_right(p) == Some(e) {
+                is_used_as_expression(t, sem, p)
+            } else {
+                true
+            }
+        }
+        FINALLY | CLASS_BODY | KT_FILE | CLASS_INITIALIZER | SCRIPT => false,
+        _ => true,
+    }
+}

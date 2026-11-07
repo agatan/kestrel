@@ -15,6 +15,7 @@ mod useless_postfix_expression;
 mod util;
 
 // Rules requiring type resolution.
+mod ignored_return_value;
 mod unreachable_catch_block;
 mod double_mutability_for_collection;
 mod avoid_referential_equality;
@@ -55,5 +56,6 @@ pub fn providers() -> Vec<RuleProvider> {
         avoid_referential_equality::provider(),
         double_mutability_for_collection::provider(),
         unreachable_catch_block::provider(),
+        ignored_return_value::provider(),
     ]
 }

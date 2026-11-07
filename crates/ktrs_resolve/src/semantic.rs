@@ -271,6 +271,7 @@ impl<'t> FileSemantic<'t> {
             arguments,
             type_arguments: resolved.map(|r| r.type_arguments.iter().filter_map(|p| p.type_or_none()).map(th).collect()).unwrap_or_default(),
             is_implicit_invoke,
+            return_type: expr.ty.map(th),
             implicit_receiver: resolved
                 .and_then(|r| r.dispatch_receiver.and_then(|d| bound_this(arena, d, true)).or_else(|| r.extension_receiver.and_then(|x| bound_this(arena, x, true)))),
         })
