@@ -18,32 +18,47 @@ fn usage() -> ExitCode {
     ExitCode::from(2)
 }
 
-/// Collect `.kt`/`.kts` files under `paths` (respecting .gitignore, skipping build dirs).
+/// Collect `.kt`/`.kts` files under `paths` (respecting .gitignore, skipping build dirs),
+/// walking directories in parallel.
 fn collect_files(paths: &[PathBuf]) -> Vec<PathBuf> {
-    let mut out = Vec::new();
+    use std::sync::Mutex;
+    let out = Mutex::new(Vec::new());
     for p in paths {
         if p.is_file() {
-            out.push(p.clone());
+            out.lock().unwrap().push(p.clone());
             continue;
         }
         let walker = ignore::WalkBuilder::new(p)
             .hidden(true)
             .filter_entry(|e| e.file_name() != "build" && e.file_name() != ".gradle")
-            .build();
-        for entry in walker {
-            match entry {
-                Ok(e) => {
-                    let path = e.path();
-                    if e.file_type().is_some_and(|t| t.is_file()) && matches!(path.extension().and_then(|x| x.to_str()), Some("kt") | Some("kts")) {
-                        out.push(path.to_path_buf());
-                    }
+            .build_parallel();
+        walker.run(|| {
+            let out = &out;
+            let mut local = Vec::new();
+            struct Flush<'a>(&'a Mutex<Vec<PathBuf>>, Vec<PathBuf>);
+            impl Drop for Flush<'_> {
+                fn drop(&mut self) {
+                    self.0.lock().unwrap().append(&mut self.1);
                 }
-                Err(err) => eprintln!("warning: {err}"),
             }
-        }
+            let mut flush = Flush(out, std::mem::take(&mut local));
+            Box::new(move |entry| {
+                match entry {
+                    Ok(e) => {
+                        let path = e.path();
+                        if e.file_type().is_some_and(|t| t.is_file()) && matches!(path.extension().and_then(|x| x.to_str()), Some("kt") | Some("kts")) {
+                            flush.1.push(path.to_path_buf());
+                        }
+                    }
+                    Err(err) => eprintln!("warning: {err}"),
+                }
+                ignore::WalkState::Continue
+            })
+        });
     }
-    out.sort();
-    out
+    let mut v = out.into_inner().unwrap();
+    v.sort();
+    v
 }
 
 fn read_all(files: &[PathBuf]) -> Result<Vec<(String, String)>, String> {
