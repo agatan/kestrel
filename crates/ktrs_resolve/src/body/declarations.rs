@@ -912,7 +912,7 @@ impl BodyResolver {
                 // wired: the delegate expression is completed on its own.
                 let e = this.complete_call(e, &ResolutionMode::ContextIndependent, false);
                 this.analyze_remaining_lambda_arguments(e);
-                let _ = provide_delegate_call;
+                let e = this.resolved_provide_delegate_if_successful(provide_delegate_call, e).unwrap_or(e);
                 if let ExprKind::WrappedDelegate { expression, .. } = &mut this.e_mut(root).kind {
                     *expression = e;
                 }
@@ -932,6 +932,19 @@ impl BodyResolver {
 
     }
 
+    /// `getResolvedProvideDelegateIfSuccessful`: `delegate.provideDelegate(thisRef, ::property)`
+    /// when it resolves, else `None` (the call is dropped with its diagnostics).
+    fn resolved_provide_delegate_if_successful(&mut self, provide_delegate_call: ExprId, delegate: ExprId) -> Option<ExprId> {
+        let diagnostics = self.diagnostics.len();
+        self.set_explicit_receiver(provide_delegate_call, Some(delegate));
+        let call = self.transform_function_call_internal(provide_delegate_call, ResolutionMode::ContextIndependent, super::expressions::CallResolutionMode::ProvideDelegate);
+        if matches!(self.callee_of(call), Some(ktrs_sema::hir::Reference::ResolvedNamed { .. })) {
+            return Some(call);
+        }
+        self.diagnostics.truncate(diagnostics);
+        None
+    }
+
     /// `transformLocalVariable`.
     fn transform_local_variable(&mut self, r: DeclRef) {
         let DeclRef::Local(d) = r else { unreachable!() };
@@ -946,13 +959,26 @@ impl BodyResolver {
         }
         self.transform_declaration_annotations(r);
         if let Some(delegate) = p.delegate {
+            // `transformPropertyAccessorsWithDelegate`: the type of an implicitly typed delegated
+            // variable is the type of its getter (`getValue`).
+            self.create_local_variable_accessor_symbols(d, sym);
             self.transform_property_delegate(r, sym, delegate);
+            if let Some(g) = p.getter {
+                self.transform_accessor(r, sym, DeclRef::Local(g), declared);
+            }
             if declared.is_none() {
-                let t = self.resolved_type(match &self.arena.decls[d.idx()].kind {
-                    DeclKind::Property(pd) => pd.delegate.expect("delegate").root,
-                    _ => unreachable!(),
-                });
+                let t = p.getter.and_then(|g| self.accessor_symbol(DeclRef::Local(g))).and_then(|g| g.data().return_type.get().copied());
+                let t = t.unwrap_or_else(|| TypeId::error(ErrorKind::Other("delegated variable without getter type".into())));
                 let _ = sym.data().return_type.set(t);
+            }
+            let t = sym.data().return_type.get().copied();
+            if let Some(t) = t {
+                if let Some(g) = p.getter.and_then(|g| self.accessor_symbol(DeclRef::Local(g))) {
+                    let _ = g.data().return_type.set(t);
+                }
+            }
+            if let Some(s) = p.setter {
+                self.transform_accessor(r, sym, DeclRef::Local(s), t);
             }
         } else if let Some(init) = p.initializer {
             let mode = ResolutionMode::with_expected_type_or_independent(declared);

@@ -110,6 +110,35 @@ impl BodyResolver {
         sym
     }
 
+    /// The accessor and backing field symbols of a delegated local variable (its getter and
+    /// setter call `getValue`/`setValue` of the delegate).
+    pub fn create_local_variable_accessor_symbols(&mut self, decl: DeclId, sym: CallableSymbol) {
+        let d = self.arena.decls[decl.idx()].clone();
+        let DeclKind::Property(p) = &d.kind else { return };
+        let status = *sym.data().status.get().expect("local variable status");
+        let mut accessors = PropertyAccessors::default();
+        for (acc, prefix) in [(p.getter, "get"), (p.setter, "set")] {
+            let Some(a) = acc else { continue };
+            let name = Name::new(&format!("<{prefix}-{}>", d.name.as_str()));
+            let s = CallableSymbol::alloc(CallableData::new(CallableKind::PropertyAccessor, CallableId::top_level(FqName::ROOT, name), self.local_origin(a)));
+            let _ = s.data().status.set(status);
+            let _ = s.data().annotations.set(Box::new([]));
+            self.local_symbols[a.idx()] = Some(LocalSymbol::Callable(s));
+            if prefix == "get" {
+                accessors.getter = Some(s);
+            } else {
+                accessors.setter = Some(s);
+            }
+        }
+        if let Some(f) = p.backing_field {
+            let s = CallableSymbol::alloc(CallableData::new(CallableKind::Field, sym.data().id, self.local_origin(f)));
+            let _ = s.data().status.set(status);
+            self.local_symbols[f.idx()] = Some(LocalSymbol::Callable(s));
+            accessors.backing_field = Some(s);
+        }
+        let _ = sym.data().accessors.set(accessors);
+    }
+
     /// Creates the type parameter symbols of a local declaration (bounds are resolved by
     /// [`Self::resolve_local_type_parameter_bounds`]).
     pub fn create_local_type_parameters(&mut self, params: &[DeclId]) -> Box<[TypeParamId]> {

@@ -261,3 +261,23 @@ fn unqualified_super_with_several_supertypes() {
     let p = resolve("interface A { fun foo() {} }\ninterface B { fun bar() {} }\nclass C : A, B { override fun foo() { super.foo(); super.bar(); super.hashCode() } }\n");
     assert_eq!(reported(&p), vec![]);
 }
+
+#[test]
+fn delegated_properties() {
+    // Implicitly typed delegated variables get the type of `getValue`; `provideDelegate` is used
+    // when it resolves.
+    let p = resolve(
+        "import kotlin.properties.Delegates\nimport kotlin.reflect.KProperty\n\
+         class R<T>(val v: T) { operator fun getValue(t: Any?, p: KProperty<*>): T = v }\n\
+         class P<T>(val v: T) { operator fun provideDelegate(t: Any?, p: KProperty<*>): R<T> = R(v) }\n\
+         class C { val w by P(\"s\"); val a by lazy { 1 }; fun f() = w.length + a }\n\
+         val top by P(1)\nfun h() = top + 1\n\
+         fun g(m: Map<String, Any?>) {\n\
+         val x by lazy { \"s\" }; x.length\n\
+         var z by Delegates.notNull<Int>(); z = 1; z + 1\n\
+         val w by P(\"s\"); w.length\n\
+         val q: Int by m; q + 1\n\
+         }\n",
+    );
+    assert!(p.diagnostics.is_empty(), "{:?}", reported(&p));
+}
