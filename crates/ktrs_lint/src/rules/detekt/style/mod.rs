@@ -62,6 +62,9 @@ mod double_negative_lambda;
 mod use_let;
 
 // Rules requiring type resolution.
+mod use_or_empty;
+mod use_any_or_none_instead_of_find;
+mod useless_call_on_not_null;
 mod use_check_or_error;
 mod use_require;
 mod use_require_not_null;
@@ -127,5 +130,8 @@ pub fn providers() -> Vec<RuleProvider> {
         use_require_not_null::provider(),
         use_require::provider(),
         use_check_or_error::provider(),
+        useless_call_on_not_null::provider(),
+        use_any_or_none_instead_of_find::provider(),
+        use_or_empty::provider(),
     ]
 }
