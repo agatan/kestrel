@@ -60,3 +60,67 @@ impl Rule for CommentSpacing {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+// Port of ktlint-ruleset-standard/src/test/kotlin/com/pinterest/ktlint/ruleset/standard/rules/CommentSpacingRuleTest.kt
+// from ktlint (Copyright 2019-2026 Pinterest, Inc., Copyright 2016-2019 Stanley Shyiko; MIT License).
+// Modified: translated to Rust.
+use crate::rules::ktlint::test_support::lint;
+
+const ID: &str = "CommentSpacing";
+
+/// testLintValidCommentSpacing
+#[test]
+fn testlintvalidcommentspacing() {
+    let code = r#"//
+//noinspection AndroidLintRecycle
+//region
+//endregion
+//language=SQL
+// comment
+var debugging = false // comment
+var debugging = false // comment//word
+    // comment"#;
+    let t = lint(ID, code);
+    t.assert_no_violations();
+}
+
+/// testFormatInvalidCommentSpacing
+#[test]
+fn testformatinvalidcommentspacing() {
+    let code = r#"//comment
+var debugging = false// comment
+var debugging = false //comment
+var debugging = false//comment
+fun main() {
+    System.out.println(//123
+        "test"
+    )
+}
+    //comment"#;
+    let formattedcode = r#"// comment
+var debugging = false // comment
+var debugging = false // comment
+var debugging = false // comment
+fun main() {
+    System.out.println( // 123
+        "test"
+    )
+}
+    // comment"#;
+    let t = lint(ID, code);
+    t.assert_violations(&[
+        (1, 1, "Missing space after //"),
+        (2, 22, "Missing space before //"),
+        (3, 23, "Missing space after //"),
+        (4, 22, "Missing space before //"),
+        (4, 22, "Missing space after //"),
+        (6, 24, "Missing space before //"),
+        (6, 24, "Missing space after //"),
+        (10, 5, "Missing space after //"),
+    ]);
+    t.assert_formatted(formattedcode);
+}
+
+}

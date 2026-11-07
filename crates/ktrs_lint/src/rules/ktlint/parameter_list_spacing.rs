@@ -218,3 +218,414 @@ impl Rule for ParameterListSpacing {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+// Port of ktlint-ruleset-standard/src/test/kotlin/com/pinterest/ktlint/ruleset/standard/rules/ParameterListSpacingRuleTest.kt
+// from ktlint (Copyright 2019-2026 Pinterest, Inc., Copyright 2016-2019 Stanley Shyiko; MIT License).
+// Modified: translated to Rust.
+use crate::rules::ktlint::test_support::lint;
+
+const ID: &str = "ParameterListSpacing";
+
+/// Given a function signature which does not contain redundant spaces then do no reformat
+#[test]
+fn given_a_function_signature_which_does_not_contain_redundant_spaces_then_do_no_reformat() {
+    let code = r#"fun foo(a: Any, vararg b: Any) = "some-result""#;
+    let t = lint(ID, code);
+    t.assert_no_violations();
+}
+
+/// Given a function signature without parameters but with at least one space between the parenthesis then reformat
+#[test]
+fn given_a_function_signature_without_parameters_but_with_at_least_one_space_between_the_pare() {
+    let code = r#"fun foo( ) = "some-result""#;
+    let formattedcode = r#"fun foo() = "some-result""#;
+    let t = lint(ID, code);
+    t.assert_violations(&[(1, 9, "Unexpected whitespace")]);
+    t.assert_formatted(formattedcode);
+}
+
+/// Given a function signature without parameters but with at least one newline between the parenthesis then reformat
+#[test]
+fn given_a_function_signature_without_parameters_but_with_at_least_one_newline_between_the_pa() {
+    let code = r#"fun foo(
+) = "some-result""#;
+    let formattedcode = r#"fun foo() = "some-result""#;
+    let t = lint(ID, code);
+    t.assert_violations(&[(1, 9, "Unexpected whitespace")]);
+    t.assert_formatted(formattedcode);
+}
+
+/// Given a function signature without parameters but containing an EOL comment in the parameter list then do not reformat
+#[test]
+fn given_a_function_signature_without_parameters_but_containing_an_eol_comment_in_the_paramet() {
+    let code = r#"data class Foo @JvmOverloads constructor( // some comment
+)
+@JvmOverloads fun foo1( // some comment
+)
+fun foo2(
+    // some comment
+)
+fun foo3(
+    /* some comment */
+)"#;
+    let t = lint(ID, code);
+    t.assert_no_violations();
+}
+
+/// Given a function signature without parameters but containing an EOL comment not preceded by a whitespace then avoid conflict with comment spacing rule
+#[test]
+fn given_a_function_signature_without_parameters_but_containing_an_eol_comment_not_preceded_b() {
+    let code = r#"data class Foo @JvmOverloads constructor(// some comment
+)"#;
+    // ignored (additional rule): .addAdditionalRuleProvider(...)
+    // ignored (additional rule): .hasLintViolationForAdditionalRule(...)
+    let t = lint(ID, code);
+}
+
+/// Given a function signature with at least one space before the first parameter then reformat
+#[test]
+fn given_a_function_signature_with_at_least_one_space_before_the_first_parameter_then_reforma() {
+    let code = r#"fun foo( a: Any) = "some-result""#;
+    let formattedcode = r#"fun foo(a: Any) = "some-result""#;
+    let t = lint(ID, code);
+    t.assert_violations(&[(1, 9, "Unexpected whitespace")]);
+    t.assert_formatted(formattedcode);
+}
+
+/// Given a function signature with a newline before the first parameter then do not reformat
+#[test]
+fn given_a_function_signature_with_a_newline_before_the_first_parameter_then_do_not_reformat() {
+    let code = r#"fun foo(
+    a: Any
+) = "some-result""#;
+    let t = lint(ID, code);
+    t.assert_no_violations();
+}
+
+/// Given a function signature with at least one space after the last parameter then reformat
+#[test]
+fn given_a_function_signature_with_at_least_one_space_after_the_last_parameter_then_reformat() {
+    let code = r#"fun foo(a: Any ) = "some-result""#;
+    let formattedcode = r#"fun foo(a: Any) = "some-result""#;
+    let t = lint(ID, code);
+    t.assert_violations(&[(1, 15, "Unexpected whitespace")]);
+    t.assert_formatted(formattedcode);
+}
+
+/// Given a function signature with a newline after the last parameter then do not reformat
+#[test]
+fn given_a_function_signature_with_a_newline_after_the_last_parameter_then_do_not_reformat() {
+    let code = r#"fun foo(
+    a: Any
+) = "some-result""#;
+    let t = lint(ID, code);
+    t.assert_no_violations();
+}
+
+/// Given a function signature with at least one space between the parameter name and the colon then reformat
+#[test]
+fn given_a_function_signature_with_at_least_one_space_between_the_parameter_name_and_the_colo() {
+    let code = r#"fun foo(a : Any) = "some-result""#;
+    let formattedcode = r#"fun foo(a: Any) = "some-result""#;
+    let t = lint(ID, code);
+    t.assert_violations(&[(1, 10, "Unexpected whitespace")]);
+    t.assert_formatted(formattedcode);
+}
+
+/// Given a function signature with at least one newline between the parameter name and the colon then reformat
+#[test]
+fn given_a_function_signature_with_at_least_one_newline_between_the_parameter_name_and_the_co() {
+    let code = r#"fun foo(a
+    : Any) = "some-result""#;
+    let formattedcode = r#"fun foo(a: Any) = "some-result""#;
+    let t = lint(ID, code);
+    t.assert_violations(&[(1, 10, "Unexpected whitespace")]);
+    t.assert_formatted(formattedcode);
+}
+
+/// Given a function signature without space between the colon and the parameter type then reformat
+#[test]
+fn given_a_function_signature_without_space_between_the_colon_and_the_parameter_type_then_ref() {
+    let code = r#"fun foo(a:Any) = "some-result""#;
+    let formattedcode = r#"fun foo(a: Any) = "some-result""#;
+    let t = lint(ID, code);
+    t.assert_violations(&[(1, 10, "Whitespace after ':' is missing")]);
+    t.assert_formatted(formattedcode);
+}
+
+/// Given a function signature with too many spaces between the colon and the parameter type then reformat
+#[test]
+fn given_a_function_signature_with_too_many_spaces_between_the_colon_and_the_parameter_type_t() {
+    let code = r#"fun foo(a:  Any) = "some-result""#;
+    let formattedcode = r#"fun foo(a: Any) = "some-result""#;
+    let t = lint(ID, code);
+    t.assert_violations(&[(1, 11, "Expected a single space")]);
+    t.assert_formatted(formattedcode);
+}
+
+/// Given a function signature with a new line between the colon and the parameter type then reformat
+#[test]
+fn given_a_function_signature_with_a_new_line_between_the_colon_and_the_parameter_type_then_r() {
+    let code = r#"fun foo(a:
+Any) = "some-result""#;
+    let formattedcode = r#"fun foo(a: Any) = "some-result""#;
+    let t = lint(ID, code);
+    t.assert_violations(&[(1, 11, "Expected a single space")]);
+    t.assert_formatted(formattedcode);
+}
+
+/// Given a function signature with too many spaces between the modifier list and parameter name then reformat
+#[test]
+fn given_a_function_signature_with_too_many_spaces_between_the_modifier_list_and_parameter_na() {
+    let code = r#"fun foo1(vararg  a: Any) = "some-result"
+inline fun foo2(noinline  bar: () -> Unit) {
+    bar()
+}
+inline fun foo3(crossinline  bar: () -> Unit) {
+    bar()
+}"#;
+    let formattedcode = r#"fun foo1(vararg a: Any) = "some-result"
+inline fun foo2(noinline bar: () -> Unit) {
+    bar()
+}
+inline fun foo3(crossinline bar: () -> Unit) {
+    bar()
+}"#;
+    let t = lint(ID, code);
+    t.assert_violations(&[
+        (1, 16, "Expected a single space"),
+        (2, 25, "Expected a single space"),
+        (5, 28, "Expected a single space"),
+    ]);
+    t.assert_formatted(formattedcode);
+}
+
+/// Given a function signature with at least one newline between the modifier list and parameter name then reformat
+#[test]
+fn given_a_function_signature_with_at_least_one_newline_between_the_modifier_list_and_paramet() {
+    let code = r#"fun foo1(vararg
+a: Any) = "some-result"
+inline fun foo2(noinline
+bar: () -> Unit) {
+    bar()
+}
+inline fun foo3(crossinline
+bar: () -> Unit) {
+    bar()
+}"#;
+    let formattedcode = r#"fun foo1(vararg a: Any) = "some-result"
+inline fun foo2(noinline bar: () -> Unit) {
+    bar()
+}
+inline fun foo3(crossinline bar: () -> Unit) {
+    bar()
+}"#;
+    let t = lint(ID, code);
+    t.assert_violations(&[
+        (1, 16, "Expected a single space"),
+        (3, 25, "Expected a single space"),
+        (7, 28, "Expected a single space"),
+    ]);
+    t.assert_formatted(formattedcode);
+}
+
+/// Given a function signature with too many spaces between the modifiers in the modifier list then reformat
+#[test]
+fn given_a_function_signature_with_too_many_spaces_between_the_modifiers_in_the_modifier_list() {
+    let code = r#"// The code example below not make sense. Its importance is that modifier list can contain multiple elements
+fun foo(vararg  noinline  crossinline  a: Any) = "some-result""#;
+    let formattedcode = r#"// The code example below not make sense. Its importance is that modifier list can contain multiple elements
+fun foo(vararg noinline crossinline a: Any) = "some-result""#;
+    let t = lint(ID, code);
+    t.assert_violations(&[
+        (2, 15, "Expected a single space"),
+        (2, 25, "Expected a single space"),
+        (2, 38, "Expected a single space"),
+    ]);
+    t.assert_formatted(formattedcode);
+}
+
+/// Given a function signature with newlines between the modifiers in the modifier list then reformat
+#[test]
+fn given_a_function_signature_with_newlines_between_the_modifiers_in_the_modifier_list_then_r() {
+    let code = r#"// The code example below not make sense. Its importance is that modifier list can contain multiple elements
+fun foo(
+    vararg
+    noinline
+    crossinline
+    a: Any
+) = "some-result""#;
+    let formattedcode = r#"// The code example below not make sense. Its importance is that modifier list can contain multiple elements
+fun foo(
+    vararg noinline crossinline a: Any
+) = "some-result""#;
+    let t = lint(ID, code);
+    t.assert_violations(&[
+        (3, 11, "Expected a single space"),
+        (4, 13, "Expected a single space"),
+        (5, 16, "Expected a single space"),
+    ]);
+    t.assert_formatted(formattedcode);
+}
+
+/// Given a function signature with an annotated parameter and annotations separated by newlines then do not reformat
+#[test]
+fn given_a_function_signature_with_an_annotated_parameter_and_annotations_separated_by_newlin() {
+    let code = r#"fun foo(
+    @Bar1(value = "bar1")
+    @Bar2(value = "bar2")
+    a: Any
+) = "some-result""#;
+    let t = lint(ID, code);
+    t.assert_no_violations();
+}
+
+/// Given a function signature with multiple parameters and at least one space before the comma separating the parameters then reformat
+#[test]
+fn given_a_function_signature_with_multiple_parameters_and_at_least_one_space_before_the_comm() {
+    let code = r#"fun foo(a: Any  , b: Any) = "some-result""#;
+    let formattedcode = r#"fun foo(a: Any, b: Any) = "some-result""#;
+    let t = lint(ID, code);
+    t.assert_violations(&[(1, 15, "Unexpected whitespace")]);
+    t.assert_formatted(formattedcode);
+}
+
+/// Given a function signature with multiple parameters and at least one newline before the comma separating the parameters then reformat
+#[test]
+fn given_a_function_signature_with_multiple_parameters_and_at_least_one_newline_before_the_co() {
+    let code = r#"fun foo(a: Any
+, b: Any) = "some-result""#;
+    let formattedcode = r#"fun foo(a: Any, b: Any) = "some-result""#;
+    let t = lint(ID, code);
+    t.assert_violations(&[(1, 15, "Unexpected whitespace")]);
+    t.assert_formatted(formattedcode);
+}
+
+/// Given a function signature with multiple parameters and no whitespace after the comma separating the parameters then reformat
+#[test]
+fn given_a_function_signature_with_multiple_parameters_and_no_whitespace_after_the_comma_sepa() {
+    let code = r#"fun foo(a: Any,b: Any) = "some-result""#;
+    let formattedcode = r#"fun foo(a: Any, b: Any) = "some-result""#;
+    let t = lint(ID, code);
+    t.assert_violations(&[(1, 15, "Whitespace after ',' is missing")]);
+    t.assert_formatted(formattedcode);
+}
+
+/// Given a function signature with multiple parameters and too many spaces after the comma separating the parameters then reformat
+#[test]
+fn given_a_function_signature_with_multiple_parameters_and_too_many_spaces_after_the_comma_se() {
+    let code = r#"fun foo(a: Any,  b: Any) = "some-result""#;
+    let formattedcode = r#"fun foo(a: Any, b: Any) = "some-result""#;
+    let t = lint(ID, code);
+    t.assert_violations(&[(1, 16, "Expected a single space")]);
+    t.assert_formatted(formattedcode);
+}
+
+/// Given a function signature with multiple parameters and a newline after the comma separating the parameters then do not reformat
+#[test]
+fn given_a_function_signature_with_multiple_parameters_and_a_newline_after_the_comma_separati() {
+    let code = r#"fun foo(
+    a: Any,
+    b: Any
+) = "some-result""#;
+    let t = lint(ID, code);
+    t.assert_no_violations();
+}
+
+/// Given a function signature with multiple spacing errors in the parameters then reformat all
+#[test]
+fn given_a_function_signature_with_multiple_spacing_errors_in_the_parameters_then_reformat_al() {
+    let code = r#"fun foo(c :Any, d :   Any,   b :  Any ,  vararg  a :  Any ) = "some-result""#;
+    let formattedcode = r#"fun foo(c: Any, d: Any, b: Any, vararg a: Any) = "some-result""#;
+    let t = lint(ID, code);
+    t.assert_violations(&[
+        (1, 10, "Unexpected whitespace"),
+        (1, 11, "Whitespace after ':' is missing"),
+        (1, 18, "Unexpected whitespace"),
+        (1, 20, "Expected a single space"),
+        (1, 27, "Expected a single space"),
+        (1, 31, "Unexpected whitespace"),
+        (1, 33, "Expected a single space"),
+        (1, 38, "Unexpected whitespace"),
+        (1, 40, "Expected a single space"),
+        (1, 48, "Expected a single space"),
+        (1, 51, "Unexpected whitespace"),
+        (1, 53, "Expected a single space"),
+        (1, 58, "Unexpected whitespace"),
+    ]);
+    t.assert_formatted(formattedcode);
+}
+
+/// 1509 - Given that a parameter in the list is followed by a comment then do not remove the space before the EOL-comment
+#[test]
+fn t_1509_given_that_a_parameter_in_the_list_is_followed_by_a_comment_then_do_not_remove_the() {
+    let code = r#"data class Foo(
+  private val bar1: Boolean, // Some comment
+  private val bar2: Boolean, /* Some comment */
+  private val bar2: Boolean,
+       /* Some comment */
+  private val bar3: Boolean, // Some comment
+  private val bar4: Boolean, /* Some comment */
+)"#;
+    let t = lint(ID, code);
+    t.assert_no_violations();
+}
+
+/// Given a function literal with a trailing comma in the parameter list and arrow on the next line then do not report a violation
+#[test]
+fn given_a_function_literal_with_a_trailing_comma_in_the_parameter_list_and_arrow_on_the_next() {
+    let code = r#"val foo = {
+        string: String,
+        int: Int,
+    ->
+    // do something
+}"#;
+    let t = lint(ID, code);
+    t.assert_no_violations();
+}
+
+/// Given a class with a parameter having an annotated type on a separate line then do not report a violation
+#[test]
+fn given_a_class_with_a_parameter_having_an_annotated_type_on_a_separate_line_then_do_not_rep() {
+    let code = r#"data class Foo(
+    val bar:
+        @FooBar("foobar")
+        Bar,
+)"#;
+    let t = lint(ID, code);
+    t.assert_no_violations();
+}
+
+/// Issue 2488 - Given a parameter with type reference which does not fit on a single line
+#[test]
+fn issue_2488_given_a_parameter_with_type_reference_which_does_not_fit_on_a_single_line() {
+    let code = r#"// Max line length marker:          #
+class Foo(
+    val foooooooooooo:
+        Foooooooooooo,
+    val fooooooooooooX:
+        Foooooooooooo,
+)"#;
+    let formattedcode = r#"// Max line length marker:          #
+class Foo(
+    val foooooooooooo: Foooooooooooo,
+    val fooooooooooooX:
+        Foooooooooooo,
+)"#;
+    let t = lint(ID, code).set_max_line_length();
+    t.assert_violations(&[(3, 23, "Expected a single space")]);
+    t.assert_formatted(formattedcode);
+}
+
+/// Issue 2794 - Given a single line function signature and the last parameter is followed by a trailing comma
+#[test]
+fn issue_2794_given_a_single_line_function_signature_and_the_last_parameter_is_followed_by_a() {
+    let code = r#"fun foo(bar: Int,) {
+}"#;
+    let t = lint(ID, code);
+    t.assert_no_violations();
+}
+
+}

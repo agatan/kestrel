@@ -112,3 +112,224 @@ fn visit_clause(ctx: &mut FileContext<'_>, node: NodeId) {
         });
     }
 }
+
+
+#[cfg(test)]
+mod tests {
+// Port of ktlint-ruleset-standard/src/test/kotlin/com/pinterest/ktlint/ruleset/standard/rules/TryCatchFinallySpacingRuleTest.kt
+// from ktlint (Copyright 2019-2026 Pinterest, Inc., Copyright 2016-2019 Stanley Shyiko; MIT License).
+// Modified: translated to Rust.
+use crate::rules::ktlint::test_support::lint;
+
+const ID: &str = "TryCatchFinallySpacing";
+
+/// Given try - catch which is formatted correctly then do not report violation
+#[test]
+fn given_try_catch_which_is_formatted_correctly_then_do_not_report_violation() {
+    let code = r#"val foo = try {
+    // do something
+} catch (exception: Exception) {
+    "catch"
+}"#;
+    let t = lint(ID, code).code_style("ktlint_official");
+    t.assert_no_violations();
+}
+
+/// Given try - finally which is formatted correctly then do not report violation
+#[test]
+fn given_try_finally_which_is_formatted_correctly_then_do_not_report_violation() {
+    let code = r#"val foo = try {
+    // do something
+} finally {
+    // do something else
+}"#;
+    let t = lint(ID, code).code_style("ktlint_official");
+    t.assert_no_violations();
+}
+
+/// Given try - catch - finally which is formatted correctly then do not report violation
+#[test]
+fn given_try_catch_finally_which_is_formatted_correctly_then_do_not_report_violation() {
+    let code = r#"val foo = try {
+    // do something
+} catch (exception: Exception) {
+    "catch"
+} finally {
+    // do something else
+}"#;
+    let t = lint(ID, code).code_style("ktlint_official");
+    t.assert_no_violations();
+}
+
+/// Given a catch not preceded by a single space > Given try - catch without whitespace before catch then reformat
+#[test]
+fn given_a_catch_not_preceded_by_a_single_space_given_try_catch_without_whitespace_before_cat() {
+    let formattedcode = r#"val foo = try {
+    "try"
+} catch (exception: Exception) {
+    "catch"
+}"#;
+    let code = r#"val foo = try {
+    "try"
+}catch (exception: Exception) {
+    "catch"
+}"#;
+    let t = lint(ID, code).code_style("ktlint_official");
+    t.assert_violations(&[(3, 2, "A single space is required before 'catch'")]);
+    t.assert_formatted(formattedcode);
+}
+
+/// Given a catch not preceded by a single space > Given try - catch with multiple spaces before catch then reformat
+#[test]
+fn given_a_catch_not_preceded_by_a_single_space_given_try_catch_with_multiple_spaces_before_c() {
+    let formattedcode = r#"val foo = try {
+    "try"
+} catch (exception: Exception) {
+    "catch"
+}"#;
+    let code = r#"val foo = try {
+    "try"
+}  catch (exception: Exception) {
+    "catch"
+}"#;
+    let t = lint(ID, code).code_style("ktlint_official");
+    t.assert_violations(&[(3, 4, "A single space is required before 'catch'")]);
+    t.assert_formatted(formattedcode);
+}
+
+/// Given a catch not preceded by a single space > Given try - catch with newline before catch then reformat
+#[test]
+fn given_a_catch_not_preceded_by_a_single_space_given_try_catch_with_newline_before_catch_the() {
+    let formattedcode = r#"val foo = try {
+    "try"
+} catch (exception: Exception) {
+    "catch"
+}"#;
+    let code = r#"val foo = try {
+    "try"
+}
+catch (exception: Exception) {
+    "catch"
+}"#;
+    let t = lint(ID, code).code_style("ktlint_official");
+    t.assert_violations(&[(4, 1, "A single space is required before 'catch'")]);
+    t.assert_formatted(formattedcode);
+}
+
+/// Given a catch not preceded by a single space > Given try - catch on single line then reformat
+#[test]
+fn given_a_catch_not_preceded_by_a_single_space_given_try_catch_on_single_line_then_reformat() {
+    let formattedcode = r#"val foo = try {
+    "try"
+} catch (exception: Exception) {
+    "catch"
+}"#;
+    let code = r#"val foo = try { "try" } catch (exception: Exception) { "catch" }"#;
+    let t = lint(ID, code).code_style("ktlint_official");
+    t.assert_violations(&[
+        (1, 16, "Expected a newline after '{'"),
+        (1, 23, "Expected a newline before '}'"),
+        (1, 55, "Expected a newline after '{'"),
+        (1, 64, "Expected a newline before '}'"),
+    ]);
+    t.assert_formatted(formattedcode);
+}
+
+/// Given a finally not preceded by a single space > Given try - finally without whitespace before finally then reformat
+#[test]
+fn given_a_finally_not_preceded_by_a_single_space_given_try_finally_without_whitespace_before() {
+    let formattedcode = r#"val foo = try {
+    "try"
+} finally {
+    "finally"
+}"#;
+    let code = r#"val foo = try {
+    "try"
+}finally {
+    "finally"
+}"#;
+    let t = lint(ID, code).code_style("ktlint_official");
+    t.assert_violations(&[(3, 2, "A single space is required before 'finally'")]);
+    t.assert_formatted(formattedcode);
+}
+
+/// Given a finally not preceded by a single space > Given try - finally with multiple spaces before finally then reformat
+#[test]
+fn given_a_finally_not_preceded_by_a_single_space_given_try_finally_with_multiple_spaces_befo() {
+    let formattedcode = r#"val foo = try {
+    "try"
+} finally {
+    "finally"
+}"#;
+    let code = r#"val foo = try {
+    "try"
+}  finally {
+    "finally"
+}"#;
+    let t = lint(ID, code).code_style("ktlint_official");
+    t.assert_violations(&[(3, 4, "A single space is required before 'finally'")]);
+    t.assert_formatted(formattedcode);
+}
+
+/// Given a finally not preceded by a single space > Given try - finally with newline before finally then reformat
+#[test]
+fn given_a_finally_not_preceded_by_a_single_space_given_try_finally_with_newline_before_final() {
+    let formattedcode = r#"val foo = try {
+    "try"
+} finally {
+    "finally"
+}"#;
+    let code = r#"val foo = try {
+    "try"
+}
+finally {
+    "finally"
+}"#;
+    let t = lint(ID, code).code_style("ktlint_official");
+    t.assert_violations(&[(4, 1, "A single space is required before 'finally'")]);
+    t.assert_formatted(formattedcode);
+}
+
+/// Given a finally not preceded by a single space > Given try - finally on single line then reformat
+#[test]
+fn given_a_finally_not_preceded_by_a_single_space_given_try_finally_on_single_line_then_refor() {
+    let formattedcode = r#"val foo = try {
+    "try"
+} finally {
+    "finally"
+}"#;
+    let code = r#"val foo = try { "try" } finally { "finally" }"#;
+    let t = lint(ID, code).code_style("ktlint_official");
+    t.assert_violations(&[
+        (1, 16, "Expected a newline after '{'"),
+        (1, 23, "Expected a newline before '}'"),
+        (1, 34, "Expected a newline after '{'"),
+        (1, 45, "Expected a newline before '}'"),
+    ]);
+    t.assert_formatted(formattedcode);
+}
+
+/// Issue 2427 - Given a try-catch with a comment at an unexpected location
+#[test]
+fn issue_2427_given_a_try_catch_with_a_comment_at_an_unexpected_location() {
+    let code = r#"fun foo() {
+    try {
+        trySomething()
+    } // Unexpected comment
+    catch (e: IOException) {
+        catchSomething()
+    } // Unexpected comment
+    finally {
+        finallySomething()
+    }
+}"#;
+    let t = lint(ID, code);
+    t.assert_violations(&[
+        (4, 7, "No comment expected at this location"),
+        (5, 5, "A single space is required before 'catch'"),
+        (7, 7, "No comment expected at this location"),
+        (8, 5, "A single space is required before 'finally'"),
+    ]);
+}
+
+}
