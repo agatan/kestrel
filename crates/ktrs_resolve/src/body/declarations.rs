@@ -447,14 +447,14 @@ impl BodyResolver {
             })
         });
         if has_implicit_type && sym.data().return_type.get().is_none() {
-            let t = self.implicit_return_type_from_body(r, f.body, f.has_expression_body);
+            let t = self.implicit_return_type_from_body(r, sym, f.body, f.has_expression_body);
             let _ = sym.data().return_type.set(t);
         }
     }
 
     /// The type of a function's single `return` statement (`transformFunctionWithGivenSignature`),
     /// approximated (`approximateDeclarationType`).
-    fn implicit_return_type_from_body(&self, r: DeclRef, body: Option<Code>, _has_expression_body: bool) -> TypeId {
+    fn implicit_return_type_from_body(&self, r: DeclRef, sym: CallableSymbol, body: Option<Code>, _has_expression_body: bool) -> TypeId {
         let Some(code) = body else { return TypeId::error(ErrorKind::Other("empty body".into())) };
         let read = |arena: &ktrs_sema::hir::Body, root: ExprId| -> Option<TypeId> {
             let ExprKind::Block { statements } = &arena.expr(root).kind else { return None };
@@ -473,7 +473,7 @@ impl BodyResolver {
             DeclRef::File(_) => self.phase.resolved(self.file.id, code.body).and_then(|b| read(&b.arena, b.root)),
         };
         match t {
-            Some(t) => super::implicit::approximate_declaration_type(self, t, matches!(r, DeclRef::Local(_))),
+            Some(t) => super::implicit::approximate_declaration_type(self, sym, t, matches!(r, DeclRef::Local(_))),
             None => TypeId::error(ErrorKind::Other("empty body".into())),
         }
     }
@@ -729,7 +729,7 @@ impl BodyResolver {
                         }
                     }
                     if has_implicit_type && sym.data().return_type.get().is_none() {
-                        let t = this.variable_type_from_initializer(t, matches!(r, DeclRef::Local(_)));
+                        let t = this.variable_type_from_initializer(sym, t, matches!(r, DeclRef::Local(_)));
                         let _ = sym.data().return_type.set(t);
                     }
                 }
@@ -767,9 +767,9 @@ impl BodyResolver {
 
     /// The type of a variable from its resolved initializer (`storeVariableReturnType` +
     /// `approximateDeclarationType`).
-    fn variable_type_from_initializer(&self, t: Option<TypeId>, is_local: bool) -> TypeId {
+    fn variable_type_from_initializer(&self, sym: CallableSymbol, t: Option<TypeId>, is_local: bool) -> TypeId {
         match t {
-            Some(t) => super::implicit::approximate_declaration_type(self, t, is_local),
+            Some(t) => super::implicit::approximate_declaration_type(self, sym, t, is_local),
             None => TypeId::error(ErrorKind::Other("No result type for initializer".into())),
         }
     }
@@ -853,7 +853,7 @@ impl BodyResolver {
                             }
                         }
                         if a.is_getter && sym.data().return_type.get().is_none() {
-                            let t = this.implicit_return_type_from_accessor_body(accessor, body);
+                            let t = this.implicit_return_type_from_accessor_body(accessor, sym, body);
                             let _ = sym.data().return_type.set(t);
                         }
                     })
@@ -863,7 +863,7 @@ impl BodyResolver {
         });
     }
 
-    fn implicit_return_type_from_accessor_body(&self, accessor: DeclRef, body: Code) -> TypeId {
+    fn implicit_return_type_from_accessor_body(&self, accessor: DeclRef, sym: CallableSymbol, body: Code) -> TypeId {
         let read = |arena: &ktrs_sema::hir::Body, root: ExprId| -> Option<TypeId> {
             let ExprKind::Block { statements } = &arena.expr(root).kind else { return None };
             let [Stmt::Expr(e)] = statements.as_slice() else { return None };
@@ -881,7 +881,7 @@ impl BodyResolver {
             DeclRef::File(_) => self.phase.resolved(self.file.id, body.body).and_then(|b| read(&b.arena, b.root)),
         };
         match t {
-            Some(t) => super::implicit::approximate_declaration_type(self, t, false),
+            Some(t) => super::implicit::approximate_declaration_type(self, sym, t, false),
             None => TypeId::error(ErrorKind::Other("getter without expression body".into())),
         }
     }
@@ -962,7 +962,7 @@ impl BodyResolver {
             }
             if declared.is_none() {
                 let t = self.ty(self.unwrap_smartcast_expression(root));
-                let t = self.variable_type_from_initializer(t, true);
+                let t = self.variable_type_from_initializer(sym, t, true);
                 let _ = sym.data().return_type.set(t);
             }
         } else if declared.is_none() {

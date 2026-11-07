@@ -219,10 +219,10 @@ fn should_approximate_local_types_of_non_local_declaration(visibility: Option<Vi
     }
 }
 
-/// `ConeKotlinType.approximateDeclarationType` with the visibility of the innermost callable
-/// container (`visibilityForApproximation`).
-pub fn approximate_declaration_type(t: &BodyResolver, ty: TypeId, is_local: bool) -> TypeId {
-    let (visibility, is_inline) = t.visibility_for_approximation();
+/// `ConeKotlinType.approximateDeclarationType` of the type of `declaration`
+/// (`visibilityForApproximation`).
+pub fn approximate_declaration_type(t: &BodyResolver, declaration: CallableSymbol, ty: TypeId, is_local: bool) -> TypeId {
+    let (visibility, is_inline) = t.visibility_for_approximation(declaration);
     let conf = if is_local {
         Conf::LocalDeclaration
     } else if should_approximate_local_types_of_non_local_declaration(visibility, is_inline) {
@@ -246,23 +246,23 @@ pub fn approximate_declaration_type(t: &BodyResolver, ty: TypeId, is_local: bool
 }
 
 impl BodyResolver {
-    /// `visibilityForApproximation` of the declaration being resolved: its effective visibility
-    /// (`Private` inside private/local classes) and whether it is an inline function.
-    fn visibility_for_approximation(&self) -> (Option<Visibility>, bool) {
-        let containers = &self.context.containers;
-        let Some(Container::Callable { symbol, .. }) = containers.last() else { return (None, false) };
-        let status = symbol.data().status.get().copied();
+    /// `FirDeclaration.visibilityForApproximation(container)` of `declaration`, whose container
+    /// is the innermost container other than the declaration itself (the file: `Public`; a
+    /// regular class: its visibility; anything else: `Local`), and whether it is an inline
+    /// function.
+    fn visibility_for_approximation(&self, declaration: CallableSymbol) -> (Option<Visibility>, bool) {
+        let status = declaration.data().status.get().copied();
         let is_inline = status.is_some_and(|s| s.has(ktrs_sema::symbols::status_flags::INLINE));
-        let own = status.map(|s| s.visibility);
-        let container_visibility = containers.iter().rev().skip(1).find_map(|c| match c {
-            Container::Class { symbol, .. } => symbol.data().status.get().map(|s| s.visibility),
-            _ => None,
-        });
-        let v = match (own, container_visibility) {
-            (_, Some(Visibility::Private | Visibility::Local)) => Some(Visibility::Private),
-            (v, _) => v,
+        let container = self.context.containers.iter().rev().find(|c| !matches!(c, Container::Callable { symbol, .. } if *symbol == declaration));
+        let container_visibility = match container {
+            None | Some(Container::File) => Some(Visibility::Public),
+            Some(Container::Class { symbol, is_anonymous_object: false, .. }) if !symbol.class_id().is_local() => symbol.data().status.get().map(|s| s.visibility),
+            Some(_) => Some(Visibility::Local),
         };
-        (v, is_inline)
+        if container_visibility == Some(Visibility::Local) {
+            return (Some(Visibility::Local), is_inline);
+        }
+        (status.map(|s| s.visibility), is_inline)
     }
 }
 

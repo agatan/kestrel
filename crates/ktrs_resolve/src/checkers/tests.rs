@@ -309,3 +309,27 @@ fn not_implemented() {
     );
     assert_eq!(d.len(), 2, "{d:#?}");
 }
+
+#[test]
+fn exposed_visibility() {
+    if stdlib_jar().is_none() {
+        return;
+    }
+    let d = check_resolved(
+        "private class P\ninternal class I\nclass Out { private class N; protected class Pr; fun leak(n: N) {} }\nfun f(p: P) {}\nfun g(): I = I()\nval v: List<P> = listOf()\nopen class Base : Comparable<P> { override fun compareTo(other: P) = 0 }\nclass Sub(val p: P)\ninternal fun ok(p: I) {}\nprivate fun ok2(p: P) {}\nfun P.ext() {}\nclass D : Out.Pr()\n",
+        &["EXPOSED_PARAMETER_TYPE", "EXPOSED_FUNCTION_RETURN_TYPE", "EXPOSED_PROPERTY_TYPE", "EXPOSED_SUPER_CLASS", "EXPOSED_SUPER_INTERFACE", "EXPOSED_PROPERTY_TYPE_IN_CONSTRUCTOR_ERROR", "EXPOSED_RECEIVER_TYPE"],
+    );
+    // `Base : Comparable<P>` is not checked (a class with an interface supertype); `val p: P`
+    // reports the parameter only.
+    assert_eq!(d.len(), 8, "{d:#?}");
+}
+
+#[test]
+fn exposed_visibility_of_approximated_local_types() {
+    if stdlib_jar().is_none() {
+        return;
+    }
+    let d = check_resolved("fun foo() = run {\n    class A\n    A()\n}\nfun bar() = object {}\nclass My<T>(val value: T)\nfun invalid1() = run {\n    class Local\n    My(Local())\n}\n", &["EXPOSED_FUNCTION_RETURN_TYPE"]);
+    // Local types in public implicit return types are approximated away.
+    assert!(d.is_empty(), "{d:#?}");
+}
