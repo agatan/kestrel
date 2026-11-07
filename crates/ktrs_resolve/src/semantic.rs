@@ -362,6 +362,66 @@ impl<'t> FileSemantic<'t> {
     }
 }
 
+impl FileSemantic<'_> {
+    /// Type of a type reference outside bodies: header type refs are not kept resolved, their
+    /// types are stored in the declared symbols (declaration types, receivers, supertypes), and
+    /// nested type arguments are found by position.
+    fn header_type_reference(&self, node: NodeId) -> Option<TypeId> {
+        let t = self.tree;
+        if t.kind(node) != TYPE_REFERENCE {
+            return None;
+        }
+        // Argument positions from the outermost type reference down to `node`.
+        let mut path = Vec::new();
+        let mut root = node;
+        loop {
+            let p = t.parent(root)?;
+            if t.kind(p) != TYPE_PROJECTION {
+                break;
+            }
+            let list = t.parent(p)?;
+            path.push(t.children(list).filter(|c| t.kind(*c) == TYPE_PROJECTION).position(|c| c == p)?);
+            let mut up = t.parent(list)?;
+            while matches!(t.kind(up), USER_TYPE | NULLABLE_TYPE) {
+                up = t.parent(up)?;
+            }
+            if t.kind(up) != TYPE_REFERENCE {
+                return None;
+            }
+            root = up;
+        }
+        let owner = t.parent(root)?;
+        let mut ty = match t.kind(owner) {
+            FUN | PROPERTY => {
+                let sym = self.declaration(owner)?;
+                let is_receiver = t.children(owner).take_while(|c| t.kind(*c) != IDENTIFIER).any(|c| c == root);
+                if is_receiver {
+                    self.receiver_type(sym).map(tid)?
+                } else {
+                    self.return_type(sym).map(tid)?
+                }
+            }
+            VALUE_PARAMETER | TYPEALIAS => tid(self.return_type(self.declaration(owner)?)?),
+            SUPER_TYPE_ENTRY | DELEGATED_SUPER_TYPE_ENTRY | CONSTRUCTOR_CALLEE => {
+                let entry = if t.kind(owner) == CONSTRUCTOR_CALLEE { t.parent(owner)? } else { owner };
+                let list = t.parent(entry)?;
+                let index = t.children(list).filter(|c| matches!(t.kind(*c), SUPER_TYPE_ENTRY | DELEGATED_SUPER_TYPE_ENTRY | SUPER_TYPE_CALL_ENTRY)).position(|c| c == entry)?;
+                let class = self.declaration(t.parent(list)?)?;
+                tid(*self.supertypes(class).get(index)?)
+            }
+            _ => return None,
+        };
+        for &i in path.iter().rev() {
+            let expanded = self.with_types(|cx| cx.fully_expanded_type(ty.lower_bound_if_flexible()));
+            ty = match expanded.kind() {
+                TypeKind::Class { args, .. } => args.get(i)?.type_or_none()?,
+                _ => return None,
+            };
+        }
+        Some(ty)
+    }
+}
+
 /// `KtExpression` node kinds (mirror of `ktrs_lint::psi::is_expression`, which this crate cannot
 /// depend on).
 fn ktrs_lint_psi_is_expression(kind: ktrs_syntax::SyntaxKind) -> bool {
@@ -562,17 +622,7 @@ impl SemanticBackend for FileSemantic<'_> {
         if let Some(t) = self.type_refs.get(&node.0) {
             return Some(th(*t));
         }
-        // Header type refs: their types are stored in the declared symbols.
-        let t = self.tree;
-        let parent = t.parent(node)?;
-        let sym = self.declaration(parent)?;
-        let is_receiver = matches!(t.node(parent).kind, FUN | PROPERTY)
-            && t.children(parent).take_while(|c| t.kind(*c) != IDENTIFIER).any(|c| c == node);
-        if is_receiver {
-            self.receiver_type(sym)
-        } else {
-            self.return_type(sym)
-        }
+        self.header_type_reference(node).map(th)
     }
 
     fn diagnostics(&self) -> &[api::CompilerDiagnostic] {

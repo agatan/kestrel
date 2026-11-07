@@ -1,0 +1,158 @@
+//! Type resolution for `ktrs lint --model` tasks that run in detekt's `--analysis-mode full`
+//! (Gradle detekt tasks with a classpath, e.g. `detektMain`): the compilations whose sources the
+//! tasks lint are resolved once with the `check` pipeline, then every file is linted with its
+//! semantic model.
+
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use rustc_hash::{FxHashMap, FxHashSet};
+
+use ktrs_project::{Project, SessionIdx};
+use ktrs_resolve::diagnostics::Diagnostic;
+use ktrs_resolve::driver::Analysis;
+use ktrs_sema::hir::FileId;
+
+/// A resolved subset of the project.
+pub struct TypedAnalysis {
+    pub analysis: Analysis,
+    pub phase: &'static ktrs_resolve::body::BodyPhase,
+    by_path: FxHashMap<PathBuf, FileId>,
+    /// Header-phase diagnostics by file (part of the files' compiler diagnostics).
+    header_diagnostics: FxHashMap<FileId, Vec<Diagnostic>>,
+    /// By session: the compilation's classpath lacks outputs of compilations that were not
+    /// exported, so its resolution is not trustworthy.
+    incomplete: Vec<bool>,
+    pub timings: Vec<(&'static str, Duration)>,
+}
+
+/// Why a file is linted without its semantic model.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Unavailable {
+    /// Not a source of any exported compilation.
+    NotInCompilation,
+    /// Its compilation depends on compilations that were not exported.
+    IncompleteSession,
+    /// The file resolved into an internal error.
+    InternalError,
+}
+
+/// Keeps the sessions that contain `files` and their source dependencies (transitively), with
+/// indices remapped.
+fn restrict(project: Project, files: &FxHashSet<PathBuf>) -> Project {
+    let n = project.sessions.len();
+    let mut needed = vec![false; n];
+    let mut stack: Vec<usize> = project.sessions.iter().filter(|s| s.kotlin_sources.iter().any(|f| files.contains(f))).map(|s| s.idx.0 as usize).collect();
+    while let Some(i) = stack.pop() {
+        if std::mem::replace(&mut needed[i], true) {
+            continue;
+        }
+        stack.extend(project.sessions[i].source_dependencies.iter().map(|d| d.0 as usize));
+    }
+    let mut new_index = vec![None; n];
+    let mut k = 0u32;
+    for i in 0..n {
+        if needed[i] {
+            new_index[i] = Some(SessionIdx(k));
+            k += 1;
+        }
+    }
+    let remap = |v: &[SessionIdx]| v.iter().filter_map(|s| new_index[s.0 as usize]).collect::<Vec<_>>();
+    let sessions = project
+        .sessions
+        .into_iter()
+        .filter(|s| needed[s.idx.0 as usize])
+        .map(|mut s| {
+            s.idx = new_index[s.idx.0 as usize].expect("needed session");
+            s.source_dependencies = remap(&s.source_dependencies);
+            s.friends = remap(&s.friends);
+            s
+        })
+        .collect();
+    Project { root_dir: project.root_dir, sessions, failed: project.failed }
+}
+
+/// Sessions whose classpath lacks the output of a compilation that was not exported (its
+/// sources are not analyzed and its classes were never built), and sessions depending on them
+/// (as `ktrs check` reports them).
+fn incomplete_sessions(analysis: &Analysis) -> Vec<bool> {
+    let n = analysis.sessions.len();
+    let mut incomplete: Vec<bool> = analysis
+        .sessions
+        .iter()
+        .map(|s| {
+            s.session.binary_classpath.iter().any(|p| {
+                let text = p.to_string_lossy();
+                !p.exists() && (text.contains("/build/classes/kotlin/") || text.contains("/build/libs/"))
+            })
+        })
+        .collect();
+    loop {
+        let mut changed = false;
+        for i in 0..n {
+            if !incomplete[i] && analysis.sessions[i].session.source_dependencies.iter().any(|d| incomplete[d.0 as usize]) {
+                incomplete[i] = true;
+                changed = true;
+            }
+        }
+        if !changed {
+            return incomplete;
+        }
+    }
+}
+
+impl TypedAnalysis {
+    /// Loads and resolves the compilations containing `files`.
+    pub fn resolve(model_path: &Path, files: &FxHashSet<PathBuf>) -> Result<TypedAnalysis, String> {
+        let mut timings = Vec::new();
+        let t0 = Instant::now();
+        let project = ktrs_project::GradleModel::load(model_path).and_then(Project::from_model).map_err(|e| e.to_string())?;
+        for f in &project.failed {
+            eprintln!("warning: {}:{} was not exported by Gradle (no classpath) and is skipped: {}", f.project, f.task, f.error);
+        }
+        let project = restrict(project, files);
+        let analysis = Analysis::load(project).map_err(|e| e.to_string())?;
+        timings.push(("parse+hir+index", t0.elapsed()));
+        let t1 = Instant::now();
+        let resolver: &'static ktrs_resolve::session::Resolver = Box::leak(Box::new(ktrs_resolve::session::resolver_with_binary_classpaths(&analysis)?));
+        let (b, phase) = ktrs_resolve::body::pipeline::with_big_stacks(|| {
+            ktrs_resolve::phases::run_header_phases(resolver);
+            let phase = ktrs_resolve::body::pipeline::create_phase(resolver);
+            (ktrs_resolve::body::pipeline::run(phase, true), phase)
+        });
+        timings.push(("resolve", t1.elapsed()));
+        let mut header_diagnostics: FxHashMap<FileId, Vec<Diagnostic>> = FxHashMap::default();
+        for d in resolver.sink.take_sorted() {
+            header_diagnostics.entry(d.file).or_default().push(d);
+        }
+        let mut by_path: FxHashMap<PathBuf, FileId> = analysis.files.iter().map(|f| (f.path.clone(), f.id)).collect();
+        for (f, msg) in &b.failures {
+            eprintln!("warning: {}: internal error during resolution, type-resolution rules are skipped: {}", analysis.files[f.idx()].path.display(), msg.lines().next().unwrap_or(""));
+            by_path.remove(&analysis.files[f.idx()].path);
+        }
+        let incomplete = incomplete_sessions(&analysis);
+        Ok(TypedAnalysis { analysis, phase, by_path, header_diagnostics, incomplete, timings })
+    }
+
+    /// The resolved file of `path`, or why there is none.
+    pub fn file(&self, path: &Path) -> Result<FileId, Unavailable> {
+        let Some(&f) = self.by_path.get(path) else {
+            let known = self.analysis.files.iter().any(|x| x.path == path);
+            return Err(if known { Unavailable::InternalError } else { Unavailable::NotInCompilation });
+        };
+        if self.incomplete[self.analysis.files[f.idx()].session.0 as usize] {
+            return Err(Unavailable::IncompleteSession);
+        }
+        Ok(f)
+    }
+
+    pub fn semantic(&self, file: FileId) -> ktrs_resolve::semantic::FileSemantic<'_> {
+        let tree = &self.analysis.files[file.idx()].tree;
+        let header = self.header_diagnostics.get(&file).cloned().unwrap_or_default();
+        ktrs_resolve::semantic::FileSemantic::new(self.phase, file, tree, header)
+    }
+
+    pub fn tree(&self, file: FileId) -> &ktrs_syntax::SyntaxTree {
+        &self.analysis.files[file.idx()].tree
+    }
+}

@@ -238,9 +238,11 @@ dependencies = [
  "ktrs_lint",
  "ktrs_project",
  "ktrs_resolve",
+ "ktrs_sema",
  "ktrs_syntax",
  "mimalloc",
  "rayon",
+ "rustc-hash",
 ]
 
 [[package]]

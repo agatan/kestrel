@@ -7,6 +7,8 @@ use std::time::Instant;
 
 use rayon::prelude::*;
 
+mod typed;
+
 
 fn usage() -> ExitCode {
     eprintln!(
@@ -185,15 +187,25 @@ fn cmd_lint_model(model_path: &str, task: &str, format: &str, auto_correct_overr
             return ExitCode::from(2);
         }
     }
+    // detekt's Gradle plugin passes `--analysis-mode full` to tasks with a non-empty classpath
+    // (`detektMain`, `detektTest`, ...) and `light` otherwise (`detekt`).
+    let full_mode = |t: &ktrs_project::DetektTask| match &t.classpath {
+        ktrs_project::Resolved::Ok(cp) => !cp.is_empty(),
+        ktrs_project::Resolved::Failed { error } => {
+            eprintln!("warning: {}:{}: the classpath could not be resolved by Gradle, rules requiring type resolution are skipped: {error}", t.project, t.task);
+            false
+        }
+    };
     // Group tasks with identical settings so that each distinct configuration builds one engine.
     let providers = all_providers(extra);
-    let mut groups: Vec<((Vec<PathBuf>, bool, PathBuf, bool), Vec<PathBuf>)> = Vec::new();
+    let mut groups: Vec<((Vec<PathBuf>, bool, PathBuf, bool, bool), Vec<PathBuf>)> = Vec::new();
     for t in &tasks {
         let key = (
             t.config.clone(),
             t.build_upon_default_config.unwrap_or(false),
             t.base_path.clone().unwrap_or_else(|| model.root_dir.clone()),
             auto_correct_override.unwrap_or(t.auto_correct.unwrap_or(false)),
+            full_mode(t),
         );
         match groups.iter_mut().find(|(k, _)| *k == key) {
             Some((_, files)) => files.extend(t.sources.iter().cloned()),
@@ -201,9 +213,29 @@ fn cmd_lint_model(model_path: &str, task: &str, format: &str, auto_correct_overr
         }
     }
     let t0 = Instant::now();
+    // Resolve the compilations of all files linted in full mode once.
+    let typed_files: rustc_hash::FxHashSet<PathBuf> = groups.iter().filter(|(k, _)| k.4).flat_map(|(_, f)| f.iter().cloned()).collect();
+    let typed = if typed_files.is_empty() {
+        None
+    } else {
+        match typed::TypedAnalysis::resolve(Path::new(model_path), &typed_files) {
+            Ok(a) => {
+                let phases: Vec<String> = a.timings.iter().map(|(n, d)| format!("{n} {d:?}")).collect();
+                eprintln!("type resolution: {} sessions, {} files; {}", a.analysis.sessions.len(), a.analysis.files.len(), phases.join(", "));
+                Some(a)
+            }
+            Err(e) => {
+                eprintln!("error: {e}");
+                return ExitCode::from(2);
+            }
+        }
+    };
+    let t_lint = Instant::now();
     let mut all_issues = Vec::new();
     let mut n_files = 0;
-    for ((configs, build_upon, base, auto_correct), mut files) in groups {
+    let mut skipped: std::collections::BTreeMap<&'static str, usize> = std::collections::BTreeMap::new();
+    let mut n_typed = 0usize;
+    for ((configs, build_upon, base, auto_correct, full), mut files) in groups {
         files.sort();
         files.dedup();
         files.retain(|f| matches!(f.extension().and_then(|e| e.to_str()), Some("kt") | Some("kts")));
@@ -223,7 +255,8 @@ fn cmd_lint_model(model_path: &str, task: &str, format: &str, auto_correct_overr
             });
         }
         let config = ktrs_lint::default_config::effective_config(user, build_upon, &providers);
-        let mut engine = match ktrs_lint::Engine::new(&providers, &config, &base) {
+        let engine = if full { ktrs_lint::Engine::with_type_resolution(&providers, &config, &base) } else { ktrs_lint::Engine::new(&providers, &config, &base) };
+        let mut engine = match engine {
             Ok(e) => e,
             Err(e) => {
                 eprintln!("error: {e}");
@@ -239,7 +272,46 @@ fn cmd_lint_model(model_path: &str, task: &str, format: &str, auto_correct_overr
             }
         };
         n_files += files.len();
-        let issues = engine.lint_files(&sources);
+        let issues = match (&typed, full && engine.type_aware_rule_count() > 0) {
+            (Some(typed), true) => {
+                let results: Vec<(Vec<ktrs_lint::Issue>, Option<&'static str>)> = ktrs_resolve::body::pipeline::with_big_stacks(|| {
+                    sources
+                        .par_iter()
+                        .map(|(path, text)| {
+                            let file = typed.file(Path::new(path)).map_err(|u| match u {
+                                typed::Unavailable::NotInCompilation => "not a source of an exported compilation",
+                                typed::Unavailable::IncompleteSession => "compilation depends on compilations that were not exported",
+                                typed::Unavailable::InternalError => "internal resolution error",
+                            });
+                            // The resolved tree is of the file as read; detekt lints LF-normalized text.
+                            let file = file.and_then(|f| if text.contains('\r') { Err("CR line separators") } else { Ok(f) });
+                            match file {
+                                Ok(f) => {
+                                    let semantic = typed.semantic(f);
+                                    (engine.lint_with_semantic(path, typed.tree(f), Some(&semantic)), None)
+                                }
+                                Err(reason) => {
+                                    let text = ktrs_lint::engine::normalize_line_separators(text);
+                                    let tree = if path.ends_with(".kts") { ktrs_syntax::parse_script(&text) } else { ktrs_syntax::parse_file(&text) };
+                                    (engine.lint(path, &tree), Some(reason))
+                                }
+                            }
+                        })
+                        .collect()
+                });
+                let mut issues = Vec::new();
+                for (i, reason) in results {
+                    match reason {
+                        Some(r) => *skipped.entry(r).or_default() += 1,
+                        None => n_typed += 1,
+                    }
+                    issues.extend(i);
+                }
+                issues.sort_by(|a, b| (&a.path, a.finding.start, a.finding.rule).cmp(&(&b.path, b.finding.start, b.finding.rule)));
+                issues
+            }
+            _ => engine.lint_files(&sources),
+        };
         if auto_correct && write {
             match write_fixes(&sources, &issues) {
                 Ok(n) => fixed_files += n,
@@ -250,6 +322,12 @@ fn cmd_lint_model(model_path: &str, task: &str, format: &str, auto_correct_overr
             }
         }
         all_issues.extend(issues);
+    }
+    for (reason, n) in &skipped {
+        eprintln!("warning: {n} files linted without type resolution ({reason}); rules requiring types are skipped for them");
+    }
+    if typed.is_some() {
+        eprintln!("{n_typed} files linted with type resolution in {:?}", t_lint.elapsed());
     }
     let out = match format {
         "checkstyle" => ktrs_lint::report::checkstyle(&all_issues),

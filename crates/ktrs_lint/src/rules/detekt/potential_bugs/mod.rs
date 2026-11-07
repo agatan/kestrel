@@ -13,9 +13,15 @@ mod missing_package_declaration;
 mod unconditional_jump_statement_in_loop;
 mod useless_postfix_expression;
 mod util;
+
+// Rules requiring type resolution.
+mod deprecation;
+mod unnecessary_not_null_operator;
+mod unnecessary_safe_call;
+mod unreachable_code;
 mod wrong_equals_type_parameter;
 
-/// Rules in detekt's `PotentialBugProvider` order (rules requiring type resolution are not ported).
+/// Rules in detekt's `PotentialBugProvider` order .
 pub fn providers() -> Vec<RuleProvider> {
     vec![
         equals_always_returns_true_or_false::provider(),
@@ -29,5 +35,9 @@ pub fn providers() -> Vec<RuleProvider> {
         unconditional_jump_statement_in_loop::provider(),
         useless_postfix_expression::provider(),
         wrong_equals_type_parameter::provider(),
+        deprecation::provider(),
+        unnecessary_not_null_operator::provider(),
+        unnecessary_safe_call::provider(),
+        unreachable_code::provider(),
     ]
 }
