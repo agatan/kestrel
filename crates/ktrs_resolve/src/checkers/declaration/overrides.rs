@@ -72,6 +72,12 @@ pub fn override_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, reporter: &m
     if class_symbol.data().supertypes.get().is_some_and(|s| s.iter().any(|t| t.is_error())) {
         return;
     }
+    let has_callables = class.declarations.iter().any(|m| matches!(d.arena.decl(*m).kind, DeclKind::Function(_) | DeclKind::Property(_)));
+    // Member scopes of a class reachable from its own supertypes (a loop through another
+    // module, `classpathSubstitution/cyclicSupertype.kt`) are not built.
+    if !has_callables || reaches_itself(ctx, class_symbol) {
+        return;
+    }
     let scope_session = phase.scope_session(ctx.session);
     let scope = scope_session.unsubstituted_scope(class_symbol);
     for &m in &class.declarations {
@@ -263,4 +269,24 @@ fn can_be_implicitly_overridden(ctx: &CheckerContext<'_>, symbol: CallableSymbol
         return false;
     }
     base.iter().all(|b| can_be_implicitly_overridden(ctx, *b, ss, visited))
+}
+
+/// Whether `class` is among its own transitive supertypes.
+fn reaches_itself(ctx: &CheckerContext<'_>, class: ktrs_sema::symbols::ClassSymbol) -> bool {
+    let mut seen = vec![class];
+    let mut stack = vec![class];
+    while let Some(c) = stack.pop() {
+        let Some(supers) = c.data().supertypes.get() else { continue };
+        for t in supers.iter() {
+            let Some(s) = t.class_id().and_then(|id| ctx.r.class_like(ctx.session, id)) else { continue };
+            if s == class {
+                return true;
+            }
+            if !seen.contains(&s) {
+                seen.push(s);
+                stack.push(s);
+            }
+        }
+    }
+    false
 }

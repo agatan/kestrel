@@ -318,6 +318,9 @@ fn run_case(
     classpath: &[PathBuf],
     settings: &DiagnosticSettings,
 ) -> Option<Result<(TestCase, Actual, Vec<String>), String>> {
+    if std::env::var_os("KTRS_CONFORMANCE_TRACE").is_some() {
+        eprintln!("CASE {}", path.display());
+    }
     let Ok(text) = std::fs::read_to_string(path) else {
         return None;
     };
