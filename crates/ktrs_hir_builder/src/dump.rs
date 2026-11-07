@@ -64,7 +64,7 @@ impl<'a> Dumper<'a> {
         }
         for a in self.file.file_annotations.clone() {
             let s = self.expr(fa, a);
-            let _ = writeln!(self.out, "@file:{s}");
+            let _ = writeln!(self.out, "{s}");
         }
         for d in self.file.declarations.clone() {
             self.decl(fa, d);
@@ -187,7 +187,7 @@ impl<'a> Dumper<'a> {
                 let delegate = p.delegate.map(|c| format!(" by {}", self.code_expr(c))).unwrap_or_default();
                 let accessors: Vec<DeclId> = [p.getter, p.setter, p.backing_field].into_iter().flatten().collect();
                 let show_accessors = accessors.iter().any(|x| match &a.decls[x.idx()].kind {
-                    DeclKind::PropertyAccessor(acc) => !acc.is_default,
+                    DeclKind::PropertyAccessor(acc) => !acc.is_default || !a.decls[x.idx()].annotations.is_empty(),
                     DeclKind::BackingField { is_default, .. } => !is_default,
                     _ => false,
                 });

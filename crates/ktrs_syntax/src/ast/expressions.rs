@@ -266,7 +266,7 @@ impl KtQualifiedExpression {
     /// `receiverExpressionOrNull`.
     pub fn receiver_expression(self, t: &SyntaxTree) -> Option<KtExpression> {
         let op = self.operation_token_node(t)?;
-        prev_siblings(t, op).find_map(|c| KtExpression::cast(t, c))
+        last_before_cast::<KtExpression>(t, op)
     }
     /// `selectorExpression`.
     pub fn selector_expression(self, t: &SyntaxTree) -> Option<KtExpression> {
@@ -360,7 +360,7 @@ impl KtBinaryExpression {
     /// `getLeft()`.
     pub fn left(self, t: &SyntaxTree) -> Option<KtExpression> {
         let op = self.operation_reference(t)?;
-        prev_siblings(t, op.0).find_map(|c| KtExpression::cast(t, c))
+        last_before_cast::<KtExpression>(t, op.0)
     }
     /// `getRight()`.
     pub fn right(self, t: &SyntaxTree) -> Option<KtExpression> {
@@ -453,7 +453,7 @@ impl KtUnaryExpression {
         if self.is_prefix(t) {
             next_siblings(t, op.0).find_map(|c| KtExpression::cast(t, c))
         } else {
-            prev_siblings(t, op.0).find_map(|c| KtExpression::cast(t, c))
+            last_before_cast::<KtExpression>(t, op.0)
         }
     }
 }

@@ -1815,6 +1815,7 @@ impl Builder<'_> {
         let is_companion_block_member = self.is_directly_inside_companion_block();
         let is_static = property.has_modifier(t, COMPANION_KEYWORD) || is_companion_block_member;
         let decl_id = self.reserve_decl();
+        self.d_mut(decl_id).name = property_name;
         self.with_container(is_local, |b| {
             let property_type = b.to_fir_or_implicit_type(property.type_reference(t));
             let is_var = property.is_var(t);
@@ -1834,6 +1835,7 @@ impl Builder<'_> {
                 modifiers.0 &= Modifiers::LATEINIT;
                 modifiers.set(Modifiers::LOCAL);
                 modifiers.set(Modifiers::FINAL);
+                b.d_mut(decl_id).kind = DeclKind::Property(fir.clone());
                 if property.has_delegate(t) {
                     let delegate_expression = property.delegate_expression(t).map(|e| e.0);
                     let code = b.with_body(|b| {
@@ -1876,6 +1878,7 @@ impl Builder<'_> {
                     if is_static {
                         modifiers.set(Modifiers::STATIC);
                     }
+                    b.d_mut(decl_id).kind = DeclKind::Property(fir.clone());
                     if property.has_delegate(t) {
                         let kt_delegate = property.delegate(t);
                         let delegate_expression = kt_delegate.and_then(|d| d.expression(t)).map(|e| e.0);

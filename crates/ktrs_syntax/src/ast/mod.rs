@@ -215,14 +215,19 @@ pub(crate) fn next_siblings(t: &SyntaxTree, n: NodeId) -> impl Iterator<Item = N
     })
 }
 
-/// Siblings before `n` (exclusive), nearest first.
-pub(crate) fn prev_siblings(t: &SyntaxTree, n: NodeId) -> impl Iterator<Item = NodeId> + '_ {
-    let mut before: Vec<NodeId> = match t.parent(n) {
-        Some(p) => t.children(p).take_while(|c| *c != n).collect(),
-        None => Vec::new(),
-    };
-    before.reverse();
-    before.into_iter()
+/// `PsiTreeUtil.getPrevSiblingOfType(n, T)`: the nearest preceding sibling castable to `T`.
+pub(crate) fn last_before_cast<T: AstNode>(t: &SyntaxTree, n: NodeId) -> Option<T> {
+    let parent = t.parent(n)?;
+    let mut found = None;
+    for c in t.children(parent) {
+        if c == n {
+            break;
+        }
+        if T::can_cast(t.kind(c)) {
+            found = Some(c);
+        }
+    }
+    found.map(T::from_node_unchecked)
 }
 
 /// `PsiTreeUtil.getNextSiblingOfType(findChildByType(kind), T)`.
