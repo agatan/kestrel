@@ -189,6 +189,9 @@ fn cmd_lint(args: &[String]) -> ExitCode {
 }
 
 fn main() -> ExitCode {
+    // The parser and resolver are recursive ports of the Kotlin compiler; deeply nested
+    // real-world code needs far more than the default 2 MiB thread stack.
+    rayon::ThreadPoolBuilder::new().stack_size(64 << 20).build_global().expect("thread pool");
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(|s| s.as_str()) {
         Some("parse") => cmd_parse(&args[1..]),
