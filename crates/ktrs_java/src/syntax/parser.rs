@@ -509,8 +509,13 @@ impl<'a> Parser<'a> {
                 break;
             }
         }
-        self.expect(TokenKind::LBrace, "'{'")?;
-        let members = self.class_body(kind);
+        let members = if self.eat(TokenKind::LBrace) {
+            self.class_body(kind)
+        } else {
+            // Keep the header (PSI does too); the body is missing.
+            self.error_here("expected '{'");
+            Vec::new()
+        };
         Ok(TypeDecl {
             kind,
             modifiers,
@@ -566,7 +571,18 @@ impl<'a> Parser<'a> {
                 return;
             }
             let start = self.cur().start;
+            let save = self.pos;
             let modifiers = self.modifiers();
+            // A member where a constant was expected (the `;` ending the constants is missing):
+            // leave it to the member parser.
+            let looks_like_constant = modifiers.flags == 0
+                && self.at_ident()
+                && matches!(self.kind(1), TokenKind::Comma | TokenKind::Semicolon | TokenKind::LParen | TokenKind::LBrace | TokenKind::RBrace);
+            if !looks_like_constant && self.at_ident() {
+                self.error_here("expected enum constant");
+                self.pos = save;
+                return;
+            }
             if !self.at_ident() {
                 // Not a constant: the member section started without `;` (an error), or garbage.
                 self.error_here("expected enum constant");
@@ -649,7 +665,9 @@ impl<'a> Parser<'a> {
                 name = self.ident()?;
                 continue;
             }
-            self.expect(TokenKind::Semicolon, "';'")?;
+            if !self.eat(TokenKind::Semicolon) {
+                self.error_here("expected ';'");
+            }
             return Ok(());
         }
     }
@@ -682,7 +700,10 @@ impl<'a> Parser<'a> {
             self.skip_balanced()?;
             true
         } else {
-            self.expect(TokenKind::Semicolon, "';' or method body")?;
+            if !self.eat(TokenKind::Semicolon) {
+                // Keep the method; recovery continues with the next member.
+                self.error_here("expected ';' or method body");
+            }
             false
         };
         members.push(Member::Method(MethodDecl {
