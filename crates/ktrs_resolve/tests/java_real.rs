@@ -252,6 +252,25 @@ mod scopes {
         assert_eq!(found.len(), 3);
     }
 
+    #[test]
+    fn sam_interfaces() {
+        let Some(s) = session(&[]) else { return };
+        let ss = scope_session(&s);
+        let sam = ktrs_resolve::java::sam::SamResolver::new(ss);
+        let cmp = class(&s, "java/util/Comparator");
+        let info = sam.resolve_function_type_if_sam_interface(cmp).expect("Comparator is a SAM interface");
+        eprintln!("Comparator: {} {}", info.symbol.name().as_str(), render::render_type(info.function_type));
+        assert_eq!(info.symbol.name().as_str(), "compare");
+        let runnable = class(&s, "java/lang/Runnable");
+        let r = sam.resolve_function_type_if_sam_interface(runnable).unwrap();
+        assert_eq!(render::render_type(r.function_type), "kotlin/Function0<kotlin/Unit>");
+        // Not SAM: two abstract methods / a class.
+        assert!(sam.resolve_function_type_if_sam_interface(class(&s, "java/util/Iterator")).is_none());
+        assert!(sam.resolve_function_type_if_sam_interface(class(&s, "java/lang/Thread")).is_none());
+        let f = sam.resolve_function_type_if_sam_interface(class(&s, "java/util/function/Function")).unwrap();
+        eprintln!("Function: {}", render::render_type(f.function_type));
+    }
+
     fn mapped_functions(ss: &'static ScopeSession, s: &LibrarySession, class_id: &str, name: &str) -> Vec<(String, Option<ktrs_resolve::java::mapped::JdkMemberStatus>)> {
         let c = class(s, class_id);
         let declared = ss.declared_member_scope(c);
@@ -285,4 +304,113 @@ mod scopes {
         assert_eq!(sort.len(), 1);
         assert_eq!(sort[0].1, Some(ktrs_resolve::java::mapped::JdkMemberStatus::Hidden));
     }
+}
+
+/// Loads, completes and enhances every class of the JDK image (run with
+/// `cargo test --release -p ktrs_resolve --test java_real jdk_scale -- --ignored --nocapture`).
+#[test]
+#[ignore]
+fn jdk_scale() {
+    use rayon::prelude::*;
+    let Some(s) = session(&[]) else { return };
+    let jdk = jdk_image().unwrap();
+    let cp = s.library.classpath().clone();
+    let root_id = (0..cp.len() as u32).find(|i| cp.root_path(*i) == jdk.as_path()).unwrap();
+    let root = cp.root(root_id).unwrap();
+    let mut ids: Vec<ClassId> = root
+        .files()
+        .filter_map(|f| f.strip_suffix(".class"))
+        .filter(|f| !f.contains('$') && !f.ends_with("module-info") && !f.ends_with("package-info"))
+        .map(|f| {
+            let (package, name) = f.rsplit_once('/').unwrap_or(("", f));
+            ClassId::top_level(ktrs_sema::name::FqName::parse(&package.replace('/', ".")), Name::new(name))
+        })
+        .collect();
+    ids.sort();
+    let start = std::time::Instant::now();
+    let storage = EnhancedSymbolsStorage::new(s.session);
+    let counts: Vec<(usize, usize)> = ids
+        .par_iter()
+        .map(|id| {
+            let mut classes = 0;
+            let mut members_count = 0;
+            let mut stack = vec![*id];
+            while let Some(id) = stack.pop() {
+                let Some(c) = s.session.class_symbol(id) else { continue };
+                if !c.data().origin.is_java() {
+                    continue;
+                }
+                classes += 1;
+                ensure_members(c);
+                let m = c.data().members.get().unwrap();
+                for sym in m.callables.values().chain(m.static_callables.values()).flatten().chain(m.constructors.iter()) {
+                    storage.enhanced(*sym, &[]);
+                    members_count += 1;
+                }
+                stack.extend(m.classifiers.values().copied());
+            }
+            (classes, members_count)
+        })
+        .collect();
+    let elapsed = start.elapsed();
+    let (classes, members): (usize, usize) = counts.iter().fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1));
+    eprintln!(
+        "JDK: {classes} Java classes, {members} members loaded + enhanced in {:.2?} ({:.0} classes/s, {:.0} members/s); {} model errors",
+        elapsed,
+        classes as f64 / elapsed.as_secs_f64(),
+        members as f64 / elapsed.as_secs_f64(),
+        s.facade.errors().len()
+    );
+    for e in s.facade.errors().iter().take(10) {
+        eprintln!("  {e}");
+    }
+    assert!(classes > 10_000);
+}
+
+/// Builds the use-site member scope of every public top-level JDK class and processes every
+/// callable name through it.
+#[test]
+#[ignore]
+fn jdk_scopes_scale() {
+    use ktrs_resolve::member_scopes::FirScope;
+    use rayon::prelude::*;
+    let Some(s) = session(&[]) else { return };
+    let ss = scopes::scope_session(&s);
+    let jdk = jdk_image().unwrap();
+    let cp = s.library.classpath().clone();
+    let root_id = (0..cp.len() as u32).find(|i| cp.root_path(*i) == jdk.as_path()).unwrap();
+    let root = cp.root(root_id).unwrap();
+    let ids: Vec<ClassId> = root
+        .files()
+        .filter_map(|f| f.strip_suffix(".class"))
+        .filter(|f| (f.starts_with("java/") || f.starts_with("javax/")) && !f.contains('$') && !f.ends_with("-info"))
+        .map(|f| {
+            let (package, name) = f.rsplit_once('/').unwrap();
+            ClassId::top_level(ktrs_sema::name::FqName::parse(&package.replace('/', ".")), Name::new(name))
+        })
+        .collect();
+    let start = std::time::Instant::now();
+    let total: usize = ids
+        .par_iter()
+        .map(|id| {
+            let Some(c) = s.session.class_symbol(*id) else { return 0 };
+            if !c.data().origin.is_java() {
+                return 0;
+            }
+            if std::env::var_os("KTRS_TRACE").is_some() {
+                eprintln!("scope of {}", id.as_string());
+            }
+            let scope = ktrs_resolve::java::scopes::java_use_site_member_scope(ss, c);
+            let mut n = 0;
+            for name in scope.callable_names().clone() {
+                if std::env::var_os("KTRS_TRACE").is_some() {
+                    eprintln!("  {}", name.as_str());
+                }
+                scope.process_functions_by_name(name, &mut |_| n += 1);
+                scope.process_properties_by_name(name, &mut |_| n += 1);
+            }
+            n
+        })
+        .sum();
+    eprintln!("JDK java.*/javax.* use-site scopes: {} classes, {total} members in {:.2?}", ids.len(), start.elapsed());
 }

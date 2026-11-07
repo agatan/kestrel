@@ -472,6 +472,8 @@ type Results = &'static [&'static ResultOfIntersection];
 struct MembersEntry {
     members: &'static [CallableSymbol],
     direct_overridden: &'static [(CallableSymbol, Results)],
+    /// `functionsFromSupertypes[name]` / `propertiesFromSupertypes[name]`.
+    from_supertypes: Results,
 }
 
 /// `JavaClassUseSiteMemberScope` (fast path only, see the module docs).
@@ -538,12 +540,12 @@ impl JavaClassUseSiteMemberScope {
     fn collect(&self, name: Name, kind: OverriddenKind) -> MembersEntry {
         let mut destination: Vec<CallableSymbol> = Vec::new();
         let mut direct: Vec<(CallableSymbol, Results)> = Vec::new();
-        let from_supertypes: Results = Self::intern(self.context.collect_intersection_results_for_callables(name, kind));
+        let all_from_supertypes: Results = Self::intern(self.context.collect_intersection_results_for_callables(name, kind));
         let (fields_from_supertypes, from_supertypes): (Vec<&'static ResultOfIntersection>, Vec<&'static ResultOfIntersection>) =
             if kind == OverriddenKind::Property {
-                from_supertypes.iter().partition(|r| matches!(r, ResultOfIntersection::SingleMember { chosen_symbol, .. } if chosen_symbol.kind() == CallableKind::Field))
+                all_from_supertypes.iter().partition(|r| matches!(r, ResultOfIntersection::SingleMember { chosen_symbol, .. } if chosen_symbol.kind() == CallableKind::Field))
             } else {
-                (Vec::new(), from_supertypes.to_vec())
+                (Vec::new(), all_from_supertypes.to_vec())
             };
         let declared: Vec<CallableSymbol> = self
             .declared(name)
@@ -588,7 +590,7 @@ impl JavaClassUseSiteMemberScope {
                 }
             }
         }
-        MembersEntry { members: leak_slice(destination), direct_overridden: leak_slice(direct) }
+        MembersEntry { members: leak_slice(destination), direct_overridden: leak_slice(direct), from_supertypes: all_from_supertypes }
     }
 
     fn direct_overridden_for_declared(&self, result: &'static ResultOfIntersection, declared: CallableSymbol, out: &mut Vec<&'static ResultOfIntersection>) {
@@ -694,9 +696,14 @@ impl JavaClassUseSiteMemberScope {
             OverriddenKind::Property => self.properties.get(&symbol.name()),
         };
         let Some(entry) = entry else { return ProcessorAction::None };
+        // Declared members (and synthetic property overrides) know their direct overridden;
+        // members inherited from supertypes are the chosen symbols of intersection results.
         let results: SmallVec<[&'static ResultOfIntersection; 2]> = match entry.direct_overridden.iter().find(|(s, _)| *s == symbol) {
             Some((_, r)) => r.iter().copied().collect(),
-            None => return ProcessorAction::None,
+            None => match entry.from_supertypes.iter().copied().find(|r| r.chosen_symbol() == symbol) {
+                Some(r) => smallvec::smallvec![r],
+                None => return ProcessorAction::None,
+            },
         };
         for r in results {
             for m in r.overridden_members() {

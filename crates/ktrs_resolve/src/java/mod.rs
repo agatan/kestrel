@@ -17,6 +17,7 @@
 //! - SignatureUtils.kt, JvmBuiltInsSignatures.kt, SpecialGenericSignatures.kt (renamed built-ins),
 //!   BuiltinSpecialProperties.kt → [`jvm_signatures`]
 //! - JvmMappedScope.kt, JvmMappedScopes.kt, FirJvmPlatformDeclarationFilter.kt → [`mapped`]
+//! - FirSamResolver.kt (SAM interface detection) → [`sam`]
 //! - Synthetics.kt (`FirSyntheticPropertiesScope`), propertiesConventionUtil.kt → [`synthetic`]
 //! - the `FirSession` Java code runs in, `JavaTypeEnhancementState` flags → [`session`]
 //! - enhancement: JavaTypeEnhancementState.kt & co. → [`enhancement::state`]; typeQualifiers.kt,
@@ -34,6 +35,7 @@ pub mod facade;
 pub mod jvm_signatures;
 pub mod mapped;
 pub mod provider;
+pub mod sam;
 pub mod scopes;
 pub mod session;
 pub mod synthetic;
