@@ -1,6 +1,8 @@
 //! Resolution: sessions, symbol providers, scopes, header phases, body resolution
 //! (port of compiler/fir/resolve + compiler/fir/providers of the Kotlin project).
 
+pub mod body;
+pub mod calls;
 pub mod diagnostics;
 pub mod dfa;
 pub mod driver;
@@ -20,5 +22,6 @@ pub mod status_phase;
 pub mod scopes;
 pub mod session;
 pub mod source_provider;
+pub mod tower_data;
 pub mod type_resolver;
 pub mod visibility;

@@ -1,0 +1,319 @@
+//! Port of the core of compiler/fir/resolve/src/org/jetbrains/kotlin/fir/resolve/transformers/
+//! FirCallCompletionResultsWriterTransformer.kt from the Kotlin project (Copyright 2010-2026
+//! JetBrains s.r.o. and Kotlin Programming Language contributors, Apache License 2.0). Modified:
+//! translated to Rust.
+//!
+//! Instead of transforming the call tree, the writer produces [`CompletionWrite`]s for body
+//! resolution to apply, in visiting order (a call before its arguments, a lambda before the
+//! calls of its return expressions).
+//!
+//! Not ported yet: `updateSubstitutedMemberIfReceiverContainsTypeVariable`, PCLA tasks, wrapping
+//! arguments in SAM/function-kind conversion expressions (the conversions are reported in the
+//! write instead), collection literals, `prepareCustomReturnTypeSubstitutorForFunctionCall`.
+
+use std::rc::Rc;
+
+use ktrs_sema::typesystem::approximator::TypeApproximatorConfiguration;
+use ktrs_sema::typesystem::substitution::ConeSubstitutor;
+use ktrs_sema::typesystem::type_utils as tu;
+use ktrs_sema::types::{attr_flags, Projection, TypeId, TypeKind};
+
+use crate::tower_data::ImplicitValueRef;
+
+use super::super::atoms::{AtomExpr, AtomKind, AtomRef, PostponedAtom};
+use super::super::call_resolver::NamedReference;
+use super::super::candidate::{CandidateRef, CandidateSymbol, FunctionConversionDescription, ParamRef, SamConversionInfo, TypeArgumentMapping};
+use super::super::diagnostics::{create_cone_diagnostic_for_candidate_with_error, ConeCallDiagnostic};
+use super::super::{ExprRef, ResolutionHost};
+
+/// A receiver or context argument of a resolved call.
+#[derive(Clone, Debug)]
+pub enum ReceiverWrite {
+    Expr(ExprRef),
+    /// An implicit receiver / context parameter value (`this@...` to materialize).
+    Implicit(ImplicitValueRef),
+    /// A stub (callable reference LHS type).
+    Stub(Option<TypeId>),
+}
+
+fn receiver_of(a: &AtomRef) -> ReceiverWrite {
+    match &a.expr {
+        AtomExpr::Expr(e) => ReceiverWrite::Expr(*e),
+        AtomExpr::Implicit { value, .. } => ReceiverWrite::Implicit(value.clone()),
+        AtomExpr::Stub { ty, .. } => ReceiverWrite::Stub(*ty),
+    }
+}
+
+/// The resolved callee written into a call (`FirResolvedNamedReference` / error reference).
+#[derive(Clone, Debug)]
+pub enum CalleeWrite {
+    Resolved(CandidateSymbol),
+    /// `FirResolvedErrorReference` (`toResolvedReference` of an unsuccessful candidate).
+    Error { symbol: CandidateSymbol, diagnostic: ConeCallDiagnostic },
+}
+
+/// The results for one call (`transformFunctionCall` / `transformQualifiedAccessExpression` /
+/// `transformDelegatedConstructorCall`).
+#[derive(Clone, Debug)]
+pub struct ResolvedCallWrite {
+    pub expr: ExprRef,
+    pub candidate: CandidateRef,
+    pub callee: CalleeWrite,
+    /// `resultType` (substituted, approximated).
+    pub result_type: TypeId,
+    /// Inferred type arguments (one per type parameter of the callee).
+    pub type_arguments: Vec<TypeId>,
+    pub dispatch_receiver: Option<ReceiverWrite>,
+    pub extension_receiver: Option<ReceiverWrite>,
+    pub context_arguments: Vec<ReceiverWrite>,
+    /// Argument expressions (unwrapped from named/spread wrappers) to their parameter, in
+    /// argument order (`FirResolvedArgumentList.mapping`).
+    pub argument_mapping: Vec<(ExprRef, ParamRef)>,
+    /// Substituted expected type of each argument (for the writer's argument transformations).
+    pub argument_expected_types: Vec<(ExprRef, TypeId)>,
+    /// SAM conversions of arguments.
+    pub sam_conversions: Vec<(ExprRef, SamConversionInfo)>,
+    /// Function kind / unit conversions of arguments.
+    pub function_conversions: Vec<(ExprRef, FunctionConversionDescription)>,
+}
+
+/// The results for a lambda (`transformAnonymousFunction`).
+#[derive(Clone, Debug)]
+pub struct LambdaWrite {
+    pub expr: ExprRef,
+    pub receiver_type: Option<TypeId>,
+    pub context_parameter_types: Vec<TypeId>,
+    pub parameter_types: Vec<TypeId>,
+    pub return_type: TypeId,
+    /// The type of the anonymous function expression (a function type).
+    pub function_type: TypeId,
+}
+
+/// The results for a callable reference (`transformCallableReferenceAccess`).
+#[derive(Clone, Debug)]
+pub struct CallableReferenceWrite {
+    pub expr: ExprRef,
+    pub reference: Option<NamedReference>,
+    pub resolved_type: TypeId,
+    pub call: Option<ResolvedCallWrite>,
+}
+
+/// One write of the completion results writer.
+#[derive(Clone, Debug)]
+pub enum CompletionWrite {
+    Call(ResolvedCallWrite),
+    Lambda(LambdaWrite),
+    CallableReference(CallableReferenceWrite),
+    /// The final type of an argument expression (integer literals approximated to the expected
+    /// type).
+    ExpressionType { expr: ExprRef, ty: TypeId },
+}
+
+/// `FirCallCompletionResultsWriterTransformer` with its final substitutor.
+pub struct ResultsWriter {
+    substitutor: Box<dyn ConeSubstitutor>,
+    writes: Vec<CompletionWrite>,
+}
+
+impl ResultsWriter {
+    pub fn new(_host: &dyn ResolutionHost, substitutor: Box<dyn ConeSubstitutor>) -> ResultsWriter {
+        ResultsWriter { substitutor, writes: Vec::new() }
+    }
+
+    pub fn into_writes(self) -> Vec<CompletionWrite> {
+        self.writes
+    }
+
+    /// `finallySubstituteOrSelf` + `approximateIfNeeded` (types of expressions).
+    fn finally_substitute(&self, host: &dyn ResolutionHost, t: TypeId) -> TypeId {
+        let ctx = host.session().ctx;
+        let s = self.substitutor.substitute_or_self(ctx, t);
+        let s = remove_exact_attribute(s);
+        host.session().approximator.approximate_to_super_type(s, TypeApproximatorConfiguration::FinalApproximationAfterResolutionAndInference).unwrap_or(s)
+    }
+
+    /// The final result type of the top-level call (`resultType` after the writer).
+    pub fn final_type_of_call(&self, host: &dyn ResolutionHost, _candidate: &CandidateRef, initial_type: TypeId) -> TypeId {
+        self.finally_substitute(host, initial_type)
+    }
+
+    /// Writes a completed call and its argument tree.
+    pub fn write_call(&mut self, host: &dyn ResolutionHost, candidate: &CandidateRef) {
+        let ctx = host.session().ctx;
+        let initial = super::initial_type_of_candidate(host, candidate);
+        let result_type = self.finally_substitute(host, initial);
+        let callee = if candidate.is_successful() {
+            CalleeWrite::Resolved(candidate.symbol())
+        } else {
+            CalleeWrite::Error { symbol: candidate.symbol(), diagnostic: create_cone_diagnostic_for_candidate_with_error(candidate.lowest_applicability(), candidate) }
+        };
+        let type_arguments = self.compute_type_arguments(host, candidate);
+        let mut argument_mapping = Vec::new();
+        let mut argument_expected_types = Vec::new();
+        let mut nested: Vec<AtomRef> = Vec::new();
+        if candidate.argument_mapping_initialized() {
+            let sig = candidate.signature();
+            for (a, p) in candidate.argument_mapping().iter() {
+                if let Some(e) = unwrapped_expr(a) {
+                    argument_mapping.push((e, *p));
+                    if let Some(sig) = sig {
+                        let param = p.get(sig);
+                        let t = match (param.vararg_element, a.wrapper.is_some()) {
+                            (Some(el), false) => el,
+                            _ => param.ty,
+                        };
+                        let substituted = self.substitutor.substitute_or_self(ctx, candidate.substitutor().substitute_or_self(ctx, t));
+                        argument_expected_types.push((e, substituted));
+                    }
+                }
+            }
+            nested.extend(candidate.arguments().iter().cloned());
+        }
+        self.writes.push(CompletionWrite::Call(ResolvedCallWrite {
+            expr: candidate.call_info.call_site.expr(),
+            candidate: candidate.clone(),
+            callee,
+            result_type,
+            type_arguments,
+            dispatch_receiver: candidate.dispatch_receiver().as_ref().map(receiver_of),
+            extension_receiver: candidate.chosen_extension_receiver().as_ref().map(receiver_of),
+            context_arguments: candidate.context_arguments().unwrap_or_default().iter().map(receiver_of).collect(),
+            argument_mapping,
+            argument_expected_types: argument_expected_types.clone(),
+            sam_conversions: candidate.sam_conversion_infos_of_arguments.borrow().clone(),
+            function_conversions: candidate.arguments_with_function_kind_conversion.borrow().clone(),
+        }));
+        for a in &nested {
+            let expected = unwrapped_expr(a).and_then(|e| argument_expected_types.iter().find(|(x, _)| *x == e).map(|(_, t)| *t));
+            self.write_atom(host, a, expected);
+        }
+    }
+
+    /// `computeTypeArguments`: the fixed types of the candidate's fresh variables.
+    fn compute_type_arguments(&self, host: &dyn ResolutionHost, candidate: &CandidateRef) -> Vec<TypeId> {
+        let ctx = host.session().ctx;
+        let explicit = candidate.type_argument_mapping.borrow().clone();
+        candidate
+            .fresh_variables()
+            .iter()
+            .enumerate()
+            .map(|(i, v)| {
+                if let TypeArgumentMapping::Mapped(args) = &explicit {
+                    if let Some(super::super::call_info::TypeArgument::Type { ty, .. }) = args.get(i) {
+                        return *ty;
+                    }
+                }
+                let t = TypeId::of(TypeKind::TypeVariable { var: *v, nullable: false });
+                let s = self.substitutor.substitute_or_self(ctx, t);
+                remove_exact_attribute(host.session().approximator.approximate_to_super_type(s, TypeApproximatorConfiguration::TypeArgumentApproximationAfterCompletionInK2).unwrap_or(s))
+            })
+            .collect()
+    }
+
+    fn write_atom(&mut self, host: &dyn ResolutionHost, a: &AtomRef, expected: Option<TypeId>) {
+        match &a.kind {
+            AtomKind::WithCandidate { candidate } => self.write_call(host, candidate),
+            AtomKind::WithSingleChild { sub_atom } => {
+                if let Some(s) = sub_atom {
+                    self.write_atom(host, s, expected);
+                }
+            }
+            AtomKind::WithPostponedChild { sub_atom, .. } => {
+                if let Some(s) = sub_atom.borrow().clone() {
+                    self.write_atom(host, &s, expected);
+                }
+            }
+            AtomKind::Postponed(p) => self.write_postponed(host, p),
+            AtomKind::SimpleLeaf => {
+                if let AtomExpr::Expr(e) = &a.expr {
+                    let t = host.resolved_type(*e);
+                    if let TypeKind::IntegerLiteral { .. } = t.kind() {
+                        let ctx = host.session().ctx;
+                        let approximated = ctx.get_approximated_integer_literal_type(ctx.type_constructor(t), expected);
+                        self.writes.push(CompletionWrite::ExpressionType { expr: *e, ty: approximated });
+                    }
+                }
+            }
+        }
+    }
+
+    fn write_postponed(&mut self, host: &dyn ResolutionHost, p: &Rc<PostponedAtom>) {
+        let ctx = host.session().ctx;
+        if let Some(l) = p.as_lambda() {
+            let sub = |t: TypeId| self.finally_substitute(host, t);
+            let receiver_type = if l.coerce_first_parameter_to_extension_receiver { None } else { l.receiver_type.map(sub) };
+            let mut parameter_types: Vec<TypeId> = l.parameter_types.iter().map(|t| sub(*t)).collect();
+            if l.coerce_first_parameter_to_extension_receiver {
+                if let Some(r) = l.receiver_type {
+                    parameter_types.insert(0, sub(r));
+                }
+            }
+            let context_parameter_types: Vec<TypeId> = l.context_parameter_types.iter().map(|t| sub(*t)).collect();
+            let return_type = sub(l.return_type());
+            let kind = l.expected_function_type_kind.map(|k| k.non_reflect_kind()).unwrap_or(ktrs_sema::standard::FunctionTypeKind::Function);
+            let declared_parameters: Vec<TypeId> = if l.coerce_first_parameter_to_extension_receiver { parameter_types[1..].to_vec() } else { parameter_types.clone() };
+            let function_type = super::super::stages::function_types::create_function_type(
+                kind,
+                &declared_parameters,
+                if l.coerce_first_parameter_to_extension_receiver { parameter_types.first().copied() } else { receiver_type },
+                return_type,
+                &context_parameter_types,
+                false,
+            );
+            self.writes.push(CompletionWrite::Lambda(LambdaWrite {
+                expr: l.anonymous_function.expr,
+                receiver_type,
+                context_parameter_types,
+                parameter_types,
+                return_type,
+                function_type,
+            }));
+            let returns = l.return_statements.borrow().clone();
+            for r in &returns {
+                self.write_atom(host, r, Some(return_type));
+            }
+        } else if let Some(l) = p.as_lambda_with_tv() {
+            if let Some(sub) = l.sub_atom.borrow().clone() {
+                self.write_postponed(host, &sub);
+            }
+        } else if let Some(r) = p.as_callable_reference() {
+            let reference = r.resulting_reference.borrow().clone();
+            let resolved_type = match r.resulting_type_for_callable_reference.get() {
+                Some(t) => self.finally_substitute(host, t),
+                None => ctx.create_error_type("Unresolved callable reference", None),
+            };
+            let call = match &reference {
+                Some(NamedReference::WithCandidate(c)) => {
+                    let before = self.writes.len();
+                    self.write_call(host, c);
+                    match self.writes.remove(before) {
+                        CompletionWrite::Call(w) => Some(w),
+                        _ => None,
+                    }
+                }
+                _ => None,
+            };
+            self.writes.push(CompletionWrite::CallableReference(CallableReferenceWrite { expr: p.expr, reference, resolved_type, call }));
+        }
+    }
+}
+
+fn unwrapped_expr(a: &AtomRef) -> Option<ExprRef> {
+    a.expr.expr()
+}
+
+/// `removeExactAttribute()`.
+fn remove_exact_attribute(t: TypeId) -> TypeId {
+    let a = tu::attributes(t);
+    if a.flags & attr_flags::EXACT == 0 {
+        return t;
+    }
+    let mut attrs = a.into_owned();
+    attrs.flags &= !attr_flags::EXACT;
+    t.with_attrs(attrs)
+}
+
+/// Star projections of a type's arguments (unused helper kept for rendering).
+pub fn star_projected(t: TypeId) -> TypeId {
+    tu::with_arguments(t, &t.type_arguments().iter().map(|_| Projection::Star).collect::<Vec<_>>())
+}

@@ -1,0 +1,731 @@
+//! Call completion: a port of compiler/fir/resolve/src/org/jetbrains/kotlin/fir/resolve/inference/
+//! {FirCallCompleter, PostponedArgumentsAnalyzer, CompletionModeCalculator}.kt, of the call-tree
+//! part of ConstraintSystemCompleter.kt (`getOrderedNotAnalyzedPostponedArguments`,
+//! `findStatementOfFirstAtomWithVariable`, candidate traversal of calls/candidate/CandidateTraversal.kt)
+//! and of transformers/FirCallCompletionResultsWriterTransformer.kt from the Kotlin project
+//! (Copyright 2010-2026 JetBrains s.r.o. and Kotlin Programming Language contributors, Apache
+//! License 2.0). Modified: translated to Rust.
+//!
+//! # Boundary with body resolution
+//!
+//! - Lambda bodies are analyzed by body resolution through [`ResolutionHost::analyze_lambda`]
+//!   (`LambdaAnalyzer.analyzeAndGetLambdaReturnArguments`): it receives the lambda's receiver,
+//!   context parameter, parameter and expected return types, transforms the body and returns the
+//!   return expressions of the lambda.
+//! - The results writer does not mutate a tree: [`complete_call`] returns the
+//!   [`CompletionWrite`]s (resolved callee, substituted types, type arguments, receivers, argument
+//!   mapping) for the call and every nested call / lambda / callable reference of its tree, in
+//!   the order `FirCallCompletionResultsWriterTransformer` visits them.
+//!
+//! Not supported yet: PCLA and delegate inference sessions (`FirInferenceSession` is the default
+//! one), collection literal and context-sensitive resolution atoms, eager lambda analysis.
+
+pub mod results;
+
+use std::rc::Rc;
+
+use ktrs_sema::hir::Source;
+use ktrs_sema::typesystem::approximator::TypeApproximatorConfiguration;
+use ktrs_sema::typesystem::substitution::ConeSubstitutor;
+use ktrs_sema::typesystem::type_utils as tu;
+use ktrs_sema::typesystem::LanguageFeature;
+use ktrs_sema::types::{TypeId, TypeKind, TypeVarId};
+
+use crate::inference::completer::{complete, AtomRef as CompleterAtomRef, CompletionHost};
+use crate::inference::completion::ConstraintSystemCompletionMode;
+use crate::inference::components::{new_type_variable_for_lambda_return_type, TYPE_VARIABLE_NAME_FOR_LAMBDA_RETURN_TYPE};
+use crate::inference::dependency_provider::TypeVariableDependencyInformationProvider;
+use crate::inference::model::position::{ConstraintPosition, ElementRef};
+use crate::inference::model::system::NewConstraintSystemImpl;
+
+use super::atoms::{element_of, AtomExpr, AtomKind, AtomRef, PostponedAtom};
+use super::call_info::ExplicitReceiver;
+use super::candidate::{CandidateRef, CandidateSymbol, ResolutionDiagnostic};
+use super::stages::argument_checking::{create_resolved_lambda_atom, resolve_argument_expression, ArgumentContext};
+use super::{AnonymousFunctionRef, CallSite, ExprRef, ResolutionHost, ResolutionMode};
+
+pub use results::{CompletionWrite, ResolvedCallWrite};
+
+/// The request of [`ResolutionHost::build_invoke_receiver`].
+pub struct InvokeReceiverRequest {
+    /// The candidate of the receiver variable (`f` of `f()`).
+    pub candidate: CandidateRef,
+    /// The explicit receiver of the original call when the variable is accessed on it (`x.f()`).
+    pub original_explicit_receiver: Option<ExplicitReceiver>,
+    pub call_site: CallSite,
+}
+
+/// The request of [`ResolutionHost::analyze_lambda`] (`analyzeAndGetLambdaReturnArguments`).
+pub struct LambdaAnalysisRequest {
+    pub lambda: AnonymousFunctionRef,
+    /// `lambda.matchingParameterFunctionType`.
+    pub expected_type: Option<TypeId>,
+    /// The receiver of the lambda (already approximated; `None` when the first parameter is
+    /// coerced to the receiver or there is none).
+    pub receiver_type: Option<TypeId>,
+    pub context_parameters: Vec<TypeId>,
+    /// Value parameter types to assign to the declared parameters, in order (the receiver type
+    /// first when `coerce_first_parameter_to_extension_receiver`), already approximated.
+    pub parameters: Vec<TypeId>,
+    /// Whether an implicit `it` parameter of `parameters[0]` must be created.
+    pub need_it_parameter: bool,
+    /// The expected type of return expressions (`expectedReturnTypeRef`), when proper.
+    pub expected_return_type: Option<TypeId>,
+    pub candidate: CandidateRef,
+}
+
+/// The result of [`ResolutionHost::analyze_lambda`].
+pub struct LambdaAnalysisResult {
+    /// `returnExpressionsOfAnonymousFunction(lambda)` (in body order).
+    pub return_expressions: Vec<ExprRef>,
+    /// `lambda.lastStatement()` when it is an expression.
+    pub last_expression: Option<ExprRef>,
+}
+
+/// `FirCallCompleter.completeCall(call, resolutionMode)` result.
+pub struct CompletionResult {
+    pub mode: ConstraintSystemCompletionMode,
+    /// `call.resultType` after completion (the initial type for partial completion).
+    pub result_type: TypeId,
+    /// Writes of the completion results writer (FULL mode only).
+    pub writes: Vec<CompletionWrite>,
+}
+
+/// `typeFromCallee` / `initialTypeOfCandidate`: the return type of the candidate with fresh
+/// type variables substituted.
+pub fn initial_type_of_candidate(host: &dyn ResolutionHost, candidate: &CandidateRef) -> TypeId {
+    let ctx = host.session().ctx;
+    let t = match candidate.symbol() {
+        CandidateSymbol::Callable(s) => match candidate.resulting_type_for_callable_reference.get() {
+            Some(t) => return t,
+            None => host.return_type(s),
+        },
+        CandidateSymbol::Class(c) => super::call_resolver::build_resolved_qualifier_for_class(host, c, Source::NONE, None, Vec::new()).resolved_type,
+        CandidateSymbol::TypeParameter(_) | CandidateSymbol::ErrorFunction | CandidateSymbol::ErrorProperty => {
+            return ctx.create_error_type("error candidate", None);
+        }
+    };
+    if !candidate.substitutor_initialized() {
+        return t;
+    }
+    candidate.substitutor().substitute_or_self(ctx, t)
+}
+
+/// `FirCallCompleter.completeCall(call, resolutionMode)`.
+pub fn complete_call(host: &mut dyn ResolutionHost, candidate: &CandidateRef, resolution_mode: &ResolutionMode) -> CompletionResult {
+    let initial_type = initial_type_of_candidate(&*host, candidate);
+    add_constraint_from_expected_type(&*host, candidate, initial_type, resolution_mode);
+    let mode = compute_completion_mode(&*host, candidate, resolution_mode, initial_type);
+    run_completion_for_call(host, candidate, mode, initial_type);
+    match mode {
+        ConstraintSystemCompletionMode::Full => {
+            let substitutor = candidate.system_ref().build_current_substitutor();
+            let mut writer = results::ResultsWriter::new(&*host, Box::new(substitutor));
+            writer.write_call(&*host, candidate);
+            let result_type = writer.final_type_of_call(&*host, candidate, initial_type);
+            CompletionResult { mode, result_type, writes: writer.into_writes() }
+        }
+        _ => CompletionResult { mode, result_type: initial_type, writes: Vec::new() },
+    }
+}
+
+/// `addConstraintFromExpectedType`.
+fn add_constraint_from_expected_type(host: &dyn ResolutionHost, candidate: &CandidateRef, initial_type: TypeId, mode: &ResolutionMode) {
+    let ResolutionMode::WithExpected(w) = mode else { return };
+    if w.array_literal_position == Some(super::ArrayLiteralPosition::AnnotationArgument) {
+        return;
+    }
+    let ctx = host.session().ctx;
+    let expected_type = ctx.fully_expanded_type(w.expected_type);
+    let position = ConstraintPosition::ExpectedType;
+    let mut system = candidate.system();
+    if w.from_cast {
+        if is_function_for_expect_type_from_cast_feature(candidate) {
+            system.add_subtype_constraint(initial_type, expected_type, position);
+        }
+    } else if tu::is_unit(expected_type.upper_bound_if_flexible().lower_bound_if_flexible()) && w.last_statement_in_block {
+        if system.not_fixed_type_variables().is_empty() {
+            return;
+        }
+        if tu::is_unit(expected_type) {
+            system.add_equality_constraint_if_compatible(initial_type, expected_type, position);
+        } else {
+            system.add_subtype_constraint_if_compatible(initial_type, expected_type, position);
+        }
+    } else {
+        system.add_subtype_constraint_if_compatible(initial_type, expected_type, position);
+    }
+}
+
+/// `isFunctionForExpectTypeFromCastFeature`.
+fn is_function_for_expect_type_from_cast_feature(candidate: &CandidateRef) -> bool {
+    if !matches!(&*candidate.type_argument_mapping.borrow(), super::candidate::TypeArgumentMapping::NoExplicitArguments) {
+        return false;
+    }
+    let Some(s) = candidate.symbol().callable() else { return false };
+    let [p] = &*s.data().type_parameters else { return false };
+    let Some(rt) = s.data().return_type.get() else { return false };
+    let unwrap = |t: TypeId| match t.lower_bound_if_flexible().kind() {
+        TypeKind::DefinitelyNotNull { original } => *original,
+        _ => t.lower_bound_if_flexible(),
+    };
+    if !matches!(unwrap(*rt).kind(), TypeKind::TypeParameter { param, .. } if param == p) {
+        return false;
+    }
+    let mentions = |t: TypeId| tu::contains(t, &mut |x| matches!(x.kind(), TypeKind::TypeParameter { param, .. } if param == p));
+    let sig = super::symbol_utils::signature(s);
+    !sig.value_parameters.iter().any(|v| mentions(v.ty)) && !sig.receiver.is_some_and(mentions)
+}
+
+/// `Candidate.computeCompletionMode(components, resolutionMode, currentReturnType)`.
+pub fn compute_completion_mode(host: &dyn ResolutionHost, candidate: &CandidateRef, mode: &ResolutionMode, current_return_type: TypeId) -> ConstraintSystemCompletionMode {
+    if mode.force_full_completion() {
+        return ConstraintSystemCompletionMode::Full;
+    }
+    if candidate.call_info.is_non_trivial_collection_literal_call() {
+        panic!("Should not run completion for collection literal");
+    }
+    if candidate.system_ref().is_proper_type(current_return_type) {
+        return ConstraintSystemCompletionMode::Full;
+    }
+    CalculatorForNestedCall::compute(host, candidate, current_return_type)
+}
+
+/// `CalculatorForNestedCall`.
+struct CalculatorForNestedCall;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum FixationDirection {
+    ToSubtype,
+    Equality,
+}
+
+impl CalculatorForNestedCall {
+    fn compute(host: &dyn ResolutionHost, candidate: &CandidateRef, return_type: TypeId) -> ConstraintSystemCompletionMode {
+        let cs = candidate.system_ref();
+        let ctx = cs.ctx();
+        let mut directions: Vec<(TypeVarId, FixationDirection)> = Vec::new();
+        let mut queued: Vec<TypeVarId> = Vec::new();
+        let mut types: std::collections::VecDeque<TypeId> = std::collections::VecDeque::new();
+        types.push_back(return_type);
+        let not_fixed = cs.not_fixed_type_variables();
+        let var_of = |t: TypeId| -> Option<TypeVarId> {
+            match ctx.type_constructor(t) {
+                ktrs_sema::typesystem::TypeConstructor::TypeVariable(v) if not_fixed.contains_key(&v) => Some(v),
+                _ => None,
+            }
+        };
+        while let Some(t) = types.pop_front() {
+            if !ctx.contains(t, &mut |x| var_of(x).is_some()) {
+                continue;
+            }
+            let mut found: Vec<(TypeVarId, FixationDirection)> = Vec::new();
+            collect_required_directions(ctx, t, Variance3::Out, &var_of, &mut found);
+            for (v, d) in found {
+                match directions.iter_mut().find(|(x, _)| *x == v) {
+                    Some(slot) => {
+                        if slot.1 != FixationDirection::Equality && slot.1 != d {
+                            slot.1 = FixationDirection::Equality;
+                        }
+                    }
+                    None => directions.push((v, d)),
+                }
+                if !queued.contains(&v) {
+                    for c in not_fixed[&v].constraints_snapshot() {
+                        types.push_back(c.type_);
+                    }
+                    queued.push(v);
+                }
+            }
+        }
+        let postponed = ordered_not_analyzed_postponed_arguments(candidate);
+        let holds = directions.iter().all(|(v, d)| has_proper_constraint(&cs, host, *v, *d, &postponed));
+        if holds {
+            ConstraintSystemCompletionMode::Full
+        } else {
+            ConstraintSystemCompletionMode::Partial
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Variance3 {
+    In,
+    Out,
+    Inv,
+}
+
+fn collect_required_directions(
+    ctx: ktrs_sema::typesystem::TypeContext<'_>,
+    t: TypeId,
+    outer: Variance3,
+    var_of: &dyn Fn(TypeId) -> Option<TypeVarId>,
+    out: &mut Vec<(TypeVarId, FixationDirection)>,
+) {
+    let unwrapped = ctx.lower_bound_if_flexible(t);
+    let n = ctx.arguments_count(unwrapped);
+    let ctor = ctx.type_constructor(unwrapped);
+    if n > 0 && !unwrapped.is_error() && n == ctx.parameters_count(ctor) {
+        for i in 0..n {
+            let a = ctx.get_argument(unwrapped, i);
+            let Some(at) = a.type_or_none() else { continue };
+            let p = ctx.get_parameter(ctor, i);
+            let declared = p.variance();
+            let use_site = a.kind().unwrap_or(ktrs_sema::types::Variance::Invariant);
+            let effective = match ktrs_sema::typesystem::checker::effective_variance(declared, use_site) {
+                Some(ktrs_sema::types::Variance::In) => Variance3::In,
+                Some(ktrs_sema::types::Variance::Out) => Variance3::Out,
+                _ => Variance3::Inv,
+            };
+            let composite = match outer {
+                Variance3::Inv => Variance3::Inv,
+                Variance3::Out => effective,
+                Variance3::In => match effective {
+                    Variance3::In => Variance3::Out,
+                    Variance3::Out => Variance3::In,
+                    Variance3::Inv => Variance3::Inv,
+                },
+            };
+            collect_required_directions(ctx, at, composite, var_of, out);
+        }
+    } else if let Some(v) = var_of(t) {
+        let d = match outer {
+            Variance3::Out => FixationDirection::ToSubtype,
+            _ => FixationDirection::Equality,
+        };
+        if !out.contains(&(v, d)) {
+            out.push((v, d));
+        }
+    }
+}
+
+fn has_proper_constraint(cs: &NewConstraintSystemImpl<'static>, host: &dyn ResolutionHost, v: TypeVarId, d: FixationDirection, postponed: &[Rc<PostponedAtom>]) -> bool {
+    let ctx = cs.ctx();
+    let Some(variable) = cs.not_fixed_type_variables().get(&v) else { return true };
+    let mut ilt = false;
+    let mut proper = false;
+    let mut non_nothing = false;
+    let default_type = TypeId::of(TypeKind::TypeVariable { var: v, nullable: false });
+    let _ = host;
+    for c in variable.constraints_snapshot() {
+        let required = match d {
+            FixationDirection::ToSubtype => c.kind.is_lower() || c.kind.is_equal(),
+            FixationDirection::Equality => c.kind.is_equal(),
+        };
+        if !required || !cs.is_proper_type(c.type_) {
+            continue;
+        }
+        if ctx.is_integer_literal_type_constructor(ctx.type_constructor(c.type_)) {
+            ilt = true;
+        } else if (crate::inference::oracle::TrivialConstraintTypeInferenceOracle { ctx }).is_suitable_resulted_type(c.type_) {
+            proper = true;
+            non_nothing = true;
+        } else if !(c.kind.is_lower() && postponed.iter().any(|a| a.expected_type_of().is_some_and(|e| ctx.contains(e, &mut |x| x == default_type)))) {
+            proper = true;
+        }
+    }
+    if !proper {
+        return false;
+    }
+    !ilt || non_nothing
+}
+
+// ----------------------------------------------------------------------------- traversal
+
+/// `processCandidatesAndPostponedAtoms` from a top-level candidate.
+fn process_candidates_and_postponed_atoms(candidate: &CandidateRef, on_candidate: &mut dyn FnMut(&CandidateRef), on_postponed: &mut dyn FnMut(&Rc<PostponedAtom>)) {
+    let mut visited: Vec<*const ()> = Vec::new();
+    fn visit_candidate(c: &CandidateRef, visited: &mut Vec<*const ()>, on_candidate: &mut dyn FnMut(&CandidateRef), on_postponed: &mut dyn FnMut(&Rc<PostponedAtom>)) {
+        on_candidate(c);
+        if !c.argument_mapping_initialized() {
+            return;
+        }
+        let arguments = c.arguments().clone();
+        for a in &arguments {
+            visit_atom(a, visited, on_candidate, on_postponed);
+        }
+    }
+    fn visit_postponed(p: &Rc<PostponedAtom>, visited: &mut Vec<*const ()>, on_candidate: &mut dyn FnMut(&CandidateRef), on_postponed: &mut dyn FnMut(&Rc<PostponedAtom>)) {
+        let key = Rc::as_ptr(p) as *const ();
+        if visited.contains(&key) {
+            return;
+        }
+        visited.push(key);
+        on_postponed(p);
+        if let Some(l) = p.as_lambda() {
+            if p.analyzed.get() {
+                let returns = l.return_statements.borrow().clone();
+                for r in &returns {
+                    visit_atom(r, visited, on_candidate, on_postponed);
+                }
+            }
+        } else if let Some(l) = p.as_lambda_with_tv() {
+            if let Some(sub) = l.sub_atom.borrow().clone() {
+                visit_postponed(&sub, visited, on_candidate, on_postponed);
+            }
+        } else if let Some(r) = p.as_callable_reference() {
+            if let Some(super::call_resolver::NamedReference::WithCandidate(c)) = &*r.resulting_reference.borrow() {
+                visit_candidate(c, visited, on_candidate, on_postponed);
+            }
+        }
+    }
+    fn visit_atom(a: &AtomRef, visited: &mut Vec<*const ()>, on_candidate: &mut dyn FnMut(&CandidateRef), on_postponed: &mut dyn FnMut(&Rc<PostponedAtom>)) {
+        let key = Rc::as_ptr(a) as *const ();
+        if visited.contains(&key) {
+            return;
+        }
+        visited.push(key);
+        match &a.kind {
+            AtomKind::SimpleLeaf => {}
+            AtomKind::Postponed(p) => visit_postponed(p, visited, on_candidate, on_postponed),
+            AtomKind::WithCandidate { candidate } => visit_candidate(candidate, visited, on_candidate, on_postponed),
+            AtomKind::WithSingleChild { sub_atom } => {
+                if let Some(s) = sub_atom {
+                    visit_atom(s, visited, on_candidate, on_postponed);
+                }
+            }
+            AtomKind::WithPostponedChild { sub_atom, .. } => {
+                if let Some(s) = sub_atom.borrow().clone() {
+                    visit_atom(&s, visited, on_candidate, on_postponed);
+                }
+            }
+        }
+    }
+    visit_candidate(candidate, &mut visited, on_candidate, on_postponed);
+}
+
+/// `getOrderedNotAnalyzedPostponedArguments(candidate)`.
+pub fn ordered_not_analyzed_postponed_arguments(candidate: &CandidateRef) -> Vec<Rc<PostponedAtom>> {
+    let mut result = Vec::new();
+    process_candidates_and_postponed_atoms(candidate, &mut |_| {}, &mut |p| {
+        if !p.analyzed.get() {
+            result.push(p.clone());
+        }
+    });
+    result
+}
+
+// ----------------------------------------------------------------------------- completion host
+
+/// The `PostponedAtomAnalyzer` + call tree view the completer works on.
+struct CallCompletionHost<'a> {
+    host: &'a mut dyn ResolutionHost,
+    candidate: CandidateRef,
+}
+
+/// Installs the system the completer works on into the candidate while analysis code that
+/// accesses `candidate.system()` runs, and takes it back afterwards.
+fn with_installed_system<R>(candidate: &CandidateRef, c: &mut NewConstraintSystemImpl<'static>, f: impl FnOnce() -> R) -> R {
+    let placeholder = candidate.session.inference.create_constraint_system();
+    let system = std::mem::replace(c, placeholder);
+    candidate.put_system(system);
+    let r = f();
+    *c = candidate.take_system();
+    r
+}
+
+impl CompletionHost for CallCompletionHost<'_> {
+    type StaticReceiverState = ();
+
+    fn ordered_not_analyzed_postponed_arguments(&self) -> Vec<CompleterAtomRef> {
+        ordered_not_analyzed_postponed_arguments(&self.candidate).into_iter().map(|p| p as CompleterAtomRef).collect()
+    }
+
+    fn ordered_type_variables(&self) -> Vec<TypeVarId> {
+        let result = std::cell::RefCell::new(Vec::new());
+        process_candidates_and_postponed_atoms(
+            &self.candidate,
+            &mut |c| result.borrow_mut().extend(c.fresh_variables().iter().copied()),
+            &mut |p| {
+                if let Some(l) = p.as_lambda() {
+                    result.borrow_mut().extend(l.type_variable_for_lambda_return_type());
+                }
+                if p.as_revisable_atom() {
+                    use crate::inference::postponed::PostponedAtomWithRevisableExpectedType;
+                    result.borrow_mut().extend(p.registered_type_variables());
+                }
+            },
+        );
+        result.into_inner()
+    }
+
+    fn find_statement_of_first_atom_with_variable(&self, type_variable: TypeVarId) -> Option<ElementRef> {
+        let result = std::cell::Cell::new(None);
+        process_candidates_and_postponed_atoms(
+            &self.candidate,
+            &mut |c| {
+                if result.get().is_none() && c.fresh_variables().contains(&type_variable) {
+                    result.set(Some(element_of(c.call_info.call_site.expr())));
+                }
+            },
+            &mut |p| {
+                if result.get().is_none() {
+                    if let Some(l) = p.as_lambda() {
+                        if l.type_variable_for_lambda_return_type() == Some(type_variable) {
+                            result.set(Some(element_of(l.anonymous_function.expr)));
+                        }
+                    }
+                }
+            },
+        );
+        result.get()
+    }
+
+    fn first_top_level_atom_expression(&self) -> Option<ElementRef> {
+        Some(element_of(self.candidate.call_info.call_site.expr()))
+    }
+
+    fn analyze(&mut self, c: &mut NewConstraintSystemImpl<'_>, atom: &CompleterAtomRef, _with_pcla_session: bool) {
+        let c: &mut NewConstraintSystemImpl<'static> = unsafe_static(c);
+        let atom = find_atom(&self.candidate, atom);
+        let candidate = self.candidate.clone();
+        let host = &mut *self.host;
+        with_installed_system(&candidate, c, || analyze_postponed(host, &candidate, &atom));
+    }
+
+    fn analyze_context_sensitive_alternative(&mut self, _c: &mut NewConstraintSystemImpl<'_>, _atom: &CompleterAtomRef) {
+        panic!("context-sensitive alternatives exist only in IDE mode");
+    }
+
+    fn analyze_static_receiver_state(&mut self, _c: &mut NewConstraintSystemImpl<'_>, _state: ()) {
+        panic!("collection literal / context-sensitive atoms are not supported yet");
+    }
+
+    fn find_first_atom_with_expected_type_as_static_receiver_for_fixation(
+        &self,
+        _c: &NewConstraintSystemImpl<'_>,
+        _postponed_arguments: &[CompleterAtomRef],
+        _dependency_provider: &TypeVariableDependencyInformationProvider,
+    ) -> Option<((), bool)> {
+        None
+    }
+
+    fn transform_to_resolved_lambda(&mut self, c: &mut NewConstraintSystemImpl<'_>, atom: &CompleterAtomRef, revised_expected_type: TypeId) {
+        let c: &mut NewConstraintSystemImpl<'static> = unsafe_static(c);
+        let atom = find_atom(&self.candidate, atom);
+        let candidate = self.candidate.clone();
+        let host = &*self.host;
+        with_installed_system(&candidate, c, || {
+            let return_variable = new_type_variable_for_lambda_return_type(TYPE_VARIABLE_NAME_FOR_LAMBDA_RETURN_TYPE);
+            candidate.system().register_variable(return_variable);
+            transform_to_resolved_lambda(host, &candidate, &atom, Some(revised_expected_type), Some(return_variable));
+        });
+    }
+}
+
+/// The completer is generic over the system lifetime; candidates' systems are `'static`.
+fn unsafe_static<'x>(c: &'x mut NewConstraintSystemImpl<'_>) -> &'x mut NewConstraintSystemImpl<'static> {
+    // SAFETY: every constraint system of call resolution is created from the session's
+    // `&'static InferenceComponents`, so the lifetime parameter is `'static` in fact; the
+    // completer only erases it to stay generic.
+    unsafe { std::mem::transmute::<&'x mut NewConstraintSystemImpl<'_>, &'x mut NewConstraintSystemImpl<'static>>(c) }
+}
+
+fn find_atom(candidate: &CandidateRef, atom: &CompleterAtomRef) -> Rc<PostponedAtom> {
+    let ptr = Rc::as_ptr(atom) as *const ();
+    let mut found = None;
+    process_candidates_and_postponed_atoms(candidate, &mut |_| {}, &mut |p| {
+        if Rc::as_ptr(p) as *const () == ptr {
+            found = Some(p.clone());
+        }
+    });
+    found.expect("postponed atom of the completed call tree")
+}
+
+impl PostponedAtom {
+    fn as_revisable_atom(&self) -> bool {
+        self.as_lambda().is_none()
+    }
+}
+
+/// `runCompletionForCall(candidate, completionMode, call, initialType, analyzer)`.
+fn run_completion_for_call(host: &mut dyn ResolutionHost, candidate: &CandidateRef, mode: ConstraintSystemCompletionMode, initial_type: TypeId) {
+    let mut system = candidate.take_system();
+    {
+        let mut completion_host = CallCompletionHost { host, candidate: candidate.clone() };
+        complete(&mut system, mode, initial_type, &mut completion_host, false);
+    }
+    candidate.put_system(system);
+}
+
+// ----------------------------------------------------------------------------- analyzer
+
+/// `PostponedArgumentsAnalyzer.analyze(c, argument, candidate, withPCLASession)` (the system
+/// is installed in `candidate`).
+fn analyze_postponed(host: &mut dyn ResolutionHost, candidate: &CandidateRef, atom: &Rc<PostponedAtom>) {
+    if atom.as_lambda().is_some() {
+        analyze_lambda(host, candidate, atom);
+    } else if atom.as_lambda_with_tv().is_some() {
+        let resolved = transform_to_resolved_lambda(&*host, candidate, atom, None, None);
+        analyze_lambda(host, candidate, &resolved);
+    } else if atom.as_callable_reference().is_some() {
+        process_callable_reference(host, candidate, atom);
+    }
+}
+
+/// `processCallableReference`.
+fn process_callable_reference(host: &mut dyn ResolutionHost, candidate: &CandidateRef, atom: &Rc<PostponedAtom>) {
+    let r = atom.as_callable_reference().expect("callable reference");
+    if r.state.get().needs_resolution() {
+        let before = r.state.get();
+        super::call_resolver::resolve_callable_reference(host, candidate, atom, false);
+        if r.is_postponed_because_of_ambiguity() && host.session().supports(LanguageFeature::CallableReferenceOverloadResolutionInLambda) {
+            assert_eq!(before, super::atoms::CallableReferenceState::NotResolvedYet);
+            return;
+        }
+    }
+    atom.analyzed.set(true);
+}
+
+/// `ConeLambdaWithTypeVariableAsExpectedTypeAtom.transformToResolvedLambda(csBuilder, context, expectedType, returnTypeVariable)`.
+fn transform_to_resolved_lambda(host: &dyn ResolutionHost, candidate: &CandidateRef, atom: &Rc<PostponedAtom>, expected_type: Option<TypeId>, return_type_variable: Option<TypeVarId>) -> Rc<PostponedAtom> {
+    let l = atom.as_lambda_with_tv().expect("lambda with type variable");
+    let ctx = host.session().ctx;
+    let fixed_expected_type = candidate.system_ref().build_current_substitutor().substitute_or_self(ctx, expected_type.unwrap_or_else(|| atom.expected_type_of().expect("expected type")));
+    let containing = atom.containing_candidate().expect("containing candidate");
+    let c = ArgumentContext {
+        containing_call_candidate: &containing,
+        expected_type: Some(fixed_expected_type),
+        sink: None,
+        is_receiver: false,
+        is_dispatch: false,
+        anonymous_function_if_return_expression: atom.anonymous_function_if_return_expression,
+        cs_override: None,
+        cs_owner: Some(candidate),
+    };
+    let holder = super::atoms::ConeResolutionAtom::leaf(AtomExpr::Expr(l.anonymous_function.expr));
+    let holder = Rc::new(super::atoms::ConeResolutionAtom {
+        expr: holder.expr.clone(),
+        wrapper: None,
+        kind: AtomKind::WithPostponedChild { sub_atom: std::cell::RefCell::new(None), fallback_sub_atom: None },
+    });
+    let resolved = create_resolved_lambda_atom(host, &c, &holder, l.anonymous_function.clone(), true, return_type_variable);
+    *l.sub_atom.borrow_mut() = Some(resolved.clone());
+    atom.analyzed.set(true);
+    resolved
+}
+
+/// `PostponedArgumentsAnalyzer.analyzeLambda`.
+fn analyze_lambda(host: &mut dyn ResolutionHost, candidate: &CandidateRef, atom: &Rc<PostponedAtom>) {
+    if atom.analyzed.get() {
+        return;
+    }
+    let l = atom.as_lambda().expect("resolved lambda");
+    let ctx = host.session().ctx;
+    let substitutor = candidate.system_ref().build_current_substitutor();
+    let substitute = |t: TypeId| substitutor.substitute_or_self(ctx, t);
+    let receiver = l.receiver_type.map(substitute);
+    let context_parameters: Vec<TypeId> = l.context_parameter_types.iter().map(|t| substitute(*t)).collect();
+    let parameters: Vec<TypeId> = l.parameter_types.iter().map(|t| substitute(*t)).collect();
+    let lambda_return_type = l.return_type();
+    let expected_type_for_return_arguments = {
+        let cs = candidate.system_ref();
+        if cs.can_be_proper(lambda_return_type) {
+            Some(substitute(lambda_return_type))
+        } else if !lambda_return_type.is_marked_nullable() && cs.has_upper_or_equal_unit_constraint(lambda_return_type) {
+            Some(tu::standard_types().unit)
+        } else {
+            None
+        }
+    };
+    let approximate = |t: TypeId, is_receiver: bool| -> TypeId {
+        if matches!(t.kind(), TypeKind::TypeVariable { .. }) {
+            let _ = is_receiver;
+            return ctx.create_error_type(if is_receiver { "Cannot infer receiver parameter type" } else { "Cannot infer lambda parameter type" }, None);
+        }
+        host.session().approximator.approximate_to_super_type(t, TypeApproximatorConfiguration::IntermediateApproximationToSupertypeAfterCompletionInK2).unwrap_or(t)
+    };
+    let f = l.anonymous_function.clone();
+    let need_it = f.value_parameter_types.is_empty() && !f.has_explicit_parameter_list && parameters.len() == 1;
+    let the_parameters: Vec<TypeId> = if l.coerce_first_parameter_to_extension_receiver {
+        let r = receiver.expect("Coercion to extension receiver while no receiver present");
+        std::iter::once(r).chain(parameters.iter().copied()).collect()
+    } else {
+        parameters.clone()
+    };
+    let request = LambdaAnalysisRequest {
+        lambda: f.clone(),
+        expected_type: l.expected_type(),
+        receiver_type: if l.coerce_first_parameter_to_extension_receiver { None } else { receiver.map(|r| approximate(r, true)) },
+        context_parameters: context_parameters.iter().map(|t| approximate(*t, false)).collect(),
+        parameters: the_parameters.iter().map(|t| approximate(*t, false)).collect(),
+        need_it_parameter: need_it,
+        expected_return_type: expected_type_for_return_arguments,
+        candidate: candidate.clone(),
+    };
+    let result = host.analyze_lambda(request);
+    let return_atoms: Vec<AtomRef> = result.return_expressions.iter().map(|e| super::atoms::create_raw_atom_for_expr(&*host, *e)).collect();
+    apply_results_of_analyzed_lambda_to_candidate_system(host, candidate, atom, &return_atoms, &result.return_expressions, result.last_expression);
+}
+
+/// `applyResultsOfAnalyzedLambdaToCandidateSystem`.
+fn apply_results_of_analyzed_lambda_to_candidate_system(
+    host: &mut dyn ResolutionHost,
+    candidate: &CandidateRef,
+    atom: &Rc<PostponedAtom>,
+    return_atoms: &[AtomRef],
+    return_expressions: &[ExprRef],
+    last_expression: Option<ExprRef>,
+) {
+    let l = atom.as_lambda().expect("resolved lambda");
+    let ctx = host.session().ctx;
+    let substitute = |t: TypeId| candidate.system_ref().build_current_substitutor().substitute_or_self(ctx, t);
+    let f = &l.anonymous_function;
+    let mut has_expression_in_return_arguments = false;
+    let return_type = f.return_type.unwrap_or_else(|| substitute(l.return_type()));
+    let is_unit_or_flexible_unit = tu::is_unit(return_type.lower_bound_if_flexible()) && tu::is_unit(return_type.upper_bound_if_flexible());
+    let will_become_unit = !return_type.is_marked_nullable() && candidate.system_ref().has_upper_or_equal_unit_constraint(return_type);
+    let is_last_expression_coerced_to_unit = is_unit_or_flexible_unit || will_become_unit;
+    let sink = super::candidate::CheckerSink { candidate, stop_on_first_error: false };
+    for (atom_r, e) in return_atoms.iter().zip(return_expressions) {
+        let is_last_expression = Some(*e) == last_expression;
+        let have_subsystem = {
+            let mut cs = candidate.system();
+            super::candidate_factory::add_subsystem_from_atom(&mut cs, atom_r)
+        };
+        if is_last_expression && is_last_expression_coerced_to_unit {
+            if have_subsystem {
+                let t = host.resolved_type(*e);
+                candidate.system().add_subtype_constraint_if_compatible(
+                    t,
+                    return_type,
+                    ConstraintPosition::LambdaArgument { anonymous_function: element_of(f.expr), return_expression: Some(element_of(*e)), with_coercion_to_unit: true },
+                );
+            }
+            continue;
+        }
+        has_expression_in_return_arguments = true;
+        let has_contradiction = candidate.system().has_contradiction();
+        if !has_contradiction || matches!(atom_r.kind, AtomKind::WithPostponedChild { .. }) {
+            let containing = atom.containing_candidate().unwrap_or_else(|| candidate.clone());
+            let expected = substitute(l.return_type());
+            let c = ArgumentContext {
+                containing_call_candidate: &containing,
+                expected_type: Some(expected),
+                sink: Some(&sink),
+                is_receiver: false,
+                is_dispatch: false,
+                anonymous_function_if_return_expression: Some(f.expr),
+                cs_override: None,
+                cs_owner: Some(candidate),
+            };
+            resolve_argument_expression(host, &c, atom_r);
+        }
+    }
+    if !has_expression_in_return_arguments {
+        let lambda_return_type = substitute(l.return_type());
+        let has_contradiction = candidate.system().has_contradiction();
+        if !lambda_return_type.is_error() && !has_contradiction {
+            let position = ConstraintPosition::LambdaArgument { anonymous_function: element_of(f.expr), return_expression: None, with_coercion_to_unit: true };
+            let unit = tu::standard_types().unit;
+            if !candidate.system().add_subtype_constraint_if_compatible(unit, lambda_return_type, position.clone()) {
+                match l.expected_type().map(substitute) {
+                    Some(whole) => sink.report_diagnostic(ResolutionDiagnostic::UnitReturnTypeLambdaContradictsExpectedType { lambda: f.expr, whole_lambda_expected_type: whole }),
+                    None => candidate.system().add_subtype_constraint(unit, lambda_return_type, position),
+                }
+            }
+        }
+    }
+    atom.analyzed.set(true);
+    *l.return_statements.borrow_mut() = return_atoms.to_vec();
+}

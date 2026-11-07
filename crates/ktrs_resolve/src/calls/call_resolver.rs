@@ -1,0 +1,628 @@
+//! Port of compiler/fir/resolve/src/org/jetbrains/kotlin/fir/resolve/calls/FirCallResolver.kt,
+//! the qualifier parts of calls/QualifierReceiver.kt, ResolveUtils.kt (`buildResolvedQualifierForClass`,
+//! `typeForQualifier`) and QualifiedNameResolution.kt (`resolveRootPartOfQualifier`,
+//! `continueQualifier`) from the Kotlin project (Copyright 2010-2026 JetBrains s.r.o. and Kotlin
+//! Programming Language contributors, Apache License 2.0). Modified: translated to Rust.
+//!
+//! Results are values: the `FirNamedReference` upstream stores into the callee becomes a
+//! [`NamedReference`] that body resolution writes into its resolved tree.
+
+use crate::member_scopes::FirScope as _;
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use ktrs_sema::hir::{ClassKind, Source};
+use ktrs_sema::name::{FqName, Name};
+use ktrs_sema::symbols::{CallableKind, ClassLikeKind, ClassSymbol};
+use ktrs_sema::typesystem::type_utils as tu;
+use ktrs_sema::types::{TypeId, TypeKind};
+
+use crate::inference::model::position::CandidateApplicability;
+use crate::tower_data::TowerScope;
+
+use super::atoms::PostponedAtom;
+use super::call_info::{CallInfo, CallInfoInit, CallKind, CallSite, CallableReferenceData, ExplicitReceiver};
+use super::candidate::{CandidateCollector, CandidateRef, CandidateSymbol, ExplicitReceiverKind};
+use super::candidate_factory::{companion_object_symbol, fully_expanded_class, CandidateFactory};
+use super::diagnostics::{create_cone_diagnostic_for_candidate_with_error, ConeCallDiagnostic};
+use super::stages::{fully_process_candidate, process_candidate};
+use super::tower::{self, CollectorRef};
+use super::{ExprKind, ExprRef, ResolutionHost, ResolvedQualifier};
+
+/// The resolved callee (`FirNamedReference` subclasses).
+#[derive(Clone, Debug)]
+pub enum NamedReference {
+    /// `FirResolvedNamedReference` created without completion (local variables, properties
+    /// without type parameters).
+    Resolved { name: Name, symbol: CandidateSymbol, source: Source, candidate: CandidateRef },
+    /// `FirNamedReferenceWithCandidate`: to be completed.
+    WithCandidate(CandidateRef),
+    /// `FirErrorReferenceWithCandidate`.
+    Error { name: Name, diagnostic: ConeCallDiagnostic, candidate: CandidateRef, source: Source },
+}
+
+impl NamedReference {
+    pub fn candidate(&self) -> &CandidateRef {
+        match self {
+            NamedReference::Resolved { candidate, .. } | NamedReference::WithCandidate(candidate) | NamedReference::Error { candidate, .. } => candidate,
+        }
+    }
+
+    pub fn diagnostic(&self) -> Option<&ConeCallDiagnostic> {
+        match self {
+            NamedReference::Error { diagnostic, .. } => Some(diagnostic),
+            _ => None,
+        }
+    }
+}
+
+/// `ResolutionResult`.
+struct ResolutionResult {
+    info: CallInfo,
+    applicability: CandidateApplicability,
+    candidates: Vec<CandidateRef>,
+    forwarded_diagnostics: Vec<super::candidate::ResolutionDiagnostic>,
+}
+
+/// The result of [`resolve_call_and_select_candidate`].
+pub struct CallResolutionResult {
+    pub reference: NamedReference,
+    /// The call info of the selected candidate when it differs from the call's (the call was
+    /// resolved to an implicit `invoke`: body resolution desugars `f(args)` into
+    /// `f.invoke(args)` with `explicit_receiver`, `dispatch/extension receivers` and arguments
+    /// of the candidate).
+    pub implicit_invoke: Option<CallInfo>,
+    /// Forwarded diagnostics (`ImplicitPropertyTypeMakesBehaviorOrderDependant`).
+    pub forwarded_diagnostics: Vec<super::candidate::ResolutionDiagnostic>,
+}
+
+/// `reduceCandidates(collector)`.
+fn reduce_candidates(host: &mut dyn ResolutionHost, collector: &CandidateCollector) -> (Vec<CandidateRef>, CandidateApplicability) {
+    let candidates: Vec<CandidateRef> = collector.best_candidates().to_vec();
+    let current = collector.current_applicability;
+    if collector.is_success() {
+        return (choose_most_specific(&*host, candidates), current);
+    }
+    if !candidates.is_empty() {
+        // Group by the worst applicability after full processing; take the least bad group.
+        let mut groups: Vec<(CandidateApplicability, Vec<CandidateRef>)> = Vec::new();
+        for c in candidates {
+            fully_process_candidate(host, &c);
+            let a = c.diagnostics().iter().map(|d| d.applicability()).min().unwrap_or(CandidateApplicability::Resolved);
+            match groups.iter_mut().find(|(k, _)| *k == a) {
+                Some((_, v)) => v.push(c),
+                None => groups.push((a, vec![c])),
+            }
+        }
+        let (a, best) = groups.into_iter().max_by(|x, y| x.0.cmp(&y.0)).expect("non-empty");
+        return (choose_most_specific(&*host, best), a);
+    }
+    (candidates, current)
+}
+
+fn choose_most_specific(host: &dyn ResolutionHost, list: Vec<CandidateRef>) -> Vec<CandidateRef> {
+    if list.len() == 1 {
+        return list;
+    }
+    super::overloads::choose_maximally_specific_candidates(host, list)
+}
+
+/// `collectCandidates(qualifiedAccess, name, forceCallKind, ...)`.
+fn collect_candidates(host: &mut dyn ResolutionHost, init: &CallInfoInit, force_call_kind: Option<CallKind>) -> ResolutionResult {
+    let call_kind = force_call_kind.unwrap_or(init.call_kind);
+    let is_function = matches!(init.call_site, CallSite::FunctionCall { .. });
+    let type_arguments = if is_function || force_call_kind == Some(CallKind::Function) { init.type_arguments.clone() } else { Rc::new([]) };
+    let arguments = if is_function { init.arguments.clone() } else { Rc::new([]) };
+    let info = CallInfo::new(
+        &*host,
+        CallInfoInit {
+            call_site: init.call_site,
+            call_kind,
+            name: init.name,
+            explicit_receiver: init.explicit_receiver,
+            arguments,
+            type_arguments,
+            resolution_mode: init.resolution_mode.clone(),
+            origin: init.origin,
+            implicit_invoke_mode: init.implicit_invoke_mode,
+            is_used_as_get_class_receiver: init.is_used_as_get_class_receiver,
+        },
+    );
+    let collector: CollectorRef = Rc::new(RefCell::new(CandidateCollector::new()));
+    tower::run_resolver(host, &info, collector.clone(), None);
+    let c = collector.borrow();
+    let (candidates, applicability) = reduce_candidates(host, &c);
+    ResolutionResult { info, applicability, candidates, forwarded_diagnostics: c.forwarded_diagnostics.clone() }
+}
+
+/// `FirCallResolver.resolveCallAndSelectCandidate(functionCall, resolutionMode)`.
+pub fn resolve_call_and_select_candidate(host: &mut dyn ResolutionHost, init: CallInfoInit, callee_source: Source) -> CallResolutionResult {
+    let name = init.name;
+    let result = collect_candidates(host, &init, None);
+    let mut force_candidates: Option<Vec<CandidateRef>> = None;
+    if result.candidates.is_empty() {
+        let new_result = collect_candidates(host, &init, Some(CallKind::VariableAccess));
+        if !new_result.candidates.is_empty() {
+            force_candidates = Some(new_result.candidates);
+        }
+    }
+    let reference = create_resolved_named_reference(
+        host,
+        callee_source,
+        name,
+        &result.info,
+        &result.candidates,
+        result.applicability,
+        result.info.explicit_receiver,
+        true,
+        force_candidates.as_ref().map(|_| CallKind::VariableAccess),
+        force_candidates.as_deref(),
+    );
+    let candidate = match &reference {
+        NamedReference::WithCandidate(c) => Some(c.clone()),
+        _ => None,
+    };
+    if let Some(c) = &candidate {
+        c.update_sources_of_receivers();
+    }
+    let implicit_invoke = candidate.as_ref().filter(|c| c.call_info.name != result.info.name || c.call_info.explicit_receiver != result.info.explicit_receiver).map(|c| c.call_info.clone());
+    CallResolutionResult { reference, implicit_invoke, forwarded_diagnostics: result.forwarded_diagnostics }
+}
+
+/// The result of [`resolve_variable_access_and_select_candidate`].
+pub enum VariableAccessResult {
+    /// A qualifier (package/class/object).
+    Qualifier(ResolvedQualifier),
+    /// `FirResolvedReifiedParameterReference`.
+    ReifiedTypeParameter(ktrs_sema::types::TypeParamId),
+    /// The access with its resolved callee.
+    Access(NamedReference),
+}
+
+/// `FirCallResolver.resolveVariableAccessAndSelectCandidate`.
+pub fn resolve_variable_access_and_select_candidate(host: &mut dyn ResolutionHost, init: CallInfoInit, callee_source: Source, is_used_as_receiver: bool) -> VariableAccessResult {
+    let name = init.name;
+    let basic_result = collect_candidates(host, &init, None);
+    let explicit_qualifier = match init.explicit_receiver {
+        Some(ExplicitReceiver::Expr(e)) => match host.expr_kind(unwrap_smart_cast(&*host, e)) {
+            ExprKind::ResolvedQualifier(q) => Some((e, q)),
+            _ => None,
+        },
+        _ => None,
+    };
+    if is_used_as_receiver || !basic_result.applicability.is_success() {
+        if let Some((e, q)) = &explicit_qualifier {
+            if let Some((qualifier, applicability)) = continue_qualifier(&*host, q, *e, name, callee_source) {
+                if applicability == CandidateApplicability::Resolved || !basic_result.applicability.is_success() {
+                    return VariableAccessResult::Qualifier(qualifier);
+                }
+            }
+        }
+    }
+    let mut result = basic_result;
+    if init.explicit_receiver.is_none() {
+        let all_class_like = result.candidates.iter().all(|c| matches!(c.symbol(), CandidateSymbol::Class(_)));
+        if !result.applicability.is_success() || (is_used_as_receiver && all_class_like) {
+            if let Some((qualifier, applicability)) = resolve_root_part_of_qualifier(&*host, name, callee_source) {
+                if applicability == CandidateApplicability::Resolved || !result.applicability.is_success() {
+                    return VariableAccessResult::Qualifier(qualifier);
+                }
+            }
+        }
+    }
+    let mut function_call_expected = false;
+    if result.candidates.is_empty() {
+        let new_result = collect_candidates(host, &init, Some(CallKind::Function));
+        if !new_result.candidates.is_empty() {
+            result = new_result;
+            function_call_expected = true;
+        }
+    }
+    let reference = create_resolved_named_reference(
+        host,
+        callee_source,
+        name,
+        &result.info,
+        &result.candidates,
+        result.applicability,
+        init.explicit_receiver,
+        true,
+        function_call_expected.then_some(CallKind::Function),
+        None,
+    );
+    let referenced = match &reference {
+        NamedReference::Resolved { symbol, .. } => Some(*symbol),
+        NamedReference::WithCandidate(c) => Some(c.symbol()),
+        NamedReference::Error { .. } => None,
+    };
+    match referenced {
+        Some(CandidateSymbol::Class(c)) => {
+            let explicit_parent = explicit_qualifier.map(|(e, _)| e);
+            return VariableAccessResult::Qualifier(build_resolved_qualifier_for_class(&*host, c, callee_source, explicit_parent, Vec::new()));
+        }
+        Some(CandidateSymbol::TypeParameter(p)) if p.data().is_reified && reference.diagnostic().is_none() => return VariableAccessResult::ReifiedTypeParameter(p),
+        _ => {}
+    }
+    if result.candidates.len() == 1 {
+        result.candidates[0].update_sources_of_receivers();
+    }
+    VariableAccessResult::Access(reference)
+}
+
+fn unwrap_smart_cast(host: &dyn ResolutionHost, e: ExprRef) -> ExprRef {
+    match host.expr_kind(e) {
+        ExprKind::SmartCast { original, .. } => original,
+        _ => e,
+    }
+}
+
+/// `FirCallResolver.resolveCallableReference(containingCallCandidate, atom, hasSyntheticOuterCall)`.
+pub fn resolve_callable_reference(host: &mut dyn ResolutionHost, containing_call_candidate: &CandidateRef, atom: &Rc<PostponedAtom>, has_synthetic_outer_call: bool) -> (CandidateApplicability, bool) {
+    let r = atom.as_callable_reference().expect("callable reference atom");
+    assert!(r.state.get().needs_resolution());
+    let ExprKind::CallableReference(reference) = host.expr_kind(atom.expr) else { panic!("callable reference expression expected") };
+    let ctx = host.session().ctx;
+    let expected_type = atom.expected_type_of().map(|t| {
+        use ktrs_sema::typesystem::substitution::ConeSubstitutor;
+        containing_call_candidate.system_ref().build_current_substitutor().substitute_or_self(ctx, t)
+    });
+    let mut info = CallInfo::new(
+        &*host,
+        CallInfoInit {
+            call_site: CallSite::CallableReference { expr: atom.expr },
+            call_kind: CallKind::CallableReference,
+            name: reference.name,
+            explicit_receiver: reference.explicit_receiver.map(ExplicitReceiver::Expr),
+            arguments: Rc::new([]),
+            type_arguments: Rc::new([]),
+            resolution_mode: super::ResolutionMode::ContextIndependent,
+            origin: ktrs_sema::hir::CallOrigin::Regular,
+            implicit_invoke_mode: super::call_info::ImplicitInvokeMode::None,
+            is_used_as_get_class_receiver: false,
+        },
+    );
+    info.callable_reference = Some(Rc::new(CallableReferenceData { expected_type, lhs_as_type: r.lhs_as_type, has_synthetic_outer_call }));
+    let collector: CollectorRef = Rc::new(RefCell::new(CandidateCollector::new()));
+    let factory = CandidateFactory::for_callable_references(&*host, containing_call_candidate);
+    tower::run_resolver(host, &info, collector.clone(), Some(factory));
+    let (reduced, applicability) = {
+        let c = collector.borrow();
+        reduce_candidates(host, &c)
+    };
+    if reduced.is_empty() || reduced.iter().any(|c| !c.is_successful()) {
+        let diagnostic = if applicability == CandidateApplicability::K2Unsupported {
+            create_cone_diagnostic_for_candidate_with_error(applicability, &reduced[0])
+        } else if reduced.len() > 1 {
+            ConeCallDiagnostic::Ambiguity {
+                name: info.name,
+                applicability,
+                candidates: reduced.iter().map(|c| (c.clone(), Some(Box::new(create_cone_diagnostic_for_candidate_with_error(c.lowest_applicability(), c))))).collect(),
+            }
+        } else if reduced.len() == 1 {
+            create_cone_diagnostic_for_candidate_with_error(applicability, &reduced[0])
+        } else {
+            ConeCallDiagnostic::UnresolvedName { name: info.name, operator_token: None, receiver_type: None }
+        };
+        let error = build_reference_with_error_candidate(&*host, &info, diagnostic, reference.callee_source);
+        initialize_resulting_reference(r, error);
+        return (applicability, false);
+    }
+    if reduced.len() > 1 {
+        if r.is_postponed_because_of_ambiguity() {
+            let diagnostic = ConeCallDiagnostic::Ambiguity { name: info.name, applicability, candidates: reduced.iter().map(|c| (c.clone(), None)).collect() };
+            let error = build_reference_with_error_candidate(&*host, &info, diagnostic, reference.callee_source);
+            initialize_resulting_reference(r, error);
+            return (applicability, false);
+        }
+        r.state.set(super::atoms::CallableReferenceState::PostponedBecauseOfAmbiguity);
+        return (applicability, true);
+    }
+    let chosen = reduced[0].clone();
+    chosen.update_sources_of_receivers();
+    {
+        let mut chosen_cs = chosen.system();
+        let storage = chosen_cs.as_read_only_storage();
+        let storage_ptr: *const _ = storage;
+        // SAFETY-free alternative: copy through a fresh system to avoid aliasing the borrow.
+        let _ = storage_ptr;
+        containing_call_candidate.system().replace_content_with(storage);
+    }
+    let reference_out = create_resolved_named_reference(host, reference.callee_source, info.name, &info, &reduced, applicability, None, false, None, None);
+    initialize_resulting_reference(r, reference_out);
+    r.resulting_type_for_callable_reference.set(chosen.resulting_type_for_callable_reference.get());
+    (applicability, true)
+}
+
+/// `ConeResolvedCallableReferenceAtom.initializeResultingReference`.
+fn initialize_resulting_reference(r: &super::atoms::ConeResolvedCallableReferenceAtom, reference: NamedReference) {
+    let mut slot = r.resulting_reference.borrow_mut();
+    assert!(slot.is_none(), "resultingReference already initialized");
+    *slot = Some(reference);
+    r.state.set(super::atoms::CallableReferenceState::Resolved);
+}
+
+/// `FirCallResolver.resolveDelegatingConstructorCall(call, constructedType, derivedClass)`.
+pub fn resolve_delegating_constructor_call(host: &mut dyn ResolutionHost, init: CallInfoInit, constructed_type: Option<TypeId>, outer_type: Option<TypeId>, callee_source: Source) -> NamedReference {
+    let info = CallInfo::new(&*host, init);
+    let Some(constructed_type) = constructed_type else {
+        return build_reference_with_error_candidate(&*host, &info, ConeCallDiagnostic::ErroneousDelegatedConstructorCall, callee_source);
+    };
+    let collector: CollectorRef = Rc::new(RefCell::new(CandidateCollector::new()));
+    tower::run_resolver_for_delegating_constructor(host, &info, constructed_type, outer_type, collector.clone());
+    let (reduced, applicability) = {
+        let c = collector.borrow();
+        reduce_candidates(host, &c)
+    };
+    let reference = create_resolved_named_reference(host, callee_source, info.name, &info, &reduced, applicability, None, true, None, None);
+    if reduced.len() == 1 {
+        reduced[0].update_sources_of_receivers();
+    }
+    reference
+}
+
+/// `FirCallResolver.resolveAnnotationCall`: resolution against the primary constructor of the
+/// annotation class (`runResolutionForGivenSymbol`).
+pub fn resolve_annotation_call(host: &mut dyn ResolutionHost, init: CallInfoInit, annotation_class: Option<ClassSymbol>, callee_source: Source) -> NamedReference {
+    let info = CallInfo::new(&*host, init);
+    let Some(class) = annotation_class else {
+        return build_reference_with_error_candidate(&*host, &info, ConeCallDiagnostic::UnresolvedName { name: info.name, operator_token: None, receiver_type: None }, callee_source);
+    };
+    let Some(expanded) = fully_expanded_class(&*host, class).filter(|c| super::symbol_utils::class_kind(*c) == Some(ClassKind::AnnotationClass)) else {
+        return build_reference_with_error_candidate(&*host, &info, ConeCallDiagnostic::IllegalAnnotation { name: info.name }, callee_source);
+    };
+    let mut primary = None;
+    host.session().scope_session.declared_member_scope(expanded).process_declared_constructors(&mut |c| {
+        if primary.is_none() {
+            primary = Some(c);
+        }
+    });
+    let Some(constructor) = primary else {
+        return build_reference_with_error_candidate(&*host, &info, ConeCallDiagnostic::NoConstructor, callee_source);
+    };
+    let factory = CandidateFactory::new(&*host, &info);
+    let candidate = factory.create_candidate(&*host, &info, CandidateSymbol::Callable(constructor), ExplicitReceiverKind::NoExplicitReceiver, None, None, None, false, false);
+    let applicability = process_candidate(host, &candidate, true, false);
+    create_resolved_named_reference(host, callee_source, info.name, &info, &[candidate], applicability, None, true, None, None)
+}
+
+/// `createResolvedNamedReference(...)`.
+#[allow(clippy::too_many_arguments)]
+fn create_resolved_named_reference(
+    host: &mut dyn ResolutionHost,
+    source: Source,
+    name: Name,
+    call_info: &CallInfo,
+    candidates: &[CandidateRef],
+    applicability: CandidateApplicability,
+    explicit_receiver: Option<ExplicitReceiver>,
+    create_resolved_reference_without_candidate_for_local_variables: bool,
+    expected_call_kind: Option<CallKind>,
+    expected_candidates: Option<&[CandidateRef]>,
+) -> NamedReference {
+    let diagnostic_or_null = |host: &mut dyn ResolutionHost| -> Option<ConeCallDiagnostic> {
+        match candidates.len() {
+            0 => {
+                if name.as_str() == "invoke" {
+                    if let Some(ExplicitReceiver::Expr(e)) = explicit_receiver {
+                        if let ExprKind::Literal { rendered_value, .. } = host.expr_kind(e) {
+                            return Some(ConeCallDiagnostic::FunctionExpected { expression: rendered_value, ty: host.resolved_type(e) });
+                        }
+                    }
+                }
+                let receiver_type = match explicit_receiver {
+                    Some(ExplicitReceiver::Expr(e)) if !matches!(host.expr_kind(e), ExprKind::ResolvedQualifier(_)) => Some(host.resolved_type(e)),
+                    _ => None,
+                };
+                Some(ConeCallDiagnostic::UnresolvedName { name, operator_token: call_info.operator_token(), receiver_type })
+            }
+            1 => {
+                let c = &candidates[0];
+                (!c.is_successful()).then(|| create_cone_diagnostic_for_candidate_with_error(applicability, c))
+            }
+            _ => Some(ConeCallDiagnostic::Ambiguity {
+                name,
+                applicability,
+                candidates: candidates.iter().map(|c| (c.clone(), (!c.is_successful()).then(|| Box::new(create_cone_diagnostic_for_candidate_with_error(c.lowest_applicability(), c))))).collect(),
+            }),
+        }
+    };
+    let diagnostic = match expected_call_kind {
+        Some(CallKind::Function) => {
+            let has_value_parameters = candidates.iter().any(|c| c.symbol().callable().is_some_and(|s| !super::symbol_utils::signature(s).value_parameters.is_empty()));
+            Some(ConeCallDiagnostic::FunctionCallExpected { name, has_value_parameters, original: diagnostic_or_null(host).map(Box::new) })
+        }
+        Some(_) => {
+            let single = expected_candidates.and_then(|c| if c.len() == 1 { Some(c[0].clone()) } else { None });
+            let mut symbol = single.as_ref().map(|c| c.symbol());
+            if let Some(CandidateSymbol::Class(c)) = symbol {
+                if let Some(e) = fully_expanded_class(&*host, c) {
+                    symbol = Some(CandidateSymbol::Class(e));
+                }
+            }
+            match symbol {
+                Some(CandidateSymbol::Class(c)) if matches!(c.data().like, ClassLikeKind::Class(_)) => Some(ConeCallDiagnostic::ResolutionToClassifier { candidate: single.clone().expect("single"), class: c }),
+                _ => {
+                    let receiver_type = match explicit_receiver {
+                        Some(ExplicitReceiver::Expr(e)) => Some(host.resolved_type(e)),
+                        _ => None,
+                    };
+                    match receiver_type {
+                        Some(rt) if !tu::is_unit(rt) => {
+                            let declaration_type = symbol.and_then(|s| s.callable()).map(|s| host.return_type(s));
+                            match &single {
+                                Some(s) if !s.is_successful() && declaration_type.is_some_and(|t| host.session().ctx.is_some_function_type(t)) => {
+                                    Some(create_cone_diagnostic_for_candidate_with_error(s.lowest_applicability(), s))
+                                }
+                                _ => Some(ConeCallDiagnostic::FunctionExpected { expression: name.as_str().to_string(), ty: declaration_type.unwrap_or(rt) }),
+                            }
+                        }
+                        _ => match &single {
+                            Some(s) if !s.is_successful() => Some(create_cone_diagnostic_for_candidate_with_error(s.lowest_applicability(), s)),
+                            _ => Some(ConeCallDiagnostic::UnresolvedName { name, operator_token: call_info.operator_token(), receiver_type: None }),
+                        },
+                    }
+                }
+            }
+        }
+        None => diagnostic_or_null(host),
+    };
+    if let Some(diagnostic) = diagnostic {
+        return match candidates {
+            [single] if !diagnostic.is_unresolved_or_hidden() => NamedReference::Error { name, diagnostic, candidate: single.clone(), source },
+            _ => build_reference_with_error_candidate(&*host, call_info, diagnostic, source),
+        };
+    }
+    let candidate = candidates[0].clone();
+    let symbol = candidate.symbol();
+    let is_variable_without_type_parameters = match symbol {
+        CandidateSymbol::Callable(s) => {
+            candidate.symbol().is_variable() && (s.kind() != CallableKind::Property || s.data().type_parameters.is_empty())
+        }
+        _ => false,
+    };
+    let receiver_is_integer_literal = match explicit_receiver {
+        Some(ExplicitReceiver::Expr(e)) => matches!(host.resolved_type(e).kind(), TypeKind::IntegerLiteral { .. }),
+        _ => false,
+    };
+    if !candidate.used_outer_cs()
+        && create_resolved_reference_without_candidate_for_local_variables
+        && !receiver_is_integer_literal
+        && is_variable_without_type_parameters
+        && !candidate.does_resolution_result_override_other_to_preserve_compatibility()
+    {
+        return NamedReference::Resolved { name, symbol, source, candidate };
+    }
+    NamedReference::WithCandidate(candidate)
+}
+
+/// `buildReferenceWithErrorCandidate` / `createErrorReferenceWithErrorCandidate`: an error
+/// candidate fully processed (its arguments still get resolved during completion).
+fn build_reference_with_error_candidate(host: &dyn ResolutionHost, call_info: &CallInfo, diagnostic: ConeCallDiagnostic, source: Source) -> NamedReference {
+    let factory = CandidateFactory::new(host, call_info);
+    let candidate = factory.create_error_candidate(host, call_info);
+    NamedReference::Error { name: call_info.name, diagnostic, candidate, source }
+}
+
+// ----------------------------------------------------------------------------- qualifiers
+
+/// `typeForQualifier`: the type of a qualifier used as an expression.
+fn type_for_qualifier(host: &dyn ResolutionHost, symbol: Option<ClassSymbol>) -> (TypeId, Option<ClassSymbol>, bool) {
+    let unit = tu::standard_types().unit;
+    let Some(symbol) = symbol else { return (unit, None, false) };
+    let Some(class) = fully_expanded_class(host, symbol) else { return (unit, None, false) };
+    match super::symbol_utils::class_kind(class) {
+        Some(ClassKind::Object) | Some(ClassKind::EnumEntry) => (crate::member_scopes::default_type(class), Some(class), true),
+        _ => match companion_object_symbol(host, class) {
+            Some(companion) => (crate::member_scopes::default_type(companion), Some(companion), true),
+            None => (unit, None, false),
+        },
+    }
+}
+
+/// `buildResolvedQualifierForClass(symbol, source, explicitParent, typeArguments)`.
+pub fn build_resolved_qualifier_for_class(host: &dyn ResolutionHost, symbol: ClassSymbol, source: Source, explicit_parent: Option<ExprRef>, type_arguments: Vec<TypeId>) -> ResolvedQualifier {
+    let class_id = symbol.class_id();
+    let (resolved_type, accessed_object_symbol, can_be_value) = type_for_qualifier(host, Some(symbol));
+    ResolvedQualifier {
+        source,
+        package: class_id.package(),
+        relative_class_name: Some(class_id.relative()),
+        symbol: Some(symbol),
+        expanded_class: fully_expanded_class(host, symbol),
+        type_arguments,
+        resolved_type,
+        accessed_object_symbol,
+        explicit_parent,
+        is_fully_qualified: explicit_parent.is_some(),
+        can_be_value,
+    }
+}
+
+fn package_qualifier(package: FqName, source: Source, explicit_parent: Option<ExprRef>) -> ResolvedQualifier {
+    ResolvedQualifier {
+        source,
+        package,
+        relative_class_name: None,
+        symbol: None,
+        expanded_class: None,
+        type_arguments: Vec::new(),
+        resolved_type: tu::standard_types().unit,
+        accessed_object_symbol: None,
+        explicit_parent,
+        is_fully_qualified: explicit_parent.is_some(),
+        can_be_value: false,
+    }
+}
+
+/// `resolveRootPartOfQualifier`: a classifier visible by `name` (scopes of the tower, innermost
+/// first) or a top-level package.
+pub fn resolve_root_part_of_qualifier(host: &dyn ResolutionHost, name: Name, source: Source) -> Option<(ResolvedQualifier, CandidateApplicability)> {
+    let s = host.session();
+    let context = host.tower_data_context();
+    let mut found: Option<ClassSymbol> = None;
+    for local in context.local_scopes().iter().rev() {
+        local.process_classifiers_by_name(name, &mut |c| {
+            found.get_or_insert(c);
+        });
+        if found.is_some() {
+            break;
+        }
+    }
+    if found.is_none() {
+        for element in context.non_local_tower_data_elements().iter().rev() {
+            match &element.scope {
+                Some(TowerScope::Classifier(scope)) => scope.process_classifiers_by_name_with_substitution(s.resolver, s.session, name, &mut |c, _| {
+                    if let crate::scopes::ScopeClassifier::Class(c) = c {
+                        found.get_or_insert(c);
+                    }
+                }),
+                Some(TowerScope::Member(m)) => m.process_classifiers_by_name_with_substitution(name, &mut |c, _| {
+                    if let crate::member_scopes::ClassifierSymbol::Class(c) = c {
+                        found.get_or_insert(c);
+                    }
+                }),
+                Some(TowerScope::Local(l)) => l.process_classifiers_by_name(name, &mut |c| {
+                    found.get_or_insert(c);
+                }),
+                None => {}
+            }
+            if let Some(r) = &element.implicit_receiver {
+                // Nested classifiers of implicit receivers' classes.
+                if let Some(class) = r.ty().class_id().and_then(|c| s.resolver.class_like(s.session, c)) {
+                    if let Some(n) = crate::scopes::nested_classifier(s.resolver, s.session, class, name) {
+                        found.get_or_insert(n);
+                    }
+                }
+            }
+            if found.is_some() {
+                break;
+            }
+        }
+    }
+    if let Some(c) = found {
+        return Some((build_resolved_qualifier_for_class(host, c, source, None, Vec::new()), CandidateApplicability::Resolved));
+    }
+    let package = FqName::ROOT.child(name);
+    if s.resolver.has_package(s.session, package) {
+        return Some((package_qualifier(package, source, None), CandidateApplicability::Resolved));
+    }
+    None
+}
+
+/// `FirResolvedQualifier.continueQualifier(...)`: `a.b` where `a` is a qualifier.
+pub fn continue_qualifier(host: &dyn ResolutionHost, receiver: &ResolvedQualifier, receiver_expr: ExprRef, name: Name, source: Source) -> Option<(ResolvedQualifier, CandidateApplicability)> {
+    let s = host.session();
+    match receiver.expanded_class.or(receiver.symbol) {
+        Some(class) => {
+            let nested = crate::scopes::nested_classifier(s.resolver, s.session, class, name)?;
+            Some((build_resolved_qualifier_for_class(host, nested, source, Some(receiver_expr), Vec::new()), CandidateApplicability::Resolved))
+        }
+        None => {
+            if let Some(c) = s.resolver.class_like(s.session, ktrs_sema::name::ClassId::top_level(receiver.package, name)) {
+                return Some((build_resolved_qualifier_for_class(host, c, source, Some(receiver_expr), Vec::new()), CandidateApplicability::Resolved));
+            }
+            let package = receiver.package.child(name);
+            s.resolver.has_package(s.session, package).then(|| (package_qualifier(package, source, Some(receiver_expr)), CandidateApplicability::Resolved))
+        }
+    }
+}

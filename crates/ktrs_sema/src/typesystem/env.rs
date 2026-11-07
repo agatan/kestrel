@@ -40,6 +40,18 @@ impl ClassInfo {
 pub enum LanguageFeature {
     /// `ConeInferenceContext.supportsImprovedVarianceInCst` (NewCommonSuperTypeCalculator).
     ImprovedVarianceInCst,
+    // ---- body resolution
+    ElvisInferenceImprovementsIn21,
+    ResolveTopLevelLambdasAsSyntheticCallArgument,
+    ApproximateLocalTypesInPublicDeclarations,
+    ImprovedResolutionInSecondaryConstructors,
+    ResolveEqualsRhsInDependentContextWithCompletion,
+    DnnTypeForUnboundedReifiedTypeParameters,
+    ContextSensitiveResolutionUsingExpectedType,
+    ImprovedExhaustivenessChecksIn21,
+    ImprovedExhaustivenessChecksIn23,
+    DataFlowBasedExhaustiveness,
+    ImprovedExhaustivenessCheckForSubjectVariable24,
     /// Intersection type fixes (`makeConeTypeDefinitelyNotNullOrNotNull`, capturing).
     FixesForIntersectionTypesIn25,
     /// `ConeTypeIntersector.removeIfNonSingleErrorOrInRelation`.
@@ -92,6 +104,25 @@ pub enum LanguageFeature {
     ForbidInferringTypeVariablesIntoEmptyIntersection,
     /// `ConstraintSystemCompleter.isEagerLambdaAnalysisEnabled`.
     EagerLambdaAnalysis,
+    // ---- call resolution (fir .../resolve/calls)
+    CallableReferenceOverloadResolutionInLambda,
+    CallableReferencesWithBoundCompanionDontWinOverDefaultImports,
+    CheckLambdaAgainstTypeVariableContradictionInResolution,
+    CompanionBlocks,
+    ContextParameters,
+    ContextReceivers,
+    CorrectSpecificityCheckForSignedAndUnsigned,
+    DisableCompatibilityModeForNewInference,
+    DiscriminateSuspendInOverloadResolution,
+    DoNotRunSuspendConversionForLambdaReturnStatements,
+    DontMakeExplicitNullableJavaTypeArgumentsFlexible,
+    ExplicitContextArguments,
+    FixApplicabilityOfEmptyIntersection,
+    ForbidEnumEntryNamedEntries,
+    ImplicitSignedToUnsignedIntegerConversion,
+    SkipHiddenObjectsInResolution,
+    UnitConversionsOnArbitraryExpressions,
+    ProperlyCheckUpperBoundsViolationsWhenCreatingFreshVariables,
 }
 
 /// A Kotlin language version (`LanguageVersion`).
@@ -117,6 +148,28 @@ impl LanguageFeature {
         use LanguageFeature::*;
         Some(match self {
             AllowEmptyIntersectionsInResultTypeResolver => LanguageVersion::KOTLIN_2_0,
+            ElvisInferenceImprovementsIn21 | ImprovedExhaustivenessChecksIn21 => LanguageVersion::KOTLIN_2_1,
+            ImprovedExhaustivenessChecksIn23 | DataFlowBasedExhaustiveness => LanguageVersion::KOTLIN_2_3,
+            ImprovedExhaustivenessCheckForSubjectVariable24 => LanguageVersion::KOTLIN_2_4,
+            ResolveTopLevelLambdasAsSyntheticCallArgument => LanguageVersion::KOTLIN_2_3,
+            ApproximateLocalTypesInPublicDeclarations | ImprovedResolutionInSecondaryConstructors | ResolveEqualsRhsInDependentContextWithCompletion => {
+                LanguageVersion::KOTLIN_2_4
+            }
+            DnnTypeForUnboundedReifiedTypeParameters => LanguageVersion::KOTLIN_2_5,
+            ContextSensitiveResolutionUsingExpectedType => return None,
+            DisableCompatibilityModeForNewInference => LanguageVersion::KOTLIN_2_0,
+            CheckLambdaAgainstTypeVariableContradictionInResolution | CorrectSpecificityCheckForSignedAndUnsigned => LanguageVersion::KOTLIN_2_1,
+            CallableReferenceOverloadResolutionInLambda | DoNotRunSuspendConversionForLambdaReturnStatements | ForbidEnumEntryNamedEntries => {
+                LanguageVersion::KOTLIN_2_2
+            }
+            ContextParameters | DontMakeExplicitNullableJavaTypeArgumentsFlexible | SkipHiddenObjectsInResolution | ProperlyCheckUpperBoundsViolationsWhenCreatingFreshVariables => {
+                LanguageVersion::KOTLIN_2_4
+            }
+            FixApplicabilityOfEmptyIntersection => LanguageVersion::KOTLIN_2_5,
+            CallableReferencesWithBoundCompanionDontWinOverDefaultImports | ExplicitContextArguments => LanguageVersion::KOTLIN_2_6,
+            CompanionBlocks | ContextReceivers | DiscriminateSuspendInOverloadResolution | ImplicitSignedToUnsignedIntegerConversion | UnitConversionsOnArbitraryExpressions => {
+                return None
+            }
             ImprovedVarianceInCst
             | AvoidApproximationOfRecursiveCapturedTypesWithNoReason
             | InferenceEnhancementsIn21

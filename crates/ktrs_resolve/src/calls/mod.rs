@@ -1,0 +1,358 @@
+//! Call resolution: a port of compiler/fir/resolve/src/org/jetbrains/kotlin/fir/resolve/calls/**
+//! (tower resolution, candidates, resolution stages, argument mapping, overload conflict
+//! resolution), of the call-completion part of .../fir/resolve/inference/** (`FirCallCompleter`,
+//! `PostponedArgumentsAnalyzer`, `CompletionModeCalculator`) and of
+//! `FirCallCompletionResultsWriterTransformer` from the Kotlin project (Copyright 2010-2026
+//! JetBrains s.r.o. and Kotlin Programming Language contributors, Apache License 2.0). Modified:
+//! translated to Rust.
+//!
+//! # Module map (upstream → module)
+//!
+//! - ResolutionMode.kt → [`ResolutionMode`] (this module)
+//! - BodyResolveComponents (the parts calls use) → [`ResolutionHost`], [`CallResolutionSession`]
+//! - candidate/CallInfo.kt, candidate/CallKind.kt → [`call_info`]
+//! - ConeResolutionAtoms.kt → [`atoms`]
+//! - candidate/Candidate.kt, candidate/CandidateCollector.kt, candidate/CheckerSink.kt,
+//!   semantics.api ResolutionDiagnostic.kt → [`candidate`]
+//! - candidate/CandidateFactory.kt → [`candidate_factory`]
+//! - stages/** → [`stages`]
+//! - tower/** → [`tower`]
+//! - overloads/** → [`overloads`]
+//! - FirCallResolver.kt, QualifierReceiver.kt, FirQualifierResolver.kt (subset) → [`call_resolver`]
+//! - inference/FirCallCompleter.kt, PostponedArgumentsAnalyzer.kt, CompletionModeCalculator.kt,
+//!   transformers/FirCallCompletionResultsWriterTransformer.kt → [`completion`]
+//! - ConeResolutionDiagnostics / `createConeDiagnosticForCandidateWithError` → [`diagnostics`]
+//!
+//! # Boundary with body resolution
+//!
+//! FIR mutates one tree; in ktrs body resolution owns the resolved expressions, so expressions
+//! are opaque [`ExprRef`]s (shared with DFA) and the resolver queries them through
+//! [`ResolutionHost`]. Results flow back as values: a [`call_resolver::CallResolutionResult`]
+//! (the `FirNamedReferenceWithCandidate` / error reference upstream would store in the callee) and,
+//! after completion, [`completion::results_writer`] callbacks that write inferred types, resolved
+//! references and type arguments into body resolution's side tables.
+
+pub mod atoms;
+pub mod call_info;
+pub mod call_resolver;
+pub mod candidate;
+pub mod candidate_factory;
+pub mod completion;
+pub mod diagnostics;
+pub mod overloads;
+pub mod stages;
+pub mod symbol_utils;
+pub mod tower;
+pub mod visibility;
+
+use std::rc::Rc;
+
+use ktrs_sema::hir::{FileId, Source};
+use ktrs_sema::name::Name;
+use ktrs_sema::symbols::{CallableSymbol, ClassSymbol, SessionId};
+use ktrs_sema::typesystem::approximator::ConeTypeApproximator;
+use ktrs_sema::typesystem::{LanguageFeature, TypeContext};
+use ktrs_sema::types::TypeId;
+
+pub use crate::dfa::host::ExprRef;
+use crate::inference::InferenceComponents;
+use crate::member_scopes::concurrent::leak;
+use crate::member_scopes::ScopeSession;
+use crate::session::Resolver;
+use crate::tower_data::{FirTowerDataContext, ImplicitValueRef};
+
+pub use call_info::CallSite;
+
+use self::candidate::CandidateRef;
+
+// ----------------------------------------------------------------------------- session
+
+/// The session-wide components call resolution uses (`FirSession` + `ScopeSession` +
+/// `InferenceComponents` + `typeApproximator`). One per resolve session, process lifetime.
+pub struct CallResolutionSession {
+    pub resolver: &'static Resolver,
+    pub session: SessionId,
+    pub scope_session: &'static ScopeSession,
+    pub ctx: TypeContext<'static>,
+    pub approximator: &'static ConeTypeApproximator<'static>,
+    pub inference: &'static InferenceComponents<'static>,
+}
+
+impl CallResolutionSession {
+    pub fn new(resolver: &'static Resolver, scope_session: &'static ScopeSession) -> &'static CallResolutionSession {
+        let env = scope_session.env;
+        let ctx = TypeContext::new(env);
+        let approximator: &'static ConeTypeApproximator<'static> = leak(ConeTypeApproximator::new(ctx));
+        let inference: &'static InferenceComponents<'static> = leak(InferenceComponents::new(ctx, approximator));
+        leak(CallResolutionSession { resolver, session: env.session_id(), scope_session, ctx, approximator, inference })
+    }
+
+    /// `LanguageFeature.X.isEnabled()`.
+    #[inline]
+    pub fn supports(&self, feature: LanguageFeature) -> bool {
+        self.ctx.supports(feature)
+    }
+}
+
+// ----------------------------------------------------------------------------- resolution mode
+
+/// `ResolutionMode`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ResolutionMode {
+    /// `ContextDependent` (with `hintForContextSensitiveResolution`).
+    ContextDependent { hint_for_context_sensitive_resolution: Option<TypeId> },
+    /// `Delegate`.
+    Delegate,
+    /// `ContextIndependent`.
+    ContextIndependent,
+    /// `ReceiverResolution` / `ReceiverResolution.ForCallableReference`.
+    ReceiverResolution { for_callable_reference: bool },
+    /// `WithExpectedType`.
+    WithExpected(WithExpectedType),
+    /// `WithStatus`.
+    WithStatus,
+    /// `UpdateImplicitTypeRef`.
+    UpdateImplicitTypeRef(TypeId),
+    /// `AssignmentLValue`.
+    AssignmentLValue,
+}
+
+/// `ResolutionMode.WithExpectedType`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WithExpectedType {
+    pub expected_type: TypeId,
+    /// Source of `expectedTypeRef` (for diagnostics on the expected type).
+    pub expected_type_source: Source,
+    pub last_statement_in_block: bool,
+    pub from_cast: bool,
+    /// `arrayLiteralPosition != null` (annotation arguments/parameters).
+    pub array_literal_position: Option<ArrayLiteralPosition>,
+    pub hint_for_context_sensitive_resolution: Option<TypeId>,
+    pub force_full_completion: bool,
+}
+
+/// `ResolutionMode.ArrayLiteralPosition`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ArrayLiteralPosition {
+    AnnotationArgument,
+    AnnotationParameter,
+}
+
+impl ResolutionMode {
+    pub const CONTEXT_DEPENDENT: ResolutionMode = ResolutionMode::ContextDependent { hint_for_context_sensitive_resolution: None };
+    pub const RECEIVER_RESOLUTION: ResolutionMode = ResolutionMode::ReceiverResolution { for_callable_reference: false };
+
+    /// `WithExpectedType(expectedTypeRef)` with defaults.
+    pub fn with_expected_type(expected_type: TypeId) -> ResolutionMode {
+        ResolutionMode::WithExpected(WithExpectedType {
+            expected_type,
+            expected_type_source: Source::NONE,
+            last_statement_in_block: false,
+            from_cast: false,
+            array_literal_position: None,
+            hint_for_context_sensitive_resolution: None,
+            force_full_completion: true,
+        })
+    }
+
+    /// `forceFullCompletion`.
+    pub fn force_full_completion(&self) -> bool {
+        match self {
+            ResolutionMode::ContextDependent { .. } | ResolutionMode::Delegate | ResolutionMode::WithStatus | ResolutionMode::UpdateImplicitTypeRef(_) => false,
+            ResolutionMode::ContextIndependent | ResolutionMode::ReceiverResolution { .. } | ResolutionMode::AssignmentLValue => true,
+            ResolutionMode::WithExpected(w) => w.force_full_completion,
+        }
+    }
+
+    /// `ResolutionMode.expectedType` (null for casts).
+    pub fn expected_type(&self) -> Option<TypeId> {
+        match self {
+            ResolutionMode::WithExpected(w) if !w.from_cast => Some(w.expected_type),
+            _ => None,
+        }
+    }
+
+    /// `hintForContextSensitiveResolution`.
+    pub fn hint_for_context_sensitive_resolution(&self) -> Option<TypeId> {
+        match self {
+            ResolutionMode::ContextDependent { hint_for_context_sensitive_resolution } => *hint_for_context_sensitive_resolution,
+            ResolutionMode::WithExpected(w) => w.hint_for_context_sensitive_resolution,
+            _ => None,
+        }
+    }
+
+    /// `this is ResolutionMode.ContextDependent`.
+    pub fn is_context_dependent(&self) -> bool {
+        matches!(self, ResolutionMode::ContextDependent { .. })
+    }
+}
+
+// ----------------------------------------------------------------------------- expressions
+
+/// What an anonymous function expression looks like before its body is analyzed (the parts of
+/// `FirAnonymousFunction` that `preprocessLambdaArgument` and the lambda atoms read). Filled by
+/// body resolution; declared types are already resolved type references.
+#[derive(Clone, Debug)]
+pub struct AnonymousFunctionInfo {
+    /// The anonymous function declaration (identity for `ConeLambdaArgumentConstraintPosition`).
+    pub expr: ExprRef,
+    pub source: Source,
+    /// `isLambda` (false for `fun() {}` expressions).
+    pub is_lambda: bool,
+    /// `hasExplicitParameterList`.
+    pub has_explicit_parameter_list: bool,
+    /// `isTrailingLambda` of the enclosing `FirAnonymousFunctionExpression`.
+    pub is_trailing_lambda: bool,
+    /// Declared value parameter types (`None`: implicit type), in order.
+    pub value_parameter_types: Vec<Option<TypeId>>,
+    /// Declared receiver type of a function expression `fun T.() {}`.
+    pub receiver_type: Option<TypeId>,
+    /// Declared context parameter types of a function expression.
+    pub context_parameter_types: Vec<TypeId>,
+    /// Declared return type of a function expression (`None`: implicit / lambda).
+    pub return_type: Option<TypeId>,
+    /// `fun` expression marked `suspend` (not expressible for lambdas).
+    pub is_suspend: bool,
+    /// The label of the lambda (`label@{ }`), for `return@label`.
+    pub label: Option<Name>,
+}
+
+pub type AnonymousFunctionRef = Rc<AnonymousFunctionInfo>;
+
+/// What the resolver reads from a `FirCallableReferenceAccess`.
+#[derive(Clone, Debug)]
+pub struct CallableReferenceInfo {
+    pub expr: ExprRef,
+    pub name: Name,
+    /// `calleeReference.source`.
+    pub callee_source: Source,
+    /// The LHS (already resolved, possibly a `FirResolvedQualifier`).
+    pub explicit_receiver: Option<ExprRef>,
+    pub has_question_mark_at_lhs: bool,
+    /// The reference already has a resolved type (`hasResolvedType`).
+    pub has_resolved_type: bool,
+}
+
+/// `FirResolvedQualifier` (built by [`call_resolver`] and materialized as an expression by body
+/// resolution).
+#[derive(Clone, Debug)]
+pub struct ResolvedQualifier {
+    pub source: Source,
+    pub package: ktrs_sema::name::FqName,
+    pub relative_class_name: Option<ktrs_sema::name::FqName>,
+    /// `symbol` (class or type alias).
+    pub symbol: Option<ClassSymbol>,
+    /// The expanded class when `symbol` is a type alias, otherwise `symbol`.
+    pub expanded_class: Option<ClassSymbol>,
+    /// Explicit type arguments of the qualifier (`A<Int>::foo`).
+    pub type_arguments: Vec<TypeId>,
+    /// The resolved type: the object type, the companion type, `Unit` for packages and
+    /// classes without companion (with `isUsedAsExpression` semantics left to body resolution).
+    pub resolved_type: TypeId,
+    /// `accessedObjectSymbol`: object or companion that the qualifier can be used as a value of.
+    pub accessed_object_symbol: Option<ClassSymbol>,
+    /// `explicitParent` qualifier.
+    pub explicit_parent: Option<ExprRef>,
+    /// `isFullyQualified`.
+    pub is_fully_qualified: bool,
+    /// `canBeValue` (an object, enum entry class or class with companion).
+    pub can_be_value: bool,
+}
+
+/// The kind of an expression as far as call resolution is concerned (the `is` checks the
+/// resolver performs on `FirExpression`s).
+#[derive(Clone, Debug)]
+pub enum ExprKind {
+    /// `FirAnonymousFunctionExpression`.
+    AnonymousFunction(AnonymousFunctionRef),
+    /// `FirCallableReferenceAccess` (`has_resolved_type`: already resolved, e.g. reused).
+    CallableReference(Rc<CallableReferenceInfo>),
+    /// `FirResolvedQualifier`.
+    ResolvedQualifier(Rc<ResolvedQualifier>),
+    /// `FirSafeCallExpression` (`selector?.unwrapSmartcastExpression()`).
+    SafeCall { selector: Option<ExprRef> },
+    /// `FirBlock` (`lastExpression`).
+    Block { last_expression: Option<ExprRef> },
+    /// `FirErrorExpression` (`expression`).
+    ErrorExpression { expression: Option<ExprRef> },
+    /// `FirQualifiedErrorAccessExpression` (`selector`).
+    QualifiedErrorAccess { selector: ExprRef },
+    /// `FirCollectionLiteral`.
+    CollectionLiteral,
+    /// `FirSmartCastExpression`.
+    SmartCast { original: ExprRef, is_stable: bool, smartcast_type: TypeId },
+    /// `FirCheckNotNullCall` (`x!!`).
+    CheckNotNull { argument: ExprRef },
+    /// `FirCheckedSafeCallSubject`.
+    CheckedSafeCallSubject { original_receiver: ExprRef },
+    /// `FirThisReceiverExpression` (explicit `this`, or an implicit receiver materialized by
+    /// body resolution).
+    ThisReceiver { implicit_value: Option<ImplicitValueRef>, is_implicit: bool },
+    /// `FirSuperReceiverExpression`.
+    SuperReceiver,
+    /// `FirLiteralExpression` (`value?.toString()` for `ConeFunctionExpectedError`).
+    Literal { rendered_value: String, is_null: bool },
+    /// `FirIntegerLiteralOperatorCall` (`isIntegerLiteralOrOperatorCall`).
+    IntegerLiteralOperatorCall,
+    /// Any other expression; `candidate` is the not yet completed candidate of a
+    /// `FirResolvable` (`FirNamedReferenceWithCandidate` callee), if any.
+    Other { candidate: Option<CandidateRef> },
+}
+
+// ----------------------------------------------------------------------------- host
+
+/// The parts of `BodyResolveComponents` / `BodyResolveContext` / the expressions transformer that
+/// call resolution reads or calls back into. Implemented by body resolution.
+pub trait ResolutionHost {
+    fn session(&self) -> &'static CallResolutionSession;
+
+    /// `components.file`.
+    fn file(&self) -> FileId;
+
+    /// `containingDeclarations` (innermost last): the symbols visibility checks and
+    /// `isHiddenForThisCallSite` look at. Classes and callables (functions, accessors, lambdas).
+    fn containing_declarations(&self) -> &[ContainingDeclaration];
+
+    /// `BodyResolveContext.towerDataContext`.
+    fn tower_data_context(&self) -> &FirTowerDataContext;
+
+    /// `fileImportsScope`: the importing scopes of the file, innermost first.
+    fn file_imports_scope(&self) -> &[crate::scopes::Scope];
+
+    // ------------------------------------------------------------ expressions
+
+    fn expr_kind(&self, e: ExprRef) -> ExprKind;
+    /// `resolvedType` (body resolution guarantees arguments are resolved before atoms are made).
+    fn resolved_type(&self, e: ExprRef) -> TypeId;
+    fn expr_source(&self, e: ExprRef) -> Source;
+
+    /// `returnTypeCalculator.tryCalculateReturnType(symbol)`: the (possibly implicit) return type
+    /// of a declaration, computing implicit types on demand.
+    fn return_type(&self, symbol: CallableSymbol) -> TypeId;
+
+    /// Materializes a `FirResolvedQualifier` (`buildResolvedQualifierForClass`,
+    /// `toImplicitResolvedQualifierReceiver`) as an expression.
+    fn build_resolved_qualifier(&mut self, qualifier: ResolvedQualifier) -> ExprRef;
+
+    /// Materializes the implicit receiver expression of an implicit value
+    /// (`ImplicitValue.computeExpression()`: `this` with the current, possibly smart cast type).
+    fn implicit_receiver_expression(&mut self, value: &ImplicitValueRef) -> ExprRef;
+
+    /// `createExplicitReceiverForInvokeByCallable`: builds the property access `f` for the
+    /// candidate of the invoke receiver variable, completes it in `ReceiverResolution` mode and
+    /// applies smart casts. `None` when no receiver can be built.
+    fn build_invoke_receiver(&mut self, request: completion::InvokeReceiverRequest) -> Option<ExprRef>;
+
+    /// `LambdaAnalyzer.analyzeAndGetLambdaReturnArguments`: assigns the parameter/receiver types
+    /// of the request to the lambda (creating `it` when requested), resolves its body with the
+    /// expected return type and returns its return expressions
+    /// (`returnExpressionsOfAnonymousFunction`) and the last statement of the body.
+    fn analyze_lambda(&mut self, request: completion::LambdaAnalysisRequest) -> completion::LambdaAnalysisResult;
+}
+
+/// A containing declaration (`containingDeclarations` element).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum ContainingDeclaration {
+    Class(ClassSymbol),
+    Callable(CallableSymbol),
+}
