@@ -106,3 +106,34 @@ pub fn unwrap_smartcast<'a>(e: super::context::ExprNode<'a>) -> super::context::
 pub fn is_null_literal(e: &super::context::ExprNode<'_>) -> bool {
     matches!(e.expr.kind, ktrs_sema::hir::ExprKind::Literal { kind: ktrs_sema::hir::LiteralKind::Null, .. })
 }
+
+/// `FirVisibilityChecker.isVisible(member, ..., dispatchReceiver = null)` for a class member
+/// used from the checked position: `private` inside the owner (or its nested classes),
+/// `protected` inside a subclass, `internal` in the same or a friend module.
+pub fn is_member_visible(ctx: &CheckerContext<'_>, member: ktrs_sema::symbols::CallableSymbol) -> bool {
+    use ktrs_sema::hir::Visibility::*;
+    let owner = member.data().dispatch_class;
+    let containing: Vec<ktrs_sema::name::ClassId> =
+        ctx.containing_declarations.iter().filter_map(|c| match c.symbol { Some(super::context::Sym::Class(k)) => Some(k.class_id()), _ => None }).collect();
+    match crate::visibility::callable_visibility(ctx.r, member) {
+        Public | Unknown | Local => true,
+        Internal => match member.data().origin.session() {
+            Some(s) => s == ctx.session || ctx.r.session(ctx.session).friends.contains(&s),
+            None => false,
+        },
+        Private | PrivateToThis => match owner {
+            Some(o) => containing.iter().any(|c| std::iter::successors(Some(*c), |x| x.outer()).any(|x| x == o)),
+            None => matches!(member.data().origin, ktrs_sema::symbols::Origin::Source { file, .. } if file == ctx.file.id),
+        },
+        Protected | ProtectedAndPackage | PackagePrivate => match owner {
+            Some(o) => {
+                let star = |id: ktrs_sema::name::ClassId| {
+                    let n = ctx.r.class_like(ctx.session, id).map(|s| s.data().type_parameters.len()).unwrap_or(0);
+                    TypeId::class(id, std::iter::repeat_n(ktrs_sema::types::Projection::Star, n).collect::<smallvec::SmallVec<_>>(), false)
+                };
+                containing.iter().any(|c| *c == o || is_subtype_of(ctx, star(*c), star(o)))
+            }
+            None => true,
+        },
+    }
+}

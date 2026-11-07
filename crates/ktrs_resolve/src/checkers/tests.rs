@@ -247,3 +247,12 @@ fn redundant_conversion() {
     let d = check_resolved("fun f(s: String, i: Int, n: Int?) { s.toString(); i.toInt(); i.toLong(); n?.toInt(); 1.toInt() }\n", &["REDUNDANT_CALL_OF_CONVERSION_METHOD"]);
     assert_eq!(d.len(), 3, "{d:#?}");
 }
+
+#[test]
+fn data_class_copy() {
+    if stdlib_jar().is_none() {
+        return;
+    }
+    let d = check_resolved("data class D private constructor(val x: Int) { fun m() = copy(x = 1) }\nfun f(d: D) = d.copy(x = 2)\n", &["DATA_CLASS_INVISIBLE_COPY_USAGE_WARNING", "DATA_CLASS_INVISIBLE_COPY_USAGE_ERROR"]);
+    assert_eq!(d.len(), 1, "{d:#?}");
+}
