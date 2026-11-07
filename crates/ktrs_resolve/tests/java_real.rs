@@ -205,8 +205,9 @@ mod scopes {
         let get = functions(scope, "get");
         eprintln!("ArrayList.get: {get:#?}");
         assert_eq!(get.len(), 1, "{get:?}");
-        // Enhanced from the overridden `MutableList.get` (FIR: `get(index: Int): E`).
+        // Enhanced from the overridden `MutableList.get` (FIR: `get(index: Int): E`), an operator.
         assert!(get[0].ends_with("R|E|\n"), "{get:?}");
+        assert!(get[0].contains("operator"), "{get:?}");
         let stream = functions(scope, "stream");
         eprintln!("ArrayList.stream: {stream:#?}");
         // `stream` comes from the JVM-mapped scope of `kotlin.collections.Collection`.

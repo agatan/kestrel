@@ -26,7 +26,8 @@
 //!   AbstractAnnotationTypeQualifierResolver.kt, FirAnnotationTypeQualifierResolver.kt →
 //!   [`enhancement::qualifier_resolver`]; AbstractSignatureParts.kt → [`enhancement::signature_parts`];
 //!   javaTypeUtils.kt → [`enhancement::type_enhancement`]; predefinedEnhancementInfo.kt →
-//!   [`enhancement::predefined`]; SignatureEnhancement.kt → [`enhancement::signature`]
+//!   [`enhancement::predefined`]; SignatureEnhancement.kt → [`enhancement::signature`];
+//!   OperatorFunctionChecks.kt → [`enhancement::operator`]
 
 pub mod annotation_names;
 pub mod annotations;

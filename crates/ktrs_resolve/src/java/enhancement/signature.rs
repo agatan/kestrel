@@ -15,8 +15,8 @@
 //!
 //! Not ported: deferred return types of overrides with implicit types (such overridden members
 //! are left out of the return type computation), `inheritedKtPrivateCls`, the must-use status of
-//! `@CheckReturnValue`-like annotations (`mustUseReturnValueStatusComponent`), the operator flag
-//! (`updateIsOperatorFlagIfNeeded`) and `setEqualityBoundTypeFromOverridden`.
+//! `@CheckReturnValue`-like annotations (`mustUseReturnValueStatusComponent`) and
+//! `setEqualityBoundTypeFromOverridden`.
 
 use std::sync::LazyLock;
 
@@ -678,9 +678,16 @@ fn enhance_member(
         p.data().owner.set(TypeParamOwner::Callable(s)).expect("fresh type parameter");
     }
     let nd = s.data();
-    nd.status.set(status).expect("fresh");
     nd.signature.set(Signature { receiver, context_parameters, value_parameters }).expect("fresh");
     nd.return_type.set(subst(new_return)).expect("fresh");
+    // `updateIsOperatorFlagIfNeeded`.
+    if is_function {
+        let dispatch_receiver = if status.has(sf::STATIC) { None } else { Some(nd.dispatch_receiver_type.unwrap_or_else(|| facade::default_type(info.class))) };
+        if super::operator::is_operator(ctx, s, dispatch_receiver) {
+            status.flags |= sf::OPERATOR;
+        }
+    }
+    nd.status.set(status).expect("fresh");
     nd.annotations.set(annotations.into()).expect("fresh");
     nd.constant.set(None).expect("fresh");
     Some((s, any_warning.then_some(warnings)))
