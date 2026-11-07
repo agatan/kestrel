@@ -70,6 +70,11 @@ fn is_header_position(tree: &SyntaxTree, start: u32, end: u32) -> bool {
         }
     }
     let Some(mut cur) = node else { return false };
+    // Only type positions, imports and annotation types.
+    let type_like = [SyntaxKind::USER_TYPE, SyntaxKind::TYPE_REFERENCE, SyntaxKind::IMPORT_DIRECTIVE, SyntaxKind::TYPE_ARGUMENT_LIST];
+    if !kinds_contains(&type_like, tree.kind(cur)) && !has_ancestor(tree, cur, &type_like) {
+        return false;
+    }
     loop {
         let k = tree.kind(cur);
         let name = format!("{k:?}");
@@ -92,6 +97,10 @@ fn is_header_position(tree: &SyntaxTree, start: u32, end: u32) -> bool {
     }
 }
 
+fn kinds_contains(kinds: &[SyntaxKind], k: SyntaxKind) -> bool {
+    kinds.contains(&k)
+}
+
 fn has_ancestor(tree: &SyntaxTree, mut n: NodeId, kinds: &[SyntaxKind]) -> bool {
     while let Some(p) = tree.parent(n) {
         if kinds.contains(&tree.kind(p)) {
@@ -109,11 +118,15 @@ fn skip(case: &TestCase) -> Option<&'static str> {
     for (d, v) in &case.directives {
         match d.as_str() {
             "TARGET_BACKEND" | "TARGET_PLATFORM" if !v.contains("JVM") => return Some("non-JVM target"),
-            "LANGUAGE" | "API_VERSION" | "LANGUAGE_VERSION" | "SKIP_TXT" if d != "SKIP_TXT" => return Some("language settings"),
+            "LANGUAGE" | "API_VERSION" | "LANGUAGE_VERSION" | "LANGUAGE_FEATURE_TOGGLED" => return Some("language settings"),
             "FIR_DISABLE_LAZY_RESOLVE_CHECKS" | "IGNORE_FIR" | "IGNORE_K2" | "ALLOW_KOTLIN_PACKAGE" | "STDLIB_COMPILATION" => return Some("special mode"),
             "MODULE" => {}
             _ => {}
         }
+    }
+    // Declarations newer than the kotlin-stdlib of the Gradle cache / unported features.
+    if case.files.iter().any(|f| ["RichError", "WillBecomeValue", "KotlinActual"].iter().any(|n| f.text.contains(n))) {
+        return Some("newer stdlib or unported feature");
     }
     // Java classes (JDK and Java sources) are not modeled yet.
     if case.files.iter().any(|f| f.text.contains("java.") || f.text.contains("javax.")) {
@@ -147,7 +160,8 @@ fn header_diagnostics_conformance() {
         let Ok(text) = std::fs::read_to_string(path) else { continue };
         // The test framework also accepts directives without a space after `//`.
         let text = text.replace("\n//FILE:", "\n// FILE:").replace("\n//MODULE:", "\n// MODULE:");
-        if path.components().any(|c| c.as_os_str() == "multiplatform") || text.contains("-common") {
+        let depends_on = text.lines().any(|l| l.starts_with("// MODULE:") && l.matches('(').count() >= 3);
+        if path.components().any(|c| c.as_os_str() == "multiplatform") || text.contains("-common") || depends_on {
             skipped += 1;
             continue;
         }

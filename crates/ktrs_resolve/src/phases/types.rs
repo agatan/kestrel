@@ -159,9 +159,11 @@ impl Walker<'_> {
                 }
                 self.annotations(&annotations);
             }
-            DeclKind::AnonymousInitializer { .. }
-            | DeclKind::Field { .. }
-            | DeclKind::DanglingModifierList { .. }
+            DeclKind::AnonymousInitializer { .. } | DeclKind::DanglingModifierList { .. } => {
+                let annotations = decl.annotations.clone();
+                self.annotations(&annotations);
+            }
+            DeclKind::Field { .. }
             | DeclKind::AnonymousObject(_)
             | DeclKind::BackingField { .. }
             | DeclKind::PropertyAccessor(_)
