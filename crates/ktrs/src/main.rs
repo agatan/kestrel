@@ -13,6 +13,7 @@ fn usage() -> ExitCode {
     eprintln!(
         "usage:
   ktrs parse <paths...>                       parse all .kt/.kts files, report syntax errors and timing
+  ktrs check --model model.json               analyze a Gradle project exported by gradle/ktrs-model.init.gradle
   ktrs lint [--config detekt.yml] [--build-upon-default-config[=true|false]] [--base dir]
             [--format text|checkstyle] <paths...>
       --build-upon-default-config  layer --config over detekt's default config (default: true,
@@ -188,6 +189,44 @@ fn cmd_lint(args: &[String]) -> ExitCode {
     }
 }
 
+fn cmd_check(args: &[String]) -> ExitCode {
+    let mut model = None;
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--model" => model = it.next().cloned(),
+            _ => return usage(),
+        }
+    }
+    let Some(model) = model else { return usage() };
+    let t0 = Instant::now();
+    let project = match ktrs_project::GradleModel::load(Path::new(&model)) {
+        Ok(m) => ktrs_project::Project::from_model(m),
+        Err(e) => {
+            eprintln!("error: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let analysis = match ktrs_resolve::driver::Analysis::load(project) {
+        Ok(a) => a,
+        Err(e) => {
+            eprintln!("error: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let classes: usize = analysis.sessions.iter().map(|s| s.sources.class_count()).sum();
+    eprintln!(
+        "{} sessions, {} files, {} source classes; parse+hir {:?}, index {:?}, total {:?}",
+        analysis.sessions.len(),
+        analysis.files.len(),
+        classes,
+        analysis.timings.parse_and_build,
+        analysis.timings.index,
+        t0.elapsed()
+    );
+    ExitCode::SUCCESS
+}
+
 fn main() -> ExitCode {
     // The parser and resolver are recursive ports of the Kotlin compiler; deeply nested
     // real-world code needs far more than the default 2 MiB thread stack.
@@ -196,6 +235,7 @@ fn main() -> ExitCode {
     match args.first().map(|s| s.as_str()) {
         Some("parse") => cmd_parse(&args[1..]),
         Some("lint") => cmd_lint(&args[1..]),
+        Some("check") => cmd_check(&args[1..]),
         _ => usage(),
     }
 }

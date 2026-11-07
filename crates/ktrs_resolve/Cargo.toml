@@ -10,3 +10,7 @@ ktrs_jvm = { path = "../ktrs_jvm" }
 ktrs_project = { path = "../ktrs_project" }
 smallvec = { version = "1", features = ["union", "const_generics"] }
 rustc-hash = "2"
+indexmap = "2"
+ktrs_syntax = { path = "../ktrs_syntax" }
+ktrs_hir_builder = { path = "../ktrs_hir_builder" }
+rayon = "1"

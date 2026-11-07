@@ -15,3 +15,5 @@ ktrs_lint = { path = "../ktrs_lint" }
 rayon = "1"
 ignore = "0.4"
 mimalloc = { version = "0.1", default-features = false }
+ktrs_resolve = { path = "../ktrs_resolve" }
+ktrs_project = { path = "../ktrs_project" }
