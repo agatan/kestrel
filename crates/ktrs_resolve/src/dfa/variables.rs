@@ -15,43 +15,8 @@ use ktrs_sema::types::{TypeId, TypeKind};
 use super::flow::Flow;
 use super::host::{DfaHost, DfaSymbol, ExprRef, ExprShape, VariableDeclInfo};
 
-/// `SmartcastStability`.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum SmartcastStability {
-    StableValue,
-    ExpectProperty,
-    PropertyWithGetter,
-    AlienPublicProperty,
-    CapturedVariable,
-    MutableProperty,
-    DelegatedProperty,
-}
-
-impl SmartcastStability {
-    /// `str`.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            SmartcastStability::StableValue => "stable val",
-            SmartcastStability::ExpectProperty => "expect property",
-            SmartcastStability::PropertyWithGetter => "custom getter",
-            SmartcastStability::AlienPublicProperty => "alien public",
-            SmartcastStability::CapturedVariable => "captured var",
-            SmartcastStability::MutableProperty => "member",
-            SmartcastStability::DelegatedProperty => "delegate",
-        }
-    }
-    /// `description`.
-    pub fn description(self) -> &'static str {
-        match self {
-            SmartcastStability::PropertyWithGetter => "property that has an open or custom getter",
-            SmartcastStability::AlienPublicProperty => "public API property declared in different module",
-            SmartcastStability::CapturedVariable => "local variable that is mutated in a capturing closure",
-            SmartcastStability::MutableProperty => "mutable property that could be mutated concurrently",
-            SmartcastStability::DelegatedProperty => "delegated property",
-            s => s.as_str(),
-        }
-    }
-}
+/// `SmartcastStability` (defined with the resolved tree, which stores it in smart casts).
+pub use ktrs_sema::hir::SmartcastStability;
 
 struct RealVariableData {
     symbol: DfaSymbol,

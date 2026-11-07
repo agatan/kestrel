@@ -6,7 +6,7 @@ use ktrs_sema::hir::{ExprKind, Src};
 
 fn resolve(src: &str) -> ktrs_resolve::harness::ResolvedProject {
     let cp: Vec<_> = stdlib_jar().into_iter().collect();
-    let m = MemoryModule { name: "m".into(), files: vec![("a.kt".into(), src.into())], dependencies: vec![], friends: vec![], language: LanguageVersionSettings::default() };
+    let m = MemoryModule { name: "m".into(), files: vec![("a.kt".into(), src.into())], dependencies: vec![], friends: vec![], language: LanguageVersionSettings { language_version: ktrs_sema::typesystem::LanguageVersion { major: 2, minor: 3 }, ..Default::default() } };
     build(&[m], &cp).resolve_all()
 }
 
@@ -40,4 +40,55 @@ fn implicit_types_and_recursion() {
     let p = resolve("val a = b\nval b = 1\nfun g() = h()\nfun h(): String = \"\"\nfun r() = r()\n");
     let names: Vec<_> = p.diagnostics.iter().map(|(d, _)| d.factory).collect();
     let _ = names;
+}
+
+#[test]
+fn calls_and_members() {
+    let p = resolve(
+        "class A(val x: Int) { fun f(y: String): String = y + x }\n\
+         fun g(a: A): Int { val s = a.f(\"q\"); val l = listOf(1, 2).map { it + 1 }; return s.length + l.size + a.x }\n",
+    );
+    assert!(p.diagnostics.is_empty(), "{:?}", p.diagnostics.iter().map(|(d, r)| (d.factory, &d.args, r)).collect::<Vec<_>>());
+    assert_eq!(types_of(&p, "a.f(\"q\")"), vec!["kotlin.String"]);
+    assert_eq!(types_of(&p, "listOf(1, 2).map { it + 1 }"), vec!["kotlin.collections.List<kotlin.Int>"]);
+}
+
+#[test]
+fn unresolved_reference_is_reported() {
+    let p = resolve("fun g() { val s = undefinedThing; s.foo() }\n");
+    let names: Vec<_> = p.diagnostics.iter().map(|(d, _)| d.factory).collect();
+    assert!(names.contains(&"UNRESOLVED_REFERENCE"), "{names:?}");
+}
+
+#[test]
+fn debug_lambda() {
+    let p = resolve("fun g() { val l = listOf(1, 2).map { it + 1 } }\n");
+    for t in ["it", "it + 1", "{ it + 1 }", "1"] {
+        eprintln!("{t}: {:?}", types_of(&p, t));
+    }
+}
+
+#[test]
+fn debug_unresolved() {
+    let p = resolve("fun g() { val s = undefinedThing }\n");
+    for b in p.phase.file_results(ktrs_sema::hir::FileId(0)) {
+        eprintln!("CONE {:?}", b.cone_diagnostics);
+        for e in &b.arena.exprs {
+            eprintln!("EXPR {:?} {:?}", e.kind, e.ty);
+        }
+    }
+}
+
+#[test]
+fn debug_local() {
+    let p = resolve("class A { fun f(y: String): String = y }\nfun g(a: A): Int { val s = a.f(\"q\"); return s.length }\n");
+    for t in ["s", "a.f(\"q\")", "a", "s.length"] {
+        eprintln!("{t}: {:?}", types_of(&p, t));
+    }
+    eprintln!("{:?}", p.diagnostics.iter().map(|(d, r)| (d.factory, &d.args, r)).collect::<Vec<_>>());
+    for b in p.phase.file_results(ktrs_sema::hir::FileId(0)) {
+        for (i, e) in b.arena.exprs.iter().enumerate() {
+            eprintln!("EXPR {i} {:?} {:?} {:?}", e.kind, e.ty, e.source);
+        }
+    }
 }

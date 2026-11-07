@@ -349,9 +349,43 @@ fn cmd_lint(args: &[String], extra: &[ExtraRules]) -> ExitCode {
     exit_code(&issues)
 }
 
+/// The JDK runtime image (`$JAVA_HOME/lib/modules`), the platform classpath of kotlinc.
+fn jdk_image() -> Option<std::path::PathBuf> {
+    let home = std::env::var_os("JAVA_HOME").map(std::path::PathBuf::from).or_else(|| {
+        let out = std::process::Command::new("/usr/libexec/java_home").output().ok()?;
+        out.status.success().then(|| std::path::PathBuf::from(String::from_utf8_lossy(&out.stdout).trim()))
+    })?;
+    let modules = home.join("lib/modules");
+    modules.exists().then_some(modules)
+}
+
+/// The severity of a diagnostic in a session (`-Xwarning-level=NAME:level`, `-Werror`,
+/// `-nowarn`); `None` when it is not reported.
+fn effective_severity(settings: &ktrs_project::LanguageSettings, factory: &str, severity: ktrs_resolve::diagnostics::Severity) -> Option<ktrs_resolve::diagnostics::Severity> {
+    use ktrs_resolve::diagnostics::Severity;
+    if severity == Severity::Error {
+        return Some(Severity::Error);
+    }
+    let s = match settings.warning_levels.get(factory) {
+        Some(ktrs_project::WarningLevel::Error) => Severity::Error,
+        Some(ktrs_project::WarningLevel::Disabled) => return None,
+        Some(ktrs_project::WarningLevel::Warning) | None => {
+            if settings.all_warnings_as_errors {
+                Severity::Error
+            } else {
+                Severity::Warning
+            }
+        }
+    };
+    if s == Severity::Warning && settings.suppress_warnings {
+        return None;
+    }
+    Some(s)
+}
+
 fn cmd_check(args: &[String]) -> ExitCode {
     let mut model = None;
-    let mut show_diagnostics = 0usize;
+    let mut show_diagnostics = usize::MAX;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -373,68 +407,138 @@ fn cmd_check(args: &[String]) -> ExitCode {
         }
     };
     for f in &project.failed {
-        eprintln!("warning: {}:{} was not exported by Gradle and will not be analyzed: {}", f.project, f.task, f.error);
+        eprintln!("warning: {}:{} was not exported by Gradle (no classpath) and is skipped: {}", f.project, f.task, f.error);
     }
-    let analysis = match ktrs_resolve::driver::Analysis::load(project) {
+    let mut analysis = match ktrs_resolve::driver::Analysis::load(project) {
         Ok(a) => a,
         Err(e) => {
             eprintln!("error: {e}");
             return ExitCode::from(2);
         }
     };
+    match jdk_image() {
+        Some(jdk) => {
+            for s in &mut analysis.sessions {
+                s.session.binary_classpath.push(jdk.clone());
+            }
+        }
+        None => eprintln!("warning: no JDK found (JAVA_HOME): JDK classes are not on the classpath"),
+    }
     let classes: usize = analysis.sessions.iter().map(|s| s.sources.class_count()).sum();
     eprintln!(
-        "{} sessions, {} files, {} source classes; parse+hir {:?}, index {:?}, total {:?}",
+        "{} sessions, {} files, {} source classes; parse+hir {:?}, index {:?}",
         analysis.sessions.len(),
         analysis.files.len(),
         classes,
         analysis.timings.parse_and_build,
         analysis.timings.index,
-        t0.elapsed()
     );
     let t1 = Instant::now();
-    let resolver = match ktrs_resolve::session::resolver_with_binary_classpaths(&analysis) {
-        Ok(r) => r,
+    let resolver: &'static ktrs_resolve::session::Resolver = match ktrs_resolve::session::resolver_with_binary_classpaths(&analysis) {
+        Ok(r) => Box::leak(Box::new(r)),
         Err(e) => {
             eprintln!("error: {e}");
             return ExitCode::from(2);
         }
     };
     let t2 = Instant::now();
-    let h = ktrs_resolve::phases::run_header_phases(&resolver);
-    let diagnostics = resolver.sink.take_sorted();
-    let mut reported = Vec::new();
-    for d in &diagnostics {
-        let f = &analysis.files[d.file.idx()];
-        if let Some(range) = d.range(&f.tree) {
-            reported.push((d, range));
-        }
-    }
+    let (h, b, phase) = ktrs_resolve::body::pipeline::with_big_stacks(|| {
+        let h = ktrs_resolve::phases::run_header_phases(resolver);
+        let phase = ktrs_resolve::body::pipeline::create_phase(resolver);
+        let b = ktrs_resolve::body::pipeline::run(phase, true);
+        (h, b, phase)
+    });
+    let t3 = Instant::now();
+    let mut diagnostics = resolver.sink.take_sorted();
+    let files: Vec<_> = analysis.files.iter().map(|f| f.id).collect();
+    diagnostics.extend(ktrs_resolve::body::pipeline::collect_diagnostics(phase, &files));
+    let t4 = Instant::now();
     eprintln!(
-        "header phases: sessions {:?}, imports {:?}, supertypes {:?}, sealed {:?}, types {:?}, import checks {:?}, total {:?}",
+        "phases: sessions {:?}, imports {:?}, supertypes {:?}, sealed {:?}, types {:?}, import checks {:?}, status {:?}, implicit types {:?}, body {:?}, diagnostics {:?}; total {:?}",
         t2 - t1,
         h.imports,
         h.supertypes,
         h.sealed,
         h.types,
         h.import_checks,
-        t2.elapsed()
+        b.status,
+        b.implicit_types,
+        b.body_resolve,
+        t4 - t3,
+        t0.elapsed()
     );
-    let mut counts: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
-    for (d, _) in &reported {
-        *counts.entry(d.factory).or_default() += 1;
+    // Sessions whose classpath lacks the output of a compilation that was not exported (its
+    // sources are not analyzed and its classes were never built) cannot resolve cleanly.
+    let n = analysis.sessions.len();
+    let mut incomplete: Vec<bool> = analysis
+        .sessions
+        .iter()
+        .map(|s| {
+            s.session.binary_classpath.iter().any(|p| {
+                let text = p.to_string_lossy();
+                !p.exists() && (text.contains("/build/classes/kotlin/") || text.contains("/build/libs/"))
+            })
+        })
+        .collect();
+    loop {
+        let mut changed = false;
+        for i in 0..n {
+            if !incomplete[i] && analysis.sessions[i].session.source_dependencies.iter().any(|d| incomplete[d.0 as usize]) {
+                incomplete[i] = true;
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
     }
-    eprintln!("{} header diagnostics", reported.len());
+    let skipped_sessions = incomplete.iter().filter(|x| **x).count();
+    if skipped_sessions > 0 {
+        eprintln!("warning: {skipped_sessions} sessions depend on compilations that were not exported; their diagnostics are not reported");
+    }
+    let mut reported = Vec::new();
+    let mut skipped_diagnostics = 0usize;
+    for d in &diagnostics {
+        let f = &analysis.files[d.file.idx()];
+        if incomplete[f.session.0 as usize] {
+            skipped_diagnostics += 1;
+            continue;
+        }
+        let settings = &analysis.sessions[f.session.0 as usize].session.settings;
+        let Some(severity) = effective_severity(settings, d.factory, d.severity) else { continue };
+        if let Some(range) = d.range(&f.tree) {
+            reported.push((d, severity, range));
+        }
+    }
+    reported.sort_by(|a, b| (analysis.files[a.0.file.idx()].path.as_path(), a.2).cmp(&(analysis.files[b.0.file.idx()].path.as_path(), b.2)));
+    let mut errors = 0usize;
+    let mut counts: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
+    for (i, (d, severity, (start, _))) in reported.iter().enumerate() {
+        *counts.entry(d.factory).or_default() += 1;
+        if *severity == ktrs_resolve::diagnostics::Severity::Error {
+            errors += 1;
+        }
+        if i >= show_diagnostics {
+            continue;
+        }
+        let f = &analysis.files[d.file.idx()];
+        let text = f.tree.text();
+        let before = &text[..*start as usize];
+        let line = before.matches('\n').count() + 1;
+        let col = before.len() - before.rfind('\n').map(|p| p + 1).unwrap_or(0) + 1;
+        let prefix = if *severity == ktrs_resolve::diagnostics::Severity::Error { "e" } else { "w" };
+        let args = if d.args.is_empty() { String::new() } else { format!(": {}", d.args.join(", ")) };
+        println!("{prefix}: file://{}:{line}:{col} {}{args}", f.path.display(), d.factory);
+    }
+    eprintln!("{} diagnostics ({} errors); {} diagnostics in incomplete sessions not reported", reported.len(), errors, skipped_diagnostics);
     for (f, n) in &counts {
         eprintln!("  {f}: {n}");
     }
-    for (d, (start, end)) in reported.iter().take(show_diagnostics) {
-        let f = &analysis.files[d.file.idx()];
-        let text = f.tree.text();
-        let line = text[..*start as usize].matches('\n').count() + 1;
-        eprintln!("{}:{line}: {} {:?} `{}`", f.path.display(), d.factory, d.args, &text[*start as usize..*end as usize]);
+    if errors > 0 {
+        ExitCode::from(1)
+    } else {
+        ExitCode::SUCCESS
     }
-    ExitCode::SUCCESS
 }
 
 /// A function returning additional rule providers (custom rule sets).

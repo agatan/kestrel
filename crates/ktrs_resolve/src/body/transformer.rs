@@ -69,6 +69,18 @@ pub struct BodyResolver {
     /// Resolved qualifiers with `markNotUsedAsExpression`.
     pub qualifiers_not_used_as_expression: rustc_hash::FxHashSet<ExprId>,
     saved_arenas: Vec<ArenaState>,
+    /// Expression identities for data flow analysis.
+    pub expr_refs: super::dfa_host::ExprRefs,
+    /// Call resolution state (candidates, qualifiers, containing declarations).
+    pub calls: super::calls_bridge::CallState,
+    /// Additional diagnostics of call errors that map to several FIR diagnostics.
+    pub extra_diagnostics: Vec<ConeDiagnosticId>,
+    /// The implicit value of materialized implicit receivers.
+    pub implicit_values_of: rustc_hash::FxHashMap<ExprId, crate::tower_data::ImplicitValueRef>,
+    /// Trailing lambda arguments (`isTrailingLambda`).
+    pub trailing_lambdas: rustc_hash::FxHashSet<ExprId>,
+    /// `FirDataFlowAnalyzer` + `DataFlowAnalyzerContext` of the file.
+    pub dfa: crate::dfa::analyzer::DataFlowAnalyzer,
     pub context: BodyResolveContext,
     /// `implicitTypeOnly`: IMPLICIT_TYPES_BODY_RESOLVE mode.
     pub implicit_type_only: bool,
@@ -102,6 +114,12 @@ impl BodyResolver {
             unit_coerced_blocks: Default::default(),
             qualifiers_not_used_as_expression: Default::default(),
             saved_arenas: Vec::new(),
+            expr_refs: Default::default(),
+            calls: Default::default(),
+            extra_diagnostics: Vec::new(),
+            implicit_values_of: Default::default(),
+            trailing_lambdas: Default::default(),
+            dfa: Default::default(),
             context: BodyResolveContext::new(),
             implicit_type_only,
             containing_safe_call_expression: None,
@@ -150,6 +168,28 @@ impl BodyResolver {
         self.qualifiers_not_used_as_expression = saved.qualifiers_not_used_as_expression;
         self.body_id = saved.body;
         self.phase.publish(self.file.id, resolved).clone()
+    }
+
+    /// The arena of `body` when it is being resolved further out on the stack.
+    pub fn saved_arena(&self, body: Option<BodyId>) -> Option<&Body> {
+        let mut cur = self.body_id;
+        for s in self.saved_arenas.iter().rev() {
+            // `s` holds the arena that was current before `cur` was entered.
+            let _ = cur;
+            if s.body == body {
+                return Some(&s.arena);
+            }
+            cur = s.body;
+        }
+        None
+    }
+
+    /// Runs `f` with the data flow analyzer and this transformer as its host.
+    pub fn with_dfa<R>(&mut self, f: impl FnOnce(&mut crate::dfa::analyzer::DataFlowAnalyzer, &mut Self) -> R) -> R {
+        let mut dfa = std::mem::take(&mut self.dfa);
+        let r = f(&mut dfa, self);
+        self.dfa = dfa;
+        r
     }
 
     #[inline]

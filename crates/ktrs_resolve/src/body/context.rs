@@ -459,7 +459,18 @@ impl BodyResolver {
     /// `withContainer(declaration) { f }`.
     pub fn with_container<R>(&mut self, container: Container, f: impl FnOnce(&mut Self) -> R) -> R {
         self.context.containers.push(container);
+        let declaration = match container {
+            Container::Class { symbol, .. } => Some(crate::calls::ContainingDeclaration::Class(symbol)),
+            Container::Callable { symbol, .. } => Some(crate::calls::ContainingDeclaration::Callable(symbol)),
+            _ => None,
+        };
+        if let Some(d) = declaration {
+            self.calls.containing_declarations.push(d);
+        }
         let r = f(self);
+        if declaration.is_some() {
+            self.calls.containing_declarations.pop();
+        }
         self.context.containers.pop();
         r
     }

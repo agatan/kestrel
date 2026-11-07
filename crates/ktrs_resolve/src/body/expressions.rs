@@ -563,6 +563,9 @@ impl BodyResolver {
         let Some(args) = self.raw_arguments_of(id) else { return };
         let mut out = Vec::with_capacity(args.len());
         for a in args {
+            if a.kind == ArgumentKind::TrailingLambda {
+                self.trailing_lambdas.insert(a.expr);
+            }
             let e = self.transform_expr(a.expr, mode.clone());
             out.push(Argument { expr: e, ..a });
         }

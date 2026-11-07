@@ -57,6 +57,7 @@ pub mod cone;
 pub mod context;
 pub mod control_flow;
 pub mod declarations;
+pub mod dfa_host;
 pub mod errors;
 pub mod exhaustiveness;
 pub mod expressions;
@@ -129,6 +130,7 @@ pub struct BodyPhase {
     files: Vec<Option<FileBodies>>,
     /// `FirClass.staticScope` per use-site session.
     pub(crate) static_scopes: ShardedMap<(SessionId, ClassSymbol), Option<NamesAwareRef>>,
+    call_sessions: Vec<OnceLock<&'static crate::calls::CallResolutionSession>>,
 }
 
 impl BodyPhase {
@@ -140,7 +142,19 @@ impl BodyPhase {
                 files[f.id.idx()] = Some(FileBodies { bodies: f.bodies.iter().map(|_| OnceLock::new()).collect() });
             }
         }
-        BodyPhase { r, scope_sessions, files, static_scopes: ShardedMap::new() }
+        let call_sessions = r.sessions.iter().map(|_| OnceLock::new()).collect();
+        BodyPhase { r, scope_sessions, files, static_scopes: ShardedMap::new(), call_sessions }
+    }
+
+    /// The call resolution session (inference components) of a use-site session.
+    pub fn call_session(&self, session: SessionId) -> &'static crate::calls::CallResolutionSession {
+        let cell = &self.call_sessions[session.0 as usize];
+        if let Some(s) = cell.get() {
+            return s;
+        }
+        let created = crate::calls::CallResolutionSession::new(self.r, self.scope_session(session));
+        let _ = cell.set(created);
+        cell.get().expect("set")
     }
 
     pub fn scope_session(&self, session: SessionId) -> &'static ScopeSession {

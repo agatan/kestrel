@@ -113,7 +113,9 @@ pub fn body_diagnostics(file: FileId, b: &ResolvedBody, out: &mut Vec<Diagnostic
             _ => None,
         };
         match callee {
-            Some(Reference::ConeError { diagnostic, source, .. }) | Some(Reference::ResolvedError { diagnostic, source, .. }) => {
+            Some(Reference::ConeError { diagnostic, source, .. })
+            | Some(Reference::ResolvedError { diagnostic, source, .. })
+            | Some(Reference::WithCandidate { error: Some(diagnostic), source, .. }) => {
                 let s = if source.node.is_none() { expr.source } else { *source };
                 report(out, s, *diagnostic);
             }

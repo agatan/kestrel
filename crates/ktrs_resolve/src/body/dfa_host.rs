@@ -1,0 +1,428 @@
+//! [`DfaHost`] over the resolved tree: the FIR facts `FirDataFlowAnalyzer` reads from elements
+//! (`resolvedType`, `calleeReference.symbol`, `dispatchReceiver`, `symbol.fir.isVar`, ...),
+//! answered from the arenas being resolved, and expression identities (`ExprRef`, stable for
+//! the lifetime of the file's `DataFlowAnalyzerContext`).
+//!
+//! Not modeled yet (answers are conservative: no smart cast is derived from them): contracts
+//! of callees (`call_contract_info`), `equals` override contracts, equality bound types,
+//! sealed/enum siblings and explicit backing fields.
+
+use std::cell::RefCell;
+
+use rustc_hash::FxHashMap;
+
+use ktrs_sema::hir::{BodyId, DeclKind, Expr, ExprId, ExprKind, HirFile, LiteralValue, Modality, Modifiers, Reference, ResolvedSymbol, Stmt, ThisOwner, Visibility};
+use ktrs_sema::name::ClassId;
+use ktrs_sema::symbols::{status_flags as sf, CallableKind, CallableSymbol, ClassLikeKind, Origin};
+use ktrs_sema::typesystem::{LanguageVersion, TypeContext};
+use ktrs_sema::types::TypeId;
+
+use crate::dfa::cfg::builder::LambdaLastStatement;
+use crate::dfa::contracts::EventOccurrencesRange;
+use crate::dfa::host::*;
+use crate::tower_data::ImplicitBoundSymbol;
+
+use super::transformer::BodyResolver;
+use super::LocalSymbol;
+
+/// `ExprRef` ↔ (arena, expression).
+#[derive(Default)]
+pub struct ExprRefTable {
+    refs: Vec<(Option<BodyId>, ExprId)>,
+    index: FxHashMap<(Option<BodyId>, ExprId), ExprRef>,
+}
+
+impl ExprRefTable {
+    fn get(&mut self, body: Option<BodyId>, e: ExprId) -> ExprRef {
+        if let Some(r) = self.index.get(&(body, e)) {
+            return *r;
+        }
+        let r = ExprRef(self.refs.len() as u32);
+        self.refs.push((body, e));
+        self.index.insert((body, e), r);
+        r
+    }
+}
+
+pub type ExprRefs = RefCell<ExprRefTable>;
+
+impl BodyResolver {
+    /// The identity of an expression of the current arena.
+    pub fn xref(&self, e: ExprId) -> ExprRef {
+        self.expr_refs.borrow_mut().get(self.body_id, e)
+    }
+
+    /// The (arena, expression) of an `ExprRef`.
+    pub fn deref_xref(&self, r: ExprRef) -> (Option<BodyId>, ExprId) {
+        self.expr_refs.borrow().refs[r.0 as usize]
+    }
+
+    /// The expression of an `ExprRef` (current arena, an arena being resolved further out, or a
+    /// published body).
+    fn expr_of(&self, r: ExprRef) -> Option<&Expr> {
+        let (body, e) = self.deref_xref(r);
+        if body == self.body_id {
+            return self.arena.exprs.get(e.idx());
+        }
+        if let Some(a) = self.saved_arena(body) {
+            return a.exprs.get(e.idx());
+        }
+        let b = self.phase.resolved(self.file.id, body?)?;
+        b.arena.exprs.get(e.idx())
+    }
+
+    fn xref_in(&self, body: Option<BodyId>, e: ExprId) -> ExprRef {
+        self.expr_refs.borrow_mut().get(body, e)
+    }
+
+    /// The `DeclKey` of a declaration of the current arena.
+    pub fn dkey(&self, d: ktrs_sema::hir::DeclId) -> DeclKey {
+        DeclKey { body: self.body_id, decl: d }
+    }
+
+    fn version_at_least(&self, major: u8, minor: u8) -> bool {
+        self.r.language(self.session).language_version >= LanguageVersion { major, minor }
+    }
+
+    fn dfa_symbol(s: ResolvedSymbol) -> Option<DfaSymbol> {
+        match s {
+            ResolvedSymbol::Callable(c) => Some(DfaSymbol::Callable(c)),
+            ResolvedSymbol::Class(c) => Some(DfaSymbol::Class(c)),
+            ResolvedSymbol::TypeParameter(_) => None,
+        }
+    }
+
+    fn callee_info(s: ResolvedSymbol) -> Option<Callee> {
+        let symbol = Self::dfa_symbol(s)?;
+        let (is_variable, is_singleton, is_context_parameter) = match s {
+            ResolvedSymbol::Callable(c) => (
+                matches!(c.kind(), CallableKind::Property | CallableKind::LocalVariable | CallableKind::ValueParameter | CallableKind::Field | CallableKind::EnumEntry),
+                c.kind() == CallableKind::EnumEntry,
+                false,
+            ),
+            ResolvedSymbol::Class(c) => (false, matches!(c.data().like, ClassLikeKind::Class(ktrs_sema::hir::ClassKind::Object)), false),
+            ResolvedSymbol::TypeParameter(_) => (false, false, false),
+        };
+        Some(Callee { symbol, is_variable, is_context_parameter, is_singleton })
+    }
+}
+
+impl DfaHost for BodyResolver {
+    fn type_context(&self) -> TypeContext<'_> {
+        self.ctx
+    }
+
+    fn features(&self) -> DfaFeatures {
+        DfaFeatures {
+            unstable_smartcast_on_delegated_properties: self.version_at_least(2, 3),
+            allow_smart_casts_on_value_class_underlying_properties: false,
+            prohibit_not_null_smart_casts_based_on_flexible_components_in_equalities: self.version_at_least(2, 5),
+            prohibit_illegal_not_null_smart_casts_in_equalities: self.version_at_least(2, 5),
+            strict_equals: false,
+            dfa_boolean_variables: self.version_at_least(2, 0),
+            infer_more_implications_from_boolean_expressions: self.version_at_least(2, 1),
+        }
+    }
+
+    fn hir_file(&self) -> &HirFile {
+        self.file
+    }
+
+    fn shape(&self, r: ExprRef) -> ExprShape {
+        let (body, _) = self.deref_xref(r);
+        let Some(e) = self.expr_of(r) else { return ExprShape::Other };
+        let x = |id: ExprId| self.xref_in(body, id);
+        match &e.kind {
+            ExprKind::SmartCast { original, .. } => ExprShape::SmartCast { original: x(*original) },
+            ExprKind::SafeCall { receiver, selector, kind, .. } => ExprShape::SafeCall { receiver: x(*receiver), selector: Some(x(*selector)), kind: *kind },
+            ExprKind::CheckedSafeCallSubject { original_receiver } => ExprShape::CheckedSafeCallSubject { original_receiver: x(*original_receiver) },
+            ExprKind::CheckNotNull { argument } => ExprShape::CheckNotNull { argument: x(*argument) },
+            ExprKind::DesugaredAssignmentValueReference { expression } => ExprShape::DesugaredAssignmentValueReference { expression: x(*expression) },
+            ExprKind::ResolvedQualifier(q) => {
+                let class = q.symbol.map(|s| match s.data().like {
+                    ClassLikeKind::TypeAlias => self.fully_expanded_type(crate::member_scopes::default_type(s)).class_id().and_then(|c| self.r.class_like(self.session, c)).unwrap_or(s),
+                    _ => s,
+                });
+                let singleton_object = q.accessed_object.filter(|o| matches!(o.data().like, ClassLikeKind::Class(ktrs_sema::hir::ClassKind::Object))).map(DfaSymbol::Class);
+                ExprShape::ResolvedQualifier { class, singleton_object }
+            }
+            ExprKind::CallableReference { .. } => ExprShape::CallableReference,
+            ExprKind::Literal { value, .. } => ExprShape::Literal(match value {
+                LiteralValue::Null => LiteralConst::Null,
+                LiteralValue::Bool(b) => LiteralConst::Bool(*b),
+                _ => LiteralConst::Other,
+            }),
+            ExprKind::AnonymousFunction(d) => ExprShape::AnonymousFunction(DeclKey { body, decl: *d }),
+            ExprKind::WhenSubject { variable } => {
+                let subject = variable.and_then(|v| {
+                    let arena = if body == self.body_id { Some(&self.arena) } else { self.saved_arena(body) };
+                    match &arena?.decls.get(v.idx())?.kind {
+                        DeclKind::Property(p) => p.initializer.map(|i| x(i.root)),
+                        _ => None,
+                    }
+                });
+                ExprShape::WhenSubject { subject }
+            }
+            ExprKind::QualifiedAccess { callee: Reference::BoundThis { bound, .. }, .. } => ExprShape::ThisReceiver {
+                bound: bound.map(|b| match b {
+                    ThisOwner::Class(c) => DfaSymbol::Class(c),
+                    ThisOwner::ExtensionReceiver(c) => DfaSymbol::ExtensionReceiver(c),
+                    ThisOwner::ContextReceiver(c, _) => DfaSymbol::Callable(c),
+                }),
+            },
+            ExprKind::QualifiedAccess { callee, resolved, .. } | ExprKind::Call { callee, resolved, .. } | ExprKind::ComponentCall { callee, resolved, .. } => {
+                let callee = match callee {
+                    Reference::ResolvedNamed { symbol, .. } => Self::callee_info(*symbol),
+                    _ => None,
+                };
+                ExprShape::Resolvable {
+                    callee,
+                    dispatch_receiver: resolved.as_ref().and_then(|a| a.dispatch_receiver).map(x),
+                    extension_receiver: resolved.as_ref().and_then(|a| a.extension_receiver).map(x),
+                    is_property_access: matches!(e.kind, ExprKind::QualifiedAccess { .. }),
+                }
+            }
+            _ => ExprShape::Other,
+        }
+    }
+
+    fn resolved_type(&self, r: ExprRef) -> Option<TypeId> {
+        self.expr_of(r).and_then(|e| e.ty)
+    }
+
+    fn variable_decl_info(&self, symbol: DfaSymbol) -> VariableDeclInfo {
+        let c = match symbol {
+            DfaSymbol::Class(_) => return VariableDeclInfo::NotAVariable,
+            DfaSymbol::ExtensionReceiver(_) => return VariableDeclInfo::ValueParameter,
+            DfaSymbol::Callable(c) => c,
+        };
+        let status = c.data().status.get().copied();
+        let is_var = self.is_var(c);
+        match c.kind() {
+            CallableKind::Function | CallableKind::Constructor | CallableKind::AnonymousFunction | CallableKind::PropertyAccessor => VariableDeclInfo::NotAVariable,
+            CallableKind::EnumEntry => VariableDeclInfo::EnumEntry,
+            CallableKind::ValueParameter => VariableDeclInfo::ValueParameter,
+            CallableKind::Field => VariableDeclInfo::Field { is_val: !is_var },
+            CallableKind::LocalVariable | CallableKind::Property | CallableKind::SyntheticProperty => {
+                let decl = match c.data().origin {
+                    Origin::Source { file, decl, .. } => Some(self.r.hir_file(file).decl(decl).clone()),
+                    Origin::Local { body, decl, .. } => {
+                        let arena = if Some(body) == self.body_id { Some(&self.arena) } else { self.saved_arena(Some(body)) };
+                        arena.map(|a| a.decls[decl.idx()].clone()).or_else(|| self.phase.resolved(self.file.id, body).map(|b| b.arena.decls[decl.idx()].clone()))
+                    }
+                    _ => None,
+                };
+                let (is_delegated, has_custom_getter, is_implicit_when_subject, is_lateinit) = match &decl {
+                    Some(d) => match &d.kind {
+                        DeclKind::Property(p) => {
+                            let custom = p.getter.is_some_and(|g| {
+                                let gd = match c.data().origin {
+                                    Origin::Source { file, .. } => self.r.hir_file(file).decl(g).clone(),
+                                    _ => match &self.arena.decls.get(g.idx()) {
+                                        Some(d) => (*d).clone(),
+                                        None => return false,
+                                    },
+                                };
+                                matches!(gd.kind, DeclKind::PropertyAccessor(a) if !a.is_default)
+                            });
+                            (p.delegate.is_some(), custom, d.origin == ktrs_sema::hir::DeclOrigin::ImplicitWhenSubject, d.modifiers.has(Modifiers::LATEINIT))
+                        }
+                        _ => (false, false, false, false),
+                    },
+                    None => (false, c.kind() == CallableKind::SyntheticProperty, false, status.is_some_and(|s| s.has(sf::LATEINIT))),
+                };
+                let is_local = matches!(c.data().origin, Origin::Local { .. }) && c.kind() == CallableKind::LocalVariable;
+                let visibility = status.map(|s| s.visibility);
+                let modality = status.map(|s| s.modality);
+                let is_final = modality.is_none_or(|m| m == Modality::Final)
+                    && c.data().dispatch_class.is_none_or(|dc| self.r.class_like(self.session, dc).is_none_or(|k| self.r.modality(k) == Modality::Final || !status.is_some_and(|s| s.has(sf::OVERRIDE)) || modality == Some(Modality::Final)));
+                VariableDeclInfo::Property(PropertyInfo {
+                    is_expect: status.is_some_and(|s| s.has(sf::EXPECT)),
+                    is_delegated,
+                    is_local,
+                    is_var,
+                    is_lateinit,
+                    is_instance_extension: c.data().signature.get().is_some_and(|s| s.receiver.is_some()),
+                    has_custom_getter,
+                    is_private: matches!(visibility, Some(Visibility::Private)),
+                    is_final,
+                    is_effectively_local: matches!(c.data().origin, Origin::Local { .. }),
+                    is_implicit_when_subject,
+                })
+            }
+        }
+    }
+
+    fn is_in_current_or_friend_module(&self, symbol: DfaSymbol) -> bool {
+        let origin = match symbol {
+            DfaSymbol::Callable(c) | DfaSymbol::ExtensionReceiver(c) => c.data().origin,
+            DfaSymbol::Class(c) => c.data().origin,
+        };
+        match origin.session() {
+            Some(s) => s == self.session || self.r.session(self.session).friends.contains(&s),
+            None => false,
+        }
+    }
+
+    fn is_value_class_underlying_property(&self, _symbol: DfaSymbol) -> bool {
+        false
+    }
+
+    fn symbol_type(&self, symbol: CallableSymbol) -> TypeId {
+        super::implicit::return_type(self.phase, symbol)
+    }
+
+    fn local_property_symbol(&self, decl: DeclKey) -> Option<CallableSymbol> {
+        let s = if decl.body == self.body_id {
+            self.local_symbol(decl.decl)
+        } else if decl.body.is_none() {
+            self.decl_ref_symbol(ktrs_sema::hir::DeclRef::File(decl.decl))
+        } else {
+            self.phase.resolved(self.file.id, decl.body?).and_then(|b| b.decl_symbols.get(decl.decl.idx()).copied().flatten())
+        };
+        match s {
+            Some(LocalSymbol::Callable(c)) => Some(c),
+            _ => None,
+        }
+    }
+
+    fn local_property_decl(&self, symbol: CallableSymbol) -> Option<DeclKey> {
+        match symbol.data().origin {
+            Origin::Local { file, body, decl, .. } if file == self.file.id => Some(DeclKey { body: Some(body), decl }),
+            Origin::Source { file, decl, .. } if file == self.file.id => Some(DeclKey { body: None, decl }),
+            _ => None,
+        }
+    }
+
+    fn sealed_siblings(&self, _class: ClassId) -> Vec<DfaSymbol> {
+        Vec::new()
+    }
+
+    fn enum_siblings(&self, _entry: CallableSymbol) -> Vec<DfaSymbol> {
+        Vec::new()
+    }
+
+    fn is_class_visible_for_smartcast(&self, class: ClassId) -> Option<bool> {
+        let c = self.r.class_like(self.session, class)?;
+        matches!(c.data().like, ClassLikeKind::Class(_)).then_some(true)
+    }
+
+    fn call_contract_info(&self, _call: ExprRef) -> Option<CallContractInfo> {
+        None
+    }
+
+    fn equals_is_safe_for_smart_cast(&self, _left_type: TypeId) -> bool {
+        false
+    }
+
+    fn equality_bound_type(&self, _left_type: TypeId) -> Option<TypeId> {
+        None
+    }
+
+    fn explicit_backing_field_type(&self, _access: ExprRef) -> Option<TypeId> {
+        None
+    }
+
+    fn equality_bound_type_of_parameter_access(&self, _access: ExprRef) -> Option<TypeId> {
+        None
+    }
+
+    fn report_smartcast_to_type_variable(&mut self, _e: ExprRef) {}
+
+    fn this_delegation_target(&self, _constructor: DeclKey) -> Option<DeclKey> {
+        None
+    }
+
+    fn anonymous_function_last_statement(&self, f: DeclKey) -> LambdaLastStatement {
+        let arena = if f.body == self.body_id { Some(&self.arena) } else { self.saved_arena(f.body) };
+        let Some(arena) = arena else { return LambdaLastStatement::None };
+        let DeclKind::AnonymousFunction(af) = &arena.decls[f.decl.idx()].kind else { return LambdaLastStatement::None };
+        let Some(body) = af.body else { return LambdaLastStatement::None };
+        let ExprKind::Block { statements } = &arena.expr(body.root).kind else { return LambdaLastStatement::None };
+        match statements.last() {
+            None => LambdaLastStatement::None,
+            Some(Stmt::Expr(e)) => match &arena.expr(*e).kind {
+                ExprKind::Return { target: ktrs_sema::hir::ReturnTarget::AnonymousFunction(ktrs_sema::hir::DeclRef::Local(t)), .. } if *t == f.decl && arena.expr(*e).source.is_real() => {
+                    LambdaLastStatement::ExplicitReturnToSelf
+                }
+                _ => LambdaLastStatement::Expression(self.xref_in(f.body, *e)),
+            },
+            Some(Stmt::Decl(_)) => LambdaLastStatement::NonExpression,
+        }
+    }
+
+    fn return_result(&self, ret: ExprRef) -> Option<ExprRef> {
+        let (body, _) = self.deref_xref(ret);
+        match &self.expr_of(ret)?.kind {
+            ExprKind::Return { result, .. } => Some(self.xref_in(body, *result)),
+            _ => None,
+        }
+    }
+
+    fn invocation_kind(&self, f: DeclKey) -> Option<EventOccurrencesRange> {
+        let arena = if f.body == self.body_id { &self.arena } else { self.saved_arena(f.body)? };
+        let DeclKind::AnonymousFunction(af) = &arena.decls[f.decl.idx()].kind else { return None };
+        af.resolved.as_ref()?.invocation_kind.map(|k| match k {
+            ktrs_sema::hir::InvocationKind::AtMostOnce => EventOccurrencesRange::AtMostOnce,
+            ktrs_sema::hir::InvocationKind::ExactlyOnce => EventOccurrencesRange::ExactlyOnce,
+            ktrs_sema::hir::InvocationKind::AtLeastOnce => EventOccurrencesRange::AtLeastOnce,
+            ktrs_sema::hir::InvocationKind::Unknown => EventOccurrencesRange::Unknown,
+        })
+    }
+
+    fn inline_status(&self, f: DeclKey) -> InlineStatus {
+        let arena = if f.body == self.body_id { Some(&self.arena) } else { self.saved_arena(f.body) };
+        let Some(DeclKind::AnonymousFunction(af)) = arena.map(|a| &a.decls[f.decl.idx()].kind) else { return InlineStatus::Unknown };
+        match af.resolved.as_ref().map(|r| r.inline_status) {
+            Some(ktrs_sema::hir::InlineStatus::Inline) => InlineStatus::Inline,
+            Some(ktrs_sema::hir::InlineStatus::CrossInline) => InlineStatus::CrossInline,
+            Some(ktrs_sema::hir::InlineStatus::NoInline) => InlineStatus::NoInline,
+            _ => InlineStatus::Unknown,
+        }
+    }
+
+    fn lambda_argument_parent(&self, _f: DeclKey) -> Option<ExprRef> {
+        None
+    }
+
+    fn implicit_values(&self) -> Vec<(DfaSymbol, TypeId)> {
+        self.context
+            .tower_data_context()
+            .implicit_value_storage
+            .implicit_values()
+            .iter()
+            .map(|v| {
+                let s = match v.bound_symbol {
+                    ImplicitBoundSymbol::Class(c) => DfaSymbol::Class(c),
+                    ImplicitBoundSymbol::ExtensionReceiver(c) => DfaSymbol::ExtensionReceiver(c),
+                    ImplicitBoundSymbol::ContextParameter { parameter, .. } => DfaSymbol::Callable(parameter),
+                };
+                (s, v.original_type())
+            })
+            .collect()
+    }
+
+    fn implicit_updated(&mut self, symbol: DfaSymbol, ty: TypeId) {
+        let b = match symbol {
+            DfaSymbol::Class(c) => ImplicitBoundSymbol::Class(c),
+            DfaSymbol::ExtensionReceiver(c) => ImplicitBoundSymbol::ExtensionReceiver(c),
+            DfaSymbol::Callable(c) => {
+                let owner = self
+                    .context
+                    .tower_data_context()
+                    .implicit_value_storage
+                    .implicit_values()
+                    .iter()
+                    .find_map(|v| match v.bound_symbol {
+                        ImplicitBoundSymbol::ContextParameter { parameter, owner } if parameter == c => Some(owner),
+                        _ => None,
+                    });
+                match owner {
+                    Some(owner) => ImplicitBoundSymbol::ContextParameter { parameter: c, owner },
+                    None => return,
+                }
+            }
+        };
+        self.context.tower_data_context().implicit_value_storage.replace_implicit_value_type(b, ty);
+    }
+}
