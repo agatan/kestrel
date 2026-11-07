@@ -428,8 +428,6 @@ pub struct ControlFlowGraph {
     pub nodes: Vec<NodeId>,
     pub enter_node: NodeId,
     pub exit_node: NodeId,
-    /// Explicit `subGraphs` of `CFGNodeWithExplicitSubgraphs` enter/exit nodes are kept on the nodes.
-    _private: (),
 }
 
 /// The node/graph arena with the `FirControlFlowGraphReference`s of declarations.
@@ -465,7 +463,7 @@ impl Cfg {
 
     pub(crate) fn new_graph(&mut self, declaration: GraphOwner, name: String, kind: GraphKind) -> GraphId {
         let id = GraphId(self.graphs.len() as u32);
-        self.graphs.push(ControlFlowGraph { declaration, name, kind, node_count: 0, nodes: Vec::new(), enter_node: UNSET, exit_node: UNSET, _private: () });
+        self.graphs.push(ControlFlowGraph { declaration, name, kind, node_count: 0, nodes: Vec::new(), enter_node: UNSET, exit_node: UNSET });
         id
     }
 
