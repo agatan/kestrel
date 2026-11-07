@@ -37,10 +37,17 @@ The Kotlin checkout is expected at `~/repos/src/github.com/JetBrains/kotlin` (ov
 - `ktrs_sema` — semantic model: interned `Name`/`FqName`/`ClassId`, hash-consed types
   (`TypeId`, mirroring `ConeKotlinType`), global symbol arenas, HIR (raw FIR equivalent).
 - `ktrs_hir_builder` — CST → HIR (port of PsiRawFirBuilder), with all raw FIR desugarings.
-- (planned) `ktrs_resolve` — phases, scopes, tower resolver, inference, data flow, body
-  resolution. `ktrs_check` — FIR checkers → diagnostics. `ktrs_lint` — lint engine and rules
-  (detekt/ktlint compatible, type-aware custom rules). `ktrs_project` — Gradle model.
-  `ktrs` — CLI.
+- `ktrs_java` — Java structure model (port of `load.java.structure`): from class files
+  (BinaryJavaClass port) and from Java sources (own JLS parser + java-direct port).
+- `ktrs_resolve` — sessions, symbol providers (sources, Kotlin binaries via metadata, Java,
+  built-ins), scopes, header phases, inference, body resolution (ports of compiler/fir/*,
+  compiler/resolution.common). `driver.rs` runs the pipeline.
+- `ktrs_project` — Gradle model (`gradle/ktrs-model.init.gradle` export: Kotlin compile
+  tasks and detekt tasks) → sessions.
+- `ktrs_lint` — lint engine (detekt config/suppression/reporting semantics) and rule ports of
+  detekt rule sets and the ktlint wrapper.
+- `ktrs_conformance` — reader for upstream diagnostic test data.
+- `ktrs` — CLI: `parse`, `lint` (`--model` lints the inputs of detekt tasks), `check --model`.
 
 ## Global data model
 
