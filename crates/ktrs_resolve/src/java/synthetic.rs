@@ -1,0 +1,407 @@
+//! Port of compiler/fir/semantics.api/src/org/jetbrains/kotlin/fir/resolve/calls/Synthetics.kt
+//! (`FirSyntheticPropertiesScope`), compiler/fir/fir-jvm/src/org/jetbrains/kotlin/fir/java/
+//! FirJavaSyntheticNamesProvider.kt and the accessor name conventions of core/compiler.common.jvm/
+//! src/org/jetbrains/kotlin/load/java/{propertiesConventionUtil.kt, JvmAbi.kt} from the Kotlin
+//! project (Copyright 2010-2026 JetBrains s.r.o. and Kotlin Programming Language contributors,
+//! Apache License 2.0). Modified: translated to Rust.
+//!
+//! A synthetic property is a `CallableKind::SyntheticProperty` symbol with
+//! `Origin::Synthetic { kind: JavaSyntheticProperty }`, its getter (and setter) as accessors and
+//! `original` = the getter. Symbols are cached per (session, getter, setter), so the same
+//! accessors always yield the same property.
+//!
+//! Not ported: the hidden-status checks of `computeGetterCompatibility`
+//! (`hiddenStatusOfCall`), `isJavaTypeOnThePath`, unstable smart cast marking and
+//! `originalForSubstitutionOverrideAttr`.
+
+use std::sync::LazyLock;
+
+use parking_lot::RwLock;
+use rustc_hash::{FxHashMap, FxHashSet};
+
+use ktrs_sema::name::{CallableId, Name};
+use ktrs_sema::standard::standard_class_ids;
+use ktrs_sema::symbols::{
+    status_flags as sf, CallableData, CallableKind, CallableSymbol, ClassSymbol, Origin, PropertyAccessors, SessionId, Signature, SyntheticKind,
+};
+use ktrs_sema::types::TypeId;
+use ktrs_sema::typesystem::{AbstractTypeChecker, TypeContext};
+
+use super::enhancement::signature::enhanced_member_info;
+use super::session::{JavaLanguageFeature, JavaLanguageSettings};
+use crate::member_scopes::{
+    get_direct_overridden_members_with_base_scope, ContainingNamesAwareScope, FirScope, MemberWithBaseScope, NameSet, ScopeEnv,
+    ScopeRef,
+};
+
+// ----------------------------------------------------------------------------- naming conventions
+
+fn is_upper(c: char) -> bool {
+    c.is_ascii_uppercase()
+}
+
+/// `decapitalizeSmartForCompiler(asciiOnly = true)`.
+pub fn decapitalize_smart(s: &str) -> String {
+    let chars: Vec<char> = s.chars().collect();
+    if chars.is_empty() || !is_upper(chars[0]) {
+        return s.to_string();
+    }
+    if chars.len() == 1 || !is_upper(chars[1]) {
+        let mut out = chars[0].to_ascii_lowercase().to_string();
+        out.extend(&chars[1..]);
+        return out;
+    }
+    let Some(first_lower) = chars.iter().position(|c| !is_upper(*c)) else {
+        return s.to_ascii_lowercase();
+    };
+    let second_word_start = first_lower - 1;
+    let mut out: String = chars[..second_word_start].iter().map(|c| c.to_ascii_lowercase()).collect();
+    out.extend(&chars[second_word_start..]);
+    out
+}
+
+/// `capitalizeAsciiOnly`.
+fn capitalize_ascii(s: &str) -> String {
+    let mut c = s.chars();
+    match c.next() {
+        Some(f) => f.to_ascii_uppercase().to_string() + c.as_str(),
+        None => String::new(),
+    }
+}
+
+/// `capitalizeFirstWord(asciiOnly = true)`.
+fn capitalize_first_word(s: &str) -> String {
+    let chars: Vec<char> = s.chars().collect();
+    let Some(second_word_start) = (1..chars.len()).find(|i| !chars[*i].is_ascii_lowercase()) else {
+        return s.to_ascii_uppercase();
+    };
+    let mut out: String = chars[..second_word_start].iter().map(|c| c.to_ascii_uppercase()).collect();
+    out.extend(&chars[second_word_start..]);
+    out
+}
+
+/// `JvmAbi.startsWithIsPrefix`.
+pub fn starts_with_is_prefix(name: &str) -> bool {
+    name.strip_prefix("is").and_then(|r| r.chars().next()).is_some_and(|c| !c.is_ascii_lowercase())
+}
+
+/// `Name.isValidIdentifier`.
+fn is_valid_identifier(s: &str) -> bool {
+    !s.is_empty() && !s.chars().any(|c| matches!(c, '.' | '/' | '\\' | '<' | '>' | ':' | ';' | '[' | ']'))
+}
+
+/// `propertyNameFromAccessorMethodName`.
+fn property_name_from_accessor(method: Name, prefix: &str, remove_prefix: bool, add_prefix: Option<&str>) -> Option<Name> {
+    if method.is_special() {
+        return None;
+    }
+    let id = method.as_str();
+    let rest = id.strip_prefix(prefix)?;
+    if rest.is_empty() || rest.starts_with(|c: char| c.is_ascii_lowercase()) {
+        return None;
+    }
+    if let Some(add) = add_prefix {
+        return Some(Name::new(&format!("{add}{rest}")));
+    }
+    if !remove_prefix {
+        return Some(method);
+    }
+    let name = decapitalize_smart(rest);
+    is_valid_identifier(&name).then(|| Name::new(&name))
+}
+
+/// `propertyNameByGetMethodName`.
+pub fn property_name_by_get_method_name(method: Name) -> Option<Name> {
+    property_name_from_accessor(method, "get", true, None).or_else(|| property_name_from_accessor(method, "is", false, None))
+}
+
+/// `propertyNamesBySetMethodName`.
+pub fn property_names_by_set_method_name(method: Name) -> Vec<Name> {
+    [property_name_from_accessor(method, "set", true, None), property_name_from_accessor(method, "set", true, Some("is"))]
+        .into_iter()
+        .flatten()
+        .collect()
+}
+
+/// `possibleGetMethodNames`.
+pub fn possible_get_method_names(property: Name) -> Vec<Name> {
+    if property.is_special() {
+        return Vec::new();
+    }
+    let id = property.as_str();
+    let Some(first) = id.chars().next() else { return Vec::new() };
+    if !(first.is_alphabetic() || first == '_' || first == '$') || first.is_ascii_uppercase() {
+        return Vec::new();
+    }
+    let mut result = Vec::with_capacity(3);
+    if starts_with_is_prefix(id) {
+        result.push(property);
+    }
+    let c1 = capitalize_ascii(id);
+    let c2 = capitalize_first_word(id);
+    result.push(Name::new(&format!("get{c1}")));
+    if c2 != c1 {
+        result.push(Name::new(&format!("get{c2}")));
+    }
+    result.retain(|n| property_name_by_get_method_name(*n) == Some(property));
+    result
+}
+
+/// `setMethodName(getMethodName)`.
+pub fn set_method_name(getter: Name) -> Name {
+    let id = getter.as_str();
+    let rest = id.strip_prefix("get").or_else(|| id.strip_prefix("is")).unwrap_or_else(|| panic!("not a getter name: {id}"));
+    Name::new(&format!("set{rest}"))
+}
+
+/// `getPropertyNamesCandidatesByAccessorName` (special builtin getter names are not ported).
+pub fn property_names_candidates_by_accessor_name(name: Name) -> Vec<Name> {
+    let s = name.as_str();
+    if s.starts_with("get") || s.starts_with("is") {
+        return property_name_by_get_method_name(name).into_iter().collect();
+    }
+    if s.starts_with("set") {
+        return property_names_by_set_method_name(name);
+    }
+    Vec::new()
+}
+
+// ----------------------------------------------------------------------------- symbols
+
+static SYNTHETIC: LazyLock<RwLock<FxHashMap<(SessionId, Name, CallableSymbol, Option<CallableSymbol>), CallableSymbol>>> =
+    LazyLock::new(Default::default);
+
+fn build_synthetic_property(session: SessionId, id: CallableId, name: Name, getter: CallableSymbol, setter: Option<CallableSymbol>) -> CallableSymbol {
+    let key = (session, name, getter, setter);
+    if let Some(s) = SYNTHETIC.read().get(&key) {
+        return *s;
+    }
+    let g = getter.data();
+    let mut data = CallableData::new(CallableKind::SyntheticProperty, id, Origin::Synthetic { session, kind: SyntheticKind::JavaSyntheticProperty });
+    data.dispatch_class = g.dispatch_class;
+    data.dispatch_receiver_type = g.dispatch_receiver_type;
+    data.original = Some(getter);
+    let s = CallableSymbol::alloc(data);
+    let d = s.data();
+    let mut status = *g.status.get().expect("getter status");
+    status.flags &= sf::RETURN_VALUE_MUST_USE | sf::RETURN_VALUE_IGNORABLE;
+    if setter.is_some() {
+        status.flags |= sf::IS_VAR;
+    }
+    let gs = *g.status.get().expect("getter status");
+    status.visibility = gs.visibility;
+    status.modality = gs.modality;
+    d.status.set(status).expect("fresh");
+    d.signature.set(Signature::default()).expect("fresh");
+    d.return_type.set(*g.return_type.get().expect("getter return type")).expect("fresh");
+    d.annotations.set(Box::new([])).expect("fresh");
+    d.accessors.set(PropertyAccessors { getter: Some(getter), setter, backing_field: None }).expect("fresh");
+    d.constant.set(None).expect("fresh");
+    *SYNTHETIC.write().entry(key).or_insert(s)
+}
+
+/// `FirJavaOverriddenSyntheticPropertySymbol` built by `JavaClassUseSiteMemberScope` for a Kotlin
+/// property implemented by Java accessors of `class`.
+pub fn java_overridden_synthetic_property(class: ClassSymbol, name: Name, getter: CallableSymbol, setter: Option<CallableSymbol>) -> CallableSymbol {
+    let session = match class.data().origin {
+        Origin::JavaSource { session } => session,
+        // Library classes: the property belongs to no source session.
+        _ => SessionId(u32::MAX),
+    };
+    build_synthetic_property(session, CallableId::member(class.class_id(), name), name, getter, setter)
+}
+
+/// The getter/setter of a synthetic property.
+pub fn synthetic_property_accessors(p: CallableSymbol) -> Option<PropertyAccessors> {
+    (p.kind() == CallableKind::SyntheticProperty).then(|| *p.data().accessors.get().expect("synthetic property accessors"))
+}
+
+// ----------------------------------------------------------------------------- scope
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum GetterCompatibility {
+    Incompatible,
+    HasKotlinOrigin,
+    HasJavaOrigin,
+}
+
+/// `FirSyntheticPropertiesScope`.
+pub struct SyntheticPropertiesScope {
+    pub env: &'static dyn ScopeEnv,
+    pub base_scope: ScopeRef,
+    pub dispatch_receiver_type: TypeId,
+    pub settings: JavaLanguageSettings,
+    callable_names: NameSet,
+    empty: NameSet,
+}
+
+impl SyntheticPropertiesScope {
+    pub fn new(env: &'static dyn ScopeEnv, base_scope: ScopeRef, dispatch_receiver_type: TypeId) -> SyntheticPropertiesScope {
+        let callable_names =
+            base_scope.callable_names().iter().flat_map(|n| property_names_candidates_by_accessor_name(*n)).collect();
+        SyntheticPropertiesScope {
+            env,
+            base_scope,
+            dispatch_receiver_type,
+            settings: JavaLanguageSettings::new(env.language_version()),
+            callable_names,
+            empty: NameSet::default(),
+        }
+    }
+
+    fn ctx(&self) -> TypeContext<'_> {
+        TypeContext::new(self.env)
+    }
+
+    fn should_search_for_java_record_components(&self) -> bool {
+        let Some(class) = self.dispatch_receiver_type.lower_bound_if_flexible().class_id().and_then(|c| self.env.class_symbol(c)) else {
+            return true;
+        };
+        super::facade::java_class_info(class).is_some_and(|i| i.java.is_record)
+    }
+
+    fn is_record_component(s: CallableSymbol) -> bool {
+        let unenhanced = enhanced_member_info(s).map_or(s, |i| i.unenhanced);
+        super::facade::java_member_info(unenhanced).is_some_and(|i| i.is_java_record_component)
+    }
+
+    fn check_get_and_create_synthetic(&self, property: Name, getter_name: Name, getter: CallableSymbol, need_setter: bool, processor: &mut dyn FnMut(CallableSymbol)) {
+        let g = getter.data();
+        if !g.type_parameters.is_empty() || g.kind != CallableKind::Function {
+            return;
+        }
+        let Some(sig) = g.signature.get() else { return };
+        if !sig.value_parameters.is_empty() || sig.receiver.is_some() || !sig.context_parameters.is_empty() {
+            return;
+        }
+        if g.status.get().is_some_and(|s| s.has(sf::STATIC)) {
+            return;
+        }
+        let (compatibility, original_java_getter) = self.getter_compatibility(getter);
+        if compatibility == GetterCompatibility::Incompatible {
+            return;
+        }
+        let Some(getter_return_type) = g.return_type.get().copied() else { return };
+        // `void` getters (non-enhanced not-null `Unit`) make no property.
+        let for_unit_check = original_java_getter.and_then(|o| o.data().return_type.get().copied()).unwrap_or(getter_return_type);
+        if for_unit_check.lower_bound_if_flexible().class_id() == Some(standard_class_ids().unit)
+            && !ktrs_sema::typesystem::type_utils::has_enhanced_nullability(for_unit_check)
+        {
+            return;
+        }
+        let mut matching_setter = None;
+        if need_setter {
+            let setter_name = set_method_name(getter_name);
+            self.base_scope.process_functions_by_name(setter_name, &mut |setter| {
+                if matching_setter.is_some() {
+                    return;
+                }
+                let sd = setter.data();
+                if !sd.type_parameters.is_empty()
+                    || sd.status.get().is_some_and(|s| s.has(sf::STATIC))
+                {
+                    return;
+                }
+                let Some(ss) = sd.signature.get() else { return };
+                let [p] = &ss.value_parameters[..] else { return };
+                if p.vararg_element.is_some() {
+                    return;
+                }
+                if self.setter_type_is_consistent(getter_return_type, p.ty) {
+                    matching_setter = Some(setter);
+                }
+            });
+        }
+        let class = g.dispatch_class.or_else(|| crate::member_scopes::containing_class_lookup_tag(getter));
+        let id = match class {
+            Some(c) => CallableId::member(c, property),
+            None => CallableId { name: property, ..g.id },
+        };
+        processor(build_synthetic_property(self.env.session_id(), id, property, getter, matching_setter));
+    }
+
+    /// `setterTypeIsConsistentWithGetterType` (the overridden-setter search for subtypes is not
+    /// ported: only equal types match).
+    fn setter_type_is_consistent(&self, getter_return_type: TypeId, setter_parameter_type: TypeId) -> bool {
+        AbstractTypeChecker::equal_types_ctx(self.ctx(), getter_return_type, setter_parameter_type, false, false)
+    }
+
+    /// `computeGetterCompatibility` (requires the base scope prewarmed for the getter's name).
+    fn getter_compatibility(&self, getter: CallableSymbol) -> (GetterCompatibility, Option<CallableSymbol>) {
+        let kotlin_base_allowed = !self.settings.supports(JavaLanguageFeature::DontCreateSyntheticPropertiesWithoutBaseJavaGetter);
+        let mut result = GetterCompatibility::Incompatible;
+        let mut original_java_getter = None;
+        let mut visited: FxHashSet<MemberWithBaseScope> = FxHashSet::default();
+        let mut stack = vec![(getter, self.base_scope)];
+        while let Some((symbol, scope)) = stack.pop() {
+            let overridden = get_direct_overridden_members_with_base_scope(scope, symbol);
+            if enhanced_member_info(symbol).is_some() {
+                let potential = if overridden.is_empty() {
+                    original_java_getter = Some(symbol);
+                    GetterCompatibility::HasJavaOrigin
+                } else if kotlin_base_allowed {
+                    GetterCompatibility::HasKotlinOrigin
+                } else {
+                    GetterCompatibility::Incompatible
+                };
+                result = result.max(potential);
+            }
+            for m in overridden {
+                if visited.insert(m) {
+                    stack.push((m.member, m.base_scope));
+                }
+            }
+        }
+        (result, original_java_getter)
+    }
+}
+
+impl FirScope for SyntheticPropertiesScope {
+    fn process_properties_by_name(&self, name: Name, processor: &mut dyn FnMut(CallableSymbol)) {
+        let mut getter_found = false;
+        for getter_name in possible_get_method_names(name) {
+            let mut getters = Vec::new();
+            self.base_scope.process_functions_by_name(getter_name, &mut |g| getters.push(g));
+            for g in getters {
+                getter_found = true;
+                self.check_get_and_create_synthetic(name, getter_name, g, true, processor);
+            }
+        }
+        if !getter_found && self.should_search_for_java_record_components() {
+            let mut candidates = Vec::new();
+            self.base_scope.process_functions_by_name(name, &mut |g| candidates.push(g));
+            for g in candidates {
+                if Self::is_record_component(g) {
+                    self.check_get_and_create_synthetic(name, name, g, false, processor);
+                }
+            }
+        }
+    }
+}
+
+impl ContainingNamesAwareScope for SyntheticPropertiesScope {
+    fn callable_names(&self) -> &NameSet {
+        &self.callable_names
+    }
+    fn classifier_names(&self) -> &NameSet {
+        &self.empty
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names() {
+        let n = |s: &str| Name::new(s);
+        assert_eq!(possible_get_method_names(n("name")), vec![n("getName")]);
+        assert_eq!(possible_get_method_names(n("isEmpty")), vec![n("isEmpty"), n("getIsEmpty")]);
+        assert_eq!(possible_get_method_names(n("url")), vec![n("getUrl"), n("getURL")]);
+        assert_eq!(property_name_by_get_method_name(n("getURL")), Some(n("url")));
+        assert_eq!(property_name_by_get_method_name(n("getURLConnection")), Some(n("urlConnection")));
+        assert_eq!(property_name_by_get_method_name(n("getaX")), None);
+        assert_eq!(property_names_by_set_method_name(n("setEmpty")), vec![n("empty"), n("isEmpty")]);
+        assert_eq!(set_method_name(n("isEmpty")), n("setEmpty"));
+    }
+}

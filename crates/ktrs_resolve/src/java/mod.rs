@@ -12,6 +12,9 @@
 //!   [`type_conversion`]
 //! - FirJavaFacade.kt, FirJavaClass.kt, FirJavaTypeParameter.kt, EnumClassUtils.kt → [`facade`]
 //! - JavaSymbolProvider.kt, `FirJvmSessionFactory` wiring → [`provider`]
+//! - JavaScopeProvider.kt, JavaClassUseSiteMemberScope.kt, JavaClassMembersEnhancementScope.kt,
+//!   JavaOverrideChecker.kt, JavaOverridabilityRules.kt, JavaClassStatic*Scope.kt → [`scopes`]
+//! - Synthetics.kt (`FirSyntheticPropertiesScope`), propertiesConventionUtil.kt → [`synthetic`]
 //! - the `FirSession` Java code runs in, `JavaTypeEnhancementState` flags → [`session`]
 //! - enhancement: JavaTypeEnhancementState.kt & co. → [`enhancement::state`]; typeQualifiers.kt,
 //!   typeEnhancementUtils.kt, JavaDefaultQualifiers.kt → [`enhancement::qualifiers`];
@@ -26,5 +29,7 @@ pub mod class_map;
 pub mod enhancement;
 pub mod facade;
 pub mod provider;
+pub mod scopes;
 pub mod session;
+pub mod synthetic;
 pub mod type_conversion;

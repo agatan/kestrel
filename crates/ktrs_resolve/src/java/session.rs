@@ -42,6 +42,8 @@ pub enum JavaLanguageFeature {
     ForbidSyntheticPropertiesWithoutBaseJavaGetter,
     /// `JavaSamConversionEqualsHashCode` (off by default).
     JavaSamConversionEqualsHashCode,
+    /// `FirSyntheticPropertiesScope.computeGetterCompatibility`.
+    DontCreateSyntheticPropertiesWithoutBaseJavaGetter,
 }
 
 impl JavaLanguageFeature {
@@ -54,6 +56,7 @@ impl JavaLanguageFeature {
             Self::CheckPackageInfoNullnessAnnotations => "CheckPackageInfoNullnessAnnotations",
             Self::ForbidSyntheticPropertiesWithoutBaseJavaGetter => "ForbidSyntheticPropertiesWithoutBaseJavaGetter",
             Self::JavaSamConversionEqualsHashCode => "JavaSamConversionEqualsHashCode",
+            Self::DontCreateSyntheticPropertiesWithoutBaseJavaGetter => "DontCreateSyntheticPropertiesWithoutBaseJavaGetter",
         }
     }
 
@@ -64,6 +67,7 @@ impl JavaLanguageFeature {
             Self::ConcurrentMapPurelyImplemented => LanguageVersion::KOTLIN_2_6,
             Self::CheckPackageInfoNullnessAnnotations => LanguageVersion::KOTLIN_2_4,
             Self::ForbidSyntheticPropertiesWithoutBaseJavaGetter => LanguageVersion::KOTLIN_2_2,
+            Self::DontCreateSyntheticPropertiesWithoutBaseJavaGetter => LanguageVersion::KOTLIN_2_4,
             Self::JavaSamConversionEqualsHashCode => return None,
         })
     }

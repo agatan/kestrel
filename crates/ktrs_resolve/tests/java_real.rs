@@ -120,3 +120,135 @@ fn string_and_comparator() {
         eprintln!("{r}");
     }
 }
+
+// ----------------------------------------------------------------------------- scopes
+
+mod scopes {
+    use super::*;
+    use ktrs_resolve::java::scopes::{java_static_callable_member_scope, java_use_site_member_scope, JavaOverridabilityRules};
+    use ktrs_resolve::java::session::LibraryJavaSession;
+    use ktrs_resolve::java::synthetic::SyntheticPropertiesScope;
+    use ktrs_resolve::member_scopes::override_checker::PlatformSpecificOverridabilityRules;
+    use ktrs_resolve::member_scopes::{FirScope, ScopeEnv, ScopeSession};
+    use ktrs_sema::hir::{FileId, HirFile};
+    use ktrs_sema::symbols::SessionId;
+    use ktrs_sema::typesystem::supertypes_cache::CorrespondingSupertypesCache;
+    use ktrs_sema::typesystem::{ClassInfo, LanguageFeature, LanguageVersion, TypeEnv};
+    use ktrs_sema::types::{TypeId, TypeParamId};
+
+    /// The library session as a use-site session.
+    pub struct LibraryScopeEnv {
+        pub session: &'static LibraryJavaSession,
+        pub rules: std::sync::OnceLock<JavaOverridabilityRules>,
+    }
+
+    impl TypeEnv for LibraryScopeEnv {
+        fn class_info(&self, class: ClassId) -> Option<ClassInfo> {
+            self.session.class_info(class)
+        }
+        fn class_type_parameters(&self, class: ClassId) -> &'static [TypeParamId] {
+            self.session.class_type_parameters(class)
+        }
+        fn class_supertypes(&self, class: ClassId) -> Option<&'static [TypeId]> {
+            self.session.class_supertypes(class)
+        }
+        fn expand_type_alias(&self, ty: TypeId) -> Option<TypeId> {
+            self.session.expand_type_alias(ty)
+        }
+        fn type_parameter_bounds(&self, param: TypeParamId) -> &'static [TypeId] {
+            self.session.type_parameter_bounds(param)
+        }
+        fn supports_feature(&self, feature: LanguageFeature) -> bool {
+            self.session.supports_feature(feature)
+        }
+        fn corresponding_supertypes_cache(&self) -> &CorrespondingSupertypesCache {
+            self.session.corresponding_supertypes_cache()
+        }
+    }
+
+    impl ScopeEnv for LibraryScopeEnv {
+        fn session_id(&self) -> SessionId {
+            SessionId(0)
+        }
+        fn class_symbol(&self, id: ClassId) -> Option<ClassSymbol> {
+            self.session.class_symbol(id)
+        }
+        fn hir_file(&self, _session: SessionId, _file: FileId) -> Option<&HirFile> {
+            None
+        }
+        fn language_version(&self) -> LanguageVersion {
+            LanguageVersion::KOTLIN_2_5
+        }
+        fn platform_overridability_rules(&self) -> Option<&dyn PlatformSpecificOverridabilityRules> {
+            Some(self.rules.get().expect("rules"))
+        }
+    }
+
+    pub fn scope_session(s: &LibrarySession) -> &'static ScopeSession {
+        let env: &'static LibraryScopeEnv = Box::leak(Box::new(LibraryScopeEnv { session: s.session, rules: Default::default() }));
+        let _ = env.rules.set(JavaOverridabilityRules::new(env));
+        ScopeSession::new(env)
+    }
+
+    fn functions(scope: ktrs_resolve::member_scopes::ScopeRef, name: &str) -> Vec<String> {
+        let mut out = Vec::new();
+        scope.process_functions_by_name(Name::new(name), &mut |f| out.push(render::render_callable(f)));
+        out
+    }
+
+    #[test]
+    fn array_list_use_site_scope() {
+        let Some(s) = session(&[]) else { return };
+        let ss = scope_session(&s);
+        let al = class(&s, "java/util/ArrayList");
+        let scope = java_use_site_member_scope(ss, al);
+        let get = functions(scope, "get");
+        eprintln!("ArrayList.get: {get:#?}");
+        assert_eq!(get.len(), 1, "{get:?}");
+        // Enhanced from the overridden `MutableList.get` (FIR: `get(index: Int): E`).
+        assert!(get[0].ends_with("R|E|\n"), "{get:?}");
+        let stream = functions(scope, "stream");
+        eprintln!("ArrayList.stream: {stream:#?}");
+        // `stream` comes from the JVM-mapped scope of `kotlin.collections.Collection`.
+        assert!(stream.is_empty(), "{stream:?}");
+        let size = functions(scope, "size");
+        eprintln!("ArrayList.size: {size:#?}");
+    }
+
+    #[test]
+    fn thread_name_synthetic_property() {
+        let Some(s) = session(&[]) else { return };
+        let ss = scope_session(&s);
+        let thread = class(&s, "java/lang/Thread");
+        let scope = java_use_site_member_scope(ss, thread);
+        let current = functions(scope, "currentThread");
+        assert!(current.is_empty(), "static functions are not in the member scope");
+        let statics = java_static_callable_member_scope(ss, thread).unwrap();
+        let mut found = Vec::new();
+        statics.process_functions_by_name(Name::new("currentThread"), &mut |f| found.push(render::render_callable(f)));
+        eprintln!("Thread.currentThread: {found:?}");
+        assert_eq!(found.len(), 1);
+        let synthetic = SyntheticPropertiesScope::new(ss.env, scope, ktrs_resolve::java::facade::default_type(thread));
+        let mut props = Vec::new();
+        synthetic.process_properties_by_name(Name::new("name"), &mut |p| props.push(p));
+        assert_eq!(props.len(), 1, "Thread.name");
+        let accessors = ktrs_resolve::java::synthetic::synthetic_property_accessors(props[0]).unwrap();
+        assert!(accessors.setter.is_some(), "setName");
+        eprintln!("Thread.name: {} getter {}", render::render_type(*props[0].data().return_type.get().unwrap()), render::render_callable(accessors.getter.unwrap()));
+        let mut daemon = Vec::new();
+        synthetic.process_properties_by_name(Name::new("isDaemon"), &mut |p| daemon.push(p));
+        assert_eq!(daemon.len(), 1, "Thread.isDaemon");
+    }
+
+    #[test]
+    fn local_date_now() {
+        let Some(s) = session(&[]) else { return };
+        let ss = scope_session(&s);
+        let ld = class(&s, "java/time/LocalDate");
+        let statics = java_static_callable_member_scope(ss, ld).unwrap();
+        let mut found = Vec::new();
+        statics.process_functions_by_name(Name::new("now"), &mut |f| found.push(render::render_callable(f)));
+        eprintln!("{found:#?}");
+        assert_eq!(found.len(), 3);
+    }
+}
