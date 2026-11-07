@@ -6,17 +6,25 @@
 //! JetBrains s.r.o. and Kotlin Programming Language contributors, Apache License 2.0). Modified:
 //! translated to Rust.
 //!
-//! The containing-class check (`parentDeclarationSequence`) walks the declaring classes of the
-//! member, ignoring the receiver-based variant used for fake overrides.
+//! and of compiler/fir/resolve/src/org/jetbrains/kotlin/fir/resolve/calls/VisibilityUtils.kt
+//! (`isVisible(declaration, candidate)`: constructors, static qualifiers, the retry without a
+//! smart cast) and `findClassRepresentation` of compiler/fir/semantics.api/src/org/jetbrains/
+//! kotlin/fir/resolve/LookupTagUtils.kt.
+//!
+//! Not modeled: explicit backing fields (`hasVisibleBackingField`), the FE1.0 rule for public
+//! setters of protected synthetic Java properties (`isCallToPropertySetter`), and the
+//! replacement of a smart-cast dispatch receiver by a rebuilt not-null smart cast (the receiver
+//! is only replaced when the original expression itself can be used).
 
 use ktrs_sema::hir::Visibility;
 use ktrs_sema::name::{ClassId, FqName};
-use ktrs_sema::symbols::{status_flags as sf, CallableKind, CallableSymbol, ClassSymbol, Origin};
-use ktrs_sema::types::{Projection, TypeId};
+use ktrs_sema::symbols::{status_flags as sf, CallableKind, CallableSymbol, ClassLikeKind, ClassSymbol, Origin};
+use ktrs_sema::types::{Projection, TypeId, TypeKind};
 
 use crate::member_scopes::{self, ModuleKey};
+use crate::tower_data::ImplicitBoundSymbol;
 
-use super::atoms::AtomExpr;
+use super::atoms::{AtomExpr, AtomRef, ConeResolutionAtom};
 use super::candidate::Candidate;
 use super::{ContainingDeclaration, ExprKind, ResolutionHost};
 
@@ -27,36 +35,201 @@ enum Decl {
     Class(ClassSymbol),
 }
 
-/// `visibilityChecker.isVisible(declaration, candidate)`.
+/// What the visibility checks read of the dispatch receiver expression.
+#[derive(Clone, Copy)]
+struct Receiver {
+    /// `resolvedType`.
+    ty: TypeId,
+    /// For `super`: the type of its own dispatch receiver (`this`), used by the protected check.
+    super_this_type: Option<TypeId>,
+    /// For a `FirThisReceiverExpression`: the class of `calleeReference.boundSymbol` (`None` for
+    /// receivers bound to non-classes).
+    this_bound: Option<Option<ClassId>>,
+    /// `isExplicitReceiverExpression`.
+    is_explicit: bool,
+    /// The class of a `FirResolvedQualifier` receiver (`qualifierSymbol`, expanded).
+    qualifier_class: Option<ClassSymbol>,
+}
+
+fn receiver_of(host: &dyn ResolutionHost, expr: &AtomExpr, ty: TypeId) -> Receiver {
+    let mut r = Receiver { ty, super_this_type: None, this_bound: None, is_explicit: false, qualifier_class: None };
+    let bound_class = |b: &ImplicitBoundSymbol| match b {
+        ImplicitBoundSymbol::Class(c) => Some(c.class_id()),
+        _ => None,
+    };
+    match expr {
+        AtomExpr::Expr(e) => {
+            r.is_explicit = true;
+            match host.expr_kind(*e) {
+                ExprKind::SuperReceiver => {
+                    r.super_this_type = host.tower_data_context().implicit_value_storage.last_dispatch_receiver().map(|this| this.ty());
+                }
+                ExprKind::ThisReceiver { implicit_value, is_implicit } => {
+                    r.is_explicit = !is_implicit;
+                    r.this_bound = Some(implicit_value.as_ref().and_then(|v| bound_class(&v.bound_symbol)));
+                }
+                ExprKind::ResolvedQualifier(q) => {
+                    r.qualifier_class = q.symbol.and_then(|c| super::candidate_factory::fully_expanded_class(host, c)).filter(|c| matches!(c.data().like, ClassLikeKind::Class(_)));
+                }
+                ExprKind::SmartCast { original, .. } => {
+                    if let ExprKind::ResolvedQualifier(q) = host.expr_kind(original) {
+                        r.qualifier_class = q.symbol.and_then(|c| super::candidate_factory::fully_expanded_class(host, c)).filter(|c| matches!(c.data().like, ClassLikeKind::Class(_)));
+                    }
+                }
+                _ => {}
+            }
+        }
+        // `ImplicitValue.computeExpression()`: an implicit `this`, or a smart cast of it when the
+        // value's type was refined.
+        AtomExpr::Implicit { value, ty } => {
+            if *ty == value.original_type() {
+                r.this_bound = Some(bound_class(&value.bound_symbol));
+            }
+        }
+        AtomExpr::Stub { .. } => r.is_explicit = true,
+    }
+    r
+}
+
+/// `visibilityChecker.isVisible(declaration, candidate)` (VisibilityUtils.kt).
 pub fn is_visible(host: &dyn ResolutionHost, symbol: CallableSymbol, candidate: &Candidate) -> bool {
-    let dispatch_type = candidate.dispatch_receiver().map(|r| receiver_type_for_visibility(host, &r.expr, r.resolved_type(host)));
-    let original = member_scopes::original_or_self(symbol);
-    if !is_specific_declaration_visible(host, Decl::Callable(original), dispatch_type) {
+    // Dispatch receivers are not considered for constructors (and type alias constructors).
+    if symbol.kind() == CallableKind::Constructor {
+        return is_visible_with(host, symbol, None, false);
+    }
+    let Some(dispatch) = candidate.dispatch_receiver() else { return is_visible_with(host, symbol, None, false) };
+    let receiver = receiver_of(host, &dispatch.expr, dispatch.resolved_type(host));
+    if is_visible_with(host, symbol, Some(receiver), false) {
+        return true;
+    }
+    // Applying a smart cast can make a callable invisible (a private member of the original
+    // type, or a protected override in the smart-cast type): retry without the smart cast.
+    let Some((without_smart_cast, replacement)) = remove_smart_cast_type_for_attempt_to_fit_visibility(host, &dispatch.expr, receiver.ty) else { return false };
+    if !is_visible_with(host, symbol, Some(without_smart_cast), false) {
         return false;
     }
-    // `parentDeclarationSequence(...).all { isSpecificDeclarationVisible(parent) }`.
-    let session = host.session();
-    let mut parent = original.data().dispatch_class;
-    while let Some(c) = parent {
-        let Some(cs) = session.resolver.class_like(session.session, c) else { break };
-        if !is_specific_declaration_visible(host, Decl::Class(cs), None) {
-            return false;
+    if !is_visible_with(host, symbol, Some(receiver), true) {
+        if let Some(r) = replacement {
+            candidate.set_dispatch_receiver(Some(r));
         }
-        parent = c.outer();
     }
     true
 }
 
-/// The type of a dispatch receiver for protected checks (`super` uses the type of `this`).
-fn receiver_type_for_visibility(host: &dyn ResolutionHost, e: &AtomExpr, t: TypeId) -> TypeId {
-    if let AtomExpr::Expr(e) = e {
-        if matches!(host.expr_kind(*e), ExprKind::SuperReceiver) {
-            if let Some(this) = host.tower_data_context().implicit_value_storage.last_dispatch_receiver() {
-                return this.ty();
+/// `removeSmartCastTypeForAttemptToFitVisibility`: the receiver without its stable smart cast,
+/// with the atom to use as the new dispatch receiver when the original expression itself is it.
+fn remove_smart_cast_type_for_attempt_to_fit_visibility(host: &dyn ResolutionHost, expr: &AtomExpr, receiver_type: TypeId) -> Option<(Receiver, Option<AtomRef>)> {
+    let ctx = host.session().ctx;
+    let (original_type, original_atom) = match expr {
+        AtomExpr::Expr(e) => match host.expr_kind(*e) {
+            ExprKind::SmartCast { original, is_stable: true, .. } => (host.resolved_type(original), AtomExpr::Expr(original)),
+            _ => return None,
+        },
+        AtomExpr::Implicit { value, ty } if *ty != value.original_type() => (value.original_type(), AtomExpr::Implicit { value: value.clone(), ty: value.original_type() }),
+        _ => return None,
+    };
+    if ktrs_sema::typesystem::type_utils::is_nullable_nothing(receiver_type) {
+        return None;
+    }
+    let original_not_nullable = ctx.make_definitely_not_null_or_not_null(original_type, false);
+    if original_not_nullable == receiver_type {
+        return None;
+    }
+    if ctx.is_nullable_type(original_type) && !ctx.is_nullable_type(receiver_type) {
+        // A not-null smart cast of the original expression (`buildSmartCastExpression`).
+        let mut r = receiver_of(host, expr, original_not_nullable);
+        r.this_bound = None;
+        return Some((r, None));
+    }
+    let r = receiver_of(host, &original_atom, original_type);
+    let atom = match original_atom {
+        AtomExpr::Expr(x) => super::atoms::create_raw_atom_for_expr(host, x),
+        other => ConeResolutionAtom::leaf(other),
+    };
+    Some((r, Some(atom)))
+}
+
+/// `FirVisibilityChecker.isVisible(declaration, ..., dispatchReceiver, staticQualifierClassForCallable,
+/// skipCheckForContainingClassVisibility)`.
+fn is_visible_with(host: &dyn ResolutionHost, symbol: CallableSymbol, receiver: Option<Receiver>, skip_check_for_containing_class_visibility: bool) -> bool {
+    let original = member_scopes::original_or_self(symbol);
+    if !is_specific_declaration_visible(host, Decl::Callable(original), receiver.as_ref()) {
+        return false;
+    }
+    if skip_check_for_containing_class_visibility {
+        return true;
+    }
+    let is_static = is_static(Decl::Callable(symbol));
+    if let Some(q) = receiver.filter(|r| is_static && r.is_explicit).and_then(|r| r.qualifier_class) {
+        return is_specific_declaration_visible(host, Decl::Class(q), None);
+    }
+    let session = host.session();
+    let mut parent = containing_non_local_class_of_callable(host, symbol, receiver.as_ref());
+    while let Some(c) = parent {
+        if !is_specific_declaration_visible(host, Decl::Class(c), None) {
+            return false;
+        }
+        parent = if c.class_id().is_local() { None } else { c.class_id().outer().and_then(|o| session.resolver.class_like(session.session, o)) };
+    }
+    true
+}
+
+/// The class of `FirCallableDeclaration.dispatchReceiverClassTypeOrNull()` (source members keep
+/// the dispatch receiver type implicit as their `dispatch_class`).
+fn dispatch_receiver_class_or_null(s: CallableSymbol) -> Option<ClassId> {
+    let d = s.data();
+    match d.dispatch_receiver_type.map(|t| (t, t.kind())) {
+        Some((_, TypeKind::Intersection { .. })) if member_scopes::is_intersection_override(s) => d.original.and_then(dispatch_receiver_class_or_null),
+        Some((t, TypeKind::Class { .. })) => t.class_id(),
+        Some(_) => None,
+        None if is_static(Decl::Callable(s)) => None,
+        None => d.dispatch_class,
+    }
+}
+
+/// `containingNonLocalClass` of a callable (the head of `parentDeclarationSequence`): the class
+/// that represents the member's dispatch receiver class in the receiver's type, the use-site
+/// subclass for statics, or the containing class.
+fn containing_non_local_class_of_callable(host: &dyn ResolutionHost, s: CallableSymbol, receiver: Option<&Receiver>) -> Option<ClassSymbol> {
+    let session = host.session();
+    if let Some(r) = receiver {
+        if let Some(base) = dispatch_receiver_class_or_null(s).and_then(|c| star_projected(host, c, false)) {
+            if let Some(c) = find_class_representation(host, r.ty, base).and_then(|id| session.resolver.class_like(session.session, id)) {
+                return Some(c);
             }
         }
     }
-    t
+    let containing_tag = member_scopes::containing_class_lookup_tag(s)?;
+    let containing_class = session.resolver.class_like(session.session, containing_tag);
+    if containing_class.is_some() && is_static(Decl::Callable(s)) {
+        if let Some(c) = containing_classes(host).into_iter().find(|c| is_subclass_of(host, *c, containing_tag)) {
+            return Some(c);
+        }
+    }
+    containing_class
+}
+
+/// `ConeKotlinType.findClassRepresentation(dispatchReceiverParameterType, session)`.
+fn find_class_representation(host: &dyn ResolutionHost, t: TypeId, dispatch_receiver_parameter_type: TypeId) -> Option<ClassId> {
+    let s = host.session();
+    let ctx = s.ctx;
+    let among = |types: &[TypeId]| -> Option<ClassId> {
+        let sup = dispatch_receiver_parameter_type.lower_bound_if_flexible();
+        let compatible = types.iter().copied().find(|x| ctx.is_subtype_of_types(*x, sup, false))?;
+        find_class_representation(host, compatible, sup)
+    };
+    match t.kind() {
+        TypeKind::Class { .. } => ctx.fully_expanded_type(t).class_id(),
+        TypeKind::Dynamic { upper, .. } => find_class_representation(host, *upper, dispatch_receiver_parameter_type),
+        TypeKind::Flexible { lower, .. } => find_class_representation(host, *lower, dispatch_receiver_parameter_type),
+        TypeKind::Captured { constructor, .. } => among(constructor.supertypes()),
+        TypeKind::DefinitelyNotNull { original } => find_class_representation(host, *original, dispatch_receiver_parameter_type),
+        TypeKind::IntegerLiteral { lit, .. } => among(&ktrs_sema::typesystem::integer_literals::possible_types(lit.possible)),
+        TypeKind::Intersection { types, .. } => among(types),
+        TypeKind::TypeParameter { param, .. } => among(ctx.get_upper_bounds(*param)),
+        // Type variables and stub types of non-type-parameter origin have no class.
+        TypeKind::TypeVariable { .. } | TypeKind::Stub { .. } | TypeKind::Error { .. } => None,
+    }
 }
 
 fn visibility_of(decl: Decl) -> Visibility {
@@ -103,11 +276,12 @@ fn is_static(decl: Decl) -> bool {
     }
 }
 
+/// `isVariableOrNamedFunction()` (variables, named functions and property accessors).
 fn is_variable_or_named_function(decl: Decl) -> bool {
-    matches!(decl, Decl::Callable(s) if matches!(s.kind(), CallableKind::Function | CallableKind::Property | CallableKind::Field | CallableKind::SyntheticProperty))
+    matches!(decl, Decl::Callable(s) if !matches!(s.kind(), CallableKind::Constructor | CallableKind::AnonymousFunction))
 }
 
-fn is_specific_declaration_visible(host: &dyn ResolutionHost, decl: Decl, dispatch_type: Option<TypeId>) -> bool {
+fn is_specific_declaration_visible(host: &dyn ResolutionHost, decl: Decl, receiver: Option<&Receiver>) -> bool {
     match visibility_of(decl) {
         Visibility::Public | Visibility::Unknown | Visibility::Local => true,
         Visibility::Internal => {
@@ -123,16 +297,16 @@ fn is_specific_declaration_visible(host: &dyn ResolutionHost, decl: Decl, dispat
                     Origin::Source { file, .. } | Origin::Local { file, .. } => file == host.file(),
                     _ => true,
                 },
-                Some(owner) => can_see_private_member_of(host, decl, owner, dispatch_type),
+                Some(owner) => can_see_private_member_of(host, decl, owner, receiver),
             }
         }
         Visibility::Protected => match owner_class(decl) {
-            Some(owner) => can_see_protected_member_of(host, decl, owner, dispatch_type),
+            Some(owner) => can_see_protected_member_of(host, decl, owner, receiver),
             None => false,
         },
         Visibility::PackagePrivate => package_of(decl) == use_site_package(host),
         Visibility::ProtectedAndPackage => {
-            package_of(decl) == use_site_package(host) || owner_class(decl).is_some_and(|owner| can_see_protected_member_of(host, decl, owner, dispatch_type))
+            package_of(decl) == use_site_package(host) || owner_class(decl).is_some_and(|owner| can_see_protected_member_of(host, decl, owner, receiver))
         }
     }
 }
@@ -155,26 +329,32 @@ fn containing_classes(host: &dyn ResolutionHost) -> Vec<ClassSymbol> {
 /// `ownerIfCompanion`.
 fn owner_if_companion(host: &dyn ResolutionHost, c: ClassId) -> Option<ClassId> {
     let outer = c.outer()?;
+    if c.is_local() {
+        return None;
+    }
     let s = host.session();
     let sym = s.resolver.class_like(s.session, c)?;
     s.resolver.is_companion(sym).then_some(outer)
 }
 
-fn can_see_private_member_of(host: &dyn ResolutionHost, decl: Decl, owner: ClassId, dispatch_type: Option<TypeId>) -> bool {
+/// `propertyIfAccessor.propertyIfBackingField.dispatchReceiverClassLookupTagOrNull()`.
+fn dispatch_receiver_parameter_class(s: CallableSymbol) -> Option<ClassId> {
+    dispatch_receiver_class_or_null(s)
+}
+
+fn can_see_private_member_of(host: &dyn ResolutionHost, decl: Decl, owner: ClassId, receiver: Option<&Receiver>) -> bool {
     if let Some(companion_owner) = owner_if_companion(host, owner) {
-        return can_see_private_member_of(host, decl, companion_owner, dispatch_type);
+        return can_see_private_member_of(host, decl, companion_owner, receiver);
     }
-    if let (Some(t), false) = (dispatch_type, is_static(decl)) {
-        if let Decl::Callable(s) = decl {
-            if let Some(receiver_class) = member_scopes::containing_class_lookup_tag(s) {
-                let s2 = host.session();
-                let star = star_projected(host, receiver_class, true);
-                if let Some(star) = star {
-                    if !s2.ctx.is_subtype_of_types(t, star, false) {
-                        return false;
-                    }
-                }
-            }
+    // Private static members are not accessible through a use-site dispatch receiver.
+    if let (Some(r), Decl::Callable(s), false) = (receiver, decl, is_static(decl)) {
+        let Some(parameter_class) = dispatch_receiver_parameter_class(s) else { return true };
+        let Some(star) = star_projected(host, parameter_class, true) else { return true };
+        if find_class_representation(host, r.ty, star) != Some(parameter_class) {
+            return false;
+        }
+        if visibility_of(decl) == Visibility::PrivateToThis && r.this_bound != Some(Some(parameter_class)) {
+            return false;
         }
     }
     containing_classes(host).iter().any(|c| c.class_id() == owner)
@@ -187,6 +367,7 @@ fn star_projected(host: &dyn ResolutionHost, class: ClassId, nullable: bool) -> 
     Some(TypeId::class(class, args, nullable))
 }
 
+/// `isSubclassOf(ownerLookupTag, isStrict = false)`.
 fn is_subclass_of(host: &dyn ResolutionHost, class: ClassSymbol, owner: ClassId) -> bool {
     if class.class_id() == owner {
         return true;
@@ -197,33 +378,47 @@ fn is_subclass_of(host: &dyn ResolutionHost, class: ClassSymbol, owner: ClassId)
     ctx.is_subtype_of_types(class_star, owner_star, false)
 }
 
-fn can_see_protected_member_of(host: &dyn ResolutionHost, decl: Decl, owner: ClassId, dispatch_type: Option<TypeId>) -> bool {
+/// `canSeeProtectedMemberOf(usedSymbol, containingDeclarationOfUseSite, dispatchReceiver, ...)`.
+fn can_see_protected_member_of(host: &dyn ResolutionHost, decl: Decl, owner: ClassId, receiver: Option<&Receiver>) -> bool {
+    // The dispatch receiver is not relevant for protected statics.
     let is_static = matches!(decl, Decl::Callable(s) if s.data().status.get().is_some_and(|st| st.has(sf::STATIC)));
-    let dispatch_type = dispatch_type.filter(|_| !is_static);
-    if can_see_private_member_of(host, decl, owner, dispatch_type) {
+    let receiver = receiver.filter(|_| !is_static);
+    let is_synthetic_property = matches!(decl, Decl::Callable(s) if s.kind() == CallableKind::SyntheticProperty);
+    if can_see_private_member_of(host, decl, owner, receiver) {
         return true;
     }
-    let ctx = host.session().ctx;
-    for class in containing_classes(host) {
-        if let Some(companion_owner) = dispatch_type.and_then(|t| t.lower_bound_if_flexible().class_id()).and_then(|c| owner_if_companion(host, c)) {
-            if is_subclass_of(host, class, companion_owner) {
-                return true;
-            }
-        }
-        if !is_subclass_of(host, class, owner) {
-            continue;
-        }
-        if !is_variable_or_named_function(decl) {
+    if is_synthetic_property && use_site_package(host) == owner.package() {
+        return true;
+    }
+    containing_classes(host).into_iter().any(|class| can_see_protected_member_of_class(host, class, receiver, owner, is_variable_or_named_function(decl), is_synthetic_property))
+}
+
+/// `canSeeProtectedMemberOf(containingUseSiteClass, dispatchReceiver, ownerLookupTag, ...)`.
+fn can_see_protected_member_of_class(host: &dyn ResolutionHost, class: ClassSymbol, receiver: Option<&Receiver>, owner: ClassId, is_variable_or_named_function: bool, is_synthetic_property: bool) -> bool {
+    if let Some(companion_owner) = receiver.and_then(|r| r.ty.lower_bound_if_flexible().class_id()).and_then(|c| owner_if_companion(host, c)) {
+        if is_subclass_of(host, class, companion_owner) {
             return true;
         }
-        let Some(t) = dispatch_type else { return true };
-        let Some(class_star) = star_projected(host, class.class_id(), false) else { continue };
+    }
+    if !is_subclass_of(host, class, owner) {
+        return false;
+    }
+    if !is_variable_or_named_function {
+        return true;
+    }
+    does_receiver_fit_for_protected_visibility(host, receiver, class, owner, is_synthetic_property)
+}
+
+/// `doesReceiverFitForProtectedVisibility`.
+fn does_receiver_fit_for_protected_visibility(host: &dyn ResolutionHost, receiver: Option<&Receiver>, class: ClassSymbol, owner: ClassId, is_synthetic_property: bool) -> bool {
+    let Some(r) = receiver else { return true };
+    // `super`: the type of `this`, not of `super`, is checked.
+    let t = r.super_this_type.unwrap_or(r.ty);
+    let ctx = host.session().ctx;
+    if let Some(class_star) = star_projected(host, class.class_id(), false) {
         if ctx.is_subtype_of_types(ctx.fully_expanded_type(t), class_star, false) {
             return true;
         }
-        if matches!(decl, Decl::Callable(s) if s.kind() == CallableKind::SyntheticProperty) && class.class_id().package() == owner.package() {
-            return true;
-        }
     }
-    false
+    is_synthetic_property && class.class_id().package() == owner.package()
 }

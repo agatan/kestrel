@@ -167,7 +167,6 @@ impl<'e> TestHost<'e> {
                 }
                 CompletionWrite::ExpressionType { expr, ty } => self.nodes[expr.0 as usize].ty = Some(ty),
                 CompletionWrite::SubstituteAfterPcla { substitutor, .. } => {
-                    use ktrs_sema::typesystem::substitution::ConeSubstitutor;
                     let ctx = self.env.session.ctx;
                     for n in &mut self.nodes {
                         if let Some(t) = n.ty {
@@ -501,6 +500,10 @@ const val ANSWER = BASE + Consts.TWO
 const val NEG = -ANSWER * 2L
 annotation class Tagged(val name: String, vararg val ids: Int, val k: kotlin.reflect.KClass<*> = Any::class)
 @Tagged("x${ANSWER}", 1, 2, k = String::class) class TaggedClass
+class Outer { private open class PBase { fun inherited(): Int = 0 }; class Pub : PBase() }
+val pub: Outer.Pub = Outer.Pub()
+open class ProtBase { protected fun prot(): Int = 1 }
+class ProtSub : ProtBase()
 "#;
 
 fn with_env(f: impl FnOnce(&Env)) {
@@ -827,6 +830,18 @@ fn source_constants_and_annotation_arguments() {
         assert_eq!(arg("name"), Some(C::String("x42".into())));
         assert_eq!(arg("ids"), Some(C::Array(vec![C::Int(1), C::Int(2)])));
         assert!(matches!(arg("k"), Some(C::Class(_))));
+    });
+}
+
+#[test]
+fn visibility_through_receiver() {
+    // A public member inherited from a private class is visible through a public subclass
+    // (`parentDeclarationSequence` starts from the receiver's class representation).
+    check(mcall(E::Name("pub"), "inherited", vec![]), "kotlin.Int", "test.Outer.PBase.inherited()");
+    with_env(|env| {
+        let mut h = TestHost::new(env);
+        h.resolve(&mcall(call("ProtSub", vec![]), "prot", vec![]), ResolutionMode::ContextIndependent);
+        assert_eq!(h.errors, vec!["Visibility".to_string()]);
     });
 }
 
