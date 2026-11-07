@@ -226,8 +226,21 @@ fn resolve_imported(s: &JavaModelSession, scope: &Scope, name: Name, full: bool)
     let mut found: Option<ClassId> = None;
     for &outer_fq in &imports.static_star {
         let Some(outer) = resolve_as_class_id(s, outer_fq)? else { continue };
-        let nested = outer.nested(name);
-        if s.class_exists(nested)? && is_importable(s, scope, nested)? {
+        let declared = outer.nested(name);
+        // Static members include inherited member types (JLS 7.5.4), e.g. javac's
+        // `import static ...UninitializedType.*` bringing `PoolConstant.LoadableConstant`.
+        // Deviation from java-direct, which only probes declared ones.
+        let nested = if s.class_exists(declared)? {
+            declared
+        } else if full {
+            match inherited_member_type(s, scope, name, outer)? {
+                Some(id) => id,
+                None => continue,
+            }
+        } else {
+            continue;
+        };
+        if is_importable(s, scope, nested)? {
             if !full {
                 return Ok(Some(nested));
             }
