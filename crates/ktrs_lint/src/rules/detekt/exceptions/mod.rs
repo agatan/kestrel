@@ -2,6 +2,32 @@
 
 use crate::rule::RuleProvider;
 
+mod exception_raised_in_unexpected_location;
+mod not_implemented_declaration;
+mod print_stack_trace;
+mod rethrow_caught_exception;
+mod swallowed_exception;
+mod throwing_exception_from_finally;
+mod throwing_exception_in_main;
+mod throwing_exceptions_without_message_or_cause;
+mod throwing_new_instance_of_same_exception;
+mod too_generic_exception_caught;
+mod too_generic_exception_thrown;
+mod util;
+
+/// Rules in detekt's `ExceptionsProvider` order (rules requiring type resolution are not ported).
 pub fn providers() -> Vec<RuleProvider> {
-    Vec::new()
+    vec![
+        too_generic_exception_caught::provider(),
+        exception_raised_in_unexpected_location::provider(),
+        too_generic_exception_thrown::provider(),
+        not_implemented_declaration::provider(),
+        print_stack_trace::provider(),
+        throwing_exceptions_without_message_or_cause::provider(),
+        throwing_exception_from_finally::provider(),
+        throwing_exception_in_main::provider(),
+        rethrow_caught_exception::provider(),
+        throwing_new_instance_of_same_exception::provider(),
+        swallowed_exception::provider(),
+    ]
 }
