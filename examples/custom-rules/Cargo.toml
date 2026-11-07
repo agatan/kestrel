@@ -13,3 +13,7 @@ path = "src/main.rs"
 ktrs = { path = "../../crates/ktrs" }
 ktrs_lint = { path = "../../crates/ktrs_lint" }
 ktrs_syntax = { path = "../../crates/ktrs_syntax" }
+
+[dev-dependencies]
+ktrs_resolve = { path = "../../crates/ktrs_resolve" }
+ktrs_sema = { path = "../../crates/ktrs_sema" }

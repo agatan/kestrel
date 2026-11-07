@@ -251,6 +251,8 @@ version = "0.1.0"
 dependencies = [
  "ktrs",
  "ktrs_lint",
+ "ktrs_resolve",
+ "ktrs_sema",
  "ktrs_syntax",
 ]
 
