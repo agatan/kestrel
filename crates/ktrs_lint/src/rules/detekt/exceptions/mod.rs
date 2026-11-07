@@ -15,6 +15,10 @@ mod too_generic_exception_caught;
 mod too_generic_exception_thrown;
 mod util;
 
+// Rules requiring type resolution.
+mod instance_of_check_for_exception;
+mod return_from_finally;
+
 /// Rules in detekt's `ExceptionsProvider` order (rules requiring type resolution are not ported).
 pub fn providers() -> Vec<RuleProvider> {
     vec![
@@ -29,5 +33,7 @@ pub fn providers() -> Vec<RuleProvider> {
         rethrow_caught_exception::provider(),
         throwing_new_instance_of_same_exception::provider(),
         swallowed_exception::provider(),
+        return_from_finally::provider(),
+        instance_of_check_for_exception::provider(),
     ]
 }
