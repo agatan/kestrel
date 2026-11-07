@@ -43,6 +43,8 @@ pub struct Finding {
     pub end: u32,
     pub message: String,
     pub edits: Vec<Edit>,
+    /// The rule can autocorrect this finding (ktlint `canBeAutoCorrected`).
+    pub correctable: bool,
 }
 
 pub trait Rule: Send + Sync {
@@ -96,12 +98,15 @@ impl<'a> FileContext<'a> {
             end,
             message: message.into(),
             edits: Vec::new(),
+            correctable: false,
         });
     }
     pub fn report_with_fix(&mut self, element: NodeId, start: u32, end: u32, message: impl Into<String>, edits: Vec<Edit>) {
         self.report_range(element, start, end, message);
+        let f = self.findings.last_mut().unwrap();
+        f.correctable = true;
         if self.autocorrect {
-            self.findings.last_mut().unwrap().edits = edits;
+            f.edits = edits;
         }
     }
 }

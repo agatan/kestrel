@@ -13,7 +13,7 @@ fn usage() -> ExitCode {
         "usage:
   ktrs parse <paths...>                       parse all .kt/.kts files, report syntax errors and timing
   ktrs check --model model.json               analyze a Gradle project exported by gradle/ktrs-model.init.gradle
-  ktrs lint --model model.json [--task detekt] [--format text|checkstyle]
+  ktrs lint --model model.json [--task detekt] [--format text|checkstyle] [--auto-correct|--no-auto-correct]
                                               lint the inputs of the project's detekt tasks
   ktrs lint [--config detekt.yml] [--build-upon-default-config[=true|false]] [--base dir]
             [--format text|checkstyle] <paths...>
@@ -129,9 +129,37 @@ fn cmd_parse(args: &[String]) -> ExitCode {
     }
 }
 
+/// Apply the autocorrect edits of `issues` to the files and write them back.
+fn write_fixes(sources: &[(String, String)], issues: &[ktrs_lint::Issue]) -> Result<usize, String> {
+    let mut by_path: std::collections::HashMap<&str, Vec<&ktrs_lint::Issue>> = std::collections::HashMap::new();
+    for i in issues.iter().filter(|i| !i.finding.edits.is_empty()) {
+        by_path.entry(i.path.as_str()).or_default().push(i);
+    }
+    let mut written = 0;
+    for (path, text) in sources {
+        let Some(file_issues) = by_path.get(path.as_str()) else { continue };
+        let normalized = ktrs_lint::engine::normalize_line_separators(text);
+        if let Some(fixed) = ktrs_lint::engine::apply_edits(&normalized, file_issues) {
+            let out = ktrs_lint::engine::restore_line_separators(text, fixed);
+            std::fs::write(path, out).map_err(|e| format!("{path}: {e}"))?;
+            written += 1;
+        }
+    }
+    Ok(written)
+}
+
+/// detekt's build failure: issues with severity error that were not auto-corrected.
+fn exit_code(issues: &[ktrs_lint::Issue]) -> ExitCode {
+    if issues.iter().any(|i| i.severity == ktrs_lint::Severity::Error && !i.auto_corrected) {
+        ExitCode::from(1)
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
 /// `ktrs lint --model model.json [--task detekt]`: lint exactly the inputs of the project's
 /// detekt Gradle tasks (sources, config, buildUponDefaultConfig, basePath).
-fn cmd_lint_model(model_path: &str, task: &str, format: &str, extra: &[ExtraRules]) -> ExitCode {
+fn cmd_lint_model(model_path: &str, task: &str, format: &str, auto_correct_override: Option<bool>, extra: &[ExtraRules]) -> ExitCode {
     let model = match ktrs_project::GradleModel::load(Path::new(model_path)) {
         Ok(m) => m,
         Err(e) => {
@@ -140,6 +168,7 @@ fn cmd_lint_model(model_path: &str, task: &str, format: &str, extra: &[ExtraRule
         }
     };
     let tasks: Vec<_> = model.detekt.iter().filter(|t| t.task == task).collect();
+    let mut fixed_files = 0;
     if tasks.is_empty() {
         eprintln!("error: no `{task}` tasks in {model_path} (re-export the model with gradle/ktrs-model.init.gradle)");
         return ExitCode::from(2);
@@ -158,9 +187,14 @@ fn cmd_lint_model(model_path: &str, task: &str, format: &str, extra: &[ExtraRule
     }
     // Group tasks with identical settings so that each distinct configuration builds one engine.
     let providers = all_providers(extra);
-    let mut groups: Vec<((Vec<PathBuf>, bool, PathBuf), Vec<PathBuf>)> = Vec::new();
+    let mut groups: Vec<((Vec<PathBuf>, bool, PathBuf, bool), Vec<PathBuf>)> = Vec::new();
     for t in &tasks {
-        let key = (t.config.clone(), t.build_upon_default_config.unwrap_or(false), t.base_path.clone().unwrap_or_else(|| model.root_dir.clone()));
+        let key = (
+            t.config.clone(),
+            t.build_upon_default_config.unwrap_or(false),
+            t.base_path.clone().unwrap_or_else(|| model.root_dir.clone()),
+            auto_correct_override.unwrap_or(t.auto_correct.unwrap_or(false)),
+        );
         match groups.iter_mut().find(|(k, _)| *k == key) {
             Some((_, files)) => files.extend(t.sources.iter().cloned()),
             None => groups.push((key, t.sources.clone())),
@@ -169,7 +203,7 @@ fn cmd_lint_model(model_path: &str, task: &str, format: &str, extra: &[ExtraRule
     let t0 = Instant::now();
     let mut all_issues = Vec::new();
     let mut n_files = 0;
-    for ((configs, build_upon, base), mut files) in groups {
+    for ((configs, build_upon, base, auto_correct), mut files) in groups {
         files.sort();
         files.dedup();
         files.retain(|f| matches!(f.extension().and_then(|e| e.to_str()), Some("kt") | Some("kts")));
@@ -189,13 +223,14 @@ fn cmd_lint_model(model_path: &str, task: &str, format: &str, extra: &[ExtraRule
             });
         }
         let config = ktrs_lint::default_config::effective_config(user, build_upon, &providers);
-        let engine = match ktrs_lint::Engine::new(&providers, &config, &base) {
+        let mut engine = match ktrs_lint::Engine::new(&providers, &config, &base) {
             Ok(e) => e,
             Err(e) => {
                 eprintln!("error: {e}");
                 return ExitCode::from(2);
             }
         };
+        engine.autocorrect = auto_correct;
         let sources = match read_all(&files) {
             Ok(s) => s,
             Err(e) => {
@@ -204,19 +239,34 @@ fn cmd_lint_model(model_path: &str, task: &str, format: &str, extra: &[ExtraRule
             }
         };
         n_files += files.len();
-        all_issues.extend(engine.lint_files(&sources));
+        let issues = engine.lint_files(&sources);
+        if auto_correct {
+            match write_fixes(&sources, &issues) {
+                Ok(n) => fixed_files += n,
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    return ExitCode::from(2);
+                }
+            }
+        }
+        all_issues.extend(issues);
     }
     let out = match format {
         "checkstyle" => ktrs_lint::report::checkstyle(&all_issues),
         _ => ktrs_lint::report::text(&all_issues),
     };
     print!("{out}");
-    eprintln!("{} `{task}` tasks, {} files, {} issues in {:?}", tasks.len(), n_files, all_issues.len(), t0.elapsed());
-    if all_issues.iter().any(|i| i.severity == ktrs_lint::Severity::Error) {
-        ExitCode::from(1)
-    } else {
-        ExitCode::SUCCESS
-    }
+    let corrected = all_issues.iter().filter(|i| i.auto_corrected).count();
+    eprintln!(
+        "{} `{task}` tasks, {} files, {} issues ({} auto-corrected, {} files rewritten) in {:?}",
+        tasks.len(),
+        n_files,
+        all_issues.len(),
+        corrected,
+        fixed_files,
+        t0.elapsed()
+    );
+    exit_code(&all_issues)
 }
 
 fn cmd_lint(args: &[String], extra: &[ExtraRules]) -> ExitCode {
@@ -224,12 +274,20 @@ fn cmd_lint(args: &[String], extra: &[ExtraRules]) -> ExitCode {
         let Some(model) = args.get(i + 1) else { return usage() };
         let task = args.iter().position(|a| a == "--task").and_then(|j| args.get(j + 1)).map(String::as_str).unwrap_or("detekt");
         let format = args.iter().position(|a| a == "--format").and_then(|j| args.get(j + 1)).map(String::as_str).unwrap_or("text");
-        return cmd_lint_model(model, task, format, extra);
+        let auto_correct = if args.iter().any(|a| a == "--auto-correct") {
+            Some(true)
+        } else if args.iter().any(|a| a == "--no-auto-correct") {
+            Some(false)
+        } else {
+            None
+        };
+        return cmd_lint_model(model, task, format, auto_correct, extra);
     }
     let mut config_path = None;
     let mut base = None;
     let mut format = "text".to_owned();
     let mut build_upon_default_config = true;
+    let mut auto_correct = false;
     let mut paths = Vec::new();
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -238,6 +296,7 @@ fn cmd_lint(args: &[String], extra: &[ExtraRules]) -> ExitCode {
             "--build-upon-default-config" | "--build-upon-default-config=true" => build_upon_default_config = true,
             "--build-upon-default-config=false" => build_upon_default_config = false,
             "--base" => base = it.next().cloned(),
+            "--auto-correct" => auto_correct = true,
             "--format" => format = it.next().cloned().unwrap_or_default(),
             _ => paths.push(PathBuf::from(a)),
         }
@@ -256,7 +315,7 @@ fn cmd_lint(args: &[String], extra: &[ExtraRules]) -> ExitCode {
     let config = ktrs_lint::default_config::effective_config(user_config, build_upon_default_config, &providers);
     let base = base.map(PathBuf::from).unwrap_or_else(|| std::env::current_dir().expect("cwd"));
     let base = std::fs::canonicalize(&base).unwrap_or(base);
-    let engine = match ktrs_lint::Engine::new(&providers, &config, Path::new(&base)) {
+    let mut engine = match ktrs_lint::Engine::new(&providers, &config, Path::new(&base)) {
         Ok(e) => e,
         Err(e) => {
             eprintln!("error: {e}");
@@ -271,19 +330,22 @@ fn cmd_lint(args: &[String], extra: &[ExtraRules]) -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    engine.autocorrect = auto_correct;
     let t = Instant::now();
     let issues = engine.lint_files(&sources);
+    if auto_correct {
+        if let Err(e) = write_fixes(&sources, &issues) {
+            eprintln!("error: {e}");
+            return ExitCode::from(2);
+        }
+    }
     let out = match format.as_str() {
         "checkstyle" => ktrs_lint::report::checkstyle(&issues),
         _ => ktrs_lint::report::text(&issues),
     };
     print!("{out}");
     eprintln!("{} files, {} rules, {} issues in {:?}", files.len(), engine.rule_count(), issues.len(), t.elapsed());
-    if issues.iter().any(|i| i.severity == ktrs_lint::Severity::Error) {
-        ExitCode::from(1)
-    } else {
-        ExitCode::SUCCESS
-    }
+    exit_code(&issues)
 }
 
 fn cmd_check(args: &[String]) -> ExitCode {

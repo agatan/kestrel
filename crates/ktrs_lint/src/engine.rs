@@ -37,6 +37,8 @@ pub struct Issue {
     pub end_line: u32,
     pub end_column: u32,
     pub severity: Severity,
+    /// Suppressed with reason "Auto correct" (excluded from build failure).
+    pub auto_corrected: bool,
 }
 
 struct PathFilter {
@@ -69,6 +71,9 @@ struct ConfiguredRule {
     set_filter: Option<PathFilter>,
     severity: Severity,
     aliases: Vec<String>,
+    /// detekt `Rule.autoCorrect`: rule `autoCorrect` (default false) and not disabled by the
+    /// rule set.
+    autocorrect: bool,
 }
 
 pub struct Engine {
@@ -98,6 +103,7 @@ impl Engine {
                 // detekt `computeSeverity`: rule, then rule set, then error.
                 severity: Severity::parse(&cfg.str_or("severity", &set_cfg.str_or("severity", "error"))),
                 aliases: cfg.str_list_or("aliases", &[]),
+                autocorrect: cfg.bool_or("autoCorrect", false) && set_cfg.bool_or("autoCorrect", true),
             });
         }
         Ok(Engine { rules, base_path: base_path.to_string_lossy().into_owned(), autocorrect: false })
@@ -138,6 +144,8 @@ impl Engine {
                 continue;
             }
             ctx.current = Some(meta);
+            // `--auto-correct` off wraps the config in detekt's DisabledAutoCorrectConfig.
+            ctx.autocorrect = self.autocorrect && r.autocorrect;
             r.rule.check(&mut ctx);
             for f in ctx.findings.drain(..) {
                 if suppressions.is_suppressed(tree, f.element, meta.id, meta.rule_set, &r.aliases) {
@@ -145,7 +153,10 @@ impl Engine {
                 }
                 let (line, column) = lines.line_col(tree.text(), f.start);
                 let (end_line, end_column) = lines.line_col(tree.text(), f.end);
-                issues.push(Issue { finding: f, path: path.to_owned(), line, column, end_line, end_column, severity: r.severity });
+                // KtlintRule.emitFinding: correctable findings of an autocorrecting rule carry the
+                // suppress reason "Auto correct" and do not fail the build.
+                let auto_corrected = f.correctable && ctx.autocorrect;
+                issues.push(Issue { finding: f, path: path.to_owned(), line, column, end_line, end_column, severity: r.severity, auto_corrected });
             }
         }
         issues
@@ -188,5 +199,38 @@ mod line_separator_tests {
         let engine = Engine::new(&providers, &config, Path::new("")).unwrap();
         let code = "enum class E(val v: Int) {\r\n    A(1),\r\n    B(2),\r\n    ;\r\n\r\n    companion object\r\n}\r\n";
         assert!(engine.lint_files(&[("E.kt".to_owned(), code.to_owned())]).is_empty());
+    }
+}
+
+/// Apply autocorrect edits of one file's issues to its (LF-normalized) text. Edits are applied
+/// in offset order; an edit overlapping an already applied one is skipped, like a second
+/// autocorrect pass would re-evaluate it. Returns `None` if nothing changes.
+pub fn apply_edits(normalized_text: &str, issues: &[&Issue]) -> Option<String> {
+    let mut edits: Vec<&crate::rule::Edit> = issues.iter().flat_map(|i| i.finding.edits.iter()).collect();
+    if edits.is_empty() {
+        return None;
+    }
+    edits.sort_by_key(|e| (e.start, e.end));
+    let mut out = String::with_capacity(normalized_text.len());
+    let mut pos = 0u32;
+    for e in edits {
+        if e.start < pos {
+            continue;
+        }
+        out.push_str(&normalized_text[pos as usize..e.start as usize]);
+        out.push_str(&e.replacement);
+        pos = e.end;
+    }
+    out.push_str(&normalized_text[pos as usize..]);
+    (out != normalized_text).then_some(out)
+}
+
+/// Restore the original line separator (detekt writes corrected files with the separator
+/// the file was read with).
+pub fn restore_line_separators(original: &str, normalized: String) -> String {
+    if original.contains("\r\n") {
+        normalized.replace('\n', "\r\n")
+    } else {
+        normalized
     }
 }

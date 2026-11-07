@@ -122,7 +122,7 @@ impl LintTest {
         for (k, v) in &self.rule_set_props {
             y.push_str(&format!("  {k}: {}\n", yaml_quote(v)));
         }
-        y.push_str(&format!("  {}:\n    active: true\n", self.rule_id));
+        y.push_str(&format!("  {}:\n    active: true\n    autoCorrect: true\n", self.rule_id));
         let mut props = self.props.clone();
         if !props.iter().any(|(k, _)| k == "maxLineLength") {
             let v = match (self.max_line_length_rule, self.code_style.as_str()) {

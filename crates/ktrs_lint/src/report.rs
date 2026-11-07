@@ -8,7 +8,8 @@ use crate::engine::{Issue, Severity};
 pub fn text(issues: &[Issue]) -> String {
     let mut s = String::new();
     for i in issues {
-        let _ = writeln!(s, "{}:{}:{}: {} [{}:{}]", i.path, i.line, i.column, i.finding.message, i.finding.rule_set, i.finding.rule);
+        let suffix = if i.auto_corrected { " (auto-corrected)" } else { "" };
+        let _ = writeln!(s, "{}:{}:{}: {} [{}:{}]{suffix}", i.path, i.line, i.column, i.finding.message, i.finding.rule_set, i.finding.rule);
     }
     s
 }

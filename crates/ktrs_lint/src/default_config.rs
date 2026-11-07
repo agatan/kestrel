@@ -28,8 +28,15 @@ use crate::rule::RuleProvider;
 /// `default-detekt-config.yml` of detekt 2.0.0-alpha.6.
 pub const DEFAULT_CONFIG_YAML: &str = include_str!("default_config.yml");
 
-static DETEKT_DEFAULT: LazyLock<Config> =
-    LazyLock::new(|| Config::from_yaml_str(DEFAULT_CONFIG_YAML).expect("embedded default_config.yml is valid YAML"));
+static DETEKT_DEFAULT: LazyLock<Config> = LazyLock::new(|| {
+    let core = Config::from_yaml_str(DEFAULT_CONFIG_YAML).expect("embedded default_config.yml is valid YAML");
+    // detekt loads the default config of every rule set provider on the classpath; the ktlint
+    // wrapper contributes its own (`ktlint:` with `autoCorrect: true` etc.).
+    let ktlint = Config::from_yaml_str(KTLINT_WRAPPER_CONFIG_YAML).expect("embedded ktlint_wrapper_config.yml is valid YAML");
+    core.with_fallback(&ktlint)
+});
+
+const KTLINT_WRAPPER_CONFIG_YAML: &str = include_str!("ktlint_wrapper_config.yml");
 
 /// detekt's core default configuration.
 pub fn detekt_default_config() -> &'static Config {
