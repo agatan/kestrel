@@ -22,18 +22,20 @@ impl std::error::Error for ConfigError {}
 pub struct Config {
     /// Layers from highest to lowest priority, all pointing at the same logical path.
     layers: Arc<[Yaml]>,
+    /// The config this one was obtained from with `sub` (detekt `Config.parent`).
+    parent: Option<Arc<Config>>,
 }
 
 impl Config {
     pub fn empty() -> Config {
-        Config { layers: Arc::from(vec![]) }
+        Config { layers: Arc::from(vec![]), parent: None }
     }
 
     pub fn from_yaml_str(text: &str) -> Result<Config, ConfigError> {
         let docs = YamlLoader::load_from_str(text).map_err(|e| ConfigError(format!("invalid YAML: {e}")))?;
         let doc = docs.into_iter().next().unwrap_or(Yaml::Hash(Default::default()));
         match doc {
-            Yaml::Hash(_) | Yaml::Null => Ok(Config { layers: Arc::from(vec![doc]) }),
+            Yaml::Hash(_) | Yaml::Null => Ok(Config { layers: Arc::from(vec![doc]), parent: None }),
             other => Err(ConfigError(format!("config root must be a mapping, got {other:?}"))),
         }
     }
@@ -42,7 +44,7 @@ impl Config {
     pub fn with_fallback(&self, fallback: &Config) -> Config {
         let mut v: Vec<Yaml> = self.layers.to_vec();
         v.extend(fallback.layers.iter().cloned());
-        Config { layers: Arc::from(v) }
+        Config { layers: Arc::from(v), parent: None }
     }
 
     /// `subConfig(key)`.
@@ -56,7 +58,13 @@ impl Config {
             })
             .filter(|y| !matches!(y, Yaml::Null | Yaml::BadValue))
             .collect();
-        Config { layers: Arc::from(v) }
+        Config { layers: Arc::from(v), parent: Some(Arc::new(self.clone())) }
+    }
+
+    /// The config this one was obtained from (`Config.parent`), e.g. the rule set config of a
+    /// rule config.
+    pub fn parent(&self) -> Option<&Config> {
+        self.parent.as_deref()
     }
 
     fn raw(&self, key: &str) -> Option<&Yaml> {
