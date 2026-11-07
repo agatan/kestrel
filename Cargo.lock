@@ -244,6 +244,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ktrs-custom-rules-example"
+version = "0.1.0"
+dependencies = [
+ "ktrs",
+ "ktrs_lint",
+ "ktrs_syntax",
+]
+
+[[package]]
 name = "ktrs_conformance"
 version = "0.1.0"
 
@@ -305,6 +314,7 @@ name = "ktrs_resolve"
 version = "0.1.0"
 dependencies = [
  "indexmap",
+ "ktrs_conformance",
  "ktrs_hir_builder",
  "ktrs_jvm",
  "ktrs_project",

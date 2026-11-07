@@ -5,6 +5,9 @@ edition.workspace = true
 license.workspace = true
 description = "Fast Kotlin type checker and linter"
 
+[lib]
+path = "src/lib.rs"
+
 [[bin]]
 name = "ktrs"
 path = "src/main.rs"

@@ -1,0 +1,15 @@
+[package]
+name = "ktrs-custom-rules-example"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "ktrs-custom"
+path = "src/main.rs"
+
+[dependencies]
+ktrs = { path = "../../crates/ktrs" }
+ktrs_lint = { path = "../../crates/ktrs_lint" }
+ktrs_syntax = { path = "../../crates/ktrs_syntax" }

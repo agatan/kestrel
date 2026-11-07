@@ -1,0 +1,358 @@
+//! ktrs command line interface as a library, so that custom rule sets can be linked into
+//! a project-specific binary.
+
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::time::Instant;
+
+use rayon::prelude::*;
+
+
+fn usage() -> ExitCode {
+    eprintln!(
+        "usage:
+  ktrs parse <paths...>                       parse all .kt/.kts files, report syntax errors and timing
+  ktrs check --model model.json               analyze a Gradle project exported by gradle/ktrs-model.init.gradle
+  ktrs lint --model model.json [--task detekt] [--format text|checkstyle]
+                                              lint the inputs of the project's detekt tasks
+  ktrs lint [--config detekt.yml] [--build-upon-default-config[=true|false]] [--base dir]
+            [--format text|checkstyle] <paths...>
+      --build-upon-default-config  layer --config over detekt's default config (default: true,
+                                   like the Gradle plugin convention); without a --config file
+                                   the default config is always used"
+    );
+    ExitCode::from(2)
+}
+
+/// Collect `.kt`/`.kts` files under `paths` (respecting .gitignore, skipping build dirs),
+/// walking directories in parallel.
+fn collect_files(paths: &[PathBuf]) -> Vec<PathBuf> {
+    use std::sync::Mutex;
+    let out = Mutex::new(Vec::new());
+    for p in paths {
+        if p.is_file() {
+            out.lock().unwrap().push(p.clone());
+            continue;
+        }
+        let walker = ignore::WalkBuilder::new(p)
+            .hidden(true)
+            .filter_entry(|e| e.file_name() != "build" && e.file_name() != ".gradle")
+            .build_parallel();
+        walker.run(|| {
+            let out = &out;
+            let mut local = Vec::new();
+            struct Flush<'a>(&'a Mutex<Vec<PathBuf>>, Vec<PathBuf>);
+            impl Drop for Flush<'_> {
+                fn drop(&mut self) {
+                    self.0.lock().unwrap().append(&mut self.1);
+                }
+            }
+            let mut flush = Flush(out, std::mem::take(&mut local));
+            Box::new(move |entry| {
+                match entry {
+                    Ok(e) => {
+                        let path = e.path();
+                        if e.file_type().is_some_and(|t| t.is_file()) && matches!(path.extension().and_then(|x| x.to_str()), Some("kt") | Some("kts")) {
+                            flush.1.push(path.to_path_buf());
+                        }
+                    }
+                    Err(err) => eprintln!("warning: {err}"),
+                }
+                ignore::WalkState::Continue
+            })
+        });
+    }
+    let mut v = out.into_inner().unwrap();
+    v.sort();
+    v
+}
+
+fn read_all(files: &[PathBuf]) -> Result<Vec<(String, String)>, String> {
+    files
+        .par_iter()
+        .map(|p| std::fs::read_to_string(p).map(|t| (p.to_string_lossy().into_owned(), t)).map_err(|e| format!("{}: {e}", p.display())))
+        .collect()
+}
+
+fn cmd_parse(args: &[String]) -> ExitCode {
+    let paths: Vec<PathBuf> = args.iter().map(PathBuf::from).collect();
+    let t0 = Instant::now();
+    let files = collect_files(&paths);
+    let t_walk = t0.elapsed();
+    let sources = match read_all(&files) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("error: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let t_read = t0.elapsed();
+    let bytes: usize = sources.iter().map(|(_, t)| t.len()).sum();
+    let lines: usize = sources.iter().map(|(_, t)| t.bytes().filter(|&b| b == b'\n').count()).sum();
+    let t1 = Instant::now();
+    let results: Vec<(usize, Vec<(u32, String)>)> = sources
+        .par_iter()
+        .map(|(path, text)| {
+            let tree = if path.ends_with(".kts") { ktrs_syntax::parse_script(text) } else { ktrs_syntax::parse_file(text) };
+            let errs = tree.errors().map(|(n, m)| (tree.node(n).start, m.to_owned())).collect();
+            (tree.len(), errs)
+        })
+        .collect();
+    let t_parse = t1.elapsed();
+    let nodes: usize = results.iter().map(|r| r.0).sum();
+    let mut n_err = 0;
+    for ((path, text), (_, errs)) in sources.iter().zip(&results) {
+        for (off, msg) in errs {
+            n_err += 1;
+            if n_err <= 50 {
+                let line = text[..*off as usize].bytes().filter(|&b| b == b'\n').count() + 1;
+                eprintln!("{path}:{line}: {msg}");
+            }
+        }
+    }
+    eprintln!(
+        "{} files, {} lines, {:.1} MB, {} nodes; walk {:?}, read {:?}, parse {:?} ({:.0} MB/s); {} syntax errors",
+        files.len(),
+        lines,
+        bytes as f64 / 1e6,
+        nodes,
+        t_walk,
+        t_read - t_walk,
+        t_parse,
+        bytes as f64 / 1e6 / t_parse.as_secs_f64(),
+        n_err
+    );
+    if n_err > 0 {
+        ExitCode::from(1)
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
+/// `ktrs lint --model model.json [--task detekt]`: lint exactly the inputs of the project's
+/// detekt Gradle tasks (sources, config, buildUponDefaultConfig, basePath).
+fn cmd_lint_model(model_path: &str, task: &str, format: &str, extra: &[ExtraRules]) -> ExitCode {
+    let model = match ktrs_project::GradleModel::load(Path::new(model_path)) {
+        Ok(m) => m,
+        Err(e) => {
+            eprintln!("error: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let tasks: Vec<_> = model.detekt.iter().filter(|t| t.task == task).collect();
+    if tasks.is_empty() {
+        eprintln!("error: no `{task}` tasks in {model_path} (re-export the model with gradle/ktrs-model.init.gradle)");
+        return ExitCode::from(2);
+    }
+    for t in &tasks {
+        if let Some(b) = &t.baseline {
+            if b.exists() {
+                eprintln!("error: {}: detekt baselines are not supported yet ({})", t.project, b.display());
+                return ExitCode::from(2);
+            }
+        }
+        if t.all_rules == Some(true) {
+            eprintln!("error: {}: `allRules = true` is not supported yet", t.project);
+            return ExitCode::from(2);
+        }
+    }
+    // Group tasks with identical settings so that each distinct configuration builds one engine.
+    let providers = all_providers(extra);
+    let mut groups: Vec<((Vec<PathBuf>, bool, PathBuf), Vec<PathBuf>)> = Vec::new();
+    for t in &tasks {
+        let key = (t.config.clone(), t.build_upon_default_config.unwrap_or(false), t.base_path.clone().unwrap_or_else(|| model.root_dir.clone()));
+        match groups.iter_mut().find(|(k, _)| *k == key) {
+            Some((_, files)) => files.extend(t.sources.iter().cloned()),
+            None => groups.push((key, t.sources.clone())),
+        }
+    }
+    let t0 = Instant::now();
+    let mut all_issues = Vec::new();
+    let mut n_files = 0;
+    for ((configs, build_upon, base), mut files) in groups {
+        files.sort();
+        files.dedup();
+        files.retain(|f| matches!(f.extension().and_then(|e| e.to_str()), Some("kt") | Some("kts")));
+        let mut user: Option<ktrs_lint::Config> = None;
+        for c in configs.iter().rev() {
+            let cfg = match std::fs::read_to_string(c).map_err(|e| e.to_string()).and_then(|t| ktrs_lint::Config::from_yaml_str(&t).map_err(|e| e.to_string())) {
+                Ok(x) => x,
+                Err(e) => {
+                    eprintln!("error: {}: {e}", c.display());
+                    return ExitCode::from(2);
+                }
+            };
+            // detekt: later config files override earlier ones.
+            user = Some(match user {
+                Some(prev) => cfg.with_fallback(&prev),
+                None => cfg,
+            });
+        }
+        let config = ktrs_lint::default_config::effective_config(user, build_upon, &providers);
+        let engine = match ktrs_lint::Engine::new(&providers, &config, &base) {
+            Ok(e) => e,
+            Err(e) => {
+                eprintln!("error: {e}");
+                return ExitCode::from(2);
+            }
+        };
+        let sources = match read_all(&files) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("error: {e}");
+                return ExitCode::from(2);
+            }
+        };
+        n_files += files.len();
+        all_issues.extend(engine.lint_files(&sources));
+    }
+    let out = match format {
+        "checkstyle" => ktrs_lint::report::checkstyle(&all_issues),
+        _ => ktrs_lint::report::text(&all_issues),
+    };
+    print!("{out}");
+    eprintln!("{} `{task}` tasks, {} files, {} issues in {:?}", tasks.len(), n_files, all_issues.len(), t0.elapsed());
+    if all_issues.iter().any(|i| i.severity == ktrs_lint::Severity::Error) {
+        ExitCode::from(1)
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
+fn cmd_lint(args: &[String], extra: &[ExtraRules]) -> ExitCode {
+    if let Some(i) = args.iter().position(|a| a == "--model") {
+        let Some(model) = args.get(i + 1) else { return usage() };
+        let task = args.iter().position(|a| a == "--task").and_then(|j| args.get(j + 1)).map(String::as_str).unwrap_or("detekt");
+        let format = args.iter().position(|a| a == "--format").and_then(|j| args.get(j + 1)).map(String::as_str).unwrap_or("text");
+        return cmd_lint_model(model, task, format, extra);
+    }
+    let mut config_path = None;
+    let mut base = None;
+    let mut format = "text".to_owned();
+    let mut build_upon_default_config = true;
+    let mut paths = Vec::new();
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--config" => config_path = it.next().cloned(),
+            "--build-upon-default-config" | "--build-upon-default-config=true" => build_upon_default_config = true,
+            "--build-upon-default-config=false" => build_upon_default_config = false,
+            "--base" => base = it.next().cloned(),
+            "--format" => format = it.next().cloned().unwrap_or_default(),
+            _ => paths.push(PathBuf::from(a)),
+        }
+    }
+    let user_config = match config_path {
+        Some(p) => match std::fs::read_to_string(&p).map_err(|e| e.to_string()).and_then(|t| ktrs_lint::Config::from_yaml_str(&t).map_err(|e| e.to_string())) {
+            Ok(c) => Some(c),
+            Err(e) => {
+                eprintln!("error: {p}: {e}");
+                return ExitCode::from(2);
+            }
+        },
+        None => None,
+    };
+    let providers = all_providers(extra);
+    let config = ktrs_lint::default_config::effective_config(user_config, build_upon_default_config, &providers);
+    let base = base.map(PathBuf::from).unwrap_or_else(|| std::env::current_dir().expect("cwd"));
+    let base = std::fs::canonicalize(&base).unwrap_or(base);
+    let engine = match ktrs_lint::Engine::new(&providers, &config, Path::new(&base)) {
+        Ok(e) => e,
+        Err(e) => {
+            eprintln!("error: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let files = collect_files(&paths);
+    let sources = match read_all(&files) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("error: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let t = Instant::now();
+    let issues = engine.lint_files(&sources);
+    let out = match format.as_str() {
+        "checkstyle" => ktrs_lint::report::checkstyle(&issues),
+        _ => ktrs_lint::report::text(&issues),
+    };
+    print!("{out}");
+    eprintln!("{} files, {} rules, {} issues in {:?}", files.len(), engine.rule_count(), issues.len(), t.elapsed());
+    if issues.iter().any(|i| i.severity == ktrs_lint::Severity::Error) {
+        ExitCode::from(1)
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
+fn cmd_check(args: &[String]) -> ExitCode {
+    let mut model = None;
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--model" => model = it.next().cloned(),
+            _ => return usage(),
+        }
+    }
+    let Some(model) = model else { return usage() };
+    let t0 = Instant::now();
+    let project = match ktrs_project::GradleModel::load(Path::new(&model)) {
+        Ok(m) => ktrs_project::Project::from_model(m),
+        Err(e) => {
+            eprintln!("error: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    for f in &project.failed {
+        eprintln!("warning: {}:{} was not exported by Gradle and will not be analyzed: {}", f.project, f.task, f.error);
+    }
+    let analysis = match ktrs_resolve::driver::Analysis::load(project) {
+        Ok(a) => a,
+        Err(e) => {
+            eprintln!("error: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let classes: usize = analysis.sessions.iter().map(|s| s.sources.class_count()).sum();
+    eprintln!(
+        "{} sessions, {} files, {} source classes; parse+hir {:?}, index {:?}, total {:?}",
+        analysis.sessions.len(),
+        analysis.files.len(),
+        classes,
+        analysis.timings.parse_and_build,
+        analysis.timings.index,
+        t0.elapsed()
+    );
+    ExitCode::SUCCESS
+}
+
+/// A function returning additional rule providers (custom rule sets).
+pub type ExtraRules = fn() -> Vec<ktrs_lint::RuleProvider>;
+
+fn all_providers(extra: &[ExtraRules]) -> Vec<ktrs_lint::RuleProvider> {
+    let mut v = ktrs_lint::rules::all();
+    for f in extra {
+        v.extend(f());
+    }
+    v
+}
+
+/// Entry point of the `ktrs` CLI. Custom rule sets are added by building your own binary:
+///
+/// ```ignore
+/// fn main() -> std::process::ExitCode {
+///     ktrs::run(std::env::args().skip(1).collect(), &[my_rules::providers])
+/// }
+/// ```
+pub fn run(args: Vec<String>, extra: &[ExtraRules]) -> ExitCode {
+    // The parser and resolver are recursive ports of the Kotlin compiler; deeply nested
+    // real-world code needs far more than the default 2 MiB thread stack.
+    rayon::ThreadPoolBuilder::new().stack_size(64 << 20).build_global().expect("thread pool");
+    match args.first().map(|s| s.as_str()) {
+        Some("parse") => cmd_parse(&args[1..]),
+        Some("lint") => cmd_lint(&args[1..], extra),
+        Some("check") => cmd_check(&args[1..]),
+        _ => usage(),
+    }
+}
