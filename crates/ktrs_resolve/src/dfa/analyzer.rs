@@ -499,7 +499,7 @@ impl DataFlowAnalyzer {
         let is_eq = matches!(op, EqualityOperator::Eq | EqualityOperator::Identity);
         // `when (true) { s != null -> ... }`: the subject can only be the lhs.
         let left_unwrapped = match host.shape(left) {
-            ExprShape::WhenSubject { subject: Some(s) } => s,
+            ExprShape::WhenSubject { subject: Some(s), .. } => s,
             _ => left,
         };
         let left_const = match host.shape(left_unwrapped) {

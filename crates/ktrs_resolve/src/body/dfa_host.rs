@@ -161,7 +161,11 @@ impl DfaHost for BodyResolver {
                         _ => None,
                     }
                 });
-                ExprShape::WhenSubject { subject }
+                let variable = variable.filter(|_| body == self.body_id).and_then(|v| match self.local_symbols.get(v.idx()).copied().flatten() {
+                    Some(super::LocalSymbol::Callable(c)) => Self::callee_info(ResolvedSymbol::Callable(c)),
+                    _ => None,
+                });
+                ExprShape::WhenSubject { subject, variable }
             }
             ExprKind::QualifiedAccess { callee: Reference::BoundThis { bound, .. }, .. } => ExprShape::ThisReceiver {
                 bound: bound.map(|b| match b {

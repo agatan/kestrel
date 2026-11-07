@@ -331,20 +331,11 @@ impl BodyResolver {
         };
         let is_contradiction = matches!(c.callee, CalleeWrite::Error { .. }) && c.candidate.lowest_applicability().is_success();
         let callee = self.resolved_callee_of_write(e, name, source, previous_error, c.callee.clone());
-        let mut ty = c.result_type;
-        // A conflict between the expected type and the inferred type: the expression gets the
-        // common supertype of its arguments, so that INITIALIZER_TYPE_MISMATCH /
-        // RETURN_TYPE_MISMATCH is reported.
-        if !ty.is_error() && is_contradiction {
-            let argument_types: Vec<TypeId> = c.argument_mapping.iter().map(|(a, _)| self.resolved_type(self.expr_of_ref(*a))).collect();
-            if !argument_types.is_empty() {
-                let t = common_super_type(self.ctx, &argument_types);
-                if !tu::contains(t, &mut |x| x.is_error()) {
-                    ty = t;
-                }
-            }
+        if !c.result_type.is_error() && is_contradiction {
+            // Resolved after the arguments are written (`write_result_types_of_synthetic_call_blocks`).
+            self.synthetic_calls_with_contradiction.insert(e);
         }
-        self.set_ty(e, ty);
+        self.set_ty(e, c.result_type);
         self.synthetic_callees.insert(e, callee);
     }
 
@@ -358,8 +349,21 @@ impl BodyResolver {
             ExprKind::CheckNotNull { argument } => vec![*argument],
             _ => Vec::new(),
         };
-        for a in arguments {
-            self.write_block_result_type(a);
+        for a in &arguments {
+            self.write_block_result_type(*a);
+        }
+        // A conflict between the expected type and the inferred type: the expression gets the
+        // common supertype of its arguments, so that INITIALIZER_TYPE_MISMATCH /
+        // RETURN_TYPE_MISMATCH is reported.
+        if self.synthetic_calls_with_contradiction.remove(&e) && !arguments.is_empty() {
+            let argument_types: Vec<TypeId> = arguments.iter().map(|a| self.resolved_type(*a)).collect();
+            let improper = |t: &TypeId| tu::contains(*t, &mut |x| x.is_error() || matches!(x.kind(), ktrs_sema::types::TypeKind::TypeVariable { .. } | ktrs_sema::types::TypeKind::Stub { .. }));
+            if !argument_types.iter().any(improper) {
+                let t = common_super_type(self.ctx, &argument_types);
+                if !tu::contains(t, &mut |x| x.is_error()) {
+                    self.set_ty(e, t);
+                }
+            }
         }
     }
 

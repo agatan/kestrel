@@ -166,6 +166,7 @@ fn debug_file() {
     let text = std::fs::read_to_string(path).expect("file");
     let p = resolve(&text);
     eprintln!("internal errors: {:?}", p.internal_errors);
+    eprintln!("diagnostics: {:?}", reported(&p));
     // `DeclKey { body: Some(BodyId(b)), decl: DeclId(d) }` in a message: show the declaration.
     for (_, m) in &p.internal_errors {
         let (Some(b), Some(d)) = (m.find("BodyId("), m.find("DeclId(")) else { continue };
@@ -239,4 +240,17 @@ fn explicit_type_arguments_of_inner_and_local_class_constructors() {
     // Constructors take only the class's own type parameters as explicit type arguments.
     let p = resolve("class O<E> { inner class I<F> }\nfun f(o: O<String>) = o.I<Int>()\nfun <T> g() { class L<S>; L<Int>() }\n");
     assert_eq!(reported(&p), vec![]);
+}
+
+#[test]
+fn when_subject_smart_casts() {
+    // The subject access of `when (x)` is a property access of the subject variable: `is` checks
+    // smart cast the subject (and, through the alias, `x`), also inside arguments of generic calls.
+    let p = resolve(
+        "sealed interface D { class A(val t: String) : D; class B(val r: String) : D }\n\
+         fun f(d: D): Map<String, Any?> = when (d) { is D.A -> mapOf(\"t\" to d.t); is D.B -> mapOf(\"r\" to d.r) }\n\
+         fun g(d: Any) = when (val x = d) { is D.B -> x.r + d.r; else -> \"\" }\n\
+         fun h(s: String?) = when (s) { null -> 0; else -> s.length }\n",
+    );
+    assert!(p.diagnostics.is_empty(), "{:?}", reported(&p));
 }

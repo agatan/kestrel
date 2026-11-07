@@ -100,8 +100,9 @@ pub enum ExprShape {
     },
     /// `FirLiteralExpression`.
     Literal(LiteralConst),
-    /// `FirWhenSubjectExpression` (`whenSubject` is the subject expression).
-    WhenSubject { subject: Option<ExprRef> },
+    /// `FirWhenSubjectExpression` (`whenSubject` is the subject expression); a property access
+    /// of the subject variable (`variable`, `None` without subject variable).
+    WhenSubject { subject: Option<ExprRef>, variable: Option<Callee> },
     /// `FirAnonymousFunctionExpression`.
     AnonymousFunction(DeclKey),
     Other,

@@ -345,6 +345,8 @@ fn of_inner<H: DfaHost + ?Sized>(
             let symbol = callee.filter(|c| is_implicit || matches!(c.symbol, DfaSymbol::Class(_)) || c.is_variable).map(|c| c.symbol);
             (symbol, is_implicit, Some((dispatch_receiver, extension_receiver)))
         }
+        // `FirWhenSubjectExpression` is a `FirPropertyAccessExpression` of the subject variable.
+        ExprShape::WhenSubject { variable, .. } => (variable.map(|c| c.symbol), false, None),
         _ => (None, false, None),
     };
     let Some(symbol) = symbol else {

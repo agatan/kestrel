@@ -71,6 +71,9 @@ pub struct BodyResolver {
     pub qualifiers_not_used_as_expression: rustc_hash::FxHashSet<ExprId>,
     /// `calleeReference` of synthetic calls of the current arena ([`ResolvedBody::synthetic_callees`]).
     pub synthetic_callees: rustc_hash::FxHashMap<ExprId, ktrs_sema::hir::Reference>,
+    /// Written synthetic calls whose system has a contradiction (their type is recomputed
+    /// once their arguments are written).
+    pub synthetic_calls_with_contradiction: rustc_hash::FxHashSet<ExprId>,
     saved_arenas: Vec<ArenaState>,
     /// Expression identities for data flow analysis.
     pub expr_refs: super::dfa_host::ExprRefs,
@@ -125,6 +128,7 @@ impl BodyResolver {
             unit_coerced_blocks: Default::default(),
             qualifiers_not_used_as_expression: Default::default(),
             synthetic_callees: Default::default(),
+            synthetic_calls_with_contradiction: Default::default(),
             saved_arenas: Vec::new(),
             expr_refs: Default::default(),
             calls: Default::default(),
