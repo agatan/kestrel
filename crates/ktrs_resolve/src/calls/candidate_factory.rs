@@ -233,7 +233,7 @@ pub fn fully_expanded_class(host: &dyn ResolutionHost, c: ktrs_sema::symbols::Cl
 
 /// `companionObjectSymbol`.
 pub fn companion_object_symbol(host: &dyn ResolutionHost, c: ktrs_sema::symbols::ClassSymbol) -> Option<ktrs_sema::symbols::ClassSymbol> {
-    let name = c.data().companion?;
+    let name = c.data().companion_name()?;
     let s = host.session();
     s.resolver.class_like(s.session, c.class_id().nested(name))
 }
