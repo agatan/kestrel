@@ -156,11 +156,31 @@ fn hex_float(t: &str) -> Option<f64> {
     let (mantissa, exp) = t.split_once(['p', 'P'])?;
     let exp: i32 = exp.parse().ok()?;
     let (int, frac) = mantissa.split_once('.').unwrap_or((mantissa, ""));
-    let mut value = 0f64;
+    // Exact while the significant digits fit 64 bits (always for real-world literals).
+    let mut mantissa: u64 = 0;
+    let mut extra_exp = 0i32;
     for c in int.chars().chain(frac.chars()) {
-        value = value * 16.0 + c.to_digit(16)? as f64;
+        let d = c.to_digit(16)? as u64;
+        if mantissa >> 60 == 0 {
+            mantissa = mantissa * 16 + d;
+        } else {
+            extra_exp += 4;
+        }
     }
-    Some(value * 2f64.powi(exp - 4 * frac.len() as i32))
+    Some(scale_by_power_of_two(mantissa as f64, exp + extra_exp - 4 * frac.len() as i32))
+}
+
+/// `x * 2^e` without intermediate overflow/underflow (`Math.scalb`).
+fn scale_by_power_of_two(mut x: f64, mut e: i32) -> f64 {
+    while e > 1000 {
+        x *= 2f64.powi(1000);
+        e -= 1000;
+    }
+    while e < -1000 {
+        x *= 2f64.powi(-1000);
+        e += 1000;
+    }
+    x * 2f64.powi(e)
 }
 
 /// Escape sequences (JLS 3.10.7) into UTF-16 code units.
@@ -184,6 +204,14 @@ fn unescape(s: &str, in_text_block: bool) -> Option<Vec<u16>> {
             '"' => 34,
             '\'' => 39,
             '\\' => 92,
+            // Only lone surrogates reach here (see `translate_unicode_escapes`).
+            'u' => {
+                while chars.peek() == Some(&'u') {
+                    chars.next();
+                }
+                let hex: String = (0..4).filter_map(|_| chars.next()).collect();
+                u16::from_str_radix(&hex, 16).ok()?
+            }
             '\n' if in_text_block => continue,
             '\r' if in_text_block => {
                 if chars.peek() == Some(&'\n') {
@@ -662,6 +690,9 @@ mod tests {
         assert_eq!(eval_src("true ? 1 : 2L"), Some(Long(1)));
         assert_eq!(eval_src("!(1 < 2) || 3 >= 3"), Some(Boolean(true)));
         assert_eq!(eval_src("0x1p4"), Some(Double(16.0)));
+        assert_eq!(eval_src("0x1.0p-1022"), Some(Double(f64::MIN_POSITIVE)));
+        assert_eq!(eval_src("0x0.0000000000001P-1022"), Some(Double(f64::from_bits(1))));
+        assert_eq!(eval_src("0x1.fffffeP+127f"), Some(Float(f32::MAX)));
         assert_eq!(eval_src("'\\u0041'"), Some(Char(65)));
         assert_eq!(eval_src("\"\\t\\101\\0\""), Some(String("\tA\0".into())));
         assert_eq!(eval_src("\"\"\"\n    a\n      b\\s\n    \"\"\""), Some(String("a\n  b \n".into())));

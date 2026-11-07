@@ -148,6 +148,18 @@ impl JavaModelSession {
         Ok(self.index()?.classes.get(&fq).map(|m| m.keys().copied().collect()).unwrap_or_default())
     }
 
+    /// All top-level Java source classes (first declaration of each class id wins).
+    pub fn source_top_level_classes(&self) -> Result<Vec<ClassId>> {
+        let mut out: Vec<ClassId> = self
+            .index()?
+            .classes
+            .iter()
+            .flat_map(|(&p, names)| names.keys().map(move |&n| ClassId::top_level(p, n)))
+            .collect();
+        out.sort();
+        Ok(out)
+    }
+
     /// Parse errors of a source file (for diagnostics / robustness reporting).
     pub fn parsed_file(&self, file: SourceFileId) -> Result<Arc<ParsedFile>> {
         self.parse(file.0)
@@ -504,7 +516,14 @@ fn has_type_use_target(annotations: &[JavaAnnotation]) -> bool {
     let Some(a) = annotations.iter().find(|a| a.class_id == Some(target)) else { return false };
     fn is_type_use(v: &JavaAnnotationArgumentValue) -> bool {
         match v {
-            JavaAnnotationArgumentValue::EnumValue { entry_name: Some(n), .. } => matches!(n.as_str(), "TYPE_USE" | "TYPE"),
+            // java-direct accepts an entry named `TYPE` of any enum (meant for Kotlin's
+            // `AnnotationTarget.TYPE`), which also matches Java's `ElementType.TYPE` (class
+            // declarations, e.g. `@Deprecated`); only the Kotlin enum's `TYPE` counts here.
+            JavaAnnotationArgumentValue::EnumValue { enum_class_id, entry_name: Some(n) } => match n.as_str() {
+                "TYPE_USE" => true,
+                "TYPE" => enum_class_id.is_some_and(|id| id.as_string() == "kotlin/annotation/AnnotationTarget"),
+                _ => false,
+            },
             JavaAnnotationArgumentValue::Array(items) => items.iter().any(|i| is_type_use(&i.value)),
             _ => false,
         }

@@ -69,6 +69,17 @@ impl Scope {
         scope
     }
 
+    /// Where `extends`/`implements`/`permits` clauses are resolved. Deviation from java-direct,
+    /// which uses the member scope: like javac (and PSI), a class's own member types, declared or
+    /// inherited, are not in scope in its own supertype clauses (e.g. JDK's
+    /// `Nodes.InternalNodeSpliterator.OfInt extends OfPrimitive<...>` denotes the enclosing
+    /// class's `OfPrimitive`, not the inherited `Spliterator.OfPrimitive`).
+    pub fn supertype_scope(r: &SourceClassRef) -> Scope {
+        let mut scope = Scope::class_resolution_scope(r);
+        scope.own_type_parameters.extend(Scope::type_parameter_refs(r.id, &r.decl().type_parameters));
+        scope
+    }
+
     pub fn with_own_type_parameters(&self, tps: &[TypeParameterAst], owner: TypeParameterOwner) -> Scope {
         let mut scope = self.clone();
         scope.own_type_parameters.extend(tps.iter().map(|tp| (tp.name.name, JavaTypeParameterRef { owner, name: tp.name.name })));
@@ -176,12 +187,12 @@ fn resolve_imported(s: &JavaModelSession, scope: &Scope, name: Name, full: bool)
     let mut found: Option<ClassId> = None;
     for &star in &imports.type_star {
         let candidate = ClassId::top_level(star, name);
-        let hit = if s.class_exists(candidate)? {
+        let hit = if s.class_exists(candidate)? && is_importable(s, scope, candidate)? {
             Some(candidate)
         } else {
             // `import a.D.*` where `a.D` is a class.
             match resolve_as_class_id(s, star)? {
-                Some(outer) if s.class_exists(outer.nested(name))? => Some(outer.nested(name)),
+                Some(outer) if s.class_exists(outer.nested(name))? && is_importable(s, scope, outer.nested(name))? => Some(outer.nested(name)),
                 _ => None,
             }
         };
@@ -200,7 +211,7 @@ fn resolve_imported(s: &JavaModelSession, scope: &Scope, name: Name, full: bool)
     'modules: for module in &imports.modules {
         for package in s.module_packages(module) {
             let candidate = ClassId::top_level(package, name);
-            if s.class_exists(candidate)? {
+            if s.class_exists(candidate)? && is_importable(s, scope, candidate)? {
                 if found.is_some_and(|f| f != candidate) {
                     found = None;
                     break 'modules;
@@ -216,7 +227,7 @@ fn resolve_imported(s: &JavaModelSession, scope: &Scope, name: Name, full: bool)
     for &outer_fq in &imports.static_star {
         let Some(outer) = resolve_as_class_id(s, outer_fq)? else { continue };
         let nested = outer.nested(name);
-        if s.class_exists(nested)? {
+        if s.class_exists(nested)? && is_importable(s, scope, nested)? {
             if !full {
                 return Ok(Some(nested));
             }
@@ -227,6 +238,18 @@ fn resolve_imported(s: &JavaModelSession, scope: &Scope, name: Name, full: bool)
         }
     }
     Ok(found)
+}
+
+/// On-demand imports only import accessible types (JLS 7.5.2): an inaccessible same-named class
+/// (e.g. package-private `java.io.FileSystem` next to `java.nio.file.FileSystem`) is no ambiguity.
+/// Deviation from java-direct, which probes existence only.
+fn is_importable(s: &JavaModelSession, scope: &Scope, id: ClassId) -> Result<bool> {
+    let Some(shape) = s.class_shape(id)? else { return Ok(true) };
+    Ok(match shape.visibility {
+        JavaVisibility::Public => true,
+        JavaVisibility::Private => false,
+        _ => id.package() == scope.package(),
+    })
 }
 
 /// `resolveQualifiedNameToClassIdFromParts` (JLS 6.5.4/6.5.5): leftmost type, then member types.
@@ -290,7 +313,16 @@ fn type_ast_names(t: &TypeAst) -> Option<Vec<Name>> {
 /// the hierarchy through resolved supertypes.
 pub(crate) fn inherited_member_type(s: &JavaModelSession, scope: &Scope, name: Name, containing: ClassId) -> Result<Option<ClassId>> {
     let mut initial = Vec::new();
-    if let Some(r) = s.source_class(containing)? {
+    // Deviation from java-direct, which always re-resolves a source class's supertypes from their
+    // written names without the inherited lookup (missing e.g. a superclass that is itself an
+    // inherited member type): resolved supertypes are used unless they are being computed.
+    let resolved = s.supertypes(containing)?;
+    if let Some(sts) = resolved {
+        initial.extend(sts.iter().filter_map(|t| match t.classifier {
+            JavaClassifier::Class(id) => Some(id),
+            _ => None,
+        }));
+    } else if let Some(r) = s.source_class(containing)? {
         let class_scope = Scope::class_resolution_scope(&r);
         for st in supertype_refs(r.decl()) {
             match st {
@@ -304,11 +336,6 @@ pub(crate) fn inherited_member_type(s: &JavaModelSession, scope: &Scope, name: N
                 }
             }
         }
-    } else if let Some(sts) = s.supertypes(containing)? {
-        initial.extend(sts.iter().filter_map(|t| match t.classifier {
-            JavaClassifier::Class(id) => Some(id),
-            _ => None,
-        }));
     }
     walk_supertypes_for_member_type(s, scope, name, initial)
 }
@@ -324,11 +351,17 @@ fn walk_supertypes_for_member_type(s: &JavaModelSession, scope: &Scope, name: Na
                 continue;
             }
             let inner = ancestor.nested(name);
-            if s.class_exists(inner)? && is_inherited_member_type_accessible(s, scope, inner)? {
-                if found.is_some_and(|f| f != inner) {
-                    return Ok(None);
+            if s.class_exists(inner)? {
+                // An inaccessible member type is not inherited, but it still hides same-named
+                // member types of the ancestor's own supertypes (JLS 8.5; e.g. the private
+                // `WeakHashMap.Entry` hides `Map.Entry`). Deviation from java-direct, which keeps
+                // searching above it.
+                if is_inherited_member_type_accessible(s, scope, inner)? {
+                    if found.is_some_and(|f| f != inner) {
+                        return Ok(None);
+                    }
+                    found = Some(inner);
                 }
-                found = Some(inner);
             } else {
                 // Expand even when a sibling matched, to detect a conflicting deeper match.
                 next.extend(s.direct_supertype_ids(ancestor)?.iter().copied());
@@ -416,6 +449,19 @@ fn constant_name(s: &JavaModelSession, scope: &Scope, parts: &[Name]) -> Result<
         if let Some(class) = resolve_as_class_id(s, star)? {
             if let Some(owner) = field_owner(s, class, field)? {
                 return s.constant_value(owner, field);
+            }
+        }
+    }
+    Ok(None)
+}
+
+/// The class a static on-demand import brings field `name` from (for enum entries written as
+/// bare names).
+pub(crate) fn static_star_field_owner(s: &JavaModelSession, scope: &Scope, name: Name) -> Result<Option<ClassId>> {
+    for &star in &scope.file.imports.static_star {
+        if let Some(class) = resolve_as_class_id(s, star)? {
+            if field_owner(s, class, name)?.is_some() {
+                return Ok(Some(class));
             }
         }
     }

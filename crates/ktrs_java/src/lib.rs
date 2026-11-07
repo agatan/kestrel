@@ -12,6 +12,8 @@ pub mod binary;
 pub mod env;
 mod error;
 pub mod model;
+#[doc(hidden)]
+pub mod parity;
 pub mod render;
 mod session;
 pub mod source;

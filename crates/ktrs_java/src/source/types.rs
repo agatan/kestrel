@@ -404,7 +404,11 @@ fn enum_value(s: &JavaModelSession, scope: &Scope, parts: Vec<Name>) -> Result<J
         match scope.file.imports.static_single.get(&parts[0]).and_then(|fq| Some((fq.parent()?, fq.short_name()))) {
             Some((class, member)) if !class.is_root() => (class.segments(), member),
             _ => {
-                return Ok(JavaAnnotationArgumentValue::EnumValue { enum_class_id: None, entry_name: Some(parts[0]) });
+                // Deviation from java-direct (single static imports only): a static on-demand
+                // import also names the enum (as in javac and PSI), e.g. JDK's
+                // `import static java.lang.annotation.ElementType.*; @Target(METHOD)`.
+                let enum_class_id = resolve::static_star_field_owner(s, scope, parts[0])?;
+                return Ok(JavaAnnotationArgumentValue::EnumValue { enum_class_id, entry_name: Some(parts[0]) });
             }
         }
     };

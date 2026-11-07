@@ -209,7 +209,7 @@ fn implicit_supertype(s: &JavaModelSession, id: ClassId) -> Result<JavaClassifie
 /// `JavaClassOverAst.supertypes`.
 pub(crate) fn compute_supertypes(s: &JavaModelSession, r: &SourceClassRef) -> Result<Vec<JavaClassifierType>> {
     let decl = r.decl();
-    let scope = Scope::member_scope(r);
+    let scope = Scope::supertype_scope(r);
     let mut result = Vec::new();
     match decl.kind {
         TypeDeclKind::Enum => {
@@ -226,7 +226,7 @@ pub(crate) fn compute_supertypes(s: &JavaModelSession, r: &SourceClassRef) -> Re
             result.push(c);
         }
     }
-    if result.is_empty() && !decl.is_interface() {
+    if result.is_empty() && !decl.is_interface() && r.id != java_lang("Object") {
         result.push(implicit_supertype(s, java_lang("Object"))?);
     }
     for t in &decl.implements {
@@ -339,7 +339,7 @@ pub(crate) fn build_class(s: &JavaModelSession, r: &SourceClassRef) -> Result<Ja
     let permitted_types = match &decl.permits {
         Some(list) => list
             .iter()
-            .filter_map(|t| match types::java_type(s, &member_scope, t, &[]) {
+            .filter_map(|t| match types::java_type(s, &Scope::supertype_scope(r), t, &[]) {
                 Ok(JavaType::Classifier(c)) => Some(Ok(c)),
                 Ok(_) => None,
                 Err(e) => Some(Err(e)),

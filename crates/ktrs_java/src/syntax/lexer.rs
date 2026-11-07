@@ -174,9 +174,14 @@ pub fn translate_unicode_escapes(text: &str) -> Option<String> {
     let mut units: Vec<u16> = Vec::new();
     let mut i = 0;
     let mut backslashes = 0usize;
+    // Lone surrogates cannot live in a Rust string: such escapes stay written as `\uXXXX` (they
+    // can only be valid inside literals, whose unescaping understands them).
     let flush = |units: &mut Vec<u16>, out: &mut String| {
-        if !units.is_empty() {
-            out.extend(char::decode_utf16(units.drain(..)).map(|r| r.unwrap_or(char::REPLACEMENT_CHARACTER)));
+        for r in char::decode_utf16(units.drain(..)) {
+            match r {
+                Ok(c) => out.push(c),
+                Err(e) => out.push_str(&format!("\\u{:04x}", e.unpaired_surrogate())),
+            }
         }
     };
     while i < bytes.len() {
@@ -194,6 +199,7 @@ pub fn translate_unicode_escapes(text: &str) -> Option<String> {
                     continue;
                 }
             }
+            // Not an escape: fall through and copy the backslash.
         }
         flush(&mut units, &mut out);
         backslashes = if b == b'\\' { backslashes + 1 } else { 0 };
