@@ -1,0 +1,322 @@
+//! Project model: Kotlin compilations exported from Gradle by `gradle/ktrs-model.init.gradle`,
+//! turned into analysis sessions.
+//!
+//! kotlinc sees other modules of the same build as compiled class directories on the
+//! classpath. ktrs analyzes the whole project from source instead: classpath entries that are
+//! the output directory of another compilation become a source dependency on that
+//! compilation's session.
+
+use std::path::{Path, PathBuf};
+
+use rustc_hash::FxHashMap;
+use serde::Deserialize;
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GradleModel {
+    pub root_dir: PathBuf,
+    pub gradle_version: String,
+    pub compilations: Vec<Compilation>,
+}
+
+#[derive(Debug, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct Compilation {
+    pub project: String,
+    pub project_dir: PathBuf,
+    pub task: String,
+    pub module_name: Option<String>,
+    pub sources: Vec<PathBuf>,
+    pub libraries: Vec<PathBuf>,
+    pub friend_paths: Vec<PathBuf>,
+    pub destination: PathBuf,
+    pub language_version: Option<String>,
+    pub api_version: Option<String>,
+    pub jvm_target: Option<String>,
+    #[serde(default)]
+    pub opt_in: Vec<String>,
+    #[serde(default)]
+    pub free_compiler_args: Vec<String>,
+    #[serde(default)]
+    pub java_parameters: bool,
+    #[serde(default)]
+    pub plugin_classpath: Vec<PathBuf>,
+    #[serde(default)]
+    pub plugin_options: Vec<String>,
+}
+
+#[derive(Debug)]
+pub struct ModelError(pub String);
+
+impl std::fmt::Display for ModelError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+impl std::error::Error for ModelError {}
+
+impl GradleModel {
+    pub fn load(path: &Path) -> Result<GradleModel, ModelError> {
+        let text = std::fs::read_to_string(path).map_err(|e| ModelError(format!("{}: {e}", path.display())))?;
+        serde_json::from_str(&text).map_err(|e| ModelError(format!("{}: {e}", path.display())))
+    }
+}
+
+/// Severity override from `-Xwarning-level=NAME:level` / `-Werror`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WarningLevel {
+    Error,
+    Warning,
+    Disabled,
+}
+
+/// Language and diagnostic settings parsed from compiler options.
+#[derive(Debug, Clone, Default)]
+pub struct LanguageSettings {
+    pub language_version: Option<String>,
+    pub api_version: Option<String>,
+    pub jvm_target: Option<String>,
+    pub opt_in: Vec<String>,
+    pub warning_levels: FxHashMap<String, WarningLevel>,
+    pub all_warnings_as_errors: bool,
+    pub suppress_warnings: bool,
+    /// `-XXLanguage:+Feature` / `-XXLanguage:-Feature`.
+    pub language_features: Vec<(String, bool)>,
+    pub context_parameters: bool,
+    pub explicit_api: Option<String>,
+    pub annotation_default_target: Option<String>,
+    pub jsr305: Vec<String>,
+    /// Arguments ktrs does not interpret (reported once by the CLI).
+    pub unknown_args: Vec<String>,
+}
+
+impl LanguageSettings {
+    pub fn from_compilation(c: &Compilation) -> LanguageSettings {
+        let mut s = LanguageSettings {
+            language_version: c.language_version.clone(),
+            api_version: c.api_version.clone(),
+            jvm_target: c.jvm_target.clone(),
+            opt_in: c.opt_in.clone(),
+            ..Default::default()
+        };
+        for arg in &c.free_compiler_args {
+            if let Some(rest) = arg.strip_prefix("-Xwarning-level=") {
+                if let Some((name, level)) = rest.rsplit_once(':') {
+                    let l = match level {
+                        "error" => WarningLevel::Error,
+                        "warning" => WarningLevel::Warning,
+                        "disabled" => WarningLevel::Disabled,
+                        _ => {
+                            s.unknown_args.push(arg.clone());
+                            continue;
+                        }
+                    };
+                    s.warning_levels.insert(name.to_owned(), l);
+                    continue;
+                }
+            }
+            if let Some(rest) = arg.strip_prefix("-opt-in=") {
+                s.opt_in.extend(rest.split(',').map(str::to_owned));
+            } else if let Some(rest) = arg.strip_prefix("-XXLanguage:") {
+                let (on, name) = match rest.as_bytes().first() {
+                    Some(b'+') => (true, &rest[1..]),
+                    Some(b'-') => (false, &rest[1..]),
+                    _ => (true, rest),
+                };
+                s.language_features.push((name.to_owned(), on));
+            } else if let Some(rest) = arg.strip_prefix("-Xexplicit-api=") {
+                s.explicit_api = Some(rest.to_owned());
+            } else if let Some(rest) = arg.strip_prefix("-Xannotation-default-target=") {
+                s.annotation_default_target = Some(rest.to_owned());
+            } else if let Some(rest) = arg.strip_prefix("-Xjsr305=") {
+                s.jsr305.push(rest.to_owned());
+            } else {
+                match arg.as_str() {
+                    "-Werror" | "-Xwarnings-as-errors" | "-Xall-warnings-as-errors" => s.all_warnings_as_errors = true,
+                    "-nowarn" | "-Xsuppress-warnings" => s.suppress_warnings = true,
+                    "-Xcontext-parameters" => s.context_parameters = true,
+                    _ => s.unknown_args.push(arg.clone()),
+                }
+            }
+        }
+        s
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct SessionIdx(pub u32);
+
+/// Compiler plugins whose effect on declarations ktrs emulates.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum KnownPlugin {
+    KotlinxSerialization,
+    AllOpen,
+    NoArg,
+    Parcelize,
+    Compose,
+    PowerAssert,
+    Lombok,
+    AssignmentPlugin,
+    SamWithReceiver,
+}
+
+#[derive(Debug, Clone)]
+pub struct Session {
+    pub idx: SessionIdx,
+    /// `:project:compileKotlin`.
+    pub name: String,
+    pub compilation: Compilation,
+    pub kotlin_sources: Vec<PathBuf>,
+    pub java_sources: Vec<PathBuf>,
+    /// Binary classpath (jars and class dirs not produced by this build), in order.
+    pub binary_classpath: Vec<PathBuf>,
+    /// Source dependencies (other compilations whose outputs are on the classpath), in
+    /// classpath order.
+    pub source_dependencies: Vec<SessionIdx>,
+    /// Sessions whose `internal` declarations are visible (friend paths, e.g. main for test).
+    pub friends: Vec<SessionIdx>,
+    pub settings: LanguageSettings,
+    pub plugins: Vec<KnownPlugin>,
+}
+
+pub struct Project {
+    pub root_dir: PathBuf,
+    pub sessions: Vec<Session>,
+}
+
+fn detect_plugins(c: &Compilation) -> Vec<KnownPlugin> {
+    let mut v = Vec::new();
+    for p in &c.plugin_classpath {
+        let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        let plugin = if name.starts_with("kotlin-serialization-compiler-plugin") || name.starts_with("kotlinx-serialization-compiler-plugin") {
+            Some(KnownPlugin::KotlinxSerialization)
+        } else if name.starts_with("kotlin-allopen-compiler-plugin") {
+            Some(KnownPlugin::AllOpen)
+        } else if name.starts_with("kotlin-noarg-compiler-plugin") {
+            Some(KnownPlugin::NoArg)
+        } else if name.starts_with("kotlin-parcelize-compiler") {
+            Some(KnownPlugin::Parcelize)
+        } else if name.starts_with("kotlin-compose-compiler-plugin") {
+            Some(KnownPlugin::Compose)
+        } else if name.starts_with("kotlin-power-assert-compiler-plugin") {
+            Some(KnownPlugin::PowerAssert)
+        } else if name.starts_with("kotlin-lombok-compiler-plugin") {
+            Some(KnownPlugin::Lombok)
+        } else if name.starts_with("kotlin-assignment-compiler-plugin") {
+            Some(KnownPlugin::AssignmentPlugin)
+        } else if name.starts_with("kotlin-sam-with-receiver-compiler-plugin") {
+            Some(KnownPlugin::SamWithReceiver)
+        } else {
+            None
+        };
+        if let Some(p) = plugin {
+            if !v.contains(&p) {
+                v.push(p);
+            }
+        }
+    }
+    v
+}
+
+/// Output directories of a compilation that may appear on other compilations' classpaths:
+/// the Kotlin destination and the sibling Java/resources output dirs of the same source set.
+fn output_dirs(c: &Compilation) -> Vec<PathBuf> {
+    let mut v = vec![c.destination.clone()];
+    // build/classes/kotlin/<sourceSet> -> build/classes/java/<sourceSet>
+    if let (Some(set), Some(kotlin_dir)) = (c.destination.file_name(), c.destination.parent()) {
+        if kotlin_dir.file_name().is_some_and(|n| n == "kotlin") {
+            if let Some(classes) = kotlin_dir.parent() {
+                v.push(classes.join("java").join(set));
+                if let Some(build) = classes.parent() {
+                    v.push(build.join("resources").join(set));
+                }
+            }
+        }
+    }
+    v
+}
+
+impl Project {
+    pub fn from_model(model: GradleModel) -> Project {
+        let mut by_output: FxHashMap<PathBuf, SessionIdx> = FxHashMap::default();
+        for (i, c) in model.compilations.iter().enumerate() {
+            for d in output_dirs(c) {
+                by_output.insert(d, SessionIdx(i as u32));
+            }
+        }
+        let mut sessions = Vec::with_capacity(model.compilations.len());
+        for (i, c) in model.compilations.iter().enumerate() {
+            let idx = SessionIdx(i as u32);
+            let mut binary_classpath = Vec::new();
+            let mut source_dependencies = Vec::new();
+            for lib in &c.libraries {
+                match by_output.get(lib) {
+                    Some(&s) if s != idx => {
+                        if !source_dependencies.contains(&s) {
+                            source_dependencies.push(s);
+                        }
+                    }
+                    Some(_) => {}
+                    None => binary_classpath.push(lib.clone()),
+                }
+            }
+            let friends = c
+                .friend_paths
+                .iter()
+                .filter_map(|p| by_output.get(p).copied())
+                .filter(|s| *s != idx)
+                .fold(Vec::new(), |mut acc, s| {
+                    if !acc.contains(&s) {
+                        acc.push(s);
+                    }
+                    acc
+                });
+            let (kotlin_sources, java_sources) = c.sources.iter().cloned().partition::<Vec<_>, _>(|p| p.extension().is_none_or(|e| e != "java"));
+            sessions.push(Session {
+                idx,
+                name: format!("{}:{}", c.project.trim_end_matches(':'), c.task),
+                compilation: c.clone(),
+                kotlin_sources,
+                java_sources,
+                binary_classpath,
+                source_dependencies,
+                friends,
+                settings: LanguageSettings::from_compilation(c),
+                plugins: detect_plugins(c),
+            });
+        }
+        Project { root_dir: model.root_dir, sessions }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_warning_levels() {
+        let c = Compilation {
+            project: ":a".into(),
+            project_dir: "/p/a".into(),
+            task: "compileKotlin".into(),
+            module_name: None,
+            sources: vec![],
+            libraries: vec![],
+            friend_paths: vec![],
+            destination: "/p/a/build/classes/kotlin/main".into(),
+            language_version: None,
+            api_version: None,
+            jvm_target: Some("21".into()),
+            opt_in: vec!["kotlin.RequiresOptIn".into()],
+            free_compiler_args: vec!["-Xwarning-level=USELESS_CAST:error".into(), "-Xannotation-default-target=param-property".into()],
+            java_parameters: false,
+            plugin_classpath: vec![],
+            plugin_options: vec![],
+        };
+        let s = LanguageSettings::from_compilation(&c);
+        assert_eq!(s.warning_levels.get("USELESS_CAST"), Some(&WarningLevel::Error));
+        assert_eq!(s.annotation_default_target.as_deref(), Some("param-property"));
+        assert!(s.unknown_args.is_empty());
+        assert_eq!(output_dirs(&c)[1], PathBuf::from("/p/a/build/classes/java/main"));
+    }
+}
