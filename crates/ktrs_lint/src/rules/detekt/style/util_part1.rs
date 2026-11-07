@@ -55,9 +55,31 @@ pub fn kt_element_or_parent(t: &SyntaxTree, id: NodeId) -> NodeId {
     t.ancestors(id).find(|a| is_kt_element(t.kind(*a))).unwrap_or(NodeId::ROOT)
 }
 
-/// `PsiFile.findElementAt(offset)`: the leaf containing `offset`.
+/// `PsiFile.findElementAt(offset)`: the non-empty leaf containing `offset`.
+///
+/// Binary search over the preorder array (node starts are non-decreasing in preorder): every
+/// node after the containing leaf starts at or after the leaf's end, so the containing leaf is
+/// the last non-empty leaf whose start is `<= offset`. O(log n) instead of a root-down walk,
+/// which is O(width × depth) and dominated MaxLineLength on files with many top-level nodes.
 pub fn find_element_at(t: &SyntaxTree, offset: u32) -> Option<NodeId> {
-    t.leaf_at_offset(offset)
+    let nodes = t.nodes();
+    let mut i = nodes.partition_point(|n| n.start <= offset);
+    while i > 0 {
+        i -= 1;
+        let n = &nodes[i];
+        if n.subtree_end == i as u32 + 1 && n.start < n.end {
+            return (offset < n.end && i != 0).then_some(NodeId(i as u32));
+        }
+    }
+    None
+}
+
+#[test]
+fn find_element_at_matches_leaf_at_offset() {
+    let t = ktrs_syntax::parse_file("package a\n\nfun f() { val x = \"s ${y}\" /* c */ }\nclass C { }\n");
+    for offset in 0..=t.text().len() as u32 {
+        assert_eq!(find_element_at(&t, offset), t.leaf_at_offset(offset), "offset {offset}");
+    }
 }
 
 /// Next non-empty leaf after `id` (`nextLeaf(skipEmptyElements = true)`).
