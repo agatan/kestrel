@@ -19,6 +19,9 @@ mod nested_block_depth;
 mod string_literal_duplication;
 mod too_many_functions;
 
+// Rules requiring type resolution.
+mod long_parameter_list;
+
 /// In detekt's ComplexityProvider order (rules requiring type resolution are not ported).
 pub fn providers() -> Vec<RuleProvider> {
     vec![
@@ -33,6 +36,7 @@ pub fn providers() -> Vec<RuleProvider> {
         too_many_functions::provider(),
         complex_condition::provider(),
         labeled_expression::provider(),
+        long_parameter_list::provider(),
     ]
 }
 

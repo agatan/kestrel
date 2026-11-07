@@ -256,3 +256,99 @@ pub fn is_used_as_expression(t: &SyntaxTree, sem: Semantic<'_>, e: NodeId) -> bo
         _ => true,
     }
 }
+
+/// detekt-psi-utils `AnnotationExcluder` with full analysis: whether an annotation entry's
+/// fully qualified name (or a suffix of it, e.g. `Component.Factory`) matches one of the
+/// excludes. The annotation's class comes from the annotated declaration's resolved
+/// annotations; unresolved annotations fall back to detekt's `FullQualifiedNameGuesser` over
+/// the imports (without its table of default-imported classes).
+pub struct AnnotationExcluder<'a> {
+    excludes: &'a [regex::Regex],
+    package: Option<String>,
+    imports: Vec<(String, String)>,
+    star_imports: Vec<String>,
+}
+
+impl<'a> AnnotationExcluder<'a> {
+    pub fn new(t: &SyntaxTree, excludes: &'a [regex::Regex]) -> AnnotationExcluder<'a> {
+        let package = Some(t.package_name()).filter(|p| !p.is_empty());
+        let mut imports = Vec::new();
+        let mut star_imports = Vec::new();
+        for d in t.descendants(NodeId::ROOT).filter(|n| t.kind(*n) == IMPORT_DIRECTIVE) {
+            let Some(path) = t.children(d).find(|c| matches!(t.kind(*c), DOT_QUALIFIED_EXPRESSION | REFERENCE_EXPRESSION)) else { continue };
+            let fq: String = t.node_text(path).split('.').map(|s| s.trim().trim_matches('`')).collect::<Vec<_>>().join(".");
+            if t.children(d).any(|c| t.kind(c) == MUL) {
+                star_imports.push(fq);
+                continue;
+            }
+            let alias = t.first_child_of_kind(d, IMPORT_ALIAS).and_then(|a| t.first_child_of_kind(a, IDENTIFIER)).map(|i| t.node_text(i).trim_matches('`').to_owned());
+            let name = alias.unwrap_or_else(|| fq.rsplit('.').next().unwrap_or("").to_owned());
+            imports.push((name, fq));
+        }
+        AnnotationExcluder { excludes, package, imports, star_imports }
+    }
+
+    /// `shouldExclude(annotationEntries)` of `owner`'s annotations.
+    pub fn should_exclude(&self, t: &SyntaxTree, sem: Option<Semantic<'_>>, owner: NodeId) -> bool {
+        let entries = t.annotation_entries(owner);
+        if entries.is_empty() {
+            return false;
+        }
+        let resolved: Vec<String> = sem.and_then(|s| s.declaration(owner)).map(|s| s.annotations().into_iter().map(|a| a.fq_name).collect()).unwrap_or_default();
+        entries.into_iter().any(|e| {
+            let Some(r) = t.annotation_type_reference(e) else { return false };
+            let text = t.node_text(r);
+            let short = text.rsplit('.').next().unwrap_or(text);
+            let candidates: Vec<&String> = resolved.iter().filter(|f| f.rsplit('.').next() == Some(short)).collect();
+            let names = match candidates[..] {
+                [fq] => suffixes_of_resolved(sem, fq),
+                _ => self.guessed_names(text),
+            };
+            names.iter().any(|n| self.excludes.iter().any(|x| x.is_match(n) && x.find(n).is_some_and(|m| m.start() == 0 && m.end() == n.len())))
+        })
+    }
+
+    fn guessed_names(&self, name: &str) -> Vec<String> {
+        let first = name.split('.').next().unwrap_or(name);
+        let full: Vec<String> = match self.imports.iter().find(|(a, _)| a == first) {
+            Some((_, fq)) => vec![if name == first { fq.clone() } else { format!("{fq}.{}", &name[first.len() + 1..]) }],
+            None => {
+                let mut v = Vec::new();
+                if let Some(p) = &self.package {
+                    v.push(format!("{p}.{name}"));
+                }
+                if name.chars().next().is_some_and(char::is_lowercase) {
+                    v.push(name.to_owned());
+                }
+                v.extend(self.star_imports.iter().map(|s| format!("{s}.{name}")));
+                v
+            }
+        };
+        let mut out = Vec::new();
+        for fq in full {
+            let package: Vec<&str> = fq.split('.').take_while(|s| s.chars().next().is_some_and(char::is_lowercase)).collect();
+            let package = package.join(".");
+            let rest = fq.strip_prefix(&format!("{package}.")).unwrap_or("");
+            let parts: Vec<&str> = rest.split('.').filter(|s| !s.is_empty()).collect();
+            for i in (0..parts.len()).rev() {
+                out.push(parts[i..].join("."));
+            }
+            out.push(fq);
+        }
+        out
+    }
+}
+
+/// The FQ name and the class-name suffixes of a resolved annotation (`a.b.C.D`: `D`, `C.D`,
+/// `a.b.C.D`).
+fn suffixes_of_resolved(sem: Option<Semantic<'_>>, fq: &str) -> Vec<String> {
+    // The class part of the FQ name: from the class symbol's id (`a/b/C.D`).
+    let relative = sem.and_then(|s| s.class_type(fq)).and_then(|t| t.class_symbol()).map(|c| c.info().id).and_then(|id| id.rsplit_once('/').map(|(_, r)| r.to_owned()).or(Some(id)));
+    let relative = relative.unwrap_or_else(|| fq.rsplit('.').next().unwrap_or(fq).to_owned());
+    let parts: Vec<&str> = relative.split('.').collect();
+    let mut out = vec![fq.to_owned()];
+    for i in (0..parts.len()).rev() {
+        out.push(parts[i..].join("."));
+    }
+    out
+}
