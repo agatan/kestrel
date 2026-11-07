@@ -3,8 +3,8 @@
 
 use crate::rule::RuleProvider;
 
-mod kdoc;
-mod util;
+pub(crate) mod kdoc;
+pub(crate) mod util;
 
 mod documentation_over_private_function;
 mod documentation_over_private_property;

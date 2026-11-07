@@ -3,14 +3,15 @@
 
 use crate::rule::RuleProvider;
 
-mod util_part1;
-mod util_part2;
-mod util_part3;
+pub(crate) mod util_part1;
+pub(crate) mod util_part2;
+pub(crate) mod util_part3;
 
 mod collapsible_if_statements;
 mod destructuring_declaration_with_too_many_entries;
 mod return_count;
 mod throws_count;
+mod trim_multiline_raw_string;
 mod new_line_at_end_of_file;
 mod wildcard_import;
 mod max_line_length;
@@ -18,7 +19,9 @@ mod trailing_whitespace;
 mod no_tabs;
 mod equals_on_signature_line;
 mod equals_null_call;
+mod forbidden_comment;
 mod forbidden_import;
+mod forbidden_suppress;
 mod function_only_returning_constant;
 mod spacing_after_package_and_imports;
 mod loop_with_too_many_jump_statements;
@@ -61,6 +64,7 @@ pub fn providers() -> Vec<RuleProvider> {
         destructuring_declaration_with_too_many_entries::provider(),
         return_count::provider(),
         throws_count::provider(),
+        trim_multiline_raw_string::provider(),
         new_line_at_end_of_file::provider(),
         wildcard_import::provider(),
         max_line_length::provider(),
@@ -68,7 +72,9 @@ pub fn providers() -> Vec<RuleProvider> {
         no_tabs::provider(),
         equals_on_signature_line::provider(),
         equals_null_call::provider(),
+        forbidden_comment::provider(),
         forbidden_import::provider(),
+        forbidden_suppress::provider(),
         function_only_returning_constant::provider(),
         spacing_after_package_and_imports::provider(),
         loop_with_too_many_jump_statements::provider(),
