@@ -124,7 +124,11 @@ pub enum WarningLevel {
 /// Language and diagnostic settings parsed from compiler options.
 #[derive(Debug, Clone, Default)]
 pub struct LanguageSettings {
+    /// Explicit `languageVersion`, or the default of the compiler that compiles the module
+    /// (its `major.minor`), as kotlinc uses when the option is not set.
     pub language_version: Option<String>,
+    /// Version of the Kotlin compiler used by the Gradle build (from its classpath jars).
+    pub compiler_version: Option<String>,
     pub api_version: Option<String>,
     pub jvm_target: Option<String>,
     pub opt_in: Vec<String>,
@@ -143,8 +147,14 @@ pub struct LanguageSettings {
 
 impl LanguageSettings {
     pub fn from_compilation(c: &Compilation) -> LanguageSettings {
+        let compiler_version = detect_compiler_version(c);
+        let default_lv = compiler_version.as_deref().and_then(|v| {
+            let mut it = v.split('.');
+            Some(format!("{}.{}", it.next()?, it.next()?))
+        });
         let mut s = LanguageSettings {
-            language_version: c.language_version.clone(),
+            language_version: c.language_version.clone().or(default_lv),
+            compiler_version,
             api_version: c.api_version.clone(),
             jvm_target: c.jvm_target.clone(),
             opt_in: c.opt_in.clone(),
@@ -192,6 +202,21 @@ impl LanguageSettings {
         }
         s
     }
+}
+
+/// The Kotlin compiler version of a compilation: the version of the `kotlin-stdlib` jar on the
+/// compiler plugin classpath (KGP puts the compiler's own stdlib there), falling back to the
+/// `kotlin-stdlib` on the compile classpath.
+fn detect_compiler_version(c: &Compilation) -> Option<String> {
+    fn stdlib_version(paths: &[PathBuf]) -> Option<String> {
+        paths.iter().find_map(|p| {
+            let name = p.file_name()?.to_str()?;
+            let v = name.strip_prefix("kotlin-stdlib-")?.strip_suffix(".jar")?;
+            v.chars().next().filter(|ch| ch.is_ascii_digit())?;
+            Some(v.to_owned())
+        })
+    }
+    stdlib_version(&c.plugin_classpath).or_else(|| stdlib_version(&c.libraries))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -376,10 +401,12 @@ mod tests {
             opt_in: vec!["kotlin.RequiresOptIn".into()],
             free_compiler_args: vec!["-Xwarning-level=USELESS_CAST:error".into(), "-Xannotation-default-target=param-property".into()],
             java_parameters: false,
-            plugin_classpath: vec![],
+            plugin_classpath: vec!["/c/kotlin-stdlib-2.3.21.jar".into(), "/c/kotlin-stdlib-jdk8-2.3.21.jar".into()],
             plugin_options: vec![],
         };
         let s = LanguageSettings::from_compilation(&c);
+        assert_eq!(s.language_version.as_deref(), Some("2.3"));
+        assert_eq!(s.compiler_version.as_deref(), Some("2.3.21"));
         assert_eq!(s.warning_levels.get("USELESS_CAST"), Some(&WarningLevel::Error));
         assert_eq!(s.annotation_default_target.as_deref(), Some("param-property"));
         assert!(s.unknown_args.is_empty());
