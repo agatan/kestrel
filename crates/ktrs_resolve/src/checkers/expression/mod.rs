@@ -8,4 +8,5 @@ pub mod equality;
 pub mod exhaustive_when;
 pub mod java_nullability;
 pub mod nullability;
+pub mod opt_in;
 pub mod type_mismatch;

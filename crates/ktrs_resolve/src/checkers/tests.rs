@@ -285,3 +285,15 @@ fn deprecations() {
         "{d:#?}"
     );
 }
+
+#[test]
+fn opt_in() {
+    if stdlib_jar().is_none() {
+        return;
+    }
+    let d = check_resolved(
+        "@RequiresOptIn annotation class Exp\n@Exp fun f() {}\nfun g() { f() }\n@OptIn(Exp::class) fun h() { f() }\n@Exp fun k() { f() }\n",
+        &["OPT_IN_USAGE", "OPT_IN_USAGE_ERROR"],
+    );
+    assert_eq!(d.len(), 1, "{d:#?}");
+}

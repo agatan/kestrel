@@ -111,6 +111,8 @@ const FACTORIES: &[&str] = &[
     "TYPE_MISMATCH_BASED_ON_JAVA_ANNOTATIONS",
     "DEPRECATION",
     "DEPRECATION_ERROR",
+    "OPT_IN_USAGE",
+    "OPT_IN_USAGE_ERROR",
 ];
 
 fn kotlin_repo() -> PathBuf {

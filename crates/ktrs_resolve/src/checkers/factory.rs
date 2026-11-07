@@ -87,6 +87,8 @@ pub struct DiagnosticSettings {
     pub suppress_warnings: bool,
     /// `AnalysisFlags.dontWarnOnErrorSuppression`.
     pub dont_warn_on_error_suppression: bool,
+    /// `-opt-in=fq.Name` (`AnalysisFlags.optIn`).
+    pub opt_in: Vec<String>,
 }
 
 impl DiagnosticSettings {
@@ -96,6 +98,7 @@ impl DiagnosticSettings {
             all_warnings_as_errors: s.all_warnings_as_errors,
             suppress_warnings: s.suppress_warnings,
             dont_warn_on_error_suppression: false,
+            opt_in: s.opt_in.clone(),
         }
     }
 
