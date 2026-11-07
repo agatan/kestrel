@@ -668,13 +668,16 @@ impl SemanticBackend for FileSemantic<'_> {
         if let Some(s) = self.decls.get(&node.0) {
             return Some(*s);
         }
-        // A lambda's symbol is on its `FUNCTION_LITERAL`.
+        // A lambda's symbol is on its `LAMBDA_EXPRESSION` or its `FUNCTION_LITERAL`.
         let t = self.tree;
-        if t.node(node).kind == LAMBDA_EXPRESSION {
-            let f = t.children(node).find(|c| t.node(*c).kind == FUNCTION_LITERAL)?;
-            return self.decls.get(&f.0).copied();
+        match t.node(node).kind {
+            LAMBDA_EXPRESSION => {
+                let f = t.children(node).find(|c| t.node(*c).kind == FUNCTION_LITERAL)?;
+                self.decls.get(&f.0).copied()
+            }
+            FUNCTION_LITERAL => self.decls.get(&t.parent(node)?.0).copied(),
+            _ => None,
         }
-        None
     }
 
     fn smart_cast(&self, node: NodeId) -> Option<api::SmartCastInfo> {
@@ -873,6 +876,28 @@ impl SemanticBackend for FileSemantic<'_> {
 
     fn value_parameters(&self, symbol: SymbolHandle) -> Vec<api::ParameterInfo> {
         let SymbolHandle::Callable(c) = symbol else { return Vec::new() };
+        // Lambdas: the parameters of the resolved declaration, including an implicit `it`.
+        if let (CallableKind::AnonymousFunction, Origin::Local { file, body, decl, .. }) = (CallableSymbol(c).kind(), CallableSymbol(c).data().origin) {
+            let Some(b) = self.phase.resolved(file, body) else { return Vec::new() };
+            let ktrs_sema::hir::DeclKind::AnonymousFunction(af) = &b.arena.decl(decl).kind else { return Vec::new() };
+            return af
+                .value_parameters
+                .iter()
+                .filter_map(|p| {
+                    let Some(Some(LocalSymbol::Callable(ps))) = b.decl_symbols.get(p.idx()) else { return None };
+                    let ty = ps.data().return_type.get().copied()?;
+                    Some(api::ParameterInfo {
+                        name: b.arena.decl(*p).name.as_str().to_owned(),
+                        ty: th(ty),
+                        vararg_element: None,
+                        has_default_value: false,
+                        is_noinline: false,
+                        is_crossinline: false,
+                        symbol: Some(SymbolHandle::Callable(ps.0)),
+                    })
+                })
+                .collect();
+        }
         let Some(sig) = CallableSymbol(c).data().signature.get() else { return Vec::new() };
         sig.value_parameters
             .iter()
