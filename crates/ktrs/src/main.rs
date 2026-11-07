@@ -13,7 +13,11 @@ fn usage() -> ExitCode {
     eprintln!(
         "usage:
   ktrs parse <paths...>                       parse all .kt/.kts files, report syntax errors and timing
-  ktrs lint [--config detekt.yml] [--base dir] [--format text|checkstyle] <paths...>"
+  ktrs lint [--config detekt.yml] [--build-upon-default-config[=true|false]] [--base dir]
+            [--format text|checkstyle] <paths...>
+      --build-upon-default-config  layer --config over detekt's default config (default: true,
+                                   like the Gradle plugin convention); without a --config file
+                                   the default config is always used"
     );
     ExitCode::from(2)
 }
@@ -127,29 +131,34 @@ fn cmd_lint(args: &[String]) -> ExitCode {
     let mut config_path = None;
     let mut base = None;
     let mut format = "text".to_owned();
+    let mut build_upon_default_config = true;
     let mut paths = Vec::new();
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "--config" => config_path = it.next().cloned(),
+            "--build-upon-default-config" | "--build-upon-default-config=true" => build_upon_default_config = true,
+            "--build-upon-default-config=false" => build_upon_default_config = false,
             "--base" => base = it.next().cloned(),
             "--format" => format = it.next().cloned().unwrap_or_default(),
             _ => paths.push(PathBuf::from(a)),
         }
     }
-    let config = match config_path {
+    let user_config = match config_path {
         Some(p) => match std::fs::read_to_string(&p).map_err(|e| e.to_string()).and_then(|t| ktrs_lint::Config::from_yaml_str(&t).map_err(|e| e.to_string())) {
-            Ok(c) => c,
+            Ok(c) => Some(c),
             Err(e) => {
                 eprintln!("error: {p}: {e}");
                 return ExitCode::from(2);
             }
         },
-        None => ktrs_lint::Config::empty(),
+        None => None,
     };
+    let providers = ktrs_lint::rules::all();
+    let config = ktrs_lint::default_config::effective_config(user_config, build_upon_default_config, &providers);
     let base = base.map(PathBuf::from).unwrap_or_else(|| std::env::current_dir().expect("cwd"));
     let base = std::fs::canonicalize(&base).unwrap_or(base);
-    let engine = match ktrs_lint::Engine::new(&ktrs_lint::rules::all(), &config, Path::new(&base)) {
+    let engine = match ktrs_lint::Engine::new(&providers, &config, Path::new(&base)) {
         Ok(e) => e,
         Err(e) => {
             eprintln!("error: {e}");

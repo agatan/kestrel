@@ -4,6 +4,7 @@
 use crate::rule::RuleProvider;
 
 pub mod comments;
+pub mod common;
 pub mod complexity;
 pub mod coroutines;
 pub mod empty_blocks;
@@ -12,6 +13,9 @@ pub mod naming;
 pub mod performance;
 pub mod potential_bugs;
 pub mod style;
+
+#[cfg(test)]
+pub mod test_util;
 
 pub fn providers() -> Vec<RuleProvider> {
     let mut v = Vec::new();

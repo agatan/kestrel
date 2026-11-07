@@ -2,9 +2,11 @@
 //! syntax-level and type-aware rules.
 
 pub mod config;
+pub mod default_config;
 pub mod engine;
 pub mod glob;
 pub mod line_index;
+pub mod psi;
 pub mod report;
 pub mod rule;
 pub mod rules;

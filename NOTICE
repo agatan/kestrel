@@ -11,3 +11,12 @@ KotlinWhitespaceAndCommentsBinders.kt) and have been modified (translated to Rus
 This product reads Kotlin metadata whose schema is defined in
 core/metadata/src/metadata.proto and core/metadata.jvm/src/jvm_metadata.proto
 of the Kotlin project (Apache License 2.0).
+
+This product includes software derived from detekt (https://github.com/detekt/detekt),
+Copyright detekt contributors, licensed under the Apache License 2.0. In particular, the
+rules in crates/ktrs_lint/src/rules/detekt (and their tests) are ports of the detekt 2.0.0-alpha.6
+rule sets detekt-rules-{comments,complexity,coroutines,empty-blocks,exceptions,naming,
+performance,potential-bugs,style}, crates/ktrs_lint/src/psi.rs ports parts of
+detekt-psi-utils, and crates/ktrs_lint/src/default_config.yml is a copy of
+detekt-core/src/main/resources/default-detekt-config.yml; the ports have been modified
+(translated to Rust).

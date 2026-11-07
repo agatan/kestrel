@@ -7,6 +7,7 @@ license.workspace = true
 [dependencies]
 ktrs_syntax = { path = "../ktrs_syntax" }
 regex = "1"
+fancy-regex = "0.20"
 yaml-rust2 = "0.10"
 rayon = "1"
 rustc-hash = "2"

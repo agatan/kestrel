@@ -95,7 +95,8 @@ impl Engine {
                 rule: (p.create)(&p.meta, &cfg),
                 filter: PathFilter::from_config(&cfg)?,
                 set_filter: PathFilter::from_config(&set_cfg)?,
-                severity: Severity::parse(&cfg.str_or("severity", "error")),
+                // detekt `computeSeverity`: rule, then rule set, then error.
+                severity: Severity::parse(&cfg.str_or("severity", &set_cfg.str_or("severity", "error"))),
                 aliases: cfg.str_list_or("aliases", &[]),
             });
         }
