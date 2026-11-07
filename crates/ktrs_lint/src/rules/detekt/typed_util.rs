@@ -352,3 +352,25 @@ fn suffixes_of_resolved(sem: Option<Semantic<'_>>, fq: &str) -> Vec<String> {
     }
     out
 }
+
+/// Whether the label of `return@l` / `break@l` names `lambda` (`mainReference.resolveToSymbol()
+/// == lambda symbol`): Kotlin resolves labels syntactically to the lambda labeled `l@{ ... }`,
+/// or, without an explicit label, to the lambda passed to a call named `l`.
+pub fn label_targets_lambda(t: &SyntaxTree, jump: NodeId, lambda: NodeId) -> bool {
+    let Some(label) = t.target_label(jump) else { return false };
+    let own = t
+        .parent(lambda)
+        .filter(|p| t.kind(*p) == LABELED_EXPRESSION)
+        .and_then(|l| t.children(l).find(|c| t.kind(*c) == LABEL_QUALIFIER))
+        .map(|q| t.node_text(q).trim_end_matches('@').trim_matches('`').to_owned());
+    if let Some(own) = own {
+        return own == label;
+    }
+    let call_name = t
+        .parent(lambda)
+        .filter(|p| matches!(t.kind(*p), VALUE_ARGUMENT | LAMBDA_ARGUMENT))
+        .and_then(|a| t.strict_parent_of_kinds(a, &[CALL_EXPRESSION]))
+        .and_then(|c| t.callee_expression(c))
+        .map(|c| t.node_text(c).trim_matches('`').to_owned());
+    call_name.as_deref() == Some(label)
+}
