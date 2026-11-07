@@ -395,7 +395,7 @@ mod tests {
     #[test]
     fn names() {
         let n = |s: &str| Name::new(s);
-        assert_eq!(possible_get_method_names(n("name")), vec![n("getName")]);
+        assert_eq!(possible_get_method_names(n("name")), vec![n("getName"), n("getNAME")]);
         assert_eq!(possible_get_method_names(n("isEmpty")), vec![n("isEmpty"), n("getIsEmpty")]);
         assert_eq!(possible_get_method_names(n("url")), vec![n("getUrl"), n("getURL")]);
         assert_eq!(property_name_by_get_method_name(n("getURL")), Some(n("url")));
