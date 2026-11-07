@@ -458,6 +458,11 @@ impl Candidate {
         self.system.borrow_mut().take().expect("system")
     }
 
+    /// Takes the system out if it was created.
+    pub fn take_system_if_present(&self) -> Option<NewConstraintSystemImpl<'static>> {
+        self.system.borrow_mut().take()
+    }
+
     /// Puts back a system taken with [`Candidate::take_system`].
     pub fn put_system(&self, system: NewConstraintSystemImpl<'static>) {
         let mut slot = self.system.borrow_mut();

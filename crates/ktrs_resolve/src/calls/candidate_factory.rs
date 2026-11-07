@@ -159,10 +159,18 @@ impl CandidateFactory {
         // `baseConstraintStorageForCandidate` of the inference session (evaluated here: all its
         // inputs are known at creation).
         if !self.base_system.storage().uses_outer_cs {
-            if let Some(pcla) = host.inference_session() {
-                if !pcla.might_be_analyzed_and_completed_independently(host, &result) {
-                    pcla.with_common_system(|c| result.init_system_with_session_base(c.current_storage()));
+            match host.inference_session() {
+                Some(super::completion::InferenceSession::Pcla(pcla)) => {
+                    if !pcla.might_be_analyzed_and_completed_independently(host, &result) {
+                        pcla.with_common_system(|c| result.init_system_with_session_base(c.current_storage()));
+                    }
                 }
+                Some(super::completion::InferenceSession::Delegate(d)) => {
+                    if d.base_for_candidate(&result) {
+                        d.with_current_storage(|s| result.init_system_with_session_base(s));
+                    }
+                }
+                None => {}
             }
         }
         result

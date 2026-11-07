@@ -44,6 +44,8 @@ enum E {
     Call { recv: Option<Box<E>>, name: &'static str, args: Vec<E>, type_args: Vec<&'static str>, trailing_lambda: bool },
     /// `{ params -> body }` (`params` empty: no explicit parameter list).
     Lambda { params: Vec<&'static str>, body: Vec<E> },
+    /// An expression of type `kotlin.reflect.KProperty<*>` (the property of a delegate call).
+    KPropertyStub,
     /// `recv::name` / `::name` (`recv` is a qualifier name or expression).
     Ref { recv: Option<Box<E>>, name: &'static str },
 }
@@ -107,6 +109,7 @@ struct TestHost<'e> {
     locals: Vec<(Name, CallableSymbol)>,
     errors: Vec<String>,
     pcla: Vec<super::completion::pcla::PclaSessionRef>,
+    delegate: Option<super::completion::delegate::DelegateSessionRef>,
 }
 
 impl<'e> TestHost<'e> {
@@ -115,7 +118,7 @@ impl<'e> TestHost<'e> {
         let elements: Vec<FirTowerDataElement> = env.file_scopes.iter().rev().map(|s| FirTowerDataElement::of_scope(TowerScope::Classifier(s.clone()), false)).collect();
         tower = tower.add_non_local_tower_data_elements(&elements);
         tower = tower.add_local_scope(FirLocalScope::new());
-        TestHost { env, nodes: Vec::new(), tower, containing: Vec::new(), locals: Vec::new(), errors: Vec::new(), pcla: Vec::new() }
+        TestHost { env, nodes: Vec::new(), tower, containing: Vec::new(), locals: Vec::new(), errors: Vec::new(), pcla: Vec::new(), delegate: None }
     }
 
     fn alloc(&mut self, kind: ExprKind, ty: Option<TypeId>) -> ExprRef {
@@ -192,6 +195,10 @@ impl<'e> TestHost<'e> {
             E::Str => self.alloc(ExprKind::Literal { rendered_value: "s".into(), is_null: false }, Some(s.ctx.class_type(ktrs_sema::standard::standard_class_ids().string, false))),
             E::Null => self.alloc(ExprKind::Literal { rendered_value: "null".into(), is_null: true }, Some(s.ctx.nullable_nothing_type())),
             E::Name(n) => self.resolve_access(None, n, mode),
+            E::KPropertyStub => {
+                let t = TypeId::class(ktrs_sema::name::ClassId::from_string("kotlin/reflect/KProperty"), smallvec::smallvec![ktrs_sema::types::Projection::Star], false);
+                self.alloc(ExprKind::Other { candidate: None }, Some(t))
+            }
             E::Prop(r, n) => {
                 let recv = self.resolve(r, ResolutionMode::RECEIVER_RESOLUTION);
                 self.resolve_access(Some(recv), n, mode)
@@ -244,15 +251,16 @@ impl<'e> TestHost<'e> {
                 }
                 let e = self.alloc(ExprKind::Other { candidate: None }, None);
                 let type_arguments: Rc<[TypeArgument]> = type_args.iter().map(|t| TypeArgument::Type { ty: self.parse_type(t), source: Source::NONE }).collect();
+                let origin = if matches!(*name, "getValue" | "setValue" | "provideDelegate") { CallOrigin::Operator } else { CallOrigin::Regular };
                 let init = CallInfoInit {
-                    call_site: CallSite::FunctionCall { expr: e, origin: CallOrigin::Regular, is_implicit_invoke: false, is_call_with_explicit_receiver: recv.is_some() },
+                    call_site: CallSite::FunctionCall { expr: e, origin, is_implicit_invoke: false, is_call_with_explicit_receiver: recv.is_some() },
                     call_kind: CallKind::Function,
                     name: Name::identifier(name),
                     explicit_receiver: recv.map(ExplicitReceiver::Expr),
                     arguments: arguments.into(),
                     type_arguments,
                     resolution_mode: mode.clone(),
-                    origin: CallOrigin::Regular,
+                    origin,
                     implicit_invoke_mode: ImplicitInvokeMode::None,
                     is_used_as_get_class_receiver: false,
                 };
@@ -373,8 +381,11 @@ impl ResolutionHost for TestHost<'_> {
         self.complete(e, &c, &ResolutionMode::RECEIVER_RESOLUTION);
         Some(e)
     }
-    fn inference_session(&self) -> Option<super::completion::pcla::PclaSessionRef> {
-        self.pcla.last().cloned()
+    fn inference_session(&self) -> Option<super::completion::InferenceSession> {
+        if let Some(p) = self.pcla.last() {
+            return Some(super::completion::InferenceSession::Pcla(p.clone()));
+        }
+        self.delegate.clone().map(super::completion::InferenceSession::Delegate)
     }
     fn analyze_lambda(&mut self, request: LambdaAnalysisRequest) -> LambdaAnalysisResult {
         let e = request.lambda.expr;
@@ -657,4 +668,49 @@ impl E {
             other => other,
         }
     }
+}
+
+#[test]
+fn delegate_inference_by_lazy() {
+    // `val x by lazy { 1 }`: the delegate in `Delegate` mode, then `getValue` in the session.
+    with_env(|env| {
+        let mut h = TestHost::new(env);
+        let lazy_call = h.resolve(&call("lazy", vec![lambda(vec![], vec![E::Int(1)])]).with_trailing_last(), ResolutionMode::Delegate);
+        let session = super::completion::delegate::DelegateSession::new(&h, Some(lazy_call));
+        h.delegate = Some(session.clone());
+        let get_value = E::Call { recv: None, name: "getValue", args: vec![E::Null, E::KPropertyStub], type_args: vec![], trailing_lambda: false };
+        // The receiver is the delegate expression already resolved: resolve `getValue` on it.
+        let g = {
+            let recv = lazy_call;
+            let E::Call { args, .. } = get_value else { unreachable!() };
+            let a0 = h.resolve(&args[0], ResolutionMode::CONTEXT_DEPENDENT);
+            let a1 = h.resolve(&args[1], ResolutionMode::CONTEXT_DEPENDENT);
+            let e = h.alloc(ExprKind::Other { candidate: None }, None);
+            let init = CallInfoInit {
+                call_site: CallSite::FunctionCall { expr: e, origin: CallOrigin::Operator, is_implicit_invoke: false, is_call_with_explicit_receiver: true },
+                call_kind: CallKind::Function,
+                name: Name::identifier("getValue"),
+                explicit_receiver: Some(ExplicitReceiver::Expr(recv)),
+                arguments: vec![CallArgument::positional(a0, Source::NONE), CallArgument::positional(a1, Source::NONE)].into(),
+                type_arguments: Rc::new([]),
+                resolution_mode: ResolutionMode::ContextIndependent,
+                origin: CallOrigin::Operator,
+                implicit_invoke_mode: ImplicitInvokeMode::None,
+                is_used_as_get_class_receiver: false,
+            };
+            match resolve_call_and_select_candidate(&mut h, init, Source::NONE).reference {
+                NamedReference::WithCandidate(c) => h.complete(e, &c, &ResolutionMode::ContextIndependent),
+                other => panic!("getValue: {:?}", other.diagnostic()),
+            }
+            e
+        };
+        h.delegate = None;
+        match session.complete_session_or_postpone_if_non_root(&mut h) {
+            super::completion::delegate::DelegateCompletion::Completed { writes, .. } => h.apply(writes),
+            _ => panic!("root session"),
+        }
+        assert!(h.errors.is_empty(), "{:?}", h.errors);
+        assert_eq!(h.render(g), "kotlin.Int");
+        assert_eq!(h.render(lazy_call), "kotlin.Lazy<kotlin.Int>");
+    });
 }

@@ -133,6 +133,10 @@ impl ResultsWriter {
         ResultsWriter { substitutor: Rc::from(substitutor), writes: Vec::new() }
     }
 
+    pub fn with_substitutor(substitutor: Rc<dyn ConeSubstitutor>) -> ResultsWriter {
+        ResultsWriter { substitutor, writes: Vec::new() }
+    }
+
     pub fn into_writes(self) -> Vec<CompletionWrite> {
         self.writes
     }

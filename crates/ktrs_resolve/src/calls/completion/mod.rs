@@ -20,6 +20,7 @@
 //! Not supported yet: PCLA and delegate inference sessions (`FirInferenceSession` is the default
 //! one), collection literal and context-sensitive resolution atoms, eager lambda analysis.
 
+pub mod delegate;
 pub mod pcla;
 pub mod results;
 
@@ -46,6 +47,22 @@ use super::stages::argument_checking::{create_resolved_lambda_atom, resolve_argu
 use super::{AnonymousFunctionRef, CallSite, ExprRef, ResolutionHost, ResolutionMode};
 
 pub use results::{CompletionWrite, ResolvedCallWrite};
+
+/// `FirInferenceSession` of the current context (`None` is `DEFAULT`).
+#[derive(Clone)]
+pub enum InferenceSession {
+    Pcla(pcla::PclaSessionRef),
+    Delegate(delegate::DelegateSessionRef),
+}
+
+impl InferenceSession {
+    pub fn as_pcla(&self) -> Option<&pcla::PclaSessionRef> {
+        match self {
+            InferenceSession::Pcla(p) => Some(p),
+            _ => None,
+        }
+    }
+}
 
 /// The request of [`ResolutionHost::build_invoke_receiver`].
 pub struct InvokeReceiverRequest {
@@ -120,9 +137,13 @@ pub fn complete_call(host: &mut dyn ResolutionHost, candidate: &CandidateRef, re
     let initial_type = initial_type_of_candidate(&*host, candidate);
     add_constraint_from_expected_type(&*host, candidate, initial_type, resolution_mode);
     let mut mode = compute_completion_mode(&*host, candidate, resolution_mode, initial_type);
-    if mode == ConstraintSystemCompletionMode::Full && host.inference_session().is_some() && candidate.used_outer_cs() {
+    if mode == ConstraintSystemCompletionMode::Full {
         // `customCompletionModeInsteadOfFull`
-        mode = ConstraintSystemCompletionMode::PclaPostponedCall;
+        match host.inference_session() {
+            Some(InferenceSession::Pcla(_)) if candidate.used_outer_cs() => mode = ConstraintSystemCompletionMode::PclaPostponedCall,
+            Some(InferenceSession::Delegate(d)) => mode = d.custom_completion_mode(candidate).unwrap_or(mode),
+            _ => {}
+        }
     }
     run_completion_for_call(host, candidate, mode, initial_type);
     match mode {
@@ -137,7 +158,11 @@ pub fn complete_call(host: &mut dyn ResolutionHost, candidate: &CandidateRef, re
             // `processPartiallyResolvedCall`: the type with the current substitutor.
             let ctx = host.session().ctx;
             let result_type = match host.inference_session() {
-                Some(session) => {
+                Some(InferenceSession::Delegate(d)) => {
+                    d.process_partially_resolved_call(candidate.call_info.call_site.expr(), candidate);
+                    initial_type
+                }
+                Some(InferenceSession::Pcla(session)) => {
                     let mut bindings = Vec::new();
                     if matches!(resolution_mode, ResolutionMode::ReceiverResolution { .. }) {
                         let mut cs = candidate.system();
@@ -439,17 +464,24 @@ pub fn ordered_not_analyzed_postponed_arguments(candidate: &CandidateRef) -> Vec
 /// The `PostponedAtomAnalyzer` + call tree view the completer works on.
 struct CallCompletionHost<'a> {
     host: &'a mut dyn ResolutionHost,
-    candidate: CandidateRef,
+    /// The top-level atoms (one call, or the calls of a delegate inference session).
+    roots: Vec<CandidateRef>,
 }
 
 /// Installs the system the completer works on into the candidate while analysis code that
 /// accesses `candidate.system()` runs, and takes it back afterwards.
 fn with_installed_system<R>(candidate: &CandidateRef, c: &mut NewConstraintSystemImpl<'static>, f: impl FnOnce() -> R) -> R {
+    // The candidate may still hold its own system (roots of a delegate inference session other
+    // than the one owning the completed system): stash it meanwhile.
+    let stash = candidate.take_system_if_present();
     let placeholder = candidate.session.inference.create_constraint_system();
     let system = std::mem::replace(c, placeholder);
     candidate.put_system(system);
     let r = f();
     *c = candidate.take_system();
+    if let Some(s) = stash {
+        candidate.put_system(s);
+    }
     r
 }
 
@@ -457,13 +489,14 @@ impl CompletionHost for CallCompletionHost<'_> {
     type StaticReceiverState = ();
 
     fn ordered_not_analyzed_postponed_arguments(&self) -> Vec<CompleterAtomRef> {
-        ordered_not_analyzed_postponed_arguments(&self.candidate).into_iter().map(|p| p as CompleterAtomRef).collect()
+        self.roots.iter().flat_map(ordered_not_analyzed_postponed_arguments).map(|p| p as CompleterAtomRef).collect()
     }
 
     fn ordered_type_variables(&self) -> Vec<TypeVarId> {
         let result = std::cell::RefCell::new(Vec::new());
+        for root in &self.roots {
         process_candidates_and_postponed_atoms(
-            &self.candidate,
+            root,
             &mut |c| result.borrow_mut().extend(c.fresh_variables().iter().copied()),
             &mut |p| {
                 if let Some(l) = p.as_lambda() {
@@ -475,13 +508,15 @@ impl CompletionHost for CallCompletionHost<'_> {
                 }
             },
         );
+        }
         result.into_inner()
     }
 
     fn find_statement_of_first_atom_with_variable(&self, type_variable: TypeVarId) -> Option<ElementRef> {
         let result = std::cell::Cell::new(None);
+        for root in &self.roots {
         process_candidates_and_postponed_atoms(
-            &self.candidate,
+            root,
             &mut |c| {
                 if result.get().is_none() && c.fresh_variables().contains(&type_variable) {
                     result.set(Some(element_of(c.call_info.call_site.expr())));
@@ -497,17 +532,17 @@ impl CompletionHost for CallCompletionHost<'_> {
                 }
             },
         );
+        }
         result.get()
     }
 
     fn first_top_level_atom_expression(&self) -> Option<ElementRef> {
-        Some(element_of(self.candidate.call_info.call_site.expr()))
+        self.roots.first().map(|c| element_of(c.call_info.call_site.expr()))
     }
 
     fn analyze(&mut self, c: &mut NewConstraintSystemImpl<'_>, atom: &CompleterAtomRef, with_pcla_session: bool) {
         let c: &mut NewConstraintSystemImpl<'static> = unsafe_static(c);
-        let atom = find_atom(&self.candidate, atom);
-        let candidate = self.candidate.clone();
+        let (candidate, atom) = find_atom(&self.roots, atom);
         let host = &mut *self.host;
         with_installed_system(&candidate, c, || analyze_postponed(host, &candidate, &atom, with_pcla_session));
     }
@@ -531,8 +566,7 @@ impl CompletionHost for CallCompletionHost<'_> {
 
     fn transform_to_resolved_lambda(&mut self, c: &mut NewConstraintSystemImpl<'_>, atom: &CompleterAtomRef, revised_expected_type: TypeId) {
         let c: &mut NewConstraintSystemImpl<'static> = unsafe_static(c);
-        let atom = find_atom(&self.candidate, atom);
-        let candidate = self.candidate.clone();
+        let (candidate, atom) = find_atom(&self.roots, atom);
         let host = &*self.host;
         with_installed_system(&candidate, c, || {
             let return_variable = new_type_variable_for_lambda_return_type(TYPE_VARIABLE_NAME_FOR_LAMBDA_RETURN_TYPE);
@@ -550,15 +584,22 @@ fn unsafe_static<'x>(c: &'x mut NewConstraintSystemImpl<'_>) -> &'x mut NewConst
     unsafe { std::mem::transmute::<&'x mut NewConstraintSystemImpl<'_>, &'x mut NewConstraintSystemImpl<'static>>(c) }
 }
 
-fn find_atom(candidate: &CandidateRef, atom: &CompleterAtomRef) -> Rc<PostponedAtom> {
+/// The postponed atom behind a completer atom and the root call containing it
+/// (`getCurrentCandidate`: the last root whose tree contains the atom).
+fn find_atom(roots: &[CandidateRef], atom: &CompleterAtomRef) -> (CandidateRef, Rc<PostponedAtom>) {
     let ptr = Rc::as_ptr(atom) as *const ();
-    let mut found = None;
-    process_candidates_and_postponed_atoms(candidate, &mut |_| {}, &mut |p| {
-        if Rc::as_ptr(p) as *const () == ptr {
-            found = Some(p.clone());
+    for root in roots.iter().rev() {
+        let mut found = None;
+        process_candidates_and_postponed_atoms(root, &mut |_| {}, &mut |p| {
+            if Rc::as_ptr(p) as *const () == ptr {
+                found = Some(p.clone());
+            }
+        });
+        if let Some(f) = found {
+            return (root.clone(), f);
         }
-    });
-    found.expect("postponed atom of the completed call tree")
+    }
+    panic!("postponed atom of the completed call tree")
 }
 
 impl PostponedAtom {
@@ -571,7 +612,7 @@ impl PostponedAtom {
 pub(crate) fn run_completion_for_call(host: &mut dyn ResolutionHost, candidate: &CandidateRef, mode: ConstraintSystemCompletionMode, initial_type: TypeId) {
     let mut system = candidate.take_system();
     {
-        let mut completion_host = CallCompletionHost { host, candidate: candidate.clone() };
+        let mut completion_host = CallCompletionHost { host, roots: vec![candidate.clone()] };
         complete(&mut system, mode, initial_type, &mut completion_host, false);
     }
     candidate.put_system(system);
@@ -649,7 +690,7 @@ fn analyze_lambda_with(host: &mut dyn ResolutionHost, candidate: &CandidateRef, 
     }
     let l = atom.as_lambda().expect("resolved lambda");
     let ctx = host.session().ctx;
-    let outer_session = host.inference_session();
+    let outer_session = host.inference_session().and_then(|s| s.as_pcla().cloned());
     if let (Some(session), Some(r)) = (&outer_session, l.receiver_type) {
         let mut cs = candidate.system();
         session.semi_fix_current_result_if_type_variable_and_return_binding(r, &mut cs, false);

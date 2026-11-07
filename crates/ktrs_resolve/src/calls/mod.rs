@@ -353,9 +353,9 @@ pub trait ResolutionHost {
     fn analyze_lambda(&mut self, request: completion::LambdaAnalysisRequest) -> completion::LambdaAnalysisResult;
 
     /// `BodyResolveContext.inferenceSession`: the PCLA session of the lambda being analyzed
-    /// (`LambdaAnalysisRequest::pcla_session` while its body is resolved), `None` for
-    /// `FirInferenceSession.DEFAULT`.
-    fn inference_session(&self) -> Option<completion::pcla::PclaSessionRef> {
+    /// (`LambdaAnalysisRequest::pcla_session` while its body is resolved) or the delegate
+    /// session of the delegated property being resolved; `None` for `FirInferenceSession.DEFAULT`.
+    fn inference_session(&self) -> Option<completion::InferenceSession> {
         None
     }
 }
