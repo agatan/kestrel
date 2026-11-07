@@ -251,4 +251,38 @@ mod scopes {
         eprintln!("{found:#?}");
         assert_eq!(found.len(), 3);
     }
+
+    fn mapped_functions(ss: &'static ScopeSession, s: &LibrarySession, class_id: &str, name: &str) -> Vec<(String, Option<ktrs_resolve::java::mapped::JdkMemberStatus>)> {
+        let c = class(s, class_id);
+        let declared = ss.declared_member_scope(c);
+        let scope = ktrs_resolve::java::mapped::wrap_scope_with_jvm_mapped(ss, c, declared, true);
+        let mut out = Vec::new();
+        scope.process_functions_by_name(Name::new(name), &mut |f| {
+            out.push((render::render_callable(f), ktrs_resolve::java::mapped::hidden_everywhere_beside_super_calls_status(f)))
+        });
+        out
+    }
+
+    #[test]
+    fn jvm_mapped_string_and_list() {
+        let Some(s) = session(&[]) else { return };
+        let ss = scope_session(&s);
+        let chars = mapped_functions(ss, &s, "kotlin/String", "chars");
+        eprintln!("String.chars: {chars:?}");
+        assert_eq!(chars.len(), 1);
+        assert!(chars[0].1.is_none(), "chars() is visible");
+        // `String` is final: hidden JDK members are not added at all.
+        assert!(mapped_functions(ss, &s, "kotlin/String", "toUpperCase").is_empty());
+        let stream = mapped_functions(ss, &s, "kotlin/collections/Collection", "stream");
+        eprintln!("Collection.stream: {stream:?}");
+        assert_eq!(stream.len(), 1);
+        assert!(stream[0].0.contains("java/util/stream/Stream<E>"), "{stream:?}");
+        // Mutating JDK members belong to the mutable collection.
+        assert!(mapped_functions(ss, &s, "kotlin/collections/Collection", "removeIf").is_empty());
+        assert_eq!(mapped_functions(ss, &s, "kotlin/collections/MutableCollection", "removeIf").len(), 1);
+        let sort = mapped_functions(ss, &s, "kotlin/collections/MutableList", "sort");
+        eprintln!("MutableList.sort: {sort:?}");
+        assert_eq!(sort.len(), 1);
+        assert_eq!(sort[0].1, Some(ktrs_resolve::java::mapped::JdkMemberStatus::Hidden));
+    }
 }

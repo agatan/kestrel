@@ -14,6 +14,9 @@
 //! - JavaSymbolProvider.kt, `FirJvmSessionFactory` wiring → [`provider`]
 //! - JavaScopeProvider.kt, JavaClassUseSiteMemberScope.kt, JavaClassMembersEnhancementScope.kt,
 //!   JavaOverrideChecker.kt, JavaOverridabilityRules.kt, JavaClassStatic*Scope.kt → [`scopes`]
+//! - SignatureUtils.kt, JvmBuiltInsSignatures.kt, SpecialGenericSignatures.kt (renamed built-ins),
+//!   BuiltinSpecialProperties.kt → [`jvm_signatures`]
+//! - JvmMappedScope.kt, JvmMappedScopes.kt, FirJvmPlatformDeclarationFilter.kt → [`mapped`]
 //! - Synthetics.kt (`FirSyntheticPropertiesScope`), propertiesConventionUtil.kt → [`synthetic`]
 //! - the `FirSession` Java code runs in, `JavaTypeEnhancementState` flags → [`session`]
 //! - enhancement: JavaTypeEnhancementState.kt & co. → [`enhancement::state`]; typeQualifiers.kt,
@@ -28,6 +31,8 @@ pub mod annotations;
 pub mod class_map;
 pub mod enhancement;
 pub mod facade;
+pub mod jvm_signatures;
+pub mod mapped;
 pub mod provider;
 pub mod scopes;
 pub mod session;

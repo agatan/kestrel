@@ -154,7 +154,7 @@ pub fn set_method_name(getter: Name) -> Name {
     Name::new(&format!("set{rest}"))
 }
 
-/// `getPropertyNamesCandidatesByAccessorName` (special builtin getter names are not ported).
+/// `getPropertyNamesCandidatesByAccessorName`.
 pub fn property_names_candidates_by_accessor_name(name: Name) -> Vec<Name> {
     let s = name.as_str();
     if s.starts_with("get") || s.starts_with("is") {
@@ -163,7 +163,7 @@ pub fn property_names_candidates_by_accessor_name(name: Name) -> Vec<Name> {
     if s.starts_with("set") {
         return property_names_by_set_method_name(name);
     }
-    Vec::new()
+    super::jvm_signatures::property_name_candidates_by_special_getter_name(name)
 }
 
 // ----------------------------------------------------------------------------- symbols

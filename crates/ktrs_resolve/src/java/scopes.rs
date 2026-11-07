@@ -142,7 +142,8 @@ impl JavaOverrideChecker {
     /// `isEqualTypes(candidateType, baseType, substitutor)`.
     fn is_equal_types(&self, candidate: TypeId, base: TypeId, substitutor: &ScopeSubstitutor) -> bool {
         if is_raw_flexible(candidate) {
-            return jvm_descriptor_representation(self.env, candidate) == jvm_descriptor_representation(self.env, base);
+            return super::jvm_signatures::jvm_descriptor_representation(self.env, candidate)
+                == super::jvm_signatures::jvm_descriptor_representation(self.env, base);
         }
         if let TypeKind::Flexible { lower, .. } = candidate.kind() {
             return self.is_equal_types(*lower, base, substitutor);
@@ -425,66 +426,6 @@ fn find_first_bound_for_erasure(env: &dyn ScopeEnv, p: TypeParamId, visited: &mu
         TypeKind::TypeParameter { param, .. } if !already => find_first_bound_for_erasure(env, *param, visited),
         _ => first,
     }
-}
-
-/// `computeJvmDescriptorRepresentation` of a type: the JVM class of its erasure.
-pub fn jvm_descriptor_representation(env: &dyn TypeEnv, t: TypeId) -> String {
-    descriptor_of(env, t, false)
-}
-
-fn descriptor_of(env: &dyn TypeEnv, t: TypeId, boxed: bool) -> String {
-    let lower = t.lower_bound_if_flexible();
-    match lower.kind() {
-        TypeKind::DefinitelyNotNull { original } => descriptor_of(env, *original, boxed),
-        TypeKind::TypeParameter { param, .. } => match env.type_parameter_bounds(*param).first() {
-            Some(b) => descriptor_of(env, *b, boxed),
-            None => "Ljava/lang/Object;".into(),
-        },
-        TypeKind::Class { class, args, nullable } => {
-            let ids = standard_class_ids();
-            if *class == ids.array {
-                return match args.first().and_then(|a| a.type_or_none()) {
-                    Some(e) => format!("[{}", descriptor_of(env, e, true)),
-                    None => "[Ljava/lang/Object;".into(),
-                };
-            }
-            if let Some((e, _)) = ids.primitive_array_type_by_element_type.iter().find(|(_, a)| *a == class) {
-                return format!("[{}", primitive_descriptor(*e).expect("primitive"));
-            }
-            if !*nullable && !boxed {
-                if let Some(d) = primitive_descriptor(*class) {
-                    return d.into();
-                }
-            }
-            if *class == ids.unit {
-                return "V".into();
-            }
-            let java = java_to_kotlin_class_map().map_kotlin_to_java(class.as_fq_name()).unwrap_or(*class);
-            let package = java.package().as_string().replace('.', "/");
-            let relative = java.relative().as_string().replace('.', "$");
-            if package.is_empty() {
-                format!("L{relative};")
-            } else {
-                format!("L{package}/{relative};")
-            }
-        }
-        _ => "Ljava/lang/Object;".into(),
-    }
-}
-
-fn primitive_descriptor(c: ClassId) -> Option<&'static str> {
-    let ids = standard_class_ids();
-    Some(match c {
-        c if c == ids.boolean => "Z",
-        c if c == ids.char => "C",
-        c if c == ids.byte => "B",
-        c if c == ids.short => "S",
-        c if c == ids.int => "I",
-        c if c == ids.float => "F",
-        c if c == ids.long => "J",
-        c if c == ids.double => "D",
-        _ => return None,
-    })
 }
 
 /// `JavaOverridabilityRules` (`FirSession.platformSpecificOverridabilityRules` on the JVM).
