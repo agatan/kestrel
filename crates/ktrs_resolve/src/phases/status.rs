@@ -384,6 +384,7 @@ impl<'a> StatusPhase<'a> {
         result
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn resolve_status(
         &self,
         session: SessionId,

@@ -269,7 +269,7 @@ pub fn choose_intersection_visibility_or_null(non_subsumed_overrides: &[Callable
         .iter()
         .copied()
         // Kotlin's Cloneable interface contains phantom `protected open fun clone()`.
-        .filter(|s| !is_abstract_according_to_raw_status(*s) && !(s.data().id.name == clone && s.data().id.class == Some(cloneable)))
+        .filter(|s| !(is_abstract_according_to_raw_status(*s) || (s.data().id.name == clone && s.data().id.class == Some(cloneable))))
         .collect();
     if non_abstract.is_empty() {
         return find_max_visibility_or_null(non_subsumed_overrides);

@@ -286,10 +286,7 @@ fn build_signature(base: CallableSymbol, c: &ConfiguredSignature, copy_default_v
         .enumerate()
         .map(|(i, p)| copy_value_param(p, c.context_parameter_types.as_ref().and_then(|t| t[i]).map(|ty| NewParameterType { ty, vararg_element: None }), false))
         .collect();
-    let receiver = match base_sig.receiver {
-        Some(r) => Some(c.receiver.unwrap_or(r)),
-        None => None,
-    };
+    let receiver = base_sig.receiver.map(|r| c.receiver.unwrap_or(r));
     (Signature { receiver, context_parameters, value_parameters }, return_type, deferred)
 }
 
