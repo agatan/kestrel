@@ -1,0 +1,97 @@
+// Gradle init script that exports the Kotlin compilation model for ktrs.
+//
+// Usage: ./gradlew -I /path/to/ktrs-model.init.gradle ktrsModel --offline -Pktrs.out=/abs/path/model.json
+//
+// For every Kotlin JVM compile task it records the exact inputs kotlinc receives:
+// source files, classpath (libraries), friend paths, compiler options and compiler
+// plugin classpath/options. Written in Groovy with dynamic property access so that it
+// does not depend on a particular Kotlin Gradle Plugin version on the init-script classpath.
+
+import groovy.json.JsonOutput
+
+def isKotlinJvmCompile = { task ->
+    def c = task.getClass()
+    while (c != null) {
+        if (c.name == 'org.jetbrains.kotlin.gradle.tasks.KotlinCompile') return true
+        c = c.superclass
+    }
+    false
+}
+
+def optValue = { prop ->
+    if (prop == null) return null
+    try {
+        def v = prop.getOrNull()
+        return v == null ? null : v.toString()
+    } catch (MissingMethodException ignored) {
+        return prop.toString()
+    }
+}
+
+def collectTask = { task ->
+    def opts = task.compilerOptions
+    def files = { fc -> fc.files.collect { it.absolutePath }.sort() }
+    def pluginOptions = []
+    if (task.hasProperty('pluginOptions')) {
+        task.pluginOptions.get().each { cpo ->
+            cpo.arguments.each { arg -> pluginOptions << arg.toString() }
+        }
+    }
+    [
+        project      : task.project.path,
+        projectDir   : task.project.projectDir.absolutePath,
+        task         : task.name,
+        moduleName   : optValue(opts.moduleName),
+        sources      : files(task.sources),
+        libraries    : files(task.libraries),
+        friendPaths  : files(task.friendPaths),
+        destination  : task.destinationDirectory.get().asFile.absolutePath,
+        languageVersion: optValue(opts.languageVersion),
+        apiVersion   : optValue(opts.apiVersion),
+        jvmTarget    : optValue(opts.jvmTarget),
+        optIn        : opts.optIn.get().collect { it.toString() },
+        freeCompilerArgs: opts.freeCompilerArgs.get().collect { it.toString() },
+        javaParameters: opts.javaParameters.getOrElse(false),
+        pluginClasspath: files(task.pluginClasspath),
+        pluginOptions: pluginOptions,
+    ]
+}
+
+allprojects { p ->
+    // Each project resolves its own configurations (Gradle forbids cross-project resolution).
+    def part = p.tasks.register('ktrsModelPart') {
+        notCompatibleWithConfigurationCache('serializes Kotlin compile task inputs')
+        def outFile = new File(p.buildDir, 'ktrs/model-part.json')
+        outputs.upToDateWhen { false }
+        doLast {
+            def compilations = []
+            p.tasks.matching { isKotlinJvmCompile(it) }.each { t -> compilations << collectTask(t) }
+            outFile.parentFile.mkdirs()
+            outFile.text = JsonOutput.toJson(compilations)
+        }
+    }
+}
+
+rootProject { root ->
+    root.tasks.register('ktrsModel') {
+        notCompatibleWithConfigurationCache('aggregates per-project models')
+        root.allprojects.each { p -> dependsOn("${p.path == ':' ? '' : p.path}:ktrsModelPart") }
+        doLast {
+            def out = root.findProperty('ktrs.out') ?: "${root.buildDir}/ktrs/model.json"
+            def slurper = new groovy.json.JsonSlurper()
+            def compilations = []
+            root.allprojects.each { p ->
+                def f = new File(p.buildDir, 'ktrs/model-part.json')
+                if (f.exists()) compilations.addAll(slurper.parse(f))
+            }
+            def f = new File(out.toString())
+            f.parentFile.mkdirs()
+            f.text = JsonOutput.prettyPrint(JsonOutput.toJson([
+                rootDir      : root.projectDir.absolutePath,
+                gradleVersion: gradle.gradleVersion,
+                compilations : compilations,
+            ]))
+            println "ktrs: wrote ${compilations.size()} compilations to ${f}"
+        }
+    }
+}
