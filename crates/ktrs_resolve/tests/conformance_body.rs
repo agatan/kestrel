@@ -158,7 +158,7 @@ fn body_diagnostics_conformance() {
         let module_names: Vec<String> = if case.modules.is_empty() { vec!["main".into()] } else { case.modules.iter().map(|m| m.name.clone()).collect() };
         let mut modules: Vec<MemoryModule> = module_names
             .iter()
-            .map(|n| MemoryModule { name: n.clone(), files: Vec::new(), dependencies: Vec::new(), friends: Vec::new(), language: LanguageVersionSettings::default() })
+            .map(|n| MemoryModule { name: n.clone(), files: Vec::new(), dependencies: Vec::new(), friends: Vec::new(), language: LanguageVersionSettings { language_version: ktrs_sema::typesystem::LanguageVersion { major: 2, minor: 3 }, ..Default::default() } })
             .collect();
         // `// MODULE: name(dependencies)(friends)(dependsOn)`.
         for line in text.lines() {
