@@ -6,7 +6,7 @@
 //! contributors, Apache License 2.0). Modified: translated to Rust; only ported checkers are
 //! listed, in upstream order.
 
-use super::declaration::{conflicts, modifier, overrides, type_parameter_bounds};
+use super::declaration::{conflicts, const_property, modifier, overrides, type_parameter_bounds};
 use super::expression::{cast_operators, conversion, data_class_copy, deprecation, opt_in, equality, exhaustive_when, nullability, type_mismatch};
 use super::registry::{Checkers, DeclarationCheckers, ExpressionCheckers, TypeCheckers};
 use super::types::{platform_class_mapped, redundant_nullable, upper_bound};
@@ -21,7 +21,7 @@ fn declaration_checkers() -> DeclarationCheckers {
         file: vec![conflicts::conflicts_file_checker],
         class: vec![conflicts::conflicts_class_checker, overrides::override_checker],
         type_parameter: vec![type_parameter_bounds::type_parameter_bounds_checker],
-        property: vec![type_mismatch::initializer_type_mismatch_checker],
+        property: vec![type_mismatch::initializer_type_mismatch_checker, const_property::const_property_checker],
         simple_function: vec![overrides::parameter_name_changed_on_override_checker],
         ..Default::default()
     }
