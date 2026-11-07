@@ -325,7 +325,7 @@ pub(super) fn parse_imports_layout(layout: &str) -> Result<Vec<PatternEntry>, St
 #[cfg(test)]
 #[allow(unused_variables, unused_imports)] // converted ktlint tests keep the original variable layout
 mod tests_idea {
-// Port of ktlint-ruleset-standard/src/test/kotlin/com/pinterest/ktlint/ruleset/standard/rules//private/tmp/claude-501/-Users-agatan-repos-src-github-com-agatan-ktrs/6b86509f-b1ac-4c8b-b14a-b2dcd44ff2b0/scratchpad/ktsrc/ImportOrderingRuleIdeaTest.kt
+// Port of ktlint-ruleset-standard/src/test/kotlin/com/pinterest/ktlint/ruleset/standard/rules/importordering/ImportOrderingRuleIdeaTest.kt
 // from ktlint (Copyright 2019-2026 Pinterest, Inc., Copyright 2016-2019 Stanley Shyiko; MIT License).
 // Modified: translated to Rust.
 use crate::rules::ktlint::test_support::lint;
@@ -513,7 +513,7 @@ val bar2 = Bar2()"#;
 #[cfg(test)]
 #[allow(unused_variables, unused_imports)] // converted ktlint tests keep the original variable layout
 mod tests_ascii {
-// Port of ktlint-ruleset-standard/src/test/kotlin/com/pinterest/ktlint/ruleset/standard/rules//private/tmp/claude-501/-Users-agatan-repos-src-github-com-agatan-ktrs/6b86509f-b1ac-4c8b-b14a-b2dcd44ff2b0/scratchpad/ktsrc/ImportOrderingRuleAsciiTest.kt
+// Port of ktlint-ruleset-standard/src/test/kotlin/com/pinterest/ktlint/ruleset/standard/rules/importordering/ImportOrderingRuleAsciiTest.kt
 // from ktlint (Copyright 2019-2026 Pinterest, Inc., Copyright 2016-2019 Stanley Shyiko; MIT License).
 // Modified: translated to Rust.
 use crate::rules::ktlint::test_support::lint;
@@ -655,7 +655,7 @@ import org.mockito.Mockito.`when`"#;
 #[cfg(test)]
 #[allow(unused_variables, unused_imports)] // converted ktlint tests keep the original variable layout
 mod tests_custom {
-// Port of ktlint-ruleset-standard/src/test/kotlin/com/pinterest/ktlint/ruleset/standard/rules//private/tmp/claude-501/-Users-agatan-repos-src-github-com-agatan-ktrs/6b86509f-b1ac-4c8b-b14a-b2dcd44ff2b0/scratchpad/ktsrc/ImportOrderingRuleCustomTest.kt
+// Port of ktlint-ruleset-standard/src/test/kotlin/com/pinterest/ktlint/ruleset/standard/rules/importordering/ImportOrderingRuleCustomTest.kt
 // from ktlint (Copyright 2019-2026 Pinterest, Inc., Copyright 2016-2019 Stanley Shyiko; MIT License).
 // Modified: translated to Rust.
 use crate::rules::ktlint::test_support::lint;
@@ -871,19 +871,5 @@ object TestData {
     let t = lint(ID, code).prop("layout", "*, |, javax.**, java.**, |, kotlinx.**, kotlin.**");
     t.assert_no_violations();
 }
-
-}
-
-#[cfg(test)]
-#[allow(unused_variables, unused_imports)] // converted ktlint tests keep the original variable layout
-mod tests_misc {
-// Port of ktlint-ruleset-standard/src/test/kotlin/com/pinterest/ktlint/ruleset/standard/rules//private/tmp/claude-501/-Users-agatan-repos-src-github-com-agatan-ktrs/6b86509f-b1ac-4c8b-b14a-b2dcd44ff2b0/scratchpad/ktsrc/ImportOrderingRuleTest.kt
-// from ktlint (Copyright 2019-2026 Pinterest, Inc., Copyright 2016-2019 Stanley Shyiko; MIT License).
-// Modified: translated to Rust.
-use crate::rules::ktlint::test_support::lint;
-
-const ID: &str = "ImportOrdering";
-
-// (Dropped: test of the editorconfig property writer, which has no equivalent under the detekt wrapper.)
 
 }
