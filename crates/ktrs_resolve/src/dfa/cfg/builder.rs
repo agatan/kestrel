@@ -1716,16 +1716,25 @@ impl ControlFlowGraphBuilder {
         self.cfg.add_edge_raw(from, to, kind, false, label);
     }
 
+    /// Recursive upstream; an explicit stack keeps the same visiting order without deep recursion.
     fn propagate_deadness_forward(&mut self, node: NodeId) {
         if !self.cfg.is_dead(node) {
             return;
         }
-        let following: Vec<NodeId> = self.cfg.node(node).following_nodes.to_vec();
-        for next in following {
-            let kind = self.cfg.edge_to(node, next).kind;
-            if self.cfg.kill_edge(node, next, false) && !kind.is_back() && kind.used_in_cfa() {
+        let mut stack: Vec<(Vec<NodeId>, usize, NodeId)> = vec![(self.cfg.node(node).following_nodes.to_vec(), 0, node)];
+        while let Some((following, i, from)) = stack.last_mut() {
+            let Some(&next) = following.get(*i) else {
+                stack.pop();
+                continue;
+            };
+            *i += 1;
+            let from = *from;
+            let kind = self.cfg.edge_to(from, next).kind;
+            if self.cfg.kill_edge(from, next, false) && !kind.is_back() && kind.used_in_cfa() {
                 self.cfg.update_dead_status(next);
-                self.propagate_deadness_forward(next);
+                if self.cfg.is_dead(next) {
+                    stack.push((self.cfg.node(next).following_nodes.to_vec(), 0, next));
+                }
             }
         }
     }
