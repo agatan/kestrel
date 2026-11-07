@@ -414,3 +414,48 @@ fn jdk_scopes_scale() {
         .sum();
     eprintln!("JDK java.*/javax.* use-site scopes: {} classes, {total} members in {:.2?}", ids.len(), start.elapsed());
 }
+
+/// Guava (JSpecify `@NullMarked`, JSR-305 `@CheckForNull`, `@ParametricNullness`).
+#[test]
+fn guava_nullability() {
+    use ktrs_resolve::member_scopes::FirScope;
+    let Some(s) = session(&[
+        jar("com.google.guava", "guava", "33.4.0-jre"),
+        jar("com.google.code.findbugs", "jsr305", "3.0.2"),
+        jar("org.jspecify", "jspecify", "1.0.0"),
+    ]) else {
+        return;
+    };
+    let ss = scopes::scope_session(&s);
+    let statics = |class_id: &str, name: &str| -> Vec<String> {
+        let c = class(&s, class_id);
+        let scope = ktrs_resolve::java::scopes::java_static_callable_member_scope(ss, c).unwrap();
+        let mut out = Vec::new();
+        scope.process_functions_by_name(Name::new(name), &mut |f| out.push(render::render_callable(f)));
+        out
+    };
+    let empty_to_null = statics("com/google/common/base/Strings", "emptyToNull");
+    eprintln!("{empty_to_null:?}");
+    assert_eq!(empty_to_null.len(), 1);
+    assert!(empty_to_null[0].contains(": R|kotlin/String?|): R|kotlin/String?|"), "{empty_to_null:?}");
+    let null_to_empty = statics("com/google/common/base/Strings", "nullToEmpty");
+    eprintln!("{null_to_empty:?}");
+    // `@ElementTypesAreNonnullByDefault` (a JSR-305 `@TypeQualifierDefault`) is warning-level by
+    // default (`-Xjsr305=warn`): the return type stays flexible, enhanced for warnings only.
+    assert!(null_to_empty[0].contains(": R|kotlin/String?|): R|ft<kotlin/String, kotlin/String?>|"), "{null_to_empty:?}");
+    let strings = class(&s, "com/google/common/base/Strings");
+    let static_scope = ktrs_resolve::java::scopes::java_static_callable_member_scope(ss, strings).unwrap();
+    let mut syms = Vec::new();
+    static_scope.process_functions_by_name(Name::new("nullToEmpty"), &mut |f| syms.push(f));
+    let warnings = enhanced_member_info(syms[0]).unwrap().warnings.as_ref().expect("enhanced for warnings");
+    assert_eq!(render::render_type(warnings.return_type.unwrap()), "kotlin/String");
+    let of = statics("com/google/common/collect/ImmutableList", "of");
+    eprintln!("ImmutableList.of: {:?}", &of[..2]);
+    let first_non_null = statics("com/google/common/base/MoreObjects", "firstNonNull");
+    eprintln!("{first_non_null:?}");
+    let opt = class(&s, "com/google/common/base/Optional");
+    let scope = ktrs_resolve::java::scopes::java_use_site_member_scope(ss, opt);
+    let mut or_null = Vec::new();
+    scope.process_functions_by_name(Name::new("orNull"), &mut |f| or_null.push(render::render_callable(f)));
+    eprintln!("Optional.orNull: {or_null:?}");
+}
