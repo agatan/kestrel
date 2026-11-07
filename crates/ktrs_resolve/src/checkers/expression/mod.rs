@@ -3,6 +3,7 @@
 pub mod cast_operators;
 pub mod conversion;
 pub mod data_class_copy;
+pub mod deprecation;
 pub mod equality;
 pub mod exhaustive_when;
 pub mod java_nullability;

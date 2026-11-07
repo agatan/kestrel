@@ -1,0 +1,224 @@
+//! Port of compiler/fir/checkers/checkers.common/src/org/jetbrains/kotlin/fir/analysis/checkers/
+//! {expression/FirDeprecationChecker,type/FirDeprecatedTypeChecker}.kt and of the annotation-based
+//! deprecation infos (compiler/fir/providers .../declarations/deprecationUtils.kt,
+//! `DeprecationAnnotationInfo`) from the Kotlin project (Copyright 2010-2026 JetBrains s.r.o. and
+//! Kotlin Programming Language contributors, Apache License 2.0). Modified: translated to Rust.
+//!
+//! Deprecations come from `@kotlin.Deprecated`, `@kotlin.DeprecatedSinceKotlin` (against the
+//! language version, as the API version) and `@java.lang.Deprecated`. Inheritance of deprecations
+//! by overrides, accessor-specific deprecations, version requirements and typealias expansion
+//! diagnostics are not ported.
+
+use ktrs_sema::hir::{Desugaring, ExprKind, Reference, ResolvedSymbol, Source, SrcKind};
+use ktrs_sema::name::ClassId;
+use ktrs_sema::standard::standard_class_ids;
+use ktrs_sema::symbols::{AnnotationValue, CallableKind, CallableSymbol, ClassSymbol, ConstValue};
+use ktrs_sema::typesystem::LanguageVersion;
+
+use crate::checkers::context::{CheckerContext, ExprNode, Reporter, TypeRefNode};
+
+/// `DeprecationLevelValue`.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub enum Level {
+    Warning,
+    Error,
+    Hidden,
+}
+
+/// `FirDeprecationInfo`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Deprecation {
+    pub level: Level,
+    pub message: Option<String>,
+    /// `ReplaceWith(expression, imports)`.
+    pub replace_with: Option<(String, Vec<String>)>,
+}
+
+fn string_arg(a: &AnnotationValue, name: &str) -> Option<String> {
+    a.arguments.iter().find(|(n, _)| n.as_str() == name).and_then(|(_, v)| match v {
+        ConstValue::String(s) => Some(s.to_string()),
+        _ => None,
+    })
+}
+
+fn parse_version(s: &str) -> Option<LanguageVersion> {
+    let mut it = s.split('.');
+    Some(LanguageVersion { major: it.next()?.parse().ok()?, minor: it.next()?.parse().ok()? })
+}
+
+/// The deprecation declared by a symbol's annotations.
+pub fn deprecation_of_annotations(annotations: &[AnnotationValue], api: LanguageVersion) -> Option<Deprecation> {
+    let ids = standard_class_ids();
+    let java_deprecated = ClassId::from_string("java/lang/Deprecated");
+    let kotlin = annotations.iter().find(|a| a.class_id == ids.annotations.deprecated);
+    if let Some(a) = kotlin {
+        let mut level = match a.arguments.iter().find(|(n, _)| n.as_str() == "level").map(|(_, v)| v) {
+            Some(ConstValue::Enum(_, e)) if e.as_str() == "ERROR" => Level::Error,
+            Some(ConstValue::Enum(_, e)) if e.as_str() == "HIDDEN" => Level::Hidden,
+            _ => Level::Warning,
+        };
+        // `@DeprecatedSinceKotlin` overrides the level by the API version.
+        if let Some(since) = annotations.iter().find(|a| a.class_id == ids.annotations.deprecated_since_kotlin) {
+            let reached = |name: &str| string_arg(since, name).and_then(|v| parse_version(&v)).is_some_and(|v| v <= api);
+            level = if reached("hiddenSince") {
+                Level::Hidden
+            } else if reached("errorSince") {
+                Level::Error
+            } else if reached("warningSince") {
+                Level::Warning
+            } else {
+                return None;
+            };
+        }
+        let replace_with = a.arguments.iter().find(|(n, _)| n.as_str() == "replaceWith").and_then(|(_, v)| match v {
+            ConstValue::Annotation(r) => {
+                let expression = string_arg(r, "expression")?;
+                let imports = r
+                    .arguments
+                    .iter()
+                    .find(|(n, _)| n.as_str() == "imports")
+                    .map(|(_, v)| match v {
+                        ConstValue::Array(xs) => xs.iter().filter_map(|x| if let ConstValue::String(s) = x { Some(s.to_string()) } else { None }).collect(),
+                        ConstValue::String(s) => vec![s.to_string()],
+                        _ => Vec::new(),
+                    })
+                    .unwrap_or_default();
+                (!expression.is_empty()).then_some((expression, imports))
+            }
+            _ => None,
+        });
+        return Some(Deprecation { level, message: string_arg(a, "message"), replace_with });
+    }
+    if annotations.iter().any(|a| a.class_id == java_deprecated) {
+        return Some(Deprecation { level: Level::Warning, message: None, replace_with: None });
+    }
+    None
+}
+
+fn callable_deprecation(ctx: &CheckerContext<'_>, c: CallableSymbol) -> Option<Deprecation> {
+    let original = crate::member_scopes::original_or_self(c);
+    let annotations = original.data().annotations.get()?;
+    deprecation_of_annotations(annotations, ctx.language().language_version)
+}
+
+fn class_deprecation(ctx: &CheckerContext<'_>, c: ClassSymbol) -> Option<Deprecation> {
+    deprecation_of_annotations(c.data().annotations.get()?, ctx.language().language_version)
+}
+
+/// `getMessageWithReplacement`.
+fn message_with_replacement(d: &Deprecation) -> String {
+    let message = d.message.as_deref().unwrap_or("").trim().to_string();
+    let Some((expression, imports)) = &d.replace_with else { return message };
+    let mut s = String::new();
+    if !message.is_empty() {
+        s.push_str(&message);
+        if !message.ends_with('.') {
+            s.push('.');
+        }
+        s.push(' ');
+    }
+    s.push_str(&format!("Replace with '{expression}'"));
+    if !imports.is_empty() {
+        s.push_str(" and import ");
+        s.push_str(&imports.iter().map(|i| format!("'{i}'")).collect::<Vec<_>>().join(", "));
+    }
+    s.push('.');
+    s
+}
+
+/// `OPTIONAL_SENTENCE`.
+fn optional_sentence(s: &str) -> String {
+    if s.trim().is_empty() {
+        return String::new();
+    }
+    let mut out = format!(" {}", s.trim());
+    if !out.ends_with('.') {
+        out.push('.');
+    }
+    out
+}
+
+fn report(source: Source, name: &str, d: &Deprecation, reporter: &mut Reporter<'_>) {
+    let factory = match d.level {
+        Level::Warning => "DEPRECATION",
+        Level::Error | Level::Hidden => "DEPRECATION_ERROR",
+    };
+    reporter.report(source, factory, vec![name.to_string(), optional_sentence(&message_with_replacement(d))]);
+}
+
+/// `isExcludedSourceKind`.
+fn is_excluded(s: Source) -> bool {
+    matches!(s.kind, SrcKind::Desugared(Desugaring::DataClassComponentFunction | Desugaring::DataClassCopyFunction | Desugaring::PropertyFromParameter))
+}
+
+/// `FirDeprecationChecker`.
+pub fn deprecation_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, reporter: &mut Reporter<'_>) {
+    if is_excluded(e.expr.source) {
+        return;
+    }
+    // `isLhsOfAssignment`.
+    if let Some(parent) = ctx.containing_exprs.len().checked_sub(2).map(|i| e.at(ctx.containing_exprs[i])) {
+        if matches!(parent.expr.kind, ExprKind::Assignment { lvalue, .. } if lvalue == e.id) {
+            return;
+        }
+    }
+    let callee = match &e.expr.kind {
+        ExprKind::QualifiedAccess { callee, .. }
+        | ExprKind::Call { callee, .. }
+        | ExprKind::CallableReference { callee, .. }
+        | ExprKind::ComponentCall { callee, .. }
+        | ExprKind::DelegatedConstructorCall { callee, .. } => callee,
+        _ => return,
+    };
+    let (symbol, source) = match callee {
+        Reference::ResolvedNamed { symbol: ResolvedSymbol::Callable(c), source, .. } => (*c, *source),
+        _ => return,
+    };
+    let source = if source.node.is_none() { e.expr.source } else { source };
+    let name = symbol.name().as_str().to_string();
+    if let ExprKind::DelegatedConstructorCall { .. } = e.expr.kind {
+        if let Some(d) = callable_deprecation(ctx, symbol) {
+            report(source, &name, &d, reporter);
+        }
+        return;
+    }
+    // `getWorstDeprecation`: a constructor is also deprecated through its class.
+    let mut worst = callable_deprecation(ctx, symbol);
+    if symbol.kind() == CallableKind::Constructor {
+        let class = symbol.data().dispatch_class.and_then(|id| ctx.r.class_like(ctx.session, id));
+        if let Some(cd) = class.and_then(|c| class_deprecation(ctx, c)) {
+            if worst.as_ref().is_none_or(|w| cd.level > w.level) {
+                worst = Some(cd);
+            }
+        }
+    }
+    if let Some(d) = worst {
+        let name = if symbol.kind() == CallableKind::Constructor { symbol.data().dispatch_class.map(|c| c.short_name().as_str().to_string()).unwrap_or(name) } else { name };
+        report(source, &name, &d, reporter);
+    }
+}
+
+/// `FirDeprecatedQualifierChecker` (the qualifier's classifier).
+pub fn deprecated_qualifier_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, reporter: &mut Reporter<'_>) {
+    let ExprKind::ResolvedQualifier(q) = &e.expr.kind else { return };
+    if is_excluded(e.expr.source) || matches!(e.expr.source.kind, SrcKind::Desugared(_)) {
+        return;
+    }
+    let Some(symbol) = q.symbol else { return };
+    if let Some(d) = class_deprecation(ctx, symbol) {
+        report(e.expr.source, symbol.class_id().short_name().as_str(), &d, reporter);
+    }
+}
+
+/// `FirDeprecatedTypeChecker`.
+pub fn deprecated_type_checker(ctx: &CheckerContext<'_>, t: &TypeRefNode<'_>, reporter: &mut Reporter<'_>) {
+    if !t.type_ref.source.is_real() {
+        return;
+    }
+    let Some(ty) = t.ty else { return };
+    let abbreviated = ty.attrs().abbreviation.unwrap_or(ty);
+    let Some(symbol) = abbreviated.lower_bound_if_flexible().class_id().and_then(|id| ctx.r.class_like(ctx.session, id)) else { return };
+    if let Some(d) = class_deprecation(ctx, symbol) {
+        report(t.type_ref.source, symbol.class_id().short_name().as_str(), &d, reporter);
+    }
+}

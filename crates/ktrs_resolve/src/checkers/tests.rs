@@ -265,3 +265,23 @@ fn upper_bounds() {
     let d: Vec<_> = d.into_iter().filter(|x| x.starts_with("UPPER")).collect();
     assert_eq!(d.len(), 4, "{d:#?}");
 }
+
+#[test]
+fn deprecations() {
+    if stdlib_jar().is_none() {
+        return;
+    }
+    let d = check_resolved(
+        "@Deprecated(\"use g\", ReplaceWith(\"g()\")) fun f() {}\n@Deprecated(\"no\", level = DeprecationLevel.ERROR) class C\nfun g() { f(); C() }\nfun h(c: C) {}\n",
+        &["DEPRECATION", "DEPRECATION_ERROR"],
+    );
+    assert_eq!(
+        d,
+        vec![
+            r#"DEPRECATION@120..121 "f"(f;  use g. Replace with 'g()'.)"#,
+            r#"DEPRECATION_ERROR@125..126 "C"(C;  no.)"#,
+            r#"DEPRECATION_ERROR@140..141 "C"(C;  no.)"#,
+        ],
+        "{d:#?}"
+    );
+}
