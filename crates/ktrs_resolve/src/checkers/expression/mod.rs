@@ -5,5 +5,6 @@ pub mod conversion;
 pub mod data_class_copy;
 pub mod equality;
 pub mod exhaustive_when;
+pub mod java_nullability;
 pub mod nullability;
 pub mod type_mismatch;
