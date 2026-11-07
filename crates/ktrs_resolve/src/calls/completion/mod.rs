@@ -189,7 +189,11 @@ fn add_constraint_from_expected_type(host: &dyn ResolutionHost, candidate: &Cand
     let expected_type = ctx.fully_expanded_type(w.expected_type);
     let position = ConstraintPosition::ExpectedType;
     let mut system = candidate.system();
-    if w.from_cast {
+    // Only add equality constraint in independent contexts (`forceFullCompletion`) for K1
+    // compatibility.
+    if w.force_full_completion && is_synthetic_function_call_that_should_use_equality_constraint(host, candidate, &system, expected_type) {
+        system.add_equality_constraint_if_compatible(initial_type, expected_type, position);
+    } else if w.from_cast {
         if is_function_for_expect_type_from_cast_feature(candidate) {
             system.add_subtype_constraint(initial_type, expected_type, position);
         }
@@ -205,6 +209,38 @@ fn add_constraint_from_expected_type(host: &dyn ResolutionHost, candidate: &Cand
     } else {
         system.add_subtype_constraint_if_compatible(initial_type, expected_type, position);
     }
+}
+
+/// `isSyntheticFunctionCallThatShouldUseEqualityConstraint`.
+fn is_synthetic_function_call_that_should_use_equality_constraint(host: &dyn ResolutionHost, candidate: &CandidateRef, system: &crate::inference::model::system::NewConstraintSystemImpl<'static>, expected_type: TypeId) -> bool {
+    use crate::body::synthetic_calls::{is_fake_function, synthetic_callable_id};
+    // `EqualityConstraintForOperatorsUnderAssignments` (2.3) is assumed: the check of
+    // `isInsideAssignmentRhs` is not needed.
+    let Some(symbol) = candidate.symbol().callable() else { return false };
+    // `isUnitOrAnyWithArbitraryNullability`
+    let is_unit_or_any = !matches!(expected_type.kind(), TypeKind::Dynamic { .. }) && {
+        let u = expected_type.upper_bound_if_flexible();
+        u.class_id().is_some_and(|c| {
+            let ids = ktrs_sema::standard::standard_class_ids();
+            c == ids.unit || c == ids.any
+        })
+    };
+    if !is_fake_function(symbol) || is_unit_or_any {
+        return false;
+    }
+    // No equality constraint to a nullable type for a `!!` call.
+    if symbol.data().id.name.as_str() == synthetic_callable_id::CHECK_NOT_NULL && host.session().ctx.can_be_null(expected_type, false) {
+        return false;
+    }
+    // An elvis anywhere in the expression: the equality constraint might influence the inferred
+    // type of its right-hand side.
+    let is_elvis_variable = |v: &ktrs_sema::types::TypeVarId| {
+        v.data().original_type_parameter.is_some_and(|p| match p.data().owner.get() {
+            Some(ktrs_sema::symbols::TypeParamOwner::Callable(c)) => is_fake_function(*c) && c.data().id.name.as_str() == synthetic_callable_id::ELVIS,
+            _ => false,
+        })
+    };
+    !system.all_type_variables().iter().any(is_elvis_variable)
 }
 
 /// `isFunctionForExpectTypeFromCastFeature`.

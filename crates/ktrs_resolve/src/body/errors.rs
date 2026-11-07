@@ -125,7 +125,7 @@ pub fn body_diagnostics(file: FileId, b: &ResolvedBody, out: &mut Vec<Diagnostic
                 }
                 None
             }
-            _ => None,
+            _ => b.synthetic_callees.get(&e),
         };
         match callee {
             Some(Reference::ConeError { diagnostic, source, .. })

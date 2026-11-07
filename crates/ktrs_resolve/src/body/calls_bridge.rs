@@ -5,10 +5,6 @@
 //! Every `BodyResolver` function here corresponds to one upstream entry point called by the
 //! transformers; results of call resolution (`NamedReference`s, completion writes) are written
 //! into the resolved tree.
-//!
-//! Synthetic calls of `when`/`try`/elvis/`!!` (`FirSyntheticCallGenerator`) are not ported: their
-//! type is the common supertype of the branches (the result of completing the synthetic call
-//! when no type variable of an outer call is involved).
 
 use std::rc::Rc;
 
@@ -20,7 +16,6 @@ use ktrs_sema::hir::{
 };
 use ktrs_sema::symbols::{CallableKind, CallableSymbol, ClassSymbol};
 use ktrs_sema::types::{ErrorKind, Projection, TypeId};
-use ktrs_sema::typesystem::common_supertype::common_super_type;
 use ktrs_sema::typesystem::type_utils as tu;
 
 use crate::calls::call_info::{CallArgument, CallInfoInit, CallKind, CallSite, ExplicitReceiver, ImplicitInvokeMode, TypeArgument};
@@ -63,14 +58,14 @@ impl BodyResolver {
         self.phase.call_session(self.session)
     }
 
-    fn expr_of_ref(&self, r: ExprRef) -> ExprId {
+    pub(super) fn expr_of_ref(&self, r: ExprRef) -> ExprId {
         let (body, e) = self.deref_xref(r);
         debug_assert_eq!(body, self.body_id, "call resolution refers to another arena");
         e
     }
 
     /// `ConeDiagnostic` of a call diagnostic on `source`.
-    fn call_cone(&mut self, d: &crate::calls::diagnostics::ConeCallDiagnostic, source: Source, call_source: Option<Source>) -> ktrs_sema::hir::ConeDiagnosticId {
+    pub(super) fn call_cone(&mut self, d: &crate::calls::diagnostics::ConeCallDiagnostic, source: Source, call_source: Option<Source>) -> ktrs_sema::hir::ConeDiagnosticId {
         let fir = crate::calls::diagnostics::to_fir_diagnostics(&*self, d, source, call_source);
         let mut ids = fir.into_iter().map(|f| {
             ConeDiagnostic::Call(CallDiagnostic { factory: f.factory, args: f.args, positioning: f.positioning, source: f.source, severity: f.severity })
@@ -110,7 +105,7 @@ impl BodyResolver {
     }
 
     /// Writes a `NamedReference` into the callee of `id` (and its type).
-    fn store_named_reference(&mut self, id: ExprId, reference: NamedReference, call_source: Option<Source>) {
+    pub(super) fn store_named_reference(&mut self, id: ExprId, reference: NamedReference, call_source: Option<Source>) {
         let r = self.xref(id);
         match reference {
             NamedReference::Resolved { name, symbol, source, candidate } => match candidate_symbol_to_resolved(symbol) {
@@ -276,8 +271,19 @@ impl BodyResolver {
             return id;
         }
         self.calls.candidate_of.remove(&r);
+        let mut synthetic = Vec::new();
         for w in result.writes {
+            if let CompletionWrite::Call(c) = &w {
+                let e = self.expr_of_ref(c.expr);
+                if self.is_synthetic_call(e) {
+                    synthetic.push(e);
+                }
+            }
             self.apply_completion_write(w);
+        }
+        // Blocks of synthetic calls get their type after the calls they end with are written.
+        for e in synthetic.into_iter().rev() {
+            self.write_result_types_of_synthetic_call_blocks(e);
         }
         id
     }
@@ -321,7 +327,6 @@ impl BodyResolver {
             }
             CompletionWrite::SubstituteAfterPcla { lambda, substitutor } => {
                 // `FirTypeVariablesAfterPCLATransformer`: final types of the lambda's expressions.
-                use ktrs_sema::typesystem::substitution::ConeSubstitutor;
                 let root = self.expr_of_ref(lambda);
                 let mut nodes = Vec::new();
                 super::model::walk(&self.arena, root, &mut |x| nodes.push(x));
@@ -337,6 +342,9 @@ impl BodyResolver {
 
     fn apply_call_write(&mut self, c: ResolvedCallWrite) {
         let e = self.expr_of_ref(c.expr);
+        if self.is_synthetic_call(e) {
+            return self.apply_synthetic_call_write(e, c);
+        }
         let name = match self.callee_of(e) {
             Some(Reference::WithCandidate { name, .. }) | Some(Reference::Named { name, .. }) | Some(Reference::ResolvedNamed { name, .. }) => *name,
             _ => c.candidate.call_info.name,
@@ -349,7 +357,16 @@ impl BodyResolver {
             Some(Reference::WithCandidate { error, .. }) => *error,
             _ => None,
         };
-        let callee = match c.callee {
+        let callee = self.resolved_callee_of_write(e, name, source, previous_error, c.callee.clone());
+        if self.callee_of(e).is_some() {
+            self.set_callee(e, callee);
+        }
+        self.write_call_results(e, c);
+    }
+
+    /// `FirNamedReferenceWithCandidate.toResolvedReference()` of a written call.
+    pub(super) fn resolved_callee_of_write(&mut self, e: ExprId, name: ktrs_sema::name::Name, source: Source, previous_error: Option<ktrs_sema::hir::ConeDiagnosticId>, callee: completion::results::CalleeWrite) -> Reference {
+        match callee {
             completion::results::CalleeWrite::Resolved(s) => match candidate_symbol_to_resolved(s) {
                 Some(symbol) => match previous_error {
                     // `FirErrorReferenceWithCandidate.toResolvedReference()` keeps the diagnostic.
@@ -370,10 +387,11 @@ impl BodyResolver {
                     None => Reference::ConeError { name, diagnostic: d, source },
                 }
             }
-        };
-        if self.callee_of(e).is_some() {
-            self.set_callee(e, callee);
         }
+    }
+
+    /// The type, receivers and argument mapping of a written call.
+    fn write_call_results(&mut self, e: ExprId, c: ResolvedCallWrite) {
         self.set_ty(e, c.result_type);
         let dispatch = c.dispatch_receiver.map(|r| self.materialize_receiver(r));
         let extension = c.extension_receiver.map(|r| self.materialize_receiver(r));
@@ -518,17 +536,6 @@ impl BodyResolver {
         id
     }
 
-    /// `FirSyntheticCallGenerator.resolveCallableReferenceWithSyntheticOuterCall` (not ported:
-    /// the reference stays unresolved without diagnostic).
-    pub fn resolve_callable_reference_with_synthetic_outer_call(&mut self, id: ExprId, _expected: Option<TypeId>) -> ExprId {
-        let Some((name, source)) = self.callee_name_source(id) else { return id };
-        let d = self.cone(ConeDiagnostic::Unsupported { reason: "callable reference resolution is not available".into() });
-        self.set_callee(id, Reference::ConeError { name, diagnostic: d, source });
-        let t = TypeId::error(ErrorKind::Other("unresolved callable reference".into()));
-        self.set_ty(id, t);
-        id
-    }
-
     /// `findTypesForSuperCandidates` with a single candidate type (several: resolved later by
     /// the call).
     pub fn find_type_for_super_candidates(&mut self, _super_types: &[TypeId], _containing_call: ExprId) -> TypeId {
@@ -628,190 +635,6 @@ impl BodyResolver {
         sc
     }
 
-    // ------------------------------------------------------------------ synthetic calls
-
-    /// Completes the not yet completed call a branch of a synthetic call ends with (the
-    /// synthetic call itself is not generated, so its arguments are completed on their own).
-    fn complete_branch(&mut self, e: ExprId, mode: &ResolutionMode) {
-        let mode = match mode {
-            ResolutionMode::WithExpected(w) if !w.from_cast => ResolutionMode::with_expected_type(w.expected_type),
-            _ => ResolutionMode::ContextIndependent,
-        };
-        let mut cur = e;
-        loop {
-            match self.kind(cur).clone() {
-                ExprKind::Block { .. } => match self.last_expression(cur) {
-                    Some(l) => {
-                        let before = self.ty(l);
-                        self.complete_branch(l, &mode);
-                        if self.ty(l) != before {
-                            if let Some(t) = self.ty(l) {
-                                if !self.unit_coerced_blocks.contains(&cur) {
-                                    self.set_ty(cur, t);
-                                }
-                            }
-                        }
-                        return;
-                    }
-                    None => return,
-                },
-                ExprKind::SmartCast { original, .. } => cur = original,
-                ExprKind::IntegerLiteralOperatorCall { .. } | ExprKind::Literal { .. } => {
-                    self.approximate_integer_literal_and_operator(cur, mode.expected_type());
-                    return;
-                }
-                _ => {
-                    if self.has_candidate(cur) {
-                        self.complete_call(cur, &mode, false);
-                    }
-                    return;
-                }
-            }
-        }
-    }
-
-    /// The expression a branch evaluates to (last expression of blocks, through smart casts).
-    fn branch_value(&self, e: ExprId) -> ExprId {
-        let mut cur = e;
-        loop {
-            match self.kind(cur) {
-                ExprKind::Block { .. } => match self.last_expression(cur) {
-                    Some(l) => cur = l,
-                    None => return cur,
-                },
-                _ => return cur,
-            }
-        }
-    }
-
-    fn is_proper(&self, t: TypeId) -> bool {
-        !t.is_error()
-            && !tu::contains(t, &mut |x| {
-                matches!(x.kind(), ktrs_sema::types::TypeKind::TypeVariable { .. } | ktrs_sema::types::TypeKind::Stub { .. } | ktrs_sema::types::TypeKind::IntegerLiteral { .. })
-            })
-    }
-
-    /// Completes the branches of a synthetic call: branches whose type does not depend on the
-    /// expected type first, then the others with the expected type of the call or the common
-    /// supertype of the completed branches (what the synthetic call's type variable would be
-    /// inferred to).
-    fn complete_branches(&mut self, branches: &[ExprId], mode: &ResolutionMode) {
-        let expected = match mode {
-            ResolutionMode::WithExpected(w) if !w.from_cast => Some(w.expected_type),
-            _ => None,
-        };
-        let mut pending: Vec<ExprId> = Vec::new();
-        for &b in branches {
-            let v = self.branch_value(b);
-            let r = self.xref(v);
-            let depends = match self.calls.candidate_of.get(&r) {
-                Some(c) => !self.is_proper(completion::initial_type_of_candidate(&*self, c)),
-                None => false,
-            };
-            if depends || self.is_integer_literal_or_operator_call(v) {
-                pending.push(b);
-            } else {
-                self.complete_branch(b, &ResolutionMode::ContextIndependent);
-            }
-        }
-        let finish = |this: &mut Self| {
-            for &b in branches {
-                this.analyze_remaining_lambda_arguments(b);
-            }
-        };
-        while !pending.is_empty() {
-            let proper: Vec<TypeId> = branches.iter().filter(|b| !pending.contains(b)).filter_map(|b| self.ty(*b)).filter(|t| self.is_proper(*t) && !tu::is_nothing(*t)).collect();
-            let e = expected.or_else(|| (!proper.is_empty()).then(|| common_super_type(self.ctx, &proper)));
-            match e {
-                Some(t) => {
-                    for b in std::mem::take(&mut pending) {
-                        self.complete_branch(b, &ResolutionMode::with_expected_type(t));
-                    }
-                }
-                None => {
-                    let b = pending.remove(0);
-                    self.complete_branch(b, &ResolutionMode::ContextIndependent);
-                }
-            }
-        }
-        finish(self);
-    }
-
-    fn synthetic_call_type(&self, branch_types: &[TypeId], mode: &ResolutionMode) -> TypeId {
-        let improper = |t: TypeId| {
-            tu::contains(t, &mut |x| matches!(x.kind(), ktrs_sema::types::TypeKind::TypeVariable { .. } | ktrs_sema::types::TypeKind::Stub { .. } | ktrs_sema::types::TypeKind::IntegerLiteral { .. }))
-        };
-        if branch_types.iter().any(|t| improper(*t)) {
-            return TypeId::error(ErrorKind::Other("synthetic call over non-proper types".into()));
-        }
-        if branch_types.iter().any(|t| t.is_error()) {
-            return TypeId::error(ErrorKind::Other("synthetic call with error branch".into()));
-        }
-        if let Some(e) = mode.expected_type() {
-            if self.is_unit_or_flexible_unit(e) {
-                return e;
-            }
-        }
-        if branch_types.is_empty() {
-            return self.builtin_types().nothing;
-        }
-        common_super_type(self.ctx, branch_types)
-    }
-
-    /// `generateCalleeForWhenExpression` + completion.
-    pub fn complete_synthetic_when_call(&mut self, id: ExprId, mode: &ResolutionMode) {
-        let ExprKind::When { branches, .. } = self.kind(id).clone() else { unreachable!() };
-        let results: Vec<ExprId> = branches.iter().map(|b| b.result).collect();
-        self.complete_branches(&results, mode);
-        let types: Vec<TypeId> = branches.iter().map(|b| self.resolved_type(b.result)).collect();
-        let t = self.synthetic_call_type(&types, mode);
-        self.set_ty(id, t);
-    }
-
-    /// `generateCalleeForTryExpression` + completion.
-    pub fn complete_synthetic_try_call(&mut self, id: ExprId, mode: &ResolutionMode) {
-        let ExprKind::Try { block, catches, .. } = self.kind(id).clone() else { unreachable!() };
-        let mut results = vec![block];
-        results.extend(catches.iter().map(|c| c.block));
-        self.complete_branches(&results, mode);
-        let mut types = vec![self.resolved_type(block)];
-        for c in &catches {
-            types.push(self.resolved_type(c.block));
-        }
-        let t = self.synthetic_call_type(&types, mode);
-        self.set_ty(id, t);
-    }
-
-    /// `generateCalleeForElvisExpression` + completion.
-    pub fn complete_synthetic_elvis_call(&mut self, id: ExprId, mode: &ResolutionMode) {
-        let ExprKind::Elvis { lhs, rhs } = self.kind(id).clone() else { unreachable!() };
-        let nullable_mode = match mode.expected_type() {
-            Some(t) => ResolutionMode::with_expected_type(self.ctx.with_nullability(t, true)),
-            None => ResolutionMode::ContextIndependent,
-        };
-        self.complete_branch(lhs, &nullable_mode);
-        self.complete_branch(rhs, mode);
-        self.analyze_remaining_lambda_arguments(lhs);
-        self.analyze_remaining_lambda_arguments(rhs);
-        let lhs_type = self.resolved_type(lhs);
-        let lhs_not_null = self.ctx.make_definitely_not_null_or_not_null(lhs_type, false);
-        let t = self.synthetic_call_type(&[lhs_not_null, self.resolved_type(rhs)], mode);
-        self.set_ty(id, t);
-    }
-
-    /// `generateCalleeForCheckNotNullCall` + completion.
-    pub fn complete_synthetic_check_not_null_call(&mut self, id: ExprId, _mode: &ResolutionMode) {
-        let ExprKind::CheckNotNull { argument } = self.kind(id).clone() else { unreachable!() };
-        self.complete_branch(argument, &ResolutionMode::ContextIndependent);
-        self.analyze_remaining_lambda_arguments(argument);
-        let t = self.resolved_type(argument);
-        let t = if t.is_error() { t } else { self.ctx.make_definitely_not_null_or_not_null(t, false) };
-        self.set_ty(id, t);
-    }
-
-    /// `generateCalleeForEqualityOperatorCall` + completion.
-    pub fn complete_synthetic_equality_call(&mut self, _id: ExprId, _mode: &ResolutionMode) {}
-
     /// The last statement of a block as an expression (`FirBlock.lastExpression`).
     pub fn last_expression(&self, block: ExprId) -> Option<ExprId> {
         match self.kind(block) {
@@ -908,7 +731,7 @@ impl ResolutionHost for BodyResolver {
             ExprKind::SmartCast { original, smartcast_type, stability, .. } => {
                 K::SmartCast { original: self.xref(*original), is_stable: *stability == ktrs_sema::hir::SmartcastStability::StableValue, smartcast_type: *smartcast_type }
             }
-            ExprKind::CheckNotNull { argument } => K::CheckNotNull { argument: self.xref(*argument) },
+            ExprKind::CheckNotNull { argument } => K::CheckNotNull { argument: self.xref(*argument), candidate: self.calls.candidate_of.get(&r).cloned() },
             ExprKind::CheckedSafeCallSubject { original_receiver } => K::CheckedSafeCallSubject { original_receiver: self.xref(*original_receiver) },
             ExprKind::QualifiedAccess { callee: Reference::BoundThis { is_implicit, .. }, .. } => {
                 K::ThisReceiver { implicit_value: self.implicit_values_of.get(&e).cloned(), is_implicit: *is_implicit }

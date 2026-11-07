@@ -93,6 +93,7 @@ impl BodyResolver {
                 };
                 let out = this.transform_when_branches(id, &branches, branch_mode);
                 this.set_branches(id, out);
+                this.generate_callee_for_when_expression(id, &mode);
                 completion_needed = true;
             }
             let status = this.compute_exhaustiveness_status(id);
@@ -102,7 +103,10 @@ impl BodyResolver {
             }
             if completion_needed {
                 let completion_mode = if is_properly_exhaustive { mode.clone() } else { ResolutionMode::ContextIndependent };
-                this.complete_synthetic_when_call(id, &completion_mode);
+                this.complete_call(id, &completion_mode, false);
+                if completion_mode.force_full_completion() {
+                    this.analyze_remaining_lambda_arguments(id);
+                }
             }
             let full = mode.force_full_completion();
             this.with_dfa(|d, h| d.exit_when_expression(h, wr, is_properly_exhaustive, full));
@@ -193,7 +197,11 @@ impl BodyResolver {
             *block = b;
             *catches = out;
         }
-        self.complete_synthetic_try_call(id, &mode);
+        self.generate_callee_for_try_expression(id, &mode);
+        self.complete_call(id, &mode, false);
+        if mode.force_full_completion() {
+            self.analyze_remaining_lambda_arguments(id);
+        }
         if let Some(f) = finally {
             self.with_dfa(|d, h| d.enter_finally_block(h));
             let f2 = self.transform_expr(f, ResolutionMode::ContextIndependent);
@@ -335,7 +343,11 @@ impl BodyResolver {
             *lhs = l;
             *rhs = r;
         }
-        self.complete_synthetic_elvis_call(id, &mode);
+        self.generate_callee_for_elvis_expression(id, &mode);
+        self.complete_call(id, &mode, false);
+        if mode.force_full_completion() {
+            self.analyze_remaining_lambda_arguments(id);
+        }
         let mut is_lhs_not_null = false;
         if self.ty(r).is_some_and(|t| ktrs_sema::typesystem::type_utils::is_nothing(t)) {
             is_lhs_not_null = true;

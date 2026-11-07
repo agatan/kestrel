@@ -207,3 +207,29 @@ fn inapplicable_candidate_specific_diagnostics() {
     let p = resolve("fun <T> g(t: T) {}\nfun <T> f() { T.toString(); g<Int, Int>(1) }\n");
     assert_eq!(reported(&p), vec![("WRONG_NUMBER_OF_TYPE_ARGUMENTS", "<Int, Int>".to_string())]);
 }
+
+#[test]
+fn synthetic_calls() {
+    // `when`/`try`/`?:`/`!!` are calls of synthetic generic functions: their branches are inferred
+    // together (and with the outer call when they are arguments).
+    let p = resolve(
+        "fun <T> id(x: T): T = x\nfun take(x: Long) {}\nfun takeList(x: List<String>) {}\n\
+         fun test(b: Boolean, s: String?) {\n\
+         val a: Long = if (b) 1 else 2\n\
+         take(if (b) 1 else 2)\n\
+         takeList(if (b) emptyList() else listOf(\"a\"))\n\
+         val l: List<String> = when { b -> emptyList(); else -> listOf(\"a\") }\n\
+         val m: String = s ?: \"\"\n\
+         val k = s!!.length\n\
+         val x: Int = try { 1 } catch (e: Exception) { 2 }\n\
+         val r = if (b) id(1) else id(\"\")\n\
+         val f = ::take\n\
+         val g: (Long) -> Unit = ::take\n\
+         val n = s ?: return\n\
+         n.length\n\
+         }\n",
+    );
+    assert!(p.diagnostics.is_empty(), "{:?}", reported(&p));
+    assert_eq!(types_of(&p, "if (b) 1 else 2"), vec!["kotlin.Long".to_string(); 2]);
+    assert_eq!(types_of(&p, "::take"), vec!["kotlin.reflect.KFunction1<kotlin.Long, kotlin.Unit>".to_string(); 2]);
+}

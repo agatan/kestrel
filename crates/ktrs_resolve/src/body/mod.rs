@@ -66,6 +66,7 @@ pub mod locals;
 pub mod mode;
 pub mod model;
 pub mod pipeline;
+pub mod synthetic_calls;
 pub mod transformer;
 pub mod tree;
 pub mod types;
@@ -106,6 +107,10 @@ pub struct ResolvedBody {
     pub diagnostics: Vec<crate::diagnostics::Diagnostic>,
     /// Error type refs created by resolution (`FirErrorTypeRef` replacing a type ref).
     pub type_ref_errors: Vec<(ktrs_sema::hir::TypeRefId, ktrs_sema::hir::ConeDiagnosticId)>,
+    /// `calleeReference` of the synthetic calls of the arena (`when`, `try`, `?:`, `!!`, `==`
+    /// and the fake calls of callable references outside call arguments), which have no callee
+    /// in HIR: see `synthetic_calls`.
+    pub synthetic_callees: rustc_hash::FxHashMap<ExprId, ktrs_sema::hir::Reference>,
 }
 
 impl ResolvedBody {
@@ -131,6 +136,8 @@ pub struct BodyPhase {
     /// `FirClass.staticScope` per use-site session.
     pub(crate) static_scopes: ShardedMap<(SessionId, ClassSymbol), Option<NamesAwareRef>>,
     call_sessions: Vec<OnceLock<&'static crate::calls::CallResolutionSession>>,
+    /// The synthetic functions of `FirSyntheticCallGenerator`, per use-site session.
+    synthetic_functions: Vec<OnceLock<synthetic_calls::SyntheticFunctions>>,
 }
 
 impl BodyPhase {
@@ -143,7 +150,8 @@ impl BodyPhase {
             }
         }
         let call_sessions = r.sessions.iter().map(|_| OnceLock::new()).collect();
-        BodyPhase { r, scope_sessions, files, static_scopes: ShardedMap::new(), call_sessions }
+        let synthetic_functions = r.sessions.iter().map(|_| OnceLock::new()).collect();
+        BodyPhase { r, scope_sessions, files, static_scopes: ShardedMap::new(), call_sessions, synthetic_functions }
     }
 
     /// The call resolution session (inference components) of a use-site session.
@@ -155,6 +163,11 @@ impl BodyPhase {
         let created = crate::calls::CallResolutionSession::new(self.r, self.scope_session(session));
         let _ = cell.set(created);
         cell.get().expect("set")
+    }
+
+    /// The synthetic functions of synthetic calls in bodies of a use-site session.
+    pub fn synthetic_functions(&self, session: SessionId) -> &synthetic_calls::SyntheticFunctions {
+        self.synthetic_functions[session.0 as usize].get_or_init(|| synthetic_calls::SyntheticFunctions::new(session))
     }
 
     pub fn scope_session(&self, session: SessionId) -> &'static ScopeSession {

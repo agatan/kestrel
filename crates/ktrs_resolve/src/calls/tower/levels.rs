@@ -79,7 +79,7 @@ impl ReceiverValue {
             ReceiverValue::Expression(ExplicitReceiver::Stub { ty, .. }) => ss.type_scope(*ty, CallableCopyTypeCalculator::DoNothing),
             ReceiverValue::Expression(ExplicitReceiver::Expr(e)) => {
                 let mut e = *e;
-                if let ExprKind::CheckNotNull { argument } = host.expr_kind(e) {
+                if let ExprKind::CheckNotNull { argument, .. } = host.expr_kind(e) {
                     e = argument;
                 }
                 // `FirSmartCastExpression.smartcastScope`: the scope of the smart cast type (the

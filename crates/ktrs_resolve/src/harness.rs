@@ -128,6 +128,8 @@ pub struct ResolvedProject {
     pub phase: &'static crate::body::BodyPhase,
     /// Header and body diagnostics with their text ranges.
     pub diagnostics: Vec<(Diagnostic, Option<(u32, u32)>)>,
+    /// Files whose resolution panicked.
+    pub internal_errors: Vec<(FileId, String)>,
 }
 
 impl MemoryProject {
@@ -138,7 +140,7 @@ impl MemoryProject {
         let r: &'static Resolver = Box::leak(Box::new(resolver));
         crate::phases::run_header_phases_sequential(r);
         let phase = crate::body::pipeline::create_phase(r);
-        crate::body::pipeline::with_big_stacks(|| crate::body::pipeline::run(phase, false));
+        let timings = crate::body::pipeline::with_big_stacks(|| crate::body::pipeline::run(phase, false));
         let mut all = r.sink.take_sorted();
         let files: Vec<FileId> = (0..trees.len() as u32).map(FileId).collect();
         all.extend(crate::body::pipeline::collect_diagnostics(phase, &files));
@@ -149,6 +151,6 @@ impl MemoryProject {
                 (d, range)
             })
             .collect();
-        ResolvedProject { trees, file_names, phase, diagnostics }
+        ResolvedProject { trees, file_names, phase, diagnostics, internal_errors: timings.failures }
     }
 }

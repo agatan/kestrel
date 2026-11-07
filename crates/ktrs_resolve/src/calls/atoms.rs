@@ -264,7 +264,7 @@ pub fn create_raw_atom_for_expr(host: &dyn ResolutionHost, e: ExprRef) -> AtomRe
         ExprKind::ErrorExpression { expression } => single(expression),
         ExprKind::QualifiedErrorAccess { selector } => single(Some(selector)),
         ExprKind::Block { last_expression } => single(last_expression),
-        ExprKind::Other { candidate: Some(candidate) } => {
+        ExprKind::Other { candidate: Some(candidate) } | ExprKind::CheckNotNull { candidate: Some(candidate), .. } => {
             Rc::new(ConeResolutionAtom { expr: AtomExpr::Expr(e), wrapper: None, kind: AtomKind::WithCandidate { candidate } })
         }
         _ => ConeResolutionAtom::leaf(AtomExpr::Expr(e)),

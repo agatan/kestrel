@@ -38,6 +38,7 @@ struct ArenaState {
     type_ref_errors: Vec<(TypeRefId, ConeDiagnosticId)>,
     unit_coerced_blocks: rustc_hash::FxHashSet<ExprId>,
     qualifiers_not_used_as_expression: rustc_hash::FxHashSet<ExprId>,
+    synthetic_callees: rustc_hash::FxHashMap<ExprId, ktrs_sema::hir::Reference>,
 }
 
 /// `FirBodyResolveTransformer` + `BodyResolveTransformerComponents` + `BodyResolveContext`.
@@ -68,6 +69,8 @@ pub struct BodyResolver {
     pub unit_coerced_blocks: rustc_hash::FxHashSet<ExprId>,
     /// Resolved qualifiers with `markNotUsedAsExpression`.
     pub qualifiers_not_used_as_expression: rustc_hash::FxHashSet<ExprId>,
+    /// `calleeReference` of synthetic calls of the current arena ([`ResolvedBody::synthetic_callees`]).
+    pub synthetic_callees: rustc_hash::FxHashMap<ExprId, ktrs_sema::hir::Reference>,
     saved_arenas: Vec<ArenaState>,
     /// Expression identities for data flow analysis.
     pub expr_refs: super::dfa_host::ExprRefs,
@@ -121,6 +124,7 @@ impl BodyResolver {
             body_type_ref_no_type_arguments: Vec::new(),
             unit_coerced_blocks: Default::default(),
             qualifiers_not_used_as_expression: Default::default(),
+            synthetic_callees: Default::default(),
             saved_arenas: Vec::new(),
             expr_refs: Default::default(),
             calls: Default::default(),
@@ -172,6 +176,7 @@ impl BodyResolver {
             type_ref_errors: std::mem::take(&mut self.body_type_ref_errors),
             unit_coerced_blocks: std::mem::take(&mut self.unit_coerced_blocks),
             qualifiers_not_used_as_expression: std::mem::take(&mut self.qualifiers_not_used_as_expression),
+            synthetic_callees: std::mem::take(&mut self.synthetic_callees),
         };
         self.saved_arenas.push(saved);
         let r = f(self, code.root);
@@ -184,6 +189,7 @@ impl BodyResolver {
             cone_diagnostics: std::mem::replace(&mut self.cone_diagnostics, saved.cone_diagnostics),
             diagnostics: std::mem::replace(&mut self.diagnostics, saved.diagnostics),
             type_ref_errors: std::mem::replace(&mut self.body_type_ref_errors, saved.type_ref_errors),
+            synthetic_callees: std::mem::replace(&mut self.synthetic_callees, saved.synthetic_callees),
         };
         self.unit_coerced_blocks = saved.unit_coerced_blocks;
         self.qualifiers_not_used_as_expression = saved.qualifiers_not_used_as_expression;

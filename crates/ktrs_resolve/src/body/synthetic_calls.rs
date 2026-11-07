@@ -1,0 +1,385 @@
+//! Port of compiler/fir/resolve/src/org/jetbrains/kotlin/fir/resolve/transformers/
+//! FirSyntheticCallGenerator.kt and of the synthetic-call part of
+//! FirCallCompletionResultsWriterTransformer.kt (`transformSyntheticCall`) from the Kotlin project
+//! (Copyright 2010-2026 JetBrains s.r.o. and Kotlin Programming Language contributors, Apache
+//! License 2.0). Modified: translated to Rust.
+//!
+//! `when`, `try`, `?:`, `!!` and `==` (with a non-proper right-hand side) are resolved as calls of
+//! synthetic generic functions (`fun <K> WHEN_CALL(vararg branches: K): K`, ...), so the types of
+//! their branches are inferred together, and together with an outer call when the expression is
+//! one of its arguments. HIR has no callee on these expressions: the callee reference of a
+//! synthetic call lives in [`ResolvedBody::synthetic_callees`](super::ResolvedBody).
+//!
+//! Callable references outside call arguments are resolved as the argument of a fake call of
+//! `fun ACCEPT_SPECIFIC_TYPE_CALL(reference: <expected type or Any>): Unit`; the fake call is an
+//! unreachable `Call` node of the arena.
+
+use std::rc::Rc;
+use std::sync::OnceLock;
+
+use ktrs_sema::hir::{Argument, ArgumentKind, CallOrigin, ExprId, ExprKind, Modality, Reference, Visibility};
+use ktrs_sema::name::{CallableId, FqName, Name};
+use ktrs_sema::symbols::{
+    CallableData, CallableKind, CallableSymbol, Origin, SessionId, Signature, Status, SyntheticKind, TypeParamData, TypeParamOwner, ValueParam,
+};
+use ktrs_sema::types::{attr_flags, Args, Attrs, Projection, TypeId, TypeParamId};
+use ktrs_sema::typesystem::common_supertype::common_super_type;
+use ktrs_sema::typesystem::type_utils as tu;
+
+use crate::calls::call_info::{CallArgument, CallInfo, CallInfoInit, CallKind, CallSite, ImplicitInvokeMode};
+use crate::calls::call_resolver::NamedReference;
+use crate::calls::candidate::{CandidateSymbol, ExplicitReceiverKind};
+use crate::calls::candidate_factory::CandidateFactory;
+use crate::calls::completion::results::{CalleeWrite, ResolvedCallWrite};
+use crate::calls::diagnostics::ConeCallDiagnostic;
+
+use super::cone::ConeDiagnostic;
+use super::mode::ResolutionMode;
+use super::transformer::BodyResolver;
+
+/// `SyntheticCallableId`.
+pub mod synthetic_callable_id {
+    pub const WHEN: &str = "WHEN_CALL";
+    pub const TRY: &str = "TRY_CALL";
+    pub const CHECK_NOT_NULL: &str = "CHECK_NOT_NULL_CALL";
+    pub const ELVIS: &str = "ELVIS_CALL";
+    pub const EQUALITY: &str = "EQUALITY_CALL";
+    pub const ID: &str = "ID_CALL";
+    pub const ACCEPT_SPECIFIC_TYPE: &str = "ACCEPT_SPECIFIC_TYPE_CALL";
+}
+
+fn synthetic_id(name: &str) -> CallableId {
+    CallableId { package: FqName::parse("_synthetic"), class: None, name: Name::identifier(name) }
+}
+
+/// Whether `s` is a function of a synthetic call (`FirDeclarationOrigin.Synthetic.FakeFunction`).
+pub fn is_fake_function(s: CallableSymbol) -> bool {
+    matches!(s.data().origin, Origin::Synthetic { kind: SyntheticKind::FakeFunction, .. })
+}
+
+/// `generateMemberFunction`: a public final synthetic function.
+fn member_function(session: SessionId, name: &str, type_parameters: Vec<TypeParamId>, value_parameters: Vec<ValueParam>, return_type: TypeId) -> CallableSymbol {
+    let mut d = CallableData::new(CallableKind::Function, synthetic_id(name), Origin::Synthetic { session, kind: SyntheticKind::FakeFunction });
+    d.type_parameters = type_parameters.clone().into_boxed_slice();
+    d.status.set(Status { visibility: Visibility::Public, modality: Modality::Final, flags: 0 }).expect("fresh symbol");
+    d.return_type.set(return_type).expect("fresh symbol");
+    d.signature.set(Signature { receiver: None, context_parameters: Default::default(), value_parameters: value_parameters.into_iter().collect() }).expect("fresh symbol");
+    d.annotations.set(Box::new([])).expect("fresh symbol");
+    let s = CallableSymbol::alloc(d);
+    for p in &type_parameters {
+        p.data().owner.set(TypeParamOwner::Callable(s)).expect("fresh type parameter");
+    }
+    s
+}
+
+/// `toValueParameter`.
+fn value_parameter(name: &str, ty: TypeId, vararg_element: Option<TypeId>) -> ValueParam {
+    ValueParam { name: Name::identifier(name), ty, vararg_element, has_default: false, is_crossinline: false, is_noinline: false, symbol: None }
+}
+
+/// `generateSyntheticSelectTypeParameter`: `K` with the default bound `Any?`.
+fn select_type_parameter() -> TypeParamId {
+    let p = TypeParamId::alloc(TypeParamData {
+        name: Name::identifier("K"),
+        variance: ktrs_sema::types::Variance::Invariant,
+        is_reified: false,
+        owner: OnceLock::new(),
+        bounds: OnceLock::new(),
+        annotations: OnceLock::new(),
+    });
+    p.data().bounds.set(Box::new([tu::standard_types().nullable_any])).expect("fresh type parameter");
+    p.data().annotations.set(Box::new([])).expect("fresh type parameter");
+    p
+}
+
+/// `generateSyntheticSelectFunction`: `fun <K> select(vararg branches: K): K`.
+fn select_function(session: SessionId, name: &str) -> CallableSymbol {
+    let k = select_type_parameter();
+    let kt = TypeId::type_parameter(k, false);
+    let array = TypeId::class(ktrs_sema::standard::standard_class_ids().array, Args::from_elem(Projection::Invariant(kt), 1), false);
+    member_function(session, name, vec![k], vec![value_parameter("branches", array, Some(kt))], kt)
+}
+
+/// The synthetic functions of a use-site session (`FirSyntheticCallGenerator`'s fields).
+pub struct SyntheticFunctions {
+    pub when_select: CallableSymbol,
+    pub try_select: CallableSymbol,
+    pub id: CallableSymbol,
+    pub check_not_null: CallableSymbol,
+    pub elvis: CallableSymbol,
+    pub equality: CallableSymbol,
+}
+
+impl SyntheticFunctions {
+    pub fn new(session: SessionId) -> SyntheticFunctions {
+        use synthetic_callable_id as ids;
+        // fun <K> checkNotNull(arg: K?): K & Any
+        let check_not_null = {
+            let k = select_type_parameter();
+            let kt = TypeId::type_parameter(k, false);
+            member_function(session, ids::CHECK_NOT_NULL, vec![k], vec![value_parameter("arg", TypeId::type_parameter(k, true), None)], TypeId::definitely_not_null(kt))
+        };
+        // fun <K> elvis(x: K?, y: K): @Exact K
+        let elvis = {
+            let k = select_type_parameter();
+            let kt = TypeId::type_parameter(k, false);
+            let exact = kt.with_attrs(Attrs { flags: attr_flags::EXACT, ..Attrs::default() });
+            member_function(session, ids::ELVIS, vec![k], vec![value_parameter("x", TypeId::type_parameter(k, true), None), value_parameter("y", kt, None)], exact)
+        };
+        // fun equals(x: Any?, y: Any?): Boolean
+        let st = tu::standard_types();
+        let equality = member_function(session, ids::EQUALITY, Vec::new(), vec![value_parameter("x", st.nullable_any, None), value_parameter("y", st.nullable_any, None)], st.boolean);
+        SyntheticFunctions {
+            when_select: select_function(session, ids::WHEN),
+            try_select: select_function(session, ids::TRY),
+            id: select_function(session, ids::ID),
+            check_not_null,
+            elvis,
+            equality,
+        }
+    }
+}
+
+impl BodyResolver {
+    fn synthetic_functions(&self) -> &'static SyntheticFunctions {
+        self.phase.synthetic_functions(self.session)
+    }
+
+    /// `generateCallInfo` + `generateCandidate` + `processCandidate`
+    /// (`generateCalleeReferenceWithCandidate`).
+    fn generate_callee_reference_with_candidate(&mut self, call_site: ExprId, function: CallableSymbol, arguments: &[ExprId], call_kind: CallKind, mode: ResolutionMode) -> NamedReference {
+        let name = function.data().id.name;
+        let arguments: Rc<[CallArgument]> = arguments.iter().map(|a| CallArgument { expr: self.xref(*a), kind: ArgumentKind::Positional, source: self.e(*a).source }).collect();
+        let init = CallInfoInit {
+            call_site: CallSite::Synthetic { expr: self.xref(call_site) },
+            call_kind,
+            name,
+            explicit_receiver: None,
+            arguments,
+            type_arguments: Rc::new([]),
+            resolution_mode: mode,
+            origin: CallOrigin::Regular,
+            implicit_invoke_mode: ImplicitInvokeMode::None,
+            is_used_as_get_class_receiver: false,
+        };
+        let info = CallInfo::new(&*self, init);
+        let factory = CandidateFactory::new(&*self, &info);
+        let candidate = factory.create_candidate(&*self, &info, CandidateSymbol::Callable(function), ExplicitReceiverKind::NoExplicitReceiver, None, None, None, false, false);
+        let applicability = crate::calls::stages::process_candidate(self, &candidate, true, false);
+        let source = self.e(call_site).source;
+        if !candidate.is_successful() {
+            return NamedReference::Error { name, diagnostic: ConeCallDiagnostic::InapplicableCandidate { applicability, candidate: candidate.clone() }, candidate, source };
+        }
+        NamedReference::WithCandidate(candidate)
+    }
+
+    /// `transformCalleeReference(UpdateReference, reference)` of a synthetic call.
+    fn store_synthetic_reference(&mut self, id: ExprId, reference: NamedReference) {
+        let r = self.xref(id);
+        let source = self.e(id).source;
+        let (candidate, name, error) = match reference {
+            NamedReference::WithCandidate(c) => {
+                let name = c.call_info.name;
+                (c, name, None)
+            }
+            NamedReference::Error { name, diagnostic, candidate, source: s } => {
+                let d = self.call_cone(&diagnostic, s, Some(source));
+                (candidate, name, Some(d))
+            }
+            NamedReference::Resolved { .. } => unreachable!("synthetic calls are resolved with a candidate"),
+        };
+        let cid = ktrs_sema::hir::CandidateId(self.calls.candidates.len() as u32);
+        self.calls.candidates.push(candidate.clone());
+        self.calls.candidate_of.insert(r, candidate);
+        self.synthetic_callees.insert(id, Reference::WithCandidate { name, candidate: cid, error, source });
+    }
+
+    fn generate_synthetic_select_callee(&mut self, id: ExprId, function: CallableSymbol, arguments: &[ExprId], mode: &ResolutionMode) {
+        let reference = self.generate_callee_reference_with_candidate(id, function, arguments, CallKind::SyntheticSelect, mode.clone());
+        self.store_synthetic_reference(id, reference);
+    }
+
+    /// `generateCalleeForWhenExpression`.
+    pub fn generate_callee_for_when_expression(&mut self, id: ExprId, mode: &ResolutionMode) {
+        let ExprKind::When { branches, .. } = self.kind(id) else { unreachable!() };
+        let arguments: Vec<ExprId> = branches.iter().map(|b| b.result).collect();
+        let f = self.synthetic_functions().when_select;
+        self.generate_synthetic_select_callee(id, f, &arguments, mode);
+    }
+
+    /// `generateCalleeForTryExpression`.
+    pub fn generate_callee_for_try_expression(&mut self, id: ExprId, mode: &ResolutionMode) {
+        let ExprKind::Try { block, catches, .. } = self.kind(id) else { unreachable!() };
+        let mut arguments = vec![*block];
+        arguments.extend(catches.iter().map(|c| c.block));
+        let f = self.synthetic_functions().try_select;
+        self.generate_synthetic_select_callee(id, f, &arguments, mode);
+    }
+
+    /// `generateCalleeForCheckNotNullCall`.
+    pub fn generate_callee_for_check_not_null_call(&mut self, id: ExprId, mode: &ResolutionMode) {
+        let ExprKind::CheckNotNull { argument } = self.kind(id) else { unreachable!() };
+        let arguments = [*argument];
+        let f = self.synthetic_functions().check_not_null;
+        self.generate_synthetic_select_callee(id, f, &arguments, mode);
+    }
+
+    /// `generateCalleeForElvisExpression`.
+    pub fn generate_callee_for_elvis_expression(&mut self, id: ExprId, mode: &ResolutionMode) {
+        let ExprKind::Elvis { lhs, rhs } = self.kind(id) else { unreachable!() };
+        let arguments = [*lhs, *rhs];
+        let f = self.synthetic_functions().elvis;
+        self.generate_synthetic_select_callee(id, f, &arguments, mode);
+    }
+
+    /// `generateCalleeForEqualityOperatorCall`.
+    pub fn generate_callee_for_equality_operator_call(&mut self, id: ExprId, mode: &ResolutionMode) {
+        let ExprKind::Equality { left, right, .. } = self.kind(id) else { unreachable!() };
+        let arguments = [*left, *right];
+        let f = self.synthetic_functions().equality;
+        self.generate_synthetic_select_callee(id, f, &arguments, mode);
+    }
+
+    /// `generateCalleeReferenceToFunctionWithSingleParameterOfSpecifiedType`: resolves `argument`
+    /// as the argument of a fake call of `fun ACCEPT_SPECIFIC_TYPE_CALL(reference: <type>): Unit`
+    /// (the fake call is allocated in the arena, unreachable from the tree).
+    fn generate_fake_call_with_single_parameter_of_type(&mut self, argument: ExprId, parameter_type: TypeId) -> ExprId {
+        let st = tu::standard_types();
+        let function = member_function(self.session, synthetic_callable_id::ACCEPT_SPECIFIC_TYPE, Vec::new(), vec![value_parameter("reference", parameter_type, None)], st.unit);
+        let source = self.e(argument).source;
+        let fake = self.alloc(
+            source,
+            ExprKind::Call {
+                callee: Reference::Named { name: function.data().id.name, source },
+                explicit_receiver: None,
+                type_arguments: Vec::new(),
+                arguments: vec![Argument { expr: argument, kind: ArgumentKind::Positional, source }],
+                origin: CallOrigin::Regular,
+                is_implicit_invoke: false,
+                resolved: None,
+            },
+            None,
+        );
+        let reference = self.generate_callee_reference_with_candidate(fake, function, &[argument], CallKind::SyntheticIdForCallableReferencesResolution, ResolutionMode::ContextIndependent);
+        self.store_named_reference(fake, reference, Some(source));
+        fake
+    }
+
+    /// `resolveCallableReferenceWithSyntheticOuterCall`.
+    pub fn resolve_callable_reference_with_synthetic_outer_call(&mut self, id: ExprId, expected: Option<TypeId>) -> ExprId {
+        // `generateCalleeReferenceToFunctionWithExpectedTypeForArgument`
+        let parameter_type = match expected {
+            Some(t) if !self.is_unit_or_flexible_unit(t) => t,
+            _ => tu::standard_types().any,
+        };
+        let mut fake = self.generate_fake_call_with_single_parameter_of_type(id, parameter_type);
+        let mut initial_call_was_unresolved = false;
+        if self.fake_call_is_inapplicable(fake) {
+            // Resolve with any type to report INITIALIZER_TYPE_MISMATCH / NONE_APPLICABLE
+            // instead of UNRESOLVED_REFERENCE.
+            fake = self.generate_fake_call_with_single_parameter_of_type(id, tu::standard_types().any);
+            initial_call_was_unresolved = true;
+        }
+        self.complete_call(fake, &ResolutionMode::ContextIndependent, false);
+        self.update_errors_if_necessary(id, fake, initial_call_was_unresolved);
+        id
+    }
+
+    /// `reference is FirErrorReferenceWithCandidate && reference.diagnostic is ConeInapplicableCandidateError`.
+    fn fake_call_is_inapplicable(&self, fake: ExprId) -> bool {
+        matches!(self.callee_of(fake), Some(Reference::WithCandidate { error: Some(_), .. }))
+    }
+
+    /// `FirCallableReferenceAccess.updateErrorsIfNecessary`.
+    fn update_errors_if_necessary(&mut self, reference: ExprId, fake: ExprId, initial_call_was_unresolved: bool) {
+        let fake_diagnostic = match self.callee_of(fake) {
+            Some(Reference::ConeError { diagnostic, .. } | Reference::ResolvedError { diagnostic, .. }) => Some(*diagnostic),
+            _ => None,
+        };
+        let Some(callee) = self.callee_of(reference).cloned() else { return };
+        match fake_diagnostic {
+            Some(diagnostic) => match callee {
+                Reference::WithCandidate { name, candidate, source, .. } => {
+                    self.set_callee(reference, Reference::WithCandidate { name, candidate, error: Some(diagnostic), source });
+                }
+                Reference::ResolvedNamed { name, symbol, source, .. } => {
+                    self.set_callee(reference, Reference::ResolvedError { name, symbol, diagnostic, source });
+                }
+                _ => {}
+            },
+            None if initial_call_was_unresolved => {
+                // Several applicable overloads with target type `Any`: no overload was applicable
+                // with the expected type, so OVERLOAD_RESOLUTION_AMBIGUITY becomes NONE_APPLICABLE.
+                if let Reference::ConeError { diagnostic, .. } = callee {
+                    if let ConeDiagnostic::Call(c) = &mut self.cone_diagnostics[diagnostic.0 as usize] {
+                        if c.factory == "OVERLOAD_RESOLUTION_AMBIGUITY" {
+                            c.factory = "NONE_APPLICABLE";
+                        }
+                    }
+                }
+            }
+            None => {}
+        }
+    }
+
+    /// `transformSyntheticCall` of the results writer: the substituted type and the resolved
+    /// callee of a synthetic call (its arguments are written by their own writes).
+    pub fn apply_synthetic_call_write(&mut self, e: ExprId, c: ResolvedCallWrite) {
+        let (name, source, previous_error) = match self.synthetic_callees.get(&e) {
+            Some(Reference::WithCandidate { name, source, error, .. }) => (*name, *source, *error),
+            _ => (c.candidate.call_info.name, self.e(e).source, None),
+        };
+        let is_contradiction = matches!(c.callee, CalleeWrite::Error { .. }) && c.candidate.lowest_applicability().is_success();
+        let callee = self.resolved_callee_of_write(e, name, source, previous_error, c.callee.clone());
+        let mut ty = c.result_type;
+        // A conflict between the expected type and the inferred type: the expression gets the
+        // common supertype of its arguments, so that INITIALIZER_TYPE_MISMATCH /
+        // RETURN_TYPE_MISMATCH is reported.
+        if !ty.is_error() && is_contradiction {
+            let argument_types: Vec<TypeId> = c.argument_mapping.iter().map(|(a, _)| self.resolved_type(self.expr_of_ref(*a))).collect();
+            if !argument_types.is_empty() {
+                let t = common_super_type(self.ctx, &argument_types);
+                if !tu::contains(t, &mut |x| x.is_error()) {
+                    ty = t;
+                }
+            }
+        }
+        self.set_ty(e, ty);
+        self.synthetic_callees.insert(e, callee);
+    }
+
+    /// `transformBlock` of the results writer for the arguments of a written synthetic call:
+    /// blocks get the type of their last expression (unless coerced to Unit).
+    pub fn write_result_types_of_synthetic_call_blocks(&mut self, e: ExprId) {
+        let arguments: Vec<ExprId> = match self.kind(e) {
+            ExprKind::When { branches, .. } => branches.iter().map(|b| b.result).collect(),
+            ExprKind::Try { block, catches, .. } => std::iter::once(*block).chain(catches.iter().map(|c| c.block)).collect(),
+            ExprKind::Elvis { lhs, rhs } => vec![*lhs, *rhs],
+            ExprKind::CheckNotNull { argument } => vec![*argument],
+            _ => Vec::new(),
+        };
+        for a in arguments {
+            self.write_block_result_type(a);
+        }
+    }
+
+    fn write_block_result_type(&mut self, b: ExprId) {
+        if !matches!(self.kind(b), ExprKind::Block { .. }) {
+            return;
+        }
+        let Some(last) = self.last_expression(b) else { return };
+        self.write_block_result_type(last);
+        if self.unit_coerced_blocks.contains(&b) {
+            return;
+        }
+        if let Some(t) = self.ty(last) {
+            self.set_ty(b, t);
+        }
+    }
+
+    /// Whether `e` is a synthetic call (its callee is in `synthetic_callees`).
+    pub fn is_synthetic_call(&self, e: ExprId) -> bool {
+        self.synthetic_callees.contains_key(&e)
+    }
+
+}

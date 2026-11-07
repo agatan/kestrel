@@ -67,7 +67,7 @@ pub fn eager_resolve_of_callable_references(host: &mut dyn ResolutionHost, candi
         if atom.as_callable_reference().is_none() {
             continue;
         }
-        let has_synthetic_outer_call = candidate.call_info.name.as_str() == "ACCEPT_SPECIFIC_TYPE";
+        let has_synthetic_outer_call = candidate.call_info.name.as_str() == crate::body::synthetic_calls::synthetic_callable_id::ACCEPT_SPECIFIC_TYPE;
         let (applicability, success) = super::super::call_resolver::resolve_callable_reference(host, candidate, &atom, has_synthetic_outer_call);
         if !success {
             sink.yield_diagnostic(ResolutionDiagnostic::UnsuccessfulCallableReferenceArgument)?;

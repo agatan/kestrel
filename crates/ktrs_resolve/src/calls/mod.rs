@@ -287,8 +287,8 @@ pub enum ExprKind {
     CollectionLiteral,
     /// `FirSmartCastExpression`.
     SmartCast { original: ExprRef, is_stable: bool, smartcast_type: TypeId },
-    /// `FirCheckNotNullCall` (`x!!`).
-    CheckNotNull { argument: ExprRef },
+    /// `FirCheckNotNullCall` (`x!!`); `candidate` of its not yet completed synthetic call.
+    CheckNotNull { argument: ExprRef, candidate: Option<CandidateRef> },
     /// `FirCheckedSafeCallSubject`.
     CheckedSafeCallSubject { original_receiver: ExprRef },
     /// `FirThisReceiverExpression` (explicit `this`, or an implicit receiver materialized by

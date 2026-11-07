@@ -178,7 +178,7 @@ pub fn check_dispatch_receiver(host: &mut dyn ResolutionHost, candidate: &Candid
     };
     let smartcasted = explicit.and_then(|e| {
         let e = match host.expr_kind(e) {
-            ExprKind::CheckNotNull { argument } => argument,
+            ExprKind::CheckNotNull { argument, .. } => argument,
             _ => e,
         };
         match host.expr_kind(e) {

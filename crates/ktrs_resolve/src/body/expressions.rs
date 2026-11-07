@@ -18,6 +18,7 @@ use ktrs_sema::standard::standard_class_ids;
 use ktrs_sema::symbols::{CallableKind, CallableSymbol};
 use ktrs_sema::types::{Args, ErrorKind, Projection, TypeId, TypeKind};
 use ktrs_sema::typesystem::integer_literals;
+use ktrs_sema::typesystem::LanguageFeature;
 
 use super::mode::ResolutionMode;
 use crate::tower_data::{ImplicitBoundSymbol, ImplicitValueKind, InaccessibleReceiverKind};
@@ -873,7 +874,17 @@ impl BodyResolver {
         self.dfa.enter_equality_operator_call();
         let l = self.transform_expr(left, ResolutionMode::ContextIndependent);
         self.dfa.exit_equality_operator_lhs();
-        let rhs_mode = ResolutionMode::ContextDependent { hint_for_context_sensitive_resolution: Some(self.resolved_type(l)) };
+        // `resolutionModeForEqualityOperatorRhs`
+        let lhs_type = self.resolved_type(l);
+        let rhs_mode = if self.supports(LanguageFeature::ResolveEqualsRhsInDependentContextWithCompletion) {
+            ResolutionMode::ContextDependent { hint_for_context_sensitive_resolution: Some(lhs_type) }
+        } else {
+            let mut m = ResolutionMode::with_expected_type(self.builtin_types().nullable_any);
+            if let ResolutionMode::WithExpected(w) = &mut m {
+                w.hint_for_context_sensitive_resolution = Some(lhs_type);
+            }
+            m
+        };
         let r = self.transform_expr(right, rhs_mode);
         self.transform_annotations_of(id);
         if let ExprKind::Equality { left, right, .. } = &mut self.e_mut(id).kind {
@@ -882,8 +893,9 @@ impl BodyResolver {
         }
         let t = self.builtin_types().boolean;
         self.set_ty(id, t);
-        if !self.has_proper_type_for_equality_operator_call_argument(r) {
-            self.complete_synthetic_equality_call(id, &mode);
+        if self.supports(LanguageFeature::ResolveEqualsRhsInDependentContextWithCompletion) && !self.has_proper_type_for_equality_operator_call_argument(r) {
+            self.generate_callee_for_equality_operator_call(id, &mode);
+            self.complete_call(id, &mode, false);
         }
         let (er, lr, rr) = (self.xref(id), self.xref(l), self.xref(r));
         let full = mode.force_full_completion();
@@ -996,7 +1008,11 @@ impl BodyResolver {
         if let ExprKind::CheckNotNull { argument } = &mut self.e_mut(id).kind {
             *argument = a;
         }
-        self.complete_synthetic_check_not_null_call(id, &mode);
+        self.generate_callee_for_check_not_null_call(id, &mode);
+        self.complete_call(id, &mode, false);
+        if mode.force_full_completion() {
+            self.analyze_remaining_lambda_arguments(id);
+        }
         let (cr, ar) = (self.xref(id), self.xref(a));
         let full = mode.force_full_completion();
         self.with_dfa(|d, h| d.exit_check_not_null_call(h, cr, ar, full));

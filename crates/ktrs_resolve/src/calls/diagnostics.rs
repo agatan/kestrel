@@ -257,6 +257,8 @@ fn map_inapplicable_candidate_error(host: &dyn ResolutionHost, candidate: &Candi
             ResolutionDiagnostic::WrongNumberOfTypeArguments { desired_count, symbol } => {
                 Some(d("WRONG_NUMBER_OF_TYPE_ARGUMENTS", qs, vec![desired_count.to_string(), render_symbol(*symbol)]))
             }
+            // `genericDiagnostic.takeIf { candidate.symbol !is FirSyntheticFunctionSymbol }`
+            _ if candidate.symbol().callable().is_some_and(crate::body::synthetic_calls::is_fake_function) => None,
             _ => Some(generic.clone()),
         };
         if let Some(p) = produced {

@@ -67,6 +67,9 @@ pub enum SyntheticKind {
     /// `Synthetic.InlineClassMember` (`equals`/`hashCode`/`toString` of value classes).
     InlineClassMember,
     Delegated,
+    /// `Synthetic.FakeFunction`: the functions of synthetic calls (`when`, `try`, `?:`, `!!`,
+    /// `==`, callable references and lambdas outside call arguments).
+    FakeFunction,
     Other,
 }
 
