@@ -210,6 +210,8 @@ fn checkers_conformance() {
     // at once.
     let pool = rayon::ThreadPoolBuilder::new()
         .num_threads(1)
+        // The checkers recurse over deep expressions like body resolution does.
+        .stack_size(256 << 20)
         .build()
         .expect("thread pool");
     pool.install(|| {

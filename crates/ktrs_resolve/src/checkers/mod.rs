@@ -121,6 +121,7 @@ pub fn finish_file(input: &FileInput<'_>, mut diagnostics: Vec<Diagnostic>) -> V
 /// The checker stage of an analysis resolved through BODY_RESOLVE: runs the JVM checkers on
 /// every file of `files` (in parallel) and finishes all diagnostics of each file (`diagnostics`
 /// holds those of the previous phases). Diagnostics of other files are returned unchanged.
+/// The visitor recurses over expressions: call it inside `body::pipeline::with_big_stacks`.
 pub fn check_files<'t>(
     phase: &crate::body::BodyPhase,
     tree: &(dyn Fn(ktrs_sema::hir::FileId) -> &'t SyntaxTree + Sync),
