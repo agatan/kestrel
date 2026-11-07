@@ -99,3 +99,69 @@ fn unresolved_and_cycles() {
         ]
     );
 }
+
+fn callable(p: &MemoryProject, package: &str, name: &str) -> ktrs_sema::symbols::CallableSymbol {
+    let mut out = ktrs_resolve::providers::Callables::new();
+    p.resolver.top_level_callables(SessionId(0), ktrs_sema::name::FqName::parse(package), ktrs_sema::name::Name::new(name), &mut out);
+    out[0]
+}
+
+#[test]
+fn types_phase_signatures_and_sealed() {
+    let Some(p) = project(vec![module(
+        "m",
+        &[(
+            "a.kt",
+            "package a\nsealed class S { class X : S(); object Y : S() }\nclass Z : S()\n\
+             typealias M<V> = Map<String, V>\nclass Outer<T> { inner class In }\n\
+             fun <T : Comparable<T>> f(vararg xs: Int, vararg ys: T, g: String.(Int) -> Unit, m: M<Int>?): Outer<String>.In = TODO()\n\
+             val <R> R.p: suspend (R) -> R? get() = TODO()\n",
+        )],
+        &[],
+    )]) else {
+        return;
+    };
+    let d = diags(&p);
+    assert!(d.is_empty(), "{d:#?}");
+    let s = class(&p, 0, "a/S");
+    let inheritors: Vec<String> = s.data().sealed_inheritors.get().unwrap().iter().map(|c| c.as_string()).collect();
+    assert_eq!(inheritors, vec!["a/S.X", "a/S.Y", "a/Z"]);
+    let f = callable(&p, "a", "f").data();
+    let sig = f.signature.get().unwrap();
+    let params: Vec<String> = sig.value_parameters.iter().map(|v| render_type(v.ty)).collect();
+    assert_eq!(params[0], "kotlin.IntArray");
+    assert_eq!(params[1], "kotlin.Array<out T>");
+    assert_eq!(params[2], "kotlin.Function2<kotlin.String, kotlin.Int, kotlin.Unit>");
+    assert!(sig.value_parameters[2].ty.attrs().flags & ktrs_sema::types::attr_flags::EXTENSION_FUNCTION_TYPE != 0);
+    // Type alias expanded with the abbreviation kept.
+    let m = sig.value_parameters[3].ty;
+    assert_eq!(render_type(m.attrs().abbreviation.unwrap()), "a.M<kotlin.Int>?");
+    assert_eq!(m.class_id().unwrap().as_string(), "kotlin/collections/Map");
+    assert_eq!(render_type(*f.return_type.get().unwrap()), "a.Outer.In<kotlin.String>");
+    let bound = f.type_parameters[0].bounds();
+    assert_eq!(render_type(bound[0]), "kotlin.Comparable<T>");
+    let prop = callable(&p, "a", "p").data();
+    assert_eq!(render_type(prop.signature.get().unwrap().receiver.unwrap()), "R");
+    assert_eq!(render_type(*prop.return_type.get().unwrap()), "kotlin.coroutines.SuspendFunction1<R, R?>");
+}
+
+/// Cyclic hierarchies spread over files resolved from many threads must neither deadlock nor
+/// depend on scheduling.
+#[test]
+fn parallel_cycles_are_deterministic() {
+    let mut files = Vec::new();
+    for i in 0..64 {
+        let next = (i + 1) % 64;
+        files.push((format!("f{i}.kt"), format!("package a\nopen class C{i} : C{next}() {{ open class N : C{i}.N2() ; open class N2 : N() }}\n")));
+    }
+    let refs: Vec<(&str, &str)> = files.iter().map(|(n, t)| (n.as_str(), t.as_str())).collect();
+    let mut results = Vec::new();
+    for _ in 0..4 {
+        let Some(p) = project(vec![module("m", &refs, &[])]) else { return };
+        ktrs_resolve::phases::run_header_phases(&p.resolver);
+        let d: Vec<String> = p.resolver.sink.take_sorted().iter().map(|d| format!("{:?} {:?} {}", d.file, d.source.node, d.factory)).collect();
+        results.push(d);
+    }
+    assert!(results[0].len() >= 64 * 3, "{}", results[0].len());
+    assert!(results.iter().all(|r| *r == results[0]));
+}
