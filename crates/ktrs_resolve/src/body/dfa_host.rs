@@ -71,7 +71,7 @@ impl BodyResolver {
         b.arena.exprs.get(e.idx())
     }
 
-    fn xref_in(&self, body: Option<BodyId>, e: ExprId) -> ExprRef {
+    pub fn xref_in(&self, body: Option<BodyId>, e: ExprId) -> ExprRef {
         self.expr_refs.borrow_mut().get(body, e)
     }
 

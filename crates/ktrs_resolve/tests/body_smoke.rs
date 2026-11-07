@@ -100,3 +100,28 @@ fn smart_casts() {
     );
     assert!(p.diagnostics.is_empty(), "{:?}", p.diagnostics.iter().map(|(d, r)| (d.factory, &d.args, r)).collect::<Vec<_>>());
 }
+
+#[test]
+fn lambda_shapes() {
+    for src in [
+        "fun f(x: String?) = x?.let { it.length }",
+        "fun f() = listOf(1).map { it }.filter { it > 0 }",
+        "fun f() = run { 1 }",
+        "fun f() = StringBuilder().apply { append(1) }.toString()",
+        "val v by lazy { 1 }",
+        "fun f() = listOf(listOf(1).map { it })",
+        "fun f(x: Int?) = x ?: run { 2 }",
+        "fun f() = println(listOf(1).map { it })",
+        "fun f(b: Boolean) = if (b) listOf(1).map { it } else emptyList()",
+        "fun f() { repeat(3) { println(it) } }",
+        "fun f() = mapOf(1 to 2).forEach { (k, v) -> println(k + v) }",
+        "class A(val f: () -> Unit)\nfun g() = A { println() }",
+        "fun f() = \"${listOf(1).map { it }}\"",
+        "fun f() = undefined { 1 }",
+        "fun f() = listOf(1).undefined { it }",
+    ] {
+        let p = resolve(src);
+        let failures: Vec<_> = p.diagnostics.iter().map(|(d, _)| (d.factory, d.args.clone())).collect();
+        eprintln!("{src:?} -> {failures:?} {:?}", p.internal_errors);
+    }
+}

@@ -375,7 +375,8 @@ impl BodyResolver {
         let dispatch = c.dispatch_receiver.map(|r| self.materialize_receiver(r));
         let extension = c.extension_receiver.map(|r| self.materialize_receiver(r));
         let context_arguments = c.context_arguments.into_iter().map(|r| self.materialize_receiver(r)).collect();
-        let argument_mapping = if c.argument_mapping.is_empty() && !matches!(self.kind(e), ExprKind::Call { .. } | ExprKind::DelegatedConstructorCall { .. }) {
+        let has_raw_arguments = self.raw_arguments_of(e).is_some_and(|a| !a.is_empty());
+        let argument_mapping = if c.argument_mapping.is_empty() && (has_raw_arguments || !matches!(self.kind(e), ExprKind::Call { .. } | ExprKind::DelegatedConstructorCall { .. })) {
             None
         } else {
             Some(
@@ -666,6 +667,67 @@ impl BodyResolver {
         }
     }
 
+    /// The expression a branch evaluates to (last expression of blocks, through smart casts).
+    fn branch_value(&self, e: ExprId) -> ExprId {
+        let mut cur = e;
+        loop {
+            match self.kind(cur) {
+                ExprKind::Block { .. } => match self.last_expression(cur) {
+                    Some(l) => cur = l,
+                    None => return cur,
+                },
+                _ => return cur,
+            }
+        }
+    }
+
+    fn is_proper(&self, t: TypeId) -> bool {
+        !t.is_error()
+            && !tu::contains(t, &mut |x| {
+                matches!(x.kind(), ktrs_sema::types::TypeKind::TypeVariable { .. } | ktrs_sema::types::TypeKind::Stub { .. } | ktrs_sema::types::TypeKind::IntegerLiteral { .. })
+            })
+    }
+
+    /// Completes the branches of a synthetic call: branches whose type does not depend on the
+    /// expected type first, then the others with the expected type of the call or the common
+    /// supertype of the completed branches (what the synthetic call's type variable would be
+    /// inferred to).
+    fn complete_branches(&mut self, branches: &[ExprId], mode: &ResolutionMode) {
+        let expected = match mode {
+            ResolutionMode::WithExpected(w) if !w.from_cast => Some(w.expected_type),
+            _ => None,
+        };
+        let mut pending: Vec<ExprId> = Vec::new();
+        for &b in branches {
+            let v = self.branch_value(b);
+            let r = self.xref(v);
+            let depends = match self.calls.candidate_of.get(&r) {
+                Some(c) => !self.is_proper(completion::initial_type_of_candidate(&*self, c)),
+                None => false,
+            };
+            if depends || self.is_integer_literal_or_operator_call(v) {
+                pending.push(b);
+            } else {
+                self.complete_branch(b, &ResolutionMode::ContextIndependent);
+            }
+        }
+        while !pending.is_empty() {
+            let proper: Vec<TypeId> = branches.iter().filter(|b| !pending.contains(b)).filter_map(|b| self.ty(*b)).filter(|t| self.is_proper(*t) && !tu::is_nothing(*t)).collect();
+            let e = expected.or_else(|| (!proper.is_empty()).then(|| common_super_type(self.ctx, &proper)));
+            match e {
+                Some(t) => {
+                    for b in std::mem::take(&mut pending) {
+                        self.complete_branch(b, &ResolutionMode::with_expected_type(t));
+                    }
+                }
+                None => {
+                    let b = pending.remove(0);
+                    self.complete_branch(b, &ResolutionMode::ContextIndependent);
+                }
+            }
+        }
+    }
+
     fn synthetic_call_type(&self, branch_types: &[TypeId], mode: &ResolutionMode) -> TypeId {
         let improper = |t: TypeId| {
             tu::contains(t, &mut |x| matches!(x.kind(), ktrs_sema::types::TypeKind::TypeVariable { .. } | ktrs_sema::types::TypeKind::Stub { .. } | ktrs_sema::types::TypeKind::IntegerLiteral { .. }))
@@ -690,9 +752,8 @@ impl BodyResolver {
     /// `generateCalleeForWhenExpression` + completion.
     pub fn complete_synthetic_when_call(&mut self, id: ExprId, mode: &ResolutionMode) {
         let ExprKind::When { branches, .. } = self.kind(id).clone() else { unreachable!() };
-        for b in &branches {
-            self.complete_branch(b.result, mode);
-        }
+        let results: Vec<ExprId> = branches.iter().map(|b| b.result).collect();
+        self.complete_branches(&results, mode);
         let types: Vec<TypeId> = branches.iter().map(|b| self.resolved_type(b.result)).collect();
         let t = self.synthetic_call_type(&types, mode);
         self.set_ty(id, t);
@@ -701,10 +762,9 @@ impl BodyResolver {
     /// `generateCalleeForTryExpression` + completion.
     pub fn complete_synthetic_try_call(&mut self, id: ExprId, mode: &ResolutionMode) {
         let ExprKind::Try { block, catches, .. } = self.kind(id).clone() else { unreachable!() };
-        self.complete_branch(block, mode);
-        for c in &catches {
-            self.complete_branch(c.block, mode);
-        }
+        let mut results = vec![block];
+        results.extend(catches.iter().map(|c| c.block));
+        self.complete_branches(&results, mode);
         let mut types = vec![self.resolved_type(block)];
         for c in &catches {
             types.push(self.resolved_type(c.block));

@@ -79,6 +79,8 @@ pub struct BodyResolver {
     pub implicit_values_of: rustc_hash::FxHashMap<ExprId, crate::tower_data::ImplicitValueRef>,
     /// `BodyResolveContext.inferenceSession` (`None`: `FirInferenceSession.DEFAULT`).
     pub inference_session: Option<crate::calls::completion::InferenceSession>,
+    /// Anonymous functions whose body was analyzed.
+    pub analyzed_lambdas: rustc_hash::FxHashSet<(Option<BodyId>, DeclId)>,
     /// Trailing lambda arguments (`isTrailingLambda`).
     pub trailing_lambdas: rustc_hash::FxHashSet<ExprId>,
     /// `FirDataFlowAnalyzer` + `DataFlowAnalyzerContext` of the file.
@@ -121,6 +123,7 @@ impl BodyResolver {
             extra_diagnostics: Vec::new(),
             implicit_values_of: Default::default(),
             trailing_lambdas: Default::default(),
+            analyzed_lambdas: Default::default(),
             inference_session: None,
             dfa: Default::default(),
             context: BodyResolveContext::new(),

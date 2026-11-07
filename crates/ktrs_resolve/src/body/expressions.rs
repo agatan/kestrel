@@ -25,6 +25,7 @@ use crate::tower_data::{ImplicitBoundSymbol, ImplicitValueKind, InaccessibleRece
 use super::cone::{ConeDiagnostic, DiagnosticKind};
 use super::transformer::BodyResolver;
 use super::LocalSymbol;
+use ktrs_sema::hir::DeclKind;
 
 /// `CallResolutionMode`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -573,9 +574,52 @@ impl BodyResolver {
         if !choosing_option {
             let fr = self.xref(final_expr);
             let full = mode.force_full_completion();
+            if full {
+                self.analyze_remaining_lambda_arguments(id);
+            }
             self.with_dfa(|d, h| d.exit_function_call(h, fr, true, full));
         }
         final_expr
+    }
+
+    /// Lambda arguments that completion did not analyze (unresolved or error calls): their
+    /// bodies are resolved with unknown parameter types, like postponed arguments of an error
+    /// candidate.
+    pub fn analyze_remaining_lambda_arguments(&mut self, call: ExprId) {
+        let mut lambdas = Vec::new();
+        let mut stack = vec![call];
+        while let Some(e) = stack.pop() {
+            match self.kind(e) {
+                ExprKind::AnonymousFunction(_) => lambdas.push(e),
+                k => super::model::for_each_child(k, &mut |c| stack.push(c)),
+            }
+            if let Some(args) = self.raw_arguments_of(e) {
+                for a in args {
+                    if !stack.contains(&a.expr) && !lambdas.contains(&a.expr) {
+                        stack.push(a.expr);
+                    }
+                }
+            }
+        }
+        lambdas.reverse();
+        for expr in lambdas {
+            let ExprKind::AnonymousFunction(d) = *self.kind(expr) else { continue };
+            let a = ktrs_sema::hir::Argument { source: self.e(expr).source, kind: ArgumentKind::Positional, expr };
+            if self.analyzed_lambdas.contains(&(self.body_id, d)) {
+                continue;
+            }
+            let DeclKind::AnonymousFunction(f) = self.arena.decls[d.idx()].kind.clone() else { continue };
+            for p in &f.value_parameters {
+                if let Some(LocalSymbol::Callable(s)) = self.local_symbol(*p) {
+                    let _ = s.data().return_type.set(TypeId::error(ErrorKind::Other("Cannot infer lambda parameter type".into())));
+                }
+            }
+            let t = self.transform_anonymous_function_body(a.expr, d, None, None);
+            if self.ty(a.expr).is_none() {
+                let fn_type = super::declarations::construct_function_type(ktrs_sema::standard::FunctionTypeKind::Function, None, &[], t);
+                self.set_ty(a.expr, fn_type);
+            }
+        }
     }
 
     /// The anonymous functions among the arguments of a call (`enterCallArguments`).

@@ -923,10 +923,8 @@ impl BodyResolver {
             }
         }
         let _ = (t, sym);
-        if Some(delegate.body) == self.body_id {
-            let dr = self.xref(root);
-            self.with_dfa(|d, h| d.exit_delegate_expression(h, dr));
-        }
+        let dr = self.xref_in(Some(delegate.body), root);
+        self.with_dfa(|d, h| d.exit_delegate_expression(h, dr));
     }
 
     /// `transformLocalVariable`.
@@ -1138,6 +1136,7 @@ impl BodyResolver {
         };
         let label = f.label.map(|l| l.name);
         let key = crate::dfa::host::DeclKey { body: self.body_id, decl: d };
+        self.analyzed_lambdas.insert((self.body_id, d));
         let _ = expr;
         let mut returns = Vec::new();
         self.with_tower_data_cleanup(|this| {
