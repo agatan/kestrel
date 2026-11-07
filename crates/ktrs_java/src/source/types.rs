@@ -100,7 +100,22 @@ fn type_arguments(
             outer_explicit.extend(args_of(s, scope, p)?);
         }
         if !outer_explicit.is_empty() {
+            // Deviation from java-direct (which stops here): enclosing instances beyond the
+            // written qualifier (`In<String>.Deep` inside `Outer<A>`) get their implicit
+            // arguments, as in javac and PSI.
+            let written = outer_explicit.len();
             own.extend(outer_explicit.into_iter().map(Some));
+            if let JavaClassifier::Class(id) = classifier {
+                let all = all_type_parameter_refs(s, id)?;
+                for r in all.iter().skip(own_count + written) {
+                    let TypeParameterOwner::Class(owner) = r.owner else { unreachable!() };
+                    own.push(if is_in_scope_of_declaring_class(s, scope, owner)? {
+                        Some(JavaType::Classifier(JavaClassifierType::new(JavaClassifier::TypeParameter(*r))))
+                    } else {
+                        None
+                    });
+                }
+            }
             return Ok(own);
         }
     }

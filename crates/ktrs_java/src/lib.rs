@@ -12,6 +12,7 @@ pub mod binary;
 pub mod env;
 mod error;
 pub mod model;
+pub mod render;
 mod session;
 pub mod source;
 pub mod syntax;
