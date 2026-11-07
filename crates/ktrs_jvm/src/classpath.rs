@@ -17,6 +17,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use rayon::prelude::*;
 
 use crate::error::{Error, Result};
+use crate::jimage::{is_jimage, JImage};
 use crate::name_index::{NameIndex, NameIndexBuilder};
 use crate::zip::{JarArchive, DEFAULT_RELEASE};
 
@@ -42,6 +43,9 @@ impl Default for ClasspathOptions {
 pub enum Root {
     Jar(JarArchive),
     Directory(DirectoryRoot),
+    /// JDK runtime image (`lib/modules`); files are addressed module-relative
+    /// (`java/lang/String.class`), as through kotlinc's per-module `jrt:` roots.
+    JImage(JImage),
 }
 
 impl Root {
@@ -52,6 +56,8 @@ impl Root {
         })?;
         if meta.is_dir() {
             DirectoryRoot::open(path).map(Root::Directory)
+        } else if is_jimage(path)? {
+            JImage::open(path).map(Root::JImage)
         } else {
             JarArchive::open(path, options.release).map(Root::Jar)
         }
@@ -61,6 +67,7 @@ impl Root {
         match self {
             Root::Jar(j) => j.index(),
             Root::Directory(d) => &d.index,
+            Root::JImage(j) => j.index(),
         }
     }
 
@@ -68,6 +75,7 @@ impl Root {
         match self {
             Root::Jar(j) => j.read_payload(payload, path),
             Root::Directory(d) => d.read(path).map(Cow::Owned),
+            Root::JImage(j) => j.read_location(payload),
         }
     }
 
@@ -416,6 +424,16 @@ impl Classpath {
 
     pub fn has_package(&self, package: &str) -> bool {
         self.package_index().contains_key(package)
+    }
+
+    /// For a package provided by a JDK image root (first-wins), that root and the owning module
+    /// (`java/lang` -> `java.base`). `None` for packages from jars/directories (unnamed module).
+    pub fn package_module(&self, package: &str) -> Option<(RootId, &JImage, &str)> {
+        let &id = self.roots_with_package(package).first()?;
+        match self.root(id) {
+            Ok(Root::JImage(image)) => image.package_module(package).map(|m| (id, image, m)),
+            _ => None,
+        }
     }
 
     /// Simple names of the classes in `package` (no `.class` suffix; nested classes keep their

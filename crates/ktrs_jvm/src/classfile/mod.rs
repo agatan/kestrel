@@ -90,6 +90,56 @@ pub struct RecordComponent<'a> {
     pub other_attributes: Vec<RawAttribute<'a>>,
 }
 
+/// `Module` attribute (JVMS 4.7.25).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ModuleAttribute<'a> {
+    pub name: Cow<'a, str>,
+    pub flags: u16,
+    pub version: Option<Cow<'a, str>>,
+    pub requires: Vec<ModuleRequires<'a>>,
+    pub exports: Vec<ModuleExports<'a>>,
+    pub opens: Vec<ModuleExports<'a>>,
+    /// Service interfaces (internal names).
+    pub uses: Vec<Cow<'a, str>>,
+    /// `(service, implementations)`.
+    pub provides: Vec<(Cow<'a, str>, Vec<Cow<'a, str>>)>,
+}
+
+/// Module flags (`requires_flags` / `exports_flags` / `module_flags`).
+pub mod module_flags {
+    pub const OPEN: u16 = 0x0020;
+    pub const TRANSITIVE: u16 = 0x0020;
+    pub const STATIC_PHASE: u16 = 0x0040;
+    pub const SYNTHETIC: u16 = 0x1000;
+    pub const MANDATED: u16 = 0x8000;
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ModuleRequires<'a> {
+    pub module: Cow<'a, str>,
+    pub flags: u16,
+    pub version: Option<Cow<'a, str>>,
+}
+
+/// An `exports` or `opens` entry; `to` empty means unqualified.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ModuleExports<'a> {
+    /// Internal form (`java/lang`).
+    pub package: Cow<'a, str>,
+    pub flags: u16,
+    pub to: Vec<Cow<'a, str>>,
+}
+
+impl ModuleAttribute<'_> {
+    /// Whether `package` is exported to `module` (`None`: to everyone, i.e. unqualified only).
+    pub fn exports_package(&self, package: &str, to_module: Option<&str>) -> bool {
+        self.exports.iter().any(|e| {
+            e.package == package
+                && (e.to.is_empty() || to_module.is_some_and(|m| e.to.iter().any(|t| t == m)))
+        })
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct FieldInfo<'a> {
     pub access_flags: u16,
@@ -146,10 +196,16 @@ pub struct ClassFile<'a> {
     pub permitted_subclasses: Vec<Cow<'a, str>>,
     /// `Record` components; `None` when not a record.
     pub record_components: Option<Vec<RecordComponent<'a>>>,
+    /// `Module` attribute of a `module-info` class.
+    pub module: Option<ModuleAttribute<'a>>,
+    /// `ModulePackages` attribute (internal-form package names).
+    pub module_packages: Vec<Cow<'a, str>>,
+    /// `ModuleMainClass` attribute.
+    pub module_main_class: Option<Cow<'a, str>>,
     pub deprecated: bool,
     pub synthetic_attribute: bool,
     pub annotations: Annotations<'a>,
-    /// Includes `Module`, `BootstrapMethods`, `SourceDebugExtension`, ... undecoded.
+    /// Includes `BootstrapMethods`, `SourceDebugExtension`, ... undecoded.
     pub other_attributes: Vec<RawAttribute<'a>>,
 }
 
@@ -198,6 +254,9 @@ impl<'a> ClassFile<'a> {
             nest_members: Vec::new(),
             permitted_subclasses: Vec::new(),
             record_components: None,
+            module: None,
+            module_packages: Vec::new(),
+            module_main_class: None,
             deprecated: false,
             synthetic_attribute: false,
             annotations: Annotations::default(),
@@ -236,6 +295,14 @@ impl<'a> ClassFile<'a> {
                 "NestHost" => class.nest_host = Some(cp.class_name(a.u2()?)?),
                 "NestMembers" => class.nest_members = class_list(&mut a, &cp)?,
                 "PermittedSubclasses" => class.permitted_subclasses = class_list(&mut a, &cp)?,
+                "Module" => class.module = Some(parse_module(&mut a, &cp)?),
+                "ModulePackages" => {
+                    let n = a.u2()?;
+                    class.module_packages = (0..n)
+                        .map(|_| cp.package_name(a.u2()?))
+                        .collect::<Result<_>>()?;
+                }
+                "ModuleMainClass" => class.module_main_class = Some(cp.class_name(a.u2()?)?),
                 "Record" => {
                     let n = a.u2()?;
                     let mut components = Vec::with_capacity(n as usize);
@@ -316,6 +383,54 @@ fn parse_attributes<'a>(
         }
     }
     Ok(other)
+}
+
+fn parse_module<'a>(a: &mut Reader<'a>, cp: &ConstantPool<'a>) -> Result<ModuleAttribute<'a>> {
+    let name = cp.module_name(a.u2()?)?;
+    let flags = a.u2()?;
+    let version = cp.opt_utf8(a.u2()?)?;
+    let n = a.u2()?;
+    let mut requires = Vec::with_capacity(n as usize);
+    for _ in 0..n {
+        requires.push(ModuleRequires {
+            module: cp.module_name(a.u2()?)?,
+            flags: a.u2()?,
+            version: cp.opt_utf8(a.u2()?)?,
+        });
+    }
+    let exports_like = |a: &mut Reader<'a>| -> Result<Vec<ModuleExports<'a>>> {
+        let n = a.u2()?;
+        (0..n)
+            .map(|_| {
+                let package = cp.package_name(a.u2()?)?;
+                let flags = a.u2()?;
+                let m = a.u2()?;
+                let to = (0..m)
+                    .map(|_| cp.module_name(a.u2()?))
+                    .collect::<Result<_>>()?;
+                Ok(ModuleExports { package, flags, to })
+            })
+            .collect()
+    };
+    let exports = exports_like(a)?;
+    let opens = exports_like(a)?;
+    let uses = class_list(a, cp)?;
+    let n = a.u2()?;
+    let mut provides = Vec::with_capacity(n as usize);
+    for _ in 0..n {
+        let service = cp.class_name(a.u2()?)?;
+        provides.push((service, class_list(a, cp)?));
+    }
+    Ok(ModuleAttribute {
+        name,
+        flags,
+        version,
+        requires,
+        exports,
+        opens,
+        uses,
+        provides,
+    })
 }
 
 fn class_list<'a>(a: &mut Reader<'a>, cp: &ConstantPool<'a>) -> Result<Vec<Cow<'a, str>>> {

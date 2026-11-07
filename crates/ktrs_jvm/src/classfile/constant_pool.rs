@@ -185,6 +185,28 @@ impl<'a> ConstantPool<'a> {
         }
     }
 
+    /// Name of a `CONSTANT_Module`.
+    pub fn module_name(&self, index: u16) -> Result<Cow<'a, str>> {
+        match self.get(index)? {
+            CpEntry::Module { name } => self.utf8(name),
+            other => Err(cp_error(
+                index,
+                &format!("expected Module, found {other:?}"),
+            )),
+        }
+    }
+
+    /// Internal-form name of a `CONSTANT_Package` (`java/lang`).
+    pub fn package_name(&self, index: u16) -> Result<Cow<'a, str>> {
+        match self.get(index)? {
+            CpEntry::Package { name } => self.utf8(name),
+            other => Err(cp_error(
+                index,
+                &format!("expected Package, found {other:?}"),
+            )),
+        }
+    }
+
     /// Name of a `CONSTANT_Class` (internal name or array descriptor).
     pub fn class_name(&self, index: u16) -> Result<Cow<'a, str>> {
         match self.get(index)? {
