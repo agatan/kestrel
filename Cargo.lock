@@ -206,6 +206,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "ktrs_conformance"
+version = "0.1.0"
+
+[[package]]
 name = "ktrs_jvm"
 version = "0.1.0"
 dependencies = [
