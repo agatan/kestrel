@@ -118,5 +118,40 @@ pub fn finish_file(input: &FileInput<'_>, mut diagnostics: Vec<Diagnostic>) -> V
     diagnostics
 }
 
+/// The checker stage of an analysis resolved through BODY_RESOLVE: runs the JVM checkers on
+/// every file of `files` (in parallel) and finishes all diagnostics of each file (`diagnostics`
+/// holds those of the previous phases). Diagnostics of other files are returned unchanged.
+pub fn check_files<'t>(
+    phase: &crate::body::BodyPhase,
+    tree: &(dyn Fn(ktrs_sema::hir::FileId) -> &'t SyntaxTree + Sync),
+    files: &[ktrs_sema::hir::FileId],
+    settings: &DiagnosticSettings,
+    diagnostics: Vec<Diagnostic>,
+) -> Vec<Diagnostic> {
+    use rayon::prelude::*;
+    let mut by_file: rustc_hash::FxHashMap<ktrs_sema::hir::FileId, Vec<Diagnostic>> = rustc_hash::FxHashMap::default();
+    let mut others = Vec::new();
+    for d in diagnostics {
+        if files.contains(&d.file) {
+            by_file.entry(d.file).or_default().push(d);
+        } else {
+            others.push(d);
+        }
+    }
+    let per_file: Vec<(ktrs_sema::hir::FileId, Vec<Diagnostic>)> = files.iter().map(|f| (*f, by_file.remove(f).unwrap_or_default())).collect();
+    let checked: Vec<Vec<Diagnostic>> = per_file
+        .into_par_iter()
+        .map(|(file, mut ds)| {
+            let (session, file_idx) = phase.r.file_loc(file);
+            let bodies = context::PhaseBodies { phase, file };
+            let input = FileInput { r: phase.r, session, file_idx, tree: tree(file), bodies: &bodies, settings };
+            ds.extend(check_file(&input, Checkers::jvm()));
+            finish_file(&input, ds)
+        })
+        .collect();
+    others.extend(checked.into_iter().flatten());
+    others
+}
+
 #[cfg(test)]
 mod tests;
