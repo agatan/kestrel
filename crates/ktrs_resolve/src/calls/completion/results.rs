@@ -196,7 +196,10 @@ impl ResultsWriter {
                             (Some(el), false) => el,
                             _ => param.ty,
                         };
-                        let substituted = self.substitutor.substitute_or_self(ctx, candidate.substitutor().substitute_or_self(ctx, t));
+                        // Candidates that failed before their fresh variables were created (argument
+                        // mapping errors) have no substitutor.
+                        let t = if candidate.substitutor_initialized() { candidate.substitutor().substitute_or_self(ctx, t) } else { t };
+                        let substituted = self.substitutor.substitute_or_self(ctx, t);
                         argument_expected_types.push((e, substituted));
                     }
                 }

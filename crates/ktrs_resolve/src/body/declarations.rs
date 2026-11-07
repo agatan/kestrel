@@ -902,18 +902,24 @@ impl BodyResolver {
             this.resolve_code(delegate, |this, root| {
                 // `transformDelegateExpression`: `WrappedDelegate { expression, provide_delegate_call }`.
                 let ExprKind::WrappedDelegate { expression, provide_delegate_call } = this.kind(root).clone() else {
-                    return this.transform_expr(root, ResolutionMode::Delegate);
+                    let r = this.transform_expr(root, ResolutionMode::Delegate);
+                    let dr = this.xref(r);
+                    this.with_dfa(|d, h| d.exit_delegate_expression(h, dr));
+                    return r;
                 };
                 let e = this.transform_expr(expression, ResolutionMode::Delegate);
                 // Delegate inference sessions (`FirDelegatedPropertyInferenceSession`) are not
                 // wired: the delegate expression is completed on its own.
                 let e = this.complete_call(e, &ResolutionMode::ContextIndependent, false);
+                this.analyze_remaining_lambda_arguments(e);
                 let _ = provide_delegate_call;
                 if let ExprKind::WrappedDelegate { expression, .. } = &mut this.e_mut(root).kind {
                     *expression = e;
                 }
                 let t = this.resolved_type(e);
                 this.set_ty(root, t);
+                let dr = this.xref(root);
+                this.with_dfa(|d, h| d.exit_delegate_expression(h, dr));
                 root
             })
         });
@@ -923,8 +929,7 @@ impl BodyResolver {
             }
         }
         let _ = (t, sym);
-        let dr = self.xref_in(Some(delegate.body), root);
-        self.with_dfa(|d, h| d.exit_delegate_expression(h, dr));
+
     }
 
     /// `transformLocalVariable`.

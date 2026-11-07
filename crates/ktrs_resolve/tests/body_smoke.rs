@@ -143,6 +143,8 @@ fn lambda_shapes() {
         "fun f(l: List<Int>) = l.flatMap { p -> undefinedCall { o -> o } }",
         "class C { private val m: Map<String, Int> by lazy { mapOf(\"a\" to 1) } }",
         "class C { private val m by lazy { 1 } }",
+        "fun foo(x: Int) = x\nfun f() = listOf(foo(1, 2, 3)).size",
+        "fun foo(x: Int) = x\nfun f() = listOf(foo(y = 1)).size",
     ] {
         let p = resolve(src);
         let failures: Vec<_> = p.diagnostics.iter().map(|(d, _)| (d.factory, d.args.clone())).collect();
@@ -158,6 +160,17 @@ fn debug_file() {
     let text = std::fs::read_to_string(path).expect("file");
     let p = resolve(&text);
     eprintln!("internal errors: {:?}", p.internal_errors);
+    // `DeclKey { body: Some(BodyId(b)), decl: DeclId(d) }` in a message: show the declaration.
+    for (_, m) in &p.internal_errors {
+        let (Some(b), Some(d)) = (m.find("BodyId("), m.find("DeclId(")) else { continue };
+        let num = |i: usize, skip: usize| -> u32 { m[i + skip..].split(')').next().unwrap().parse().unwrap() };
+        let file = p.phase.r.hir_file(ktrs_sema::hir::FileId(0));
+        let src = file.body(ktrs_sema::hir::BodyId(num(b, 7))).decl(ktrs_sema::hir::DeclId(num(d, 7))).source.node;
+        let n = p.trees[0].node(ktrs_syntax::NodeId(src.0));
+        let t = p.trees[0].text();
+        let line = t[..n.start as usize].matches('\n').count() + 1;
+        eprintln!("DECL at line {line}: {}", &t[n.start as usize..(n.end as usize).min(n.start as usize + 120)]);
+    }
 }
 
 #[test]
