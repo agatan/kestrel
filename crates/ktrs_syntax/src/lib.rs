@@ -3,6 +3,7 @@
 pub mod builder;
 pub mod kind;
 pub mod lexer;
+pub mod nav;
 pub mod parsing;
 pub mod tree;
 
