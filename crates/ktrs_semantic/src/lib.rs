@@ -249,6 +249,27 @@ pub enum CallKind {
     CallableReference,
 }
 
+/// The declaration an implicit or explicit `this` belongs to (`KaReceiverParameterSymbol` /
+/// class symbol of a `KaImplicitReceiverValue`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum ReceiverOwner {
+    /// `this` of a class or object.
+    Class(SymbolHandle),
+    /// The extension receiver of a function, property or lambda (the callable).
+    ExtensionReceiverOf(SymbolHandle),
+    /// A context parameter of a callable.
+    ContextParameterOf(SymbolHandle),
+}
+
+impl ReceiverOwner {
+    /// `containingSymbol` of the receiver parameter (the class itself for class receivers).
+    pub fn declaration(self) -> SymbolHandle {
+        match self {
+            ReceiverOwner::Class(s) | ReceiverOwner::ExtensionReceiverOf(s) | ReceiverOwner::ContextParameterOf(s) => s,
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct CallArgument {
     /// The argument expression (for `vararg` parameters each element separately).
@@ -279,6 +300,9 @@ pub struct CallInfo {
     pub type_arguments: Vec<TypeHandle>,
     /// `x.invoke()` called as `x()`.
     pub is_implicit_invoke: bool,
+    /// The owner of the implicit receiver the call uses (dispatch receiver first, then extension
+    /// receiver), `None` when the receivers are explicit or absent.
+    pub implicit_receiver: Option<ReceiverOwner>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -325,6 +349,8 @@ pub trait SemanticBackend: Sync {
     /// `DESTRUCTURING_DECLARATION_ENTRY`, `TYPEALIAS`).
     fn declaration(&self, node: NodeId) -> Option<SymbolHandle>;
     fn smart_cast(&self, node: NodeId) -> Option<SmartCastInfo>;
+    /// What a `THIS_EXPRESSION` refers to.
+    fn this_owner(&self, node: NodeId) -> Option<ReceiverOwner>;
     /// Resolved type of a `TYPE_REFERENCE` inside a body or of a declaration's type.
     fn type_reference(&self, node: NodeId) -> Option<TypeHandle>;
     /// All compiler diagnostics of the file, sorted by node.
@@ -405,6 +431,10 @@ impl<'a> Semantic<'a> {
     }
     pub fn smart_cast(self, node: NodeId) -> Option<SmartCastInfo> {
         self.backend.smart_cast(node)
+    }
+    /// The receiver a `this` expression refers to.
+    pub fn this_owner(self, node: NodeId) -> Option<ReceiverOwner> {
+        self.backend.this_owner(node)
     }
     pub fn type_reference(self, node: NodeId) -> Option<Type<'a>> {
         self.backend.type_reference(node).map(|t| self.ty(t))
@@ -664,6 +694,10 @@ impl<'a> Call<'a> {
     /// Argument expressions mapped to parameter `index`.
     pub fn arguments_of(&self, index: u32) -> impl Iterator<Item = NodeId> + '_ {
         self.info.arguments.iter().filter(move |a| a.parameter == index).map(|a| a.node)
+    }
+    /// The owner of the implicit receiver used by the call.
+    pub fn implicit_receiver(&self) -> Option<ReceiverOwner> {
+        self.info.implicit_receiver
     }
     pub fn type_arguments(&self) -> Vec<Type<'a>> {
         self.info.type_arguments.iter().map(|t| self.sem.ty(*t)).collect()

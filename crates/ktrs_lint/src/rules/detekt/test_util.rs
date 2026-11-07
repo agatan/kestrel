@@ -99,7 +99,7 @@ macro_rules! count_case {
         fn $name() {
             let code = $crate::rules::detekt::test_util::trim_indent($code);
             let issues = $crate::rules::detekt::test_util::lint_with(super::provider(), $cfg, &code);
-            assert_eq!(issues.len(), $n, "{:#?}", $crate::rules::detekt::test_util::messages(&issues));
+            assert_eq!(issues.len(), $n, "{:#?} {:?}", $crate::rules::detekt::test_util::messages(&issues), $crate::rules::detekt::test_util::starts(&issues));
         }
     };
 }
@@ -166,7 +166,7 @@ macro_rules! typed_case {
         fn $name() {
             let code = $crate::rules::detekt::test_util::trim_indent($code);
             let Some(issues) = $crate::rules::detekt::test_util::lint_typed(super::provider(), $cfg, &code) else { return };
-            assert_eq!(issues.len(), $n, "{:#?}", $crate::rules::detekt::test_util::messages(&issues));
+            assert_eq!(issues.len(), $n, "{:#?} {:?}", $crate::rules::detekt::test_util::messages(&issues), $crate::rules::detekt::test_util::starts(&issues));
         }
     };
 }
@@ -244,7 +244,7 @@ macro_rules! typed_case_ignored {
         fn $name() {
             let code = $crate::rules::detekt::test_util::trim_indent($code);
             let Some(issues) = $crate::rules::detekt::test_util::lint_typed(super::provider(), $cfg, &code) else { return };
-            assert_eq!(issues.len(), $n, "{:#?}", $crate::rules::detekt::test_util::messages(&issues));
+            assert_eq!(issues.len(), $n, "{:#?} {:?}", $crate::rules::detekt::test_util::messages(&issues), $crate::rules::detekt::test_util::starts(&issues));
         }
     };
 }

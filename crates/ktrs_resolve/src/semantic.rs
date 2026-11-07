@@ -46,6 +46,26 @@ fn sym_handle(s: ResolvedSymbol) -> SymbolHandle {
     }
 }
 
+fn receiver_owner(o: ktrs_sema::hir::ThisOwner) -> api::ReceiverOwner {
+    use ktrs_sema::hir::ThisOwner;
+    match o {
+        ThisOwner::Class(c) => api::ReceiverOwner::Class(SymbolHandle::Class(c.0)),
+        ThisOwner::ExtensionReceiver(c) => api::ReceiverOwner::ExtensionReceiverOf(SymbolHandle::Callable(c.0)),
+        ThisOwner::ContextReceiver(c, _) => api::ReceiverOwner::ContextParameterOf(SymbolHandle::Callable(c.0)),
+    }
+}
+
+/// The owner of a `this` receiver expression (`implicit`: only implicit receivers).
+fn bound_this(arena: &Body, mut e: ExprId, implicit: bool) -> Option<api::ReceiverOwner> {
+    loop {
+        match &arena.expr(e).kind {
+            ExprKind::SmartCast { original, .. } => e = *original,
+            ExprKind::QualifiedAccess { callee: Reference::BoundThis { bound: Some(b), is_implicit, .. }, .. } if *is_implicit || !implicit => return Some(receiver_owner(*b)),
+            _ => return None,
+        }
+    }
+}
+
 fn th(t: TypeId) -> TypeHandle {
     TypeHandle(t.raw())
 }
@@ -171,7 +191,19 @@ impl<'t> FileSemantic<'t> {
         match t.node(node).kind {
             CALL_EXPRESSION => {
                 let callee = t.children(node).find(|c| ktrs_lint_psi_is_expression(t.node(*c).kind))?;
-                self.callees.get(&callee.0).copied()
+                if let Some(c) = self.callees.get(&callee.0) {
+                    return Some(*c);
+                }
+                // The selector call of `a.f()`: FIR attaches the call to the qualified expression.
+                let p = t.parent(node)?;
+                let is_selector = matches!(t.node(p).kind, DOT_QUALIFIED_EXPRESSION | SAFE_ACCESS_EXPRESSION)
+                    && t.children(p).filter(|c| ktrs_lint_psi_is_expression(t.node(*c).kind)).nth(1) == Some(node);
+                if !is_selector {
+                    return None;
+                }
+                let &(b, e) = self.exprs.get(&p.0)?;
+                let e = self.unwrap_call(b, e);
+                callee_of(&self.arena(b).expr(e).kind).map(|_| (b, e))
             }
             DOT_QUALIFIED_EXPRESSION | SAFE_ACCESS_EXPRESSION => {
                 let selector = t.children(node).filter(|c| ktrs_lint_psi_is_expression(t.node(*c).kind)).nth(1)?;
@@ -239,6 +271,8 @@ impl<'t> FileSemantic<'t> {
             arguments,
             type_arguments: resolved.map(|r| r.type_arguments.iter().filter_map(|p| p.type_or_none()).map(th).collect()).unwrap_or_default(),
             is_implicit_invoke,
+            implicit_receiver: resolved
+                .and_then(|r| r.dispatch_receiver.and_then(|d| bound_this(arena, d, true)).or_else(|| r.extension_receiver.and_then(|x| bound_this(arena, x, true)))),
         })
     }
 
@@ -342,7 +376,11 @@ impl<'t> FileSemantic<'t> {
         let r = self.phase.r;
         let (session, file_idx) = r.file_loc(self.file);
         let mut all = self.header_diagnostics.clone();
-        all.extend(crate::body::pipeline::collect_diagnostics(self.phase, &[self.file]));
+        // Sequential: this runs inside a `OnceLock` initializer, where nested rayon work can
+        // deadlock (a worker blocked here may steal a task waiting on the same lock).
+        for b in &self.bodies {
+            crate::body::errors::body_diagnostics(self.file, b, &mut all);
+        }
         let settings = crate::checkers::factory::DiagnosticSettings::default();
         let bodies = crate::checkers::context::PhaseBodies { phase: self.phase, file: self.file };
         let input = crate::checkers::FileInput { r, session, file_idx, tree: self.tree, bodies: &bodies, settings: &settings };
@@ -371,18 +409,36 @@ impl FileSemantic<'_> {
         if t.kind(node) != TYPE_REFERENCE {
             return None;
         }
-        // Argument positions from the outermost type reference down to `node`.
+        // Argument positions (in the class type's arguments) from the outermost type reference
+        // down to `node`: type arguments of user types and the parts of function types
+        // (`FunctionN<receiver, parameters..., return>`).
         let mut path = Vec::new();
         let mut root = node;
         loop {
             let p = t.parent(root)?;
-            if t.kind(p) != TYPE_PROJECTION {
-                break;
-            }
-            let list = t.parent(p)?;
-            path.push(t.children(list).filter(|c| t.kind(*c) == TYPE_PROJECTION).position(|c| c == p)?);
-            let mut up = t.parent(list)?;
-            while matches!(t.kind(up), USER_TYPE | NULLABLE_TYPE) {
+            let (index, function_type) = match t.kind(p) {
+                TYPE_PROJECTION => {
+                    let list = t.parent(p)?;
+                    let i = t.children(list).filter(|c| t.kind(*c) == TYPE_PROJECTION).position(|c| c == p)?;
+                    (i, t.parent(list)?)
+                }
+                FUNCTION_TYPE_RECEIVER => (0, t.parent(p)?),
+                VALUE_PARAMETER if t.parent(p).and_then(|l| t.parent(l)).is_some_and(|f| t.kind(f) == FUNCTION_TYPE) => {
+                    let list = t.parent(p)?;
+                    let f = t.parent(list)?;
+                    let receiver = t.children(f).any(|c| t.kind(c) == FUNCTION_TYPE_RECEIVER) as usize;
+                    (receiver + t.children(list).filter(|c| t.kind(*c) == VALUE_PARAMETER).position(|c| c == p)?, f)
+                }
+                FUNCTION_TYPE => {
+                    let receiver = t.children(p).any(|c| t.kind(c) == FUNCTION_TYPE_RECEIVER) as usize;
+                    let params = t.children(p).find(|c| t.kind(*c) == VALUE_PARAMETER_LIST).map(|l| t.children(l).filter(|c| t.kind(*c) == VALUE_PARAMETER).count()).unwrap_or(0);
+                    (receiver + params, p)
+                }
+                _ => break,
+            };
+            path.push(index);
+            let mut up = function_type;
+            while matches!(t.kind(up), USER_TYPE | NULLABLE_TYPE | FUNCTION_TYPE) {
                 up = t.parent(up)?;
             }
             if t.kind(up) != TYPE_REFERENCE {
@@ -616,6 +672,11 @@ impl SemanticBackend for FileSemantic<'_> {
             }),
             _ => None,
         }
+    }
+
+    fn this_owner(&self, node: NodeId) -> Option<api::ReceiverOwner> {
+        let &(b, e) = self.exprs.get(&node.0)?;
+        bound_this(self.arena(b), e, false)
     }
 
     fn type_reference(&self, node: NodeId) -> Option<TypeHandle> {
