@@ -193,7 +193,11 @@ impl ContainingNamesAwareScope for StaticScope {
 impl ScopeSession {
     /// `session.nestedClassifierScope(klass)` (`None` when the class has no nested classifiers).
     pub fn nested_classifier_scope(&'static self, class: ClassSymbol) -> Option<&'static NestedClassifierScope> {
-        self.nested.get_or_insert_with(class, || NestedClassifierScope::new(self.env, class).map(leak))
+        self.nested.get_or_insert_with(class, || {
+            // Declarations of Java classes are built on demand (`FirLazyJavaDeclarationList`).
+            crate::java::facade::ensure_members(class);
+            NestedClassifierScope::new(self.env, class).map(leak)
+        })
     }
 
     /// `session.declaredMemberScope(klass)`.
@@ -206,6 +210,10 @@ impl ScopeSession {
 
     /// `FirKotlinScopeProvider.getStaticCallableMemberScope` (not for the backend).
     pub fn static_callable_member_scope(&'static self, class: ClassSymbol) -> Option<NamesAwareRef> {
+        // `FirJavaClass.scopeProvider` is `JavaScopeProvider`.
+        if class.data().origin.is_java() {
+            return crate::java::scopes::java_static_callable_member_scope(self, class);
+        }
         self.statics.get_or_insert_with(class, || {
             let declared = self.declared_member_scope(class);
             if declared.has_definitely_no_static_members() {

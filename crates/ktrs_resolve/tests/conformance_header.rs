@@ -33,6 +33,16 @@ const FACTORIES: &[&str] = &[
     "ENUM_ENTRY_AS_TYPE",
 ];
 
+/// The JDK runtime image (`$JAVA_HOME/lib/modules`).
+fn jdk_image() -> Option<PathBuf> {
+    let home = std::env::var_os("JAVA_HOME").map(PathBuf::from).or_else(|| {
+        let out = std::process::Command::new("/usr/libexec/java_home").output().ok()?;
+        out.status.success().then(|| PathBuf::from(String::from_utf8_lossy(&out.stdout).trim()))
+    })?;
+    let modules = home.join("lib/modules");
+    modules.exists().then_some(modules)
+}
+
 fn kotlin_repo() -> PathBuf {
     std::env::var_os("KOTLIN_REPO")
         .map(PathBuf::from)
@@ -149,6 +159,9 @@ fn header_diagnostics_conformance() {
         eprintln!("skip: kotlin-stdlib missing");
         return;
     };
+    // kotlinc's JVM test classpath: kotlin-stdlib and the JDK (`java.lang.*` is a default import).
+    let mut classpath = vec![stdlib.clone()];
+    classpath.extend(jdk_image());
     let root = kotlin_repo().join("compiler/testData/diagnostics");
     let mut files = Vec::new();
     collect(&root.join("tests"), &mut files);
@@ -230,7 +243,7 @@ fn header_diagnostics_conformance() {
                 }
             }
         }
-        let project = build(&modules, &[stdlib.clone()]);
+        let project = build(&modules, &classpath);
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| project.run_header_phases()));
         let actual = match result {
             Ok(a) => a,

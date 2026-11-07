@@ -658,7 +658,21 @@ pub fn resolver_with_binary_classpaths(analysis: &crate::driver::Analysis) -> Re
     let cache = ktrs_jvm::RootCache::new(ktrs_jvm::ClasspathOptions::default());
     resolver_from_analysis(analysis, |st| {
         let language = LanguageVersionSettings::from_project(&st.session.settings).unwrap_or_default();
-        crate::harness::library_providers(&cache, &st.session.binary_classpath, &language)
+        let mut providers = crate::harness::library_providers(&cache, &st.session.binary_classpath, &language);
+        if !st.session.java_sources.is_empty() {
+            // `JavaSymbolProvider` over the module's Java sources; they see the module's and its
+            // dependencies' Kotlin sources.
+            let mut kotlin: Vec<Arc<dyn SymbolProvider>> = vec![st.sources.clone()];
+            for d in &st.session.source_dependencies {
+                kotlin.push(analysis.sessions[d.0 as usize].sources.clone());
+            }
+            let library: Vec<Arc<dyn SymbolProvider>> = providers.library.iter().chain(providers.builtins.iter()).cloned().collect();
+            let classpath = cache.classpath(st.session.binary_classpath.iter().cloned());
+            let settings = crate::java::session::JavaLanguageSettings::new(language.language_version);
+            let java = crate::java::provider::java_source_provider(st.id, &classpath, st.session.java_sources.clone(), kotlin, library, settings);
+            providers.java_sources = Some(java);
+        }
+        providers
     })
 }
 

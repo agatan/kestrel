@@ -84,9 +84,16 @@ impl ScopeSession {
     }
 
     fn build_use_site_member_scope(&'static self, class: ClassSymbol) -> ScopeRef {
+        // `FirJavaClass.scopeProvider` is `JavaScopeProvider`.
+        if class.data().origin.is_java() {
+            return crate::java::scopes::java_use_site_member_scope(self, class);
+        }
         let env = self.env;
         let declared_scope: NamesAwareRef = self.declared_member_scope(class);
-        let filtered: NamesAwareRef = leak(PlatformDependentFilteringScope { declared_member_scope: declared_scope });
+        // JVM source sessions decorate with `wrapScopeWithJvmMapped` (`FirJvmSessionFactory`), which
+        // replaces `PlatformDependentFilteringScope`: JDK members of mapped built-ins, platform
+        // dependent declarations filtered against the JDK class.
+        let filtered: NamesAwareRef = crate::java::mapped::wrap_scope_with_jvm_mapped(self, class, declared_scope, true);
         let delegate_fields = self.delegate_fields(class);
         let possibly_delegated: NamesAwareRef = if delegate_fields.is_empty() { filtered } else { DelegatedMemberScope::new(self, class, filtered, delegate_fields) };
 

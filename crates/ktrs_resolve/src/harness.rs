@@ -10,7 +10,7 @@ use ktrs_sema::symbols::SessionId;
 use ktrs_syntax::SyntaxTree;
 
 use crate::diagnostics::Diagnostic;
-use crate::library::{BuiltinsProvider, JvmLibraryProvider, LibraryOptions};
+use crate::library::LibraryOptions;
 use crate::session::{LanguageVersionSettings, LibraryProviders, ResolveSession, Resolver};
 use crate::source_provider::SourceProvider;
 
@@ -35,11 +35,10 @@ pub struct MemoryProject {
 pub fn library_providers(cache: &RootCache, classpath: &[PathBuf], language: &LanguageVersionSettings) -> LibraryProviders {
     let options = LibraryOptions { language_version: (language.language_version.major, language.language_version.minor) };
     let cp = Arc::new(cache.classpath(classpath.iter().cloned()));
-    LibraryProviders {
-        library: Some(Arc::new(JvmLibraryProvider::new(cp.clone(), options, None))),
-        builtins: Some(Arc::new(BuiltinsProvider::new(cp, None, options))),
-        java_sources: None,
-    }
+    // `FirJvmSessionFactory.createLibrarySession`: Kotlin and Java class files.
+    let java = crate::java::session::JavaLanguageSettings::new(language.language_version);
+    let lib = crate::java::provider::LibrarySession::new(cp, None, options, java, Vec::new());
+    LibraryProviders { library: Some(lib.library), builtins: Some(lib.builtins), java_sources: None }
 }
 
 /// A jar of the local Gradle cache (`group/artifact/version/<hash>/artifact-version.jar`).

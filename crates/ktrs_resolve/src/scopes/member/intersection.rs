@@ -425,7 +425,10 @@ impl TypeIntersectionScopeContext {
         if !has_abstract && has_open {
             return Some(Modality::Open);
         }
-        let kind = OverriddenKind::of(extracted_overridden[0].member).unwrap_or_else(|| panic!("Unexpected callable kind: {:?}", extracted_overridden[0].member.kind()));
+        // Upstream calls `extractedOverridden.first()`; an empty list (all members subsumed by each
+        // other, possible in erroneous hierarchies) keeps the default modality instead of failing.
+        let Some(first) = extracted_overridden.first() else { return None };
+        let kind = OverriddenKind::of(first.member).unwrap_or_else(|| panic!("Unexpected callable kind: {:?}", first.member.kind()));
         let real_overridden: Vec<MemberWithBaseScope> = extracted_overridden.iter().flat_map(|m| real_overridden(m.member, m.base_scope, kind)).collect();
         let filtered = filter_out_overridden(&real_overridden, kind);
         // `minOf { modality }` with the enum order FINAL < SEALED < OPEN < ABSTRACT.

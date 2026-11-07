@@ -209,31 +209,38 @@ impl OverrideChecker for StandardOverrideChecker {
 pub struct IntersectionScopeOverrideChecker {
     env: &'static dyn ScopeEnv,
     standard: StandardOverrideChecker,
+    /// `JavaOverridabilityRules`, the platform rules of JVM sessions, used when the environment
+    /// registers none.
+    jvm_rules: crate::java::scopes::JavaOverridabilityRules,
 }
 
 impl IntersectionScopeOverrideChecker {
     pub fn new(env: &'static dyn ScopeEnv) -> IntersectionScopeOverrideChecker {
-        IntersectionScopeOverrideChecker { env, standard: StandardOverrideChecker::new(env) }
+        IntersectionScopeOverrideChecker { env, standard: StandardOverrideChecker::new(env), jvm_rules: crate::java::scopes::JavaOverridabilityRules::new(env) }
+    }
+
+    fn platform_rules(&self) -> &dyn PlatformSpecificOverridabilityRules {
+        self.env.platform_overridability_rules().unwrap_or(&self.jvm_rules)
     }
 }
 
 impl OverrideChecker for IntersectionScopeOverrideChecker {
     fn is_overridden_function(&self, override_candidate: CallableSymbol, base_declaration: CallableSymbol) -> bool {
-        if let Some(r) = self.env.platform_overridability_rules().and_then(|p| p.is_overridden_function(override_candidate, base_declaration)) {
+        if let Some(r) = self.platform_rules().is_overridden_function(override_candidate, base_declaration) {
             return r;
         }
         self.standard.is_overridden_function(override_candidate, base_declaration)
     }
 
     fn is_overridden_property(&self, override_candidate: CallableSymbol, base_declaration: CallableSymbol) -> bool {
-        if let Some(r) = self.env.platform_overridability_rules().and_then(|p| p.is_overridden_property(override_candidate, base_declaration)) {
+        if let Some(r) = self.platform_rules().is_overridden_property(override_candidate, base_declaration) {
             return r;
         }
         self.standard.is_overridden_property(override_candidate, base_declaration)
     }
 
     fn choose_intersection_visibility(&self, overrides: &[CallableSymbol], dispatch_class: Option<ClassSymbol>) -> Visibility {
-        if let Some(r) = self.env.platform_overridability_rules().and_then(|p| p.choose_intersection_visibility(overrides, dispatch_class)) {
+        if let Some(r) = self.platform_rules().choose_intersection_visibility(overrides, dispatch_class) {
             return r;
         }
         self.standard.choose_intersection_visibility(overrides, dispatch_class)

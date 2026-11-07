@@ -251,7 +251,8 @@ impl TypeEnv for LibraryJavaSession {
         match sym.data().supertypes.get() {
             Some(s) => Some(s),
             None if sym.data().origin.is_java() => Some(facade::supertypes_or_partial(sym)),
-            None => panic!("library class {:?} has no supertypes", class),
+            // A Kotlin source class seen from Java sources before its SUPERTYPES phase: unknown.
+            None => None,
         }
     }
 

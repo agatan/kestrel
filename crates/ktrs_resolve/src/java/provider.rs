@@ -8,9 +8,11 @@ use std::sync::Arc;
 use ktrs_java::{ExternalClassProvider, JavaModelSession, JavaSourceFile};
 use ktrs_jvm::Classpath;
 use ktrs_sema::name::{ClassId, FqName, Name};
-use ktrs_sema::symbols::{ClassSymbol, SessionId};
+use ktrs_sema::symbols::{ClassSymbol, SessionId, Status};
+use ktrs_sema::types::TypeId;
 
 use super::facade::{FacadeKind, JavaFacade};
+use super::external::{KotlinClassSource, KotlinClassesForJava};
 use super::session::{JavaLanguageSettings, LibraryJavaSession};
 use crate::library::{BuiltinsProvider, JavaClassFinder, JvmLibraryProvider, LibraryOptions};
 use crate::providers::{Callables, SymbolProvider};
@@ -118,4 +120,49 @@ impl SymbolProvider for JavaSourceSymbolProvider {
     fn has_package(&self, package: FqName) -> bool {
         self.facade.has_package(package)
     }
+}
+
+/// The Kotlin classes Java sources of a module see: its Kotlin sources and those of the modules
+/// it depends on, through their providers (statuses and supertypes as far as computed).
+struct ProviderKotlinClasses {
+    providers: Vec<Arc<dyn SymbolProvider>>,
+}
+
+impl KotlinClassSource for ProviderKotlinClasses {
+    fn kotlin_class(&self, id: ClassId) -> Option<ClassSymbol> {
+        self.providers.iter().find_map(|p| p.class_like(id))
+    }
+    fn status(&self, class: ClassSymbol) -> Status {
+        match class.data().status.get() {
+            Some(s) => *s,
+            // Before STATUS: public final (the declared modifiers are not known here).
+            None => Status { visibility: ktrs_sema::hir::Visibility::Public, modality: ktrs_sema::hir::Modality::Final, flags: 0 },
+        }
+    }
+    fn supertypes(&self, class: ClassSymbol) -> Option<&'static [TypeId]> {
+        class.data().supertypes.get().map(|s| &s[..])
+    }
+}
+
+/// `JavaSymbolProvider` over the Java sources of a JVM source session
+/// (`FirJvmSessionFactory.createSourceSession`): the Java facade resolves names in the session's
+/// Kotlin sources (`kotlin`, own then dependencies'), the Java sources and the library providers.
+pub fn java_source_provider(
+    session: SessionId,
+    classpath: &Classpath,
+    java_files: Vec<std::path::PathBuf>,
+    kotlin: Vec<Arc<dyn SymbolProvider>>,
+    library: Vec<Arc<dyn SymbolProvider>>,
+    settings: JavaLanguageSettings,
+) -> Arc<JavaSourceSymbolProvider> {
+    let files = java_files.into_iter().map(|path| JavaSourceFile { path, text: None }).collect();
+    let external: Box<dyn ExternalClassProvider> = Box::new(KotlinClassesForJava { source: ProviderKotlinClasses { providers: kotlin.clone() } });
+    let provider = Arc::new(JavaSourceSymbolProvider::new(session, classpath, files, Some(external)));
+    let java_session: &'static LibraryJavaSession = Box::leak(Box::new(LibraryJavaSession::new(settings)));
+    let mut providers: Vec<Arc<dyn SymbolProvider>> = kotlin;
+    providers.insert(1.min(providers.len()), provider.clone());
+    providers.extend(library);
+    java_session.bind(providers);
+    provider.facade.bind(java_session);
+    provider
 }
