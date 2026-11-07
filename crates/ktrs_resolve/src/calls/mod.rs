@@ -39,6 +39,7 @@ pub mod candidate;
 pub mod candidate_factory;
 pub mod completion;
 pub mod diagnostics;
+pub mod integer_operators;
 pub mod overloads;
 pub mod sam_constructor;
 pub mod stages;

@@ -88,6 +88,7 @@ impl CandidateFactory {
         is_from_original_type_in_presence_of_smart_cast: bool,
     ) -> CandidateRef {
         let session = host.session();
+        let symbol = unwrap_integer_operator_symbol_if_needed(host, symbol, call_info);
         let to_atom = |e: AtomExpr| -> AtomRef {
             match e {
                 AtomExpr::Expr(x) => super::atoms::create_raw_atom_for_expr(host, x),
@@ -248,4 +249,24 @@ fn is_candidate_from_companion_object_type_scope(host: &dyn ResolutionHost, e: O
     let Some(origin_class) = host.resolved_type(*e).class_id() else { return false };
     let companion = q.symbol.and_then(|s| fully_expanded_class(host, s)).and_then(|c| companion_object_symbol(host, c));
     companion.is_some_and(|c| c.class_id() == origin_class)
+}
+
+/// `unwrapIntegerOperatorSymbolIfNeeded`: a wrapped integer operator applies only when the
+/// first argument is an integer literal or an integer operator call.
+fn unwrap_integer_operator_symbol_if_needed(host: &dyn ResolutionHost, symbol: CandidateSymbol, call_info: &CallInfo) -> CandidateSymbol {
+    let CandidateSymbol::Callable(s) = symbol else { return symbol };
+    if su::signature(s).value_parameters.is_empty() {
+        return symbol;
+    }
+    let Some(original) = super::integer_operators::original_for_wrapped_integer_operator(s) else { return symbol };
+    let first_is_literal_or_operator_call = call_info.arguments.first().is_some_and(|a| match host.expr_kind(a.expr) {
+        ExprKind::IntegerLiteralOperatorCall => true,
+        ExprKind::Literal { .. } => matches!(host.resolved_type(a.expr).kind(), ktrs_sema::types::TypeKind::IntegerLiteral { .. }),
+        _ => false,
+    });
+    if first_is_literal_or_operator_call {
+        symbol
+    } else {
+        CandidateSymbol::Callable(original)
+    }
 }

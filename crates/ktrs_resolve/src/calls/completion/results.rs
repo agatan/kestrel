@@ -165,6 +165,23 @@ impl ResultsWriter {
             CalleeWrite::Error { symbol: candidate.symbol(), diagnostic: create_cone_diagnostic_for_candidate_with_error(candidate.lowest_applicability(), candidate) }
         };
         let type_arguments = self.compute_type_arguments(host, candidate);
+        // `integerOperatorApproximator` on the receivers of calls to non-wrapped declarations.
+        let is_wrapped = candidate.symbol().callable().is_some_and(super::super::integer_operators::is_wrapped_integer_operator);
+        if !is_wrapped {
+            let receivers = [
+                (candidate.dispatch_receiver(), candidate.symbol().callable().and_then(|s| crate::member_scopes::dispatch_receiver_type(host.session().scope_session.env, s))),
+                (candidate.chosen_extension_receiver(), if candidate.is_successful() { candidate.symbol().callable().and_then(super::super::symbol_utils::receiver_type) } else { None }),
+            ];
+            for (r, expected) in receivers {
+                if let Some(AtomExpr::Expr(e)) = r.as_ref().map(|r| &r.expr) {
+                    let t = host.resolved_type(*e);
+                    if matches!(t.kind(), TypeKind::IntegerLiteral { .. }) {
+                        let approximated = ctx.get_approximated_integer_literal_type(ctx.type_constructor(t), expected);
+                        self.writes.push(CompletionWrite::ExpressionType { expr: *e, ty: approximated });
+                    }
+                }
+            }
+        }
         let mut argument_mapping = Vec::new();
         let mut argument_expected_types = Vec::new();
         let mut nested: Vec<AtomRef> = Vec::new();

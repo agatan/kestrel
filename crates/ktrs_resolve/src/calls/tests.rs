@@ -36,6 +36,7 @@ use super::{AnonymousFunctionInfo, CallResolutionSession, CallableReferenceInfo,
 #[derive(Clone, Debug)]
 enum E {
     Int(i64),
+    LongLit(i64),
     Str,
     Null,
     Name(&'static str),
@@ -191,9 +192,16 @@ impl<'e> TestHost<'e> {
         match e {
             E::Int(v) => {
                 let t = integer_literals::create_constant(*v, false, |_| true);
-                let t = if mode.force_full_completion() { integer_literals::approximate_integer_literal_type(t, mode.expected_type()) } else { t };
+                let t = if matches!(mode, ResolutionMode::ReceiverResolution { for_callable_reference: false }) {
+                    integer_literals::create_operator(false, false)
+                } else if mode.force_full_completion() {
+                    integer_literals::approximate_integer_literal_type(t, mode.expected_type())
+                } else {
+                    t
+                };
                 self.alloc(ExprKind::Literal { rendered_value: v.to_string(), is_null: false }, Some(t))
             }
+            E::LongLit(_) => self.alloc(ExprKind::Literal { rendered_value: "1L".into(), is_null: false }, Some(s.ctx.class_type(ktrs_sema::standard::standard_class_ids().long, false))),
             E::Str => self.alloc(ExprKind::Literal { rendered_value: "s".into(), is_null: false }, Some(s.ctx.class_type(ktrs_sema::standard::standard_class_ids().string, false))),
             E::Null => self.alloc(ExprKind::Literal { rendered_value: "null".into(), is_null: true }, Some(s.ctx.nullable_nothing_type())),
             E::Name(n) => self.resolve_access(None, n, mode),
@@ -732,4 +740,22 @@ fn sam_constructor() {
 #[test]
 fn java_static_via_qualifier() {
     check(mcall(E::Prop(Box::new(E::Prop(Box::new(E::Name("java")), "time")), "LocalDate"), "now", vec![]), "ft<java.time.LocalDate, java.time.LocalDate?>", "java.time.LocalDate.now()");
+}
+
+#[test]
+fn integer_literal_operators() {
+    // `1 + 2L`: the wrapped `plus(Int)` does not apply to a Long argument.
+    check(mcall(E::Int(1), "plus", vec![E::LongLit(2)]), "kotlin.Long", "kotlin.Int.plus(kotlin.Long)");
+    // `0xFF.toByte()`
+    check(mcall(E::Int(255), "toByte", vec![]), "kotlin.Byte", "kotlin.Int.toByte()");
+    // `1 + 2` resolves to the wrapped `Int.plus(Int)`.
+    with_env(|env| {
+        let mut h = TestHost::new(env);
+        let r = h.resolve(&mcall(E::Int(1), "plus", vec![E::Int(2)]), ResolutionMode::CONTEXT_DEPENDENT);
+        assert!(h.errors.is_empty(), "{:?}", h.errors);
+        // The writer approximates the operator type of a completed top-level call.
+        assert_eq!(h.render(r), "kotlin.Int");
+        let CandidateSymbol::Callable(c) = h.nodes[r.0 as usize].callee.expect("callee") else { panic!() };
+        assert!(super::integer_operators::is_wrapped_integer_operator(c));
+    });
 }

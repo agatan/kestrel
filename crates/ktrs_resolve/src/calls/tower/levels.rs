@@ -89,6 +89,9 @@ impl ReceiverValue {
                     ExprKind::SmartCast { smartcast_type, .. } if !smartcast_type.is_error() => host.resolved_type(e),
                     _ => t,
                 };
+                if matches!(t.kind(), TypeKind::IntegerLiteral { .. }) {
+                    return super::super::integer_operators::integer_constant_operator_scope(ss, t);
+                }
                 ss.type_scope(t, CallableCopyTypeCalculator::DoNothing)
             }
         }

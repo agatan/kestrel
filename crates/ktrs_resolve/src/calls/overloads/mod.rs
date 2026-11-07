@@ -46,6 +46,12 @@ pub fn choose_maximally_specific_candidates(host: &dyn ResolutionHost, candidate
         current = jvm_platform_overloads(host, current);
     }
     if current.len() > 1 {
+        // `ConeIntegerOperatorConflictResolver`
+        if let Some(w) = current.iter().find(|c| c.symbol().callable().is_some_and(super::integer_operators::is_wrapped_integer_operator)) {
+            current = vec![w.clone()];
+        }
+    }
+    if current.len() > 1 {
         current = overload_choose(host, current);
     }
     current
