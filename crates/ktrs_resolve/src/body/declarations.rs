@@ -52,6 +52,8 @@ impl BodyResolver {
     /// `transformFile`.
     pub fn transform_file(&mut self) {
         self.enter_file();
+        let build = !self.implicit_type_only;
+        self.with_dfa(|d, h| d.enter_file(h, build));
         if !self.implicit_type_only {
             let annotations = self.file.file_annotations.clone();
             self.transform_file_annotations(&annotations);
@@ -59,6 +61,7 @@ impl BodyResolver {
         for d in self.file.declarations.clone() {
             self.transform_declaration(DeclRef::File(d));
         }
+        self.with_dfa(|d, h| d.exit_file(h));
     }
 
     /// Resolves the arguments of annotations of non-local declarations (their argument arenas).
@@ -185,11 +188,14 @@ impl BodyResolver {
             this.with_switched_tower_data_mode_for_static_nested_class(sym, |this| {
                 this.with_scopes_for_class(sym, Some(label), primary, |this| {
                     let key = this.decl_ref_key(r);
+                    let build = !this.implicit_type_only;
+                    this.with_dfa(|d, h| d.enter_class(h, key, build));
                     this.with_container(Container::Class { symbol: sym, decl: key, is_anonymous_object: false }, |this| {
                         for &m in &c.declarations {
                             this.transform_member(r, m);
                         }
-                    })
+                    });
+                    this.with_dfa(|d, h| d.exit_class(h, key));
                 })
             })
         });
@@ -263,11 +269,14 @@ impl BodyResolver {
         self.with_containing_class(sym, |this| {
             this.with_scopes_for_class(sym, None, None, |this| {
                 let key = this.decl_ref_key(r);
+                let build = !this.implicit_type_only;
+                this.with_dfa(|d, h| d.enter_class(h, key, build));
                 this.with_container(Container::Class { symbol: sym, decl: key, is_anonymous_object: true }, |this| {
                     for &m in &c.declarations {
                         this.transform_declaration(DeclRef::Local(m));
                     }
-                })
+                });
+                this.with_dfa(|d, h| d.exit_class(h, key));
             })
         });
         sym
@@ -423,6 +432,7 @@ impl BodyResolver {
                     this.transform_declaration_annotations(r);
                 }
                 this.for_function_body(r, sym, &f.context_parameters, &f.value_parameters, |this| {
+                    this.with_dfa(|d, h| d.enter_function(h, key));
                     this.transform_value_parameter_default_values(r, &f.value_parameters);
                     if let Some(body) = f.body {
                         let (_, root) = this.resolve_code(body, |this, root| this.transform_expr(root, ResolutionMode::ContextIndependent));
@@ -432,6 +442,7 @@ impl BodyResolver {
                             }
                         }
                     }
+                    this.with_dfa(|d, h| d.exit_function(h, key));
                 })
             })
         });
@@ -509,7 +520,10 @@ impl BodyResolver {
                 Some(t) => ResolutionMode::with_expected_type(t),
                 None => ResolutionMode::ContextIndependent,
             };
+            let pkey = self.decl_ref_key(pr);
+            self.with_dfa(|d, h| d.enter_value_parameter(h, pkey));
             let (_, root) = self.resolve_code(default, |this, root| this.transform_expr(root, mode));
+            self.with_dfa(|d, h| d.exit_value_parameter(h, pkey));
             if let DeclRef::Local(d) = pr {
                 if let DeclKind::ValueParameter(v) = &mut self.arena.decls[d.idx()].kind {
                     v.default_value = Some(Code { root, ..default });
@@ -528,6 +542,7 @@ impl BodyResolver {
         let owning_class = self.context.containing_class_declarations.last().copied();
         let key = self.decl_ref_key(r);
         // `forConstructor`
+        self.with_dfa(|d, h| d.enter_function(h, key));
         self.with_tower_data_mode(TowerDataMode::ConstructorHeader, |this| {
             this.with_container(Container::Callable { symbol: sym, decl: key, kind: CallableContainerKind::Constructor }, |this| {
                 this.transform_declaration_annotations(r);
@@ -582,6 +597,7 @@ impl BodyResolver {
                 }
             })
         });
+        self.with_dfa(|d, h| d.exit_function(h, key));
     }
 
     /// `transformAnonymousInitializer` (`withAnonymousInitializer`).
@@ -604,7 +620,9 @@ impl BodyResolver {
                 this.context.replace_tower_data_context(ctx);
             }
             this.with_container(Container::AnonymousInitializer(key), |this| {
+                this.with_dfa(|d, h| d.enter_init_block(h, key));
                 let (_, root) = this.resolve_code(body, |this, root| this.transform_expr(root, ResolutionMode::ContextIndependent));
+                this.with_dfa(|d, h| d.exit_init_block(h, key));
                 if let DeclRef::Local(d) = r {
                     if let DeclKind::AnonymousInitializer { body: b } = &mut this.arena.decls[d.idx()].kind {
                         *b = Some(Code { root, ..body });
@@ -626,7 +644,9 @@ impl BodyResolver {
         let key = self.decl_ref_key(r);
         self.with_tower_data_mode(TowerDataMode::EnumEntry, |this| {
             this.with_container(Container::Callable { symbol: sym, decl: key, kind: CallableContainerKind::EnumEntry }, |this| {
+                this.with_dfa(|d, h| d.enter_enum_entry(h, key));
                 this.resolve_code(init, |this, root| this.transform_expr(root, ResolutionMode::ContextIndependent));
+                this.with_dfa(|d, h| d.exit_enum_entry(h, key));
             })
         });
     }
@@ -653,7 +673,10 @@ impl BodyResolver {
                 if let Some(scope) = this.context.regular.primary_constructor_all_parameters_scope.clone() {
                     this.context.add_local_scope(scope);
                 }
+                let key = this.decl_ref_key(r);
+                this.with_dfa(|d, h| d.enter_field(h, key));
                 this.resolve_code(initializer, |this, root| this.transform_expr(root, mode));
+                this.with_dfa(|d, h| d.exit_field(h, key));
             })
         });
     }
@@ -691,6 +714,7 @@ impl BodyResolver {
         let _guard = computing.then(|| super::implicit::ComputingGuard::enter(sym));
         let tps: Vec<_> = sym.data().type_parameters.to_vec();
         let key = self.decl_ref_key(r);
+        self.with_dfa(|d, h| d.enter_property(h, key));
         self.with_type_parameters_of(&tps, |this| {
             this.with_container(Container::Callable { symbol: sym, decl: key, kind: CallableContainerKind::Property }, |this| {
                 this.transform_declaration_annotations(r);
@@ -738,6 +762,7 @@ impl BodyResolver {
                 }
             })
         });
+        self.with_dfa(|d, h| d.exit_property(h, key));
     }
 
     /// The type of a variable from its resolved initializer (`storeVariableReturnType` +
@@ -810,6 +835,7 @@ impl BodyResolver {
                 }
                 this.transform_declaration_annotations(accessor);
                 let params = this.parameters_of(accessor, &a.value_parameters);
+                this.with_dfa(|d, h| d.enter_function(h, key));
                 this.with_label_and_receiver_type(Some(label), property_sym, receiver, &[], |this| {
                     this.with_tower_data_cleanup(|this| {
                         this.context.add_local_scope(FirLocalScope::new());
@@ -832,6 +858,7 @@ impl BodyResolver {
                         }
                     })
                 });
+                this.with_dfa(|d, h| d.exit_function(h, key));
             })
         });
     }
@@ -870,6 +897,7 @@ impl BodyResolver {
     /// `transformPropertyAccessorsWithDelegate` (the delegate expression; accessors are resolved
     /// afterwards like regular accessors).
     fn transform_property_delegate(&mut self, r: DeclRef, sym: CallableSymbol, delegate: Code) {
+        self.dfa.enter_delegate_expression();
         let (t, root) = self.for_property_initializer(|this| {
             this.resolve_code(delegate, |this, root| {
                 // `transformDelegateExpression`: `WrappedDelegate { expression, provide_delegate_call }`.
@@ -895,6 +923,10 @@ impl BodyResolver {
             }
         }
         let _ = (t, sym);
+        if Some(delegate.body) == self.body_id {
+            let dr = self.xref(root);
+            self.with_dfa(|d, h| d.exit_delegate_expression(h, dr));
+        }
     }
 
     /// `transformLocalVariable`.
@@ -903,6 +935,8 @@ impl BodyResolver {
         let DeclKind::Property(p) = self.arena.decls[d.idx()].kind.clone() else { unreachable!() };
         let name = self.arena.decls[d.idx()].name;
         let sym = self.create_local_variable_symbol(d, name, CallableKind::LocalVariable);
+        let key = self.dkey(d);
+        self.with_dfa(|dfa, h| dfa.enter_local_variable_declaration(h, key));
         let declared = self.resolve_type_ref_in_body(p.return_type);
         if let Some(t) = declared {
             let _ = sym.data().return_type.set(t);
@@ -937,6 +971,12 @@ impl BodyResolver {
             self.arena.type_refs[p.return_type.idx()].ty = Some(t);
         }
         self.context.store_variable(name, sym);
+        let initializer = match &self.arena.decls[d.idx()].kind {
+            DeclKind::Property(pd) => pd.initializer.or(pd.delegate).map(|c| self.xref(c.root)),
+            _ => None,
+        };
+        let had_explicit_type = declared.is_some();
+        self.with_dfa(|dfa, h| dfa.exit_local_variable_declaration(h, key, sym, initializer, had_explicit_type));
     }
 
     // ------------------------------------------------------------------ anonymous functions
@@ -972,6 +1012,8 @@ impl BodyResolver {
         match mode {
             ResolutionMode::ContextDependent { .. } => {
                 let key = crate::dfa::host::DeclKey { body: self.body_id, decl: d };
+                let er = self.xref(id);
+                self.with_dfa(|dfa, h| dfa.enter_anonymous_function_expression(h, er, key));
                 let snapshot = self.context.tower_data_context().create_snapshot(true);
                 self.context.anonymous_function_contexts.insert(key, snapshot);
                 id
@@ -986,6 +1028,9 @@ impl BodyResolver {
     pub fn transform_top_level_anonymous_function_expression(&mut self, id: ExprId, expected: Option<TypeId>) -> ExprId {
         let ExprKind::AnonymousFunction(d) = self.kind(id).clone() else { unreachable!() };
         let DeclKind::AnonymousFunction(f) = self.arena.decls[d.idx()].kind.clone() else { unreachable!() };
+        let er = self.xref(id);
+        let dk = self.dkey(d);
+        self.with_dfa(|dfa, h| dfa.enter_anonymous_function_expression(h, er, dk));
         let info = expected.and_then(|t| super::implicit::extract_lambda_info_from_function_type(self, t, &f));
         let receiver = match &f.receiver {
             Some(r) => self.arena.type_ref(r.type_ref).ty,
@@ -1098,6 +1143,7 @@ impl BodyResolver {
         self.with_tower_data_cleanup(|this| {
             this.context.add_local_scope(FirLocalScope::new());
             this.with_container(Container::Callable { symbol: sym, decl: key, kind: CallableContainerKind::AnonymousFunction }, |this| {
+                this.with_dfa(|dfa, h| dfa.enter_function(h, key));
                 this.with_label_and_receiver_type(label, sym, receiver, &[], |this| {
                     let params = match &this.arena.decls[d.idx()].kind {
                         DeclKind::AnonymousFunction(af) => af.value_parameters.clone(),
@@ -1127,7 +1173,8 @@ impl BodyResolver {
                             }
                         }
                     }
-                })
+                });
+                this.with_dfa(|dfa, h| dfa.exit_function(h, key));
             })
         });
         // `computeReturnType`

@@ -105,6 +105,8 @@ impl BodyResolver {
             }
             _ => self.literal_kind_type(kind),
         };
+        let lr = self.xref(id);
+        self.with_dfa(|d, h| d.exit_literal_expression(h, lr));
         self.set_ty(id, ty);
         if ty.is_error() {
             // `buildErrorExpression { expression = literalExpression; diagnostic = ... }`: the
@@ -147,6 +149,7 @@ impl BodyResolver {
     pub fn transform_string_concatenation_call(&mut self, id: ExprId, _mode: ResolutionMode) -> ExprId {
         self.transform_annotations_of(id);
         let ExprKind::StringConcatenation { arguments, .. } = self.kind(id).clone() else { unreachable!() };
+        self.dfa.enter_string_concatenation_call();
         let mut out = Vec::with_capacity(arguments.len());
         for a in arguments {
             out.push(self.transform_expr(a, ResolutionMode::ContextIndependent));
@@ -156,6 +159,8 @@ impl BodyResolver {
         }
         let t = self.builtin_types().string;
         self.set_ty(id, t);
+        let sr = self.xref(id);
+        self.with_dfa(|d, h| d.exit_string_concatenation_call(h, sr));
         id
     }
 
@@ -547,15 +552,42 @@ impl BodyResolver {
         self.transform_annotations_of(id);
         self.transform_type_arguments_of(id);
         let choosing_option = call_mode == CallResolutionMode::OptionForAugmentedAssignment;
+        let r = self.xref(id);
         if !choosing_option {
+            let lambdas = self.lambda_arguments_of(id);
+            self.with_dfa(|d, h| d.enter_call_arguments(h, r, true, &lambdas));
             if call_mode != CallResolutionMode::ProvideDelegate {
                 self.transform_explicit_receiver_of(id);
             }
+            self.dfa.exit_call_explicit_receiver();
             self.transform_call_arguments(id, ResolutionMode::CONTEXT_DEPENDENT);
+            self.with_dfa(|d, h| d.exit_call_arguments(h));
         }
         let result = self.resolve_call_and_select_candidate(id, &mode);
+        let rr = self.xref(result);
+        if !choosing_option {
+            self.with_dfa(|d, h| d.enter_function_call(h, rr));
+        }
         let completed = self.complete_call(result, &mode, choosing_option);
-        self.transform_to_integer_operator_call_or_approximate_it_if_needed(completed, &mode)
+        let final_expr = self.transform_to_integer_operator_call_or_approximate_it_if_needed(completed, &mode);
+        if !choosing_option {
+            let fr = self.xref(final_expr);
+            let full = mode.force_full_completion();
+            self.with_dfa(|d, h| d.exit_function_call(h, fr, true, full));
+        }
+        final_expr
+    }
+
+    /// The anonymous functions among the arguments of a call (`enterCallArguments`).
+    pub fn lambda_arguments_of(&self, id: ExprId) -> Vec<crate::dfa::host::DeclKey> {
+        self.raw_arguments_of(id)
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|a| match self.kind(a.expr) {
+                ExprKind::AnonymousFunction(d) => Some(self.dkey(*d)),
+                _ => None,
+            })
+            .collect()
     }
 
     /// `transformCallArguments(expression, data)`.
@@ -694,6 +726,8 @@ impl BodyResolver {
 
     /// `transformBlockInCurrentScope`.
     pub fn transform_block_in_current_scope(&mut self, id: ExprId, mode: ResolutionMode) {
+        let br = self.xref(id);
+        self.with_dfa(|d, h| d.enter_block(h, br));
         self.transform_annotations_of(id);
         let ExprKind::Block { statements } = self.kind(id).clone() else { unreachable!() };
         let n = statements.len();
@@ -732,6 +766,7 @@ impl BodyResolver {
                 self.set_ty(id, t);
             }
         }
+        self.with_dfa(|d, h| d.exit_block(h, br));
     }
 
     pub fn is_unit_or_flexible_unit(&self, t: TypeId) -> bool {
@@ -752,13 +787,17 @@ impl BodyResolver {
         }
         let t = self.builtin_types().boolean;
         self.set_ty(id, t);
+        let cr = self.xref(id);
+        self.with_dfa(|d, h| d.exit_comparison_expression_call(h, cr));
         id
     }
 
     /// `transformEqualityOperatorCall`.
     pub fn transform_equality_operator_call(&mut self, id: ExprId, mode: ResolutionMode) -> ExprId {
-        let ExprKind::Equality { left, right, .. } = self.kind(id).clone() else { unreachable!() };
+        let ExprKind::Equality { left, right, op } = self.kind(id).clone() else { unreachable!() };
+        self.dfa.enter_equality_operator_call();
         let l = self.transform_expr(left, ResolutionMode::ContextIndependent);
+        self.dfa.exit_equality_operator_lhs();
         let rhs_mode = ResolutionMode::ContextDependent { hint_for_context_sensitive_resolution: Some(self.resolved_type(l)) };
         let r = self.transform_expr(right, rhs_mode);
         self.transform_annotations_of(id);
@@ -771,6 +810,9 @@ impl BodyResolver {
         if !self.has_proper_type_for_equality_operator_call_argument(r) {
             self.complete_synthetic_equality_call(id, &mode);
         }
+        let (er, lr, rr) = (self.xref(id), self.xref(l), self.xref(r));
+        let full = mode.force_full_completion();
+        self.with_dfa(|d, h| d.exit_equality_operator_call(h, er, op, lr, rr, full));
         id
     }
 
@@ -834,6 +876,8 @@ impl BodyResolver {
             TypeOperator::SafeAs => self.ctx.with_nullability(conversion, true),
         };
         self.set_ty(id, t);
+        let (tr, ar) = (self.xref(id), self.xref(a));
+        self.with_dfa(|d, h| d.exit_type_operator_call(h, tr, op, ar, conversion));
         id
     }
 
@@ -870,6 +914,7 @@ impl BodyResolver {
         if self.has_resolved_type(id) {
             return id;
         }
+        self.dfa.enter_check_not_null_call();
         self.transform_annotations_of(id);
         let ExprKind::CheckNotNull { argument } = self.kind(id).clone() else { unreachable!() };
         let a = self.transform_expr(argument, ResolutionMode::CONTEXT_DEPENDENT);
@@ -877,15 +922,24 @@ impl BodyResolver {
             *argument = a;
         }
         self.complete_synthetic_check_not_null_call(id, &mode);
+        let (cr, ar) = (self.xref(id), self.xref(a));
+        let full = mode.force_full_completion();
+        self.with_dfa(|d, h| d.exit_check_not_null_call(h, cr, ar, full));
         id
     }
 
     /// `transformBooleanOperatorExpression`.
     pub fn transform_boolean_operator_expression(&mut self, id: ExprId, _mode: ResolutionMode) -> ExprId {
         let boolean = self.builtin_types().boolean;
-        let ExprKind::BooleanOperator { left, right, .. } = self.kind(id).clone() else { unreachable!() };
+        let ExprKind::BooleanOperator { left, right, is_and } = self.kind(id).clone() else { unreachable!() };
+        let br = self.xref(id);
+        self.with_dfa(|d, h| d.enter_boolean_operator_expression(h, br, is_and));
         let l = self.transform_expr(left, ResolutionMode::with_expected_type(boolean));
+        let (lr, lv) = (self.xref(l), self.boolean_literal_value(l));
+        self.with_dfa(|d, h| d.exit_left_boolean_operator_expression_argument(h, br, is_and, lr, lv));
         let r = self.transform_expr(right, ResolutionMode::with_expected_type(boolean));
+        let (rr, rv) = (self.xref(r), self.boolean_literal_value(r));
+        self.with_dfa(|d, h| d.exit_boolean_operator_expression(h, br, is_and, lr, rr, lv, rv));
         if let ExprKind::BooleanOperator { left, right, .. } = &mut self.e_mut(id).kind {
             *left = l;
             *right = r;
@@ -893,6 +947,14 @@ impl BodyResolver {
         self.transform_annotations_of(id);
         self.set_ty(id, boolean);
         id
+    }
+
+    /// `booleanLiteralValue` of an operand.
+    pub fn boolean_literal_value(&self, e: ExprId) -> Option<bool> {
+        match self.kind(e) {
+            ExprKind::Literal { value: LiteralValue::Bool(b), .. } => Some(*b),
+            _ => None,
+        }
     }
 
     /// `transformVariableAssignment`.
@@ -908,6 +970,9 @@ impl BodyResolver {
             *lvalue = l;
             *rvalue = r;
         }
+        let property = self.variable_symbol_of(self.unwrap_expression(l)).map(crate::dfa::host::DfaSymbol::Callable);
+        let (ar, lr, rr) = (self.xref(id), self.xref(l), self.xref(r));
+        self.with_dfa(|d, h| d.exit_variable_assignment(h, ar, lr, rr, property));
         id
     }
 
@@ -956,13 +1021,16 @@ impl BodyResolver {
             }
             self.set_explicit_receiver(id, Some(lhs));
         }
-        if mode.is_context_dependent() {
+        let result = if mode.is_context_dependent() {
             let snapshot = self.context.tower_data_context().create_snapshot(true);
             self.context.callable_reference_contexts.insert(id, snapshot);
             id
         } else {
             self.resolve_callable_reference_with_synthetic_outer_call(id, mode.expected_type())
-        }
+        };
+        let cr = self.xref(result);
+        self.with_dfa(|d, h| d.exit_callable_reference(h, cr));
+        result
     }
 
     /// `transformGetClassCall`.
@@ -1015,6 +1083,8 @@ impl BodyResolver {
         };
         let t = TypeId::class(standard_class_ids().kclass, smallvec::smallvec![type_of_expression], false);
         self.set_ty(id, t);
+        let gr = self.xref(id);
+        self.with_dfa(|d, h| d.exit_get_class_call(h, gr));
         id
     }
 
@@ -1100,6 +1170,8 @@ impl BodyResolver {
         if !self.has_resolved_type(id) {
             self.set_ty(id, crate::member_scopes::default_type(class));
         }
+        let (er, dk) = (self.xref(id), self.dkey(decl));
+        self.with_dfa(|d, h| d.exit_anonymous_object_expression(h, er, dk));
         id
     }
 
@@ -1107,7 +1179,7 @@ impl BodyResolver {
     pub fn transform_safe_call_expression(&mut self, id: ExprId, mode: ResolutionMode) -> ExprId {
         let old = self.containing_safe_call_expression.replace(id);
         self.transform_annotations_of(id);
-        let ExprKind::SafeCall { receiver, subject, selector, .. } = self.kind(id).clone() else { unreachable!() };
+        let ExprKind::SafeCall { receiver, subject, selector, kind } = self.kind(id).clone() else { unreachable!() };
         let r = self.transform_expr(receiver, ResolutionMode::RECEIVER_RESOLUTION);
         self.approximate_integer_literal_and_operator(r, None);
         if let ExprKind::SafeCall { receiver, .. } = &mut self.e_mut(id).kind {
@@ -1117,6 +1189,8 @@ impl BodyResolver {
         if let ExprKind::CheckedSafeCallSubject { original_receiver } = &mut self.e_mut(subject).kind {
             *original_receiver = r;
         }
+        let (sr, rr) = (self.xref(id), self.xref(r));
+        self.with_dfa(|d, h| d.enter_safe_call_after_null_check(h, sr, rr, kind));
         let receiver_type = self.resolved_type(r);
         let subject_type = self.ctx.make_definitely_not_null_or_not_null(receiver_type, false);
         self.set_ty(subject, subject_type);
@@ -1135,6 +1209,7 @@ impl BodyResolver {
             None => self.builtin_types().unit,
         };
         self.set_ty(id, t);
+        self.with_dfa(|d, h| d.exit_safe_call(h, sr, kind));
         self.containing_safe_call_expression = old;
         id
     }

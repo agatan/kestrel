@@ -540,9 +540,88 @@ impl BodyResolver {
         e
     }
 
-    /// `components.transformExpressionUsingSmartcastInfo` (data flow analysis).
+    /// `transformExpressionUsingSmartcastInfo` of the expressions transformer (CFG nodes of the
+    /// access) + `components.transformExpressionUsingSmartcastInfo` (ResolveUtils.kt).
     pub fn transform_expression_using_smartcast_info(&mut self, id: ExprId) -> ExprId {
-        id
+        let unwrapped = match self.kind(id) {
+            ExprKind::DesugaredAssignmentValueReference { expression } => *expression,
+            _ => id,
+        };
+        match self.kind(unwrapped) {
+            ExprKind::Call { .. } => {}
+            ExprKind::QualifiedAccess { .. } => {
+                let r = self.xref(unwrapped);
+                self.with_dfa(|d, h| d.exit_qualified_access_expression(h, r));
+            }
+            ExprKind::ResolvedQualifier(_) => {
+                let r = self.xref(unwrapped);
+                self.with_dfa(|d, h| d.exit_resolved_qualifier_node(h, r));
+            }
+            ExprKind::WhenSubject { .. } => {}
+            _ => return id,
+        }
+        let r = self.xref(id);
+        let Some(st) = self.dfa.get_type_using_smartcast_info(&*self, r) else { return id };
+        let Some(original_with_aliases) = self.ty(id) else { return id };
+        let original = self.fully_expanded_type(original_with_aliases);
+        if st.upper_types_stability == ktrs_sema::hir::SmartcastStability::PropertyWithGetter {
+            if let Some(c) = self.resolved_callable(id) {
+                if c.kind() == CallableKind::Property && !c.data().type_parameters.is_empty() {
+                    return id;
+                }
+            }
+        }
+        let is_stub = matches!(original.kind(), ktrs_sema::types::TypeKind::Stub { .. });
+        let mut all_upper = st.upper_types.clone();
+        if !is_stub {
+            all_upper.push(original);
+        }
+        let is_dynamic = |t: TypeId| matches!(t.kind(), ktrs_sema::types::TypeKind::Dynamic { .. });
+        let intersected = if all_upper.iter().any(|t| !is_dynamic(*t)) { Some(self.ctx.intersect_types(&all_upper)) } else { None };
+        let intersected = intersected.filter(|t| !(*t == original && !is_dynamic(*t)));
+        if st.lower_types.is_empty() && intersected.is_none() {
+            return id;
+        }
+        let is_kind_of_nothing = |t: TypeId| tu::is_nothing(t.lower_bound_if_flexible()) || tu::is_nullable_nothing(t.lower_bound_if_flexible());
+        let non_nothing: Vec<TypeId> = all_upper.iter().copied().filter(|t| !is_kind_of_nothing(*t)).collect();
+        let without_nullable_nothing = (intersected.is_some_and(is_kind_of_nothing) && !tu::is_nullable_nothing(original) && !tu::is_nothing(original) && !is_stub && !non_nothing.is_empty())
+            .then(|| self.ctx.intersect_types(&non_nothing));
+        let stable = st.upper_types_stability == ktrs_sema::hir::SmartcastStability::StableValue;
+        let ty = match intersected {
+            Some(t) if stable => t,
+            _ => original_with_aliases,
+        };
+        let lower_types = if st.lower_types_stability == ktrs_sema::hir::SmartcastStability::StableValue {
+            st.lower_types
+                .iter()
+                .map(|l| match l {
+                    crate::dfa::statements::DfaType::Cone(t) => ktrs_sema::hir::SmartcastLowerType::Cone(*t),
+                    crate::dfa::statements::DfaType::BooleanLiteral(b) => ktrs_sema::hir::SmartcastLowerType::BooleanLiteral(*b),
+                    crate::dfa::statements::DfaType::Symbol(s) => ktrs_sema::hir::SmartcastLowerType::Symbol(match s {
+                        crate::dfa::host::DfaSymbol::Class(c) => ResolvedSymbol::Class(*c),
+                        crate::dfa::host::DfaSymbol::Callable(c) | crate::dfa::host::DfaSymbol::ExtensionReceiver(c) => ResolvedSymbol::Callable(*c),
+                    }),
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let source = self.e(id).source;
+        let sc = self.alloc(
+            source,
+            ExprKind::SmartCast {
+                original: id,
+                smartcast_type: intersected.unwrap_or(original),
+                smartcast_type_without_nullable_nothing: without_nullable_nothing,
+                upper_types: st.upper_types.clone(),
+                lower_types,
+                stability: st.upper_types_stability,
+            },
+            Some(ty),
+        );
+        let scr = self.xref(sc);
+        self.with_dfa(|d, h| d.exit_smart_cast_expression(h, scr));
+        sc
     }
 
     // ------------------------------------------------------------------ synthetic calls

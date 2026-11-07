@@ -21,8 +21,15 @@ impl BodyResolver {
     /// `transformWhileLoop`.
     pub fn transform_while_loop(&mut self, id: ExprId, _mode: ResolutionMode) -> ExprId {
         let ExprKind::While { condition, block, .. } = self.kind(id).clone() else { unreachable!() };
+        let lp = crate::dfa::cfg::LoopRef { expr: self.xref(id), is_do_while: false };
+        let key = crate::dfa::host::LoopKey { body: self.body_id.expect("loop in a body"), expr: id };
+        let cr0 = self.xref(condition);
+        self.with_dfa(|d, h| d.enter_while_loop(h, lp, key, cr0));
         let c = self.transform_expr(condition, self.boolean_mode());
+        let (cr, cv) = (self.xref(c), self.boolean_literal_value(c));
+        self.with_dfa(|d, h| d.exit_while_loop_condition(h, lp, cr, cv));
         let b = self.transform_expr(block, ResolutionMode::ContextIndependent);
+        self.with_dfa(|d, h| d.exit_while_loop(h, lp));
         if let ExprKind::While { condition, block, .. } = &mut self.e_mut(id).kind {
             *condition = c;
             *block = b;
@@ -34,9 +41,16 @@ impl BodyResolver {
     /// `transformDoWhileLoop`: the block and the condition share a scope.
     pub fn transform_do_while_loop(&mut self, id: ExprId, _mode: ResolutionMode) -> ExprId {
         let ExprKind::DoWhile { condition, block, .. } = self.kind(id).clone() else { unreachable!() };
+        let lp = crate::dfa::cfg::LoopRef { expr: self.xref(id), is_do_while: true };
+        let key = crate::dfa::host::LoopKey { body: self.body_id.expect("loop in a body"), expr: id };
         self.for_block(|this| {
+            let cr0 = this.xref(condition);
+            this.with_dfa(|d, h| d.enter_do_while_loop(h, lp, key, cr0));
             this.transform_block_in_current_scope(block, ResolutionMode::ContextIndependent);
+            this.with_dfa(|d, h| d.enter_do_while_loop_condition(h, lp));
             let c = this.transform_expr(condition, this.boolean_mode());
+            let (cr, cv) = (this.xref(c), this.boolean_literal_value(c));
+            this.with_dfa(|d, h| d.exit_do_while_loop(h, lp, cr, cv));
             if let ExprKind::DoWhile { condition, .. } = &mut this.e_mut(id).kind {
                 *condition = c;
             }
@@ -52,6 +66,8 @@ impl BodyResolver {
         }
         self.transform_annotations_of(id);
         let ExprKind::When { subject_variable, branches, used_as_expression, .. } = self.kind(id).clone() else { unreachable!() };
+        let wr = self.xref(id);
+        self.with_dfa(|d, h| d.enter_when_expression(h, wr));
         let run = |this: &mut Self| {
             if let Some(v) = subject_variable {
                 this.transform_local_declaration(v, ResolutionMode::ContextIndependent);
@@ -61,7 +77,7 @@ impl BodyResolver {
                 let t = this.builtin_types().unit;
                 this.set_ty(id, t);
             } else if this.is_one_branch(&branches) && mode.force_full_completion() && !matches!(mode, ResolutionMode::WithExpected(_)) {
-                let out = this.transform_when_branches(&branches, ResolutionMode::ContextIndependent);
+                let out = this.transform_when_branches(id, &branches, ResolutionMode::ContextIndependent);
                 let t = this.resolved_type(out[0].result);
                 this.set_branches(id, out);
                 this.set_ty(id, t);
@@ -75,7 +91,7 @@ impl BodyResolver {
                     }
                     _ => ResolutionMode::CONTEXT_DEPENDENT,
                 };
-                let out = this.transform_when_branches(&branches, branch_mode);
+                let out = this.transform_when_branches(id, &branches, branch_mode);
                 this.set_branches(id, out);
                 completion_needed = true;
             }
@@ -88,6 +104,8 @@ impl BodyResolver {
                 let completion_mode = if is_properly_exhaustive { mode.clone() } else { ResolutionMode::ContextIndependent };
                 this.complete_synthetic_when_call(id, &completion_mode);
             }
+            let full = mode.force_full_completion();
+            this.with_dfa(|d, h| d.exit_when_expression(h, wr, is_properly_exhaustive, full));
             // `replaceReturnTypeIfNotExhaustive`
             if !is_properly_exhaustive && !used_as_expression {
                 let t = this.builtin_types().unit;
@@ -122,11 +140,18 @@ impl BodyResolver {
     }
 
     /// `transformWhenBranch` for each branch.
-    fn transform_when_branches(&mut self, branches: &[WhenBranch], mode: ResolutionMode) -> Vec<WhenBranch> {
+    fn transform_when_branches(&mut self, when: ExprId, branches: &[WhenBranch], mode: ResolutionMode) -> Vec<WhenBranch> {
         let mut out = Vec::with_capacity(branches.len());
-        for b in branches {
+        let wr = self.xref(when);
+        for (i, b) in branches.iter().enumerate() {
+            let br = crate::dfa::cfg::BranchRef { when_expr: wr, index: i as u32 };
+            let is_else = matches!(self.kind(b.condition), ExprKind::ElseIfTrue);
+            self.with_dfa(|d, h| d.enter_when_branch_condition(h, br, is_else));
             let condition = self.transform_expr(b.condition, self.boolean_mode());
+            let cr = self.xref(condition);
+            self.with_dfa(|d, h| d.exit_when_branch_condition(h, br, cr));
             let result = self.transform_expr(b.result, mode.clone());
+            self.with_dfa(|d, h| d.exit_when_branch_result(h, br));
             out.push(WhenBranch { condition, result, ..b.clone() });
         }
         out
@@ -140,6 +165,8 @@ impl BodyResolver {
             _ => ktrs_sema::types::TypeId::error(ktrs_sema::types::ErrorKind::Other("no when subject".into())),
         };
         self.set_ty(id, t);
+        let sr = self.xref(id);
+        self.with_dfa(|d, h| d.exit_when_subject_expression(h, sr));
         self.transform_expression_using_smartcast_info(id)
     }
 
@@ -150,10 +177,17 @@ impl BodyResolver {
         }
         self.transform_annotations_of(id);
         let ExprKind::Try { block, catches, finally } = self.kind(id).clone() else { unreachable!() };
+        let tr = self.xref(id);
+        let (n, has_finally) = (catches.len() as u32, finally.is_some());
+        self.with_dfa(|d, h| d.enter_try_expression(h, tr, n, has_finally));
         let b = self.transform_expr(block, ResolutionMode::CONTEXT_DEPENDENT);
+        self.with_dfa(|d, h| d.exit_try_main_block(h));
         let mut out = Vec::with_capacity(catches.len());
-        for c in catches {
+        for (i, c) in catches.into_iter().enumerate() {
+            let cr = crate::dfa::cfg::CatchRef { try_expr: tr, index: i as u32 };
+            self.with_dfa(|d, h| d.enter_catch_clause(h, cr));
             out.push(self.transform_catch(c));
+            self.with_dfa(|d, h| d.exit_catch_clause(h, cr));
         }
         if let ExprKind::Try { block, catches, .. } = &mut self.e_mut(id).kind {
             *block = b;
@@ -161,11 +195,15 @@ impl BodyResolver {
         }
         self.complete_synthetic_try_call(id, &mode);
         if let Some(f) = finally {
+            self.with_dfa(|d, h| d.enter_finally_block(h));
             let f2 = self.transform_expr(f, ResolutionMode::ContextIndependent);
+            self.with_dfa(|d, h| d.exit_finally_block(h));
             if let ExprKind::Try { finally, .. } = &mut self.e_mut(id).kind {
                 *finally = Some(f2);
             }
         }
+        let full = mode.force_full_completion();
+        self.with_dfa(|d, h| d.exit_try_expression(h, full));
         id
     }
 
@@ -180,6 +218,20 @@ impl BodyResolver {
 
     /// `transformJump` for `break`/`continue`: type `Nothing`.
     pub fn transform_loop_jump(&mut self, id: ExprId, _mode: ResolutionMode) -> ExprId {
+        let target = match self.kind(id) {
+            ExprKind::Break { target: ktrs_sema::hir::LoopTarget::Loop(l) } => {
+                Some(crate::dfa::cfg::JumpTarget::Break(crate::dfa::cfg::LoopRef { expr: self.xref(*l), is_do_while: matches!(self.kind(*l), ExprKind::DoWhile { .. }) }))
+            }
+            ExprKind::Continue { target: ktrs_sema::hir::LoopTarget::Loop(l) } => {
+                Some(crate::dfa::cfg::JumpTarget::Continue(crate::dfa::cfg::LoopRef { expr: self.xref(*l), is_do_while: matches!(self.kind(*l), ExprKind::DoWhile { .. }) }))
+            }
+            _ => None,
+        };
+        let jr = self.xref(id);
+        if let Some(t) = target {
+            self.dfa.enter_jump(t);
+            self.with_dfa(|d, h| d.exit_jump(h, jr, t));
+        }
         self.transform_annotations_of(id);
         let t = self.builtin_types().nothing;
         self.set_ty(id, t);
@@ -207,10 +259,22 @@ impl BodyResolver {
             },
             ReturnTarget::Error(_) => ResolutionMode::ContextIndependent,
         };
+        let jump = match target {
+            ReturnTarget::Function(r) => Some(crate::dfa::cfg::JumpTarget::Return { function: self.decl_ref_key(r), is_anonymous: false }),
+            ReturnTarget::AnonymousFunction(r) => Some(crate::dfa::cfg::JumpTarget::Return { function: self.decl_ref_key(r), is_anonymous: true }),
+            ReturnTarget::Error(_) => None,
+        };
+        if let Some(t) = jump {
+            self.dfa.enter_jump(t);
+        }
         self.transform_annotations_of(id);
         let r = self.transform_expr(result, mode);
         if let ExprKind::Return { result, .. } = &mut self.e_mut(id).kind {
             *result = r;
+        }
+        if let Some(t) = jump {
+            let jr = self.xref(id);
+            self.with_dfa(|d, h| d.exit_jump(h, jr, t));
         }
         let t = self.builtin_types().nothing;
         self.set_ty(id, t);
@@ -240,6 +304,8 @@ impl BodyResolver {
         if let ExprKind::Throw { exception } = &mut self.e_mut(id).kind {
             *exception = e;
         }
+        let tr = self.xref(id);
+        self.with_dfa(|d, h| d.exit_throw_exception_node(h, tr));
         let t = self.builtin_types().nothing;
         self.set_ty(id, t);
         id
@@ -256,8 +322,13 @@ impl BodyResolver {
             other => other.clone(),
         };
         let ExprKind::Elvis { lhs, rhs } = self.kind(id).clone() else { unreachable!() };
+        let er = self.xref(id);
+        let lr0 = self.xref(lhs);
+        self.dfa.enter_elvis(er, lr0);
         let lhs_mode = self.compute_resolution_mode_for_elvis_lhs(&mode);
         let l = self.transform_expr(lhs, lhs_mode);
+        let lr = self.xref(l);
+        self.with_dfa(|d, h| d.exit_elvis_lhs(h, er, lr));
         let last_statement = matches!(&mode, ResolutionMode::WithExpected(w) if w.last_statement_in_block);
         let r = self.transform_expr(rhs, ResolutionMode::with_expected_type_nullable_for(mode.expected_type(), last_statement));
         if let ExprKind::Elvis { lhs, rhs } = &mut self.e_mut(id).kind {
@@ -265,7 +336,9 @@ impl BodyResolver {
             *rhs = r;
         }
         self.complete_synthetic_elvis_call(id, &mode);
+        let mut is_lhs_not_null = false;
         if self.ty(r).is_some_and(|t| ktrs_sema::typesystem::type_utils::is_nothing(t)) {
+            is_lhs_not_null = true;
             let lhs_type = self.resolved_type(l);
             let t = ktrs_sema::typesystem::type_utils::convert_to_non_raw_version(self.ctx.make_definitely_not_null_or_not_null(lhs_type, false));
             self.set_ty(id, t);
@@ -278,6 +351,9 @@ impl BodyResolver {
                 self.set_ty(id, t);
             }
         }
+        let rr = self.xref(r);
+        let full = mode.force_full_completion();
+        self.with_dfa(|d, h| d.exit_elvis(h, er, lr, rr, is_lhs_not_null, full));
         id
     }
 

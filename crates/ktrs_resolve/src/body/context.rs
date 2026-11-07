@@ -559,7 +559,7 @@ impl BodyResolver {
 
     /// `FirRegularClass.companionObjectSymbol`.
     pub fn companion_object_symbol(&self, class: ClassSymbol) -> Option<ClassSymbol> {
-        let name = class.data().companion?;
+        let name = class.data().companion_name()?;
         crate::scopes::nested_classifier(self.r, self.session, class, name)
     }
 
