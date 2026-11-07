@@ -45,6 +45,23 @@ pub enum Error {
 
     #[error("malformed Kotlin metadata: {0}")]
     MalformedMetadata(String),
+
+    /// Any of the above, attributed to a file (`root!/path`).
+    #[error("{file}: {source}")]
+    InFile {
+        file: String,
+        #[source]
+        source: Box<Error>,
+    },
+}
+
+impl Error {
+    pub fn in_file(self, file: impl Into<String>) -> Error {
+        Error::InFile {
+            file: file.into(),
+            source: Box::new(self),
+        }
+    }
 }
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
