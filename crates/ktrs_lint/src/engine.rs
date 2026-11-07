@@ -156,11 +156,37 @@ impl Engine {
         let mut issues: Vec<Issue> = files
             .par_iter()
             .flat_map_iter(|(path, text)| {
-                let tree = if path.ends_with(".kts") { ktrs_syntax::parse_script(text) } else { ktrs_syntax::parse_file(text) };
+                let text = normalize_line_separators(text);
+                let tree = if path.ends_with(".kts") { ktrs_syntax::parse_script(&text) } else { ktrs_syntax::parse_file(&text) };
                 self.lint(path, &tree)
             })
             .collect();
         issues.sort_by(|a, b| (&a.path, a.finding.start, a.finding.rule).cmp(&(&b.path, b.finding.start, b.finding.rule)));
         issues
+    }
+}
+
+/// detekt analyzes the PSI text of a file, which IntelliJ loads with line separators converted to
+/// `\n` (`KtFileModifier` converts back with the detected separator when writing fixes). Rules
+/// therefore never see `\r\n`/`\r`; positions are those of the normalized text, which has the
+/// same lines and columns.
+pub fn normalize_line_separators(text: &str) -> std::borrow::Cow<'_, str> {
+    if !text.contains('\r') {
+        return std::borrow::Cow::Borrowed(text);
+    }
+    std::borrow::Cow::Owned(text.replace("\r\n", "\n").replace('\r', "\n"))
+}
+
+#[cfg(test)]
+mod line_separator_tests {
+    use super::*;
+
+    #[test]
+    fn crlf_is_normalized_before_linting() {
+        let config = Config::from_yaml_str("ktlint:\n  EnumWrapping:\n    active: true\n").unwrap();
+        let providers: Vec<_> = crate::rules::all().into_iter().filter(|p| p.meta.id == "EnumWrapping").collect();
+        let engine = Engine::new(&providers, &config, Path::new("")).unwrap();
+        let code = "enum class E(val v: Int) {\r\n    A(1),\r\n    B(2),\r\n    ;\r\n\r\n    companion object\r\n}\r\n";
+        assert!(engine.lint_files(&[("E.kt".to_owned(), code.to_owned())]).is_empty());
     }
 }
