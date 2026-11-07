@@ -41,6 +41,17 @@ pub fn library_providers(cache: &RootCache, classpath: &[PathBuf], language: &La
     LibraryProviders { library: Some(lib.library), builtins: Some(lib.builtins), java_sources: None }
 }
 
+/// The JDK runtime image (`$JAVA_HOME/lib/modules`, or the default JDK of `/usr/libexec/java_home`):
+/// the platform classes kotlinc puts on every JVM classpath (`-jdk-home`).
+pub fn jdk_image() -> Option<PathBuf> {
+    let home = std::env::var_os("JAVA_HOME").map(PathBuf::from).or_else(|| {
+        let out = std::process::Command::new("/usr/libexec/java_home").output().ok()?;
+        out.status.success().then(|| PathBuf::from(String::from_utf8_lossy(&out.stdout).trim()))
+    })?;
+    let modules = home.join("lib/modules");
+    modules.exists().then_some(modules)
+}
+
 /// A jar of the local Gradle cache (`group/artifact/version/<hash>/artifact-version.jar`).
 pub fn gradle_cache_jar(group: &str, artifact: &str, version: &str) -> Option<PathBuf> {
     let home = std::env::var_os("HOME")?;
