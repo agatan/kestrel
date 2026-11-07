@@ -62,7 +62,7 @@ pub fn report_at_name(ctx: &mut FileContext<'_>, decl: NodeId, message: String) 
 }
 
 /// `KtProperty.isLocal()`: neither top level nor a member of a class or script.
-fn is_local_property(t: &SyntaxTree, property: NodeId) -> bool {
+pub fn is_local_property(t: &SyntaxTree, property: NodeId) -> bool {
     !matches!(t.parent(property).map(|p| t.kind(p)), Some(KT_FILE | CLASS_BODY)) && !is_script_level(t, property)
 }
 

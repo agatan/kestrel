@@ -88,3 +88,18 @@ pub fn trim_indent(s: &str) -> String {
 fn trim_indent_matches_kotlin() {
     assert_eq!(trim_indent("\n    fun f() {\n        x\n\n    }\n"), "fun f() {\n    x\n\n}");
 }
+
+/// One ported detekt test case asserting the number of findings:
+/// `count_case!(test_name, "rule: config", r#"kotlin code"#, expected_count);`
+/// The code is passed through `trim_indent` (detekt snippets use `.trimIndent()`).
+#[macro_export]
+macro_rules! count_case {
+    ($name:ident, $cfg:expr, $code:expr, $n:expr) => {
+        #[test]
+        fn $name() {
+            let code = $crate::rules::detekt::test_util::trim_indent($code);
+            let issues = $crate::rules::detekt::test_util::lint_with(super::provider(), $cfg, &code);
+            assert_eq!(issues.len(), $n, "{:#?}", $crate::rules::detekt::test_util::messages(&issues));
+        }
+    };
+}

@@ -168,7 +168,8 @@ pub struct Tag<'d, 'a> {
 
 enum Child {
     Token(usize),
-    Tag(TagRange),
+    /// A nested tag (its tokens are skipped).
+    Tag,
 }
 
 impl<'a> KDoc<'a> {
@@ -221,7 +222,7 @@ impl<'a> KDoc<'a> {
         let mut tags = tags.iter().peekable();
         while i < last {
             if let Some(tag) = tags.next_if(|t| t.first == i) {
-                out.push(Child::Tag(*tag));
+                out.push(Child::Tag);
                 i = tag.last;
             } else {
                 out.push(Child::Token(i));
@@ -257,7 +258,7 @@ impl<'a> KDoc<'a> {
 
         for child in children {
             let i = match child {
-                Child::Tag(_) => break,
+                Child::Tag => break,
                 Child::Token(i) => i,
             };
             let kind = self.kind(i);
@@ -315,6 +316,7 @@ impl<'d, 'a> Section<'d, 'a> {
     }
 
     /// `KDocSection.getName()`: the name of the tag starting the section.
+    #[cfg(test)]
     pub fn name(&self) -> Option<&'a str> {
         self.first_tag().and_then(|t| t.name())
     }
