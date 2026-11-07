@@ -1012,6 +1012,7 @@ impl BodyResolver {
                 let key = crate::dfa::host::DeclKey { body: self.body_id, decl: d };
                 let er = self.xref(id);
                 self.with_dfa(|dfa, h| dfa.enter_anonymous_function_expression(h, er, key));
+                self.pending_lambdas.insert((self.body_id, d));
                 let snapshot = self.context.tower_data_context().create_snapshot(true);
                 self.context.anonymous_function_contexts.insert(key, snapshot);
                 id
@@ -1137,6 +1138,7 @@ impl BodyResolver {
         let label = f.label.map(|l| l.name);
         let key = crate::dfa::host::DeclKey { body: self.body_id, decl: d };
         self.analyzed_lambdas.insert((self.body_id, d));
+        self.pending_lambdas.remove(&(self.body_id, d));
         let _ = expr;
         let mut returns = Vec::new();
         self.with_tower_data_cleanup(|this| {

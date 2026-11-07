@@ -588,7 +588,7 @@ impl BodyResolver {
     pub fn analyze_remaining_lambda_arguments(&mut self, call: ExprId) {
         // Analyzing a lambda may expose further lambdas (in calls of its body that are never
         // completed): repeat until every lambda of the tree is analyzed.
-        while self.analyze_remaining_lambda_arguments_once(call) {}
+        while !self.pending_lambdas.is_empty() && self.analyze_remaining_lambda_arguments_once(call) {}
     }
 
     fn analyze_remaining_lambda_arguments_once(&mut self, call: ExprId) -> bool {
