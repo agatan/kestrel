@@ -88,7 +88,8 @@ fn psi_testdata() {
             }
         }
         total += 1;
-        let src = std::fs::read_to_string(f).unwrap();
+        // `ParsingTestCase.loadFile` trims the source text.
+        let src = std::fs::read_to_string(f).unwrap().trim().to_owned();
         let name = f.file_name().unwrap().to_string_lossy().to_string();
         let tree = std::panic::catch_unwind(|| {
             if name.ends_with(".kts") {

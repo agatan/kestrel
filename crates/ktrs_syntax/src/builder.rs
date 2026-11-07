@@ -178,12 +178,24 @@ pub struct Builder<'t> {
     join_complex: Vec<bool>,
     /// Offsets beyond which the truncated builder reports EOF (stack; innermost last).
     eof_limits: Vec<u32>,
+    /// Effective lexeme count: the end of the current lazy-reparse region (see `enter_lazy`).
+    end: usize,
+    /// Token kinds as produced by the lexer (before any soft keyword remapping).
+    orig_kinds: Vec<SyntaxKind>,
+    lazy_frames: Vec<LazyFrame>,
+}
+
+struct LazyFrame {
+    end: usize,
+    eof_limits: Vec<u32>,
 }
 
 const COMPLEX_TOKENS: TokenSet = TokenSet::new(&[SAFE_ACCESS, ERROR_SAFE_ACCESS, ELVIS, EXCLEXCL]);
 
 impl<'t> Builder<'t> {
     pub fn new(text: &'t str, tokens: Tokens) -> Self {
+        let end = tokens.kinds.len();
+        let orig_kinds = tokens.kinds.clone();
         let mut b = Builder {
             text,
             kinds: tokens.kinds,
@@ -195,6 +207,9 @@ impl<'t> Builder<'t> {
             newlines_enabled: vec![true],
             join_complex: vec![true],
             eof_limits: Vec::new(),
+            end,
+            orig_kinds,
+            lazy_frames: Vec::new(),
         };
         b.skip_ws();
         b
@@ -202,14 +217,14 @@ impl<'t> Builder<'t> {
 
     #[inline]
     fn skip_ws(&mut self) {
-        while self.cur < self.kinds.len() && self.kinds[self.cur].is_trivia() {
+        while self.cur < self.end && self.kinds[self.cur].is_trivia() {
             self.cur += 1;
         }
     }
 
     #[inline]
     fn raw_kind(&self, idx: isize) -> SyntaxKind {
-        if idx < 0 || idx as usize >= self.kinds.len() {
+        if idx < 0 || idx as usize >= self.end {
             EOF
         } else {
             self.kinds[idx as usize]
@@ -218,19 +233,9 @@ impl<'t> Builder<'t> {
 
     // ---------------------------------------------------------------- PsiBuilder API
 
-    /// Raw token type at current lexeme (no joining), or EOF.
-    #[inline]
-    fn raw_token_type(&self) -> SyntaxKind {
-        if self.raw_eof() {
-            EOF
-        } else {
-            self.kinds[self.cur]
-        }
-    }
-
     #[inline]
     fn raw_eof(&self) -> bool {
-        self.cur >= self.kinds.len()
+        self.cur >= self.end
     }
 
     #[inline]
@@ -294,7 +299,7 @@ impl<'t> Builder<'t> {
     }
 
     fn raw_advance(&mut self) {
-        if self.cur < self.kinds.len() {
+        if self.cur < self.end {
             self.cur += 1;
         }
         self.skip_ws();
@@ -308,7 +313,8 @@ impl<'t> Builder<'t> {
             self.raw_advance();
             return;
         }
-        let tt = self.tt();
+        // `SemanticWhitespaceAwarePsiBuilderImpl.getTokenType()`: not affected by truncation.
+        let tt = self.joined(self.kinds[self.cur], self.cur as isize + 1);
         if COMPLEX_TOKENS.contains(tt) {
             let m = self.mark();
             self.raw_advance();
@@ -363,12 +369,12 @@ impl<'t> Builder<'t> {
         let mut idx = self.cur;
         while steps > 0 {
             idx += 1;
-            while idx < self.kinds.len() && self.kinds[idx].is_trivia() {
+            while idx < self.end && self.kinds[idx].is_trivia() {
                 idx += 1;
             }
             steps -= 1;
         }
-        if idx < self.kinds.len() {
+        if idx < self.end {
             self.kinds[idx]
         } else {
             EOF
@@ -386,13 +392,13 @@ impl<'t> Builder<'t> {
         if idx < 0 {
             return 0;
         }
-        let idx = (idx as usize).min(self.kinds.len());
+        let idx = (idx as usize).min(self.end);
         self.starts[idx]
     }
 
     #[inline]
     pub fn current_offset(&self) -> u32 {
-        self.starts[self.cur.min(self.kinds.len())]
+        self.starts[self.cur.min(self.end)]
     }
 
     /// Number of raw lexemes consumed so far (used as "current offset" in raw_lookup loops).
@@ -402,7 +408,7 @@ impl<'t> Builder<'t> {
     }
 
     pub fn remap_current_token(&mut self, kind: SyntaxKind) {
-        if self.cur < self.kinds.len() {
+        if self.cur < self.end {
             self.kinds[self.cur] = kind;
         }
     }
@@ -417,7 +423,8 @@ impl<'t> Builder<'t> {
         if !*self.newlines_enabled.last().unwrap() {
             return false;
         }
-        if self.eof() {
+        // The truncated builder delegates this call, so its EOF position is not taken into account.
+        if self.raw_eof() {
             return true;
         }
         let mut i = self.cur;
@@ -461,6 +468,45 @@ impl<'t> Builder<'t> {
         self.join_complex.pop();
     }
 
+    /// Emulates IntelliJ's lazy reparse of a collapsed `BLOCK`/`LAMBDA_EXPRESSION`: the region
+    /// starting at the current token and ending before raw lexeme `end` is parsed as if it were a
+    /// separate file (fresh lexer token kinds, no truncation, joining enabled, EOF at `end`).
+    pub fn enter_lazy(&mut self, end: usize) {
+        debug_assert!(end <= self.end && self.cur <= end);
+        self.kinds[self.cur..end].copy_from_slice(&self.orig_kinds[self.cur..end]);
+        let eof_limits = std::mem::take(&mut self.eof_limits);
+        self.lazy_frames.push(LazyFrame { end: self.end, eof_limits });
+        self.end = end;
+        self.join_complex.push(true);
+        self.newlines_enabled.push(true);
+    }
+
+    /// Leaves the region entered by `enter_lazy`. Tokens the reparse left unconsumed are
+    /// included in the region's root node (the last `done` marker), like `PsiBuilderImpl` does.
+    pub fn exit_lazy(&mut self) {
+        if self.cur < self.end {
+            let last = self.prods.last_mut().expect("lazy region produced no nodes");
+            debug_assert_eq!(last.kind, ProdKind::Done);
+            last.lexeme = self.end as u32;
+            self.cur = self.end;
+        }
+        let frame = self.lazy_frames.pop().expect("unbalanced exit_lazy");
+        self.end = frame.end;
+        self.eof_limits = frame.eof_limits;
+        self.join_complex.pop();
+        self.newlines_enabled.pop();
+        self.skip_ws();
+    }
+
+    /// Raw lexeme index just past the last non-trivia token before the current position.
+    pub fn last_consumed_end(&self) -> usize {
+        let mut i = self.cur;
+        while i > 0 && self.kinds[i - 1].is_trivia() {
+            i -= 1;
+        }
+        i
+    }
+
     pub fn push_eof_limit(&mut self, offset: u32) {
         self.eof_limits.push(offset);
     }
@@ -491,7 +537,19 @@ impl<'t> Builder<'t> {
 
     pub fn done(&mut self, m: Marker, kind: SyntaxKind) {
         self.markers[m.0 as usize].kind = kind;
+        self.bind_empty_left_bound(m, self.cur);
         self.prods.push(Prod { kind: ProdKind::Done, id: m.0, lexeme: self.cur as u32 });
+    }
+
+    /// `processDone`: empty elements of left-bound types (`IElementType.isLeftBound()`: the error
+    /// element and Kotlin's `KtLeftBoundNodeType`s) are bound to the preceding whitespace.
+    fn bind_empty_left_bound(&mut self, m: Marker, end: usize) {
+        let md = &mut self.markers[m.0 as usize];
+        if matches!(md.kind, ERROR_ELEMENT | CONSTRUCTOR_DELEGATION_CALL | CONSTRUCTOR_DELEGATION_REFERENCE)
+            && self.kinds[(md.lexeme as usize).min(end)..end].iter().all(|k| k.is_trivia())
+        {
+            md.left = Binder::DefaultRight;
+        }
     }
 
     pub fn collapse(&mut self, m: Marker, kind: SyntaxKind) {
@@ -530,6 +588,7 @@ impl<'t> Builder<'t> {
         self.markers[m.0 as usize].kind = kind;
         let idx = self.index_of_start(before);
         let lexeme = self.markers[before.0 as usize].lexeme;
+        self.bind_empty_left_bound(m, lexeme as usize);
         self.prods.insert(idx, Prod { kind: ProdKind::Done, id: m.0, lexeme });
     }
 

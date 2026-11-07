@@ -349,23 +349,100 @@ impl SyntaxKind {
     pub const fn is_keyword(self) -> bool {
         self.is_hard_keyword() || self.is_soft_keyword()
     }
-    /// Text of a soft keyword token.
+    /// Soft keyword token with the given text (`AbstractKotlinParsing.SOFT_KEYWORD_TEXTS`).
     pub fn soft_keyword_from_text(text: &str) -> Option<SyntaxKind> {
-        // The debug name of a soft keyword is its text.
-        let b = text.as_bytes();
-        if b.is_empty() || !b[0].is_ascii_lowercase() || b.len() > 11 {
-            return None;
-        }
-        let mut k = FILE_KEYWORD as u16;
-        while k <= ACTUAL_KEYWORD as u16 {
-            // SAFETY: k is within the contiguous soft keyword range.
-            let kind: SyntaxKind = unsafe { std::mem::transmute(k) };
-            if kind.debug_name() == text {
-                return Some(kind);
-            }
-            k += 1;
-        }
-        None
+        Some(match text {
+            "file" => FILE_KEYWORD,
+            "field" => FIELD_KEYWORD,
+            "property" => PROPERTY_KEYWORD,
+            "receiver" => RECEIVER_KEYWORD,
+            "param" => PARAM_KEYWORD,
+            "setparam" => SETPARAM_KEYWORD,
+            "delegate" => DELEGATE_KEYWORD,
+            "all" => ALL_KEYWORD,
+            "import" => IMPORT_KEYWORD,
+            "where" => WHERE_KEYWORD,
+            "by" => BY_KEYWORD,
+            "get" => GET_KEYWORD,
+            "set" => SET_KEYWORD,
+            "constructor" => CONSTRUCTOR_KEYWORD,
+            "init" => INIT_KEYWORD,
+            "context" => CONTEXT_KEYWORD,
+            "catch" => CATCH_KEYWORD,
+            "dynamic" => DYNAMIC_KEYWORD,
+            "finally" => FINALLY_KEYWORD,
+            "abstract" => ABSTRACT_KEYWORD,
+            "enum" => ENUM_KEYWORD,
+            "contract" => CONTRACT_KEYWORD,
+            "open" => OPEN_KEYWORD,
+            "inner" => INNER_KEYWORD,
+            "override" => OVERRIDE_KEYWORD,
+            "private" => PRIVATE_KEYWORD,
+            "public" => PUBLIC_KEYWORD,
+            "internal" => INTERNAL_KEYWORD,
+            "protected" => PROTECTED_KEYWORD,
+            "out" => OUT_KEYWORD,
+            "vararg" => VARARG_KEYWORD,
+            "reified" => REIFIED_KEYWORD,
+            "companion" => COMPANION_KEYWORD,
+            "sealed" => SEALED_KEYWORD,
+            "error" => ERROR_KEYWORD,
+            "final" => FINAL_KEYWORD,
+            "lateinit" => LATEINIT_KEYWORD,
+            "data" => DATA_KEYWORD,
+            "value" => VALUE_KEYWORD,
+            "inline" => INLINE_KEYWORD,
+            "noinline" => NOINLINE_KEYWORD,
+            "tailrec" => TAILREC_KEYWORD,
+            "external" => EXTERNAL_KEYWORD,
+            "annotation" => ANNOTATION_KEYWORD,
+            "crossinline" => CROSSINLINE_KEYWORD,
+            "operator" => OPERATOR_KEYWORD,
+            "infix" => INFIX_KEYWORD,
+            "const" => CONST_KEYWORD,
+            "suspend" => SUSPEND_KEYWORD,
+            "expect" => EXPECT_KEYWORD,
+            "actual" => ACTUAL_KEYWORD,
+            _ => return None,
+        })
+    }
+    /// Hard keyword whose debug name is `text` (`KotlinExpressionParsing.KEYWORD_TEXTS`, built from
+    /// `KtTokens.KEYWORDS` by `toString()`, hence `NOT_IN`/`NOT_IS`/`AS_SAFE`).
+    pub fn keyword_from_debug_name(text: &str) -> Option<SyntaxKind> {
+        Some(match text {
+            "package" => PACKAGE_KEYWORD,
+            "as" => AS_KEYWORD,
+            "typealias" => TYPE_ALIAS_KEYWORD,
+            "class" => CLASS_KEYWORD,
+            "this" => THIS_KEYWORD,
+            "super" => SUPER_KEYWORD,
+            "val" => VAL_KEYWORD,
+            "var" => VAR_KEYWORD,
+            "fun" => FUN_KEYWORD,
+            "for" => FOR_KEYWORD,
+            "null" => NULL_KEYWORD,
+            "true" => TRUE_KEYWORD,
+            "false" => FALSE_KEYWORD,
+            "is" => IS_KEYWORD,
+            "in" => IN_KEYWORD,
+            "throw" => THROW_KEYWORD,
+            "return" => RETURN_KEYWORD,
+            "break" => BREAK_KEYWORD,
+            "continue" => CONTINUE_KEYWORD,
+            "object" => OBJECT_KEYWORD,
+            "if" => IF_KEYWORD,
+            "try" => TRY_KEYWORD,
+            "else" => ELSE_KEYWORD,
+            "while" => WHILE_KEYWORD,
+            "do" => DO_KEYWORD,
+            "when" => WHEN_KEYWORD,
+            "interface" => INTERFACE_KEYWORD,
+            "typeof" => TYPEOF_KEYWORD,
+            "NOT_IN" => NOT_IN,
+            "NOT_IS" => NOT_IS,
+            "AS_SAFE" => AS_SAFE,
+            _ => return None,
+        })
     }
     pub const fn is_modifier_keyword(self) -> bool {
         TokenSet::MODIFIER_KEYWORDS.contains(self)
@@ -406,6 +483,9 @@ impl TokenSet {
     pub const fn with(self, kind: SyntaxKind) -> TokenSet {
         self.union(TokenSet::new(&[kind]))
     }
+    pub const fn intersect(self, other: TokenSet) -> TokenSet {
+        TokenSet([self.0[0] & other.0[0], self.0[1] & other.0[1], self.0[2] & other.0[2]])
+    }
     pub const fn minus(self, other: TokenSet) -> TokenSet {
         TokenSet([self.0[0] & !other.0[0], self.0[1] & !other.0[1], self.0[2] & !other.0[2]])
     }
@@ -419,6 +499,14 @@ impl TokenSet {
         FUN_KEYWORD, COMPANION_KEYWORD, INLINE_KEYWORD, VALUE_KEYWORD, INFIX_KEYWORD, OPERATOR_KEYWORD,
         DATA_KEYWORD, ERROR_KEYWORD, OUT_KEYWORD, IN_KEYWORD, REIFIED_KEYWORD, NOINLINE_KEYWORD,
         CROSSINLINE_KEYWORD,
+    ]);
+    /// `KtTokens.KEYWORDS`.
+    pub const KEYWORDS: TokenSet = TokenSet::new(&[
+        PACKAGE_KEYWORD, AS_KEYWORD, TYPE_ALIAS_KEYWORD, CLASS_KEYWORD, INTERFACE_KEYWORD,
+        THIS_KEYWORD, SUPER_KEYWORD, VAL_KEYWORD, VAR_KEYWORD, FUN_KEYWORD, FOR_KEYWORD, NULL_KEYWORD,
+        TRUE_KEYWORD, FALSE_KEYWORD, IS_KEYWORD, IN_KEYWORD, THROW_KEYWORD, RETURN_KEYWORD, BREAK_KEYWORD,
+        CONTINUE_KEYWORD, OBJECT_KEYWORD, IF_KEYWORD, ELSE_KEYWORD, WHILE_KEYWORD, DO_KEYWORD, TRY_KEYWORD,
+        WHEN_KEYWORD, NOT_IN, NOT_IS, AS_SAFE, TYPEOF_KEYWORD,
     ]);
     pub const COMMENTS: TokenSet = TokenSet::new(&[EOL_COMMENT, BLOCK_COMMENT, DOC_COMMENT, SHEBANG_COMMENT]);
     pub const WHITE_SPACE_OR_COMMENT: TokenSet = TokenSet::COMMENTS.with(WHITE_SPACE);
