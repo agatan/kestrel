@@ -4,7 +4,7 @@
 //! and checked; the factories of ported checkers ([`FACTORIES`]) are scored in all positions.
 //! Reports precision and recall per factory and the mismatches (`FP`/`FN` lines) to
 //! `$KTRS_CONFORMANCE_OUT` when set; `KTRS_CONFORMANCE_FILTER` restricts the run to test paths
-//! containing it.
+//! containing it, `KTRS_CONFORMANCE_SHARD=i/n` to a shard of the cases.
 //!
 //! `cargo test --release -p ktrs_resolve --test conformance_checkers -- --ignored --nocapture`
 
@@ -223,6 +223,13 @@ fn checkers_conformance() {
     collect(&root.join("testsWithStdLib"), &mut files);
     if let Ok(filter) = std::env::var("KTRS_CONFORMANCE_FILTER") {
         files.retain(|p| p.to_string_lossy().contains(&filter));
+    }
+    // `KTRS_CONFORMANCE_SHARD=i/n`: every n-th case starting at i (resolved projects are leaked,
+    // so a full run is split over processes to bound memory).
+    if let Ok(shard) = std::env::var("KTRS_CONFORMANCE_SHARD") {
+        let (i, n) = shard.split_once('/').expect("KTRS_CONFORMANCE_SHARD=i/n");
+        let (i, n): (usize, usize) = (i.parse().expect("shard index"), n.parse().expect("shard count"));
+        files = files.into_iter().enumerate().filter(|(k, _)| k % n == i).map(|(_, p)| p).collect();
     }
     let stats: Mutex<BTreeMap<&str, Stats>> = Mutex::new(BTreeMap::new());
     let report = Mutex::new(String::new());
