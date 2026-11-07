@@ -13,9 +13,12 @@ pub mod signature;
 use std::borrow::Cow;
 
 pub use annotations::{
-    Annotation, Annotations, ElementValue, LocalVarTargetEntry, TypeAnnotation, TypeAnnotationTarget, TypePathStep,
+    Annotation, Annotations, ElementValue, LocalVarTargetEntry, TypeAnnotation,
+    TypeAnnotationTarget, TypePathStep,
 };
-pub use constant_pool::{decode_modified_utf8, decode_modified_utf8_units, Constant, ConstantPool, CpEntry};
+pub use constant_pool::{
+    decode_modified_utf8, decode_modified_utf8_units, Constant, ConstantPool, CpEntry,
+};
 
 use annotations::{parse_element_value, parse_parameter_annotations};
 use reader::Reader;
@@ -223,7 +226,11 @@ impl<'a> ClassFile<'a> {
                     let m = a.u2()?;
                     class.enclosing_method = Some(EnclosingMethod {
                         class: class_name,
-                        method: if m == 0 { None } else { Some(cp.name_and_type(m)?) },
+                        method: if m == 0 {
+                            None
+                        } else {
+                            Some(cp.name_and_type(m)?)
+                        },
                     });
                 }
                 "NestHost" => class.nest_host = Some(cp.class_name(a.u2()?)?),
@@ -273,7 +280,9 @@ impl<'a> ClassFile<'a> {
 
     /// The `InnerClasses` entry describing this class itself, if it is nested.
     pub fn self_inner_class(&self) -> Option<&InnerClass<'a>> {
-        self.inner_classes.iter().find(|ic| ic.inner_class == self.this_class)
+        self.inner_classes
+            .iter()
+            .find(|ic| ic.inner_class == self.this_class)
     }
 
     /// The `@kotlin.Metadata` annotation, if present.
@@ -399,7 +408,10 @@ fn parse_method<'a>(r: &mut Reader<'a>, cp: &ConstantPool<'a>) -> Result<MethodI
     Ok(m)
 }
 
-fn parse_record_component<'a>(r: &mut Reader<'a>, cp: &ConstantPool<'a>) -> Result<RecordComponent<'a>> {
+fn parse_record_component<'a>(
+    r: &mut Reader<'a>,
+    cp: &ConstantPool<'a>,
+) -> Result<RecordComponent<'a>> {
     let name = cp.utf8(r.u2()?)?;
     let descriptor = cp.utf8(r.u2()?)?;
     let mut c = RecordComponent {
@@ -440,33 +452,55 @@ mod tests {
 
         let info = &c.annotations.invisible[0];
         assert_eq!(info.type_descriptor, "Lfx/Info;");
-        assert_eq!(info.element("name"), Some(&ElementValue::String("cls".into())));
-        assert_eq!(info.element("values"), Some(&ElementValue::Array(vec![ElementValue::Int(3)])));
+        assert_eq!(
+            info.element("name"),
+            Some(&ElementValue::String("cls".into()))
+        );
+        assert_eq!(
+            info.element("values"),
+            Some(&ElementValue::Array(vec![ElementValue::Int(3)]))
+        );
 
         let konst = c.fields.iter().find(|f| f.name == "CONST").unwrap();
         assert_eq!(konst.constant_value, Some(Constant::Integer(42)));
         let sconst = c.fields.iter().find(|f| f.name == "SCONST").unwrap();
-        assert_eq!(sconst.constant_value, Some(Constant::String("he\0llo\u{1F600}".into())));
+        assert_eq!(
+            sconst.constant_value,
+            Some(Constant::String("he\0llo\u{1F600}".into()))
+        );
 
         let names = c.fields.iter().find(|f| f.name == "names").unwrap();
         assert!(names.deprecated);
-        assert_eq!(names.annotations.visible[0].type_descriptor, "Ljava/lang/Deprecated;");
+        assert_eq!(
+            names.annotations.visible[0].type_descriptor,
+            "Ljava/lang/Deprecated;"
+        );
         let ta = &names.annotations.visible_type[0];
         assert_eq!(ta.target, TypeAnnotationTarget::Empty { target_type: 0x13 });
         assert_eq!(ta.type_path, [TypePathStep::TypeArgument(0)]);
         assert_eq!(ta.annotation.type_descriptor, "Lfx/Nullable;");
 
         let entries = c.fields.iter().find(|f| f.name == "entries").unwrap();
-        let JavaType::Array(inner) = parse_field_signature(entries.signature.as_deref().unwrap()).unwrap() else {
+        let JavaType::Array(inner) =
+            parse_field_signature(entries.signature.as_deref().unwrap()).unwrap()
+        else {
             panic!()
         };
-        let JavaType::Class(ct) = *inner else { panic!() };
+        let JavaType::Class(ct) = *inner else {
+            panic!()
+        };
         assert_eq!(ct.internal_name(), "fx/Fixture$Gen");
-        assert!(matches!(ct.segments[0].type_arguments[1], TypeArgument::Extends(JavaType::TypeVariable("V"))));
+        assert!(matches!(
+            ct.segments[0].type_arguments[1],
+            TypeArgument::Extends(JavaType::TypeVariable("V"))
+        ));
 
         let run = c.methods.iter().find(|m| m.name == "run").unwrap();
         assert!(run.has_code);
-        assert_eq!(run.exceptions, ["java/io/IOException", "java/lang/Exception"]);
+        assert_eq!(
+            run.exceptions,
+            ["java/io/IOException", "java/lang/Exception"]
+        );
         let params = run.parameters.as_ref().unwrap();
         assert_eq!(params[0].name.as_deref(), Some("count"));
         assert_eq!(params[0].access_flags, access::FINAL);
@@ -474,32 +508,64 @@ mod tests {
         assert_eq!(pa[0][0].type_descriptor, "Lfx/Info;");
         let ms = parse_method_signature(run.signature.as_deref().unwrap()).unwrap();
         assert_eq!(ms.throws.len(), 2);
-        assert!(c.inner_classes.iter().any(|ic| ic.inner_class == "fx/Fixture$1" && ic.inner_name.is_none()));
+        assert!(c
+            .inner_classes
+            .iter()
+            .any(|ic| ic.inner_class == "fx/Fixture$1" && ic.inner_name.is_none()));
     }
 
     #[test]
     fn parses_record_enum_annotation_anonymous() {
-        let circle = ClassFile::parse(include_bytes!("../../tests/fixtures/java/fx/Fixture$Circle.class")).unwrap();
+        let circle = ClassFile::parse(include_bytes!(
+            "../../tests/fixtures/java/fx/Fixture$Circle.class"
+        ))
+        .unwrap();
         let comps = circle.record_components.as_ref().unwrap();
         assert_eq!(comps.len(), 2);
         assert_eq!(comps[0].name, "name");
-        assert_eq!(comps[0].annotations.visible_type[0].annotation.type_descriptor, "Lfx/Nullable;");
+        assert_eq!(
+            comps[0].annotations.visible_type[0]
+                .annotation
+                .type_descriptor,
+            "Lfx/Nullable;"
+        );
         assert_eq!(comps[1].descriptor, "I");
 
-        let shape = ClassFile::parse(include_bytes!("../../tests/fixtures/java/fx/Fixture$Shape.class")).unwrap();
-        assert_eq!(shape.permitted_subclasses, ["fx/Fixture$Circle", "fx/Fixture$Square"]);
+        let shape = ClassFile::parse(include_bytes!(
+            "../../tests/fixtures/java/fx/Fixture$Shape.class"
+        ))
+        .unwrap();
+        assert_eq!(
+            shape.permitted_subclasses,
+            ["fx/Fixture$Circle", "fx/Fixture$Square"]
+        );
         assert_eq!(shape.nest_host.as_deref(), Some("fx/Fixture"));
 
-        let anon = ClassFile::parse(include_bytes!("../../tests/fixtures/java/fx/Fixture$1.class")).unwrap();
+        let anon = ClassFile::parse(include_bytes!(
+            "../../tests/fixtures/java/fx/Fixture$1.class"
+        ))
+        .unwrap();
         let em = anon.enclosing_method.as_ref().unwrap();
         assert_eq!(em.class, "fx/Fixture");
         assert_eq!(em.method.as_ref().unwrap().0, "run");
 
-        let info = ClassFile::parse(include_bytes!("../../tests/fixtures/java/fx/Info.class")).unwrap();
+        let info =
+            ClassFile::parse(include_bytes!("../../tests/fixtures/java/fx/Info.class")).unwrap();
         assert!(info.is_annotation());
-        let default = |n: &str| info.methods.iter().find(|m| m.name == n).unwrap().annotation_default.clone().unwrap();
+        let default = |n: &str| {
+            info.methods
+                .iter()
+                .find(|m| m.name == n)
+                .unwrap()
+                .annotation_default
+                .clone()
+                .unwrap()
+        };
         assert_eq!(default("name"), ElementValue::String("dflt".into()));
-        assert_eq!(default("values"), ElementValue::Array(vec![ElementValue::Int(1), ElementValue::Int(2)]));
+        assert_eq!(
+            default("values"),
+            ElementValue::Array(vec![ElementValue::Int(1), ElementValue::Int(2)])
+        );
         assert_eq!(
             default("kind"),
             ElementValue::Enum {
@@ -507,8 +573,13 @@ mod tests {
                 const_name: "FIELD".into()
             }
         );
-        assert_eq!(default("type"), ElementValue::Class("Ljava/lang/Object;".into()));
-        assert!(matches!(default("nested"), ElementValue::Annotation(a) if a.type_descriptor == "Ljava/lang/annotation/Retention;"));
+        assert_eq!(
+            default("type"),
+            ElementValue::Class("Ljava/lang/Object;".into())
+        );
+        assert!(
+            matches!(default("nested"), ElementValue::Annotation(a) if a.type_descriptor == "Ljava/lang/annotation/Retention;")
+        );
         assert_eq!(default("c"), ElementValue::Char('x' as u16));
         assert_eq!(default("l"), ElementValue::Long(1 << 40));
         assert_eq!(default("d"), ElementValue::Double(2.5));

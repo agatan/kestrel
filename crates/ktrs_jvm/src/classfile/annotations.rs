@@ -18,7 +18,10 @@ pub struct Annotation<'a> {
 
 impl<'a> Annotation<'a> {
     pub fn element(&self, name: &str) -> Option<&ElementValue<'a>> {
-        self.elements.iter().find(|(n, _)| n == name).map(|(_, v)| v)
+        self.elements
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| v)
     }
 }
 
@@ -51,7 +54,11 @@ pub enum TypeAnnotationTarget {
     /// 0x10: `65535` = superclass, otherwise index into `interfaces`.
     Supertype { index: u16 },
     /// 0x11 class / 0x12 method type parameter bound.
-    TypeParameterBound { target_type: u8, type_parameter: u8, bound: u8 },
+    TypeParameterBound {
+        target_type: u8,
+        type_parameter: u8,
+        bound: u8,
+    },
     /// 0x13 field/record component, 0x14 method return / constructed type, 0x15 receiver.
     Empty { target_type: u8 },
     /// 0x16
@@ -59,13 +66,20 @@ pub enum TypeAnnotationTarget {
     /// 0x17
     Throws { index: u16 },
     /// 0x40 local variable, 0x41 resource variable.
-    LocalVar { target_type: u8, table: Vec<LocalVarTargetEntry> },
+    LocalVar {
+        target_type: u8,
+        table: Vec<LocalVarTargetEntry>,
+    },
     /// 0x42
     Catch { exception_table_index: u16 },
     /// 0x43 instanceof, 0x44 new, 0x45 `::new`, 0x46 `::name`.
     Offset { target_type: u8, offset: u16 },
     /// 0x47 cast, 0x48-0x4B type arguments of generic constructor/method invocations and references.
-    TypeArgument { target_type: u8, offset: u16, index: u8 },
+    TypeArgument {
+        target_type: u8,
+        offset: u16,
+        index: u8,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -106,19 +120,29 @@ pub struct Annotations<'a> {
 
 impl<'a> Annotations<'a> {
     /// Tries to consume one of the four annotation attributes. Returns `false` if `name` is not one.
-    pub(crate) fn parse_attribute(&mut self, name: &str, r: &mut Reader<'a>, cp: &ConstantPool<'a>) -> Result<bool> {
+    pub(crate) fn parse_attribute(
+        &mut self,
+        name: &str,
+        r: &mut Reader<'a>,
+        cp: &ConstantPool<'a>,
+    ) -> Result<bool> {
         match name {
             "RuntimeVisibleAnnotations" => self.visible = parse_annotations(r, cp)?,
             "RuntimeInvisibleAnnotations" => self.invisible = parse_annotations(r, cp)?,
             "RuntimeVisibleTypeAnnotations" => self.visible_type = parse_type_annotations(r, cp)?,
-            "RuntimeInvisibleTypeAnnotations" => self.invisible_type = parse_type_annotations(r, cp)?,
+            "RuntimeInvisibleTypeAnnotations" => {
+                self.invisible_type = parse_type_annotations(r, cp)?
+            }
             _ => return Ok(false),
         }
         Ok(true)
     }
 
     pub fn is_empty(&self) -> bool {
-        self.visible.is_empty() && self.invisible.is_empty() && self.visible_type.is_empty() && self.invisible_type.is_empty()
+        self.visible.is_empty()
+            && self.invisible.is_empty()
+            && self.visible_type.is_empty()
+            && self.invisible_type.is_empty()
     }
 
     /// Visible then invisible declaration annotations.
@@ -132,22 +156,35 @@ impl<'a> Annotations<'a> {
     }
 }
 
-pub(crate) fn parse_annotations<'a>(r: &mut Reader<'a>, cp: &ConstantPool<'a>) -> Result<Vec<Annotation<'a>>> {
+pub(crate) fn parse_annotations<'a>(
+    r: &mut Reader<'a>,
+    cp: &ConstantPool<'a>,
+) -> Result<Vec<Annotation<'a>>> {
     let n = r.u2()?;
     (0..n).map(|_| parse_annotation(r, cp, 0)).collect()
 }
 
-pub(crate) fn parse_parameter_annotations<'a>(r: &mut Reader<'a>, cp: &ConstantPool<'a>) -> Result<Vec<Vec<Annotation<'a>>>> {
+pub(crate) fn parse_parameter_annotations<'a>(
+    r: &mut Reader<'a>,
+    cp: &ConstantPool<'a>,
+) -> Result<Vec<Vec<Annotation<'a>>>> {
     let n = r.u1()?;
     (0..n).map(|_| parse_annotations(r, cp)).collect()
 }
 
-pub(crate) fn parse_type_annotations<'a>(r: &mut Reader<'a>, cp: &ConstantPool<'a>) -> Result<Vec<TypeAnnotation<'a>>> {
+pub(crate) fn parse_type_annotations<'a>(
+    r: &mut Reader<'a>,
+    cp: &ConstantPool<'a>,
+) -> Result<Vec<TypeAnnotation<'a>>> {
     let n = r.u2()?;
     (0..n).map(|_| parse_type_annotation(r, cp)).collect()
 }
 
-fn parse_annotation<'a>(r: &mut Reader<'a>, cp: &ConstantPool<'a>, depth: u32) -> Result<Annotation<'a>> {
+fn parse_annotation<'a>(
+    r: &mut Reader<'a>,
+    cp: &ConstantPool<'a>,
+    depth: u32,
+) -> Result<Annotation<'a>> {
     if depth > MAX_DEPTH {
         return Err(r.error("annotation nesting too deep"));
     }
@@ -165,7 +202,11 @@ fn parse_annotation<'a>(r: &mut Reader<'a>, cp: &ConstantPool<'a>, depth: u32) -
     })
 }
 
-pub(crate) fn parse_element_value<'a>(r: &mut Reader<'a>, cp: &ConstantPool<'a>, depth: u32) -> Result<ElementValue<'a>> {
+pub(crate) fn parse_element_value<'a>(
+    r: &mut Reader<'a>,
+    cp: &ConstantPool<'a>,
+    depth: u32,
+) -> Result<ElementValue<'a>> {
     if depth > MAX_DEPTH {
         return Err(r.error("annotation nesting too deep"));
     }
@@ -183,7 +224,12 @@ pub(crate) fn parse_element_value<'a>(r: &mut Reader<'a>, cp: &ConstantPool<'a>,
                 (b'J', super::Constant::Long(v)) => ElementValue::Long(v),
                 (b'F', super::Constant::Float(v)) => ElementValue::Float(v),
                 (b'D', super::Constant::Double(v)) => ElementValue::Double(v),
-                (_, other) => return Err(r.error(format!("element value tag {} with constant {other:?}", tag as char))),
+                (_, other) => {
+                    return Err(r.error(format!(
+                        "element value tag {} with constant {other:?}",
+                        tag as char
+                    )))
+                }
             }
         }
         b's' => ElementValue::String(cp.utf8(r.u2()?)?),
@@ -205,7 +251,10 @@ pub(crate) fn parse_element_value<'a>(r: &mut Reader<'a>, cp: &ConstantPool<'a>,
     })
 }
 
-fn parse_type_annotation<'a>(r: &mut Reader<'a>, cp: &ConstantPool<'a>) -> Result<TypeAnnotation<'a>> {
+fn parse_type_annotation<'a>(
+    r: &mut Reader<'a>,
+    cp: &ConstantPool<'a>,
+) -> Result<TypeAnnotation<'a>> {
     let target_type = r.u1()?;
     let target = match target_type {
         0x00 | 0x01 => TypeAnnotationTarget::TypeParameter {

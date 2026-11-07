@@ -15,18 +15,49 @@ pub enum CpEntry<'a> {
     Float(f32),
     Long(i64),
     Double(f64),
-    Class { name: u16 },
-    String { utf8: u16 },
-    FieldRef { class: u16, name_and_type: u16 },
-    MethodRef { class: u16, name_and_type: u16 },
-    InterfaceMethodRef { class: u16, name_and_type: u16 },
-    NameAndType { name: u16, descriptor: u16 },
-    MethodHandle { kind: u8, reference: u16 },
-    MethodType { descriptor: u16 },
-    Dynamic { bootstrap_method: u16, name_and_type: u16 },
-    InvokeDynamic { bootstrap_method: u16, name_and_type: u16 },
-    Module { name: u16 },
-    Package { name: u16 },
+    Class {
+        name: u16,
+    },
+    String {
+        utf8: u16,
+    },
+    FieldRef {
+        class: u16,
+        name_and_type: u16,
+    },
+    MethodRef {
+        class: u16,
+        name_and_type: u16,
+    },
+    InterfaceMethodRef {
+        class: u16,
+        name_and_type: u16,
+    },
+    NameAndType {
+        name: u16,
+        descriptor: u16,
+    },
+    MethodHandle {
+        kind: u8,
+        reference: u16,
+    },
+    MethodType {
+        descriptor: u16,
+    },
+    Dynamic {
+        bootstrap_method: u16,
+        name_and_type: u16,
+    },
+    InvokeDynamic {
+        bootstrap_method: u16,
+        name_and_type: u16,
+    },
+    Module {
+        name: u16,
+    },
+    Package {
+        name: u16,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -82,7 +113,9 @@ impl<'a> ConstantPool<'a> {
                     kind: r.u1()?,
                     reference: r.u2()?,
                 },
-                16 => CpEntry::MethodType { descriptor: r.u2()? },
+                16 => CpEntry::MethodType {
+                    descriptor: r.u2()?,
+                },
                 17 => CpEntry::Dynamic {
                     bootstrap_method: r.u2()?,
                     name_and_type: r.u2()?,
@@ -108,7 +141,9 @@ impl<'a> ConstantPool<'a> {
     }
 
     pub(crate) fn empty() -> ConstantPool<'a> {
-        ConstantPool { entries: Vec::new() }
+        ConstantPool {
+            entries: Vec::new(),
+        }
     }
 
     pub fn len(&self) -> usize {
@@ -135,7 +170,8 @@ impl<'a> ConstantPool<'a> {
     /// (true for everything but NUL and supplementary characters).
     pub fn utf8(&self, index: u16) -> Result<Cow<'a, str>> {
         match self.get(index)? {
-            CpEntry::Utf8(bytes) => decode_modified_utf8(bytes).ok_or_else(|| cp_error(index, "malformed modified UTF-8")),
+            CpEntry::Utf8(bytes) => decode_modified_utf8(bytes)
+                .ok_or_else(|| cp_error(index, "malformed modified UTF-8")),
             other => Err(cp_error(index, &format!("expected Utf8, found {other:?}"))),
         }
     }
@@ -167,15 +203,23 @@ impl<'a> ConstantPool<'a> {
 
     pub fn name_and_type(&self, index: u16) -> Result<(Cow<'a, str>, Cow<'a, str>)> {
         match self.get(index)? {
-            CpEntry::NameAndType { name, descriptor } => Ok((self.utf8(name)?, self.utf8(descriptor)?)),
-            other => Err(cp_error(index, &format!("expected NameAndType, found {other:?}"))),
+            CpEntry::NameAndType { name, descriptor } => {
+                Ok((self.utf8(name)?, self.utf8(descriptor)?))
+            }
+            other => Err(cp_error(
+                index,
+                &format!("expected NameAndType, found {other:?}"),
+            )),
         }
     }
 
     pub fn integer(&self, index: u16) -> Result<i32> {
         match self.get(index)? {
             CpEntry::Integer(v) => Ok(v),
-            other => Err(cp_error(index, &format!("expected Integer, found {other:?}"))),
+            other => Err(cp_error(
+                index,
+                &format!("expected Integer, found {other:?}"),
+            )),
         }
     }
 
@@ -187,7 +231,12 @@ impl<'a> ConstantPool<'a> {
             CpEntry::Long(v) => Constant::Long(v),
             CpEntry::Double(v) => Constant::Double(v),
             CpEntry::String { utf8 } => Constant::String(self.utf8(utf8)?),
-            other => return Err(cp_error(index, &format!("expected a loadable constant, found {other:?}"))),
+            other => {
+                return Err(cp_error(
+                    index,
+                    &format!("expected a loadable constant, found {other:?}"),
+                ))
+            }
         })
     }
 }
@@ -247,7 +296,9 @@ pub fn decode_modified_utf8_units(bytes: &[u8]) -> Option<Vec<u16>> {
                 if b2 & 0xC0 != 0x80 || b3 & 0xC0 != 0x80 {
                     return None;
                 }
-                out.push((((b & 0x0F) as u16) << 12) | (((b2 & 0x3F) as u16) << 6) | (b3 & 0x3F) as u16);
+                out.push(
+                    (((b & 0x0F) as u16) << 12) | (((b2 & 0x3F) as u16) << 6) | (b3 & 0x3F) as u16,
+                );
                 i += 3;
             }
             _ => return None,
@@ -262,16 +313,31 @@ mod tests {
 
     #[test]
     fn modified_utf8() {
-        assert!(matches!(decode_modified_utf8(b"java/lang/Object"), Some(Cow::Borrowed("java/lang/Object"))));
+        assert!(matches!(
+            decode_modified_utf8(b"java/lang/Object"),
+            Some(Cow::Borrowed("java/lang/Object"))
+        ));
         // NUL as C0 80
-        assert_eq!(decode_modified_utf8(&[0x61, 0xC0, 0x80, 0x62]).unwrap(), "a\0b");
+        assert_eq!(
+            decode_modified_utf8(&[0x61, 0xC0, 0x80, 0x62]).unwrap(),
+            "a\0b"
+        );
         // U+1F600 as surrogate pair ED A0 BD ED B8 80
-        assert_eq!(decode_modified_utf8(&[0xED, 0xA0, 0xBD, 0xED, 0xB8, 0x80]).unwrap(), "\u{1F600}");
+        assert_eq!(
+            decode_modified_utf8(&[0xED, 0xA0, 0xBD, 0xED, 0xB8, 0x80]).unwrap(),
+            "\u{1F600}"
+        );
         // lone surrogate
-        assert_eq!(decode_modified_utf8(&[0xED, 0xA0, 0xBD]).unwrap(), "\u{FFFD}");
+        assert_eq!(
+            decode_modified_utf8(&[0xED, 0xA0, 0xBD]).unwrap(),
+            "\u{FFFD}"
+        );
         assert_eq!(decode_modified_utf8(&[0xC3, 0xA9]).unwrap(), "é");
         // ￿ (8-to-7 metadata marker) is EF BF BF
-        assert_eq!(decode_modified_utf8_units(&[0xEF, 0xBF, 0xBF]).unwrap(), [0xFFFF]);
+        assert_eq!(
+            decode_modified_utf8_units(&[0xEF, 0xBF, 0xBF]).unwrap(),
+            [0xFFFF]
+        );
         assert!(decode_modified_utf8(&[0]).is_none());
         assert!(decode_modified_utf8(&[0xF0, 0x9F, 0x98, 0x80]).is_none());
         assert!(decode_modified_utf8(&[0xC3]).is_none());

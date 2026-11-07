@@ -11,7 +11,8 @@
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use rayon::prelude::*;
 
@@ -132,15 +133,21 @@ fn walk(dir: &Path, rel: &str, depth: usize, builder: &mut NameIndexBuilder) -> 
         source,
     };
     if depth > MAX_DIR_DEPTH {
-        return Err(io(dir, std::io::Error::other("directory nesting too deep (symlink loop?)")));
+        return Err(io(
+            dir,
+            std::io::Error::other("directory nesting too deep (symlink loop?)"),
+        ));
     }
     for entry in std::fs::read_dir(dir).map_err(|e| io(dir, e))? {
         let entry = entry.map_err(|e| io(dir, e))?;
         let path = entry.path();
         let name = entry.file_name();
-        let name = name
-            .to_str()
-            .ok_or_else(|| io(&path, std::io::Error::other("non-UTF-8 file name on classpath")))?;
+        let name = name.to_str().ok_or_else(|| {
+            io(
+                &path,
+                std::io::Error::other("non-UTF-8 file name on classpath"),
+            )
+        })?;
         let child_rel = if rel.is_empty() {
             name.to_string()
         } else {
@@ -158,23 +165,121 @@ fn walk(dir: &Path, rel: &str, depth: usize, builder: &mut NameIndexBuilder) -> 
     Ok(())
 }
 
-struct RootSlot {
+/// Process-wide identity of an opened-once root, stable for the lifetime of the process and
+/// shared by every classpath that contains the root. Suitable as a cache key for data derived from
+/// the root's contents (e.g. deserialized classes keyed by `(RootKey, class)`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct RootKey(pub u32);
+
+static NEXT_ROOT_KEY: AtomicU32 = AtomicU32::new(0);
+
+/// A classpath root that is opened at most once and can be shared (`Arc`) between classpaths.
+pub struct RootHandle {
+    key: RootKey,
     path: PathBuf,
+    options: ClasspathOptions,
     opened: OnceLock<Result<Root, Error>>,
+}
+
+impl std::fmt::Debug for RootHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RootHandle")
+            .field("key", &self.key)
+            .field("path", &self.path)
+            .finish()
+    }
+}
+
+impl RootHandle {
+    /// A fresh, unshared handle (no I/O). Prefer [`RootCache::get`] when classpaths overlap.
+    pub fn new(path: PathBuf, options: ClasspathOptions) -> RootHandle {
+        RootHandle {
+            key: RootKey(NEXT_ROOT_KEY.fetch_add(1, Ordering::Relaxed)),
+            path,
+            options,
+            opened: OnceLock::new(),
+        }
+    }
+
+    pub fn key(&self) -> RootKey {
+        self.key
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Opens the root on first call (thread-safe, exactly once); later calls are lock-free.
+    pub fn get(&self) -> Result<&Root, &Error> {
+        self.opened
+            .get_or_init(|| Root::open(&self.path, self.options))
+            .as_ref()
+    }
+}
+
+/// Process-wide cache of roots by path, so a jar shared by many compilations' classpaths has its
+/// central directory and package index built once. Paths are used as given (no
+/// canonicalization), so callers should pass consistently normalized paths.
+///
+/// The mutex is taken only when classpaths are assembled, never on lookups.
+#[derive(Debug, Default)]
+pub struct RootCache {
+    options: ClasspathOptions,
+    roots: Mutex<HashMap<PathBuf, Arc<RootHandle>>>,
+}
+
+impl RootCache {
+    pub fn new(options: ClasspathOptions) -> RootCache {
+        RootCache {
+            options,
+            roots: Mutex::new(HashMap::new()),
+        }
+    }
+
+    /// The shared handle for `path`, created (without I/O) on first request.
+    pub fn get(&self, path: impl Into<PathBuf>) -> Arc<RootHandle> {
+        let path = path.into();
+        let mut roots = self.roots.lock().expect("RootCache mutex poisoned");
+        roots
+            .entry(path.clone())
+            .or_insert_with(|| Arc::new(RootHandle::new(path, self.options)))
+            .clone()
+    }
+
+    /// A classpath over shared roots, in the given order.
+    pub fn classpath<I, P>(&self, paths: I) -> Classpath
+    where
+        I: IntoIterator<Item = P>,
+        P: Into<PathBuf>,
+    {
+        Classpath::from_shared(paths.into_iter().map(|p| self.get(p)).collect())
+    }
+
+    pub fn len(&self) -> usize {
+        self.roots.lock().expect("RootCache mutex poisoned").len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
 }
 
 /// A file found on the classpath.
 #[derive(Debug)]
 pub struct Resource<'a> {
+    /// Position in this classpath.
     pub root: RootId,
+    /// Process-wide identity of the providing root.
+    pub root_key: RootKey,
     /// `/`-separated path within the root.
     pub path: String,
     pub bytes: Cow<'a, [u8]>,
 }
 
+/// An ordered classpath with JVM first-wins lookup. Roots may be shared with other classpaths
+/// (see [`RootCache`]); the package index is per classpath because it encodes this order.
 pub struct Classpath {
-    options: ClasspathOptions,
-    roots: Vec<RootSlot>,
+    roots: Vec<Arc<RootHandle>>,
     /// Package (internal form) -> roots containing it, in classpath order.
     packages: OnceLock<HashMap<Box<str>, Vec<RootId>>>,
 }
@@ -182,28 +287,33 @@ pub struct Classpath {
 impl std::fmt::Debug for Classpath {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Classpath")
-            .field("roots", &self.roots.iter().map(|r| &r.path).collect::<Vec<_>>())
+            .field(
+                "roots",
+                &self.roots.iter().map(|r| &r.path).collect::<Vec<_>>(),
+            )
             .finish()
     }
 }
 
 impl Classpath {
-    /// Creates a classpath; no I/O happens until the first query.
+    /// Creates a classpath with private (unshared) roots; no I/O happens until the first query.
     pub fn new<I, P>(roots: I, options: ClasspathOptions) -> Classpath
     where
         I: IntoIterator<Item = P>,
         P: Into<PathBuf>,
     {
-        let roots: Vec<RootSlot> = roots
-            .into_iter()
-            .map(|p| RootSlot {
-                path: p.into(),
-                opened: OnceLock::new(),
-            })
-            .collect();
+        Classpath::from_shared(
+            roots
+                .into_iter()
+                .map(|p| Arc::new(RootHandle::new(p.into(), options)))
+                .collect(),
+        )
+    }
+
+    /// Creates a classpath over shared roots, in the given order.
+    pub fn from_shared(roots: Vec<Arc<RootHandle>>) -> Classpath {
         assert!(roots.len() <= RootId::MAX as usize, "classpath too long");
         Classpath {
-            options,
             roots,
             packages: OnceLock::new(),
         }
@@ -221,12 +331,17 @@ impl Classpath {
         &self.roots[root as usize].path
     }
 
-    /// Opens (once) and returns a root; `Err` if it failed to open.
+    pub fn root_handle(&self, root: RootId) -> &Arc<RootHandle> {
+        &self.roots[root as usize]
+    }
+
+    pub fn root_key(&self, root: RootId) -> RootKey {
+        self.roots[root as usize].key
+    }
+
+    /// Opens (once, possibly shared) and returns a root; `Err` if it failed to open.
     pub fn root(&self, root: RootId) -> Result<&Root, &Error> {
-        let slot = &self.roots[root as usize];
-        slot.opened
-            .get_or_init(|| Root::open(&slot.path, self.options))
-            .as_ref()
+        self.roots[root as usize].get()
     }
 
     /// Roots that failed to open (forcing the package index first). Their contents are invisible.
@@ -239,9 +354,11 @@ impl Classpath {
 
     fn package_index(&self) -> &HashMap<Box<str>, Vec<RootId>> {
         self.packages.get_or_init(|| {
-            (0..self.roots.len() as RootId).into_par_iter().for_each(|id| {
-                let _ = self.root(id); // outcome is cached in the slot and surfaced by root_errors()
-            });
+            (0..self.roots.len() as RootId)
+                .into_par_iter()
+                .for_each(|id| {
+                    let _ = self.root(id); // outcome is cached in the slot and surfaced by root_errors()
+                });
             let mut map: HashMap<Box<str>, Vec<RootId>> = HashMap::new();
             for id in 0..self.roots.len() as RootId {
                 if let Ok(root) = self.root(id) {
@@ -260,7 +377,9 @@ impl Classpath {
     }
 
     fn roots_with_package(&self, package: &str) -> &[RootId] {
-        self.package_index().get(package).map_or(&[], |v| v.as_slice())
+        self.package_index()
+            .get(package)
+            .map_or(&[], |v| v.as_slice())
     }
 
     /// The first root containing `path`, with the file's payload.
@@ -278,6 +397,7 @@ impl Classpath {
             None => Ok(None),
             Some((root_id, root, payload)) => Ok(Some(Resource {
                 root: root_id,
+                root_key: self.root_key(root_id),
                 path: path.to_string(),
                 bytes: root.read_payload(payload, path)?,
             })),
@@ -332,7 +452,12 @@ impl Classpath {
                 if name.ends_with(".kotlin_module") {
                     let path = format!("META-INF/{name}");
                     let bytes = root.read_payload(payload, &path)?;
-                    out.push(Resource { root: id, path, bytes });
+                    out.push(Resource {
+                        root: id,
+                        root_key: self.root_key(id),
+                        path,
+                        bytes,
+                    });
                 }
             }
         }
@@ -372,7 +497,11 @@ mod tests {
                     ("p/A.class", Some(b"a-from-2"), false),
                     ("p/C.class", Some(b"c-from-2"), false),
                     ("q/r/D.class", Some(b"d"), false),
-                    ("kotlin/collections/collections.kotlin_builtins", Some(b"bi"), false),
+                    (
+                        "kotlin/collections/collections.kotlin_builtins",
+                        Some(b"bi"),
+                        false,
+                    ),
                     ("META-INF/two.kotlin_module", Some(b"m2"), false),
                 ],
                 b"",
@@ -387,7 +516,10 @@ mod tests {
         let cp = Classpath::new([missing, dir, a, b], ClasspathOptions::default());
         assert_eq!(&*cp.find_class("p/A").unwrap().unwrap().bytes, b"a-from-1");
         assert_eq!(&*cp.find_class("p/C").unwrap().unwrap().bytes, b"c-from-2");
-        assert_eq!(&*cp.find_class("q/r/D").unwrap().unwrap().bytes, b"d-from-dir");
+        assert_eq!(
+            &*cp.find_class("q/r/D").unwrap().unwrap().bytes,
+            b"d-from-dir"
+        );
         assert!(cp.find_class("p/Z").unwrap().is_none());
         assert!(cp.find_class("Nope").unwrap().is_none());
         assert!(cp.has_package("q"));
@@ -395,9 +527,20 @@ mod tests {
         assert!(!cp.has_package("z"));
         assert_eq!(cp.classes_in_package("p"), ["A", "B", "C"]);
         assert_eq!(cp.classes_in_package("q/r"), ["D", "E"]);
-        let modules: Vec<_> = cp.kotlin_modules().unwrap().into_iter().map(|r| r.path).collect();
-        assert_eq!(modules, ["META-INF/one.kotlin_module", "META-INF/two.kotlin_module"]);
-        let bi = cp.find_kotlin_builtins("kotlin/collections").unwrap().unwrap();
+        let modules: Vec<_> = cp
+            .kotlin_modules()
+            .unwrap()
+            .into_iter()
+            .map(|r| r.path)
+            .collect();
+        assert_eq!(
+            modules,
+            ["META-INF/one.kotlin_module", "META-INF/two.kotlin_module"]
+        );
+        let bi = cp
+            .find_kotlin_builtins("kotlin/collections")
+            .unwrap()
+            .unwrap();
         assert_eq!(&*bi.bytes, b"bi");
         assert_eq!(bi.root, 3);
         let errors = cp.root_errors();
@@ -406,8 +549,37 @@ mod tests {
     }
 
     #[test]
+    fn shared_roots_open_once_and_keep_per_classpath_order() {
+        let a = write_temp(
+            "shared_a.jar",
+            &build_zip(&[("p/A.class", Some(b"from-a"), false)], b""),
+        );
+        let b = write_temp(
+            "shared_b.jar",
+            &build_zip(&[("p/A.class", Some(b"from-b"), false)], b""),
+        );
+        let cache = RootCache::new(ClasspathOptions::default());
+        let ab = cache.classpath([a.clone(), b.clone()]);
+        let ba = cache.classpath([b.clone(), a.clone()]);
+        assert_eq!(cache.len(), 2);
+        let ra = ab.find_class("p/A").unwrap().unwrap();
+        let rb = ba.find_class("p/A").unwrap().unwrap();
+        assert_eq!(&*ra.bytes, b"from-a");
+        assert_eq!(&*rb.bytes, b"from-b");
+        assert_eq!(ra.root_key, cache.get(&a).key());
+        assert_eq!(rb.root_key, cache.get(&b).key());
+        assert_ne!(ra.root_key, rb.root_key);
+        // Same handle, so the opened root (central directory index) is the same object.
+        let ab_root: *const Root = ab.root(0).unwrap();
+        let ba_root: *const Root = ba.root(1).unwrap();
+        assert!(std::ptr::eq(ab_root, ba_root));
+    }
+
+    #[test]
     fn classpath_is_sync() {
         fn assert_sync<T: Sync + Send>() {}
         assert_sync::<Classpath>();
+        assert_sync::<RootCache>();
+        assert_sync::<RootHandle>();
     }
 }

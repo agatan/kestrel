@@ -172,7 +172,9 @@ impl NameIndex {
 
     /// All files as `(full path, payload)`, sorted by `(package, file name)`.
     pub(crate) fn files(&self) -> impl Iterator<Item = (&str, u32)> + '_ {
-        self.slots.iter().map(move |s| (self.full_name(s), s.payload))
+        self.slots
+            .iter()
+            .map(move |s| (self.full_name(s), s.payload))
     }
 
     pub(crate) fn len(&self) -> usize {

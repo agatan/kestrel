@@ -215,7 +215,12 @@ impl<'s> Parser<'s> {
     fn identifier(&mut self) -> Result<&'s str> {
         let start = self.pos;
         let bytes = self.s.as_bytes();
-        while self.pos < bytes.len() && !matches!(bytes[self.pos], b'.' | b';' | b'[' | b'/' | b'<' | b'>' | b':') {
+        while self.pos < bytes.len()
+            && !matches!(
+                bytes[self.pos],
+                b'.' | b';' | b'[' | b'/' | b'<' | b'>' | b':'
+            )
+        {
             self.pos += 1;
         }
         if self.pos == start {
@@ -372,7 +377,10 @@ mod tests {
         assert_eq!(sig.type_parameters[1].interface_bounds.len(), 1);
         assert_eq!(sig.superclass.internal_name(), "java/util/AbstractMap");
         assert_eq!(sig.interfaces.len(), 2);
-        assert_eq!(sig.superclass.segments[0].type_arguments[0], TypeArgument::Invariant(JavaType::TypeVariable("K")));
+        assert_eq!(
+            sig.superclass.segments[0].type_arguments[0],
+            TypeArgument::Invariant(JavaType::TypeVariable("K"))
+        );
     }
 
     #[test]
@@ -382,28 +390,48 @@ mod tests {
         assert_eq!(c.package, "com/x");
         assert_eq!(c.segments.len(), 2);
         assert_eq!(c.segments[1].type_arguments[0], TypeArgument::Star);
-        assert!(matches!(c.segments[1].type_arguments[1], TypeArgument::Extends(_)));
+        assert!(matches!(
+            c.segments[1].type_arguments[1],
+            TypeArgument::Extends(_)
+        ));
         assert_eq!(c.internal_name(), "com/x/Outer$Inner");
-        let JavaType::Class(d) = parse_field_signature("LTop;").unwrap() else { panic!() };
+        let JavaType::Class(d) = parse_field_signature("LTop;").unwrap() else {
+            panic!()
+        };
         assert_eq!(d.package, "");
         assert_eq!(d.internal_name(), "Top");
     }
 
     #[test]
     fn method_signature() {
-        let m = parse_method_signature("<T:Ljava/lang/Exception;>([[ITT;Ljava/util/List<+TT;>;)V^TT;^Ljava/io/IOException;").unwrap();
+        let m = parse_method_signature(
+            "<T:Ljava/lang/Exception;>([[ITT;Ljava/util/List<+TT;>;)V^TT;^Ljava/io/IOException;",
+        )
+        .unwrap();
         assert_eq!(m.parameters.len(), 3);
         assert!(m.return_type.is_none());
         assert_eq!(m.throws.len(), 2);
         let d = parse_method_descriptor("(JLjava/lang/String;)[Ljava/lang/Object;").unwrap();
-        assert_eq!(d.parameters, [JavaType::Base(BaseType::Long), parse_field_descriptor("Ljava/lang/String;").unwrap()]);
+        assert_eq!(
+            d.parameters,
+            [
+                JavaType::Base(BaseType::Long),
+                parse_field_descriptor("Ljava/lang/String;").unwrap()
+            ]
+        );
         assert!(matches!(d.return_type, Some(JavaType::Array(_))));
     }
 
     #[test]
     fn malformed_does_not_panic() {
-        for s in ["", "L", "Ljava/", "(", "(I", "<T>V", "<T:>", "Lx<>;", "Q", "Lx;;", "[", "(I)V^", "TT", "<T::>V"] {
-            assert!(parse_field_signature(s).is_err() || parse_method_signature(s).is_err(), "{s}");
+        for s in [
+            "", "L", "Ljava/", "(", "(I", "<T>V", "<T:>", "Lx<>;", "Q", "Lx;;", "[", "(I)V^", "TT",
+            "<T::>V",
+        ] {
+            assert!(
+                parse_field_signature(s).is_err() || parse_method_signature(s).is_err(),
+                "{s}"
+            );
         }
         let deep = "[".repeat(10_000) + "I";
         assert!(parse_field_signature(&deep).is_err());

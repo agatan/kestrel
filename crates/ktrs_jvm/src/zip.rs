@@ -156,7 +156,10 @@ impl JarArchive {
         Ok(archive)
     }
 
-    fn read_manifest_multi_release(&self, names: &[(std::ops::Range<usize>, bool)]) -> Result<bool> {
+    fn read_manifest_multi_release(
+        &self,
+        names: &[(std::ops::Range<usize>, bool)],
+    ) -> Result<bool> {
         // Last record wins, consistent with the index.
         let manifest = names
             .iter()
@@ -202,7 +205,9 @@ impl JarArchive {
 
     /// All logical files (directories excluded), sorted by `(package, name)`.
     pub fn files(&self) -> impl Iterator<Item = JarFileRef<'_>> + '_ {
-        self.index.files().map(|(name, entry)| JarFileRef { name, entry })
+        self.index
+            .files()
+            .map(|(name, entry)| JarFileRef { name, entry })
     }
 
     pub(crate) fn index(&self) -> &NameIndex {
@@ -225,7 +230,8 @@ impl JarArchive {
                 entry: name.to_string(),
             });
         }
-        let loc = usize::try_from(e.local_header).map_err(|_| err("local header offset overflow"))?;
+        let loc =
+            usize::try_from(e.local_header).map_err(|_| err("local header offset overflow"))?;
         let header = self
             .data
             .get(loc..loc.saturating_add(LOC_LEN))
@@ -275,14 +281,21 @@ impl JarArchive {
             .decompress_vec(raw, &mut out, flate2::FlushDecompress::Finish)
             .map_err(|e| err(e.to_string()))?;
         if out.len() != size {
-            return Err(err(format!("inflated {} bytes, expected {size}", out.len())));
+            return Err(err(format!(
+                "inflated {} bytes, expected {size}",
+                out.len()
+            )));
         }
         if status != flate2::Status::StreamEnd {
             // The output is complete; a stream that claims more data is corrupt.
             let mut probe = [0u8; 1];
             let consumed = inflater.total_in() as usize;
             let more = inflater
-                .decompress(&raw[consumed.min(raw.len())..], &mut probe, flate2::FlushDecompress::Finish)
+                .decompress(
+                    &raw[consumed.min(raw.len())..],
+                    &mut probe,
+                    flate2::FlushDecompress::Finish,
+                )
                 .map_err(|e| err(e.to_string()))?;
             if inflater.total_out() as usize != size || more != flate2::Status::StreamEnd {
                 return Err(err("deflate stream longer than declared size".into()));
@@ -321,7 +334,9 @@ fn manifest_is_multi_release(manifest: &[u8]) -> bool {
         }
     }
     headers.iter().any(|h| match h.split_once(':') {
-        Some((k, v)) => k.eq_ignore_ascii_case("Multi-Release") && v.trim().eq_ignore_ascii_case("true"),
+        Some((k, v)) => {
+            k.eq_ignore_ascii_case("Multi-Release") && v.trim().eq_ignore_ascii_case("true")
+        }
         None => false,
     })
 }
@@ -347,7 +362,8 @@ fn locate_central_directory(path: &Path, data: &[u8]) -> Result<CentralDirectory
             }
             // Trailing garbage after the comment: accept if the directory really is where it says.
             if fallback.is_none()
-                && (candidate.size == 0 || (candidate.start + 4 <= len && le_u32(data, candidate.start) == CEN_SIG))
+                && (candidate.size == 0
+                    || (candidate.start + 4 <= len && le_u32(data, candidate.start) == CEN_SIG))
             {
                 fallback = Some(candidate);
             }
@@ -368,16 +384,18 @@ fn resolve_eocd(path: &Path, data: &[u8], eocd: usize) -> Result<CentralDirector
     let needs_zip64 = cd_size == 0xFFFF_FFFF || cd_offset == 0xFFFF_FFFF || total == 0xFFFF;
     if eocd >= ZIP64_LOCATOR_LEN && le_u32(data, eocd - ZIP64_LOCATOR_LEN) == ZIP64_LOCATOR_SIG {
         let z64 = le_u64(data, eocd - ZIP64_LOCATOR_LEN + 8);
-        let z64_ok = usize::try_from(z64)
-            .ok()
-            .filter(|&p| p.checked_add(56).is_some_and(|e| e <= data.len()) && le_u32(data, p) == ZIP64_EOCD_SIG);
+        let z64_ok = usize::try_from(z64).ok().filter(|&p| {
+            p.checked_add(56).is_some_and(|e| e <= data.len()) && le_u32(data, p) == ZIP64_EOCD_SIG
+        });
         match z64_ok {
             Some(p) => {
                 cd_size = le_u64(data, p + 40);
                 cd_offset = le_u64(data, p + 48);
                 end_pos = p as u64;
             }
-            None if needs_zip64 => return Err(malformed(path, "invalid zip64 end of central directory")),
+            None if needs_zip64 => {
+                return Err(malformed(path, "invalid zip64 end of central directory"))
+            }
             None => {}
         }
     } else if needs_zip64 && (cd_size == 0xFFFF_FFFF || cd_offset == 0xFFFF_FFFF) {
@@ -388,8 +406,10 @@ fn resolve_eocd(path: &Path, data: &[u8], eocd: usize) -> Result<CentralDirector
         .and_then(|v| v.checked_sub(cd_offset))
         .ok_or_else(|| malformed(path, "central directory offset out of bounds"))?;
     let start = base + cd_offset;
-    let start = usize::try_from(start).map_err(|_| malformed(path, "central directory out of bounds"))?;
-    let size = usize::try_from(cd_size).map_err(|_| malformed(path, "central directory out of bounds"))?;
+    let start =
+        usize::try_from(start).map_err(|_| malformed(path, "central directory out of bounds"))?;
+    let size =
+        usize::try_from(cd_size).map_err(|_| malformed(path, "central directory out of bounds"))?;
     if start.checked_add(size).is_none_or(|e| e > data.len()) {
         return Err(malformed(path, "central directory out of bounds"));
     }
@@ -400,7 +420,10 @@ type CenRecord = (RawEntry, std::ops::Range<usize>, bool, usize);
 
 fn parse_cen(path: &Path, data: &[u8], pos: usize, end: usize, base: u64) -> Result<CenRecord> {
     if pos + CEN_LEN > end || le_u32(data, pos) != CEN_SIG {
-        return Err(malformed(path, &format!("invalid central directory header at {pos}")));
+        return Err(malformed(
+            path,
+            &format!("invalid central directory header at {pos}"),
+        ));
     }
     let flags = le_u16(data, pos + 8);
     let method = le_u16(data, pos + 10);
@@ -414,7 +437,10 @@ fn parse_cen(path: &Path, data: &[u8], pos: usize, end: usize, base: u64) -> Res
     let extra_start = name_start + name_len;
     let next = extra_start + extra_len + comment_len;
     if next > end {
-        return Err(malformed(path, &format!("central directory header at {pos} overflows")));
+        return Err(malformed(
+            path,
+            &format!("central directory header at {pos} overflows"),
+        ));
     }
     if usize_ == 0xFFFF_FFFF || csize == 0xFFFF_FFFF || loc == 0xFFFF_FFFF {
         let mut extra = &data[extra_start..extra_start + extra_len];
@@ -492,7 +518,8 @@ pub(crate) mod tests {
         for (name, data, deflate) in entries {
             let data = data.unwrap_or(b"");
             let (method, payload) = if *deflate {
-                let mut enc = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::default());
+                let mut enc =
+                    flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::default());
                 enc.write_all(data).unwrap();
                 (8u16, enc.finish().unwrap())
             } else {
@@ -562,7 +589,10 @@ pub(crate) mod tests {
 
     #[test]
     fn honours_prepended_data() {
-        let zip = build_zip(&[("x.txt", Some(b"hi"), true)], b"#!/bin/sh\nexec java -jar $0\n");
+        let zip = build_zip(
+            &[("x.txt", Some(b"hi"), true)],
+            b"#!/bin/sh\nexec java -jar $0\n",
+        );
         let p = write_temp("prefixed.jar", &zip);
         let jar = JarArchive::open(&p, DEFAULT_RELEASE).unwrap();
         assert_eq!(&*jar.read("x.txt").unwrap().unwrap(), b"hi");
@@ -587,7 +617,10 @@ pub(crate) mod tests {
         assert!(jar.is_multi_release());
         assert_eq!(&*jar.read("p/A.class").unwrap().unwrap(), b"v11");
         assert_eq!(&*jar.read("module-info.class").unwrap().unwrap(), b"mod");
-        assert_eq!(&*jar.read("META-INF/versions/25/p/A.class").unwrap().unwrap(), b"v25");
+        assert_eq!(
+            &*jar.read("META-INF/versions/25/p/A.class").unwrap().unwrap(),
+            b"v25"
+        );
         let jar8 = JarArchive::open(&p, 8).unwrap();
         assert_eq!(&*jar8.read("p/A.class").unwrap().unwrap(), b"base");
         assert!(jar8.read("module-info.class").unwrap().is_none());
@@ -610,7 +643,13 @@ pub(crate) mod tests {
 
     #[test]
     fn duplicate_names_last_wins() {
-        let zip = build_zip(&[("d.txt", Some(b"first"), false), ("d.txt", Some(b"second"), false)], b"");
+        let zip = build_zip(
+            &[
+                ("d.txt", Some(b"first"), false),
+                ("d.txt", Some(b"second"), false),
+            ],
+            b"",
+        );
         let p = write_temp("dup.jar", &zip);
         let jar = JarArchive::open(&p, 21).unwrap();
         assert_eq!(&*jar.read("d.txt").unwrap().unwrap(), b"second");
@@ -639,8 +678,12 @@ pub(crate) mod tests {
 
     #[test]
     fn manifest_parsing() {
-        assert!(manifest_is_multi_release(b"Manifest-Version: 1.0\nmulti-release:  TRUE \n"));
-        assert!(!manifest_is_multi_release(b"Manifest-Version: 1.0\n\nMulti-Release: true\n"));
+        assert!(manifest_is_multi_release(
+            b"Manifest-Version: 1.0\nmulti-release:  TRUE \n"
+        ));
+        assert!(!manifest_is_multi_release(
+            b"Manifest-Version: 1.0\n\nMulti-Release: true\n"
+        ));
         assert!(manifest_is_multi_release(b"Multi-Rel\r\n ease: true\r\n"));
     }
 }
