@@ -234,7 +234,7 @@ mod scopes {
         let stream = functions(scope, "stream");
         eprintln!("ArrayList.stream: {stream:#?}");
         // `stream` comes from the JVM-mapped scope of `kotlin.collections.Collection`.
-        assert!(stream.is_empty(), "{stream:?}");
+        assert_eq!(stream.len(), 1, "{stream:?}");
         let size = functions(scope, "size");
         eprintln!("ArrayList.size: {size:#?}");
     }
@@ -319,6 +319,52 @@ mod scopes {
         scope.process_declared_constructors(&mut |c| ctors.push(render::render_callable(c)));
         eprintln!("{ctors:?}");
         assert!(ctors[0].contains("vararg"), "{ctors:?}");
+    }
+
+    #[test]
+    fn special_functions_erased_and_renamed() {
+        let Some(s) = session(&[]) else { return };
+        let ss = scope_session(&s);
+        let al = class(&s, "java/util/ArrayList");
+        let scope = java_use_site_member_scope(ss, al);
+        let remove_at = functions(scope, "removeAt");
+        eprintln!("ArrayList.removeAt: {remove_at:?}");
+        assert_eq!(remove_at.len(), 1, "{remove_at:?}");
+        assert!(remove_at[0].contains("kotlin/Int"), "{remove_at:?}");
+        let remove = functions(scope, "remove");
+        eprintln!("ArrayList.remove: {remove:?}");
+        assert!(
+            remove.iter().all(|f| !f.contains("kotlin/Int)")),
+            "remove(int) is shown as removeAt: {remove:?}"
+        );
+        assert!(remove.iter().any(|f| f.contains(": R|E|): R|kotlin/Boolean|")), "{remove:?}");
+        let contains = functions(scope, "contains");
+        eprintln!("ArrayList.contains: {contains:?}");
+        assert_eq!(contains.len(), 1);
+        assert!(contains[0].contains(": R|E|"), "{contains:?}");
+        let index_of = functions(scope, "indexOf");
+        assert!(index_of[0].contains(": R|E|"), "{index_of:?}");
+
+        let string = class(&s, "java/lang/String");
+        let sscope = java_use_site_member_scope(ss, string);
+        let get = functions(sscope, "get");
+        eprintln!("String.get: {get:?}");
+        assert_eq!(get.len(), 1, "{get:?}");
+        assert!(functions(sscope, "charAt").is_empty(), "charAt is shown as get");
+        let integer = class(&s, "java/lang/Integer");
+        let iscope = java_use_site_member_scope(ss, integer);
+        let to_int = functions(iscope, "toInt");
+        eprintln!("Integer.toInt: {to_int:?}");
+        assert_eq!(to_int.len(), 1);
+        assert!(functions(iscope, "intValue").is_empty());
+        let hm = class(&s, "java/util/HashMap");
+        let hscope = java_use_site_member_scope(ss, hm);
+        let get = functions(hscope, "get");
+        eprintln!("HashMap.get: {get:?}");
+        assert_eq!(get.len(), 1);
+        assert!(get[0].contains(": R|K|"), "{get:?}");
+        // `size()` implements the `size` property: not a function of the Kotlin view.
+        assert!(functions(scope, "size").is_empty(), "{:?}", functions(scope, "size"));
     }
 
     fn mapped_functions(

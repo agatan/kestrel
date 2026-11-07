@@ -11,8 +11,8 @@ use ktrs_sema::name::{ClassId, FqName, Name};
 use ktrs_sema::symbols::{ClassSymbol, SessionId, Status};
 use ktrs_sema::types::TypeId;
 
-use super::facade::{FacadeKind, JavaFacade};
 use super::external::{KotlinClassSource, KotlinClassesForJava};
+use super::facade::{FacadeKind, JavaFacade};
 use super::session::{JavaLanguageSettings, LibraryJavaSession};
 use crate::library::{BuiltinsProvider, JavaClassFinder, JvmLibraryProvider, LibraryOptions};
 use crate::providers::{Callables, SymbolProvider};
@@ -136,7 +136,11 @@ impl KotlinClassSource for ProviderKotlinClasses {
         match class.data().status.get() {
             Some(s) => *s,
             // Before STATUS: public final (the declared modifiers are not known here).
-            None => Status { visibility: ktrs_sema::hir::Visibility::Public, modality: ktrs_sema::hir::Modality::Final, flags: 0 },
+            None => Status {
+                visibility: ktrs_sema::hir::Visibility::Public,
+                modality: ktrs_sema::hir::Modality::Final,
+                flags: 0,
+            },
         }
     }
     fn supertypes(&self, class: ClassSymbol) -> Option<&'static [TypeId]> {
@@ -156,7 +160,9 @@ pub fn java_source_provider(
     settings: JavaLanguageSettings,
 ) -> Arc<JavaSourceSymbolProvider> {
     let files = java_files.into_iter().map(|path| JavaSourceFile { path, text: None }).collect();
-    let external: Box<dyn ExternalClassProvider> = Box::new(KotlinClassesForJava { source: ProviderKotlinClasses { providers: kotlin.clone() } });
+    let external: Box<dyn ExternalClassProvider> = Box::new(KotlinClassesForJava {
+        source: ProviderKotlinClasses { providers: kotlin.clone() },
+    });
     let provider = Arc::new(JavaSourceSymbolProvider::new(session, classpath, files, Some(external)));
     let java_session: &'static LibraryJavaSession = Box::leak(Box::new(LibraryJavaSession::new(settings)));
     let mut providers: Vec<Arc<dyn SymbolProvider>> = kotlin;

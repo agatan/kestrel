@@ -8,14 +8,14 @@
 //! Entry points (`JavaScopeProvider`): [`java_use_site_member_scope`] and
 //! [`java_static_callable_member_scope`]; scopes are cached per scope session.
 //!
+//! The function part of `JavaClassUseSiteMemberScope` (`collectFunctions`, `processSpecialFunctions`,
+//! `isVisibleInCurrentClass`) is in [`super::special`].
+//!
 //! # Deviations
 //!
-//! `JavaClassUseSiteMemberScope` is ported without its special-function path
-//! (`processSpecialFunctions`: overrides with erased value parameters such as
-//! `contains(Object)`, builtins renamed on the JVM such as `charAt` → `get` / `removeAt`, the
-//! hidden copies of such members) and without `isVisibleInCurrentClass` filtering of functions
-//! that implement properties; every Java class takes the "fast path". Special getter names of
-//! builtin properties (`BuiltinSpecialProperties`) are not used for synthetic property overrides.
+//! Special getter names of builtin properties (`BuiltinSpecialProperties`) are not used for
+//! synthetic property overrides, and suspend Java methods (`replaceWithWrapperSymbolIfNeeded`)
+//! are not turned into suspend functions.
 
 use std::sync::LazyLock;
 
@@ -45,7 +45,7 @@ use crate::member_scopes::session::ScopeSession;
 use crate::member_scopes::subst::ScopeSubstitutor;
 use crate::member_scopes::{
     default_type, is_static_raw, process_all_overridden_in_scopes, raw_status, unwrap_fake_overrides, ClassifierSymbol, ContainingNamesAwareScope,
-    FirScope, MemberWithBaseScope, NameSet, NamesAwareRef, OverriddenKind, ProcessorAction, ScopeEnv, ScopeRef, TypeScope,
+    FirScope, NameSet, NamesAwareRef, OverriddenKind, ProcessorAction, ScopeEnv, ScopeRef, TypeScope,
 };
 
 // ----------------------------------------------------------------------------- per-session context
@@ -281,7 +281,7 @@ impl JavaOverrideChecker {
     }
 
     /// `doesReturnTypesHaveSameKind`.
-    fn does_return_types_have_same_kind(&self, candidate: CallableSymbol, base: CallableSymbol) -> bool {
+    pub(super) fn does_return_types_have_same_kind(&self, candidate: CallableSymbol, base: CallableSymbol) -> bool {
         let (Some(ct), Some(bt)) = (candidate.data().return_type.get().copied(), base.data().return_type.get().copied()) else {
             return true;
         };
@@ -560,22 +560,22 @@ impl PlatformSpecificOverridabilityRules for JavaOverridabilityRules {
 
 // ----------------------------------------------------------------------------- use-site scope
 
-type Results = &'static [&'static ResultOfIntersection];
+pub(super) type Results = &'static [&'static ResultOfIntersection];
 
-struct MembersEntry {
-    members: &'static [CallableSymbol],
-    direct_overridden: &'static [(CallableSymbol, Results)],
+pub(super) struct MembersEntry {
+    pub(super) members: &'static [CallableSymbol],
+    pub(super) direct_overridden: &'static [(CallableSymbol, Results)],
     /// `functionsFromSupertypes[name]` / `propertiesFromSupertypes[name]`.
-    from_supertypes: Results,
+    pub(super) from_supertypes: Results,
 }
 
 /// `JavaClassUseSiteMemberScope` (fast path only, see the module docs).
 pub struct JavaClassUseSiteMemberScope {
     pub class: ClassSymbol,
-    cx: &'static JavaScopeContext,
-    override_checker: &'static JavaOverrideChecker,
+    pub(super) cx: &'static JavaScopeContext,
+    pub(super) override_checker: &'static JavaOverrideChecker,
     super_type_scopes: &'static [ScopeRef],
-    context: &'static TypeIntersectionScopeContext,
+    pub(super) context: &'static TypeIntersectionScopeContext,
     members: &'static ClassMembers,
     callable_names: NameSet,
     classifier_names: NameSet,
@@ -620,16 +620,19 @@ impl JavaClassUseSiteMemberScope {
         })
     }
 
-    fn declared(&self, name: Name) -> &'static [CallableSymbol] {
+    pub(super) fn declared(&self, name: Name) -> &'static [CallableSymbol] {
         self.members.callables.get(&name).map_or(&[], |v| &v[..])
     }
 
-    fn intern(results: Vec<ResultOfIntersection>) -> Results {
+    pub(super) fn intern(results: Vec<ResultOfIntersection>) -> Results {
         leak_slice(results.into_iter().map(|r| leak(r) as &'static ResultOfIntersection).collect())
     }
 
     /// `collectDirectOverriddenForDeclared` + `collectNonOverriddenDeclarations` for one kind.
     fn collect(&self, name: Name, kind: OverriddenKind) -> MembersEntry {
+        if kind == OverriddenKind::Function {
+            return self.collect_functions(name);
+        }
         let mut destination: Vec<CallableSymbol> = Vec::new();
         let mut direct: Vec<(CallableSymbol, Results)> = Vec::new();
         let all_from_supertypes: Results = Self::intern(self.context.collect_intersection_results_for_callables(name, kind));
@@ -650,22 +653,9 @@ impl JavaClassUseSiteMemberScope {
                 OverriddenKind::Property => matches!(s.kind(), CallableKind::Field | CallableKind::Property),
             })
             .collect();
-        for &symbol in &declared {
-            if kind == OverriddenKind::Function {
-                let mut out: Vec<&'static ResultOfIntersection> = Vec::new();
-                for r in &from_supertypes {
-                    self.direct_overridden_for_declared(r, symbol, &mut out);
-                }
-                direct.push((symbol, leak_slice(out)));
-            }
-            destination.push(symbol);
-        }
+        destination.extend(declared.iter().copied());
         match kind {
-            OverriddenKind::Function => {
-                for r in &from_supertypes {
-                    self.non_overridden(r, &declared, &mut destination);
-                }
-            }
+            OverriddenKind::Function => unreachable!("functions are collected by `collect_functions`"),
             OverriddenKind::Property => {
                 // `collectProperties`: a field from a Java superclass (unless shadowed), then the
                 // properties from supertypes, overridden by synthetic properties of getters.
@@ -688,61 +678,6 @@ impl JavaClassUseSiteMemberScope {
             members: leak_slice(destination),
             direct_overridden: leak_slice(direct),
             from_supertypes: all_from_supertypes,
-        }
-    }
-
-    fn direct_overridden_for_declared(
-        &self,
-        result: &'static ResultOfIntersection,
-        declared: CallableSymbol,
-        out: &mut Vec<&'static ResultOfIntersection>,
-    ) {
-        let checker = self.override_checker;
-        match result {
-            ResultOfIntersection::SingleMember { chosen_symbol, .. } => {
-                if checker.is_overridden_function(declared, *chosen_symbol) {
-                    out.push(result);
-                }
-            }
-            ResultOfIntersection::NonTrivial { overridden_members, .. } => {
-                let (overridden, non_overridden): (Vec<MemberWithBaseScope>, Vec<MemberWithBaseScope>) = overridden_members
-                    .iter()
-                    .partition(|m| checker.is_overridden_function(declared, m.member));
-                if non_overridden.is_empty() {
-                    out.push(result);
-                } else if !overridden.is_empty() {
-                    let grouped = overridden.iter().map(|m| (m.base_scope, SmallVec::from_elem(m.member, 1))).collect();
-                    for r in self.context.convert_grouped_callables_to_intersection_results(grouped) {
-                        out.push(leak(r));
-                    }
-                }
-            }
-        }
-    }
-
-    fn overridden_by(&self, base: CallableSymbol, declared: &[CallableSymbol]) -> bool {
-        declared.iter().any(|d| self.override_checker.is_overridden_function(*d, base))
-    }
-
-    fn non_overridden(&self, result: &'static ResultOfIntersection, declared: &[CallableSymbol], destination: &mut Vec<CallableSymbol>) {
-        match result {
-            ResultOfIntersection::SingleMember { chosen_symbol, .. } => {
-                if !self.overridden_by(*chosen_symbol, declared) {
-                    destination.push(*chosen_symbol);
-                }
-            }
-            ResultOfIntersection::NonTrivial { overridden_members, .. } => {
-                let (visible, overridden): (Vec<MemberWithBaseScope>, Vec<MemberWithBaseScope>) =
-                    overridden_members.iter().partition(|m| !self.overridden_by(m.member, declared));
-                if overridden.is_empty() {
-                    destination.push(result.chosen_symbol());
-                } else if !visible.is_empty() {
-                    let grouped = visible.iter().map(|m| (m.base_scope, SmallVec::from_elem(m.member, 1))).collect();
-                    for r in self.context.convert_grouped_callables_to_intersection_results(grouped) {
-                        destination.push(leak(r).chosen_symbol());
-                    }
-                }
-            }
         }
     }
 
@@ -791,7 +726,7 @@ impl JavaClassUseSiteMemberScope {
         })
     }
 
-    fn entry(&self, name: Name, kind: OverriddenKind) -> &'static MembersEntry {
+    pub(super) fn entry(&self, name: Name, kind: OverriddenKind) -> &'static MembersEntry {
         match kind {
             OverriddenKind::Function => self.functions.get_or_insert_with(name, || leak(self.collect(name, kind))),
             OverriddenKind::Property => self.properties.get_or_insert_with(name, || leak(self.collect(name, kind))),

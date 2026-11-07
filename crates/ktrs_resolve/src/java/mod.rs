@@ -18,6 +18,7 @@
 //!   BuiltinSpecialProperties.kt → [`jvm_signatures`]
 //! - JvmMappedScope.kt, JvmMappedScopes.kt, FirJvmPlatformDeclarationFilter.kt → [`mapped`]
 //! - FirSamResolver.kt (SAM interface detection) → [`sam`]
+//! - JavaClassUseSiteMemberScope.kt (functions), JavaScopeUtils.kt → [`special`]
 //! - Synthetics.kt (`FirSyntheticPropertiesScope`), propertiesConventionUtil.kt → [`synthetic`]
 //! - Kotlin classes seen from Java sources (`ExternalClassProvider`) → [`external`]
 //! - the `FirSession` Java code runs in, `JavaTypeEnhancementState` flags → [`session`]
@@ -43,5 +44,6 @@ pub mod provider;
 pub mod sam;
 pub mod scopes;
 pub mod session;
+pub mod special;
 pub mod synthetic;
 pub mod type_conversion;

@@ -191,6 +191,23 @@ pub fn java_member_info(sym: CallableSymbol) -> Option<&'static JavaMemberInfo> 
     MEMBER_INFOS.get(&sym)
 }
 
+/// Registers `copy` (a renamed or re-typed copy of a declared Java method, `buildJavaMethodCopy`)
+/// as built from the same Java declaration as `original`.
+pub(crate) fn copy_member_info(original: CallableSymbol, copy: CallableSymbol) {
+    if let Some(i) = java_member_info(original) {
+        MEMBER_INFOS.insert(
+            copy,
+            JavaMemberInfo {
+                class: i.class,
+                kind: i.kind,
+                stack: i.stack,
+                is_primary: i.is_primary,
+                is_java_record_component: i.is_java_record_component,
+            },
+        );
+    }
+}
+
 impl JavaFacade {
     /// Creates a facade over a Java model session; it lives for the whole process. The session
     /// is bound later ([`JavaFacade::bind`]) because it usually contains the facade's provider.

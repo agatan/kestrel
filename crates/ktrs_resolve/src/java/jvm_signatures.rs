@@ -472,3 +472,125 @@ pub fn property_name_candidates_by_special_getter_name(name: Name) -> Vec<Name> 
     });
     MAP.get(name.as_str()).map_or_else(Vec::new, |v| v.iter().map(|n| Name::new(n)).collect())
 }
+
+/// `SpecialGenericSignatures.NAME_AND_SIGNATURE_TO_JVM_REPRESENTATION_NAME_MAP` as (built-in
+/// signature, built-in name, JVM name), in declaration order.
+static RENAMED_BUILT_INS: LazyLock<Vec<(String, &'static str, &'static str)>> = LazyLock::new(|| {
+    let a = "java/util/concurrent/atomic/";
+    let o = "Ljava/lang/Object;";
+    let mut v: Vec<(String, &'static str, &'static str)> = Vec::new();
+    let mut add =
+        |class: String, name: &'static str, params: &str, ret: &str, jvm: &'static str| v.push((format!("{class}.{name}({params}){ret}"), name, jvm));
+    for (n, d, j) in [
+        ("toByte", "B", "byteValue"),
+        ("toShort", "S", "shortValue"),
+        ("toInt", "I", "intValue"),
+        ("toLong", "J", "longValue"),
+        ("toFloat", "F", "floatValue"),
+        ("toDouble", "D", "doubleValue"),
+    ] {
+        add("java/lang/Number".into(), n, "", d, j);
+    }
+    add("java/util/List".into(), "removeAt", "I", o, "remove");
+    add("java/lang/CharSequence".into(), "get", "I", "C", "charAt");
+    for (c, t) in [("AtomicInteger", "I"), ("AtomicLong", "J")] {
+        add(format!("{a}{c}"), "load", "", t, "get");
+        add(format!("{a}{c}"), "store", t, "V", "set");
+        add(format!("{a}{c}"), "exchange", t, t, "getAndSet");
+        add(format!("{a}{c}"), "fetchAndAdd", t, t, "getAndAdd");
+        add(format!("{a}{c}"), "addAndFetch", t, t, "addAndGet");
+    }
+    add(format!("{a}AtomicBoolean"), "load", "", "Z", "get");
+    add(format!("{a}AtomicBoolean"), "store", "Z", "V", "set");
+    add(format!("{a}AtomicBoolean"), "exchange", "Z", "Z", "getAndSet");
+    add(format!("{a}AtomicReference"), "load", "", o, "get");
+    add(format!("{a}AtomicReference"), "store", o, "V", "set");
+    add(format!("{a}AtomicReference"), "exchange", o, o, "getAndSet");
+    for (c, t) in [("AtomicIntegerArray", "I"), ("AtomicLongArray", "J")] {
+        add(format!("{a}{c}"), "loadAt", "I", t, "get");
+        add(format!("{a}{c}"), "storeAt", &format!("I{t}"), "V", "set");
+        add(format!("{a}{c}"), "exchangeAt", &format!("I{t}"), t, "getAndSet");
+        add(format!("{a}{c}"), "compareAndSetAt", &format!("I{t}{t}"), "Z", "compareAndSet");
+        add(format!("{a}{c}"), "fetchAndAddAt", &format!("I{t}"), t, "getAndAdd");
+        add(format!("{a}{c}"), "addAndFetchAt", &format!("I{t}"), t, "addAndGet");
+    }
+    add(format!("{a}AtomicReferenceArray"), "loadAt", "I", o, "get");
+    add(format!("{a}AtomicReferenceArray"), "storeAt", &format!("I{o}"), "V", "set");
+    add(format!("{a}AtomicReferenceArray"), "exchangeAt", &format!("I{o}"), o, "getAndSet");
+    add(
+        format!("{a}AtomicReferenceArray"),
+        "compareAndSetAt",
+        &format!("I{o}{o}"),
+        "Z",
+        "compareAndSet",
+    );
+    v
+});
+
+/// `SIGNATURE_TO_JVM_REPRESENTATION_NAME[signature]`: the JVM name of a renamed built-in.
+pub fn jvm_name_of_renamed_built_in(signature: &str) -> Option<&'static str> {
+    RENAMED_BUILT_INS.iter().find(|(s, _, _)| s == signature).map(|(_, _, j)| *j)
+}
+
+/// `ORIGINAL_SHORT_NAMES` (`sameAsRenamedInJvmBuiltin`).
+pub fn is_same_as_renamed_in_jvm_builtin(name: Name) -> bool {
+    RENAMED_BUILT_INS.iter().any(|(_, n, _)| *n == name.as_str())
+}
+
+/// `getBuiltinFunctionNamesByJvmName` (`JVM_SHORT_NAME_TO_BUILTIN_SHORT_NAMES_MAP`, last wins).
+pub fn builtin_function_name_by_jvm_name(name: Name) -> Option<Name> {
+    RENAMED_BUILT_INS
+        .iter()
+        .rev()
+        .find(|(_, _, j)| *j == name.as_str())
+        .map(|(_, n, _)| Name::new(n))
+}
+
+/// `ERASED_VALUE_PARAMETERS_SIGNATURES` and their short names.
+static ERASED_VALUE_PARAMETERS: LazyLock<Vec<(&'static str, String)>> = LazyLock::new(|| {
+    let o = "Ljava/lang/Object;";
+    let mut v = vec![
+        ("contains", format!("java/util/Collection.contains({o})Z")),
+        ("remove", format!("java/util/Collection.remove({o})Z")),
+        ("containsKey", format!("java/util/Map.containsKey({o})Z")),
+        ("containsValue", format!("java/util/Map.containsValue({o})Z")),
+        ("remove", format!("java/util/Map.remove({o}{o})Z")),
+        ("getOrDefault", format!("java/util/Map.getOrDefault({o}{o}){o}")),
+        ("get", format!("java/util/Map.get({o}){o}")),
+        ("remove", format!("java/util/Map.remove({o}){o}")),
+        ("indexOf", format!("java/util/List.indexOf({o})I")),
+        ("lastIndexOf", format!("java/util/List.lastIndexOf({o})I")),
+    ];
+    for n in ERASED_COLLECTION_PARAMETER_NAMES {
+        v.push((n, format!("java/util/Collection.{n}(Ljava/util/Collection;)Z")));
+    }
+    v
+});
+
+/// `ERASED_COLLECTION_PARAMETER_NAMES`.
+pub const ERASED_COLLECTION_PARAMETER_NAMES: [&str; 3] = ["containsAll", "removeAll", "retainAll"];
+
+/// `sameAsBuiltinMethodWithErasedValueParameters`.
+pub fn is_same_as_builtin_method_with_erased_value_parameters(name: Name) -> bool {
+    ERASED_VALUE_PARAMETERS.iter().any(|(n, _)| *n == name.as_str())
+}
+
+/// `ERASED_VALUE_PARAMETERS_SIGNATURES`.
+pub fn has_erased_value_parameters_in_java(signature: &str) -> bool {
+    ERASED_VALUE_PARAMETERS.iter().any(|(_, s)| s == signature)
+}
+
+/// `BuiltinSpecialProperties.SPECIAL_SHORT_NAMES`.
+pub fn is_builtin_special_property_short_name(name: Name) -> bool {
+    matches!(name.as_str(), "name" | "ordinal" | "size" | "length" | "keys" | "values" | "entries")
+}
+
+/// `computeJvmDescriptor(includeReturnType = false)` with a custom name and parameter types.
+pub fn jvm_descriptor_without_return(env: &dyn TypeEnv, name: &str, parameters: impl IntoIterator<Item = TypeId>) -> String {
+    let mut out = format!("{name}(");
+    for p in parameters {
+        append_cone_type(env, p, &mut out, &mut Vec::new());
+    }
+    out.push(')');
+    out
+}
