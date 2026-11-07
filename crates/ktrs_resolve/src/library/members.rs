@@ -3,7 +3,8 @@
 //! compiler/fir/tree/src/org/jetbrains/kotlin/fir/EnumClassUtils.kt from the Kotlin project
 //! (Copyright 2010-2026 JetBrains s.r.o. and Kotlin Programming Language contributors, Apache
 //! License 2.0). Modified: translated to Rust; declarations become `CallableSymbol`s with all
-//! phase data filled at creation; contracts and KDoc are not loaded.
+//! phase data filled at creation; KDoc is not loaded; contracts are kept in a side table
+//! (`extras::contract`).
 
 use std::sync::Arc;
 
@@ -29,6 +30,7 @@ use ktrs_sema::types::{Args, Projection, TypeId, TypeParamId};
 
 use super::annotations::{CallableKind, CallableProto};
 use super::context::{fail, Context, DResult};
+use super::contracts::ContractOwner;
 use super::extras::{self, CallableExtras, ContainerSource, ReturnValueStatus};
 
 /// `ProtoEnumFlags.visibility`.
@@ -321,7 +323,15 @@ impl Context<'_> {
             is_from_annotation_class: false,
             is_primary_constructor: false,
         });
-        Ok(b.alloc(self))
+        let contract = match &p.contract {
+            Some(c) => local.load_contract(c, &ContractOwner::of(&b.signature, None))?,
+            None => None,
+        };
+        let sym = b.alloc(self);
+        if let Some(c) = contract {
+            extras::set_contract(sym, c);
+        }
+        Ok(sym)
     }
 
     /// `loadProperty`. Returns the symbol and, for annotation class properties, the default value
@@ -538,6 +548,13 @@ impl Context<'_> {
             value_parameters: SmallVec::new(),
         };
         b.annotations = annotations;
+        for (accessor, contract) in [(getter, &p.getter_contract), (setter, &p.setter_contract)] {
+            let (Some(accessor), Some(contract)) = (accessor, contract) else { continue };
+            let owner = ContractOwner::of(&b.signature, accessor.data().signature.get());
+            if let Some(c) = local.load_contract(contract, &owner)? {
+                extras::set_contract(accessor, c);
+            }
+        }
         b.accessors = Some(PropertyAccessors {
             getter,
             setter,

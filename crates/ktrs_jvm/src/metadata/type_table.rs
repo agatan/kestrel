@@ -157,6 +157,14 @@ impl TypeTable {
         self.list(&f.context_receiver_type, &f.context_receiver_type_id)
     }
 
+    /// `Expression.isInstanceType(typeTable)` (contracts).
+    pub fn expression_is_instance_type<'a>(
+        &'a self,
+        e: &'a proto::Expression,
+    ) -> Result<Option<&'a proto::Type>> {
+        self.pick(e.is_instance_type.as_ref(), e.is_instance_type_id)
+    }
+
     pub fn property_return_type<'a>(&'a self, p: &'a proto::Property) -> Result<&'a proto::Type> {
         self.required(
             p.return_type.as_ref(),

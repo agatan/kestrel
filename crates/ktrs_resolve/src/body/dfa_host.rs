@@ -3,8 +3,8 @@
 //! answered from the arenas being resolved, and expression identities (`ExprRef`, stable for
 //! the lifetime of the file's `DataFlowAnalyzerContext`).
 //!
-//! Not modeled yet (answers are conservative: no smart cast is derived from them): contracts
-//! of callees (`call_contract_info`), `equals` override contracts, equality bound types,
+//! Contracts of callees are answered by `crate::contracts`. Not modeled yet (answers are
+//! conservative: no smart cast is derived from them): `equals` override contracts, equality bound types,
 //! sealed/enum siblings and explicit backing fields.
 
 use std::cell::RefCell;
@@ -59,7 +59,7 @@ impl BodyResolver {
 
     /// The expression of an `ExprRef` (current arena, an arena being resolved further out, or a
     /// published body).
-    fn expr_of(&self, r: ExprRef) -> Option<&Expr> {
+    pub(crate) fn expr_of(&self, r: ExprRef) -> Option<&Expr> {
         let (body, e) = self.deref_xref(r);
         if body == self.body_id {
             return self.arena.exprs.get(e.idx());
@@ -307,8 +307,8 @@ impl DfaHost for BodyResolver {
         matches!(c.data().like, ClassLikeKind::Class(_)).then_some(true)
     }
 
-    fn call_contract_info(&self, _call: ExprRef) -> Option<CallContractInfo> {
-        None
+    fn call_contract_info(&self, call: ExprRef) -> Option<CallContractInfo> {
+        self.contract_info_of_call(call)
     }
 
     fn equals_is_safe_for_smart_cast(&self, _left_type: TypeId) -> bool {

@@ -4,6 +4,7 @@
 pub mod body;
 pub mod calls;
 pub mod checkers;
+pub mod contracts;
 pub mod diagnostics;
 pub mod dfa;
 pub mod driver;

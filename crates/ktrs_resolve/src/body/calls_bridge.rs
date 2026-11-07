@@ -265,6 +265,9 @@ impl BodyResolver {
         if skip_even_partial_completion {
             return id;
         }
+        if matches!(self.kind(id), ExprKind::Call { .. }) {
+            self.replace_lambda_argument_effects(&candidate);
+        }
         let result = completion::complete_call(self, &candidate, mode);
         if result.writes.is_empty() {
             if !self.ty(id).is_some_and(|t| t.is_error()) {

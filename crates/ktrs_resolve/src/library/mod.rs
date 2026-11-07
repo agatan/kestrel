@@ -35,7 +35,7 @@
 //!   (`Outer$Nested`, `$DefaultImpls`, the multifile facade holding constants, `Container`
 //!   annotation classes) are read from the same root as the class, which keeps the global cache
 //!   sound; compilers always emit them into the same output.
-//! - Contracts, KDoc, version requirements, compiler-plugin metadata, function type kinds
+//! - KDoc, version requirements, compiler-plugin metadata, function type kinds
 //!   registered by compiler plugins and the serialization plugin's property order are not loaded.
 //! - Data without a field in `ktrs_sema::symbols` is kept in [`extras`].
 
@@ -46,6 +46,7 @@ mod builtins;
 mod cache;
 mod class;
 mod consts;
+mod contracts;
 mod context;
 pub mod extras;
 mod jvm_annotations;

@@ -92,6 +92,8 @@ pub struct BodyResolver {
     pub implicit_type_only: bool,
     /// `FirExpressionsResolveTransformer.containingSafeCallExpression`.
     pub containing_safe_call_expression: Option<ExprId>,
+    /// `FirAbstractContractResolveTransformerDispatcher.insideContractDescription`.
+    pub inside_contract_description: bool,
 }
 
 impl BodyResolver {
@@ -132,6 +134,7 @@ impl BodyResolver {
             context: BodyResolveContext::new(),
             implicit_type_only,
             containing_safe_call_expression: None,
+            inside_contract_description: false,
         }
     }
 

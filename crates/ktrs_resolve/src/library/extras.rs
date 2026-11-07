@@ -11,6 +11,7 @@ use ktrs_sema::symbols::{AnnotationValue, CallableSymbol, ClassSymbol};
 use ktrs_sema::types::{TypeId, TypeParamId};
 
 use super::cache::SideTable;
+use crate::dfa::contracts::ResolvedContract;
 
 /// Where a library declaration came from: `KotlinJvmBinarySourceElement` (classes) /
 /// `JvmPackagePartSource` (top-level callables and type aliases). Checkers use it for
@@ -86,6 +87,9 @@ pub struct CallableExtras {
 static CLASS_EXTRAS: LazyLock<SideTable<ClassSymbol, ClassExtras>> = LazyLock::new(SideTable::new);
 static CALLABLE_EXTRAS: LazyLock<SideTable<CallableSymbol, CallableExtras>> =
     LazyLock::new(SideTable::new);
+/// `resolvedContractDescription` of deserialized functions and property accessors.
+static CONTRACTS: LazyLock<SideTable<CallableSymbol, Arc<ResolvedContract>>> =
+    LazyLock::new(SideTable::new);
 static TYPE_PARAMETER_ANNOTATIONS: LazyLock<SideTable<TypeParamId, Box<[AnnotationValue]>>> =
     LazyLock::new(SideTable::new);
 
@@ -95,6 +99,15 @@ pub fn class_extras(symbol: ClassSymbol) -> Option<&'static ClassExtras> {
 
 pub fn callable_extras(symbol: CallableSymbol) -> Option<&'static CallableExtras> {
     CALLABLE_EXTRAS.get(&symbol)
+}
+
+/// The contract of a deserialized function or property accessor.
+pub fn contract(symbol: CallableSymbol) -> Option<&'static Arc<ResolvedContract>> {
+    CONTRACTS.get(&symbol)
+}
+
+pub(crate) fn set_contract(symbol: CallableSymbol, contract: ResolvedContract) {
+    CONTRACTS.insert(symbol, Arc::new(contract));
 }
 
 /// Annotations of a deserialized type parameter (e.g. `@kotlin.internal.OnlyInputTypes`).
