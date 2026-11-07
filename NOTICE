@@ -1,0 +1,13 @@
+ktrs
+Copyright 2026 ktrs contributors
+
+This product includes software derived from the Kotlin Programming Language
+(https://github.com/JetBrains/kotlin), Copyright 2010-2026 JetBrains s.r.o. and
+Kotlin Programming Language contributors, licensed under the Apache License 2.0.
+In particular, the lexer and parser in crates/ktrs_syntax are ports of
+compiler/psi/parser (Kotlin.flex, KotlinParsing.java, KotlinExpressionParsing.java,
+KotlinWhitespaceAndCommentsBinders.kt) and have been modified (translated to Rust).
+
+This product reads Kotlin metadata whose schema is defined in
+core/metadata/src/metadata.proto and core/metadata.jvm/src/jvm_metadata.proto
+of the Kotlin project (Apache License 2.0).
