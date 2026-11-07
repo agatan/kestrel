@@ -271,6 +271,23 @@ mod scopes {
         eprintln!("Function: {}", render::render_type(f.function_type));
     }
 
+    #[test]
+    fn annotation_methods_are_properties() {
+        let Some(s) = session(&[]) else { return };
+        let ss = scope_session(&s);
+        let target = class(&s, "java/lang/annotation/Target");
+        let scope = java_use_site_member_scope(ss, target);
+        let mut props = Vec::new();
+        scope.process_properties_by_name(Name::new("value"), &mut |p| props.push(p));
+        assert_eq!(props.len(), 1);
+        assert_eq!(render::render_type(*props[0].data().return_type.get().unwrap()), "kotlin/Array<java/lang/annotation/ElementType>");
+        assert!(functions(scope, "value").is_empty());
+        let mut ctors = Vec::new();
+        scope.process_declared_constructors(&mut |c| ctors.push(render::render_callable(c)));
+        eprintln!("{ctors:?}");
+        assert!(ctors[0].contains("vararg"), "{ctors:?}");
+    }
+
     fn mapped_functions(ss: &'static ScopeSession, s: &LibrarySession, class_id: &str, name: &str) -> Vec<(String, Option<ktrs_resolve::java::mapped::JdkMemberStatus>)> {
         let c = class(s, class_id);
         let declared = ss.declared_member_scope(c);

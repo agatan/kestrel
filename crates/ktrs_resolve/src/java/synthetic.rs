@@ -19,6 +19,7 @@ use std::sync::LazyLock;
 use parking_lot::RwLock;
 use rustc_hash::{FxHashMap, FxHashSet};
 
+use ktrs_sema::hir::Modality;
 use ktrs_sema::name::{CallableId, Name};
 use ktrs_sema::standard::standard_class_ids;
 use ktrs_sema::symbols::{
@@ -168,11 +169,18 @@ pub fn property_names_candidates_by_accessor_name(name: Name) -> Vec<Name> {
 
 // ----------------------------------------------------------------------------- symbols
 
-static SYNTHETIC: LazyLock<RwLock<FxHashMap<(SessionId, Name, CallableSymbol, Option<CallableSymbol>), CallableSymbol>>> =
+static SYNTHETIC: LazyLock<RwLock<FxHashMap<(SessionId, Name, CallableSymbol, Option<CallableSymbol>, Option<Modality>), CallableSymbol>>> =
     LazyLock::new(Default::default);
 
-fn build_synthetic_property(session: SessionId, id: CallableId, name: Name, getter: CallableSymbol, setter: Option<CallableSymbol>) -> CallableSymbol {
-    let key = (session, name, getter, setter);
+fn build_synthetic_property(
+    session: SessionId,
+    id: CallableId,
+    name: Name,
+    getter: CallableSymbol,
+    setter: Option<CallableSymbol>,
+    modality: Option<Modality>,
+) -> CallableSymbol {
+    let key = (session, name, getter, setter, modality);
     if let Some(s) = SYNTHETIC.read().get(&key) {
         return *s;
     }
@@ -190,7 +198,7 @@ fn build_synthetic_property(session: SessionId, id: CallableId, name: Name, gett
     }
     let gs = *g.status.get().expect("getter status");
     status.visibility = gs.visibility;
-    status.modality = gs.modality;
+    status.modality = modality.unwrap_or(gs.modality);
     d.status.set(status).expect("fresh");
     d.signature.set(Signature::default()).expect("fresh");
     d.return_type.set(*g.return_type.get().expect("getter return type")).expect("fresh");
@@ -208,7 +216,18 @@ pub fn java_overridden_synthetic_property(class: ClassSymbol, name: Name, getter
         // Library classes: the property belongs to no source session.
         _ => SessionId(u32::MAX),
     };
-    build_synthetic_property(session, CallableId::member(class.class_id(), name), name, getter, setter)
+    build_synthetic_property(session, CallableId::member(class.class_id(), name), name, getter, setter, None)
+}
+
+/// The property of a Java annotation class method (`JavaAnnotationSyntheticPropertiesScope`):
+/// the method's status with `final` modality.
+pub fn java_annotation_synthetic_property(class: ClassSymbol, getter: CallableSymbol) -> CallableSymbol {
+    let session = match class.data().origin {
+        Origin::JavaSource { session } => session,
+        _ => SessionId(u32::MAX),
+    };
+    let name = getter.name();
+    build_synthetic_property(session, CallableId::member(class.class_id(), name), name, getter, None, Some(Modality::Final))
 }
 
 /// The getter/setter of a synthetic property.
@@ -317,7 +336,7 @@ impl SyntheticPropertiesScope {
             Some(c) => CallableId::member(c, property),
             None => CallableId { name: property, ..g.id },
         };
-        processor(build_synthetic_property(self.env.session_id(), id, property, getter, matching_setter));
+        processor(build_synthetic_property(self.env.session_id(), id, property, getter, matching_setter, None));
     }
 
     /// `setterTypeIsConsistentWithGetterType` (the overridden-setter search for subtypes is not

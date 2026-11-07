@@ -15,9 +15,7 @@
 //! `contains(Object)`, builtins renamed on the JVM such as `charAt` → `get` / `removeAt`, the
 //! hidden copies of such members) and without `isVisibleInCurrentClass` filtering of functions
 //! that implement properties; every Java class takes the "fast path". Special getter names of
-//! builtin properties (`BuiltinSpecialProperties`) are not used for synthetic property overrides,
-//! and the annotation-class synthetic properties scope (`JavaAnnotationSyntheticPropertiesScope`)
-//! is not ported.
+//! builtin properties (`BuiltinSpecialProperties`) are not used for synthetic property overrides.
 
 use std::sync::LazyLock;
 
@@ -111,7 +109,13 @@ pub fn java_use_site_member_scope(ss: &'static ScopeSession, class: ClassSymbol)
     let cx = java_scope_context(ss);
     let scope = cx.use_site.get_or_insert_with(class, || {
         let use_site = JavaClassUseSiteMemberScope::new(cx, class);
-        leak(JavaClassMembersEnhancementScope { cx, owner: class, use_site, enhanced_to_original: RwLock::new(FxHashMap::default()) })
+        let enhancement: &'static JavaClassMembersEnhancementScope =
+            leak(JavaClassMembersEnhancementScope { cx, owner: class, use_site, enhanced_to_original: RwLock::new(FxHashMap::default()) });
+        if class.data().like == ClassLikeKind::Class(ClassKind::AnnotationClass) {
+            let names: FxHashSet<Name> = members(class).callables.iter().filter(|(_, v)| v.iter().any(|s| s.kind() == CallableKind::Function)).map(|(n, _)| *n).collect();
+            return leak(JavaAnnotationSyntheticPropertiesScope { owner: class, delegate: enhancement, names }) as ScopeRef;
+        }
+        enhancement
     });
     ss.use_site.insert_if_absent(class, scope)
 }
@@ -914,6 +918,58 @@ impl TypeScope for JavaClassMembersEnhancementScope {
     }
     fn describe(&self) -> String {
         format!("Java enhancement scope for {}", crate::member_scopes::fir_class_id_string(self.owner.class_id()))
+    }
+}
+
+// ----------------------------------------------------------------------------- annotations
+
+/// `JavaAnnotationSyntheticPropertiesScope`: the methods of a Java annotation class are its
+/// properties (`annotation.value`).
+pub struct JavaAnnotationSyntheticPropertiesScope {
+    owner: ClassSymbol,
+    delegate: &'static JavaClassMembersEnhancementScope,
+    names: FxHashSet<Name>,
+}
+
+impl FirScope for JavaAnnotationSyntheticPropertiesScope {
+    fn process_functions_by_name(&self, name: Name, processor: &mut dyn FnMut(CallableSymbol)) {
+        if self.names.contains(&name) {
+            return;
+        }
+        self.delegate.process_functions_by_name(name, processor);
+    }
+    fn process_properties_by_name(&self, name: Name, processor: &mut dyn FnMut(CallableSymbol)) {
+        if !self.names.contains(&name) {
+            return;
+        }
+        self.delegate.process_functions_by_name(name, &mut |f| processor(super::synthetic::java_annotation_synthetic_property(self.owner, f)));
+    }
+    fn process_classifiers_by_name_with_substitution(&self, name: Name, processor: &mut dyn FnMut(ClassifierSymbol, &ScopeSubstitutor)) {
+        self.delegate.process_classifiers_by_name_with_substitution(name, processor);
+    }
+    fn process_declared_constructors(&self, processor: &mut dyn FnMut(CallableSymbol)) {
+        self.delegate.process_declared_constructors(processor);
+    }
+}
+
+impl ContainingNamesAwareScope for JavaAnnotationSyntheticPropertiesScope {
+    fn callable_names(&self) -> &NameSet {
+        self.delegate.callable_names()
+    }
+    fn classifier_names(&self) -> &NameSet {
+        self.delegate.classifier_names()
+    }
+}
+
+impl TypeScope for JavaAnnotationSyntheticPropertiesScope {
+    fn process_direct_overridden_functions_with_base_scope(&self, _: CallableSymbol, _: &mut dyn FnMut(CallableSymbol, ScopeRef) -> ProcessorAction) -> ProcessorAction {
+        ProcessorAction::None
+    }
+    fn process_direct_overridden_properties_with_base_scope(&self, _: CallableSymbol, _: &mut dyn FnMut(CallableSymbol, ScopeRef) -> ProcessorAction) -> ProcessorAction {
+        ProcessorAction::None
+    }
+    fn describe(&self) -> String {
+        format!("Java annotation synthetic properties scope for {}", crate::member_scopes::fir_class_id_string(self.owner.class_id()))
     }
 }
 
