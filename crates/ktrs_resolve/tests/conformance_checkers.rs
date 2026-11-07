@@ -4,16 +4,14 @@
 //! and checked; the factories of ported checkers ([`FACTORIES`]) are scored in all positions.
 //! Reports precision and recall per factory and the mismatches (`FP`/`FN` lines) to
 //! `$KTRS_CONFORMANCE_OUT` when set; `KTRS_CONFORMANCE_FILTER` restricts the run to test paths
-//! containing it, `KTRS_CONFORMANCE_SHARD=i/n` to a shard of the cases.
+//! containing it. Cases run in child processes (`ktrs_conformance::shard`).
 //!
 //! `cargo test --release -p ktrs_resolve --test conformance_checkers -- --ignored --nocapture`
 
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 
-use rayon::prelude::*;
 
+use ktrs_conformance::shard::Outcome;
 use ktrs_conformance::{parse_test, Diag, TestCase};
 use ktrs_resolve::checkers::check_files;
 use ktrs_resolve::checkers::factory::DiagnosticSettings;
@@ -207,13 +205,6 @@ fn language_settings() -> LanguageVersionSettings {
     LanguageVersionSettings::default()
 }
 
-#[derive(Default)]
-struct Stats {
-    expected: usize,
-    actual: usize,
-    matched: usize,
-}
-
 #[test]
 #[ignore]
 fn checkers_conformance() {
@@ -235,115 +226,78 @@ fn checkers_conformance() {
     if let Ok(filter) = std::env::var("KTRS_CONFORMANCE_FILTER") {
         files.retain(|p| p.to_string_lossy().contains(&filter));
     }
-    // `KTRS_CONFORMANCE_SHARD=i/n`: every n-th case starting at i (resolved projects are leaked,
-    // so a full run is split over processes to bound memory).
-    if let Ok(shard) = std::env::var("KTRS_CONFORMANCE_SHARD") {
-        let (i, n) = shard.split_once('/').expect("KTRS_CONFORMANCE_SHARD=i/n");
-        let (i, n): (usize, usize) = (i.parse().expect("shard index"), n.parse().expect("shard count"));
-        files = files.into_iter().enumerate().filter(|(k, _)| k % n == i).map(|(_, p)| p).collect();
-    }
-    let stats: Mutex<BTreeMap<&str, Stats>> = Mutex::new(BTreeMap::new());
-    let report = Mutex::new(String::new());
-    let counts = Mutex::new((0usize, 0usize, 0usize));
     let settings = DiagnosticSettings::default();
-    // Each case's body resolution builds its own thread pool: bound the number of cases resolved
-    // at once.
-    let pool = rayon::ThreadPoolBuilder::new()
-        .num_threads(1)
+    let total = ktrs_conformance::shard::drive("checkers_conformance", files.len(), |range| {
+        let mut out = Outcome::default();
         // The checkers recurse over deep expressions like body resolution does.
-        .stack_size(256 << 20)
-        .build()
-        .expect("thread pool");
-    pool.install(|| {
-        files.par_iter().for_each(|path| {
-            let Some(c) = run_case(path, &root, &classpath, &settings) else {
-                counts.lock().unwrap().1 += 1;
-                return;
-            };
-            match c {
-                Err(msg) => {
-                    counts.lock().unwrap().2 += 1;
-                    report
-                        .lock()
-                        .unwrap()
-                        .push_str(&format!("PANIC {}: {msg}\n", path.display()));
-                }
-                Ok((case, actual, disabled)) => {
-                    counts.lock().unwrap().0 += 1;
-                    let relevant =
-                        |n: &str| FACTORIES.contains(&n) && !disabled.iter().any(|d| d == n);
-                    let expected: Vec<&Diag> =
-                        case.expected.iter().filter(|d| relevant(&d.name)).collect();
-                    let mut st = stats.lock().unwrap();
-                    let mut rep = String::new();
-                    for f in FACTORIES {
-                        let e: Vec<_> = expected
-                            .iter()
-                            .filter(|d| d.name == *f)
-                            .map(|d| (d.file, d.start, d.end))
-                            .collect();
-                        let a: Vec<_> = actual
-                            .iter()
-                            .filter(|d| d.3 == *f && relevant(d.3))
-                            .map(|d| (d.0, d.1, d.2))
-                            .collect();
-                        let m = a.iter().filter(|x| e.contains(x)).count();
-                        let s = st.entry(f).or_default();
-                        s.expected += e.len();
-                        s.actual += a.len();
-                        s.matched += m;
-                        for x in a.iter().filter(|x| !e.contains(x)) {
-                            let t = &case.files[x.0].text;
-                            rep.push_str(&format!(
-                                "FP {f} {}:{} `{}`\n",
-                                path.display(),
-                                x.1,
-                                &t[x.1 as usize..x.2 as usize]
-                            ));
-                        }
-                        for x in e.iter().filter(|x| !a.contains(x)) {
-                            let t = &case.files[x.0].text;
-                            rep.push_str(&format!(
-                                "FN {f} {}:{} `{}`\n",
-                                path.display(),
-                                x.1,
-                                &t[x.1 as usize..x.2 as usize]
-                            ));
+        let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(1)
+            .stack_size(256 << 20)
+            .build()
+            .expect("thread pool");
+        pool.install(|| {
+            for path in &files[range] {
+                let Some(c) = run_case(path, &root, &classpath, &settings) else {
+                    out.skip("skipped");
+                    continue;
+                };
+                match c {
+                    Err(msg) => {
+                        out.failed += 1;
+                        out.report
+                            .push_str(&format!("PANIC {}: {msg}\n", path.display()));
+                    }
+                    Ok((case, actual, disabled)) => {
+                        out.run += 1;
+                        let relevant =
+                            |n: &str| FACTORIES.contains(&n) && !disabled.iter().any(|d| d == n);
+                        let expected: Vec<&Diag> =
+                            case.expected.iter().filter(|d| relevant(&d.name)).collect();
+                        for f in FACTORIES {
+                            let e: Vec<_> = expected
+                                .iter()
+                                .filter(|d| d.name == *f)
+                                .map(|d| (d.file, d.start, d.end))
+                                .collect();
+                            let a: Vec<_> = actual
+                                .iter()
+                                .filter(|d| d.3 == *f && relevant(d.3))
+                                .map(|d| (d.0, d.1, d.2))
+                                .collect();
+                            let m = a.iter().filter(|x| e.contains(x)).count();
+                            let s = out.stats.entry(f.to_string()).or_default();
+                            s.expected += e.len();
+                            s.actual += a.len();
+                            s.matched += m;
+                            for x in a.iter().filter(|x| !e.contains(x)) {
+                                let t = &case.files[x.0].text;
+                                out.report.push_str(&format!(
+                                    "FP {f} {}:{} `{}`\n",
+                                    path.display(),
+                                    x.1,
+                                    &t[x.1 as usize..x.2 as usize]
+                                ));
+                            }
+                            for x in e.iter().filter(|x| !a.contains(x)) {
+                                let t = &case.files[x.0].text;
+                                out.report.push_str(&format!(
+                                    "FN {f} {}:{} `{}`\n",
+                                    path.display(),
+                                    x.1,
+                                    &t[x.1 as usize..x.2 as usize]
+                                ));
+                            }
                         }
                     }
-                    report.lock().unwrap().push_str(&rep);
                 }
             }
         });
+        out
     });
-    let (run, skipped, failed) = *counts.lock().unwrap();
-    println!("tests run {run}, skipped {skipped}, panicked {failed}");
-    let (mut te, mut ta, mut tm) = (0, 0, 0);
-    for (f, s) in stats.lock().unwrap().iter() {
-        te += s.expected;
-        ta += s.actual;
-        tm += s.matched;
-        println!(
-            "{f:55} expected {:5} actual {:5} matched {:5}  precision {:5.1}%  recall {:5.1}%",
-            s.expected,
-            s.actual,
-            s.matched,
-            100.0 * s.matched as f64 / s.actual.max(1) as f64,
-            100.0 * s.matched as f64 / s.expected.max(1) as f64
-        );
-    }
-    println!(
-        "TOTAL expected {te} actual {ta} matched {tm}  precision {:.1}%  recall {:.1}%",
-        100.0 * tm as f64 / ta.max(1) as f64,
-        100.0 * tm as f64 / te.max(1) as f64
-    );
+    let Some(total) = total else { return };
+    total.print();
     if let Some(out) = std::env::var_os("KTRS_CONFORMANCE_OUT") {
-        let mut lines: Vec<String> = report
-            .into_inner()
-            .unwrap()
-            .lines()
-            .map(str::to_owned)
-            .collect();
+        let mut lines: Vec<&str> = total.report.lines().collect();
         lines.sort();
         std::fs::write(out, lines.join("\n")).expect("write report");
     }
