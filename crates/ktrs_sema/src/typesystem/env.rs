@@ -34,7 +34,8 @@ impl ClassInfo {
 }
 
 /// Language features consulted by the ported algorithms (`LanguageVersionSettings`
-/// `supportsFeature` calls). Only the features this module branches on are listed.
+/// `supportsFeature` calls). Only the features the ported code branches on are listed; names
+/// are the upstream `org.jetbrains.kotlin.config.LanguageFeature` entry names.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum LanguageFeature {
     /// `ConeInferenceContext.supportsImprovedVarianceInCst` (NewCommonSuperTypeCalculator).
@@ -49,6 +50,104 @@ pub enum LanguageFeature {
     AvoidApproximationOfRecursiveCapturedTypesWithNoReason,
     /// `ConeInferenceContext.lexicographicVariableReadinessCalculation`.
     LexicographicVariableReadinessCalculation,
+    // ---- inference (resolution.common .../calls/inference, fir .../resolve/inference)
+    /// `ResultTypeResolver.computeUpperType`.
+    AllowEmptyIntersectionsInResultTypeResolver,
+    /// Fork point for `Foo <: T?` (`TypeCheckerStateForConstraintSystem`), fork branch
+    /// processing in `ConstraintInjector.processGivenForkPointBranchConstraints`.
+    InferenceEnhancementsIn21,
+    /// `ConstraintIncorporator.computeNewDerivedFrom`.
+    StricterConstraintIncorporationRecursionDetector,
+    /// `TypeCheckerStateForConstraintInjector.runForkingPoint`.
+    ForkIsNotSuccessfulWhenNoBranchIsSuccessful,
+    /// `NewConstraintSystemImpl.hasContradiction` / `asReadOnlyStorage`.
+    ConsiderForkPointsWhenCheckingContradictions,
+    /// `ResultTypeResolver.findResultTypeOrNull`.
+    ImprovedCapturedTypeApproximationInInference,
+    /// `TypeVariableDependencyInformationProvider.isRelatedToOuterTypeVariable`.
+    PCLAEnhancementsIn21,
+    /// `AbstractVariableReadinessCalculator.fixationEnhancementsIn22`.
+    FixationEnhancementsIn22,
+    /// `ResultTypeResolver.findSuperType`.
+    InferenceEnhancementsIn23,
+    /// `ConstraintInjector.useMaxTypeDepthFromInitialConstraints`.
+    DisableMaxTypeDepthFromInitialConstraints,
+    /// `ResultTypeResolver.mayNothingBeConsideredAsSuitableResultType`.
+    DiscriminateNothingAsNullabilityConstraintInInference,
+    /// `ResultTypeResolver.representativeFromEqualityConstraints`.
+    ReportUpperBoundViolatedInCallArgumentInteractions,
+    /// `ConstraintIncorporator.addNewConstraintForSecondIncorporationKind`, `ResultTypeResolver.findSuperType`.
+    DontIgnoreUpperBoundViolatedOnImplicitArguments,
+    /// `ConstraintIncorporator.generateNewConstraintForSecondIncorporationKind`.
+    EnhancementsOfSecondIncorporationKind25,
+    /// Replaces the second incorporation kind by substitution at fixation.
+    EliminateSecondKindIncorporation,
+    /// `ConstraintSystemCompleter.completionRefinementsFor25Enabled`.
+    CallCompletionRefinementsFor25,
+    /// `ResultTypeResolver.getDefaultTypeForSelfType`.
+    AvoidStarProjectingSupertypeOfRecursiveCapturedTypes,
+    /// `ResultTypeResolver.hasRecursionInTypeParametersOrCapturedTypes`.
+    ConsiderUseSiteRecursiveBoundsOnCapturedTypes,
+    /// `EmptyIntersectionTypeKind.isError` (`NewConstraintSystemImpl.checkInferredEmptyIntersection`).
+    ForbidInferringTypeVariablesIntoEmptyIntersection,
+    /// `ConstraintSystemCompleter.isEagerLambdaAnalysisEnabled`.
+    EagerLambdaAnalysis,
+}
+
+/// A Kotlin language version (`LanguageVersion`).
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub struct LanguageVersion {
+    pub major: u8,
+    pub minor: u8,
+}
+
+impl LanguageVersion {
+    pub const KOTLIN_2_0: LanguageVersion = LanguageVersion { major: 2, minor: 0 };
+    pub const KOTLIN_2_1: LanguageVersion = LanguageVersion { major: 2, minor: 1 };
+    pub const KOTLIN_2_2: LanguageVersion = LanguageVersion { major: 2, minor: 2 };
+    pub const KOTLIN_2_3: LanguageVersion = LanguageVersion { major: 2, minor: 3 };
+    pub const KOTLIN_2_4: LanguageVersion = LanguageVersion { major: 2, minor: 4 };
+    pub const KOTLIN_2_5: LanguageVersion = LanguageVersion { major: 2, minor: 5 };
+    pub const KOTLIN_2_6: LanguageVersion = LanguageVersion { major: 2, minor: 6 };
+}
+
+impl LanguageFeature {
+    /// `LanguageFeature.sinceVersion` (`None`: not enabled by default in any version).
+    pub fn since_version(self) -> Option<LanguageVersion> {
+        use LanguageFeature::*;
+        Some(match self {
+            AllowEmptyIntersectionsInResultTypeResolver => LanguageVersion::KOTLIN_2_0,
+            ImprovedVarianceInCst
+            | AvoidApproximationOfRecursiveCapturedTypesWithNoReason
+            | InferenceEnhancementsIn21
+            | StricterConstraintIncorporationRecursionDetector
+            | ForkIsNotSuccessfulWhenNoBranchIsSuccessful
+            | ConsiderForkPointsWhenCheckingContradictions
+            | ImprovedCapturedTypeApproximationInInference
+            | PCLAEnhancementsIn21 => LanguageVersion::KOTLIN_2_1,
+            CapturedTypeApproximationReworked | FixationEnhancementsIn22 => LanguageVersion::KOTLIN_2_2,
+            InferenceEnhancementsIn23 => LanguageVersion::KOTLIN_2_3,
+            ChangedIntersectionWithRecursiveCapturedType
+            | LexicographicVariableReadinessCalculation
+            | DisableMaxTypeDepthFromInitialConstraints
+            | DiscriminateNothingAsNullabilityConstraintInInference
+            | ReportUpperBoundViolatedInCallArgumentInteractions => LanguageVersion::KOTLIN_2_4,
+            FixesForIntersectionTypesIn25
+            | DontIgnoreUpperBoundViolatedOnImplicitArguments
+            | EnhancementsOfSecondIncorporationKind25
+            | EliminateSecondKindIncorporation
+            | CallCompletionRefinementsFor25 => LanguageVersion::KOTLIN_2_5,
+            AvoidStarProjectingSupertypeOfRecursiveCapturedTypes | ConsiderUseSiteRecursiveBoundsOnCapturedTypes => {
+                LanguageVersion::KOTLIN_2_6
+            }
+            ForbidInferringTypeVariablesIntoEmptyIntersection | EagerLambdaAnalysis => return None,
+        })
+    }
+
+    /// Whether the feature is enabled by default for `version` (no explicit `-XXLanguage`).
+    pub fn is_enabled_by_default(self, version: LanguageVersion) -> bool {
+        self.since_version().is_some_and(|since| since <= version)
+    }
 }
 
 /// Classifier lookups for the type system (the `FirSession` side of `ConeTypeContext`).

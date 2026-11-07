@@ -18,6 +18,10 @@
 //! - resolution.common .../resolve/calls/NewCommonSuperTypeCalculator.kt → `common_supertype`
 //! - resolution.common .../types/AbstractTypeApproximator.kt, TypeApproximatorConfiguration.kt,
 //!   fir/semantics.api .../types/ConeTypeApproximator.kt → `approximator`
+//! - core/compiler.common .../resolve/checkers/EmptyIntersectionTypeChecker.kt,
+//!   .../types/EmptyIntersectionTypeKind.kt → `empty_intersection`
+//! - fir/semantics.api .../types/ConeInferenceContext.kt (inference-only members, erasure for the
+//!   empty intersection check) → `inference_context`
 //!
 //! Classifier facts come from the symbol layer through `env::TypeEnv`.
 
@@ -27,7 +31,9 @@ pub mod capturing;
 pub mod checker;
 pub mod common_supertype;
 pub mod context;
+pub mod empty_intersection;
 pub mod env;
+pub mod inference_context;
 pub mod integer_literals;
 pub mod intersector;
 pub mod strict_equality;
@@ -40,4 +46,4 @@ mod tests;
 
 pub use checker::{AbstractNullabilityChecker, AbstractTypeChecker, NoHooks, TypeCheckerHooks, TypeCheckerState};
 pub use context::{TypeConstructor, TypeContext};
-pub use env::{ClassInfo, LanguageFeature, TypeEnv};
+pub use env::{ClassInfo, LanguageFeature, LanguageVersion, TypeEnv};

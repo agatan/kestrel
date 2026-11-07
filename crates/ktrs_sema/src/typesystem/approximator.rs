@@ -203,6 +203,18 @@ pub struct Cache {
     types_being_approximated_to_subtype: FxHashSet<TypeId>,
 }
 
+impl Cache {
+    /// `Cache.plusAssign(other)`.
+    pub fn merge_from(&mut self, other: &Cache) {
+        self.results_for_supertype.extend(other.results_for_supertype.iter().map(|(k, v)| (*k, *v)));
+        self.results_for_subtype.extend(other.results_for_subtype.iter().map(|(k, v)| (*k, *v)));
+        assert!(
+            other.types_being_approximated_to_supertype.is_empty() && other.types_being_approximated_to_subtype.is_empty(),
+            "Combination of caches/Constraint storages is not expected to happen during type approximation"
+        );
+    }
+}
+
 /// `TypeApproximatorCachesPerConfiguration`.
 pub type TypeApproximatorCachesPerConfiguration = FxHashMap<TypeApproximatorConfiguration, Cache>;
 

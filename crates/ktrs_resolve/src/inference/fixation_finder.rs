@@ -1,0 +1,388 @@
+//! Port of compiler/resolution.common/src/org/jetbrains/kotlin/resolve/calls/inference/components/VariableFixationFinder.kt
+//! (`VariableFixationFinder`, `AbstractVariableReadinessCalculator`) and
+//! LegacyVariableReadinessCalculator.kt from the Kotlin project (Copyright 2010-2026 JetBrains
+//! s.r.o. and Kotlin Programming Language contributors, Apache License 2.0). Modified:
+//! translated to Rust.
+//!
+//! The lexicographic `VariableReadinessCalculator` (LanguageFeature
+//! LexicographicVariableReadinessCalculation, Kotlin 2.4) is not ported; `InferenceComponents`
+//! refuses settings that enable it.
+
+use ktrs_sema::typesystem::TypeConstructor;
+use ktrs_sema::types::{TypeId, TypeVarId};
+
+use crate::inference::completion::ConstraintSystemCompletionMode;
+use crate::inference::dependency_provider::TypeVariableDependencyInformationProvider;
+use crate::inference::model::constraint::{Constraint, ConstraintKind};
+use crate::inference::model::storage::ConstraintList;
+use crate::inference::model::system::NewConstraintSystemImpl;
+use crate::inference::oracle::TrivialConstraintTypeInferenceOracle;
+use crate::inference::postponed::PostponedResolvedAtomMarker;
+use crate::inference::utils::{contains_type_variable, has_recursive_type_parameters_with_given_self_type, is_proper_type_for_fixation, is_recursive_type_parameter};
+
+/// `VariableFixationFinder.VariableForFixation`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct VariableForFixation {
+    pub variable: TypeVarId,
+    has_proper_constraint: bool,
+    has_dependency_on_outer_type_variable: bool,
+}
+
+impl VariableForFixation {
+    pub fn is_ready(&self) -> bool {
+        self.has_proper_constraint && !self.has_dependency_on_outer_type_variable
+    }
+}
+
+/// `LegacyVariableReadinessCalculator.TypeVariableFixationReadiness` (declaration order is
+/// the priority order: later is better).
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub enum TypeVariableFixationReadiness {
+    Forbidden,
+    /// Proper constraint from arguments -- not from upper bound for type parameters.
+    WithoutProperArgumentConstraint,
+    /// PCLA-only readiness.
+    OuterTypeVariableDependency,
+    /// Self-type-based bounds (2.2+: only for reified type parameters).
+    ReadyForFixationDeclaredUpperBoundWithSelfTypes,
+    /// After 2.2: the variable only has non-proper constraints or constraints with ILT.
+    WithComplexDependency,
+    WithComplexDependencyAndProperNonIlt,
+    WithComplexDependencyAndProperNonIltEquality,
+    /// Proper trivial constraint from arguments, `Nothing <: T`.
+    AllConstraintsTrivialOrNonProper,
+    RelatedToAnyOutputType,
+    FromIncorporationOfDeclaredUpperBound,
+    /// LOWER `T >: SomeRegularType` is preferred to UPPER `T <: SomeRegularType` (KT-41934).
+    ReadyForFixationUpper,
+    ReadyForFixationLower,
+    /// 2.2+: self-type based declared upper bounds in particular situations.
+    ReadyForFixationCapturedUpperBoundWithSelfTypes,
+    ReadyForFixationReified,
+}
+
+/// `VariableFixationFinder.findFirstVariableForFixation(allTypeVariables, postponedKtPrimitives, completionMode, topLevelType)`.
+pub fn find_first_variable_for_fixation(
+    c: &NewConstraintSystemImpl<'_>,
+    all_type_variables: &[TypeVarId],
+    postponed_kt_primitives: &[&dyn PostponedResolvedAtomMarker],
+    completion_mode: ConstraintSystemCompletionMode,
+    top_level_type: TypeId,
+) -> Option<VariableForFixation> {
+    let r = find_type_variable_for_fixation(c, all_type_variables, postponed_kt_primitives, completion_mode, top_level_type);
+    if let Some(variable) = r {
+        debug_assert!(
+            !variable.is_ready()
+                || c.not_fixed_type_variables().get(&variable.variable).is_some_and(|v| v.constraints().borrow().iter().any(|it| !it.is_no_infer))
+        );
+    }
+    r
+}
+
+/// `VariableFixationFinder.typeVariableHasProperConstraint(typeVariable)`.
+pub fn type_variable_has_proper_constraint(c: &NewConstraintSystemImpl<'_>, type_variable: TypeVarId) -> bool {
+    let dependency_provider = TypeVariableDependencyInformationProvider::new(c, &[], None);
+    !matches!(
+        get_readiness(c, type_variable, &dependency_provider),
+        TypeVariableFixationReadiness::Forbidden | TypeVariableFixationReadiness::WithoutProperArgumentConstraint
+    )
+}
+
+fn find_type_variable_for_fixation(
+    c: &NewConstraintSystemImpl<'_>,
+    all_type_variables: &[TypeVarId],
+    postponed_arguments: &[&dyn PostponedResolvedAtomMarker],
+    completion_mode: ConstraintSystemCompletionMode,
+    top_level_type: TypeId,
+) -> Option<VariableForFixation> {
+    if all_type_variables.is_empty() {
+        return None;
+    }
+    let dependency_provider = TypeVariableDependencyInformationProvider::new(
+        c,
+        postponed_arguments,
+        // We only prevent from fixation type variables related to return types for PARTIAL-like modes
+        if completion_mode.prevent_fixing_type_variables_related_to_return_type() { Some(top_level_type) } else { None },
+    );
+    let candidate = choose_best_type_variable_candidate(c, all_type_variables, &dependency_provider)?;
+    prepare_variable_for_fixation(c, candidate, &dependency_provider)
+}
+
+/// `chooseBestTypeVariableCandidateWithLogging`: `maxByOrNull` (the first maximum wins).
+pub fn choose_best_type_variable_candidate(
+    c: &NewConstraintSystemImpl<'_>,
+    all_type_variables: &[TypeVarId],
+    dependency_provider: &TypeVariableDependencyInformationProvider,
+) -> Option<TypeVarId> {
+    let mut best: Option<(TypeVarId, TypeVariableFixationReadiness)> = None;
+    for &v in all_type_variables {
+        let r = get_readiness(c, v, dependency_provider);
+        match best {
+            Some((_, br)) if br >= r => {}
+            _ => best = Some((v, r)),
+        }
+    }
+    best.map(|(v, _)| v)
+}
+
+/// `LegacyVariableReadinessCalculator.prepareVariableForFixation(candidate, dependencyProvider)`.
+pub fn prepare_variable_for_fixation(
+    c: &NewConstraintSystemImpl<'_>,
+    candidate: TypeVarId,
+    dependency_provider: &TypeVariableDependencyInformationProvider,
+) -> Option<VariableForFixation> {
+    use TypeVariableFixationReadiness as R;
+    match get_readiness(c, candidate, dependency_provider) {
+        R::Forbidden => None,
+        R::WithoutProperArgumentConstraint => {
+            Some(VariableForFixation { variable: candidate, has_proper_constraint: false, has_dependency_on_outer_type_variable: false })
+        }
+        R::OuterTypeVariableDependency => {
+            Some(VariableForFixation { variable: candidate, has_proper_constraint: true, has_dependency_on_outer_type_variable: true })
+        }
+        _ => Some(VariableForFixation { variable: candidate, has_proper_constraint: true, has_dependency_on_outer_type_variable: false }),
+    }
+}
+
+/// `LegacyVariableReadinessCalculator.getReadiness(dependencyProvider)`.
+pub fn get_readiness(c: &NewConstraintSystemImpl<'_>, v: TypeVarId, dependency_provider: &TypeVariableDependencyInformationProvider) -> TypeVariableFixationReadiness {
+    use TypeVariableFixationReadiness as R;
+    if !c.not_fixed_type_variables().contains_key(&v)
+        || dependency_provider.is_variable_related_to_top_level_type(v)
+        || has_unprocessed_constraints_in_forks(c, v)
+        || dependency_provider.is_related_to_atom_with_expected_type_as_static_receiver(v)
+    {
+        return R::Forbidden;
+    }
+    // Pre-2.2: might be fixed, but this condition should come earlier than the next one,
+    // because self-type-based cases do not have proper constraints, though they assumed to be fixed.
+    // 2.2+: self-type-based upper bounds are considered captured upper bounds (with another
+    // constraint like T <: K available, see KT-80577). Reified variables keep the old behavior.
+    if are_all_proper_constraints_self_type_based(c, v) {
+        return if c.components.features.fixation_enhancements_in_22 && !is_reified(c, v) && has_direct_constraint_to_not_fixed_relevant_variable(c, v) {
+            R::ReadyForFixationCapturedUpperBoundWithSelfTypes
+        } else {
+            R::ReadyForFixationDeclaredUpperBoundWithSelfTypes
+        };
+    }
+    // Prevents from fixation
+    if !has_proper_argument_constraints(c, v) {
+        return R::WithoutProperArgumentConstraint;
+    }
+    // PCLA only
+    if dependency_provider.is_related_to_outer_type_variable(v) {
+        return R::OuterTypeVariableDependency;
+    }
+    // All cases below do not prevent fixation but just define the priority order of a variable
+    if has_dependency_to_other_type_variables(c, v) {
+        return compute_readiness_for_variable_with_dependencies(c, v);
+    }
+    // TODO: Consider removing this kind of readiness, see KT-63032
+    if all_constraints_trivial_or_non_proper(c, v) {
+        return R::AllConstraintsTrivialOrNonProper;
+    }
+    if dependency_provider.is_variable_related_to_any_output_type(v) {
+        return R::RelatedToAnyOutputType;
+    }
+    if has_only_incorporated_constraints_from_declared_upper_bound_legacy_version(c, v) {
+        return R::FromIncorporationOfDeclaredUpperBound;
+    }
+    if is_reified(c, v) {
+        return R::ReadyForFixationReified;
+    }
+    // 1.5+ (questionable) logic: we prefer LOWER constraints to UPPER constraints, mostly because of KT-41934
+    if has_lower_non_nothing_proper_constraint(c, v) {
+        R::ReadyForFixationLower
+    } else {
+        R::ReadyForFixationUpper
+    }
+}
+
+/// The (simplified) constraint list of a not fixed variable; readiness computations do not
+/// mutate the system, so callers borrow it for the whole computation.
+fn constraints_of(c: &NewConstraintSystemImpl<'_>, v: TypeVarId) -> Option<ConstraintList> {
+    c.not_fixed_type_variables().get(&v).map(|x| x.constraints())
+}
+
+fn has_lower_non_nothing_proper_constraint(c: &NewConstraintSystemImpl<'_>, v: TypeVarId) -> bool {
+    let ctx = c.ctx();
+    let Some(list) = constraints_of(c, v) else { return false };
+    let constraints = list.borrow();
+    constraints
+        .iter()
+        .any(|it| it.kind.is_lower() && is_proper_argument_constraint(c, it) && !ctx.is_nothing_constructor(ctx.type_constructor(it.type_)))
+}
+
+fn has_only_incorporated_constraints_from_declared_upper_bound_legacy_version(c: &NewConstraintSystemImpl<'_>, v: TypeVarId) -> bool {
+    let Some(list) = constraints_of(c, v) else { return false };
+    let constraints = list.borrow();
+    constraints.iter().filter(|it| is_proper_argument_constraint(c, it)).all(|it| it.position.is_from_declared_upper_bound)
+}
+
+fn compute_readiness_for_variable_with_dependencies(c: &NewConstraintSystemImpl<'_>, v: TypeVarId) -> TypeVariableFixationReadiness {
+    use TypeVariableFixationReadiness as R;
+    let (has_proper_non_ilt_equality_constraint, has_proper_non_ilt_constraint) = compute_ilt_constraints_related_flags(c, v);
+    if has_proper_non_ilt_equality_constraint {
+        R::WithComplexDependencyAndProperNonIltEquality
+    } else if has_proper_non_ilt_constraint {
+        R::WithComplexDependencyAndProperNonIlt
+    } else {
+        R::WithComplexDependency
+    }
+}
+
+// ------------------------------------------------------------------ AbstractVariableReadinessCalculator
+
+fn has_direct_constraint_to_not_fixed_relevant_variable(c: &NewConstraintSystemImpl<'_>, v: TypeVarId) -> bool {
+    constraints_of(c, v).is_some_and(|cs| cs.borrow().iter().any(|it| is_not_fixed_relevant_variable(c, it.type_)))
+}
+
+fn has_unprocessed_constraints_in_forks(c: &NewConstraintSystemImpl<'_>, v: TypeVarId) -> bool {
+    let ctx = c.ctx();
+    for entry in c.constraints_from_all_fork_points() {
+        for constraints in &entry.1 {
+            for (type_variable_from_constraint, constraint) in constraints {
+                if *type_variable_from_constraint == v {
+                    return true;
+                }
+                if contains_type_variable(ctx, constraint.type_, v) {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+fn all_constraints_trivial_or_non_proper(c: &NewConstraintSystemImpl<'_>, v: TypeVarId) -> bool {
+    let oracle = TrivialConstraintTypeInferenceOracle { ctx: c.ctx() };
+    match constraints_of(c, v) {
+        Some(cs) => cs.borrow().iter().all(|constraint| oracle.is_not_interesting_constraint(constraint) || !is_proper_argument_constraint(c, constraint)),
+        None => false,
+    }
+}
+
+fn has_dependency_to_other_type_variables(c: &NewConstraintSystemImpl<'_>, v: TypeVarId) -> bool {
+    match constraints_of(c, v) {
+        Some(cs) => cs.borrow().iter().any(|it| has_dependency_to_other_type_variable(c, it, v)),
+        None => false,
+    }
+}
+
+fn has_dependency_to_other_type_variable(c: &NewConstraintSystemImpl<'_>, constraint: &Constraint, owner: TypeVarId) -> bool {
+    let ctx = c.ctx();
+    ctx.arguments_count(ctx.lower_bound_if_flexible(constraint.type_)) != 0
+        && ctx.contains(constraint.type_, &mut |it| match ctx.type_constructor(it) {
+            TypeConstructor::TypeVariable(x) => x != owner && c.not_fixed_type_variables().contains_key(&x),
+            _ => false,
+        })
+}
+
+/// `computeIltConstraintsRelatedFlags()`: (hasProperNonIltEqualityConstraint, hasProperNonIltConstraint).
+fn compute_ilt_constraints_related_flags(c: &NewConstraintSystemImpl<'_>, v: TypeVarId) -> (bool, bool) {
+    let ctx = c.ctx();
+    let constraints = constraints_of(c, v);
+    let Some(list) = constraints.filter(|_| c.components.features.fixation_enhancements_in_22) else { return (false, false) };
+    let constraints = list.borrow();
+    let mut has_proper_non_ilt_equality_constraint = false;
+    let mut has_proper_non_ilt_constraint = false;
+    for it in constraints.iter() {
+        let is_proper = is_proper_argument_constraint(c, it);
+        let contains_ilt = ctx.contains(it.type_, &mut |x| ctx.is_integer_literal_type_constructor(ctx.type_constructor(x)));
+        let is_proper_non_ilt = is_proper && !contains_ilt;
+        has_proper_non_ilt_equality_constraint = has_proper_non_ilt_equality_constraint || (is_proper_non_ilt && it.kind == ConstraintKind::Equality);
+        has_proper_non_ilt_constraint = has_proper_non_ilt_constraint || is_proper_non_ilt;
+    }
+    (has_proper_non_ilt_equality_constraint, has_proper_non_ilt_constraint)
+}
+
+fn has_proper_argument_constraints(c: &NewConstraintSystemImpl<'_>, v: TypeVarId) -> bool {
+    let ctx = c.ctx();
+    let Some(list) = constraints_of(c, v) else { return false };
+    let constraints = list.borrow();
+    let any_proper_constraint = constraints.iter().any(|it| is_proper_argument_constraint(c, it));
+    if !any_proper_constraint {
+        return false;
+    }
+    // temporary hack to fail calls which contain callable references resolved though OI with uninferred type parameters
+    let are_there_constraints_with_uninferred_type_parameter = constraints.iter().any(|x| ctx.contains(x.type_, &mut |it| ctx.is_uninferred_parameter(it)));
+    if are_there_constraints_with_uninferred_type_parameter {
+        return false;
+    }
+    // Only relevant to semi-fixation of input types for OverloadResolutionByLambdaReturnType.
+    if !c.allow_semi_fixation_to_other_type_variables {
+        return true;
+    }
+    let proper_constraints: Vec<_> = constraints.iter().filter(|it| is_proper_argument_constraint(c, it)).collect();
+    if proper_constraints.iter().any(|it| it.kind != ConstraintKind::Lower) {
+        return true;
+    }
+    // NB: All proper constraints are LOWER here. The common supertype is undefined when all of
+    // them are type variables and there are more than one of them.
+    let common_supertype_is_undefined = proper_constraints.len() > 1
+        && proper_constraints
+            .iter()
+            .all(|it| matches!(ctx.type_constructor(it.type_), TypeConstructor::TypeVariable(x) if c.not_fixed_type_variables().contains_key(&x)));
+    !common_supertype_is_undefined
+}
+
+/// `Constraint.isProperArgumentConstraint()`.
+pub(crate) fn is_proper_argument_constraint(c: &NewConstraintSystemImpl<'_>, constraint: &Constraint) -> bool {
+    is_proper_type(c, constraint.type_)
+        && !constraint.position.initial_constraint.position.is_declared_upper_bound()
+        && !constraint.is_nullability_constraint
+        && !constraint.is_no_infer
+}
+
+fn is_proper_type(c: &NewConstraintSystemImpl<'_>, t: TypeId) -> bool {
+    let ctx = c.ctx();
+    let not_fixed = c.not_fixed_type_variables();
+    is_proper_type_for_fixation(ctx, t, c.allow_semi_fixation_to_other_type_variables, |v| not_fixed.contains_key(&v), |x| {
+        !ctx.contains(x, &mut |it| is_not_fixed_relevant_variable(c, it))
+    })
+}
+
+fn is_not_fixed_relevant_variable(c: &NewConstraintSystemImpl<'_>, t: TypeId) -> bool {
+    let TypeConstructor::TypeVariable(key) = c.ctx().type_constructor(t) else { return false };
+    if !c.not_fixed_type_variables().contains_key(&key) {
+        return false;
+    }
+    if c.type_variables_that_are_counted_as_proper_types.as_ref().is_some_and(|s| s.contains(&key)) {
+        return false;
+    }
+    true
+}
+
+fn is_reified(c: &NewConstraintSystemImpl<'_>, v: TypeVarId) -> bool {
+    c.not_fixed_type_variables().contains_key(&v) && c.is_reified(v)
+}
+
+fn is_proper_self_type_constraint(c: &NewConstraintSystemImpl<'_>, constraint: &Constraint, owner: TypeVarId) -> bool {
+    let ctx = c.ctx();
+    let type_constructor = ctx.type_constructor(constraint.type_);
+    constraint.position.from().is_declared_upper_bound()
+        && (has_recursive_type_parameters_with_given_self_type(ctx, type_constructor) || is_recursive_type_parameter(ctx, type_constructor))
+        && !has_dependency_to_other_type_variable(c, constraint, owner)
+}
+
+fn are_all_proper_constraints_self_type_based(c: &NewConstraintSystemImpl<'_>, v: TypeVarId) -> bool {
+    let Some(list) = constraints_of(c, v) else { return false };
+    let constraints = list.borrow();
+    if constraints.is_empty() {
+        return false;
+    }
+    let mut has_self_type_constraint = false;
+    let mut has_other_proper_constraint = false;
+    for constraint in constraints.iter() {
+        if is_proper_self_type_constraint(c, constraint, v) {
+            has_self_type_constraint = true;
+        }
+        if is_proper_argument_constraint(c, constraint) {
+            has_other_proper_constraint = true;
+        }
+        if has_self_type_constraint && has_other_proper_constraint {
+            break;
+        }
+    }
+    has_self_type_constraint && !has_other_proper_constraint
+}
