@@ -9,6 +9,10 @@ mod unnecessary_part_of_binary_expression;
 mod unnecessary_temporary_instantiation;
 mod unnecessary_type_casting;
 
+// Rules requiring type resolution.
+mod array_primitive;
+mod spread_operator;
+
 pub fn providers() -> Vec<RuleProvider> {
     vec![
         for_each_on_range::provider(),
@@ -16,5 +20,7 @@ pub fn providers() -> Vec<RuleProvider> {
         unnecessary_temporary_instantiation::provider(),
         unnecessary_type_casting::provider(),
         unnecessary_part_of_binary_expression::provider(),
+        spread_operator::provider(),
+        array_primitive::provider(),
     ]
 }

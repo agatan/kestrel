@@ -282,6 +282,19 @@ impl<'t> FileSemantic<'t> {
         t.parent(node).is_some_and(|p| t.node(p).kind == VALUE_ARGUMENT && t.children(p).any(|c| t.kind(c) == MUL))
     }
 
+    /// Whether a value parameter symbol is declared `vararg` (from its declaration).
+    fn is_vararg_parameter(&self, c: CallableSymbol) -> bool {
+        let is_vararg = |k: &ktrs_sema::hir::DeclKind| matches!(k, ktrs_sema::hir::DeclKind::ValueParameter(v) if v.is_vararg);
+        match c.data().origin {
+            Origin::Source { file, decl, .. } => {
+                let (s, i) = self.phase.r.file_loc(file);
+                is_vararg(&self.phase.r.session(s).file(i).decl(decl).kind)
+            }
+            Origin::Local { file, body, decl, .. } => self.phase.resolved(file, body).is_some_and(|b| is_vararg(&b.arena.decl(decl).kind)),
+            _ => false,
+        }
+    }
+
     fn class_symbol(&self, id: ClassId) -> Option<ClassSymbol> {
         self.phase.r.class_like(self.session, id)
     }
@@ -569,6 +582,7 @@ fn modifiers(st: Status) -> api::Modifiers {
         is_value: st.has(sf::VALUE_CLASS),
         is_fun_interface: st.has(sf::FUN_INTERFACE),
         is_static: st.has(sf::STATIC),
+        is_vararg: false,
     }
 }
 
@@ -790,6 +804,8 @@ impl SemanticBackend for FileSemantic<'_> {
                 };
                 let (fq_name, id) = callable_fq(d.id, is_local || matches!(d.kind, CallableKind::ValueParameter));
                 let st = d.status.get().copied();
+                let mut mods = st.map(modifiers).unwrap_or_default();
+                mods.is_vararg = d.kind == CallableKind::ValueParameter && self.is_vararg_parameter(c);
                 api::SymbolInfo {
                     kind,
                     name: d.id.name.as_str().to_owned(),
@@ -799,7 +815,7 @@ impl SemanticBackend for FileSemantic<'_> {
                     origin: origin(d.origin),
                     visibility: st.map(|s| visibility(s.visibility)).unwrap_or(api::Visibility::Unknown),
                     modality: st.map(|s| modality(s.modality)).unwrap_or(api::Modality::Final),
-                    modifiers: st.map(modifiers).unwrap_or_default(),
+                    modifiers: mods,
                     is_extension: d.signature.get().is_some_and(|s| s.receiver.is_some()),
                     is_local,
                 }

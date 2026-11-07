@@ -140,6 +140,8 @@ pub struct Modifiers {
     pub is_value: bool,
     pub is_fun_interface: bool,
     pub is_static: bool,
+    /// A `vararg` value parameter.
+    pub is_vararg: bool,
 }
 
 /// Static description of a symbol.

@@ -22,6 +22,9 @@ mod variable_max_length;
 mod variable_min_length;
 mod variable_naming;
 
+// Rules requiring type resolution.
+mod member_name_equals_class_name;
+
 pub fn providers() -> Vec<RuleProvider> {
     vec![
         matching_declaration_name::provider(),
@@ -41,5 +44,6 @@ pub fn providers() -> Vec<RuleProvider> {
         variable_max_length::provider(),
         variable_min_length::provider(),
         variable_naming::provider(),
+        member_name_equals_class_name::provider(),
     ]
 }
