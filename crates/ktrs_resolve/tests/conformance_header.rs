@@ -5,11 +5,14 @@
 //! (outside bodies, initializers and other expressions). Reports precision and recall per
 //! factory; mismatches are written to `$KTRS_CONFORMANCE_OUT` when set.
 //!
-//! `cargo test --release -p ktrs_resolve --test conformance_header -- --ignored --nocapture`
+//! Cases run in child processes (`ktrs_conformance::shard`); `KTRS_CONFORMANCE_FILTER`
+//! restricts the run to test paths containing it.
+//!
+//! `scripts/heavy.sh cargo test --release -p ktrs_resolve --test conformance_header -- --ignored --nocapture`
 
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use ktrs_conformance::shard::Outcome;
 use ktrs_conformance::{parse_test, Diag, TestCase};
 use ktrs_resolve::harness::{build, stdlib_jar, MemoryModule};
 use ktrs_resolve::session::LanguageVersionSettings;
@@ -145,16 +148,14 @@ fn skip(case: &TestCase) -> Option<&'static str> {
     None
 }
 
-#[derive(Default)]
-struct Stats {
-    expected: usize,
-    actual: usize,
-    matched: usize,
-}
-
 #[test]
 #[ignore]
 fn header_diagnostics_conformance() {
+    // Header phases recurse on the calling thread.
+    std::thread::Builder::new().stack_size(1 << 30).spawn(run_conformance).expect("spawn").join().expect("conformance run");
+}
+
+fn run_conformance() {
     let Some(stdlib) = stdlib_jar() else {
         eprintln!("skip: kotlin-stdlib missing");
         return;
@@ -166,22 +167,24 @@ fn header_diagnostics_conformance() {
     let mut files = Vec::new();
     collect(&root.join("tests"), &mut files);
     collect(&root.join("testsWithStdLib"), &mut files);
-    let mut stats: BTreeMap<&str, Stats> = BTreeMap::new();
-    let mut report = String::new();
-    let (mut run, mut skipped, mut failed) = (0, 0, 0);
-    for path in &files {
+    if let Ok(filter) = std::env::var("KTRS_CONFORMANCE_FILTER") {
+        files.retain(|p| p.to_string_lossy().contains(&filter));
+    }
+    let total = ktrs_conformance::shard::drive("header_diagnostics_conformance", files.len(), |range| {
+    let mut out = Outcome::default();
+    for path in &files[range] {
         let Ok(text) = std::fs::read_to_string(path) else { continue };
         // The test framework also accepts directives without a space after `//`.
         let text = text.replace("\n//FILE:", "\n// FILE:").replace("\n//MODULE:", "\n// MODULE:");
         let depends_on = text.lines().any(|l| l.starts_with("// MODULE:") && l.matches('(').count() >= 3);
         if path.components().any(|c| c.as_os_str() == "multiplatform") || text.contains("-common") || depends_on {
-            skipped += 1;
+            out.skip("multiplatform");
             continue;
         }
         let name = path.file_name().unwrap().to_string_lossy().replace(".fir.kt", ".kt");
-        let Ok(case) = parse_test(&text, &name) else { skipped += 1; continue };
-        if skip(&case).is_some() {
-            skipped += 1;
+        let Ok(case) = parse_test(&text, &name) else { out.skip("markup"); continue };
+        if let Some(reason) = skip(&case) {
+            out.skip(reason);
             continue;
         }
         let disabled: Vec<String> = case
@@ -248,13 +251,13 @@ fn header_diagnostics_conformance() {
         let actual = match result {
             Ok(a) => a,
             Err(e) => {
-                failed += 1;
+                out.failed += 1;
                 let msg = e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_default();
-                report.push_str(&format!("PANIC {}: {msg}\n", path.display()));
+                out.report.push_str(&format!("PANIC {}: {msg}\n", path.display()));
                 continue;
             }
         };
-        run += 1;
+        out.run += 1;
         let relevant = |n: &str| FACTORIES.contains(&n) && !disabled.iter().any(|d| d == n);
         let expected: Vec<&Diag> = case
             .expected
@@ -275,41 +278,25 @@ fn header_diagnostics_conformance() {
             let e: Vec<_> = expected.iter().filter(|d| d.name == *f).map(|d| (d.file, d.start, d.end)).collect();
             let a: Vec<_> = actual.iter().filter(|d| d.3 == *f).map(|d| (d.0, d.1, d.2)).collect();
             let m = a.iter().filter(|x| e.contains(x)).count();
-            let st = stats.entry(f).or_default();
+            let st = out.stats.entry(f.to_string()).or_default();
             st.expected += e.len();
             st.actual += a.len();
             st.matched += m;
             for x in a.iter().filter(|x| !e.contains(x)) {
                 let t = &case.files[x.0].text;
-                report.push_str(&format!("FP {f} {}:{} `{}`\n", path.display(), x.1, &t[x.1 as usize..x.2 as usize]));
+                out.report.push_str(&format!("FP {f} {}:{} `{}`\n", path.display(), x.1, &t[x.1 as usize..x.2 as usize]));
             }
             for x in e.iter().filter(|x| !a.contains(x)) {
                 let t = &case.files[x.0].text;
-                report.push_str(&format!("FN {f} {}:{} `{}`\n", path.display(), x.1, &t[x.1 as usize..x.2 as usize]));
+                out.report.push_str(&format!("FN {f} {}:{} `{}`\n", path.display(), x.1, &t[x.1 as usize..x.2 as usize]));
             }
         }
     }
-    println!("tests run {run}, skipped {skipped}, panicked {failed}");
-    let (mut te, mut ta, mut tm) = (0, 0, 0);
-    for (f, s) in &stats {
-        te += s.expected;
-        ta += s.actual;
-        tm += s.matched;
-        println!(
-            "{f:55} expected {:5} actual {:5} matched {:5}  precision {:5.1}%  recall {:5.1}%",
-            s.expected,
-            s.actual,
-            s.matched,
-            100.0 * s.matched as f64 / s.actual.max(1) as f64,
-            100.0 * s.matched as f64 / s.expected.max(1) as f64
-        );
-    }
-    println!(
-        "TOTAL expected {te} actual {ta} matched {tm}  precision {:.1}%  recall {:.1}%",
-        100.0 * tm as f64 / ta.max(1) as f64,
-        100.0 * tm as f64 / te.max(1) as f64
-    );
+    out
+    });
+    let Some(total) = total else { return };
+    total.print();
     if let Some(out) = std::env::var_os("KTRS_CONFORMANCE_OUT") {
-        std::fs::write(out, report).expect("write report");
+        std::fs::write(out, &total.report).expect("write report");
     }
 }

@@ -51,6 +51,8 @@ impl TestCase {
 pub struct MarkupError(pub String);
 
 /// Parse a test file.
+pub mod shard;
+
 pub fn parse_test(source: &str, default_name: &str) -> Result<TestCase, MarkupError> {
     let mut case = TestCase::default();
     // Split into sections at `// FILE:` lines; text before the first FILE belongs to an
