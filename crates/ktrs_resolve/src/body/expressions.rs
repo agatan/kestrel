@@ -1079,6 +1079,9 @@ impl BodyResolver {
         if matches!(self.callee_of(id), Some(Reference::ResolvedNamed { .. })) {
             return id;
         }
+        if let Some(Reference::Resolved { name, target, source }) = self.callee_of(id).cloned() {
+            return self.transform_property_reference_of_delegate_accessor(id, name, target, source);
+        }
         self.transform_annotations_of(id);
         let ExprKind::CallableReference { explicit_receiver, error_arguments, has_question_mark_at_lhs, .. } = self.kind(id).clone() else { unreachable!() };
         if let Some(args) = error_arguments {
@@ -1106,6 +1109,35 @@ impl BodyResolver {
         let cr = self.xref(result);
         self.with_dfa(|d, h| d.exit_callable_reference(h, cr));
         result
+    }
+
+    /// The `::property` argument of the `getValue`/`setValue`/`provideDelegate` calls of
+    /// delegated property accessors (created resolved by the raw builder): its type is the
+    /// `KPropertyN` type of the property (`replacePropertyReferenceTypeInDelegateAccessors`), with
+    /// a star projection while the property type is not known yet.
+    fn transform_property_reference_of_delegate_accessor(&mut self, id: ExprId, name: Name, target: ktrs_sema::hir::DeclRef, source: Source) -> ExprId {
+        let Some(LocalSymbol::Callable(p)) = self.decl_ref_symbol(target) else { return id };
+        self.set_callee(id, Reference::ResolvedNamed { name, symbol: ResolvedSymbol::Callable(p), kind: ResolvedReferenceKind::Callable { inferred_type_arguments: Vec::new(), mapped_arguments: None }, source });
+        let ids = standard_class_ids();
+        let property_type = match p.data().return_type.get() {
+            Some(t) => Projection::Invariant(*t),
+            None => Projection::Star,
+        };
+        let is_var = self.is_var(p);
+        let receiver = self.signature_of(p).and_then(|s| s.receiver).or_else(|| {
+            p.data().dispatch_class.and_then(|c| self.r.class_like(self.session, c)).map(|c| {
+                let n = c.data().type_parameters.len();
+                TypeId::class(c.class_id(), (0..n).map(|_| Projection::Star).collect::<Args>(), false)
+            })
+        });
+        let t = match (receiver, is_var) {
+            (Some(r), false) => TypeId::class(ids.kproperty1, smallvec::smallvec![Projection::Invariant(r), property_type], false),
+            (Some(r), true) => TypeId::class(ids.kmutable_property1, smallvec::smallvec![Projection::Invariant(r), property_type], false),
+            (None, false) => TypeId::class(ids.kproperty0, smallvec::smallvec![property_type], false),
+            (None, true) => TypeId::class(ids.kmutable_property0, smallvec::smallvec![property_type], false),
+        };
+        self.set_ty(id, t);
+        id
     }
 
     /// `transformGetClassCall`.
