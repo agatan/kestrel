@@ -7,6 +7,7 @@ pub mod driver;
 pub mod harness;
 pub mod library;
 pub mod inference;
+pub mod java;
 pub mod phases;
 pub mod providers;
 /// Member scopes (`scopes/member`), wired at the crate root so that the classifier scopes

@@ -7,9 +7,24 @@
 //!
 //! - JavaToKotlinClassMap.kt → [`class_map`]
 //! - JvmAnnotationNames.kt/.java → [`annotation_names`]
-//! - enhancement: JavaTypeEnhancementState.kt & co. → [`enhancement::state`], typeQualifiers.kt,
-//!   typeEnhancementUtils.kt, JavaDefaultQualifiers.kt → [`enhancement::qualifiers`]
+//! - javaAnnotationsMapping.kt, JavaUtils.kt (constants) → [`annotations`]
+//! - JavaTypeConversion.kt, MutableJavaTypeParameterStack.kt, raw-type erasure of TypeUtils.kt →
+//!   [`type_conversion`]
+//! - FirJavaFacade.kt, FirJavaClass.kt, FirJavaTypeParameter.kt, EnumClassUtils.kt → [`facade`]
+//! - JavaSymbolProvider.kt, `FirJvmSessionFactory` wiring → [`provider`]
+//! - the `FirSession` Java code runs in, `JavaTypeEnhancementState` flags → [`session`]
+//! - enhancement: JavaTypeEnhancementState.kt & co. → [`enhancement::state`]; typeQualifiers.kt,
+//!   typeEnhancementUtils.kt, JavaDefaultQualifiers.kt → [`enhancement::qualifiers`];
+//!   AbstractAnnotationTypeQualifierResolver.kt, FirAnnotationTypeQualifierResolver.kt →
+//!   [`enhancement::qualifier_resolver`]; AbstractSignatureParts.kt → [`enhancement::signature_parts`];
+//!   javaTypeUtils.kt → [`enhancement::type_enhancement`]; predefinedEnhancementInfo.kt →
+//!   [`enhancement::predefined`]; SignatureEnhancement.kt → [`enhancement::signature`]
 
 pub mod annotation_names;
+pub mod annotations;
 pub mod class_map;
 pub mod enhancement;
+pub mod facade;
+pub mod provider;
+pub mod session;
+pub mod type_conversion;

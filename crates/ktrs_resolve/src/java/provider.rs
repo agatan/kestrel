@@ -1,0 +1,110 @@
+//! Port of compiler/fir/fir-jvm/src/org/jetbrains/kotlin/fir/java/JavaSymbolProvider.kt and of the
+//! Java parts of `FirJvmSessionFactory` (wiring of the binary Java facade into
+//! `JvmClassFileBasedSymbolProvider`) from the Kotlin project (Copyright 2010-2026 JetBrains s.r.o.
+//! and Kotlin Programming Language contributors, Apache License 2.0). Modified: translated to Rust.
+
+use std::sync::Arc;
+
+use ktrs_java::{ExternalClassProvider, JavaModelSession, JavaSourceFile};
+use ktrs_jvm::Classpath;
+use ktrs_sema::name::{ClassId, FqName, Name};
+use ktrs_sema::symbols::{ClassSymbol, SessionId};
+
+use super::facade::{FacadeKind, JavaFacade};
+use super::session::{JavaLanguageSettings, LibraryJavaSession};
+use crate::library::{BuiltinsProvider, JavaClassFinder, JvmLibraryProvider, LibraryOptions};
+use crate::providers::{Callables, SymbolProvider};
+
+/// A copy of a classpath over the same (shared) roots.
+fn same_roots(classpath: &Classpath) -> Classpath {
+    Classpath::from_shared((0..classpath.len() as u32).map(|i| classpath.root_handle(i).clone()).collect())
+}
+
+/// The binary Java half of `JvmClassFileBasedSymbolProvider` (`FirJavaFacade` over class files).
+pub struct BinaryJavaClassFinder {
+    pub facade: &'static JavaFacade,
+}
+
+impl JavaClassFinder for BinaryJavaClassFinder {
+    fn find_java_class(&self, _classpath: &Classpath, class_id: ClassId) -> Option<ClassSymbol> {
+        self.facade.class_symbol(class_id)
+    }
+}
+
+/// The library session of a classpath with Java support: the class file provider (Kotlin and
+/// Java classes), the built-ins, and the Java facade bound to them.
+pub struct LibrarySession {
+    pub library: Arc<JvmLibraryProvider>,
+    pub builtins: Arc<BuiltinsProvider>,
+    pub facade: &'static JavaFacade,
+    pub session: &'static LibraryJavaSession,
+}
+
+impl LibrarySession {
+    /// `FirJvmSessionFactory.createLibrarySession` for one classpath. `extra` providers (e.g. the
+    /// synthetic function interfaces) come last in the lookup order.
+    pub fn new(
+        classpath: Arc<Classpath>,
+        builtins_fallback: Option<Arc<Classpath>>,
+        options: LibraryOptions,
+        settings: JavaLanguageSettings,
+        extra: Vec<Arc<dyn SymbolProvider>>,
+    ) -> LibrarySession {
+        let model = JavaModelSession::new(same_roots(&classpath), Vec::new(), None);
+        let facade = JavaFacade::new(model, FacadeKind::Library);
+        let library = Arc::new(JvmLibraryProvider::new(classpath.clone(), options, Some(Arc::new(BinaryJavaClassFinder { facade }))));
+        let builtins = Arc::new(BuiltinsProvider::new(classpath, builtins_fallback, options));
+        let session: &'static LibraryJavaSession = Box::leak(Box::new(LibraryJavaSession::new(settings)));
+        let mut providers: Vec<Arc<dyn SymbolProvider>> = vec![library.clone(), builtins.clone()];
+        providers.extend(extra);
+        session.bind(providers);
+        facade.bind(session);
+        LibrarySession { library, builtins, facade, session }
+    }
+}
+
+/// `JavaSymbolProvider` over the Java sources of a source session. The facade's model also sees
+/// the classpath (for resolving names in Java sources); only source classes are provided.
+pub struct JavaSourceSymbolProvider {
+    pub facade: &'static JavaFacade,
+}
+
+impl JavaSourceSymbolProvider {
+    /// Creates the provider; bind the facade to the source session (`facade.bind`) before use.
+    pub fn new(
+        session: SessionId,
+        classpath: &Classpath,
+        sources: Vec<JavaSourceFile>,
+        external: Option<Box<dyn ExternalClassProvider>>,
+    ) -> JavaSourceSymbolProvider {
+        let model = JavaModelSession::new(same_roots(classpath), sources, external);
+        JavaSourceSymbolProvider { facade: JavaFacade::new(model, FacadeKind::Source(session)) }
+    }
+
+    /// `hasTopLevelClassOf`.
+    fn has_top_level_class_of(&self, id: ClassId) -> bool {
+        let top = id.relative().segments()[0];
+        match self.facade.model().source_class_names_in_package(id.package()) {
+            Ok(names) => names.contains(&top),
+            Err(e) => {
+                self.facade.report(format!("Java source index: {e}"));
+                false
+            }
+        }
+    }
+}
+
+impl SymbolProvider for JavaSourceSymbolProvider {
+    fn class_like(&self, id: ClassId) -> Option<ClassSymbol> {
+        if !self.has_top_level_class_of(id) {
+            return None;
+        }
+        self.facade.class_symbol(id)
+    }
+
+    fn top_level_callables(&self, _package: FqName, _name: Name, _out: &mut Callables) {}
+
+    fn has_package(&self, package: FqName) -> bool {
+        self.facade.has_package(package)
+    }
+}
