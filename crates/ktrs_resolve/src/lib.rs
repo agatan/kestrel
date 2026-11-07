@@ -2,6 +2,7 @@
 //! (port of compiler/fir/resolve + compiler/fir/providers of the Kotlin project).
 
 pub mod diagnostics;
+pub mod dfa;
 pub mod driver;
 pub mod harness;
 pub mod library;
