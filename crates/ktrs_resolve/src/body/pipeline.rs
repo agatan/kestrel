@@ -165,6 +165,19 @@ pub fn run(phase: &'static BodyPhase, parallel: bool) -> BodyTimings {
     t
 }
 
+/// The checker stage after BODY_RESOLVE (`compiler/fir/checkers`): runs the checkers on `files`
+/// and finishes every diagnostic of these files (`-Xwarning-level` severities, `@Suppress`); see
+/// [`crate::checkers::check_files`].
+pub fn run_checkers<'t>(
+    phase: &BodyPhase,
+    tree: &(dyn Fn(FileId) -> &'t ktrs_syntax::SyntaxTree + Sync),
+    files: &[FileId],
+    settings: &(dyn Fn(ktrs_sema::symbols::SessionId) -> &'t crate::checkers::factory::DiagnosticSettings + Sync),
+    diagnostics: Vec<Diagnostic>,
+) -> Vec<Diagnostic> {
+    with_big_stacks(|| crate::checkers::check_files(phase, tree, files, settings, diagnostics))
+}
+
 /// The diagnostics of all resolved bodies of the given files.
 pub fn collect_diagnostics(phase: &BodyPhase, files: &[FileId]) -> Vec<Diagnostic> {
     let mut out: Vec<Diagnostic> = files

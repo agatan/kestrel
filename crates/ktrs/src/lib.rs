@@ -359,30 +359,6 @@ fn jdk_image() -> Option<std::path::PathBuf> {
     modules.exists().then_some(modules)
 }
 
-/// The severity of a diagnostic in a session (`-Xwarning-level=NAME:level`, `-Werror`,
-/// `-nowarn`); `None` when it is not reported.
-fn effective_severity(settings: &ktrs_project::LanguageSettings, factory: &str, severity: ktrs_resolve::diagnostics::Severity) -> Option<ktrs_resolve::diagnostics::Severity> {
-    use ktrs_resolve::diagnostics::Severity;
-    if severity == Severity::Error {
-        return Some(Severity::Error);
-    }
-    let s = match settings.warning_levels.get(factory) {
-        Some(ktrs_project::WarningLevel::Error) => Severity::Error,
-        Some(ktrs_project::WarningLevel::Disabled) => return None,
-        Some(ktrs_project::WarningLevel::Warning) | None => {
-            if settings.all_warnings_as_errors {
-                Severity::Error
-            } else {
-                Severity::Warning
-            }
-        }
-    };
-    if s == Severity::Warning && settings.suppress_warnings {
-        return None;
-    }
-    Some(s)
-}
-
 fn cmd_check(args: &[String]) -> ExitCode {
     let mut model = None;
     let mut show_diagnostics = usize::MAX;
@@ -452,6 +428,15 @@ fn cmd_check(args: &[String]) -> ExitCode {
     let mut diagnostics = resolver.sink.take_sorted();
     let files: Vec<_> = analysis.files.iter().map(|f| f.id).collect();
     diagnostics.extend(ktrs_resolve::body::pipeline::collect_diagnostics(phase, &files));
+    let diagnostic_settings: Vec<ktrs_resolve::checkers::factory::DiagnosticSettings> =
+        analysis.sessions.iter().map(|s| ktrs_resolve::checkers::factory::DiagnosticSettings::from_project(&s.session.settings)).collect();
+    let diagnostics = ktrs_resolve::body::pipeline::run_checkers(
+        phase,
+        &|f| &analysis.files[f.idx()].tree,
+        &files,
+        &|s| &diagnostic_settings[s.0 as usize],
+        diagnostics,
+    );
     let t4 = Instant::now();
     eprintln!(
         "phases: sessions {:?}, imports {:?}, supertypes {:?}, sealed {:?}, types {:?}, import checks {:?}, status {:?}, implicit types {:?}, body {:?}, diagnostics {:?}; total {:?}",
@@ -504,18 +489,22 @@ fn cmd_check(args: &[String]) -> ExitCode {
             skipped_diagnostics += 1;
             continue;
         }
-        let settings = &analysis.sessions[f.session.0 as usize].session.settings;
-        let Some(severity) = effective_severity(settings, d.factory, d.severity) else { continue };
+        // Severities and `@Suppress` were applied by the checker stage; `-nowarn` and
+        // `-Werror` are applied here like the CLI's message collector.
+        let settings = &diagnostic_settings[f.session.0 as usize];
+        if !settings.is_reported(d.severity) {
+            continue;
+        }
         if let Some(range) = d.range(&f.tree) {
-            reported.push((d, severity, range));
+            reported.push((d, d.severity, settings.fails_compilation(d.severity), range));
         }
     }
-    reported.sort_by(|a, b| (analysis.files[a.0.file.idx()].path.as_path(), a.2).cmp(&(analysis.files[b.0.file.idx()].path.as_path(), b.2)));
+    reported.sort_by(|a, b| (analysis.files[a.0.file.idx()].path.as_path(), a.3).cmp(&(analysis.files[b.0.file.idx()].path.as_path(), b.3)));
     let mut errors = 0usize;
     let mut counts: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
-    for (i, (d, severity, (start, _))) in reported.iter().enumerate() {
+    for (i, (d, severity, fails, (start, _))) in reported.iter().enumerate() {
         *counts.entry(d.factory).or_default() += 1;
-        if *severity == ktrs_resolve::diagnostics::Severity::Error {
+        if *fails {
             errors += 1;
         }
         if i >= show_diagnostics {

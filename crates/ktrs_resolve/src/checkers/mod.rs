@@ -126,7 +126,7 @@ pub fn check_files<'t>(
     phase: &crate::body::BodyPhase,
     tree: &(dyn Fn(ktrs_sema::hir::FileId) -> &'t SyntaxTree + Sync),
     files: &[ktrs_sema::hir::FileId],
-    settings: &DiagnosticSettings,
+    settings: &(dyn Fn(SessionId) -> &'t DiagnosticSettings + Sync),
     diagnostics: Vec<Diagnostic>,
 ) -> Vec<Diagnostic> {
     use rayon::prelude::*;
@@ -145,7 +145,7 @@ pub fn check_files<'t>(
         .map(|(file, mut ds)| {
             let (session, file_idx) = phase.r.file_loc(file);
             let bodies = context::PhaseBodies { phase, file };
-            let input = FileInput { r: phase.r, session, file_idx, tree: tree(file), bodies: &bodies, settings };
+            let input = FileInput { r: phase.r, session, file_idx, tree: tree(file), bodies: &bodies, settings: settings(session) };
             ds.extend(check_file(&input, Checkers::jvm()));
             finish_file(&input, ds)
         })

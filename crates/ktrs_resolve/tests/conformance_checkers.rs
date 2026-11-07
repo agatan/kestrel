@@ -456,7 +456,7 @@ fn run_case(
             resolved.phase,
             &|f: FileId| &trees[f.idx()],
             &file_ids,
-            settings,
+            &|_| settings,
             all,
         );
         checked
