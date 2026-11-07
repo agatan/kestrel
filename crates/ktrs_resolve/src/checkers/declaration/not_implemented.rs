@@ -1,0 +1,159 @@
+//! Port of compiler/fir/checkers/checkers.common/src/org/jetbrains/kotlin/fir/analysis/checkers/
+//! declaration/FirNotImplementedOverrideChecker.kt and `getImplementationStatus` of
+//! checkers/FirHelpers.kt from the Kotlin project (Copyright 2010-2026 JetBrains s.r.o. and
+//! Kotlin Programming Language contributors, Apache License 2.0). Modified: translated to Rust.
+//! Delegation diagnostics (`*_BY_DELEGATION`, `DELEGATED_MEMBER_HIDES_SUPERTYPE_OVERRIDE`,
+//! `ABSTRACT_MEMBER_INCORRECTLY_DELEGATED`), `VAR_IMPLEMENTED_BY_INHERITED_VAL` and invisible
+//! abstract members are not ported.
+
+use ktrs_sema::hir::{ClassKind, DeclKind, Desugaring, Modality, SrcKind};
+use ktrs_sema::symbols::{status_flags, CallableKind, CallableSymbol, ClassSymbol};
+
+use crate::checkers::context::{CheckerContext, DeclNode, Reporter};
+use crate::member_scopes::override_checker::{get_non_subsumed_overridden_symbols, is_method_of_any};
+use crate::member_scopes::{self, is_delegated, is_intersection_override, MemberWithBaseScope, ScopeRef};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Status {
+    NotImplemented,
+    AmbiguouslyInherited,
+    Other,
+}
+
+fn modality(c: CallableSymbol) -> Modality {
+    member_scopes::status(c).modality
+}
+
+fn containing_class(ctx: &CheckerContext<'_>, c: CallableSymbol) -> Option<ClassSymbol> {
+    member_scopes::containing_class_lookup_tag(c).and_then(|id| ctx.r.class_like(ctx.session, id))
+}
+
+/// `subjectToManyNotImplemented`.
+fn subject_to_many_not_implemented(ctx: &CheckerContext<'_>, symbols: &[CallableSymbol]) -> bool {
+    let (mut class_impl, mut iface_impl, mut iface_abstract) = (0, 0, 0);
+    for s in symbols {
+        let iface = containing_class(ctx, *s).is_some_and(|c| ctx.r.class_kind(c) == Some(ClassKind::Interface));
+        if modality(*s) != Modality::Abstract {
+            if iface {
+                iface_impl += 1;
+            } else {
+                class_impl += 1;
+            }
+        } else if iface {
+            iface_abstract += 1;
+        }
+        if class_impl + iface_impl > 1 || iface_impl > 0 && iface_abstract > 0 {
+            return true;
+        }
+    }
+    false
+}
+
+/// `getImplementationStatus`.
+fn implementation_status(ctx: &CheckerContext<'_>, s: CallableSymbol, class: ClassSymbol, scope: ScopeRef, env: &dyn crate::member_scopes::ScopeEnv) -> Status {
+    let containing = containing_class(ctx, s);
+    if is_intersection_override(s) {
+        let non_subsumed = get_non_subsumed_overridden_symbols(MemberWithBaseScope { member: s, base_scope: scope });
+        let trivial = non_subsumed.len() <= 1;
+        if containing == Some(class) && !trivial && subject_to_many_not_implemented(ctx, &non_subsumed) {
+            return Status::AmbiguouslyInherited;
+        }
+        let mut abstract_from_class = false;
+        let mut interface_delegation = false;
+        for i in &non_subsumed {
+            let unwrapped = member_scopes::unwrap_fake_overrides(*i);
+            let from_class = containing_class(ctx, unwrapped).is_some_and(|c| ctx.r.class_kind(c) == Some(ClassKind::Class));
+            if modality(*i) == Modality::Abstract {
+                abstract_from_class |= from_class;
+            } else if is_delegated(*i) {
+                interface_delegation = true;
+            }
+        }
+        if abstract_from_class && !interface_delegation {
+            return Status::NotImplemented;
+        }
+    }
+    if s.kind() == CallableKind::Function && ctx.r.class_status(class).has(status_flags::DATA) && is_method_of_any(env, s) {
+        return Status::Other;
+    }
+    match modality(s) {
+        Modality::Final => Status::Other,
+        _ if containing == Some(class) && s.data().origin.is_source() => Status::Other,
+        Modality::Abstract => Status::NotImplemented,
+        _ => Status::Other,
+    }
+}
+
+/// `FirNotImplementedOverrideChecker`.
+pub fn not_implemented_override_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, reporter: &mut Reporter<'_>) {
+    let (DeclKind::Class(k) | DeclKind::AnonymousObject(k)) = &d.decl.kind else { return };
+    let source = d.decl.source;
+    if source.node.is_none() || !(source.is_real() || source.kind == SrcKind::Desugared(Desugaring::EnumInitializer)) {
+        return;
+    }
+    if matches!(k.class_kind, ClassKind::AnnotationClass | ClassKind::EnumClass) {
+        return;
+    }
+    let Some(class) = d.class() else { return };
+    let Some(phase) = ctx.bodies.phase() else { return };
+    let status = ctx.r.class_status(class);
+    if status.has(status_flags::EXPECT) {
+        return;
+    }
+    let can_have_abstract = matches!(status.modality, Modality::Abstract | Modality::Sealed) || k.class_kind == ClassKind::Interface && status.modality == Modality::Open;
+    if crate::checkers::declaration::overrides::reaches_itself(ctx, class) {
+        return;
+    }
+    let ss = phase.scope_session(ctx.session);
+    let scope = ss.unsubstituted_scope(class);
+    let mut names: Vec<_> = scope.callable_names().iter().copied().collect();
+    names.sort_by_key(|n| n.as_str());
+    let mut not_implemented = Vec::new();
+    let mut ambiguous = Vec::new();
+    for name in names {
+        let mut collect = |s: CallableSymbol| {
+            if is_delegated(s) && !is_intersection_override(s) {
+                return;
+            }
+            match implementation_status(ctx, s, class, scope, ss.env) {
+                Status::NotImplemented => not_implemented.push(s),
+                Status::AmbiguouslyInherited => ambiguous.push(s),
+                Status::Other => {}
+            }
+        };
+        scope.process_functions_by_name(name, &mut collect);
+        scope.process_properties_by_name(name, &mut collect);
+    }
+    let class_name = class.class_id().short_name().as_str().to_string();
+    if !can_have_abstract {
+        let from_interface_or_enum = |s: &CallableSymbol| {
+            containing_class(ctx, member_scopes::unwrap_fake_overrides(*s)).is_some_and(|c| matches!(ctx.r.class_kind(c), Some(ClassKind::Interface | ClassKind::EnumClass)))
+        };
+        let (iface, other): (Vec<CallableSymbol>, Vec<CallableSymbol>) = not_implemented.iter().partition(|s| from_interface_or_enum(s));
+        let containing = ctx.containing_declarations.last();
+        let is_enum_entry_initializer = matches!(containing.map(|c| &c.decl.kind), Some(DeclKind::EnumEntry { .. })) && source.kind == SrcKind::Desugared(Desugaring::EnumInitializer);
+        let names = |v: &[CallableSymbol]| v.iter().map(|s| member_scopes::unwrap_fake_overrides(*s).name().as_str().to_string()).collect::<Vec<_>>().join(", ");
+        if is_enum_entry_initializer && !iface.is_empty() {
+            let entry = containing.map(|c| c.decl.name.as_str().to_string()).unwrap_or_default();
+            reporter.report(source, "ABSTRACT_MEMBER_NOT_IMPLEMENTED_BY_ENUM_ENTRY", vec![entry, names(&iface)]);
+        } else if !iface.is_empty() {
+            reporter.report(source, "ABSTRACT_MEMBER_NOT_IMPLEMENTED", vec![class_name.clone(), names(&iface)]);
+        }
+        if !other.is_empty() {
+            reporter.report(source, "ABSTRACT_CLASS_MEMBER_NOT_IMPLEMENTED", vec![class_name.clone(), names(&other)]);
+        }
+    }
+    for s in ambiguous {
+        let intersections = get_non_subsumed_overridden_symbols(MemberWithBaseScope { member: s, base_scope: scope });
+        let (abstract_ones, impl_ones): (Vec<CallableSymbol>, Vec<CallableSymbol>) = intersections.iter().partition(|i| modality(**i) == Modality::Abstract);
+        let from_class = |v: &[CallableSymbol]| v.iter().any(|i| containing_class(ctx, *i).is_some_and(|c| ctx.r.class_kind(c) == Some(ClassKind::Class)));
+        if from_class(&impl_ones) {
+            reporter.report(source, "MANY_IMPL_MEMBER_NOT_IMPLEMENTED", vec![class_name.clone(), s.name().as_str().into()]);
+        } else {
+            if can_have_abstract && from_class(&abstract_ones) {
+                return;
+            }
+            reporter.report(source, "MANY_INTERFACES_MEMBER_NOT_IMPLEMENTED", vec![class_name.clone(), s.name().as_str().into()]);
+        }
+    }
+}

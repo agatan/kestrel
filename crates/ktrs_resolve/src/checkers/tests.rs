@@ -297,3 +297,15 @@ fn opt_in() {
     );
     assert_eq!(d.len(), 1, "{d:#?}");
 }
+
+#[test]
+fn not_implemented() {
+    if stdlib_jar().is_none() {
+        return;
+    }
+    let d = check_resolved(
+        "interface I { fun f() }\nabstract class A { abstract fun g() }\nclass C : A(), I\nabstract class D : I\nclass E : I { override fun f() {} }\n",
+        &["ABSTRACT_MEMBER_NOT_IMPLEMENTED", "ABSTRACT_CLASS_MEMBER_NOT_IMPLEMENTED"],
+    );
+    assert_eq!(d.len(), 2, "{d:#?}");
+}

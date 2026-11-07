@@ -272,7 +272,7 @@ fn can_be_implicitly_overridden(ctx: &CheckerContext<'_>, symbol: CallableSymbol
 }
 
 /// Whether `class` is among its own transitive supertypes.
-fn reaches_itself(ctx: &CheckerContext<'_>, class: ktrs_sema::symbols::ClassSymbol) -> bool {
+pub fn reaches_itself(ctx: &CheckerContext<'_>, class: ktrs_sema::symbols::ClassSymbol) -> bool {
     let mut seen = vec![class];
     let mut stack = vec![class];
     while let Some(c) = stack.pop() {
