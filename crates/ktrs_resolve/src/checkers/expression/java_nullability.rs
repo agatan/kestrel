@@ -15,7 +15,7 @@
 use ktrs_sema::hir::{DeclKind, ExprKind};
 use ktrs_sema::symbols::CallableSymbol;
 use ktrs_sema::typesystem::type_utils::{contains, standard_types};
-use ktrs_sema::typesystem::AbstractTypeChecker;
+use ktrs_sema::typesystem::{AbstractTypeChecker, TypeContext};
 use ktrs_sema::types::{TypeId, TypeKind};
 
 use crate::checkers::context::{CheckerContext, DeclNode, ExprNode, Reporter, Sym};
@@ -44,6 +44,15 @@ fn is_subtype(ctx: &CheckerContext<'_>, a: TypeId, b: TypeId) -> bool {
     ctx.with_types(|c| AbstractTypeChecker::is_subtype_of_ctx(c, a, b, true))
 }
 
+/// `EnhancedForWarningConeSubstitutor` on `t` whose lower bound is enhanced for warnings to `w`:
+/// a flexible `t` recombines `w` with its upper bound (enhanced to not-null with `w`), so the
+/// mutability flexibility of Java collections is kept.
+pub(crate) fn recombine(c: TypeContext<'_>, t: TypeId, w: TypeId) -> TypeId {
+    let TypeKind::Flexible { upper, .. } = t.kind() else { return w };
+    let upper = if w.is_marked_nullable() { *upper } else { c.with_nullability(*upper, false) };
+    c.cone_flexible_or_simple_type(w, upper, false)
+}
+
 /// `checkExpressionForEnhancedTypeMismatch` (with the parameter's warning type as the enhanced
 /// expected type).
 fn check_expression(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, expected: Option<TypeId>, expected_enhanced: Option<TypeId>, reporter: &mut Reporter<'_>) {
@@ -55,8 +64,8 @@ fn check_expression(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, expected: Option
     if enhanced_actual.is_none() && expected_enhanced.is_none() {
         return;
     }
-    let a = enhanced_actual.unwrap_or(actual);
-    let x = expected_enhanced.unwrap_or(expected);
+    let a = enhanced_actual.map_or(actual, |w| ctx.with_types(|c| recombine(c, actual, w)));
+    let x = expected_enhanced.map_or(expected, |w| ctx.with_types(|c| recombine(c, expected, w)));
     if !is_subtype(ctx, a, x) && is_subtype(ctx, actual, expected) {
         let r = TypeRenderer::new(&[a, x]);
         reporter.report(e.expr.source, "TYPE_MISMATCH_BASED_ON_JAVA_ANNOTATIONS", vec![r.render(a), r.render(x), String::new()]);

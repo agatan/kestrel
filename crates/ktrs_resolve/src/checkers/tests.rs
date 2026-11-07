@@ -23,11 +23,18 @@ fn language_settings() -> LanguageVersionSettings {
 }
 
 fn project(text: &str) -> MemoryProject {
+    project_with(text, &[])
+}
+
+/// `test.kt` (file 0) and `extra` source files (e.g. Java) of one module.
+fn project_with(text: &str, extra: &[(&str, &str)]) -> MemoryProject {
     let classpath: Vec<_> = stdlib_jar().into_iter().collect();
+    let mut files = vec![("test.kt".to_string(), text.to_string())];
+    files.extend(extra.iter().map(|(n, t)| (n.to_string(), t.to_string())));
     build(
         &[MemoryModule {
             name: "main".into(),
-            files: vec![("test.kt".into(), text.into())],
+            files,
             dependencies: vec![],
             friends: vec![],
             language: language_settings(),
@@ -62,8 +69,13 @@ pub fn check_with(text: &str, settings: &DiagnosticSettings) -> Vec<String> {
 /// All phases through BODY_RESOLVE, then the checkers; only diagnostics named in `only` (all
 /// when empty).
 pub fn check_resolved(text: &str, only: &[&str]) -> Vec<String> {
+    check_resolved_with(text, &[], only)
+}
+
+/// [`check_resolved`] with `extra` source files next to `test.kt`.
+pub fn check_resolved_with(text: &str, extra: &[(&str, &str)], only: &[&str]) -> Vec<String> {
     let settings = DiagnosticSettings::default();
-    let p = project(text).resolve_all();
+    let p = project_with(text, extra).resolve_all();
     let r = p.phase.r;
     let bodies = super::context::PhaseBodies { phase: p.phase, file: ktrs_sema::hir::FileId(0) };
     let input = FileInput { r, session: SessionId(0), file_idx: 0, tree: &p.trees[0], bodies: &bodies, settings: &settings };
@@ -332,4 +344,29 @@ fn exposed_visibility_of_approximated_local_types() {
     let d = check_resolved("fun foo() = run {\n    class A\n    A()\n}\nfun bar() = object {}\nclass My<T>(val value: T)\nfun invalid1() = run {\n    class Local\n    My(Local())\n}\n", &["EXPOSED_FUNCTION_RETURN_TYPE"]);
     // Local types in public implicit return types are approximated away.
     assert!(d.is_empty(), "{d:#?}");
+}
+
+#[test]
+fn java_nullability_keeps_collection_mutability_flexible() {
+    if stdlib_jar().is_none() {
+        return;
+    }
+    // A JSR-305 (warning level) not-null `java.util.List<String>` parameter has the type
+    // `(Mutable)List<String!>!` with `MutableList<String!>` for warnings on its lower bound; the
+    // expected type for comparison stays flexible in mutability, so `List<String>` matches.
+    use ktrs_sema::standard::standard_class_ids;
+    use ktrs_sema::types::{Projection, TypeId};
+    let p = project("");
+    let env = p.resolver.env(SessionId(0));
+    let c = ktrs_sema::typesystem::TypeContext::new(&env);
+    let ids = standard_class_ids();
+    let string = TypeId::class(ids.string, ktrs_sema::types::Args::new(), false);
+    let flexible_string = c.cone_flexible_or_simple_type(string, c.with_nullability(string, true), true);
+    let list = |class, nullable| TypeId::class(class, std::iter::once(Projection::Invariant(flexible_string)).collect::<ktrs_sema::types::Args>(), nullable);
+    let parameter = c.cone_flexible_or_simple_type(list(ids.mutable_list, false), list(ids.list, true), false);
+    let for_warnings = list(ids.mutable_list, false);
+    let expected = super::expression::java_nullability::recombine(c, parameter, for_warnings);
+    let actual = TypeId::class(ids.list, std::iter::once(Projection::Invariant(string)).collect::<ktrs_sema::types::Args>(), false);
+    assert!(ktrs_sema::typesystem::AbstractTypeChecker::is_subtype_of_ctx(c, actual, expected, true), "{expected:?}");
+    assert!(!expected.is_marked_nullable());
 }
