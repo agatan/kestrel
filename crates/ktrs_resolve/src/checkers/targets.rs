@@ -328,7 +328,9 @@ pub fn actual_target_list(
         )),
         DeclKind::EnumEntry { .. } => AnnotationTargetList::of(ENUM_ENTRY_LIST),
         DeclKind::Property(p) => {
-            if p.is_local {
+            // `symbol is FirLocalPropertySymbol`: a variable declared in a block (members of
+            // local classes are not local).
+            if d.modifiers.has(Modifiers::LOCAL) || p.is_catch_parameter || p.is_for_loop_parameter || p.is_destructuring_container && p.is_local {
                 if p.is_destructuring_container {
                     if super::features::supports(language, super::features::LocalVariableTargetedAnnotationOnDestructuring) {
                         lists::destructuring_declaration_new()
@@ -361,8 +363,9 @@ pub fn actual_target_list(
         }
         DeclKind::Constructor(_) => lists::constructor(),
         DeclKind::AnonymousFunction(_) => lists::function_expression(),
-        DeclKind::Function(f) => {
-            if f.is_local {
+        DeclKind::Function(_) => {
+            // `status.visibility == Visibilities.Local`.
+            if d.modifiers.has(Modifiers::LOCAL) {
                 lists::local_function()
             } else if pos.is_member {
                 lists::member_function()

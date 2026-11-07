@@ -7,7 +7,7 @@
 //! listed, in upstream order.
 
 use super::declaration::{modifier, type_parameter_bounds};
-use super::expression::{cast_operators, equality, nullability};
+use super::expression::{cast_operators, equality, exhaustive_when, nullability, type_mismatch};
 use super::registry::{Checkers, DeclarationCheckers, ExpressionCheckers, TypeCheckers};
 use super::types::{platform_class_mapped, redundant_nullable};
 
@@ -19,6 +19,7 @@ fn declaration_checkers() -> DeclarationCheckers {
     DeclarationCheckers {
         basic: vec![modifier::modifier_checker],
         type_parameter: vec![type_parameter_bounds::type_parameter_bounds_checker],
+        property: vec![type_mismatch::initializer_type_mismatch_checker],
         ..Default::default()
     }
 }
@@ -30,6 +31,9 @@ fn expression_checkers() -> ExpressionCheckers {
         safe_call_expression: vec![nullability::unnecessary_safe_call_checker],
         check_not_null_call: vec![nullability::not_null_assertion_checker],
         elvis_expression: vec![nullability::useless_elvis_checker],
+        when_expression: vec![exhaustive_when::exhaustive_when_checker],
+        return_expression: vec![type_mismatch::function_return_type_mismatch_checker],
+        variable_assignment: vec![type_mismatch::assignment_type_mismatch_checker],
         ..Default::default()
     }
 }

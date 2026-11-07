@@ -158,3 +158,26 @@ fn nullability_and_casts() {
         "{d:#?}"
     );
 }
+
+#[test]
+fn type_mismatches_and_when() {
+    if stdlib_jar().is_none() {
+        return;
+    }
+    let only = &["INITIALIZER_TYPE_MISMATCH", "RETURN_TYPE_MISMATCH", "ASSIGNMENT_TYPE_MISMATCH", "NULL_FOR_NONNULL_TYPE", "NO_ELSE_IN_WHEN", "REDUNDANT_ELSE_IN_WHEN", "INVALID_IF_AS_EXPRESSION"];
+    let d = check_resolved(
+        "enum class E { A, B }\nfun f(e: E): Int {\n    val x: String = 1\n    var y = 1\n    y = \"\"\n    val n: String = null\n    val w = when (e) { E.A -> 1 }\n    val v = when (e) { E.A -> 1; E.B -> 2; else -> 3 }\n    return \"s\"\n}\n",
+        only,
+    );
+    assert_eq!(
+        d,
+        vec![
+            r#"INITIALIZER_TYPE_MISMATCH@59..60 "="(String; Int)"#,
+            r#"ASSIGNMENT_TYPE_MISMATCH@83..84 "="(Int; String)"#,
+            r#"NULL_FOR_NONNULL_TYPE@108..112 "null"(String)"#,
+            r#"NO_ELSE_IN_WHEN@125..129 "when"(the 'A', 'B' branches or an 'else' branch; )"#,
+            r#"RETURN_TYPE_MISMATCH@213..216 "\"s\""(Int; String)"#,
+        ],
+        "{d:#?}"
+    );
+}

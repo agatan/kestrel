@@ -72,6 +72,18 @@ const FACTORIES: &[&str] = &[
     "USELESS_ELVIS_RIGHT_IS_NULL",
     // suppression
     "ERROR_SUPPRESSION",
+    // FirExhaustiveWhenChecker
+    "NO_ELSE_IN_WHEN",
+    "INVALID_IF_AS_EXPRESSION",
+    "ELSE_MISPLACED_IN_WHEN",
+    "REDUNDANT_ELSE_IN_WHEN",
+    // type mismatches
+    "INITIALIZER_TYPE_MISMATCH",
+    "RETURN_TYPE_MISMATCH",
+    "ASSIGNMENT_TYPE_MISMATCH",
+    "NULL_FOR_NONNULL_TYPE",
+    "RESULT_TYPE_MISMATCH",
+    "SETTER_PROJECTED_OUT",
 ];
 
 fn kotlin_repo() -> PathBuf {
@@ -171,64 +183,73 @@ fn checkers_conformance() {
     let report = Mutex::new(String::new());
     let counts = Mutex::new((0usize, 0usize, 0usize));
     let settings = DiagnosticSettings::default();
-    files.par_iter().for_each(|path| {
-        let Some(c) = run_case(path, &root, &classpath, &settings) else {
-            counts.lock().unwrap().1 += 1;
-            return;
-        };
-        match c {
-            Err(msg) => {
-                counts.lock().unwrap().2 += 1;
-                report
-                    .lock()
-                    .unwrap()
-                    .push_str(&format!("PANIC {}: {msg}\n", path.display()));
-            }
-            Ok((case, actual, disabled)) => {
-                counts.lock().unwrap().0 += 1;
-                let relevant = |n: &str| FACTORIES.contains(&n) && !disabled.iter().any(|d| d == n);
-                let expected: Vec<&Diag> =
-                    case.expected.iter().filter(|d| relevant(&d.name)).collect();
-                let mut st = stats.lock().unwrap();
-                let mut rep = String::new();
-                for f in FACTORIES {
-                    let e: Vec<_> = expected
-                        .iter()
-                        .filter(|d| d.name == *f)
-                        .map(|d| (d.file, d.start, d.end))
-                        .collect();
-                    let a: Vec<_> = actual
-                        .iter()
-                        .filter(|d| d.3 == *f && relevant(d.3))
-                        .map(|d| (d.0, d.1, d.2))
-                        .collect();
-                    let m = a.iter().filter(|x| e.contains(x)).count();
-                    let s = st.entry(f).or_default();
-                    s.expected += e.len();
-                    s.actual += a.len();
-                    s.matched += m;
-                    for x in a.iter().filter(|x| !e.contains(x)) {
-                        let t = &case.files[x.0].text;
-                        rep.push_str(&format!(
-                            "FP {f} {}:{} `{}`\n",
-                            path.display(),
-                            x.1,
-                            &t[x.1 as usize..x.2 as usize]
-                        ));
-                    }
-                    for x in e.iter().filter(|x| !a.contains(x)) {
-                        let t = &case.files[x.0].text;
-                        rep.push_str(&format!(
-                            "FN {f} {}:{} `{}`\n",
-                            path.display(),
-                            x.1,
-                            &t[x.1 as usize..x.2 as usize]
-                        ));
-                    }
+    // Each case's body resolution builds its own thread pool: bound the number of cases resolved
+    // at once.
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(4)
+        .build()
+        .expect("thread pool");
+    pool.install(|| {
+        files.par_iter().for_each(|path| {
+            let Some(c) = run_case(path, &root, &classpath, &settings) else {
+                counts.lock().unwrap().1 += 1;
+                return;
+            };
+            match c {
+                Err(msg) => {
+                    counts.lock().unwrap().2 += 1;
+                    report
+                        .lock()
+                        .unwrap()
+                        .push_str(&format!("PANIC {}: {msg}\n", path.display()));
                 }
-                report.lock().unwrap().push_str(&rep);
+                Ok((case, actual, disabled)) => {
+                    counts.lock().unwrap().0 += 1;
+                    let relevant =
+                        |n: &str| FACTORIES.contains(&n) && !disabled.iter().any(|d| d == n);
+                    let expected: Vec<&Diag> =
+                        case.expected.iter().filter(|d| relevant(&d.name)).collect();
+                    let mut st = stats.lock().unwrap();
+                    let mut rep = String::new();
+                    for f in FACTORIES {
+                        let e: Vec<_> = expected
+                            .iter()
+                            .filter(|d| d.name == *f)
+                            .map(|d| (d.file, d.start, d.end))
+                            .collect();
+                        let a: Vec<_> = actual
+                            .iter()
+                            .filter(|d| d.3 == *f && relevant(d.3))
+                            .map(|d| (d.0, d.1, d.2))
+                            .collect();
+                        let m = a.iter().filter(|x| e.contains(x)).count();
+                        let s = st.entry(f).or_default();
+                        s.expected += e.len();
+                        s.actual += a.len();
+                        s.matched += m;
+                        for x in a.iter().filter(|x| !e.contains(x)) {
+                            let t = &case.files[x.0].text;
+                            rep.push_str(&format!(
+                                "FP {f} {}:{} `{}`\n",
+                                path.display(),
+                                x.1,
+                                &t[x.1 as usize..x.2 as usize]
+                            ));
+                        }
+                        for x in e.iter().filter(|x| !a.contains(x)) {
+                            let t = &case.files[x.0].text;
+                            rep.push_str(&format!(
+                                "FN {f} {}:{} `{}`\n",
+                                path.display(),
+                                x.1,
+                                &t[x.1 as usize..x.2 as usize]
+                            ));
+                        }
+                    }
+                    report.lock().unwrap().push_str(&rep);
+                }
             }
-        }
+        });
     });
     let (run, skipped, failed) = *counts.lock().unwrap();
     println!("tests run {run}, skipped {skipped}, panicked {failed}");
