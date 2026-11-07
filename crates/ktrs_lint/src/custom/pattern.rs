@@ -16,6 +16,9 @@ const MULTI: &str = "__ktrs_mvs_";
 pub struct Pattern {
     tree: SyntaxTree,
     root: NodeId,
+    /// Identifiers and keywords the matched text must contain: a cheap pre-filter that rejects
+    /// most candidate nodes before the structural comparison.
+    required: Vec<String>,
 }
 
 /// Metavariable bindings of one match attempt.
@@ -86,7 +89,7 @@ impl Pattern {
             if let Some(block) = block {
                 let statements: Vec<NodeId> = tree.children(block).filter(|c| !tree.kind(*c).is_token()).collect();
                 if let [root] = statements[..] {
-                    return Ok(Pattern { tree, root });
+                    return Ok(Pattern::new(tree, root));
                 }
             }
         }
@@ -105,10 +108,24 @@ impl Pattern {
         match decls[..] {
             [root] => {
                 let root = unwrap_import_list(&tree, root);
-                Ok(Pattern { tree, root })
+                Ok(Pattern::new(tree, root))
             }
             _ => Err(format!("pattern `{src}` must be a single expression, statement or declaration")),
         }
+    }
+
+    fn new(tree: SyntaxTree, root: NodeId) -> Pattern {
+        let mut required: Vec<String> = std::iter::once(root)
+            .chain(tree.descendants(root))
+            .filter(|n| {
+                let k = tree.kind(*n);
+                (k == IDENTIFIER || k.is_keyword()) && !tree.node_text(*n).starts_with("__ktrs_mv")
+            })
+            .map(|n| tree.node_text(n).to_owned())
+            .collect();
+        required.sort();
+        required.dedup();
+        Pattern { tree, root, required }
     }
 
     /// Kind of the nodes the pattern can match (`None`: a bare metavariable matches anything).
@@ -154,6 +171,10 @@ impl Pattern {
 
     /// Matches the pattern against `node` of `target`, extending `env` on success.
     pub fn matches(&self, target: &SyntaxTree, node: NodeId, env: &mut Env) -> bool {
+        let text = target.node_text(node);
+        if !self.required.iter().all(|w| text.contains(w.as_str())) {
+            return false;
+        }
         let m = env.mark();
         let ok = self.match_node(self.root, target, node, env);
         if !ok {
