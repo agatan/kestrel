@@ -25,7 +25,7 @@ pub struct SessionState {
     pub id: SessionId,
     pub session: Session,
     pub files: Vec<FileId>,
-    pub sources: SourceProvider,
+    pub sources: Arc<SourceProvider>,
 }
 
 #[derive(Debug, Default, Clone)]
@@ -84,7 +84,7 @@ impl Analysis {
             .map(|(i, (session, file_ids))| {
                 let id = SessionId(i as u32);
                 let hirs = file_ids.iter().map(|f| files[f.0 as usize].hir.clone()).collect();
-                SessionState { id, session, sources: SourceProvider::new(id, hirs), files: file_ids }
+                SessionState { id, session, sources: Arc::new(SourceProvider::new(id, hirs)), files: file_ids }
             })
             .collect();
         let t2 = Instant::now();

@@ -135,12 +135,11 @@ impl SourceProvider {
                 // outer classes (inner classes). Outer classes are registered first.
                 let mut tps = self.alloc_type_params(file, &c.type_parameters, syms).into_vec();
                 for r in &c.outer_type_parameters {
-                    match *r {
-                        DeclRef::File(tp) => match syms.get(tp) {
-                            Some(DeclSymbol::TypeParameter(id)) => tps.push(id),
-                            other => unreachable!("outer type parameter {tp:?} resolved to {other:?}"),
-                        },
-                        DeclRef::Local(_) => unreachable!("non-local class with local outer type parameter"),
+                    // In the file arena, `Local` and `File` both denote file declarations.
+                    let (DeclRef::File(tp) | DeclRef::Local(tp)) = *r;
+                    match syms.get(tp) {
+                        Some(DeclSymbol::TypeParameter(id)) => tps.push(id),
+                        other => unreachable!("outer type parameter {tp:?} resolved to {other:?}"),
                     }
                 }
                 data.type_parameters = tps.into_boxed_slice();

@@ -1,0 +1,105 @@
+//! In-memory projects for tests and conformance runs: modules of source texts plus a binary
+//! classpath, resolved with the same sessions as a real project.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use ktrs_jvm::{ClasspathOptions, RootCache};
+use ktrs_sema::hir::FileId;
+use ktrs_sema::symbols::SessionId;
+use ktrs_syntax::SyntaxTree;
+
+use crate::diagnostics::Diagnostic;
+use crate::library::{BuiltinsProvider, JvmLibraryProvider, LibraryOptions};
+use crate::session::{LanguageVersionSettings, LibraryProviders, ResolveSession, Resolver};
+use crate::source_provider::SourceProvider;
+
+pub struct MemoryModule {
+    pub name: String,
+    /// (file name, text)
+    pub files: Vec<(String, String)>,
+    /// Indices of modules this one depends on (in classpath order).
+    pub dependencies: Vec<usize>,
+    pub friends: Vec<usize>,
+    pub language: LanguageVersionSettings,
+}
+
+pub struct MemoryProject {
+    /// Syntax trees by `FileId`.
+    pub trees: Vec<SyntaxTree>,
+    pub file_names: Vec<String>,
+    pub resolver: Resolver,
+}
+
+/// Library providers over `classpath` (jars or class directories), sharing `cache`.
+pub fn library_providers(cache: &RootCache, classpath: &[PathBuf], language: &LanguageVersionSettings) -> LibraryProviders {
+    let options = LibraryOptions { language_version: (language.language_version.major, language.language_version.minor) };
+    let cp = Arc::new(cache.classpath(classpath.iter().cloned()));
+    LibraryProviders {
+        library: Some(Arc::new(JvmLibraryProvider::new(cp.clone(), options, None))),
+        builtins: Some(Arc::new(BuiltinsProvider::new(cp, None, options))),
+        java_sources: None,
+    }
+}
+
+/// A jar of the local Gradle cache (`group/artifact/version/<hash>/artifact-version.jar`).
+pub fn gradle_cache_jar(group: &str, artifact: &str, version: &str) -> Option<PathBuf> {
+    let home = std::env::var_os("HOME")?;
+    let dir = Path::new(&home).join(".gradle/caches/modules-2/files-2.1").join(group).join(artifact).join(version);
+    for hash in std::fs::read_dir(dir).ok()?.flatten() {
+        let p = hash.path().join(format!("{artifact}-{version}.jar"));
+        if p.exists() {
+            return Some(p);
+        }
+    }
+    None
+}
+
+/// The newest kotlin-stdlib of the local Gradle cache among the versions ktrs is tested with.
+pub fn stdlib_jar() -> Option<PathBuf> {
+    ["2.4.21", "2.4.20", "2.3.21", "2.3.0"].iter().find_map(|v| gradle_cache_jar("org.jetbrains.kotlin", "kotlin-stdlib", v))
+}
+
+pub fn build(modules: &[MemoryModule], classpath: &[PathBuf]) -> MemoryProject {
+    let cache = RootCache::new(ClasspathOptions::default());
+    let mut trees = Vec::new();
+    let mut file_names = Vec::new();
+    let mut sessions = Vec::new();
+    for (mi, m) in modules.iter().enumerate() {
+        let mut hirs = Vec::new();
+        for (name, text) in &m.files {
+            let id = FileId(trees.len() as u32);
+            let tree = if name.ends_with(".kts") { ktrs_syntax::parse_script(text) } else { ktrs_syntax::parse_file(text) };
+            hirs.push(Arc::new(ktrs_hir_builder::build_file(&tree, id)));
+            trees.push(tree);
+            file_names.push(name.clone());
+        }
+        let id = SessionId(mi as u32);
+        sessions.push(ResolveSession::new(
+            id,
+            m.name.clone(),
+            Arc::new(SourceProvider::new(id, hirs)),
+            m.dependencies.iter().map(|d| SessionId(*d as u32)).collect(),
+            m.friends.iter().map(|d| SessionId(*d as u32)).collect(),
+            m.language.clone(),
+            library_providers(&cache, classpath, &m.language),
+        ));
+    }
+    MemoryProject { trees, file_names, resolver: Resolver::new(sessions) }
+}
+
+impl MemoryProject {
+    /// Runs the header phases sequentially; diagnostics with their text ranges.
+    pub fn run_header_phases(&self) -> Vec<(Diagnostic, Option<(u32, u32)>)> {
+        crate::phases::run_header_phases_sequential(&self.resolver);
+        self.resolver
+            .sink
+            .take_sorted()
+            .into_iter()
+            .map(|d| {
+                let range = d.range(&self.trees[d.file.idx()]);
+                (d, range)
+            })
+            .collect()
+    }
+}

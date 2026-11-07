@@ -7,6 +7,7 @@ license.workspace = true
 [dependencies]
 ktrs_sema = { path = "../ktrs_sema" }
 ktrs_jvm = { path = "../ktrs_jvm" }
+ktrs_java = { path = "../ktrs_java" }
 ktrs_project = { path = "../ktrs_project" }
 smallvec = { version = "1", features = ["union", "const_generics"] }
 rustc-hash = "2"
@@ -15,3 +16,6 @@ ktrs_syntax = { path = "../ktrs_syntax" }
 ktrs_hir_builder = { path = "../ktrs_hir_builder" }
 rayon = "1"
 parking_lot = "0.12"
+
+[dev-dependencies]
+ktrs_conformance = { path = "../ktrs_conformance" }
