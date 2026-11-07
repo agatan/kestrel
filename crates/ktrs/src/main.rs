@@ -134,7 +134,7 @@ fn cmd_lint(args: &[String]) -> ExitCode {
     };
     let base = base.map(PathBuf::from).unwrap_or_else(|| std::env::current_dir().expect("cwd"));
     let base = std::fs::canonicalize(&base).unwrap_or(base);
-    let engine = match ktrs_lint::Engine::new(&[], &config, Path::new(&base)) {
+    let engine = match ktrs_lint::Engine::new(&ktrs_lint::rules::all(), &config, Path::new(&base)) {
         Ok(e) => e,
         Err(e) => {
             eprintln!("error: {e}");

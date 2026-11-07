@@ -7,6 +7,7 @@ pub mod glob;
 pub mod line_index;
 pub mod report;
 pub mod rule;
+pub mod rules;
 pub mod suppress;
 
 pub use config::Config;
