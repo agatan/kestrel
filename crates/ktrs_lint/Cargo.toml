@@ -1,0 +1,12 @@
+[package]
+name = "ktrs_lint"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+ktrs_syntax = { path = "../ktrs_syntax" }
+regex = "1"
+yaml-rust2 = "0.10"
+rayon = "1"
+rustc-hash = "2"

@@ -1,0 +1,153 @@
+//! detekt-compatible configuration (`detekt.yml`).
+//!
+//! Semantics follow detekt's `YamlConfig` + `CompositeConfig`: with
+//! `buildUponDefaultConfig`, lookups fall back from the user config to the default config.
+
+use std::sync::Arc;
+
+use yaml_rust2::{Yaml, YamlLoader};
+
+#[derive(Debug)]
+pub struct ConfigError(pub String);
+
+impl std::fmt::Display for ConfigError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+impl std::error::Error for ConfigError {}
+
+/// A (possibly layered) configuration node.
+#[derive(Clone, Debug)]
+pub struct Config {
+    /// Layers from highest to lowest priority, all pointing at the same logical path.
+    layers: Arc<[Yaml]>,
+}
+
+impl Config {
+    pub fn empty() -> Config {
+        Config { layers: Arc::from(vec![]) }
+    }
+
+    pub fn from_yaml_str(text: &str) -> Result<Config, ConfigError> {
+        let docs = YamlLoader::load_from_str(text).map_err(|e| ConfigError(format!("invalid YAML: {e}")))?;
+        let doc = docs.into_iter().next().unwrap_or(Yaml::Hash(Default::default()));
+        match doc {
+            Yaml::Hash(_) | Yaml::Null => Ok(Config { layers: Arc::from(vec![doc]) }),
+            other => Err(ConfigError(format!("config root must be a mapping, got {other:?}"))),
+        }
+    }
+
+    /// `CompositeConfig(lookFirst = self, lookSecond = fallback)`.
+    pub fn with_fallback(&self, fallback: &Config) -> Config {
+        let mut v: Vec<Yaml> = self.layers.to_vec();
+        v.extend(fallback.layers.iter().cloned());
+        Config { layers: Arc::from(v) }
+    }
+
+    /// `subConfig(key)`.
+    pub fn sub(&self, key: &str) -> Config {
+        let v: Vec<Yaml> = self
+            .layers
+            .iter()
+            .filter_map(|l| match l {
+                Yaml::Hash(h) => h.get(&Yaml::String(key.to_owned())).cloned(),
+                _ => None,
+            })
+            .filter(|y| !matches!(y, Yaml::Null | Yaml::BadValue))
+            .collect();
+        Config { layers: Arc::from(v) }
+    }
+
+    fn raw(&self, key: &str) -> Option<&Yaml> {
+        self.layers.iter().find_map(|l| match l {
+            Yaml::Hash(h) => h.get(&Yaml::String(key.to_owned())).filter(|y| !matches!(y, Yaml::Null | Yaml::BadValue)),
+            _ => None,
+        })
+    }
+
+    pub fn has(&self, key: &str) -> bool {
+        self.raw(key).is_some()
+    }
+
+    pub fn bool_or(&self, key: &str, default: bool) -> bool {
+        match self.raw(key) {
+            Some(Yaml::Boolean(b)) => *b,
+            Some(Yaml::String(s)) => s.parse().unwrap_or(default),
+            _ => default,
+        }
+    }
+
+    pub fn int_or(&self, key: &str, default: i64) -> i64 {
+        match self.raw(key) {
+            Some(Yaml::Integer(i)) => *i,
+            Some(Yaml::String(s)) => s.parse().unwrap_or(default),
+            _ => default,
+        }
+    }
+
+    pub fn str_or(&self, key: &str, default: &str) -> String {
+        match self.raw(key) {
+            Some(Yaml::String(s)) => s.clone(),
+            Some(Yaml::Integer(i)) => i.to_string(),
+            Some(Yaml::Boolean(b)) => b.to_string(),
+            Some(Yaml::Real(r)) => r.clone(),
+            _ => default.to_owned(),
+        }
+    }
+
+    /// List of strings; detekt also accepts a comma separated string.
+    pub fn str_list_or(&self, key: &str, default: &[&str]) -> Vec<String> {
+        match self.raw(key) {
+            Some(Yaml::Array(a)) => a
+                .iter()
+                .filter_map(|y| match y {
+                    Yaml::String(s) => Some(s.clone()),
+                    Yaml::Integer(i) => Some(i.to_string()),
+                    _ => None,
+                })
+                .collect(),
+            Some(Yaml::String(s)) => s.split(',').map(|x| x.trim().to_owned()).filter(|x| !x.is_empty()).collect(),
+            _ => default.iter().map(|s| (*s).to_owned()).collect(),
+        }
+    }
+
+    /// Raw YAML for structured values (e.g. `ForbiddenComment.comments` objects).
+    pub fn yaml(&self, key: &str) -> Option<&Yaml> {
+        self.raw(key)
+    }
+
+    /// Keys present in any layer (for config validation).
+    pub fn keys(&self) -> Vec<String> {
+        let mut v = Vec::new();
+        for l in self.layers.iter() {
+            if let Yaml::Hash(h) = l {
+                for k in h.keys() {
+                    if let Yaml::String(s) = k {
+                        if !v.contains(s) {
+                            v.push(s.clone());
+                        }
+                    }
+                }
+            }
+        }
+        v
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn layered_lookup() {
+        let user = Config::from_yaml_str("style:\n  MagicNumber:\n    active: false\n    excludes: ['**/test/**']\n").unwrap();
+        let default = Config::from_yaml_str("style:\n  active: true\n  MagicNumber:\n    active: true\n    ignoreNumbers: ['-1', '0']\n").unwrap();
+        let c = user.with_fallback(&default);
+        let mn = c.sub("style").sub("MagicNumber");
+        assert!(!mn.bool_or("active", true));
+        assert_eq!(mn.str_list_or("ignoreNumbers", &[]), vec!["-1", "0"]);
+        assert_eq!(mn.str_list_or("excludes", &[]), vec!["**/test/**"]);
+        assert!(c.sub("style").bool_or("active", false));
+    }
+}

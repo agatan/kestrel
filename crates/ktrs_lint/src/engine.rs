@@ -1,0 +1,165 @@
+//! Runs configured rules over files (detekt `Analyzer` equivalent).
+
+use std::path::Path;
+
+use rayon::prelude::*;
+
+use crate::config::Config;
+use crate::glob::{Glob, GlobError};
+use crate::line_index::LineIndex;
+use crate::rule::{FileContext, Finding, KindIndex, Rule, RuleProvider};
+use crate::suppress::Suppressions;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Severity {
+    Error,
+    Warning,
+    Info,
+}
+
+impl Severity {
+    fn parse(s: &str) -> Severity {
+        match s.to_ascii_lowercase().as_str() {
+            "warning" => Severity::Warning,
+            "info" => Severity::Info,
+            _ => Severity::Error,
+        }
+    }
+}
+
+/// A reported issue with resolved location.
+#[derive(Clone, Debug)]
+pub struct Issue {
+    pub finding: Finding,
+    pub path: String,
+    pub line: u32,
+    pub column: u32,
+    pub end_line: u32,
+    pub end_column: u32,
+    pub severity: Severity,
+}
+
+struct PathFilter {
+    includes: Vec<Glob>,
+    excludes: Vec<Glob>,
+}
+
+impl PathFilter {
+    fn from_config(c: &Config) -> Result<Option<PathFilter>, GlobError> {
+        let inc = c.str_list_or("includes", &[]);
+        let exc = c.str_list_or("excludes", &[]);
+        if inc.is_empty() && exc.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(PathFilter {
+            includes: inc.iter().map(|g| Glob::new(g)).collect::<Result<_, _>>()?,
+            excludes: exc.iter().map(|g| Glob::new(g)).collect::<Result<_, _>>()?,
+        }))
+    }
+    fn is_ignored(&self, rel: &str) -> bool {
+        let included = self.includes.is_empty() || self.includes.iter().any(|g| g.matches(rel));
+        let excluded = self.excludes.iter().any(|g| g.matches(rel));
+        !(included && !excluded)
+    }
+}
+
+struct ConfiguredRule {
+    rule: Box<dyn Rule>,
+    filter: Option<PathFilter>,
+    set_filter: Option<PathFilter>,
+    severity: Severity,
+    aliases: Vec<String>,
+}
+
+pub struct Engine {
+    rules: Vec<ConfiguredRule>,
+    base_path: String,
+    pub autocorrect: bool,
+}
+
+impl Engine {
+    /// Instantiate all active rules of `providers` according to `config` (detekt semantics:
+    /// a rule runs if its rule set is active and the rule's `active` is true).
+    pub fn new(providers: &[RuleProvider], config: &Config, base_path: &Path) -> Result<Engine, GlobError> {
+        let mut rules = Vec::new();
+        for p in providers {
+            let set_cfg = config.sub(p.meta.rule_set);
+            if !set_cfg.bool_or("active", true) {
+                continue;
+            }
+            let cfg = set_cfg.sub(p.meta.id);
+            if !cfg.bool_or("active", p.meta.active_by_default) {
+                continue;
+            }
+            rules.push(ConfiguredRule {
+                rule: (p.create)(&p.meta, &cfg),
+                filter: PathFilter::from_config(&cfg)?,
+                set_filter: PathFilter::from_config(&set_cfg)?,
+                severity: Severity::parse(&cfg.str_or("severity", "error")),
+                aliases: cfg.str_list_or("aliases", &[]),
+            });
+        }
+        Ok(Engine { rules, base_path: base_path.to_string_lossy().into_owned(), autocorrect: false })
+    }
+
+    pub fn rule_count(&self) -> usize {
+        self.rules.len()
+    }
+
+    fn relative(&self, path: &str) -> String {
+        let rel = path.strip_prefix(&self.base_path).map(|r| r.trim_start_matches('/')).unwrap_or(path);
+        format!("./{rel}")
+    }
+
+    /// Lint one parsed file.
+    pub fn lint(&self, path: &str, tree: &ktrs_syntax::SyntaxTree) -> Vec<Issue> {
+        let rel = self.relative(path);
+        let lines = LineIndex::new(tree.text());
+        let kinds = KindIndex::build(tree);
+        let suppressions = Suppressions::build(tree, &kinds);
+        let mut ctx = FileContext {
+            path,
+            rel_path: &rel,
+            tree,
+            lines: &lines,
+            kind_index: &kinds,
+            findings: Vec::new(),
+            current: None,
+            autocorrect: self.autocorrect,
+        };
+        let mut issues = Vec::new();
+        for r in &self.rules {
+            if r.set_filter.as_ref().is_some_and(|f| f.is_ignored(&rel)) || r.filter.as_ref().is_some_and(|f| f.is_ignored(&rel)) {
+                continue;
+            }
+            let meta = r.rule.meta();
+            if suppressions.is_suppressed(tree, ktrs_syntax::NodeId::ROOT, meta.id, meta.rule_set, &r.aliases) {
+                continue;
+            }
+            ctx.current = Some(meta);
+            r.rule.check(&mut ctx);
+            for f in ctx.findings.drain(..) {
+                if suppressions.is_suppressed(tree, f.element, meta.id, meta.rule_set, &r.aliases) {
+                    continue;
+                }
+                let (line, column) = lines.line_col(tree.text(), f.start);
+                let (end_line, end_column) = lines.line_col(tree.text(), f.end);
+                issues.push(Issue { finding: f, path: path.to_owned(), line, column, end_line, end_column, severity: r.severity });
+            }
+        }
+        issues
+    }
+
+    /// Parse and lint many files in parallel. Results are sorted by (path, offset, rule).
+    pub fn lint_files(&self, files: &[(String, String)]) -> Vec<Issue> {
+        let mut issues: Vec<Issue> = files
+            .par_iter()
+            .flat_map_iter(|(path, text)| {
+                let tree = if path.ends_with(".kts") { ktrs_syntax::parse_script(text) } else { ktrs_syntax::parse_file(text) };
+                self.lint(path, &tree)
+            })
+            .collect();
+        issues.sort_by(|a, b| (&a.path, a.finding.start, a.finding.rule).cmp(&(&b.path, b.finding.start, b.finding.rule)));
+        issues
+    }
+}
