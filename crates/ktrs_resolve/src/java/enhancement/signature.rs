@@ -373,6 +373,10 @@ fn overridden_parameter_type(member: CallableSymbol, index: usize) -> Option<Typ
 
 /// The JVM descriptor of a Java type's erasure (`computeJvmDescriptor` for Java methods).
 fn descriptor(class: &JavaClass, t: &JavaType, method_type_parameters: &[ktrs_java::model::JavaTypeParameter]) -> String {
+    descriptor_rec(class, t, method_type_parameters, &mut Vec::new())
+}
+
+fn descriptor_rec(class: &JavaClass, t: &JavaType, method_type_parameters: &[ktrs_java::model::JavaTypeParameter], visited: &mut Vec<Name>) -> String {
     match t {
         JavaType::Primitive(p) => match p.ty {
             None => "V".into(),
@@ -385,19 +389,24 @@ fn descriptor(class: &JavaClass, t: &JavaType, method_type_parameters: &[ktrs_ja
             Some(PrimitiveType::Long) => "J".into(),
             Some(PrimitiveType::Double) => "D".into(),
         },
-        JavaType::Array(a) => format!("[{}", descriptor(class, &a.component_type, method_type_parameters)),
+        JavaType::Array(a) => format!("[{}", descriptor_rec(class, &a.component_type, method_type_parameters, visited)),
         JavaType::Wildcard(_) => "Ljava/lang/Object;".into(),
         JavaType::Classifier(c) => match c.classifier {
             JavaClassifier::Class(id) => format!("L{};", internal_name(id)),
             JavaClassifier::Unresolved(fq) => format!("L{};", fq.as_string().replace('.', "/")),
             JavaClassifier::TypeParameter(r) => {
+                // Cyclic bounds (`A extends B, B extends A`) erase to `Object`.
+                if visited.contains(&r.name) {
+                    return "Ljava/lang/Object;".into();
+                }
+                visited.push(r.name);
                 let bound = method_type_parameters
                     .iter()
                     .chain(class.type_parameters.iter())
                     .find(|p| p.name == r.name)
                     .and_then(|p| p.upper_bounds.first());
                 match bound {
-                    Some(b) => descriptor(class, &JavaType::Classifier(b.clone()), &[]),
+                    Some(b) => descriptor_rec(class, &JavaType::Classifier(b.clone()), method_type_parameters, visited),
                     None => "Ljava/lang/Object;".into(),
                 }
             }

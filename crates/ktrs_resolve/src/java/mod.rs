@@ -19,6 +19,7 @@
 //! - JvmMappedScope.kt, JvmMappedScopes.kt, FirJvmPlatformDeclarationFilter.kt → [`mapped`]
 //! - FirSamResolver.kt (SAM interface detection) → [`sam`]
 //! - Synthetics.kt (`FirSyntheticPropertiesScope`), propertiesConventionUtil.kt → [`synthetic`]
+//! - Kotlin classes seen from Java sources (`ExternalClassProvider`) → [`external`]
 //! - the `FirSession` Java code runs in, `JavaTypeEnhancementState` flags → [`session`]
 //! - enhancement: JavaTypeEnhancementState.kt & co. → [`enhancement::state`]; typeQualifiers.kt,
 //!   typeEnhancementUtils.kt, JavaDefaultQualifiers.kt → [`enhancement::qualifiers`];
@@ -31,6 +32,7 @@ pub mod annotation_names;
 pub mod annotations;
 pub mod class_map;
 pub mod enhancement;
+pub mod external;
 pub mod facade;
 pub mod jvm_signatures;
 pub mod mapped;

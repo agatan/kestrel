@@ -116,6 +116,51 @@ pub fn java_use_site_member_scope(ss: &'static ScopeSession, class: ClassSymbol)
     ss.use_site.insert_if_absent(class, scope)
 }
 
+/// `FirClass.isThereLoopInSupertypes`: a supertype cycle reachable from the class (erroneous
+/// Java sources can declare `A extends B`, `B extends A`).
+fn is_there_loop_in_supertypes(ss: &ScopeSession, class: ClassSymbol) -> bool {
+    fn dfs(ss: &ScopeSession, c: ClassSymbol, visited: &mut FxHashSet<ClassSymbol>, in_process: &mut Vec<ClassSymbol>) -> bool {
+        if visited.contains(&c) {
+            return false;
+        }
+        if in_process.contains(&c) {
+            return true;
+        }
+        in_process.push(c);
+        let supertypes: Vec<ClassSymbol> =
+            c.data().supertypes.get().map_or(Vec::new(), |s| s.iter().filter_map(|t| t.class_id().and_then(|id| ss.env.class_symbol(id))).collect());
+        for s in supertypes {
+            if dfs(ss, s, visited, in_process) {
+                return true;
+            }
+        }
+        in_process.pop();
+        visited.insert(c);
+        false
+    }
+    dfs(ss, class, &mut FxHashSet::default(), &mut Vec::new())
+}
+
+/// Registers the Java use-site scopes of every Java class among `types` and their supertypes
+/// (also behind Kotlin classes, e.g. `java.io.Serializable` of `kotlin.Enum`), so that the member
+/// scopes find them in the scope session.
+pub fn register_java_supertypes(ss: &'static ScopeSession, types: &[TypeId]) {
+    let mut stack: Vec<ClassSymbol> = types.iter().filter_map(|t| t.class_id().and_then(|id| ss.env.class_symbol(id))).collect();
+    let mut seen: FxHashSet<ClassSymbol> = FxHashSet::default();
+    while let Some(c) = stack.pop() {
+        if !seen.insert(c) {
+            continue;
+        }
+        if c.data().origin.is_java() {
+            java_use_site_member_scope(ss, c);
+            continue;
+        }
+        if let Some(st) = c.data().supertypes.get() {
+            stack.extend(st.iter().filter_map(|t| t.class_id().and_then(|id| ss.env.class_symbol(id))));
+        }
+    }
+}
+
 // ----------------------------------------------------------------------------- override checker
 
 /// `JavaOverrideChecker`. Types of Java members are already converted, so
@@ -494,16 +539,9 @@ impl JavaClassUseSiteMemberScope {
     fn new(cx: &'static JavaScopeContext, class: ClassSymbol) -> &'static JavaClassUseSiteMemberScope {
         let ss = cx.ss;
         let members = members(class);
-        // `isThereLoopInSupertypes` is not checked: Java class headers cannot form loops through
-        // `lookupSuperTypes` (cyclic class files are rejected by javac).
-        let super_types = ss.lookup_super_types(class, true);
-        for t in &super_types {
-            if let Some(c) = t.class_id().and_then(|id| ss.env.class_symbol(id)) {
-                if c.data().origin.is_java() {
-                    java_use_site_member_scope(ss, c);
-                }
-            }
-        }
+        let super_types =
+            if is_there_loop_in_supertypes(ss, class) { vec![ss.env.class_symbol(standard_class_ids().any).map_or_else(|| TypeId::class(standard_class_ids().any, ktrs_sema::types::Args::new(), false), default_type)] } else { ss.lookup_super_types(class, true) };
+        register_java_supertypes(ss, &super_types);
         let scopes: Vec<ScopeRef> = super_types.into_iter().filter_map(|t| ss.scope_for_supertype(t, class)).collect();
         let super_type_scopes = leak_slice(scopes);
         let override_checker = leak(JavaOverrideChecker::new(ss.env, Some(super_type_scopes), true));
