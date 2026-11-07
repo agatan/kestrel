@@ -4,5 +4,6 @@
 pub mod driver;
 pub mod library;
 pub mod inference;
+pub mod java;
 pub mod providers;
 pub mod source_provider;
