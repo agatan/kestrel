@@ -40,6 +40,7 @@ pub mod candidate_factory;
 pub mod completion;
 pub mod diagnostics;
 pub mod overloads;
+pub mod sam_constructor;
 pub mod stages;
 pub mod symbol_utils;
 pub mod tower;

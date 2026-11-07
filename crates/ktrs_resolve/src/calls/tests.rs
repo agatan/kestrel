@@ -89,7 +89,9 @@ fn env(source: &str) -> Option<Env> {
     let jar = stdlib()?;
     let language = LanguageVersionSettings { language_version: LanguageVersion::KOTLIN_2_3, ..LanguageVersionSettings::default() };
     let module = MemoryModule { name: "main".into(), files: vec![("test.kt".into(), source.to_string())], dependencies: vec![], friends: vec![], language };
-    let project = build(&[module], &[jar]);
+    let mut classpath = vec![jar];
+    classpath.extend(crate::harness::jdk_image());
+    let project = build(&[module], &classpath);
     let diagnostics = project.run_header_phases();
     assert!(diagnostics.is_empty(), "header diagnostics: {diagnostics:?}");
     let resolver: &'static Resolver = leak(project.resolver);
@@ -462,6 +464,7 @@ class Box<T>(val value: T)
 fun withReceiver(block: String.() -> Int): Int = 0
 val fn: (Int) -> String = { "" }
 val extFn: Int.(String) -> Boolean = { true }
+fun takesRunnable(r: java.lang.Runnable): Int = 0
 fun named(a: Int, b: String = "", vararg rest: Long): Int = a
 fun bar(x: Int) = 1
 "#;
@@ -713,4 +716,20 @@ fn delegate_inference_by_lazy() {
         assert_eq!(h.render(g), "kotlin.Int");
         assert_eq!(h.render(lazy_call), "kotlin.Lazy<kotlin.Int>");
     });
+}
+
+#[test]
+fn sam_conversion_of_lambda_argument() {
+    check(call("Thread", vec![lambda(vec![], vec![E::Int(1)])]).with_trailing_last(), "java.lang.Thread", "java.lang.Thread.Thread(ft<java.lang.Runnable, java.lang.Runnable?>)");
+    check(call("takesRunnable", vec![lambda(vec![], vec![E::Int(1)])]), "kotlin.Int", "test.takesRunnable(java.lang.Runnable)");
+}
+
+#[test]
+fn sam_constructor() {
+    check(call("Runnable", vec![lambda(vec![], vec![E::Int(1)])]).with_trailing_last(), "java.lang.Runnable", "java.lang.Runnable(kotlin.Function0<kotlin.Unit>)");
+}
+
+#[test]
+fn java_static_via_qualifier() {
+    check(mcall(E::Prop(Box::new(E::Prop(Box::new(E::Name("java")), "time")), "LocalDate"), "now", vec![]), "ft<java.time.LocalDate, java.time.LocalDate?>", "java.time.LocalDate.now()");
 }

@@ -357,6 +357,10 @@ fn process_constructors_by_name(ctx: &TowerContext<'_>, scope: &TowerScope, info
     }
     let ss = ctx.host.session().scope_session;
     ss.declared_member_scope(class).process_declared_constructors(f);
+    // `processSyntheticConstructors`
+    if let Some(sam) = super::super::sam_constructor::sam_constructor(&*ctx.host, matched) {
+        f(sam);
+    }
 }
 
 fn containing_classes(ctx: &TowerContext<'_>) -> Vec<ClassSymbol> {
