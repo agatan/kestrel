@@ -27,6 +27,15 @@ macro_rules! kinds {
                     SyntaxKind::__LAST_TOKEN | SyntaxKind::__LAST => "<invalid>",
                 }
             }
+
+            /// The node (non-token) kind named `name`, by its Rust name (`FUN`) or its PSI debug
+            /// name (`FUNCTION`).
+            pub fn node_from_name(name: &str) -> Option<SyntaxKind> {
+                $(if name == stringify!($node) || name == $nname {
+                    return Some(SyntaxKind::$node);
+                })*
+                None
+            }
         }
     };
 }

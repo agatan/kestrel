@@ -66,7 +66,7 @@ impl PathFilter {
 }
 
 struct ConfiguredRule {
-    rule: Box<dyn Rule>,
+    rule: std::sync::Arc<dyn Rule>,
     filter: Option<PathFilter>,
     set_filter: Option<PathFilter>,
     severity: Severity,
@@ -74,6 +74,36 @@ struct ConfiguredRule {
     /// detekt `Rule.autoCorrect`: rule `autoCorrect` (default false) and not disabled by the
     /// rule set.
     autocorrect: bool,
+}
+
+/// detekt's rule activation and settings (`RuleDescriptor.getRules`); `defaults` is the rule's own
+/// configuration below the detekt config (custom rules).
+fn configure(
+    meta: &crate::rule::RuleMeta,
+    config: &Config,
+    defaults: Option<&Config>,
+    create: impl FnOnce(&Config) -> std::sync::Arc<dyn Rule>,
+) -> Result<Option<ConfiguredRule>, GlobError> {
+    let set_cfg = config.sub(meta.rule_set);
+    if !set_cfg.bool_or("active", true) {
+        return Ok(None);
+    }
+    let mut cfg = set_cfg.sub(meta.id);
+    if let Some(d) = defaults {
+        cfg = cfg.with_fallback(d);
+    }
+    if !cfg.bool_or("active", meta.active_by_default) {
+        return Ok(None);
+    }
+    Ok(Some(ConfiguredRule {
+        rule: create(&cfg),
+        filter: PathFilter::from_config(&cfg)?,
+        set_filter: PathFilter::from_config(&set_cfg)?,
+        // detekt `computeSeverity`: rule, then rule set, then error.
+        severity: Severity::parse(&cfg.str_or("severity", &set_cfg.str_or("severity", "error"))),
+        aliases: cfg.str_list_or("aliases", &[]),
+        autocorrect: cfg.bool_or("autoCorrect", false) && set_cfg.bool_or("autoCorrect", true),
+    }))
 }
 
 pub struct Engine {
@@ -108,25 +138,25 @@ impl Engine {
             if p.meta.requires_types && !type_resolution {
                 continue;
             }
-            let set_cfg = config.sub(p.meta.rule_set);
-            if !set_cfg.bool_or("active", true) {
-                continue;
+            if let Some(r) = configure(&p.meta, config, None, |cfg| std::sync::Arc::from((p.create)(&p.meta, cfg)))? {
+                rules.push(r);
             }
-            let cfg = set_cfg.sub(p.meta.id);
-            if !cfg.bool_or("active", p.meta.active_by_default) {
-                continue;
-            }
-            rules.push(ConfiguredRule {
-                rule: (p.create)(&p.meta, &cfg),
-                filter: PathFilter::from_config(&cfg)?,
-                set_filter: PathFilter::from_config(&set_cfg)?,
-                // detekt `computeSeverity`: rule, then rule set, then error.
-                severity: Severity::parse(&cfg.str_or("severity", &set_cfg.str_or("severity", "error"))),
-                aliases: cfg.str_list_or("aliases", &[]),
-                autocorrect: cfg.bool_or("autoCorrect", false) && set_cfg.bool_or("autoCorrect", true),
-            });
         }
         Ok(Engine { rules, type_resolution, base_path: base_path.to_string_lossy().into_owned(), autocorrect: false })
+    }
+
+    /// Adds rules defined at runtime (`ktrs-rules.yml`), configured like built-in rules: the
+    /// detekt config entry under the rule's rule set overrides the rule's own `defaults`.
+    pub fn add_custom_rules(&mut self, custom: &[crate::custom::CustomRule], config: &Config) -> Result<(), GlobError> {
+        for c in custom {
+            if c.meta.requires_types && !self.type_resolution {
+                continue;
+            }
+            if let Some(r) = configure(&c.meta, config, Some(&c.defaults), |_| c.rule.clone())? {
+                self.rules.push(r);
+            }
+        }
+        Ok(())
     }
 
     pub fn rule_count(&self) -> usize {

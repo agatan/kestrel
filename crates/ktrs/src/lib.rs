@@ -16,12 +16,16 @@ fn usage() -> ExitCode {
   ktrs parse <paths...>                       parse all .kt/.kts files, report syntax errors and timing
   ktrs check --model model.json [--diagnostics N]  analyze a Gradle project exported by gradle/ktrs-model.init.gradle
   ktrs lint --model model.json [--task detekt] [--format text|checkstyle] [--auto-correct|--no-auto-correct] [--no-write]
-                                              lint the inputs of the project's detekt tasks
-  ktrs lint [--config detekt.yml] [--build-upon-default-config[=true|false]] [--base dir]
+            [--rules ktrs-rules.yml]
+                                              lint the inputs of the project's detekt tasks (tasks with a
+                                              classpath, e.g. detektMain, run type-resolution rules)
+  ktrs lint [--config detekt.yml] [--rules ktrs-rules.yml] [--build-upon-default-config[=true|false]] [--base dir]
             [--format text|checkstyle] <paths...>
       --build-upon-default-config  layer --config over detekt's default config (default: true,
                                    like the Gradle plugin convention); without a --config file
-                                   the default config is always used"
+                                   the default config is always used
+      --rules                      custom pattern rules (docs/CUSTOM_RULES.md); ktrs-rules.yml next to
+                                   the detekt config is loaded automatically"
     );
     ExitCode::from(2)
 }
@@ -161,7 +165,32 @@ fn exit_code(issues: &[ktrs_lint::Issue]) -> ExitCode {
 
 /// `ktrs lint --model model.json [--task detekt]`: lint exactly the inputs of the project's
 /// detekt Gradle tasks (sources, config, buildUponDefaultConfig, basePath).
-fn cmd_lint_model(model_path: &str, task: &str, format: &str, auto_correct_override: Option<bool>, write: bool, extra: &[ExtraRules]) -> ExitCode {
+/// Custom rules (`ktrs-rules.yml`): the `--rules` files plus the `ktrs-rules.yml` next to each
+/// detekt config file.
+fn custom_rules(explicit: &[PathBuf], configs: &[PathBuf]) -> Result<Vec<ktrs_lint::custom::CustomRule>, String> {
+    let mut files: Vec<PathBuf> = explicit.to_vec();
+    for c in configs {
+        if let Some(dir) = c.parent() {
+            let f = dir.join(ktrs_lint::custom::RULES_FILE_NAME);
+            if f.is_file() && !files.contains(&f) {
+                files.push(f);
+            }
+        }
+    }
+    let mut rules: Vec<ktrs_lint::custom::CustomRule> = Vec::new();
+    for f in &files {
+        for r in ktrs_lint::custom::load(f)? {
+            if rules.iter().any(|x| x.meta.rule_set == r.meta.rule_set && x.meta.id == r.meta.id) {
+                return Err(format!("{}: rule `{}` is already defined by another rules file", f.display(), r.meta.id));
+            }
+            rules.push(r);
+        }
+    }
+    Ok(rules)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn cmd_lint_model(model_path: &str, task: &str, format: &str, auto_correct_override: Option<bool>, write: bool, rules_files: &[PathBuf], extra: &[ExtraRules]) -> ExitCode {
     let model = match ktrs_project::GradleModel::load(Path::new(model_path)) {
         Ok(m) => m,
         Err(e) => {
@@ -263,6 +292,17 @@ fn cmd_lint_model(model_path: &str, task: &str, format: &str, auto_correct_overr
                 return ExitCode::from(2);
             }
         };
+        let custom = match custom_rules(rules_files, &configs) {
+            Ok(c) => c,
+            Err(e) => {
+                eprintln!("error: {e}");
+                return ExitCode::from(2);
+            }
+        };
+        if let Err(e) = engine.add_custom_rules(&custom, &config) {
+            eprintln!("error: {e}");
+            return ExitCode::from(2);
+        }
         engine.autocorrect = auto_correct;
         let sources = match read_all(&files) {
             Ok(s) => s,
@@ -360,18 +400,24 @@ fn cmd_lint(args: &[String], extra: &[ExtraRules]) -> ExitCode {
             None
         };
         let write = !args.iter().any(|a| a == "--no-write");
-        return cmd_lint_model(model, task, format, auto_correct, write, extra);
+        let rules: Vec<PathBuf> = args.iter().enumerate().filter(|(_, a)| *a == "--rules").filter_map(|(j, _)| args.get(j + 1)).map(PathBuf::from).collect();
+        return cmd_lint_model(model, task, format, auto_correct, write, &rules, extra);
     }
     let mut config_path = None;
     let mut base = None;
     let mut format = "text".to_owned();
     let mut build_upon_default_config = true;
     let mut auto_correct = false;
+    let mut rules_files: Vec<PathBuf> = Vec::new();
     let mut paths = Vec::new();
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "--config" => config_path = it.next().cloned(),
+            "--rules" => match it.next() {
+                Some(r) => rules_files.push(PathBuf::from(r)),
+                None => return usage(),
+            },
             "--build-upon-default-config" | "--build-upon-default-config=true" => build_upon_default_config = true,
             "--build-upon-default-config=false" => build_upon_default_config = false,
             "--base" => base = it.next().cloned(),
@@ -380,6 +426,8 @@ fn cmd_lint(args: &[String], extra: &[ExtraRules]) -> ExitCode {
             _ => paths.push(PathBuf::from(a)),
         }
     }
+    // `ktrs-rules.yml` is looked up next to the detekt config, or in the base directory.
+    let rules_anchor: Option<PathBuf> = config_path.as_ref().map(PathBuf::from);
     let user_config = match config_path {
         Some(p) => match std::fs::read_to_string(&p).map_err(|e| e.to_string()).and_then(|t| ktrs_lint::Config::from_yaml_str(&t).map_err(|e| e.to_string())) {
             Ok(c) => Some(c),
@@ -401,6 +449,22 @@ fn cmd_lint(args: &[String], extra: &[ExtraRules]) -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    let anchor = rules_anchor.unwrap_or_else(|| base.join("detekt.yml"));
+    let custom = match custom_rules(&rules_files, std::slice::from_ref(&anchor)) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("error: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let skipped_typed = custom.iter().filter(|r| r.meta.requires_types).count();
+    if skipped_typed > 0 {
+        eprintln!("warning: {skipped_typed} custom rules need type resolution and are skipped (use `ktrs lint --model ... --task detektMain`)");
+    }
+    if let Err(e) = engine.add_custom_rules(&custom, &config) {
+        eprintln!("error: {e}");
+        return ExitCode::from(2);
+    }
     let files = collect_files(&paths);
     let sources = match read_all(&files) {
         Ok(s) => s,

@@ -2,6 +2,7 @@
 //! syntax-level and type-aware rules.
 
 pub mod config;
+pub mod custom;
 pub mod default_config;
 pub mod engine;
 pub mod glob;

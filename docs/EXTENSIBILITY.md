@@ -1,5 +1,10 @@
 # Custom rules
 
+Most project rules need no Rust: declare them in `ktrs-rules.yml` as Kotlin code patterns with
+type predicates (resolved callee, receiver/argument/expression types, annotations); see
+[CUSTOM_RULES.md](CUSTOM_RULES.md). The Rust API below is for rule sets compiled into a
+project-specific binary.
+
 ktrs rules are Rust types implementing `ktrs_lint::Rule`. Built-in rule sets (detekt ports,
 ktlint wrapper ports) and custom rule sets use the same API, configuration (`detekt.yml`
 under the rule set id), `@Suppress` handling, path filters and reports.
