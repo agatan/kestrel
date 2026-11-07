@@ -2,7 +2,9 @@
 //! classpath, resolved with the same sessions as a real project.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock, Mutex};
+
+use rustc_hash::FxHashMap;
 
 use ktrs_jvm::{ClasspathOptions, RootCache};
 use ktrs_sema::hir::FileId;
@@ -70,8 +72,19 @@ pub fn stdlib_jar() -> Option<PathBuf> {
     ["2.4.21", "2.4.20", "2.3.21", "2.3.0"].iter().find_map(|v| gradle_cache_jar("org.jetbrains.kotlin", "kotlin-stdlib", v))
 }
 
+/// Library providers shared by all in-memory projects of the process, by classpath and language
+/// version (the only inputs of [`library_providers`]): library symbols are deserialized once
+/// (they live for the whole process) instead of once per project.
+fn shared_library_providers(classpath: &[PathBuf], language: &LanguageVersionSettings) -> LibraryProviders {
+    type Key = (Vec<PathBuf>, ktrs_sema::typesystem::LanguageVersion);
+    static CACHE: LazyLock<RootCache> = LazyLock::new(|| RootCache::new(ClasspathOptions::default()));
+    static PROVIDERS: LazyLock<Mutex<FxHashMap<Key, LibraryProviders>>> = LazyLock::new(Default::default);
+    let key = (classpath.to_vec(), language.language_version);
+    let mut providers = PROVIDERS.lock().expect("library providers lock");
+    providers.entry(key).or_insert_with(|| library_providers(&CACHE, classpath, language)).clone()
+}
+
 pub fn build(modules: &[MemoryModule], classpath: &[PathBuf]) -> MemoryProject {
-    let cache = RootCache::new(ClasspathOptions::default());
     let mut trees = Vec::new();
     let mut file_names = Vec::new();
     let mut sessions = Vec::new();
@@ -92,7 +105,7 @@ pub fn build(modules: &[MemoryModule], classpath: &[PathBuf]) -> MemoryProject {
             m.dependencies.iter().map(|d| SessionId(*d as u32)).collect(),
             m.friends.iter().map(|d| SessionId(*d as u32)).collect(),
             m.language.clone(),
-            library_providers(&cache, classpath, &m.language),
+            shared_library_providers(classpath, &m.language),
         ));
     }
     MemoryProject { trees, file_names, resolver: Resolver::new(sessions) }

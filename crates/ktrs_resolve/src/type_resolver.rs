@@ -649,7 +649,7 @@ impl<'a> TypeResolver<'a> {
         if self.r.class_kind(enum_class) != Some(ktrs_sema::hir::ClassKind::EnumClass) {
             return None;
         }
-        enum_class.data().members.get()?.enum_entries.iter().copied().find(|e| e.name() == last.name && e.kind() == CallableKind::EnumEntry)
+        crate::java::facade::class_members(enum_class)?.enum_entries.iter().copied().find(|e| e.name() == last.name && e.kind() == CallableKind::EnumEntry)
     }
 
     /// `FirQualifierResolverImpl.resolveFullyQualifiedSymbol`.

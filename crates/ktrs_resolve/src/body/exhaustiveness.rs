@@ -242,7 +242,7 @@ impl BodyResolver {
                     return;
                 }
                 let Some(class) = self.regular_class_of(t) else { return };
-                let entries: Vec<_> = class.data().members.get().map(|m| m.enum_entries.clone()).unwrap_or_default();
+                let entries: Vec<_> = crate::java::facade::class_members(class).map(|m| m.enum_entries.clone()).unwrap_or_default();
                 let mut not_checked: Vec<_> = entries;
                 for c in &conditions {
                     if let ExprKind::Equality { op: EqualityOperator::Eq | EqualityOperator::Identity, right, .. } = self.kind(*c) {

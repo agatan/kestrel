@@ -137,7 +137,7 @@ fn collect_members(r: &Resolver, session: SessionId, sym: ClassSymbol, name: Nam
         return;
     }
     visited.push(sym);
-    if let Some(m) = sym.data().members.get() {
+    if let Some(m) = crate::java::facade::class_members(sym) {
         if let Some(v) = m.callables.get(&name) {
             out.extend(v.iter().copied());
         }
@@ -265,7 +265,7 @@ fn is_enum_entry_class_id(r: &Resolver, session: SessionId, class_id: ClassId) -
     if r.class_kind(e) != Some(ClassKind::EnumClass) {
         return false;
     }
-    e.data().members.get().is_some_and(|m| m.enum_entries.iter().any(|c| c.name() == class_id.short_name()))
+    crate::java::facade::class_members(e).is_some_and(|m| m.enum_entries.iter().any(|c| c.name() == class_id.short_name()))
 }
 
 fn check_all_under_from_enum_entry(r: &Resolver, session: SessionId, fid: FileId, import: &Import, fq_name: FqName, out: &mut Vec<Diagnostic>) {
@@ -275,7 +275,7 @@ fn check_all_under_from_enum_entry(r: &Resolver, session: SessionId, fid: FileId
     let class_id = ClassId::new(fq_name.parent().expect("non-root").parent().unwrap_or(FqName::ROOT), FqName::ROOT.child(fq_name.parent().expect("non-root").short_name()), false);
     let Some(c) = r.class_like(session, class_id).and_then(|c| fully_expanded_class(r, session, c)) else { return };
     if r.class_kind(c) == Some(ClassKind::EnumClass)
-        && c.data().members.get().is_some_and(|m| m.enum_entries.iter().any(|e| e.name() == fq_name.short_name()))
+        && crate::java::facade::class_members(c).is_some_and(|m| m.enum_entries.iter().any(|e| e.name() == fq_name.short_name()))
     {
         out.push(Diagnostic::error(fid, import.source, Positioning::ImportLastName, "CANNOT_ALL_UNDER_IMPORT_FROM_SINGLETON", vec![c.class_id().short_name().to_string()]));
     }

@@ -571,6 +571,13 @@ pub fn ensure_members(sym: ClassSymbol) {
     });
 }
 
+/// The declared members of a class, built first for a Java class whose members are not yet
+/// (`FirLazyJavaDeclarationList`). Use instead of `members.get()` wherever Java classes reach.
+pub fn class_members(sym: ClassSymbol) -> Option<&'static ktrs_sema::symbols::ClassMembers> {
+    ensure_members(sym);
+    sym.data().members.get()
+}
+
 /// `FirClass.defaultType()`.
 pub fn default_type(sym: ClassSymbol) -> TypeId {
     let args: Args = sym

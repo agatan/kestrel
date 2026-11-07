@@ -244,7 +244,7 @@ impl<'a> Evaluator<'a> {
     fn annotation_value(&mut self, class_id: ClassId, body: &Body, args: &[(Option<Name>, bool, ExprId)]) -> AnnotationValue {
         let params: Vec<(Name, TypeId, Option<TypeId>)> = self
             .class(class_id)
-            .and_then(|c| c.data().members.get())
+            .and_then(crate::java::facade::class_members)
             .and_then(|m| m.constructors.first().copied())
             .and_then(|ctor| ctor.data().signature.get())
             .map(|sig| sig.value_parameters.iter().map(|p| (p.name, p.ty, p.vararg_element)).collect())
@@ -301,7 +301,7 @@ impl<'a> Evaluator<'a> {
     // ---------------------------------------------------------------- name resolution
 
     fn class_member(&self, c: ClassSymbol, name: Name) -> Option<Target> {
-        let members = c.data().members.get()?;
+        let members = crate::java::facade::class_members(c)?;
         if let Some(e) = members.enum_entries.iter().find(|e| e.name() == name) {
             return Some(Target::Callable(*e));
         }

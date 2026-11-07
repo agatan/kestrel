@@ -281,3 +281,13 @@ fn delegated_properties() {
     );
     assert!(p.diagnostics.is_empty(), "{:?}", reported(&p));
 }
+
+#[test]
+fn imported_java_enum_entries_of_unloaded_classes() {
+    // Members of Java classes are built on demand, also for imports of their static members.
+    if std::env::var_os("JAVA_HOME").is_none() {
+        return;
+    }
+    let p = resolve("import java.lang.annotation.ElementType.ANNOTATION_TYPE\nimport java.util.concurrent.TimeUnit.SECONDS\nval x = ANNOTATION_TYPE\nval y = SECONDS\n");
+    assert_eq!(reported(&p), vec![]);
+}

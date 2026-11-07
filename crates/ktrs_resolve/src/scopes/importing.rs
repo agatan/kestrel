@@ -261,7 +261,7 @@ fn process_callables_from_imports(
         }
         if let Some(parent) = import.resolved_parent_class_id() {
             if let Some(owner) = r.class_like(session, parent).filter(|c| c.data().like != ClassLikeKind::TypeAlias) {
-                if let Some(members) = owner.data().members.get() {
+                if let Some(members) = crate::java::facade::class_members(owner) {
                     let is_object = r.class_kind(owner) == Some(ClassKind::Object);
                     if let Some(v) = members.static_callables.get(&imported_name) {
                         v.iter().copied().for_each(&mut *f);
