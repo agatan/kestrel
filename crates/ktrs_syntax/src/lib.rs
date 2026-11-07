@@ -1,5 +1,6 @@
 //! Kotlin lexer and parser producing a lossless CST compatible with the Kotlin PSI.
 
+pub mod ast;
 pub mod builder;
 pub mod kind;
 pub mod lexer;

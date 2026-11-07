@@ -29,7 +29,7 @@ use crate::kind::SyntaxKind::{self, *};
 use crate::tree::{NodeId, SyntaxTree};
 
 /// A typed CST node (the PSI class of a node).
-pub trait AstNode: Copy {
+pub trait AstNode: Copy + 'static {
     fn can_cast(kind: SyntaxKind) -> bool;
     fn node(self) -> NodeId;
 
