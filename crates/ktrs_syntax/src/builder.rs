@@ -147,13 +147,19 @@ enum ProdKind {
     ErrorItem,
 }
 
+/// A production. While parsing, productions form a doubly linked list in the `prods` arena (so
+/// that `precede`, `drop` and `rollbackTo` are O(1)); `finish` linearizes it.
 #[derive(Clone, Copy, Debug)]
 struct Prod {
     kind: ProdKind,
     /// Marker id (Start/Done) or message id (ErrorItem).
     id: u32,
     lexeme: u32,
+    prev: u32,
+    next: u32,
 }
+
+const NIL: u32 = u32::MAX;
 
 #[derive(Clone, Debug)]
 struct MarkerData {
@@ -163,6 +169,8 @@ struct MarkerData {
     collapsed: bool,
     message: Option<u32>,
     lexeme: u32,
+    /// Arena index of the marker's start production.
+    start: u32,
     /// Root of a lazily reparsed element: it was built by a separate `PsiBuilder`.
     lazy_root: bool,
 }
@@ -174,6 +182,8 @@ pub struct Builder<'t> {
     /// Current raw lexeme index (always skipped past whitespace and comments).
     cur: usize,
     prods: Vec<Prod>,
+    head: u32,
+    tail: u32,
     markers: Vec<MarkerData>,
     messages: Vec<Cow<'static, str>>,
     newlines_enabled: Vec<bool>,
@@ -185,13 +195,17 @@ pub struct Builder<'t> {
     /// Token kinds as produced by the lexer (before any soft keyword remapping).
     orig_kinds: Vec<SyntaxKind>,
     lazy_frames: Vec<LazyFrame>,
+    /// For each `LBRACE` lexeme, the matching `RBRACE` lexeme (or `NIL`).
+    brace_match: Vec<u32>,
+    /// For each lexeme index `i`, the first brace lexeme at or after `i` (`len` if none).
+    next_brace: Vec<u32>,
 }
 
 struct LazyFrame {
     end: usize,
     eof_limits: Vec<u32>,
-    /// Index in `prods` of the region's root marker start.
-    first_prod: usize,
+    /// Last production before the region (its root marker start follows it).
+    tail_before: u32,
 }
 
 const COMPLEX_TOKENS: TokenSet = TokenSet::new(&[SAFE_ACCESS, ERROR_SAFE_ACCESS, ELVIS, EXCLEXCL]);
@@ -200,12 +214,31 @@ impl<'t> Builder<'t> {
     pub fn new(text: &'t str, tokens: Tokens) -> Self {
         let end = tokens.kinds.len();
         let orig_kinds = tokens.kinds.clone();
+        let mut brace_match = vec![NIL; end];
+        let mut next_brace = vec![end as u32; end + 1];
+        let mut open = Vec::new();
+        for (i, &k) in orig_kinds.iter().enumerate() {
+            match k {
+                LBRACE => open.push(i),
+                RBRACE => {
+                    if let Some(l) = open.pop() {
+                        brace_match[l] = i as u32;
+                    }
+                }
+                _ => {}
+            }
+        }
+        for i in (0..end).rev() {
+            next_brace[i] = if matches!(orig_kinds[i], LBRACE | RBRACE) { i as u32 } else { next_brace[i + 1] };
+        }
         let mut b = Builder {
             text,
             kinds: tokens.kinds,
             starts: tokens.starts,
             cur: 0,
             prods: Vec::with_capacity(1024),
+            head: NIL,
+            tail: NIL,
             markers: Vec::with_capacity(1024),
             messages: Vec::new(),
             newlines_enabled: vec![true],
@@ -214,6 +247,8 @@ impl<'t> Builder<'t> {
             end,
             orig_kinds,
             lazy_frames: Vec::new(),
+            brace_match,
+            next_brace,
         };
         b.skip_ws();
         b
@@ -479,7 +514,7 @@ impl<'t> Builder<'t> {
         debug_assert!(end <= self.end && self.cur <= end);
         self.kinds[self.cur..end].copy_from_slice(&self.orig_kinds[self.cur..end]);
         let eof_limits = std::mem::take(&mut self.eof_limits);
-        self.lazy_frames.push(LazyFrame { end: self.end, eof_limits, first_prod: self.prods.len() });
+        self.lazy_frames.push(LazyFrame { end: self.end, eof_limits, tail_before: self.tail });
         self.end = end;
         self.join_complex.push(true);
         self.newlines_enabled.push(true);
@@ -489,13 +524,14 @@ impl<'t> Builder<'t> {
     /// included in the region's root node (the last `done` marker), like `PsiBuilderImpl` does.
     pub fn exit_lazy(&mut self) {
         if self.cur < self.end {
-            let last = self.prods.last_mut().expect("lazy region produced no nodes");
+            let last = &mut self.prods[self.tail as usize];
             debug_assert_eq!(last.kind, ProdKind::Done);
             last.lexeme = self.end as u32;
             self.cur = self.end;
         }
         let frame = self.lazy_frames.pop().expect("unbalanced exit_lazy");
-        let root = self.prods[frame.first_prod];
+        let root_idx = if frame.tail_before == NIL { self.head } else { self.prods[frame.tail_before as usize].next };
+        let root = self.prods[root_idx as usize];
         debug_assert_eq!(root.kind, ProdKind::Start);
         self.markers[root.id as usize].lazy_root = true;
         self.end = frame.end;
@@ -503,6 +539,32 @@ impl<'t> Builder<'t> {
         self.join_complex.pop();
         self.newlines_enabled.pop();
         self.skip_ws();
+    }
+
+    /// Fast path of `KotlinParsing.advanceBalancedBlock` (brace count 1 at the current position):
+    /// moves past the `}` closing the current block. Returns `false` without moving when the
+    /// block is not closed before EOF (the caller then runs the token-by-token loop).
+    pub fn skip_balanced_block(&mut self) -> bool {
+        if !self.eof_limits.is_empty() {
+            return false;
+        }
+        let mut i = self.cur;
+        loop {
+            let nb = self.next_brace[i.min(self.end)] as usize;
+            if nb >= self.end {
+                return false;
+            }
+            if self.kinds[nb] == RBRACE {
+                self.cur = nb + 1;
+                self.skip_ws();
+                return true;
+            }
+            let m = self.brace_match[nb];
+            if m == NIL || m as usize >= self.end {
+                return false;
+            }
+            i = m as usize + 1;
+        }
     }
 
     /// Raw lexeme index just past the last non-trivia token before the current position.
@@ -523,7 +585,32 @@ impl<'t> Builder<'t> {
 
     // ---------------------------------------------------------------- markers
 
-    pub fn mark(&mut self) -> Marker {
+    fn push_back(&mut self, kind: ProdKind, id: u32, lexeme: u32) -> u32 {
+        let idx = self.prods.len() as u32;
+        self.prods.push(Prod { kind, id, lexeme, prev: self.tail, next: NIL });
+        if self.tail == NIL {
+            self.head = idx;
+        } else {
+            self.prods[self.tail as usize].next = idx;
+        }
+        self.tail = idx;
+        idx
+    }
+
+    fn insert_before(&mut self, node: u32, kind: ProdKind, id: u32, lexeme: u32) -> u32 {
+        let idx = self.prods.len() as u32;
+        let prev = self.prods[node as usize].prev;
+        self.prods.push(Prod { kind, id, lexeme, prev, next: node });
+        if prev == NIL {
+            self.head = idx;
+        } else {
+            self.prods[prev as usize].next = idx;
+        }
+        self.prods[node as usize].prev = idx;
+        idx
+    }
+
+    fn new_marker(&mut self, lexeme: u32) -> Marker {
         let id = self.markers.len() as u32;
         self.markers.push(MarkerData {
             kind: ERROR_ELEMENT,
@@ -531,22 +618,23 @@ impl<'t> Builder<'t> {
             right: Binder::DefaultRight,
             collapsed: false,
             message: None,
-            lexeme: self.cur as u32,
+            lexeme,
+            start: NIL,
             lazy_root: false,
         });
-        self.prods.push(Prod { kind: ProdKind::Start, id, lexeme: self.cur as u32 });
         Marker(id)
     }
 
-    fn index_of_start(&self, m: Marker) -> usize {
-        let pos = self.prods.iter().rposition(|p| p.kind == ProdKind::Start && p.id == m.0);
-        pos.unwrap_or_else(|| panic!("marker {:?} is not in the production list", m))
+    pub fn mark(&mut self) -> Marker {
+        let m = self.new_marker(self.cur as u32);
+        self.markers[m.0 as usize].start = self.push_back(ProdKind::Start, m.0, self.cur as u32);
+        m
     }
 
     pub fn done(&mut self, m: Marker, kind: SyntaxKind) {
         self.markers[m.0 as usize].kind = kind;
         self.bind_empty_left_bound(m, self.cur);
-        self.prods.push(Prod { kind: ProdKind::Done, id: m.0, lexeme: self.cur as u32 });
+        self.push_back(ProdKind::Done, m.0, self.cur as u32);
     }
 
     /// `processDone`: empty elements of left-bound types (`IElementType.isLeftBound()`: the error
@@ -566,39 +654,46 @@ impl<'t> Builder<'t> {
     }
 
     pub fn drop(&mut self, m: Marker) {
-        let idx = self.index_of_start(m);
-        self.prods.remove(idx);
+        let node = self.markers[m.0 as usize].start;
+        let Prod { prev, next, .. } = self.prods[node as usize];
+        if prev == NIL {
+            self.head = next;
+        } else {
+            self.prods[prev as usize].next = next;
+        }
+        if next == NIL {
+            self.tail = prev;
+        } else {
+            self.prods[next as usize].prev = prev;
+        }
     }
 
     pub fn rollback_to(&mut self, m: Marker) {
-        let idx = self.index_of_start(m);
-        self.cur = self.markers[m.0 as usize].lexeme as usize;
-        self.prods.truncate(idx);
+        let md = &self.markers[m.0 as usize];
+        self.cur = md.lexeme as usize;
+        let prev = self.prods[md.start as usize].prev;
+        self.tail = prev;
+        if prev == NIL {
+            self.head = NIL;
+        } else {
+            self.prods[prev as usize].next = NIL;
+        }
     }
 
     pub fn precede(&mut self, m: Marker) -> Marker {
-        let idx = self.index_of_start(m);
-        let lexeme = self.markers[m.0 as usize].lexeme;
-        let id = self.markers.len() as u32;
-        self.markers.push(MarkerData {
-            kind: ERROR_ELEMENT,
-            left: Binder::DefaultLeft,
-            right: Binder::DefaultRight,
-            collapsed: false,
-            message: None,
-            lexeme,
-            lazy_root: false,
-        });
-        self.prods.insert(idx, Prod { kind: ProdKind::Start, id, lexeme });
-        Marker(id)
+        let md = &self.markers[m.0 as usize];
+        let (lexeme, node) = (md.lexeme, md.start);
+        let p = self.new_marker(lexeme);
+        self.markers[p.0 as usize].start = self.insert_before(node, ProdKind::Start, p.0, lexeme);
+        p
     }
 
     pub fn done_before(&mut self, m: Marker, kind: SyntaxKind, before: Marker) {
         self.markers[m.0 as usize].kind = kind;
-        let idx = self.index_of_start(before);
-        let lexeme = self.markers[before.0 as usize].lexeme;
+        let bd = &self.markers[before.0 as usize];
+        let (lexeme, node) = (bd.lexeme, bd.start);
         self.bind_empty_left_bound(m, lexeme as usize);
-        self.prods.insert(idx, Prod { kind: ProdKind::Done, id: m.0, lexeme });
+        self.insert_before(node, ProdKind::Done, m.0, lexeme);
     }
 
     fn intern_message(&mut self, msg: impl Into<Cow<'static, str>>) -> u32 {
@@ -622,13 +717,14 @@ impl<'t> Builder<'t> {
 
     /// `builder.error(message)`.
     pub fn error(&mut self, msg: impl Into<Cow<'static, str>>) {
-        if let Some(last) = self.prods.last() {
+        if self.tail != NIL {
+            let last = self.prods[self.tail as usize];
             if last.kind == ProdKind::ErrorItem && last.lexeme == self.cur as u32 {
                 return;
             }
         }
         let id = self.intern_message(msg);
-        self.prods.push(Prod { kind: ProdKind::ErrorItem, id, lexeme: self.cur as u32 });
+        self.push_back(ProdKind::ErrorItem, id, self.cur as u32);
     }
 
     pub fn set_custom_edge_token_binders(&mut self, m: Marker, left: Option<Binder>, right: Option<Binder>) {
@@ -645,12 +741,11 @@ impl<'t> Builder<'t> {
 
     /// Build the tree. The parser must have opened a root marker first and closed it last.
     pub fn finish(mut self) -> SyntaxTree {
-        assert!(self.prods.len() >= 2, "root marker missing");
+        assert!(self.head != NIL && self.head != self.tail, "root marker missing");
         let n_lex = self.kinds.len() as u32;
         // Root covers everything.
-        self.prods[0].lexeme = 0;
-        let last = self.prods.len() - 1;
-        self.prods[last].lexeme = n_lex;
+        self.prods[self.head as usize].lexeme = 0;
+        self.prods[self.tail as usize].lexeme = n_lex;
         self.balance_white_spaces();
         self.build_tree()
     }
@@ -666,11 +761,12 @@ impl<'t> Builder<'t> {
     fn balance_white_spaces(&mut self) {
         let n_lex = self.kinds.len();
         let mut last_index = 0usize;
-        let size = self.prods.len();
         let mut tok_buf: Vec<SyntaxKind> = Vec::new();
-        for i in 1..size - 1 {
+        let mut prev = self.head as usize;
+        let mut i = self.prods[prev].next as usize;
+        while i != self.tail as usize {
             let item = self.prods[i];
-            let prev_lex = self.prods[i - 1].lexeme as usize;
+            let prev_lex = self.prods[prev].lexeme as usize;
             let mut ws_start = (item.lexeme as usize).max(last_index);
             while ws_start > prev_lex && self.kinds[ws_start - 1].is_trivia() {
                 ws_start -= 1;
@@ -696,6 +792,8 @@ impl<'t> Builder<'t> {
             }
             self.prods[i].lexeme = new_lex as u32;
             last_index = new_lex;
+            prev = i;
+            i = item.next as usize;
         }
     }
 
@@ -720,10 +818,10 @@ impl<'t> Builder<'t> {
         let mut last_error_index = usize::MAX;
         // Saved `last_error_index` of enclosing builders while inside lazily reparsed elements.
         let mut lazy_error_index_stack: Vec<(u32, usize)> = Vec::new();
-        let mut i = 0usize;
+        let mut i = self.head;
         let prods = &self.prods;
-        while i < prods.len() {
-            let p = prods[i];
+        while i != NIL {
+            let p = prods[i as usize];
             let target = p.lexeme as usize;
             while lex < target {
                 push_token(&mut nodes, &stack, self.kinds[lex], starts[lex], starts[lex + 1]);
@@ -734,14 +832,14 @@ impl<'t> Builder<'t> {
                     let md = &self.markers[p.id as usize];
                     if md.collapsed {
                         // Find matching done and emit a single leaf.
-                        let mut j = i + 1;
-                        while !(prods[j].kind == ProdKind::Done && prods[j].id == p.id) {
-                            j += 1;
+                        let mut j = p.next;
+                        while !(prods[j as usize].kind == ProdKind::Done && prods[j as usize].id == p.id) {
+                            j = prods[j as usize].next;
                         }
-                        let end_lex = (prods[j].lexeme as usize).max(lex);
+                        let end_lex = (prods[j as usize].lexeme as usize).max(lex);
                         push_token(&mut nodes, &stack, md.kind, starts[lex], starts[end_lex]);
                         lex = end_lex;
-                        i = j + 1;
+                        i = prods[j as usize].next;
                         continue;
                     }
                     let idx = nodes.len() as u32;
@@ -775,7 +873,7 @@ impl<'t> Builder<'t> {
                     errors.push((idx, self.messages[p.id as usize].clone()));
                 }
             }
-            i += 1;
+            i = p.next;
         }
         debug_assert!(stack.is_empty());
         SyntaxTree::new(self.text.to_owned(), nodes, errors)

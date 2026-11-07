@@ -2015,6 +2015,11 @@ impl<'t> Parser<'t> {
     }
 
     pub(super) fn advance_balanced_block(&mut self) {
+        // Only used before the lazy reparse emulation rolls the element back, so the side effects
+        // of `advance()` (joined token markers) do not matter and the builder can jump directly.
+        if self.b.skip_balanced_block() {
+            return;
+        }
         let mut brace_count = 1;
         while !self.eof() {
             if self._at(LBRACE) {
