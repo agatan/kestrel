@@ -290,3 +290,35 @@ fn reaches_itself(ctx: &CheckerContext<'_>, class: ktrs_sema::symbols::ClassSymb
     }
     false
 }
+
+/// `FirFunctionParameterChecker.checkParameterNameChangedOnOverride`.
+pub fn parameter_name_changed_on_override_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, reporter: &mut Reporter<'_>) {
+    let DeclKind::Function(f) = &d.decl.kind else { return };
+    let Some(member) = d.callable() else { return };
+    // Header-only analyses have no resolved status.
+    let Some(st) = member.data().status.get().copied() else { return };
+    if !st.has(status_flags::OVERRIDE) || !st.has(status_flags::HAS_STABLE_PARAMETER_NAMES) {
+        return;
+    }
+    let Some(phase) = ctx.bodies.phase() else { return };
+    let Some(Sym::Class(class)) = ctx.containing_declarations.last().and_then(|c| c.symbol) else { return };
+    if reaches_itself(ctx, class) {
+        return;
+    }
+    let scope = phase.scope_session(ctx.session).unsubstituted_scope(class);
+    member_scopes::prewarm(scope, member_scopes::OverriddenKind::Function, member.name());
+    for o in member_scopes::get_direct_overridden(scope, member, true) {
+        if !status(o).has(status_flags::HAS_STABLE_PARAMETER_NAMES) {
+            continue;
+        }
+        let Some(sig) = o.data().signature.get() else { continue };
+        let owner = member_scopes::containing_class_lookup_tag(o).map(|c| c.short_name().as_str().to_string()).unwrap_or_default();
+        let pairs = f.value_parameters.iter().zip(&sig.value_parameters).chain(f.context_parameters.iter().zip(&sig.context_parameters));
+        for (p, op) in pairs {
+            let pd = d.arena.decl(*p);
+            if pd.name != op.name {
+                reporter.report(pd.source, "PARAMETER_NAME_CHANGED_ON_OVERRIDE", vec![owner.clone(), op.name.as_str().into()]);
+            }
+        }
+    }
+}

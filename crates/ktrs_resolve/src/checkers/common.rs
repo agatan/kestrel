@@ -22,6 +22,7 @@ fn declaration_checkers() -> DeclarationCheckers {
         class: vec![conflicts::conflicts_class_checker, overrides::override_checker],
         type_parameter: vec![type_parameter_bounds::type_parameter_bounds_checker],
         property: vec![type_mismatch::initializer_type_mismatch_checker],
+        simple_function: vec![overrides::parameter_name_changed_on_override_checker],
         ..Default::default()
     }
 }

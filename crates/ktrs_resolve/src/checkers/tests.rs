@@ -216,3 +216,25 @@ fn conflicts() {
         "{d:#?}"
     );
 }
+
+#[test]
+fn overrides_and_parameter_names() {
+    if stdlib_jar().is_none() {
+        return;
+    }
+    let only = &["PARAMETER_NAME_CHANGED_ON_OVERRIDE", "NOTHING_TO_OVERRIDE", "OVERRIDING_FINAL_MEMBER", "VIRTUAL_MEMBER_HIDDEN"];
+    let d = check_resolved(
+        "open class A { open fun f(x: Int) {}; fun g() {}; open fun h() {} }\nclass B : A() { override fun f(y: Int) {}; override fun g() {}; fun h() {}; override fun k() {} }\n",
+        only,
+    );
+    assert_eq!(
+        d,
+        vec![
+            r#"PARAMETER_NAME_CHANGED_ON_OVERRIDE@99..100 "y"(A; x)"#,
+            r#"OVERRIDING_FINAL_MEMBER@111..119 "override"(g; A)"#,
+            r#"VIRTUAL_MEMBER_HIDDEN@136..137 "h"(h; A)"#,
+            r#"NOTHING_TO_OVERRIDE@144..152 "override"(k; )"#,
+        ],
+        "{d:#?}"
+    );
+}
