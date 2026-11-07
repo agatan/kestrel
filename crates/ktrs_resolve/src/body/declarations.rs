@@ -1031,10 +1031,9 @@ impl BodyResolver {
         let dk = self.dkey(d);
         self.with_dfa(|dfa, h| dfa.enter_anonymous_function_expression(h, er, dk));
         let info = expected.and_then(|t| super::implicit::extract_lambda_info_from_function_type(self, t, &f));
-        let receiver = match &f.receiver {
-            Some(r) => self.arena.type_ref(r.type_ref).ty,
-            None => info.as_ref().and_then(|i| i.receiver),
-        };
+        // `receiverParameter?.takeIf { it.typeRef !is FirImplicitTypeRef } ?: atom.receiverType`
+        let declared_receiver = f.receiver.as_ref().and_then(|r| self.arena.type_ref(r.type_ref).ty);
+        let receiver = declared_receiver.or_else(|| info.as_ref().and_then(|i| i.receiver));
         let mut params: Vec<TypeId> = Vec::new();
         let mut value_parameters = f.value_parameters.clone();
         if f.value_parameters.is_empty() && !f.has_explicit_parameter_list && f.is_lambda {
@@ -1057,6 +1056,9 @@ impl BodyResolver {
                 let _ = s.data().return_type.set(t);
             }
             params.push(t);
+        }
+        if let DeclKind::AnonymousFunction(af) = &mut self.arena.decls[d.idx()].kind {
+            af.value_parameters = value_parameters.clone();
         }
         let declared_return = self.arena.type_ref(f.return_type).ty;
         let expected_return = declared_return.or_else(|| info.as_ref().map(|i| i.return_type));

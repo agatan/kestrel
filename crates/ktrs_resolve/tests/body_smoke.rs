@@ -159,3 +159,9 @@ fn debug_file() {
     let p = resolve(&text);
     eprintln!("internal errors: {:?}", p.internal_errors);
 }
+
+#[test]
+fn top_level_lambda_with_expected_type() {
+    let p = resolve("val f: (s: String) -> Int = { it.length }\nval g: String.() -> Int = { this.length }\n");
+    assert!(p.diagnostics.is_empty(), "{:?}", p.diagnostics.iter().map(|(d, r)| (d.factory, &d.args, r)).collect::<Vec<_>>());
+}
