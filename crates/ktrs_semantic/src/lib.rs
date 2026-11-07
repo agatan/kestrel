@@ -176,6 +176,8 @@ pub struct ParameterInfo {
     /// Element type of a `vararg` parameter.
     pub vararg_element: Option<TypeHandle>,
     pub has_default_value: bool,
+    pub is_noinline: bool,
+    pub is_crossinline: bool,
     pub symbol: Option<SymbolHandle>,
 }
 

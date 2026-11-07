@@ -172,6 +172,7 @@ impl<'t> FileSemantic<'t> {
                 ExprKind::SmartCast { original, .. } | ExprKind::IntegerLiteralOperatorCall { call: original } => e = *original,
                 ExprKind::SafeCall { selector, .. } => e = *selector,
                 ExprKind::Comparison { compare_to_call, .. } => e = *compare_to_call,
+                ExprKind::FunctionTypeConversion { expression, .. } => e = *expression,
                 _ => return e,
             }
         }
@@ -880,6 +881,8 @@ impl SemanticBackend for FileSemantic<'_> {
                 ty: th(p.ty),
                 vararg_element: p.vararg_element.map(th),
                 has_default_value: p.has_default,
+                is_noinline: p.is_noinline,
+                is_crossinline: p.is_crossinline,
                 symbol: p.symbol.map(|s| SymbolHandle::Callable(s.0)),
             })
             .collect()
