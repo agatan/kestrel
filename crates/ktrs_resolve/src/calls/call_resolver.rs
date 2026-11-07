@@ -325,10 +325,9 @@ pub fn resolve_callable_reference(host: &mut dyn ResolutionHost, containing_call
     chosen.update_sources_of_receivers();
     {
         let mut chosen_cs = chosen.system();
+        // The reference candidate's system is a superset of the containing call's one
+        // (`CandidateFactory.createForCallableReferences`): apply it back.
         let storage = chosen_cs.as_read_only_storage();
-        let storage_ptr: *const _ = storage;
-        // SAFETY-free alternative: copy through a fresh system to avoid aliasing the borrow.
-        let _ = storage_ptr;
         containing_call_candidate.system().replace_content_with(storage);
     }
     let reference_out = create_resolved_named_reference(host, reference.callee_source, info.name, &info, &reduced, applicability, None, false, None, None);
