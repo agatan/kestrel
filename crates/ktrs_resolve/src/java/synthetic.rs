@@ -407,7 +407,10 @@ impl SyntheticPropertiesScope {
         let mut stack = vec![(getter, self.base_scope)];
         while let Some((symbol, scope)) = stack.pop() {
             let overridden = get_direct_overridden_members_with_base_scope(scope, symbol);
-            if enhanced_member_info(symbol).is_some() {
+            // Members of mapped built-ins (`JvmMappedScope`) are copies of the JDK methods with
+            // their (`Enhancement`) origin.
+            let is_mapped_jdk_copy = symbol.data().origin.is_java() && symbol.data().original.is_some_and(|o| enhanced_member_info(o).is_some());
+            if enhanced_member_info(symbol).is_some() || is_mapped_jdk_copy {
                 let potential = if overridden.is_empty() {
                     original_java_getter = Some(symbol);
                     GetterCompatibility::HasJavaOrigin

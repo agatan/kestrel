@@ -5,7 +5,13 @@ use ktrs_resolve::session::LanguageVersionSettings;
 use ktrs_sema::hir::{ExprKind, Src};
 
 fn resolve(src: &str) -> ktrs_resolve::harness::ResolvedProject {
-    let cp: Vec<_> = stdlib_jar().into_iter().collect();
+    let mut cp: Vec<_> = stdlib_jar().into_iter().collect();
+    if let Some(home) = std::env::var_os("JAVA_HOME") {
+        let modules = std::path::PathBuf::from(home).join("lib/modules");
+        if modules.exists() {
+            cp.push(modules);
+        }
+    }
     let m = MemoryModule { name: "m".into(), files: vec![("a.kt".into(), src.into())], dependencies: vec![], friends: vec![], language: LanguageVersionSettings { language_version: ktrs_sema::typesystem::LanguageVersion { major: 2, minor: 3 }, ..Default::default() } };
     build(&[m], &cp).resolve_all()
 }
@@ -176,5 +182,14 @@ fn debug_file() {
 #[test]
 fn top_level_lambda_with_expected_type() {
     let p = resolve("val f: (s: String) -> Int = { it.length }\nval g: String.() -> Int = { this.length }\n");
+    assert!(p.diagnostics.is_empty(), "{:?}", p.diagnostics.iter().map(|(d, r)| (d.factory, &d.args, r)).collect::<Vec<_>>());
+}
+
+#[test]
+fn java_members_of_mapped_classes() {
+    if std::env::var_os("JAVA_HOME").is_none() {
+        return;
+    }
+    let p = resolve("fun f(e: Throwable) = e.getLocalizedMessage()\nfun g(e: Throwable) = e.localizedMessage\nfun h(s: StringBuilder) = s.length\n");
     assert!(p.diagnostics.is_empty(), "{:?}", p.diagnostics.iter().map(|(d, r)| (d.factory, &d.args, r)).collect::<Vec<_>>());
 }
