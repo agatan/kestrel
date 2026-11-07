@@ -23,7 +23,6 @@
 //!
 //! - Effective visibility and `@PublishedApi` effective visibility are not stored (no field in
 //!   `Status`); checkers compute them.
-//! - Status transformer extensions (compiler plugins) are not ported.
 //! - Local declarations are resolved with their bodies (`runStatusResolveForLocalClass`), not
 //!   here.
 //! - `@ConsistentCopyVisibility`/`@ExposedCopyVisibility` are honored when the class's
@@ -45,6 +44,7 @@ use crate::member_scopes::{
     modality_of_modifiers, process_direct_overridden_with_base_scope, visibility_of_modifiers, ModuleKey, OverriddenKind,
     ProcessorAction, ScopeSession,
 };
+use crate::plugins::{DeclarationStatus, StatusTarget};
 use crate::source_provider::{DeclSymbol, SourceProvider};
 
 /// One source session as seen by the STATUS phase.
@@ -178,7 +178,7 @@ impl<'a> StatusPhase<'a> {
         let decl = hir.decl(d);
         match (&decl.kind, syms.get(d)) {
             (DeclKind::TypeAlias { .. }, Some(DeclSymbol::Class(alias))) => {
-                let st = self.resolve_status(session, hir, decl, DeclStatusKind::TypeAlias, outer, None, &[]);
+                let st = self.resolve_status_with(session, hir, decl, DeclStatusKind::TypeAlias, outer, None, &[], None, Some(alias));
                 publish(&alias.data().status, st, &alias.class_id());
             }
             (DeclKind::Class(c), Some(DeclSymbol::Class(class))) => {
@@ -243,7 +243,7 @@ impl<'a> StatusPhase<'a> {
         if class.data().status.get().is_some() {
             return;
         }
-        let st = self.resolve_status(session, hir, d, DeclStatusKind::RegularClass, outer, None, &[]);
+        let st = self.resolve_status_with(session, hir, d, DeclStatusKind::RegularClass, outer, None, &[], None, Some(class));
         publish(&class.data().status, st, &class.class_id());
     }
 
@@ -321,7 +321,7 @@ impl<'a> StatusPhase<'a> {
                         }
                     }
                 }
-                let st = self.resolve_status_with(session, hir, decl, DeclStatusKind::Function, class, None, &overridden, raw_visibility_override);
+                let st = self.resolve_status_with(session, hir, decl, DeclStatusKind::Function, class, None, &overridden, raw_visibility_override, None);
                 publish(&symbol.data().status, st, &symbol.data().id);
             }
             DeclKind::Property(p) => {
@@ -395,12 +395,13 @@ impl<'a> StatusPhase<'a> {
         property: Option<ContainingProperty>,
         overridden: &[Status],
     ) -> Status {
-        self.resolve_status_with(session, hir, decl, kind, class, property, overridden, None)
+        self.resolve_status_with(session, hir, decl, kind, class, property, overridden, None, None)
     }
 
     /// `FirStatusResolver.resolveStatus(declaration, status, containingClass, containingProperty,
     /// isLocal = false, overriddenStatuses)`, starting from the raw status of the declared
-    /// modifiers.
+    /// modifiers transformed by the compiler plugins' status transformers
+    /// (`applyExtensionTransformers`). `this_class` is the symbol of a class-like `decl`.
     #[allow(clippy::too_many_arguments)]
     fn resolve_status_with(
         &self,
@@ -412,6 +413,7 @@ impl<'a> StatusPhase<'a> {
         property: Option<ContainingProperty>,
         overridden: &[Status],
         raw_visibility_override: Option<Visibility>,
+        this_class: Option<ClassSymbol>,
     ) -> Status {
         let m = decl.modifiers;
         let mut flags = raw_flags(decl, kind, class);
@@ -424,6 +426,7 @@ impl<'a> StatusPhase<'a> {
         };
 
         let raw_modality = modality_of_modifiers(m).filter(|md| *md != Modality::Sealed || matches!(kind, DeclStatusKind::RegularClass));
+        let raw_modality = self.transform_raw_modality(session, kind, class, property, this_class, decl, raw_modality);
         let modality = match raw_modality {
             Some(Modality::Open)
                 if class.is_some_and(|c| c.class_kind() == Some(ClassKind::Interface)) && !(has_own_body_or_accessor_body(hir, decl) || m.has(Modifiers::EXPECT)) =>
@@ -459,6 +462,32 @@ impl<'a> StatusPhase<'a> {
             }
         }
         Status { visibility, modality, flags }
+    }
+
+    /// The raw modality after the status transformers of the session's compiler plugins.
+    #[allow(clippy::too_many_arguments)]
+    fn transform_raw_modality(
+        &self,
+        session: SessionId,
+        kind: DeclStatusKind,
+        class: Option<ContainingClass<'_>>,
+        property: Option<ContainingProperty>,
+        this_class: Option<ClassSymbol>,
+        decl: &Decl,
+        raw_modality: Option<Modality>,
+    ) -> Option<Modality> {
+        let env = self.session(session).scope_session.env;
+        let target = match kind {
+            DeclStatusKind::RegularClass => StatusTarget::RegularClass(this_class.expect("class symbol")),
+            DeclStatusKind::TypeAlias => StatusTarget::TypeAlias(this_class.expect("type alias symbol")),
+            _ => StatusTarget::Callable {
+                containing_class: class.map(|c| c.symbol),
+                is_static: decl.modifiers.has(Modifiers::STATIC),
+                // `propertySymbol.fir.status`: the property's status is resolved before its accessors.
+                accessor_property_modality: (kind == DeclStatusKind::PropertyAccessor).then(|| property.map(|p| p.status.modality)),
+            },
+        };
+        env.transform_status(target, DeclarationStatus { modality: raw_modality, default_modality: None }).modality
     }
 
     /// `resolveVisibility`.

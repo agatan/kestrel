@@ -5,8 +5,10 @@
 //! to Rust.
 //!
 //! The declared members of a class are `ClassData::members` (filled when the class symbol is
-//! created). Plugin-generated declared scopes (`FirGeneratedClassDeclaredMemberScope`) are not
-//! ported.
+//! created). Members that compiler plugins generate into a source class
+//! (`ClassData::generated`, the `FirGeneratedClassDeclaredMemberScope` /
+//! `FirGeneratedClassNestedClassifierScope` that `FirDeclaredMemberScopeProvider` composes after
+//! the regular scopes) are processed after the declared ones.
 
 use smallvec::SmallVec;
 
@@ -31,6 +33,8 @@ fn members(class: ClassSymbol) -> &'static ClassMembers {
 pub struct ClassDeclaredMemberScope {
     pub class: ClassSymbol,
     members: &'static ClassMembers,
+    /// Plugin-generated members (`FirNameAwareCompositeScope(listOf(baseScope, generatedScope))`).
+    generated: Option<&'static ClassMembers>,
     nested: Option<&'static NestedClassifierScope>,
     callable_names: NameSet,
     has_static_members: bool,
@@ -39,16 +43,24 @@ pub struct ClassDeclaredMemberScope {
 impl ClassDeclaredMemberScope {
     fn new(env: &dyn ScopeEnv, nested: Option<&'static NestedClassifierScope>, class: ClassSymbol) -> ClassDeclaredMemberScope {
         let members = members(class);
-        let mut callable_names: NameSet = members.callables.keys().copied().collect();
-        if !members.constructors.is_empty() {
-            callable_names.insert(known::INIT);
+        let generated = class.data().generated.get().map(|g| &g.members);
+        let mut callable_names = NameSet::default();
+        for m in std::iter::once(members).chain(generated) {
+            callable_names.extend(m.callables.keys().copied());
+            if !m.constructors.is_empty() {
+                callable_names.insert(known::INIT);
+            }
         }
-        let has_static_members = members.callables.values().flatten().chain(members.constructors.iter()).any(|s| is_static_raw(env, *s));
-        ClassDeclaredMemberScope { class, members, nested, callable_names, has_static_members }
+        let has_static_members = std::iter::once(members)
+            .chain(generated)
+            .flat_map(|m| m.callables.values().flatten().chain(m.constructors.iter()))
+            .any(|s| is_static_raw(env, *s));
+        ClassDeclaredMemberScope { class, members, generated, nested, callable_names, has_static_members }
     }
 
-    fn callables(&self, name: Name) -> &'static [CallableSymbol] {
-        self.members.callables.get(&name).map(|v| &v[..]).unwrap_or(&[])
+    fn callables(&self, name: Name) -> impl Iterator<Item = CallableSymbol> {
+        let of = move |m: &'static ClassMembers| m.callables.get(&name).map(|v| &v[..]).unwrap_or(&[]);
+        of(self.members).iter().chain(self.generated.map(of).unwrap_or(&[])).copied()
     }
 }
 
@@ -57,7 +69,7 @@ impl FirScope for ClassDeclaredMemberScope {
         if name == known::INIT {
             return;
         }
-        for &s in self.callables(name) {
+        for s in self.callables(name) {
             if is_function(s) {
                 processor(s);
             }
@@ -65,7 +77,7 @@ impl FirScope for ClassDeclaredMemberScope {
     }
 
     fn process_properties_by_name(&self, name: Name, processor: &mut dyn FnMut(CallableSymbol)) {
-        for &s in self.callables(name) {
+        for s in self.callables(name) {
             if is_variable(s) {
                 processor(s);
             }
@@ -73,7 +85,7 @@ impl FirScope for ClassDeclaredMemberScope {
     }
 
     fn process_declared_constructors(&self, processor: &mut dyn FnMut(CallableSymbol)) {
-        for &s in self.members.constructors.iter() {
+        for &s in self.members.constructors.iter().chain(self.generated.iter().flat_map(|g| g.constructors.iter())) {
             processor(s);
         }
     }
@@ -122,6 +134,15 @@ impl NestedClassifierScope {
             match env.class_symbol(*id) {
                 Some(c) => classifiers.push((*name, c)),
                 None => panic!("nested classifier {id:?} of {:?} has no symbol", class.class_id()),
+            }
+        }
+        // `FirGeneratedClassNestedClassifierScope` after the declared classifiers.
+        if let Some(g) = class.data().generated.get() {
+            for c in &g.classes {
+                let name = c.class_id().short_name();
+                if !m.classifiers.contains_key(&name) {
+                    classifiers.push((name, *c));
+                }
             }
         }
         if classifiers.is_empty() {

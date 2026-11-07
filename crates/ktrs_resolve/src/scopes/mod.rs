@@ -204,20 +204,25 @@ impl Scope {
     }
 }
 
-/// Nested class-like `name` declared in `klass` (`FirNestedClassifierScopeImpl.classIndex`).
+/// Nested class-like `name` declared in `klass` (`FirNestedClassifierScopeImpl.classIndex`),
+/// then the one a compiler plugin generated (`FirCompositeNestedClassifierScope` of the declared
+/// and the `FirGeneratedClassNestedClassifierScope`).
 pub fn nested_classifier(r: &Resolver, session: SessionId, klass: ClassSymbol, name: Name) -> Option<ClassSymbol> {
     let members = klass.data().members.get()?;
-    let id = *members.classifiers.get(&name)?;
-    if let Some((s, _)) = r.source_class(klass) {
-        return s.sources.class_like(id);
+    if let Some(id) = members.classifiers.get(&name) {
+        if let Some((s, _)) = r.source_class(klass) {
+            return s.sources.class_like(*id);
+        }
+        return r.class_like(session, *id);
     }
-    r.class_like(session, id)
+    klass.data().generated.get()?.class(name)
 }
 
 /// `FirSession.nestedClassifierScope(klass)` (null when the class has no nested classifiers).
 pub fn nested_classifier_scope(klass: ClassSymbol) -> Option<Scope> {
     let members = klass.data().members.get()?;
-    (!members.classifiers.is_empty()).then_some(Scope::NestedClassifier(klass))
+    let generated = klass.data().generated.get().is_some_and(|g| !g.members.classifiers.is_empty());
+    (!members.classifiers.is_empty() || generated).then_some(Scope::NestedClassifier(klass))
 }
 
 /// `FirMemberTypeParameterScope` of a declaration's own type parameters (null when empty).

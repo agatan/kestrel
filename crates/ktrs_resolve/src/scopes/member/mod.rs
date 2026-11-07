@@ -100,6 +100,12 @@ pub trait ScopeEnv: TypeEnv + Send + Sync {
         false
     }
 
+    /// `FirStatusResolver.applyExtensionTransformers`: the raw status of a source declaration
+    /// after this session's compiler plugin status transformers.
+    fn transform_status(&self, _declaration: crate::plugins::StatusTarget, status: crate::plugins::DeclarationStatus) -> crate::plugins::DeclarationStatus {
+        status
+    }
+
     /// `symbol.resolvedReturnTypeRef` of a declaration with an implicit return type: forces the
     /// implicit type computation (IMPLICIT_TYPES_BODY_RESOLVE). `None` while unsupported.
     fn resolve_implicit_return_type(&self, _symbol: CallableSymbol) -> Option<TypeId> {

@@ -56,6 +56,9 @@ impl ScopeEnv for ResolverScopeEnv {
     fn language_version(&self) -> LanguageVersion {
         self.env.r.language(self.env.s).language_version
     }
+    fn transform_status(&self, declaration: crate::plugins::StatusTarget, status: crate::plugins::DeclarationStatus) -> crate::plugins::DeclarationStatus {
+        crate::plugins::transform_status(self.env.r, self.env.s, declaration, status)
+    }
     fn is_friend_module(&self, other: ModuleKey) -> bool {
         match other {
             ModuleKey::Session(o) => self.env.r.session(self.env.s).friends.contains(&o),

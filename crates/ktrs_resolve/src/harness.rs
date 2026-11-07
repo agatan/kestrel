@@ -99,6 +99,13 @@ pub fn build(modules: &[MemoryModule], classpath: &[PathBuf]) -> MemoryProject {
 }
 
 impl MemoryProject {
+    /// Registers the compiler plugins of `config` in the session of module `module`
+    /// (`ResolveSession::plugins`; real projects get them from the Gradle model).
+    pub fn with_plugins(mut self, module: usize, config: &crate::plugins::PluginConfig) -> MemoryProject {
+        self.resolver.sessions[module].plugins = crate::plugins::SessionPlugins::new(config);
+        self
+    }
+
     /// Runs the header phases sequentially; diagnostics with their text ranges.
     pub fn run_header_phases(&self) -> Vec<(Diagnostic, Option<(u32, u32)>)> {
         crate::phases::run_header_phases_sequential(&self.resolver);

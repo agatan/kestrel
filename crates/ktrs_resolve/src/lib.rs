@@ -12,6 +12,7 @@ pub mod library;
 pub mod inference;
 pub mod java;
 pub mod phases;
+pub mod plugins;
 pub mod providers;
 /// Member scopes (`scopes/member`), wired at the crate root so that the classifier scopes
 /// module (`scopes/mod.rs`) and the member scopes evolve independently.

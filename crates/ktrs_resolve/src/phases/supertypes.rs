@@ -200,7 +200,7 @@ fn calculate_scopes(r: &Resolver, session: SessionId, outer: ClassSymbol, with_c
     // `createOtherScopesForNestedClassesOrCompanion`, from higher to lower priority.
     front.extend(nested_classifier_scope(outer));
     if with_companion_scopes {
-        if let Some(companion) = outer.data().companion.and_then(|n| r.class_like(session, outer.class_id().nested(n))) {
+        if let Some(companion) = outer.data().companion_name().and_then(|n| r.class_like(session, outer.class_id().nested(n))) {
             front.extend(nested_classifier_scope(companion));
         }
     }

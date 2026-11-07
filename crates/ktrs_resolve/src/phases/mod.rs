@@ -38,6 +38,8 @@ pub fn run_header_phases(r: &Resolver) -> HeaderTimings {
     files.par_iter().for_each(|(s, i)| {
         let _ = imports::file_imports(r, *s, *i);
     });
+    // COMPILER_REQUIRED_ANNOTATIONS + COMPANION_GENERATION: compiler plugin declarations.
+    crate::plugins::generation::run_generation_phase(r);
     let t1 = Instant::now();
     files.par_iter().for_each(|(s, i)| supertypes::resolve_file(r, *s, *i));
     let t2 = Instant::now();
@@ -62,6 +64,7 @@ pub fn run_header_phases_sequential(r: &Resolver) {
     for (s, i) in &files {
         let _ = imports::file_imports(r, *s, *i);
     }
+    crate::plugins::generation::run_generation_phase_sequential(r);
     for (s, i) in &files {
         supertypes::resolve_file(r, *s, *i);
     }
