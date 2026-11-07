@@ -1233,3 +1233,106 @@ fn dump_try_catch() {
     let expected = std::fs::read_to_string(kotlin_repo().join("compiler/testData/diagnostics/tests/cfg/tryCatch.dot")).expect("Kotlin checkout with test data");
     assert_eq!(out.trim_end(), expected.trim_end());
 }
+
+impl T {
+    /// `callee(args)` without contracts: `args` resolves the arguments.
+    fn plain_call(&mut self, label: &str, ty: TypeId, args: impl FnOnce(&mut T)) -> ExprRef {
+        let call = self.expr(ExprShape::Other, Some(ty), label);
+        self.a.enter_call_arguments(&mut self.h, call, true, &[]);
+        args(self);
+        self.a.exit_call_arguments(&mut self.h);
+        self.a.enter_function_call(&mut self.h, call);
+        self.a.exit_function_call(&mut self.h, call, true, true);
+        call
+    }
+
+    fn label_decl(&mut self, name: &str, label: &str, ty: TypeId) -> (DeclKey, CallableSymbol) {
+        let d = self.nth_decl(name, 0);
+        self.h.decl_labels.insert(d, label.into());
+        let s = self.local_with_info(d, name, ty, PropertyInfo { is_local: true, is_effectively_local: true, is_final: true, ..Default::default() });
+        (d, s)
+    }
+}
+
+/// compiler/testData/diagnostics/tests/cfg/variableInitializedInTryBlock.kt: `return` through `finally`.
+#[test]
+fn dump_variable_initialized_in_try_block() {
+    let src = std::fs::read_to_string(kotlin_repo().join("compiler/testData/diagnostics/tests/cfg/variableInitializedInTryBlock.kt")).expect("Kotlin checkout with test data");
+    let mut t = T::new(&src);
+    let length = local_symbol("length", CallableKind::Property, st().int);
+    t.h.vars.insert(length, VariableDeclInfo::Property(PropertyInfo { is_final: true, ..Default::default() }));
+    t.a.enter_file(&mut t.h, true);
+
+    // fun test()
+    t.start();
+    let (bd, bs) = t.label_decl("b", "lval b: R|kotlin/Boolean|", st().boolean);
+    t.a.enter_local_variable_declaration(&mut t.h, bd);
+    t.a.exit_local_variable_declaration(&mut t.h, bd, bs, None, true);
+    let tr = t.expr(ExprShape::Other, Some(st().unit), "try");
+    t.a.enter_try_expression(&mut t.h, tr, 0, true);
+    t.block(|t| {
+        let (sd, ss) = t.label_decl("s", "lval s: R|kotlin/String|", st().string);
+        t.a.enter_local_variable_declaration(&mut t.h, sd);
+        let elvis = t.expr(ExprShape::Other, Some(st().string), "elvis");
+        let lhs_id = ExprRef(t.h.exprs.len() as u32);
+        t.a.enter_elvis(elvis, lhs_id);
+        let lhs = t.plain_call("R|/getStringOrNull|()", ns(), |_| {});
+        assert_eq!(lhs, lhs_id);
+        t.a.exit_elvis_lhs(&mut t.h, elvis, lhs);
+        let f = t.f;
+        t.jump(JumpTarget::Return { function: f, is_anonymous: false }, "^test Unit");
+        let rhs = ExprRef(t.h.exprs.len() as u32 - 1);
+        t.a.exit_elvis(&mut t.h, elvis, lhs, rhs, false, true);
+        t.a.exit_local_variable_declaration(&mut t.h, sd, ss, Some(elvis), false);
+        // b = s.length != 0
+        t.a.enter_equality_operator_call();
+        let recv = t.labeled_access(ss, "R|<local>/s|");
+        let len = t.expr(
+            ExprShape::Resolvable { callee: Some(T::callee(length)), dispatch_receiver: Some(recv), extension_receiver: None, is_property_access: true },
+            Some(st().int),
+            "R|kotlin/String.length|",
+        );
+        t.a.exit_qualified_access_expression(&mut t.h, len);
+        t.a.exit_equality_operator_lhs();
+        let zero = t.int(0);
+        let ne = t.expr(ExprShape::Other, Some(st().boolean), "!=");
+        t.a.exit_equality_operator_call(&mut t.h, ne, EqualityOperator::NotEq, len, zero, true);
+        let lvalue = t.expr(ExprShape::Resolvable { callee: Some(T::callee(bs)), dispatch_receiver: None, extension_receiver: None, is_property_access: true }, Some(st().boolean), "b");
+        let assign = t.expr(ExprShape::Other, None, "R|<local>/b|");
+        t.a.exit_variable_assignment(&mut t.h, assign, lvalue, ne, Some(DfaSymbol::Callable(bs)));
+    });
+    t.a.exit_try_main_block(&mut t.h);
+    t.a.enter_finally_block(&mut t.h);
+    t.block(|t| {
+        t.plain_call("R|/test|()", st().unit, |_| {});
+    });
+    t.a.exit_finally_block(&mut t.h);
+    t.a.exit_try_expression(&mut t.h, true);
+    t.plain_call("R|/takeBoolean|(...)", st().unit, |t| {
+        t.labeled_access(bs, "R|<local>/b|");
+    });
+    t.finish();
+
+    // fun takeBoolean(b: Boolean) {}
+    t.switch_to(1);
+    t.start();
+    t.finish();
+
+    // fun getStringOrNull(): String? { return "hello" }
+    t.switch_to(2);
+    t.start();
+    let f = t.f;
+    let target = JumpTarget::Return { function: f, is_anonymous: false };
+    t.a.enter_jump(target);
+    let hello = t.expr(ExprShape::Literal(LiteralConst::Other), Some(st().string), "String(hello)");
+    t.a.exit_literal_expression(&mut t.h, hello);
+    let ret = t.expr(ExprShape::Other, Some(st().nothing), "^getStringOrNull String(hello)");
+    t.a.exit_jump(&mut t.h, ret, target);
+    t.finish();
+    t.a.exit_file(&mut t.h);
+
+    let roots = root_graphs(t.a.cfg());
+    let out = render_graphs(t.a.cfg(), &t.h, "variableInitializedInTryBlock.kt", &roots, &RenderOptions::default()).replace("test.kt", "variableInitializedInTryBlock.kt");
+    let expected = std::fs::read_to_string(kotlin_repo().join("compiler/testData/diagnostics/tests/cfg/variableInitializedInTryBlock.dot")).expect("Kotlin checkout with test data");
+    assert_eq!(out.trim_end(), expected.trim_end());
+}
