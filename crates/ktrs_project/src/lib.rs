@@ -16,7 +16,44 @@ use serde::Deserialize;
 pub struct GradleModel {
     pub root_dir: PathBuf,
     pub gradle_version: String,
-    pub compilations: Vec<Compilation>,
+    pub compilations: Vec<CompilationEntry>,
+    #[serde(default)]
+    pub detekt: Vec<DetektTask>,
+}
+
+/// A detekt Gradle task (`dev.detekt.gradle.Detekt`) and its inputs.
+#[derive(Debug, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct DetektTask {
+    pub project: String,
+    pub task: String,
+    pub sources: Vec<PathBuf>,
+    #[serde(default)]
+    pub config: Vec<PathBuf>,
+    pub baseline: Option<PathBuf>,
+    pub build_upon_default_config: Option<bool>,
+    pub all_rules: Option<bool>,
+    pub auto_correct: Option<bool>,
+    pub base_path: Option<PathBuf>,
+    #[serde(default)]
+    pub classpath: Vec<PathBuf>,
+}
+
+/// A compilation as exported: either complete, or the error Gradle raised while computing its
+/// inputs (e.g. an unresolvable classpath).
+#[derive(Debug, Deserialize, Clone)]
+#[serde(untagged)]
+pub enum CompilationEntry {
+    Ok(Compilation),
+    Failed(FailedCompilation),
+}
+
+#[derive(Debug, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct FailedCompilation {
+    pub project: String,
+    pub task: String,
+    pub error: String,
 }
 
 #[derive(Debug, Deserialize, Clone)]
@@ -182,6 +219,8 @@ pub struct Session {
 pub struct Project {
     pub root_dir: PathBuf,
     pub sessions: Vec<Session>,
+    /// Compilations that could not be exported; analysis results for them are missing.
+    pub failed: Vec<FailedCompilation>,
 }
 
 fn detect_plugins(c: &Compilation) -> Vec<KnownPlugin> {
@@ -238,14 +277,27 @@ fn output_dirs(c: &Compilation) -> Vec<PathBuf> {
 
 impl Project {
     pub fn from_model(model: GradleModel) -> Project {
+        let mut failed = Vec::new();
+        let compilations: Vec<Compilation> = model
+            .compilations
+            .into_iter()
+            .filter_map(|c| match c {
+                CompilationEntry::Ok(c) => Some(c),
+                CompilationEntry::Failed(f) => {
+                    failed.push(f);
+                    None
+                }
+            })
+            .collect();
+        let model = GradleModel { root_dir: model.root_dir, gradle_version: model.gradle_version, compilations: Vec::new(), detekt: model.detekt };
         let mut by_output: FxHashMap<PathBuf, SessionIdx> = FxHashMap::default();
-        for (i, c) in model.compilations.iter().enumerate() {
+        for (i, c) in compilations.iter().enumerate() {
             for d in output_dirs(c) {
                 by_output.insert(d, SessionIdx(i as u32));
             }
         }
-        let mut sessions = Vec::with_capacity(model.compilations.len());
-        for (i, c) in model.compilations.iter().enumerate() {
+        let mut sessions = Vec::with_capacity(compilations.len());
+        for (i, c) in compilations.iter().enumerate() {
             let idx = SessionIdx(i as u32);
             let mut binary_classpath = Vec::new();
             let mut source_dependencies = Vec::new();
@@ -285,7 +337,7 @@ impl Project {
                 plugins: detect_plugins(c),
             });
         }
-        Project { root_dir: model.root_dir, sessions }
+        Project { root_dir: model.root_dir, sessions, failed }
     }
 }
 

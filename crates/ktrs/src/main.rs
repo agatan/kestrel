@@ -14,6 +14,8 @@ fn usage() -> ExitCode {
         "usage:
   ktrs parse <paths...>                       parse all .kt/.kts files, report syntax errors and timing
   ktrs check --model model.json               analyze a Gradle project exported by gradle/ktrs-model.init.gradle
+  ktrs lint --model model.json [--task detekt] [--format text|checkstyle]
+                                              lint the inputs of the project's detekt tasks
   ktrs lint [--config detekt.yml] [--build-upon-default-config[=true|false]] [--base dir]
             [--format text|checkstyle] <paths...>
       --build-upon-default-config  layer --config over detekt's default config (default: true,
@@ -128,7 +130,103 @@ fn cmd_parse(args: &[String]) -> ExitCode {
     }
 }
 
+/// `ktrs lint --model model.json [--task detekt]`: lint exactly the inputs of the project's
+/// detekt Gradle tasks (sources, config, buildUponDefaultConfig, basePath).
+fn cmd_lint_model(model_path: &str, task: &str, format: &str) -> ExitCode {
+    let model = match ktrs_project::GradleModel::load(Path::new(model_path)) {
+        Ok(m) => m,
+        Err(e) => {
+            eprintln!("error: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let tasks: Vec<_> = model.detekt.iter().filter(|t| t.task == task).collect();
+    if tasks.is_empty() {
+        eprintln!("error: no `{task}` tasks in {model_path} (re-export the model with gradle/ktrs-model.init.gradle)");
+        return ExitCode::from(2);
+    }
+    for t in &tasks {
+        if let Some(b) = &t.baseline {
+            if b.exists() {
+                eprintln!("error: {}: detekt baselines are not supported yet ({})", t.project, b.display());
+                return ExitCode::from(2);
+            }
+        }
+        if t.all_rules == Some(true) {
+            eprintln!("error: {}: `allRules = true` is not supported yet", t.project);
+            return ExitCode::from(2);
+        }
+    }
+    // Group tasks with identical settings so that each distinct configuration builds one engine.
+    let providers = ktrs_lint::rules::all();
+    let mut groups: Vec<((Vec<PathBuf>, bool, PathBuf), Vec<PathBuf>)> = Vec::new();
+    for t in &tasks {
+        let key = (t.config.clone(), t.build_upon_default_config.unwrap_or(false), t.base_path.clone().unwrap_or_else(|| model.root_dir.clone()));
+        match groups.iter_mut().find(|(k, _)| *k == key) {
+            Some((_, files)) => files.extend(t.sources.iter().cloned()),
+            None => groups.push((key, t.sources.clone())),
+        }
+    }
+    let t0 = Instant::now();
+    let mut all_issues = Vec::new();
+    let mut n_files = 0;
+    for ((configs, build_upon, base), mut files) in groups {
+        files.sort();
+        files.dedup();
+        files.retain(|f| matches!(f.extension().and_then(|e| e.to_str()), Some("kt") | Some("kts")));
+        let mut user: Option<ktrs_lint::Config> = None;
+        for c in configs.iter().rev() {
+            let cfg = match std::fs::read_to_string(c).map_err(|e| e.to_string()).and_then(|t| ktrs_lint::Config::from_yaml_str(&t).map_err(|e| e.to_string())) {
+                Ok(x) => x,
+                Err(e) => {
+                    eprintln!("error: {}: {e}", c.display());
+                    return ExitCode::from(2);
+                }
+            };
+            // detekt: later config files override earlier ones.
+            user = Some(match user {
+                Some(prev) => cfg.with_fallback(&prev),
+                None => cfg,
+            });
+        }
+        let config = ktrs_lint::default_config::effective_config(user, build_upon, &providers);
+        let engine = match ktrs_lint::Engine::new(&providers, &config, &base) {
+            Ok(e) => e,
+            Err(e) => {
+                eprintln!("error: {e}");
+                return ExitCode::from(2);
+            }
+        };
+        let sources = match read_all(&files) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("error: {e}");
+                return ExitCode::from(2);
+            }
+        };
+        n_files += files.len();
+        all_issues.extend(engine.lint_files(&sources));
+    }
+    let out = match format {
+        "checkstyle" => ktrs_lint::report::checkstyle(&all_issues),
+        _ => ktrs_lint::report::text(&all_issues),
+    };
+    print!("{out}");
+    eprintln!("{} `{task}` tasks, {} files, {} issues in {:?}", tasks.len(), n_files, all_issues.len(), t0.elapsed());
+    if all_issues.iter().any(|i| i.severity == ktrs_lint::Severity::Error) {
+        ExitCode::from(1)
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
 fn cmd_lint(args: &[String]) -> ExitCode {
+    if let Some(i) = args.iter().position(|a| a == "--model") {
+        let Some(model) = args.get(i + 1) else { return usage() };
+        let task = args.iter().position(|a| a == "--task").and_then(|j| args.get(j + 1)).map(String::as_str).unwrap_or("detekt");
+        let format = args.iter().position(|a| a == "--format").and_then(|j| args.get(j + 1)).map(String::as_str).unwrap_or("text");
+        return cmd_lint_model(model, task, format);
+    }
     let mut config_path = None;
     let mut base = None;
     let mut format = "text".to_owned();
@@ -207,6 +305,9 @@ fn cmd_check(args: &[String]) -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    for f in &project.failed {
+        eprintln!("warning: {}:{} was not exported by Gradle and will not be analyzed: {}", f.project, f.task, f.error);
+    }
     let analysis = match ktrs_resolve::driver::Analysis::load(project) {
         Ok(a) => a,
         Err(e) => {

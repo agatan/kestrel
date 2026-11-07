@@ -57,6 +57,38 @@ def collectTask = { task ->
     ]
 }
 
+def isDetektTask = { task ->
+    def c = task.getClass()
+    while (c != null) {
+        if (c.name == 'dev.detekt.gradle.Detekt' || c.name == 'io.gitlab.arturbosch.detekt.Detekt') return true
+        c = c.superclass
+    }
+    false
+}
+
+def collectDetekt = { task ->
+    def prop = { name -> task.hasProperty(name) ? task.property(name) : null }
+    def bool = { name ->
+        def v = prop(name)
+        if (v == null) return null
+        try { return v.getOrNull() } catch (MissingMethodException ignored) { return v }
+    }
+    def basePath = prop('basePath')
+    [
+        project              : task.project.path,
+        task                 : task.name,
+        sources              : task.source.files.collect { it.absolutePath }.sort(),
+        config               : prop('config')?.files?.collect { it.absolutePath } ?: [],
+        baseline             : prop('baseline')?.getOrNull()?.asFile?.absolutePath,
+        buildUponDefaultConfig: bool('buildUponDefaultConfig'),
+        allRules             : bool('allRules'),
+        autoCorrect          : bool('autoCorrect'),
+        parallel             : bool('parallel'),
+        basePath             : basePath == null ? null : (basePath.respondsTo('getOrNull') ? basePath.getOrNull()?.toString() : basePath.toString()),
+        classpath            : prop('classpath')?.files?.collect { it.absolutePath } ?: [],
+    ]
+}
+
 allprojects { p ->
     // Each project resolves its own configurations (Gradle forbids cross-project resolution).
     def part = p.tasks.register('ktrsModelPart') {
@@ -65,9 +97,22 @@ allprojects { p ->
         outputs.upToDateWhen { false }
         doLast {
             def compilations = []
-            p.tasks.matching { isKotlinJvmCompile(it) }.each { t -> compilations << collectTask(t) }
+            p.tasks.matching { isKotlinJvmCompile(it) }.each { t ->
+                // A compilation whose classpath cannot be resolved (e.g. missing credentials) is
+                // recorded with its error so that ktrs reports it, instead of aborting the export.
+                try {
+                    compilations << collectTask(t)
+                } catch (Exception e) {
+                    def cause = e
+                    while (cause.cause != null && cause.cause != cause) cause = cause.cause
+                    compilations << [project: t.project.path, projectDir: t.project.projectDir.absolutePath, task: t.name,
+                                     error: "${e.message}: ${cause.message}".toString()]
+                }
+            }
+            def detekt = []
+            p.tasks.matching { isDetektTask(it) }.each { t -> detekt << collectDetekt(t) }
             outFile.parentFile.mkdirs()
-            outFile.text = JsonOutput.toJson(compilations)
+            outFile.text = JsonOutput.toJson([compilations: compilations, detekt: detekt])
         }
     }
 }
@@ -80,9 +125,14 @@ rootProject { root ->
             def out = root.findProperty('ktrs.out') ?: "${root.buildDir}/ktrs/model.json"
             def slurper = new groovy.json.JsonSlurper()
             def compilations = []
+            def detekt = []
             root.allprojects.each { p ->
                 def f = new File(p.buildDir, 'ktrs/model-part.json')
-                if (f.exists()) compilations.addAll(slurper.parse(f))
+                if (f.exists()) {
+                    def part = slurper.parse(f)
+                    compilations.addAll(part.compilations)
+                    detekt.addAll(part.detekt)
+                }
             }
             def f = new File(out.toString())
             f.parentFile.mkdirs()
@@ -90,6 +140,7 @@ rootProject { root ->
                 rootDir      : root.projectDir.absolutePath,
                 gradleVersion: gradle.gradleVersion,
                 compilations : compilations,
+                detekt       : detekt,
             ]))
             println "ktrs: wrote ${compilations.size()} compilations to ${f}"
         }
