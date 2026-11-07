@@ -648,6 +648,16 @@ pub fn resolver_from_analysis(
     Ok(Resolver::new(sessions))
 }
 
+/// [`resolver_from_analysis`] with library providers over each session's binary classpath
+/// (roots shared through one `RootCache`).
+pub fn resolver_with_binary_classpaths(analysis: &crate::driver::Analysis) -> Result<Resolver, String> {
+    let cache = ktrs_jvm::RootCache::new(ktrs_jvm::ClasspathOptions::default());
+    resolver_from_analysis(analysis, |st| {
+        let language = LanguageVersionSettings::from_project(&st.session.settings).unwrap_or_default();
+        crate::harness::library_providers(&cache, &st.session.binary_classpath, &language)
+    })
+}
+
 // ----------------------------------------------------------------------------- TypeEnv
 
 /// `session.typeContext`'s view of the symbol layer for one session.
