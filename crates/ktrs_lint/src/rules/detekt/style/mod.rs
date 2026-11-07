@@ -7,6 +7,8 @@ pub(crate) mod util_part1;
 pub(crate) mod util_part2;
 pub(crate) mod util_part3;
 
+mod cascading_call_wrapping;
+mod class_ordering;
 mod collapsible_if_statements;
 mod destructuring_declaration_with_too_many_entries;
 mod return_count;
@@ -60,6 +62,8 @@ mod use_let;
 /// Providers in detekt's RuleSetProvider order.
 pub fn providers() -> Vec<RuleProvider> {
     vec![
+        cascading_call_wrapping::provider(),
+        class_ordering::provider(),
         collapsible_if_statements::provider(),
         destructuring_declaration_with_too_many_entries::provider(),
         return_count::provider(),
