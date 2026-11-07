@@ -57,8 +57,15 @@ pub enum SyntheticKind {
     EnumMember,
     SamConstructor,
     JavaSyntheticProperty,
+    /// `FirDeclarationOrigin.SubstitutionOverride.DeclarationSite` (substitution override created
+    /// in a class' supertype scope).
     FakeOverride,
+    /// `FirDeclarationOrigin.SubstitutionOverride.CallSite` (substitution override created in
+    /// the scope of a type with arguments, e.g. `List<String>`).
+    SubstitutionOverrideCallSite,
     IntersectionOverride,
+    /// `Synthetic.InlineClassMember` (`equals`/`hashCode`/`toString` of value classes).
+    InlineClassMember,
     Delegated,
     Other,
 }
@@ -336,6 +343,11 @@ pub struct CallableData {
     /// The symbol this one overrides/was copied from (fake overrides, substitution overrides,
     /// SAM constructors, synthetic properties).
     pub original: Option<CallableSymbol>,
+    /// `dispatchReceiverType` of callable copies (substitution/intersection overrides, delegated
+    /// members). `None` means the default type of `dispatch_class`.
+    pub dispatch_receiver_type: Option<TypeId>,
+    /// `FirIntersectionCallableSymbol.intersections` of intersection overrides (empty otherwise).
+    pub intersections: Box<[CallableSymbol]>,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -380,6 +392,8 @@ impl CallableData {
             accessors: OnceLock::new(),
             constant: OnceLock::new(),
             original: None,
+            dispatch_receiver_type: None,
+            intersections: Box::new([]),
         }
     }
 }

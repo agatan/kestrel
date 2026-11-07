@@ -13,8 +13,8 @@ use smallvec::SmallVec;
 use ktrs_sema::hir::{DeclId, DeclKind, DeclRef, FileId, HirFile};
 use ktrs_sema::name::{CallableId, ClassId, FqName, Name};
 use ktrs_sema::symbols::{
-    CallableData, CallableKind, CallableSymbol, ClassData, ClassLikeKind, ClassMembers, ClassSymbol, Origin, SessionId, TypeParamData,
-    TypeParamOwner,
+    CallableData, CallableKind, CallableSymbol, ClassData, ClassLikeKind, ClassMembers, ClassSymbol, Origin, PropertyAccessors, SessionId,
+    TypeParamData, TypeParamOwner,
 };
 use ktrs_sema::types::TypeParamId;
 
@@ -220,8 +220,28 @@ impl SourceProvider {
         let mut data = CallableData::new(kind, id, self.origin(file.id, d));
         data.type_parameters = self.alloc_type_params(file, tps, syms);
         let tp_ids = data.type_parameters.clone();
+        let accessors = match &decl.kind {
+            DeclKind::Property(p) => Some(PropertyAccessors {
+                getter: p.getter.map(|g| self.register_accessor(file, g, id, "get", CallableKind::PropertyAccessor, syms)),
+                setter: p.setter.map(|s| self.register_accessor(file, s, id, "set", CallableKind::PropertyAccessor, syms)),
+                backing_field: p.backing_field.map(|f| self.register_accessor(file, f, id, "", CallableKind::Field, syms)),
+            }),
+            _ => None,
+        };
         let sym = CallableSymbol::alloc(data);
         Self::set_owner(&tp_ids, TypeParamOwner::Callable(sym));
+        if let Some(a) = accessors {
+            sym.data().accessors.set(a).expect("accessors of a fresh symbol");
+        }
+        syms.decl_symbols[d.idx()] = Some(DeclSymbol::Callable(sym));
+        sym
+    }
+
+    /// Getter/setter (`<get-x>`/`<set-x>`, like deserialized accessors) or backing field (named
+    /// as the property) of a property: raw FIR creates their symbols with the property.
+    fn register_accessor(&mut self, file: &HirFile, d: DeclId, property: CallableId, prefix: &str, kind: CallableKind, syms: &mut FileSymbols) -> CallableSymbol {
+        let name = if prefix.is_empty() { property.name } else { Name::new(&format!("<{prefix}-{}>", property.name.as_str())) };
+        let sym = CallableSymbol::alloc(CallableData::new(kind, CallableId { name, ..property }, self.origin(file.id, d)));
         syms.decl_symbols[d.idx()] = Some(DeclSymbol::Callable(sym));
         sym
     }
