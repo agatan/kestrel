@@ -134,6 +134,13 @@ fn lambda_shapes() {
         "fun f(): () -> Int = { 1 }",
         "fun f(x: Int) = x.let { if (it > 0) { listOf(1).map { it } } else null }",
         "fun f(m: Map<String, Int>) = m.mapValues { (_, v) -> v + 1 }",
+        "fun f(l: List<List<Int>>) = l.flatMap { p -> p.mapIndexed { o, s -> o + s } }",
+        "fun f(l: List<Int>?) = l?.let { listOf(it).map { 1 }.single() }",
+        "fun f(l: List<Int>) = buildList { l.forEach { c -> c.let { add(it) } } }",
+        "fun f(l: List<Int>) = l.takeIf { it.isNotEmpty() }?.let { it.sumOf { b -> b } }",
+        "fun f(l: List<Undefined>) = l.flatMap { p -> p.samples.mapIndexed { o, s -> o } }",
+        "fun f(l: Undefined) = l.flatMap { p -> p.samples.mapIndexed { o, s -> o } }",
+        "fun f(l: List<Int>) = l.flatMap { p -> undefinedCall { o -> o } }",
     ] {
         let p = resolve(src);
         let failures: Vec<_> = p.diagnostics.iter().map(|(d, _)| (d.factory, d.args.clone())).collect();

@@ -586,6 +586,13 @@ impl BodyResolver {
     /// bodies are resolved with unknown parameter types, like postponed arguments of an error
     /// candidate.
     pub fn analyze_remaining_lambda_arguments(&mut self, call: ExprId) {
+        // Analyzing a lambda may expose further lambdas (in calls of its body that are never
+        // completed): repeat until every lambda of the tree is analyzed.
+        while self.analyze_remaining_lambda_arguments_once(call) {}
+    }
+
+    fn analyze_remaining_lambda_arguments_once(&mut self, call: ExprId) -> bool {
+        let mut analyzed_any = false;
         let mut lambdas = Vec::new();
         let mut stack = vec![call];
         let mut visited = rustc_hash::FxHashSet::default();
@@ -594,7 +601,29 @@ impl BodyResolver {
                 continue;
             }
             match self.kind(e) {
-                ExprKind::AnonymousFunction(_) => lambdas.push(e),
+                ExprKind::AnonymousFunction(d) => {
+                    lambdas.push(e);
+                    // Calls in the body of an analyzed lambda may hold lambdas of their own.
+                    if self.analyzed_lambdas.contains(&(self.body_id, *d)) {
+                        if let DeclKind::AnonymousFunction(f) = &self.arena.decls[d.idx()].kind {
+                            if let Some(b) = f.body {
+                                stack.push(b.root);
+                            }
+                        }
+                    }
+                }
+                ExprKind::Block { statements } => {
+                    for s in statements {
+                        if let ktrs_sema::hir::Stmt::Decl(d) = s {
+                            if let DeclKind::Property(p) = &self.arena.decls[d.idx()].kind {
+                                if let Some(i) = p.initializer {
+                                    stack.push(i.root);
+                                }
+                            }
+                        }
+                    }
+                    super::model::for_each_child(self.kind(e), &mut |c| stack.push(c));
+                }
                 k => super::model::for_each_child(k, &mut |c| stack.push(c)),
             }
             if let Some(args) = self.raw_arguments_of(e) {
@@ -614,12 +643,14 @@ impl BodyResolver {
                     let _ = s.data().return_type.set(TypeId::error(ErrorKind::Other("Cannot infer lambda parameter type".into())));
                 }
             }
+            analyzed_any = true;
             let t = self.transform_anonymous_function_body(a.expr, d, None, None);
             if self.ty(a.expr).is_none() {
                 let fn_type = super::declarations::construct_function_type(ktrs_sema::standard::FunctionTypeKind::Function, None, &[], t);
                 self.set_ty(a.expr, fn_type);
             }
         }
+        analyzed_any
     }
 
     /// The anonymous functions among the arguments of a call (`enterCallArguments`).
