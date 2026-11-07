@@ -32,6 +32,32 @@ pub struct Factory {
     pub positioning: Strategy,
     /// Number of parameters.
     pub arity: u8,
+    /// For the `_WARNING` / `_ERROR` halves of a `KtDiagnosticFactoryForDeprecation`: the
+    /// feature that turns the warning into the error.
+    pub deprecation: Option<DeprecationFeature>,
+}
+
+/// `KtDiagnosticFactoryForDeprecation.deprecatingFeature`.
+#[derive(Debug, Clone, Copy)]
+pub struct DeprecationFeature {
+    pub name: &'static str,
+    pub since: Option<ktrs_sema::typesystem::LanguageVersion>,
+}
+
+/// `KtDiagnosticFactoryForDeprecation.chooseFactory`: `NAME_ERROR` when the deprecating
+/// feature is enabled, else `NAME_WARNING`.
+pub fn choose_deprecation_factory(base: &str, language: &crate::session::LanguageVersionSettings) -> &'static Factory {
+    let warning = factory(&format!("{base}_WARNING"));
+    let Some(feature) = warning.deprecation else { panic!("{base} is not a deprecation factory") };
+    let enabled = match language.explicit_features.get(feature.name) {
+        Some(on) => *on,
+        None => feature.since.is_some_and(|v| v <= language.language_version),
+    };
+    if enabled {
+        factory(&format!("{base}_ERROR"))
+    } else {
+        warning
+    }
 }
 
 /// The factory named `name`. Panics for unknown names: checkers only use names of the
@@ -137,7 +163,7 @@ mod tests {
         assert_eq!(useless_cast.positioning, Strategy::AsType);
         assert_eq!(factory("UNSAFE_CALL").positioning, Strategy::DotByQualified);
         // Deprecation factories expand to a warning and an error factory.
-        assert_eq!(factory("NESTED_CLASS_NOT_ALLOWED_IN_LOCAL").severity, FactorySeverity::Warning);
+        assert_eq!(factory("NESTED_CLASS_NOT_ALLOWED_IN_LOCAL_WARNING").severity, FactorySeverity::Warning);
         assert_eq!(factory("NESTED_CLASS_NOT_ALLOWED_IN_LOCAL_ERROR").severity, FactorySeverity::Error);
         // JVM factories are included.
         assert!(find("JVM_STATIC_NOT_IN_OBJECT_OR_COMPANION").is_some());

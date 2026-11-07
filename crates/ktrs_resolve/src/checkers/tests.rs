@@ -17,9 +17,9 @@ pub fn check(text: &str) -> Vec<String> {
     check_with(text, &DiagnosticSettings::default())
 }
 
-pub fn check_with(text: &str, settings: &DiagnosticSettings) -> Vec<String> {
+fn project(text: &str) -> MemoryProject {
     let classpath: Vec<_> = stdlib_jar().into_iter().collect();
-    let p: MemoryProject = build(
+    build(
         &[MemoryModule {
             name: "main".into(),
             files: vec![("test.kt".into(), text.into())],
@@ -28,21 +28,44 @@ pub fn check_with(text: &str, settings: &DiagnosticSettings) -> Vec<String> {
             language: LanguageVersionSettings::default(),
         }],
         &classpath,
-    );
-    let header: Vec<_> = p.run_header_phases().into_iter().map(|(d, _)| d).collect();
-    let input = FileInput { r: &p.resolver, session: SessionId(0), file_idx: 0, tree: &p.trees[0], bodies: &NoBodies, settings };
-    let mut all = check_file(&input, Checkers::jvm());
-    all.extend(header);
-    let mut out: Vec<(u32, String)> = finish_file(&input, all)
+    )
+}
+
+fn render(text: &str, tree: &ktrs_syntax::SyntaxTree, diagnostics: Vec<crate::diagnostics::Diagnostic>) -> Vec<String> {
+    let mut out: Vec<(u32, String)> = diagnostics
         .into_iter()
         .filter_map(|d| {
-            let (s, e) = d.range(&p.trees[0])?;
+            let (s, e) = d.range(tree)?;
             let args = if d.args.is_empty() { String::new() } else { format!("({})", d.args.join("; ")) };
             Some((s, format!("{}@{s}..{e} {:?}{args}", d.factory, &text[s as usize..e as usize])))
         })
         .collect();
     out.sort();
     out.into_iter().map(|(_, s)| s).collect()
+}
+
+/// Header phases only (no body resolution).
+pub fn check_with(text: &str, settings: &DiagnosticSettings) -> Vec<String> {
+    let p = project(text);
+    let header: Vec<_> = p.run_header_phases().into_iter().map(|(d, _)| d).collect();
+    let input = FileInput { r: &p.resolver, session: SessionId(0), file_idx: 0, tree: &p.trees[0], bodies: &NoBodies, settings };
+    let mut all = check_file(&input, Checkers::jvm());
+    all.extend(header);
+    render(text, &p.trees[0], finish_file(&input, all))
+}
+
+/// All phases through BODY_RESOLVE, then the checkers; only diagnostics named in `only` (all
+/// when empty).
+pub fn check_resolved(text: &str, only: &[&str]) -> Vec<String> {
+    let settings = DiagnosticSettings::default();
+    let p = project(text).resolve_all();
+    let r = p.phase.r;
+    let bodies = super::context::PhaseBodies { phase: p.phase, file: ktrs_sema::hir::FileId(0) };
+    let input = FileInput { r, session: SessionId(0), file_idx: 0, tree: &p.trees[0], bodies: &bodies, settings: &settings };
+    let mut all = check_file(&input, Checkers::jvm());
+    all.extend(p.diagnostics.into_iter().map(|(d, _)| d));
+    let all = finish_file(&input, all).into_iter().filter(|d| only.is_empty() || only.contains(&d.factory)).collect();
+    render(text, &p.trees[0], all)
 }
 
 fn names(v: &[String]) -> Vec<&str> {
@@ -108,4 +131,30 @@ fn suppression_and_warning_levels() {
     assert!(check_with("fun h(x: Int??) {}\n", &s).is_empty());
     let d = check("@file:Suppress(\"REDUNDANT_NULLABLE\")\nfun h(x: Int??) {}\n@Suppress(\"UNRESOLVED_REFERENCE\") fun u(x: Unknown) {}\n");
     assert_eq!(names(&d), vec!["ERROR_SUPPRESSION"], "{d:#?}");
+}
+
+#[test]
+fn nullability_and_casts() {
+    if stdlib_jar().is_none() {
+        return;
+    }
+    let only = &["USELESS_CAST", "UNNECESSARY_SAFE_CALL", "UNNECESSARY_NOT_NULL_ASSERTION", "USELESS_ELVIS", "USELESS_ELVIS_RIGHT_IS_NULL", "SENSELESS_COMPARISON", "CAST_NEVER_SUCCEEDS", "USELESS_IS_CHECK", "IMPOSSIBLE_IS_CHECK_ERROR", "UNCHECKED_CAST"];
+    let d = check_resolved(
+        "fun f(s: String, n: String?, a: Any) {\n    val x = s as String\n    s?.length\n    s!!\n    val y = s ?: \"\"\n    val z = n ?: null\n    if (s == null) {}\n    a as Int\n    s is String\n    a as List<String>\n}\n",
+        only,
+    );
+    assert_eq!(
+        d,
+        vec![
+            r#"USELESS_CAST@53..62 "as String""#,
+            r#"UNNECESSARY_SAFE_CALL@68..70 "?."(non-null; String)"#,
+            r#"UNNECESSARY_NOT_NULL_ASSERTION@82..84 "!!"(String)"#,
+            r#"USELESS_ELVIS@99..104 "?: \"\""(String)"#,
+            r#"USELESS_ELVIS_RIGHT_IS_NULL@119..126 "?: null""#,
+            r#"SENSELESS_COMPARISON@135..144 "s == null"(false)"#,
+            r#"USELESS_IS_CHECK@166..177 "s is String"(true)"#,
+            r#"UNCHECKED_CAST@184..199 "as List<String>"(Any; List<String>)"#,
+        ],
+        "{d:#?}"
+    );
 }

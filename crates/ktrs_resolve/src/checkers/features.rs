@@ -29,7 +29,15 @@ const V2_1: Option<LanguageVersion> = Some(LanguageVersion::KOTLIN_2_1);
 const V2_4: Option<LanguageVersion> = Some(LanguageVersion::KOTLIN_2_4);
 const V2_5: Option<LanguageVersion> = Some(LanguageVersion::KOTLIN_2_5);
 
+const V2_3: Option<LanguageVersion> = Some(LanguageVersion::KOTLIN_2_3);
+
 features! {
+    EnableDfaWarningsInK2 = V2_3,
+    AllowCheckForErasedTypesInContracts = V2_3,
+    TurnTypeCheckWarningsIntoErrors = V2_4,
+    ReportErrorsForComparisonOperators = None,
+    StrictEqualsForStructuralClasses = None,
+    StrictEquals = None,
     ProhibitInlineModifierOnPrimaryConstructorParameters = V2_1,
     LocalVariableTargetedAnnotationOnDestructuring = V2_4,
     ForbidInlineEnumEntries = V2_4,

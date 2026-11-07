@@ -62,6 +62,26 @@ impl BodyResults for NoBodies {
     }
 }
 
+/// The resolved bodies of a file in the BODY_RESOLVE store.
+pub struct PhaseBodies<'a> {
+    pub phase: &'a crate::body::BodyPhase,
+    pub file: FileId,
+}
+
+impl BodyResults for PhaseBodies<'_> {
+    fn resolved(&self, body: BodyId) -> Option<(&Body, ExprId)> {
+        self.phase.resolved(self.file, body).map(|b| (&b.arena, b.root))
+    }
+    fn local_symbol(&self, body: BodyId, decl: DeclId) -> Option<Sym> {
+        let b = self.phase.resolved(self.file, body)?;
+        b.decl_symbols.get(decl.idx()).copied().flatten().map(|s| match s {
+            crate::body::LocalSymbol::Callable(c) => Sym::Callable(c),
+            crate::body::LocalSymbol::Class(c) => Sym::Class(c),
+            crate::body::LocalSymbol::TypeParameter(t) => Sym::TypeParameter(t),
+        })
+    }
+}
+
 /// The arena a node lives in: the file arena (non-local declarations, header type refs and
 /// annotations) or a resolved body arena.
 #[derive(Clone, Copy)]
@@ -181,6 +201,9 @@ pub struct CheckerContext<'a> {
     /// `callsOrAssignments`: enclosing qualified accesses, calls, annotation calls, delegated
     /// constructor calls and assignments (outermost first).
     pub calls_or_assignments: Vec<ExprId>,
+    /// `containingElements` restricted to the expressions enclosing the current one in its
+    /// arena (outermost first; the current expression is last while it is checked).
+    pub containing_exprs: Vec<ExprId>,
     /// `isContractBody`.
     pub is_contract_body: bool,
     /// Enclosing inline function (`inlineFunctionBodyContext` is non-null), if any.
@@ -241,6 +264,13 @@ impl<'s> Reporter<'s> {
     pub fn report(&mut self, source: Source, name: &'static str, args: Vec<String>) {
         let f = factory(name);
         self.report_positioned(source, name, args, f.positioning);
+    }
+
+    /// `reportOn(source, FACTORY.chooseFactory(context), args...)` for a
+    /// `KtDiagnosticFactoryForDeprecation` named `base`.
+    pub fn report_deprecation(&mut self, source: Source, base: &str, args: Vec<String>, language: &LanguageVersionSettings) {
+        let f = super::factory::choose_deprecation_factory(base, language);
+        self.report_positioned(source, f.name, args, f.positioning);
     }
 
     /// `reportOn(source, FACTORY, args..., positioningStrategy)`.

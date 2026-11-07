@@ -29,9 +29,10 @@ pub fn class_symbol(ctx: &CheckerContext<'_>, t: TypeId) -> Option<ClassSymbol> 
     }
 }
 
-/// `AbstractTypeChecker.isSubtypeOf(session.typeContext, sub, sup)`.
+/// `AbstractTypeChecker.isSubtypeOf(session.typeContext, sub, sup)` (stub types equal to
+/// anything, the default).
 pub fn is_subtype_of(ctx: &CheckerContext<'_>, sub: TypeId, sup: TypeId) -> bool {
-    ctx.with_types(|c: TypeContext<'_>| AbstractTypeChecker::is_subtype_of_ctx(c, sub, sup, false))
+    ctx.with_types(|c: TypeContext<'_>| AbstractTypeChecker::is_subtype_of_ctx(c, sub, sup, true))
 }
 
 /// `ConeKotlinType.canHaveSubtypesAccordingToK1(session)`.
@@ -72,4 +73,36 @@ pub fn can_have_subtypes_according_to_k1(ctx: &CheckerContext<'_>, t: TypeId) ->
 fn has_supertypes_below_parameter_bounds(ctx: &CheckerContext<'_>, t: TypeId, param: ktrs_sema::types::TypeParamId) -> bool {
     let bounds = ctx.with_types(|c| c.get_upper_bounds(param));
     bounds.iter().any(|b| t != *b && is_subtype_of(ctx, t, *b))
+}
+
+/// `FirExpression.toResolvedCallableSymbol()`: the callable a resolved access or call refers to
+/// (smart casts unwrapped).
+pub fn resolved_callable(e: &super::context::ExprNode<'_>) -> Option<ktrs_sema::symbols::CallableSymbol> {
+    use ktrs_sema::hir::{ExprKind, Reference, ResolvedSymbol};
+    let callee = match &e.expr.kind {
+        ExprKind::QualifiedAccess { callee, .. }
+        | ExprKind::Call { callee, .. }
+        | ExprKind::ComponentCall { callee, .. }
+        | ExprKind::CallableReference { callee, .. }
+        | ExprKind::DelegatedConstructorCall { callee, .. } => callee,
+        ExprKind::SmartCast { original, .. } => return resolved_callable(&e.at(*original)),
+        _ => return None,
+    };
+    match callee {
+        Reference::ResolvedNamed { symbol: ResolvedSymbol::Callable(c), .. } | Reference::ResolvedError { symbol: ResolvedSymbol::Callable(c), .. } => Some(*c),
+        _ => None,
+    }
+}
+
+/// `unwrapSmartcastExpression()`.
+pub fn unwrap_smartcast<'a>(e: super::context::ExprNode<'a>) -> super::context::ExprNode<'a> {
+    match &e.expr.kind {
+        ktrs_sema::hir::ExprKind::SmartCast { original, .. } => unwrap_smartcast(e.at(*original)),
+        _ => e,
+    }
+}
+
+/// `FirExpression.isNullLiteral`.
+pub fn is_null_literal(e: &super::context::ExprNode<'_>) -> bool {
+    matches!(e.expr.kind, ktrs_sema::hir::ExprKind::Literal { kind: ktrs_sema::hir::LiteralKind::Null, .. })
 }

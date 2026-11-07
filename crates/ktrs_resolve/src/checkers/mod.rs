@@ -43,6 +43,7 @@ pub mod registry;
 pub mod renderers;
 pub mod suppression;
 pub mod targets;
+pub mod type_compat;
 pub mod types;
 
 use ktrs_sema::symbols::SessionId;
@@ -84,6 +85,7 @@ pub fn check_file(input: &FileInput<'_>, checkers: &Checkers) -> Vec<Diagnostic>
         settings: input.settings,
         containing_declarations: Vec::new(),
         calls_or_assignments: Vec::new(),
+        containing_exprs: Vec::new(),
         is_contract_body: false,
         inline_function: None,
     };

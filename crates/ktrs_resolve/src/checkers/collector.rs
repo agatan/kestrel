@@ -289,7 +289,7 @@ impl<'c, 'a> Collector<'c, 'a> {
             Arena::File(_) => {
                 let bodies = self.ctx.bodies;
                 if let Some((resolved, root)) = bodies.resolved(code.body) {
-                    self.visit_expr(Arena::Body(code.body, resolved), root);
+                    self.visit_root(Arena::Body(code.body, resolved), root);
                 }
             }
             Arena::Body(..) => self.visit_expr(arena, code.root),
@@ -401,6 +401,20 @@ impl<'c, 'a> Collector<'c, 'a> {
     }
 
     pub fn visit_expr(&mut self, arena: Arena<'a>, id: ExprId) {
+        self.ctx.containing_exprs.push(id);
+        self.visit_expr_inner(arena, id);
+        self.ctx.containing_exprs.pop();
+    }
+
+    /// Visits the root of another arena (a body or annotation arguments): the enclosing
+    /// expressions of the current arena are not its containing elements.
+    fn visit_root(&mut self, arena: Arena<'a>, id: ExprId) {
+        let saved = std::mem::take(&mut self.ctx.containing_exprs);
+        self.visit_expr(arena, id);
+        self.ctx.containing_exprs = saved;
+    }
+
+    fn visit_expr_inner(&mut self, arena: Arena<'a>, id: ExprId) {
         let node = ExprNode::new(arena, id);
         let expr = node.expr;
         let is_call_or_assignment = matches!(
@@ -424,7 +438,11 @@ impl<'c, 'a> Collector<'c, 'a> {
             };
             if let Some(args_arena) = args_arena {
                 for a in annotation_arguments(args_arena, expr) {
-                    self.visit_expr(args_arena, a);
+                    if args_arena.body_id() == arena.body_id() {
+                        self.visit_expr(args_arena, a);
+                    } else {
+                        self.visit_root(args_arena, a);
+                    }
                 }
             }
             self.ctx.calls_or_assignments.pop();
