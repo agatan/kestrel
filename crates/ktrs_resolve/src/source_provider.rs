@@ -10,7 +10,7 @@ use std::sync::Arc;
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
 
-use ktrs_sema::hir::{DeclId, DeclKind, FileId, HirFile};
+use ktrs_sema::hir::{DeclId, DeclKind, DeclRef, FileId, HirFile};
 use ktrs_sema::name::{CallableId, ClassId, FqName, Name};
 use ktrs_sema::symbols::{
     CallableData, CallableKind, CallableSymbol, ClassData, ClassLikeKind, ClassMembers, ClassSymbol, Origin, SessionId, TypeParamData,
@@ -111,6 +111,7 @@ impl SourceProvider {
                     is_reified,
                     owner: Default::default(),
                     bounds: Default::default(),
+                    annotations: Default::default(),
                 });
                 syms.decl_symbols[tp.idx()] = Some(DeclSymbol::TypeParameter(id));
                 id
@@ -130,9 +131,22 @@ impl SourceProvider {
         let sym = match &decl.kind {
             DeclKind::Class(c) => {
                 let mut data = ClassData::new(c.class_id, origin, ClassLikeKind::Class(c.class_kind));
-                data.type_parameters = self.alloc_type_params(file, &c.type_parameters, syms);
+                // FIR: own type parameters followed by `FirOuterClassTypeParameterRef`s of the
+                // outer classes (inner classes). Outer classes are registered first.
+                let mut tps = self.alloc_type_params(file, &c.type_parameters, syms).into_vec();
+                for r in &c.outer_type_parameters {
+                    match *r {
+                        DeclRef::File(tp) => match syms.get(tp) {
+                            Some(DeclSymbol::TypeParameter(id)) => tps.push(id),
+                            other => unreachable!("outer type parameter {tp:?} resolved to {other:?}"),
+                        },
+                        DeclRef::Local(_) => unreachable!("non-local class with local outer type parameter"),
+                    }
+                }
+                data.type_parameters = tps.into_boxed_slice();
                 data.companion = c.companion.map(|cd| file.decl(cd).name);
-                let tps = data.type_parameters.clone();
+                let own = c.type_parameters.len();
+                let tps = data.type_parameters[..own].to_vec();
                 let sym = ClassSymbol::alloc(data);
                 Self::set_owner(&tps, TypeParamOwner::Class(sym));
                 syms.decl_symbols[d.idx()] = Some(DeclSymbol::Class(sym));

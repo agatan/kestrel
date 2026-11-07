@@ -96,6 +96,7 @@ impl<'a> TypeDeserializer<'a> {
                 is_reified: p.reified(),
                 owner: Default::default(),
                 bounds: Default::default(),
+                annotations: Default::default(),
             });
             extras::set_type_parameter_annotations(
                 id,

@@ -74,7 +74,7 @@ fn id(s: &str) -> ClassId {
 }
 
 fn tp(name: &str, variance: Variance) -> TypeParamId {
-    TypeParamId::alloc(TypeParamData { name: Name::new(name), variance, is_reified: false, owner: OnceLock::new(), bounds: OnceLock::new() })
+    TypeParamId::alloc(TypeParamData { name: Name::new(name), variance, is_reified: false, owner: OnceLock::new(), bounds: OnceLock::new(), annotations: OnceLock::new() })
 }
 
 fn set_bounds(p: TypeParamId, bounds: &[TypeId]) {

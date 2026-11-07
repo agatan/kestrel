@@ -117,6 +117,11 @@ pub mod status_flags {
     pub const HAS_DEFAULT_GETTER_ONLY: u32 = 1 << 21;
     pub const DELEGATED: u32 = 1 << 22;
     pub const HAS_ENUM_ENTRIES: u32 = 1 << 23;
+    /// `ReturnValueStatus.MUST_USE`.
+    pub const RETURN_VALUE_MUST_USE: u32 = 1 << 24;
+    /// `ReturnValueStatus.EXPLICITLY_IGNORABLE`.
+    pub const RETURN_VALUE_IGNORABLE: u32 = 1 << 25;
+    pub const RICH_ERROR: u32 = 1 << 26;
 }
 
 impl Status {
@@ -169,6 +174,8 @@ pub struct TypeParamData {
     pub owner: OnceLock<TypeParamOwner>,
     /// Upper bounds after the TYPES phase (`kotlin.Any?` when none is declared).
     pub bounds: OnceLock<Box<[TypeId]>>,
+    /// Annotations (e.g. `@OnlyInputTypes`, which affects inference).
+    pub annotations: OnceLock<Box<[AnnotationValue]>>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -273,6 +280,8 @@ pub struct CallableSymbol(pub u32);
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum CallableKind {
     Function,
+    /// Property getter/setter (`FirPropertyAccessor`), named `<get-x>`/`<set-x>`.
+    PropertyAccessor,
     Constructor,
     Property,
     /// Java field (`FirJavaField`) or backing field.

@@ -31,6 +31,8 @@ pub fn union(a: &Attrs, b: &Attrs) -> Attrs {
         // ContextFunctionTypeParams: union = other.
         context_function_type_params: if a.context_function_type_params > 0 { b.context_function_type_params } else { 0 },
         annotations: SmallVec::new(),
+        // ParameterNameTypeAttribute: union = null.
+        parameter_name: None,
     }
 }
 
@@ -49,6 +51,8 @@ pub fn intersect(a: &Attrs, b: &Attrs) -> Attrs {
             b.context_function_type_params
         },
         annotations: SmallVec::new(),
+        // ParameterNameTypeAttribute: intersect = null.
+        parameter_name: None,
     }
 }
 
@@ -72,6 +76,8 @@ pub fn add(a: &Attrs, b: &Attrs) -> Attrs {
             b.context_function_type_params
         },
         annotations,
+        // ParameterNameTypeAttribute: add = this.
+        parameter_name: a.parameter_name.or(b.parameter_name),
     }
 }
 
@@ -116,6 +122,7 @@ pub fn split_custom(a: &Attrs) -> (Attrs, Attrs) {
         abbreviation: None,
         context_function_type_params: a.context_function_type_params,
         annotations: a.annotations.clone(),
+        parameter_name: a.parameter_name,
     };
     (custom, rest)
 }

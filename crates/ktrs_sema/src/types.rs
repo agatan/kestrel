@@ -81,6 +81,8 @@ pub struct Attrs {
     pub context_function_type_params: u8,
     /// Type-use annotations (by class id), e.g. `@Composable`, kept for checkers.
     pub annotations: SmallVec<[ClassId; 1]>,
+    /// `@ParameterName("x")` on function type parameters.
+    pub parameter_name: Option<crate::name::Name>,
 }
 
 pub mod attr_flags {
@@ -97,7 +99,7 @@ pub mod attr_flags {
 
 impl Attrs {
     pub fn is_empty(&self) -> bool {
-        self.flags == 0 && self.abbreviation.is_none() && self.context_function_type_params == 0 && self.annotations.is_empty()
+        self.flags == 0 && self.abbreviation.is_none() && self.context_function_type_params == 0 && self.annotations.is_empty() && self.parameter_name.is_none()
     }
 }
 
@@ -162,12 +164,30 @@ impl CapturedConstructorId {
     }
 }
 
+/// Which `ConeTypeVariable` subclass a type variable is (fir/semantics.api
+/// .../resolve/inference/ConeTypeVariables.kt).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum TypeVarKind {
+    /// Plain `ConeTypeVariable` (e.g. synthetic calls, PCLA).
+    Plain,
+    /// `ConeTypeParameterBasedTypeVariable`: `original_type_parameter` is the type parameter.
+    TypeParameterBased,
+    /// `ConeTypeVariableForPostponedAtom` (lambda / callable reference return and callable
+    /// reference parameter types created by `PostponedArgumentInputTypesResolver`).
+    PostponedAtom,
+    /// `ConeTypeVariableForLambdaParameterType`.
+    LambdaParameterType,
+    /// `ConeTypeVariableForLambdaReturnType` (its anonymous function is tracked by the atom).
+    LambdaReturnType,
+}
+
 /// `ConeTypeVariableTypeConstructor` data.
 pub struct TypeVarData {
     pub debug_name: crate::name::Name,
     pub original_type_parameter: Option<TypeParamId>,
     /// `isContainedInInvariantOrContravariantPositions` (mutable upstream).
     pub contained_in_invariant_or_contravariant_positions: std::sync::atomic::AtomicBool,
+    pub kind: TypeVarKind,
 }
 
 static TYPE_VARS: LazyLock<crate::intern::Arena<TypeVarData>> = LazyLock::new(crate::intern::Arena::new);
