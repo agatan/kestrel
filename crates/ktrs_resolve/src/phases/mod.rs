@@ -5,6 +5,7 @@ pub mod imports;
 pub mod sealed;
 pub mod supertypes;
 pub mod types;
+pub mod annotations;
 
 use std::time::{Duration, Instant};
 
@@ -43,6 +44,7 @@ pub fn run_header_phases(r: &Resolver) -> HeaderTimings {
     r.sessions.par_iter().for_each(|s| sealed::resolve_session(r, s.id));
     let t3 = Instant::now();
     files.par_iter().for_each(|(s, i)| types::resolve_file(r, *s, *i));
+    files.par_iter().for_each(|(s, i)| annotations::resolve_file(r, *s, *i));
     let t4 = Instant::now();
     files.par_iter().for_each(|(s, i)| r.sink.report_all(imports::check_imports(r, *s, *i)));
     let t5 = Instant::now();
@@ -68,6 +70,9 @@ pub fn run_header_phases_sequential(r: &Resolver) {
     }
     for (s, i) in &files {
         types::resolve_file(r, *s, *i);
+    }
+    for (s, i) in &files {
+        annotations::resolve_file(r, *s, *i);
     }
     for (s, i) in &files {
         r.sink.report_all(imports::check_imports(r, *s, *i));

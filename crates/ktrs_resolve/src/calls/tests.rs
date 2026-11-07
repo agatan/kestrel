@@ -345,6 +345,10 @@ impl<'e> TestHost<'e> {
 }
 
 fn diag_name(d: &super::diagnostics::ConeCallDiagnostic) -> String {
+    if let super::diagnostics::ConeCallDiagnostic::InapplicableCandidate { candidate, .. } = d {
+        let names: Vec<String> = candidate.diagnostics().iter().map(|x| format!("{x:?}").split([' ', '{', '(']).next().unwrap_or("").to_string()).collect();
+        return format!("InapplicableCandidate({})", names.join(","));
+    }
     format!("{d:?}").split([' ', '{', '(']).next().unwrap_or("").to_string()
 }
 
@@ -489,6 +493,14 @@ object Registry { fun lookup(key: String): Int = 0 }
 fun takesRunnable(r: java.lang.Runnable): Int = 0
 fun named(a: Int, b: String = "", vararg rest: Long): Int = a
 fun bar(x: Int) = 1
+@Deprecated("gone", level = DeprecationLevel.HIDDEN) fun hidden(x: Int): String = ""
+fun hidden(x: Any): Int = 0
+const val BASE = 40
+object Consts { const val TWO = 2; const val NAME = "n" + BASE }
+const val ANSWER = BASE + Consts.TWO
+const val NEG = -ANSWER * 2L
+annotation class Tagged(val name: String, vararg val ids: Int, val k: kotlin.reflect.KClass<*> = Any::class)
+@Tagged("x${ANSWER}", 1, 2, k = String::class) class TaggedClass
 "#;
 
 fn with_env(f: impl FnOnce(&Env)) {
@@ -647,7 +659,7 @@ fn argument_type_mismatch_is_inapplicable() {
     with_env(|env| {
         let mut h = TestHost::new(env);
         h.resolve(&call("bar", vec![E::Str]), ResolutionMode::ContextIndependent);
-        assert_eq!(h.errors, vec!["InapplicableCandidate".to_string()]);
+        assert_eq!(h.errors, vec!["InapplicableCandidate(ArgumentTypeMismatch)".to_string()]);
     });
 }
 
@@ -776,13 +788,45 @@ fn integer_literal_operators() {
 
 #[test]
 fn dsl_scope_violation() {
-    // Source class annotations are not published by the header phases yet (no
-    // ANNOTATION_ARGUMENTS phase), so `table { tr { tr { } } }` cannot be checked here; this
-    // checks that implicit receivers of DSL lambdas resolve without false positives.
     with_env(|env| {
         let mut h = TestHost::new(env);
         h.resolve(&tcall(None, "table", vec![lambda(vec![], vec![tcall(None, "tr", vec![lambda(vec![], vec![call("td", vec![])])])])]), ResolutionMode::ContextIndependent);
         assert!(h.errors.is_empty(), "{:?}", h.errors);
+        // `tr` of the outer `Table` receiver inside `Tr.()` violates the source `@Html` DSL marker.
+        let mut h = TestHost::new(env);
+        h.resolve(&tcall(None, "table", vec![lambda(vec![], vec![tcall(None, "tr", vec![lambda(vec![], vec![tcall(None, "tr", vec![lambda(vec![], vec![])])])])])]), ResolutionMode::ContextIndependent);
+        assert!(h.errors.iter().any(|e| e == "InapplicableCandidate(DslScopeViolation)"), "{:?}", h.errors);
+    });
+}
+
+#[test]
+fn source_deprecated_hidden() {
+    check(call("hidden", vec![E::Int(1)]), "kotlin.Int", "test.hidden(kotlin.Any)");
+}
+
+#[test]
+fn source_constants_and_annotation_arguments() {
+    use ktrs_sema::symbols::ConstValue as C;
+    with_env(|env| {
+        let r = env.resolver;
+        let top = |name: &str| {
+            let mut out = crate::providers::Callables::new();
+            r.top_level_callables(SessionId(0), FqName::parse("test"), Name::identifier(name), &mut out);
+            out[0]
+        };
+        let value = |name: &str| crate::phases::annotations::const_value(r, top(name));
+        assert_eq!(value("BASE"), Some(C::Int(40)));
+        assert_eq!(value("ANSWER"), Some(C::Int(42)));
+        assert_eq!(value("NEG"), Some(C::Long(-84)));
+        let class = r.class_like(SessionId(0), ktrs_sema::name::ClassId::top_level(FqName::parse("test"), Name::identifier("TaggedClass"))).expect("TaggedClass");
+        let annotations = class.data().annotations.get().expect("published");
+        assert_eq!(annotations.len(), 1);
+        let a = &annotations[0];
+        assert_eq!(a.class_id.short_name().as_str(), "Tagged");
+        let arg = |n: &str| a.arguments.iter().find(|(k, _)| k.as_str() == n).map(|(_, v)| v.clone());
+        assert_eq!(arg("name"), Some(C::String("x42".into())));
+        assert_eq!(arg("ids"), Some(C::Array(vec![C::Int(1), C::Int(2)])));
+        assert!(matches!(arg("k"), Some(C::Class(_))));
     });
 }
 

@@ -33,6 +33,8 @@ struct Walker<'a> {
     /// `staticScopes`: `scopes` without type parameter scopes of outer declarations.
     static_scopes: Vec<Scope>,
     class_stack: Vec<ClassSymbol>,
+    /// Resolved annotation classes of the file's annotation calls (for ANNOTATION_ARGUMENTS).
+    annotation_classes: rustc_hash::FxHashMap<ExprId, ktrs_sema::name::ClassId>,
 }
 
 /// Runs the TYPES phase for one file.
@@ -49,6 +51,7 @@ pub fn resolve_file(r: &Resolver, session: SessionId, file_idx: u32) {
         scopes: file_scopes.clone(),
         static_scopes: file_scopes,
         class_stack: Vec::new(),
+        annotation_classes: rustc_hash::FxHashMap::default(),
     };
     for &a in &file.file_annotations {
         w.annotation(a);
@@ -58,6 +61,7 @@ pub fn resolve_file(r: &Resolver, session: SessionId, file_idx: u32) {
     }
     let diagnostics = std::mem::take(&mut w.tr.diagnostics);
     r.sink.report_all(diagnostics);
+    let _ = s.annotation_classes[file_idx as usize].set(std::mem::take(&mut w.annotation_classes));
 }
 
 impl Walker<'_> {
@@ -79,7 +83,9 @@ impl Walker<'_> {
     fn annotation(&mut self, a: ExprId) {
         let scopes = std::mem::take(&mut self.scopes);
         let cfg = TypeResolutionConfiguration { scopes: &scopes, containing_classes: &self.class_stack };
-        let _ = self.tr.resolve_annotation_type(cfg, a);
+        if let Some(c) = self.tr.resolve_annotation_type(cfg, a) {
+            self.annotation_classes.insert(a, c);
+        }
         self.scopes = scopes;
     }
 

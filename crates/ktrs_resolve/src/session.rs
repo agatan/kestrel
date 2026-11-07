@@ -142,6 +142,8 @@ pub struct ResolveSession {
     pub(crate) imports: Vec<OnceLock<Arc<FileImports>>>,
     pub(crate) file_scopes: Vec<OnceLock<Arc<FileScopes>>>,
     pub(crate) default_scopes: OnceLock<Arc<crate::scopes::DefaultImportingScopes>>,
+    /// Per file: classes of the annotation calls of non-local declarations (TYPES phase).
+    pub(crate) annotation_classes: Vec<OnceLock<FxHashMap<ktrs_sema::hir::ExprId, ClassId>>>,
 }
 
 impl ResolveSession {
@@ -196,6 +198,7 @@ impl ResolveSession {
             imports: (0..n).map(|_| OnceLock::new()).collect(),
             file_scopes: (0..n).map(|_| OnceLock::new()).collect(),
             default_scopes: OnceLock::new(),
+            annotation_classes: (0..n).map(|_| OnceLock::new()).collect(),
         }
     }
 
