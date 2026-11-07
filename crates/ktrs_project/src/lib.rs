@@ -36,7 +36,21 @@ pub struct DetektTask {
     pub auto_correct: Option<bool>,
     pub base_path: Option<PathBuf>,
     #[serde(default)]
-    pub classpath: Vec<PathBuf>,
+    pub classpath: Resolved<Vec<PathBuf>>,
+}
+
+/// A value Gradle may have failed to resolve (recorded as `{"error": "..."}`).
+#[derive(Debug, Deserialize, Clone)]
+#[serde(untagged)]
+pub enum Resolved<T> {
+    Ok(T),
+    Failed { error: String },
+}
+
+impl<T: Default> Default for Resolved<T> {
+    fn default() -> Self {
+        Resolved::Ok(T::default())
+    }
 }
 
 /// A compilation as exported: either complete, or the error Gradle raised while computing its

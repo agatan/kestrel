@@ -66,6 +66,17 @@ def isDetektTask = { task ->
     false
 }
 
+// Resolves a file collection, returning `[error: message]` instead of failing the export.
+def resolveOrError = { Closure<List> body ->
+    try {
+        return body()
+    } catch (Throwable e) {
+        def cause = e
+        while (cause.cause != null && cause.cause != cause) cause = cause.cause
+        return [error: "${e.message}: ${cause.message}".toString()]
+    }
+}
+
 def collectDetekt = { task ->
     def prop = { name -> task.hasProperty(name) ? task.property(name) : null }
     def bool = { name ->
@@ -85,7 +96,7 @@ def collectDetekt = { task ->
         autoCorrect          : bool('autoCorrect'),
         parallel             : bool('parallel'),
         basePath             : basePath == null ? null : (basePath.respondsTo('getOrNull') ? basePath.getOrNull()?.toString() : basePath.toString()),
-        classpath            : prop('classpath')?.files?.collect { it.absolutePath } ?: [],
+        classpath            : resolveOrError { prop('classpath')?.files?.collect { it.absolutePath } ?: [] },
     ]
 }
 
@@ -102,7 +113,7 @@ allprojects { p ->
                 // recorded with its error so that ktrs reports it, instead of aborting the export.
                 try {
                     compilations << collectTask(t)
-                } catch (Exception e) {
+                } catch (Throwable e) {
                     def cause = e
                     while (cause.cause != null && cause.cause != cause) cause = cause.cause
                     compilations << [project: t.project.path, projectDir: t.project.projectDir.absolutePath, task: t.name,
