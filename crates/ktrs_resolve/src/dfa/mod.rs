@@ -27,3 +27,6 @@ pub mod logic_system;
 pub mod pmap;
 pub mod statements;
 pub mod variables;
+
+#[cfg(test)]
+mod tests;

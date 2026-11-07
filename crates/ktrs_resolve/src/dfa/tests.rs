@@ -1,0 +1,1030 @@
+//! Data flow tests driven by hand: each test parses a snippet (for the declarations the graph
+//! builder and the assignment analyzer read from HIR) and then makes the `DataFlowAnalyzer` calls
+//! body resolution makes for it, in `FirExpressionsResolveTransformer` order, with expression
+//! identities, types and callees supplied by a test host.
+
+use std::sync::{Arc, OnceLock};
+
+use rustc_hash::FxHashMap;
+
+use ktrs_sema::hir::{self, BodyId, ClassKind, DeclId, DeclKind, EqualityOperator, ExprKind, FileId, HirFile, Modality, TypeOperator, Visibility};
+use ktrs_sema::name::{CallableId, ClassId, FqName, Name};
+use ktrs_sema::symbols::{CallableData, CallableKind, CallableSymbol, ClassLikeKind, Origin, SessionId, Status};
+use ktrs_sema::typesystem::supertypes_cache::CorrespondingSupertypesCache;
+use ktrs_sema::typesystem::type_utils::standard_types;
+use ktrs_sema::typesystem::{ClassInfo, LanguageFeature, LanguageVersion, TypeContext, TypeEnv};
+use ktrs_sema::types::TypeId;
+
+use super::analyzer::{DataFlowAnalyzer, SmartCastStatement};
+use super::cfg::builder::LambdaLastStatement;
+use super::cfg::render::{render_graphs, root_graphs, CfgRenderHost, RenderOptions};
+use super::cfg::{BranchRef, JumpTarget, LoopRef};
+use super::contracts::{BooleanExpression, ConstantReference, EffectDeclaration, EventOccurrencesRange, ResolvedContract};
+use super::host::*;
+use super::variables::SmartcastStability;
+
+// ------------------------------------------------------------------------------ environment
+
+struct Env {
+    classes: FxHashMap<ClassId, (ClassInfo, &'static [TypeId])>,
+    cache: CorrespondingSupertypesCache,
+}
+
+impl TypeEnv for Env {
+    fn class_info(&self, class: ClassId) -> Option<ClassInfo> {
+        self.classes.get(&class).map(|e| e.0)
+    }
+    fn class_type_parameters(&self, _class: ClassId) -> &'static [ktrs_sema::types::TypeParamId] {
+        &[]
+    }
+    fn class_supertypes(&self, class: ClassId) -> Option<&'static [TypeId]> {
+        self.classes.get(&class).map(|e| e.1)
+    }
+    fn expand_type_alias(&self, _ty: TypeId) -> Option<TypeId> {
+        None
+    }
+    fn type_parameter_bounds(&self, param: ktrs_sema::types::TypeParamId) -> &'static [TypeId] {
+        param.data().bounds.get().map(|b| &b[..]).unwrap_or_else(|| std::slice::from_ref(&standard_types().nullable_any))
+    }
+    fn supports_feature(&self, feature: LanguageFeature) -> bool {
+        feature.is_enabled_by_default(LanguageVersion::KOTLIN_2_3)
+    }
+    fn corresponding_supertypes_cache(&self) -> &CorrespondingSupertypesCache {
+        &self.cache
+    }
+}
+
+fn env() -> Env {
+    let st = standard_types();
+    let any: &'static [TypeId] = Box::leak(Box::new([st.any]));
+    let cs = ClassId::from_string("kotlin/CharSequence");
+    let cs_t = TypeId::class(cs, smallvec::SmallVec::new(), false);
+    let string_supers: &'static [TypeId] = Box::leak(Box::new([st.any, cs_t]));
+    let info = |kind: ClassKind, modality: Modality| ClassInfo {
+        like: ClassLikeKind::Class(kind),
+        status: Status { visibility: Visibility::Public, modality, flags: 0 },
+    };
+    let mut classes = FxHashMap::default();
+    classes.insert(ClassId::from_string("kotlin/Any"), (info(ClassKind::Class, Modality::Open), &[][..]));
+    for c in ["kotlin/Int", "kotlin/Boolean", "kotlin/Unit", "kotlin/Nothing"] {
+        classes.insert(ClassId::from_string(c), (info(ClassKind::Class, Modality::Final), any));
+    }
+    classes.insert(ClassId::from_string("kotlin/String"), (info(ClassKind::Class, Modality::Final), string_supers));
+    classes.insert(cs, (info(ClassKind::Interface, Modality::Abstract), any));
+    Env { classes, cache: CorrespondingSupertypesCache::default() }
+}
+
+fn nullable(t: TypeId) -> TypeId {
+    t.with_marked_nullable(true)
+}
+
+// ------------------------------------------------------------------------------ host
+
+struct ExprData {
+    shape: ExprShape,
+    ty: Option<TypeId>,
+    label: String,
+}
+
+#[derive(Default)]
+struct CallInfo {
+    contract: Option<Arc<ResolvedContract>>,
+    arguments: Vec<Option<ExprRef>>,
+}
+
+struct Host {
+    file: HirFile,
+    env: &'static Env,
+    exprs: Vec<ExprData>,
+    vars: FxHashMap<CallableSymbol, VariableDeclInfo>,
+    local_syms: FxHashMap<DeclKey, CallableSymbol>,
+    calls: FxHashMap<ExprRef, CallInfo>,
+    invocation: FxHashMap<DeclKey, Option<EventOccurrencesRange>>,
+    lambda_parent: FxHashMap<DeclKey, ExprRef>,
+    last_statement: FxHashMap<DeclKey, LambdaLastStatement>,
+}
+
+static ENV: OnceLock<Env> = OnceLock::new();
+
+impl DfaHost for Host {
+    fn type_context(&self) -> TypeContext<'_> {
+        TypeContext::new(self.env)
+    }
+    fn features(&self) -> DfaFeatures {
+        DfaFeatures {
+            unstable_smartcast_on_delegated_properties: true,
+            allow_smart_casts_on_value_class_underlying_properties: true,
+            prohibit_not_null_smart_casts_based_on_flexible_components_in_equalities: true,
+            prohibit_illegal_not_null_smart_casts_in_equalities: true,
+            strict_equals: false,
+            dfa_boolean_variables: true,
+            infer_more_implications_from_boolean_expressions: true,
+        }
+    }
+    fn hir_file(&self) -> &HirFile {
+        &self.file
+    }
+    fn shape(&self, e: ExprRef) -> ExprShape {
+        self.exprs[e.0 as usize].shape
+    }
+    fn resolved_type(&self, e: ExprRef) -> Option<TypeId> {
+        self.exprs[e.0 as usize].ty
+    }
+    fn variable_decl_info(&self, symbol: DfaSymbol) -> VariableDeclInfo {
+        match symbol {
+            DfaSymbol::Callable(c) => self.vars.get(&c).copied().unwrap_or(VariableDeclInfo::NotAVariable),
+            _ => VariableDeclInfo::NotAVariable,
+        }
+    }
+    fn is_in_current_or_friend_module(&self, _symbol: DfaSymbol) -> bool {
+        true
+    }
+    fn is_value_class_underlying_property(&self, _symbol: DfaSymbol) -> bool {
+        false
+    }
+    fn symbol_type(&self, symbol: CallableSymbol) -> TypeId {
+        *symbol.data().return_type.get().unwrap()
+    }
+    fn local_property_symbol(&self, decl: DeclKey) -> Option<CallableSymbol> {
+        self.local_syms.get(&decl).copied()
+    }
+    fn local_property_decl(&self, symbol: CallableSymbol) -> Option<DeclKey> {
+        self.local_syms.iter().find(|(_, s)| **s == symbol).map(|(d, _)| *d)
+    }
+    fn sealed_siblings(&self, _class: ClassId) -> Vec<DfaSymbol> {
+        Vec::new()
+    }
+    fn enum_siblings(&self, _entry: CallableSymbol) -> Vec<DfaSymbol> {
+        Vec::new()
+    }
+    fn is_class_visible_for_smartcast(&self, _class: ClassId) -> Option<bool> {
+        Some(true)
+    }
+    fn call_contract_info(&self, call: ExprRef) -> Option<CallContractInfo> {
+        let c = self.calls.get(&call)?;
+        Some(CallContractInfo {
+            boolean_not_receiver: None,
+            direct_equals: None,
+            contract: c.contract.clone(),
+            ordered_arguments: Some(c.arguments.clone()),
+            substitution: Vec::new(),
+        })
+    }
+    fn equals_is_safe_for_smart_cast(&self, _left_type: TypeId) -> bool {
+        false
+    }
+    fn equality_bound_type(&self, _left_type: TypeId) -> Option<TypeId> {
+        None
+    }
+    fn explicit_backing_field_type(&self, _access: ExprRef) -> Option<TypeId> {
+        None
+    }
+    fn equality_bound_type_of_parameter_access(&self, _access: ExprRef) -> Option<TypeId> {
+        None
+    }
+    fn report_smartcast_to_type_variable(&mut self, _e: ExprRef) {}
+    fn this_delegation_target(&self, _constructor: DeclKey) -> Option<DeclKey> {
+        None
+    }
+    fn anonymous_function_last_statement(&self, f: DeclKey) -> LambdaLastStatement {
+        self.last_statement.get(&f).copied().unwrap_or(LambdaLastStatement::None)
+    }
+    fn return_result(&self, _ret: ExprRef) -> Option<ExprRef> {
+        None
+    }
+    fn invocation_kind(&self, f: DeclKey) -> Option<EventOccurrencesRange> {
+        self.invocation.get(&f).copied().flatten()
+    }
+    fn inline_status(&self, _f: DeclKey) -> InlineStatus {
+        InlineStatus::Inline
+    }
+    fn lambda_argument_parent(&self, f: DeclKey) -> Option<ExprRef> {
+        self.lambda_parent.get(&f).copied()
+    }
+    fn implicit_values(&self) -> Vec<(DfaSymbol, TypeId)> {
+        Vec::new()
+    }
+    fn implicit_updated(&mut self, _symbol: DfaSymbol, _ty: TypeId) {}
+}
+
+impl CfgRenderHost for Host {
+    fn hir_file(&self) -> &HirFile {
+        &self.file
+    }
+    fn file_name(&self, _file: FileId) -> String {
+        "test.kt".into()
+    }
+    fn render_element(&self, e: ExprRef) -> String {
+        self.exprs[e.0 as usize].label.clone()
+    }
+    fn render_callee_reference(&self, e: ExprRef) -> Option<String> {
+        Some(self.exprs[e.0 as usize].label.clone())
+    }
+    fn render(&self, e: ExprRef) -> String {
+        self.exprs[e.0 as usize].label.clone()
+    }
+    fn render_callable_declaration(&self, d: DeclKey) -> String {
+        format!("lval {}: R|kotlin/Nothing|", super::cfg::builder::hir_decl(&self.file, d).name)
+    }
+    fn resolved_qualifier_class_id(&self, _e: ExprRef) -> Option<ClassId> {
+        None
+    }
+    fn operator_token(&self, e: ExprRef) -> String {
+        self.exprs[e.0 as usize].label.clone()
+    }
+    fn loop_label(&self, _l: LoopRef) -> Option<String> {
+        None
+    }
+    fn render_callable_id(&self, function: DeclKey) -> String {
+        format!("/{}", super::cfg::builder::hir_decl(&self.file, function).name)
+    }
+}
+
+// ------------------------------------------------------------------------------ fixture
+
+struct T {
+    h: Host,
+    a: DataFlowAnalyzer,
+    /// Root function and its body arena.
+    f: DeclKey,
+    body: BodyId,
+    blocks: Vec<ExprRef>,
+}
+
+fn local_symbol(name: &str, kind: CallableKind, ty: TypeId) -> CallableSymbol {
+    let d = CallableData::new(kind, CallableId::top_level(FqName::parse(""), Name::new(name)), Origin::Local { session: SessionId(0), file: FileId(0), body: BodyId(0), decl: DeclId(0) });
+    d.return_type.set(ty).unwrap();
+    CallableSymbol::alloc(d)
+}
+
+impl T {
+    fn new(src: &str) -> T {
+        let tree = ktrs_syntax::parse_file(src);
+        let file = ktrs_hir_builder::build_file(&tree, FileId(0));
+        let f_id = file.declarations[0];
+        let DeclKind::Function(fd) = &file.decl(f_id).kind else { panic!("expected a function") };
+        let body = fd.body.expect("body").body;
+        let env = ENV.get_or_init(env);
+        let h = Host {
+            file,
+            env,
+            exprs: Vec::new(),
+            vars: FxHashMap::default(),
+            local_syms: FxHashMap::default(),
+            calls: FxHashMap::default(),
+            invocation: FxHashMap::default(),
+            lambda_parent: FxHashMap::default(),
+            last_statement: FxHashMap::default(),
+        };
+        T { h, a: DataFlowAnalyzer::new(), f: DeclKey { body: None, decl: f_id }, body, blocks: Vec::new() }
+    }
+
+    /// A local declaration of the body arena by name.
+    fn decl(&self, name: &str) -> DeclKey {
+        let b = self.h.file.body(self.body);
+        let i = b.decls.iter().position(|d| d.name.as_str() == name).unwrap_or_else(|| panic!("no declaration {}", name));
+        DeclKey { body: Some(self.body), decl: DeclId(i as u32) }
+    }
+
+    /// The `n`-th anonymous function of the body arena.
+    fn lambda(&self, n: usize) -> DeclKey {
+        let b = self.h.file.body(self.body);
+        let i = b.decls.iter().enumerate().filter(|(_, d)| matches!(d.kind, DeclKind::AnonymousFunction(_))).nth(n).expect("lambda").0;
+        DeclKey { body: Some(self.body), decl: DeclId(i as u32) }
+    }
+
+    /// The `n`-th loop of the body arena.
+    fn loop_key(&self, n: usize) -> LoopKey {
+        let b = self.h.file.body(self.body);
+        let i = b.exprs.iter().enumerate().filter(|(_, e)| matches!(e.kind, ExprKind::While { .. } | ExprKind::DoWhile { .. })).nth(n).expect("loop").0;
+        LoopKey { body: self.body, expr: hir::ExprId(i as u32) }
+    }
+
+    fn expr(&mut self, shape: ExprShape, ty: Option<TypeId>, label: &str) -> ExprRef {
+        self.h.exprs.push(ExprData { shape, ty, label: label.into() });
+        ExprRef(self.h.exprs.len() as u32 - 1)
+    }
+
+    fn param(&mut self, name: &str, ty: TypeId) -> CallableSymbol {
+        let s = local_symbol(name, CallableKind::ValueParameter, ty);
+        self.h.vars.insert(s, VariableDeclInfo::ValueParameter);
+        s
+    }
+
+    /// Declares the local property `name` (a decl of the body arena).
+    fn local(&mut self, name: &str, ty: TypeId, is_var: bool) -> CallableSymbol {
+        let d = self.decl(name);
+        self.local_with_info(d, name, ty, PropertyInfo { is_local: true, is_var, is_effectively_local: true, is_final: true, ..Default::default() })
+    }
+
+    fn local_with_info(&mut self, d: DeclKey, name: &str, ty: TypeId, info: PropertyInfo) -> CallableSymbol {
+        let s = local_symbol(name, CallableKind::LocalVariable, ty);
+        self.h.vars.insert(s, VariableDeclInfo::Property(info));
+        self.h.local_syms.insert(d, s);
+        s
+    }
+
+    fn callee(s: CallableSymbol) -> Callee {
+        Callee { symbol: DfaSymbol::Callable(s), is_variable: true, is_context_parameter: false, is_singleton: false }
+    }
+
+    // ---- transformer emulation
+
+    fn start(&mut self) {
+        let f = self.f;
+        self.a.enter_function(&mut self.h, f);
+        let b = self.expr(ExprShape::Other, None, "block");
+        self.a.enter_block(&mut self.h, b);
+        self.blocks.push(b);
+    }
+
+    fn finish(&mut self) {
+        let b = self.blocks.pop().unwrap();
+        self.a.exit_block(&mut self.h, b);
+        let f = self.f;
+        self.a.exit_function(&mut self.h, f);
+    }
+
+    /// `x` (property access of a variable), with smart cast wrapping as body resolution does.
+    fn access(&mut self, s: CallableSymbol) -> ExprRef {
+        let ty = *s.data().return_type.get().unwrap();
+        let e = self.expr(ExprShape::Resolvable { callee: Some(Self::callee(s)), dispatch_receiver: None, extension_receiver: None, is_property_access: true }, Some(ty), "R|x|");
+        self.a.exit_qualified_access_expression(&mut self.h, e);
+        e
+    }
+
+    /// The smart cast body resolution would apply to an access (`None` when there is none).
+    fn smartcast(&self, e: ExprRef) -> Option<SmartCastStatement> {
+        self.a.get_type_using_smartcast_info(&self.h, e)
+    }
+
+    /// Accesses `s` and returns the smart cast upper types if stable.
+    fn stable_types(&mut self, s: CallableSymbol) -> Vec<TypeId> {
+        let e = self.access(s);
+        match self.smartcast(e) {
+            Some(sc) if sc.upper_types_stability == SmartcastStability::StableValue => sc.upper_types,
+            _ => Vec::new(),
+        }
+    }
+
+    /// The smart cast type of a stable access (`smartcastType`: upper types intersected with the
+    /// original type), `None` without a stable smart cast.
+    fn smart_type(&mut self, s: CallableSymbol) -> Option<TypeId> {
+        let original = *s.data().return_type.get().unwrap();
+        let types = self.stable_types(s);
+        if types.is_empty() {
+            return None;
+        }
+        let mut all = types;
+        all.push(original);
+        Some(self.h.type_context().intersect_types(&all))
+    }
+
+    fn stability(&mut self, s: CallableSymbol) -> Option<SmartcastStability> {
+        let e = self.access(s);
+        self.smartcast(e).filter(|sc| !sc.upper_types.is_empty()).map(|sc| sc.upper_types_stability)
+    }
+
+    fn null(&mut self) -> ExprRef {
+        let e = self.expr(ExprShape::Literal(LiteralConst::Null), Some(standard_types().nullable_nothing), "Null(null)");
+        self.a.exit_literal_expression(&mut self.h, e);
+        e
+    }
+
+    fn bool_lit(&mut self, v: bool) -> ExprRef {
+        let e = self.expr(ExprShape::Literal(LiteralConst::Bool(v)), Some(standard_types().boolean), "Boolean");
+        self.a.exit_literal_expression(&mut self.h, e);
+        e
+    }
+
+    fn opaque_bool(&mut self) -> ExprRef {
+        let e = self.expr(ExprShape::Other, Some(standard_types().boolean), "cond()");
+        self.a.exit_qualified_access_expression(&mut self.h, e);
+        e
+    }
+
+    /// `x != null` / `x == null`.
+    fn eq_null(&mut self, s: CallableSymbol, is_eq: bool) -> ExprRef {
+        self.a.enter_equality_operator_call();
+        let l = self.access(s);
+        self.a.exit_equality_operator_lhs();
+        let r = self.null();
+        let e = self.expr(ExprShape::Other, Some(standard_types().boolean), if is_eq { "==" } else { "!=" });
+        self.a.exit_equality_operator_call(&mut self.h, e, if is_eq { EqualityOperator::Eq } else { EqualityOperator::NotEq }, l, r, true);
+        e
+    }
+
+    /// `x is T` / `x !is T`.
+    fn is_check(&mut self, s: CallableSymbol, t: TypeId, negated: bool) -> ExprRef {
+        let arg = self.access(s);
+        self.type_op_on(arg, t, if negated { TypeOperator::NotIs } else { TypeOperator::Is })
+    }
+
+    fn type_op_on(&mut self, arg: ExprRef, t: TypeId, op: TypeOperator) -> ExprRef {
+        let ty = match op {
+            TypeOperator::Is | TypeOperator::NotIs => standard_types().boolean,
+            TypeOperator::As => t,
+            TypeOperator::SafeAs => nullable(t),
+        };
+        let e = self.expr(ExprShape::Other, Some(ty), "is");
+        self.a.exit_type_operator_call(&mut self.h, e, op, arg, t);
+        e
+    }
+
+    /// `if (cond) { then } [else { otherwise }]`.
+    fn if_(&mut self, cond: impl FnOnce(&mut T) -> ExprRef, then: impl FnOnce(&mut T), otherwise: Option<Box<dyn FnOnce(&mut T) + '_>>) {
+        let w = self.expr(ExprShape::Other, Some(standard_types().unit), "when");
+        self.a.enter_when_expression(&mut self.h, w);
+        let b0 = BranchRef { when_expr: w, index: 0 };
+        self.a.enter_when_branch_condition(&mut self.h, b0, false);
+        let c = cond(self);
+        self.a.exit_when_branch_condition(&mut self.h, b0, c);
+        self.block(then);
+        self.a.exit_when_branch_result(&mut self.h, b0);
+        let exhaustive = otherwise.is_some();
+        if let Some(o) = otherwise {
+            let b1 = BranchRef { when_expr: w, index: 1 };
+            self.a.enter_when_branch_condition(&mut self.h, b1, true);
+            let c = self.expr(ExprShape::Other, Some(standard_types().boolean), "else");
+            self.a.exit_when_branch_condition(&mut self.h, b1, c);
+            self.block(o);
+            self.a.exit_when_branch_result(&mut self.h, b1);
+        }
+        self.a.exit_when_expression(&mut self.h, w, exhaustive, true);
+    }
+
+    fn block(&mut self, f: impl FnOnce(&mut T)) {
+        let b = self.expr(ExprShape::Other, None, "block");
+        self.a.enter_block(&mut self.h, b);
+        f(self);
+        self.a.exit_block(&mut self.h, b);
+    }
+
+    fn return_(&mut self) {
+        let f = self.f;
+        let target = JumpTarget::Return { function: f, is_anonymous: false };
+        self.a.enter_jump(target);
+        let e = self.expr(ExprShape::Other, Some(standard_types().nothing), "return");
+        self.a.exit_jump(&mut self.h, e, target);
+    }
+
+    /// `x = value` for a local or parameter.
+    fn assign(&mut self, s: CallableSymbol, value: impl FnOnce(&mut T) -> ExprRef) {
+        let rvalue = value(self);
+        let lvalue = self.expr(ExprShape::Resolvable { callee: Some(Self::callee(s)), dispatch_receiver: None, extension_receiver: None, is_property_access: true }, s.data().return_type.get().copied(), "x");
+        let e = self.expr(ExprShape::Other, None, "x = ...");
+        self.a.exit_variable_assignment(&mut self.h, e, lvalue, rvalue, Some(DfaSymbol::Callable(s)));
+    }
+
+    fn some(&mut self, ty: TypeId) -> ExprRef {
+        let e = self.expr(ExprShape::Other, Some(ty), "value()");
+        self.a.exit_qualified_access_expression(&mut self.h, e);
+        e
+    }
+
+    /// `val/var name = init`.
+    fn declare(&mut self, s: CallableSymbol, name: &str, init: impl FnOnce(&mut T) -> ExprRef) {
+        let d = self.decl(name);
+        self.a.enter_local_variable_declaration(&mut self.h, d);
+        let i = init(self);
+        self.a.exit_local_variable_declaration(&mut self.h, d, s, Some(i), false);
+    }
+
+    /// `callee(lambda)` where the lambda is the `n`-th anonymous function with `invocation` kind.
+    fn call_with_lambda(&mut self, n: usize, invocation: Option<EventOccurrencesRange>, body: impl FnOnce(&mut T)) {
+        let l = self.lambda(n);
+        let call = self.expr(ExprShape::Other, Some(standard_types().unit), "call");
+        self.a.enter_call_arguments(&mut self.h, call, true, &[l]);
+        let le = self.expr(ExprShape::AnonymousFunction(l), None, "lambda");
+        self.a.enter_anonymous_function_expression(&mut self.h, le, l);
+        self.a.exit_call_arguments(&mut self.h);
+        self.a.enter_function_call(&mut self.h, call);
+        // Lambda analysis after candidate selection; the contract sets the invocation kind.
+        self.h.invocation.insert(l, invocation);
+        self.a.enter_function(&mut self.h, l);
+        self.block(body);
+        self.a.exit_function(&mut self.h, l);
+        self.a.exit_function_call(&mut self.h, call, true, true);
+    }
+
+    /// `callee(args)` with a contract.
+    fn contract_call(&mut self, contract: ResolvedContract, args: Vec<ExprRef>) -> ExprRef {
+        let call = self.expr(ExprShape::Other, Some(standard_types().unit), "call");
+        self.a.enter_call_arguments(&mut self.h, call, true, &[]);
+        self.a.exit_call_arguments(&mut self.h);
+        self.a.enter_function_call(&mut self.h, call);
+        let mut ordered = vec![None];
+        ordered.extend(args.into_iter().map(Some));
+        self.h.calls.insert(call, CallInfo { contract: Some(Arc::new(contract)), arguments: ordered });
+        self.a.exit_function_call(&mut self.h, call, true, true);
+        call
+    }
+}
+
+fn st() -> &'static ktrs_sema::typesystem::type_utils::StandardTypes {
+    standard_types()
+}
+
+fn ns() -> TypeId {
+    nullable(st().string)
+}
+
+// ------------------------------------------------------------------------------ tests
+
+#[test]
+fn if_not_null_smart_cast() {
+    // fun f(x: String?) { if (x != null) x.length; x }
+    let mut t = T::new("fun f(x: String?) { if (x != null) x.length; x }");
+    let x = t.param("x", ns());
+    t.start();
+    t.if_(|t| t.eq_null(x, false), |t| assert_eq!(t.stable_types(x), vec![st().any]), None);
+    assert!(t.stable_types(x).is_empty());
+    t.finish();
+}
+
+#[test]
+fn if_null_else_branch() {
+    let mut t = T::new("fun f(x: String?) { if (x == null) {} else { x.length } }");
+    let x = t.param("x", ns());
+    t.start();
+    t.if_(|t| t.eq_null(x, true), |t| assert_eq!(t.stable_types(x), vec![st().nullable_nothing]), Some(Box::new(move |t: &mut T| assert_eq!(t.stable_types(x), vec![st().any]))));
+    t.finish();
+}
+
+#[test]
+fn elvis_return() {
+    // fun f(x: String?) { x ?: return; x.length }
+    let mut t = T::new("fun f(x: String?) { x ?: return; x.length }");
+    let x = t.param("x", ns());
+    t.start();
+    let elvis = t.expr(ExprShape::Other, Some(st().string), "elvis");
+    // The lhs expression is resolved after `enterElvis`; its identity is needed upfront only for safe calls.
+    let lhs_id = ExprRef(t.h.exprs.len() as u32);
+    t.a.enter_elvis(elvis, lhs_id);
+    let lhs = t.access(x);
+    assert_eq!(lhs, lhs_id);
+    t.a.exit_elvis_lhs(&mut t.h, elvis, lhs);
+    let f = t.f;
+    let target = JumpTarget::Return { function: f, is_anonymous: false };
+    t.a.enter_jump(target);
+    let rhs = t.expr(ExprShape::Other, Some(st().nothing), "return");
+    t.a.exit_jump(&mut t.h, rhs, target);
+    t.a.exit_elvis(&mut t.h, elvis, lhs, rhs, false, true);
+    assert_eq!(t.stable_types(x), vec![st().any]);
+    t.finish();
+}
+
+#[test]
+fn when_subject_is_check() {
+    // fun f(x: Any) { when (val s = x) { is String -> x.length } }
+    let mut t = T::new("fun f(x: Any) { when (val s = x) { is String -> x.length } }");
+    let x = t.param("x", st().any);
+    let s_decl = t.decl("s");
+    let s = t.local_with_info(s_decl, "s", st().any, PropertyInfo { is_local: true, is_effectively_local: true, is_final: true, ..Default::default() });
+    t.start();
+    let w = t.expr(ExprShape::Other, Some(st().unit), "when");
+    t.a.enter_when_expression(&mut t.h, w);
+    t.declare(s, "s", |t| t.access(x));
+    let b0 = BranchRef { when_expr: w, index: 0 };
+    t.a.enter_when_branch_condition(&mut t.h, b0, false);
+    let c = t.is_check(s, st().string, false);
+    t.a.exit_when_branch_condition(&mut t.h, b0, c);
+    t.block(|t| {
+        // `s` aliases the stable `x`: both are smart cast.
+        assert_eq!(t.smart_type(x), Some(st().string));
+        assert_eq!(t.smart_type(s), Some(st().string));
+    });
+    t.a.exit_when_branch_result(&mut t.h, b0);
+    t.a.exit_when_expression(&mut t.h, w, false, true);
+    assert!(t.stable_types(x).is_empty());
+    t.finish();
+}
+
+#[test]
+fn and_or_implications() {
+    let mut t = T::new("fun f(x: Any, y: String?) { if (x is String && y != null) {}; if (x !is String || y == null) return; }");
+    let x = t.param("x", st().any);
+    let y = t.param("y", ns());
+    t.start();
+    let and = |t: &mut T, is_and: bool, l: &dyn Fn(&mut T) -> ExprRef, r: &dyn Fn(&mut T) -> ExprRef| -> ExprRef {
+        let e = t.expr(ExprShape::Other, Some(st().boolean), "&&");
+        t.a.enter_boolean_operator_expression(&mut t.h, e, is_and);
+        let le = l(t);
+        t.a.exit_left_boolean_operator_expression_argument(&mut t.h, e, is_and, le, None);
+        let re = r(t);
+        t.a.exit_boolean_operator_expression(&mut t.h, e, is_and, le, re, None, None);
+        e
+    };
+    t.if_(
+        |t| and(t, true, &|t| t.is_check(x, st().string, false), &|t| t.eq_null(y, false)),
+        |t| {
+            assert_eq!(t.smart_type(x), Some(st().string));
+            assert_eq!(t.stable_types(y), vec![st().any]);
+        },
+        None,
+    );
+    assert!(t.stable_types(x).is_empty());
+    t.if_(|t| and(t, false, &|t| t.is_check(x, st().string, true), &|t| t.eq_null(y, true)), |t| t.return_(), None);
+    assert_eq!(t.smart_type(x), Some(st().string));
+    assert_eq!(t.stable_types(y), vec![st().any]);
+    t.finish();
+}
+
+#[test]
+fn check_not_null() {
+    let mut t = T::new("fun f(x: String?) { x!!; x.length }");
+    let x = t.param("x", ns());
+    t.start();
+    t.a.enter_check_not_null_call();
+    let arg = t.access(x);
+    let e = t.expr(ExprShape::CheckNotNull { argument: arg }, Some(st().string), "x!!");
+    t.a.exit_check_not_null_call(&mut t.h, e, arg, true);
+    assert_eq!(t.stable_types(x), vec![st().any]);
+    t.finish();
+}
+
+#[test]
+fn assignment_invalidates_smart_cast() {
+    let mut t = T::new("fun f() { var x: Any = 1; if (x is String) { x = 1; x } }");
+    let x = t.local("x", st().any, true);
+    t.start();
+    t.declare(x, "x", |t| t.some(st().int));
+    t.if_(
+        |t| t.is_check(x, st().string, false),
+        |t| {
+            assert_eq!(t.smart_type(x), Some(st().string));
+            t.assign(x, |t| t.some(st().int));
+            assert_eq!(t.stable_types(x), vec![st().int]);
+        },
+        None,
+    );
+    t.finish();
+}
+
+#[test]
+fn loop_invalidates_reassigned_variable() {
+    // fun f(c: Boolean) { var x: String? = ""; if (x != null) { while (c) { x.length; x = null } } }
+    let mut t = T::new("fun f() { var x: String? = \"\"; if (x != null) { while (c) { x.length; x = null } } }");
+    let x = t.local("x", ns(), true);
+    let lk = t.loop_key(0);
+    t.start();
+    t.declare(x, "x", |t| t.some(st().string));
+    t.if_(
+        |t| t.eq_null(x, false),
+        |t| {
+            assert_eq!(t.stable_types(x), vec![st().any]);
+            let l = t.expr(ExprShape::Other, None, "while");
+            let lr = LoopRef { expr: l, is_do_while: false };
+            let cond_placeholder = ExprRef(t.h.exprs.len() as u32);
+            t.a.enter_while_loop(&mut t.h, lr, lk, cond_placeholder);
+            let c = t.opaque_bool();
+            t.a.exit_while_loop_condition(&mut t.h, lr, c, None);
+            t.block(|t| {
+                // Reassigned in the loop: the smart cast from before the loop is erased.
+                assert!(t.stable_types(x).is_empty());
+                t.assign(x, |t| t.null());
+            });
+            t.a.exit_while_loop(&mut t.h, lr);
+        },
+        None,
+    );
+    t.finish();
+}
+
+#[test]
+fn while_true_with_break() {
+    // fun f(x: String?) { while (true) { if (x != null) break }; x.length }
+    let mut t = T::new("fun f(x: String?) { while (true) { if (x != null) break }; x.length }");
+    let x = t.param("x", ns());
+    let lk = t.loop_key(0);
+    t.start();
+    let l = t.expr(ExprShape::Other, None, "while");
+    let lr = LoopRef { expr: l, is_do_while: false };
+    let cond_id = ExprRef(t.h.exprs.len() as u32);
+    t.a.enter_while_loop(&mut t.h, lr, lk, cond_id);
+    let c = t.bool_lit(true);
+    assert_eq!(c, cond_id);
+    t.a.exit_while_loop_condition(&mut t.h, lr, c, Some(true));
+    t.block(|t| {
+        t.if_(
+            |t| t.eq_null(x, false),
+            |t| {
+                let target = JumpTarget::Break(lr);
+                t.a.enter_jump(target);
+                let e = t.expr(ExprShape::Other, Some(st().nothing), "break");
+                t.a.exit_jump(&mut t.h, e, target);
+            },
+            None,
+        );
+    });
+    t.a.exit_while_loop(&mut t.h, lr);
+    assert_eq!(t.stable_types(x), vec![st().any]);
+    t.finish();
+}
+
+#[test]
+fn continue_in_loop_keeps_loop_entry_flow() {
+    // fun f(x: String?) { while (c) { if (x == null) continue; x.length } }
+    let mut t = T::new("fun f(x: String?) { while (c) { if (x == null) continue; x.length } }");
+    let x = t.param("x", ns());
+    let lk = t.loop_key(0);
+    t.start();
+    let l = t.expr(ExprShape::Other, None, "while");
+    let lr = LoopRef { expr: l, is_do_while: false };
+    let cond_id = ExprRef(t.h.exprs.len() as u32);
+    t.a.enter_while_loop(&mut t.h, lr, lk, cond_id);
+    let c = t.opaque_bool();
+    t.a.exit_while_loop_condition(&mut t.h, lr, c, None);
+    t.block(|t| {
+        t.if_(
+            |t| t.eq_null(x, true),
+            |t| {
+                let target = JumpTarget::Continue(lr);
+                t.a.enter_jump(target);
+                let e = t.expr(ExprShape::Other, Some(st().nothing), "continue");
+                t.a.exit_jump(&mut t.h, e, target);
+            },
+            None,
+        );
+        assert_eq!(t.stable_types(x), vec![st().any]);
+    });
+    t.a.exit_while_loop(&mut t.h, lr);
+    assert!(t.stable_types(x).is_empty());
+    t.finish();
+}
+
+#[test]
+fn captured_variable_in_concurrent_lambda_is_unstable() {
+    // A lambda not called in place that reassigns `x` makes it unstable after its creation.
+    let mut t = T::new("fun f() { var x: String? = \"\"; if (x != null) { foo { x = null }; x.length } }");
+    let x = t.local("x", ns(), true);
+    t.start();
+    t.declare(x, "x", |t| t.some(st().string));
+    t.if_(
+        |t| t.eq_null(x, false),
+        |t| {
+            assert_eq!(t.stability(x), Some(SmartcastStability::StableValue));
+            t.call_with_lambda(0, None, |t| t.assign(x, |t| t.null()));
+            assert_eq!(t.stability(x), Some(SmartcastStability::CapturedVariable));
+        },
+        None,
+    );
+    t.finish();
+}
+
+#[test]
+fn run_exactly_once_lambda_keeps_stability() {
+    // `run { x.length }` with EXACTLY_ONCE: no capture instability, smart cast flows into the lambda.
+    let mut t = T::new("fun f() { var x: String? = \"\"; if (x != null) { run { x.length }; x.length } }");
+    let x = t.local("x", ns(), true);
+    t.start();
+    t.declare(x, "x", |t| t.some(st().string));
+    t.if_(
+        |t| t.eq_null(x, false),
+        |t| {
+            t.call_with_lambda(0, Some(EventOccurrencesRange::ExactlyOnce), |t| {
+                assert_eq!(t.stability(x), Some(SmartcastStability::StableValue));
+                assert_eq!(t.stable_types(x), vec![st().any]);
+            });
+            assert_eq!(t.stable_types(x), vec![st().any]);
+        },
+        None,
+    );
+    t.finish();
+}
+
+#[test]
+fn exactly_once_lambda_assignment_flows_out() {
+    // `run { x = null }`: after the call, the assignment is known (x: Nothing?), no stale smart cast.
+    let mut t = T::new("fun f() { var x: String? = \"\"; if (x != null) { run { x = null }; x } }");
+    let x = t.local("x", ns(), true);
+    t.start();
+    t.declare(x, "x", |t| t.some(st().string));
+    t.if_(
+        |t| t.eq_null(x, false),
+        |t| {
+            t.call_with_lambda(0, Some(EventOccurrencesRange::ExactlyOnce), |t| t.assign(x, |t| t.null()));
+            // The reassignment in the lambda erases `x != null`; statements made in a postponed
+            // lambda do not flow into the call (`PostponedPath` edges only carry assignments).
+            assert!(t.stable_types(x).is_empty());
+        },
+        None,
+    );
+    t.finish();
+}
+
+#[test]
+fn require_not_null_and_check_contracts() {
+    let mut t = T::new("fun f(x: String?, y: Any) { requireNotNull(x); check(y is String); x.length; y.length }");
+    let x = t.param("x", ns());
+    let y = t.param("y", st().any);
+    t.start();
+    // requireNotNull: returns() implies (value != null)
+    let a = t.access(x);
+    let returns_implies = |condition: BooleanExpression| ResolvedContract {
+        effects: vec![EffectDeclaration::Conditional { effect: Box::new(EffectDeclaration::Returns(ConstantReference::Wildcard)), condition }],
+    };
+    t.contract_call(returns_implies(BooleanExpression::IsNull { parameter_index: 0, is_negated: true }), vec![a]);
+    assert_eq!(t.stable_types(x), vec![st().any]);
+    // check: returns() implies value
+    let c = t.is_check(y, st().string, false);
+    t.contract_call(returns_implies(BooleanExpression::BooleanParameter { parameter_index: 0 }), vec![c]);
+    assert_eq!(t.smart_type(y), Some(st().string));
+    t.finish();
+}
+
+#[test]
+fn try_finally_assignment() {
+    // var x: Any = ""; if (x is String) { try { x = 1 } finally { x } ; x }
+    let mut t = T::new("fun f() { var x: Any = \"\"; try { x = 1 } finally { x } }");
+    let x = t.local("x", st().any, true);
+    t.start();
+    t.declare(x, "x", |t| t.some(st().string));
+    // An explicitly typed `var` is not smart cast by its initializer.
+    assert!(t.stable_types(x).is_empty());
+    let tr = t.expr(ExprShape::Other, Some(st().unit), "try");
+    t.a.enter_try_expression(&mut t.h, tr, 0, true);
+    t.block(|t| t.assign(x, |t| t.some(st().int)));
+    t.a.exit_try_main_block(&mut t.h);
+    t.a.enter_finally_block(&mut t.h);
+    t.block(|t| {
+        // Either the assignment happened or not: String | Int = Any (no useful smart cast).
+        assert!(t.stable_types(x).is_empty() || t.stable_types(x) == vec![st().any]);
+    });
+    t.a.exit_finally_block(&mut t.h);
+    t.a.exit_try_expression(&mut t.h, true);
+    // Normal completion: the try block completed, so x: Int.
+    assert_eq!(t.stable_types(x), vec![st().int]);
+    t.finish();
+}
+
+#[test]
+fn safe_call_chain() {
+    // fun f(a: String?) { if (a?.length != null) a.length }
+    let mut t = T::new("fun f(a: String?) { if (a?.length != null) a.length }");
+    let a = t.param("a", ns());
+    let length = {
+        let s = local_symbol("length", CallableKind::Property, st().int);
+        t.h.vars.insert(s, VariableDeclInfo::Property(PropertyInfo { is_final: true, ..Default::default() }));
+        s
+    };
+    t.start();
+    t.if_(
+        |t| {
+            t.a.enter_equality_operator_call();
+            let recv = t.access(a);
+            let sc = t.expr(ExprShape::Other, Some(nullable(st().int)), "a?.length");
+            let subj = t.expr(ExprShape::CheckedSafeCallSubject { original_receiver: recv }, Some(st().string), "subj");
+            let sel = t.expr(
+                ExprShape::Resolvable { callee: Some(T::callee(length)), dispatch_receiver: Some(subj), extension_receiver: None, is_property_access: true },
+                Some(st().int),
+                "length",
+            );
+            t.h.exprs[sc.0 as usize].shape = ExprShape::SafeCall { receiver: recv, selector: Some(sel), kind: SafeCallKind::NullSafe };
+            t.a.enter_safe_call_after_null_check(&mut t.h, sc, recv, SafeCallKind::NullSafe);
+            t.a.exit_qualified_access_expression(&mut t.h, sel);
+            t.a.exit_safe_call(&mut t.h, sc, SafeCallKind::NullSafe);
+            t.a.exit_equality_operator_lhs();
+            let n = t.null();
+            let e = t.expr(ExprShape::Other, Some(st().boolean), "!=");
+            t.a.exit_equality_operator_call(&mut t.h, e, EqualityOperator::NotEq, sc, n, true);
+            e
+        },
+        |t| assert_eq!(t.stable_types(a), vec![st().any]),
+        None,
+    );
+    t.finish();
+}
+
+#[test]
+fn as_and_safe_as() {
+    let mut t = T::new("fun f(x: Any, y: Any) { x as String; x.length; if ((y as? String) != null) y.length }");
+    let x = t.param("x", st().any);
+    let y = t.param("y", st().any);
+    t.start();
+    let arg = t.access(x);
+    t.type_op_on(arg, st().string, TypeOperator::As);
+    assert_eq!(t.smart_type(x), Some(st().string));
+    t.if_(
+        |t| {
+            t.a.enter_equality_operator_call();
+            let arg = t.access(y);
+            let sa = t.type_op_on(arg, st().string, TypeOperator::SafeAs);
+            t.a.exit_equality_operator_lhs();
+            let n = t.null();
+            let e = t.expr(ExprShape::Other, Some(st().boolean), "!=");
+            t.a.exit_equality_operator_call(&mut t.h, e, EqualityOperator::NotEq, sa, n, true);
+            e
+        },
+        |t| assert_eq!(t.smart_type(y), Some(st().string)),
+        None,
+    );
+    t.finish();
+}
+
+#[test]
+fn val_alias_shares_smart_casts() {
+    let mut t = T::new("fun f(x: String?) { val y = x; if (y != null) x.length }");
+    let x = t.param("x", ns());
+    let y = t.local("y", ns(), false);
+    t.start();
+    t.declare(y, "y", |t| t.access(x));
+    t.if_(|t| t.eq_null(y, false), |t| assert_eq!(t.stable_types(x), vec![st().any]), None);
+    t.finish();
+}
+
+#[test]
+fn boolean_variable_implications() {
+    let mut t = T::new("fun f(x: Any) { val b = x is String; if (b) x.length }");
+    let x = t.param("x", st().any);
+    let b = t.local("b", st().boolean, false);
+    t.start();
+    t.declare(b, "b", |t| t.is_check(x, st().string, false));
+    t.if_(|t| t.access(b), |t| assert_eq!(t.smart_type(x), Some(st().string)), None);
+    t.finish();
+}
+
+// ------------------------------------------------------------------------------ CFG dump
+
+fn kotlin_repo() -> std::path::PathBuf {
+    std::env::var_os("KOTLIN_REPO")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::Path::new(&std::env::var_os("HOME").expect("HOME")).join("repos/src/github.com/JetBrains/kotlin"))
+}
+
+/// compiler/testData/diagnostics/tests/elvisReturnSimple.kt, emulating the transformer calls.
+#[test]
+fn dump_elvis_return_simple() {
+    let src = "fun stringReturnInLeftLen(s : String?) : Int {\n    val s1 = (if (s != null) { return s.length } else { null }) ?: return 0\n}\n";
+    let mut t = T::new(src);
+    let s = t.param("s", ns());
+    let s1 = t.local("s1", st().nothing, false);
+    let length = local_symbol("length", CallableKind::Property, st().int);
+    t.h.vars.insert(length, VariableDeclInfo::Property(PropertyInfo { is_final: true, ..Default::default() }));
+    t.a.enter_file(&mut t.h, true);
+    t.start();
+    let s1_decl = t.decl("s1");
+    t.a.enter_local_variable_declaration(&mut t.h, s1_decl);
+    let elvis = t.expr(ExprShape::Other, Some(st().nothing), "elvis");
+    let when_id = ExprRef(t.h.exprs.len() as u32);
+    t.a.enter_elvis(elvis, when_id);
+    let w = t.expr(ExprShape::Other, Some(st().nullable_nothing), "when");
+    assert_eq!(w, when_id);
+    t.a.enter_when_expression(&mut t.h, w);
+    let b0 = BranchRef { when_expr: w, index: 0 };
+    t.a.enter_when_branch_condition(&mut t.h, b0, false);
+    let label_access = |t: &mut T, e: ExprRef, l: &str| t.h.exprs[e.0 as usize].label = l.into();
+    t.a.enter_equality_operator_call();
+    let l = t.access(s);
+    label_access(&mut t, l, "R|<local>/s|");
+    t.a.exit_equality_operator_lhs();
+    let r = t.null();
+    let eq = t.expr(ExprShape::Other, Some(st().boolean), "!=");
+    t.a.exit_equality_operator_call(&mut t.h, eq, EqualityOperator::NotEq, l, r, true);
+    t.a.exit_when_branch_condition(&mut t.h, b0, eq);
+    t.block(|t| {
+        let f = t.f;
+        let target = JumpTarget::Return { function: f, is_anonymous: false };
+        t.a.enter_jump(target);
+        let recv = t.access(s);
+        t.h.exprs[recv.0 as usize].label = "R|<local>/s|".into();
+        let sc = t.expr(ExprShape::SmartCast { original: recv }, Some(st().string), "R|<local>/s|");
+        t.a.exit_smart_cast_expression(&mut t.h, sc);
+        let len = t.expr(
+            ExprShape::Resolvable { callee: Some(T::callee(length)), dispatch_receiver: Some(sc), extension_receiver: None, is_property_access: true },
+            Some(st().int),
+            "R|kotlin/String.length|",
+        );
+        t.a.exit_qualified_access_expression(&mut t.h, len);
+        let ret = t.expr(ExprShape::Other, Some(st().nothing), "^stringReturnInLeftLen R|<local>/s|.R|kotlin/String.length|");
+        t.a.exit_jump(&mut t.h, ret, target);
+    });
+    t.a.exit_when_branch_result(&mut t.h, b0);
+    let b1 = BranchRef { when_expr: w, index: 1 };
+    t.a.enter_when_branch_condition(&mut t.h, b1, true);
+    let c = t.expr(ExprShape::Other, Some(st().boolean), "else");
+    t.a.exit_when_branch_condition(&mut t.h, b1, c);
+    t.block(|t| {
+        t.null();
+    });
+    t.a.exit_when_branch_result(&mut t.h, b1);
+    t.a.exit_when_expression(&mut t.h, w, true, true);
+    t.a.exit_elvis_lhs(&mut t.h, elvis, w);
+    let f = t.f;
+    let target = JumpTarget::Return { function: f, is_anonymous: false };
+    t.a.enter_jump(target);
+    let zero = t.expr(ExprShape::Literal(LiteralConst::Other), Some(st().int), "Int(0)");
+    t.a.exit_literal_expression(&mut t.h, zero);
+    let ret = t.expr(ExprShape::Other, Some(st().nothing), "^stringReturnInLeftLen Int(0)");
+    t.a.exit_jump(&mut t.h, ret, target);
+    t.a.exit_elvis(&mut t.h, elvis, w, ret, false, true);
+    t.a.exit_local_variable_declaration(&mut t.h, s1_decl, s1, Some(elvis), false);
+    t.finish();
+    t.a.exit_file(&mut t.h);
+
+    let roots = root_graphs(t.a.cfg());
+    let out = render_graphs(t.a.cfg(), &t.h, "elvisReturnSimple.kt", &roots, &RenderOptions::default());
+    let out = out.replace("test.kt", "elvisReturnSimple.kt").replace("lval s1: R|kotlin/Nothing|", "lval s1: R|kotlin/Nothing|");
+    let expected = std::fs::read_to_string(kotlin_repo().join("compiler/testData/diagnostics/tests/elvisReturnSimple.dot")).expect("Kotlin checkout with test data");
+    assert_eq!(out.trim_end(), expected.trim_end());
+}
