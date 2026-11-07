@@ -17,10 +17,9 @@ pub fn check(text: &str) -> Vec<String> {
     check_with(text, &DiagnosticSettings::default())
 }
 
-/// Kotlin 2.4: the newest language version whose inference is ported (2.5's
-/// `EliminateSecondKindIncorporation` is not).
+/// The default language version (that of the ported compiler).
 fn language_settings() -> LanguageVersionSettings {
-    LanguageVersionSettings { language_version: ktrs_sema::typesystem::LanguageVersion::KOTLIN_2_4, ..Default::default() }
+    LanguageVersionSettings::default()
 }
 
 fn project(text: &str) -> MemoryProject {

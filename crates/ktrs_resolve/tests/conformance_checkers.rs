@@ -101,6 +101,14 @@ const FACTORIES: &[&str] = &[
     "DEFAULT_VALUE_NOT_ALLOWED_IN_OVERRIDE",
     "NON_SUSPEND_OVERRIDDEN_BY_SUSPEND",
     "SUSPEND_OVERRIDDEN_BY_NON_SUSPEND",
+    "PARAMETER_NAME_CHANGED_ON_OVERRIDE",
+    "REDUNDANT_CALL_OF_CONVERSION_METHOD",
+    "DATA_CLASS_INVISIBLE_COPY_USAGE_WARNING",
+    "DATA_CLASS_INVISIBLE_COPY_USAGE_ERROR",
+    "UPPER_BOUND_VIOLATED",
+    "UPPER_BOUND_VIOLATED_IN_TYPE_OPERATOR_OR_PARAMETER_BOUNDS_WARNING",
+    "UPPER_BOUND_VIOLATED_IN_TYPE_OPERATOR_OR_PARAMETER_BOUNDS_ERROR",
+    "TYPE_MISMATCH_BASED_ON_JAVA_ANNOTATIONS",
 ];
 
 fn kotlin_repo() -> PathBuf {
@@ -168,10 +176,9 @@ fn skip(case: &TestCase) -> Option<&'static str> {
     None
 }
 
-/// Kotlin 2.4: the newest language version whose inference is ported (2.5's
-/// `EliminateSecondKindIncorporation` is not).
+/// The default language version (that of the ported compiler).
 fn language_settings() -> LanguageVersionSettings {
-    LanguageVersionSettings { language_version: ktrs_sema::typesystem::LanguageVersion::KOTLIN_2_4, ..Default::default() }
+    LanguageVersionSettings::default()
 }
 
 #[derive(Default)]
