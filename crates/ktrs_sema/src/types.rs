@@ -104,12 +104,82 @@ impl Attrs {
 /// Integer literal type kinds (`ConeIntegerLiteralConstantType` / operator type).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct IntegerLiteral {
+    /// Value of a `ConeIntegerLiteralConstantType` (0 for operator types).
     pub value: i64,
     pub is_unsigned: bool,
-    /// Literal written with explicit `L`/`u` suffix or result of an operator on literals.
+    /// `ConeIntegerConstantOperatorType`: result of an operator call on integer literals.
     pub is_operator_result: bool,
     /// Bitmask of possible types: Int=1, Long=2, Byte=4, Short=8, UInt=16, ULong=32, UByte=64, UShort=128.
+    /// Iterating bits from low to high yields upstream's `possibleTypes` order.
     pub possible: u8,
+}
+
+/// `org.jetbrains.kotlin.types.model.CaptureStatus`.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum CaptureStatus {
+    ForSubtyping,
+    ForIncorporation,
+    FromExpression,
+}
+
+/// Id of a `ConeCapturedTypeConstructor`. Every capture creates a fresh constructor, and
+/// captured types are equal iff their constructors (and nullability) are, as in FIR.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, PartialOrd, Ord)]
+pub struct CapturedConstructorId(pub u32);
+
+/// `ConeCapturedTypeConstructor`.
+pub struct CapturedConstructorData {
+    pub projection: Projection,
+    pub lower_type: Option<TypeId>,
+    pub capture_status: CaptureStatus,
+    /// `supertypes` is a `var` upstream: it is assigned once right after creation because
+    /// the supertypes may refer to the captured type itself. `None` (unset) means `null`.
+    pub supertypes: std::sync::OnceLock<Box<[TypeId]>>,
+    pub type_parameter: Option<TypeParamId>,
+}
+
+static CAPTURED_CONSTRUCTORS: LazyLock<crate::intern::Arena<CapturedConstructorData>> = LazyLock::new(crate::intern::Arena::new);
+
+impl CapturedConstructorId {
+    pub fn alloc(data: CapturedConstructorData) -> CapturedConstructorId {
+        CapturedConstructorId(CAPTURED_CONSTRUCTORS.alloc(data))
+    }
+    #[inline]
+    pub fn data(self) -> &'static CapturedConstructorData {
+        CAPTURED_CONSTRUCTORS.get(self.0)
+    }
+    /// Supertypes, empty when never initialized (`supertypes.orEmpty()`).
+    #[inline]
+    pub fn supertypes(self) -> &'static [TypeId] {
+        self.data().supertypes.get().map(|s| &s[..]).unwrap_or(&[])
+    }
+    /// Initializes the supertypes (the `supertypes = ...` assignment upstream). Panics if
+    /// they were already set: upstream assigns them exactly once.
+    pub fn init_supertypes(self, supertypes: Box<[TypeId]>) {
+        if self.data().supertypes.set(supertypes).is_err() {
+            panic!("supertypes of captured type constructor {:?} initialized twice", self);
+        }
+    }
+}
+
+/// `ConeTypeVariableTypeConstructor` data.
+pub struct TypeVarData {
+    pub debug_name: crate::name::Name,
+    pub original_type_parameter: Option<TypeParamId>,
+    /// `isContainedInInvariantOrContravariantPositions` (mutable upstream).
+    pub contained_in_invariant_or_contravariant_positions: std::sync::atomic::AtomicBool,
+}
+
+static TYPE_VARS: LazyLock<crate::intern::Arena<TypeVarData>> = LazyLock::new(crate::intern::Arena::new);
+
+impl TypeVarId {
+    pub fn alloc(data: TypeVarData) -> TypeVarId {
+        TypeVarId(TYPE_VARS.alloc(data))
+    }
+    #[inline]
+    pub fn data(self) -> &'static TypeVarData {
+        TYPE_VARS.get(self.0)
+    }
 }
 
 /// `ConeKotlinType` variants.
@@ -125,8 +195,8 @@ pub enum TypeKind {
     DefinitelyNotNull { original: TypeId },
     /// `ConeIntersectionType`.
     Intersection { types: SmallVec<[TypeId; 2]>, upper_bound_for_approximation: Option<TypeId> },
-    /// `ConeCapturedType`. `id` makes every capture distinct.
-    Captured { id: u32, projection: Projection, lower: Option<TypeId>, nullable: bool, from_type_variable: bool },
+    /// `ConeCapturedType`. The constructor id makes every capture distinct.
+    Captured { constructor: CapturedConstructorId, nullable: bool },
     /// `ConeTypeVariableType`.
     TypeVariable { var: TypeVarId, nullable: bool },
     /// `ConeStubType` (builder inference).
@@ -134,7 +204,8 @@ pub enum TypeKind {
     /// `ConeIntegerLiteralType`.
     IntegerLiteral { lit: IntegerLiteral, nullable: bool },
     /// `ConeErrorType`. `id` makes every error distinct (FIR uses identity equality).
-    Error { id: u32, kind: ErrorKind, delegated: Option<TypeId>, nullable: bool },
+    /// `nullable` is `Boolean?` upstream: `None` means unknown (`canBeNull` is then true).
+    Error { id: u32, kind: ErrorKind, delegated: Option<TypeId>, nullable: Option<bool> },
     /// `ConeDynamicType` (JS only, kept for completeness).
     Dynamic { lower: TypeId, upper: TypeId },
 }
@@ -197,10 +268,14 @@ impl TypeId {
         Self::of(TypeKind::DefinitelyNotNull { original })
     }
     pub fn error(kind: ErrorKind) -> TypeId {
-        Self::of(TypeKind::Error { id: fresh_unique(), kind, delegated: None, nullable: false })
+        Self::of(TypeKind::Error { id: fresh_unique(), kind, delegated: None, nullable: None })
     }
-    pub fn new_captured(projection: Projection, lower: Option<TypeId>, from_type_variable: bool) -> TypeId {
-        Self::of(TypeKind::Captured { id: fresh_unique(), projection, lower, nullable: false, from_type_variable })
+    pub fn error_with(kind: ErrorKind, delegated: Option<TypeId>, nullable: Option<bool>) -> TypeId {
+        Self::of(TypeKind::Error { id: fresh_unique(), kind, delegated, nullable })
+    }
+    /// `ConeCapturedType(constructor = ConeCapturedTypeConstructor(...))`.
+    pub fn new_captured(data: CapturedConstructorData) -> TypeId {
+        Self::of(TypeKind::Captured { constructor: CapturedConstructorId::alloc(data), nullable: false })
     }
 
     /// `isMarkedNullable` (does not look into flexible bounds).
@@ -211,8 +286,8 @@ impl TypeId {
             | TypeKind::Captured { nullable, .. }
             | TypeKind::TypeVariable { nullable, .. }
             | TypeKind::Stub { nullable, .. }
-            | TypeKind::IntegerLiteral { nullable, .. }
-            | TypeKind::Error { nullable, .. } => nullable,
+            | TypeKind::IntegerLiteral { nullable, .. } => nullable,
+            TypeKind::Error { nullable, .. } => nullable == Some(true),
             _ => false,
         }
     }
@@ -275,13 +350,11 @@ impl TypeId {
         let kind = match &d.kind {
             TypeKind::Class { class, args, .. } => TypeKind::Class { class: *class, args: args.clone(), nullable },
             TypeKind::TypeParameter { param, .. } => TypeKind::TypeParameter { param: *param, nullable },
-            TypeKind::Captured { id, projection, lower, from_type_variable, .. } => {
-                TypeKind::Captured { id: *id, projection: *projection, lower: *lower, nullable, from_type_variable: *from_type_variable }
-            }
+            TypeKind::Captured { constructor, .. } => TypeKind::Captured { constructor: *constructor, nullable },
             TypeKind::TypeVariable { var, .. } => TypeKind::TypeVariable { var: *var, nullable },
             TypeKind::Stub { var, for_subtyping, .. } => TypeKind::Stub { var: *var, nullable, for_subtyping: *for_subtyping },
             TypeKind::IntegerLiteral { lit, .. } => TypeKind::IntegerLiteral { lit: *lit, nullable },
-            TypeKind::Error { id, kind, delegated, .. } => TypeKind::Error { id: *id, kind: kind.clone(), delegated: *delegated, nullable },
+            TypeKind::Error { id, kind, delegated, .. } => TypeKind::Error { id: *id, kind: kind.clone(), delegated: *delegated, nullable: Some(nullable) },
             other => panic!("with_marked_nullable on {:?}", other),
         };
         Self::intern(TypeData { kind, attrs: d.attrs.clone() })

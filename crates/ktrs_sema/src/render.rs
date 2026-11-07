@@ -55,9 +55,9 @@ fn render_into(t: TypeId, out: &mut String) {
             }
             out.push(')');
         }
-        TypeKind::Captured { projection, nullable, .. } => {
+        TypeKind::Captured { constructor, nullable } => {
             out.push_str("CapturedType(");
-            render_projection(*projection, out);
+            render_projection(constructor.data().projection, out);
             out.push(')');
             if *nullable {
                 out.push('?');
