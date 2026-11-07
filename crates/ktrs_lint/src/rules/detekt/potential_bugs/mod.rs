@@ -15,6 +15,11 @@ mod useless_postfix_expression;
 mod util;
 
 // Rules requiring type resolution.
+mod has_platform_type;
+mod implicit_default_locale;
+mod map_get_with_not_null_assertion_operator;
+mod unsafe_cast;
+mod unsafe_call_on_nullable_type;
 mod deprecation;
 mod unnecessary_not_null_operator;
 mod unnecessary_safe_call;
@@ -39,5 +44,10 @@ pub fn providers() -> Vec<RuleProvider> {
         unnecessary_not_null_operator::provider(),
         unnecessary_safe_call::provider(),
         unreachable_code::provider(),
+        unsafe_call_on_nullable_type::provider(),
+        unsafe_cast::provider(),
+        map_get_with_not_null_assertion_operator::provider(),
+        implicit_default_locale::provider(),
+        has_platform_type::provider(),
     ]
 }
