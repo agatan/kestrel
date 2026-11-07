@@ -297,8 +297,9 @@ fn kdoc_markdown_links(text: &str) -> Vec<&str> {
                 b'[' if !in_code_span => {
                     if let Some(len) = qualified_name_len(&line[i + 1..]) {
                         // `{CODE_LINK} / [^\(\[]`: a link followed by `(` or `[` is a regular link.
-                        let after = &line[i + 2 + len.min(line.len() - i - 2)..];
-                        if line[i + 1 + len..].starts_with(']') && !after.starts_with(['(', '[']) {
+                        let followed_by_regular_link =
+                            line[i + 1 + len..].strip_prefix(']').map(|after| after.starts_with(['(', '[']));
+                        if followed_by_regular_link == Some(false) {
                             links.push(&line[i..i + len + 2]);
                             i += len + 2;
                             continue;

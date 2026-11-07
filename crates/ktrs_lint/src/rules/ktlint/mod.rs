@@ -7,6 +7,8 @@ use crate::rule::RuleProvider;
 pub mod common;
 #[cfg(test)]
 pub(crate) mod test_support;
+#[cfg(test)]
+mod robustness_tests;
 
 pub mod annotation_on_separate_line;
 pub mod annotation_spacing;

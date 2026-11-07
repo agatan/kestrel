@@ -26,6 +26,11 @@ pub struct LintTest {
     rule_set_props: Vec<(String, String)>,
     path: Option<String>,
     script: bool,
+    /// Whether the test loads ktlint's `MaxLineLengthRule` (max line length then defaults to the
+    /// code style's value instead of off).
+    max_line_length_rule: bool,
+    /// Rule properties whose ktlint default for `ktlint_official` differs from the wrapper default.
+    official_defaults: Vec<(String, String)>,
 }
 
 /// Start a test for the rule with detekt id `rule_id` on `code`.
@@ -34,10 +39,12 @@ pub fn lint(rule_id: &'static str, code: &str) -> LintTest {
         rule_id,
         code: code.to_owned(),
         code_style: "ktlint_official".to_owned(),
-        props: vec![("maxLineLength".to_owned(), i32::MAX.to_string())],
+        props: Vec::new(),
         rule_set_props: Vec::new(),
         path: None,
         script: false,
+        max_line_length_rule: false,
+        official_defaults: Vec::new(),
     }
 }
 
@@ -83,6 +90,20 @@ impl LintTest {
         self.max_line_length(n)
     }
 
+    /// The ktlint test adds `MaxLineLengthRule`: without an explicit value the max line length is
+    /// the code style default (ktlint_official 140, android_studio 100, intellij_idea off).
+    pub fn with_max_line_length_rule(mut self) -> Self {
+        self.max_line_length_rule = true;
+        self
+    }
+
+    /// Use `value` for `key` when the code style is `ktlint_official` and the test does not set it
+    /// (ktlint's `ktlintOfficialCodeStyleDefaultValue`).
+    pub fn official_default(mut self, key: &str, value: impl ToString) -> Self {
+        self.official_defaults.push((key.to_owned(), value.to_string()));
+        self
+    }
+
     /// `asKotlinScript()`.
     pub fn script(mut self) -> Self {
         self.script = true;
@@ -102,7 +123,23 @@ impl LintTest {
             y.push_str(&format!("  {k}: {}\n", yaml_quote(v)));
         }
         y.push_str(&format!("  {}:\n    active: true\n", self.rule_id));
-        for (k, v) in &self.props {
+        let mut props = self.props.clone();
+        if !props.iter().any(|(k, _)| k == "maxLineLength") {
+            let v = match (self.max_line_length_rule, self.code_style.as_str()) {
+                (true, "ktlint_official") => 140,
+                (true, "android_studio") => 100,
+                _ => i32::MAX as i64,
+            };
+            props.push(("maxLineLength".to_owned(), v.to_string()));
+        }
+        if self.code_style == "ktlint_official" {
+            for (k, v) in &self.official_defaults {
+                if !props.iter().any(|(pk, _)| pk == k) {
+                    props.push((k.clone(), v.clone()));
+                }
+            }
+        }
+        for (k, v) in &props {
             y.push_str(&format!("    {k}: {}\n", yaml_quote(v)));
         }
         Config::from_yaml_str(&y).expect("test config")
