@@ -72,7 +72,13 @@ impl ParsedFile {
                 (ImportKind::Module, _) => imports.modules.push(fq.as_string()),
             }
         }
-        ParsedFile { file, text, unit, package, imports }
+        ParsedFile {
+            file,
+            text,
+            unit,
+            package,
+            imports,
+        }
     }
 
     pub fn top_level_type(&self, name: Name) -> Option<&TypeDecl> {
@@ -91,23 +97,38 @@ pub(crate) struct SourceClassRef {
 
 impl SourceClassRef {
     pub fn find(file: Arc<ParsedFile>, relative: &[Name]) -> Option<SourceClassRef> {
-        let top = file.unit.types.iter().position(|t| t.name.name == relative[0])?;
+        let top = file
+            .unit
+            .types
+            .iter()
+            .position(|t| t.name.name == relative[0])?;
         let mut path = vec![top as u32];
         let mut decl = &file.unit.types[top];
         for &n in &relative[1..] {
-            let i = decl.members.iter().position(|m| matches!(m, Member::Type(t) if t.name.name == n))?;
+            let i = decl
+                .members
+                .iter()
+                .position(|m| matches!(m, Member::Type(t) if t.name.name == n))?;
             path.push(i as u32);
-            let Member::Type(t) = &decl.members[i] else { unreachable!() };
+            let Member::Type(t) = &decl.members[i] else {
+                unreachable!()
+            };
             decl = t;
         }
-        let id = ClassId::new(file.package, FqName::from_segments(relative.iter().copied()), false);
+        let id = ClassId::new(
+            file.package,
+            FqName::from_segments(relative.iter().copied()),
+            false,
+        );
         Some(SourceClassRef { file, path, id })
     }
 
     pub fn decl(&self) -> &TypeDecl {
         let mut decl = &self.file.unit.types[self.path[0] as usize];
         for &i in &self.path[1..] {
-            let Member::Type(t) = &decl.members[i as usize] else { unreachable!("path points at a type") };
+            let Member::Type(t) = &decl.members[i as usize] else {
+                unreachable!("path points at a type")
+            };
             decl = t;
         }
         decl
@@ -117,21 +138,35 @@ impl SourceClassRef {
         (self.path.len() > 1).then(|| SourceClassRef {
             file: self.file.clone(),
             path: self.path[..self.path.len() - 1].to_vec(),
-            id: self.id.outer().expect("nested source class has an outer id"),
+            id: self
+                .id
+                .outer()
+                .expect("nested source class has an outer id"),
         })
     }
 
     fn nested(&self, member_index: usize, name: Name) -> SourceClassRef {
         let mut path = self.path.clone();
         path.push(member_index as u32);
-        SourceClassRef { file: self.file.clone(), path, id: self.id.nested(name) }
+        SourceClassRef {
+            file: self.file.clone(),
+            path,
+            id: self.id.nested(name),
+        }
     }
 }
 
 /// `JavaClassOverAst.isStatic`.
 fn class_is_static(decl: &TypeDecl, outer: Option<&TypeDecl>) -> bool {
     decl.modifiers.has(modifier::STATIC)
-        || (outer.is_some() && matches!(decl.kind, TypeDeclKind::Interface | TypeDeclKind::Annotation | TypeDeclKind::Enum | TypeDeclKind::Record))
+        || (outer.is_some()
+            && matches!(
+                decl.kind,
+                TypeDeclKind::Interface
+                    | TypeDeclKind::Annotation
+                    | TypeDeclKind::Enum
+                    | TypeDeclKind::Record
+            ))
         || outer.is_some_and(|o| o.is_interface())
 }
 
@@ -141,7 +176,11 @@ fn class_visibility(decl: &TypeDecl, outer: Option<&TypeDecl>, is_static: bool) 
     if outer.is_some_and(|o| o.is_interface()) || m.has(modifier::PUBLIC) {
         JavaVisibility::Public
     } else if m.has(modifier::PROTECTED) {
-        if is_static { JavaVisibility::ProtectedStatic } else { JavaVisibility::ProtectedAndPackage }
+        if is_static {
+            JavaVisibility::ProtectedStatic
+        } else {
+            JavaVisibility::ProtectedAndPackage
+        }
     } else if m.has(modifier::PRIVATE) {
         JavaVisibility::Private
     } else {
@@ -173,7 +212,10 @@ pub(crate) fn declares_field(r: &SourceClassRef, name: Name) -> bool {
 /// `JavaMethodOverAst.isAbstract`.
 fn method_is_abstract(m: &MethodDecl, in_interface: bool) -> bool {
     m.modifiers.has(modifier::ABSTRACT)
-        || (in_interface && !m.modifiers.has(modifier::DEFAULT) && !m.modifiers.has(modifier::STATIC) && !m.modifiers.has(modifier::PRIVATE))
+        || (in_interface
+            && !m.modifiers.has(modifier::DEFAULT)
+            && !m.modifiers.has(modifier::STATIC)
+            && !m.modifiers.has(modifier::PRIVATE))
 }
 
 fn methods_of(decl: &TypeDecl) -> impl Iterator<Item = &MethodDecl> {
@@ -190,7 +232,11 @@ fn member_visibility(m: &Modifiers, in_interface: bool) -> JavaVisibility {
     } else if in_interface || m.has(modifier::PUBLIC) {
         JavaVisibility::Public
     } else if m.has(modifier::PROTECTED) {
-        if m.has(modifier::STATIC) { JavaVisibility::ProtectedStatic } else { JavaVisibility::ProtectedAndPackage }
+        if m.has(modifier::STATIC) {
+            JavaVisibility::ProtectedStatic
+        } else {
+            JavaVisibility::ProtectedAndPackage
+        }
     } else {
         JavaVisibility::Package
     }
@@ -202,22 +248,36 @@ fn java_lang(name: &str) -> ClassId {
 
 /// `ImplicitSupertypeForJavaDirect` / `EnumSupertypeForJavaDirect`: resolved by existence only.
 fn implicit_supertype(s: &JavaModelSession, id: ClassId) -> Result<JavaClassifierType> {
-    let classifier = if s.class_exists(id)? { JavaClassifier::Class(id) } else { JavaClassifier::Unresolved(id.as_fq_name()) };
+    let classifier = if s.class_exists(id)? {
+        JavaClassifier::Class(id)
+    } else {
+        JavaClassifier::Unresolved(id.as_fq_name())
+    };
     Ok(JavaClassifierType::new(classifier))
 }
 
 /// `JavaClassOverAst.supertypes`.
-pub(crate) fn compute_supertypes(s: &JavaModelSession, r: &SourceClassRef) -> Result<Vec<JavaClassifierType>> {
+pub(crate) fn compute_supertypes(
+    s: &JavaModelSession,
+    r: &SourceClassRef,
+) -> Result<Vec<JavaClassifierType>> {
     let decl = r.decl();
     let scope = Scope::supertype_scope(r);
     let mut result = Vec::new();
     match decl.kind {
         TypeDeclKind::Enum => {
             let mut enum_type = implicit_supertype(s, java_lang("Enum"))?;
-            enum_type.type_arguments.push(JavaType::Classifier(JavaClassifierType::new(JavaClassifier::Class(r.id))));
+            enum_type
+                .type_arguments
+                .push(JavaType::Classifier(JavaClassifierType::new(
+                    JavaClassifier::Class(r.id),
+                )));
             result.push(enum_type);
         }
-        TypeDeclKind::Annotation => result.push(implicit_supertype(s, ClassId::from_string("java/lang/annotation/Annotation"))?),
+        TypeDeclKind::Annotation => result.push(implicit_supertype(
+            s,
+            ClassId::from_string("java/lang/annotation/Annotation"),
+        )?),
         TypeDeclKind::Record => result.push(implicit_supertype(s, java_lang("Record"))?),
         _ => {}
     }
@@ -248,7 +308,9 @@ pub(crate) fn supertype_refs(decl: &TypeDecl) -> Vec<SupertypeRef<'_>> {
     let mut out = Vec::new();
     match decl.kind {
         TypeDeclKind::Enum => out.push(SupertypeRef::Implicit(java_lang("Enum"))),
-        TypeDeclKind::Annotation => out.push(SupertypeRef::Implicit(ClassId::from_string("java/lang/annotation/Annotation"))),
+        TypeDeclKind::Annotation => out.push(SupertypeRef::Implicit(ClassId::from_string(
+            "java/lang/annotation/Annotation",
+        ))),
         TypeDeclKind::Record => out.push(SupertypeRef::Implicit(java_lang("Record"))),
         _ => {}
     }
@@ -261,7 +323,11 @@ pub(crate) fn supertype_refs(decl: &TypeDecl) -> Vec<SupertypeRef<'_>> {
 }
 
 /// `JavaFieldOverAst.initializerValue` for a field of class `r` (used across classes).
-pub(crate) fn field_constant_value(s: &JavaModelSession, r: &SourceClassRef, name: Name) -> Result<Option<JavaConstant>> {
+pub(crate) fn field_constant_value(
+    s: &JavaModelSession,
+    r: &SourceClassRef,
+    name: Name,
+) -> Result<Option<JavaConstant>> {
     let decl = r.decl();
     let Some(field) = decl.members.iter().find_map(|m| match m {
         Member::Field(f) if f.name.name == name => Some(f),
@@ -281,7 +347,9 @@ fn field_initializer_value(
     in_interface: bool,
     ty: &JavaType,
 ) -> Result<Option<JavaConstant>> {
-    let Some(init) = &field.initializer else { return Ok(None) };
+    let Some(init) = &field.initializer else {
+        return Ok(None);
+    };
     if !(in_interface || field.modifiers.has(modifier::FINAL)) {
         return Ok(None);
     }
@@ -290,20 +358,36 @@ fn field_initializer_value(
         JavaType::Classifier(c) if is_string(c) => None,
         _ => return Ok(None),
     };
-    let Some(v) = resolve::evaluate_constant(s, scope, init)? else { return Ok(None) };
+    let Some(v) = resolve::evaluate_constant(s, scope, init)? else {
+        return Ok(None);
+    };
     Ok(constant::coerce_to_field_type(v, primitive))
 }
 
 fn is_string(c: &JavaClassifierType) -> bool {
     match c.classifier {
         JavaClassifier::Class(id) => id == java_lang("String"),
-        JavaClassifier::Unresolved(fq) => fq.as_string() == "String" || fq.as_string() == "java.lang.String",
+        JavaClassifier::Unresolved(fq) => {
+            fq.as_string() == "String" || fq.as_string() == "java.lang.String"
+        }
         JavaClassifier::TypeParameter(_) => false,
     }
 }
 
 fn span(s: SourceSpan) -> Option<SourceSpan> {
     Some(s)
+}
+
+/// `JavaClassOverAst.annotations` alone.
+pub(crate) fn class_annotations(
+    s: &JavaModelSession,
+    r: &SourceClassRef,
+) -> Result<Vec<JavaAnnotation>> {
+    types::annotations(
+        s,
+        &Scope::class_resolution_scope(r),
+        &r.decl().modifiers.annotations,
+    )
 }
 
 /// `JavaClassOverAst` and its members.
@@ -318,16 +402,27 @@ pub(crate) fn build_class(s: &JavaModelSession, r: &SourceClassRef) -> Result<Ja
     let is_record = decl.kind == TypeDeclKind::Record;
     let is_annotation_type = decl.kind == TypeDeclKind::Annotation;
     let is_value = decl.modifiers.has(modifier::VALUE);
-    let any_abstract_method = methods_of(decl).any(|m| m.return_type.is_some() && method_is_abstract(m, is_interface));
+    let any_abstract_method =
+        methods_of(decl).any(|m| m.return_type.is_some() && method_is_abstract(m, is_interface));
     let is_static = class_is_static(decl, outer_decl);
     let modifiers = JavaModifiers {
         visibility: class_visibility(decl, outer_decl, is_static),
-        is_abstract: decl.modifiers.has(modifier::ABSTRACT) || is_interface || ((is_annotation_type || is_enum) && any_abstract_method),
+        is_abstract: decl.modifiers.has(modifier::ABSTRACT)
+            || is_interface
+            || ((is_annotation_type || is_enum) && any_abstract_method),
         is_static,
-        is_final: (is_enum && !any_abstract_method) || is_record || is_value || decl.modifiers.has(modifier::FINAL),
+        is_final: (is_enum && !any_abstract_method)
+            || is_record
+            || is_value
+            || decl.modifiers.has(modifier::FINAL),
     };
 
-    let type_parameters = types::type_parameters(s, &class_scope, &decl.type_parameters, TypeParameterOwner::Class(r.id))?;
+    let type_parameters = types::type_parameters(
+        s,
+        &class_scope,
+        &decl.type_parameters,
+        TypeParameterOwner::Class(r.id),
+    )?;
     let supertypes = match s.supertypes(r.id)? {
         Some(st) => st.to_vec(),
         // Cycle: compute without the guard's cache (the class is its own ancestor).
@@ -339,11 +434,13 @@ pub(crate) fn build_class(s: &JavaModelSession, r: &SourceClassRef) -> Result<Ja
     let permitted_types = match &decl.permits {
         Some(list) => list
             .iter()
-            .filter_map(|t| match types::java_type(s, &Scope::supertype_scope(r), t, &[]) {
-                Ok(JavaType::Classifier(c)) => Some(Ok(c)),
-                Ok(_) => None,
-                Err(e) => Some(Err(e)),
-            })
+            .filter_map(
+                |t| match types::java_type(s, &Scope::supertype_scope(r), t, &[]) {
+                    Ok(JavaType::Classifier(c)) => Some(Ok(c)),
+                    Ok(_) => None,
+                    Err(e) => Some(Err(e)),
+                },
+            )
             .collect::<Result<Vec<_>>>()?,
         None if is_sealed => implicit_permitted_types(s, r)?,
         None => Vec::new(),
@@ -358,7 +455,12 @@ pub(crate) fn build_class(s: &JavaModelSession, r: &SourceClassRef) -> Result<Ja
             Member::Type(t) => inner_class_names.push(t.name.name),
             Member::EnumConstant(c) => fields.push(JavaField {
                 name: c.name.name,
-                modifiers: JavaModifiers { visibility: JavaVisibility::Public, is_abstract: false, is_static: true, is_final: true },
+                modifiers: JavaModifiers {
+                    visibility: JavaVisibility::Public,
+                    is_abstract: false,
+                    is_static: true,
+                    is_final: true,
+                },
                 annotations: types::annotations(s, &member_scope, &c.modifiers.annotations)?,
                 is_deprecated_in_javadoc: c.modifiers.deprecated_doc,
                 is_enum_entry: true,
@@ -374,16 +476,19 @@ pub(crate) fn build_class(s: &JavaModelSession, r: &SourceClassRef) -> Result<Ja
                 let type_use = types::type_use_only(s, &annotations)?;
                 let ty = types::java_type(s, &member_scope, &f.ty, &type_use)?;
                 let is_static = is_interface || m.has(modifier::STATIC);
-                let initializer_value = field_initializer_value(s, &member_scope, f, is_interface, &ty)?;
+                let initializer_value =
+                    field_initializer_value(s, &member_scope, f, is_interface, &ty)?;
                 fields.push(JavaField {
                     name: f.name.name,
                     modifiers: JavaModifiers {
-                        visibility: if is_interface {
-                            JavaVisibility::Public
-                        } else if m.has(modifier::PUBLIC) {
+                        visibility: if is_interface || m.has(modifier::PUBLIC) {
                             JavaVisibility::Public
                         } else if m.has(modifier::PROTECTED) {
-                            if is_static { JavaVisibility::ProtectedStatic } else { JavaVisibility::ProtectedAndPackage }
+                            if is_static {
+                                JavaVisibility::ProtectedStatic
+                            } else {
+                                JavaVisibility::ProtectedAndPackage
+                            }
                         } else if m.has(modifier::PRIVATE) {
                             JavaVisibility::Private
                         } else {
@@ -405,11 +510,18 @@ pub(crate) fn build_class(s: &JavaModelSession, r: &SourceClassRef) -> Result<Ja
             }
             Member::Method(m) => {
                 let owner = if m.return_type.is_some() {
-                    TypeParameterOwner::Method { class: r.id, index: methods.len() as u32 }
+                    TypeParameterOwner::Method {
+                        class: r.id,
+                        index: methods.len() as u32,
+                    }
                 } else {
-                    TypeParameterOwner::Constructor { class: r.id, index: constructors.len() as u32 }
+                    TypeParameterOwner::Constructor {
+                        class: r.id,
+                        index: constructors.len() as u32,
+                    }
                 };
-                let type_parameters = types::type_parameters(s, &member_scope, &m.type_parameters, owner)?;
+                let type_parameters =
+                    types::type_parameters(s, &member_scope, &m.type_parameters, owner)?;
                 let method_scope = member_scope.with_own_type_parameters(&m.type_parameters, owner);
                 let annotations = types::annotations(s, &method_scope, &m.modifiers.annotations)?;
                 let value_parameters = m
@@ -421,10 +533,13 @@ pub(crate) fn build_class(s: &JavaModelSession, r: &SourceClassRef) -> Result<Ja
                     Some(rt) => {
                         let type_use = types::type_use_only(s, &annotations)?;
                         let return_type = types::java_type(s, &method_scope, rt, &type_use)?;
-                        let annotation_parameter_default_value = match (&m.default_value, is_annotation_type) {
-                            (Some(v), true) => Some(types::annotation_argument(s, &method_scope, None, v)?),
-                            _ => None,
-                        };
+                        let annotation_parameter_default_value =
+                            match (&m.default_value, is_annotation_type) {
+                                (Some(v), true) => {
+                                    Some(types::annotation_argument(s, &method_scope, None, v)?)
+                                }
+                                _ => None,
+                            };
                         methods.push(JavaMethod {
                             name: m.name.name,
                             modifiers: JavaModifiers {
@@ -445,7 +560,11 @@ pub(crate) fn build_class(s: &JavaModelSession, r: &SourceClassRef) -> Result<Ja
                     }
                     None => constructors.push(JavaConstructor {
                         modifiers: JavaModifiers {
-                            visibility: if is_enum { JavaVisibility::Private } else { member_visibility(&m.modifiers, is_interface) },
+                            visibility: if is_enum {
+                                JavaVisibility::Private
+                            } else {
+                                member_visibility(&m.modifiers, is_interface)
+                            },
                             is_abstract: false,
                             is_static: false,
                             is_final: true,
@@ -485,7 +604,10 @@ pub(crate) fn build_class(s: &JavaModelSession, r: &SourceClassRef) -> Result<Ja
 
     Ok(JavaClass {
         class_id: r.id,
-        origin: JavaClassOrigin::Source { file: r.file.file, span: decl.span },
+        origin: JavaClassOrigin::Source {
+            file: r.file.file,
+            span: decl.span,
+        },
         modifiers,
         annotations,
         is_deprecated_in_javadoc: decl.modifiers.deprecated_doc,
@@ -509,10 +631,17 @@ pub(crate) fn build_class(s: &JavaModelSession, r: &SourceClassRef) -> Result<Ja
 
 /// `deriveImplicitPermittedTypes`: classes of the same compilation unit whose direct supertypes
 /// include this class.
-fn implicit_permitted_types(s: &JavaModelSession, r: &SourceClassRef) -> Result<Vec<JavaClassifierType>> {
+fn implicit_permitted_types(
+    s: &JavaModelSession,
+    r: &SourceClassRef,
+) -> Result<Vec<JavaClassifierType>> {
     let mut candidates = Vec::new();
     for (i, t) in r.file.unit.types.iter().enumerate() {
-        let top = SourceClassRef { file: r.file.clone(), path: vec![i as u32], id: ClassId::new(r.file.package, FqName::ROOT.child(t.name.name), false) };
+        let top = SourceClassRef {
+            file: r.file.clone(),
+            path: vec![i as u32],
+            id: ClassId::new(r.file.package, FqName::ROOT.child(t.name.name), false),
+        };
         collect_classes(top, &mut candidates);
     }
     let mut out = Vec::new();
@@ -520,8 +649,13 @@ fn implicit_permitted_types(s: &JavaModelSession, r: &SourceClassRef) -> Result<
         if c.id == r.id {
             continue;
         }
-        let Some(sts) = s.supertypes(c.id)? else { continue };
-        if sts.iter().any(|st| st.classifier == JavaClassifier::Class(r.id)) {
+        let Some(sts) = s.supertypes(c.id)? else {
+            continue;
+        };
+        if sts
+            .iter()
+            .any(|st| st.classifier == JavaClassifier::Class(r.id))
+        {
             out.push(JavaClassifierType::new(JavaClassifier::Class(c.id)));
         }
     }

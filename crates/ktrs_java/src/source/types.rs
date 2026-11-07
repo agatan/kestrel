@@ -6,8 +6,8 @@
 use ktrs_sema::name::{ClassId, FqName, Name};
 use rustc_hash::FxHashSet;
 
-use super::resolve::{self, Scope};
 use super::constant;
+use super::resolve::{self, Scope};
 use crate::binary::context::top_level_class_id;
 use crate::env::Env;
 use crate::error::Result;
@@ -17,18 +17,33 @@ use crate::syntax::ast::{AnnotationAst, Expr, ParameterAst, TypeAst, TypeParamet
 
 /// `createJavaType`. `member_annotations` are the TYPE_USE annotations of the declaration's
 /// modifier list; they annotate the element type (JLS 9.7.4).
-pub(crate) fn java_type(s: &JavaModelSession, scope: &Scope, ty: &TypeAst, member_annotations: &[JavaAnnotation]) -> Result<JavaType> {
+pub(crate) fn java_type(
+    s: &JavaModelSession,
+    scope: &Scope,
+    ty: &TypeAst,
+    member_annotations: &[JavaAnnotation],
+) -> Result<JavaType> {
     Ok(match ty {
-        TypeAst::Primitive { ty, annotations, .. } => {
+        TypeAst::Primitive {
+            ty, annotations, ..
+        } => {
             let mut all = member_annotations.to_vec();
             all.extend(self::annotations(s, scope, annotations)?);
-            JavaType::Primitive(JavaPrimitiveType { ty: *ty, annotations: all })
+            JavaType::Primitive(JavaPrimitiveType {
+                ty: *ty,
+                annotations: all,
+            })
         }
-        TypeAst::Array { component, annotations } => JavaType::Array(JavaArrayType {
+        TypeAst::Array {
+            component,
+            annotations,
+        } => JavaType::Array(JavaArrayType {
             component_type: Box::new(java_type(s, scope, component, member_annotations)?),
             annotations: self::annotations(s, scope, annotations)?,
         }),
-        TypeAst::Wildcard { annotations, bound, .. } => {
+        TypeAst::Wildcard {
+            annotations, bound, ..
+        } => {
             let mut all = member_annotations.to_vec();
             all.extend(self::annotations(s, scope, annotations)?);
             JavaType::Wildcard(JavaWildcardType {
@@ -40,13 +55,20 @@ pub(crate) fn java_type(s: &JavaModelSession, scope: &Scope, ty: &TypeAst, membe
                 annotations: all,
             })
         }
-        TypeAst::Class { parts, .. } => JavaType::Classifier(classifier_type(s, scope, parts, member_annotations)?),
+        TypeAst::Class { parts, .. } => {
+            JavaType::Classifier(classifier_type(s, scope, parts, member_annotations)?)
+        }
     })
 }
 
 /// `JavaClassifierTypeOverAst`. Annotations in front of a qualified name bind to its leftmost
 /// segment and are dropped; those in front of the last segment annotate the type.
-fn classifier_type(s: &JavaModelSession, scope: &Scope, parts: &[TypePart], member_annotations: &[JavaAnnotation]) -> Result<JavaClassifierType> {
+fn classifier_type(
+    s: &JavaModelSession,
+    scope: &Scope,
+    parts: &[TypePart],
+    member_annotations: &[JavaAnnotation],
+) -> Result<JavaClassifierType> {
     let names: Vec<Name> = parts.iter().map(|p| p.name.name).collect();
     let classifier = match resolve::resolve_classifier(s, scope, &names)? {
         Some(c) => c,
@@ -60,14 +82,22 @@ fn classifier_type(s: &JavaModelSession, scope: &Scope, parts: &[TypePart], memb
     let is_raw = arguments.iter().any(Option::is_none);
     Ok(JavaClassifierType {
         classifier,
-        type_arguments: if is_raw { Vec::new() } else { arguments.into_iter().flatten().collect() },
+        type_arguments: if is_raw {
+            Vec::new()
+        } else {
+            arguments.into_iter().flatten().collect()
+        },
         is_raw,
         annotations,
     })
 }
 
 fn args_of(s: &JavaModelSession, scope: &Scope, part: &TypePart) -> Result<Vec<JavaType>> {
-    part.type_arguments.iter().flatten().map(|t| java_type(s, scope, t, &[])).collect()
+    part.type_arguments
+        .iter()
+        .flatten()
+        .map(|t| java_type(s, scope, t, &[]))
+        .collect()
 }
 
 /// `computeTypeArguments`: own arguments, then the enclosing instances' ones (explicit, implicit
@@ -108,9 +138,13 @@ fn type_arguments(
             if let JavaClassifier::Class(id) = classifier {
                 let all = all_type_parameter_refs(s, id)?;
                 for r in all.iter().skip(own_count + written) {
-                    let TypeParameterOwner::Class(owner) = r.owner else { unreachable!() };
+                    let TypeParameterOwner::Class(owner) = r.owner else {
+                        unreachable!()
+                    };
                     own.push(if is_in_scope_of_declaring_class(s, scope, owner)? {
-                        Some(JavaType::Classifier(JavaClassifierType::new(JavaClassifier::TypeParameter(*r))))
+                        Some(JavaType::Classifier(JavaClassifierType::new(
+                            JavaClassifier::TypeParameter(*r),
+                        )))
                     } else {
                         None
                     });
@@ -119,7 +153,9 @@ fn type_arguments(
             return Ok(own);
         }
     }
-    let (Some(id), Some(shape)) = (class, shape) else { return Ok(own) };
+    let (Some(id), Some(shape)) = (class, shape) else {
+        return Ok(own);
+    };
     if shape.is_static {
         return Ok(own);
     }
@@ -132,9 +168,12 @@ fn type_arguments(
             if !is_in_scope_of_declaring_class(s, scope, o)? {
                 any_out_of_scope = true;
             }
-            outer_type_parameters.extend(
-                os.type_parameters.iter().map(|&name| JavaTypeParameterRef { owner: TypeParameterOwner::Class(o), name }),
-            );
+            outer_type_parameters.extend(os.type_parameters.iter().map(|&name| {
+                JavaTypeParameterRef {
+                    owner: TypeParameterOwner::Class(o),
+                    name,
+                }
+            }));
         }
         outer = if os.is_static { None } else { o.outer() };
     }
@@ -145,7 +184,10 @@ fn type_arguments(
     // inside `Outer`); a qualifier that merely inherits the inner class takes them from its
     // supertypes.
     let is_qualified = names.len() > 1;
-    let qualified_by_declaring_outer = is_qualified && id.outer().is_some_and(|o| o.short_name() == names[names.len() - 2]);
+    let qualified_by_declaring_outer = is_qualified
+        && id
+            .outer()
+            .is_some_and(|o| o.short_name() == names[names.len() - 2]);
     if any_out_of_scope || is_qualified {
         if !qualified_by_declaring_outer {
             if let Some(recovered) = recover_inherited_outer_type_arguments(s, scope, id)? {
@@ -156,13 +198,21 @@ fn type_arguments(
         own.extend(std::iter::repeat_n(None, outer_type_parameters.len()));
         return Ok(own);
     }
-    own.extend(outer_type_parameters.into_iter().map(|r| Some(JavaType::Classifier(JavaClassifierType::new(JavaClassifier::TypeParameter(r))))));
+    own.extend(outer_type_parameters.into_iter().map(|r| {
+        Some(JavaType::Classifier(JavaClassifierType::new(
+            JavaClassifier::TypeParameter(r),
+        )))
+    }));
     Ok(own)
 }
 
 /// Whether the reference is written inside `declaring` (so its type parameters denote the
 /// enclosing instance's ones).
-fn is_in_scope_of_declaring_class(s: &JavaModelSession, scope: &Scope, declaring: ClassId) -> Result<bool> {
+fn is_in_scope_of_declaring_class(
+    s: &JavaModelSession,
+    scope: &Scope,
+    declaring: ClassId,
+) -> Result<bool> {
     let mut enclosing = scope.containing;
     while let Some(e) = enclosing {
         if e == declaring {
@@ -182,16 +232,32 @@ fn all_type_parameter_refs(s: &JavaModelSession, id: ClassId) -> Result<Vec<Java
     let mut out = Vec::new();
     let mut current = Some(id);
     while let Some(c) = current {
-        let Some(shape) = s.class_shape(c)? else { break };
-        out.extend(shape.type_parameters.iter().map(|&name| JavaTypeParameterRef { owner: TypeParameterOwner::Class(c), name }));
+        let Some(shape) = s.class_shape(c)? else {
+            break;
+        };
+        out.extend(
+            shape
+                .type_parameters
+                .iter()
+                .map(|&name| JavaTypeParameterRef {
+                    owner: TypeParameterOwner::Class(c),
+                    name,
+                }),
+        );
         current = if shape.is_static { None } else { c.outer() };
     }
     Ok(out)
 }
 
 /// `recoverInheritedOuterTypeArguments`.
-fn recover_inherited_outer_type_arguments(s: &JavaModelSession, scope: &Scope, inner: ClassId) -> Result<Option<Vec<JavaType>>> {
-    let Some(outer) = inner.outer() else { return Ok(None) };
+fn recover_inherited_outer_type_arguments(
+    s: &JavaModelSession,
+    scope: &Scope,
+    inner: ClassId,
+) -> Result<Option<Vec<JavaType>>> {
+    let Some(outer) = inner.outer() else {
+        return Ok(None);
+    };
     let mut current = scope.containing;
     while let Some(inheriting) = current {
         if let Some(supertypes) = s.supertypes(inheriting)? {
@@ -199,7 +265,11 @@ fn recover_inherited_outer_type_arguments(s: &JavaModelSession, scope: &Scope, i
                 let mut visited = FxHashSet::default();
                 if let Some(args) = find_type_args_in_hierarchy(s, st, outer, &mut visited)? {
                     let chain = declaration_chain(s, inheriting)?;
-                    return Ok(Some(args.into_iter().map(|a| within_declaration_chain(a, &chain)).collect()));
+                    return Ok(Some(
+                        args.into_iter()
+                            .map(|a| within_declaration_chain(a, &chain))
+                            .collect(),
+                    ));
                 }
             }
         }
@@ -216,7 +286,11 @@ fn declaration_chain(s: &JavaModelSession, start: ClassId) -> Result<Vec<ClassId
     let mut current = Some(start);
     while let Some(c) = current {
         chain.push(c);
-        current = if s.class_shape(c)?.is_none_or(|sh| sh.is_static) { None } else { c.outer() };
+        current = if s.class_shape(c)?.is_none_or(|sh| sh.is_static) {
+            None
+        } else {
+            c.outer()
+        };
     }
     Ok(chain)
 }
@@ -224,13 +298,22 @@ fn declaration_chain(s: &JavaModelSession, start: ClassId) -> Result<Vec<ClassId
 /// A recovered type parameter outside the reference's declaration chain has no binding there:
 /// it becomes an unbounded wildcard (`firBackedJavaType`).
 fn within_declaration_chain(t: JavaType, chain: &[ClassId]) -> JavaType {
-    if let JavaType::Classifier(JavaClassifierType { classifier: JavaClassifier::TypeParameter(r), .. }) = &t {
+    if let JavaType::Classifier(JavaClassifierType {
+        classifier: JavaClassifier::TypeParameter(r),
+        ..
+    }) = &t
+    {
         let owner_class = match r.owner {
             TypeParameterOwner::Class(c) => c,
-            TypeParameterOwner::Method { class, .. } | TypeParameterOwner::Constructor { class, .. } => class,
+            TypeParameterOwner::Method { class, .. }
+            | TypeParameterOwner::Constructor { class, .. } => class,
         };
         if !matches!(r.owner, TypeParameterOwner::Class(_)) || !chain.contains(&owner_class) {
-            return JavaType::Wildcard(JavaWildcardType { bound: None, is_extends: true, annotations: Vec::new() });
+            return JavaType::Wildcard(JavaWildcardType {
+                bound: None,
+                is_extends: true,
+                annotations: Vec::new(),
+            });
         }
     }
     t
@@ -242,15 +325,23 @@ fn find_type_args_in_hierarchy(
     target: ClassId,
     visited: &mut FxHashSet<ClassId>,
 ) -> Result<Option<Vec<JavaType>>> {
-    let JavaClassifier::Class(id) = ty.classifier else { return Ok(None) };
+    let JavaClassifier::Class(id) = ty.classifier else {
+        return Ok(None);
+    };
     if id == target {
         return Ok(Some(ty.type_arguments.clone()));
     }
     if !visited.insert(id) {
         return Ok(None);
     }
-    let Some(supertypes) = s.supertypes(id)? else { return Ok(None) };
-    let params = if ty.type_arguments.is_empty() { Vec::new() } else { all_type_parameter_refs(s, id)? };
+    let Some(supertypes) = s.supertypes(id)? else {
+        return Ok(None);
+    };
+    let params = if ty.type_arguments.is_empty() {
+        Vec::new()
+    } else {
+        all_type_parameter_refs(s, id)?
+    };
     for st in supertypes.iter() {
         let substituted = substitute_classifier(st, &params, &ty.type_arguments);
         if let Some(found) = find_type_args_in_hierarchy(s, &substituted, target, visited)? {
@@ -260,10 +351,18 @@ fn find_type_args_in_hierarchy(
     Ok(None)
 }
 
-fn substitute_classifier(t: &JavaClassifierType, params: &[JavaTypeParameterRef], args: &[JavaType]) -> JavaClassifierType {
+fn substitute_classifier(
+    t: &JavaClassifierType,
+    params: &[JavaTypeParameterRef],
+    args: &[JavaType],
+) -> JavaClassifierType {
     JavaClassifierType {
         classifier: t.classifier,
-        type_arguments: t.type_arguments.iter().map(|a| substitute(a, params, args)).collect(),
+        type_arguments: t
+            .type_arguments
+            .iter()
+            .map(|a| substitute(a, params, args))
+            .collect(),
         is_raw: t.is_raw,
         annotations: t.annotations.clone(),
     }
@@ -286,7 +385,10 @@ fn substitute(t: &JavaType, params: &[JavaTypeParameterRef], args: &[JavaType]) 
             annotations: a.annotations.clone(),
         }),
         JavaType::Wildcard(w) => JavaType::Wildcard(JavaWildcardType {
-            bound: w.bound.as_ref().map(|b| Box::new(substitute(b, params, args))),
+            bound: w
+                .bound
+                .as_ref()
+                .map(|b| Box::new(substitute(b, params, args))),
             is_extends: w.is_extends,
             annotations: w.annotations.clone(),
         }),
@@ -321,7 +423,11 @@ pub(crate) fn type_parameters(
         .collect()
 }
 
-pub(crate) fn value_parameter(s: &JavaModelSession, scope: &Scope, p: &ParameterAst) -> Result<JavaValueParameter> {
+pub(crate) fn value_parameter(
+    s: &JavaModelSession,
+    scope: &Scope,
+    p: &ParameterAst,
+) -> Result<JavaValueParameter> {
     let annotations = annotations(s, scope, &p.modifiers.annotations)?;
     let type_use = type_use_only(s, &annotations)?;
     Ok(JavaValueParameter {
@@ -335,7 +441,10 @@ pub(crate) fn value_parameter(s: &JavaModelSession, scope: &Scope, p: &Parameter
 }
 
 /// Member annotations whose class declares `@Target(TYPE_USE)`; these also annotate the type.
-pub(crate) fn type_use_only(s: &JavaModelSession, annotations: &[JavaAnnotation]) -> Result<Vec<JavaAnnotation>> {
+pub(crate) fn type_use_only(
+    s: &JavaModelSession,
+    annotations: &[JavaAnnotation],
+) -> Result<Vec<JavaAnnotation>> {
     let mut out = Vec::new();
     for a in annotations {
         if let Some(id) = a.class_id {
@@ -347,7 +456,11 @@ pub(crate) fn type_use_only(s: &JavaModelSession, annotations: &[JavaAnnotation]
     Ok(out)
 }
 
-pub(crate) fn annotations(s: &JavaModelSession, scope: &Scope, list: &[AnnotationAst]) -> Result<Vec<JavaAnnotation>> {
+pub(crate) fn annotations(
+    s: &JavaModelSession,
+    scope: &Scope,
+    list: &[AnnotationAst],
+) -> Result<Vec<JavaAnnotation>> {
     list.iter().map(|a| annotation(s, scope, a)).collect()
 }
 
@@ -356,8 +469,16 @@ fn annotation(s: &JavaModelSession, scope: &Scope, a: &AnnotationAst) -> Result<
     let names: Vec<Name> = a.name.iter().map(|i| i.name).collect();
     let class_id = match resolve::resolve(s, scope, &names)? {
         Some(id) => id,
-        None if names.len() > 1 => top_level_class_id(&FqName::from_segments(names.iter().copied()).as_string()),
-        None => match scope.file.imports.simple.get(&names[0]).or_else(|| scope.file.imports.static_single.get(&names[0])) {
+        None if names.len() > 1 => {
+            top_level_class_id(&FqName::from_segments(names.iter().copied()).as_string())
+        }
+        None => match scope
+            .file
+            .imports
+            .simple
+            .get(&names[0])
+            .or_else(|| scope.file.imports.static_single.get(&names[0]))
+        {
             Some(fq) => top_level_class_id(&fq.as_string()),
             None => ClassId::top_level(FqName::ROOT, names[0]),
         },
@@ -367,17 +488,30 @@ fn annotation(s: &JavaModelSession, scope: &Scope, a: &AnnotationAst) -> Result<
         .iter()
         .map(|arg| annotation_argument(s, scope, arg.name.map(|n| n.name), &arg.value))
         .collect::<Result<_>>()?;
-    Ok(JavaAnnotation { class_id: Some(class_id), arguments, is_freshly_supported_type_use: false })
+    Ok(JavaAnnotation {
+        class_id: Some(class_id),
+        arguments,
+        is_freshly_supported_type_use: false,
+    })
 }
 
 /// `createAnnotationArgumentFromValue`.
-pub(crate) fn annotation_argument(s: &JavaModelSession, scope: &Scope, name: Option<Name>, value: &Expr) -> Result<JavaAnnotationArgument> {
+pub(crate) fn annotation_argument(
+    s: &JavaModelSession,
+    scope: &Scope,
+    name: Option<Name>,
+    value: &Expr,
+) -> Result<JavaAnnotationArgument> {
     let value = match value {
-        Expr::Literal { kind, span } => {
-            JavaAnnotationArgumentValue::Literal(constant::literal(*kind, &scope.file.text[span.start as usize..span.end as usize]))
-        }
+        Expr::Literal { kind, span } => JavaAnnotationArgumentValue::Literal(constant::literal(
+            *kind,
+            &scope.file.text[span.start as usize..span.end as usize],
+        )),
         Expr::ArrayInit(items) => JavaAnnotationArgumentValue::Array(
-            items.iter().map(|i| annotation_argument(s, scope, None, i)).collect::<Result<_>>()?,
+            items
+                .iter()
+                .map(|i| annotation_argument(s, scope, None, i))
+                .collect::<Result<_>>()?,
         ),
         Expr::Name(parts) => {
             // A constant (Java `static final` or Kotlin `const val`) or else an enum entry.
@@ -386,9 +520,17 @@ pub(crate) fn annotation_argument(s: &JavaModelSession, scope: &Scope, name: Opt
                 None => enum_value(s, scope, parts.iter().map(|p| p.name).collect())?,
             }
         }
-        Expr::ClassLiteral(t) => JavaAnnotationArgumentValue::ClassObject(java_type(s, scope, t, &[])?),
-        Expr::Annotation(a) => JavaAnnotationArgumentValue::Annotation(Box::new(annotation(s, scope, a)?)),
-        Expr::Unary(..) | Expr::Binary { .. } | Expr::Paren(_) | Expr::Cast(..) | Expr::Conditional(..) => {
+        Expr::ClassLiteral(t) => {
+            JavaAnnotationArgumentValue::ClassObject(java_type(s, scope, t, &[])?)
+        }
+        Expr::Annotation(a) => {
+            JavaAnnotationArgumentValue::Annotation(Box::new(annotation(s, scope, a)?))
+        }
+        Expr::Unary(..)
+        | Expr::Binary { .. }
+        | Expr::Paren(_)
+        | Expr::Cast(..)
+        | Expr::Conditional(..) => {
             JavaAnnotationArgumentValue::Literal(resolve::evaluate_constant(s, scope, value)?)
         }
         Expr::Other => JavaAnnotationArgumentValue::Unknown,
@@ -397,18 +539,31 @@ pub(crate) fn annotation_argument(s: &JavaModelSession, scope: &Scope, name: Opt
 }
 
 /// `JavaEnumValueAnnotationArgumentOverAst`.
-fn enum_value(s: &JavaModelSession, scope: &Scope, parts: Vec<Name>) -> Result<JavaAnnotationArgumentValue> {
+fn enum_value(
+    s: &JavaModelSession,
+    scope: &Scope,
+    parts: Vec<Name>,
+) -> Result<JavaAnnotationArgumentValue> {
     let (class_parts, entry): (Vec<Name>, Name) = if parts.len() > 1 {
         (parts[..parts.len() - 1].to_vec(), parts[parts.len() - 1])
     } else {
-        match scope.file.imports.static_single.get(&parts[0]).and_then(|fq| Some((fq.parent()?, fq.short_name()))) {
+        match scope
+            .file
+            .imports
+            .static_single
+            .get(&parts[0])
+            .and_then(|fq| Some((fq.parent()?, fq.short_name())))
+        {
             Some((class, member)) if !class.is_root() => (class.segments(), member),
             _ => {
                 // Deviation from java-direct (single static imports only): a static on-demand
                 // import also names the enum (as in javac and PSI), e.g. JDK's
                 // `import static java.lang.annotation.ElementType.*; @Target(METHOD)`.
                 let enum_class_id = resolve::static_star_field_owner(s, scope, parts[0])?;
-                return Ok(JavaAnnotationArgumentValue::EnumValue { enum_class_id, entry_name: Some(parts[0]) });
+                return Ok(JavaAnnotationArgumentValue::EnumValue {
+                    enum_class_id,
+                    entry_name: Some(parts[0]),
+                });
             }
         }
     };
@@ -416,7 +571,12 @@ fn enum_value(s: &JavaModelSession, scope: &Scope, parts: Vec<Name>) -> Result<J
         Some(id) => Some(id),
         // A static import that does not resolve gives no class (PSI: no qualifier).
         None if parts.len() == 1 => None,
-        None => Some(top_level_class_id(&FqName::from_segments(class_parts.iter().copied()).as_string())),
+        None => Some(top_level_class_id(
+            &FqName::from_segments(class_parts.iter().copied()).as_string(),
+        )),
     };
-    Ok(JavaAnnotationArgumentValue::EnumValue { enum_class_id, entry_name: Some(entry) })
+    Ok(JavaAnnotationArgumentValue::EnumValue {
+        enum_class_id,
+        entry_name: Some(entry),
+    })
 }

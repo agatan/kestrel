@@ -107,7 +107,10 @@ pub struct TypeDecl {
 
 impl TypeDecl {
     pub fn is_interface(&self) -> bool {
-        matches!(self.kind, TypeDeclKind::Interface | TypeDeclKind::Annotation)
+        matches!(
+            self.kind,
+            TypeDeclKind::Interface | TypeDeclKind::Annotation
+        )
     }
 
     pub fn nested_types(&self) -> impl Iterator<Item = &TypeDecl> {
@@ -277,12 +280,18 @@ pub enum BinaryOp {
 
 #[derive(Clone, Debug)]
 pub enum Expr {
-    Literal { kind: LiteralKind, span: SourceSpan },
+    Literal {
+        kind: LiteralKind,
+        span: SourceSpan,
+    },
     /// `a`, `a.b.c` (an expression name or a qualified constant reference).
     Name(Vec<Ident>),
     Unary(UnaryOp, Box<Expr>),
     /// A left-associative chain of operators of equal precedence: `first op1 e1 op2 e2 ...`.
-    Binary { first: Box<Expr>, rest: Vec<(BinaryOp, Expr)> },
+    Binary {
+        first: Box<Expr>,
+        rest: Vec<(BinaryOp, Expr)>,
+    },
     Conditional(Box<Expr>, Box<Expr>, Box<Expr>),
     Cast(TypeAst, Box<Expr>),
     Paren(Box<Expr>),

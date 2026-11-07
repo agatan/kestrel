@@ -9,7 +9,9 @@ use std::time::Instant;
 use rayon::prelude::*;
 
 fn walk(dir: &Path, ext: &str, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
     for e in entries.flatten() {
         let p = e.path();
         if p.is_dir() {
@@ -35,9 +37,13 @@ fn main() {
         let mut files = Vec::new();
         walk(d, if testdata { "kt" } else { "java" }, &mut files);
         for f in files {
-            let Ok(text) = std::fs::read_to_string(&f) else { continue };
+            let Ok(text) = std::fs::read_to_string(&f) else {
+                continue;
+            };
             if testdata {
-                let Ok(case) = ktrs_conformance::parse_test(&text, "test.kt") else { continue };
+                let Ok(case) = ktrs_conformance::parse_test(&text, "test.kt") else {
+                    continue;
+                };
                 for file in case.files.into_iter().filter(|f| f.name.ends_with(".java")) {
                     sources.push((format!("{}:{}", f.display(), file.name), file.text));
                 }
@@ -52,8 +58,19 @@ fn main() {
         .par_iter()
         .filter_map(|(name, text)| {
             let translated = ktrs_java::syntax::lexer::translate_unicode_escapes(text);
-            let unit = ktrs_java::syntax::parse_compilation_unit(translated.as_deref().unwrap_or(text));
-            unit.errors.first().map(|e| { let o = e.offset as usize; let ctx: String = text.get(o.saturating_sub(40)..(o + 30).min(text.len())).unwrap_or("").replace('\n', "⏎"); (name.clone(), format!("@{}: {} [{}]", e.offset, e.message, ctx)) })
+            let unit =
+                ktrs_java::syntax::parse_compilation_unit(translated.as_deref().unwrap_or(text));
+            unit.errors.first().map(|e| {
+                let o = e.offset as usize;
+                let ctx: String = text
+                    .get(o.saturating_sub(40)..(o + 30).min(text.len()))
+                    .unwrap_or("")
+                    .replace('\n', "⏎");
+                (
+                    name.clone(),
+                    format!("@{}: {} [{}]", e.offset, e.message, ctx),
+                )
+            })
         })
         .collect();
     let elapsed = start.elapsed();

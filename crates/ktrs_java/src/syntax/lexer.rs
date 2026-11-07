@@ -65,11 +65,60 @@ pub enum TokenKind {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum Keyword {
-    Abstract, Assert, Boolean, Break, Byte, Case, Catch, Char, Class, Const, Continue, Default,
-    Do, Double, Else, Enum, Extends, Final, Finally, Float, For, Goto, If, Implements, Import,
-    Instanceof, Int, Interface, Long, Native, New, Package, Private, Protected, Public, Return,
-    Short, Static, Strictfp, Super, Switch, Synchronized, This, Throw, Throws, Transient, Try,
-    Void, Volatile, While, True, False, Null, Underscore,
+    Abstract,
+    Assert,
+    Boolean,
+    Break,
+    Byte,
+    Case,
+    Catch,
+    Char,
+    Class,
+    Const,
+    Continue,
+    Default,
+    Do,
+    Double,
+    Else,
+    Enum,
+    Extends,
+    Final,
+    Finally,
+    Float,
+    For,
+    Goto,
+    If,
+    Implements,
+    Import,
+    Instanceof,
+    Int,
+    Interface,
+    Long,
+    Native,
+    New,
+    Package,
+    Private,
+    Protected,
+    Public,
+    Return,
+    Short,
+    Static,
+    Strictfp,
+    Super,
+    Switch,
+    Synchronized,
+    This,
+    Throw,
+    Throws,
+    Transient,
+    Try,
+    Void,
+    Volatile,
+    While,
+    True,
+    False,
+    Null,
+    Underscore,
 }
 
 impl Keyword {
@@ -186,7 +235,7 @@ pub fn translate_unicode_escapes(text: &str) -> Option<String> {
     };
     while i < bytes.len() {
         let b = bytes[i];
-        if b == b'\\' && backslashes % 2 == 0 && bytes.get(i + 1) == Some(&b'u') {
+        if b == b'\\' && backslashes.is_multiple_of(2) && bytes.get(i + 1) == Some(&b'u') {
             let mut j = i + 1;
             while bytes.get(j) == Some(&b'u') {
                 j += 1;
@@ -223,9 +272,18 @@ pub struct Lexed {
 }
 
 pub fn lex(text: &str) -> Lexed {
-    let mut lx = Lexer { src: text.as_bytes(), text, pos: 0, tokens: Vec::with_capacity(text.len() / 5), errors: Vec::new() };
+    let mut lx = Lexer {
+        src: text.as_bytes(),
+        text,
+        pos: 0,
+        tokens: Vec::with_capacity(text.len() / 5),
+        errors: Vec::new(),
+    };
     lx.run();
-    Lexed { tokens: lx.tokens, errors: lx.errors }
+    Lexed {
+        tokens: lx.tokens,
+        errors: lx.errors,
+    }
 }
 
 struct Lexer<'a> {
@@ -244,7 +302,8 @@ fn is_ident_part(c: char) -> bool {
     c.is_alphanumeric()
         || c == '_'
         || c == '$'
-        || (!c.is_ascii() && (is_currency_or_connector(c) || is_identifier_ignorable(c) || is_combining_mark(c)))
+        || (!c.is_ascii()
+            && (is_currency_or_connector(c) || is_identifier_ignorable(c) || is_combining_mark(c)))
 }
 
 fn is_currency_or_connector(c: char) -> bool {
@@ -265,7 +324,10 @@ impl Lexer<'_> {
     }
 
     fn error(&mut self, offset: usize, message: &'static str) {
-        self.errors.push(LexError { offset: offset as u32, message });
+        self.errors.push(LexError {
+            offset: offset as u32,
+            message,
+        });
     }
 
     fn run(&mut self) {
@@ -278,7 +340,9 @@ impl Lexer<'_> {
                 match c {
                     b' ' | b'\t' | b'\n' | b'\r' | 0x0c => self.pos += 1,
                     b'/' if self.peek(1) == b'/' => {
-                        while self.pos < self.src.len() && !matches!(self.src[self.pos], b'\n' | b'\r') {
+                        while self.pos < self.src.len()
+                            && !matches!(self.src[self.pos], b'\n' | b'\r')
+                        {
                             self.pos += 1;
                         }
                     }
@@ -298,7 +362,12 @@ impl Lexer<'_> {
                         if !closed {
                             self.error(start, "unterminated comment");
                         }
-                        if is_doc && contains_ignore_ascii_case(&self.src[start..self.pos], b"@deprecated") {
+                        if is_doc
+                            && contains_ignore_ascii_case(
+                                &self.src[start..self.pos],
+                                b"@deprecated",
+                            )
+                        {
                             deprecated_doc = true;
                         }
                     }
@@ -309,7 +378,9 @@ impl Lexer<'_> {
                         // separators are treated as such by javac's lexer via isWhitespace).
                         if c >= 0x80 {
                             if let Some(ch) = self.text[self.pos..].chars().next() {
-                                if ch.is_whitespace() && !matches!(ch, '\u{a0}' | '\u{2007}' | '\u{202f}') {
+                                if ch.is_whitespace()
+                                    && !matches!(ch, '\u{a0}' | '\u{2007}' | '\u{202f}')
+                                {
                                     self.pos += ch.len_utf8();
                                     continue;
                                 }
@@ -389,7 +460,10 @@ impl Lexer<'_> {
             b'!' => self.op(&[(b"!=", BangEq)], Bang),
             b'<' => self.op(&[(b"<<=", AssignOp), (b"<<", LtLt), (b"<=", LtEq)], Lt),
             b'+' => self.op(&[(b"++", PlusPlus), (b"+=", AssignOp)], Plus),
-            b'-' => self.op(&[(b"->", Arrow), (b"--", MinusMinus), (b"-=", AssignOp)], Minus),
+            b'-' => self.op(
+                &[(b"->", Arrow), (b"--", MinusMinus), (b"-=", AssignOp)],
+                Minus,
+            ),
             b'*' => self.op(&[(b"*=", AssignOp)], Star),
             b'/' => self.op(&[(b"/=", AssignOp)], Slash),
             b'%' => self.op(&[(b"%=", AssignOp)], Percent),
@@ -430,7 +504,11 @@ impl Lexer<'_> {
         }
     }
 
-    fn op(&mut self, candidates: &[(&[u8], TokenKind)], fallback: TokenKind) -> (TokenKind, Option<Keyword>) {
+    fn op(
+        &mut self,
+        candidates: &[(&[u8], TokenKind)],
+        fallback: TokenKind,
+    ) -> (TokenKind, Option<Keyword>) {
         for (text, kind) in candidates {
             if self.src[self.pos..].starts_with(text) {
                 self.pos += text.len();
@@ -444,7 +522,8 @@ impl Lexer<'_> {
     /// JLS 3.10.1 / 3.10.2. The token kind decides the type; the value is computed later.
     fn number(&mut self) -> (TokenKind, Option<Keyword>) {
         let start = self.pos;
-        let is_digit_or_us = |c: u8, hex: bool| c.is_ascii_digit() || c == b'_' || (hex && c.is_ascii_hexdigit());
+        let is_digit_or_us =
+            |c: u8, hex: bool| c.is_ascii_digit() || c == b'_' || (hex && c.is_ascii_hexdigit());
         if self.peek(0) == b'0' && matches!(self.peek(1), b'x' | b'X') {
             self.pos += 2;
             while is_digit_or_us(self.peek(0), true) {
@@ -598,7 +677,9 @@ impl Lexer<'_> {
 }
 
 fn contains_ignore_ascii_case(haystack: &[u8], needle: &[u8]) -> bool {
-    haystack.windows(needle.len()).any(|w| w.eq_ignore_ascii_case(needle))
+    haystack
+        .windows(needle.len())
+        .any(|w| w.eq_ignore_ascii_case(needle))
 }
 
 #[cfg(test)]
@@ -614,7 +695,32 @@ mod tests {
         use TokenKind::*;
         assert_eq!(
             kinds("a.b(1L, 2.0f, 0x1p3, 'c', \"s\\\"\") -> x::y ... >>= @"),
-            vec![Identifier, Dot, Identifier, LParen, LongLiteral, Comma, FloatLiteral, Comma, DoubleLiteral, Comma, CharLiteral, Comma, StringLiteral, RParen, Arrow, Identifier, ColonColon, Identifier, Ellipsis, Gt, Gt, Eq, At, Eof]
+            vec![
+                Identifier,
+                Dot,
+                Identifier,
+                LParen,
+                LongLiteral,
+                Comma,
+                FloatLiteral,
+                Comma,
+                DoubleLiteral,
+                Comma,
+                CharLiteral,
+                Comma,
+                StringLiteral,
+                RParen,
+                Arrow,
+                Identifier,
+                ColonColon,
+                Identifier,
+                Ellipsis,
+                Gt,
+                Gt,
+                Eq,
+                At,
+                Eof
+            ]
         );
     }
 
@@ -624,29 +730,63 @@ mod tests {
         assert!(l.errors.is_empty());
         assert!(l.tokens[0].deprecated_doc);
         assert!(!l.tokens[1].deprecated_doc);
-        assert_eq!(l.tokens.iter().filter(|t| t.kind == TokenKind::RBrace).count(), 1);
+        assert_eq!(
+            l.tokens
+                .iter()
+                .filter(|t| t.kind == TokenKind::RBrace)
+                .count(),
+            1
+        );
     }
 
     #[test]
     fn unicode_escapes() {
-        assert_eq!(translate_unicode_escapes("a\\u0041b").as_deref(), Some("aAb"));
-        assert_eq!(translate_unicode_escapes("\\\\u0041").as_deref(), Some("\\\\u0041"));
-        assert_eq!(translate_unicode_escapes("\\uuuu0041").as_deref(), Some("A"));
-        assert_eq!(translate_unicode_escapes("\\uD83D\\uDE00").as_deref(), Some("\u{1F600}"));
+        assert_eq!(
+            translate_unicode_escapes("a\\u0041b").as_deref(),
+            Some("aAb")
+        );
+        assert_eq!(
+            translate_unicode_escapes("\\\\u0041").as_deref(),
+            Some("\\\\u0041")
+        );
+        assert_eq!(
+            translate_unicode_escapes("\\uuuu0041").as_deref(),
+            Some("A")
+        );
+        assert_eq!(
+            translate_unicode_escapes("\\uD83D\\uDE00").as_deref(),
+            Some("\u{1F600}")
+        );
         assert_eq!(translate_unicode_escapes("plain"), None);
     }
 
     #[test]
     fn adjacency() {
         let l = lex("a >> b > >c");
-        let gts: Vec<_> = l.tokens.iter().filter(|t| t.kind == TokenKind::Gt).collect();
+        let gts: Vec<_> = l
+            .tokens
+            .iter()
+            .filter(|t| t.kind == TokenKind::Gt)
+            .collect();
         assert!(gts[0].adjacent_to_next);
         assert!(!gts[2].adjacent_to_next);
     }
 
     #[test]
     fn never_panics_on_garbage() {
-        for s in ["'", "\"", "\"\"\"", "/*", "0x", "1e", "1.e+", "\u{0}\u{7f}é€", "\\u12", "'\\", "0b_"] {
+        for s in [
+            "'",
+            "\"",
+            "\"\"\"",
+            "/*",
+            "0x",
+            "1e",
+            "1.e+",
+            "\u{0}\u{7f}é€",
+            "\\u12",
+            "'\\",
+            "0b_",
+        ] {
             let _ = lex(s);
         }
     }

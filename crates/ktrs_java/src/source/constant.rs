@@ -9,13 +9,19 @@ use crate::model::{JavaConstant, PrimitiveType};
 use crate::syntax::ast::{BinaryOp, Expr, LiteralKind, TypeAst, UnaryOp};
 
 /// `Err` is reserved for real failures (I/O, class files); `Ok(None)` means "not a constant".
+/// Resolves a (possibly qualified) constant name to its value.
+pub(crate) type NameResolver<'a, E> =
+    dyn FnMut(&[ktrs_sema::name::Name]) -> Result<Option<JavaConstant>, E> + 'a;
+
 pub(crate) fn evaluate<E>(
     text: &str,
     expr: &Expr,
-    resolve_name: &mut dyn FnMut(&[ktrs_sema::name::Name]) -> Result<Option<JavaConstant>, E>,
+    resolve_name: &mut NameResolver<'_, E>,
 ) -> Result<Option<JavaConstant>, E> {
     Ok(match expr {
-        Expr::Literal { kind, span } => literal(*kind, &text[span.start as usize..span.end as usize]),
+        Expr::Literal { kind, span } => {
+            literal(*kind, &text[span.start as usize..span.end as usize])
+        }
         Expr::Name(parts) => {
             let names: Vec<_> = parts.iter().map(|p| p.name).collect();
             resolve_name(&names)?
@@ -24,7 +30,11 @@ pub(crate) fn evaluate<E>(
         Expr::Unary(op, e) => {
             // `-2147483648` / `-9223372036854775808L`: the literal is only valid under unary minus.
             if *op == UnaryOp::Minus {
-                if let Expr::Literal { kind: k @ (LiteralKind::Int | LiteralKind::Long), span } = &**e {
+                if let Expr::Literal {
+                    kind: k @ (LiteralKind::Int | LiteralKind::Long),
+                    span,
+                } = &**e
+                {
                     let t = &text[span.start as usize..span.end as usize];
                     if let Some(v) = negated_min_literal(*k, t) {
                         return Ok(Some(v));
@@ -37,9 +47,13 @@ pub(crate) fn evaluate<E>(
             }
         }
         Expr::Binary { first, rest } => {
-            let Some(mut acc) = evaluate(text, first, resolve_name)? else { return Ok(None) };
+            let Some(mut acc) = evaluate(text, first, resolve_name)? else {
+                return Ok(None);
+            };
             for (op, rhs) in rest {
-                let Some(r) = evaluate(text, rhs, resolve_name)? else { return Ok(None) };
+                let Some(r) = evaluate(text, rhs, resolve_name)? else {
+                    return Ok(None);
+                };
                 match binary(*op, acc, r) {
                     Some(v) => acc = v,
                     None => return Ok(None),
@@ -48,19 +62,32 @@ pub(crate) fn evaluate<E>(
             Some(acc)
         }
         Expr::Conditional(c, a, b) => {
-            let Some(JavaConstant::Boolean(cond)) = evaluate(text, c, resolve_name)? else { return Ok(None) };
-            let (Some(x), Some(y)) = (evaluate(text, a, resolve_name)?, evaluate(text, b, resolve_name)?) else {
+            let Some(JavaConstant::Boolean(cond)) = evaluate(text, c, resolve_name)? else {
+                return Ok(None);
+            };
+            let (Some(x), Some(y)) = (
+                evaluate(text, a, resolve_name)?,
+                evaluate(text, b, resolve_name)?,
+            ) else {
                 return Ok(None);
             };
             conditional(cond, x, y)
         }
         Expr::Cast(ty, e) => {
-            let Some(v) = evaluate(text, e, resolve_name)? else { return Ok(None) };
+            let Some(v) = evaluate(text, e, resolve_name)? else {
+                return Ok(None);
+            };
             match ty {
                 TypeAst::Primitive { ty: Some(p), .. } => cast(v, *p),
                 TypeAst::Class { parts, .. }
-                    if matches!(parts.iter().map(|p| p.name.name.as_str()).collect::<Vec<_>>().as_slice(), ["String"] | ["java", "lang", "String"])
-                        && parts.iter().all(|p| p.type_arguments.is_none()) =>
+                    if matches!(
+                        parts
+                            .iter()
+                            .map(|p| p.name.name.as_str())
+                            .collect::<Vec<_>>()
+                            .as_slice(),
+                        ["String"] | ["java", "lang", "String"]
+                    ) && parts.iter().all(|p| p.type_arguments.is_none()) =>
                 {
                     matches!(v, JavaConstant::String(_)).then_some(v)
                 }
@@ -75,7 +102,9 @@ fn negated_min_literal(kind: LiteralKind, text: &str) -> Option<JavaConstant> {
     let digits: String = text.chars().filter(|&c| c != '_').collect();
     match kind {
         LiteralKind::Int if digits == "2147483648" => Some(JavaConstant::Int(i32::MIN)),
-        LiteralKind::Long if digits.trim_end_matches(['l', 'L']) == "9223372036854775808" => Some(JavaConstant::Long(i64::MIN)),
+        LiteralKind::Long if digits.trim_end_matches(['l', 'L']) == "9223372036854775808" => {
+            Some(JavaConstant::Long(i64::MIN))
+        }
         _ => None,
     }
 }
@@ -84,12 +113,16 @@ fn negated_min_literal(kind: LiteralKind, text: &str) -> Option<JavaConstant> {
 
 pub(crate) fn literal(kind: LiteralKind, text: &str) -> Option<JavaConstant> {
     match kind {
-        LiteralKind::Int => integer_literal(text, false).and_then(|v| Some(JavaConstant::Int(i32::try_from(v).ok().or_else(|| {
-            // Non-decimal literals may use all 32 bits.
-            (!is_decimal(text) && v <= u32::MAX as i128).then_some(v as u32 as i32)
-        })?))),
+        LiteralKind::Int => integer_literal(text, false).and_then(|v| {
+            Some(JavaConstant::Int(i32::try_from(v).ok().or_else(|| {
+                // Non-decimal literals may use all 32 bits.
+                (!is_decimal(text) && v <= u32::MAX as i128).then_some(v as u32 as i32)
+            })?))
+        }),
         LiteralKind::Long => integer_literal(text, true).and_then(|v| {
-            Some(JavaConstant::Long(i64::try_from(v).ok().or_else(|| (!is_decimal(text) && v <= u64::MAX as i128).then_some(v as u64 as i64))?))
+            Some(JavaConstant::Long(i64::try_from(v).ok().or_else(|| {
+                (!is_decimal(text) && v <= u64::MAX as i128).then_some(v as u64 as i64)
+            })?))
         }),
         LiteralKind::Float => float_literal(text).map(|v| JavaConstant::Float(v as f32)),
         LiteralKind::Double => float_literal(text).map(JavaConstant::Double),
@@ -116,7 +149,11 @@ pub(crate) fn literal(kind: LiteralKind, text: &str) -> Option<JavaConstant> {
 
 fn is_decimal(text: &str) -> bool {
     let t = text.as_bytes();
-    !(t.len() > 1 && t[0] == b'0' && t[1..].iter().any(|c| c.is_ascii_alphanumeric() && *c != b'l' && *c != b'L'))
+    !(t.len() > 1
+        && t[0] == b'0'
+        && t[1..]
+            .iter()
+            .any(|c| c.is_ascii_alphanumeric() && *c != b'l' && *c != b'L'))
 }
 
 /// The unsigned magnitude of an integer literal (sign handled by unary minus).
@@ -167,7 +204,10 @@ fn hex_float(t: &str) -> Option<f64> {
             extra_exp += 4;
         }
     }
-    Some(scale_by_power_of_two(mantissa as f64, exp + extra_exp - 4 * frac.len() as i32))
+    Some(scale_by_power_of_two(
+        mantissa as f64,
+        exp + extra_exp - 4 * frac.len() as i32,
+    ))
 }
 
 /// `x * 2^e` without intermediate overflow/underflow (`Math.scalb`).
@@ -245,8 +285,14 @@ fn text_block(text: &str) -> Option<Vec<u16>> {
     let inner = text.strip_prefix("\"\"\"")?.strip_suffix("\"\"\"")?;
     // Content starts after the line terminator following the opening delimiter.
     let content = &inner[inner.find(['\n', '\r'])?..];
-    let content = content.strip_prefix("\r\n").or_else(|| content.strip_prefix('\n')).or_else(|| content.strip_prefix('\r'))?;
-    let lines: Vec<&str> = content.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l)).collect();
+    let content = content
+        .strip_prefix("\r\n")
+        .or_else(|| content.strip_prefix('\n'))
+        .or_else(|| content.strip_prefix('\r'))?;
+    let lines: Vec<&str> = content
+        .split('\n')
+        .map(|l| l.strip_suffix('\r').unwrap_or(l))
+        .collect();
     let is_blank = |l: &str| l.chars().all(|c| c == ' ' || c == '\t' || c == '\u{c}');
     let last_is_closing = lines.last().is_some_and(|l| is_blank(l));
     let indent = |l: &str| l.chars().take_while(|c| c.is_whitespace()).count();
@@ -259,7 +305,11 @@ fn text_block(text: &str) -> Option<Vec<u16>> {
         .unwrap_or(0);
     let mut out = String::new();
     for (i, l) in lines.iter().enumerate() {
-        let stripped: String = if is_blank(l) { String::new() } else { l.chars().skip(min_indent).collect() };
+        let stripped: String = if is_blank(l) {
+            String::new()
+        } else {
+            l.chars().skip(min_indent).collect()
+        };
         let stripped = stripped.trim_end_matches([' ', '\t', '\u{c}']);
         out.push_str(stripped);
         if i + 1 < lines.len() {
@@ -270,7 +320,9 @@ fn text_block(text: &str) -> Option<Vec<u16>> {
 }
 
 pub(crate) fn utf16_to_string(units: &[u16]) -> String {
-    char::decode_utf16(units.iter().copied()).map(|r| r.unwrap_or(char::REPLACEMENT_CHARACTER)).collect()
+    char::decode_utf16(units.iter().copied())
+        .map(|r| r.unwrap_or(char::REPLACEMENT_CHARACTER))
+        .collect()
 }
 
 // ------------------------------------------------------------------------------ operators
@@ -285,7 +337,10 @@ enum Num {
 
 fn numeric_kind(v: &JavaConstant) -> Option<Num> {
     Some(match v {
-        JavaConstant::Byte(_) | JavaConstant::Short(_) | JavaConstant::Char(_) | JavaConstant::Int(_) => Num::Int,
+        JavaConstant::Byte(_)
+        | JavaConstant::Short(_)
+        | JavaConstant::Char(_)
+        | JavaConstant::Int(_) => Num::Int,
         JavaConstant::Long(_) => Num::Long,
         JavaConstant::Float(_) => Num::Float,
         JavaConstant::Double(_) => Num::Double,
@@ -346,7 +401,9 @@ fn promote(v: JavaConstant, k: Num) -> JavaConstant {
 fn binary(op: BinaryOp, l: JavaConstant, r: JavaConstant) -> Option<JavaConstant> {
     use BinaryOp::*;
     if op == Add && (matches!(l, JavaConstant::String(_)) || matches!(r, JavaConstant::String(_))) {
-        return Some(JavaConstant::String(format!("{}{}", to_java_string(&l), to_java_string(&r)).into()));
+        return Some(JavaConstant::String(
+            format!("{}{}", to_java_string(&l), to_java_string(&r)).into(),
+        ));
     }
     if let (JavaConstant::Boolean(a), JavaConstant::Boolean(b)) = (&l, &r) {
         let (a, b) = (*a, *b);
@@ -405,7 +462,9 @@ fn binary(op: BinaryOp, l: JavaConstant, r: JavaConstant) -> Option<JavaConstant
                 let (a, b) = (a as i32, b as i32);
                 JavaConstant::Int(match op {
                     Mul => a.wrapping_mul(b),
-                    Div => a.checked_div(b).or_else(|| (b == -1).then_some(a.wrapping_neg()))?,
+                    Div => a
+                        .checked_div(b)
+                        .or_else(|| (b == -1).then_some(a.wrapping_neg()))?,
                     Rem => {
                         if b == 0 {
                             return None;
@@ -422,7 +481,9 @@ fn binary(op: BinaryOp, l: JavaConstant, r: JavaConstant) -> Option<JavaConstant
             } else {
                 JavaConstant::Long(match op {
                     Mul => a.wrapping_mul(b),
-                    Div => a.checked_div(b).or_else(|| (b == -1).then_some(a.wrapping_neg()))?,
+                    Div => a
+                        .checked_div(b)
+                        .or_else(|| (b == -1).then_some(a.wrapping_neg()))?,
                     Rem => {
                         if b == 0 {
                             return None;
@@ -484,7 +545,8 @@ fn binary(op: BinaryOp, l: JavaConstant, r: JavaConstant) -> Option<JavaConstant
 fn conditional(cond: bool, a: JavaConstant, b: JavaConstant) -> Option<JavaConstant> {
     let pick = if cond { a.clone() } else { b.clone() };
     match (&a, &b) {
-        (JavaConstant::Boolean(_), JavaConstant::Boolean(_)) | (JavaConstant::String(_), JavaConstant::String(_)) => Some(pick),
+        (JavaConstant::Boolean(_), JavaConstant::Boolean(_))
+        | (JavaConstant::String(_), JavaConstant::String(_)) => Some(pick),
         _ => {
             numeric_kind(&a)?;
             numeric_kind(&b)?;
@@ -509,12 +571,17 @@ fn primitive_of(v: &JavaConstant) -> Option<PrimitiveType> {
 
 fn conditional_numeric_type(a: &JavaConstant, b: &JavaConstant) -> PrimitiveType {
     use PrimitiveType::*;
-    let (ta, tb) = (primitive_of(a).unwrap_or(Int), primitive_of(b).unwrap_or(Int));
+    let (ta, tb) = (
+        primitive_of(a).unwrap_or(Int),
+        primitive_of(b).unwrap_or(Int),
+    );
     if ta == tb {
         return ta;
     }
     let fits = |v: &JavaConstant, t: PrimitiveType| -> bool {
-        let JavaConstant::Int(x) = *v else { return false };
+        let JavaConstant::Int(x) = *v else {
+            return false;
+        };
         match t {
             Byte => i8::try_from(x).is_ok(),
             Short => i16::try_from(x).is_ok(),
@@ -527,7 +594,9 @@ fn conditional_numeric_type(a: &JavaConstant, b: &JavaConstant) -> PrimitiveType
         (t @ (Byte | Short | Char), Int) if fits(b, t) => t,
         (Int, t @ (Byte | Short | Char)) if fits(a, t) => t,
         _ => {
-            let k = numeric_kind(a).unwrap_or(Num::Int).max(numeric_kind(b).unwrap_or(Num::Int));
+            let k = numeric_kind(a)
+                .unwrap_or(Num::Int)
+                .max(numeric_kind(b).unwrap_or(Num::Int));
             match k {
                 Num::Int => Int,
                 Num::Long => Long,
@@ -541,18 +610,29 @@ fn conditional_numeric_type(a: &JavaConstant, b: &JavaConstant) -> PrimitiveType
 /// Casting conversion to a primitive type (JLS 5.5) for a constant.
 pub(crate) fn cast(v: JavaConstant, to: PrimitiveType) -> Option<JavaConstant> {
     if to == PrimitiveType::Boolean || matches!(v, JavaConstant::Boolean(_)) {
-        return (to == PrimitiveType::Boolean && matches!(v, JavaConstant::Boolean(_))).then_some(v);
+        return (to == PrimitiveType::Boolean && matches!(v, JavaConstant::Boolean(_)))
+            .then_some(v);
     }
     numeric_kind(&v)?;
     let is_float = matches!(v, JavaConstant::Float(_) | JavaConstant::Double(_));
     // Floating to integral narrowing goes through int (or long) first (JLS 5.1.3).
-    let as_int = || if is_float { as_f64(&v) as i32 } else { as_i64(&v) as i32 };
+    let as_int = || {
+        if is_float {
+            as_f64(&v) as i32
+        } else {
+            as_i64(&v) as i32
+        }
+    };
     Some(match to {
         PrimitiveType::Byte => JavaConstant::Byte(as_int() as i8),
         PrimitiveType::Short => JavaConstant::Short(as_int() as i16),
         PrimitiveType::Char => JavaConstant::Char(as_int() as u16),
         PrimitiveType::Int => JavaConstant::Int(as_int()),
-        PrimitiveType::Long => JavaConstant::Long(if is_float { as_f64(&v) as i64 } else { as_i64(&v) }),
+        PrimitiveType::Long => JavaConstant::Long(if is_float {
+            as_f64(&v) as i64
+        } else {
+            as_i64(&v)
+        }),
         PrimitiveType::Float => JavaConstant::Float(match v {
             JavaConstant::Long(x) => x as f32,
             JavaConstant::Double(x) => x as f32,
@@ -565,7 +645,10 @@ pub(crate) fn cast(v: JavaConstant, to: PrimitiveType) -> Option<JavaConstant> {
 
 /// Assignment conversion of a constant to a field type (JLS 5.2): widening, or narrowing of an
 /// `int`-ish constant to `byte`/`short`/`char` when representable.
-pub(crate) fn coerce_to_field_type(v: JavaConstant, to: Option<PrimitiveType>) -> Option<JavaConstant> {
+pub(crate) fn coerce_to_field_type(
+    v: JavaConstant,
+    to: Option<PrimitiveType>,
+) -> Option<JavaConstant> {
     match to {
         None => matches!(v, JavaConstant::String(_)).then_some(v),
         Some(PrimitiveType::Boolean) => matches!(v, JavaConstant::Boolean(_)).then_some(v),
@@ -577,23 +660,41 @@ pub(crate) fn coerce_to_field_type(v: JavaConstant, to: Option<PrimitiveType>) -
             let widening = match (from, p) {
                 (a, b) if a == b => true,
                 (PrimitiveType::Byte, PrimitiveType::Short) => true,
-                (PrimitiveType::Byte | PrimitiveType::Short | PrimitiveType::Char, PrimitiveType::Int | PrimitiveType::Long | PrimitiveType::Float | PrimitiveType::Double) => true,
-                (PrimitiveType::Int, PrimitiveType::Long | PrimitiveType::Float | PrimitiveType::Double) => true,
+                (
+                    PrimitiveType::Byte | PrimitiveType::Short | PrimitiveType::Char,
+                    PrimitiveType::Int
+                    | PrimitiveType::Long
+                    | PrimitiveType::Float
+                    | PrimitiveType::Double,
+                ) => true,
+                (
+                    PrimitiveType::Int,
+                    PrimitiveType::Long | PrimitiveType::Float | PrimitiveType::Double,
+                ) => true,
                 (PrimitiveType::Long, PrimitiveType::Float | PrimitiveType::Double) => true,
                 (PrimitiveType::Float, PrimitiveType::Double) => true,
                 _ => false,
             };
-            let narrowing_constant = matches!(from, PrimitiveType::Byte | PrimitiveType::Short | PrimitiveType::Char | PrimitiveType::Int)
-                && matches!(p, PrimitiveType::Byte | PrimitiveType::Short | PrimitiveType::Char)
-                && {
-                    let x = as_i64(&v);
-                    match p {
-                        PrimitiveType::Byte => i8::try_from(x).is_ok(),
-                        PrimitiveType::Short => i16::try_from(x).is_ok(),
-                        _ => u16::try_from(x).is_ok(),
-                    }
-                };
-            (widening || narrowing_constant).then(|| cast(v, p)).flatten()
+            let narrowing_constant = matches!(
+                from,
+                PrimitiveType::Byte
+                    | PrimitiveType::Short
+                    | PrimitiveType::Char
+                    | PrimitiveType::Int
+            ) && matches!(
+                p,
+                PrimitiveType::Byte | PrimitiveType::Short | PrimitiveType::Char
+            ) && {
+                let x = as_i64(&v);
+                match p {
+                    PrimitiveType::Byte => i8::try_from(x).is_ok(),
+                    PrimitiveType::Short => i16::try_from(x).is_ok(),
+                    _ => u16::try_from(x).is_ok(),
+                }
+            };
+            (widening || narrowing_constant)
+                .then(|| cast(v, p))
+                .flatten()
         }
     }
 }
@@ -619,10 +720,18 @@ fn java_float_to_string(x: f64, sci: String) -> String {
         return "NaN".into();
     }
     if x.is_infinite() {
-        return if x > 0.0 { "Infinity".into() } else { "-Infinity".into() };
+        return if x > 0.0 {
+            "Infinity".into()
+        } else {
+            "-Infinity".into()
+        };
     }
     if x == 0.0 {
-        return if x.is_sign_negative() { "-0.0".into() } else { "0.0".into() };
+        return if x.is_sign_negative() {
+            "-0.0".into()
+        } else {
+            "0.0".into()
+        };
     }
     let (mantissa, exp) = sci.split_once('e').unwrap_or((&sci, "0"));
     let exp: i32 = exp.parse().unwrap_or(0);
@@ -663,7 +772,9 @@ mod tests {
         let text = format!("class A {{ Object x = {src}; }}");
         let unit = crate::syntax::parse_compilation_unit(&text);
         assert!(unit.errors.is_empty(), "{:?}", unit.errors);
-        let crate::syntax::ast::Member::Field(f) = &unit.types[0].members[0] else { panic!() };
+        let crate::syntax::ast::Member::Field(f) = &unit.types[0].members[0] else {
+            panic!()
+        };
         evaluate::<()>(&text, f.initializer.as_ref().unwrap(), &mut |_| Ok(None)).unwrap()
     }
 
@@ -684,18 +795,27 @@ mod tests {
         assert_eq!(eval_src("(char) ('a' + 1)"), Some(Char(98)));
         assert_eq!(eval_src("\"a\" + 1 + 2"), Some(String("a12".into())));
         assert_eq!(eval_src("1 + 2 + \"a\""), Some(String("3a".into())));
-        assert_eq!(eval_src("\"x\" + 1.0 + 'c' + true + 1e10 + 0.001f + 1.0E-5"), Some(String("x1.0ctrue1.0E100.0011.0E-5".into())));
+        assert_eq!(
+            eval_src("\"x\" + 1.0 + 'c' + true + 1e10 + 0.001f + 1.0E-5"),
+            Some(String("x1.0ctrue1.0E100.0011.0E-5".into()))
+        );
         assert_eq!(eval_src("(byte) 200"), Some(Byte(-56)));
         assert_eq!(eval_src("(int) 3.9e10"), Some(Int(i32::MAX)));
         assert_eq!(eval_src("true ? 1 : 2L"), Some(Long(1)));
         assert_eq!(eval_src("!(1 < 2) || 3 >= 3"), Some(Boolean(true)));
         assert_eq!(eval_src("0x1p4"), Some(Double(16.0)));
         assert_eq!(eval_src("0x1.0p-1022"), Some(Double(f64::MIN_POSITIVE)));
-        assert_eq!(eval_src("0x0.0000000000001P-1022"), Some(Double(f64::from_bits(1))));
+        assert_eq!(
+            eval_src("0x0.0000000000001P-1022"),
+            Some(Double(f64::from_bits(1)))
+        );
         assert_eq!(eval_src("0x1.fffffeP+127f"), Some(Float(f32::MAX)));
         assert_eq!(eval_src("'\\u0041'"), Some(Char(65)));
         assert_eq!(eval_src("\"\\t\\101\\0\""), Some(String("\tA\0".into())));
-        assert_eq!(eval_src("\"\"\"\n    a\n      b\\s\n    \"\"\""), Some(String("a\n  b \n".into())));
+        assert_eq!(
+            eval_src("\"\"\"\n    a\n      b\\s\n    \"\"\""),
+            Some(String("a\n  b \n".into()))
+        );
         assert_eq!(eval_src("(String) \"s\""), Some(String("s".into())));
         assert_eq!(eval_src("null"), None);
         assert_eq!(eval_src("1_000_000"), Some(Int(1_000_000)));
@@ -705,10 +825,25 @@ mod tests {
 
     #[test]
     fn coercion() {
-        assert_eq!(coerce_to_field_type(JavaConstant::Int(100), Some(PrimitiveType::Long)), Some(JavaConstant::Long(100)));
-        assert_eq!(coerce_to_field_type(JavaConstant::Int(1), Some(PrimitiveType::Byte)), Some(JavaConstant::Byte(1)));
-        assert_eq!(coerce_to_field_type(JavaConstant::Int(1000), Some(PrimitiveType::Byte)), None);
-        assert_eq!(coerce_to_field_type(JavaConstant::Int(65), Some(PrimitiveType::Char)), Some(JavaConstant::Char(65)));
-        assert_eq!(coerce_to_field_type(JavaConstant::Long(1), Some(PrimitiveType::Int)), None);
+        assert_eq!(
+            coerce_to_field_type(JavaConstant::Int(100), Some(PrimitiveType::Long)),
+            Some(JavaConstant::Long(100))
+        );
+        assert_eq!(
+            coerce_to_field_type(JavaConstant::Int(1), Some(PrimitiveType::Byte)),
+            Some(JavaConstant::Byte(1))
+        );
+        assert_eq!(
+            coerce_to_field_type(JavaConstant::Int(1000), Some(PrimitiveType::Byte)),
+            None
+        );
+        assert_eq!(
+            coerce_to_field_type(JavaConstant::Int(65), Some(PrimitiveType::Char)),
+            Some(JavaConstant::Char(65))
+        );
+        assert_eq!(
+            coerce_to_field_type(JavaConstant::Long(1), Some(PrimitiveType::Int)),
+            None
+        );
     }
 }

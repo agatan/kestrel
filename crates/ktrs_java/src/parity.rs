@@ -3,16 +3,16 @@
 //! upstream producers (`BinaryJavaClass` vs java-direct) have by design and that FIR compensates
 //! for; anything else is reported as a difference.
 
-use rustc_hash::FxHashSet;
 use ktrs_sema::name::ClassId;
+use rustc_hash::FxHashSet;
 
 use crate::model::*;
 use crate::render::{render_class, render_constructor, render_field, render_method};
 use crate::JavaModelSession;
 
-
 fn is_one_of(a: &JavaAnnotation, list: &[&str]) -> bool {
-    a.class_id.is_some_and(|id| list.contains(&id.as_string().as_str()))
+    a.class_id
+        .is_some_and(|id| list.contains(&id.as_string().as_str()))
 }
 
 /// Annotation classes the comparison treats specially, looked up in the source session.
@@ -33,18 +33,32 @@ impl Kinds {
         for c in classes {
             collect_annotation_ids(&crate::render::render_class(c), &mut ids);
         }
-        let mut k = Kinds { source_retention: FxHashSet::default(), type_use_only: FxHashSet::default(), not_for_record_components: FxHashSet::default() };
+        let mut k = Kinds {
+            source_retention: FxHashSet::default(),
+            type_use_only: FxHashSet::default(),
+            not_for_record_components: FxHashSet::default(),
+        };
         for id in ids {
-            let Ok(Some(class)) = session.find_class(id) else { continue };
+            let Ok(Some(class)) = session.find_class(id) else {
+                continue;
+            };
             for a in &class.annotations {
                 let name = a.class_id.map(|i| i.as_string());
-                let entries: Vec<&str> = a.arguments.iter().flat_map(|arg| enum_entries(&arg.value)).collect();
+                let entries: Vec<&str> = a
+                    .arguments
+                    .iter()
+                    .flat_map(|arg| enum_entries(&arg.value))
+                    .collect();
                 match name.as_deref() {
                     Some("java/lang/annotation/Retention") if entries == ["SOURCE"] => {
                         k.source_retention.insert(id);
                     }
                     Some("java/lang/annotation/Target") => {
-                        if !entries.is_empty() && entries.iter().all(|e| matches!(*e, "TYPE_USE" | "TYPE_PARAMETER")) {
+                        if !entries.is_empty()
+                            && entries
+                                .iter()
+                                .all(|e| matches!(*e, "TYPE_USE" | "TYPE_PARAMETER"))
+                        {
                             k.type_use_only.insert(id);
                         }
                         if !entries.contains(&"RECORD_COMPONENT") {
@@ -66,8 +80,13 @@ impl Kinds {
 
 fn enum_entries(v: &JavaAnnotationArgumentValue) -> Vec<&str> {
     match v {
-        JavaAnnotationArgumentValue::EnumValue { entry_name: Some(n), .. } => vec![n.as_str()],
-        JavaAnnotationArgumentValue::Array(items) => items.iter().flat_map(|i| enum_entries(&i.value)).collect(),
+        JavaAnnotationArgumentValue::EnumValue {
+            entry_name: Some(n),
+            ..
+        } => vec![n.as_str()],
+        JavaAnnotationArgumentValue::Array(items) => {
+            items.iter().flat_map(|i| enum_entries(&i.value)).collect()
+        }
         _ => Vec::new(),
     }
 }
@@ -75,7 +94,9 @@ fn enum_entries(v: &JavaAnnotationArgumentValue) -> Vec<&str> {
 /// Annotation class ids mentioned in a rendered class (`@a/b/C`).
 fn collect_annotation_ids(rendered: &str, out: &mut FxHashSet<ClassId>) {
     for part in rendered.split('@').skip(1) {
-        let end = part.find(|c: char| c == ' ' || c == '(' || c == ')' || c == ',' || c == '\n' || c == ']' || c == '>').unwrap_or(part.len());
+        let end = part
+            .find([' ', '(', ')', ',', '\n', ']', '>'])
+            .unwrap_or(part.len());
         if end > 0 {
             out.insert(ClassId::from_string(&part[..end]));
         }
@@ -92,7 +113,7 @@ fn normalize_constant(c: &mut JavaConstant) {
 }
 
 fn normalize_annotations(k: &Kinds, list: &mut Vec<JavaAnnotation>, declaration: bool) {
-    list.retain(|a| !k.is(a, &k.source_retention) && !(declaration && k.is(a, &k.type_use_only)));
+    list.retain(|a| !(k.is(a, &k.source_retention) || (declaration && k.is(a, &k.type_use_only))));
     for a in list {
         normalize_annotation(k, a);
     }
@@ -118,7 +139,11 @@ fn normalize_value(k: &Kinds, v: &mut JavaAnnotationArgumentValue) {
         }
     }
     if let JavaAnnotationArgumentValue::Literal(Some(c)) = v {
-        if let JavaConstant::Byte(_) | JavaConstant::Short(_) | JavaConstant::Int(_) | JavaConstant::Long(_) = c {
+        if let JavaConstant::Byte(_)
+        | JavaConstant::Short(_)
+        | JavaConstant::Int(_)
+        | JavaConstant::Long(_) = c
+        {
             let x = match *c {
                 JavaConstant::Byte(x) => x as i64,
                 JavaConstant::Short(x) => x as i64,
@@ -132,7 +157,9 @@ fn normalize_value(k: &Kinds, v: &mut JavaAnnotationArgumentValue) {
     match v {
         JavaAnnotationArgumentValue::Literal(Some(c)) => normalize_constant(c),
         // A single element where an array is expected is an array in class files.
-        JavaAnnotationArgumentValue::Array(items) => items.iter_mut().for_each(|i| normalize_value(k, &mut i.value)),
+        JavaAnnotationArgumentValue::Array(items) => items
+            .iter_mut()
+            .for_each(|i| normalize_value(k, &mut i.value)),
         JavaAnnotationArgumentValue::Annotation(a) => normalize_annotation(k, a),
         JavaAnnotationArgumentValue::ClassObject(t) => normalize_type(k, t),
         _ => {}
@@ -148,7 +175,10 @@ fn normalize_type(k: &Kinds, t: &mut JavaType) {
     normalize_annotations(k, t.annotations_mut(), false);
     sort_annotations(t.annotations_mut());
     match t {
-        JavaType::Classifier(c) => c.type_arguments.iter_mut().for_each(|x| normalize_type(k, x)),
+        JavaType::Classifier(c) => c
+            .type_arguments
+            .iter_mut()
+            .for_each(|x| normalize_type(k, x)),
         JavaType::Array(a) => normalize_type(k, &mut a.component_type),
         JavaType::Wildcard(w) => {
             if let Some(b) = &mut w.bound {
@@ -162,7 +192,9 @@ fn normalize_type(k: &Kinds, t: &mut JavaType) {
 fn normalize_classifier(k: &Kinds, c: &mut JavaClassifierType) {
     normalize_annotations(k, &mut c.annotations, false);
     sort_annotations(&mut c.annotations);
-    c.type_arguments.iter_mut().for_each(|x| normalize_type(k, x));
+    c.type_arguments
+        .iter_mut()
+        .for_each(|x| normalize_type(k, x));
 }
 
 fn deprecated_by_annotation(list: &[JavaAnnotation]) -> bool {
@@ -183,11 +215,15 @@ fn normalize_type_parameters(k: &Kinds, tps: &mut [JavaTypeParameter]) {
         normalize_annotations(k, &mut tp.annotations, false);
         // Class files spell an unbounded `<T>` as `T:Ljava/lang/Object;`; sources have no bound.
         if let [b] = tp.upper_bounds.as_slice() {
-            if b.classifier == JavaClassifier::Class(ClassId::from_string("java/lang/Object")) && b.annotations.is_empty() {
+            if b.classifier == JavaClassifier::Class(ClassId::from_string("java/lang/Object"))
+                && b.annotations.is_empty()
+            {
                 tp.upper_bounds.clear();
             }
         }
-        tp.upper_bounds.iter_mut().for_each(|x| normalize_classifier(k, x));
+        tp.upper_bounds
+            .iter_mut()
+            .for_each(|x| normalize_classifier(k, x));
     }
 }
 
@@ -204,10 +240,16 @@ fn normalize(k: &Kinds, c: &mut JavaClass) {
     normalize_type_parameters(k, &mut c.type_parameters);
     if c.is_interface {
         // Class files of interfaces name `Object` as superclass; java-direct adds no supertype.
-        c.supertypes.retain(|s| s.classifier != JavaClassifier::Class(ClassId::from_string("java/lang/Object")));
+        c.supertypes.retain(|s| {
+            s.classifier != JavaClassifier::Class(ClassId::from_string("java/lang/Object"))
+        });
     }
-    c.supertypes.iter_mut().for_each(|x| normalize_classifier(k, x));
-    c.permitted_types.iter_mut().for_each(|x| normalize_classifier(k, x));
+    c.supertypes
+        .iter_mut()
+        .for_each(|x| normalize_classifier(k, x));
+    c.permitted_types
+        .iter_mut()
+        .for_each(|x| normalize_classifier(k, x));
     // Implicit permitted types are `ResolvedJavaClassifierType`s (never raw).
     c.permitted_types.iter_mut().for_each(|p| p.is_raw = false);
     for f in &mut c.fields {
@@ -244,7 +286,8 @@ fn normalize(k: &Kinds, c: &mut JavaClass) {
         ctor.source = None;
     }
     for rc in &mut c.record_components {
-        rc.annotations.retain(|a| !k.is(a, &k.not_for_record_components));
+        rc.annotations
+            .retain(|a| !k.is(a, &k.not_for_record_components));
         normalize_annotations(k, &mut rc.annotations, true);
         // `AnnotationsCollectorRecordComponentVisitor` never loads type annotations.
         *rc.ty.annotations_mut() = Vec::new();
@@ -256,16 +299,34 @@ fn normalize(k: &Kinds, c: &mut JavaClass) {
 }
 
 /// Compares the normalized models; returns a diff description.
-pub fn compare(session: &JavaModelSession, binary: &JavaClass, source: &JavaClass) -> Result<(), String> {
+pub fn compare(
+    session: &JavaModelSession,
+    binary: &JavaClass,
+    source: &JavaClass,
+) -> Result<(), String> {
     let (mut b, mut s) = (binary.clone(), source.clone());
     let k = &Kinds::compute(session, &[binary, source]);
     normalize(k, &mut b);
     normalize(k, &mut s);
     // Without `-parameters` class files carry no parameter names.
-    let unnamed = b.methods.iter().flat_map(|m| &m.value_parameters).chain(b.constructors.iter().flat_map(|c| &c.value_parameters)).any(|p| p.name.is_none());
+    let unnamed = b
+        .methods
+        .iter()
+        .flat_map(|m| &m.value_parameters)
+        .chain(b.constructors.iter().flat_map(|c| &c.value_parameters))
+        .any(|p| p.name.is_none());
     if unnamed {
         for c in [&mut b, &mut s] {
-            for p in c.methods.iter_mut().flat_map(|m| &mut m.value_parameters).chain(c.constructors.iter_mut().flat_map(|c| &mut c.value_parameters)) {
+            for p in c
+                .methods
+                .iter_mut()
+                .flat_map(|m| &mut m.value_parameters)
+                .chain(
+                    c.constructors
+                        .iter_mut()
+                        .flat_map(|c| &mut c.value_parameters),
+                )
+            {
                 p.name = None;
             }
         }
@@ -277,10 +338,13 @@ pub fn compare(session: &JavaModelSession, binary: &JavaClass, source: &JavaClas
     if s.is_record {
         let components: Vec<_> = s.record_components.iter().map(|c| c.name).collect();
         // Component fields exist only in class files.
-        b.fields.retain(|f| f.is_enum_entry || f.modifiers.is_static || !components.contains(&f.name));
+        b.fields
+            .retain(|f| f.is_enum_entry || f.modifiers.is_static || !components.contains(&f.name));
         let declared: Vec<String> = s.methods.iter().map(render_method).collect();
         b.methods.retain(|m| {
-            let implicit = (m.value_parameters.is_empty() && (components.contains(&m.name) || matches!(m.name.as_str(), "hashCode" | "toString")))
+            let implicit = (m.value_parameters.is_empty()
+                && (components.contains(&m.name)
+                    || matches!(m.name.as_str(), "hashCode" | "toString")))
                 || (m.name.as_str() == "equals" && m.value_parameters.len() == 1);
             !implicit || declared.contains(&render_method(m))
         });
@@ -289,7 +353,10 @@ pub fn compare(session: &JavaModelSession, binary: &JavaClass, source: &JavaClas
             s.constructors.retain(|c| !c.value_parameters.is_empty());
         }
         let declared_ctors: Vec<String> = s.constructors.iter().map(render_constructor).collect();
-        b.constructors.retain(|c| c.value_parameters.len() != components.len() || declared_ctors.contains(&render_constructor(c)));
+        b.constructors.retain(|c| {
+            c.value_parameters.len() != components.len()
+                || declared_ctors.contains(&render_constructor(c))
+        });
     }
     s.has_default_constructor = false;
     // Enum constants with bodies: class files are sealed (permitting the anonymous classes) and
@@ -305,16 +372,32 @@ pub fn compare(session: &JavaModelSession, binary: &JavaClass, source: &JavaClas
         diffs.push(format!("header:\n  binary: {hb}\n  source: {hs}"));
     }
     let lists = [
-        ("fields", b.fields.iter().map(render_field).collect::<Vec<_>>(), s.fields.iter().map(render_field).collect::<Vec<_>>()),
-        ("constructors", b.constructors.iter().map(render_constructor).collect(), s.constructors.iter().map(render_constructor).collect()),
-        ("methods", b.methods.iter().map(render_method).collect(), s.methods.iter().map(render_method).collect()),
+        (
+            "fields",
+            b.fields.iter().map(render_field).collect::<Vec<_>>(),
+            s.fields.iter().map(render_field).collect::<Vec<_>>(),
+        ),
+        (
+            "constructors",
+            b.constructors.iter().map(render_constructor).collect(),
+            s.constructors.iter().map(render_constructor).collect(),
+        ),
+        (
+            "methods",
+            b.methods.iter().map(render_method).collect(),
+            s.methods.iter().map(render_method).collect(),
+        ),
     ];
     for (what, lb, ls) in lists {
         if lb != ls {
             diffs.push(format!("{what}:\n  binary: {lb:#?}\n  source: {ls:#?}"));
         }
     }
-    if diffs.is_empty() { Ok(()) } else { Err(diffs.join("\n")) }
+    if diffs.is_empty() {
+        Ok(())
+    } else {
+        Err(diffs.join("\n"))
+    }
 }
 
 fn header(c: &JavaClass) -> String {
@@ -324,4 +407,3 @@ fn header(c: &JavaClass) -> String {
     c.constructors.clear();
     render_class(&c)
 }
-

@@ -92,11 +92,21 @@ thread_local! {
 }
 
 impl JavaModelSession {
-    pub fn new(classpath: Classpath, sources: Vec<JavaSourceFile>, external: Option<Box<dyn ExternalClassProvider>>) -> Self {
+    pub fn new(
+        classpath: Classpath,
+        sources: Vec<JavaSourceFile>,
+        external: Option<Box<dyn ExternalClassProvider>>,
+    ) -> Self {
         JavaModelSession {
             classpath,
             external,
-            sources: sources.into_iter().map(|file| SourceSlot { file, parsed: OnceLock::new() }).collect(),
+            sources: sources
+                .into_iter()
+                .map(|file| SourceSlot {
+                    file,
+                    parsed: OnceLock::new(),
+                })
+                .collect(),
             index: OnceLock::new(),
             binary_entries: RwLock::default(),
             classes: RwLock::default(),
@@ -128,24 +138,37 @@ impl JavaModelSession {
         } else if let Some(e) = self.binary_entry(id)? {
             let bytes = self.read_root(e.root, &e.path)?;
             let class = ClassFile::parse(&bytes)?;
-            let origin = JavaClassOrigin::Binary { root: self.classpath.root_key(e.root), path: e.path.as_str().into() };
+            let origin = JavaClassOrigin::Binary {
+                root: self.classpath.root_key(e.root),
+                path: e.path.as_str().into(),
+            };
             binary::build_class(self, &class, &e.header, origin, e.has_outer)?
         } else {
             return Ok(None);
         };
         let built = Arc::new(built);
-        Ok(Some(self.classes.write().entry(id).or_insert(built).clone()))
+        Ok(Some(
+            self.classes.write().entry(id).or_insert(built).clone(),
+        ))
     }
 
     /// `JavaClassFinder.findPackage != null`: the package has Java sources (or is an ancestor of
     /// one) or classpath entries.
     pub fn has_package(&self, fq: FqName) -> Result<bool> {
-        Ok(self.index()?.packages.contains(&fq) || self.classpath.has_package(&fq.as_string().replace('.', "/")))
+        Ok(self.index()?.packages.contains(&fq)
+            || self
+                .classpath
+                .has_package(&fq.as_string().replace('.', "/")))
     }
 
     /// Top-level Java source class names of a package (`knownClassNamesInPackage`, source part).
     pub fn source_class_names_in_package(&self, fq: FqName) -> Result<Vec<Name>> {
-        Ok(self.index()?.classes.get(&fq).map(|m| m.keys().copied().collect()).unwrap_or_default())
+        Ok(self
+            .index()?
+            .classes
+            .get(&fq)
+            .map(|m| m.keys().copied().collect())
+            .unwrap_or_default())
     }
 
     /// All top-level Java source classes (first declaration of each class id wins).
@@ -174,13 +197,14 @@ impl JavaModelSession {
     fn index(&self) -> Result<&SourceIndex> {
         self.index
             .get_or_init(|| {
-                let infos: Vec<std::result::Result<(FqName, Vec<Name>), String>> = (0..self.sources.len())
-                    .into_par_iter()
-                    .map(|i| {
-                        let text = self.source_text(i as u32).map_err(|e| e.to_string())?;
-                        Ok(lightweight_file_info(&text))
-                    })
-                    .collect();
+                let infos: Vec<std::result::Result<(FqName, Vec<Name>), String>> =
+                    (0..self.sources.len())
+                        .into_par_iter()
+                        .map(|i| {
+                            let text = self.source_text(i as u32).map_err(|e| e.to_string())?;
+                            Ok(lightweight_file_info(&text))
+                        })
+                        .collect();
                 let mut index = SourceIndex::default();
                 for (i, info) in infos.into_iter().enumerate() {
                     let (package, names) = info?;
@@ -199,7 +223,10 @@ impl JavaModelSession {
                 Ok(index)
             })
             .as_ref()
-            .map_err(|e| Error::Io { path: "<java sources>".into(), source: std::io::Error::other(e.clone()) })
+            .map_err(|e| Error::Io {
+                path: "<java sources>".into(),
+                source: std::io::Error::other(e.clone()),
+            })
     }
 
     fn source_text(&self, file: u32) -> Result<Arc<str>> {
@@ -209,7 +236,10 @@ impl JavaModelSession {
         }
         std::fs::read_to_string(&slot.file.path)
             .map(Arc::from)
-            .map_err(|source| Error::Io { path: slot.file.path.display().to_string(), source })
+            .map_err(|source| Error::Io {
+                path: slot.file.path.display().to_string(),
+                source,
+            })
     }
 
     fn parse(&self, file: u32) -> Result<Arc<ParsedFile>> {
@@ -220,12 +250,20 @@ impl JavaModelSession {
                 Ok(Arc::new(ParsedFile::parse(SourceFileId(file), text)))
             })
             .clone()
-            .map_err(|e| Error::Io { path: slot.file.path.display().to_string(), source: std::io::Error::other(e) })
+            .map_err(|e| Error::Io {
+                path: slot.file.path.display().to_string(),
+                source: std::io::Error::other(e),
+            })
     }
 
     pub(crate) fn source_class(&self, id: ClassId) -> Result<Option<SourceClassRef>> {
         let relative = id.relative().segments();
-        let Some(files) = self.index()?.classes.get(&id.package()).and_then(|m| m.get(&relative[0])) else {
+        let Some(files) = self
+            .index()?
+            .classes
+            .get(&id.package())
+            .and_then(|m| m.get(&relative[0]))
+        else {
             return Ok(None);
         };
         for &f in files {
@@ -239,7 +277,11 @@ impl JavaModelSession {
 
     fn source_class_in_index(&self, id: ClassId) -> Result<bool> {
         let top = id.relative().segments()[0];
-        Ok(self.index()?.classes.get(&id.package()).is_some_and(|m| m.contains_key(&top)))
+        Ok(self
+            .index()?
+            .classes
+            .get(&id.package())
+            .is_some_and(|m| m.contains_key(&top)))
     }
 
     // ------------------------------------------------------------------ binaries
@@ -248,10 +290,16 @@ impl JavaModelSession {
         let r = self
             .classpath
             .root(root)
-            .map_err(|e| Error::InconsistentClassFile { class: path.to_string(), reason: e.to_string() })?;
+            .map_err(|e| Error::InconsistentClassFile {
+                class: path.to_string(),
+                reason: e.to_string(),
+            })?;
         r.read(path)?
             .map(|b| b.into_owned())
-            .ok_or_else(|| Error::InconsistentClassFile { class: path.to_string(), reason: "class file disappeared".into() })
+            .ok_or_else(|| Error::InconsistentClassFile {
+                class: path.to_string(),
+                reason: "class file disappeared".into(),
+            })
     }
 
     /// `readBinaryJavaClass` up to the header: nested classes are found next to their outer
@@ -270,33 +318,68 @@ impl JavaModelSession {
             return Ok(None);
         }
         if let Some(outer) = id.outer() {
-            let Some(outer_entry) = self.binary_entry(outer)? else { return Ok(None) };
-            let Some(access) = outer_entry.header.own_inner_class_access(id.short_name()) else { return Ok(None) };
-            let path = format!("{}${}.class", outer_entry.header.internal_name, id.short_name());
-            let Some(bytes) = self.classpath.root(outer_entry.root).ok().map(|r| r.read(&path)).transpose()?.flatten() else {
+            let Some(outer_entry) = self.binary_entry(outer)? else {
+                return Ok(None);
+            };
+            let Some(access) = outer_entry.header.own_inner_class_access(id.short_name()) else {
+                return Ok(None);
+            };
+            let path = format!(
+                "{}${}.class",
+                outer_entry.header.internal_name,
+                id.short_name()
+            );
+            let Some(bytes) = self
+                .classpath
+                .root(outer_entry.root)
+                .ok()
+                .map(|r| r.read(&path))
+                .transpose()?
+                .flatten()
+            else {
                 return Ok(None);
             };
             let class = ClassFile::parse(&bytes)?;
             let header = binary::read_header(&class, id, Some((&outer_entry.header, access)))?;
-            return Ok(Some(BinaryEntry { header, root: outer_entry.root, path, has_outer: true }));
+            return Ok(Some(BinaryEntry {
+                header,
+                root: outer_entry.root,
+                path,
+                has_outer: true,
+            }));
         }
         let package = id.package().as_string().replace('.', "/");
         let name = id.short_name();
-        let path = if package.is_empty() { format!("{name}.class") } else { format!("{package}/{name}.class") };
-        let Some(resource) = self.classpath.find_resource(&path)? else { return Ok(None) };
+        let path = if package.is_empty() {
+            format!("{name}.class")
+        } else {
+            format!("{package}/{name}.class")
+        };
+        let Some(resource) = self.classpath.find_resource(&path)? else {
+            return Ok(None);
+        };
         let class = ClassFile::parse(&resource.bytes)?;
         // A '$' in the file name may come from a nested class rather than a top-level one.
         if name.as_str().contains('$') && binary::is_not_top_level_class(&class) {
             return Ok(None);
         }
         let header = binary::read_header(&class, id, None)?;
-        Ok(Some(BinaryEntry { header, root: resource.root, path, has_outer: false }))
+        Ok(Some(BinaryEntry {
+            header,
+            root: resource.root,
+            path,
+            has_outer: false,
+        }))
     }
 
     fn binary_exists(&self, id: ClassId) -> Result<bool> {
         if id.outer().is_none() && !id.short_name().as_str().contains('$') {
             let package = id.package().as_string().replace('.', "/");
-            let path = if package.is_empty() { format!("{}.class", id.short_name()) } else { format!("{package}/{}.class", id.short_name()) };
+            let path = if package.is_empty() {
+                format!("{}.class", id.short_name())
+            } else {
+                format!("{package}/{}.class", id.short_name())
+            };
             return Ok(self.classpath.locate(&path).is_some());
         }
         Ok(self.binary_entry(id)?.is_some())
@@ -304,7 +387,11 @@ impl JavaModelSession {
 
     // ------------------------------------------------------------------ cycle guards
 
-    pub(crate) fn with_supertypes_guard<R>(&self, id: ClassId, f: impl FnOnce() -> Result<R>) -> Result<Option<R>> {
+    pub(crate) fn with_supertypes_guard<R>(
+        &self,
+        id: ClassId,
+        f: impl FnOnce() -> Result<R>,
+    ) -> Result<Option<R>> {
         let key = (self.key(), id);
         let entered = SUPERTYPES_IN_PROGRESS.with(|s| {
             let mut s = s.borrow_mut();
@@ -322,7 +409,12 @@ impl JavaModelSession {
         r.map(Some)
     }
 
-    pub(crate) fn with_constant_guard<R>(&self, id: ClassId, name: Name, f: impl FnOnce() -> Result<Option<R>>) -> Result<Option<R>> {
+    pub(crate) fn with_constant_guard<R>(
+        &self,
+        id: ClassId,
+        name: Name,
+        f: impl FnOnce() -> Result<Option<R>>,
+    ) -> Result<Option<R>> {
         let key = (self.key(), id, name);
         let entered = CONSTANTS_IN_PROGRESS.with(|s| {
             let mut s = s.borrow_mut();
@@ -345,28 +437,32 @@ impl JavaModelSession {
         if let Some(ids) = self.direct_supertype_ids.read().get(&id) {
             return Ok(ids.clone());
         }
-        let ids: Option<Vec<ClassId>> = if self.source_class_in_index(id)? && self.source_class(id)?.is_some() {
-            self.supertypes(id)?.and_then(|sts| {
-                sts.iter()
-                    .map(|t| match t.classifier {
-                        JavaClassifier::Class(c) => Some(c),
-                        _ => None,
-                    })
-                    .collect()
-            })
-        } else if let Some(ext) = self.external.as_ref().filter(|e| e.class_exists(id)) {
-            ext.supertypes(id).and_then(|sts| {
-                sts.iter()
-                    .map(|t| match t.classifier {
-                        JavaClassifier::Class(c) => Some(c),
-                        _ => None,
-                    })
-                    .collect()
-            })
-        } else {
-            self.binary_entry(id)?.map(|e| e.header.direct_supertype_ids.clone())
+        let ids: Option<Vec<ClassId>> =
+            if self.source_class_in_index(id)? && self.source_class(id)?.is_some() {
+                self.supertypes(id)?.and_then(|sts| {
+                    sts.iter()
+                        .map(|t| match t.classifier {
+                            JavaClassifier::Class(c) => Some(c),
+                            _ => None,
+                        })
+                        .collect()
+                })
+            } else if let Some(ext) = self.external.as_ref().filter(|e| e.class_exists(id)) {
+                ext.supertypes(id).and_then(|sts| {
+                    sts.iter()
+                        .map(|t| match t.classifier {
+                            JavaClassifier::Class(c) => Some(c),
+                            _ => None,
+                        })
+                        .collect()
+                })
+            } else {
+                self.binary_entry(id)?
+                    .map(|e| e.header.direct_supertype_ids.clone())
+            };
+        let Some(ids) = ids else {
+            return Ok(Arc::from([]));
         };
-        let Some(ids) = ids else { return Ok(Arc::from([])) };
         let ids: Arc<[ClassId]> = ids.into();
         self.direct_supertype_ids.write().insert(id, ids.clone());
         Ok(ids)
@@ -396,7 +492,9 @@ fn lightweight_file_info(text: &str) -> (FqName, Vec<Name>) {
             if t.keyword == Some(Keyword::Package) && names.is_empty() {
                 let mut segments = Vec::new();
                 i += 1;
-                while i < tokens.len() && matches!(tokens[i].kind, TokenKind::Identifier | TokenKind::Dot) {
+                while i < tokens.len()
+                    && matches!(tokens[i].kind, TokenKind::Identifier | TokenKind::Dot)
+                {
                     if tokens[i].kind == TokenKind::Identifier {
                         segments.push(Name::new(tok_text(i)));
                     }
@@ -405,10 +503,15 @@ fn lightweight_file_info(text: &str) -> (FqName, Vec<Name>) {
                 package = FqName::from_segments(segments);
                 continue;
             }
-            let is_type_keyword = matches!(t.keyword, Some(Keyword::Class | Keyword::Interface | Keyword::Enum))
-                || (t.kind == TokenKind::Identifier && tok_text(i) == "record");
+            let is_type_keyword = matches!(
+                t.keyword,
+                Some(Keyword::Class | Keyword::Interface | Keyword::Enum)
+            ) || (t.kind == TokenKind::Identifier && tok_text(i) == "record");
             // `X.class` in a top-level annotation argument is inside parentheses already.
-            if is_type_keyword && i + 1 < tokens.len() && tokens[i + 1].kind == TokenKind::Identifier {
+            if is_type_keyword
+                && i + 1 < tokens.len()
+                && tokens[i + 1].kind == TokenKind::Identifier
+            {
                 names.push(Name::new(tok_text(i + 1)));
                 i += 2;
                 continue;
@@ -445,7 +548,12 @@ impl Env for JavaModelSession {
     }
 
     fn binary_class_maps_internal_name(&self, id: ClassId, internal_name: &str) -> Result<bool> {
-        Ok(self.binary_entry(id)?.is_some_and(|e| e.header.context.map_internal_name_to_class_id(internal_name) == id))
+        Ok(self.binary_entry(id)?.is_some_and(|e| {
+            e.header
+                .context
+                .map_internal_name_to_class_id(internal_name)
+                == id
+        }))
     }
 
     fn supertypes(&self, id: ClassId) -> Result<Option<Arc<[JavaClassifierType]>>> {
@@ -454,26 +562,42 @@ impl Env for JavaModelSession {
                 if let Some(s) = self.source_supertypes.read().get(&id) {
                     return Ok(Some(s.clone()));
                 }
-                let Some(computed) = self.with_supertypes_guard(id, || source::compute_supertypes(self, &r))? else {
+                let Some(computed) =
+                    self.with_supertypes_guard(id, || source::compute_supertypes(self, &r))?
+                else {
                     return Ok(None);
                 };
                 let computed: Arc<[JavaClassifierType]> = computed.into();
-                return Ok(Some(self.source_supertypes.write().entry(id).or_insert(computed).clone()));
+                return Ok(Some(
+                    self.source_supertypes
+                        .write()
+                        .entry(id)
+                        .or_insert(computed)
+                        .clone(),
+                ));
             }
         }
         if let Some(e) = self.external.as_ref().filter(|e| e.class_exists(id)) {
             return Ok(e.supertypes(id).map(Arc::from));
         }
-        Ok(self.find_class(id)?.map(|c| Arc::from(c.supertypes.as_slice())))
+        Ok(self
+            .find_class(id)?
+            .map(|c| Arc::from(c.supertypes.as_slice())))
     }
 
     fn is_type_use_annotation(&self, id: ClassId) -> Result<bool> {
         if let Some(&b) = self.type_use.read().get(&id) {
             return Ok(b);
         }
-        let result = match self.find_class(id)? {
-            Some(c) => has_type_use_target(&c.annotations),
-            None => self.external.as_ref().is_some_and(|e| e.is_type_use_annotation(id)),
+        // Only the class's own annotations are needed: building the whole model could recurse
+        // (an annotation interface whose elements are annotated with itself).
+        let result = if let Some(r) = self.source_class(id)? {
+            has_type_use_target(&source::class_annotations(self, &r)?)
+        } else if let Some(e) = self.external.as_ref().filter(|e| e.class_exists(id)) {
+            e.is_type_use_annotation(id)
+        } else {
+            self.find_class(id)?
+                .is_some_and(|c| has_type_use_target(&c.annotations))
         };
         self.type_use.write().insert(id, result);
         Ok(result)
@@ -482,15 +606,20 @@ impl Env for JavaModelSession {
     fn constant_value(&self, id: ClassId, name: Name) -> Result<Option<JavaConstant>> {
         if self.source_class_in_index(id)? {
             if let Some(r) = self.source_class(id)? {
-                return self.with_constant_guard(id, name, || source::field_constant_value(self, &r, name));
+                return self.with_constant_guard(id, name, || {
+                    source::field_constant_value(self, &r, name)
+                });
             }
         }
         if let Some(e) = self.external.as_ref().filter(|e| e.class_exists(id)) {
             return Ok(e.constant_value(id, name));
         }
-        Ok(self
-            .find_class(id)?
-            .and_then(|c| c.fields.iter().find(|f| f.name == name).and_then(|f| f.initializer_value.clone())))
+        Ok(self.find_class(id)?.and_then(|c| {
+            c.fields
+                .iter()
+                .find(|f| f.name == name)
+                .and_then(|f| f.initializer_value.clone())
+        }))
     }
 
     fn declares_field(&self, id: ClassId, name: Name) -> Result<bool> {
@@ -502,31 +631,46 @@ impl Env for JavaModelSession {
         if let Some(e) = self.external.as_ref().filter(|e| e.class_exists(id)) {
             return Ok(e.constant_value(id, name).is_some());
         }
-        Ok(self.find_class(id)?.is_some_and(|c| c.fields.iter().any(|f| f.name == name)))
+        Ok(self
+            .find_class(id)?
+            .is_some_and(|c| c.fields.iter().any(|f| f.name == name)))
     }
 
     fn module_packages(&self, module: &str) -> Vec<FqName> {
-        self.external.as_ref().map(|e| e.module_packages(module)).unwrap_or_default()
+        self.external
+            .as_ref()
+            .map(|e| e.module_packages(module))
+            .unwrap_or_default()
     }
 }
 
 /// `@Target` containing `ElementType.TYPE_USE` (java-direct `computeIsTypeUseAnnotationClass`).
 fn has_type_use_target(annotations: &[JavaAnnotation]) -> bool {
     let target = ClassId::from_string("java/lang/annotation/Target");
-    let Some(a) = annotations.iter().find(|a| a.class_id == Some(target)) else { return false };
+    let Some(a) = annotations.iter().find(|a| a.class_id == Some(target)) else {
+        return false;
+    };
     fn is_type_use(v: &JavaAnnotationArgumentValue) -> bool {
         match v {
             // java-direct accepts an entry named `TYPE` of any enum (meant for Kotlin's
             // `AnnotationTarget.TYPE`), which also matches Java's `ElementType.TYPE` (class
             // declarations, e.g. `@Deprecated`); only the Kotlin enum's `TYPE` counts here.
-            JavaAnnotationArgumentValue::EnumValue { enum_class_id, entry_name: Some(n) } => match n.as_str() {
+            JavaAnnotationArgumentValue::EnumValue {
+                enum_class_id,
+                entry_name: Some(n),
+            } => match n.as_str() {
                 "TYPE_USE" => true,
-                "TYPE" => enum_class_id.is_some_and(|id| id.as_string() == "kotlin/annotation/AnnotationTarget"),
+                "TYPE" => enum_class_id
+                    .is_some_and(|id| id.as_string() == "kotlin/annotation/AnnotationTarget"),
                 _ => false,
             },
-            JavaAnnotationArgumentValue::Array(items) => items.iter().any(|i| is_type_use(&i.value)),
+            JavaAnnotationArgumentValue::Array(items) => {
+                items.iter().any(|i| is_type_use(&i.value))
+            }
             _ => false,
         }
     }
-    a.arguments.first().is_some_and(|arg| is_type_use(&arg.value))
+    a.arguments
+        .first()
+        .is_some_and(|arg| is_type_use(&arg.value))
 }

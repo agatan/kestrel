@@ -12,9 +12,14 @@ use ktrs_jvm::{Classpath, ClasspathOptions};
 use ktrs_sema::name::ClassId;
 
 fn java_home() -> Option<PathBuf> {
-    let out = Command::new("java").args(["-XshowSettings:properties", "-version"]).output().ok()?;
+    let out = Command::new("java")
+        .args(["-XshowSettings:properties", "-version"])
+        .output()
+        .ok()?;
     let text = String::from_utf8_lossy(&out.stderr).into_owned();
-    let line = text.lines().find(|l| l.trim_start().starts_with("java.home"))?;
+    let line = text
+        .lines()
+        .find(|l| l.trim_start().starts_with("java.home"))?;
     Some(PathBuf::from(line.split_once('=')?.1.trim()))
 }
 
@@ -27,7 +32,11 @@ struct Fixture {
 
 fn compile(files: &[(&str, &str)]) -> Option<Fixture> {
     let home = java_home()?;
-    let dir = std::env::temp_dir().join(format!("ktrs_java_parity_{}_{}", std::process::id(), COUNTER.fetch_add(1, Ordering::Relaxed)));
+    let dir = std::env::temp_dir().join(format!(
+        "ktrs_java_parity_{}_{}",
+        std::process::id(),
+        COUNTER.fetch_add(1, Ordering::Relaxed)
+    ));
     let src = dir.join("src");
     let out = dir.join("out");
     let _ = std::fs::remove_dir_all(&dir);
@@ -39,15 +48,32 @@ fn compile(files: &[(&str, &str)]) -> Option<Fixture> {
         paths.push(p);
     }
     std::fs::create_dir_all(&out).unwrap();
-    let status = Command::new("javac").arg("-parameters").arg("-d").arg(&out).args(&paths).output().expect("javac runs");
-    assert!(status.status.success(), "javac failed: {}", String::from_utf8_lossy(&status.stderr));
+    let status = Command::new("javac")
+        .arg("-parameters")
+        .arg("-d")
+        .arg(&out)
+        .args(&paths)
+        .output()
+        .expect("javac runs");
+    assert!(
+        status.status.success(),
+        "javac failed: {}",
+        String::from_utf8_lossy(&status.stderr)
+    );
     let modules = home.join("lib/modules");
     let options = ClasspathOptions::default();
-    let binary = JavaModelSession::new(Classpath::new([modules.clone(), out.clone()], options), Vec::new(), None);
+    let binary = JavaModelSession::new(
+        Classpath::new([modules.clone(), out.clone()], options),
+        Vec::new(),
+        None,
+    );
     let sources = paths
         .iter()
         .zip(files)
-        .map(|(p, (_, text))| JavaSourceFile { path: p.clone(), text: Some(Arc::from(*text)) })
+        .map(|(p, (_, text))| JavaSourceFile {
+            path: p.clone(),
+            text: Some(Arc::from(*text)),
+        })
         .collect();
     let source = JavaModelSession::new(Classpath::new([modules], options), sources, None);
     Some(Fixture { binary, source })
@@ -57,13 +83,27 @@ fn check_all(f: &Fixture, ids: &[&str]) {
     let mut failures = Vec::new();
     for id in ids {
         let class_id = ClassId::from_string(id);
-        let b = f.binary.find_class(class_id).unwrap_or_else(|e| panic!("{id}: {e}")).unwrap_or_else(|| panic!("binary {id} missing"));
-        let s = f.source.find_class(class_id).unwrap_or_else(|e| panic!("{id}: {e}")).unwrap_or_else(|| panic!("source {id} missing"));
+        let b = f
+            .binary
+            .find_class(class_id)
+            .unwrap_or_else(|e| panic!("{id}: {e}"))
+            .unwrap_or_else(|| panic!("binary {id} missing"));
+        let s = f
+            .source
+            .find_class(class_id)
+            .unwrap_or_else(|e| panic!("{id}: {e}"))
+            .unwrap_or_else(|| panic!("source {id} missing"));
         if let Err(d) = ktrs_java::parity::compare(&f.source, &b, &s) {
             failures.push(format!("=== {id}\n{d}"));
         }
     }
-    assert!(failures.is_empty(), "{} of {} classes differ:\n{}", failures.len(), ids.len(), failures.join("\n"));
+    assert!(
+        failures.is_empty(),
+        "{} of {} classes differ:\n{}",
+        failures.len(),
+        ids.len(),
+        failures.join("\n")
+    );
 }
 
 const ANNOTATIONS: (&str, &str) = (
@@ -169,7 +209,24 @@ public record Rec<T>(int a, @R List<T> list, String... names) implements Compara
         eprintln!("skipped: no JDK");
         return;
     };
-    check_all(&f, &["p/G", "p/G.Inner", "p/G.Nested", "p/I", "p/I.Kind", "p/I.Impl", "p/En", "p/Rec", "p/R", "p/Inner", "p/E", "p/TU", "p/TB"]);
+    check_all(
+        &f,
+        &[
+            "p/G",
+            "p/G.Inner",
+            "p/G.Nested",
+            "p/I",
+            "p/I.Kind",
+            "p/I.Impl",
+            "p/En",
+            "p/Rec",
+            "p/R",
+            "p/Inner",
+            "p/E",
+            "p/TU",
+            "p/TB",
+        ],
+    );
 }
 
 #[test]
@@ -269,7 +326,20 @@ non-sealed class Two extends Implicit {}
     };
     check_all(
         &f,
-        &["q/Outer", "q/Outer.In", "q/Outer.In.Deep", "q/Outer.SNested", "q/Outer.Entry", "q/Sub", "q/Sub.SubInner", "q/Shape", "q/Shape.Circle", "q/Shape.Square", "q/Implicit", "q/One", "q/Two"],
+        &[
+            "q/Outer",
+            "q/Outer.In",
+            "q/Outer.In.Deep",
+            "q/Outer.SNested",
+            "q/Outer.Entry",
+            "q/Sub",
+            "q/Sub.SubInner",
+            "q/Shape",
+            "q/Shape.Circle",
+            "q/Shape.Square",
+            "q/Implicit",
+            "q/One",
+            "q/Two",
+        ],
     );
 }
-

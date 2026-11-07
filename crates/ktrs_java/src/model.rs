@@ -254,9 +254,15 @@ pub struct JavaTypeParameter {
 pub enum TypeParameterOwner {
     Class(ClassId),
     /// `index` into [`JavaClass::methods`].
-    Method { class: ClassId, index: u32 },
+    Method {
+        class: ClassId,
+        index: u32,
+    },
     /// `index` into [`JavaClass::constructors`].
-    Constructor { class: ClassId, index: u32 },
+    Constructor {
+        class: ClassId,
+        index: u32,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

@@ -17,12 +17,18 @@ use crate::model::PrimitiveType;
 pub enum RawType {
     /// `internal_name` uses `$` for nesting (`a/b/Outer$Inner`); `arguments` are the argument
     /// groups innermost first, flattened.
-    Class { internal_name: String, arguments: Vec<RawType> },
+    Class {
+        internal_name: String,
+        arguments: Vec<RawType>,
+    },
     TypeVariable(String),
     /// `None` is `V`.
     Primitive(Option<PrimitiveType>),
     Array(Box<RawType>),
-    Wildcard { bound: Option<Box<RawType>>, is_extends: bool },
+    Wildcard {
+        bound: Option<Box<RawType>>,
+        is_extends: bool,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -44,7 +50,11 @@ const MAX_DEPTH: u32 = 256;
 
 impl<'s> SignatureReader<'s> {
     pub fn new(text: &'s str) -> Self {
-        SignatureReader { s: text.as_bytes(), text, pos: 0 }
+        SignatureReader {
+            s: text.as_bytes(),
+            text,
+            pos: 0,
+        }
     }
 
     /// `CharacterIterator.current()`; `None` is `DONE`.
@@ -59,7 +69,10 @@ impl<'s> SignatureReader<'s> {
     }
 
     fn error(&self, reason: &'static str) -> Error {
-        Error::MalformedSignature { signature: self.text.to_string(), reason }
+        Error::MalformedSignature {
+            signature: self.text.to_string(),
+            reason,
+        }
     }
 
     pub fn parse_type_parameters_declaration(&mut self) -> Result<Vec<RawTypeParameter>> {
@@ -101,7 +114,11 @@ impl<'s> SignatureReader<'s> {
                 None => continue,
             }
         }
-        Ok(RawTypeParameter { name, bounds, has_implicit_object_class_bound })
+        Ok(RawTypeParameter {
+            name,
+            bounds,
+            has_implicit_object_class_bound,
+        })
     }
 
     /// `parseClassifierRefSignature`: `None` when not at a class or type variable reference.
@@ -152,7 +169,11 @@ impl<'s> SignatureReader<'s> {
                 // Push the whole UTF-8 sequence starting here (identifiers may be non-ASCII).
                 let ch_len = utf8_len(c);
                 let end = (self.pos + ch_len).min(self.s.len());
-                canonical_name.push_str(self.text.get(self.pos..end).ok_or_else(|| self.error("invalid UTF-8 boundary"))?);
+                canonical_name.push_str(
+                    self.text
+                        .get(self.pos..end)
+                        .ok_or_else(|| self.error("invalid UTF-8 boundary"))?,
+                );
                 self.pos = end - 1;
             }
             self.next();
@@ -163,18 +184,27 @@ impl<'s> SignatureReader<'s> {
         self.next();
         let internal_name = canonical_name.replace('.', "$");
         let arguments = argument_groups.into_iter().rev().flatten().collect();
-        Ok(RawType::Class { internal_name, arguments })
+        Ok(RawType::Class {
+            internal_name,
+            arguments,
+        })
     }
 
     fn parse_class_or_type_variable_element(&mut self, depth: u32) -> Result<RawType> {
         let variance = self.parse_variance();
         if variance == Variance::Star {
-            return Ok(RawType::Wildcard { bound: None, is_extends: true });
+            return Ok(RawType::Wildcard {
+                bound: None,
+                is_extends: true,
+            });
         }
         let ty = self.parse_type_string(depth)?;
         Ok(match variance {
-            Variance::NoVariance => ty,
-            v => RawType::Wildcard { bound: Some(Box::new(ty)), is_extends: v == Variance::Plus },
+            Variance::Invariant => ty,
+            v => RawType::Wildcard {
+                bound: Some(Box::new(ty)),
+                is_extends: v == Variance::Plus,
+            },
         })
     }
 
@@ -183,8 +213,8 @@ impl<'s> SignatureReader<'s> {
             Some(b'+') => (Variance::Plus, true),
             Some(b'-') => (Variance::Minus, true),
             Some(b'*') => (Variance::Star, true),
-            Some(b'.') | Some(b'=') => (Variance::NoVariance, true),
-            _ => (Variance::NoVariance, false),
+            Some(b'.') | Some(b'=') => (Variance::Invariant, true),
+            _ => (Variance::Invariant, false),
         };
         if advance {
             self.next();
@@ -245,7 +275,7 @@ enum Variance {
     Plus,
     Minus,
     Star,
-    NoVariance,
+    Invariant,
 }
 
 /// `parseTypeString(StringCharacterIterator(signature ?: desc))` for field types and record
@@ -278,7 +308,11 @@ pub fn parse_method_signature(signature: &str) -> Result<RawMethodSignature> {
     }
     r.next();
     let return_type = r.parse_type_string(0)?;
-    Ok(RawMethodSignature { type_parameters, parameters, return_type })
+    Ok(RawMethodSignature {
+        type_parameters,
+        parameters,
+        return_type,
+    })
 }
 
 pub struct RawClassSignature {
@@ -299,7 +333,10 @@ pub fn parse_class_signature(signature: &str) -> Result<RawClassSignature> {
             None => return Err(r.error("expected a supertype")),
         }
     }
-    Ok(RawClassSignature { type_parameters, supertypes })
+    Ok(RawClassSignature {
+        type_parameters,
+        supertypes,
+    })
 }
 
 #[cfg(test)]
@@ -307,7 +344,10 @@ mod tests {
     use super::*;
 
     fn class(name: &str, arguments: Vec<RawType>) -> RawType {
-        RawType::Class { internal_name: name.into(), arguments }
+        RawType::Class {
+            internal_name: name.into(),
+            arguments,
+        }
     }
 
     #[test]
@@ -318,8 +358,14 @@ mod tests {
             class(
                 "com/x/Outer$Inner",
                 vec![
-                    RawType::Wildcard { bound: None, is_extends: true },
-                    RawType::Wildcard { bound: Some(Box::new(class("java/lang/Number", vec![]))), is_extends: true },
+                    RawType::Wildcard {
+                        bound: None,
+                        is_extends: true
+                    },
+                    RawType::Wildcard {
+                        bound: Some(Box::new(class("java/lang/Number", vec![]))),
+                        is_extends: true
+                    },
                     RawType::TypeVariable("T".into()),
                 ]
             )
@@ -346,7 +392,10 @@ mod tests {
     #[test]
     fn malformed_is_error() {
         for s in ["", "L", "Ljava/", "<T", "(I", "Lx<", "Lx<I"] {
-            assert!(parse_field_type(s).is_err() || parse_method_signature(s).is_err(), "{s}");
+            assert!(
+                parse_field_type(s).is_err() || parse_method_signature(s).is_err(),
+                "{s}"
+            );
         }
         assert!(parse_class_signature("Ljava/lang/Object;I").is_err());
         let deep = "[".repeat(10) + &"Lx<".repeat(1000);

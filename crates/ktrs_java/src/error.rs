@@ -7,12 +7,18 @@ pub enum Error {
     /// Class file / classpath level failure.
     Jvm(ktrs_jvm::Error),
     /// Signature or descriptor not accepted by `BinaryClassSignatureParser`.
-    MalformedSignature { signature: String, reason: &'static str },
+    MalformedSignature {
+        signature: String,
+        reason: &'static str,
+    },
     /// Class file structurally valid but inconsistent with itself (e.g. a type annotation path
     /// that does not fit the annotated type, more `MethodParameters` than parameters).
     InconsistentClassFile { class: String, reason: String },
     /// A Java source file could not be read.
-    Io { path: String, source: std::io::Error },
+    Io {
+        path: String,
+        source: std::io::Error,
+    },
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

@@ -15,9 +15,18 @@ const MAX_DEPTH: u32 = 200;
 
 pub fn parse_compilation_unit(text: &str) -> CompilationUnit {
     let lexed = lex(text);
-    let mut p = Parser { text, tokens: &lexed.tokens, pos: 0, errors: Vec::new(), depth: 0 };
+    let mut p = Parser {
+        text,
+        tokens: &lexed.tokens,
+        pos: 0,
+        errors: Vec::new(),
+        depth: 0,
+    };
     for e in &lexed.errors {
-        p.errors.push(ParseError { offset: e.offset, message: e.message.to_string() });
+        p.errors.push(ParseError {
+            offset: e.offset,
+            message: e.message.to_string(),
+        });
     }
     let mut unit = p.compilation_unit();
     unit.errors = p.errors;
@@ -139,7 +148,10 @@ impl<'a> Parser<'a> {
         if self.errors.last().is_some_and(|e| e.offset == offset) {
             return;
         }
-        self.errors.push(ParseError { offset, message: message.into() });
+        self.errors.push(ParseError {
+            offset,
+            message: message.into(),
+        });
     }
 
     fn expect(&mut self, kind: TokenKind, what: &str) -> PResult<Token> {
@@ -159,7 +171,13 @@ impl<'a> Parser<'a> {
     fn ident(&mut self) -> PResult<Ident> {
         if self.at_ident() {
             let t = self.bump();
-            Ok(Ident { name: Name::new(self.token_text(&t)), span: SourceSpan { start: t.start, end: t.end } })
+            Ok(Ident {
+                name: Name::new(self.token_text(&t)),
+                span: SourceSpan {
+                    start: t.start,
+                    end: t.end,
+                },
+            })
         } else {
             self.error_here("expected identifier");
             Err(Bail)
@@ -167,8 +185,15 @@ impl<'a> Parser<'a> {
     }
 
     fn span_from(&self, start: u32) -> SourceSpan {
-        let end = if self.pos == 0 { start } else { self.tokens[self.pos - 1].end };
-        SourceSpan { start, end: end.max(start) }
+        let end = if self.pos == 0 {
+            start
+        } else {
+            self.tokens[self.pos - 1].end
+        };
+        SourceSpan {
+            start,
+            end: end.max(start),
+        }
     }
 
     /// Index of the token closing the bracket opened at `self.pos + n`, if balanced.
@@ -260,7 +285,10 @@ impl<'a> Parser<'a> {
         if self.at_kw(Keyword::Package) {
             self.bump();
             if let Ok(name) = self.qualified_name() {
-                unit.package = Some(PackageDecl { annotations: mods.annotations, name });
+                unit.package = Some(PackageDecl {
+                    annotations: mods.annotations,
+                    name,
+                });
             }
             if !self.eat(TokenKind::Semicolon) {
                 self.error_here("expected ';'");
@@ -269,7 +297,10 @@ impl<'a> Parser<'a> {
             pending = Some(mods);
         }
         // Imports.
-        if pending.as_ref().is_none_or(|m| m.flags == 0 && m.annotations.is_empty()) {
+        if pending
+            .as_ref()
+            .is_none_or(|m| m.flags == 0 && m.annotations.is_empty())
+        {
             pending = None;
             while self.at_kw(Keyword::Import) || self.at(TokenKind::Semicolon) {
                 if self.eat(TokenKind::Semicolon) {
@@ -296,7 +327,9 @@ impl<'a> Parser<'a> {
                     self.modifiers()
                 }
             };
-            if (self.is_ident_text(0, "open") && self.is_ident_text(1, "module")) || self.is_ident_text(0, "module") {
+            if (self.is_ident_text(0, "open") && self.is_ident_text(1, "module"))
+                || self.is_ident_text(0, "module")
+            {
                 unit.is_module_info = true;
                 // `module` declarations are not modeled; skip to the end of the body.
                 while !self.at_eof() && !self.at(TokenKind::LBrace) {
@@ -352,7 +385,11 @@ impl<'a> Parser<'a> {
             name.push(self.ident()?);
         }
         self.expect(TokenKind::Semicolon, "';'")?;
-        Ok(ImportDecl { kind, name, on_demand })
+        Ok(ImportDecl {
+            kind,
+            name,
+            on_demand,
+        })
     }
 
     fn qualified_name(&mut self) -> PResult<Vec<Ident>> {
@@ -373,16 +410,31 @@ impl<'a> Parser<'a> {
             TokenKind::At => true,
             TokenKind::Keyword => matches!(
                 t.keyword,
-                Some(Keyword::Class | Keyword::Interface | Keyword::Abstract | Keyword::Public | Keyword::Protected
-                    | Keyword::Private | Keyword::Static | Keyword::Final | Keyword::Strictfp | Keyword::Enum)
+                Some(
+                    Keyword::Class
+                        | Keyword::Interface
+                        | Keyword::Abstract
+                        | Keyword::Public
+                        | Keyword::Protected
+                        | Keyword::Private
+                        | Keyword::Static
+                        | Keyword::Final
+                        | Keyword::Strictfp
+                        | Keyword::Enum
+                )
             ),
-            TokenKind::Identifier => matches!(self.token_text(t), "sealed" | "non" | "record" | "value"),
+            TokenKind::Identifier => {
+                matches!(self.token_text(t), "sealed" | "non" | "record" | "value")
+            }
             _ => false,
         }
     }
 
     fn modifiers(&mut self) -> Modifiers {
-        let mut m = Modifiers { deprecated_doc: self.cur().deprecated_doc, ..Default::default() };
+        let mut m = Modifiers {
+            deprecated_doc: self.cur().deprecated_doc,
+            ..Default::default()
+        };
         loop {
             let t = *self.cur();
             if t.kind == TokenKind::At && self.tok(1).keyword != Some(Keyword::Interface) {
@@ -417,7 +469,10 @@ impl<'a> Parser<'a> {
                     self.bump();
                     continue;
                 }
-                if text == "value" && self.contextual_modifier_follows(1) && !self.is_ident_text(1, "value") {
+                if text == "value"
+                    && self.contextual_modifier_follows(1)
+                    && !self.is_ident_text(1, "value")
+                {
                     m.flags |= modifier::VALUE;
                     self.bump();
                     continue;
@@ -440,7 +495,10 @@ impl<'a> Parser<'a> {
                         let n = self.ident()?;
                         self.expect(TokenKind::Eq, "'='")?;
                         let value = self.expr()?;
-                        arguments.push(AnnotationArgumentAst { name: Some(n), value });
+                        arguments.push(AnnotationArgumentAst {
+                            name: Some(n),
+                            value,
+                        });
                         if !self.eat(TokenKind::Comma) {
                             break;
                         }
@@ -452,7 +510,11 @@ impl<'a> Parser<'a> {
             }
             self.expect(TokenKind::RParen, "')'")?;
         }
-        Ok(AnnotationAst { name, arguments, span: self.span_from(start) })
+        Ok(AnnotationAst {
+            name,
+            arguments,
+            span: self.span_from(start),
+        })
     }
 
     fn annotations(&mut self) -> PResult<Vec<AnnotationAst>> {
@@ -471,7 +533,9 @@ impl<'a> Parser<'a> {
             Some(Keyword::Class) => Some(TypeDeclKind::Class),
             Some(Keyword::Interface) => Some(TypeDeclKind::Interface),
             Some(Keyword::Enum) => Some(TypeDeclKind::Enum),
-            _ if t.kind == TokenKind::At && self.tok(1).keyword == Some(Keyword::Interface) => Some(TypeDeclKind::Annotation),
+            _ if t.kind == TokenKind::At && self.tok(1).keyword == Some(Keyword::Interface) => {
+                Some(TypeDeclKind::Annotation)
+            }
             _ if self.is_ident_text(0, "record")
                 && self.kind(1) == TokenKind::Identifier
                 && matches!(self.kind(2), TokenKind::LParen | TokenKind::Lt) =>
@@ -489,7 +553,11 @@ impl<'a> Parser<'a> {
         }
         self.bump();
         let name = self.ident()?;
-        let type_parameters = if self.at(TokenKind::Lt) { self.type_parameters()? } else { Vec::new() };
+        let type_parameters = if self.at(TokenKind::Lt) {
+            self.type_parameters()?
+        } else {
+            Vec::new()
+        };
         let mut record_components = Vec::new();
         if kind == TypeDeclKind::Record {
             record_components = self.parameters()?;
@@ -504,7 +572,9 @@ impl<'a> Parser<'a> {
                 implements.extend(self.type_list()?);
             } else if self.is_ident_text(0, "permits") {
                 self.bump();
-                permits.get_or_insert_with(Vec::new).extend(self.type_list()?);
+                permits
+                    .get_or_insert_with(Vec::new)
+                    .extend(self.type_list()?);
             } else {
                 break;
             }
@@ -577,7 +647,14 @@ impl<'a> Parser<'a> {
             // leave it to the member parser.
             let looks_like_constant = modifiers.flags == 0
                 && self.at_ident()
-                && matches!(self.kind(1), TokenKind::Comma | TokenKind::Semicolon | TokenKind::LParen | TokenKind::LBrace | TokenKind::RBrace);
+                && matches!(
+                    self.kind(1),
+                    TokenKind::Comma
+                        | TokenKind::Semicolon
+                        | TokenKind::LParen
+                        | TokenKind::LBrace
+                        | TokenKind::RBrace
+                );
             if !looks_like_constant && self.at_ident() {
                 self.error_here("expected enum constant");
                 self.pos = save;
@@ -598,7 +675,11 @@ impl<'a> Parser<'a> {
             if self.at(TokenKind::LBrace) && self.skip_balanced().is_err() {
                 return;
             }
-            members.push(Member::EnumConstant(EnumConstantDecl { modifiers, name, span: self.span_from(start) }));
+            members.push(Member::EnumConstant(EnumConstantDecl {
+                modifiers,
+                name,
+                span: self.span_from(start),
+            }));
             if !self.eat(TokenKind::Comma) {
                 if !self.eat(TokenKind::Semicolon) && !self.at(TokenKind::RBrace) {
                     self.error_here("expected ',', ';' or '}'");
@@ -626,24 +707,55 @@ impl<'a> Parser<'a> {
             members.push(Member::Type(self.type_decl(modifiers, k)?));
             return Ok(());
         }
-        let type_parameters = if self.at(TokenKind::Lt) { self.type_parameters()? } else { Vec::new() };
+        let type_parameters = if self.at(TokenKind::Lt) {
+            self.type_parameters()?
+        } else {
+            Vec::new()
+        };
         // Constructor: `Name (`; compact canonical constructor: `Name {` in a record.
         if self.at_ident() && self.kind(1) == TokenKind::LParen {
             let name = self.ident()?;
             let parameters = self.parameters()?;
-            self.method_rest(modifiers, type_parameters, None, name, parameters, false, start, members)?;
+            self.method_rest(
+                modifiers,
+                type_parameters,
+                None,
+                name,
+                parameters,
+                false,
+                start,
+                members,
+            )?;
             return Ok(());
         }
         if kind == TypeDeclKind::Record && self.at_ident() && self.kind(1) == TokenKind::LBrace {
             let name = self.ident()?;
-            self.method_rest(modifiers, type_parameters, None, name, Vec::new(), true, start, members)?;
+            self.method_rest(
+                modifiers,
+                type_parameters,
+                None,
+                name,
+                Vec::new(),
+                true,
+                start,
+                members,
+            )?;
             return Ok(());
         }
         let ty = self.type_required()?;
         let name = self.ident()?;
         if self.at(TokenKind::LParen) {
             let parameters = self.parameters()?;
-            return self.method_rest(modifiers, type_parameters, Some(ty), name, parameters, false, start, members);
+            return self.method_rest(
+                modifiers,
+                type_parameters,
+                Some(ty),
+                name,
+                parameters,
+                false,
+                start,
+                members,
+            );
         }
         if !type_parameters.is_empty() {
             self.error_here("expected '('");
@@ -653,7 +765,11 @@ impl<'a> Parser<'a> {
         let mut name = name;
         loop {
             let ty = self.declarator_dims(ty.clone())?;
-            let initializer = if self.eat(TokenKind::Eq) { Some(self.variable_initializer()?) } else { None };
+            let initializer = if self.eat(TokenKind::Eq) {
+                Some(self.variable_initializer()?)
+            } else {
+                None
+            };
             members.push(Member::Field(FieldDecl {
                 modifiers: modifiers.clone(),
                 ty,
@@ -744,7 +860,11 @@ impl<'a> Parser<'a> {
                     bounds.push(self.type_required()?);
                 }
             }
-            out.push(TypeParameterAst { annotations, name, bounds });
+            out.push(TypeParameterAst {
+                annotations,
+                name,
+                bounds,
+            });
             if !self.eat(TokenKind::Comma) {
                 break;
             }
@@ -770,20 +890,32 @@ impl<'a> Parser<'a> {
             let vararg_annotations = self.annotations()?;
             if self.eat(TokenKind::Ellipsis) {
                 is_varargs = true;
-                ty = TypeAst::Array { component: Box::new(ty), annotations: vararg_annotations };
+                ty = TypeAst::Array {
+                    component: Box::new(ty),
+                    annotations: vararg_annotations,
+                };
             } else {
                 self.pos = save;
             }
             if self.at_kw(Keyword::This) {
                 self.bump();
-            } else if self.at_ident() && self.kind(1) == TokenKind::Dot && self.tok(2).keyword == Some(Keyword::This) {
+            } else if self.at_ident()
+                && self.kind(1) == TokenKind::Dot
+                && self.tok(2).keyword == Some(Keyword::This)
+            {
                 self.bump();
                 self.bump();
                 self.bump();
             } else {
                 let name = self.ident()?;
                 let ty = self.declarator_dims(ty)?;
-                out.push(ParameterAst { modifiers, ty, is_varargs, name, span: self.span_from(start) });
+                out.push(ParameterAst {
+                    modifiers,
+                    ty,
+                    is_varargs,
+                    name,
+                    span: self.span_from(start),
+                });
             }
             if !self.eat(TokenKind::Comma) {
                 break;
@@ -813,14 +945,26 @@ impl<'a> Parser<'a> {
         let start = self.cur().start;
         let base = if let Some(p) = primitive_keyword(self.cur().keyword) {
             self.bump();
-            TypeAst::Primitive { ty: p, annotations, span: self.span_from(start) }
+            TypeAst::Primitive {
+                ty: p,
+                annotations,
+                span: self.span_from(start),
+            }
         } else if self.at_ident() || self.at_kw(Keyword::Underscore) {
             let mut parts = Vec::new();
             let mut part_annotations = annotations;
             loop {
                 let name = self.ident()?;
-                let type_arguments = if self.at(TokenKind::Lt) { Some(self.type_arguments()?) } else { None };
-                parts.push(TypePart { annotations: std::mem::take(&mut part_annotations), name, type_arguments });
+                let type_arguments = if self.at(TokenKind::Lt) {
+                    Some(self.type_arguments()?)
+                } else {
+                    None
+                };
+                parts.push(TypePart {
+                    annotations: std::mem::take(&mut part_annotations),
+                    name,
+                    type_arguments,
+                });
                 // `.` Annotation* Identifier continues the type (not `.class`, `.this`, `...`).
                 if self.at(TokenKind::Dot) {
                     let save_dot = self.pos;
@@ -837,7 +981,10 @@ impl<'a> Parser<'a> {
                 }
                 break;
             }
-            TypeAst::Class { parts, span: self.span_from(start) }
+            TypeAst::Class {
+                parts,
+                span: self.span_from(start),
+            }
         } else {
             self.pos = save;
             return Ok(None);
@@ -881,7 +1028,11 @@ impl<'a> Parser<'a> {
                 } else {
                     None
                 };
-                out.push(TypeAst::Wildcard { annotations, bound, span: self.span_from(start) });
+                out.push(TypeAst::Wildcard {
+                    annotations,
+                    bound,
+                    span: self.span_from(start),
+                });
             } else {
                 self.pos = save;
                 out.push(self.type_required()?);
@@ -922,7 +1073,11 @@ impl<'a> Parser<'a> {
         }
         if self.at(TokenKind::LParen) {
             if let Some(close) = self.matching_close(0) {
-                if self.tokens.get(close + 1).is_some_and(|t| t.kind == TokenKind::Arrow) {
+                if self
+                    .tokens
+                    .get(close + 1)
+                    .is_some_and(|t| t.kind == TokenKind::Arrow)
+                {
                     self.pos = close + 2;
                     self.lambda_body()?;
                     return Ok(Expr::Other);
@@ -987,7 +1142,11 @@ impl<'a> Parser<'a> {
             let then = self.expr()?;
             self.expect(TokenKind::Colon, "':'")?;
             let otherwise = self.expr()?;
-            return Ok(Expr::Conditional(Box::new(cond), Box::new(then), Box::new(otherwise)));
+            return Ok(Expr::Conditional(
+                Box::new(cond),
+                Box::new(then),
+                Box::new(otherwise),
+            ));
         }
         Ok(cond)
     }
@@ -1059,7 +1218,9 @@ impl<'a> Parser<'a> {
                 lhs = Expr::Other;
                 continue;
             }
-            let Some((_, level, _)) = self.binary_op() else { break };
+            let Some((_, level, _)) = self.binary_op() else {
+                break;
+            };
             if level <= min_level {
                 break;
             }
@@ -1074,7 +1235,10 @@ impl<'a> Parser<'a> {
                 let rhs = self.binary(level)?;
                 rest.push((op2, rhs));
             }
-            lhs = Expr::Binary { first: Box::new(lhs), rest };
+            lhs = Expr::Binary {
+                first: Box::new(lhs),
+                rest,
+            };
         }
         Ok(lhs)
     }
@@ -1158,7 +1322,9 @@ impl<'a> Parser<'a> {
             | TokenKind::Tilde
             | TokenKind::At => true,
             TokenKind::Keyword => !matches!(next.keyword, Some(Keyword::Instanceof)),
-            TokenKind::Plus | TokenKind::Minus | TokenKind::PlusPlus | TokenKind::MinusMinus => is_primitive,
+            TokenKind::Plus | TokenKind::Minus | TokenKind::PlusPlus | TokenKind::MinusMinus => {
+                is_primitive
+            }
             _ => false,
         };
         if !castable {
@@ -1169,7 +1335,11 @@ impl<'a> Parser<'a> {
         self.bump();
         // A cast operand may be a lambda: `(Runnable) () -> {}`.
         let operand = if self.at(TokenKind::LParen)
-            && self.matching_close(0).is_some_and(|c| self.tokens.get(c + 1).is_some_and(|t| t.kind == TokenKind::Arrow))
+            && self.matching_close(0).is_some_and(|c| {
+                self.tokens
+                    .get(c + 1)
+                    .is_some_and(|t| t.kind == TokenKind::Arrow)
+            })
             || (self.at_ident() && self.kind(1) == TokenKind::Arrow)
         {
             self.expr()?
@@ -1181,7 +1351,13 @@ impl<'a> Parser<'a> {
 
     fn literal(&mut self, kind: LiteralKind) -> Expr {
         let t = self.bump();
-        Expr::Literal { kind, span: SourceSpan { start: t.start, end: t.end } }
+        Expr::Literal {
+            kind,
+            span: SourceSpan {
+                start: t.start,
+                end: t.end,
+            },
+        }
     }
 
     fn postfix(&mut self) -> PResult<Expr> {
@@ -1196,7 +1372,11 @@ impl<'a> Parser<'a> {
                     }
                     if self.eat_kw(Keyword::New) {
                         self.creator_rest()?;
-                    } else if self.at_ident() || self.at_kw(Keyword::This) || self.at_kw(Keyword::Super) || self.at_kw(Keyword::Class) {
+                    } else if self.at_ident()
+                        || self.at_kw(Keyword::This)
+                        || self.at_kw(Keyword::Super)
+                        || self.at_kw(Keyword::Class)
+                    {
                         self.bump();
                         if self.at(TokenKind::LParen) {
                             self.skip_balanced()?;
@@ -1282,7 +1462,14 @@ impl<'a> Parser<'a> {
                     let p = primitive_keyword(k).flatten();
                     self.bump();
                     let dims = self.dims()?;
-                    let ty = wrap_dims(TypeAst::Primitive { ty: p, annotations: Vec::new(), span: self.span_from(start) }, dims);
+                    let ty = wrap_dims(
+                        TypeAst::Primitive {
+                            ty: p,
+                            annotations: Vec::new(),
+                            span: self.span_from(start),
+                        },
+                        dims,
+                    );
                     if self.at(TokenKind::Dot) && self.tok(1).keyword == Some(Keyword::Class) {
                         self.bump();
                         self.bump();
@@ -1322,7 +1509,10 @@ impl<'a> Parser<'a> {
         if self.at(TokenKind::Dot) && self.tok(1).keyword == Some(Keyword::Class) {
             self.bump();
             self.bump();
-            return Ok(Expr::ClassLiteral(class_type_from_parts(parts, self.span_from(start))));
+            return Ok(Expr::ClassLiteral(class_type_from_parts(
+                parts,
+                self.span_from(start),
+            )));
         }
         if self.at(TokenKind::LBracket) && self.kind(1) == TokenKind::RBracket {
             let dims = self.dims()?;
@@ -1409,12 +1599,24 @@ impl<'a> Parser<'a> {
 
 fn wrap_dims(ty: TypeAst, dims: Vec<Vec<AnnotationAst>>) -> TypeAst {
     // The leftmost `[]` is the outermost array level.
-    dims.into_iter().rev().fold(ty, |component, annotations| TypeAst::Array { component: Box::new(component), annotations })
+    dims.into_iter()
+        .rev()
+        .fold(ty, |component, annotations| TypeAst::Array {
+            component: Box::new(component),
+            annotations,
+        })
 }
 
 fn class_type_from_parts(parts: Vec<Ident>, span: SourceSpan) -> TypeAst {
     TypeAst::Class {
-        parts: parts.into_iter().map(|name| TypePart { annotations: Vec::new(), name, type_arguments: None }).collect(),
+        parts: parts
+            .into_iter()
+            .map(|name| TypePart {
+                annotations: Vec::new(),
+                name,
+                type_arguments: None,
+            })
+            .collect(),
         span,
     }
 }
@@ -1458,9 +1660,15 @@ mod tests {
         assert!(shape.modifiers.has(modifier::SEALED));
         assert_eq!(shape.permits.as_ref().unwrap().len(), 2);
         assert_eq!(shape.type_parameters[0].bounds.len(), 2);
-        let fields: Vec<_> = shape.members.iter().filter(|m| matches!(m, Member::Field(_))).collect();
+        let fields: Vec<_> = shape
+            .members
+            .iter()
+            .filter(|m| matches!(m, Member::Field(_)))
+            .collect();
         assert_eq!(fields.len(), 2);
-        let Member::Method(m) = &shape.members[2] else { panic!() };
+        let Member::Method(m) = &shape.members[2] else {
+            panic!()
+        };
         assert!(m.modifiers.has(modifier::DEFAULT));
         assert!(m.parameters[0].is_varargs);
         let circle = &u.types[1];
@@ -1468,10 +1676,19 @@ mod tests {
         assert_eq!(circle.record_components.len(), 2);
         assert!(matches!(&circle.members[0], Member::Method(m) if m.is_compact_constructor));
         let e = &u.types[2];
-        assert_eq!(e.members.iter().filter(|m| matches!(m, Member::EnumConstant(_))).count(), 2);
+        assert_eq!(
+            e.members
+                .iter()
+                .filter(|m| matches!(m, Member::EnumConstant(_)))
+                .count(),
+            2
+        );
         let anno = &u.types[3];
         assert_eq!(anno.kind, TypeDeclKind::Annotation);
-        assert!(anno.members.iter().all(|m| matches!(m, Member::Method(m) if m.default_value.is_some())));
+        assert!(anno
+            .members
+            .iter()
+            .all(|m| matches!(m, Member::Method(m) if m.default_value.is_some())));
         assert!(u.types[4].modifiers.has(modifier::NON_SEALED));
     }
 
@@ -1483,7 +1700,9 @@ mod tests {
              int[][] arr = {{1}, {}}; int sw = switch (a) { case 1 -> 2; default -> { yield 3; } }; Object g = Foo.<T>bar(); }",
         );
         assert_eq!(u.types[0].members.len(), 10);
-        let Member::Field(f) = &u.types[0].members[0] else { panic!() };
+        let Member::Field(f) = &u.types[0].members[0] else {
+            panic!()
+        };
         assert!(matches!(f.initializer, Some(Expr::Binary { .. })));
     }
 
@@ -1504,7 +1723,11 @@ mod tests {
         ] {
             let _ = parse_compilation_unit(src);
         }
-        let deep = format!("class A {{ int a = {}1{}; }}", "(".repeat(5000), ")".repeat(5000));
+        let deep = format!(
+            "class A {{ int a = {}1{}; }}",
+            "(".repeat(5000),
+            ")".repeat(5000)
+        );
         let u = parse_compilation_unit(&deep);
         assert!(!u.errors.is_empty());
     }

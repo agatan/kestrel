@@ -21,7 +21,14 @@ pub fn render_class(c: &JavaClass) -> String {
             flags.push(n);
         }
     }
-    let _ = writeln!(out, "{}class {}{} [{}]", modifiers(&c.modifiers), c.class_id, type_parameters(&c.type_parameters), flags.join(" "));
+    let _ = writeln!(
+        out,
+        "{}class {}{} [{}]",
+        modifiers(&c.modifiers),
+        c.class_id,
+        type_parameters(&c.type_parameters),
+        flags.join(" ")
+    );
     annotations_line(&mut out, "  ", &c.annotations);
     for st in &c.supertypes {
         let _ = writeln!(out, "  super {}", classifier(st));
@@ -72,7 +79,11 @@ pub fn render_field(f: &JavaField) -> String {
             Some(v) => format!(" = {}", constant(v)),
             None => String::new(),
         },
-        if f.is_deprecated_in_javadoc { " deprecated-doc" } else { "" },
+        if f.is_deprecated_in_javadoc {
+            " deprecated-doc"
+        } else {
+            ""
+        },
     )
 }
 
@@ -90,7 +101,11 @@ pub fn render_method(m: &JavaMethod) -> String {
             Some(v) => format!(" default {}", argument_value(&v.value)),
             None => String::new(),
         },
-        if m.is_deprecated_in_javadoc { " deprecated-doc" } else { "" },
+        if m.is_deprecated_in_javadoc {
+            " deprecated-doc"
+        } else {
+            ""
+        },
     )
 }
 
@@ -101,7 +116,11 @@ pub fn render_constructor(m: &JavaConstructor) -> String {
         modifiers(&m.modifiers),
         type_parameters(&m.type_parameters),
         parameters(&m.value_parameters),
-        if m.is_deprecated_in_javadoc { " deprecated-doc" } else { "" },
+        if m.is_deprecated_in_javadoc {
+            " deprecated-doc"
+        } else {
+            ""
+        },
     )
 }
 
@@ -142,7 +161,16 @@ fn type_parameters(tps: &[JavaTypeParameter]) -> String {
         .iter()
         .map(|tp| {
             let bounds: Vec<String> = tp.upper_bounds.iter().map(classifier).collect();
-            format!("{}{}{}", annotations(&tp.annotations), tp.name, if bounds.is_empty() { String::new() } else { format!(" : {}", bounds.join(" & ")) })
+            format!(
+                "{}{}{}",
+                annotations(&tp.annotations),
+                tp.name,
+                if bounds.is_empty() {
+                    String::new()
+                } else {
+                    format!(" : {}", bounds.join(" & "))
+                }
+            )
         })
         .collect();
     format!("<{}>", items.join(", "))
@@ -151,13 +179,25 @@ fn type_parameters(tps: &[JavaTypeParameter]) -> String {
 pub fn render_type(t: &JavaType) -> String {
     match t {
         JavaType::Classifier(c) => classifier(c),
-        JavaType::Primitive(p) => format!("{}{}", annotations(&p.annotations), p.ty.map_or("void", |p| p.java_name())),
-        JavaType::Array(a) => format!("{}{}[]", render_type(&a.component_type), annotations_suffix(&a.annotations)),
+        JavaType::Primitive(p) => format!(
+            "{}{}",
+            annotations(&p.annotations),
+            p.ty.map_or("void", |p| p.java_name())
+        ),
+        JavaType::Array(a) => format!(
+            "{}{}[]",
+            render_type(&a.component_type),
+            annotations_suffix(&a.annotations)
+        ),
         JavaType::Wildcard(w) => format!(
             "{}?{}",
             annotations(&w.annotations),
             match &w.bound {
-                Some(b) => format!(" {} {}", if w.is_extends { "extends" } else { "super" }, render_type(b)),
+                Some(b) => format!(
+                    " {} {}",
+                    if w.is_extends { "extends" } else { "super" },
+                    render_type(b)
+                ),
                 None => String::new(),
             }
         ),
@@ -173,9 +213,22 @@ fn classifier(c: &JavaClassifierType) -> String {
     let args = if c.type_arguments.is_empty() {
         String::new()
     } else {
-        format!("<{}>", c.type_arguments.iter().map(render_type).collect::<Vec<_>>().join(", "))
+        format!(
+            "<{}>",
+            c.type_arguments
+                .iter()
+                .map(render_type)
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
     };
-    format!("{}{}{}{}", annotations(&c.annotations), name, args, if c.is_raw { "(raw)" } else { "" })
+    format!(
+        "{}{}{}{}",
+        annotations(&c.annotations),
+        name,
+        args,
+        if c.is_raw { "(raw)" } else { "" }
+    )
 }
 
 fn annotations_line(out: &mut String, indent: &str, list: &[JavaAnnotation]) {
@@ -204,7 +257,11 @@ pub fn annotation(a: &JavaAnnotation) -> String {
     format!(
         "@{}{}",
         a.class_id.map_or("?".to_string(), |id| id.to_string()),
-        if args.is_empty() { String::new() } else { format!("({})", args.join(", ")) }
+        if args.is_empty() {
+            String::new()
+        } else {
+            format!("({})", args.join(", "))
+        }
     )
 }
 
@@ -213,9 +270,19 @@ fn argument_value(v: &JavaAnnotationArgumentValue) -> String {
         JavaAnnotationArgumentValue::Literal(Some(c)) => constant(c),
         JavaAnnotationArgumentValue::Literal(None) => "null".into(),
         JavaAnnotationArgumentValue::Array(items) => {
-            format!("{{{}}}", items.iter().map(|i| argument_value(&i.value)).collect::<Vec<_>>().join(", "))
+            format!(
+                "{{{}}}",
+                items
+                    .iter()
+                    .map(|i| argument_value(&i.value))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
         }
-        JavaAnnotationArgumentValue::EnumValue { enum_class_id, entry_name } => format!(
+        JavaAnnotationArgumentValue::EnumValue {
+            enum_class_id,
+            entry_name,
+        } => format!(
             "{}.{}",
             enum_class_id.map_or("?".to_string(), |id| id.to_string()),
             entry_name.map_or("?", |n| n.as_str())

@@ -18,7 +18,9 @@ use ktrs_jvm::ClassFile;
 use ktrs_sema::name::{ClassId, Name};
 
 use self::context::{top_level_class_id, ResolutionContext};
-use self::signature::{parse_class_signature, parse_field_type, parse_method_signature, RawTypeParameter};
+use self::signature::{
+    parse_class_signature, parse_field_type, parse_method_signature, RawTypeParameter,
+};
 use crate::env::{is_valid_identifier, ClassShape, Env};
 use crate::error::{Error, Result};
 use crate::model::*;
@@ -49,7 +51,11 @@ fn modifiers(access: u32) -> JavaModifiers {
     let visibility = if is_set(access, access::PRIVATE) {
         JavaVisibility::Private
     } else if is_set(access, access::PROTECTED) {
-        if is_static { JavaVisibility::ProtectedStatic } else { JavaVisibility::ProtectedAndPackage }
+        if is_static {
+            JavaVisibility::ProtectedStatic
+        } else {
+            JavaVisibility::ProtectedAndPackage
+        }
     } else if is_set(access, access::PUBLIC) {
         JavaVisibility::Public
     } else {
@@ -84,7 +90,10 @@ pub(crate) struct BinaryClassHeader {
 
 impl BinaryClassHeader {
     pub fn own_inner_class_access(&self, name: Name) -> Option<u32> {
-        self.own_inner_classes.iter().find(|(n, _)| *n == name).map(|(_, a)| *a)
+        self.own_inner_classes
+            .iter()
+            .find(|(n, _)| *n == name)
+            .map(|(_, a)| *a)
     }
 }
 
@@ -107,7 +116,11 @@ pub(crate) fn read_header(
     class_id: ClassId,
     outer: Option<(&BinaryClassHeader, u32)>,
 ) -> Result<BinaryClassHeader> {
-    let mut access = asm_access(class.access_flags, class.synthetic_attribute, class.deprecated);
+    let mut access = asm_access(
+        class.access_flags,
+        class.synthetic_attribute,
+        class.deprecated,
+    );
     if class.record_components.is_some() {
         access |= ACC_RECORD;
     }
@@ -119,13 +132,20 @@ pub(crate) fn read_header(
         None => ResolutionContext::default(),
     };
     let type_parameter_names: Vec<Name> = match &class.signature {
-        Some(sig) => parse_class_signature(sig)?.type_parameters.iter().map(|tp| Name::new(&tp.name)).collect(),
+        Some(sig) => parse_class_signature(sig)?
+            .type_parameters
+            .iter()
+            .map(|tp| Name::new(&tp.name))
+            .collect(),
         None => Vec::new(),
     };
     for &name in &type_parameter_names {
         context.add_type_parameter(
             name.as_str(),
-            JavaTypeParameterRef { owner: TypeParameterOwner::Class(class_id), name },
+            JavaTypeParameterRef {
+                owner: TypeParameterOwner::Class(class_id),
+                name,
+            },
         );
     }
     let context_before_inner_classes = context.clone();
@@ -142,7 +162,9 @@ pub(crate) fn read_header(
         if *ic.inner_class == format!("{outer_name}${inner_name}") {
             context.add_inner_class(&ic.inner_class, outer_name, inner_name);
             if *outer_name == class.this_class {
-                let short = context.map_internal_name_to_class_id(&ic.inner_class).short_name();
+                let short = context
+                    .map_internal_name_to_class_id(&ic.inner_class)
+                    .short_name();
                 own_inner_classes.push((short, ic.access_flags as u32));
             }
         }
@@ -186,7 +208,10 @@ pub(crate) fn build_class(
     origin: JavaClassOrigin,
     has_outer_class: bool,
 ) -> Result<JavaClass> {
-    let b = Builder { env, class_id: header.class_id };
+    let b = Builder {
+        env,
+        class_id: header.class_id,
+    };
     let ctx = &header.context;
     let access = header.access;
     let class_modifiers = modifiers(access);
@@ -197,7 +222,11 @@ pub(crate) fn build_class(
     let (raw_type_parameters, mut supertypes) = match &class.signature {
         Some(sig) => {
             let s = parse_class_signature(sig)?;
-            let supertypes = s.supertypes.iter().map(|t| ctx.resolve_classifier_type(env, t)).collect::<Result<Vec<_>>>()?;
+            let supertypes = s
+                .supertypes
+                .iter()
+                .map(|t| ctx.resolve_classifier_type(env, t))
+                .collect::<Result<Vec<_>>>()?;
             (s.type_parameters, supertypes)
         }
         None => {
@@ -215,23 +244,50 @@ pub(crate) fn build_class(
 
     // visitAnnotation / visitTypeAnnotation (before visitInnerClass: enum names map eagerly in the
     // context without this class's own InnerClasses entries).
-    let annotations = b.annotations(&class.annotations, ctx, &header.context_before_inner_classes)?;
+    let annotations = b.annotations(
+        &class.annotations,
+        ctx,
+        &header.context_before_inner_classes,
+    )?;
     for (ta, _visible) in type_annotations(&class.annotations) {
-        let annotation = b.annotation(&ta.annotation, ctx, &header.context_before_inner_classes, true)?;
+        let annotation = b.annotation(
+            &ta.annotation,
+            ctx,
+            &header.context_before_inner_classes,
+            true,
+        )?;
         match ta.target {
             TypeAnnotationTarget::Supertype { index } => {
-                let base = if index == 0xFFFF { supertypes.first_mut() } else { supertypes.get_mut(1 + index as usize) };
-                let base = base.ok_or_else(|| b.inconsistent(format!("type annotation on missing supertype {index}")))?;
+                let base = if index == 0xFFFF {
+                    supertypes.first_mut()
+                } else {
+                    supertypes.get_mut(1 + index as usize)
+                };
+                let base = base.ok_or_else(|| {
+                    b.inconsistent(format!("type annotation on missing supertype {index}"))
+                })?;
                 b.add_at_path(TypeRefMut::Classifier(base), &ta.type_path, annotation)?;
             }
-            TypeAnnotationTarget::TypeParameter { target_type: 0x00, index } => {
-                let tp = type_parameters
-                    .get_mut(index as usize)
-                    .ok_or_else(|| b.inconsistent(format!("type annotation on missing type parameter {index}")))?;
+            TypeAnnotationTarget::TypeParameter {
+                target_type: 0x00,
+                index,
+            } => {
+                let tp = type_parameters.get_mut(index as usize).ok_or_else(|| {
+                    b.inconsistent(format!("type annotation on missing type parameter {index}"))
+                })?;
                 tp.annotations.push(annotation);
             }
-            TypeAnnotationTarget::TypeParameterBound { target_type: 0x11, type_parameter, bound } => {
-                let base = b.type_parameter_bound(&mut type_parameters, &raw_type_parameters, type_parameter, bound)?;
+            TypeAnnotationTarget::TypeParameterBound {
+                target_type: 0x11,
+                type_parameter,
+                bound,
+            } => {
+                let base = b.type_parameter_bound(
+                    &mut type_parameters,
+                    &raw_type_parameters,
+                    type_parameter,
+                    bound,
+                )?;
                 b.add_at_path(TypeRefMut::Classifier(base), &ta.type_path, annotation)?;
             }
             _ => {}
@@ -246,7 +302,10 @@ pub(crate) fn build_class(
 
     let mut record_components = Vec::new();
     for rc in class.record_components.iter().flatten() {
-        let ty = ctx.resolve(env, &parse_field_type(rc.signature.as_deref().unwrap_or(&rc.descriptor))?)?;
+        let ty = ctx.resolve(
+            env,
+            &parse_field_type(rc.signature.as_deref().unwrap_or(&rc.descriptor))?,
+        )?;
         // `AnnotationsCollectorRecordComponentVisitor` accepts type annotations only with the
         // METHOD_FORMAL_PARAMETER sort, which javac never emits for record components.
         let mut ty = ty;
@@ -282,7 +341,10 @@ pub(crate) fn build_class(
     };
     for m in &class.methods {
         let method_access = asm_access(m.access_flags, m.synthetic_attribute, m.deprecated);
-        if is_set(method_access, access::SYNTHETIC) || is_set(method_access, access::BRIDGE) || m.name == "<clinit>" {
+        if is_set(method_access, access::SYNTHETIC)
+            || is_set(method_access, access::BRIDGE)
+            || m.name == "<clinit>"
+        {
             continue;
         }
         // Skip semi-synthetic enum methods.
@@ -293,7 +355,10 @@ pub(crate) fn build_class(
             continue;
         }
         if m.name == "<init>" {
-            let owner = TypeParameterOwner::Constructor { class: header.class_id, index: constructors.len() as u32 };
+            let owner = TypeParameterOwner::Constructor {
+                class: header.class_id,
+                index: constructors.len() as u32,
+            };
             let parts = b.method_parts(ctx, m, method_access, owner, &class_info, true)?;
             constructors.push(JavaConstructor {
                 modifiers: modifiers(method_access),
@@ -304,7 +369,10 @@ pub(crate) fn build_class(
                 source: None,
             });
         } else {
-            let owner = TypeParameterOwner::Method { class: header.class_id, index: methods.len() as u32 };
+            let owner = TypeParameterOwner::Method {
+                class: header.class_id,
+                index: methods.len() as u32,
+            };
             let parts = b.method_parts(ctx, m, method_access, owner, &class_info, false)?;
             methods.push(JavaMethod {
                 name: Name::new(&m.name),
@@ -323,7 +391,8 @@ pub(crate) fn build_class(
 
     // `ACC_SUPER` is `ACC_IDENTITY` (JEP 401) only in a preview class file of a Valhalla-capable
     // JVM target; any other class is an identity class.
-    let uses_value_classes_preview = class.minor_version == 0xFFFF && class.major_version >= VALHALLA_MIN_MAJOR;
+    let uses_value_classes_preview =
+        class.minor_version == 0xFFFF && class.major_version >= VALHALLA_MIN_MAJOR;
     let is_value = uses_value_classes_preview
         && !is_interface
         && !is_set(access, access::MODULE)
@@ -362,8 +431,13 @@ fn is_set_u32(access: u32, flag: u32) -> bool {
 }
 
 /// Visible then invisible type annotations, as ASM visits them.
-fn type_annotations<'a, 'b>(a: &'b Annotations<'a>) -> impl Iterator<Item = (&'b TypeAnnotation<'a>, bool)> {
-    a.visible_type.iter().map(|t| (t, true)).chain(a.invisible_type.iter().map(|t| (t, false)))
+fn type_annotations<'a, 'b>(
+    a: &'b Annotations<'a>,
+) -> impl Iterator<Item = (&'b TypeAnnotation<'a>, bool)> {
+    a.visible_type
+        .iter()
+        .map(|t| (t, true))
+        .chain(a.invisible_type.iter().map(|t| (t, false)))
 }
 
 struct ContainingClassInfo {
@@ -387,11 +461,18 @@ enum TypeRefMut<'a> {
 
 impl Builder<'_> {
     fn inconsistent(&self, reason: String) -> Error {
-        Error::InconsistentClassFile { class: self.class_id.as_string(), reason }
+        Error::InconsistentClassFile {
+            class: self.class_id.as_string(),
+            reason,
+        }
     }
 
     /// `parseTypeParametersDeclaration` results resolved in `ctx` (which already has them).
-    fn type_parameters(&self, ctx: &ResolutionContext, raw: &[RawTypeParameter]) -> Result<Vec<JavaTypeParameter>> {
+    fn type_parameters(
+        &self,
+        ctx: &ResolutionContext,
+        raw: &[RawTypeParameter],
+    ) -> Result<Vec<JavaTypeParameter>> {
         raw.iter()
             .map(|tp| {
                 Ok(JavaTypeParameter {
@@ -416,17 +497,32 @@ impl Builder<'_> {
         bound: u8,
     ) -> Result<&'t mut JavaClassifierType> {
         let index = type_parameter as usize;
-        let implicit = raw.get(index).is_some_and(|tp| tp.has_implicit_object_class_bound);
-        let bound_index = if implicit { (bound as usize).checked_sub(1) } else { Some(bound as usize) };
+        let implicit = raw
+            .get(index)
+            .is_some_and(|tp| tp.has_implicit_object_class_bound);
+        let bound_index = if implicit {
+            (bound as usize).checked_sub(1)
+        } else {
+            Some(bound as usize)
+        };
         type_parameters
             .get_mut(index)
             .and_then(|tp| bound_index.and_then(|i| tp.upper_bounds.get_mut(i)))
-            .ok_or_else(|| self.inconsistent(format!("type annotation on missing bound {bound} of type parameter {index}")))
+            .ok_or_else(|| {
+                self.inconsistent(format!(
+                    "type annotation on missing bound {bound} of type parameter {index}"
+                ))
+            })
     }
 
     /// `BinaryJavaAnnotation.computeTargetType` + adding the annotation. Nested-type steps are
     /// skipped (upstream TODO); a missing type argument or wildcard bound drops the annotation.
-    fn add_at_path(&self, base: TypeRefMut<'_>, path: &[TypePathStep], annotation: JavaAnnotation) -> Result<()> {
+    fn add_at_path(
+        &self,
+        base: TypeRefMut<'_>,
+        path: &[TypePathStep],
+        annotation: JavaAnnotation,
+    ) -> Result<()> {
         let mut current = base;
         for step in path {
             current = match (step, current) {
@@ -438,12 +534,20 @@ impl Builder<'_> {
                         None => return Ok(()),
                     }
                 }
-                (TypePathStep::WildcardBound, TypeRefMut::Type(JavaType::Wildcard(w))) => match &mut w.bound {
-                    Some(b) => TypeRefMut::Type(b),
-                    None => return Ok(()),
-                },
-                (TypePathStep::Array, TypeRefMut::Type(JavaType::Array(a))) => TypeRefMut::Type(&mut a.component_type),
-                (step, _) => return Err(self.inconsistent(format!("type path step {step:?} does not fit the annotated type"))),
+                (TypePathStep::WildcardBound, TypeRefMut::Type(JavaType::Wildcard(w))) => {
+                    match &mut w.bound {
+                        Some(b) => TypeRefMut::Type(b),
+                        None => return Ok(()),
+                    }
+                }
+                (TypePathStep::Array, TypeRefMut::Type(JavaType::Array(a))) => {
+                    TypeRefMut::Type(&mut a.component_type)
+                }
+                (step, _) => {
+                    return Err(self.inconsistent(format!(
+                        "type path step {step:?} does not fit the annotated type"
+                    )))
+                }
             };
         }
         match current {
@@ -454,8 +558,17 @@ impl Builder<'_> {
     }
 
     /// Declaration annotations: visible then invisible.
-    fn annotations(&self, a: &Annotations<'_>, lazy: &ResolutionContext, eager: &ResolutionContext) -> Result<Vec<JavaAnnotation>> {
-        a.visible.iter().chain(&a.invisible).map(|an| self.annotation(an, lazy, eager, false)).collect()
+    fn annotations(
+        &self,
+        a: &Annotations<'_>,
+        lazy: &ResolutionContext,
+        eager: &ResolutionContext,
+    ) -> Result<Vec<JavaAnnotation>> {
+        a.visible
+            .iter()
+            .chain(&a.invisible)
+            .map(|an| self.annotation(an, lazy, eager, false))
+            .collect()
     }
 
     /// `BinaryJavaAnnotation`. `lazy` resolves what upstream resolves on demand (after the class
@@ -471,14 +584,20 @@ impl Builder<'_> {
         let class_id = match lazy.resolve_by_internal_name(self.env, internal_name)? {
             JavaClassifier::Class(id) => id,
             JavaClassifier::Unresolved(fq) => top_level_class_id(&fq.as_string()),
-            JavaClassifier::TypeParameter(_) => unreachable!("internal names never resolve to type parameters"),
+            JavaClassifier::TypeParameter(_) => {
+                unreachable!("internal names never resolve to type parameters")
+            }
         };
         let arguments = a
             .elements
             .iter()
             .map(|(name, value)| self.argument(argument_name(name), value, lazy, eager))
             .collect::<Result<_>>()?;
-        Ok(JavaAnnotation { class_id: Some(class_id), arguments, is_freshly_supported_type_use })
+        Ok(JavaAnnotation {
+            class_id: Some(class_id),
+            arguments,
+            is_freshly_supported_type_use,
+        })
     }
 
     /// `BinaryJavaAnnotationVisitor`.
@@ -500,14 +619,21 @@ impl Builder<'_> {
             ElementValue::Short(v) => literal(JavaConstant::Short(*v)),
             ElementValue::Boolean(v) => literal(JavaConstant::Boolean(*v)),
             ElementValue::String(v) => literal(JavaConstant::String(v.as_ref().into())),
-            ElementValue::Enum { type_descriptor, const_name } => {
+            ElementValue::Enum {
+                type_descriptor,
+                const_name,
+            } => {
                 // A nested enum of an unrelated class keeps its `$` without InnerClasses
                 // information; resolving it could recurse into this very class, so the simple
                 // `$` heuristic is used instead (see upstream `visitEnum`).
                 let internal_name = descriptor_internal_name(type_descriptor);
                 let mut enum_class_id = eager.map_internal_name_to_class_id(internal_name);
                 if enum_class_id.as_string().contains('$') {
-                    if let Some(h) = context::convert_nested_class_internal_name_with_simple_heuristic(internal_name) {
+                    if let Some(h) =
+                        context::convert_nested_class_internal_name_with_simple_heuristic(
+                            internal_name,
+                        )
+                    {
                         enum_class_id = h;
                     }
                 }
@@ -516,12 +642,17 @@ impl Builder<'_> {
                     entry_name: Some(Name::new(const_name)),
                 }
             }
-            ElementValue::Class(descriptor) => {
-                JavaAnnotationArgumentValue::ClassObject(lazy.resolve(self.env, &parse_field_type(descriptor)?)?)
-            }
-            ElementValue::Annotation(a) => JavaAnnotationArgumentValue::Annotation(Box::new(self.annotation(a, lazy, eager, false)?)),
+            ElementValue::Class(descriptor) => JavaAnnotationArgumentValue::ClassObject(
+                lazy.resolve(self.env, &parse_field_type(descriptor)?)?,
+            ),
+            ElementValue::Annotation(a) => JavaAnnotationArgumentValue::Annotation(Box::new(
+                self.annotation(a, lazy, eager, false)?,
+            )),
             ElementValue::Array(values) => JavaAnnotationArgumentValue::Array(
-                values.iter().map(|v| self.argument(None, v, lazy, eager)).collect::<Result<_>>()?,
+                values
+                    .iter()
+                    .map(|v| self.argument(None, v, lazy, eager))
+                    .collect::<Result<_>>()?,
             ),
         };
         Ok(JavaAnnotationArgument { name, value })
@@ -533,7 +664,10 @@ impl Builder<'_> {
         if is_set(field_access, access::SYNTHETIC) {
             return Ok(None);
         }
-        let mut ty = ctx.resolve(self.env, &parse_field_type(f.signature.as_deref().unwrap_or(&f.descriptor))?)?;
+        let mut ty = ctx.resolve(
+            self.env,
+            &parse_field_type(f.signature.as_deref().unwrap_or(&f.descriptor))?,
+        )?;
         let initializer_value = f.constant_value.as_ref().map(|v| process_value(v, &ty));
         let annotations = self.annotations(&f.annotations, ctx, ctx)?;
         for (ta, _) in type_annotations(&f.annotations) {
@@ -581,7 +715,8 @@ impl Builder<'_> {
 
         let descriptor = parse_method_signature(&m.descriptor)?;
         let parameters_count_in_method_desc = descriptor.parameters.len();
-        let descriptor_parameter_count = parameters_count_in_method_desc.saturating_sub(param_ignore_count);
+        let descriptor_parameter_count =
+            parameters_count_in_method_desc.saturating_sub(param_ignore_count);
 
         // JVM specs allow disagreements between signature and descriptor (KT-38325): the
         // signature is used unless it has fewer parameters than the descriptor.
@@ -592,28 +727,40 @@ impl Builder<'_> {
             }
             None => None,
         };
-        let (type_parameters, mut parameter_types, mut return_type, raw_type_parameters) = match from_signature {
-            Some(sig) => {
-                let mut method_context = parent_context.clone();
-                for tp in &sig.type_parameters {
-                    let name = Name::new(&tp.name);
-                    method_context.add_type_parameter(&tp.name, JavaTypeParameterRef { owner, name });
+        let (type_parameters, mut parameter_types, mut return_type, raw_type_parameters) =
+            match from_signature {
+                Some(sig) => {
+                    let mut method_context = parent_context.clone();
+                    for tp in &sig.type_parameters {
+                        let name = Name::new(&tp.name);
+                        method_context
+                            .add_type_parameter(&tp.name, JavaTypeParameterRef { owner, name });
+                    }
+                    let type_parameters =
+                        self.type_parameters(&method_context, &sig.type_parameters)?;
+                    let parameter_types = sig
+                        .parameters
+                        .iter()
+                        .map(|t| method_context.resolve(env, t))
+                        .collect::<Result<Vec<_>>>()?;
+                    let return_type = method_context.resolve(env, &sig.return_type)?;
+                    (
+                        type_parameters,
+                        parameter_types,
+                        return_type,
+                        sig.type_parameters,
+                    )
                 }
-                let type_parameters = self.type_parameters(&method_context, &sig.type_parameters)?;
-                let parameter_types =
-                    sig.parameters.iter().map(|t| method_context.resolve(env, t)).collect::<Result<Vec<_>>>()?;
-                let return_type = method_context.resolve(env, &sig.return_type)?;
-                (type_parameters, parameter_types, return_type, sig.type_parameters)
-            }
-            None => {
-                let parameter_types = descriptor.parameters[param_ignore_count.min(descriptor.parameters.len())..]
-                    .iter()
-                    .map(|t| parent_context.resolve(env, t))
-                    .collect::<Result<Vec<_>>>()?;
-                let return_type = parent_context.resolve(env, &descriptor.return_type)?;
-                (Vec::new(), parameter_types, return_type, Vec::new())
-            }
-        };
+                None => {
+                    let parameter_types = descriptor.parameters
+                        [param_ignore_count.min(descriptor.parameters.len())..]
+                        .iter()
+                        .map(|t| parent_context.resolve(env, t))
+                        .collect::<Result<Vec<_>>>()?;
+                    let return_type = parent_context.resolve(env, &descriptor.return_type)?;
+                    (Vec::new(), parameter_types, return_type, Vec::new())
+                }
+            };
         let mut type_parameters = type_parameters;
 
         let param_count = parameter_types.len();
@@ -624,7 +771,9 @@ impl Builder<'_> {
         if let Some(params) = &m.parameters {
             for (parameter_index, p) in params.iter().enumerate() {
                 let Some(name) = &p.name else { continue };
-                let Some(index) = parameter_index.checked_sub(param_ignore_count) else { continue };
+                let Some(index) = parameter_index.checked_sub(param_ignore_count) else {
+                    continue;
+                };
                 let slot = names.get_mut(index).ok_or_else(|| {
                     self.inconsistent(format!(
                         "no parameter with index {parameter_index}-{param_ignore_count} (name={name}) in method {}",
@@ -645,26 +794,52 @@ impl Builder<'_> {
                     if is_constructor {
                         continue;
                     }
-                    let annotation = self.annotation(&ta.annotation, parent_context, parent_context, has_path)?;
-                    self.add_at_path(TypeRefMut::Type(&mut return_type), &ta.type_path, annotation)?;
+                    let annotation =
+                        self.annotation(&ta.annotation, parent_context, parent_context, has_path)?;
+                    self.add_at_path(
+                        TypeRefMut::Type(&mut return_type),
+                        &ta.type_path,
+                        annotation,
+                    )?;
                 }
-                TypeAnnotationTarget::TypeParameter { target_type: 0x01, index } => {
-                    let annotation = self.annotation(&ta.annotation, parent_context, parent_context, true)?;
-                    let tp = type_parameters
-                        .get_mut(index as usize)
-                        .ok_or_else(|| self.inconsistent(format!("type annotation on missing type parameter {index} of {}", m.name)))?;
+                TypeAnnotationTarget::TypeParameter {
+                    target_type: 0x01,
+                    index,
+                } => {
+                    let annotation =
+                        self.annotation(&ta.annotation, parent_context, parent_context, true)?;
+                    let tp = type_parameters.get_mut(index as usize).ok_or_else(|| {
+                        self.inconsistent(format!(
+                            "type annotation on missing type parameter {index} of {}",
+                            m.name
+                        ))
+                    })?;
                     tp.annotations.push(annotation);
                 }
                 TypeAnnotationTarget::FormalParameter { index } => {
-                    let annotation = self.annotation(&ta.annotation, parent_context, parent_context, has_path)?;
-                    let ty = parameter_types
-                        .get_mut(index as usize)
-                        .ok_or_else(|| self.inconsistent(format!("type annotation on missing parameter {index} of {}", m.name)))?;
+                    let annotation =
+                        self.annotation(&ta.annotation, parent_context, parent_context, has_path)?;
+                    let ty = parameter_types.get_mut(index as usize).ok_or_else(|| {
+                        self.inconsistent(format!(
+                            "type annotation on missing parameter {index} of {}",
+                            m.name
+                        ))
+                    })?;
                     self.add_at_path(TypeRefMut::Type(ty), &ta.type_path, annotation)?;
                 }
-                TypeAnnotationTarget::TypeParameterBound { target_type: 0x12, type_parameter, bound } => {
-                    let annotation = self.annotation(&ta.annotation, parent_context, parent_context, true)?;
-                    let base = self.type_parameter_bound(&mut type_parameters, &raw_type_parameters, type_parameter, bound)?;
+                TypeAnnotationTarget::TypeParameterBound {
+                    target_type: 0x12,
+                    type_parameter,
+                    bound,
+                } => {
+                    let annotation =
+                        self.annotation(&ta.annotation, parent_context, parent_context, true)?;
+                    let base = self.type_parameter_bound(
+                        &mut type_parameters,
+                        &raw_type_parameters,
+                        type_parameter,
+                        bound,
+                    )?;
                     self.add_at_path(TypeRefMut::Classifier(base), &ta.type_path, annotation)?;
                 }
                 _ => {}
@@ -673,11 +848,15 @@ impl Builder<'_> {
 
         // visitParameterAnnotation: the attribute's numbering may omit leading synthetic or
         // mandated parameters; align its end with the descriptor's.
-        for list in [&m.visible_parameter_annotations, &m.invisible_parameter_annotations] {
+        for list in [
+            &m.visible_parameter_annotations,
+            &m.invisible_parameter_annotations,
+        ] {
             let Some(list) = list else { continue };
             let annotable_parameter_count = list.len();
             for (parameter, annotations_of_parameter) in list.iter().enumerate() {
-                let absolute = (parameter + parameters_count_in_method_desc) as isize - annotable_parameter_count as isize;
+                let absolute = (parameter + parameters_count_in_method_desc) as isize
+                    - annotable_parameter_count as isize;
                 let index = absolute - param_ignore_count as isize;
                 if index < 0 {
                     continue;
@@ -686,7 +865,12 @@ impl Builder<'_> {
                     let annotation = self.annotation(an, parent_context, parent_context, false)?;
                     param_annotations
                         .get_mut(index as usize)
-                        .ok_or_else(|| self.inconsistent(format!("parameter annotation on missing parameter {index} of {}", m.name)))?
+                        .ok_or_else(|| {
+                            self.inconsistent(format!(
+                                "parameter annotation on missing parameter {index} of {}",
+                                m.name
+                            ))
+                        })?
                         .push(annotation);
                 }
             }
@@ -712,13 +896,22 @@ impl Builder<'_> {
             })
             .collect();
 
-        Ok(MethodParts { annotations, type_parameters, value_parameters, return_type, annotation_default })
+        Ok(MethodParts {
+            annotations,
+            type_parameters,
+            value_parameters,
+            return_type,
+            annotation_default,
+        })
     }
 }
 
 /// `Type.getType(desc).internalName` for an object descriptor.
 fn descriptor_internal_name(descriptor: &str) -> &str {
-    descriptor.strip_prefix('L').and_then(|d| d.strip_suffix(';')).unwrap_or(descriptor)
+    descriptor
+        .strip_prefix('L')
+        .and_then(|d| d.strip_suffix(';'))
+        .unwrap_or(descriptor)
 }
 
 /// `PlainJavaAnnotationArgument.name`: invalid identifiers become `null`.
@@ -731,12 +924,18 @@ fn argument_name(name: &str) -> Option<Name> {
 fn process_value(value: &Constant<'_>, field_type: &JavaType) -> JavaConstant {
     match value {
         Constant::Integer(v) => match field_type {
-            JavaType::Primitive(JavaPrimitiveType { ty: Some(PrimitiveType::Boolean), .. }) => match v {
+            JavaType::Primitive(JavaPrimitiveType {
+                ty: Some(PrimitiveType::Boolean),
+                ..
+            }) => match v {
                 0 => JavaConstant::Boolean(false),
                 1 => JavaConstant::Boolean(true),
                 _ => JavaConstant::Int(*v),
             },
-            JavaType::Primitive(JavaPrimitiveType { ty: Some(PrimitiveType::Char), .. }) => JavaConstant::Char(*v as u16),
+            JavaType::Primitive(JavaPrimitiveType {
+                ty: Some(PrimitiveType::Char),
+                ..
+            }) => JavaConstant::Char(*v as u16),
             _ => JavaConstant::Int(*v),
         },
         Constant::Float(v) => JavaConstant::Float(*v),

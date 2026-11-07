@@ -30,16 +30,38 @@ pub(crate) struct Scope {
 
 fn effectively_static_nested(decl: &TypeDecl) -> bool {
     decl.modifiers.has(crate::syntax::ast::modifier::STATIC)
-        || matches!(decl.kind, TypeDeclKind::Interface | TypeDeclKind::Annotation | TypeDeclKind::Enum | TypeDeclKind::Record)
+        || matches!(
+            decl.kind,
+            TypeDeclKind::Interface
+                | TypeDeclKind::Annotation
+                | TypeDeclKind::Enum
+                | TypeDeclKind::Record
+        )
 }
 
 impl Scope {
     pub fn file_scope(file: Arc<ParsedFile>) -> Scope {
-        Scope { file, containing: None, own_type_parameters: Vec::new(), inherited_type_parameters: Vec::new() }
+        Scope {
+            file,
+            containing: None,
+            own_type_parameters: Vec::new(),
+            inherited_type_parameters: Vec::new(),
+        }
     }
 
-    fn type_parameter_refs(owner_id: ClassId, tps: &[TypeParameterAst]) -> impl Iterator<Item = (Name, JavaTypeParameterRef)> + '_ {
-        tps.iter().map(move |tp| (tp.name.name, JavaTypeParameterRef { owner: TypeParameterOwner::Class(owner_id), name: tp.name.name }))
+    fn type_parameter_refs(
+        owner_id: ClassId,
+        tps: &[TypeParameterAst],
+    ) -> impl Iterator<Item = (Name, JavaTypeParameterRef)> + '_ {
+        tps.iter().map(move |tp| {
+            (
+                tp.name.name,
+                JavaTypeParameterRef {
+                    owner: TypeParameterOwner::Class(owner_id),
+                    name: tp.name.name,
+                },
+            )
+        })
     }
 
     /// `JavaClassOverAst.resolutionContext`: the context the class was created in.
@@ -65,7 +87,9 @@ impl Scope {
     pub fn member_scope(r: &SourceClassRef) -> Scope {
         let mut scope = Scope::class_resolution_scope(r);
         scope.containing = Some(r.id);
-        scope.own_type_parameters.extend(Scope::type_parameter_refs(r.id, &r.decl().type_parameters));
+        scope
+            .own_type_parameters
+            .extend(Scope::type_parameter_refs(r.id, &r.decl().type_parameters));
         scope
     }
 
@@ -76,13 +100,27 @@ impl Scope {
     /// class's `OfPrimitive`, not the inherited `Spliterator.OfPrimitive`).
     pub fn supertype_scope(r: &SourceClassRef) -> Scope {
         let mut scope = Scope::class_resolution_scope(r);
-        scope.own_type_parameters.extend(Scope::type_parameter_refs(r.id, &r.decl().type_parameters));
+        scope
+            .own_type_parameters
+            .extend(Scope::type_parameter_refs(r.id, &r.decl().type_parameters));
         scope
     }
 
-    pub fn with_own_type_parameters(&self, tps: &[TypeParameterAst], owner: TypeParameterOwner) -> Scope {
+    pub fn with_own_type_parameters(
+        &self,
+        tps: &[TypeParameterAst],
+        owner: TypeParameterOwner,
+    ) -> Scope {
         let mut scope = self.clone();
-        scope.own_type_parameters.extend(tps.iter().map(|tp| (tp.name.name, JavaTypeParameterRef { owner, name: tp.name.name })));
+        scope.own_type_parameters.extend(tps.iter().map(|tp| {
+            (
+                tp.name.name,
+                JavaTypeParameterRef {
+                    owner,
+                    name: tp.name.name,
+                },
+            )
+        }));
         scope
     }
 
@@ -91,16 +129,28 @@ impl Scope {
     }
 
     fn find_type_parameter(&self, name: Name) -> Option<JavaTypeParameterRef> {
-        self.own_type_parameters.iter().rev().find(|(n, _)| *n == name).map(|(_, r)| *r)
+        self.own_type_parameters
+            .iter()
+            .rev()
+            .find(|(n, _)| *n == name)
+            .map(|(_, r)| *r)
     }
 
     fn find_inherited_type_parameter(&self, name: Name) -> Option<JavaTypeParameterRef> {
-        self.inherited_type_parameters.iter().rev().find(|(n, _)| *n == name).map(|(_, r)| *r)
+        self.inherited_type_parameters
+            .iter()
+            .rev()
+            .find(|(n, _)| *n == name)
+            .map(|(_, r)| *r)
     }
 }
 
 /// `JavaClassifierTypeOverAst.computeClassifier`.
-pub(crate) fn resolve_classifier(s: &JavaModelSession, scope: &Scope, parts: &[Name]) -> Result<Option<JavaClassifier>> {
+pub(crate) fn resolve_classifier(
+    s: &JavaModelSession,
+    scope: &Scope,
+    parts: &[Name],
+) -> Result<Option<JavaClassifier>> {
     if let [name] = parts {
         if let Some(tp) = scope.find_type_parameter(*name) {
             return Ok(Some(JavaClassifier::TypeParameter(tp)));
@@ -117,11 +167,20 @@ pub(crate) fn resolve_classifier(s: &JavaModelSession, scope: &Scope, parts: &[N
 }
 
 /// `resolve(name)`: a type name to a class id.
-pub(crate) fn resolve(s: &JavaModelSession, scope: &Scope, parts: &[Name]) -> Result<Option<ClassId>> {
+pub(crate) fn resolve(
+    s: &JavaModelSession,
+    scope: &Scope,
+    parts: &[Name],
+) -> Result<Option<ClassId>> {
     resolve_with(s, scope, parts, true)
 }
 
-fn resolve_with(s: &JavaModelSession, scope: &Scope, parts: &[Name], full: bool) -> Result<Option<ClassId>> {
+fn resolve_with(
+    s: &JavaModelSession,
+    scope: &Scope,
+    parts: &[Name],
+    full: bool,
+) -> Result<Option<ClassId>> {
     match parts {
         [] => Ok(None),
         [name] => simple_name(s, scope, *name, full),
@@ -130,7 +189,12 @@ fn resolve_with(s: &JavaModelSession, scope: &Scope, parts: &[Name], full: bool)
 }
 
 /// `resolveSimpleNameToClassIdImpl`: the JLS 6.4.1 shadowing ladder.
-fn simple_name(s: &JavaModelSession, scope: &Scope, name: Name, full: bool) -> Result<Option<ClassId>> {
+fn simple_name(
+    s: &JavaModelSession,
+    scope: &Scope,
+    name: Name,
+    full: bool,
+) -> Result<Option<ClassId>> {
     if let Some(id) = resolve_local(s, scope, name, full)? {
         return Ok(Some(id));
     }
@@ -139,7 +203,12 @@ fn simple_name(s: &JavaModelSession, scope: &Scope, name: Name, full: bool) -> R
 
 /// Steps 1-2: member types of the enclosing classes (declared, then inherited, level by level),
 /// then same-file top-level types.
-fn resolve_local(s: &JavaModelSession, scope: &Scope, name: Name, full: bool) -> Result<Option<ClassId>> {
+fn resolve_local(
+    s: &JavaModelSession,
+    scope: &Scope,
+    name: Name,
+    full: bool,
+) -> Result<Option<ClassId>> {
     let mut current = scope.containing;
     while let Some(c) = current {
         let declared = c.nested(name);
@@ -164,7 +233,12 @@ fn resolve_local(s: &JavaModelSession, scope: &Scope, name: Name, full: bool) ->
 
 /// Steps 3-9: single-type imports, single-static imports, same package, `java.lang`, on-demand
 /// imports, module imports, static on-demand imports.
-fn resolve_imported(s: &JavaModelSession, scope: &Scope, name: Name, full: bool) -> Result<Option<ClassId>> {
+fn resolve_imported(
+    s: &JavaModelSession,
+    scope: &Scope,
+    name: Name,
+    full: bool,
+) -> Result<Option<ClassId>> {
     let imports = &scope.file.imports;
     if let Some(fq) = imports.simple.get(&name) {
         if let Some(id) = resolve_as_class_id(s, *fq)? {
@@ -192,7 +266,12 @@ fn resolve_imported(s: &JavaModelSession, scope: &Scope, name: Name, full: bool)
         } else {
             // `import a.D.*` where `a.D` is a class.
             match resolve_as_class_id(s, star)? {
-                Some(outer) if s.class_exists(outer.nested(name))? && is_importable(s, scope, outer.nested(name))? => Some(outer.nested(name)),
+                Some(outer)
+                    if s.class_exists(outer.nested(name))?
+                        && is_importable(s, scope, outer.nested(name))? =>
+                {
+                    Some(outer.nested(name))
+                }
                 _ => None,
             }
         };
@@ -225,7 +304,9 @@ fn resolve_imported(s: &JavaModelSession, scope: &Scope, name: Name, full: bool)
     }
     let mut found: Option<ClassId> = None;
     for &outer_fq in &imports.static_star {
-        let Some(outer) = resolve_as_class_id(s, outer_fq)? else { continue };
+        let Some(outer) = resolve_as_class_id(s, outer_fq)? else {
+            continue;
+        };
         let declared = outer.nested(name);
         // Static members include inherited member types (JLS 7.5.4), e.g. javac's
         // `import static ...UninitializedType.*` bringing `PoolConstant.LoadableConstant`.
@@ -257,7 +338,9 @@ fn resolve_imported(s: &JavaModelSession, scope: &Scope, name: Name, full: bool)
 /// (e.g. package-private `java.io.FileSystem` next to `java.nio.file.FileSystem`) is no ambiguity.
 /// Deviation from java-direct, which probes existence only.
 fn is_importable(s: &JavaModelSession, scope: &Scope, id: ClassId) -> Result<bool> {
-    let Some(shape) = s.class_shape(id)? else { return Ok(true) };
+    let Some(shape) = s.class_shape(id)? else {
+        return Ok(true);
+    };
     Ok(match shape.visibility {
         JavaVisibility::Public => true,
         JavaVisibility::Private => false,
@@ -266,17 +349,27 @@ fn is_importable(s: &JavaModelSession, scope: &Scope, id: ClassId) -> Result<boo
 }
 
 /// `resolveQualifiedNameToClassIdFromParts` (JLS 6.5.4/6.5.5): leftmost type, then member types.
-fn qualified_name(s: &JavaModelSession, scope: &Scope, parts: &[Name], full: bool) -> Result<Option<ClassId>> {
+fn qualified_name(
+    s: &JavaModelSession,
+    scope: &Scope,
+    parts: &[Name],
+    full: bool,
+) -> Result<Option<ClassId>> {
     let mut leftmost = simple_name(s, scope, parts[0], full)?;
     let mut next = 1;
     while leftmost.is_none() && next < parts.len() {
-        let candidate = ClassId::top_level(FqName::from_segments(parts[..next].iter().copied()), parts[next]);
+        let candidate = ClassId::top_level(
+            FqName::from_segments(parts[..next].iter().copied()),
+            parts[next],
+        );
         if s.class_exists(candidate)? {
             leftmost = Some(candidate);
         }
         next += 1;
     }
-    let Some(mut outer) = leftmost else { return Ok(None) };
+    let Some(mut outer) = leftmost else {
+        return Ok(None);
+    };
     while next < parts.len() {
         let declared = outer.nested(parts[next]);
         outer = if s.class_exists(declared)? {
@@ -324,7 +417,12 @@ fn type_ast_names(t: &TypeAst) -> Option<Vec<Name>> {
 /// The containing class's own supertypes are resolved from their written names (without the
 /// inherited lookup, so that a class's supertypes can be resolved in its own scope), the rest of
 /// the hierarchy through resolved supertypes.
-pub(crate) fn inherited_member_type(s: &JavaModelSession, scope: &Scope, name: Name, containing: ClassId) -> Result<Option<ClassId>> {
+pub(crate) fn inherited_member_type(
+    s: &JavaModelSession,
+    scope: &Scope,
+    name: Name,
+    containing: ClassId,
+) -> Result<Option<ClassId>> {
     let mut initial = Vec::new();
     // Deviation from java-direct, which always re-resolves a source class's supertypes from their
     // written names without the inherited lookup (missing e.g. a superclass that is itself an
@@ -353,7 +451,12 @@ pub(crate) fn inherited_member_type(s: &JavaModelSession, scope: &Scope, name: N
     walk_supertypes_for_member_type(s, scope, name, initial)
 }
 
-fn walk_supertypes_for_member_type(s: &JavaModelSession, scope: &Scope, name: Name, initial: Vec<ClassId>) -> Result<Option<ClassId>> {
+fn walk_supertypes_for_member_type(
+    s: &JavaModelSession,
+    scope: &Scope,
+    name: Name,
+    initial: Vec<ClassId>,
+) -> Result<Option<ClassId>> {
     let mut visited = FxHashSet::default();
     let mut found: Option<ClassId> = None;
     let mut level = initial;
@@ -385,8 +488,14 @@ fn walk_supertypes_for_member_type(s: &JavaModelSession, scope: &Scope, name: Na
     Ok(found)
 }
 
-fn is_inherited_member_type_accessible(s: &JavaModelSession, scope: &Scope, inner: ClassId) -> Result<bool> {
-    let Some(shape) = s.class_shape(inner)? else { return Ok(true) };
+fn is_inherited_member_type_accessible(
+    s: &JavaModelSession,
+    scope: &Scope,
+    inner: ClassId,
+) -> Result<bool> {
+    let Some(shape) = s.class_shape(inner)? else {
+        return Ok(true);
+    };
     Ok(match shape.visibility {
         JavaVisibility::Private => false,
         JavaVisibility::Package => inner.package() == scope.package(),
@@ -394,7 +503,9 @@ fn is_inherited_member_type_accessible(s: &JavaModelSession, scope: &Scope, inne
             if inner.package() == scope.package() {
                 return Ok(true);
             }
-            let Some(declaring) = inner.outer() else { return Ok(true) };
+            let Some(declaring) = inner.outer() else {
+                return Ok(true);
+            };
             let mut use_site = scope.containing;
             while let Some(c) = use_site {
                 if is_subclass_of(s, c, declaring)? {
@@ -408,7 +519,11 @@ fn is_inherited_member_type_accessible(s: &JavaModelSession, scope: &Scope, inne
     })
 }
 
-pub(crate) fn is_subclass_of(s: &JavaModelSession, class: ClassId, superclass: ClassId) -> Result<bool> {
+pub(crate) fn is_subclass_of(
+    s: &JavaModelSession,
+    class: ClassId,
+    superclass: ClassId,
+) -> Result<bool> {
     if class == superclass {
         return Ok(true);
     }
@@ -433,15 +548,25 @@ pub(crate) fn is_subclass_of(s: &JavaModelSession, class: ClassId, superclass: C
 // ------------------------------------------------------------------ constants
 
 /// Evaluates a constant expression in `scope` (JLS 15.29), resolving constant names per JLS 6.5.6.
-pub(crate) fn evaluate_constant(s: &JavaModelSession, scope: &Scope, expr: &Expr) -> Result<Option<JavaConstant>> {
+pub(crate) fn evaluate_constant(
+    s: &JavaModelSession,
+    scope: &Scope,
+    expr: &Expr,
+) -> Result<Option<JavaConstant>> {
     let text = scope.file.text.clone();
     constant::evaluate(&text, expr, &mut |parts| constant_name(s, scope, parts))
 }
 
-fn constant_name(s: &JavaModelSession, scope: &Scope, parts: &[Name]) -> Result<Option<JavaConstant>> {
+fn constant_name(
+    s: &JavaModelSession,
+    scope: &Scope,
+    parts: &[Name],
+) -> Result<Option<JavaConstant>> {
     let (&field, qualifier) = parts.split_last().expect("names are non-empty");
     if !qualifier.is_empty() {
-        let Some(class) = resolve(s, scope, qualifier)? else { return Ok(None) };
+        let Some(class) = resolve(s, scope, qualifier)? else {
+            return Ok(None);
+        };
         return field_in_hierarchy(s, class, field);
     }
     // Fields of the enclosing classes (declared or inherited), innermost first.
@@ -454,7 +579,12 @@ fn constant_name(s: &JavaModelSession, scope: &Scope, parts: &[Name]) -> Result<
     }
     let imports = &scope.file.imports;
     if let Some(fq) = imports.static_single.get(&field) {
-        if let Some(class) = fq.parent().map(|p| resolve_as_class_id(s, p)).transpose()?.flatten() {
+        if let Some(class) = fq
+            .parent()
+            .map(|p| resolve_as_class_id(s, p))
+            .transpose()?
+            .flatten()
+        {
             return field_in_hierarchy(s, class, field);
         }
     }
@@ -470,7 +600,11 @@ fn constant_name(s: &JavaModelSession, scope: &Scope, parts: &[Name]) -> Result<
 
 /// The class a static on-demand import brings field `name` from (for enum entries written as
 /// bare names).
-pub(crate) fn static_star_field_owner(s: &JavaModelSession, scope: &Scope, name: Name) -> Result<Option<ClassId>> {
+pub(crate) fn static_star_field_owner(
+    s: &JavaModelSession,
+    scope: &Scope,
+    name: Name,
+) -> Result<Option<ClassId>> {
     for &star in &scope.file.imports.static_star {
         if let Some(class) = resolve_as_class_id(s, star)? {
             if field_owner(s, class, name)?.is_some() {
@@ -481,7 +615,11 @@ pub(crate) fn static_star_field_owner(s: &JavaModelSession, scope: &Scope, name:
     Ok(None)
 }
 
-fn field_in_hierarchy(s: &JavaModelSession, class: ClassId, field: Name) -> Result<Option<JavaConstant>> {
+fn field_in_hierarchy(
+    s: &JavaModelSession,
+    class: ClassId,
+    field: Name,
+) -> Result<Option<JavaConstant>> {
     match field_owner(s, class, field)? {
         Some(owner) => s.constant_value(owner, field),
         // Kotlin `const val`s are not seen as declared fields by every provider.
