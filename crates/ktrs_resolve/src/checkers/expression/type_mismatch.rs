@@ -206,17 +206,25 @@ fn returned_expressions<'a>(lambda_expr: ExprNode<'a>, lambda: ktrs_sema::hir::D
     let DeclKind::AnonymousFunction(f) = &lambda_expr.arena.decl(lambda).kind else { return Vec::new() };
     let Some(body) = f.body else { return Vec::new() };
     let mut out = Vec::new();
+    // The last statement of a lambda body is returned (FIR wraps it into a return during
+    // resolution).
+    if let ExprKind::Block { statements } = &lambda_expr.at(body.root).expr.kind {
+        if let Some(ktrs_sema::hir::Stmt::Expr(last)) = statements.last() {
+            if !matches!(lambda_expr.at(*last).expr.kind, ExprKind::Return { .. } | ExprKind::Throw { .. } | ExprKind::Break { .. } | ExprKind::Continue { .. }) {
+                out.push(lambda_expr.at(*last));
+            }
+        }
+    }
     let mut stack = vec![body.root];
     while let Some(id) = stack.pop() {
         let e = lambda_expr.at(id);
         if let ExprKind::Return { target: ReturnTarget::AnonymousFunction(DeclRef::Local(d)), result } = &e.expr.kind {
-            if *d == lambda {
+            if *d == lambda && !out.iter().any(|x: &ExprNode<'_>| x.id == *result) {
                 out.push(e.at(*result));
             }
         }
         crate::checkers::collector::for_each_child(&e.expr.kind, &mut |c| stack.push(c));
     }
-    out.reverse();
     out
 }
 

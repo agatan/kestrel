@@ -48,6 +48,9 @@ pub trait BodyResults: Sync {
     fn resolved(&self, body: BodyId) -> Option<(&Body, ExprId)>;
     /// The symbol body resolution created for a local declaration of `body`.
     fn local_symbol(&self, body: BodyId, decl: DeclId) -> Option<Sym>;
+    /// The body resolution phase (inference components, scope sessions), if bodies were
+    /// resolved.
+    fn phase(&self) -> Option<&crate::body::BodyPhase>;
 }
 
 /// No resolved bodies: only declarations and header type refs are checked.
@@ -58,6 +61,9 @@ impl BodyResults for NoBodies {
         None
     }
     fn local_symbol(&self, _body: BodyId, _decl: DeclId) -> Option<Sym> {
+        None
+    }
+    fn phase(&self) -> Option<&crate::body::BodyPhase> {
         None
     }
 }
@@ -79,6 +85,9 @@ impl BodyResults for PhaseBodies<'_> {
             crate::body::LocalSymbol::Class(c) => Sym::Class(c),
             crate::body::LocalSymbol::TypeParameter(t) => Sym::TypeParameter(t),
         })
+    }
+    fn phase(&self) -> Option<&crate::body::BodyPhase> {
+        Some(self.phase)
     }
 }
 

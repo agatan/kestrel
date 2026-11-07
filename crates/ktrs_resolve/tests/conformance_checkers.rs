@@ -84,6 +84,10 @@ const FACTORIES: &[&str] = &[
     "NULL_FOR_NONNULL_TYPE",
     "RESULT_TYPE_MISMATCH",
     "SETTER_PROJECTED_OUT",
+    // FirConflictsDeclarationChecker
+    "CONFLICTING_OVERLOADS",
+    "REDECLARATION",
+    "CLASSIFIER_REDECLARATION",
 ];
 
 fn kotlin_repo() -> PathBuf {
@@ -151,6 +155,12 @@ fn skip(case: &TestCase) -> Option<&'static str> {
     None
 }
 
+/// Kotlin 2.4: the newest language version whose inference is ported (2.5's
+/// `EliminateSecondKindIncorporation` is not).
+fn language_settings() -> LanguageVersionSettings {
+    LanguageVersionSettings { language_version: ktrs_sema::typesystem::LanguageVersion::KOTLIN_2_4, ..Default::default() }
+}
+
 #[derive(Default)]
 struct Stats {
     expected: usize,
@@ -186,7 +196,7 @@ fn checkers_conformance() {
     // Each case's body resolution builds its own thread pool: bound the number of cases resolved
     // at once.
     let pool = rayon::ThreadPoolBuilder::new()
-        .num_threads(4)
+        .num_threads(1)
         .build()
         .expect("thread pool");
     pool.install(|| {
@@ -341,7 +351,7 @@ fn run_case(
             files: Vec::new(),
             dependencies: Vec::new(),
             friends: Vec::new(),
-            language: LanguageVersionSettings::default(),
+            language: language_settings(),
         })
         .collect();
     // `// MODULE: name(dependencies)(friends)(dependsOn)`.

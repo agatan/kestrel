@@ -112,7 +112,7 @@ pub fn collect_upper_bounds(ctx: &CheckerContext<'_>, t: TypeId) -> Vec<TypeId> 
 /// `ConeKotlinType.toTypeInfo(session)`.
 pub fn to_type_info(ctx: &CheckerContext<'_>, t: TypeId) -> TypeInfo {
     let bounds: Vec<TypeId> = collect_upper_bounds(ctx, t).into_iter().map(replace_arguments_with_star_projections).collect();
-    let ty = if bounds.is_empty() { standard_types().nullable_any } else { fully_expanded(ctx, ctx.with_types(|c| c.intersect_types(&[t]))) };
+    let ty = if bounds.is_empty() { standard_types().nullable_any } else { fully_expanded(ctx, ctx.with_types(|c| c.intersect_types(&bounds))) };
     let not_null_type = ctx.with_types(|c| c.with_nullability(ty, false));
     let symbols: Vec<ClassSymbol> = bounds.iter().filter_map(|b| class_symbol(ctx, *b)).collect();
     let ids = standard_class_ids();

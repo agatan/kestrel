@@ -1,0 +1,476 @@
+//! Port of compiler/fir/checkers/checkers.common/src/org/jetbrains/kotlin/fir/analysis/checkers/
+//! {declaration/FirConflictsDeclarationChecker,FirConflictsHelpers,FirRedeclarationPresenter}.kt and
+//! of compiler/fir/resolve/src/org/jetbrains/kotlin/fir/resolve/calls/overloads/
+//! FirDeclarationOverloadabilityHelperImpl.kt with `signatureComparisonStateIfEquallyOrMoreSpecific`
+//! (compiler/resolution.common/src/org/jetbrains/kotlin/resolve/calls/results/FlatSignature.kt)
+//! from the Kotlin project (Copyright 2010-2026 JetBrains s.r.o. and Kotlin Programming Language
+//! contributors, Apache License 2.0). Modified: translated to Rust.
+//!
+//! Members are collected from the class declaration (`declaredMemberScope`); inherited members
+//! and other files' classifiers with the same `ClassId` (`nameConflictsTracker`) are not
+//! considered.
+
+use rustc_hash::FxHashMap;
+use smallvec::SmallVec;
+
+use ktrs_sema::hir::{ClassKind, DeclId, DeclKind, DeclOrigin, Desugaring, SrcKind};
+use ktrs_sema::name::{ClassId, Name};
+use ktrs_sema::symbols::{status_flags, CallableKind, CallableSymbol, ClassSymbol, Origin};
+use ktrs_sema::typesystem::substitution::{substitutor_by_map, ConeSubstitutor};
+use ktrs_sema::types::{TypeId, TypeKind, TypeParamId};
+
+use crate::checkers::context::{Arena, CheckerContext, DeclNode, Reporter, Sym};
+use crate::inference::components::new_type_parameter_based_type_variable;
+use crate::inference::model::position::ConstraintPosition;
+use crate::providers::SymbolProvider;
+
+/// A declaration taking part in conflict detection.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+enum Conflicting {
+    Callable(CallableSymbol),
+    Class(ClassSymbol),
+}
+
+impl Conflicting {
+    fn is_function_like(self) -> bool {
+        matches!(self, Conflicting::Callable(c) if matches!(c.kind(), CallableKind::Function | CallableKind::Constructor))
+    }
+}
+
+/// `FirRedeclarationPresenter`.
+mod presenter {
+    use super::*;
+
+    fn callable_prefix(s: &mut String, c: CallableSymbol) {
+        s.push('<');
+        for _ in 0..c.data().type_parameters.len() {
+            s.push(',');
+        }
+        s.push_str(">[");
+        if c.data().signature.get().is_some_and(|sig| sig.receiver.is_some()) {
+            s.push(',');
+        }
+        s.push(']');
+    }
+
+    fn callable_id(s: &mut String, c: CallableSymbol) {
+        let id = c.data().id;
+        s.push_str(&id.package.as_string());
+        s.push('/');
+        if let Some(class) = id.class {
+            s.push_str(&class.relative().as_string());
+            s.push('.');
+        }
+        s.push_str(id.name.as_str());
+    }
+
+    fn value_parameters(s: &mut String, c: CallableSymbol) {
+        s.push('(');
+        if let Some(sig) = c.data().signature.get() {
+            for p in &sig.value_parameters {
+                if p.vararg_element.is_some() {
+                    s.push_str("vararg ");
+                }
+                s.push(',');
+            }
+        }
+        s.push(')');
+    }
+
+    pub fn function(c: CallableSymbol) -> String {
+        let mut s = String::new();
+        callable_prefix(&mut s, c);
+        callable_id(&mut s, c);
+        value_parameters(&mut s, c);
+        s
+    }
+
+    pub fn variable(c: CallableSymbol) -> String {
+        let mut s = String::new();
+        callable_prefix(&mut s, c);
+        callable_id(&mut s, c);
+        if c.kind() == CallableKind::Field {
+            s.push_str("#f");
+        }
+        s
+    }
+
+    pub fn class_like(id: ClassId) -> String {
+        format!("<>[]{}/{}", id.package().as_string(), id.relative().as_string())
+    }
+
+    pub fn constructor(c: CallableSymbol, owner: ClassId) -> String {
+        let mut s = String::from("<");
+        for _ in 0..c.data().type_parameters.len() {
+            s.push(',');
+        }
+        s.push_str(">[]");
+        s.push_str(&format!("{}/{}", owner.package().as_string(), owner.relative().as_string()));
+        value_parameters(&mut s, c);
+        s
+    }
+}
+
+/// The flat signature of a declaration (`createSignature`).
+struct FlatSig {
+    type_parameters: Vec<TypeParamId>,
+    value_parameter_types: Vec<TypeId>,
+    has_extension_receiver: bool,
+}
+
+fn flat_signature(c: CallableSymbol, ignore_context_parameters: bool) -> FlatSig {
+    let d = c.data();
+    let sig = d.signature.get();
+    let mut types = Vec::new();
+    if let Some(sig) = sig {
+        if !ignore_context_parameters {
+            types.extend(sig.context_parameters.iter().map(|p| p.ty));
+        }
+        if let Some(r) = sig.receiver {
+            types.push(r);
+        }
+        if matches!(d.kind, CallableKind::Function | CallableKind::Constructor) {
+            types.extend(sig.value_parameters.iter().map(|p| p.ty));
+        }
+    }
+    FlatSig { type_parameters: d.type_parameters.to_vec(), value_parameter_types: types, has_extension_receiver: sig.is_some_and(|s| s.receiver.is_some()) }
+}
+
+/// `isEquallyOrMoreSpecific` with `OverloadabilitySpecificityCallbacks`.
+fn is_equally_or_more_specific(ctx: &CheckerContext<'_>, specific: &FlatSig, general: &FlatSig) -> bool {
+    if specific.has_extension_receiver != general.has_extension_receiver {
+        return false;
+    }
+    if specific.value_parameter_types.len() != general.value_parameter_types.len() {
+        return false;
+    }
+    let Some(phase) = ctx.bodies.phase() else {
+        // Without the inference components only non-generic signatures can be compared.
+        if !general.type_parameters.is_empty() {
+            return false;
+        }
+        return specific.value_parameter_types.iter().zip(&general.value_parameter_types).all(|(s, g)| crate::checkers::helpers::is_subtype_of(ctx, *s, *g));
+    };
+    let session = phase.call_session(ctx.session);
+    let c = session.ctx;
+    let mut cs = session.inference.create_constraint_system();
+    let mut map: SmallVec<[(TypeParamId, TypeId); 4]> = SmallVec::new();
+    for p in &general.type_parameters {
+        let v = new_type_parameter_based_type_variable(*p);
+        cs.register_variable(v);
+        map.push((*p, TypeId::of(TypeKind::TypeVariable { var: v, nullable: false })));
+    }
+    let substitutor: Box<dyn ConeSubstitutor> = substitutor_by_map(map.clone(), false);
+    for (p, v) in &map {
+        for bound in c.get_upper_bounds(*p) {
+            cs.add_subtype_constraint(*v, substitutor.substitute_or_self(c, *bound), ConstraintPosition::SimpleConstraintSystem);
+        }
+    }
+    for (s, g) in specific.value_parameter_types.iter().zip(&general.value_parameter_types) {
+        let depends = !general.type_parameters.is_empty()
+            && c.contains(*g, &mut |t| matches!(t.kind(), TypeKind::TypeParameter { param, .. } if general.type_parameters.contains(&param)));
+        if !depends {
+            if !c.is_subtype_of_types(*s, *g, true) {
+                return false;
+            }
+        } else {
+            let substituted = substitutor.substitute_or_self(c, *g);
+            let prepared = ktrs_sema::typesystem::checker::AbstractTypeChecker::prepare_type(c, *s);
+            cs.add_subtype_constraint(prepared, substituted, ConstraintPosition::SimpleConstraintSystem);
+            if cs.has_contradiction() {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// `getConflictState` (low-priority annotations and hidden deprecations of source declarations
+/// are not known before annotation resolution and are not considered).
+fn is_conflict(ctx: &CheckerContext<'_>, a: Conflicting, b: Conflicting) -> bool {
+    let (Conflicting::Callable(a), Conflicting::Callable(b)) = (a, b) else { return true };
+    let is_static = |c: CallableSymbol| c.data().status.get().is_some_and(|s| s.has(status_flags::STATIC));
+    if a.kind() != CallableKind::EnumEntry && b.kind() != CallableKind::EnumEntry && is_static(a) != is_static(b) {
+        return false;
+    }
+    let (sa, sb) = (flat_signature(a, true), flat_signature(b, true));
+    if !is_equally_or_more_specific(ctx, &sa, &sb) || !is_equally_or_more_specific(ctx, &sb, &sa) {
+        return false;
+    }
+    // `getContextParameterShadowing`: both declarations shadow each other when every context
+    // parameter type of one has an equally or more specific counterpart in the other.
+    let contexts = |c: CallableSymbol| c.data().signature.get().map(|s| s.context_parameters.iter().map(|p| p.ty).collect::<Vec<_>>()).unwrap_or_default();
+    let (ca, cb) = (contexts(a), contexts(b));
+    let shadows = |x: &[TypeId], y: &[TypeId]| x.iter().all(|tx| y.iter().any(|ty| crate::checkers::helpers::is_subtype_of(ctx, *ty, *tx)));
+    shadows(&cb, &ca) && shadows(&ca, &cb)
+}
+
+/// `FirDeclarationCollector.collect`: declarations by representation, with their conflicts.
+#[derive(Default)]
+struct Collector {
+    by_representation: FxHashMap<String, Vec<Conflicting>>,
+    conflicts: Vec<(Conflicting, Vec<Conflicting>)>,
+}
+
+impl Collector {
+    fn conflicts_of(&mut self, d: Conflicting) -> &mut Vec<Conflicting> {
+        match self.conflicts.iter().position(|(k, _)| *k == d) {
+            Some(i) => &mut self.conflicts[i].1,
+            None => {
+                self.conflicts.push((d, Vec::new()));
+                &mut self.conflicts.last_mut().unwrap().1
+            }
+        }
+    }
+
+    fn collect(&mut self, ctx: &CheckerContext<'_>, d: Conflicting, representation: String) {
+        let group = self.by_representation.entry(representation).or_default();
+        if group.contains(&d) {
+            return;
+        }
+        group.push(d);
+        let others: Vec<Conflicting> = group.iter().copied().filter(|o| *o != d).collect();
+        self.conflicts_of(d);
+        for o in others {
+            if is_conflict(ctx, d, o) {
+                self.conflicts_of(d).push(o);
+                let oc = self.conflicts_of(o);
+                if !oc.contains(&d) {
+                    oc.push(d);
+                }
+            }
+        }
+    }
+}
+
+/// `isCollectable` for a declaration of the class / file being checked.
+fn is_collectable_decl(arena: Arena<'_>, id: DeclId) -> bool {
+    let d = arena.decl(id);
+    match &d.kind {
+        DeclKind::Function(_) => d.source.is_real() || d.source.kind == SrcKind::Desugared(Desugaring::DataClassComponentFunction) || d.source.kind == SrcKind::Desugared(Desugaring::DataClassCopyFunction),
+        DeclKind::Class(_) | DeclKind::TypeAlias { .. } => !d.name.is_special(),
+        DeclKind::Property(_) => {
+            !matches!(d.source.kind, SrcKind::Desugared(Desugaring::EnumEntriesProperty)) && d.origin != DeclOrigin::DestructuringDeclarationContainer
+        }
+        DeclKind::EnumEntry { .. } => true,
+        DeclKind::Field { .. } => false,
+        _ => false,
+    }
+}
+
+/// Whether the callable's signature has error types (`isCollectable`).
+fn has_error_types(c: CallableSymbol) -> bool {
+    let d = c.data();
+    let Some(sig) = d.signature.get() else { return true };
+    sig.context_parameters.iter().chain(&sig.value_parameters).any(|p| ktrs_sema::typesystem::type_utils::has_error(p.ty))
+        || sig.receiver.is_some_and(ktrs_sema::typesystem::type_utils::has_error)
+}
+
+fn collect_declaration(ctx: &CheckerContext<'_>, c: &mut Collector, arena: Arena<'_>, id: DeclId) {
+    if !is_collectable_decl(arena, id) {
+        return;
+    }
+    match ctx.symbol_of(arena, id) {
+        Some(Sym::Callable(f)) if f.kind() == CallableKind::Function => {
+            if !has_error_types(f) {
+                c.collect(ctx, Conflicting::Callable(f), presenter::function(f));
+            }
+        }
+        Some(Sym::Callable(p)) if matches!(p.kind(), CallableKind::Property | CallableKind::EnumEntry | CallableKind::Field) => {
+            if !has_error_types(p) {
+                c.collect(ctx, Conflicting::Callable(p), presenter::variable(p));
+            }
+        }
+        Some(Sym::Class(k)) => {
+            c.collect(ctx, Conflicting::Class(k), presenter::class_like(k.class_id()));
+            collect_constructors(ctx, c, k);
+        }
+        _ => {}
+    }
+}
+
+/// Constructors of a class (not of objects), keyed like functions named after the class.
+fn collect_constructors(ctx: &CheckerContext<'_>, c: &mut Collector, k: ClassSymbol) {
+    let class = match k.data().like {
+        ktrs_sema::symbols::ClassLikeKind::TypeAlias => match ctx.r.alias_expansion(k).and_then(|t| t.class_id()).and_then(|id| ctx.r.class_like(ctx.session, id)) {
+            Some(e) => e,
+            None => return,
+        },
+        _ => k,
+    };
+    if matches!(ctx.r.class_kind(class), Some(ClassKind::Object | ClassKind::EnumEntry)) {
+        return;
+    }
+    let Some(members) = class.data().members.get() else { return };
+    for ctor in &members.constructors {
+        if !has_error_types(*ctor) {
+            c.collect(ctx, Conflicting::Callable(*ctor), presenter::constructor(*ctor, k.class_id()));
+        }
+    }
+}
+
+fn report(ctx: &CheckerContext<'_>, c: Collector, container_is_file: bool, reporter: &mut Reporter<'_>) {
+    for (d, symbols) in c.conflicts {
+        if symbols.is_empty() {
+            continue;
+        }
+        let source = match d {
+            Conflicting::Class(k) => source_of_class(ctx, k),
+            Conflicting::Callable(f) => match f.data().origin {
+                Origin::Source { file, decl, .. } if file == ctx.file.id => Some(ctx.file.decl(decl).source),
+                Origin::Local { .. } => None,
+                _ => None,
+            },
+        };
+        let Some(source) = source else { continue };
+        let is_primary = |x: Conflicting| matches!(x, Conflicting::Callable(f) if is_primary_constructor(ctx, f));
+        if is_primary(d) && symbols.iter().all(|s| is_primary(*s)) {
+            continue;
+        }
+        let factory = if d.is_function_like() {
+            "CONFLICTING_OVERLOADS"
+        } else if matches!(d, Conflicting::Class(_)) && container_is_file && symbols.iter().any(|s| matches!(s, Conflicting::Class(_))) {
+            "CLASSIFIER_REDECLARATION"
+        } else {
+            "REDECLARATION"
+        };
+        let rendered = symbols.iter().map(|s| render(*s)).collect::<Vec<_>>().join(", ");
+        reporter.report(source, factory, vec![rendered]);
+    }
+}
+
+fn is_primary_constructor(ctx: &CheckerContext<'_>, f: CallableSymbol) -> bool {
+    if f.kind() != CallableKind::Constructor {
+        return false;
+    }
+    match f.data().origin {
+        Origin::Source { file, decl, .. } if file == ctx.file.id => matches!(&ctx.file.decl(decl).kind, DeclKind::Constructor(c) if c.is_primary),
+        _ => false,
+    }
+}
+
+fn source_of_class(ctx: &CheckerContext<'_>, k: ClassSymbol) -> Option<ktrs_sema::hir::Source> {
+    match k.data().origin {
+        Origin::Source { file, decl, .. } if file == ctx.file.id => Some(ctx.file.decl(decl).source),
+        _ => None,
+    }
+}
+
+fn render(s: Conflicting) -> String {
+    match s {
+        Conflicting::Callable(c) => c.name().as_str().to_string(),
+        Conflicting::Class(k) => k.class_id().short_name().as_str().to_string(),
+    }
+}
+
+/// `FirConflictsDeclarationChecker` for a file: top-level declarations against the package
+/// members of the module (`collectTopLevel`).
+pub fn conflicts_file_checker(ctx: &CheckerContext<'_>, reporter: &mut Reporter<'_>) {
+    let file = ctx.file;
+    let arena = Arena::File(file);
+    let mut c = Collector::default();
+    let mut names: Vec<Name> = Vec::new();
+    for &d in &file.declarations {
+        collect_declaration(ctx, &mut c, arena, d);
+        let n = file.decl(d).name;
+        if !names.contains(&n) {
+            names.push(n);
+        }
+    }
+    // Declarations of other files of the module with the same names.
+    let sources = &ctx.r.session(ctx.session).sources;
+    for name in names {
+        let mut others = crate::providers::Callables::new();
+        sources.top_level_callables(file.package, name, &mut others);
+        for o in others {
+            let Origin::Source { file: f, .. } = o.data().origin else { continue };
+            if f == file.id || has_error_types(o) || is_private(o) {
+                continue;
+            }
+            let rep = match o.kind() {
+                CallableKind::Function => presenter::function(o),
+                _ => presenter::variable(o),
+            };
+            // Only conflicts of this file's declarations are reported.
+            if c.by_representation.contains_key(&rep) {
+                c.collect(ctx, Conflicting::Callable(o), rep);
+            }
+        }
+    }
+    // Keep the conflicts of this file's declarations.
+    c.conflicts.retain(|(d, _)| match d {
+        Conflicting::Callable(f) => matches!(f.data().origin, Origin::Source { file: x, .. } if x == file.id),
+        Conflicting::Class(k) => matches!(k.data().origin, Origin::Source { file: x, .. } if x == file.id),
+    });
+    report(ctx, c, true, reporter);
+}
+
+/// Private top-level callables of other files are not visible (`visibilityChecker.isVisible`).
+fn is_private(c: CallableSymbol) -> bool {
+    c.data().status.get().is_some_and(|s| s.visibility == ktrs_sema::hir::Visibility::Private)
+}
+
+/// `FirConflictsDeclarationChecker` for a class (`collectClassMembers`).
+pub fn conflicts_class_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, reporter: &mut Reporter<'_>) {
+    let (DeclKind::Class(class) | DeclKind::AnonymousObject(class)) = &d.decl.kind else { return };
+    let mut c = Collector::default();
+    if ctx.containing_declarations.is_empty() {
+        if let Some(k) = d.class() {
+            collect_constructors(ctx, &mut c, k);
+        }
+    }
+    for &m in &class.declarations {
+        collect_declaration(ctx, &mut c, d.arena, m);
+    }
+    report(ctx, c, false, reporter);
+}
+
+/// `checkForLocalRedeclarations` for type parameters and value parameters of a declaration.
+pub fn local_redeclarations_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, reporter: &mut Reporter<'_>) {
+    if !d.decl.source.is_real() {
+        return;
+    }
+    let mut groups: Vec<Vec<DeclId>> = Vec::new();
+    match &d.decl.kind {
+        DeclKind::Class(c) => groups.push(c.type_parameters.clone()),
+        DeclKind::Function(f) => {
+            groups.push(f.type_parameters.clone());
+            groups.push(f.context_parameters.iter().chain(&f.value_parameters).copied().collect());
+        }
+        DeclKind::Property(p) => {
+            groups.push(p.type_parameters.clone());
+            if let Some(s) = p.setter.filter(|s| d.arena.decl(*s).source.is_real()) {
+                if let DeclKind::PropertyAccessor(a) = &d.arena.decl(s).kind {
+                    groups.push(p.context_parameters.iter().chain(&a.value_parameters).copied().collect());
+                }
+            }
+        }
+        DeclKind::Constructor(c) => groups.push(c.context_parameters.iter().chain(&c.value_parameters).copied().collect()),
+        DeclKind::TypeAlias { type_parameters, .. } => groups.push(type_parameters.clone()),
+        _ => {}
+    }
+    let _ = ctx;
+    for g in groups {
+        if g.len() <= 1 {
+            continue;
+        }
+        let mut by_name: Vec<(Name, Vec<DeclId>)> = Vec::new();
+        for id in g {
+            let decl = d.arena.decl(id);
+            if decl.name.is_special() || decl.origin == DeclOrigin::DanglingTypeParameter {
+                continue;
+            }
+            match by_name.iter_mut().find(|(n, _)| *n == decl.name) {
+                Some((_, v)) => v.push(id),
+                None => by_name.push((decl.name, vec![id])),
+            }
+        }
+        for (name, ids) in by_name {
+            if ids.len() > 1 {
+                for id in &ids {
+                    reporter.report(d.arena.decl(*id).source, "REDECLARATION", vec![vec![name.as_str(); ids.len()].join(", ")]);
+                }
+            }
+        }
+    }
+}

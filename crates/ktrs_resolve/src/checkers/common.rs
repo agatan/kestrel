@@ -6,7 +6,7 @@
 //! contributors, Apache License 2.0). Modified: translated to Rust; only ported checkers are
 //! listed, in upstream order.
 
-use super::declaration::{modifier, type_parameter_bounds};
+use super::declaration::{conflicts, modifier, type_parameter_bounds};
 use super::expression::{cast_operators, equality, exhaustive_when, nullability, type_mismatch};
 use super::registry::{Checkers, DeclarationCheckers, ExpressionCheckers, TypeCheckers};
 use super::types::{platform_class_mapped, redundant_nullable};
@@ -17,7 +17,9 @@ pub fn common_checkers() -> Checkers {
 
 fn declaration_checkers() -> DeclarationCheckers {
     DeclarationCheckers {
-        basic: vec![modifier::modifier_checker],
+        basic: vec![modifier::modifier_checker, conflicts::local_redeclarations_checker],
+        file: vec![conflicts::conflicts_file_checker],
+        class: vec![conflicts::conflicts_class_checker],
         type_parameter: vec![type_parameter_bounds::type_parameter_bounds_checker],
         property: vec![type_mismatch::initializer_type_mismatch_checker],
         ..Default::default()

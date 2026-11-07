@@ -17,6 +17,12 @@ pub fn check(text: &str) -> Vec<String> {
     check_with(text, &DiagnosticSettings::default())
 }
 
+/// Kotlin 2.4: the newest language version whose inference is ported (2.5's
+/// `EliminateSecondKindIncorporation` is not).
+fn language_settings() -> LanguageVersionSettings {
+    LanguageVersionSettings { language_version: ktrs_sema::typesystem::LanguageVersion::KOTLIN_2_4, ..Default::default() }
+}
+
 fn project(text: &str) -> MemoryProject {
     let classpath: Vec<_> = stdlib_jar().into_iter().collect();
     build(
@@ -25,7 +31,7 @@ fn project(text: &str) -> MemoryProject {
             files: vec![("test.kt".into(), text.into())],
             dependencies: vec![],
             friends: vec![],
-            language: LanguageVersionSettings::default(),
+            language: language_settings(),
         }],
         &classpath,
     )
@@ -175,8 +181,37 @@ fn type_mismatches_and_when() {
             r#"INITIALIZER_TYPE_MISMATCH@59..60 "="(String; Int)"#,
             r#"ASSIGNMENT_TYPE_MISMATCH@83..84 "="(Int; String)"#,
             r#"NULL_FOR_NONNULL_TYPE@108..112 "null"(String)"#,
-            r#"NO_ELSE_IN_WHEN@125..129 "when"(the 'A', 'B' branches or an 'else' branch; )"#,
+            r#"NO_ELSE_IN_WHEN@125..129 "when"(the 'B' branch or an 'else' branch; )"#,
+            r#"REDUNDANT_ELSE_IN_WHEN@190..194 "else""#,
             r#"RETURN_TYPE_MISMATCH@213..216 "\"s\""(Int; String)"#,
+        ],
+        "{d:#?}"
+    );
+}
+
+#[test]
+fn conflicts() {
+    if stdlib_jar().is_none() {
+        return;
+    }
+    let only = &["CONFLICTING_OVERLOADS", "REDECLARATION", "CLASSIFIER_REDECLARATION"];
+    let d = check_resolved(
+        "fun f(x: Int) {}\nfun f(y: Int) {}\nfun f(x: String) {}\nfun <T> g(x: T) {}\nfun g(x: Any?) {}\nval p = 1\nval p = 2\nclass C { fun m() {}; fun m() {}; val q = 1; val q = 2 }\nfun h(a: Int, a: Int) {}\n",
+        only,
+    );
+    assert_eq!(
+        d,
+        vec![
+            r#"CONFLICTING_OVERLOADS@0..13 "fun f(x: Int)"(f)"#,
+            r#"CONFLICTING_OVERLOADS@17..30 "fun f(y: Int)"(f)"#,
+            r#"REDECLARATION@95..96 "p"(p)"#,
+            r#"REDECLARATION@105..106 "p"(p)"#,
+            r#"CONFLICTING_OVERLOADS@121..128 "fun m()"(m)"#,
+            r#"CONFLICTING_OVERLOADS@133..140 "fun m()"(m)"#,
+            r#"REDECLARATION@149..150 "q"(q)"#,
+            r#"REDECLARATION@160..161 "q"(q)"#,
+            r#"REDECLARATION@174..175 "a"(a, a)"#,
+            r#"REDECLARATION@182..183 "a"(a, a)"#,
         ],
         "{d:#?}"
     );
