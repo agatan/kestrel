@@ -1,0 +1,12 @@
+[package]
+name = "ktrs_jvm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Raw binary-dependency layer for ktrs: jar/zip access, classpath, class file parsing, Kotlin metadata decoding"
+
+[dependencies]
+flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
+memmap2 = "0.9"
+rayon = "1.10"
+thiserror = "2"

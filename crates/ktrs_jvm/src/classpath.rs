@@ -1,0 +1,413 @@
+//! Ordered classpath with JVM first-wins lookup.
+//!
+//! Construction does no I/O. Each root is opened at most once (per-root `OnceLock`). The first
+//! query that needs the package index opens every root in parallel and builds a
+//! `package -> [root]` map, mirroring kotlinc's `JvmDependenciesIndex`; afterwards a lookup is a
+//! hash probe, then a per-root hash probe plus binary search, with no locks.
+//!
+//! A root that cannot be opened (missing path, corrupt jar) contributes nothing, like a javac /
+//! kotlinc classpath warning; the failure is kept and reported by [`Classpath::root_errors`].
+
+use std::borrow::Cow;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+
+use rayon::prelude::*;
+
+use crate::error::{Error, Result};
+use crate::name_index::{NameIndex, NameIndexBuilder};
+use crate::zip::{JarArchive, DEFAULT_RELEASE};
+
+/// Position of a root in the classpath.
+pub type RootId = u32;
+
+#[derive(Clone, Copy, Debug)]
+pub struct ClasspathOptions {
+    /// Multi-release jar target (`META-INF/versions/N` with `N <= release` are used).
+    pub release: u32,
+}
+
+impl Default for ClasspathOptions {
+    fn default() -> Self {
+        ClasspathOptions {
+            release: DEFAULT_RELEASE,
+        }
+    }
+}
+
+/// An opened root.
+#[derive(Debug)]
+pub enum Root {
+    Jar(JarArchive),
+    Directory(DirectoryRoot),
+}
+
+impl Root {
+    pub fn open(path: &Path, options: ClasspathOptions) -> Result<Root> {
+        let meta = std::fs::metadata(path).map_err(|source| Error::Io {
+            path: path.to_path_buf(),
+            source,
+        })?;
+        if meta.is_dir() {
+            DirectoryRoot::open(path).map(Root::Directory)
+        } else {
+            JarArchive::open(path, options.release).map(Root::Jar)
+        }
+    }
+
+    fn index(&self) -> &NameIndex {
+        match self {
+            Root::Jar(j) => j.index(),
+            Root::Directory(d) => &d.index,
+        }
+    }
+
+    fn read_payload(&self, payload: u32, path: &str) -> Result<Cow<'_, [u8]>> {
+        match self {
+            Root::Jar(j) => j.read_payload(payload, path),
+            Root::Directory(d) => d.read(path).map(Cow::Owned),
+        }
+    }
+
+    /// Reads a file by `/`-separated path within this root.
+    pub fn read(&self, path: &str) -> Result<Option<Cow<'_, [u8]>>> {
+        match self.index().find(path) {
+            None => Ok(None),
+            Some(payload) => self.read_payload(payload, path).map(Some),
+        }
+    }
+
+    pub fn has_package(&self, package: &str) -> bool {
+        self.index().has_package(package)
+    }
+
+    /// File names directly in `package` (internal form, `java/util`), sorted.
+    pub fn files_in_package<'a>(&'a self, package: &str) -> impl Iterator<Item = &'a str> + 'a {
+        self.index().files_in_package(package).map(|(n, _)| n)
+    }
+
+    /// Every file path in the root.
+    pub fn files(&self) -> impl Iterator<Item = &str> + '_ {
+        self.index().files().map(|(n, _)| n)
+    }
+
+    pub fn packages(&self) -> impl Iterator<Item = &str> + '_ {
+        self.index().packages()
+    }
+}
+
+/// A plain directory of class files (e.g. `build/classes/kotlin/main`), indexed once on open.
+#[derive(Debug)]
+pub struct DirectoryRoot {
+    path: PathBuf,
+    index: NameIndex,
+}
+
+const MAX_DIR_DEPTH: usize = 256;
+
+impl DirectoryRoot {
+    pub fn open(path: &Path) -> Result<DirectoryRoot> {
+        let mut builder = NameIndexBuilder::new();
+        walk(path, "", 0, &mut builder)?;
+        Ok(DirectoryRoot {
+            path: path.to_path_buf(),
+            index: builder.build(),
+        })
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    fn read(&self, rel: &str) -> Result<Vec<u8>> {
+        let p = self.path.join(rel);
+        std::fs::read(&p).map_err(|source| Error::Io { path: p, source })
+    }
+}
+
+fn walk(dir: &Path, rel: &str, depth: usize, builder: &mut NameIndexBuilder) -> Result<()> {
+    let io = |path: &Path, source| Error::Io {
+        path: path.to_path_buf(),
+        source,
+    };
+    if depth > MAX_DIR_DEPTH {
+        return Err(io(dir, std::io::Error::other("directory nesting too deep (symlink loop?)")));
+    }
+    for entry in std::fs::read_dir(dir).map_err(|e| io(dir, e))? {
+        let entry = entry.map_err(|e| io(dir, e))?;
+        let path = entry.path();
+        let name = entry.file_name();
+        let name = name
+            .to_str()
+            .ok_or_else(|| io(&path, std::io::Error::other("non-UTF-8 file name on classpath")))?;
+        let child_rel = if rel.is_empty() {
+            name.to_string()
+        } else {
+            format!("{rel}/{name}")
+        };
+        // Follows symlinks, like the JVM's directory class loader.
+        let meta = std::fs::metadata(&path).map_err(|e| io(&path, e))?;
+        if meta.is_dir() {
+            builder.add_dir(&child_rel);
+            walk(&path, &child_rel, depth + 1, builder)?;
+        } else {
+            builder.add_file(&child_rel, 0, 0);
+        }
+    }
+    Ok(())
+}
+
+struct RootSlot {
+    path: PathBuf,
+    opened: OnceLock<Result<Root, Error>>,
+}
+
+/// A file found on the classpath.
+#[derive(Debug)]
+pub struct Resource<'a> {
+    pub root: RootId,
+    /// `/`-separated path within the root.
+    pub path: String,
+    pub bytes: Cow<'a, [u8]>,
+}
+
+pub struct Classpath {
+    options: ClasspathOptions,
+    roots: Vec<RootSlot>,
+    /// Package (internal form) -> roots containing it, in classpath order.
+    packages: OnceLock<HashMap<Box<str>, Vec<RootId>>>,
+}
+
+impl std::fmt::Debug for Classpath {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Classpath")
+            .field("roots", &self.roots.iter().map(|r| &r.path).collect::<Vec<_>>())
+            .finish()
+    }
+}
+
+impl Classpath {
+    /// Creates a classpath; no I/O happens until the first query.
+    pub fn new<I, P>(roots: I, options: ClasspathOptions) -> Classpath
+    where
+        I: IntoIterator<Item = P>,
+        P: Into<PathBuf>,
+    {
+        let roots: Vec<RootSlot> = roots
+            .into_iter()
+            .map(|p| RootSlot {
+                path: p.into(),
+                opened: OnceLock::new(),
+            })
+            .collect();
+        assert!(roots.len() <= RootId::MAX as usize, "classpath too long");
+        Classpath {
+            options,
+            roots,
+            packages: OnceLock::new(),
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        self.roots.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.roots.is_empty()
+    }
+
+    pub fn root_path(&self, root: RootId) -> &Path {
+        &self.roots[root as usize].path
+    }
+
+    /// Opens (once) and returns a root; `Err` if it failed to open.
+    pub fn root(&self, root: RootId) -> Result<&Root, &Error> {
+        let slot = &self.roots[root as usize];
+        slot.opened
+            .get_or_init(|| Root::open(&slot.path, self.options))
+            .as_ref()
+    }
+
+    /// Roots that failed to open (forcing the package index first). Their contents are invisible.
+    pub fn root_errors(&self) -> Vec<(RootId, &Error)> {
+        self.package_index();
+        (0..self.roots.len() as RootId)
+            .filter_map(|id| self.root(id).err().map(|e| (id, e)))
+            .collect()
+    }
+
+    fn package_index(&self) -> &HashMap<Box<str>, Vec<RootId>> {
+        self.packages.get_or_init(|| {
+            (0..self.roots.len() as RootId).into_par_iter().for_each(|id| {
+                let _ = self.root(id); // outcome is cached in the slot and surfaced by root_errors()
+            });
+            let mut map: HashMap<Box<str>, Vec<RootId>> = HashMap::new();
+            for id in 0..self.roots.len() as RootId {
+                if let Ok(root) = self.root(id) {
+                    for pkg in root.packages() {
+                        match map.get_mut(pkg) {
+                            Some(v) => v.push(id),
+                            None => {
+                                map.insert(pkg.into(), vec![id]);
+                            }
+                        }
+                    }
+                }
+            }
+            map
+        })
+    }
+
+    fn roots_with_package(&self, package: &str) -> &[RootId] {
+        self.package_index().get(package).map_or(&[], |v| v.as_slice())
+    }
+
+    /// The first root containing `path`, with the file's payload.
+    fn find_in_roots(&self, path: &str) -> Option<(RootId, &Root, u32)> {
+        let package = path.rfind('/').map_or("", |p| &path[..p]);
+        self.roots_with_package(package).iter().find_map(|&id| {
+            let root = self.root(id).ok()?;
+            root.index().find(path).map(|payload| (id, root, payload))
+        })
+    }
+
+    /// Finds a file by `/`-separated path and reads it; the first root that has it wins.
+    pub fn find_resource<'a>(&'a self, path: &str) -> Result<Option<Resource<'a>>> {
+        match self.find_in_roots(path) {
+            None => Ok(None),
+            Some((root_id, root, payload)) => Ok(Some(Resource {
+                root: root_id,
+                path: path.to_string(),
+                bytes: root.read_payload(payload, path)?,
+            })),
+        }
+    }
+
+    /// Which root provides `path`, without reading it.
+    pub fn locate(&self, path: &str) -> Option<RootId> {
+        self.find_in_roots(path).map(|(id, _, _)| id)
+    }
+
+    /// Finds a class by JVM internal name (`java/util/Map$Entry`) and reads its bytes.
+    pub fn find_class(&self, internal_name: &str) -> Result<Option<Resource<'_>>> {
+        self.find_resource(&format!("{internal_name}.class"))
+    }
+
+    pub fn has_package(&self, package: &str) -> bool {
+        self.package_index().contains_key(package)
+    }
+
+    /// Simple names of the classes in `package` (no `.class` suffix; nested classes keep their
+    /// `$`), deduplicated with first-wins across roots.
+    pub fn classes_in_package(&self, package: &str) -> Vec<&str> {
+        self.files_in_package(package)
+            .into_iter()
+            .filter_map(|(name, _)| name.strip_suffix(".class"))
+            .collect()
+    }
+
+    /// File names directly in `package` with the root that provides each, first-wins.
+    pub fn files_in_package(&self, package: &str) -> Vec<(&str, RootId)> {
+        let mut seen = HashSet::new();
+        let mut out = Vec::new();
+        for &id in self.roots_with_package(package) {
+            let Ok(root) = self.root(id) else { continue };
+            for name in root.files_in_package(package) {
+                if seen.insert(name) {
+                    out.push((name, id));
+                }
+            }
+        }
+        out
+    }
+
+    /// Every `META-INF/*.kotlin_module` of every root, in classpath order (not first-wins: each
+    /// module contributes its own package parts, as in kotlinc's `JvmPackagePartProvider`).
+    pub fn kotlin_modules(&self) -> Result<Vec<Resource<'_>>> {
+        let mut out = Vec::new();
+        for &id in self.roots_with_package("META-INF") {
+            let Ok(root) = self.root(id) else { continue };
+            for (name, payload) in root.index().files_in_package("META-INF") {
+                if name.ends_with(".kotlin_module") {
+                    let path = format!("META-INF/{name}");
+                    let bytes = root.read_payload(payload, &path)?;
+                    out.push(Resource { root: id, path, bytes });
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// The `.kotlin_builtins` file of a package (`kotlin/collections` ->
+    /// `kotlin/collections/collections.kotlin_builtins`), first-wins.
+    pub fn find_kotlin_builtins(&self, package: &str) -> Result<Option<Resource<'_>>> {
+        let short = package.rsplit('/').next().unwrap_or(package);
+        self.find_resource(&format!("{package}/{short}.kotlin_builtins"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::zip::tests::{build_zip, write_temp};
+
+    #[test]
+    fn first_wins_and_package_listing() {
+        let a = write_temp(
+            "cp_a.jar",
+            &build_zip(
+                &[
+                    ("p/A.class", Some(b"a-from-1"), false),
+                    ("p/B.class", Some(b"b-from-1"), true),
+                    ("META-INF/one.kotlin_module", Some(b"m1"), false),
+                ],
+                b"",
+            ),
+        );
+        let b = write_temp(
+            "cp_b.jar",
+            &build_zip(
+                &[
+                    ("p/A.class", Some(b"a-from-2"), false),
+                    ("p/C.class", Some(b"c-from-2"), false),
+                    ("q/r/D.class", Some(b"d"), false),
+                    ("kotlin/collections/collections.kotlin_builtins", Some(b"bi"), false),
+                    ("META-INF/two.kotlin_module", Some(b"m2"), false),
+                ],
+                b"",
+            ),
+        );
+        let dir = std::env::temp_dir().join(format!("ktrs_jvm_test_{}_dir", std::process::id()));
+        std::fs::create_dir_all(dir.join("q/r")).unwrap();
+        std::fs::write(dir.join("q/r/E.class"), b"e").unwrap();
+        std::fs::write(dir.join("q/r/D.class"), b"d-from-dir").unwrap();
+        let missing = PathBuf::from("/nonexistent/ktrs/x.jar");
+
+        let cp = Classpath::new([missing, dir, a, b], ClasspathOptions::default());
+        assert_eq!(&*cp.find_class("p/A").unwrap().unwrap().bytes, b"a-from-1");
+        assert_eq!(&*cp.find_class("p/C").unwrap().unwrap().bytes, b"c-from-2");
+        assert_eq!(&*cp.find_class("q/r/D").unwrap().unwrap().bytes, b"d-from-dir");
+        assert!(cp.find_class("p/Z").unwrap().is_none());
+        assert!(cp.find_class("Nope").unwrap().is_none());
+        assert!(cp.has_package("q"));
+        assert!(cp.has_package("q/r"));
+        assert!(!cp.has_package("z"));
+        assert_eq!(cp.classes_in_package("p"), ["A", "B", "C"]);
+        assert_eq!(cp.classes_in_package("q/r"), ["D", "E"]);
+        let modules: Vec<_> = cp.kotlin_modules().unwrap().into_iter().map(|r| r.path).collect();
+        assert_eq!(modules, ["META-INF/one.kotlin_module", "META-INF/two.kotlin_module"]);
+        let bi = cp.find_kotlin_builtins("kotlin/collections").unwrap().unwrap();
+        assert_eq!(&*bi.bytes, b"bi");
+        assert_eq!(bi.root, 3);
+        let errors = cp.root_errors();
+        assert_eq!(errors.len(), 1);
+        assert_eq!(errors[0].0, 0);
+    }
+
+    #[test]
+    fn classpath_is_sync() {
+        fn assert_sync<T: Sync + Send>() {}
+        assert_sync::<Classpath>();
+    }
+}
