@@ -70,12 +70,21 @@ pub struct FileContext<'a> {
     pub(crate) current: Option<&'a RuleMeta>,
     /// Whether autocorrect edits should be produced.
     pub autocorrect: bool,
+    pub(crate) semantic: Option<&'a dyn ktrs_semantic::SemanticBackend>,
 }
 
 impl<'a> FileContext<'a> {
     #[inline]
     pub fn text(&self) -> &'a str {
         self.tree.text()
+    }
+    /// The resolved semantic model of the file. Always `Some` for rules with
+    /// `RuleMeta::requires_types` (they only run with type resolution, like detekt's
+    /// `RequiresAnalysisApi` rules in `--analysis-mode full`); `None` for other rules when the
+    /// file is linted without type resolution.
+    #[inline]
+    pub fn semantic(&self) -> Option<ktrs_semantic::Semantic<'a>> {
+        self.semantic.map(ktrs_semantic::Semantic::new)
     }
     /// All nodes of `kind` in preorder.
     #[inline]

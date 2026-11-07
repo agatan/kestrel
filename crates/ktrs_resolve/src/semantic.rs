@@ -1,0 +1,848 @@
+//! The resolver's implementation of the lint rules' semantic model
+//! ([`ktrs_semantic::SemanticBackend`]) for one resolved file.
+//!
+//! Resolved bodies are indexed once per file by CST node: the outermost expression with a real
+//! source per node, the expression owning each resolved callee reference, declared symbols and
+//! resolved type references of bodies. Compiler diagnostics (body diagnostics plus the checker
+//! stage) are computed on first use only.
+
+use std::sync::{Arc, OnceLock};
+
+use rustc_hash::{FxHashMap, FxHashSet};
+
+use ktrs_semantic as api;
+use ktrs_semantic::{SemanticBackend, SymbolHandle, TypeHandle};
+use ktrs_sema::hir::{Body, ClassKind, DeclId, ExprId, ExprKind, FileId, Reference, ResolvedSymbol, SmartcastStability, SrcKind};
+use ktrs_sema::name::{CallableId, ClassId, FqName, Name};
+use ktrs_sema::symbols::{status_flags as sf, CallableKind, CallableSymbol, ClassLikeKind, ClassSymbol, ConstValue, Origin, SessionId, Status};
+use ktrs_sema::types::{Projection, TypeId, TypeKind, TypeParamId};
+use ktrs_sema::typesystem::{TypeContext, TypeEnv};
+use ktrs_syntax::kind::SyntaxKind::*;
+use ktrs_syntax::{NodeId, SyntaxTree};
+
+use crate::body::{BodyPhase, LocalSymbol, ResolvedBody};
+use crate::diagnostics::Diagnostic;
+
+/// Semantic model of one file of a resolved [`BodyPhase`].
+pub struct FileSemantic<'t> {
+    phase: &'static BodyPhase,
+    session: SessionId,
+    file: FileId,
+    tree: &'t SyntaxTree,
+    bodies: Vec<Arc<ResolvedBody>>,
+    exprs: FxHashMap<u32, (u32, ExprId)>,
+    callees: FxHashMap<u32, (u32, ExprId)>,
+    decls: FxHashMap<u32, SymbolHandle>,
+    type_refs: FxHashMap<u32, TypeId>,
+    header_diagnostics: Vec<Diagnostic>,
+    diagnostics: OnceLock<Vec<api::CompilerDiagnostic>>,
+}
+
+fn sym_handle(s: ResolvedSymbol) -> SymbolHandle {
+    match s {
+        ResolvedSymbol::Callable(c) => SymbolHandle::Callable(c.0),
+        ResolvedSymbol::Class(c) => SymbolHandle::Class(c.0),
+        ResolvedSymbol::TypeParameter(p) => SymbolHandle::TypeParameter(p.0),
+    }
+}
+
+fn th(t: TypeId) -> TypeHandle {
+    TypeHandle(t.raw())
+}
+
+fn tid(t: TypeHandle) -> TypeId {
+    TypeId::from_raw(t.0)
+}
+
+fn callee_of(kind: &ExprKind) -> Option<&Reference> {
+    match kind {
+        ExprKind::QualifiedAccess { callee, .. }
+        | ExprKind::Call { callee, .. }
+        | ExprKind::CallableReference { callee, .. }
+        | ExprKind::ComponentCall { callee, .. }
+        | ExprKind::DelegatedConstructorCall { callee, .. } => Some(callee),
+        _ => None,
+    }
+}
+
+fn reference_source(r: &Reference) -> Option<ktrs_sema::hir::Source> {
+    match r {
+        Reference::ResolvedNamed { source, .. } | Reference::ResolvedError { source, .. } => Some(*source),
+        _ => None,
+    }
+}
+
+impl<'t> FileSemantic<'t> {
+    /// `tree` must be the tree the file's HIR was built from; `header_diagnostics` are the
+    /// diagnostics of the header phases reported for this file.
+    pub fn new(phase: &'static BodyPhase, file: FileId, tree: &'t SyntaxTree, header_diagnostics: Vec<Diagnostic>) -> FileSemantic<'t> {
+        let r = phase.r;
+        let (session, file_idx) = r.file_loc(file);
+        let bodies: Vec<Arc<ResolvedBody>> = phase.file_results(file).cloned().collect();
+        let mut exprs = FxHashMap::default();
+        let mut callees = FxHashMap::default();
+        let mut decls = FxHashMap::default();
+        let mut type_refs = FxHashMap::default();
+        let hir = r.session(session).file(file_idx);
+        let file_symbols = &r.session(session).sources.file_symbols[file_idx as usize];
+        for (i, d) in hir.decls.iter().enumerate() {
+            if d.source.kind == SrcKind::Real && !d.source.node.is_none() {
+                if let Some(s) = file_symbols.get(DeclId(i as u32)) {
+                    let h = match s {
+                        crate::source_provider::DeclSymbol::Class(c) => SymbolHandle::Class(c.0),
+                        crate::source_provider::DeclSymbol::Callable(c) => SymbolHandle::Callable(c.0),
+                        crate::source_provider::DeclSymbol::TypeParameter(p) => SymbolHandle::TypeParameter(p.0),
+                    };
+                    decls.entry(d.source.node.0).or_insert(h);
+                }
+            }
+        }
+        for (bi, b) in bodies.iter().enumerate() {
+            let bi = bi as u32;
+            for (i, d) in b.arena.decls.iter().enumerate() {
+                if d.source.kind != SrcKind::Real || d.source.node.is_none() {
+                    continue;
+                }
+                if let Some(Some(s)) = b.decl_symbols.get(i) {
+                    let h = match *s {
+                        LocalSymbol::Callable(c) => SymbolHandle::Callable(c.0),
+                        LocalSymbol::Class(c) => SymbolHandle::Class(c.0),
+                        LocalSymbol::TypeParameter(p) => SymbolHandle::TypeParameter(p.0),
+                    };
+                    decls.entry(d.source.node.0).or_insert(h);
+                }
+            }
+            for t in &b.arena.type_refs {
+                if let (Some(ty), SrcKind::Real) = (t.ty, t.source.kind) {
+                    if !t.source.node.is_none() {
+                        type_refs.entry(t.source.node.0).or_insert(ty);
+                    }
+                }
+            }
+            crate::body::model::walk(&b.arena, b.root, &mut |e| {
+                let expr = b.arena.expr(e);
+                if expr.source.kind == SrcKind::Real && !expr.source.node.is_none() {
+                    // The outermost node with a source wins (e.g. a smart cast over its original).
+                    exprs.entry(expr.source.node.0).or_insert((bi, e));
+                }
+                if let Some(src) = callee_of(&expr.kind).and_then(reference_source) {
+                    if !src.node.is_none() {
+                        callees.entry(src.node.0).or_insert((bi, e));
+                    }
+                }
+            });
+        }
+        FileSemantic { phase, session, file, tree, bodies, exprs, callees, decls, type_refs, header_diagnostics, diagnostics: OnceLock::new() }
+    }
+
+    fn arena(&self, b: u32) -> &Body {
+        &self.bodies[b as usize].arena
+    }
+
+    fn with_types<T>(&self, f: impl FnOnce(TypeContext<'_>) -> T) -> T {
+        let env = self.phase.r.env(self.session);
+        f(TypeContext::new(&env))
+    }
+
+    /// Looks through nodes that wrap the call FIR attaches the information to.
+    fn unwrap_call(&self, b: u32, mut e: ExprId) -> ExprId {
+        let arena = self.arena(b);
+        loop {
+            match &arena.expr(e).kind {
+                ExprKind::SmartCast { original, .. } | ExprKind::IntegerLiteralOperatorCall { call: original } => e = *original,
+                ExprKind::SafeCall { selector, .. } => e = *selector,
+                ExprKind::Comparison { compare_to_call, .. } => e = *compare_to_call,
+                _ => return e,
+            }
+        }
+    }
+
+    fn call_expr(&self, node: NodeId) -> Option<(u32, ExprId)> {
+        let t = self.tree;
+        if let Some(&(b, e)) = self.exprs.get(&node.0) {
+            let e = self.unwrap_call(b, e);
+            if callee_of(&self.arena(b).expr(e).kind).is_some() {
+                return Some((b, e));
+            }
+        }
+        if let Some(&(b, e)) = self.callees.get(&node.0) {
+            return Some((b, e));
+        }
+        match t.node(node).kind {
+            CALL_EXPRESSION => {
+                let callee = t.children(node).find(|c| ktrs_lint_psi_is_expression(t.node(*c).kind))?;
+                self.callees.get(&callee.0).copied()
+            }
+            DOT_QUALIFIED_EXPRESSION | SAFE_ACCESS_EXPRESSION => {
+                let selector = t.children(node).filter(|c| ktrs_lint_psi_is_expression(t.node(*c).kind)).nth(1)?;
+                if selector == node {
+                    return None;
+                }
+                self.call_expr(selector)
+            }
+            BINARY_EXPRESSION | PREFIX_EXPRESSION | POSTFIX_EXPRESSION => {
+                let op = t.children(node).find(|c| t.node(*c).kind == OPERATION_REFERENCE)?;
+                self.callees.get(&op.0).copied()
+            }
+            PARENTHESIZED | ANNOTATED_EXPRESSION | LABELED_EXPRESSION => {
+                let inner = t.children(node).filter(|c| ktrs_lint_psi_is_expression(t.node(*c).kind)).last()?;
+                self.call_expr(inner)
+            }
+            _ => None,
+        }
+    }
+
+    fn call_info(&self, node: NodeId, b: u32, e: ExprId) -> Option<api::CallInfo> {
+        let arena = self.arena(b);
+        let expr = arena.expr(e);
+        let (kind, callee, explicit_receiver, resolved, is_implicit_invoke) = match &expr.kind {
+            ExprKind::Call { callee, explicit_receiver, resolved, is_implicit_invoke, .. } => (api::CallKind::Function, callee, *explicit_receiver, resolved, *is_implicit_invoke),
+            ExprKind::QualifiedAccess { callee, explicit_receiver, resolved, .. } => (api::CallKind::VariableAccess, callee, *explicit_receiver, resolved, false),
+            ExprKind::CallableReference { callee, explicit_receiver, resolved, .. } => (api::CallKind::CallableReference, callee, *explicit_receiver, resolved, false),
+            ExprKind::ComponentCall { callee, receiver, resolved, .. } => (api::CallKind::Function, callee, Some(*receiver), resolved, false),
+            ExprKind::DelegatedConstructorCall { callee, resolved, .. } => (api::CallKind::Function, callee, None, resolved, false),
+            _ => return None,
+        };
+        // `successfulCallOrNull`: calls resolved with an error are not successful.
+        let Reference::ResolvedNamed { symbol: ResolvedSymbol::Callable(symbol), .. } = callee else { return None };
+        let symbol = crate::member_scopes::unwrap_substitution_overrides(*symbol);
+        let resolved = resolved.as_deref();
+        // A qualifier that is not a value (`LocalDate` in `LocalDate.now()`) is no receiver.
+        let ty_of = |x: ExprId| match &arena.expr(x).kind {
+            ExprKind::ResolvedQualifier(q) if q.accessed_object.is_none() => None,
+            _ => arena.expr(x).ty.map(th),
+        };
+        let mut arguments = Vec::new();
+        if let Some(m) = resolved.and_then(|r| r.argument_mapping.as_ref()) {
+            for a in m {
+                let mut push = |x: ExprId| {
+                    let src = arena.expr(x).source;
+                    if src.kind == SrcKind::Real && !src.node.is_none() {
+                        let n = NodeId(src.node.0);
+                        arguments.push(api::CallArgument { node: n, parameter: a.parameter, is_spread: self.is_spread_argument(n) });
+                    }
+                };
+                match &arena.expr(a.expr).kind {
+                    ExprKind::VarargArguments { arguments: elements, .. } => elements.iter().for_each(|x| push(*x)),
+                    _ => push(a.expr),
+                }
+            }
+        }
+        let explicit_receiver = explicit_receiver.map(|r| arena.expr(r).source).filter(|s| s.kind == SrcKind::Real && !s.node.is_none()).map(|s| NodeId(s.node.0));
+        Some(api::CallInfo {
+            kind,
+            symbol: SymbolHandle::Callable(symbol.0),
+            node,
+            dispatch_receiver: resolved.and_then(|r| r.dispatch_receiver).and_then(ty_of),
+            extension_receiver: resolved.and_then(|r| r.extension_receiver).and_then(ty_of),
+            explicit_receiver,
+            arguments,
+            type_arguments: resolved.map(|r| r.type_arguments.iter().filter_map(|p| p.type_or_none()).map(th).collect()).unwrap_or_default(),
+            is_implicit_invoke,
+        })
+    }
+
+    fn is_spread_argument(&self, node: NodeId) -> bool {
+        let t = self.tree;
+        t.parent(node).is_some_and(|p| t.node(p).kind == VALUE_ARGUMENT && t.children(p).any(|c| t.kind(c) == MUL))
+    }
+
+    fn class_symbol(&self, id: ClassId) -> Option<ClassSymbol> {
+        self.phase.r.class_like(self.session, id)
+    }
+
+    fn class_status(&self, c: ClassSymbol) -> Option<Status> {
+        match c.data().status.get() {
+            Some(s) => Some(*s),
+            None if c.data().origin.is_source() => Some(self.phase.r.class_status(c)),
+            None => None,
+        }
+    }
+
+    fn file_tree_node(&self, origin: Origin) -> Option<NodeId> {
+        match origin {
+            Origin::Source { file, decl, .. } if file == self.file => {
+                let (s, i) = self.phase.r.file_loc(file);
+                let src = self.phase.r.session(s).file(i).decl(decl).source;
+                (!src.node.is_none()).then_some(NodeId(src.node.0))
+            }
+            Origin::Local { file, body, decl, .. } if file == self.file => {
+                let b = self.phase.resolved(file, body)?;
+                let src = b.arena.decl(decl).source;
+                (!src.node.is_none()).then_some(NodeId(src.node.0))
+            }
+            _ => None,
+        }
+    }
+
+    /// Classes that `ty`'s classifier is or inherits from.
+    fn superclasses(&self, ty: TypeId, out: &mut FxHashSet<ClassId>) {
+        let env = self.phase.r.env(self.session);
+        let mut stack = vec![ty];
+        let mut seen_types: FxHashSet<TypeId> = FxHashSet::default();
+        while let Some(t) = stack.pop() {
+            if !seen_types.insert(t) {
+                continue;
+            }
+            match t.kind() {
+                TypeKind::Class { class, .. } => {
+                    let expanded = env.expand_type_alias(t).unwrap_or(t);
+                    if expanded != t {
+                        stack.push(expanded);
+                        continue;
+                    }
+                    if out.insert(*class) {
+                        if let Some(sup) = env.class_supertypes(*class) {
+                            stack.extend(sup.iter().copied());
+                        }
+                    }
+                }
+                TypeKind::TypeParameter { param, .. } => stack.extend(param.data().bounds.get().map(|b| b.to_vec()).unwrap_or_default()),
+                TypeKind::Flexible { lower, .. } => stack.push(*lower),
+                TypeKind::DefinitelyNotNull { original } => stack.push(*original),
+                TypeKind::Intersection { types, .. } => stack.extend(types.iter().copied()),
+                TypeKind::Captured { constructor, .. } => stack.extend(constructor.supertypes().iter().copied()),
+                _ => {}
+            }
+        }
+    }
+
+    fn convert_const(&self, v: &ConstValue) -> api::ConstantValue {
+        use api::ConstantValue as C;
+        match v {
+            ConstValue::Bool(b) => C::Bool(*b),
+            ConstValue::Char(c) => C::Char(char::from_u32(*c as u32).unwrap_or('\u{FFFD}')),
+            ConstValue::Byte(x) => C::Int(*x as i64),
+            ConstValue::Short(x) => C::Int(*x as i64),
+            ConstValue::Int(x) => C::Int(*x as i64),
+            ConstValue::Long(x) => C::Int(*x),
+            ConstValue::UByte(x) => C::UInt(*x as u64),
+            ConstValue::UShort(x) => C::UInt(*x as u64),
+            ConstValue::UInt(x) => C::UInt(*x as u64),
+            ConstValue::ULong(x) => C::UInt(*x),
+            ConstValue::Float(x) => C::Float(*x as f64),
+            ConstValue::Double(x) => C::Float(*x),
+            ConstValue::String(s) => C::String(s.to_string()),
+            ConstValue::Null => C::Null,
+            ConstValue::Enum(c, n) => C::Enum(c.as_fq_name().as_string(), n.as_str().to_owned()),
+            ConstValue::Class(t) => C::Class(th(*t)),
+            ConstValue::Annotation(a) => C::Annotation(self.convert_annotation(a)),
+            ConstValue::Array(items) => C::Array(items.iter().map(|x| self.convert_const(x)).collect()),
+        }
+    }
+
+    fn convert_annotation(&self, a: &ktrs_sema::symbols::AnnotationValue) -> api::AnnotationInfo {
+        api::AnnotationInfo {
+            fq_name: a.class_id.as_fq_name().as_string(),
+            arguments: a.arguments.iter().map(|(n, v)| (n.as_str().to_owned(), self.convert_const(v))).collect(),
+        }
+    }
+
+    fn compute_diagnostics(&self) -> Vec<api::CompilerDiagnostic> {
+        let r = self.phase.r;
+        let (session, file_idx) = r.file_loc(self.file);
+        let mut all = self.header_diagnostics.clone();
+        all.extend(crate::body::pipeline::collect_diagnostics(self.phase, &[self.file]));
+        let settings = crate::checkers::factory::DiagnosticSettings::default();
+        let bodies = crate::checkers::context::PhaseBodies { phase: self.phase, file: self.file };
+        let input = crate::checkers::FileInput { r, session, file_idx, tree: self.tree, bodies: &bodies, settings: &settings };
+        all.extend(crate::checkers::check_file(&input, crate::checkers::registry::Checkers::jvm()));
+        let all = crate::checkers::finish_file(&input, all);
+        let mut out: Vec<api::CompilerDiagnostic> = all
+            .into_iter()
+            .filter_map(|d| {
+                let (start, end) = d.range(self.tree)?;
+                let message = crate::checkers::messages::render(d.factory, &d.args).unwrap_or_else(|| d.factory.to_owned());
+                Some(api::CompilerDiagnostic { factory: d.factory, node: NodeId(d.source.node.0), start, end, args: d.args, message })
+            })
+            .collect();
+        out.sort_by(|a, b| (a.node, a.start, a.factory, &a.args).cmp(&(b.node, b.start, b.factory, &b.args)));
+        out.dedup();
+        out
+    }
+}
+
+/// `KtExpression` node kinds (mirror of `ktrs_lint::psi::is_expression`, which this crate cannot
+/// depend on).
+fn ktrs_lint_psi_is_expression(kind: ktrs_syntax::SyntaxKind) -> bool {
+    matches!(
+        kind,
+        NULL | BOOLEAN_CONSTANT
+            | FLOAT_CONSTANT
+            | CHARACTER_CONSTANT
+            | INTEGER_CONSTANT
+            | STRING_TEMPLATE
+            | PARENTHESIZED
+            | RETURN
+            | THROW
+            | CONTINUE
+            | BREAK
+            | IF
+            | TRY
+            | FOR
+            | WHILE
+            | DO_WHILE
+            | BLOCK
+            | LAMBDA_EXPRESSION
+            | ANNOTATED_EXPRESSION
+            | REFERENCE_EXPRESSION
+            | ENUM_ENTRY_SUPERCLASS_REFERENCE_EXPRESSION
+            | OPERATION_REFERENCE
+            | LABEL
+            | THIS_EXPRESSION
+            | SUPER_EXPRESSION
+            | BINARY_EXPRESSION
+            | BINARY_WITH_TYPE
+            | IS_EXPRESSION
+            | PREFIX_EXPRESSION
+            | POSTFIX_EXPRESSION
+            | LABELED_EXPRESSION
+            | CALL_EXPRESSION
+            | ARRAY_ACCESS_EXPRESSION
+            | DOT_QUALIFIED_EXPRESSION
+            | CALLABLE_REFERENCE_EXPRESSION
+            | CLASS_LITERAL_EXPRESSION
+            | SAFE_ACCESS_EXPRESSION
+            | OBJECT_LITERAL
+            | WHEN
+            | COLLECTION_LITERAL_EXPRESSION
+            | FUNCTION_LITERAL
+    )
+}
+
+fn visibility(v: ktrs_sema::hir::Visibility) -> api::Visibility {
+    use ktrs_sema::hir::Visibility as V;
+    match v {
+        V::Public => api::Visibility::Public,
+        V::Protected | V::ProtectedAndPackage => api::Visibility::Protected,
+        V::Internal => api::Visibility::Internal,
+        V::Private => api::Visibility::Private,
+        V::PrivateToThis => api::Visibility::PrivateToThis,
+        V::Local => api::Visibility::Local,
+        V::PackagePrivate | V::Unknown => api::Visibility::Unknown,
+    }
+}
+
+fn modality(m: ktrs_sema::hir::Modality) -> api::Modality {
+    use ktrs_sema::hir::Modality as M;
+    match m {
+        M::Final => api::Modality::Final,
+        M::Open => api::Modality::Open,
+        M::Abstract => api::Modality::Abstract,
+        M::Sealed => api::Modality::Sealed,
+    }
+}
+
+fn modifiers(st: Status) -> api::Modifiers {
+    api::Modifiers {
+        is_override: st.has(sf::OVERRIDE),
+        is_suspend: st.has(sf::SUSPEND),
+        is_inline: st.has(sf::INLINE),
+        is_operator: st.has(sf::OPERATOR),
+        is_infix: st.has(sf::INFIX),
+        is_data: st.has(sf::DATA),
+        is_var: st.has(sf::IS_VAR),
+        is_const: st.has(sf::CONST),
+        is_lateinit: st.has(sf::LATEINIT),
+        is_inner: st.has(sf::INNER),
+        is_companion: st.has(sf::COMPANION),
+        is_external: st.has(sf::EXTERNAL),
+        is_expect: st.has(sf::EXPECT),
+        is_actual: st.has(sf::ACTUAL),
+        is_value: st.has(sf::VALUE_CLASS),
+        is_fun_interface: st.has(sf::FUN_INTERFACE),
+        is_static: st.has(sf::STATIC),
+    }
+}
+
+fn origin(o: Origin) -> api::SymbolOrigin {
+    match o {
+        Origin::Source { .. } | Origin::Local { .. } => api::SymbolOrigin::Source,
+        Origin::Library { .. } => api::SymbolOrigin::Library,
+        Origin::Java { .. } => api::SymbolOrigin::JavaLibrary,
+        Origin::JavaSource { .. } => api::SymbolOrigin::JavaSource,
+        Origin::BuiltIns => api::SymbolOrigin::BuiltIns,
+        Origin::Synthetic { .. } => api::SymbolOrigin::Synthetic,
+        Origin::Plugin { .. } => api::SymbolOrigin::Plugin,
+    }
+}
+
+fn callable_fq(id: CallableId, is_local: bool) -> (String, String) {
+    let name = id.name.as_str();
+    if is_local {
+        return (name.to_owned(), name.to_owned());
+    }
+    match id.class {
+        Some(c) => (format!("{}.{name}", c.as_fq_name().as_string()), format!("{}.{name}", c.as_string())),
+        None => {
+            let pkg = id.package.as_string();
+            if pkg.is_empty() {
+                (name.to_owned(), name.to_owned())
+            } else {
+                (format!("{pkg}.{name}"), format!("{}/{name}", pkg.replace('.', "/")))
+            }
+        }
+    }
+}
+
+impl SemanticBackend for FileSemantic<'_> {
+    fn expression_type(&self, node: NodeId) -> Option<TypeHandle> {
+        if let Some(&(b, e)) = self.exprs.get(&node.0) {
+            if let Some(t) = self.arena(b).expr(e).ty {
+                return Some(th(t));
+            }
+        }
+        let t = self.tree;
+        match t.node(node).kind {
+            PARENTHESIZED | ANNOTATED_EXPRESSION | LABELED_EXPRESSION => {
+                let inner = t.children(node).filter(|c| ktrs_lint_psi_is_expression(t.node(*c).kind)).last()?;
+                self.expression_type(inner)
+            }
+            _ => {
+                // The selector of `a.b` / `a?.b` has the type of the qualified expression.
+                let p = t.parent(node)?;
+                if matches!(t.node(p).kind, DOT_QUALIFIED_EXPRESSION | SAFE_ACCESS_EXPRESSION)
+                    && t.children(p).filter(|c| ktrs_lint_psi_is_expression(t.node(*c).kind)).nth(1) == Some(node)
+                {
+                    return self.expression_type(p);
+                }
+                None
+            }
+        }
+    }
+
+    fn call(&self, node: NodeId) -> Option<api::CallInfo> {
+        let (b, e) = self.call_expr(node)?;
+        self.call_info(node, b, e)
+    }
+
+    fn reference(&self, node: NodeId) -> Option<SymbolHandle> {
+        if let Some(&(b, e)) = self.callees.get(&node.0) {
+            if let Some(Reference::ResolvedNamed { symbol, .. } | Reference::ResolvedError { symbol, .. }) = callee_of(&self.arena(b).expr(e).kind) {
+                return Some(match *symbol {
+                    ResolvedSymbol::Callable(c) => SymbolHandle::Callable(crate::member_scopes::unwrap_substitution_overrides(c).0),
+                    s => sym_handle(s),
+                });
+            }
+        }
+        let &(b, e) = self.exprs.get(&node.0)?;
+        match &self.arena(b).expr(e).kind {
+            ExprKind::ResolvedQualifier(q) => q.symbol.map(|c| SymbolHandle::Class(c.0)),
+            _ => None,
+        }
+    }
+
+    fn declaration(&self, node: NodeId) -> Option<SymbolHandle> {
+        if let Some(s) = self.decls.get(&node.0) {
+            return Some(*s);
+        }
+        // A lambda's symbol is on its `FUNCTION_LITERAL`.
+        let t = self.tree;
+        if t.node(node).kind == LAMBDA_EXPRESSION {
+            let f = t.children(node).find(|c| t.node(*c).kind == FUNCTION_LITERAL)?;
+            return self.decls.get(&f.0).copied();
+        }
+        None
+    }
+
+    fn smart_cast(&self, node: NodeId) -> Option<api::SmartCastInfo> {
+        let &(b, e) = self.exprs.get(&node.0)?;
+        let arena = self.arena(b);
+        match &arena.expr(e).kind {
+            ExprKind::SmartCast { original, smartcast_type, stability, .. } => Some(api::SmartCastInfo {
+                original_type: th(arena.expr(*original).ty?),
+                smart_cast_type: th(*smartcast_type),
+                is_stable: *stability == SmartcastStability::StableValue,
+            }),
+            _ => None,
+        }
+    }
+
+    fn type_reference(&self, node: NodeId) -> Option<TypeHandle> {
+        if let Some(t) = self.type_refs.get(&node.0) {
+            return Some(th(*t));
+        }
+        // Header type refs: their types are stored in the declared symbols.
+        let t = self.tree;
+        let parent = t.parent(node)?;
+        let sym = self.declaration(parent)?;
+        let is_receiver = matches!(t.node(parent).kind, FUN | PROPERTY)
+            && t.children(parent).take_while(|c| t.kind(*c) != IDENTIFIER).any(|c| c == node);
+        if is_receiver {
+            self.receiver_type(sym)
+        } else {
+            self.return_type(sym)
+        }
+    }
+
+    fn diagnostics(&self) -> &[api::CompilerDiagnostic] {
+        self.diagnostics.get_or_init(|| self.compute_diagnostics())
+    }
+
+    fn type_kind(&self, ty: TypeHandle) -> api::TypeKind {
+        let t = tid(ty);
+        let env = self.phase.r.env(self.session);
+        let t = match t.kind() {
+            TypeKind::Class { .. } => env.expand_type_alias(t).unwrap_or(t),
+            _ => t,
+        };
+        match t.kind() {
+            TypeKind::Class { class, args, nullable } => api::TypeKind::Class {
+                fq_name: class.as_fq_name().as_string(),
+                arguments: args
+                    .iter()
+                    .map(|p| match *p {
+                        Projection::Star => api::TypeArgument::Star,
+                        Projection::Invariant(t) | Projection::Conflicting(t) => api::TypeArgument::Type(api::Variance::Invariant, th(t)),
+                        Projection::In(t) => api::TypeArgument::Type(api::Variance::In, th(t)),
+                        Projection::Out(t) => api::TypeArgument::Type(api::Variance::Out, th(t)),
+                    })
+                    .collect(),
+                nullable: *nullable,
+            },
+            TypeKind::TypeParameter { param, nullable } => api::TypeKind::TypeParameter { name: param.name().as_str().to_owned(), nullable: *nullable },
+            TypeKind::Flexible { lower, upper } => api::TypeKind::Flexible { lower: th(*lower), upper: th(*upper) },
+            TypeKind::DefinitelyNotNull { original } => api::TypeKind::DefinitelyNotNull { original: th(*original) },
+            TypeKind::Intersection { types, .. } => api::TypeKind::Intersection(types.iter().map(|t| th(*t)).collect()),
+            TypeKind::Error { .. } => api::TypeKind::Error,
+            _ => api::TypeKind::Other,
+        }
+    }
+
+    fn render_type(&self, ty: TypeHandle) -> String {
+        ktrs_sema::render::render_type(tid(ty))
+    }
+
+    fn is_subtype(&self, sub: TypeHandle, sup: TypeHandle) -> bool {
+        self.with_types(|cx| cx.is_subtype_of_types(tid(sub), tid(sup), false))
+    }
+
+    fn is_subclass_of(&self, ty: TypeHandle, fq_name: &str) -> bool {
+        let mut classes = FxHashSet::default();
+        self.superclasses(tid(ty), &mut classes);
+        classes.iter().any(|c| c.as_fq_name().as_string() == fq_name)
+    }
+
+    fn can_be_null(&self, ty: TypeHandle) -> bool {
+        self.with_types(|cx| cx.can_be_null(tid(ty), true))
+    }
+
+    fn with_nullability(&self, ty: TypeHandle, nullable: bool) -> TypeHandle {
+        th(self.with_types(|cx| cx.with_nullability(tid(ty), nullable)))
+    }
+
+    fn type_class(&self, ty: TypeHandle) -> Option<SymbolHandle> {
+        let t = self.with_types(|cx| cx.fully_expanded_type(tid(ty).lower_bound_if_flexible()));
+        let t = match t.kind() {
+            TypeKind::DefinitelyNotNull { original } => *original,
+            _ => t,
+        };
+        match t.kind() {
+            TypeKind::Class { class, .. } => self.class_symbol(*class).map(|c| SymbolHandle::Class(c.0)),
+            _ => None,
+        }
+    }
+
+    fn class_type(&self, fq_name: &str) -> Option<TypeHandle> {
+        let segments: Vec<&str> = fq_name.split('.').collect();
+        // The longest package prefix wins (`a.b.C.D`: package `a.b`, class `C.D`).
+        for split in (0..segments.len()).rev() {
+            let package = FqName::from_segments(segments[..split].iter().map(|s| Name::new(s)));
+            let relative = FqName::from_segments(segments[split..].iter().map(|s| Name::new(s)));
+            let id = ClassId::new(package, relative, false);
+            if let Some(c) = self.class_symbol(id) {
+                let args: ktrs_sema::types::Args = c.data().type_parameters.iter().map(|_| Projection::Star).collect();
+                return Some(th(TypeId::class(id, args, false)));
+            }
+        }
+        None
+    }
+
+    fn symbol_info(&self, symbol: SymbolHandle) -> api::SymbolInfo {
+        match symbol {
+            SymbolHandle::Callable(c) => {
+                let c = CallableSymbol(c);
+                let d = c.data();
+                let is_local = matches!(d.origin, Origin::Local { .. }) || matches!(d.kind, CallableKind::LocalVariable | CallableKind::AnonymousFunction);
+                let kind = match d.kind {
+                    CallableKind::Function => api::SymbolKind::Function,
+                    CallableKind::PropertyAccessor => api::SymbolKind::PropertyAccessor,
+                    CallableKind::Constructor => api::SymbolKind::Constructor,
+                    CallableKind::Property => api::SymbolKind::Property,
+                    CallableKind::Field => api::SymbolKind::Field,
+                    CallableKind::EnumEntry => api::SymbolKind::EnumEntry,
+                    CallableKind::LocalVariable => api::SymbolKind::LocalVariable,
+                    CallableKind::ValueParameter => api::SymbolKind::ValueParameter,
+                    CallableKind::AnonymousFunction => api::SymbolKind::AnonymousFunction,
+                    CallableKind::SyntheticProperty => api::SymbolKind::JavaSyntheticProperty,
+                };
+                let (fq_name, id) = callable_fq(d.id, is_local || matches!(d.kind, CallableKind::ValueParameter));
+                let st = d.status.get().copied();
+                api::SymbolInfo {
+                    kind,
+                    name: d.id.name.as_str().to_owned(),
+                    fq_name,
+                    id,
+                    containing_class: d.dispatch_class.map(|c| c.as_fq_name().as_string()),
+                    origin: origin(d.origin),
+                    visibility: st.map(|s| visibility(s.visibility)).unwrap_or(api::Visibility::Unknown),
+                    modality: st.map(|s| modality(s.modality)).unwrap_or(api::Modality::Final),
+                    modifiers: st.map(modifiers).unwrap_or_default(),
+                    is_extension: d.signature.get().is_some_and(|s| s.receiver.is_some()),
+                    is_local,
+                }
+            }
+            SymbolHandle::Class(c) => {
+                let c = ClassSymbol(c);
+                let d = c.data();
+                let kind = match d.like {
+                    ClassLikeKind::TypeAlias => api::SymbolKind::TypeAlias,
+                    ClassLikeKind::AnonymousObject => api::SymbolKind::AnonymousObject,
+                    ClassLikeKind::Class(k) => match k {
+                        ClassKind::Class => api::SymbolKind::Class,
+                        ClassKind::Interface => api::SymbolKind::Interface,
+                        ClassKind::EnumClass => api::SymbolKind::EnumClass,
+                        ClassKind::EnumEntry => api::SymbolKind::AnonymousObject,
+                        ClassKind::AnnotationClass => api::SymbolKind::AnnotationClass,
+                        ClassKind::Object => api::SymbolKind::Object,
+                    },
+                };
+                let st = self.class_status(c);
+                api::SymbolInfo {
+                    kind,
+                    name: d.class_id.short_name().as_str().to_owned(),
+                    fq_name: d.class_id.as_fq_name().as_string(),
+                    id: d.class_id.as_string(),
+                    containing_class: d.class_id.outer().map(|o| o.as_fq_name().as_string()),
+                    origin: origin(d.origin),
+                    visibility: st.map(|s| visibility(s.visibility)).unwrap_or(api::Visibility::Unknown),
+                    modality: st.map(|s| modality(s.modality)).unwrap_or(api::Modality::Final),
+                    modifiers: st.map(modifiers).unwrap_or_default(),
+                    is_extension: false,
+                    is_local: d.class_id.is_local(),
+                }
+            }
+            SymbolHandle::TypeParameter(p) => {
+                let p = TypeParamId(p);
+                let name = p.name().as_str().to_owned();
+                api::SymbolInfo {
+                    kind: api::SymbolKind::TypeParameter,
+                    name: name.clone(),
+                    fq_name: name.clone(),
+                    id: name,
+                    containing_class: None,
+                    origin: api::SymbolOrigin::Source,
+                    visibility: api::Visibility::Local,
+                    modality: api::Modality::Final,
+                    modifiers: api::Modifiers::default(),
+                    is_extension: false,
+                    is_local: true,
+                }
+            }
+        }
+    }
+
+    fn value_parameters(&self, symbol: SymbolHandle) -> Vec<api::ParameterInfo> {
+        let SymbolHandle::Callable(c) = symbol else { return Vec::new() };
+        let Some(sig) = CallableSymbol(c).data().signature.get() else { return Vec::new() };
+        sig.value_parameters
+            .iter()
+            .map(|p| api::ParameterInfo {
+                name: p.name.as_str().to_owned(),
+                ty: th(p.ty),
+                vararg_element: p.vararg_element.map(th),
+                has_default_value: p.has_default,
+                symbol: p.symbol.map(|s| SymbolHandle::Callable(s.0)),
+            })
+            .collect()
+    }
+
+    fn return_type(&self, symbol: SymbolHandle) -> Option<TypeHandle> {
+        match symbol {
+            SymbolHandle::Callable(c) => {
+                let c = CallableSymbol(c);
+                match c.data().return_type.get() {
+                    Some(t) => Some(th(*t)),
+                    None => Some(th(crate::body::implicit::return_type(self.phase, c))),
+                }
+            }
+            SymbolHandle::Class(c) => Some(th(crate::member_scopes::default_type(ClassSymbol(c)))),
+            SymbolHandle::TypeParameter(p) => Some(th(TypeId::type_parameter(TypeParamId(p), false))),
+        }
+    }
+
+    fn receiver_type(&self, symbol: SymbolHandle) -> Option<TypeHandle> {
+        let SymbolHandle::Callable(c) = symbol else { return None };
+        CallableSymbol(c).data().signature.get().and_then(|s| s.receiver).map(th)
+    }
+
+    fn type_parameters(&self, symbol: SymbolHandle) -> Vec<SymbolHandle> {
+        let params: &[TypeParamId] = match symbol {
+            SymbolHandle::Callable(c) => &CallableSymbol(c).data().type_parameters,
+            SymbolHandle::Class(c) => &ClassSymbol(c).data().type_parameters,
+            SymbolHandle::TypeParameter(_) => &[],
+        };
+        params.iter().map(|p| SymbolHandle::TypeParameter(p.0)).collect()
+    }
+
+    fn annotations(&self, symbol: SymbolHandle) -> Vec<api::AnnotationInfo> {
+        let annotations = match symbol {
+            SymbolHandle::Callable(c) => CallableSymbol(c).data().annotations.get(),
+            SymbolHandle::Class(c) => ClassSymbol(c).data().annotations.get(),
+            SymbolHandle::TypeParameter(p) => TypeParamId(p).data().annotations.get(),
+        };
+        annotations.map(|a| a.iter().map(|x| self.convert_annotation(x)).collect()).unwrap_or_default()
+    }
+
+    fn overridden(&self, symbol: SymbolHandle) -> Vec<SymbolHandle> {
+        let SymbolHandle::Callable(c) = symbol else { return Vec::new() };
+        let c = CallableSymbol(c);
+        let Some(class) = c.data().dispatch_class.and_then(|id| self.class_symbol(id)) else { return Vec::new() };
+        if !matches!(c.kind(), CallableKind::Function | CallableKind::Property) {
+            return Vec::new();
+        }
+        let scope = self.phase.scope_session(self.session).unsubstituted_scope(class);
+        let direct = crate::member_scopes::get_direct_overridden_safe(scope, c);
+        let mut out: Vec<SymbolHandle> = Vec::new();
+        for s in direct {
+            let unwrapped: Vec<CallableSymbol> = if crate::member_scopes::is_intersection_override(s) {
+                s.data().intersections.to_vec()
+            } else {
+                vec![crate::member_scopes::unwrap_substitution_overrides(s)]
+            };
+            for u in unwrapped {
+                let h = SymbolHandle::Callable(crate::member_scopes::unwrap_substitution_overrides(u).0);
+                if !out.contains(&h) {
+                    out.push(h);
+                }
+            }
+        }
+        out
+    }
+
+    fn supertypes(&self, class: SymbolHandle) -> Vec<TypeHandle> {
+        let SymbolHandle::Class(c) = class else { return Vec::new() };
+        ClassSymbol(c).data().supertypes.get().map(|s| s.iter().map(|t| th(*t)).collect()).unwrap_or_default()
+    }
+
+    fn declaration_node(&self, symbol: SymbolHandle) -> Option<NodeId> {
+        match symbol {
+            SymbolHandle::Callable(c) => self.file_tree_node(CallableSymbol(c).data().origin),
+            SymbolHandle::Class(c) => self.file_tree_node(ClassSymbol(c).data().origin),
+            SymbolHandle::TypeParameter(_) => None,
+        }
+    }
+
+    fn declared_members(&self, class: SymbolHandle) -> Vec<SymbolHandle> {
+        let SymbolHandle::Class(c) = class else { return Vec::new() };
+        let Some(m) = ClassSymbol(c).data().members.get() else { return Vec::new() };
+        let mut out: Vec<SymbolHandle> = m.constructors.iter().map(|s| SymbolHandle::Callable(s.0)).collect();
+        let mut callables: Vec<CallableSymbol> = m.callables.values().flatten().copied().chain(m.static_callables.values().flatten().copied()).collect();
+        callables.sort();
+        out.extend(callables.into_iter().map(|s| SymbolHandle::Callable(s.0)));
+        let mut nested: Vec<ClassId> = m.classifiers.values().copied().collect();
+        nested.sort_by_key(|c| c.as_string());
+        out.extend(nested.into_iter().filter_map(|id| self.class_symbol(id)).map(|s| SymbolHandle::Class(s.0)));
+        out
+    }
+}

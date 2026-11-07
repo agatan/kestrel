@@ -103,3 +103,134 @@ macro_rules! count_case {
         }
     };
 }
+
+/// Classpath of type-resolution tests: kotlin-stdlib, the JDK image and kotlinx-coroutines
+/// (detekt's `KotlinEnvironmentContainer` puts the coroutines jars on the test classpath).
+/// `None` (tests are skipped) when the stdlib is not in the local Gradle cache.
+pub fn typed_classpath() -> Option<Vec<std::path::PathBuf>> {
+    use ktrs_resolve::harness::{gradle_cache_jar, jdk_image, stdlib_jar};
+    let mut cp = vec![stdlib_jar()?];
+    cp.extend(jdk_image());
+    cp.extend(gradle_cache_jar("org.jetbrains.kotlinx", "kotlinx-coroutines-core-jvm", "1.10.2").or_else(|| gradle_cache_jar("org.jetbrains.kotlinx", "kotlinx-coroutines-core-jvm", "1.9.0")));
+    cp.extend(gradle_cache_jar("org.jetbrains.kotlinx", "kotlinx-coroutines-test-jvm", "1.10.2").or_else(|| gradle_cache_jar("org.jetbrains.kotlinx", "kotlinx-coroutines-test-jvm", "1.9.0")));
+    Some(cp)
+}
+
+/// detekt-test's `lintWithContext(env, code)`: resolves `code` (as `Test.kt`, plus `extra`
+/// files of the same module) against [`typed_classpath`] and runs the rule with type
+/// resolution. `None` when the stdlib is unavailable.
+pub fn lint_typed_files(provider: RuleProvider, rule_config: &str, code: &str, extra: &[&str]) -> Option<Vec<Issue>> {
+    let classpath = typed_classpath()?;
+    let mut rule = match YamlLoader::load_from_str(rule_config).expect("valid rule config YAML").into_iter().next() {
+        Some(Yaml::Hash(h)) => h,
+        None | Some(Yaml::Null) => Hash::new(),
+        Some(other) => panic!("rule config must be a mapping, got {other:?}"),
+    };
+    rule.entry(Yaml::String("active".to_owned())).or_insert(Yaml::Boolean(true));
+    let mut set = Hash::new();
+    set.insert(Yaml::String(provider.meta.id.to_owned()), Yaml::Hash(rule));
+    let mut root = Hash::new();
+    root.insert(Yaml::String(provider.meta.rule_set.to_owned()), Yaml::Hash(set));
+    let config = config_from_yaml(&Yaml::Hash(root));
+    let engine = Engine::with_type_resolution(std::slice::from_ref(&provider), &config, Path::new("/project")).expect("valid path filters");
+    let mut files = vec![("Test.kt".to_owned(), code.to_owned())];
+    files.extend(extra.iter().enumerate().map(|(i, t)| (format!("Extra{i}.kt"), t.to_string())));
+    let module = ktrs_resolve::harness::MemoryModule {
+        name: "main".into(),
+        files,
+        dependencies: vec![],
+        friends: vec![],
+        language: ktrs_resolve::session::LanguageVersionSettings { language_version: ktrs_sema::typesystem::LanguageVersion::KOTLIN_2_4, ..Default::default() },
+    };
+    let project = ktrs_resolve::harness::build(&[module], &classpath).resolve_all();
+    assert!(project.internal_errors.is_empty(), "resolution failed: {:?}", project.internal_errors);
+    let header: Vec<_> = project.diagnostics.iter().filter(|(d, _)| d.file.0 == 0).map(|(d, _)| d.clone()).collect();
+    let tree = &project.trees[0];
+    let mut issues = ktrs_resolve::body::pipeline::with_big_stacks(|| {
+        let semantic = ktrs_resolve::semantic::FileSemantic::new(project.phase, ktrs_sema::hir::FileId(0), tree, header);
+        engine.lint_with_semantic("/project/Test.kt", tree, Some(&semantic))
+    });
+    issues.sort_by_key(|i| (i.finding.start, i.finding.end));
+    Some(issues)
+}
+
+pub fn lint_typed(provider: RuleProvider, rule_config: &str, code: &str) -> Option<Vec<Issue>> {
+    lint_typed_files(provider, rule_config, code, &[])
+}
+
+/// A ported detekt type-resolution test asserting the number of findings (skipped without the
+/// stdlib): `typed_case!(name, "rule: config", r#"code"#, n);`.
+#[macro_export]
+macro_rules! typed_case {
+    ($name:ident, $cfg:expr, $code:expr, $n:expr) => {
+        #[test]
+        fn $name() {
+            let code = $crate::rules::detekt::test_util::trim_indent($code);
+            let Some(issues) = $crate::rules::detekt::test_util::lint_typed(super::provider(), $cfg, &code) else { return };
+            assert_eq!(issues.len(), $n, "{:#?}", $crate::rules::detekt::test_util::messages(&issues));
+        }
+    };
+}
+
+#[cfg(test)]
+mod semantic_smoke {
+    use crate::rule::{FileContext, Rule, RuleMeta, RuleProvider};
+    use ktrs_syntax::kind::SyntaxKind::*;
+
+    /// Reports every resolved call with its callee, receivers and type.
+    struct Dump(RuleMeta);
+    impl Rule for Dump {
+        fn meta(&self) -> &RuleMeta {
+            &self.0
+        }
+        fn check(&self, ctx: &mut FileContext<'_>) {
+            let sem = ctx.semantic().expect("typed");
+            let mut out = Vec::new();
+            for &n in ctx.nodes(CALL_EXPRESSION) {
+                let Some(c) = sem.call(n) else {
+                    out.push((n, format!("unresolved {}", ctx.tree.node_text(n))));
+                    continue;
+                };
+                let info = c.symbol().info();
+                out.push((
+                    n,
+                    format!(
+                        "{} {:?} d={:?} e={:?} args={} ty={:?}",
+                        info.fq_name,
+                        info.origin,
+                        c.dispatch_receiver(),
+                        c.extension_receiver(),
+                        c.arguments().len(),
+                        sem.expression_type(n)
+                    ),
+                ));
+            }
+            for (n, m) in out {
+                ctx.report(n, m);
+            }
+        }
+    }
+
+    fn provider() -> RuleProvider {
+        RuleProvider {
+            meta: RuleMeta { id: "Dump", rule_set: "test", description: "", active_by_default: true, requires_types: true, autocorrect: false },
+            create: |m, _| Box::new(Dump(m.clone())),
+        }
+    }
+
+    #[test]
+    fn calls_and_types() {
+        let code = "import java.time.LocalDate\nfun f(s: String?, l: List<Int>) {\n    LocalDate.now()\n    s?.substring(1)\n    l.map { it + 1 }\n    listOf(1, 2, 3)\n}\n";
+        let Some(issues) = super::lint_typed(provider(), "", code) else { return };
+        let msgs = super::messages(&issues);
+        assert_eq!(
+            msgs,
+            vec![
+                "java.time.LocalDate.now JavaLibrary d=None e=None args=0 ty=Some(ft<java.time.LocalDate, java.time.LocalDate?>)",
+                "kotlin.text.substring Library d=None e=Some(kotlin.String) args=1 ty=Some(kotlin.String?)",
+                "kotlin.collections.map Library d=None e=Some(kotlin.collections.List<kotlin.Int>) args=1 ty=Some(kotlin.collections.List<kotlin.Int>)",
+                "kotlin.collections.listOf Library d=None e=None args=3 ty=Some(kotlin.collections.List<kotlin.Int>)",
+            ]
+        );
+    }
+}

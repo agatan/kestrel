@@ -23,6 +23,8 @@ pub mod member_scopes;
 #[path = "phases/status.rs"]
 pub mod status_phase;
 pub mod scopes;
+/// The lint rules' semantic model over resolved files.
+pub mod semantic;
 pub mod session;
 pub mod source_provider;
 pub mod tower_data;

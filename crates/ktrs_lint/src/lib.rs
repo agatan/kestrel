@@ -13,5 +13,7 @@ pub mod rules;
 pub mod suppress;
 
 pub use config::Config;
+/// The rule-facing semantic model (re-export of `ktrs_semantic`).
+pub use ktrs_semantic as semantic;
 pub use engine::{Engine, Issue, Severity};
 pub use rule::{Edit, FileContext, Finding, Rule, RuleMeta, RuleProvider};

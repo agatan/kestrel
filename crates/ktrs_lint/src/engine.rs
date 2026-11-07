@@ -78,6 +78,8 @@ struct ConfiguredRule {
 
 pub struct Engine {
     rules: Vec<ConfiguredRule>,
+    /// detekt `--analysis-mode full`: rules requiring types are instantiated.
+    type_resolution: bool,
     base_path: String,
     pub autocorrect: bool,
 }
@@ -85,9 +87,27 @@ pub struct Engine {
 impl Engine {
     /// Instantiate all active rules of `providers` according to `config` (detekt semantics:
     /// a rule runs if its rule set is active and the rule's `active` is true).
+    ///
+    /// Rules with `requires_types` are not run (detekt's `--analysis-mode light`, used by the plain
+    /// `detekt` Gradle task); see [`Engine::with_type_resolution`].
     pub fn new(providers: &[RuleProvider], config: &Config, base_path: &Path) -> Result<Engine, GlobError> {
+        Engine::build(providers, config, base_path, false)
+    }
+
+    /// Like [`Engine::new`] in detekt's `--analysis-mode full` (Gradle tasks with a classpath, e.g.
+    /// `detektMain`): rules with `requires_types` run too. Files are then linted with
+    /// [`Engine::lint_with_semantic`].
+    pub fn with_type_resolution(providers: &[RuleProvider], config: &Config, base_path: &Path) -> Result<Engine, GlobError> {
+        Engine::build(providers, config, base_path, true)
+    }
+
+    fn build(providers: &[RuleProvider], config: &Config, base_path: &Path, type_resolution: bool) -> Result<Engine, GlobError> {
         let mut rules = Vec::new();
         for p in providers {
+            // `RuleDescriptor.getRules`: `active && executable`.
+            if p.meta.requires_types && !type_resolution {
+                continue;
+            }
             let set_cfg = config.sub(p.meta.rule_set);
             if !set_cfg.bool_or("active", true) {
                 continue;
@@ -106,11 +126,20 @@ impl Engine {
                 autocorrect: cfg.bool_or("autoCorrect", false) && set_cfg.bool_or("autoCorrect", true),
             });
         }
-        Ok(Engine { rules, base_path: base_path.to_string_lossy().into_owned(), autocorrect: false })
+        Ok(Engine { rules, type_resolution, base_path: base_path.to_string_lossy().into_owned(), autocorrect: false })
     }
 
     pub fn rule_count(&self) -> usize {
         self.rules.len()
+    }
+
+    /// Number of active rules that need type resolution.
+    pub fn type_aware_rule_count(&self) -> usize {
+        self.rules.iter().filter(|r| r.rule.meta().requires_types).count()
+    }
+
+    pub fn type_resolution(&self) -> bool {
+        self.type_resolution
     }
 
     fn relative(&self, path: &str) -> String {
@@ -118,8 +147,14 @@ impl Engine {
         format!("./{rel}")
     }
 
-    /// Lint one parsed file.
+    /// Lint one parsed file without semantic model (rules requiring types are skipped).
     pub fn lint(&self, path: &str, tree: &ktrs_syntax::SyntaxTree) -> Vec<Issue> {
+        self.lint_with_semantic(path, tree, None)
+    }
+
+    /// Lint one parsed file with its semantic model (`tree` must be the tree the model was built
+    /// on). Without a model, rules requiring types are skipped for this file.
+    pub fn lint_with_semantic(&self, path: &str, tree: &ktrs_syntax::SyntaxTree, semantic: Option<&dyn ktrs_semantic::SemanticBackend>) -> Vec<Issue> {
         let rel = self.relative(path);
         let lines = LineIndex::new(tree.text());
         let kinds = KindIndex::build(tree);
@@ -133,6 +168,7 @@ impl Engine {
             findings: Vec::new(),
             current: None,
             autocorrect: self.autocorrect,
+            semantic,
         };
         let mut issues = Vec::new();
         for r in &self.rules {
@@ -140,6 +176,9 @@ impl Engine {
                 continue;
             }
             let meta = r.rule.meta();
+            if meta.requires_types && semantic.is_none() {
+                continue;
+            }
             if suppressions.is_suppressed(tree, ktrs_syntax::NodeId::ROOT, meta.id, meta.rule_set, &r.aliases) {
                 continue;
             }

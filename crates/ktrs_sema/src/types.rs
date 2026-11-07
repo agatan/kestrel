@@ -271,6 +271,11 @@ impl TypeId {
     pub const fn raw(self) -> u32 {
         self.0
     }
+    /// The type whose [`TypeId::raw`] is `raw` (handles given out to lint rules).
+    #[inline]
+    pub const fn from_raw(raw: u32) -> TypeId {
+        TypeId(raw)
+    }
 
     pub fn class(class: ClassId, args: impl Into<Args>, nullable: bool) -> TypeId {
         Self::of(TypeKind::Class { class, args: args.into(), nullable })

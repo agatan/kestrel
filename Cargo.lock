@@ -293,6 +293,9 @@ name = "ktrs_lint"
 version = "0.1.0"
 dependencies = [
  "fancy-regex",
+ "ktrs_resolve",
+ "ktrs_sema",
+ "ktrs_semantic",
  "ktrs_syntax",
  "rayon",
  "regex",
@@ -316,9 +319,11 @@ dependencies = [
  "indexmap",
  "ktrs_conformance",
  "ktrs_hir_builder",
+ "ktrs_java",
  "ktrs_jvm",
  "ktrs_project",
  "ktrs_sema",
+ "ktrs_semantic",
  "ktrs_syntax",
  "parking_lot",
  "rayon",
@@ -335,6 +340,13 @@ dependencies = [
  "parking_lot",
  "rustc-hash",
  "smallvec",
+]
+
+[[package]]
+name = "ktrs_semantic"
+version = "0.1.0"
+dependencies = [
+ "ktrs_syntax",
 ]
 
 [[package]]

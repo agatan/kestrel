@@ -9,6 +9,7 @@ ktrs_sema = { path = "../ktrs_sema" }
 ktrs_jvm = { path = "../ktrs_jvm" }
 ktrs_java = { path = "../ktrs_java" }
 ktrs_project = { path = "../ktrs_project" }
+ktrs_semantic = { path = "../ktrs_semantic" }
 smallvec = { version = "1", features = ["union", "const_generics"] }
 rustc-hash = "2"
 indexmap = "2"
