@@ -45,6 +45,7 @@ pub mod sam_constructor;
 pub mod stages;
 pub mod symbol_utils;
 pub mod tower;
+pub mod typealias_constructors;
 pub mod visibility;
 
 #[cfg(test)]

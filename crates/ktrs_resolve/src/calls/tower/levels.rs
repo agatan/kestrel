@@ -359,7 +359,17 @@ fn process_constructors_by_name(ctx: &TowerContext<'_>, scope: &TowerScope, info
         return;
     }
     let ss = ctx.host.session().scope_session;
-    ss.declared_member_scope(class).process_declared_constructors(f);
+    if matched.data().like == ClassLikeKind::TypeAlias {
+        let mut constructors = Vec::new();
+        ss.declared_member_scope(class).process_declared_constructors(&mut |c| constructors.push(c));
+        for c in constructors {
+            if let Some(copy) = super::super::typealias_constructors::type_alias_constructor(&*ctx.host, matched, c) {
+                f(copy);
+            }
+        }
+    } else {
+        ss.declared_member_scope(class).process_declared_constructors(f);
+    }
     // `processSyntheticConstructors`
     if let Some(sam) = super::super::sam_constructor::sam_constructor(&*ctx.host, matched) {
         f(sam);

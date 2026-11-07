@@ -478,6 +478,8 @@ val extFn: Int.(String) -> Boolean = { true }
 @Html class Table { fun tr(block: Tr.() -> Unit) {} }
 @Html class Tr { fun td() {} }
 fun table(block: Table.() -> Unit) {}
+typealias IntBox = Box<Int>
+typealias Pair2<X> = Pair<X, String>
 object Registry { fun lookup(key: String): Int = 0 }
 fun takesRunnable(r: java.lang.Runnable): Int = 0
 fun named(a: Int, b: String = "", vararg rest: Long): Int = a
@@ -782,4 +784,10 @@ fn dsl_scope_violation() {
 #[test]
 fn imported_object_member() {
     check(call("lookup", vec![E::Str]), "kotlin.Int", "test.Registry.lookup(kotlin.String)");
+}
+
+#[test]
+fn type_alias_constructors() {
+    check(call("IntBox", vec![E::Int(1)]), "test.Box<kotlin.Int>", "test.Box.<init>(kotlin.Int)");
+    check(call("Pair2", vec![E::Int(1), E::Str]), "kotlin.Pair<kotlin.Int, kotlin.String>", "kotlin.Pair.Pair(X, kotlin.String)");
 }
