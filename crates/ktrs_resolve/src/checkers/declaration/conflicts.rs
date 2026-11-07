@@ -188,7 +188,17 @@ fn is_equally_or_more_specific(ctx: &CheckerContext<'_>, specific: &FlatSig, gen
 /// `getConflictState` (low-priority annotations and hidden deprecations of source declarations
 /// are not known before annotation resolution and are not considered).
 fn is_conflict(ctx: &CheckerContext<'_>, a: Conflicting, b: Conflicting) -> bool {
+    let low = |x: Conflicting| has_annotation(x, "kotlin/internal/LowPriorityInOverloadResolution");
+    if low(a) != low(b) {
+        return false;
+    }
     let (Conflicting::Callable(a), Conflicting::Callable(b)) = (a, b) else { return true };
+    let is_final = |c: CallableSymbol| {
+        c.data().status.get().is_some_and(|s| s.modality == ktrs_sema::hir::Modality::Final)
+    };
+    if is_final(a) && is_final(b) && (is_deprecation_hidden(a) || is_deprecation_hidden(b)) {
+        return false;
+    }
     let is_static = |c: CallableSymbol| c.data().status.get().is_some_and(|s| s.has(status_flags::STATIC));
     if a.kind() != CallableKind::EnumEntry && b.kind() != CallableKind::EnumEntry && is_static(a) != is_static(b) {
         return false;
@@ -473,4 +483,26 @@ pub fn local_redeclarations_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, 
             }
         }
     }
+}
+
+fn annotations_of(x: Conflicting) -> &'static [ktrs_sema::symbols::AnnotationValue] {
+    let a = match x {
+        Conflicting::Callable(c) => c.data().annotations.get(),
+        Conflicting::Class(k) => k.data().annotations.get(),
+    };
+    a.map(|a| &a[..]).unwrap_or(&[])
+}
+
+fn has_annotation(x: Conflicting, id: &str) -> bool {
+    let id = ClassId::from_string(id);
+    annotations_of(x).iter().any(|a| a.class_id == id)
+}
+
+/// `isDeprecationLevelHidden`: `@Deprecated(level = DeprecationLevel.HIDDEN)`.
+fn is_deprecation_hidden(c: CallableSymbol) -> bool {
+    let ids = ktrs_sema::standard::standard_class_ids();
+    annotations_of(Conflicting::Callable(c)).iter().any(|a| {
+        a.class_id == ids.annotations.deprecated
+            && a.arguments.iter().any(|(n, v)| n.as_str() == "level" && matches!(v, ktrs_sema::symbols::ConstValue::Enum(_, e) if e.as_str() == "HIDDEN"))
+    })
 }
