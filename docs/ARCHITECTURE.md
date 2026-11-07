@@ -1,0 +1,74 @@
+# ktrs architecture
+
+ktrs is a Rust reimplementation of the Kotlin K2 compiler frontend (parse → resolve →
+diagnose) plus a lint engine, built to type-check and lint large Gradle projects in CI at a
+fraction of kotlinc's cost. Code generation stays with the real kotlinc.
+
+Priorities: **performance, compatibility, extensibility**. Compatibility means: same syntax
+tree as Kotlin PSI, same resolution/inference results as FIR, same diagnostics as kotlinc
+(errors and the warnings a project promotes to errors via `-Xwarning-level=X:error` /
+`-Werror`), and detekt/ktlint-compatible lint results.
+
+## Strategy
+
+Like typescript-go, ktrs is a *port*, not a re-design: algorithms are translated from the
+Kotlin compiler sources (Apache-2.0) function by function, keeping upstream names so that
+upstream changes can be followed. Data representation is Rust-native (arenas, interning,
+flat trees) for speed. Compatibility is measured continuously against upstream test data:
+
+| Layer | Upstream source | Conformance suite |
+|---|---|---|
+| Lexer/parser | compiler/psi/parser | compiler/psi/psi-impl/testData/psi (PSI dumps) |
+| Raw HIR | compiler/fir/raw-fir | compiler/fir/raw-fir testData (FIR dumps) |
+| Resolution/inference | compiler/fir/resolve, compiler/resolution.common | compiler/testData/diagnostics (`<!DIAG!>` markup) |
+| Checkers | compiler/fir/checkers | compiler/testData/diagnostics, tests-spec |
+| Binary deps | core/metadata(.jvm), compiler/fir/fir-deserialization, compiler/fir/fir-jvm, java | real jars from Maven |
+
+The Kotlin checkout is expected at `~/repos/src/github.com/JetBrains/kotlin` (override with
+`KOTLIN_REPO`). Test data is never vendored into this repository.
+
+## Crates
+
+- `ktrs_syntax` — lexer (port of Kotlin.flex), PsiBuilder emulation and parser (port of
+  KotlinParsing/KotlinExpressionParsing). Output: lossless flat CST (`SyntaxTree`) whose node
+  kinds and shapes are identical to Kotlin PSI.
+- `ktrs_jvm` — classpath (mmap'd jars, directories), class file parser, Java generic
+  signatures, `@kotlin.Metadata` / `.kotlin_module` / `.kotlin_builtins` decoding.
+- `ktrs_sema` — semantic model: interned `Name`/`FqName`/`ClassId`, hash-consed types
+  (`TypeId`, mirroring `ConeKotlinType`), global symbol arenas, HIR (raw FIR equivalent).
+- `ktrs_hir_builder` — CST → HIR (port of PsiRawFirBuilder), with all raw FIR desugarings.
+- (planned) `ktrs_resolve` — phases, scopes, tower resolver, inference, data flow, body
+  resolution. `ktrs_check` — FIR checkers → diagnostics. `ktrs_lint` — lint engine and rules
+  (detekt/ktlint compatible, type-aware custom rules). `ktrs_project` — Gradle model.
+  `ktrs` — CLI.
+
+## Global data model
+
+- Everything interned or allocated in global arenas lives for the whole process (batch tool);
+  handles are `u32` ids and data is reachable as `&'static`. This removes lifetime plumbing
+  from ported algorithms (FIR shares immutable objects the same way).
+- Types are hash-consed (`TypeId` equality is structural equality incl. attributes, except
+  error/captured types which carry a unique id, as FIR uses identity for them).
+- Classifiers inside types are `ClassId`s (FIR lookup tags), so constructing types never
+  loads symbols.
+- Raw HIR is immutable and shared. Each non-local executable body is a separate arena;
+  resolution produces resolved copies/side tables per body. This allows any thread to
+  resolve any body (e.g. to compute an implicit return type) without locking the file.
+
+## Pipeline (mirrors FirResolvePhase)
+
+1. Load project model (Gradle init script `gradle/ktrs-model.init.gradle`; cached by hash of
+   build files). One *module session* per Kotlin compilation (main, test, testFixtures...)
+   with its sources, classpath, friend paths, language settings, plugins. Classpath entries
+   that are other compilations' output directories are replaced by those compilations' source
+   sessions (we analyze the whole project from source).
+2. Parse + raw HIR build: parallel per file.
+3. Symbol index: package → top-level classifiers/callables per session.
+4. SUPERTYPES / TYPES / STATUS: header resolution, parallel per file; classifier lookups only.
+5. IMPLICIT_TYPES_BODY_RESOLVE: implicit return/property types computed on demand with
+   recursion detection.
+6. BODY_RESOLVE: parallel per file; tower resolution, inference, DFA/smart casts.
+7. Checkers + lint rules: parallel per file over resolved bodies.
+
+Parallelism uses rayon at file granularity. Results are deterministic: diagnostics are sorted
+by (file, offset, id) before output.
