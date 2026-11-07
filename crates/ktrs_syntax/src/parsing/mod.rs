@@ -27,10 +27,11 @@ pub enum Entry {
 
 /// Parses `text` into a syntax tree.
 ///
-/// The parser is recursive-descent like the original; each nesting level of the input
-/// (lambdas, parentheses, blocks, ...) costs a few kilobytes of stack. Inputs nested ~2000 levels
-/// deep need a stack of roughly 64 MiB, so callers parsing untrusted or generated code should run
-/// this on a thread with a large stack (`std::thread::Builder::stack_size`).
+/// The parser is recursive descent like the original, so stack usage grows with the nesting depth
+/// of the input (roughly 2 KiB per lambda/block level in release builds, more in debug builds).
+/// ~2000 nested levels fit in 4 MiB in release builds; callers parsing untrusted or generated code
+/// should run this on a thread with a generous stack (`std::thread::Builder::stack_size`, e.g.
+/// 64 MiB) rather than on a default 2 MiB thread.
 pub fn parse(text: &str, entry: Entry) -> SyntaxTree {
     let tokens = tokenize(text);
     let mut p = Parser { b: Builder::new(text, tokens), by_clause: None };
