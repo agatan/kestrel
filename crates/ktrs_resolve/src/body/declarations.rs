@@ -480,7 +480,7 @@ impl BodyResolver {
 
     /// `forFunctionBody` + `withParameters`: a local scope with the context and value
     /// parameters, the extension receiver and context parameters as implicit values.
-    fn for_function_body<R>(&mut self, r: DeclRef, sym: CallableSymbol, context_params: &[DeclId], value_params: &[DeclId], f: impl FnOnce(&mut Self) -> R) -> R {
+    pub(crate) fn for_function_body<R>(&mut self, r: DeclRef, sym: CallableSymbol, context_params: &[DeclId], value_params: &[DeclId], f: impl FnOnce(&mut Self) -> R) -> R {
         let label = self.decl(r).name;
         let params = self.parameters_of(r, value_params);
         let contexts = self.parameters_of(r, context_params);

@@ -43,7 +43,7 @@
 
 mod annotations;
 mod builtins;
-mod cache;
+pub(crate) mod cache;
 mod class;
 mod consts;
 mod contracts;

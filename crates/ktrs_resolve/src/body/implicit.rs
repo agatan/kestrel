@@ -279,13 +279,7 @@ pub fn wrapped_integer_operator(symbol: CallableSymbol) -> Option<bool> {
 
 /// `FirContractDescriptionOwner.contractDescription != null` for a resolved callee.
 pub fn has_contract(t: &BodyResolver, symbol: CallableSymbol) -> bool {
-    match symbol.data().origin {
-        Origin::Source { file, decl, .. } => match &t.r.hir_file(file).decl(decl).kind {
-            DeclKind::Function(f) => f.contract.is_some(),
-            _ => false,
-        },
-        _ => false,
-    }
+    crate::contracts::has_contract_description(t.phase, symbol)
 }
 
 /// `computeRepresentativeTypeForBareType(type, originalType)` (bareTypes.kt): the type

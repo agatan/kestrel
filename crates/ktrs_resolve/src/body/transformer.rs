@@ -152,6 +152,15 @@ impl BodyResolver {
         if let Some(done) = self.phase.resolved(self.file.id, code.body) {
             return done.clone();
         }
+        let (root, resolved) = self.with_private_body(code, f);
+        let resolved = ResolvedBody { root, ..resolved };
+        self.phase.publish(self.file.id, resolved).clone()
+    }
+
+    /// Runs `f` on a private clone of the body arena of `code` (current while `f` runs) and
+    /// returns its result with the resolved arena, without publishing it (`root` of the
+    /// returned body is `code.root`; `with_body` sets it).
+    pub fn with_private_body<R>(&mut self, code: Code, f: impl FnOnce(&mut Self, ExprId) -> R) -> (R, ResolvedBody) {
         let raw = self.file.body(code.body).clone();
         let n_decls = raw.decls.len();
         let saved = ArenaState {
@@ -165,12 +174,12 @@ impl BodyResolver {
             qualifiers_not_used_as_expression: std::mem::take(&mut self.qualifiers_not_used_as_expression),
         };
         self.saved_arenas.push(saved);
-        let root = f(self, code.root);
+        let r = f(self, code.root);
         let saved = self.saved_arenas.pop().expect("arena stack");
         let resolved = ResolvedBody {
             body: code.body,
             arena: std::mem::replace(&mut self.arena, saved.arena),
-            root,
+            root: code.root,
             decl_symbols: std::mem::replace(&mut self.local_symbols, saved.local_symbols),
             cone_diagnostics: std::mem::replace(&mut self.cone_diagnostics, saved.cone_diagnostics),
             diagnostics: std::mem::replace(&mut self.diagnostics, saved.diagnostics),
@@ -179,7 +188,7 @@ impl BodyResolver {
         self.unit_coerced_blocks = saved.unit_coerced_blocks;
         self.qualifiers_not_used_as_expression = saved.qualifiers_not_used_as_expression;
         self.body_id = saved.body;
-        self.phase.publish(self.file.id, resolved).clone()
+        (r, resolved)
     }
 
     /// The arena of `body` when it is being resolved further out on the stack.
