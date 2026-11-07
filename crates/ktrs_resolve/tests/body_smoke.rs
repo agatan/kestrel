@@ -92,3 +92,11 @@ fn debug_local() {
         }
     }
 }
+
+#[test]
+fn smart_casts() {
+    let p = resolve(
+        "fun f(x: String?, y: Any): Int { if (x != null) { x.length }; if (y is String) return y.length; val z = x ?: return 0; return z.length }\n",
+    );
+    assert!(p.diagnostics.is_empty(), "{:?}", p.diagnostics.iter().map(|(d, r)| (d.factory, &d.args, r)).collect::<Vec<_>>());
+}
