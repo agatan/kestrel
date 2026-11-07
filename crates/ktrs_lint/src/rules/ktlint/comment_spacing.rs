@@ -1,6 +1,14 @@
-//! Placeholder for the port of ktlint `CommentSpacingRule` (wrapped by detekt as `CommentSpacing`); not yet ported.
+//! Port of ktlint-ruleset-standard/src/main/kotlin/com/pinterest/ktlint/ruleset/standard/rules/CommentSpacingRule.kt
+//! from ktlint (Copyright 2019-2026 Pinterest, Inc., Copyright 2016-2019 Stanley Shyiko; MIT License).
+//! Modified: translated to Rust.
+//!
+//! Wrapper metadata from detekt-rules-ktlint-wrapper CommentSpacing.kt (detekt contributors;
+//! Apache License 2.0).
 
-use super::common::RULE_SET;
+use ktrs_syntax::kind::SyntaxKind::*;
+use ktrs_syntax::nav_ktlint::utf16_len;
+
+use super::common::{emit_with_fix, replace, upsert_whitespace_before, RULE_SET};
 use crate::config::Config;
 use crate::rule::{FileContext, Rule, RuleMeta, RuleProvider};
 
@@ -27,5 +35,28 @@ impl Rule for CommentSpacing {
         &self.meta
     }
 
-    fn check(&self, _ctx: &mut FileContext<'_>) {}
+    fn check(&self, ctx: &mut FileContext<'_>) {
+        let tree = ctx.tree;
+        for &node in ctx.nodes(EOL_COMMENT) {
+            // `!prevLeaf.isWhiteSpace20 && prevLeaf is LeafPsiElement` (false for a missing previous leaf).
+            if tree.kt_prev_leaf(node).is_some_and(|p| !tree.is_white_space(p)) {
+                emit_with_fix(ctx, node, tree.start(node), "Missing space before //", || {
+                    vec![upsert_whitespace_before(tree, node, " ")]
+                });
+            }
+            let text = tree.node_text(node);
+            if utf16_len(text) != 2
+                && !text.starts_with("// ")
+                && !text.starts_with("//noinspection")
+                && !text.starts_with("//region")
+                && !text.starts_with("//endregion")
+                && !text.starts_with("//language=")
+            {
+                emit_with_fix(ctx, node, tree.start(node), "Missing space after //", || {
+                    let rest = text.strip_prefix("//").unwrap_or(text);
+                    vec![replace(tree, node, format!("// {rest}"))]
+                });
+            }
+        }
+    }
 }
