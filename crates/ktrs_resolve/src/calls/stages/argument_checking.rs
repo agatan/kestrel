@@ -853,9 +853,10 @@ pub fn extract_lambda_info_from_function_type(
         expected_parameters.clone()
     } else {
         if allow_coercion_to_extension_receiver && lambda.is_lambda && is_extension_function_type && value_parameters_types_including_receiver.len() == argument_value_parameters.len() {
-            if host.session().supports(LanguageFeature::LexicographicVariableReadinessCalculation) {
-                coerce_first_parameter_to_extension_receiver = true;
-            } else if argument_value_parameters.first().copied().flatten() == value_parameters_types_including_receiver.first().copied() {
+            // (pre-2.4: only when the first declared parameter type is the extension receiver type)
+            if host.session().supports(LanguageFeature::LexicographicVariableReadinessCalculation)
+                || argument_value_parameters.first().copied().flatten() == value_parameters_types_including_receiver.first().copied()
+            {
                 coerce_first_parameter_to_extension_receiver = true;
             }
         }

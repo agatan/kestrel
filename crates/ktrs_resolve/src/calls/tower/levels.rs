@@ -7,7 +7,6 @@
 //! field candidates of `field`, companion extensions, `FirActualizingScope`, type alias
 //! constructors (the expanded class's constructors are used) and SAM constructors.
 
-use crate::member_scopes::FirScope as _;
 use ktrs_sema::hir::ClassKind;
 use ktrs_sema::name::Name;
 use ktrs_sema::standard::standard_class_ids;

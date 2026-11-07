@@ -131,7 +131,11 @@ fn collect_candidates(host: &mut dyn ResolutionHost, init: &CallInfoInit, force_
     let collector: CollectorRef = Rc::new(RefCell::new(CandidateCollector::new()));
     tower::run_resolver(host, &info, collector.clone(), None);
     let c = collector.borrow();
-    let (candidates, applicability) = reduce_candidates(host, &c);
+    let (mut candidates, applicability) = reduce_candidates(host, &c);
+    let all: Vec<CandidateRef> = c.best_candidates().to_vec();
+    if !host.session().supports(ktrs_sema::typesystem::LanguageFeature::EagerLambdaAnalysis) {
+        candidates = super::overloads::by_lambda_return_type::reduce_candidates(host, &all, candidates);
+    }
     ResolutionResult { info, applicability, candidates, forwarded_diagnostics: c.forwarded_diagnostics.clone() }
 }
 

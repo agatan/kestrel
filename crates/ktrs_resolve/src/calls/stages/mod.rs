@@ -365,16 +365,12 @@ fn check_call_modifiers(candidate: &Candidate, sink: &CheckerSink<'_>) -> StageR
         CallableKind::Function => {
             if origin == CallOrigin::Infix && !su::is_infix(s) {
                 sink.report_diagnostic(ResolutionDiagnostic::InfixCallOfNonInfixFunction { function: s });
-            } else if origin == CallOrigin::Operator && !eligible_operator() {
-                sink.report_diagnostic(ResolutionDiagnostic::OperatorCallOfNonOperatorFunction { function: s });
-            } else if candidate.call_info.is_implicit_invoke() && !eligible_operator() {
+            } else if (origin == CallOrigin::Operator || candidate.call_info.is_implicit_invoke()) && !eligible_operator() {
                 sink.report_diagnostic(ResolutionDiagnostic::OperatorCallOfNonOperatorFunction { function: s });
             }
         }
-        CallableKind::Constructor => {
-            if origin == CallOrigin::Operator {
-                sink.report_diagnostic(ResolutionDiagnostic::OperatorCallOfConstructor { constructor: s });
-            }
+        CallableKind::Constructor if origin == CallOrigin::Operator => {
+            sink.report_diagnostic(ResolutionDiagnostic::OperatorCallOfConstructor { constructor: s });
         }
         _ => {}
     }

@@ -33,6 +33,8 @@ use super::candidate::{Candidate, CandidateRef, CandidateSymbol, OriginScope, Pa
 use super::symbol_utils as su;
 use super::ResolutionHost;
 
+pub mod by_lambda_return_type;
+
 /// `ConeCompositeConflictResolver(Equivalent, JvmPlatform, IntegerOperator, Overload)`
 /// `.chooseMaximallySpecificCandidates(candidates)`.
 pub fn choose_maximally_specific_candidates(host: &dyn ResolutionHost, candidates: Vec<CandidateRef>) -> Vec<CandidateRef> {
@@ -465,7 +467,8 @@ fn is_signature_equally_or_more_specific(host: &dyn ResolutionHost, cs: &mut New
             cs.add_subtype_constraint(*v, substitutor.substitute_or_self(ctx, *bound), ConstraintPosition::SimpleConstraintSystem);
         }
     }
-    let mut check = |select: &dyn Fn(&(Option<TypeId>, Option<TypeId>)) -> Option<TypeId>| -> bool {
+    type Select<'s> = &'s dyn Fn(&(Option<TypeId>, Option<TypeId>)) -> Option<TypeId>;
+    let mut check = |select: Select<'_>| -> bool {
         for (s, g) in specific.value_parameter_types.iter().zip(&general.value_parameter_types) {
             let (Some(st), Some(gt)) = (select(s), select(g)) else { continue };
             if is_less_specific(host, cs, general.type_parameters, &*substitutor, st, gt) {

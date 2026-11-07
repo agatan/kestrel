@@ -539,7 +539,7 @@ impl PostponedAtom {
 }
 
 /// `runCompletionForCall(candidate, completionMode, call, initialType, analyzer)`.
-fn run_completion_for_call(host: &mut dyn ResolutionHost, candidate: &CandidateRef, mode: ConstraintSystemCompletionMode, initial_type: TypeId) {
+pub(crate) fn run_completion_for_call(host: &mut dyn ResolutionHost, candidate: &CandidateRef, mode: ConstraintSystemCompletionMode, initial_type: TypeId) {
     let mut system = candidate.take_system();
     {
         let mut completion_host = CallCompletionHost { host, candidate: candidate.clone() };
@@ -605,10 +605,14 @@ fn transform_to_resolved_lambda(host: &dyn ResolutionHost, candidate: &Candidate
     resolved
 }
 
-/// `PostponedArgumentsAnalyzer.analyzeLambda`.
-fn analyze_lambda(host: &mut dyn ResolutionHost, candidate: &CandidateRef, atom: &Rc<PostponedAtom>) {
+/// `PostponedArgumentsAnalyzer.analyzeLambda`: returns the return atoms, their expressions
+/// and the last statement.
+pub(crate) fn analyze_lambda(host: &mut dyn ResolutionHost, candidate: &CandidateRef, atom: &Rc<PostponedAtom>) -> (Vec<AtomRef>, Vec<ExprRef>, Option<ExprRef>) {
     if atom.analyzed.get() {
-        return;
+        let l = atom.as_lambda().expect("resolved lambda");
+        let atoms = l.return_statements.borrow().clone();
+        let exprs = atoms.iter().filter_map(|a| a.expr.expr()).collect();
+        return (atoms, exprs, None);
     }
     let l = atom.as_lambda().expect("resolved lambda");
     let ctx = host.session().ctx;
@@ -656,10 +660,28 @@ fn analyze_lambda(host: &mut dyn ResolutionHost, candidate: &CandidateRef, atom:
     let result = host.analyze_lambda(request);
     let return_atoms: Vec<AtomRef> = result.return_expressions.iter().map(|e| super::atoms::create_raw_atom_for_expr(&*host, *e)).collect();
     apply_results_of_analyzed_lambda_to_candidate_system(host, candidate, atom, &return_atoms, &result.return_expressions, result.last_expression);
+    (return_atoms, result.return_expressions, result.last_expression)
+}
+
+/// `FirCallCompleter.prepareLambdaAtomForFactoryPattern(atom, candidate)`.
+pub(crate) fn prepare_lambda_atom_for_factory_pattern(host: &dyn ResolutionHost, atom: &Rc<PostponedAtom>, candidate: &CandidateRef) {
+    let l = atom.as_lambda().expect("resolved lambda");
+    let ctx = host.session().ctx;
+    let return_variable = new_type_variable_for_lambda_return_type(TYPE_VARIABLE_NAME_FOR_LAMBDA_RETURN_TYPE);
+    candidate.system().register_variable(return_variable);
+    let functional_type = candidate.system_ref().build_current_substitutor().substitute_or_self(ctx, l.expected_type().expect("expected type"));
+    let return_type = TypeId::of(TypeKind::TypeVariable { var: return_variable, nullable: false });
+    let mut args: Vec<ktrs_sema::types::Projection> = functional_type.type_arguments().to_vec();
+    let last = args.len() - 1;
+    args[last] = ktrs_sema::types::Projection::Invariant(return_type);
+    let expected_type = tu::with_arguments(functional_type.lower_bound_if_flexible(), &args);
+    candidate.system().add_subtype_constraint(expected_type, functional_type, ConstraintPosition::RegularArgument { argument: element_of(l.anonymous_function.expr) });
+    l.replace_expected_type(expected_type, return_type);
+    l.replace_type_variable_for_lambda_return_type(return_variable);
 }
 
 /// `applyResultsOfAnalyzedLambdaToCandidateSystem`.
-fn apply_results_of_analyzed_lambda_to_candidate_system(
+pub(crate) fn apply_results_of_analyzed_lambda_to_candidate_system(
     host: &mut dyn ResolutionHost,
     candidate: &CandidateRef,
     atom: &Rc<PostponedAtom>,

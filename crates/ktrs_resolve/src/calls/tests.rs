@@ -423,7 +423,6 @@ package test
 
 fun foo(x: Int): String = ""
 fun foo(x: Any): Int = 0
-fun bar(x: Long) = 1
 open class Base { fun member(): Int = 1 }
 class Derived : Base()
 fun Base.member(): String = ""
@@ -433,6 +432,8 @@ class Box<T>(val value: T)
 fun withReceiver(block: String.() -> Int): Int = 0
 val fn: (Int) -> String = { "" }
 val extFn: Int.(String) -> Boolean = { true }
+fun named(a: Int, b: String = "", vararg rest: Long): Int = a
+fun bar(x: Int) = 1
 "#;
 
 fn with_env(f: impl FnOnce(&Env)) {
@@ -558,4 +559,59 @@ impl E {
             other => other,
         }
     }
+}
+
+#[test]
+fn plus_on_collections() {
+    check(mcall(call("listOf", vec![E::Int(1)]), "plus", vec![call("listOf", vec![E::Int(2)])]), "kotlin.collections.List<kotlin.Int>", "kotlin.collections.kotlin.collections.Collection<T>.plus(kotlin.collections.Iterable<T>)");
+}
+
+#[test]
+fn apply_returns_receiver() {
+    check(tcall(Some(E::Str), "apply", vec![lambda(vec![], vec![E::Name("length")])]), "kotlin.String", "kotlin.T.apply(kotlin.Function1<T, kotlin.Unit>)");
+}
+
+#[test]
+fn explicit_type_arguments() {
+    check(E::Call { recv: None, name: "id", args: vec![E::Int(1)], type_args: vec!["Any"], trailing_lambda: false }, "kotlin.Any", "test.id(T)");
+}
+
+#[test]
+fn defaults_and_varargs() {
+    check(call("named", vec![E::Int(1)]), "kotlin.Int", "test.named(kotlin.Int, kotlin.String, kotlin.LongArray)");
+    check(call("named", vec![E::Int(1), E::Str, E::Int(2), E::Int(3)]), "kotlin.Int", "test.named(kotlin.Int, kotlin.String, kotlin.LongArray)");
+}
+
+#[test]
+fn for_each_on_iterable_and_lambda_parameter() {
+    check(tcall(Some(call("listOf", vec![E::Str])), "forEach", vec![lambda(vec!["s"], vec![mcall(E::Name("s"), "length", vec![]).as_prop()])]), "kotlin.Unit", "kotlin.collections.kotlin.collections.Iterable<T>.forEach(kotlin.Function1<T, kotlin.Unit>)");
+}
+
+#[test]
+fn argument_type_mismatch_is_inapplicable() {
+    with_env(|env| {
+        let mut h = TestHost::new(env);
+        h.resolve(&call("bar", vec![E::Str]), ResolutionMode::ContextIndependent);
+        assert_eq!(h.errors, vec!["InapplicableCandidate".to_string()]);
+    });
+}
+
+impl E {
+    /// `recv.name()` written as a property access `recv.name`.
+    fn as_prop(self) -> E {
+        match self {
+            E::Call { recv: Some(r), name, .. } => E::Prop(r, name),
+            other => other,
+        }
+    }
+}
+
+#[test]
+fn flat_map_overload_by_lambda_return_type() {
+    with_env(|env| {
+        let mut h = TestHost::new(env);
+        let r = h.resolve(&tcall(Some(call("listOf", vec![E::Int(1)])), "flatMap", vec![lambda(vec![], vec![call("listOf", vec![E::Str])])]), ResolutionMode::ContextIndependent);
+        assert!(h.errors.is_empty(), "{:?}", h.errors);
+        assert_eq!(h.render(r), "kotlin.collections.List<kotlin.String>");
+    });
 }
