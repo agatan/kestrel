@@ -149,7 +149,8 @@ impl SourceProvider {
                 let sym = ClassSymbol::alloc(data);
                 Self::set_owner(&tps, TypeParamOwner::Class(sym));
                 syms.decl_symbols[d.idx()] = Some(DeclSymbol::Class(sym));
-                self.classes.insert(c.class_id, sym);
+                // `visitClassifier`: the first declaration of a class id wins (redeclarations are reported by checkers).
+                self.classes.entry(c.class_id).or_insert(sym);
                 // Members.
                 let mut members = ClassMembers::default();
                 for &m in &c.declarations {
@@ -203,7 +204,8 @@ impl SourceProvider {
         let sym = ClassSymbol::alloc(data);
         Self::set_owner(&tps, TypeParamOwner::TypeAlias(sym));
         syms.decl_symbols[d.idx()] = Some(DeclSymbol::Class(sym));
-        self.classes.insert(id, sym);
+        // `visitClassifier`: the first declaration of a class id wins (redeclarations are reported by checkers).
+        self.classes.entry(id).or_insert(sym);
         sym
     }
 

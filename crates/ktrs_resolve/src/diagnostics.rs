@@ -77,6 +77,11 @@ impl Diagnostic {
             return None;
         }
         let node = NodeId(self.source.node.0);
+        // `PositioningStrategy.isValid`: diagnostics on elements ending in a syntax error are
+        // not reported.
+        if has_syntax_errors(tree, node) {
+            return None;
+        }
         let target = match self.positioning {
             Positioning::Default => node,
             Positioning::ReferencedNameByQualified | Positioning::ReferenceByQualified => find_reference(tree, node),
@@ -86,7 +91,7 @@ impl Diagnostic {
                 let element = selector_if_qualified(tree, node).unwrap_or(node);
                 tree.first_child_of_kind(element, TYPE_ARGUMENT_LIST).unwrap_or(node)
             }
-            Positioning::SelectorByQualified => selector_if_qualified(tree, node).unwrap_or(node),
+            Positioning::SelectorByQualified => selector_by_qualified(tree, node),
             Positioning::TypeArgumentListOfQualifierPart => {
                 tree.parent(node).and_then(|p| tree.first_child_of_kind(p, TYPE_ARGUMENT_LIST)).unwrap_or(node)
             }
@@ -101,6 +106,19 @@ impl Diagnostic {
 
 fn is_trivia(kind: SyntaxKind) -> bool {
     kind.is_trivia()
+}
+
+/// `hasSyntaxErrors(psiElement)`: the element or its last composite child (recursively) is an
+/// error element.
+pub fn has_syntax_errors(tree: &SyntaxTree, node: NodeId) -> bool {
+    if tree.kind(node) == ERROR_ELEMENT {
+        return true;
+    }
+    let last_composite = tree.children(node).filter(|c| !tree.kind(*c).is_token() || tree.kind(*c) == ERROR_ELEMENT).last();
+    match last_composite {
+        Some(c) => has_syntax_errors(tree, c),
+        None => false,
+    }
 }
 
 /// `markElement`: element range without leading/trailing comments and whitespace children.
@@ -125,6 +143,30 @@ fn selector_if_qualified(tree: &SyntaxTree, node: NodeId) -> Option<NodeId> {
     match tree.kind(node) {
         DOT_QUALIFIED_EXPRESSION | SAFE_ACCESS_EXPRESSION => tree.child_nodes(node).filter(|c| !is_trivia(tree.kind(*c))).last(),
         _ => None,
+    }
+}
+
+/// `SELECTOR_BY_QUALIFIED`.
+fn selector_by_qualified(tree: &SyntaxTree, node: NodeId) -> NodeId {
+    match tree.kind(node) {
+        DOT_QUALIFIED_EXPRESSION | SAFE_ACCESS_EXPRESSION => selector_if_qualified(tree, node).map(|s| selector_by_qualified(tree, s)).unwrap_or(node),
+        IMPORT_DIRECTIVE => match tree.first_child_of_kind(node, IMPORT_ALIAS).and_then(|a| tree.first_child_of_kind(a, IDENTIFIER)) {
+            Some(id) => id,
+            None => imported_reference(tree, node).map(|r| selector_by_qualified(tree, r)).unwrap_or(node),
+        },
+        TYPE_REFERENCE => {
+            // `typeElement?.getReferencedTypeExpression()`
+            let mut el = tree.child_nodes(node).find(|c| matches!(tree.kind(*c), USER_TYPE | NULLABLE_TYPE));
+            while let Some(e) = el {
+                match tree.kind(e) {
+                    USER_TYPE => return tree.first_child_of_kind(e, REFERENCE_EXPRESSION).unwrap_or(node),
+                    NULLABLE_TYPE => el = tree.child_nodes(e).find(|c| matches!(tree.kind(*c), USER_TYPE | NULLABLE_TYPE)),
+                    _ => break,
+                }
+            }
+            node
+        }
+        _ => node,
     }
 }
 

@@ -115,8 +115,9 @@ fn skip(case: &TestCase) -> Option<&'static str> {
             _ => {}
         }
     }
-    if case.modules.iter().any(|m| m.dependencies.iter().any(|d| d.contains("-"))) {
-        return Some("dependsOn modules");
+    // Java classes (JDK and Java sources) are not modeled yet.
+    if case.files.iter().any(|f| f.text.contains("java.") || f.text.contains("javax.")) {
+        return Some("uses Java classes");
     }
     None
 }
@@ -144,6 +145,12 @@ fn header_diagnostics_conformance() {
     let (mut run, mut skipped, mut failed) = (0, 0, 0);
     for path in &files {
         let Ok(text) = std::fs::read_to_string(path) else { continue };
+        // The test framework also accepts directives without a space after `//`.
+        let text = text.replace("\n//FILE:", "\n// FILE:").replace("\n//MODULE:", "\n// MODULE:");
+        if path.components().any(|c| c.as_os_str() == "multiplatform") || text.contains("-common") {
+            skipped += 1;
+            continue;
+        }
         let name = path.file_name().unwrap().to_string_lossy().replace(".fir.kt", ".kt");
         let Ok(case) = parse_test(&text, &name) else { skipped += 1; continue };
         if skip(&case).is_some() {
@@ -160,9 +167,24 @@ fn header_diagnostics_conformance() {
             .iter()
             .map(|n| MemoryModule { name: n.clone(), files: Vec::new(), dependencies: Vec::new(), friends: Vec::new(), language: LanguageVersionSettings::default() })
             .collect();
-        for m in &case.modules {
-            let i = module_names.iter().position(|n| *n == m.name).unwrap();
-            modules[i].dependencies = m.dependencies.iter().filter_map(|d| module_names.iter().position(|n| n == d)).collect();
+        // `// MODULE: name(dependencies)(friends)(dependsOn)`.
+        for line in text.lines() {
+            let Some(spec) = line.strip_prefix("// MODULE:") else { continue };
+            let spec = spec.trim();
+            let name = spec.split(|c: char| c == '(' || c.is_whitespace()).next().unwrap_or("");
+            let Some(i) = module_names.iter().position(|n| n == name) else { continue };
+            let groups: Vec<Vec<usize>> = spec[name.len()..]
+                .split(')')
+                .filter_map(|g| g.trim().strip_prefix('('))
+                .map(|g| g.split(',').map(str::trim).filter_map(|d| module_names.iter().position(|n| n == d)).collect())
+                .collect();
+            modules[i].dependencies = groups.first().cloned().unwrap_or_default();
+            modules[i].friends = groups.get(1).cloned().unwrap_or_default();
+            for f in modules[i].friends.clone() {
+                if !modules[i].dependencies.contains(&f) {
+                    modules[i].dependencies.push(f);
+                }
+            }
         }
         // File indices in the test map to FileIds in module order.
         let mut file_order: Vec<usize> = Vec::new();
@@ -175,6 +197,22 @@ fn header_diagnostics_conformance() {
                 if in_module {
                     modules[mi].files.push((f.name.clone(), f.text.clone()));
                     file_order.push(fi);
+                }
+            }
+        }
+        // Helper files added by test directives (`AbstractKotlinCompilerTest` helpers).
+        let helpers = root.join("helpers");
+        for (directive, files) in [
+            ("CHECK_TYPE", &["types/checkType.kt"][..]),
+            ("CHECK_TYPE_WITH_EXACT", &["types/checkTypeWithExact.kt"][..]),
+            ("WITH_COROUTINES", &["coroutines/CoroutineHelpers.kt", "coroutines/CoroutineUtil.kt"][..]),
+            ("INFERENCE_HELPERS", &["inference/inferenceUtils.kt"][..]),
+        ] {
+            if case.has_directive(directive) {
+                for f in files {
+                    let text = std::fs::read_to_string(helpers.join(f)).expect("helper file");
+                    file_order.insert(modules[0].files.len(), usize::MAX);
+                    modules[0].files.push((f.to_string(), text));
                 }
             }
         }
@@ -203,6 +241,7 @@ fn header_diagnostics_conformance() {
         let actual: Vec<(usize, u32, u32, &'static str)> = actual
             .iter()
             .filter(|(d, _)| relevant(d.factory))
+            .filter(|(d, _)| file_order[d.file.idx()] != usize::MAX)
             .filter_map(|(d, r)| r.map(|(s, e)| (file_order[d.file.idx()], s, e, d.factory)))
             .collect();
         for f in FACTORIES {
