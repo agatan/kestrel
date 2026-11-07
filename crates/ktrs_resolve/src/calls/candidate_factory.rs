@@ -156,6 +156,15 @@ impl CandidateFactory {
         if dispatch_inaccessible.is_some() || extension_inaccessible.is_some() {
             result.add_diagnostic(ResolutionDiagnostic::InaccessibleFromClassHeader);
         }
+        // `baseConstraintStorageForCandidate` of the inference session (evaluated here: all its
+        // inputs are known at creation).
+        if !self.base_system.storage().uses_outer_cs {
+            if let Some(pcla) = host.inference_session() {
+                if !pcla.might_be_analyzed_and_completed_independently(host, &result) {
+                    pcla.with_common_system(|c| result.init_system_with_session_base(c.current_storage()));
+                }
+            }
+        }
         result
     }
 

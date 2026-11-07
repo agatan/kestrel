@@ -332,6 +332,10 @@ pub struct Candidate {
     pub type_argument_mapping: RefCell<TypeArgumentMapping>,
 
     pub postponed_atoms: RefCell<Vec<Rc<PostponedAtom>>>,
+    /// `postponedPCLACalls`.
+    pub postponed_pcla_calls: RefCell<Vec<AtomRef>>,
+    /// `lambdasAnalyzedWithPCLA`.
+    pub lambdas_analyzed_with_pcla: RefCell<Vec<super::ExprRef>>,
 
     lowest_applicability: Cell<CandidateApplicability>,
     diagnostics: RefCell<Vec<ResolutionDiagnostic>>,
@@ -388,6 +392,8 @@ impl Candidate {
             num_defaults: Cell::new(0),
             type_argument_mapping: RefCell::new(TypeArgumentMapping::NoExplicitArguments),
             postponed_atoms: RefCell::new(Vec::new()),
+            postponed_pcla_calls: RefCell::new(Vec::new()),
+            lambdas_analyzed_with_pcla: RefCell::new(Vec::new()),
             lowest_applicability: Cell::new(CandidateApplicability::Resolved),
             diagnostics: RefCell::new(Vec::new()),
             context_arguments: RefCell::new(None),
@@ -433,6 +439,17 @@ impl Candidate {
     pub fn system_ref(&self) -> Ref<'_, NewConstraintSystemImpl<'static>> {
         self.ensure_system();
         Ref::map(self.system.borrow(), |s| s.as_ref().expect("system"))
+    }
+
+    /// Creates the system with the storage of an inference session as base
+    /// (`baseConstraintStorageForCandidate` != null): `setBaseSystem(sessionBase)` +
+    /// `addOtherSystem(baseSystem)`.
+    pub fn init_system_with_session_base(&self, session_base: &crate::inference::MutableConstraintStorage) {
+        assert!(self.system.borrow().is_none(), "system already created");
+        let mut system = self.session.inference.create_constraint_system();
+        system.set_base_system(session_base);
+        system.add_other_system(self.base_system.storage());
+        *self.system.borrow_mut() = Some(system);
     }
 
     /// Takes the system out of the candidate (completion works on it outside the `RefCell`).

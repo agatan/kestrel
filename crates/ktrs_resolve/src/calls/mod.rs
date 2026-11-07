@@ -351,6 +351,13 @@ pub trait ResolutionHost {
     /// expected return type and returns its return expressions
     /// (`returnExpressionsOfAnonymousFunction`) and the last statement of the body.
     fn analyze_lambda(&mut self, request: completion::LambdaAnalysisRequest) -> completion::LambdaAnalysisResult;
+
+    /// `BodyResolveContext.inferenceSession`: the PCLA session of the lambda being analyzed
+    /// (`LambdaAnalysisRequest::pcla_session` while its body is resolved), `None` for
+    /// `FirInferenceSession.DEFAULT`.
+    fn inference_session(&self) -> Option<completion::pcla::PclaSessionRef> {
+        None
+    }
 }
 
 /// A containing declaration (`containingDeclarations` element).

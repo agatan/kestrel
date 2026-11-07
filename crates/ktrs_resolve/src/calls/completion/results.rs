@@ -98,12 +98,25 @@ pub struct CallableReferenceWrite {
     pub call: Option<ResolvedCallWrite>,
 }
 
+/// The final substitutor of a completed call tree.
+#[derive(Clone)]
+pub struct FinalSubstitutor(pub Rc<dyn ConeSubstitutor>);
+
+impl std::fmt::Debug for FinalSubstitutor {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "FinalSubstitutor")
+    }
+}
+
 /// One write of the completion results writer.
 #[derive(Clone, Debug)]
 pub enum CompletionWrite {
     Call(ResolvedCallWrite),
     Lambda(LambdaWrite),
     CallableReference(CallableReferenceWrite),
+    /// `FirTypeVariablesAfterPCLATransformer`: substitute the final types into every expression
+    /// type and type reference of a lambda analyzed with PCLA.
+    SubstituteAfterPcla { lambda: ExprRef, substitutor: FinalSubstitutor },
     /// The final type of an argument expression (integer literals approximated to the expected
     /// type).
     ExpressionType { expr: ExprRef, ty: TypeId },
@@ -111,13 +124,13 @@ pub enum CompletionWrite {
 
 /// `FirCallCompletionResultsWriterTransformer` with its final substitutor.
 pub struct ResultsWriter {
-    substitutor: Box<dyn ConeSubstitutor>,
+    substitutor: Rc<dyn ConeSubstitutor>,
     writes: Vec<CompletionWrite>,
 }
 
 impl ResultsWriter {
     pub fn new(_host: &dyn ResolutionHost, substitutor: Box<dyn ConeSubstitutor>) -> ResultsWriter {
-        ResultsWriter { substitutor, writes: Vec::new() }
+        ResultsWriter { substitutor: Rc::from(substitutor), writes: Vec::new() }
     }
 
     pub fn into_writes(self) -> Vec<CompletionWrite> {
@@ -186,6 +199,14 @@ impl ResultsWriter {
         for a in &nested {
             let expected = unwrapped_expr(a).and_then(|e| argument_expected_types.iter().find(|(x, _)| *x == e).map(|(_, t)| *t));
             self.write_atom(host, a, expected);
+        }
+        // `runPCLARelatedTasksForCandidate`
+        let pcla_calls = candidate.postponed_pcla_calls.borrow().clone();
+        for a in &pcla_calls {
+            self.write_atom(host, a, None);
+        }
+        for l in candidate.lambdas_analyzed_with_pcla.borrow().iter() {
+            self.writes.push(CompletionWrite::SubstituteAfterPcla { lambda: *l, substitutor: FinalSubstitutor(self.substitutor.clone()) });
         }
     }
 

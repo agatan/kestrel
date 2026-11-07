@@ -20,6 +20,7 @@
 //! Not supported yet: PCLA and delegate inference sessions (`FirInferenceSession` is the default
 //! one), collection literal and context-sensitive resolution atoms, eager lambda analysis.
 
+pub mod pcla;
 pub mod results;
 
 use std::rc::Rc;
@@ -72,6 +73,9 @@ pub struct LambdaAnalysisRequest {
     /// The expected type of return expressions (`expectedReturnTypeRef`), when proper.
     pub expected_return_type: Option<TypeId>,
     pub candidate: CandidateRef,
+    /// The PCLA session to install as `inferenceSession` while the body is resolved
+    /// (`withInferenceSession(pclaInferenceSession)`), when the lambda is analyzed with PCLA.
+    pub pcla_session: Option<pcla::PclaSessionRef>,
 }
 
 /// The result of [`ResolutionHost::analyze_lambda`].
@@ -115,7 +119,11 @@ pub fn initial_type_of_candidate(host: &dyn ResolutionHost, candidate: &Candidat
 pub fn complete_call(host: &mut dyn ResolutionHost, candidate: &CandidateRef, resolution_mode: &ResolutionMode) -> CompletionResult {
     let initial_type = initial_type_of_candidate(&*host, candidate);
     add_constraint_from_expected_type(&*host, candidate, initial_type, resolution_mode);
-    let mode = compute_completion_mode(&*host, candidate, resolution_mode, initial_type);
+    let mut mode = compute_completion_mode(&*host, candidate, resolution_mode, initial_type);
+    if mode == ConstraintSystemCompletionMode::Full && host.inference_session().is_some() && candidate.used_outer_cs() {
+        // `customCompletionModeInsteadOfFull`
+        mode = ConstraintSystemCompletionMode::PclaPostponedCall;
+    }
     run_completion_for_call(host, candidate, mode, initial_type);
     match mode {
         ConstraintSystemCompletionMode::Full => {
@@ -125,7 +133,24 @@ pub fn complete_call(host: &mut dyn ResolutionHost, candidate: &CandidateRef, re
             let result_type = writer.final_type_of_call(&*host, candidate, initial_type);
             CompletionResult { mode, result_type, writes: writer.into_writes() }
         }
-        _ => CompletionResult { mode, result_type: initial_type, writes: Vec::new() },
+        _ => {
+            // `processPartiallyResolvedCall`: the type with the current substitutor.
+            let ctx = host.session().ctx;
+            let result_type = match host.inference_session() {
+                Some(session) => {
+                    let mut bindings = Vec::new();
+                    if matches!(resolution_mode, ResolutionMode::ReceiverResolution { .. }) {
+                        let mut cs = candidate.system();
+                        bindings.extend(session.semi_fix_current_result_if_type_variable_and_return_binding(initial_type, &mut cs, false));
+                    }
+                    let t = candidate.system_ref().build_current_substitutor_with(&bindings).substitute_or_self(ctx, initial_type);
+                    session.process_partially_resolved_call(candidate.call_info.call_site.expr(), candidate, resolution_mode, mode);
+                    t
+                }
+                None => initial_type,
+            };
+            CompletionResult { mode, result_type, writes: Vec::new() }
+        }
     }
 }
 
@@ -344,6 +369,10 @@ fn process_candidates_and_postponed_atoms(candidate: &CandidateRef, on_candidate
         for a in &arguments {
             visit_atom(a, visited, on_candidate, on_postponed);
         }
+        let pcla_calls = c.postponed_pcla_calls.borrow().clone();
+        for a in &pcla_calls {
+            visit_atom(a, visited, on_candidate, on_postponed);
+        }
     }
     fn visit_postponed(p: &Rc<PostponedAtom>, visited: &mut Vec<*const ()>, on_candidate: &mut dyn FnMut(&CandidateRef), on_postponed: &mut dyn FnMut(&Rc<PostponedAtom>)) {
         let key = Rc::as_ptr(p) as *const ();
@@ -475,12 +504,12 @@ impl CompletionHost for CallCompletionHost<'_> {
         Some(element_of(self.candidate.call_info.call_site.expr()))
     }
 
-    fn analyze(&mut self, c: &mut NewConstraintSystemImpl<'_>, atom: &CompleterAtomRef, _with_pcla_session: bool) {
+    fn analyze(&mut self, c: &mut NewConstraintSystemImpl<'_>, atom: &CompleterAtomRef, with_pcla_session: bool) {
         let c: &mut NewConstraintSystemImpl<'static> = unsafe_static(c);
         let atom = find_atom(&self.candidate, atom);
         let candidate = self.candidate.clone();
         let host = &mut *self.host;
-        with_installed_system(&candidate, c, || analyze_postponed(host, &candidate, &atom));
+        with_installed_system(&candidate, c, || analyze_postponed(host, &candidate, &atom, with_pcla_session));
     }
 
     fn analyze_context_sensitive_alternative(&mut self, _c: &mut NewConstraintSystemImpl<'_>, _atom: &CompleterAtomRef) {
@@ -552,12 +581,12 @@ pub(crate) fn run_completion_for_call(host: &mut dyn ResolutionHost, candidate: 
 
 /// `PostponedArgumentsAnalyzer.analyze(c, argument, candidate, withPCLASession)` (the system
 /// is installed in `candidate`).
-fn analyze_postponed(host: &mut dyn ResolutionHost, candidate: &CandidateRef, atom: &Rc<PostponedAtom>) {
+fn analyze_postponed(host: &mut dyn ResolutionHost, candidate: &CandidateRef, atom: &Rc<PostponedAtom>, with_pcla_session: bool) {
     if atom.as_lambda().is_some() {
-        analyze_lambda(host, candidate, atom);
+        analyze_lambda_with(host, candidate, atom, with_pcla_session);
     } else if atom.as_lambda_with_tv().is_some() {
         let resolved = transform_to_resolved_lambda(&*host, candidate, atom, None, None);
-        analyze_lambda(host, candidate, &resolved);
+        analyze_lambda_with(host, candidate, &resolved, with_pcla_session);
     } else if atom.as_callable_reference().is_some() {
         process_callable_reference(host, candidate, atom);
     }
@@ -608,6 +637,10 @@ fn transform_to_resolved_lambda(host: &dyn ResolutionHost, candidate: &Candidate
 /// `PostponedArgumentsAnalyzer.analyzeLambda`: returns the return atoms, their expressions
 /// and the last statement.
 pub(crate) fn analyze_lambda(host: &mut dyn ResolutionHost, candidate: &CandidateRef, atom: &Rc<PostponedAtom>) -> (Vec<AtomRef>, Vec<ExprRef>, Option<ExprRef>) {
+    analyze_lambda_with(host, candidate, atom, false)
+}
+
+fn analyze_lambda_with(host: &mut dyn ResolutionHost, candidate: &CandidateRef, atom: &Rc<PostponedAtom>, with_pcla_session: bool) -> (Vec<AtomRef>, Vec<ExprRef>, Option<ExprRef>) {
     if atom.analyzed.get() {
         let l = atom.as_lambda().expect("resolved lambda");
         let atoms = l.return_statements.borrow().clone();
@@ -616,7 +649,13 @@ pub(crate) fn analyze_lambda(host: &mut dyn ResolutionHost, candidate: &Candidat
     }
     let l = atom.as_lambda().expect("resolved lambda");
     let ctx = host.session().ctx;
-    let substitutor = candidate.system_ref().build_current_substitutor();
+    let outer_session = host.inference_session();
+    if let (Some(session), Some(r)) = (&outer_session, l.receiver_type) {
+        let mut cs = candidate.system();
+        session.semi_fix_current_result_if_type_variable_and_return_binding(r, &mut cs, false);
+    }
+    let semi_fixed = outer_session.as_ref().map(|s| s.semi_fixed()).unwrap_or_default();
+    let substitutor = candidate.system_ref().build_current_substitutor_with(&semi_fixed);
     let substitute = |t: TypeId| substitutor.substitute_or_self(ctx, t);
     let receiver = l.receiver_type.map(substitute);
     let context_parameters: Vec<TypeId> = l.context_parameter_types.iter().map(|t| substitute(*t)).collect();
@@ -628,13 +667,20 @@ pub(crate) fn analyze_lambda(host: &mut dyn ResolutionHost, candidate: &Candidat
             Some(substitute(lambda_return_type))
         } else if !lambda_return_type.is_marked_nullable() && cs.has_upper_or_equal_unit_constraint(lambda_return_type) {
             Some(tu::standard_types().unit)
+        } else if with_pcla_session && host.session().supports(LanguageFeature::PCLAEnhancementsIn21) {
+            Some(substitute(lambda_return_type))
         } else {
             None
         }
     };
+    let in_pcla = with_pcla_session || outer_session.is_some();
     let approximate = |t: TypeId, is_receiver: bool| -> TypeId {
-        if matches!(t.kind(), TypeKind::TypeVariable { .. }) {
-            let _ = is_receiver;
+        // `useErrorTypeInsteadOfTypeVariableForParameterType`
+        let use_error = match t.kind() {
+            TypeKind::TypeVariable { var, .. } => is_receiver || !in_pcla || var.data().original_type_parameter.is_none(),
+            _ => false,
+        };
+        if use_error {
             return ctx.create_error_type(if is_receiver { "Cannot infer receiver parameter type" } else { "Cannot infer lambda parameter type" }, None);
         }
         host.session().approximator.approximate_to_super_type(t, TypeApproximatorConfiguration::IntermediateApproximationToSupertypeAfterCompletionInK2).unwrap_or(t)
@@ -656,8 +702,22 @@ pub(crate) fn analyze_lambda(host: &mut dyn ResolutionHost, candidate: &Candidat
         need_it_parameter: need_it,
         expected_return_type: expected_type_for_return_arguments,
         candidate: candidate.clone(),
+        pcla_session: with_pcla_session.then(|| pcla::PclaSession::new(candidate)),
     };
-    let result = host.analyze_lambda(request);
+    let pcla_session = request.pcla_session.clone();
+    if pcla_session.is_some() {
+        candidate.lambdas_analyzed_with_pcla.borrow_mut().push(f.expr);
+    }
+    let result = match (&pcla_session, &outer_session) {
+        (Some(session), _) => {
+            let r = host.analyze_lambda(request);
+            session.apply_results_to_main_candidate();
+            r
+        }
+        // `inferenceSession.runLambdaCompletion(candidate)`
+        (None, Some(outer)) => outer.run_with_candidate_system(candidate, || host.analyze_lambda(request)),
+        (None, None) => host.analyze_lambda(request),
+    };
     let return_atoms: Vec<AtomRef> = result.return_expressions.iter().map(|e| super::atoms::create_raw_atom_for_expr(&*host, *e)).collect();
     apply_results_of_analyzed_lambda_to_candidate_system(host, candidate, atom, &return_atoms, &result.return_expressions, result.last_expression);
     (return_atoms, result.return_expressions, result.last_expression)

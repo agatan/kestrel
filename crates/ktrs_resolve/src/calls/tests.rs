@@ -106,6 +106,7 @@ struct TestHost<'e> {
     containing: Vec<ContainingDeclaration>,
     locals: Vec<(Name, CallableSymbol)>,
     errors: Vec<String>,
+    pcla: Vec<super::completion::pcla::PclaSessionRef>,
 }
 
 impl<'e> TestHost<'e> {
@@ -114,7 +115,7 @@ impl<'e> TestHost<'e> {
         let elements: Vec<FirTowerDataElement> = env.file_scopes.iter().rev().map(|s| FirTowerDataElement::of_scope(TowerScope::Classifier(s.clone()), false)).collect();
         tower = tower.add_non_local_tower_data_elements(&elements);
         tower = tower.add_local_scope(FirLocalScope::new());
-        TestHost { env, nodes: Vec::new(), tower, containing: Vec::new(), locals: Vec::new(), errors: Vec::new() }
+        TestHost { env, nodes: Vec::new(), tower, containing: Vec::new(), locals: Vec::new(), errors: Vec::new(), pcla: Vec::new() }
     }
 
     fn alloc(&mut self, kind: ExprKind, ty: Option<TypeId>) -> ExprRef {
@@ -155,6 +156,15 @@ impl<'e> TestHost<'e> {
                     n.callee = r.call.map(|c| c.candidate.symbol());
                 }
                 CompletionWrite::ExpressionType { expr, ty } => self.nodes[expr.0 as usize].ty = Some(ty),
+                CompletionWrite::SubstituteAfterPcla { substitutor, .. } => {
+                    use ktrs_sema::typesystem::substitution::ConeSubstitutor;
+                    let ctx = self.env.session.ctx;
+                    for n in &mut self.nodes {
+                        if let Some(t) = n.ty {
+                            n.ty = Some(substitutor.0.substitute_or_self(ctx, t));
+                        }
+                    }
+                }
             }
         }
     }
@@ -363,10 +373,16 @@ impl ResolutionHost for TestHost<'_> {
         self.complete(e, &c, &ResolutionMode::RECEIVER_RESOLUTION);
         Some(e)
     }
+    fn inference_session(&self) -> Option<super::completion::pcla::PclaSessionRef> {
+        self.pcla.last().cloned()
+    }
     fn analyze_lambda(&mut self, request: LambdaAnalysisRequest) -> LambdaAnalysisResult {
         let e = request.lambda.expr;
         let (params, body) = self.nodes[e.0 as usize].lambda.clone().expect("lambda");
         let saved = self.tower.clone();
+        if let Some(p) = &request.pcla_session {
+            self.pcla.push(p.clone());
+        }
         self.tower = self.tower.add_local_scope(FirLocalScope::new());
         if let Some(r) = request.receiver_type {
             let owner = self.local("<anonymous>", r);
@@ -391,6 +407,9 @@ impl ResolutionHost for TestHost<'_> {
             last = Some(self.resolve(stmt, mode));
         }
         self.tower = saved;
+        if request.pcla_session.is_some() {
+            self.pcla.pop();
+        }
         LambdaAnalysisResult { return_expressions: last.into_iter().collect(), last_expression: last }
     }
 }
@@ -614,4 +633,28 @@ fn flat_map_overload_by_lambda_return_type() {
         assert!(h.errors.is_empty(), "{:?}", h.errors);
         assert_eq!(h.render(r), "kotlin.collections.List<kotlin.String>");
     });
+}
+
+#[test]
+fn build_list_with_pcla() {
+    check(call("buildList", vec![lambda(vec![], vec![call("add", vec![E::Int(1)])])]).with_trailing_last(), "kotlin.collections.List<kotlin.Int>", "kotlin.collections.buildList(kotlin.Function1<kotlin.collections.MutableList<E>, kotlin.Unit>)");
+}
+
+#[test]
+fn build_map_with_pcla() {
+    check(call("buildMap", vec![lambda(vec![], vec![call("put", vec![E::Str, E::Int(1)])])]).with_trailing_last(), "kotlin.collections.Map<kotlin.String, kotlin.Int>", "kotlin.collections.buildMap(kotlin.Function1<kotlin.collections.MutableMap<K, V>, kotlin.Unit>)");
+}
+
+#[test]
+fn sequence_builder_with_pcla() {
+    check(call("sequence", vec![lambda(vec![], vec![call("yield", vec![E::Str])])]).with_trailing_last(), "kotlin.sequences.Sequence<kotlin.String>", "kotlin.sequences.sequence(kotlin.coroutines.SuspendFunction1<kotlin.sequences.SequenceScope<T>, kotlin.Unit>)");
+}
+
+impl E {
+    fn with_trailing_last(self) -> E {
+        match self {
+            E::Call { recv, name, args, type_args, .. } => E::Call { recv, name, args, type_args, trailing_lambda: true },
+            other => other,
+        }
+    }
 }
