@@ -34,6 +34,9 @@ pub enum ConeCallDiagnostic {
     InapplicableWrongReceiver { candidates: Vec<CandidateRef> },
     /// `ConeNoCompanionObject`.
     NoCompanionObject { candidate: CandidateRef },
+    /// `ConeTypeParameterInQualifiedAccess`: a type parameter used as an expression (reported by
+    /// checkers as `TYPE_PARAMETER_IS_NOT_AN_EXPRESSION` / `TYPE_PARAMETER_ON_LHS_OF_DOT`).
+    TypeParameterInQualifiedAccess { candidate: CandidateRef },
     /// `ConeInapplicableCandidateError`.
     InapplicableCandidate { applicability: CandidateApplicability, candidate: CandidateRef },
     /// `ConeAmbiguityError` (candidates with their individual errors).
@@ -78,6 +81,9 @@ pub fn create_cone_diagnostic_for_candidate_with_error(applicability: CandidateA
                 })
                 .unwrap_or_default();
             ConeCallDiagnostic::Unsupported { message }
+        }
+        _ if candidate.diagnostics().iter().any(|d| matches!(d, ResolutionDiagnostic::TypeParameterAsExpression)) => {
+            ConeCallDiagnostic::TypeParameterInQualifiedAccess { candidate: candidate.clone() }
         }
         a => ConeCallDiagnostic::InapplicableCandidate { applicability: a, candidate: candidate.clone() },
     }
@@ -168,6 +174,8 @@ fn map_other(_host: &dyn ResolutionHost, diagnostic: &ConeCallDiagnostic, source
         ConeCallDiagnostic::Unsupported { message } => d("UNSUPPORTED", source, vec![message.clone()]),
         ConeCallDiagnostic::IllegalAnnotation { name } => d("NOT_AN_ANNOTATION_CLASS", source, vec![name.as_str().to_string()]),
         ConeCallDiagnostic::ErroneousDelegatedConstructorCall => return None,
+        // Reported by checkers when not for `NONE_APPLICABLE`.
+        ConeCallDiagnostic::TypeParameterInQualifiedAccess { .. } => return None,
         ConeCallDiagnostic::InapplicableCandidate { .. } | ConeCallDiagnostic::Ambiguity { .. } | ConeCallDiagnostic::FunctionCallExpected { .. } => unreachable!(),
     })
 }
@@ -247,10 +255,7 @@ fn map_inapplicable_candidate_error(host: &dyn ResolutionHost, candidate: &Candi
             }
             ResolutionDiagnostic::AdaptedCallableReferenceIsUsedWithReflection => Some(d("ADAPTED_CALLABLE_REFERENCE_AGAINST_REFLECTION_TYPE", source, vec![])),
             ResolutionDiagnostic::WrongNumberOfTypeArguments { desired_count, symbol } => {
-                Some(d("INAPPLICABLE_CANDIDATE", source, vec![render_symbol(*symbol), desired_count.to_string()])).map(|mut x| {
-                    x.factory = "WRONG_NUMBER_OF_TYPE_ARGUMENTS";
-                    x
-                })
+                Some(d("WRONG_NUMBER_OF_TYPE_ARGUMENTS", qs, vec![desired_count.to_string(), render_symbol(*symbol)]))
             }
             _ => Some(generic.clone()),
         };
@@ -260,8 +265,9 @@ fn map_inapplicable_candidate_error(host: &dyn ResolutionHost, candidate: &Candi
             }
         }
     }
-    if diagnostics.is_empty() {
-        vec![generic]
+    if diagnostics.len() > 1 {
+        // More specific diagnostics replace the generic one.
+        diagnostics.into_iter().filter(|x| !(x.factory == generic.factory && x.source == generic.source && x.args == generic.args)).collect()
     } else {
         diagnostics
     }

@@ -193,3 +193,17 @@ fn java_members_of_mapped_classes() {
     let p = resolve("fun f(e: Throwable) = e.getLocalizedMessage()\nfun g(e: Throwable) = e.localizedMessage\nfun h(s: StringBuilder) = s.length\n");
     assert!(p.diagnostics.is_empty(), "{:?}", p.diagnostics.iter().map(|(d, r)| (d.factory, &d.args, r)).collect::<Vec<_>>());
 }
+
+/// Factories and marked texts of the reported diagnostics.
+fn reported(p: &ktrs_resolve::harness::ResolvedProject) -> Vec<(&'static str, String)> {
+    let t = p.trees[0].text();
+    p.diagnostics.iter().map(|(d, r)| (d.factory, r.map(|(s, e)| t[s as usize..e as usize].to_string()).unwrap_or_default())).collect()
+}
+
+#[test]
+fn inapplicable_candidate_specific_diagnostics() {
+    // A type parameter as an expression is reported by checkers (`ConeTypeParameterInQualifiedAccess`);
+    // a wrong number of type arguments replaces the generic INAPPLICABLE_CANDIDATE.
+    let p = resolve("fun <T> g(t: T) {}\nfun <T> f() { T.toString(); g<Int, Int>(1) }\n");
+    assert_eq!(reported(&p), vec![("WRONG_NUMBER_OF_TYPE_ARGUMENTS", "<Int, Int>".to_string())]);
+}

@@ -7,6 +7,8 @@
 //! Excluded from scoring: every other factory — those are reported by checkers
 //! (compiler/fir/checkers), which are not ported. Reports precision and recall per factory and
 //! the mismatches (`FP`/`FN` lines) to `$KTRS_CONFORMANCE_OUT` when set.
+//! `KTRS_CONFORMANCE_FILTER` restricts the run to test paths containing it;
+//! `KTRS_CONFORMANCE_DUMP` prints every reported diagnostic (all factories, with arguments).
 //!
 //! `cargo test --release -p ktrs_resolve --test conformance_body -- --ignored --nocapture`
 
@@ -132,6 +134,10 @@ fn body_diagnostics_conformance() {
     let mut files = Vec::new();
     collect(&root.join("tests"), &mut files);
     collect(&root.join("testsWithStdLib"), &mut files);
+    if let Ok(filter) = std::env::var("KTRS_CONFORMANCE_FILTER") {
+        files.retain(|p| p.to_string_lossy().contains(&filter));
+    }
+    let dump = std::env::var_os("KTRS_CONFORMANCE_DUMP").is_some();
     let mut stats: BTreeMap<&str, Stats> = BTreeMap::new();
     let mut report = String::new();
     let (mut run, mut skipped, mut failed) = (0, 0, 0);
@@ -222,6 +228,14 @@ fn body_diagnostics_conformance() {
         };
         run += 1;
         let actual = &resolved.diagnostics;
+        if dump {
+            eprintln!("CASE {}", path.display());
+            for (d, r) in actual {
+                let fi = file_order[d.file.idx()];
+                let text = r.map(|(s, e)| if fi == usize::MAX { String::new() } else { case.files[fi].text[s as usize..e as usize].to_string() });
+                eprintln!("  {} {:?} file {fi} {r:?} `{}`", d.factory, d.args, text.unwrap_or_default());
+            }
+        }
         let relevant = |n: &str| FACTORIES.contains(&n) && !disabled.iter().any(|d| d == n);
         let expected: Vec<&Diag> = case
             .expected
