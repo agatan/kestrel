@@ -38,6 +38,8 @@ mod magic_number;
 mod modifier_order;
 mod data_class_contains_functions;
 mod data_class_should_be_immutable;
+mod unused_parameter;
+mod unused_private_class;
 mod expression_body_syntax;
 mod nested_classes_visibility;
 mod redundant_visibility_modifier;
@@ -93,6 +95,8 @@ pub fn providers() -> Vec<RuleProvider> {
         modifier_order::provider(),
         data_class_contains_functions::provider(),
         data_class_should_be_immutable::provider(),
+        unused_parameter::provider(),
+        unused_private_class::provider(),
         expression_body_syntax::provider(),
         nested_classes_visibility::provider(),
         redundant_visibility_modifier::provider(),
