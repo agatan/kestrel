@@ -79,3 +79,22 @@ The Kotlin checkout is expected at `~/repos/src/github.com/JetBrains/kotlin` (ov
 
 Parallelism uses rayon at file granularity. Results are deterministic: diagnostics are sorted
 by (file, offset, id) before output.
+
+## Compiler plugins and generated sources
+
+Compiler plugins that change declarations at the FIR level are emulated in
+`ktrs_resolve::plugins` (a port of the FIR extension points they use: declaration generation,
+status transformers, annotation predicates). A session registers them from the plugins found on
+its compilation's plugin classpath and their `plugin:<id>:<option>=<value>` options:
+kotlinx.serialization (generated companions, `serializer()`, `$serializer`), all-open with its
+presets (kotlin-spring, kotlin-jpa, ...). Generated declarations are produced between IMPORTS
+and SUPERTYPES and are visible through the declared/nested scopes and the session provider.
+no-arg's frontend constructor is `@Deprecated(HIDDEN)` and therefore not generated.
+
+KSP-generated sources (e.g. the `module` extensions of Koin annotations) are not emulated: ktrs
+reads them from disk. KSP adds `build/generated/ksp/<sourceSet>/{kotlin,java}` to the compile
+task's sources, but the task's file list contains them only after `ksp<SourceSet>Kotlin` ran.
+The model export therefore records these directories (`kspOutputDirs`) for projects applying
+`com.google.devtools.ksp`, and ktrs lists their files every time it loads the model. Run the
+KSP tasks (or a build) before `ktrs check` so that the generated declarations exist; otherwise
+references to them are reported as unresolved, as kotlinc would without KSP.

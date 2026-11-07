@@ -399,8 +399,8 @@ fn cmd_check(args: &[String]) -> ExitCode {
     }
     let Some(model) = model else { return usage() };
     let t0 = Instant::now();
-    let project = match ktrs_project::GradleModel::load(Path::new(&model)) {
-        Ok(m) => ktrs_project::Project::from_model(m),
+    let project = match ktrs_project::GradleModel::load(Path::new(&model)).and_then(ktrs_project::Project::from_model) {
+        Ok(p) => p,
         Err(e) => {
             eprintln!("error: {e}");
             return ExitCode::from(2);

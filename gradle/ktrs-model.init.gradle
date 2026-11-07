@@ -37,6 +37,19 @@ def collectTask = { task ->
             cpo.arguments.each { arg -> pluginOptions << arg.toString() }
         }
     }
+    // KSP adds build/generated/ksp/<sourceSet>/{kotlin,java} to the task's sources, but
+    // `task.sources` only lists files that exist, i.e. nothing until ksp<SourceSet>Kotlin ran.
+    // Export the directories so that ktrs lists them when it loads the model.
+    def kspOutputDirs = []
+    if (task.project.plugins.hasPlugin('com.google.devtools.ksp')) {
+        def m = task.name =~ /^compile(.*)Kotlin$/
+        if (m.matches()) {
+            def variant = m.group(1)
+            def sourceSet = variant ? variant[0].toLowerCase() + variant.substring(1) : 'main'
+            def base = new File(task.project.layout.buildDirectory.get().asFile, "generated/ksp/${sourceSet}")
+            kspOutputDirs = [new File(base, 'kotlin').absolutePath, new File(base, 'java').absolutePath]
+        }
+    }
     [
         project      : task.project.path,
         projectDir   : task.project.projectDir.absolutePath,
@@ -54,6 +67,7 @@ def collectTask = { task ->
         javaParameters: opts.javaParameters.getOrElse(false),
         pluginClasspath: files(task.pluginClasspath),
         pluginOptions: pluginOptions,
+        kspOutputDirs: kspOutputDirs,
     ]
 }
 

@@ -94,6 +94,12 @@ pub struct Compilation {
     pub plugin_classpath: Vec<PathBuf>,
     #[serde(default)]
     pub plugin_options: Vec<String>,
+    /// KSP output directories of the compilation's source set
+    /// (`build/generated/ksp/<sourceSet>/{kotlin,java}`), exported when the project applies KSP.
+    /// The compile task sees their files only after `ksp<SourceSet>Kotlin` ran, so they are
+    /// listed at load time instead of being taken from `sources`.
+    #[serde(default)]
+    pub ksp_output_dirs: Vec<PathBuf>,
 }
 
 #[derive(Debug)]
@@ -315,7 +321,7 @@ fn output_dirs(c: &Compilation) -> Vec<PathBuf> {
 }
 
 impl Project {
-    pub fn from_model(model: GradleModel) -> Project {
+    pub fn from_model(model: GradleModel) -> Result<Project, ModelError> {
         let mut failed = Vec::new();
         let compilations: Vec<Compilation> = model
             .compilations
@@ -362,7 +368,18 @@ impl Project {
                     }
                     acc
                 });
-            let (kotlin_sources, java_sources) = c.sources.iter().cloned().partition::<Vec<_>, _>(|p| p.extension().is_none_or(|e| e != "java"));
+            let mut sources = c.sources.clone();
+            for dir in &c.ksp_output_dirs {
+                let mut generated = Vec::new();
+                collect_source_files(dir, &mut generated)?;
+                generated.sort();
+                for f in generated {
+                    if !sources.contains(&f) {
+                        sources.push(f);
+                    }
+                }
+            }
+            let (kotlin_sources, java_sources) = sources.into_iter().partition::<Vec<_>, _>(|p| p.extension().is_none_or(|e| e != "java"));
             sessions.push(Session {
                 idx,
                 name: format!("{}:{}", c.project.trim_end_matches(':'), c.task),
@@ -376,8 +393,26 @@ impl Project {
                 plugins: detect_plugins(c),
             });
         }
-        Project { root_dir: model.root_dir, sessions, failed }
+        Ok(Project { root_dir: model.root_dir, sessions, failed })
     }
+}
+
+/// The `.kt`/`.java` files under `dir` (nothing when it does not exist: KSP has not run).
+fn collect_source_files(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), ModelError> {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(e) => e,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(ModelError(format!("{}: {e}", dir.display()))),
+    };
+    for entry in entries {
+        let path = entry.map_err(|e| ModelError(format!("{}: {e}", dir.display())))?.path();
+        if path.is_dir() {
+            collect_source_files(&path, out)?;
+        } else if path.extension().is_some_and(|e| e == "kt" || e == "java") {
+            out.push(path);
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -403,6 +438,7 @@ mod tests {
             java_parameters: false,
             plugin_classpath: vec!["/c/kotlin-stdlib-2.3.21.jar".into(), "/c/kotlin-stdlib-jdk8-2.3.21.jar".into()],
             plugin_options: vec![],
+            ksp_output_dirs: vec![],
         };
         let s = LanguageSettings::from_compilation(&c);
         assert_eq!(s.language_version.as_deref(), Some("2.3"));
@@ -411,5 +447,24 @@ mod tests {
         assert_eq!(s.annotation_default_target.as_deref(), Some("param-property"));
         assert!(s.unknown_args.is_empty());
         assert_eq!(output_dirs(&c)[1], PathBuf::from("/p/a/build/classes/java/main"));
+    }
+
+    #[test]
+    fn ksp_output_dirs_are_listed_at_load_time() {
+        let dir = std::env::temp_dir().join(format!("ktrs-ksp-{}", std::process::id()));
+        let kotlin = dir.join("build/generated/ksp/main/kotlin");
+        std::fs::create_dir_all(kotlin.join("org/koin/ksp/generated")).unwrap();
+        std::fs::write(kotlin.join("org/koin/ksp/generated/Module.kt"), "package org.koin.ksp.generated\n").unwrap();
+        let src = dir.join("src/main/kotlin/A.kt");
+        let json = format!(
+            r#"{{"rootDir":"{d}","gradleVersion":"9","compilations":[{{"project":":","projectDir":"{d}","task":"compileKotlin","sources":["{src}"],"libraries":[],"friendPaths":[],"destination":"{d}/build/classes/kotlin/main","kspOutputDirs":["{k}","{d}/build/generated/ksp/main/java"]}}],"detekt":[]}}"#,
+            d = dir.display(),
+            src = src.display(),
+            k = kotlin.display()
+        );
+        let model: GradleModel = serde_json::from_str(&json).unwrap();
+        let p = Project::from_model(model).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(p.sessions[0].kotlin_sources, vec![src, kotlin.join("org/koin/ksp/generated/Module.kt")]);
     }
 }
