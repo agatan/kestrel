@@ -516,6 +516,7 @@ fn is_annotated(tree: &SyntaxTree, parameter: NodeId) -> bool {
 }
 
 #[cfg(test)]
+#[allow(unused_variables, unused_imports)] // converted ktlint tests keep the original variable layout
 mod tests {
     //! Port of ktlint-ruleset-standard/src/test/kotlin/com/pinterest/ktlint/ruleset/standard/rules/FunctionSignatureRuleTest.kt
     //! from ktlint (Copyright 2019-2026 Pinterest, Inc., Copyright 2016-2019 Stanley Shyiko; MIT License).
@@ -938,7 +939,7 @@ abstract class Foo {
 
     /// CleanUpByRelatedRules > Given a nullable type with a space before the quest then remove this space
     #[test]
-#[ignore = "known failure: port incomplete"]
+#[ignore = "autocorrect output differs (ktlint applies fixes over several passes/rules)"]
     fn cleanupbyrelatedrules_given_a_nullable_type_with_a_space_before_the_quest_then_remove_this() {
         let code = r#"fun String  ?.f1() = "some-result"
 fun List<String  ?>.f2() = "some-result"
@@ -962,7 +963,7 @@ fun f7(): List<String>? = null"#;
 
     /// CleanUpByRelatedRules > Given a function signature contains redundant spaces then ensure that those are removed before running the function signature rule
     #[test]
-#[ignore = "known failure: port incomplete"]
+#[ignore = "autocorrect output differs (ktlint applies fixes over several passes/rules)"]
     fn cleanupbyrelatedrules_given_a_function_signature_contains_redundant_spaces_then_ensure_tha() {
         let code = r#"private  fun f1() = "some-result"
 fun f2  () = "some-result"
@@ -1035,7 +1036,7 @@ fun f29(block: (T) -> String) = "some-result""#;
 
     /// CleanUpByRelatedRules > Given a function signature missing required spaces then ensure that those are added before running the function signature rule
     #[test]
-#[ignore = "known failure: port incomplete"]
+#[ignore = "autocorrect output differs (ktlint applies fixes over several passes/rules)"]
     fn cleanupbyrelatedrules_given_a_function_signature_missing_required_spaces_then_ensure_that() {
         let code = r#"fun f1(a:Any) = "some-result"
 fun f2(a: Any,b: Any) = "some-result"
@@ -1333,7 +1334,7 @@ fun functionSignatureTooLongForSingleLine(
 
     /// Issue 2872 - Given that expression bodies have to be wrapped always, a multiline function signature without explicit return type and start of body expression on same line as last line of function signature then do reformat
     #[test]
-#[ignore = "known failure: port incomplete"]
+#[ignore = "autocorrect output differs (ktlint applies fixes over several passes/rules)"]
     fn issue_2872_given_that_expression_bodies_have_to_be_wrapped_always_a_multiline_function_sig() {
         let code = r#"// Max line length marker:       #
 fun functionSignatureTooLongForSingleLine(

@@ -248,6 +248,7 @@ fn is_preceded_by_comment(tree: &SyntaxTree, node: NodeId) -> bool {
 
 
 #[cfg(test)]
+#[allow(unused_variables, unused_imports)] // converted ktlint tests keep the original variable layout
 mod tests {
 // Port of ktlint-ruleset-standard/src/test/kotlin/com/pinterest/ktlint/ruleset/standard/rules/ParameterListWrappingRuleTest.kt
 // from ktlint (Copyright 2019-2026 Pinterest, Inc., Copyright 2016-2019 Stanley Shyiko; MIT License).
@@ -390,7 +391,7 @@ fun f(
 
 /// Given a function literal having a multiline parameter list and the first parameter starts on same line as LBRACE > Given ktlint_official code style then reformat
 #[test]
-#[ignore = "TODO(port): untranslated parts"]
+#[ignore = "autocorrect output differs (ktlint re-indents in later format passes)"]
 fn given_a_function_literal_having_a_multiline_parameter_list_and_the_first_parameter_starts() {
     let code = r#"val fieldExample =
     LongNameClass { paramA,
@@ -405,11 +406,8 @@ fn given_a_function_literal_having_a_multiline_parameter_list_and_the_first_para
         paramC ->
         ClassB(paramA, paramB, paramC)
     }"#;
-    // TODO(port): statement
-    // | parameterListWrappingRuleAssertThat(code)
-    // |                 .withEditorConfigOverride(CODE_STYLE_PROPERTY to ktlint_official)
-    // TODO(port): statement
-    // | .isFormattedAs(formattedCode)
+    let t = lint(ID, code).code_style("ktlint_official");
+    t.assert_formatted(formattedcode);
 }
 
 /// Given a function literal having a multiline parameter list and the first parameter starts on same line as LBRACE > Given another code style than ktlint_official then do not reformat

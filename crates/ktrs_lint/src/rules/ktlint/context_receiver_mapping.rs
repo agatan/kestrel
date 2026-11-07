@@ -111,6 +111,7 @@ fn is_function_type_reference_in_value_parameter_list(tree: &SyntaxTree, node: N
 }
 
 #[cfg(test)]
+#[allow(unused_variables, unused_imports)] // converted ktlint tests keep the original variable layout
 mod tests {
 // Port of ktlint-ruleset-standard/src/test/kotlin/com/pinterest/ktlint/ruleset/standard/rules/ContextReceiverWrappingRuleTest.kt
 // from ktlint (Copyright 2019-2026 Pinterest, Inc., Copyright 2016-2019 Stanley Shyiko; MIT License).
@@ -284,25 +285,21 @@ fun bar2(
 
 /// Issue 3028 - Given some functions with context receiver list on the same line as the fun keyword then only wrap context receivers to a newline
 #[test]
-#[ignore = "TODO(port): untranslated parts"]
 fn issue_3028_given_some_functions_with_context_receiver_list_on_the_same_line_as_the_fun_key() {
     let code = r#"context(Foo) fun foo()
 context(_: Foo) fun foo()
 
 context(Foooooooooooooooo<Foo, Bar>) fun fooBar()
 context(_: Foooooooooooooooo<Foo, Bar>) fun fooBar()"#;
-    // TODO(port): statement
-    // | contextReceiverWrappingRuleAssertThat(code)
-    // TODO(port): statement
-    // | .hasLintViolations(
-    // |                 LintViolation(1, 14, "Expected a newline after the context receiver"),
-    // |                 LintViolation(4, 38, "Expected a newline after the context receiver"),
-    // |             )
+    let t = lint(ID, code);
+    t.assert_violations(&[
+        (1, 14, "Expected a newline after the context receiver"),
+        (4, 38, "Expected a newline after the context receiver"),
+    ]);
 }
 
 /// Issue 3120 - Given a value argument with a context receiver list then do not wrap context receivers to a newline
 #[test]
-#[ignore = "TODO(port): untranslated parts"]
 fn issue_3120_given_a_value_argument_with_a_context_receiver_list_then_do_not_wrap_context_re() {
     let code = r#"class Foo(
   foo: context(Int, Int) (Int) -> Unit,

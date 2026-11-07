@@ -1249,6 +1249,7 @@ fn split_indent_at(s: &str, index: usize) -> (&str, &str) {
 }
 
 #[cfg(test)]
+#[allow(unused_variables, unused_imports)] // converted ktlint tests keep the original variable layout
 mod tests {
     //! Port of ktlint-ruleset-standard/src/test/kotlin/com/pinterest/ktlint/ruleset/standard/rules/IndentationRuleTest.kt
     //! from ktlint (Copyright 2019-2026 Pinterest, Inc., Copyright 2016-2019 Stanley Shyiko; MIT License).
@@ -2014,45 +2015,43 @@ Unit // do something
 
 /// Given a chained method > Given some chained method calls
 #[test]
-#[ignore = "TODO(port): untranslated parts"]
 fn given_a_chained_method_given_some_chained_method_calls() {
+    let code = r#"fun foo1(bar: String) =
+bar.uppercase(Locale.getDefault())
+.trim()
+.length.also {
+println("done")
+}"#;
     let formattedcode = r#"fun foo1(bar: String) =
     bar.uppercase(Locale.getDefault())
         .trim()
         .length.also {
             println("done")
         }"#;
-    // TODO(port): string expr code
-    // | indentationRuleAssertThat(code)
-    // |                 .hasLintViolations(
-    // |                     LintViolation(2, 1, "Unexpected indentation (0) (should be 4)"),
-    // |                     LintViolation(3, 1, "Unexpected indentation (0) (should be 8)"),
-    // |                     LintViolation(4, 1, "Unexpected indentation (0) (should be 8)"),
-    // |                     LintViolation(5, 1, "Unexpected indentation (0) (should be 12)"),
-    // |                     LintViolation(6, 1, "Unexpected indentation (0) (should be 8)"),
-    // |                 ).isFormattedAs(formattedCode)
+    let t = lint(ID, code);
+    t.assert_violations(&[
+        (2, 1, "Unexpected indentation (0) (should be 4)"),
+        (3, 1, "Unexpected indentation (0) (should be 8)"),
+        (4, 1, "Unexpected indentation (0) (should be 8)"),
+        (5, 1, "Unexpected indentation (0) (should be 12)"),
+        (6, 1, "Unexpected indentation (0) (should be 8)"),
+    ]);
+    t.assert_formatted(formattedcode);
 }
 
 /// Given a chained method > Given some chained method calls (tab indentation)
 #[test]
-#[ignore = "TODO(port): untranslated parts"]
 fn given_a_chained_method_given_some_chained_method_calls_tab_indentation() {
-    let formattedcode = r#"fun foo1(bar: String) =
-	bar.uppercase(Locale.getDefault())
-		.trim()
-		.length.also {
-			println("done")
-		}"#;
-    // TODO(port): string expr code
-    // | indentationRuleAssertThat(code)
-    // |                 .withEditorConfigOverride(INDENT_STYLE_TAB)
-    // |                 .hasLintViolations(
-    // |                     LintViolation(2, 1, "Unexpected indentation (0) (should be 1)"),
-    // |                     LintViolation(3, 1, "Unexpected indentation (0) (should be 2)"),
-    // |                     LintViolation(4, 1, "Unexpected indentation (0) (should be 2)"),
-    // |                     LintViolation(5, 1, "Unexpected indentation (0) (should be 3)"),
-    // |                     LintViolation(6, 1, "Unexpected indentation (0) (should be 2)"),
-    // |                 ).isFormattedAs(formattedCode)
+    let code = "fun foo1(bar: String) =\nbar.uppercase(Locale.getDefault())\n.trim()\n.length.also {\nprintln(\"done\")\n}";
+    let t = lint(ID, code).rule_set_prop("indentStyle", "tab");
+    t.assert_violations(&[
+        (2, 1, "Unexpected indentation (0) (should be 1)"),
+        (3, 1, "Unexpected indentation (0) (should be 2)"),
+        (4, 1, "Unexpected indentation (0) (should be 2)"),
+        (5, 1, "Unexpected indentation (0) (should be 3)"),
+        (6, 1, "Unexpected indentation (0) (should be 2)"),
+    ]);
+    t.assert_formatted("fun foo1(bar: String) =\n\tbar.uppercase(Locale.getDefault())\n\t\t.trim()\n\t\t.length.also {\n\t\t\tprintln(\"done\")\n\t\t}");
 }
 
 /// Given a function with an annotated parameter > Given an annotated function parameter
@@ -2705,7 +2704,7 @@ class A {
 
 /// Given that the indent size property is not set
 #[test]
-#[ignore = "known failure: port incomplete"]
+#[ignore = "not applicable: the wrapper passes indentSize as an Int, `unset` cannot be configured"]
 fn given_that_the_indent_size_property_is_not_set() {
     let code = r#"fun main() {
    val v = ""
@@ -2870,7 +2869,7 @@ fn given_a_block_comment_given_some_incorrectly_indented_block_comment_single_li
 
 /// Given a block comment > Given some incorrectly indented block comment
 #[test]
-#[ignore = "known failure: port incomplete"]
+#[ignore = "@Disabled in ktlint"]
 fn given_a_block_comment_given_some_incorrectly_indented_block_comment() {
     let code = r#"fun foo() =
         /*
@@ -2981,7 +2980,7 @@ fn given_a_kdoc_given_some_incorrectly_indented_kdoc() {
 
 /// Given a KDoc > Given KDoc starting at position 0
 #[test]
-#[ignore = "known failure: port incomplete"]
+#[ignore = "@Disabled in ktlint"]
 fn given_a_kdoc_given_kdoc_starting_at_position_0() {
     let code = r#"fun foo() =
 /**
@@ -3522,27 +3521,24 @@ fun foo2() = "Sum of uneven numbers = ${
 
 /// Given that the first line in a file contains a non-code element > Given a file with indented code on the first line then report unexpected indentation on first line
 #[test]
-#[ignore = "TODO(port): untranslated parts"]
 fn given_that_the_first_line_in_a_file_contains_a_non_code_element_given_a_file_with_indented() {
-    let formattedcode = r#"// comment"#;
-    // TODO(port): string suffix .trimMargin()
-    // | val code =
-    // |                 """
-    // |                 |${SPACE}${SPACE}// comment
-    // |                 """.trimMargin()
-    // TODO(port): string expr code
-    // | indentationRuleAssertThat(code)
-    // |                 .hasLintViolation(1, 1, "Unexpected indentation")
-    // |                 .isFormattedAs(formattedCode)
+    let t = lint(ID, "  // comment");
+    t.assert_violations(&[(1, 1, "Unexpected indentation")]);
+    t.assert_formatted("// comment");
 }
 
 /// Given that the first line in a file contains a non-code element > Given a file with blanks only on the first line then do not report unexpected indentation for that first line
 #[test]
-#[ignore = "TODO(port): untranslated parts"]
 fn given_that_the_first_line_in_a_file_contains_a_non_code_element_given_a_file_with_blanks_o() {
-    // TODO(port): unsupported parameter source
-    // | @ParameterizedTest(name = "As Kotlin script: {0}")
-    // |         @ValueSource(booleans = [true, false])
+    for script in [true, false] {
+        let mut t = lint(ID, "  \n  // comment");
+        if script {
+            t = t.script();
+        }
+        // No violation for the first line as it does not contain any code.
+        t.assert_violations(&[(2, 1, "Unexpected indentation (2) (should be 0)")]);
+        t.assert_formatted("  \n// comment");
+    }
 }
 
 /// Given a binary expression > Given a multiline binary expression of simple additions
@@ -4098,7 +4094,7 @@ fun foo(): Int? =
 
 /// Given a multiline string containing a string-template as parameter value but then wrap the value to a start and end on separate lines
 #[test]
-#[ignore = "known failure: port incomplete"]
+#[ignore = "autocorrect output differs (ktlint applies fixes over several passes/rules)"]
 fn given_a_multiline_string_containing_a_string_template_as_parameter_value_but_then_wrap_the() {
     let code = r#"fun foo() {
     println("${
@@ -5023,31 +5019,14 @@ fn issue_796_given_an_if_condition_with_multiline_call_expression_which_is_inden
 
 /// Given a raw string literals > Given a raw string literal with an indented string template
 #[test]
-#[ignore = "TODO(port): untranslated parts"]
 fn given_a_raw_string_literals_given_a_raw_string_literal_with_an_indented_string_template() {
-    // TODO(port): template ${true}
-    // | val code =
-    // |                 """
-    // |                 val foo =
-    // |                     $MULTILINE_STRING_QUOTE
-    // |                         ${true}
-    // |                     $MULTILINE_STRING_QUOTE.trimIndent()
-    // |                 """.trimIndent()
-    // TODO(port): string expr code
-    // | indentationRuleAssertThat(code).hasNoLintViolations()
+    lint(ID, "val foo =\n    \"\"\"\n        true\n    \"\"\".trimIndent()").assert_no_violations();
 }
 
 /// Given a raw string literals > Given a raw string literal as single line
 #[test]
-#[ignore = "TODO(port): untranslated parts"]
 fn given_a_raw_string_literals_given_a_raw_string_literal_as_single_line() {
-    // TODO(port): template ${true}
-    // | val code =
-    // |                 """
-    // |                 val foo = $MULTILINE_STRING_QUOTE${true}$MULTILINE_STRING_QUOTE.trimIndent()
-    // |                 """.trimIndent()
-    // TODO(port): string expr code
-    // | indentationRuleAssertThat(code).hasNoLintViolations()
+    lint(ID, "val foo = \"\"\"true\"\"\".trimIndent()").assert_no_violations();
 }
 
 /// Given a raw string literals > Given a empty raw string literal with closing and ending quotes on different lines
@@ -5156,7 +5135,7 @@ fn given_a_raw_string_literals_given_a_raw_string_literal_containing_quotation_m
 
 /// Given a raw string literals > Given a multiline raw string literal as function call parameter but not starting and ending on a separate line
 #[test]
-#[ignore = "known failure: port incomplete"]
+#[ignore = "autocorrect output differs (ktlint applies fixes over several passes/rules)"]
 fn given_a_raw_string_literals_given_a_multiline_raw_string_literal_as_function_call_paramete() {
     let code = r#"fun foo() {
 println("""
@@ -5199,7 +5178,7 @@ println("""
 
 /// Given a raw string literals > Given a multiline raw string literal in which the opening quotes are followed with some text on the same line
 #[test]
-#[ignore = "known failure: port incomplete"]
+#[ignore = "@Disabled in ktlint"]
 fn given_a_raw_string_literals_given_a_multiline_raw_string_literal_in_which_the_opening_quot() {
     let code = r#"val foo1 = """Text
     More text
@@ -6865,7 +6844,7 @@ fn issue_1335_given_a_property_with_an_initializer_on_a_separate_line_issue_1335
 
 /// Issue 631 - Given some suppression directive in the middle of a file > Issue 631 - Given some code for which indentation is disabled with ktlint-suppression then do not fix indentation of that block only
 #[test]
-#[ignore = "known failure: port incomplete"]
+#[ignore = "not applicable: ktlint-disable directives are not honored under the detekt wrapper"]
 fn issue_631_given_some_suppression_directive_in_the_middle_of_a_file_issue_631_given_some_co() {
     let code = r#"val fooWithIndentationFixing1: String =
     "foo" +
@@ -6892,7 +6871,7 @@ val fooWithIndentationFixing2: String =
 
 /// Issue 631 - Given some suppression directive in the middle of a file > Issue 631 - Given some code for which indentation is disabled with @Suppress on an element then do not fix indentation of that element only
 #[test]
-#[ignore = "known failure: port incomplete"]
+#[ignore = "not applicable: ktlint-disable directives are not honored under the detekt wrapper"]
 fn issue_631_given_some_suppression_directive_in_the_middle_of_a_file_issue_631_given_some_co_2() {
     let code = r#"val fooWithIndentationFixing1: String =
     "foo" +
@@ -7690,7 +7669,7 @@ public fun <T> T.compareTo(other: T) = compare(this, other)"#);
 
 /// Given the ktlint_official code style is enabled > Issue 1681 - Given a lambda having multiple arguments on different lines
 #[test]
-#[ignore = "known failure: port incomplete"]
+#[ignore = "autocorrect output differs (ktlint applies fixes over several passes/rules)"]
 fn given_the_ktlint_official_code_style_is_enabled_issue_1681_given_a_lambda_having_multiple() {
     let code = r#"val bar =
     BarBarBarBar { paramA,
@@ -7746,7 +7725,7 @@ val fooBar2 = foo
 
 /// Given the ktlint_official code style is enabled > Given a type which does not fit on the same line as the variable name
 #[test]
-#[ignore = "known failure: port incomplete"]
+#[ignore = "autocorrect output differs (ktlint applies fixes over several passes/rules)"]
 fn given_the_ktlint_official_code_style_is_enabled_given_a_type_which_does_not_fit_on_the_sam() {
     let code = r#"// Max line length marker:           #
 class Bar(
@@ -8208,7 +8187,6 @@ fn given_a_function_with_raw_string_literal_as_result_as_body_expression_on_next
 
 /// Given a function with raw string literal as result > Given non-ktlint_official code style > As body expression on same line as equals and preceded by space
 #[test]
-#[ignore = "known failure: port incomplete"]
 fn given_non_ktlint_official_code_style_as_body_expression_on_same_line_as_equals_and_precede() {
     let code = r#"private fun foo(
     bar: String,
@@ -8219,13 +8197,12 @@ fn given_non_ktlint_official_code_style_as_body_expression_on_same_line_as_equal
     bar: String,
 ) = """
     bar
-""".trimIndent()"#).code_style("nonKtlintOfficialCodeStyle");
+""".trimIndent()"#).code_style("android_studio");
     t.assert_no_violations();
 }
 
 /// Given a function with raw string literal as result > Given non-ktlint_official code style > As body expression on same line as equals but not preceded by space
 #[test]
-#[ignore = "known failure: port incomplete"]
 fn given_non_ktlint_official_code_style_as_body_expression_on_same_line_as_equals_but_not_pre() {
     let code = r#"private fun foo(
     bar: String,
@@ -8236,13 +8213,12 @@ fn given_non_ktlint_official_code_style_as_body_expression_on_same_line_as_equal
     bar: String,
 ) ="""
     bar
-""".trimIndent()"#).code_style("nonKtlintOfficialCodeStyle");
+""".trimIndent()"#).code_style("android_studio");
     t.assert_no_violations();
 }
 
 /// Given a function with raw string literal as result > Given non-ktlint_official code style > As block body
 #[test]
-#[ignore = "known failure: port incomplete"]
 fn given_non_ktlint_official_code_style_as_block_body() {
     let code = r#"private fun foo( bar: String): String {
     return """
@@ -8253,13 +8229,12 @@ fn given_non_ktlint_official_code_style_as_block_body() {
     return """
         bar
     """.trimIndent()
-}"#).code_style("nonKtlintOfficialCodeStyle");
+}"#).code_style("android_studio");
     t.assert_no_violations();
 }
 
 /// Given a function with raw string literal as result > Given non-ktlint_official code style > As body expression of function wrapped in class
 #[test]
-#[ignore = "known failure: port incomplete"]
 fn given_non_ktlint_official_code_style_as_body_expression_of_function_wrapped_in_class() {
     let code = r#"class Bar {
     private fun foo(
@@ -8274,7 +8249,7 @@ fn given_non_ktlint_official_code_style_as_body_expression_of_function_wrapped_i
     ) = """
         bar
     """.trimIndent()
-}"#).code_style("nonKtlintOfficialCodeStyle");
+}"#).code_style("android_studio");
     t.assert_no_violations();
 }
 
@@ -8348,7 +8323,7 @@ fn given_ktlint_official_code_style_as_body_expression_of_function_wrapped_in_cl
 
 /// Issue 1993 - An or operator at start of line followed by a dot qualified expressions should not throw an exception
 #[test]
-#[ignore = "known failure: port incomplete"]
+#[ignore = "autocorrect output differs (ktlint applies fixes over several passes/rules)"]
 fn issue_1993_an_or_operator_at_start_of_line_followed_by_a_dot_qualified_expressions_should() {
     let code = r#"val foo =
     if (false
@@ -8562,40 +8537,85 @@ fn given_a_class_with_a_comment_before_the_super_type_list() {
 
 /// Issue 2808 - Indent arrow in when-entry when starting on newline, and the arrow is followed by a statement > Issue 2808 - Given property 'ij_kotlin_indent_before_arrow_on_new_line' is disabled
 #[test]
-#[ignore = "TODO(port): untranslated parts"]
 fn issue_2808_indent_arrow_in_when_entry_when_starting_on_newline_and_the_arrow_is_followed_b() {
     {
     // codeStyleValue = 'CODESTYLE:android_studio'
+        let code = r#"val foo =
+    when (bar()) {
+        is Bar1
+        -> "bar1"
+
+        is Bar2
+        -> "bar2"
+            .also { println(it) }
+
+        else
+        ->
+            "bar3"
+                .also { println(it) }
+    }"#;
+        let t = lint(ID, code).code_style("android_studio").prop("indentWhenArrowOnNewLine", "false");
+        t.assert_no_violations();
     }
     {
     // codeStyleValue = 'CODESTYLE:intellij_idea'
+        let code = r#"val foo =
+    when (bar()) {
+        is Bar1
+        -> "bar1"
+
+        is Bar2
+        -> "bar2"
+            .also { println(it) }
+
+        else
+        ->
+            "bar3"
+                .also { println(it) }
+    }"#;
+        let t = lint(ID, code).code_style("intellij_idea").prop("indentWhenArrowOnNewLine", "false");
+        t.assert_no_violations();
     }
     {
     // codeStyleValue = 'CODESTYLE:ktlint_official'
+        let code = r#"val foo =
+    when (bar()) {
+        is Bar1
+        -> "bar1"
+
+        is Bar2
+        -> "bar2"
+            .also { println(it) }
+
+        else
+        ->
+            "bar3"
+                .also { println(it) }
+    }"#;
+        let t = lint(ID, code).code_style("ktlint_official").prop("indentWhenArrowOnNewLine", "false");
+        t.assert_no_violations();
     }
-    // TODO(port): string expr code
-    // | indentationRuleAssertThat(code)
-    // |                 .withEditorConfigOverride(CODE_STYLE_PROPERTY to "android_studio")
-    // |                 .withEditorConfigOverride(IndentationRule.INDENT_WHEN_ARROW_ON_NEW_LINE to false)
-    // |                 .hasNoLintViolations()
-    // TODO(port): string expr code
-    // | indentationRuleAssertThat(code)
-    // |                 .withEditorConfigOverride(CODE_STYLE_PROPERTY to "intellij_idea")
-    // |                 .withEditorConfigOverride(IndentationRule.INDENT_WHEN_ARROW_ON_NEW_LINE to false)
-    // |                 .hasNoLintViolations()
-    // TODO(port): string expr code
-    // | indentationRuleAssertThat(code)
-    // |                 .withEditorConfigOverride(CODE_STYLE_PROPERTY to "ktlint_official")
-    // |                 .withEditorConfigOverride(IndentationRule.INDENT_WHEN_ARROW_ON_NEW_LINE to false)
-    // |                 .hasNoLintViolations()
 }
 
 /// Issue 2808 - Indent arrow in when-entry when starting on newline, and the arrow is followed by a statement > Issue 2808 - Given property 'ij_kotlin_indent_before_arrow_on_new_line' is enabled
 #[test]
-#[ignore = "TODO(port): untranslated parts"]
 fn issue_2808_indent_arrow_in_when_entry_when_starting_on_newline_and_the_arrow_is_followed_b_2() {
     {
     // codeStyleValue = 'CODESTYLE:android_studio'
+        let code = r#"val foo =
+    when (bar()) {
+        is Bar1
+        -> "bar1"
+
+        is Bar2
+        -> "bar2"
+            .also { println(it) }
+
+        else
+        ->
+            "bar3"
+                .also { println(it) }
+    }"#;
         let formattedcode = r#"val foo =
     when (bar()) {
         is Bar1
@@ -8610,9 +8630,31 @@ fn issue_2808_indent_arrow_in_when_entry_when_starting_on_newline_and_the_arrow_
             "bar3"
                 .also { println(it) }
     }"#;
+        let t = lint(ID, code).code_style("android_studio").prop("indentWhenArrowOnNewLine", "true");
+        t.assert_violations(&[
+        (4, 1, "Unexpected indentation (8) (should be 12)"),
+        (7, 1, "Unexpected indentation (8) (should be 12)"),
+        (8, 1, "Unexpected indentation (12) (should be 16)"),
+        (11, 1, "Unexpected indentation (8) (should be 12)"),
+    ]);
+        t.assert_formatted(formattedcode);
     }
     {
     // codeStyleValue = 'CODESTYLE:intellij_idea'
+        let code = r#"val foo =
+    when (bar()) {
+        is Bar1
+        -> "bar1"
+
+        is Bar2
+        -> "bar2"
+            .also { println(it) }
+
+        else
+        ->
+            "bar3"
+                .also { println(it) }
+    }"#;
         let formattedcode = r#"val foo =
     when (bar()) {
         is Bar1
@@ -8627,9 +8669,31 @@ fn issue_2808_indent_arrow_in_when_entry_when_starting_on_newline_and_the_arrow_
             "bar3"
                 .also { println(it) }
     }"#;
+        let t = lint(ID, code).code_style("intellij_idea").prop("indentWhenArrowOnNewLine", "true");
+        t.assert_violations(&[
+        (4, 1, "Unexpected indentation (8) (should be 12)"),
+        (7, 1, "Unexpected indentation (8) (should be 12)"),
+        (8, 1, "Unexpected indentation (12) (should be 16)"),
+        (11, 1, "Unexpected indentation (8) (should be 12)"),
+    ]);
+        t.assert_formatted(formattedcode);
     }
     {
     // codeStyleValue = 'CODESTYLE:ktlint_official'
+        let code = r#"val foo =
+    when (bar()) {
+        is Bar1
+        -> "bar1"
+
+        is Bar2
+        -> "bar2"
+            .also { println(it) }
+
+        else
+        ->
+            "bar3"
+                .also { println(it) }
+    }"#;
         let formattedcode = r#"val foo =
     when (bar()) {
         is Bar1
@@ -8644,102 +8708,180 @@ fn issue_2808_indent_arrow_in_when_entry_when_starting_on_newline_and_the_arrow_
             "bar3"
                 .also { println(it) }
     }"#;
+        let t = lint(ID, code).code_style("ktlint_official").prop("indentWhenArrowOnNewLine", "true");
+        t.assert_violations(&[
+        (4, 1, "Unexpected indentation (8) (should be 12)"),
+        (7, 1, "Unexpected indentation (8) (should be 12)"),
+        (8, 1, "Unexpected indentation (12) (should be 16)"),
+        (11, 1, "Unexpected indentation (8) (should be 12)"),
+    ]);
+        t.assert_formatted(formattedcode);
     }
-    // TODO(port): string expr code
-    // | indentationRuleAssertThat(code)
-    // |                 .withEditorConfigOverride(CODE_STYLE_PROPERTY to "android_studio")
-    // |                 .withEditorConfigOverride(IndentationRule.INDENT_WHEN_ARROW_ON_NEW_LINE to true)
-    // |                 .hasLintViolations(
-    // |                     LintViolation(4, 1, "Unexpected indentation (8) (should be 12)"),
-    // |                     LintViolation(7, 1, "Unexpected indentation (8) (should be 12)"),
-    // |                     LintViolation(8, 1, "Unexpected indentation (12) (should be 16)"),
-    // |                     LintViolation(11, 1, "Unexpected indentation (8) (should be 12)"),
-    // |                 ).isFormattedAs(formattedCode)
-    // TODO(port): string expr code
-    // | indentationRuleAssertThat(code)
-    // |                 .withEditorConfigOverride(CODE_STYLE_PROPERTY to "intellij_idea")
-    // |                 .withEditorConfigOverride(IndentationRule.INDENT_WHEN_ARROW_ON_NEW_LINE to true)
-    // |                 .hasLintViolations(
-    // |                     LintViolation(4, 1, "Unexpected indentation (8) (should be 12)"),
-    // |                     LintViolation(7, 1, "Unexpected indentation (8) (should be 12)"),
-    // |                     LintViolation(8, 1, "Unexpected indentation (12) (should be 16)"),
-    // |                     LintViolation(11, 1, "Unexpected indentation (8) (should be 12)"),
-    // |                 ).isFormattedAs(formattedCode)
-    // TODO(port): string expr code
-    // | indentationRuleAssertThat(code)
-    // |                 .withEditorConfigOverride(CODE_STYLE_PROPERTY to "ktlint_official")
-    // |                 .withEditorConfigOverride(IndentationRule.INDENT_WHEN_ARROW_ON_NEW_LINE to true)
-    // |                 .hasLintViolations(
-    // |                     LintViolation(4, 1, "Unexpected indentation (8) (should be 12)"),
-    // |                     LintViolation(7, 1, "Unexpected indentation (8) (should be 12)"),
-    // |                     LintViolation(8, 1, "Unexpected indentation (12) (should be 16)"),
-    // |                     LintViolation(11, 1, "Unexpected indentation (8) (should be 12)"),
-    // |                 ).isFormattedAs(formattedCode)
 }
 
 /// Issue 2808 - Indent arrow in when-entry when starting on newline, and the arrow is followed by a statement > Issue 2808 - Given non-ktlint_official code style and property 'ij_kotlin_indent_before_arrow_on_new_line' not set
 #[test]
-#[ignore = "TODO(port): untranslated parts"]
 fn issue_2808_indent_arrow_in_when_entry_when_starting_on_newline_and_the_arrow_is_followed_b_3() {
     {
     // codeStyleValue = 'CODESTYLE:android_studio'
+        let code = r#"val foo =
+    when (bar()) {
+        is Bar1
+        -> "bar1"
+
+        is Bar2
+        -> "bar2"
+            .also { println(it) }
+
+        else
+        ->
+            "bar3"
+                .also { println(it) }
+    }"#;
+        let t = lint(ID, code).code_style("android_studio");
+        t.assert_no_violations();
     }
     {
     // codeStyleValue = 'CODESTYLE:intellij_idea'
+        let code = r#"val foo =
+    when (bar()) {
+        is Bar1
+        -> "bar1"
+
+        is Bar2
+        -> "bar2"
+            .also { println(it) }
+
+        else
+        ->
+            "bar3"
+                .also { println(it) }
+    }"#;
+        let t = lint(ID, code).code_style("intellij_idea");
+        t.assert_no_violations();
     }
     {
     // codeStyleValue = 'CODESTYLE:ktlint_official'
+        let code = r#"val foo =
+    when (bar()) {
+        is Bar1
+        -> "bar1"
+
+        is Bar2
+        -> "bar2"
+            .also { println(it) }
+
+        else
+        ->
+            "bar3"
+                .also { println(it) }
+    }"#;
+        let t = lint(ID, code).code_style("ktlint_official");
+        t.assert_no_violations();
     }
-    // TODO(port): string expr code
-    // | indentationRuleAssertThat(code)
-    // |                 .withEditorConfigOverride(CODE_STYLE_PROPERTY to "android_studio")
-    // |                 .hasNoLintViolations()
-    // TODO(port): string expr code
-    // | indentationRuleAssertThat(code)
-    // |                 .withEditorConfigOverride(CODE_STYLE_PROPERTY to "intellij_idea")
-    // |                 .hasNoLintViolations()
-    // TODO(port): string expr code
-    // | indentationRuleAssertThat(code)
-    // |                 .withEditorConfigOverride(CODE_STYLE_PROPERTY to "ktlint_official")
-    // |                 .hasNoLintViolations()
 }
 
 /// Issue 2808 - Indent arrow in when-entry when starting on newline, and the arrow is followed by a block body > Issue 2808 - Given property 'ij_kotlin_indent_before_arrow_on_new_line' is disabled
 #[test]
-#[ignore = "TODO(port): untranslated parts"]
 fn issue_2808_indent_arrow_in_when_entry_when_starting_on_newline_and_the_arrow_is_followed_b_4() {
     {
     // codeStyleValue = 'CODESTYLE:android_studio'
+        let code = r#"val foo =
+    when (bar()) {
+        is Bar1
+        -> {
+            "bar1"
+        }
+
+        is Bar2
+        -> {
+            "bar2"
+                .also { println(it) }
+        }
+
+        else
+        -> {
+            "bar3"
+                .also { println(it) }
+        }
+    }"#;
+        let t = lint(ID, code).code_style("android_studio").prop("indentWhenArrowOnNewLine", "false");
+        t.assert_no_violations();
     }
     {
     // codeStyleValue = 'CODESTYLE:intellij_idea'
+        let code = r#"val foo =
+    when (bar()) {
+        is Bar1
+        -> {
+            "bar1"
+        }
+
+        is Bar2
+        -> {
+            "bar2"
+                .also { println(it) }
+        }
+
+        else
+        -> {
+            "bar3"
+                .also { println(it) }
+        }
+    }"#;
+        let t = lint(ID, code).code_style("intellij_idea").prop("indentWhenArrowOnNewLine", "false");
+        t.assert_no_violations();
     }
     {
     // codeStyleValue = 'CODESTYLE:ktlint_official'
+        let code = r#"val foo =
+    when (bar()) {
+        is Bar1
+        -> {
+            "bar1"
+        }
+
+        is Bar2
+        -> {
+            "bar2"
+                .also { println(it) }
+        }
+
+        else
+        -> {
+            "bar3"
+                .also { println(it) }
+        }
+    }"#;
+        let t = lint(ID, code).code_style("ktlint_official").prop("indentWhenArrowOnNewLine", "false");
+        t.assert_no_violations();
     }
-    // TODO(port): string expr code
-    // | indentationRuleAssertThat(code)
-    // |                 .withEditorConfigOverride(CODE_STYLE_PROPERTY to "android_studio")
-    // |                 .withEditorConfigOverride(IndentationRule.INDENT_WHEN_ARROW_ON_NEW_LINE to false)
-    // |                 .hasNoLintViolations()
-    // TODO(port): string expr code
-    // | indentationRuleAssertThat(code)
-    // |                 .withEditorConfigOverride(CODE_STYLE_PROPERTY to "intellij_idea")
-    // |                 .withEditorConfigOverride(IndentationRule.INDENT_WHEN_ARROW_ON_NEW_LINE to false)
-    // |                 .hasNoLintViolations()
-    // TODO(port): string expr code
-    // | indentationRuleAssertThat(code)
-    // |                 .withEditorConfigOverride(CODE_STYLE_PROPERTY to "ktlint_official")
-    // |                 .withEditorConfigOverride(IndentationRule.INDENT_WHEN_ARROW_ON_NEW_LINE to false)
-    // |                 .hasNoLintViolations()
 }
 
 /// Issue 2808 - Indent arrow in when-entry when starting on newline, and the arrow is followed by a block body > Issue 2808 - Given non-ktlint_official code style, and property 'ij_kotlin_indent_before_arrow_on_new_line' is enabled
 #[test]
-#[ignore = "TODO(port): untranslated parts"]
 fn issue_2808_indent_arrow_in_when_entry_when_starting_on_newline_and_the_arrow_is_followed_b_5() {
     {
     // codeStyleValue = 'CODESTYLE:android_studio'
+        let code = r#"val foo =
+    when (bar()) {
+        is Bar1
+        -> {
+            "bar1"
+        }
+
+        is Bar2
+        -> {
+            "bar2"
+                .also { println(it) }
+        }
+
+        else
+        -> {
+            "bar3"
+                .also { println(it) }
+        }
+    }"#;
         let formattedcode = r#"val foo =
     when (bar()) {
         is Bar1
@@ -8759,9 +8901,35 @@ fn issue_2808_indent_arrow_in_when_entry_when_starting_on_newline_and_the_arrow_
                 .also { println(it) }
         }
     }"#;
+        let t = lint(ID, code).code_style("android_studio").prop("indentWhenArrowOnNewLine", "true");
+        t.assert_violations(&[
+        (4, 1, "Unexpected indentation (8) (should be 12)"),
+        (9, 1, "Unexpected indentation (8) (should be 12)"),
+        (15, 1, "Unexpected indentation (8) (should be 12)"),
+    ]);
+        t.assert_formatted(formattedcode);
     }
     {
     // codeStyleValue = 'CODESTYLE:intellij_idea'
+        let code = r#"val foo =
+    when (bar()) {
+        is Bar1
+        -> {
+            "bar1"
+        }
+
+        is Bar2
+        -> {
+            "bar2"
+                .also { println(it) }
+        }
+
+        else
+        -> {
+            "bar3"
+                .also { println(it) }
+        }
+    }"#;
         let formattedcode = r#"val foo =
     when (bar()) {
         is Bar1
@@ -8781,31 +8949,38 @@ fn issue_2808_indent_arrow_in_when_entry_when_starting_on_newline_and_the_arrow_
                 .also { println(it) }
         }
     }"#;
+        let t = lint(ID, code).code_style("intellij_idea").prop("indentWhenArrowOnNewLine", "true");
+        t.assert_violations(&[
+        (4, 1, "Unexpected indentation (8) (should be 12)"),
+        (9, 1, "Unexpected indentation (8) (should be 12)"),
+        (15, 1, "Unexpected indentation (8) (should be 12)"),
+    ]);
+        t.assert_formatted(formattedcode);
     }
-    // TODO(port): string expr code
-    // | indentationRuleAssertThat(code)
-    // |                 .withEditorConfigOverride(CODE_STYLE_PROPERTY to "android_studio")
-    // |                 .withEditorConfigOverride(IndentationRule.INDENT_WHEN_ARROW_ON_NEW_LINE to true)
-    // |                 .hasLintViolations(
-    // |                     LintViolation(4, 1, "Unexpected indentation (8) (should be 12)"),
-    // |                     LintViolation(9, 1, "Unexpected indentation (8) (should be 12)"),
-    // |                     LintViolation(15, 1, "Unexpected indentation (8) (should be 12)"),
-    // |                 ).isFormattedAs(formattedCode)
-    // TODO(port): string expr code
-    // | indentationRuleAssertThat(code)
-    // |                 .withEditorConfigOverride(CODE_STYLE_PROPERTY to "intellij_idea")
-    // |                 .withEditorConfigOverride(IndentationRule.INDENT_WHEN_ARROW_ON_NEW_LINE to true)
-    // |                 .hasLintViolations(
-    // |                     LintViolation(4, 1, "Unexpected indentation (8) (should be 12)"),
-    // |                     LintViolation(9, 1, "Unexpected indentation (8) (should be 12)"),
-    // |                     LintViolation(15, 1, "Unexpected indentation (8) (should be 12)"),
-    // |                 ).isFormattedAs(formattedCode)
 }
 
 /// Issue 2808 - Indent arrow in when-entry when starting on newline, and the arrow is followed by a block body > Issue 2808 - Given ktlint_official code style, and property 'ij_kotlin_indent_before_arrow_on_new_line' is enabled
 #[test]
-#[ignore = "TODO(port): untranslated parts"]
 fn issue_2808_indent_arrow_in_when_entry_when_starting_on_newline_and_the_arrow_is_followed_b_6() {
+    let code = r#"val foo =
+    when (bar()) {
+        is Bar1
+        -> {
+            "bar1"
+        }
+
+        is Bar2
+        -> {
+            "bar2"
+                .also { println(it) }
+        }
+
+        else
+        -> {
+            "bar3"
+                .also { println(it) }
+        }
+    }"#;
     let formattedcode = r#"val foo =
     when (bar()) {
         is Bar1
@@ -8825,43 +9000,74 @@ fn issue_2808_indent_arrow_in_when_entry_when_starting_on_newline_and_the_arrow_
                     .also { println(it) }
             }
     }"#;
-    // TODO(port): string expr code
-    // | indentationRuleAssertThat(code)
-    // |                 .withEditorConfigOverride(CODE_STYLE_PROPERTY to ktlint_official)
-    // |                 .withEditorConfigOverride(IndentationRule.INDENT_WHEN_ARROW_ON_NEW_LINE to true)
-    // |                 .hasLintViolations(
-    // |                     LintViolation(4, 1, "Unexpected indentation (8) (should be 12)"),
-    // |                     LintViolation(5, 1, "Unexpected indentation (12) (should be 16)"),
-    // |                     LintViolation(6, 1, "Unexpected indentation (8) (should be 12)"),
-    // |                     LintViolation(9, 1, "Unexpected indentation (8) (should be 12)"),
-    // |                     LintViolation(10, 1, "Unexpected indentation (12) (should be 16)"),
-    // |                     LintViolation(11, 1, "Unexpected indentation (16) (should be 20)"),
-    // |                     LintViolation(12, 1, "Unexpected indentation (8) (should be 12)"),
-    // |                     LintViolation(15, 1, "Unexpected indentation (8) (should be 12)"),
-    // |                     LintViolation(16, 1, "Unexpected indentation (12) (should be 16)"),
-    // |                     LintViolation(17, 1, "Unexpected indentation (16) (should be 20)"),
-    // |                     LintViolation(18, 1, "Unexpected indentation (8) (should be 12)"),
-    // |                 ).isFormattedAs(formattedCode)
+    let t = lint(ID, code).code_style("ktlint_official").prop("indentWhenArrowOnNewLine", "true");
+    t.assert_violations(&[
+        (4, 1, "Unexpected indentation (8) (should be 12)"),
+        (5, 1, "Unexpected indentation (12) (should be 16)"),
+        (6, 1, "Unexpected indentation (8) (should be 12)"),
+        (9, 1, "Unexpected indentation (8) (should be 12)"),
+        (10, 1, "Unexpected indentation (12) (should be 16)"),
+        (11, 1, "Unexpected indentation (16) (should be 20)"),
+        (12, 1, "Unexpected indentation (8) (should be 12)"),
+        (15, 1, "Unexpected indentation (8) (should be 12)"),
+        (16, 1, "Unexpected indentation (12) (should be 16)"),
+        (17, 1, "Unexpected indentation (16) (should be 20)"),
+        (18, 1, "Unexpected indentation (8) (should be 12)"),
+    ]);
+    t.assert_formatted(formattedcode);
 }
 
 /// Issue 2808 - Indent arrow in when-entry when starting on newline, and the arrow is followed by a block body > Issue 2808 - Given property 'ij_kotlin_indent_before_arrow_on_new_line' not set
 #[test]
-#[ignore = "TODO(port): untranslated parts"]
 fn issue_2808_indent_arrow_in_when_entry_when_starting_on_newline_and_the_arrow_is_followed_b_7() {
     {
     // codeStyleValue = 'CODESTYLE:android_studio'
+        let code = r#"val foo =
+    when (bar()) {
+        is Bar1
+        -> {
+            "bar1"
+        }
+
+        is Bar2
+        -> {
+            "bar2"
+                .also { println(it) }
+        }
+
+        else
+        -> {
+            "bar3"
+                .also { println(it) }
+        }
+    }"#;
+        let t = lint(ID, code).code_style("android_studio");
+        t.assert_no_violations();
     }
     {
     // codeStyleValue = 'CODESTYLE:intellij_idea'
+        let code = r#"val foo =
+    when (bar()) {
+        is Bar1
+        -> {
+            "bar1"
+        }
+
+        is Bar2
+        -> {
+            "bar2"
+                .also { println(it) }
+        }
+
+        else
+        -> {
+            "bar3"
+                .also { println(it) }
+        }
+    }"#;
+        let t = lint(ID, code).code_style("intellij_idea");
+        t.assert_no_violations();
     }
-    // TODO(port): string expr code
-    // | indentationRuleAssertThat(code)
-    // |                 .withEditorConfigOverride(CODE_STYLE_PROPERTY to "android_studio")
-    // |                 .hasNoLintViolations()
-    // TODO(port): string expr code
-    // | indentationRuleAssertThat(code)
-    // |                 .withEditorConfigOverride(CODE_STYLE_PROPERTY to "intellij_idea")
-    // |                 .hasNoLintViolations()
 }
 
 /// Issue 3109 - Suppressing all ktlint violations may not result in failing to empty the stack

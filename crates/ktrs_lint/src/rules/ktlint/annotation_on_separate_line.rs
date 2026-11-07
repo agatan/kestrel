@@ -270,6 +270,7 @@ impl AnnotationOnSeparateLine {
 
 
 #[cfg(test)]
+#[allow(unused_variables, unused_imports)] // converted ktlint tests keep the original variable layout
 mod tests {
 // Tests overriding ANNOTATIONS_WITH_PARAMETERS_NOT_TO_BE_WRAPPED_PROPERTY are dropped: the detekt wrapper fixes it to "".
 // Port of ktlint-ruleset-standard/src/test/kotlin/com/pinterest/ktlint/ruleset/standard/rules/AnnotationRuleTest.kt

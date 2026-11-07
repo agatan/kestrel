@@ -211,6 +211,7 @@ fn remove_line_breaks(tree: &SyntaxTree, node: NodeId, last_annotation: NodeId) 
 
 
 #[cfg(test)]
+#[allow(unused_variables, unused_imports)] // converted ktlint tests keep the original variable layout
 mod tests {
     //! Port of ktlint-ruleset-standard/src/test/kotlin/com/pinterest/ktlint/ruleset/standard/rules/AnnotationSpacingRuleTest.kt
     //! from ktlint (Copyright 2019-2026 Pinterest, Inc., Copyright 2016-2019 Stanley Shyiko; MIT License).

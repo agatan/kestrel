@@ -323,6 +323,7 @@ pub(super) fn parse_imports_layout(layout: &str) -> Result<Vec<PatternEntry>, St
 
 
 #[cfg(test)]
+#[allow(unused_variables, unused_imports)] // converted ktlint tests keep the original variable layout
 mod tests_idea {
 // Port of ktlint-ruleset-standard/src/test/kotlin/com/pinterest/ktlint/ruleset/standard/rules//private/tmp/claude-501/-Users-agatan-repos-src-github-com-agatan-ktrs/6b86509f-b1ac-4c8b-b14a-b2dcd44ff2b0/scratchpad/ktsrc/ImportOrderingRuleIdeaTest.kt
 // from ktlint (Copyright 2019-2026 Pinterest, Inc., Copyright 2016-2019 Stanley Shyiko; MIT License).
@@ -510,6 +511,7 @@ val bar2 = Bar2()"#;
 }
 
 #[cfg(test)]
+#[allow(unused_variables, unused_imports)] // converted ktlint tests keep the original variable layout
 mod tests_ascii {
 // Port of ktlint-ruleset-standard/src/test/kotlin/com/pinterest/ktlint/ruleset/standard/rules//private/tmp/claude-501/-Users-agatan-repos-src-github-com-agatan-ktrs/6b86509f-b1ac-4c8b-b14a-b2dcd44ff2b0/scratchpad/ktsrc/ImportOrderingRuleAsciiTest.kt
 // from ktlint (Copyright 2019-2026 Pinterest, Inc., Copyright 2016-2019 Stanley Shyiko; MIT License).
@@ -651,6 +653,7 @@ import org.mockito.Mockito.`when`"#;
 }
 
 #[cfg(test)]
+#[allow(unused_variables, unused_imports)] // converted ktlint tests keep the original variable layout
 mod tests_custom {
 // Port of ktlint-ruleset-standard/src/test/kotlin/com/pinterest/ktlint/ruleset/standard/rules//private/tmp/claude-501/-Users-agatan-repos-src-github-com-agatan-ktrs/6b86509f-b1ac-4c8b-b14a-b2dcd44ff2b0/scratchpad/ktsrc/ImportOrderingRuleCustomTest.kt
 // from ktlint (Copyright 2019-2026 Pinterest, Inc., Copyright 2016-2019 Stanley Shyiko; MIT License).
@@ -872,6 +875,7 @@ object TestData {
 }
 
 #[cfg(test)]
+#[allow(unused_variables, unused_imports)] // converted ktlint tests keep the original variable layout
 mod tests_misc {
 // Port of ktlint-ruleset-standard/src/test/kotlin/com/pinterest/ktlint/ruleset/standard/rules//private/tmp/claude-501/-Users-agatan-repos-src-github-com-agatan-ktrs/6b86509f-b1ac-4c8b-b14a-b2dcd44ff2b0/scratchpad/ktsrc/ImportOrderingRuleTest.kt
 // from ktlint (Copyright 2019-2026 Pinterest, Inc., Copyright 2016-2019 Stanley Shyiko; MIT License).
