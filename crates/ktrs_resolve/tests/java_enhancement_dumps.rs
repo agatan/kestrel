@@ -15,7 +15,7 @@ use ktrs_resolve::java::scopes::{java_use_site_member_scope, JavaOverridabilityR
 use ktrs_resolve::java::session::{JavaLanguageSettings, JavaSession, LibraryJavaSession};
 use ktrs_resolve::library::LibraryOptions;
 use ktrs_resolve::member_scopes::override_checker::PlatformSpecificOverridabilityRules;
-use ktrs_resolve::member_scopes::{FirScope, ScopeEnv, ScopeSession};
+use ktrs_resolve::member_scopes::{ScopeEnv, ScopeSession};
 use ktrs_resolve::providers::SymbolProvider;
 use ktrs_sema::hir::{FileId, HirFile};
 use ktrs_sema::name::{ClassId, Name};
@@ -33,8 +33,16 @@ fn kotlin_repo() -> Option<PathBuf> {
 }
 
 fn jar(group: &str, artifact: &str, version: &str) -> Option<PathBuf> {
-    let dir = Path::new(&std::env::var_os("HOME")?).join(".gradle/caches/modules-2/files-2.1").join(group).join(artifact).join(version);
-    std::fs::read_dir(dir).ok()?.flatten().map(|h| h.path().join(format!("{artifact}-{version}.jar"))).find(|p| p.exists())
+    let dir = Path::new(&std::env::var_os("HOME")?)
+        .join(".gradle/caches/modules-2/files-2.1")
+        .join(group)
+        .join(artifact)
+        .join(version);
+    std::fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .map(|h| h.path().join(format!("{artifact}-{version}.jar")))
+        .find(|p| p.exists())
 }
 
 fn jdk_image() -> Option<PathBuf> {
@@ -108,8 +116,15 @@ fn render(t: TypeId) -> String {
             if let (Some(lc), Some(uc)) = (l.class_id(), u.class_id()) {
                 let ls = class_name(lc);
                 let us = class_name(uc);
-                if ls.starts_with("kotlin/collections/Mutable") && ls.replacen("Mutable", "", 1) == us && !l.is_marked_nullable() && u.is_marked_nullable() {
-                    return format!("{}!", render_class(t, &us.replacen("collections/", "collections/(Mutable)", 1), l.type_arguments(), false));
+                if ls.starts_with("kotlin/collections/Mutable")
+                    && ls.replacen("Mutable", "", 1) == us
+                    && !l.is_marked_nullable()
+                    && u.is_marked_nullable()
+                {
+                    return format!(
+                        "{}!",
+                        render_class(t, &us.replacen("collections/", "collections/(Mutable)", 1), l.type_arguments(), false)
+                    );
                 }
             }
             format!("ft<{}, {}>", render(l), render(u))
@@ -173,7 +188,13 @@ fn signature_of(f: CallableSymbol) -> String {
                 .value_parameters
                 .iter()
                 .enumerate()
-                .map(|(i, p)| format!("{}: {}", p.name.as_str(), render_with_warning(p.ty, warnings.and_then(|w| w.value_parameters.get(i).copied().flatten()))))
+                .map(|(i, p)| {
+                    format!(
+                        "{}: {}",
+                        p.name.as_str(),
+                        render_with_warning(p.ty, warnings.and_then(|w| w.value_parameters.get(i).copied().flatten()))
+                    )
+                })
                 .collect();
             format!("({}): {rt}", params.join(", "))
         }
@@ -293,18 +314,32 @@ fn enhancement_dumps() {
             .files
             .iter()
             .filter(|f| f.name.ends_with(".java"))
-            .map(|f| JavaSourceFile { path: PathBuf::from(&f.name), text: Some(f.text.as_str().into()) })
+            .map(|f| JavaSourceFile {
+                path: PathBuf::from(&f.name),
+                text: Some(f.text.as_str().into()),
+            })
             .collect();
         let provider = Arc::new(JavaSourceSymbolProvider::new(SessionId(1), &cp, files, None));
         let session: &'static LibraryJavaSession = Box::leak(Box::new(LibraryJavaSession::new(JavaLanguageSettings::default())));
-        session.bind(vec![provider.clone() as Arc<dyn SymbolProvider>, lib.library.clone(), lib.builtins.clone()]);
+        session.bind(vec![
+            provider.clone() as Arc<dyn SymbolProvider>,
+            lib.library.clone(),
+            lib.builtins.clone(),
+        ]);
         provider.facade.bind(session);
-        let env: &'static Env = Box::leak(Box::new(Env { session, rules: Default::default() }));
+        let env: &'static Env = Box::leak(Box::new(Env {
+            session,
+            rules: Default::default(),
+        }));
         let _ = env.rules.set(JavaOverridabilityRules::new(env));
         let ss = ScopeSession::new(env);
         for (class, member, expected) in expected(&dump) {
             // Nested warning attributes are not represented (see `signature::EnhancementWarnings`).
-            if expected.matches("Enhanced for warning(").count() > expected.matches(": Enhanced for warning(").count() + usize::from(expected.starts_with("Enhanced")) + expected.matches("): Enhanced for warning(").count() {
+            if expected.matches("Enhanced for warning(").count()
+                > expected.matches(": Enhanced for warning(").count()
+                    + usize::from(expected.starts_with("Enhanced"))
+                    + expected.matches("): Enhanced for warning(").count()
+            {
                 continue;
             }
             let top = class.split('.').next().unwrap();

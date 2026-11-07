@@ -12,9 +12,7 @@
 use rustc_hash::FxHashMap;
 use smallvec::SmallVec;
 
-use ktrs_java::model::{
-    JavaAnnotation, JavaArrayType, JavaClassifier, JavaClassifierType, JavaType, JavaTypeParameterRef, PrimitiveType,
-};
+use ktrs_java::model::{JavaAnnotation, JavaArrayType, JavaClassifier, JavaClassifierType, JavaType, JavaTypeParameterRef, PrimitiveType};
 use ktrs_sema::name::{ClassId, FqName, Name};
 use ktrs_sema::standard::standard_class_ids;
 use ktrs_sema::symbols::{ClassLikeKind, ClassSymbol};
@@ -54,7 +52,10 @@ pub struct TypeParameterStack<'a> {
 
 impl<'a> TypeParameterStack<'a> {
     pub fn child(parent: &'a TypeParameterStack<'a>) -> TypeParameterStack<'a> {
-        TypeParameterStack { own: SmallVec::new(), parent: Some(parent) }
+        TypeParameterStack {
+            own: SmallVec::new(),
+            parent: Some(parent),
+        }
     }
 
     pub fn get(&self, r: JavaTypeParameterRef) -> Option<TypeParamId> {
@@ -75,7 +76,11 @@ pub struct JavaTypeConverter<'a> {
 
 impl<'a> JavaTypeConverter<'a> {
     pub fn new(facade: &'a JavaFacade, stack: &'a TypeParameterStack<'a>) -> JavaTypeConverter<'a> {
-        JavaTypeConverter { facade, session: facade.session(), stack }
+        JavaTypeConverter {
+            facade,
+            session: facade.session(),
+            stack,
+        }
     }
 
     fn env(&self) -> JavaAwareEnv<'a> {
@@ -196,9 +201,10 @@ impl<'a> JavaTypeConverter<'a> {
                         None
                     };
                     match type_parameters {
-                        Some(params) if !mode.inside_annotation() => {
-                            projections_for_raw_type(self.env(), params).into_iter().map(Projection::Invariant).collect()
-                        }
+                        Some(params) if !mode.inside_annotation() => projections_for_raw_type(self.env(), params)
+                            .into_iter()
+                            .map(Projection::Invariant)
+                            .collect(),
                         _ => (0..self.all_type_parameters_number(java_id)).map(|_| Projection::Star).collect(),
                     }
                 } else if lower_class != Some(class_id) && !ct.type_arguments.is_empty() {
@@ -259,7 +265,9 @@ impl<'a> JavaTypeConverter<'a> {
         if !map.is_read_only(class_id.as_fq_name()) {
             return false;
         }
-        let Some(mutable) = map.read_only_to_mutable(class_id) else { return false };
+        let Some(mutable) = map.read_only_to_mutable(class_id) else {
+            return false;
+        };
         if !ct.type_arguments.last().is_some_and(|a| a.is_super_wildcard()) {
             return false;
         }
@@ -383,7 +391,9 @@ fn erase_to_upper_bound(env: JavaAwareEnv<'_>, p: TypeParamId, cache: &mut FxHas
 }
 
 fn recursion_marker(p: TypeParamId) -> TypeId {
-    TypeId::error(ErrorKind::Other(format!("RecursiveTypeParameterDuringErasure:{}", p.name().as_str()).into()))
+    TypeId::error(ErrorKind::Other(
+        format!("RecursiveTypeParameterDuringErasure:{}", p.name().as_str()).into(),
+    ))
 }
 
 fn is_recursion_marker(t: TypeId) -> bool {

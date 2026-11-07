@@ -17,8 +17,8 @@ use ktrs_sema::typesystem::{AbstractTypeChecker, TypeContext};
 
 use super::qualifier_resolver::{annotation_of, TypeQualifierResolver};
 use super::qualifiers::{
-    AnnotationQualifierApplicabilityType as A, JavaDefaultQualifiers, JavaTypeQualifiers, JavaTypeQualifiersByElementType,
-    MutabilityQualifier, NullabilityQualifier, NullabilityQualifierWithMigrationStatus, WithMigrationStatus,
+    AnnotationQualifierApplicabilityType as A, JavaDefaultQualifiers, JavaTypeQualifiers, JavaTypeQualifiersByElementType, MutabilityQualifier,
+    NullabilityQualifier, NullabilityQualifierWithMigrationStatus, WithMigrationStatus,
 };
 use crate::java::class_map::java_to_kotlin_class_map;
 use crate::java::session::JavaAwareEnv;
@@ -96,7 +96,11 @@ impl<'a> SignatureParts<'a> {
 
     /// `containerAnnotations`: filtered by `isAnnotationApplicableFromContainer`.
     fn container_annotations(&self) -> Vec<AnnotationValue> {
-        self.container_annotations.iter().filter(|a| self.resolver.is_annotation_applicable_from_container(a)).cloned().collect()
+        self.container_annotations
+            .iter()
+            .filter(|a| self.resolver.is_annotation_applicable_from_container(a))
+            .cloned()
+            .collect()
     }
 
     /// `KotlinTypeMarker.nullabilityQualifier`.
@@ -182,8 +186,11 @@ impl<'a> SignatureParts<'a> {
             type_annotations_list
         } else if !type_parameter_bounds && t.ty.is_some_and(Self::is_array_or_primitive_array) {
             // `enableImprovementsInStrictMode`: TYPE_USE container annotations are not applied twice.
-            let mut c: Vec<AnnotationValue> =
-                self.container_annotations().into_iter().filter(|a| !self.resolver.is_type_use_annotation(a)).collect();
+            let mut c: Vec<AnnotationValue> = self
+                .container_annotations()
+                .into_iter()
+                .filter(|a| !self.resolver.is_type_use_annotation(a))
+                .collect();
             c.extend(type_annotations_list);
             c
         } else {
@@ -206,14 +213,16 @@ impl<'a> SignatureParts<'a> {
         let default_nullability = get_default_nullability(referenced_parameter_bounds_nullability, default);
         let definitely_not_null = referenced_parameter_bounds_nullability.is_some_and(|b| b.qualifier == NullabilityQualifier::NotNull)
             || (type_parameter_use.is_some() && default.is_some_and(|d| d.definitely_not_null));
-        let substituted_parameter_bounds_nullability =
-            t.type_parameter_for_argument.and_then(|p| self.bounds_nullability(ctx, p)).map(|b| {
-                if b.qualifier == NullabilityQualifier::Nullable {
-                    WithMigrationStatus { qualifier: NullabilityQualifier::ForceFlexibility, ..b }
-                } else {
-                    b
+        let substituted_parameter_bounds_nullability = t.type_parameter_for_argument.and_then(|p| self.bounds_nullability(ctx, p)).map(|b| {
+            if b.qualifier == NullabilityQualifier::Nullable {
+                WithMigrationStatus {
+                    qualifier: NullabilityQualifier::ForceFlexibility,
+                    ..b
                 }
-            });
+            } else {
+                b
+            }
+        });
         let result = most_specific(substituted_parameter_bounds_nullability, default_nullability);
         JavaTypeQualifiers {
             nullability: result.map(|r| r.qualifier),
@@ -255,8 +264,11 @@ impl<'a> SignatureParts<'a> {
         if !have_nullability_qualifier.iter().any(|b| self.should_propagate_bound_nullness(*b)) {
             return Some(WithMigrationStatus::new(NullabilityQualifier::ForceFlexibility));
         }
-        let qualifier =
-            if bounds.iter().all(|b| ctx.is_nullable_type(*b)) { NullabilityQualifier::Nullable } else { NullabilityQualifier::NotNull };
+        let qualifier = if bounds.iter().all(|b| ctx.is_nullable_type(*b)) {
+            NullabilityQualifier::Nullable
+        } else {
+            NullabilityQualifier::NotNull
+        };
         Some(WithMigrationStatus::new(qualifier))
     }
 
@@ -296,7 +308,11 @@ impl<'a> SignatureParts<'a> {
                     .iter()
                     .enumerate()
                     .filter_map(|(k, s)| {
-                        let w = if index == 0 { overrides_for_warnings.get(k).copied().flatten() } else { None };
+                        let w = if index == 0 {
+                            overrides_for_warnings.get(k).copied().flatten()
+                        } else {
+                            None
+                        };
                         s.get(index).and_then(|e| e.ty).map(|ty| self.extract_qualifiers(ty, w))
                     })
                     .collect();
@@ -346,10 +362,16 @@ impl<'a> SignatureParts<'a> {
             .iter()
             .enumerate()
             .map(|(i, p)| match args.get(i).copied().and_then(Projection::type_or_none) {
-                None => TypeAndDefaultQualifiers { ty: None, default_qualifiers: parent_defaults, type_parameter_for_argument: Some(*p) },
+                None => TypeAndDefaultQualifiers {
+                    ty: None,
+                    default_qualifiers: parent_defaults,
+                    type_parameter_for_argument: Some(*p),
+                },
                 Some(arg) => TypeAndDefaultQualifiers {
                     ty: Some(arg),
-                    default_qualifiers: self.resolver.extract_and_merge_default_qualifiers(parent_defaults, &type_annotations(arg), false),
+                    default_qualifiers: self
+                        .resolver
+                        .extract_and_merge_default_qualifiers(parent_defaults, &type_annotations(arg), false),
                     type_parameter_for_argument: Some(*p),
                 },
             })
@@ -368,7 +390,9 @@ fn get_default_nullability(
             return Some(d.nullability_qualifier);
         }
     }
-    referenced_parameter_bounds_nullability.filter(|b| b.qualifier == NullabilityQualifier::NotNull).or(default_nullability)
+    referenced_parameter_bounds_nullability
+        .filter(|b| b.qualifier == NullabilityQualifier::NotNull)
+        .or(default_nullability)
 }
 
 /// `mostSpecific`.

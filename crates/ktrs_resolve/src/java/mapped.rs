@@ -33,8 +33,8 @@ use crate::member_scopes::concurrent::leak;
 use crate::member_scopes::session::ScopeSession;
 use crate::member_scopes::subst::ScopeSubstitutor;
 use crate::member_scopes::{
-    any_overridden_of, containing_class_lookup_tag, default_type, is_from_supertypes, ClassifierSymbol, ContainingNamesAwareScope, FirScope,
-    NameSet, NamesAwareRef, OverriddenKind, ProcessorAction, ScopeRef, TypeScope,
+    any_overridden_of, containing_class_lookup_tag, default_type, is_from_supertypes, ClassifierSymbol, ContainingNamesAwareScope, FirScope, NameSet,
+    NamesAwareRef, OverriddenKind, ProcessorAction, ScopeRef, TypeScope,
 };
 
 /// `JvmMappedScope.JDKMemberStatus` / `HiddenEverywhereBesideSuperCallsStatus` of mapped members.
@@ -67,16 +67,25 @@ pub fn wrap_scope_with_jvm_mapped(
     filter_out_jvm_platform_declarations: bool,
 ) -> NamesAwareRef {
     let class_id = class.class_id();
-    let Some(java_class_id) = java_to_kotlin_class_map().map_kotlin_to_java(class_id.as_fq_name()) else { return declared };
-    let Some(java_class) = ss.env.class_symbol(java_class_id).filter(|c| matches!(c.data().like, ktrs_sema::symbols::ClassLikeKind::Class(_)))
+    let Some(java_class_id) = java_to_kotlin_class_map().map_kotlin_to_java(class_id.as_fq_name()) else {
+        return declared;
+    };
+    let Some(java_class) = ss
+        .env
+        .class_symbol(java_class_id)
+        .filter(|c| matches!(c.data().like, ktrs_sema::symbols::ClassLikeKind::Class(_)))
     else {
         return declared;
     };
     if FunctionTypeKind::of_class_id(class_id).is_some() || class_id == standard_class_ids().any {
         return declared;
     }
-    let java_scope = if java_class.data().origin.is_java() { java_use_site_member_scope(ss, java_class) } else { ss.unsubstituted_scope(java_class) };
-    JvmMappedScope::new(ss, class, java_class, declared, java_scope, filter_out_jvm_platform_declarations)
+    let java_scope = if java_class.data().origin.is_java() {
+        java_use_site_member_scope(ss, java_class)
+    } else {
+        ss.unsubstituted_scope(java_class)
+    };
+    JvmMappedScope::build(ss, class, java_class, declared, java_scope, filter_out_jvm_platform_declarations)
 }
 
 /// `JvmMappedScope`.
@@ -96,7 +105,7 @@ pub struct JvmMappedScope {
 }
 
 impl JvmMappedScope {
-    fn new(
+    fn build(
         ss: &'static ScopeSession,
         kotlin_class: ClassSymbol,
         java_class: ClassSymbol,
@@ -178,13 +187,18 @@ impl JvmMappedScope {
     /// `FirJvmPlatformDeclarationFilter.isFunctionAvailable`.
     fn is_function_available(&self, f: CallableSymbol) -> bool {
         let platform_dependent = ClassId::from_string("kotlin/internal/PlatformDependent");
-        let is_platform_dependent = f.data().annotations.get().is_some_and(|a| a.iter().any(|a| a.class_id == platform_dependent));
+        let is_platform_dependent = f
+            .data()
+            .annotations
+            .get()
+            .is_some_and(|a| a.iter().any(|a| a.class_id == platform_dependent));
         if !is_platform_dependent {
             return true;
         }
         let d = self.descriptor(f);
         let mut found = false;
-        self.java_scope.process_functions_by_name(f.name(), &mut |j| found |= self.descriptor(j) == d);
+        self.java_scope
+            .process_functions_by_name(f.name(), &mut |j| found |= self.descriptor(j) == d);
         found
     }
 
@@ -250,7 +264,11 @@ impl JvmMappedScope {
         let substitutor = substitutor_by_map(self.substitution.clone(), false);
         let subst = |t: TypeId| substitutor.substitute_or_self(ctx, t);
         let d = s.data();
-        let mut data = CallableData::new(d.kind, ktrs_sema::name::CallableId::member(self.kotlin_class.class_id(), s.name()), d.origin);
+        let mut data = CallableData::new(
+            d.kind,
+            ktrs_sema::name::CallableId::member(self.kotlin_class.class_id(), s.name()),
+            d.origin,
+        );
         data.type_parameters = d.type_parameters.clone();
         data.dispatch_receiver_type = (d.kind != CallableKind::Constructor).then(|| default_type(self.kotlin_class));
         data.original = Some(s);
@@ -277,8 +295,11 @@ impl JvmMappedScope {
         if let Some(f) = HIDDEN_FAKES.read().get(&key) {
             return *f;
         }
-        let mut data =
-            CallableData::new(CallableKind::Function, ktrs_sema::name::CallableId::member(self.kotlin_class.class_id(), name), self.kotlin_class.data().origin);
+        let mut data = CallableData::new(
+            CallableKind::Function,
+            ktrs_sema::name::CallableId::member(self.kotlin_class.class_id(), name),
+            self.kotlin_class.data().origin,
+        );
         data.dispatch_receiver_type = Some(default_type(self.kotlin_class));
         let f = CallableSymbol::alloc(data);
         let d = f.data();
@@ -286,7 +307,13 @@ impl JvmMappedScope {
             Some(p) => TypeId::type_parameter(*p, false),
             None => TypeId::error(ktrs_sema::types::ErrorKind::Other("No type parameter found".into())),
         };
-        d.status.set(Status { visibility: Visibility::Public, modality: Modality::Open, flags: 0 }).expect("fresh");
+        d.status
+            .set(Status {
+                visibility: Visibility::Public,
+                modality: Modality::Open,
+                flags: 0,
+            })
+            .expect("fresh");
         d.signature.set(Signature::default()).expect("fresh");
         d.return_type.set(rt).expect("fresh");
         d.annotations.set(Box::new([])).expect("fresh");
@@ -314,7 +341,12 @@ impl FirScope for JvmMappedScope {
         let mut jdk: Vec<CallableSymbol> = Vec::new();
         self.java_scope.process_functions_by_name(name, &mut |s| jdk.push(s));
         for s in jdk {
-            let public_api = s.data().status.get().is_some_and(|st| matches!(st.visibility, Visibility::Public | Visibility::Protected | Visibility::ProtectedAndPackage));
+            let public_api = s.data().status.get().is_some_and(|st| {
+                matches!(
+                    st.visibility,
+                    Visibility::Public | Visibility::Protected | Visibility::ProtectedAndPackage
+                )
+            });
             if !self.is_declared_in_mapped_java_class(s) || !public_api {
                 continue;
             }
@@ -323,7 +355,9 @@ impl FirScope for JvmMappedScope {
                 let mut v: Vec<String> = declared.iter().map(|d| self.descriptor(*d)).collect();
                 if let Some(mutable) = java_to_kotlin_class_map().read_only_to_mutable(self.kotlin_class.class_id()) {
                     if let Some(m) = self.ss.env.class_symbol(mutable) {
-                        self.ss.declared_member_scope(m).process_functions_by_name(name, &mut |f| v.push(self.descriptor(f)));
+                        self.ss
+                            .declared_member_scope(m)
+                            .process_functions_by_name(name, &mut |f| v.push(self.descriptor(f)));
                     }
                 }
                 v
@@ -339,7 +373,10 @@ impl FirScope for JvmMappedScope {
             // Overrides of members declared in built-ins (`contains(Object)` loaded as
             // `contains(E)`) are not additional JDK members.
             if any_overridden_of(self.java_scope, OverriddenKind::Function, s, |o| {
-                matches!(o.data().origin, ktrs_sema::symbols::Origin::BuiltIns | ktrs_sema::symbols::Origin::Library { .. })
+                matches!(
+                    o.data().origin,
+                    ktrs_sema::symbols::Origin::BuiltIns | ktrs_sema::symbols::Origin::Library { .. }
+                )
             }) {
                 continue;
             }
@@ -381,12 +418,23 @@ impl FirScope for JvmMappedScope {
         self.java_scope.process_declared_constructors(&mut |c| java_ctors.push(c));
         for j in java_ctors {
             let jd = j.data();
-            let public_api = jd.status.get().is_some_and(|st| matches!(st.visibility, Visibility::Public | Visibility::Protected | Visibility::ProtectedAndPackage));
-            let deprecated = jd.annotations.get().is_some_and(|a| a.iter().any(|a| a.class_id == standard_class_ids().annotations.deprecated));
+            let public_api = jd.status.get().is_some_and(|st| {
+                matches!(
+                    st.visibility,
+                    Visibility::Public | Visibility::Protected | Visibility::ProtectedAndPackage
+                )
+            });
+            let deprecated = jd
+                .annotations
+                .get()
+                .is_some_and(|a| a.iter().any(|a| a.class_id == standard_class_ids().annotations.deprecated));
             if !public_api || deprecated {
                 continue;
             }
-            if !JVM_BUILT_INS_SIGNATURES.visible_constructor_signatures.contains(&signature(self.java_class.class_id(), &self.descriptor(j))) {
+            if !JVM_BUILT_INS_SIGNATURES
+                .visible_constructor_signatures
+                .contains(&signature(self.java_class.class_id(), &self.descriptor(j)))
+            {
                 continue;
             }
             let params = &jd.signature.get().expect("signature").value_parameters;
@@ -395,7 +443,11 @@ impl FirScope for JvmMappedScope {
             }
             let shadowed = kotlin_ctors.iter().any(|k| {
                 let kp = &k.data().signature.get().expect("signature").value_parameters;
-                kp.len() == params.len() && kp.iter().zip(params.iter()).all(|(a, b)| AbstractTypeChecker::equal_types_ctx(ctx, a.ty, b.ty, false, false))
+                kp.len() == params.len()
+                    && kp
+                        .iter()
+                        .zip(params.iter())
+                        .all(|(a, b)| AbstractTypeChecker::equal_types_ctx(ctx, a.ty, b.ty, false, false))
             });
             if shadowed {
                 continue;
@@ -420,13 +472,24 @@ impl ContainingNamesAwareScope for JvmMappedScope {
 }
 
 impl TypeScope for JvmMappedScope {
-    fn process_direct_overridden_functions_with_base_scope(&self, _: CallableSymbol, _: &mut dyn FnMut(CallableSymbol, ScopeRef) -> ProcessorAction) -> ProcessorAction {
+    fn process_direct_overridden_functions_with_base_scope(
+        &self,
+        _: CallableSymbol,
+        _: &mut dyn FnMut(CallableSymbol, ScopeRef) -> ProcessorAction,
+    ) -> ProcessorAction {
         ProcessorAction::None
     }
-    fn process_direct_overridden_properties_with_base_scope(&self, _: CallableSymbol, _: &mut dyn FnMut(CallableSymbol, ScopeRef) -> ProcessorAction) -> ProcessorAction {
+    fn process_direct_overridden_properties_with_base_scope(
+        &self,
+        _: CallableSymbol,
+        _: &mut dyn FnMut(CallableSymbol, ScopeRef) -> ProcessorAction,
+    ) -> ProcessorAction {
         ProcessorAction::None
     }
     fn describe(&self) -> String {
-        format!("JVM mapped scope for {}", crate::member_scopes::fir_class_id_string(self.kotlin_class.class_id()))
+        format!(
+            "JVM mapped scope for {}",
+            crate::member_scopes::fir_class_id_string(self.kotlin_class.class_id())
+        )
     }
 }

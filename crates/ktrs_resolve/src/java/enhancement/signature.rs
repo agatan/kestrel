@@ -51,7 +51,7 @@ use crate::java::type_conversion::{ConversionMode, JavaTypeConverter};
 /// `FirAnnotationTypeQualifierResolver.extractDefaultQualifiers(firClass)`: the outer class's (or
 /// the package's) defaults merged with the class's annotations. Cached per class.
 pub fn class_default_qualifiers(sym: ClassSymbol) -> Option<JavaTypeQualifiersByElementType> {
-    let Some(info) = java_class_info(sym) else { return None };
+    let info = java_class_info(sym)?;
     *info.default_qualifiers.get_or_init(|| {
         let session = info.facade.session();
         let resolver = TypeQualifierResolver::new(session);
@@ -257,14 +257,25 @@ fn purely_implemented_supertypes(sym: ClassSymbol, info: &JavaClassInfo, session
     let concurrent_map = settings.supports(JavaLanguageFeature::ConcurrentMapPurelyImplemented);
     let ids: Vec<ClassId> = [
         from_annotation,
-        if concurrent_map { pure_implementation_with_updates(class_id) } else { None },
+        if concurrent_map {
+            pure_implementation_with_updates(class_id)
+        } else {
+            None
+        },
         fake_pure_implementation(class_id),
     ]
     .into_iter()
     .flatten()
     .collect();
-    let for_warnings = if concurrent_map { None } else { pure_implementation_with_updates(class_id) };
-    let types = ids.into_iter().filter_map(|id| build_purely_implemented_supertype(sym, session, id, from_annotation, false)).collect();
+    let for_warnings = if concurrent_map {
+        None
+    } else {
+        pure_implementation_with_updates(class_id)
+    };
+    let types = ids
+        .into_iter()
+        .filter_map(|id| build_purely_implemented_supertype(sym, session, id, from_annotation, false))
+        .collect();
     let warning = for_warnings.and_then(|id| build_purely_implemented_supertype(sym, session, id, from_annotation, true));
     (types, warning)
 }
@@ -292,7 +303,9 @@ fn build_purely_implemented_supertype(
         .into_iter()
         .map(|t| {
             if for_warnings {
-                let TypeKind::TypeParameter { param, .. } = t.kind() else { unreachable!() };
+                let TypeKind::TypeParameter { param, .. } = t.kind() else {
+                    unreachable!()
+                };
                 Projection::Invariant(new_flexible(t, TypeId::type_parameter(*param, true)))
             } else {
                 Projection::Invariant(t)
@@ -336,7 +349,10 @@ pub struct EnhancedSymbolsStorage {
 
 impl EnhancedSymbolsStorage {
     pub fn new(session: &'static dyn JavaSession) -> EnhancedSymbolsStorage {
-        EnhancedSymbolsStorage { session, cache: RwLock::new(FxHashMap::default()) }
+        EnhancedSymbolsStorage {
+            session,
+            cache: RwLock::new(FxHashMap::default()),
+        }
     }
 
     /// `enhancedFunction` / `enhancedConstructor` / `enhancedProperty`: the enhanced version of
@@ -349,7 +365,13 @@ impl EnhancedSymbolsStorage {
         let Some(info) = java_member_info(member) else { return member };
         let enhanced = match enhance_member(self.session, member, info, overridden) {
             Some((s, warnings)) => {
-                ENHANCED.write().insert(s, Box::leak(Box::new(EnhancedMemberInfo { unenhanced: member, warnings })));
+                ENHANCED.write().insert(
+                    s,
+                    Box::leak(Box::new(EnhancedMemberInfo {
+                        unenhanced: member,
+                        warnings,
+                    })),
+                );
                 s
             }
             None => member,
@@ -360,7 +382,9 @@ impl EnhancedSymbolsStorage {
 
 /// The warnings of the enhanced Java member an overridden member was copied from.
 fn overridden_warnings(member: CallableSymbol) -> Option<&'static EnhancementWarnings> {
-    enhanced_member_info(crate::member_scopes::unwrap_fake_overrides(member))?.warnings.as_ref()
+    enhanced_member_info(crate::member_scopes::unwrap_fake_overrides(member))?
+        .warnings
+        .as_ref()
 }
 
 /// The type enhanced for warnings of the `index`-th parameter position of an overridden member.
@@ -403,7 +427,12 @@ fn descriptor(class: &JavaClass, t: &JavaType, method_type_parameters: &[ktrs_ja
     descriptor_rec(class, t, method_type_parameters, &mut Vec::new())
 }
 
-fn descriptor_rec(class: &JavaClass, t: &JavaType, method_type_parameters: &[ktrs_java::model::JavaTypeParameter], visited: &mut Vec<Name>) -> String {
+fn descriptor_rec(
+    class: &JavaClass,
+    t: &JavaType,
+    method_type_parameters: &[ktrs_java::model::JavaTypeParameter],
+    visited: &mut Vec<Name>,
+) -> String {
     match t {
         JavaType::Primitive(p) => match p.ty {
             None => "V".into(),
@@ -452,8 +481,17 @@ fn internal_name(id: ClassId) -> String {
 }
 
 /// `PREDEFINED_FUNCTION_ENHANCEMENT_INFO_BY_SIGNATURE[signature]` of a Java method.
-fn predefined_info(class: ClassId, java: &JavaClass, method: &ktrs_java::model::JavaMethod, session: &dyn JavaSession) -> Option<PredefinedFunctionEnhancementInfo> {
-    let params: String = method.value_parameters.iter().map(|p| descriptor(java, &p.ty, &method.type_parameters)).collect();
+fn predefined_info(
+    class: ClassId,
+    java: &JavaClass,
+    method: &ktrs_java::model::JavaMethod,
+    session: &dyn JavaSession,
+) -> Option<PredefinedFunctionEnhancementInfo> {
+    let params: String = method
+        .value_parameters
+        .iter()
+        .map(|p| descriptor(java, &p.ty, &method.type_parameters))
+        .collect();
     let ret = descriptor(java, &method.return_type, &method.type_parameters);
     let key = format!("{}.{}({params}){ret}", internal_name(class), method.name.as_str());
     let info = PREDEFINED_FUNCTION_ENHANCEMENT_INFO_BY_SIGNATURE.get(&key)?;
@@ -475,7 +513,9 @@ fn parameter_annotations(class_info: &JavaClassInfo, kind: JavaMemberKind, index
         }
         _ => return Vec::new(),
     };
-    params.get(index).map_or_else(Vec::new, |p| convert_annotations(class_info.facade, &p.annotations, false))
+    params
+        .get(index)
+        .map_or_else(Vec::new, |p| convert_annotations(class_info.facade, &p.annotations, false))
 }
 
 /// `enhance(original, name, precomputedOverridden)` for functions and constructors,
@@ -523,7 +563,10 @@ fn enhance_member(
         nd.return_type.set(t).expect("fresh");
         nd.annotations.set(annotations.into()).expect("fresh");
         nd.constant.set(d.constant.get().cloned().flatten()).expect("fresh");
-        let warnings = warning.map(|w| EnhancementWarnings { return_type: Some(w), ..Default::default() });
+        let warnings = warning.map(|w| EnhancementWarnings {
+            return_type: Some(w),
+            ..Default::default()
+        });
         return Some((s, warnings));
     }
 
@@ -566,7 +609,12 @@ fn enhance_member(
             .collect();
         let applicability = A::MethodReturnType;
         let p = parts(env, &resolver, annotations, true, false, applicability, default_qualifiers, false);
-        enhance_type(&p, return_type, &overridden_returns, predefined.as_ref().and_then(|i| i.return_type_info.as_ref()))
+        enhance_type(
+            &p,
+            return_type,
+            &overridden_returns,
+            predefined.as_ref().and_then(|i| i.return_type_info.as_ref()),
+        )
     } else {
         (return_type, None)
     };
@@ -582,8 +630,12 @@ fn enhance_member(
         };
         key(a).cmp(&key(b))
     });
-    let context_count = representative.and_then(|r| r.data().signature.get()).map_or(0, |s| s.context_parameters.len());
-    let has_receiver = representative.and_then(|r| r.data().signature.get()).is_some_and(|s| s.receiver.is_some());
+    let context_count = representative
+        .and_then(|r| r.data().signature.get())
+        .map_or(0, |s| s.context_parameters.len());
+    let has_receiver = representative
+        .and_then(|r| r.data().signature.get())
+        .is_some_and(|s| s.receiver.is_some());
 
     let sig = d.signature.get().expect("Java member signature");
     let mut enhanced_params: Vec<(TypeId, Option<TypeId>)> = Vec::with_capacity(sig.value_parameters.len());
@@ -594,7 +646,16 @@ fn enhance_member(
             .iter()
             .filter_map(|o| Some((overridden_parameter_type(*o, index)?, overridden_parameter_warning(*o, index))))
             .collect();
-        let p = parts(env, &resolver, &param_annotations, false, false, A::ValueParameter, defaults, vp.vararg_element.is_some());
+        let p = parts(
+            env,
+            &resolver,
+            &param_annotations,
+            false,
+            false,
+            A::ValueParameter,
+            defaults,
+            vp.vararg_element.is_some(),
+        );
         let predefined_param = predefined.as_ref().and_then(|i| i.parameters_info.get(index)).and_then(|p| p.as_ref());
         let _ = is_annotation_class;
         enhanced_params.push(enhance_type(&p, vp.ty, &overridden_types, predefined_param));
@@ -618,8 +679,11 @@ fn enhance_member(
     let substitutor: Option<Box<dyn ConeSubstitutor>> = if new_params.is_empty() {
         None
     } else {
-        let map: SmallVec<[(TypeParamId, TypeId); 4]> =
-            own_params.iter().zip(&new_params).map(|(o, n)| (*o, TypeId::type_parameter(*n, false))).collect();
+        let map: SmallVec<[(TypeParamId, TypeId); 4]> = own_params
+            .iter()
+            .zip(&new_params)
+            .map(|(o, n)| (*o, TypeId::type_parameter(*n, false)))
+            .collect();
         Some(substitutor_by_map(map, false))
     };
     let subst = |t: TypeId| match &substitutor {
@@ -627,14 +691,23 @@ fn enhance_member(
         None => t,
     };
     for ((n, o), bounds) in new_params.iter().zip(&own_params).zip(&enhanced_bounds) {
-        n.data().bounds.set(bounds.iter().map(|b| subst(*b)).collect()).expect("fresh type parameter");
-        n.data().annotations.set(o.data().annotations.get().cloned().unwrap_or_default()).expect("fresh type parameter");
+        n.data()
+            .bounds
+            .set(bounds.iter().map(|b| subst(*b)).collect())
+            .expect("fresh type parameter");
+        n.data()
+            .annotations
+            .set(o.data().annotations.get().cloned().unwrap_or_default())
+            .expect("fresh type parameter");
     }
 
     let mut context_parameters: SmallVec<[ValueParam; 0]> = SmallVec::new();
     let mut receiver = None;
     let mut value_parameters: SmallVec<[ValueParam; 2]> = SmallVec::new();
-    let mut warnings = EnhancementWarnings { return_type: return_warning.map(&subst), ..Default::default() };
+    let mut warnings = EnhancementWarnings {
+        return_type: return_warning.map(&subst),
+        ..Default::default()
+    };
     let mut any_warning = return_warning.is_some();
     for (index, (vp, (t, w))) in sig.value_parameters.iter().zip(&enhanced_params).enumerate() {
         let t = subst(*t);
@@ -661,7 +734,11 @@ fn enhance_member(
         if predefined.as_ref().is_some_and(|p| p.must_use_return_value) {
             status.flags |= sf::RETURN_VALUE_MUST_USE;
         } else if let Some(o) = overridden.iter().find_map(|o| {
-            o.data().status.get().map(|s| s.flags & (sf::RETURN_VALUE_MUST_USE | sf::RETURN_VALUE_IGNORABLE)).filter(|f| *f != 0)
+            o.data()
+                .status
+                .get()
+                .map(|s| s.flags & (sf::RETURN_VALUE_MUST_USE | sf::RETURN_VALUE_IGNORABLE))
+                .filter(|f| *f != 0)
         }) {
             status.flags |= o;
         }
@@ -678,11 +755,21 @@ fn enhance_member(
         p.data().owner.set(TypeParamOwner::Callable(s)).expect("fresh type parameter");
     }
     let nd = s.data();
-    nd.signature.set(Signature { receiver, context_parameters, value_parameters }).expect("fresh");
+    nd.signature
+        .set(Signature {
+            receiver,
+            context_parameters,
+            value_parameters,
+        })
+        .expect("fresh");
     nd.return_type.set(subst(new_return)).expect("fresh");
     // `updateIsOperatorFlagIfNeeded`.
     if is_function {
-        let dispatch_receiver = if status.has(sf::STATIC) { None } else { Some(nd.dispatch_receiver_type.unwrap_or_else(|| facade::default_type(info.class))) };
+        let dispatch_receiver = if status.has(sf::STATIC) {
+            None
+        } else {
+            Some(nd.dispatch_receiver_type.unwrap_or_else(|| facade::default_type(info.class)))
+        };
         if super::operator::is_operator(ctx, s, dispatch_receiver) {
             status.flags |= sf::OPERATOR;
         }

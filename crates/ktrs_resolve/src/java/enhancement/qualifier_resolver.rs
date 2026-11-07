@@ -14,9 +14,9 @@ use ktrs_sema::symbols::{AnnotationValue, ConstValue};
 
 use super::super::annotation_names::jvm_annotation_names;
 use super::qualifiers::{
-    built_in_type_qualifier_default, is_jspecify_or_chromium_default, AnnotationQualifierApplicabilityType, ApplicabilitySet,
-    JavaDefaultQualifiers, JavaTypeQualifiersByElementType, MutabilityQualifier, MutabilityQualifierWithMigrationStatus,
-    NullabilityQualifier, NullabilityQualifierWithMigrationStatus, WithMigrationStatus,
+    built_in_type_qualifier_default, is_jspecify_or_chromium_default, AnnotationQualifierApplicabilityType, ApplicabilitySet, JavaDefaultQualifiers,
+    JavaTypeQualifiersByElementType, MutabilityQualifier, MutabilityQualifierWithMigrationStatus, NullabilityQualifier,
+    NullabilityQualifierWithMigrationStatus, WithMigrationStatus,
 };
 use super::state::{JavaTypeEnhancementState, ReportLevel};
 use crate::java::session::JavaSession;
@@ -49,7 +49,10 @@ pub fn enum_arguments(a: &AnnotationValue) -> Vec<&'static str> {
 
 /// A type-use annotation known by class id.
 pub fn annotation_of(id: ClassId) -> AnnotationValue {
-    AnnotationValue { class_id: id, arguments: Default::default() }
+    AnnotationValue {
+        class_id: id,
+        arguments: Default::default(),
+    }
 }
 
 impl<'a> TypeQualifierResolver<'a> {
@@ -121,7 +124,10 @@ impl<'a> TypeQualifierResolver<'a> {
             return None;
         }
         let type_qualifier_default = self.find_meta(a, names.javax_type_qualifier_default)?;
-        let type_qualifier = self.meta_annotations(a).iter().find(|m| self.resolve_type_qualifier_annotation(m).is_some())?;
+        let type_qualifier = self
+            .meta_annotations(a)
+            .iter()
+            .find(|m| self.resolve_type_qualifier_annotation(m).is_some())?;
         let mut applicability = ApplicabilitySet::default();
         for e in enum_arguments(type_qualifier_default) {
             if let Some(t) = AnnotationQualifierApplicabilityType::by_java_target(e) {
@@ -208,7 +214,10 @@ impl<'a> TypeQualifierResolver<'a> {
         if level.is_ignore() {
             return None;
         }
-        Some(WithMigrationStatus { qualifier, is_for_warning_only: level.is_warning() })
+        Some(WithMigrationStatus {
+            qualifier,
+            is_for_warning_only: level.is_warning(),
+        })
     }
 
     pub fn extract_mutability(&self, annotations: &[AnnotationValue]) -> Option<MutabilityQualifierWithMigrationStatus> {
@@ -220,7 +229,9 @@ impl<'a> TypeQualifierResolver<'a> {
             return Some(q);
         }
         let (type_qualifier, applicability) = self.resolve_type_qualifier_default_annotation(a)?;
-        let jsr305_state = self.resolve_jsr305_custom_state(a).unwrap_or_else(|| self.resolve_jsr305_annotation_state(&type_qualifier));
+        let jsr305_state = self
+            .resolve_jsr305_custom_state(a)
+            .unwrap_or_else(|| self.resolve_jsr305_annotation_state(&type_qualifier));
         if jsr305_state.is_ignore() {
             return None;
         }
@@ -239,8 +250,10 @@ impl<'a> TypeQualifierResolver<'a> {
         if self.state().disabled_default_annotations() {
             return old;
         }
-        let extracted: Vec<JavaDefaultQualifiers> =
-            annotations.iter().filter_map(|a| self.extract_default_qualifiers_one(a, is_for_warning_only)).collect();
+        let extracted: Vec<JavaDefaultQualifiers> = annotations
+            .iter()
+            .filter_map(|a| self.extract_default_qualifiers_one(a, is_for_warning_only))
+            .collect();
         if extracted.is_empty() {
             return old;
         }
@@ -254,9 +267,7 @@ impl<'a> TypeQualifierResolver<'a> {
                     Some(None) => Some(None),
                     Some(Some(pre)) => {
                         let (p, e) = (pre.nullability_qualifier, q.nullability_qualifier);
-                        Some(if e == p {
-                            Some(pre)
-                        } else if e.is_for_warning_only && !p.is_for_warning_only {
+                        Some(if e == p || (e.is_for_warning_only && !p.is_for_warning_only) {
                             Some(pre)
                         } else if !e.is_for_warning_only && p.is_for_warning_only {
                             Some(*q)
@@ -306,7 +317,10 @@ impl<'a> TypeQualifierResolver<'a> {
         } else {
             return None;
         };
-        Some(WithMigrationStatus { qualifier: nullability, is_for_warning_only: report_level.is_warning() || force_warning })
+        Some(WithMigrationStatus {
+            qualifier: nullability,
+            is_for_warning_only: report_level.is_warning() || force_warning,
+        })
     }
 }
 

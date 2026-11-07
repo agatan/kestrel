@@ -15,14 +15,14 @@ use ktrs_resolve::java::scopes::{java_static_callable_member_scope, java_use_sit
 use ktrs_resolve::java::session::{JavaLanguageSettings, JavaSession, LibraryJavaSession};
 use ktrs_resolve::library::{render, LibraryOptions};
 use ktrs_resolve::member_scopes::override_checker::PlatformSpecificOverridabilityRules;
-use ktrs_resolve::member_scopes::{FirScope, ScopeEnv, ScopeSession};
+use ktrs_resolve::member_scopes::{ScopeEnv, ScopeSession};
 use ktrs_resolve::providers::SymbolProvider;
 use ktrs_sema::hir::{FileId, HirFile};
 use ktrs_sema::name::{ClassId, Name};
 use ktrs_sema::symbols::{ClassSymbol, SessionId};
+use ktrs_sema::types::{TypeId, TypeParamId};
 use ktrs_sema::typesystem::supertypes_cache::CorrespondingSupertypesCache;
 use ktrs_sema::typesystem::{ClassInfo, LanguageFeature, LanguageVersion, TypeEnv};
-use ktrs_sema::types::{TypeId, TypeParamId};
 
 fn kotlin_repo() -> Option<PathBuf> {
     let p = std::env::var_os("KOTLIN_REPO")
@@ -32,8 +32,16 @@ fn kotlin_repo() -> Option<PathBuf> {
 }
 
 fn jar(group: &str, artifact: &str, version: &str) -> Option<PathBuf> {
-    let dir = Path::new(&std::env::var_os("HOME")?).join(".gradle/caches/modules-2/files-2.1").join(group).join(artifact).join(version);
-    std::fs::read_dir(dir).ok()?.flatten().map(|h| h.path().join(format!("{artifact}-{version}.jar"))).find(|p| p.exists())
+    let dir = Path::new(&std::env::var_os("HOME")?)
+        .join(".gradle/caches/modules-2/files-2.1")
+        .join(group)
+        .join(artifact)
+        .join(version);
+    std::fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .map(|h| h.path().join(format!("{artifact}-{version}.jar")))
+        .find(|p| p.exists())
 }
 
 fn jdk_image() -> Option<PathBuf> {
@@ -96,9 +104,16 @@ impl ScopeEnv for Env {
 fn check_case(lib: &LibrarySession, cp: &ktrs_jvm::Classpath, files: Vec<JavaSourceFile>, verbose: bool) -> usize {
     let provider = Arc::new(JavaSourceSymbolProvider::new(SessionId(1), cp, files, None));
     let session: &'static LibraryJavaSession = Box::leak(Box::new(LibraryJavaSession::new(JavaLanguageSettings::default())));
-    session.bind(vec![provider.clone() as Arc<dyn SymbolProvider>, lib.library.clone(), lib.builtins.clone()]);
+    session.bind(vec![
+        provider.clone() as Arc<dyn SymbolProvider>,
+        lib.library.clone(),
+        lib.builtins.clone(),
+    ]);
     provider.facade.bind(session);
-    let env: &'static Env = Box::leak(Box::new(Env { session, rules: Default::default() }));
+    let env: &'static Env = Box::leak(Box::new(Env {
+        session,
+        rules: Default::default(),
+    }));
     let _ = env.rules.set(JavaOverridabilityRules::new(env));
     let ss = ScopeSession::new(env);
     let ids = provider.facade.model().source_top_level_classes().expect("source index");
@@ -157,10 +172,11 @@ fn java_test_files(dir: &Path, out: &mut Vec<PathBuf>) {
         let p = e.path();
         if p.is_dir() {
             java_test_files(&p, out);
-        } else if p.extension().is_some_and(|x| x == "kt") && !p.to_string_lossy().ends_with(".fir.kt") {
-            if std::fs::read_to_string(&p).is_ok_and(|t| t.lines().any(|l| l.starts_with("// FILE:") && l.trim_end().ends_with(".java"))) {
-                out.push(p);
-            }
+        } else if p.extension().is_some_and(|x| x == "kt")
+            && !p.to_string_lossy().ends_with(".fir.kt")
+            && std::fs::read_to_string(&p).is_ok_and(|t| t.lines().any(|l| l.starts_with("// FILE:") && l.trim_end().ends_with(".java")))
+        {
+            out.push(p);
         }
     }
 }
@@ -190,12 +206,17 @@ fn diagnostic_test_data_java_sources() {
             eprintln!("{}", t.display());
         }
         let text = std::fs::read_to_string(t).unwrap();
-        let Ok(case) = ktrs_conformance::parse_test(&text, "test.kt") else { continue };
+        let Ok(case) = ktrs_conformance::parse_test(&text, "test.kt") else {
+            continue;
+        };
         let files: Vec<JavaSourceFile> = case
             .files
             .iter()
             .filter(|f| f.name.ends_with(".java"))
-            .map(|f| JavaSourceFile { path: PathBuf::from(&f.name), text: Some(f.text.as_str().into()) })
+            .map(|f| JavaSourceFile {
+                path: PathBuf::from(&f.name),
+                text: Some(f.text.as_str().into()),
+            })
             .collect();
         let verbose = filter.is_some();
         match std::panic::catch_unwind(AssertUnwindSafe(|| check_case(&lib, &cp, files, verbose))) {
@@ -204,7 +225,11 @@ fn diagnostic_test_data_java_sources() {
                 classes += n;
             }
             Err(e) => {
-                let msg = e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_default();
+                let msg = e
+                    .downcast_ref::<String>()
+                    .cloned()
+                    .or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string()))
+                    .unwrap_or_default();
                 failures.push(format!("{}: {msg}", t.display()));
             }
         }

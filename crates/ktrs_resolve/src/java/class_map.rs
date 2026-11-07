@@ -85,12 +85,24 @@ impl JavaToKotlinClassMap {
         for (java, read_only, mutable) in [
             ("java/lang/Iterable", "kotlin/collections/Iterable", "kotlin/collections/MutableIterable"),
             ("java/util/Iterator", "kotlin/collections/Iterator", "kotlin/collections/MutableIterator"),
-            ("java/util/Collection", "kotlin/collections/Collection", "kotlin/collections/MutableCollection"),
+            (
+                "java/util/Collection",
+                "kotlin/collections/Collection",
+                "kotlin/collections/MutableCollection",
+            ),
             ("java/util/List", "kotlin/collections/List", "kotlin/collections/MutableList"),
             ("java/util/Set", "kotlin/collections/Set", "kotlin/collections/MutableSet"),
-            ("java/util/ListIterator", "kotlin/collections/ListIterator", "kotlin/collections/MutableListIterator"),
+            (
+                "java/util/ListIterator",
+                "kotlin/collections/ListIterator",
+                "kotlin/collections/MutableListIterator",
+            ),
             ("java/util/Map", "kotlin/collections/Map", "kotlin/collections/MutableMap"),
-            ("java/util/Map.Entry", "kotlin/collections/Map.Entry", "kotlin/collections/MutableMap.MutableEntry"),
+            (
+                "java/util/Map.Entry",
+                "kotlin/collections/Map.Entry",
+                "kotlin/collections/MutableMap.MutableEntry",
+            ),
         ] {
             let mapping = PlatformMutabilityMapping {
                 java_class: cid(java),
@@ -151,8 +163,10 @@ impl JavaToKotlinClassMap {
     fn add_mapping(&mut self, mapping: PlatformMutabilityMapping) {
         self.add(mapping.java_class, mapping.kotlin_read_only);
         self.add_kotlin_to_java(mapping.kotlin_mutable.as_fq_name(), mapping.java_class);
-        self.mutable_to_read_only_class_id.insert(mapping.kotlin_mutable, mapping.kotlin_read_only);
-        self.read_only_to_mutable_class_id.insert(mapping.kotlin_read_only, mapping.kotlin_mutable);
+        self.mutable_to_read_only_class_id
+            .insert(mapping.kotlin_mutable, mapping.kotlin_read_only);
+        self.read_only_to_mutable_class_id
+            .insert(mapping.kotlin_read_only, mapping.kotlin_mutable);
         let read_only = mapping.kotlin_read_only.as_fq_name();
         let mutable = mapping.kotlin_mutable.as_fq_name();
         self.mutable_to_read_only.insert(mutable, read_only);
@@ -261,14 +275,29 @@ mod tests {
     #[test]
     fn mappings() {
         let m = java_to_kotlin_class_map();
-        assert_eq!(m.map_java_to_kotlin(FqName::parse("java.util.Map.Entry")), Some(cid("kotlin/collections/Map.Entry")));
+        assert_eq!(
+            m.map_java_to_kotlin(FqName::parse("java.util.Map.Entry")),
+            Some(cid("kotlin/collections/Map.Entry"))
+        );
         assert_eq!(m.map_java_to_kotlin(FqName::parse("java.lang.Integer")), Some(cid("kotlin/Int")));
         assert_eq!(m.map_java_to_kotlin(FqName::parse("java.lang.Void")), None);
         assert_eq!(m.map_kotlin_to_java(FqName::parse("kotlin.Nothing")), Some(cid("java/lang/Void")));
-        assert_eq!(m.map_kotlin_to_java(FqName::parse("kotlin.Function23")), Some(cid("kotlin/jvm/functions/FunctionN")));
-        assert_eq!(m.map_kotlin_to_java(FqName::parse("kotlin.Function22")), Some(cid("kotlin/jvm/functions/Function22")));
-        assert_eq!(m.map_kotlin_to_java(FqName::parse("kotlin.collections.MutableList")), Some(cid("java/util/List")));
-        assert_eq!(m.read_only_to_mutable(cid("kotlin/collections/Map.Entry")), Some(cid("kotlin/collections/MutableMap.MutableEntry")));
+        assert_eq!(
+            m.map_kotlin_to_java(FqName::parse("kotlin.Function23")),
+            Some(cid("kotlin/jvm/functions/FunctionN"))
+        );
+        assert_eq!(
+            m.map_kotlin_to_java(FqName::parse("kotlin.Function22")),
+            Some(cid("kotlin/jvm/functions/Function22"))
+        );
+        assert_eq!(
+            m.map_kotlin_to_java(FqName::parse("kotlin.collections.MutableList")),
+            Some(cid("java/util/List"))
+        );
+        assert_eq!(
+            m.read_only_to_mutable(cid("kotlin/collections/Map.Entry")),
+            Some(cid("kotlin/collections/MutableMap.MutableEntry"))
+        );
         assert!(m.is_read_only(FqName::parse("kotlin.collections.List")));
         assert!(m.is_mutable(FqName::parse("kotlin.collections.MutableMap.MutableEntry")));
         let java: FxHashSet<FqName> = m.read_only_as_java().collect();

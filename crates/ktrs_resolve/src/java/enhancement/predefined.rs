@@ -67,7 +67,14 @@ struct F {
 }
 
 const fn f(class: &'static str, name: &'static str, params: &'static [Param], returns: Option<Param>) -> F {
-    F { class, name, errors_since: None, params, returns, must_use: false }
+    F {
+        class,
+        name,
+        errors_since: None,
+        params,
+        returns,
+        must_use: false,
+    }
 }
 
 const fn must_use(mut x: F) -> F {
@@ -93,7 +100,9 @@ fn info(qualifiers: &[JavaTypeQualifiers]) -> Option<TypeEnhancementInfo> {
     if qualifiers.is_empty() {
         return None;
     }
-    Some(TypeEnhancementInfo { map: qualifiers.iter().copied().enumerate().collect() })
+    Some(TypeEnhancementInfo {
+        map: qualifiers.iter().copied().enumerate().collect(),
+    })
 }
 
 fn table() -> Vec<F> {
@@ -106,33 +115,87 @@ fn table() -> Vec<F> {
         ]
     };
     let mut v = vec![
-        f("java/util/Iterator", "forEachRemaining", &[(JF_CONSUMER, &[NOT_PLATFORM, NOT_PLATFORM])], None),
-        must_use(f("java/lang/Iterable", "spliterator", &[], Some(("java/util/Spliterator", &[NOT_PLATFORM, NOT_PLATFORM])))),
-        f("java/util/Collection", "removeIf", &[(JF_PREDICATE, &[NOT_PLATFORM, NOT_PLATFORM])], Some((BOOLEAN, &[]))),
+        f(
+            "java/util/Iterator",
+            "forEachRemaining",
+            &[(JF_CONSUMER, &[NOT_PLATFORM, NOT_PLATFORM])],
+            None,
+        ),
+        must_use(f(
+            "java/lang/Iterable",
+            "spliterator",
+            &[],
+            Some(("java/util/Spliterator", &[NOT_PLATFORM, NOT_PLATFORM])),
+        )),
+        f(
+            "java/util/Collection",
+            "removeIf",
+            &[(JF_PREDICATE, &[NOT_PLATFORM, NOT_PLATFORM])],
+            Some((BOOLEAN, &[])),
+        ),
         must_use(f("java/util/Collection", "stream", &[], Some((JU_STREAM, &[NOT_PLATFORM, NOT_PLATFORM])))),
-        must_use(f("java/util/Collection", "parallelStream", &[], Some((JU_STREAM, &[NOT_PLATFORM, NOT_PLATFORM])))),
-        f("java/util/List", "replaceAll", &[(JF_UNARY_OPERATOR, &[NOT_PLATFORM, NOT_PLATFORM])], None),
+        must_use(f(
+            "java/util/Collection",
+            "parallelStream",
+            &[],
+            Some((JU_STREAM, &[NOT_PLATFORM, NOT_PLATFORM])),
+        )),
+        f(
+            "java/util/List",
+            "replaceAll",
+            &[(JF_UNARY_OPERATOR, &[NOT_PLATFORM, NOT_PLATFORM])],
+            None,
+        ),
     ];
     v.extend(list_like("java/util/List", (2, 1)));
     v.extend(list_like("java/util/LinkedList", (2, 1)));
     v.extend(list_like("java/util/LinkedHashSet", (2, 2)));
     v.extend([
-        since(must_use(f("java/util/LinkedHashSet", "getFirst", &[], Some((JL_OBJECT, &[NOT_PLATFORM])))), (2, 2)),
-        since(must_use(f("java/util/LinkedHashSet", "getLast", &[], Some((JL_OBJECT, &[NOT_PLATFORM])))), (2, 2)),
-        f("java/util/Map", "forEach", &[(JF_BI_CONSUMER, &[NOT_PLATFORM, NOT_PLATFORM, NOT_PLATFORM])], None),
-        f("java/util/Map", "putIfAbsent", &[(JL_OBJECT, &[NOT_PLATFORM]), (JL_OBJECT, &[NOT_PLATFORM])], Some((JL_OBJECT, &[NULLABLE]))),
-        f("java/util/Map", "replace", &[(JL_OBJECT, &[NOT_PLATFORM]), (JL_OBJECT, &[NOT_PLATFORM])], Some((JL_OBJECT, &[NULLABLE]))),
+        since(
+            must_use(f("java/util/LinkedHashSet", "getFirst", &[], Some((JL_OBJECT, &[NOT_PLATFORM])))),
+            (2, 2),
+        ),
+        since(
+            must_use(f("java/util/LinkedHashSet", "getLast", &[], Some((JL_OBJECT, &[NOT_PLATFORM])))),
+            (2, 2),
+        ),
+        f(
+            "java/util/Map",
+            "forEach",
+            &[(JF_BI_CONSUMER, &[NOT_PLATFORM, NOT_PLATFORM, NOT_PLATFORM])],
+            None,
+        ),
+        f(
+            "java/util/Map",
+            "putIfAbsent",
+            &[(JL_OBJECT, &[NOT_PLATFORM]), (JL_OBJECT, &[NOT_PLATFORM])],
+            Some((JL_OBJECT, &[NULLABLE])),
+        ),
+        f(
+            "java/util/Map",
+            "replace",
+            &[(JL_OBJECT, &[NOT_PLATFORM]), (JL_OBJECT, &[NOT_PLATFORM])],
+            Some((JL_OBJECT, &[NULLABLE])),
+        ),
         f(
             "java/util/Map",
             "replace",
             &[(JL_OBJECT, &[NOT_PLATFORM]), (JL_OBJECT, &[NOT_PLATFORM]), (JL_OBJECT, &[NOT_PLATFORM])],
             Some((BOOLEAN, &[])),
         ),
-        f("java/util/Map", "replaceAll", &[(JF_BI_FUNCTION, &[NOT_PLATFORM, NOT_PLATFORM, NOT_PLATFORM, NOT_PLATFORM])], None),
+        f(
+            "java/util/Map",
+            "replaceAll",
+            &[(JF_BI_FUNCTION, &[NOT_PLATFORM, NOT_PLATFORM, NOT_PLATFORM, NOT_PLATFORM])],
+            None,
+        ),
         f(
             "java/util/Map",
             "compute",
-            &[(JL_OBJECT, &[NOT_PLATFORM]), (JF_BI_FUNCTION, &[NOT_PLATFORM, NOT_PLATFORM, NULLABLE, NULLABLE])],
+            &[
+                (JL_OBJECT, &[NOT_PLATFORM]),
+                (JF_BI_FUNCTION, &[NOT_PLATFORM, NOT_PLATFORM, NULLABLE, NULLABLE]),
+            ],
             Some((JL_OBJECT, &[NULLABLE])),
         ),
         f(
@@ -144,35 +207,77 @@ fn table() -> Vec<F> {
         f(
             "java/util/Map",
             "computeIfPresent",
-            &[(JL_OBJECT, &[NOT_PLATFORM]), (JF_BI_FUNCTION, &[NOT_PLATFORM, NOT_PLATFORM, NOT_NULLABLE, NULLABLE])],
+            &[
+                (JL_OBJECT, &[NOT_PLATFORM]),
+                (JF_BI_FUNCTION, &[NOT_PLATFORM, NOT_PLATFORM, NOT_NULLABLE, NULLABLE]),
+            ],
             Some((JL_OBJECT, &[NULLABLE])),
         ),
         f(
             "java/util/Map",
             "merge",
-            &[(JL_OBJECT, &[NOT_PLATFORM]), (JL_OBJECT, &[NOT_NULLABLE]), (JF_BI_FUNCTION, &[NOT_PLATFORM, NOT_NULLABLE, NOT_NULLABLE, NULLABLE])],
+            &[
+                (JL_OBJECT, &[NOT_PLATFORM]),
+                (JL_OBJECT, &[NOT_NULLABLE]),
+                (JF_BI_FUNCTION, &[NOT_PLATFORM, NOT_NULLABLE, NOT_NULLABLE, NULLABLE]),
+            ],
             Some((JL_OBJECT, &[NULLABLE])),
         ),
         since(
-            f("java/util/LinkedHashMap", "putFirst", &[(JL_OBJECT, &[NOT_PLATFORM]), (JL_OBJECT, &[NOT_PLATFORM])], Some((JL_OBJECT, &[NULLABLE]))),
+            f(
+                "java/util/LinkedHashMap",
+                "putFirst",
+                &[(JL_OBJECT, &[NOT_PLATFORM]), (JL_OBJECT, &[NOT_PLATFORM])],
+                Some((JL_OBJECT, &[NULLABLE])),
+            ),
             (2, 2),
         ),
         since(
-            f("java/util/LinkedHashMap", "putLast", &[(JL_OBJECT, &[NOT_PLATFORM]), (JL_OBJECT, &[NOT_PLATFORM])], Some((JL_OBJECT, &[NULLABLE]))),
+            f(
+                "java/util/LinkedHashMap",
+                "putLast",
+                &[(JL_OBJECT, &[NOT_PLATFORM]), (JL_OBJECT, &[NOT_PLATFORM])],
+                Some((JL_OBJECT, &[NULLABLE])),
+            ),
             (2, 2),
         ),
         must_use(f(JU_OPTIONAL, "empty", &[], Some((JU_OPTIONAL, &[NOT_PLATFORM, NOT_NULLABLE])))),
-        must_use(f(JU_OPTIONAL, "of", &[(JL_OBJECT, &[NOT_NULLABLE])], Some((JU_OPTIONAL, &[NOT_PLATFORM, NOT_NULLABLE])))),
-        must_use(f(JU_OPTIONAL, "ofNullable", &[(JL_OBJECT, &[NULLABLE])], Some((JU_OPTIONAL, &[NOT_PLATFORM, NOT_NULLABLE])))),
+        must_use(f(
+            JU_OPTIONAL,
+            "of",
+            &[(JL_OBJECT, &[NOT_NULLABLE])],
+            Some((JU_OPTIONAL, &[NOT_PLATFORM, NOT_NULLABLE])),
+        )),
+        must_use(f(
+            JU_OPTIONAL,
+            "ofNullable",
+            &[(JL_OBJECT, &[NULLABLE])],
+            Some((JU_OPTIONAL, &[NOT_PLATFORM, NOT_NULLABLE])),
+        )),
         must_use(f(JU_OPTIONAL, "get", &[], Some((JL_OBJECT, &[NOT_NULLABLE])))),
         f(JU_OPTIONAL, "ifPresent", &[(JF_CONSUMER, &[NOT_PLATFORM, NOT_NULLABLE])], None),
         f("java/lang/ref/Reference", "get", &[], Some((JL_OBJECT, &[NULLABLE]))),
         f(JF_PREDICATE, "test", &[(JL_OBJECT, &[NOT_PLATFORM])], Some((BOOLEAN, &[]))),
-        f("java/util/function/BiPredicate", "test", &[(JL_OBJECT, &[NOT_PLATFORM]), (JL_OBJECT, &[NOT_PLATFORM])], Some((BOOLEAN, &[]))),
+        f(
+            "java/util/function/BiPredicate",
+            "test",
+            &[(JL_OBJECT, &[NOT_PLATFORM]), (JL_OBJECT, &[NOT_PLATFORM])],
+            Some((BOOLEAN, &[])),
+        ),
         f(JF_CONSUMER, "accept", &[(JL_OBJECT, &[NOT_PLATFORM])], None),
-        f(JF_BI_CONSUMER, "accept", &[(JL_OBJECT, &[NOT_PLATFORM]), (JL_OBJECT, &[NOT_PLATFORM])], None),
+        f(
+            JF_BI_CONSUMER,
+            "accept",
+            &[(JL_OBJECT, &[NOT_PLATFORM]), (JL_OBJECT, &[NOT_PLATFORM])],
+            None,
+        ),
         f(JF_FUNCTION, "apply", &[(JL_OBJECT, &[NOT_PLATFORM])], Some((JL_OBJECT, &[NOT_PLATFORM]))),
-        f(JF_BI_FUNCTION, "apply", &[(JL_OBJECT, &[NOT_PLATFORM]), (JL_OBJECT, &[NOT_PLATFORM])], Some((JL_OBJECT, &[NOT_PLATFORM]))),
+        f(
+            JF_BI_FUNCTION,
+            "apply",
+            &[(JL_OBJECT, &[NOT_PLATFORM]), (JL_OBJECT, &[NOT_PLATFORM])],
+            Some((JL_OBJECT, &[NOT_PLATFORM])),
+        ),
         f("java/util/function/Supplier", "get", &[], Some((JL_OBJECT, &[NOT_PLATFORM]))),
     ]);
     v
@@ -180,26 +285,25 @@ fn table() -> Vec<F> {
 
 /// `PREDEFINED_FUNCTION_ENHANCEMENT_INFO_BY_SIGNATURE`, keyed by
 /// `<internal class name>.<name>(<parameter descriptors>)<return descriptor>`.
-pub static PREDEFINED_FUNCTION_ENHANCEMENT_INFO_BY_SIGNATURE: LazyLock<FxHashMap<String, PredefinedFunctionEnhancementInfo>> =
-    LazyLock::new(|| {
-        let mut m = FxHashMap::default();
-        for e in table() {
-            let params: String = e.params.iter().map(|(d, _)| escape(d)).collect();
-            let ret = e.returns.map_or("V".to_string(), |(d, _)| escape(d));
-            let key = format!("{}.{}({params}){ret}", e.class, e.name);
-            m.insert(
-                key,
-                PredefinedFunctionEnhancementInfo {
-                    // `returns(type)` without qualifiers (primitive) or no `returns`: no info.
-                    return_type_info: e.returns.and_then(|(_, q)| info(q)),
-                    parameters_info: e.params.iter().map(|(_, q)| info(q)).collect(),
-                    errors_since_language_version: e.errors_since.map(|(major, minor)| LanguageVersion { major, minor }),
-                    must_use_return_value: e.must_use,
-                },
-            );
-        }
-        m
-    });
+pub static PREDEFINED_FUNCTION_ENHANCEMENT_INFO_BY_SIGNATURE: LazyLock<FxHashMap<String, PredefinedFunctionEnhancementInfo>> = LazyLock::new(|| {
+    let mut m = FxHashMap::default();
+    for e in table() {
+        let params: String = e.params.iter().map(|(d, _)| escape(d)).collect();
+        let ret = e.returns.map_or("V".to_string(), |(d, _)| escape(d));
+        let key = format!("{}.{}({params}){ret}", e.class, e.name);
+        m.insert(
+            key,
+            PredefinedFunctionEnhancementInfo {
+                // `returns(type)` without qualifiers (primitive) or no `returns`: no info.
+                return_type_info: e.returns.and_then(|(_, q)| info(q)),
+                parameters_info: e.params.iter().map(|(_, q)| info(q)).collect(),
+                errors_since_language_version: e.errors_since.map(|(major, minor)| LanguageVersion { major, minor }),
+                must_use_return_value: e.must_use,
+            },
+        );
+    }
+    m
+});
 
 #[cfg(test)]
 mod tests {

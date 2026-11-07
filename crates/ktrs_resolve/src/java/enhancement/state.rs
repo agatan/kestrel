@@ -157,7 +157,11 @@ pub struct JavaTypeEnhancementState {
 impl JavaTypeEnhancementState {
     /// `JavaTypeEnhancementState.getDefault(kotlinVersion)`.
     pub fn default_for(kotlin_version: LanguageVersion) -> JavaTypeEnhancementState {
-        JavaTypeEnhancementState { jsr305: default_jsr305_settings(), configured_report_levels: FxHashMap::default(), kotlin_version }
+        JavaTypeEnhancementState {
+            jsr305: default_jsr305_settings(),
+            configured_report_levels: FxHashMap::default(),
+            kotlin_version,
+        }
     }
 
     /// `getReportLevelForAnnotation`.
@@ -217,6 +221,9 @@ mod tests {
         assert!(!s.disabled_default_annotations());
         assert!(!s.jsr305.is_disabled());
         let s25 = JavaTypeEnhancementState::default_for(LanguageVersion::KOTLIN_2_5);
-        assert_eq!(s25.report_level_for_annotation(FqName::parse("jakarta.annotation.Nonnull")), ReportLevel::Strict);
+        assert_eq!(
+            s25.report_level_for_annotation(FqName::parse("jakarta.annotation.Nonnull")),
+            ReportLevel::Strict
+        );
     }
 }

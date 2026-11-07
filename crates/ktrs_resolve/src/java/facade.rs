@@ -37,16 +37,16 @@ use rustc_hash::FxHashMap;
 use smallvec::SmallVec;
 
 use ktrs_java::model::{
-    is_object_method_in_interface, JavaClass, JavaClassOrigin, JavaModifiers, JavaType, JavaTypeParameter, JavaTypeParameterRef,
-    JavaVisibility, TypeParameterOwner,
+    is_object_method_in_interface, JavaClass, JavaClassOrigin, JavaModifiers, JavaType, JavaTypeParameter, JavaTypeParameterRef, JavaVisibility,
+    TypeParameterOwner,
 };
 use ktrs_java::JavaModelSession;
 use ktrs_sema::hir::{ClassKind, Modality, Visibility};
 use ktrs_sema::name::{known, CallableId, ClassId, Name};
 use ktrs_sema::standard::standard_class_ids;
 use ktrs_sema::symbols::{
-    status_flags as sf, CallableData, CallableKind, CallableSymbol, ClassData, ClassLikeKind, ClassMembers, ClassSymbol, ConstValue,
-    Origin, PropertyAccessors, SessionId, Signature, Status, TypeParamData, TypeParamOwner, ValueParam,
+    status_flags as sf, CallableData, CallableKind, CallableSymbol, ClassData, ClassLikeKind, ClassMembers, ClassSymbol, ConstValue, Origin,
+    PropertyAccessors, SessionId, Signature, Status, TypeParamData, TypeParamOwner, ValueParam,
 };
 use ktrs_sema::types::{Args, Projection, TypeId, TypeKind, TypeParamId, Variance};
 
@@ -134,7 +134,9 @@ struct SideTable<K, V: 'static> {
 
 impl<K: std::hash::Hash + Eq + Copy, V> SideTable<K, V> {
     fn new() -> Self {
-        SideTable { shards: (0..32).map(|_| RwLock::new(FxHashMap::default())).collect() }
+        SideTable {
+            shards: (0..32).map(|_| RwLock::new(FxHashMap::default())).collect(),
+        }
     }
     fn shard(&self, k: &K) -> &RwLock<FxHashMap<K, &'static V>> {
         use std::hash::BuildHasher;
@@ -279,9 +281,18 @@ impl JavaFacade {
         };
         let own: Box<[TypeParamId]> = java.type_parameters.iter().map(new_type_parameter).collect();
         let outer_info = outer.and_then(java_class_info);
-        let mut stack = TypeParameterStack { own: SmallVec::new(), parent: outer_info.map(|i| &i.stack) };
+        let mut stack = TypeParameterStack {
+            own: SmallVec::new(),
+            parent: outer_info.map(|i| &i.stack),
+        };
         for (jp, p) in java.type_parameters.iter().zip(own.iter()) {
-            stack.own.push((JavaTypeParameterRef { owner: TypeParameterOwner::Class(id), name: jp.name }, *p));
+            stack.own.push((
+                JavaTypeParameterRef {
+                    owner: TypeParameterOwner::Class(id),
+                    name: jp.name,
+                },
+                *p,
+            ));
         }
         let is_static = java.modifiers.is_static;
         let mut all: Vec<TypeParamId> = own.to_vec();
@@ -301,7 +312,13 @@ impl JavaFacade {
         }
         let mut data = ClassData::new(id, origin, ClassLikeKind::Class(kind));
         data.type_parameters = all.into_boxed_slice();
-        data.status.set(Status { visibility: visibility(java.modifiers.visibility), modality, flags }).expect("fresh class");
+        data.status
+            .set(Status {
+                visibility: visibility(java.modifiers.visibility),
+                modality,
+                flags,
+            })
+            .expect("fresh class");
         if modality == Modality::Sealed {
             let map = java_to_kotlin_class_map();
             let inheritors: Box<[ClassId]> = java
@@ -425,7 +442,10 @@ pub fn complete_header(sym: ClassSymbol) {
         first_round_bounds(info);
         let facade = info.facade;
         if sym.data().annotations.get().is_none() {
-            let _ = sym.data().annotations.set(convert_annotations(facade, &info.java.annotations, info.java.is_deprecated_in_javadoc).into());
+            let _ = sym
+                .data()
+                .annotations
+                .set(convert_annotations(facade, &info.java.annotations, info.java.is_deprecated_in_javadoc).into());
         }
         for (jp, p) in info.java.type_parameters.iter().zip(info.own_type_parameters.iter()) {
             if p.data().annotations.get().is_none() {
@@ -461,7 +481,10 @@ pub fn convert_bounds(converter: &JavaTypeConverter<'_>, jp: &JavaTypeParameter,
     if jp.upper_bounds.is_empty() {
         return Box::new([any_flexible()]);
     }
-    jp.upper_bounds.iter().map(|b| converter.to_resolved_type(&JavaType::Classifier(b.clone()), mode)).collect()
+    jp.upper_bounds
+        .iter()
+        .map(|b| converter.to_resolved_type(&JavaType::Classifier(b.clone()), mode))
+        .collect()
 }
 
 /// Index of a class type parameter among its class's own parameters.
@@ -533,7 +556,12 @@ pub fn ensure_members(sym: ClassSymbol) {
 
 /// `FirClass.defaultType()`.
 pub fn default_type(sym: ClassSymbol) -> TypeId {
-    let args: Args = sym.data().type_parameters.iter().map(|p| Projection::Invariant(TypeId::type_parameter(*p, false))).collect();
+    let args: Args = sym
+        .data()
+        .type_parameters
+        .iter()
+        .map(|p| Projection::Invariant(TypeId::type_parameter(*p, false)))
+        .collect();
     TypeId::class(sym.class_id(), args, false)
 }
 
@@ -547,7 +575,11 @@ struct MemberBuilder {
 
 impl MemberBuilder {
     fn add(&mut self, s: CallableSymbol, is_static: bool) {
-        let map = if is_static { &mut self.members.static_callables } else { &mut self.members.callables };
+        let map = if is_static {
+            &mut self.members.static_callables
+        } else {
+            &mut self.members.callables
+        };
         map.entry(s.name()).or_default().push(s);
     }
 
@@ -589,7 +621,16 @@ impl MemberBuilder {
         d.return_type.set(return_type).expect("fresh symbol");
         d.annotations.set(annotations.into()).expect("fresh symbol");
         d.constant.set(constant).expect("fresh symbol");
-        MEMBER_INFOS.insert(s, JavaMemberInfo { class: self.sym, kind: java_kind, stack, is_primary, is_java_record_component });
+        MEMBER_INFOS.insert(
+            s,
+            JavaMemberInfo {
+                class: self.sym,
+                kind: java_kind,
+                stack,
+                is_primary,
+                is_java_record_component,
+            },
+        );
         s
     }
 }
@@ -616,20 +657,36 @@ fn member_type_parameters(
     let converter = JavaTypeConverter::new(info.facade, stack);
     for (jp, p) in params.iter().zip(&ids) {
         // Unenhanced bounds (`FirJavaTypeParameter.initialBounds`, as the override checker sees them).
-        p.data().bounds.set(convert_bounds(&converter, jp, ConversionMode::Default)).expect("fresh type parameter");
-        p.data().annotations.set(convert_annotations(info.facade, &jp.annotations, false).into()).expect("fresh type parameter");
+        p.data()
+            .bounds
+            .set(convert_bounds(&converter, jp, ConversionMode::Default))
+            .expect("fresh type parameter");
+        p.data()
+            .annotations
+            .set(convert_annotations(info.facade, &jp.annotations, false).into())
+            .expect("fresh type parameter");
     }
     (stack, ids)
 }
 
 fn value_param(name: Name, ty: TypeId, vararg_element: Option<TypeId>, has_default: bool) -> ValueParam {
-    ValueParam { name, ty, vararg_element, has_default, is_crossinline: false, is_noinline: false, symbol: None }
+    ValueParam {
+        name,
+        ty,
+        vararg_element,
+        has_default,
+        is_crossinline: false,
+        is_noinline: false,
+        symbol: None,
+    }
 }
 
 /// The element type of a converted array type (`arrayElementType` of its lower bound).
 pub fn array_element_type(t: TypeId) -> Option<TypeId> {
     let lower = t.lower_bound_if_flexible();
-    let TypeKind::Class { class, args, .. } = lower.kind() else { return None };
+    let TypeKind::Class { class, args, .. } = lower.kind() else {
+        return None;
+    };
     let ids = standard_class_ids();
     if *class == ids.array {
         return args.first().and_then(|a| a.type_or_none());
@@ -717,9 +774,20 @@ fn build_members(sym: ClassSymbol, info: &'static JavaClassInfo) -> ClassMembers
         if is_object_method_in_interface(java, m) {
             continue;
         }
-        let (stack, own) = member_type_parameters(info, TypeParameterOwner::Method { class: class_id, index: i as u32 }, &m.type_parameters);
+        let (stack, own) = member_type_parameters(
+            info,
+            TypeParameterOwner::Method {
+                class: class_id,
+                index: i as u32,
+            },
+            &m.type_parameters,
+        );
         let converter = JavaTypeConverter::new(facade, stack);
-        let member_mode = if is_annotation { ConversionMode::AnnotationMember } else { ConversionMode::Default };
+        let member_mode = if is_annotation {
+            ConversionMode::AnnotationMember
+        } else {
+            ConversionMode::Default
+        };
         let return_type = converter.to_resolved_type(&m.return_type, member_mode);
         let value_parameters = java_value_parameters(&converter, &m.value_parameters);
         let mut flags = 0;
@@ -729,8 +797,7 @@ fn build_members(sym: ClassSymbol, info: &'static JavaClassInfo) -> ClassMembers
         if m.is_native {
             flags |= sf::EXTERNAL;
         }
-        let is_record_component =
-            java.is_record && m.value_parameters.is_empty() && java.record_components.iter().any(|c| c.name == m.name);
+        let is_record_component = java.is_record && m.value_parameters.is_empty() && java.record_components.iter().any(|c| c.name == m.name);
         let s = b.alloc(
             CallableKind::Function,
             m.name,
@@ -739,7 +806,11 @@ fn build_members(sym: ClassSymbol, info: &'static JavaClassInfo) -> ClassMembers
             &own,
             false,
             status(visibility(m.modifiers.visibility), member_modality(&m.modifiers), flags),
-            Signature { receiver: None, context_parameters: SmallVec::new(), value_parameters },
+            Signature {
+                receiver: None,
+                context_parameters: SmallVec::new(),
+                value_parameters,
+            },
             return_type,
             convert_annotations(facade, &m.annotations, m.is_deprecated_in_javadoc),
             None,
@@ -764,14 +835,14 @@ fn build_members(sym: ClassSymbol, info: &'static JavaClassInfo) -> ClassMembers
     let ctor_flags = if is_inner { sf::INNER } else { 0 };
     let class_name = class_id.short_name();
     let alloc_ctor = |b: &mut MemberBuilder,
-                          kind: JavaMemberKind,
-                          stack: &'static TypeParameterStack<'static>,
-                          own: &[TypeParamId],
-                          vis: Visibility,
-                          flags: u32,
-                          params: SmallVec<[ValueParam; 2]>,
-                          annotations: Vec<ktrs_sema::symbols::AnnotationValue>,
-                          is_primary: bool| {
+                      kind: JavaMemberKind,
+                      stack: &'static TypeParameterStack<'static>,
+                      own: &[TypeParamId],
+                      vis: Visibility,
+                      flags: u32,
+                      params: SmallVec<[ValueParam; 2]>,
+                      annotations: Vec<ktrs_sema::symbols::AnnotationValue>,
+                      is_primary: bool| {
         let s = b.alloc(
             CallableKind::Constructor,
             class_name,
@@ -780,7 +851,11 @@ fn build_members(sym: ClassSymbol, info: &'static JavaClassInfo) -> ClassMembers
             own,
             true,
             status(vis, Modality::Final, flags),
-            Signature { receiver: None, context_parameters: SmallVec::new(), value_parameters: params },
+            Signature {
+                receiver: None,
+                context_parameters: SmallVec::new(),
+                value_parameters: params,
+            },
             class_type,
             annotations,
             None,
@@ -791,16 +866,35 @@ fn build_members(sym: ClassSymbol, info: &'static JavaClassInfo) -> ClassMembers
     };
 
     if java.constructors.is_empty() && class_kind(java) == ClassKind::Class && !java.is_record && java.has_default_constructor {
-        alloc_ctor(&mut b, JavaMemberKind::DefaultConstructor, &info.stack, &[], class_status.visibility, ctor_flags, SmallVec::new(), Vec::new(), true);
+        alloc_ctor(
+            &mut b,
+            JavaMemberKind::DefaultConstructor,
+            &info.stack,
+            &[],
+            class_status.visibility,
+            ctor_flags,
+            SmallVec::new(),
+            Vec::new(),
+            true,
+        );
     }
     for (i, c) in java.constructors.iter().enumerate() {
-        let (stack, own) =
-            member_type_parameters(info, TypeParameterOwner::Constructor { class: class_id, index: i as u32 }, &c.type_parameters);
+        let (stack, own) = member_type_parameters(
+            info,
+            TypeParameterOwner::Constructor {
+                class: class_id,
+                index: i as u32,
+            },
+            &c.type_parameters,
+        );
         let converter = JavaTypeConverter::new(facade, stack);
         let params = java_value_parameters(&converter, &c.value_parameters);
         let is_primary = java.is_record
             && c.value_parameters.len() == java.record_components.len()
-            && c.value_parameters.iter().zip(&java.record_components).all(|(p, rc)| p.name == Some(rc.name));
+            && c.value_parameters
+                .iter()
+                .zip(&java.record_components)
+                .all(|(p, rc)| p.name == Some(rc.name));
         alloc_ctor(
             &mut b,
             JavaMemberKind::Constructor(i),
@@ -845,7 +939,12 @@ fn build_members(sym: ClassSymbol, info: &'static JavaClassInfo) -> ClassMembers
             Signature {
                 receiver: None,
                 context_parameters: SmallVec::new(),
-                value_parameters: smallvec::smallvec![value_param(Name::new("value"), ktrs_sema::typesystem::type_utils::standard_types().string, None, false)],
+                value_parameters: smallvec::smallvec![value_param(
+                    Name::new("value"),
+                    ktrs_sema::typesystem::type_utils::standard_types().string,
+                    None,
+                    false
+                )],
             },
             enum_type,
             Vec::new(),
@@ -927,7 +1026,17 @@ fn build_members(sym: ClassSymbol, info: &'static JavaClassInfo) -> ClassMembers
                     value_param(rc.name, ty, element, false)
                 })
                 .collect();
-            alloc_ctor(&mut b, JavaMemberKind::RecordConstructor, &info.stack, &[], Visibility::Public, 0, params, Vec::new(), true);
+            alloc_ctor(
+                &mut b,
+                JavaMemberKind::RecordConstructor,
+                &info.stack,
+                &[],
+                Visibility::Public,
+                0,
+                params,
+                Vec::new(),
+                true,
+            );
         }
     }
     // Nested classifiers (`existingNestedClassifierNames`).

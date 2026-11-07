@@ -29,6 +29,8 @@
 //!   [`enhancement::predefined`]; SignatureEnhancement.kt → [`enhancement::signature`];
 //!   OperatorFunctionChecks.kt → [`enhancement::operator`]
 
+#![allow(clippy::type_complexity, clippy::too_many_arguments)]
+
 pub mod annotation_names;
 pub mod annotations;
 pub mod class_map;

@@ -63,18 +63,32 @@ fn session(extra: &[Option<PathBuf>]) -> Option<LibrarySession> {
     paths.insert(0, stdlib);
     let cache = RootCache::new(ClasspathOptions::default());
     let cp = Arc::new(cache.classpath(paths));
-    Some(LibrarySession::new(cp, None, LibraryOptions::default(), JavaLanguageSettings::default(), Vec::new()))
+    Some(LibrarySession::new(
+        cp,
+        None,
+        LibraryOptions::default(),
+        JavaLanguageSettings::default(),
+        Vec::new(),
+    ))
 }
 
 fn class(s: &LibrarySession, id: &str) -> ClassSymbol {
-    s.session.class_symbol(ClassId::from_string(id)).unwrap_or_else(|| panic!("{id} not found: {:?}", s.facade.errors()))
+    s.session
+        .class_symbol(ClassId::from_string(id))
+        .unwrap_or_else(|| panic!("{id} not found: {:?}", s.facade.errors()))
 }
 
 fn members(c: ClassSymbol, name: &str) -> Vec<CallableSymbol> {
     ensure_members(c);
     let m = c.data().members.get().unwrap();
     let n = Name::new(name);
-    m.callables.get(&n).into_iter().chain(m.static_callables.get(&n)).flatten().copied().collect()
+    m.callables
+        .get(&n)
+        .into_iter()
+        .chain(m.static_callables.get(&n))
+        .flatten()
+        .copied()
+        .collect()
 }
 
 fn supertypes(c: ClassSymbol) -> Vec<String> {
@@ -108,7 +122,13 @@ fn string_and_comparator() {
     assert_eq!(chars.len(), 1);
     let cmp = class(&s, "java/util/Comparator");
     let tp = cmp.data().type_parameters[0];
-    eprintln!("Comparator<T> bound: {:?}", tp.data().bounds.get().map(|b| b.iter().map(|t| render::render_type(*t)).collect::<Vec<_>>()));
+    eprintln!(
+        "Comparator<T> bound: {:?}",
+        tp.data()
+            .bounds
+            .get()
+            .map(|b| b.iter().map(|t| render::render_type(*t)).collect::<Vec<_>>())
+    );
     let storage = EnhancedSymbolsStorage::new(s.session);
     for m in members(cmp, "comparing") {
         eprintln!("{}", render::render_callable(storage.enhanced(m, &[])));
@@ -132,9 +152,9 @@ mod scopes {
     use ktrs_resolve::member_scopes::{FirScope, ScopeEnv, ScopeSession};
     use ktrs_sema::hir::{FileId, HirFile};
     use ktrs_sema::symbols::SessionId;
+    use ktrs_sema::types::{TypeId, TypeParamId};
     use ktrs_sema::typesystem::supertypes_cache::CorrespondingSupertypesCache;
     use ktrs_sema::typesystem::{ClassInfo, LanguageFeature, LanguageVersion, TypeEnv};
-    use ktrs_sema::types::{TypeId, TypeParamId};
 
     /// The library session as a use-site session.
     pub struct LibraryScopeEnv {
@@ -185,7 +205,10 @@ mod scopes {
     }
 
     pub fn scope_session(s: &LibrarySession) -> &'static ScopeSession {
-        let env: &'static LibraryScopeEnv = Box::leak(Box::new(LibraryScopeEnv { session: s.session, rules: Default::default() }));
+        let env: &'static LibraryScopeEnv = Box::leak(Box::new(LibraryScopeEnv {
+            session: s.session,
+            rules: Default::default(),
+        }));
         let _ = env.rules.set(JavaOverridabilityRules::new(env));
         ScopeSession::new(env)
     }
@@ -235,7 +258,11 @@ mod scopes {
         assert_eq!(props.len(), 1, "Thread.name");
         let accessors = ktrs_resolve::java::synthetic::synthetic_property_accessors(props[0]).unwrap();
         assert!(accessors.setter.is_some(), "setName");
-        eprintln!("Thread.name: {} getter {}", render::render_type(*props[0].data().return_type.get().unwrap()), render::render_callable(accessors.getter.unwrap()));
+        eprintln!(
+            "Thread.name: {} getter {}",
+            render::render_type(*props[0].data().return_type.get().unwrap()),
+            render::render_callable(accessors.getter.unwrap())
+        );
         let mut daemon = Vec::new();
         synthetic.process_properties_by_name(Name::new("isDaemon"), &mut |p| daemon.push(p));
         assert_eq!(daemon.len(), 1, "Thread.isDaemon");
@@ -268,7 +295,9 @@ mod scopes {
         // Not SAM: two abstract methods / a class.
         assert!(sam.resolve_function_type_if_sam_interface(class(&s, "java/util/Iterator")).is_none());
         assert!(sam.resolve_function_type_if_sam_interface(class(&s, "java/lang/Thread")).is_none());
-        let f = sam.resolve_function_type_if_sam_interface(class(&s, "java/util/function/Function")).unwrap();
+        let f = sam
+            .resolve_function_type_if_sam_interface(class(&s, "java/util/function/Function"))
+            .unwrap();
         eprintln!("Function: {}", render::render_type(f.function_type));
     }
 
@@ -281,7 +310,10 @@ mod scopes {
         let mut props = Vec::new();
         scope.process_properties_by_name(Name::new("value"), &mut |p| props.push(p));
         assert_eq!(props.len(), 1);
-        assert_eq!(render::render_type(*props[0].data().return_type.get().unwrap()), "kotlin/Array<java/lang/annotation/ElementType>");
+        assert_eq!(
+            render::render_type(*props[0].data().return_type.get().unwrap()),
+            "kotlin/Array<java/lang/annotation/ElementType>"
+        );
         assert!(functions(scope, "value").is_empty());
         let mut ctors = Vec::new();
         scope.process_declared_constructors(&mut |c| ctors.push(render::render_callable(c)));
@@ -289,13 +321,21 @@ mod scopes {
         assert!(ctors[0].contains("vararg"), "{ctors:?}");
     }
 
-    fn mapped_functions(ss: &'static ScopeSession, s: &LibrarySession, class_id: &str, name: &str) -> Vec<(String, Option<ktrs_resolve::java::mapped::JdkMemberStatus>)> {
+    fn mapped_functions(
+        ss: &'static ScopeSession,
+        s: &LibrarySession,
+        class_id: &str,
+        name: &str,
+    ) -> Vec<(String, Option<ktrs_resolve::java::mapped::JdkMemberStatus>)> {
         let c = class(s, class_id);
         let declared = ss.declared_member_scope(c);
         let scope = ktrs_resolve::java::mapped::wrap_scope_with_jvm_mapped(ss, c, declared, true);
         let mut out = Vec::new();
         scope.process_functions_by_name(Name::new(name), &mut |f| {
-            out.push((render::render_callable(f), ktrs_resolve::java::mapped::hidden_everywhere_beside_super_calls_status(f)))
+            out.push((
+                render::render_callable(f),
+                ktrs_resolve::java::mapped::hidden_everywhere_beside_super_calls_status(f),
+            ))
         });
         out
     }
@@ -361,7 +401,13 @@ fn jdk_scale() {
                 classes += 1;
                 ensure_members(c);
                 let m = c.data().members.get().unwrap();
-                for sym in m.callables.values().chain(m.static_callables.values()).flatten().chain(m.constructors.iter()) {
+                for sym in m
+                    .callables
+                    .values()
+                    .chain(m.static_callables.values())
+                    .flatten()
+                    .chain(m.constructors.iter())
+                {
                     storage.enhanced(*sym, &[]);
                     members_count += 1;
                 }
@@ -390,7 +436,6 @@ fn jdk_scale() {
 #[test]
 #[ignore]
 fn jdk_scopes_scale() {
-    use ktrs_resolve::member_scopes::FirScope;
     use rayon::prelude::*;
     let Some(s) = session(&[]) else { return };
     let ss = scopes::scope_session(&s);
@@ -430,13 +475,16 @@ fn jdk_scopes_scale() {
             n
         })
         .sum();
-    eprintln!("JDK java.*/javax.* use-site scopes: {} classes, {total} members in {:.2?}", ids.len(), start.elapsed());
+    eprintln!(
+        "JDK java.*/javax.* use-site scopes: {} classes, {total} members in {:.2?}",
+        ids.len(),
+        start.elapsed()
+    );
 }
 
 /// Guava (JSpecify `@NullMarked`, JSR-305 `@CheckForNull`, `@ParametricNullness`).
 #[test]
 fn guava_nullability() {
-    use ktrs_resolve::member_scopes::FirScope;
     let Some(s) = session(&[
         jar("com.google.guava", "guava", "33.4.0-jre"),
         jar("com.google.code.findbugs", "jsr305", "3.0.2"),
@@ -460,7 +508,10 @@ fn guava_nullability() {
     eprintln!("{null_to_empty:?}");
     // `@ElementTypesAreNonnullByDefault` (a JSR-305 `@TypeQualifierDefault`) is warning-level by
     // default (`-Xjsr305=warn`): the return type stays flexible, enhanced for warnings only.
-    assert!(null_to_empty[0].contains(": R|kotlin/String?|): R|ft<kotlin/String, kotlin/String?>|"), "{null_to_empty:?}");
+    assert!(
+        null_to_empty[0].contains(": R|kotlin/String?|): R|ft<kotlin/String, kotlin/String?>|"),
+        "{null_to_empty:?}"
+    );
     let strings = class(&s, "com/google/common/base/Strings");
     let static_scope = ktrs_resolve::java::scopes::java_static_callable_member_scope(ss, strings).unwrap();
     let mut syms = Vec::new();

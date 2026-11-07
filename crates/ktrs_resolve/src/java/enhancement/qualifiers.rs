@@ -34,7 +34,10 @@ pub type MutabilityQualifierWithMigrationStatus = WithMigrationStatus<Mutability
 
 impl<T> WithMigrationStatus<T> {
     pub fn new(qualifier: T) -> Self {
-        WithMigrationStatus { qualifier, is_for_warning_only: false }
+        WithMigrationStatus {
+            qualifier,
+            is_for_warning_only: false,
+        }
     }
 }
 
@@ -95,18 +98,26 @@ impl JavaTypeQualifiers {
         is_for_vararg_parameter: bool,
         ignore_declaration_nullability_annotations: bool,
     ) -> JavaTypeQualifiers {
-        let new_nullability_for_errors =
-            select_nullability(collect(super_qualifiers.iter().filter_map(|q| q.nullability_for_errors())), self.nullability_for_errors(), is_covariant);
+        let new_nullability_for_errors = select_nullability(
+            collect(super_qualifiers.iter().filter_map(|q| q.nullability_for_errors())),
+            self.nullability_for_errors(),
+            is_covariant,
+        );
         let new_nullability = new_nullability_for_errors.or_else(|| {
-            select_nullability(collect(super_qualifiers.iter().filter_map(|q| q.nullability)), self.nullability, is_covariant)
+            select_nullability(
+                collect(super_qualifiers.iter().filter_map(|q| q.nullability)),
+                self.nullability,
+                is_covariant,
+            )
         });
-        let real_nullability = new_nullability.filter(|n| {
-            !(ignore_declaration_nullability_annotations || (is_for_vararg_parameter && *n == NullabilityQualifier::Nullable))
-        });
+        let real_nullability = new_nullability
+            .filter(|n| !(ignore_declaration_nullability_annotations || (is_for_vararg_parameter && *n == NullabilityQualifier::Nullable)));
         let is_nullability_for_warning = real_nullability.is_some() && new_nullability_for_errors.is_none();
         let definitely_not_null = real_nullability == Some(NullabilityQualifier::NotNull)
             && (self.is_definitely_not_null_and_same_severity(is_nullability_for_warning)
-                || super_qualifiers.iter().any(|q| q.is_definitely_not_null_and_same_severity(is_nullability_for_warning)));
+                || super_qualifiers
+                    .iter()
+                    .any(|q| q.is_definitely_not_null_and_same_severity(is_nullability_for_warning)));
 
         let new_mutability_for_errors = select(
             &collect(super_qualifiers.iter().filter_map(|q| q.mutability_for_errors())),
@@ -156,7 +167,11 @@ fn select<T: PartialEq + Copy>(set: &[T], low: T, high: T, own: Option<T>, is_co
         } else {
             None
         };
-        return if supertype_qualifier == Some(low) && own == Some(high) { None } else { own.or(supertype_qualifier) };
+        return if supertype_qualifier == Some(low) && own == Some(high) {
+            None
+        } else {
+            own.or(supertype_qualifier)
+        };
     }
     // Invariant: the qualifier everybody agrees upon, if there is exactly one.
     let mut effective: SmallVec<[T; 4]> = set.iter().copied().collect();
@@ -172,7 +187,11 @@ fn select<T: PartialEq + Copy>(set: &[T], low: T, high: T, own: Option<T>, is_co
     }
 }
 
-fn select_nullability(set: SmallVec<[NullabilityQualifier; 4]>, own: Option<NullabilityQualifier>, is_covariant: bool) -> Option<NullabilityQualifier> {
+fn select_nullability(
+    set: SmallVec<[NullabilityQualifier; 4]>,
+    own: Option<NullabilityQualifier>,
+    is_covariant: bool,
+) -> Option<NullabilityQualifier> {
     if own == Some(NullabilityQualifier::ForceFlexibility) {
         return Some(NullabilityQualifier::ForceFlexibility);
     }
@@ -312,9 +331,7 @@ pub fn built_in_type_qualifier_default(fq_name: &str) -> Option<JavaDefaultQuali
         )
     };
     Some(match fq_name {
-        "org.jspecify.nullness.NullMarked" | "org.jspecify.annotations.NullMarked" | "org.chromium.build.annotations.NullMarked" => {
-            marked()
-        }
+        "org.jspecify.nullness.NullMarked" | "org.jspecify.annotations.NullMarked" | "org.chromium.build.annotations.NullMarked" => marked(),
         "org.jspecify.annotations.NullUnmarked" | "org.chromium.build.annotations.NullUnmarked" => unmarked(),
         "javax.annotation.ParametersAreNonnullByDefault" => javax(NullabilityQualifier::NotNull),
         "javax.annotation.ParametersAreNullableByDefault" => javax(NullabilityQualifier::Nullable),

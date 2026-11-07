@@ -10,7 +10,9 @@
 
 use ktrs_sema::name::ClassId;
 use ktrs_sema::types::{attr_flags, Args, Attrs, Projection, TypeId, TypeKind};
-use ktrs_sema::typesystem::type_utils::{attributes, flexible_bounds, has_enhanced_nullability, is_raw_flexible, is_trivial_flexible, new_flexible, new_raw, standard_types};
+use ktrs_sema::typesystem::type_utils::{
+    attributes, flexible_bounds, has_enhanced_nullability, is_raw_flexible, is_trivial_flexible, new_flexible, new_raw, standard_types,
+};
 use ktrs_sema::typesystem::{TypeContext, TypeEnv};
 
 use super::qualifiers::{MutabilityQualifier, NullabilityQualifier, TypeComponentPosition};
@@ -22,7 +24,13 @@ use crate::java::session::JavaAwareEnv;
 pub fn enhance(env: JavaAwareEnv<'_>, t: TypeId, qualifiers: &IndexedQualifiers<'_>, for_warnings: bool) -> Option<TypeId> {
     let mut sizes = Vec::new();
     compute_subtree_sizes(t, &mut sizes);
-    Enhancer { env, qualifiers, sizes, for_warnings }.enhance_cone(t, 0)
+    Enhancer {
+        env,
+        qualifiers,
+        sizes,
+        for_warnings,
+    }
+    .enhance_cone(t, 0)
 }
 
 /// The type `EnhancedTypeForWarningAttribute` would hold for the top-level component of `t`
@@ -31,12 +39,26 @@ pub fn enhance(env: JavaAwareEnv<'_>, t: TypeId, qualifiers: &IndexedQualifiers<
 pub fn enhanced_type_for_warning(env: JavaAwareEnv<'_>, t: TypeId, qualifiers: &IndexedQualifiers<'_>) -> Option<TypeId> {
     let mut sizes = Vec::new();
     compute_subtree_sizes(t, &mut sizes);
-    let strict = Enhancer { env, qualifiers, sizes: sizes.clone(), for_warnings: false };
-    let warn = Enhancer { env, qualifiers, sizes, for_warnings: true };
+    let strict = Enhancer {
+        env,
+        qualifiers,
+        sizes: sizes.clone(),
+        for_warnings: false,
+    };
+    let warn = Enhancer {
+        env,
+        qualifiers,
+        sizes,
+        for_warnings: true,
+    };
     match t.kind() {
         TypeKind::Flexible { lower, .. } => {
-            let s = strict.enhance_inflexible(*lower, TypeComponentPosition::FlexibleLower, 0, None, false).unwrap_or(*lower);
-            let w = warn.enhance_inflexible(*lower, TypeComponentPosition::FlexibleLower, 0, None, false).unwrap_or(*lower);
+            let s = strict
+                .enhance_inflexible(*lower, TypeComponentPosition::FlexibleLower, 0, None, false)
+                .unwrap_or(*lower);
+            let w = warn
+                .enhance_inflexible(*lower, TypeComponentPosition::FlexibleLower, 0, None, false)
+                .unwrap_or(*lower);
             (s != w).then_some(w)
         }
         _ => {
@@ -84,8 +106,11 @@ impl Enhancer<'_, '_> {
                 return None;
             }
             let lower_result = self.enhance_inflexible(lower, TypeComponentPosition::FlexibleLower, index, None, false);
-            let precomputed: Option<Args> =
-                if is_trivial_flexible(t) { lower_result.map(|l| l.type_arguments().iter().copied().collect()) } else { None };
+            let precomputed: Option<Args> = if is_trivial_flexible(t) {
+                lower_result.map(|l| l.type_arguments().iter().copied().collect())
+            } else {
+                None
+            };
             let upper_result = self.enhance_inflexible(upper, TypeComponentPosition::FlexibleUpper, index, precomputed.as_ref(), false);
             if lower_result.is_none() && upper_result.is_none() {
                 return None;
@@ -96,7 +121,11 @@ impl Enhancer<'_, '_> {
             }
             let result = self.ctx().cone_flexible_or_simple_type(l, u, is_trivial_flexible(t));
             // `withEnhancedNullabilityAttributeIfRigid`.
-            return Some(if flexible_bounds(result).is_some() { result } else { add_flag(result, attr_flags::ENHANCED_NULLABILITY) });
+            return Some(if flexible_bounds(result).is_some() {
+                result
+            } else {
+                add_flag(result, attr_flags::ENHANCED_NULLABILITY)
+            });
         }
         match t.kind() {
             TypeKind::Intersection { .. } => None,
@@ -127,10 +156,22 @@ impl Enhancer<'_, '_> {
         let apply_nullability = !q.is_nullability_qualifier_for_warning || self.for_warnings;
         let apply_mutability = !q.is_mutability_qualifier_for_warning || self.for_warnings;
         let tag = class_of(t);
-        let enhanced_tag = if apply_mutability { enhance_mutability(tag, q.mutability, position) } else { tag };
+        let enhanced_tag = if apply_mutability {
+            enhance_mutability(tag, q.mutability, position)
+        } else {
+            tag
+        };
         let nullability_from_qualifiers = if should_enhance && apply_nullability { q.nullability } else { None };
         let definitely_not_null = apply_nullability && q.definitely_not_null;
-        self.enhance_lookup_tag_based(t, index, is_from_definitely_not_null_type, definitely_not_null, nullability_from_qualifiers, enhanced_tag, precomputed)
+        self.enhance_lookup_tag_based(
+            t,
+            index,
+            is_from_definitely_not_null_type,
+            definitely_not_null,
+            nullability_from_qualifiers,
+            enhanced_tag,
+            precomputed,
+        )
     }
 
     /// `ConeLookupTagBasedType.enhanceInflexibleType`.
@@ -209,9 +250,10 @@ impl Enhancer<'_, '_> {
         let Some(p) = params.get(arg_index) else { return Projection::Star };
         let bounds = ctx.get_upper_bounds(*p);
         let refers_to_params = bounds.iter().any(|b| {
-            ktrs_sema::typesystem::type_utils::contains(*b, &mut |x| {
-                matches!(x.kind(), TypeKind::TypeParameter { param, .. } if params.contains(param))
-            })
+            ktrs_sema::typesystem::type_utils::contains(
+                *b,
+                &mut |x| matches!(x.kind(), TypeKind::TypeParameter { param, .. } if params.contains(param)),
+            )
         });
         let st = standard_types();
         if refers_to_params || bounds.is_empty() {
@@ -245,22 +287,10 @@ fn enhance_mutability(tag: Option<ClassId>, mutability: Option<MutabilityQualifi
         return Some(tag);
     }
     let map = java_to_kotlin_class_map();
-    match mutability {
-        Some(MutabilityQualifier::ReadOnly) => {
-            if position == TypeComponentPosition::FlexibleLower {
-                if let Some(r) = map.mutable_to_read_only(tag) {
-                    return Some(r);
-                }
-            }
-        }
-        Some(MutabilityQualifier::Mutable) => {
-            if position == TypeComponentPosition::FlexibleUpper {
-                if let Some(m) = map.read_only_to_mutable(tag) {
-                    return Some(m);
-                }
-            }
-        }
-        None => {}
-    }
-    Some(tag)
+    let replaced = match mutability {
+        Some(MutabilityQualifier::ReadOnly) if position == TypeComponentPosition::FlexibleLower => map.mutable_to_read_only(tag),
+        Some(MutabilityQualifier::Mutable) if position == TypeComponentPosition::FlexibleUpper => map.read_only_to_mutable(tag),
+        _ => None,
+    };
+    Some(replaced.unwrap_or(tag))
 }

@@ -10,9 +10,7 @@
 
 use smallvec::SmallVec;
 
-use ktrs_java::model::{
-    JavaAnnotation, JavaAnnotationArgument, JavaAnnotationArgumentValue, JavaConstant, JavaType, PrimitiveType,
-};
+use ktrs_java::model::{JavaAnnotation, JavaAnnotationArgument, JavaAnnotationArgumentValue, JavaConstant, JavaType, PrimitiveType};
 use ktrs_sema::name::{ClassId, Name};
 use ktrs_sema::symbols::{AnnotationValue, ConstValue};
 
@@ -101,8 +99,16 @@ const ANNOTATION_TARGET_ORDER: &[&str] = &[
 ];
 
 /// `JAVA_DEFAULT_TARGET_SET` (`KotlinTarget.DEFAULT_TARGET_SET - PROPERTY`).
-const JAVA_DEFAULT_TARGET_SET: &[&str] =
-    &["CLASS", "FIELD", "LOCAL_VARIABLE", "VALUE_PARAMETER", "CONSTRUCTOR", "FUNCTION", "PROPERTY_GETTER", "PROPERTY_SETTER"];
+const JAVA_DEFAULT_TARGET_SET: &[&str] = &[
+    "CLASS",
+    "FIELD",
+    "LOCAL_VARIABLE",
+    "VALUE_PARAMETER",
+    "CONSTRUCTOR",
+    "FUNCTION",
+    "PROPERTY_GETTER",
+    "PROPERTY_SETTER",
+];
 
 /// Converts the annotations of a Java declaration (`convertAnnotationsToFir` with
 /// `isDeprecatedInJavaDoc`).
@@ -138,7 +144,10 @@ pub fn convert_annotations(facade: &JavaFacade, annotations: &[JavaAnnotation], 
     // `mergeTargetAnnotations`.
     let java_targets: Vec<ConstValue> = match java_target {
         Some(j) => target_arguments(&result[j]),
-        None => JAVA_DEFAULT_TARGET_SET.iter().map(|t| ConstValue::Enum(i.annotation_target, Name::new(t))).collect(),
+        None => JAVA_DEFAULT_TARGET_SET
+            .iter()
+            .map(|t| ConstValue::Enum(i.annotation_target, Name::new(t)))
+            .collect(),
     };
     let kotlin_targets = target_arguments(&result[kotlin_index]);
     let mut merged = result
@@ -184,9 +193,10 @@ pub fn convert_annotation(facade: &JavaFacade, a: &JavaAnnotation, class_id: Cla
     } else if class_id == i.java_target {
         let targets = match a.arguments.first().map(|arg| &arg.value) {
             Some(JavaAnnotationArgumentValue::Array(items)) => map_java_target_arguments(items.iter()),
-            Some(v @ JavaAnnotationArgumentValue::EnumValue { .. }) => {
-                map_java_target_arguments(std::iter::once(&JavaAnnotationArgument { name: None, value: v.clone() }))
-            }
+            Some(v @ JavaAnnotationArgumentValue::EnumValue { .. }) => map_java_target_arguments(std::iter::once(&JavaAnnotationArgument {
+                name: None,
+                value: v.clone(),
+            })),
             _ => None,
         };
         if let Some(t) = targets {
@@ -226,7 +236,9 @@ pub fn convert_annotation(facade: &JavaFacade, a: &JavaAnnotation, class_id: Cla
 fn map_java_target_arguments<'x>(targets: impl Iterator<Item = &'x JavaAnnotationArgument>) -> Option<ConstValue> {
     let mut set: Vec<&str> = Vec::new();
     for t in targets {
-        let JavaAnnotationArgumentValue::EnumValue { entry_name, .. } = &t.value else { return None };
+        let JavaAnnotationArgumentValue::EnumValue { entry_name, .. } = &t.value else {
+            return None;
+        };
         let Some(n) = entry_name else { continue };
         for k in java_target_to_kotlin(n.as_str()) {
             if !set.contains(k) {
@@ -255,9 +267,12 @@ fn convert_argument(facade: &JavaFacade, value: &JavaAnnotationArgumentValue, ex
     let converted = match value {
         JavaAnnotationArgumentValue::Literal(None) => ConstValue::Null,
         JavaAnnotationArgumentValue::Literal(Some(c)) => constant_with_expected_type(c, element_expected),
-        JavaAnnotationArgumentValue::Array(items) => {
-            ConstValue::Array(items.iter().filter_map(|i| convert_argument(facade, &i.value, element_expected)).collect())
-        }
+        JavaAnnotationArgumentValue::Array(items) => ConstValue::Array(
+            items
+                .iter()
+                .filter_map(|i| convert_argument(facade, &i.value, element_expected))
+                .collect(),
+        ),
         JavaAnnotationArgumentValue::EnumValue { enum_class_id, entry_name } => {
             let class = enum_class_id.or_else(|| match element_expected {
                 Some(JavaType::Classifier(c)) => match c.classifier {

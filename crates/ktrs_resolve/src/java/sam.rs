@@ -99,7 +99,11 @@ fn is_public_in_object(f: CallableSymbol, check_only_name: bool) -> bool {
 fn function_type_for_abstract_method(f: CallableSymbol) -> TypeId {
     let d = f.data();
     let sig = d.signature.get().expect("SAM method signature");
-    let kind = if d.status.get().is_some_and(|s| s.has(sf::SUSPEND)) { FunctionTypeKind::SuspendFunction } else { FunctionTypeKind::Function };
+    let kind = if d.status.get().is_some_and(|s| s.has(sf::SUSPEND)) {
+        FunctionTypeKind::SuspendFunction
+    } else {
+        FunctionTypeKind::Function
+    };
     let mut args: Args = Args::new();
     args.extend(sig.context_parameters.iter().map(|p| Projection::Invariant(p.ty)));
     args.extend(sig.receiver.map(Projection::Invariant));
@@ -191,7 +195,10 @@ impl SamResolver {
         }
         let is_fun = class.data().status.get().is_some_and(|s| s.has(sf::FUN_INTERFACE));
         let info = if is_fun {
-            self.single_abstract_method(class).map(|m| SamInfo { symbol: m, function_type: function_type_for_abstract_method(m) })
+            self.single_abstract_method(class).map(|m| SamInfo {
+                symbol: m,
+                function_type: function_type_for_abstract_method(m),
+            })
         } else {
             None
         };
@@ -209,7 +216,10 @@ impl SamResolver {
             TypeKind::Flexible { lower, upper } => {
                 let lower_type = self.sam_info_for_possible_sam_type(*lower)?.functional_type;
                 if is_trivial_flexible(t) {
-                    Some(SamConversionInfo { functional_type: ctx.to_trivial_flexible_type(lower_type.lower_bound_if_flexible()), sam_type: t })
+                    Some(SamConversionInfo {
+                        functional_type: ctx.to_trivial_flexible_type(lower_type.lower_bound_if_flexible()),
+                        sam_type: t,
+                    })
                 } else {
                     let upper_type = self.sam_info_for_possible_sam_type(*upper)?.functional_type;
                     Some(SamConversionInfo {
@@ -225,7 +235,10 @@ impl SamResolver {
 
     /// `getFunctionTypeForPossibleSamType`.
     fn function_type_for_possible_sam_type(&self, t: TypeId) -> Option<TypeId> {
-        let class = t.class_id().and_then(|c| self.ss.env.class_symbol(c)).filter(|c| matches!(c.data().like, ClassLikeKind::Class(_)))?;
+        let class = t
+            .class_id()
+            .and_then(|c| self.ss.env.class_symbol(c))
+            .filter(|c| matches!(c.data().like, ClassLikeKind::Class(_)))?;
         let info = self.resolve_function_type_if_sam_interface(class)?;
         let ctx = TypeContext::new(self.ss.env);
         let substitutor = substitutor_with_upper_bounds(self.ss, &class.data().type_parameters, t);
@@ -236,7 +249,11 @@ impl SamResolver {
 
 /// `buildSubstitutorWithUpperBounds`: star projections become the first bound (unless it refers
 /// to the class's type parameters).
-fn substitutor_with_upper_bounds(ss: &ScopeSession, params: &[TypeParamId], t: TypeId) -> Box<dyn ktrs_sema::typesystem::substitution::ConeSubstitutor> {
+fn substitutor_with_upper_bounds(
+    ss: &ScopeSession,
+    params: &[TypeParamId],
+    t: TypeId,
+) -> Box<dyn ktrs_sema::typesystem::substitution::ConeSubstitutor> {
     let args = t.type_arguments();
     let map: SmallVec<[(TypeParamId, TypeId); 4]> = params
         .iter()
@@ -244,11 +261,14 @@ fn substitutor_with_upper_bounds(ss: &ScopeSession, params: &[TypeParamId], t: T
         .map(|(p, a)| {
             let ty = a.type_or_none().unwrap_or_else(|| match ss.env.type_parameter_bounds(*p).first() {
                 Some(b) => {
-                    let refers = ktrs_sema::typesystem::type_utils::contains(*b, &mut |x| {
-                        matches!(x.kind(), TypeKind::TypeParameter { param, .. } if params.contains(param))
-                    });
+                    let refers = ktrs_sema::typesystem::type_utils::contains(
+                        *b,
+                        &mut |x| matches!(x.kind(), TypeKind::TypeParameter { param, .. } if params.contains(param)),
+                    );
                     if refers {
-                        TypeId::error(ktrs_sema::types::ErrorKind::Other(format!("Parameter {} has a cycle in its upper bounds", p.name().as_str()).into()))
+                        TypeId::error(ktrs_sema::types::ErrorKind::Other(
+                            format!("Parameter {} has a cycle in its upper bounds", p.name().as_str()).into(),
+                        ))
                     } else {
                         *b
                     }

@@ -44,9 +44,8 @@ use crate::member_scopes::override_checker::{
 use crate::member_scopes::session::ScopeSession;
 use crate::member_scopes::subst::ScopeSubstitutor;
 use crate::member_scopes::{
-    default_type, is_static_raw, process_all_overridden_in_scopes, raw_status, unwrap_fake_overrides, ClassifierSymbol,
-    ContainingNamesAwareScope, FirScope, MemberWithBaseScope, NameSet, NamesAwareRef, OverriddenKind, ProcessorAction, ScopeEnv, ScopeRef,
-    TypeScope,
+    default_type, is_static_raw, process_all_overridden_in_scopes, raw_status, unwrap_fake_overrides, ClassifierSymbol, ContainingNamesAwareScope,
+    FirScope, MemberWithBaseScope, NameSet, NamesAwareRef, OverriddenKind, ProcessorAction, ScopeEnv, ScopeRef, TypeScope,
 };
 
 // ----------------------------------------------------------------------------- per-session context
@@ -86,15 +85,26 @@ pub fn java_scope_context(ss: &'static ScopeSession) -> &'static JavaScopeContex
     if let Some(c) = CONTEXTS.read().get(&key) {
         return c;
     }
-    let session: &'static ScopeEnvJavaSession =
-        leak(ScopeEnvJavaSession { env: ss.env, settings: JavaLanguageSettings::new(ss.env.language_version()) });
-    let c = leak(JavaScopeContext { ss, storage: EnhancedSymbolsStorage::new(session), use_site: ShardedMap::new(), statics: ShardedMap::new() });
-    *CONTEXTS.write().entry(key).or_insert(c)
+    let session: &'static ScopeEnvJavaSession = leak(ScopeEnvJavaSession {
+        env: ss.env,
+        settings: JavaLanguageSettings::new(ss.env.language_version()),
+    });
+    let c = leak(JavaScopeContext {
+        ss,
+        storage: EnhancedSymbolsStorage::new(session),
+        use_site: ShardedMap::new(),
+        statics: ShardedMap::new(),
+    });
+    CONTEXTS.write().entry(key).or_insert(c)
 }
 
 fn members(class: ClassSymbol) -> &'static ClassMembers {
     ensure_members(class);
-    class.data().members.get().unwrap_or_else(|| panic!("members of Java class {:?} were not built", class.class_id()))
+    class
+        .data()
+        .members
+        .get()
+        .unwrap_or_else(|| panic!("members of Java class {:?} were not built", class.class_id()))
 }
 
 /// `JavaScopeProvider.getUseSiteMemberScope`: the enhancement scope over the Java use-site scope.
@@ -109,11 +119,24 @@ pub fn java_use_site_member_scope(ss: &'static ScopeSession, class: ClassSymbol)
     let cx = java_scope_context(ss);
     let scope = cx.use_site.get_or_insert_with(class, || {
         let use_site = JavaClassUseSiteMemberScope::new(cx, class);
-        let enhancement: &'static JavaClassMembersEnhancementScope =
-            leak(JavaClassMembersEnhancementScope { cx, owner: class, use_site, enhanced_to_original: RwLock::new(FxHashMap::default()) });
+        let enhancement: &'static JavaClassMembersEnhancementScope = leak(JavaClassMembersEnhancementScope {
+            cx,
+            owner: class,
+            use_site,
+            enhanced_to_original: RwLock::new(FxHashMap::default()),
+        });
         if class.data().like == ClassLikeKind::Class(ClassKind::AnnotationClass) {
-            let names: FxHashSet<Name> = members(class).callables.iter().filter(|(_, v)| v.iter().any(|s| s.kind() == CallableKind::Function)).map(|(n, _)| *n).collect();
-            return leak(JavaAnnotationSyntheticPropertiesScope { owner: class, delegate: enhancement, names }) as ScopeRef;
+            let names: FxHashSet<Name> = members(class)
+                .callables
+                .iter()
+                .filter(|(_, v)| v.iter().any(|s| s.kind() == CallableKind::Function))
+                .map(|(n, _)| *n)
+                .collect();
+            return leak(JavaAnnotationSyntheticPropertiesScope {
+                owner: class,
+                delegate: enhancement,
+                names,
+            }) as ScopeRef;
         }
         enhancement
     });
@@ -131,8 +154,9 @@ fn is_there_loop_in_supertypes(ss: &ScopeSession, class: ClassSymbol) -> bool {
             return true;
         }
         in_process.push(c);
-        let supertypes: Vec<ClassSymbol> =
-            c.data().supertypes.get().map_or(Vec::new(), |s| s.iter().filter_map(|t| t.class_id().and_then(|id| ss.env.class_symbol(id))).collect());
+        let supertypes: Vec<ClassSymbol> = c.data().supertypes.get().map_or(Vec::new(), |s| {
+            s.iter().filter_map(|t| t.class_id().and_then(|id| ss.env.class_symbol(id))).collect()
+        });
         for s in supertypes {
             if dfs(ss, s, visited, in_process) {
                 return true;
@@ -177,7 +201,11 @@ pub struct JavaOverrideChecker {
 
 impl JavaOverrideChecker {
     pub fn new(env: &'static dyn ScopeEnv, base_scopes: Option<&'static [ScopeRef]>, consider_return_type_kinds: bool) -> Self {
-        JavaOverrideChecker { env, base_scopes, consider_return_type_kinds }
+        JavaOverrideChecker {
+            env,
+            base_scopes,
+            consider_return_type_kinds,
+        }
     }
 
     fn ctx(&self) -> TypeContext<'_> {
@@ -226,7 +254,15 @@ impl JavaOverrideChecker {
         ctx.are_equal_type_constructors(ctx.type_constructor(a), ctx.type_constructor(b))
     }
 
-    fn is_equal_types_full(&self, candidate: TypeId, base: TypeId, substitutor: &ScopeSubstitutor, force_box_candidate: bool, force_box_base: bool, dont_compare_primitivity: bool) -> bool {
+    fn is_equal_types_full(
+        &self,
+        candidate: TypeId,
+        base: TypeId,
+        substitutor: &ScopeSubstitutor,
+        force_box_candidate: bool,
+        force_box_base: bool,
+        dont_compare_primitivity: bool,
+    ) -> bool {
         let c_prim = !force_box_candidate && self.is_primitive_in_java(candidate, false);
         let b_prim = !force_box_base && self.is_primitive_in_java(base, false);
         (dont_compare_primitivity || c_prim == b_prim) && self.is_equal_types(candidate, base, substitutor)
@@ -265,14 +301,12 @@ impl JavaOverrideChecker {
         }
         let mut found_non_primitive = false;
         if let Some(scopes) = self.base_scopes {
-            process_all_overridden_in_scopes(scopes, OverriddenKind::Function, f, &mut |o| {
-                match o.data().return_type.get() {
-                    Some(rt) if !self.is_primitive_in_java(*rt, true) => {
-                        found_non_primitive = true;
-                        ProcessorAction::Stop
-                    }
-                    _ => ProcessorAction::Next,
+            process_all_overridden_in_scopes(scopes, OverriddenKind::Function, f, &mut |o| match o.data().return_type.get() {
+                Some(rt) if !self.is_primitive_in_java(*rt, true) => {
+                    found_non_primitive = true;
+                    ProcessorAction::Stop
                 }
+                _ => ProcessorAction::Next,
             });
         }
         !found_non_primitive
@@ -286,20 +320,31 @@ impl JavaOverrideChecker {
         let mut params: Vec<TypeParamId> = Vec::new();
         extract_type_parameters(candidate, &mut params);
         extract_type_parameters(base, &mut params);
-        let map: SmallVec<[(TypeParamId, TypeId); 4]> =
-            params.iter().map(|p| (*p, find_first_bound_for_erasure(self.env, *p, &mut FxHashSet::default()))).collect();
+        let map: SmallVec<[(TypeParamId, TypeId); 4]> = params
+            .iter()
+            .map(|p| (*p, find_first_bound_for_erasure(self.env, *p, &mut FxHashSet::default())))
+            .collect();
         ScopeSubstitutor::by_map(map, false)
     }
 
     fn value_parameter_types(s: CallableSymbol) -> Vec<TypeId> {
         let Some(sig) = s.data().signature.get() else { return Vec::new() };
-        sig.context_parameters.iter().map(|p| p.ty).chain(sig.receiver).chain(sig.value_parameters.iter().map(|p| p.ty)).collect()
+        sig.context_parameters
+            .iter()
+            .map(|p| p.ty)
+            .chain(sig.receiver)
+            .chain(sig.value_parameters.iter().map(|p| p.ty))
+            .collect()
     }
 
     /// `hasSameValueParameterTypes` (`this` is a Java method: no receiver).
     fn has_same_value_parameter_types(&self, candidate: CallableSymbol, base: CallableSymbol) -> bool {
         let other = Self::value_parameter_types(base);
-        let own: Vec<TypeId> = candidate.data().signature.get().map_or(Vec::new(), |s| s.value_parameters.iter().map(|p| p.ty).collect());
+        let own: Vec<TypeId> = candidate
+            .data()
+            .signature
+            .get()
+            .map_or(Vec::new(), |s| s.value_parameters.iter().map(|p| p.ty).collect());
         if own.len() != other.len() {
             return false;
         }
@@ -358,7 +403,7 @@ impl OverrideChecker for JavaOverrideChecker {
         if matches!(candidate.data().origin, Origin::JavaSource { .. }) && matches!(base.data().origin, Origin::Source { .. }) {
             return true;
         }
-        !(self.consider_return_type_kinds && !self.does_return_types_have_same_kind(candidate, base))
+        !self.consider_return_type_kinds || self.does_return_types_have_same_kind(candidate, base)
     }
 
     fn is_overridden_property(&self, candidate: CallableSymbol, base: CallableSymbol) -> bool {
@@ -433,11 +478,7 @@ fn extract_from_type(t: TypeId, out: &mut Vec<TypeParamId>) {
     match t.kind() {
         TypeKind::Flexible { lower, .. } => extract_from_type(*lower, out),
         TypeKind::DefinitelyNotNull { original } => extract_from_type(*original, out),
-        TypeKind::TypeParameter { param, .. } => {
-            if !out.contains(param) {
-                out.push(*param);
-            }
-        }
+        TypeKind::TypeParameter { param, .. } if !out.contains(param) => out.push(*param),
         TypeKind::Class { args, .. } => args.iter().filter_map(|a| a.type_or_none()).for_each(|a| extract_from_type(a, out)),
         TypeKind::Intersection { types, .. } => types.iter().for_each(|a| extract_from_type(*a, out)),
         _ => {}
@@ -485,7 +526,10 @@ pub struct JavaOverridabilityRules {
 
 impl JavaOverridabilityRules {
     pub fn new(env: &'static dyn ScopeEnv) -> JavaOverridabilityRules {
-        JavaOverridabilityRules { java: JavaOverrideChecker::new(env, None, false), standard: StandardOverrideChecker::new(env) }
+        JavaOverridabilityRules {
+            java: JavaOverrideChecker::new(env, None, false),
+            standard: StandardOverrideChecker::new(env),
+        }
     }
 
     /// `isOriginallyFromJava`: the unwrapped declaration is an enhanced Java member.
@@ -543,8 +587,14 @@ impl JavaClassUseSiteMemberScope {
     fn new(cx: &'static JavaScopeContext, class: ClassSymbol) -> &'static JavaClassUseSiteMemberScope {
         let ss = cx.ss;
         let members = members(class);
-        let super_types =
-            if is_there_loop_in_supertypes(ss, class) { vec![ss.env.class_symbol(standard_class_ids().any).map_or_else(|| TypeId::class(standard_class_ids().any, ktrs_sema::types::Args::new(), false), default_type)] } else { ss.lookup_super_types(class, true) };
+        let super_types = if is_there_loop_in_supertypes(ss, class) {
+            vec![ss.env.class_symbol(standard_class_ids().any).map_or_else(
+                || TypeId::class(standard_class_ids().any, ktrs_sema::types::Args::new(), false),
+                default_type,
+            )]
+        } else {
+            ss.lookup_super_types(class, true)
+        };
         register_java_supertypes(ss, &super_types);
         let scopes: Vec<ScopeRef> = super_types.into_iter().filter_map(|t| ss.scope_for_supertype(t, class)).collect();
         let super_type_scopes = leak_slice(scopes);
@@ -585,7 +635,9 @@ impl JavaClassUseSiteMemberScope {
         let all_from_supertypes: Results = Self::intern(self.context.collect_intersection_results_for_callables(name, kind));
         let (fields_from_supertypes, from_supertypes): (Vec<&'static ResultOfIntersection>, Vec<&'static ResultOfIntersection>) =
             if kind == OverriddenKind::Property {
-                all_from_supertypes.iter().partition(|r| matches!(r, ResultOfIntersection::SingleMember { chosen_symbol, .. } if chosen_symbol.kind() == CallableKind::Field))
+                all_from_supertypes.iter().partition(
+                    |r| matches!(r, ResultOfIntersection::SingleMember { chosen_symbol, .. } if chosen_symbol.kind() == CallableKind::Field),
+                )
             } else {
                 (Vec::new(), all_from_supertypes.to_vec())
             };
@@ -632,10 +684,19 @@ impl JavaClassUseSiteMemberScope {
                 }
             }
         }
-        MembersEntry { members: leak_slice(destination), direct_overridden: leak_slice(direct), from_supertypes: all_from_supertypes }
+        MembersEntry {
+            members: leak_slice(destination),
+            direct_overridden: leak_slice(direct),
+            from_supertypes: all_from_supertypes,
+        }
     }
 
-    fn direct_overridden_for_declared(&self, result: &'static ResultOfIntersection, declared: CallableSymbol, out: &mut Vec<&'static ResultOfIntersection>) {
+    fn direct_overridden_for_declared(
+        &self,
+        result: &'static ResultOfIntersection,
+        declared: CallableSymbol,
+        out: &mut Vec<&'static ResultOfIntersection>,
+    ) {
         let checker = self.override_checker;
         match result {
             ResultOfIntersection::SingleMember { chosen_symbol, .. } => {
@@ -644,8 +705,9 @@ impl JavaClassUseSiteMemberScope {
                 }
             }
             ResultOfIntersection::NonTrivial { overridden_members, .. } => {
-                let (overridden, non_overridden): (Vec<MemberWithBaseScope>, Vec<MemberWithBaseScope>) =
-                    overridden_members.iter().partition(|m| checker.is_overridden_function(declared, m.member));
+                let (overridden, non_overridden): (Vec<MemberWithBaseScope>, Vec<MemberWithBaseScope>) = overridden_members
+                    .iter()
+                    .partition(|m| checker.is_overridden_function(declared, m.member));
                 if non_overridden.is_empty() {
                     out.push(result);
                 } else if !overridden.is_empty() {
@@ -695,7 +757,11 @@ impl JavaClassUseSiteMemberScope {
             }
             let getter = self.find_accessor_override(p, &getter_name(p.name()), 0)?;
             let is_var = p.data().status.get().is_some_and(|s| s.has(sf::IS_VAR));
-            let setter = if is_var { Some(self.find_accessor_override(p, &setter_name(p.name()), 1)?) } else { None };
+            let setter = if is_var {
+                Some(self.find_accessor_override(p, &setter_name(p.name()), 1)?)
+            } else {
+                None
+            };
             Some(super::synthetic::java_overridden_synthetic_property(self.class, p.name(), getter, setter))
         })
     }
@@ -732,7 +798,12 @@ impl JavaClassUseSiteMemberScope {
         }
     }
 
-    fn process_direct_overridden(&self, symbol: CallableSymbol, kind: OverriddenKind, processor: &mut dyn FnMut(CallableSymbol, ScopeRef) -> ProcessorAction) -> ProcessorAction {
+    fn process_direct_overridden(
+        &self,
+        symbol: CallableSymbol,
+        kind: OverriddenKind,
+        processor: &mut dyn FnMut(CallableSymbol, ScopeRef) -> ProcessorAction,
+    ) -> ProcessorAction {
         let entry = match kind {
             OverriddenKind::Function => self.functions.get(&symbol.name()),
             OverriddenKind::Property => self.properties.get(&symbol.name()),
@@ -842,14 +913,25 @@ impl ContainingNamesAwareScope for JavaClassUseSiteMemberScope {
 }
 
 impl TypeScope for JavaClassUseSiteMemberScope {
-    fn process_direct_overridden_functions_with_base_scope(&self, f: CallableSymbol, p: &mut dyn FnMut(CallableSymbol, ScopeRef) -> ProcessorAction) -> ProcessorAction {
+    fn process_direct_overridden_functions_with_base_scope(
+        &self,
+        f: CallableSymbol,
+        p: &mut dyn FnMut(CallableSymbol, ScopeRef) -> ProcessorAction,
+    ) -> ProcessorAction {
         self.process_direct_overridden(f, OverriddenKind::Function, p)
     }
-    fn process_direct_overridden_properties_with_base_scope(&self, f: CallableSymbol, p: &mut dyn FnMut(CallableSymbol, ScopeRef) -> ProcessorAction) -> ProcessorAction {
+    fn process_direct_overridden_properties_with_base_scope(
+        &self,
+        f: CallableSymbol,
+        p: &mut dyn FnMut(CallableSymbol, ScopeRef) -> ProcessorAction,
+    ) -> ProcessorAction {
         self.process_direct_overridden(f, OverriddenKind::Property, p)
     }
     fn describe(&self) -> String {
-        format!("Java use site scope of {}", crate::member_scopes::fir_class_id_string(self.class.class_id()))
+        format!(
+            "Java use site scope of {}",
+            crate::member_scopes::fir_class_id_string(self.class.class_id())
+        )
     }
 }
 
@@ -887,7 +969,8 @@ impl JavaClassMembersEnhancementScope {
 
 impl FirScope for JavaClassMembersEnhancementScope {
     fn process_functions_by_name(&self, name: Name, processor: &mut dyn FnMut(CallableSymbol)) {
-        self.use_site.process_functions_by_name(name, &mut |o| processor(self.enhance(o, Some(OverriddenKind::Function))));
+        self.use_site
+            .process_functions_by_name(name, &mut |o| processor(self.enhance(o, Some(OverriddenKind::Function))));
     }
     fn process_properties_by_name(&self, name: Name, processor: &mut dyn FnMut(CallableSymbol)) {
         self.use_site.process_properties_by_name(name, &mut |o| processor(self.enhance(o, None)));
@@ -910,14 +993,25 @@ impl ContainingNamesAwareScope for JavaClassMembersEnhancementScope {
 }
 
 impl TypeScope for JavaClassMembersEnhancementScope {
-    fn process_direct_overridden_functions_with_base_scope(&self, f: CallableSymbol, p: &mut dyn FnMut(CallableSymbol, ScopeRef) -> ProcessorAction) -> ProcessorAction {
+    fn process_direct_overridden_functions_with_base_scope(
+        &self,
+        f: CallableSymbol,
+        p: &mut dyn FnMut(CallableSymbol, ScopeRef) -> ProcessorAction,
+    ) -> ProcessorAction {
         self.use_site.process_direct_overridden(self.original(f), OverriddenKind::Function, p)
     }
-    fn process_direct_overridden_properties_with_base_scope(&self, f: CallableSymbol, p: &mut dyn FnMut(CallableSymbol, ScopeRef) -> ProcessorAction) -> ProcessorAction {
+    fn process_direct_overridden_properties_with_base_scope(
+        &self,
+        f: CallableSymbol,
+        p: &mut dyn FnMut(CallableSymbol, ScopeRef) -> ProcessorAction,
+    ) -> ProcessorAction {
         self.use_site.process_direct_overridden(self.original(f), OverriddenKind::Property, p)
     }
     fn describe(&self) -> String {
-        format!("Java enhancement scope for {}", crate::member_scopes::fir_class_id_string(self.owner.class_id()))
+        format!(
+            "Java enhancement scope for {}",
+            crate::member_scopes::fir_class_id_string(self.owner.class_id())
+        )
     }
 }
 
@@ -942,7 +1036,9 @@ impl FirScope for JavaAnnotationSyntheticPropertiesScope {
         if !self.names.contains(&name) {
             return;
         }
-        self.delegate.process_functions_by_name(name, &mut |f| processor(super::synthetic::java_annotation_synthetic_property(self.owner, f)));
+        self.delegate.process_functions_by_name(name, &mut |f| {
+            processor(super::synthetic::java_annotation_synthetic_property(self.owner, f))
+        });
     }
     fn process_classifiers_by_name_with_substitution(&self, name: Name, processor: &mut dyn FnMut(ClassifierSymbol, &ScopeSubstitutor)) {
         self.delegate.process_classifiers_by_name_with_substitution(name, processor);
@@ -962,14 +1058,25 @@ impl ContainingNamesAwareScope for JavaAnnotationSyntheticPropertiesScope {
 }
 
 impl TypeScope for JavaAnnotationSyntheticPropertiesScope {
-    fn process_direct_overridden_functions_with_base_scope(&self, _: CallableSymbol, _: &mut dyn FnMut(CallableSymbol, ScopeRef) -> ProcessorAction) -> ProcessorAction {
+    fn process_direct_overridden_functions_with_base_scope(
+        &self,
+        _: CallableSymbol,
+        _: &mut dyn FnMut(CallableSymbol, ScopeRef) -> ProcessorAction,
+    ) -> ProcessorAction {
         ProcessorAction::None
     }
-    fn process_direct_overridden_properties_with_base_scope(&self, _: CallableSymbol, _: &mut dyn FnMut(CallableSymbol, ScopeRef) -> ProcessorAction) -> ProcessorAction {
+    fn process_direct_overridden_properties_with_base_scope(
+        &self,
+        _: CallableSymbol,
+        _: &mut dyn FnMut(CallableSymbol, ScopeRef) -> ProcessorAction,
+    ) -> ProcessorAction {
         ProcessorAction::None
     }
     fn describe(&self) -> String {
-        format!("Java annotation synthetic properties scope for {}", crate::member_scopes::fir_class_id_string(self.owner.class_id()))
+        format!(
+            "Java annotation synthetic properties scope for {}",
+            crate::member_scopes::fir_class_id_string(self.owner.class_id())
+        )
     }
 }
 
@@ -1003,15 +1110,17 @@ fn static_scope(cx: &'static JavaScopeContext, class: ClassSymbol, visited: &mut
     visited.push(class);
     let env = cx.ss.env;
     let supertypes = |c: ClassSymbol| -> Vec<ClassSymbol> {
-        c.data().supertypes.get().map_or(Vec::new(), |s| s.iter().filter_map(|t| t.class_id().and_then(|id| env.class_symbol(id))).collect())
+        c.data().supertypes.get().map_or(Vec::new(), |s| {
+            s.iter().filter_map(|t| t.class_id().and_then(|id| env.class_symbol(id))).collect()
+        })
     };
     // `findJavaSuperClass`.
     let mut super_class = None;
     let mut current = class;
     loop {
-        let next = supertypes(current).into_iter().find(|c| {
-            c.class_id() != standard_class_ids().any && c.data().like == ClassLikeKind::Class(ClassKind::Class)
-        });
+        let next = supertypes(current)
+            .into_iter()
+            .find(|c| c.class_id() != standard_class_ids().any && c.data().like == ClassLikeKind::Class(ClassKind::Class));
         match next {
             Some(n) if n.data().origin.is_java() => {
                 super_class = Some(n);
@@ -1092,8 +1201,12 @@ impl FirScope for JavaClassStaticScope {
         super_class.into_iter().for_each(processor);
     }
     fn process_properties_by_name(&self, name: Name, processor: &mut dyn FnMut(CallableSymbol)) {
-        let declared: Vec<CallableSymbol> =
-            self.declared_static(name).iter().copied().filter(|s| matches!(s.kind(), CallableKind::Field | CallableKind::EnumEntry | CallableKind::Property)).collect();
+        let declared: Vec<CallableSymbol> = self
+            .declared_static(name)
+            .iter()
+            .copied()
+            .filter(|s| matches!(s.kind(), CallableKind::Field | CallableKind::EnumEntry | CallableKind::Property))
+            .collect();
         if !declared.is_empty() {
             declared.into_iter().for_each(|s| processor(self.enhance(s)));
             return;

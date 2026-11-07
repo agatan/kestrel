@@ -49,9 +49,7 @@ pub enum JavaLanguageFeature {
 impl JavaLanguageFeature {
     pub fn name(self) -> &'static str {
         match self {
-            Self::SupportJavaErrorEnhancementOfArgumentsOfWarningLevelEnhanced => {
-                "SupportJavaErrorEnhancementOfArgumentsOfWarningLevelEnhanced"
-            }
+            Self::SupportJavaErrorEnhancementOfArgumentsOfWarningLevelEnhanced => "SupportJavaErrorEnhancementOfArgumentsOfWarningLevelEnhanced",
             Self::ConcurrentMapPurelyImplemented => "ConcurrentMapPurelyImplemented",
             Self::CheckPackageInfoNullnessAnnotations => "CheckPackageInfoNullnessAnnotations",
             Self::ForbidSyntheticPropertiesWithoutBaseJavaGetter => "ForbidSyntheticPropertiesWithoutBaseJavaGetter",
@@ -194,7 +192,11 @@ pub struct LibraryJavaSession {
 
 impl LibraryJavaSession {
     pub fn new(settings: JavaLanguageSettings) -> LibraryJavaSession {
-        LibraryJavaSession { providers: OnceLock::new(), settings, supertypes_cache: CorrespondingSupertypesCache::new() }
+        LibraryJavaSession {
+            providers: OnceLock::new(),
+            settings,
+            supertypes_cache: CorrespondingSupertypesCache::new(),
+        }
     }
 
     /// Binds the providers (in lookup order). Panics when called twice.
@@ -227,7 +229,10 @@ impl TypeEnv for LibraryJavaSession {
     fn class_info(&self, class: ClassId) -> Option<ClassInfo> {
         let sym = self.class_symbol(class)?;
         let status = *sym.data().status.get()?;
-        Some(ClassInfo { like: sym.data().like, status })
+        Some(ClassInfo {
+            like: sym.data().like,
+            status,
+        })
     }
 
     fn class_type_parameters(&self, class: ClassId) -> &'static [TypeParamId] {
@@ -274,17 +279,22 @@ impl TypeEnv for LibraryJavaSession {
 /// recursive expansion with the alias arguments substituted, the use-site nullability applied
 /// and the abbreviation recorded.
 pub fn expand_type_alias(env: &dyn TypeEnv, lookup: &dyn Fn(ClassId) -> Option<ClassSymbol>, ty: TypeId) -> Option<TypeId> {
-    let TypeKind::Class { class, args, nullable } = ty.kind() else { return None };
+    let TypeKind::Class { class, args, nullable } = ty.kind() else {
+        return None;
+    };
     let sym = lookup(*class)?;
     if sym.data().like != ClassLikeKind::TypeAlias {
         return None;
     }
     let expansion = *sym.data().alias_expansion.get()?;
     let ctx = TypeContext::new(env);
-    let map: SmallVec<[(TypeParamId, Projection); 4]> =
-        sym.data().type_parameters.iter().copied().zip(args.iter().copied()).collect();
+    let map: SmallVec<[(TypeParamId, Projection); 4]> = sym.data().type_parameters.iter().copied().zip(args.iter().copied()).collect();
     let substituted = substitute_projections(ctx, &map, expansion);
-    let mut result = if *nullable { ctx.with_nullability(substituted, true) } else { substituted };
+    let mut result = if *nullable {
+        ctx.with_nullability(substituted, true)
+    } else {
+        substituted
+    };
     if let Some(deeper) = expand_type_alias(env, lookup, result) {
         result = deeper;
     }

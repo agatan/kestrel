@@ -165,34 +165,72 @@ pub struct JvmBuiltInsSignatures {
 
 pub static JVM_BUILT_INS_SIGNATURES: LazyLock<JvmBuiltInsSignatures> = LazyLock::new(|| {
     let mut drop = FxHashSet::default();
-    in_class("java/util/Collection", &["toArray()[Ljava/lang/Object;", "toArray([Ljava/lang/Object;)[Ljava/lang/Object;"], &mut drop);
+    in_class(
+        "java/util/Collection",
+        &["toArray()[Ljava/lang/Object;", "toArray([Ljava/lang/Object;)[Ljava/lang/Object;"],
+        &mut drop,
+    );
     drop.insert("java/lang/annotation/Annotation.annotationType()Ljava/lang/Class;".into());
 
     let mut hidden = FxHashSet::default();
     in_class("java/lang/Boolean", &["booleanValue()Z"], &mut hidden);
     in_class("java/lang/Character", &["charValue()C"], &mut hidden);
-    in_class("java/util/List", &["sort(Ljava/util/Comparator;)V", "reversed()Ljava/util/List;"], &mut hidden);
+    in_class(
+        "java/util/List",
+        &["sort(Ljava/util/Comparator;)V", "reversed()Ljava/util/List;"],
+        &mut hidden,
+    );
     in_class(
         "java/lang/String",
         &[
-            "codePointAt(I)I", "codePointBefore(I)I", "codePointCount(II)I", "compareToIgnoreCase(Ljava/lang/String;)I",
-            "concat(Ljava/lang/String;)Ljava/lang/String;", "contains(Ljava/lang/CharSequence;)Z",
-            "contentEquals(Ljava/lang/CharSequence;)Z", "contentEquals(Ljava/lang/StringBuffer;)Z",
-            "endsWith(Ljava/lang/String;)Z", "equalsIgnoreCase(Ljava/lang/String;)Z", "getBytes()[B", "getBytes(II[BI)V",
-            "getBytes(Ljava/lang/String;)[B", "getBytes(Ljava/nio/charset/Charset;)[B", "getChars(II[CI)V",
-            "indexOf(I)I", "indexOf(II)I", "indexOf(Ljava/lang/String;)I", "indexOf(Ljava/lang/String;I)I",
-            "intern()Ljava/lang/String;", "isEmpty()Z", "lastIndexOf(I)I", "lastIndexOf(II)I",
-            "lastIndexOf(Ljava/lang/String;)I", "lastIndexOf(Ljava/lang/String;I)I", "matches(Ljava/lang/String;)Z",
-            "offsetByCodePoints(II)I", "regionMatches(ILjava/lang/String;II)Z", "regionMatches(ZILjava/lang/String;II)Z",
-            "replaceAll(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;", "replace(CC)Ljava/lang/String;",
+            "codePointAt(I)I",
+            "codePointBefore(I)I",
+            "codePointCount(II)I",
+            "compareToIgnoreCase(Ljava/lang/String;)I",
+            "concat(Ljava/lang/String;)Ljava/lang/String;",
+            "contains(Ljava/lang/CharSequence;)Z",
+            "contentEquals(Ljava/lang/CharSequence;)Z",
+            "contentEquals(Ljava/lang/StringBuffer;)Z",
+            "endsWith(Ljava/lang/String;)Z",
+            "equalsIgnoreCase(Ljava/lang/String;)Z",
+            "getBytes()[B",
+            "getBytes(II[BI)V",
+            "getBytes(Ljava/lang/String;)[B",
+            "getBytes(Ljava/nio/charset/Charset;)[B",
+            "getChars(II[CI)V",
+            "indexOf(I)I",
+            "indexOf(II)I",
+            "indexOf(Ljava/lang/String;)I",
+            "indexOf(Ljava/lang/String;I)I",
+            "intern()Ljava/lang/String;",
+            "isEmpty()Z",
+            "lastIndexOf(I)I",
+            "lastIndexOf(II)I",
+            "lastIndexOf(Ljava/lang/String;)I",
+            "lastIndexOf(Ljava/lang/String;I)I",
+            "matches(Ljava/lang/String;)Z",
+            "offsetByCodePoints(II)I",
+            "regionMatches(ILjava/lang/String;II)Z",
+            "regionMatches(ZILjava/lang/String;II)Z",
+            "replaceAll(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
+            "replace(CC)Ljava/lang/String;",
             "replaceFirst(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
             "replace(Ljava/lang/CharSequence;Ljava/lang/CharSequence;)Ljava/lang/String;",
-            "split(Ljava/lang/String;I)[Ljava/lang/String;", "split(Ljava/lang/String;)[Ljava/lang/String;",
-            "startsWith(Ljava/lang/String;I)Z", "startsWith(Ljava/lang/String;)Z", "substring(II)Ljava/lang/String;",
-            "substring(I)Ljava/lang/String;", "toCharArray()[C", "toLowerCase()Ljava/lang/String;",
-            "toLowerCase(Ljava/util/Locale;)Ljava/lang/String;", "toUpperCase()Ljava/lang/String;",
-            "toUpperCase(Ljava/util/Locale;)Ljava/lang/String;", "trim()Ljava/lang/String;",
-            "isBlank()Z", "lines()Ljava/util/stream/Stream;", "repeat(I)Ljava/lang/String;",
+            "split(Ljava/lang/String;I)[Ljava/lang/String;",
+            "split(Ljava/lang/String;)[Ljava/lang/String;",
+            "startsWith(Ljava/lang/String;I)Z",
+            "startsWith(Ljava/lang/String;)Z",
+            "substring(II)Ljava/lang/String;",
+            "substring(I)Ljava/lang/String;",
+            "toCharArray()[C",
+            "toLowerCase()Ljava/lang/String;",
+            "toLowerCase(Ljava/util/Locale;)Ljava/lang/String;",
+            "toUpperCase()Ljava/lang/String;",
+            "toUpperCase(Ljava/util/Locale;)Ljava/lang/String;",
+            "trim()Ljava/lang/String;",
+            "isBlank()Z",
+            "lines()Ljava/util/stream/Stream;",
+            "repeat(I)Ljava/lang/String;",
         ],
         &mut hidden,
     );
@@ -202,41 +240,62 @@ pub static JVM_BUILT_INS_SIGNATURES: LazyLock<JvmBuiltInsSignatures> = LazyLock:
     in_class("java/lang/CharSequence", &["isEmpty()Z"], &mut hidden);
 
     let mut deprecated = FxHashSet::default();
-    in_class("java/util/List", &["getFirst()Ljava/lang/Object;", "getLast()Ljava/lang/Object;"], &mut deprecated);
+    in_class(
+        "java/util/List",
+        &["getFirst()Ljava/lang/Object;", "getLast()Ljava/lang/Object;"],
+        &mut deprecated,
+    );
 
     let visible_groups: &[(&str, &[&str])] = &[
-        ("java/lang/CharSequence", &["codePoints()Ljava/util/stream/IntStream;", "chars()Ljava/util/stream/IntStream;"]),
+        (
+            "java/lang/CharSequence",
+            &["codePoints()Ljava/util/stream/IntStream;", "chars()Ljava/util/stream/IntStream;"],
+        ),
         ("java/util/Iterator", &["forEachRemaining(Ljava/util/function/Consumer;)V"]),
-        ("java/lang/Iterable", &["forEach(Ljava/util/function/Consumer;)V", "spliterator()Ljava/util/Spliterator;"]),
+        (
+            "java/lang/Iterable",
+            &["forEach(Ljava/util/function/Consumer;)V", "spliterator()Ljava/util/Spliterator;"],
+        ),
         (
             "java/lang/Throwable",
             &[
-                "setStackTrace([Ljava/lang/StackTraceElement;)V", "fillInStackTrace()Ljava/lang/Throwable;",
-                "getLocalizedMessage()Ljava/lang/String;", "printStackTrace()V", "printStackTrace(Ljava/io/PrintStream;)V",
-                "printStackTrace(Ljava/io/PrintWriter;)V", "getStackTrace()[Ljava/lang/StackTraceElement;",
-                "initCause(Ljava/lang/Throwable;)Ljava/lang/Throwable;", "getSuppressed()[Ljava/lang/Throwable;",
+                "setStackTrace([Ljava/lang/StackTraceElement;)V",
+                "fillInStackTrace()Ljava/lang/Throwable;",
+                "getLocalizedMessage()Ljava/lang/String;",
+                "printStackTrace()V",
+                "printStackTrace(Ljava/io/PrintStream;)V",
+                "printStackTrace(Ljava/io/PrintWriter;)V",
+                "getStackTrace()[Ljava/lang/StackTraceElement;",
+                "initCause(Ljava/lang/Throwable;)Ljava/lang/Throwable;",
+                "getSuppressed()[Ljava/lang/Throwable;",
                 "addSuppressed(Ljava/lang/Throwable;)V",
             ],
         ),
         (
             "java/util/Collection",
             &[
-                "spliterator()Ljava/util/Spliterator;", "parallelStream()Ljava/util/stream/Stream;",
-                "stream()Ljava/util/stream/Stream;", "removeIf(Ljava/util/function/Predicate;)Z",
+                "spliterator()Ljava/util/Spliterator;",
+                "parallelStream()Ljava/util/stream/Stream;",
+                "stream()Ljava/util/stream/Stream;",
+                "removeIf(Ljava/util/function/Predicate;)Z",
             ],
         ),
         (
             "java/util/List",
             &[
-                "replaceAll(Ljava/util/function/UnaryOperator;)V", "addFirst(Ljava/lang/Object;)V", "addLast(Ljava/lang/Object;)V",
-                "removeFirst()Ljava/lang/Object;", "removeLast()Ljava/lang/Object;",
+                "replaceAll(Ljava/util/function/UnaryOperator;)V",
+                "addFirst(Ljava/lang/Object;)V",
+                "addLast(Ljava/lang/Object;)V",
+                "removeFirst()Ljava/lang/Object;",
+                "removeLast()Ljava/lang/Object;",
             ],
         ),
         (
             "java/util/Map",
             &[
                 "getOrDefault(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;",
-                "forEach(Ljava/util/function/BiConsumer;)V", "replaceAll(Ljava/util/function/BiFunction;)V",
+                "forEach(Ljava/util/function/BiConsumer;)V",
+                "replaceAll(Ljava/util/function/BiFunction;)V",
                 "merge(Ljava/lang/Object;Ljava/lang/Object;Ljava/util/function/BiFunction;)Ljava/lang/Object;",
                 "computeIfPresent(Ljava/lang/Object;Ljava/util/function/BiFunction;)Ljava/lang/Object;",
                 "putIfAbsent(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;",
@@ -247,8 +306,10 @@ pub static JVM_BUILT_INS_SIGNATURES: LazyLock<JvmBuiltInsSignatures> = LazyLock:
             ],
         ),
     ];
-    let visible_list: Vec<String> =
-        visible_groups.iter().flat_map(|(c, sigs)| sigs.iter().map(move |s| format!("{c}.{s}"))).collect();
+    let visible_list: Vec<String> = visible_groups
+        .iter()
+        .flat_map(|(c, sigs)| sigs.iter().map(move |s| format!("{c}.{s}")))
+        .collect();
     let visible: FxHashSet<String> = visible_list.iter().cloned().collect();
 
     let mut mutable = FxHashSet::default();
@@ -256,8 +317,12 @@ pub static JVM_BUILT_INS_SIGNATURES: LazyLock<JvmBuiltInsSignatures> = LazyLock:
     in_class(
         "java/util/List",
         &[
-            "replaceAll(Ljava/util/function/UnaryOperator;)V", "sort(Ljava/util/Comparator;)V", "addFirst(Ljava/lang/Object;)V",
-            "addLast(Ljava/lang/Object;)V", "removeFirst()Ljava/lang/Object;", "removeLast()Ljava/lang/Object;",
+            "replaceAll(Ljava/util/function/UnaryOperator;)V",
+            "sort(Ljava/util/Comparator;)V",
+            "addFirst(Ljava/lang/Object;)V",
+            "addLast(Ljava/lang/Object;)V",
+            "removeFirst()Ljava/lang/Object;",
+            "removeLast()Ljava/lang/Object;",
         ],
         &mut mutable,
     );
@@ -269,7 +334,8 @@ pub static JVM_BUILT_INS_SIGNATURES: LazyLock<JvmBuiltInsSignatures> = LazyLock:
             "compute(Ljava/lang/Object;Ljava/util/function/BiFunction;)Ljava/lang/Object;",
             "merge(Ljava/lang/Object;Ljava/lang/Object;Ljava/util/function/BiFunction;)Ljava/lang/Object;",
             "putIfAbsent(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;",
-            "remove(Ljava/lang/Object;Ljava/lang/Object;)Z", "replaceAll(Ljava/util/function/BiFunction;)V",
+            "remove(Ljava/lang/Object;Ljava/lang/Object;)Z",
+            "replaceAll(Ljava/util/function/BiFunction;)V",
             "replace(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;",
             "replace(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Z",
         ],
@@ -286,8 +352,17 @@ pub static JVM_BUILT_INS_SIGNATURES: LazyLock<JvmBuiltInsSignatures> = LazyLock:
         hidden_ctors.insert(format!("java/lang/Float.{c}"));
     }
     for c in constructors(&[
-        "[C", "[CII", "[III", "[BIILjava/lang/String;", "[BIILjava/nio/charset/Charset;", "[BLjava/lang/String;",
-        "[BLjava/nio/charset/Charset;", "[BII", "[B", "Ljava/lang/StringBuffer;", "Ljava/lang/StringBuilder;",
+        "[C",
+        "[CII",
+        "[III",
+        "[BIILjava/lang/String;",
+        "[BIILjava/nio/charset/Charset;",
+        "[BLjava/lang/String;",
+        "[BLjava/nio/charset/Charset;",
+        "[BII",
+        "[B",
+        "Ljava/lang/StringBuffer;",
+        "Ljava/lang/StringBuilder;",
     ]) {
         hidden_ctors.insert(format!("java/lang/String.{c}"));
     }

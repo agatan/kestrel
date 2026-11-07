@@ -31,8 +31,7 @@ use ktrs_sema::typesystem::{AbstractTypeChecker, TypeContext};
 use super::enhancement::signature::enhanced_member_info;
 use super::session::{JavaLanguageFeature, JavaLanguageSettings};
 use crate::member_scopes::{
-    get_direct_overridden_members_with_base_scope, ContainingNamesAwareScope, FirScope, MemberWithBaseScope, NameSet, ScopeEnv,
-    ScopeRef,
+    get_direct_overridden_members_with_base_scope, ContainingNamesAwareScope, FirScope, MemberWithBaseScope, NameSet, ScopeEnv, ScopeRef,
 };
 
 // ----------------------------------------------------------------------------- naming conventions
@@ -83,7 +82,9 @@ fn capitalize_first_word(s: &str) -> String {
 
 /// `JvmAbi.startsWithIsPrefix`.
 pub fn starts_with_is_prefix(name: &str) -> bool {
-    name.strip_prefix("is").and_then(|r| r.chars().next()).is_some_and(|c| !c.is_ascii_lowercase())
+    name.strip_prefix("is")
+        .and_then(|r| r.chars().next())
+        .is_some_and(|c| !c.is_ascii_lowercase())
 }
 
 /// `Name.isValidIdentifier`.
@@ -118,10 +119,13 @@ pub fn property_name_by_get_method_name(method: Name) -> Option<Name> {
 
 /// `propertyNamesBySetMethodName`.
 pub fn property_names_by_set_method_name(method: Name) -> Vec<Name> {
-    [property_name_from_accessor(method, "set", true, None), property_name_from_accessor(method, "set", true, Some("is"))]
-        .into_iter()
-        .flatten()
-        .collect()
+    [
+        property_name_from_accessor(method, "set", true, None),
+        property_name_from_accessor(method, "set", true, Some("is")),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
 }
 
 /// `possibleGetMethodNames`.
@@ -151,7 +155,10 @@ pub fn possible_get_method_names(property: Name) -> Vec<Name> {
 /// `setMethodName(getMethodName)`.
 pub fn set_method_name(getter: Name) -> Name {
     let id = getter.as_str();
-    let rest = id.strip_prefix("get").or_else(|| id.strip_prefix("is")).unwrap_or_else(|| panic!("not a getter name: {id}"));
+    let rest = id
+        .strip_prefix("get")
+        .or_else(|| id.strip_prefix("is"))
+        .unwrap_or_else(|| panic!("not a getter name: {id}"));
     Name::new(&format!("set{rest}"))
 }
 
@@ -185,7 +192,14 @@ fn build_synthetic_property(
         return *s;
     }
     let g = getter.data();
-    let mut data = CallableData::new(CallableKind::SyntheticProperty, id, Origin::Synthetic { session, kind: SyntheticKind::JavaSyntheticProperty });
+    let mut data = CallableData::new(
+        CallableKind::SyntheticProperty,
+        id,
+        Origin::Synthetic {
+            session,
+            kind: SyntheticKind::JavaSyntheticProperty,
+        },
+    );
     data.dispatch_class = g.dispatch_class;
     data.dispatch_receiver_type = g.dispatch_receiver_type;
     data.original = Some(getter);
@@ -203,7 +217,13 @@ fn build_synthetic_property(
     d.signature.set(Signature::default()).expect("fresh");
     d.return_type.set(*g.return_type.get().expect("getter return type")).expect("fresh");
     d.annotations.set(Box::new([])).expect("fresh");
-    d.accessors.set(PropertyAccessors { getter: Some(getter), setter, backing_field: None }).expect("fresh");
+    d.accessors
+        .set(PropertyAccessors {
+            getter: Some(getter),
+            setter,
+            backing_field: None,
+        })
+        .expect("fresh");
     d.constant.set(None).expect("fresh");
     *SYNTHETIC.write().entry(key).or_insert(s)
 }
@@ -227,7 +247,14 @@ pub fn java_annotation_synthetic_property(class: ClassSymbol, getter: CallableSy
         _ => SessionId(u32::MAX),
     };
     let name = getter.name();
-    build_synthetic_property(session, CallableId::member(class.class_id(), name), name, getter, None, Some(Modality::Final))
+    build_synthetic_property(
+        session,
+        CallableId::member(class.class_id(), name),
+        name,
+        getter,
+        None,
+        Some(Modality::Final),
+    )
 }
 
 /// The getter/setter of a synthetic property.
@@ -256,8 +283,11 @@ pub struct SyntheticPropertiesScope {
 
 impl SyntheticPropertiesScope {
     pub fn new(env: &'static dyn ScopeEnv, base_scope: ScopeRef, dispatch_receiver_type: TypeId) -> SyntheticPropertiesScope {
-        let callable_names =
-            base_scope.callable_names().iter().flat_map(|n| property_names_candidates_by_accessor_name(*n)).collect();
+        let callable_names = base_scope
+            .callable_names()
+            .iter()
+            .flat_map(|n| property_names_candidates_by_accessor_name(*n))
+            .collect();
         SyntheticPropertiesScope {
             env,
             base_scope,
@@ -273,7 +303,12 @@ impl SyntheticPropertiesScope {
     }
 
     fn should_search_for_java_record_components(&self) -> bool {
-        let Some(class) = self.dispatch_receiver_type.lower_bound_if_flexible().class_id().and_then(|c| self.env.class_symbol(c)) else {
+        let Some(class) = self
+            .dispatch_receiver_type
+            .lower_bound_if_flexible()
+            .class_id()
+            .and_then(|c| self.env.class_symbol(c))
+        else {
             return true;
         };
         super::facade::java_class_info(class).is_some_and(|i| i.java.is_record)
@@ -284,7 +319,14 @@ impl SyntheticPropertiesScope {
         super::facade::java_member_info(unenhanced).is_some_and(|i| i.is_java_record_component)
     }
 
-    fn check_get_and_create_synthetic(&self, property: Name, getter_name: Name, getter: CallableSymbol, need_setter: bool, processor: &mut dyn FnMut(CallableSymbol)) {
+    fn check_get_and_create_synthetic(
+        &self,
+        property: Name,
+        getter_name: Name,
+        getter: CallableSymbol,
+        need_setter: bool,
+        processor: &mut dyn FnMut(CallableSymbol),
+    ) {
         let g = getter.data();
         if !g.type_parameters.is_empty() || g.kind != CallableKind::Function {
             return;
@@ -300,9 +342,13 @@ impl SyntheticPropertiesScope {
         if compatibility == GetterCompatibility::Incompatible {
             return;
         }
-        let Some(getter_return_type) = g.return_type.get().copied() else { return };
+        let Some(getter_return_type) = g.return_type.get().copied() else {
+            return;
+        };
         // `void` getters (non-enhanced not-null `Unit`) make no property.
-        let for_unit_check = original_java_getter.and_then(|o| o.data().return_type.get().copied()).unwrap_or(getter_return_type);
+        let for_unit_check = original_java_getter
+            .and_then(|o| o.data().return_type.get().copied())
+            .unwrap_or(getter_return_type);
         if for_unit_check.lower_bound_if_flexible().class_id() == Some(standard_class_ids().unit)
             && !ktrs_sema::typesystem::type_utils::has_enhanced_nullability(for_unit_check)
         {
@@ -316,9 +362,7 @@ impl SyntheticPropertiesScope {
                     return;
                 }
                 let sd = setter.data();
-                if !sd.type_parameters.is_empty()
-                    || sd.status.get().is_some_and(|s| s.has(sf::STATIC))
-                {
+                if !sd.type_parameters.is_empty() || sd.status.get().is_some_and(|s| s.has(sf::STATIC)) {
                     return;
                 }
                 let Some(ss) = sd.signature.get() else { return };
@@ -336,7 +380,14 @@ impl SyntheticPropertiesScope {
             Some(c) => CallableId::member(c, property),
             None => CallableId { name: property, ..g.id },
         };
-        processor(build_synthetic_property(self.env.session_id(), id, property, getter, matching_setter, None));
+        processor(build_synthetic_property(
+            self.env.session_id(),
+            id,
+            property,
+            getter,
+            matching_setter,
+            None,
+        ));
     }
 
     /// `setterTypeIsConsistentWithGetterType` (the overridden-setter search for subtypes is not
@@ -347,7 +398,9 @@ impl SyntheticPropertiesScope {
 
     /// `computeGetterCompatibility` (requires the base scope prewarmed for the getter's name).
     fn getter_compatibility(&self, getter: CallableSymbol) -> (GetterCompatibility, Option<CallableSymbol>) {
-        let kotlin_base_allowed = !self.settings.supports(JavaLanguageFeature::DontCreateSyntheticPropertiesWithoutBaseJavaGetter);
+        let kotlin_base_allowed = !self
+            .settings
+            .supports(JavaLanguageFeature::DontCreateSyntheticPropertiesWithoutBaseJavaGetter);
         let mut result = GetterCompatibility::Incompatible;
         let mut original_java_getter = None;
         let mut visited: FxHashSet<MemberWithBaseScope> = FxHashSet::default();
@@ -415,7 +468,10 @@ mod tests {
     fn names() {
         let n = |s: &str| Name::new(s);
         assert_eq!(possible_get_method_names(n("name")), vec![n("getName"), n("getNAME")]);
-        assert_eq!(possible_get_method_names(n("isEmpty")), vec![n("isEmpty"), n("getIsEmpty"), n("getISEmpty")]);
+        assert_eq!(
+            possible_get_method_names(n("isEmpty")),
+            vec![n("isEmpty"), n("getIsEmpty"), n("getISEmpty")]
+        );
         assert_eq!(possible_get_method_names(n("url")), vec![n("getUrl"), n("getURL")]);
         assert_eq!(property_name_by_get_method_name(n("getURL")), Some(n("url")));
         assert_eq!(property_name_by_get_method_name(n("getURLConnection")), Some(n("urlConnection")));

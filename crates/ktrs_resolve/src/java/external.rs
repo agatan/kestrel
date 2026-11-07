@@ -52,9 +52,21 @@ fn to_java_type(t: TypeId) -> Option<JavaType> {
             let mut ct = JavaClassifierType::new(JavaClassifier::Class(java));
             for a in args {
                 ct.type_arguments.push(match a {
-                    Projection::Star => JavaType::Wildcard(JavaWildcardType { bound: None, is_extends: true, annotations: Vec::new() }),
-                    Projection::Out(x) => JavaType::Wildcard(JavaWildcardType { bound: Some(Box::new(to_java_type(*x)?)), is_extends: true, annotations: Vec::new() }),
-                    Projection::In(x) => JavaType::Wildcard(JavaWildcardType { bound: Some(Box::new(to_java_type(*x)?)), is_extends: false, annotations: Vec::new() }),
+                    Projection::Star => JavaType::Wildcard(JavaWildcardType {
+                        bound: None,
+                        is_extends: true,
+                        annotations: Vec::new(),
+                    }),
+                    Projection::Out(x) => JavaType::Wildcard(JavaWildcardType {
+                        bound: Some(Box::new(to_java_type(*x)?)),
+                        is_extends: true,
+                        annotations: Vec::new(),
+                    }),
+                    Projection::In(x) => JavaType::Wildcard(JavaWildcardType {
+                        bound: Some(Box::new(to_java_type(*x)?)),
+                        is_extends: false,
+                        annotations: Vec::new(),
+                    }),
                     Projection::Invariant(x) | Projection::Conflicting(x) => to_java_type(*x)?,
                 });
             }
@@ -92,7 +104,9 @@ fn has_type_target(annotations: &[AnnotationValue]) -> bool {
             _ => false,
         }
     }
-    annotations.iter().any(|a| a.class_id == target && a.arguments.iter().any(|(_, v)| is_type(v)))
+    annotations
+        .iter()
+        .any(|a| a.class_id == target && a.arguments.iter().any(|(_, v)| is_type(v)))
 }
 
 impl<S: KotlinClassSource> ExternalClassProvider for KotlinClassesForJava<S> {
@@ -131,13 +145,23 @@ impl<S: KotlinClassSource> ExternalClassProvider for KotlinClassesForJava<S> {
     }
 
     fn is_type_use_annotation(&self, id: ClassId) -> bool {
-        self.source.kotlin_class(id).and_then(|c| c.data().annotations.get()).is_some_and(|a| has_type_target(a))
+        self.source
+            .kotlin_class(id)
+            .and_then(|c| c.data().annotations.get())
+            .is_some_and(|a| has_type_target(a))
     }
 
     fn constant_value(&self, id: ClassId, name: Name) -> Option<JavaConstant> {
         let c = self.source.kotlin_class(id)?;
         let find = |c: ClassSymbol| {
-            c.data().members.get()?.callables.get(&name)?.iter().find_map(|s| s.data().constant.get().cloned().flatten()).and_then(|v| constant(&v))
+            c.data()
+                .members
+                .get()?
+                .callables
+                .get(&name)?
+                .iter()
+                .find_map(|s| s.data().constant.get().cloned().flatten())
+                .and_then(|v| constant(&v))
         };
         find(c).or_else(|| {
             let companion = c.data().companion?;

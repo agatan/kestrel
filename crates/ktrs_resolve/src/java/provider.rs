@@ -52,14 +52,23 @@ impl LibrarySession {
     ) -> LibrarySession {
         let model = JavaModelSession::new(same_roots(&classpath), Vec::new(), None);
         let facade = JavaFacade::new(model, FacadeKind::Library);
-        let library = Arc::new(JvmLibraryProvider::new(classpath.clone(), options, Some(Arc::new(BinaryJavaClassFinder { facade }))));
+        let library = Arc::new(JvmLibraryProvider::new(
+            classpath.clone(),
+            options,
+            Some(Arc::new(BinaryJavaClassFinder { facade })),
+        ));
         let builtins = Arc::new(BuiltinsProvider::new(classpath, builtins_fallback, options));
         let session: &'static LibraryJavaSession = Box::leak(Box::new(LibraryJavaSession::new(settings)));
         let mut providers: Vec<Arc<dyn SymbolProvider>> = vec![library.clone(), builtins.clone()];
         providers.extend(extra);
         session.bind(providers);
         facade.bind(session);
-        LibrarySession { library, builtins, facade, session }
+        LibrarySession {
+            library,
+            builtins,
+            facade,
+            session,
+        }
     }
 }
 
@@ -78,7 +87,9 @@ impl JavaSourceSymbolProvider {
         external: Option<Box<dyn ExternalClassProvider>>,
     ) -> JavaSourceSymbolProvider {
         let model = JavaModelSession::new(same_roots(classpath), sources, external);
-        JavaSourceSymbolProvider { facade: JavaFacade::new(model, FacadeKind::Source(session)) }
+        JavaSourceSymbolProvider {
+            facade: JavaFacade::new(model, FacadeKind::Source(session)),
+        }
     }
 
     /// `hasTopLevelClassOf`.

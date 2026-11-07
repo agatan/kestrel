@@ -54,11 +54,14 @@ fn checks_for(name: &str) -> Option<&'static [Check]> {
         "times" | "plus" | "minus" | "div" | "rem" | "rangeTo" | "rangeUntil" => &[MemberOrExtension, Single, NoDefaultAndVarargs],
         "unaryPlus" | "unaryMinus" | "not" | "inv" => &[MemberOrExtension, None],
         "inc" | "dec" => &[MemberOrExtension, ReceiverIsSupertypeOfReturnType],
-        "timesAssign" | "divAssign" | "remAssign" | "plusAssign" | "minusAssign" => {
-            &[MemberOrExtension, ReturnsUnit, Single, NoDefaultAndVarargs]
-        }
+        "timesAssign" | "divAssign" | "remAssign" | "plusAssign" | "minusAssign" => &[MemberOrExtension, ReturnsUnit, Single, NoDefaultAndVarargs],
         "of" => &[Unsupported],
-        n if n.strip_prefix("component").is_some_and(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit())) => &[MemberOrExtension, None],
+        n if n
+            .strip_prefix("component")
+            .is_some_and(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit())) =>
+        {
+            &[MemberOrExtension, None]
+        }
         _ => return Option::None,
     })
 }
