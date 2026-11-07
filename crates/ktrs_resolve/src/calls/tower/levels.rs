@@ -397,7 +397,31 @@ fn consume_callable_candidate(
     if has_extension_receiver(candidate) != receiver_expected {
         return;
     }
-    let dispatch_receiver = if candidate.kind() != CallableKind::Constructor && su::is_static(candidate) {
+    // `importedFromObjectOrStaticData`: members of objects imported by name are called on the
+    // object (an implicit qualifier).
+    let imported_object = match scope {
+        TowerScope::Classifier(Scope::ExplicitSimpleImporting(_) | Scope::ExplicitStarImporting(_)) if !su::is_static(candidate) => candidate
+            .data()
+            .dispatch_class
+            .and_then(|c| ctx.host.session().resolver.class_like(ctx.host.session().session, c))
+            .filter(|c| su::class_kind(*c) == Some(ClassKind::Object)),
+        _ => None,
+    };
+    // `candidate is FirBackingFieldSymbol`: the dispatch receiver of the property's class.
+    let backing_field_receiver = if matches!(scope, TowerScope::Local(_)) && candidate.kind() == CallableKind::Field {
+        candidate.data().dispatch_class.and_then(|owner| {
+            ctx.host.tower_data_context().implicit_receivers().iter().rev().find(|r| {
+                r.kind == crate::tower_data::ImplicitValueKind::DispatchReceiver && ctx.host.session().ctx.fully_expanded_type(r.ty()).class_id() == Some(owner)
+            }).cloned()
+        })
+    } else {
+        None
+    };
+    let dispatch_receiver = if let Some(r) = backing_field_receiver {
+        Some(AtomExpr::Implicit { ty: r.ty(), value: r })
+    } else if let Some(object) = imported_object {
+        Some(AtomExpr::Expr(ctx.implicit_qualifier(object)))
+    } else if candidate.kind() != CallableKind::Constructor && su::is_static(candidate) {
         dispatch_receiver_for_statics.map(|s| match s {
             StaticsReceiver::Explicit(ExplicitReceiver::Expr(e)) => AtomExpr::Expr(*e),
             StaticsReceiver::Explicit(ExplicitReceiver::Stub { ty, source }) => AtomExpr::Stub { ty: Some(*ty), source: *source },

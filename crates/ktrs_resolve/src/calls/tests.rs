@@ -461,6 +461,8 @@ static ENV: OnceLock<Option<Env>> = OnceLock::new();
 const SOURCE: &str = r#"
 package test
 
+import test.Registry.lookup
+
 fun foo(x: Int): String = ""
 fun foo(x: Any): Int = 0
 open class Base { fun member(): Int = 1 }
@@ -476,6 +478,7 @@ val extFn: Int.(String) -> Boolean = { true }
 @Html class Table { fun tr(block: Tr.() -> Unit) {} }
 @Html class Tr { fun td() {} }
 fun table(block: Table.() -> Unit) {}
+object Registry { fun lookup(key: String): Int = 0 }
 fun takesRunnable(r: java.lang.Runnable): Int = 0
 fun named(a: Int, b: String = "", vararg rest: Long): Int = a
 fun bar(x: Int) = 1
@@ -774,4 +777,9 @@ fn dsl_scope_violation() {
         h.resolve(&tcall(None, "table", vec![lambda(vec![], vec![tcall(None, "tr", vec![lambda(vec![], vec![call("td", vec![])])])])]), ResolutionMode::ContextIndependent);
         assert!(h.errors.is_empty(), "{:?}", h.errors);
     });
+}
+
+#[test]
+fn imported_object_member() {
+    check(call("lookup", vec![E::Str]), "kotlin.Int", "test.Registry.lookup(kotlin.String)");
 }
