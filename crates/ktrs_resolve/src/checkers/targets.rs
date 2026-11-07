@@ -123,6 +123,61 @@ impl KotlinTarget {
     }
 }
 
+impl KotlinTarget {
+    /// `KotlinTarget.entries` in declaration order.
+    pub const ALL: [KotlinTarget; 47] = {
+        use KotlinTarget::*;
+        [
+            Class, AnnotationClass, TypeParameter, Property, Field, LocalVariable, ValueParameter, Constructor, Function, PropertyGetter, PropertySetter, Type,
+            Expression, File, Typealias, TypeProjection, StarProjection, PropertyParameter, ClassOnly, Object, StandaloneObject, CompanionObject, Interface,
+            EnumClass, EnumEntry, LocalClass, LocalFunction, MemberFunction, CompanionMemberFunction, TopLevelFunction, CompanionExtensionFunction,
+            MemberProperty, CompanionMemberProperty, MemberPropertyWithBackingField, MemberPropertyWithDelegate, MemberPropertyWithoutFieldOrDelegate,
+            TopLevelProperty, CompanionExtensionProperty, TopLevelPropertyWithBackingField, TopLevelPropertyWithDelegate,
+            TopLevelPropertyWithoutFieldOrDelegate, BackingField, Initializer, DestructuringDeclaration, LambdaExpression, AnonymousFunction, ObjectLiteral,
+        ]
+    };
+
+    /// `KotlinTarget.isDefault`.
+    pub fn is_default(self) -> bool {
+        use KotlinTarget::*;
+        matches!(
+            self,
+            Class | AnnotationClass | Property | Field | LocalVariable | ValueParameter | Constructor | Function | PropertyGetter | PropertySetter | BackingField
+        )
+    }
+
+    /// `KotlinTarget.name` (`MEMBER_PROPERTY`, ...).
+    pub fn name(self) -> String {
+        let mut out = String::new();
+        for (i, ch) in format!("{self:?}").chars().enumerate() {
+            if ch.is_ascii_uppercase() && i > 0 {
+                out.push('_');
+            }
+            out.push(ch.to_ascii_uppercase());
+        }
+        out
+    }
+
+    /// `KotlinTarget.entries.firstOrNull { it.name == name }`.
+    pub fn from_name(name: &str) -> Option<KotlinTarget> {
+        Self::ALL.into_iter().find(|t| t.name() == name)
+    }
+
+    /// `KotlinTarget.USE_SITE_MAPPING`.
+    pub fn use_site_mapping(t: ktrs_sema::hir::AnnotationUseSiteTarget) -> Option<KotlinTarget> {
+        use ktrs_sema::hir::AnnotationUseSiteTarget as U;
+        Some(match t {
+            U::ConstructorParameter | U::Receiver | U::SetterParameter => KotlinTarget::ValueParameter,
+            U::Field | U::PropertyDelegateField => KotlinTarget::Field,
+            U::Property => KotlinTarget::Property,
+            U::File => KotlinTarget::File,
+            U::PropertyGetter => KotlinTarget::PropertyGetter,
+            U::PropertySetter => KotlinTarget::PropertySetter,
+            U::All => return None,
+        })
+    }
+}
+
 use KotlinTarget as T;
 
 pub const ANNOTATION_CLASS_LIST: &[KotlinTarget] = &[T::AnnotationClass, T::Class];

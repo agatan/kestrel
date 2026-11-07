@@ -6,7 +6,7 @@
 //! contributors, Apache License 2.0). Modified: translated to Rust; only ported checkers are
 //! listed, in upstream order.
 
-use super::declaration::{conflicts, const_property, exposed_visibility, modifier, not_implemented, overrides, type_parameter_bounds};
+use super::declaration::{annotation_target, conflicts, const_property, exposed_visibility, modifier, not_implemented, overrides, type_parameter_bounds};
 use super::expression::{cast_operators, conversion, data_class_copy, deprecation, opt_in, equality, exhaustive_when, nullability, type_mismatch};
 use super::registry::{Checkers, DeclarationCheckers, ExpressionCheckers, TypeCheckers};
 use super::types::{platform_class_mapped, redundant_nullable, upper_bound};
@@ -17,7 +17,7 @@ pub fn common_checkers() -> Checkers {
 
 fn declaration_checkers() -> DeclarationCheckers {
     DeclarationCheckers {
-        basic: vec![modifier::modifier_checker, conflicts::local_redeclarations_checker, exposed_visibility::exposed_visibility_checker],
+        basic: vec![modifier::modifier_checker, conflicts::local_redeclarations_checker, exposed_visibility::exposed_visibility_checker, annotation_target::annotation_target_checker],
         file: vec![conflicts::conflicts_file_checker],
         class: vec![conflicts::conflicts_class_checker, overrides::override_checker, not_implemented::not_implemented_override_checker],
         type_parameter: vec![type_parameter_bounds::type_parameter_bounds_checker],

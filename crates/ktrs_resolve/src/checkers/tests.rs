@@ -370,3 +370,15 @@ fn java_nullability_keeps_collection_mutability_flexible() {
     assert!(ktrs_sema::typesystem::AbstractTypeChecker::is_subtype_of_ctx(c, actual, expected, true), "{expected:?}");
     assert!(!expected.is_marked_nullable());
 }
+
+#[test]
+fn wrong_annotation_target() {
+    if stdlib_jar().is_none() {
+        return;
+    }
+    let d = check_resolved(
+        "@Target(AnnotationTarget.CLASS) annotation class OnClass\n@OnClass fun f() {}\n@OnClass class C\n@Deprecated(\"\") fun g() {}\nclass D(@OnClass val x: Int)\n",
+        &["WRONG_ANNOTATION_TARGET"],
+    );
+    assert_eq!(d.len(), 2, "{d:#?}");
+}

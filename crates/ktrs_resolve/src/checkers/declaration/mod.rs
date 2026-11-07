@@ -1,5 +1,6 @@
 //! Declaration checkers.
 
+pub mod annotation_target;
 pub mod conflicts;
 pub mod const_property;
 pub mod exposed_visibility;

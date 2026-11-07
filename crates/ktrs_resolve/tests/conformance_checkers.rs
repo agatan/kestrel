@@ -23,6 +23,7 @@ use ktrs_sema::hir::FileId;
 
 /// Factories reported by the ported checkers.
 const FACTORIES: &[&str] = &[
+    "WRONG_ANNOTATION_TARGET",
     "EXPOSED_FUNCTION_RETURN_TYPE",
     "EXPOSED_PARAMETER_TYPE",
     "EXPOSED_PROPERTY_TYPE",
@@ -482,6 +483,12 @@ fn run_case(
         }
     }
     let project = build(&modules, classpath);
+    // `// OPT_IN: a.B, c.D` (the `-opt-in` compiler argument).
+    let mut case_settings = settings.clone();
+    if let Some(v) = case.directive("OPT_IN") {
+        case_settings.opt_in.extend(v.split(',').map(|m| m.trim().to_string()).filter(|m| !m.is_empty()));
+    }
+    let settings = &case_settings;
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let resolved = project.resolve_all();
         let file_ids: Vec<FileId> = (0..resolved.trees.len() as u32).map(FileId).collect();
