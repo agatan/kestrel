@@ -238,7 +238,18 @@ pub trait DfaHost {
     /// `appendNonFatalDiagnostics(ConeSmartcastToTypeVariable)`.
     fn report_smartcast_to_type_variable(&mut self, e: ExprRef);
 
+    // ---------------------------------------------------------------- declarations
+
+    /// `delegatedConstructor.calleeReference.toResolvedConstructorSymbol()` of a `this(...)`-delegating
+    /// constructor, if it resolved to a constructor declared in the same class.
+    fn this_delegation_target(&self, constructor: DeclKey) -> Option<DeclKey>;
+
     // ---------------------------------------------------------------- anonymous functions
+
+    /// `FirAnonymousFunction.lastStatement()` as seen by `returnExpressionsOfAnonymousFunction`.
+    fn anonymous_function_last_statement(&self, f: DeclKey) -> super::cfg::builder::LambdaLastStatement;
+    /// `FirReturnExpression.result`.
+    fn return_result(&self, ret: ExprRef) -> Option<ExprRef>;
 
     /// `anonymousFunction.invocationKind`.
     fn invocation_kind(&self, f: DeclKey) -> Option<super::contracts::EventOccurrencesRange>;

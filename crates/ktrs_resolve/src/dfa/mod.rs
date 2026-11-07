@@ -11,7 +11,11 @@
 //! - Flow.kt → `flow`
 //! - LogicSystem.kt → `logic_system`
 //! - contracts.kt, contract description model, EventOccurrencesRange.kt → `contracts`
+//! - cfg/CFGNode.kt, cfg/ControlFlowGraph.kt, cfg/FirControlFlowGraphOwners.kt, FlowPath.kt → `cfg`
+//! - cfg/ControlFlowGraphBuilder.kt, cfg/ControlFlowGraphNodeBuilder.kt → `cfg::builder`
+//! - cfg/CFGNodeRenderer.kt, cfg/ControlFlowGraphRenderer.kt → `cfg::render`
 
+pub mod cfg;
 pub mod contracts;
 pub mod flow;
 pub mod host;
