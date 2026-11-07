@@ -419,7 +419,7 @@ impl Candidate {
         }
         let mut system = self.session.inference.create_constraint_system();
         // Inference sessions (PCLA, delegates) do not provide a base system yet.
-        system.set_base_system(self.base_system.current_storage());
+        system.set_base_system(self.base_system.storage());
         *self.system.borrow_mut() = Some(system);
     }
 

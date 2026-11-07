@@ -393,7 +393,6 @@ fn prepare_expected_type(host: &dyn ResolutionHost, candidate: &Candidate, argum
     let basic = get_expected_type(argument, parameter);
     let ctx = host.session().ctx;
     let expected = expected_type_with_sam_conversion(host, candidate, argument, basic)
-        .or_else(|| expected_type_with_numeric_class_conversion_for_argument(host, candidate, argument, basic))
         .unwrap_or(basic);
     candidate.substitutor().substitute_or_self(ctx, expected)
 }
@@ -441,10 +440,6 @@ fn should_use_sam_conversion(host: &dyn ResolutionHost, candidate: &Candidate, e
     ctx.any_super_type_constructor(expression_type, |s| ctx.is_some_function_type(s))
 }
 
-fn expected_type_with_numeric_class_conversion_for_argument(host: &dyn ResolutionHost, candidate: &Candidate, argument: &AtomRef, expected: TypeId) -> Option<TypeId> {
-    let t = argument.resolved_type(host);
-    expected_type_with_numeric_class_conversion(candidate, argument, t, expected)
-}
 
 /// `getExpectedTypeWithNumericClassConversion`: only with `NumericClassConversions` (not
 /// enabled by any stable language version).

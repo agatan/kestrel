@@ -45,6 +45,9 @@ pub mod symbol_utils;
 pub mod tower;
 pub mod visibility;
 
+#[cfg(test)]
+mod tests;
+
 use std::rc::Rc;
 
 use ktrs_sema::hir::{FileId, Source};
