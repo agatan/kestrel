@@ -146,20 +146,20 @@ fn nullability_and_casts() {
     }
     let only = &["USELESS_CAST", "UNNECESSARY_SAFE_CALL", "UNNECESSARY_NOT_NULL_ASSERTION", "USELESS_ELVIS", "USELESS_ELVIS_RIGHT_IS_NULL", "SENSELESS_COMPARISON", "CAST_NEVER_SUCCEEDS", "USELESS_IS_CHECK", "IMPOSSIBLE_IS_CHECK_ERROR", "UNCHECKED_CAST"];
     let d = check_resolved(
-        "fun f(s: String, n: String?, a: Any) {\n    val x = s as String\n    s?.length\n    s!!\n    val y = s ?: \"\"\n    val z = n ?: null\n    if (s == null) {}\n    a as Int\n    s is String\n    a as List<String>\n}\n",
+        "fun f(s: String, n: String?, a: Any, b: Any) {\n    val x = s as String\n    s?.length\n    s!!\n    val y = s ?: \"\"\n    val z = n ?: null\n    if (s == null) {}\n    a as Int\n    s is String\n    b as List<String>\n}\n",
         only,
     );
     assert_eq!(
         d,
         vec![
-            r#"USELESS_CAST@53..62 "as String""#,
-            r#"UNNECESSARY_SAFE_CALL@68..70 "?."(non-null; String)"#,
-            r#"UNNECESSARY_NOT_NULL_ASSERTION@82..84 "!!"(String)"#,
-            r#"USELESS_ELVIS@99..104 "?: \"\""(String)"#,
-            r#"USELESS_ELVIS_RIGHT_IS_NULL@119..126 "?: null""#,
-            r#"SENSELESS_COMPARISON@135..144 "s == null"(false)"#,
-            r#"USELESS_IS_CHECK@166..177 "s is String"(true)"#,
-            r#"UNCHECKED_CAST@184..199 "as List<String>"(Any; List<String>)"#,
+            r#"USELESS_CAST@61..70 "as String""#,
+            r#"UNNECESSARY_SAFE_CALL@76..78 "?."(non-null; String)"#,
+            r#"UNNECESSARY_NOT_NULL_ASSERTION@90..92 "!!"(String)"#,
+            r#"USELESS_ELVIS@107..112 "?: \"\""(String)"#,
+            r#"USELESS_ELVIS_RIGHT_IS_NULL@127..134 "?: null""#,
+            r#"SENSELESS_COMPARISON@143..152 "s == null"(false)"#,
+            r#"USELESS_IS_CHECK@174..185 "s is String"(true)"#,
+            r#"UNCHECKED_CAST@192..207 "as List<String>"(Any; List<String>)"#,
         ],
         "{d:#?}"
     );

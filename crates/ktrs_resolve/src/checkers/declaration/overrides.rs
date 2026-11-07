@@ -1,0 +1,266 @@
+//! Port of compiler/fir/checkers/checkers.common/src/org/jetbrains/kotlin/fir/analysis/checkers/
+//! declaration/{FirOverrideChecker,OverrideCheckerUtils}.kt, compiler/fir/checkers/checkers.common/
+//! src/org/jetbrains/kotlin/fir/analysis/FirOverridesBackwardCompatibilityHelper.kt and its JVM
+//! part (checkers.jvm .../FirJvmOverridesBackwardCompatibilityHelper.kt) from the Kotlin project
+//! (Copyright 2010-2026 JetBrains s.r.o. and Kotlin Programming Language contributors, Apache
+//! License 2.0). Modified: translated to Rust. Only the members declared in the class (sources
+//! and generated data class members) are checked; deprecation and opt-in propagation checks are
+//! not ported yet.
+
+use ktrs_sema::hir::{ClassKind, DeclKind, Desugaring, Modality, SrcKind, Visibility};
+use ktrs_sema::symbols::{status_flags, CallableKind, CallableSymbol, Status};
+use ktrs_sema::typesystem::checker::TypeCheckerState;
+use ktrs_sema::typesystem::substitution::substitutor_by_map;
+use ktrs_sema::typesystem::{AbstractTypeChecker, NoHooks};
+use ktrs_sema::types::{TypeId, TypeKind, TypeParamId};
+use smallvec::SmallVec;
+
+use crate::checkers::context::{CheckerContext, DeclNode, Reporter, Sym};
+use crate::java::class_map::java_to_kotlin_class_map;
+use crate::member_scopes::{self, get_direct_overridden_safe, ScopeRef};
+
+fn status(c: CallableSymbol) -> Status {
+    member_scopes::status(c)
+}
+
+/// `Visibilities.compare`: `None` when incomparable (`internal` vs `protected`).
+fn compare_visibility(a: Visibility, b: Visibility) -> Option<i32> {
+    fn rank(v: Visibility) -> Option<i32> {
+        Some(match v {
+            Visibility::Private | Visibility::PrivateToThis | Visibility::Local => 0,
+            Visibility::Internal | Visibility::Protected | Visibility::PackagePrivate | Visibility::ProtectedAndPackage => 1,
+            Visibility::Public => 2,
+            Visibility::Unknown => return None,
+        })
+    }
+    if a == b {
+        return Some(0);
+    }
+    let (ra, rb) = (rank(a)?, rank(b)?);
+    if ra == 1 && rb == 1 {
+        // `internal`, `protected` and Java package visibilities are pairwise incomparable, except
+        // `protected` vs Java `protected and package` (more permissive).
+        return match (a, b) {
+            (Visibility::Protected, Visibility::ProtectedAndPackage) | (Visibility::ProtectedAndPackage, Visibility::PackagePrivate) => Some(1),
+            (Visibility::ProtectedAndPackage, Visibility::Protected) | (Visibility::PackagePrivate, Visibility::ProtectedAndPackage) => Some(-1),
+            _ => None,
+        };
+    }
+    Some(ra - rb)
+}
+
+fn visibility_text(v: Visibility) -> &'static str {
+    match v {
+        Visibility::Public => "public",
+        Visibility::Protected => "protected",
+        Visibility::Internal => "internal",
+        Visibility::Private => "private",
+        Visibility::PrivateToThis => "private/*private to this*/",
+        Visibility::Local => "local",
+        Visibility::PackagePrivate => "package-private",
+        Visibility::ProtectedAndPackage => "protected/*protected and package*/",
+        Visibility::Unknown => "unknown",
+    }
+}
+
+/// `FirOverrideChecker` (`Regular` and `ForExpectClass`).
+pub fn override_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, reporter: &mut Reporter<'_>) {
+    let (DeclKind::Class(class) | DeclKind::AnonymousObject(class)) = &d.decl.kind else { return };
+    let Some(class_symbol) = d.class() else { return };
+    let Some(phase) = ctx.bodies.phase() else { return };
+    // Don't report override problems with bad supertypes.
+    if class_symbol.data().supertypes.get().is_some_and(|s| s.iter().any(|t| t.is_error())) {
+        return;
+    }
+    let scope_session = phase.scope_session(ctx.session);
+    let scope = scope_session.unsubstituted_scope(class_symbol);
+    for &m in &class.declarations {
+        let decl = d.arena.decl(m);
+        let Some(Sym::Callable(member)) = ctx.symbol_of(d.arena, m) else { continue };
+        if !matches!(member.kind(), CallableKind::Function | CallableKind::Property) {
+            continue;
+        }
+        let checked = decl.source.is_real()
+            || matches!(decl.source.kind, SrcKind::Desugared(Desugaring::PropertyFromParameter | Desugaring::DataClassComponentFunction | Desugaring::DataClassCopyFunction));
+        if !checked {
+            continue;
+        }
+        check_member(ctx, d.arena, member, decl, scope, scope_session, reporter);
+    }
+}
+
+fn check_member(
+    ctx: &CheckerContext<'_>,
+    arena: crate::checkers::context::Arena<'_>,
+    member: CallableSymbol,
+    decl: &ktrs_sema::hir::Decl,
+    scope: ScopeRef,
+    scope_session: &'static member_scopes::ScopeSession,
+    reporter: &mut Reporter<'_>,
+) {
+    let overridden = get_direct_overridden_safe(scope, member);
+    let source = decl.source;
+    let st = status(member);
+    // `checkSuspend`.
+    let is_suspend = |c: CallableSymbol| status(c).has(status_flags::SUSPEND);
+    if let Some(mismatch) = overridden.iter().copied().find(|o| is_suspend(*o) != is_suspend(member)) {
+        if overridden.iter().any(|o| is_suspend(*o) != is_suspend(mismatch)) {
+            reporter.report(source, "CONFLICTING_INHERITED_MEMBERS", vec![String::new(), member.name().as_str().into()]);
+        } else {
+            let name = if is_suspend(member) { "NON_SUSPEND_OVERRIDDEN_BY_SUSPEND" } else { "SUSPEND_OVERRIDDEN_BY_NON_SUSPEND" };
+            reporter.report(source, name, vec![member.name().as_str().into(), mismatch.name().as_str().into()]);
+        }
+    }
+    // Data class generated members are checked by `DATA_CLASS_OVERRIDE_*` (not ported).
+    if matches!(decl.source.kind, SrcKind::Desugared(Desugaring::DataClassComponentFunction | Desugaring::DataClassCopyFunction)) {
+        return;
+    }
+    if !st.has(status_flags::OVERRIDE) {
+        if overridden.is_empty() || override_can_be_omitted(ctx, &overridden, scope_session) {
+            return;
+        }
+        let Some(o) = overridden.first().map(|o| member_scopes::original_or_self(*o)) else { return };
+        let Some(owner) = member_scopes::containing_class_lookup_tag(o) else { return };
+        reporter.report(source, "VIRTUAL_MEMBER_HIDDEN", vec![member.name().as_str().into(), owner.short_name().as_str().into()]);
+        return;
+    }
+    if overridden.is_empty() {
+        reporter.report(source, "NOTHING_TO_OVERRIDE", vec![member.name().as_str().into(), String::new()]);
+        return;
+    }
+    if let Some(f) = overridden.iter().find(|o| status(**o).modality == Modality::Final) {
+        if let Some(owner) = member_scopes::containing_class_lookup_tag(*f) {
+            reporter.report(source, "OVERRIDING_FINAL_MEMBER", vec![f.name().as_str().into(), owner.short_name().as_str().into()]);
+        }
+    }
+    if member.kind() == CallableKind::Property {
+        let is_var = |c: CallableSymbol| status(c).has(status_flags::IS_VAR);
+        if !is_var(member) {
+            if let Some(v) = overridden.iter().find(|o| o.kind() == CallableKind::Property && is_var(**o)) {
+                reporter.report(source, "VAR_OVERRIDDEN_BY_VAL", vec![v.name().as_str().into(), member.name().as_str().into()]);
+            }
+            if !st.has(status_flags::LATEINIT) {
+                if let Some(v) = overridden.iter().find(|o| o.kind() == CallableKind::Property && status(**o).has(status_flags::LATEINIT) && !is_var(**o)) {
+                    reporter.report(source, "LATEINIT_VAL_OVERRIDDEN_BY_VAL", vec![v.name().as_str().into(), member.name().as_str().into()]);
+                }
+            }
+        }
+    }
+    check_visibility(member, st.visibility, &overridden, source, reporter);
+    // `checkDefaultValues`.
+    if member.kind() == CallableKind::Function {
+        if let DeclKind::Function(f) = &decl.kind {
+            for &p in &f.value_parameters {
+                if let DeclKind::ValueParameter(vp) = &arena.decl(p).kind {
+                    if let Some(dv) = vp.default_value {
+                        if let Some(root) = crate::checkers::expression::type_mismatch::code_root(ctx, arena, dv) {
+                            reporter.report(root.expr.source, "DEFAULT_VALUE_NOT_ALLOWED_IN_OVERRIDE", vec![]);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // `OverrideCheckerUtils.checkReturnType`.
+    let Some(own_return) = member.data().return_type.get().copied() else { return };
+    if own_return.is_error() {
+        return;
+    }
+    for o in &overridden {
+        let Some(base_return) = o.data().return_type.get().copied() else { continue };
+        let base_return = substitute_all_type_parameters(ctx, base_return, member, *o);
+        let is_var = o.kind() == CallableKind::Property && status(*o).has(status_flags::IS_VAR);
+        let ok = ctx.with_types(|c| {
+            let mut state = TypeCheckerState::new(c, false, false, false, NoHooks);
+            if is_var {
+                AbstractTypeChecker::equal_types(&mut state, own_return, base_return)
+            } else {
+                AbstractTypeChecker::is_subtype_of(&mut state, own_return, base_return)
+            }
+        });
+        if !ok {
+            let name = match member.kind() {
+                CallableKind::Function => "RETURN_TYPE_MISMATCH_ON_OVERRIDE",
+                _ if status(member).has(status_flags::IS_VAR) => "VAR_TYPE_MISMATCH_ON_OVERRIDE",
+                _ => "PROPERTY_TYPE_MISMATCH_ON_OVERRIDE",
+            };
+            reporter.report(source, name, vec![member.name().as_str().into(), o.name().as_str().into()]);
+            return;
+        }
+    }
+}
+
+/// `checkVisibility` (without the property accessor delegation and invisible base checks).
+fn check_visibility(member: CallableSymbol, visibility: Visibility, overridden: &[CallableSymbol], source: ktrs_sema::hir::Source, reporter: &mut Reporter<'_>) {
+    let mut pairs: Vec<(CallableSymbol, Visibility)> = overridden.iter().map(|o| (*o, status(*o).visibility)).collect();
+    pairs.sort_by_key(|(_, v)| compare_visibility(visibility, *v).unwrap_or(i32::MIN));
+    for (o, ov) in pairs {
+        let Some(owner) = member_scopes::containing_class_lookup_tag(o) else { continue };
+        match compare_visibility(visibility, ov) {
+            None => {
+                reporter.report(source, "CANNOT_CHANGE_ACCESS_PRIVILEGE", vec![visibility_text(visibility).into(), o.name().as_str().into(), owner.short_name().as_str().into()]);
+                break;
+            }
+            Some(c) if c < 0 => {
+                reporter.report(source, "CANNOT_WEAKEN_ACCESS_PRIVILEGE", vec![visibility_text(visibility).into(), o.name().as_str().into(), owner.short_name().as_str().into()]);
+                break;
+            }
+            _ => {}
+        }
+    }
+    let _ = member;
+}
+
+/// `substituteAllTypeParameters`: the base declaration's type parameters replaced by the
+/// override's.
+fn substitute_all_type_parameters(ctx: &CheckerContext<'_>, t: TypeId, member: CallableSymbol, base: CallableSymbol) -> TypeId {
+    let own: &[TypeParamId] = &member.data().type_parameters;
+    if own.is_empty() {
+        return t;
+    }
+    let map: SmallVec<[(TypeParamId, TypeId); 4]> =
+        base.data().type_parameters.iter().zip(own).map(|(from, to)| (*from, TypeId::of(TypeKind::TypeParameter { param: *to, nullable: false }))).collect();
+    let s = substitutor_by_map(map, false);
+    ctx.with_types(|c| s.substitute_or_self(c, t))
+}
+
+/// `FirOverridesBackwardCompatibilityHelper.overrideCanBeOmitted` with the JVM check.
+fn override_can_be_omitted(ctx: &CheckerContext<'_>, overridden: &[CallableSymbol], ss: &'static member_scopes::ScopeSession) -> bool {
+    let mut visited = Vec::new();
+    overridden.iter().all(|o| can_be_implicitly_overridden(ctx, *o, ss, &mut visited))
+}
+
+fn can_be_implicitly_overridden(ctx: &CheckerContext<'_>, symbol: CallableSymbol, ss: &'static member_scopes::ScopeSession, visited: &mut Vec<CallableSymbol>) -> bool {
+    if status(symbol).modality == Modality::Final {
+        return false;
+    }
+    if visited.contains(&symbol) {
+        return true;
+    }
+    visited.push(symbol);
+    let original = member_scopes::original_or_self(symbol);
+    let platform_dependent = ktrs_sema::name::ClassId::from_string("kotlin/internal/PlatformDependent");
+    if original.data().annotations.get().is_some_and(|a| a.iter().any(|x| x.class_id == platform_dependent)) {
+        return true;
+    }
+    // `FirJvmOverridesBackwardCompatibilityHelper.additionalCheck`.
+    if original.data().origin.is_java() {
+        if let Some(owner) = member_scopes::containing_class_lookup_tag(original) {
+            if java_to_kotlin_class_map().map_kotlin_to_java(owner.as_fq_name()).is_some() {
+                return true;
+            }
+        }
+    } else {
+        return false;
+    }
+    let owner = member_scopes::containing_class_lookup_tag(original).and_then(|id| ctx.r.class_like(ctx.session, id));
+    if status(original).modality != Modality::Abstract && owner.is_some_and(|c| ctx.r.class_kind(c) != Some(ClassKind::Interface)) {
+        return false;
+    }
+    let Some(owner) = owner else { return false };
+    let base = get_direct_overridden_safe(ss.unsubstituted_scope(owner), original);
+    if base.is_empty() {
+        return false;
+    }
+    base.iter().all(|b| can_be_implicitly_overridden(ctx, *b, ss, visited))
+}
