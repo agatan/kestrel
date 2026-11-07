@@ -188,6 +188,12 @@ pub struct Builder<'t> {
     messages: Vec<Cow<'static, str>>,
     newlines_enabled: Vec<bool>,
     join_complex: Vec<bool>,
+    /// Cached `tt()`.
+    cur_tt: SyntaxKind,
+    /// Cached top of `join_complex`.
+    joining: bool,
+    /// Cached top of `eof_limits` (`u32::MAX` when not truncated).
+    trunc_limit: u32,
     /// Offsets beyond which the truncated builder reports EOF (stack; innermost last).
     eof_limits: Vec<u32>,
     /// Effective lexeme count: the end of the current lazy-reparse region (see `enter_lazy`).
@@ -195,6 +201,9 @@ pub struct Builder<'t> {
     /// Token kinds as produced by the lexer (before any soft keyword remapping).
     orig_kinds: Vec<SyntaxKind>,
     lazy_frames: Vec<LazyFrame>,
+    /// For each lexeme, the soft keyword with the same text (`EOF` if none, `BAD_CHARACTER` if not
+    /// computed yet).
+    soft_keywords: Vec<SyntaxKind>,
     /// For each `LBRACE` lexeme, the matching `RBRACE` lexeme (or `NIL`).
     brace_match: Vec<u32>,
     /// For each lexeme index `i`, the first brace lexeme at or after `i` (`len` if none).
@@ -228,6 +237,7 @@ impl<'t> Builder<'t> {
                 _ => {}
             }
         }
+        let soft_keywords = vec![BAD_CHARACTER; end];
         for i in (0..end).rev() {
             next_brace[i] = if matches!(orig_kinds[i], LBRACE | RBRACE) { i as u32 } else { next_brace[i + 1] };
         }
@@ -243,10 +253,14 @@ impl<'t> Builder<'t> {
             messages: Vec::new(),
             newlines_enabled: vec![true],
             join_complex: vec![true],
+            joining: true,
+            cur_tt: EOF,
+            trunc_limit: u32::MAX,
             eof_limits: Vec::new(),
             end,
             orig_kinds,
             lazy_frames: Vec::new(),
+            soft_keywords,
             brace_match,
             next_brace,
         };
@@ -259,6 +273,20 @@ impl<'t> Builder<'t> {
         while self.cur < self.end && self.kinds[self.cur].is_trivia() {
             self.cur += 1;
         }
+        self.refresh_tt();
+    }
+
+    /// Recomputes the cached `tt()`; called whenever the position, the current token kind or the
+    /// joining/truncation state changes.
+    #[inline]
+    fn refresh_tt(&mut self) {
+        self.cur_tt = if self.eof() {
+            EOF
+        } else if self.joining {
+            self.joined(self.kinds[self.cur], self.cur as isize + 1)
+        } else {
+            self.kinds[self.cur]
+        };
     }
 
     #[inline]
@@ -279,31 +307,24 @@ impl<'t> Builder<'t> {
 
     #[inline]
     pub fn eof(&self) -> bool {
-        if self.raw_eof() {
-            return true;
-        }
-        match self.eof_limits.last() {
-            Some(&lim) => self.current_offset() >= lim,
-            None => false,
-        }
+        self.raw_eof() || self.starts[self.cur] >= self.trunc_limit
     }
 
     #[inline]
     fn joining(&self) -> bool {
-        *self.join_complex.last().unwrap()
+        self.joining
+    }
+
+    fn sync_state_cache(&mut self) {
+        self.joining = *self.join_complex.last().unwrap();
+        self.trunc_limit = self.eof_limits.last().copied().unwrap_or(u32::MAX);
+        self.refresh_tt();
     }
 
     /// `getTokenType()` with complex token joining; `EOF` at end.
     #[inline]
     pub fn tt(&self) -> SyntaxKind {
-        if self.eof() {
-            return EOF;
-        }
-        let raw = self.kinds[self.cur];
-        if !self.joining() {
-            return raw;
-        }
-        self.joined(raw, self.cur as isize + 1)
+        self.cur_tt
     }
 
     #[inline]
@@ -318,6 +339,22 @@ impl<'t> Builder<'t> {
             OR if self.raw_kind(next_raw_idx) == DOT => ERROR_SAFE_ACCESS,
             _ => raw,
         }
+    }
+
+    /// The soft keyword whose text equals the current token's text
+    /// (`SOFT_KEYWORD_TEXTS.get(getTokenText())`), for a current token lexed as an identifier.
+    #[inline]
+    pub fn current_soft_keyword(&mut self) -> Option<SyntaxKind> {
+        if self.eof() {
+            return None;
+        }
+        let mut k = self.soft_keywords[self.cur];
+        if k == BAD_CHARACTER {
+            let text = &self.text[self.starts[self.cur] as usize..self.starts[self.cur + 1] as usize];
+            k = SyntaxKind::soft_keyword_from_text(text).unwrap_or(EOF);
+            self.soft_keywords[self.cur] = k;
+        }
+        (k != EOF).then_some(k)
     }
 
     pub fn token_text(&self) -> Option<&'t str> {
@@ -450,6 +487,7 @@ impl<'t> Builder<'t> {
         if self.cur < self.end {
             self.kinds[self.cur] = kind;
         }
+        self.refresh_tt();
     }
 
     pub fn original_text(&self) -> &'t str {
@@ -499,12 +537,15 @@ impl<'t> Builder<'t> {
     }
     pub fn enable_joining_complex_tokens(&mut self) {
         self.join_complex.push(true);
+        self.sync_state_cache();
     }
     pub fn disable_joining_complex_tokens(&mut self) {
         self.join_complex.push(false);
+        self.sync_state_cache();
     }
     pub fn restore_joining_complex_tokens_state(&mut self) {
         self.join_complex.pop();
+        self.sync_state_cache();
     }
 
     /// Emulates IntelliJ's lazy reparse of a collapsed `BLOCK`/`LAMBDA_EXPRESSION`: the region
@@ -518,6 +559,7 @@ impl<'t> Builder<'t> {
         self.end = end;
         self.join_complex.push(true);
         self.newlines_enabled.push(true);
+        self.sync_state_cache();
     }
 
     /// Leaves the region entered by `enter_lazy`. Tokens the reparse left unconsumed are
@@ -538,6 +580,7 @@ impl<'t> Builder<'t> {
         self.eof_limits = frame.eof_limits;
         self.join_complex.pop();
         self.newlines_enabled.pop();
+        self.sync_state_cache();
         self.skip_ws();
     }
 
@@ -578,9 +621,11 @@ impl<'t> Builder<'t> {
 
     pub fn push_eof_limit(&mut self, offset: u32) {
         self.eof_limits.push(offset);
+        self.sync_state_cache();
     }
     pub fn pop_eof_limit(&mut self) {
         self.eof_limits.pop();
+        self.sync_state_cache();
     }
 
     // ---------------------------------------------------------------- markers
@@ -669,9 +714,10 @@ impl<'t> Builder<'t> {
     }
 
     pub fn rollback_to(&mut self, m: Marker) {
-        let md = &self.markers[m.0 as usize];
-        self.cur = md.lexeme as usize;
-        let prev = self.prods[md.start as usize].prev;
+        let (lexeme, start) = (self.markers[m.0 as usize].lexeme, self.markers[m.0 as usize].start);
+        self.cur = lexeme as usize;
+        self.refresh_tt();
+        let prev = self.prods[start as usize].prev;
         self.tail = prev;
         if prev == NIL {
             self.head = NIL;
@@ -761,7 +807,6 @@ impl<'t> Builder<'t> {
     fn balance_white_spaces(&mut self) {
         let n_lex = self.kinds.len();
         let mut last_index = 0usize;
-        let mut tok_buf: Vec<SyntaxKind> = Vec::new();
         let mut prev = self.head as usize;
         let mut i = self.prods[prev].next as usize;
         while i != self.tail as usize {
@@ -777,8 +822,6 @@ impl<'t> Builder<'t> {
             }
             let mut new_lex = item.lexeme as usize;
             if ws_start != ws_end {
-                tok_buf.clear();
-                tok_buf.extend_from_slice(&self.kinds[ws_start..ws_end]);
                 let text = self.text;
                 let starts = &self.starts;
                 let getter = |k: usize| -> &'t str {
@@ -786,7 +829,7 @@ impl<'t> Builder<'t> {
                     &text[starts[j] as usize..starts[j + 1] as usize]
                 };
                 let binder = self.binder_of(&item);
-                new_lex = ws_start + binder.edge(&tok_buf, &getter);
+                new_lex = ws_start + binder.edge(&self.kinds[ws_start..ws_end], &getter);
             } else if (item.lexeme as usize) < ws_start {
                 new_lex = ws_start;
             }

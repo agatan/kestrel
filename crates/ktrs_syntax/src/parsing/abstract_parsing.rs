@@ -168,7 +168,7 @@ impl<'t> Parser<'t> {
         }
         let token = self.tt();
         if token == IDENTIFIER && expectation.is_soft_keyword() {
-            if self.b.token_text() == Some(expectation.debug_name()) {
+            if self.b.current_soft_keyword() == Some(expectation) {
                 self.b.remap_current_token(expectation);
                 return true;
             }
@@ -207,7 +207,7 @@ impl<'t> Parser<'t> {
         }
         let token = self.tt();
         if token == IDENTIFIER {
-            if let Some(keyword_token) = self.b.token_text().and_then(SyntaxKind::soft_keyword_from_text) {
+            if let Some(keyword_token) = self.b.current_soft_keyword() {
                 if set.contains(keyword_token) {
                     self.b.remap_current_token(keyword_token);
                     return true;
