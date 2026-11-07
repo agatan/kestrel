@@ -2,3 +2,4 @@
 //! (port of compiler/fir/resolve + compiler/fir/providers of the Kotlin project).
 
 pub mod providers;
+pub mod source_provider;

@@ -164,8 +164,9 @@ pub struct TypeParamData {
     pub name: Name,
     pub variance: Variance,
     pub is_reified: bool,
-    /// Declaring symbol (class or callable), for rendering and checkers.
-    pub owner: TypeParamOwner,
+    /// Declaring symbol (class or callable), for rendering and checkers. Set right after the
+    /// owner symbol is allocated (type parameters are created first).
+    pub owner: OnceLock<TypeParamOwner>,
     /// Upper bounds after the TYPES phase (`kotlin.Any?` when none is declared).
     pub bounds: OnceLock<Box<[TypeId]>>,
 }

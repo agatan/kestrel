@@ -1,0 +1,234 @@
+//! Symbols for Kotlin source declarations of one session (`FirProviderImpl` +
+//! `FirProviderImpl.SymbolProvider` in compiler/fir/providers, Kotlin project, Apache-2.0).
+//!
+//! Symbols are created for every non-local classifier and callable when the session's files
+//! are registered. Their phase-dependent data (supertypes, signatures, status) is filled by the
+//! header resolve phases.
+
+use std::sync::Arc;
+
+use rustc_hash::{FxHashMap, FxHashSet};
+use smallvec::SmallVec;
+
+use ktrs_sema::hir::{DeclId, DeclKind, FileId, HirFile};
+use ktrs_sema::name::{CallableId, ClassId, FqName, Name};
+use ktrs_sema::symbols::{
+    CallableData, CallableKind, CallableSymbol, ClassData, ClassLikeKind, ClassMembers, ClassSymbol, Origin, SessionId, TypeParamData,
+    TypeParamOwner,
+};
+use ktrs_sema::types::TypeParamId;
+
+use crate::providers::{Callables, SymbolProvider};
+
+/// Symbol of a source declaration.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum DeclSymbol {
+    Class(ClassSymbol),
+    Callable(CallableSymbol),
+    TypeParameter(TypeParamId),
+}
+
+/// Per-file mapping from non-local declarations to their symbols.
+pub struct FileSymbols {
+    pub decl_symbols: Vec<Option<DeclSymbol>>,
+}
+
+impl FileSymbols {
+    #[inline]
+    pub fn get(&self, decl: DeclId) -> Option<DeclSymbol> {
+        self.decl_symbols.get(decl.idx()).copied().flatten()
+    }
+}
+
+pub struct SourceProvider {
+    pub session: SessionId,
+    pub files: Vec<Arc<HirFile>>,
+    pub file_symbols: Vec<FileSymbols>,
+    classes: FxHashMap<ClassId, ClassSymbol>,
+    top_level: FxHashMap<(FqName, Name), SmallVec<[CallableSymbol; 2]>>,
+    packages: FxHashSet<FqName>,
+}
+
+impl SourceProvider {
+    pub fn new(session: SessionId, files: Vec<Arc<HirFile>>) -> SourceProvider {
+        let mut p = SourceProvider {
+            session,
+            file_symbols: Vec::with_capacity(files.len()),
+            files: Vec::new(),
+            classes: FxHashMap::default(),
+            top_level: FxHashMap::default(),
+            packages: FxHashSet::default(),
+        };
+        for file in &files {
+            let syms = p.register_file(file);
+            p.file_symbols.push(syms);
+        }
+        p.files = files;
+        p
+    }
+
+    fn register_file(&mut self, file: &HirFile) -> FileSymbols {
+        let mut syms = FileSymbols { decl_symbols: vec![None; file.decls.len()] };
+        let mut pkg = Some(file.package);
+        while let Some(p) = pkg {
+            if !self.packages.insert(p) {
+                break;
+            }
+            pkg = p.parent();
+        }
+        for &d in &file.declarations {
+            match &file.decl(d).kind {
+                DeclKind::Class(_) | DeclKind::TypeAlias { .. } => {
+                    self.register_classifier(file, d, &mut syms);
+                }
+                DeclKind::Function(_) | DeclKind::Property(_) => {
+                    let name = file.decl(d).name;
+                    let sym = self.register_callable(file, d, CallableId::top_level(file.package, name), &mut syms);
+                    self.top_level.entry((file.package, name)).or_default().push(sym);
+                }
+                _ => {}
+            }
+        }
+        syms
+    }
+
+    fn origin(&self, file: FileId, decl: DeclId) -> Origin {
+        Origin::Source { session: self.session, file, decl }
+    }
+
+    fn alloc_type_params(&self, file: &HirFile, params: &[DeclId], syms: &mut FileSymbols) -> Box<[TypeParamId]> {
+        params
+            .iter()
+            .map(|&tp| {
+                let decl = file.decl(tp);
+                let (variance, is_reified) = match &decl.kind {
+                    DeclKind::TypeParameter(t) => (t.variance, t.is_reified),
+                    _ => unreachable!("type parameter list contains {:?}", decl.kind),
+                };
+                let id = TypeParamId::alloc(TypeParamData {
+                    name: decl.name,
+                    variance,
+                    is_reified,
+                    owner: Default::default(),
+                    bounds: Default::default(),
+                });
+                syms.decl_symbols[tp.idx()] = Some(DeclSymbol::TypeParameter(id));
+                id
+            })
+            .collect()
+    }
+
+    fn set_owner(params: &[TypeParamId], owner: TypeParamOwner) {
+        for p in params {
+            p.data().owner.set(owner).expect("type parameter owner set twice");
+        }
+    }
+
+    fn register_classifier(&mut self, file: &HirFile, d: DeclId, syms: &mut FileSymbols) -> ClassSymbol {
+        let decl = file.decl(d);
+        let origin = self.origin(file.id, d);
+        let sym = match &decl.kind {
+            DeclKind::Class(c) => {
+                let mut data = ClassData::new(c.class_id, origin, ClassLikeKind::Class(c.class_kind));
+                data.type_parameters = self.alloc_type_params(file, &c.type_parameters, syms);
+                data.companion = c.companion.map(|cd| file.decl(cd).name);
+                let tps = data.type_parameters.clone();
+                let sym = ClassSymbol::alloc(data);
+                Self::set_owner(&tps, TypeParamOwner::Class(sym));
+                syms.decl_symbols[d.idx()] = Some(DeclSymbol::Class(sym));
+                self.classes.insert(c.class_id, sym);
+                // Members.
+                let mut members = ClassMembers::default();
+                for &m in &c.declarations {
+                    let md = file.decl(m);
+                    match &md.kind {
+                        DeclKind::Class(nested) => {
+                            self.register_classifier(file, m, syms);
+                            members.classifiers.insert(md.name, nested.class_id);
+                        }
+                        DeclKind::TypeAlias { .. } => {
+                            let nested_id = c.class_id.nested(md.name);
+                            self.register_classifier_with_id(file, m, nested_id, syms);
+                            members.classifiers.insert(md.name, nested_id);
+                        }
+                        DeclKind::Constructor(_) => {
+                            let s = self.register_callable(file, m, CallableId::member(c.class_id, md.name), syms);
+                            members.constructors.push(s);
+                        }
+                        DeclKind::Function(_) | DeclKind::Property(_) => {
+                            let s = self.register_callable(file, m, CallableId::member(c.class_id, md.name), syms);
+                            members.callables.entry(md.name).or_default().push(s);
+                        }
+                        DeclKind::EnumEntry { .. } => {
+                            let s = self.register_callable(file, m, CallableId::member(c.class_id, md.name), syms);
+                            members.enum_entries.push(s);
+                            members.callables.entry(md.name).or_default().push(s);
+                        }
+                        _ => {}
+                    }
+                }
+                sym.data().members.set(members).ok().expect("members set twice");
+                sym
+            }
+            DeclKind::TypeAlias { .. } => {
+                let id = ClassId::top_level(file.package, decl.name);
+                return self.register_classifier_with_id(file, d, id, syms);
+            }
+            other => unreachable!("not a classifier: {other:?}"),
+        };
+        sym
+    }
+
+    fn register_classifier_with_id(&mut self, file: &HirFile, d: DeclId, id: ClassId, syms: &mut FileSymbols) -> ClassSymbol {
+        let decl = file.decl(d);
+        let DeclKind::TypeAlias { type_parameters, .. } = &decl.kind else {
+            return self.register_classifier(file, d, syms);
+        };
+        let mut data = ClassData::new(id, self.origin(file.id, d), ClassLikeKind::TypeAlias);
+        data.type_parameters = self.alloc_type_params(file, type_parameters, syms);
+        let tps = data.type_parameters.clone();
+        let sym = ClassSymbol::alloc(data);
+        Self::set_owner(&tps, TypeParamOwner::TypeAlias(sym));
+        syms.decl_symbols[d.idx()] = Some(DeclSymbol::Class(sym));
+        self.classes.insert(id, sym);
+        sym
+    }
+
+    fn register_callable(&mut self, file: &HirFile, d: DeclId, id: CallableId, syms: &mut FileSymbols) -> CallableSymbol {
+        let decl = file.decl(d);
+        let (kind, tps): (CallableKind, &[DeclId]) = match &decl.kind {
+            DeclKind::Function(f) => (CallableKind::Function, &f.type_parameters),
+            DeclKind::Property(p) => (CallableKind::Property, &p.type_parameters),
+            DeclKind::Constructor(c) => (CallableKind::Constructor, &c.type_parameters),
+            DeclKind::EnumEntry { .. } => (CallableKind::EnumEntry, &[]),
+            other => unreachable!("not a callable: {other:?}"),
+        };
+        let mut data = CallableData::new(kind, id, self.origin(file.id, d));
+        data.type_parameters = self.alloc_type_params(file, tps, syms);
+        let tp_ids = data.type_parameters.clone();
+        let sym = CallableSymbol::alloc(data);
+        Self::set_owner(&tp_ids, TypeParamOwner::Callable(sym));
+        syms.decl_symbols[d.idx()] = Some(DeclSymbol::Callable(sym));
+        sym
+    }
+
+    pub fn class_count(&self) -> usize {
+        self.classes.len()
+    }
+}
+
+impl SymbolProvider for SourceProvider {
+    fn class_like(&self, id: ClassId) -> Option<ClassSymbol> {
+        self.classes.get(&id).copied()
+    }
+
+    fn top_level_callables(&self, package: FqName, name: Name, out: &mut Callables) {
+        if let Some(v) = self.top_level.get(&(package, name)) {
+            out.extend(v.iter().copied());
+        }
+    }
+
+    fn has_package(&self, package: FqName) -> bool {
+        self.packages.contains(&package)
+    }
+}
