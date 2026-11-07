@@ -71,14 +71,14 @@ impl LintTest {
         self.prop("maxLineLength", n)
     }
 
-    /// `setMaxLineLength()`: the column of the `EOL_CHAR` on the first line containing
-    /// `MAX_LINE_LENGTH_MARKER`.
+    /// `setMaxLineLength()`: the column of the first `EOL_CHAR` on the first line containing
+    /// `MAX_LINE_LENGTH_MARKER` and ending with `EOL_CHAR`.
     pub fn set_max_line_length(self) -> Self {
         let n = self
             .code
             .split('\n')
             .find(|l| l.contains(MAX_LINE_LENGTH_MARKER) && l.ends_with(EOL_CHAR))
-            .map(|l| l.encode_utf16().count())
+            .and_then(|l| l.find(EOL_CHAR).map(|i| l[..i].encode_utf16().count() + 1))
             .expect("missing max line length marker");
         self.max_line_length(n)
     }
