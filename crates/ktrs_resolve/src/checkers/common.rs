@@ -9,7 +9,7 @@
 use super::declaration::{conflicts, modifier, overrides, type_parameter_bounds};
 use super::expression::{cast_operators, conversion, data_class_copy, equality, exhaustive_when, nullability, type_mismatch};
 use super::registry::{Checkers, DeclarationCheckers, ExpressionCheckers, TypeCheckers};
-use super::types::{platform_class_mapped, redundant_nullable};
+use super::types::{platform_class_mapped, redundant_nullable, upper_bound};
 
 pub fn common_checkers() -> Checkers {
     Checkers { declarations: declaration_checkers(), expressions: expression_checkers(), types: type_checkers() }
@@ -45,6 +45,6 @@ fn expression_checkers() -> ExpressionCheckers {
 
 fn type_checkers() -> TypeCheckers {
     TypeCheckers {
-        type_ref: vec![redundant_nullable::redundant_nullable_checker, platform_class_mapped::platform_class_mapped_to_kotlin_type_ref_checker],
+        type_ref: vec![upper_bound::upper_bound_violated_type_checker, redundant_nullable::redundant_nullable_checker, platform_class_mapped::platform_class_mapped_to_kotlin_type_ref_checker],
     }
 }

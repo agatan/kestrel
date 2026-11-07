@@ -256,3 +256,13 @@ fn data_class_copy() {
     let d = check_resolved("data class D private constructor(val x: Int) { fun m() = copy(x = 1) }\nfun f(d: D) = d.copy(x = 2)\n", &["DATA_CLASS_INVISIBLE_COPY_USAGE_WARNING", "DATA_CLASS_INVISIBLE_COPY_USAGE_ERROR"]);
     assert_eq!(d.len(), 1, "{d:#?}");
 }
+
+#[test]
+fn upper_bounds() {
+    if stdlib_jar().is_none() {
+        return;
+    }
+    let d = check_resolved("class B<T : Number>\nfun f(b: B<String>, c: List<B<Any>>, a: Any) { a is B<String> }\nfun <T : B<String>> g() {}\n", &[]);
+    let d: Vec<_> = d.into_iter().filter(|x| x.starts_with("UPPER")).collect();
+    assert_eq!(d.len(), 4, "{d:#?}");
+}

@@ -184,6 +184,8 @@ pub struct TypeRefNode<'a> {
     pub type_ref: &'a TypeRef,
     /// `coneType`; `None` when the type could not be determined (implicit or unresolved).
     pub ty: Option<ktrs_sema::types::TypeId>,
+    /// The type ref is nested in another one (a type argument or a function type part).
+    pub nested: bool,
 }
 
 /// An element of `containingDeclarations`.
