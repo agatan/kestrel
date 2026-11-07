@@ -233,3 +233,10 @@ fn synthetic_calls() {
     assert_eq!(types_of(&p, "if (b) 1 else 2"), vec!["kotlin.Long".to_string(); 2]);
     assert_eq!(types_of(&p, "::take"), vec!["kotlin.reflect.KFunction1<kotlin.Long, kotlin.Unit>".to_string(); 2]);
 }
+
+#[test]
+fn explicit_type_arguments_of_inner_and_local_class_constructors() {
+    // Constructors take only the class's own type parameters as explicit type arguments.
+    let p = resolve("class O<E> { inner class I<F> }\nfun f(o: O<String>) = o.I<Int>()\nfun <T> g() { class L<S>; L<Int>() }\n");
+    assert_eq!(reported(&p), vec![]);
+}
