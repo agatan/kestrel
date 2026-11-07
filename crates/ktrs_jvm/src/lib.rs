@@ -8,3 +8,4 @@ pub mod zip;
 pub use classpath::{Classpath, ClasspathOptions, Resource, Root, RootId};
 pub use error::{Error, Result};
 pub use zip::JarArchive;
+pub mod classfile;
