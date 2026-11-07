@@ -11,10 +11,18 @@ tree as Kotlin PSI, same resolution/inference results as FIR, same diagnostics a
 
 ## Strategy
 
-Like typescript-go, ktrs is a *port*, not a re-design: algorithms are translated from the
-Kotlin compiler sources (Apache-2.0) function by function, keeping upstream names so that
-upstream changes can be followed. Data representation is Rust-native (arenas, interning,
-flat trees) for speed. Compatibility is measured continuously against upstream test data:
+**Speed is the top priority.** Results must be compatible with kotlinc (same diagnostics on
+the same code), but the implementation is free to diverge from upstream wherever a different
+design is faster: data layouts, caching, laziness, skipping work whose result cannot change a
+diagnostic, specialized fast paths for common shapes, parallel scheduling. Upstream code is
+the *specification* of behavior, not a template for structure. Every performance change is
+validated against the conformance suites below (no new false positives/negatives) and
+profiled on a large real project.
+
+Initial bring-up ported upstream function by function (it is the fastest route to correct
+semantics); from here on, profile-driven redesign of hot paths is encouraged.
+
+Compatibility is measured continuously against upstream test data:
 
 | Layer | Upstream source | Conformance suite |
 |---|---|---|
