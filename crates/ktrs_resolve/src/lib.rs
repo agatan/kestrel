@@ -8,6 +8,13 @@ pub mod library;
 pub mod inference;
 pub mod phases;
 pub mod providers;
+/// Member scopes (`scopes/member`), wired at the crate root so that the classifier scopes
+/// module (`scopes/mod.rs`) and the member scopes evolve independently.
+#[path = "scopes/member/mod.rs"]
+pub mod member_scopes;
+/// The STATUS phase (`phases/status.rs`), wired at the crate root like `member_scopes`.
+#[path = "phases/status.rs"]
+pub mod status_phase;
 pub mod scopes;
 pub mod session;
 pub mod source_provider;

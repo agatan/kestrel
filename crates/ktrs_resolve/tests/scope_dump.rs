@@ -105,7 +105,7 @@ fn render(s: CallableSymbol) -> String {
             .map(|p| {
                 let mut s = p.name().as_str().to_string();
                 let bounds: Vec<String> = p.data().bounds.get().map(|b| b.iter().map(|t| type_ref(*t)).collect()).unwrap_or_default();
-                if !(bounds.len() == 1 && bounds[0] == "R|kotlin/Any?|") && !bounds.is_empty() {
+                if !bounds.is_empty() && (bounds.len() != 1 || bounds[0] != "R|kotlin/Any?|") {
                     s.push_str(" : ");
                     s.push_str(&bounds.join(", "));
                 }
@@ -257,7 +257,7 @@ fn scope_dump_conformance() {
             })
             .collect();
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let project: &'static _ = Box::leak(Box::new(build(&[module], &[stdlib.clone()])));
+            let project: &'static _ = Box::leak(Box::new(build(&[module], std::slice::from_ref(&stdlib))));
             project.run_header_phases();
             let sessions = scope_sessions(&project.resolver);
             run_status(&project.resolver, &sessions);
