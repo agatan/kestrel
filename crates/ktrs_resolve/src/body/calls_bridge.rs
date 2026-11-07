@@ -536,11 +536,116 @@ impl BodyResolver {
         id
     }
 
-    /// `findTypesForSuperCandidates` with a single candidate type (several: resolved later by
-    /// the call).
-    pub fn find_type_for_super_candidates(&mut self, _super_types: &[TypeId], _containing_call: ExprId) -> TypeId {
-        TypeId::error(ErrorKind::Other("Unresolved super method".into()))
+    /// The type of an unqualified `super` with several supertypes (`transformSuperReceiver`):
+    /// the single supertype `findTypesForSuperCandidates` (SuperCalls.kt) selects by the
+    /// members named like the containing call, an error type otherwise.
+    pub fn find_type_for_super_candidates(&mut self, super_types: &[TypeId], containing_call: ExprId) -> TypeId {
+        match self.find_types_for_super_candidates(super_types, containing_call).as_slice() {
+            // Errors on the callee are reported (`ConeUnreportedDuplicateDiagnostic`).
+            [] => TypeId::error(ErrorKind::Other("Unresolved super method".into())),
+            [single] => *single,
+            // `ConeAmbiguousSuper` (AMBIGUOUS_SUPER is reported on the error type ref by checkers).
+            _ => TypeId::error(ErrorKind::Other("Ambiguous super".into())),
+        }
     }
+
+    /// `findTypesForSuperCandidates`.
+    fn find_types_for_super_candidates(&mut self, super_types: &[TypeId], containing_call: ExprId) -> Vec<TypeId> {
+        // The callee of the containing call is not resolved yet.
+        let callee_name = |r: &Reference| match r {
+            Reference::Named { name, .. } => Some(*name),
+            _ => None,
+        };
+        let (name, call_arguments) = match self.kind(containing_call) {
+            ExprKind::Call { callee, arguments, .. } => (callee_name(callee), Some(arguments.len())),
+            ExprKind::QualifiedAccess { callee, .. } => (callee_name(callee), None),
+            _ => (None, None),
+        };
+        // `isCallingMethodOfAny`: `ARITY_OF_METHODS_OF_ANY[name] == arguments.size`.
+        let is_method_of_any = match (name.map(|n| n.as_str()), call_arguments) {
+            (Some("hashCode" | "toString"), Some(0)) | (Some("equals"), Some(1)) => true,
+            _ => false,
+        };
+        if super_types.len() <= 1 && !is_method_of_any {
+            return super_types.to_vec();
+        }
+        let Some(name) = name else { return Vec::new() };
+        let ss = self.phase.call_session(self.session).scope_session;
+        let members = |t: TypeId, functions: bool, properties: bool| -> Vec<CallableSymbol> {
+            let mut out = Vec::new();
+            if let Some(scope) = ss.type_scope(t, crate::member_scopes::copy_type::CallableCopyTypeCalculator::DoNothing) {
+                if functions {
+                    scope.process_functions_by_name(name, &mut |s| out.push(s));
+                }
+                if properties {
+                    scope.process_properties_by_name(name, &mut |s| out.push(s));
+                }
+            }
+            out
+        };
+        match call_arguments {
+            Some(_) if is_method_of_any => {
+                // `resolveSupertypesForMethodOfAny`.
+                let found = self.resolve_supertypes_by_members(super_types, false, |t| members(t, true, false));
+                if found.is_empty() {
+                    vec![self.ctx.any_type()]
+                } else {
+                    found
+                }
+            }
+            // `resolveSupertypesByCalleeName`.
+            Some(_) => self.resolve_supertypes_by_members(super_types, true, |t| members(t, true, true)),
+            // `resolveSupertypesByPropertyName`.
+            None => self.resolve_supertypes_by_members(super_types, true, |t| members(t, false, true)),
+        }
+    }
+
+    /// `resolveSupertypesByMembers`.
+    fn resolve_supertypes_by_members(&self, super_types: &[TypeId], allow_non_concrete_interface_members: bool, get_members: impl Fn(TypeId) -> Vec<CallableSymbol>) -> Vec<TypeId> {
+        let any = ktrs_sema::standard::standard_class_ids().any;
+        let mut concrete = Vec::new();
+        let mut non_concrete = Vec::new();
+        for &t in super_types {
+            let members = get_members(t);
+            if members.is_empty() {
+                continue;
+            }
+            if members.iter().any(|m| self.is_concrete_super_member(t, *m)) {
+                concrete.push(t);
+            } else if members.iter().any(|m| m.data().dispatch_class.is_some_and(|c| c != any)) {
+                non_concrete.push(t);
+            }
+        }
+        concrete.retain(|c| !non_concrete.iter().any(|n| ktrs_sema::typesystem::checker::AbstractTypeChecker::is_subtype_of_ctx(self.ctx, *n, *c, false)));
+        if !concrete.is_empty() {
+            concrete
+        } else if allow_non_concrete_interface_members {
+            non_concrete
+        } else {
+            // Objects and enum classes cannot be inherited / have specific `equals`/`hashCode`.
+            non_concrete.into_iter().filter(|t| self.regular_class_of_super_type(*t).is_some_and(|c| self.r.class_kind(c) == Some(ktrs_sema::hir::ClassKind::Class))).collect()
+        }
+    }
+
+    /// `toRegularClassSymbol()` of a supertype.
+    fn regular_class_of_super_type(&self, t: TypeId) -> Option<ClassSymbol> {
+        let c = self.r.class_like(self.session, self.fully_expanded_type(t).class_id()?)?;
+        self.r.class_kind(c).map(|_| c)
+    }
+
+    /// `isConcreteMember`: not abstract, and not a member of `Any` seen through an interface.
+    fn is_concrete_super_member(&self, super_type: TypeId, member: CallableSymbol) -> bool {
+        if crate::calls::symbol_utils::status(member).modality == ktrs_sema::hir::Modality::Abstract {
+            return false;
+        }
+        let Some(class) = self.regular_class_of_super_type(super_type) else { return true };
+        if self.r.class_kind(class) != Some(ktrs_sema::hir::ClassKind::Interface) {
+            return true;
+        }
+        crate::member_scopes::unwrap_fake_overrides(member).data().dispatch_class != Some(ktrs_sema::standard::standard_class_ids().any)
+    }
+
+
 
     /// `ImplicitValue.computeExpression()`: an implicit `this` receiver expression.
     pub fn implicit_receiver_expression_of(&mut self, v: &ImplicitValueRef) -> ExprId {

@@ -254,3 +254,10 @@ fn when_subject_smart_casts() {
     );
     assert!(p.diagnostics.is_empty(), "{:?}", reported(&p));
 }
+
+#[test]
+fn unqualified_super_with_several_supertypes() {
+    // `findTypesForSuperCandidates`: the supertype declaring the called member.
+    let p = resolve("interface A { fun foo() {} }\ninterface B { fun bar() {} }\nclass C : A, B { override fun foo() { super.foo(); super.bar(); super.hashCode() } }\n");
+    assert_eq!(reported(&p), vec![]);
+}
