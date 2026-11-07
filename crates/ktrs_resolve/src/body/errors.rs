@@ -52,9 +52,24 @@ fn simple_factory(kind: DiagnosticKind) -> Option<&'static str> {
     })
 }
 
+/// The positioning strategy of a factory (`KtDiagnosticFactory.positioningStrategy`) when the
+/// diagnostic was created with the default one.
+fn with_factory_positioning(mut d: Diagnostic) -> Diagnostic {
+    if d.positioning == Positioning::Default {
+        if let Some(f) = crate::checkers::factory::find(d.factory) {
+            d.positioning = Positioning::Strategy(f.positioning);
+        }
+    }
+    d
+}
+
 /// `ConeDiagnostic.toFirDiagnostics(session, source)` for the diagnostics body resolution
 /// creates; `None` for diagnostics that are not reported (or reported by checkers).
 pub fn cone_to_diagnostic(file: FileId, source: Source, d: &ConeDiagnostic) -> Option<Diagnostic> {
+    cone_to_diagnostic_default_positioning(file, source, d).map(with_factory_positioning)
+}
+
+fn cone_to_diagnostic_default_positioning(file: FileId, source: Source, d: &ConeDiagnostic) -> Option<Diagnostic> {
     let mk = |factory: &'static str, args: Vec<String>, severity: Severity| Some(Diagnostic { file, source, positioning: Positioning::Default, factory, args, severity });
     match d {
         ConeDiagnostic::Simple { kind, .. } => {

@@ -141,6 +141,8 @@ fn lambda_shapes() {
         "fun f(l: List<Undefined>) = l.flatMap { p -> p.samples.mapIndexed { o, s -> o } }",
         "fun f(l: Undefined) = l.flatMap { p -> p.samples.mapIndexed { o, s -> o } }",
         "fun f(l: List<Int>) = l.flatMap { p -> undefinedCall { o -> o } }",
+        "class C { private val m: Map<String, Int> by lazy { mapOf(\"a\" to 1) } }",
+        "class C { private val m by lazy { 1 } }",
     ] {
         let p = resolve(src);
         let failures: Vec<_> = p.diagnostics.iter().map(|(d, _)| (d.factory, d.args.clone())).collect();
