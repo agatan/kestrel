@@ -61,6 +61,12 @@ mod also_could_be_apply;
 mod double_negative_lambda;
 mod use_let;
 
+// Rules requiring type resolution.
+mod use_check_or_error;
+mod use_require;
+mod use_require_not_null;
+mod use_check_not_null;
+
 /// Providers in detekt's RuleSetProvider order.
 pub fn providers() -> Vec<RuleProvider> {
     vec![
@@ -117,5 +123,9 @@ pub fn providers() -> Vec<RuleProvider> {
         also_could_be_apply::provider(),
         double_negative_lambda::provider(),
         use_let::provider(),
+        use_check_not_null::provider(),
+        use_require_not_null::provider(),
+        use_require::provider(),
+        use_check_or_error::provider(),
     ]
 }

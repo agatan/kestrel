@@ -248,3 +248,30 @@ macro_rules! typed_case_ignored {
         }
     };
 }
+
+/// A ported type-resolution test asserting the findings' start locations (line, column).
+#[macro_export]
+macro_rules! typed_starts {
+    ($name:ident, $cfg:expr, $code:expr, [$(($l:expr, $c:expr)),* $(,)?]) => {
+        #[test]
+        fn $name() {
+            let code = $crate::rules::detekt::test_util::trim_indent($code);
+            let Some(issues) = $crate::rules::detekt::test_util::lint_typed(super::provider(), $cfg, &code) else { return };
+            assert_eq!($crate::rules::detekt::test_util::starts(&issues), vec![$(($l, $c)),*], "{:#?}", $crate::rules::detekt::test_util::messages(&issues));
+        }
+    };
+}
+
+/// A ported type-resolution test asserting the findings' messages.
+#[macro_export]
+macro_rules! typed_messages {
+    ($name:ident, $cfg:expr, $code:expr, [$($m:expr),* $(,)?]) => {
+        #[test]
+        fn $name() {
+            let code = $crate::rules::detekt::test_util::trim_indent($code);
+            let Some(issues) = $crate::rules::detekt::test_util::lint_typed(super::provider(), $cfg, &code) else { return };
+            let expected: Vec<&str> = vec![$($m),*];
+            assert_eq!($crate::rules::detekt::test_util::messages(&issues), expected);
+        }
+    };
+}

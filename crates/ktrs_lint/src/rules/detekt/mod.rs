@@ -16,6 +16,7 @@ pub mod style;
 
 #[cfg(test)]
 pub mod test_util;
+pub mod typed_util;
 
 pub fn providers() -> Vec<RuleProvider> {
     let mut v = Vec::new();
