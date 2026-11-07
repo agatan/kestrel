@@ -1,0 +1,17 @@
+[package]
+name = "ktrs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Fast Kotlin type checker and linter"
+
+[[bin]]
+name = "ktrs"
+path = "src/main.rs"
+
+[dependencies]
+ktrs_syntax = { path = "../ktrs_syntax" }
+ktrs_lint = { path = "../ktrs_lint" }
+rayon = "1"
+ignore = "0.4"
+mimalloc = { version = "0.1", default-features = false }

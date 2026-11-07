@@ -1,0 +1,174 @@
+//! ktrs command line interface.
+
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::time::Instant;
+
+use rayon::prelude::*;
+
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
+fn usage() -> ExitCode {
+    eprintln!(
+        "usage:
+  ktrs parse <paths...>                       parse all .kt/.kts files, report syntax errors and timing
+  ktrs lint [--config detekt.yml] [--base dir] [--format text|checkstyle] <paths...>"
+    );
+    ExitCode::from(2)
+}
+
+/// Collect `.kt`/`.kts` files under `paths` (respecting .gitignore, skipping build dirs).
+fn collect_files(paths: &[PathBuf]) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for p in paths {
+        if p.is_file() {
+            out.push(p.clone());
+            continue;
+        }
+        let walker = ignore::WalkBuilder::new(p)
+            .hidden(true)
+            .filter_entry(|e| e.file_name() != "build" && e.file_name() != ".gradle")
+            .build();
+        for entry in walker {
+            match entry {
+                Ok(e) => {
+                    let path = e.path();
+                    if e.file_type().is_some_and(|t| t.is_file()) && matches!(path.extension().and_then(|x| x.to_str()), Some("kt") | Some("kts")) {
+                        out.push(path.to_path_buf());
+                    }
+                }
+                Err(err) => eprintln!("warning: {err}"),
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+fn read_all(files: &[PathBuf]) -> Result<Vec<(String, String)>, String> {
+    files
+        .par_iter()
+        .map(|p| std::fs::read_to_string(p).map(|t| (p.to_string_lossy().into_owned(), t)).map_err(|e| format!("{}: {e}", p.display())))
+        .collect()
+}
+
+fn cmd_parse(args: &[String]) -> ExitCode {
+    let paths: Vec<PathBuf> = args.iter().map(PathBuf::from).collect();
+    let t0 = Instant::now();
+    let files = collect_files(&paths);
+    let t_walk = t0.elapsed();
+    let sources = match read_all(&files) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("error: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let t_read = t0.elapsed();
+    let bytes: usize = sources.iter().map(|(_, t)| t.len()).sum();
+    let lines: usize = sources.iter().map(|(_, t)| t.bytes().filter(|&b| b == b'\n').count()).sum();
+    let t1 = Instant::now();
+    let results: Vec<(usize, Vec<(u32, String)>)> = sources
+        .par_iter()
+        .map(|(path, text)| {
+            let tree = if path.ends_with(".kts") { ktrs_syntax::parse_script(text) } else { ktrs_syntax::parse_file(text) };
+            let errs = tree.errors().map(|(n, m)| (tree.node(n).start, m.to_owned())).collect();
+            (tree.len(), errs)
+        })
+        .collect();
+    let t_parse = t1.elapsed();
+    let nodes: usize = results.iter().map(|r| r.0).sum();
+    let mut n_err = 0;
+    for ((path, text), (_, errs)) in sources.iter().zip(&results) {
+        for (off, msg) in errs {
+            n_err += 1;
+            if n_err <= 50 {
+                let line = text[..*off as usize].bytes().filter(|&b| b == b'\n').count() + 1;
+                eprintln!("{path}:{line}: {msg}");
+            }
+        }
+    }
+    eprintln!(
+        "{} files, {} lines, {:.1} MB, {} nodes; walk {:?}, read {:?}, parse {:?} ({:.0} MB/s); {} syntax errors",
+        files.len(),
+        lines,
+        bytes as f64 / 1e6,
+        nodes,
+        t_walk,
+        t_read - t_walk,
+        t_parse,
+        bytes as f64 / 1e6 / t_parse.as_secs_f64(),
+        n_err
+    );
+    if n_err > 0 {
+        ExitCode::from(1)
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
+fn cmd_lint(args: &[String]) -> ExitCode {
+    let mut config_path = None;
+    let mut base = None;
+    let mut format = "text".to_owned();
+    let mut paths = Vec::new();
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--config" => config_path = it.next().cloned(),
+            "--base" => base = it.next().cloned(),
+            "--format" => format = it.next().cloned().unwrap_or_default(),
+            _ => paths.push(PathBuf::from(a)),
+        }
+    }
+    let config = match config_path {
+        Some(p) => match std::fs::read_to_string(&p).map_err(|e| e.to_string()).and_then(|t| ktrs_lint::Config::from_yaml_str(&t).map_err(|e| e.to_string())) {
+            Ok(c) => c,
+            Err(e) => {
+                eprintln!("error: {p}: {e}");
+                return ExitCode::from(2);
+            }
+        },
+        None => ktrs_lint::Config::empty(),
+    };
+    let base = base.map(PathBuf::from).unwrap_or_else(|| std::env::current_dir().expect("cwd"));
+    let base = std::fs::canonicalize(&base).unwrap_or(base);
+    let engine = match ktrs_lint::Engine::new(&[], &config, Path::new(&base)) {
+        Ok(e) => e,
+        Err(e) => {
+            eprintln!("error: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let files = collect_files(&paths);
+    let sources = match read_all(&files) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("error: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let t = Instant::now();
+    let issues = engine.lint_files(&sources);
+    let out = match format.as_str() {
+        "checkstyle" => ktrs_lint::report::checkstyle(&issues),
+        _ => ktrs_lint::report::text(&issues),
+    };
+    print!("{out}");
+    eprintln!("{} files, {} rules, {} issues in {:?}", files.len(), engine.rule_count(), issues.len(), t.elapsed());
+    if issues.iter().any(|i| i.severity == ktrs_lint::Severity::Error) {
+        ExitCode::from(1)
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match args.first().map(|s| s.as_str()) {
+        Some("parse") => cmd_parse(&args[1..]),
+        Some("lint") => cmd_lint(&args[1..]),
+        _ => usage(),
+    }
+}
