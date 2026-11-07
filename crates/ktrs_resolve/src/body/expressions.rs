@@ -588,17 +588,17 @@ impl BodyResolver {
     pub fn analyze_remaining_lambda_arguments(&mut self, call: ExprId) {
         let mut lambdas = Vec::new();
         let mut stack = vec![call];
+        let mut visited = rustc_hash::FxHashSet::default();
         while let Some(e) = stack.pop() {
+            if !visited.insert(e) {
+                continue;
+            }
             match self.kind(e) {
                 ExprKind::AnonymousFunction(_) => lambdas.push(e),
                 k => super::model::for_each_child(k, &mut |c| stack.push(c)),
             }
             if let Some(args) = self.raw_arguments_of(e) {
-                for a in args {
-                    if !stack.contains(&a.expr) && !lambdas.contains(&a.expr) {
-                        stack.push(a.expr);
-                    }
-                }
+                stack.extend(args.iter().map(|a| a.expr));
             }
         }
         lambdas.reverse();

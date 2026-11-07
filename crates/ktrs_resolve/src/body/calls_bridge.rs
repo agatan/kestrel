@@ -711,6 +711,11 @@ impl BodyResolver {
                 self.complete_branch(b, &ResolutionMode::ContextIndependent);
             }
         }
+        let finish = |this: &mut Self| {
+            for &b in branches {
+                this.analyze_remaining_lambda_arguments(b);
+            }
+        };
         while !pending.is_empty() {
             let proper: Vec<TypeId> = branches.iter().filter(|b| !pending.contains(b)).filter_map(|b| self.ty(*b)).filter(|t| self.is_proper(*t) && !tu::is_nothing(*t)).collect();
             let e = expected.or_else(|| (!proper.is_empty()).then(|| common_super_type(self.ctx, &proper)));
@@ -726,6 +731,7 @@ impl BodyResolver {
                 }
             }
         }
+        finish(self);
     }
 
     fn synthetic_call_type(&self, branch_types: &[TypeId], mode: &ResolutionMode) -> TypeId {
@@ -782,6 +788,8 @@ impl BodyResolver {
         };
         self.complete_branch(lhs, &nullable_mode);
         self.complete_branch(rhs, mode);
+        self.analyze_remaining_lambda_arguments(lhs);
+        self.analyze_remaining_lambda_arguments(rhs);
         let lhs_type = self.resolved_type(lhs);
         let lhs_not_null = self.ctx.make_definitely_not_null_or_not_null(lhs_type, false);
         let t = self.synthetic_call_type(&[lhs_not_null, self.resolved_type(rhs)], mode);
@@ -792,6 +800,7 @@ impl BodyResolver {
     pub fn complete_synthetic_check_not_null_call(&mut self, id: ExprId, _mode: &ResolutionMode) {
         let ExprKind::CheckNotNull { argument } = self.kind(id).clone() else { unreachable!() };
         self.complete_branch(argument, &ResolutionMode::ContextIndependent);
+        self.analyze_remaining_lambda_arguments(argument);
         let t = self.resolved_type(argument);
         let t = if t.is_error() { t } else { self.ctx.make_definitely_not_null_or_not_null(t, false) };
         self.set_ty(id, t);

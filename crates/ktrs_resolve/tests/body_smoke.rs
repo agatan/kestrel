@@ -119,9 +119,34 @@ fn lambda_shapes() {
         "fun f() = \"${listOf(1).map { it }}\"",
         "fun f() = undefined { 1 }",
         "fun f() = listOf(1).undefined { it }",
+        "class C { val x = listOf(1).map { it } }",
+        "open class A(val f: () -> Int)\nclass B : A({ 1 })",
+        "class C { init { run { } } }",
+        "fun f(a: String?) = a?.also { println(it) } ?: run { \"\" }",
+        "fun f(x: Int) = when (x) { 1 -> run { 2 } else -> 3 }",
+        "fun f() = try { run { 1 } } catch (e: Exception) { 2 }",
+        "fun f() { listOf(1).forEach { if (it > 0) return@forEach } }",
+        "fun f(): Int { val g = { x: Int -> x + 1 }; return g(1) }",
+        "fun f() = listOf(1).map { x -> listOf(2).map { y -> x + y } }",
+        "fun f() = sequence { yield(1) }.toList()",
+        "fun f() = buildList { add(1) }",
+        "fun <T> id(x: T) = x\nfun f() = id { 1 }",
+        "fun f(): () -> Int = { 1 }",
+        "fun f(x: Int) = x.let { if (it > 0) { listOf(1).map { it } } else null }",
+        "fun f(m: Map<String, Int>) = m.mapValues { (_, v) -> v + 1 }",
     ] {
         let p = resolve(src);
         let failures: Vec<_> = p.diagnostics.iter().map(|(d, _)| (d.factory, d.args.clone())).collect();
         eprintln!("{src:?} -> {failures:?} {:?}", p.internal_errors);
     }
+}
+
+/// Resolves the file `$KTRS_DEBUG_FILE` alone (debugging aid).
+#[test]
+#[ignore]
+fn debug_file() {
+    let Some(path) = std::env::var_os("KTRS_DEBUG_FILE") else { return };
+    let text = std::fs::read_to_string(path).expect("file");
+    let p = resolve(&text);
+    eprintln!("internal errors: {:?}", p.internal_errors);
 }
