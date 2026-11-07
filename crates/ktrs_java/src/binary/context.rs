@@ -64,7 +64,7 @@ impl ResolutionContext {
     /// `resolveByInternalName`.
     pub fn resolve_by_internal_name(&self, env: &dyn Env, internal_name: &str) -> Result<JavaClassifier> {
         let class_id = self.map_internal_name_to_class_id(internal_name);
-        if env.class_exists(class_id) {
+        if env.class_exists(class_id)? {
             return Ok(JavaClassifier::Class(class_id));
         }
         if internal_name.contains('$') {
@@ -72,7 +72,7 @@ impl ResolutionContext {
             // (GROOVY-8863): treat all `$` as nesting separators and confirm with the found class's
             // own InnerClasses attribute.
             if let Some(heuristic) = convert_nested_class_internal_name_with_simple_heuristic(internal_name) {
-                if env.class_exists(heuristic) && env.binary_class_maps_internal_name(heuristic, internal_name)? {
+                if env.class_exists(heuristic)? && env.binary_class_maps_internal_name(heuristic, internal_name)? {
                     return Ok(JavaClassifier::Class(heuristic));
                 }
             }

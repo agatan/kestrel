@@ -25,7 +25,7 @@ pub struct ClassShape {
 pub(crate) trait Env: Sync {
     /// Existence probe (`classesByQName(classId) != null` / java-direct `tryResolve`). Never
     /// triggers resolution of the class.
-    fn class_exists(&self, id: ClassId) -> bool;
+    fn class_exists(&self, id: ClassId) -> Result<bool>;
 
     fn class_shape(&self, id: ClassId) -> Result<Option<Arc<ClassShape>>>;
 

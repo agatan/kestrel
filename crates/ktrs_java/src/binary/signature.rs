@@ -62,14 +62,6 @@ impl<'s> SignatureReader<'s> {
         Error::MalformedSignature { signature: self.text.to_string(), reason }
     }
 
-    pub fn expect(&mut self, c: u8) -> Result<()> {
-        if self.current() != Some(c) {
-            return Err(self.error("unexpected character"));
-        }
-        self.next();
-        Ok(())
-    }
-
     pub fn parse_type_parameters_declaration(&mut self) -> Result<Vec<RawTypeParameter>> {
         if self.current() != Some(b'<') {
             return Ok(Vec::new());

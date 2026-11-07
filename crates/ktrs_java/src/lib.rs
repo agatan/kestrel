@@ -12,6 +12,10 @@ pub mod binary;
 pub mod env;
 mod error;
 pub mod model;
+mod session;
+pub mod source;
 pub mod syntax;
 
+pub use env::ClassShape;
 pub use error::{Error, Result};
+pub use session::{ExternalClassProvider, JavaModelSession, JavaSourceFile};
