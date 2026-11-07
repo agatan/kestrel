@@ -35,6 +35,12 @@ Compatibility is measured continuously against upstream test data:
 The Kotlin checkout is expected at `~/repos/src/github.com/JetBrains/kotlin` (override with
 `KOTLIN_REPO`). Test data is never vendored into this repository.
 
+The diagnostic suites (`crates/ktrs_resolve/tests/conformance_{header,body,checkers}.rs`) run
+their cases in child processes (`ktrs_conformance::shard`: `KTRS_CONFORMANCE_CHUNK` cases per
+child, `KTRS_CONFORMANCE_JOBS` children at once), because resolved projects are leaked by
+design; the in-memory harness shares one library session per (classpath, language version)
+across the projects of a process, so binary dependencies are deserialized once per child.
+
 ## Crates
 
 - `ktrs_syntax` — lexer (port of Kotlin.flex), PsiBuilder emulation and parser (port of
@@ -54,7 +60,7 @@ The Kotlin checkout is expected at `~/repos/src/github.com/JetBrains/kotlin` (ov
   tasks and detekt tasks) → sessions.
 - `ktrs_lint` — lint engine (detekt config/suppression/reporting semantics) and rule ports of
   detekt rule sets and the ktlint wrapper.
-- `ktrs_conformance` — reader for upstream diagnostic test data.
+- `ktrs_conformance` — reader for upstream diagnostic test data; sharded conformance runs.
 - `ktrs` — CLI: `parse`, `lint` (`--model` lints the inputs of detekt tasks), `check --model`.
 
 ## Global data model
