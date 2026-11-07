@@ -177,8 +177,13 @@ pub struct TypeResolver<'a> {
     pub session: SessionId,
     pub file: &'a HirFile,
     pub file_symbols: &'a FileSymbols,
+    /// The body arena whose type refs are resolved (`None`: the file arena), with the symbols of
+    /// its local declarations (local type parameters).
+    pub body: Option<(&'a ktrs_sema::hir::Body, &'a [Option<crate::body::LocalSymbol>])>,
     /// `expandTypeAliases` of the transformer (false while resolving supertypes).
     pub expand_type_aliases: bool,
+    /// `withBareTypes`: the next user type may omit its type arguments (`x is List`).
+    pub bare_types_allowed: bool,
     /// Diagnostics of error type refs met so far.
     pub diagnostics: Vec<Diagnostic>,
 }
@@ -190,7 +195,43 @@ fn part_args(p: &QualifierPart) -> &[TypeProjectionRef] {
 impl<'a> TypeResolver<'a> {
     pub fn new(r: &'a Resolver, session: SessionId, file_idx: u32, expand_type_aliases: bool) -> TypeResolver<'a> {
         let s = r.session(session);
-        TypeResolver { r, session, file: s.file(file_idx), file_symbols: &s.sources.file_symbols[file_idx as usize], expand_type_aliases, diagnostics: Vec::new() }
+        TypeResolver {
+            r,
+            session,
+            file: s.file(file_idx),
+            file_symbols: &s.sources.file_symbols[file_idx as usize],
+            body: None,
+            expand_type_aliases,
+            bare_types_allowed: false,
+            diagnostics: Vec::new(),
+        }
+    }
+
+    /// A resolver for the type refs of a body arena.
+    pub fn for_body(
+        r: &'a Resolver,
+        session: SessionId,
+        file_idx: u32,
+        body: &'a ktrs_sema::hir::Body,
+        local_symbols: &'a [Option<crate::body::LocalSymbol>],
+    ) -> TypeResolver<'a> {
+        let mut t = TypeResolver::new(r, session, file_idx, true);
+        t.body = Some((body, local_symbols));
+        t
+    }
+
+    fn arena_type_ref(&self, id: TypeRefId) -> &'a ktrs_sema::hir::TypeRef {
+        match self.body {
+            Some((b, _)) => b.type_ref(id),
+            None => self.file.type_ref(id),
+        }
+    }
+
+    fn arena_expr(&self, id: ktrs_sema::hir::ExprId) -> &'a ktrs_sema::hir::Expr {
+        match self.body {
+            Some((b, _)) => b.expr(id),
+            None => self.file.expr(id),
+        }
     }
 
     fn ctx_env(&self) -> crate::session::SessionEnv<'a> {
@@ -206,7 +247,7 @@ impl<'a> TypeResolver<'a> {
     /// `transformTypeRef`: resolves `id` and reports its error (and the errors of nested type
     /// refs). `None` for implicit type refs (resolved later).
     pub fn resolve_type_ref(&mut self, cfg: TypeResolutionConfiguration<'_>, id: TypeRefId) -> Option<ResolvedTypeRef> {
-        let tr = self.file.type_ref(id);
+        let tr = self.arena_type_ref(id);
         let source = tr.source;
         let resolved = match &tr.kind {
             TypeRefKind::Implicit => return None,
@@ -225,7 +266,7 @@ impl<'a> TypeResolver<'a> {
 
     /// Resolved type of a type ref (implicit refs must not reach here).
     fn resolve_type(&mut self, cfg: TypeResolutionConfiguration<'_>, id: TypeRefId) -> ResolvedTypeRef {
-        let tr = self.file.type_ref(id);
+        let tr = self.arena_type_ref(id);
         let annotations = tr.annotations.clone();
         let ok = |ty| ResolvedTypeRef { ty, diagnostic: None };
         match &tr.kind {
@@ -235,10 +276,15 @@ impl<'a> TypeResolver<'a> {
             TypeRefKind::Resolved(t) => ok(*t),
             TypeRefKind::TypeParameter(r) => {
                 // In the file arena, `Local` and `File` both denote file declarations.
-                let (ktrs_sema::hir::DeclRef::File(decl) | ktrs_sema::hir::DeclRef::Local(decl)) = *r;
-                match self.file_symbols.get(decl) {
-                    Some(DeclSymbol::TypeParameter(p)) => ok(TypeId::type_parameter(p, false)),
-                    other => panic!("type parameter ref {decl:?} maps to {other:?}"),
+                match (*r, self.body) {
+                    (ktrs_sema::hir::DeclRef::Local(decl), Some((_, locals))) => match locals.get(decl.idx()).copied().flatten() {
+                        Some(crate::body::LocalSymbol::TypeParameter(p)) => ok(TypeId::type_parameter(p, false)),
+                        other => panic!("local type parameter ref {decl:?} maps to {other:?}"),
+                    },
+                    (ktrs_sema::hir::DeclRef::File(decl) | ktrs_sema::hir::DeclRef::Local(decl), _) => match self.file_symbols.get(decl) {
+                        Some(DeclSymbol::TypeParameter(p)) => ok(TypeId::type_parameter(p, false)),
+                        other => panic!("type parameter ref {decl:?} maps to {other:?}"),
+                    },
                 }
             }
             TypeRefKind::Generated { class, args } => {
@@ -297,7 +343,8 @@ impl<'a> TypeResolver<'a> {
             }
             TypeRefKind::User { qualifier, nullable } => {
                 let (qualifier, nullable) = (qualifier.clone(), *nullable);
-                self.resolve_user_type_ref(cfg, id, &qualifier, nullable, &annotations, false)
+                let bare = std::mem::replace(&mut self.bare_types_allowed, false);
+                self.resolve_user_type_ref(cfg, id, &qualifier, nullable, &annotations, bare)
             }
         }
     }
@@ -379,7 +426,7 @@ impl<'a> TypeResolver<'a> {
     /// Resolves the type of an annotation call (`transformAnnotationCall` of the TYPES phase);
     /// the expanded class id of the annotation, if resolved.
     pub fn resolve_annotation_type(&mut self, cfg: TypeResolutionConfiguration<'_>, annotation: ktrs_sema::hir::ExprId) -> Option<ClassId> {
-        let ExprKind::AnnotationCall { type_ref, .. } = &self.file.expr(annotation).kind else {
+        let ExprKind::AnnotationCall { type_ref, .. } = &self.arena_expr(annotation).kind else {
             panic!("annotation {annotation:?} is not an annotation call")
         };
         let t = self.resolve_type_ref(cfg, *type_ref)?;

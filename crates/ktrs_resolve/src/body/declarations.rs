@@ -1,0 +1,1196 @@
+//! Port of compiler/fir/resolve/src/org/jetbrains/kotlin/fir/resolve/transformers/body/resolve/
+//! FirDeclarationsResolveTransformer.kt (and the `with*`/`for*` functions of
+//! BodyResolveContext.kt it uses) from the Kotlin project (Copyright 2010-2026 JetBrains s.r.o.
+//! and Kotlin Programming Language contributors, Apache License 2.0). Modified: translated to
+//! Rust.
+//!
+//! Declarations are addressed by `DeclRef`: `File` for non-local declarations (their symbols
+//! come from the source provider, their headers from the TYPES phase, each executable body is a
+//! separate arena resolved with [`BodyResolver::with_body`]), `Local` for declarations of the
+//! current arena (their symbols and headers are created here).
+//!
+//! Not ported: scripts, REPL, code fragments, header mode, contract resolution (contracts are
+//! resolved by the DFA module from the raw description), plugin status transformers, delegated
+//! property inference sessions (`FirDelegatedPropertyInferenceSession`: delegate expressions and
+//! accessors are resolved as ordinary calls).
+
+use ktrs_sema::hir::{
+    AnonymousFunctionDecl, ClassKind, Code, DeclId, DeclKind, DeclRef, ExprId, ExprKind, InlineStatus, ResolvedAnonymousFunction, Stmt, TypeRefKind,
+    ValueParameterKind,
+};
+use ktrs_sema::name::Name;
+use ktrs_sema::standard::FunctionTypeKind;
+use ktrs_sema::symbols::{CallableKind, CallableSymbol, ClassSymbol, Signature, ValueParam};
+use ktrs_sema::types::{attr_flags, Args, Attrs, ErrorKind, Projection, TypeId, TypeKind};
+
+use super::mode::ResolutionMode;
+use crate::tower_data::{FirLocalScope, FirTowerDataElement, TowerScope};
+
+use super::cone::ConeDiagnostic;
+use super::context::{CallableContainerKind, Container, TowerDataMode};
+use super::transformer::BodyResolver;
+use super::{BodyPhase, LocalSymbol};
+
+/// Resolves the bodies of a file: IMPLICIT_TYPES (`implicit_type_only`) or BODY_RESOLVE.
+pub fn resolve_file(phase: &'static BodyPhase, session: ktrs_sema::symbols::SessionId, file_idx: u32, implicit_type_only: bool) {
+    let mut t = BodyResolver::new(phase, session, file_idx, implicit_type_only);
+    t.transform_file();
+}
+
+impl BodyResolver {
+    // ------------------------------------------------------------------ file
+
+    /// `withFile`: the importing scopes of the file.
+    pub fn enter_file(&mut self) {
+        let scopes = crate::scopes::file_scopes(self.r, self.session, self.file_idx).scopes.clone();
+        let elements: Vec<FirTowerDataElement> = scopes.iter().rev().map(|s| FirTowerDataElement::of_scope(TowerScope::Classifier(s.clone()), false)).collect();
+        self.context.file_imports_scope = scopes;
+        self.context.add_non_local_tower_data_elements(&elements);
+        self.context.containers.push(Container::File);
+    }
+
+    /// `transformFile`.
+    pub fn transform_file(&mut self) {
+        self.enter_file();
+        if !self.implicit_type_only {
+            let annotations = self.file.file_annotations.clone();
+            self.transform_file_annotations(&annotations);
+        }
+        for d in self.file.declarations.clone() {
+            self.transform_declaration(DeclRef::File(d));
+        }
+    }
+
+    /// Resolves the arguments of annotations of non-local declarations (their argument arenas).
+    pub fn transform_file_annotations(&mut self, annotations: &[ExprId]) {
+        for &a in annotations {
+            let ExprKind::AnnotationCall { arguments, arguments_body, type_ref, .. } = &self.file.expr(a).kind else { continue };
+            let args = arguments.clone();
+            let body = *arguments_body;
+            let _ = type_ref;
+            if args.is_empty() {
+                continue;
+            }
+            let root = args[0].expr;
+            self.with_body(Code { body, root }, |this, root| {
+                let old = std::mem::replace(&mut this.context.is_inside_annotation_context, true);
+                for arg in &args {
+                    this.transform_expr(arg.expr, ResolutionMode::CONTEXT_DEPENDENT);
+                }
+                this.context.is_inside_annotation_context = old;
+                root
+            });
+        }
+    }
+
+    fn annotations_of(&self, r: DeclRef) -> Vec<ExprId> {
+        self.decl(r).annotations.clone()
+    }
+
+    /// Resolves annotations of a declaration: arenas of non-local annotation arguments, or the
+    /// annotation calls of a local declaration.
+    fn transform_declaration_annotations(&mut self, r: DeclRef) {
+        if self.implicit_type_only {
+            return;
+        }
+        let annotations = self.annotations_of(r);
+        match r {
+            DeclRef::File(_) => self.transform_file_annotations(&annotations),
+            DeclRef::Local(d) => {
+                let mut out = Vec::with_capacity(annotations.len());
+                for a in annotations {
+                    out.push(self.transform_expr(a, ResolutionMode::ContextIndependent));
+                }
+                self.arena.decls[d.idx()].annotations = out;
+            }
+        }
+    }
+
+    /// `transformDeclaration` dispatch.
+    pub fn transform_declaration(&mut self, r: DeclRef) {
+        match &self.decl(r).kind {
+            DeclKind::Class(_) => self.transform_regular_class(r),
+            DeclKind::AnonymousObject(_) => {
+                let _ = self.transform_anonymous_object_decl(r);
+            }
+            DeclKind::TypeAlias { .. } => self.transform_declaration_annotations(r),
+            DeclKind::Function(_) => self.transform_named_function(r),
+            DeclKind::Constructor(_) => self.transform_constructor(r),
+            DeclKind::Property(_) => self.transform_property(r),
+            DeclKind::EnumEntry { .. } => self.transform_enum_entry(r),
+            DeclKind::AnonymousInitializer { .. } => self.transform_anonymous_initializer(r),
+            DeclKind::Field { .. } => self.transform_field(r),
+            DeclKind::DanglingModifierList { .. } => self.transform_declaration_annotations(r),
+            DeclKind::PropertyAccessor(_) | DeclKind::BackingField { .. } | DeclKind::ValueParameter(_) | DeclKind::TypeParameter(_) | DeclKind::AnonymousFunction(_) => {}
+        }
+    }
+
+    /// A local declaration statement of the current arena.
+    pub fn transform_local_declaration(&mut self, d: DeclId, _mode: ResolutionMode) {
+        let r = DeclRef::Local(d);
+        match &self.arena.decls[d.idx()].kind {
+            DeclKind::Class(_) => self.transform_regular_class(r),
+            DeclKind::TypeAlias { .. } => {}
+            DeclKind::Function(_) => self.transform_named_function(r),
+            DeclKind::Property(_) => self.transform_property(r),
+            _ => self.transform_declaration(r),
+        }
+    }
+
+    /// Runs `f` on a body: in place for a local body (code of the current arena), on its own
+    /// arena otherwise. Returns the type of the resolved root.
+    pub fn resolve_code(&mut self, code: Code, f: impl FnOnce(&mut Self, ExprId) -> ExprId) -> (Option<TypeId>, ExprId) {
+        if Some(code.body) == self.body_id {
+            let root = f(self, code.root);
+            (self.ty(root), root)
+        } else {
+            let rb = self.with_body(code, f);
+            (rb.arena.expr(rb.root).ty, rb.root)
+        }
+    }
+
+    // ------------------------------------------------------------------ classes
+
+    fn class_symbol_of(&mut self, r: DeclRef) -> ClassSymbol {
+        match r {
+            DeclRef::File(d) => self.file_class(d),
+            DeclRef::Local(d) => {
+                let outer = match self.context.containers.last() {
+                    Some(Container::Class { symbol, decl, .. }) if decl.body == self.body_id && decl.body.is_some() => Some(symbol.class_id()),
+                    _ => None,
+                };
+                let sym = self.create_local_class_symbol(d, outer);
+                self.resolve_local_class_supertypes(d);
+                sym
+            }
+        }
+    }
+
+    /// `transformRegularClass`.
+    pub fn transform_regular_class(&mut self, r: DeclRef) {
+        let sym = self.class_symbol_of(r);
+        let DeclKind::Class(c) = self.decl(r).kind.clone() else { unreachable!() };
+        let is_local = matches!(r, DeclRef::Local(_));
+        if is_local {
+            self.context.store_class_or_typealias_if_not_nested(self.decl(r).name, sym);
+            self.resolve_local_class_member_headers(r, sym);
+        }
+        self.with_containing_class(sym, |this| {
+            if is_local || !this.implicit_type_only {
+                this.with_switched_tower_data_mode_for_static_nested_class(sym, |this| this.transform_declaration_annotations(r));
+            }
+            // `forRegularClassBody`
+            let label = this.decl(r).name;
+            let primary = this.primary_constructor_parameter_scopes(r, &c.declarations);
+            this.with_switched_tower_data_mode_for_static_nested_class(sym, |this| {
+                this.with_scopes_for_class(sym, Some(label), primary, |this| {
+                    let key = this.decl_ref_key(r);
+                    this.with_container(Container::Class { symbol: sym, decl: key, is_anonymous_object: false }, |this| {
+                        for &m in &c.declarations {
+                            this.transform_member(r, m);
+                        }
+                    })
+                })
+            })
+        });
+    }
+
+    /// A member declaration of a class (same arena as the class).
+    fn transform_member(&mut self, class: DeclRef, m: DeclId) {
+        let mr = match class {
+            DeclRef::File(_) => DeclRef::File(m),
+            DeclRef::Local(_) => DeclRef::Local(m),
+        };
+        self.transform_declaration(mr);
+    }
+
+    /// `scopesWithPrimaryConstructorParameters` (pure parameters, all parameters).
+    fn primary_constructor_parameter_scopes(&mut self, class: DeclRef, members: &[DeclId]) -> Option<(FirLocalScope, FirLocalScope)> {
+        let ctor = members.iter().copied().find(|m| matches!(&self.decl(self.same_arena(class, *m)).kind, DeclKind::Constructor(_)))?;
+        let cr = self.same_arena(class, ctor);
+        let DeclKind::Constructor(c) = self.decl(cr).kind.clone() else { unreachable!() };
+        if !c.is_primary {
+            return None;
+        }
+        let mut pure = FirLocalScope::new();
+        let mut all = FirLocalScope::new();
+        for p in c.value_parameters {
+            let pr = self.same_arena(class, p);
+            let name = self.decl(pr).name;
+            let Some(sym) = self.value_parameter_symbol(pr) else { continue };
+            all = all.store_variable(name, sym);
+            let DeclKind::ValueParameter(vp) = &self.decl(pr).kind else { continue };
+            if vp.val_or_var.is_none() {
+                pure = pure.store_variable(name, sym);
+            }
+        }
+        Some((pure, all))
+    }
+
+    fn same_arena(&self, r: DeclRef, d: DeclId) -> DeclRef {
+        match r {
+            DeclRef::File(_) => DeclRef::File(d),
+            DeclRef::Local(_) => DeclRef::Local(d),
+        }
+    }
+
+    /// The symbol of a value parameter (created for local declarations).
+    pub fn value_parameter_symbol(&mut self, r: DeclRef) -> Option<CallableSymbol> {
+        match r {
+            DeclRef::File(d) => match self.file_decl_symbol(d) {
+                Some(crate::source_provider::DeclSymbol::Callable(c)) => Some(c),
+                _ => None,
+            },
+            DeclRef::Local(d) => {
+                let name = self.arena.decls[d.idx()].name;
+                Some(self.create_local_variable_symbol(d, name, CallableKind::ValueParameter))
+            }
+        }
+    }
+
+    /// `transformAnonymousObject` for the declaration of an object expression or enum entry
+    /// body.
+    pub fn transform_anonymous_object(&mut self, decl: DeclId, _mode: ResolutionMode) -> ClassSymbol {
+        self.transform_anonymous_object_decl(DeclRef::Local(decl))
+    }
+
+    fn transform_anonymous_object_decl(&mut self, r: DeclRef) -> ClassSymbol {
+        let DeclRef::Local(d) = r else { panic!("anonymous object in the file arena") };
+        let sym = self.create_local_class_symbol(d, None);
+        self.resolve_local_class_supertypes(d);
+        self.resolve_local_class_member_headers(r, sym);
+        let DeclKind::AnonymousObject(c) = self.decl(r).kind.clone() else { unreachable!() };
+        self.with_containing_class(sym, |this| {
+            this.with_scopes_for_class(sym, None, None, |this| {
+                let key = this.decl_ref_key(r);
+                this.with_container(Container::Class { symbol: sym, decl: key, is_anonymous_object: true }, |this| {
+                    for &m in &c.declarations {
+                        this.transform_declaration(DeclRef::Local(m));
+                    }
+                })
+            })
+        });
+        sym
+    }
+
+    /// The TYPES phase for the members of a local class: signatures and explicit return types.
+    fn resolve_local_class_member_headers(&mut self, r: DeclRef, sym: ClassSymbol) {
+        let (DeclKind::Class(c) | DeclKind::AnonymousObject(c)) = self.decl(r).kind.clone() else { return };
+        self.with_scopes_for_class(sym, None, None, |this| {
+            for &m in &c.declarations {
+                let mr = DeclRef::Local(m);
+                match &this.decl(mr).kind {
+                    DeclKind::Function(_) | DeclKind::Property(_) | DeclKind::Constructor(_) => this.prepare_local_callable_signature(m, Some(sym)),
+                    DeclKind::EnumEntry { .. } => {
+                        if let Some(LocalSymbol::Callable(s)) = this.local_symbol(m) {
+                            let _ = s.data().return_type.set(crate::member_scopes::default_type(sym));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        });
+    }
+
+    // ------------------------------------------------------------------ callables
+
+    /// `prepareSignatureForBodyResolve` of a local callable: creates the symbols of its value
+    /// parameters and stores the resolved signature and explicit return type in its symbol.
+    pub fn prepare_local_callable_signature(&mut self, d: DeclId, owner_class: Option<ClassSymbol>) {
+        let sym = self.create_local_function_symbol(d, owner_class.map(|c| c.class_id()), owner_class.is_some());
+        if sym.data().signature.get().is_some() {
+            return;
+        }
+        let decl = self.arena.decls[d.idx()].clone();
+        let (tps, receiver, context_params, value_params, return_type) = match &decl.kind {
+            DeclKind::Function(f) => (f.type_parameters.clone(), f.receiver.clone(), f.context_parameters.clone(), f.value_parameters.clone(), Some(f.return_type)),
+            DeclKind::Property(p) => (p.type_parameters.clone(), p.receiver.clone(), p.context_parameters.clone(), Vec::new(), Some(p.return_type)),
+            DeclKind::Constructor(c) => (Vec::new(), None, c.context_parameters.clone(), c.value_parameters.clone(), None),
+            _ => return,
+        };
+        let tp_ids: Vec<_> = sym.data().type_parameters.to_vec();
+        let ret = self.with_type_parameters_of(&tp_ids, |this| {
+            this.resolve_local_type_parameter_bounds(&tps);
+            let receiver_type = receiver.as_ref().and_then(|r| this.resolve_type_ref_in_body(r.type_ref));
+            let context_parameters = context_params.iter().map(|p| this.local_value_param(*p)).collect();
+            let value_parameters = value_params.iter().map(|p| this.local_value_param(*p)).collect();
+            let _ = sym.data().signature.set(Signature { receiver: receiver_type, context_parameters, value_parameters });
+            return_type.and_then(|t| this.resolve_type_ref_in_body(t))
+        });
+        match &decl.kind {
+            DeclKind::Constructor(_) => {
+                if let Some(c) = owner_class {
+                    let _ = sym.data().return_type.set(crate::member_scopes::default_type(c));
+                }
+            }
+            _ => {
+                if let Some(t) = ret {
+                    let _ = sym.data().return_type.set(t);
+                }
+            }
+        }
+        if let DeclKind::Property(p) = &decl.kind {
+            if let Some(t) = ret {
+                self.store_property_type_in_accessors(DeclRef::Local(d), p.getter, p.setter, t);
+            }
+        }
+    }
+
+    /// A value parameter of a local function: symbol, resolved type (array type for varargs).
+    fn local_value_param(&mut self, p: DeclId) -> ValueParam {
+        let decl = self.arena.decls[p.idx()].clone();
+        let DeclKind::ValueParameter(vp) = &decl.kind else { panic!("value parameter expected") };
+        let sym = self.create_local_variable_symbol(p, decl.name, CallableKind::ValueParameter);
+        let declared = self.resolve_type_ref_in_body(vp.type_ref);
+        let ty = declared.unwrap_or_else(|| TypeId::error(ErrorKind::Other("value parameter without type".into())));
+        let (ty, vararg_element) = if vp.is_vararg {
+            let element = self.fully_expanded_type(ty);
+            (crate::phases::types::create_array_type(Projection::Out(element)), Some(ty))
+        } else {
+            (ty, None)
+        };
+        if declared.is_some() {
+            let _ = sym.data().return_type.set(ty);
+        }
+        ValueParam {
+            name: decl.name,
+            ty,
+            vararg_element,
+            has_default: vp.default_value.is_some(),
+            is_crossinline: vp.is_crossinline,
+            is_noinline: vp.is_noinline,
+            symbol: Some(sym),
+        }
+    }
+
+    fn callable_symbol_of(&mut self, r: DeclRef) -> CallableSymbol {
+        match r {
+            DeclRef::File(d) => self.file_callable(d),
+            DeclRef::Local(d) => {
+                let owner = match self.context.containers.last() {
+                    Some(Container::Class { symbol, .. }) => Some(*symbol),
+                    _ => None,
+                };
+                if self.local_symbol(d).is_none() {
+                    self.prepare_local_callable_signature(d, owner);
+                }
+                match self.local_symbol(d) {
+                    Some(LocalSymbol::Callable(c)) => c,
+                    other => panic!("local callable {d:?} has symbol {other:?}"),
+                }
+            }
+        }
+    }
+
+    /// The value parameters of a function as (decl, symbol, type).
+    fn parameters_of(&mut self, owner: DeclRef, params: &[DeclId]) -> Vec<(DeclRef, Name, CallableSymbol)> {
+        params
+            .iter()
+            .filter_map(|p| {
+                let pr = self.same_arena(owner, *p);
+                let name = self.decl(pr).name;
+                self.value_parameter_symbol(pr).map(|s| (pr, name, s))
+            })
+            .collect()
+    }
+
+    /// `transformNamedFunction`.
+    pub fn transform_named_function(&mut self, r: DeclRef) {
+        let DeclKind::Function(f) = self.decl(r).kind.clone() else { unreachable!() };
+        let has_implicit_type = matches!(self.type_ref_kind(r, f.return_type), TypeRefKind::Implicit);
+        if !has_implicit_type && self.implicit_type_only {
+            return;
+        }
+        let sym = self.callable_symbol_of(r);
+        if !has_implicit_type || sym.data().return_type.get().is_none() {
+            // fallthrough: resolve
+        } else if let DeclRef::File(_) = r {
+            if f.body.is_some_and(|b| self.phase.resolved(self.file.id, b.body).is_some()) {
+                return;
+            }
+        }
+        let name = self.decl(r).name;
+        if matches!(r, DeclRef::Local(_)) && !matches!(self.context.container_if_any(), Some(Container::Class { .. })) {
+            self.context.store_function(name, sym);
+        }
+        let computing = has_implicit_type && matches!(r, DeclRef::File(_));
+        let _guard = computing.then(|| super::implicit::ComputingGuard::enter(sym));
+        let tps: Vec<_> = sym.data().type_parameters.to_vec();
+        let key = self.decl_ref_key(r);
+        self.with_type_parameters_of(&tps, |this| {
+            this.with_container(Container::Callable { symbol: sym, decl: key, kind: CallableContainerKind::Function }, |this| {
+                if !this.implicit_type_only {
+                    this.transform_declaration_annotations(r);
+                }
+                this.for_function_body(r, sym, &f.context_parameters, &f.value_parameters, |this| {
+                    this.transform_value_parameter_default_values(r, &f.value_parameters);
+                    if let Some(body) = f.body {
+                        let (_, root) = this.resolve_code(body, |this, root| this.transform_expr(root, ResolutionMode::ContextIndependent));
+                        if let DeclRef::Local(d) = r {
+                            if let DeclKind::Function(fd) = &mut this.arena.decls[d.idx()].kind {
+                                fd.body = Some(Code { root, ..body });
+                            }
+                        }
+                    }
+                })
+            })
+        });
+        if has_implicit_type && sym.data().return_type.get().is_none() {
+            let t = self.implicit_return_type_from_body(r, f.body, f.has_expression_body);
+            let _ = sym.data().return_type.set(t);
+        }
+    }
+
+    /// The type of a function's single `return` statement (`transformFunctionWithGivenSignature`),
+    /// approximated (`approximateDeclarationType`).
+    fn implicit_return_type_from_body(&self, r: DeclRef, body: Option<Code>, _has_expression_body: bool) -> TypeId {
+        let Some(code) = body else { return TypeId::error(ErrorKind::Other("empty body".into())) };
+        let read = |arena: &ktrs_sema::hir::Body, root: ExprId| -> Option<TypeId> {
+            let ExprKind::Block { statements } = &arena.expr(root).kind else { return None };
+            let [Stmt::Expr(e)] = statements.as_slice() else { return None };
+            let ExprKind::Return { result, .. } = &arena.expr(*e).kind else { return None };
+            arena.expr(*result).ty
+        };
+        let t = match r {
+            DeclRef::Local(_) => {
+                let root = match &self.decl(r).kind {
+                    DeclKind::Function(f) => f.body.map(|b| b.root).unwrap_or(code.root),
+                    _ => code.root,
+                };
+                read(&self.arena, root)
+            }
+            DeclRef::File(_) => self.phase.resolved(self.file.id, code.body).and_then(|b| read(&b.arena, b.root)),
+        };
+        match t {
+            Some(t) => super::implicit::approximate_declaration_type(self, t, matches!(r, DeclRef::Local(_))),
+            None => TypeId::error(ErrorKind::Other("empty body".into())),
+        }
+    }
+
+    /// `forFunctionBody` + `withParameters`: a local scope with the context and value
+    /// parameters, the extension receiver and context parameters as implicit values.
+    fn for_function_body<R>(&mut self, r: DeclRef, sym: CallableSymbol, context_params: &[DeclId], value_params: &[DeclId], f: impl FnOnce(&mut Self) -> R) -> R {
+        let label = self.decl(r).name;
+        let params = self.parameters_of(r, value_params);
+        let contexts = self.parameters_of(r, context_params);
+        let receiver = self.signature_of(sym).and_then(|s| s.receiver);
+        let context_values: Vec<(CallableSymbol, TypeId, bool)> = contexts
+            .iter()
+            .map(|(pr, _, s)| {
+                let t = self.return_type_of(*s);
+                let legacy = matches!(&self.decl(*pr).kind, DeclKind::ValueParameter(v) if v.kind == ValueParameterKind::LegacyContextReceiver);
+                (*s, t, legacy)
+            })
+            .collect();
+        self.with_tower_data_cleanup(|this| {
+            this.context.add_local_scope(FirLocalScope::new());
+            for (pr, name, s) in contexts.iter().chain(&params) {
+                let legacy = matches!(&this.decl(*pr).kind, DeclKind::ValueParameter(v) if v.kind == ValueParameterKind::LegacyContextReceiver);
+                if !legacy && name.as_str() != "_" {
+                    this.context.store_variable(*name, *s);
+                }
+            }
+            this.with_label_and_receiver_type(Some(label), sym, receiver, &context_values, f)
+        })
+    }
+
+    /// `transformValueParameter` for the default values of a function's parameters.
+    fn transform_value_parameter_default_values(&mut self, owner: DeclRef, params: &[DeclId]) {
+        if self.implicit_type_only {
+            return;
+        }
+        for &p in params {
+            let pr = self.same_arena(owner, p);
+            let DeclKind::ValueParameter(vp) = self.decl(pr).kind.clone() else { continue };
+            self.transform_declaration_annotations(pr);
+            let Some(default) = vp.default_value else { continue };
+            let expected = self.value_parameter_symbol(pr).and_then(|s| s.data().return_type.get().copied());
+            let mode = match expected {
+                Some(t) => ResolutionMode::with_expected_type(t),
+                None => ResolutionMode::ContextIndependent,
+            };
+            let (_, root) = self.resolve_code(default, |this, root| this.transform_expr(root, mode));
+            if let DeclRef::Local(d) = pr {
+                if let DeclKind::ValueParameter(v) = &mut self.arena.decls[d.idx()].kind {
+                    v.default_value = Some(Code { root, ..default });
+                }
+            }
+        }
+    }
+
+    /// `transformConstructor`.
+    pub fn transform_constructor(&mut self, r: DeclRef) {
+        if self.implicit_type_only {
+            return;
+        }
+        let DeclKind::Constructor(c) = self.decl(r).kind.clone() else { unreachable!() };
+        let sym = self.callable_symbol_of(r);
+        let owning_class = self.context.containing_class_declarations.last().copied();
+        let key = self.decl_ref_key(r);
+        // `forConstructor`
+        self.with_tower_data_mode(TowerDataMode::ConstructorHeader, |this| {
+            this.with_container(Container::Callable { symbol: sym, decl: key, kind: CallableContainerKind::Constructor }, |this| {
+                this.transform_declaration_annotations(r);
+                let params = this.parameters_of(r, &c.value_parameters);
+                // `forConstructorParameters`
+                this.with_tower_data_cleanup(|this| {
+                    if !c.is_primary {
+                        if let Some(oc) = owning_class {
+                            if !this.supports(ktrs_sema::typesystem::LanguageFeature::ImprovedResolutionInSecondaryConstructors) {
+                                let v = crate::tower_data::ImplicitValue::inaccessible(
+                                    oc,
+                                    crate::member_scopes::default_type(oc),
+                                    crate::tower_data::InaccessibleReceiverKind::ClassHeader,
+                                    ktrs_sema::hir::Source::NONE,
+                                );
+                                this.context.add_receiver(Some(oc.class_id().short_name()), v);
+                            }
+                        }
+                    }
+                    let scope = this.constructor_parameters_scope(&params.iter().map(|(_, n, s)| (*n, *s)).collect::<Vec<_>>());
+                    this.context.add_local_scope(scope);
+                    this.transform_value_parameter_default_values(r, &c.value_parameters);
+                });
+                // `transformDelegatedConstructor`
+                if let Some(call) = c.delegated_call {
+                    let scope = this.constructor_parameters_scope(&params.iter().map(|(_, n, s)| (*n, *s)).collect::<Vec<_>>());
+                    let (_, root) = this.with_tower_data_cleanup(|this| {
+                        this.context.add_local_scope(scope);
+                        this.resolve_code(call, |this, root| this.transform_expr(root, ResolutionMode::ContextIndependent))
+                    });
+                    if let DeclRef::Local(d) = r {
+                        if let DeclKind::Constructor(cd) = &mut this.arena.decls[d.idx()].kind {
+                            cd.delegated_call = Some(Code { root, ..call });
+                        }
+                    }
+                }
+                // `forConstructorBody`
+                if let Some(body) = c.body {
+                    let scope = this.constructor_parameters_scope(&params.iter().map(|(_, n, s)| (*n, *s)).collect::<Vec<_>>());
+                    let run = |this: &mut Self| {
+                        this.with_tower_data_cleanup(|this| {
+                            this.context.add_local_scope(scope);
+                            this.resolve_code(body, |this, root| this.transform_expr(root, ResolutionMode::ContextIndependent))
+                        })
+                    };
+                    let (_, root) = if c.is_primary { run(this) } else { this.with_tower_data_mode(TowerDataMode::Regular, run) };
+                    if let DeclRef::Local(d) = r {
+                        if let DeclKind::Constructor(cd) = &mut this.arena.decls[d.idx()].kind {
+                            cd.body = Some(Code { root, ..body });
+                        }
+                    }
+                }
+            })
+        });
+    }
+
+    /// `transformAnonymousInitializer` (`withAnonymousInitializer`).
+    pub fn transform_anonymous_initializer(&mut self, r: DeclRef) {
+        if self.implicit_type_only {
+            return;
+        }
+        let DeclKind::AnonymousInitializer { body } = self.decl(r).kind.clone() else { unreachable!() };
+        self.transform_declaration_annotations(r);
+        let Some(body) = body else { return };
+        let key = self.decl_ref_key(r);
+        let class = self.context.containing_class_declarations.last().copied();
+        self.with_tower_data_cleanup(|this| {
+            if let Some(scope) = this.context.regular.primary_constructor_pure_parameters_scope.clone() {
+                this.context.add_local_scope(scope);
+            }
+            this.context.add_local_scope(FirLocalScope::new());
+            if let Some(c) = class {
+                let ctx = this.context.tower_data_context().add_anonymous_initializer(c);
+                this.context.replace_tower_data_context(ctx);
+            }
+            this.with_container(Container::AnonymousInitializer(key), |this| {
+                let (_, root) = this.resolve_code(body, |this, root| this.transform_expr(root, ResolutionMode::ContextIndependent));
+                if let DeclRef::Local(d) = r {
+                    if let DeclKind::AnonymousInitializer { body: b } = &mut this.arena.decls[d.idx()].kind {
+                        *b = Some(Code { root, ..body });
+                    }
+                }
+            })
+        });
+    }
+
+    /// `transformEnumEntry` (`withEnumEntry`).
+    pub fn transform_enum_entry(&mut self, r: DeclRef) {
+        if self.implicit_type_only {
+            return;
+        }
+        let DeclKind::EnumEntry { initializer, .. } = self.decl(r).kind.clone() else { unreachable!() };
+        self.transform_declaration_annotations(r);
+        let Some(init) = initializer else { return };
+        let sym = self.callable_symbol_of(r);
+        let key = self.decl_ref_key(r);
+        self.with_tower_data_mode(TowerDataMode::EnumEntry, |this| {
+            this.with_container(Container::Callable { symbol: sym, decl: key, kind: CallableContainerKind::EnumEntry }, |this| {
+                this.resolve_code(init, |this, root| this.transform_expr(root, ResolutionMode::ContextIndependent));
+            })
+        });
+    }
+
+    /// `transformField` (supertype delegation fields `$$delegate_N`).
+    pub fn transform_field(&mut self, r: DeclRef) {
+        if self.implicit_type_only {
+            return;
+        }
+        let DeclKind::Field { initializer, type_ref } = self.decl(r).kind.clone() else { unreachable!() };
+        let expected = match r {
+            DeclRef::File(d) => match self.file_decl_symbol(d) {
+                Some(crate::source_provider::DeclSymbol::Callable(c)) => c.data().return_type.get().copied(),
+                _ => None,
+            },
+            DeclRef::Local(_) => self.resolve_type_ref_in_body(type_ref),
+        };
+        let mode = match expected {
+            Some(t) => ResolutionMode::with_expected_type(t),
+            None => ResolutionMode::ContextIndependent,
+        };
+        self.with_tower_data_mode(TowerDataMode::ConstructorHeader, |this| {
+            this.with_tower_data_cleanup(|this| {
+                if let Some(scope) = this.context.regular.primary_constructor_all_parameters_scope.clone() {
+                    this.context.add_local_scope(scope);
+                }
+                this.resolve_code(initializer, |this, root| this.transform_expr(root, mode));
+            })
+        });
+    }
+
+    // ------------------------------------------------------------------ properties
+
+    fn type_ref_kind(&self, r: DeclRef, t: ktrs_sema::hir::TypeRefId) -> &TypeRefKind {
+        match r {
+            DeclRef::File(_) => &self.file.type_ref(t).kind,
+            DeclRef::Local(_) => &self.arena.type_ref(t).kind,
+        }
+    }
+
+    /// `transformProperty` (members, top-level and local variables).
+    pub fn transform_property(&mut self, r: DeclRef) {
+        let DeclKind::Property(p) = self.decl(r).kind.clone() else { unreachable!() };
+        let is_local_variable = p.is_local && !matches!(self.context.container_if_any(), Some(Container::Class { .. }));
+        if is_local_variable && matches!(r, DeclRef::Local(_)) {
+            return self.transform_local_variable(r);
+        }
+        let has_implicit_type = matches!(self.type_ref_kind(r, p.return_type), TypeRefKind::Implicit);
+        let is_const = self.decl(r).modifiers.has(ktrs_sema::hir::Modifiers::CONST);
+        if !is_const && self.implicit_type_only && !has_implicit_type {
+            return;
+        }
+        let sym = self.callable_symbol_of(r);
+        if let DeclRef::File(_) = r {
+            let initializer_done = p.initializer.is_some_and(|c| self.phase.resolved(self.file.id, c.body).is_some());
+            let delegate_done = p.delegate.is_some_and(|c| self.phase.resolved(self.file.id, c.body).is_some());
+            if (initializer_done || delegate_done) && self.implicit_type_only {
+                return;
+            }
+        }
+        let computing = has_implicit_type && matches!(r, DeclRef::File(_));
+        let _guard = computing.then(|| super::implicit::ComputingGuard::enter(sym));
+        let tps: Vec<_> = sym.data().type_parameters.to_vec();
+        let key = self.decl_ref_key(r);
+        self.with_type_parameters_of(&tps, |this| {
+            this.with_container(Container::Callable { symbol: sym, decl: key, kind: CallableContainerKind::Property }, |this| {
+                this.transform_declaration_annotations(r);
+                // `forPropertyInitializer`
+                if let Some(init) = p.initializer {
+                    let expected = sym.data().return_type.get().copied().filter(|_| !has_implicit_type);
+                    let mode = ResolutionMode::with_expected_type_or_independent(expected);
+                    let (t, root) = this.for_property_initializer(|this| this.resolve_code(init, |this, root| this.transform_expr(root, mode)));
+                    if let DeclRef::Local(d) = r {
+                        if let DeclKind::Property(pd) = &mut this.arena.decls[d.idx()].kind {
+                            pd.initializer = Some(Code { root, ..init });
+                        }
+                    }
+                    if has_implicit_type && sym.data().return_type.get().is_none() {
+                        let t = this.variable_type_from_initializer(t, matches!(r, DeclRef::Local(_)));
+                        let _ = sym.data().return_type.set(t);
+                    }
+                }
+                if let Some(delegate) = p.delegate {
+                    this.transform_property_delegate(r, sym, delegate);
+                }
+                let property_type = sym.data().return_type.get().copied();
+                // `resolveAccessors`
+                if let Some(g) = p.getter {
+                    this.transform_accessor(r, sym, this.same_arena(r, g), property_type);
+                }
+                if has_implicit_type && sym.data().return_type.get().is_none() {
+                    // `storeVariableReturnType`: from the getter's expression body.
+                    let t = p.getter.and_then(|g| this.accessor_symbol(this.same_arena(r, g))).and_then(|g| g.data().return_type.get().copied());
+                    let t = t.unwrap_or_else(|| {
+                        let d = ConeDiagnostic::LocalVariableNoTypeOrInitializer(sym);
+                        this.error_type(&d)
+                    });
+                    let _ = sym.data().return_type.set(t);
+                }
+                let property_type = sym.data().return_type.get().copied();
+                if let (Some(t), DeclRef::File(_)) = (property_type, r) {
+                    this.store_property_type_in_accessors(r, p.getter, p.setter, t);
+                }
+                if let Some(s) = p.setter {
+                    this.transform_accessor(r, sym, this.same_arena(r, s), property_type);
+                }
+                if let Some(bf) = p.backing_field {
+                    this.transform_backing_field(this.same_arena(r, bf), property_type);
+                }
+            })
+        });
+    }
+
+    /// The type of a variable from its resolved initializer (`storeVariableReturnType` +
+    /// `approximateDeclarationType`).
+    fn variable_type_from_initializer(&self, t: Option<TypeId>, is_local: bool) -> TypeId {
+        match t {
+            Some(t) => super::implicit::approximate_declaration_type(self, t, is_local),
+            None => TypeId::error(ErrorKind::Other("No result type for initializer".into())),
+        }
+    }
+
+    /// The getter's and setter parameter's types of a property whose type became known.
+    fn store_property_type_in_accessors(&mut self, r: DeclRef, getter: Option<DeclId>, setter: Option<DeclId>, t: TypeId) {
+        if let Some(g) = getter.and_then(|g| self.accessor_symbol(self.same_arena(r, g))) {
+            let _ = g.data().return_type.set(t);
+        }
+        if let Some(s) = setter {
+            let sr = self.same_arena(r, s);
+            if let Some(ss) = self.accessor_symbol(sr) {
+                let _ = ss.data().return_type.set(self.builtin_types().unit);
+            }
+            if let DeclKind::PropertyAccessor(a) = self.decl(sr).kind.clone() {
+                for vp in a.value_parameters {
+                    if let Some(ps) = self.value_parameter_symbol(self.same_arena(r, vp)) {
+                        let _ = ps.data().return_type.set(t);
+                    }
+                }
+            }
+        }
+    }
+
+    fn accessor_symbol(&self, r: DeclRef) -> Option<CallableSymbol> {
+        match self.decl_ref_symbol(r) {
+            Some(LocalSymbol::Callable(c)) => Some(c),
+            _ => None,
+        }
+    }
+
+    /// `transformAccessor` (`withPropertyAccessor`).
+    fn transform_accessor(&mut self, property: DeclRef, property_sym: CallableSymbol, accessor: DeclRef, property_type: Option<TypeId>) {
+        let DeclKind::PropertyAccessor(a) = self.decl(accessor).kind.clone() else { unreachable!() };
+        let Some(sym) = self.accessor_symbol(accessor) else { return };
+        let DeclKind::Property(p) = self.decl(property).kind.clone() else { unreachable!() };
+        let key = self.decl_ref_key(accessor);
+        let receiver = self.signature_of(property_sym).and_then(|s| s.receiver);
+        let label = self.decl(property).name;
+        let has_body = a.body.is_some() && !a.is_default;
+        self.with_tower_data_cleanup(|this| {
+            if has_body || !a.is_getter {
+                this.context.add_local_scope(FirLocalScope::new());
+            }
+            if has_body {
+                for cp in &p.context_parameters {
+                    let cr = this.same_arena(property, *cp);
+                    if let Some(s) = this.value_parameter_symbol(cr) {
+                        let n = this.decl(cr).name;
+                        this.context.store_variable(n, s);
+                    }
+                }
+                let has_explicit_type = !matches!(this.type_ref_kind(property, p.return_type), TypeRefKind::Implicit);
+                if receiver.is_none() && has_explicit_type && p.delegate.is_none() && p.context_parameters.is_empty() {
+                    if let Some(bf) = property_sym.data().accessors.get().and_then(|acc| acc.backing_field) {
+                        this.context.store_backing_field(bf);
+                    }
+                }
+            }
+            this.with_container(Container::Callable { symbol: sym, decl: key, kind: CallableContainerKind::PropertyAccessor }, |this| {
+                if !has_body {
+                    return;
+                }
+                this.transform_declaration_annotations(accessor);
+                let params = this.parameters_of(accessor, &a.value_parameters);
+                this.with_label_and_receiver_type(Some(label), property_sym, receiver, &[], |this| {
+                    this.with_tower_data_cleanup(|this| {
+                        this.context.add_local_scope(FirLocalScope::new());
+                        for (_, n, s) in &params {
+                            if let Some(t) = property_type {
+                                let _ = s.data().return_type.set(t);
+                            }
+                            this.context.store_variable(*n, *s);
+                        }
+                        let body = a.body.expect("accessor body");
+                        let (_, root) = this.resolve_code(body, |this, root| this.transform_expr(root, ResolutionMode::ContextIndependent));
+                        if let DeclRef::Local(d) = accessor {
+                            if let DeclKind::PropertyAccessor(ad) = &mut this.arena.decls[d.idx()].kind {
+                                ad.body = Some(Code { root, ..body });
+                            }
+                        }
+                        if a.is_getter && sym.data().return_type.get().is_none() {
+                            let t = this.implicit_return_type_from_accessor_body(accessor, body);
+                            let _ = sym.data().return_type.set(t);
+                        }
+                    })
+                });
+            })
+        });
+    }
+
+    fn implicit_return_type_from_accessor_body(&self, accessor: DeclRef, body: Code) -> TypeId {
+        let read = |arena: &ktrs_sema::hir::Body, root: ExprId| -> Option<TypeId> {
+            let ExprKind::Block { statements } = &arena.expr(root).kind else { return None };
+            let [Stmt::Expr(e)] = statements.as_slice() else { return None };
+            let ExprKind::Return { result, .. } = &arena.expr(*e).kind else { return None };
+            arena.expr(*result).ty
+        };
+        let t = match accessor {
+            DeclRef::Local(_) => {
+                let root = match &self.decl(accessor).kind {
+                    DeclKind::PropertyAccessor(a) => a.body.map(|b| b.root).unwrap_or(body.root),
+                    _ => body.root,
+                };
+                read(&self.arena, root)
+            }
+            DeclRef::File(_) => self.phase.resolved(self.file.id, body.body).and_then(|b| read(&b.arena, b.root)),
+        };
+        match t {
+            Some(t) => super::implicit::approximate_declaration_type(self, t, false),
+            None => TypeId::error(ErrorKind::Other("getter without expression body".into())),
+        }
+    }
+
+    /// `transformBackingField` with an explicit initializer (`field = ...`).
+    fn transform_backing_field(&mut self, r: DeclRef, property_type: Option<TypeId>) {
+        let DeclKind::BackingField { initializer, .. } = self.decl(r).kind.clone() else { return };
+        let Some(init) = initializer else { return };
+        let mode = ResolutionMode::with_expected_type_or_independent(property_type);
+        self.resolve_code(init, |this, root| this.transform_expr(root, mode));
+    }
+
+    /// `transformPropertyAccessorsWithDelegate` (the delegate expression; accessors are resolved
+    /// afterwards like regular accessors).
+    fn transform_property_delegate(&mut self, r: DeclRef, sym: CallableSymbol, delegate: Code) {
+        let (t, root) = self.for_property_initializer(|this| {
+            this.resolve_code(delegate, |this, root| {
+                // `transformDelegateExpression`: `WrappedDelegate { expression, provide_delegate_call }`.
+                let ExprKind::WrappedDelegate { expression, provide_delegate_call } = this.kind(root).clone() else {
+                    return this.transform_expr(root, ResolutionMode::Delegate);
+                };
+                let e = this.transform_expr(expression, ResolutionMode::Delegate);
+                let _ = provide_delegate_call;
+                if let ExprKind::WrappedDelegate { expression, .. } = &mut this.e_mut(root).kind {
+                    *expression = e;
+                }
+                let t = this.resolved_type(e);
+                this.set_ty(root, t);
+                root
+            })
+        });
+        if let DeclRef::Local(d) = r {
+            if let DeclKind::Property(pd) = &mut self.arena.decls[d.idx()].kind {
+                pd.delegate = Some(Code { root, ..delegate });
+            }
+        }
+        let _ = (t, sym);
+    }
+
+    /// `transformLocalVariable`.
+    fn transform_local_variable(&mut self, r: DeclRef) {
+        let DeclRef::Local(d) = r else { unreachable!() };
+        let DeclKind::Property(p) = self.arena.decls[d.idx()].kind.clone() else { unreachable!() };
+        let name = self.arena.decls[d.idx()].name;
+        let sym = self.create_local_variable_symbol(d, name, CallableKind::LocalVariable);
+        let declared = self.resolve_type_ref_in_body(p.return_type);
+        if let Some(t) = declared {
+            let _ = sym.data().return_type.set(t);
+        }
+        self.transform_declaration_annotations(r);
+        if let Some(delegate) = p.delegate {
+            self.transform_property_delegate(r, sym, delegate);
+            if declared.is_none() {
+                let t = self.resolved_type(match &self.arena.decls[d.idx()].kind {
+                    DeclKind::Property(pd) => pd.delegate.expect("delegate").root,
+                    _ => unreachable!(),
+                });
+                let _ = sym.data().return_type.set(t);
+            }
+        } else if let Some(init) = p.initializer {
+            let mode = ResolutionMode::with_expected_type_or_independent(declared);
+            let root = self.transform_expr(init.root, mode);
+            if let DeclKind::Property(pd) = &mut self.arena.decls[d.idx()].kind {
+                pd.initializer = Some(Code { root, ..init });
+            }
+            if declared.is_none() {
+                let t = self.ty(self.unwrap_smartcast_expression(root));
+                let t = self.variable_type_from_initializer(t, true);
+                let _ = sym.data().return_type.set(t);
+            }
+        } else if declared.is_none() {
+            let d = ConeDiagnostic::LocalVariableNoTypeOrInitializer(sym);
+            let t = self.error_type(&d);
+            let _ = sym.data().return_type.set(t);
+        }
+        if let Some(t) = sym.data().return_type.get().copied() {
+            self.arena.type_refs[p.return_type.idx()].ty = Some(t);
+        }
+        self.context.store_variable(name, sym);
+    }
+
+    // ------------------------------------------------------------------ anonymous functions
+
+    /// `transformAnonymousFunctionExpression`.
+    pub fn transform_anonymous_function_expression(&mut self, id: ExprId, mode: ResolutionMode) -> ExprId {
+        let ExprKind::AnonymousFunction(d) = self.kind(id).clone() else { unreachable!() };
+        let f = match &self.arena.decls[d.idx()].kind {
+            DeclKind::AnonymousFunction(f) => f.clone(),
+            _ => unreachable!(),
+        };
+        if f.resolved.is_some() {
+            return id;
+        }
+        let name = self.arena.decls[d.idx()].name;
+        let sym = self.create_local_variable_symbol(d, name, CallableKind::AnonymousFunction);
+        let tps = self.create_local_type_parameters(&f.type_parameters);
+        let _ = tps;
+        self.resolve_local_type_parameter_bounds(&f.type_parameters);
+        let _ = self.resolve_type_ref_in_body(f.return_type);
+        if let Some(r) = &f.receiver {
+            let _ = self.resolve_type_ref_in_body(r.type_ref);
+        }
+        for p in f.context_parameters.iter().chain(&f.value_parameters) {
+            if let DeclKind::ValueParameter(vp) = &self.arena.decls[p.idx()].kind {
+                let tr = vp.type_ref;
+                let _ = self.resolve_type_ref_in_body(tr);
+            }
+            let pname = self.arena.decls[p.idx()].name;
+            self.create_local_variable_symbol(*p, pname, CallableKind::ValueParameter);
+        }
+        let _ = sym;
+        match mode {
+            ResolutionMode::ContextDependent { .. } => {
+                let key = crate::dfa::host::DeclKey { body: self.body_id, decl: d };
+                let snapshot = self.context.tower_data_context().create_snapshot(true);
+                self.context.anonymous_function_contexts.insert(key, snapshot);
+                id
+            }
+            ResolutionMode::WithExpected(w) => self.transform_top_level_anonymous_function_expression(id, Some(w.expected_type)),
+            _ => self.transform_top_level_anonymous_function_expression(id, None),
+        }
+    }
+
+    /// `transformTopLevelAnonymousFunctionInObsoleteWay`: a lambda that is not a call argument,
+    /// with its parameter, receiver and return types taken from the expected function type.
+    pub fn transform_top_level_anonymous_function_expression(&mut self, id: ExprId, expected: Option<TypeId>) -> ExprId {
+        let ExprKind::AnonymousFunction(d) = self.kind(id).clone() else { unreachable!() };
+        let DeclKind::AnonymousFunction(f) = self.arena.decls[d.idx()].kind.clone() else { unreachable!() };
+        let info = expected.and_then(|t| super::implicit::extract_lambda_info_from_function_type(self, t, &f));
+        let receiver = match &f.receiver {
+            Some(r) => self.arena.type_ref(r.type_ref).ty,
+            None => info.as_ref().and_then(|i| i.receiver),
+        };
+        let mut params: Vec<TypeId> = Vec::new();
+        let mut value_parameters = f.value_parameters.clone();
+        if f.value_parameters.is_empty() && !f.has_explicit_parameter_list && f.is_lambda {
+            if let Some(i) = &info {
+                if i.parameters.len() == 1 {
+                    let it = self.create_it_parameter(d, i.parameters[0]);
+                    value_parameters.push(it);
+                }
+            }
+        }
+        for (i, p) in value_parameters.iter().enumerate() {
+            let declared = match &self.arena.decls[p.idx()].kind {
+                DeclKind::ValueParameter(vp) => self.arena.type_ref(vp.type_ref).ty,
+                _ => None,
+            };
+            let t = declared
+                .or_else(|| info.as_ref().and_then(|inf| inf.parameters.get(i).copied()))
+                .unwrap_or_else(|| TypeId::error(ErrorKind::Other("Cannot infer lambda parameter type".into())));
+            if let Some(LocalSymbol::Callable(s)) = self.local_symbol(*p) {
+                let _ = s.data().return_type.set(t);
+            }
+            params.push(t);
+        }
+        let declared_return = self.arena.type_ref(f.return_type).ty;
+        let expected_return = declared_return.or_else(|| info.as_ref().map(|i| i.return_type));
+        let return_type = self.transform_anonymous_function_body(id, d, receiver, expected_return);
+        let return_type = declared_return.unwrap_or(return_type);
+        let kind = info.as_ref().map(|i| i.kind).unwrap_or(FunctionTypeKind::Function);
+        let fn_type = construct_function_type(kind, receiver, &params, return_type);
+        if let Some(LocalSymbol::Callable(s)) = self.local_symbol(d) {
+            let _ = s.data().return_type.set(return_type);
+            let _ = s.data().signature.set(Signature {
+                receiver,
+                context_parameters: Default::default(),
+                value_parameters: value_parameters
+                    .iter()
+                    .zip(&params)
+                    .map(|(p, t)| ValueParam {
+                        name: self.arena.decls[p.idx()].name,
+                        ty: *t,
+                        vararg_element: None,
+                        has_default: false,
+                        is_crossinline: false,
+                        is_noinline: false,
+                        symbol: match self.local_symbol(*p) {
+                            Some(LocalSymbol::Callable(c)) => Some(c),
+                            _ => None,
+                        },
+                    })
+                    .collect(),
+            });
+        }
+        if let DeclKind::AnonymousFunction(af) = &mut self.arena.decls[d.idx()].kind {
+            af.value_parameters = value_parameters;
+            af.resolved = Some(Box::new(ResolvedAnonymousFunction {
+                invocation_kind: None,
+                inline_status: InlineStatus::Unknown,
+                function_type: fn_type,
+                implicit_it: None,
+            }));
+        }
+        self.set_ty(id, fn_type);
+        id
+    }
+
+    /// The implicit `it` parameter of a lambda with one parameter.
+    pub fn create_it_parameter(&mut self, lambda: DeclId, t: TypeId) -> DeclId {
+        let source = self.arena.decls[lambda.idx()].source;
+        let type_ref = self.alloc_type_ref(ktrs_sema::hir::TypeRef { source: ktrs_sema::hir::Source::NONE, kind: TypeRefKind::Resolved(t), annotations: Vec::new(), ty: Some(t) });
+        let decl = ktrs_sema::hir::Decl {
+            source,
+            name: Name::identifier("it"),
+            origin: ktrs_sema::hir::DeclOrigin::Source,
+            modifiers: Default::default(),
+            annotations: Vec::new(),
+            kind: DeclKind::ValueParameter(ktrs_sema::hir::ValueParameterDecl {
+                type_ref,
+                default_value: None,
+                is_vararg: false,
+                is_crossinline: false,
+                is_noinline: false,
+                kind: ValueParameterKind::Regular,
+                val_or_var: None,
+            }),
+        };
+        let it = self.alloc_decl(decl);
+        let s = self.create_local_variable_symbol(it, Name::identifier("it"), CallableKind::ValueParameter);
+        let _ = s.data().return_type.set(t);
+        it
+    }
+
+    /// `transformAnonymousFunctionBody` (`withAnonymousFunction`): resolves the body with the
+    /// lambda's parameters, receiver and label in scope; returns the computed return type
+    /// (`computeReturnType`: the common supertype of the returned expressions).
+    pub fn transform_anonymous_function_body(&mut self, expr: ExprId, d: DeclId, receiver: Option<TypeId>, expected_return: Option<TypeId>) -> TypeId {
+        let DeclKind::AnonymousFunction(f) = self.arena.decls[d.idx()].kind.clone() else { unreachable!() };
+        let sym = match self.local_symbol(d) {
+            Some(LocalSymbol::Callable(c)) => c,
+            _ => self.create_local_variable_symbol(d, Name::new("<anonymous>"), CallableKind::AnonymousFunction),
+        };
+        let label = f.label.map(|l| l.name);
+        let key = crate::dfa::host::DeclKey { body: self.body_id, decl: d };
+        let _ = expr;
+        let mut returns = Vec::new();
+        self.with_tower_data_cleanup(|this| {
+            this.context.add_local_scope(FirLocalScope::new());
+            this.with_container(Container::Callable { symbol: sym, decl: key, kind: CallableContainerKind::AnonymousFunction }, |this| {
+                this.with_label_and_receiver_type(label, sym, receiver, &[], |this| {
+                    let params = match &this.arena.decls[d.idx()].kind {
+                        DeclKind::AnonymousFunction(af) => af.value_parameters.clone(),
+                        _ => unreachable!(),
+                    };
+                    for p in params {
+                        let n = this.arena.decls[p.idx()].name;
+                        if let Some(LocalSymbol::Callable(s)) = this.local_symbol(p) {
+                            if n.as_str() != "_" {
+                                this.context.store_variable(n, s);
+                            }
+                        }
+                    }
+                    if let Some(body) = f.body {
+                        let mode = match expected_return {
+                            Some(t) => ResolutionMode::with_expected_type(t),
+                            None => ResolutionMode::CONTEXT_DEPENDENT,
+                        };
+                        let root = this.transform_expr(body.root, mode);
+                        if let DeclKind::AnonymousFunction(af) = &mut this.arena.decls[d.idx()].kind {
+                            af.body = Some(Code { root, ..body });
+                        }
+                        this.collect_return_expressions(root, d, &mut returns);
+                        if let Some(last) = this.last_expression(root) {
+                            if !matches!(this.kind(last), ExprKind::Return { .. }) {
+                                returns.push(last);
+                            }
+                        }
+                    }
+                })
+            })
+        });
+        // `computeReturnType`
+        if let Some(t) = expected_return {
+            if self.is_unit_or_flexible_unit(t) {
+                return t;
+            }
+        }
+        let types: Vec<TypeId> = returns.iter().filter_map(|e| self.ty(*e)).collect();
+        if types.is_empty() {
+            return self.builtin_types().unit;
+        }
+        ktrs_sema::typesystem::common_supertype::common_super_type(self.ctx, &types)
+    }
+
+    /// The results of `return@lambda` expressions in a lambda body.
+    fn collect_return_expressions(&self, root: ExprId, lambda: DeclId, out: &mut Vec<ExprId>) {
+        let mut stack = vec![root];
+        while let Some(e) = stack.pop() {
+            match &self.kind(e) {
+                ExprKind::Return { target: ktrs_sema::hir::ReturnTarget::AnonymousFunction(DeclRef::Local(t)), result } if *t == lambda => {
+                    out.push(*result);
+                }
+                _ => {}
+            }
+            super::model::for_each_child(self.kind(e), &mut |c| stack.push(c));
+        }
+    }
+}
+
+/// `ConeKotlinType` of a lambda: `(Suspend)FunctionN<[R,] P..., Return>`.
+pub fn construct_function_type(kind: FunctionTypeKind, receiver: Option<TypeId>, params: &[TypeId], return_type: TypeId) -> TypeId {
+    let mut args: Args = Args::new();
+    if let Some(r) = receiver {
+        args.push(Projection::Invariant(r));
+    }
+    for p in params {
+        args.push(Projection::Invariant(*p));
+    }
+    args.push(Projection::Invariant(return_type));
+    let arity = params.len() + usize::from(receiver.is_some());
+    let mut attrs = Attrs::default();
+    if receiver.is_some() {
+        attrs.flags |= attr_flags::EXTENSION_FUNCTION_TYPE;
+    }
+    TypeId::class_with_attrs(kind.numbered_class_id(arity), args, false, attrs)
+}
+
+impl ResolutionModeExt for ResolutionMode {
+    fn with_expected_type_or_independent(t: Option<TypeId>) -> ResolutionMode {
+        match t {
+            Some(t) => ResolutionMode::with_expected_type(t),
+            None => ResolutionMode::ContextIndependent,
+        }
+    }
+}
+
+/// `withExpectedType(typeRef)`: `ContextIndependent` for implicit type refs.
+pub trait ResolutionModeExt {
+    fn with_expected_type_or_independent(t: Option<TypeId>) -> ResolutionMode;
+}
+
+#[allow(unused)]
+fn is_class(k: ClassKind) -> bool {
+    k == ClassKind::Class
+}
+
+#[allow(unused)]
+fn unused(_: &AnonymousFunctionDecl, _: TypeKind) {}

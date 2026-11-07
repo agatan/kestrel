@@ -1,0 +1,174 @@
+//! Body resolution: IMPLICIT_TYPES_BODY_RESOLVE and BODY_RESOLVE.
+//!
+//! Port of compiler/fir/resolve/src/org/jetbrains/kotlin/fir/resolve/transformers/body/resolve/**
+//! (`FirBodyResolveTransformer` family, `BodyResolveContext`, `FirImplicitBodyResolve`),
+//! transformers/{FirSyntheticCallGenerator, FirWhenExhaustivenessComputer,
+//! IntegerLiteralAndOperatorApproximationTransformer}.kt and the error-node diagnostic collector
+//! of compiler/fir/checkers (`ErrorNodeDiagnosticCollectorComponent`,
+//! `coneDiagnosticToFirDiagnostic.kt`) from the Kotlin project (Copyright 2010-2026 JetBrains
+//! s.r.o. and Kotlin Programming Language contributors, Apache License 2.0). Modified: translated
+//! to Rust.
+//!
+//! # Module map (upstream → module)
+//!
+//! - BodyResolveContext.kt, FirRegularTowerDataContexts.kt, ImplicitReceiverUtils.kt
+//!   (`collectTowerDataElementsForClass`) → [`context`]
+//! - FirAbstractBodyResolveTransformer(Dispatcher).kt, BodyResolveComponents.kt → [`transformer`]
+//!   ([`BodyResolver`]: the transformer, its components and its state)
+//! - FirExpressionsResolveTransformer.kt → [`expressions`]
+//! - FirDeclarationsResolveTransformer.kt → [`declarations`]
+//! - FirControlFlowStatementsResolveTransformer.kt → [`control_flow`]
+//! - FirImplicitBodyResolve.kt, ReturnTypeCalculator.kt → [`implicit`]
+//! - ConeDiagnostics.kt, ConeSimpleDiagnostic.kt → [`cone`]
+//! - ErrorNodeDiagnosticCollectorComponent.kt, coneDiagnosticToFirDiagnostic.kt → [`errors`]
+//! - (lint API) → [`model`]
+//!
+//! # Resolved bodies
+//!
+//! Raw HIR is immutable and shared. Every executable body (`Body` arena: a function body, a
+//! property initializer, a default value, ...) is resolved on a private clone, which becomes the
+//! FIR-equivalent resolved tree (see `ktrs_sema::hir` "Resolved state"). The result, a
+//! [`ResolvedBody`], is published once into the [`BodyPhase`] store and never changes.
+//!
+//! # Implicit types and concurrency
+//!
+//! Like `FirImplicitAwareBodyResolveTransformer`, the IMPLICIT_TYPES phase resolves the bodies
+//! of declarations without explicit return type, file by file in parallel; a declaration of any
+//! file can be resolved on demand from any thread when its type is needed
+//! ([`implicit::return_type`], the `ReturnTypeCalculatorWithJump`), by resolving it along its
+//! designation (file → outer classes → declaration).
+//!
+//! No locks are held while resolving: computations of the same declaration on different threads
+//! race and the first published result wins (`OnceLock::set`), as for the header phases (see
+//! `session.rs`). Recursion is detected per thread (`ImplicitBodyResolveComputationSession`
+//! status `Computing` is thread-local): a declaration that is re-entered while its own type is
+//! being computed on the same thread gets the `RecursionInImplicitTypes` error type, exactly
+//! like upstream. A cycle spread over two threads (thread A computes `f`, which needs `g`, while
+//! thread B computes `g`, which needs `f`) cannot deadlock: each thread computes the missing
+//! declaration itself and detects the cycle on its own stack. Results of racing computations are
+//! identical except inside such cycles (erroneous code), where, as upstream, they depend on the
+//! order in which declarations are visited.
+//!
+//! Diagnostics are part of the published [`ResolvedBody`] and collected after BODY_RESOLVE, so a
+//! body resolved twice by racing threads reports once.
+
+pub mod calls_bridge;
+pub mod cone;
+pub mod context;
+pub mod control_flow;
+pub mod declarations;
+pub mod errors;
+pub mod exhaustiveness;
+pub mod expressions;
+pub mod implicit;
+pub mod locals;
+pub mod mode;
+pub mod model;
+pub mod pipeline;
+pub mod transformer;
+pub mod tree;
+pub mod types;
+
+use std::sync::{Arc, OnceLock};
+
+use ktrs_sema::hir::{Body, BodyId, ExprId, FileId};
+use ktrs_sema::symbols::{CallableSymbol, ClassSymbol, SessionId};
+use ktrs_sema::types::TypeParamId;
+
+use crate::member_scopes::concurrent::ShardedMap;
+use crate::member_scopes::{NamesAwareRef, ScopeSession};
+use crate::session::Resolver;
+
+pub use cone::ConeDiagnostic;
+pub use transformer::BodyResolver;
+
+/// Symbol of a declaration created by body resolution (local declarations of a body arena).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum LocalSymbol {
+    Callable(CallableSymbol),
+    Class(ClassSymbol),
+    TypeParameter(TypeParamId),
+}
+
+/// A resolved body arena.
+pub struct ResolvedBody {
+    pub body: BodyId,
+    /// The resolved arena (raw nodes, replaced nodes and nodes created by resolution).
+    pub arena: Body,
+    /// The root expression after resolution (`Code::root` or its replacement).
+    pub root: ExprId,
+    /// Symbols of the local declarations of the arena, by `DeclId`.
+    pub decl_symbols: Vec<Option<LocalSymbol>>,
+    /// Storage of the `ConeDiagnosticId`s of the arena.
+    pub cone_diagnostics: Vec<ConeDiagnostic>,
+    /// Diagnostics created directly (type resolution of the arena's type refs).
+    pub diagnostics: Vec<crate::diagnostics::Diagnostic>,
+    /// Error type refs created by resolution (`FirErrorTypeRef` replacing a type ref).
+    pub type_ref_errors: Vec<(ktrs_sema::hir::TypeRefId, ktrs_sema::hir::ConeDiagnosticId)>,
+}
+
+impl ResolvedBody {
+    #[inline]
+    pub fn cone(&self, id: ktrs_sema::hir::ConeDiagnosticId) -> &ConeDiagnostic {
+        &self.cone_diagnostics[id.0 as usize]
+    }
+}
+
+/// Resolved bodies of one file, by `BodyId`.
+pub struct FileBodies {
+    pub bodies: Box<[OnceLock<Arc<ResolvedBody>>]>,
+}
+
+/// The body resolution phases over all sessions of a resolver: scope sessions and the store of
+/// resolved bodies. Process lifetime.
+pub struct BodyPhase {
+    pub r: &'static Resolver,
+    /// One scope session per resolve session (by session id).
+    pub scope_sessions: Vec<&'static ScopeSession>,
+    /// By `FileId`.
+    files: Vec<Option<FileBodies>>,
+    /// `FirClass.staticScope` per use-site session.
+    pub(crate) static_scopes: ShardedMap<(SessionId, ClassSymbol), Option<NamesAwareRef>>,
+}
+
+impl BodyPhase {
+    pub fn new(r: &'static Resolver, scope_sessions: Vec<&'static ScopeSession>) -> BodyPhase {
+        let max = r.sessions.iter().flat_map(|s| s.sources.files.iter().map(|f| f.id.0 + 1)).max().unwrap_or(0);
+        let mut files: Vec<Option<FileBodies>> = (0..max).map(|_| None).collect();
+        for s in &r.sessions {
+            for f in &s.sources.files {
+                files[f.id.idx()] = Some(FileBodies { bodies: f.bodies.iter().map(|_| OnceLock::new()).collect() });
+            }
+        }
+        BodyPhase { r, scope_sessions, files, static_scopes: ShardedMap::new() }
+    }
+
+    pub fn scope_session(&self, session: SessionId) -> &'static ScopeSession {
+        self.scope_sessions[session.0 as usize]
+    }
+
+    fn file_bodies(&self, file: FileId) -> &FileBodies {
+        match &self.files[file.idx()] {
+            Some(f) => f,
+            None => panic!("file {file:?} is not part of the body phase"),
+        }
+    }
+
+    /// The published resolution of a body, if any.
+    pub fn resolved(&self, file: FileId, body: BodyId) -> Option<&Arc<ResolvedBody>> {
+        self.file_bodies(file).bodies[body.idx()].get()
+    }
+
+    /// Publishes a resolved body; returns the published one (a racing computation may have
+    /// published first).
+    pub fn publish(&self, file: FileId, resolved: ResolvedBody) -> &Arc<ResolvedBody> {
+        let cell = &self.file_bodies(file).bodies[resolved.body.idx()];
+        let _ = cell.set(Arc::new(resolved));
+        cell.get().expect("published")
+    }
+
+    /// All published bodies of a file, in `BodyId` order.
+    pub fn file_results(&self, file: FileId) -> impl Iterator<Item = &Arc<ResolvedBody>> {
+        self.file_bodies(file).bodies.iter().filter_map(|c| c.get())
+    }
+}

@@ -273,7 +273,9 @@ impl Walker<'_> {
             let ty = self.value_parameter_type(p);
             let decl = self.file.decl(p);
             let DeclKind::ValueParameter(vp) = &decl.kind else { unreachable!() };
-            out.push(self.make_value_param(decl.name, vp, ty));
+            let mut param = self.make_value_param(decl.name, vp, ty);
+            self.publish_value_parameter_symbol(p, &mut param);
+            out.push(param);
         }
         out
     }
@@ -297,6 +299,14 @@ impl Walker<'_> {
         }
     }
 
+    /// Links the parameter to its symbol and stores its type there (`FirValueParameter.returnTypeRef`).
+    fn publish_value_parameter_symbol(&self, p: DeclId, param: &mut ValueParam) {
+        if let Some(DeclSymbol::Callable(s)) = self.syms.get(p) {
+            param.symbol = Some(s);
+            let _ = s.data().return_type.set(param.ty);
+        }
+    }
+
     fn context_parameters(&mut self, params: &[DeclId]) -> SmallVec<[ValueParam; 0]> {
         let mut out = SmallVec::new();
         for &p in params {
@@ -304,7 +314,9 @@ impl Walker<'_> {
             let decl = self.file.decl(p);
             let DeclKind::ValueParameter(vp) = &decl.kind else { unreachable!() };
             debug_assert!(vp.kind != ValueParameterKind::Regular);
-            out.push(self.make_value_param(decl.name, vp, ty));
+            let mut param = self.make_value_param(decl.name, vp, ty);
+            self.publish_value_parameter_symbol(p, &mut param);
+            out.push(param);
         }
         out
     }
@@ -412,7 +424,14 @@ impl Walker<'_> {
             self.annotations(&pa);
             let decl = self.file.decl(vp);
             let DeclKind::ValueParameter(v) = &decl.kind else { unreachable!() };
-            params.push(self.make_value_param(decl.name, v, t));
+            let mut param = self.make_value_param(decl.name, v, t);
+            if t.is_some() {
+                self.publish_value_parameter_symbol(vp, &mut param);
+            } else if let Some(DeclSymbol::Callable(s)) = self.syms.get(vp) {
+                // The type of `<set-?>` of a property with implicit type is set by body resolution.
+                param.symbol = Some(s);
+            }
+            params.push(param);
         }
         self.annotations(&annotations);
         sym.data().signature.set(Signature { receiver: None, context_parameters: SmallVec::new(), value_parameters: params }).expect("accessor signature set twice");

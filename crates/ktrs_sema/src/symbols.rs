@@ -32,8 +32,8 @@ pub struct SessionId(pub u32);
 pub enum Origin {
     /// Declared in Kotlin source.
     Source { session: SessionId, file: FileId, decl: DeclId },
-    /// Local declaration created during body resolution.
-    Local { session: SessionId, file: FileId },
+    /// Local declaration created during body resolution: `decl` in the arena of `body`.
+    Local { session: SessionId, file: FileId, body: crate::hir::BodyId, decl: DeclId },
     /// Deserialized from Kotlin metadata in a class file (`FirDeclarationOrigin.Library`).
     /// `root` is the global classpath root id (jar or directory); library symbols are shared
     /// by all sessions whose classpath resolves the class to the same root.

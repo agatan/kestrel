@@ -1,0 +1,370 @@
+//! The body resolve transformer: its state, components and the dispatcher.
+//!
+//! Port of compiler/fir/resolve/src/org/jetbrains/kotlin/fir/resolve/transformers/body/resolve/
+//! {FirAbstractBodyResolveTransformer, FirAbstractBodyResolveTransformerDispatcher}.kt and
+//! compiler/fir/resolve/src/org/jetbrains/kotlin/fir/resolve/BodyResolveComponents.kt from the
+//! Kotlin project (Copyright 2010-2026 JetBrains s.r.o. and Kotlin Programming Language
+//! contributors, Apache License 2.0). Modified: translated to Rust.
+//!
+//! [`BodyResolver`] is the transformer, its components and its context at once (upstream they
+//! are three objects pointing at each other). It resolves one file; `transform_*` functions take
+//! the id of a node of the current arena and return the id of its replacement (FIR's
+//! `transformSingle`), the caller stores it in the parent.
+
+use std::sync::Arc;
+
+use ktrs_sema::hir::{Body, BodyId, Code, ConeDiagnosticId, Decl, DeclId, DeclRef, Expr, ExprId, ExprKind, HirFile, Source, Stmt, TypeRef, TypeRefId};
+use ktrs_sema::symbols::{CallableSymbol, ClassSymbol, SessionId};
+use ktrs_sema::types::{ErrorKind, TypeId};
+use ktrs_sema::typesystem::type_utils::{standard_types, StandardTypes};
+use ktrs_sema::typesystem::TypeContext;
+
+use super::mode::ResolutionMode;
+use crate::member_scopes::ScopeSession;
+use crate::session::Resolver;
+use crate::source_provider::{DeclSymbol, FileSymbols};
+
+use super::cone::ConeDiagnostic;
+use super::context::BodyResolveContext;
+use super::{BodyPhase, LocalSymbol, ResolvedBody};
+
+/// The arena being resolved and its side tables.
+struct ArenaState {
+    body: Option<BodyId>,
+    arena: Body,
+    local_symbols: Vec<Option<LocalSymbol>>,
+    cone_diagnostics: Vec<ConeDiagnostic>,
+    diagnostics: Vec<crate::diagnostics::Diagnostic>,
+    type_ref_errors: Vec<(TypeRefId, ConeDiagnosticId)>,
+    unit_coerced_blocks: rustc_hash::FxHashSet<ExprId>,
+    qualifiers_not_used_as_expression: rustc_hash::FxHashSet<ExprId>,
+}
+
+/// `FirBodyResolveTransformer` + `BodyResolveTransformerComponents` + `BodyResolveContext`.
+pub struct BodyResolver {
+    pub phase: &'static BodyPhase,
+    pub r: &'static Resolver,
+    pub session: SessionId,
+    pub ss: &'static ScopeSession,
+    pub ctx: TypeContext<'static>,
+    pub file: &'static HirFile,
+    pub file_idx: u32,
+    pub file_symbols: &'static FileSymbols,
+    /// The arena being resolved (empty while visiting declarations of the file arena).
+    pub arena: Body,
+    /// `None` while visiting the file arena.
+    pub body_id: Option<BodyId>,
+    /// Symbols of local declarations of the current arena, by `DeclId`.
+    pub local_symbols: Vec<Option<LocalSymbol>>,
+    /// `ConeDiagnosticId` storage of the current arena.
+    pub cone_diagnostics: Vec<ConeDiagnostic>,
+    /// Diagnostics created directly in the current arena (type refs).
+    pub diagnostics: Vec<crate::diagnostics::Diagnostic>,
+    /// Error type refs of the current arena (`FirErrorTypeRef` with a cone diagnostic).
+    pub body_type_ref_errors: Vec<(TypeRefId, ConeDiagnosticId)>,
+    /// `ConeNoTypeArgumentsOnRhsError` type refs (reported as NO_TYPE_ARGUMENTS_ON_RHS).
+    pub body_type_ref_no_type_arguments: Vec<(TypeRefId, ClassSymbol)>,
+    /// Blocks with `isUnitCoerced`.
+    pub unit_coerced_blocks: rustc_hash::FxHashSet<ExprId>,
+    /// Resolved qualifiers with `markNotUsedAsExpression`.
+    pub qualifiers_not_used_as_expression: rustc_hash::FxHashSet<ExprId>,
+    saved_arenas: Vec<ArenaState>,
+    pub context: BodyResolveContext,
+    /// `implicitTypeOnly`: IMPLICIT_TYPES_BODY_RESOLVE mode.
+    pub implicit_type_only: bool,
+    /// `FirExpressionsResolveTransformer.containingSafeCallExpression`.
+    pub containing_safe_call_expression: Option<ExprId>,
+}
+
+impl BodyResolver {
+    pub fn new(phase: &'static BodyPhase, session: SessionId, file_idx: u32, implicit_type_only: bool) -> BodyResolver {
+        let r = phase.r;
+        let s = r.session(session);
+        let file: &'static HirFile = s.file(file_idx);
+        let ss = phase.scope_session(session);
+        let env: &'static dyn ktrs_sema::typesystem::TypeEnv = ss.env;
+        BodyResolver {
+            phase,
+            r,
+            session,
+            ss,
+            ctx: TypeContext::new(env),
+            file,
+            file_idx,
+            file_symbols: &s.sources.file_symbols[file_idx as usize],
+            arena: Body::default(),
+            body_id: None,
+            local_symbols: Vec::new(),
+            cone_diagnostics: Vec::new(),
+            diagnostics: Vec::new(),
+            body_type_ref_errors: Vec::new(),
+            body_type_ref_no_type_arguments: Vec::new(),
+            unit_coerced_blocks: Default::default(),
+            qualifiers_not_used_as_expression: Default::default(),
+            saved_arenas: Vec::new(),
+            context: BodyResolveContext::new(),
+            implicit_type_only,
+            containing_safe_call_expression: None,
+        }
+    }
+
+    #[inline]
+    pub fn builtin_types(&self) -> &'static StandardTypes {
+        standard_types()
+    }
+
+    // ------------------------------------------------------------------ arenas
+
+    /// Resolves `code` on a private clone of its body arena with `f` and publishes the result.
+    /// Returns the published body; when another computation already published it, `f` is not
+    /// run (the IMPLICIT_TYPES phase resolved it, or a racing thread).
+    pub fn with_body(&mut self, code: Code, f: impl FnOnce(&mut Self, ExprId) -> ExprId) -> Arc<ResolvedBody> {
+        if let Some(done) = self.phase.resolved(self.file.id, code.body) {
+            return done.clone();
+        }
+        let raw = self.file.body(code.body).clone();
+        let n_decls = raw.decls.len();
+        let saved = ArenaState {
+            body: self.body_id.replace(code.body),
+            arena: std::mem::replace(&mut self.arena, raw),
+            local_symbols: std::mem::replace(&mut self.local_symbols, vec![None; n_decls]),
+            cone_diagnostics: std::mem::take(&mut self.cone_diagnostics),
+            diagnostics: std::mem::take(&mut self.diagnostics),
+            type_ref_errors: std::mem::take(&mut self.body_type_ref_errors),
+            unit_coerced_blocks: std::mem::take(&mut self.unit_coerced_blocks),
+            qualifiers_not_used_as_expression: std::mem::take(&mut self.qualifiers_not_used_as_expression),
+        };
+        self.saved_arenas.push(saved);
+        let root = f(self, code.root);
+        let saved = self.saved_arenas.pop().expect("arena stack");
+        let resolved = ResolvedBody {
+            body: code.body,
+            arena: std::mem::replace(&mut self.arena, saved.arena),
+            root,
+            decl_symbols: std::mem::replace(&mut self.local_symbols, saved.local_symbols),
+            cone_diagnostics: std::mem::replace(&mut self.cone_diagnostics, saved.cone_diagnostics),
+            diagnostics: std::mem::replace(&mut self.diagnostics, saved.diagnostics),
+            type_ref_errors: std::mem::replace(&mut self.body_type_ref_errors, saved.type_ref_errors),
+        };
+        self.unit_coerced_blocks = saved.unit_coerced_blocks;
+        self.qualifiers_not_used_as_expression = saved.qualifiers_not_used_as_expression;
+        self.body_id = saved.body;
+        self.phase.publish(self.file.id, resolved).clone()
+    }
+
+    #[inline]
+    pub fn e(&self, id: ExprId) -> &Expr {
+        &self.arena.exprs[id.idx()]
+    }
+    #[inline]
+    pub fn e_mut(&mut self, id: ExprId) -> &mut Expr {
+        &mut self.arena.exprs[id.idx()]
+    }
+    #[inline]
+    pub fn kind(&self, id: ExprId) -> &ExprKind {
+        &self.arena.exprs[id.idx()].kind
+    }
+
+    /// Allocates a node created by resolution.
+    pub fn alloc(&mut self, source: Source, kind: ExprKind, ty: Option<TypeId>) -> ExprId {
+        let id = ExprId(self.arena.exprs.len() as u32);
+        self.arena.exprs.push(Expr { source, kind, annotations: Vec::new(), ty });
+        id
+    }
+
+    /// Allocates a type ref created by resolution.
+    pub fn alloc_type_ref(&mut self, tr: TypeRef) -> TypeRefId {
+        let id = TypeRefId(self.arena.type_refs.len() as u32);
+        self.arena.type_refs.push(tr);
+        id
+    }
+
+    /// Allocates a declaration created by resolution (e.g. `it`).
+    pub fn alloc_decl(&mut self, d: Decl) -> DeclId {
+        let id = DeclId(self.arena.decls.len() as u32);
+        self.arena.decls.push(d);
+        self.local_symbols.push(None);
+        id
+    }
+
+    /// The declaration in the current arena (`Local`) or in the file arena (`File`).
+    pub fn decl(&self, r: DeclRef) -> &Decl {
+        match r {
+            DeclRef::Local(d) => &self.arena.decls[d.idx()],
+            DeclRef::File(d) => self.file.decl(d),
+        }
+    }
+
+    /// `resultType = t`.
+    #[inline]
+    pub fn set_ty(&mut self, id: ExprId, t: TypeId) {
+        self.arena.exprs[id.idx()].ty = Some(t);
+    }
+
+    /// `coneTypeOrNull`.
+    #[inline]
+    pub fn ty(&self, id: ExprId) -> Option<TypeId> {
+        self.arena.exprs[id.idx()].ty
+    }
+
+    /// `resolvedType`: an error type for expressions that were not resolved (upstream throws).
+    pub fn resolved_type(&self, id: ExprId) -> TypeId {
+        match self.ty(id) {
+            Some(t) => t,
+            None => TypeId::error(ErrorKind::Other(format!("unresolved expression {:?}", self.kind(id)).into())),
+        }
+    }
+
+    pub fn has_resolved_type(&self, id: ExprId) -> bool {
+        self.ty(id).is_some()
+    }
+
+    /// Stores a `ConeDiagnostic` of the current arena.
+    pub fn cone(&mut self, d: ConeDiagnostic) -> ConeDiagnosticId {
+        let id = ConeDiagnosticId(self.cone_diagnostics.len() as u32);
+        self.cone_diagnostics.push(d);
+        id
+    }
+
+    /// `ConeErrorType(diagnostic)`.
+    pub fn error_type(&self, d: &ConeDiagnostic) -> TypeId {
+        let kind = match d.simple_kind() {
+            Some(super::cone::DiagnosticKind::RecursionInImplicitTypes) => ErrorKind::RecursionInImplicitTypes,
+            _ => ErrorKind::Other(d.reason().into()),
+        };
+        TypeId::error(kind)
+    }
+
+    // ------------------------------------------------------------------ symbols
+
+    /// Symbol of a declaration of the file arena.
+    pub fn file_decl_symbol(&self, d: DeclId) -> Option<DeclSymbol> {
+        self.file_symbols.get(d)
+    }
+
+    pub fn file_callable(&self, d: DeclId) -> CallableSymbol {
+        match self.file_symbols.get(d) {
+            Some(DeclSymbol::Callable(c)) => c,
+            other => panic!("declaration {d:?} of {:?} has symbol {other:?}", self.file.id),
+        }
+    }
+
+    pub fn file_class(&self, d: DeclId) -> ClassSymbol {
+        match self.file_symbols.get(d) {
+            Some(DeclSymbol::Class(c)) => c,
+            other => panic!("declaration {d:?} of {:?} has symbol {other:?}", self.file.id),
+        }
+    }
+
+    /// Symbol of a local declaration of the current arena (`None` before it was visited).
+    pub fn local_symbol(&self, d: DeclId) -> Option<LocalSymbol> {
+        self.local_symbols.get(d.idx()).copied().flatten()
+    }
+
+    /// Symbol of the declaration referenced by a `DeclRef` (`None` for local declarations that
+    /// were not visited yet).
+    pub fn decl_ref_symbol(&self, r: DeclRef) -> Option<LocalSymbol> {
+        match r {
+            DeclRef::Local(d) => self.local_symbol(d),
+            DeclRef::File(d) => self.file_decl_symbol(d).map(|s| match s {
+                DeclSymbol::Callable(c) => LocalSymbol::Callable(c),
+                DeclSymbol::Class(c) => LocalSymbol::Class(c),
+                DeclSymbol::TypeParameter(p) => LocalSymbol::TypeParameter(p),
+            }),
+        }
+    }
+
+    pub fn supports(&self, feature: ktrs_sema::typesystem::LanguageFeature) -> bool {
+        self.r.language(self.session).supports(feature)
+    }
+
+    // ------------------------------------------------------------------ dispatcher
+
+    /// `transformStatement`: expressions are transformed, declarations are visited in place.
+    pub fn transform_stmt(&mut self, s: Stmt, mode: ResolutionMode) -> Stmt {
+        match s {
+            Stmt::Expr(e) => Stmt::Expr(self.transform_expr(e, mode)),
+            Stmt::Decl(d) => {
+                self.transform_local_declaration(d, mode);
+                Stmt::Decl(d)
+            }
+        }
+    }
+
+    /// The dispatcher (`FirAbstractBodyResolveTransformerDispatcher.transform*` for
+    /// expressions).
+    pub fn transform_expr(&mut self, id: ExprId, mode: ResolutionMode) -> ExprId {
+        match self.kind(id) {
+            ExprKind::Literal { .. } => self.transform_literal_expression(id, mode),
+            ExprKind::StringConcatenation { .. } => self.transform_string_concatenation_call(id, mode),
+            ExprKind::QualifiedAccess { .. } => self.transform_qualified_access_expression(id, mode),
+            ExprKind::Call { .. } => self.transform_function_call(id, mode),
+            ExprKind::ComponentCall { .. } => self.transform_component_call(id, mode),
+            ExprKind::Block { .. } => self.transform_block(id, mode),
+            ExprKind::When { .. } => self.transform_when_expression(id, mode),
+            ExprKind::WhenSubject { .. } => self.transform_when_subject_expression(id, mode),
+            ExprKind::ElseIfTrue => {
+                let t = self.builtin_types().boolean;
+                self.set_ty(id, t);
+                id
+            }
+            ExprKind::Try { .. } => self.transform_try_expression(id, mode),
+            ExprKind::While { .. } => self.transform_while_loop(id, mode),
+            ExprKind::DoWhile { .. } => self.transform_do_while_loop(id, mode),
+            ExprKind::Break { .. } | ExprKind::Continue { .. } => self.transform_loop_jump(id, mode),
+            ExprKind::Return { .. } => self.transform_return_expression(id, mode),
+            ExprKind::Throw { .. } => self.transform_throw_expression(id, mode),
+            ExprKind::Assignment { .. } => self.transform_variable_assignment(id, mode),
+            ExprKind::AugmentedAssignment { .. } => self.transform_augmented_assignment(id, mode),
+            ExprKind::IndexedAccessAugmentedAssignment { .. } => self.transform_indexed_access_augmented_assignment(id, mode),
+            ExprKind::IncrementDecrement { .. } => self.transform_increment_decrement_expression(id, mode),
+            ExprKind::TypeOperator { .. } => self.transform_type_operator_call(id, mode),
+            ExprKind::Equality { .. } => self.transform_equality_operator_call(id, mode),
+            ExprKind::Comparison { .. } => self.transform_comparison_expression(id, mode),
+            ExprKind::BooleanOperator { .. } => self.transform_boolean_operator_expression(id, mode),
+            ExprKind::Elvis { .. } => self.transform_elvis_expression(id, mode),
+            ExprKind::SafeCall { .. } => self.transform_safe_call_expression(id, mode),
+            ExprKind::CheckedSafeCallSubject { .. } => id,
+            ExprKind::CheckNotNull { .. } => self.transform_check_not_null_call(id, mode),
+            ExprKind::AnonymousFunction(_) => self.transform_anonymous_function_expression(id, mode),
+            ExprKind::AnonymousObject(_) => self.transform_anonymous_object_expression(id, mode),
+            ExprKind::CallableReference { .. } => self.transform_callable_reference_access(id, mode),
+            ExprKind::GetClass { .. } => self.transform_get_class_call(id, mode),
+            ExprKind::CollectionLiteral { .. } => self.transform_collection_literal(id, mode),
+            ExprKind::DelegatedConstructorCall { .. } => self.transform_delegated_constructor_call(id, mode),
+            ExprKind::MultiDelegatedConstructorCall { .. } => self.transform_multi_delegated_constructor_call(id, mode),
+            ExprKind::AnnotationCall { .. } => self.transform_annotation_call(id, mode),
+            ExprKind::WrappedDelegate { .. } => self.transform_wrapped_delegate_expression(id, mode),
+            ExprKind::DesugaredAssignmentValueReference { .. } => self.transform_desugared_assignment_value_reference(id, mode),
+            ExprKind::Unit => {
+                let t = self.builtin_types().unit;
+                self.set_ty(id, t);
+                id
+            }
+            ExprKind::Stub => {
+                let t = TypeId::error(ErrorKind::Other("stub".into()));
+                self.set_ty(id, t);
+                id
+            }
+            ExprKind::QualifiedErrorAccess { .. } => self.transform_qualified_error_access_expression(id, mode),
+            ExprKind::Error { .. } => self.transform_error_expression(id, mode),
+            ExprKind::ResolvedQualifier(_)
+            | ExprKind::SmartCast { .. }
+            | ExprKind::VarargArguments { .. }
+            | ExprKind::FunctionTypeConversion { .. }
+            | ExprKind::ResolvedReifiedParameterReference { .. }
+            | ExprKind::InaccessibleReceiver { .. }
+            | ExprKind::IntegerLiteralOperatorCall { .. } => id,
+        }
+    }
+
+    /// Resolves the annotations of a node (`transformAnnotations`).
+    pub fn transform_annotations_of(&mut self, id: ExprId) {
+        let annotations = std::mem::take(&mut self.e_mut(id).annotations);
+        let mut out = Vec::with_capacity(annotations.len());
+        for a in annotations {
+            out.push(self.transform_expr(a, ResolutionMode::ContextIndependent));
+        }
+        self.e_mut(id).annotations = out;
+    }
+}

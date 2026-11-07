@@ -280,7 +280,12 @@ pub struct ClassIdData {
     pub package: FqName,
     pub relative: FqName,
     pub is_local: bool,
+    /// Distinguishes local classes with the same name (`ConeClassLookupTagWithFixedSymbol`
+    /// upstream: the lookup tag of a local class holds its symbol); 0 for other classes.
+    pub local_disambiguator: u32,
 }
+
+static LOCAL_CLASS_COUNTER: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
 
 static CLASS_IDS: LazyLock<Interner<ClassIdData>> = LazyLock::new(Interner::new);
 
@@ -291,7 +296,12 @@ pub struct ClassId(u32);
 impl ClassId {
     pub fn new(package: FqName, relative: FqName, is_local: bool) -> ClassId {
         debug_assert!(!relative.is_root());
-        ClassId(CLASS_IDS.intern(ClassIdData { package, relative, is_local }))
+        ClassId(CLASS_IDS.intern(ClassIdData { package, relative, is_local, local_disambiguator: 0 }))
+    }
+    /// A fresh id for a local class declaration (equal ids denote the same declaration).
+    pub fn new_local_unique(package: FqName, relative: FqName) -> ClassId {
+        let local_disambiguator = LOCAL_CLASS_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        ClassId(CLASS_IDS.intern(ClassIdData { package, relative, is_local: true, local_disambiguator }))
     }
     pub fn top_level(package: FqName, name: Name) -> ClassId {
         ClassId::new(package, FqName::ROOT.child(name), false)
@@ -337,12 +347,12 @@ impl ClassId {
         if p.is_root() {
             None
         } else {
-            Some(ClassId::new(d.package, p, d.is_local))
+            Some(ClassId(CLASS_IDS.intern(ClassIdData { relative: p, ..*d })))
         }
     }
     pub fn nested(self, name: Name) -> ClassId {
         let d = self.data();
-        ClassId::new(d.package, d.relative.child(name), d.is_local)
+        ClassId(CLASS_IDS.intern(ClassIdData { relative: d.relative.child(name), ..*d }))
     }
     pub fn outermost(self) -> ClassId {
         let mut c = self;

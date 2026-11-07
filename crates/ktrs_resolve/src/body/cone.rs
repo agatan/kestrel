@@ -1,0 +1,139 @@
+//! `ConeDiagnostic`s created by body resolution.
+//!
+//! Port of the body-resolution part of compiler/fir/semantics.api/src/org/jetbrains/kotlin/fir/
+//! resolve/diagnostics/ConeDiagnostics.kt and compiler/fir/tree/src/org/jetbrains/kotlin/fir/
+//! diagnostics/ConeSimpleDiagnostic.kt from the Kotlin project (Copyright 2010-2026 JetBrains
+//! s.r.o. and Kotlin Programming Language contributors, Apache License 2.0). Modified: translated
+//! to Rust. Diagnostics of call resolution (candidates, applicability) are created by the calls
+//! module and wrapped here.
+
+use ktrs_sema::name::{ClassId, Name};
+use ktrs_sema::symbols::{CallableSymbol, ClassSymbol};
+use ktrs_sema::types::{TypeId, TypeParamId};
+
+/// `DiagnosticKind` of `ConeSimpleDiagnostic`.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum DiagnosticKind {
+    ExpressionExpected,
+    NotLoopLabel,
+    JumpOutsideLoop,
+    VariableExpected,
+    ReturnNotAllowed,
+    UnresolvedLabel,
+    AmbiguousLabel,
+    LabelNameClash,
+    NotAFunctionLabel,
+    NoThis,
+    IllegalConstExpression,
+    IllegalSelector,
+    NoReceiverAllowed,
+    IllegalUnderscore,
+    DeserializationError,
+    InferenceError,
+    RecursionInImplicitTypes,
+    Java,
+    SuperNotAllowed,
+    ValueParameterWithNoTypeAnnotation,
+    IllegalProjectionUsage,
+    MissingStdlibClass,
+    NotASupertype,
+    SuperNotAvailable,
+    LoopInSupertype,
+    UnresolvedSupertype,
+    UnresolvedExpandedType,
+    IsEnumEntry,
+    EnumEntryAsType,
+    Other,
+}
+
+/// `ConeDiagnostic`.
+#[derive(Clone, Debug)]
+pub enum ConeDiagnostic {
+    /// `ConeSimpleDiagnostic(reason, kind)`.
+    Simple { reason: Box<str>, kind: DiagnosticKind },
+    /// `ConeUnresolvedReferenceError`.
+    UnresolvedReference(Name),
+    /// `ConeUnresolvedSymbolError`.
+    UnresolvedSymbol(ClassId),
+    /// `ConeUnresolvedNameError` (`operatorToken` for operator calls).
+    UnresolvedName { name: Name, operator_token: Option<Box<str>> },
+    /// `ConeVariableExpectedError`.
+    VariableExpected,
+    /// `ConeInstanceAccessBeforeSuperCall`.
+    InstanceAccessBeforeSuperCall { target: Box<str> },
+    /// `ConeInaccessibleOuterClass`.
+    InaccessibleOuterClass(ClassSymbol),
+    /// `ConeTypeParameterInQualifiedAccess`.
+    TypeParameterInQualifiedAccess(TypeParamId),
+    /// `ConeNoCompanionObject`.
+    NoCompanionObject(ClassSymbol),
+    /// `ConeLocalVariableNoTypeOrInitializer`.
+    LocalVariableNoTypeOrInitializer(CallableSymbol),
+    /// `ConeUnknownLambdaParameterTypeDiagnostic`.
+    UnknownLambdaParameterType { is_return_type: bool },
+    /// `ConeNotFunctionAsOperator`.
+    NotFunctionAsOperator(CallableSymbol),
+    /// `ConeTypeMismatch`.
+    TypeMismatch { lower: TypeId, upper: TypeId },
+    /// `ConeFunctionExpectedError`.
+    FunctionExpected { expression: Box<str>, ty: TypeId },
+    /// `ConeUnsupported`.
+    Unsupported { reason: Box<str> },
+    /// `ConeContractDescriptionError` (contract resolution is reported by checkers).
+    ContractDescription { reason: Box<str> },
+    /// A diagnostic of call resolution (candidates, inapplicability, ambiguity, ...), converted
+    /// by the calls module.
+    Call(crate::body::cone::CallDiagnostic),
+}
+
+/// Opaque handle to a call-resolution diagnostic stored by the calls module.
+#[derive(Clone, Debug)]
+pub struct CallDiagnostic {
+    /// The FIR factory and its rendered arguments, computed when the diagnostic was created
+    /// (`coneDiagnosticToFirDiagnostic` for candidate diagnostics needs the candidate, which
+    /// does not outlive call resolution).
+    pub factory: &'static str,
+    pub args: Vec<String>,
+    pub positioning: crate::diagnostics::Positioning,
+    /// The source the diagnostic is reported on, when it differs from the error node's.
+    pub source: Option<ktrs_sema::hir::Source>,
+    pub severity: crate::diagnostics::Severity,
+}
+
+impl ConeDiagnostic {
+    pub fn simple(reason: impl Into<Box<str>>, kind: DiagnosticKind) -> ConeDiagnostic {
+        ConeDiagnostic::Simple { reason: reason.into(), kind }
+    }
+
+    /// `ConeDiagnostic.reason` (for error type rendering and debugging).
+    pub fn reason(&self) -> String {
+        match self {
+            ConeDiagnostic::Simple { reason, .. } => reason.to_string(),
+            ConeDiagnostic::UnresolvedReference(n) => format!("Unresolved reference: {n}"),
+            ConeDiagnostic::UnresolvedSymbol(c) => format!("Symbol not found for {c}"),
+            ConeDiagnostic::UnresolvedName { name, .. } => format!("Unresolved name: {name}"),
+            ConeDiagnostic::VariableExpected => "Variable expected".into(),
+            ConeDiagnostic::InstanceAccessBeforeSuperCall { target } => format!("Cannot access ''{target}'' before the instance has been initialized"),
+            ConeDiagnostic::InaccessibleOuterClass(c) => format!("Cannot access outer class ''{}'' of non-inner class", c.class_id()),
+            ConeDiagnostic::TypeParameterInQualifiedAccess(p) => format!("Type parameter ${} in qualified access", p.name()),
+            ConeDiagnostic::NoCompanionObject(c) => format!("Classifier ''{}'' does not have a companion object", c.class_id()),
+            ConeDiagnostic::LocalVariableNoTypeOrInitializer(s) => format!("Cannot infer variable type without initializer / getter / delegate: {}", s.name()),
+            ConeDiagnostic::UnknownLambdaParameterType { is_return_type } => {
+                if *is_return_type { "Cannot infer lambda return type".into() } else { "Cannot infer lambda parameter type".into() }
+            }
+            ConeDiagnostic::NotFunctionAsOperator(s) => format!("Function is expected as operator: {}", s.name()),
+            ConeDiagnostic::TypeMismatch { lower, upper } => format!("Type mismatch: {lower:?} </: {upper:?}"),
+            ConeDiagnostic::FunctionExpected { expression, ty } => format!("Expression ''{expression}'' of type {ty:?} cannot be invoked as a function"),
+            ConeDiagnostic::Unsupported { reason } | ConeDiagnostic::ContractDescription { reason } => reason.to_string(),
+            ConeDiagnostic::Call(c) => format!("{} {:?}", c.factory, c.args),
+        }
+    }
+
+    /// `ConeSimpleDiagnostic.kind` if this is one.
+    pub fn simple_kind(&self) -> Option<DiagnosticKind> {
+        match self {
+            ConeDiagnostic::Simple { kind, .. } => Some(*kind),
+            _ => None,
+        }
+    }
+}

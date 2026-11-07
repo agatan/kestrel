@@ -1,0 +1,132 @@
+//! Diagnostics of resolved bodies: the error-node part of compiler/fir/checkers/checkers.common/
+//! src/org/jetbrains/kotlin/fir/analysis/collectors/components/
+//! ErrorNodeDiagnosticCollectorComponent.kt and the body-resolution `ConeDiagnostic`s of
+//! compiler/fir/checkers/checkers.common/src/org/jetbrains/kotlin/fir/analysis/diagnostics/
+//! coneDiagnosticToFirDiagnostic.kt from the Kotlin project (Copyright 2010-2026 JetBrains s.r.o.
+//! and Kotlin Programming Language contributors, Apache License 2.0). Modified: translated to
+//! Rust.
+//!
+//! Error references, error resolved qualifiers, `this` references with a diagnostic and error
+//! type refs of resolved bodies are reported. Diagnostics of call resolution arrive as
+//! [`ConeDiagnostic::Call`] with their factory computed by the calls module.
+
+use ktrs_sema::hir::{ConeDiagnosticId, ExprKind, FileId, Reference, Source};
+
+use crate::diagnostics::{Diagnostic, Positioning, Severity};
+
+use super::cone::{ConeDiagnostic, DiagnosticKind};
+use super::model::walk;
+use super::ResolvedBody;
+
+/// `ConeSimpleDiagnostic.getFactory`.
+fn simple_factory(kind: DiagnosticKind) -> Option<&'static str> {
+    Some(match kind {
+        DiagnosticKind::ReturnNotAllowed => "RETURN_NOT_ALLOWED",
+        DiagnosticKind::NotAFunctionLabel => "NOT_A_FUNCTION_LABEL",
+        DiagnosticKind::UnresolvedLabel => "UNRESOLVED_LABEL",
+        DiagnosticKind::AmbiguousLabel => "AMBIGUOUS_LABEL",
+        DiagnosticKind::LabelNameClash => "LABEL_NAME_CLASH",
+        DiagnosticKind::NoThis => "NO_THIS",
+        DiagnosticKind::IllegalConstExpression => "ILLEGAL_CONST_EXPRESSION",
+        DiagnosticKind::IllegalUnderscore => "ILLEGAL_UNDERSCORE",
+        DiagnosticKind::DeserializationError => "DESERIALIZATION_ERROR",
+        DiagnosticKind::InferenceError => "INFERENCE_ERROR",
+        DiagnosticKind::RecursionInImplicitTypes => "RECURSION_IN_IMPLICIT_TYPES",
+        DiagnosticKind::Java => "ERROR_FROM_JAVA_RESOLUTION",
+        DiagnosticKind::SuperNotAllowed => "SUPER_IS_NOT_AN_EXPRESSION",
+        DiagnosticKind::ExpressionExpected => "EXPRESSION_EXPECTED",
+        DiagnosticKind::JumpOutsideLoop => "BREAK_OR_CONTINUE_OUTSIDE_A_LOOP",
+        DiagnosticKind::NotLoopLabel => "NOT_A_LOOP_LABEL",
+        DiagnosticKind::VariableExpected => "VARIABLE_EXPECTED",
+        DiagnosticKind::ValueParameterWithNoTypeAnnotation => "VALUE_PARAMETER_WITHOUT_EXPLICIT_TYPE",
+        DiagnosticKind::IllegalProjectionUsage => "ILLEGAL_PROJECTION_USAGE",
+        DiagnosticKind::MissingStdlibClass => "MISSING_STDLIB_CLASS",
+        DiagnosticKind::LoopInSupertype => "CYCLIC_INHERITANCE_HIERARCHY",
+        DiagnosticKind::IllegalSelector => "ILLEGAL_SELECTOR",
+        DiagnosticKind::NoReceiverAllowed => "NO_RECEIVER_ALLOWED",
+        DiagnosticKind::IsEnumEntry => "IS_ENUM_ENTRY",
+        DiagnosticKind::EnumEntryAsType => "ENUM_ENTRY_AS_TYPE",
+        DiagnosticKind::NotASupertype => "NOT_A_SUPERTYPE",
+        DiagnosticKind::SuperNotAvailable => "SUPER_NOT_AVAILABLE",
+        DiagnosticKind::UnresolvedSupertype | DiagnosticKind::UnresolvedExpandedType | DiagnosticKind::Other => "OTHER_ERROR",
+    })
+}
+
+/// `ConeDiagnostic.toFirDiagnostics(session, source)` for the diagnostics body resolution
+/// creates; `None` for diagnostics that are not reported (or reported by checkers).
+pub fn cone_to_diagnostic(file: FileId, source: Source, d: &ConeDiagnostic) -> Option<Diagnostic> {
+    let mk = |factory: &'static str, args: Vec<String>, severity: Severity| Some(Diagnostic { file, source, positioning: Positioning::Default, factory, args, severity });
+    match d {
+        ConeDiagnostic::Simple { kind, .. } => {
+            let f = simple_factory(*kind)?;
+            let severity = if *kind == DiagnosticKind::LabelNameClash { Severity::Warning } else { Severity::Error };
+            mk(f, Vec::new(), severity)
+        }
+        ConeDiagnostic::InstanceAccessBeforeSuperCall { target } => mk("INSTANCE_ACCESS_BEFORE_SUPER_CALL", vec![target.to_string()], Severity::Error),
+        ConeDiagnostic::InaccessibleOuterClass(c) => mk("INACCESSIBLE_OUTER_CLASS_RECEIVER", vec![c.class_id().to_string()], Severity::Error),
+        ConeDiagnostic::LocalVariableNoTypeOrInitializer(s) => match s.kind() {
+            ktrs_sema::symbols::CallableKind::LocalVariable => mk("VARIABLE_WITH_NO_TYPE_NO_INITIALIZER", Vec::new(), Severity::Error),
+            _ => None,
+        },
+        ConeDiagnostic::Call(c) => Some(Diagnostic {
+            file,
+            source: c.source.unwrap_or(source),
+            positioning: c.positioning,
+            factory: c.factory,
+            args: c.args.clone(),
+            severity: c.severity,
+        }),
+        // `ConeUnsupported` created by ktrs for constructs whose resolution is not ported.
+        ConeDiagnostic::Unsupported { .. } => None,
+        _ => None,
+    }
+}
+
+/// The diagnostics of one resolved body (error nodes reachable from its root).
+pub fn body_diagnostics(file: FileId, b: &ResolvedBody, out: &mut Vec<Diagnostic>) {
+    out.extend(b.diagnostics.iter().cloned());
+    let report = |out: &mut Vec<Diagnostic>, source: Source, id: ConeDiagnosticId| {
+        if let Some(d) = cone_to_diagnostic(file, source, b.cone(id)) {
+            out.push(d);
+        }
+    };
+    for (tr, d) in &b.type_ref_errors {
+        report(out, b.arena.type_ref(*tr).source, *d);
+    }
+    walk(&b.arena, b.root, &mut |e| {
+        let expr = b.arena.expr(e);
+        let callee = match &expr.kind {
+            ExprKind::QualifiedAccess { callee, .. }
+            | ExprKind::Call { callee, .. }
+            | ExprKind::CallableReference { callee, .. }
+            | ExprKind::ComponentCall { callee, .. }
+            | ExprKind::DelegatedConstructorCall { callee, .. } => Some(callee),
+            ExprKind::ResolvedQualifier(q) => {
+                if let Some(d) = q.error {
+                    report(out, expr.source, d);
+                }
+                for d in &q.non_fatal_diagnostics {
+                    report(out, expr.source, *d);
+                }
+                None
+            }
+            _ => None,
+        };
+        match callee {
+            Some(Reference::ConeError { diagnostic, source, .. }) | Some(Reference::ResolvedError { diagnostic, source, .. }) => {
+                let s = if source.node.is_none() { expr.source } else { *source };
+                report(out, s, *diagnostic);
+            }
+            Some(Reference::BoundThis { diagnostic: Some(d), source, .. }) => {
+                let s = if source.node.is_none() { expr.source } else { *source };
+                report(out, s, *d);
+            }
+            _ => {}
+        }
+        if let ExprKind::QualifiedAccess { resolved: Some(a), .. } | ExprKind::Call { resolved: Some(a), .. } = &expr.kind {
+            for d in &a.non_fatal_diagnostics {
+                report(out, expr.source, *d);
+            }
+        }
+    });
+}

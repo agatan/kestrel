@@ -1,0 +1,390 @@
+//! Implicit types: `ReturnTypeCalculatorWithJump` and `ImplicitBodyResolveComputationSession`.
+//!
+//! Port of compiler/fir/resolve/src/org/jetbrains/kotlin/fir/resolve/transformers/body/resolve/
+//! FirImplicitBodyResolve.kt, DeclarationApproximationUtils.kt, bareTypes.kt (subset) and
+//! `extractLambdaInfoFromFunctionType` of compiler/fir/resolve/src/org/jetbrains/kotlin/fir/
+//! resolve/inference/FirCallCompleterUtils.kt from the Kotlin project (Copyright 2010-2026
+//! JetBrains s.r.o. and Kotlin Programming Language contributors, Apache License 2.0). Modified:
+//! translated to Rust.
+//!
+//! # Concurrency
+//!
+//! The computation status `Computing` is per thread ([`ComputingGuard`]); `Computed` is the
+//! published `CallableData::return_type`. See the module documentation of `body` for why racing
+//! computations of the same declaration on different threads are safe and deadlock-free.
+
+use std::cell::RefCell;
+
+use rustc_hash::FxHashSet;
+
+use ktrs_sema::hir::{AnonymousFunctionDecl, DeclId, DeclKind, Modality, Visibility};
+use ktrs_sema::standard::{standard_class_ids, FunctionTypeKind};
+use ktrs_sema::symbols::{CallableKind, CallableSymbol, ClassSymbol, Origin};
+use ktrs_sema::types::{attr_flags, ErrorKind, Projection, TypeId, TypeKind};
+use ktrs_sema::typesystem::approximator::{ConeTypeApproximator, TypeApproximatorConfiguration as Conf};
+use ktrs_sema::typesystem::LanguageFeature;
+
+use crate::member_scopes::copy_type::{can_have_deferred_return_type_calculation, CallableCopyTypeCalculator};
+
+use super::cone::{ConeDiagnostic, DiagnosticKind};
+use super::context::Container;
+use super::transformer::BodyResolver;
+use super::BodyPhase;
+
+thread_local! {
+    /// Declarations whose implicit type is being computed on this thread
+    /// (`ImplicitBodyResolveComputationStatus.Computing`).
+    static COMPUTING: RefCell<FxHashSet<CallableSymbol>> = RefCell::new(FxHashSet::default());
+}
+
+/// Membership of a declaration in the per-thread `Computing` set.
+pub struct ComputingGuard(CallableSymbol, bool);
+
+impl ComputingGuard {
+    pub fn enter(symbol: CallableSymbol) -> ComputingGuard {
+        let inserted = COMPUTING.with(|c| c.borrow_mut().insert(symbol));
+        ComputingGuard(symbol, inserted)
+    }
+}
+
+impl Drop for ComputingGuard {
+    fn drop(&mut self) {
+        if self.1 {
+            COMPUTING.with(|c| c.borrow_mut().remove(&self.0));
+        }
+    }
+}
+
+fn is_computing(symbol: CallableSymbol) -> bool {
+    COMPUTING.with(|c| c.borrow().contains(&symbol))
+}
+
+/// `recursionInImplicitTypeRef`.
+pub fn recursion_error_type() -> TypeId {
+    TypeId::error(ErrorKind::RecursionInImplicitTypes)
+}
+
+/// `ReturnTypeCalculatorWithJump.tryCalculateReturnType(declaration)` for any symbol, from any
+/// thread: the published type, a deferred copy type, or the result of resolving the
+/// declaration along its designation.
+pub fn return_type(phase: &'static BodyPhase, symbol: CallableSymbol) -> TypeId {
+    if let Some(t) = symbol.data().return_type.get() {
+        return *t;
+    }
+    if symbol.kind() == CallableKind::SyntheticProperty {
+        if let Some(g) = symbol.data().accessors.get().and_then(|a| a.getter) {
+            return return_type(phase, g);
+        }
+    }
+    let origin = symbol.data().origin;
+    if can_have_deferred_return_type_calculation(symbol) {
+        let session = origin.session().unwrap_or(ktrs_sema::symbols::SessionId(0));
+        let env = phase.scope_session(session).env;
+        if let Some(t) = CallableCopyTypeCalculator::CalculateDeferredForceLazyResolution.compute_return_type(env, symbol) {
+            return t;
+        }
+    }
+    match origin {
+        Origin::Source { session, file, decl } => {
+            if is_computing(symbol) {
+                return recursion_error_type();
+            }
+            resolve_designated(phase, session, file, decl);
+            match symbol.data().return_type.get() {
+                Some(t) => *t,
+                None => TypeId::error(ErrorKind::Other(format!("Cannot calculate return type of {}", symbol.name()).into())),
+            }
+        }
+        Origin::Local { .. } => {
+            if is_computing(symbol) {
+                return recursion_error_type();
+            }
+            TypeId::error(ErrorKind::Other(format!("Local declaration {} is not resolved yet", symbol.name()).into()))
+        }
+        _ => TypeId::error(ErrorKind::Other(format!("No return type for {}", symbol.name()).into())),
+    }
+}
+
+/// `resolveDeclaration`: resolves a non-local declaration (or the property owning an accessor,
+/// backing field or parameter) with a fresh transformer along the designation file → outer
+/// classes → declaration (`FirDesignatedBodyResolveTransformerForReturnTypeCalculator`).
+pub fn resolve_designated(phase: &'static BodyPhase, session: ktrs_sema::symbols::SessionId, file: ktrs_sema::hir::FileId, decl: DeclId) {
+    let r = phase.r;
+    let (s, file_idx) = r.file_loc(file);
+    debug_assert_eq!(s, session);
+    let rs = r.session(session);
+    let hir = rs.file(file_idx);
+    // Accessors, backing fields and parameters are resolved with their owner.
+    let target = owner_member(hir, rs, file_idx, decl);
+    let mut path = Vec::new();
+    let mut cur = rs.parents[file_idx as usize][target.idx()];
+    while let Some(p) = cur {
+        path.push(p);
+        cur = rs.parents[file_idx as usize][p.idx()];
+    }
+    path.reverse();
+    let mut t = BodyResolver::new(phase, session, file_idx, true);
+    t.enter_file();
+    t.resolve_along_designation(&path, target);
+}
+
+/// The member declaration that owns `decl` (a property for its accessors, backing field and
+/// accessor parameters; a function for its parameters).
+fn owner_member(hir: &ktrs_sema::hir::HirFile, rs: &crate::session::ResolveSession, file_idx: u32, decl: DeclId) -> DeclId {
+    let parents = &rs.parents[file_idx as usize];
+    if parents[decl.idx()].is_some() || hir.declarations.contains(&decl) {
+        return decl;
+    }
+    // Not a member: search the members that contain it.
+    let find_in = |members: &[DeclId]| -> Option<DeclId> {
+        members.iter().copied().find(|&m| match &hir.decl(m).kind {
+            DeclKind::Property(p) => p.getter == Some(decl) || p.setter == Some(decl) || p.backing_field == Some(decl) || p.context_parameters.contains(&decl),
+            DeclKind::Function(f) => f.value_parameters.contains(&decl) || f.context_parameters.contains(&decl),
+            DeclKind::Constructor(c) => c.value_parameters.contains(&decl),
+            _ => false,
+        })
+    };
+    if let Some(m) = find_in(&hir.declarations) {
+        return m;
+    }
+    for d in &hir.decls {
+        if let DeclKind::Class(c) = &d.kind {
+            if let Some(m) = find_in(&c.declarations) {
+                return m;
+            }
+        }
+    }
+    decl
+}
+
+impl BodyResolver {
+    /// `returnTypeCalculator.tryCalculateReturnType(symbol)`.
+    pub fn return_type_of(&mut self, symbol: CallableSymbol) -> TypeId {
+        if let Some(t) = symbol.data().return_type.get() {
+            return *t;
+        }
+        return_type(self.phase, symbol)
+    }
+
+    /// Resolves the classes of `path` (outermost first) and then `target` in the innermost one.
+    pub fn resolve_along_designation(&mut self, path: &[DeclId], target: DeclId) {
+        match path.split_first() {
+            None => self.transform_declaration(ktrs_sema::hir::DeclRef::File(target)),
+            Some((&class, rest)) => {
+                let sym = self.file_class(class);
+                let label = self.file.decl(class).name;
+                let primary = None;
+                let key = crate::dfa::host::DeclKey { body: None, decl: class };
+                self.with_containing_class(sym, |this| {
+                    this.with_switched_tower_data_mode_for_static_nested_class(sym, |this| {
+                        this.with_scopes_for_class(sym, Some(label), primary, |this| {
+                            this.with_container(Container::Class { symbol: sym, decl: key, is_anonymous_object: false }, |this| {
+                                this.resolve_along_designation(rest, target)
+                            })
+                        })
+                    })
+                });
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ approximation
+
+fn approximator(t: &BodyResolver) -> ConeTypeApproximator<'static> {
+    ConeTypeApproximator::new(t.ctx)
+}
+
+/// `approximateToSuperType(t, IntermediateApproximationToSupertypeAfterCompletionInK2)`.
+pub fn approximate_to_super_type_intermediate(t: &BodyResolver, ty: TypeId) -> Option<TypeId> {
+    approximator(t).approximate_to_super_type(ty, Conf::IntermediateApproximationToSupertypeAfterCompletionInK2)
+}
+
+/// `approximateToSubType(t, FinalApproximationAfterResolutionAndInference)`.
+pub fn approximate_to_sub_type_final(t: &BodyResolver, ty: TypeId) -> Option<TypeId> {
+    approximator(t).approximate_to_sub_type(ty, Conf::FinalApproximationAfterResolutionAndInference)
+}
+
+/// `approximateToSuperType(t, FinalApproximationAfterResolutionAndInference)` (exhaustiveness).
+pub fn approximate_to_super_type_final_for_exhaustiveness(t: &BodyResolver, ty: TypeId) -> TypeId {
+    approximator(t).approximate_to_super_type(ty, Conf::FinalApproximationAfterResolutionAndInference).unwrap_or(ty)
+}
+
+/// `shouldApproximateLocalTypesOfNonLocalDeclaration`.
+fn should_approximate_local_types_of_non_local_declaration(visibility: Option<Visibility>, is_inline_function: bool) -> bool {
+    match visibility {
+        Some(Visibility::Public | Visibility::Protected | Visibility::Internal) => true,
+        Some(Visibility::Private) => is_inline_function,
+        _ => false,
+    }
+}
+
+/// `ConeKotlinType.approximateDeclarationType` with the visibility of the innermost callable
+/// container (`visibilityForApproximation`).
+pub fn approximate_declaration_type(t: &BodyResolver, ty: TypeId, is_local: bool) -> TypeId {
+    let (visibility, is_inline) = t.visibility_for_approximation();
+    let conf = if is_local {
+        Conf::LocalDeclaration
+    } else if should_approximate_local_types_of_non_local_declaration(visibility, is_inline) {
+        if t.supports(LanguageFeature::ApproximateLocalTypesInPublicDeclarations) {
+            Conf::APPROXIMATE_LOCAL_AND_ANONYMOUS_TYPES
+        } else {
+            Conf::APPROXIMATE_ANONYMOUS_TYPES
+        }
+    } else {
+        Conf::SAVE_ANONYMOUS_TYPES
+    };
+    let approximated = approximator(t).approximate_to_super_type(ty, conf).unwrap_or(ty);
+    // `withoutEnhancedNullability`
+    let attrs = approximated.attrs();
+    if attrs.flags & attr_flags::ENHANCED_NULLABILITY != 0 {
+        let mut a = attrs.clone();
+        a.flags &= !attr_flags::ENHANCED_NULLABILITY;
+        return approximated.with_attrs(a);
+    }
+    approximated
+}
+
+impl BodyResolver {
+    /// `visibilityForApproximation` of the declaration being resolved: its effective visibility
+    /// (`Private` inside private/local classes) and whether it is an inline function.
+    fn visibility_for_approximation(&self) -> (Option<Visibility>, bool) {
+        let containers = &self.context.containers;
+        let Some(Container::Callable { symbol, .. }) = containers.last() else { return (None, false) };
+        let status = symbol.data().status.get().copied();
+        let is_inline = status.is_some_and(|s| s.has(ktrs_sema::symbols::status_flags::INLINE));
+        let own = status.map(|s| s.visibility);
+        let container_visibility = containers.iter().rev().skip(1).find_map(|c| match c {
+            Container::Class { symbol, .. } => symbol.data().status.get().map(|s| s.visibility),
+            _ => None,
+        });
+        let v = match (own, container_visibility) {
+            (_, Some(Visibility::Private | Visibility::Local)) => Some(Visibility::Private),
+            (v, _) => v,
+        };
+        (v, is_inline)
+    }
+}
+
+// ------------------------------------------------------------------ helpers of the transformers
+
+/// `isWrappedIntegerOperator` (`FirIntegerConstantOperatorScope`): integer literal operators are
+/// produced by call resolution; `Some(is_unsigned)` when `symbol` is one.
+pub fn wrapped_integer_operator(symbol: CallableSymbol) -> Option<bool> {
+    let ids = standard_class_ids();
+    let class = symbol.data().dispatch_class?;
+    if !matches!(symbol.data().origin, Origin::Synthetic { .. }) {
+        return None;
+    }
+    if class == ids.int || class == ids.long {
+        Some(false)
+    } else if class == ids.uint || class == ids.ulong {
+        Some(true)
+    } else {
+        None
+    }
+}
+
+/// `FirContractDescriptionOwner.contractDescription != null` for a resolved callee.
+pub fn has_contract(t: &BodyResolver, symbol: CallableSymbol) -> bool {
+    match symbol.data().origin {
+        Origin::Source { file, decl, .. } => match &t.r.hir_file(file).decl(decl).kind {
+            DeclKind::Function(f) => f.contract.is_some(),
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+/// `computeRepresentativeTypeForBareType(type, originalType)` (bareTypes.kt): the type
+/// arguments of a bare type in `is`/`as` taken from the checked expression's type.
+pub fn compute_representative_type_for_bare_type(t: &BodyResolver, ty: TypeId, original: TypeId) -> Option<TypeId> {
+    let class_id = ty.class_id()?;
+    let original = original.lower_bound_if_flexible();
+    let original = match original.kind() {
+        TypeKind::DefinitelyNotNull { original } => *original,
+        _ => original,
+    };
+    if original.is_error() {
+        return None;
+    }
+    let class = t.r.class_like(t.session, class_id)?;
+    let params = &class.data().type_parameters;
+    // Same class: reuse the arguments.
+    if original.class_id() == Some(class_id) {
+        let args: ktrs_sema::types::Args = original.type_arguments().iter().copied().collect();
+        return Some(TypeId::class(class_id, args, ty.is_marked_nullable()));
+    }
+    // A subclass of the original type: map the original's arguments through the
+    // supertype path (`C<T1..Tn> <: D<f(T)>`, `Ti` taken from `D`'s argument equal to `Ti`).
+    let original_class = original.class_id()?;
+    let default = crate::member_scopes::default_type(class);
+    let mut state = ktrs_sema::typesystem::checker::TypeCheckerState::new(t.ctx, true, false, false, ktrs_sema::typesystem::checker::NoHooks);
+    let supers = ktrs_sema::typesystem::checker::AbstractTypeChecker::find_corresponding_supertypes(
+        &mut state,
+        default,
+        ktrs_sema::typesystem::context::TypeConstructor::Class(original_class),
+    );
+    let s = supers.first()?;
+    let mut args: ktrs_sema::types::Args = ktrs_sema::types::Args::new();
+    for p in params.iter() {
+        let pt = TypeId::type_parameter(*p, false);
+        let found = s.type_arguments().iter().position(|a| a.type_or_none() == Some(pt));
+        match found.and_then(|i| original.type_arguments().get(i)) {
+            Some(a) => args.push(*a),
+            None => args.push(Projection::Star),
+        }
+    }
+    Some(TypeId::class(class_id, args, ty.is_marked_nullable()))
+}
+
+/// `arrayElementType()`: `Array<T>` → `T`, primitive arrays → the primitive type.
+pub fn array_element_type(t: &BodyResolver, ty: TypeId) -> Option<TypeId> {
+    let ty = t.fully_expanded_type(ty).lower_bound_if_flexible();
+    let class = ty.class_id()?;
+    let ids = standard_class_ids();
+    if class == ids.array {
+        return ty.type_arguments().first().and_then(|a| a.type_or_none());
+    }
+    ids.primitive_array_type_by_element_type
+        .iter()
+        .find(|(_, a)| **a == class)
+        .map(|(e, _)| TypeId::class(*e, ktrs_sema::types::Args::new(), false))
+}
+
+/// What a lambda's signature is from its expected function type (`ResolvedLambdaAtom` parts
+/// of `extractLambdaInfoFromFunctionType`).
+pub struct LambdaInfo {
+    pub receiver: Option<TypeId>,
+    pub parameters: Vec<TypeId>,
+    pub return_type: TypeId,
+    pub kind: FunctionTypeKind,
+}
+
+/// `extractLambdaInfoFromFunctionType` (without call position, `allowCoercionToExtensionReceiver`).
+pub fn extract_lambda_info_from_function_type(t: &BodyResolver, expected: TypeId, f: &AnonymousFunctionDecl) -> Option<LambdaInfo> {
+    let ty = t.fully_expanded_type(expected).lower_bound_if_flexible();
+    let class = ty.class_id()?;
+    let kind = FunctionTypeKind::of_class_id(class)?;
+    let kind = if kind.is_reflect_type() { kind.non_reflect_kind() } else { kind };
+    let args: Vec<TypeId> = ty.type_arguments().iter().map(|a| a.type_or_none().unwrap_or(t.builtin_types().nullable_any)).collect();
+    let (ret, inputs) = args.split_last()?;
+    let context_count = ty.attrs().context_function_type_params as usize;
+    let inputs = &inputs[context_count.min(inputs.len())..];
+    let is_extension = ty.attrs().flags & attr_flags::EXTENSION_FUNCTION_TYPE != 0;
+    let (mut receiver, mut parameters) = if is_extension && !inputs.is_empty() { (Some(inputs[0]), inputs[1..].to_vec()) } else { (None, inputs.to_vec()) };
+    // Coercion of the first parameter to the extension receiver and back.
+    if f.receiver.is_none() && f.has_explicit_parameter_list && receiver.is_some() && f.value_parameters.len() == parameters.len() + 1 {
+        parameters.insert(0, receiver.take().expect("receiver"));
+    }
+    Some(LambdaInfo { receiver, parameters, return_type: *ret, kind })
+}
+
+/// `RECURSIVE` / `TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM` cone diagnostic for an error type
+/// created by recursion detection.
+pub fn recursion_diagnostic() -> ConeDiagnostic {
+    ConeDiagnostic::simple("Recursive implicit type", DiagnosticKind::RecursionInImplicitTypes)
+}
+
+#[allow(unused)]
+fn _unused(_: ClassSymbol, _: Modality) {}

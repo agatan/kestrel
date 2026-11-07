@@ -103,3 +103,35 @@ impl MemoryProject {
             .collect()
     }
 }
+
+/// A project resolved through BODY_RESOLVE.
+pub struct ResolvedProject {
+    pub trees: Vec<SyntaxTree>,
+    pub file_names: Vec<String>,
+    pub phase: &'static crate::body::BodyPhase,
+    /// Header and body diagnostics with their text ranges.
+    pub diagnostics: Vec<(Diagnostic, Option<(u32, u32)>)>,
+}
+
+impl MemoryProject {
+    /// Runs all phases sequentially (header, STATUS, IMPLICIT_TYPES, BODY_RESOLVE); the resolver
+    /// is leaked (process lifetime, like a real analysis).
+    pub fn resolve_all(self) -> ResolvedProject {
+        let MemoryProject { trees, file_names, resolver } = self;
+        let r: &'static Resolver = Box::leak(Box::new(resolver));
+        crate::phases::run_header_phases_sequential(r);
+        let phase = crate::body::pipeline::create_phase(r);
+        crate::body::pipeline::with_big_stacks(|| crate::body::pipeline::run(phase, false));
+        let mut all = r.sink.take_sorted();
+        let files: Vec<FileId> = (0..trees.len() as u32).map(FileId).collect();
+        all.extend(crate::body::pipeline::collect_diagnostics(phase, &files));
+        let diagnostics = all
+            .into_iter()
+            .map(|d| {
+                let range = d.range(&trees[d.file.idx()]);
+                (d, range)
+            })
+            .collect();
+        ResolvedProject { trees, file_names, phase, diagnostics }
+    }
+}

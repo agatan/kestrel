@@ -257,6 +257,10 @@ impl Resolver {
     }
 
     fn class_like_uncached(&self, s: &ResolveSession, id: ClassId) -> Option<ClassSymbol> {
+        if id.is_local() {
+            // Local classes are registered by body resolution (fixed-symbol lookup tags).
+            return crate::body::locals::local_class(id);
+        }
         if let Some(c) = s.sources.class_like(id) {
             return Some(c);
         }

@@ -101,6 +101,9 @@ pub enum Scope {
     NestedClassifierWithSubstitution(ClassSymbol, ScopeSubstitution),
     /// `FirMemberTypeParameterScope`.
     TypeParameters(Arc<[TypeParamId]>),
+    /// The classifiers of a `FirLocalScope` (local classes and type aliases of a body), last
+    /// declared first.
+    LocalClassifiers(Arc<[(Name, ClassSymbol)]>),
 }
 
 impl Scope {
@@ -164,6 +167,11 @@ impl Scope {
                     }
                 }
             }
+            Scope::LocalClassifiers(classes) => {
+                if let Some((_, c)) = classes.iter().find(|(n, _)| *n == name) {
+                    f(ScopeClassifier::Class(*c), &empty);
+                }
+            }
         }
     }
 
@@ -191,7 +199,7 @@ impl Scope {
                 r.top_level_callables(session, *package, name, &mut out);
                 out.into_iter().for_each(f);
             }
-            Scope::NestedClassifier(_) | Scope::NestedClassifierWithSubstitution(..) | Scope::TypeParameters(_) => {}
+            Scope::NestedClassifier(_) | Scope::NestedClassifierWithSubstitution(..) | Scope::TypeParameters(_) | Scope::LocalClassifiers(_) => {}
         }
     }
 }

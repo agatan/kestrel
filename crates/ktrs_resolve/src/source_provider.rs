@@ -229,6 +229,13 @@ impl SourceProvider {
             }),
             _ => None,
         };
+        let params: Vec<DeclId> = match &decl.kind {
+            DeclKind::Function(f) => f.context_parameters.iter().chain(&f.value_parameters).copied().collect(),
+            DeclKind::Constructor(c) => c.context_parameters.iter().chain(&c.value_parameters).copied().collect(),
+            DeclKind::Property(p) => p.context_parameters.clone(),
+            _ => Vec::new(),
+        };
+        self.register_value_parameters(file, &params, syms);
         let sym = CallableSymbol::alloc(data);
         Self::set_owner(&tp_ids, TypeParamOwner::Callable(sym));
         if let Some(a) = accessors {
@@ -238,10 +245,24 @@ impl SourceProvider {
         sym
     }
 
+    /// Symbols of value parameters (`FirValueParameterSymbol`): their type is set by the TYPES
+    /// phase (`CallableData::return_type`), body resolution refers to them.
+    fn register_value_parameters(&mut self, file: &HirFile, params: &[DeclId], syms: &mut FileSymbols) {
+        for &p in params {
+            let name = file.decl(p).name;
+            let sym = CallableSymbol::alloc(CallableData::new(CallableKind::ValueParameter, CallableId::top_level(FqName::ROOT, name), self.origin(file.id, p)));
+            syms.decl_symbols[p.idx()] = Some(DeclSymbol::Callable(sym));
+        }
+    }
+
     /// Getter/setter (`<get-x>`/`<set-x>`, like deserialized accessors) or backing field (named
     /// as the property) of a property: raw FIR creates their symbols with the property.
     fn register_accessor(&mut self, file: &HirFile, d: DeclId, property: CallableId, prefix: &str, kind: CallableKind, syms: &mut FileSymbols) -> CallableSymbol {
         let name = if prefix.is_empty() { property.name } else { Name::new(&format!("<{prefix}-{}>", property.name.as_str())) };
+        if let DeclKind::PropertyAccessor(a) = &file.decl(d).kind {
+            let params = a.value_parameters.clone();
+            self.register_value_parameters(file, &params, syms);
+        }
         let sym = CallableSymbol::alloc(CallableData::new(kind, CallableId { name, ..property }, self.origin(file.id, d)));
         syms.decl_symbols[d.idx()] = Some(DeclSymbol::Callable(sym));
         sym
