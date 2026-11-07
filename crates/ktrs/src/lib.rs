@@ -12,8 +12,8 @@ fn usage() -> ExitCode {
     eprintln!(
         "usage:
   ktrs parse <paths...>                       parse all .kt/.kts files, report syntax errors and timing
-  ktrs check --model model.json               analyze a Gradle project exported by gradle/ktrs-model.init.gradle
-  ktrs lint --model model.json [--task detekt] [--format text|checkstyle] [--auto-correct|--no-auto-correct]
+  ktrs check --model model.json [--diagnostics N]  analyze a Gradle project exported by gradle/ktrs-model.init.gradle
+  ktrs lint --model model.json [--task detekt] [--format text|checkstyle] [--auto-correct|--no-auto-correct] [--no-write]
                                               lint the inputs of the project's detekt tasks
   ktrs lint [--config detekt.yml] [--build-upon-default-config[=true|false]] [--base dir]
             [--format text|checkstyle] <paths...>
@@ -159,7 +159,7 @@ fn exit_code(issues: &[ktrs_lint::Issue]) -> ExitCode {
 
 /// `ktrs lint --model model.json [--task detekt]`: lint exactly the inputs of the project's
 /// detekt Gradle tasks (sources, config, buildUponDefaultConfig, basePath).
-fn cmd_lint_model(model_path: &str, task: &str, format: &str, auto_correct_override: Option<bool>, extra: &[ExtraRules]) -> ExitCode {
+fn cmd_lint_model(model_path: &str, task: &str, format: &str, auto_correct_override: Option<bool>, write: bool, extra: &[ExtraRules]) -> ExitCode {
     let model = match ktrs_project::GradleModel::load(Path::new(model_path)) {
         Ok(m) => m,
         Err(e) => {
@@ -240,7 +240,7 @@ fn cmd_lint_model(model_path: &str, task: &str, format: &str, auto_correct_overr
         };
         n_files += files.len();
         let issues = engine.lint_files(&sources);
-        if auto_correct {
+        if auto_correct && write {
             match write_fixes(&sources, &issues) {
                 Ok(n) => fixed_files += n,
                 Err(e) => {
@@ -281,7 +281,8 @@ fn cmd_lint(args: &[String], extra: &[ExtraRules]) -> ExitCode {
         } else {
             None
         };
-        return cmd_lint_model(model, task, format, auto_correct, extra);
+        let write = !args.iter().any(|a| a == "--no-write");
+        return cmd_lint_model(model, task, format, auto_correct, write, extra);
     }
     let mut config_path = None;
     let mut base = None;
@@ -350,10 +351,15 @@ fn cmd_lint(args: &[String], extra: &[ExtraRules]) -> ExitCode {
 
 fn cmd_check(args: &[String]) -> ExitCode {
     let mut model = None;
+    let mut show_diagnostics = 0usize;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "--model" => model = it.next().cloned(),
+            "--diagnostics" => match it.next().and_then(|n| n.parse().ok()) {
+                Some(n) => show_diagnostics = n,
+                None => return usage(),
+            },
             _ => return usage(),
         }
     }
@@ -386,6 +392,48 @@ fn cmd_check(args: &[String]) -> ExitCode {
         analysis.timings.index,
         t0.elapsed()
     );
+    let t1 = Instant::now();
+    let resolver = match ktrs_resolve::session::resolver_with_binary_classpaths(&analysis) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("error: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let t2 = Instant::now();
+    let h = ktrs_resolve::phases::run_header_phases(&resolver);
+    let diagnostics = resolver.sink.take_sorted();
+    let mut reported = Vec::new();
+    for d in &diagnostics {
+        let f = &analysis.files[d.file.idx()];
+        if let Some(range) = d.range(&f.tree) {
+            reported.push((d, range));
+        }
+    }
+    eprintln!(
+        "header phases: sessions {:?}, imports {:?}, supertypes {:?}, sealed {:?}, types {:?}, import checks {:?}, total {:?}",
+        t2 - t1,
+        h.imports,
+        h.supertypes,
+        h.sealed,
+        h.types,
+        h.import_checks,
+        t2.elapsed()
+    );
+    let mut counts: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
+    for (d, _) in &reported {
+        *counts.entry(d.factory).or_default() += 1;
+    }
+    eprintln!("{} header diagnostics", reported.len());
+    for (f, n) in &counts {
+        eprintln!("  {f}: {n}");
+    }
+    for (d, (start, end)) in reported.iter().take(show_diagnostics) {
+        let f = &analysis.files[d.file.idx()];
+        let text = f.tree.text();
+        let line = text[..*start as usize].matches('\n').count() + 1;
+        eprintln!("{}:{line}: {} {:?} `{}`", f.path.display(), d.factory, d.args, &text[*start as usize..*end as usize]);
+    }
     ExitCode::SUCCESS
 }
 
