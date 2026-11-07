@@ -15,7 +15,6 @@ use std::sync::{Arc, OnceLock};
 use ktrs_jvm::{ClassFile, Classpath, RootId};
 use ktrs_sema::name::{ClassId, FqName, Name};
 use parking_lot::RwLock;
-use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 
 use crate::binary::{self, BinaryClassHeader};
@@ -216,9 +215,11 @@ impl JavaModelSession {
     fn index(&self) -> Result<&SourceIndex> {
         self.index
             .get_or_init(|| {
+                // Sequential on purpose: nested rayon work inside a OnceLock initializer can
+                // deadlock the pool (a blocked worker steals a task waiting on this OnceLock).
+                // The scan is lexer-only and cheap.
                 let infos: Vec<std::result::Result<(FqName, Vec<Name>), String>> =
                     (0..self.sources.len())
-                        .into_par_iter()
                         .map(|i| {
                             let text = self.source_text(i as u32).map_err(|e| e.to_string())?;
                             Ok(lightweight_file_info(&text))

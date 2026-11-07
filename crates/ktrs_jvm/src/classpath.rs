@@ -14,7 +14,6 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
-use rayon::prelude::*;
 
 use crate::error::{Error, Result};
 use crate::jimage::{is_jimage, JImage};
@@ -362,11 +361,23 @@ impl Classpath {
 
     fn package_index(&self) -> &HashMap<Box<str>, Vec<RootId>> {
         self.packages.get_or_init(|| {
-            (0..self.roots.len() as RootId)
-                .into_par_iter()
-                .for_each(|id| {
-                    let _ = self.root(id); // outcome is cached in the slot and surfaced by root_errors()
-                });
+            // Open roots in parallel on dedicated scoped threads, NOT rayon: this runs inside a
+            // OnceLock initializer, and a rayon worker blocked in `join` here could steal a task
+            // that waits on this same OnceLock, deadlocking the pool.
+            let n = self.roots.len();
+            let workers = std::thread::available_parallelism().map_or(4, |p| p.get()).min(n.max(1));
+            let next = std::sync::atomic::AtomicUsize::new(0);
+            std::thread::scope(|scope| {
+                for _ in 0..workers {
+                    scope.spawn(|| loop {
+                        let id = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        if id >= n {
+                            break;
+                        }
+                        let _ = self.root(id as RootId); // outcome is cached and surfaced by root_errors()
+                    });
+                }
+            });
             let mut map: HashMap<Box<str>, Vec<RootId>> = HashMap::new();
             for id in 0..self.roots.len() as RootId {
                 if let Ok(root) = self.root(id) {
