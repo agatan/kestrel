@@ -279,14 +279,14 @@ fn typealiases_consts_and_deprecations() {
     // Built-in compile-time constant and a JVM `ConstantValue`.
     let max = members(s.class("kotlin/Int.Companion"), "MAX_VALUE");
     assert_eq!(
-        max[0].data().constant.get().unwrap(),
-        &Some(ConstValue::Int(i32::MAX))
+        max[0].data().constant.get().unwrap().as_deref(),
+        Some(&ConstValue::Int(i32::MAX))
     );
     assert!(max[0].data().status.get().unwrap().has(sf::CONST));
     let debug = s.callables("kotlinx.coroutines", "DEBUG_PROPERTY_NAME");
     assert_eq!(
-        debug[0].data().constant.get().unwrap(),
-        &Some(ConstValue::String("kotlinx.coroutines.debug".into()))
+        debug[0].data().constant.get().unwrap().as_deref(),
+        Some(&ConstValue::String("kotlinx.coroutines.debug".into()))
     );
 
     // A deprecated function with message and replaceWith.

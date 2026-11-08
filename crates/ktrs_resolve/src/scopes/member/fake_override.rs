@@ -167,7 +167,7 @@ fn alloc_copy(env: &dyn ScopeEnv, kind: CallableKind, spec: &CopySpec, status: S
     data.dispatch_receiver_type = spec.dispatch_receiver_type;
     data.type_parameters = type_parameters;
     data.original = Some(spec.original);
-    data.intersections = spec.intersections.clone();
+    data.intersections = spec.intersections.clone().into();
     data.status.set(status).expect("fresh symbol");
     if let Some(a) = spec.original.data().annotations.get() {
         data.annotations.set(a.clone()).expect("fresh symbol");

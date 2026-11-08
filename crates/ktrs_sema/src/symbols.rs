@@ -407,7 +407,7 @@ pub struct CallableData {
     /// For properties: getter/setter/backing field symbols.
     pub accessors: OnceLock<PropertyAccessors>,
     /// `const val` value or Java static final constant.
-    pub constant: OnceLock<Option<ConstValue>>,
+    pub constant: OnceLock<Option<Box<ConstValue>>>,
     /// The symbol this one overrides/was copied from (fake overrides, substitution overrides,
     /// SAM constructors, synthetic properties).
     pub original: Option<CallableSymbol>,
@@ -415,7 +415,7 @@ pub struct CallableData {
     /// members). `None` means the default type of `dispatch_class`.
     pub dispatch_receiver_type: Option<TypeId>,
     /// `FirIntersectionCallableSymbol.intersections` of intersection overrides (empty otherwise).
-    pub intersections: Box<[CallableSymbol]>,
+    pub intersections: thin_vec::ThinVec<CallableSymbol>,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -461,7 +461,7 @@ impl CallableData {
             constant: OnceLock::new(),
             original: None,
             dispatch_receiver_type: None,
-            intersections: Box::new([]),
+            intersections: thin_vec::ThinVec::new(),
         }
     }
 }

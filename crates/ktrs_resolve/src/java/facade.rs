@@ -682,7 +682,7 @@ impl MemberBuilder {
         d.signature.set(signature).expect("fresh symbol");
         d.return_type.set(return_type).expect("fresh symbol");
         d.annotations.set(annotations.into()).expect("fresh symbol");
-        d.constant.set(constant).expect("fresh symbol");
+        d.constant.set(constant.map(Box::new)).expect("fresh symbol");
         MEMBER_INFOS.insert(
             s,
             JavaMemberInfo {

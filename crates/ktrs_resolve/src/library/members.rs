@@ -158,7 +158,7 @@ impl CallableBuild {
         if let Some(a) = self.accessors {
             d.accessors.set(a).expect("fresh symbol");
         }
-        d.constant.set(self.constant).expect("fresh symbol");
+        d.constant.set(self.constant.map(Box::new)).expect("fresh symbol");
         if let Some(e) = self.extras {
             extras::set_callable_extras(sym, e);
         }

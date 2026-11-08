@@ -159,7 +159,7 @@ thread_local! {
 pub fn const_value(r: &Resolver, s: CallableSymbol) -> Option<ConstValue> {
     let d = s.data();
     if let Some(c) = d.constant.get() {
-        return c.clone();
+        return c.as_deref().cloned();
     }
     let Origin::Source { session, file, decl } = d.origin else { return None };
     if s.kind() != CallableKind::Property {
@@ -192,7 +192,7 @@ pub fn const_value(r: &Resolver, s: CallableSymbol) -> Option<ConstValue> {
     let expected = d.return_type.get().copied();
     let v = e.eval(hir.body(code.body), code.root, expected);
     EVALUATING.with(|e| e.borrow_mut().remove(&s));
-    let _ = d.constant.set(v.clone());
+    let _ = d.constant.set(v.clone().map(Box::new));
     v
 }
 
