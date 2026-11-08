@@ -207,7 +207,7 @@ pub fn resolve_variable_access_and_select_candidate(host: &mut dyn ResolutionHos
     if init.explicit_receiver.is_none() {
         let all_class_like = result.candidates.iter().all(|c| matches!(c.symbol(), CandidateSymbol::Class(_)));
         if !result.applicability.is_success() || (is_used_as_receiver && all_class_like) {
-            if let Some((qualifier, applicability)) = resolve_root_part_of_qualifier(&*host, name, callee_source) {
+            if let Some((qualifier, applicability)) = resolve_root_part_of_qualifier(&*host, name, callee_source, qualifier_type_arguments(&init.type_arguments)) {
                 if applicability == CandidateApplicability::Resolved || !result.applicability.is_success() {
                     return VariableAccessResult::Qualifier(qualifier);
                 }
@@ -242,7 +242,8 @@ pub fn resolve_variable_access_and_select_candidate(host: &mut dyn ResolutionHos
     match referenced {
         Some(CandidateSymbol::Class(c)) => {
             let explicit_parent = explicit_qualifier.map(|(e, _)| e);
-            return VariableAccessResult::Qualifier(build_resolved_qualifier_for_class(&*host, c, callee_source, explicit_parent, Vec::new()));
+            // `typeArgumentsForQualifier = qualifiedAccess.typeArguments` (`A<Int>::foo`).
+            return VariableAccessResult::Qualifier(build_resolved_qualifier_for_class(&*host, c, callee_source, explicit_parent, qualifier_type_arguments(&init.type_arguments)));
         }
         Some(CandidateSymbol::TypeParameter(p)) if p.data().is_reified && reference.diagnostic().is_none() => return VariableAccessResult::ReifiedTypeParameter(p),
         _ => {}
@@ -529,6 +530,20 @@ fn type_for_qualifier(host: &dyn ResolutionHost, symbol: Option<ClassSymbol>) ->
     }
 }
 
+/// `qualifiedAccess.typeArguments` as qualifier type arguments. Star and placeholder projections
+/// are not representable in `ResolvedQualifier.type_arguments`: such a qualifier keeps no
+/// arguments (star projections when used as the type LHS of a callable reference).
+fn qualifier_type_arguments(type_arguments: &[super::call_info::TypeArgument]) -> Vec<TypeId> {
+    let args: Option<Vec<TypeId>> = type_arguments
+        .iter()
+        .map(|a| match a {
+            super::call_info::TypeArgument::Type { ty, .. } => Some(*ty),
+            _ => None,
+        })
+        .collect();
+    args.unwrap_or_default()
+}
+
 /// `buildResolvedQualifierForClass(symbol, source, explicitParent, typeArguments)`.
 pub fn build_resolved_qualifier_for_class(host: &dyn ResolutionHost, symbol: ClassSymbol, source: Source, explicit_parent: Option<ExprRef>, type_arguments: Vec<TypeId>) -> ResolvedQualifier {
     let class_id = symbol.class_id();
@@ -566,7 +581,7 @@ fn package_qualifier(package: FqName, source: Source, explicit_parent: Option<Ex
 
 /// `resolveRootPartOfQualifier`: a classifier visible by `name` (scopes of the tower, innermost
 /// first) or a top-level package.
-pub fn resolve_root_part_of_qualifier(host: &dyn ResolutionHost, name: Name, source: Source) -> Option<(ResolvedQualifier, CandidateApplicability)> {
+pub fn resolve_root_part_of_qualifier(host: &dyn ResolutionHost, name: Name, source: Source, type_arguments: Vec<TypeId>) -> Option<(ResolvedQualifier, CandidateApplicability)> {
     let s = host.session();
     let context = host.tower_data_context();
     let mut found: Option<ClassSymbol> = None;
@@ -610,7 +625,7 @@ pub fn resolve_root_part_of_qualifier(host: &dyn ResolutionHost, name: Name, sou
         }
     }
     if let Some(c) = found {
-        return Some((build_resolved_qualifier_for_class(host, c, source, None, Vec::new()), CandidateApplicability::Resolved));
+        return Some((build_resolved_qualifier_for_class(host, c, source, None, type_arguments), CandidateApplicability::Resolved));
     }
     let package = FqName::ROOT.child(name);
     if s.resolver.has_package(s.session, package) {

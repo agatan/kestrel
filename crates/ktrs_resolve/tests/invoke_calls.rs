@@ -65,3 +65,28 @@ fn sam_constructor_of_type_alias_with_type_argument() { assert_no_diagnostics("v
 fn sam_constructor_of_java_interface() { assert_no_diagnostics("val r = Runnable { }\n"); }
 #[test]
 fn sam_constructor_of_kotlin_fun_interface_alias() { assert_no_diagnostics("fun interface Cmp<T> { fun cmp(a: T, b: T): Int }\ntypealias C<T> = Cmp<T>\nval c = C<String> { a, b -> a.length - b.length }\n"); }
+
+#[test]
+fn callable_reference_with_explicit_receiver_type_arguments() {
+    assert_no_diagnostics(r#"
+class Command(val name: String)
+fun take(commands: List<Command>): Int = commands.size
+fun sample(items: List<IndexedValue<Command>>): Int = take(items.map(IndexedValue<Command>::value))
+"#);
+}
+#[test]
+fn callable_reference_with_type_lhs_to_expected_function_type() { assert_no_diagnostics("class C(val n: String)\nval f: (IndexedValue<C>) -> C = IndexedValue<C>::value\n"); }
+#[test]
+fn callable_reference_with_type_lhs_as_map_argument() { assert_no_diagnostics("class C(val n: String)\nfun s(items: List<IndexedValue<C>>): List<C> = items.map(IndexedValue<C>::value)\n"); }
+#[test]
+fn callable_reference_to_component_with_type_lhs() { assert_no_diagnostics("class C(val n: String)\nfun s(items: List<IndexedValue<C>>): List<C> = items.map(IndexedValue<C>::component2)\n"); }
+#[test]
+fn callable_reference_to_property_of_covariant_class() { assert_no_diagnostics("class Box<out T>(val v: T)\nclass C(val n: String)\nfun s(items: List<Box<C>>): List<C> = items.map(Box<C>::v)\n"); }
+#[test]
+fn callable_reference_with_type_lhs_in_nested_call_argument() { assert_no_diagnostics("class Box<out T>(val v: T)\nclass C(val n: String)\nfun take(c: List<C>): Int = c.size\nfun s(items: List<Box<C>>): Int = take(items.map(Box<C>::v))\n"); }
+#[test]
+fn callable_reference_with_star_lhs_cast() { assert_no_diagnostics("class Box<out T>(val v: T)\nclass C(val n: String)\nfun take(c: List<C>): Int = c.size\nfun s(items: List<Box<C>>): Int = take(items.map(Box<*>::v) as List<C>)\n"); }
+#[test]
+fn lambda_in_nested_call_argument() { assert_no_diagnostics("class Box<out T>(val v: T)\nclass C(val n: String)\nfun take(c: List<C>): Int = c.size\nfun s(items: List<Box<C>>): Int = take(items.map { it.v })\n"); }
+#[test]
+fn callable_reference_to_property_of_invariant_class_in_nested_call() { assert_no_diagnostics("class Box<T>(val v: T)\nclass C(val n: String)\nfun take(c: List<C>): Int = c.size\nfun s(items: List<Box<C>>): Int = take(items.map(Box<C>::v))\n"); }
