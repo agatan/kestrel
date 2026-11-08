@@ -110,9 +110,10 @@ depends on. Model export only needs Gradle configuration.
    Known FP left: UPPER_BOUND_VIOLATED on recursive Java bounds (ignored test in
    `tests/fork_point_completion.rs`). Not done: DelegateSession (delegates completed on their own), PCLA+delegate FPs in
    `pcla/issues/kt67993.kt`, RefinedTypeForDataFlow attribute.
-2. Recall: CANNOT_INFER_PARAMETER_TYPE (0/1081; reporting ready in
-   `docs/wip/cannot-infer-parameter-type.patch` (+669 TP, +696 FP) but blocked on DelegateSession:
-   `var x: String by Delegates.notNull()` would get a false CANNOT_INFER), inference/pcla and
+2. Recall: CANNOT_INFER_PARAMETER_TYPE (0/1098; reporting + a first local DelegateSession wiring
+   in `docs/wip/delegate-session-and-cannot-infer.patch`, see `docs/wip/README.md`: blocked on the
+   delegate inference session (`val x: T by inject()` would get false errors); stable-feature
+   FPs left after it are mostly PCLA (109) and delegated properties (93)), inference/pcla and
    capturedTypes FPs (`docs/wip/captured-receiver-scopes.patch`), root-package quirk (KT-72170),
    inner classes of anonymous objects as supertypes.
 3. Checkers: CFA checkers (the CFG is not kept with resolved bodies; UNREACHABLE_CODE, an
