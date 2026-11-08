@@ -831,6 +831,11 @@ impl ResolutionHost for BodyResolver {
             return K::ResolvedQualifier(q.clone());
         }
         match self.kind(e) {
+            // A lambda resolved as a top-level lambda (`resolveAnonymousFunctionExpressionWithSyntheticOuterCall`,
+            // e.g. a `when` branch) is an argument with its type.
+            ExprKind::AnonymousFunction(d) if self.analyzed_lambdas.contains(&(self.body_id, *d)) => {
+                K::Other { candidate: None }
+            }
             ExprKind::AnonymousFunction(d) => {
                 let DeclKind::AnonymousFunction(f) = &self.arena.decls[d.idx()].kind else { unreachable!() };
                 let ty = |t: ktrs_sema::hir::TypeRefId| self.arena.type_ref(t).ty;
@@ -916,6 +921,10 @@ impl ResolutionHost for BodyResolver {
 
     fn return_type(&self, symbol: CallableSymbol) -> TypeId {
         super::implicit::return_type(self.phase, symbol)
+    }
+
+    fn resolved_callable_symbol(&self, e: ExprRef) -> Option<CallableSymbol> {
+        self.resolved_callable(self.expr_of_ref(e))
     }
 
     fn inference_session(&self) -> Option<completion::InferenceSession> {

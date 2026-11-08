@@ -1068,9 +1068,17 @@ impl BodyResolver {
                 self.context.anonymous_function_contexts.insert(key, snapshot);
                 id
             }
-            ResolutionMode::WithExpected(w) => self.transform_top_level_anonymous_function_expression(id, Some(w.expected_type)),
-            _ => self.transform_top_level_anonymous_function_expression(id, None),
+            ResolutionMode::WithExpected(w) => self.transform_top_level_anonymous_function(id, Some(w.expected_type)),
+            _ => self.transform_top_level_anonymous_function(id, None),
         }
+    }
+
+    /// `transformTopLevelAnonymousFunctionExpression`: lambdas that are not call arguments.
+    fn transform_top_level_anonymous_function(&mut self, id: ExprId, expected: Option<TypeId>) -> ExprId {
+        if self.supports(ktrs_sema::typesystem::LanguageFeature::ResolveTopLevelLambdasAsSyntheticCallArgument) {
+            return self.resolve_anonymous_function_expression_with_synthetic_outer_call(id, expected);
+        }
+        self.transform_top_level_anonymous_function_expression(id, expected)
     }
 
     /// `transformTopLevelAnonymousFunctionInObsoleteWay`: a lambda that is not a call argument,

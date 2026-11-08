@@ -285,6 +285,95 @@ impl BodyResolver {
         id
     }
 
+    /// `resolveAnonymousFunctionExpressionWithSyntheticOuterCall`: a lambda that is not a call
+    /// argument is resolved as the argument of `ACCEPT_SPECIFIC_TYPE_CALL(<expected type or Any>)`.
+    pub fn resolve_anonymous_function_expression_with_synthetic_outer_call(&mut self, id: ExprId, expected: Option<TypeId>) -> ExprId {
+        let ExprKind::AnonymousFunction(d) = *self.kind(id) else { unreachable!() };
+        let key = self.dkey(d);
+        // `storeContextForAnonymousFunction`: the lambda is analyzed by completion.
+        self.pending_lambdas.insert((self.body_id, d));
+        let snapshot = self.context.tower_data_context().create_snapshot(true);
+        self.context.anonymous_function_contexts.insert(key, snapshot);
+        let expected = expected.map(|t| self.adapt_expected_type_for_lambda_if_needed(t, d));
+        let parameter_type = match expected {
+            Some(t) if !self.is_unit_or_flexible_unit(t) => t,
+            _ => tu::standard_types().any,
+        };
+        let fake = self.generate_fake_call_with_single_parameter_of_type(id, parameter_type);
+        let (fr, er) = (self.xref(fake), self.xref(id));
+        self.with_dfa(|dfa, h| dfa.enter_call_arguments(h, fr, true, &[key]));
+        self.with_dfa(|dfa, h| dfa.enter_anonymous_function_expression(h, er, key));
+        self.with_dfa(|dfa, h| dfa.exit_call_arguments(h));
+        let candidate = self.calls.candidate_of.get(&fr).cloned();
+        let diagnostics_mark = self.diagnostics.len();
+        self.complete_call(fake, &ResolutionMode::ContextIndependent, false);
+        self.analyze_remaining_lambda_arguments(fake);
+        self.with_dfa(|dfa, h| dfa.exit_function_call(h, fr, true, true));
+        let diagnostic = match self.callee_of(fake) {
+            Some(Reference::ConeError { diagnostic, .. } | Reference::ResolvedError { diagnostic, .. }) => *diagnostic,
+            _ => return id,
+        };
+        // `withAdaptedError`: a type mismatch of the whole lambda is reported by checkers on the
+        // lambda with its own type; other errors wrap the lambda into an error expression.
+        if let Some(actual) = candidate.as_ref().and_then(|c| self.whole_argument_type_mismatch(c, er)) {
+            self.diagnostics.truncate(diagnostics_mark);
+            self.set_ty(id, actual);
+            return id;
+        }
+        let source = self.e(id).source;
+        if let Some(diag) = super::errors::cone_to_diagnostic(self.file.id, source, &self.cone_diagnostics[diagnostic.0 as usize]) {
+            self.diagnostics.push(diag);
+        }
+        let ty = self.ty(id);
+        let error = ktrs_sema::hir::Diagnostic::new(ktrs_sema::hir::DiagnosticKind::Other, "top-level lambda");
+        self.alloc(source, ExprKind::Error { diagnostic: error, expression: Some(id), non_expression: None }, ty)
+    }
+
+    /// `adaptForTypeMismatch`: the actual type of the single `ArgumentTypeMismatch` on the whole
+    /// argument `argument`, substituted with the fixed (non-error) variables.
+    fn whole_argument_type_mismatch(&self, candidate: &crate::calls::candidate::CandidateRef, argument: crate::calls::ExprRef) -> Option<TypeId> {
+        use crate::calls::candidate::ResolutionDiagnostic;
+        use ktrs_sema::typesystem::substitution::ConeSubstitutor;
+        let diagnostics = candidate.diagnostics();
+        let mut mismatches = diagnostics.iter().filter_map(|d| match d {
+            ResolutionDiagnostic::ArgumentTypeMismatch { argument: a, actual_type, .. } if a.expr.expr() == Some(argument) => Some(*actual_type),
+            _ => None,
+        });
+        let actual = mismatches.next()?;
+        if mismatches.next().is_some() {
+            return None;
+        }
+        let t = candidate.system_ref().build_current_substitutor().substitute_or_self(self.ctx, actual);
+        Some(t)
+    }
+
+    /// `ConeKotlinType.adaptExpectedTypeForLambdaIfNeeded`: a lambda with an explicit parameter
+    /// list for all parameters of an extension / context function type is typed as a plain
+    /// function type.
+    fn adapt_expected_type_for_lambda_if_needed(&self, t: TypeId, lambda: ktrs_sema::hir::DeclId) -> TypeId {
+        let ktrs_sema::hir::DeclKind::AnonymousFunction(f) = &self.arena.decls[lambda.idx()].kind else { return t };
+        if !f.has_explicit_parameter_list || !self.ctx.is_some_function_type(t) {
+            return t;
+        }
+        let lower = t.lower_bound_if_flexible();
+        let attrs = lower.attrs();
+        let is_extension = attrs.flags & attr_flags::EXTENSION_FUNCTION_TYPE != 0;
+        if !is_extension && attrs.context_function_type_params == 0 {
+            return t;
+        }
+        if !matches!(lower.kind(), ktrs_sema::types::TypeKind::Class { .. }) {
+            return t;
+        }
+        let parameters_including_receiver = lower.type_arguments().len().saturating_sub(1);
+        if f.value_parameters.len() != parameters_including_receiver {
+            return t;
+        }
+        let mut a = attrs.clone();
+        a.flags &= !attr_flags::EXTENSION_FUNCTION_TYPE;
+        a.context_function_type_params = 0;
+        lower.with_attrs(a)
+    }
+
     /// `reference is FirErrorReferenceWithCandidate && reference.diagnostic is ConeInapplicableCandidateError`.
     fn fake_call_is_inapplicable(&self, fake: ExprId) -> bool {
         matches!(self.callee_of(fake), Some(Reference::WithCandidate { error: Some(_), .. }))
