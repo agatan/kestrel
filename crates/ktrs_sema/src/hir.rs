@@ -1349,6 +1349,12 @@ pub struct Body {
 }
 
 impl Body {
+    /// Drops the growth slack of the arena vectors (for arenas kept for the whole process).
+    pub fn shrink_to_fit(&mut self) {
+        self.exprs.shrink_to_fit();
+        self.type_refs.shrink_to_fit();
+        self.decls.shrink_to_fit();
+    }
     #[inline]
     pub fn expr(&self, id: ExprId) -> &Expr {
         &self.exprs[id.idx()]

@@ -201,9 +201,7 @@ impl BodyPhase {
             // Published bodies live for the whole process: drop the growth slack of the arena
             // that resolution appended to.
             let mut resolved = resolved;
-            resolved.arena.exprs.shrink_to_fit();
-            resolved.arena.type_refs.shrink_to_fit();
-            resolved.arena.decls.shrink_to_fit();
+            resolved.arena.shrink_to_fit();
             let _ = cell.set(Arc::new(resolved));
         }
         cell.get().expect("published")

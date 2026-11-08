@@ -151,7 +151,12 @@ impl Builder<'_> {
         file_annotations: Vec<ExprId>,
         declarations: Vec<DeclId>,
     ) -> HirFile {
-        let arena = std::mem::take(&mut self.arena);
+        let mut arena = std::mem::take(&mut self.arena);
+        // Raw HIR lives for the whole process: drop the growth slack of the arenas.
+        arena.shrink_to_fit();
+        let mut bodies = std::mem::take(&mut self.bodies);
+        bodies.iter_mut().for_each(Body::shrink_to_fit);
+        bodies.shrink_to_fit();
         HirFile {
             id,
             package,
@@ -162,7 +167,7 @@ impl Builder<'_> {
             decls: arena.decls,
             type_refs: arena.type_refs,
             exprs: arena.exprs,
-            bodies: std::mem::take(&mut self.bodies),
+            bodies,
         }
     }
 
