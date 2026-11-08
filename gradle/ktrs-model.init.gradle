@@ -1,12 +1,16 @@
 // Gradle init script that exports the Kotlin compilation model for ktrs and runs `ktrs check`.
 //
 // Usage (or copy this file to ~/.gradle/init.d/ once and drop the -I option):
-//   ./gradlew -I /path/to/ktrs-model.init.gradle ktrsCheck   [-Pktrs.bin=/path/to/ktrs] [-Pktrs.fix]
+//   ./gradlew -I /path/to/ktrs-model.init.gradle ktrsCheck   [-Pktrs.bin=/path/to/ktrs] [-Pktrs.fix] [-Pktrs.skipGenerators]
 //   ./gradlew -I /path/to/ktrs-model.init.gradle ktrsModel   [-Pktrs.out=/abs/path/model.json]
 // Both run the tasks that generate Kotlin sources first (KSP, code generators: the build
 // dependencies of every compile task's sources), so the model lists current generated files.
 // The model is written to build/ktrs/model.json, where `ktrs check` finds it; re-running
 // `ktrs check` directly afterwards reuses it (after edits that do not change generated sources).
+// -Pktrs.skipGenerators exports the model without running the generators (their current output is
+// used): generators such as KSP need the compiled classes of the modules they depend on, so after
+// an edit they recompile upstream modules first. Use it when the edit cannot change generated
+// sources (no annotation or build changes).
 //
 // For every Kotlin JVM compile task it records the exact inputs kotlinc receives:
 // source files, classpath (libraries), friend paths, compiler options and compiler
@@ -125,7 +129,9 @@ allprojects { p ->
     def part = p.tasks.register('ktrsModelPart') {
         notCompatibleWithConfigurationCache('serializes Kotlin compile task inputs')
         // Source generators (KSP, ...): what the compile tasks' sources are built by.
-        dependsOn { p.tasks.matching { isKotlinJvmCompile(it) }.collect { t -> t.sources.buildDependencies.getDependencies(t) }.flatten() }
+        if (!p.rootProject.hasProperty('ktrs.skipGenerators')) {
+            dependsOn { p.tasks.matching { isKotlinJvmCompile(it) }.collect { t -> t.sources.buildDependencies.getDependencies(t) }.flatten() }
+        }
         def outFile = new File(p.buildDir, 'ktrs/model-part.json')
         outputs.upToDateWhen { false }
         doLast {

@@ -65,7 +65,11 @@ types are not part of it (`abi_drops`), so a body edit re-checks only its own co
 Per-file summaries are cached in `abi.bin` by content hash.
 
 KSP needs compiled dependencies: without a build cache hit the KSP step compiles the modules it
-depends on. Model export only needs Gradle configuration.
+depends on. Model export only needs Gradle configuration. Through Gradle on the real project
+(`ktrsCheck`, warm daemon): first run with KSP 52 s (ktrs 7.6 s); unchanged 6-7 s (ktrs 1.1 s, the rest
+is Gradle configuration and up-to-date checks); an edit in the most widely used module 43 s with
+generators (KSP recompiles upstream modules), 5.6 s with `-Pktrs.skipGenerators` (ktrs 1.6 s, same
+output); `ktrs check <dir>` directly 0.3-1.5 s.
 
 ## Layers (crate → state)
 
@@ -182,6 +186,8 @@ cargo build --release -p ktrs
 ./gradlew -I gradle/ktrs-model.init.gradle ktrsCheck -Pktrs.bin=$PWD/target/release/ktrs  # in the project:
 #   runs the source generators (KSP, ...: build dependencies of the compile tasks' sources),
 #   writes build/ktrs/model.json and runs ktrs check (put the init script in ~/.gradle/init.d/)
+./gradlew -I gradle/ktrs-model.init.gradle ktrsCheck -Pktrs.skipGenerators ...  # edit loop: keeps
+#   the generated sources (generators like KSP recompile upstream modules after an edit)
 ./target/release/ktrs check <project-dir>   # re-check with the exported model (type check + typed lint)
 ./target/release/ktrs lint <paths...>       # lint files without a project
 scripts/heavy.sh cargo test --release -p ktrs_resolve --test conformance_body -- --ignored --nocapture
