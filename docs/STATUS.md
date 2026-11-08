@@ -220,7 +220,8 @@ sessions are re-analyzed), its revert 11 s; `ktrs check <dir>` directly 0.3-1.5 
    in a separate array (14-byte nodes: -55 MB but +0.25% instructions, worse locality for the
    kind+subtree walks). CPU profile (macOS `sample` over a cold run, ~48k non-idle samples):
    no single hot spot; tower `resume` 5% self, memmove 3.4%, `Resolver::class_like` 2.3%,
-   the custom-rule JS engine ~5% (QuickJS allocates through the system malloc), CallableData
+   the custom-rule JS engine ~5% (QuickJS allocated through the system malloc; now through
+   the Rust global allocator: -15.6% instructions, -1.45 s wall, lint 4.1 -> 2.5 s), CallableData
    accessors well under 1% (so no hot/cold split of CallableData). Wall time of the lint phase
    varies by +-0.3 s between identical runs: compare several alternating pairs.
    Done: per-thread fronts for class lookups and every interner (shared lock cache lines were
