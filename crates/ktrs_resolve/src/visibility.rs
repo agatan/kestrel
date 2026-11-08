@@ -63,8 +63,16 @@ pub fn is_class_visible(r: &Resolver, use_session: SessionId, use_file: FileId, 
         Visibility::Private | Visibility::PrivateToThis => match d.class_id.outer() {
             // Top-level private: visible in the same file.
             None => declaration_file(d.origin) == Some(use_file),
-            // Private member classifier: visible inside the containing class.
-            Some(outer) => containing.iter().any(|c| c.class_id() == outer),
+            // Private member classifier: visible inside the containing class; a member of a
+            // companion object inside the companion's owner (`ownerIfCompanion`).
+            Some(outer) => {
+                let owner = r
+                    .class_like(use_session, outer)
+                    .filter(|c| r.is_companion(*c))
+                    .and_then(|_| outer.outer())
+                    .unwrap_or(outer);
+                containing.iter().any(|c| c.class_id() == owner || c.class_id() == outer)
+            }
         },
         Visibility::Protected => match d.class_id.outer() {
             None => true,

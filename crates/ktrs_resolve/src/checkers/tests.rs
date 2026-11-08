@@ -370,6 +370,30 @@ fn extension_receiver_nested_classes_are_not_qualifier_roots() {
 }
 
 #[test]
+fn private_classifier_of_companion_is_visible_in_owner() {
+    if stdlib_jar().is_none() {
+        return;
+    }
+    let d = check_resolved(
+        "class Rule {\n    fun pairs(): Int {\n        val list = mutableListOf<Pair<Info, Int>>()\n        list.add(Info(1) to 2)\n        return list.size\n    }\n    companion object {\n        private data class Info(val n: Int)\n    }\n}\n",
+        &[],
+    );
+    assert!(d.is_empty(), "{d:#?}");
+}
+
+#[test]
+fn contract_smart_cast_on_lambda_parameter_sets_lambda_return_type() {
+    if stdlib_jar().is_none() {
+        return;
+    }
+    let d = check_resolved(
+        "import kotlin.contracts.*\n@OptIn(ExperimentalContracts::class)\nfun verifyNotNull(value: Any?, message: () -> String) { contract { returns() implies (value != null) }; if (value == null) error(message()) }\nclass Row(a: String?, b: String?) {\n    val code = (a ?: b).let { ret ->\n        verifyNotNull(ret) { \"missing\" }\n        ret\n    }\n    fun row(): List<String> = listOf(code, \"x\")\n}\n",
+        &[],
+    );
+    assert!(d.is_empty(), "{d:#?}");
+}
+
+#[test]
 fn overrides_and_parameter_names() {
     if stdlib_jar().is_none() {
         return;
