@@ -87,8 +87,8 @@ struct CallShape {
 impl BodyResolver {
     /// [`crate::dfa::host::DfaHost::call_contract_info`].
     pub(crate) fn contract_info_of_call(&self, call: ExprRef) -> Option<CallContractInfo> {
-        // Contracts have no effect on non-body resolve stages.
-        if self.implicit_type_only {
+        // Contracts have no effect on non-body resolve stages (IMPLICIT_TYPES, CONTRACTS).
+        if self.implicit_type_only || self.inside_contract_description {
             return None;
         }
         let shape = self.call_shape(call)?;

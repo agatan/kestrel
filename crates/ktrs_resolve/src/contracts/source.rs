@@ -48,7 +48,36 @@ pub fn source_contract(phase: &'static BodyPhase, symbol: CallableSymbol) -> Opt
     let DeclKind::Function(f) = &phase.r.hir_file(file).decl(decl).kind else { return None };
     let Some(ContractDescription::LegacyRaw { contract_call, .. }) = f.contract else { return None };
     let body = f.body?;
-    SOURCE_CONTRACTS.get_or_compute(symbol, || resolve_function_contract(phase, session, file, decl, symbol, body, contract_call).map(Arc::new))
+    // A contract whose resolution needs itself on this thread (through implicit types of
+    // declarations calling the function with lambda arguments) is not available yet.
+    if COMPUTING.with(|c| c.borrow().contains(&symbol)) {
+        return None;
+    }
+    SOURCE_CONTRACTS.get_or_compute(symbol, || {
+        let _guard = ComputingGuard::enter(symbol);
+        resolve_function_contract(phase, session, file, decl, symbol, body, contract_call).map(Arc::new)
+    })
+}
+
+/// Membership of a symbol in [`COMPUTING`] (removed on unwind too).
+struct ComputingGuard(CallableSymbol);
+
+impl ComputingGuard {
+    fn enter(symbol: CallableSymbol) -> ComputingGuard {
+        COMPUTING.with(|c| c.borrow_mut().insert(symbol));
+        ComputingGuard(symbol)
+    }
+}
+
+impl Drop for ComputingGuard {
+    fn drop(&mut self) {
+        COMPUTING.with(|c| c.borrow_mut().remove(&self.0));
+    }
+}
+
+thread_local! {
+    /// Source contracts being resolved on this thread.
+    static COMPUTING: std::cell::RefCell<rustc_hash::FxHashSet<CallableSymbol>> = Default::default();
 }
 
 /// `transformNamedFunction` of `FirDeclarationsContractResolveTransformer` along the
