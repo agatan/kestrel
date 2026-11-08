@@ -344,6 +344,18 @@ fn interface_delegation_implements_members() {
 }
 
 #[test]
+fn data_flow_based_exhaustiveness_after_merged_branches() {
+    if stdlib_jar().is_none() {
+        return;
+    }
+    let d = check_resolved(
+        "enum class S { A, B, C }\nfun m(t: S): Int {\n    if (t != S.A && t != S.B) throw IllegalStateException()\n    return when (t) { S.A -> 10; S.B -> 20 }\n}\nfun n(t: S): Int {\n    if (t == S.A || t == S.B) { } else return 0\n    return when (t) { S.A -> 10; S.B -> 20 }\n}\nfun h(t: S): Int {\n    val first = when (t) { S.A -> 1; S.B -> 2; else -> error(\"no\") }\n    val second = when (t) { S.A -> 10; S.B -> 20 }\n    return first + second\n}\nfun k(t: S): Int {\n    val first = if (t == S.A) 1 else if (t == S.B) 2 else throw IllegalStateException()\n    return first + when (t) { S.A -> 10; S.B -> 20 }\n}\n",
+        &["NO_ELSE_IN_WHEN"],
+    );
+    assert!(d.is_empty(), "{d:#?}");
+}
+
+#[test]
 fn overrides_and_parameter_names() {
     if stdlib_jar().is_none() {
         return;

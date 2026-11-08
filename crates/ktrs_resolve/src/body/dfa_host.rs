@@ -304,8 +304,12 @@ impl DfaHost for BodyResolver {
         Vec::new()
     }
 
-    fn enum_siblings(&self, _entry: CallableSymbol) -> Vec<DfaSymbol> {
-        Vec::new()
+    /// `FirEnumEntrySymbol.getEnumSiblings()`: the other entries of the entry's enum class.
+    fn enum_siblings(&self, entry: CallableSymbol) -> Vec<DfaSymbol> {
+        let return_type = super::implicit::return_type(self.phase, entry);
+        let Some(class) = return_type.class_id().and_then(|c| self.r.class_like(self.session, c)) else { return Vec::new() };
+        let Some(members) = crate::java::facade::class_members(class) else { return Vec::new() };
+        members.enum_entries.iter().filter(|e| **e != entry).map(|e| DfaSymbol::Callable(*e)).collect()
     }
 
     fn is_class_visible_for_smartcast(&self, class: ClassId) -> Option<bool> {
