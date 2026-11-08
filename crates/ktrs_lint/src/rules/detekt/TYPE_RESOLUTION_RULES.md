@@ -18,26 +18,26 @@ detekt's default-detekt-config.yml.
 | RedundantSuspendModifier | coroutines | yes | ported |
 | SleepInsteadOfDelay | coroutines | yes | ported |
 | SuspendFunWithFlowReturnType | coroutines | yes | ported |
-| SuspendFunWithCoroutineScopeReceiver | coroutines | no | not yet |
+| SuspendFunWithCoroutineScopeReceiver | coroutines | no | ported |
 | SuspendFunSwallowedCancellation | coroutines | no | not yet |
 | SuspendFunInFinallySection | coroutines | no | not yet |
 | InstanceOfCheckForException | exceptions | yes | ported |
 | ReturnFromFinally | exceptions | yes | ported |
-| ObjectExtendsThrowable | exceptions | no | not yet |
-| ErrorUsageWithThrowable | exceptions | no | not yet |
+| ObjectExtendsThrowable | exceptions | no | ported |
+| ErrorUsageWithThrowable | exceptions | no | ported |
 | MemberNameEqualsClassName | naming | yes | ported |
 | NoNameShadowing | naming | yes | ported |
-| BooleanPropertyNaming | naming | no | not yet |
-| NonBooleanPropertyPrefixedWithIs | naming | no | not yet |
+| BooleanPropertyNaming | naming | no | ported |
+| NonBooleanPropertyPrefixedWithIs | naming | no | ported |
 | SpreadOperator | performance | yes | ported |
 | ArrayPrimitive | performance | yes | ported |
 | CouldBeSequence | performance | no | not yet |
 | AvoidReferentialEquality | potential-bugs | yes | ported |
 | Deprecation | potential-bugs | no | ported |
-| DontDowncastCollectionTypes | potential-bugs | no | not yet |
+| DontDowncastCollectionTypes | potential-bugs | no | ported |
 | DoubleMutabilityForCollection | potential-bugs | yes | ported |
 | ElseCaseInsteadOfExhaustiveWhen | potential-bugs | no | not yet |
-| ExitOutsideMain | potential-bugs | no | not yet |
+| ExitOutsideMain | potential-bugs | no | ported |
 | HasPlatformType | potential-bugs | yes | ported |
 | ImplicitDefaultLocale | potential-bugs | yes | ported |
 | MapGetWithNotNullAssertionOperator | potential-bugs | yes | ported |
@@ -45,20 +45,20 @@ detekt's default-detekt-config.yml.
 | NullCheckOnMutableProperty | potential-bugs | no | not yet |
 | UnnamedParameterUse | potential-bugs | no | not yet |
 | UnnecessaryNotNullOperator | potential-bugs | yes | ported |
-| UnnecessaryNotNullCheck | potential-bugs | no | not yet |
+| UnnecessaryNotNullCheck | potential-bugs | no | ported |
 | UnnecessarySafeCall | potential-bugs | yes | ported |
 | UnreachableCode | potential-bugs | yes | ported |
 | UnsafeCallOnNullableType | potential-bugs | yes | ported |
 | UnsafeCast | potential-bugs | yes | ported |
 | IgnoredReturnValue | potential-bugs | yes | ported |
 | ImplicitUnitReturnType | potential-bugs | no | not yet |
-| NullableToStringCall | potential-bugs | no | not yet |
+| NullableToStringCall | potential-bugs | no | ported |
 | UnreachableCatchBlock | potential-bugs | yes | ported |
-| CastToNullableType | potential-bugs | no | not yet |
-| CastNullableToNonNullableType | potential-bugs | no | not yet |
+| CastToNullableType | potential-bugs | no | ported |
+| CastNullableToNonNullableType | potential-bugs | no | ported |
 | UnusedUnaryOperator | potential-bugs | yes | ported |
 | PropertyUsedBeforeDeclaration | potential-bugs | no | not yet |
-| CharArrayToStringCall | potential-bugs | no | not yet |
+| CharArrayToStringCall | potential-bugs | no | ported |
 | MissingSuperCall | potential-bugs | no | not yet |
 | CanBeNonNullable | style | no | not yet |
 | ForbiddenAnnotation | style | no | not yet |
@@ -80,7 +80,7 @@ detekt's default-detekt-config.yml.
 | UnnecessaryBracesAroundTrailingLambda | style | no | not yet |
 | UnnecessaryFilter | style | yes | ported |
 | UnnecessaryLet | style | no | not yet |
-| NullableBooleanCheck | style | no | not yet |
+| NullableBooleanCheck | style | no | ported |
 | VarCouldBeVal | style | yes | ported |
 | ForbiddenVoid | style | yes | ported |
 | ExplicitCollectionElementAccessMethod | style | no | not yet |
@@ -88,7 +88,7 @@ detekt's default-detekt-config.yml.
 | UseRequire | style | yes | ported |
 | UseCheckOrError | style | yes | ported |
 | RedundantExplicitType | style | no | not yet |
-| UseEmptyCounterpart | style | no | not yet |
+| UseEmptyCounterpart | style | no | ported |
 | UseCheckNotNull | style | yes | ported |
 | UseRequireNotNull | style | yes | ported |
 | RedundantHigherOrderMapUsage | style | yes | ported |
@@ -98,9 +98,9 @@ detekt's default-detekt-config.yml.
 | UseOrEmpty | style | yes | ported |
 | UseAnyOrNoneInsteadOfFind | style | yes | ported |
 | MaxChainedCallsOnSameLine | style | no | not yet |
-| UseSumOfInsteadOfFlatMapSize | style | no | not yet |
+| UseSumOfInsteadOfFlatMapSize | style | no | ported |
 | DoubleNegativeExpression | style | no | not yet |
 | UnnecessaryReversed | style | no | not yet |
 | UnnecessaryFullyQualifiedName | style | no | not yet |
 
-Total: 93 rules; 44 ported (all 43 active by default, plus Deprecation).
+Total: 93 rules; 59 ported (all 43 active by default).
