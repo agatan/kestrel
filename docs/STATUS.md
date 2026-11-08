@@ -107,7 +107,11 @@ depends on. Model export only needs Gradle configuration.
    reasons. Lint debug/release tests: 4,768 passed, 0 failed, 115 existing ignored; no new
    ignored cases. Script-rule cost (~1.5x parse): add Rust-side selectors such as ESLint-style
    callee filters before calling JS.
-6. Performance: profile the full real project once the complete model is available.
+6. Performance: full real project `ktrs check` is ~8 s wall / ~80 s CPU on 10 cores (body
+   phase 5.3 s). `/usr/bin/sample` profile: no dominant hotspot; top self time is
+   `Resolver::class_like` (~4.5%, RwLock read contention on the sharded class memo), then
+   `top_level_callables`, the tower loop, interning and jar inflation (zlib). Candidates:
+   a lock-free or per-thread front cache for `class_like`/`top_level_callables`.
 
 ## Work in progress (`docs/wip/`)
 
