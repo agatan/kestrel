@@ -328,7 +328,7 @@ impl<'t> Builder<'t> {
         if let ArenaKey::Body(id) = self.key {
             return (f(self), id);
         }
-        let id = BodyId(self.bodies.len() as u32);
+        let id = BodyId::new(self.bodies.len() as u32);
         self.bodies.push(Body::default());
         let outer = std::mem::take(&mut self.arena);
         self.saved.push((self.key, outer));
@@ -375,7 +375,7 @@ impl<'t> Builder<'t> {
     }
 
     pub fn expr(&mut self, source: Source, kind: ExprKind) -> ExprId {
-        let id = ExprId(self.arena.exprs.len() as u32);
+        let id = ExprId::new(self.arena.exprs.len() as u32);
         self.arena.exprs.push(Expr { source, kind, annotations: Default::default(), ty: None });
         id
     }
@@ -393,7 +393,7 @@ impl<'t> Builder<'t> {
     }
 
     pub fn decl(&mut self, decl: Decl) -> DeclId {
-        let id = DeclId(self.arena.decls.len() as u32);
+        let id = DeclId::new(self.arena.decls.len() as u32);
         self.arena.decls.push(decl);
         id
     }
@@ -405,7 +405,7 @@ impl<'t> Builder<'t> {
             name: *names::NO_NAME_PROVIDED_,
             origin: DeclOrigin::Source,
             modifiers: Modifiers::default(),
-            annotations: Vec::new(),
+            annotations: Vec::new().into(),
             kind: DeclKind::DanglingModifierList { context_parameters: Vec::new() },
         })
     }
@@ -423,7 +423,7 @@ impl<'t> Builder<'t> {
     }
 
     pub fn type_ref(&mut self, source: Source, kind: TypeRefKind) -> TypeRefId {
-        let id = TypeRefId(self.arena.type_refs.len() as u32);
+        let id = TypeRefId::new(self.arena.type_refs.len() as u32);
         self.arena.type_refs.push(TypeRef { source, kind, annotations: Default::default(), ty: None });
         id
     }
@@ -463,7 +463,7 @@ impl<'t> Builder<'t> {
                 tr.source = tr.source.with_kind(kind);
             }
         }
-        let id = TypeRefId(self.arena.type_refs.len() as u32);
+        let id = TypeRefId::new(self.arena.type_refs.len() as u32);
         self.arena.type_refs.push(tr);
         id
     }

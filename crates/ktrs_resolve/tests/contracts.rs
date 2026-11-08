@@ -24,7 +24,7 @@ fn diagnostics(src: &str) -> Option<Vec<(&'static str, String)>> {
     let p = build(&[m], &cp).resolve_all();
     let settings = DiagnosticSettings::default();
     let trees = &p.trees;
-    let checked = check_files(p.phase, &|f: FileId| &trees[f.idx()], &[FileId(0)], &|_| &settings, p.diagnostics.iter().map(|(d, _)| d.clone()).collect());
+    let checked = check_files(p.phase, &|f: FileId| &trees[f.idx()], &[FileId::new(0)], &|_| &settings, p.diagnostics.iter().map(|(d, _)| d.clone()).collect());
     Some(checked.iter().map(|d| (d.factory, d.range(&trees[0]).map(|(s, e)| src[s as usize..e as usize].to_string()).unwrap_or_default())).collect())
 }
 

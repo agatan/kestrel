@@ -193,8 +193,8 @@ impl BodyResolver {
         }
         let d = self.arena.decls[decl.idx()].clone();
         let (kind, tps): (CallableKind, Vec<DeclId>) = match &d.kind {
-            DeclKind::Function(f) => (CallableKind::Function, f.type_parameters.clone()),
-            DeclKind::Property(p) => (CallableKind::Property, p.type_parameters.clone()),
+            DeclKind::Function(f) => (CallableKind::Function, f.type_parameters.to_vec()),
+            DeclKind::Property(p) => (CallableKind::Property, p.type_parameters.to_vec()),
             DeclKind::Constructor(_) => (CallableKind::Constructor, Vec::new()),
             other => panic!("not a local callable: {other:?}"),
         };

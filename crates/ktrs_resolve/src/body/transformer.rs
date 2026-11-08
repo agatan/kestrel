@@ -273,21 +273,21 @@ impl BodyResolver {
 
     /// Allocates a node created by resolution.
     pub fn alloc(&mut self, source: Source, kind: ExprKind, ty: Option<TypeId>) -> ExprId {
-        let id = ExprId(self.arena.exprs.len() as u32);
+        let id = ExprId::new(self.arena.exprs.len() as u32);
         self.arena.exprs.push(Expr { source, kind, annotations: Default::default(), ty });
         id
     }
 
     /// Allocates a type ref created by resolution.
     pub fn alloc_type_ref(&mut self, tr: TypeRef) -> TypeRefId {
-        let id = TypeRefId(self.arena.type_refs.len() as u32);
+        let id = TypeRefId::new(self.arena.type_refs.len() as u32);
         self.arena.type_refs.push(tr);
         id
     }
 
     /// Allocates a declaration created by resolution (e.g. `it`).
     pub fn alloc_decl(&mut self, d: Decl) -> DeclId {
-        let id = DeclId(self.arena.decls.len() as u32);
+        let id = DeclId::new(self.arena.decls.len() as u32);
         self.arena.decls.push(d);
         self.local_symbols.push(None);
         id

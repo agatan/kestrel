@@ -232,7 +232,7 @@ impl SourceProvider {
         let params: Vec<DeclId> = match &decl.kind {
             DeclKind::Function(f) => f.context_parameters.iter().chain(&f.value_parameters).copied().collect(),
             DeclKind::Constructor(c) => c.context_parameters.iter().chain(&c.value_parameters).copied().collect(),
-            DeclKind::Property(p) => p.context_parameters.clone(),
+            DeclKind::Property(p) => p.context_parameters.to_vec(),
             _ => Vec::new(),
         };
         self.register_value_parameters(file, &params, syms);

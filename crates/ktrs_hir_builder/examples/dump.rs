@@ -6,7 +6,7 @@ fn main() {
     let with_sources = std::env::args().any(|a| a == "--sources");
     let text = std::fs::read_to_string(&path).expect("read file");
     let tree = ktrs_syntax::parse_file(&text);
-    let file = ktrs_hir_builder::build_file(&tree, FileId(0));
+    let file = ktrs_hir_builder::build_file(&tree, FileId::new(0));
     if with_sources {
         print!("{}", ktrs_hir_builder::hir_dump_with_sources(&file, &tree));
     } else {

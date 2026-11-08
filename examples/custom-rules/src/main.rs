@@ -136,7 +136,7 @@ mod tests {
         let engine = ktrs_lint::Engine::with_type_resolution(&super::providers(), &config, Path::new("/")).expect("engine");
         let tree = &project.trees[0];
         let issues = ktrs_resolve::body::pipeline::with_big_stacks(|| {
-            let semantic = ktrs_resolve::semantic::FileSemantic::new(project.phase, ktrs_sema::hir::FileId(0), tree, Vec::new());
+            let semantic = ktrs_resolve::semantic::FileSemantic::new(project.phase, ktrs_sema::hir::FileId::new(0), tree, Vec::new());
             engine.lint_with_semantic("/Test.kt", tree, Some(&semantic))
         });
         Some(issues.into_iter().map(|i| format!("{}:{} {}", i.line, i.column, i.finding.message)).collect())

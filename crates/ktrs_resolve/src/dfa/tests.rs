@@ -259,7 +259,7 @@ struct T {
 }
 
 fn local_symbol(name: &str, kind: CallableKind, ty: TypeId) -> CallableSymbol {
-    let d = CallableData::new(kind, CallableId::top_level(FqName::parse(""), Name::new(name)), Origin::Source { session: SessionId(0), file: FileId(0), decl: DeclId(0) });
+    let d = CallableData::new(kind, CallableId::top_level(FqName::parse(""), Name::new(name)), Origin::Source { session: SessionId(0), file: FileId::new(0), decl: DeclId::new(0) });
     d.return_type.set(ty).unwrap();
     CallableSymbol::alloc(d)
 }
@@ -272,7 +272,7 @@ impl T {
     /// Fixture for the `index`-th top-level declaration (a function).
     fn with_function(src: &str, index: usize) -> T {
         let tree = ktrs_syntax::parse_file(src);
-        let file = ktrs_hir_builder::build_file(&tree, FileId(0));
+        let file = ktrs_hir_builder::build_file(&tree, FileId::new(0));
         let f_id = file.declarations[index];
         let DeclKind::Function(fd) = &file.decl(f_id).kind else { panic!("expected a function") };
         let body = fd.body.expect("body").body;
@@ -296,21 +296,21 @@ impl T {
     fn decl(&self, name: &str) -> DeclKey {
         let b = self.h.file.body(self.body);
         let i = b.decls.iter().position(|d| d.name.as_str() == name).unwrap_or_else(|| panic!("no declaration {}", name));
-        DeclKey { body: Some(self.body), decl: DeclId(i as u32) }
+        DeclKey { body: Some(self.body), decl: DeclId::new(i as u32) }
     }
 
     /// The `n`-th anonymous function of the body arena.
     fn lambda(&self, n: usize) -> DeclKey {
         let b = self.h.file.body(self.body);
         let i = b.decls.iter().enumerate().filter(|(_, d)| matches!(d.kind, DeclKind::AnonymousFunction(_))).nth(n).expect("lambda").0;
-        DeclKey { body: Some(self.body), decl: DeclId(i as u32) }
+        DeclKey { body: Some(self.body), decl: DeclId::new(i as u32) }
     }
 
     /// The `n`-th loop of the body arena.
     fn loop_key(&self, n: usize) -> LoopKey {
         let b = self.h.file.body(self.body);
         let i = b.exprs.iter().enumerate().filter(|(_, e)| matches!(e.kind, ExprKind::While { .. } | ExprKind::DoWhile { .. })).nth(n).expect("loop").0;
-        LoopKey { body: self.body, expr: hir::ExprId(i as u32) }
+        LoopKey { body: self.body, expr: hir::ExprId::new(i as u32) }
     }
 
     fn expr(&mut self, shape: ExprShape, ty: Option<TypeId>, label: &str) -> ExprRef {
@@ -1099,7 +1099,7 @@ impl T {
     fn nth_decl(&self, name: &str, n: usize) -> DeclKey {
         let b = self.h.file.body(self.body);
         let i = b.decls.iter().enumerate().filter(|(_, d)| d.name.as_str() == name).nth(n).unwrap_or_else(|| panic!("no declaration {}", name)).0;
-        DeclKey { body: Some(self.body), decl: DeclId(i as u32) }
+        DeclKey { body: Some(self.body), decl: DeclId::new(i as u32) }
     }
 
     fn labeled_access(&mut self, s: CallableSymbol, label: &str) -> ExprRef {

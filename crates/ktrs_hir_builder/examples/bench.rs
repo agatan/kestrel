@@ -37,7 +37,7 @@ fn main() {
                 let t0 = Instant::now();
                 let tree = ktrs_syntax::parse_file(text);
                 let t1 = Instant::now();
-                let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| ktrs_hir_builder::build_file(&tree, FileId(i as u32))));
+                let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| ktrs_hir_builder::build_file(&tree, FileId::new(i as u32))));
                 let t2 = Instant::now();
                 parse += t1 - t0;
                 build += t2 - t1;

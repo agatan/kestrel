@@ -159,10 +159,10 @@ pub fn lint_typed_named_files_with_language(provider: RuleProvider, rule_config:
         language,
     };
     let project = ktrs_resolve::harness::build(&[module], &classpath).resolve_all();
-    let header: Vec<_> = project.diagnostics.iter().filter(|(d, _)| d.file.0 == 0).map(|(d, _)| d.clone()).collect();
+    let header: Vec<_> = project.diagnostics.iter().filter(|(d, _)| d.file.raw() == 0).map(|(d, _)| d.clone()).collect();
     let tree = &project.trees[0];
     let mut issues = ktrs_resolve::body::pipeline::with_big_stacks(|| {
-        let semantic = ktrs_resolve::semantic::FileSemantic::new(project.phase, ktrs_sema::hir::FileId(0), tree, header)
+        let semantic = ktrs_resolve::semantic::FileSemantic::new(project.phase, ktrs_sema::hir::FileId::new(0), tree, header)
             .with_source_trees(|id| project.trees.get(id as usize));
         engine.lint_with_semantic("/project/Test.kt", tree, Some(&semantic))
     });

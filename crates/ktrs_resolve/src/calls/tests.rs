@@ -104,7 +104,7 @@ fn env_with(source: &str, version: LanguageVersion) -> Option<Env> {
     run_status(resolver, &sessions);
     let session = CallResolutionSession::new(resolver, sessions[0]);
     let file_scopes = crate::scopes::file_scopes(resolver, SessionId(0), 0).scopes.clone();
-    Some(Env { resolver, session, file: FileId(0), file_scopes })
+    Some(Env { resolver, session, file: FileId::new(0), file_scopes })
 }
 
 /// The test driver (body resolution stand-in).
@@ -135,7 +135,7 @@ impl<'e> TestHost<'e> {
 
     fn local(&mut self, name: &str, ty: TypeId) -> CallableSymbol {
         let n = Name::identifier(name);
-        let mut d = CallableData::new(CallableKind::LocalVariable, CallableId::top_level(FqName::ROOT, n), Origin::Local { session: SessionId(0), file: self.env.file, body: BodyId(0), decl: DeclId(0) });
+        let mut d = CallableData::new(CallableKind::LocalVariable, CallableId::top_level(FqName::ROOT, n), Origin::Local { session: SessionId(0), file: self.env.file, body: BodyId::new(0), decl: DeclId::new(0) });
         d.dispatch_class = None;
         let s = CallableSymbol::alloc(d);
         s.data().return_type.set(ty).expect("fresh");

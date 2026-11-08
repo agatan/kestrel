@@ -202,7 +202,7 @@ impl Builder<'_> {
                 name: *names::DESTRUCT_,
                 origin: DeclOrigin::DestructuringDeclarationContainer,
                 modifiers,
-                annotations,
+                annotations: annotations.into(),
                 kind: DeclKind::Property(property),
             },
         );
@@ -282,7 +282,7 @@ impl Builder<'_> {
                     if let (Some(pc), Some(fir_pc)) = (class_or_object.primary_constructor(t), super_types.primary_constructor) {
                         let fir_params = match &b.d(fir_pc).kind {
                             DeclKind::Constructor(c) => c.value_parameters.clone(),
-                            _ => Vec::new(),
+                            _ => Vec::new().into(),
                         };
                         for (kt_parameter, fir_parameter) in pc.value_parameters(t).into_iter().zip(fir_params) {
                             if kt_parameter.has_val_or_var(t) {
@@ -332,8 +332,8 @@ impl Builder<'_> {
                             name,
                             origin: DeclOrigin::Source,
                             modifiers,
-                            annotations,
-                            kind: DeclKind::Class(ClassDecl {
+                            annotations: annotations.into(),
+                            kind: DeclKind::Class(Box::new(ClassDecl {
                                 class_id,
                                 class_kind,
                                 type_parameters: type_parameters.clone(),
@@ -344,7 +344,7 @@ impl Builder<'_> {
                                 companion,
                                 delegate_fields: super_types.delegate_fields,
                                 is_local,
-                            }),
+                            })),
                         },
                     );
                 });
@@ -592,7 +592,7 @@ impl Builder<'_> {
             name: Name::new(&format!("$$delegate_{field_ord}")),
             origin: DeclOrigin::DelegateField,
             modifiers,
-            annotations: Vec::new(),
+            annotations: Vec::new().into(),
             kind: DeclKind::Field { type_ref: return_type, initializer },
         })
     }
@@ -684,13 +684,13 @@ impl Builder<'_> {
                     name: *names::INIT_,
                     origin: DeclOrigin::Source,
                     modifiers,
-                    annotations,
+                    annotations: annotations.into(),
                     kind: DeclKind::Constructor(ConstructorDecl {
                         is_primary: true,
                         is_error: is_error_constructor,
-                        type_parameters: Vec::new(),
-                        context_parameters,
-                        value_parameters,
+                        type_parameters: Vec::new().into(),
+                        context_parameters: context_parameters.into(),
+                        value_parameters: value_parameters.into(),
                         return_type,
                         delegated_call,
                         body: None,
@@ -769,17 +769,17 @@ impl Builder<'_> {
                     name: *names::INIT_,
                     origin: DeclOrigin::Source,
                     modifiers,
-                    annotations,
+                    annotations: annotations.into(),
                     kind: DeclKind::Constructor(ConstructorDecl {
                         is_primary: false,
                         is_error: false,
-                        type_parameters: Vec::new(),
-                        context_parameters,
+                        type_parameters: Vec::new().into(),
+                        context_parameters: context_parameters.into(),
                         value_parameters,
                         return_type: self_type_ref,
                         delegated_call,
                         body,
-                        contract,
+                        contract: contract.map(Box::new),
                         is_local: b.ctx.in_local_context,
                     }),
                 },
@@ -857,7 +857,7 @@ impl Builder<'_> {
                 name,
                 origin: DeclOrigin::Source,
                 modifiers,
-                annotations,
+                annotations: annotations.into(),
                 kind: DeclKind::EnumEntry { return_type: delegated_enum_self_type_ref, initializer },
             })
         })
@@ -914,8 +914,8 @@ impl Builder<'_> {
                 name: *names::ANONYMOUS_,
                 origin: DeclOrigin::Source,
                 modifiers: Modifiers(Modifiers::LOCAL | Modifiers::FINAL),
-                annotations: Vec::new(),
-                kind: DeclKind::AnonymousObject(ClassDecl {
+                annotations: Vec::new().into(),
+                kind: DeclKind::AnonymousObject(Box::new(ClassDecl {
                     class_id: anonymous_id,
                     class_kind: ClassKind::EnumEntry,
                     type_parameters: Vec::new(),
@@ -926,7 +926,7 @@ impl Builder<'_> {
                     companion: None,
                     delegate_fields: Vec::new(),
                     is_local: true,
-                }),
+                })),
             },
         );
         self.expr(enum_entry_source, ExprKind::AnonymousObject(decl_id))
@@ -974,8 +974,8 @@ impl Builder<'_> {
                         name: *names::ANONYMOUS_,
                         origin: DeclOrigin::Source,
                         modifiers: Modifiers(Modifiers::LOCAL | Modifiers::FINAL),
-                        annotations,
-                        kind: DeclKind::AnonymousObject(ClassDecl {
+                        annotations: annotations.into(),
+                        kind: DeclKind::AnonymousObject(Box::new(ClassDecl {
                             class_id: anonymous_id,
                             class_kind: ClassKind::Class,
                             type_parameters: type_parameters.clone(),
@@ -986,7 +986,7 @@ impl Builder<'_> {
                             companion: None,
                             delegate_fields: super_types.delegate_fields,
                             is_local: true,
-                        }),
+                        })),
                     },
                 );
             });
@@ -1022,7 +1022,7 @@ impl Builder<'_> {
                     name,
                     origin: DeclOrigin::Source,
                     modifiers,
-                    annotations,
+                    annotations: annotations.into(),
                     kind: DeclKind::TypeAlias { type_parameters, expanded, is_local },
                 })
             })
@@ -1041,7 +1041,7 @@ impl Builder<'_> {
                 name: *names::INIT_,
                 origin: DeclOrigin::Source,
                 modifiers: Modifiers::default(),
-                annotations,
+                annotations: annotations.into(),
                 kind: DeclKind::AnonymousInitializer { body: Some(body) },
             })
         })
@@ -1061,7 +1061,7 @@ impl Builder<'_> {
             name: *names::NO_NAME_PROVIDED_,
             origin: DeclOrigin::Source,
             modifiers: Modifiers::default(),
-            annotations,
+            annotations: annotations.into(),
             kind: DeclKind::DanglingModifierList { context_parameters },
         })
     }
@@ -1098,12 +1098,12 @@ impl Builder<'_> {
                 name,
                 origin: DeclOrigin::DataClassMember,
                 modifiers: Modifiers(visibility | Modifiers::FINAL | Modifiers::OPERATOR),
-                annotations: Vec::new(),
+                annotations: Vec::new().into(),
                 kind: DeclKind::Function(FunctionDecl {
-                    type_parameters: Vec::new(),
+                    type_parameters: Vec::new().into(),
                     receiver: None,
-                    context_parameters: Vec::new(),
-                    value_parameters: Vec::new(),
+                    context_parameters: Vec::new().into(),
+                    value_parameters: Vec::new().into(),
                     return_type,
                     body: None,
                     has_expression_body: false,
@@ -1159,7 +1159,7 @@ impl Builder<'_> {
                 name: property_name,
                 origin: DeclOrigin::DataClassMember,
                 modifiers: Modifiers::default(),
-                annotations,
+                annotations: annotations.into(),
                 kind: DeclKind::ValueParameter(ValueParameterDecl {
                     type_ref,
                     default_value: Some(default_value),
@@ -1176,12 +1176,12 @@ impl Builder<'_> {
             name: *names::COPY,
             origin: DeclOrigin::DataClassMember,
             modifiers: Modifiers(Modifiers::FINAL),
-            annotations: Vec::new(),
+            annotations: Vec::new().into(),
             kind: DeclKind::Function(FunctionDecl {
-                type_parameters: Vec::new(),
+                type_parameters: Vec::new().into(),
                 receiver: None,
-                context_parameters: Vec::new(),
-                value_parameters,
+                context_parameters: Vec::new().into(),
+                value_parameters: value_parameters.into(),
                 return_type,
                 body: None,
                 has_expression_body: false,
@@ -1211,12 +1211,12 @@ impl Builder<'_> {
             name: *names::VALUES,
             origin: DeclOrigin::Source,
             modifiers,
-            annotations: Vec::new(),
+            annotations: Vec::new().into(),
             kind: DeclKind::Function(FunctionDecl {
-                type_parameters: Vec::new(),
+                type_parameters: Vec::new().into(),
                 receiver: None,
-                context_parameters: Vec::new(),
-                value_parameters: Vec::new(),
+                context_parameters: Vec::new().into(),
+                value_parameters: Vec::new().into(),
                 return_type: values_return,
                 body: Some(values_body),
                 has_expression_body: false,
@@ -1235,7 +1235,7 @@ impl Builder<'_> {
             name: *names::DEFAULT_VALUE_PARAMETER,
             origin: DeclOrigin::Source,
             modifiers: Modifiers::default(),
-            annotations: Vec::new(),
+            annotations: Vec::new().into(),
             kind: DeclKind::ValueParameter(ValueParameterDecl {
                 type_ref: string_type,
                 default_value: None,
@@ -1252,12 +1252,12 @@ impl Builder<'_> {
             name: *names::VALUE_OF,
             origin: DeclOrigin::Source,
             modifiers,
-            annotations: Vec::new(),
+            annotations: Vec::new().into(),
             kind: DeclKind::Function(FunctionDecl {
-                type_parameters: Vec::new(),
+                type_parameters: Vec::new().into(),
                 receiver: None,
-                context_parameters: Vec::new(),
-                value_parameters: vec![parameter],
+                context_parameters: Vec::new().into(),
+                value_parameters: vec![parameter].into(),
                 return_type: value_of_return,
                 body: Some(value_of_body),
                 has_expression_body: false,
@@ -1286,7 +1286,7 @@ impl Builder<'_> {
             name: *names::ENTRIES,
             origin: DeclOrigin::Source,
             modifiers,
-            annotations: Vec::new(),
+            annotations: Vec::new().into(),
             kind: DeclKind::Property(property),
         }));
     }
@@ -1352,29 +1352,29 @@ impl Builder<'_> {
                     is_lambda: false,
                     label,
                     receiver,
-                    context_parameters,
-                    value_parameters,
+                    context_parameters: context_parameters.into(),
+                    value_parameters: value_parameters.into(),
                     has_explicit_parameter_list: true,
                     return_type,
-                    type_parameters,
+                    type_parameters: type_parameters.into(),
                     body,
                     has_expression_body,
-                    contract, resolved: None
+                    contract: contract.map(Box::new), resolved: None
                 })
             } else {
                 DeclKind::Function(FunctionDecl {
-                    type_parameters,
+                    type_parameters: type_parameters.into(),
                     receiver,
-                    context_parameters,
-                    value_parameters,
+                    context_parameters: context_parameters.into(),
+                    value_parameters: value_parameters.into(),
                     return_type,
                     body,
                     has_expression_body,
                     is_local: b.ctx.in_local_context,
-                    contract,
+                    contract: contract.map(Box::new),
                 })
             };
-            b.set_decl(decl_id, Decl { source, name, origin: DeclOrigin::Source, modifiers, annotations, kind });
+            b.set_decl(decl_id, Decl { source, name, origin: DeclOrigin::Source, modifiers, annotations: annotations.into(), kind });
             if is_anonymous_function {
                 Fir::Expr(b.expr(source, ExprKind::AnonymousFunction(decl_id)))
             } else {
@@ -1473,7 +1473,7 @@ impl Builder<'_> {
         let decl_id = self.reserve_decl();
         let return_type = self.implicit_type();
         let receiver_type = self.implicit_type();
-        let receiver = ReceiverParameter { type_ref: receiver_type, source: literal_source.with_kind(Desugaring::ReceiverFromType), annotations: Vec::new() };
+        let receiver = ReceiverParameter { type_ref: receiver_type, source: literal_source.with_kind(Desugaring::ReceiverFromType), annotations: Vec::new().into() };
         let mut destructuring_variables = Vec::new();
         let mut value_parameters = Vec::new();
         for value_parameter in literal.value_parameters(t) {
@@ -1486,7 +1486,7 @@ impl Builder<'_> {
                         name: *names::DESTRUCT_,
                         origin: DeclOrigin::Source,
                         modifiers: Modifiers::default(),
-                        annotations: Vec::new(),
+                        annotations: Vec::new().into(),
                         kind: DeclKind::ValueParameter(ValueParameterDecl {
                             type_ref,
                             default_value: None,
@@ -1558,16 +1558,16 @@ impl Builder<'_> {
                 name: *names::ANONYMOUS_,
                 origin: DeclOrigin::Source,
                 modifiers: Modifiers::default(),
-                annotations: Vec::new(),
+                annotations: Vec::new().into(),
                 kind: DeclKind::AnonymousFunction(AnonymousFunctionDecl {
                     is_lambda: true,
                     label,
                     receiver: Some(receiver),
-                    context_parameters: Vec::new(),
-                    value_parameters,
+                    context_parameters: Vec::new().into(),
+                    value_parameters: value_parameters.into(),
                     has_explicit_parameter_list,
                     return_type,
-                    type_parameters: Vec::new(),
+                    type_parameters: Vec::new().into(),
                     body: Some(body),
                     has_expression_body: false,
                     contract: None, resolved: None
@@ -1586,7 +1586,7 @@ impl Builder<'_> {
         let annotations = self.filter_use_site_target(&all, AnnotationUseSiteTarget::Receiver);
         let remaining: Vec<ExprId> = all.into_iter().filter(|a| self.use_site_target_of(*a) != Some(AnnotationUseSiteTarget::Receiver)).collect();
         self.arena.type_refs[type_ref.idx()].annotations = remaining.into();
-        ReceiverParameter { type_ref, source, annotations }
+        ReceiverParameter { type_ref, source, annotations: annotations.into() }
     }
 
     // ======================================================================= parameters
@@ -1655,7 +1655,7 @@ impl Builder<'_> {
             name,
             origin: DeclOrigin::Source,
             modifiers,
-            annotations,
+            annotations: annotations.into(),
             kind: DeclKind::ValueParameter(ValueParameterDecl {
                 type_ref,
                 default_value,
@@ -1693,7 +1693,7 @@ impl Builder<'_> {
                     name,
                     origin: DeclOrigin::Source,
                     modifiers: Modifiers::default(),
-                    annotations: Vec::new(),
+                    annotations: Vec::new().into(),
                     kind: DeclKind::ValueParameter(ValueParameterDecl {
                         type_ref,
                         default_value: None,
@@ -1752,7 +1752,7 @@ impl Builder<'_> {
                 name: *names::BACKING_FIELD,
                 origin: DeclOrigin::Source,
                 modifiers: Modifiers(modifiers.0 & !Modifiers::LATEINIT),
-                annotations: field_annotations,
+                annotations: field_annotations.into(),
                 kind: DeclKind::BackingField { type_ref: backing_type, initializer: None, is_var: is_mutable, is_default: true },
             });
             let accessor_modifiers = Modifiers(modifiers.0 & (VISIBILITY_BITS | MODALITY_BITS | Modifiers::INLINE));
@@ -1797,7 +1797,7 @@ impl Builder<'_> {
                 name: property_name,
                 origin: DeclOrigin::Source,
                 modifiers,
-                annotations,
+                annotations: annotations.into(),
                 kind: DeclKind::Property(property),
             })
         })
@@ -1843,7 +1843,7 @@ impl Builder<'_> {
             let this_loc = b.loc(decl_id);
             let mut delegate = None;
             if is_local {
-                fir.type_parameters = b.convert_type_parameters(property);
+                fir.type_parameters = b.convert_type_parameters(property).into();
                 fir.backing_field = Some(b.to_fir_backing_field(property.field_declaration(t), property, property_type, Vec::new(), false));
                 modifiers.0 &= Modifiers::LATEINIT;
                 modifiers.set(Modifiers::LOCAL);
@@ -1862,7 +1862,7 @@ impl Builder<'_> {
                     delegate = Some(code);
                 }
             } else {
-                fir.type_parameters = b.convert_type_parameters(property);
+                fir.type_parameters = b.convert_type_parameters(property).into();
                 fir.type_parameters.extend(b.convert_dangling_type_parameters(property.0));
                 let type_parameters = fir.type_parameters.clone();
                 b.with_captured_type_parameters(true, &type_parameters, |b| {
@@ -1932,10 +1932,10 @@ impl Builder<'_> {
                     })
                     .collect()
             };
-            fir.context_parameters = b.add_context_parameters(property.context_parameter_lists(t));
+            fir.context_parameters = b.add_context_parameters(property.context_parameter_lists(t)).into();
             b.set_decl(
                 decl_id,
-                Decl { source: property_source, name: property_name, origin: DeclOrigin::Source, modifiers, annotations, kind: DeclKind::Property(fir) },
+                Decl { source: property_source, name: property_name, origin: DeclOrigin::Source, modifiers, annotations: annotations.into(), kind: DeclKind::Property(fir) },
             );
         });
         decl_id
@@ -1984,7 +1984,7 @@ impl Builder<'_> {
         let name = self.decl_name(property);
         let target = self.decl_ref(property);
         let type_parameters: Vec<DeclId> = match &self.arena_decl(property).kind {
-            DeclKind::Property(p) => p.type_parameters.clone(),
+            DeclKind::Property(p) => p.type_parameters.to_vec(),
             _ => Vec::new(),
         };
         let type_arguments = type_parameters
@@ -2028,7 +2028,7 @@ impl Builder<'_> {
                     let src = if d.source.is_real() { d.source } else { explicit_declaration_source.with_kind(Desugaring::DelegatedPropertyGetter) };
                     (d.annotations.clone(), d.modifiers, src)
                 }
-                None => (Vec::new(), Modifiers(if property_inline { Modifiers::INLINE } else { 0 }), explicit_declaration_source.with_kind(Desugaring::DelegatedPropertyGetter)),
+                None => (Default::default(), Modifiers(if property_inline { Modifiers::INLINE } else { 0 }), explicit_declaration_source.with_kind(Desugaring::DelegatedPropertyGetter)),
             };
             let id = existing_getter.unwrap_or_else(|| self.reserve_decl());
             let accessor_loc = self.loc(id);
@@ -2060,7 +2060,7 @@ impl Builder<'_> {
                     annotations,
                     kind: DeclKind::PropertyAccessor(AccessorDecl {
                         is_getter: true,
-                        value_parameters: Vec::new(),
+                        value_parameters: Vec::new().into(),
                         return_type,
                         body: Some(body),
                         has_expression_body: false,
@@ -2079,15 +2079,15 @@ impl Builder<'_> {
                     let src = if d.source.is_real() { d.source } else { explicit_declaration_source.with_kind(Desugaring::DelegatedPropertySetter) };
                     let param_annotations = match &d.kind {
                         DeclKind::PropertyAccessor(a) => a.value_parameters.first().map(|p| self.d(*p).annotations.clone()).unwrap_or_default(),
-                        _ => Vec::new(),
+                        _ => Vec::new().into(),
                     };
                     (d.annotations.clone(), d.modifiers, src, param_annotations)
                 }
                 None => (
-                    Vec::new(),
+                    Default::default(),
                     Modifiers(if property_inline { Modifiers::INLINE } else { 0 }),
                     explicit_declaration_source.with_kind(Desugaring::DelegatedPropertySetter),
-                    Vec::new(),
+                    Default::default(),
                 ),
             };
             let id = existing_setter.unwrap_or_else(|| self.reserve_decl());
@@ -2143,7 +2143,7 @@ impl Builder<'_> {
                     annotations,
                     kind: DeclKind::PropertyAccessor(AccessorDecl {
                         is_getter: false,
-                        value_parameters: vec![parameter],
+                        value_parameters: vec![parameter].into(),
                         return_type,
                         body: Some(body),
                         has_expression_body: false,
@@ -2221,7 +2221,7 @@ impl Builder<'_> {
                         name: *names::DEFAULT_VALUE_PARAMETER,
                         origin: DeclOrigin::Source,
                         modifiers: Modifiers::default(),
-                        annotations: parameter_annotations_from_property,
+                        annotations: parameter_annotations_from_property.into(),
                         kind: DeclKind::ValueParameter(ValueParameterDecl {
                             type_ref: param_type,
                             default_value: None,
@@ -2243,15 +2243,15 @@ impl Builder<'_> {
                         name: Name::new(if is_getter { "<get>" } else { "<set>" }),
                         origin: DeclOrigin::Source,
                         modifiers,
-                        annotations,
+                        annotations: annotations.into(),
                         kind: DeclKind::PropertyAccessor(AccessorDecl {
                             is_getter,
-                            value_parameters,
+                            value_parameters: value_parameters.into(),
                             return_type,
                             body,
                             has_expression_body: !accessor.has_block_body(t),
                             is_default: false,
-                            contract: outer_contract.or(inner_contract),
+                            contract: outer_contract.or(inner_contract).map(Box::new),
                         }),
                     },
                 );
@@ -2304,10 +2304,10 @@ impl Builder<'_> {
             name: Name::new("<get>"),
             origin: DeclOrigin::Source,
             modifiers,
-            annotations,
+            annotations: annotations.into(),
             kind: DeclKind::PropertyAccessor(AccessorDecl {
                 is_getter: true,
-                value_parameters: Vec::new(),
+                value_parameters: Vec::new().into(),
                 return_type,
                 body: None,
                 has_expression_body: false,
@@ -2332,7 +2332,7 @@ impl Builder<'_> {
             name: *names::DEFAULT_VALUE_PARAMETER,
             origin: DeclOrigin::Source,
             modifiers: Modifiers::default(),
-            annotations: parameter_annotations,
+            annotations: parameter_annotations.into(),
             kind: DeclKind::ValueParameter(ValueParameterDecl {
                 type_ref: property_type,
                 default_value: None,
@@ -2350,10 +2350,10 @@ impl Builder<'_> {
             name: Name::new("<set>"),
             origin: DeclOrigin::Source,
             modifiers,
-            annotations,
+            annotations: annotations.into(),
             kind: DeclKind::PropertyAccessor(AccessorDecl {
                 is_getter: false,
-                value_parameters: vec![parameter],
+                value_parameters: vec![parameter].into(),
                 return_type,
                 body: None,
                 has_expression_body: false,
@@ -2397,7 +2397,7 @@ impl Builder<'_> {
                     name: *names::BACKING_FIELD,
                     origin: DeclOrigin::Source,
                     modifiers,
-                    annotations,
+                    annotations: annotations.into(),
                     kind: DeclKind::BackingField { type_ref, initializer, is_var, is_default: false },
                 })
             }
@@ -2409,7 +2409,7 @@ impl Builder<'_> {
                     name: *names::BACKING_FIELD,
                     origin: DeclOrigin::Source,
                     modifiers,
-                    annotations: annotations_from_property,
+                    annotations: annotations_from_property.into(),
                     kind: DeclKind::BackingField { type_ref, initializer: None, is_var, is_default: true },
                 })
             }

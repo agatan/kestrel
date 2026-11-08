@@ -112,7 +112,7 @@ impl Suppressions {
             }
         }
         for (i, raw) in file.bodies.iter().enumerate() {
-            let body = ktrs_sema::hir::BodyId(i as u32);
+            let body = ktrs_sema::hir::BodyId::new(i as u32);
             let arena = bodies.resolved(body).map(|(a, _)| a).unwrap_or(raw);
             for e in &arena.exprs {
                 if let ExprKind::AnnotationCall { type_ref, arguments_body, resolved, .. } = &e.kind {

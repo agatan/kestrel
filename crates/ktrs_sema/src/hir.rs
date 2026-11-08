@@ -196,10 +196,18 @@ impl Source {
 
 macro_rules! id_type {
     ($($name:ident),*) => {$(
-        #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, PartialOrd, Ord)]
-        pub struct $name(pub u32);
+        /// Index into its arena (stored as `index + 1`: `Option` of it needs no extra space).
+        #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+        pub struct $name(crate::name::IdNz);
         impl $name {
-            #[inline] pub fn idx(self) -> usize { self.0 as usize }
+            #[inline] pub const fn new(index: u32) -> $name { $name(crate::name::IdNz::new(index)) }
+            #[inline] pub const fn raw(self) -> u32 { self.0.get() }
+            #[inline] pub const fn idx(self) -> usize { self.0.get() as usize }
+        }
+        impl std::fmt::Debug for $name {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                write!(f, concat!(stringify!($name), "({})"), self.raw())
+            }
         }
     )*};
 }
@@ -491,16 +499,17 @@ pub struct Decl {
     pub origin: DeclOrigin,
     pub modifiers: Modifiers,
     /// Annotation calls (`ExprKind::AnnotationCall`) in the owning arena.
-    pub annotations: Vec<ExprId>,
+    pub annotations: thin_vec::ThinVec<ExprId>,
     pub kind: DeclKind,
 }
 
 #[derive(Clone, Debug)]
 pub enum DeclKind {
     /// `FirRegularClass` (class, interface, object, enum, annotation class, companion).
-    Class(ClassDecl),
+    /// Boxed (like the other rare large kinds) to keep declarations small.
+    Class(Box<ClassDecl>),
     /// `FirAnonymousObject` (object literal or enum entry body).
-    AnonymousObject(ClassDecl),
+    AnonymousObject(Box<ClassDecl>),
     TypeAlias { type_parameters: Vec<DeclId>, expanded: TypeRefId, is_local: bool },
     /// `FirSimpleFunction`.
     Function(FunctionDecl),
@@ -551,16 +560,16 @@ pub struct ClassDecl {
 
 #[derive(Clone, Debug)]
 pub struct FunctionDecl {
-    pub type_parameters: Vec<DeclId>,
+    pub type_parameters: thin_vec::ThinVec<DeclId>,
     pub receiver: Option<ReceiverParameter>,
-    pub context_parameters: Vec<DeclId>,
-    pub value_parameters: Vec<DeclId>,
+    pub context_parameters: thin_vec::ThinVec<DeclId>,
+    pub value_parameters: thin_vec::ThinVec<DeclId>,
     pub return_type: TypeRefId,
     pub body: Option<Code>,
     /// `fun f() = expr` (body is a single expression).
     pub has_expression_body: bool,
     pub is_local: bool,
-    pub contract: Option<ContractDescription>,
+    pub contract: Option<Box<ContractDescription>>,
 }
 
 /// `FirContractDescription`.
@@ -578,7 +587,7 @@ pub enum ContractDescription {
 pub struct ReceiverParameter {
     pub type_ref: TypeRefId,
     pub source: Source,
-    pub annotations: Vec<ExprId>,
+    pub annotations: thin_vec::ThinVec<ExprId>,
 }
 
 #[derive(Clone, Debug)]
@@ -588,24 +597,24 @@ pub struct ConstructorDecl {
     pub is_error: bool,
     /// Always empty: FIR's constructor type parameters are references to the class's
     /// (`FirConstructedClassTypeParameterRef`); resolution uses the owner class's parameters.
-    pub type_parameters: Vec<DeclId>,
-    pub context_parameters: Vec<DeclId>,
-    pub value_parameters: Vec<DeclId>,
+    pub type_parameters: thin_vec::ThinVec<DeclId>,
+    pub context_parameters: thin_vec::ThinVec<DeclId>,
+    pub value_parameters: thin_vec::ThinVec<DeclId>,
     pub return_type: TypeRefId,
     /// `FirDelegatedConstructorCall` (implicit `super()` included); the root is a
     /// `DelegatedConstructorCall` or `MultiDelegatedConstructorCall` expression.
     pub delegated_call: Option<Code>,
     pub body: Option<Code>,
-    pub contract: Option<ContractDescription>,
+    pub contract: Option<Box<ContractDescription>>,
     pub is_local: bool,
 }
 
 #[derive(Clone, Debug)]
 pub struct PropertyDecl {
     pub is_var: bool,
-    pub type_parameters: Vec<DeclId>,
+    pub type_parameters: thin_vec::ThinVec<DeclId>,
     pub receiver: Option<ReceiverParameter>,
-    pub context_parameters: Vec<DeclId>,
+    pub context_parameters: thin_vec::ThinVec<DeclId>,
     pub return_type: TypeRefId,
     pub initializer: Option<Code>,
     /// `by expr` (a `WrappedDelegate` expression).
@@ -629,13 +638,13 @@ pub struct PropertyDecl {
 #[derive(Clone, Debug)]
 pub struct AccessorDecl {
     pub is_getter: bool,
-    pub value_parameters: Vec<DeclId>,
+    pub value_parameters: thin_vec::ThinVec<DeclId>,
     pub return_type: TypeRefId,
     pub body: Option<Code>,
     pub has_expression_body: bool,
     /// `FirDefaultPropertyAccessor` (no explicit body).
     pub is_default: bool,
-    pub contract: Option<ContractDescription>,
+    pub contract: Option<Box<ContractDescription>>,
 }
 
 /// `FirValueParameterKind`.
@@ -672,15 +681,15 @@ pub struct AnonymousFunctionDecl {
     pub is_lambda: bool,
     pub label: Option<Label>,
     pub receiver: Option<ReceiverParameter>,
-    pub context_parameters: Vec<DeclId>,
-    pub value_parameters: Vec<DeclId>,
+    pub context_parameters: thin_vec::ThinVec<DeclId>,
+    pub value_parameters: thin_vec::ThinVec<DeclId>,
     /// `hasExplicitParameterList` (lambdas with `->`); `it` is introduced during resolution.
     pub has_explicit_parameter_list: bool,
     pub return_type: TypeRefId,
-    pub type_parameters: Vec<DeclId>,
+    pub type_parameters: thin_vec::ThinVec<DeclId>,
     pub body: Option<Code>,
     pub has_expression_body: bool,
-    pub contract: Option<ContractDescription>,
+    pub contract: Option<Box<ContractDescription>>,
     /// Set by body resolution.
     pub resolved: Option<Box<ResolvedAnonymousFunction>>,
 }

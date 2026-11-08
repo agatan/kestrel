@@ -363,7 +363,7 @@ impl Builder<'_> {
             name,
             origin: DeclOrigin::Source,
             modifiers: Modifiers(Modifiers::LOCAL | Modifiers::FINAL),
-            annotations,
+            annotations: annotations.into(),
             kind: DeclKind::Property(local_property(return_type, Some(initializer), false)),
         })
     }
@@ -728,7 +728,7 @@ impl Builder<'_> {
                 name,
                 origin: DeclOrigin::Source,
                 modifiers: Modifiers(Modifiers::LOCAL | Modifiers::FINAL),
-                annotations,
+                annotations: annotations.into(),
                 kind: DeclKind::Property(property),
             });
             let block = self.to_fir_block(clause.catch_body(t).map(|b| b.0));
@@ -784,7 +784,7 @@ impl Builder<'_> {
                     name,
                     origin: DeclOrigin::Source,
                     modifiers: Modifiers(Modifiers::LOCAL | Modifiers::FINAL),
-                    annotations,
+                    annotations: annotations.into(),
                     kind: DeclKind::Property(property),
                 }))
             }
@@ -800,7 +800,7 @@ impl Builder<'_> {
                 name: *names::WHEN_SUBJECT,
                 origin: DeclOrigin::ImplicitWhenSubject,
                 modifiers: Modifiers(Modifiers::LOCAL | Modifiers::FINAL),
-                annotations: Vec::new(),
+                annotations: Vec::new().into(),
                 kind: DeclKind::Property(local_property(return_type, Some(initializer), false)),
             }));
         }
@@ -2082,7 +2082,7 @@ impl Builder<'_> {
         let _ = this_loc;
         self.set_decl(
             decl_id,
-            Decl { source: entry_source, name, origin: DeclOrigin::Source, modifiers, annotations, kind: DeclKind::Property(property) },
+            Decl { source: entry_source, name, origin: DeclOrigin::Source, modifiers, annotations: annotations.into(), kind: DeclKind::Property(property) },
         );
         decl_id
     }
@@ -2098,9 +2098,9 @@ pub(crate) fn positional(source: Source, expr: ExprId) -> Argument {
 pub(crate) fn local_property(return_type: TypeRefId, initializer: Option<Code>, is_var: bool) -> PropertyDecl {
     PropertyDecl {
         is_var,
-        type_parameters: Vec::new(),
+        type_parameters: Vec::new().into(),
         receiver: None,
-        context_parameters: Vec::new(),
+        context_parameters: Vec::new().into(),
         return_type,
         initializer,
         delegate: None,

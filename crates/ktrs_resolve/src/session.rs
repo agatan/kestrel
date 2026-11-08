@@ -185,7 +185,7 @@ impl ResolveSession {
             parents.push(p);
             for (di, s) in syms.decl_symbols.iter().enumerate() {
                 if let Some(DeclSymbol::Class(c)) = s {
-                    classes.insert(*c, SourceClassInfo { file_idx: fi as u32, decl: DeclId(di as u32), raw_supertypes: OnceLock::new() });
+                    classes.insert(*c, SourceClassInfo { file_idx: fi as u32, decl: DeclId::new(di as u32), raw_supertypes: OnceLock::new() });
                 }
             }
         }
@@ -260,7 +260,7 @@ fn front_slot(session: SessionId, id: ClassId) -> usize {
 
 impl Resolver {
     pub fn new(sessions: Vec<ResolveSession>) -> Resolver {
-        let max = sessions.iter().flat_map(|s| s.sources.files.iter().map(|f| f.id.0 + 1)).max().unwrap_or(0);
+        let max = sessions.iter().flat_map(|s| s.sources.files.iter().map(|f| f.id.raw() + 1)).max().unwrap_or(0);
         let mut file_locs = vec![(SessionId(u32::MAX), u32::MAX); max as usize];
         for s in &sessions {
             for (i, f) in s.sources.files.iter().enumerate() {

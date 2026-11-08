@@ -33,7 +33,7 @@ fn checked_with(source: &str, extra: &[(&str, &str)], only: &[&str], settings: D
         name: "sample".into(), files, dependencies: vec![], friends: vec![], language: LanguageVersionSettings::default(),
     }], &classpath).resolve_all();
     assert!(project.internal_errors.is_empty(), "{:?}", project.internal_errors);
-    check_files(project.phase, &|file| &project.trees[file.idx()], &[FileId(0)], &|_| &settings,
+    check_files(project.phase, &|file| &project.trees[file.idx()], &[FileId::new(0)], &|_| &settings,
         project.diagnostics.into_iter().map(|(diagnostic, _)| diagnostic).collect())
         .into_iter().filter(|diagnostic| only.is_empty() || only.contains(&diagnostic.factory))
         .map(|diagnostic| format!("{} {:?}", diagnostic.factory, diagnostic.args)).collect()

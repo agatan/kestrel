@@ -99,7 +99,7 @@ pub fn build(modules: &[MemoryModule], classpath: &[PathBuf]) -> MemoryProject {
                 java.push(ktrs_java::JavaSourceFile { path: PathBuf::from(name), text: Some(text.as_str().into()) });
                 continue;
             }
-            let id = FileId(trees.len() as u32);
+            let id = FileId::new(trees.len() as u32);
             let tree = if name.ends_with(".kts") { ktrs_syntax::parse_script(text) } else { ktrs_syntax::parse_file(text) };
             hirs.push(Arc::new(ktrs_hir_builder::build_file(&tree, id)));
             trees.push(tree);
@@ -176,7 +176,7 @@ impl MemoryProject {
         let phase = crate::body::pipeline::create_phase(r);
         let timings = crate::body::pipeline::with_big_stacks(|| crate::body::pipeline::run(phase, false));
         let mut all = r.sink.take_sorted();
-        let files: Vec<FileId> = (0..trees.len() as u32).map(FileId).collect();
+        let files: Vec<FileId> = (0..trees.len() as u32).map(FileId::new).collect();
         all.extend(crate::body::pipeline::collect_diagnostics(phase, &files));
         let diagnostics = all
             .into_iter()

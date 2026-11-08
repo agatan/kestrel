@@ -87,7 +87,7 @@ impl BodyResolver {
     }
 
     fn annotations_of(&self, r: DeclRef) -> Vec<ExprId> {
-        self.decl(r).annotations.clone()
+        self.decl(r).annotations.to_vec()
     }
 
     /// Resolves annotations of a declaration: arenas of non-local annotation arguments, or the
@@ -104,7 +104,7 @@ impl BodyResolver {
                 for a in annotations {
                     out.push(self.transform_expr(a, ResolutionMode::ContextIndependent));
                 }
-                self.arena.decls[d.idx()].annotations = out;
+                self.arena.decls[d.idx()].annotations = out.into();
             }
         }
     }
@@ -356,8 +356,8 @@ impl BodyResolver {
         let decl = self.arena.decls[d.idx()].clone();
         let (tps, receiver, context_params, value_params, return_type) = match &decl.kind {
             DeclKind::Function(f) => (f.type_parameters.clone(), f.receiver.clone(), f.context_parameters.clone(), f.value_parameters.clone(), Some(f.return_type)),
-            DeclKind::Property(p) => (p.type_parameters.clone(), p.receiver.clone(), p.context_parameters.clone(), Vec::new(), Some(p.return_type)),
-            DeclKind::Constructor(c) => (Vec::new(), None, c.context_parameters.clone(), c.value_parameters.clone(), None),
+            DeclKind::Property(p) => (p.type_parameters.clone(), p.receiver.clone(), p.context_parameters.clone(), Default::default(), Some(p.return_type)),
+            DeclKind::Constructor(c) => (Default::default(), None, c.context_parameters.clone(), c.value_parameters.clone(), None),
             _ => return,
         };
         let tp_ids: Vec<_> = sym.data().type_parameters.to_vec();
@@ -1311,7 +1311,7 @@ impl BodyResolver {
             name: Name::identifier("it"),
             origin: ktrs_sema::hir::DeclOrigin::Source,
             modifiers: Default::default(),
-            annotations: Vec::new(),
+            annotations: Vec::new().into(),
             kind: DeclKind::ValueParameter(ktrs_sema::hir::ValueParameterDecl {
                 type_ref,
                 default_value: None,

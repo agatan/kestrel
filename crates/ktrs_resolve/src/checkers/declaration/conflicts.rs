@@ -499,11 +499,11 @@ pub fn local_redeclarations_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, 
     match &d.decl.kind {
         DeclKind::Class(c) => groups.push(c.type_parameters.clone()),
         DeclKind::Function(f) => {
-            groups.push(f.type_parameters.clone());
+            groups.push(f.type_parameters.to_vec());
             groups.push(f.context_parameters.iter().chain(&f.value_parameters).copied().collect());
         }
         DeclKind::Property(p) => {
-            groups.push(p.type_parameters.clone());
+            groups.push(p.type_parameters.to_vec());
             if let Some(s) = p.setter.filter(|s| d.arena.decl(*s).source.is_real()) {
                 if let DeclKind::PropertyAccessor(a) = &d.arena.decl(s).kind {
                     groups.push(p.context_parameters.iter().chain(&a.value_parameters).copied().collect());

@@ -258,7 +258,7 @@ impl Builder<'_> {
             if self.use_site_target_of(a) == Some(target) {
                 let mut copy = self.e(a).clone();
                 copy.source = copy.source.with_kind(Desugaring::FromUseSiteTarget);
-                let id = ExprId(self.arena.exprs.len() as u32);
+                let id = ExprId::new(self.arena.exprs.len() as u32);
                 self.arena.exprs.push(copy);
                 out.push(id);
             }
@@ -312,7 +312,7 @@ impl Builder<'_> {
             name: parameter_name,
             origin: DeclOrigin::Source,
             modifiers,
-            annotations,
+            annotations: annotations.into(),
             kind: DeclKind::TypeParameter(TypeParameterDecl {
                 bounds,
                 is_reified: parameter.has_modifier(t, REIFIED_KEYWORD),
@@ -354,7 +354,7 @@ impl Builder<'_> {
                 name,
                 origin: DeclOrigin::DanglingTypeParameter,
                 modifiers: Modifiers::default(),
-                annotations: Vec::new(),
+                annotations: Vec::new().into(),
                 kind: DeclKind::TypeParameter(TypeParameterDecl {
                     bounds,
                     is_reified: false,

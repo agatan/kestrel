@@ -445,7 +445,7 @@ fn run_case(
     let settings = &case_settings;
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let resolved = project.resolve_all();
-        let file_ids: Vec<FileId> = (0..resolved.trees.len() as u32).map(FileId).collect();
+        let file_ids: Vec<FileId> = (0..resolved.trees.len() as u32).map(FileId::new).collect();
         let trees = &resolved.trees;
         let all = resolved
             .diagnostics

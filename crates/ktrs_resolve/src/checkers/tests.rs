@@ -81,7 +81,7 @@ pub fn check_resolved_with(text: &str, extra: &[(&str, &str)], only: &[&str]) ->
 pub fn check_resolved_with_settings(text: &str, extra: &[(&str, &str)], only: &[&str], settings: DiagnosticSettings) -> Vec<String> {
     let p = project_with(text, extra).resolve_all();
     let r = p.phase.r;
-    let bodies = super::context::PhaseBodies { phase: p.phase, file: ktrs_sema::hir::FileId(0) };
+    let bodies = super::context::PhaseBodies { phase: p.phase, file: ktrs_sema::hir::FileId::new(0) };
     let input = FileInput { r, session: SessionId(0), file_idx: 0, tree: &p.trees[0], bodies: &bodies, settings: &settings };
     let mut all = check_file(&input, Checkers::jvm());
     all.extend(p.diagnostics.into_iter().map(|(d, _)| d));
@@ -101,7 +101,7 @@ fn check_two_modules(lib: &str, app: &str, only: &[&str]) -> Vec<String> {
     };
     let p = build(&[module("lib", lib, vec![]), module("app", app, vec![0])], &classpath).resolve_all();
     let settings = DiagnosticSettings::default();
-    let file = ktrs_sema::hir::FileId(1);
+    let file = ktrs_sema::hir::FileId::new(1);
     let bodies = super::context::PhaseBodies { phase: p.phase, file };
     let input = FileInput { r: p.phase.r, session: SessionId(1), file_idx: 0, tree: &p.trees[1], bodies: &bodies, settings: &settings };
     let mut all = check_file(&input, Checkers::jvm());

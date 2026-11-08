@@ -19,7 +19,7 @@ fn resolve(files: &[(&str, &str)]) -> ResolvedProject {
 
 fn assert_no_diagnostics(project: &ResolvedProject) {
     let settings = DiagnosticSettings::default();
-    let files: Vec<_> = (0..project.trees.len() as u32).map(ktrs_sema::hir::FileId).collect();
+    let files: Vec<_> = (0..project.trees.len() as u32).map(ktrs_sema::hir::FileId::new).collect();
     let diagnostics = check_files(
         project.phase,
         &|file| &project.trees[file.idx()],

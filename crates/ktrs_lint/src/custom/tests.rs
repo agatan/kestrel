@@ -38,7 +38,7 @@ fn lint_typed(rules_yaml: &str, code: &str) -> Option<Vec<String>> {
     let project = ktrs_resolve::harness::build(&[module], &classpath).resolve_all();
     let tree = &project.trees[0];
     let issues = ktrs_resolve::body::pipeline::with_big_stacks(|| {
-        let semantic = ktrs_resolve::semantic::FileSemantic::new(project.phase, ktrs_sema::hir::FileId(0), tree, Vec::new());
+        let semantic = ktrs_resolve::semantic::FileSemantic::new(project.phase, ktrs_sema::hir::FileId::new(0), tree, Vec::new());
         engine.lint_with_semantic("/project/src/Test.kt", tree, Some(&semantic))
     });
     Some(render(issues))

@@ -254,8 +254,8 @@ impl<'a> Dumper<'a> {
         }
     }
 
-    fn contract(&mut self, c: &Option<ContractDescription>) -> String {
-        match c {
+    fn contract(&mut self, c: &Option<Box<ContractDescription>>) -> String {
+        match c.as_deref() {
             None => String::new(),
             Some(ContractDescription::Raw { effects, .. }) => {
                 let e: Vec<String> = effects.iter().map(|c| self.code_expr(*c)).collect();
@@ -517,7 +517,7 @@ impl<'a> Dumper<'a> {
 
     fn loop_target(t: LoopTarget) -> String {
         match t {
-            LoopTarget::Loop(e) => format!("@<loop#{}>", e.0),
+            LoopTarget::Loop(e) => format!("@<loop#{}>", e.raw()),
             LoopTarget::Error(k) => format!("@<ERROR {k:?}>"),
         }
     }
@@ -597,11 +597,11 @@ impl<'a> Dumper<'a> {
             }
             ExprKind::While { label, condition, block } => {
                 let l = label.map(|l| format!("{}@", l.name)).unwrap_or_default();
-                format!("{l}while#{} ({}) {}", id.0, self.expr(a, *condition), self.expr(a, *block))
+                format!("{l}while#{} ({}) {}", id.raw(), self.expr(a, *condition), self.expr(a, *block))
             }
             ExprKind::DoWhile { label, condition, block } => {
                 let l = label.map(|l| format!("{}@", l.name)).unwrap_or_default();
-                format!("{l}do#{} {} while ({})", id.0, self.expr(a, *block), self.expr(a, *condition))
+                format!("{l}do#{} {} while ({})", id.raw(), self.expr(a, *block), self.expr(a, *condition))
             }
             ExprKind::Break { target } => format!("break{}", Self::loop_target(*target)),
             ExprKind::Continue { target } => format!("continue{}", Self::loop_target(*target)),

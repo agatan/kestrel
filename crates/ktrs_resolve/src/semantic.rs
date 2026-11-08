@@ -203,7 +203,7 @@ impl<'t> FileSemantic<'t> {
         let file_symbols = &r.session(session).sources.file_symbols[file_idx as usize];
         for (i, d) in hir.decls.iter().enumerate() {
             if d.source.kind == SrcKind::Real && !d.source.node.is_none() {
-                if let Some(s) = file_symbols.get(DeclId(i as u32)) {
+                if let Some(s) = file_symbols.get(DeclId::new(i as u32)) {
                     let h = match s {
                         crate::source_provider::DeclSymbol::Class(c) => SymbolHandle::Class(c.0),
                         crate::source_provider::DeclSymbol::Callable(c) => SymbolHandle::Callable(c.0),
@@ -276,7 +276,7 @@ impl<'t> FileSemantic<'t> {
             // outermost-expression choices made by the walk (smart casts, implicit invoke).
             for (i, expr) in b.arena.exprs.iter().enumerate() {
                 if expr.source.kind == SrcKind::Real && !expr.source.node.is_none() && expr.ty.is_some() {
-                    let e = ExprId(i as u32);
+                    let e = ExprId::new(i as u32);
                     exprs.or_insert(expr.source.node.0, (bi, e));
                     if let Some(src) = callee_of(&expr.kind).and_then(reference_source) {
                         if !src.node.is_none() { callees.or_insert(src.node.0, (bi, e, src.kind == SrcKind::Real)); }
@@ -1380,7 +1380,7 @@ impl SemanticBackend for FileSemantic<'_> {
             _ => return false,
         };
         let Some(lookup) = &self.source_trees else { return false };
-        let Some(tree) = lookup(file.0) else { return false };
+        let Some(tree) = lookup(file.raw()) else { return false };
         let mut semantic = FileSemantic::new(self.phase, file, tree, Vec::new());
         semantic.source_trees = self.source_trees.clone();
         let Some(node) = semantic.declaration_node(symbol) else { return false };

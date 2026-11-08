@@ -6,7 +6,7 @@ use ktrs_sema::hir::*;
 
 fn dump(src: &str) -> String {
     let tree = ktrs_syntax::parse_file(src);
-    hir_dump(&build_file(&tree, FileId(0)))
+    hir_dump(&build_file(&tree, FileId::new(0)))
 }
 
 #[track_caller]
@@ -223,11 +223,11 @@ fn annotations_and_file() {
 #[test]
 fn contracts() {
     let tree = ktrs_syntax::parse_file("fun f(x: Any?) { contract { returns() implies (x != null) }; println() }\nfun g() contract [returns()] {}");
-    let file = build_file(&tree, FileId(0));
+    let file = build_file(&tree, FileId::new(0));
     let mut kinds = Vec::new();
     for d in &file.declarations {
         if let DeclKind::Function(f) = &file.decl(*d).kind {
-            kinds.push(match &f.contract {
+            kinds.push(match f.contract.as_deref() {
                 Some(ContractDescription::LegacyRaw { diagnostic, .. }) => format!("legacy {diagnostic:?}"),
                 Some(ContractDescription::Raw { effects, .. }) => format!("raw {}", effects.len()),
                 None => "none".into(),
@@ -240,7 +240,7 @@ fn contracts() {
 #[test]
 fn bodies_are_separate_arenas() {
     let tree = ktrs_syntax::parse_file("fun f(a: Int = 1) { val x = 2 }\nval p = 3");
-    let file = build_file(&tree, FileId(0));
+    let file = build_file(&tree, FileId::new(0));
     // Default value, function body and property initializer are three bodies.
     assert_eq!(file.bodies.len(), 3);
     let f = file.decl(file.declarations[0]);
@@ -249,7 +249,7 @@ fn bodies_are_separate_arenas() {
     assert!(body.decls.iter().any(|d| d.name.as_str() == "x"));
     // The return target of the body refers to the function in the file arena.
     let tree = ktrs_syntax::parse_file("fun f() { return }");
-    let file = build_file(&tree, FileId(0));
+    let file = build_file(&tree, FileId::new(0));
     let body = &file.bodies[0];
     let ret = body.exprs.iter().find_map(|e| match e.kind {
         ExprKind::Return { target, .. } => Some(target),
@@ -262,7 +262,7 @@ fn bodies_are_separate_arenas() {
 fn sources_point_at_cst() {
     let src = "fun f() { for (x in xs) {} }";
     let tree = ktrs_syntax::parse_file(src);
-    let file = build_file(&tree, FileId(0));
+    let file = build_file(&tree, FileId::new(0));
     let body = &file.bodies[0];
     let it = body.decls.iter().find(|d| d.name.as_str() == "<iterator>").unwrap();
     assert_eq!(it.source.kind, SrcKind::Desugared(Desugaring::DesugaredForLoop));

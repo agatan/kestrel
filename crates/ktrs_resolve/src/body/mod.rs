@@ -149,7 +149,7 @@ pub struct BodyPhase {
 
 impl BodyPhase {
     pub fn new(r: &'static Resolver, scope_sessions: Vec<&'static ScopeSession>) -> BodyPhase {
-        let max = r.sessions.iter().flat_map(|s| s.sources.files.iter().map(|f| f.id.0 + 1)).max().unwrap_or(0);
+        let max = r.sessions.iter().flat_map(|s| s.sources.files.iter().map(|f| f.id.raw() + 1)).max().unwrap_or(0);
         let mut files: Vec<Option<FileBodies>> = (0..max).map(|_| None).collect();
         for s in &r.sessions {
             for f in &s.sources.files {

@@ -46,7 +46,7 @@ static SOURCE_CONTRACTS: LazyLock<MemoMap<CallableSymbol, Option<Arc<ResolvedCon
 pub fn source_contract(phase: &'static BodyPhase, symbol: CallableSymbol) -> Option<Arc<ResolvedContract>> {
     let Origin::Source { session, file, decl } = symbol.data().origin else { return None };
     let DeclKind::Function(f) = &phase.r.hir_file(file).decl(decl).kind else { return None };
-    let Some(ContractDescription::LegacyRaw { contract_call, .. }) = f.contract else { return None };
+    let Some(ContractDescription::LegacyRaw { contract_call, .. }) = f.contract.as_deref() else { return None };
     let body = f.body?;
     // A contract whose resolution needs itself on this thread (through implicit types of
     // declarations calling the function with lambda arguments) is not available yet.
@@ -55,7 +55,7 @@ pub fn source_contract(phase: &'static BodyPhase, symbol: CallableSymbol) -> Opt
     }
     SOURCE_CONTRACTS.get_or_compute(symbol, || {
         let _guard = ComputingGuard::enter(symbol);
-        resolve_function_contract(phase, session, file, decl, symbol, body, contract_call).map(Arc::new)
+        resolve_function_contract(phase, session, file, decl, symbol, body, *contract_call).map(Arc::new)
     })
 }
 

@@ -64,7 +64,7 @@ impl Analysis {
         let mut work: Vec<(FileId, SessionId, PathBuf, Option<ktrs_syntax::SyntaxTree>)> = Vec::new();
         for (si, s) in project.sessions.iter().enumerate() {
             for p in &s.kotlin_sources {
-                work.push((FileId(work.len() as u32), SessionId(si as u32), p.clone(), parsed.remove(p)));
+                work.push((FileId::new(work.len() as u32), SessionId(si as u32), p.clone(), parsed.remove(p)));
             }
         }
         let files: Vec<SourceFile> = work
@@ -95,7 +95,7 @@ impl Analysis {
             .into_par_iter()
             .map(|(i, (session, file_ids))| {
                 let id = SessionId(i as u32);
-                let hirs = file_ids.iter().map(|f| files[f.0 as usize].hir.clone()).collect();
+                let hirs = file_ids.iter().map(|f| files[f.raw() as usize].hir.clone()).collect();
                 SessionState { id, session, sources: Arc::new(SourceProvider::new(id, hirs)), files: file_ids }
             })
             .collect();

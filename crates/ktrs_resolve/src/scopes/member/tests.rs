@@ -135,7 +135,7 @@ fn session(sources: &[&str]) -> Option<(&'static TestEnv, &'static ScopeSession)
     let files = sources
         .iter()
         .map(|s| {
-            let id = FileId(NEXT_FILE.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+            let id = FileId::new(NEXT_FILE.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
             Arc::new(ktrs_hir_builder::build_file(&ktrs_syntax::parse_file(s), id))
         })
         .collect();
@@ -310,7 +310,7 @@ fn resolve_headers(env: &TestEnv) {
     for (hir, syms) in env.sources.files.iter().zip(&env.sources.file_symbols) {
         let r = Resolve { env, hir, syms };
         for (i, s) in syms.decl_symbols.iter().enumerate() {
-            let d = DeclId(i as u32);
+            let d = DeclId::new(i as u32);
             match s {
                 Some(DeclSymbol::Class(c)) => {
                     let tps = &c.data().type_parameters;

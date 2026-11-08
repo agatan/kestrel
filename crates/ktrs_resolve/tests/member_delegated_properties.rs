@@ -63,7 +63,7 @@ fun <T> setterDelegate(): SetterDelegate<T> = TODO()
             project.diagnostics
         );
         let r = project.phase.r;
-        let file = r.hir_file(FileId(0));
+        let file = r.hir_file(FileId::new(0));
         let (session, idx) = r.file_loc(file.id);
         let symbols = &r.session(session).sources.file_symbols[idx as usize];
         let (i, p) = file
@@ -253,7 +253,7 @@ val top by lazy { Owner("text").text }
         ktrs_resolve::body::pipeline::run(phase, true)
     });
     assert!(timings.failures.is_empty(), "{:?}", timings.failures);
-    let files: Vec<_> = (0..9).map(FileId).collect();
+    let files: Vec<_> = (0..9).map(FileId::new).collect();
     assert!(r.sink.take_sorted().is_empty());
     assert!(ktrs_resolve::body::pipeline::collect_diagnostics(phase, &files).is_empty());
     for session in &r.sessions {

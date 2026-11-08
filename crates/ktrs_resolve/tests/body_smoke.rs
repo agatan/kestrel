@@ -19,7 +19,7 @@ fn resolve(src: &str) -> ktrs_resolve::harness::ResolvedProject {
 /// Types of all expressions whose source text equals `text`.
 fn types_of(p: &ktrs_resolve::harness::ResolvedProject, text: &str) -> Vec<String> {
     let tree = &p.trees[0];
-    let model = ktrs_resolve::body::model::FileModel::new(p.phase, ktrs_sema::hir::FileId(0));
+    let model = ktrs_resolve::body::model::FileModel::new(p.phase, ktrs_sema::hir::FileId::new(0));
     let mut out = Vec::new();
     for (i, n) in tree.nodes().iter().enumerate() {
         if &tree.text()[n.start as usize..n.end as usize] == text {
@@ -77,7 +77,7 @@ fn debug_lambda() {
 #[test]
 fn debug_unresolved() {
     let p = resolve("fun g() { val s = undefinedThing }\n");
-    for b in p.phase.file_results(ktrs_sema::hir::FileId(0)) {
+    for b in p.phase.file_results(ktrs_sema::hir::FileId::new(0)) {
         eprintln!("CONE {:?}", b.cone_diagnostics);
         for e in &b.arena.exprs {
             eprintln!("EXPR {:?} {:?}", e.kind, e.ty);
@@ -92,7 +92,7 @@ fn debug_local() {
         eprintln!("{t}: {:?}", types_of(&p, t));
     }
     eprintln!("{:?}", p.diagnostics.iter().map(|(d, r)| (d.factory, &d.args, r)).collect::<Vec<_>>());
-    for b in p.phase.file_results(ktrs_sema::hir::FileId(0)) {
+    for b in p.phase.file_results(ktrs_sema::hir::FileId::new(0)) {
         for (i, e) in b.arena.exprs.iter().enumerate() {
             eprintln!("EXPR {i} {:?} {:?} {:?}", e.kind, e.ty, e.source);
         }
@@ -171,8 +171,8 @@ fn debug_file() {
     for (_, m) in &p.internal_errors {
         let (Some(b), Some(d)) = (m.find("BodyId("), m.find("DeclId(")) else { continue };
         let num = |i: usize, skip: usize| -> u32 { m[i + skip..].split(')').next().unwrap().parse().unwrap() };
-        let file = p.phase.r.hir_file(ktrs_sema::hir::FileId(0));
-        let src = file.body(ktrs_sema::hir::BodyId(num(b, 7))).decl(ktrs_sema::hir::DeclId(num(d, 7))).source.node;
+        let file = p.phase.r.hir_file(ktrs_sema::hir::FileId::new(0));
+        let src = file.body(ktrs_sema::hir::BodyId::new(num(b, 7))).decl(ktrs_sema::hir::DeclId::new(num(d, 7))).source.node;
         let n = p.trees[0].node(ktrs_syntax::NodeId(src.0));
         let t = p.trees[0].text();
         let line = t[..n.start as usize].matches('\n').count() + 1;
