@@ -39,8 +39,16 @@ mod unreachable_code;
 mod wrong_equals_type_parameter;
 
 /// Rules in detekt's `PotentialBugProvider` order .
+mod missing_use_call;
+mod null_check_on_mutable_property;
+mod unnamed_parameter_use;
+
 pub fn providers() -> Vec<RuleProvider> {
     vec![
+        missing_use_call::provider(),
+        null_check_on_mutable_property::provider(),
+        unnamed_parameter_use::provider(),
+
         else_case_instead_of_exhaustive_when::provider(),
         implicit_unit_return_type::provider(),
         missing_super_call::provider(),

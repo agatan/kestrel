@@ -164,6 +164,8 @@ pub struct SymbolInfo {
     pub modifiers: Modifiers,
     /// A callable with an extension receiver.
     pub is_extension: bool,
+    /// `KaFunctionSymbol.hasStableParameterNames` (false for non-functions).
+    pub has_stable_parameter_names: bool,
     /// A local declaration (inside a body).
     pub is_local: bool,
 }
@@ -348,6 +350,9 @@ pub trait SemanticBackend: Sync {
     /// callee `REFERENCE_EXPRESSION`, `OPERATION_REFERENCE`/binary/unary/array access,
     /// `CALLABLE_REFERENCE_EXPRESSION`, `SUPER_TYPE_CALL_ENTRY`, delegation calls.
     fn call(&self, node: NodeId) -> Option<CallInfo>;
+    /// The implicit `iterator`, `hasNext` and `next` calls of a `for` expression
+    /// (`KtForExpression.mainReference.resolveToSymbols()`).
+    fn for_loop_calls(&self, node: NodeId) -> Vec<CallInfo>;
     /// The symbol a name reference (`REFERENCE_EXPRESSION`, `this`, a type's user type) resolves to.
     fn reference(&self, node: NodeId) -> Option<SymbolHandle>;
     /// Symbol declared by `node` (`FUN`, `PROPERTY`, `CLASS`, `OBJECT_DECLARATION`, `VALUE_PARAMETER`,
@@ -379,6 +384,9 @@ pub trait SemanticBackend: Sync {
     /// The type `fq_name<*, ...>` of a class visible from the file's module.
     fn class_type(&self, fq_name: &str) -> Option<TypeHandle>;
 
+    /// `findTopLevelCallables(packageName, name)` in the file's analysis scope.
+    fn top_level_callables(&self, package: &str, name: &str) -> Vec<SymbolHandle>;
+
     // ---- symbols
     fn symbol_info(&self, symbol: SymbolHandle) -> SymbolInfo;
     fn value_parameters(&self, symbol: SymbolHandle) -> Vec<ParameterInfo>;
@@ -393,6 +401,9 @@ pub trait SemanticBackend: Sync {
     fn supertypes(&self, class: SymbolHandle) -> Vec<TypeHandle>;
     /// The declaring node if the symbol is declared in this file.
     fn declaration_node(&self, symbol: SymbolHandle) -> Option<NodeId>;
+    /// Inspect `symbol.psi` with the semantic view belonging to its source file. Returns
+    /// false for library declarations without source or unavailable source trees.
+    fn inspect_declaration(&self, symbol: SymbolHandle, visitor: &mut dyn FnMut(&ktrs_syntax::SyntaxTree, NodeId, Semantic<'_>)) -> bool;
     /// Declared member callables and nested classifiers of a class (no inherited members).
     fn declared_members(&self, class: SymbolHandle) -> Vec<SymbolHandle>;
     /// Member functions and properties of the class's member scope, including inherited ones
@@ -431,6 +442,9 @@ impl<'a> Semantic<'a> {
     pub fn call(self, node: NodeId) -> Option<Call<'a>> {
         self.backend.call(node).map(|info| Call { sem: self, info })
     }
+    pub fn for_loop_calls(self, node: NodeId) -> Vec<Call<'a>> {
+        self.backend.for_loop_calls(node).into_iter().map(|info| Call { sem: self, info }).collect()
+    }
     /// `mainReference.resolveToSymbol()`.
     pub fn reference(self, node: NodeId) -> Option<Symbol<'a>> {
         self.backend.reference(node).map(|s| self.symbol(s))
@@ -457,6 +471,10 @@ impl<'a> Semantic<'a> {
     }
     pub fn diagnostics(self) -> &'a [CompilerDiagnostic] {
         self.backend.diagnostics()
+    }
+    /// `findTopLevelCallables(packageName, name)`.
+    pub fn top_level_callables(self, package: &str, name: &str) -> Vec<Symbol<'a>> {
+        self.backend.top_level_callables(package, name).into_iter().map(|s| self.symbol(s)).collect()
     }
     /// `buildClassType(ClassId(...))` with star projections.
     pub fn class_type(self, fq_name: &str) -> Option<Type<'a>> {
@@ -670,6 +688,11 @@ impl<'a> Symbol<'a> {
     }
     pub fn declaration_node(self) -> Option<NodeId> {
         self.sem.backend.declaration_node(self.handle)
+    }
+    /// Access the declaration's source PSI, including declarations in another source file.
+    /// Node IDs passed to the visitor belong to the provided tree and semantic view.
+    pub fn inspect_declaration(self, visitor: &mut dyn FnMut(&ktrs_syntax::SyntaxTree, NodeId, Semantic<'_>)) -> bool {
+        self.sem.backend.inspect_declaration(self.handle, visitor)
     }
     pub fn declared_members(self) -> Vec<Symbol<'a>> {
         self.sem.backend.declared_members(self.handle).into_iter().map(|s| self.sem.symbol(s)).collect()

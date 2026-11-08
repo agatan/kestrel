@@ -29,6 +29,7 @@ pub struct FileSemantic<'t> {
     session: SessionId,
     file: FileId,
     tree: &'t SyntaxTree,
+    source_trees: Option<Arc<dyn Fn(u32) -> Option<&'t SyntaxTree> + Send + Sync + 't>>,
     bodies: Vec<Arc<ResolvedBody>>,
     exprs: FxHashMap<u32, (u32, ExprId)>,
     /// Outermost expression per node among those with a desugared source (`a += b`, `for`).
@@ -191,7 +192,14 @@ impl<'t> FileSemantic<'t> {
             });
         }
         let callees = callees.into_iter().map(|(k, (b, e, _))| (k, (b, e))).collect();
-        FileSemantic { phase, session, file, tree, bodies, exprs, desugared, callees, decls, type_refs, header_diagnostics, diagnostics: OnceLock::new() }
+        FileSemantic { phase, session, file, tree, source_trees: None, bodies, exprs, desugared, callees, decls, type_refs, header_diagnostics, diagnostics: OnceLock::new() }
+    }
+
+    /// Supply the source PSI trees for `symbol.psi` inspection across files. The lookup uses
+    /// global FileIds and must return the exact trees used to construct the project's HIR.
+    pub fn with_source_trees(mut self, lookup: impl Fn(u32) -> Option<&'t SyntaxTree> + Send + Sync + 't) -> Self {
+        self.source_trees = Some(Arc::new(lookup));
+        self
     }
 
     fn arena(&self, b: u32) -> &Body {
@@ -725,6 +733,14 @@ fn callable_fq(id: CallableId, is_local: bool) -> (String, String) {
 impl SemanticBackend for FileSemantic<'_> {
     fn expression_type(&self, node: NodeId) -> Option<TypeHandle> {
         if let Some(&(b, e)) = self.exprs.get(&node.0) {
+            // FIR resolved qualifiers can carry Unit as their cone type even when used
+            // as an object/companion value. Analysis API exposes the accessed object's
+            // default type, including an object reached through a type alias.
+            if let ExprKind::ResolvedQualifier(q) = &self.arena(b).expr(e).kind {
+                if let Some(object) = q.accessed_object {
+                    return Some(th(crate::member_scopes::default_type(object)));
+                }
+            }
             if let Some(t) = self.arena(b).expr(e).ty {
                 return Some(th(t));
             }
@@ -751,6 +767,24 @@ impl SemanticBackend for FileSemantic<'_> {
     fn call(&self, node: NodeId) -> Option<api::CallInfo> {
         let (b, e) = self.call_expr(node)?;
         self.call_info(node, b, e)
+    }
+
+    fn for_loop_calls(&self, node: NodeId) -> Vec<api::CallInfo> {
+        let t = self.tree;
+        if t.node(node).kind != FOR { return Vec::new(); }
+        let Some(range) = t.first_child_of_kind(node, LOOP_RANGE)
+            .and_then(|r| t.children(r).find(|c| ktrs_lint_psi_is_expression(t.node(*c).kind))) else { return Vec::new() };
+        let Some(&(b, root)) = self.desugared.get(&node.0) else { return Vec::new() };
+        let arena = self.arena(b);
+        let mut out = Vec::new();
+        crate::body::model::walk(arena, root, &mut |e| {
+            let expr = arena.expr(e);
+            if expr.source.node.0 != range.0 || expr.source.kind != SrcKind::Desugared(ktrs_sema::hir::Desugaring::DesugaredForLoop) { return; }
+            if let Some(info) = self.call_info(node, b, e) {
+                if matches!(self.symbol_info(info.symbol).name.as_str(), "iterator" | "hasNext" | "next") { out.push(info); }
+            }
+        });
+        out
     }
 
     fn reference(&self, node: NodeId) -> Option<SymbolHandle> {
@@ -816,6 +850,10 @@ impl SemanticBackend for FileSemantic<'_> {
                 self.decls.get(&f.0).copied()
             }
             FUNCTION_LITERAL => self.decls.get(&t.parent(node)?.0).copied(),
+            OBJECT_LITERAL => {
+                let object = t.children(node).find(|c| t.kind(*c) == OBJECT_DECLARATION)?;
+                self.decls.get(&object.0).copied()
+            }
             _ => None,
         }
     }
@@ -928,6 +966,12 @@ impl SemanticBackend for FileSemantic<'_> {
         None
     }
 
+    fn top_level_callables(&self, package: &str, name: &str) -> Vec<SymbolHandle> {
+        let mut out = crate::providers::Callables::new();
+        self.phase.r.top_level_callables(self.session, FqName::parse(package), Name::new(name), &mut out);
+        out.into_iter().map(|s| SymbolHandle::Callable(s.0)).collect()
+    }
+
     fn symbol_info(&self, symbol: SymbolHandle) -> api::SymbolInfo {
         match symbol {
             SymbolHandle::Callable(c) => {
@@ -961,6 +1005,8 @@ impl SemanticBackend for FileSemantic<'_> {
                     modality: st.map(|s| modality(s.modality)).unwrap_or(api::Modality::Final),
                     modifiers: mods,
                     is_extension: d.signature.get().is_some_and(|s| s.receiver.is_some()),
+                    has_stable_parameter_names: matches!(d.kind, CallableKind::Function | CallableKind::Constructor | CallableKind::AnonymousFunction)
+                        && st.is_some_and(|s| s.has(sf::HAS_STABLE_PARAMETER_NAMES)),
                     is_local,
                 }
             }
@@ -991,6 +1037,7 @@ impl SemanticBackend for FileSemantic<'_> {
                     modality: st.map(|s| modality(s.modality)).unwrap_or(api::Modality::Final),
                     modifiers: st.map(modifiers).unwrap_or_default(),
                     is_extension: false,
+                    has_stable_parameter_names: false,
                     is_local: d.class_id.is_local(),
                 }
             }
@@ -1008,6 +1055,7 @@ impl SemanticBackend for FileSemantic<'_> {
                     modality: api::Modality::Final,
                     modifiers: api::Modifiers::default(),
                     is_extension: false,
+                    has_stable_parameter_names: false,
                     is_local: true,
                 }
             }
@@ -1127,6 +1175,29 @@ impl SemanticBackend for FileSemantic<'_> {
             SymbolHandle::Class(c) => self.file_tree_node(ClassSymbol(c).data().origin),
             SymbolHandle::TypeParameter(_) => None,
         }
+    }
+
+    fn inspect_declaration(&self, symbol: SymbolHandle, visitor: &mut dyn FnMut(&SyntaxTree, NodeId, api::Semantic<'_>)) -> bool {
+        if let Some(node) = self.declaration_node(symbol) {
+            visitor(self.tree, node, api::Semantic::new(self));
+            return true;
+        }
+        let origin = match symbol {
+            SymbolHandle::Callable(c) => CallableSymbol(c).data().origin,
+            SymbolHandle::Class(c) => ClassSymbol(c).data().origin,
+            SymbolHandle::TypeParameter(_) => return false,
+        };
+        let file = match origin {
+            Origin::Source { file, .. } | Origin::Local { file, .. } => file,
+            _ => return false,
+        };
+        let Some(lookup) = &self.source_trees else { return false };
+        let Some(tree) = lookup(file.0) else { return false };
+        let mut semantic = FileSemantic::new(self.phase, file, tree, Vec::new());
+        semantic.source_trees = self.source_trees.clone();
+        let Some(node) = semantic.declaration_node(symbol) else { return false };
+        visitor(tree, node, api::Semantic::new(&semantic));
+        true
     }
 
     fn declared_members(&self, class: SymbolHandle) -> Vec<SymbolHandle> {

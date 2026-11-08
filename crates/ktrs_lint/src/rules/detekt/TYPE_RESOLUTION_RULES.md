@@ -31,7 +31,7 @@ detekt's default-detekt-config.yml.
 | NonBooleanPropertyPrefixedWithIs | naming | no | ported |
 | SpreadOperator | performance | yes | ported |
 | ArrayPrimitive | performance | yes | ported |
-| CouldBeSequence | performance | no | not yet |
+| CouldBeSequence | performance | no | ported |
 | AvoidReferentialEquality | potential-bugs | yes | ported |
 | Deprecation | potential-bugs | no | ported |
 | DontDowncastCollectionTypes | potential-bugs | no | ported |
@@ -41,9 +41,9 @@ detekt's default-detekt-config.yml.
 | HasPlatformType | potential-bugs | yes | ported |
 | ImplicitDefaultLocale | potential-bugs | yes | ported |
 | MapGetWithNotNullAssertionOperator | potential-bugs | yes | ported |
-| MissingUseCall | potential-bugs | no | not yet |
-| NullCheckOnMutableProperty | potential-bugs | no | not yet |
-| UnnamedParameterUse | potential-bugs | no | not yet |
+| MissingUseCall | potential-bugs | no | ported |
+| NullCheckOnMutableProperty | potential-bugs | no | ported |
+| UnnamedParameterUse | potential-bugs | no | ported |
 | UnnecessaryNotNullOperator | potential-bugs | yes | ported |
 | UnnecessaryNotNullCheck | potential-bugs | no | ported |
 | UnnecessarySafeCall | potential-bugs | yes | ported |
@@ -103,7 +103,7 @@ detekt's default-detekt-config.yml.
 | UnnecessaryReversed | style | no | not yet |
 | UnnecessaryFullyQualifiedName | style | no | not yet |
 
-Total: 93 rules; 70 ported (all 43 active by default).
+Total: 93 rules; 74 ported (all 43 active by default).
 
 
 ## Validation of the remaining-rule ports (2026-11-08)
@@ -141,8 +141,6 @@ not a guarantee that every failure requires a resolver change.
 |---|---|
 | CoroutineLaunchedInTestWithoutRunTest | Misses GlobalScope launches and flow collection, including calls through helper functions (4 failing upstream cases). |
 | SuspendFunInFinallySection | Treats NonCancellable and its type alias as unprotected; also miscounts nested suspend calls (2 failing upstream cases). |
-| NullCheckOnMutableProperty | Constructor-property identity and local shadowing are wrong; misses guarded reads and reports a shadowed local (9 failing upstream cases). |
-| UnnamedParameterUse | Lambda invocation, trailing lambdas and vararg grouping differ from detekt; the partial test configuration also contains conflicting duplicate keys. |
 | ForbiddenAnnotation | Missing semantic annotation/type facts cause missed Java annotations, aliases and nested annotation constructors (12 failing upstream cases). |
 | ForbiddenMethodCall | Operator calls, default-parameter signatures and property accessor calls differ from detekt (15 failing upstream cases). |
 | ForbiddenOptIn | Cannot identify the OptIn annotation through the current semantic type lookup (4 failing upstream cases). |
@@ -160,8 +158,6 @@ The nine rules below had no implementation in either consumed patch and remain u
 Their upstream analysis requirements still need a complete implementation and test port:
 
 - SuspendFunSwallowedCancellation: catch/rethrow and cancellation propagation.
-- CouldBeSequence: eligible operation chains, terminal operations and type-dependent exclusions.
-- MissingUseCall: Closeable ownership, returned values and usage across surrounding expressions.
 - CanBeNonNullable: assignments, writes, delegates and nullability across all references.
 - UnusedImport: import aliases, KDoc references, implicit calls and companion imports.
 - UnnecessaryAny: parameter identity, destructuring and equality operand types.
@@ -169,4 +165,15 @@ Their upstream analysis requirements still need a complete implementation and te
 - MaxChainedCallsOnSameLine: package/class references and receiver/callee line boundaries.
 - UnnecessaryFullyQualifiedName: scope-sensitive accessibility, imports and shadowing.
 
-Remaining: **23** rules (14 removed partial ports + 9 previously unported), all disabled by default.
+Remaining: **19** rules, all disabled by default.
+
+### Ported later (2026-11-08, started by Codex, verified here)
+
+All upstream spec cases ported as tests: CouldBeSequence, NullCheckOnMutableProperty,
+UnnamedParameterUse pass completely; MissingUseCall passes all but one case, ignored with its
+reason (it reports `it.lines()`, a `java.util.stream.Stream`, inside a `use` lambda). New
+semantic facts: `for_loop_calls`, `top_level_callables`, `inspect_declaration` (declarations
+of other source files), `has_stable_parameter_names`. Partial ports of
+CoroutineLaunchedInTestWithoutRunTest, SuspendFunInFinallySection and
+SuspendFunSwallowedCancellation (14 failing upstream cases between them) are kept in
+`docs/wip/detekt-coroutine-typed-rules.patch`.

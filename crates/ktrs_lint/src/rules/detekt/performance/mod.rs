@@ -13,8 +13,12 @@ mod unnecessary_type_casting;
 mod array_primitive;
 mod spread_operator;
 
+mod could_be_sequence;
+
 pub fn providers() -> Vec<RuleProvider> {
     vec![
+        could_be_sequence::provider(),
+
         for_each_on_range::provider(),
         unnecessary_init_on_array::provider(),
         unnecessary_temporary_instantiation::provider(),

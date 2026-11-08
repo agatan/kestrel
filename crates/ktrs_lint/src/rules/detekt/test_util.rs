@@ -146,7 +146,8 @@ pub fn lint_typed_files(provider: RuleProvider, rule_config: &str, code: &str, e
     let header: Vec<_> = project.diagnostics.iter().filter(|(d, _)| d.file.0 == 0).map(|(d, _)| d.clone()).collect();
     let tree = &project.trees[0];
     let mut issues = ktrs_resolve::body::pipeline::with_big_stacks(|| {
-        let semantic = ktrs_resolve::semantic::FileSemantic::new(project.phase, ktrs_sema::hir::FileId(0), tree, header);
+        let semantic = ktrs_resolve::semantic::FileSemantic::new(project.phase, ktrs_sema::hir::FileId(0), tree, header)
+            .with_source_trees(|id| project.trees.get(id as usize));
         engine.lint_with_semantic("/project/Test.kt", tree, Some(&semantic))
     });
     issues.sort_by_key(|i| (i.finding.start, i.finding.end));

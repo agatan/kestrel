@@ -150,6 +150,7 @@ impl TypedAnalysis {
         let tree = &self.analysis.files[file.idx()].tree;
         let header = self.header_diagnostics.get(&file).cloned().unwrap_or_default();
         ktrs_resolve::semantic::FileSemantic::new(self.phase, file, tree, header)
+            .with_source_trees(move |id| self.analysis.files.get(id as usize).map(|f| &f.tree))
     }
 
     pub fn tree(&self, file: FileId) -> &ktrs_syntax::SyntaxTree {

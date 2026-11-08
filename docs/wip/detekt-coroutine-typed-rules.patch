@@ -1,0 +1,1666 @@
+diff --git i/crates/ktrs_lint/src/rules/detekt/coroutines/coroutine_launched_in_test_without_run_test.rs w/crates/ktrs_lint/src/rules/detekt/coroutines/coroutine_launched_in_test_without_run_test.rs
+new file mode 100644
+index 0000000..22be7ed
+--- /dev/null
++++ w/crates/ktrs_lint/src/rules/detekt/coroutines/coroutine_launched_in_test_without_run_test.rs
+@@ -0,0 +1,478 @@
++//! Port of detekt's CoroutineLaunchedInTestWithoutRunTest (Apache-2.0, detekt contributors).
++use std::collections::HashSet;
++use ktrs_semantic::Semantic;
++use ktrs_syntax::{NodeId, SyntaxTree, kind::SyntaxKind::*};
++use crate::psi::Psi;
++
++crate::simple_typed_rule!(CoroutineLaunchedInTestWithoutRunTest, "CoroutineLaunchedInTestWithoutRunTest", "coroutines", "Launching coroutines in tests without a `runTest` block could swallow exceptions. You should use `runTest` to avoid altering test results.", false, |ctx, sem, _meta| {
++    let t = ctx.tree;
++    for &function in ctx.nodes(FUN) {
++        let Some(body) = t.body_expression(function) else { continue };
++        if !t.annotation_entries(function).iter().any(|a| t.annotation_type_reference(*a).is_some_and(|r| t.node_text(r).rsplit('.').next() == Some("Test"))) { continue; }
++        if sem.call(body).is_some_and(|c| c.fq_name() == "kotlinx.coroutines.test.runTest") { continue; }
++        if launches(t, sem, function, &mut HashSet::new()) {
++            ctx.report(function, "Launching coroutines in tests without a `runTest` block.");
++        }
++    }
++});
++
++fn launches(t: &SyntaxTree, sem: Semantic<'_>, function: NodeId, seen: &mut HashSet<ktrs_semantic::SymbolHandle>) -> bool {
++    let Some(symbol) = sem.declaration(function) else { return false };
++    if !seen.insert(symbol.handle) { return false; }
++    for node in t.descendants(function) {
++        if t.kind(node) == DOT_QUALIFIED_EXPRESSION {
++            if let (Some(receiver), Some(callee)) = (t.receiver_expression(node), t.callee_expression_if_any(node)) {
++                if sem.expression_type(receiver).is_some_and(|ty| {
++                    (ty.is_subtype_of("kotlinx.coroutines.CoroutineScope") && matches!(t.node_text(callee), "launch" | "async"))
++                    || (ty.is_subtype_of("kotlinx.coroutines.flow.Flow") && t.node_text(callee) == "launchIn")
++                }) { return true; }
++            }
++        }
++        if let Some(call) = sem.call(node).filter(|c| c.kind() == ktrs_semantic::CallKind::Function) {
++            let mut child_launches = false;
++            call.symbol().inspect_declaration(&mut |tree, child, semantic| {
++                if tree.kind(child) == FUN { child_launches = launches(tree, semantic, child, seen); }
++            });
++            if child_launches { return true; }
++        }
++    }
++    false
++}
++
++#[cfg(test)]
++mod tests {
++    use crate::typed_case;
++    typed_case!(reports_when_coroutine_is_launched_in_test_without_a_runtest_block_1, "", r#"import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.launch
++
++class A {
++    annotation class Test
++
++    @Test
++    fun `test that launches a coroutine`() {
++        val scope = CoroutineScope(Dispatchers.Unconfined)
++        scope.launch {
++            throw Exception()
++        }
++    }
++}"#, 1);
++    typed_case!(reports_when_two_coroutine_is_launched_in_a_test_as_one_violation_2, "", r#"import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.launch
++import kotlinx.coroutines.async
++
++class A {
++    annotation class Test
++
++    @Test
++    fun `test that launches a coroutine`() {
++        val scope = CoroutineScope(Dispatchers.Unconfined)
++        scope.launch {
++            throw Exception()
++        }
++
++        scope.async {
++            throw Exception()
++        }
++    }
++}"#, 1);
++    typed_case!(reports_when_coroutine_is_deferred_in_test_without_a_runtest_block_3, "", r#"import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.async
++
++class A {
++    annotation class Test
++
++    @Test
++    fun `test that launches a coroutine in async`() {
++        val scope = CoroutineScope(Dispatchers.Unconfined)
++        scope.async {
++            throw Exception()
++        }
++    }
++}"#, 1);
++    typed_case!(reports_when_coroutine_is_launched_using_globalscope_in_test_without_a_runtest_block_4, "", r#"import kotlinx.coroutines.GlobalScope
++import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.launch
++
++class A {
++    annotation class Test
++
++    @Test
++    fun `test that launches a coroutine`() {
++        GlobalScope.launch {
++            throw Exception()
++        }
++    }
++}"#, 1);
++    typed_case!(reports_when_coroutine_is_launched_using_globalscope_in_test_in_another_fun_without_a_runtest_block_5, "", r#"import kotlinx.coroutines.GlobalScope
++import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.launch
++
++class A {
++    annotation class Test
++
++    @Test
++    fun `test that launches a coroutine`() {
++        launchCoroutineInGlobalScope()
++    }
++
++    fun launchCoroutineInGlobalScope() {
++        GlobalScope.launch {
++            throw Exception()
++        }
++    }
++}"#, 1);
++    typed_case!(reports_when_coroutine_is_launched_in_test_with_a_runblocking_block_6, "", r#"import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.launch
++import kotlinx.coroutines.runBlocking
++
++class A {
++    annotation class Test
++
++    @Test
++    fun `test that launches a coroutine`() = runBlocking {
++        val scope = CoroutineScope(Dispatchers.Unconfined)
++        scope.launch {
++            throw Exception()
++        }
++
++        Unit
++    }
++}"#, 1);
++    typed_case!(reports_when_coroutine_is_launched_in_test_with_a_runblocking_block_in_another_function_7, "", r#"import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.launch
++import kotlinx.coroutines.runBlocking
++
++class A {
++    annotation class Test
++
++    @Test
++    fun `test that launches a coroutine`() = runBlocking {
++        launchCoroutine()
++    }
++
++    fun launchCoroutine() {
++        val scope = CoroutineScope(Dispatchers.Unconfined)
++        scope.launch {
++            throw Exception()
++        }
++    }
++}"#, 1);
++    typed_case!(reports_when_coroutine_is_launched_in_test_with_a_runblocking_block_in_a_recursive_function_8, "", r#"import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.launch
++import kotlinx.coroutines.runBlocking
++
++class A {
++    annotation class Test
++
++    @Test
++    fun `test that launches a coroutine`() = runBlocking {
++        launchCoroutine()
++    }
++
++    fun launchCoroutine() {
++        val scope = CoroutineScope(Dispatchers.Unconfined)
++        launchCoroutine()
++
++        scope.launch {
++            throw Exception()
++        }
++    }
++}"#, 1);
++    typed_case!(no_reports_when_coroutine_is_launched_in_test_with_a_runtest_block_in_a_recursive_function_9, "", r#"import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.launch
++import kotlinx.coroutines.test.runTest
++
++class A {
++    annotation class Test
++
++    @Test
++    fun `test that launches a coroutine`() = runTest {
++        launchCoroutine()
++    }
++
++    fun launchCoroutine() {
++        val scope = CoroutineScope(Dispatchers.Unconfined)
++        launchCoroutine()
++
++        scope.launch {
++            throw Exception()
++        }
++    }
++}"#, 0);
++    typed_case!(no_reports_when_coroutine_is_launched_not_in_a_test_with_a_runblocking_block_10, "", r#"import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.launch
++import kotlinx.coroutines.runBlocking
++
++class A {
++    fun `test that launches a coroutine`() = runBlocking {
++        val scope = CoroutineScope(Dispatchers.Unconfined)
++        scope.launch {
++            throw Exception()
++        }
++
++        Unit
++    }
++}"#, 0);
++    typed_case!(no_reports_when_coroutine_is_launched_in_test_with_a_runtest_block_11, "", r#"import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.launch
++import kotlinx.coroutines.test.runTest
++
++class A {
++    annotation class Test
++
++    @Test
++    fun `test that launches a coroutine`() = runTest {
++        val scope = CoroutineScope(Dispatchers.Unconfined)
++        scope.launch {
++            throw Exception()
++        }
++    }
++}"#, 0);
++    typed_case!(no_reports_when_no_coroutine_is_launched_in_test_without_a_runtest_block_12, "", r#"class A {
++    annotation class Test
++
++    @Test
++    fun `test that launches a coroutine`() {
++        assert(true)
++    }
++}"#, 0);
++    typed_case!(funtraversehelper_correctly_caches_explored_functions_states_13, "", r#"import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.launch
++import kotlinx.coroutines.runBlocking
++
++class A {
++    annotation class Test
++
++    @Test
++    fun `test that launches a coroutine`() = runBlocking {
++        launchCoroutineOne()
++    }
++
++    @Test
++    fun `test that does not launch a coroutine`() = runBlocking {
++        doNotLaunchCoroutineOne()
++    }
++
++    fun launchCoroutineOne() { launchCoroutineTwo() }
++    fun launchCoroutineTwo() { launchCoroutineThree() }
++    fun launchCoroutineThree() {
++        val scope = CoroutineScope(Dispatchers.Unconfined)
++        scope.launch {
++            throw Exception()
++        }
++    }
++
++    fun doNotLaunchCoroutineOne() { doNotLaunchCoroutineTwo() }
++    fun doNotLaunchCoroutineTwo() { doNotLaunchCoroutineThree() }
++    fun doNotLaunchCoroutineThree() { return }
++}"#, 1);
++    typed_case!(reports_two_times_when_coroutine_is_launched_from_two_tests_without_runtest_block_14, "", r#"import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.launch
++import kotlinx.coroutines.runBlocking
++
++class A {
++    annotation class Test
++
++    @Test
++    fun `test that launches a coroutine one`() = runBlocking {
++        launchCoroutine()
++    }
++
++    @Test
++    fun `test that launches a coroutine two`() = runBlocking {
++        launchCoroutine()
++    }
++
++    fun launchCoroutine() {
++        val scope = CoroutineScope(Dispatchers.Unconfined)
++        launchCoroutine()
++
++        scope.launch {
++            throw Exception()
++        }
++    }
++}"#, 2);
++    typed_case!(reports_correctly_coroutine_launches_in_deep_functions_15, "", r#"import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.launch
++import kotlinx.coroutines.runBlocking
++
++class A {
++    annotation class Test
++
++    @Test
++    fun `test that launches a coroutine`() = runBlocking {
++        launchCoroutineOne()
++    }
++
++    @Test
++    fun `test that launches a coroutine2`() = runBlocking {
++        launchCoroutineTwo()
++    }
++
++    @Test
++    fun `test that does not launch a coroutine`() = runBlocking {
++        doNotLaunchCoroutineOne()
++    }
++
++    fun launchCoroutineOne() {
++        launchCoroutineTwo()
++    }
++
++    fun launchCoroutineTwo() {
++        launchCoroutineThree()
++    }
++
++    fun launchCoroutineThree() {
++        launchCoroutineFour()
++    }
++
++    fun launchCoroutineFour() {
++        val scope = CoroutineScope(Dispatchers.Unconfined)
++        scope.launch {
++            throw Exception()
++        }
++    }
++
++    fun doNotLaunchCoroutineOne() {
++        doNotLaunchCoroutineTwo()
++    }
++
++    fun doNotLaunchCoroutineTwo() {
++        doNotLaunchCoroutineThree()
++    }
++
++    fun doNotLaunchCoroutineThree() {
++        return
++    }
++}"#, 2);
++    typed_case!(reports_correctly_scope_is_present_in_a_class_16, "", r#"import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.launch
++import kotlinx.coroutines.runBlocking
++
++class ScopeHolder {
++    val scope = CoroutineScope(Dispatchers.Unconfined)
++}
++
++class A {
++    annotation class Test
++
++    @Test
++    fun `test that launches a coroutine using scope holder`() = runBlocking {
++        val scopeHolder = ScopeHolder()
++        scopeHolder.scope.launch {
++            throw Exception()
++        }
++    }
++
++    @Test
++    fun `test that launches a coroutine using scope holder in another function`() = runBlocking {
++        launchCoroutineWithScopeHolder()
++    }
++
++    fun launchCoroutineWithScopeHolder() {
++        val scopeHolder = ScopeHolder()
++        scopeHolder.scope.launch {
++            throw Exception()
++        }
++    }
++}"#, 2);
++    typed_case!(reports_tc_where_flow_is_launched_using_launchin_7200_17, "", r#"import kotlinx.coroutines.GlobalScope
++import kotlinx.coroutines.flow.flowOf
++import kotlinx.coroutines.flow.launchIn
++
++annotation class Test
++
++class TestCoroutineRunTest {
++    @Test
++    fun testFlowNoRunTest() {
++        flowOf("foo", "bar").launchIn(GlobalScope)
++    }
++}"#, 1);
++    typed_case!(reports_tc_where_flow_is_launched_using_launchin_in_other_function_18, "", r#"import kotlinx.coroutines.GlobalScope
++import kotlinx.coroutines.flow.flowOf
++import kotlinx.coroutines.flow.launchIn
++
++annotation class Test
++
++class TestCoroutineRunTest {
++    @Test
++    fun testFlowNoRunTest() {
++        launchFlow()
++    }
++
++    fun launchFlow() {
++        flowOf("foo", "bar").launchIn(GlobalScope)
++    }
++}"#, 1);
++    typed_case!(reports_tc_where_flow_is_collected_inside_globalscope_19, "", r#"import kotlinx.coroutines.GlobalScope
++import kotlinx.coroutines.flow.flowOf
++import kotlinx.coroutines.launch
++
++annotation class Test
++
++class TestCoroutineRunTest {
++    @Test
++    fun testFlowNoRunTest() {
++        GlobalScope.launch {
++            flowOf("foo", "bar").collect { println(it) }
++        }
++    }
++}"#, 1);
++    typed_case!(reports_tc_where_flow_is_collected_inside_globalscope_in_other_function_20, "", r#"import kotlinx.coroutines.GlobalScope
++import kotlinx.coroutines.flow.flowOf
++import kotlinx.coroutines.launch
++
++annotation class Test
++
++class TestCoroutineRunTest {
++    @Test
++    fun testFlowNoRunTest() {
++        launchFlow()
++    }
++
++    fun launchFlow() {
++        GlobalScope.launch {
++            flowOf("foo", "bar").collect { println(it) }
++        }
++    }
++}"#, 1);
++    #[test]
++    fn reports_tc_where_flow_is_collected_in_globalscope_in_other_file_7192_21() {
++        let code = r#"class TestCoroutineRunTest {
++    @Test
++    fun testNoRunTest() {
++        TestCoroutineRunTestDetekt().testCoroutine()
++    }
++}"#;
++        let file = r#"import kotlinx.coroutines.GlobalScope
++import kotlinx.coroutines.launch
++
++annotation class Test
++
++class TestCoroutineRunTestDetekt {
++    fun testCoroutine() {
++        GlobalScope.launch {
++            val foo = "foo"
++            println(foo)
++        }
++    }
++}"#;
++        let Some(issues) = crate::rules::detekt::test_util::lint_typed_files(super::provider(), "", code, &[file]) else { return };
++        assert_eq!(issues.len(), 1);
++    }
++}
+diff --git i/crates/ktrs_lint/src/rules/detekt/coroutines/mod.rs w/crates/ktrs_lint/src/rules/detekt/coroutines/mod.rs
+index 9440008..7f96b67 100644
+--- i/crates/ktrs_lint/src/rules/detekt/coroutines/mod.rs
++++ w/crates/ktrs_lint/src/rules/detekt/coroutines/mod.rs
+@@ -12,8 +12,16 @@ mod redundant_suspend_modifier;
+ mod inject_dispatcher;
+ mod suspend_fun_with_flow_return_type;
+ 
++mod coroutine_launched_in_test_without_run_test;
++mod suspend_fun_swallowed_cancellation;
++mod suspend_fun_in_finally_section;
++
+ pub fn providers() -> Vec<RuleProvider> {
+     vec![
++        coroutine_launched_in_test_without_run_test::provider(),
++        suspend_fun_swallowed_cancellation::provider(),
++        suspend_fun_in_finally_section::provider(),
++
+         global_coroutine_usage::provider(),
+         suspend_fun_with_flow_return_type::provider(),
+         inject_dispatcher::provider(),
+diff --git i/crates/ktrs_lint/src/rules/detekt/coroutines/suspend_fun_in_finally_section.rs w/crates/ktrs_lint/src/rules/detekt/coroutines/suspend_fun_in_finally_section.rs
+new file mode 100644
+index 0000000..be245dc
+--- /dev/null
++++ w/crates/ktrs_lint/src/rules/detekt/coroutines/suspend_fun_in_finally_section.rs
+@@ -0,0 +1,103 @@
++//! Port of detekt's SuspendFunInFinallySection (Apache-2.0, detekt contributors).
++use ktrs_syntax::kind::SyntaxKind::*;
++use crate::psi::Psi;
++
++crate::simple_typed_rule!(SuspendFunInFinallySection, "SuspendFunInFinallySection", "coroutines", "Suspend functions should not be called from a 'finally' section without using 'NonCancellable' context as they won't execute if parent coroutine scope is cancelled.", false, |ctx, sem, meta| {
++    let t = ctx.tree;
++    for &finally in ctx.nodes(FINALLY) {
++        for call in t.descendants(finally).filter(|n| t.kind(*n) == CALL_EXPRESSION) {
++            if !sem.call(call).is_some_and(|c| c.symbol().info().modifiers.is_suspend) { continue; }
++            let context = std::iter::once(call).chain(t.ancestors(call)).take_while(|n| *n != finally)
++                .filter(|n| t.kind(*n) == CALL_EXPRESSION)
++                .find(|n| sem.call(*n).is_some_and(|c| c.fq_name() == "kotlinx.coroutines.withContext"));
++            let protected = context.and_then(|c| t.value_arguments(c).first().copied())
++                .and_then(|a| t.argument_expression(a)).and_then(|a| sem.expression_type(a))
++                .is_some_and(|ty| ty.is_class("kotlinx.coroutines.NonCancellable"));
++            if !protected { ctx.report(t.callee_expression(call).unwrap_or(call), meta.description); }
++        }
++    }
++});
++
++#[cfg(test)]
++mod tests {
++    use crate::typed_case;
++    typed_case!(report_unwrapped_suspend_function_in_finally_section_1, "", r#"import kotlinx.coroutines.*
++
++fun main(): Unit = runBlocking {
++    launch {
++        try {
++            yield()
++        } finally {
++            test()
++            val p = test()
++        }
++    }
++}
++
++suspend fun test() { yield() }"#, 2);
++    typed_case!(does_not_report_wrapped_suspend_function_in_finally_section_2, "", r#"import kotlinx.coroutines.*
++
++typealias NC = NonCancellable
++
++fun main(): Unit = runBlocking {
++    launch {
++        try {
++            yield()
++        } finally {
++            withContext(NonCancellable) { test() }
++            // Alias argument
++            withContext(NC) { test() }
++        }
++    }
++}
++
++suspend fun test() { yield() }"#, 0);
++    typed_case!(report_wrapped_suspend_function_in_finally_section_with_different_context_3, "", r#"import kotlinx.coroutines.*
++
++fun main(): Unit = runBlocking {
++    launch {
++        try {
++            yield()
++        } finally {
++            withContext(Dispatchers.Default) { test() }
++        }
++    }
++}
++
++suspend fun test() { yield() }"#, 2);
++    typed_case!(does_not_report_ordinary_function_in_finally_section_4, "", r#"import kotlinx.coroutines.*
++
++fun main(): Unit = runBlocking {
++    launch {
++        try {
++            yield()
++        } finally {
++            test()
++        }
++    }
++}
++
++fun test() { println(".") }"#, 0);
++    typed_case!(my_test_5, "", r#"import kotlinx.coroutines.*
++import kotlin.coroutines.*
++
++fun main(): Unit = runBlocking {
++    launch {
++        try {
++            yield()
++        } finally {
++            // Nested calls. I don't see a way to implement it 
++            // (e.g. call made to external library that provides non-cancellable context)
++            suspend fun wrapper(b: suspend () -> Unit) = withContext(NonCancellable) { b() }
++            wrapper { test() }
++
++            // Lambda
++            // New coroutine still will be cancelled if launched in cancelled context
++            val lambda: suspend (suspend () -> Unit) -> Unit = { block -> launch { block() } } 
++            withContext(NonCancellable) { lambda { test() } }
++        }
++    }
++}
++
++suspend fun test() { yield() }"#, 3);
++}
+diff --git i/crates/ktrs_lint/src/rules/detekt/coroutines/suspend_fun_swallowed_cancellation.rs w/crates/ktrs_lint/src/rules/detekt/coroutines/suspend_fun_swallowed_cancellation.rs
+new file mode 100644
+index 0000000..09df6ff
+--- /dev/null
++++ w/crates/ktrs_lint/src/rules/detekt/coroutines/suspend_fun_swallowed_cancellation.rs
+@@ -0,0 +1,1046 @@
++//! Port of detekt's SuspendFunSwallowedCancellation (Apache-2.0, detekt contributors).
++use ktrs_semantic::Semantic;
++use ktrs_syntax::{NodeId, SyntaxTree, kind::SyntaxKind::*};
++use crate::psi::Psi;
++
++crate::simple_typed_rule!(SuspendFunSwallowedCancellation, "SuspendFunSwallowedCancellation", "coroutines", "CancellationException must be specially handled and re-thrown in a suspending context.", false, |ctx, sem, _meta| {
++    let t = ctx.tree;
++    for &call in ctx.nodes(CALL_EXPRESSION) {
++        if sem.call(call).is_some_and(|c| c.fq_name() == "kotlin.runCatching") && contains_suspend(t, sem, call, call) {
++            ctx.report(t.callee_expression(call).unwrap_or(call), "The `runCatching` has suspend call inside. You should either use specific `try-catch` only catching exception that you are expecting or rethrow the `CancellationException` if already caught.");
++        }
++    }
++    let Some(cancellation) = sem.class_type("java.util.concurrent.CancellationException") else { return };
++    for &expr in ctx.nodes(TRY) {
++        let function = t.ancestors(expr).find(|n| matches!(t.kind(*n), FUN | FUNCTION_LITERAL));
++        let suspending = function.is_some_and(|f| {
++            if t.kind(f) == FUN { return sem.declaration(f).is_some_and(|s| s.info().modifiers.is_suspend); }
++            // Lambda literals acquire suspendness from their contextual function type.
++            t.parent(f).and_then(|lambda| sem.expression_type(lambda)).is_some_and(|ty| ty.is_suspend_function_type())
++        });
++        let Some(body) = t.first_child_of_kind(expr, BLOCK) else { continue };
++        if !suspending || !contains_suspend(t, sem, body, body) { continue; }
++        for catch in t.children(expr).filter(|n| t.kind(*n) == CATCH) {
++            let Some(parameter) = t.descendants(catch).find(|n| t.kind(*n) == VALUE_PARAMETER) else { continue };
++            let Some(ty) = t.first_child_of_kind(parameter, TYPE_REFERENCE).and_then(|r| sem.type_reference(r)) else { continue };
++            if !cancellation.is_subtype_of_type(ty) { continue; }
++            let statements = t.first_child_of_kind(catch, BLOCK).map(|b| t.block_statements(b)).unwrap_or_default();
++            let rethrown = statements.first().filter(|n| t.kind(**n) == THROW)
++                .and_then(|n| t.first_expression_child(*n)).filter(|n| t.kind(*n) == REFERENCE_EXPRESSION)
++                .and_then(|n| sem.reference(n)).zip(sem.declaration(parameter)).is_some_and(|(a,b)| a == b);
++            let ensured = statements.first().filter(|n| t.kind(**n) == IF).is_some_and(|if_| {
++                let Some(condition) = t.if_condition(*if_).filter(|n| t.kind(*n) == IS_EXPRESSION) else { return false };
++                let reference = t.first_expression_child(condition).filter(|n| t.kind(*n) == REFERENCE_EXPRESSION);
++                let same_name = reference.is_some_and(|n| Some(t.node_text(n)) == t.name(parameter));
++                let same_type = t.first_child_of_kind(condition, TYPE_REFERENCE).and_then(|r| sem.type_reference(r)).is_some_and(|ty| ty.is_class("java.util.concurrent.CancellationException") && !ty.can_be_null());
++                same_name && same_type && t.if_then(*if_).filter(|n| t.kind(*n) == DOT_QUALIFIED_EXPRESSION).is_some_and(|q| {
++                    t.receiver_expression(q).is_some_and(|r| t.node_text(r) == "currentCoroutineContext()")
++                        && t.selector_expression(q).is_some_and(|s| t.node_text(s) == "ensureActive()")
++                })
++            });
++            if !rethrown && !ensured { ctx.report(catch, "You should always catch and re-throw CancellationExceptions in a try block from a suspending function. The exception should be re-thrown immediately after catching it - it's intended to completely kill any running jobs in your coroutine."); }
++            break;
++        }
++    }
++});
++
++fn contains_suspend(t: &SyntaxTree, sem: Semantic<'_>, node: NodeId, root: NodeId) -> bool {
++    if t.kind(node) == FOR && sem.for_loop_calls(node).iter().any(|c| c.symbol().info().modifiers.is_suspend) { return true; }
++    // Inspect the call itself before deciding whether its arguments can be traversed.
++    if node != root && matches!(t.kind(node), CALL_EXPRESSION | BINARY_EXPRESSION | PREFIX_EXPRESSION | POSTFIX_EXPRESSION | ARRAY_ACCESS_EXPRESSION | OPERATION_REFERENCE | BINARY_WITH_TYPE | IS_EXPRESSION)
++        && sem.call(node).is_some_and(|c| c.symbol().info().modifiers.is_suspend) { return true; }
++    if t.kind(node) == REFERENCE_EXPRESSION && sem.call(node).is_some_and(|c| c.fq_name() == "kotlin.coroutines.coroutineContext") { return true; }
++    if node != root && t.kind(node) == CALL_EXPRESSION && !sem.call(node).is_some_and(|c| c.fq_name() != "kotlin.runCatching" && c.symbol().info().modifiers.is_inline) { return false; }
++    if matches!(t.kind(node), VALUE_ARGUMENT | LAMBDA_ARGUMENT) {
++        let Some(call) = t.ancestors(node).find(|n| t.kind(*n) == CALL_EXPRESSION).and_then(|n| sem.call(n)) else { return false };
++        let Some(argument) = t.argument_expression(node) else { return false };
++        let parameters = call.symbol().value_parameters();
++        if !call.arguments().iter().find(|a| a.node == argument).and_then(|a| parameters.get(a.parameter as usize)).is_some_and(|p| !p.is_crossinline && !p.is_noinline) { return false; }
++    }
++    t.children(node).any(|child| contains_suspend(t, sem, child, root))
++}
++
++#[cfg(test)]
++mod tests {
++    use crate::typed_case;
++    typed_case!(does_report_if_swallowing_generic_exception_in_suspend_fun_1, "", r#"import kotlinx.coroutines.delay
++
++suspend fun foo() {
++    try {
++        delay(1000L)
++    } catch (e: Exception) {
++        // Exception is a super class of CancellationException, so this counts as swallowing
++    }
++}"#, 1);
++    typed_case!(does_report_if_swallowing_generic_java_exception_in_suspend_fun_2, "", r#"suspend fun foo() {
++    try {
++        kotlinx.coroutines.delay(1000L)
++    } catch (e: java.lang.Exception) {
++        // Exception is a super class of CancellationException, so this counts as swallowing
++    }
++}"#, 1);
++    typed_case!(does_report_if_swallowing_generic_kotlin_throwable_in_suspend_fun_9185_3, "", r#"suspend fun foo() {
++    try {
++        kotlinx.coroutines.delay(1000L)
++    } catch (e: kotlin.Throwable) {
++        // Throwable is a super class of CancellationException, so this counts as swallowing
++    }
++}"#, 1);
++    typed_case!(doesnt_report_if_only_catching_a_non_superclass_4, "", r#"import kotlinx.coroutines.delay
++
++class SomeOtherException : Exception()
++
++suspend fun foo() {
++    try {
++      delay(1000L)
++    } catch (e: SomeOtherException) {
++        // handle error
++    }
++}"#, 0);
++    typed_case!(doesnt_report_if_the_try_catch_block_is_not_in_a_suspending_context_5, "", r#"import kotlinx.coroutines.CancellationException
++import kotlinx.coroutines.delay
++
++fun foo() {
++    try {
++        Thread.sleep(1000L)
++    } catch (e: IllegalStateException) {
++        // this would be flagged if we were in a suspending context
++    }
++}"#, 0);
++    typed_case!(doesnt_report_if_cancellationexception_is_caught_and_rethrown_immediately_6, "", r#"import kotlinx.coroutines.CancellationException
++import kotlinx.coroutines.delay
++
++suspend fun foo() {
++    try {
++        delay(1000L)
++    } catch (e: CancellationException) {
++        throw e
++    }
++}"#, 0);
++    typed_case!(doesnt_report_if_superclass_is_caught_and_rethrown_immediately_7, "", r#"import kotlinx.coroutines.delay
++
++class SomeOtherException : Exception()
++
++suspend fun foo() {
++    try {
++        delay(5_000)
++    } catch (e: SomeOtherException) {
++        // handle error
++    } catch (e: IllegalStateException) {
++        // superclass of CancellationException, so this is fine 
++        throw e
++    } catch (e: Exception) {
++        // handle other error cases
++    }
++}"#, 0);
++    typed_case!(does_report_if_cancellationexception_is_caught_anonymously_8, "", r#"import kotlinx.coroutines.CancellationException
++import kotlinx.coroutines.delay
++
++suspend fun foo() {
++    try {
++        delay(1000L)
++    } catch (_: CancellationException) {
++        // do nothing?
++    }
++}"#, 1);
++    typed_case!(does_report_if_cancellationexception_is_caught_but_an_exception_with_a_shadowed_name_is_rethrown_9, "", r#"import kotlinx.coroutines.CancellationException
++import kotlinx.coroutines.delay
++
++suspend fun foo() {
++    try {
++        delay(1000L)
++    } catch (e: CancellationException) {
++        val e = Exception() // shadowed name, not propagating the right thing!
++        throw e
++    }
++}"#, 1);
++    typed_case!(does_report_if_cancellationexception_is_caught_but_only_rethrown_after_a_suspending_call_10, "", r#"import kotlinx.coroutines.CancellationException
++import kotlinx.coroutines.delay
++
++suspend fun performLongRunningWork() = delay(1_000_000_000L)
++
++suspend fun foo() {
++    try {
++        delay(1000L)
++    } catch (e: CancellationException) {
++        performLongRunningWork()
++        throw e
++    }
++}"#, 1);
++    typed_case!(does_report_if_cancellationexception_is_caught_but_only_rethrown_after_a_non_suspending_call_11, "", r#"import java.util.concurrent.TimeUnit
++import kotlinx.coroutines.CancellationException
++import kotlinx.coroutines.delay
++
++suspend fun foo() {
++    try {
++        delay(1000L)
++    } catch (e: CancellationException) {
++        TimeUnit.SECONDS.sleep(1_000_000_000L)
++        throw e
++    }
++}"#, 1);
++    typed_case!(does_report_if_cancellationexception_is_caught_but_only_rethrown_after_doing_some_other_work_12, "", r#"import kotlinx.coroutines.CancellationException
++import kotlinx.coroutines.delay
++
++private fun longRunningCalculation(): Int = 1 + 2
++
++suspend fun foo() {
++    try {
++        delay(1000L)
++    } catch (e: CancellationException) {
++        val result = longRunningCalculation() 
++        println("Result = " + result)
++        throw e
++    }
++}"#, 1);
++    typed_case!(does_report_if_cancellationexception_is_caught_but_not_rethrown_13, "", r#"import kotlinx.coroutines.CancellationException
++import kotlinx.coroutines.delay
++
++suspend fun foo() {
++    try {
++        delay(1000L)
++    } catch (e: CancellationException) {
++        // Not re-thrown - this gets flagged
++    } catch (e: Exception) {
++        // Other error handling
++    }
++}"#, 1);
++    typed_case!(does_report_if_cancellationexception_is_caught_after_a_supertype_exception_14, "", r#"import kotlinx.coroutines.CancellationException
++import kotlinx.coroutines.delay
++
++suspend fun foo() {
++    try {
++        delay(1000L)
++    } catch (e: IllegalStateException) {
++        // handle error case
++    } catch (e: CancellationException) {
++        // never reached!
++        throw e
++    }
++}"#, 1);
++    typed_case!(doesnt_report_if_cancellationexception_is_caught_after_an_unrelated_exception_type_15, "", r#"import kotlinx.coroutines.CancellationException
++import kotlinx.coroutines.delay
++
++class SomeOtherException : Exception()
++
++suspend fun foo() {
++    try {
++        delay(1000L)
++    } catch (e: SomeOtherException) {
++        // handle error case
++    } catch (e: CancellationException) {
++        throw e
++    }
++}"#, 0);
++    typed_case!(does_report_if_cancellationexception_is_caught_but_a_different_exception_is_re_thrown_16, "", r#"import kotlinx.coroutines.CancellationException
++import kotlinx.coroutines.delay
++
++class WrapperException(val e: CancellationException) : Exception()
++
++suspend fun foo() {
++    try {
++        delay(1000L)
++    } catch (e: CancellationException) {
++        throw WrapperException(e)
++    }
++}"#, 1);
++    typed_case!(doesn_t_report_if_a_cancellationexception_super_class_is_caught_and_re_thrown_17, "", r#"import kotlinx.coroutines.delay
++
++suspend fun foo() {
++    try {
++        delay(1000L)
++    } catch (e: IllegalStateException) {
++        // IllegalStateException is a superclass of CancellationException
++        throw e
++    }
++}"#, 0);
++    typed_case!(does_report_if_catching_anonymously_from_inside_launch_block_18, "", r#"import kotlinx.coroutines.GlobalScope
++import kotlinx.coroutines.delay
++import kotlinx.coroutines.launch
++
++fun foo() {
++  GlobalScope.launch {
++    try {
++       delay(1_000)
++    } catch (_: Exception) {
++        // general error handling
++    }
++  }
++}"#, 1);
++    typed_case!(does_report_suspend_function_call_in_runcatching_19, "", r#"import kotlinx.coroutines.delay
++
++suspend fun foo() {
++    runCatching {
++        delay(1000L)
++    }
++}"#, 1);
++    typed_case!(does_report_for_in_case_of_nested_runcatching_20, "", r#"import kotlinx.coroutines.delay
++
++suspend fun bar() = delay(2000)
++
++suspend fun foo() {
++    runCatching {
++        delay(1000L)
++        runCatching { 
++            bar()
++        }
++    }
++}"#, 2);
++    typed_case!(does_report_for_in_case_of_nested_runcatching_with_suspend_fun_call_in_inner_runcatching_21, "", r#"import kotlinx.coroutines.MainScope
++import kotlinx.coroutines.delay
++import kotlinx.coroutines.launch
++
++suspend fun bar() = delay(2000)
++
++suspend fun foo() {
++    runCatching {
++        MainScope().launch { 
++            delay(1000L)
++            runCatching { 
++                bar()
++            }
++        }
++    }
++}"#, 1);
++    typed_case!(does_report_for_in_case_of_nested_runcatching_with_suspend_fun_call_in_outer_runcatching_22, "", r#"import kotlinx.coroutines.MainScope
++import kotlinx.coroutines.delay
++import kotlinx.coroutines.launch
++
++suspend fun bar() = delay(2000)
++
++suspend fun foo() {
++    runCatching {
++        delay(1000L)
++        runCatching {
++            MainScope().launch { 
++                bar()
++            }
++        }
++    }
++}"#, 1);
++    typed_case!(does_report_for_delay_in_suspend_functions_23, "", r#"import kotlinx.coroutines.delay
++
++suspend fun foo() {
++    runCatching {
++        delay(1000L)
++    }
++}"#, 1);
++    typed_case!(does_report_for_coroutinecontext_in_suspend_functions_24, "", r#"import kotlinx.coroutines.delay
++import kotlin.coroutines.coroutineContext
++
++suspend fun foo() {
++    runCatching {
++        coroutineContext    
++    }
++}"#, 1);
++    typed_case!(does_not_report_no_suspending_function_is_used_inside_runblocking_25, "", r#"@Suppress("RedundantSuspendModifier")
++suspend fun foo() {
++    runCatching {
++        Thread.sleep(1000L)
++    }
++}"#, 0);
++    typed_case!(does_report_when_when_is_used_in_result_26, "", r#"import kotlinx.coroutines.delay
++suspend fun bar() = delay(1000L)
++suspend fun foo(): Result<*> {
++    val result = runCatching { bar() }
++    when(result.isSuccess) {
++        true -> TODO()
++        false -> TODO()
++    }
++    return result
++}"#, 1);
++    typed_case!(does_report_when_onsuccess_is_used_in_result_27, "", r#"import kotlinx.coroutines.delay
++suspend fun bar() = delay(1000L)
++suspend fun foo() {
++    runCatching { bar() }.onSuccess { 
++        TODO()
++    }
++}"#, 1);
++    typed_case!(does_report_when_runcatching_is_used_as_function_expression_28, "", r#"import kotlinx.coroutines.delay
++suspend fun bar() = delay(1000L)
++suspend fun foo() = runCatching { bar() }"#, 1);
++    typed_case!(does_report_when_suspend_fun_is_called_inside_inline_function_29, "", r#"import kotlinx.coroutines.delay
++
++suspend fun foo() {
++    runCatching {
++        listOf(1L, 2L, 3L).map {
++            delay(it)
++        }
++    }
++}"#, 1);
++    typed_case!(does_not_report_when_lambda_in_non_suspending_inline_function_is_passed_as_crossinline_30, "", r#"import kotlinx.coroutines.MainScope
++import kotlinx.coroutines.delay
++import kotlinx.coroutines.launch
++
++inline fun <R> foo(crossinline block: suspend () -> R) = MainScope().launch {
++    block()
++}
++suspend fun bar() {
++    runCatching {
++        foo {
++            delay(1000L)
++        }
++    }
++}"#, 0);
++    typed_case!(does_report_when_lambda_in_suspend_inline_function_is_passed_as_crossinline_31, "", r#"import kotlinx.coroutines.MainScope
++import kotlinx.coroutines.delay
++import kotlinx.coroutines.launch
++
++suspend inline fun <R> foo(crossinline block: suspend () -> R) = block()
++suspend fun bar() {
++    runCatching {
++        foo {
++            delay(1000L)
++        }
++    }
++}"#, 1);
++    typed_case!(does_not_report_when_lambda_parameter_chain_has_noinline_function_call_32, "", r#"import kotlinx.coroutines.MainScope
++import kotlinx.coroutines.delay
++import kotlinx.coroutines.launch
++
++inline fun <R> inline(block: () -> R) = block()
++fun <R> noInline(block: suspend () -> R) = MainScope().launch { block() }
++
++suspend fun bar() {
++    runCatching {
++        inline {
++            noInline {
++                inline {
++                    delay(1000)
++                }
++            }
++
++        }
++    }
++}"#, 0);
++    typed_case!(does_report_when_lambda_parameter_chain_has_all_inlined_function_call_33, "", r#"import kotlinx.coroutines.MainScope
++import kotlinx.coroutines.delay
++import kotlinx.coroutines.launch
++
++inline fun <R> inline(block: () -> R) = block()
++
++suspend fun bar() {
++    runCatching {
++        inline {
++            inline {
++                delay(1000)
++            }
++        }
++    }
++}"#, 1);
++    typed_case!(does_not_report_when_lambda_in_non_suspending_inline_function_is_passed_as_noinline_34, "", r#"import kotlinx.coroutines.MainScope
++import kotlinx.coroutines.delay
++import kotlinx.coroutines.launch
++
++inline fun <R> foo(noinline block: suspend () -> R) = MainScope().launch {
++    block()
++}
++suspend fun suspendFun() = delay(1000)
++suspend fun bar() {
++    runCatching {
++        foo {
++            delay(1000L)
++        }
++
++        val baz = suspend {
++            delay(1000L)
++        }
++        foo(baz)
++        foo(::suspendFun)
++    }
++}"#, 0);
++    typed_case!(does_report_when_lambda_in_suspend_inline_function_is_passed_as_noinline_35, "", r#"import kotlinx.coroutines.delay
++
++suspend inline fun <R> foo(noinline block: suspend () -> R) = block()
++suspend fun bar() {
++    runCatching {
++        foo {
++            delay(1000L)
++        }
++    }
++}"#, 1);
++    typed_case!(does_report_when_suspend_fun_is_called_as_extension_function_36, "", r#"import kotlinx.coroutines.delay
++@Suppress("RedundantSuspendModifier")
++suspend fun List<Long>.await() = delay(this.size.toLong())
++
++suspend fun foo() {
++    runCatching {
++        listOf(1L, 2L, 3L).await()
++    }
++}"#, 1);
++    typed_case!(does_report_when_inside_inline_function_with_noinline_and_cross_inline_parameters_in_same_order_37, "", r#"import kotlinx.coroutines.MainScope
++import kotlinx.coroutines.delay
++import kotlinx.coroutines.launch
++import kotlinx.coroutines.runBlocking
++
++inline fun foo(
++    noinline noinlineBlock: suspend () -> Unit,
++    inlineBlock: () -> Unit,
++    crossinline crossinlineBlock: suspend () -> Unit,
++) = inlineBlock().toString() + MainScope().launch {
++    noinlineBlock()
++} + runBlocking {
++    crossinlineBlock()
++}.toString()
++
++suspend fun bar() {
++    runCatching {
++        foo(
++            noinlineBlock = {
++                delay(2000L)
++            },
++            inlineBlock = { delay(1000L) },
++        ) {
++
++        }
++    }
++}"#, 1);
++    typed_case!(does_report_when_inside_inline_function_with_noinline_and_cross_inline_parameters_not_in_same_order_38, "", r#"import kotlinx.coroutines.MainScope
++import kotlinx.coroutines.delay
++import kotlinx.coroutines.launch
++import kotlinx.coroutines.runBlocking
++
++inline fun foo(
++    noinline noinlineBlock: suspend () -> Unit,
++    inlineBlock: () -> Unit,
++    crossinline crossinlineBlock: suspend () -> Unit,
++) = inlineBlock().toString() + MainScope().launch {
++    noinlineBlock()
++} + runBlocking {
++    crossinlineBlock()
++}.toString()
++
++suspend fun bar() {
++    runCatching {
++        foo(
++            inlineBlock = { delay(1000L) },
++            noinlineBlock = {
++                delay(2000L)
++            },
++        ) {
++
++        }
++    }
++}"#, 1);
++    typed_case!(does_report_when_suspend_fun_in_for_subject_is_used_39, "", r#"@Suppress("RedundantSuspendModifier")
++suspend fun bar() = 10
++
++suspend fun foo() {
++    runCatching {
++        for (i in 1..bar()) {
++            println(i)
++        }
++    }
++}"#, 1);
++    typed_case!(does_report_in_case_of_suspendcancellablecoroutine_40, "", r#"import kotlinx.coroutines.delay
++import kotlinx.coroutines.suspendCancellableCoroutine
++import kotlin.coroutines.resume
++
++suspend fun foo() {
++    runCatching {
++        suspendCancellableCoroutine {
++            it.resume(Unit)
++        }
++    }
++}"#, 1);
++    typed_case!(does_report_in_case_suspend_callable_reference_is_invoked_41, "", r#"import kotlinx.coroutines.delay
++
++suspend fun bar() = delay(1000)
++suspend fun foo() {
++    runCatching {
++        ::bar.invoke()
++    }
++}"#, 1);
++    typed_case!(does_report_in_case_suspend_local_function_is_invoked_42, "", r#"import kotlinx.coroutines.delay
++
++suspend fun foo() {
++    suspend fun localFun() = delay(1000L)
++    runCatching {
++        localFun()
++    }
++}"#, 1);
++    typed_case!(does_not_report_coroutine_is_launched_43, "", r#"import kotlinx.coroutines.delay
++import kotlinx.coroutines.MainScope
++import kotlinx.coroutines.launch
++
++suspend fun foo() {
++    runCatching {
++        MainScope().launch {
++            delay(1000L)
++        }
++    }
++}"#, 0);
++    typed_case!(does_report_when_job_is_joined_44, "", r#"import kotlinx.coroutines.delay
++import kotlinx.coroutines.MainScope
++import kotlinx.coroutines.launch
++
++suspend fun foo() {
++    runCatching {
++        MainScope().launch {
++            delay(1000L)
++        }.join()
++    }
++}"#, 1);
++    typed_case!(does_not_report_async_is_used_45, "", r#"import kotlinx.coroutines.async
++import kotlinx.coroutines.delay
++import kotlinx.coroutines.MainScope
++
++suspend fun foo() {
++    runCatching {
++        MainScope().async {
++            delay(1000L)
++        }
++    }
++}"#, 0);
++    typed_case!(does_report_async_is_awaited_46, "", r#"import kotlinx.coroutines.async
++import kotlinx.coroutines.delay
++import kotlinx.coroutines.MainScope
++
++suspend fun foo() {
++    runCatching {
++        @Suppress("RedundantAsync")
++        MainScope().async {
++            delay(1000L)
++        }.await()
++    }
++}"#, 1);
++    typed_case!(does_not_report_when_suspend_fun_is_called_inside_runblocking_47, "", r#"import kotlinx.coroutines.delay
++import kotlinx.coroutines.runBlocking
++
++suspend fun foo() {
++    runCatching {
++        runBlocking {
++            delay(1000L)
++        }
++    }
++}"#, 0);
++    typed_case!(does_report_when_suspend_fun_is_called_in_string_interpolation_48, "", r#"import kotlinx.coroutines.delay
++@Suppress("RedundantSuspendModifier")
++suspend fun foo() {
++    runCatching {
++        val string = "${delay(1000)}"
++    }
++}"#, 1);
++    typed_case!(does_not_report_when_no_suspend_function_is_called_49, "", r#"import kotlinx.coroutines.CoroutineDispatcher
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.withContext
++
++class CountryRepositoryImpl() {
++    suspend fun loadCountries(): List<String> =
++        withContext(Dispatchers.IO) {
++            val countries = try {
++                listOf("1")
++            } catch (e: Exception) {
++                emptyList()
++            }
++            val result = countries.map {
++                it.uppercase()
++            }
++            result
++        }
++}"#, 0);
++    typed_case!(does_not_report_when_no_suspend_function_is_called_for_overridden_method_50, "", r#"import kotlinx.coroutines.CoroutineDispatcher
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.withContext
++
++interface CountryRepository {
++    suspend fun loadCountries(): List<String>
++}
++
++class CountryRepositoryImpl() : CountryRepository {
++    override suspend fun loadCountries(): List<String> =
++        withContext(Dispatchers.IO) {
++            val countries = try {
++                listOf("1")
++            } catch (e: Exception) {
++                emptyList()
++            }
++            val result = countries.map {
++                it.uppercase()
++            }
++            result
++        }
++}"#, 0);
++    typed_case!(does_not_report_when_suspend_call_is_inside_the_suspend_trailing_block_51, "", r#"import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.delay
++import kotlinx.coroutines.runBlocking
++import kotlinx.coroutines.withContext
++
++class CountryRepositoryImpl() {
++    fun blockingCall(block: suspend () -> Unit) = runBlocking { block() }
++    suspend fun loadCountries(): List<String> =
++        withContext(Dispatchers.IO) {
++            val countries = try {
++                blockingCall { delay(1000L) }
++                listOf("1")
++            } catch (e: Exception) {
++                emptyList()
++            }
++            val result = countries.map {
++                it.uppercase()
++            }
++            result
++        }
++}"#, 0);
++    typed_case!(reports_when_suspend_call_is_inside_the_inline_function_52, "", r#"import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.delay
++import kotlinx.coroutines.runBlocking
++import kotlinx.coroutines.withContext
++
++class CountryRepositoryImpl() {
++    inline fun blockingCall(block: () -> Unit) = block()
++    suspend fun loadCountries(): List<String> =
++        withContext(Dispatchers.IO) {
++            val countries = try {
++                blockingCall { delay(1000L) }
++                listOf("1")
++            } catch (e: Exception) {
++                emptyList()
++            }
++            val result = countries.map {
++                it.uppercase()
++            }
++            result
++        }
++}"#, 1);
++    typed_case!(does_report_in_case_of_suspend_invoked_operator_53, "", r#"import kotlinx.coroutines.delay
++
++class C {
++    suspend operator fun invoke() = delay(1000L)
++}
++
++suspend fun foo() {
++    runCatching {
++        C()()
++        C().invoke()
++    }
++}"#, 1);
++    typed_case!(does_report_in_case_of_suspend_inc_and_dec_operator_54, "", r#"@Suppress("RedundantSuspendModifier")
++class OperatorClass {
++    suspend operator fun inc(): OperatorClass = OperatorClass()
++    suspend operator fun dec(): OperatorClass = OperatorClass()
++}
++
++suspend fun foo() {
++    runCatching {
++        var operatorClass = OperatorClass()
++        operatorClass++
++    }
++    runCatching {
++        var operatorClass = OperatorClass()
++        operatorClass--
++    }
++}"#, 2);
++    typed_case!(does_report_in_case_of_suspend_inc_and_dec_operators_called_as_function_55, "", r#"@Suppress("RedundantSuspendModifier")
++class OperatorClass {
++    suspend operator fun inc(): OperatorClass = OperatorClass()
++    suspend operator fun dec(): OperatorClass = OperatorClass()
++}
++
++suspend fun foo() {
++    runCatching {
++        val operatorClass = OperatorClass()
++        operatorClass.inc()
++    }
++    runCatching {
++        val operatorClass = OperatorClass()
++        operatorClass.dec()
++    }
++}"#, 2);
++    typed_case!(does_report_in_case_of_suspend_not_operator_56, "", r#"class OperatorClass {
++    @Suppress("RedundantSuspendModifier")
++    suspend operator fun not() = false
++}
++
++suspend fun foo() {
++    runCatching {
++        val operatorClass = OperatorClass()
++        println(!operatorClass)
++    }
++}"#, 1);
++    typed_case!(does_report_in_case_of_suspend_unaryplus_operator_57, "", r#"class OperatorClass {
++    @Suppress("RedundantSuspendModifier")
++    suspend operator fun unaryPlus() = OperatorClass()
++}
++
++suspend fun foo() {
++    runCatching {
++        val operatorClass = OperatorClass()
++        println(+operatorClass)
++    }
++}"#, 1);
++    typed_case!(does_report_in_case_of_suspend_plus_operator_58, "", r#"class OperatorClass {
++    @Suppress("RedundantSuspendModifier")
++    suspend operator fun plus(test: OperatorClass) = test
++}
++
++suspend fun foo() {
++    runCatching {
++        val operatorClass1 = OperatorClass()
++        val operatorClass2 = OperatorClass()
++        println(operatorClass1 + operatorClass2)
++    }
++}"#, 1);
++    typed_case!(does_report_in_case_of_suspend_div_operator_59, "", r#"class OperatorClass {
++    @Suppress("RedundantSuspendModifier")
++    suspend operator fun div(value: Int) = OperatorClass()
++}
++
++suspend fun foo() {
++    runCatching {
++        val operatorClass = OperatorClass()
++        println(operatorClass / 2)
++    }
++}"#, 1);
++    typed_case!(does_report_in_case_of_suspend_compareto_operator_60, "", r#"class OperatorClass {
++    @Suppress("RedundantSuspendModifier")
++    suspend operator fun compareTo(operatorClass: OperatorClass) = 0
++}
++
++suspend fun foo() {
++    runCatching {
++        val operatorClass1 = OperatorClass()
++        val operatorClass2 = OperatorClass()
++        println(operatorClass1 < operatorClass2)
++    }
++}"#, 1);
++    typed_case!(does_report_in_case_of_suspend_plusassign_operator_61, "", r#"class OperatorClass {
++    @Suppress("RedundantSuspendModifier")
++    suspend operator fun plusAssign(operatorClass: OperatorClass) { }
++}
++
++suspend fun foo() {
++    runCatching {
++        val operatorClass1 = OperatorClass()
++        val operatorClass2 = OperatorClass()
++        operatorClass1 += (operatorClass2)
++    }
++}"#, 1);
++    typed_case!(does_report_in_case_of_suspend_plus_called_as_plusassign_operator_62, "", r#"class C
++@Suppress("RedundantSuspendModifier")
++suspend operator fun C.plus(i: Int): C = TODO()
++
++suspend fun f() {
++    runCatching {
++        var x = C()
++        x += 1
++    }
++
++}"#, 1);
++    typed_case!(does_report_in_case_of_suspend_plus_called_as_an_infix_function_63, "", r#"class C
++@Suppress("RedundantSuspendModifier")
++suspend infix operator fun C.plus(i: Int): C = TODO()
++
++suspend fun f() {
++    runCatching {
++        var x = C()
++        x = x plus 1
++    }
++
++}"#, 1);
++    typed_case!(does_report_in_case_of_suspend_divassign_operator_64, "", r#"import kotlinx.coroutines.delay
++class OperatorClass {
++    suspend operator fun divAssign(operatorClass: OperatorClass) {
++        delay(1000)
++    }
++}
++
++suspend fun foo() {
++    runCatching {
++        val operatorClass1 = OperatorClass()
++        val operatorClass2 = OperatorClass()
++        operatorClass1 /= (operatorClass2)
++    }
++}"#, 1);
++    typed_case!(does_report_in_case_of_suspend_rangeto_operator_65, "", r#"class OperatorClass {
++    @Suppress("RedundantSuspendModifier")
++    suspend operator fun rangeTo(operatorClass: OperatorClass) = OperatorClass()
++}
++
++suspend fun foo() {
++    runCatching {
++        val operatorClass1 = OperatorClass()
++        val operatorClass2 = OperatorClass()
++        println(operatorClass1..operatorClass2)
++    }
++}"#, 1);
++    typed_case!(does_report_in_case_of_suspend_times_operator_66, "", r#"class OperatorClass {
++    @Suppress("RedundantSuspendModifier")
++    suspend operator fun times(operatorClass: OperatorClass) = OperatorClass()
++}
++
++suspend fun foo() {
++    runCatching {
++        val operatorClass1 = OperatorClass()
++        val operatorClass2 = OperatorClass()
++        println(operatorClass1 * operatorClass2)
++    }
++}"#, 1);
++    typed_case!(does_report_when_suspending_iterator_is_used_67, "", r#"import kotlinx.coroutines.delay
++
++class SuspendingIterator {
++    suspend operator fun iterator(): Iterator<Any> = iterator { yield("value") }
++}
++
++suspend fun bar() {
++    runCatching { 
++        for (x in SuspendingIterator()) {
++            println(x)
++        }
++    }
++}"#, 1);
++    typed_case!(does_report_when_nested_suspending_iterator_is_used_68, "", r#"import kotlinx.coroutines.delay
++
++class SuspendingIterator {
++    suspend operator fun iterator(): Iterator<String> = iterator { yield("value") }
++}
++
++suspend fun bar() {
++    runCatching { 
++        for (x in SuspendingIterator()) {
++            for (y in SuspendingIterator()) {
++                println(x + y)
++            }
++        }
++    }
++}"#, 1);
++    typed_case!(does_report_when_nested_iterator_with_one_suspending_iterator_is_used_69, "", r#"import kotlinx.coroutines.delay
++
++class SuspendingIterator {
++    suspend operator fun iterator(): Iterator<Any> = iterator { yield("value") }
++}
++
++suspend fun bar() {
++    runCatching { 
++        for (x in 1..10) {
++            for (y in SuspendingIterator()) {
++                println(x.toString() + y)
++            }
++        }
++    }
++}"#, 1);
++    typed_case!(does_report_when_suspending_iterator_is_used_withing_inlined_block_70, "", r#"import kotlinx.coroutines.MainScope
++import kotlinx.coroutines.delay
++import kotlinx.coroutines.launch
++
++class SuspendingIterator {
++    suspend operator fun iterator(): Iterator<Any> = iterator { yield("value") }
++}
++
++inline fun foo(lambda: () -> Unit) {
++    lambda()
++}
++
++suspend fun bar() {
++    runCatching {
++        foo {
++            for (x in SuspendingIterator()) {
++                println(x)
++            }
++        }
++    }
++}"#, 1);
++    typed_case!(does_not_report_when_suspending_iterator_is_used_withing_non_inlined_block_71, "", r#"import kotlinx.coroutines.MainScope
++import kotlinx.coroutines.delay
++import kotlinx.coroutines.launch
++
++class SuspendingIterator {
++    suspend operator fun iterator(): Iterator<Any> = iterator { yield("value") }
++}
++
++suspend fun bar() {
++    runCatching { 
++        MainScope().launch { 
++            for (x in SuspendingIterator()) {
++                println(x)
++            }
++        }
++    }
++}"#, 0);
++    typed_case!(does_report_when_suspend_function_is_invoked_72, "", r#"import kotlinx.coroutines.delay
++
++suspend fun foo() {
++    val suspendBlock = suspend { }
++    runCatching {
++        suspendBlock()
++    }
++}"#, 1);
++    typed_case!(does_not_report_when_suspend_block_is_passed_to_non_inline_function_73, "", r#"import kotlinx.coroutines.delay
++import kotlinx.coroutines.MainScope
++import kotlinx.coroutines.launch
++
++fun bar(lambda: suspend () -> Unit) {
++    MainScope().launch { lambda() }
++}
++
++suspend fun foo() {
++    runCatching {
++        bar {
++            delay(1000L)
++        }
++    }
++}"#, 0);
++    typed_case!(does_not_report_when_using_ensureactive_approach_to_handle_cancellation_74_kotlin, "", r#"import kotlinx.coroutines.currentCoroutineContext
++import kotlinx.coroutines.delay
++import kotlinx.coroutines.ensureActive
++import kotlinx.coroutines.CancellationException
++import java.lang.Exception 
++
++suspend fun foo() {
++    try {
++        delay(1000L)
++    } catch (e: Exception) {
++        if (e is CancellationException) currentCoroutineContext().ensureActive()
++    }
++}"#, 0);
++    typed_case!(does_not_report_when_using_ensureactive_approach_to_handle_cancellation_74_java, "", r#"import kotlinx.coroutines.currentCoroutineContext
++import kotlinx.coroutines.delay
++import kotlinx.coroutines.ensureActive
++import java.util.concurrent.CancellationException
++import java.lang.Exception 
++
++suspend fun foo() {
++    try {
++        delay(1000L)
++    } catch (e: Exception) {
++        if (e is CancellationException) currentCoroutineContext().ensureActive()
++    }
++}"#, 0);
++    typed_case!(report_when_using_checking_for_some_other_exception_type_75, "", r#"import kotlinx.coroutines.currentCoroutineContext
++import kotlinx.coroutines.delay
++import kotlinx.coroutines.ensureActive
++import kotlinx.coroutines.CancellationException
++import java.lang.Exception 
++import java.io.IOException 
++
++suspend fun foo() {
++    try {
++        delay(1000L)
++    } catch (e: Exception) {
++        if (e is IOException) currentCoroutineContext().ensureActive()
++    }
++}"#, 1);
++    typed_case!(report_when_ensureactive_is_not_the_first_thing_inside_catch_76, "", r#"import kotlinx.coroutines.currentCoroutineContext
++import kotlinx.coroutines.delay
++import kotlinx.coroutines.ensureActive
++import kotlinx.coroutines.CancellationException
++import java.lang.Exception 
++
++suspend fun performLongRunningWork() = delay(1_000_000_000L)
++
++suspend fun foo() {
++    try {
++        delay(1000L)
++    } catch (e: Exception) {
++        performLongRunningWork()
++        if (e is CancellationException) currentCoroutineContext().ensureActive()
++    }
++}"#, 1);
++    typed_case!(reports_try_catch_in_explicit_suspend_lambda_initializer, "", r#"
++        import kotlinx.coroutines.delay
++        val operation: suspend () -> Unit = {
++            try { delay(1) } catch (e: Exception) {}
++        }
++    "#, 1);
++
++}
