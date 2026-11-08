@@ -1352,8 +1352,16 @@ impl BodyResolver {
         let ExprKind::AugmentedAssignment { op, lhs, rhs } = self.kind(id).clone() else { unreachable!() };
         let source = self.e(id).source;
         let fake = source.with_kind(augmented_source_kind(op));
+        // `enterCallArguments(augmentedAssignment, listOf(rightArgument))`
+        let lambdas: Vec<crate::dfa::host::DeclKey> = match self.kind(rhs) {
+            ExprKind::AnonymousFunction(d) => vec![self.dkey(*d)],
+            _ => Vec::new(),
+        };
+        let ar = self.xref(id);
+        self.with_dfa(|d, h| d.enter_call_arguments(h, ar, false, &lambdas));
         let left = self.transform_as_explicit_receiver(lhs, ResolutionMode::RECEIVER_RESOLUTION, false);
         let right = self.transform_expr(rhs, ResolutionMode::CONTEXT_DEPENDENT);
+        self.with_dfa(|d, h| d.exit_call_arguments(h));
         let reference_source = self.operation_reference_source(id);
         // x.plusAssign(y)
         let assign_name = assign_operator_name(op);
@@ -1370,7 +1378,13 @@ impl BodyResolver {
         let lhs_is_var = lhs_variable.is_some_and(|v| self.is_var(v));
         let assign_ok = assign_ok == Some(true);
         let operator_ok = operator_ok == Some(true);
-        let choose_assign = |this: &mut Self| this.complete_call(resolved_assign, &ResolutionMode::ContextIndependent, false);
+        let choose_assign = |this: &mut Self| {
+            let r = this.xref(resolved_assign);
+            this.with_dfa(|d, h| d.enter_function_call(h, r));
+            let completed = this.complete_call(resolved_assign, &ResolutionMode::ContextIndependent, false);
+            this.with_dfa(|d, h| d.exit_function_call(h, r, true, true));
+            completed
+        };
         if assign_ok && !lhs_is_var {
             return choose_assign(self);
         }
@@ -1406,7 +1420,10 @@ impl BodyResolver {
             Some(v) => ResolutionMode::with_expected_type(self.return_type_of(v)),
             None => ResolutionMode::ContextIndependent,
         };
+        let r = self.xref(resolved_operator);
+        self.with_dfa(|d, h| d.enter_function_call(h, r));
         let completed = self.complete_call(resolved_operator, &mode, false);
+        self.with_dfa(|d, h| d.exit_function_call(h, r, true, true));
         let kind = augmented_source_kind(op);
         let unwrapped_left = self.unwrap_smartcast_expression(left);
         let left_source = self.e(left).source;
