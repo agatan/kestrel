@@ -251,19 +251,47 @@ class KtrsPlugin implements Plugin<Project> {
      * the generators read the classes on disk, so a generator reruns when its own sources change
      * (its classpath inputs stay the same) and nothing is compiled. ktrs itself analyzes the
      * sources of every module, not these classes. Tasks without any output yet (a fresh checkout)
-     * still run.
+     * and tasks whose sources are newer than their outputs still run: stale classes make
+     * generators skip or misgenerate (a processor defers symbols whose types it cannot resolve).
+     * Interim until ktrs emits the header classes itself.
      */
     static void skipCompiledOutputs(Project root) {
         root.gradle.taskGraph.whenReady { graph ->
             if (!graph.allTasks.any { it.name == 'ktrsModel' || it.name == 'ktrsCheck' }) return
             graph.allTasks.each { Task t ->
-                def producesClasses = isKotlinJvmCompile(t) || t instanceof org.gradle.api.tasks.compile.AbstractCompile ||
-                    t instanceof org.gradle.api.tasks.bundling.AbstractArchiveTask || t instanceof org.gradle.language.jvm.tasks.ProcessResources
-                if (producesClasses && t.outputs.files.files.any { it.exists() }) {
+                def sources = sourcesOfClassProducer(t)
+                if (sources == null) return
+                def outputs = t.outputs.files.files.findAll { it.exists() }
+                if (outputs.isEmpty()) return
+                def stale = newestModification(sources) > newestModification(outputs)
+                if (stale) {
+                    root.logger.lifecycle("ktrs: ${t.path} runs: its sources are newer than its outputs")
+                } else {
                     t.enabled = false
                 }
             }
         }
+    }
+
+    /** The source files of a task that produces classes, jars or resources; null for other tasks. */
+    static Collection<File> sourcesOfClassProducer(Task t) {
+        if (isKotlinJvmCompile(t)) return t.sources.files
+        if (t instanceof org.gradle.api.tasks.compile.AbstractCompile) return t.source.files
+        if (t instanceof org.gradle.language.jvm.tasks.ProcessResources) return t.source.files
+        if (t instanceof org.gradle.api.tasks.bundling.AbstractArchiveTask) return t.inputs.files.files
+        null
+    }
+
+    static long newestModification(Collection<File> files) {
+        long newest = 0
+        files.each { File f ->
+            if (f.isDirectory()) {
+                f.eachFileRecurse(groovy.io.FileType.FILES) { newest = Math.max(newest, it.lastModified()) }
+            } else if (f.exists()) {
+                newest = Math.max(newest, f.lastModified())
+            }
+        }
+        newest
     }
 }
 
