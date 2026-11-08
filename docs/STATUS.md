@@ -48,8 +48,8 @@ classpaths) is exported with the private registry token obtained by Gradle itsel
 | `gradle detekt` (cold daemon / warm `--rerun-tasks`) | 244 s / 261 s |
 | `gradle compileKotlin compileTestKotlin compileTestFixturesKotlin` after KSP | 101 s (113 tasks executed) |
 | ktrs prerequisites: KSP + generator tasks (deps' compileKotlin from build cache) / model export | 23 s / 6 s |
-| `ktrs check` without cache (types + type-resolution `detekt` lint of all tasks) / model export | 8.0 s (77 s CPU on 12 cores: body resolution 4.35 s, checkers 0.7 s, lint 1.25 s) / 22 s (only when build files change) |
-| `ktrs check` with the incremental cache (`build/ktrs/cache/`): cold / unchanged / edit in a leaf module / body edit in the most widely used module / declaration edit there | 8.0 s / 0.2 s / 1.2 s (2 of 178 sessions analyzed) / 0.56 s (1 session: dependents see its declarations only) / 9.3 s (172 sessions) |
+| `ktrs check` without cache (types + type-resolution `detekt` lint of all tasks) / model export | 6.6 s (64 s CPU on 12 cores, 44 s single-threaded: body resolution 3.85 s, checkers 0.35 s, lint 1.1 s) / 22 s (only when build files change) |
+| `ktrs check` with the incremental cache (`build/ktrs/cache/`): cold / unchanged / edit in a leaf module / body edit in the most widely used module / declaration edit there | 6.6 s / 0.2 s / 1.2 s (2 of 178 sessions analyzed) / 0.56 s (1 session: dependents see its declarations only) / 9.3 s (172 sessions) |
 
 Incremental cache: output and exit code are byte-identical to an uncached run (checked on the
 real project: cold, warm, leaf edit, shared-module edit, revert; text and checkstyle). A session
@@ -124,16 +124,19 @@ depends on. Model export only needs Gradle configuration.
    reasons. Lint release tests: 5,175 passed, 0 failed, 108 ignored; no new
    ignored cases. Script-rule cost (~1.5x parse): add Rust-side selectors such as ESLint-style
    callee filters before calling JS.
-6. Performance: cold `ktrs check` of the full real project is 8.0 s wall / 77 s CPU on 12
-   cores (body phase 4.6 s, all cores busy). `/usr/bin/sample`: no dominant hotspot left (the
-   tower task loop, interning, allocation). Done: per-thread front cache for `class_like`,
-   per-session memo of top-level callables, lazy synthetic-property name sets, `FqName` text
-   rendered once (dotted and `/` forms), `class_id!` literals, a direct-mapped class lookup front,
-   tower data elements shared between calls instead of copied. Candidates: (a) the lint semantic view re-runs the
-   checkers per file with default settings (~0.5 s; rules could declare the compiler factories
-   they read so only those checkers run, scripts reading diagnostics keep the full run);
-   (b, done) the analysis reuses the syntax trees the cache fingerprint parsed; (c) declaration edits in a widely used module re-analyze every
-   dependent compilation (9.3 s): per-file lookup tracking like kotlinc's IC would be needed.
+6. Performance: cold `ktrs check` of the full real project is 6.6 s wall / 64 s CPU on 12 cores
+   (8 performance + 4 efficiency cores; 44 s with RAYON_NUM_THREADS=1, so the parallel overhead
+   is mostly the efficiency cores and all-core clocks), 8.0 GB max RSS. Measure with
+   `/usr/bin/time -l` and compare "instructions retired" (stable to 0.1%) besides wall time.
+   Done: per-thread fronts for class lookups and every interner (shared lock cache lines were
+   the main parallel cost), settings-independent checker output reused by the lint view, one
+   big-stack pool, one file per body task (largest first), `FqName` text cached, `class_id!`,
+   boxed candidate constraint system + shared `CallInfo`, HIR `Expr` 184 -> 112 bytes, fat LTO.
+   Tried without gain: lock-free insert-only scope maps, inline interner storage, bigger fronts,
+   one lint batch over all detekt tasks. Not done: PGO (needs a public training project whose
+   model can be exported), `Reference`/`Decl`/`TypeRef` size, lint per-file semantic maps,
+   declaration edits in a widely used module re-analyze every dependent compilation (needs
+   per-file lookup tracking like kotlinc's IC).
 
 ## Work in progress (`docs/wip/`)
 
