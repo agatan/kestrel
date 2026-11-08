@@ -726,8 +726,9 @@ pub struct Label {
 pub struct Expr {
     pub source: Source,
     pub kind: ExprKind,
-    /// Annotations on annotated expressions / statements.
-    pub annotations: Vec<ExprId>,
+    /// Annotations on annotated expressions / statements (usually none: a thin vector keeps
+    /// the expression small).
+    pub annotations: thin_vec::ThinVec<ExprId>,
     /// `coneTypeOrNull`: `None` in raw HIR and for statements that are not expressions.
     pub ty: Option<TypeId>,
 }
@@ -843,7 +844,7 @@ pub enum ResolvedReferenceKind {
     /// `FirPropertyWithExplicitBackingFieldResolvedNamedReference`.
     PropertyWithExplicitBackingField { has_visible_backing_field: bool },
     /// `FirResolvedCallableReference` (`a::b`).
-    Callable { inferred_type_arguments: Vec<TypeId>, mapped_arguments: Option<Vec<ExprId>> },
+    Callable,
 }
 
 /// `FirThisOwnerSymbol`: what `this` is bound to.
@@ -1111,20 +1112,20 @@ pub enum ExprKind {
     /// `FirLiteralExpression`; `prefix` is the interpolation prefix of string literals.
     Literal { kind: LiteralKind, value: LiteralValue, prefix: Option<Box<str>> },
     /// `FirStringConcatenationCall` (templates with expressions; folded `"a" + "b"`).
-    StringConcatenation { arguments: Vec<ExprId>, interpolation_prefix: Box<str>, is_folded_strings: bool },
+    StringConcatenation { arguments: thin_vec::ThinVec<ExprId>, interpolation_prefix: Box<str>, is_folded_strings: bool },
     /// `FirPropertyAccessExpression` (also simple names, `this`, `super`).
     QualifiedAccess {
         callee: Reference,
         explicit_receiver: Option<ExprId>,
-        type_arguments: Vec<TypeProjectionRef>,
+        type_arguments: thin_vec::ThinVec<TypeProjectionRef>,
         resolved: Option<Box<ResolvedAccess>>,
     },
     /// `FirFunctionCall` / `FirImplicitInvokeCall`.
     Call {
         callee: Reference,
         explicit_receiver: Option<ExprId>,
-        type_arguments: Vec<TypeProjectionRef>,
-        arguments: Vec<Argument>,
+        type_arguments: thin_vec::ThinVec<TypeProjectionRef>,
+        arguments: thin_vec::ThinVec<Argument>,
         origin: CallOrigin,
         /// `FirImplicitInvokeCall` (`expr(args)` → `expr.invoke(args)`).
         is_implicit_invoke: bool,
@@ -1145,7 +1146,7 @@ pub enum ExprKind {
         resolved: Option<Box<ResolvedAccess>>,
     },
     /// `FirBlock` / `FirSingleExpressionBlock`.
-    Block { statements: Vec<Stmt> },
+    Block { statements: thin_vec::ThinVec<Stmt> },
     /// `FirWhenExpression` (also `if`).
     When {
         subject_variable: Option<DeclId>,
@@ -1158,7 +1159,7 @@ pub enum ExprKind {
     WhenSubject { variable: Option<DeclId> },
     /// `FirElseIfTrueCondition`.
     ElseIfTrue,
-    Try { block: ExprId, catches: Vec<Catch>, finally: Option<ExprId> },
+    Try { block: ExprId, catches: thin_vec::ThinVec<Catch>, finally: Option<ExprId> },
     While { label: Option<Label>, condition: ExprId, block: ExprId },
     DoWhile { label: Option<Label>, condition: ExprId, block: ExprId },
     /// `FirBreakExpression`.
@@ -1201,9 +1202,9 @@ pub enum ExprKind {
         callee: Reference,
         explicit_receiver: Option<ExprId>,
         has_question_mark_at_lhs: bool,
-        type_arguments: Vec<TypeProjectionRef>,
+        type_arguments: thin_vec::ThinVec<TypeProjectionRef>,
         /// Arguments of the invalid `::foo(args)` syntax.
-        error_arguments: Option<Vec<ExprId>>,
+        error_arguments: Option<thin_vec::ThinVec<ExprId>>,
         resolved: Option<Box<ResolvedAccess>>,
     },
     /// `FirGetClassCall`: `A::class` / `expr::class`.
@@ -1211,7 +1212,7 @@ pub enum ExprKind {
     /// `FirResolvedQualifier` / `FirErrorResolvedQualifier` (created by resolution).
     ResolvedQualifier(Box<ResolvedQualifier>),
     /// `FirCollectionLiteral` (`[a, b]`).
-    CollectionLiteral { elements: Vec<ExprId> },
+    CollectionLiteral { elements: thin_vec::ThinVec<ExprId> },
     /// `FirDelegatedConstructorCall`.
     DelegatedConstructorCall {
         is_this: bool,
@@ -1219,7 +1220,7 @@ pub enum ExprKind {
         /// `This`/`Super` reference in raw HIR, the constructor after resolution.
         callee: Reference,
         callee_source: Source,
-        arguments: Vec<Argument>,
+        arguments: thin_vec::ThinVec<Argument>,
         resolved: Option<Box<ResolvedAccess>>,
     },
     /// `FirMultiDelegatedConstructorCall` (several super type call entries, red code).
@@ -1234,9 +1235,9 @@ pub enum ExprKind {
         type_ref: TypeRefId,
         callee: Name,
         callee_source: Source,
-        arguments: Vec<Argument>,
+        arguments: thin_vec::ThinVec<Argument>,
         arguments_body: BodyId,
-        type_arguments: Vec<TypeProjectionRef>,
+        type_arguments: thin_vec::ThinVec<TypeProjectionRef>,
         error: Option<Diagnostic>,
         resolved: Option<Box<ResolvedAnnotation>>,
     },
@@ -1265,7 +1266,7 @@ pub enum ExprKind {
         stability: SmartcastStability,
     },
     /// `FirVarargArgumentsExpression` (in a resolved argument list).
-    VarargArguments { arguments: Vec<ExprId>, element_type: TypeId },
+    VarargArguments { arguments: thin_vec::ThinVec<ExprId>, element_type: TypeId },
     /// `FirFunctionTypeConversionExpression` (SAM / suspend conversion of an argument).
     FunctionTypeConversion { expression: ExprId, kind: FunctionConversionKind },
     /// `FirResolvedReifiedParameterReference` (`T` in `T::class`).

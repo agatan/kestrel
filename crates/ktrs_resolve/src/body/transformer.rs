@@ -243,7 +243,7 @@ impl BodyResolver {
     /// Allocates a node created by resolution.
     pub fn alloc(&mut self, source: Source, kind: ExprKind, ty: Option<TypeId>) -> ExprId {
         let id = ExprId(self.arena.exprs.len() as u32);
-        self.arena.exprs.push(Expr { source, kind, annotations: Vec::new(), ty });
+        self.arena.exprs.push(Expr { source, kind, annotations: Default::default(), ty });
         id
     }
 
@@ -440,6 +440,6 @@ impl BodyResolver {
         for a in annotations {
             out.push(self.transform_expr(a, ResolutionMode::ContextIndependent));
         }
-        self.e_mut(id).annotations = out;
+        self.e_mut(id).annotations = out.into();
     }
 }

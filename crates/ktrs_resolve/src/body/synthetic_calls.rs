@@ -252,8 +252,8 @@ impl BodyResolver {
             ExprKind::Call {
                 callee: Reference::Named { name: function.data().id.name, source },
                 explicit_receiver: None,
-                type_arguments: Vec::new(),
-                arguments: vec![Argument { expr: argument, kind: ArgumentKind::Positional, source }],
+                type_arguments: Vec::new().into(),
+                arguments: vec![Argument { expr: argument, kind: ArgumentKind::Positional, source }].into(),
                 origin: CallOrigin::Regular,
                 is_implicit_invoke: false,
                 is_call_with_explicit_receiver: false,

@@ -237,7 +237,7 @@ impl Builder<'_> {
             let source = b.src(annotation_entry.0);
             b.expr(
                 source,
-                ExprKind::AnnotationCall { use_site_target, type_ref, callee, callee_source, arguments, arguments_body, type_arguments, error, resolved: None },
+                ExprKind::AnnotationCall { use_site_target, type_ref, callee, callee_source, arguments: arguments.into(), arguments_body, type_arguments: type_arguments.into(), error, resolved: None },
             )
         })
     }

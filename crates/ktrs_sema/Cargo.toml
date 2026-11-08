@@ -10,3 +10,4 @@ rustc-hash = "2"
 boxcar = "0.2"
 smallvec = { version = "1", features = ["union", "const_generics"] }
 hashbrown = "0.15"
+thin-vec = "0.2.21"

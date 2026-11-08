@@ -376,7 +376,7 @@ impl<'t> Builder<'t> {
 
     pub fn expr(&mut self, source: Source, kind: ExprKind) -> ExprId {
         let id = ExprId(self.arena.exprs.len() as u32);
-        self.arena.exprs.push(Expr { source, kind, annotations: Vec::new(), ty: None });
+        self.arena.exprs.push(Expr { source, kind, annotations: Default::default(), ty: None });
         id
     }
 

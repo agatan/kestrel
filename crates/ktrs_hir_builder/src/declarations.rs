@@ -720,7 +720,7 @@ impl Builder<'_> {
             None => Vec::new(),
         };
         let callee = Reference::Super { label: None, super_type: constructed_type, source: callee_source };
-        self.expr(source, ExprKind::DelegatedConstructorCall { is_this: false, constructed_type, callee, callee_source, arguments, resolved: None })
+        self.expr(source, ExprKind::DelegatedConstructorCall { is_this: false, constructed_type, callee, callee_source, arguments: arguments.into(), resolved: None })
     }
 
     /// `KtSecondaryConstructor.toFirConstructor`.
@@ -802,7 +802,7 @@ impl Builder<'_> {
                     constructed_type,
                     callee: Reference::This { label: None, source },
                     callee_source: source,
-                    arguments: Vec::new(),
+                    arguments: Vec::new().into(),
                     resolved: None,
                 },
             );
@@ -822,7 +822,7 @@ impl Builder<'_> {
         } else {
             Reference::Super { label: None, super_type: constructed_type, source: callee_source }
         };
-        self.expr(source, ExprKind::DelegatedConstructorCall { is_this, constructed_type, callee, callee_source, arguments, resolved: None })
+        self.expr(source, ExprKind::DelegatedConstructorCall { is_this, constructed_type, callee, callee_source, arguments: arguments.into(), resolved: None })
     }
 
     /// `KtEnumEntry.toFirEnumEntry`.
@@ -1140,7 +1140,7 @@ impl Builder<'_> {
                     ExprKind::QualifiedAccess {
                         callee: Reference::Resolved { name: property_name, target, source: parameter_source },
                         explicit_receiver: None,
-                        type_arguments: Vec::new(), resolved: None
+                        type_arguments: Vec::new().into(), resolved: None
                     },
                 )
             });
@@ -1737,7 +1737,7 @@ impl Builder<'_> {
                     ExprKind::QualifiedAccess {
                         callee: Reference::Resolved { name: parameter_name, target, source: property_source },
                         explicit_receiver: None,
-                        type_arguments: Vec::new(), resolved: None
+                        type_arguments: Vec::new().into(), resolved: None
                     },
                 )
             });
@@ -1965,14 +1965,14 @@ impl Builder<'_> {
             let r = self.decl_ref(property);
             return self.expr(
                 source,
-                ExprKind::QualifiedAccess { callee: Reference::ImplicitThis(ImplicitThisTarget::ExtensionReceiver(r)), explicit_receiver: None, type_arguments: Vec::new(), resolved: None },
+                ExprKind::QualifiedAccess { callee: Reference::ImplicitThis(ImplicitThisTarget::ExtensionReceiver(r)), explicit_receiver: None, type_arguments: Vec::new().into(), resolved: None },
             );
         }
         if owner {
             if let Some(class) = self.current_dispatch_receiver_type() {
                 return self.expr(
                     source,
-                    ExprKind::QualifiedAccess { callee: Reference::ImplicitThis(ImplicitThisTarget::Class(class)), explicit_receiver: None, type_arguments: Vec::new(), resolved: None },
+                    ExprKind::QualifiedAccess { callee: Reference::ImplicitThis(ImplicitThisTarget::Class(class)), explicit_receiver: None, type_arguments: Vec::new().into(), resolved: None },
                 );
             }
         }
@@ -2162,7 +2162,7 @@ impl Builder<'_> {
         let r = self.decl_ref(property);
         self.expr(
             source,
-            ExprKind::QualifiedAccess { callee: Reference::DelegateField { property: r, source }, explicit_receiver: None, type_arguments: Vec::new(), resolved: None },
+            ExprKind::QualifiedAccess { callee: Reference::DelegateField { property: r, source }, explicit_receiver: None, type_arguments: Vec::new().into(), resolved: None },
         )
     }
 

@@ -84,7 +84,7 @@ impl BodyResolver {
     fn type_arguments_of(&self, id: ExprId) -> Rc<[TypeArgument]> {
         let args = match self.kind(id) {
             ExprKind::QualifiedAccess { type_arguments, .. } | ExprKind::Call { type_arguments, .. } | ExprKind::CallableReference { type_arguments, .. } => type_arguments.clone(),
-            _ => Vec::new(),
+            _ => Vec::new().into(),
         };
         args.into_iter()
             .map(|a| match a {
@@ -743,7 +743,7 @@ impl BodyResolver {
     pub fn implicit_receiver_expression_of(&mut self, v: &ImplicitValueRef) -> ExprId {
         let bound = Some(super::expressions::this_owner(v.bound_symbol));
         let callee = Reference::BoundThis { label: None, bound, context_receiver_number: None, is_implicit: true, diagnostic: None, source: v.source };
-        let e = self.alloc(Source::NONE, ExprKind::QualifiedAccess { callee, explicit_receiver: None, type_arguments: Vec::new(), resolved: None }, Some(v.ty()));
+        let e = self.alloc(Source::NONE, ExprKind::QualifiedAccess { callee, explicit_receiver: None, type_arguments: Vec::new().into(), resolved: None }, Some(v.ty()));
         self.implicit_values_of.insert(e, v.clone());
         e
     }
@@ -1015,7 +1015,7 @@ impl ResolutionHost for BodyResolver {
         let source = self.e(self.expr_of_ref(request.call_site.expr())).source;
         let access = self.alloc(
             source.with_kind(ktrs_sema::hir::Desugaring::ImplicitInvokeCall),
-            ExprKind::QualifiedAccess { callee: Reference::Named { name, source }, explicit_receiver: explicit, type_arguments: Vec::new(), resolved: None },
+            ExprKind::QualifiedAccess { callee: Reference::Named { name, source }, explicit_receiver: explicit, type_arguments: Vec::new().into(), resolved: None },
             None,
         );
         let _ = symbol;

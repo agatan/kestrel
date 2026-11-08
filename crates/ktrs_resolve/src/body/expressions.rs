@@ -157,7 +157,7 @@ impl BodyResolver {
             out.push(self.transform_expr(a, ResolutionMode::ContextIndependent));
         }
         if let ExprKind::StringConcatenation { arguments, .. } = &mut self.e_mut(id).kind {
-            *arguments = out;
+            *arguments = out.into();
         }
         let t = self.builtin_types().string;
         self.set_ty(id, t);
@@ -827,7 +827,7 @@ impl BodyResolver {
         }
         let last = out.last().copied();
         if let ExprKind::Block { statements } = &mut self.e_mut(id).kind {
-            *statements = out;
+            *statements = out.into();
         }
         match &mode {
             ResolutionMode::WithExpected(w) if self.is_unit_or_flexible_unit(w.expected_type) => {
@@ -1105,7 +1105,7 @@ impl BodyResolver {
         if let Some(args) = error_arguments {
             let out: Vec<ExprId> = args.into_iter().map(|a| self.transform_expr(a, ResolutionMode::ContextIndependent)).collect();
             if let ExprKind::CallableReference { error_arguments, .. } = &mut self.e_mut(id).kind {
-                *error_arguments = Some(out);
+                *error_arguments = Some(out.into());
             }
         }
         if let Some(r) = explicit_receiver {
@@ -1135,7 +1135,7 @@ impl BodyResolver {
     /// a star projection while the property type is not known yet.
     fn transform_property_reference_of_delegate_accessor(&mut self, id: ExprId, name: Name, target: ktrs_sema::hir::DeclRef, source: Source) -> ExprId {
         let Some(LocalSymbol::Callable(p)) = self.decl_ref_symbol(target) else { return id };
-        self.set_callee(id, Reference::ResolvedNamed { name, symbol: ResolvedSymbol::Callable(p), kind: ResolvedReferenceKind::Callable { inferred_type_arguments: Vec::new(), mapped_arguments: None }, source });
+        self.set_callee(id, Reference::ResolvedNamed { name, symbol: ResolvedSymbol::Callable(p), kind: ResolvedReferenceKind::Callable, source });
         let ids = standard_class_ids();
         let property_type = match p.data().return_type.get() {
             Some(t) => Projection::Invariant(*t),
@@ -1280,7 +1280,7 @@ impl BodyResolver {
         }
         self.with_dfa(|d, h| d.exit_function_call(h, cr, true, true));
         if let ExprKind::CollectionLiteral { elements } = &mut self.e_mut(id).kind {
-            *elements = out.clone();
+            *elements = out.clone().into();
         }
         let t = match expected {
             Some(t) if crate::body::implicit::array_element_type(self, t).is_some() => t,
@@ -1466,7 +1466,7 @@ impl BodyResolver {
         let assignment = self.alloc(source.with_kind(kind), ExprKind::Assignment { lvalue, rvalue: completed }, None);
         self.e_mut(assignment).annotations = self.e(left).annotations.clone();
         let stmt = match self.generate_explicit_receiver_temporary_variable(unwrapped_left, left_source.with_kind(kind)) {
-            Some(tmp) => self.alloc(source.with_kind(kind), ExprKind::Block { statements: vec![Stmt::Decl(tmp), Stmt::Expr(assignment)] }, None),
+            Some(tmp) => self.alloc(source.with_kind(kind), ExprKind::Block { statements: vec![Stmt::Decl(tmp), Stmt::Expr(assignment)].into() }, None),
             None => assignment,
         };
         self.transform_expr(stmt, ResolutionMode::ContextIndependent)
@@ -1481,7 +1481,7 @@ impl BodyResolver {
             ExprKind::Call {
                 callee,
                 explicit_receiver: Some(receiver),
-                type_arguments: Vec::new(),
+                type_arguments: Vec::new().into(),
                 arguments,
                 origin: CallOrigin::Operator,
                 is_implicit_invoke: false,
@@ -1532,8 +1532,8 @@ impl BodyResolver {
                 ExprKind::Call {
                     callee,
                     explicit_receiver: Some(receiver),
-                    type_arguments: Vec::new(),
-                    arguments: Vec::new(),
+                    type_arguments: Vec::new().into(),
+                    arguments: Vec::new().into(),
                     origin: CallOrigin::Operator,
                     is_implicit_invoke: false,
                     is_call_with_explicit_receiver: false,
@@ -1574,7 +1574,7 @@ impl BodyResolver {
             _ => self.builtin_types().unit,
         };
         let annotations = self.e(id).annotations.clone();
-        let block = self.alloc(desugared_source, ExprKind::Block { statements }, Some(last_type));
+        let block = self.alloc(desugared_source, ExprKind::Block { statements: statements.into() }, Some(last_type));
         self.e_mut(block).annotations = annotations;
         block
     }
@@ -1635,7 +1635,7 @@ impl BodyResolver {
             this.analyze_remaining_lambda_arguments(set_call);
             this.with_dfa(|d, h| d.exit_function_call(h, r, true, true));
             let unit = this.builtin_types().unit;
-            this.alloc(source.with_kind(Desugaring::IndexedAssignmentCoercionBlock), ExprKind::Block { statements: vec![Stmt::Expr(set_call)] }, Some(unit))
+            this.alloc(source.with_kind(Desugaring::IndexedAssignmentCoercionBlock), ExprKind::Block { statements: vec![Stmt::Expr(set_call)].into() }, Some(unit))
         };
         match (assign_ok, set_ok) {
             (true, true) => {

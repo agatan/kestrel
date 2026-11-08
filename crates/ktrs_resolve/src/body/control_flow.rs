@@ -195,7 +195,7 @@ impl BodyResolver {
         }
         if let ExprKind::Try { block, catches, .. } = &mut self.e_mut(id).kind {
             *block = b;
-            *catches = out;
+            *catches = out.into();
         }
         self.generate_callee_for_try_expression(id, &mode);
         self.complete_call(id, &mode, false);
@@ -415,7 +415,7 @@ impl BodyResolver {
     /// Statements of a block.
     pub fn block_statements(&self, id: ExprId) -> Vec<Stmt> {
         match self.kind(id) {
-            ExprKind::Block { statements } => statements.clone(),
+            ExprKind::Block { statements } => statements.to_vec(),
             _ => Vec::new(),
         }
     }

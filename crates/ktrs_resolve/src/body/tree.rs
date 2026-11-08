@@ -95,7 +95,7 @@ impl BodyResolver {
     pub fn raw_arguments_of(&self, id: ExprId) -> Option<Vec<Argument>> {
         match self.kind(id) {
             ExprKind::Call { arguments, .. } | ExprKind::DelegatedConstructorCall { arguments, .. } | ExprKind::AnnotationCall { arguments, .. } => {
-                Some(arguments.clone())
+                Some(arguments.to_vec())
             }
             _ => None,
         }
@@ -104,7 +104,7 @@ impl BodyResolver {
     pub fn set_raw_arguments(&mut self, id: ExprId, args: Vec<Argument>) {
         match &mut self.e_mut(id).kind {
             ExprKind::Call { arguments, .. } | ExprKind::DelegatedConstructorCall { arguments, .. } | ExprKind::AnnotationCall { arguments, .. } => {
-                *arguments = args
+                *arguments = args.into()
             }
             other => panic!("not a call: {other:?}"),
         }
@@ -274,7 +274,7 @@ impl BodyResolver {
             ExprKind::QualifiedAccess {
                 callee: Reference::ResolvedNamed { name, symbol: ResolvedSymbol::Callable(sym), kind: ktrs_sema::hir::ResolvedReferenceKind::Plain, source },
                 explicit_receiver: None,
-                type_arguments: Vec::new(),
+                type_arguments: Vec::new().into(),
                 resolved: None,
             },
             Some(ty),

@@ -333,7 +333,7 @@ impl Builder<'_> {
     pub(crate) fn generate_resolved_access_expression(&mut self, source: Source, variable: DeclLoc) -> ExprId {
         let name = self.decl_name(variable);
         let target = self.decl_ref(variable);
-        self.expr(source, ExprKind::QualifiedAccess { callee: Reference::Resolved { name, target, source }, explicit_receiver: None, type_arguments: Vec::new(), resolved: None })
+        self.expr(source, ExprKind::QualifiedAccess { callee: Reference::Resolved { name, target, source }, explicit_receiver: None, type_arguments: Vec::new().into(), resolved: None })
     }
 
     pub(crate) fn decl_name(&self, loc: DeclLoc) -> Name {
@@ -383,7 +383,7 @@ impl Builder<'_> {
     pub(crate) fn call(&mut self, source: Source, callee: Reference, receiver: Option<ExprId>, arguments: Vec<Argument>, origin: CallOrigin) -> ExprId {
         self.expr(
             source,
-            ExprKind::Call { callee, explicit_receiver: receiver, type_arguments: Vec::new(), arguments, origin, is_implicit_invoke: false, is_call_with_explicit_receiver: false, resolved: None },
+            ExprKind::Call { callee, explicit_receiver: receiver, type_arguments: Vec::new().into(), arguments: arguments.into(), origin, is_implicit_invoke: false, is_call_with_explicit_receiver: false, resolved: None },
         )
     }
 
@@ -444,7 +444,7 @@ impl Builder<'_> {
     }
 
     pub(crate) fn block(&mut self, source: Source, statements: Vec<Stmt>) -> ExprId {
-        self.expr(source, ExprKind::Block { statements })
+        self.expr(source, ExprKind::Block { statements: statements.into() })
     }
 
     /// `FirSingleExpressionBlock(statement)`.
@@ -596,7 +596,7 @@ impl Builder<'_> {
             ExprKind::QualifiedAccess {
                 callee: Reference::Named { name, source: reference_source },
                 explicit_receiver: None,
-                type_arguments: Vec::new(), resolved: None
+                type_arguments: Vec::new().into(), resolved: None
             },
         )
     }
@@ -654,7 +654,7 @@ impl Builder<'_> {
                 },
             );
         }
-        self.expr(source, ExprKind::StringConcatenation { arguments, interpolation_prefix: prefix, is_folded_strings: false })
+        self.expr(source, ExprKind::StringConcatenation { arguments: arguments.into(), interpolation_prefix: prefix, is_folded_strings: false })
     }
 
     // ======================================================================= jumps
@@ -736,7 +736,7 @@ impl Builder<'_> {
             catches.push(Catch { source, parameter: decl, block });
         }
         let source = self.src(expression.0);
-        self.expr(source, ExprKind::Try { block: try_block, catches, finally })
+        self.expr(source, ExprKind::Try { block: try_block, catches: catches.into(), finally })
     }
 
     fn visit_if_expression(&mut self, expression: KtIfExpression) -> ExprId {
@@ -960,7 +960,7 @@ impl Builder<'_> {
         let condition = self.to_fir_expression(expression.condition(t).map(|e| e.0), "No condition in do-while loop", condition_node);
         let block = self.to_fir_block(expression.body(t).map(|e| e.0));
         self.ctx.fir_loop_targets.pop();
-        *self.e_mut(loop_expr) = Expr { source, kind: ExprKind::DoWhile { label, condition, block }, annotations: Vec::new(), ty: None };
+        *self.e_mut(loop_expr) = Expr { source, kind: ExprKind::DoWhile { label, condition, block }, annotations: Default::default(), ty: None };
         loop_expr
     }
 
@@ -972,7 +972,7 @@ impl Builder<'_> {
         let (loop_expr, label) = self.prepare_target(expression.0);
         let block = self.to_fir_block(expression.body(t).map(|e| e.0));
         self.ctx.fir_loop_targets.pop();
-        *self.e_mut(loop_expr) = Expr { source, kind: ExprKind::While { label, condition, block }, annotations: Vec::new(), ty: None };
+        *self.e_mut(loop_expr) = Expr { source, kind: ExprKind::While { label, condition, block }, annotations: Default::default(), ty: None };
         loop_expr
     }
 
@@ -1031,7 +1031,7 @@ impl Builder<'_> {
         block_statements.push(Stmt::Expr(body));
         let block = self.block(while_source, block_statements);
         self.ctx.fir_loop_targets.pop();
-        *self.e_mut(loop_expr) = Expr { source: while_source, kind: ExprKind::While { label, condition, block }, annotations: Vec::new(), ty: None };
+        *self.e_mut(loop_expr) = Expr { source: while_source, kind: ExprKind::While { label, condition, block }, annotations: Default::default(), ty: None };
         statements.push(Stmt::Expr(loop_expr));
         self.block(fake_source, statements)
     }
@@ -1284,7 +1284,7 @@ impl Builder<'_> {
                     b.generate_assignment_operator_call(op, base_source, lhs_receiver, rhs_expression, annotations)
                 } else {
                     let e = b.expr(base_source, ExprKind::AugmentedAssignment { op, lhs: actual_receiver, rhs: rhs_expression });
-                    b.e_mut(e).annotations = annotations;
+                    b.e_mut(e).annotations = annotations.into();
                     e
                 }
             });
@@ -1295,7 +1295,7 @@ impl Builder<'_> {
             if let ExprKind::SafeCall { selector, .. } = self.e(converted).kind {
                 // `putAssignmentToSafeCall`
                 let assignment = self.expr(base_source, ExprKind::Assignment { lvalue: selector, rvalue: rhs_expression });
-                self.e_mut(assignment).annotations = annotations;
+                self.e_mut(assignment).annotations = annotations.into();
                 if let ExprKind::SafeCall { selector, .. } = &mut self.e_mut(converted).kind {
                     *selector = assignment;
                 }
@@ -1317,7 +1317,7 @@ impl Builder<'_> {
             _ => assignment_lvalue,
         };
         let e = self.expr(base_source, ExprKind::Assignment { lvalue, rvalue: rhs_expression });
-        self.e_mut(e).annotations = annotations;
+        self.e_mut(e).annotations = annotations.into();
         e
     }
 
@@ -1344,7 +1344,7 @@ impl Builder<'_> {
             return self.generate_assignment_operator_call(op, base_source, receiver, rhs, annotations);
         }
         let e = self.expr(base_source, ExprKind::IndexedAccessAugmentedAssignment { op, lhs_get_call: receiver, rhs, array_access_source });
-        self.e_mut(e).annotations = annotations;
+        self.e_mut(e).annotations = annotations.into();
         e
     }
 
@@ -1366,7 +1366,7 @@ impl Builder<'_> {
         };
         let argument = positional(self.e(rhs).source, rhs);
         let e = self.call(source, Reference::Named { name, source }, Some(receiver), vec![argument], CallOrigin::Operator);
-        self.e_mut(e).annotations = annotations;
+        self.e_mut(e).annotations = annotations.into();
         e
     }
 
@@ -1653,7 +1653,7 @@ impl Builder<'_> {
         let (callee_reference, receiver_for_invoke) = self.split_to_callee_and_receiver(expression.callee_expression(t), source);
         let has_arguments = expression.value_argument_list(t).is_some() || expression.lambda_arguments(t).next().is_some();
         let result = if !has_arguments {
-            self.expr(source, ExprKind::QualifiedAccess { callee: callee_reference, explicit_receiver: None, type_arguments: Vec::new(), resolved: None })
+            self.expr(source, ExprKind::QualifiedAccess { callee: callee_reference, explicit_receiver: None, type_arguments: Vec::new().into(), resolved: None })
         } else {
             let callee_name = match &callee_reference {
                 Reference::Named { name, .. } => *name,
@@ -1667,8 +1667,8 @@ impl Builder<'_> {
                 ExprKind::Call {
                     callee: callee_reference,
                     explicit_receiver: None,
-                    type_arguments: Vec::new(),
-                    arguments,
+                    type_arguments: Vec::new().into(),
+                    arguments: arguments.into(),
                     origin: CallOrigin::Regular,
                     is_implicit_invoke: receiver_for_invoke.is_some(), is_call_with_explicit_receiver: false, resolved: None
                 },
@@ -1678,7 +1678,7 @@ impl Builder<'_> {
         match &mut self.e_mut(result).kind {
             ExprKind::QualifiedAccess { explicit_receiver, type_arguments: ta, .. } | ExprKind::Call { explicit_receiver, type_arguments: ta, .. } => {
                 *explicit_receiver = receiver_for_invoke;
-                *ta = type_arguments;
+                *ta = type_arguments.into();
             }
             _ => {}
         }
@@ -1754,7 +1754,7 @@ impl Builder<'_> {
             new_arguments.extend(arguments);
             let e = self.expr(
                 source,
-                ExprKind::Call { callee, explicit_receiver, type_arguments, arguments: new_arguments, origin, is_implicit_invoke: true, is_call_with_explicit_receiver: true, resolved: None },
+                ExprKind::Call { callee, explicit_receiver, type_arguments, arguments: new_arguments.into(), origin, is_implicit_invoke: true, is_call_with_explicit_receiver: true, resolved: None },
             );
             self.e_mut(e).annotations = old.annotations;
             return e;
@@ -1788,7 +1788,7 @@ impl Builder<'_> {
             ExprKind::QualifiedAccess {
                 callee: Reference::This { label, source: source.with_kind(Desugaring::ReferenceInAtomicQualifiedAccess) },
                 explicit_receiver: None,
-                type_arguments: Vec::new(), resolved: None
+                type_arguments: Vec::new().into(), resolved: None
             },
         )
     }
@@ -1803,7 +1803,7 @@ impl Builder<'_> {
             ExprKind::QualifiedAccess {
                 callee: Reference::Super { label, super_type, source: source.with_kind(Desugaring::ReferenceInAtomicQualifiedAccess) },
                 explicit_receiver: None,
-                type_arguments: Vec::new(), resolved: None
+                type_arguments: Vec::new().into(), resolved: None
             },
         )
     }
@@ -1914,7 +1914,7 @@ impl Builder<'_> {
         let source = self.src(expression.0);
         self.expr(
             source,
-            ExprKind::CallableReference { callee, explicit_receiver, has_question_mark_at_lhs, type_arguments: Vec::new(), error_arguments, resolved: None },
+            ExprKind::CallableReference { callee, explicit_receiver, has_question_mark_at_lhs, type_arguments: Vec::new().into(), error_arguments, resolved: None },
         )
     }
 
@@ -2028,7 +2028,7 @@ impl Builder<'_> {
                             ExprKind::QualifiedAccess {
                                 callee: Reference::Named { name: initializer_name.unwrap_or(name), source: initializer_fake_source },
                                 explicit_receiver: Some(receiver),
-                                type_arguments: Vec::new(), resolved: None
+                                type_arguments: Vec::new().into(), resolved: None
                             },
                         )
                     }
