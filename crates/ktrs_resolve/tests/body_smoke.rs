@@ -309,3 +309,9 @@ fn backing_field_of_property_with_inferred_type() {
     let p = resolve("class C {\n    val zz = 1\n        get() = field * 2\n    var s = \"\"\n        set(v) { field = v + field.length }\n}\n");
     assert_eq!(reported(&p), vec![]);
 }
+
+#[test]
+fn calls_on_this_before_the_super_call_are_not_reported() {
+    let p = resolve("open class Base(p: Any?) { fun foo(): Int = 1 }\nclass B : Base {\n    constructor() : super(this.foo())\n}\n");
+    assert_eq!(reported(&p), vec![("INSTANCE_ACCESS_BEFORE_SUPER_CALL", "this".to_string())]);
+}

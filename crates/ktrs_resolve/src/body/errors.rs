@@ -182,6 +182,7 @@ fn cannot_be_resolved(b: &ResolvedBody, receiver: ExprId) -> bool {
             Reference::ConeError { diagnostic, .. } | Reference::ResolvedError { diagnostic, .. } | Reference::WithCandidate { error: Some(diagnostic), .. } => {
                 blocking(b.cone(*diagnostic))
             }
+            Reference::BoundThis { diagnostic: Some(d), .. } => blocking(b.cone(*d)),
             // The type of `super` carries the diagnostic of its super type ref.
             Reference::Super { super_type, .. } => b.type_ref_errors.iter().any(|(tr, d)| tr == super_type && blocking(b.cone(*d))),
             _ => false,
