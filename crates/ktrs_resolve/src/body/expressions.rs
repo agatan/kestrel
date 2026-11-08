@@ -233,7 +233,7 @@ impl BodyResolver {
                 self.set_ty(id, t);
                 id
             }
-            Reference::ResolvedNamed { .. } | Reference::ResolvedError { .. } | Reference::ConeError { .. } | Reference::Error { .. } => {
+            Reference::ResolvedNamed { .. } | Reference::ResolvedError(_) | Reference::ConeError { .. } | Reference::Error { .. } => {
                 if !self.has_resolved_type(id) {
                     self.store_type_from_callee(id, false);
                 }
@@ -420,7 +420,8 @@ impl BodyResolver {
         let callee = self.callee_of(id).cloned();
         match callee {
             Some(Reference::ConeError { .. }) | Some(Reference::Error { .. }) => TypeId::error(ErrorKind::Other("error reference".into())),
-            Some(Reference::ResolvedNamed { symbol, .. }) | Some(Reference::ResolvedError { symbol, .. }) => self.type_from_symbol(symbol),
+            Some(Reference::ResolvedNamed { symbol, .. }) => self.type_from_symbol(symbol),
+            Some(Reference::ResolvedError(e)) => self.type_from_symbol(e.symbol),
             Some(Reference::This { label, .. }) => {
                 let possible = self.context.tower_data_context().implicit_value_storage.get(label);
                 match possible.len() {
@@ -535,7 +536,7 @@ impl BodyResolver {
     /// `transformFunctionCallInternal`.
     pub fn transform_function_call_internal(&mut self, id: ExprId, mode: ResolutionMode, call_mode: CallResolutionMode) -> ExprId {
         let callee = self.callee_of(id).cloned().expect("call has a callee");
-        if matches!(callee, Reference::ResolvedNamed { .. } | Reference::ResolvedError { .. } | Reference::ConeError { .. } | Reference::Error { .. })
+        if matches!(callee, Reference::ResolvedNamed { .. } | Reference::ResolvedError(_) | Reference::ConeError { .. } | Reference::Error { .. })
             && !self.has_resolved_type(id)
         {
             self.store_type_from_callee(id, false);
@@ -1242,7 +1243,7 @@ impl BodyResolver {
         if self.implicit_type_only {
             return id;
         }
-        if matches!(self.callee_of(id), Some(Reference::ResolvedNamed { .. } | Reference::ConeError { .. } | Reference::ResolvedError { .. })) {
+        if matches!(self.callee_of(id), Some(Reference::ResolvedNamed { .. } | Reference::ConeError { .. } | Reference::ResolvedError(_))) {
             return id;
         }
         self.resolve_delegated_constructor_call(id)

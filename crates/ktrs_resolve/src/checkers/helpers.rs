@@ -89,7 +89,8 @@ pub fn resolved_callable(e: &super::context::ExprNode<'_>) -> Option<ktrs_sema::
         _ => return None,
     };
     match callee {
-        Reference::ResolvedNamed { symbol: ResolvedSymbol::Callable(c), .. } | Reference::ResolvedError { symbol: ResolvedSymbol::Callable(c), .. } => Some(*c),
+        Reference::ResolvedNamed { symbol: ResolvedSymbol::Callable(c), .. } => Some(*c),
+        Reference::ResolvedError(e) => e.symbol.callable(),
         _ => None,
     }
 }

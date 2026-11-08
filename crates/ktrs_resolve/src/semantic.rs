@@ -129,7 +129,8 @@ fn callee_of(kind: &ExprKind) -> Option<&Reference> {
 
 fn reference_source(r: &Reference) -> Option<ktrs_sema::hir::Source> {
     match r {
-        Reference::ResolvedNamed { source, .. } | Reference::ResolvedError { source, .. } => Some(*source),
+        Reference::ResolvedNamed { source, .. } => Some(*source),
+        Reference::ResolvedError(e) => Some(e.source),
         _ => None,
     }
 }
@@ -971,10 +972,14 @@ impl SemanticBackend for FileSemantic<'_> {
 
     fn reference(&self, node: NodeId) -> Option<SymbolHandle> {
         let resolved = |r: &Reference| match r {
-            Reference::ResolvedNamed { symbol: ResolvedSymbol::Callable(c), .. } | Reference::ResolvedError { symbol: ResolvedSymbol::Callable(c), .. } => {
-                Some(SymbolHandle::Callable(crate::member_scopes::unwrap_substitution_overrides(*c).raw()))
-            }
-            Reference::ResolvedNamed { symbol, .. } | Reference::ResolvedError { symbol, .. } => Some(sym_handle(*symbol)),
+            Reference::ResolvedNamed { symbol, .. } => Some(match *symbol {
+                ResolvedSymbol::Callable(c) => SymbolHandle::Callable(crate::member_scopes::unwrap_substitution_overrides(c).raw()),
+                s => sym_handle(s),
+            }),
+            Reference::ResolvedError(e) => Some(match e.symbol {
+                ResolvedSymbol::Callable(c) => SymbolHandle::Callable(crate::member_scopes::unwrap_substitution_overrides(c).raw()),
+                s => sym_handle(s),
+            }),
             _ => None,
         };
         if let Some(p) = self.argument_name_parameter(node) {

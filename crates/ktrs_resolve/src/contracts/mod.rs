@@ -221,7 +221,8 @@ impl BodyResolver {
     /// `calleeReference.symbol` (the candidate's symbol before completion).
     fn callee_symbol(&self, callee: &Reference) -> Option<(CallableSymbol, Option<CandidateRef>)> {
         match callee {
-            Reference::ResolvedNamed { symbol: ResolvedSymbol::Callable(c), .. } | Reference::ResolvedError { symbol: ResolvedSymbol::Callable(c), .. } => Some((*c, None)),
+            Reference::ResolvedNamed { symbol: ResolvedSymbol::Callable(c), .. } => Some((*c, None)),
+            Reference::ResolvedError(e) if e.symbol.callable().is_some() => Some((e.symbol.callable()?, None)),
             Reference::WithCandidate { candidate, .. } => {
                 let c = self.calls.candidates.get(candidate.0 as usize)?.clone();
                 Some((c.symbol().callable()?, Some(c)))

@@ -276,9 +276,8 @@ fn collect_literals(arena: &Body, e: ExprId, out: &mut Vec<(String, Source)>) {
 fn callee_name(r: &ktrs_sema::hir::Reference) -> Option<&'static str> {
     use ktrs_sema::hir::Reference::*;
     match r {
-        Named { name, .. } | Resolved { name, .. } | WithCandidate { name, .. } | ResolvedNamed { name, .. } | ResolvedError { name, .. } => {
-            Some(name.as_str())
-        }
+        Named { name, .. } | Resolved { name, .. } | WithCandidate { name, .. } | ResolvedNamed { name, .. } => Some(name.as_str()),
+        ResolvedError(e) => Some(e.name.as_str()),
         _ => None,
     }
 }

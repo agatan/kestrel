@@ -237,7 +237,7 @@ impl Builder<'_> {
             let source = b.src(annotation_entry.0);
             b.expr(
                 source,
-                ExprKind::AnnotationCall { use_site_target, type_ref, callee, callee_source, arguments: arguments.into(), arguments_body, type_arguments: type_arguments.into(), error, resolved: None },
+                ExprKind::AnnotationCall { use_site_target, type_ref, callee, callee_source, arguments: arguments.into(), arguments_body, type_arguments: type_arguments.into(), error: error.map(Box::new), resolved: None },
             )
         })
     }
@@ -375,10 +375,10 @@ impl Builder<'_> {
                 let id = self.visit_annotation_entry(entry);
                 // `buildErrorAnnotationCall` with `AnnotationInWhereClause`.
                 if let ExprKind::AnnotationCall { error, .. } = &mut self.e_mut(id).kind {
-                    *error = Some(Diagnostic::new(
+                    *error = Some(Box::new(Diagnostic::new(
                         DiagnosticKind::AnnotationInWhereClause,
                         "Type parameter annotations are not allowed inside where clauses",
-                    ));
+                    )));
                 }
                 constraint_annotations.push(id);
             }

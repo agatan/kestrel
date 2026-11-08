@@ -311,7 +311,8 @@ impl BodyResolver {
         self.analyze_remaining_lambda_arguments(fake);
         self.with_dfa(|dfa, h| dfa.exit_function_call(h, fr, true, true));
         let diagnostic = match self.callee_of(fake) {
-            Some(Reference::ConeError { diagnostic, .. } | Reference::ResolvedError { diagnostic, .. }) => *diagnostic,
+            Some(Reference::ConeError { diagnostic, .. }) => *diagnostic,
+            Some(Reference::ResolvedError(e)) => e.diagnostic,
             _ => return id,
         };
         // `withAdaptedError`: a type mismatch of the whole lambda is reported by checkers on the
@@ -383,7 +384,8 @@ impl BodyResolver {
     /// `FirCallableReferenceAccess.updateErrorsIfNecessary`.
     fn update_errors_if_necessary(&mut self, reference: ExprId, fake: ExprId, initial_call_was_unresolved: bool) {
         let fake_diagnostic = match self.callee_of(fake) {
-            Some(Reference::ConeError { diagnostic, .. } | Reference::ResolvedError { diagnostic, .. }) => Some(*diagnostic),
+            Some(Reference::ConeError { diagnostic, .. }) => Some(*diagnostic),
+            Some(Reference::ResolvedError(e)) => Some(e.diagnostic),
             _ => None,
         };
         let Some(callee) = self.callee_of(reference).cloned() else { return };
@@ -393,7 +395,7 @@ impl BodyResolver {
                     self.set_callee(reference, Reference::WithCandidate { name, candidate, error: Some(diagnostic), source });
                 }
                 Reference::ResolvedNamed { name, symbol, source, .. } => {
-                    self.set_callee(reference, Reference::ResolvedError { name, symbol, diagnostic, source });
+                    self.set_callee(reference, Reference::ResolvedError(Box::new(ktrs_sema::hir::ResolvedErrorReference { name, symbol, diagnostic, source })));
                 }
                 _ => {}
             },

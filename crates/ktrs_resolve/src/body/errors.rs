@@ -131,11 +131,13 @@ pub fn body_diagnostics(file: FileId, b: &ResolvedBody, out: &mut Vec<Diagnostic
         // If the receiver cannot be resolved, no further problems are reported for the call.
         let callee = callee.filter(|_| !receivers(&expr.kind).any(|r| cannot_be_resolved(b, r)));
         match callee {
-            Some(Reference::ConeError { diagnostic, source, .. })
-            | Some(Reference::ResolvedError { diagnostic, source, .. })
-            | Some(Reference::WithCandidate { error: Some(diagnostic), source, .. }) => {
+            Some(Reference::ConeError { diagnostic, source, .. }) | Some(Reference::WithCandidate { error: Some(diagnostic), source, .. }) => {
                 let s = if source.node.is_none() { expr.source } else { *source };
                 report(out, s, *diagnostic);
+            }
+            Some(Reference::ResolvedError(r)) => {
+                let s = if r.source.node.is_none() { expr.source } else { r.source };
+                report(out, s, r.diagnostic);
             }
             Some(Reference::BoundThis(t)) if t.diagnostic.is_some() => {
                 let s = if t.source.node.is_none() { expr.source } else { t.source };
@@ -179,9 +181,8 @@ fn cannot_be_resolved(b: &ResolvedBody, receiver: ExprId) -> bool {
     match &e.kind {
         // The type of an erroneous access is the error type of its reference's diagnostic.
         ExprKind::QualifiedAccess { callee, .. } | ExprKind::Call { callee, .. } => match callee {
-            Reference::ConeError { diagnostic, .. } | Reference::ResolvedError { diagnostic, .. } | Reference::WithCandidate { error: Some(diagnostic), .. } => {
-                blocking(b.cone(*diagnostic))
-            }
+            Reference::ConeError { diagnostic, .. } | Reference::WithCandidate { error: Some(diagnostic), .. } => blocking(b.cone(*diagnostic)),
+            Reference::ResolvedError(r) => blocking(b.cone(r.diagnostic)),
             Reference::BoundThis(t) => t.diagnostic.is_some_and(|d| blocking(b.cone(d))),
             // The type of `super` carries the diagnostic of its super type ref.
             Reference::Super { super_type, .. } => b.type_ref_errors.iter().any(|(tr, d)| tr == super_type && blocking(b.cone(*d))),

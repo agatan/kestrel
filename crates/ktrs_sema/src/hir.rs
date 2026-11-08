@@ -808,12 +808,22 @@ pub enum Reference {
     /// `FirResolvedNamedReference` and its subclasses.
     ResolvedNamed { name: Name, symbol: ResolvedSymbol, kind: ResolvedReferenceKind, source: Source },
     /// `FirResolvedErrorReference`: resolved to `symbol`, but with an error.
-    ResolvedError { name: Name, symbol: ResolvedSymbol, diagnostic: ConeDiagnosticId, source: Source },
+    /// Boxed: rare, and the largest variant otherwise (keeps `Reference` at 24 bytes).
+    ResolvedError(Box<ResolvedErrorReference>),
     /// `FirErrorNamedReference` created by resolution (`ConeUnresolvedNameError`, ...).
     ConeError { name: Name, diagnostic: ConeDiagnosticId, source: Source },
     /// `FirThisReference` after resolution (explicit or implicit receiver); boxed to keep
     /// references (and so expressions) small.
     BoundThis(Box<BoundThis>),
+}
+
+/// The data of [`Reference::ResolvedError`].
+#[derive(Clone, Debug)]
+pub struct ResolvedErrorReference {
+    pub name: Name,
+    pub symbol: ResolvedSymbol,
+    pub diagnostic: ConeDiagnosticId,
+    pub source: Source,
 }
 
 /// The data of [`Reference::BoundThis`].
@@ -1268,7 +1278,7 @@ pub enum ExprKind {
         arguments: thin_vec::ThinVec<Argument>,
         arguments_body: BodyId,
         type_arguments: thin_vec::ThinVec<TypeProjectionRef>,
-        error: Option<Diagnostic>,
+        error: Option<Box<Diagnostic>>,
         resolved: Option<Box<ResolvedAnnotation>>,
     },
     /// `FirWrappedDelegateExpression` (`by expr`).

@@ -391,7 +391,7 @@ impl BodyResolver {
             completion::results::CalleeWrite::Resolved(s) => match candidate_symbol_to_resolved(s) {
                 Some(symbol) => match previous_error {
                     // `FirErrorReferenceWithCandidate.toResolvedReference()` keeps the diagnostic.
-                    Some(d) => Reference::ResolvedError { name, symbol, diagnostic: d, source },
+                    Some(d) => Reference::ResolvedError(Box::new(ktrs_sema::hir::ResolvedErrorReference { name, symbol, diagnostic: d, source })),
                     None => Reference::ResolvedNamed { name, symbol, kind: ResolvedReferenceKind::Plain, source },
                 },
                 None if previous_error.is_some() => Reference::ConeError { name, diagnostic: previous_error.expect("error"), source },
@@ -404,7 +404,7 @@ impl BodyResolver {
                 let call_source = Some(self.e(e).source);
                 let d = self.call_cone(&diagnostic, source, call_source);
                 match candidate_symbol_to_resolved(symbol) {
-                    Some(symbol) => Reference::ResolvedError { name, symbol, diagnostic: d, source },
+                    Some(symbol) => Reference::ResolvedError(Box::new(ktrs_sema::hir::ResolvedErrorReference { name, symbol, diagnostic: d, source })),
                     None => Reference::ConeError { name, diagnostic: d, source },
                 }
             }

@@ -39,7 +39,8 @@ pub fn redundant_call_of_conversion_method_checker(ctx: &CheckerContext<'_>, e: 
         return;
     }
     let name = match callee {
-        Reference::ResolvedNamed { name, .. } | Reference::ResolvedError { name, .. } => *name,
+        Reference::ResolvedNamed { name, .. } => *name,
+        Reference::ResolvedError(e) => e.name,
         _ => return,
     };
     let Some(target) = target_class(name.as_str()) else { return };

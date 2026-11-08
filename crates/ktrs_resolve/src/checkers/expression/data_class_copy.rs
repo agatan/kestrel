@@ -17,10 +17,15 @@ use crate::checkers::helpers::is_member_visible;
 /// `FirDataClassCopyUsageWillBecomeInaccessibleChecker`.
 pub fn data_class_copy_usage_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, reporter: &mut Reporter<'_>) {
     let (ExprKind::Call { callee, .. } | ExprKind::CallableReference { callee, .. }) = &e.expr.kind else { return };
-    let (Reference::ResolvedNamed { symbol: ResolvedSymbol::Callable(copy), source, .. } | Reference::ResolvedError { symbol: ResolvedSymbol::Callable(copy), source, .. }) = callee else {
-        return;
+    let (copy, source) = match callee {
+        Reference::ResolvedNamed { symbol: ResolvedSymbol::Callable(copy), source, .. } => (*copy, source),
+        Reference::ResolvedError(e) => match e.symbol {
+            ResolvedSymbol::Callable(copy) => (copy, &e.source),
+            _ => return,
+        },
+        _ => return,
     };
-    let copy = crate::member_scopes::original_or_self(*copy);
+    let copy = crate::member_scopes::original_or_self(copy);
     if copy.name().as_str() != "copy" || copy.kind() != CallableKind::Function {
         return;
     }

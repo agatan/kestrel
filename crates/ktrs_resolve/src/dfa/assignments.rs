@@ -418,8 +418,8 @@ impl<'a> MiniCfgBuilder<'a> {
             | Reference::Resolved { name, .. }
             | Reference::WithCandidate { name, .. }
             | Reference::ResolvedNamed { name, .. }
-            | Reference::ResolvedError { name, .. }
             | Reference::ConeError { name, .. } => *name,
+            Reference::ResolvedError(e) => e.name,
             Reference::Error { name: Some(name), .. } => *name,
             _ => return,
         };
