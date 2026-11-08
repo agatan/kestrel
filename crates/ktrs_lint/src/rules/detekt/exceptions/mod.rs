@@ -16,6 +16,8 @@ mod too_generic_exception_thrown;
 mod util;
 
 // Rules requiring type resolution.
+mod error_usage_with_throwable;
+mod object_extends_throwable;
 mod instance_of_check_for_exception;
 mod return_from_finally;
 
@@ -35,5 +37,7 @@ pub fn providers() -> Vec<RuleProvider> {
         swallowed_exception::provider(),
         return_from_finally::provider(),
         instance_of_check_for_exception::provider(),
+        object_extends_throwable::provider(),
+        error_usage_with_throwable::provider(),
     ]
 }
