@@ -318,9 +318,13 @@ impl Emitter<'_> {
             fq_name: meta.writer.class_name(c.class_id().as_string()),
             flags: nondefault(class_flags(status, kind) | i32::from(!class_annotations.is_empty()), 6),
             annotation: class_annotations,
-            type_parameter: meta.parameters(&own_params)?,
+            type_parameter: Vec::new(),
             ..Default::default()
         };
+        // The class serializer's own declaration: its type parameters are referenced by name
+        // in their bounds and in supertypes.
+        meta.by_name = own_params.clone();
+        cp.type_parameter = meta.parameters(&own_params)?;
 
         for &ty in data
             .supertypes
@@ -349,6 +353,7 @@ impl Emitter<'_> {
                 writer.super_name = Some(mapped(class));
             }
         }
+        meta.by_name.clear();
         if let Some(name) = data.companion_name() {
             cp.companion_object_name = Some(meta.string(name.as_str()));
             let mut field = FieldWriter::new(
@@ -1475,7 +1480,7 @@ impl Emitter<'_> {
             let has_annotations = !own_annotations.is_empty() || !field_annotations.is_empty();
             let mut prop = p::Property {
                 name: meta.string(name),
-                flags: nondefault(property_flags(status) | i32::from(has_annotations), 518),
+                flags: nondefault(property_flags(bridges::inherited_return_value_status(self, c)) | i32::from(has_annotations), 518),
                 return_type: Some(meta.ty(ty)?),
                 receiver_type: sig.receiver.map(|t| meta.ty(t)).transpose()?,
                 type_parameter: meta.parameters(&data.type_parameters)?,
@@ -1525,11 +1530,16 @@ impl Emitter<'_> {
                 prop.getter_flags = Some(getter_flags);
             }
             if status.has(sf::IS_VAR) {
-                let setter_flags = accessor_flags(
+                // Retained `@setparam:` annotations also make the setter non-default.
+                let setter_parameter_annotations = retained(&property_annotations.setter_parameter)?;
+                let mut setter_flags = accessor_flags(
                     setter,
                     accessor_decl(source_decl.and_then(|p| p.setter)),
                     !setter_annotations.is_empty(),
                 );
+                if !setter_parameter_annotations.is_empty() {
+                    setter_flags |= mf::IS_NOT_DEFAULT.to_flags(1);
+                }
                 if setter_flags != default_accessor {
                     prop.setter_flags = Some(setter_flags);
                 }
@@ -1593,10 +1603,7 @@ impl Emitter<'_> {
                 annotation_support::merge(&mut field.annotations, self.annotations(&property_annotations.field)?);
                 // Header mode drops private properties' fields, except constructor properties
                 // and consts.
-                if !matches!(
-                    status.visibility,
-                    Visibility::Private | Visibility::PrivateToThis
-                ) || source_property.is_some_and(|p| p.from_parameter.is_some())
+                if !matches!(status.visibility, Visibility::Private | Visibility::PrivateToThis)
                     || status.has(sf::CONST)
                 {
                     w.fields.push(field);
@@ -1765,8 +1772,10 @@ impl Emitter<'_> {
                     field.desc = Some(meta.string(&desc));
                 }
             }
+            // The `$annotations` marker exists for any property-targeted annotation, even a
+            // source-retained one (it then carries none).
             let marker_annotations = self.annotations(&property_annotations.property)?;
-            if !marker_annotations.visible.is_empty() || !marker_annotations.invisible.is_empty() {
+            if !property_annotations.property.is_empty() {
                 let name = format!("get{}$annotations", capitalize(name));
                 let desc = format!(
                     "({})V",
@@ -1783,8 +1792,17 @@ impl Emitter<'_> {
                 ps.synthetic_method = Some(meta.method_sig(&name, &desc));
             }
             // Header mode records no JVM members for private properties.
-            if matches!(status.visibility, Visibility::Private | Visibility::PrivateToThis) {
+            if matches!(status.visibility, Visibility::Private | Visibility::PrivateToThis) && !status.has(sf::CONST) {
                 ps = p::JvmPropertySignature::default();
+            }
+            // Const/@JvmField properties of interface companions live on the interface.
+            let in_interface_companion = data
+                .dispatch_class
+                .and_then(|id| self.phase.r.class_like(self.session, id))
+                .is_some_and(|c| c.data().status.get().is_some_and(|s| s.has(sf::COMPANION)) && self.outer_is_interface(c));
+            if in_interface_companion && has_annotation(data.annotations.get().map(|a| a.as_ref()).unwrap_or(&[]), "kotlin/jvm/JvmField") {
+                ps = p::JvmPropertySignature::default();
+                prop.jvm_flags = Some(mf::IS_MOVED_FROM_INTERFACE_COMPANION.to_flags(1));
             }
             if ps != p::JvmPropertySignature::default() {
                 prop.jvm_property_signature = Some(ps);
@@ -1803,7 +1821,7 @@ impl Emitter<'_> {
             functions.push(p::Function {
                 name: meta.string(c.name().as_str()),
                 annotation: annotations.clone(),
-                flags: nondefault(function_flags(status)|i32::from(!annotations.is_empty())|if matches!(data.origin,ktrs_sema::symbols::Origin::Source{decl,..} if self.file.decl(decl).origin==ktrs_sema::hir::DeclOrigin::DataClassMember){mf::MEMBER_KIND.to_flags(3)}else{0}, 6),
+                flags: nondefault(function_flags(bridges::inherited_return_value_status(self, c))|i32::from(!annotations.is_empty())|if matches!(data.origin,ktrs_sema::symbols::Origin::Source{decl,..} if self.file.decl(decl).origin==ktrs_sema::hir::DeclOrigin::DataClassMember){mf::MEMBER_KIND.to_flags(3)}else{0}, 6),
                 return_type: Some(meta.ty(crate::body::implicit::return_type(self.phase, c))?),
                 type_parameter: meta.parameters(&data.type_parameters)?,
                 receiver_type: sig.receiver.map(|t| meta.ty(t)).transpose()?,
@@ -1931,7 +1949,9 @@ impl Emitter<'_> {
             nullability_last(&mut method.annotations.invisible);
             method.invisible_parameter_annotations.iter_mut().for_each(nullability_last);
         }
-        if is_class
+        // Delegate initializers survive header mode, so facades with delegates keep theirs.
+        let keeps_initializers = is_class || w.fields.iter().any(|f| f.name.ends_with("$delegate"));
+        if keeps_initializers
             && w.fields
             .iter()
             .any(|f| f.access_flags & a::STATIC != 0 && f.constant_value.is_none())
@@ -1959,6 +1979,9 @@ struct Meta {
     late: Vec<(Slot, MemberKey)>,
     /// Class lookup for inner-class types (`outerType`).
     classes: Option<(&'static crate::session::Resolver, SessionId)>,
+    /// Type parameters of the declaration being serialized by this serializer itself
+    /// (`currentDeclaration.typeParameters`), written as `typeParameterName`.
+    by_name: Vec<TypeParamId>,
 }
 
 /// In header mode kotlinc's `collectDeclarations` does not find private class members among
@@ -2061,6 +2084,35 @@ impl Meta {
                 out.abbreviated_type = Some(Box::new(a));
             }
         }
+        Ok(out)
+    }
+    /// `typeProto(abbreviationOnly = true)` of a typealias's right-hand side: aliases stay
+    /// aliases, at every level.
+    fn ty_abbreviation_only(&mut self, t: TypeId) -> Result<p::Type, String> {
+        let TypeKind::Class { class, args, nullable } = t.kind() else { return self.ty(t) };
+        let alias = self.classes.is_some_and(|(r, session)| is_alias(r, session, t));
+        let name = self.writer.class_name(class.as_string());
+        let mut out = if alias {
+            p::Type { type_alias_name: Some(name), ..Default::default() }
+        } else {
+            p::Type { class_name: Some(name), ..Default::default() }
+        };
+        for arg in args {
+            out.argument.push(p::TypeArgument {
+                projection: match arg {
+                    Projection::Star => Some(p::Projection::Star),
+                    Projection::In(_) => Some(p::Projection::In),
+                    Projection::Out(_) => Some(p::Projection::Out),
+                    _ => None,
+                },
+                type_: arg.type_or_none().map(|t| self.ty_abbreviation_only(t).map(Box::new)).transpose()?,
+                ..Default::default()
+            });
+        }
+        if *nullable {
+            out.nullable = Some(true);
+        }
+        out.annotation = self.type_annotations(t)?;
         Ok(out)
     }
     /// `getAnnotations()`: retained type-use annotations, then compiler-defined attributes.
@@ -2171,13 +2223,15 @@ impl Meta {
                 }
             }
             TypeKind::TypeParameter { param, nullable } => {
-                if matches!(
-                    param.data().owner.get(),
-                    Some(
-                        ktrs_sema::symbols::TypeParamOwner::Callable(_)
-                            | ktrs_sema::symbols::TypeParamOwner::TypeAlias(_)
+                if self.by_name.contains(param)
+                    || matches!(
+                        param.data().owner.get(),
+                        Some(
+                            ktrs_sema::symbols::TypeParamOwner::Callable(_)
+                                | ktrs_sema::symbols::TypeParamOwner::TypeAlias(_)
+                        )
                     )
-                ) {
+                {
                     out.type_parameter_name = Some(self.string(param.name().as_str()));
                 } else {
                     out.type_parameter = Some(
@@ -2258,6 +2312,21 @@ impl Meta {
         for (name, value) in &v.arguments {
             argument.push(p::AnnotationArgument { name_id: self.string(name.as_str()), value: self.annotation_value(value)? });
         }
+        // Vararg parameters without arguments are written as empty arrays.
+        let parameters = self
+            .classes
+            .and_then(|(r, session)| r.class_like(session, v.class_id))
+            .and_then(crate::java::facade::class_members)
+            .and_then(|m| m.constructors.first().copied())
+            .and_then(|ctor| ctor.data().signature.get())
+            .map(|sig| sig.value_parameters.to_vec())
+            .unwrap_or_default();
+        for parameter in parameters {
+            if parameter.vararg_element.is_some() && !v.arguments.iter().any(|(n, _)| *n == parameter.name) {
+                let value = p::AnnotationValue { type_: Some(p::AnnotationValueType::Array), ..Default::default() };
+                argument.push(p::AnnotationArgument { name_id: self.string(parameter.name.as_str()), value });
+            }
+        }
         Ok(p::Annotation { id, argument })
     }
     fn annotation_value(&mut self, v: &ConstValue) -> Result<p::AnnotationValue, String> {
@@ -2326,7 +2395,7 @@ impl Meta {
             name: self.string(c.class_id().short_name().as_str()),
             flags: nondefault(common(*d.status.get().ok_or("typealias status missing")?, false), 6),
             type_parameter: self.parameters(&d.type_parameters)?,
-            underlying_type: Some(self.ty(expansion)?),
+            underlying_type: Some(self.ty_abbreviation_only(expansion.attrs().abbreviation.unwrap_or(expansion))?),
             expanded_type: Some(self.ty(expansion)?),
             ..Default::default()
         })

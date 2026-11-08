@@ -18,7 +18,7 @@ pub(super) fn annotations(
         if retention == "SOURCE" {
             continue;
         }
-        let annotation = annotation(value)?;
+        let annotation = annotation(phase, session, value)?;
         if retention == "BINARY" || retention == "CLASS" {
             result.invisible.push(annotation);
         } else {
@@ -202,17 +202,29 @@ fn retention(
     }
     .into())
 }
-fn annotation(value: &AnnotationValue) -> Result<Annotation<'static>, String> {
-    Ok(Annotation {
-        type_descriptor: format!("L{};", super::internal(value.class_id)).into(),
-        elements: value
-            .arguments
-            .iter()
-            .map(|(name, value)| Ok((name.as_str().to_owned().into(), element(value)?)))
-            .collect::<Result<_, String>>()?,
-    })
+/// A class-file annotation; vararg parameters without arguments are written as empty arrays.
+fn annotation(phase: &'static BodyPhase, session: SessionId, value: &AnnotationValue) -> Result<Annotation<'static>, String> {
+    let mut elements: Vec<(std::borrow::Cow<'static, str>, ElementValue<'static>)> = value
+        .arguments
+        .iter()
+        .map(|(name, value)| Ok((name.as_str().to_owned().into(), element(phase, session, value)?)))
+        .collect::<Result<_, String>>()?;
+    let parameters = phase
+        .r
+        .class_like(session, value.class_id)
+        .and_then(crate::java::facade::class_members)
+        .and_then(|m| m.constructors.first().copied())
+        .and_then(|ctor| ctor.data().signature.get())
+        .map(|sig| sig.value_parameters.to_vec())
+        .unwrap_or_default();
+    for parameter in parameters {
+        if parameter.vararg_element.is_some() && !value.arguments.iter().any(|(n, _)| *n == parameter.name) {
+            elements.push((parameter.name.as_str().to_owned().into(), ElementValue::Array(Vec::new())));
+        }
+    }
+    Ok(Annotation { type_descriptor: format!("L{};", super::internal(value.class_id)).into(), elements })
 }
-fn element(value: &ConstValue) -> Result<ElementValue<'static>, String> {
+fn element(phase: &'static BodyPhase, session: SessionId, value: &ConstValue) -> Result<ElementValue<'static>, String> {
     Ok(match value {
         ConstValue::Bool(v) => ElementValue::Boolean(*v),
         ConstValue::Byte(v) => ElementValue::Byte(*v),
@@ -229,9 +241,9 @@ fn element(value: &ConstValue) -> Result<ElementValue<'static>, String> {
         },
         ConstValue::Class(ty) => ElementValue::Class(super::descriptor(*ty, false, false)?.into()),
         ConstValue::Array(values) => {
-            ElementValue::Array(values.iter().map(element).collect::<Result<_, _>>()?)
+            ElementValue::Array(values.iter().map(|v| element(phase, session, v)).collect::<Result<_, _>>()?)
         }
-        ConstValue::Annotation(value) => ElementValue::Annotation(annotation(value)?),
+        ConstValue::Annotation(value) => ElementValue::Annotation(annotation(phase, session, value)?),
         _ => return Err("unsupported JVM annotation constant".into()),
     })
 }
@@ -369,7 +381,7 @@ pub(super) fn parameter_annotations(
     let mut values = Vec::new();
     for (target, value) in raw_annotations(phase, parameter)? {
         let accept = match target {
-            Some(Target::ConstructorParameter | Target::All) => true,
+            Some(Target::ConstructorParameter | Target::All | Target::SetterParameter) => true,
             None if constructor_property => {
                 let targets = annotation_targets(phase, session, &value)?;
                 targets.is_empty()

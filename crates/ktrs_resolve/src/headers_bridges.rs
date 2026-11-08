@@ -5,7 +5,9 @@ use std::collections::BTreeSet;
 use ktrs_jvm::classfile::access;
 use ktrs_jvm::classfile::writer::{ClassWriter, MethodWriter};
 use ktrs_sema::hir::{ClassKind, DeclId, DeclKind, Visibility};
-use ktrs_sema::symbols::{CallableKind, CallableSymbol, ClassLikeKind, ClassSymbol, Origin};
+use ktrs_sema::symbols::{status_flags, CallableKind, CallableSymbol, ClassLikeKind, ClassSymbol, Origin, Status};
+
+use crate::library::extras::ReturnValueStatus;
 
 use crate::member_scopes::{
     is_intersection_override, is_substitution_override, prewarm, process_all_overridden, unwrap_fake_overrides,
@@ -161,4 +163,36 @@ fn has_body(emitter: &Emitter<'_>, symbol: CallableSymbol) -> bool {
         DeclKind::PropertyAccessor(a) => a.body.is_some(),
         _ => false,
     }
+}
+
+/// `computeMustUseReturnValue`: an override takes its first overridden member's
+/// `ReturnValueStatus`; library members carry it in their metadata (`CallableExtras`), which
+/// the STATUS phase does not read.
+pub(super) fn inherited_return_value_status(emitter: &Emitter<'_>, symbol: CallableSymbol) -> Status {
+    let mut status = *symbol.data().status.get().expect("status resolved before emission");
+    let rv = status_flags::RETURN_VALUE_MUST_USE | status_flags::RETURN_VALUE_IGNORABLE;
+    if status.flags & rv != 0 || !status.has(status_flags::OVERRIDE) {
+        return status;
+    }
+    let Some(kind) = OverriddenKind::of(symbol) else { return status };
+    let Some(class) = symbol.data().dispatch_class.and_then(|id| emitter.phase.r.class_like(emitter.session, id)) else {
+        return status;
+    };
+    let scope = emitter.phase.scope_session(emitter.session).unsubstituted_scope(class);
+    prewarm(scope, kind, symbol.name());
+    let mut first = None;
+    process_all_overridden(scope, kind, symbol, &mut |base| {
+        first = Some(unwrap_fake_overrides(base));
+        ProcessorAction::Stop
+    });
+    let Some(base) = first else { return status };
+    let base_flags = base.data().status.get().map_or(0, |s| s.flags & rv);
+    let library = crate::library::extras::callable_extras(base).map(|e| e.return_value_status);
+    status.flags |= base_flags
+        | match library {
+            Some(ReturnValueStatus::MustUse) => status_flags::RETURN_VALUE_MUST_USE,
+            Some(ReturnValueStatus::ExplicitlyIgnorable) => status_flags::RETURN_VALUE_IGNORABLE,
+            _ => 0,
+        };
+    status
 }
