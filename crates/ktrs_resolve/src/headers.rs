@@ -3,6 +3,8 @@
 mod annotation_support;
 #[path = "headers_bridges.rs"]
 mod bridges;
+#[path = "headers_signature.rs"]
+mod signature;
 #[path = "headers_value.rs"]
 mod value_classes;
 use crate::{
@@ -15,6 +17,7 @@ use ktrs_jvm::classfile::Constant;
 use ktrs_jvm::classfile::{access as a, InnerClass};
 use ktrs_jvm::classfile::{Annotation, Annotations, ElementValue};
 use ktrs_jvm::metadata::intern_order::{self, Slot};
+use signature::Mode;
 use ktrs_jvm::metadata::{flags as mf, proto as p};
 use ktrs_sema::hir::{ClassKind, DeclId, DeclKind, HirFile, Modality, Visibility};
 use ktrs_sema::name::ClassId;
@@ -44,6 +47,7 @@ pub fn emit(
         let symbols = &state.sources.file_symbols[index];
         let e = Emitter {
             phase,
+            tree: &source.tree,
             session,
             file,
             symbols,
@@ -66,7 +70,12 @@ pub fn emit(
         for &d in &file.declarations {
             match symbols.get(d) {
                 Some(DeclSymbol::Class(c)) if c.data().like != ClassLikeKind::TypeAlias => {
-                    e.class(c, d, &mut out)?
+                    {
+                        let hoisted = e.class(c, d, &mut out)?;
+                        if !hoisted.is_empty() {
+                            return Err("top-level class has companion-only fields".into());
+                        }
+                    }
                 }
                 Some(symbol @ (DeclSymbol::Callable(_) | DeclSymbol::Class(_))) => top.push(symbol),
                 _ => {}
@@ -141,7 +150,13 @@ pub fn emit(
                         .filter(|m| m.access_flags & a::PRIVATE == 0)
                         .cloned(),
                 );
-                entry.0.fields.extend(writer.fields.drain(..));
+                // Const/@JvmField fields live on the facade; backing fields stay in the part.
+                let (public, private): (Vec<_>, Vec<_>) = std::mem::take(&mut writer.fields)
+                    .into_iter()
+                    .partition(|f| f.access_flags & a::PRIVATE == 0);
+                entry.0.fields.extend(public);
+                writer.fields = private;
+                writer.access_flags = a::FINAL | a::SUPER | a::SYNTHETIC;
                 e.finish(
                     &mut writer,
                     &mut meta,
@@ -149,6 +164,14 @@ pub fn emit(
                     &mut out,
                 )?;
             } else {
+                let mut values = Vec::new();
+                for &annotation in &file.file_annotations {
+                    values.push(
+                        crate::phases::annotations::header_file_annotation_value(phase.r, source.id, annotation)
+                            .ok_or("file annotation arguments are unresolved")?,
+                    );
+                }
+                writer.annotations = e.annotations(&values)?;
                 e.finish(&mut writer, &mut meta, Metadata::Package(package), &mut out)?;
             }
         }
@@ -209,6 +232,7 @@ pub fn emit(
 }
 struct Emitter<'a> {
     phase: &'static BodyPhase,
+    tree: &'a ktrs_syntax::SyntaxTree,
     session: SessionId,
     file: &'a HirFile,
     symbols: &'a FileSymbols,
@@ -227,7 +251,7 @@ impl Emitter<'_> {
         c: ClassSymbol,
         d: DeclId,
         out: &mut Vec<(String, Vec<u8>)>,
-    ) -> Result<(), String> {
+    ) -> Result<Vec<FieldWriter>, String> {
         let data = c.data();
         let status = *data.status.get().ok_or("class status not resolved")?;
         let kind = match data.like {
@@ -257,19 +281,21 @@ impl Emitter<'_> {
             writer.access_flags |= a::ENUM;
         }
         let mut meta = Meta::default();
+        // Inner classes see their outers' type parameters too; only their own are declared.
         meta.register(&data.type_parameters);
+        let own_params: Vec<TypeParamId> = data
+            .type_parameters
+            .iter()
+            .copied()
+            .filter(|t| t.data().owner.get() == Some(&ktrs_sema::symbols::TypeParamOwner::Class(c)))
+            .collect();
+        let class_annotations =
+            self.meta_annotations(&mut meta, data.annotations.get().map(|a| a.as_ref()).unwrap_or(&[]))?;
         let mut cp = p::Class {
             fq_name: meta.writer.class_name(c.class_id().as_string()),
-            flags: nondefault(
-                class_flags(status, kind)
-                    | if data.annotations.get().is_some_and(|a| !a.is_empty()) {
-                        1
-                    } else {
-                        0
-                    },
-                6,
-            ),
-            type_parameter: meta.parameters(&data.type_parameters)?,
+            flags: nondefault(class_flags(status, kind) | i32::from(!class_annotations.is_empty()), 6),
+            annotation: class_annotations,
+            type_parameter: meta.parameters(&own_params)?,
             ..Default::default()
         };
 
@@ -324,11 +350,21 @@ impl Emitter<'_> {
         }
         if status.has(sf::INNER) {
             let outer = c.class_id().outer().ok_or("inner outer missing")?;
-            writer.fields.push(FieldWriter::new(
+            let mut field = FieldWriter::new(
                 "this$0",
                 format!("L{};", internal(outer)),
                 a::FINAL | a::SYNTHETIC,
-            ));
+            );
+            let outer_params: Vec<Projection> = data
+                .type_parameters
+                .iter()
+                .filter(|t| !own_params.contains(t))
+                .map(|&t| Projection::Invariant(TypeId::type_parameter(t, false)))
+                .collect();
+            if !outer_params.is_empty() {
+                field.signature = Some(self.type_signature(TypeId::class(outer, outer_params, false), Mode::Return)?);
+            }
+            writer.fields.push(field);
         }
         if let Some(outer) = c.class_id().outer() {
             writer.inner_classes.push(InnerClass {
@@ -395,7 +431,11 @@ impl Emitter<'_> {
                                     a::STATIC
                                 },
                         });
-                        self.class(nested, member, out)?;
+                        // Companion property fields live on the outer class.
+                        for mut field in self.class(nested, member, out)? {
+                            field.access_flags |= a::STATIC;
+                            writer.fields.push(field);
+                        }
                         if nested
                             .data()
                             .status
@@ -437,16 +477,38 @@ impl Emitter<'_> {
                         if secondary {
                             flags |= mf::IS_SECONDARY.to_flags(1);
                         }
+                        let annotations = self.declared_meta_annotations(&mut meta, call)?;
+                        flags |= i32::from(!annotations.is_empty());
+                        let mut value_parameter = self.values(&mut meta, &params)?;
+                        if kind == ClassKind::AnnotationClass {
+                            for (proto, param) in value_parameter.iter_mut().zip(&params) {
+                                let Some(symbol) = param.symbol else { continue };
+                                if let Some(default) = annotation_support::annotation_default(self.phase, symbol)? {
+                                    proto.annotation_parameter_default_value = Some(meta.annotation_value(&default)?);
+                                }
+                            }
+                        }
                         cp.constructor.push(p::Constructor {
                             flags: nondefault(flags, 6),
-                            value_parameter: meta.values(&params)?,
-                            jvm_constructor_signature: Some(
-                                meta.method_sig(&m.name, &m.descriptor),
-                            ),
+                            value_parameter,
+                            // Annotation classes have no JVM constructor.
+                            jvm_constructor_signature: (kind != ClassKind::AnnotationClass)
+                                .then(|| meta.method_sig(&m.name, &m.descriptor)),
+                            annotation: annotations,
                             ..Default::default()
                         });
                         if kind != ClassKind::AnnotationClass {
                             self.defaults(&mut writer, call, &m, false)?;
+                            if status.modality == Modality::Sealed {
+                                // Sealed constructors are private on the JVM; subclasses call a
+                                // synthetic public overload taking a DefaultConstructorMarker.
+                                m.access_flags = (m.access_flags & !(a::PUBLIC | a::PROTECTED)) | a::PRIVATE;
+                                let marker = format!(
+                                    "{}Lkotlin/jvm/internal/DefaultConstructorMarker;)V",
+                                    &m.descriptor[..m.descriptor.len() - 2]
+                                );
+                                writer.methods.push(MethodWriter::new("<init>", marker, a::PUBLIC | a::SYNTHETIC));
+                            }
                             writer.methods.push(m);
                         }
                     }
@@ -457,8 +519,10 @@ impl Emitter<'_> {
                             format!("L{};", writer.name),
                             a::PUBLIC | a::STATIC | a::FINAL | a::ENUM,
                         ));
+                        let annotation = self.declared_meta_annotations(&mut meta, call)?;
                         cp.enum_entry.push(p::EnumEntry {
                             name: Some(meta.string(n)),
+                            annotation,
                             ..Default::default()
                         });
                         meta.order.push(Slot::EnumEntry(cp.enum_entry.len() - 1));
@@ -476,8 +540,17 @@ impl Emitter<'_> {
                 }
             }
         }
+        if status.modality == Modality::Sealed {
+            // SealedClassInheritors.kt stores inheritors sorted by fully qualified name.
+            let mut inheritors: Vec<ClassId> =
+                data.sealed_inheritors.get().map(|i| i.to_vec()).unwrap_or_default();
+            inheritors.sort_by_key(|id| id.as_string().replace('/', "."));
+            for id in inheritors {
+                cp.sealed_subclass_fq_name.push(meta.writer.class_name(id.as_string()));
+            }
+        }
         if kind == ClassKind::EnumClass {
-            cp.flags = Some(class_flags(status, kind) | mf::HAS_ENUM_ENTRIES.to_flags(1));
+            cp.flags = Some(cp.flags.unwrap_or(6) | mf::HAS_ENUM_ENTRIES.to_flags(1));
             let array = format!("[L{};", writer.name);
             writer.fields.push(FieldWriter::new(
                 "$VALUES",
@@ -654,22 +727,22 @@ impl Emitter<'_> {
                 ));
             }
         }
-        if !data.type_parameters.is_empty()
+        if !own_params.is_empty()
             || data
                 .supertypes
                 .get()
                 .is_some_and(|s| s.iter().any(|t| generic(*t)))
         {
-            let mut sig = type_params(&data.type_parameters)?;
+            let mut sig = self.type_parameters_signature(&own_params)?;
             let supers = data.supertypes.get().ok_or("supertypes absent")?;
             let mut class_super = None;
             let mut interfaces = Vec::new();
             for &ty in supers.iter() {
                 let desc = descriptor(ty, false, false)?;
                 if writer.interfaces.iter().any(|i| desc == format!("L{i};")) {
-                    interfaces.push(type_signature(ty, false)?);
+                    interfaces.push(self.type_signature(ty, Mode::Super)?);
                 } else {
-                    class_super = Some(type_signature(ty, false)?);
+                    class_super = Some(self.type_signature(ty, Mode::Super)?);
                 }
             }
             sig.push_str(class_super.as_deref().unwrap_or("Ljava/lang/Object;"));
@@ -690,7 +763,31 @@ impl Emitter<'_> {
         } else {
             self.annotations(data.annotations.get().map(|a| a.as_ref()).unwrap_or(&[]))?
         };
-        self.finish(&mut writer, &mut meta, Metadata::Class(cp), out)
+        // Companion property fields move to the outer class; an interface keeps only its
+        // companion's const/@JvmField fields, the rest stay private in the companion.
+        let mut hoisted = Vec::new();
+        if status.has(sf::COMPANION) {
+            let outer_is_interface = c
+                .class_id()
+                .outer()
+                .and_then(|o| self.phase.r.class_like(self.session, o))
+                .is_some_and(|o| {
+                    matches!(o.data().like, ClassLikeKind::Class(ClassKind::Interface | ClassKind::AnnotationClass))
+                });
+            let (moved, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut writer.fields)
+                .into_iter()
+                .partition(|f| !outer_is_interface || f.access_flags & a::PRIVATE == 0);
+            hoisted = moved;
+            writer.fields = kept
+                .into_iter()
+                .map(|mut f| {
+                    f.access_flags |= a::STATIC;
+                    f
+                })
+                .collect();
+        }
+        self.finish(&mut writer, &mut meta, Metadata::Class(cp), out)?;
+        Ok(hoisted)
     }
     fn validate_unmangled_type(&self, ty: TypeId) -> Result<(), String> {
         let ty = ty.lower_bound_if_flexible();
@@ -852,18 +949,18 @@ impl Emitter<'_> {
                 }
             }
         }
-        let mut generic_sig = type_params(&data.type_parameters)?;
+        let mut generic_sig = self.type_parameters_signature(&data.type_parameters)?;
         generic_sig.push('(');
         for param in &params {
             descriptor_.push_str(&descriptor(param.ty, false, false)?);
-            generic_sig.push_str(&type_signature(param.ty, false)?);
+            generic_sig.push_str(&self.type_signature(param.ty, Mode::Parameter)?);
         }
         if status.has(sf::SUSPEND) {
             descriptor_.push_str("Lkotlin/coroutines/Continuation;");
             generic_sig.push_str("Lkotlin/coroutines/Continuation<-");
-            generic_sig.push_str(&type_signature(
+            generic_sig.push_str(&self.boxed_signature(
                 crate::body::implicit::return_type(self.phase, c),
-                true,
+                Mode::Parameter,
             )?);
             generic_sig.push_str(">;");
         }
@@ -886,15 +983,22 @@ impl Emitter<'_> {
         } else if status.has(sf::SUSPEND) {
             generic_sig.push_str("Ljava/lang/Object;");
         } else {
-            generic_sig.push_str(&type_signature_return(crate::body::implicit::return_type(
+            generic_sig.push_str(&self.return_signature(crate::body::implicit::return_type(
                 self.phase, c,
             ))?);
         }
         if data.type_parameters.iter().any(|p| p.data().is_reified) {
             flags |= a::SYNTHETIC;
         }
+        // An inner class constructor's Signature leaves out the outer-instance parameter, so
+        // it is always written.
+        let inner_constructor = constructor && descriptor_.starts_with("(L") && data
+            .dispatch_class
+            .and_then(|id| self.phase.r.class_like(self.session, id))
+            .is_some_and(|o| o.data().status.get().is_some_and(|s| s.has(sf::INNER)));
         let mut m = MethodWriter::new(name, descriptor_, flags);
-        if !data.type_parameters.is_empty()
+        if inner_constructor
+            || !data.type_parameters.is_empty()
             || params.iter().any(|v| generic(v.ty))
             || (!constructor && generic(crate::body::implicit::return_type(self.phase, c)))
             || status.has(sf::SUSPEND)
@@ -930,7 +1034,7 @@ impl Emitter<'_> {
         if data.type_parameters.iter().any(|p| p.data().is_reified) {
             m.invisible_parameter_annotations.clear();
         }
-        annotation_support::apply_callable(self.phase, self.session, c, &mut m, &params)?;
+        annotation_support::apply_callable(self.phase, self.session, c, &mut m, &signature.value_parameters)?;
         if self.java_parameters {
             m.parameters = Some(
                 params
@@ -1016,6 +1120,19 @@ impl Emitter<'_> {
                 d.push_str(&m.descriptor[split + 1..]);
                 let mut overload = MethodWriter::new(&m.name, d, m.access_flags & !a::VARARGS);
                 overload.annotations = m.annotations.clone();
+                // Parameter annotations of the kept parameters (after context/receiver ones).
+                let prefix = sig.context_parameters.len() + usize::from(sig.receiver.is_some());
+                let kept_index = |table: &Vec<Vec<Annotation<'static>>>| -> Vec<Vec<Annotation<'static>>> {
+                    if table.is_empty() {
+                        return Vec::new();
+                    }
+                    (0..prefix)
+                        .chain((0..kept.len()).filter(|&i| kept[i]).map(|i| prefix + i))
+                        .map(|i| table.get(i).cloned().unwrap_or_default())
+                        .collect()
+                };
+                overload.invisible_parameter_annotations = kept_index(&m.invisible_parameter_annotations);
+                overload.parameter_annotations = kept_index(&m.parameter_annotations);
                 w.methods.push(overload);
             }
         } else if ctor && sig.value_parameters.iter().all(|p| p.has_default) {
@@ -1075,45 +1192,89 @@ impl Emitter<'_> {
                     Visibility::Private | Visibility::PrivateToThis
                 )
             });
-            let setter_values = if (private_setter || status.has(sf::DELEGATED)) && setter.is_some()
-            {
-                let setter = setter.ok_or("setter missing")?;
-                Some(
-                    meta.values(
-                        &setter
-                            .data()
-                            .signature
-                            .get()
-                            .ok_or("setter signature unresolved")?
-                            .value_parameters,
-                    )?
-                    .into_iter()
-                    .next()
-                    .ok_or("setter parameter missing")?,
-                )
-            } else {
-                None
+            let property_annotations =
+                annotation_support::property_annotations(self.phase, self.session, c)?;
+            let retained = |values: &[ktrs_sema::symbols::AnnotationValue]| {
+                annotation_support::retained(self.phase, self.session, values)
             };
+            let own_annotations = retained(&property_annotations.property)?;
+            let field_annotations = retained(&property_annotations.field)?;
+            let getter_annotations = retained(&property_annotations.getter)?;
+            let setter_annotations = retained(&property_annotations.setter)?;
+            let has_annotations = !own_annotations.is_empty() || !field_annotations.is_empty();
             let mut prop = p::Property {
                 name: meta.string(name),
-                flags: nondefault(property_flags(status), 518),
+                flags: nondefault(property_flags(status) | i32::from(has_annotations), 518),
                 return_type: Some(meta.ty(ty)?),
                 receiver_type: sig.receiver.map(|t| meta.ty(t)).transpose()?,
                 type_parameter: meta.parameters(&data.type_parameters)?,
                 ..Default::default()
             };
-            let mut property_annotations =
-                annotation_support::property_annotations(self.phase, self.session, c)?;
-            prop.setter_value_parameter = setter_values;
-            if private_setter {
-                prop.setter_flags = Some(66);
+            // FirElementSerializer.propertyProto: accessor flags are written only when they
+            // differ from the property's own (annotations/visibility/modality) flags.
+            let default_accessor = common(status, has_annotations);
+            let accessor_decl = |accessor: Option<DeclId>| {
+                accessor.and_then(|d| match &self.file.decl(d).kind {
+                    DeclKind::PropertyAccessor(a) => Some(!a.is_default),
+                    _ => None,
+                })
+            };
+            let source_decl = match data.origin {
+                ktrs_sema::symbols::Origin::Source { decl, .. } => match &self.file.decl(decl).kind {
+                    DeclKind::Property(p) => Some(p),
+                    _ => None,
+                },
+                _ => None,
+            };
+            // getAccessorFlags/isDefaultAccessor: modality is the property's; an accessor is
+            // default when it has no body, the property's visibility and no modifiers.
+            let accessor_flags = |symbol: Option<CallableSymbol>, has_body: Option<bool>, annotated: bool| {
+                let mut accessor_status = symbol.and_then(|s| s.data().status.get().copied()).unwrap_or(status);
+                accessor_status.modality = status.modality;
+                let not_default = status.has(sf::DELEGATED)
+                    || has_body.unwrap_or(false)
+                    || accessor_status.visibility != status.visibility
+                    || accessor_status.has(sf::EXTERNAL)
+                    || accessor_status.has(sf::INLINE);
+                let mut flags = common(accessor_status, annotated) | mf::IS_NOT_DEFAULT.to_flags(i32::from(not_default));
+                if accessor_status.has(sf::EXTERNAL) {
+                    flags |= mf::IS_EXTERNAL_ACCESSOR.to_flags(1);
+                }
+                if accessor_status.has(sf::INLINE) {
+                    flags |= mf::IS_INLINE_ACCESSOR.to_flags(1);
+                }
+                flags
+            };
+            let getter_flags = accessor_flags(
+                accessors.getter,
+                accessor_decl(source_decl.and_then(|p| p.getter)),
+                !getter_annotations.is_empty(),
+            );
+            if getter_flags != default_accessor {
+                prop.getter_flags = Some(getter_flags);
             }
-            if delegate_type.is_some() {
-                prop.getter_flags = Some(70);
-                if status.has(sf::IS_VAR) {
-                    prop.setter_flags = Some(70);
+            if status.has(sf::IS_VAR) {
+                let setter_flags = accessor_flags(
+                    setter,
+                    accessor_decl(source_decl.and_then(|p| p.setter)),
+                    !setter_annotations.is_empty(),
+                );
+                if setter_flags != default_accessor {
+                    prop.setter_flags = Some(setter_flags);
+                }
+                if mf::IS_NOT_DEFAULT.get(setter_flags) {
+                    let setter = setter.ok_or("setter missing")?;
+                    let parameters = &setter.data().signature.get().ok_or("setter signature unresolved")?.value_parameters;
+                    prop.setter_value_parameter =
+                        Some(self.values(meta, parameters)?.into_iter().next().ok_or("setter parameter missing")?);
                 }
             }
+            prop.annotation = self.meta_annotations(meta, &own_annotations)?;
+            prop.getter_annotation = self.meta_annotations(meta, &getter_annotations)?;
+            prop.setter_annotation = self.meta_annotations(meta, &setter_annotations)?;
+            prop.backing_field_annotation = self.meta_annotations(meta, &field_annotations)?;
+            prop.extension_receiver_annotation =
+                self.meta_annotations(meta, &retained(&property_annotations.receiver)?)?;
             let mut ps = p::JvmPropertySignature::default();
             let source_property = match data.origin {
                 ktrs_sema::symbols::Origin::Source { decl, .. } => match &self.file.decl(decl).kind
@@ -1125,8 +1286,16 @@ impl Emitter<'_> {
             };
             let has_field = !interface
                 && sig.receiver.is_none()
-                && source_property
-                    .is_some_and(|p| p.backing_field.is_some() || p.initializer.is_some());
+                && match data.origin {
+                    ktrs_sema::symbols::Origin::Source { decl, .. } => {
+                        crate::checkers::targets::has_backing_field(
+                            self.tree,
+                            crate::checkers::context::Arena::File(self.file),
+                            self.file.decl(decl),
+                        )
+                    }
+                    _ => false,
+                };
             if (has_field || jvm_field) && delegate_type.is_none() {
                 let desc = descriptor(ty, false, false)?;
                 let flags = if jvm_field || status.has(sf::LATEINIT) {
@@ -1137,7 +1306,9 @@ impl Emitter<'_> {
                     | if status.has(sf::IS_VAR) { 0 } else { a::FINAL };
                 let mut field = FieldWriter::new(name, &desc, flags);
                 if generic(ty) {
-                    field.signature = Some(type_signature(ty, false)?);
+                    // IrTypeMapper.mapFieldSignature: var fields map like parameters.
+                    let mode = if status.has(sf::IS_VAR) { Mode::Parameter } else { Mode::Return };
+                    field.signature = Some(self.type_signature(ty, mode)?);
                 }
                 field.constant_value = data
                     .constant
@@ -1145,11 +1316,10 @@ impl Emitter<'_> {
                     .and_then(|x| x.as_ref())
                     .map(|c| constant(c))
                     .transpose()?;
-                nullable_annotation(&mut field.annotations, ty);
-                annotation_support::merge(
-                    &mut field.annotations,
-                    std::mem::take(&mut property_annotations.field),
-                );
+                if !status.has(sf::LATEINIT) {
+                    nullable_annotation(&mut field.annotations, ty);
+                }
+                annotation_support::merge(&mut field.annotations, self.annotations(&property_annotations.field)?);
                 if !matches!(
                     status.visibility,
                     Visibility::Private | Visibility::PrivateToThis
@@ -1212,41 +1382,30 @@ impl Emitter<'_> {
                 if interface || status.modality == Modality::Abstract {
                     flags |= a::ABSTRACT;
                 }
-                let desc = format!("({prefix}){}", descriptor(ty, false, false)?);
+                // VALUE_FOR_ANNOTATION: KClass (also as an array element) is java.lang.Class.
+                let for_annotation = |s: String| {
+                    if annotation_class { s.replace("Lkotlin/reflect/KClass", "Ljava/lang/Class") } else { s }
+                };
+                let desc = for_annotation(format!("({prefix}){}", descriptor(ty, false, false)?));
                 let mut gm = MethodWriter::new(&getter, &desc, flags);
-                if annotation_class {
-                    if let Some(param) = source_property
-                        .and_then(|p| p.from_parameter)
-                        .and_then(|d| self.symbols.get(d))
-                    {
-                        if let DeclSymbol::Callable(param) = param {
-                            gm.annotation_default =
-                                annotation_support::annotation_default(self.phase, param)?;
-                        }
-                    }
+                if !annotation_class {
+                    nullable_annotation(&mut gm.annotations, ty);
                 }
-                nullable_annotation(&mut gm.annotations, ty);
-                annotation_support::merge(
-                    &mut gm.annotations,
-                    std::mem::take(&mut property_annotations.getter),
-                );
+                annotation_support::merge(&mut gm.annotations, self.annotations(&property_annotations.getter)?);
                 if generic(ty) || sig.receiver.is_some_and(generic) {
-                    gm.signature = Some(format!(
+                    gm.signature = Some(for_annotation(format!(
                         "({}){}",
                         sig.receiver
-                            .map(|r| type_signature(r, false))
+                            .map(|r| self.type_signature(r, Mode::Parameter))
                             .transpose()?
                             .unwrap_or_default(),
-                        type_signature(ty, false)?
-                    ));
+                        self.type_signature(ty, Mode::Return)?
+                    )));
                 }
                 if let Some(receiver) = sig.receiver {
                     let mut anns = Annotations::default();
                     nullable_annotation(&mut anns, receiver);
-                    annotation_support::merge(
-                        &mut anns,
-                        std::mem::take(&mut property_annotations.receiver),
-                    );
+                    annotation_support::merge(&mut anns, self.annotations(&property_annotations.receiver)?);
                     gm.parameter_annotations.push(anns.visible);
                     gm.invisible_parameter_annotations.push(anns.invisible);
                 }
@@ -1262,16 +1421,13 @@ impl Emitter<'_> {
                         });
                     let desc = format!("({prefix}{})V", descriptor(ty, false, false)?);
                     let mut sm = MethodWriter::new(&setter, &desc, flags);
-                    annotation_support::merge(
-                        &mut sm.annotations,
-                        std::mem::take(&mut property_annotations.setter),
-                    );
-                    let mut anns = std::mem::take(&mut property_annotations.setter_parameter);
+                    annotation_support::merge(&mut sm.annotations, self.annotations(&property_annotations.setter)?);
+                    let mut anns = self.annotations(&property_annotations.setter_parameter)?;
                     nullable_annotation(&mut anns, ty);
                     sm.parameter_annotations.push(anns.visible);
                     sm.invisible_parameter_annotations.push(anns.invisible);
                     if generic(ty) {
-                        sm.signature = Some(format!("({})V", type_signature(ty, false)?));
+                        sm.signature = Some(format!("({})V", self.type_signature(ty, Mode::Parameter)?));
                     }
                     if !accessors
                         .setter
@@ -1310,10 +1466,8 @@ impl Emitter<'_> {
                     field.desc = Some(meta.string(&descriptor(ty, false, false)?));
                 }
             }
-            if source_property.and_then(|p|p.getter).is_some_and(|d|matches!(&self.file.decl(d).kind,DeclKind::PropertyAccessor(a) if !a.is_default)){prop.getter_flags=Some(common(status,false)|mf::IS_NOT_DEFAULT.to_flags(1));}
-            if !property_annotations.property.visible.is_empty()
-                || !property_annotations.property.invisible.is_empty()
-            {
+            let marker_annotations = self.annotations(&property_annotations.property)?;
+            if !marker_annotations.visible.is_empty() || !marker_annotations.invisible.is_empty() {
                 let name = format!("get{}$annotations", capitalize(name));
                 let desc = format!(
                     "({})V",
@@ -1324,7 +1478,7 @@ impl Emitter<'_> {
                 );
                 let mut marker =
                     MethodWriter::new(&name, &desc, a::PUBLIC | a::STATIC | a::SYNTHETIC);
-                marker.annotations = property_annotations.property;
+                marker.annotations = marker_annotations;
                 marker.deprecated = true;
                 w.methods.push(marker);
                 ps.synthetic_method = Some(meta.method_sig(&name, &desc));
@@ -1336,15 +1490,16 @@ impl Emitter<'_> {
             meta.order.push(Slot::Property(properties.len() - 1));
         } else if c.kind() == CallableKind::Function {
             let (m, params) = self.method(c, static_, interface)?;
-            meta.register(&data.type_parameters);
             let sig = data.signature.get().ok_or("signature missing")?;
+            let annotations = self.declared_meta_annotations(meta, c)?;
             functions.push(p::Function {
                 name: meta.string(c.name().as_str()),
-                flags: nondefault(function_flags(status)|if matches!(data.origin,ktrs_sema::symbols::Origin::Source{decl,..} if self.file.decl(decl).origin==ktrs_sema::hir::DeclOrigin::DataClassMember){mf::MEMBER_KIND.to_flags(3)}else{0}, 6),
+                annotation: annotations.clone(),
+                flags: nondefault(function_flags(status)|i32::from(!annotations.is_empty())|if matches!(data.origin,ktrs_sema::symbols::Origin::Source{decl,..} if self.file.decl(decl).origin==ktrs_sema::hir::DeclOrigin::DataClassMember){mf::MEMBER_KIND.to_flags(3)}else{0}, 6),
                 return_type: Some(meta.ty(crate::body::implicit::return_type(self.phase, c))?),
                 type_parameter: meta.parameters(&data.type_parameters)?,
                 receiver_type: sig.receiver.map(|t| meta.ty(t)).transpose()?,
-                value_parameter: meta.values(&params)?,
+                value_parameter: self.values(meta, &params)?,
                 jvm_method_signature: {
                     // JvmSignatureSerializer.methodSignature: only what metadata cannot rebuild.
                     let name = (m.name != c.name().as_str()).then(|| meta.string(&m.name));
@@ -1365,6 +1520,33 @@ impl Emitter<'_> {
             }
         }
         Ok(())
+    }
+    /// Metadata value parameters with their retained annotations.
+    fn values(&self, meta: &mut Meta, params: &[ValueParam]) -> Result<Vec<p::ValueParameter>, String> {
+        let mut out = meta.values(params)?;
+        for (proto, param) in out.iter_mut().zip(params) {
+            let Some(symbol) = param.symbol else { continue };
+            let values = annotation_support::parameter_annotations(self.phase, self.session, symbol)?;
+            proto.annotation = self.meta_annotations(meta, &values)?;
+            if !proto.annotation.is_empty() {
+                proto.flags = Some(proto.flags.unwrap_or(0) | 1);
+            }
+        }
+        Ok(out)
+    }
+    /// A declaration's own non-source annotations as metadata (AnnotationsInMetadata).
+    fn declared_meta_annotations(&self, meta: &mut Meta, c: CallableSymbol) -> Result<Vec<p::Annotation>, String> {
+        self.meta_annotations(meta, c.data().annotations.get().map(|a| a.as_ref()).unwrap_or(&[]))
+    }
+    fn meta_annotations(
+        &self,
+        meta: &mut Meta,
+        values: &[ktrs_sema::symbols::AnnotationValue],
+    ) -> Result<Vec<p::Annotation>, String> {
+        annotation_support::retained(self.phase, self.session, values)?
+            .iter()
+            .map(|v| meta.annotation(v))
+            .collect()
     }
     fn annotations(
         &self,
@@ -1398,6 +1580,22 @@ impl Emitter<'_> {
             }
         };
         w.annotations.visible.push(annotation);
+        // Nullability annotations are generated after the declared ones.
+        let nullability_last = |list: &mut Vec<Annotation<'static>>| {
+            list.sort_by_key(|a| {
+                matches!(
+                    a.type_descriptor.as_ref(),
+                    "Lorg/jetbrains/annotations/NotNull;" | "Lorg/jetbrains/annotations/Nullable;"
+                )
+            })
+        };
+        for field in &mut w.fields {
+            nullability_last(&mut field.annotations.invisible);
+        }
+        for method in &mut w.methods {
+            nullability_last(&mut method.annotations.invisible);
+            method.invisible_parameter_annotations.iter_mut().for_each(nullability_last);
+        }
         if is_class
             && w.fields
             .iter()
@@ -1476,7 +1674,10 @@ impl Meta {
             TypeKind::TypeParameter { param, nullable } => {
                 if matches!(
                     param.data().owner.get(),
-                    Some(ktrs_sema::symbols::TypeParamOwner::Callable(_))
+                    Some(
+                        ktrs_sema::symbols::TypeParamOwner::Callable(_)
+                            | ktrs_sema::symbols::TypeParamOwner::TypeAlias(_)
+                    )
                 ) {
                     out.type_parameter_name = Some(self.string(param.name().as_str()));
                 } else {
@@ -1508,14 +1709,16 @@ impl Meta {
         }
         Ok(out)
     }
+    /// Class parameters are registered and keep their class-wide id; a callable's or
+    /// typealias's own parameters continue after the class's (a child serializer's interner).
     fn parameters(&mut self, params: &[TypeParamId]) -> Result<Vec<p::TypeParameter>, String> {
-        self.register(params);
         params
             .iter()
-            .map(|&id| {
+            .enumerate()
+            .map(|(i, &id)| {
                 let d = id.data();
                 Ok(p::TypeParameter {
-                    id: params.iter().position(|p|*p==id).ok_or("metadata parameter missing")? as i32,
+                    id: self.params.iter().position(|p| *p == id).unwrap_or(self.params.len() + i) as i32,
                     name: self.string(d.name.as_str()),
                     reified: d.is_reified.then_some(true),
                     variance: match d.variance {ktrs_sema::types::Variance::In=>Some(p::Variance::In),ktrs_sema::types::Variance::Out=>Some(p::Variance::Out),_=>None},
@@ -1549,6 +1752,65 @@ impl Meta {
             })
             .collect()
     }
+    /// `AnnotationSerializer.serializeAnnotation`.
+    fn annotation(&mut self, v: &ktrs_sema::symbols::AnnotationValue) -> Result<p::Annotation, String> {
+        let id = self.writer.class_name(v.class_id.as_string());
+        let mut argument = Vec::new();
+        for (name, value) in &v.arguments {
+            argument.push(p::AnnotationArgument { name_id: self.string(name.as_str()), value: self.annotation_value(value)? });
+        }
+        Ok(p::Annotation { id, argument })
+    }
+    fn annotation_value(&mut self, v: &ConstValue) -> Result<p::AnnotationValue, String> {
+        use p::AnnotationValueType as T;
+        let mut out = p::AnnotationValue::default();
+        let (ty, unsigned) = match v {
+            ConstValue::Bool(b) => { out.int_value = Some(i64::from(*b)); (T::Boolean, false) }
+            ConstValue::Char(c) => { out.int_value = Some(i64::from(*c)); (T::Char, false) }
+            ConstValue::Byte(x) => { out.int_value = Some(i64::from(*x)); (T::Byte, false) }
+            ConstValue::Short(x) => { out.int_value = Some(i64::from(*x)); (T::Short, false) }
+            ConstValue::Int(x) => { out.int_value = Some(i64::from(*x)); (T::Int, false) }
+            ConstValue::Long(x) => { out.int_value = Some(*x); (T::Long, false) }
+            ConstValue::UByte(x) => { out.int_value = Some(i64::from(*x as i8)); (T::Byte, true) }
+            ConstValue::UShort(x) => { out.int_value = Some(i64::from(*x as i16)); (T::Short, true) }
+            ConstValue::UInt(x) => { out.int_value = Some(i64::from(*x as i32)); (T::Int, true) }
+            ConstValue::ULong(x) => { out.int_value = Some(*x as i64); (T::Long, true) }
+            ConstValue::Float(x) => { out.float_value = Some(*x); (T::Float, false) }
+            ConstValue::Double(x) => { out.double_value = Some(*x); (T::Double, false) }
+            ConstValue::String(x) => { out.string_value = Some(self.string(x)); (T::String, false) }
+            ConstValue::Enum(class, name) => {
+                out.class_id = Some(self.writer.class_name(class.as_string()));
+                out.enum_value_id = Some(self.string(name.as_str()));
+                (T::Enum, false)
+            }
+            ConstValue::Class(t) => {
+                // KClassValue: arrays of classes keep the element class and a dimension count.
+                let mut t = *t;
+                let mut dimensions = 0;
+                while let TypeKind::Class { class, args, .. } = t.kind() {
+                    if class.as_string() != "kotlin/Array" { break; }
+                    let Some(element) = args.first().and_then(|a| a.type_or_none()) else { break };
+                    t = element;
+                    dimensions += 1;
+                }
+                let TypeKind::Class { class, .. } = t.kind() else {
+                    return Err("class literal annotation argument is not a class".into());
+                };
+                out.class_id = Some(self.writer.class_name(class.as_string()));
+                if dimensions > 0 { out.array_dimension_count = Some(dimensions); }
+                (T::Class, false)
+            }
+            ConstValue::Annotation(a) => { out.annotation = Some(Box::new(self.annotation(a)?)); (T::Annotation, false) }
+            ConstValue::Array(values) => {
+                out.array_element = values.iter().map(|v| self.annotation_value(v)).collect::<Result<_, _>>()?;
+                (T::Array, false)
+            }
+            ConstValue::Null => return Err("null annotation argument".into()),
+        };
+        out.type_ = Some(ty);
+        if unsigned { out.flags = Some(mf::IS_UNSIGNED.to_flags(1)); }
+        Ok(out)
+    }
     fn method_sig(&mut self, name: &str, desc: &str) -> p::JvmMethodSignature {
         p::JvmMethodSignature {
             name: Some(self.string(name)),
@@ -1557,17 +1819,13 @@ impl Meta {
     }
     fn alias(&mut self, c: ClassSymbol) -> Result<p::TypeAlias, String> {
         let d = c.data();
-        self.register(&d.type_parameters);
         let expansion = *d
             .alias_expansion
             .get()
             .ok_or("typealias expansion missing")?;
         Ok(p::TypeAlias {
             name: self.string(c.class_id().short_name().as_str()),
-            flags: Some(common(
-                *d.status.get().ok_or("typealias status missing")?,
-                false,
-            )),
+            flags: nondefault(common(*d.status.get().ok_or("typealias status missing")?, false), 6),
             type_parameter: self.parameters(&d.type_parameters)?,
             underlying_type: Some(self.ty(expansion)?),
             expanded_type: Some(self.ty(expansion)?),
@@ -1800,68 +2058,6 @@ fn generic(t: TypeId) -> bool {
         TypeKind::DefinitelyNotNull { original } => generic(*original),
         _ => false,
     }
-}
-fn type_signature(t: TypeId, boxed: bool) -> Result<String, String> {
-    match t.kind() {
-        TypeKind::TypeParameter { param, .. } => Ok(format!("T{};", param.name().as_str())),
-        TypeKind::Class { class, args, .. }
-            if !args.is_empty() && class.as_string() != "kotlin/Array" =>
-        {
-            let mut s = format!("L{}<", mapped(*class));
-            for arg in args {
-                match arg {
-                    Projection::Star => s.push('*'),
-                    Projection::In(t) => {
-                        s.push('-');
-                        s.push_str(&type_signature(*t, true)?);
-                    }
-                    Projection::Out(t) => {
-                        s.push('+');
-                        s.push_str(&type_signature(*t, true)?);
-                    }
-                    Projection::Invariant(t) | Projection::Conflicting(t) => {
-                        s.push_str(&type_signature(*t, true)?)
-                    }
-                }
-            }
-            s.push_str(">;");
-            Ok(s)
-        }
-        TypeKind::Class { class, args, .. } if class.as_string() == "kotlin/Array" => Ok(format!(
-            "[{}",
-            args.first()
-                .and_then(|a| a.type_or_none())
-                .map(|t| type_signature(t, true))
-                .transpose()?
-                .unwrap_or("Ljava/lang/Object;".into())
-        )),
-        TypeKind::Flexible { lower, .. } => type_signature(*lower, boxed),
-        TypeKind::DefinitelyNotNull { original } => type_signature(*original, boxed),
-        _ => descriptor(t, boxed, false),
-    }
-}
-fn type_signature_return(t: TypeId) -> Result<String, String> {
-    if descriptor(t, false, true)? == "V" {
-        Ok("V".into())
-    } else {
-        type_signature(t, false)
-    }
-}
-fn type_params(ps: &[TypeParamId]) -> Result<String, String> {
-    if ps.is_empty() {
-        return Ok(String::new());
-    }
-    let mut out = String::from("<");
-    for p in ps {
-        out.push_str(p.name().as_str());
-        if p.bounds().first().is_some_and(|b|matches!(b.kind(),TypeKind::Class{class,..} if matches!(class.as_string().as_str(),"kotlin/CharSequence"|"kotlin/Comparable"|"kotlin/collections/List"|"kotlin/collections/Set"|"kotlin/collections/Map"|"kotlin/collections/Collection"|"kotlin/collections/Iterable"))){out.push(':');}
-        for &bound in p.bounds() {
-            out.push(':');
-            out.push_str(&type_signature(bound, true)?);
-        }
-    }
-    out.push('>');
-    Ok(out)
 }
 fn capitalize(s: &str) -> String {
     let mut c = s.chars();

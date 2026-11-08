@@ -18,16 +18,6 @@ pub(super) fn annotations(
         if retention == "SOURCE" {
             continue;
         }
-        // Kotlin meta-annotations also have JVM equivalents for Java/KSP consumers.
-        if let Some(java) = java_meta_annotation(value)? {
-            if !result
-                .visible
-                .iter()
-                .any(|a| a.type_descriptor == java.type_descriptor)
-            {
-                result.visible.push(java);
-            }
-        }
         let annotation = annotation(value)?;
         if retention == "BINARY" || retention == "CLASS" {
             result.invisible.push(annotation);
@@ -90,6 +80,12 @@ fn java_meta_annotation(value: &AnnotationValue) -> Result<Option<Annotation<'st
                     }
                 }
             }
+            // An EnumSet: ElementType declaration order.
+            const ORDER: [&str; 10] = [
+                "TYPE", "FIELD", "METHOD", "PARAMETER", "CONSTRUCTOR", "LOCAL_VARIABLE",
+                "ANNOTATION_TYPE", "PACKAGE", "TYPE_PARAMETER", "TYPE_USE",
+            ];
+            targets.sort_by_key(|t| ORDER.iter().position(|o| o == t));
             (
                 "Target",
                 vec![(
@@ -113,19 +109,31 @@ fn java_meta_annotation(value: &AnnotationValue) -> Result<Option<Annotation<'st
         elements,
     }))
 }
-/// Annotation classes default to runtime retention in Kotlin, while Java defaults to CLASS.
+/// Kotlin meta-annotations get their Java equivalents after the declared annotations, in
+/// the order Documented, Retention, Target (AdditionalClassAnnotationLowering). Annotation
+/// classes default to runtime retention in Kotlin, while Java defaults to CLASS.
 pub(super) fn annotation_class_annotations(
     phase: &'static BodyPhase,
     session: SessionId,
     values: &[AnnotationValue],
 ) -> Result<Annotations<'static>, String> {
     let mut result = annotations(phase, session, values)?;
-    if !result
-        .visible
-        .iter()
-        .any(|a| a.type_descriptor == "Ljava/lang/annotation/Retention;")
-    {
-        result.visible.push(Annotation {
+    let mut java = Vec::new();
+    for value in values {
+        if let Some(annotation) = java_meta_annotation(value)? {
+            java.push(annotation);
+        }
+    }
+    let rank = |a: &Annotation<'static>| match a.type_descriptor.as_ref() {
+        "Ljava/lang/annotation/Documented;" => 0,
+        "Ljava/lang/annotation/Retention;" => 1,
+        _ => 2,
+    };
+    java.sort_by_key(rank);
+    let has_retention = java.iter().any(|a| rank(a) == 1);
+    let insert_at = java.iter().take_while(|a| rank(a) == 0).count();
+    if !has_retention {
+        java.insert(insert_at, Annotation {
             type_descriptor: "Ljava/lang/annotation/Retention;".into(),
             elements: vec![(
                 "value".into(),
@@ -136,7 +144,23 @@ pub(super) fn annotation_class_annotations(
             )],
         });
     }
+    result.visible.extend(java);
     Ok(result)
+}
+/// `nonSourceAnnotations`: the annotations kept in class files and (since 2.4,
+/// AnnotationsInMetadata) in Kotlin metadata.
+pub(super) fn retained(
+    phase: &'static BodyPhase,
+    session: SessionId,
+    values: &[AnnotationValue],
+) -> Result<Vec<AnnotationValue>, String> {
+    let mut out = Vec::new();
+    for value in values {
+        if retention(phase, session, value)? != "SOURCE" {
+            out.push(value.clone());
+        }
+    }
+    Ok(out)
 }
 fn retention(
     phase: &'static BodyPhase,
@@ -221,7 +245,18 @@ fn raw_annotations(
     phase: &'static BodyPhase,
     symbol: CallableSymbol,
 ) -> Result<Vec<(Option<Target>, AnnotationValue)>, String> {
-    let Origin::Source { file, decl, .. } = symbol.data().origin else {
+    let Origin::Source { decl, .. } = symbol.data().origin else {
+        return Ok(Vec::new());
+    };
+    raw_decl_annotations(phase, symbol, decl)
+}
+/// Annotations written on `decl` (e.g. a backing field), evaluated in `symbol`'s scope.
+fn raw_decl_annotations(
+    phase: &'static BodyPhase,
+    symbol: CallableSymbol,
+    decl: ktrs_sema::hir::DeclId,
+) -> Result<Vec<(Option<Target>, AnnotationValue)>, String> {
+    let Origin::Source { file, .. } = symbol.data().origin else {
         return Ok(Vec::new());
     };
     let hir = phase.r.hir_file(file);
@@ -303,45 +338,55 @@ pub(super) fn apply_callable(
         let Some(parameter) = param.symbol else {
             continue;
         };
-        let raw = raw_annotations(phase, parameter)?;
-        let constructor_property = match parameter.data().origin {
-            Origin::Source { file, decl, .. } => {
-                matches!(&phase.r.hir_file(file).decl(decl).kind,DeclKind::ValueParameter(p) if p.val_or_var.is_some())
-            }
-            _ => false,
-        };
-        let mut values = Vec::new();
-        for (target, value) in raw {
-            let accept = match target {
-                Some(Target::ConstructorParameter | Target::All) => true,
-                None if constructor_property => {
-                    let targets = annotation_targets(phase, session, &value)?;
-                    targets.is_empty()
-                        || targets
-                            .iter()
-                            .any(|s| s == "VALUE_PARAMETER" || s == "PARAMETER")
-                }
-                None => true,
-                _ => false,
-            };
-            if accept {
-                values.push(value);
-            }
-        }
+        let values = parameter_annotations(phase, session, parameter)?;
         let annotations = annotations(phase, session, &values)?;
         method.parameter_annotations[prefix + index].extend(annotations.visible);
         method.invisible_parameter_annotations[prefix + index].extend(annotations.invisible);
     }
     Ok(())
 }
+/// The annotations a value parameter keeps; a constructor `val`/`var` parameter keeps those
+/// whose (explicit or default) target is the parameter.
+pub(super) fn parameter_annotations(
+    phase: &'static BodyPhase,
+    session: SessionId,
+    parameter: CallableSymbol,
+) -> Result<Vec<AnnotationValue>, String> {
+    let constructor_property = match parameter.data().origin {
+        Origin::Source { file, decl, .. } => {
+            matches!(&phase.r.hir_file(file).decl(decl).kind,DeclKind::ValueParameter(p) if p.val_or_var.is_some())
+        }
+        _ => false,
+    };
+    let mut values = Vec::new();
+    for (target, value) in raw_annotations(phase, parameter)? {
+        let accept = match target {
+            Some(Target::ConstructorParameter | Target::All) => true,
+            None if constructor_property => {
+                let targets = annotation_targets(phase, session, &value)?;
+                targets.is_empty()
+                    || targets
+                        .iter()
+                        .any(|s| s == "VALUE_PARAMETER" || s == "PARAMETER")
+            }
+            None => true,
+            _ => false,
+        };
+        if accept {
+            values.push(value);
+        }
+    }
+    Ok(values)
+}
+/// A property's source annotations by the JVM element they end up on.
 #[derive(Default)]
 pub(super) struct PropertyAnnotations {
-    pub field: Annotations<'static>,
-    pub getter: Annotations<'static>,
-    pub setter: Annotations<'static>,
-    pub property: Annotations<'static>,
-    pub setter_parameter: Annotations<'static>,
-    pub receiver: Annotations<'static>,
+    pub field: Vec<AnnotationValue>,
+    pub getter: Vec<AnnotationValue>,
+    pub setter: Vec<AnnotationValue>,
+    pub property: Vec<AnnotationValue>,
+    pub setter_parameter: Vec<AnnotationValue>,
+    pub receiver: Vec<AnnotationValue>,
 }
 /// Resolves explicit targets before they are erased by semantic AnnotationValue publication.
 pub(super) fn property_annotations(
@@ -350,7 +395,16 @@ pub(super) fn property_annotations(
     symbol: CallableSymbol,
 ) -> Result<PropertyAnnotations, String> {
     let mut out = PropertyAnnotations::default();
-    for (target, value) in raw_annotations(phase, symbol)? {
+    // The raw FIR builder moves `@field:` annotations onto the backing field declaration.
+    let mut raw = raw_annotations(phase, symbol)?;
+    if let Origin::Source { file, decl, .. } = symbol.data().origin {
+        if let DeclKind::Property(p) = &phase.r.hir_file(file).decl(decl).kind {
+            if let Some(field) = p.backing_field {
+                raw.extend(raw_decl_annotations(phase, symbol, field)?.into_iter().map(|(_, v)| (Some(Target::Field), v)));
+            }
+        }
+    }
+    for (target, value) in raw {
         let target = match target {
             Some(target) => target,
             None => {
@@ -373,14 +427,13 @@ pub(super) fn property_annotations(
                 }
             }
         };
-        let annotation = annotations(phase, session, &[value])?;
         match target {
-            Target::Field => merge(&mut out.field, annotation),
-            Target::Property => merge(&mut out.property, annotation),
-            Target::PropertyGetter => merge(&mut out.getter, annotation),
-            Target::PropertySetter => merge(&mut out.setter, annotation),
-            Target::SetterParameter => merge(&mut out.setter_parameter, annotation),
-            Target::Receiver => merge(&mut out.receiver, annotation),
+            Target::Field => out.field.push(value),
+            Target::Property => out.property.push(value),
+            Target::PropertyGetter => out.getter.push(value),
+            Target::PropertySetter => out.setter.push(value),
+            Target::SetterParameter => out.setter_parameter.push(value),
+            Target::Receiver => out.receiver.push(value),
             Target::ConstructorParameter => {}
             Target::All | Target::PropertyDelegateField | Target::File => {
                 return Err(format!(
@@ -396,11 +449,7 @@ pub(super) fn property_annotations(
             (accessors.setter, &mut out.setter),
         ] {
             if let Some(accessor) = accessor {
-                let own = raw_annotations(phase, accessor)?
-                    .into_iter()
-                    .map(|(_, value)| value)
-                    .collect::<Vec<_>>();
-                merge(output, annotations(phase, session, &own)?);
+                output.extend(raw_annotations(phase, accessor)?.into_iter().map(|(_, value)| value));
             }
         }
     }
@@ -461,10 +510,12 @@ fn annotation_targets(
 }
 
 /// Resolves an annotation constructor parameter's default without running executable bodies.
+/// Header mode writes it only to metadata (`annotationParameterDefaultValue`), not as a JVM
+/// AnnotationDefault attribute.
 pub(super) fn annotation_default(
     phase: &'static BodyPhase,
     parameter: CallableSymbol,
-) -> Result<Option<ElementValue<'static>>, String> {
+) -> Result<Option<ConstValue>, String> {
     let Origin::Source { file, decl, .. } = parameter.data().origin else {
         return Ok(None);
     };
@@ -482,5 +533,5 @@ pub(super) fn annotation_default(
         .ok_or("annotation parameter type missing")?;
     let value = crate::phases::annotations::header_constant_value(phase.r, parameter, code, ty)
         .ok_or("annotation default could not be evaluated")?;
-    Ok(Some(element(&value)?))
+    Ok(Some(value))
 }

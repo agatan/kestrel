@@ -25,7 +25,7 @@ use std::cell::RefCell;
 use rustc_hash::FxHashSet;
 use smallvec::SmallVec;
 
-use ktrs_sema::hir::{AnnotationUseSiteTarget, ArgumentKind, Body, DeclId, DeclKind, ExprId, ExprKind, HirFile, LiteralKind, LiteralValue, Modifiers, Reference};
+use ktrs_sema::hir::{AnnotationUseSiteTarget, ArgumentKind, Body, DeclId, DeclKind, ExprId, ExprKind, FileId, HirFile, LiteralKind, LiteralValue, Modifiers, Reference};
 use ktrs_sema::name::{ClassId, FqName, Name};
 use ktrs_sema::standard::standard_class_ids;
 use ktrs_sema::symbols::{AnnotationValue, CallableKind, CallableSymbol, ClassLikeKind, ClassSymbol, ConstValue, Origin, SessionId};
@@ -226,6 +226,10 @@ impl<'a> Evaluator<'a> {
     /// An annotation call of the file arena.
     fn annotation(&mut self, file: &HirFile, a: ExprId) -> Option<AnnotationValue> {
         let class_id = *self.r.session(self.session).annotation_classes[self.file_idx as usize].get()?.get(&a)?;
+        self.annotation_of(file, a, class_id)
+    }
+
+    fn annotation_of(&mut self, file: &HirFile, a: ExprId, class_id: ClassId) -> Option<AnnotationValue> {
         let ExprKind::AnnotationCall { arguments, arguments_body, .. } = &file.expr(a).kind else { return None };
         let body = file.body(*arguments_body);
         let args: Vec<(Option<Name>, bool, ExprId)> = arguments
@@ -664,7 +668,23 @@ pub(crate) fn header_annotation_value(r: &Resolver, symbol: CallableSymbol, anno
     let Origin::Source { session, file, decl } = symbol.data().origin else { return None };
     let (_, file_idx) = r.file_loc(file);
     let classes = header_containing_classes(r, session, file_idx, decl);
-    Evaluator::new(r, session, file_idx, classes).annotation(r.hir_file(file), annotation)
+    let mut evaluator = Evaluator::new(r, session, file_idx, classes.clone());
+    if let Some(value) = evaluator.annotation(r.hir_file(file), annotation) {
+        return Some(value);
+    }
+    // TYPES does not resolve annotations the raw builder moved onto default backing fields
+    // (`@field:`); resolve their class here, in the file's scopes.
+    let scopes = file_scopes(r, session, file_idx).scopes.clone();
+    let mut tr = crate::type_resolver::TypeResolver::new(r, session, file_idx, true);
+    let cfg = crate::type_resolver::TypeResolutionConfiguration { scopes: &scopes, containing_classes: &classes };
+    let class_id = tr.resolve_annotation_type(cfg, annotation)?;
+    evaluator.annotation_of(r.hir_file(file), annotation, class_id)
+}
+
+/// Evaluates a file annotation (`@file:JvmName(...)`) for binary-header emission.
+pub(crate) fn header_file_annotation_value(r: &Resolver, file: FileId, annotation: ExprId) -> Option<AnnotationValue> {
+    let (session, file_idx) = r.file_loc(file);
+    Evaluator::new(r, session, file_idx, Vec::new()).annotation(r.hir_file(file), annotation)
 }
 
 /// Evaluates an annotation parameter default using the same constant evaluator as annotations.
