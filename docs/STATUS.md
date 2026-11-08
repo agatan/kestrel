@@ -48,12 +48,17 @@ type-checked (exporting the rest needs private registry credentials).
 
 ## In progress / next (priority order)
 
-1. Body/calls compatibility: 0 panics in conformance (contracts recursion abort in
-   `testsWithStdLib/contracts/dsl/errors/recursiveContract*.kt`; "Type variable T should not
-   be fixed" with `@OverloadResolutionByLambdaReturnType`; bounds before TYPES in
-   `pcla/issues/kt67993.kt`; CFG for collection literals and lambdas in annotations); 2.3-style
-   top-level lambdas (`resolveAnonymousFunctionExpressionWithSyntheticOuterCall`), DelegateSession.
-   Uncommitted WIP may exist in body/, calls/, tower_data/.
+1. Body/calls compatibility. Done: synthetic calls (when/try/?:/!!/==, ACCEPT_SPECIFIC_TYPE for
+   callable references and 2.3 top-level lambdas), delegated locals/provideDelegate, contract
+   recursion guard, initialTypeOfCandidate, CFG levels for annotations/collection literals/
+   augmented assignments. Remaining conformance internal errors: "Type variable F/T2 should
+   not be fixed" (`inference/capturedTypes/kt52782.kt`,
+   `recursiveGenericsNullableInferenceBefore.kt`: fixed variables inside captured types) and
+   "anonymous function entered before its expression" in `inference/pcla/
+   forceLambdaCompletionFromReturnStatement/{multiLambdas,noPostponedAtomForNestedLambda}.kt`
+   (only on the conformance latest-LV config; nested lambda returned from a top-level-style
+   lambda). Not done: DelegateSession (delegates completed on their own), PCLA+delegate FPs in
+   `pcla/issues/kt67993.kt`, RefinedTypeForDataFlow attribute.
 2. Recall: CANNOT_INFER_PARAMETER_TYPE (0/1081), inference/pcla and capturedTypes FPs,
    root-package quirk (KT-72170), inner classes of anonymous objects as supertypes.
 3. Checkers: CFA checkers (need CFG kept with resolved bodies), const evaluation coverage,
