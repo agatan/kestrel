@@ -99,6 +99,7 @@ mod forbidden_annotation;
 mod forbidden_method_call;
 mod max_chained_calls_on_same_line;
 mod use_if_empty_or_if_blank;
+mod unnecessary_reversed;
 mod use_data_class;
 
 mod forbidden_named_param;
@@ -112,6 +113,7 @@ pub fn providers() -> Vec<RuleProvider> {
         forbidden_method_call::provider(),
         max_chained_calls_on_same_line::provider(),
         use_if_empty_or_if_blank::provider(),
+        unnecessary_reversed::provider(),
         use_data_class::provider(),
         forbidden_named_param::provider(),
         multiline_lambda_it_parameter::provider(),

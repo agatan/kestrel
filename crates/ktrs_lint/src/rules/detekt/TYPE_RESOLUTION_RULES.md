@@ -92,10 +92,10 @@ detekt's default-detekt-config.yml.
 | MaxChainedCallsOnSameLine | style | no | ported |
 | UseSumOfInsteadOfFlatMapSize | style | no | ported |
 | DoubleNegativeExpression | style | no | ported |
-| UnnecessaryReversed | style | no | not yet |
+| UnnecessaryReversed | style | no | ported |
 | UnnecessaryFullyQualifiedName | style | no | not yet |
 
-Total: 93 rules; 86 ported (all 43 active by default).
+Total: 93 rules; 87 ported (all 43 active by default).
 
 
 ## Validation of the remaining-rule ports (2026-11-08)
@@ -141,7 +141,6 @@ not a guarantee that every failure requires a resolver change.
 | UnnecessaryBracesAroundTrailingLambda | Misses function-value and suspending function-value invocations (3 failing upstream cases). |
 | UnnecessaryInnerClass | Incorrectly reports an inner class that invokes an outer function-valued member (1 failing upstream case). |
 | UnnecessaryLet | Parameter-reference counting and invoke handling differ from detekt (4 failing upstream cases). |
-| UnnecessaryReversed | Current test classpath resolves `reversed()` to `kotlin.collections.List.reversed`, while detekt's matcher targets the collections extension; 5 upstream cases fail. |
 
 ### Other unported rules
 
@@ -153,7 +152,7 @@ Their upstream analysis requirements still need a complete implementation and te
 - UnusedImport: import aliases, KDoc references, implicit calls and companion imports.
 - UnnecessaryFullyQualifiedName: scope-sensitive accessibility, imports and shadowing.
 
-Remaining: **7** rules, all disabled by default.
+Remaining: **6** rules, all disabled by default.
 
 ### Ported later (2026-11-08, started by Codex, verified here)
 
@@ -173,6 +172,6 @@ UnnecessaryAny, UnnecessaryBracesAroundTrailingLambda, UnnecessaryInnerClass, Un
 ForbiddenAnnotation, ForbiddenMethodCall and MaxChainedCallsOnSameLine followed (lambda
 annotations, annotations of implicitly typed functions, `==` resolving to `equals`, package
 qualifiers). UseIfEmptyOrIfBlank followed once members of JVM-mapped classes hidden by Kotlin
-(`CharSequence.isEmpty()` of JDK 15+) are hidden at call sites. Partial ports of
-UnnecessaryReversed, UnusedImport and an
+(`CharSequence.isEmpty()` of JDK 15+, `List.reversed()` of JDK 21) are hidden at call sites,
+and UnnecessaryReversed with it. Partial port of UnusedImport and an
 untested CanBeNonNullable are in `docs/wip/detekt-style-typed-rules.patch`.
