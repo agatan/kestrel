@@ -3,6 +3,8 @@
 mod annotation_support;
 #[path = "headers_bridges.rs"]
 mod bridges;
+#[path = "headers_inline.rs"]
+mod inline_classes;
 #[path = "headers_signature.rs"]
 mod signature;
 #[path = "headers_value.rs"]
@@ -566,16 +568,25 @@ impl Emitter<'_> {
                             value_parameter,
                             // Annotation classes have no JVM constructor; header mode drops
                             // private secondary constructors.
-                            jvm_constructor_signature: (kind != ClassKind::AnnotationClass && !dropped)
-                                .then(|| meta.method_sig(&m.name, &m.descriptor)),
+                            // A constructor hidden behind its DefaultConstructorMarker overload
+                            // because of inline-class parameters is called through that one.
+                            jvm_constructor_signature: (kind != ClassKind::AnnotationClass && !dropped).then(|| {
+                                if self.constructor_hidden_by_inline_classes(call) {
+                                    let marker = format!("{}Lkotlin/jvm/internal/DefaultConstructorMarker;)V", &m.descriptor[..m.descriptor.len() - 2]);
+                                    meta.method_sig(&m.name, &marker)
+                                } else {
+                                    meta.method_sig(&m.name, &m.descriptor)
+                                }
+                            }),
                             annotation: annotations,
                             ..Default::default()
                         });
                         if kind != ClassKind::AnnotationClass && !dropped {
                             self.defaults(&mut writer, call, &m, false)?;
-                            if status.modality == Modality::Sealed {
-                                // Sealed constructors are private on the JVM; subclasses call a
-                                // synthetic public overload taking a DefaultConstructorMarker.
+                            if status.modality == Modality::Sealed || self.constructor_hidden_by_inline_classes(call) {
+                                // Sealed constructors and constructors taking inline classes are
+                                // private on the JVM; callers use a synthetic public overload
+                                // taking a DefaultConstructorMarker.
                                 m.access_flags = (m.access_flags & !(a::PUBLIC | a::PROTECTED)) | a::PRIVATE;
                                 let marker = format!(
                                     "{}Lkotlin/jvm/internal/DefaultConstructorMarker;)V",
@@ -1026,7 +1037,7 @@ impl Emitter<'_> {
     /// Whether a type needs a generic Signature (after alias expansion; arrays only through
     /// their element).
     fn generic(&self, t: TypeId) -> bool {
-        let t = expand_aliases(self.phase.r, self.session, t);
+        let t = self.jvm_top(expand_aliases(self.phase.r, self.session, t));
         match t.kind() {
             TypeKind::TypeParameter { .. } => true,
             TypeKind::Class { class, args, .. } if class.as_string() == "kotlin/Array" => {
@@ -1038,6 +1049,14 @@ impl Emitter<'_> {
             _ => false,
         }
     }
+    /// Nullability annotations follow the JVM type (an unboxed primitive gets none).
+    fn nullable_annotation(&self, annotations: &mut Annotations<'static>, t: TypeId) {
+        let jvm = self.jvm_top(t);
+        if jvm != t && descriptor(jvm, false, false).is_ok_and(|d| d.len() == 1) {
+            return; // an inline class over a primitive
+        }
+        nullable_annotation(annotations, if jvm == t { t } else { inline_class_reference(t) });
+    }
     fn outer_is_interface(&self, c: ClassSymbol) -> bool {
         c.class_id()
             .outer()
@@ -1045,25 +1064,6 @@ impl Emitter<'_> {
             .is_some_and(|o| {
                 matches!(o.data().like, ClassLikeKind::Class(ClassKind::Interface | ClassKind::AnnotationClass))
             })
-    }
-    fn validate_unmangled_type(&self, ty: TypeId) -> Result<(), String> {
-        let ty = ty.lower_bound_if_flexible();
-        if let TypeKind::Class { class, .. } = ty.kind() {
-            if self
-                .phase
-                .r
-                .class_like(self.session, *class)
-                .is_some_and(|s| {
-                    s.data()
-                        .status
-                        .get()
-                        .is_some_and(|s| s.has(sf::VALUE_CLASS))
-                })
-            {
-                return Err(format!("JVM value-class use requires unboxing and name mangling, which are not implemented: {class}"));
-            }
-        }
-        Ok(())
     }
     fn delegate_type(&self, c: CallableSymbol) -> Result<TypeId, String> {
         let ktrs_sema::symbols::Origin::Source {
@@ -1103,6 +1103,22 @@ impl Emitter<'_> {
             .ty
             .ok_or("delegate inference did not produce a type".into())
     }
+    /// The inline-class mangling suffix of a function (receiver and value parameters, the
+    /// continuation of a suspend function, and the return type of a class member).
+    fn callable_mangling(&self, c: CallableSymbol) -> Option<String> {
+        let data = c.data();
+        let signature = data.signature.get()?;
+        let params: Vec<TypeId> =
+            signature.receiver.into_iter().chain(signature.value_parameters.iter().map(|p| p.ty)).collect();
+        let member_return = data.dispatch_class.map(|_| crate::body::implicit::return_type(self.phase, c));
+        let suspend = data.status.get().is_some_and(|s| s.has(sf::SUSPEND));
+        self.mangling_suffix(&params, suspend, member_return)
+    }
+    /// Constructors taking inline classes are private behind a public synthetic overload
+    /// with a trailing DefaultConstructorMarker.
+    fn constructor_hidden_by_inline_classes(&self, c: CallableSymbol) -> bool {
+        c.data().signature.get().is_some_and(|s| s.value_parameters.iter().any(|p| self.requires_inline_mangling(p.ty)))
+    }
     /// Internal class members get `$<module>` appended unless @PublishedApi or @JvmName.
     fn mangle_internal(&self, name: String, c: CallableSymbol, accessor: Option<CallableSymbol>) -> String {
         let annotations = |s: CallableSymbol| s.data().annotations.get().map(|a| a.as_ref()).unwrap_or(&[]);
@@ -1138,27 +1154,20 @@ impl Emitter<'_> {
         let status = *data.status.get().ok_or("callable status missing")?;
         let signature = data.signature.get().ok_or("callable signature missing")?;
         let constructor = c.kind() == CallableKind::Constructor;
-        for param in signature
-            .context_parameters
-            .iter()
-            .chain(&signature.value_parameters)
-        {
-            self.validate_unmangled_type(param.ty)?;
-        }
-        if let Some(receiver) = signature.receiver {
-            self.validate_unmangled_type(receiver)?;
-        }
-        if !constructor {
-            self.validate_unmangled_type(crate::body::implicit::return_type(self.phase, c))?;
-        }
+        let jvm_name = annotation_string(data.annotations.get().map(|a| a.as_ref()).unwrap_or(&[]), "kotlin/jvm/JvmName");
         let name = if constructor {
             "<init>".into()
         } else {
-            annotation_string(
-                data.annotations.get().map(|a| a.as_ref()).unwrap_or(&[]),
-                "kotlin/jvm/JvmName",
-            )
-            .unwrap_or_else(|| c.name().as_str().to_string())
+            match jvm_name {
+                Some(n) => n,
+                None => {
+                    let base = c.name().as_str().to_string();
+                    match self.callable_mangling(c) {
+                        Some(suffix) => format!("{base}-{suffix}"),
+                        None => base,
+                    }
+                }
+            }
         };
         let name = if constructor { name } else { self.mangle_internal(name, c, None) };
         let mut flags = visibility(status.visibility);
@@ -1213,7 +1222,7 @@ impl Emitter<'_> {
         let mut generic_sig = self.type_parameters_signature(&data.type_parameters)?;
         generic_sig.push('(');
         for param in &params {
-            descriptor_.push_str(&descriptor(param.ty, false, false)?);
+            descriptor_.push_str(&descriptor(self.jvm_top(param.ty), false, false)?);
             generic_sig.push_str(&self.type_signature(param.ty, Mode::Parameter)?);
         }
         if status.has(sf::SUSPEND) {
@@ -1233,7 +1242,7 @@ impl Emitter<'_> {
             "Ljava/lang/Object;".into()
         } else {
             descriptor(
-                crate::body::implicit::return_type(self.phase, c),
+                self.jvm_top(crate::body::implicit::return_type(self.phase, c)),
                 false,
                 true,
             )?
@@ -1272,7 +1281,7 @@ impl Emitter<'_> {
         m.annotations =
             self.annotations(data.annotations.get().map(|a| a.as_ref()).unwrap_or(&[]))?;
         if !constructor && !status.has(sf::SUSPEND) && ret != "V" {
-            nullable_annotation(
+            self.nullable_annotation(
                 &mut m.annotations,
                 crate::body::implicit::return_type(self.phase, c),
             );
@@ -1281,7 +1290,7 @@ impl Emitter<'_> {
             .iter()
             .map(|p| {
                 let mut a = Annotations::default();
-                nullable_annotation(&mut a, p.ty);
+                self.nullable_annotation(&mut a, p.ty);
                 a.invisible
             })
             .collect();
@@ -1371,14 +1380,14 @@ impl Emitter<'_> {
                 kept[i] = false;
                 let mut d = String::from("(");
                 for p in &sig.context_parameters {
-                    d.push_str(&descriptor(p.ty, false, false)?);
+                    d.push_str(&descriptor(self.jvm_top(p.ty), false, false)?);
                 }
                 if let Some(r) = sig.receiver {
-                    d.push_str(&descriptor(r, false, false)?);
+                    d.push_str(&descriptor(self.jvm_top(r), false, false)?);
                 }
                 for (p, &keep) in sig.value_parameters.iter().zip(&kept) {
                     if keep {
-                        d.push_str(&descriptor(p.ty, false, false)?);
+                        d.push_str(&descriptor(self.jvm_top(p.ty), false, false)?);
                     }
                 }
                 if c.data().status.get().is_some_and(|s| s.has(sf::SUSPEND)) {
@@ -1447,7 +1456,6 @@ impl Emitter<'_> {
             });
         if c.kind() == CallableKind::Property {
             let ty = crate::body::implicit::return_type(self.phase, c);
-            self.validate_unmangled_type(ty)?;
             let name = c.name().as_str();
             let sig = data.signature.get().ok_or("property signature missing")?;
             let jvm_field = status.has(sf::CONST)
@@ -1565,6 +1573,12 @@ impl Emitter<'_> {
                 },
                 _ => None,
             };
+            // The underlying property of a value class always keeps its field.
+            let value_underlying = source_property.is_some_and(|p| p.from_parameter.is_some())
+                && data
+                    .dispatch_class
+                    .and_then(|id| self.phase.r.class_like(self.session, id))
+                    .is_some_and(|c| c.data().status.get().is_some_and(|s| s.has(sf::VALUE_CLASS)));
             let has_field = !interface
                 && sig.receiver.is_none()
                 && match data.origin {
@@ -1578,7 +1592,7 @@ impl Emitter<'_> {
                     _ => false,
                 };
             if (has_field || jvm_field) && delegate_type.is_none() {
-                let desc = descriptor(ty, false, false)?;
+                let desc = descriptor(self.jvm_top(ty), false, false)?;
                 let flags = if jvm_field || status.has(sf::LATEINIT) {
                     visibility(status.visibility)
                 } else {
@@ -1598,13 +1612,14 @@ impl Emitter<'_> {
                     .map(|c| constant(c))
                     .transpose()?;
                 if !status.has(sf::LATEINIT) {
-                    nullable_annotation(&mut field.annotations, ty);
+                    self.nullable_annotation(&mut field.annotations, ty);
                 }
                 annotation_support::merge(&mut field.annotations, self.annotations(&property_annotations.field)?);
                 // Header mode drops private properties' fields, except constructor properties
                 // and consts.
                 if !matches!(status.visibility, Visibility::Private | Visibility::PrivateToThis)
                     || status.has(sf::CONST)
+                    || value_underlying
                 {
                     w.fields.push(field);
                     ps.field = Some(p::JvmFieldSignature::default());
@@ -1642,10 +1657,18 @@ impl Emitter<'_> {
                             format!("get{capital}")
                         }
                     });
+                let renamed = |a: Option<CallableSymbol>| {
+                    a.and_then(|s| s.data().annotations.get()).and_then(|x| annotation_string(x, "kotlin/jvm/JvmName")).is_some()
+                };
+                let member_return = data.dispatch_class.map(|_| ty);
+                let getter = match self.mangling_suffix(&sig.receiver.into_iter().collect::<Vec<_>>(), false, member_return) {
+                    Some(suffix) if !renamed(accessors.getter) => format!("{getter}-{suffix}"),
+                    _ => getter,
+                };
                 let getter = self.mangle_internal(getter, c, accessors.getter);
                 let prefix = sig
                     .receiver
-                    .map(|r| descriptor(r, false, false))
+                    .map(|r| descriptor(self.jvm_top(r), false, false))
                     .transpose()?
                     .unwrap_or_default();
                 let mut flags = visibility(status.visibility)
@@ -1673,10 +1696,10 @@ impl Emitter<'_> {
                 let for_annotation = |s: String| {
                     if annotation_class { s.replace("Lkotlin/reflect/KClass", "Ljava/lang/Class") } else { s }
                 };
-                let desc = for_annotation(format!("({prefix}){}", descriptor(ty, false, false)?));
+                let desc = for_annotation(format!("({prefix}){}", descriptor(self.jvm_top(ty), false, false)?));
                 let mut gm = MethodWriter::new(&getter, &desc, flags);
                 if !annotation_class {
-                    nullable_annotation(&mut gm.annotations, ty);
+                    self.nullable_annotation(&mut gm.annotations, ty);
                 }
                 annotation_support::merge(&mut gm.annotations, self.annotations(&property_annotations.getter)?);
                 if self.generic(ty) || sig.receiver.is_some_and(|r| self.generic(r)) {
@@ -1692,7 +1715,7 @@ impl Emitter<'_> {
                 }
                 if let Some(receiver) = sig.receiver {
                     let mut anns = Annotations::default();
-                    nullable_annotation(&mut anns, receiver);
+                    self.nullable_annotation(&mut anns, receiver);
                     annotation_support::merge(&mut anns, self.annotations(&property_annotations.receiver)?);
                     gm.parameter_annotations.push(anns.visible);
                     gm.invisible_parameter_annotations.push(anns.invisible);
@@ -1707,18 +1730,22 @@ impl Emitter<'_> {
                         .unwrap_or_else(|| {
                             format!("set{}", if is_boolean { &name[2..] } else { &capital })
                         });
+                    let setter = match self.mangling_suffix(&sig.receiver.into_iter().chain([ty]).collect::<Vec<_>>(), false, None) {
+                        Some(suffix) if !renamed(accessors.setter) => format!("{setter}-{suffix}"),
+                        _ => setter,
+                    };
                     let setter = self.mangle_internal(setter, c, accessors.setter);
-                    let desc = format!("({prefix}{})V", descriptor(ty, false, false)?);
+                    let desc = format!("({prefix}{})V", descriptor(self.jvm_top(ty), false, false)?);
                     let mut sm = MethodWriter::new(&setter, &desc, setter_flags);
                     annotation_support::merge(&mut sm.annotations, self.annotations(&property_annotations.setter)?);
                     if let Some(receiver) = sig.receiver {
                         let mut anns = self.annotations(&property_annotations.receiver)?;
-                        nullable_annotation(&mut anns, receiver);
+                        self.nullable_annotation(&mut anns, receiver);
                         sm.parameter_annotations.push(anns.visible);
                         sm.invisible_parameter_annotations.push(anns.invisible);
                     }
                     let mut anns = self.annotations(&property_annotations.setter_parameter)?;
-                    nullable_annotation(&mut anns, ty);
+                    self.nullable_annotation(&mut anns, ty);
                     sm.parameter_annotations.push(anns.visible);
                     sm.invisible_parameter_annotations.push(anns.invisible);
                     if self.generic(ty) || sig.receiver.is_some_and(|r| self.generic(r)) {
@@ -1754,7 +1781,7 @@ impl Emitter<'_> {
                     &desc,
                     a::PRIVATE | a::FINAL | if static_ || in_object { a::STATIC } else { 0 },
                 );
-                nullable_annotation(&mut field.annotations, delegate);
+                self.nullable_annotation(&mut field.annotations, delegate);
                 w.fields.push(field);
                 ps.field = Some(p::JvmFieldSignature {
                     name: Some(meta.string(&field_name)),
@@ -1762,8 +1789,8 @@ impl Emitter<'_> {
                 });
             }
             // requiresPropertySignature: the field descriptor unless the class id rebuilds it.
-            if let Some(field) = &mut ps.field {
-                let desc = descriptor(ty, false, false)?;
+            if let Some(field) = ps.field.as_mut().filter(|_| delegate_type.is_none()) {
+                let desc = descriptor(self.jvm_top(ty), false, false)?;
                 let default = match ty.kind() {
                     TypeKind::Class { class, .. } => Some(crate::library::jvm_names::map_class(&class.as_string())),
                     _ => None,
@@ -1780,7 +1807,7 @@ impl Emitter<'_> {
                 let desc = format!(
                     "({})V",
                     sig.receiver
-                        .map(|r| descriptor(r, false, false))
+                        .map(|r| descriptor(self.jvm_top(r), false, false))
                         .transpose()?
                         .unwrap_or_default()
                 );
@@ -1792,7 +1819,7 @@ impl Emitter<'_> {
                 ps.synthetic_method = Some(meta.method_sig(&name, &desc));
             }
             // Header mode records no JVM members for private properties.
-            if matches!(status.visibility, Visibility::Private | Visibility::PrivateToThis) && !status.has(sf::CONST) {
+            if matches!(status.visibility, Visibility::Private | Visibility::PrivateToThis) && !status.has(sf::CONST) && !value_underlying {
                 ps = p::JvmPropertySignature::default();
             }
             // Const/@JvmField properties of interface companions live on the interface.
@@ -2718,6 +2745,11 @@ fn annotation_string(as_: &[ktrs_sema::symbols::AnnotationValue], name: &str) ->
             ConstValue::String(s) => Some(s.to_string()),
             _ => None,
         })
+}
+/// An inline class type as a plain non-generic reference of the same nullability, for its
+/// nullability annotation.
+fn inline_class_reference(t: TypeId) -> TypeId {
+    TypeId::class(ClassId::from_string("kotlin/Any"), ktrs_sema::types::Args::new(), t.lower_bound_if_flexible().is_marked_nullable())
 }
 fn nullable_annotation(as_: &mut Annotations<'static>, t: TypeId) {
     if matches!(t.kind(),TypeKind::TypeParameter{param,nullable:false} if param.bounds().iter().any(|b|b.is_marked_nullable()))

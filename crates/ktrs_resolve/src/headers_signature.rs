@@ -69,6 +69,8 @@ impl Emitter<'_> {
 
     fn signature(&self, t: TypeId, mode: Mode, boxed: bool) -> Result<String, String> {
         let t = super::expand_aliases(self.phase.r, self.session, t);
+        // Declarations see inline classes unboxed; type arguments keep the boxed class.
+        let t = if boxed { t } else { self.jvm_top(t) };
         let t = super::suspend_function_as_plain(t).unwrap_or(t);
         match t.kind() {
             TypeKind::TypeParameter { param, .. } => Ok(format!("T{};", param.name().as_str())),

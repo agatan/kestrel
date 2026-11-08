@@ -860,6 +860,12 @@ impl MetadataWriter {
         self.string_table.record.push(record);
         index
     }
+    /// The text interned at `index` (a string, or a class id for class names).
+    pub fn strings_entry(&self, index: i32) -> String {
+        match &self.entries[index as usize] {
+            Entry::String(s) | Entry::Class(s) => s.clone(),
+        }
+    }
     pub(crate) fn reintern(&self, index: i32, into: &mut MetadataWriter) -> i32 {
         match &self.entries[index as usize] {
             Entry::String(s) => into.string(s.as_str()),
