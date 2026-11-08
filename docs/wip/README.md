@@ -31,3 +31,16 @@ Finding (later): at session creation the base storage has the delegate's type va
 not-fixed variables: the delegate call (`lazy { }`) is already completed before the session
 exists, so `getValue`'s receiver constraint mentions a fixed variable. Check what completes the
 delegate in `ResolutionMode::Delegate` (lambda analysis / `analyze_remaining_lambda_arguments`).
+
+Progress (later the same day): fixed in the patch: the unsuccessful `provideDelegate` (an
+`ErrorFunction` candidate counted as successful) no longer replaces the session's system; the
+remaining-lambda analysis skips `provideDelegate` calls (it analyzed the delegate's lambdas);
+an explicit variable type is the getter's return type before its body is resolved. Local
+`val x: T by inject()` and `by lazy { }` now infer (test in the patch). On the real project the
+session alone leaves the output identical; with CANNOT_INFER reporting 213 false errors remain,
+all member/top-level delegated properties (`private val x: T by inject()` in classes), which
+still complete the delegate on their own: their getter bodies are separate published arenas, so
+the session needs the getter resolved without publishing (`with_private_body`) and the writes
+applied before publication. Open regressions of the patch: body_smoke `delegated_properties`
+(`val w by P("s")` with a member `provideDelegate`: UNRESOLVED_REFERENCE P/length) and body
+conformance precision 58.8% -> 57.8%.

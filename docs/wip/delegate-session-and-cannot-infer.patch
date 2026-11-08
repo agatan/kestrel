@@ -12,7 +12,7 @@ index f20fea2..6ae6ce7 100644
              CompletionWrite::Call(c) => self.apply_call_write(c),
              CompletionWrite::Lambda(l) => {
 diff --git i/crates/ktrs_resolve/src/body/declarations.rs w/crates/ktrs_resolve/src/body/declarations.rs
-index 4d6e5c3..7c0b7ea 100644
+index 4d6e5c3..ec2bc3f 100644
 --- i/crates/ktrs_resolve/src/body/declarations.rs
 +++ w/crates/ktrs_resolve/src/body/declarations.rs
 @@ -912,7 +912,7 @@ impl BodyResolver {
@@ -51,7 +51,7 @@ index 4d6e5c3..7c0b7ea 100644
      }
  
      /// `transformBackingField` with an explicit initializer (`field = ...`).
-@@ -1011,6 +1016,100 @@ impl BodyResolver {
+@@ -1011,6 +1016,104 @@ impl BodyResolver {
      }
  
      /// `transformLocalVariable`.
@@ -96,6 +96,10 @@ index 4d6e5c3..7c0b7ea 100644
 +        self.with_dfa(|dfa, h| dfa.exit_delegate_expression(h, dr));
 +        if let DeclKind::Property(pd) = &mut self.arena.decls[d.idx()].kind {
 +            pd.delegate = Some(Code { root, ..delegate });
++        }
++        // With an explicit type the getter returns it: its `getValue` call is resolved against it.
++        if let (Some(t), Some(gs)) = (declared, getter.and_then(|g| self.accessor_symbol(DeclRef::Local(g)))) {
++            let _ = gs.data().return_type.set(t);
 +        }
 +        // Without an explicit type, `setValue` does not take part in the inference.
 +        let deferred = std::mem::replace(&mut self.defer_getter_return_type, true);
@@ -152,7 +156,7 @@ index 4d6e5c3..7c0b7ea 100644
      fn transform_local_variable(&mut self, r: DeclRef) {
          let DeclRef::Local(d) = r else { unreachable!() };
          let DeclKind::Property(p) = self.arena.decls[d.idx()].kind.clone() else { unreachable!() };
-@@ -1027,24 +1126,7 @@ impl BodyResolver {
+@@ -1027,24 +1130,7 @@ impl BodyResolver {
              // `transformPropertyAccessorsWithDelegate`: the type of an implicitly typed delegated
              // variable is the type of its getter (`getValue`).
              self.create_local_variable_accessor_symbols(d, sym);
@@ -255,6 +259,21 @@ index e032ec4..6f0ccb9 100644
 +        _ => 0,
 +    }
 +}
+diff --git i/crates/ktrs_resolve/src/body/expressions.rs w/crates/ktrs_resolve/src/body/expressions.rs
+index da7b29e..c753263 100644
+--- i/crates/ktrs_resolve/src/body/expressions.rs
++++ w/crates/ktrs_resolve/src/body/expressions.rs
+@@ -577,7 +577,9 @@ impl BodyResolver {
+         if !choosing_option {
+             let fr = self.xref(final_expr);
+             let full = mode.force_full_completion();
+-            if full {
++            // A `provideDelegate` candidate is dropped when unsuccessful: its receiver is the
++            // delegate expression, whose lambdas belong to the delegate inference session.
++            if full && call_mode != CallResolutionMode::ProvideDelegate {
+                 self.analyze_remaining_lambda_arguments(id);
+             }
+             self.with_dfa(|d, h| d.exit_function_call(h, fr, true, full));
 diff --git i/crates/ktrs_resolve/src/body/transformer.rs w/crates/ktrs_resolve/src/body/transformer.rs
 index 290c96f..e78e45a 100644
 --- i/crates/ktrs_resolve/src/body/transformer.rs
@@ -277,12 +296,40 @@ index 290c96f..e78e45a 100644
              dfa: Default::default(),
              context: BodyResolveContext::new(),
              implicit_type_only,
+diff --git i/crates/ktrs_resolve/src/calls/completion/delegate.rs w/crates/ktrs_resolve/src/calls/completion/delegate.rs
+index 1fd3bec..f2da1ce 100644
+--- i/crates/ktrs_resolve/src/calls/completion/delegate.rs
++++ w/crates/ktrs_resolve/src/calls/completion/delegate.rs
+@@ -121,7 +121,10 @@ impl DelegateSession {
+         if self.was_completion_run.get() || !Self::is_delegate_operator(candidate) {
+             return;
+         }
+-        if candidate.call_info.name.as_str() == "provideDelegate" && !candidate.is_successful() {
++        // An error candidate (no `provideDelegate` found) is unsuccessful (upstream it carries
++        // its unresolved-reference diagnostic).
++        let is_error = matches!(candidate.symbol(), super::super::candidate::CandidateSymbol::ErrorFunction | super::super::candidate::CandidateSymbol::ErrorProperty);
++        if candidate.call_info.name.as_str() == "provideDelegate" && (is_error || !candidate.is_successful()) {
+             return;
+         }
+         self.partially_resolved_calls.borrow_mut().push((call, candidate.clone()));
 diff --git i/crates/ktrs_resolve/tests/anonymous_function_arguments.rs w/crates/ktrs_resolve/tests/anonymous_function_arguments.rs
-index 1553f50..56b00ff 100644
+index 1553f50..e43287d 100644
 --- i/crates/ktrs_resolve/tests/anonymous_function_arguments.rs
 +++ w/crates/ktrs_resolve/tests/anonymous_function_arguments.rs
-@@ -154,3 +154,4 @@ class CodeFinder(repository: Repo) : Finder<Code, String>(
+@@ -154,3 +154,16 @@ class CodeFinder(repository: Repo) : Finder<Code, String>(
  )
  "#);
  }
 +
++
++#[test]
++fn local_delegated_variables_infer_through_the_delegate_session() {
++    // `getValue` and the variable type take part in the inference of the delegate expression.
++    assert_no_diagnostics(r#"
++class Box<T>(val v: T) { operator fun getValue(r: Any?, p: kotlin.reflect.KProperty<*>): T = v }
++fun <T> box(): Box<T> = TODO()
++fun explicit(): Int { val x: String by box(); return x.length }
++fun lazyInt(): Int { val y by lazy { 1 }; return y.inc() }
++fun lazyString(): Int { val z by lazy { "a" }; return z.length }
++"#);
++}
