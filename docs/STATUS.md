@@ -1,8 +1,14 @@
 # ktrs status (handoff document)
 
 Last updated: 2026-11-08 (keep this file current at every milestone; it is the entry point for
-anyone taking over). The full real-project model is now exported and every session is analyzed;
-the remaining work is the list of false positives under item 0. Unfinished work: `docs/wip/`.
+anyone taking over). Unfinished work: `docs/wip/`.
+
+**Real-project goal: met.** On the private reference project, `ktrs check` gives kotlinc's
+result (0 errors, every warning at the same position) in ~8 s, and `ktrs lint` gives Gradle
+detekt's result in 0.7 s (plain) / ~6 s (`detektMain`, 3067/3069 findings) against 244-378 s for
+Gradle. The only known real-project difference is UNREACHABLE_CODE (item 3, 2 findings).
+Items 1-6 below are general compatibility work measured on the Kotlin compiler's test data;
+they do not change results on the reference project.
 
 ## Goal
 
@@ -61,7 +67,7 @@ depends on. Model export only needs Gradle configuration.
 - `ktrs_project`: Gradle model (`gradle/ktrs-model.init.gradle`) → sessions.
 - `ktrs`: CLI (`parse`, `lint`, `lint --model [--task detektMain]`, `check --model`).
 
-## In progress / next (priority order)
+## In progress / next (priority order; item 0 is the real project, items 1-6 general compatibility)
 
 0. Real project: `ktrs check` reports 0 errors like kotlinc (generated sources must exist: run the
    project's KSP/generator tasks once, then export the model). Warnings match kotlinc
@@ -95,7 +101,8 @@ depends on. Model export only needs Gradle configuration.
    `var x: String by Delegates.notNull()` would get a false CANNOT_INFER), inference/pcla and
    capturedTypes FPs (`docs/wip/captured-receiver-scopes.patch`), root-package quirk (KT-72170),
    inner classes of anonymous objects as supertypes.
-3. Checkers: CFA checkers (need CFG kept with resolved bodies), const evaluation coverage,
+3. Checkers: CFA checkers (need CFG kept with resolved bodies; first UNREACHABLE_CODE,
+   `extra/UnreachableCodeChecker`, the last real-project lint difference), const evaluation coverage,
    JVM checkers, inline/suspend, use-site annotation targets, REDUNDANT_MODALITY_MODIFIER.
 4. Resolver facts needed by lint rules: UNREACHABLE_CODE, extension `invoke`, `"".isEmpty()`
    resolving to kotlin.text, `this.x =` in object literals, delegated local types, sources
