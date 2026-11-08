@@ -141,7 +141,12 @@ depends on. Model export only needs Gradle configuration.
    (slower: some scopes build their name sets on demand). Tower statistics of a cold run: 2.36M
    resolver runs, 24M levels, 87% of them empty (member levels 93%, importing levels 88%),
    3.4M candidates; level processing is ~15-20% of body time, so pruning empty levels is worth
-   at most ~10%. Not done: PGO (needs a public training project whose
+   at most ~10%. Exclusive-time breakdown of a single-threaded cold run (44 s, body 27 s;
+   timers add overhead): tower task loop overhead 3.7 s (24M steps of a 160-byte `Step` moved
+   through a `VecDeque`, priority queue, guard scans), step building 1.8 s, level processing
+   ~8 s (empty member levels 1.6 s, empty importing levels 1.6 s), resolution stages 7.2 s
+   (CheckArguments 2.6 s, CheckExtensionReceiver 1.4 s, fresh type variable substitutor 1.0 s),
+   completion of calls with type variables 6.4 s (simple calls 0.9 s), variable accesses 1.4 s. Not done: PGO (needs a public training project whose
    model can be exported), `Reference`/`Decl`/`TypeRef` size, lint per-file semantic maps,
    class header edits in a widely used module still re-analyze every dependent compilation.
 
