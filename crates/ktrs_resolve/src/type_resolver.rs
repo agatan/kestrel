@@ -878,8 +878,8 @@ fn filter_out_ambiguous_typealiases(candidates: &mut Vec<TypeCandidate>) {
         CandidateSymbol::Classifier(ScopeClassifier::Class(k)) => Some(k.class_id()),
         _ => None,
     };
-    let throws = ClassId::from_string("kotlin/jvm/Throws");
-    let throws_alias = ClassId::from_string("kotlin/Throws");
+    let throws = ktrs_sema::class_id!("kotlin/jvm/Throws");
+    let throws_alias = ktrs_sema::class_id!("kotlin/Throws");
     if candidates.iter().any(|c| class_id(c) == Some(throws)) {
         candidates.retain(|c| class_id(c) != Some(throws_alias));
     }

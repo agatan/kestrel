@@ -256,12 +256,12 @@ fn represents_main_function_allowing_conflicting_overloads(ctx: &CheckerContext<
         [p] => {
             // Only `Array<String>` and `Array<out String>`.
             let t = crate::checkers::helpers::fully_expanded(ctx, p.ty);
-            if t.class_id() != Some(ClassId::from_string("kotlin/Array")) {
+            if t.class_id() != Some(ktrs_sema::class_id!("kotlin/Array")) {
                 return false;
             }
             match t.type_arguments() {
                 [ktrs_sema::types::Projection::Invariant(e) | ktrs_sema::types::Projection::Out(e)] => {
-                    crate::checkers::helpers::fully_expanded(ctx, *e).class_id() == Some(ClassId::from_string("kotlin/String")) && !e.is_marked_nullable()
+                    crate::checkers::helpers::fully_expanded(ctx, *e).class_id() == Some(ktrs_sema::class_id!("kotlin/String")) && !e.is_marked_nullable()
                 }
                 _ => false,
             }

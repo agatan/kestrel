@@ -209,7 +209,7 @@ impl<'e> TestHost<'e> {
             E::Null => self.alloc(ExprKind::Literal { rendered_value: "null".into(), is_null: true }, Some(s.ctx.nullable_nothing_type())),
             E::Name(n) => self.resolve_access(None, n, mode),
             E::KPropertyStub => {
-                let t = TypeId::class(ktrs_sema::name::ClassId::from_string("kotlin/reflect/KProperty"), smallvec::smallvec![ktrs_sema::types::Projection::Star], false);
+                let t = TypeId::class(ktrs_sema::class_id!("kotlin/reflect/KProperty"), smallvec::smallvec![ktrs_sema::types::Projection::Star], false);
                 self.alloc(ExprKind::Other { candidate: None }, Some(t))
             }
             E::Prop(r, n) => {

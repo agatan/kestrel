@@ -23,11 +23,11 @@ struct Experimentality {
 }
 
 fn requires_opt_in() -> ClassId {
-    ClassId::from_string("kotlin/RequiresOptIn")
+    ktrs_sema::class_id!("kotlin/RequiresOptIn")
 }
 
 fn opt_in() -> ClassId {
-    ClassId::from_string("kotlin/OptIn")
+    ktrs_sema::class_id!("kotlin/OptIn")
 }
 
 fn annotations_of_class(c: ClassSymbol) -> &'static [AnnotationValue] {

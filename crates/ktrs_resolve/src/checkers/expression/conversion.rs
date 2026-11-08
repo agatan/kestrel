@@ -53,7 +53,7 @@ pub fn redundant_call_of_conversion_method_checker(ctx: &CheckerContext<'_>, e: 
     } else if matches!(t.kind(), TypeKind::Flexible { .. }) || t.is_marked_nullable() {
         None
     } else {
-        let unsafe_number = ClassId::from_string("kotlinx/cinterop/UnsafeNumber");
+        let unsafe_number = ktrs_sema::class_id!("kotlinx/cinterop/UnsafeNumber");
         let abbreviated = t.attrs().abbreviation.unwrap_or(t);
         let annotated = abbreviated.class_id().and_then(|id| ctx.r.class_like(ctx.session, id)).and_then(|s| s.data().annotations.get()).is_some_and(|a| a.iter().any(|x| x.class_id == unsafe_number));
         if annotated {

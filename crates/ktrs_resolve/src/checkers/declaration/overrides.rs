@@ -261,7 +261,7 @@ fn can_be_implicitly_overridden(ctx: &CheckerContext<'_>, symbol: CallableSymbol
     }
     visited.push(symbol);
     let original = member_scopes::original_or_self(symbol);
-    let platform_dependent = ktrs_sema::name::ClassId::from_string("kotlin/internal/PlatformDependent");
+    let platform_dependent = ktrs_sema::class_id!("kotlin/internal/PlatformDependent");
     if original.data().annotations.get().is_some_and(|a| a.iter().any(|x| x.class_id == platform_dependent)) {
         return true;
     }

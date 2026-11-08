@@ -330,17 +330,17 @@ mod tests {
 
     #[test]
     fn renders_classes_and_ambiguity() {
-        let string = ClassId::from_string("kotlin/String");
-        let list = ClassId::from_string("kotlin/collections/List");
+        let string = ktrs_sema::class_id!("kotlin/String");
+        let list = ktrs_sema::class_id!("kotlin/collections/List");
         let s = TypeId::class(string, Args::new(), false);
         let l = TypeId::class(list, smallvec::smallvec![Projection::Out(s)], true);
         let r = TypeRenderer::new(&[l]);
         assert_eq!(r.render(l), "List<out String>?");
-        let other_string = TypeId::class(ClassId::from_string("foo/String"), Args::new(), false);
+        let other_string = TypeId::class(ktrs_sema::class_id!("foo/String"), Args::new(), false);
         let r = TypeRenderer::new(&[s, other_string]);
         assert_eq!(r.render(s), "kotlin.String");
         assert_eq!(r.render(other_string), "foo.String");
-        let int = TypeId::class(ClassId::from_string("kotlin/Int"), Args::new(), false);
+        let int = TypeId::class(ktrs_sema::class_id!("kotlin/Int"), Args::new(), false);
         let f = TypeId::class(standard_class_ids().function_n(1), smallvec::smallvec![Projection::Invariant(s), Projection::Invariant(int)], false);
         assert_eq!(TypeRenderer::new(&[f]).render(f), "(String) -> Int");
         let flex = TypeId::flexible(s, s.with_marked_nullable(true));

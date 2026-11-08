@@ -269,7 +269,7 @@ pub(crate) fn deserialize_class(
     // `FirJvmDeserializationExtension.configureDeserializedClass` -> `addSerializableIfNeeded`.
     if !is_expect && is_serializable_in_java(class_id) {
         supertypes.push(TypeId::class(
-            ClassId::from_string("java/io/Serializable"),
+            ktrs_sema::class_id!("java/io/Serializable"),
             Args::new(),
             false,
         ));

@@ -49,7 +49,7 @@ fn parse_version(s: &str) -> Option<LanguageVersion> {
 /// The deprecation declared by a symbol's annotations.
 pub fn deprecation_of_annotations(annotations: &[AnnotationValue], api: LanguageVersion) -> Option<Deprecation> {
     let ids = standard_class_ids();
-    let java_deprecated = ClassId::from_string("java/lang/Deprecated");
+    let java_deprecated = ktrs_sema::class_id!("java/lang/Deprecated");
     let kotlin = annotations.iter().find(|a| a.class_id == ids.annotations.deprecated);
     if let Some(a) = kotlin {
         let mut level = match a.arguments.iter().find(|(n, _)| n.as_str() == "level").map(|(_, v)| v) {

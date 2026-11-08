@@ -186,7 +186,7 @@ impl JvmMappedScope {
 
     /// `FirJvmPlatformDeclarationFilter.isFunctionAvailable`.
     fn is_function_available(&self, f: CallableSymbol) -> bool {
-        let platform_dependent = ClassId::from_string("kotlin/internal/PlatformDependent");
+        let platform_dependent = ktrs_sema::class_id!("kotlin/internal/PlatformDependent");
         let is_platform_dependent = f
             .data()
             .annotations

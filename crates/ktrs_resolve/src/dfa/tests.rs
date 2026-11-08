@@ -57,7 +57,7 @@ impl TypeEnv for Env {
 fn env() -> Env {
     let st = standard_types();
     let any: &'static [TypeId] = Box::leak(Box::new([st.any]));
-    let cs = ClassId::from_string("kotlin/CharSequence");
+    let cs = ktrs_sema::class_id!("kotlin/CharSequence");
     let cs_t = TypeId::class(cs, smallvec::SmallVec::new(), false);
     let string_supers: &'static [TypeId] = Box::leak(Box::new([st.any, cs_t]));
     let info = |kind: ClassKind, modality: Modality| ClassInfo {
@@ -65,11 +65,11 @@ fn env() -> Env {
         status: Status { visibility: Visibility::Public, modality, flags: 0 },
     };
     let mut classes = FxHashMap::default();
-    classes.insert(ClassId::from_string("kotlin/Any"), (info(ClassKind::Class, Modality::Open), &[][..]));
+    classes.insert(ktrs_sema::class_id!("kotlin/Any"), (info(ClassKind::Class, Modality::Open), &[][..]));
     for c in ["kotlin/Int", "kotlin/Boolean", "kotlin/Unit", "kotlin/Nothing"] {
         classes.insert(ClassId::from_string(c), (info(ClassKind::Class, Modality::Final), any));
     }
-    classes.insert(ClassId::from_string("kotlin/String"), (info(ClassKind::Class, Modality::Final), string_supers));
+    classes.insert(ktrs_sema::class_id!("kotlin/String"), (info(ClassKind::Class, Modality::Final), string_supers));
     classes.insert(cs, (info(ClassKind::Interface, Modality::Abstract), any));
     Env { classes, cache: CorrespondingSupertypesCache::default() }
 }

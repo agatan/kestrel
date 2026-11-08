@@ -3,7 +3,7 @@
 //! All are interned `u32` handles: comparisons and hashing are integer operations.
 
 use std::fmt;
-use std::sync::LazyLock;
+use std::sync::{LazyLock, OnceLock};
 
 use crate::intern::Interner;
 
@@ -61,6 +61,15 @@ impl fmt::Display for Name {
 }
 
 /// Well-known names with compile-time ids.
+/// `ClassId::from_string(literal)`, parsed and interned once per call site.
+#[macro_export]
+macro_rules! class_id {
+    ($s:literal) => {{
+        static ID: ::std::sync::OnceLock<$crate::name::ClassId> = ::std::sync::OnceLock::new();
+        *ID.get_or_init(|| $crate::name::ClassId::from_string($s))
+    }};
+}
+
 pub mod known {
     use super::Name;
 
@@ -157,15 +166,36 @@ pub mod known {
 
 // ------------------------------------------------------------------------------------ FqName
 
-#[derive(PartialEq, Eq, Hash)]
 struct FqNameData {
     parent: u32,
     last: Name,
+    /// The dotted text, rendered on first use (not part of the identity).
+    text: OnceLock<Box<str>>,
+}
+
+impl FqNameData {
+    fn new(parent: u32, last: Name) -> FqNameData {
+        FqNameData { parent, last, text: OnceLock::new() }
+    }
+}
+
+impl PartialEq for FqNameData {
+    fn eq(&self, other: &Self) -> bool {
+        (self.parent, self.last) == (other.parent, other.last)
+    }
+}
+
+impl Eq for FqNameData {}
+
+impl std::hash::Hash for FqNameData {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        (self.parent, self.last).hash(state)
+    }
 }
 
 static FQ_NAMES: LazyLock<Interner<FqNameData>> = LazyLock::new(|| {
     let i = Interner::new();
-    let root = i.intern(FqNameData { parent: u32::MAX, last: known::EMPTY });
+    let root = i.intern(FqNameData::new(u32::MAX, known::EMPTY));
     assert_eq!(root, 0);
     i
 });
@@ -179,7 +209,7 @@ impl FqName {
 
     #[inline]
     pub fn child(self, name: Name) -> FqName {
-        FqName(FQ_NAMES.intern(FqNameData { parent: self.0, last: name }))
+        FqName(FQ_NAMES.intern(FqNameData::new(self.0, name)))
     }
     pub fn from_segments<I: IntoIterator<Item = Name>>(segments: I) -> FqName {
         segments.into_iter().fold(FqName::ROOT, |acc, n| acc.child(n))
@@ -246,15 +276,16 @@ impl FqName {
         rel.segments().into_iter().fold(self, |acc, n| acc.child(n))
     }
     pub fn as_string(self) -> String {
-        let segs = self.segments();
-        let mut s = String::new();
-        for (i, n) in segs.iter().enumerate() {
-            if i > 0 {
-                s.push('.');
-            }
-            s.push_str(n.as_str());
-        }
-        s
+        self.as_str().to_owned()
+    }
+    /// The dotted text (`a.b.C`; empty for the root), rendered once per name.
+    pub fn as_str(self) -> &'static str {
+        let d = FQ_NAMES.get(self.0);
+        d.text.get_or_init(|| match self.parent() {
+            None => Box::from(""),
+            Some(p) if p.is_root() => Box::from(d.last.as_str()),
+            Some(p) => format!("{}.{}", p.as_str(), d.last.as_str()).into_boxed_str(),
+        })
     }
     #[inline]
     pub const fn raw(self) -> u32 {
@@ -264,12 +295,12 @@ impl FqName {
 
 impl fmt::Debug for FqName {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.as_string())
+        f.write_str(self.as_str())
     }
 }
 impl fmt::Display for FqName {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.as_string())
+        f.write_str(self.as_str())
     }
 }
 
@@ -306,7 +337,8 @@ impl ClassId {
     pub fn top_level(package: FqName, name: Name) -> ClassId {
         ClassId::new(package, FqName::ROOT.child(name), false)
     }
-    /// Parses the compiler's string form `a/b/C.D` (package separated by `/`).
+    /// Parses the compiler's string form `a/b/C.D` (package separated by `/`). For literals in
+    /// code that runs per call or per declaration, use [`class_id!`](crate::class_id) instead.
     pub fn from_string(s: &str) -> ClassId {
         Self::from_string_with_local(s, false)
     }

@@ -495,7 +495,7 @@ mod tests {
     #[test]
     fn function_class_arity() {
         assert_eq!(
-            function_class_type_parameter_count(ClassId::from_string("kotlin/Function2")),
+            function_class_type_parameter_count(ktrs_sema::class_id!("kotlin/Function2")),
             Some(3)
         );
         assert_eq!(
@@ -511,11 +511,11 @@ mod tests {
             Some(2)
         );
         assert_eq!(
-            function_class_type_parameter_count(ClassId::from_string("kotlin/Function")),
+            function_class_type_parameter_count(ktrs_sema::class_id!("kotlin/Function")),
             None
         );
         assert_eq!(
-            function_class_type_parameter_count(ClassId::from_string("kotlin/Function01")),
+            function_class_type_parameter_count(ktrs_sema::class_id!("kotlin/Function01")),
             None
         );
     }

@@ -224,7 +224,7 @@ impl Resolve<'_> {
                 let DeclKind::ValueParameter(v) = &d.kind else { panic!("value parameter") };
                 let t = self.resolve(v.type_ref, tps, ctx).expect("parameter type");
                 let (ty, vararg_element) = if v.is_vararg {
-                    (TypeId::class(ClassId::from_string("kotlin/Array"), smallvec::smallvec![Projection::Out(t)], false), Some(t))
+                    (TypeId::class(ktrs_sema::class_id!("kotlin/Array"), smallvec::smallvec![Projection::Out(t)], false), Some(t))
                 } else {
                     (t, None)
                 };

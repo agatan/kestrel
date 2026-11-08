@@ -247,7 +247,7 @@ impl Loader<'_> {
         class_id: ClassId,
         arguments: &[(Name, ConstValue)],
     ) -> DResult<bool> {
-        if class_id != ClassId::from_string("java/lang/annotation/Repeatable") {
+        if class_id != ktrs_sema::class_id!("java/lang/annotation/Repeatable") {
             return Ok(false);
         }
         let Some((_, ConstValue::Class(t))) = arguments.iter().find(|(n, _)| n.as_str() == "value")

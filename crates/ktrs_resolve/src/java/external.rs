@@ -96,7 +96,7 @@ fn constant(v: &ConstValue) -> Option<JavaConstant> {
 }
 
 fn has_type_target(annotations: &[AnnotationValue]) -> bool {
-    let target = ClassId::from_string("kotlin/annotation/Target");
+    let target = ktrs_sema::class_id!("kotlin/annotation/Target");
     fn is_type(v: &ConstValue) -> bool {
         match v {
             ConstValue::Enum(_, n) => n.as_str() == "TYPE",

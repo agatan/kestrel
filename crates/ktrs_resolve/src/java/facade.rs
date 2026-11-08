@@ -1147,7 +1147,7 @@ mod annotation_lookup_tests {
         )));
         session.bind(vec![provider.clone()]);
         provider.facade.bind(session);
-        let id = ClassId::from_string("raw/Self");
+        let id = ktrs_sema::class_id!("raw/Self");
         let annotations = session.class_annotations(id).unwrap();
         assert_eq!(annotations.len(), 2);
         let sym = provider.facade.get_or_build(id).unwrap();

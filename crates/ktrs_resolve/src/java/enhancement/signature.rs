@@ -233,7 +233,7 @@ fn fake_pure_implementation(class: ClassId) -> Option<ClassId> {
 fn pure_implementation_with_updates(class: ClassId) -> Option<ClassId> {
     match class.as_fq_name().as_string().as_str() {
         "java.util.concurrent.ConcurrentHashMap" | "java.util.concurrent.ConcurrentSkipListMap" => {
-            Some(ClassId::from_string("java/util/concurrent/ConcurrentMap"))
+            Some(ktrs_sema::class_id!("java/util/concurrent/ConcurrentMap"))
         }
         _ => None,
     }

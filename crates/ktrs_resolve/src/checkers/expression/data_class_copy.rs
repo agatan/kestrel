@@ -8,7 +8,6 @@
 use ktrs_sema::hir::{DeclKind, ExprKind, Reference, ResolvedSymbol};
 use ktrs_sema::symbols::{status_flags, CallableKind, CallableSymbol, ClassSymbol, Origin, SyntheticKind};
 
-use ktrs_sema::name::ClassId;
 use ktrs_sema::hir::{ClassKind, Visibility};
 
 use crate::checkers::context::{CheckerContext, DeclNode, ExprNode, Reporter, Sym};
@@ -53,7 +52,7 @@ pub fn data_class_non_public_constructor_checker(ctx: &CheckerContext<'_>, d: &D
         return;
     }
     let annotated = class.data().annotations.get().is_some_and(|a| {
-        a.iter().any(|x| x.class_id == ClassId::from_string("kotlin/ConsistentCopyVisibility") || x.class_id == ClassId::from_string("kotlin/ExposedCopyVisibility"))
+        a.iter().any(|x| x.class_id == ktrs_sema::class_id!("kotlin/ConsistentCopyVisibility") || x.class_id == ktrs_sema::class_id!("kotlin/ExposedCopyVisibility"))
     });
     if annotated {
         return;

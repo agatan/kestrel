@@ -33,16 +33,16 @@ struct Ids {
 fn ids() -> &'static Ids {
     use std::sync::LazyLock;
     static IDS: LazyLock<Ids> = LazyLock::new(|| Ids {
-        java_target: ClassId::from_string("java/lang/annotation/Target"),
-        java_retention: ClassId::from_string("java/lang/annotation/Retention"),
-        java_documented: ClassId::from_string("java/lang/annotation/Documented"),
-        java_deprecated: ClassId::from_string("java/lang/Deprecated"),
-        target: ClassId::from_string("kotlin/annotation/Target"),
-        retention: ClassId::from_string("kotlin/annotation/Retention"),
-        must_be_documented: ClassId::from_string("kotlin/annotation/MustBeDocumented"),
-        deprecated: ClassId::from_string("kotlin/Deprecated"),
-        annotation_target: ClassId::from_string("kotlin/annotation/AnnotationTarget"),
-        annotation_retention: ClassId::from_string("kotlin/annotation/AnnotationRetention"),
+        java_target: ktrs_sema::class_id!("java/lang/annotation/Target"),
+        java_retention: ktrs_sema::class_id!("java/lang/annotation/Retention"),
+        java_documented: ktrs_sema::class_id!("java/lang/annotation/Documented"),
+        java_deprecated: ktrs_sema::class_id!("java/lang/Deprecated"),
+        target: ktrs_sema::class_id!("kotlin/annotation/Target"),
+        retention: ktrs_sema::class_id!("kotlin/annotation/Retention"),
+        must_be_documented: ktrs_sema::class_id!("kotlin/annotation/MustBeDocumented"),
+        deprecated: ktrs_sema::class_id!("kotlin/Deprecated"),
+        annotation_target: ktrs_sema::class_id!("kotlin/annotation/AnnotationTarget"),
+        annotation_retention: ktrs_sema::class_id!("kotlin/annotation/AnnotationRetention"),
     });
     &IDS
 }
@@ -330,7 +330,7 @@ pub fn constant(c: &JavaConstant) -> ConstValue {
 
 /// `JavaClass.hasMetadataAnnotation()`: `@kotlin.Metadata` with a `k` argument.
 pub fn has_metadata_annotation(annotations: &[JavaAnnotation]) -> bool {
-    let metadata = ClassId::from_string("kotlin/Metadata");
+    let metadata = ktrs_sema::class_id!("kotlin/Metadata");
     annotations
         .iter()
         .any(|a| a.class_id == Some(metadata) && a.arguments.iter().any(|arg| arg.name.is_some_and(|n| n.as_str() == "k")))
