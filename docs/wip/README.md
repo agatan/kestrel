@@ -18,3 +18,11 @@ false errors, all member/top-level delegated properties (`private val x: T by in
 classes), which complete the delegate on their own: their getter bodies are separate published
 arenas, so the session needs the getter resolved without publishing (`with_private_body`) and
 the completion writes applied before publication.
+
+## member-delegate-session.patch (2026-11-08)
+First attempt at the delegate inference session for member/top-level delegated properties
+(`transform_file_delegated_property`): accessor bodies resolved without publication
+(`deferred_publication` in `resolve_code`), session writes applied per arena
+(`with_resolved_body_as_current`, `CompletionWrite::expr`). Broken: body_smoke
+`delegated_properties` fails and the real project gets internal errors in 429 files; debug
+before landing.

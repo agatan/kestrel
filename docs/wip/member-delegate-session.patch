@@ -1,0 +1,251 @@
+diff --git i/crates/ktrs_resolve/src/body/declarations.rs w/crates/ktrs_resolve/src/body/declarations.rs
+index d279dbb..e03f389 100644
+--- i/crates/ktrs_resolve/src/body/declarations.rs
++++ w/crates/ktrs_resolve/src/body/declarations.rs
+@@ -148,6 +148,12 @@ impl BodyResolver {
+         if Some(code.body) == self.body_id {
+             let root = f(self, code.root);
+             (self.ty(root), root)
++        } else if self.deferred_publication.is_some() && self.phase.resolved(self.file.id, code.body).is_none() {
++            let (root, resolved) = self.with_private_body(code, f);
++            let resolved = super::ResolvedBody { root, ..resolved };
++            let ty = resolved.arena.expr(root).ty;
++            self.deferred_publication.as_mut().expect("deferring").push(resolved);
++            (ty, root)
+         } else {
+             let rb = self.with_body(code, f);
+             (rb.arena.expr(rb.root).ty, rb.root)
+@@ -783,8 +789,13 @@ impl BodyResolver {
+                         let _ = sym.data().return_type.set(t);
+                     }
+                 }
++                let mut accessors_done = (false, false);
+                 if let Some(delegate) = p.delegate {
+-                    this.transform_property_delegate(r, sym, delegate);
++                    if matches!(r, DeclRef::File(_)) && this.phase.resolved(this.file.id, delegate.body).is_none() {
++                        accessors_done = this.transform_file_delegated_property(r, sym, delegate, p.getter, p.setter, has_implicit_type);
++                    } else {
++                        this.transform_property_delegate(r, sym, delegate);
++                    }
+                 }
+                 let property_type = sym.data().return_type.get().copied();
+                 // `transformBackingField` of the default backing field once the property type is
+@@ -793,7 +804,7 @@ impl BodyResolver {
+                     let _ = bf.data().return_type.set(t);
+                 }
+                 // `resolveAccessors`
+-                if let Some(g) = p.getter {
++                if let Some(g) = p.getter.filter(|_| !accessors_done.0) {
+                     this.transform_accessor(r, sym, this.same_arena(r, g), property_type);
+                 }
+                 if has_implicit_type && sym.data().return_type.get().is_none() {
+@@ -809,7 +820,7 @@ impl BodyResolver {
+                 if let (Some(t), DeclRef::File(_)) = (property_type, r) {
+                     this.store_property_type_in_accessors(r, p.getter, p.setter, t);
+                 }
+-                if let Some(s) = p.setter {
++                if let Some(s) = p.setter.filter(|_| !accessors_done.1) {
+                     this.transform_accessor(r, sym, this.same_arena(r, s), property_type);
+                 }
+                 if let Some(bf) = p.backing_field {
+@@ -1032,6 +1043,111 @@ impl BodyResolver {
+     }
+ 
+     /// `transformLocalVariable`.
++    /// `transformPropertyAccessorsWithDelegate` of a member or top-level property: like
++    /// [`Self::transform_local_delegated_variable`], with the accessor bodies (separate arenas)
++    /// resolved without being published until the session has written its results into them.
++    /// Returns which of the getter and the setter were resolved.
++    fn transform_file_delegated_property(&mut self, r: DeclRef, sym: CallableSymbol, delegate: Code, getter: Option<DeclId>, setter: Option<DeclId>, has_implicit_type: bool) -> (bool, bool) {
++        use crate::calls::completion::delegate::{DelegateCompletion, DelegateSession};
++        use crate::calls::completion::InferenceSession;
++        let declared = sym.data().return_type.get().copied().filter(|_| !has_implicit_type);
++        let getter_ref = getter.map(|g| self.same_arena(r, g));
++        let setter_ref = setter.map(|s| self.same_arena(r, s)).filter(|_| declared.is_some());
++        self.dfa.enter_delegate_expression();
++        let mut current_type = None;
++        let (root, resolved) = self.for_property_initializer(|this| {
++            this.with_private_body(delegate, |this, root| {
++                let (expression, provide_delegate_call) = match this.kind(root).clone() {
++                    ExprKind::WrappedDelegate { expression, provide_delegate_call } => (expression, Some(provide_delegate_call)),
++                    _ => (root, None),
++                };
++                let e = this.transform_expr(expression, ResolutionMode::Delegate);
++                this.approximate_integer_literal_and_operator(e, None);
++                let session = DelegateSession::new(this, Some(this.xref(e)));
++                let outer = this.inference_session.replace(InferenceSession::Delegate(session.clone()));
++                let e = match provide_delegate_call {
++                    Some(call) => this.provide_delegate_in_session_if_successful(call, e).unwrap_or(e),
++                    None => e,
++                };
++                if provide_delegate_call.is_some() {
++                    if let ExprKind::WrappedDelegate { expression, .. } = &mut this.e_mut(root).kind {
++                        *expression = e;
++                    }
++                }
++                let root = if provide_delegate_call.is_some() { root } else { e };
++                if root != e {
++                    if let Some(t) = this.ty(e) {
++                        this.set_ty(root, t);
++                    }
++                }
++                let dr = this.xref(root);
++                this.with_dfa(|d, h| d.exit_delegate_expression(h, dr));
++                if let (Some(t), Some(gs)) = (declared, getter_ref.and_then(|g| this.accessor_symbol(g))) {
++                    let _ = gs.data().return_type.set(t);
++                }
++                let previous = this.deferred_publication.replace(Vec::new());
++                let deferred_type = std::mem::replace(&mut this.defer_getter_return_type, true);
++                if let Some(g) = getter_ref {
++                    this.transform_accessor(r, sym, g, declared);
++                }
++                if let Some(s) = setter_ref {
++                    this.transform_accessor(r, sym, s, declared);
++                }
++                this.defer_getter_return_type = deferred_type;
++                let mut bodies = std::mem::replace(&mut this.deferred_publication, previous).expect("deferring");
++                this.inference_session = outer;
++                // `currentPropertyTypeRef`: the getter's returned expression type before completion.
++                let getter_body = getter_ref.and_then(|g| match &this.decl(g).kind {
++                    DeclKind::PropertyAccessor(a) => a.body,
++                    _ => None,
++                });
++                current_type = getter_body.and_then(|b| bodies.iter().find(|rb| rb.body == b.body)).and_then(|rb| returned_type(&rb.arena, rb.root));
++                match session.complete_session_or_postpone_if_non_root(this) {
++                    DelegateCompletion::Completed { writes, substitutor } => {
++                        for w in writes {
++                            let target = this.deref_xref(w.expr()).0;
++                            if target == this.body_id {
++                                this.apply_completion_write(w);
++                            } else if let Some(rb) = bodies.iter_mut().find(|rb| Some(rb.body) == target) {
++                                this.with_resolved_body_as_current(rb, |this| this.apply_completion_write(w));
++                            } else {
++                                panic!("delegate session write to an arena that is not live: {target:?}");
++                            }
++                        }
++                        let ctx = this.ctx;
++                        current_type = current_type.map(|t| substitutor.0.substitute_or_self(ctx, t));
++                    }
++                    DelegateCompletion::Postponed => {}
++                }
++                let e = match this.kind(root) {
++                    ExprKind::WrappedDelegate { expression, .. } => *expression,
++                    _ => root,
++                };
++                if root != e {
++                    if let Some(t) = this.ty(e) {
++                        this.set_ty(root, t);
++                    }
++                }
++                for rb in bodies {
++                    this.phase.publish(this.file.id, rb);
++                }
++                root
++            })
++        });
++        let resolved = super::ResolvedBody { root, ..resolved };
++        self.phase.publish(self.file.id, resolved);
++        if has_implicit_type && sym.data().return_type.get().is_none() {
++            let t = current_type
++                .map(|t| super::implicit::approximate_declaration_type(self, sym, t, false))
++                .unwrap_or_else(|| TypeId::error(ErrorKind::Other("delegated property without getter type".into())));
++            let _ = sym.data().return_type.set(t);
++        }
++        if let (Some(t), Some(gs)) = (sym.data().return_type.get().copied(), getter_ref.and_then(|g| self.accessor_symbol(g))) {
++            let _ = gs.data().return_type.set(t);
++        }
++        (getter_ref.is_some(), setter_ref.is_some())
++    }
++
+     /// `transformPropertyAccessorsWithDelegate` of a local variable: the delegate expression is
+     /// resolved without completion, then `provideDelegate` and the accessors (only the getter for
+     /// an implicitly typed variable) inside a `FirDelegatedPropertyInferenceSession`, which is
+@@ -1471,3 +1587,11 @@ fn is_class(k: ClassKind) -> bool {
+ 
+ #[allow(unused)]
+ fn unused(_: &AnonymousFunctionDecl, _: TypeKind) {}
++
++/// The type of the expression returned by a `{ return x }` accessor body.
++fn returned_type(arena: &ktrs_sema::hir::Body, root: ExprId) -> Option<TypeId> {
++    let ExprKind::Block { statements } = &arena.expr(root).kind else { return None };
++    let [Stmt::Expr(e)] = statements.as_slice() else { return None };
++    let ExprKind::Return { result, .. } = &arena.expr(*e).kind else { return None };
++    arena.expr(*result).ty
++}
+diff --git i/crates/ktrs_resolve/src/body/transformer.rs w/crates/ktrs_resolve/src/body/transformer.rs
+index e78e45a..9089f54 100644
+--- i/crates/ktrs_resolve/src/body/transformer.rs
++++ w/crates/ktrs_resolve/src/body/transformer.rs
+@@ -102,6 +102,9 @@ pub struct BodyResolver {
+     /// Set while the accessors of a delegated variable are resolved inside its delegate inference
+     /// session: an implicit getter type is only known once the session is completed.
+     pub defer_getter_return_type: bool,
++    /// While set, bodies resolved through `resolve_code` are collected here instead of being
++    /// published (the accessors of a delegated property, written by its inference session).
++    pub deferred_publication: Option<Vec<ResolvedBody>>,
+     /// `FirExpressionsResolveTransformer.containingSafeCallExpression`.
+     pub containing_safe_call_expression: Option<ExprId>,
+     /// `FirAbstractContractResolveTransformerDispatcher.insideContractDescription`.
+@@ -146,6 +149,7 @@ impl BodyResolver {
+             pending_lambdas: Default::default(),
+             inference_session: None,
+             defer_getter_return_type: false,
++            deferred_publication: None,
+             dfa: Default::default(),
+             context: BodyResolveContext::new(),
+             implicit_type_only,
+@@ -209,6 +213,30 @@ impl BodyResolver {
+         (r, resolved)
+     }
+ 
++    /// Runs `f` with the resolved (not yet published) body `rb` as the current arena.
++    pub(crate) fn with_resolved_body_as_current<R>(&mut self, rb: &mut ResolvedBody, f: impl FnOnce(&mut Self) -> R) -> R {
++        let body = self.body_id.replace(rb.body);
++        std::mem::swap(&mut self.arena, &mut rb.arena);
++        std::mem::swap(&mut self.local_symbols, &mut rb.decl_symbols);
++        std::mem::swap(&mut self.cone_diagnostics, &mut rb.cone_diagnostics);
++        std::mem::swap(&mut self.diagnostics, &mut rb.diagnostics);
++        std::mem::swap(&mut self.body_type_ref_errors, &mut rb.type_ref_errors);
++        std::mem::swap(&mut self.synthetic_callees, &mut rb.synthetic_callees);
++        let unit_coerced = std::mem::take(&mut self.unit_coerced_blocks);
++        let qualifiers = std::mem::take(&mut self.qualifiers_not_used_as_expression);
++        let r = f(self);
++        self.unit_coerced_blocks = unit_coerced;
++        self.qualifiers_not_used_as_expression = qualifiers;
++        std::mem::swap(&mut self.synthetic_callees, &mut rb.synthetic_callees);
++        std::mem::swap(&mut self.body_type_ref_errors, &mut rb.type_ref_errors);
++        std::mem::swap(&mut self.diagnostics, &mut rb.diagnostics);
++        std::mem::swap(&mut self.cone_diagnostics, &mut rb.cone_diagnostics);
++        std::mem::swap(&mut self.local_symbols, &mut rb.decl_symbols);
++        std::mem::swap(&mut self.arena, &mut rb.arena);
++        self.body_id = body;
++        r
++    }
++
+     /// The arena of `body` when it is being resolved further out on the stack.
+     pub fn saved_arena(&self, body: Option<BodyId>) -> Option<&Body> {
+         let mut cur = self.body_id;
+diff --git i/crates/ktrs_resolve/src/calls/completion/results.rs w/crates/ktrs_resolve/src/calls/completion/results.rs
+index 1917609..d86dcf3 100644
+--- i/crates/ktrs_resolve/src/calls/completion/results.rs
++++ w/crates/ktrs_resolve/src/calls/completion/results.rs
+@@ -122,6 +122,19 @@ pub enum CompletionWrite {
+     ExpressionType { expr: ExprRef, ty: TypeId },
+ }
+ 
++impl CompletionWrite {
++    /// The expression the write applies to.
++    pub fn expr(&self) -> ExprRef {
++        match self {
++            CompletionWrite::Call(c) => c.expr,
++            CompletionWrite::Lambda(l) => l.expr,
++            CompletionWrite::CallableReference(c) => c.expr,
++            CompletionWrite::SubstituteAfterPcla { lambda, .. } => *lambda,
++            CompletionWrite::ExpressionType { expr, .. } => *expr,
++        }
++    }
++}
++
+ /// `FirCallCompletionResultsWriterTransformer` with its final substitutor.
+ pub struct ResultsWriter {
+     substitutor: Rc<dyn ConeSubstitutor>,
