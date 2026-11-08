@@ -51,6 +51,13 @@ classpaths) is exported with the private registry token obtained by Gradle itsel
 | `ktrs check` without cache (types + type-resolution `detekt` lint of all tasks) / model export | 6.6 s (64 s CPU on 12 cores, 44 s single-threaded: body resolution 3.85 s, checkers 0.35 s, lint 1.1 s) / 22 s (only when build files change) |
 | `ktrs check` with the incremental cache (`build/ktrs/cache/`): cold / unchanged / new unused function in the most widely used module / signature change of a function used by a few compilations / revert | 6.6 s / 0.3 s / 0.56 s (1 of 178 sessions analyzed) / 0.7 s (3 sessions) / 0.7 s; class header, type alias or operator changes still re-check every dependent (~7 s) |
 
+Project settings: `ktrs.yml` at the project root overrides the detekt configuration for ktrs
+(same format) and can exclude files (`excludes`). ktrs lints every detekt task with type
+resolution, so typed rules that a project's plain `detekt` task never ran can report existing
+violations; on the real project a generated `ktrs.yml` (generated sources excluded, rules with
+existing violations disabled) makes `ktrs check` pass like its CI. Rules of detekt plugin jars
+(JVM) do not run; port them as custom rules (docs/CUSTOM_RULES.md).
+
 Incremental cache: output and exit code are byte-identical to an uncached run (checked on the
 real project: cold, warm, leaf edit, shared-module edit, revert; text and checkstyle). A session
 is re-analyzed when its sources or the declarations of a compilation it depends on change
@@ -191,6 +198,8 @@ cargo build --release -p ktrs
 #   source generators (KSP, ...) run when their inputs changed, reading the classes already on
 #   disk: compilations/jars with an existing output are disabled in ktrs builds, so nothing compiles
 ./target/release/ktrs check <project-dir>   # re-check with the exported model (type check + typed lint)
+# <project>/ktrs.yml: ktrs-only settings in the detekt config format, overriding the detekt config
+#   (rules on/off, parameters) plus `excludes:` (globs relative to the root, files not linted)
 ./target/release/ktrs lint <paths...>       # lint files without a project
 scripts/heavy.sh cargo test --release -p ktrs_resolve --test conformance_body -- --ignored --nocapture
 ```

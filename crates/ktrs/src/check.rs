@@ -49,6 +49,9 @@ fn fingerprints(project: &ktrs_project::Project, jdk: Option<&Path>, lint_files:
     Ok(Fingerprints { environment, contents, sessions })
 }
 
+/// The project's ktrs configuration file (overrides the detekt configuration).
+const PROJECT_CONFIG_FILE: &str = "ktrs.yml";
+
 /// `ktrs check <dir>`.
 pub fn run(dir: &Path, format: &str, fix: bool, extra: &[crate::ExtraRules]) -> ExitCode {
     let t0 = Instant::now();
@@ -493,6 +496,42 @@ fn prepare_lint(detekt: &[ktrs_project::DetektTask], root_dir: &Path, auto_corre
                 Some(prev) => cfg.with_fallback(&prev),
                 None => cfg,
             });
+        }
+        // `ktrs.yml` at the project root overrides the detekt configuration (same format): rules
+        // switched on or off, parameters, for ktrs only.
+        let project_config = root_dir.join(PROJECT_CONFIG_FILE);
+        if project_config.is_file() {
+            let parsed = std::fs::read_to_string(&project_config)
+                .map_err(|e| e.to_string())
+                .inspect(|t| {
+                    key.path(&project_config).str(t);
+                })
+                .and_then(|t| ktrs_lint::Config::from_yaml_str(&t).map_err(|e| e.to_string()));
+            match parsed {
+                Ok(cfg) => {
+                    // `excludes`: files (globs relative to the project root) ktrs does not lint.
+                    let excludes = cfg.str_list_or("excludes", &[]).iter().map(|g| ktrs_lint::glob::Glob::new(g)).collect::<Result<Vec<_>, _>>();
+                    let excludes = match excludes {
+                        Ok(x) => x,
+                        Err(e) => {
+                            eprintln!("error: {}: excludes: {}", project_config.display(), e.0);
+                            return Err(ExitCode::from(2));
+                        }
+                    };
+                    files.retain(|f| {
+                        let rel = f.strip_prefix(root_dir).unwrap_or(f).to_string_lossy();
+                        !excludes.iter().any(|g| g.matches(&rel))
+                    });
+                    user = Some(match user {
+                        Some(prev) => cfg.with_fallback(&prev),
+                        None => cfg,
+                    })
+                }
+                Err(e) => {
+                    eprintln!("error: {}: {e}", project_config.display());
+                    return Err(ExitCode::from(2));
+                }
+            }
         }
         let config = ktrs_lint::default_config::effective_config(user, build_upon, &providers);
         let engine = if full { ktrs_lint::Engine::with_type_resolution(&providers, &config, &base) } else { ktrs_lint::Engine::new(&providers, &config, &base) };
