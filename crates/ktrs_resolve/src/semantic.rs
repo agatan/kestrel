@@ -733,12 +733,8 @@ impl SemanticBackend for FileSemantic<'_> {
                 _ => {}
             }
         }
-        if let Some(&(b, e)) = self.callees.get(&node.0) {
-            if let Some(s) = callee_of(&self.arena(b).expr(e).kind).and_then(resolved) {
-                return Some(s);
-            }
-        }
         // The callee name of an implicit `invoke` (`f(x)` with a variable `f`): the variable.
+        // Resolve it before the shared callee source, which may instead point to `invoke`.
         let t = self.tree;
         if let Some(call) = t.parent(node).filter(|p| t.node(*p).kind == CALL_EXPRESSION && t.children(*p).find(|c| ktrs_lint_psi_is_expression(t.node(*c).kind)) == Some(node)) {
             if let Some((b, e)) = self.call_expr(call) {
@@ -747,6 +743,11 @@ impl SemanticBackend for FileSemantic<'_> {
                     let r = self.unwrap_call(b, *r);
                     return callee_of(&arena.expr(r).kind).and_then(resolved);
                 }
+            }
+        }
+        if let Some(&(b, e)) = self.callees.get(&node.0) {
+            if let Some(s) = callee_of(&self.arena(b).expr(e).kind).and_then(resolved) {
+                return Some(s);
             }
         }
         // A name whose reference has no source of its own (selectors, assignment targets).

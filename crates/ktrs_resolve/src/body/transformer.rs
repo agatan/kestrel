@@ -89,8 +89,8 @@ pub struct BodyResolver {
     pub pending_lambdas: rustc_hash::FxHashSet<(Option<BodyId>, DeclId)>,
     /// Anonymous functions whose body was analyzed.
     pub analyzed_lambdas: rustc_hash::FxHashSet<(Option<BodyId>, DeclId)>,
-    /// Trailing lambda arguments (`isTrailingLambda`).
-    pub trailing_lambdas: rustc_hash::FxHashSet<ExprId>,
+    /// Trailing lambda arguments (`isTrailingLambda`), identified within their body arena.
+    pub trailing_lambdas: rustc_hash::FxHashSet<(Option<BodyId>, ExprId)>,
     /// `FirDataFlowAnalyzer` + `DataFlowAnalyzerContext` of the file.
     pub dfa: crate::dfa::analyzer::DataFlowAnalyzer,
     pub context: BodyResolveContext,

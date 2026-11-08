@@ -1187,10 +1187,10 @@ impl BodyResolver {
         it
     }
 
-    /// `transformAnonymousFunctionBody` (`withAnonymousFunction`): resolves the body with the
-    /// lambda's parameters, receiver and label in scope; returns the computed return type
-    /// (`computeReturnType`: the common supertype of the returned expressions).
-    pub fn transform_anonymous_function_body(&mut self, expr: ExprId, d: DeclId, receiver: Option<TypeId>, expected_return: Option<TypeId>) -> TypeId {
+    /// `transformAnonymousFunctionBody`: resolve the body without computing a common
+    /// return type. Call arguments may still return unfixed inference variables; their
+    /// return expressions are constrained by lambda completion instead.
+    pub fn resolve_anonymous_function_body(&mut self, expr: ExprId, d: DeclId, receiver: Option<TypeId>, expected_return: Option<TypeId>) {
         let DeclKind::AnonymousFunction(f) = self.arena.decls[d.idx()].kind.clone() else { unreachable!() };
         let sym = match self.local_symbol(d) {
             Some(LocalSymbol::Callable(c)) => c,
@@ -1201,7 +1201,6 @@ impl BodyResolver {
         self.analyzed_lambdas.insert((self.body_id, d));
         self.pending_lambdas.remove(&(self.body_id, d));
         let _ = expr;
-        let mut returns = Vec::new();
         self.with_tower_data_cleanup(|this| {
             this.context.add_local_scope(FirLocalScope::new());
             this.with_container(Container::Callable { symbol: sym, decl: key, kind: CallableContainerKind::AnonymousFunction }, |this| {
@@ -1228,17 +1227,27 @@ impl BodyResolver {
                         if let DeclKind::AnonymousFunction(af) = &mut this.arena.decls[d.idx()].kind {
                             af.body = Some(Code { root, ..body });
                         }
-                        this.collect_return_expressions(root, d, &mut returns);
-                        if let Some(last) = this.last_expression(root) {
-                            if !matches!(this.kind(last), ExprKind::Return { .. }) {
-                                returns.push(last);
-                            }
-                        }
                     }
                 });
                 this.with_dfa(|dfa, h| dfa.exit_function(h, key));
             })
         });
+    }
+
+    /// Legacy top-level lambda resolution computes its return type after the body.
+    pub fn transform_anonymous_function_body(&mut self, expr: ExprId, d: DeclId, receiver: Option<TypeId>, expected_return: Option<TypeId>) -> TypeId {
+        self.resolve_anonymous_function_body(expr, d, receiver, expected_return);
+        let mut returns = Vec::new();
+        if let DeclKind::AnonymousFunction(f) = &self.arena.decls[d.idx()].kind {
+            if let Some(body) = f.body {
+                self.collect_return_expressions(body.root, d, &mut returns);
+                if let Some(last) = self.last_expression(body.root) {
+                    if !matches!(self.kind(last), ExprKind::Return { .. }) {
+                        returns.push(last);
+                    }
+                }
+            }
+        }
         // `computeReturnType`
         if let Some(t) = expected_return {
             if self.is_unit_or_flexible_unit(t) {

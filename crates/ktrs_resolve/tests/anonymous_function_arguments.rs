@@ -1,0 +1,100 @@
+//! Lambdas and anonymous functions as call arguments: return expressions, delegated
+//! constructor calls and augmented assignments.
+
+use ktrs_resolve::harness::{build, stdlib_jar, MemoryModule, ResolvedProject};
+use ktrs_resolve::session::LanguageVersionSettings;
+
+fn resolve(source: &str) -> ResolvedProject {
+    let classpath: Vec<_> = stdlib_jar().into_iter().collect();
+    let module = MemoryModule {
+        name: "sample".into(),
+        files: vec![("sample.kt".into(), source.into())],
+        dependencies: vec![],
+        friends: vec![],
+        language: LanguageVersionSettings::default(),
+    };
+    let project = build(&[module], &classpath).resolve_all();
+    assert!(project.internal_errors.is_empty(), "{:?}", project.internal_errors);
+    project
+}
+
+fn assert_no_diagnostics(source: &str) {
+    let project = resolve(source);
+    assert!(project.diagnostics.is_empty(), "{:?}", project.diagnostics.iter().map(|(d, r)| (d.factory, &d.args, r)).collect::<Vec<_>>());
+}
+
+#[test]
+fn anonymous_function_argument_has_function_type() {
+    assert_no_diagnostics(r#"
+fun accept(block: (Int) -> String): String = block(1)
+fun sample(): String = accept(fun(value: Int): String { return value.toString() })
+"#);
+}
+
+#[test]
+fn lambda_with_only_non_local_returns_has_nothing_return_type() {
+    assert_no_diagnostics(r#"
+inline fun <T> evaluate(block: () -> T): T = block()
+fun sample(): String = evaluate { return "done" }
+fun choose(value: String?): String? = value?.let { return it }
+class Holder {
+    val value: String
+        get() = evaluate {
+            if (true) return "first"
+            return "second"
+        }
+}
+"#);
+}
+
+#[test]
+fn augmented_assignment_completes_nested_lambda_arguments() {
+    assert_no_diagnostics(r#"
+fun sample() {
+    val values = mutableListOf<Int>()
+    values += listOf(1).map { it + 1 }
+}
+"#);
+}
+
+#[test]
+fn non_local_return_lambda_in_block_body() {
+    assert_no_diagnostics("inline fun <T> evaluate(block: () -> T): T = block()\nfun sample(): String { return evaluate { return \"done\" } }\n");
+}
+
+#[test]
+fn non_local_return_lambda_with_concrete_return_type() {
+    assert_no_diagnostics("inline fun evaluate(block: () -> String): String = block()\nfun sample(): String = evaluate { return \"done\" }\n");
+}
+
+#[test]
+fn lambda_with_non_local_return_and_last_expression() {
+    assert_no_diagnostics("inline fun <T> evaluate(block: () -> T): T = block()\nfun sample(b: Boolean): String = evaluate { if (b) return \"done\"; \"x\" }\n");
+}
+
+#[test]
+fn non_local_return_lambda_in_expression_body() {
+    assert_no_diagnostics("inline fun <T> evaluate(block: () -> T): T = block()\nfun sample(): String = evaluate { return \"done\" }\n");
+}
+
+#[test]
+fn lambda_in_delegated_constructor_call_argument() {
+    assert_no_diagnostics(r#"
+class Index private constructor(private val byKey: Map<String, Int>) {
+    constructor(values: Collection<Int>) : this(values.associateBy { it.toString() })
+    fun find(key: String): Int? = byKey[key]
+}
+"#);
+}
+
+/// An unresolved receiver makes the call inapplicable; the lambda of the inner call is still
+/// analyzed (no missing control flow graph).
+#[test]
+fn plus_assign_with_error_typed_lambda_call_argument() {
+    resolve(r#"
+fun sample(xs: List<Missing>) {
+    val out: MutableList<String> = mutableListOf()
+    out += xs.map { "" }
+}
+"#);
+}

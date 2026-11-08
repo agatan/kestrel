@@ -672,7 +672,7 @@ impl BodyResolver {
         let mut out = Vec::with_capacity(args.len());
         for a in args {
             if a.kind == ArgumentKind::TrailingLambda {
-                self.trailing_lambdas.insert(a.expr);
+                self.trailing_lambdas.insert((self.body_id, a.expr));
             }
             let e = self.transform_expr(a.expr, mode.clone());
             out.push(Argument { expr: e, ..a });
@@ -1412,6 +1412,7 @@ impl BodyResolver {
             let r = this.xref(resolved_assign);
             this.with_dfa(|d, h| d.enter_function_call(h, r));
             let completed = this.complete_call(resolved_assign, &ResolutionMode::ContextIndependent, false);
+            this.analyze_remaining_lambda_arguments(completed);
             this.with_dfa(|d, h| d.exit_function_call(h, r, true, true));
             completed
         };
@@ -1453,6 +1454,7 @@ impl BodyResolver {
         let r = self.xref(resolved_operator);
         self.with_dfa(|d, h| d.enter_function_call(h, r));
         let completed = self.complete_call(resolved_operator, &mode, false);
+        self.analyze_remaining_lambda_arguments(completed);
         self.with_dfa(|d, h| d.exit_function_call(h, r, true, true));
         let kind = augmented_source_kind(op);
         let unwrapped_left = self.unwrap_smartcast_expression(left);
@@ -1604,6 +1606,7 @@ impl BodyResolver {
             let r = this.xref(resolved_assign);
             this.with_dfa(|d, h| d.enter_function_call(h, r));
             let completed = this.complete_call(resolved_assign, &ResolutionMode::ContextIndependent, false);
+            this.analyze_remaining_lambda_arguments(completed);
             this.with_dfa(|d, h| d.exit_function_call(h, r, true, true));
             completed
         };
@@ -1625,6 +1628,7 @@ impl BodyResolver {
             let r = this.xref(set_call);
             this.with_dfa(|d, h| d.enter_function_call(h, r));
             let set_call = this.complete_call(set_call, &ResolutionMode::ContextIndependent, false);
+            this.analyze_remaining_lambda_arguments(set_call);
             this.with_dfa(|d, h| d.exit_function_call(h, r, true, true));
             let unit = this.builtin_types().unit;
             this.alloc(source.with_kind(Desugaring::IndexedAssignmentCoercionBlock), ExprKind::Block { statements: vec![Stmt::Expr(set_call)] }, Some(unit))

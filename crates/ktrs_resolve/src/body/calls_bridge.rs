@@ -274,7 +274,15 @@ impl BodyResolver {
         self.calls.candidate_of.remove(&r);
         let mut synthetic = Vec::new();
         let mut written = rustc_hash::FxHashSet::default();
-        for w in result.writes {
+        for mut w in result.writes {
+            // The results are written to the completed expression (upstream transforms the
+            // expression itself): the candidate of an implicit `invoke` receiver shares the call
+            // site of the `invoke` call but belongs to the receiver access built for it.
+            if let CompletionWrite::Call(c) = &mut w {
+                if Rc::ptr_eq(&c.candidate, &candidate) {
+                    c.expr = r;
+                }
+            }
             if let CompletionWrite::Call(c) = &w {
                 let e = self.expr_of_ref(c.expr);
                 written.insert(e);
@@ -498,19 +506,28 @@ impl BodyResolver {
     /// `FirCallResolver.resolveDelegatingConstructorCall` + completion.
     pub fn resolve_delegated_constructor_call(&mut self, id: ExprId) -> ExprId {
         let ExprKind::DelegatedConstructorCall { arguments, is_this, constructed_type, callee_source, .. } = self.kind(id).clone() else { unreachable!() };
+        let r = self.xref(id);
+        let lambdas: Vec<crate::dfa::host::DeclKey> = arguments
+            .iter()
+            .filter_map(|a| match self.kind(a.expr) {
+                ExprKind::AnonymousFunction(d) => Some(self.dkey(*d)),
+                _ => None,
+            })
+            .collect();
+        self.with_dfa(|d, h| d.enter_call_arguments(h, r, false, &lambdas));
         let mut out = Vec::with_capacity(arguments.len());
         for a in arguments {
             let e = self.transform_expr(a.expr, ResolutionMode::CONTEXT_DEPENDENT);
             out.push(ktrs_sema::hir::Argument { expr: e, ..a });
         }
         self.set_raw_arguments(id, out);
+        self.with_dfa(|d, h| d.exit_call_arguments(h));
         let class = self.context.containing_class_declarations.last().copied();
         let constructed = if is_this {
             class.map(crate::member_scopes::default_type)
         } else {
             self.arena.type_ref(constructed_type).ty.or_else(|| self.resolve_type_ref_in_body(constructed_type)).filter(|t| !t.is_error()).map(|t| self.fully_expanded_type(t))
         };
-        let r = self.xref(id);
         let init = CallInfoInit {
             call_site: CallSite::DelegatedConstructorCall { expr: r },
             call_kind: CallKind::DelegatingConstructorCall,
@@ -528,9 +545,14 @@ impl BodyResolver {
         });
         self.store_named_reference(id, reference, Some(self.e(id).source));
         let unit = self.builtin_types().unit;
-        let r = self.complete_call(id, &ResolutionMode::ContextIndependent, false);
-        self.set_ty(r, unit);
-        r
+        let completed = self.complete_call(id, &ResolutionMode::ContextIndependent, false);
+        self.set_ty(completed, unit);
+        self.analyze_remaining_lambda_arguments(completed);
+        // `exitDelegatedConstructorCall(result, data.forceFullCompletion)`: the call is resolved
+        // in `ContextIndependent` mode by its declaration transformer.
+        let cr = self.xref(completed);
+        self.with_dfa(|d, h| d.exit_delegated_constructor_call(h, cr, true));
+        completed
     }
 
     /// `FirCallResolver.resolveAnnotationCall` + completion + argument mapping.
@@ -860,7 +882,7 @@ impl ResolutionHost for BodyResolver {
                     source: self.e(e).source,
                     is_lambda: f.is_lambda,
                     has_explicit_parameter_list: f.has_explicit_parameter_list,
-                    is_trailing_lambda: self.trailing_lambdas.contains(&e),
+                    is_trailing_lambda: self.trailing_lambdas.contains(&(self.body_id, e)),
                     value_parameter_types,
                     receiver_type: f.receiver.as_ref().and_then(|rp| ty(rp.type_ref)).filter(|_| !f.is_lambda),
                     context_parameter_types: f.context_parameters.iter().filter_map(|p| match &self.arena.decls[p.idx()].kind {
@@ -1013,9 +1035,8 @@ impl ResolutionHost for BodyResolver {
                 Some(p) => std::mem::replace(&mut this.inference_session, Some(p)),
                 None => this.inference_session.clone(),
             };
-            let t = this.transform_anonymous_function_body(e, d, request.receiver_type, request.expected_return_type);
+            this.resolve_anonymous_function_body(e, d, request.receiver_type, request.expected_return_type);
             this.inference_session = old;
-            t
         };
         let _ = match saved {
             Some(ctx) => self.with_tower_data_context(ctx, run),
@@ -1029,8 +1050,9 @@ impl ResolutionHost for BodyResolver {
         let mut last_expression = None;
         if let Some(body) = f.body {
             self.collect_lambda_returns(body.root, d, &mut returns);
-            let last = self.last_expression(body.root).filter(|l| !matches!(self.kind(*l), ExprKind::Return { .. }));
-            // `returnExpressionsOfAnonymousFunction` includes the last statement.
+            // `returnExpressionsOfAnonymousFunction` includes the last statement, also when it is a
+            // jump: the exit node's previous nodes include the dead block exit after it.
+            let last = self.last_expression(body.root);
             if let Some(l) = last {
                 returns.push(l);
             }
