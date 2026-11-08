@@ -30,13 +30,19 @@ pub(super) fn lower(
         return Err("value class owner is not a class declaration".into());
     };
     let mut constructor = None;
+    let mut secondary = Vec::new();
     let mut property = None;
     let mut members = Vec::new();
     let mut nested = Vec::new();
     for &member in &source.declarations {
         match emitter.symbols.get(member) {
             Some(DeclSymbol::Callable(callable)) => match callable.kind() {
-                CallableKind::Constructor if constructor.is_none() => constructor = Some(callable),
+                CallableKind::Constructor
+                    if matches!(&emitter.file.decl(member).kind, DeclKind::Constructor(c) if c.is_primary) =>
+                {
+                    constructor = Some(callable)
+                }
+                CallableKind::Constructor => secondary.push(callable),
                 CallableKind::Property if property.is_none() => property = Some(callable),
                 CallableKind::Function | CallableKind::Property => members.push(callable),
                 _ => return Err(unsupported()),
@@ -102,6 +108,7 @@ pub(super) fn lower(
         ),
         ..Default::default()
     });
+    let secondary_impls = secondary_constructors(emitter, &underlying_descriptor, &secondary, &mut cp, &mut meta)?;
     // Keep what the caller produced for nested classes: the companion instance field,
     // hoisted companion property fields and their `$cp` accessors.
     let kept_fields: Vec<_> = writer.fields.drain(..).filter(|f| f.access_flags & a::STATIC != 0).collect();
@@ -160,6 +167,7 @@ pub(super) fn lower(
         .invisible_parameter_annotations
         .push(parameter_annotations.invisible);
     writer.methods.push(constructor_impl);
+    writer.methods.extend(secondary_impls);
 
     let declared_any_members = members_static_forms(emitter, &underlying_descriptor, &members, writer, &mut cp, &mut meta)?;
     let primitive = |name: &str| TypeId::class(ClassId::from_string(name), Args::new(), false);
@@ -371,4 +379,51 @@ fn emitter_jvm_name(meta: &Meta, f: &p::Function) -> String {
         .as_ref()
         .and_then(|s| s.name)
         .map_or_else(|| meta.writer.strings_entry(f.name), |n| meta.writer.strings_entry(n))
+}
+
+/// Secondary constructors of a value class are static `constructor-impl` factories returning
+/// the underlying value (`$default` with a DefaultConstructorMarker); private ones are dropped
+/// by header mode, though metadata lists them.
+fn secondary_constructors(
+    emitter: &Emitter<'_>,
+    underlying: &str,
+    constructors: &[ktrs_sema::symbols::CallableSymbol],
+    cp: &mut p::Class,
+    meta: &mut Meta,
+) -> Result<Vec<MethodWriter>, String> {
+    let mut out = Vec::new();
+    for &ctor in constructors {
+        let status = *ctor.data().status.get().ok_or("constructor status missing")?;
+        let (m, params) = emitter.method(ctor, false, false)?;
+        let private = matches!(status.visibility, ktrs_sema::hir::Visibility::Private | ktrs_sema::hir::Visibility::PrivateToThis);
+        let descriptor = format!("{}{underlying}", &m.descriptor[..m.descriptor.len() - 1]);
+        let mut flags = super::common(status, false) & 15;
+        flags |= mf::IS_SECONDARY.to_flags(1);
+        let value_parameter = emitter.values(meta, &params)?;
+        cp.constructor.push(p::Constructor {
+            flags: super::nondefault(flags, 6),
+            value_parameter,
+            jvm_constructor_signature: (!private).then(|| meta.method_sig("constructor-impl", &descriptor)),
+            ..Default::default()
+        });
+        if private {
+            continue;
+        }
+        let mut factory = MethodWriter::new("constructor-impl", &descriptor, (m.access_flags & !(a::FINAL | a::VARARGS)) | a::STATIC);
+        factory.invisible_parameter_annotations = m.invisible_parameter_annotations.clone();
+        factory.parameter_annotations = m.parameter_annotations.clone();
+        emitter.nullable_annotation(&mut factory.annotations, crate::member_scopes::default_type(
+            ctor.data().dispatch_class.and_then(|id| emitter.phase.r.class_like(emitter.session, id)).ok_or("value class missing")?,
+        ));
+        if params.iter().any(|p| p.has_default) {
+            let masks = "I".repeat(params.len().div_ceil(32));
+            out.push(MethodWriter::new(
+                "constructor-impl$default",
+                format!("{}{masks}Lkotlin/jvm/internal/DefaultConstructorMarker;){underlying}", &m.descriptor[..m.descriptor.len() - 2]),
+                (m.access_flags & !(a::FINAL | a::VARARGS)) | a::STATIC | a::SYNTHETIC,
+            ));
+        }
+        out.push(factory);
+    }
+    Ok(out)
 }
