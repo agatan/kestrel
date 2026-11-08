@@ -85,13 +85,17 @@ pub struct DiagnosticSettings {
     pub all_warnings_as_errors: bool,
     /// `-nowarn`: warnings are not reported.
     pub suppress_warnings: bool,
+    /// `-Xreport-all-warnings`: warnings are reported although the compilation has errors
+    /// (`GroupingMessageCollector.flush`).
+    pub report_all_warnings: bool,
     /// `AnalysisFlags.dontWarnOnErrorSuppression`.
     pub dont_warn_on_error_suppression: bool,
     /// `-opt-in=fq.Name` (`AnalysisFlags.optIn`).
     pub opt_in: Vec<String>,
-    /// (major, minor) of the Kotlin compiler the project builds with, for checker behaviour that
-    /// changed between compiler releases without a language feature; `None`: the ported one.
-    pub compiler_version: Option<(u32, u32)>,
+    /// (major, minor, patch) of the Kotlin compiler the project builds with, for checker and
+    /// reporting behaviour that changed between compiler releases without a language feature;
+    /// `None`: the ported one.
+    pub compiler_version: Option<(u32, u32, u32)>,
 }
 
 impl DiagnosticSettings {
@@ -100,18 +104,40 @@ impl DiagnosticSettings {
             warning_levels: s.warning_levels.clone(),
             all_warnings_as_errors: s.all_warnings_as_errors,
             suppress_warnings: s.suppress_warnings,
+            report_all_warnings: s.report_all_warnings,
             dont_warn_on_error_suppression: false,
             opt_in: s.opt_in.clone(),
             compiler_version: s.compiler_version.as_deref().and_then(|v| {
                 let mut parts = v.split(|c: char| !c.is_ascii_digit()).filter_map(|p| p.parse().ok());
-                Some((parts.next()?, parts.next()?))
+                Some((parts.next()?, parts.next()?, parts.next().unwrap_or(0)))
             }),
         }
     }
 
     /// Whether the project's compiler is older than `major.minor`.
     pub fn compiler_before(&self, major: u32, minor: u32) -> bool {
-        self.compiler_version.is_some_and(|v| v < (major, minor))
+        self.compiler_before_release(major, minor, 0)
+    }
+
+    /// Whether the project's compiler is older than `major.minor.patch`.
+    pub fn compiler_before_release(&self, major: u32, minor: u32, patch: u32) -> bool {
+        self.compiler_version.is_some_and(|v| v < (major, minor, patch))
+    }
+
+    /// The positioning strategy of `factory` in the project's compiler when it differs from the
+    /// ported one (`FirErrors` of that release; checked against v2.3.21, v2.4.0, v2.4.20).
+    pub fn positioning_override(&self, factory: &str) -> Option<crate::diagnostics::Positioning> {
+        use crate::checkers::positioning::Strategy as S;
+        use crate::diagnostics::Positioning as P;
+        Some(match factory {
+            "NO_VALUE_FOR_PARAMETER" if self.compiler_before_release(2, 4, 20) => P::Strategy(S::ValueArguments),
+            "NONE_APPLICABLE" if self.compiler_before_release(2, 4, 20) => P::ReferenceByQualified,
+            "CONTEXT_PARAMETERS_WITH_BACKING_FIELD" if self.compiler_before(2, 4) => P::Strategy(S::Default),
+            "EXPLICIT_TYPE_ARGUMENTS_IN_PROPERTY_ACCESS" if self.compiler_before(2, 4) => P::ReferencedNameByQualified,
+            "ASSIGNMENT_TYPE_MISMATCH" if self.compiler_before(2, 5) => P::Strategy(S::Operator),
+            "VALUE_CLASS_WITHOUT_JVM_INLINE_ANNOTATION" if self.compiler_before(2, 5) => P::Strategy(S::Default),
+            _ => return None,
+        })
     }
 
     /// `AbstractKtDiagnosticFactory.getEffectiveSeverity`: `None` when the diagnostic is

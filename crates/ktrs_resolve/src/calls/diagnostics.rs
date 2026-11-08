@@ -123,6 +123,16 @@ fn render_symbol(s: CandidateSymbol) -> String {
     }
 }
 
+/// `AbstractConeResolutionAtom.containsErrorTypeForSuppressingAmbiguityError`.
+fn contains_error_type_for_suppressing_ambiguity_error(host: &dyn ResolutionHost, a: &super::atoms::AtomRef) -> bool {
+    if let AtomExpr::Expr(e) = &a.expr {
+        if matches!(host.expr_kind(*e), ExprKind::CollectionLiteral { .. } | ExprKind::CallableReference { .. } | ExprKind::AnonymousFunction(_)) {
+            return false;
+        }
+    }
+    ktrs_sema::typesystem::type_utils::has_error(a.resolved_type(host))
+}
+
 fn atom_source(host: &dyn ResolutionHost, a: &super::atoms::ConeResolutionAtom, fallback: Source) -> Source {
     let s = a.source(host);
     if s.node.is_none() {
@@ -137,7 +147,20 @@ pub fn to_fir_diagnostics(host: &dyn ResolutionHost, diagnostic: &ConeCallDiagno
     match diagnostic {
         ConeCallDiagnostic::InapplicableCandidate { candidate, .. } => map_inapplicable_candidate_error(host, candidate, source, call_or_assignment_source),
         ConeCallDiagnostic::Ambiguity { name, applicability, candidates } => {
-            if applicability.is_success() {
+            // Don't report ambiguity when some non-lambda, non-callable-reference,
+            // non-collection-literal argument has an error type.
+            let suppressed = candidates.iter().all(|(c, _)| {
+                if !c.argument_mapping_initialized() {
+                    return false;
+                }
+                let error_atom = |a: &super::atoms::AtomRef| contains_error_type_for_suppressing_ambiguity_error(host, a);
+                c.argument_mapping().iter().any(|(a, _)| error_atom(a))
+                    || c.context_arguments().is_some_and(|args| args.iter().any(error_atom))
+                    || c.chosen_extension_receiver().is_some_and(|a| error_atom(&a))
+            });
+            if suppressed {
+                vec![]
+            } else if applicability.is_success() {
                 vec![d("OVERLOAD_RESOLUTION_AMBIGUITY", source, vec![candidates.iter().map(|(c, _)| render_symbol(c.symbol())).collect::<Vec<_>>().join(", ")])]
             } else if *applicability == CandidateApplicability::UnsafeCall {
                 let first = &candidates[0].0;

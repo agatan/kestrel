@@ -667,7 +667,7 @@ impl FileSemantic<'_> {
 
 /// `KtExpression` node kinds (mirror of `ktrs_lint::psi::is_expression`, which this crate cannot
 /// depend on).
-fn ktrs_lint_psi_is_expression(kind: ktrs_syntax::SyntaxKind) -> bool {
+pub(crate) fn ktrs_lint_psi_is_expression(kind: ktrs_syntax::SyntaxKind) -> bool {
     matches!(
         kind,
         NULL | BOOLEAN_CONSTANT

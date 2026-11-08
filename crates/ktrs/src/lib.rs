@@ -637,10 +637,27 @@ fn cmd_check(args: &[String]) -> ExitCode {
         if !settings.is_reported(d.severity) {
             continue;
         }
-        if let Some(range) = d.range(&f.tree) {
+        // Positioning strategies that differ in the project's compiler release.
+        let range = match settings.positioning_override(d.factory) {
+            Some(positioning) => ktrs_resolve::diagnostics::Diagnostic { positioning, ..d.clone() }.range(&f.tree),
+            None => d.range(&f.tree),
+        };
+        if let Some(range) = range {
             reported.push((d, d.severity, settings.fails_compilation(d.severity), range));
         }
     }
+    // `GroupingMessageCollector.flush`: a compilation with errors reports only its errors unless
+    // `-Xreport-all-warnings` is given.
+    let mut session_has_errors = vec![false; n];
+    for (d, severity, _, _) in &reported {
+        if *severity == ktrs_resolve::diagnostics::Severity::Error {
+            session_has_errors[analysis.files[d.file.idx()].session.0 as usize] = true;
+        }
+    }
+    reported.retain(|(d, severity, _, _)| {
+        let s = analysis.files[d.file.idx()].session.0 as usize;
+        *severity == ktrs_resolve::diagnostics::Severity::Error || !session_has_errors[s] || diagnostic_settings[s].report_all_warnings
+    });
     reported.sort_by(|a, b| (analysis.files[a.0.file.idx()].path.as_path(), a.3).cmp(&(analysis.files[b.0.file.idx()].path.as_path(), b.3)));
     let mut errors = 0usize;
     let mut counts: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();

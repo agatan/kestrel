@@ -99,6 +99,7 @@ pub enum Strategy {
     UselessElvis,
     UselessElvisLeft,
     ValOrVarNode,
+    ValueArguments,
     ValueArgumentsList,
     ValueModifier,
     VariableInitializer,
@@ -135,6 +136,36 @@ impl P<'_> {
 
     fn child(&self, n: NodeId, k: SyntaxKind) -> Option<NodeId> {
         self.tree.first_child_of_kind(n, k)
+    }
+
+    /// `VALUE_ARGUMENTS` (compilers before 2.4.20 for NO_VALUE_FOR_PARAMETER / NONE_APPLICABLE):
+    /// the last argument to the closing parenthesis, `()` without arguments, else the callee.
+    fn value_arguments(&self, n: NodeId) -> Range {
+        let t = self.tree;
+        let is_assignment = self.kind(n) == BINARY_EXPRESSION
+            && self.child(n, OPERATION_REFERENCE).is_some_and(|op| t.children(op).any(|c| matches!(self.kind(c), EQ | PLUSEQ | MINUSEQ | MULTEQ | DIVEQ | PERCEQ)));
+        if is_assignment {
+            if let Some(lhs) = t.child_nodes(n).find(|c| crate::semantic::ktrs_lint_psi_is_expression(self.kind(*c))) {
+                return self.el(lhs);
+            }
+        }
+        let start = match self.kind(n) {
+            DOT_QUALIFIED_EXPRESSION | SAFE_ACCESS_EXPRESSION => t.child_nodes(n).filter(|c| self.kind(*c) == CALL_EXPRESSION).last().unwrap_or(n),
+            CLASS => t.child_nodes(n).filter(|c| self.kind(*c) == SUPER_TYPE_LIST).last().unwrap_or(n),
+            _ => n,
+        };
+        let list = if self.kind(start) == VALUE_ARGUMENT_LIST { Some(start) } else { self.child(start, VALUE_ARGUMENT_LIST) };
+        if let Some(list) = list {
+            let Some(rpar) = t.children(list).filter(|c| self.kind(*c) == RPAR).last() else { return self.el(start) };
+            return match t.children(list).filter(|c| self.kind(*c) == VALUE_ARGUMENT).last() {
+                Some(last) => self.range(last, rpar),
+                None => self.range(t.children(list).filter(|c| self.kind(*c) == LPAR).last().unwrap_or(start), rpar),
+            };
+        }
+        if self.kind(start) == CALL_EXPRESSION {
+            return self.el(self.child(start, REFERENCE_EXPRESSION).unwrap_or(start));
+        }
+        self.el(start)
     }
 
     fn el(&self, n: NodeId) -> Range {
@@ -401,6 +432,7 @@ impl P<'_> {
                 None => self.el(n),
             },
             ValueArgumentsList => self.el(self.child(n, VALUE_ARGUMENT_LIST).unwrap_or(n)),
+            ValueArguments => self.value_arguments(n),
             SupertypesList => match self.child(n, SUPER_TYPE_LIST) {
                 Some(l) => {
                     let entries: Vec<NodeId> = self.tree.child_nodes(l).filter(|c| self.kind(*c) != COMMA).collect();

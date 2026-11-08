@@ -408,7 +408,7 @@ fn is_check_on_when_subject_after_contract_smart_cast() {
     );
     assert_eq!(names(&d), vec!["USELESS_IS_CHECK", "IMPOSSIBLE_IS_CHECK_WARNING"], "{d:#?}");
     // Compilers before 2.4 report the smart-cast-based impossible check as USELESS_IS_CHECK.
-    let settings = DiagnosticSettings { compiler_version: Some((2, 3)), ..DiagnosticSettings::default() };
+    let settings = DiagnosticSettings { compiler_version: Some((2, 3, 0)), ..DiagnosticSettings::default() };
     let text = "sealed interface Task { object Waiting : Task; object Received : Task }\nfun revert(task: Task): Int {\n    require(task is Task.Received)\n    return when (task) {\n        is Task.Received -> 1\n        is Task.Waiting -> error(\"unreachable\")\n    }\n}\n";
     let d = check_resolved_with_settings(text, &[], &["IMPOSSIBLE_IS_CHECK_WARNING", "IMPOSSIBLE_IS_CHECK", "USELESS_IS_CHECK"], settings);
     assert_eq!(names(&d), vec!["USELESS_IS_CHECK", "USELESS_IS_CHECK"], "{d:#?}");
@@ -679,4 +679,14 @@ fn local_class_members_use_implicit_types_of_later_functions() {
         let d = check_resolved_with(&text, &[], &[]);
         assert!(d.is_empty(), "{text}\n{d:#?}");
     }
+}
+
+#[test]
+fn no_ambiguity_for_error_typed_arguments() {
+    if stdlib_jar().is_none() {
+        return;
+    }
+    // kotlinc 2.3.21 reports only the unresolved reference (containsErrorTypeForSuppressingAmbiguityError).
+    let d = check_resolved("fun f(a: Int): Int {\n    val c = undefinedThing + 1\n    return a + c\n}\n", &[]);
+    assert_eq!(names(&d), vec!["UNRESOLVED_REFERENCE"], "{d:#?}");
 }

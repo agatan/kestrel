@@ -141,6 +141,8 @@ pub struct LanguageSettings {
     pub warning_levels: FxHashMap<String, WarningLevel>,
     pub all_warnings_as_errors: bool,
     pub suppress_warnings: bool,
+    /// `-Xreport-all-warnings`: warnings are reported even when the compilation has errors.
+    pub report_all_warnings: bool,
     /// `-XXLanguage:+Feature` / `-XXLanguage:-Feature`.
     pub language_features: Vec<(String, bool)>,
     pub context_parameters: bool,
@@ -201,6 +203,7 @@ impl LanguageSettings {
                 match arg.as_str() {
                     "-Werror" | "-Xwarnings-as-errors" | "-Xall-warnings-as-errors" => s.all_warnings_as_errors = true,
                     "-nowarn" | "-Xsuppress-warnings" => s.suppress_warnings = true,
+                    "-Xreport-all-warnings" => s.report_all_warnings = true,
                     "-Xcontext-parameters" => s.context_parameters = true,
                     _ => s.unknown_args.push(arg.clone()),
                 }
