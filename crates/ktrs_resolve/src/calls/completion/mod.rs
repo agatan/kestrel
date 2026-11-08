@@ -129,7 +129,14 @@ pub fn initial_type_of_candidate(host: &dyn ResolutionHost, candidate: &Candidat
     if !candidate.substitutor_initialized() {
         return t;
     }
-    candidate.substitutor().substitute_or_self(ctx, t)
+    // `initialTypeOfCandidate`: variables fixed already (e.g. by the analysis of overloads by
+    // lambda return type) are substituted.
+    let t = candidate.substitutor().substitute_or_self(ctx, t);
+    let system = candidate.system_ref();
+    if system.not_fixed_type_variables().len() == system.all_type_variables().len() {
+        return t;
+    }
+    system.build_current_substitutor().substitute_or_self(ctx, t)
 }
 
 /// `FirCallCompleter.completeCall(call, resolutionMode)`.
