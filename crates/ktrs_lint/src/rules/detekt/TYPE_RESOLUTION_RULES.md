@@ -60,7 +60,7 @@ detekt's default-detekt-config.yml.
 | PropertyUsedBeforeDeclaration | potential-bugs | no | ported |
 | CharArrayToStringCall | potential-bugs | no | ported |
 | MissingSuperCall | potential-bugs | no | ported |
-| CanBeNonNullable | style | no | not yet |
+| CanBeNonNullable | style | no | ported |
 | ForbiddenNamedParam | style | no | ported |
 | AbstractClassCanBeConcreteClass | style | yes | ported |
 | AbstractClassCanBeInterface | style | yes | ported |
@@ -93,9 +93,9 @@ detekt's default-detekt-config.yml.
 | UseSumOfInsteadOfFlatMapSize | style | no | ported |
 | DoubleNegativeExpression | style | no | ported |
 | UnnecessaryReversed | style | no | ported |
-| UnnecessaryFullyQualifiedName | style | no | not yet |
+| UnnecessaryFullyQualifiedName | style | no | ported |
 
-Total: 93 rules; 87 ported (all 43 active by default).
+Total: 93 rules; 93 ported (all 43 active by default).
 
 
 ## Validation of the remaining-rule ports (2026-11-08)
@@ -140,16 +140,6 @@ not a guarantee that every failure requires a resolver change.
 | UnnecessaryInnerClass | Incorrectly reports an inner class that invokes an outer function-valued member (1 failing upstream case). |
 | UnnecessaryLet | Parameter-reference counting and invoke handling differ from detekt (4 failing upstream cases). |
 
-### Other unported rules
-
-The nine rules below had no implementation in either consumed patch and remain unported.
-Their upstream analysis requirements still need a complete implementation and test port:
-
-- CanBeNonNullable: assignments, writes, delegates and nullability across all references.
-- UnnecessaryFullyQualifiedName: scope-sensitive accessibility, imports and shadowing.
-
-Remaining: **2** rules, all disabled by default.
-
 ### Ported later (2026-11-08, started by Codex, verified here)
 
 All upstream spec cases ported as tests: CouldBeSequence, NullCheckOnMutableProperty,
@@ -172,4 +162,21 @@ annotations, annotations of implicitly typed functions, `==` resolving to `equal
 qualifiers). UseIfEmptyOrIfBlank followed once members of JVM-mapped classes hidden by Kotlin
 (`CharSequence.isEmpty()` of JDK 15+, `List.reversed()` of JDK 21) are hidden at call sites,
 and UnnecessaryReversed with it. UnusedImport landed with all its upstream cases (infix operation references, constructor references matched by text, alias-aware imported names); an
-untested CanBeNonNullable are in `docs/wip/detekt-style-typed-rules.patch`.
+untested CanBeNonNullable draft was kept in a patch (since consumed, see below).
+
+### Last two rules (2026-11-08)
+
+Remaining: **0** rules.
+
+- CanBeNonNullable: all 130 upstream cases ported; 125 pass, the 5 that detekt itself marks
+  `@Disabled` (delegate body types, KT-66039, and the Kotlin 2.3 `if` typing change) are ignored
+  with that reason and fail here just as in detekt. New semantic fact:
+  `property_delegate_calls` (the `provideDelegate`/`getValue`/`setValue` calls of a property
+  delegate, `KtPropertyDelegate.mainReference.resolveToSymbols()`).
+- UnnecessaryFullyQualifiedName: all 94 upstream cases (78 tests plus 16 parameterized rows)
+  pass, none ignored. Qualified types are resolved by name (`class_type`, longest package
+  prefix), class literals through their `KClass<T>` type, calls through `call()`. The
+  name-collision scope (`scopeContext(...).compositeScope` without default imports) is
+  rebuilt from explicit and star imports, the file's package, enclosing classes (own and
+  inherited callables, nested classifiers of the class, its supertypes and companion),
+  preceding local declarations and enclosing parameters.

@@ -37,7 +37,7 @@ classpaths) is exported with the private registry token obtained by Gradle itsel
 | Body conformance (resolution/inference, latest-LV config, ~10,050 tests, 0 aborted) | precision 58.8%, recall 64.7% (~69% of FPs are in experimental-feature tests) |
 | Checker conformance | precision 88.2%, recall 81.6% (scored factories) |
 | Conformance runners | sharded child processes, < 1.4 GB, 13-19 s per suite |
-| detekt rules | 134 syntax rules + 91/93 type-resolution rules (all 43 default-active) |
+| detekt rules | 134 syntax rules + 93/93 type-resolution rules (all 43 default-active) |
 | ktlint wrapper rules | 100/100 |
 | Custom rules | YAML pattern rules (`ktrs-rules.yml`) and JS/TS script rules (embedded QuickJS); examples in `docs/examples/ktrs-rules.yml`; real-project typed lint with them: 5.2 s |
 
@@ -122,11 +122,11 @@ depends on. Model export only needs Gradle configuration.
    JVM checkers, inline/suspend, use-site annotation targets, REDUNDANT_MODALITY_MODIFIER.
 4. Resolver facts needed by lint rules: UNREACHABLE_CODE, extension `invoke`, `this.x =` in object literals, delegated local types, sources
    of for-loop/delegate calls, suspend conversion of callable references, `suspend {}`.
-5. Remaining 2 detekt type rules (none default-active: CanBeNonNullable, UnnecessaryFullyQualifiedName; an unregistered, untested CanBeNonNullable draft is in `docs/wip/detekt-style-typed-rules.patch`); 12 rules landed on 2026-11-08 with
-   their upstream cases, nine more are partial ports in `docs/wip/`; see
-   `crates/ktrs_lint/src/rules/detekt/TYPE_RESOLUTION_RULES.md` for the rule list and exclusion
-   reasons. Lint release tests: 5,175 passed, 0 failed, 108 ignored; no new
-   ignored cases. Script-rule cost (~1.5x parse): add Rust-side selectors such as ESLint-style
+5. All 93 detekt type-resolution rules are ported (CanBeNonNullable and
+   UnnecessaryFullyQualifiedName were the last, with all their upstream cases; the only
+   ignored ones are the 5 CanBeNonNullable cases detekt itself disables); see
+   `crates/ktrs_lint/src/rules/detekt/TYPE_RESOLUTION_RULES.md`. Lint release tests: 5,719
+   passed, 0 failed, 114 ignored. Script-rule cost (~1.5x parse): add Rust-side selectors such as ESLint-style
    callee filters before calling JS.
 6. Performance: cold `ktrs check` of the full real project is 6.6 s wall / 64 s CPU on 12 cores
    (8 performance + 4 efficiency cores; 44 s with RAYON_NUM_THREADS=1, so the parallel overhead

@@ -931,6 +931,38 @@ impl SemanticBackend for FileSemantic<'_> {
         out
     }
 
+    fn property_delegate_calls(&self, node: NodeId) -> Vec<api::CallInfo> {
+        use ktrs_sema::hir::Desugaring::*;
+        let t = self.tree;
+        let node = if t.node(node).kind == PROPERTY_DELEGATE {
+            match t.children(node).find(|c| ktrs_lint_psi_is_expression(t.node(*c).kind)) {
+                Some(e) => e,
+                None => return Vec::new(),
+            }
+        } else {
+            node
+        };
+        // The operator calls are generated with the delegate expression as their fake source:
+        // `provideDelegate` in the delegate's body, `getValue`/`setValue` in the accessors'.
+        let mut out = Vec::new();
+        for b in 0..self.bodies.len() as u32 {
+            let arena = self.arena(b);
+            crate::body::model::walk(arena, self.bodies[b as usize].root, &mut |e| {
+                let expr = arena.expr(e);
+                let generated = matches!(expr.source.kind, SrcKind::Desugared(DelegatedPropertyGetter | DelegatedPropertySetter | DelegatedPropertyDelegateExpression));
+                if expr.source.node.0 != node.0 || !generated || !matches!(expr.kind, ExprKind::Call { .. }) {
+                    return;
+                }
+                if let Some(info) = self.call_info(node, b, e) {
+                    if matches!(self.symbol_info(info.symbol).name.as_str(), "provideDelegate" | "getValue" | "setValue") {
+                        out.push(info);
+                    }
+                }
+            });
+        }
+        out
+    }
+
     fn is_exhaustive_when(&self, node: NodeId) -> bool {
         let Some(&(b, e)) = self.exprs.get(&node.0) else { return false };
         let ExprKind::When { exhaustiveness, .. } = &self.arena(b).expr(e).kind else { return false };

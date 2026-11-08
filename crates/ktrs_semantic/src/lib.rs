@@ -358,6 +358,9 @@ pub trait SemanticBackend: Sync {
     /// The implicit `iterator`, `hasNext` and `next` calls of a `for` expression
     /// (`KtForExpression.mainReference.resolveToSymbols()`).
     fn for_loop_calls(&self, node: NodeId) -> Vec<CallInfo>;
+    /// The `provideDelegate`, `getValue` and `setValue` operator calls of a property delegate
+    /// (`PROPERTY_DELEGATE` or its expression; `KtPropertyDelegate.mainReference.resolveToSymbols()`).
+    fn property_delegate_calls(&self, node: NodeId) -> Vec<CallInfo>;
     /// The symbol a name reference (`REFERENCE_EXPRESSION`, `this`, a type's user type) resolves to.
     fn reference(&self, node: NodeId) -> Option<SymbolHandle>;
     /// Symbol declared by `node` (`FUN`, `PROPERTY`, `CLASS`, `OBJECT_DECLARATION`, `VALUE_PARAMETER`,
@@ -462,6 +465,9 @@ impl<'a> Semantic<'a> {
     }
     pub fn for_loop_calls(self, node: NodeId) -> Vec<Call<'a>> {
         self.backend.for_loop_calls(node).into_iter().map(|info| Call { sem: self, info }).collect()
+    }
+    pub fn property_delegate_calls(self, node: NodeId) -> Vec<Call<'a>> {
+        self.backend.property_delegate_calls(node).into_iter().map(|info| Call { sem: self, info }).collect()
     }
     /// `mainReference.resolveToSymbol()`.
     pub fn reference(self, node: NodeId) -> Option<Symbol<'a>> {

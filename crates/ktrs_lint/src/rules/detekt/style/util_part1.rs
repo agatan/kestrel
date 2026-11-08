@@ -160,6 +160,13 @@ pub fn path_glob_to_regex(meta: &RuleMeta, key: &str, glob: &str) -> JavaRegex {
     JavaRegex::new(&pattern).unwrap_or_else(|e| invalid_config(meta, key, format!("invalid pattern {glob:?}: {e}")))
 }
 
+/// detekt `String.fullyQualifiedNameGlobToRegex()`: `*` and `?` stay within one segment, `**`
+/// spans segments.
+pub fn fully_qualified_name_glob_to_regex(meta: &RuleMeta, key: &str, glob: &str) -> JavaRegex {
+    let pattern = glob.replace('.', "\\.").replace("**", "//").replace('*', "[^.]*").replace('?', "[^.]").replace("//", r".*(?=\.)");
+    JavaRegex::new(&pattern).unwrap_or_else(|e| invalid_config(meta, key, format!("invalid pattern {glob:?}: {e}")))
+}
+
 /// `config(default) { it.map(String::pathGlobToRegex) }`.
 pub fn path_glob_regexes(meta: &RuleMeta, config: &Config, key: &str, default: &[&str]) -> Vec<JavaRegex> {
     config.str_list_or(key, default).iter().map(|g| path_glob_to_regex(meta, key, g)).collect()

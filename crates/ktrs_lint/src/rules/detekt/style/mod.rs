@@ -66,6 +66,8 @@ mod use_sum_of_instead_of_flat_map_size;
 mod nullable_boolean_check;
 mod use_empty_counterpart;
 mod unused_import;
+mod can_be_non_nullable;
+mod unnecessary_fully_qualified_name;
 mod unused_private_property;
 mod unused_private_function;
 mod abstract_class_can_be_interface;
@@ -201,6 +203,8 @@ pub fn providers() -> Vec<RuleProvider> {
         use_empty_counterpart::provider(),
         nullable_boolean_check::provider(),
         use_sum_of_instead_of_flat_map_size::provider(),
+        can_be_non_nullable::provider(),
+        unnecessary_fully_qualified_name::provider(),
     ]
 }
 
