@@ -50,7 +50,7 @@ mod contracts;
 mod context;
 pub mod extras;
 mod jvm_annotations;
-mod jvm_names;
+pub(crate) mod jvm_names;
 mod jvm_provider;
 mod members;
 pub mod render;

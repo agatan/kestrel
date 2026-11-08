@@ -802,6 +802,13 @@ pub struct MetadataWriter {
     pub strings: Vec<String>,
     pub string_table: StringTableTypes,
     indices: std::collections::HashMap<String, i32>,
+    /// What each index was interned as, so a table can be rebuilt in another order.
+    entries: Vec<Entry>,
+}
+#[derive(Clone, Debug)]
+enum Entry {
+    String(String),
+    Class(String),
 }
 impl MetadataWriter {
     pub fn new() -> Self {
@@ -814,6 +821,7 @@ impl MetadataWriter {
         }
         let index = self.strings.len() as i32;
         self.indices.insert(value.clone(), index);
+        self.entries.push(Entry::String(value.clone()));
         self.strings.push(value);
         if let Some(record) = self.string_table.record.last_mut().filter(|r| {
             r.predefined_index.is_none()
@@ -835,6 +843,7 @@ impl MetadataWriter {
         }
         let index = self.strings.len() as i32;
         self.indices.insert(value.clone(), index);
+        self.entries.push(Entry::Class(value.clone()));
         let mut record = StringTableRecord::default();
         if value.contains('$') {
             self.strings.push(value);
@@ -850,6 +859,12 @@ impl MetadataWriter {
         }
         self.string_table.record.push(record);
         index
+    }
+    pub(crate) fn reintern(&self, index: i32, into: &mut MetadataWriter) -> i32 {
+        match &self.entries[index as usize] {
+            Entry::String(s) => into.string(s.as_str()),
+            Entry::Class(c) => into.class_name(c.as_str()),
+        }
     }
     pub fn annotation(&self, kind: i32, message: &impl EncodeMessage) -> ClassAnnotation<'static> {
         let table = self.string_table.to_bytes();

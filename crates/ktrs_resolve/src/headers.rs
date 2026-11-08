@@ -14,6 +14,7 @@ use ktrs_jvm::classfile::writer::{ClassWriter, FieldWriter, MethodWriter};
 use ktrs_jvm::classfile::Constant;
 use ktrs_jvm::classfile::{access as a, InnerClass};
 use ktrs_jvm::classfile::{Annotation, Annotations, ElementValue};
+use ktrs_jvm::metadata::intern_order::{self, Slot};
 use ktrs_jvm::metadata::{flags as mf, proto as p};
 use ktrs_sema::hir::{ClassKind, DeclId, DeclKind, HirFile, Modality, Visibility};
 use ktrs_sema::name::ClassId;
@@ -60,26 +61,18 @@ pub fn emit(
                 .as_deref()
                 .unwrap_or("main"),
         };
+        // Top-level callables and typealiases, in declaration order (metadata interning order).
         let mut top = Vec::new();
         for &d in &file.declarations {
             match symbols.get(d) {
                 Some(DeclSymbol::Class(c)) if c.data().like != ClassLikeKind::TypeAlias => {
                     e.class(c, d, &mut out)?
                 }
-                Some(DeclSymbol::Callable(c)) => top.push(c),
-                Some(DeclSymbol::Class(_)) => {}
+                Some(symbol @ (DeclSymbol::Callable(_) | DeclSymbol::Class(_))) => top.push(symbol),
                 _ => {}
             }
         }
-        let aliases: Vec<_> = file
-            .declarations
-            .iter()
-            .filter_map(|&d| match symbols.get(d) {
-                Some(DeclSymbol::Class(c)) if c.data().like == ClassLikeKind::TypeAlias => Some(c),
-                _ => None,
-            })
-            .collect();
-        if !top.is_empty() || !aliases.is_empty() {
+        if !top.is_empty() {
             let stem = source
                 .path
                 .file_stem()
@@ -113,19 +106,23 @@ pub fn emit(
                 .map(|n| n.to_string_lossy().into_owned());
             let mut meta = Meta::default();
             let mut package = p::Package::default();
-            for c in top {
-                e.callable(
-                    &mut writer,
-                    &mut meta,
-                    &mut package.function,
-                    &mut package.property,
-                    c,
-                    true,
-                    false,
-                )?;
-            }
-            for c in aliases {
-                package.type_alias.push(meta.alias(c)?);
+            for symbol in top {
+                match symbol {
+                    DeclSymbol::Callable(c) => e.callable(
+                        &mut writer,
+                        &mut meta,
+                        &mut package.function,
+                        &mut package.property,
+                        c,
+                        true,
+                        false,
+                    )?,
+                    DeclSymbol::Class(alias) => {
+                        package.type_alias.push(meta.alias(alias)?);
+                        meta.order.push(Slot::TypeAlias(package.type_alias.len() - 1));
+                    }
+                    _ => unreachable!("filtered above"),
+                }
             }
             if e.module != "main" {
                 package.jvm_package_module_name = Some(meta.string(e.module));
@@ -360,11 +357,13 @@ impl Emitter<'_> {
                     Some(DeclSymbol::Class(nested))
                         if nested.data().like == ClassLikeKind::TypeAlias =>
                     {
-                        cp.type_alias.push(meta.alias(nested)?)
+                        cp.type_alias.push(meta.alias(nested)?);
+                        meta.order.push(Slot::TypeAlias(cp.type_alias.len() - 1));
                     }
                     Some(DeclSymbol::Class(nested)) => {
                         cp.nested_class_name
                             .push(meta.string(nested.class_id().short_name().as_str()));
+                        meta.order.push(Slot::NestedClass(cp.nested_class_name.len() - 1));
                         if matches!(
                             nested
                                 .data()
@@ -462,6 +461,7 @@ impl Emitter<'_> {
                             name: Some(meta.string(n)),
                             ..Default::default()
                         });
+                        meta.order.push(Slot::EnumEntry(cp.enum_entry.len() - 1));
                     }
                     Some(DeclSymbol::Callable(call)) => self.callable(
                         &mut writer,
@@ -489,29 +489,18 @@ impl Emitter<'_> {
                 "Lkotlin/enums/EnumEntries;",
                 a::PRIVATE | a::STATIC | a::FINAL | a::SYNTHETIC,
             ));
-            let mut values =
-                MethodWriter::new("values", format!("(){array}"), a::PUBLIC | a::STATIC);
-            values.annotations.invisible.push(Annotation {
-                type_descriptor: "Lorg/jetbrains/annotations/NotNull;".into(),
-                elements: Vec::new(),
-            });
-            writer.methods.push(values);
-            let mut value_of = MethodWriter::new(
+            // Unlike full compilation, -Xheader-mode emits values/valueOf without nullability
+            // annotations (getEntries keeps @NotNull).
+            writer.methods.push(MethodWriter::new(
+                "values",
+                format!("(){array}"),
+                a::PUBLIC | a::STATIC,
+            ));
+            writer.methods.push(MethodWriter::new(
                 "valueOf",
                 format!("(Ljava/lang/String;)L{};", writer.name),
                 a::PUBLIC | a::STATIC,
-            );
-            value_of.annotations.invisible.push(Annotation {
-                type_descriptor: "Lorg/jetbrains/annotations/NotNull;".into(),
-                elements: Vec::new(),
-            });
-            value_of
-                .invisible_parameter_annotations
-                .push(vec![Annotation {
-                    type_descriptor: "Lorg/jetbrains/annotations/NotNull;".into(),
-                    elements: Vec::new(),
-                }]);
-            writer.methods.push(value_of);
+            ));
             let mut entries = MethodWriter::new(
                 "getEntries",
                 "()Lkotlin/enums/EnumEntries;",
@@ -594,6 +583,7 @@ impl Emitter<'_> {
                     value_parameter: values,
                     ..Default::default()
                 });
+                meta.order.push(Slot::Function(cp.function.len() - 1));
             }
         }
         bridges::emit(self, c, d, &mut writer)?;
@@ -1343,6 +1333,7 @@ impl Emitter<'_> {
                 prop.jvm_property_signature = Some(ps);
             }
             properties.push(prop);
+            meta.order.push(Slot::Property(properties.len() - 1));
         } else if c.kind() == CallableKind::Function {
             let (m, params) = self.method(c, static_, interface)?;
             meta.register(&data.type_parameters);
@@ -1354,13 +1345,17 @@ impl Emitter<'_> {
                 type_parameter: meta.parameters(&data.type_parameters)?,
                 receiver_type: sig.receiver.map(|t| meta.ty(t)).transpose()?,
                 value_parameter: meta.values(&params)?,
-                jvm_method_signature: if m.name == c.name().as_str() && m.signature.is_none() && !status.has(sf::SUSPEND) {
-                    None
-                } else {
-                    Some(p::JvmMethodSignature{name:Some(meta.string(&m.name)),desc:if status.has(sf::SUSPEND){Some(meta.string(&m.descriptor))}else{None}})
+                jvm_method_signature: {
+                    // JvmSignatureSerializer.methodSignature: only what metadata cannot rebuild.
+                    let name = (m.name != c.name().as_str()).then(|| meta.string(&m.name));
+                    let ret = crate::body::implicit::return_type(self.phase, c);
+                    let desc = requires_function_signature(sig.receiver, &sig.value_parameters, ret, &m.descriptor)
+                        .then(|| meta.string(&m.descriptor));
+                    (name.is_some() || desc.is_some()).then_some(p::JvmMethodSignature { name, desc })
                 },
                 ..Default::default()
             });
+            meta.order.push(Slot::Function(functions.len() - 1));
             if !matches!(
                 status.visibility,
                 Visibility::Private | Visibility::PrivateToThis
@@ -1384,18 +1379,27 @@ impl Emitter<'_> {
         value: Metadata,
         out: &mut Vec<(String, Vec<u8>)>,
     ) -> Result<(), String> {
+        // Header mode drops top-level initializers, so facades get no `<clinit>`; classes keep
+        // it for their singleton/companion/enum-entry fields.
+        let is_class = matches!(value, Metadata::Class(_));
         let annotation = match value {
-            Metadata::Class(c) => meta.writer.annotation(1, &c),
-            Metadata::Package(p) => meta.writer.annotation(2, &p),
-            Metadata::MultifilePackage(p, facade) => {
-                let mut a = meta.writer.annotation(5, &p);
+            Metadata::Class(mut c) => {
+                intern_order::canonicalize_class(&meta.writer, &mut c, &meta.order).annotation(1, &c)
+            }
+            Metadata::Package(mut p) => {
+                intern_order::canonicalize_package(&meta.writer, &mut p, &meta.order).annotation(2, &p)
+            }
+            Metadata::MultifilePackage(mut p, facade) => {
+                let mut a =
+                    intern_order::canonicalize_package(&meta.writer, &mut p, &meta.order).annotation(5, &p);
                 a.elements
                     .push(("xs".into(), ElementValue::String(facade.into())));
                 a
             }
         };
         w.annotations.visible.push(annotation);
-        if w.fields
+        if is_class
+            && w.fields
             .iter()
             .any(|f| f.access_flags & a::STATIC != 0 && f.constant_value.is_none())
             && !w.methods.iter().any(|m| m.name == "<clinit>")
@@ -1404,7 +1408,7 @@ impl Emitter<'_> {
                 .push(MethodWriter::new("<clinit>", "()V", a::STATIC));
         }
         for field in &mut w.fields {
-            if field.access_flags & a::STATIC != 0
+            if field.access_flags & (a::STATIC | a::ENUM) == a::STATIC
                 && field.annotations.invisible.is_empty()
                 && field.descriptor.starts_with('L')
                 && field.access_flags & a::PUBLIC != 0
@@ -1427,6 +1431,8 @@ impl Emitter<'_> {
 struct Meta {
     writer: ktrs_jvm::metadata::writer::MetadataWriter,
     params: Vec<TypeParamId>,
+    /// Declaration order of the protobuf's members; the string table is rebuilt from it.
+    order: Vec<Slot>,
 }
 impl Meta {
     fn string(&mut self, s: &str) -> i32 {
@@ -1763,6 +1769,28 @@ fn descriptor(t: TypeId, boxed: bool, return_: bool) -> Result<String, String> {
         TypeKind::IntegerLiteral { .. } => Ok("I".into()),
         _ => Err(format!("unsupported JVM type: {t:?}")),
     }
+}
+/// `FirJvmSignatureSerializer.requiresFunctionSignature`: whether `desc` differs from the
+/// descriptor a reader rebuilds from class ids alone (type parameters/flexible types: always).
+fn requires_function_signature(
+    receiver: Option<TypeId>,
+    params: &[ValueParam],
+    ret: TypeId,
+    desc: &str,
+) -> bool {
+    let default = |t: TypeId| match t.kind() {
+        TypeKind::Class { class, .. } => Some(crate::library::jvm_names::map_class(&class.as_string())),
+        _ => None,
+    };
+    let mut sb = String::from("(");
+    for t in receiver.into_iter().chain(params.iter().map(|p| p.ty)) {
+        let Some(d) = default(t) else { return true };
+        sb.push_str(&d);
+    }
+    sb.push(')');
+    let Some(d) = default(ret) else { return true };
+    sb.push_str(&d);
+    sb != desc
 }
 fn generic(t: TypeId) -> bool {
     match t.kind() {

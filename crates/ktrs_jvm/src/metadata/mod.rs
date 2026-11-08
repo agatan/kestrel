@@ -9,6 +9,7 @@
 pub mod bit_encoding;
 pub mod builtins;
 pub mod flags;
+pub mod intern_order;
 pub mod module_mapping;
 pub mod name_resolver;
 pub mod proto;
