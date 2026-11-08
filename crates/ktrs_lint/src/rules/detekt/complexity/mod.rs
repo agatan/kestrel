@@ -21,10 +21,16 @@ mod too_many_functions;
 
 // Rules requiring type resolution.
 mod long_parameter_list;
+mod named_arguments;
+mod nested_scope_functions;
+mod replace_safe_call_chain_with_run;
 
 /// In detekt's ComplexityProvider order (rules requiring type resolution are not ported).
 pub fn providers() -> Vec<RuleProvider> {
     vec![
+        named_arguments::provider(),
+        nested_scope_functions::provider(),
+        replace_safe_call_chain_with_run::provider(),
         long_method::provider(),
         large_class::provider(),
         complex_interface::provider(),

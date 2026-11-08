@@ -1,8 +1,8 @@
 # ktrs status (handoff document)
 
 Last updated: 2026-11-08, handoff point (keep this file current at every milestone; it is the
-entry point for anyone taking over). At this point: working tree clean, no agents running,
-HEAD builds, real-project check = 0 diagnostics, unfinished work saved in `docs/wip/`.
+entry point for anyone taking over). Detekt type-rule validation is in progress; a separate job is editing the resolver.
+Last real-project check at handoff: 0 diagnostics. Unfinished work is recorded in `docs/wip/`.
 
 ## Goal
 
@@ -28,7 +28,7 @@ type-checked (exporting the rest needs private registry credentials).
 | Body conformance (resolution/inference, latest-LV config, ~10,050 tests, 0 aborted, 5 internal errors) | precision 57.3%, recall 64.1% (~69% of FPs are in experimental-feature tests) |
 | Checker conformance | precision 84.0%, recall 81.6% (scored factories) |
 | Conformance runners | sharded child processes, < 1.4 GB, 13-19 s per suite |
-| detekt rules | 134 syntax rules + 59/93 type-resolution rules (all 43 default-active) |
+| detekt rules | 134 syntax rules + 62/93 type-resolution rules (all 43 default-active) |
 | ktlint wrapper rules | 100/100 |
 | Custom rules | YAML pattern rules (`ktrs-rules.yml`) and JS/TS script rules (embedded QuickJS) |
 
@@ -70,8 +70,9 @@ type-checked (exporting the rest needs private registry credentials).
 4. Resolver facts needed by lint rules: UNREACHABLE_CODE, extension `invoke`, `"".isEmpty()`
    resolving to kotlin.text, `this.x =` in object literals, delegated local types, sources
    of for-loop/delegate calls, suspend conversion of callable references, `suspend {}`.
-5. Remaining 34 detekt type rules (none default-active; untested partial port of 10 in
-   `docs/wip/codex-detekt-type-rules-partial.patch`); script-rule cost (~1.5x parse; add
+5. Remaining 31 detekt type rules (none default-active). NamedArguments, NestedScopeFunctions,
+   and ReplaceSafeCallChainWithRun are validated against 35 upstream cases; the other
+   applied partial ports are being validated (see `docs/wip/README.md`); script-rule cost (~1.5x parse; add
    Rust-side selectors such as ESLint-style callee filters before calling JS).
 6. Performance: profile the full real project once the complete model is available.
 

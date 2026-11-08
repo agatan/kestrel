@@ -10,9 +10,9 @@ detekt's default-detekt-config.yml.
 | Rule | Rule set | Active by default | Status |
 |---|---|---|---|
 | LongParameterList | complexity | yes | ported |
-| NestedScopeFunctions | complexity | no | not yet |
-| ReplaceSafeCallChainWithRun | complexity | no | not yet |
-| NamedArguments | complexity | no | not yet |
+| NestedScopeFunctions | complexity | no | ported |
+| ReplaceSafeCallChainWithRun | complexity | no | ported |
+| NamedArguments | complexity | no | ported |
 | CoroutineLaunchedInTestWithoutRunTest | coroutines | no | not yet |
 | InjectDispatcher | coroutines | yes | ported |
 | RedundantSuspendModifier | coroutines | yes | ported |
@@ -103,4 +103,4 @@ detekt's default-detekt-config.yml.
 | UnnecessaryReversed | style | no | not yet |
 | UnnecessaryFullyQualifiedName | style | no | not yet |
 
-Total: 93 rules; 59 ported (all 43 active by default).
+Total: 93 rules; 62 ported (all 43 active by default).
