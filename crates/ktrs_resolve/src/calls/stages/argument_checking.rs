@@ -336,7 +336,7 @@ pub fn check_arguments(host: &mut dyn ResolutionHost, candidate: &CandidateRef, 
         }
         if let AtomExpr::Implicit { value, .. } = &argument.expr {
             if value.produces_inapplicable_candidate() {
-                sink.report_diagnostic(ResolutionDiagnostic::InaccessibleFromClassHeader);
+                sink.report_diagnostic(ResolutionDiagnostic::of_inaccessible_receiver(value));
             }
         }
         let parameter = mapping.iter().find(|(a, _)| Rc::ptr_eq(a, argument)).map(|(_, p)| *p);

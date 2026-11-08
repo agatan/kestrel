@@ -257,6 +257,9 @@ fn map_inapplicable_candidate_error(host: &dyn ResolutionHost, candidate: &Candi
             ResolutionDiagnostic::WrongNumberOfTypeArguments { desired_count, symbol } => {
                 Some(d("WRONG_NUMBER_OF_TYPE_ARGUMENTS", qs, vec![desired_count.to_string(), render_symbol(*symbol)]))
             }
+            ResolutionDiagnostic::MissingInnerClassConstructorReceiver { .. } => Some(d("INNER_CLASS_CONSTRUCTOR_NO_RECEIVER", qs, vec![render_symbol(candidate.symbol())])),
+            ResolutionDiagnostic::InaccessibleOuterClassReceiver { class } => Some(d("INACCESSIBLE_OUTER_CLASS_RECEIVER", qs, vec![class.class_id().as_string()])),
+            ResolutionDiagnostic::InaccessibleFromClassHeader => Some(d("INSTANCE_ACCESS_BEFORE_SUPER_CALL", qs, vec!["<this>".into()])),
             // `genericDiagnostic.takeIf { candidate.symbol !is FirSyntheticFunctionSymbol }`
             _ if candidate.symbol().callable().is_some_and(crate::body::synthetic_calls::is_fake_function) => None,
             _ => Some(generic.clone()),

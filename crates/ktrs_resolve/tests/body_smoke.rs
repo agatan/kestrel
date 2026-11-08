@@ -327,3 +327,9 @@ fn imported_inherited_members_of_objects() {
     let p = resolve("package a\nimport a.K.f\nimport a.K.p\nopen class Base { fun f() {}\n val p = 1 }\nobject K : Base()\nfun t() { f(); p }\n");
     assert_eq!(reported(&p), vec![]);
 }
+
+#[test]
+fn outer_class_receiver_of_nested_class() {
+    let p = resolve("class Outer {\n    fun function() = 42\n    inner class Inner\n    class Nested {\n        fun f() = function()\n        fun g() = Inner()\n    }\n}\n");
+    assert_eq!(reported(&p), vec![("INACCESSIBLE_OUTER_CLASS_RECEIVER", "function".to_string()), ("INACCESSIBLE_OUTER_CLASS_RECEIVER", "Inner".to_string())]);
+}

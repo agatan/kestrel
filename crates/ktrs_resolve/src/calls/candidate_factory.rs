@@ -154,8 +154,10 @@ impl CandidateFactory {
                 result.add_diagnostic(ResolutionDiagnostic::NotFunctionAsOperator { symbol: s });
             }
         }
-        if dispatch_inaccessible.is_some() || extension_inaccessible.is_some() {
-            result.add_diagnostic(ResolutionDiagnostic::InaccessibleFromClassHeader);
+        for receiver in [&dispatch_inaccessible, &extension_inaccessible] {
+            if let Some(Some(AtomExpr::Implicit { value, .. })) = receiver {
+                result.add_diagnostic(ResolutionDiagnostic::of_inaccessible_receiver(value));
+            }
         }
         // `baseConstraintStorageForCandidate` of the inference session (evaluated here: all its
         // inputs are known at creation).

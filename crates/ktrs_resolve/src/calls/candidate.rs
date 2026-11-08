@@ -232,6 +232,19 @@ pub enum ForbiddenNamedArgumentsTarget {
 }
 
 impl ResolutionDiagnostic {
+    /// `FirInaccessibleReceiverExpression.toInaccessibleReceiverDiagnostic()` of an implicit
+    /// receiver that produces an inapplicable candidate.
+    pub fn of_inaccessible_receiver(value: &crate::tower_data::ImplicitValueRef) -> ResolutionDiagnostic {
+        use crate::tower_data::{ImplicitBoundSymbol, ImplicitValueKind, InaccessibleReceiverKind};
+        match (value.kind, value.bound_symbol) {
+            (ImplicitValueKind::Inaccessible(InaccessibleReceiverKind::OuterClassOfNonInner), ImplicitBoundSymbol::Class(class)) => {
+                ResolutionDiagnostic::InaccessibleOuterClassReceiver { class }
+            }
+            (ImplicitValueKind::Inaccessible(InaccessibleReceiverKind::ClassHeader), _) => ResolutionDiagnostic::InaccessibleFromClassHeader,
+            (kind, bound) => panic!("not an inapplicable inaccessible receiver: {kind:?} {bound:?}"),
+        }
+    }
+
     /// `applicability`.
     pub fn applicability(&self) -> CandidateApplicability {
         use CandidateApplicability as A;
