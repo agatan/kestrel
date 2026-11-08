@@ -49,16 +49,20 @@ classpaths) is exported with the private registry token obtained by Gradle itsel
 | `gradle compileKotlin compileTestKotlin compileTestFixturesKotlin` after KSP | 101 s (113 tasks executed) |
 | ktrs prerequisites: KSP + generator tasks (deps' compileKotlin from build cache) / model export | 23 s / 6 s |
 | `ktrs check` without cache (types + type-resolution `detekt` lint of all tasks) / model export | 6.6 s (64 s CPU on 12 cores, 44 s single-threaded: body resolution 3.85 s, checkers 0.35 s, lint 1.1 s) / 22 s (only when build files change) |
-| `ktrs check` with the incremental cache (`build/ktrs/cache/`): cold / unchanged / edit in a leaf module / body edit in the most widely used module / declaration edit there | 6.6 s / 0.2 s / 1.2 s (2 of 178 sessions analyzed) / 0.56 s (1 session: dependents see its declarations only) / 9.3 s (172 sessions) |
+| `ktrs check` with the incremental cache (`build/ktrs/cache/`): cold / unchanged / new unused function in the most widely used module / signature change of a function used by a few compilations / revert | 6.6 s / 0.3 s / 0.56 s (1 of 178 sessions analyzed) / 0.7 s (3 sessions) / 0.7 s; class header, type alias or operator changes still re-check every dependent (~7 s) |
 
 Incremental cache: output and exit code are byte-identical to an uncached run (checked on the
 real project: cold, warm, leaf edit, shared-module edit, revert; text and checkstyle). A session
 is re-analyzed when its sources or the declarations of a compilation it depends on change
 (transitively). `--fix` does not use the lint cache.
-Dependents are keyed by the declaration-level text of their dependencies (`cache::abi_text`:
-bodies of explicitly typed / `Unit` functions, typed property initializers and accessors, `init`
-blocks and secondary constructor bodies dropped; `inline`, `const` and `contract` bodies kept),
-so a body edit re-checks only its own compilation.
+Dependents see the declaration-level text of their dependencies split by name (`abi.rs`):
+the structure (classes and their headers, constructors, enum entries, type aliases, operator
+convention members, `fun interface` members) is always visible; top-level and member functions
+and properties are visible to a session only when its files mention their name or a class whose
+supertypes include their class, and members whose text keeps a body (implicit types, `inline`,
+`const`, contracts) make the names they mention visible too. Bodies that cannot change declared
+types are not part of it (`abi_drops`), so a body edit re-checks only its own compilation.
+Per-file summaries are cached in `abi.bin` by content hash.
 
 KSP needs compiled dependencies: without a build cache hit the KSP step compiles the modules it
 depends on. Model export only needs Gradle configuration.
@@ -135,8 +139,7 @@ depends on. Model export only needs Gradle configuration.
    Tried without gain: lock-free insert-only scope maps, inline interner storage, bigger fronts,
    one lint batch over all detekt tasks. Not done: PGO (needs a public training project whose
    model can be exported), `Reference`/`Decl`/`TypeRef` size, lint per-file semantic maps,
-   declaration edits in a widely used module re-analyze every dependent compilation (needs
-   per-file lookup tracking like kotlinc's IC).
+   class header edits in a widely used module still re-analyze every dependent compilation.
 
 ## Work in progress (`docs/wip/`)
 

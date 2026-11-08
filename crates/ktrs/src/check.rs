@@ -34,7 +34,7 @@ struct Fingerprints {
     sessions: Vec<Key>,
 }
 
-fn fingerprints(project: &ktrs_project::Project, jdk: Option<&Path>, lint_files: &[&Path], known_files: &FxHashMap<PathBuf, (Key, Key, Key)>) -> Result<Fingerprints, String> {
+fn fingerprints(project: &ktrs_project::Project, jdk: Option<&Path>, lint_files: &[&Path], store: &Store) -> Result<Fingerprints, String> {
     let mut names = FxHashSet::default();
     if let Some(s) = project.sessions.iter().find(|s| !names.insert(s.name.as_str())) {
         return Err(format!("two compilations are named {}", s.name));
@@ -44,8 +44,8 @@ fn fingerprints(project: &ktrs_project::Project, jdk: Option<&Path>, lint_files:
     paths.extend(lint_files);
     paths.sort();
     paths.dedup();
-    let contents = cache::content_keys(&paths, known_files)?;
-    let sessions = cache::session_keys(project, environment, &contents.keys, &contents.abi)?;
+    let contents = cache::content_keys(&paths, &store.files, &store.summaries)?;
+    let sessions = cache::session_keys(project, environment, &contents.keys, &contents.summaries)?;
     Ok(Fingerprints { environment, contents, sessions })
 }
 
@@ -81,7 +81,7 @@ pub fn run(dir: &Path, format: &str, fix: bool, extra: &[crate::ExtraRules]) -> 
     let store = Store::load(dir);
     let lint_files: Vec<&Path> = groups.iter().flatten().flat_map(|g| g.files.iter().map(|p| p.as_path())).collect();
     let mut fp = match &project {
-        Ok(p) => fingerprints(p, jdk.as_deref(), &lint_files, &store.files).map_err(|e| eprintln!("warning: the check cache is not used: {e}")).ok(),
+        Ok(p) => fingerprints(p, jdk.as_deref(), &lint_files, &store).map_err(|e| eprintln!("warning: the check cache is not used: {e}")).ok(),
         Err(_) => None,
     };
     let t_fingerprints = t0.elapsed();
@@ -89,6 +89,12 @@ pub fn run(dir: &Path, format: &str, fix: bool, extra: &[crate::ExtraRules]) -> 
         if fp.contents.read > 0 || fp.contents.known.len() != store.files.len() {
             if let Err(e) = store.save_files(&fp.contents.known) {
                 eprintln!("warning: the file hash cache was not saved: {e}");
+            }
+            // The summaries of the current contents (of the files read now and the others).
+            let current: FxHashMap<Key, std::sync::Arc<crate::abi::AbiSummary>> =
+                fp.contents.keys.iter().map(|(p, c)| (*c, fp.contents.summaries[p.as_path()].clone())).collect();
+            if let Err(e) = store.save_summaries(&current) {
+                eprintln!("warning: the ABI summary cache was not saved: {e}");
             }
         }
     }

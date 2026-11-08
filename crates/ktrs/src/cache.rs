@@ -3,8 +3,8 @@
 //! Results are reused only when every input they depend on is unchanged:
 //! - type check, per compilation (session): the session fingerprint ([`session_keys`]) covers
 //!   the ktrs executable, the JDK image, the compilation's settings, the contents of its Kotlin
-//!   and Java sources, the metadata of its binary classpath and, transitively, the fingerprints
-//!   of the sessions it depends on (source dependencies and friends). The cached value is what
+//!   and Java sources, the metadata of its binary classpath and what it can see of the sources
+//!   of the sessions it depends on, transitively (`abi::visible_dependency_key`). The cached value is what
 //!   the session contributes to the report after kotlinc's per-compilation filtering.
 //! - lint, per (detekt task group, file): the key covers the group's settings (configuration and
 //!   custom rule file contents), the file's path and content and, for groups linting with type
@@ -22,12 +22,15 @@ use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
 use siphasher::sip128::{Hasher128, SipHasher13};
 
+use std::sync::Arc;
+
+use crate::abi::AbiSummary;
 use ktrs_project::Project;
 
 pub type Key = u128;
 
 /// Bumped when the meaning of cached values changes without a change of the executable.
-const FORMAT: &str = "ktrs-check-cache-1";
+const FORMAT: &str = "ktrs-check-cache-2";
 
 pub struct KeyHasher(SipHasher13);
 
@@ -106,115 +109,27 @@ fn stat_into(path: &Path, h: &mut KeyHasher) -> Result<(), String> {
     Ok(())
 }
 
-/// The declaration-level ("ABI") text of a Kotlin file: what other compilations can observe
-/// of it. Bodies that cannot change the declarations' types are dropped: bodies of functions with
-/// an explicit return type or a block body (`Unit`), initializers and accessor bodies of
-/// properties with an explicit type, `init` blocks and secondary constructor bodies — unless the
-/// declaration is `inline`/`const` or the body declares a `contract` (callers' smart casts).
-/// Everything else (signatures, annotations, implicitly typed bodies, delegates) is kept.
+/// The declaration-level text of a file (test helper; see [`crate::abi`]).
 #[cfg(test)]
 fn abi_text(path: &Path, text: &str) -> String {
     if !is_kotlin_file(path) {
         return text.to_owned();
     }
-    abi_text_of(&ktrs_syntax::parse_file(text), text)
+    crate::abi::abi_text_of(&ktrs_syntax::parse_file(text), text)
 }
 
 fn is_kotlin_file(path: &Path) -> bool {
     path.extension().and_then(|e| e.to_str()) == Some("kt")
 }
 
-/// [`abi_text`] of a parsed `.kt` file.
-fn abi_text_of(t: &ktrs_syntax::SyntaxTree, text: &str) -> String {
-    use ktrs_syntax::kind::SyntaxKind::*;
-    use ktrs_syntax::NodeId;
-    let has_modifier = |n: NodeId, k: ktrs_syntax::SyntaxKind| {
-        t.children(n).filter(|c| t.kind(*c) == MODIFIER_LIST).any(|m| t.children(m).any(|c| t.kind(c) == k))
-    };
-    let mentions_contract = |n: NodeId| t.node_text(n).contains("contract");
-    // The body of a function/accessor-like node: its BLOCK or the expression after `=`.
-    let body = |n: NodeId| -> Option<NodeId> {
-        let mut after_eq = false;
-        for c in t.children(n) {
-            match t.kind(c) {
-                BLOCK => return Some(c),
-                EQ => after_eq = true,
-                k if after_eq && !k.is_token() => return Some(c),
-                _ => {}
-            }
-        }
-        None
-    };
-    let mut drop: Vec<(u32, u32)> = Vec::new();
-    for n in t.descendants(NodeId::ROOT) {
-        match t.kind(n) {
-            FUN => {
-                if has_modifier(n, INLINE_KEYWORD) {
-                    continue;
-                }
-                let Some(b) = body(n) else { continue };
-                let params = t.children(n).position(|c| t.kind(c) == VALUE_PARAMETER_LIST);
-                let typed = params.is_some_and(|i| t.children(n).skip(i + 1).take_while(|c| *c != b).any(|c| t.kind(c) == TYPE_REFERENCE));
-                if (typed || t.kind(b) == BLOCK) && !mentions_contract(b) {
-                    drop.push((t.node(b).start, t.node(b).end));
-                }
-            }
-            PROPERTY => {
-                // `val x: T` (not the receiver of `val R.x`): a type reference after the colon.
-                let kinds: Vec<_> = t.children(n).filter(|c| !matches!(t.kind(*c), WHITE_SPACE | EOL_COMMENT | BLOCK_COMMENT)).map(|c| t.kind(c)).collect();
-                let typed = kinds.windows(2).any(|w| w[0] == COLON && w[1] == TYPE_REFERENCE);
-                if !typed || has_modifier(n, CONST_KEYWORD) || has_modifier(n, INLINE_KEYWORD) {
-                    continue;
-                }
-                let mut after_eq = false;
-                for c in t.children(n) {
-                    match t.kind(c) {
-                        EQ => after_eq = true,
-                        PROPERTY_ACCESSOR if !has_modifier(c, INLINE_KEYWORD) => {
-                            if let Some(b) = body(c).filter(|b| !mentions_contract(*b)) {
-                                drop.push((t.node(b).start, t.node(b).end));
-                            }
-                        }
-                        k if after_eq && !k.is_token() => {
-                            drop.push((t.node(c).start, t.node(c).end));
-                            after_eq = false;
-                        }
-                        _ => {}
-                    }
-                }
-            }
-            CLASS_INITIALIZER | SECONDARY_CONSTRUCTOR => {
-                if let Some(b) = t.children(n).find(|c| t.kind(*c) == BLOCK) {
-                    drop.push((t.node(b).start, t.node(b).end));
-                }
-            }
-            _ => {}
-        }
-    }
-    drop.sort();
-    let mut out = String::with_capacity(text.len());
-    let mut pos = 0usize;
-    for (start, end) in drop {
-        let (start, end) = (start as usize, end as usize);
-        if start < pos {
-            continue;
-        }
-        out.push_str(&text[pos..start]);
-        out.push_str("{}");
-        pos = end;
-    }
-    out.push_str(&text[pos..]);
-    out
-}
-
 /// Content hashes of files.
 pub struct Contents {
     pub keys: FxHashMap<PathBuf, Key>,
-    /// Hash of each file's [`abi_text`]: what other compilations see of it.
-    pub abi: FxHashMap<PathBuf, Key>,
-    /// (path, metadata key, content key, ABI key) of the files whose metadata had settled when
-    /// they were read: their keys are reused while the metadata stays the same.
-    pub known: Vec<(PathBuf, Key, Key, Key)>,
+    /// What other compilations see of each file.
+    pub summaries: FxHashMap<PathBuf, Arc<AbiSummary>>,
+    /// (path, metadata key, content key) of the files whose metadata had settled when they were
+    /// read: their keys are reused while the metadata stays the same.
+    pub known: Vec<(PathBuf, Key, Key)>,
     /// Files read in this run.
     pub read: usize,
     /// Syntax trees of the `.kt` files read in this run (the analysis takes them instead of
@@ -226,13 +141,15 @@ pub struct Contents {
 /// file system's timestamp granularity, a later write could keep the size and times.
 const SETTLE_NANOS: i128 = 2_000_000_000;
 
-/// Content hashes of files (read as UTF-8 like the analysis and the linter do), reusing the
-/// `known` hash of a file (by path: metadata key, content key) while its metadata (device,
-/// inode, size, modification and change times) is unchanged.
-pub fn content_keys(paths: &[&Path], known: &FxHashMap<PathBuf, (Key, Key, Key)>) -> Result<Contents, String> {
+/// Content hashes and ABI summaries of files (read as UTF-8 like the analysis and the linter
+/// do), reusing the `known` hash of a file (by path: metadata key, content key) and the summary
+/// of its content while its metadata (device, inode, size, modification and change times) is
+/// unchanged.
+pub fn content_keys(paths: &[&Path], known: &FxHashMap<PathBuf, (Key, Key)>, summaries: &FxHashMap<Key, Arc<AbiSummary>>) -> Result<Contents, String> {
     use std::os::unix::fs::MetadataExt;
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|e| format!("system time: {e}"))?.as_nanos() as i128;
-    let results: Vec<(PathBuf, (Key, Key), Option<Key>, Option<Option<ktrs_syntax::SyntaxTree>>)> = paths
+    type Read = (PathBuf, Key, Arc<AbiSummary>, Option<Key>, Option<Option<ktrs_syntax::SyntaxTree>>);
+    let results: Vec<Read> = paths
         .par_iter()
         .map(|p| {
             let err = |e: std::io::Error| format!("{}: {e}", p.display());
@@ -241,46 +158,47 @@ pub fn content_keys(paths: &[&Path], known: &FxHashMap<PathBuf, (Key, Key, Key)>
             let mtime = m.mtime() as i128 * 1_000_000_000 + m.mtime_nsec() as i128;
             let ctime = m.ctime() as i128 * 1_000_000_000 + m.ctime_nsec() as i128;
             let stat = KeyHasher::new("file metadata").u64(m.dev()).u64(m.ino()).u64(m.size()).key(mtime as u128).key(ctime as u128).finish();
-            if let Some((s, c, a)) = known.get(*p) {
-                if *s == stat {
-                    return Ok((p.to_path_buf(), (*c, *a), Some(stat), None));
+            if let Some((s, c)) = known.get(*p) {
+                if let (true, Some(summary)) = (*s == stat, summaries.get(c)) {
+                    return Ok((p.to_path_buf(), *c, summary.clone(), Some(stat), None));
                 }
             }
             let text = std::fs::read_to_string(p).map_err(err)?;
             let settled = mtime.max(ctime) < now - SETTLE_NANOS;
             let tree = is_kotlin_file(p).then(|| ktrs_syntax::parse_file(&text));
-            let abi = match &tree {
-                Some(t) => abi_text_of(t, &text),
-                None => text.clone(),
+            let summary = match &tree {
+                Some(t) => crate::abi::summarize_kotlin(t, &text),
+                None => crate::abi::summarize_whole(&text),
             };
-            let keys = (KeyHasher::new("content").str(&text).finish(), KeyHasher::new("abi").str(&abi).finish());
-            Ok((p.to_path_buf(), keys, settled.then_some(stat), Some(tree)))
+            Ok((p.to_path_buf(), KeyHasher::new("content").str(&text).finish(), Arc::new(summary), settled.then_some(stat), Some(tree)))
         })
         .collect::<Result<_, String>>()?;
-    let read = results.iter().filter(|r| r.3.is_some()).count();
-    let known = results.iter().filter_map(|(p, (c, a), s, _)| Some((p.clone(), (*s)?, *c, *a))).collect();
-    let abi = results.iter().map(|(p, (_, a), _, _)| (p.clone(), *a)).collect();
+    let read = results.iter().filter(|r| r.4.is_some()).count();
+    let known = results.iter().filter_map(|(p, c, _, s, _)| Some((p.clone(), (*s)?, *c))).collect();
     let mut keys = FxHashMap::default();
+    let mut file_summaries = FxHashMap::default();
     let mut trees = FxHashMap::default();
-    for (p, (c, _), _, tree) in results {
+    for (p, c, a, _, tree) in results {
         if let Some(Some(t)) = tree {
             trees.insert(p.clone(), t);
         }
+        file_summaries.insert(p.clone(), a);
         keys.insert(p, c);
     }
-    Ok(Contents { keys, abi, known, read, trees })
+    Ok(Contents { keys, summaries: file_summaries, known, read, trees })
 }
 
 /// The fingerprint of every session (by index).
 /// `contents` must have the key of every Kotlin and Java source.
-pub fn session_keys(project: &Project, environment: Key, contents: &FxHashMap<PathBuf, Key>, abi: &FxHashMap<PathBuf, Key>) -> Result<Vec<Key>, String> {
+pub fn session_keys(project: &Project, environment: Key, contents: &FxHashMap<PathBuf, Key>, summaries: &FxHashMap<PathBuf, Arc<AbiSummary>>) -> Result<Vec<Key>, String> {
     let mut classpath: Vec<&Path> = project.sessions.iter().flat_map(|s| s.binary_classpath.iter().map(|p| p.as_path())).collect();
     classpath.sort();
     classpath.dedup();
     let stats: FxHashMap<&Path, Key> = classpath.par_iter().map(|p| Ok((*p, stat_key(p)?))).collect::<Result<_, String>>()?;
-    // A session's results depend on its own sources and on what it can see of the compilations
-    // it depends on: their declarations (`abi_text`), not their bodies.
-    let own_key = |s: &ktrs_project::Session, sources: &FxHashMap<PathBuf, Key>| -> Key {
+    let own: Vec<Key> = project
+        .sessions
+        .iter()
+        .map(|s| {
             let mut h = KeyHasher::new("session");
             h.key(environment).str(&s.name);
             h.str(&format!("{:?}", s.compilation)).str(&format!("{:?}", s.settings)).str(&format!("{:?}", s.plugins));
@@ -294,18 +212,23 @@ pub fn session_keys(project: &Project, environment: Key, contents: &FxHashMap<Pa
             }
             h.str("sources");
             for p in s.kotlin_sources.iter().chain(&s.java_sources) {
-                h.path(p).key(sources[p.as_path()]);
+                h.path(p).key(contents[p.as_path()]);
             }
             h.str("classpath");
             for p in &s.binary_classpath {
                 h.path(p).key(stats[p.as_path()]);
             }
             h.finish()
-    };
-    let own: Vec<Key> = project.sessions.iter().map(|s| own_key(s, contents)).collect();
-    let own_abi: Vec<Key> = project.sessions.iter().map(|s| own_key(s, abi)).collect();
+        })
+        .collect();
+    fn sources<'a>(s: &'a ktrs_project::Session, summaries: &'a FxHashMap<PathBuf, Arc<AbiSummary>>) -> Vec<(&'a Path, &'a AbiSummary)> {
+        s.kotlin_sources.iter().chain(&s.java_sources).map(|p| (p.as_path(), &*summaries[p.as_path()])).collect()
+    }
     let n = project.sessions.len();
+    // A session's results depend on its own sources and on what it can see of the compilations
+    // it depends on (transitively): see `abi::visible_dependency_key`.
     Ok((0..n)
+        .into_par_iter()
         .map(|i| {
             let mut seen = vec![false; n];
             let mut stack = vec![i];
@@ -316,11 +239,10 @@ pub fn session_keys(project: &Project, environment: Key, contents: &FxHashMap<Pa
                 let s = &project.sessions[j];
                 stack.extend(s.source_dependencies.iter().chain(&s.friends).map(|d| d.0 as usize));
             }
+            let own_files: Vec<&AbiSummary> = sources(&project.sessions[i], summaries).into_iter().map(|(_, a)| a).collect();
+            let deps: Vec<(&Path, &AbiSummary)> = (0..n).filter(|j| seen[*j] && *j != i).flat_map(|j| sources(&project.sessions[j], summaries)).collect();
             let mut h = KeyHasher::new("closure");
-            h.key(own[i]);
-            for (j, _) in seen.iter().enumerate().filter(|(j, s)| **s && *j != i) {
-                h.key(own_abi[j]);
-            }
+            h.key(own[i]).key(crate::abi::visible_dependency_key(&own_files, &deps));
             h.finish()
         })
         .collect())
@@ -455,7 +377,14 @@ struct TypesFile {
 
 #[derive(Serialize, Deserialize, Default)]
 struct FilesFile {
-    files: Vec<(PathBuf, String, String, String)>,
+    files: Vec<(PathBuf, String, String)>,
+}
+
+/// `abi.bin`: ABI summaries by content key (binary: they hold many name hashes).
+#[derive(Serialize, Deserialize, Default)]
+struct SummariesFile {
+    format: String,
+    summaries: Vec<(Key, AbiSummary)>,
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -471,7 +400,9 @@ pub struct Store {
     /// By lint key.
     pub lint: FxHashMap<Key, FileLint>,
     /// By path: (metadata key, content key), see [`content_keys`].
-    pub files: FxHashMap<PathBuf, (Key, Key, Key)>,
+    pub files: FxHashMap<PathBuf, (Key, Key)>,
+    /// ABI summaries by content key.
+    pub summaries: FxHashMap<Key, Arc<AbiSummary>>,
 }
 
 fn hex(k: Key) -> String {
@@ -501,12 +432,25 @@ fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<(), String> {
     std::fs::rename(&tmp, path).map_err(|e| format!("{}: {e}", path.display()))
 }
 
+fn read_summaries(path: &Path) -> Result<FxHashMap<Key, Arc<AbiSummary>>, String> {
+    let bytes = match std::fs::read(path) {
+        Ok(b) => b,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(FxHashMap::default()),
+        Err(e) => return Err(format!("{}: {e}", path.display())),
+    };
+    let file: SummariesFile = bincode::deserialize(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+    if file.format != FORMAT {
+        return Ok(FxHashMap::default());
+    }
+    Ok(file.summaries.into_iter().map(|(k, s)| (k, Arc::new(s))).collect())
+}
+
 impl Store {
     /// Loads the cache of a project directory. An unreadable cache file is reported and
     /// treated as empty (the results are recomputed).
     pub fn load(project_dir: &Path) -> Store {
         let dir = project_dir.join("build/ktrs/cache");
-        let mut store = Store { sessions: FxHashMap::default(), lint: FxHashMap::default(), files: FxHashMap::default(), dir };
+        let mut store = Store { sessions: FxHashMap::default(), lint: FxHashMap::default(), files: FxHashMap::default(), summaries: FxHashMap::default(), dir };
         let types = read_json::<TypesFile>(&store.dir.join("types.json"))
             .and_then(|f| f.unwrap_or_default().sessions.into_iter().map(|(name, key, report)| Ok((name, (unhex(&key)?, report)))).collect::<Result<_, String>>());
         match types {
@@ -520,18 +464,35 @@ impl Store {
             Err(e) => eprintln!("warning: ignoring the lint cache: {e}"),
         }
         let files = read_json::<FilesFile>(&store.dir.join("files.json"))
-            .and_then(|f| f.unwrap_or_default().files.into_iter().map(|(p, s, c, a)| Ok((p, (unhex(&s)?, unhex(&c)?, unhex(&a)?)))).collect::<Result<_, String>>());
+            .and_then(|f| f.unwrap_or_default().files.into_iter().map(|(p, s, c)| Ok((p, (unhex(&s)?, unhex(&c)?)))).collect::<Result<_, String>>());
         match files {
             Ok(f) => store.files = f,
             Err(e) => eprintln!("warning: ignoring the file hash cache: {e}"),
         }
+        match read_summaries(&store.dir.join("abi.bin")) {
+            Ok(s) => store.summaries = s,
+            Err(e) => eprintln!("warning: ignoring the ABI summary cache: {e}"),
+        }
         store
     }
 
-    pub fn save_files(&self, files: &[(PathBuf, Key, Key, Key)]) -> Result<(), String> {
+    pub fn save_files(&self, files: &[(PathBuf, Key, Key)]) -> Result<(), String> {
         std::fs::create_dir_all(&self.dir).map_err(|e| format!("{}: {e}", self.dir.display()))?;
-        let file = FilesFile { files: files.iter().map(|(p, s, c, a)| (p.clone(), hex(*s), hex(*c), hex(*a))).collect() };
+        let file = FilesFile { files: files.iter().map(|(p, s, c)| (p.clone(), hex(*s), hex(*c))).collect() };
         write_json(&self.dir.join("files.json"), &file)
+    }
+
+    /// Saves the summaries of the current files' contents (`summaries` by content key).
+    pub fn save_summaries(&self, summaries: &FxHashMap<Key, Arc<AbiSummary>>) -> Result<(), String> {
+        std::fs::create_dir_all(&self.dir).map_err(|e| format!("{}: {e}", self.dir.display()))?;
+        let mut entries: Vec<(Key, AbiSummary)> = summaries.iter().map(|(k, s)| (*k, (**s).clone())).collect();
+        entries.sort_by_key(|(k, _)| *k);
+        let file = SummariesFile { format: FORMAT.to_owned(), summaries: entries };
+        let path = self.dir.join("abi.bin");
+        let bytes = bincode::serialize(&file).map_err(|e| format!("{}: {e}", path.display()))?;
+        let tmp = path.with_extension(format!("tmp{}", std::process::id()));
+        std::fs::write(&tmp, bytes).map_err(|e| format!("{}: {e}", tmp.display()))?;
+        std::fs::rename(&tmp, &path).map_err(|e| format!("{}: {e}", path.display()))
     }
 
     pub fn save_types(&self, sessions: Vec<(String, Key, SessionReport)>) -> Result<(), String> {
@@ -563,21 +524,22 @@ mod tests {
         let d = temp_dir("contents");
         let f = d.join("a.kt");
         std::fs::write(&f, "fun a() = 1").expect("write");
-        let first = content_keys(&[f.as_path()], &FxHashMap::default()).expect("hash");
+        let no_summaries = FxHashMap::default();
+        let first = content_keys(&[f.as_path()], &FxHashMap::default(), &no_summaries).expect("hash");
         assert_eq!(first.read, 1);
         // Just written: not settled, so not reusable.
         assert!(first.known.is_empty());
         std::fs::write(&f, "fun a() = 2").expect("write");
-        let second = content_keys(&[f.as_path()], &FxHashMap::default()).expect("hash");
+        let second = content_keys(&[f.as_path()], &FxHashMap::default(), &no_summaries).expect("hash");
         assert_ne!(first.keys[&f], second.keys[&f]);
         // A known entry is reused while the metadata matches, and ignored once it differs.
         let stat = KeyHasher::new("unused").finish();
-        let known: FxHashMap<PathBuf, (Key, Key, Key)> = [(f.clone(), (stat, 42, 43))].into_iter().collect();
-        let third = content_keys(&[f.as_path()], &known).expect("hash");
+        let known: FxHashMap<PathBuf, (Key, Key)> = [(f.clone(), (stat, 42))].into_iter().collect();
+        let third = content_keys(&[f.as_path()], &known, &no_summaries).expect("hash");
         assert_eq!(third.keys[&f], second.keys[&f]);
         assert_eq!(third.read, 1);
         let missing = d.join("missing.kt");
-        assert!(content_keys(&[missing.as_path()], &FxHashMap::default()).is_err());
+        assert!(content_keys(&[missing.as_path()], &FxHashMap::default(), &no_summaries).is_err());
         std::fs::remove_dir_all(&d).expect("cleanup");
     }
 
@@ -647,7 +609,9 @@ mod tests {
             auto_corrected: true,
         };
         store.save_lint(vec![(5, FileLint { issues: vec![CachedIssue::new(&issue)], skipped: Some("why".into()) })]).expect("save");
-        store.save_files(&[(d.join("a.kt"), 1, 2, 3)]).expect("save");
+        store.save_files(&[(d.join("a.kt"), 1, 2)]).expect("save");
+        let summary = Arc::new(crate::abi::summarize_whole("class A"));
+        store.save_summaries(&[(2, summary.clone())].into_iter().collect()).expect("save");
         let loaded = Store::load(&d);
         let (key, report) = &loaded.sessions[":a:compileKotlin"];
         assert_eq!(*key, u128::MAX);
@@ -655,7 +619,8 @@ mod tests {
         let lint = &loaded.lint[&5];
         let back = lint.issues[0].issue(&mut Interner::default()).expect("issue");
         assert_eq!(format!("{back:?}"), format!("{issue:?}"));
-        assert_eq!(loaded.files[&d.join("a.kt")], (1, 2, 3));
+        assert_eq!(loaded.files[&d.join("a.kt")], (1, 2));
+        assert_eq!(loaded.summaries[&2], summary);
         std::fs::remove_dir_all(&d).expect("cleanup");
     }
 }
