@@ -14,7 +14,7 @@ use ktrs_sema::symbols::{status_flags as sf, CallableKind, CallableSymbol, Class
 use ktrs_sema::typesystem::{AbstractTypeChecker, TypeConstructor};
 use ktrs_sema::types::{TypeId, TypeKind};
 
-use super::concurrent::{leak, leak_slice, ShardedMap};
+use super::concurrent::{leak, leak_slice, ScopeMap};
 use super::copy_type::{intersect_return_types, try_calculate_return_type_for_status, DeferredReturnType};
 use super::fake_override::{create_copy_for_field, create_copy_for_function, create_copy_for_property, CopySpec};
 use super::override_checker::{
@@ -611,8 +611,8 @@ pub struct TypeIntersectionScope {
     context: &'static TypeIntersectionScopeContext,
     callable_names: NameSet,
     classifier_names: NameSet,
-    functions: ShardedMap<Name, &'static IntersectionNameEntry>,
-    properties: ShardedMap<Name, &'static IntersectionNameEntry>,
+    functions: ScopeMap<Name, &'static IntersectionNameEntry>,
+    properties: ScopeMap<Name, &'static IntersectionNameEntry>,
 }
 
 impl TypeIntersectionScope {
@@ -626,7 +626,7 @@ impl TypeIntersectionScope {
                 let context = TypeIntersectionScopeContext::new(ss, override_checker, scopes, dispatch_receiver_type, false);
                 let callable_names = scopes.iter().flat_map(|s| s.callable_names().iter().copied()).collect();
                 let classifier_names = scopes.iter().flat_map(|s| s.classifier_names().iter().copied()).collect();
-                leak(TypeIntersectionScope { context, callable_names, classifier_names, functions: ShardedMap::new(), properties: ShardedMap::new() })
+                leak(TypeIntersectionScope { context, callable_names, classifier_names, functions: ScopeMap::new(), properties: ScopeMap::new() })
             }
         }
     }

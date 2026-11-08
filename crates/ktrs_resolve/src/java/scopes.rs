@@ -33,7 +33,7 @@ use super::class_map::java_to_kotlin_class_map;
 use super::enhancement::signature::{enhanced_member_info, EnhancedSymbolsStorage};
 use super::facade::{ensure_members, java_class_info, java_member_info};
 use super::session::{JavaLanguageSettings, JavaSession};
-use crate::member_scopes::concurrent::{leak, leak_slice, ShardedMap};
+use crate::member_scopes::concurrent::{leak, leak_slice, ScopeMap, ShardedMap};
 use crate::member_scopes::intersection::{ResultOfIntersection, TypeIntersectionScopeContext};
 use crate::member_scopes::override_checker::{
     choose_intersection_visibility_or_null, is_abstract_according_to_raw_status, OverrideChecker, PlatformSpecificOverridabilityRules,
@@ -588,8 +588,8 @@ pub struct JavaClassUseSiteMemberScope {
     members: &'static ClassMembers,
     callable_names: NameSet,
     classifier_names: NameSet,
-    functions: ShardedMap<Name, &'static MembersEntry>,
-    properties: ShardedMap<Name, &'static MembersEntry>,
+    functions: ScopeMap<Name, &'static MembersEntry>,
+    properties: ScopeMap<Name, &'static MembersEntry>,
 }
 
 impl JavaClassUseSiteMemberScope {
@@ -624,8 +624,8 @@ impl JavaClassUseSiteMemberScope {
             members,
             callable_names,
             classifier_names,
-            functions: ShardedMap::new(),
-            properties: ShardedMap::new(),
+            functions: ScopeMap::new(),
+            properties: ScopeMap::new(),
         })
     }
 

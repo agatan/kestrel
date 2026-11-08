@@ -11,7 +11,7 @@ use ktrs_sema::name::{ClassId, Name};
 use ktrs_sema::symbols::{CallableKind, CallableSymbol, SyntheticKind};
 use ktrs_sema::types::TypeId;
 
-use super::concurrent::{leak, ShardedMap};
+use super::concurrent::{leak, ScopeMap};
 use super::copy_type::DeferredReturnType;
 use super::fake_override::{
     callable_id_for_substitution_override, create_copy_for_constructor, create_copy_for_field, create_copy_for_function, create_copy_for_property,
@@ -37,7 +37,7 @@ pub struct ClassSubstitutionScope {
     origin: SyntheticKind,
     new_owner_class_id: ClassId,
     /// `SubstitutionOverrideCache.overridesForFunctions/Variables/Constructors`.
-    overrides: ShardedMap<CallableSymbol, CallableSymbol>,
+    overrides: ScopeMap<CallableSymbol, CallableSymbol>,
 }
 
 impl ClassSubstitutionScope {
@@ -65,7 +65,7 @@ impl ClassSubstitutionScope {
             derived_class,
             origin,
             new_owner_class_id,
-            overrides: ShardedMap::new(),
+            overrides: ScopeMap::new(),
         })
     }
 

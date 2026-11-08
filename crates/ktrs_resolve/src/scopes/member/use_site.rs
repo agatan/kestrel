@@ -11,7 +11,7 @@ use smallvec::SmallVec;
 use ktrs_sema::name::Name;
 use ktrs_sema::symbols::{CallableKind, CallableSymbol, ClassSymbol};
 
-use super::concurrent::{leak, leak_slice, ShardedMap};
+use super::concurrent::{leak, leak_slice, ScopeMap};
 use super::intersection::{ResultOfIntersection, TypeIntersectionScopeContext};
 use super::override_checker::{similar_functions_or_both_properties, OverrideChecker};
 use super::session::ScopeSession;
@@ -46,10 +46,10 @@ pub struct ClassUseSiteMemberScope {
     supertype_scope_context: &'static TypeIntersectionScopeContext,
     callable_names: NameSet,
     classifier_names: NameSet,
-    functions: ShardedMap<Name, &'static MembersEntry>,
-    properties: ShardedMap<Name, &'static MembersEntry>,
-    functions_from_supertypes: ShardedMap<Name, Results>,
-    properties_from_supertypes: ShardedMap<Name, &'static PropertiesFromSupertypes>,
+    functions: ScopeMap<Name, &'static MembersEntry>,
+    properties: ScopeMap<Name, &'static MembersEntry>,
+    functions_from_supertypes: ScopeMap<Name, Results>,
+    properties_from_supertypes: ScopeMap<Name, &'static PropertiesFromSupertypes>,
 }
 
 impl ClassUseSiteMemberScope {
@@ -73,10 +73,10 @@ impl ClassUseSiteMemberScope {
             supertype_scope_context,
             callable_names,
             classifier_names,
-            functions: ShardedMap::new(),
-            properties: ShardedMap::new(),
-            functions_from_supertypes: ShardedMap::new(),
-            properties_from_supertypes: ShardedMap::new(),
+            functions: ScopeMap::new(),
+            properties: ScopeMap::new(),
+            functions_from_supertypes: ScopeMap::new(),
+            properties_from_supertypes: ScopeMap::new(),
         })
     }
 

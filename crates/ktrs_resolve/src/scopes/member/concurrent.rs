@@ -14,17 +14,24 @@ use rustc_hash::{FxBuildHasher, FxHashMap};
 
 const SHARDS: usize = 16;
 
-pub struct ShardedMap<K, V> {
-    shards: [RwLock<FxHashMap<K, V>>; SHARDS],
+/// Shards of the per-name caches inside individual scopes ([`ScopeMap`]): there are millions
+/// of them (a few entries each), so fewer, fuller tables keep their memory down.
+const SCOPE_SHARDS: usize = 4;
+
+pub struct ShardedMap<K, V, const N: usize = SHARDS> {
+    shards: [RwLock<FxHashMap<K, V>>; N],
 }
 
-impl<K: Eq + Hash, V: Copy> Default for ShardedMap<K, V> {
+/// A per-name cache of one scope.
+pub type ScopeMap<K, V> = ShardedMap<K, V, SCOPE_SHARDS>;
+
+impl<K: Eq + Hash, V: Copy, const N: usize> Default for ShardedMap<K, V, N> {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl<K: Eq + Hash, V: Copy> ShardedMap<K, V> {
+impl<K: Eq + Hash, V: Copy, const N: usize> ShardedMap<K, V, N> {
     pub fn new() -> Self {
         ShardedMap { shards: std::array::from_fn(|_| RwLock::new(FxHashMap::default())) }
     }
@@ -33,7 +40,7 @@ impl<K: Eq + Hash, V: Copy> ShardedMap<K, V> {
     fn shard(&self, key: &K) -> &RwLock<FxHashMap<K, V>> {
         let h = FxBuildHasher.hash_one(key) as usize;
         // The low bits feed the hash table itself; use high-ish bits for the shard.
-        &self.shards[(h >> 7) % SHARDS]
+        &self.shards[(h >> 7) % N]
     }
 
     #[inline]

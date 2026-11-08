@@ -16,7 +16,7 @@ use ktrs_sema::name::{ClassId, FqName, Name};
 use ktrs_sema::symbols::{CallableKind, CallableSymbol, ClassSymbol, SyntheticKind};
 use ktrs_sema::types::TypeId;
 
-use super::concurrent::{leak, leak_slice, ShardedMap};
+use super::concurrent::{leak, leak_slice, ScopeMap, ShardedMap};
 use super::copy_type::CallableCopyTypeCalculator;
 use super::fake_override::{create_copy_for_function, create_copy_for_property, CopySpec, DelegatedWrapperData};
 use super::override_checker::{is_method_of_any, OverrideChecker};
@@ -42,8 +42,8 @@ pub struct DelegatedMemberScope {
     dispatch_receiver_type: TypeId,
     callable_names: NameSet,
     classifier_names: NameSet,
-    functions: ShardedMap<Name, &'static [CallableSymbol]>,
-    properties: ShardedMap<Name, &'static [CallableSymbol]>,
+    functions: ScopeMap<Name, &'static [CallableSymbol]>,
+    properties: ScopeMap<Name, &'static [CallableSymbol]>,
 }
 
 impl DelegatedMemberScope {
@@ -65,8 +65,8 @@ impl DelegatedMemberScope {
             dispatch_receiver_type: default_type(containing_class),
             callable_names,
             classifier_names,
-            functions: ShardedMap::new(),
-            properties: ShardedMap::new(),
+            functions: ScopeMap::new(),
+            properties: ScopeMap::new(),
         })
     }
 
