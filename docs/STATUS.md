@@ -32,7 +32,7 @@ classpaths) is exported with the private registry token obtained by Gradle itsel
 | Conformance runners | sharded child processes, < 1.4 GB, 13-19 s per suite |
 | detekt rules | 134 syntax rules + 70/93 type-resolution rules (all 43 default-active) |
 | ktlint wrapper rules | 100/100 |
-| Custom rules | YAML pattern rules (`ktrs-rules.yml`) and JS/TS script rules (embedded QuickJS); examples in `docs/examples/ktrs-rules.yml`, +0.5 s on the real project's typed lint |
+| Custom rules | YAML pattern rules (`ktrs-rules.yml`) and JS/TS script rules (embedded QuickJS); examples in `docs/examples/ktrs-rules.yml`; real-project typed lint with them: 5.2 s |
 
 ## End-to-end timing on the real project (2026-11-08, fresh clone, warm ~/.gradle caches)
 
