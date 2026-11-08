@@ -23,6 +23,7 @@ mod variable_min_length;
 mod variable_naming;
 
 // Rules requiring type resolution.
+mod boolean_property_naming;
 mod no_name_shadowing;
 mod member_name_equals_class_name;
 
@@ -47,5 +48,6 @@ pub fn providers() -> Vec<RuleProvider> {
         variable_naming::provider(),
         member_name_equals_class_name::provider(),
         no_name_shadowing::provider(),
+        boolean_property_naming::provider(),
     ]
 }

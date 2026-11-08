@@ -15,6 +15,7 @@ mod useless_postfix_expression;
 mod util;
 
 // Rules requiring type resolution.
+mod char_array_to_string_call;
 mod nullable_to_string_call;
 mod unnecessary_not_null_check;
 mod exit_outside_main;
@@ -69,5 +70,6 @@ pub fn providers() -> Vec<RuleProvider> {
         exit_outside_main::provider(),
         unnecessary_not_null_check::provider(),
         nullable_to_string_call::provider(),
+        char_array_to_string_call::provider(),
     ]
 }

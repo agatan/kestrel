@@ -6,6 +6,7 @@ use crate::rule::RuleProvider;
 mod global_coroutine_usage;
 
 // Rules requiring type resolution.
+mod suspend_fun_with_coroutine_scope_receiver;
 mod sleep_instead_of_delay;
 mod redundant_suspend_modifier;
 mod inject_dispatcher;
@@ -18,5 +19,6 @@ pub fn providers() -> Vec<RuleProvider> {
         inject_dispatcher::provider(),
         redundant_suspend_modifier::provider(),
         sleep_instead_of_delay::provider(),
+        suspend_fun_with_coroutine_scope_receiver::provider(),
     ]
 }
