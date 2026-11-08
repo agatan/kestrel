@@ -476,6 +476,7 @@ fn check_incompatible_type_variable_upper_bounds(candidate: &Candidate, sink: &C
 
 /// `TypeVariablesInExplicitReceivers`.
 fn type_variables_in_explicit_receivers(host: &dyn ResolutionHost, candidate: &Candidate, sink: &CheckerSink<'_>) -> StageResult {
+    if super::completion::delegate::is_any_of_delegate_operators(candidate.call_info.call_site, candidate.call_info.name) { return Ok(()); }
     let Some(super::call_info::ExplicitReceiver::Expr(e)) = candidate.call_info.explicit_receiver else { return Ok(()) };
     let Some(v) = obtain_type_variable(host.resolved_type(e)) else { return Ok(()) };
     let Some(p) = v.data().original_type_parameter else { return Ok(()) };

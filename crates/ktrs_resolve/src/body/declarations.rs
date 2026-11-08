@@ -10,9 +10,7 @@
 //! current arena (their symbols and headers are created here).
 //!
 //! Not ported: scripts, REPL, code fragments, header mode, contract resolution (contracts are
-//! resolved by the DFA module from the raw description), plugin status transformers, delegated
-//! property inference sessions (`FirDelegatedPropertyInferenceSession`: delegate expressions and
-//! accessors are resolved as ordinary calls).
+//! resolved by the DFA module from the raw description), plugin status transformers.
 
 use ktrs_sema::hir::{
     AnonymousFunctionDecl, ClassKind, Code, DeclId, DeclKind, DeclRef, ExprId, ExprKind, InlineStatus, ResolvedAnonymousFunction, Stmt, TypeRefKind,
@@ -148,6 +146,12 @@ impl BodyResolver {
         if Some(code.body) == self.body_id {
             let root = f(self, code.root);
             (self.ty(root), root)
+        } else if self.deferred_publication.is_some() {
+            let (root, resolved) = self.with_private_body(code, f);
+            let resolved = super::ResolvedBody { root, ..resolved };
+            let ty = resolved.arena.expr(root).ty;
+            self.deferred_publication.as_mut().expect("deferring").push(resolved);
+            (ty, root)
         } else {
             let rb = self.with_body(code, f);
             (rb.arena.expr(rb.root).ty, rb.root)
@@ -783,8 +787,15 @@ impl BodyResolver {
                         let _ = sym.data().return_type.set(t);
                     }
                 }
+                let mut accessors_done = (false, false);
                 if let Some(delegate) = p.delegate {
-                    this.transform_property_delegate(r, sym, delegate);
+                    if matches!(r, DeclRef::File(_)) && this.phase.resolved(this.file.id, delegate.body).is_none() {
+                        accessors_done = this.transform_file_delegated_property(r, sym, delegate, p.getter, p.setter, has_implicit_type);
+                    } else if matches!(r, DeclRef::Local(_)) {
+                        let declared = sym.data().return_type.get().copied().filter(|_| !has_implicit_type);
+                        this.transform_delegated_property_accessors(r, sym, delegate, p.getter, p.setter, declared, false);
+                        accessors_done = (p.getter.is_some(), p.setter.is_some());
+                    }
                 }
                 let property_type = sym.data().return_type.get().copied();
                 // `transformBackingField` of the default backing field once the property type is
@@ -793,7 +804,7 @@ impl BodyResolver {
                     let _ = bf.data().return_type.set(t);
                 }
                 // `resolveAccessors`
-                if let Some(g) = p.getter {
+                if let Some(g) = p.getter.filter(|_| !accessors_done.0) {
                     this.transform_accessor(r, sym, this.same_arena(r, g), property_type);
                 }
                 if has_implicit_type && sym.data().return_type.get().is_none() {
@@ -809,7 +820,7 @@ impl BodyResolver {
                 if let (Some(t), DeclRef::File(_)) = (property_type, r) {
                     this.store_property_type_in_accessors(r, p.getter, p.setter, t);
                 }
-                if let Some(s) = p.setter {
+                if let Some(s) = p.setter.filter(|_| !accessors_done.1) {
                     this.transform_accessor(r, sym, this.same_arena(r, s), property_type);
                 }
                 if let Some(bf) = p.backing_field {
@@ -949,7 +960,12 @@ impl BodyResolver {
                 };
                 read(&self.arena, root)
             }
-            DeclRef::File(_) => self.phase.resolved(self.file.id, body.body).and_then(|b| read(&b.arena, b.root)),
+            DeclRef::File(_) => {
+                let staged = self.deferred_publication.as_ref().and_then(|bs| bs.iter().find(|b| b.body == body.body));
+                staged.map(|b| (&b.arena, b.root))
+                    .or_else(|| self.phase.resolved(self.file.id, body.body).map(|b| (&b.arena, b.root)))
+                    .and_then(|(arena, root)| read(arena, root))
+            }
         };
         t
     }
@@ -962,46 +978,6 @@ impl BodyResolver {
         self.resolve_code(init, |this, root| this.transform_expr(root, mode));
     }
 
-    /// `transformPropertyAccessorsWithDelegate` (the delegate expression; accessors are resolved
-    /// afterwards like regular accessors).
-    fn transform_property_delegate(&mut self, r: DeclRef, sym: CallableSymbol, delegate: Code) {
-        self.dfa.enter_delegate_expression();
-        let (t, root) = self.for_property_initializer(|this| {
-            this.resolve_code(delegate, |this, root| {
-                // `transformDelegateExpression`: `WrappedDelegate { expression, provide_delegate_call }`.
-                let ExprKind::WrappedDelegate { expression, provide_delegate_call } = this.kind(root).clone() else {
-                    let r = this.transform_expr(root, ResolutionMode::Delegate);
-                    let dr = this.xref(r);
-                    this.with_dfa(|d, h| d.exit_delegate_expression(h, dr));
-                    return r;
-                };
-                let e = this.transform_expr(expression, ResolutionMode::Delegate);
-                // Delegate inference sessions (`FirDelegatedPropertyInferenceSession`) are not
-                // wired: the delegate expression is completed on its own.
-                let e = this.complete_call(e, &ResolutionMode::ContextIndependent, false);
-                this.analyze_remaining_lambda_arguments(e);
-                // `integerLiteralAndOperatorApproximationTransformer`
-                this.approximate_integer_literal_and_operator(e, None);
-                let e = this.resolved_provide_delegate_if_successful(provide_delegate_call, e).unwrap_or(e);
-                if let ExprKind::WrappedDelegate { expression, .. } = &mut this.e_mut(root).kind {
-                    *expression = e;
-                }
-                let t = this.resolved_type(e);
-                this.set_ty(root, t);
-                let dr = this.xref(root);
-                this.with_dfa(|d, h| d.exit_delegate_expression(h, dr));
-                root
-            })
-        });
-        if let DeclRef::Local(d) = r {
-            if let DeclKind::Property(pd) = &mut self.arena.decls[d.idx()].kind {
-                pd.delegate = Some(Code { root, ..delegate });
-            }
-        }
-        let _ = (t, sym);
-
-    }
-
     /// `getResolvedProvideDelegateIfSuccessful` inside a delegate inference session: the call is
     /// resolved without completion and selected when its candidate is successful.
     fn provide_delegate_in_session_if_successful(&mut self, provide_delegate_call: ExprId, delegate: ExprId) -> Option<ExprId> {
@@ -1012,42 +988,47 @@ impl BodyResolver {
             !matches!(c.symbol(), crate::calls::candidate::CandidateSymbol::ErrorFunction | crate::calls::candidate::CandidateSymbol::ErrorProperty) && c.is_successful()
         });
         if successful {
+            let candidate = self.calls.candidate_of[&self.xref(call)].clone();
+            let ty = crate::calls::completion::initial_type_of_candidate(self, &candidate);
+            let Some(crate::calls::completion::InferenceSession::Delegate(session)) = &self.inference_session else { unreachable!("delegate session") };
+            let ty = session.provide_delegate_result_type(&candidate, ty);
+            self.set_ty(call, ty);
             return Some(call);
         }
         self.diagnostics.truncate(diagnostics);
         None
     }
 
-    /// `getResolvedProvideDelegateIfSuccessful`: `delegate.provideDelegate(thisRef, ::property)`
-    /// when it resolves, else `None` (the call is dropped with its diagnostics).
-    fn resolved_provide_delegate_if_successful(&mut self, provide_delegate_call: ExprId, delegate: ExprId) -> Option<ExprId> {
-        let diagnostics = self.diagnostics.len();
-        self.set_explicit_receiver(provide_delegate_call, Some(delegate));
-        let call = self.transform_function_call_internal(provide_delegate_call, ResolutionMode::ContextIndependent, super::expressions::CallResolutionMode::ProvideDelegate);
-        if matches!(self.callee_of(call), Some(ktrs_sema::hir::Reference::ResolvedNamed { .. })) {
-            return Some(call);
-        }
-        self.diagnostics.truncate(diagnostics);
-        None
+    /// File properties own several arenas; keep all of them private until the delegate
+    /// session has completed and written its results. Local variables use the same session
+    /// machinery in their enclosing arena.
+    fn transform_file_delegated_property(&mut self, r: DeclRef, sym: CallableSymbol, delegate: Code, getter: Option<DeclId>, setter: Option<DeclId>, has_implicit_type: bool) -> (bool, bool) {
+        let declared = sym.data().return_type.get().copied().filter(|_| !has_implicit_type);
+        let (root, resolved) = self.with_private_body(delegate, |this, _| {
+            this.transform_delegated_property_accessors(r, sym, delegate, getter, setter, declared, false)
+        });
+        self.phase.publish(self.file.id, super::ResolvedBody { root, ..resolved });
+        (getter.is_some(), setter.is_some())
     }
 
-    /// `transformLocalVariable`.
-    /// `transformPropertyAccessorsWithDelegate` of a local variable: the delegate expression is
-    /// resolved without completion, then `provideDelegate` and the accessors (only the getter for
-    /// an implicitly typed variable) inside a `FirDelegatedPropertyInferenceSession`, which is
-    /// completed (or postponed into the enclosing PCLA session) afterwards.
-    fn transform_local_delegated_variable(&mut self, r: DeclRef, sym: CallableSymbol, delegate: Code, getter: Option<DeclId>, setter: Option<DeclId>, declared: Option<TypeId>) {
+    /// `transformPropertyAccessorsWithDelegate`: resolve the delegate in dependent mode,
+    /// then provideDelegate/getValue (and setValue only for explicitly typed properties)
+    /// in one inference session. Publish property/accessor types only after completion.
+    fn transform_delegated_property_accessors(&mut self, r: DeclRef, sym: CallableSymbol, delegate: Code, getter: Option<DeclId>, setter: Option<DeclId>, declared: Option<TypeId>, is_local_variable: bool) -> ExprId {
         use crate::calls::completion::delegate::{DelegateCompletion, DelegateSession};
         use crate::calls::completion::InferenceSession;
-        let DeclRef::Local(d) = r else { unreachable!() };
+        let is_file = matches!(r, DeclRef::File(_));
         self.dfa.enter_delegate_expression();
         let root = delegate.root;
         let (expression, provide_delegate_call) = match self.kind(root).clone() {
             ExprKind::WrappedDelegate { expression, provide_delegate_call } => (expression, Some(provide_delegate_call)),
             _ => (root, None),
         };
-        // `transformDelegateExpression`: `ResolutionMode.Delegate`, then integer literal approximation.
-        let e = self.transform_expr(expression, ResolutionMode::Delegate);
+        let e = if !is_local_variable {
+            self.for_property_initializer(|this| this.transform_expr(expression, ResolutionMode::Delegate))
+        } else {
+            self.transform_expr(expression, ResolutionMode::Delegate)
+        };
         self.approximate_integer_literal_and_operator(e, None);
         let session = DelegateSession::new(self, Some(self.xref(e)));
         let outer = self.inference_session.replace(InferenceSession::Delegate(session.clone()));
@@ -1060,49 +1041,53 @@ impl BodyResolver {
                 *expression = e;
             }
             root
-        } else {
-            e
-        };
-        // The delegate field (`this$delegate` of the accessors) has the delegate's current type.
-        if root != e {
-            if let Some(t) = self.ty(e) {
-                self.set_ty(root, t);
+        } else { e };
+        if let Some(t) = self.ty(e) { self.set_ty(root, t); }
+        if let DeclRef::Local(d) = r {
+            if let DeclKind::Property(pd) = &mut self.arena.decls[d.idx()].kind {
+                pd.delegate = Some(Code { root, ..delegate });
             }
         }
-        let dr = self.xref(root);
-        self.with_dfa(|dfa, h| dfa.exit_delegate_expression(h, dr));
-        if let DeclKind::Property(pd) = &mut self.arena.decls[d.idx()].kind {
-            pd.delegate = Some(Code { root, ..delegate });
-        }
-        // With an explicit type the getter returns it: its `getValue` call is resolved against it.
-        if let (Some(t), Some(gs)) = (declared, getter.and_then(|g| self.accessor_symbol(DeclRef::Local(g)))) {
+        if let (Some(t), Some(gs)) = (declared, getter.and_then(|g| self.accessor_symbol(self.same_arena(r, g)))) {
             let _ = gs.data().return_type.set(t);
         }
-        // Without an explicit type, `setValue` does not take part in the inference.
+        let previous_bodies = if is_file { self.deferred_publication.replace(Vec::new()) } else { None };
         let deferred = std::mem::replace(&mut self.defer_getter_return_type, true);
         if let Some(g) = getter {
-            self.transform_accessor(r, sym, DeclRef::Local(g), declared);
+            self.transform_accessor(r, sym, self.same_arena(r, g), declared);
         }
         if declared.is_some() {
             if let Some(s) = setter {
-                self.transform_accessor(r, sym, DeclRef::Local(s), declared);
+                self.transform_accessor(r, sym, self.same_arena(r, s), declared);
             }
         }
         self.defer_getter_return_type = deferred;
         self.inference_session = outer;
-        let getter_body = getter.and_then(|g| match &self.arena.decls[g.idx()].kind {
-            DeclKind::PropertyAccessor(a) => a.body.map(|b| (g, b)),
-            _ => None,
-        });
-        // `currentPropertyTypeRef`: the getter type before completion (may contain variables).
-        let current_type = getter_body.and_then(|(g, b)| self.accessor_body_result_type(DeclRef::Local(g), b));
-        let current_type = match session.complete_session_or_postpone_if_non_root(self) {
+        let current_type = declared.or_else(|| getter.and_then(|g| {
+            let g = self.same_arena(r, g);
+            let DeclKind::PropertyAccessor(a) = &self.decl(g).kind else { return None };
+            self.accessor_body_result_type(g, a.body?)
+        }));
+        let completion = session.complete_session_or_postpone_if_non_root(self);
+        let completed = matches!(&completion, DelegateCompletion::Completed { .. });
+        let current_type = match completion {
             DelegateCompletion::Completed { writes, substitutor } => {
-                for w in writes {
-                    self.apply_completion_write(w);
-                }
+                for w in writes { self.apply_completion_write(w); }
+                // Delegate-field accesses are leaves, so the call results writer does not
+                // visit their types. They must carry the completed delegate type too.
                 let ctx = self.ctx;
-                current_type.map(|t| substitutor.0.substitute_or_self(ctx, t))
+                let substitute_fields = |arena: &mut ktrs_sema::hir::Body| {
+                    for expr in &mut arena.exprs {
+                        if matches!(&expr.kind, ExprKind::QualifiedAccess { callee: ktrs_sema::hir::Reference::DelegateField { property, .. }, .. } if *property == r) {
+                            expr.ty = expr.ty.map(|t| substitutor.0.substitute_or_self(ctx, t));
+                        }
+                    }
+                };
+                substitute_fields(&mut self.arena);
+                if let Some(bodies) = &mut self.deferred_publication {
+                    for body in bodies { substitute_fields(&mut body.arena); }
+                }
+                current_type.map(|t| substitutor.0.substitute_or_self(self.ctx, t))
             }
             DelegateCompletion::Postponed => current_type,
         };
@@ -1110,24 +1095,27 @@ impl BodyResolver {
             ExprKind::WrappedDelegate { expression, .. } => *expression,
             _ => root,
         };
-        if let Some(t) = self.ty(e) {
-            self.set_ty(root, t);
-        }
-        let getter_sym = getter.and_then(|g| self.accessor_symbol(DeclRef::Local(g)));
+        if let Some(t) = self.ty(e) { self.set_ty(root, t); }
         if declared.is_none() {
-            let t = current_type.map(|t| super::implicit::approximate_declaration_type(self, sym, t, true));
-            let t = t.unwrap_or_else(|| TypeId::error(ErrorKind::Other("delegated variable without getter type".into())));
+            let t = current_type.map(|t| super::implicit::approximate_declaration_type(self, sym, t, !is_file))
+                .unwrap_or_else(|| TypeId::error(ErrorKind::Other("delegated property without getter type".into())));
             let _ = sym.data().return_type.set(t);
         }
         let t = sym.data().return_type.get().copied();
-        if let (Some(t), Some(gs)) = (t, getter_sym) {
-            let _ = gs.data().return_type.set(t);
-        }
+        if let Some(t) = t { self.store_property_type_in_accessors(r, getter, setter, t); }
         if declared.is_none() {
             if let Some(s) = setter {
-                self.transform_accessor(r, sym, DeclRef::Local(s), t);
+                self.transform_accessor(r, sym, self.same_arena(r, s), t);
             }
         }
+        if completed { self.analyze_remaining_lambda_arguments(e); }
+        let dr = self.xref(root);
+        self.with_dfa(|dfa, h| dfa.exit_delegate_expression(h, dr));
+        if is_file {
+            let bodies = std::mem::replace(&mut self.deferred_publication, previous_bodies).expect("deferring accessors");
+            for body in bodies { self.phase.publish(self.file.id, body); }
+        }
+        root
     }
 
     fn transform_local_variable(&mut self, r: DeclRef) {
@@ -1146,7 +1134,7 @@ impl BodyResolver {
             // `transformPropertyAccessorsWithDelegate`: the type of an implicitly typed delegated
             // variable is the type of its getter (`getValue`).
             self.create_local_variable_accessor_symbols(d, sym);
-            self.transform_local_delegated_variable(r, sym, delegate, p.getter, p.setter, declared);
+            self.transform_delegated_property_accessors(r, sym, delegate, p.getter, p.setter, declared, true);
         } else if let Some(init) = p.initializer {
             let mode = ResolutionMode::with_expected_type_or_independent(declared);
             let root = self.transform_expr(init.root, mode);

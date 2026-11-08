@@ -34,12 +34,38 @@ classpaths) is exported with the private registry token obtained by Gradle itsel
 | lint of `detektMain` task inputs (type resolution, real project) | ~5-6 s, 4.9 GB (`./gradlew detektMain`: 378 s). All 67 modules against Gradle's SARIF reports (sources, not KSP output, whose order changes between runs): all 3069 findings matched; 2 extra, both in modules where detekt reports "compiler errors found during analysis" (it cannot resolve plugin-generated members such as `serializer()`): 1 UseOrEmpty and 1 UnreachableCode (`throw throw`, reported by kotlinc 2.3.21 `-Wextra` too). Auto-corrected findings are not in detekt's reports |
 | Injected errors (4 leaf modules: type errors, warnings, then compilable lint violations) | kotlinc 20/20 diagnostics and detekt 20/20 findings at the same positions (after porting kotlinc's no-warnings-when-errors reporting, release-specific positioning and ambiguity suppression). Edit loop: `gradlew compileKotlin` of the 4 modules 28.5 s, their `detektMain` 45-55 s; `ktrs check` of the whole project 10 s (10.3 s with `--lint-task detektMain`) |
 | Header-phase conformance (type/import diagnostics) | precision 97.9%, recall 94.3% |
-| Body conformance (resolution/inference, latest-LV config, ~10,050 tests, 0 aborted) | precision 58.8%, recall 64.7% (~69% of FPs are in experimental-feature tests) |
-| Checker conformance | precision 88.2%, recall 81.6% (scored factories) |
+| Body conformance (resolution/inference, latest-LV config, 10,150 tests, 0 aborted) | TP 5,717 / FP 4,018; precision 58.7%, recall 64.8% |
+| Checker conformance (7,498 tests, 100 aborted as on baseline) | TP 4,639 / FP 611; precision 88.4%, recall 81.6% |
 | Conformance runners | sharded child processes, < 1.4 GB, 13-19 s per suite |
 | detekt rules | 134 syntax rules + 93/93 type-resolution rules (all 43 default-active) |
 | ktlint wrapper rules | 100/100 |
 | Custom rules | YAML pattern rules (`ktrs-rules.yml`) and JS/TS script rules (embedded QuickJS); examples in `docs/examples/ktrs-rules.yml`; real-project typed lint with them: 5.2 s |
+
+## Delegated-property validation (2026-11-08)
+
+Baseline: `ee34fbe` on `wip/member-delegate-session`, measured before applying either patch.
+All release tests and conformance runs use `scripts/heavy.sh`.
+
+The 14 focused tests in `tests/member_delegated_properties.rs` check member and top-level
+property types and completed delegate-call type arguments for inject, lazy, notNull,
+provideDelegate and mutable delegates (including setter-only constraints). They also cover
+parallel publication, delayed/error-call lambdas, generic function-valued properties and
+factories returning a type variable. A successful provideDelegate returning a type variable
+uses the upstream temporary binding to expose its result scope without prematurely fixing
+outer variables. Revised lambda expected types do not register an unused return variable;
+delegate operators are exempt from TypeVariablesInExplicitReceivers, as in Kotlin.
+
+The baseline full resolver suite has 268 passing tests and 9 ignored (excluding the duplicated
+child-process summary from java_meta_annotations); body_smoke has 25 passing and 1 ignored.
+Baseline body: 10,150 cases, 1,133 skipped, 0 aborted; expected 8,828, TP 5,705, FP 4,016.
+Baseline checkers: 7,498 cases, 3,685 skipped, 100 aborted; expected 5,684, TP 4,636, FP 611.
+After the session port, body has the same case counts: TP 5,717 (+12), FP 4,018 (+2).
+Checkers has the same case counts: TP 4,639 (+3), FP 611 (unchanged). Its report
+only removes three FNs. No case without a baseline FP/FN/internal error acquires one
+in either runner.
+The baseline body report contains eight internal-error entries; seven CFG errors are fixed
+by completing delegate lambdas before their CFG exit. Private-project validation is performed
+separately by the supervisor; it is not part of this worktree's measurements.
 
 ## End-to-end timing on the real project (2026-11-08, fresh clone, warm ~/.gradle caches)
 
@@ -117,20 +143,21 @@ sessions are re-analyzed), its revert 11 s; `ktrs check <dir>` directly 0.3-1.5 
    Nondeterminism: compare several parallel runs and `RAYON_NUM_THREADS=1`.
 
 1. Body/calls compatibility. Done: synthetic calls (when/try/?:/!!/==, ACCEPT_SPECIFIC_TYPE for
-   callable references and 2.3 top-level lambdas), delegated locals/provideDelegate, contract
-   recursion guard, initialTypeOfCandidate, CFG levels for annotations/collection literals/
-   augmented assignments. The body and checker conformance runs have no internal errors (the
-   fixation-time fork points of `kt52782.kt` are resolved during completion since
-   `asConstraintSystemCompleterContext` is applied; local-class supertype loops no longer panic).
+   callable references and 2.3 top-level lambdas), delegated properties (local, member and
+   top-level, including provideDelegate), contract recursion guard, initialTypeOfCandidate,
+   CFG levels for annotations/collection literals/augmented assignments. Delegate expressions
+   and accessors share one inference session; non-local accessor arenas remain private until
+   completion writes and final property/accessor types are ready. Completion reads and writes
+   preserve arena identity. Lambda analysis finishes before the delegate's CFG exit.
    Known FP left: UPPER_BOUND_VIOLATED on recursive Java bounds (ignored test in
-   `tests/fork_point_completion.rs`). Partly done: DelegateSession (local delegated variables; member/top-level ones complete the delegate alone), PCLA+delegate FPs in
-   `pcla/issues/kt67993.kt`, RefinedTypeForDataFlow attribute.
-2. Recall: CANNOT_INFER_PARAMETER_TYPE (0/1098; reporting in
-   `docs/wip/cannot-infer-parameter-type.patch`, see `docs/wip/README.md`). The delegate inference
-   session runs for local delegated variables; member/top-level delegated properties still
-   complete their delegate alone (blocks landing the reporting: 213 false errors on the real
-   project). Stable-feature FPs after it are mostly PCLA (109), inference/pcla and
-   capturedTypes FPs (`docs/wip/captured-receiver-scopes.patch`), root-package quirk (KT-72170),
+   `tests/fork_point_completion.rs`), PCLA+delegate FPs in `pcla/issues/kt67993.kt`,
+   RefinedTypeForDataFlow attribute. The body runner still reports the pre-existing
+   `pcla/unsafeAssignmentExtra.kt` fixation error; the checker runner still aborts its
+   1200..1300 chunk with a stack overflow (100 cases), as on the baseline.
+2. Recall: CANNOT_INFER_PARAMETER_TYPE reporting is being evaluated from
+   `docs/wip/cannot-infer-parameter-type.patch` after the delegate-session port.
+   Other stable-feature FPs include PCLA, capturedTypes
+   (`docs/wip/captured-receiver-scopes.patch`), root-package quirk (KT-72170), and
    inner classes of anonymous objects as supertypes.
 3. Checkers: CFA checkers (the CFG is not kept with resolved bodies; UNREACHABLE_CODE, an
    extended checker, is computed when a file-level declaration's graph completes and is only

@@ -82,7 +82,7 @@ pub struct BodyResolver {
     /// Additional diagnostics of call errors that map to several FIR diagnostics.
     pub extra_diagnostics: Vec<ConeDiagnosticId>,
     /// The implicit value of materialized implicit receivers.
-    pub implicit_values_of: rustc_hash::FxHashMap<ExprId, crate::tower_data::ImplicitValueRef>,
+    pub implicit_values_of: rustc_hash::FxHashMap<crate::calls::ExprRef, crate::tower_data::ImplicitValueRef>,
     /// `BodyResolveContext.inferenceSession` (`None`: `FirInferenceSession.DEFAULT`).
     pub inference_session: Option<crate::calls::completion::InferenceSession>,
     /// Lambda expressions entered in dependent mode whose body is not analyzed yet.
@@ -102,6 +102,9 @@ pub struct BodyResolver {
     /// Set while the accessors of a delegated variable are resolved inside its delegate inference
     /// session: an implicit getter type is only known once the session is completed.
     pub defer_getter_return_type: bool,
+    /// While set, bodies resolved through `resolve_code` are collected here instead of being
+    /// published (the accessors of a delegated property, written by its inference session).
+    pub deferred_publication: Option<Vec<ResolvedBody>>,
     /// `FirExpressionsResolveTransformer.containingSafeCallExpression`.
     pub containing_safe_call_expression: Option<ExprId>,
     /// `FirAbstractContractResolveTransformerDispatcher.insideContractDescription`.
@@ -146,6 +149,7 @@ impl BodyResolver {
             pending_lambdas: Default::default(),
             inference_session: None,
             defer_getter_return_type: false,
+            deferred_publication: None,
             dfa: Default::default(),
             context: BodyResolveContext::new(),
             implicit_type_only,
@@ -177,36 +181,59 @@ impl BodyResolver {
     /// returns its result with the resolved arena, without publishing it (`root` of the
     /// returned body is `code.root`; `with_body` sets it).
     pub fn with_private_body<R>(&mut self, code: Code, f: impl FnOnce(&mut Self, ExprId) -> R) -> (R, ResolvedBody) {
-        let raw = self.file.body(code.body).clone();
-        let n_decls = raw.decls.len();
+        let arena = self.file.body(code.body).clone();
+        let mut resolved = ResolvedBody {
+            body: code.body,
+            decl_symbols: vec![None; arena.decls.len()],
+            arena,
+            root: code.root,
+            cone_diagnostics: Vec::new(),
+            diagnostics: Vec::new(),
+            type_ref_errors: Vec::new(),
+            synthetic_callees: Default::default(),
+        };
+        let r = self.with_resolved_body_as_current(&mut resolved, |this| f(this, code.root));
+        (r, resolved)
+    }
+
+    /// Runs `f` with the resolved (not yet published) body `rb` as the current arena.
+    pub(crate) fn with_resolved_body_as_current<R>(&mut self, rb: &mut ResolvedBody, f: impl FnOnce(&mut Self) -> R) -> R {
         let saved = ArenaState {
-            body: self.body_id.replace(code.body),
-            arena: std::mem::replace(&mut self.arena, raw),
-            local_symbols: std::mem::replace(&mut self.local_symbols, vec![None; n_decls]),
-            cone_diagnostics: std::mem::take(&mut self.cone_diagnostics),
-            diagnostics: std::mem::take(&mut self.diagnostics),
-            type_ref_errors: std::mem::take(&mut self.body_type_ref_errors),
+            body: self.body_id.replace(rb.body),
+            arena: std::mem::replace(&mut self.arena, std::mem::take(&mut rb.arena)),
+            local_symbols: std::mem::replace(&mut self.local_symbols, std::mem::take(&mut rb.decl_symbols)),
+            cone_diagnostics: std::mem::replace(&mut self.cone_diagnostics, std::mem::take(&mut rb.cone_diagnostics)),
+            diagnostics: std::mem::replace(&mut self.diagnostics, std::mem::take(&mut rb.diagnostics)),
+            type_ref_errors: std::mem::replace(&mut self.body_type_ref_errors, std::mem::take(&mut rb.type_ref_errors)),
             unit_coerced_blocks: std::mem::take(&mut self.unit_coerced_blocks),
             qualifiers_not_used_as_expression: std::mem::take(&mut self.qualifiers_not_used_as_expression),
-            synthetic_callees: std::mem::take(&mut self.synthetic_callees),
+            synthetic_callees: std::mem::replace(&mut self.synthetic_callees, std::mem::take(&mut rb.synthetic_callees)),
         };
         self.saved_arenas.push(saved);
-        let r = f(self, code.root);
+        let r = f(self);
         let saved = self.saved_arenas.pop().expect("arena stack");
-        let resolved = ResolvedBody {
-            body: code.body,
-            arena: std::mem::replace(&mut self.arena, saved.arena),
-            root: code.root,
-            decl_symbols: std::mem::replace(&mut self.local_symbols, saved.local_symbols),
-            cone_diagnostics: std::mem::replace(&mut self.cone_diagnostics, saved.cone_diagnostics),
-            diagnostics: std::mem::replace(&mut self.diagnostics, saved.diagnostics),
-            type_ref_errors: std::mem::replace(&mut self.body_type_ref_errors, saved.type_ref_errors),
-            synthetic_callees: std::mem::replace(&mut self.synthetic_callees, saved.synthetic_callees),
-        };
+        rb.arena = std::mem::replace(&mut self.arena, saved.arena);
+        rb.decl_symbols = std::mem::replace(&mut self.local_symbols, saved.local_symbols);
+        rb.cone_diagnostics = std::mem::replace(&mut self.cone_diagnostics, saved.cone_diagnostics);
+        rb.diagnostics = std::mem::replace(&mut self.diagnostics, saved.diagnostics);
+        rb.type_ref_errors = std::mem::replace(&mut self.body_type_ref_errors, saved.type_ref_errors);
+        rb.synthetic_callees = std::mem::replace(&mut self.synthetic_callees, saved.synthetic_callees);
         self.unit_coerced_blocks = saved.unit_coerced_blocks;
         self.qualifiers_not_used_as_expression = saved.qualifiers_not_used_as_expression;
         self.body_id = saved.body;
-        (r, resolved)
+        r
+    }
+
+    /// Read an arena without losing its identity: delegate completion visits both the
+    /// initializer and the unpublished accessor bodies.
+    pub(crate) fn arena_of(&self, body: Option<BodyId>) -> Option<&Body> {
+        if body == self.body_id { return Some(&self.arena); }
+        if let Some(a) = self.saved_arena(body) { return Some(a); }
+        let body = body?;
+        if let Some(b) = self.deferred_publication.as_ref().and_then(|bs| bs.iter().find(|b| b.body == body)) {
+            return Some(&b.arena);
+        }
+        self.phase.resolved(self.file.id, body).map(|b| &b.arena)
     }
 
     /// The arena of `body` when it is being resolved further out on the stack.

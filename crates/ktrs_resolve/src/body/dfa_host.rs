@@ -62,14 +62,7 @@ impl BodyResolver {
     /// published body).
     pub(crate) fn expr_of(&self, r: ExprRef) -> Option<&Expr> {
         let (body, e) = self.deref_xref(r);
-        if body == self.body_id {
-            return self.arena.exprs.get(e.idx());
-        }
-        if let Some(a) = self.saved_arena(body) {
-            return a.exprs.get(e.idx());
-        }
-        let b = self.phase.resolved(self.file.id, body?)?;
-        b.arena.exprs.get(e.idx())
+        self.arena_of(body)?.exprs.get(e.idx())
     }
 
     pub fn xref_in(&self, body: Option<BodyId>, e: ExprId) -> ExprRef {

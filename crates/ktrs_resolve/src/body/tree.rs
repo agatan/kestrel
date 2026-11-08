@@ -193,8 +193,8 @@ impl BodyResolver {
         let Some(code) = p.delegate else { return TypeId::error(ktrs_sema::types::ErrorKind::Other("no delegate".into())) };
         match property {
             DeclRef::Local(_) => self.ty(code.root).unwrap_or_else(|| TypeId::error(ktrs_sema::types::ErrorKind::Other("unresolved delegate".into()))),
-            DeclRef::File(_) => match self.phase.resolved(self.file.id, code.body) {
-                Some(b) => b.arena.expr(b.root).ty.unwrap_or_else(|| TypeId::error(ktrs_sema::types::ErrorKind::Other("unresolved delegate".into()))),
+            DeclRef::File(_) => match self.arena_of(Some(code.body)) {
+                Some(b) => b.expr(code.root).ty.unwrap_or_else(|| TypeId::error(ktrs_sema::types::ErrorKind::Other("unresolved delegate".into()))),
                 None => TypeId::error(ktrs_sema::types::ErrorKind::Other("unresolved delegate".into())),
             },
         }

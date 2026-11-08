@@ -132,6 +132,40 @@ impl DelegateSession {
         self.current.borrow_mut().replace_content_with(cs.current_storage());
     }
 
+    /// `getResolvedProvideDelegateIfSuccessful` / `findResultTypeForInnerVariableIfNeeded`:
+    /// expose the result's member scope without fixing a variable to a type that still
+    /// contains outer variables (e.g. `<K> K.provideDelegate(...): K`).
+    pub fn provide_delegate_result_type(&self, candidate: &CandidateRef, ty: ktrs_sema::types::TypeId) -> ktrs_sema::types::TypeId {
+        use crate::inference::model::position::ConstraintPosition;
+        use crate::inference::result_type_resolver::{find_result_type_or_null, ResolveDirection};
+        use ktrs_sema::types::{TypeId, TypeKind};
+        use ktrs_sema::typesystem::substitution::ConeSubstitutor;
+        use ktrs_sema::typesystem::LanguageFeature;
+
+        let mut system = candidate.system();
+        let mut bindings = Vec::new();
+        if let TypeKind::TypeVariable { var, .. } = tu::unwrap_to_simple_type_using_lower_bound(ty).kind() {
+            let var = *var;
+            if system.not_fixed_type_variables().contains_key(&var) {
+                let counted = if system.ctx().supports(LanguageFeature::EliminateSecondKindIncorporation) {
+                    system.not_fixed_type_variables().keys().copied().collect()
+                } else {
+                    system.outer_type_variables().unwrap_or_default()
+                };
+                let result = system.with_type_variables_that_are_counted_as_proper_types(counted, true, |system| {
+                    find_result_type_or_null(system, var, ResolveDirection::Unknown)
+                });
+                if let Some(result) = result {
+                    let variable = TypeId::of(TypeKind::TypeVariable { var, nullable: false });
+                    system.add_equality_constraint(variable, result, ConstraintPosition::ProvideDelegateFixation);
+                    bindings.push((var, result));
+                }
+            }
+        }
+        self.current.borrow_mut().replace_content_with(system.current_storage());
+        system.build_current_substitutor_with(&bindings).substitute_or_self(system.ctx(), ty)
+    }
+
     /// `completeSessionOrPostponeIfNonRoot(onCompletionResultsWriting)`.
     pub fn complete_session_or_postpone_if_non_root(&self, host: &mut dyn ResolutionHost) -> DelegateCompletion {
         assert!(!self.was_completion_run.get());

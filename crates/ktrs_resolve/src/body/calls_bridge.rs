@@ -266,9 +266,9 @@ impl BodyResolver {
         }
         let result = completion::complete_call(self, &candidate, mode);
         if result.writes.is_empty() {
-            if !self.ty(id).is_some_and(|t| t.is_error()) {
-                self.set_ty(id, result.result_type);
-            }
+            // FirCallCompleter writes initialType even for an unsuccessful candidate.
+            // A delegated getter must infer from that type, not the temporary error-call type.
+            self.set_ty(id, result.result_type);
             return id;
         }
         self.calls.candidate_of.remove(&r);
@@ -301,6 +301,15 @@ impl BodyResolver {
     }
 
     pub(crate) fn apply_completion_write(&mut self, w: CompletionWrite) {
+        let (body, _) = self.deref_xref(w.expr());
+        if body != self.body_id {
+            let bodies = self.deferred_publication.as_mut().expect("completion writes require a private arena");
+            let i = bodies.iter().position(|b| Some(b.body) == body).expect("live completion write arena");
+            let mut rb = bodies.remove(i);
+            self.with_resolved_body_as_current(&mut rb, |this| this.apply_completion_write(w));
+            self.deferred_publication.as_mut().expect("deferring").insert(i, rb);
+            return;
+        }
         match w {
             CompletionWrite::Call(c) => self.apply_call_write(c),
             CompletionWrite::Lambda(l) => {
@@ -744,7 +753,7 @@ impl BodyResolver {
         let bound = Some(super::expressions::this_owner(v.bound_symbol));
         let callee = Reference::BoundThis { label: None, bound, context_receiver_number: None, is_implicit: true, diagnostic: None, source: v.source };
         let e = self.alloc(Source::NONE, ExprKind::QualifiedAccess { callee, explicit_receiver: None, type_arguments: Vec::new().into(), resolved: None }, Some(v.ty()));
-        self.implicit_values_of.insert(e, v.clone());
+        self.implicit_values_of.insert(self.xref(e), v.clone());
         e
     }
 
@@ -873,41 +882,43 @@ impl ResolutionHost for BodyResolver {
 
     fn expr_kind(&self, r: ExprRef) -> crate::calls::ExprKind {
         use crate::calls::ExprKind as K;
-        let e = self.expr_of_ref(r);
+        let (body, e) = self.deref_xref(r);
+        let arena = self.arena_of(body).expect("live expression arena");
+        let xref = |e| self.xref_in(body, e);
         if let Some(q) = self.calls.qualifiers.get(&r) {
             return K::ResolvedQualifier(q.clone());
         }
-        match self.kind(e) {
+        match &arena.expr(e).kind {
             // A lambda resolved as a top-level lambda (`resolveAnonymousFunctionExpressionWithSyntheticOuterCall`,
             // e.g. a `when` branch) is an argument with its type.
-            ExprKind::AnonymousFunction(d) if self.analyzed_lambdas.contains(&(self.body_id, *d)) => {
+            ExprKind::AnonymousFunction(d) if self.analyzed_lambdas.contains(&(body, *d)) => {
                 K::Other { candidate: None }
             }
             ExprKind::AnonymousFunction(d) => {
-                let DeclKind::AnonymousFunction(f) = &self.arena.decls[d.idx()].kind else { unreachable!() };
-                let ty = |t: ktrs_sema::hir::TypeRefId| self.arena.type_ref(t).ty;
+                let DeclKind::AnonymousFunction(f) = &arena.decls[d.idx()].kind else { unreachable!() };
+                let ty = |t: ktrs_sema::hir::TypeRefId| arena.type_ref(t).ty;
                 let value_parameter_types = f
                     .value_parameters
                     .iter()
-                    .map(|p| match &self.arena.decls[p.idx()].kind {
+                    .map(|p| match &arena.decls[p.idx()].kind {
                         DeclKind::ValueParameter(vp) => ty(vp.type_ref),
                         _ => None,
                     })
                     .collect();
                 K::AnonymousFunction(Rc::new(AnonymousFunctionInfo {
                     expr: r,
-                    source: self.e(e).source,
+                    source: arena.expr(e).source,
                     is_lambda: f.is_lambda,
                     has_explicit_parameter_list: f.has_explicit_parameter_list,
-                    is_trailing_lambda: self.trailing_lambdas.contains(&(self.body_id, e)),
+                    is_trailing_lambda: self.trailing_lambdas.contains(&(body, e)),
                     value_parameter_types,
                     receiver_type: f.receiver.as_ref().and_then(|rp| ty(rp.type_ref)).filter(|_| !f.is_lambda),
-                    context_parameter_types: f.context_parameters.iter().filter_map(|p| match &self.arena.decls[p.idx()].kind {
+                    context_parameter_types: f.context_parameters.iter().filter_map(|p| match &arena.decls[p.idx()].kind {
                         DeclKind::ValueParameter(vp) => ty(vp.type_ref),
                         _ => None,
                     }).collect(),
                     return_type: if f.is_lambda { None } else { ty(f.return_type) },
-                    is_suspend: self.arena.decls[d.idx()].modifiers.has(ktrs_sema::hir::Modifiers::SUSPEND),
+                    is_suspend: arena.decls[d.idx()].modifiers.has(ktrs_sema::hir::Modifiers::SUSPEND),
                     label: f.label.map(|l| l.name),
                 }))
             }
@@ -921,23 +932,35 @@ impl ResolutionHost for BodyResolver {
                     expr: r,
                     name,
                     callee_source,
-                    explicit_receiver: explicit_receiver.map(|x| self.xref(x)),
+                    explicit_receiver: explicit_receiver.map(|x| xref(x)),
                     has_question_mark_at_lhs: *has_question_mark_at_lhs,
-                    has_resolved_type: self.ty(e).is_some(),
+                    has_resolved_type: arena.expr(e).ty.is_some(),
                 }))
             }
-            ExprKind::SafeCall { selector, .. } => K::SafeCall { selector: Some(self.xref(self.unwrap_smartcast_expression(*selector))) },
-            ExprKind::Block { .. } => K::Block { last_expression: self.last_expression(e).map(|x| self.xref(x)) },
-            ExprKind::Error { expression, .. } => K::ErrorExpression { expression: expression.map(|x| self.xref(x)) },
-            ExprKind::QualifiedErrorAccess { selector, .. } => K::QualifiedErrorAccess { selector: self.xref(*selector) },
+            ExprKind::SafeCall { selector, .. } => {
+                let mut selector = *selector;
+                while let ExprKind::SmartCast { original, .. } = &arena.expr(selector).kind {
+                    selector = *original;
+                }
+                K::SafeCall { selector: Some(xref(selector)) }
+            }
+            ExprKind::Block { statements } => {
+                let last = statements.last().and_then(|s| match s {
+                    Stmt::Expr(e) if !matches!(arena.expr(*e).kind, ExprKind::Assignment { .. } | ExprKind::While { .. } | ExprKind::DoWhile { .. }) => Some(xref(*e)),
+                    _ => None,
+                });
+                K::Block { last_expression: last }
+            }
+            ExprKind::Error { expression, .. } => K::ErrorExpression { expression: expression.map(|x| xref(x)) },
+            ExprKind::QualifiedErrorAccess { selector, .. } => K::QualifiedErrorAccess { selector: xref(*selector) },
             ExprKind::CollectionLiteral { .. } => K::CollectionLiteral,
             ExprKind::SmartCast { original, smartcast_type, stability, .. } => {
-                K::SmartCast { original: self.xref(*original), is_stable: *stability == ktrs_sema::hir::SmartcastStability::StableValue, smartcast_type: *smartcast_type }
+                K::SmartCast { original: xref(*original), is_stable: *stability == ktrs_sema::hir::SmartcastStability::StableValue, smartcast_type: *smartcast_type }
             }
-            ExprKind::CheckNotNull { argument } => K::CheckNotNull { argument: self.xref(*argument), candidate: self.calls.candidate_of.get(&r).cloned() },
-            ExprKind::CheckedSafeCallSubject { original_receiver } => K::CheckedSafeCallSubject { original_receiver: self.xref(*original_receiver) },
+            ExprKind::CheckNotNull { argument } => K::CheckNotNull { argument: xref(*argument), candidate: self.calls.candidate_of.get(&r).cloned() },
+            ExprKind::CheckedSafeCallSubject { original_receiver } => K::CheckedSafeCallSubject { original_receiver: xref(*original_receiver) },
             ExprKind::QualifiedAccess { callee: Reference::BoundThis { is_implicit, .. }, .. } => {
-                K::ThisReceiver { implicit_value: self.implicit_values_of.get(&e).cloned(), is_implicit: *is_implicit }
+                K::ThisReceiver { implicit_value: self.implicit_values_of.get(&r).cloned(), is_implicit: *is_implicit }
             }
             ExprKind::QualifiedAccess { callee: Reference::This { .. }, .. } => K::ThisReceiver { implicit_value: None, is_implicit: false },
             ExprKind::QualifiedAccess { callee: Reference::Super { .. }, .. } => K::SuperReceiver,
@@ -959,15 +982,16 @@ impl ResolutionHost for BodyResolver {
     }
 
     fn resolved_type(&self, r: ExprRef) -> TypeId {
-        BodyResolver::resolved_type(self, self.expr_of_ref(r))
+        let e = self.expr_of(r).expect("live expression during completion");
+        e.ty.unwrap_or_else(|| TypeId::error(ErrorKind::Other(format!("unresolved expression {:?}", e.kind).into())))
     }
 
     fn expr_source(&self, r: ExprRef) -> Source {
-        self.e(self.expr_of_ref(r)).source
+        self.expr_of(r).expect("live expression").source
     }
 
     fn is_implicit_unit_of_bare_return(&self, r: ExprRef) -> bool {
-        let e = self.e(self.expr_of_ref(r));
+        let e = self.expr_of(r).expect("live expression");
         matches!(e.kind, ExprKind::Unit) && matches!(e.source.kind, ktrs_sema::hir::SrcKind::Desugared(ktrs_sema::hir::Desugaring::ImplicitUnitReturn))
     }
 

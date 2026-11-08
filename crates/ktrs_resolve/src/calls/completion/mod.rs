@@ -612,9 +612,7 @@ impl CompletionHost for CallCompletionHost<'_> {
         let (candidate, atom) = find_atom(&self.roots, atom);
         let host = &*self.host;
         with_installed_system(&candidate, c, || {
-            let return_variable = new_type_variable_for_lambda_return_type(TYPE_VARIABLE_NAME_FOR_LAMBDA_RETURN_TYPE);
-            candidate.system().register_variable(return_variable);
-            transform_to_resolved_lambda(host, &candidate, &atom, Some(revised_expected_type), Some(return_variable));
+            transform_to_resolved_lambda(host, &candidate, &atom, Some(revised_expected_type), None);
         });
     }
 }

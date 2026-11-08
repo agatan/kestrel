@@ -122,6 +122,19 @@ pub enum CompletionWrite {
     ExpressionType { expr: ExprRef, ty: TypeId },
 }
 
+impl CompletionWrite {
+    /// The expression the write applies to.
+    pub fn expr(&self) -> ExprRef {
+        match self {
+            CompletionWrite::Call(c) => c.expr,
+            CompletionWrite::Lambda(l) => l.expr,
+            CompletionWrite::CallableReference(c) => c.expr,
+            CompletionWrite::SubstituteAfterPcla { lambda, .. } => *lambda,
+            CompletionWrite::ExpressionType { expr, .. } => *expr,
+        }
+    }
+}
+
 /// `FirCallCompletionResultsWriterTransformer` with its final substitutor.
 pub struct ResultsWriter {
     substitutor: Rc<dyn ConeSubstitutor>,
