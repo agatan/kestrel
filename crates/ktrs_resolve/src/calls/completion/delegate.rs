@@ -189,7 +189,7 @@ impl DelegateSession {
         system.prepare_for_global_completion();
         {
             let mut completion_host = CallCompletionHost { host, roots: roots.clone() };
-            complete(&mut system, ConstraintSystemCompletionMode::Full, tu::standard_types().unit, &mut completion_host, false);
+            complete(system.as_constraint_system_completer_context(), ConstraintSystemCompletionMode::Full, tu::standard_types().unit, &mut completion_host, false);
         }
         let errors = system.errors().to_vec();
         match &self.parent {

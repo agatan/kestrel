@@ -88,13 +88,11 @@ depends on. Model export only needs Gradle configuration.
 1. Body/calls compatibility. Done: synthetic calls (when/try/?:/!!/==, ACCEPT_SPECIFIC_TYPE for
    callable references and 2.3 top-level lambdas), delegated locals/provideDelegate, contract
    recursion guard, initialTypeOfCandidate, CFG levels for annotations/collection literals/
-   augmented assignments. Remaining conformance internal errors: "Type variable F/T2 should
-   not be fixed" (`inference/capturedTypes/kt52782.kt`,
-   `recursiveGenericsNullableInferenceBefore.kt`: fixed variables inside captured types) and
-   "anonymous function entered before its expression" in `inference/pcla/
-   forceLambdaCompletionFromReturnStatement/{multiLambdas,noPostponedAtomForNestedLambda}.kt`
-   (only on the conformance latest-LV config; nested lambda returned from a top-level-style
-   lambda). Not done: DelegateSession (delegates completed on their own), PCLA+delegate FPs in
+   augmented assignments. The body and checker conformance runs have no internal errors (the
+   fixation-time fork points of `kt52782.kt` are resolved during completion since
+   `asConstraintSystemCompleterContext` is applied; local-class supertype loops no longer panic).
+   Known FP left: UPPER_BOUND_VIOLATED on recursive Java bounds (ignored test in
+   `tests/fork_point_completion.rs`). Not done: DelegateSession (delegates completed on their own), PCLA+delegate FPs in
    `pcla/issues/kt67993.kt`, RefinedTypeForDataFlow attribute.
 2. Recall: CANNOT_INFER_PARAMETER_TYPE (0/1081; reporting ready in
    `docs/wip/cannot-infer-parameter-type.patch` (+669 TP, +696 FP) but blocked on DelegateSession:

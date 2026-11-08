@@ -429,7 +429,8 @@ fn constraint_system_forks(candidate: &Candidate, sink: &CheckerSink<'_>) -> Sta
 /// `CheckIncompatibleTypeVariableUpperBounds`.
 fn check_incompatible_type_variable_upper_bounds(candidate: &Candidate, sink: &CheckerSink<'_>) -> StageResult {
     let found = {
-        let cs = candidate.system_ref();
+        let mut cs = candidate.system();
+        cs.as_constraint_system_completer_context();
         let mut found = None;
         for (v, variable_with_constraints) in cs.not_fixed_type_variables().iter() {
             let constraints = variable_with_constraints.constraints_snapshot();

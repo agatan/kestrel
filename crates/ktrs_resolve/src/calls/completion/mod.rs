@@ -656,7 +656,7 @@ pub(crate) fn run_completion_for_call(host: &mut dyn ResolutionHost, candidate: 
     let mut system = candidate.take_system();
     {
         let mut completion_host = CallCompletionHost { host, roots: vec![candidate.clone()] };
-        complete(&mut system, mode, initial_type, &mut completion_host, false);
+        complete(system.as_constraint_system_completer_context(), mode, initial_type, &mut completion_host, false);
     }
     candidate.put_system(system);
 }
