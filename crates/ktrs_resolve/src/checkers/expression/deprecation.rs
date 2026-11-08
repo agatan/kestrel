@@ -148,7 +148,7 @@ fn report(source: Source, name: &str, d: &Deprecation, reporter: &mut Reporter<'
 
 /// `isExcludedSourceKind`.
 fn is_excluded(s: Source) -> bool {
-    matches!(s.kind, SrcKind::Desugared(Desugaring::DataClassComponentFunction | Desugaring::DataClassCopyFunction | Desugaring::PropertyFromParameter))
+    matches!(s.kind, SrcKind::Desugared(Desugaring::DataClassComponentFunction | Desugaring::DataClassCopyFunction | Desugaring::DataClassCopyFunctionParameter | Desugaring::PropertyFromParameter))
 }
 
 /// `FirDeprecationChecker`.

@@ -156,6 +156,8 @@ enum Matcher {
     Pattern(Box<Pattern>),
     /// The node's text matches (unanchored search).
     Regex(Regex),
+    /// The declaration's name matches (unanchored search).
+    Name(Regex),
     Modifier(String),
     Call(Box<CallMatcher>),
     /// Expression type.
@@ -285,6 +287,7 @@ fn compile_matcher(y: &Yaml) -> Result<Matcher, String> {
             }
             "pattern" => Matcher::Pattern(Box::new(Pattern::parse(v.as_str().ok_or("`pattern` must be a string")?)?)),
             "regex" => Matcher::Regex(Regex::new(v.as_str().ok_or("`regex` must be a string")?).map_err(|e| e.to_string())?),
+            "name" => Matcher::Name(Regex::new(v.as_str().ok_or("`name` must be a string")?).map_err(|e| e.to_string())?),
             "modifier" => Matcher::Modifier(v.as_str().ok_or("`modifier` must be a keyword")?.to_owned()),
             "call" => Matcher::Call(Box::new(compile_call(v)?)),
             "type" => Matcher::Type(compile_type(v)?),
@@ -305,7 +308,7 @@ fn compile_matcher(y: &Yaml) -> Result<Matcher, String> {
                 where_ = Some(Matcher::Where(c));
                 continue;
             }
-            other => return Err(format!("unknown matcher `{other}` (expected kind, pattern, regex, modifier, call, type, annotatedWith, all, any, not, inside, has, where)")),
+            other => return Err(format!("unknown matcher `{other}` (expected kind, pattern, regex, name, modifier, call, type, annotatedWith, all, any, not, inside, has, where)")),
         };
         parts.push(m);
     }
@@ -358,7 +361,7 @@ impl Matcher {
             Matcher::All(ms) | Matcher::Any(ms) => ms.iter().any(Matcher::requires_types),
             Matcher::Not(m) | Matcher::Inside(m) | Matcher::Has(m) => m.requires_types(),
             Matcher::Where(c) => c.iter().any(|(_, m)| m.requires_types()),
-            Matcher::Kind(_) | Matcher::Pattern(_) | Matcher::Regex(_) | Matcher::Modifier(_) => false,
+            Matcher::Kind(_) | Matcher::Pattern(_) | Matcher::Regex(_) | Matcher::Name(_) | Matcher::Modifier(_) => false,
         }
     }
 
@@ -368,6 +371,7 @@ impl Matcher {
             Matcher::Kind(k) => t.kind(n) == *k,
             Matcher::Pattern(p) => p.matches(t, n, env),
             Matcher::Regex(r) => r.is_match(t.node_text(n)),
+            Matcher::Name(r) => t.name(n).is_some_and(|name| r.is_match(name)),
             Matcher::Modifier(m) => t.modifier_list(n).is_some_and(|ml| t.children(ml).any(|c| t.kind(c).is_token() && t.node_text(c) == m)),
             Matcher::Call(c) => cx.sem.is_some_and(|sem| c.matches(cx, sem, n, env)),
             Matcher::Type(ty) => cx.sem.and_then(|sem| sem.expression_type(n)).is_some_and(|x| ty.matches(x)),

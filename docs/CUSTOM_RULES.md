@@ -64,6 +64,9 @@ rules:
       call: { callee: kotlin.collections.joinToString, missingArgument: separator }
 ```
 
+Worked examples (forbid `Any?.toString()`, forbid Exposed transactions inside `*Repository*`
+classes), tested by `crates/ktrs_lint/src/custom/tests.rs`: `docs/examples/ktrs-rules.yml`.
+
 `detekt.yml` configures custom rules like built-in ones and wins over the rules file
 (`custom: { NoLocalDateNow: { active: false } }`, `severity`, `excludes`, ...). Findings are
 reported, suppressed (`@Suppress`, `@file:Suppress`, aliases) and fail the build exactly like
@@ -78,6 +81,7 @@ A matcher is a mapping; all its keys must match the same node (AND).
 | `pattern: "<kotlin>"` | the code shape (see below) | no |
 | `kind: CALL_EXPRESSION` | node kind (Rust or PSI name: `FUN`/`FUNCTION`, `PROPERTY`, `CLASS`, `DOT_QUALIFIED_EXPRESSION`, ...) | no |
 | `regex: "..."` | the node's text contains a match | no |
+| `name: "..."` | the declaration's name contains a match (`{ kind: CLASS, name: Repository }`) | no |
 | `modifier: suspend` | the declaration has the modifier keyword | no |
 | `call: {...}` | the resolved call of the node (see below) | yes |
 | `type: <type>` | the expression's type | yes |

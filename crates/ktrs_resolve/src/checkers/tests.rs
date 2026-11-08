@@ -461,6 +461,13 @@ fn deprecated_object_used_as_qualifier() {
 }
 
 #[test]
+fn deprecated_data_class_property_generated_members_are_not_reported() {
+    if stdlib_jar().is_none() { return; }
+    let d = check_resolved("data class D(@Deprecated(\"old\") val a: Int = 0, val b: Int)\nfun f(d: D) = d.copy(b = 1)\n", &["DEPRECATION"]);
+    assert!(d.is_empty(), "{d:#?}");
+}
+
+#[test]
 fn overrides_and_parameter_names() {
     if stdlib_jar().is_none() {
         return;

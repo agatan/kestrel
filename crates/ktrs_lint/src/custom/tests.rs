@@ -210,3 +210,57 @@ rules:
     let Some(r) = lint_typed(rules, code) else { return };
     assert_eq!(r, vec!["3:5 PlatformTypedLocal platform type", "5:5 DeprecatedUse uses a deprecated function"]);
 }
+
+const EXAMPLE_RULES: &str = include_str!("../../../../docs/examples/ktrs-rules.yml");
+
+#[test]
+fn example_no_nullable_to_string() {
+    let code = "fun f(a: Any?, s: String, n: Int?) {\n    a.toString()\n    s.toString()\n    n?.toString()\n    n.toString()\n}";
+    let Some(r) = lint_typed(EXAMPLE_RULES, code) else { return };
+    assert_eq!(
+        r,
+        vec![
+            "2:5 NoNullableToString a can be null and Any?.toString() renders it as \"null\"; handle null explicitly",
+            "5:5 NoNullableToString n can be null and Any?.toString() renders it as \"null\"; handle null explicitly",
+        ]
+    );
+}
+
+#[test]
+fn example_no_transaction_in_repository() {
+    // Stand-in for Exposed's `transaction` (same FQ name; the test classpath has no Exposed).
+    let code = r#"
+        package org.jetbrains.exposed.v1.jdbc.transactions
+
+        fun <T> transaction(statement: () -> T): T = statement()
+
+        class UserRepository {
+            fun save() = transaction { 1 }
+            fun nested() = listOf(1).map { transaction { it } }
+        }
+        object AuditRepository {
+            fun log() = transaction { 2 }
+        }
+        class UserService {
+            fun register() = transaction { 3 }
+        }
+        fun topLevel() = transaction { 4 }
+    "#;
+    let Some(r) = lint_typed(EXAMPLE_RULES, code) else { return };
+    let message = "Do not open an Exposed transaction in a repository; let the caller own the transaction";
+    assert_eq!(
+        r,
+        vec![
+            format!("6:18 NoTransactionInRepository {message}"),
+            format!("7:36 NoTransactionInRepository {message}"),
+            format!("10:17 NoTransactionInRepository {message}"),
+        ]
+    );
+}
+
+#[test]
+fn name_matcher_needs_no_types() {
+    let rules = "rules:\n  - id: RepoSuffix\n    message: m\n    match: { kind: CLASS, name: 'Repository$' }\n";
+    let r = lint_syntax(rules, "", "class UserRepository\nclass RepositoryFactory\nclass Other");
+    assert_eq!(r, vec!["1:1 RepoSuffix m"]);
+}

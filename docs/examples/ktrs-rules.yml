@@ -1,0 +1,28 @@
+# Example project rules (Tier 1, see docs/CUSTOM_RULES.md). Copy next to detekt.yml.
+ruleSet: custom
+rules:
+  # `kotlin.toString` is the `Any?.toString()` extension: it is chosen only when the receiver can
+  # be null, and turns null into the string "null". `x.toString()` on a non-null receiver resolves
+  # to the member `Any.toString` and `x?.toString()` keeps the null, so neither is reported.
+  - id: NoNullableToString
+    message: "$R can be null and Any?.toString() renders it as \"null\"; handle null explicitly"
+    match:
+      pattern: $R.toString()
+      call: { callee: kotlin.toString }
+
+  # Transaction boundaries belong to the use case that calls repositories, not to the repository.
+  # Covers Exposed before and after 1.0 (`org.jetbrains.exposed.sql.*` / `org.jetbrains.exposed.v1.*`).
+  - id: NoTransactionInRepository
+    message: "Do not open an Exposed transaction in a repository; let the caller own the transaction"
+    match:
+      call:
+        callee:
+          - org.jetbrains.exposed.*.transaction
+          - org.jetbrains.exposed.*.inTopLevelTransaction
+          - org.jetbrains.exposed.*.newSuspendedTransaction
+          - org.jetbrains.exposed.*.suspendedTransactionAsync
+          - org.jetbrains.exposed.*.suspendTransaction
+      inside:
+        any:
+          - { kind: CLASS, name: Repository }
+          - { kind: OBJECT_DECLARATION, name: Repository }

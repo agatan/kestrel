@@ -24,7 +24,7 @@ classpaths) is exported with the private registry token obtained by Gradle itsel
 | Parser vs Kotlin PSI test data | 781/781 identical trees |
 | Parse real project (12,344 files) | 0.11 s, 0 syntax errors |
 | `ktrs lint --model` (detekt task inputs, 11,726 files, detekt+ktlint rules) | 0.7 s, same pass/fail as `./gradlew detekt --auto-correct` |
-| `ktrs check --model` (full real project, 178 sessions, 12,498 files incl. KSP/generated sources) | ~8 s end to end, 8.6 GB max RSS; **0 errors** (kotlinc: 0), 524 warnings; deterministic over 6 runs |
+| `ktrs check --model` (full real project, 178 sessions, 12,498 files incl. KSP/generated sources) | ~8 s end to end, 8.6 GB max RSS; **0 errors** (kotlinc: 0); warnings vs kotlinc (distinct positions): 1156 shared, 10 kotlinc-only, 14 ktrs-only; deterministic over 6 runs |
 | `ktrs lint --model --task detektMain` (type resolution, real project) | 4.3 s, 4.6 GB; on 3 modules compared with `./gradlew detektMain`: 197/197 Gradle findings matched, 0 extra after the UnusedPrivateProperty fix |
 | Header-phase conformance (type/import diagnostics) | precision 97.9%, recall 94.3% |
 | Body conformance (resolution/inference, latest-LV config, ~10,050 tests, 0 aborted) | precision 58.0%, recall 64.3% (~69% of FPs are in experimental-feature tests) |
@@ -32,7 +32,7 @@ classpaths) is exported with the private registry token obtained by Gradle itsel
 | Conformance runners | sharded child processes, < 1.4 GB, 13-19 s per suite |
 | detekt rules | 134 syntax rules + 70/93 type-resolution rules (all 43 default-active) |
 | ktlint wrapper rules | 100/100 |
-| Custom rules | YAML pattern rules (`ktrs-rules.yml`) and JS/TS script rules (embedded QuickJS) |
+| Custom rules | YAML pattern rules (`ktrs-rules.yml`) and JS/TS script rules (embedded QuickJS); examples in `docs/examples/ktrs-rules.yml`, +0.5 s on the real project's typed lint |
 
 ## End-to-end timing on the real project (2026-11-08, fresh clone, warm ~/.gradle caches)
 
@@ -64,8 +64,9 @@ depends on. Model export only needs Gradle configuration.
 ## In progress / next (priority order)
 
 0. Real project: `ktrs check` reports 0 errors like kotlinc (generated sources must exist: run the
-   project's KSP/generator tasks once, then export the model). Next: compare the 524 warnings
-   with kotlinc's (`--rerun-tasks` compile log), implement `sealed_siblings` of the DFA host,
+   project's KSP/generator tasks once, then export the model). Next: the remaining warning
+   differences against kotlinc's `--rerun-tasks` compile log (10 kotlinc-only: copy-exposed
+   non-public constructors, deprecated Java enum entries/accessors; 14 ktrs-only), implement `sealed_siblings` of the DFA host,
    the known false negative (Kotlin class extending a Java class whose Kotlin property is
    implemented by an abstract Java getter of another supertype), and checker behaviour that
    differs by compiler version (`DiagnosticSettings::compiler_version`, e.g. IMPOSSIBLE_IS_CHECK
