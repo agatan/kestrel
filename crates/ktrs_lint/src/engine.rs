@@ -152,7 +152,7 @@ impl Engine {
             if c.meta.requires_types && !self.type_resolution {
                 continue;
             }
-            if let Some(r) = configure(&c.meta, config, Some(&c.defaults), |_| c.rule.clone())? {
+            if let Some(r) = configure(&c.meta, config, Some(&c.defaults), |cfg| (c.create)(cfg))? {
                 self.rules.push(r);
             }
         }

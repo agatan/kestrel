@@ -12,6 +12,7 @@ fancy-regex = "0.20"
 yaml-rust2 = "0.10"
 rayon = "1"
 rustc-hash = "2"
+rquickjs = "0.9"
 
 [dev-dependencies]
 ktrs_resolve = { path = "../ktrs_resolve" }

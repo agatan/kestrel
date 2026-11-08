@@ -35,27 +35,39 @@ pub struct CustomRule {
     /// The rule's own settings (`active`, `severity`, `includes`, `excludes`), below the detekt
     /// configuration of the rule.
     pub defaults: Config,
-    pub rule: Arc<dyn Rule>,
+    /// Instantiates the rule with its effective configuration (detekt.yml over `defaults`).
+    pub create: Arc<dyn Fn(&Config) -> Arc<dyn Rule> + Send + Sync>,
 }
 
-/// Loads and compiles a rules file.
+/// Loads a rules file: pattern rules (`ktrs-rules.yml`) or a script rule (`.js`/`.ts`).
 pub fn load(path: &Path) -> Result<Vec<CustomRule>, String> {
+    if path.extension().is_some_and(|e| matches!(e.to_str(), Some("js" | "mjs" | "ts" | "mts"))) {
+        return crate::script::load(&[path.to_path_buf()], DEFAULT_RULE_SET);
+    }
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    parse(&text).map_err(|e| format!("{}: {e}", path.display()))
+    parse_in(&text, path.parent()).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// Parses and compiles rules from YAML text.
+/// Parses and compiles pattern rules from YAML text (`scripts:` entries are not allowed here,
+/// see [`load`]).
 pub fn parse(text: &str) -> Result<Vec<CustomRule>, String> {
+    parse_in(text, None)
+}
+
+/// Parses a rules file whose `scripts:` are relative to `base`.
+fn parse_in(text: &str, base: Option<&Path>) -> Result<Vec<CustomRule>, String> {
     let docs = YamlLoader::load_from_str(text).map_err(|e| format!("invalid YAML: {e}"))?;
     let Some(doc) = docs.into_iter().next() else { return Ok(Vec::new()) };
     let root = doc.as_hash().ok_or("the rules file must be a mapping with `rules:`")?;
     let mut rule_set = DEFAULT_RULE_SET.to_owned();
     let mut rules_yaml = None;
+    let mut scripts = Vec::new();
     for (k, v) in root {
         match k.as_str() {
             Some("ruleSet") => rule_set = v.as_str().ok_or("`ruleSet` must be a string")?.to_owned(),
             Some("rules") => rules_yaml = Some(v.as_vec().ok_or("`rules` must be a list")?),
-            _ => return Err(format!("unknown key `{}` (expected `ruleSet`, `rules`)", yaml_key(k))),
+            Some("scripts") => scripts = string_list(v, "scripts")?,
+            _ => return Err(format!("unknown key `{}` (expected `ruleSet`, `rules`, `scripts`)", yaml_key(k))),
         }
     }
     let rule_set: &'static str = Box::leak(rule_set.into_boxed_str());
@@ -67,6 +79,16 @@ pub fn parse(text: &str) -> Result<Vec<CustomRule>, String> {
             return Err(format!("duplicate rule id `{}`", rule.meta.id));
         }
         out.push(rule);
+    }
+    if !scripts.is_empty() {
+        let base = base.ok_or("`scripts` need a rules file to resolve their paths against")?;
+        let paths = crate::script::resolve_script_paths(base, &scripts)?;
+        for rule in crate::script::load(&paths, rule_set)? {
+            if !ids.insert(rule.meta.id) {
+                return Err(format!("duplicate rule id `{}`", rule.meta.id));
+            }
+            out.push(rule);
+        }
     }
     Ok(out)
 }
@@ -122,7 +144,8 @@ fn compile_rule(y: &Yaml, rule_set: &'static str) -> Result<CustomRule, String> 
         autocorrect: false,
     };
     let rule = PatternRule { meta: meta.clone(), matcher, anchors, message: Message::parse(&message) };
-    Ok(CustomRule { meta, defaults, rule: Arc::new(rule) })
+    let rule: Arc<dyn Rule> = Arc::new(rule);
+    Ok(CustomRule { meta, defaults, create: Arc::new(move |_| rule.clone()) })
 }
 
 // ----------------------------------------------------------------------------- matchers
