@@ -657,3 +657,34 @@ fn double_op(op: &str, a: f64, b: f64) -> Option<f64> {
         _ => return None,
     })
 }
+
+/// Evaluates one source annotation for binary-header emission, preserving its raw use-site target.
+/// Header emission calls this for annotations (e.g. value parameters/fields) not stored on symbols.
+pub(crate) fn header_annotation_value(r: &Resolver, symbol: CallableSymbol, annotation: ExprId) -> Option<AnnotationValue> {
+    let Origin::Source { session, file, decl } = symbol.data().origin else { return None };
+    let (_, file_idx) = r.file_loc(file);
+    let classes = header_containing_classes(r, session, file_idx, decl);
+    Evaluator::new(r, session, file_idx, classes).annotation(r.hir_file(file), annotation)
+}
+
+/// Evaluates an annotation parameter default using the same constant evaluator as annotations.
+pub(crate) fn header_constant_value(r: &Resolver, symbol: CallableSymbol, code: ktrs_sema::hir::Code, expected: TypeId) -> Option<ConstValue> {
+    let Origin::Source { session, file, decl } = symbol.data().origin else { return None };
+    let (_, file_idx) = r.file_loc(file);
+    let classes = header_containing_classes(r, session, file_idx, decl);
+    Evaluator::new(r, session, file_idx, classes).eval(r.hir_file(file).body(code.body), code.root, Some(expected))
+}
+
+fn header_containing_classes(r: &Resolver, session: SessionId, file_idx: u32, decl: DeclId) -> Vec<ClassSymbol> {
+    let source = r.session(session);
+    let parents = &source.parents[file_idx as usize];
+    let symbols = &source.sources.file_symbols[file_idx as usize];
+    let mut classes = Vec::new();
+    let mut current = parents[decl.idx()];
+    while let Some(parent) = current {
+        if let Some(DeclSymbol::Class(class)) = symbols.get(parent) { classes.push(class); }
+        current = parents[parent.idx()];
+    }
+    classes.reverse();
+    classes
+}

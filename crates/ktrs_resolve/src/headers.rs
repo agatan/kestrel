@@ -1,0 +1,1921 @@
+//! JVM declaration headers. Bodies are deliberately replaced by throwing stubs.
+#[path = "headers_annotations.rs"]
+mod annotation_support;
+#[path = "headers_bridges.rs"]
+mod bridges;
+#[path = "headers_value.rs"]
+mod value_classes;
+use crate::{
+    body::BodyPhase,
+    driver::Analysis,
+    source_provider::{DeclSymbol, FileSymbols},
+};
+use ktrs_jvm::classfile::writer::{ClassWriter, FieldWriter, MethodWriter};
+use ktrs_jvm::classfile::Constant;
+use ktrs_jvm::classfile::{access as a, InnerClass};
+use ktrs_jvm::classfile::{Annotation, Annotations, ElementValue};
+use ktrs_jvm::metadata::{flags as mf, proto as p};
+use ktrs_sema::hir::{ClassKind, DeclId, DeclKind, HirFile, Modality, Visibility};
+use ktrs_sema::name::ClassId;
+use ktrs_sema::symbols::{
+    status_flags as sf, CallableKind, CallableSymbol, ClassLikeKind, ClassSymbol, ConstValue,
+    SessionId, Status, ValueParam,
+};
+use ktrs_sema::types::{Projection, TypeId, TypeKind, TypeParamId};
+use std::borrow::Cow;
+
+/// Returns classpath-relative names and class bytes, in stable name order.
+pub fn emit(
+    analysis: &Analysis,
+    phase: &'static BodyPhase,
+    session: SessionId,
+) -> Result<Vec<(String, Vec<u8>)>, String> {
+    let state = &analysis.sessions[session.0 as usize];
+    let mut out = Vec::new();
+    let mut multifile: std::collections::BTreeMap<String, (ClassWriter, Vec<String>)> =
+        std::collections::BTreeMap::new();
+    for (index, file) in state.sources.files.iter().enumerate() {
+        let source = analysis
+            .files
+            .iter()
+            .find(|f| f.id == file.id)
+            .ok_or("source file missing")?;
+        let symbols = &state.sources.file_symbols[index];
+        let e = Emitter {
+            phase,
+            session,
+            file,
+            symbols,
+            source_name: source
+                .path
+                .file_name()
+                .ok_or("source filename missing")?
+                .to_string_lossy()
+                .into_owned(),
+            java_parameters: state.session.compilation.java_parameters,
+            module: state
+                .session
+                .compilation
+                .module_name
+                .as_deref()
+                .unwrap_or("main"),
+        };
+        let mut top = Vec::new();
+        for &d in &file.declarations {
+            match symbols.get(d) {
+                Some(DeclSymbol::Class(c)) if c.data().like != ClassLikeKind::TypeAlias => {
+                    e.class(c, d, &mut out)?
+                }
+                Some(DeclSymbol::Callable(c)) => top.push(c),
+                Some(DeclSymbol::Class(_)) => {}
+                _ => {}
+            }
+        }
+        let aliases: Vec<_> = file
+            .declarations
+            .iter()
+            .filter_map(|&d| match symbols.get(d) {
+                Some(DeclSymbol::Class(c)) if c.data().like == ClassLikeKind::TypeAlias => Some(c),
+                _ => None,
+            })
+            .collect();
+        if !top.is_empty() || !aliases.is_empty() {
+            let stem = source
+                .path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .ok_or("non UTF-8 Kotlin filename")?;
+            let mut chars = stem.chars();
+            let first = chars
+                .next()
+                .ok_or("empty Kotlin filename")?
+                .to_uppercase()
+                .to_string();
+            let facade = file_annotation_string(file, "JvmName")?
+                .unwrap_or_else(|| format!("{}{}Kt", first, chars.as_str()));
+            let is_multifile = file_has_annotation(file, "JvmMultifileClass");
+            let name = if file.package.is_root() {
+                facade
+            } else {
+                format!("{}/{}", file.package.as_slash_str(), facade)
+            };
+            let facade_name = name.clone();
+            let name = if is_multifile {
+                format!("{name}__{}{}Kt", first, chars.as_str())
+            } else {
+                name
+            };
+            let mut writer = ClassWriter::new(name);
+            writer.access_flags |= a::FINAL;
+            writer.source_file = source
+                .path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned());
+            let mut meta = Meta::default();
+            let mut package = p::Package::default();
+            for c in top {
+                e.callable(
+                    &mut writer,
+                    &mut meta,
+                    &mut package.function,
+                    &mut package.property,
+                    c,
+                    true,
+                    false,
+                )?;
+            }
+            for c in aliases {
+                package.type_alias.push(meta.alias(c)?);
+            }
+            if e.module != "main" {
+                package.jvm_package_module_name = Some(meta.string(e.module));
+            }
+            if is_multifile {
+                let entry = multifile.entry(facade_name.clone()).or_insert_with(|| {
+                    let mut w = ClassWriter::new(&facade_name);
+                    w.access_flags |= a::FINAL;
+                    (w, Vec::new())
+                });
+                entry.1.push(writer.name.clone());
+                entry.0.methods.extend(
+                    writer
+                        .methods
+                        .iter()
+                        .filter(|m| m.access_flags & a::PRIVATE == 0)
+                        .cloned(),
+                );
+                entry.0.fields.extend(writer.fields.drain(..));
+                e.finish(
+                    &mut writer,
+                    &mut meta,
+                    Metadata::MultifilePackage(package, facade_name),
+                    &mut out,
+                )?;
+            } else {
+                e.finish(&mut writer, &mut meta, Metadata::Package(package), &mut out)?;
+            }
+        }
+    }
+    for (_, (mut writer, mut parts)) in multifile {
+        parts.sort();
+        writer.annotations.visible.push(Annotation {
+            type_descriptor: "Lkotlin/Metadata;".into(),
+            elements: vec![
+                (
+                    "mv".into(),
+                    ElementValue::Array(vec![
+                        ElementValue::Int(2),
+                        ElementValue::Int(4),
+                        ElementValue::Int(0),
+                    ]),
+                ),
+                ("k".into(), ElementValue::Int(4)),
+                ("xi".into(), ElementValue::Int(48)),
+                (
+                    "d1".into(),
+                    ElementValue::Array(
+                        parts
+                            .into_iter()
+                            .map(|s| ElementValue::String(s.into()))
+                            .collect(),
+                    ),
+                ),
+            ],
+        });
+        out.push((
+            format!("{}.class", writer.name),
+            writer.write().map_err(|e| e.to_string())?,
+        ));
+    }
+    let target = state
+        .session
+        .compilation
+        .jvm_target
+        .as_deref()
+        .unwrap_or("1.8");
+    let target = target
+        .strip_prefix("1.")
+        .unwrap_or(target)
+        .parse::<u16>()
+        .map_err(|_| format!("invalid JVM target: {target}"))?;
+    if !(8..=25).contains(&target) {
+        return Err(format!("unsupported JVM target {target}"));
+    }
+    for (_, bytes) in &mut out {
+        bytes[6..8].copy_from_slice(&(target + 44).to_be_bytes());
+    }
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    if out.windows(2).any(|w| w[0].0 == w[1].0) {
+        return Err("multiple source files emit the same JVM class".into());
+    }
+    Ok(out)
+}
+struct Emitter<'a> {
+    phase: &'static BodyPhase,
+    session: SessionId,
+    file: &'a HirFile,
+    symbols: &'a FileSymbols,
+    module: &'a str,
+    source_name: String,
+    java_parameters: bool,
+}
+enum Metadata {
+    Class(p::Class),
+    Package(p::Package),
+    MultifilePackage(p::Package, String),
+}
+impl Emitter<'_> {
+    fn class(
+        &self,
+        c: ClassSymbol,
+        d: DeclId,
+        out: &mut Vec<(String, Vec<u8>)>,
+    ) -> Result<(), String> {
+        let data = c.data();
+        let status = *data.status.get().ok_or("class status not resolved")?;
+        let kind = match data.like {
+            ClassLikeKind::Class(k) => k,
+            _ => return Err("unsupported class-like declaration".into()),
+        };
+        let mut writer = ClassWriter::new(internal(c.class_id()));
+        writer.source_file = Some(self.source_name.clone());
+        writer.access_flags = visibility(status.visibility) | a::SUPER;
+        if status.modality == Modality::Final {
+            writer.access_flags |= a::FINAL;
+        }
+        if matches!(status.modality, Modality::Abstract | Modality::Sealed) {
+            writer.access_flags |= a::ABSTRACT;
+        }
+        if kind == ClassKind::Interface {
+            writer.access_flags =
+                (writer.access_flags & !(a::FINAL | a::SUPER)) | a::INTERFACE | a::ABSTRACT;
+        }
+        if kind == ClassKind::AnnotationClass {
+            writer.access_flags = (writer.access_flags & !(a::FINAL | a::SUPER))
+                | a::INTERFACE
+                | a::ABSTRACT
+                | a::ANNOTATION;
+        }
+        if kind == ClassKind::EnumClass {
+            writer.access_flags |= a::ENUM;
+        }
+        let mut meta = Meta::default();
+        meta.register(&data.type_parameters);
+        let mut cp = p::Class {
+            fq_name: meta.writer.class_name(c.class_id().as_string()),
+            flags: nondefault(
+                class_flags(status, kind)
+                    | if data.annotations.get().is_some_and(|a| !a.is_empty()) {
+                        1
+                    } else {
+                        0
+                    },
+                6,
+            ),
+            type_parameter: meta.parameters(&data.type_parameters)?,
+            ..Default::default()
+        };
+
+        for &ty in data
+            .supertypes
+            .get()
+            .ok_or("supertypes not resolved")?
+            .iter()
+        {
+            cp.supertype.push(meta.ty(ty)?);
+            let class = match ty.kind() {
+                TypeKind::Class { class, .. } => *class,
+                _ => return Err("non class supertype".into()),
+            };
+            let is_interface = self
+                .phase
+                .r
+                .class_like(self.session, class)
+                .is_some_and(|s| {
+                    matches!(
+                        s.data().like,
+                        ClassLikeKind::Class(ClassKind::Interface | ClassKind::AnnotationClass)
+                    )
+                });
+            if is_interface {
+                writer.interfaces.push(mapped(class));
+            } else {
+                writer.super_name = Some(mapped(class));
+            }
+        }
+        if let Some(name) = data.companion_name() {
+            cp.companion_object_name = Some(meta.string(name.as_str()));
+            writer.fields.push(FieldWriter::new(
+                name.as_str(),
+                format!("L{};", internal(c.class_id().nested(name))),
+                a::PUBLIC | a::STATIC | a::FINAL,
+            ));
+        }
+        if kind == ClassKind::Object && !status.has(sf::COMPANION) {
+            writer.fields.push(FieldWriter::new(
+                "INSTANCE",
+                format!("L{};", writer.name),
+                a::PUBLIC | a::STATIC | a::FINAL,
+            ));
+        }
+        if status.has(sf::COMPANION) {
+            writer.methods.push(MethodWriter::new(
+                "<init>",
+                "(Lkotlin/jvm/internal/DefaultConstructorMarker;)V",
+                a::PUBLIC | a::SYNTHETIC,
+            ));
+        }
+        if status.has(sf::INNER) {
+            let outer = c.class_id().outer().ok_or("inner outer missing")?;
+            writer.fields.push(FieldWriter::new(
+                "this$0",
+                format!("L{};", internal(outer)),
+                a::FINAL | a::SYNTHETIC,
+            ));
+        }
+        if let Some(outer) = c.class_id().outer() {
+            writer.inner_classes.push(InnerClass {
+                inner_class: writer.name.clone().into(),
+                outer_class: Some(internal(outer).into()),
+                inner_name: Some(c.class_id().short_name().as_str().to_string().into()),
+                access_flags: (writer.access_flags & !a::SUPER)
+                    | if status.has(sf::INNER) { 0 } else { a::STATIC },
+            });
+        }
+        if let DeclKind::Class(cd) = &self.file.decl(d).kind {
+            for &member in &cd.declarations {
+                if kind == ClassKind::EnumClass
+                    && matches!(
+                        self.file.decl(member).source.kind,
+                        ktrs_sema::hir::SrcKind::Desugared(
+                            ktrs_sema::hir::Desugaring::EnumValuesFunction
+                                | ktrs_sema::hir::Desugaring::EnumValueOfFunction
+                                | ktrs_sema::hir::Desugaring::EnumEntriesProperty
+                        )
+                    )
+                {
+                    continue;
+                }
+                match self.symbols.get(member) {
+                    Some(DeclSymbol::Class(nested))
+                        if nested.data().like == ClassLikeKind::TypeAlias =>
+                    {
+                        cp.type_alias.push(meta.alias(nested)?)
+                    }
+                    Some(DeclSymbol::Class(nested)) => {
+                        cp.nested_class_name
+                            .push(meta.string(nested.class_id().short_name().as_str()));
+                        if matches!(
+                            nested
+                                .data()
+                                .status
+                                .get()
+                                .ok_or("nested status missing")?
+                                .visibility,
+                            Visibility::Private | Visibility::PrivateToThis
+                        ) {
+                            continue;
+                        }
+                        writer.inner_classes.push(InnerClass {
+                            inner_class: internal(nested.class_id()).into(),
+                            outer_class: Some(writer.name.clone().into()),
+                            inner_name: Some(
+                                nested.class_id().short_name().as_str().to_string().into(),
+                            ),
+                            access_flags: visibility(
+                                nested
+                                    .data()
+                                    .status
+                                    .get()
+                                    .ok_or("nested status missing")?
+                                    .visibility,
+                            ) | a::FINAL
+                                | if nested.data().status.get().is_some_and(|s| s.has(sf::INNER)) {
+                                    0
+                                } else {
+                                    a::STATIC
+                                },
+                        });
+                        self.class(nested, member, out)?;
+                        if nested
+                            .data()
+                            .status
+                            .get()
+                            .is_some_and(|s| s.has(sf::COMPANION))
+                        {
+                            if let Some(members) = nested.data().members.get() {
+                                for call in members.callables.values().flatten() {
+                                    if call.kind() == CallableKind::Function
+                                        && call.data().annotations.get().is_some_and(|a| {
+                                            has_annotation(a, "kotlin/jvm/JvmStatic")
+                                        })
+                                    {
+                                        let (bridge, _) = self.method(*call, true, false)?;
+                                        writer.methods.push(bridge);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Some(DeclSymbol::Callable(call))
+                        if call.kind() == CallableKind::Constructor =>
+                    {
+                        let (mut m, params) = self.method(call, false, false)?;
+                        if kind == ClassKind::EnumClass {
+                            let old = m.descriptor.clone();
+                            m.descriptor = format!("(Ljava/lang/String;I{}", &old[1..]);
+                            m.signature = Some(old);
+                        }
+                        let secondary = matches!(&self.file.decl(member).kind,DeclKind::Constructor(c) if !c.is_primary);
+                        let mut flags = common(
+                            *call
+                                .data()
+                                .status
+                                .get()
+                                .ok_or("constructor status missing")?,
+                            false,
+                        ) & 15;
+                        if secondary {
+                            flags |= mf::IS_SECONDARY.to_flags(1);
+                        }
+                        cp.constructor.push(p::Constructor {
+                            flags: nondefault(flags, 6),
+                            value_parameter: meta.values(&params)?,
+                            jvm_constructor_signature: Some(
+                                meta.method_sig(&m.name, &m.descriptor),
+                            ),
+                            ..Default::default()
+                        });
+                        if kind != ClassKind::AnnotationClass {
+                            self.defaults(&mut writer, call, &m, false)?;
+                            writer.methods.push(m);
+                        }
+                    }
+                    Some(DeclSymbol::Callable(call)) if call.kind() == CallableKind::EnumEntry => {
+                        let n = call.name().as_str();
+                        writer.fields.push(FieldWriter::new(
+                            n,
+                            format!("L{};", writer.name),
+                            a::PUBLIC | a::STATIC | a::FINAL | a::ENUM,
+                        ));
+                        cp.enum_entry.push(p::EnumEntry {
+                            name: Some(meta.string(n)),
+                            ..Default::default()
+                        });
+                    }
+                    Some(DeclSymbol::Callable(call)) => self.callable(
+                        &mut writer,
+                        &mut meta,
+                        &mut cp.function,
+                        &mut cp.property,
+                        call,
+                        false,
+                        kind == ClassKind::Interface || kind == ClassKind::AnnotationClass,
+                    )?,
+                    _ => {}
+                }
+            }
+        }
+        if kind == ClassKind::EnumClass {
+            cp.flags = Some(class_flags(status, kind) | mf::HAS_ENUM_ENTRIES.to_flags(1));
+            let array = format!("[L{};", writer.name);
+            writer.fields.push(FieldWriter::new(
+                "$VALUES",
+                &array,
+                a::PRIVATE | a::STATIC | a::FINAL | a::SYNTHETIC,
+            ));
+            writer.fields.push(FieldWriter::new(
+                "$ENTRIES",
+                "Lkotlin/enums/EnumEntries;",
+                a::PRIVATE | a::STATIC | a::FINAL | a::SYNTHETIC,
+            ));
+            let mut values =
+                MethodWriter::new("values", format!("(){array}"), a::PUBLIC | a::STATIC);
+            values.annotations.invisible.push(Annotation {
+                type_descriptor: "Lorg/jetbrains/annotations/NotNull;".into(),
+                elements: Vec::new(),
+            });
+            writer.methods.push(values);
+            let mut value_of = MethodWriter::new(
+                "valueOf",
+                format!("(Ljava/lang/String;)L{};", writer.name),
+                a::PUBLIC | a::STATIC,
+            );
+            value_of.annotations.invisible.push(Annotation {
+                type_descriptor: "Lorg/jetbrains/annotations/NotNull;".into(),
+                elements: Vec::new(),
+            });
+            value_of
+                .invisible_parameter_annotations
+                .push(vec![Annotation {
+                    type_descriptor: "Lorg/jetbrains/annotations/NotNull;".into(),
+                    elements: Vec::new(),
+                }]);
+            writer.methods.push(value_of);
+            let mut entries = MethodWriter::new(
+                "getEntries",
+                "()Lkotlin/enums/EnumEntries;",
+                a::PUBLIC | a::STATIC,
+            );
+            entries.signature = Some(format!("()Lkotlin/enums/EnumEntries<L{};>;", writer.name));
+            entries.annotations.invisible.push(Annotation {
+                type_descriptor: "Lorg/jetbrains/annotations/NotNull;".into(),
+                elements: Vec::new(),
+            });
+            writer.methods.push(entries);
+            writer.methods.push(MethodWriter::new(
+                "$values",
+                format!("(){array}"),
+                a::PRIVATE | a::STATIC | a::FINAL | a::SYNTHETIC,
+            ));
+        }
+        if status.has(sf::VALUE_CLASS) {
+            value_classes::lower(self, c, d, &mut writer, &mut cp, &mut meta)?;
+        }
+        if status.has(sf::DATA) {
+            for (name, desc, ret, params) in [
+                ("equals", "(Ljava/lang/Object;)Z", "kotlin/Boolean", true),
+                ("hashCode", "()I", "kotlin/Int", false),
+                ("toString", "()Ljava/lang/String;", "kotlin/String", false),
+            ] {
+                if writer.methods.iter().any(|m| m.name == name) {
+                    continue;
+                }
+                let mut method = MethodWriter::new(name, desc, a::PUBLIC);
+                if name == "toString" {
+                    method.annotations.invisible.push(Annotation {
+                        type_descriptor: "Lorg/jetbrains/annotations/NotNull;".into(),
+                        elements: Vec::new(),
+                    });
+                }
+                if params {
+                    method
+                        .invisible_parameter_annotations
+                        .push(vec![Annotation {
+                            type_descriptor: "Lorg/jetbrains/annotations/Nullable;".into(),
+                            elements: Vec::new(),
+                        }]);
+                }
+                writer.methods.push(method);
+                let return_type = TypeId::class(
+                    ClassId::from_string(ret),
+                    ktrs_sema::types::Args::new(),
+                    false,
+                );
+                let n = meta.string(name);
+                let r = meta.ty(return_type)?;
+                let values = if params {
+                    meta.values(&[ValueParam {
+                        name: ktrs_sema::name::Name::new("other"),
+                        ty: TypeId::class(
+                            ClassId::from_string("kotlin/Any"),
+                            ktrs_sema::types::Args::new(),
+                            true,
+                        ),
+                        vararg_element: None,
+                        has_default: false,
+                        is_crossinline: false,
+                        is_noinline: false,
+                        symbol: None,
+                    }])?
+                } else {
+                    Vec::new()
+                };
+                let flags =
+                    214 | if name == "equals" {
+                        mf::IS_OPERATOR.to_flags(1)
+                    } else {
+                        0
+                    } | mf::RETURN_VALUE_STATUS_FUNCTION.to_flags(1);
+                cp.function.push(p::Function {
+                    name: n,
+                    flags: Some(flags),
+                    return_type: Some(r),
+                    value_parameter: values,
+                    ..Default::default()
+                });
+            }
+        }
+        bridges::emit(self, c, d, &mut writer)?;
+        if kind == ClassKind::Interface {
+            cp.jvm_class_flags = Some(3);
+            let defaults: Vec<_> = writer
+                .methods
+                .iter()
+                .filter(|m| m.access_flags & (a::ABSTRACT | a::STATIC) == 0)
+                .cloned()
+                .collect();
+            if !defaults.is_empty() {
+                let mut impls = ClassWriter::new(format!("{}$DefaultImpls", writer.name));
+                impls.access_flags |= a::FINAL;
+                impls.source_file = writer.source_file.clone();
+                let inner = InnerClass {
+                    inner_class: impls.name.clone().into(),
+                    outer_class: Some(writer.name.clone().into()),
+                    inner_name: Some("DefaultImpls".into()),
+                    access_flags: a::PUBLIC | a::STATIC | a::FINAL,
+                };
+                writer.inner_classes.push(inner.clone());
+                impls.inner_classes.push(inner);
+                for method in defaults {
+                    let desc = format!("(L{};{}", writer.name, &method.descriptor[1..]);
+                    let mut bridge = MethodWriter::new(
+                        format!("access${}$jd", method.name),
+                        &desc,
+                        a::PUBLIC | a::STATIC | a::SYNTHETIC,
+                    );
+                    bridge.signature = None;
+                    writer.methods.push(bridge);
+                    let mut method = method;
+                    method.descriptor = desc;
+                    method.access_flags = a::PUBLIC | a::STATIC;
+                    method.deprecated = true;
+                    method.annotations.visible.push(Annotation {
+                        type_descriptor: "Ljava/lang/Deprecated;".into(),
+                        elements: Vec::new(),
+                    });
+                    method.invisible_parameter_annotations.insert(
+                        0,
+                        vec![Annotation {
+                            type_descriptor: "Lorg/jetbrains/annotations/NotNull;".into(),
+                            elements: Vec::new(),
+                        }],
+                    );
+                    impls.methods.push(method);
+                }
+                impls.annotations.visible.push(Annotation {
+                    type_descriptor: "Lkotlin/Metadata;".into(),
+                    elements: vec![
+                        (
+                            "mv".into(),
+                            ElementValue::Array(vec![
+                                ElementValue::Int(2),
+                                ElementValue::Int(4),
+                                ElementValue::Int(0),
+                            ]),
+                        ),
+                        ("k".into(), ElementValue::Int(3)),
+                        ("xi".into(), ElementValue::Int(816)),
+                    ],
+                });
+                out.push((
+                    format!("{}.class", impls.name),
+                    impls.write().map_err(|e| e.to_string())?,
+                ));
+            }
+        }
+        if !data.type_parameters.is_empty()
+            || data
+                .supertypes
+                .get()
+                .is_some_and(|s| s.iter().any(|t| generic(*t)))
+        {
+            let mut sig = type_params(&data.type_parameters)?;
+            let supers = data.supertypes.get().ok_or("supertypes absent")?;
+            let mut class_super = None;
+            let mut interfaces = Vec::new();
+            for &ty in supers.iter() {
+                let desc = descriptor(ty, false, false)?;
+                if writer.interfaces.iter().any(|i| desc == format!("L{i};")) {
+                    interfaces.push(type_signature(ty, false)?);
+                } else {
+                    class_super = Some(type_signature(ty, false)?);
+                }
+            }
+            sig.push_str(class_super.as_deref().unwrap_or("Ljava/lang/Object;"));
+            for i in interfaces {
+                sig.push_str(&i);
+            }
+            writer.signature = Some(sig);
+        }
+        if self.module != "main" {
+            cp.jvm_class_module_name = Some(meta.string(self.module));
+        }
+        writer.annotations = if kind == ClassKind::AnnotationClass {
+            annotation_support::annotation_class_annotations(
+                self.phase,
+                self.session,
+                data.annotations.get().map(|a| a.as_ref()).unwrap_or(&[]),
+            )?
+        } else {
+            self.annotations(data.annotations.get().map(|a| a.as_ref()).unwrap_or(&[]))?
+        };
+        self.finish(&mut writer, &mut meta, Metadata::Class(cp), out)
+    }
+    fn validate_unmangled_type(&self, ty: TypeId) -> Result<(), String> {
+        let ty = ty.lower_bound_if_flexible();
+        if let TypeKind::Class { class, .. } = ty.kind() {
+            if self
+                .phase
+                .r
+                .class_like(self.session, *class)
+                .is_some_and(|s| {
+                    s.data()
+                        .status
+                        .get()
+                        .is_some_and(|s| s.has(sf::VALUE_CLASS))
+                })
+            {
+                return Err(format!("JVM value-class use requires unboxing and name mangling, which are not implemented: {class}"));
+            }
+        }
+        Ok(())
+    }
+    fn delegate_type(&self, c: CallableSymbol) -> Result<TypeId, String> {
+        let ktrs_sema::symbols::Origin::Source {
+            session,
+            file,
+            decl,
+        } = c.data().origin
+        else {
+            return Err("delegate source declaration missing".into());
+        };
+        let DeclKind::Property(p) = &self.file.decl(decl).kind else {
+            return Err("delegate property missing".into());
+        };
+        let code = p.delegate.ok_or("delegate expression missing")?;
+        if self.phase.resolved(file, code.body).is_none() {
+            let (_, file_idx) = self.phase.r.file_loc(file);
+            let rs = self.phase.r.session(session);
+            let mut path = Vec::new();
+            let mut parent = rs.parents[file_idx as usize][decl.idx()];
+            while let Some(p) = parent {
+                path.push(p);
+                parent = rs.parents[file_idx as usize][p.idx()];
+            }
+            path.reverse();
+            let mut resolver =
+                crate::body::transformer::BodyResolver::new(self.phase, session, file_idx, false);
+            resolver.enter_file();
+            resolver.resolve_along_designation(&path, decl);
+        }
+        let resolved = self
+            .phase
+            .resolved(file, code.body)
+            .ok_or("delegate inference did not publish a body")?;
+        resolved
+            .arena
+            .expr(resolved.root)
+            .ty
+            .ok_or("delegate inference did not produce a type".into())
+    }
+    fn has_body(&self, c: CallableSymbol) -> bool {
+        match c.data().origin {
+            ktrs_sema::symbols::Origin::Source { decl, .. } => match &self.file.decl(decl).kind {
+                DeclKind::Function(f) => f.body.is_some(),
+                DeclKind::PropertyAccessor(a) => a.body.is_some(),
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+    fn method(
+        &self,
+        c: CallableSymbol,
+        static_: bool,
+        interface: bool,
+    ) -> Result<(MethodWriter, Vec<ValueParam>), String> {
+        let data = c.data();
+        let status = *data.status.get().ok_or("callable status missing")?;
+        let signature = data.signature.get().ok_or("callable signature missing")?;
+        let constructor = c.kind() == CallableKind::Constructor;
+        for param in signature
+            .context_parameters
+            .iter()
+            .chain(&signature.value_parameters)
+        {
+            self.validate_unmangled_type(param.ty)?;
+        }
+        if let Some(receiver) = signature.receiver {
+            self.validate_unmangled_type(receiver)?;
+        }
+        if !constructor {
+            self.validate_unmangled_type(crate::body::implicit::return_type(self.phase, c))?;
+        }
+        let name = if constructor {
+            "<init>".into()
+        } else {
+            annotation_string(
+                data.annotations.get().map(|a| a.as_ref()).unwrap_or(&[]),
+                "kotlin/jvm/JvmName",
+            )
+            .unwrap_or_else(|| c.name().as_str().to_string())
+        };
+        let name = if !constructor
+            && status.visibility == Visibility::Internal
+            && data.dispatch_class.is_some()
+            && !data
+                .annotations
+                .get()
+                .is_some_and(|a| has_annotation(a, "kotlin/PublishedApi"))
+        {
+            format!("{name}${}", self.module.replace(['-', '.'], "_"))
+        } else {
+            name
+        };
+        let mut flags = visibility(status.visibility);
+        if static_ {
+            flags |= a::STATIC | a::FINAL;
+        } else if !constructor && status.modality == Modality::Final && !interface {
+            flags |= a::FINAL;
+        }
+        if !constructor
+            && (status.modality == Modality::Abstract || (interface && !self.has_body(c)))
+        {
+            flags |= a::ABSTRACT;
+        }
+        if status.has(sf::EXTERNAL) {
+            flags |= a::NATIVE;
+        }
+        if signature
+            .value_parameters
+            .last()
+            .is_some_and(|p| p.vararg_element.is_some())
+        {
+            flags |= a::VARARGS;
+        }
+        let mut params = signature.context_parameters.to_vec();
+        if let Some(receiver) = signature.receiver {
+            params.push(ValueParam {
+                name: ktrs_sema::name::Name::new("$this"),
+                ty: receiver,
+                vararg_element: None,
+                has_default: false,
+                is_crossinline: false,
+                is_noinline: false,
+                symbol: None,
+            });
+        }
+        params.extend(signature.value_parameters.iter().cloned());
+        let mut descriptor_ = String::from("(");
+        if constructor {
+            if let Some(owner) = data
+                .dispatch_class
+                .and_then(|id| self.phase.r.class_like(self.session, id))
+            {
+                if owner.data().status.get().is_some_and(|s| s.has(sf::INNER)) {
+                    let outer = owner
+                        .class_id()
+                        .outer()
+                        .ok_or("inner class outer missing")?;
+                    descriptor_.push_str(&format!("L{};", internal(outer)));
+                }
+            }
+        }
+        let mut generic_sig = type_params(&data.type_parameters)?;
+        generic_sig.push('(');
+        for param in &params {
+            descriptor_.push_str(&descriptor(param.ty, false, false)?);
+            generic_sig.push_str(&type_signature(param.ty, false)?);
+        }
+        if status.has(sf::SUSPEND) {
+            descriptor_.push_str("Lkotlin/coroutines/Continuation;");
+            generic_sig.push_str("Lkotlin/coroutines/Continuation<-");
+            generic_sig.push_str(&type_signature(
+                crate::body::implicit::return_type(self.phase, c),
+                true,
+            )?);
+            generic_sig.push_str(">;");
+        }
+        descriptor_.push(')');
+        generic_sig.push(')');
+        let ret = if constructor {
+            "V".into()
+        } else if status.has(sf::SUSPEND) {
+            "Ljava/lang/Object;".into()
+        } else {
+            descriptor(
+                crate::body::implicit::return_type(self.phase, c),
+                false,
+                true,
+            )?
+        };
+        descriptor_.push_str(&ret);
+        if constructor {
+            generic_sig.push('V');
+        } else if status.has(sf::SUSPEND) {
+            generic_sig.push_str("Ljava/lang/Object;");
+        } else {
+            generic_sig.push_str(&type_signature_return(crate::body::implicit::return_type(
+                self.phase, c,
+            ))?);
+        }
+        if data.type_parameters.iter().any(|p| p.data().is_reified) {
+            flags |= a::SYNTHETIC;
+        }
+        let mut m = MethodWriter::new(name, descriptor_, flags);
+        if !data.type_parameters.is_empty()
+            || params.iter().any(|v| generic(v.ty))
+            || (!constructor && generic(crate::body::implicit::return_type(self.phase, c)))
+            || status.has(sf::SUSPEND)
+        {
+            m.signature = Some(generic_sig);
+        }
+        m.annotations =
+            self.annotations(data.annotations.get().map(|a| a.as_ref()).unwrap_or(&[]))?;
+        if !constructor && !status.has(sf::SUSPEND) && ret != "V" {
+            nullable_annotation(
+                &mut m.annotations,
+                crate::body::implicit::return_type(self.phase, c),
+            );
+        }
+        m.invisible_parameter_annotations = params
+            .iter()
+            .map(|p| {
+                let mut a = Annotations::default();
+                nullable_annotation(&mut a, p.ty);
+                a.invisible
+            })
+            .collect();
+        if status.has(sf::SUSPEND) {
+            m.annotations.invisible.push(Annotation {
+                type_descriptor: "Lorg/jetbrains/annotations/Nullable;".into(),
+                elements: Vec::new(),
+            });
+            m.invisible_parameter_annotations.push(vec![Annotation {
+                type_descriptor: "Lorg/jetbrains/annotations/NotNull;".into(),
+                elements: Vec::new(),
+            }]);
+        }
+        if data.type_parameters.iter().any(|p| p.data().is_reified) {
+            m.invisible_parameter_annotations.clear();
+        }
+        annotation_support::apply_callable(self.phase, self.session, c, &mut m, &params)?;
+        if self.java_parameters {
+            m.parameters = Some(
+                params
+                    .iter()
+                    .map(|p| ktrs_jvm::classfile::MethodParameter {
+                        name: Some(p.name.as_str().to_string().into()),
+                        access_flags: 0,
+                    })
+                    .collect(),
+            );
+        }
+        Ok((m, signature.value_parameters.to_vec()))
+    }
+    fn defaults(
+        &self,
+        w: &mut ClassWriter,
+        c: CallableSymbol,
+        m: &MethodWriter,
+        static_: bool,
+    ) -> Result<(), String> {
+        let sig = c.data().signature.get().ok_or("signature missing")?;
+        if !sig.value_parameters.iter().any(|p| p.has_default) {
+            return Ok(());
+        }
+        let ctor = c.kind() == CallableKind::Constructor;
+        let split = m.descriptor.find(')').ok_or("invalid method descriptor")?;
+        let mut desc = String::from("(");
+        if !ctor && !static_ {
+            desc.push_str(&format!("L{};", w.name));
+        }
+        desc.push_str(&m.descriptor[1..split]);
+        for _ in 0..sig.value_parameters.len().div_ceil(32) {
+            desc.push('I');
+        }
+        desc.push_str(if ctor {
+            "Lkotlin/jvm/internal/DefaultConstructorMarker;)V"
+        } else {
+            "Ljava/lang/Object;)"
+        });
+        if !ctor {
+            desc.push_str(&m.descriptor[split + 1..]);
+        }
+        w.methods.push(MethodWriter::new(
+            if ctor {
+                m.name.clone()
+            } else {
+                format!("{}$default", m.name)
+            },
+            desc,
+            (m.access_flags & !(a::FINAL | a::ABSTRACT | a::VARARGS))
+                | a::SYNTHETIC
+                | if ctor { 0 } else { a::STATIC },
+        ));
+        let annotations = c
+            .data()
+            .annotations
+            .get()
+            .map(|a| a.as_ref())
+            .unwrap_or(&[]);
+        if has_annotation(annotations, "kotlin/jvm/JvmOverloads") {
+            let mut kept = vec![true; sig.value_parameters.len()];
+            for i in (0..sig.value_parameters.len()).rev() {
+                if !sig.value_parameters[i].has_default {
+                    continue;
+                }
+                kept[i] = false;
+                let mut d = String::from("(");
+                for p in &sig.context_parameters {
+                    d.push_str(&descriptor(p.ty, false, false)?);
+                }
+                if let Some(r) = sig.receiver {
+                    d.push_str(&descriptor(r, false, false)?);
+                }
+                for (p, &keep) in sig.value_parameters.iter().zip(&kept) {
+                    if keep {
+                        d.push_str(&descriptor(p.ty, false, false)?);
+                    }
+                }
+                if c.data().status.get().is_some_and(|s| s.has(sf::SUSPEND)) {
+                    d.push_str("Lkotlin/coroutines/Continuation;");
+                }
+                d.push(')');
+                d.push_str(&m.descriptor[split + 1..]);
+                let mut overload = MethodWriter::new(&m.name, d, m.access_flags & !a::VARARGS);
+                overload.annotations = m.annotations.clone();
+                w.methods.push(overload);
+            }
+        } else if ctor && sig.value_parameters.iter().all(|p| p.has_default) {
+            w.methods.push(MethodWriter::new(
+                "<init>",
+                "()V",
+                m.access_flags & !a::VARARGS,
+            ));
+        }
+        Ok(())
+    }
+    fn callable(
+        &self,
+        w: &mut ClassWriter,
+        meta: &mut Meta,
+        functions: &mut Vec<p::Function>,
+        properties: &mut Vec<p::Property>,
+        c: CallableSymbol,
+        static_: bool,
+        interface: bool,
+    ) -> Result<(), String> {
+        let data = c.data();
+        let status = *data.status.get().ok_or("status missing")?;
+        let static_ = static_
+            || (data
+                .annotations
+                .get()
+                .is_some_and(|a| has_annotation(a, "kotlin/jvm/JvmStatic"))
+                && data
+                    .dispatch_class
+                    .and_then(|id| self.phase.r.class_like(self.session, id))
+                    .is_some_and(|c| {
+                        c.data().like == ClassLikeKind::Class(ClassKind::Object)
+                            && !c.data().status.get().is_some_and(|s| s.has(sf::COMPANION))
+                    }));
+
+        if c.kind() == CallableKind::Property {
+            let ty = crate::body::implicit::return_type(self.phase, c);
+            self.validate_unmangled_type(ty)?;
+            let name = c.name().as_str();
+            let sig = data.signature.get().ok_or("property signature missing")?;
+            let jvm_field = status.has(sf::CONST)
+                || has_annotation(
+                    data.annotations.get().map(|a| a.as_ref()).unwrap_or(&[]),
+                    "kotlin/jvm/JvmField",
+                );
+            let delegate_type = if status.has(sf::DELEGATED) {
+                Some(self.delegate_type(c)?)
+            } else {
+                None
+            };
+            let accessors = data.accessors.get().copied().unwrap_or_default();
+            let setter = accessors.setter;
+            let private_setter = setter.and_then(|s| s.data().status.get()).is_some_and(|s| {
+                matches!(
+                    s.visibility,
+                    Visibility::Private | Visibility::PrivateToThis
+                )
+            });
+            let setter_values = if (private_setter || status.has(sf::DELEGATED)) && setter.is_some()
+            {
+                let setter = setter.ok_or("setter missing")?;
+                Some(
+                    meta.values(
+                        &setter
+                            .data()
+                            .signature
+                            .get()
+                            .ok_or("setter signature unresolved")?
+                            .value_parameters,
+                    )?
+                    .into_iter()
+                    .next()
+                    .ok_or("setter parameter missing")?,
+                )
+            } else {
+                None
+            };
+            let mut prop = p::Property {
+                name: meta.string(name),
+                flags: nondefault(property_flags(status), 518),
+                return_type: Some(meta.ty(ty)?),
+                receiver_type: sig.receiver.map(|t| meta.ty(t)).transpose()?,
+                type_parameter: meta.parameters(&data.type_parameters)?,
+                ..Default::default()
+            };
+            let mut property_annotations =
+                annotation_support::property_annotations(self.phase, self.session, c)?;
+            prop.setter_value_parameter = setter_values;
+            if private_setter {
+                prop.setter_flags = Some(66);
+            }
+            if delegate_type.is_some() {
+                prop.getter_flags = Some(70);
+                if status.has(sf::IS_VAR) {
+                    prop.setter_flags = Some(70);
+                }
+            }
+            let mut ps = p::JvmPropertySignature::default();
+            let source_property = match data.origin {
+                ktrs_sema::symbols::Origin::Source { decl, .. } => match &self.file.decl(decl).kind
+                {
+                    DeclKind::Property(p) => Some(p),
+                    _ => None,
+                },
+                _ => None,
+            };
+            let has_field = !interface
+                && sig.receiver.is_none()
+                && source_property
+                    .is_some_and(|p| p.backing_field.is_some() || p.initializer.is_some());
+            if (has_field || jvm_field) && delegate_type.is_none() {
+                let desc = descriptor(ty, false, false)?;
+                let flags = if jvm_field || status.has(sf::LATEINIT) {
+                    visibility(status.visibility)
+                } else {
+                    a::PRIVATE
+                } | if static_ { a::STATIC } else { 0 }
+                    | if status.has(sf::IS_VAR) { 0 } else { a::FINAL };
+                let mut field = FieldWriter::new(name, &desc, flags);
+                if generic(ty) {
+                    field.signature = Some(type_signature(ty, false)?);
+                }
+                field.constant_value = data
+                    .constant
+                    .get()
+                    .and_then(|x| x.as_ref())
+                    .map(|c| constant(c))
+                    .transpose()?;
+                nullable_annotation(&mut field.annotations, ty);
+                annotation_support::merge(
+                    &mut field.annotations,
+                    std::mem::take(&mut property_annotations.field),
+                );
+                if !matches!(
+                    status.visibility,
+                    Visibility::Private | Visibility::PrivateToThis
+                ) || source_property.is_some_and(|p| p.from_parameter.is_some())
+                {
+                    w.fields.push(field);
+                }
+                if !matches!(
+                    status.visibility,
+                    Visibility::Private | Visibility::PrivateToThis
+                ) || source_property.is_some_and(|p| p.from_parameter.is_some())
+                {
+                    ps.field = Some(p::JvmFieldSignature::default());
+                }
+            }
+            if !jvm_field
+                && !matches!(
+                    status.visibility,
+                    Visibility::Private | Visibility::PrivateToThis
+                )
+            {
+                let is_boolean = name.starts_with("is")
+                    && name
+                        .as_bytes()
+                        .get(2)
+                        .is_some_and(|c| c.is_ascii_uppercase());
+                let capital = capitalize(name);
+                let accessors = data.accessors.get().copied().unwrap_or_default();
+                let annotation_class = data
+                    .dispatch_class
+                    .and_then(|id| self.phase.r.class_like(self.session, id))
+                    .is_some_and(|c| {
+                        c.data().like == ClassLikeKind::Class(ClassKind::AnnotationClass)
+                    });
+                let getter = accessors
+                    .getter
+                    .and_then(|s| s.data().annotations.get())
+                    .and_then(|a| annotation_string(a, "kotlin/jvm/JvmName"))
+                    .unwrap_or_else(|| {
+                        if annotation_class {
+                            name.to_string()
+                        } else if is_boolean {
+                            name.to_string()
+                        } else {
+                            format!("get{capital}")
+                        }
+                    });
+                let prefix = sig
+                    .receiver
+                    .map(|r| descriptor(r, false, false))
+                    .transpose()?
+                    .unwrap_or_default();
+                let mut flags = visibility(status.visibility)
+                    | if static_ { a::STATIC } else { 0 }
+                    | if status.modality == Modality::Final && !interface {
+                        a::FINAL
+                    } else {
+                        0
+                    };
+                if interface || status.modality == Modality::Abstract {
+                    flags |= a::ABSTRACT;
+                }
+                let desc = format!("({prefix}){}", descriptor(ty, false, false)?);
+                let mut gm = MethodWriter::new(&getter, &desc, flags);
+                if annotation_class {
+                    if let Some(param) = source_property
+                        .and_then(|p| p.from_parameter)
+                        .and_then(|d| self.symbols.get(d))
+                    {
+                        if let DeclSymbol::Callable(param) = param {
+                            gm.annotation_default =
+                                annotation_support::annotation_default(self.phase, param)?;
+                        }
+                    }
+                }
+                nullable_annotation(&mut gm.annotations, ty);
+                annotation_support::merge(
+                    &mut gm.annotations,
+                    std::mem::take(&mut property_annotations.getter),
+                );
+                if generic(ty) || sig.receiver.is_some_and(generic) {
+                    gm.signature = Some(format!(
+                        "({}){}",
+                        sig.receiver
+                            .map(|r| type_signature(r, false))
+                            .transpose()?
+                            .unwrap_or_default(),
+                        type_signature(ty, false)?
+                    ));
+                }
+                if let Some(receiver) = sig.receiver {
+                    let mut anns = Annotations::default();
+                    nullable_annotation(&mut anns, receiver);
+                    annotation_support::merge(
+                        &mut anns,
+                        std::mem::take(&mut property_annotations.receiver),
+                    );
+                    gm.parameter_annotations.push(anns.visible);
+                    gm.invisible_parameter_annotations.push(anns.invisible);
+                }
+                w.methods.push(gm);
+                ps.getter = Some(meta.method_sig(&getter, &desc));
+                if status.has(sf::IS_VAR) {
+                    let setter = accessors
+                        .setter
+                        .and_then(|s| s.data().annotations.get())
+                        .and_then(|a| annotation_string(a, "kotlin/jvm/JvmName"))
+                        .unwrap_or_else(|| {
+                            format!("set{}", if is_boolean { &name[2..] } else { &capital })
+                        });
+                    let desc = format!("({prefix}{})V", descriptor(ty, false, false)?);
+                    let mut sm = MethodWriter::new(&setter, &desc, flags);
+                    annotation_support::merge(
+                        &mut sm.annotations,
+                        std::mem::take(&mut property_annotations.setter),
+                    );
+                    let mut anns = std::mem::take(&mut property_annotations.setter_parameter);
+                    nullable_annotation(&mut anns, ty);
+                    sm.parameter_annotations.push(anns.visible);
+                    sm.invisible_parameter_annotations.push(anns.invisible);
+                    if generic(ty) {
+                        sm.signature = Some(format!("({})V", type_signature(ty, false)?));
+                    }
+                    if !accessors
+                        .setter
+                        .and_then(|s| s.data().status.get())
+                        .is_some_and(|s| {
+                            matches!(
+                                s.visibility,
+                                Visibility::Private | Visibility::PrivateToThis
+                            )
+                        })
+                    {
+                        w.methods.push(sm);
+                    }
+                    if !private_setter {
+                        ps.setter = Some(meta.method_sig(&setter, &desc));
+                    }
+                }
+            }
+            if let Some(delegate) = delegate_type {
+                let field_name = format!("{name}$delegate");
+                let desc = descriptor(delegate, false, false)?;
+                let mut field = FieldWriter::new(
+                    &field_name,
+                    &desc,
+                    a::PRIVATE | a::FINAL | if static_ { a::STATIC } else { 0 },
+                );
+                nullable_annotation(&mut field.annotations, delegate);
+                w.fields.push(field);
+                ps.field = Some(p::JvmFieldSignature {
+                    name: Some(meta.string(&field_name)),
+                    desc: Some(meta.string(&desc)),
+                });
+            }
+            if matches!(ty.kind(), TypeKind::TypeParameter { .. }) {
+                if let Some(field) = &mut ps.field {
+                    field.desc = Some(meta.string(&descriptor(ty, false, false)?));
+                }
+            }
+            if source_property.and_then(|p|p.getter).is_some_and(|d|matches!(&self.file.decl(d).kind,DeclKind::PropertyAccessor(a) if !a.is_default)){prop.getter_flags=Some(common(status,false)|mf::IS_NOT_DEFAULT.to_flags(1));}
+            if !property_annotations.property.visible.is_empty()
+                || !property_annotations.property.invisible.is_empty()
+            {
+                let name = format!("get{}$annotations", capitalize(name));
+                let desc = format!(
+                    "({})V",
+                    sig.receiver
+                        .map(|r| descriptor(r, false, false))
+                        .transpose()?
+                        .unwrap_or_default()
+                );
+                let mut marker =
+                    MethodWriter::new(&name, &desc, a::PUBLIC | a::STATIC | a::SYNTHETIC);
+                marker.annotations = property_annotations.property;
+                marker.deprecated = true;
+                w.methods.push(marker);
+                ps.synthetic_method = Some(meta.method_sig(&name, &desc));
+            }
+            if ps != p::JvmPropertySignature::default() {
+                prop.jvm_property_signature = Some(ps);
+            }
+            properties.push(prop);
+        } else if c.kind() == CallableKind::Function {
+            let (m, params) = self.method(c, static_, interface)?;
+            meta.register(&data.type_parameters);
+            let sig = data.signature.get().ok_or("signature missing")?;
+            functions.push(p::Function {
+                name: meta.string(c.name().as_str()),
+                flags: nondefault(function_flags(status)|if matches!(data.origin,ktrs_sema::symbols::Origin::Source{decl,..} if self.file.decl(decl).origin==ktrs_sema::hir::DeclOrigin::DataClassMember){mf::MEMBER_KIND.to_flags(3)}else{0}, 6),
+                return_type: Some(meta.ty(crate::body::implicit::return_type(self.phase, c))?),
+                type_parameter: meta.parameters(&data.type_parameters)?,
+                receiver_type: sig.receiver.map(|t| meta.ty(t)).transpose()?,
+                value_parameter: meta.values(&params)?,
+                jvm_method_signature: if m.name == c.name().as_str() && m.signature.is_none() && !status.has(sf::SUSPEND) {
+                    None
+                } else {
+                    Some(p::JvmMethodSignature{name:Some(meta.string(&m.name)),desc:if status.has(sf::SUSPEND){Some(meta.string(&m.descriptor))}else{None}})
+                },
+                ..Default::default()
+            });
+            if !matches!(
+                status.visibility,
+                Visibility::Private | Visibility::PrivateToThis
+            ) {
+                self.defaults(w, c, &m, static_)?;
+                w.methods.push(m);
+            }
+        }
+        Ok(())
+    }
+    fn annotations(
+        &self,
+        values: &[ktrs_sema::symbols::AnnotationValue],
+    ) -> Result<Annotations<'static>, String> {
+        annotation_support::annotations(self.phase, self.session, values)
+    }
+    fn finish(
+        &self,
+        w: &mut ClassWriter,
+        meta: &mut Meta,
+        value: Metadata,
+        out: &mut Vec<(String, Vec<u8>)>,
+    ) -> Result<(), String> {
+        let annotation = match value {
+            Metadata::Class(c) => meta.writer.annotation(1, &c),
+            Metadata::Package(p) => meta.writer.annotation(2, &p),
+            Metadata::MultifilePackage(p, facade) => {
+                let mut a = meta.writer.annotation(5, &p);
+                a.elements
+                    .push(("xs".into(), ElementValue::String(facade.into())));
+                a
+            }
+        };
+        w.annotations.visible.push(annotation);
+        if w.fields
+            .iter()
+            .any(|f| f.access_flags & a::STATIC != 0 && f.constant_value.is_none())
+            && !w.methods.iter().any(|m| m.name == "<clinit>")
+        {
+            w.methods
+                .push(MethodWriter::new("<clinit>", "()V", a::STATIC));
+        }
+        for field in &mut w.fields {
+            if field.access_flags & a::STATIC != 0
+                && field.annotations.invisible.is_empty()
+                && field.descriptor.starts_with('L')
+                && field.access_flags & a::PUBLIC != 0
+            {
+                field.annotations.invisible.push(Annotation {
+                    type_descriptor: "Lorg/jetbrains/annotations/NotNull;".into(),
+                    elements: Vec::new(),
+                });
+            }
+        }
+        w.inner_classes
+            .sort_by(|a, b| a.inner_class.cmp(&b.inner_class));
+        let bytes = w.write().map_err(|e| e.to_string())?;
+        out.push((format!("{}.class", w.name), bytes));
+        Ok(())
+    }
+}
+
+#[derive(Default)]
+struct Meta {
+    writer: ktrs_jvm::metadata::writer::MetadataWriter,
+    params: Vec<TypeParamId>,
+}
+impl Meta {
+    fn string(&mut self, s: &str) -> i32 {
+        self.writer.string(s)
+    }
+    fn register(&mut self, ps: &[TypeParamId]) {
+        for &p in ps {
+            if !self.params.contains(&p) {
+                self.params.push(p);
+            }
+        }
+    }
+    fn ty(&mut self, t: TypeId) -> Result<p::Type, String> {
+        let mut out = p::Type::default();
+        match t.kind() {
+            TypeKind::Class {
+                class,
+                args,
+                nullable,
+            } => {
+                out.class_name = Some(self.writer.class_name(class.as_string()));
+                if *nullable {
+                    out.nullable = Some(true);
+                }
+                for arg in args {
+                    out.argument.push(p::TypeArgument {
+                        projection: match arg {
+                            Projection::Star => Some(p::Projection::Star),
+                            Projection::In(_) => Some(p::Projection::In),
+                            Projection::Out(_) => Some(p::Projection::Out),
+                            _ => None,
+                        },
+                        type_: arg
+                            .type_or_none()
+                            .map(|t| self.ty(t).map(Box::new))
+                            .transpose()?,
+                        ..Default::default()
+                    });
+                }
+            }
+            TypeKind::TypeParameter { param, nullable } => {
+                if matches!(
+                    param.data().owner.get(),
+                    Some(ktrs_sema::symbols::TypeParamOwner::Callable(_))
+                ) {
+                    out.type_parameter_name = Some(self.string(param.name().as_str()));
+                } else {
+                    out.type_parameter = Some(
+                        self.params
+                            .iter()
+                            .position(|p| p == param)
+                            .ok_or("unregistered type parameter in metadata")?
+                            as i32,
+                    );
+                }
+                if *nullable {
+                    out.nullable = Some(true);
+                }
+            }
+            TypeKind::Flexible { lower, upper } => {
+                out = self.ty(*lower)?;
+                out.flexible_type_capabilities_id = Some(self.string("kotlin.jvm.PlatformType"));
+                out.flexible_upper_bound = Some(Box::new(self.ty(*upper)?));
+            }
+            TypeKind::DefinitelyNotNull { original } => {
+                out = self.ty(*original)?;
+                out.flags = Some(2);
+            }
+            TypeKind::IntegerLiteral { .. } => {
+                out.class_name = Some(self.writer.class_name("kotlin/Int"));
+            }
+            _ => return Err(format!("unsupported inferred metadata type: {t:?}")),
+        }
+        Ok(out)
+    }
+    fn parameters(&mut self, params: &[TypeParamId]) -> Result<Vec<p::TypeParameter>, String> {
+        self.register(params);
+        params
+            .iter()
+            .map(|&id| {
+                let d = id.data();
+                Ok(p::TypeParameter {
+                    id: params.iter().position(|p|*p==id).ok_or("metadata parameter missing")? as i32,
+                    name: self.string(d.name.as_str()),
+                    reified: d.is_reified.then_some(true),
+                    variance: match d.variance {ktrs_sema::types::Variance::In=>Some(p::Variance::In),ktrs_sema::types::Variance::Out=>Some(p::Variance::Out),_=>None},
+                    upper_bound: id
+                        .bounds()
+                        .iter()
+                        .filter(|&&t|!matches!(t.kind(),TypeKind::Class{class,nullable:true,..} if class.as_string()=="kotlin/Any"))
+                        .map(|&t| self.ty(t))
+                        .collect::<Result<_, _>>()?,
+                    ..Default::default()
+                })
+            })
+            .collect()
+    }
+    fn values(&mut self, params: &[ValueParam]) -> Result<Vec<p::ValueParameter>, String> {
+        params
+            .iter()
+            .map(|v| {
+                Ok(p::ValueParameter {
+                    name: self.string(v.name.as_str()),
+                    flags: nondefault(
+                        if v.has_default { 2 } else { 0 }
+                            | if v.is_crossinline { 4 } else { 0 }
+                            | if v.is_noinline { 8 } else { 0 },
+                        0,
+                    ),
+                    type_: Some(self.ty(v.ty)?),
+                    vararg_element_type: v.vararg_element.map(|t| self.ty(t)).transpose()?,
+                    ..Default::default()
+                })
+            })
+            .collect()
+    }
+    fn method_sig(&mut self, name: &str, desc: &str) -> p::JvmMethodSignature {
+        p::JvmMethodSignature {
+            name: Some(self.string(name)),
+            desc: Some(self.string(desc)),
+        }
+    }
+    fn alias(&mut self, c: ClassSymbol) -> Result<p::TypeAlias, String> {
+        let d = c.data();
+        self.register(&d.type_parameters);
+        let expansion = *d
+            .alias_expansion
+            .get()
+            .ok_or("typealias expansion missing")?;
+        Ok(p::TypeAlias {
+            name: self.string(c.class_id().short_name().as_str()),
+            flags: Some(common(
+                *d.status.get().ok_or("typealias status missing")?,
+                false,
+            )),
+            type_parameter: self.parameters(&d.type_parameters)?,
+            underlying_type: Some(self.ty(expansion)?),
+            expanded_type: Some(self.ty(expansion)?),
+            ..Default::default()
+        })
+    }
+}
+fn visibility(v: Visibility) -> u16 {
+    match v {
+        Visibility::Private | Visibility::PrivateToThis => a::PRIVATE,
+        Visibility::Protected | Visibility::ProtectedAndPackage => a::PROTECTED,
+        Visibility::PackagePrivate => 0,
+        _ => a::PUBLIC,
+    }
+}
+fn common(s: Status, annotations: bool) -> i32 {
+    let vis = match s.visibility {
+        Visibility::Internal => 0,
+        Visibility::Private => 1,
+        Visibility::Protected | Visibility::ProtectedAndPackage => 2,
+        Visibility::Public => 3,
+        Visibility::PrivateToThis => 4,
+        Visibility::Local => 5,
+        _ => 3,
+    };
+    let modality = match s.modality {
+        Modality::Final => 0,
+        Modality::Open => 1,
+        Modality::Abstract => 2,
+        Modality::Sealed => 3,
+    };
+    i32::from(annotations) | mf::VISIBILITY.to_flags(vis) | mf::MODALITY.to_flags(modality)
+}
+fn class_flags(s: Status, k: ClassKind) -> i32 {
+    let kind = match k {
+        ClassKind::Class => 0,
+        ClassKind::Interface => 1,
+        ClassKind::EnumClass => 2,
+        ClassKind::EnumEntry => 3,
+        ClassKind::AnnotationClass => 4,
+        ClassKind::Object => {
+            if s.has(sf::COMPANION) {
+                6
+            } else {
+                5
+            }
+        }
+    };
+    let mut f = common(s, false) | mf::CLASS_KIND.to_flags(kind);
+    for (flag, field) in [
+        (sf::INNER, mf::IS_INNER),
+        (sf::DATA, mf::IS_DATA),
+        (sf::VALUE_CLASS, mf::IS_VALUE_CLASS),
+        (sf::FUN_INTERFACE, mf::IS_FUN_INTERFACE),
+        (sf::HAS_ENUM_ENTRIES, mf::HAS_ENUM_ENTRIES),
+    ] {
+        if s.has(flag) {
+            f |= field.to_flags(1);
+        }
+    }
+    f
+}
+fn function_flags(s: Status) -> i32 {
+    let mut f = common(s, false);
+    for (flag, field) in [
+        (sf::INLINE, mf::IS_INLINE),
+        (sf::SUSPEND, mf::IS_SUSPEND),
+        (sf::OPERATOR, mf::IS_OPERATOR),
+        (sf::INFIX, mf::IS_INFIX),
+        (sf::TAILREC, mf::IS_TAILREC),
+        (sf::EXTERNAL, mf::IS_EXTERNAL_FUNCTION),
+    ] {
+        if s.has(flag) {
+            f |= field.to_flags(1);
+        }
+    }
+    f
+}
+fn property_flags(s: Status) -> i32 {
+    let mut f = common(s, false) | mf::HAS_GETTER.to_flags(1);
+    for (flag, field) in [
+        (sf::IS_VAR, mf::IS_VAR),
+        (sf::IS_VAR, mf::HAS_SETTER),
+        (sf::CONST, mf::IS_CONST),
+        (sf::CONST, mf::HAS_CONSTANT),
+        (sf::LATEINIT, mf::IS_LATEINIT),
+        (sf::DELEGATED, mf::IS_DELEGATED),
+    ] {
+        if s.has(flag) {
+            f |= field.to_flags(1);
+        }
+    }
+    f
+}
+fn internal(c: ClassId) -> String {
+    let raw = c.as_string();
+    match raw.rsplit_once('/') {
+        Some((pkg, rel)) => format!("{pkg}/{}", rel.replace('.', "$")),
+        None => raw.replace('.', "$"),
+    }
+}
+fn mapped(c: ClassId) -> String {
+    let s = c.as_string();
+    match s.as_str() {
+        "kotlin/Any" => "java/lang/Object",
+        "kotlin/Nothing" => "java/lang/Void",
+        "kotlin/String" => "java/lang/String",
+        "kotlin/CharSequence" => "java/lang/CharSequence",
+        "kotlin/Number" => "java/lang/Number",
+        "kotlin/Throwable" => "java/lang/Throwable",
+        "kotlin/Comparable" => "java/lang/Comparable",
+        "kotlin/Enum" => "java/lang/Enum",
+        "kotlin/Annotation" => "java/lang/annotation/Annotation",
+        "kotlin/collections/Iterable" | "kotlin/collections/MutableIterable" => {
+            "java/lang/Iterable"
+        }
+        "kotlin/collections/Collection" | "kotlin/collections/MutableCollection" => {
+            "java/util/Collection"
+        }
+        "kotlin/collections/List" | "kotlin/collections/MutableList" => "java/util/List",
+        "kotlin/collections/Set" | "kotlin/collections/MutableSet" => "java/util/Set",
+        "kotlin/collections/Map" | "kotlin/collections/MutableMap" => "java/util/Map",
+        "kotlin/collections/Map.Entry" | "kotlin/collections/MutableMap.MutableEntry" => {
+            "java/util/Map$Entry"
+        }
+        "kotlin/collections/Iterator" | "kotlin/collections/MutableIterator" => {
+            "java/util/Iterator"
+        }
+        "kotlin/collections/ListIterator" | "kotlin/collections/MutableListIterator" => {
+            "java/util/ListIterator"
+        }
+        _ => {
+            if let Some(n) = s.strip_prefix("kotlin/Function") {
+                return format!("kotlin/jvm/functions/Function{n}");
+            }
+            return internal(c);
+        }
+    }
+    .to_string()
+}
+fn primitive(s: &str) -> Option<(&'static str, &'static str)> {
+    Some(match s {
+        "kotlin/Boolean" => ("Z", "java/lang/Boolean"),
+        "kotlin/Byte" => ("B", "java/lang/Byte"),
+        "kotlin/Char" => ("C", "java/lang/Character"),
+        "kotlin/Short" => ("S", "java/lang/Short"),
+        "kotlin/Int" => ("I", "java/lang/Integer"),
+        "kotlin/Long" => ("J", "java/lang/Long"),
+        "kotlin/Float" => ("F", "java/lang/Float"),
+        "kotlin/Double" => ("D", "java/lang/Double"),
+        _ => return None,
+    })
+}
+fn descriptor(t: TypeId, boxed: bool, return_: bool) -> Result<String, String> {
+    match t.kind() {
+        TypeKind::Class {
+            class,
+            args,
+            nullable,
+        } => {
+            let s = class.as_string();
+            if return_ && s == "kotlin/Unit" && !*nullable {
+                return Ok("V".into());
+            }
+            if let Some((p, b)) = primitive(&s) {
+                return Ok(if boxed || *nullable {
+                    format!("L{b};")
+                } else {
+                    p.into()
+                });
+            }
+            if s == "kotlin/Array" {
+                let element = args.first().and_then(|a| a.type_or_none());
+                return Ok(format!(
+                    "[{}",
+                    element
+                        .map(|t| descriptor(t, true, false))
+                        .transpose()?
+                        .unwrap_or("Ljava/lang/Object;".into())
+                ));
+            }
+            if let Some(base) = s.strip_suffix("Array") {
+                if let Some((p, _)) = primitive(base) {
+                    return Ok(format!("[{p}"));
+                }
+            }
+            Ok(format!("L{};", mapped(*class)))
+        }
+        TypeKind::TypeParameter { param, .. } => {
+            let bound = param
+                .bounds()
+                .first()
+                .copied()
+                .ok_or("type parameter has no upper bound")?;
+            descriptor(bound, true, false)
+        }
+        TypeKind::Flexible { lower, .. } => descriptor(*lower, boxed, return_),
+        TypeKind::DefinitelyNotNull { original } => descriptor(*original, boxed, return_),
+        TypeKind::IntegerLiteral { .. } => Ok("I".into()),
+        _ => Err(format!("unsupported JVM type: {t:?}")),
+    }
+}
+fn generic(t: TypeId) -> bool {
+    match t.kind() {
+        TypeKind::TypeParameter { .. } => true,
+        TypeKind::Class { args, .. } => !args.is_empty(),
+        TypeKind::Flexible { lower, .. } => generic(*lower),
+        TypeKind::DefinitelyNotNull { original } => generic(*original),
+        _ => false,
+    }
+}
+fn type_signature(t: TypeId, boxed: bool) -> Result<String, String> {
+    match t.kind() {
+        TypeKind::TypeParameter { param, .. } => Ok(format!("T{};", param.name().as_str())),
+        TypeKind::Class { class, args, .. }
+            if !args.is_empty() && class.as_string() != "kotlin/Array" =>
+        {
+            let mut s = format!("L{}<", mapped(*class));
+            for arg in args {
+                match arg {
+                    Projection::Star => s.push('*'),
+                    Projection::In(t) => {
+                        s.push('-');
+                        s.push_str(&type_signature(*t, true)?);
+                    }
+                    Projection::Out(t) => {
+                        s.push('+');
+                        s.push_str(&type_signature(*t, true)?);
+                    }
+                    Projection::Invariant(t) | Projection::Conflicting(t) => {
+                        s.push_str(&type_signature(*t, true)?)
+                    }
+                }
+            }
+            s.push_str(">;");
+            Ok(s)
+        }
+        TypeKind::Class { class, args, .. } if class.as_string() == "kotlin/Array" => Ok(format!(
+            "[{}",
+            args.first()
+                .and_then(|a| a.type_or_none())
+                .map(|t| type_signature(t, true))
+                .transpose()?
+                .unwrap_or("Ljava/lang/Object;".into())
+        )),
+        TypeKind::Flexible { lower, .. } => type_signature(*lower, boxed),
+        TypeKind::DefinitelyNotNull { original } => type_signature(*original, boxed),
+        _ => descriptor(t, boxed, false),
+    }
+}
+fn type_signature_return(t: TypeId) -> Result<String, String> {
+    if descriptor(t, false, true)? == "V" {
+        Ok("V".into())
+    } else {
+        type_signature(t, false)
+    }
+}
+fn type_params(ps: &[TypeParamId]) -> Result<String, String> {
+    if ps.is_empty() {
+        return Ok(String::new());
+    }
+    let mut out = String::from("<");
+    for p in ps {
+        out.push_str(p.name().as_str());
+        if p.bounds().first().is_some_and(|b|matches!(b.kind(),TypeKind::Class{class,..} if matches!(class.as_string().as_str(),"kotlin/CharSequence"|"kotlin/Comparable"|"kotlin/collections/List"|"kotlin/collections/Set"|"kotlin/collections/Map"|"kotlin/collections/Collection"|"kotlin/collections/Iterable"))){out.push(':');}
+        for &bound in p.bounds() {
+            out.push(':');
+            out.push_str(&type_signature(bound, true)?);
+        }
+    }
+    out.push('>');
+    Ok(out)
+}
+fn capitalize(s: &str) -> String {
+    let mut c = s.chars();
+    match c.next() {
+        Some(first) => format!("{}{}", first.to_uppercase(), c.as_str()),
+        None => String::new(),
+    }
+}
+fn has_annotation(as_: &[ktrs_sema::symbols::AnnotationValue], name: &str) -> bool {
+    as_.iter().any(|a| a.class_id.as_string() == name)
+}
+fn annotation_string(as_: &[ktrs_sema::symbols::AnnotationValue], name: &str) -> Option<String> {
+    as_.iter()
+        .find(|a| a.class_id.as_string() == name)
+        .and_then(|a| a.arguments.first())
+        .and_then(|(_, v)| match v {
+            ConstValue::String(s) => Some(s.to_string()),
+            _ => None,
+        })
+}
+fn nullable_annotation(as_: &mut Annotations<'static>, t: TypeId) {
+    if matches!(t.kind(),TypeKind::TypeParameter{param,nullable:false} if param.bounds().iter().any(|b|b.is_marked_nullable()))
+    {
+        return;
+    }
+
+    if descriptor(t, false, false).is_ok_and(|d| d.starts_with('L') || d.starts_with('[')) {
+        as_.invisible.push(Annotation {
+            type_descriptor: if t.is_marked_nullable() {
+                "Lorg/jetbrains/annotations/Nullable;"
+            } else {
+                "Lorg/jetbrains/annotations/NotNull;"
+            }
+            .into(),
+            elements: Vec::new(),
+        });
+    }
+}
+fn constant(c: &ConstValue) -> Result<Constant<'static>, String> {
+    Ok(match c {
+        ConstValue::Bool(v) => Constant::Integer(i32::from(*v)),
+        ConstValue::Char(v) => Constant::Integer(i32::from(*v)),
+        ConstValue::Byte(v) => Constant::Integer(i32::from(*v)),
+        ConstValue::Short(v) => Constant::Integer(i32::from(*v)),
+        ConstValue::Int(v) => Constant::Integer(*v),
+        ConstValue::Long(v) => Constant::Long(*v),
+        ConstValue::Float(v) => Constant::Float(*v),
+        ConstValue::Double(v) => Constant::Double(*v),
+        ConstValue::String(v) => Constant::String(Cow::Owned(v.to_string())),
+        _ => return Err("unsupported JVM ConstantValue".into()),
+    })
+}
+fn nondefault(value: i32, default: i32) -> Option<i32> {
+    (value != default).then_some(value)
+}
+
+fn file_has_annotation(file: &HirFile, name: &str) -> bool {
+    file.file_annotations.iter().any(|&id|matches!(&file.expr(id).kind,ktrs_sema::hir::ExprKind::AnnotationCall{callee,..} if callee.as_str()==name))
+}
+fn file_annotation_string(file: &HirFile, name: &str) -> Result<Option<String>, String> {
+    for &id in &file.file_annotations {
+        if let ktrs_sema::hir::ExprKind::AnnotationCall {
+            callee,
+            arguments,
+            arguments_body,
+            ..
+        } = &file.expr(id).kind
+        {
+            if callee.as_str() == name {
+                let arg = arguments
+                    .first()
+                    .ok_or("JvmName requires a string argument")?;
+                if let ktrs_sema::hir::ExprKind::Literal {
+                    value: ktrs_sema::hir::LiteralValue::String(s),
+                    ..
+                } = &file.body(*arguments_body).expr(arg.expr).kind
+                {
+                    return Ok(Some(s.to_string()));
+                }
+                return Err("JvmName constant expression must be resolved before emission".into());
+            }
+        }
+    }
+    Ok(None)
+}

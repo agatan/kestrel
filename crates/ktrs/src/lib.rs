@@ -11,6 +11,7 @@ mod abi;
 mod cache;
 mod baseline;
 mod check;
+mod headers;
 #[cfg(feature = "heap-profile")]
 pub mod heap_profile;
 mod plugin_rules;
@@ -28,6 +29,9 @@ fn usage() -> ExitCode {
       ktrs-rules.yml next to detekt.yml.
       --fix            write detekt/ktlint auto-corrections to the files
       --checkstyle     lint report in checkstyle XML
+
+  ktrs headers --compilation <model.json|compilation.json|compiler.args> [--task :module:compileKotlin] --out <dir>
+      Experimental: emit JVM declaration headers from explicit compilation inputs.
 
   ktrs lint [--config detekt.yml] [--rules ktrs-rules.yml] [--build-upon-default-config[=true|false]]
             [--base dir] [--format text|checkstyle] [--auto-correct] <paths...>
@@ -305,6 +309,7 @@ pub fn run(args: Vec<String>, extra: &[ExtraRules]) -> ExitCode {
     match args.first().map(|s| s.as_str()) {
         Some("lint") => cmd_lint(&args[1..], extra),
         Some("check") => cmd_check(&args[1..], extra),
+        Some("headers") => headers::run(&args[1..]),
         _ => usage(),
     }
 }

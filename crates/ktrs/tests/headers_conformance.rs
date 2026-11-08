@@ -1,0 +1,478 @@
+//! Opt-in, public-source JVM header oracle. Run under the machine-wide heavy lock:
+//! `scripts/heavy.sh cargo test --release -p ktrs --test headers_conformance -- --ignored --nocapture`
+//! Requires JDK `java`/`javap` and Kotlin 2.4.21 compiler jars in the Gradle cache.
+//! KTRS_CONFORMANCE_FILTER selects case directories by substring. Artifacts (including
+//! javap -p -s -v output) remain under target/headers-conformance for inspection.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+use ktrs_jvm::classfile::ClassFile;
+use ktrs_jvm::metadata::{KotlinClassHeader, ModuleMapping};
+
+const VERSION: &str = "2.4.21";
+type TestResult<T> = Result<T, Box<dyn std::error::Error>>;
+
+fn checked(command: &mut Command) -> TestResult<Output> {
+    let output = command.output()?;
+    if !output.status.success() {
+        return Err(format!(
+            "{command:?} exited {}\nstdout:\n{}\nstderr:\n{}",
+            output.status,
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        )
+        .into());
+    }
+    Ok(output)
+}
+
+fn files_under(root: &Path, extension: &str) -> TestResult<Vec<PathBuf>> {
+    let mut files = Vec::new();
+    for entry in fs::read_dir(root)? {
+        let path = entry?.path();
+        if path.is_dir() {
+            files.extend(files_under(&path, extension)?);
+        } else if path.extension().is_some_and(|e| e == extension) {
+            files.push(path);
+        }
+    }
+    files.sort();
+    Ok(files)
+}
+
+fn jar(cache: &Path, group: &str, artifact: &str, version: Option<&str>) -> TestResult<PathBuf> {
+    let root = cache.join(group).join(artifact);
+    let root = version.map_or(root.clone(), |v| root.join(v));
+    let paths = files_under(&root, "jar")?;
+    let mut candidates: Vec<_> = paths
+        .into_iter()
+        .filter(|p| {
+            let name = p.file_name().unwrap().to_string_lossy();
+            !name.ends_with("-sources.jar") && !name.ends_with("-javadoc.jar")
+        })
+        .collect();
+    candidates.sort();
+    candidates.pop().ok_or_else(|| {
+        format!(
+            "missing {group}:{artifact}:{version:?} in {}",
+            root.display()
+        )
+        .into()
+    })
+}
+
+/// Compares the reader's decoded values, so constant-pool layout, Code, debug tables and
+/// source paths cannot hide a declaration mismatch or create a false mismatch. No visibility
+/// filter is applied: private members must agree with -Xheader-mode's actual omissions too.
+fn snapshot(bytes: &[u8]) -> TestResult<String> {
+    let class = ClassFile::parse(bytes)?;
+    let mut annotations = class.annotations.clone();
+    // Metadata has its own exact and decoded comparison below. Keep the classfile result
+    // useful independently when member ABI matches but metadata serialization differs.
+    annotations
+        .visible
+        .retain(|a| a.type_descriptor != "Lkotlin/Metadata;");
+    annotations
+        .invisible
+        .retain(|a| a.type_descriptor != "Lkotlin/Metadata;");
+    let mut sections = vec![format!(
+        "class {}\nversion {}.{}\nflags {:04x}\nsuper {:?}\ninterfaces {:?}\nsignature {:?}\ninner {:?}\nenclosing {:?}\nnest host {:?}\nnest members {:?}\npermitted {:?}\nrecord {:?}\ndeprecated {}\nsynthetic {}\nannotations {:#?}",
+        class.this_class, class.major_version, class.minor_version, class.access_flags,
+        class.super_class, class.interfaces, class.signature, class.inner_classes,
+        class.enclosing_method, class.nest_host, class.nest_members, class.permitted_subclasses,
+        class.record_components, class.deprecated, class.synthetic_attribute, annotations
+    )];
+    let mut fields = class.fields;
+    fields.sort_by(|a, b| (&a.name, &a.descriptor).cmp(&(&b.name, &b.descriptor)));
+    for mut field in fields {
+        // The known attributes are decoded into named fields; unknown attributes remain visible.
+        field.other_attributes.sort_by(|a, b| a.name.cmp(&b.name));
+        sections.push(format!("field {field:#?}"));
+    }
+    let mut methods = class.methods;
+    methods.sort_by(|a, b| (&a.name, &a.descriptor).cmp(&(&b.name, &b.descriptor)));
+    for mut method in methods {
+        method
+            .other_attributes
+            .retain(|attribute| attribute.name != "Code");
+        method.other_attributes.sort_by(|a, b| a.name.cmp(&b.name));
+        sections.push(format!("method {method:#?}"));
+    }
+    Ok(sections.join("\n"))
+}
+
+fn metadata_snapshot(bytes: &[u8]) -> TestResult<String> {
+    let class = ClassFile::parse(bytes)?;
+    match KotlinClassHeader::read(&class) {
+        Some(header) => {
+            let decoded = header.decode()?;
+            // Header comparison checks k/mv/d1/d2/xi/xs/pn exactly. Decoding additionally
+            // validates the protobuf/string table and exposes structural failures in artifacts.
+            Ok(format!("header {header:#?}\ndecoded {decoded:#?}"))
+        }
+        None if class.kotlin_metadata_annotation().is_some() => {
+            Err("unreadable Kotlin metadata".into())
+        }
+        None => Ok("no Kotlin metadata\n".to_owned()),
+    }
+}
+
+fn classes(dir: &Path) -> TestResult<BTreeMap<PathBuf, Vec<u8>>> {
+    files_under(dir, "class")?
+        .into_iter()
+        .map(|path| Ok((path.strip_prefix(dir)?.to_path_buf(), fs::read(&path)?)))
+        .collect()
+}
+
+fn module_mappings(dir: &Path) -> TestResult<BTreeMap<PathBuf, ModuleMapping>> {
+    files_under(dir, "kotlin_module")?
+        .into_iter()
+        .map(|path| {
+            Ok((
+                path.strip_prefix(dir)?.to_path_buf(),
+                ModuleMapping::parse(&fs::read(&path)?)?,
+            ))
+        })
+        .collect()
+}
+
+fn javap(classes: &Path, relative: &Path, output: &Path) -> TestResult<()> {
+    let result = checked(
+        Command::new("javap")
+            .args(["-p", "-s", "-v"])
+            .arg(classes.join(relative)),
+    )?;
+    if let Some(parent) = output.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(output, result.stdout)?;
+    Ok(())
+}
+
+fn consumer_check(
+    case: &Path,
+    artifacts: &Path,
+    compiler_cp: &std::ffi::OsStr,
+    libraries: &[PathBuf],
+) -> TestResult<bool> {
+    let consumer = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/headers_consumers")
+        .join(case.file_name().unwrap())
+        .with_extension("kt");
+    if !consumer.exists() {
+        return Ok(true);
+    }
+    let mut passed = true;
+    for producer in ["kotlinc", "ktrs"] {
+        let mut classpath = libraries.to_vec();
+        classpath.push(artifacts.join(producer));
+        let result = Command::new("java")
+            .arg("-cp")
+            .arg(compiler_cp)
+            .arg("org.jetbrains.kotlin.cli.jvm.K2JVMCompiler")
+            .args([
+                "-Xheader-mode",
+                "-no-stdlib",
+                "-no-reflect",
+                "-jvm-target",
+                "1.8",
+            ])
+            .arg("-classpath")
+            .arg(std::env::join_paths(classpath)?)
+            .arg("-d")
+            .arg(artifacts.join(format!("consumer-{producer}")))
+            .arg(&consumer)
+            .output()?;
+        fs::write(
+            artifacts.join(format!("consumer-{producer}.stdout")),
+            &result.stdout,
+        )?;
+        fs::write(
+            artifacts.join(format!("consumer-{producer}.stderr")),
+            &result.stderr,
+        )?;
+        if !result.status.success() {
+            if producer == "kotlinc" {
+                return Err(format!(
+                    "consumer fixture does not compile against oracle: {}",
+                    String::from_utf8_lossy(&result.stderr)
+                )
+                .into());
+            }
+            eprintln!(
+                "  CONSUMER FAILED: {}",
+                String::from_utf8_lossy(&result.stderr)
+            );
+            passed = false;
+        }
+    }
+    eprintln!(
+        "  downstream kotlinc consumer: {}",
+        if passed { "PASS" } else { "FAIL" }
+    );
+    Ok(passed)
+}
+
+fn run_case(
+    case: &Path,
+    artifacts: &Path,
+    compiler_cp: &std::ffi::OsStr,
+    libraries: &[PathBuf],
+) -> TestResult<(usize, usize, bool)> {
+    if artifacts.exists() {
+        fs::remove_dir_all(artifacts)?;
+    }
+    fs::create_dir_all(artifacts)?;
+    let expected = artifacts.join("kotlinc");
+    let actual = artifacts.join("ktrs");
+    fs::create_dir_all(&expected)?;
+    let sources = files_under(case, "kt")?;
+    if sources.is_empty() {
+        return Err(format!("empty corpus case: {}", case.display()).into());
+    }
+    let kotlin_cp = std::env::join_paths(libraries)?;
+    let mut compiler = Command::new("java");
+    compiler
+        .arg("-cp")
+        .arg(compiler_cp)
+        .arg("org.jetbrains.kotlin.cli.jvm.K2JVMCompiler")
+        .args([
+            "-Xheader-mode",
+            "-no-stdlib",
+            "-no-reflect",
+            "-jvm-target",
+            "1.8",
+            "-module-name",
+            "headers",
+        ])
+        .arg("-classpath")
+        .arg(kotlin_cp)
+        .arg("-d")
+        .arg(&expected)
+        .args(&sources);
+    let oracle = checked(&mut compiler)?;
+    fs::write(artifacts.join("kotlinc.stderr"), &oracle.stderr)?;
+    let model = serde_json::json!({
+        "rootDir": artifacts, "gradleVersion": "oracle", "compilations": [{
+            "project": ":", "projectDir": artifacts, "task": "compileKotlin", "moduleName": "headers",
+            "sources": sources, "libraries": libraries, "friendPaths": [], "destination": actual,
+            "languageVersion": "2.4", "apiVersion": "2.4", "jvmTarget": "1.8"
+        }]
+    });
+    let model_path = artifacts.join("model.json");
+    fs::write(&model_path, serde_json::to_vec_pretty(&model)?)?;
+    let result = Command::new(env!("CARGO_BIN_EXE_ktrs"))
+        .arg("headers")
+        .arg("--compilation")
+        .arg(model_path)
+        .args(["--task", ":compileKotlin", "--out"])
+        .arg(&actual)
+        .output()?;
+    fs::write(artifacts.join("ktrs.stdout"), &result.stdout)?;
+    fs::write(artifacts.join("ktrs.stderr"), &result.stderr)?;
+    if !result.status.success() {
+        return Err(format!(
+            "ktrs headers exited {}: {}",
+            result.status,
+            String::from_utf8_lossy(&result.stderr)
+        )
+        .into());
+    }
+    let expected_classes = classes(&expected)?;
+    let actual_classes = classes(&actual)?;
+    if expected_classes.is_empty() {
+        return Err("kotlinc emitted no classes".into());
+    }
+    let mut passed = 0;
+    let total = expected_classes.len()
+        + actual_classes
+            .keys()
+            .filter(|p| !expected_classes.contains_key(*p))
+            .count();
+    for (relative, bytes) in &expected_classes {
+        javap(
+            &expected,
+            relative,
+            &artifacts
+                .join("javap-kotlinc")
+                .join(relative)
+                .with_extension("txt"),
+        )?;
+        let Some(actual_bytes) = actual_classes.get(relative) else {
+            eprintln!("  MISSING {}", relative.display());
+            continue;
+        };
+        javap(
+            &actual,
+            relative,
+            &artifacts
+                .join("javap-ktrs")
+                .join(relative)
+                .with_extension("txt"),
+        )?;
+        let expected_snapshot = snapshot(bytes)?;
+        let actual_snapshot = snapshot(actual_bytes)?;
+        let expected_metadata = metadata_snapshot(bytes)?;
+        let actual_metadata = metadata_snapshot(actual_bytes)?;
+        let dump = artifacts
+            .join("decoded")
+            .join(relative)
+            .with_extension("txt");
+        fs::create_dir_all(dump.parent().unwrap())?;
+        fs::write(
+            dump.with_extension("kotlinc.txt"),
+            format!("{expected_snapshot}\n{expected_metadata}"),
+        )?;
+        fs::write(
+            dump.with_extension("ktrs.txt"),
+            format!("{actual_snapshot}\n{actual_metadata}"),
+        )?;
+        if expected_snapshot == actual_snapshot && expected_metadata == actual_metadata {
+            passed += 1;
+        } else {
+            eprintln!(
+                "  MISMATCH {} (classfile {}, metadata {})",
+                relative.display(),
+                if expected_snapshot == actual_snapshot {
+                    "matches"
+                } else {
+                    "differs"
+                },
+                if expected_metadata == actual_metadata {
+                    "matches"
+                } else {
+                    "differs"
+                }
+            );
+        }
+    }
+    for relative in actual_classes
+        .keys()
+        .filter(|p| !expected_classes.contains_key(*p))
+    {
+        eprintln!("  EXTRA {}", relative.display());
+    }
+    let expected_modules = module_mappings(&expected)?;
+    let actual_modules = module_mappings(&actual)?;
+    let modules_passed = expected_modules == actual_modules;
+    fs::write(
+        artifacts.join("modules-kotlinc.txt"),
+        format!("{expected_modules:#?}"),
+    )?;
+    fs::write(
+        artifacts.join("modules-ktrs.txt"),
+        format!("{actual_modules:#?}"),
+    )?;
+    eprintln!(
+        "  module mappings: {}",
+        if modules_passed { "PASS" } else { "FAIL" }
+    );
+    let consumer_passed = consumer_check(case, artifacts, compiler_cp, libraries)?;
+    Ok((passed, total, consumer_passed && modules_passed))
+}
+
+#[test]
+#[ignore = "requires Kotlin 2.4.21 Gradle-cache jars + JDK; run with scripts/heavy.sh"]
+fn headers_match_kotlinc() -> TestResult<()> {
+    let workspace = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()?;
+    let cache_home = std::env::var_os("GRADLE_USER_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").expect("HOME")).join(".gradle"));
+    let cache = cache_home.join("caches/modules-2/files-2.1");
+    let stdlib = jar(
+        &cache,
+        "org.jetbrains.kotlin",
+        "kotlin-stdlib",
+        Some(VERSION),
+    )?;
+    let annotations = jar(&cache, "org.jetbrains", "annotations", Some("13.0"))?;
+    let mut compiler_jars = vec![stdlib.clone(), annotations.clone()];
+    for artifact in [
+        "kotlin-compiler-embeddable",
+        "kotlin-script-runtime",
+        "kotlin-reflect",
+        "kotlin-daemon-embeddable",
+    ] {
+        compiler_jars.push(jar(
+            &cache,
+            "org.jetbrains.kotlin",
+            artifact,
+            Some(VERSION),
+        )?);
+    }
+    compiler_jars.push(jar(
+        &cache,
+        "org.jetbrains.kotlinx",
+        "kotlinx-coroutines-core-jvm",
+        None,
+    )?);
+    let compiler_cp = std::env::join_paths(compiler_jars)?;
+    let corpus = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/headers");
+    let filter = std::env::var("KTRS_CONFORMANCE_FILTER").unwrap_or_default();
+    let mut cases = Vec::new();
+    for entry in fs::read_dir(corpus)? {
+        let path = entry?.path();
+        if path.is_dir()
+            && path
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .contains(&filter)
+        {
+            cases.push(path);
+        }
+    }
+    cases.sort();
+    if cases.is_empty() {
+        return Err(format!("no header corpus cases match {filter:?}").into());
+    }
+    let artifacts = workspace.join("target/headers-conformance");
+    let (mut case_passed, mut class_passed, mut class_total) = (0, 0, 0);
+    let mut errors = Vec::new();
+    for case in &cases {
+        let name = case.file_name().unwrap();
+        match run_case(
+            case,
+            &artifacts.join(name),
+            &compiler_cp,
+            &[stdlib.clone(), annotations.clone()],
+        ) {
+            Ok((passed, total, consumer_passed)) => {
+                eprintln!(
+                    "headers {}: {passed}/{total} classes",
+                    name.to_string_lossy()
+                );
+                class_passed += passed;
+                class_total += total;
+                if passed == total && consumer_passed {
+                    case_passed += 1;
+                }
+            }
+            Err(error) => {
+                eprintln!("headers {}: ERROR {error}", name.to_string_lossy());
+                // Rejected/failed emission is still a failure for every oracle class;
+                // retain those in the denominator instead of reporting a smaller corpus.
+                let expected = artifacts.join(name).join("kotlinc");
+                if expected.is_dir() {
+                    class_total += files_under(&expected, "class")?.len();
+                }
+                errors.push(format!("{}: {error}", name.to_string_lossy()));
+            }
+        }
+    }
+    eprintln!("JVM header conformance: {case_passed}/{} cases, {class_passed}/{class_total} classes; {} errors; artifacts {}", cases.len(), errors.len(), artifacts.display());
+    if case_passed != cases.len() {
+        return Err(format!(
+            "header conformance mismatch; {} case errors; inspect {}",
+            errors.len(),
+            artifacts.display()
+        )
+        .into());
+    }
+    Ok(())
+}
