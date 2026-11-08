@@ -252,7 +252,7 @@ fn bare_return_coerces_last_lambda_expression_to_unit() {
     }
     // `lambdaWithExplicitEmptyReturns`: T = Unit, not the common supertype of Unit and Int.
     let d = check_resolved(
-        "fun <T> run2(block: () -> T): T = block()\nfun f(ids: List<Int>) { run2 { if (ids.isEmpty()) return@run2; 1 } }\nfun g(ids: List<Int>): Int = run2 { if (ids.isEmpty()) return@run2 0; 1 }\n",
+        "fun <T> run2(block: () -> T): T = block()\nfun f(ids: List<Int>) { run2 { if (ids.isEmpty()) return@run2; 1 } }\nfun g(ids: List<Int>): Int = run2 { if (ids.isEmpty()) return@run2 0; 1 }\nfun h(ids: List<Int>) { run2 { val first = ids.firstOrNull() ?: run { return@run2 }; first + 1 } }\n",
         &["RETURN_TYPE_MISMATCH", "ARGUMENT_TYPE_MISMATCH"],
     );
     assert!(d.is_empty(), "{d:#?}");

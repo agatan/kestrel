@@ -1076,6 +1076,26 @@ impl BodyResolver {
                     out.push(*result);
                 }
             }
+            // Initializers of local variables (statements of blocks).
+            if let ExprKind::Block { statements } = self.kind(e) {
+                for st in statements {
+                    if let ktrs_sema::hir::Stmt::Decl(d) = st {
+                        if let DeclKind::Property(p) = &self.arena.decls[d.idx()].kind {
+                            if let Some(i) = p.initializer {
+                                stack.push(i.root);
+                            }
+                        }
+                    }
+                }
+            }
+            // Returns to `lambda` from nested (inline) lambdas: the jumps to its exit node.
+            if let ExprKind::AnonymousFunction(nested) = self.kind(e) {
+                if let DeclKind::AnonymousFunction(f) = &self.arena.decls[nested.idx()].kind {
+                    if let Some(body) = f.body {
+                        stack.push(body.root);
+                    }
+                }
+            }
             super::model::for_each_child(self.kind(e), &mut |c| stack.push(c));
         }
         out.reverse();
