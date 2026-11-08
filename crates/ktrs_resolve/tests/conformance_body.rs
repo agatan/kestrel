@@ -454,6 +454,11 @@ impl Runner {
             }
         };
         out.run += 1;
+        // Files whose resolution panicked (caught per file by the pipeline).
+        for (_, msg) in &resolved.internal_errors {
+            let first = msg.lines().next().unwrap_or_default();
+            out.report.push_str(&format!("INTERNAL {}: {first}\n", path.display()));
+        }
         let actual = &resolved.diagnostics;
         if dump {
             eprintln!("CASE {}", path.display());
