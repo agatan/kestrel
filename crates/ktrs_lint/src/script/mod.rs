@@ -31,6 +31,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use rquickjs::{Context, Ctx, Function, Module, Object, Persistent, Runtime};
+
+/// A QuickJS runtime allocating through the Rust global allocator (mimalloc in the binary)
+/// instead of the system malloc: rule scripts allocate on every visited node, and the system
+/// allocator's zone locking showed up in CPU profiles of `ktrs check`.
+fn new_runtime() -> Result<Runtime, String> {
+    Runtime::new_with_alloc(rquickjs::allocator::RustAllocator).map_err(|e| e.to_string())
+}
 use rustc_hash::FxHashMap;
 
 use ktrs_semantic::{Semantic, SymbolHandle, TypeHandle};
@@ -69,7 +76,7 @@ pub fn load(paths: &[PathBuf], rule_set: &'static str) -> Result<Vec<CustomRule>
     }
     let set = Arc::new(ScriptSet { sources });
     // Read the rules' metadata in a throwaway engine.
-    let rt = Runtime::new().map_err(|e| e.to_string())?;
+    let rt = new_runtime()?;
     let context = Context::full(&rt).map_err(|e| e.to_string())?;
     let mut rules = Vec::new();
     context.with(|ctx| -> Result<(), String> {
@@ -505,7 +512,7 @@ fn call_json(c: &ktrs_semantic::Call<'_>) -> String {
 
 impl ThreadEngine {
     fn new(set: &Arc<ScriptSet>) -> Result<ThreadEngine, String> {
-        let runtime = Runtime::new().map_err(|e| e.to_string())?;
+        let runtime = new_runtime()?;
         let context = Context::full(&runtime).map_err(|e| e.to_string())?;
         let (handlers, dispatch, make_ctx) = context.with(|ctx| -> Result<_, String> {
             let k = natives(&ctx).map_err(|e| exception(&ctx, e))?;
