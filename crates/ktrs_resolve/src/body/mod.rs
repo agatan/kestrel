@@ -197,7 +197,15 @@ impl BodyPhase {
     /// published first).
     pub fn publish(&self, file: FileId, resolved: ResolvedBody) -> &Arc<ResolvedBody> {
         let cell = &self.file_bodies(file).bodies[resolved.body.idx()];
-        let _ = cell.set(Arc::new(resolved));
+        if cell.get().is_none() {
+            // Published bodies live for the whole process: drop the growth slack of the arena
+            // that resolution appended to.
+            let mut resolved = resolved;
+            resolved.arena.exprs.shrink_to_fit();
+            resolved.arena.type_refs.shrink_to_fit();
+            resolved.arena.decls.shrink_to_fit();
+            let _ = cell.set(Arc::new(resolved));
+        }
         cell.get().expect("published")
     }
 
