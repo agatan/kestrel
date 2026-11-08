@@ -1258,15 +1258,45 @@ impl BodyResolver {
             Some(e) => ResolutionMode::with_expected_type(e),
             None => ResolutionMode::CONTEXT_DEPENDENT,
         };
-        let out = self.transform_arguments_of_fake_call(&elements, element_mode);
+        // Like the arguments of a call (`enterCallArguments(collectionLiteral)`), completed with
+        // the collection literal (it is not resolved as an `arrayOf` call).
+        let lambdas: Vec<crate::dfa::host::DeclKey> = elements
+            .iter()
+            .filter_map(|e| match self.kind(*e) {
+                ExprKind::AnonymousFunction(d) => Some(self.dkey(*d)),
+                _ => None,
+            })
+            .collect();
+        let cr = self.xref(id);
+        self.with_dfa(|d, h| d.enter_call_arguments(h, cr, true, &lambdas));
+        let out: Vec<ExprId> = elements.iter().map(|e| self.transform_expr(*e, element_mode.clone())).collect();
+        self.with_dfa(|d, h| d.exit_call_arguments(h));
+        self.with_dfa(|d, h| d.enter_function_call(h, cr));
+        for &e in &out {
+            let e = self.complete_call(e, &ResolutionMode::ContextIndependent, false);
+            self.analyze_remaining_lambda_arguments(e);
+        }
+        self.with_dfa(|d, h| d.exit_function_call(h, cr, true, true));
         if let ExprKind::CollectionLiteral { elements } = &mut self.e_mut(id).kind {
             *elements = out.clone();
         }
         let t = match expected {
             Some(t) if crate::body::implicit::array_element_type(self, t).is_some() => t,
             _ => {
+                for &e in &out {
+                    self.approximate_integer_literal_and_operator(e, None);
+                }
                 let types: Vec<TypeId> = out.iter().map(|e| self.resolved_type(*e)).collect();
-                let element = if types.is_empty() { self.builtin_types().any } else { ktrs_sema::typesystem::common_supertype::common_super_type(self.ctx, &types) };
+                let improper = |t: &TypeId| {
+                    ktrs_sema::typesystem::type_utils::contains(*t, &mut |x| x.is_error() || matches!(x.kind(), TypeKind::TypeVariable { .. } | TypeKind::Stub { .. } | TypeKind::IntegerLiteral { .. }))
+                };
+                let element = if types.is_empty() {
+                    self.builtin_types().any
+                } else if types.iter().any(improper) {
+                    TypeId::error(ErrorKind::Other("collection literal element".into()))
+                } else {
+                    ktrs_sema::typesystem::common_supertype::common_super_type(self.ctx, &types)
+                };
                 TypeId::class(standard_class_ids().array, smallvec::smallvec![Projection::Invariant(element)], false)
             }
         };

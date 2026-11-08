@@ -547,9 +547,9 @@ impl BodyResolver {
         self.transform_arguments_of_fake_call(arguments, ResolutionMode::CONTEXT_DEPENDENT)
     }
 
-    /// Arguments of a call that is never evaluated as such (annotation calls; collection
-    /// literals, which are not resolved as `arrayOf` calls): a fake graph (`enterFakeExpression`)
-    /// with its own argument level; the arguments are completed in independent mode.
+    /// Arguments of a call that is never evaluated (annotation calls): a fake graph
+    /// (`enterFakeExpression`) with its own argument level; the arguments are completed in
+    /// independent mode.
     pub fn transform_arguments_of_fake_call(&mut self, arguments: &[ExprId], mode: ResolutionMode) -> Vec<ExprId> {
         let Some(&first) = arguments.first() else { return Vec::new() };
         self.with_dfa(|d, h| d.enter_annotation_call(h));
