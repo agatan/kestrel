@@ -455,6 +455,26 @@ fn prepare_lint(detekt: &[ktrs_project::DetektTask], root_dir: &Path, auto_corre
         }
     };
     let providers = crate::all_providers(extra);
+    let mut plugins: Vec<crate::plugin_rules::PluginRules> = Vec::new();
+    let mut seen_jars = FxHashSet::default();
+    for t in &tasks {
+        match &t.plugin_classpath {
+            ktrs_project::Resolved::Ok(jars) => {
+                for jar in jars {
+                    if !seen_jars.insert(jar.clone()) {
+                        continue;
+                    }
+                    match crate::plugin_rules::read_plugin(jar) {
+                        Ok(Some(p)) => plugins.push(p),
+                        Ok(None) => {}
+                        Err(e) => eprintln!("warning: detekt plugin {e}; its rules are not checked by ktrs"),
+                    }
+                }
+            }
+            ktrs_project::Resolved::Failed { error } => eprintln!("warning: {}:{}: the detekt plugin classpath could not be resolved by Gradle: {error}", t.project, t.task),
+        }
+    }
+    let mut unimplemented: std::collections::BTreeMap<PathBuf, std::collections::BTreeSet<String>> = Default::default();
     let mut keyed: Vec<((Vec<PathBuf>, bool, PathBuf, bool, bool), Vec<PathBuf>)> = Vec::new();
     for t in &tasks {
         let key = (
@@ -553,6 +573,12 @@ fn prepare_lint(detekt: &[ktrs_project::DetektTask], root_dir: &Path, auto_corre
             eprintln!("error: {e}");
             return Err(ExitCode::from(2));
         }
+        if !plugins.is_empty() {
+            let implemented = providers.iter().map(|p| p.meta.id.to_string()).chain(custom.iter().map(|c| c.meta.id.to_string())).collect();
+            for p in &plugins {
+                unimplemented.entry(p.jar.clone()).or_default().extend(crate::plugin_rules::unimplemented_active_rules(p, &config, &implemented));
+            }
+        }
         engine.autocorrect = auto_correct;
         // The custom rules' files (`custom_rules` loads the ktrs-rules.yml next to each config).
         for c in &configs {
@@ -574,6 +600,7 @@ fn prepare_lint(detekt: &[ktrs_project::DetektTask], root_dir: &Path, auto_corre
         key.path(&base).u64(build_upon as u64).u64(auto_correct as u64).u64(full as u64).u64(typed as u64);
         groups.push(LintGroup { engine, task_files, files, auto_correct, full, typed, key: key.finish() });
     }
+    crate::plugin_rules::warn(&unimplemented);
     Ok(groups)
 }
 

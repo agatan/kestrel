@@ -160,6 +160,7 @@ class KtrsPlugin implements Plugin<Project> {
             parallel              : bool('parallel'),
             basePath              : basePath == null ? null : (basePath.respondsTo('getOrNull') ? basePath.getOrNull()?.toString() : basePath.toString()),
             classpath             : resolveOrError { prop('classpath')?.files?.collect { it.absolutePath } ?: [] },
+            pluginClasspath       : resolveOrError { prop('pluginClasspath')?.files?.collect { it.absolutePath } ?: [] },
         ]
     }
 

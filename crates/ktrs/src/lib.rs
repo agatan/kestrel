@@ -10,6 +10,7 @@ use rayon::prelude::*;
 mod abi;
 mod cache;
 mod check;
+mod plugin_rules;
 mod typed;
 
 

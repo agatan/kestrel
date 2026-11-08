@@ -37,6 +37,9 @@ pub struct DetektTask {
     pub base_path: Option<PathBuf>,
     #[serde(default)]
     pub classpath: Resolved<Vec<PathBuf>>,
+    /// `detektPlugins` jars (third-party rule sets ktrs cannot run).
+    #[serde(default)]
+    pub plugin_classpath: Resolved<Vec<PathBuf>>,
 }
 
 /// A value Gradle may have failed to resolve (recorded as `{"error": "..."}`).

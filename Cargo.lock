@@ -245,6 +245,7 @@ version = "0.1.0"
 dependencies = [
  "bincode",
  "ignore",
+ "ktrs_jvm",
  "ktrs_lint",
  "ktrs_project",
  "ktrs_resolve",
