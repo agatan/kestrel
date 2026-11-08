@@ -1,16 +1,15 @@
 // Gradle init script that exports the Kotlin compilation model for ktrs and runs `ktrs check`.
 //
 // Usage (or copy this file to ~/.gradle/init.d/ once and drop the -I option):
-//   ./gradlew -I /path/to/ktrs-model.init.gradle ktrsCheck   [-Pktrs.bin=/path/to/ktrs] [-Pktrs.fix] [-Pktrs.skipGenerators]
+//   ./gradlew -I /path/to/ktrs-model.init.gradle ktrsCheck   [-Pktrs.bin=/path/to/ktrs] [-Pktrs.fix] [-Pktrs.generate]
 //   ./gradlew -I /path/to/ktrs-model.init.gradle ktrsModel   [-Pktrs.out=/abs/path/model.json]
-// Both run the tasks that generate Kotlin sources first (KSP, code generators: the build
-// dependencies of every compile task's sources), so the model lists current generated files.
-// The model is written to build/ktrs/model.json, where `ktrs check` finds it; re-running
-// `ktrs check` directly afterwards reuses it (after edits that do not change generated sources).
-// -Pktrs.skipGenerators exports the model without running the generators (their current output is
-// used): generators such as KSP need the compiled classes of the modules they depend on, so after
-// an edit they recompile upstream modules first. Use it when the edit cannot change generated
-// sources (no annotation or build changes).
+// Source generators (KSP, code generators: the build dependencies of the compile tasks' sources)
+// run only on the first export (no build/ktrs/generated.stamp yet) and with -Pktrs.generate:
+// generators such as KSP need the compiled classes of the modules they depend on, so running them
+// compiles those modules. Pass -Pktrs.generate after changes that affect generated sources
+// (annotations processed by KSP, generator inputs); -Pktrs.skipGenerators never runs them. The
+// model is written to build/ktrs/model.json, where `ktrs check` finds it; re-running
+// `ktrs check` directly afterwards reuses it.
 //
 // For every Kotlin JVM compile task it records the exact inputs kotlinc receives:
 // source files, classpath (libraries), friend paths, compiler options and compiler
@@ -128,9 +127,14 @@ allprojects { p ->
     // Each project resolves its own configurations (Gradle forbids cross-project resolution).
     def part = p.tasks.register('ktrsModelPart') {
         notCompatibleWithConfigurationCache('serializes Kotlin compile task inputs')
-        // Source generators (KSP, ...): what the compile tasks' sources are built by.
-        if (!p.rootProject.hasProperty('ktrs.skipGenerators')) {
-            dependsOn { p.tasks.matching { isKotlinJvmCompile(it) }.collect { t -> t.sources.buildDependencies.getDependencies(t) }.flatten() }
+        // Source generators (KSP, ...): what the compile tasks' sources are built by. They run on the
+        // first export (no build/ktrs/generated.stamp yet) and with -Pktrs.generate: generators such
+        // as KSP need the compiled classes of the modules they depend on, so running them compiles.
+        dependsOn {
+            def root = p.rootProject
+            def generated = new File(root.buildDir, 'ktrs/generated.stamp').exists()
+            if (root.hasProperty('ktrs.skipGenerators') || (generated && !root.hasProperty('ktrs.generate'))) return []
+            p.tasks.matching { isKotlinJvmCompile(it) }.collect { t -> t.sources.buildDependencies.getDependencies(t) }.flatten()
         }
         def outFile = new File(p.buildDir, 'ktrs/model-part.json')
         outputs.upToDateWhen { false }
@@ -182,6 +186,10 @@ rootProject { root ->
                 detekt       : detekt,
             ]))
             println "ktrs: wrote ${compilations.size()} compilations to ${f}"
+            // The generators ran in this build (or earlier): later exports skip them.
+            if (!root.hasProperty('ktrs.skipGenerators')) {
+                new File(root.buildDir, 'ktrs/generated.stamp').text = "source generators ran; -Pktrs.generate runs them again\n"
+            }
         }
     }
     root.tasks.register('ktrsCheck', Exec) {
