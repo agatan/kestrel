@@ -34,7 +34,7 @@ classpaths) is exported with the private registry token obtained by Gradle itsel
 | lint of `detektMain` task inputs (type resolution, real project) | ~5-6 s, 4.9 GB (`./gradlew detektMain`: 378 s). All 67 modules against Gradle's SARIF reports (sources, not KSP output, whose order changes between runs): all 3069 findings matched; 2 extra, both in modules where detekt reports "compiler errors found during analysis" (it cannot resolve plugin-generated members such as `serializer()`): 1 UseOrEmpty and 1 UnreachableCode (`throw throw`, reported by kotlinc 2.3.21 `-Wextra` too). Auto-corrected findings are not in detekt's reports |
 | Injected errors (4 leaf modules: type errors, warnings, then compilable lint violations) | kotlinc 20/20 diagnostics and detekt 20/20 findings at the same positions (after porting kotlinc's no-warnings-when-errors reporting, release-specific positioning and ambiguity suppression). Edit loop: `gradlew compileKotlin` of the 4 modules 28.5 s, their `detektMain` 45-55 s; `ktrs check` of the whole project 10 s (10.3 s with `--lint-task detektMain`) |
 | Header-phase conformance (type/import diagnostics) | precision 97.9%, recall 94.3% |
-| Body conformance (resolution/inference, latest-LV config, ~10,050 tests, 0 aborted) | precision 58.6%, recall 64.6% (~69% of FPs are in experimental-feature tests) |
+| Body conformance (resolution/inference, latest-LV config, ~10,050 tests, 0 aborted) | precision 58.7%, recall 64.7% (~69% of FPs are in experimental-feature tests) |
 | Checker conformance | precision 88.2%, recall 81.2% (scored factories) |
 | Conformance runners | sharded child processes, < 1.4 GB, 13-19 s per suite |
 | detekt rules | 134 syntax rules + 87/93 type-resolution rules (all 43 default-active) |
@@ -48,8 +48,8 @@ classpaths) is exported with the private registry token obtained by Gradle itsel
 | `gradle detekt` (cold daemon / warm `--rerun-tasks`) | 244 s / 261 s |
 | `gradle compileKotlin compileTestKotlin compileTestFixturesKotlin` after KSP | 101 s (113 tasks executed) |
 | ktrs prerequisites: KSP + generator tasks (deps' compileKotlin from build cache) / model export | 23 s / 6 s |
-| `ktrs check` without cache (types + type-resolution `detekt` lint of all tasks) / model export | 8.3 s (82 s CPU on 12 cores: body resolution 4.5 s, checkers 0.73 s, lint 1.9 s) / 22 s (only when build files change) |
-| `ktrs check` with the incremental cache (`build/ktrs/cache/`): cold / unchanged / edit in a leaf module / body edit in the most widely used module / declaration edit there | 8.3 s / 0.2 s / 1.2 s (2 of 178 sessions analyzed) / 0.56 s (1 session: dependents see its declarations only) / 9.3 s (172 sessions) |
+| `ktrs check` without cache (types + type-resolution `detekt` lint of all tasks) / model export | 8.0 s (77 s CPU on 12 cores: body resolution 4.35 s, checkers 0.7 s, lint 1.25 s) / 22 s (only when build files change) |
+| `ktrs check` with the incremental cache (`build/ktrs/cache/`): cold / unchanged / edit in a leaf module / body edit in the most widely used module / declaration edit there | 8.0 s / 0.2 s / 1.2 s (2 of 178 sessions analyzed) / 0.56 s (1 session: dependents see its declarations only) / 9.3 s (172 sessions) |
 
 Incremental cache: output and exit code are byte-identical to an uncached run (checked on the
 real project: cold, warm, leaf edit, shared-module edit, revert; text and checkstyle). A session
@@ -124,11 +124,12 @@ depends on. Model export only needs Gradle configuration.
    reasons. Lint release tests: 5,175 passed, 0 failed, 108 ignored; no new
    ignored cases. Script-rule cost (~1.5x parse): add Rust-side selectors such as ESLint-style
    callee filters before calling JS.
-6. Performance: cold `ktrs check` of the full real project is 8.3 s wall / 82 s CPU on 12
+6. Performance: cold `ktrs check` of the full real project is 8.0 s wall / 77 s CPU on 12
    cores (body phase 4.6 s, all cores busy). `/usr/bin/sample`: no dominant hotspot left (the
    tower task loop, interning, allocation). Done: per-thread front cache for `class_like`,
    per-session memo of top-level callables, lazy synthetic-property name sets, `FqName` text
-   rendered once, `class_id!` literals. Candidates: (a) the lint semantic view re-runs the
+   rendered once (dotted and `/` forms), `class_id!` literals, a direct-mapped class lookup front,
+   tower data elements shared between calls instead of copied. Candidates: (a) the lint semantic view re-runs the
    checkers per file with default settings (~0.5 s; rules could declare the compiler factories
    they read so only those checkers run, scripts reading diagnostics keep the full run);
    (b, done) the analysis reuses the syntax trees the cache fingerprint parsed; (c) declaration edits in a widely used module re-analyze every
