@@ -614,10 +614,10 @@ index 0000000..be245dc
 +}
 diff --git i/crates/ktrs_lint/src/rules/detekt/coroutines/suspend_fun_swallowed_cancellation.rs w/crates/ktrs_lint/src/rules/detekt/coroutines/suspend_fun_swallowed_cancellation.rs
 new file mode 100644
-index 0000000..09df6ff
+index 0000000..e4ad2b7
 --- /dev/null
 +++ w/crates/ktrs_lint/src/rules/detekt/coroutines/suspend_fun_swallowed_cancellation.rs
-@@ -0,0 +1,1046 @@
+@@ -0,0 +1,1047 @@
 +//! Port of detekt's SuspendFunSwallowedCancellation (Apache-2.0, detekt contributors).
 +use ktrs_semantic::Semantic;
 +use ktrs_syntax::{NodeId, SyntaxTree, kind::SyntaxKind::*};
@@ -626,7 +626,7 @@ index 0000000..09df6ff
 +crate::simple_typed_rule!(SuspendFunSwallowedCancellation, "SuspendFunSwallowedCancellation", "coroutines", "CancellationException must be specially handled and re-thrown in a suspending context.", false, |ctx, sem, _meta| {
 +    let t = ctx.tree;
 +    for &call in ctx.nodes(CALL_EXPRESSION) {
-+        if sem.call(call).is_some_and(|c| c.fq_name() == "kotlin.runCatching") && contains_suspend(t, sem, call, call) {
++            if sem.call(call).is_some_and(|c| c.fq_name() == "kotlin.runCatching") && contains_suspend(t, sem, call, call) {
 +            ctx.report(t.callee_expression(call).unwrap_or(call), "The `runCatching` has suspend call inside. You should either use specific `try-catch` only catching exception that you are expecting or rethrow the `CancellationException` if already caught.");
 +        }
 +    }
@@ -1664,3 +1664,45 @@ index 0000000..09df6ff
 +    "#, 1);
 +
 +}
++
+diff --git i/crates/ktrs_resolve/src/body/dfa_host.rs w/crates/ktrs_resolve/src/body/dfa_host.rs
+index bf34a7c..688362a 100644
+--- i/crates/ktrs_resolve/src/body/dfa_host.rs
++++ w/crates/ktrs_resolve/src/body/dfa_host.rs
+@@ -367,6 +367,8 @@ impl DfaHost for BodyResolver {
+                 ExprKind::Return { target: ktrs_sema::hir::ReturnTarget::AnonymousFunction(ktrs_sema::hir::DeclRef::Local(t)), .. } if *t == f.decl && arena.expr(*e).source.is_real() => {
+                     LambdaLastStatement::ExplicitReturnToSelf
+                 }
++                // FIR statements that are not `FirExpression`s (`FirVariableAssignment`, `FirLoop`).
++                ExprKind::Assignment { .. } | ExprKind::While { .. } | ExprKind::DoWhile { .. } => LambdaLastStatement::NonExpression,
+                 _ => LambdaLastStatement::Expression(self.xref_in(f.body, *e)),
+             },
+             Some(Stmt::Decl(_)) => LambdaLastStatement::NonExpression,
+diff --git i/crates/ktrs_resolve/src/semantic.rs w/crates/ktrs_resolve/src/semantic.rs
+index 60ba87f..2fe53bf 100644
+--- i/crates/ktrs_resolve/src/semantic.rs
++++ w/crates/ktrs_resolve/src/semantic.rs
+@@ -828,6 +828,14 @@ impl SemanticBackend for FileSemantic<'_> {
+             if let Some(t) = self.arena(b).expr(e).ty {
+                 return Some(th(t));
+             }
++        } else if let Some(&(b, e)) = self.desugared.get(&node.0) {
++            // A name resolved to a qualifier keeps the source of its callee reference
++            // (`ReferenceInAtomicQualifiedAccess`); an object qualifier is still a value there.
++            if let ExprKind::ResolvedQualifier(q) = &self.arena(b).expr(e).kind {
++                if let Some(object) = q.accessed_object {
++                    return Some(th(crate::member_scopes::default_type(object)));
++                }
++            }
+         }
+         let t = self.tree;
+         match t.node(node).kind {
+diff --git i/crates/ktrs_resolve/tests/anonymous_function_arguments.rs w/crates/ktrs_resolve/tests/anonymous_function_arguments.rs
+index 1553f50..56b00ff 100644
+--- i/crates/ktrs_resolve/tests/anonymous_function_arguments.rs
++++ w/crates/ktrs_resolve/tests/anonymous_function_arguments.rs
+@@ -154,3 +154,4 @@ class CodeFinder(repository: Repo) : Finder<Code, String>(
+ )
+ "#);
+ }
++
