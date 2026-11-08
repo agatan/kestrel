@@ -24,16 +24,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install Rust toolchain
-        run: rustup toolchain install stable --profile minimal --target "${{ matrix.target }}"
+        run: rustup toolchain install  # the version pinned by rust-toolchain.toml
       - name: Build
-        run: cargo +stable build --release --locked -p ktrs --target "${{ matrix.target }}"
+        run: cargo build --release --locked -p ktrs  # native runner per target; release keeps unwinding (per-file panic isolation)
       - name: Package binary and checksum
         shell: bash
         env:
           TARGET: ${{ matrix.target }}
         run: |
           mkdir -p dist
-          COPYFILE_DISABLE=1 tar -czf "dist/ktrs-$TARGET.tar.gz" -C "target/$TARGET/release" ktrs
+          COPYFILE_DISABLE=1 tar -czf "dist/ktrs-$TARGET.tar.gz" -C target/release ktrs
           python3 - <<'PY'
           import hashlib
           import os
