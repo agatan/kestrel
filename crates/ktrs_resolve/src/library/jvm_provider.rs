@@ -39,6 +39,12 @@ use crate::providers::{Callables, SymbolProvider};
 /// classpath position as Kotlin classes. Nested classes are only asked for when their outermost
 /// class is a Java class.
 pub trait JavaClassFinder: Send + Sync {
+    fn find_java_class_annotations(
+        &self,
+        classpath: &Classpath,
+        class_id: ClassId,
+    ) -> Option<&'static [ktrs_sema::symbols::AnnotationValue]>;
+
     fn find_java_class(&self, classpath: &Classpath, class_id: ClassId) -> Option<ClassSymbol>;
 }
 
@@ -817,6 +823,22 @@ impl JvmLibraryProvider {
 }
 
 impl SymbolProvider for JvmLibraryProvider {
+    fn class_annotations(
+        &self,
+        id: ClassId,
+    ) -> Option<&'static [ktrs_sema::symbols::AnnotationValue]> {
+        // Match class lookup's outermost-class gate: nested Kotlin declarations are
+        // supplied by metadata, even when a separate nested class file exists.
+        let outermost = id.outermost();
+        if !id.is_local() && matches!(self.class_file(&internal_name(outermost), outermost), Some(ClassFileLoad::Java)) {
+            if let Some(annotations) = self.java.as_ref().and_then(|java| java.find_java_class_annotations(&self.classpath, id)) {
+                return Some(annotations);
+            }
+        }
+        self.class_like(id)
+            .map(|c| c.data().annotations.get().map_or(&[][..], |a| &a[..]))
+    }
+
     fn class_like(&self, id: ClassId) -> Option<ClassSymbol> {
         self.classes.get_or_compute(id, || {
             let class = self.get_class(id);

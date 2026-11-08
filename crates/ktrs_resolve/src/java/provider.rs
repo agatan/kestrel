@@ -28,6 +28,14 @@ pub struct BinaryJavaClassFinder {
 }
 
 impl JavaClassFinder for BinaryJavaClassFinder {
+    fn find_java_class_annotations(
+        &self,
+        _classpath: &Classpath,
+        class_id: ClassId,
+    ) -> Option<&'static [ktrs_sema::symbols::AnnotationValue]> {
+        self.facade.class_annotations(class_id)
+    }
+
     fn find_java_class(&self, _classpath: &Classpath, class_id: ClassId) -> Option<ClassSymbol> {
         self.facade.class_symbol(class_id)
     }
@@ -108,6 +116,16 @@ impl JavaSourceSymbolProvider {
 }
 
 impl SymbolProvider for JavaSourceSymbolProvider {
+    fn class_annotations(
+        &self,
+        id: ClassId,
+    ) -> Option<&'static [ktrs_sema::symbols::AnnotationValue]> {
+        if !self.has_top_level_class_of(id) {
+            return None;
+        }
+        self.facade.class_annotations(id)
+    }
+
     fn class_like(&self, id: ClassId) -> Option<ClassSymbol> {
         if !self.has_top_level_class_of(id) {
             return None;

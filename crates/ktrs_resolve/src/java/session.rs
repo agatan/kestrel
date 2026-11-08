@@ -117,6 +117,11 @@ impl Default for JavaLanguageSettings {
 pub trait JavaSession: Send + Sync {
     /// `symbolProvider.getClassLikeSymbolByClassId`.
     fn class_symbol(&self, id: ClassId) -> Option<ClassSymbol>;
+    /// Lookup declaration annotations independently of the class's enhanced header.
+    fn class_annotations(
+        &self,
+        id: ClassId,
+    ) -> Option<&'static [ktrs_sema::symbols::AnnotationValue] >;
     /// The session's type environment (`session.typeContext`). Java code uses it through
     /// [`JavaAwareEnv`].
     fn type_env(&self) -> &dyn TypeEnv;
@@ -212,6 +217,15 @@ impl LibraryJavaSession {
 }
 
 impl JavaSession for LibraryJavaSession {
+    fn class_annotations(
+        &self,
+        id: ClassId,
+    ) -> Option<&'static [ktrs_sema::symbols::AnnotationValue]> {
+        self.providers()
+            .iter()
+            .find_map(|p| p.class_annotations(id))
+    }
+
     fn class_symbol(&self, id: ClassId) -> Option<ClassSymbol> {
         self.providers().iter().find_map(|p| p.class_like(id))
     }

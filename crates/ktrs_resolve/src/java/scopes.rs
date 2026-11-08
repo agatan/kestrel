@@ -57,6 +57,17 @@ pub struct ScopeEnvJavaSession {
 }
 
 impl JavaSession for ScopeEnvJavaSession {
+    fn class_annotations(
+        &self,
+        id: ClassId,
+    ) -> Option<&'static [ktrs_sema::symbols::AnnotationValue]> {
+        // Use-site enhancement runs on published declarations. Class defaults are always
+        // computed in their owning Java facade's session, via its annotations-only providers.
+        self.env
+            .class_symbol(id)
+            .map(|c| c.data().annotations.get().map_or(&[][..], |a| &a[..]))
+    }
+
     fn class_symbol(&self, id: ClassId) -> Option<ClassSymbol> {
         self.env.class_symbol(id)
     }

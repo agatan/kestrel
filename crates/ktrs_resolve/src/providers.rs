@@ -16,6 +16,16 @@ pub trait SymbolProvider: Sync + Send {
     /// and type aliases.
     fn class_like(&self, id: ClassId) -> Option<ClassSymbol>;
 
+    /// Declaration annotations only. Java providers must not enhance a class header here:
+    /// enhancement itself resolves meta-annotations, including self-annotations.
+    fn class_annotations(
+        &self,
+        id: ClassId,
+    ) -> Option<&'static [ktrs_sema::symbols::AnnotationValue]> {
+        self.class_like(id)
+            .map(|c| c.data().annotations.get().map_or(&[][..], |a| &a[..]))
+    }
+
     /// `getTopLevelCallableSymbolsTo`: top-level functions and properties named `name` in
     /// `package`, appended to `out`.
     fn top_level_callables(&self, package: FqName, name: Name, out: &mut Callables);
@@ -30,6 +40,13 @@ pub struct CompositeProvider<'a> {
 }
 
 impl SymbolProvider for CompositeProvider<'_> {
+    fn class_annotations(
+        &self,
+        id: ClassId,
+    ) -> Option<&'static [ktrs_sema::symbols::AnnotationValue]> {
+        self.providers.iter().find_map(|p| p.class_annotations(id))
+    }
+
     fn class_like(&self, id: ClassId) -> Option<ClassSymbol> {
         self.providers.iter().find_map(|p| p.class_like(id))
     }

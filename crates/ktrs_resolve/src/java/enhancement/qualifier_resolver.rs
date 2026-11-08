@@ -66,10 +66,7 @@ impl<'a> TypeQualifierResolver<'a> {
 
     /// `metaAnnotations`: the annotations of the annotation class.
     fn meta_annotations(&self, a: &AnnotationValue) -> &'static [AnnotationValue] {
-        match self.session.class_symbol(a.class_id).and_then(|c| c.data().annotations.get()) {
-            Some(list) => list,
-            None => &[],
-        }
+        self.session.class_annotations(a.class_id).unwrap_or(&[])
     }
 
     fn find_meta(&self, a: &AnnotationValue, fq_name: FqName) -> Option<&'static AnnotationValue> {

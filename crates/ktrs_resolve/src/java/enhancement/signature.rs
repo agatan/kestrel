@@ -52,7 +52,13 @@ use crate::java::type_conversion::{ConversionMode, JavaTypeConverter};
 /// the package's) defaults merged with the class's annotations. Cached per class.
 pub fn class_default_qualifiers(sym: ClassSymbol) -> Option<JavaTypeQualifiersByElementType> {
     let info = java_class_info(sym)?;
-    *info.default_qualifiers.get_or_init(|| {
+    if let Some(qualifiers) = info.default_qualifiers.get() {
+        return *qualifiers;
+    }
+    // Annotation arguments can include raw generic class literals. Their DEFAULT
+    // conversion erases bounds (as FIR does), which can re-enter header completion.
+    // Never wait for another header's defaults: compute outside the publication slot.
+    let qualifiers = {
         let session = info.facade.session();
         let resolver = TypeQualifierResolver::new(session);
         let parent = match info.outer {
@@ -77,7 +83,9 @@ pub fn class_default_qualifiers(sym: ClassSymbol) -> Option<JavaTypeQualifiersBy
         };
         let annotations = class_annotations(sym, info);
         resolver.extract_and_merge_default_qualifiers(parent, &annotations, false)
-    })
+    };
+    let _ = info.default_qualifiers.set(qualifiers);
+    *info.default_qualifiers.get().expect("Java default qualifiers")
 }
 
 fn class_annotations(sym: ClassSymbol, info: &JavaClassInfo) -> Vec<AnnotationValue> {

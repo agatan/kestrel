@@ -17,6 +17,10 @@
 //! bounds and the unenhanced supertypes of headers in progress, the states upstream's lazy
 //! properties expose. Another thread meeting an incomplete header completes it itself and the
 //! first publication wins (`OnceLock::set`), so threads never wait on each other.
+//! Meta-annotation lookup uses [`JavaFacade::class_annotations`] to publish annotations
+//! independently of the annotation class's header. Defaults and unenhanced supertypes also
+//! compute before publication: annotation class literals retain FIR's raw-bound erasure,
+//! which can recursively request other headers.
 //!
 //! Declarations (`FirLazyJavaDeclarationList`) are built on demand by [`ensure_members`] and
 //! published to `ClassData::members`; they carry unenhanced (flexible) types. Their enhancement
@@ -267,6 +271,18 @@ impl JavaFacade {
         Some(sym)
     }
 
+    /// Raw declaration annotations, independent of bounds, supertypes and enhancement.
+    pub fn class_annotations(
+        &'static self,
+        id: ClassId,
+    ) -> Option<&'static [ktrs_sema::symbols::AnnotationValue]> {
+        let sym = self.get_or_build(id)?;
+        Some(declaration_annotations(
+            sym,
+            java_class_info(sym).expect("Java class"),
+        ))
+    }
+
     fn get_or_build(&'static self, id: ClassId) -> Option<ClassSymbol> {
         if id.is_local() {
             return None;
@@ -458,12 +474,7 @@ pub fn complete_header(sym: ClassSymbol) {
     guarded(&HEADERS_IN_PROGRESS, sym, || {
         first_round_bounds(info);
         let facade = info.facade;
-        if sym.data().annotations.get().is_none() {
-            let _ = sym
-                .data()
-                .annotations
-                .set(convert_annotations(facade, &info.java.annotations, info.java.is_deprecated_in_javadoc).into());
-        }
+        declaration_annotations(sym, info);
         for (jp, p) in info.java.type_parameters.iter().zip(info.own_type_parameters.iter()) {
             if p.data().annotations.get().is_none() {
                 let _ = p.data().annotations.set(convert_annotations(facade, &jp.annotations, false).into());
@@ -478,6 +489,27 @@ pub fn complete_header(sym: ClassSymbol) {
         let supertypes = signature::enhance_class_super_types(sym, info);
         let _ = sym.data().supertypes.set(supertypes);
     });
+}
+
+/// Annotations are published independently of this class's header. Class-literal
+/// arguments retain DEFAULT conversion (including raw bounds erasure); racing
+/// computations never wait on a recursive annotation/header initializer.
+fn declaration_annotations(
+    sym: ClassSymbol,
+    info: &JavaClassInfo,
+) -> &'static [ktrs_sema::symbols::AnnotationValue] {
+    if sym.data().annotations.get().is_none() {
+        let annotations = convert_annotations(
+            info.facade,
+            &info.java.annotations,
+            info.java.is_deprecated_in_javadoc,
+        );
+        let _ = sym.data().annotations.set(annotations.into());
+    }
+    sym.data()
+        .annotations
+        .get()
+        .expect("Java declaration annotations")
 }
 
 /// `FirJavaTypeParameter.performFirstRoundOfBoundsResolution` for the class's own parameters:
@@ -552,7 +584,13 @@ pub fn supertypes_or_partial(sym: ClassSymbol) -> &'static [TypeId] {
         return s;
     }
     let info = java_class_info(sym).expect("Java class");
-    info.unenhanced_supertypes.get_or_init(|| signature::unenhanced_super_types(info))
+    if info.unenhanced_supertypes.get().is_none() {
+        // Conversion can look up generic classes; do not hold an initializer while
+        // recursively requesting another header.
+        let supertypes = signature::unenhanced_super_types(info);
+        let _ = info.unenhanced_supertypes.set(supertypes);
+    }
+    info.unenhanced_supertypes.get().expect("unenhanced Java supertypes")
 }
 
 // ----------------------------------------------------------------------------- members
@@ -1080,4 +1118,72 @@ fn java_value_parameters(converter: &JavaTypeConverter<'_>, params: &[ktrs_java:
             value_param(p.name.unwrap_or_else(|| Name::new(&format!("p{index}"))), ty, element, false)
         })
         .collect()
+}
+
+#[cfg(test)]
+mod annotation_lookup_tests {
+    use super::*;
+    use crate::java::provider::JavaSourceSymbolProvider;
+    use crate::java::session::{JavaLanguageSettings, LibraryJavaSession};
+    use crate::providers::SymbolProvider;
+    use ktrs_java::JavaSourceFile;
+
+    #[test]
+    fn meta_annotation_lookup_does_not_complete_headers() {
+        let cp = ktrs_jvm::Classpath::from_shared(Vec::new());
+        let provider = Arc::new(JavaSourceSymbolProvider::new(
+            SessionId(1),
+            &cp,
+            vec![JavaSourceFile {
+                path: "Annotations.java".into(),
+                text: Some(
+                    "package raw; @Self @Other @interface Self {} @Self @interface Other {}".into(),
+                ),
+            }],
+            None,
+        ));
+        let session = Box::leak(Box::new(LibraryJavaSession::new(
+            JavaLanguageSettings::default(),
+        )));
+        session.bind(vec![provider.clone()]);
+        provider.facade.bind(session);
+        let id = ClassId::from_string("raw/Self");
+        let annotations = session.class_annotations(id).unwrap();
+        assert_eq!(annotations.len(), 2);
+        let sym = provider.facade.get_or_build(id).unwrap();
+        let info = java_class_info(sym).unwrap();
+        assert!(sym.data().supertypes.get().is_none());
+        assert!(info.default_qualifiers.get().is_none());
+        let resolver =
+            crate::java::enhancement::qualifier_resolver::TypeQualifierResolver::new(session);
+        assert!(
+            resolver
+                .extract_and_merge_default_qualifiers(None, annotations, false)
+                .is_none()
+        );
+        for name in ["raw/Self", "raw/Other"] {
+            let sym = provider
+                .facade
+                .get_or_build(ClassId::from_string(name))
+                .unwrap();
+            assert!(sym.data().supertypes.get().is_none());
+            assert!(
+                java_class_info(sym)
+                    .unwrap()
+                    .default_qualifiers
+                    .get()
+                    .is_none()
+            );
+        }
+        assert!(
+            provider
+                .class_like(id)
+                .unwrap()
+                .data()
+                .supertypes
+                .get()
+                .is_some()
+        );
+        assert!(provider.facade.errors().is_empty());
+    }
 }
