@@ -137,7 +137,11 @@ depends on. Model export only needs Gradle configuration.
    big-stack pool, one file per body task (largest first), `FqName` text cached, `class_id!`,
    boxed candidate constraint system + shared `CallInfo`, HIR `Expr` 184 -> 112 bytes, fat LTO.
    Tried without gain: lock-free insert-only scope maps, inline interner storage, bigger fronts,
-   one lint batch over all detekt tasks. Not done: PGO (needs a public training project whose
+   one lint batch over all detekt tasks, skipping member tower levels by the scope's name sets
+   (slower: some scopes build their name sets on demand). Tower statistics of a cold run: 2.36M
+   resolver runs, 24M levels, 87% of them empty (member levels 93%, importing levels 88%),
+   3.4M candidates; level processing is ~15-20% of body time, so pruning empty levels is worth
+   at most ~10%. Not done: PGO (needs a public training project whose
    model can be exported), `Reference`/`Decl`/`TypeRef` size, lint per-file semantic maps,
    class header edits in a widely used module still re-analyze every dependent compilation.
 
