@@ -174,6 +174,13 @@ pub trait FirScope: Send + Sync {
     fn may_contain_name(&self, _name: Name) -> bool {
         true
     }
+    /// The functions, then the properties named `name`, for one-off queries over every name of
+    /// a scope (the not-implemented checker): a scope may answer without filling its long-lived
+    /// per-name caches where that is unobservable (see the prewarm contract above).
+    fn process_callables_by_name_once(&self, name: Name, processor: &mut dyn FnMut(CallableSymbol)) {
+        self.process_functions_by_name(name, processor);
+        self.process_properties_by_name(name, processor);
+    }
 }
 
 /// `FirContainingNamesAwareScope`.

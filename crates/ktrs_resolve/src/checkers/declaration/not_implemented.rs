@@ -121,8 +121,7 @@ pub fn not_implemented_override_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'
                 Status::Other => {}
             }
         };
-        scope.process_functions_by_name(name, &mut collect);
-        scope.process_properties_by_name(name, &mut collect);
+        scope.process_callables_by_name_once(name, &mut collect);
     }
     let class_name = class.class_id().short_name().as_str().to_string();
     if !can_have_abstract {

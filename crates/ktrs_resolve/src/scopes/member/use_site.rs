@@ -291,6 +291,40 @@ impl FirScope for ClassUseSiteMemberScope {
         }
     }
 
+    /// Names without declared members are only inherited: their members are the chosen
+    /// symbols of the (cached) supertype results, and their cache entries would hold nothing
+    /// else (no direct overridden of declared members), so they are not cached here.
+    fn process_callables_by_name_once(&self, name: Name, processor: &mut dyn FnMut(CallableSymbol)) {
+        if !self.callable_names.contains(&name) {
+            return;
+        }
+        let cached = self.functions.get(&name).is_some() || self.properties.get(&name).is_some();
+        // Asked by processing, not by name sets: synthesized members (value/data class
+        // `equals`, ...) are not in the declared scope's names.
+        let mut declared = false;
+        if !cached {
+            self.declared_member_scope.process_functions_by_name(name, &mut |_| declared = true);
+            self.declared_member_scope.process_properties_by_name(name, &mut |_| declared = true);
+        }
+        if cached || declared {
+            self.process_functions_by_name(name, processor);
+            self.process_properties_by_name(name, processor);
+            return;
+        }
+        // `collectFunctions` / `collectProperties` without declared members: every supertype
+        // result is non-overridden (`collectNonOverriddenDeclarations`, case 1).
+        for r in self.functions_from_supertypes_by_name(name) {
+            processor(r.chosen_symbol());
+        }
+        let p = self.properties_and_fields_from_supertypes_by_name(name);
+        for r in p.properties {
+            processor(r.chosen_symbol());
+        }
+        for f in p.fields {
+            processor(*f);
+        }
+    }
+
     fn process_classifiers_by_name_with_substitution(&self, name: Name, processor: &mut dyn FnMut(ClassifierSymbol, &ScopeSubstitutor)) {
         if !self.classifier_names.contains(&name) {
             return;
