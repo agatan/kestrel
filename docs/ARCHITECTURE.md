@@ -127,3 +127,29 @@ The model export therefore records these directories (`kspOutputDirs`) for proje
 generated (listed in the model) is missing, and all KSP tasks with `--generate` (after edits that
 change what KSP generates); without them references to generated declarations are reported as
 unresolved, as kotlinc would without KSP.
+
+## Experimental JVM declaration headers
+
+`ktrs headers --compilation <input> [--task :module:compileKotlin] --out <dir>` is an explicit,
+experimental opt-in; `check` and the Gradle plugin do not use it. `<input>` is an exported
+model plus a full task path, a single JSON `Compilation` (sources, libraries/classpath,
+friend paths, module name, language/API version, JVM target, opt-ins, free args), or a kotlinc
+argument file. Inputs are explicit (a per-compilation Gradle task passes upstream header
+directories on the classpath); unsupported compiler options and plugins fail before any output.
+
+Pipeline: parse, header phases, STATUS and implicit-type resolution (bodies only where they
+determine declaration types or delegates), then `ktrs_resolve::headers` converts symbols to
+class files (`headers.rs`; `headers_signature.rs` for generic signatures and wildcard modes,
+`headers_annotations.rs` for annotation routing/retention, `headers_bridges.rs` for bridges,
+inherited interface defaults and return-value status, `headers_value.rs` for value classes).
+Concrete methods get throwing stubs. Byte-level writers live in `ktrs_jvm` beside the readers
+(`classfile::writer`, `metadata::writer`, the `.kotlin_module` writer). Metadata d2 order is
+kotlinc's: `metadata::intern_order` rebuilds the string table from the finished protobuf in
+FirElementSerializer's interning order, using the declaration order the emitter records
+(header mode serializes private members and Any fake overrides after declared ones).
+
+Output is staged and replaces the directory only on success; `.ktrs-headers.json` records
+ownership so stale classes are removed and unrelated files are never overwritten.
+
+`crates/ktrs/tests/headers_conformance.rs` is the ignored oracle against Kotlin 2.4.21
+`-Xheader-mode` (see STATUS for numbers and gaps).
