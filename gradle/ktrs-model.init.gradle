@@ -1,6 +1,12 @@
-// Gradle init script that exports the Kotlin compilation model for ktrs.
+// Gradle init script that exports the Kotlin compilation model for ktrs and runs `ktrs check`.
 //
-// Usage: ./gradlew -I /path/to/ktrs-model.init.gradle ktrsModel --offline -Pktrs.out=/abs/path/model.json
+// Usage (or copy this file to ~/.gradle/init.d/ once and drop the -I option):
+//   ./gradlew -I /path/to/ktrs-model.init.gradle ktrsCheck   [-Pktrs.bin=/path/to/ktrs] [-Pktrs.fix]
+//   ./gradlew -I /path/to/ktrs-model.init.gradle ktrsModel   [-Pktrs.out=/abs/path/model.json]
+// Both run the tasks that generate Kotlin sources first (KSP, code generators: the build
+// dependencies of every compile task's sources), so the model lists current generated files.
+// The model is written to build/ktrs/model.json, where `ktrs check` finds it; re-running
+// `ktrs check` directly afterwards reuses it (after edits that do not change generated sources).
 //
 // For every Kotlin JVM compile task it records the exact inputs kotlinc receives:
 // source files, classpath (libraries), friend paths, compiler options and compiler
@@ -118,6 +124,8 @@ allprojects { p ->
     // Each project resolves its own configurations (Gradle forbids cross-project resolution).
     def part = p.tasks.register('ktrsModelPart') {
         notCompatibleWithConfigurationCache('serializes Kotlin compile task inputs')
+        // Source generators (KSP, ...): what the compile tasks' sources are built by.
+        dependsOn { p.tasks.matching { isKotlinJvmCompile(it) }.collect { t -> t.sources.buildDependencies.getDependencies(t) }.flatten() }
         def outFile = new File(p.buildDir, 'ktrs/model-part.json')
         outputs.upToDateWhen { false }
         doLast {
@@ -169,5 +177,14 @@ rootProject { root ->
             ]))
             println "ktrs: wrote ${compilations.size()} compilations to ${f}"
         }
+    }
+    root.tasks.register('ktrsCheck', Exec) {
+        notCompatibleWithConfigurationCache('runs ktrs on the exported model')
+        dependsOn('ktrsModel')
+        description = 'Type-checks and lints the project with ktrs.'
+        def bin = root.findProperty('ktrs.bin') ?: 'ktrs'
+        def args = [bin.toString(), 'check', root.projectDir.absolutePath]
+        if (root.hasProperty('ktrs.fix')) args << '--fix'
+        commandLine(args)
     }
 }

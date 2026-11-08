@@ -66,8 +66,8 @@ depends on. Model export only needs Gradle configuration.
   compatibility work ongoing.
 - `ktrs_lint` + `ktrs_semantic`: engine, detekt/ktlint rules, semantic API, custom rules.
 - `ktrs_project`: Gradle model (`gradle/ktrs-model.init.gradle`) → sessions.
-- `ktrs`: CLI: `check [project-dir]` (model export, type check, lint; `--lint-task`, `--no-lint`,
-  `--no-types`, `--fix`) and `lint <paths>` without a project.
+- `ktrs`: CLI: `check [project-dir]` (type check + lint with type resolution of the exported model;
+  `--fix`, `--checkstyle`), `lint <paths>` without a project; Gradle task `ktrsCheck` (init script).
 
 ## In progress / next (priority order; item 0 is the real project, items 1-6 general compatibility)
 
@@ -148,11 +148,10 @@ use `scripts/heavy.sh`, commit with explicit paths, update this file at mileston
 
 ```
 cargo build --release -p ktrs
-./target/release/ktrs check <project-dir>                          # type check + lint (`detekt` tasks)
-./target/release/ktrs check <project-dir> --lint-task detektMain   # lint with type resolution
-./target/release/ktrs lint <paths...>                              # lint files without a project
-# the model (<project-dir>/build/ktrs/model.json) is exported with the project's gradlew when it
-# is missing, a build file changed or a .kt file was added (--refresh-model forces it); KSP tasks
-# run when files they had generated are missing (--generate runs all of them: 133 tasks, 18 s)
+./gradlew -I gradle/ktrs-model.init.gradle ktrsCheck -Pktrs.bin=$PWD/target/release/ktrs  # in the project:
+#   runs the source generators (KSP, ...: build dependencies of the compile tasks' sources),
+#   writes build/ktrs/model.json and runs ktrs check (put the init script in ~/.gradle/init.d/)
+./target/release/ktrs check <project-dir>   # re-check with the exported model (type check + typed lint)
+./target/release/ktrs lint <paths...>       # lint files without a project
 scripts/heavy.sh cargo test --release -p ktrs_resolve --test conformance_body -- --ignored --nocapture
 ```
