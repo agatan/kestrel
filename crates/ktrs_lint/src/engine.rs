@@ -39,6 +39,16 @@ pub struct Issue {
     pub severity: Severity,
     /// Suppressed with reason "Auto correct" (excluded from build failure).
     pub auto_corrected: bool,
+    /// detekt's `Entity.signature` of the finding's element (baseline ids).
+    pub signature: String,
+}
+
+impl Issue {
+    /// detekt's `Issue.baselineId`: `<rule>:<file name>:<signature>`.
+    pub fn baseline_id(&self) -> String {
+        let file_name = std::path::Path::new(&self.path).file_name().map(|n| n.to_string_lossy()).unwrap_or_default();
+        format!("{}:{}:{}", self.finding.rule, file_name, self.signature)
+    }
 }
 
 struct PathFilter {
@@ -225,7 +235,9 @@ impl Engine {
                 // KtlintRule.emitFinding: correctable findings of an autocorrecting rule carry the
                 // suppress reason "Auto correct" and do not fail the build.
                 let auto_corrected = f.correctable && ctx.autocorrect;
-                issues.push(Issue { finding: f, path: path.to_owned(), line, column, end_line, end_column, severity: r.severity, auto_corrected });
+                let file_name = std::path::Path::new(path).file_name().map(|n| n.to_string_lossy()).unwrap_or_default();
+                let signature = crate::signature::full_signature(tree, f.element, &file_name);
+                issues.push(Issue { finding: f, path: path.to_owned(), line, column, end_line, end_column, severity: r.severity, auto_corrected, signature });
             }
         }
         issues

@@ -30,7 +30,7 @@ use ktrs_project::Project;
 pub type Key = u128;
 
 /// Bumped when the meaning of cached values changes without a change of the executable.
-const FORMAT: &str = "ktrs-check-cache-2";
+const FORMAT: &str = "ktrs-check-cache-3";
 
 pub struct KeyHasher(SipHasher13);
 
@@ -298,6 +298,7 @@ pub struct CachedIssue {
     end_column: u32,
     severity: u8,
     auto_corrected: bool,
+    signature: String,
 }
 
 impl CachedIssue {
@@ -323,6 +324,7 @@ impl CachedIssue {
                 ktrs_lint::Severity::Info => 2,
             },
             auto_corrected: i.auto_corrected,
+            signature: i.signature.clone(),
         }
     }
 
@@ -351,6 +353,7 @@ impl CachedIssue {
             end_column: self.end_column,
             severity,
             auto_corrected: self.auto_corrected,
+            signature: self.signature.clone(),
         })
     }
 }
@@ -607,6 +610,7 @@ mod tests {
             end_column: 3,
             severity: ktrs_lint::Severity::Warning,
             auto_corrected: true,
+            signature: "A$val x".into(),
         };
         store.save_lint(vec![(5, FileLint { issues: vec![CachedIssue::new(&issue)], skipped: Some("why".into()) })]).expect("save");
         store.save_files(&[(d.join("a.kt"), 1, 2)]).expect("save");

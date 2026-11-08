@@ -9,6 +9,7 @@ use rayon::prelude::*;
 
 mod abi;
 mod cache;
+mod baseline;
 mod check;
 #[cfg(feature = "heap-profile")]
 pub mod heap_profile;

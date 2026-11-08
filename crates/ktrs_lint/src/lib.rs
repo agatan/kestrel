@@ -11,6 +11,7 @@ pub mod psi;
 pub mod report;
 pub mod rule;
 pub mod rules;
+pub mod signature;
 pub mod script;
 pub mod suppress;
 

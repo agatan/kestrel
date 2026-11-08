@@ -425,6 +425,8 @@ struct LintGroup {
     typed: bool,
     /// The settings' part of the files' cache keys.
     key: Key,
+    /// The detekt baseline of each linted file's task (`Detekt.baseline`), if it exists.
+    baselines: std::sync::Arc<FxHashMap<PathBuf, std::sync::Arc<FxHashSet<String>>>>,
 }
 
 /// Groups the detekt tasks with a classpath (`detektMain`, `detektTest`, ...: they cover the
@@ -437,12 +439,6 @@ fn prepare_lint(detekt: &[ktrs_project::DetektTask], root_dir: &Path, auto_corre
         return Err(ExitCode::from(2));
     }
     for t in &tasks {
-        if let Some(b) = &t.baseline {
-            if b.exists() {
-                eprintln!("error: {}: detekt baselines are not supported yet ({})", t.project, b.display());
-                return Err(ExitCode::from(2));
-            }
-        }
         if t.all_rules == Some(true) {
             eprintln!("error: {}: `allRules = true` is not supported yet", t.project);
             return Err(ExitCode::from(2));
@@ -457,6 +453,26 @@ fn prepare_lint(detekt: &[ktrs_project::DetektTask], root_dir: &Path, auto_corre
             false
         }
     };
+    // detekt ignores a configured baseline file that does not exist.
+    let mut loaded: FxHashMap<PathBuf, std::sync::Arc<FxHashSet<String>>> = FxHashMap::default();
+    let mut baselines: FxHashMap<PathBuf, std::sync::Arc<FxHashSet<String>>> = FxHashMap::default();
+    for t in &tasks {
+        let Some(b) = t.baseline.as_ref().filter(|b| b.is_file()) else { continue };
+        let ids = match loaded.get(b) {
+            Some(ids) => ids.clone(),
+            None => match crate::baseline::load(b) {
+                Ok(ids) => loaded.entry(b.clone()).or_insert(std::sync::Arc::new(ids)).clone(),
+                Err(e) => {
+                    eprintln!("error: {}:{}: baseline: {e}", t.project, t.task);
+                    return Err(ExitCode::from(2));
+                }
+            },
+        };
+        for f in &t.sources {
+            baselines.insert(f.clone(), ids.clone());
+        }
+    }
+    let baselines = std::sync::Arc::new(baselines);
     let providers = crate::all_providers(extra);
     let mut plugins: Vec<crate::plugin_rules::PluginRules> = Vec::new();
     let mut seen_jars = FxHashSet::default();
@@ -601,7 +617,7 @@ fn prepare_lint(detekt: &[ktrs_project::DetektTask], root_dir: &Path, auto_corre
         }
         let typed = any_full && full && engine.type_aware_rule_count() > 0;
         key.path(&base).u64(build_upon as u64).u64(auto_correct as u64).u64(full as u64).u64(typed as u64);
-        groups.push(LintGroup { engine, task_files, files, auto_correct, full, typed, key: key.finish() });
+        groups.push(LintGroup { engine, task_files, files, auto_correct, full, typed, key: key.finish(), baselines: baselines.clone() });
     }
     crate::plugin_rules::warn(&unimplemented);
     Ok(groups)
@@ -704,6 +720,8 @@ fn run_lint(
                 }
             }
         }
+        // `BaselineResultMapping.filterByBaseline`: after the rules ran (auto-corrections apply).
+        issues.retain(|i| !g.baselines.get(Path::new(&i.path)).is_some_and(|ids| ids.contains(&i.baseline_id())));
         all_issues.extend(issues);
         results.push(group_results);
     }
