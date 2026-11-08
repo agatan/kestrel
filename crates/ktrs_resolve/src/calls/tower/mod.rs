@@ -752,8 +752,9 @@ fn implicit_receiver_block_steps(host: &dyn ResolutionHost, names: &Rc<TowerData
 /// `runResolverForQualifierReceiver`.
 fn run_resolver_for_qualifier_receiver(host: &dyn ResolutionHost, task: &mut Task, info: &Rc<CallInfo>, receiver: ExprRef, q: &super::ResolvedQualifier) {
     let ss = host.session().scope_session;
-    // `createQualifierReceiver`: the class (expanded alias) or package of the qualifier.
-    match q.expanded_class.or(q.symbol) {
+    // `createQualifierReceiver`: the class (`fullyExpandedClass`: none for an alias whose
+    // expansion is not found) or package of the qualifier.
+    match q.expanded_class {
         Some(class) => {
             // `processCallableScope`: static members of the class.
             if let Some(statics) = ss.static_callable_member_scope(class) {
