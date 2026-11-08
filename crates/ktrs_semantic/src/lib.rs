@@ -343,6 +343,11 @@ pub struct CompilerDiagnostic {
 /// Implemented by the resolver for one analyzed file. All `NodeId`s refer to the file's syntax
 /// tree as given to the lint engine. Rules use [`Semantic`] instead of calling this directly.
 pub trait SemanticBackend: Sync {
+    /// Whether explicit API mode is strict or warning for this compilation.
+    fn explicit_api_mode_active(&self) -> bool;
+    /// A reference resolved to a package rather than a value or classifier.
+    fn is_package_reference(&self, node: NodeId) -> bool;
+
     // ---- node queries
     /// Type of the expression at `node` (after smart casts), `None` for non-expressions.
     fn expression_type(&self, node: NodeId) -> Option<TypeHandle>;
@@ -363,6 +368,8 @@ pub trait SemanticBackend: Sync {
     fn smart_cast(&self, node: NodeId) -> Option<SmartCastInfo>;
     /// What a `THIS_EXPRESSION` refers to.
     fn this_owner(&self, node: NodeId) -> Option<ReceiverOwner>;
+    /// `computeMissingCases().isEmpty()` for a resolved when expression.
+    fn is_exhaustive_when(&self, node: NodeId) -> bool;
     /// Resolved type of a `TYPE_REFERENCE` inside a body or of a declaration's type.
     fn type_reference(&self, node: NodeId) -> Option<TypeHandle>;
     /// All compiler diagnostics of the file, sorted by node.
@@ -370,6 +377,8 @@ pub trait SemanticBackend: Sync {
 
     // ---- types
     fn type_kind(&self, ty: TypeHandle) -> TypeKind;
+    /// Written type alias, retained by the compiler on its expanded type (`KaType.abbreviation`).
+    fn type_abbreviation(&self, ty: TypeHandle) -> Option<TypeHandle>;
     /// Rendered with fully qualified class names (`kotlin.collections.List<kotlin.String>?`).
     fn render_type(&self, ty: TypeHandle) -> String;
     fn is_subtype(&self, sub: TypeHandle, sup: TypeHandle) -> bool;
@@ -389,6 +398,8 @@ pub trait SemanticBackend: Sync {
 
     // ---- symbols
     fn symbol_info(&self, symbol: SymbolHandle) -> SymbolInfo;
+    /// Getter/setter of a property, including Java synthetic properties.
+    fn property_accessor(&self, symbol: SymbolHandle, setter: bool) -> Option<SymbolHandle>;
     fn value_parameters(&self, symbol: SymbolHandle) -> Vec<ParameterInfo>;
     /// Return type of a function, type of a variable, default type of a class.
     fn return_type(&self, symbol: SymbolHandle) -> Option<TypeHandle>;
@@ -434,6 +445,13 @@ impl<'a> Semantic<'a> {
         Symbol { sem: self, handle }
     }
 
+    pub fn explicit_api_mode_active(self) -> bool {
+        self.backend.explicit_api_mode_active()
+    }
+    pub fn is_package_reference(self, node: NodeId) -> bool {
+        self.backend.is_package_reference(node)
+    }
+
     /// `expression.expressionType`.
     pub fn expression_type(self, node: NodeId) -> Option<Type<'a>> {
         self.backend.expression_type(node).map(|t| self.ty(t))
@@ -459,6 +477,10 @@ impl<'a> Semantic<'a> {
     /// The receiver a `this` expression refers to.
     pub fn this_owner(self, node: NodeId) -> Option<ReceiverOwner> {
         self.backend.this_owner(node)
+    }
+    /// Whether the compiler found every case of a when expression covered.
+    pub fn is_exhaustive_when(self, node: NodeId) -> bool {
+        self.backend.is_exhaustive_when(node)
     }
     pub fn type_reference(self, node: NodeId) -> Option<Type<'a>> {
         self.backend.type_reference(node).map(|t| self.ty(t))
@@ -502,6 +524,9 @@ impl std::fmt::Debug for Type<'_> {
 }
 
 impl<'a> Type<'a> {
+    pub fn abbreviation(self) -> Option<Type<'a>> {
+        self.sem.backend.type_abbreviation(self.handle).map(|t| self.sem.ty(t))
+    }
     pub fn kind(self) -> TypeKind {
         self.sem.backend.type_kind(self.handle)
     }
@@ -639,6 +664,10 @@ impl std::fmt::Debug for Symbol<'_> {
 }
 
 impl<'a> Symbol<'a> {
+    pub fn property_accessor(self, setter: bool) -> Option<Symbol<'a>> {
+        self.sem.backend.property_accessor(self.handle, setter).map(|s| self.sem.symbol(s))
+    }
+
     pub fn info(self) -> SymbolInfo {
         self.sem.backend.symbol_info(self.handle)
     }

@@ -59,18 +59,21 @@ pub struct LanguageVersionSettings {
     pub language_version: LanguageVersion,
     /// Explicitly enabled/disabled features by upstream name.
     pub explicit_features: FxHashMap<String, bool>,
+    /// AnalysisFlags.explicitApiMode is strict or warning.
+    pub explicit_api_mode_active: bool,
 }
 
 impl Default for LanguageVersionSettings {
     /// `LanguageVersion.LATEST_STABLE` of the ported compiler (as the library deserializer).
     fn default() -> Self {
-        LanguageVersionSettings { language_version: LanguageVersion::KOTLIN_2_5, explicit_features: FxHashMap::default() }
+        LanguageVersionSettings { language_version: LanguageVersion::KOTLIN_2_5, explicit_features: FxHashMap::default(), explicit_api_mode_active: false }
     }
 }
 
 impl LanguageVersionSettings {
     pub fn from_project(s: &ktrs_project::LanguageSettings) -> Result<LanguageVersionSettings, String> {
         let mut r = LanguageVersionSettings::default();
+        r.explicit_api_mode_active = matches!(s.explicit_api.as_deref(), Some("strict" | "warning"));
         if let Some(v) = &s.language_version {
             r.language_version = parse_language_version(v)?;
         }

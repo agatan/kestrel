@@ -136,6 +136,16 @@ impl<'t> FileSemantic<'t> {
                 }
             }
         }
+        if let Some(annotations) = r.session(session).annotation_classes[file_idx as usize].get() {
+            for (&e, &class) in annotations {
+                if let ExprKind::AnnotationCall { type_ref, .. } = &hir.expr(e).kind {
+                    let source = hir.type_ref(*type_ref).source;
+                    if source.kind == SrcKind::Real && !source.node.is_none() {
+                        type_refs.insert(source.node.0, TypeId::class(class, ktrs_sema::types::Args::new(), false));
+                    }
+                }
+            }
+        }
         for (bi, b) in bodies.iter().enumerate() {
             let bi = bi as u32;
             for (i, d) in b.arena.decls.iter().enumerate() {
@@ -190,6 +200,18 @@ impl<'t> FileSemantic<'t> {
                     }
                 }
             });
+            // Header annotation arguments share an arena but only the first argument is its
+            // root. Include the other resolved argument expressions without overriding the
+            // outermost-expression choices made by the walk (smart casts, implicit invoke).
+            for (i, expr) in b.arena.exprs.iter().enumerate() {
+                if expr.source.kind == SrcKind::Real && !expr.source.node.is_none() && expr.ty.is_some() {
+                    let e = ExprId(i as u32);
+                    exprs.entry(expr.source.node.0).or_insert((bi, e));
+                    if let Some(src) = callee_of(&expr.kind).and_then(reference_source) {
+                        if !src.node.is_none() { callees.entry(src.node.0).or_insert((bi, e, src.kind == SrcKind::Real)); }
+                    }
+                }
+            }
         }
         let callees = callees.into_iter().map(|(k, (b, e, _))| (k, (b, e))).collect();
         FileSemantic { phase, session, file, tree, source_trees: None, bodies, exprs, desugared, callees, decls, type_refs, header_diagnostics, diagnostics: OnceLock::new() }
@@ -731,6 +753,20 @@ fn callable_fq(id: CallableId, is_local: bool) -> (String, String) {
 }
 
 impl SemanticBackend for FileSemantic<'_> {
+    fn explicit_api_mode_active(&self) -> bool {
+        self.phase.r.session(self.session).language.explicit_api_mode_active
+    }
+
+    fn is_package_reference(&self, node: NodeId) -> bool {
+        self.exprs.get(&node.0).is_some_and(|&(b, e)| {
+            matches!(&self.arena(b).expr(e).kind, ExprKind::ResolvedQualifier(q) if q.symbol.is_none() && q.class_id.is_none())
+        })
+    }
+
+    fn type_abbreviation(&self, ty: TypeHandle) -> Option<TypeHandle> {
+        tid(ty).attrs().abbreviation.map(th)
+    }
+
     fn expression_type(&self, node: NodeId) -> Option<TypeHandle> {
         if let Some(&(b, e)) = self.exprs.get(&node.0) {
             // FIR resolved qualifiers can carry Unit as their cone type even when used
@@ -765,6 +801,21 @@ impl SemanticBackend for FileSemantic<'_> {
     }
 
     fn call(&self, node: NodeId) -> Option<api::CallInfo> {
+        // On a function-valued callee name the Analysis API resolves the variable access;
+        // the enclosing call expression resolves its implicit invoke.
+        let t = self.tree;
+        if t.kind(node) == REFERENCE_EXPRESSION {
+            if let Some(parent) = t.parent(node).filter(|p| t.kind(*p) == CALL_EXPRESSION) {
+                if let Some((b, e)) = self.call_expr(parent) {
+                    if let ExprKind::Call { is_implicit_invoke: true, explicit_receiver: Some(receiver), .. } = &self.arena(b).expr(e).kind {
+                        let receiver = self.unwrap_call(b, *receiver);
+                        if matches!(self.arena(b).expr(receiver).kind, ExprKind::QualifiedAccess { .. }) {
+                            return self.call_info(node, b, receiver);
+                        }
+                    }
+                }
+            }
+        }
         let (b, e) = self.call_expr(node)?;
         self.call_info(node, b, e)
     }
@@ -785,6 +836,12 @@ impl SemanticBackend for FileSemantic<'_> {
             }
         });
         out
+    }
+
+    fn is_exhaustive_when(&self, node: NodeId) -> bool {
+        let Some(&(b, e)) = self.exprs.get(&node.0) else { return false };
+        let ExprKind::When { exhaustiveness, .. } = &self.arena(b).expr(e).kind else { return false };
+        exhaustiveness.as_deref().is_some_and(|s| s.is_exhaustive())
     }
 
     fn reference(&self, node: NodeId) -> Option<SymbolHandle> {
@@ -1060,6 +1117,12 @@ impl SemanticBackend for FileSemantic<'_> {
                 }
             }
         }
+    }
+
+    fn property_accessor(&self, symbol: SymbolHandle, setter: bool) -> Option<SymbolHandle> {
+        let SymbolHandle::Callable(c) = symbol else { return None };
+        let accessors = CallableSymbol(c).data().accessors.get()?;
+        (if setter { accessors.setter } else { accessors.getter }).map(|s| SymbolHandle::Callable(s.0))
     }
 
     fn value_parameters(&self, symbol: SymbolHandle) -> Vec<api::ParameterInfo> {

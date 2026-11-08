@@ -120,6 +120,22 @@ pub fn typed_classpath() -> Option<Vec<std::path::PathBuf>> {
 /// files of the same module) against [`typed_classpath`] and runs the rule with type
 /// resolution. `None` when the stdlib is unavailable.
 pub fn lint_typed_files(provider: RuleProvider, rule_config: &str, code: &str, extra: &[&str]) -> Option<Vec<Issue>> {
+    lint_typed_files_with_language(provider, rule_config, code, extra, ktrs_resolve::session::LanguageVersionSettings {
+        language_version: ktrs_sema::typesystem::LanguageVersion::KOTLIN_2_4,
+        ..Default::default()
+    })
+}
+
+/// Run a typed upstream case with its actual compiler language settings.
+pub fn lint_typed_files_with_language(provider: RuleProvider, rule_config: &str, code: &str, extra: &[&str], language: ktrs_resolve::session::LanguageVersionSettings) -> Option<Vec<Issue>> {
+    let named = extra.iter().enumerate().map(|(i, t)| (format!("Extra{i}.kt"), *t)).collect::<Vec<_>>();
+    let named = named.iter().map(|(n,t)| (n.as_str(),*t)).collect::<Vec<_>>();
+    lint_typed_named_files_with_language(provider, rule_config, code, &named, language)
+}
+
+/// Additional Java sources retain their `.java` extension for the Java source provider.
+pub fn lint_typed_named_files_with_language(provider: RuleProvider, rule_config: &str, code: &str, extra: &[(&str, &str)], language: ktrs_resolve::session::LanguageVersionSettings) -> Option<Vec<Issue>> {
+
     let classpath = typed_classpath()?;
     let mut rule = match YamlLoader::load_from_str(rule_config).expect("valid rule config YAML").into_iter().next() {
         Some(Yaml::Hash(h)) => h,
@@ -134,13 +150,13 @@ pub fn lint_typed_files(provider: RuleProvider, rule_config: &str, code: &str, e
     let config = config_from_yaml(&Yaml::Hash(root));
     let engine = Engine::with_type_resolution(std::slice::from_ref(&provider), &config, Path::new("/project")).expect("valid path filters");
     let mut files = vec![("Test.kt".to_owned(), code.to_owned())];
-    files.extend(extra.iter().enumerate().map(|(i, t)| (format!("Extra{i}.kt"), t.to_string())));
+    files.extend(extra.iter().map(|(name, text)| (name.to_string(), text.to_string())));
     let module = ktrs_resolve::harness::MemoryModule {
         name: "main".into(),
         files,
         dependencies: vec![],
         friends: vec![],
-        language: ktrs_resolve::session::LanguageVersionSettings { language_version: ktrs_sema::typesystem::LanguageVersion::KOTLIN_2_4, ..Default::default() },
+        language,
     };
     let project = ktrs_resolve::harness::build(&[module], &classpath).resolve_all();
     let header: Vec<_> = project.diagnostics.iter().filter(|(d, _)| d.file.0 == 0).map(|(d, _)| d.clone()).collect();

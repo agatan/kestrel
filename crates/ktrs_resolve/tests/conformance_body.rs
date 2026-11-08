@@ -182,6 +182,7 @@ fn latest_lv_settings(features: &BTreeMap<String, UpstreamFeature>) -> LanguageV
             .filter(|(_, f)| f.enabled_in_latest_lv_tests)
             .map(|(name, _)| (name.clone(), true))
             .collect(),
+        ..LanguageVersionSettings::default()
     }
 }
 

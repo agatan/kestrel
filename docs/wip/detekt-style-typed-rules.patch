@@ -1,0 +1,3333 @@
+diff --git i/crates/ktrs_lint/src/rules/detekt/style/can_be_non_nullable.rs w/crates/ktrs_lint/src/rules/detekt/style/can_be_non_nullable.rs
+new file mode 100644
+index 0000000..d41171a
+--- /dev/null
++++ w/crates/ktrs_lint/src/rules/detekt/style/can_be_non_nullable.rs
+@@ -0,0 +1,139 @@
++//! Port of detekt CanBeNonNullable.kt (Apache-2.0).
++use crate::psi::{Psi, is_expression};
++use ktrs_semantic::{Semantic, SymbolHandle, TypeKind};
++use ktrs_syntax::kind::SyntaxKind::*;
++use ktrs_syntax::{NodeId, SyntaxTree};
++use std::collections::HashMap;
++crate::simple_typed_rule!(CanBeNonNullable, "CanBeNonNullable", "style", "Variable can be changed to non-nullable, as it is never set to null.", false, |ctx, sem, _meta| {
++    let t = ctx.tree;
++    let mut properties = HashMap::new();
++    for &p in ctx.nodes(PROPERTY) {
++        if !t.is_local(p) && (t.is_open(p) || t.is_abstract(p) || containing_class(t,p).is_some_and(|c| t.is_interface(c))) { continue; }
++        if !t.type_reference(p).and_then(|r| sem.type_reference(r)).is_some_and(|ty| ty.is_marked_nullable()) { continue; }
++        if t.initializer(p).is_some_and(|e| nullable(t,sem,Some(e))) || t.property_accessor(p,true).is_some_and(|e| nullable(t,sem,Some(e))) { continue; }
++        if let Some(delegate) = t.property_delegate(p) {
++            let Some(ty) = sem.delegate_get_value_symbol(delegate).and_then(|s| s.return_type()) else { continue };
++            if if matches!(ty.kind(),TypeKind::TypeParameter{..}) { ty.can_be_null() } else { ty.is_marked_nullable() } { continue; }
++        }
++        if !t.is_local(p) && t.is_var(p) && !t.is_private(p) && !t.property_accessor(p,false).is_some_and(|s| t.is_private(s)) { continue; }
++        if let Some(symbol) = sem.declaration(p) { properties.insert(symbol.handle,p); }
++    }
++    for &e in ctx.nodes(BINARY_EXPRESSION) {
++        if t.operation_token(e) != Some(EQ) { continue; }
++        if let Some(left) = t.binary_left(e).and_then(|l| variable(sem,l)) {
++            if nullable(t,sem,t.binary_right(e)) { properties.remove(&left); }
++        }
++    }
++    for p in properties.into_values() { ctx.report(p,format!("The nullable variable '{}' can be made non-nullable.", t.name(p).unwrap_or(""))); }
++    for &function in ctx.nodes(FUN) {
++        if t.is_override(function) || ancestors(t,function).any(|n| t.kind(n)==FUN && t.is_override(n)) { continue; }
++        let mut params = HashMap::new();
++        for p in t.value_parameters(function) {
++            if t.type_reference(p).is_some_and(|r| t.first_child_of_kind(r,NULLABLE_TYPE).is_some()) {
++                if let Some(s) = sem.declaration(p) { params.insert(s.handle,Param { node:p,..Param::default() }); }
++            }
++        }
++        if params.is_empty() { continue; }
++        let body=t.body_expression(function);
++        let single=body.filter(|&b| t.kind(b)==BLOCK).map(|b| t.block_statements(b)).filter(|s| s.len()==1).is_some_and(|s| !matches!(t.kind(s[0]),RETURN|DOT_QUALIFIED_EXPRESSION|CALL_EXPRESSION));
++        if let Some(body)=body { visit(t,sem,body,&mut params); }
++        for p in params.into_values() {
++            if p.forced || p.unit_guard || single && p.non_null && !p.null {
++                ctx.report(p.node,format!("The nullable parameter '{}' can be made non-nullable.",t.name(p.node).unwrap_or("")));
++            }
++        }
++    }
++});
++#[derive(Default)]
++struct Param { node: NodeId, null:bool, non_null:bool, forced:bool, unit_guard:bool }
++fn ancestors(t:&SyntaxTree,n:NodeId)->impl Iterator<Item=NodeId>+'_ { std::iter::successors(t.parent(n),|&n| t.parent(n)) }
++fn containing_class(t:&SyntaxTree,n:NodeId)->Option<NodeId> { ancestors(t,n).find(|&n| matches!(t.kind(n),CLASS|OBJECT_DECLARATION)) }
++fn variable(sem:Semantic<'_>,n:NodeId)->Option<SymbolHandle> { sem.call(n).filter(|c| c.kind()==ktrs_semantic::CallKind::VariableAccess).map(|c| c.symbol().handle) }
++fn nullable(t:&SyntaxTree,sem:Semantic<'_>,e:Option<NodeId>)->bool {
++    let Some(e)=e else {return true};
++    if t.kind(e)==PROPERTY_ACCESSOR {
++        if let Some(initializer)=t.initializer(e) { return expression_nullable(t,sem,initializer); }
++        return t.body_expression(e).is_some_and(|b| t.descendants(b).filter(|&n| t.kind(n)==RETURN).any(|r| nullable(t,sem,t.returned_expression(r))));
++    }
++    if sem.expression_type(e).is_some_and(|ty| matches!(ty.kind(),TypeKind::TypeParameter{..})) {return sem.expression_type(e).is_some_and(|ty| ty.is_marked_nullable());}
++    expression_nullable(t,sem,e)
++}
++fn expression_nullable(t:&SyntaxTree,sem:Semantic<'_>,e:NodeId)->bool {
++    if t.kind(e)==SAFE_ACCESS_EXPRESSION { !sem.diagnostics_on(e).any(|d| d.factory=="UNNECESSARY_SAFE_CALL") }
++    else { sem.expression_type(e).is_some_and(|ty| ty.can_be_null()) }
++}
++fn root(t:&SyntaxTree,mut e:NodeId)->NodeId {while matches!(t.kind(e),DOT_QUALIFIED_EXPRESSION|SAFE_ACCESS_EXPRESSION) {let Some(r)=t.receiver_expression(e) else {break};e=r;}e}
++fn update(sem:Semantic<'_>,e:NodeId,params:&mut HashMap<SymbolHandle,Param>,f:impl FnOnce(&mut Param)) {if let Some(p)=variable(sem,e).and_then(|s| params.get_mut(&s)) {f(p);}}
++fn valid_else(t:&SyntaxTree,e:Option<NodeId>)->bool {e.is_some_and(|n| !matches!(t.kind(n),IF|WHEN))}
++fn descriptor(t:&SyntaxTree,sem:Semantic<'_>,e:NodeId)->Option<SymbolHandle> {
++    [t.binary_left(e),t.binary_right(e)].into_iter().flatten().map(|n|t.deparenthesize(n)).find(|&n|t.kind(n)==REFERENCE_EXPRESSION).and_then(|n|variable(sem,n))
++}
++fn checks(t:&SyntaxTree,sem:Semantic<'_>,e:NodeId,parent:Option<ktrs_syntax::kind::SyntaxKind>,params:&mut HashMap<SymbolHandle,Param>)->Vec<SymbolHandle> {
++    let mut result=Vec::new();
++    if t.kind(e)==BINARY_EXPRESSION {
++        if t.is_null_check(e,true) {if let Some(p)=descriptor(t,sem,e).and_then(|s|params.get_mut(&s)){p.null=true;}}
++        else if t.is_null_check(e,false) && parent!=Some(OROR) {result.extend(descriptor(t,sem,e));}
++        for n in [t.binary_left(e),t.binary_right(e)].into_iter().flatten() {result.extend(checks(t,sem,t.deparenthesize(n),t.operation_token(e),params));}
++    } else if t.kind(e)==IS_EXPRESSION {
++        if let Some(symbol)=t.first_expression_child(e).and_then(|n|variable(sem,n)) {
++            let nullable=t.type_reference(e).and_then(|r|sem.type_reference(r)).is_some_and(|ty|ty.is_marked_nullable());
++            let negated=t.operation_token(e)==Some(NOT_IS);
++            if nullable^negated {if let Some(p)=params.get_mut(&symbol){p.null=true;}} else {result.push(symbol);}
++        }
++    }
++    result
++}
++fn evaluate(t:&SyntaxTree,sem:Semantic<'_>,e:Option<NodeId>,other:Option<NodeId>,params:&mut HashMap<SymbolHandle,Param>) {
++    if let Some(e)=e {for s in checks(t,sem,e,None,params){if let Some(p)=params.get_mut(&s){p.non_null=true;if valid_else(t,other){p.null=true;}}}}
++}
++fn visit(t:&SyntaxTree,sem:Semantic<'_>,e:NodeId,params:&mut HashMap<SymbolHandle,Param>) {
++    match t.kind(e) {
++        FUN if t.is_override(e)=>return,
++        CALL_EXPRESSION=>{
++            if sem.call(e).is_some_and(|c|matches!(c.symbol().info().name.as_str(),"requireNotNull"|"checkNotNull")) {
++                for a in t.value_arguments(e) {if let Some(a)=t.argument_expression(a){update(sem,a,params,|p|p.forced=true);}}
++            }
++        }
++        POSTFIX_EXPRESSION if t.operation_token(e)==Some(EXCLEXCL)=>{if let Some(a)=t.unary_base(e){update(sem,a,params,|p|p.forced=true);}}
++        SAFE_ACCESS_EXPRESSION=>{if let Some(r)=t.receiver_expression(e){update(sem,r,params,|p|p.non_null=true);}}
++        DOT_QUALIFIED_EXPRESSION=>{
++            if sem.call(e).and_then(|c|c.symbol().receiver_type()).is_none_or(|ty|ty.is_marked_nullable()) {
++                if let Some(r)=t.receiver_expression(e){update(sem,root(t,r),params,|p|p.null=true);}
++            }
++        }
++        BINARY_EXPRESSION if t.operation_token(e)==Some(ELVIS)=>{if let Some(r)=t.binary_left(e){update(sem,root(t,r),params,|p|p.null=true);}}
++        IF=>{
++            evaluate(t,sem,t.if_condition(e),t.if_else(e),params);
++            let first=t.parent(e).filter(|&b|t.kind(b)==BLOCK).is_some_and(|b|t.block_statements(b).first()==Some(&e));
++            if first && t.if_condition(e).is_some_and(|c|t.kind(c)==BINARY_EXPRESSION && t.is_null_check(c,true)) {
++                let branch=t.if_then(e).and_then(|b| if t.kind(b)==BLOCK {t.block_statements(b).first().copied()}else{Some(b)});
++                if branch.is_some_and(|r|t.kind(r)==RETURN && t.returned_expression(r).is_none()) {
++                    if let Some(p)=t.if_condition(e).and_then(|c|descriptor(t,sem,c)).and_then(|s|params.get_mut(&s)){p.unit_guard=true;}
++                }
++            }
++        }
++        WHEN=>{
++            let subject=t.child_nodes(e).find(|&n|is_expression(t.kind(n)) && t.kind(n)!=WHEN_ENTRY);
++            let symbols=subject.into_iter().flat_map(|s|t.descendants(s).filter(|&r|t.kind(r)==REFERENCE_EXPRESSION)).filter_map(|r|variable(sem,r)).filter(|&s|sem.symbol(s).return_type().is_none_or(|ty|ty.is_marked_nullable())).collect::<Vec<_>>();
++            let entries=t.children_of_kind(e,WHEN_ENTRY).collect::<Vec<_>>();
++            let other=entries.iter().find(|&&n|t.first_child_of_kind(n,ELSE_KEYWORD).is_some()).and_then(|&n|t.first_expression_child(n));
++            let conditions=entries.iter().flat_map(|&n|t.child_nodes(n).filter(|&c|matches!(t.kind(c),WHEN_CONDITION_EXPRESSION|WHEN_CONDITION_IS_PATTERN))).collect::<Vec<_>>();
++            if symbols.is_empty(){for c in conditions{if t.kind(c)==WHEN_CONDITION_EXPRESSION {evaluate(t,sem,t.first_expression_child(c),other,params);}}}
++            else{
++                let(mut null,mut non_null)=(false,false);
++                for c in conditions{
++                    if t.kind(c)==WHEN_CONDITION_EXPRESSION && t.first_expression_child(c).is_some_and(|x|t.node_text(x)=="null"){null=true;}
++                    if t.kind(c)==WHEN_CONDITION_IS_PATTERN {
++                        let nullable=t.type_reference(c).and_then(|r|sem.type_reference(r)).is_some_and(|ty|ty.is_marked_nullable());
++                        let negated=t.children(c).any(|n|t.kind(n)==NOT_IS);
++                        if nullable^negated{null=true;}else{non_null=true;}
++                    }
++                }
++                if valid_else(t,other){if null{non_null=true;}else if non_null{null=true;}}
++                for s in symbols{if let Some(p)=params.get_mut(&s){p.null|=null;p.non_null|=non_null;}}
++            }
++        }
++        _=>{}
++    }
++    for c in t.child_nodes(e){visit(t,sem,c,params);}
++}
+diff --git i/crates/ktrs_lint/src/rules/detekt/style/forbidden_annotation.rs w/crates/ktrs_lint/src/rules/detekt/style/forbidden_annotation.rs
+new file mode 100644
+index 0000000..79d7e08
+--- /dev/null
++++ w/crates/ktrs_lint/src/rules/detekt/style/forbidden_annotation.rs
+@@ -0,0 +1,137 @@
++//! Port of detekt ForbiddenAnnotation (v2.0.0-alpha.6), Apache-2.0.
++use crate::psi::is_expression;
++use crate::rule::{FileContext, Rule, RuleMeta, RuleProvider};
++use crate::rules::detekt::common::values_with_reason;
++use ktrs_syntax::{NodeId, kind::SyntaxKind::*};
++
++pub fn provider() -> RuleProvider {
++    RuleProvider {
++        meta: RuleMeta { id: "ForbiddenAnnotation", rule_set: "style", description: "Avoid using this annotation.", active_by_default: false, requires_types: true, autocorrect: false },
++        create: |meta, config| Box::new(ForbiddenAnnotation {
++            meta: meta.clone(),
++            annotations: values_with_reason(meta, config, "annotations", &[
++                ("java.lang.SuppressWarnings", Some("it is a java annotation. Use `Suppress` instead.")),
++                ("java.lang.Deprecated", Some("it is a java annotation. Use `kotlin.Deprecated` instead.")),
++                ("java.lang.annotation.Documented", Some("it is a java annotation. Use `kotlin.annotation.MustBeDocumented` instead.")),
++                ("java.lang.annotation.Target", Some("it is a java annotation. Use `kotlin.annotation.Target` instead.")),
++                ("java.lang.annotation.Retention", Some("it is a java annotation. Use `kotlin.annotation.Retention` instead.")),
++                ("java.lang.annotation.Repeatable", Some("it is a java annotation. Use `kotlin.annotation.Repeatable` instead.")),
++            ]).into_iter().map(|v| (v.value, v.reason)).collect(),
++        }),
++    }
++}
++struct ForbiddenAnnotation { meta: RuleMeta, annotations: Vec<(String, Option<String>)> }
++impl Rule for ForbiddenAnnotation {
++    fn meta(&self) -> &RuleMeta { &self.meta }
++    fn check(&self, ctx: &mut FileContext<'_>) {
++        let Some(sem) = ctx.semantic() else { return };
++        let t = ctx.tree;
++        for n in t.descendants(NodeId::ROOT) {
++            let ty = if t.kind(n) == ANNOTATION_ENTRY {
++                t.children(n).find(|c| t.kind(*c) == CONSTRUCTOR_CALLEE)
++                    .and_then(|c| t.children(c).find(|c| t.kind(*c) == TYPE_REFERENCE))
++                    .and_then(|c| sem.type_reference(c))
++            } else if is_expression(t.kind(n)) { sem.expression_type(n) } else { None };
++            let Some(fq) = ty.and_then(|ty| ty.fq_name()) else { continue };
++            if let Some((name, reason)) = self.annotations.iter().rev().find(|(name, _)| *name == fq) {
++                let message = match reason {
++                    Some(r) => format!("The annotation `{name}` has been forbidden: {r}"),
++                    None => format!("The annotation `{name}` has been forbidden in the detekt config."),
++                };
++                let end = t.children(n).find(|c| !t.kind(*c).is_token()).map_or(t.node(n).end, |c| t.node(c).end);
++                ctx.report_range(n, t.node(n).start, end, message);
++            }
++        }
++    }
++}
++
++#[cfg(test)]
++mod tests {
++use crate::typed_case;
++typed_case!(case_1_should_report_suppresswarnings_usages_by_default, "", r###"
++            @SuppressWarnings("unused")
++            fun main() {}
++        "###, 1);
++typed_case!(case_2_should_report_annotations_from_java_lang_annotation_package_by_default, "", r###"
++            import java.lang.annotation.Retention
++            import java.lang.annotation.Documented
++            import java.lang.annotation.Target
++            import java.lang.annotation.Repeatable
++            import java.lang.annotation.RetentionPolicy
++            import java.lang.annotation.ElementType
++            import java.lang.Deprecated
++            @Deprecated
++            @Documented
++            @Retention(RetentionPolicy.RUNTIME)
++            @Target(ElementType.TYPE)
++            @Repeatable(value = SomeClass::class)
++            annotation class SomeClass(val value: Array<SomeClass>)
++        "###, 5);
++typed_case!(case_3_should_report_nothing_when_annotations_do_not_match, "annotations: [kotlin.jvm.Transient]", r###"
++            @SuppressWarnings("unused")
++            fun main() {}
++        "###, 0);
++typed_case!(case_4_should_report_annotation_call_when_the_fully_qualified_name_is_used, "annotations: [java.lang.SuppressWarnings]", r###"
++            @java.lang.SuppressWarnings("unused")
++            fun main() {}
++        "###, 1);
++typed_case!(case_5_should_report_multiple_different_annotations, "annotations: [java.lang.SuppressWarnings, kotlin.jvm.Transient, kotlin.jvm.Volatile]", r###"
++            @SuppressWarnings("unused")
++            data class SomeClass(
++                @Transient
++                @Volatile
++                var transient: String? = null
++            )
++        "###, 3);
++typed_case!(case_6_should_report_annotation_on_class, "annotations: [java.lang.SuppressWarnings]", r###"
++            @SuppressWarnings("unused")
++            class SomeClass
++        "###, 1);
++typed_case!(case_7_should_report_annotation_on_method, "annotations: [java.lang.SuppressWarnings]", r###"
++            class SomeClass {
++                @SuppressWarnings("unused")
++                fun someMethod(){}
++            }
++        "###, 1);
++typed_case!(case_8_should_report_annotation_on_field, "annotations: [java.lang.SuppressWarnings]", r###"
++            class SomeClass {
++                @SuppressWarnings("unused")
++                val someField: String = "lalala"
++            }
++        "###, 1);
++typed_case!(case_9_should_report_annotation_on_function_parameter, "annotations: [java.lang.SuppressWarnings]", r###"
++            fun main(@SuppressWarnings("unused") args: Array<String>){}
++        "###, 1);
++typed_case!(case_10_should_report_annotation_on_constructor, "annotations: [java.lang.SuppressWarnings]", r###"
++            class SomeClass {
++                @SuppressWarnings("unused")
++                constructor(s: String)
++                constructor(t: Int)
++            }
++        "###, 1);
++typed_case!(case_11_should_report_annotation_on_local_variable, "annotations: [java.lang.SuppressWarnings]", r###"
++            fun some(): Int {
++                @SuppressWarnings("unused")
++                val q = "1234"
++                return 10
++            }
++        "###, 1);
++typed_case!(case_12_should_report_nested_annotations, "annotations: [kotlin.ReplaceWith]", r###"
++            import kotlin.Deprecated
++            @Deprecated(message = "unused", replaceWith = ReplaceWith("bar"))
++            fun foo() = "1234"
++        "###, 1);
++typed_case!(case_13_should_report_aliased_annotations, "", r###"
++            typealias Doc = java.lang.annotation.Documented
++            @Doc
++            annotation class AnnotationClass
++        "###, 1);
++typed_case!(case_14_should_report_annotations_for_expressions, "annotations: [kotlin.Suppress]", r###"
++            val x = 0 + @Suppress("UnnecessaryParentheses") (((1)+(2))) + 3
++        "###, 1);
++typed_case!(case_15_should_report_annotations_for_blocks, "annotations: [kotlin.Suppress]", r###"
++            fun f(list: List<String>) {
++                list.map @Suppress("x") { it.length }
++            }
++        "###, 1);
++}
+diff --git i/crates/ktrs_lint/src/rules/detekt/style/forbidden_method_call.rs w/crates/ktrs_lint/src/rules/detekt/style/forbidden_method_call.rs
+new file mode 100644
+index 0000000..8fedebc
+--- /dev/null
++++ w/crates/ktrs_lint/src/rules/detekt/style/forbidden_method_call.rs
+@@ -0,0 +1,554 @@
++//! Port of detekt ForbiddenMethodCall (v2.0.0-alpha.6), Apache-2.0.
++use crate::psi::Psi;
++use crate::rule::{FileContext, Rule, RuleMeta, RuleProvider};
++use crate::rules::detekt::{common::values_with_reason, typed_util::FunctionMatcher};
++use ktrs_semantic::{Symbol, SymbolKind};
++use ktrs_syntax::{NodeId, kind::SyntaxKind::*};
++pub fn provider() -> RuleProvider {
++    RuleProvider {
++        meta: RuleMeta { id: "ForbiddenMethodCall", rule_set: "style", description: "Mark forbidden methods.", active_by_default: false, requires_types: true, autocorrect: false },
++        create: |meta, config| Box::new(ForbiddenMethodCall { meta: meta.clone(), methods: values_with_reason(meta, config, "methods", &[
++            ("kotlin.io.print", Some("print does not allow you to configure the output stream. Use a logger instead.")),
++            ("kotlin.io.println", Some("println does not allow you to configure the output stream. Use a logger instead.")),
++            ("java.math.BigDecimal.<init>(kotlin.Double)", Some("using `BigDecimal(Double)` can result in unexpected floating point precision behavior. Use `BigDecimal.valueOf(Double)` or `String.toBigDecimalOrNull()` instead.")),
++            ("java.math.BigDecimal.<init>(kotlin.String)", Some("using `BigDecimal(String)` can result in a `NumberFormatException`. Use `String.toBigDecimalOrNull()`")),
++            ("kotlin.system.measureTimeMillis", Some("It is marked as obsolete. Use `kotlin.time.measureTime` instead.")),
++        ]).into_iter().map(|v| {
++            let matcher = FunctionMatcher::from_signature(&v.value).unwrap_or_else(|| crate::rules::detekt::common::invalid_config(meta, "methods", format!("invalid function signature: {}", v.value)));
++            (matcher, v.reason)
++        }).collect() }),
++    }
++}
++struct ForbiddenMethodCall { meta: RuleMeta, methods: Vec<(FunctionMatcher, Option<String>)> }
++fn accessor_name(property: Symbol<'_>, accessor: Symbol<'_>, setter: bool) -> String {
++    if property.kind() == SymbolKind::JavaSyntheticProperty { return accessor.fq_name() }
++    let fq = property.fq_name();
++    let (prefix, name) = fq.rsplit_once('.').map_or(("", fq.as_str()), |(p,n)| (p,n));
++    let mut chars = name.chars();
++    let name = chars.next().map(|c| c.to_uppercase().collect::<String>() + chars.as_str()).unwrap_or_default();
++    format!("{}{}{name}", if prefix.is_empty() { String::new() } else { format!("{prefix}.") }, if setter { "set" } else { "get" })
++}
++impl Rule for ForbiddenMethodCall {
++    fn meta(&self) -> &RuleMeta { &self.meta }
++    fn check(&self, ctx: &mut FileContext<'_>) {
++        let Some(sem) = ctx.semantic() else { return };
++        let t = ctx.tree;
++        for n in t.descendants(NodeId::ROOT) {
++            let check = match t.kind(n) {
++                CALL_EXPRESSION | OPERATION_REFERENCE => true,
++                DOT_QUALIFIED_EXPRESSION => t.selector_expression(n).is_some_and(|s| t.kind(s) != CALL_EXPRESSION),
++                REFERENCE_EXPRESSION => t.parent(n).is_some_and(|p| t.kind(p) == CALLABLE_REFERENCE_EXPRESSION),
++                _ => false,
++            };
++            if !check { continue }
++            let call = sem.call(n).or_else(|| t.parent(n).filter(|p| t.kind(*p) == CALLABLE_REFERENCE_EXPRESSION).and_then(|p| sem.call(p)));
++            let Some(call) = call else { continue };
++            for s in std::iter::once(call.symbol()).chain(call.symbol().all_overridden()) {
++                let setter = t.parent(n).is_some_and(|p| t.kind(p) == BINARY_EXPRESSION && t.operation_token(p) == Some(EQ));
++                let (target, name) = if matches!(s.kind(), SymbolKind::Property | SymbolKind::JavaSyntheticProperty) && t.kind(n) != OPERATION_REFERENCE {
++                    let Some(accessor) = s.property_accessor(setter) else { continue };
++                    (accessor, Some(accessor_name(s, accessor, setter)))
++                } else { (s, None) };
++                let found = self.methods.iter().find(|(m, _)| match &name { Some(n) => m.fully_qualified_name == *n, None => m.matches(sem, target) });
++                if let Some((m, reason)) = found {
++                    let display = match &m.parameters { Some(p) => format!("{}({})", m.fully_qualified_name, p.join(", ")), None => m.fully_qualified_name.clone() };
++                    ctx.report(n, match reason { Some(r) => format!("The method `{display}` has been forbidden: {r}"), None => format!("The method `{display}` has been forbidden in the detekt config.") });
++                }
++            }
++        }
++    }
++}
++
++#[cfg(test)]
++mod tests {
++use crate::typed_case;
++typed_case!(case_1_should_report_kotlin_print_usages_by_default, "", r###"
++            fun main() {
++                print("3")
++                println("4")
++            }
++        "###, 2);
++typed_case!(case_2_should_report_nothing_when_methods_are_blank, "methods: [\"  \"]", r###"
++            import java.lang.System
++            fun main() {
++                System.out.println("hello")
++            }
++        "###, 0);
++typed_case!(case_3_should_report_nothing_when_methods_do_not_match, "methods: [\"java.lang.System.gc\"]", r###"
++            import java.lang.System
++            fun main() {
++                System.out.println("hello")
++            }
++        "###, 0);
++typed_case!(case_4_should_report_method_call_when_using_the_fully_qualified_name, "methods: [\"java.io.PrintStream.println\"]", r###"
++            fun main() {
++                java.lang.System.out.println("hello")
++            }
++        "###, 1);
++typed_case!(case_5_should_report_method_call_when_not_using_the_fully_qualified_name, "methods: [\"java.io.PrintStream.println\"]", r###"
++            import java.lang.System.out
++            fun main() {
++                out.println("hello")
++            }
++        "###, 1);
++typed_case!(case_6_should_report_multiple_different_methods, "methods: [\"java.io.PrintStream.println\", \"java.lang.System.gc\"]", r###"
++            import java.lang.System
++            fun main() {
++            System.out.println("hello")
++                System.gc()
++            }
++        "###, 2);
++typed_case!(case_7_should_report_equals_operator, "methods: [\"java.math.BigDecimal.equals\"]", r###"
++            fun main() {
++                java.math.BigDecimal(5.5) == java.math.BigDecimal(5.5)
++            }
++        "###, 1);
++typed_case!(case_8_should_report_prefix_operator, "methods: [\"kotlin.Int.inc\"]", r###"
++            fun test() {
++                var i = 1
++                ++i
++            }
++        "###, 1);
++typed_case!(case_9_should_report_postfix_operator, "methods: [\"kotlin.Int.dec\"]", r###"
++            fun test() {
++                var i = 1
++                i--
++            }
++        "###, 1);
++typed_case!(case_10_should_report_both_methods_when_using_just_method_name_without_full_signature, "methods: [\"java.time.LocalDate.now\"]", r###"
++            import java.time.Clock
++            import java.time.LocalDate
++            fun test() {
++                val clock = Clock.systemUTC()
++                val date = LocalDate.now()
++                val date2 = LocalDate.now(clock)
++            }
++        "###, 2);
++typed_case!(case_11_should_report_parameterless_method_when_full_signature_matches, "methods: [\"java.time.LocalDate.now()\"]", r###"
++            import java.time.Clock
++            import java.time.LocalDate
++            fun test() {
++                val clock = Clock.systemUTC()
++                val date = LocalDate.now()
++                val date2 = LocalDate.now(clock)
++            }
++        "###, 1);
++typed_case!(case_12_should_report_method_with_param_when_full_signature_matches, "methods: [\"java.time.LocalDate.now(java.time.Clock)\"]", r###"
++            import java.time.Clock
++            import java.time.LocalDate
++            fun test() {
++                val clock = Clock.systemUTC()
++                val date = LocalDate.now()
++                val date2 = LocalDate.now(clock)
++            }
++        "###, 1);
++typed_case!(case_13_should_report_method_with_multiple_params_when_full_signature_matches, "methods: [\"java.time.LocalDate.of(kotlin.Int, kotlin.Int, kotlin.Int)\"]", r###"
++            import java.time.LocalDate
++            fun test() {
++                val date = LocalDate.of(2020, 1, 1)
++            }
++        "###, 1);
++typed_case!(case_14_should_report_method_with_multiple_params_when_full_signature_matches_with_additional_spacing, "methods: [\"java.time.LocalDate.of(kotlin.Int,kotlin.Int,kotlin.Int)\"]", r###"
++            import java.time.LocalDate
++            fun test() {
++                val date = LocalDate.of(2020, 1, 1)
++            }
++        "###, 1);
++typed_case!(case_15_should_report_method_with_multiple_params_when_method_has_spaces_and_commas, "methods: [\"dev.detekt.rules.style.`some, test`()\"]", r###"
++            package dev.detekt.rules.style
++            
++            fun `some, test`() = "String"
++            
++            fun test() {
++                val s = `some, test`()
++            }
++        "###, 1);
++typed_case!(case_16_should_report_method_with_default_params, "", r###"
++            package dev.detekt.rules.style
++            
++            fun defaultParamsMethod(s:String, i:Int = 0) = s + i
++            
++            fun test() {
++                val s = defaultParamsMethod("test")
++            }
++        "###, 1);
++typed_case!(case_17_should_report_method_with_array_argument, "methods: [\"dev.detekt.rules.style.arrayMethod(kotlin.Array)\"]", r###"
++            package dev.detekt.rules.style
++            
++            fun arrayMethod(args: Array<Any>) = args.size
++            
++            fun test() {
++                val s = arrayMethod(arrayOf("test"))
++            }
++        "###, 1);
++typed_case!(case_18_should_report_method_with_list_argument, "methods: [\"dev.detekt.rules.style.listMethod(kotlin.collections.List)\"]", r###"
++            package dev.detekt.rules.style
++            
++            fun listMethod(args: List<Any>) = args.size
++            
++            fun test() {
++                val s = listMethod(listOf("test"))
++            }
++        "###, 1);
++typed_case!(case_19_should_report_method_with_vararg_argument, "methods: [\"dev.detekt.rules.style.varargMethod(vararg kotlin.String)\"]", r###"
++            package dev.detekt.rules.style
++            
++            fun varargMethod(vararg args: Int) = args.size
++            fun varargMethod(vararg args: String) = args.size
++            
++            fun test() {
++                val s = varargMethod(1, 2)
++                val r = varargMethod("test")
++            }
++        "###, 1);
++typed_case!(case_20_should_report_companion_object_method, "methods: [\"dev.detekt.rules.style.TestClass.Companion.staticMethod()\"]", r###"
++            package dev.detekt.rules.style
++            
++            class TestClass {
++                companion object {
++                    fun staticMethod() {}
++                }
++            }
++            
++            fun test() {
++                TestClass.staticMethod()
++            }
++        "###, 1);
++typed_case!(case_21_should_report_jvmstatic_method, "methods: [\"dev.detekt.rules.style.TestClass.Companion.staticMethod()\"]", r###"
++            package dev.detekt.rules.style
++            
++            class TestClass {
++                companion object {
++                    @JvmStatic
++                    fun staticMethod() {}
++                }
++            }
++            
++            fun test() {
++                TestClass.staticMethod()
++            }
++        "###, 1);
++typed_case!(case_22_should_report_overriding_method_calls, "methods: [\"org.example.com.I.f\"]", r###"
++            package org.example.com
++            
++            interface I {
++                fun f()
++            }
++            
++            class C : I {
++                override fun f() {}
++            }
++            
++            fun foo(i: I, c: C) {
++                i.f()
++                c.f()
++            }
++        "###, 2);
++typed_case!(case_23_should_report_interface_default_method, "methods: [\"java.util.Comparator.reversed\"]", r###"
++            package org.example.com
++            
++            fun foo() {
++                String.CASE_INSENSITIVE_ORDER.reversed()
++            }
++        "###, 1);
++typed_case!(case_24_should_report_interface_default_method_in_a_derived_class, "methods: [\"java.util.Comparator.reversed\"]", r###"
++            package org.example.com
++
++            class SimpleComparator : Comparator<String> {
++                override fun compare(p0: String?, p1: String?): Int {
++                    return 0
++                }
++            }
++            
++            fun foo(i: SimpleComparator) {
++                i.reversed()
++            }
++        "###, 1);
++typed_case!(case_25_should_report_class_grandparent_interface_default_method_is_not_allowed, "methods: [\"java.util.Comparator.reversed\"]", r###"
++            package org.example.com
++            open class SimpleComparator : Comparator<String> {
++                override fun compare(p0: String?, p1: String?): Int {
++                    return 0
++                }
++            }
++
++            class ComplexComparator : SimpleComparator() {
++                override fun compare(p0: String?, p1: String?): Int {
++                    return 0
++                }
++            }
++            
++            fun foo(bar1: ComplexComparator) {
++                bar1.reversed()
++                val bar2 = ComplexComparator()
++                bar2.reversed()
++            }
++        "###, 2);
++typed_case!(case_26_should_report_class_when_grandparent_default_interface_is_not_allowed_extending_other_class, "methods: [\"java.util.Comparator.reversed\"]", r###"
++            package org.example.com
++            open class Parent
++            open class SimpleComparator : Parent(), Comparator<String> {
++                override fun compare(p0: String?, p1: String?): Int {
++                    return 0
++                }
++            }
++
++            class ComplexComparator : SimpleComparator() {
++                override fun compare(p0: String?, p1: String?): Int {
++                    return 0
++                }
++            }
++            
++            fun foo() {
++                val bar = ComplexComparator()
++                bar.reversed()
++            }
++        "###, 1);
++typed_case!(case_27_should_report_functions_with_lambda_params, "methods: [\"org.example.bar((kotlin.String) -> kotlin.String)\"]", r###"
++            package org.example
++            
++            fun bar(b: (String) -> String) = Unit
++            
++            fun foo() {
++                bar { "" }
++            }
++        "###, 1);
++typed_case!(case_28_should_report_extension_functions, "methods: [\"org.example.bar(kotlin.String)\"]", r###"
++            package org.example
++            
++            fun String.bar() = Unit
++            
++            fun foo() {
++                "".bar()
++            }
++        "###, 1);
++typed_case!(case_29_raise_the_issue, "methods: [\"org.example.bar(T, U, kotlin.String)\"]", r###"
++            package org.example
++            
++            fun <T, U> bar(a: T, b: U, c: String) = Unit
++            
++            fun foo() {
++                bar(1, "", "")
++            }
++        "###, 1);
++typed_case!(case_30_it_doesn_t_raise_any_issue_because_the_generics_don_t_match, "methods: [\"org.example.bar(U, T, kotlin.String)\"]", r###"
++            package org.example
++            
++            fun <T, U> bar(a: T, b: U, c: String) = Unit
++            
++            fun foo() {
++                bar(1, "", "")
++            }
++        "###, 0);
++typed_case!(case_31_raise_the_issue, "methods: [\"org.example.bar(R, kotlin.String)\"]", r###"
++            package org.example
++            
++            fun <R> R.bar(a: String) = Unit
++            
++            fun foo() {
++                1.bar("")
++            }
++        "###, 1);
++typed_case!(case_32_it_doesn_t_raise_any_issue_because_the_type_doesn_t_match, "methods: [\"org.example.bar(kotlin.Int, kotlin.String)\"]", r###"
++            package org.example
++            
++            fun <R> R.bar(a: String) = Unit
++            
++            fun foo() {
++                1.bar("")
++            }
++        "###, 0);
++typed_case!(case_33_forbid_the_one_without_receiver, "methods: [\"kotlin.runCatching(() -> R)\"]", r###"
++            package org.example
++            
++            class A {
++                fun foo() {
++                    kotlin.runCatching {}
++                    runCatching {}
++                }
++            }
++        "###, 1);
++typed_case!(case_34_forbid_the_one_with_receiver, "methods: [\"kotlin.runCatching(T, (T) -> R)\"]", r###"
++            package org.example
++            
++            class A {
++                fun foo() {
++                    kotlin.runCatching {}
++                    runCatching {}
++                }
++            }
++        "###, 1);
++typed_case!(case_35_should_report_java_getter_call, "methods: [\"java.util.Calendar.getFirstDayOfWeek\"]", r###"
++                import java.util.Calendar
++                
++                fun main() {
++                    val calendar = Calendar.getInstance()
++                    val day = calendar.getFirstDayOfWeek()
++                }
++            "###, 1);
++typed_case!(case_36_should_report_property_getters_call, "methods: [\"java.util.Calendar.getFirstDayOfWeek\"]", r###"
++                import java.util.Calendar
++                
++                fun main() {
++                    val calendar = Calendar.getInstance()
++                    val day = calendar.firstDayOfWeek
++                }
++            "###, 1);
++typed_case!(case_37_should_report_property_getters_call_used_without_property, "methods: [\"java.util.Calendar.getFirstDayOfWeek\"]", r###"
++                fun foo() = run {
++                    val calendar = java.util.Calendar.getInstance()
++                    calendar.firstDayOfWeek
++                }
++            "###, 1);
++typed_case!(case_38_should_not_report_property_getters_call_with_binary_expression_when_setter_is_configured, "methods: [\"java.util.Calendar.setFirstDayOfWeek\"]", r###"
++                fun foo() = run {
++                    val calendar = java.util.Calendar.getInstance()
++                    calendar.firstDayOfWeek * 2
++                }
++            "###, 0);
++typed_case!(case_39_should_report_property_getters_call_with_binary_expression, "methods: [\"java.util.Calendar.getFirstDayOfWeek\"]", r###"
++                fun foo() = run {
++                    val calendar = java.util.Calendar.getInstance()
++                    calendar.firstDayOfWeek * 2
++                }
++            "###, 1);
++typed_case!(case_40_should_report_property_getter_and_setter_call, "methods: [\"java.util.Calendar.getFirstDayOfWeek\", \"java.util.Calendar.setFirstDayOfWeek\"]", r###"
++                import java.util.Calendar
++                
++                fun main() {
++                    val calendar = Calendar.getInstance()
++                    val day = calendar.firstDayOfWeek
++                    calendar.firstDayOfWeek = 1
++                }
++            "###, 2);
++typed_case!(case_41_should_report_getter_call, "methods: [\"kotlin.String.getLength()\", \"kotlin.collections.MutableList.getSize()\"]", r###"                
++                fun foo() = "".length + mutableListOf<Int>().size
++            "###, 2);
++typed_case!(case_42_should_report_setter_call, "methods: [\"kotlinx.coroutines.flow.MutableStateFlow.setValue()\"]", r###"
++                fun foo() {
++                    val state = kotlinx.coroutines.flow.MutableStateFlow(0)
++                    state.value = 1
++                }
++            "###, 1);
++typed_case!(case_43_should_report_extension_getter_call, "methods: [\"kotlin.getCode(kotlin.Char)\"]", r###"                
++                fun main() {
++                    println('a'.code)
++                }
++            "###, 1);
++typed_case!(case_44_should_report_custom_extension_setter_call, "methods: [\"setName(kotlin.collections.MutableList, kotlin.Any)\"]", r###"
++                private var MutableList<Int>.name: Any
++                    get() {
++                        TODO()
++                    }
++                    set(value) {}
++                fun foo() {
++                    mutableListOf<Int>().name = ""
++                    println(mutableListOf<Int>().name)
++                }
++            "###, 1);
++typed_case!(case_45_should_report_custom_extension_getter_and_setter_call, "methods: [\"setName(kotlin.collections.MutableList, kotlin.Any)\", \"getName(kotlin.collections.MutableList)\"]", r###"
++                private var MutableList<Int>.name: Any
++                    get() {
++                        TODO()
++                    }
++                    set(value) {}
++                fun foo() {
++                    mutableListOf<Int>().name = ""
++                    println(mutableListOf<Int>().name)
++                }
++            "###, 2);
++typed_case!(case_46_should_report_overridden_getter_and_setter_call, "methods: [\"B.setA(kotlin.Int)\", \"B.getA()\"]", r###"
++                interface A {
++                    var a: Int
++                }
++                class B : A {
++                    override var a: Int
++                        get() = 0
++                        set(value) {}
++            
++                }
++                fun foo() = run {
++                    B().a = -1
++                    B().a
++                }
++            "###, 2);
++typed_case!(case_47_should_report_overridden_getter_and_setter_call_configured_from_interface, "methods: [\"A.setA(kotlin.Int)\", \"A.getA()\"]", r###"
++                interface A {
++                    var a: Int
++                }
++                class B : A {
++                    override var a: Int
++                        get() = 0
++                        set(value) {}
++            
++                }
++                fun foo() = run {
++                    B().a = -1
++                    B().a
++                }
++            "###, 2);
++typed_case!(case_48_should_report_data_class_property_call_8826, "methods: [\"org.example.Something.getMore\"]", r###"
++                package org.example
++
++                data class Something(val more: String)        
++                
++                fun main() {
++                    val something = Something("still")
++                    val more = something.more
++                }
++            "###, 1);
++typed_case!(case_49_should_report_property_setters_call, "methods: [\"java.util.Calendar.setFirstDayOfWeek\"]", r###"
++            import java.util.Calendar
++            
++            fun main() {
++                val calendar = Calendar.getInstance()
++                calendar.firstDayOfWeek = 1
++            }
++        "###, 1);
++typed_case!(case_50_should_report_reference_call, "methods: [\"java.util.Calendar.compareTo\"]", r###"
++            import java.util.Calendar
++            
++            fun main() {
++                val calendar = Calendar.getInstance()
++                calendar.let(calendar::compareTo)
++            }
++        "###, 1);
++typed_case!(case_51_empty_constructor, "methods: [\"java.util.Date.<init>\"]", r###"
++                    import java.util.Date
++                    
++                    val a = Date()
++                "###, 1);
++typed_case!(case_52_no_empty_constructor, "methods: [\"java.util.Date.<init>\"]", r###"
++                    import java.util.Date
++                    
++                    val a = Date(2022, 8 ,7)
++                "###, 1);
++typed_case!(case_53_empty_constructor, "methods: [\"java.util.Date.<init>()\"]", r###"
++                    import java.util.Date
++                    
++                    val a = Date()
++                "###, 1);
++typed_case!(case_54_no_empty_constructor, "methods: [\"java.util.Date.<init>(kotlin.Int, kotlin.Int, kotlin.Int)\"]", r###"
++                    import java.util.Date
++                    
++                    val a = Date(2022, 8 ,7)
++                "###, 1);
++typed_case!(case_55_should_report_bigdecimal_double_constructor_usages_by_default, "", r###"
++                    import java.math.BigDecimal
++
++                    val x = BigDecimal(3.14)
++                "###, 1);
++typed_case!(case_56_should_report_when_using_bigdecimal_string_constructor, "", r###"
++                    import java.math.BigDecimal
++
++                    val x = BigDecimal("3.14")
++                "###, 1);
++typed_case!(case_57_should_not_report_when_using_tobigdecimalornull_method, "", r###"
++                    val x = "3.14".toBigDecimalOrNull()
++                "###, 0);
++typed_case!(case_58_should_report_nothing_when_using_bigdecimal_int_constructor, "", r###"
++                    import java.math.BigDecimal
++
++                    val x = BigDecimal(3)
++                "###, 0);
++}
+diff --git i/crates/ktrs_lint/src/rules/detekt/style/max_chained_calls_on_same_line.rs w/crates/ktrs_lint/src/rules/detekt/style/max_chained_calls_on_same_line.rs
+new file mode 100644
+index 0000000..5c53667
+--- /dev/null
++++ w/crates/ktrs_lint/src/rules/detekt/style/max_chained_calls_on_same_line.rs
+@@ -0,0 +1,723 @@
++//! Port of detekt MaxChainedCallsOnSameLine.kt (Apache-2.0).
++use crate::psi::Psi;
++use crate::rule::{FileContext, Rule, RuleMeta, RuleProvider};
++use ktrs_semantic::Semantic;
++use ktrs_syntax::kind::SyntaxKind::*;
++use ktrs_syntax::{NodeId, SyntaxTree};
++pub fn provider() -> RuleProvider {
++    RuleProvider {
++        meta: RuleMeta {
++            id: "MaxChainedCallsOnSameLine",
++            rule_set: "style",
++            description: "Chained calls beyond the maximum should be wrapped to a new line.",
++            active_by_default: false,
++            requires_types: true,
++            autocorrect: false,
++        },
++        create: |meta, config| {
++            Box::new(MaxChainedCallsOnSameLine {
++                meta: meta.clone(),
++                maximum: config.int_or("maxChainedCalls", 5),
++            })
++        },
++    }
++}
++struct MaxChainedCallsOnSameLine {
++    meta: RuleMeta,
++    maximum: i64,
++}
++impl Rule for MaxChainedCallsOnSameLine {
++    fn meta(&self) -> &RuleMeta {
++        &self.meta
++    }
++    fn check(&self, ctx: &mut FileContext<'_>) {
++        let Some(sem) = ctx.semantic() else { return };
++        let t = ctx.tree;
++        for node in ctx
++            .nodes(DOT_QUALIFIED_EXPRESSION)
++            .iter()
++            .chain(ctx.nodes(SAFE_ACCESS_EXPRESSION))
++            .copied()
++        {
++            if let Some(parent) = t.parent(node) {
++                if qualified(t, parent) && !new_line(t, parent) {
++                    continue;
++                }
++                if matches!(t.kind(parent), IMPORT_DIRECTIVE | PACKAGE_DIRECTIVE) {
++                    continue;
++                }
++            }
++            let count = count_calls(t, sem, node) + 1;
++            if count > self.maximum {
++                ctx.report(node, format!("{count} chained calls on a single line; more than {} calls should be wrapped to a new line.", self.maximum));
++            }
++        }
++    }
++}
++fn qualified(t: &SyntaxTree, node: NodeId) -> bool {
++    matches!(
++        t.kind(node),
++        DOT_QUALIFIED_EXPRESSION | SAFE_ACCESS_EXPRESSION
++    )
++}
++fn count_calls(t: &SyntaxTree, sem: Semantic<'_>, node: NodeId) -> i64 {
++    if qualified(t, node) {
++        let Some(receiver) = t.receiver_expression(node) else {
++            return 0;
++        };
++        let selected = if qualified(t, receiver) {
++            t.selector_expression(receiver).unwrap_or(receiver)
++        } else {
++            receiver
++        };
++        let reference = t.kind(selected) == REFERENCE_EXPRESSION;
++        eprintln!("MAX {} {:?} pkg={} ref={:?}", t.node_text(selected), t.kind(selected), sem.is_package_reference(selected), sem.reference(selected));
++        if reference
++            && (sem.is_package_reference(selected)
++                || sem
++                    .reference(selected)
++                    .is_some_and(|s| s.kind().is_class_like()))
++            || new_line(t, node)
++        {
++            0
++        } else {
++            count_calls(t, sem, receiver) + 1
++        }
++    } else if matches!(t.kind(node), PREFIX_EXPRESSION | POSTFIX_EXPRESSION) {
++        t.unary_base(node)
++            .map_or(0, |base| count_calls(t, sem, base))
++    } else {
++        0
++    }
++}
++fn new_line(t: &SyntaxTree, node: NodeId) -> bool {
++    let (Some(receiver), Some(selector)) =
++        (t.receiver_expression(node), t.selector_expression(node))
++    else {
++        return false;
++    };
++    let mut passed = false;
++    let mut stack = vec![receiver];
++    let mut call = None;
++    while let Some(n) = stack.pop() {
++        if n != receiver && passed && t.kind(n) == DOT_QUALIFIED_EXPRESSION {
++            continue;
++        }
++        if t.kind(n) == DOT_QUALIFIED_EXPRESSION {
++            passed = true;
++        }
++        if n != receiver && t.kind(n) == CALL_EXPRESSION {
++            call = Some(n);
++            break;
++        }
++        let children = t.child_nodes(n).collect::<Vec<_>>();
++        stack.extend(children.into_iter().rev());
++    }
++    let end = call
++        .and_then(|c| t.callee_expression(c))
++        .map_or(t.node(receiver).end - 1, |c| t.node(c).end - 1);
++    t.text()[end as usize..(t.node(selector).start + 1) as usize].contains('\n')
++}
++
++#[cfg(test)]
++mod tests {
++    use crate::{typed_case, typed_messages};
++    // does not report 2 calls on a single line with a max of 3
++    typed_case!(
++        upstream_1,
++        "maxChainedCalls: 3",
++        r###"val a = 0.plus(0)"###,
++        0
++    );
++    // does not report 3 calls on a single line with a max of 3
++    typed_case!(
++        upstream_2,
++        "maxChainedCalls: 3",
++        r###"val a = 0.plus(0).plus(0)"###,
++        0
++    );
++    // reports 4 calls on a single line with a max of 3
++    typed_case!(
++        upstream_3,
++        "maxChainedCalls: 3",
++        r###"val a = 0.plus(0).plus(0).plus(0)"###,
++        1
++    );
++    // reports 4 calls on a single line with a max of 3 but with inlined lambda
++    typed_case!(
++        upstream_4,
++        "maxChainedCalls: 3",
++        r###"val a = 0.plus(0).let { it }.plus(0)"###,
++        1
++    );
++    // reports 4 safe qualified calls on a single line with a max of 3
++    typed_case!(
++        upstream_5,
++        "maxChainedCalls: 3",
++        r###"val a = 0?.plus(0)?.plus(0)?.plus(0)"###,
++        1
++    );
++    // reports 1 safe qualified calls on a single line with a max of 1
++    typed_case!(
++        upstream_6,
++        "maxChainedCalls: 1",
++        r###"val a = 0?.plus(0)"###,
++        1
++    );
++    // reports 4 non-null asserted calls on a single line with a max of 3
++    typed_case!(
++        upstream_7,
++        "maxChainedCalls: 3",
++        r###"val a = 0!!.plus(0)!!.plus(0)!!.plus(0)"###,
++        1
++    );
++    // reports 1 non-null asserted calls on a single line with a max of 1
++    typed_case!(
++        upstream_8,
++        "maxChainedCalls: 1",
++        r###"val a = 0!!.plus(0)"###,
++        1
++    );
++    // reports once for 7 calls on a single line with a max of 3
++    typed_case!(
++        upstream_9,
++        "maxChainedCalls: 3",
++        r###"val a = 0.plus(0).plus(0).plus(0).plus(0).plus(0).plus(0)"###,
++        1
++    );
++    // reports once for 2 calls on a single line with a max of 1
++    typed_case!(
++        upstream_10,
++        "maxChainedCalls: 1",
++        r###"val a = 0.plus(0)"###,
++        1
++    );
++    // does not report 5 calls on separate lines with a max of 3
++    typed_case!(
++        upstream_11,
++        "maxChainedCalls: 3",
++        r###"val a = 0
++    .plus(0)
++    .plus(0)
++    .plus(0)
++    .plus(0)"###,
++        0
++    );
++    // does not report 3 calls on same line with wrapped calls with a max of 3
++    typed_case!(
++        upstream_12,
++        "maxChainedCalls: 3",
++        r###"val a = 0.plus(0).plus(0)
++    .plus(0).plus(0).plus(0)
++    .plus(0).plus(0).plus(0)"###,
++        0
++    );
++    // reports 4 calls on same line with wrapped calls with a max of 3
++    typed_case!(
++        upstream_13,
++        "maxChainedCalls: 3",
++        r###"val a = 0.plus(0).plus(0).plus(0)
++    .plus(0)
++    .plus(0)"###,
++        1
++    );
++    // reports 4 calls on wrapped line with with a max of 3
++    typed_case!(
++        upstream_14,
++        "maxChainedCalls: 3",
++        r###"val a = 0
++    .plus(0)
++    .plus(0).plus(0).plus(0).plus(0)
++    .plus(0)"###,
++        1
++    );
++    // does not report long imports
++    typed_case!(
++        upstream_15,
++        "maxChainedCalls: 3",
++        r###"import a.b.c.d.e val b = 2"###,
++        0
++    );
++    // does not report long package declarations
++    typed_case!(
++        upstream_16,
++        "maxChainedCalls: 3",
++        r###"package a.b.c.d.e val b = 2"###,
++        0
++    );
++    // does not count class references as chained calls
++    typed_case!(
++        upstream_17,
++        "maxChainedCalls: 3",
++        r###"sealed class Nav {
++  object List : Nav() {
++    sealed interface Params {
++      object Groups : Params {
++        enum class Source {
++          Profiles
++        }
++      }
++    }
++  }
++}
++val x = Nav.List.Params.Groups.Source.Profiles"###,
++        0
++    );
++    // does not count package references as chained calls
++    typed_case!(
++        upstream_18,
++        "maxChainedCalls: 3",
++        r###"val x = kotlin.math.floor(1.0).plus(1).plus(1)"###,
++        0
++    );
++    // does report with package references as chained calls
++    typed_case!(
++        upstream_19,
++        "maxChainedCalls: 3",
++        r###"val x = kotlin.math.floor(1.0).plus(1).plus(1).plus(1)"###,
++        1
++    );
++    // does not count a package reference as chained calls
++    typed_case!(
++        upstream_20,
++        "maxChainedCalls: 3",
++        r###"val x = kotlin.run { 1 }.plus(1).plus(1)"###,
++        0
++    );
++    // does report with a package reference as chained calls
++    typed_case!(
++        upstream_21,
++        "maxChainedCalls: 3",
++        r###"@Suppress("RemoveRedundantQualifierName")
++val x = kotlin.run { 1 }.plus(1).plus(1).plus(1)"###,
++        1
++    );
++    // does not report with property chained calls with 3 calls
++    typed_case!(
++        upstream_22,
++        "maxChainedCalls: 3",
++        r###"import kotlin.math.ulp
++
++val x = 1.0.ulp.ulp"###,
++        0
++    );
++    // does report with property chained calls with 4 calls
++    typed_case!(
++        upstream_23,
++        "maxChainedCalls: 3",
++        r###"import kotlin.math.ulp
++
++val x = 1.0.ulp.ulp.ulp"###,
++        1
++    );
++    // does not report with property chained calls with 3 calls in separate lines with a max of 1
++    typed_case!(
++        upstream_24,
++        "maxChainedCalls: 1",
++        r###"import kotlin.math.ulp
++
++val x = 1.0
++    .ulp
++    .ulp
++    .ulp"###,
++        0
++    );
++    // does not report with mix normal and property chained calls with 3 calls with a max of 3
++    typed_case!(
++        upstream_25,
++        "maxChainedCalls: 3",
++        r###"import kotlin.math.ulp
++
++val x = 1.0.plus(0)
++    .plus(0)
++    .ulp.ulp.ulp
++    .plus(0)"###,
++        0
++    );
++    // does report with mix normal and property chained calls with 4 calls
++    typed_case!(
++        upstream_26,
++        "maxChainedCalls: 3",
++        r###"import kotlin.math.ulp
++
++val x = 1.0.plus(0)
++    .plus(0)
++    .ulp.ulp.ulp.ulp
++    .plus(0)"###,
++        1
++    );
++    // does not report 5 calls on separate lines with a max of 1
++    typed_case!(
++        upstream_27,
++        "maxChainedCalls: 1",
++        r###"val a = 0
++    .plus(
++        0
++    ).plus(
++        0
++    ).plus(
++        0
++    ).plus(
++        0
++    )"###,
++        0
++    );
++    // does not report 5 calls with one and two in same line with a max of 2
++    typed_case!(
++        upstream_28,
++        "maxChainedCalls: 2",
++        r###"val a = 0.plus(
++    0
++).plus(
++    0
++).plus(
++    0
++).plus(
++    0
++)"###,
++        0
++    );
++    // does report 2 calls with one and two in same line with a max of 1
++    typed_case!(
++        upstream_29,
++        "maxChainedCalls: 1",
++        r###"val a = 0.plus(
++    0
++)"###,
++        1
++    );
++    // does not report 5 calls on separate lines with inlined lambda with a max of 1
++    typed_case!(
++        upstream_30,
++        "maxChainedCalls: 1",
++        r###"val a = 0
++    .plus(
++        0
++    ).let{
++        0
++    }.plus(
++        0
++    ).plus(
++        0
++    )"###,
++        0
++    );
++    // does not report 5 calls on separate lines with unsafe call with a max of 1
++    typed_case!(
++        upstream_31,
++        "maxChainedCalls: 1",
++        r###"val a = 0
++    ?.plus(
++        0
++    )?.let{
++        0
++    }?.plus(
++        0
++    )?.plus(
++        0
++    )"###,
++        0
++    );
++    // does not report 5 calls on separate lines with double bang with a max of 1
++    typed_case!(
++        upstream_32,
++        "maxChainedCalls: 1",
++        r###"val a = 0!!
++    .plus(
++        0
++    )!!.let{
++        0
++    }!!.plus(
++        0
++    )!!.plus(
++        0
++    )"###,
++        0
++    );
++    // does not report 3 calls on separate line mixed with the new style with a max of 3
++    typed_case!(
++        upstream_33,
++        "maxChainedCalls: 3",
++        r###"val a = 0
++    .plus(
++        0
++    ).let{
++        0
++    }.plus(0).plus(0).plus(0)"###,
++        0
++    );
++    // does not report 3 calls on separate line mixed with the new style ending with call in separate line
++    typed_case!(
++        upstream_34,
++        "maxChainedCalls: 3",
++        r###"val a = 0
++    .plus(
++        0
++    ).let {
++        0
++    }.plus(0).plus(0).plus(0)
++    .plus(
++        1
++    )"###,
++        0
++    );
++    // does report 4 calls on separate line mixed with new style
++    typed_case!(
++        upstream_35,
++        "maxChainedCalls: 3",
++        r###"val a = 0
++    .plus(
++        0
++    ).plus(
++        0
++    ).plus(0).plus(0).plus(0).plus(
++        0
++    ).plus(
++        0
++    )"###,
++        1
++    );
++    // does report 4 calls on separate line after inlined lambda mixed with new style
++    typed_case!(
++        upstream_36,
++        "maxChainedCalls: 3",
++        r###"val a = 0
++    .plus(
++        0
++    ).let{
++        0
++    }.plus(0).plus(0).plus(0).plus(
++        0
++    ).plus(
++        0
++    )"###,
++        1
++    );
++    // does not report with package references as chained calls ending with violation
++    typed_case!(
++        upstream_37,
++        "maxChainedCalls: 3",
++        r###"val x = kotlin.math.floor(
++    1.0
++).plus(
++    1
++).plus(
++    1
++).plus(
++    1
++).plus(1).plus(1).plus(1)"###,
++        0
++    );
++    // does not count a package reference as chained calls
++    typed_case!(
++        upstream_38,
++        "maxChainedCalls: 3",
++        r###"@Suppress("RemoveRedundantQualifierName")
++val x = kotlin.run {
++    1
++}.plus(
++    1
++).plus(
++    1
++).plus(
++    1
++).plus(
++    1
++)"###,
++        0
++    );
++    // does not report with a package reference and 3 chained variables
++    typed_case!(
++        upstream_39,
++        "maxChainedCalls: 3",
++        r###"import kotlin.math.ulp
++
++@Suppress("RemoveRedundantQualifierName")
++val x = kotlin.run { 1.0 }.plus(
++    1
++).ulp.ulp.ulp"###,
++        0
++    );
++    // does report with a package reference and 4 chained variables violation
++    typed_case!(
++        upstream_40,
++        "maxChainedCalls: 3",
++        r###"import kotlin.math.ulp
++
++@Suppress("RemoveRedundantQualifierName")
++val x = kotlin.run { 1.0 }.plus(
++    1
++).ulp.ulp.ulp.ulp"###,
++        1
++    );
++    // does report inner nested 4 calls on same line with a max of 3
++    typed_case!(
++        upstream_41,
++        "maxChainedCalls: 3",
++        r###"val a = 0
++    .plus(
++        0
++    ).plus(
++        0.plus(0).plus(0).plus(0)
++    ).plus(
++        0
++    ).plus(
++        0
++    )"###,
++        1
++    );
++    // does not report inner nested 3 calls on a same line with a max of 3
++    typed_case!(
++        upstream_42,
++        "maxChainedCalls: 3",
++        r###"val a = 0
++    .plus(
++        0
++    ).plus(
++        0.plus(0).plus(0)
++    ).plus(
++        0
++    ).plus(
++        0
++    )"###,
++        0
++    );
++    // does not report inner nested 3 calls with new style with a max of 3
++    typed_case!(
++        upstream_43,
++        "maxChainedCalls: 3",
++        r###"val a = 0
++    .plus(
++        0
++    ).plus(
++        0.plus(
++            0
++        ).plus(
++            0
++        ).plus(
++            0
++        ).plus(
++            0
++        )
++    ).plus(
++        0
++    ).plus(
++        0
++    )"###,
++        0
++    );
++    typed_messages!(
++        message_6,
++        "maxChainedCalls: 1",
++        r###"val a = 0?.plus(0)"###,
++        ["2 chained calls on a single line; more than 1 calls should be wrapped to a new line."]
++    );
++    typed_messages!(
++        message_8,
++        "maxChainedCalls: 1",
++        r###"val a = 0!!.plus(0)"###,
++        ["2 chained calls on a single line; more than 1 calls should be wrapped to a new line."]
++    );
++    typed_messages!(
++        message_10,
++        "maxChainedCalls: 1",
++        r###"val a = 0.plus(0)"###,
++        ["2 chained calls on a single line; more than 1 calls should be wrapped to a new line."]
++    );
++    typed_messages!(
++        message_19,
++        "maxChainedCalls: 3",
++        r###"val x = kotlin.math.floor(1.0).plus(1).plus(1).plus(1)"###,
++        ["4 chained calls on a single line; more than 3 calls should be wrapped to a new line."]
++    );
++    typed_messages!(
++        message_21,
++        "maxChainedCalls: 3",
++        r###"@Suppress("RemoveRedundantQualifierName")
++val x = kotlin.run { 1 }.plus(1).plus(1).plus(1)"###,
++        ["4 chained calls on a single line; more than 3 calls should be wrapped to a new line."]
++    );
++    typed_messages!(
++        message_23,
++        "maxChainedCalls: 3",
++        r###"import kotlin.math.ulp
++
++val x = 1.0.ulp.ulp.ulp"###,
++        ["4 chained calls on a single line; more than 3 calls should be wrapped to a new line."]
++    );
++    typed_messages!(
++        message_26,
++        "maxChainedCalls: 3",
++        r###"import kotlin.math.ulp
++
++val x = 1.0.plus(0)
++    .plus(0)
++    .ulp.ulp.ulp.ulp
++    .plus(0)"###,
++        ["4 chained calls on a single line; more than 3 calls should be wrapped to a new line."]
++    );
++    typed_messages!(
++        message_29,
++        "maxChainedCalls: 1",
++        r###"val a = 0.plus(
++    0
++)"###,
++        ["2 chained calls on a single line; more than 1 calls should be wrapped to a new line."]
++    );
++    typed_messages!(
++        message_35,
++        "maxChainedCalls: 3",
++        r###"val a = 0
++    .plus(
++        0
++    ).plus(
++        0
++    ).plus(0).plus(0).plus(0).plus(
++        0
++    ).plus(
++        0
++    )"###,
++        ["4 chained calls on a single line; more than 3 calls should be wrapped to a new line."]
++    );
++    typed_messages!(
++        message_36,
++        "maxChainedCalls: 3",
++        r###"val a = 0
++    .plus(
++        0
++    ).let{
++        0
++    }.plus(0).plus(0).plus(0).plus(
++        0
++    ).plus(
++        0
++    )"###,
++        ["4 chained calls on a single line; more than 3 calls should be wrapped to a new line."]
++    );
++    typed_messages!(
++        message_40,
++        "maxChainedCalls: 3",
++        r###"import kotlin.math.ulp
++
++@Suppress("RemoveRedundantQualifierName")
++val x = kotlin.run { 1.0 }.plus(
++    1
++).ulp.ulp.ulp.ulp"###,
++        ["4 chained calls on a single line; more than 3 calls should be wrapped to a new line."]
++    );
++    typed_messages!(
++        message_41,
++        "maxChainedCalls: 3",
++        r###"val a = 0
++    .plus(
++        0
++    ).plus(
++        0.plus(0).plus(0).plus(0)
++    ).plus(
++        0
++    ).plus(
++        0
++    )"###,
++        ["4 chained calls on a single line; more than 3 calls should be wrapped to a new line."]
++    );
++}
+diff --git i/crates/ktrs_lint/src/rules/detekt/style/unnecessary_reversed.rs w/crates/ktrs_lint/src/rules/detekt/style/unnecessary_reversed.rs
+new file mode 100644
+index 0000000..4ac0b6b
+--- /dev/null
++++ w/crates/ktrs_lint/src/rules/detekt/style/unnecessary_reversed.rs
+@@ -0,0 +1,246 @@
++//! Port of detekt UnnecessaryReversed.kt (Apache-2.0).
++use ktrs_syntax::kind::SyntaxKind::*;
++use ktrs_syntax::{NodeId, SyntaxTree};
++const SORT: &[&str] = &[
++    "kotlin.collections.sortedBy",
++    "kotlin.collections.sortedByDescending",
++    "kotlin.collections.sorted",
++    "kotlin.collections.sortedDescending",
++];
++const REVERSE: &[&str] = &[
++    "kotlin.collections.reversed",
++    "kotlin.collections.asReversed",
++];
++crate::simple_typed_rule!(
++    UnnecessaryReversed,
++    "UnnecessaryReversed",
++    "style",
++    "Use single sort operation instead of sorting followed by a reverse operation or vise-versa, eg. use `.sortedByDescending { .. }` instead of `.sortedBy { }.asReversed()`",
++    false,
++    |ctx, sem, meta| {
++        let t = ctx.tree;
++        for &call in ctx.nodes(CALL_EXPRESSION) {
++            let Some(id) = sem.call(call).map(|c| c.fq_name()) else {
++                continue;
++            };
++            eprintln!("REVERSED {} {id}", t.node_text(call));
++        let opposite = if SORT.contains(&id.as_str()) {
++                REVERSE
++            } else if REVERSE.contains(&id.as_str()) {
++                SORT
++            } else {
++                continue;
++            };
++            let Some(parent) = t.parent(call) else {
++                continue;
++            };
++            let mut previous = Vec::new();
++            collect_calls(t, parent, &mut previous);
++            while previous.last() == Some(&call) {
++                previous.pop();
++            }
++            let Some(&prior) = previous.iter().find(|&&c| {
++                sem.call(c)
++                    .is_some_and(|r| opposite.contains(&r.fq_name().as_str()))
++            }) else {
++                continue;
++            };
++            let Some(prior_id) = sem.call(prior).map(|c| c.fq_name()) else {
++                continue;
++            };
++            let sorted = if SORT.contains(&prior_id.as_str()) {
++                prior_id.as_str()
++            } else {
++                id.as_str()
++            };
++            let replacement = match sorted {
++                "kotlin.collections.sortedBy" => "sortedByDescending",
++                "kotlin.collections.sortedByDescending" => "sortedBy",
++                "kotlin.collections.sorted" => "sortedDescending",
++                "kotlin.collections.sortedDescending" => "sorted",
++                _ => {
++                    ctx.report(call, meta.description);
++                    continue;
++                }
++            };
++            let sequential = previous
++                .last()
++                .and_then(|&c| sem.call(c))
++                .is_some_and(|c| c.fq_name() == prior_id);
++            let name = id.rsplit('.').next().unwrap();
++            let prior_name = prior_id.rsplit('.').next().unwrap();
++            let message = if sequential {
++                format!("Replace `{prior_name}().{name}()` by a single `{replacement}()`")
++            } else {
++                format!(
++                    "Replace `{name}()` following `{prior_name}()` by a single `{replacement}() call`"
++                )
++            };
++            ctx.report(call, message);
++        }
++    }
++);
++fn collect_calls(t: &SyntaxTree, node: NodeId, out: &mut Vec<NodeId>) {
++    for child in t.child_nodes(node) {
++        collect_calls(t, child, out);
++    }
++    if t.kind(node) == CALL_EXPRESSION {
++        out.push(node);
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use crate::{typed_case, typed_starts};
++    // reports when sortedBy is followed by asReversed()
++    typed_case!(
++        upstream_1,
++        "",
++        r###"fun foo() {
++ val bar = listOf(1, 2, 3)
++  .sorted()
++     .asReversed()
++    }"###,
++        1
++    );
++    // does not report single sort operation
++    typed_case!(
++        upstream_2,
++        "",
++        r###"fun foo() {
++ val bar = listOf(1, 2, 3)
++  .sorted()
++  .map { }
++}"###,
++        0
++    );
++    // does not report single reverse operation
++    typed_case!(
++        upstream_3,
++        "",
++        r###"fun foo() {
++ val bar = listOf(1, 2, 3)
++  .reversed()
++  .map { }
++}"###,
++        0
++    );
++    // reports when sortedBy is followed by reversed()
++    typed_case!(
++        upstream_4,
++        "",
++        r###"fun foo() {
++    val bar = listOf(1, 2, 3)
++        .sorted()
++        .reversed()
++ }"###,
++        1
++    );
++    // reports when reverse operation is followed by a sort
++    typed_case!(
++        upstream_5,
++        "",
++        r###"fun foo() {
++    val bar = listOf(1, 2, 3)
++        .reversed()
++        .sorted()
++ }"###,
++        1
++    );
++    // reports when sortedDescending is followed by asReversed()
++    typed_case!(
++        upstream_6,
++        "",
++        r###"fun foo() {
++    val bar = listOf(1, 2, 3)
++        .sortedDescending()
++        .asReversed()
++ }"###,
++        1
++    );
++    // reports when sortedDescending is followed by reversed()
++    typed_case!(
++        upstream_7,
++        "",
++        r###"fun foo() {
++    val bar = listOf(1, 2, 3)
++        .sortedDescending()
++        .reversed()
++ }"###,
++        1
++    );
++    // reports when reverse operation is followed by a non immediate sort
++    typed_case!(
++        upstream_8,
++        "",
++        r###"fun foo() {
++    val bar = listOf(1, 2, 3)
++        .reversed()
++        .map{ it * 2 }
++        .sorted()
++ }"###,
++        1
++    );
++    // reports when sort operation is followed by a non immediate reverse
++    typed_case!(
++        upstream_9,
++        "",
++        r###"fun foo() {
++    val bar = listOf(1, 2, 3)
++        .sorted()
++        .map{ it * 2 }
++        .reversed()
++ }"###,
++        1
++    );
++    typed_starts!(
++        location_1,
++        "",
++        r###"fun foo() {
++ val bar = listOf(1, 2, 3)
++  .sorted()
++     .asReversed()
++    }"###,
++        [(4, 7)]
++    );
++    typed_starts!(
++        location_4,
++        "",
++        r###"fun foo() {
++    val bar = listOf(1, 2, 3)
++        .sorted()
++        .reversed()
++ }"###,
++        [(4, 10)]
++    );
++    typed_starts!(
++        location_5,
++        "",
++        r###"fun foo() {
++    val bar = listOf(1, 2, 3)
++        .reversed()
++        .sorted()
++ }"###,
++        [(4, 10)]
++    );
++    typed_starts!(
++        location_6,
++        "",
++        r###"fun foo() {
++    val bar = listOf(1, 2, 3)
++        .sortedDescending()
++        .asReversed()
++ }"###,
++        [(4, 10)]
++    );
++    typed_starts!(
++        location_7,
++        "",
++        r###"fun foo() {
++    val bar = listOf(1, 2, 3)
++        .sortedDescending()
++        .reversed()
++ }"###,
++        [(4, 10)]
++    );
++}
+diff --git i/crates/ktrs_lint/src/rules/detekt/style/unused_import.rs w/crates/ktrs_lint/src/rules/detekt/style/unused_import.rs
+new file mode 100644
+index 0000000..cfcd828
+--- /dev/null
++++ w/crates/ktrs_lint/src/rules/detekt/style/unused_import.rs
+@@ -0,0 +1,916 @@
++//! Port of detekt UnusedImport (detekt contributors, Apache-2.0), v2.0.0-alpha.6.
++//! Modified: translated to Rust.
++use crate::psi::Psi;
++use crate::rule::{FileContext, Rule, RuleMeta, RuleProvider};
++use ktrs_syntax::{kind::SyntaxKind::*, NodeId};
++use std::collections::HashSet;
++pub fn provider() -> RuleProvider {
++    RuleProvider {
++        meta: RuleMeta {
++            id: "UnusedImport",
++            rule_set: "style",
++            description: "Unused Imports are dead code and should be removed.",
++            active_by_default: false,
++            requires_types: true,
++            autocorrect: false,
++        },
++        create: |m, c| {
++            Box::new(UnusedImport {
++                meta: m.clone(),
++                additional: c.str_list_or("additionalOperatorSet", &[]),
++            })
++        },
++    }
++}
++struct UnusedImport {
++    meta: RuleMeta,
++    additional: Vec<String>,
++}
++impl Rule for UnusedImport {
++    fn meta(&self) -> &RuleMeta {
++        &self.meta
++    }
++    fn check(&self, ctx: &mut FileContext<'_>) {
++        let Some(sem) = ctx.semantic() else { return };
++        let t = ctx.tree;
++        let mut names = HashSet::new();
++        let mut static_names = HashSet::new();
++        let mut unresolved = HashSet::new();
++        let mut fq_names = HashSet::new();
++        let mut docs = HashSet::new();
++        let links = regex::Regex::new(r"\[([^]]+)](?:[^\[]|$)").expect("valid KDoc link pattern");
++        let tags = regex::Regex::new(r"(?m)^\s*\*?\s*@(see|throws|exception)\s+(\S+)")
++            .expect("valid KDoc block tag pattern");
++        for n in t.descendants(NodeId::ROOT) {
++            if t.kind(n) == DOC_COMMENT {
++                let text = t.node_text(n);
++                for link in links.captures_iter(text) {
++                    let parts = link[1].split('.').collect::<Vec<_>>();
++                    docs.insert(parts[0].to_owned());
++                    docs.insert(parts.last().unwrap().to_string());
++                }
++                for tag in tags.captures_iter(text) {
++                    docs.insert(tag[2].split('.').next().unwrap().to_owned());
++                }
++            }
++            if t.kind(n) != REFERENCE_EXPRESSION
++                || t.children(n).any(|c| t.kind(c) == REFERENCE_EXPRESSION)
++                || t.ancestors(n)
++                    .any(|p| matches!(t.kind(p), IMPORT_DIRECTIVE | PACKAGE_DIRECTIVE))
++            {
++                continue;
++            }
++            let text = t.node_text(n).trim_matches('`').to_owned();
++            let dot_receiver = t.parent(n).is_some_and(|p| {
++                t.kind(p) == DOT_QUALIFIED_EXPRESSION && t.receiver_expression(p) == Some(n)
++            });
++            if dot_receiver {
++                static_names.insert(text);
++                continue;
++            }
++            names.insert(text.clone());
++            let symbol = sem.reference(n).or_else(|| {
++                let ut = t.parent(n).filter(|p| t.kind(*p) == USER_TYPE)?;
++                let tr = t.ancestors(ut).find(|p| t.kind(*p) == TYPE_REFERENCE)?;
++                sem.type_reference(tr).and_then(|ty| ty.class_symbol())
++            });
++            if let Some(s) = symbol {
++                let i = s.info();
++                if i.modifiers.is_companion {
++                    if let Some(outer) = i.containing_class {
++                        fq_names.insert(outer);
++                    }
++                } else if !i.is_local {
++                    fq_names.insert(i.fq_name.clone());
++                    if let Some(class) = i.containing_class {
++                        fq_names.insert(format!("{class}.Companion.{}", i.name));
++                    }
++                }
++            } else {
++                unresolved.insert(text);
++            }
++        }
++        let package = t.package_name();
++        for &d in ctx.nodes(IMPORT_DIRECTIVE) {
++            let Some(path) = t
++                .children(d)
++                .find(|n| matches!(t.kind(*n), DOT_QUALIFIED_EXPRESSION | REFERENCE_EXPRESSION))
++            else {
++                continue;
++            };
++            if t.children(d).any(|n| t.kind(n) == MUL) {
++                continue;
++            }
++            let fq = t
++                .node_text(path)
++                .split('.')
++                .map(|p| p.trim().trim_matches('`'))
++                .collect::<Vec<_>>()
++                .join(".");
++            let Some(identifier) = fq.rsplit('.').next() else {
++                continue;
++            };
++            if OPERATORS.contains(&identifier)
++                || self.additional.iter().any(|n| n == identifier)
++                || identifier
++                    .strip_prefix("component")
++                    .is_some_and(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
++            {
++                continue;
++            }
++            let alias = t
++                .first_child_of_kind(d, IMPORT_ALIAS)
++                .and_then(|a| t.first_child_of_kind(a, IDENTIFIER))
++                .map(|n| t.node_text(n).trim_matches('`'));
++            let same_package =
++                alias.is_none() && fq.rsplit_once('.').map_or("", |(p, _)| p) == package;
++            let used = alias.is_some_and(|a| names.contains(a) || docs.contains(a))
++                || docs.contains(identifier)
++                || static_names.contains(identifier)
++                || fq_names.contains(&fq)
++                || unresolved.contains(identifier);
++            if same_package || !used {
++                ctx.report(d, format!("The import '{fq}' is unused."));
++            }
++        }
++    }
++}
++const OPERATORS: &[&str] = &[
++    "unaryPlus",
++    "unaryMinus",
++    "not",
++    "inc",
++    "dec",
++    "plus",
++    "minus",
++    "times",
++    "div",
++    "mod",
++    "rangeTo",
++    "rangeUntil",
++    "contains",
++    "get",
++    "set",
++    "invoke",
++    "plusAssign",
++    "minusAssign",
++    "timesAssign",
++    "divAssign",
++    "modAssign",
++    "equals",
++    "compareTo",
++    "iterator",
++    "getValue",
++    "setValue",
++    "provideDelegate",
++];
++#[cfg(test)]
++mod tests {
++    macro_rules! files_case {
++        ($name:ident,$cfg:expr,$code:expr,[$($extra:expr),*],$n:expr) => {
++            #[test] fn $name() {
++                let code=crate::rules::detekt::test_util::trim_indent($code);
++                let extra=[$(crate::rules::detekt::test_util::trim_indent($extra)),*];
++                let refs=extra.iter().map(String::as_str).collect::<Vec<_>>();
++                let Some(issues)=crate::rules::detekt::test_util::lint_typed_files(super::provider(),$cfg,&code,&refs) else { return };
++                assert_eq!(issues.len(),$n,"{:?}",crate::rules::detekt::test_util::messages(&issues));
++            }
++        }
++    }
++    files_case!(
++        case_1_does_not_report_infix_operators,
++        "",
++        r###"import tasks.success
++
++fun task(f: () -> Unit) = 1
++
++fun main() {
++    task {
++    } success {
++    }
++}"###,
++        [r###"package tasks
++
++infix fun Int.success(f: () -> Unit) {}"###],
++        0
++    );
++    files_case!(
++        case_2_does_not_report_range_operators,
++        "",
++        r###"import java.time.Month
++import ranges.rangeTo
++import ranges.rangeUntil
++
++fun main() {
++    LocalDate.of(2024, Month.MARCH, 27)..LocalDate.of(2024, Month.MARCH, 27)
++    LocalDate.of(2024, Month.MARCH, 27)..<LocalDate.of(2024, Month.MARCH, 27)
++}"###,
++        [r###"package ranges
++
++operator fun LocalDate.rangeTo(that: LocalDate) = TODO()
++operator fun LocalDate.rangeUntil(that: LocalDate) = TODO()"###],
++        0
++    );
++    files_case!(
++        case_3_does_not_report_equals_operators_in_kotlin_dsl,
++        "additionalOperatorSet: [assign]",
++        r###"import org.gradle.api.Project
++import org.gradle.kotlin.dsl.assign
++import org.gradle.kotlin.dsl.configure
++import org.jetbrains.kotlin.gradle.dsl.JvmTarget
++import org.jetbrains.kotlin.gradle.dsl.KotlinJvmProjectExtension
++
++fun Project.configureKotlinJvm() {
++    this.extensions.configure<KotlinJvmProjectExtension> {
++        compilerOptions {
++            jvmTarget = JvmTarget.JVM_17
++        }
++    }
++}"###,
++        [],
++        0
++    );
++    files_case!(
++        case_4_report_equals_operators_in_kotlin_dsl,
++        "",
++        r###"import org.gradle.api.Project
++import org.gradle.kotlin.dsl.assign
++import org.gradle.kotlin.dsl.configure
++import org.jetbrains.kotlin.gradle.dsl.JvmTarget
++import org.jetbrains.kotlin.gradle.dsl.KotlinJvmProjectExtension
++
++fun Project.configureKotlinJvm() {
++    this.extensions.configure<KotlinJvmProjectExtension> {
++        compilerOptions {
++            jvmTarget = JvmTarget.JVM_17
++        }
++    }
++}"###,
++        [],
++        1
++    );
++    files_case!(
++        case_5_does_not_report_imports_in_documentation,
++        "",
++        r###"import tasks.success
++import tasks.failure
++import tasks.undefined
++
++fun task(f: () -> Unit) = 1
++
++/**
++ *  Reference to [failure]
++ */
++class Test {
++    /** Reference to [undefined]*/
++    fun main() {
++        task {
++        } success {
++        }
++    }
++}"###,
++        [r###"package tasks
++
++infix fun Int.success(f: () -> Unit) {}
++infix fun Int.failure(f: () -> Unit) {}
++infix fun Int.undefined(f: () -> Unit) {}"###],
++        0
++    );
++    files_case!(
++        case_6_should_ignore_import_for_link,
++        "",
++        r###"import tasks.success
++import tasks.failure
++import tasks.undefined
++
++fun task(f: () -> Unit) = 1
++
++/**
++ * Reference [undefined][failure]
++ */
++fun main() {
++    task {
++    } success {
++    }
++}"###,
++        [r###"package tasks
++
++infix fun Int.success(f: () -> Unit) {}
++infix fun Int.failure(f: () -> Unit) {}
++infix fun Int.undefined(f: () -> Unit) {}"###],
++        1
++    );
++    files_case!(
++        case_7_reports_imports_from_the_current_package,
++        "",
++        r###"package test
++import test.SomeClass
++
++val a: SomeClass? = null"###,
++        [r###"package test
++
++class SomeClass"###],
++        1
++    );
++    files_case!(
++        case_8_does_not_report_kdoc_references_with_method_calls,
++        "",
++        r###"package com.example
++
++import android.text.TextWatcher
++
++class Test {
++    /**
++     * [TextWatcher.beforeTextChanged]
++     */
++    fun test() {
++        TODO()
++    }
++}"###,
++        [r###"package android.text
++
++class TextWatcher {
++    fun beforeTextChanged() {}
++}"###],
++        0
++    );
++    files_case!(
++        case_9_does_not_report_kdoc_references_with_companion_method_calls,
++        "",
++        r###"package com.example
++
++import android.text.TextWatcher.beforeTextChanged
++
++class Test {
++    /**
++     * [beforeTextChanged]
++     */
++    fun test() {
++        TODO()
++    }
++}"###,
++        [r###"package android.text
++
++object TextWatcher {
++    fun beforeTextChanged() {}
++}"###],
++        0
++    );
++    files_case!(
++        case_10_does_not_report_kdoc_references_with_extension_method_calls,
++        "",
++        r###"package com.example
++
++import android.text.TextWatcher
++import android.text.beforeTextChanged
++
++class TestClass {
++    /**
++     * [TextWatcher.beforeTextChanged]
++     */
++    fun test() {
++        TODO()
++    }
++}"###,
++        [
++            r###"package android.text
++
++class TextWatcher"###,
++            r###"package android.text
++
++fun TextWatcher.beforeTextChanged() {}"###
++        ],
++        0
++    );
++    files_case!(
++        case_11_does_report_imported_extension_method_which_is_not_used,
++        "",
++        r###"package com.example
++
++import android.text.TextWatcher
++import android.text.beforeTextChanged
++import android.text.afterTextChanged
++
++class TestClass {
++    /**
++     * [TextWatcher.beforeTextChanged]
++     */
++    fun test() {
++        TODO()
++    }
++}"###,
++        [
++            r###"package android.text
++
++class TextWatcher"###,
++            r###"package android.text
++
++fun TextWatcher.beforeTextChanged() {}
++fun TextWatcher.afterTextChanged() {}"###
++        ],
++        1
++    );
++    files_case!(
++        case_12_reports_imports_with_different_cases,
++        "",
++        r###"import p.a
++import p.B6 // positive
++import p.B as B12 // positive
++import p2.B as B2
++import p.C
++import escaped.`when`
++import escaped.`foo` // positive
++import p.D
++
++/** reference to [D] */
++fun main() {
++    println(a())
++    C.call()
++    fn(B2.NAME)
++    `when`()
++}
++
++fun fn(s: String) {}"###,
++        [
++            r###"package p
++
++fun a() {}
++class B6
++class B
++object C {
++    fun call() {}
++}
++class D"###,
++            r###"package p2
++
++object B {
++    const val NAME = ""
++}"###,
++            r###"package escaped
++
++fun `when`() {}
++fun `foo`() {}"###
++        ],
++        3
++    );
++    files_case!(
++        case_13_does_not_report_imports_in_same_package_when_inner,
++        "",
++        r###"package test
++
++import test.Outer.Inner
++
++open class Something<T>
++
++class Foo : Something<Inner>()"###,
++        [r###"package test
++
++class Outer {
++    class Inner
++}"###],
++        0
++    );
++    files_case!(
++        case_14_does_not_report_kdoc_see_annotation_linking_to_class,
++        "",
++        r###"import tasks.success
++
++/**
++ * Do something.
++ * @see success
++ */
++fun doSomething()"###,
++        [r###"package tasks
++
++fun success() {}"###],
++        0
++    );
++    files_case!(
++        case_15_does_not_report_kdoc_see_annotation_linking_to_class_with_description,
++        "",
++        r###"import tasks.success
++
++/**
++ * Do something.
++ * @see success something
++ */
++fun doSomething() {}"###,
++        [r###"package tasks
++
++fun success() {}"###],
++        0
++    );
++    files_case!(
++        case_16_reports_kdoc_see_annotation_that_does_not_link_to_class,
++        "",
++        r###"import tasks.success
++
++/**
++ * Do something.
++ * @see something
++ */
++fun doSomething() {}"###,
++        [r###"package tasks
++
++fun success() {}"###],
++        1
++    );
++    files_case!(
++        case_17_reports_kdoc_see_annotation_that_links_after_description,
++        "",
++        r###"import tasks.success
++
++/**
++ * Do something.
++ * @see something success
++ */
++fun doSomething() {}"###,
++        [r###"package tasks
++
++fun success() {}"###],
++        1
++    );
++    files_case!(
++        case_18_does_not_report_imports_in_kdoc,
++        "",
++        r###"import tasks.success   // here
++import tasks.undefined // and here
++
++/**
++ * Do something.
++ * @throws success when ...
++ * @exception success when ...
++ * @see undefined
++ * @sample success when ...
++ */
++fun doSomething() {}"###,
++        [r###"package tasks
++
++fun success() {}
++fun undefined() {}"###],
++        0
++    );
++    files_case!(
++        case_19_should_not_report_import_alias_as_unused_when_the_alias_is_used,
++        "",
++        r###"import test.forEach as foreach
++fun foo() = listOf().iterator().foreach {}"###,
++        [r###"package test
++fun Iterator<Int>.forEach(f: () -> Unit) {}"###],
++        0
++    );
++    files_case!(
++        case_20_should_not_report_used_alias_even_when_import_is_from_same_package,
++        "",
++        r###"package com.example
++
++import com.example.foo as myFoo // from same package but with alias, check alias usage
++import com.example.other.foo as otherFoo // not from package with used alias
++
++fun f(): Boolean {
++    return myFoo() == otherFoo()
++}"###,
++        [
++            r###"package com.example
++fun foo() = 1"###,
++            r###"package com.example.other
++fun foo() = 1"###
++        ],
++        0
++    );
++    files_case!(
++        case_21_should_not_report_import_of_providedelegate_operator_overload_1608,
++        "",
++        r###"import org.gradle.kotlin.dsl.Foo
++import org.gradle.kotlin.dsl.provideDelegate // this line specifically should not be reported
++
++class DumpVersionProperties {
++    private val dumpVersionProperties by Foo()
++}"###,
++        [r###"package org.gradle.kotlin.dsl
++
++import kotlin.reflect.KProperty
++
++class Foo
++
++operator fun <T> Foo.provideDelegate(
++    thisRef: T,
++    prop: KProperty<*>
++) = lazy { "" }"###],
++        0
++    );
++    files_case!(
++        case_22_should_not_report_import_of_componentn_operator,
++        "",
++        r###"import com.example.MyClass.component1
++import com.example.MyClass.component2
++import com.example.MyClass.component543
++
++fun test() {
++    val (a, b) = MyClass(1, 2)
++}"###,
++        [r###"package com.example
++data class MyClass(val a: Int, val b: Int)"###],
++        0
++    );
++    files_case!(
++        case_23_should_report_import_of_identifiers_with_component_in_the_name,
++        "",
++        r###"import com.example.TestComponent
++import com.example.component1.Unused
++import com.example.components
++import com.example.component1AndSomethingElse
++
++fun test() {
++    println("Testing")
++}"###,
++        [
++            r###"package com.example
++class TestComponent
++fun components() {}
++fun component1AndSomethingElse() {}"###,
++            r###"package com.example.component1
++class Unused"###
++        ],
++        4
++    );
++    files_case!(
++        case_24_reports_when_same_name_identifiers_are_imported_and_used,
++        "",
++        r###"import foo.test
++import bar.test
++fun main() {
++    test(1)
++}"###,
++        [
++            r###"package foo
++fun test(i: Int) {}"###,
++            r###"package bar
++fun test(s: String) {}"###
++        ],
++        1
++    );
++    files_case!(
++        case_25_does_not_report_when_used_as_a_type,
++        "",
++        r###"import java.util.HashMap
++
++fun doesNothing(thing: HashMap<String, String>) {
++}"###,
++        [],
++        0
++    );
++    files_case!(
++        case_26_reports_unused_import_when_type_parameter_symbol_is_present,
++        "",
++        r###"import x.y.z.Foo
++
++fun <T> id(value: T): T = value
++
++fun test() {
++    val value = id("text")
++    println(value)
++}"###,
++        [r###"package x.y.z
++
++class Foo"###],
++        1
++    );
++    files_case!(
++        case_27_does_not_report_when_used_in_a_class_literal_expression,
++        "",
++        r###"import java.util.HashMap
++import kotlin.reflect.KClass
++
++annotation class Ann(val value: KClass<*>)
++
++@Ann(HashMap::class)
++fun foo() {}"###,
++        [],
++        0
++    );
++    files_case!(
++        case_28_does_not_report_when_used_as_a_constructor_call,
++        "",
++        r###"import x.y.z.Foo
++
++val foo = Foo()"###,
++        [r###"package x.y.z
++
++class Foo"###],
++        0
++    );
++    files_case!(
++        case_29_does_not_report_when_used_as_a_annotation,
++        "",
++        r###"import x.y.z.Ann
++
++@Ann
++fun foo() {}"###,
++        [r###"package x.y.z
++
++annotation class Ann"###],
++        0
++    );
++    files_case!(
++        case_30_does_not_report_companion_object,
++        "",
++        r###"import x.y.z.Foo
++
++val x = Foo"###,
++        [r###"package x.y.z
++
++class Foo {
++    companion object
++}"###],
++        0
++    );
++    files_case!(
++        case_31_does_not_report_companion_object_that_calls_function,
++        "",
++        r###"import x.y.z.Foo
++
++val x = Foo.create()"###,
++        [r###"package x.y.z
++
++class Foo {
++    companion object {
++        fun create(): Foo = Foo()
++    }
++}"###],
++        0
++    );
++    files_case!(
++        case_32_does_not_report_companion_object_that_references_variable,
++        "",
++        r###"import x.y.z.Foo
++
++val x = Foo.BAR"###,
++        [r###"package x.y.z
++
++class Foo {
++    companion object {
++        const val BAR = 1
++    }
++}"###],
++        0
++    );
++    files_case!(
++        case_33_does_not_report_companion_object_member_extension_property_import,
++        "",
++        r###"package x.y.z.handler
++
++import x.y.z.Input
++import x.y.z.Foo.Companion.isDisabled
++import x.y.z.Foo.Companion.isEnabled
++
++fun handle(input: Input) = input.isEnabled || input.isDisabled"###,
++        [r###"package x.y.z
++
++data class Input(val value: Int)
++
++open class Foo {
++    companion object : Foo()
++
++    val Input.isEnabled: Boolean get() = value > 0
++    val Input.isDisabled: Boolean get() = value <= 0
++}"###],
++        0
++    );
++    files_case!(
++        case_34_does_not_report_named_companion_object_8989,
++        "",
++        r###"import x.y.z.Foo
++
++fun main() {
++    println(Foo)
++}"###,
++        [r###"package x.y.z
++
++class Foo {
++    companion object Key
++}"###],
++        0
++    );
++    files_case!(
++        case_35_does_not_report_static_import,
++        "",
++        r###"import x.y.z.FetchType
++
++val x = FetchType.LAZY"###,
++        [r###"package x.y.z
++
++enum class FetchType {
++    LAZY
++}"###],
++        0
++    );
++    files_case!(
++        case_36_does_not_report_annotations_used_as_attributes_3246,
++        "",
++        r###"import x.y.z.AnnotationA
++import x.y.z.AnnotationB
++
++class SomeClass {
++    @AnnotationB(attribute = AnnotationA())
++    val someProp: Int = 42
++}"###,
++        [r###"package x.y.z
++
++annotation class AnnotationA
++annotation class AnnotationB(val attribute: AnnotationA)"###],
++        0
++    );
++    files_case!(
++        case_37_does_not_report_unused_import_for_import_used_in_kdoc_4815,
++        "",
++        r###"import x.y.z.SomeClass
++
++class MyView
++
++/**
++ * Style for [MyView]
++ * Blablabla
++ *
++ * @property someVal Someval for [SomeClass]
++ */
++ data class StyleClass(val someVal: String)"###,
++        [r###"package x.y.z
++
++class SomeClass"###],
++        0
++    );
++    files_case!(
++        case_38_does_not_report_imports_which_detekt_cannot_resolve_but_have_string_matches,
++        "",
++        r###"import x.y.z.foo
++import x.y.z.Bar
++
++fun test() {
++    foo()
++    foo("", 123)
++    foo
++
++    Bar().baz()
++}"###,
++        [],
++        0
++    );
++    files_case!(
++        case_39_reports_imports_which_detekt_cannot_resolve_and_do_not_have_string_matches,
++        "",
++        r###"import x.y.z.foo
++import x.y.z.Bar
++
++fun test() {
++    2 + 3
++}"###,
++        [],
++        2
++    );
++    files_case!(
++        case_40_does_not_report_used_inline_val_import,
++        "",
++        r###"import additional.myVal
++
++fun main() {
++    println(myVal)
++}"###,
++        [r###"package additional
++
++inline val myVal get() = 1"###],
++        0
++    );
++    files_case!(
++        case_41_does_not_report_anything_for_files_without_imports,
++        "",
++        r###"fun main() {
++    println("hello")
++}"###,
++        [],
++        0
++    );
++    files_case!(
++        case_42_ignores_wildcard_imports,
++        "",
++        r###"import additional.*
++
++fun test() {
++    println("unused wildcard import is ignored by this rule")
++}"###,
++        [r###"package additional
++
++class Something"###],
++        0
++    );
++    files_case!(
++        case_43_does_report_only_for_function_when_import_is_used_based_on_type_8120,
++        "",
++        r###"import java.nio.file.Path // this import is used
++import kotlin.io.path.Path // this one is not
++
++typealias Foo = Path"###,
++        [],
++        1
++    );
++}
+diff --git i/crates/ktrs_lint/src/rules/detekt/style/use_if_empty_or_if_blank.rs w/crates/ktrs_lint/src/rules/detekt/style/use_if_empty_or_if_blank.rs
+new file mode 100644
+index 0000000..6ae6f6e
+--- /dev/null
++++ w/crates/ktrs_lint/src/rules/detekt/style/use_if_empty_or_if_blank.rs
+@@ -0,0 +1,576 @@
++//! Port of detekt UseIfEmptyOrIfBlank.kt (Apache-2.0).
++use crate::psi::Psi;
++use ktrs_syntax::kind::SyntaxKind::*;
++crate::simple_typed_rule!(
++    UseIfEmptyOrIfBlank,
++    "UseIfEmptyOrIfBlank",
++    "style",
++    "Use `ifEmpty` or `ifBlank` instead of `isEmpty` or `isBlank` to assign a default value.",
++    false,
++    |ctx, sem, _meta| {
++        let t = ctx.tree;
++        for &node in ctx.nodes(IF) {
++            if t.parent(node).is_some_and(|p| t.kind(p) == ELSE) {
++                continue;
++            }
++            let (Some(mut condition), Some(then), Some(other)) =
++                (t.if_condition(node), t.if_then(node), t.if_else(node))
++            else {
++                continue;
++            };
++            if t.kind(other) == IF {
++                continue;
++            }
++            let negated = t.kind(condition) == PREFIX_EXPRESSION;
++            if negated {
++                if t.operation_token(condition) != Some(EXCL) {
++                    continue;
++                }
++                let Some(base) = t.unary_base(condition) else {
++                    continue;
++                };
++                condition = base;
++            }
++            let call = if t.kind(condition) == DOT_QUALIFIED_EXPRESSION {
++                t.selector_expression(condition)
++            } else {
++                Some(condition)
++            };
++            let Some(call) = call.filter(|&n| t.kind(n) == CALL_EXPRESSION) else {
++                continue;
++            };
++            let Some(callee) = t.callee_expression(call) else {
++                continue;
++            };
++            let name = t.node_text(callee);
++            if !matches!(name, "isEmpty" | "isNotEmpty" | "isBlank" | "isNotBlank") {
++                continue;
++            }
++            let Some(resolved) = sem.call(call) else {
++                continue;
++            };
++            if resolved
++                .symbol()
++                .receiver_type()
++                .and_then(|ty| ty.fq_name())
++                .is_some_and(|fq| {
++                    fq == "kotlin.Array" || fq.starts_with("kotlin.") && fq.ends_with("Array")
++                })
++            {
++                continue;
++            }
++            let fq = resolved.fq_name();
++        eprintln!("USEIF {name} {fq}");
++            let replacement = match fq.as_str() {
++                "kotlin.text.isBlank" | "kotlin.text.isNotBlank" => "ifBlank",
++                "kotlin.text.isEmpty"
++                | "kotlin.text.isNotEmpty"
++                | "kotlin.collections.isNotEmpty"
++                | "kotlin.String.isEmpty"
++                | "kotlin.collections.List.isEmpty"
++                | "kotlin.collections.Set.isEmpty"
++                | "kotlin.collections.Map.isEmpty"
++                | "kotlin.collections.Collection.isEmpty" => "ifEmpty",
++                _ => continue,
++            };
++            let branch = if negated ^ name.starts_with("isNot") {
++                then
++            } else {
++                other
++            };
++            let statements = if t.kind(branch) == BLOCK {
++                t.block_statements(branch)
++            } else {
++                vec![branch]
++            };
++            if statements.len() != 1 {
++                continue;
++            }
++            let value = statements[0];
++            if t.kind(condition) == DOT_QUALIFIED_EXPRESSION {
++                if !t
++                    .receiver_expression(condition)
++                    .is_some_and(|r| t.node_text(r) == t.node_text(value))
++                {
++                    continue;
++                }
++            } else if t.kind(value) != THIS_EXPRESSION {
++                continue;
++            }
++            ctx.report(
++                callee,
++                format!("This '{name}' call can be replaced with '{replacement}'"),
++            );
++        }
++    }
++);
++
++#[cfg(test)]
++mod tests {
++    use crate::{typed_case, typed_messages, typed_starts};
++    // stringIsBlank
++    typed_case!(
++        upstream_1,
++        "",
++        r###"class Api(val name: String)
++
++fun test(api: Api) {
++    val name = if (api.name.isBlank()) "John" else api.name
++}"###,
++        1
++    );
++    // stringIsNotBlank
++    typed_case!(
++        upstream_2,
++        "",
++        r###"class Api(val name: String)
++
++fun test(api: Api) {
++    val name = if (api.name.isNotBlank())
++        api.name
++    else
++        "John"
++}"###,
++        1
++    );
++    // stringIsEmpty
++    typed_case!(
++        upstream_3,
++        "",
++        r###"class Api(val name: String)
++
++fun test(api: Api) {
++    val name = if (api.name.isEmpty()) "John" else api.name
++}"###,
++        1
++    );
++    // stringIsNotEmpty
++    typed_case!(
++        upstream_4,
++        "",
++        r###"class Api(val name: String)
++
++fun test(api: Api) {
++    val name = if (api.name.isNotEmpty())
++        api.name
++    else
++        "John"
++}"###,
++        1
++    );
++    // listIsEmpty
++    typed_case!(
++        upstream_5,
++        "",
++        r###"fun test(list: List<Int>): List<Int> {
++    return if (list.isEmpty()) {
++        listOf(1)
++    } else {
++        list
++    }
++}"###,
++        1
++    );
++    // listIsNotEmpty
++    typed_case!(
++        upstream_6,
++        "",
++        r###"fun test(list: List<Int>): List<Int> {
++    return if (list.isNotEmpty()) {
++        list
++    } else {
++        listOf(1)
++    }
++}"###,
++        1
++    );
++    // setIsEmpty
++    typed_case!(
++        upstream_7,
++        "",
++        r###"fun test(set: Set<Int>): Set<Int> {
++    return if (set.isEmpty()) {
++        setOf(1)
++    } else {
++        set
++    }
++}"###,
++        1
++    );
++    // setIsNotEmpty
++    typed_case!(
++        upstream_8,
++        "",
++        r###"fun test(set: Set<Int>): Set<Int> {
++    return if (set.isNotEmpty()) {
++        set
++    } else {
++        setOf(1)
++    }
++}"###,
++        1
++    );
++    // mapIsEmpty
++    typed_case!(
++        upstream_9,
++        "",
++        r###"fun test(map: Map<Int, Int>): Map<Int, Int> {
++    return if (map.isEmpty()) {
++        mapOf(1 to 2)
++    } else {
++        map
++    }
++}"###,
++        1
++    );
++    // mapIsNotEmpty
++    typed_case!(
++        upstream_10,
++        "",
++        r###"fun test(map: Map<Int, Int>): Map<Int, Int> {
++    return if (map.isNotEmpty()) {
++        map
++    } else {
++        mapOf(1 to 2)
++    }
++}"###,
++        1
++    );
++    // collectionIsEmpty
++    typed_case!(
++        upstream_11,
++        "",
++        r###"fun test(collection: Collection<Int>): Collection<Int> {
++    return if (collection.isEmpty()) {
++        listOf(1)
++    } else {
++        collection
++    }
++}"###,
++        1
++    );
++    // collectionIsNotEmpty
++    typed_case!(
++        upstream_12,
++        "",
++        r###"fun test(collection: Collection<Int>): Collection<Int> {
++    return if (collection.isNotEmpty()) {
++        collection
++    } else {
++        listOf(1)
++    }
++}"###,
++        1
++    );
++    // implicit receiver
++    typed_case!(
++        upstream_13,
++        "",
++        r###"fun String.test(): String {
++    return if (isBlank()) {
++        "foo"
++    } else {
++        this
++    }
++}"###,
++        1
++    );
++    // default value block is not single statement
++    typed_case!(
++        upstream_14,
++        "",
++        r###"fun test(list: List<Int>): List<Int> {
++    return if (list.isEmpty()) {
++        println()
++        listOf(1)
++    } else {
++        list
++    }
++}"###,
++        1
++    );
++    // !isEmpty
++    typed_case!(
++        upstream_15,
++        "",
++        r###"fun test(list: List<Int>): List<Int> {
++    return if (!list.isEmpty()) { // list.isNotEmpty()
++        list
++    } else {
++        listOf(1)
++    }
++}"###,
++        1
++    );
++    // !isNotEmpty
++    typed_case!(
++        upstream_16,
++        "",
++        r###"fun test(list: List<Int>): List<Int> {
++    return if (!list.isNotEmpty()) { // list.isEmpty()
++        listOf(1)
++    } else {
++        list
++    }
++}"###,
++        1
++    );
++    // stringIsNulLOrBlank
++    typed_case!(
++        upstream_17,
++        "",
++        r###"class Api(val name: String?)
++
++fun test(api: Api) {
++    val name = if (api.name.isNullOrBlank()) "John" else api.name
++}"###,
++        0
++    );
++    // listIsNullOrEmpty
++    typed_case!(
++        upstream_18,
++        "",
++        r###"fun test2(list: List<Int>): List<Int> {
++    return if (list.isNullOrEmpty()) {
++        listOf(1)
++    } else {
++        list
++    }
++}"###,
++        0
++    );
++    // arrayIsEmpty
++    typed_case!(
++        upstream_19,
++        "",
++        r###"fun test(arr: Array<String>): Array<String> {
++    return if (arr.isEmpty()) {
++        arrayOf("a")
++    } else {
++        arr
++    }
++}"###,
++        0
++    );
++    // arrayIsNotEmpty
++    typed_case!(
++        upstream_20,
++        "",
++        r###"fun test(arr: Array<String>): Array<String> {
++    return if (arr.isNotEmpty()) {
++        arr
++    } else {
++        arrayOf("a")
++    }
++}"###,
++        0
++    );
++    // intArrayIsEmpty
++    typed_case!(
++        upstream_21,
++        "",
++        r###"fun test(arr: IntArray): IntArray {
++    return if (arr.isEmpty()) {
++        intArrayOf(1)
++    } else {
++        arr
++    }
++}"###,
++        0
++    );
++    // intArrayIsNotEmpty
++    typed_case!(
++        upstream_22,
++        "",
++        r###"fun test(arr: IntArray): IntArray {
++    return if (arr.isNotEmpty()) {
++        arr
++    } else {
++        intArrayOf(1)
++    }
++}"###,
++        0
++    );
++    // else if
++    typed_case!(
++        upstream_23,
++        "",
++        r###"fun test(list: List<Int>, b: Boolean): List<Int> {
++    return if (list.isEmpty()) {
++        listOf(1)
++    } else if (b) {
++        listOf(2)
++    } else {
++        list
++    }
++}"###,
++        0
++    );
++    // no else
++    typed_case!(
++        upstream_24,
++        "",
++        r###"fun test(list: List<Int>) {
++    if (list.isEmpty()) {
++        listOf(1)
++    }
++}"###,
++        0
++    );
++    // not self value
++    typed_case!(
++        upstream_25,
++        "",
++        r###"fun test(list: List<Int>): List<Int> {
++    return if (list.isEmpty()) {
++        listOf(1)
++    } else {
++        list + list
++    }
++}"###,
++        0
++    );
++    // self value block is not single statement
++    typed_case!(
++        upstream_26,
++        "",
++        r###"fun test(list: List<Int>): List<Int> {
++    return if (list.isEmpty()) {
++        listOf(1)
++    } else {
++        println()
++        list
++    }
++}"###,
++        0
++    );
++    // condition is binary expression
++    typed_case!(
++        upstream_27,
++        "",
++        r###"fun test(list: List<Int>): List<Int> {
++    return if (list.isEmpty() == true) {
++        listOf(1)
++    } else {
++        list
++    }
++}"###,
++        0
++    );
++    typed_starts!(
++        location_1,
++        "",
++        r###"class Api(val name: String)
++
++fun test(api: Api) {
++    val name = if (api.name.isBlank()) "John" else api.name
++}"###,
++        [(4, 29)]
++    );
++    typed_messages!(
++        message_1,
++        "",
++        r###"class Api(val name: String)
++
++fun test(api: Api) {
++    val name = if (api.name.isBlank()) "John" else api.name
++}"###,
++        ["This 'isBlank' call can be replaced with 'ifBlank'"]
++    );
++    typed_starts!(
++        location_2,
++        "",
++        r###"class Api(val name: String)
++
++fun test(api: Api) {
++    val name = if (api.name.isNotBlank())
++        api.name
++    else
++        "John"
++}"###,
++        [(4, 29)]
++    );
++    typed_messages!(
++        message_2,
++        "",
++        r###"class Api(val name: String)
++
++fun test(api: Api) {
++    val name = if (api.name.isNotBlank())
++        api.name
++    else
++        "John"
++}"###,
++        ["This 'isNotBlank' call can be replaced with 'ifBlank'"]
++    );
++    typed_starts!(
++        location_3,
++        "",
++        r###"class Api(val name: String)
++
++fun test(api: Api) {
++    val name = if (api.name.isEmpty()) "John" else api.name
++}"###,
++        [(4, 29)]
++    );
++    typed_messages!(
++        message_3,
++        "",
++        r###"class Api(val name: String)
++
++fun test(api: Api) {
++    val name = if (api.name.isEmpty()) "John" else api.name
++}"###,
++        ["This 'isEmpty' call can be replaced with 'ifEmpty'"]
++    );
++    typed_starts!(
++        location_4,
++        "",
++        r###"class Api(val name: String)
++
++fun test(api: Api) {
++    val name = if (api.name.isNotEmpty())
++        api.name
++    else
++        "John"
++}"###,
++        [(4, 29)]
++    );
++    typed_messages!(
++        message_4,
++        "",
++        r###"class Api(val name: String)
++
++fun test(api: Api) {
++    val name = if (api.name.isNotEmpty())
++        api.name
++    else
++        "John"
++}"###,
++        ["This 'isNotEmpty' call can be replaced with 'ifEmpty'"]
++    );
++    typed_messages!(
++        message_15,
++        "",
++        r###"fun test(list: List<Int>): List<Int> {
++    return if (!list.isEmpty()) { // list.isNotEmpty()
++        list
++    } else {
++        listOf(1)
++    }
++}"###,
++        ["This 'isEmpty' call can be replaced with 'ifEmpty'"]
++    );
++    typed_messages!(
++        message_16,
++        "",
++        r###"fun test(list: List<Int>): List<Int> {
++    return if (!list.isNotEmpty()) { // list.isEmpty()
++        listOf(1)
++    } else {
++        list
++    }
++}"###,
++        ["This 'isNotEmpty' call can be replaced with 'ifEmpty'"]
++    );
++}

@@ -64,30 +64,24 @@ detekt's default-detekt-config.yml.
 | ForbiddenAnnotation | style | no | not yet |
 | ForbiddenMethodCall | style | no | not yet |
 | ForbiddenNamedParam | style | no | ported |
-| ForbiddenOptIn | style | no | not yet |
 | AbstractClassCanBeConcreteClass | style | yes | ported |
 | AbstractClassCanBeInterface | style | yes | ported |
-| UnnecessaryInnerClass | style | no | not yet |
 | ObjectLiteralToLambda | style | yes | ported |
-| OptionalUnit | style | no | not yet |
 | UseDataClass | style | no | ported |
 | UnusedImport | style | no | not yet |
 | UnusedPrivateFunction | style | yes | ported |
 | UnusedPrivateProperty | style | yes | ported |
 | UnusedVariable | style | yes | ported |
 | UnnecessaryApply | style | yes | ported |
-| UnnecessaryAny | style | no | not yet |
-| UnnecessaryBracesAroundTrailingLambda | style | no | not yet |
+| UnnecessaryAny | style | no | ported |
 | UnnecessaryFilter | style | yes | ported |
-| UnnecessaryLet | style | no | not yet |
 | NullableBooleanCheck | style | no | ported |
 | VarCouldBeVal | style | yes | ported |
 | ForbiddenVoid | style | yes | ported |
-| ExplicitCollectionElementAccessMethod | style | no | not yet |
+| ExplicitCollectionElementAccessMethod | style | no | ported |
 | UselessCallOnNotNull | style | yes | ported |
 | UseRequire | style | yes | ported |
 | UseCheckOrError | style | yes | ported |
-| RedundantExplicitType | style | no | not yet |
 | UseEmptyCounterpart | style | no | ported |
 | UseCheckNotNull | style | yes | ported |
 | UseRequireNotNull | style | yes | ported |
@@ -103,7 +97,7 @@ detekt's default-detekt-config.yml.
 | UnnecessaryReversed | style | no | not yet |
 | UnnecessaryFullyQualifiedName | style | no | not yet |
 
-Total: 93 rules; 74 ported (all 43 active by default).
+Total: 93 rules; 82 ported (all 43 active by default).
 
 
 ## Validation of the remaining-rule ports (2026-11-08)
@@ -160,12 +154,10 @@ Their upstream analysis requirements still need a complete implementation and te
 - SuspendFunSwallowedCancellation: catch/rethrow and cancellation propagation.
 - CanBeNonNullable: assignments, writes, delegates and nullability across all references.
 - UnusedImport: import aliases, KDoc references, implicit calls and companion imports.
-- UnnecessaryAny: parameter identity, destructuring and equality operand types.
-- ExplicitCollectionElementAccessMethod: operator signatures, generic inference and unused setter results.
 - MaxChainedCallsOnSameLine: package/class references and receiver/callee line boundaries.
 - UnnecessaryFullyQualifiedName: scope-sensitive accessibility, imports and shadowing.
 
-Remaining: **19** rules, all disabled by default.
+Remaining: **11** rules, all disabled by default.
 
 ### Ported later (2026-11-08, started by Codex, verified here)
 
@@ -177,3 +169,11 @@ of other source files), `has_stable_parameter_names`. Partial ports of
 CoroutineLaunchedInTestWithoutRunTest, SuspendFunInFinallySection and
 SuspendFunSwallowedCancellation (14 failing upstream cases between them) are kept in
 `docs/wip/detekt-coroutine-typed-rules.patch`.
+
+Style rules landed the same way, each with at least its upstream cases:
+ExplicitCollectionElementAccessMethod, ForbiddenOptIn, OptionalUnit (explicit API mode is a
+language setting from the model), RedundantExplicitType (with the typealias regression case),
+UnnecessaryAny, UnnecessaryBracesAroundTrailingLambda, UnnecessaryInnerClass, UnnecessaryLet.
+Partial ports of ForbiddenAnnotation, ForbiddenMethodCall, MaxChainedCallsOnSameLine,
+UnnecessaryReversed, UnusedImport, UseIfEmptyOrIfBlank (24 failing upstream cases) and an
+untested CanBeNonNullable are in `docs/wip/detekt-style-typed-rules.patch`.

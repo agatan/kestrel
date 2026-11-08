@@ -75,9 +75,15 @@ mod var_could_be_val;
 mod redundant_higher_order_map_usage;
 mod unnecessary_filter;
 mod unnecessary_apply;
+mod optional_unit;
+mod explicit_collection_element_access_method;
+mod unnecessary_any;
+mod unnecessary_let;
+mod unnecessary_braces_around_trailing_lambda;
 mod use_is_null_or_empty;
 mod forbidden_void;
 mod use_or_empty;
+mod redundant_explicit_type;
 mod use_any_or_none_instead_of_find;
 mod useless_call_on_not_null;
 mod use_check_or_error;
@@ -96,6 +102,8 @@ mod forbidden_named_param;
 /// Providers in detekt's RuleSetProvider order.
 pub fn providers() -> Vec<RuleProvider> {
     vec![
+        forbidden_opt_in::provider(),
+        unnecessary_inner_class::provider(),
         use_data_class::provider(),
         forbidden_named_param::provider(),
         multiline_lambda_it_parameter::provider(),
@@ -160,9 +168,15 @@ pub fn providers() -> Vec<RuleProvider> {
         useless_call_on_not_null::provider(),
         use_any_or_none_instead_of_find::provider(),
         use_or_empty::provider(),
+        redundant_explicit_type::provider(),
         forbidden_void::provider(),
         use_is_null_or_empty::provider(),
         unnecessary_apply::provider(),
+        optional_unit::provider(),
+        explicit_collection_element_access_method::provider(),
+        unnecessary_any::provider(),
+        unnecessary_let::provider(),
+        unnecessary_braces_around_trailing_lambda::provider(),
         unnecessary_filter::provider(),
         redundant_higher_order_map_usage::provider(),
         var_could_be_val::provider(),
@@ -177,3 +191,6 @@ pub fn providers() -> Vec<RuleProvider> {
         use_sum_of_instead_of_flat_map_size::provider(),
     ]
 }
+
+mod forbidden_opt_in;
+mod unnecessary_inner_class;
