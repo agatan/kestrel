@@ -78,7 +78,7 @@ impl CandidateFactory {
     pub fn create_candidate(
         &self,
         host: &dyn ResolutionHost,
-        call_info: &CallInfo,
+        call_info: &std::rc::Rc<CallInfo>,
         symbol: CandidateSymbol,
         explicit_receiver_kind: ExplicitReceiverKind,
         scope: Option<OriginScope>,
@@ -192,7 +192,7 @@ impl CandidateFactory {
             given_extension_receiver: None,
             explicit_receiver_kind: ExplicitReceiverKind::NoExplicitReceiver,
             base_system: self.base_system.clone(),
-            call_info: call_info.clone(),
+            call_info: std::rc::Rc::new(call_info.clone()),
             origin_scope: None,
             is_from_companion_object_type_scope: false,
             is_from_original_type_in_presence_of_smart_cast: false,

@@ -519,9 +519,9 @@ fn with_installed_system<R>(candidate: &CandidateRef, c: &mut NewConstraintSyste
     let stash = candidate.take_system_if_present();
     let placeholder = candidate.session.inference.create_constraint_system();
     let system = std::mem::replace(c, placeholder);
-    candidate.put_system(system);
+    candidate.put_system(Box::new(system));
     let r = f();
-    *c = candidate.take_system();
+    *c = *candidate.take_system();
     if let Some(s) = stash {
         candidate.put_system(s);
     }

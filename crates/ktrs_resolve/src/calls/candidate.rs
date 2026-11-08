@@ -322,8 +322,10 @@ pub struct Candidate {
     pub given_extension_receiver: Option<AtomRef>,
     pub explicit_receiver_kind: ExplicitReceiverKind,
     base_system: Rc<NewConstraintSystemImpl<'static>>,
-    system: RefCell<Option<NewConstraintSystemImpl<'static>>>,
-    pub call_info: CallInfo,
+    /// Boxed: the system is large and the candidate is moved around before it exists.
+    system: RefCell<Option<Box<NewConstraintSystemImpl<'static>>>>,
+    /// Shared with the other candidates of the call.
+    pub call_info: Rc<CallInfo>,
     pub origin_scope: Option<OriginScope>,
     pub is_from_companion_object_type_scope: bool,
     pub is_from_original_type_in_presence_of_smart_cast: bool,
@@ -370,7 +372,8 @@ pub struct CandidateInit {
     pub given_extension_receiver: Option<AtomRef>,
     pub explicit_receiver_kind: ExplicitReceiverKind,
     pub base_system: Rc<NewConstraintSystemImpl<'static>>,
-    pub call_info: CallInfo,
+    /// Shared with the other candidates of the call.
+    pub call_info: Rc<CallInfo>,
     pub origin_scope: Option<OriginScope>,
     pub is_from_companion_object_type_scope: bool,
     pub is_from_original_type_in_presence_of_smart_cast: bool,
@@ -439,19 +442,19 @@ impl Candidate {
         let mut system = self.session.inference.create_constraint_system();
         // Inference sessions (PCLA, delegates) do not provide a base system yet.
         system.set_base_system(self.base_system.storage());
-        *self.system.borrow_mut() = Some(system);
+        *self.system.borrow_mut() = Some(Box::new(system));
     }
 
     /// `system` (created lazily from the base system).
     pub fn system(&self) -> RefMut<'_, NewConstraintSystemImpl<'static>> {
         self.ensure_system();
-        RefMut::map(self.system.borrow_mut(), |s| s.as_mut().expect("system"))
+        RefMut::map(self.system.borrow_mut(), |s| &mut **s.as_mut().expect("system"))
     }
 
     /// Read access to `system`.
     pub fn system_ref(&self) -> Ref<'_, NewConstraintSystemImpl<'static>> {
         self.ensure_system();
-        Ref::map(self.system.borrow(), |s| s.as_ref().expect("system"))
+        Ref::map(self.system.borrow(), |s| &**s.as_ref().expect("system"))
     }
 
     /// Creates the system with the storage of an inference session as base
@@ -462,22 +465,22 @@ impl Candidate {
         let mut system = self.session.inference.create_constraint_system();
         system.set_base_system(session_base);
         system.add_other_system(self.base_system.storage());
-        *self.system.borrow_mut() = Some(system);
+        *self.system.borrow_mut() = Some(Box::new(system));
     }
 
     /// Takes the system out of the candidate (completion works on it outside the `RefCell`).
-    pub fn take_system(&self) -> NewConstraintSystemImpl<'static> {
+    pub fn take_system(&self) -> Box<NewConstraintSystemImpl<'static>> {
         self.ensure_system();
         self.system.borrow_mut().take().expect("system")
     }
 
     /// Takes the system out if it was created.
-    pub fn take_system_if_present(&self) -> Option<NewConstraintSystemImpl<'static>> {
+    pub fn take_system_if_present(&self) -> Option<Box<NewConstraintSystemImpl<'static>>> {
         self.system.borrow_mut().take()
     }
 
     /// Puts back a system taken with [`Candidate::take_system`].
-    pub fn put_system(&self, system: NewConstraintSystemImpl<'static>) {
+    pub fn put_system(&self, system: Box<NewConstraintSystemImpl<'static>>) {
         let mut slot = self.system.borrow_mut();
         assert!(slot.is_none(), "system of the candidate is already present");
         *slot = Some(system);

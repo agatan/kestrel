@@ -184,7 +184,7 @@ impl DelegateSession {
         roots.extend(self.partially_resolved_calls.borrow().iter().map(|(_, c)| c.clone()));
         let mut system = match &self.parent {
             ParentSystem::DelegateCandidate(c) => c.take_system(),
-            ParentSystem::Own(s) => std::mem::replace(&mut *s.borrow_mut(), host.session().inference.create_constraint_system()),
+            ParentSystem::Own(s) => Box::new(std::mem::replace(&mut *s.borrow_mut(), host.session().inference.create_constraint_system())),
         };
         system.prepare_for_global_completion();
         {
@@ -194,7 +194,7 @@ impl DelegateSession {
         let errors = system.errors().to_vec();
         match &self.parent {
             ParentSystem::DelegateCandidate(c) => c.put_system(system),
-            ParentSystem::Own(s) => *s.borrow_mut() = system,
+            ParentSystem::Own(s) => *s.borrow_mut() = *system,
         }
         for c in &roots {
             for e in &errors {

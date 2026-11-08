@@ -169,7 +169,7 @@ pub fn resolve_call_and_select_candidate(host: &mut dyn ResolutionHost, init: Ca
     if let Some(c) = &candidate {
         c.update_sources_of_receivers();
     }
-    let implicit_invoke = candidate.as_ref().filter(|c| c.call_info.name != result.info.name || c.call_info.explicit_receiver != result.info.explicit_receiver).map(|c| c.call_info.clone());
+    let implicit_invoke = candidate.as_ref().filter(|c| c.call_info.name != result.info.name || c.call_info.explicit_receiver != result.info.explicit_receiver).map(|c| (*c.call_info).clone());
     CallResolutionResult { reference, implicit_invoke, forwarded_diagnostics: result.forwarded_diagnostics }
 }
 
@@ -391,7 +391,7 @@ pub fn resolve_annotation_call(host: &mut dyn ResolutionHost, init: CallInfoInit
         return build_reference_with_error_candidate(&*host, &info, ConeCallDiagnostic::NoConstructor, callee_source);
     };
     let factory = CandidateFactory::new(&*host, &info);
-    let candidate = factory.create_candidate(&*host, &info, CandidateSymbol::Callable(constructor), ExplicitReceiverKind::NoExplicitReceiver, None, None, None, false, false);
+    let candidate = factory.create_candidate(&*host, &std::rc::Rc::new(info.clone()), CandidateSymbol::Callable(constructor), ExplicitReceiverKind::NoExplicitReceiver, None, None, None, false, false);
     let applicability = process_candidate(host, &candidate, true, false);
     create_resolved_named_reference(host, callee_source, info.name, &info, &[candidate], applicability, None, true, None, None)
 }

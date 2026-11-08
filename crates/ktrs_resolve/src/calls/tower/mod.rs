@@ -912,10 +912,11 @@ pub fn run_resolver_for_delegating_constructor(host: &mut dyn ResolutionHost, in
     let factory = CandidateFactory::new(&*host, info);
     let mut constructors = Vec::new();
     session.scope_session.declared_member_scope(class).process_declared_constructors(&mut |c| constructors.push(c));
+    let shared_info = Rc::new(info.clone());
     for c in constructors {
         let candidate = factory.create_candidate(
             &*host,
-            info,
+            &shared_info,
             CandidateSymbol::Callable(c),
             ExplicitReceiverKind::NoExplicitReceiver,
             None,

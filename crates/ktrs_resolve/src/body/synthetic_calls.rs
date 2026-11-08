@@ -164,7 +164,7 @@ impl BodyResolver {
         };
         let info = CallInfo::new(&*self, init);
         let factory = CandidateFactory::new(&*self, &info);
-        let candidate = factory.create_candidate(&*self, &info, CandidateSymbol::Callable(function), ExplicitReceiverKind::NoExplicitReceiver, None, None, None, false, false);
+        let candidate = factory.create_candidate(&*self, &std::rc::Rc::new(info.clone()), CandidateSymbol::Callable(function), ExplicitReceiverKind::NoExplicitReceiver, None, None, None, false, false);
         let applicability = crate::calls::stages::process_candidate(self, &candidate, true, false);
         let source = self.e(call_site).source;
         if !candidate.is_successful() {
