@@ -333,3 +333,9 @@ fn outer_class_receiver_of_nested_class() {
     let p = resolve("class Outer {\n    fun function() = 42\n    inner class Inner\n    class Nested {\n        fun f() = function()\n        fun g() = Inner()\n    }\n}\n");
     assert_eq!(reported(&p), vec![("INACCESSIBLE_OUTER_CLASS_RECEIVER", "function".to_string()), ("INACCESSIBLE_OUTER_CLASS_RECEIVER", "Inner".to_string())]);
 }
+
+#[test]
+fn local_variable_without_type_and_initializer() {
+    let p = resolve("fun f() {\n    val x\n}\n");
+    assert_eq!(reported(&p), vec![("VARIABLE_WITH_NO_TYPE_NO_INITIALIZER", "x".to_string())]);
+}

@@ -1008,9 +1008,13 @@ impl BodyResolver {
                 let _ = sym.data().return_type.set(t);
             }
         } else if declared.is_none() {
-            let d = ConeDiagnostic::LocalVariableNoTypeOrInitializer(sym);
-            let t = self.error_type(&d);
+            // `buildErrorTypeRef { diagnostic = ConeLocalVariableNoTypeOrInitializer; source = variable.source }`
+            let diagnostic = ConeDiagnostic::LocalVariableNoTypeOrInitializer(sym);
+            let t = self.error_type(&diagnostic);
             let _ = sym.data().return_type.set(t);
+            let id = self.cone(diagnostic);
+            self.arena.type_refs[p.return_type.idx()].source = self.arena.decls[d.idx()].source;
+            self.body_type_ref_errors.push((p.return_type, id));
         }
         if let Some(t) = sym.data().return_type.get().copied() {
             self.arena.type_refs[p.return_type.idx()].ty = Some(t);
