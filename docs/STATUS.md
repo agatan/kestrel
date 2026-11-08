@@ -210,7 +210,19 @@ sessions are re-analyzed), its revert 11 s; `ktrs check <dir>` directly 0.3-1.5 
    published body) and on-demand constant evaluation (`phases/annotations.rs`). A safe way to
    remove the duplication is a copy-on-write resolved arena (raw nodes shared, resolution
    types in a side array, only modified/new nodes stored), which costs an indirection on every
-   node access.
+   node access. Its ceiling, measured on the real project: of 3.96M raw body expressions 61%
+   change kind during resolution (resolved callees, replaced nodes), 26% only get a type, 14%
+   stay as they are; type refs 31% and declarations 32% change. Sharing the unchanged ones
+   saves ~180 MB at most (types side array and overlay index deducted). The not-implemented
+   checker answers inherited-only names without filling the per-name caches
+   (`FirScope::process_callables_by_name_once`, -110 MB). Tried without gain: member cache
+   entries stored by value instead of boxed (bigger hash buckets ate the saving); CST kinds
+   in a separate array (14-byte nodes: -55 MB but +0.25% instructions, worse locality for the
+   kind+subtree walks). CPU profile (macOS `sample` over a cold run, ~48k non-idle samples):
+   no single hot spot; tower `resume` 5% self, memmove 3.4%, `Resolver::class_like` 2.3%,
+   the custom-rule JS engine ~5% (QuickJS allocates through the system malloc), CallableData
+   accessors well under 1% (so no hot/cold split of CallableData). Wall time of the lint phase
+   varies by +-0.3 s between identical runs: compare several alternating pairs.
    Done: per-thread fronts for class lookups and every interner (shared lock cache lines were
    the main parallel cost), settings-independent checker output reused by the lint view, one
    big-stack pool, one file per body task (largest first), `FqName` text cached, `class_id!`,
