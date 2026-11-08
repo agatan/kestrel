@@ -201,11 +201,11 @@ static TYPE_PARAMS: LazyLock<Arena<TypeParamData>> = LazyLock::new(Arena::new);
 
 impl TypeParamId {
     pub fn alloc(data: TypeParamData) -> TypeParamId {
-        TypeParamId(TYPE_PARAMS.alloc(data))
+        TypeParamId::new(TYPE_PARAMS.alloc(data))
     }
     #[inline]
     pub fn data(self) -> &'static TypeParamData {
-        TYPE_PARAMS.get(self.0)
+        TYPE_PARAMS.get(self.raw())
     }
     #[inline]
     pub fn name(self) -> Name {
@@ -224,8 +224,27 @@ impl TypeParamId {
 
 // ----------------------------------------------------------------------------- classes
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, PartialOrd, Ord)]
-pub struct ClassSymbol(pub u32);
+/// Stored as `id + 1` (`Option` of it needs no extra space); order, hash and `Debug` are
+/// those of the plain id.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ClassSymbol(crate::name::IdNz);
+
+impl ClassSymbol {
+    #[inline]
+    pub const fn new(id: u32) -> ClassSymbol {
+        ClassSymbol(crate::name::IdNz::new(id))
+    }
+    #[inline]
+    pub const fn raw(self) -> u32 {
+        self.0.get()
+    }
+}
+
+impl std::fmt::Debug for ClassSymbol {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "ClassSymbol({})", self.raw())
+    }
+}
 
 /// Class-like declaration: regular class, object, interface, enum, annotation class,
 /// anonymous object, or type alias (`kind == ClassLikeKind::TypeAlias`).
@@ -297,11 +316,11 @@ static CLASSES: LazyLock<Arena<ClassData>> = LazyLock::new(Arena::new);
 
 impl ClassSymbol {
     pub fn alloc(data: ClassData) -> ClassSymbol {
-        ClassSymbol(CLASSES.alloc(data))
+        ClassSymbol::new(CLASSES.alloc(data))
     }
     #[inline]
     pub fn data(self) -> &'static ClassData {
-        CLASSES.get(self.0)
+        CLASSES.get(self.raw())
     }
     #[inline]
     pub fn class_id(self) -> ClassId {
@@ -311,8 +330,27 @@ impl ClassSymbol {
 
 // ----------------------------------------------------------------------------- callables
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, PartialOrd, Ord)]
-pub struct CallableSymbol(pub u32);
+/// Stored as `id + 1` (`Option` of it needs no extra space); order, hash and `Debug` are
+/// those of the plain id.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct CallableSymbol(crate::name::IdNz);
+
+impl CallableSymbol {
+    #[inline]
+    pub const fn new(id: u32) -> CallableSymbol {
+        CallableSymbol(crate::name::IdNz::new(id))
+    }
+    #[inline]
+    pub const fn raw(self) -> u32 {
+        self.0.get()
+    }
+}
+
+impl std::fmt::Debug for CallableSymbol {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "CallableSymbol({})", self.raw())
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum CallableKind {
@@ -391,11 +429,11 @@ static CALLABLES: LazyLock<Arena<CallableData>> = LazyLock::new(Arena::new);
 
 impl CallableSymbol {
     pub fn alloc(data: CallableData) -> CallableSymbol {
-        CallableSymbol(CALLABLES.alloc(data))
+        CallableSymbol::new(CALLABLES.alloc(data))
     }
     #[inline]
     pub fn data(self) -> &'static CallableData {
-        CALLABLES.get(self.0)
+        CALLABLES.get(self.raw())
     }
     #[inline]
     pub fn name(self) -> Name {

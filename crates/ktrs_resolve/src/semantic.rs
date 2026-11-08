@@ -82,18 +82,18 @@ pub struct FileSemantic<'t> {
 
 fn sym_handle(s: ResolvedSymbol) -> SymbolHandle {
     match s {
-        ResolvedSymbol::Callable(c) => SymbolHandle::Callable(c.0),
-        ResolvedSymbol::Class(c) => SymbolHandle::Class(c.0),
-        ResolvedSymbol::TypeParameter(p) => SymbolHandle::TypeParameter(p.0),
+        ResolvedSymbol::Callable(c) => SymbolHandle::Callable(c.raw()),
+        ResolvedSymbol::Class(c) => SymbolHandle::Class(c.raw()),
+        ResolvedSymbol::TypeParameter(p) => SymbolHandle::TypeParameter(p.raw()),
     }
 }
 
 fn receiver_owner(o: ktrs_sema::hir::ThisOwner) -> api::ReceiverOwner {
     use ktrs_sema::hir::ThisOwner;
     match o {
-        ThisOwner::Class(c) => api::ReceiverOwner::Class(SymbolHandle::Class(c.0)),
-        ThisOwner::ExtensionReceiver(c) => api::ReceiverOwner::ExtensionReceiverOf(SymbolHandle::Callable(c.0)),
-        ThisOwner::ContextReceiver(c, _) => api::ReceiverOwner::ContextParameterOf(SymbolHandle::Callable(c.0)),
+        ThisOwner::Class(c) => api::ReceiverOwner::Class(SymbolHandle::Class(c.raw())),
+        ThisOwner::ExtensionReceiver(c) => api::ReceiverOwner::ExtensionReceiverOf(SymbolHandle::Callable(c.raw())),
+        ThisOwner::ContextReceiver(c, _) => api::ReceiverOwner::ContextParameterOf(SymbolHandle::Callable(c.raw())),
     }
 }
 
@@ -151,10 +151,10 @@ impl<'t> FileSemantic<'t> {
         let left_type = tid(SemanticBackend::expression_type(self, left)?);
         let env = self.phase.r.env(self.session);
         let class = env.expand_type_alias(left_type).unwrap_or(left_type).lower_bound_if_flexible().class_id()?;
-        let class = SymbolHandle::Class(self.phase.r.class_like(self.session, class)?.0);
+        let class = SymbolHandle::Class(self.phase.r.class_like(self.session, class)?.raw());
         let equals = SemanticBackend::member_scope_callables(self, class).into_iter().find(|f| {
             let SymbolHandle::Callable(c) = *f else { return false };
-            let c = CallableSymbol(c);
+            let c = CallableSymbol::new(c);
             c.kind() == CallableKind::Function && c.name().as_str() == "equals" && c.data().signature.get().is_some_and(|s| s.value_parameters.len() == 1)
         })?;
         Some(api::CallInfo {
@@ -180,11 +180,11 @@ impl<'t> FileSemantic<'t> {
         let argument = t.parent(name).filter(|p| t.node(*p).kind == VALUE_ARGUMENT)?;
         let owner = t.parent(t.parent(argument).filter(|l| t.node(*l).kind == VALUE_ARGUMENT_LIST)?)?;
         let SymbolHandle::Callable(callee) = SemanticBackend::call(self, owner)?.symbol else { return None };
-        let callee = CallableSymbol(crate::member_scopes::unwrap_substitution_overrides(CallableSymbol(callee)).0);
+        let callee = CallableSymbol::new(crate::member_scopes::unwrap_substitution_overrides(CallableSymbol::new(callee)).raw());
         let text = t.node_text(node);
         let text = text.strip_prefix('`').and_then(|x| x.strip_suffix('`')).unwrap_or(text);
         let parameter = callee.data().signature.get()?.value_parameters.iter().find(|p| p.name.as_str() == text)?;
-        Some(SymbolHandle::Callable(parameter.symbol?.0))
+        Some(SymbolHandle::Callable(parameter.symbol?.raw()))
     }
 
     /// `tree` must be the tree the file's HIR was built from; `header_diagnostics` are the
@@ -205,9 +205,9 @@ impl<'t> FileSemantic<'t> {
             if d.source.kind == SrcKind::Real && !d.source.node.is_none() {
                 if let Some(s) = file_symbols.get(DeclId::new(i as u32)) {
                     let h = match s {
-                        crate::source_provider::DeclSymbol::Class(c) => SymbolHandle::Class(c.0),
-                        crate::source_provider::DeclSymbol::Callable(c) => SymbolHandle::Callable(c.0),
-                        crate::source_provider::DeclSymbol::TypeParameter(p) => SymbolHandle::TypeParameter(p.0),
+                        crate::source_provider::DeclSymbol::Class(c) => SymbolHandle::Class(c.raw()),
+                        crate::source_provider::DeclSymbol::Callable(c) => SymbolHandle::Callable(c.raw()),
+                        crate::source_provider::DeclSymbol::TypeParameter(p) => SymbolHandle::TypeParameter(p.raw()),
                     };
                     decls.or_insert(d.source.node.0, h);
                 }
@@ -231,9 +231,9 @@ impl<'t> FileSemantic<'t> {
                 }
                 if let Some(Some(s)) = b.decl_symbols.get(i) {
                     let h = match *s {
-                        LocalSymbol::Callable(c) => SymbolHandle::Callable(c.0),
-                        LocalSymbol::Class(c) => SymbolHandle::Class(c.0),
-                        LocalSymbol::TypeParameter(p) => SymbolHandle::TypeParameter(p.0),
+                        LocalSymbol::Callable(c) => SymbolHandle::Callable(c.raw()),
+                        LocalSymbol::Class(c) => SymbolHandle::Class(c.raw()),
+                        LocalSymbol::TypeParameter(p) => SymbolHandle::TypeParameter(p.raw()),
                     };
                     decls.or_insert(d.source.node.0, h);
                 }
@@ -439,7 +439,7 @@ impl<'t> FileSemantic<'t> {
         let explicit_receiver = explicit_receiver.map(|r| arena.expr(r).source).filter(|s| s.kind == SrcKind::Real && !s.node.is_none()).map(|s| NodeId(s.node.0));
         Some(api::CallInfo {
             kind,
-            symbol: SymbolHandle::Callable(symbol.0),
+            symbol: SymbolHandle::Callable(symbol.raw()),
             node,
             dispatch_receiver: resolved.and_then(|r| r.dispatch_receiver).and_then(ty_of),
             extension_receiver: resolved.and_then(|r| r.extension_receiver).and_then(ty_of),
@@ -972,7 +972,7 @@ impl SemanticBackend for FileSemantic<'_> {
     fn reference(&self, node: NodeId) -> Option<SymbolHandle> {
         let resolved = |r: &Reference| match r {
             Reference::ResolvedNamed { symbol: ResolvedSymbol::Callable(c), .. } | Reference::ResolvedError { symbol: ResolvedSymbol::Callable(c), .. } => {
-                Some(SymbolHandle::Callable(crate::member_scopes::unwrap_substitution_overrides(*c).0))
+                Some(SymbolHandle::Callable(crate::member_scopes::unwrap_substitution_overrides(*c).raw()))
             }
             Reference::ResolvedNamed { symbol, .. } | Reference::ResolvedError { symbol, .. } => Some(sym_handle(*symbol)),
             _ => None,
@@ -989,7 +989,7 @@ impl SemanticBackend for FileSemantic<'_> {
                 x = *original;
             }
             match &arena.expr(x).kind {
-                ExprKind::ResolvedQualifier(q) => return q.symbol.map(|c| SymbolHandle::Class(c.0)),
+                ExprKind::ResolvedQualifier(q) => return q.symbol.map(|c| SymbolHandle::Class(c.raw())),
                 ExprKind::QualifiedAccess { callee, .. } | ExprKind::CallableReference { callee, .. } => {
                     if let Some(s) = resolved(callee) {
                         return Some(s);
@@ -1128,7 +1128,7 @@ impl SemanticBackend for FileSemantic<'_> {
             _ => t,
         };
         match t.kind() {
-            TypeKind::Class { class, .. } => self.class_symbol(*class).map(|c| SymbolHandle::Class(c.0)),
+            TypeKind::Class { class, .. } => self.class_symbol(*class).map(|c| SymbolHandle::Class(c.raw())),
             _ => None,
         }
     }
@@ -1151,13 +1151,13 @@ impl SemanticBackend for FileSemantic<'_> {
     fn top_level_callables(&self, package: &str, name: &str) -> Vec<SymbolHandle> {
         let mut out = crate::providers::Callables::new();
         self.phase.r.top_level_callables(self.session, FqName::parse(package), Name::new(name), &mut out);
-        out.into_iter().map(|s| SymbolHandle::Callable(s.0)).collect()
+        out.into_iter().map(|s| SymbolHandle::Callable(s.raw())).collect()
     }
 
     fn symbol_info(&self, symbol: SymbolHandle) -> api::SymbolInfo {
         match symbol {
             SymbolHandle::Callable(c) => {
-                let c = CallableSymbol(c);
+                let c = CallableSymbol::new(c);
                 let d = c.data();
                 let is_local = matches!(d.origin, Origin::Local { .. }) || matches!(d.kind, CallableKind::LocalVariable | CallableKind::AnonymousFunction);
                 let kind = match d.kind {
@@ -1193,7 +1193,7 @@ impl SemanticBackend for FileSemantic<'_> {
                 }
             }
             SymbolHandle::Class(c) => {
-                let c = ClassSymbol(c);
+                let c = ClassSymbol::new(c);
                 let d = c.data();
                 let kind = match d.like {
                     ClassLikeKind::TypeAlias => api::SymbolKind::TypeAlias,
@@ -1224,7 +1224,7 @@ impl SemanticBackend for FileSemantic<'_> {
                 }
             }
             SymbolHandle::TypeParameter(p) => {
-                let p = TypeParamId(p);
+                let p = TypeParamId::new(p);
                 let name = p.name().as_str().to_owned();
                 api::SymbolInfo {
                     kind: api::SymbolKind::TypeParameter,
@@ -1246,14 +1246,14 @@ impl SemanticBackend for FileSemantic<'_> {
 
     fn property_accessor(&self, symbol: SymbolHandle, setter: bool) -> Option<SymbolHandle> {
         let SymbolHandle::Callable(c) = symbol else { return None };
-        let accessors = CallableSymbol(c).data().accessors.get()?;
-        (if setter { accessors.setter } else { accessors.getter }).map(|s| SymbolHandle::Callable(s.0))
+        let accessors = CallableSymbol::new(c).data().accessors.get()?;
+        (if setter { accessors.setter } else { accessors.getter }).map(|s| SymbolHandle::Callable(s.raw()))
     }
 
     fn value_parameters(&self, symbol: SymbolHandle) -> Vec<api::ParameterInfo> {
         let SymbolHandle::Callable(c) = symbol else { return Vec::new() };
         // Lambdas: the parameters of the resolved declaration, including an implicit `it`.
-        if let (CallableKind::AnonymousFunction, Origin::Local { file, body, decl, .. }) = (CallableSymbol(c).kind(), CallableSymbol(c).data().origin) {
+        if let (CallableKind::AnonymousFunction, Origin::Local { file, body, decl, .. }) = (CallableSymbol::new(c).kind(), CallableSymbol::new(c).data().origin) {
             let Some(b) = self.phase.resolved(file, body) else { return Vec::new() };
             let ktrs_sema::hir::DeclKind::AnonymousFunction(af) = &b.arena.decl(decl).kind else { return Vec::new() };
             return af
@@ -1269,12 +1269,12 @@ impl SemanticBackend for FileSemantic<'_> {
                         has_default_value: false,
                         is_noinline: false,
                         is_crossinline: false,
-                        symbol: Some(SymbolHandle::Callable(ps.0)),
+                        symbol: Some(SymbolHandle::Callable(ps.raw())),
                     })
                 })
                 .collect();
         }
-        let Some(sig) = CallableSymbol(c).data().signature.get() else { return Vec::new() };
+        let Some(sig) = CallableSymbol::new(c).data().signature.get() else { return Vec::new() };
         sig.value_parameters
             .iter()
             .map(|p| api::ParameterInfo {
@@ -1284,7 +1284,7 @@ impl SemanticBackend for FileSemantic<'_> {
                 has_default_value: p.has_default,
                 is_noinline: p.is_noinline,
                 is_crossinline: p.is_crossinline,
-                symbol: p.symbol.map(|s| SymbolHandle::Callable(s.0)),
+                symbol: p.symbol.map(|s| SymbolHandle::Callable(s.raw())),
             })
             .collect()
     }
@@ -1292,43 +1292,43 @@ impl SemanticBackend for FileSemantic<'_> {
     fn return_type(&self, symbol: SymbolHandle) -> Option<TypeHandle> {
         match symbol {
             SymbolHandle::Callable(c) => {
-                let c = CallableSymbol(c);
+                let c = CallableSymbol::new(c);
                 match c.data().return_type.get() {
                     Some(t) => Some(th(*t)),
                     None => Some(th(crate::body::implicit::return_type(self.phase, c))),
                 }
             }
-            SymbolHandle::Class(c) => Some(th(crate::member_scopes::default_type(ClassSymbol(c)))),
-            SymbolHandle::TypeParameter(p) => Some(th(TypeId::type_parameter(TypeParamId(p), false))),
+            SymbolHandle::Class(c) => Some(th(crate::member_scopes::default_type(ClassSymbol::new(c)))),
+            SymbolHandle::TypeParameter(p) => Some(th(TypeId::type_parameter(TypeParamId::new(p), false))),
         }
     }
 
     fn receiver_type(&self, symbol: SymbolHandle) -> Option<TypeHandle> {
         let SymbolHandle::Callable(c) = symbol else { return None };
-        CallableSymbol(c).data().signature.get().and_then(|s| s.receiver).map(th)
+        CallableSymbol::new(c).data().signature.get().and_then(|s| s.receiver).map(th)
     }
 
     fn type_parameters(&self, symbol: SymbolHandle) -> Vec<SymbolHandle> {
         let params: &[TypeParamId] = match symbol {
-            SymbolHandle::Callable(c) => &CallableSymbol(c).data().type_parameters,
-            SymbolHandle::Class(c) => &ClassSymbol(c).data().type_parameters,
+            SymbolHandle::Callable(c) => &CallableSymbol::new(c).data().type_parameters,
+            SymbolHandle::Class(c) => &ClassSymbol::new(c).data().type_parameters,
             SymbolHandle::TypeParameter(_) => &[],
         };
-        params.iter().map(|p| SymbolHandle::TypeParameter(p.0)).collect()
+        params.iter().map(|p| SymbolHandle::TypeParameter(p.raw())).collect()
     }
 
     fn annotations(&self, symbol: SymbolHandle) -> Vec<api::AnnotationInfo> {
         let annotations = match symbol {
-            SymbolHandle::Callable(c) => CallableSymbol(c).data().annotations.get(),
-            SymbolHandle::Class(c) => ClassSymbol(c).data().annotations.get(),
-            SymbolHandle::TypeParameter(p) => TypeParamId(p).data().annotations.get(),
+            SymbolHandle::Callable(c) => CallableSymbol::new(c).data().annotations.get(),
+            SymbolHandle::Class(c) => ClassSymbol::new(c).data().annotations.get(),
+            SymbolHandle::TypeParameter(p) => TypeParamId::new(p).data().annotations.get(),
         };
         annotations.map(|a| a.iter().map(|x| self.convert_annotation(x)).collect()).unwrap_or_default()
     }
 
     fn overridden(&self, symbol: SymbolHandle) -> Vec<SymbolHandle> {
         let SymbolHandle::Callable(c) = symbol else { return Vec::new() };
-        let c = CallableSymbol(c);
+        let c = CallableSymbol::new(c);
         let Some(class) = c.data().dispatch_class.and_then(|id| self.class_symbol(id)) else { return Vec::new() };
         if !matches!(c.kind(), CallableKind::Function | CallableKind::Property) {
             return Vec::new();
@@ -1343,7 +1343,7 @@ impl SemanticBackend for FileSemantic<'_> {
                 vec![crate::member_scopes::unwrap_substitution_overrides(s)]
             };
             for u in unwrapped {
-                let h = SymbolHandle::Callable(crate::member_scopes::unwrap_substitution_overrides(u).0);
+                let h = SymbolHandle::Callable(crate::member_scopes::unwrap_substitution_overrides(u).raw());
                 if !out.contains(&h) {
                     out.push(h);
                 }
@@ -1354,13 +1354,13 @@ impl SemanticBackend for FileSemantic<'_> {
 
     fn supertypes(&self, class: SymbolHandle) -> Vec<TypeHandle> {
         let SymbolHandle::Class(c) = class else { return Vec::new() };
-        ClassSymbol(c).data().supertypes.get().map(|s| s.iter().map(|t| th(*t)).collect()).unwrap_or_default()
+        ClassSymbol::new(c).data().supertypes.get().map(|s| s.iter().map(|t| th(*t)).collect()).unwrap_or_default()
     }
 
     fn declaration_node(&self, symbol: SymbolHandle) -> Option<NodeId> {
         match symbol {
-            SymbolHandle::Callable(c) => self.file_tree_node(CallableSymbol(c).data().origin),
-            SymbolHandle::Class(c) => self.file_tree_node(ClassSymbol(c).data().origin),
+            SymbolHandle::Callable(c) => self.file_tree_node(CallableSymbol::new(c).data().origin),
+            SymbolHandle::Class(c) => self.file_tree_node(ClassSymbol::new(c).data().origin),
             SymbolHandle::TypeParameter(_) => None,
         }
     }
@@ -1371,8 +1371,8 @@ impl SemanticBackend for FileSemantic<'_> {
             return true;
         }
         let origin = match symbol {
-            SymbolHandle::Callable(c) => CallableSymbol(c).data().origin,
-            SymbolHandle::Class(c) => ClassSymbol(c).data().origin,
+            SymbolHandle::Callable(c) => CallableSymbol::new(c).data().origin,
+            SymbolHandle::Class(c) => ClassSymbol::new(c).data().origin,
             SymbolHandle::TypeParameter(_) => return false,
         };
         let file = match origin {
@@ -1390,26 +1390,26 @@ impl SemanticBackend for FileSemantic<'_> {
 
     fn declared_members(&self, class: SymbolHandle) -> Vec<SymbolHandle> {
         let SymbolHandle::Class(c) = class else { return Vec::new() };
-        let Some(m) = ClassSymbol(c).data().members.get() else { return Vec::new() };
-        let mut out: Vec<SymbolHandle> = m.constructors.iter().map(|s| SymbolHandle::Callable(s.0)).collect();
+        let Some(m) = ClassSymbol::new(c).data().members.get() else { return Vec::new() };
+        let mut out: Vec<SymbolHandle> = m.constructors.iter().map(|s| SymbolHandle::Callable(s.raw())).collect();
         let mut callables: Vec<CallableSymbol> = m.callables.values().flatten().copied().chain(m.static_callables.values().flatten().copied()).collect();
         callables.sort();
-        out.extend(callables.into_iter().map(|s| SymbolHandle::Callable(s.0)));
+        out.extend(callables.into_iter().map(|s| SymbolHandle::Callable(s.raw())));
         let mut nested: Vec<ClassId> = m.classifiers.values().copied().collect();
         nested.sort_by_key(|c| c.as_string());
-        out.extend(nested.into_iter().filter_map(|id| self.class_symbol(id)).map(|s| SymbolHandle::Class(s.0)));
+        out.extend(nested.into_iter().filter_map(|id| self.class_symbol(id)).map(|s| SymbolHandle::Class(s.raw())));
         out
     }
 
     fn member_scope_callables(&self, class: SymbolHandle) -> Vec<SymbolHandle> {
         let SymbolHandle::Class(c) = class else { return Vec::new() };
-        let scope = self.phase.scope_session(self.session).unsubstituted_scope(ClassSymbol(c));
+        let scope = self.phase.scope_session(self.session).unsubstituted_scope(ClassSymbol::new(c));
         let mut names: Vec<Name> = scope.callable_names().iter().copied().collect();
         names.sort_by(|a, b| a.as_str().cmp(b.as_str()));
         let mut out = Vec::new();
         for n in names {
-            scope.process_functions_by_name(n, &mut |f| out.push(SymbolHandle::Callable(f.0)));
-            scope.process_properties_by_name(n, &mut |p| out.push(SymbolHandle::Callable(p.0)));
+            scope.process_functions_by_name(n, &mut |f| out.push(SymbolHandle::Callable(f.raw())));
+            scope.process_properties_by_name(n, &mut |p| out.push(SymbolHandle::Callable(p.raw())));
         }
         out
     }

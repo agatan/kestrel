@@ -14,8 +14,27 @@ use crate::intern::Interner;
 use crate::name::ClassId;
 
 /// Id of a declared type parameter (global, see `symbols`).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, PartialOrd, Ord)]
-pub struct TypeParamId(pub u32);
+/// Stored as `id + 1` (`Option` of it needs no extra space); order, hash and `Debug` are
+/// those of the plain id.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct TypeParamId(crate::name::IdNz);
+
+impl TypeParamId {
+    #[inline]
+    pub const fn new(id: u32) -> TypeParamId {
+        TypeParamId(crate::name::IdNz::new(id))
+    }
+    #[inline]
+    pub const fn raw(self) -> u32 {
+        self.0.get()
+    }
+}
+
+impl std::fmt::Debug for TypeParamId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "TypeParamId({})", self.raw())
+    }
+}
 
 /// Id of an inference type variable (unique per constraint system creation).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, PartialOrd, Ord)]

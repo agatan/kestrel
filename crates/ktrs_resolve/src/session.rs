@@ -306,7 +306,7 @@ impl Resolver {
                 slots.fill(EMPTY_SLOT);
             }
             let (s, c, v) = slots[slot];
-            (s == session.0 && c == id.raw()).then(|| (v != u32::MAX).then_some(ClassSymbol(v)))
+            (s == session.0 && c == id.raw()).then(|| (v != u32::MAX).then(|| ClassSymbol::new(v)))
         });
         if let Some(c) = front {
             return c;
@@ -315,7 +315,7 @@ impl Resolver {
         let c = s.class_memo.get_or_compute(id, || self.class_like_uncached(s, id));
         CLASS_FRONT.with_borrow_mut(|(e, slots)| {
             if *e == epoch {
-                slots[slot] = (session.0, id.raw(), c.map_or(u32::MAX, |c| c.0));
+                slots[slot] = (session.0, id.raw(), c.map_or(u32::MAX, |c| c.raw()));
             }
         });
         c
