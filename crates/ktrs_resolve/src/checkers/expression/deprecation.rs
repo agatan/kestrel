@@ -201,7 +201,9 @@ pub fn deprecation_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, reporter:
 /// `FirDeprecatedQualifierChecker` (the qualifier's classifier).
 pub fn deprecated_qualifier_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, reporter: &mut Reporter<'_>) {
     let ExprKind::ResolvedQualifier(q) = &e.expr.kind else { return };
-    if is_excluded(e.expr.source) || matches!(e.expr.source.kind, SrcKind::Desugared(_)) {
+    // `isExcludedSourceKind` (generated data class members, properties from parameters,
+    // implicit receivers: no source of their own).
+    if is_excluded(e.expr.source) || e.expr.source.kind == SrcKind::Implicit || e.expr.source.node.is_none() {
         return;
     }
     let Some(symbol) = q.symbol else { return };

@@ -454,6 +454,13 @@ fn deprecated_imports() {
 }
 
 #[test]
+fn deprecated_object_used_as_qualifier() {
+    if stdlib_jar().is_none() { return; }
+    let d = check_resolved("@Deprecated(\"old\") object O { val c = 1; operator fun get(i: Int) = i }\nfun f(m: MutableMap<Int, Int>): Int { m[O.c] = 2; return O.c + O[1] }\n", &["DEPRECATION"]);
+    assert_eq!(d.len(), 3, "{d:#?}");
+}
+
+#[test]
 fn overrides_and_parameter_names() {
     if stdlib_jar().is_none() {
         return;
