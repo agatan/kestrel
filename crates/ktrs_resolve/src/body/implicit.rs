@@ -173,7 +173,10 @@ impl BodyResolver {
             Some((&class, rest)) => {
                 let sym = self.file_class(class);
                 let label = self.file.decl(class).name;
-                let primary = None;
+                // `forRegularClassBody`: members see the primary constructor parameters.
+                let r = ktrs_sema::hir::DeclRef::File(class);
+                let DeclKind::Class(c) = self.decl(r).kind.clone() else { unreachable!("designation through a non-class") };
+                let primary = self.primary_constructor_parameter_scopes(r, &c.declarations);
                 let key = crate::dfa::host::DeclKey { body: None, decl: class };
                 self.with_containing_class(sym, |this| {
                     this.with_switched_tower_data_mode_for_static_nested_class(sym, |this| {

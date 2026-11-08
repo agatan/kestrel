@@ -42,3 +42,23 @@ class Tuner {
 }
 "#);
 }
+
+/// The initializer of a property with an implicit type sees the primary constructor
+/// parameters also when another file needs the type first.
+#[test]
+fn implicit_property_type_with_constructor_parameter_needed_by_other_file() {
+    let classpath: Vec<_> = stdlib_jar().into_iter().collect();
+    let module = MemoryModule {
+        name: "sample".into(),
+        files: vec![
+            ("user.kt".into(), "object Concrete : Base(\"t\")\nval length = Concrete.column.length\n".into()),
+            ("base.kt".into(), "abstract class Base(name: String) {\n    val column = \"fk_${name}_id\"\n}\n".into()),
+        ],
+        dependencies: vec![],
+        friends: vec![],
+        language: LanguageVersionSettings::default(),
+    };
+    let project = build(&[module], &classpath).resolve_all();
+    assert!(project.internal_errors.is_empty(), "{:?}", project.internal_errors);
+    assert!(project.diagnostics.is_empty(), "{:?}", project.diagnostics.iter().map(|(d, r)| (d.factory, &d.args, r)).collect::<Vec<_>>());
+}

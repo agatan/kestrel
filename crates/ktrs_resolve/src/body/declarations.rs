@@ -210,7 +210,7 @@ impl BodyResolver {
     }
 
     /// `scopesWithPrimaryConstructorParameters` (pure parameters, all parameters).
-    fn primary_constructor_parameter_scopes(&mut self, class: DeclRef, members: &[DeclId]) -> Option<(FirLocalScope, FirLocalScope)> {
+    pub(super) fn primary_constructor_parameter_scopes(&mut self, class: DeclRef, members: &[DeclId]) -> Option<(FirLocalScope, FirLocalScope)> {
         let ctor = members.iter().copied().find(|m| matches!(&self.decl(self.same_arena(class, *m)).kind, DeclKind::Constructor(_)))?;
         let cr = self.same_arena(class, ctor);
         let DeclKind::Constructor(c) = self.decl(cr).kind.clone() else { unreachable!() };
