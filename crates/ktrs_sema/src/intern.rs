@@ -37,7 +37,8 @@ static INTERNER_INDEX: std::sync::atomic::AtomicUsize = std::sync::atomic::Atomi
 
 /// Hash-consing table mapping values to dense `u32` ids.
 pub struct Interner<T: 'static + Eq + Hash + Send + Sync> {
-    shards: Box<[RwLock<HashTable<(&'static T, u32)>>]>,
+    /// Ids by hash (the values are reached through `values`: 4 bytes per entry).
+    shards: Box<[RwLock<HashTable<u32>>]>,
     values: boxcar::Vec<&'static T>,
     /// Process-unique index of this interner's front caches.
     index: usize,
@@ -96,7 +97,7 @@ impl<T: 'static + Eq + Hash + Send + Sync> Interner<T> {
     }
 
     #[inline]
-    fn shard(&self, hash: u64) -> &RwLock<HashTable<(&'static T, u32)>> {
+    fn shard(&self, hash: u64) -> &RwLock<HashTable<u32>> {
         // Middle bits: hashbrown uses the low bits for buckets and the top 7 bits for tags.
         &self.shards[(hash >> 40) as usize % SHARDS]
     }
@@ -112,19 +113,21 @@ impl<T: 'static + Eq + Hash + Send + Sync> Interner<T> {
             return id;
         }
         let shard = self.shard(hash);
-        if let Some(&(v, id)) = shard.read().find(hash, |e| e.0.borrow() == key) {
+        if let Some(&id) = shard.read().find(hash, |&e| self.get(e).borrow() == key) {
+            let v = self.get(id);
             self.front_put(hash, v, id);
             return id;
         }
         let mut w = shard.write();
-        if let Some(&(v, id)) = w.find(hash, |e| e.0.borrow() == key) {
+        if let Some(&id) = w.find(hash, |&e| self.get(e).borrow() == key) {
+            let v = self.get(id);
             drop(w);
             self.front_put(hash, v, id);
             return id;
         }
         let leaked: &'static T = Box::leak(Box::new(to_owned(key)));
         let id = self.values.push(leaked) as u32;
-        w.insert_unique(hash, (leaked, id), |e| FxBuildHasher.hash_one(e.0.borrow()));
+        w.insert_unique(hash, id, |&e| FxBuildHasher.hash_one(self.get(e).borrow()));
         drop(w);
         self.front_put(hash, leaked, id);
         id
@@ -137,19 +140,21 @@ impl<T: 'static + Eq + Hash + Send + Sync> Interner<T> {
             return id;
         }
         let shard = self.shard(hash);
-        if let Some(&(v, id)) = shard.read().find(hash, |e| *e.0 == value) {
+        if let Some(&id) = shard.read().find(hash, |&e| *self.get(e) == value) {
+            let v = self.get(id);
             self.front_put(hash, v, id);
             return id;
         }
         let mut w = shard.write();
-        if let Some(&(v, id)) = w.find(hash, |e| *e.0 == value) {
+        if let Some(&id) = w.find(hash, |&e| *self.get(e) == value) {
+            let v = self.get(id);
             drop(w);
             self.front_put(hash, v, id);
             return id;
         }
         let leaked: &'static T = Box::leak(Box::new(value));
         let id = self.values.push(leaked) as u32;
-        w.insert_unique(hash, (leaked, id), |e| FxBuildHasher.hash_one(e.0));
+        w.insert_unique(hash, id, |&e| FxBuildHasher.hash_one(self.get(e)));
         drop(w);
         self.front_put(hash, leaked, id);
         id
