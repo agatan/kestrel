@@ -511,7 +511,7 @@ impl Builder<'_> {
             if let Some(last) = last_composite.filter(|l| t.kind(*l) == BLOCK) {
                 let block = self.to_fir_block(Some(last));
                 let annotations = self.convert_annotation_entries(&KtAnnotatedExpression(e).annotation_entries(t));
-                self.e_mut(block).annotations.extend(annotations);
+                self.add_e_annotations(block, annotations);
                 return block;
             }
         }
@@ -551,7 +551,7 @@ impl Builder<'_> {
                                 expr.source.kind,
                                 SrcKind::Desugared(Desugaring::DesugaredIncrementOrDecrement { .. })
                             );
-                            !is_for_loop_block && expr.annotations.is_empty() && !is_inc_dec
+                            !is_for_loop_block && self.e_annotations(e).is_empty() && !is_inc_dec
                         }
                         _ => false,
                     };
@@ -960,7 +960,7 @@ impl Builder<'_> {
         let condition = self.to_fir_expression(expression.condition(t).map(|e| e.0), "No condition in do-while loop", condition_node);
         let block = self.to_fir_block(expression.body(t).map(|e| e.0));
         self.ctx.fir_loop_targets.pop();
-        *self.e_mut(loop_expr) = Expr { source, kind: ExprKind::DoWhile { label, condition, block }, annotations: Default::default(), ty: None };
+        *self.e_mut(loop_expr) = Expr { source, kind: ExprKind::DoWhile { label, condition, block }, ty: None };
         loop_expr
     }
 
@@ -972,7 +972,7 @@ impl Builder<'_> {
         let (loop_expr, label) = self.prepare_target(expression.0);
         let block = self.to_fir_block(expression.body(t).map(|e| e.0));
         self.ctx.fir_loop_targets.pop();
-        *self.e_mut(loop_expr) = Expr { source, kind: ExprKind::While { label, condition, block }, annotations: Default::default(), ty: None };
+        *self.e_mut(loop_expr) = Expr { source, kind: ExprKind::While { label, condition, block }, ty: None };
         loop_expr
     }
 
@@ -1031,7 +1031,7 @@ impl Builder<'_> {
         block_statements.push(Stmt::Expr(body));
         let block = self.block(while_source, block_statements);
         self.ctx.fir_loop_targets.pop();
-        *self.e_mut(loop_expr) = Expr { source: while_source, kind: ExprKind::While { label, condition, block }, annotations: Default::default(), ty: None };
+        *self.e_mut(loop_expr) = Expr { source: while_source, kind: ExprKind::While { label, condition, block }, ty: None };
         statements.push(Stmt::Expr(loop_expr));
         self.block(fake_source, statements)
     }
@@ -1239,7 +1239,7 @@ impl Builder<'_> {
                     self.ctx.array_set_argument.insert(unwrapped_lhs, rhs);
                 }
                 let result = self.convert_assignment_operand(unwrapped_lhs, whole);
-                self.e_mut(result).annotations.extend(annotations);
+                self.add_e_annotations(result, annotations);
                 block_source = self.e(result).source.with_kind(Desugaring::IndexedAssignmentCoercionBlock);
                 let result = if self.is_qualified_access(result) { self.pull_up_safe_call_if_necessary(result) } else { result };
                 statements.push(Stmt::Expr(result));
@@ -1284,7 +1284,7 @@ impl Builder<'_> {
                     b.generate_assignment_operator_call(op, base_source, lhs_receiver, rhs_expression, annotations)
                 } else {
                     let e = b.expr(base_source, ExprKind::AugmentedAssignment { op, lhs: actual_receiver, rhs: rhs_expression });
-                    b.e_mut(e).annotations = annotations.into();
+                    b.set_e_annotations(e, annotations);
                     e
                 }
             });
@@ -1295,7 +1295,7 @@ impl Builder<'_> {
             if let ExprKind::SafeCall { selector, .. } = self.e(converted).kind {
                 // `putAssignmentToSafeCall`
                 let assignment = self.expr(base_source, ExprKind::Assignment { lvalue: selector, rvalue: rhs_expression });
-                self.e_mut(assignment).annotations = annotations.into();
+                self.set_e_annotations(assignment, annotations);
                 if let ExprKind::SafeCall { selector, .. } = &mut self.e_mut(converted).kind {
                     *selector = assignment;
                 }
@@ -1317,7 +1317,7 @@ impl Builder<'_> {
             _ => assignment_lvalue,
         };
         let e = self.expr(base_source, ExprKind::Assignment { lvalue, rvalue: rhs_expression });
-        self.e_mut(e).annotations = annotations.into();
+        self.set_e_annotations(e, annotations);
         e
     }
 
@@ -1344,7 +1344,7 @@ impl Builder<'_> {
             return self.generate_assignment_operator_call(op, base_source, receiver, rhs, annotations);
         }
         let e = self.expr(base_source, ExprKind::IndexedAccessAugmentedAssignment { op, lhs_get_call: receiver, rhs, array_access_source });
-        self.e_mut(e).annotations = annotations.into();
+        self.set_e_annotations(e, annotations);
         e
     }
 
@@ -1366,7 +1366,7 @@ impl Builder<'_> {
         };
         let argument = positional(self.e(rhs).source, rhs);
         let e = self.call(source, Reference::Named { name, source }, Some(receiver), vec![argument], CallOrigin::Operator);
-        self.e_mut(e).annotations = annotations.into();
+        self.set_e_annotations(e, annotations);
         e
     }
 
@@ -1756,7 +1756,8 @@ impl Builder<'_> {
                 source,
                 ExprKind::Call { callee, explicit_receiver, type_arguments, arguments: new_arguments.into(), origin, is_implicit_invoke: true, is_call_with_explicit_receiver: true, resolved: None },
             );
-            self.e_mut(e).annotations = old.annotations;
+            let old_annotations = self.e_annotations(fir_selector).to_vec();
+            self.set_e_annotations(e, old_annotations);
             return e;
         }
         self.set_explicit_receiver(fir_selector, receiver);
@@ -1876,7 +1877,7 @@ impl Builder<'_> {
                 let ExprKind::AnonymousFunction(d) = self.e_mut(e).kind else { unreachable!() };
                 self.d_mut(d).annotations.extend(annotations)
             }
-            Fir::Expr(e) => self.e_mut(e).annotations.extend(annotations),
+            Fir::Expr(e) => self.add_e_annotations(e, annotations),
             Fir::Decl(d) => self.d_mut(d).annotations.extend(annotations),
         }
         Some(result)

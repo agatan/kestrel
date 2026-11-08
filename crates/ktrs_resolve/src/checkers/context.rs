@@ -118,6 +118,12 @@ impl<'a> Arena<'a> {
             Arena::Body(_, b) => b.type_ref(id),
         }
     }
+    pub fn expr_annotations(self, id: ExprId) -> &'a [ExprId] {
+        match self {
+            Arena::File(f) => f.expr_annotations(id),
+            Arena::Body(_, b) => b.expr_annotations(id),
+        }
+    }
     pub fn body_id(self) -> Option<BodyId> {
         match self {
             Arena::File(_) => None,

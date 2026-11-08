@@ -738,9 +738,6 @@ pub struct Label {
 pub struct Expr {
     pub source: Source,
     pub kind: ExprKind,
-    /// Annotations on annotated expressions / statements (usually none: a thin vector keeps
-    /// the expression small).
-    pub annotations: thin_vec::ThinVec<ExprId>,
     /// `coneTypeOrNull`: `None` in raw HIR and for statements that are not expressions.
     pub ty: Option<TypeId>,
 }
@@ -1341,11 +1338,17 @@ pub struct ResolvedQualifier {
 /// Ids (`ExprId`, `DeclId`, `TypeRefId`) are relative to the arena that contains the node:
 /// nodes of non-local declarations live in the `HirFile` arenas, everything inside a body in
 /// that body's arena.
+/// Side table of the annotations of annotated expressions / statements of one arena.
+pub type ExprAnnotations = rustc_hash::FxHashMap<ExprId, thin_vec::ThinVec<ExprId>>;
+
 #[derive(Clone, Debug, Default)]
 pub struct Body {
     pub exprs: Vec<Expr>,
     pub type_refs: Vec<TypeRef>,
     pub decls: Vec<Decl>,
+    /// Annotations of annotated expressions / statements, by expression (a side table: almost
+    /// no expression has any).
+    pub expr_annotations: ExprAnnotations,
 }
 
 impl Body {
@@ -1354,10 +1357,16 @@ impl Body {
         self.exprs.shrink_to_fit();
         self.type_refs.shrink_to_fit();
         self.decls.shrink_to_fit();
+        self.expr_annotations.shrink_to_fit();
     }
     #[inline]
     pub fn expr(&self, id: ExprId) -> &Expr {
         &self.exprs[id.idx()]
+    }
+    /// The annotations of expression `id` (usually none).
+    #[inline]
+    pub fn expr_annotations(&self, id: ExprId) -> &[ExprId] {
+        self.expr_annotations.get(&id).map_or(&[], |a| &a[..])
     }
     #[inline]
     pub fn decl(&self, id: DeclId) -> &Decl {
@@ -1404,10 +1413,17 @@ pub struct HirFile {
     /// Expressions appearing outside bodies (annotation calls of non-local declarations and
     /// type references; their arguments are in bodies).
     pub exprs: Vec<Expr>,
+    /// Annotations of the file arena's expressions (see [`Body::expr_annotations`]).
+    pub expr_annotations: ExprAnnotations,
     pub bodies: Vec<Body>,
 }
 
 impl HirFile {
+    /// The annotations of expression `id` of the file arena (usually none).
+    #[inline]
+    pub fn expr_annotations(&self, id: ExprId) -> &[ExprId] {
+        self.expr_annotations.get(&id).map_or(&[], |a| &a[..])
+    }
     #[inline]
     pub fn decl(&self, id: DeclId) -> &Decl {
         &self.decls[id.idx()]

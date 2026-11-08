@@ -376,7 +376,7 @@ impl<'t> Builder<'t> {
 
     pub fn expr(&mut self, source: Source, kind: ExprKind) -> ExprId {
         let id = ExprId::new(self.arena.exprs.len() as u32);
-        self.arena.exprs.push(Expr { source, kind, annotations: Default::default(), ty: None });
+        self.arena.exprs.push(Expr { source, kind, ty: None });
         id
     }
 
@@ -390,6 +390,25 @@ impl<'t> Builder<'t> {
 
     pub fn e_mut(&mut self, id: ExprId) -> &mut Expr {
         &mut self.arena.exprs[id.idx()]
+    }
+
+    /// The annotations of expression `id` of the current arena.
+    pub fn e_annotations(&self, id: ExprId) -> &[ExprId] {
+        self.arena.expr_annotations(id)
+    }
+
+    /// Appends annotations to expression `id` of the current arena.
+    pub fn add_e_annotations(&mut self, id: ExprId, annotations: impl IntoIterator<Item = ExprId>) {
+        let mut annotations = annotations.into_iter().peekable();
+        if annotations.peek().is_some() {
+            self.arena.expr_annotations.entry(id).or_default().extend(annotations);
+        }
+    }
+
+    /// Replaces the annotations of expression `id` of the current arena.
+    pub fn set_e_annotations(&mut self, id: ExprId, annotations: impl IntoIterator<Item = ExprId>) {
+        self.arena.expr_annotations.remove(&id);
+        self.add_e_annotations(id, annotations);
     }
 
     pub fn decl(&mut self, decl: Decl) -> DeclId {

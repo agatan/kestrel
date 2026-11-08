@@ -457,7 +457,7 @@ impl<'c, 'a> Collector<'c, 'a> {
         if is_call_or_assignment {
             self.ctx.calls_or_assignments.push(id);
         }
-        for &a in &expr.annotations {
+        for &a in arena.expr_annotations(id) {
             self.visit_expr(arena, a);
         }
         self.visit_children(arena, id);

@@ -274,7 +274,7 @@ impl BodyResolver {
     /// Allocates a node created by resolution.
     pub fn alloc(&mut self, source: Source, kind: ExprKind, ty: Option<TypeId>) -> ExprId {
         let id = ExprId::new(self.arena.exprs.len() as u32);
-        self.arena.exprs.push(Expr { source, kind, annotations: Default::default(), ty });
+        self.arena.exprs.push(Expr { source, kind, ty });
         id
     }
 
@@ -466,11 +466,11 @@ impl BodyResolver {
 
     /// Resolves the annotations of a node (`transformAnnotations`).
     pub fn transform_annotations_of(&mut self, id: ExprId) {
-        let annotations = std::mem::take(&mut self.e_mut(id).annotations);
+        let Some(annotations) = self.arena.expr_annotations.remove(&id) else { return };
         let mut out = Vec::with_capacity(annotations.len());
         for a in annotations {
             out.push(self.transform_expr(a, ResolutionMode::ContextIndependent));
         }
-        self.e_mut(id).annotations = out.into();
+        self.arena.expr_annotations.insert(id, out.into());
     }
 }

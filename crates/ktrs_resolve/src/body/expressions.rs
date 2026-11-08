@@ -1471,7 +1471,9 @@ impl BodyResolver {
         let lv_source = if left_source.node.is_none() { source.with_kind(Desugaring::DesugaredAssignmentLValueSourceIsNull) } else { left_source.with_kind(kind) };
         let lvalue = self.alloc(lv_source, ExprKind::DesugaredAssignmentValueReference { expression: unwrapped_left }, None);
         let assignment = self.alloc(source.with_kind(kind), ExprKind::Assignment { lvalue, rvalue: completed }, None);
-        self.e_mut(assignment).annotations = self.e(left).annotations.clone();
+        if let Some(a) = self.arena.expr_annotations.get(&left).cloned() {
+            self.arena.expr_annotations.insert(assignment, a);
+        }
         let stmt = match self.generate_explicit_receiver_temporary_variable(unwrapped_left, left_source.with_kind(kind)) {
             Some(tmp) => self.alloc(source.with_kind(kind), ExprKind::Block { statements: vec![Stmt::Decl(tmp), Stmt::Expr(assignment)].into() }, None),
             None => assignment,
@@ -1580,9 +1582,11 @@ impl BodyResolver {
             Some(Stmt::Expr(e)) => self.resolved_type(*e),
             _ => self.builtin_types().unit,
         };
-        let annotations = self.e(id).annotations.clone();
+        let annotations = self.arena.expr_annotations.get(&id).cloned();
         let block = self.alloc(desugared_source, ExprKind::Block { statements: statements.into() }, Some(last_type));
-        self.e_mut(block).annotations = annotations;
+        if let Some(a) = annotations {
+            self.arena.expr_annotations.insert(block, a);
+        }
         block
     }
 

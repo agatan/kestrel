@@ -167,6 +167,7 @@ impl Builder<'_> {
             decls: arena.decls,
             type_refs: arena.type_refs,
             exprs: arena.exprs,
+            expr_annotations: arena.expr_annotations,
             bodies,
         }
     }

@@ -168,7 +168,7 @@ fn file_opts_in(ctx: &CheckerContext<'_>, marker: ClassId) -> bool {
 
 /// Annotated statements and expressions enclosing the checked one.
 fn statement_opts_in(ctx: &CheckerContext<'_>, arena: Arena<'_>, marker: ClassId) -> bool {
-    ctx.containing_exprs.iter().any(|e| arena.expr(*e).annotations.iter().any(|a| annotation_call_accepts(ctx, a, arena.expr(*a), marker)))
+    ctx.containing_exprs.iter().any(|e| arena.expr_annotations(*e).iter().any(|a| annotation_call_accepts(ctx, a, arena.expr(*a), marker)))
 }
 
 /// Whether an annotation call is `@Marker` or `@OptIn(Marker::class)`; written names are

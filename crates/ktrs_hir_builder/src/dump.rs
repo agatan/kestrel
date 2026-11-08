@@ -27,6 +27,7 @@ struct Arena<'a> {
     exprs: &'a [Expr],
     decls: &'a [Decl],
     type_refs: &'a [TypeRef],
+    expr_annotations: &'a ExprAnnotations,
     body: Option<BodyId>,
 }
 
@@ -43,12 +44,12 @@ impl<'a> Dumper<'a> {
     }
 
     fn file_arena(&self) -> Arena<'a> {
-        Arena { exprs: &self.file.exprs, decls: &self.file.decls, type_refs: &self.file.type_refs, body: None }
+        Arena { exprs: &self.file.exprs, decls: &self.file.decls, type_refs: &self.file.type_refs, expr_annotations: &self.file.expr_annotations, body: None }
     }
 
     fn body_arena(&self, id: BodyId) -> Arena<'a> {
         let b = &self.file.bodies[id.idx()];
-        Arena { exprs: &b.exprs, decls: &b.decls, type_refs: &b.type_refs, body: Some(id) }
+        Arena { exprs: &b.exprs, decls: &b.decls, type_refs: &b.type_refs, expr_annotations: &b.expr_annotations, body: Some(id) }
     }
 
     fn run(mut self) -> String {
@@ -524,7 +525,7 @@ impl<'a> Dumper<'a> {
 
     fn expr(&mut self, a: Arena<'a>, id: ExprId) -> String {
         let e = &a.exprs[id.idx()];
-        let anns = self.annotations(a, &e.annotations);
+        let anns = self.annotations(a, a.expr_annotations.get(&id).map_or(&[], |v| &v[..]));
         let src = if self.tree.is_some() || matches!(e.source.kind, SrcKind::Desugared(_)) && self.tree.is_some() { self.src(e.source) } else { String::new() };
         let s = match &e.kind {
             ExprKind::Literal { kind, value, prefix } => {

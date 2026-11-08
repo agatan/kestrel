@@ -147,7 +147,7 @@ pub fn walk(arena: &Body, root: ExprId, f: &mut dyn FnMut(ExprId)) {
     while let Some(e) = stack.pop() {
         f(e);
         let expr = arena.expr(e);
-        stack.extend(expr.annotations.iter().copied());
+        stack.extend(arena.expr_annotations(e).iter().copied());
         match &expr.kind {
             ExprKind::Block { statements } => {
                 for s in statements {
