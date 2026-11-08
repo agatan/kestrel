@@ -53,9 +53,8 @@ classpaths) is exported with the private registry token obtained by Gradle itsel
 
 Incremental cache: output and exit code are byte-identical to an uncached run (checked on the
 real project: cold, warm, leaf edit, shared-module edit, revert; text and checkstyle). A session
-is re-analyzed when anything it depends on changes, transitively; an edit in a widely used
-module therefore re-checks nearly everything (no ABI-level invalidation yet). `--fix` does not
-use the lint cache.
+is re-analyzed when its sources or the declarations of a compilation it depends on change
+(transitively). `--fix` does not use the lint cache.
 Dependents are keyed by the declaration-level text of their dependencies (`cache::abi_text`:
 bodies of explicitly typed / `Unit` functions, typed property initializers and accessors, `init`
 blocks and secondary constructor bodies dropped; `inline`, `const` and `contract` bodies kept),
