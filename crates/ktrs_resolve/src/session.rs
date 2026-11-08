@@ -141,6 +141,9 @@ pub struct ResolveSession {
     supertypes_cache: CorrespondingSupertypesCache,
     class_memo: ShardedMemo<ClassId, Option<ClassSymbol>>,
     package_memo: ShardedMemo<FqName, bool>,
+    /// `top_level_callables` by (package, name): the session's sources, Java sources, source
+    /// dependencies, libraries and built-ins (cleared with `class_memo`).
+    callable_memo: ShardedMemo<(FqName, Name), std::sync::Arc<[CallableSymbol]>>,
     pub(crate) classes: FxHashMap<ClassSymbol, SourceClassInfo>,
     /// Per file (session file index): containing class declaration of each non-local declaration.
     pub(crate) parents: Vec<Vec<Option<DeclId>>>,
@@ -199,6 +202,7 @@ impl ResolveSession {
             supertypes_cache: CorrespondingSupertypesCache::new(),
             class_memo: ShardedMemo::new(),
             package_memo: ShardedMemo::new(),
+            callable_memo: ShardedMemo::new(),
             classes,
             parents,
             imports: (0..n).map(|_| OnceLock::new()).collect(),
@@ -305,11 +309,22 @@ impl Resolver {
     pub(crate) fn clear_class_memos(&self) {
         for s in &self.sessions {
             s.class_memo.clear();
+            s.callable_memo.clear();
         }
     }
 
     /// `getTopLevelCallableSymbolsTo`.
     pub fn top_level_callables(&self, session: SessionId, package: FqName, name: Name, out: &mut Callables) {
+        let s = self.session(session);
+        let found = s.callable_memo.get_or_compute((package, name), || {
+            let mut all = Callables::new();
+            self.top_level_callables_uncached(session, package, name, &mut all);
+            all.into_iter().collect()
+        });
+        out.extend(found.iter().copied());
+    }
+
+    fn top_level_callables_uncached(&self, session: SessionId, package: FqName, name: Name, out: &mut Callables) {
         let s = self.session(session);
         s.sources.top_level_callables(package, name, out);
         if let Some(p) = &s.providers.java_sources {
@@ -782,14 +797,14 @@ impl TypeEnv for SessionEnv<'_> {
 
 // ----------------------------------------------------------------------------- memo
 
-const SHARDS: usize = 16;
+const SHARDS: usize = 64;
 
 /// Concurrent memo of a cheap, deterministic lookup (racing computations yield equal values).
 struct ShardedMemo<K, V> {
     shards: Box<[RwLock<FxHashMap<K, V>>]>,
 }
 
-impl<K: std::hash::Hash + Eq + Copy, V: Copy> ShardedMemo<K, V> {
+impl<K: std::hash::Hash + Eq + Copy, V: Clone> ShardedMemo<K, V> {
     fn new() -> Self {
         ShardedMemo { shards: (0..SHARDS).map(|_| RwLock::new(FxHashMap::default())).collect() }
     }
@@ -804,10 +819,10 @@ impl<K: std::hash::Hash + Eq + Copy, V: Copy> ShardedMemo<K, V> {
         use std::hash::BuildHasher;
         let shard = &self.shards[(FxBuildHasher.hash_one(k) >> 32) as usize % SHARDS];
         if let Some(v) = shard.read().get(&k) {
-            return *v;
+            return v.clone();
         }
         let v = f();
-        *shard.write().entry(k).or_insert(v)
+        shard.write().entry(k).or_insert(v).clone()
     }
 }
 
