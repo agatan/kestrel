@@ -611,14 +611,6 @@ pub fn resolve_root_part_of_qualifier(host: &dyn ResolutionHost, name: Name, sou
                 }),
                 None => {}
             }
-            if let Some(r) = &element.implicit_receiver {
-                // Nested classifiers of implicit receivers' classes.
-                if let Some(class) = r.ty().class_id().and_then(|c| s.resolver.class_like(s.session, c)) {
-                    if let Some(n) = crate::scopes::nested_classifier(s.resolver, s.session, class, name) {
-                        found.get_or_insert(n);
-                    }
-                }
-            }
             if found.is_some() {
                 break;
             }

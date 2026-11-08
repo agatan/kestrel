@@ -140,3 +140,17 @@ fn copy_of_local_data_class_as_argument() { assert_no_diagnostics("fun f(): Int 
 fn copy_of_same_named_local_data_classes() {
     assert_no_diagnostics("fun f(): Int { data class St(val n: Int)\n return St(0).copy(n = 1).n }\nfun g(): String { data class St(val s: String)\n return St(\"\").copy(s = \"x\").s }\n");
 }
+
+#[test]
+fn nested_lambda_in_lambda_of_supertype_constructor_call() {
+    assert_no_diagnostics(r#"
+open class Finder<K, V>(val fetch: (Set<K>, Int) -> Map<K, V>)
+class Code(val value: String)
+class Repo { fun find(codes: List<String>, at: Int): List<String> = codes }
+class CodeFinder(repository: Repo) : Finder<Code, String>(
+    fetch = { keys, at ->
+        repository.find(keys.map { it.value }, at).associateBy { Code(it) }
+    },
+)
+"#);
+}

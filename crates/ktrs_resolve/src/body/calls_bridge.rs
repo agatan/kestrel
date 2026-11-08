@@ -528,13 +528,29 @@ impl BodyResolver {
         } else {
             self.arena.type_ref(constructed_type).ty.or_else(|| self.resolve_type_ref_in_body(constructed_type)).filter(|t| !t.is_error()).map(|t| self.fully_expanded_type(t))
         };
+        // `callInfoForDelegatingConstructorCall`: the arguments of the constructed type (for the
+        // class's own type parameters) are the call's type arguments.
+        let type_arguments: Rc<[crate::calls::call_info::TypeArgument]> = match constructed {
+            Some(t) => {
+                let own = t.class_id().and_then(|c| self.r.class_like(self.session, c)).map_or(0, |c| self.r.own_type_parameter_count(c));
+                t.type_arguments()
+                    .iter()
+                    .take(own)
+                    .map(|a| match a.type_or_none() {
+                        Some(ty) => crate::calls::call_info::TypeArgument::Type { ty, source: Source::NONE },
+                        None => crate::calls::call_info::TypeArgument::Star { source: Source::NONE },
+                    })
+                    .collect()
+            }
+            None => Rc::new([]),
+        };
         let init = CallInfoInit {
             call_site: CallSite::DelegatedConstructorCall { expr: r },
             call_kind: CallKind::DelegatingConstructorCall,
             name: ktrs_sema::name::Name::new("<init>"),
             explicit_receiver: None,
             arguments: self.call_arguments(id),
-            type_arguments: Rc::new([]),
+            type_arguments,
             resolution_mode: ResolutionMode::ContextIndependent,
             origin: CallOrigin::Regular,
             implicit_invoke_mode: ImplicitInvokeMode::None,

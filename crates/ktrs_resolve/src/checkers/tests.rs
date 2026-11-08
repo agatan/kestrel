@@ -356,6 +356,20 @@ fn data_flow_based_exhaustiveness_after_merged_branches() {
 }
 
 #[test]
+fn extension_receiver_nested_classes_are_not_qualifier_roots() {
+    if stdlib_jar().is_none() {
+        return;
+    }
+    // `resolveRootPartOfQualifier` uses `createCurrentScopeList()`: the nested `Proto.Kind` of the
+    // extension receiver's class is not in scope; `Kind` is the top-level class.
+    let d = check_resolved(
+        "enum class Kind { A; companion object { fun from(x: Int): Kind = A } }\nclass Proto { enum class Kind { X } }\nfun Proto.convert(): Kind = Kind.from(1)\n",
+        &[],
+    );
+    assert!(d.is_empty(), "{d:#?}");
+}
+
+#[test]
 fn overrides_and_parameter_names() {
     if stdlib_jar().is_none() {
         return;
