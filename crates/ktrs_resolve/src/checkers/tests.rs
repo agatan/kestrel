@@ -74,7 +74,11 @@ pub fn check_resolved(text: &str, only: &[&str]) -> Vec<String> {
 
 /// [`check_resolved`] with `extra` source files next to `test.kt`.
 pub fn check_resolved_with(text: &str, extra: &[(&str, &str)], only: &[&str]) -> Vec<String> {
-    let settings = DiagnosticSettings::default();
+    check_resolved_with_settings(text, extra, only, DiagnosticSettings::default())
+}
+
+/// [`check_resolved_with`] with explicit diagnostic settings.
+pub fn check_resolved_with_settings(text: &str, extra: &[(&str, &str)], only: &[&str], settings: DiagnosticSettings) -> Vec<String> {
     let p = project_with(text, extra).resolve_all();
     let r = p.phase.r;
     let bodies = super::context::PhaseBodies { phase: p.phase, file: ktrs_sema::hir::FileId(0) };
@@ -391,6 +395,23 @@ fn contract_smart_cast_on_lambda_parameter_sets_lambda_return_type() {
         &[],
     );
     assert!(d.is_empty(), "{d:#?}");
+}
+
+#[test]
+fn is_check_on_when_subject_after_contract_smart_cast() {
+    if stdlib_jar().is_none() {
+        return;
+    }
+    let d = check_resolved(
+        "sealed interface Task { object Waiting : Task; object Received : Task }\nfun revert(task: Task): Int {\n    require(task is Task.Received)\n    return when (task) {\n        is Task.Received -> 1\n        is Task.Waiting -> error(\"unreachable\")\n    }\n}\n",
+        &["IMPOSSIBLE_IS_CHECK_WARNING", "IMPOSSIBLE_IS_CHECK", "USELESS_IS_CHECK"],
+    );
+    assert_eq!(names(&d), vec!["USELESS_IS_CHECK", "IMPOSSIBLE_IS_CHECK_WARNING"], "{d:#?}");
+    // Compilers before 2.4 report the smart-cast-based impossible check as USELESS_IS_CHECK.
+    let settings = DiagnosticSettings { compiler_version: Some((2, 3)), ..DiagnosticSettings::default() };
+    let text = "sealed interface Task { object Waiting : Task; object Received : Task }\nfun revert(task: Task): Int {\n    require(task is Task.Received)\n    return when (task) {\n        is Task.Received -> 1\n        is Task.Waiting -> error(\"unreachable\")\n    }\n}\n";
+    let d = check_resolved_with_settings(text, &[], &["IMPOSSIBLE_IS_CHECK_WARNING", "IMPOSSIBLE_IS_CHECK", "USELESS_IS_CHECK"], settings);
+    assert_eq!(names(&d), vec!["USELESS_IS_CHECK", "USELESS_IS_CHECK"], "{d:#?}");
 }
 
 #[test]

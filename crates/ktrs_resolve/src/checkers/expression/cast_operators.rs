@@ -195,6 +195,11 @@ fn report_inapplicability(
                 reporter.report(source, "USELESS_CAST", vec![]);
             }
         }
+        // Compilers before 2.4 report impossible checks found only through smart casts as
+        // `USELESS_IS_CHECK` (`forceWarning -> USELESS_IS_CHECK(operation != IS)`).
+        Applicability::ImpossibleIsCheck if force_warning && reporter.settings.compiler_before(2, 4) => {
+            reporter.report(source, "USELESS_IS_CHECK", vec![(op != TypeOperator::Is).to_string()]);
+        }
         Applicability::ImpossibleIsCheck => {
             let is_always_true = op != TypeOperator::Is;
             let value = if both_nullable { !is_always_true } else { is_always_true };

@@ -89,6 +89,9 @@ pub struct DiagnosticSettings {
     pub dont_warn_on_error_suppression: bool,
     /// `-opt-in=fq.Name` (`AnalysisFlags.optIn`).
     pub opt_in: Vec<String>,
+    /// (major, minor) of the Kotlin compiler the project builds with, for checker behaviour that
+    /// changed between compiler releases without a language feature; `None`: the ported one.
+    pub compiler_version: Option<(u32, u32)>,
 }
 
 impl DiagnosticSettings {
@@ -99,7 +102,16 @@ impl DiagnosticSettings {
             suppress_warnings: s.suppress_warnings,
             dont_warn_on_error_suppression: false,
             opt_in: s.opt_in.clone(),
+            compiler_version: s.compiler_version.as_deref().and_then(|v| {
+                let mut parts = v.split(|c: char| !c.is_ascii_digit()).filter_map(|p| p.parse().ok());
+                Some((parts.next()?, parts.next()?))
+            }),
         }
+    }
+
+    /// Whether the project's compiler is older than `major.minor`.
+    pub fn compiler_before(&self, major: u32, minor: u32) -> bool {
+        self.compiler_version.is_some_and(|v| v < (major, minor))
     }
 
     /// `AbstractKtDiagnosticFactory.getEffectiveSeverity`: `None` when the diagnostic is
