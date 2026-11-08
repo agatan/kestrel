@@ -37,24 +37,31 @@ pub enum Unavailable {
     InternalError,
 }
 
-/// Keeps the sessions that contain `files` and their source dependencies (transitively), with
-/// indices remapped.
+/// Keeps the sessions that contain `files` and their dependencies, with indices remapped.
 fn restrict(project: Project, files: &FxHashSet<PathBuf>) -> Project {
+    let roots: Vec<bool> = project.sessions.iter().map(|s| s.kotlin_sources.iter().any(|f| files.contains(f))).collect();
+    restrict_sessions(project, &roots).0
+}
+
+/// Keeps the sessions selected by `roots` and their source dependencies and friends
+/// (transitively), with indices remapped. Also returns the original index of every kept session.
+pub fn restrict_sessions(project: Project, roots: &[bool]) -> (Project, Vec<usize>) {
     let n = project.sessions.len();
     let mut needed = vec![false; n];
-    let mut stack: Vec<usize> = project.sessions.iter().filter(|s| s.kotlin_sources.iter().any(|f| files.contains(f))).map(|s| s.idx.0 as usize).collect();
+    let mut stack: Vec<usize> = (0..n).filter(|i| roots[*i]).collect();
     while let Some(i) = stack.pop() {
         if std::mem::replace(&mut needed[i], true) {
             continue;
         }
-        stack.extend(project.sessions[i].source_dependencies.iter().map(|d| d.0 as usize));
+        let s = &project.sessions[i];
+        stack.extend(s.source_dependencies.iter().chain(&s.friends).map(|d| d.0 as usize));
     }
     let mut new_index = vec![None; n];
-    let mut k = 0u32;
+    let mut original = Vec::new();
     for i in 0..n {
         if needed[i] {
-            new_index[i] = Some(SessionIdx(k));
-            k += 1;
+            new_index[i] = Some(SessionIdx(original.len() as u32));
+            original.push(i);
         }
     }
     let remap = |v: &[SessionIdx]| v.iter().filter_map(|s| new_index[s.0 as usize]).collect::<Vec<_>>();
@@ -69,19 +76,18 @@ fn restrict(project: Project, files: &FxHashSet<PathBuf>) -> Project {
             s
         })
         .collect();
-    Project { root_dir: project.root_dir, sessions, failed: project.failed }
+    (Project { root_dir: project.root_dir, sessions, failed: project.failed }, original)
 }
 
 /// Sessions whose classpath lacks the output of a compilation that was not exported (its
 /// sources are not analyzed and its classes were never built), and sessions depending on them
 /// (as `ktrs check` reports them).
-fn incomplete_sessions(analysis: &Analysis) -> Vec<bool> {
-    let n = analysis.sessions.len();
-    let mut incomplete: Vec<bool> = analysis
-        .sessions
+pub fn incomplete_sessions(sessions: &[&ktrs_project::Session]) -> Vec<bool> {
+    let n = sessions.len();
+    let mut incomplete: Vec<bool> = sessions
         .iter()
         .map(|s| {
-            s.session.binary_classpath.iter().any(|p| {
+            s.binary_classpath.iter().any(|p| {
                 let text = p.to_string_lossy();
                 !p.exists() && (text.contains("/build/classes/kotlin/") || text.contains("/build/libs/"))
             })
@@ -90,7 +96,7 @@ fn incomplete_sessions(analysis: &Analysis) -> Vec<bool> {
     loop {
         let mut changed = false;
         for i in 0..n {
-            if !incomplete[i] && analysis.sessions[i].session.source_dependencies.iter().any(|d| incomplete[d.0 as usize]) {
+            if !incomplete[i] && sessions[i].source_dependencies.iter().any(|d| incomplete[d.0 as usize]) {
                 incomplete[i] = true;
                 changed = true;
             }
@@ -130,7 +136,7 @@ impl TypedAnalysis {
             eprintln!("warning: {}: internal error during resolution, type-resolution rules are skipped: {}", analysis.files[f.idx()].path.display(), msg.lines().next().unwrap_or(""));
             by_path.remove(&analysis.files[f.idx()].path);
         }
-        let incomplete = incomplete_sessions(&analysis);
+        let incomplete = incomplete_sessions(&analysis.sessions.iter().map(|s| &s.session).collect::<Vec<_>>());
         Ok(TypedAnalysis { analysis, phase, by_path, header_diagnostics, incomplete, timings })
     }
 
@@ -151,7 +157,7 @@ impl TypedAnalysis {
         for (f, _) in failures {
             by_path.remove(&analysis.files[f.idx()].path);
         }
-        let incomplete = incomplete_sessions(&analysis);
+        let incomplete = incomplete_sessions(&analysis.sessions.iter().map(|s| &s.session).collect::<Vec<_>>());
         TypedAnalysis { analysis, phase, by_path, header_diagnostics, incomplete, timings }
     }
 

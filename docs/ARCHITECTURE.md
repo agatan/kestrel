@@ -94,6 +94,19 @@ across the projects of a process, so binary dependencies are deserialized once p
 Parallelism uses rayon at file granularity. Results are deterministic: diagnostics are sorted
 by (file, offset, id) before output.
 
+`ktrs check` is incremental (`crates/ktrs/src/check.rs`, `cache.rs`; cache in
+`<project>/build/ktrs/cache/`): each session has a fingerprint (ktrs executable, JDK image,
+compilation settings, source contents, binary classpath metadata, and the fingerprints of its
+dependencies and friends, transitively), and each linted file a key (task group settings incl.
+config and custom-rule file contents, file content, and in type-resolution groups the
+fingerprints of the sessions containing it). Only sessions without a cached report, or
+containing files without a cached lint result, are analyzed: the project is restricted to them
+and their dependencies, STATUS/IMPLICIT_TYPES run over all of it and BODY_RESOLVE + checkers
+only over the analyzed sessions (`body::pipeline::run_for`). Fresh and cached results are
+merged in a full run's order, so the output is byte-identical to an uncached run. Source
+content hashes are reused while a file's metadata (inode, size, mtime, ctime) is unchanged and
+was older than 2 s when the file was read.
+
 ## Compiler plugins and generated sources
 
 Compiler plugins that change declarations at the FIR level are emulated in

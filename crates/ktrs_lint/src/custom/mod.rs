@@ -9,7 +9,7 @@
 
 pub mod pattern;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use regex::Regex;
@@ -46,6 +46,23 @@ pub fn load(path: &Path) -> Result<Vec<CustomRule>, String> {
     }
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
     parse_in(&text, path.parent()).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// The files [`load`] reads for `path`: the rules file and the scripts its `scripts:` entries
+/// name (the inputs of cached lint results).
+pub fn input_files(path: &Path) -> Result<Vec<PathBuf>, String> {
+    let mut out = vec![path.to_path_buf()];
+    if path.extension().is_some_and(|e| matches!(e.to_str(), Some("js" | "mjs" | "ts" | "mts"))) {
+        return Ok(out);
+    }
+    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let docs = YamlLoader::load_from_str(&text).map_err(|e| format!("{}: invalid YAML: {e}", path.display()))?;
+    let scripts = docs.first().and_then(|d| d.as_hash()).and_then(|h| h.get(&Yaml::String("scripts".to_owned())));
+    if let (Some(scripts), Some(base)) = (scripts, path.parent()) {
+        let patterns = string_list(scripts, "scripts").map_err(|e| format!("{}: {e}", path.display()))?;
+        out.extend(crate::script::resolve_script_paths(base, &patterns).map_err(|e| format!("{}: {e}", path.display()))?);
+    }
+    Ok(out)
 }
 
 /// Parses and compiles pattern rules from YAML text (`scripts:` entries are not allowed here,

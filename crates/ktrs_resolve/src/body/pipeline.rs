@@ -133,6 +133,14 @@ fn all_files(r: &Resolver) -> Vec<(SessionId, u32)> {
 
 /// STATUS, IMPLICIT_TYPES and BODY_RESOLVE (call inside [`with_big_stacks`]).
 pub fn run(phase: &'static BodyPhase, parallel: bool) -> BodyTimings {
+    run_for(phase, parallel, &|_| true)
+}
+
+/// [`run`] with BODY_RESOLVE only for the files of sessions selected by `body` (an incremental
+/// check of some sessions over their dependencies). STATUS and IMPLICIT_TYPES still run over all
+/// files, so every non-local declaration has its type as after a full run; bodies of the other
+/// sessions are only resolved on demand (implicit types).
+pub fn run_for(phase: &'static BodyPhase, parallel: bool, body: &(dyn Fn(SessionId) -> bool + Sync)) -> BodyTimings {
     let r = phase.r;
     let mut t = BodyTimings::default();
     let t0 = Instant::now();
@@ -148,16 +156,17 @@ pub fn run(phase: &'static BodyPhase, parallel: bool) -> BodyTimings {
         }
     }
     let t1 = Instant::now();
-    let run_phase = |implicit: bool| -> Vec<(FileId, String)> {
+    let run_phase = |files: &[(SessionId, u32)], implicit: bool| -> Vec<(FileId, String)> {
         if parallel {
             files.par_iter().filter_map(|(s, i)| resolve_file_guarded(phase, *s, *i, implicit)).collect()
         } else {
             files.iter().filter_map(|(s, i)| resolve_file_guarded(phase, *s, *i, implicit)).collect()
         }
     };
-    t.failures.extend(run_phase(true));
+    t.failures.extend(run_phase(&files, true));
     let t2 = Instant::now();
-    t.failures.extend(run_phase(false));
+    let body_files: Vec<(SessionId, u32)> = files.iter().copied().filter(|(s, _)| body(*s)).collect();
+    t.failures.extend(run_phase(&body_files, false));
     let t3 = Instant::now();
     t.status = t1 - t0;
     t.implicit_types = t2 - t1;

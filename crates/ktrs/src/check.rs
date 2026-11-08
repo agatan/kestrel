@@ -1,0 +1,677 @@
+//! `ktrs check`: type check (kotlinc's diagnostics) of the exported Gradle model, then the lint
+//! of its detekt tasks with type resolution, incrementally over the cache of [`crate::cache`].
+//!
+//! A run computes the fingerprints of all sessions and the lint keys of all files, then
+//! analyzes only the sessions whose type-check result is not cached or that contain files whose
+//! type-resolution lint is not cached (over their dependencies, see
+//! `ktrs_resolve::body::pipeline::run_for`), lints only files without a cached result, and
+//! merges fresh and cached results in the order of a full run. The output is that of a full run:
+//! every cached value is what the same computation produced for the same inputs.
+
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::time::Instant;
+
+use rayon::prelude::*;
+use rustc_hash::{FxHashMap, FxHashSet};
+
+use crate::cache::{self, CachedIssue, FileLint, Key, KeyHasher, ReportedDiagnostic, SessionReport, Store};
+use crate::typed;
+
+/// The type-check resolution the type-resolution lint uses.
+enum Resolution {
+    Resolved(typed::TypedAnalysis),
+    /// No session needed analysis: every file of a type-resolution group has a cached result.
+    NotNeeded,
+    /// The type check failed (reported); the lint resolves its compilations itself, uncached.
+    Failed,
+}
+
+/// Inputs of the cache keys.
+struct Fingerprints {
+    environment: Key,
+    contents: cache::Contents,
+    sessions: Vec<Key>,
+}
+
+fn fingerprints(project: &ktrs_project::Project, jdk: Option<&Path>, lint_files: &[&Path], known_files: &FxHashMap<PathBuf, (Key, Key)>) -> Result<Fingerprints, String> {
+    let mut names = FxHashSet::default();
+    if let Some(s) = project.sessions.iter().find(|s| !names.insert(s.name.as_str())) {
+        return Err(format!("two compilations are named {}", s.name));
+    }
+    let environment = cache::environment_key(jdk)?;
+    let mut paths: Vec<&Path> = project.sessions.iter().flat_map(|s| s.kotlin_sources.iter().chain(&s.java_sources).map(|p| p.as_path())).collect();
+    paths.extend(lint_files);
+    paths.sort();
+    paths.dedup();
+    let contents = cache::content_keys(&paths, known_files)?;
+    let sessions = cache::session_keys(project, environment, &contents.keys)?;
+    Ok(Fingerprints { environment, contents, sessions })
+}
+
+/// `ktrs check <dir>`.
+pub fn run(dir: &Path, format: &str, fix: bool, extra: &[crate::ExtraRules]) -> ExitCode {
+    let t0 = Instant::now();
+    let model_path = dir.join("build/ktrs/model.json");
+    let gradle = match ktrs_project::GradleModel::load(&model_path) {
+        Ok(m) => m,
+        Err(e) => {
+            eprintln!("error: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let detekt = gradle.detekt.clone();
+    let root_dir = gradle.root_dir.clone();
+    let project = ktrs_project::Project::from_model(gradle).map_err(|e| e.to_string());
+    match &project {
+        Ok(p) => {
+            for f in &p.failed {
+                eprintln!("warning: {}:{} was not exported by Gradle (no classpath) and is skipped: {}", f.project, f.task, f.error);
+            }
+        }
+        Err(e) => eprintln!("error: {e}"),
+    }
+    let jdk = crate::jdk_image();
+    if jdk.is_none() {
+        eprintln!("warning: no JDK found (JAVA_HOME): JDK classes are not on the classpath");
+    }
+    // Pass/fail follows the project's detekt `autoCorrect` like Gradle; files are only written
+    // with --fix. Custom rules come from the ktrs-rules.yml next to the detekt config.
+    let groups = prepare_lint(&detekt, &root_dir, if fix { Some(true) } else { None }, extra);
+    let store = Store::load(dir);
+    let lint_files: Vec<&Path> = groups.iter().flatten().flat_map(|g| g.files.iter().map(|p| p.as_path())).collect();
+    let fp = match &project {
+        Ok(p) => fingerprints(p, jdk.as_deref(), &lint_files, &store.files).map_err(|e| eprintln!("warning: the check cache is not used: {e}")).ok(),
+        Err(_) => None,
+    };
+    let t_fingerprints = t0.elapsed();
+    if let Some(fp) = &fp {
+        if fp.contents.read > 0 || fp.contents.known.len() != store.files.len() {
+            if let Err(e) = store.save_files(&fp.contents.known) {
+                eprintln!("warning: the file hash cache was not saved: {e}");
+            }
+        }
+    }
+
+    // Lint keys and the sessions the uncached files of type-resolution groups need.
+    let mut containing: FxHashMap<&Path, Vec<usize>> = FxHashMap::default();
+    if let Ok(p) = &project {
+        for (i, s) in p.sessions.iter().enumerate() {
+            for f in &s.kotlin_sources {
+                containing.entry(f.as_path()).or_default().push(i);
+            }
+        }
+    }
+    let n_sessions = project.as_ref().map_or(0, |p| p.sessions.len());
+    let mut analyze: Vec<bool> = match (&project, &fp) {
+        (Ok(p), Some(fp)) => p.sessions.iter().zip(&fp.sessions).map(|(s, k)| store.sessions.get(&s.name).is_none_or(|(c, _)| c != k)).collect(),
+        _ => vec![true; n_sessions],
+    };
+    let mut lint_keys: Vec<Vec<Option<Key>>> = Vec::new();
+    if let Ok(groups) = &groups {
+        for g in groups {
+            let keys: Vec<Option<Key>> = g
+                .files
+                .iter()
+                .map(|f| {
+                    let fp = fp.as_ref().filter(|_| !fix)?;
+                    let sessions = containing.get(f.as_path()).map(|v| v.as_slice()).unwrap_or_default();
+                    let mut h = KeyHasher::new("lint");
+                    h.key(fp.environment).key(g.key).path(f).key(fp.contents.keys[f.as_path()]);
+                    if g.typed {
+                        for s in sessions {
+                            h.key(fp.sessions[*s]);
+                        }
+                    }
+                    Some(h.finish())
+                })
+                .collect();
+            if g.typed {
+                for (f, k) in g.files.iter().zip(&keys) {
+                    if k.is_none_or(|k| !store.lint.contains_key(&k)) {
+                        for s in containing.get(f.as_path()).into_iter().flatten() {
+                            analyze[*s] = true;
+                        }
+                    }
+                }
+            }
+            lint_keys.push(keys);
+        }
+    }
+
+    let n_analyzed = analyze.iter().filter(|a| **a).count();
+    let (types_result, resolution) = match project {
+        Ok(project) => {
+            let names: Vec<String> = project.sessions.iter().map(|s| s.name.clone()).collect();
+            let resolved = check_types(&project, jdk.as_deref(), &analyze);
+            match resolved {
+                Some((fresh, typed)) => {
+                    let reports: Vec<&SessionReport> = fresh
+                        .iter()
+                        .zip(&names)
+                        .map(|(r, name)| r.as_ref().unwrap_or_else(|| &store.sessions.get(name).expect("a session without analysis has a cached report").1))
+                        .collect();
+                    let code = print_type_report(&reports);
+                    if let Some(fp) = fp.as_ref().filter(|_| n_analyzed > 0 || store.sessions.len() != names.len()) {
+                        let entries = names.iter().zip(&fp.sessions).zip(&reports).map(|((n, k), r)| (n.clone(), *k, (*r).clone())).collect();
+                        if let Err(e) = store.save_types(entries) {
+                            eprintln!("warning: the type-check cache was not saved: {e}");
+                        }
+                    }
+                    (code, typed.map_or(Resolution::NotNeeded, Resolution::Resolved))
+                }
+                None => (ExitCode::from(2), Resolution::Failed),
+            }
+        }
+        Err(_) => (ExitCode::from(2), Resolution::Failed),
+    };
+    let lint_result = match groups {
+        Ok(groups) => {
+            let use_cache = !matches!(resolution, Resolution::Failed);
+            let cached: Vec<Vec<Option<&FileLint>>> = lint_keys.iter().map(|keys| keys.iter().map(|k| k.filter(|_| use_cache).and_then(|k| store.lint.get(&k))).collect()).collect();
+            let typed_files: FxHashSet<PathBuf> = groups.iter().filter(|g| g.full).flat_map(|g| g.task_files.iter().cloned()).collect();
+            let (code, fresh) = run_lint(groups, &cached, resolution, &model_path, &typed_files, format, fix, detekt.iter().filter(|t| linted_task(t)).count());
+            let n_linted = cached.iter().flatten().filter(|c| c.is_none()).count();
+            if let (Some(fresh), Some(_)) = (fresh, fp.as_ref().filter(|_| !fix && use_cache)) {
+                let entries: Vec<(Key, FileLint)> = lint_keys.iter().flatten().zip(fresh.into_iter().flatten()).filter_map(|(k, l)| Some(((*k)?, l))).collect();
+                // Unchanged: every entry came from the cache, and no cached entry is stale.
+                let changed = n_linted > 0 || entries.len() != store.lint.len();
+                if changed {
+                    if let Err(e) = store.save_lint(entries) {
+                        eprintln!("warning: the lint cache was not saved: {e}");
+                    }
+                }
+            }
+            code
+        }
+        Err(code) => code,
+    };
+    eprintln!(
+        "cache: {n_analyzed}/{n_sessions} sessions analyzed; fingerprints {:?}, total {:?}",
+        t_fingerprints,
+        t0.elapsed()
+    );
+    if types_result == ExitCode::from(2) || lint_result == ExitCode::from(2) {
+        ExitCode::from(2)
+    } else if types_result == ExitCode::SUCCESS && lint_result == ExitCode::SUCCESS {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(1)
+    }
+}
+
+/// Type check of the sessions selected by `analyze` (over their dependencies): their reports by
+/// session index (`None` for the others) and the resolution for the type-resolution lint
+/// (`None` when no session is analyzed). `None` when the analysis failed (reported).
+fn check_types(project: &ktrs_project::Project, jdk: Option<&Path>, analyze: &[bool]) -> Option<(Vec<Option<SessionReport>>, Option<typed::TypedAnalysis>)> {
+    let n = project.sessions.len();
+    if !analyze.iter().any(|a| *a) {
+        return Some((vec![None; n], None));
+    }
+    let t0 = Instant::now();
+    let copy = ktrs_project::Project { root_dir: project.root_dir.clone(), sessions: project.sessions.clone(), failed: project.failed.clone() };
+    let (restricted, original) = typed::restrict_sessions(copy, analyze);
+    let mut analysis = match ktrs_resolve::driver::Analysis::load(restricted) {
+        Ok(a) => a,
+        Err(e) => {
+            eprintln!("error: {e}");
+            return None;
+        }
+    };
+    if let Some(jdk) = jdk {
+        for s in &mut analysis.sessions {
+            s.session.binary_classpath.push(jdk.to_path_buf());
+        }
+    }
+    let classes: usize = analysis.sessions.iter().map(|s| s.sources.class_count()).sum();
+    eprintln!(
+        "{} sessions, {} files, {} source classes; parse+hir {:?}, index {:?}",
+        analysis.sessions.len(),
+        analysis.files.len(),
+        classes,
+        analysis.timings.parse_and_build,
+        analysis.timings.index,
+    );
+    let t1 = Instant::now();
+    let resolver: &'static ktrs_resolve::session::Resolver = match ktrs_resolve::session::resolver_with_binary_classpaths(&analysis) {
+        Ok(r) => Box::leak(Box::new(r)),
+        Err(e) => {
+            eprintln!("error: {e}");
+            return None;
+        }
+    };
+    let t2 = Instant::now();
+    // Restricted session index → whether its bodies are resolved and its diagnostics reported.
+    let analyzed: Vec<bool> = original.iter().map(|o| analyze[*o]).collect();
+    let (h, b, phase) = ktrs_resolve::body::pipeline::with_big_stacks(|| {
+        let h = ktrs_resolve::phases::run_header_phases(resolver);
+        let phase = ktrs_resolve::body::pipeline::create_phase(resolver);
+        let b = ktrs_resolve::body::pipeline::run_for(phase, true, &|s| analyzed[s.0 as usize]);
+        (h, b, phase)
+    });
+    let t3 = Instant::now();
+    let header_diagnostics = resolver.sink.take_sorted();
+    let t_resolved = t0.elapsed();
+    let files: Vec<_> = analysis.files.iter().filter(|f| analyzed[f.session.0 as usize]).map(|f| f.id).collect();
+    let mut diagnostics: Vec<_> = header_diagnostics.iter().filter(|d| analyzed[analysis.files[d.file.idx()].session.0 as usize]).cloned().collect();
+    diagnostics.extend(ktrs_resolve::body::pipeline::collect_diagnostics(phase, &files));
+    let diagnostic_settings: Vec<ktrs_resolve::checkers::factory::DiagnosticSettings> =
+        analysis.sessions.iter().map(|s| ktrs_resolve::checkers::factory::DiagnosticSettings::from_project(&s.session.settings)).collect();
+    let diagnostics = ktrs_resolve::body::pipeline::run_checkers(phase, &|f| &analysis.files[f.idx()].tree, &files, &|s| &diagnostic_settings[s.0 as usize], diagnostics);
+    let t4 = Instant::now();
+    eprintln!(
+        "phases: sessions {:?}, imports {:?}, supertypes {:?}, sealed {:?}, types {:?}, import checks {:?}, status {:?}, implicit types {:?}, body {:?}, diagnostics {:?}; total {:?}",
+        t2 - t1,
+        h.imports,
+        h.supertypes,
+        h.sealed,
+        h.types,
+        h.import_checks,
+        b.status,
+        b.implicit_types,
+        b.body_resolve,
+        t4 - t3,
+        t0.elapsed()
+    );
+    let incomplete = typed::incomplete_sessions(&analysis.sessions.iter().map(|s| &s.session).collect::<Vec<_>>());
+    let reports = session_reports(&analysis, &diagnostics, &b.failures, &diagnostic_settings, &incomplete);
+    let mut fresh = vec![None; n];
+    for (i, r) in reports.into_iter().enumerate() {
+        if analyzed[i] {
+            fresh[original[i]] = Some(r);
+        }
+    }
+    let typed = typed::TypedAnalysis::from_check(analysis, phase, &header_diagnostics, &b.failures, vec![("check", t_resolved)]);
+    Some((fresh, Some(typed)))
+}
+
+/// What every session of `analysis` contributes to the report, like kotlinc's message
+/// collector per compilation.
+fn session_reports(
+    analysis: &ktrs_resolve::driver::Analysis,
+    diagnostics: &[ktrs_resolve::diagnostics::Diagnostic],
+    failures: &[(ktrs_sema::hir::FileId, String)],
+    settings: &[ktrs_resolve::checkers::factory::DiagnosticSettings],
+    incomplete: &[bool],
+) -> Vec<SessionReport> {
+    use ktrs_resolve::diagnostics::Severity;
+    let mut reports: Vec<SessionReport> = incomplete.iter().map(|i| SessionReport { incomplete: *i, ..Default::default() }).collect();
+    let mut reported: Vec<Vec<(&ktrs_resolve::diagnostics::Diagnostic, bool, (u32, u32))>> = vec![Vec::new(); reports.len()];
+    for d in diagnostics {
+        let f = &analysis.files[d.file.idx()];
+        let s = f.session.0 as usize;
+        // Sessions whose classpath lacks the output of a compilation that was not exported (its
+        // sources are not analyzed and its classes were never built) cannot resolve cleanly.
+        if incomplete[s] {
+            reports[s].skipped += 1;
+            continue;
+        }
+        // Severities and `@Suppress` were applied by the checker stage; `-nowarn` and
+        // `-Werror` are applied here like the CLI's message collector.
+        let settings = &settings[s];
+        if !settings.is_reported(d.severity) {
+            continue;
+        }
+        // Positioning strategies that differ in the project's compiler release.
+        let range = match settings.positioning_override(d.factory) {
+            Some(positioning) => ktrs_resolve::diagnostics::Diagnostic { positioning, ..d.clone() }.range(&f.tree),
+            None => d.range(&f.tree),
+        };
+        if let Some(range) = range {
+            reported[s].push((d, settings.fails_compilation(d.severity), range));
+        }
+    }
+    for (s, entries) in reported.into_iter().enumerate() {
+        // `GroupingMessageCollector.flush`: a compilation with errors reports only its errors
+        // unless `-Xreport-all-warnings` is given.
+        let has_errors = entries.iter().any(|(d, _, _)| d.severity == Severity::Error);
+        for (d, fails, range) in entries {
+            if d.severity != Severity::Error && has_errors && !settings[s].report_all_warnings {
+                continue;
+            }
+            let f = &analysis.files[d.file.idx()];
+            let before = &f.tree.text()[..range.0 as usize];
+            let line = before.matches('\n').count() + 1;
+            let col = before.len() - before.rfind('\n').map(|p| p + 1).unwrap_or(0) + 1;
+            let prefix = if d.severity == Severity::Error { "e" } else { "w" };
+            let args = if d.args.is_empty() { String::new() } else { format!(": {}", d.args.join(", ")) };
+            reports[s].diagnostics.push(ReportedDiagnostic {
+                path: f.path.clone(),
+                range,
+                line: format!("{prefix}: file://{}:{line}:{col} {}{args}", f.path.display(), d.factory),
+                fails,
+                factory: d.factory.to_owned(),
+            });
+        }
+    }
+    let mut failures = failures.to_vec();
+    failures.sort();
+    failures.dedup_by(|a, b| a.0 == b.0);
+    for (f, msg) in &failures {
+        let file = &analysis.files[f.idx()];
+        reports[file.session.0 as usize].failures.push(format!("e: file://{}: internal error: {}", file.path.display(), msg.lines().next().unwrap_or("")));
+    }
+    reports
+}
+
+/// Prints the type-check report of all sessions (in session order): diagnostics sorted by path
+/// and range, then internal errors.
+fn print_type_report(reports: &[&SessionReport]) -> ExitCode {
+    let skipped_sessions = reports.iter().filter(|r| r.incomplete).count();
+    if skipped_sessions > 0 {
+        eprintln!("warning: {skipped_sessions} sessions depend on compilations that were not exported; their diagnostics are not reported");
+    }
+    let mut reported: Vec<&ReportedDiagnostic> = reports.iter().flat_map(|r| &r.diagnostics).collect();
+    reported.sort_by(|a, b| (a.path.as_path(), a.range).cmp(&(b.path.as_path(), b.range)));
+    let mut errors = 0usize;
+    let mut counts: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
+    for d in &reported {
+        *counts.entry(&d.factory).or_default() += 1;
+        if d.fails {
+            errors += 1;
+        }
+        println!("{}", d.line);
+    }
+    let failures: Vec<&String> = reports.iter().flat_map(|r| &r.failures).collect();
+    for f in &failures {
+        println!("{f}");
+        errors += 1;
+    }
+    let skipped: usize = reports.iter().map(|r| r.skipped).sum();
+    eprintln!("{} diagnostics ({} errors); {} diagnostics in incomplete sessions not reported; {} files failed", reported.len(), errors, skipped, failures.len());
+    for (f, n) in &counts {
+        eprintln!("  {f}: {n}");
+    }
+    if errors > 0 {
+        ExitCode::from(1)
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
+/// The detekt tasks `ktrs check` runs: those with a classpath.
+fn linted_task(t: &ktrs_project::DetektTask) -> bool {
+    !matches!(&t.classpath, ktrs_project::Resolved::Ok(cp) if cp.is_empty())
+}
+
+/// detekt tasks with identical settings, linted by one engine.
+struct LintGroup {
+    engine: ktrs_lint::Engine,
+    /// The task inputs (as given, for the type resolution of a failed check).
+    task_files: Vec<PathBuf>,
+    /// The linted files: Kotlin sources and scripts, sorted.
+    files: Vec<PathBuf>,
+    auto_correct: bool,
+    /// detekt's `--analysis-mode full` (tasks with a classpath).
+    full: bool,
+    /// Lints with the files' semantic models.
+    typed: bool,
+    /// The settings' part of the files' cache keys.
+    key: Key,
+}
+
+/// Groups the detekt tasks with a classpath (`detektMain`, `detektTest`, ...: they cover the
+/// files of the plain `detekt` task and the generated sources) and builds their engines. Errors
+/// are reported; the result is the lint's exit code then.
+fn prepare_lint(detekt: &[ktrs_project::DetektTask], root_dir: &Path, auto_correct_override: Option<bool>, extra: &[crate::ExtraRules]) -> Result<Vec<LintGroup>, ExitCode> {
+    let tasks: Vec<_> = detekt.iter().filter(|t| linted_task(t)).collect();
+    if tasks.is_empty() {
+        eprintln!("error: no detekt tasks with a classpath (detektMain, ...) in the model");
+        return Err(ExitCode::from(2));
+    }
+    for t in &tasks {
+        if let Some(b) = &t.baseline {
+            if b.exists() {
+                eprintln!("error: {}: detekt baselines are not supported yet ({})", t.project, b.display());
+                return Err(ExitCode::from(2));
+            }
+        }
+        if t.all_rules == Some(true) {
+            eprintln!("error: {}: `allRules = true` is not supported yet", t.project);
+            return Err(ExitCode::from(2));
+        }
+    }
+    // detekt's Gradle plugin passes `--analysis-mode full` to tasks with a non-empty classpath
+    // (`detektMain`, `detektTest`, ...) and `light` otherwise (`detekt`).
+    let full_mode = |t: &ktrs_project::DetektTask| match &t.classpath {
+        ktrs_project::Resolved::Ok(cp) => !cp.is_empty(),
+        ktrs_project::Resolved::Failed { error } => {
+            eprintln!("warning: {}:{}: the classpath could not be resolved by Gradle, rules requiring type resolution are skipped: {error}", t.project, t.task);
+            false
+        }
+    };
+    let providers = crate::all_providers(extra);
+    let mut keyed: Vec<((Vec<PathBuf>, bool, PathBuf, bool, bool), Vec<PathBuf>)> = Vec::new();
+    for t in &tasks {
+        let key = (
+            t.config.clone(),
+            t.build_upon_default_config.unwrap_or(false),
+            t.base_path.clone().unwrap_or_else(|| root_dir.to_path_buf()),
+            auto_correct_override.unwrap_or(t.auto_correct.unwrap_or(false)),
+            full_mode(t),
+        );
+        match keyed.iter_mut().find(|(k, _)| *k == key) {
+            Some((_, files)) => files.extend(t.sources.iter().cloned()),
+            None => keyed.push((key, t.sources.clone())),
+        }
+    }
+    // The type-resolution lint resolves the compilations of all files linted in full mode.
+    let any_full = keyed.iter().any(|(k, files)| k.4 && !files.is_empty());
+    let mut groups = Vec::new();
+    for ((configs, build_upon, base, auto_correct, full), task_files) in keyed {
+        let mut files = task_files.clone();
+        files.sort();
+        files.dedup();
+        files.retain(|f| matches!(f.extension().and_then(|e| e.to_str()), Some("kt") | Some("kts")));
+        let mut key = KeyHasher::new("lint group");
+        let mut user: Option<ktrs_lint::Config> = None;
+        for c in configs.iter().rev() {
+            let text = std::fs::read_to_string(c).map_err(|e| e.to_string());
+            if let Ok(t) = &text {
+                key.path(c).str(t);
+            }
+            let cfg = match text.and_then(|t| ktrs_lint::Config::from_yaml_str(&t).map_err(|e| e.to_string())) {
+                Ok(x) => x,
+                Err(e) => {
+                    eprintln!("error: {}: {e}", c.display());
+                    return Err(ExitCode::from(2));
+                }
+            };
+            // detekt: later config files override earlier ones.
+            user = Some(match user {
+                Some(prev) => cfg.with_fallback(&prev),
+                None => cfg,
+            });
+        }
+        let config = ktrs_lint::default_config::effective_config(user, build_upon, &providers);
+        let engine = if full { ktrs_lint::Engine::with_type_resolution(&providers, &config, &base) } else { ktrs_lint::Engine::new(&providers, &config, &base) };
+        let mut engine = match engine {
+            Ok(e) => e,
+            Err(e) => {
+                eprintln!("error: {e}");
+                return Err(ExitCode::from(2));
+            }
+        };
+        let custom = match crate::custom_rules(&[], &configs) {
+            Ok(c) => c,
+            Err(e) => {
+                eprintln!("error: {e}");
+                return Err(ExitCode::from(2));
+            }
+        };
+        if let Err(e) = engine.add_custom_rules(&custom, &config) {
+            eprintln!("error: {e}");
+            return Err(ExitCode::from(2));
+        }
+        engine.autocorrect = auto_correct;
+        // The custom rules' files (`custom_rules` loads the ktrs-rules.yml next to each config).
+        for c in &configs {
+            let Some(rules) = c.parent().map(|d| d.join(ktrs_lint::custom::RULES_FILE_NAME)).filter(|f| f.is_file()) else { continue };
+            let inputs = ktrs_lint::custom::input_files(&rules).and_then(|fs| fs.iter().map(|f| std::fs::read_to_string(f).map(|t| (f.clone(), t)).map_err(|e| format!("{}: {e}", f.display()))).collect::<Result<Vec<_>, String>>());
+            match inputs {
+                Ok(inputs) => {
+                    for (f, t) in inputs {
+                        key.path(&f).str(&t);
+                    }
+                }
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    return Err(ExitCode::from(2));
+                }
+            }
+        }
+        let typed = any_full && full && engine.type_aware_rule_count() > 0;
+        key.path(&base).u64(build_upon as u64).u64(auto_correct as u64).u64(full as u64).u64(typed as u64);
+        groups.push(LintGroup { engine, task_files, files, auto_correct, full, typed, key: key.finish() });
+    }
+    Ok(groups)
+}
+
+/// Lints the files of `groups` that have no `cached` result. Returns the exit code and, when
+/// the lint succeeded, every file's result (by group and file).
+#[allow(clippy::too_many_arguments)]
+fn run_lint(
+    groups: Vec<LintGroup>,
+    cached: &[Vec<Option<&FileLint>>],
+    resolution: Resolution,
+    model_path: &Path,
+    typed_files: &FxHashSet<PathBuf>,
+    format: &str,
+    write: bool,
+    n_tasks: usize,
+) -> (ExitCode, Option<Vec<Vec<FileLint>>>) {
+    let t0 = Instant::now();
+    let owned;
+    let typed: Option<&typed::TypedAnalysis> = match resolution {
+        Resolution::Resolved(r) => {
+            owned = r;
+            Some(&owned)
+        }
+        Resolution::NotNeeded => None,
+        Resolution::Failed if typed_files.is_empty() => None,
+        Resolution::Failed => match typed::TypedAnalysis::resolve(model_path, typed_files) {
+            Ok(a) => {
+                let phases: Vec<String> = a.timings.iter().map(|(n, d)| format!("{n} {d:?}")).collect();
+                eprintln!("type resolution: {} sessions, {} files; {}", a.analysis.sessions.len(), a.analysis.files.len(), phases.join(", "));
+                owned = a;
+                Some(&owned)
+            }
+            Err(e) => {
+                eprintln!("error: {e}");
+                return (ExitCode::from(2), None);
+            }
+        },
+    };
+    let t_lint = Instant::now();
+    let mut all_issues = Vec::new();
+    let mut results: Vec<Vec<FileLint>> = Vec::new();
+    let mut n_files = 0;
+    let mut n_linted = 0;
+    let mut fixed_files = 0;
+    let mut skipped: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+    let mut n_typed = 0usize;
+    let mut names = cache::Interner::default();
+    for (g, cached) in groups.iter().zip(cached) {
+        n_files += g.files.len();
+        let dirty: Vec<PathBuf> = g.files.iter().zip(cached).filter(|(_, c)| c.is_none()).map(|(f, _)| f.clone()).collect();
+        n_linted += dirty.len();
+        let sources = match crate::read_all(&dirty) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("error: {e}");
+                return (ExitCode::from(2), None);
+            }
+        };
+        let lint = |(path, text): &(String, String)| -> FileLint {
+            let (issues, reason) = lint_file(&g.engine, g.typed, typed, path, text);
+            FileLint { issues: issues.iter().map(CachedIssue::new).collect(), skipped: reason.map(str::to_owned) }
+        };
+        let mut fresh: Vec<FileLint> = if g.typed { ktrs_resolve::body::pipeline::with_big_stacks(|| sources.par_iter().map(lint).collect()) } else { sources.par_iter().map(lint).collect() };
+        let mut group_results = Vec::with_capacity(g.files.len());
+        let mut issues = Vec::new();
+        let mut fresh_iter = fresh.drain(..);
+        for c in cached {
+            let r = match c {
+                Some(c) => (*c).clone(),
+                None => fresh_iter.next().expect("a result per uncached file"),
+            };
+            if g.typed {
+                match &r.skipped {
+                    Some(reason) => *skipped.entry(reason.clone()).or_default() += 1,
+                    None => n_typed += 1,
+                }
+            }
+            for i in &r.issues {
+                match i.issue(&mut names) {
+                    Ok(i) => issues.push(i),
+                    Err(e) => {
+                        eprintln!("error: {e}");
+                        return (ExitCode::from(2), None);
+                    }
+                }
+            }
+            group_results.push(r);
+        }
+        drop(fresh_iter);
+        issues.sort_by(|a, b| (&a.path, a.finding.start, a.finding.rule).cmp(&(&b.path, b.finding.start, b.finding.rule)));
+        if g.auto_correct && write {
+            // Only uncached files are in `sources`: --fix uses no cached results.
+            match crate::write_fixes(&sources, &issues) {
+                Ok(n) => fixed_files += n,
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    return (ExitCode::from(2), None);
+                }
+            }
+        }
+        all_issues.extend(issues);
+        results.push(group_results);
+    }
+    for (reason, n) in &skipped {
+        eprintln!("warning: {n} files linted without type resolution ({reason}); rules requiring types are skipped for them");
+    }
+    if groups.iter().any(|g| g.typed) {
+        eprintln!("{n_typed} files linted with type resolution ({n_linted} not cached) in {:?}", t_lint.elapsed());
+    }
+    let out = match format {
+        "checkstyle" => ktrs_lint::report::checkstyle(&all_issues),
+        _ => ktrs_lint::report::text(&all_issues),
+    };
+    print!("{out}");
+    let corrected = all_issues.iter().filter(|i| i.auto_corrected).count();
+    eprintln!("{} detekt tasks, {} files, {} issues ({} auto-corrected, {} files rewritten) in {:?}", n_tasks, n_files, all_issues.len(), corrected, fixed_files, t0.elapsed());
+    (crate::exit_code(&all_issues), Some(results))
+}
+
+/// Lints one file, with its semantic model in a type-resolution group (`typed`): the issues in
+/// the engine's order and, when the semantic model is not used, why.
+fn lint_file(engine: &ktrs_lint::Engine, typed_group: bool, typed: Option<&typed::TypedAnalysis>, path: &str, text: &str) -> (Vec<ktrs_lint::Issue>, Option<&'static str>) {
+    let plain = |reason| {
+        let text = ktrs_lint::engine::normalize_line_separators(text);
+        let tree = if path.ends_with(".kts") { ktrs_syntax::parse_script(&text) } else { ktrs_syntax::parse_file(&text) };
+        (engine.lint(path, &tree), reason)
+    };
+    if !typed_group {
+        return plain(None);
+    }
+    // Without a resolution (no session needed analysis) the file is in no compilation.
+    let file = match typed {
+        Some(typed) => typed.file(Path::new(path)),
+        None => Err(typed::Unavailable::NotInCompilation),
+    };
+    let file = file.map_err(|u| match u {
+        typed::Unavailable::NotInCompilation => "not a source of an exported compilation",
+        typed::Unavailable::IncompleteSession => "compilation depends on compilations that were not exported",
+        typed::Unavailable::InternalError => "internal resolution error",
+    });
+    // The resolved tree is of the file as read; detekt lints LF-normalized text.
+    let file = file.and_then(|f| if text.contains('\r') { Err("CR line separators") } else { Ok(f) });
+    match file {
+        Ok(f) => {
+            let typed = typed.expect("resolved file");
+            let semantic = typed.semantic(f);
+            (engine.lint_with_semantic(path, typed.tree(f), Some(&semantic)), None)
+        }
+        Err(reason) => plain(Some(reason)),
+    }
+}
