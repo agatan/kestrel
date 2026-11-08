@@ -23,9 +23,20 @@ use ktrs_sema::symbols::{status_flags as sf, CallableSymbol, ClassLikeKind, Clas
 use ktrs_sema::typesystem::approximator::{ConeTypeApproximator, TypeApproximatorConfiguration};
 use ktrs_sema::types::{CaptureStatus, Projection, TypeId, TypeKind, TypeParamId, Variance};
 
-use super::concurrent::leak;
+use super::concurrent::{leak, leak_slice, ShardedMap};
 use super::copy_type::{can_have_deferred_return_type_calculation, CallableCopyTypeCalculator};
 use super::delegated::{DelegateField, DelegatedMemberScope};
+
+/// Supertype indices of the delegate fields of local classes (`ClassDecl::delegate_fields` of a
+/// body arena), registered when body resolution creates the class symbol.
+static LOCAL_CLASS_DELEGATE_FIELDS: std::sync::LazyLock<ShardedMap<ClassSymbol, &'static [u32]>> = std::sync::LazyLock::new(ShardedMap::new);
+
+/// Records the delegate fields of a local class (`class X : I by d` in a body).
+pub fn register_local_class_delegate_fields(class: ClassSymbol, supertype_indices: Vec<u32>) {
+    if !supertype_indices.is_empty() {
+        LOCAL_CLASS_DELEGATE_FIELDS.insert_if_absent(class, leak_slice(supertype_indices));
+    }
+}
 use super::intersection::TypeIntersectionScope;
 use super::session::{ScopeSession, SubstitutionScopeKey};
 use super::subst::ScopeSubstitutor;
@@ -119,15 +130,21 @@ impl ScopeSession {
 
     /// `klass.delegateFields` of a source class: (supertype index, delegated type).
     fn delegate_fields(&self, class: ClassSymbol) -> Vec<DelegateField> {
-        let Some(decl) = source_decl(self.env, class.data().origin) else { return Vec::new() };
-        let (DeclKind::Class(c) | DeclKind::AnonymousObject(c)) = &decl.kind else { return Vec::new() };
-        if c.delegate_fields.is_empty() {
+        let indices: Vec<u32> = match class.data().origin {
+            // Local classes live in body arenas, which scopes cannot see.
+            Origin::Local { .. } => LOCAL_CLASS_DELEGATE_FIELDS.get(&class).map(|i| i.to_vec()).unwrap_or_default(),
+            origin => match source_decl(self.env, origin).map(|d| &d.kind) {
+                Some(DeclKind::Class(c) | DeclKind::AnonymousObject(c)) => c.delegate_fields.iter().map(|(index, _)| *index).collect(),
+                _ => Vec::new(),
+            },
+        };
+        if indices.is_empty() {
             return Vec::new();
         }
         let supertypes = supertypes(class);
-        c.delegate_fields
+        indices
             .iter()
-            .map(|(index, _)| match supertypes.get(*index as usize) {
+            .map(|index| match supertypes.get(*index as usize) {
                 Some(t) => DelegateField { index: *index, delegated_type: *t },
                 None => panic!("delegate field #{index} of {:?} has no supertype", class.class_id()),
             })

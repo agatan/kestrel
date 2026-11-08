@@ -332,6 +332,18 @@ fn no_smart_cast_on_generic_member_property_of_other_module() {
 }
 
 #[test]
+fn interface_delegation_implements_members() {
+    if stdlib_jar().is_none() {
+        return;
+    }
+    let d = check_resolved(
+        "interface Repo { fun save(x: Int): Int; fun list(): List<Int> }\nclass Impl : Repo { override fun save(x: Int) = x; override fun list() = listOf(1) }\nfun wrap(delegate: Repo): Repo = object : Repo by delegate {\n    override fun save(x: Int) = delegate.save(x) + 1\n}\nclass Named(d: Repo) : Repo by d\n",
+        &["ABSTRACT_MEMBER_NOT_IMPLEMENTED", "ABSTRACT_CLASS_MEMBER_NOT_IMPLEMENTED"],
+    );
+    assert!(d.is_empty(), "{d:#?}");
+}
+
+#[test]
 fn overrides_and_parameter_names() {
     if stdlib_jar().is_none() {
         return;
