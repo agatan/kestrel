@@ -1,7 +1,8 @@
 # Custom rules
 
 Most project rules need no Rust: declare them in `ktrs-rules.yml` as Kotlin code patterns with
-type predicates (resolved callee, receiver/argument/expression types, annotations); see
+type predicates (resolved callee, receiver/argument/expression types, annotations), or write
+them in JavaScript/TypeScript with an ESLint-like visitor API run by the embedded engine; see
 [CUSTOM_RULES.md](CUSTOM_RULES.md). The Rust API below is for rule sets compiled into a
 project-specific binary.
 

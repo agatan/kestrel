@@ -125,38 +125,79 @@ arguments (`kotlin.collections.List` matches `List<String>?` and `MutableList<In
 form combines: `is` (exact class), `subtypeOf`, `notSubtypeOf`, `nullable` (`canBeNull`: marked
 nullable, platform, nullable bounds) and `platform` (Java platform type).
 
-### Tier 2 — script rules (`rules/*.js` / `.ts`) — planned
+### Tier 2 — script rules (JavaScript / TypeScript) — implemented
 
-For logic that patterns can't express, rules are JavaScript/TypeScript modules with an
-ESLint-like API, run in an embedded engine (QuickJS) inside ktrs:
+For logic that patterns can't express, a rule is a JavaScript (or TypeScript) module run by an
+embedded QuickJS engine inside ktrs — no Node, no build step. List the scripts in
+`ktrs-rules.yml` (paths relative to the file, `*` globs in the file name), or pass a script
+directly with `--rules rule.js`:
+
+```yaml
+ruleSet: custom
+scripts: ['rules/*.js', 'rules/*.ts']
+```
 
 ```js
+// rules/noSecretInLogs.js
 export default {
-  id: "NoSecretInSpanAttribute",
+  id: "NoSecretInLogs",                 // rule id (detekt.yml key, @Suppress name)
+  description: "Secrets must not be logged",
+  requiresTypes: true,                  // needs ctx.semantic: runs only with type resolution
+  // optional: active (default true), severity
   visit: {
-    // Called only for matching nodes; the engine pre-filters by node kind in Rust.
+    // Called for each node of the kind (Rust or PSI kind names: CALL_EXPRESSION, FUN/FUNCTION, ...).
     CALL_EXPRESSION(node, ctx) {
-      const callee = ctx.resolve(node);               // { fqName, receiverType, params }
-      if (callee?.fqName !== "io.opentelemetry.api.trace.Span.setAttribute") return;
-      const key = node.arguments[0];
-      if (key && ctx.constantValue(key)?.match(/password|token|secret/))
-        ctx.report(node, "Secrets must not be recorded in span attributes");
+      const call = ctx.semantic.call(node);
+      if (!call || !call.symbol.containingClass?.startsWith("org.slf4j.")) return;
+      const words = ctx.options.words ?? ["password", "token"];   // detekt.yml options
+      for (const arg of node.arguments) {
+        if (words.some((w) => arg.text.toLowerCase().includes(w))) ctx.report(arg, `do not log ${arg.text}`);
+      }
     },
   },
 };
 ```
 
-- Nodes/types are lazy handles into the Rust model (no tree serialization), and Rust only
-  calls into JS for node kinds the rule subscribes to, keeping cost low (oxlint's approach).
-- One engine instance per worker thread; scripts are compiled once.
-- API sketch (mirrors the Rust `ktrs_semantic` view so both tiers share one model):
-  `visit: { <NODE_KIND>(node, ctx) }`; `node.kind`, `node.text`, `node.parent`,
-  `node.children`, `node.child(kind)`, PSI-style accessors (`node.callee`, `node.receiver`,
-  `node.arguments`, `node.name`); `ctx.call(node)` → `{ fqName, kind, symbol, receiverType,
-  returnType, arguments: [{ node, parameter }] }`, `ctx.type(node)` → `{ fqName, nullable,
-  platform, render(), isSubtypeOf(fq) }`, `ctx.declaration(node)`, `ctx.reference(node)`,
-  `symbol.annotations`, `symbol.overridden`; `ctx.report(node, message)`; `meta.requiresTypes`
-  for rules that need the semantic model. Rule options come from detekt.yml like Tier 1.
+API (all handles are lazy: properties call into Rust when read):
+
+- `node`: `kind`, `text`, `range` (`[start, end]` offsets), `parent`, `children` (without
+  whitespace/comments), `name` (declarations), `callee` (calls), `receiver`/`selector`
+  (qualified expressions), `arguments` (call argument expressions), `is(kind)`, `equals(other)`.
+- `ctx.report(node, message)`; `ctx.options`: the rule's detekt.yml entry as an object;
+  `ctx.semantic` (`null` unless `requiresTypes`), mirroring the Rust `ktrs_semantic` view:
+  - `call(node)` → `{ kind: "function" | "variable" | "reference", fqName, symbol,
+    dispatchReceiver, extensionReceiver, returnType, arguments: [{ node, parameter }],
+    typeArguments, implicitInvoke }` or `null`;
+  - `typeOf(node)` (expressions after smart casts, and type references), `reference(node)`,
+    `declaration(node)`, `diagnostics(node)` (`[{ factory, message }]`);
+  - types: `fqName`, `nullable` (written `?`), `canBeNull`, `platform`, `arguments`,
+    `isSubtypeOf(fqName)`, `toString()`;
+  - symbols: `kind`, `name`, `fqName`, `id`, `containingClass`, `origin`, `visibility`,
+    `modality`, `modifiers`, `isExtension`, `annotations` (`[{ fqName, arguments }]`),
+    `hasAnnotation(fq)`, `parameters` (`[{ name, type, hasDefaultValue, vararg }]`),
+    `returnType`, `overridden`.
+
+Script rules are configured, suppressed (`@Suppress("Id")`), path-filtered and reported like
+built-in rules. A script error stops the run with the script's message and stack.
+
+TypeScript files (`.ts`) are type-stripped before evaluation (annotations, `as`/`satisfies`,
+generic parameter lists, `interface`/`type` declarations, `import type`, `!`); syntax that needs
+code generation (`enum`, `namespace`, decorators) is rejected — compile such rules to JS.
+
+Implementation notes:
+
+- Engine: QuickJS via rquickjs. Measured with a three-argument handler called 1M times (release):
+  rquickjs 0.9 152 ns/call, 0.4–0.8 ms to create a runtime, +1.4 MB binary; boa 0.19
+  1013 ns/call, 1.2 ms, +9 MB. Per-call cost dominates, so QuickJS.
+- Rust selects nodes from the kind index and calls JS once per subscribed kind and file with all
+  node ids; files without such nodes never enter JS. One engine per worker thread and script
+  set; scripts are compiled once per thread.
+- Cost on the Kotlin compiler sources (16,051 files, 10.5M nodes, syntax-only, release, 10 cores):
+  lint 320–330 ms without scripts; 380–390 ms with three script rules subscribed to
+  `CALL_EXPRESSION`, `FUN` and `BINARY_EXPRESSION` (~1M handler calls, two to three handle
+  property reads each); parsing alone takes 41 ms. The cost is per visited node (≈0.4 µs CPU
+  including handle reads), so subscribe to the narrowest kind and prefer Tier 1 patterns
+  (which run in Rust) for simple shapes.
 
 ### Tier 3 — Rust rule crates (existing)
 
