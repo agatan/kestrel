@@ -129,6 +129,23 @@ class KtrsHeaders {
         (extra.get(TARGETS) as List<Target>).find { task.name in it.taskNames }
     }
 
+    /**
+     * Compiler plugins `ktrs headers` rejects (by plugin jar name, as ktrs_project's
+     * detect_plugins), so their compilations keep running kotlinc. all-open and no-arg are
+     * supported. kotlinx-serialization: kotlinc -Xheader-mode itself crashes on serializable classes
+     * with default values, so there is no oracle to emit its members against.
+     */
+    static final List<String> UNSUPPORTED_PLUGIN_JARS = [
+        'kotlin-serialization-compiler-plugin', 'kotlinx-serialization-compiler-plugin',
+        'kotlin-parcelize-compiler', 'kotlin-compose-compiler-plugin', 'kotlin-power-assert-compiler-plugin',
+        'kotlin-lombok-compiler-plugin', 'kotlin-assignment-compiler-plugin', 'kotlin-sam-with-receiver-compiler-plugin',
+    ]
+
+    /** The first plugin jar of [compile] that `ktrs headers` does not support; null if none. */
+    static String unsupportedPlugin(Task compile) {
+        compile.pluginClasspath.files*.name.find { name -> UNSUPPORTED_PLUGIN_JARS.any { name.startsWith(it) } }
+    }
+
     private static List<Target> collectTargets(Project p) {
         def sourceSets = p.extensions.findByType(SourceSetContainer)
         if (sourceSets == null) return []
@@ -142,6 +159,11 @@ class KtrsHeaders {
             def handwrittenJava = javaCompile != null && javaCompile.source.files.any { !it.toPath().startsWith(buildDir.toPath()) }
             if (handwrittenJava) {
                 p.logger.info("ktrs: ${compile.path} is compiled by kotlinc: ${javaCompile.path} has Java sources")
+                return null
+            }
+            def unsupported = unsupportedPlugin(compile)
+            if (unsupported != null) {
+                p.logger.lifecycle("ktrs: ${compile.path} is compiled by kotlinc: ktrs headers do not support the compiler plugin ${unsupported}")
                 return null
             }
             def jar = p.tasks.findByName(sourceSet.jarTaskName)
