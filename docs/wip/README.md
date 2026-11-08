@@ -27,3 +27,7 @@ project gets ~4,950 false CANNOT_INFER_PARAMETER_TYPE errors on `val x: T by inj
 the delegate's `T` is only inferable from `getValue` with the variable type. Member/top-level
 delegated properties still complete the delegate on its own (their getter bodies are separate
 published arenas: completion writes would cross arenas).
+Finding (later): at session creation the base storage has the delegate's type variable but no
+not-fixed variables: the delegate call (`lazy { }`) is already completed before the session
+exists, so `getValue`'s receiver constraint mentions a fixed variable. Check what completes the
+delegate in `ResolutionMode::Delegate` (lambda analysis / `analyze_remaining_lambda_arguments`).
