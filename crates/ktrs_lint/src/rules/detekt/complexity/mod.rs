@@ -25,7 +25,7 @@ mod named_arguments;
 mod nested_scope_functions;
 mod replace_safe_call_chain_with_run;
 
-/// In detekt's ComplexityProvider order (rules requiring type resolution are not ported).
+/// Providers for detekt's complexity rule set.
 pub fn providers() -> Vec<RuleProvider> {
     vec![
         named_arguments::provider(),

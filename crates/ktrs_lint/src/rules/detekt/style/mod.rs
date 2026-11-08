@@ -89,16 +89,7 @@ mod double_negative_expression;
 
 mod multiline_lambda_it_parameter;
 
-
-
-
-
-
 mod use_data_class;
-
-
-
-
 
 mod forbidden_named_param;
 

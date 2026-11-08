@@ -63,14 +63,14 @@ detekt's default-detekt-config.yml.
 | CanBeNonNullable | style | no | not yet |
 | ForbiddenAnnotation | style | no | not yet |
 | ForbiddenMethodCall | style | no | not yet |
-| ForbiddenNamedParam | style | no | not yet |
+| ForbiddenNamedParam | style | no | ported |
 | ForbiddenOptIn | style | no | not yet |
 | AbstractClassCanBeConcreteClass | style | yes | ported |
 | AbstractClassCanBeInterface | style | yes | ported |
 | UnnecessaryInnerClass | style | no | not yet |
 | ObjectLiteralToLambda | style | yes | ported |
 | OptionalUnit | style | no | not yet |
-| UseDataClass | style | no | not yet |
+| UseDataClass | style | no | ported |
 | UnusedImport | style | no | not yet |
 | UnusedPrivateFunction | style | yes | ported |
 | UnusedPrivateProperty | style | yes | ported |
@@ -93,14 +93,80 @@ detekt's default-detekt-config.yml.
 | UseRequireNotNull | style | yes | ported |
 | RedundantHigherOrderMapUsage | style | yes | ported |
 | UseIfEmptyOrIfBlank | style | no | not yet |
-| MultilineLambdaItParameter | style | no | not yet |
+| MultilineLambdaItParameter | style | no | ported |
 | UseIsNullOrEmpty | style | yes | ported |
 | UseOrEmpty | style | yes | ported |
 | UseAnyOrNoneInsteadOfFind | style | yes | ported |
 | MaxChainedCallsOnSameLine | style | no | not yet |
 | UseSumOfInsteadOfFlatMapSize | style | no | ported |
-| DoubleNegativeExpression | style | no | not yet |
+| DoubleNegativeExpression | style | no | ported |
 | UnnecessaryReversed | style | no | not yet |
 | UnnecessaryFullyQualifiedName | style | no | not yet |
 
-Total: 93 rules; 66 ported (all 43 active by default).
+Total: 93 rules; 70 ported (all 43 active by default).
+
+
+## Validation of the remaining-rule ports (2026-11-08)
+
+Upstream checkout: detekt **v2.0.0-alpha.6**. Eleven additional rules are registered only for
+full analysis. Their 176 upstream test cases all pass, with no newly ignored cases:
+
+| Rule | Upstream cases |
+|---|---:|
+| NamedArguments | 24 |
+| NestedScopeFunctions | 6 |
+| ReplaceSafeCallChainWithRun | 5 |
+| ElseCaseInsteadOfExhaustiveWhen | 17 |
+| ImplicitUnitReturnType | 10 |
+| MissingSuperCall | 9 |
+| PropertyUsedBeforeDeclaration | 13 |
+| DoubleNegativeExpression | 9 |
+| MultilineLambdaItParameter | 18 |
+| ForbiddenNamedParam | 26 |
+| UseDataClass | 39 |
+
+`cargo test -p ktrs_lint --lib -- --test-threads=4` and
+`scripts/heavy.sh cargo test --release -p ktrs_lint` both pass: **4,768 passed, 0 failed,
+115 existing ignored tests**. Release doc tests contain no cases. These checks use the
+available stdlib/JDK/coroutines classpath; they are not a real-project lint run.
+
+### Removed partial ports
+
+The following fourteen files and their registrations were removed rather than retaining
+incorrect behavior. The consumed patch files are deleted; the upstream specs remain the
+source for retrying these rules. Observations below describe the rejected implementations,
+not a guarantee that every failure requires a resolver change.
+
+| Rule | Reason for exclusion |
+|---|---|
+| CoroutineLaunchedInTestWithoutRunTest | Misses GlobalScope launches and flow collection, including calls through helper functions (4 failing upstream cases). |
+| SuspendFunInFinallySection | Treats NonCancellable and its type alias as unprotected; also miscounts nested suspend calls (2 failing upstream cases). |
+| NullCheckOnMutableProperty | Constructor-property identity and local shadowing are wrong; misses guarded reads and reports a shadowed local (9 failing upstream cases). |
+| UnnamedParameterUse | Lambda invocation, trailing lambdas and vararg grouping differ from detekt; the partial test configuration also contains conflicting duplicate keys. |
+| ForbiddenAnnotation | Missing semantic annotation/type facts cause missed Java annotations, aliases and nested annotation constructors (12 failing upstream cases). |
+| ForbiddenMethodCall | Operator calls, default-parameter signatures and property accessor calls differ from detekt (15 failing upstream cases). |
+| ForbiddenOptIn | Cannot identify the OptIn annotation through the current semantic type lookup (4 failing upstream cases). |
+| OptionalUnit | No validated test port; implementation does not handle the explicit-API-mode contract exercised by OptionalUnitSpec. Not registered or shipped. |
+| RedundantExplicitType | All 10 upstream cases pass, but a typealias regression fails: `typealias Name = String; fun f() { val name: Name = "hello" }` must retain its explicit type. Expanded types alone cannot identify abbreviations reliably. |
+| UnnecessaryBracesAroundTrailingLambda | Misses function-value and suspending function-value invocations (3 failing upstream cases). |
+| UnnecessaryInnerClass | Incorrectly reports an inner class that invokes an outer function-valued member (1 failing upstream case). |
+| UnnecessaryLet | Parameter-reference counting and invoke handling differ from detekt (4 failing upstream cases). |
+| UnnecessaryReversed | Current test classpath resolves `reversed()` to `kotlin.collections.List.reversed`, while detekt's matcher targets the collections extension; 5 upstream cases fail. |
+| UseIfEmptyOrIfBlank | The upstream String.isEmpty case does not produce the required finding. Negated-condition expectations must remain one finding, not zero. |
+
+### Other unported rules
+
+The nine rules below had no implementation in either consumed patch and remain unported.
+Their upstream analysis requirements still need a complete implementation and test port:
+
+- SuspendFunSwallowedCancellation: catch/rethrow and cancellation propagation.
+- CouldBeSequence: eligible operation chains, terminal operations and type-dependent exclusions.
+- MissingUseCall: Closeable ownership, returned values and usage across surrounding expressions.
+- CanBeNonNullable: assignments, writes, delegates and nullability across all references.
+- UnusedImport: import aliases, KDoc references, implicit calls and companion imports.
+- UnnecessaryAny: parameter identity, destructuring and equality operand types.
+- ExplicitCollectionElementAccessMethod: operator signatures, generic inference and unused setter results.
+- MaxChainedCallsOnSameLine: package/class references and receiver/callee line boundaries.
+- UnnecessaryFullyQualifiedName: scope-sensitive accessibility, imports and shadowing.
+
+Remaining: **23** rules (14 removed partial ports + 9 previously unported), all disabled by default.
