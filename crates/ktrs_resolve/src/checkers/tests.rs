@@ -439,6 +439,21 @@ fn override_of_deprecated_member() {
 }
 
 #[test]
+fn deprecated_imports() {
+    if stdlib_jar().is_none() {
+        return;
+    }
+    // Default language version (NoDeprecationOnImportStatements): only the outer class of a
+    // nested import is reported on the import; top-level classes on their use sites.
+    let d = check_resolved_with(
+        "import lib.Old\nimport lib.Outer.Inner\nfun f(o: Old, i: Inner) {}\n",
+        &[("lib.kt", "package lib\n@Deprecated(\"old\") class Old\n@Deprecated(\"outer\") class Outer { class Inner }\n")],
+        &["DEPRECATION"],
+    );
+    assert_eq!(names(&d), vec!["DEPRECATION", "DEPRECATION"], "{d:#?}");
+}
+
+#[test]
 fn overrides_and_parameter_names() {
     if stdlib_jar().is_none() {
         return;

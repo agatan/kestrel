@@ -222,3 +222,32 @@ pub fn deprecated_type_checker(ctx: &CheckerContext<'_>, t: &TypeRefNode<'_>, re
         report(t.type_ref.source, symbol.class_id().short_name().as_str(), &d, reporter);
     }
 }
+
+/// `FirImportsChecker` deprecation part: the imported class (with `NoDeprecationOnImportStatements`
+/// only a nested one, as the use sites report top-level classes) and its outer classes.
+pub fn deprecated_import_checker(ctx: &CheckerContext<'_>, reporter: &mut Reporter<'_>) {
+    let (session, file_idx) = ctx.r.file_loc(ctx.file.id);
+    let imports = crate::phases::imports::file_imports(ctx.r, session, file_idx);
+    let no_deprecation_on_imports = crate::checkers::features::supports(ctx.language(), crate::checkers::features::NoDeprecationOnImportStatements);
+    for import in &imports.imports {
+        if !import.source.is_real() || import.imported_fq_name.is_root() {
+            continue;
+        }
+        let parent = import.resolved_parent_class_id();
+        let mut class_id = match parent {
+            Some(p) => Some(p),
+            None => import.imported_fq_name.parent().map(|p| ClassId::top_level(p, import.imported_fq_name.short_name())),
+        };
+        if parent.is_none() && no_deprecation_on_imports {
+            class_id = class_id.and_then(|c| c.outer());
+        }
+        while let Some(id) = class_id {
+            if let Some(symbol) = ctx.r.class_like(ctx.session, id) {
+                if let Some(d) = class_deprecation(ctx, symbol) {
+                    report(import.source, id.short_name().as_str(), &d, reporter);
+                }
+            }
+            class_id = id.outer();
+        }
+    }
+}

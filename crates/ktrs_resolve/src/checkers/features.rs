@@ -46,6 +46,7 @@ features! {
     ForbidInlineEnumEntries = V2_4,
     ForbidExternalEnumEntriesAndPrimaryConstructorProperties = V2_5,
     ExplicitInlineValueClassesSyntax = V2_5,
+    NoDeprecationOnImportStatements = V2_4,
     MultiPlatformProjects = None,
     CompanionExtensions = None,
     FullValueClasses = None,

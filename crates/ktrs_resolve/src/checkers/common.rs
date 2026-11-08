@@ -18,7 +18,7 @@ pub fn common_checkers() -> Checkers {
 fn declaration_checkers() -> DeclarationCheckers {
     DeclarationCheckers {
         basic: vec![modifier::modifier_checker, conflicts::local_redeclarations_checker, exposed_visibility::exposed_visibility_checker, annotation_target::annotation_target_checker],
-        file: vec![conflicts::conflicts_file_checker],
+        file: vec![conflicts::conflicts_file_checker, deprecation::deprecated_import_checker],
         class: vec![conflicts::conflicts_class_checker, overrides::override_checker, not_implemented::not_implemented_override_checker],
         type_parameter: vec![type_parameter_bounds::type_parameter_bounds_checker],
         property: vec![type_mismatch::initializer_type_mismatch_checker, const_property::const_property_checker],
