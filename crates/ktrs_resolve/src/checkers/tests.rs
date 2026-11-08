@@ -415,6 +415,18 @@ fn is_check_on_when_subject_after_contract_smart_cast() {
 }
 
 #[test]
+fn opt_in_on_member_of_anonymous_object() {
+    if stdlib_jar().is_none() {
+        return;
+    }
+    let d = check_resolved(
+        "@RequiresOptIn(level = RequiresOptIn.Level.ERROR)\nannotation class Internal\ninterface Channel { @Internal val buffer: Int }\nabstract class Content { abstract fun write(channel: Channel): Int }\nfun wrap(): Content = object : Content() {\n    @OptIn(Internal::class)\n    override fun write(channel: Channel): Int = channel.buffer\n}\nclass Named : Content() {\n    @OptIn(Internal::class)\n    override fun write(channel: Channel): Int = channel.buffer\n}\n",
+        &["OPT_IN_USAGE_ERROR", "OPT_IN_USAGE"],
+    );
+    assert!(d.is_empty(), "{d:#?}");
+}
+
+#[test]
 fn overrides_and_parameter_names() {
     if stdlib_jar().is_none() {
         return;

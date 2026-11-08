@@ -146,6 +146,11 @@ fn is_acceptable(ctx: &CheckerContext<'_>, arena: Option<Arena<'_>>, e: &Experim
         if annotations_accept(annotations, e.marker) {
             return true;
         }
+        // Members of local classes and anonymous objects keep their annotations in the body
+        // arena (their symbols get none).
+        if c.decl.annotations.iter().any(|a| annotation_call_accepts(ctx, a, c.arena.expr(*a), e.marker)) {
+            return true;
+        }
         // Generated declarations do not need opt-in (`isImplicitDeclaration`).
         if !c.decl.source.is_real() && !matches!(c.decl.source.kind, SrcKind::Desugared(Desugaring::PropertyFromParameter)) {
             return true;
