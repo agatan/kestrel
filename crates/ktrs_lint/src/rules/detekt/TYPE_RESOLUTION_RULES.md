@@ -66,7 +66,7 @@ detekt's default-detekt-config.yml.
 | AbstractClassCanBeInterface | style | yes | ported |
 | ObjectLiteralToLambda | style | yes | ported |
 | UseDataClass | style | no | ported |
-| UnusedImport | style | no | not yet |
+| UnusedImport | style | no | ported |
 | UnusedPrivateFunction | style | yes | ported |
 | UnusedPrivateProperty | style | yes | ported |
 | UnusedVariable | style | yes | ported |
@@ -146,10 +146,9 @@ The nine rules below had no implementation in either consumed patch and remain u
 Their upstream analysis requirements still need a complete implementation and test port:
 
 - CanBeNonNullable: assignments, writes, delegates and nullability across all references.
-- UnusedImport: import aliases, KDoc references, implicit calls and companion imports.
 - UnnecessaryFullyQualifiedName: scope-sensitive accessibility, imports and shadowing.
 
-Remaining: **3** rules, all disabled by default.
+Remaining: **2** rules, all disabled by default.
 
 ### Ported later (2026-11-08, started by Codex, verified here)
 
@@ -172,5 +171,5 @@ ForbiddenAnnotation, ForbiddenMethodCall and MaxChainedCallsOnSameLine followed 
 annotations, annotations of implicitly typed functions, `==` resolving to `equals`, package
 qualifiers). UseIfEmptyOrIfBlank followed once members of JVM-mapped classes hidden by Kotlin
 (`CharSequence.isEmpty()` of JDK 15+, `List.reversed()` of JDK 21) are hidden at call sites,
-and UnnecessaryReversed with it. Partial port of UnusedImport and an
+and UnnecessaryReversed with it. UnusedImport landed with all its upstream cases (infix operation references, constructor references matched by text, alias-aware imported names); an
 untested CanBeNonNullable are in `docs/wip/detekt-style-typed-rules.patch`.

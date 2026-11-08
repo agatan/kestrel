@@ -65,6 +65,7 @@ mod use_let;
 mod use_sum_of_instead_of_flat_map_size;
 mod nullable_boolean_check;
 mod use_empty_counterpart;
+mod unused_import;
 mod unused_private_property;
 mod unused_private_function;
 mod abstract_class_can_be_interface;
@@ -195,6 +196,7 @@ pub fn providers() -> Vec<RuleProvider> {
         object_literal_to_lambda::provider(),
         abstract_class_can_be_interface::provider(),
         unused_private_function::provider(),
+        unused_import::provider(),
         unused_private_property::provider(),
         use_empty_counterpart::provider(),
         nullable_boolean_check::provider(),
