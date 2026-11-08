@@ -713,7 +713,10 @@ impl BodyResolver {
         if let DeclRef::File(_) = r {
             let initializer_done = p.initializer.is_some_and(|c| self.phase.resolved(self.file.id, c.body).is_some());
             let delegate_done = p.delegate.is_some_and(|c| self.phase.resolved(self.file.id, c.body).is_some());
-            if (initializer_done || delegate_done) && self.implicit_type_only {
+            // Another thread may have published the body before the property type (the type of a
+            // delegated property comes from its getter, resolved after the delegate): skip only
+            // once the type is known, else resolve again (first publication wins).
+            if (initializer_done || delegate_done) && self.implicit_type_only && sym.data().return_type.get().is_some() {
                 return;
             }
         }
