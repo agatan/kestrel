@@ -250,9 +250,11 @@ sessions are re-analyzed), its revert 11 s; `ktrs check <dir>` directly 0.3-1.5 
 wires it behind `ktrs { experimentalHeaders = true }` / `-Pktrs.experimentalHeaders=true`
 (off by default; see How to run): KSP tasks read `ktrsHeaders<compileTask>` outputs instead of
 compiled classes, so upstream `compileKotlin` tasks do not run in `ktrsCheck` builds
-(`gradle-plugin/.../KtrsHeaders.groovy`, TestKit test `KtrsHeadersTest`: a three-module KSP
-fixture where `:a:compileKotlin` is not executed, the processor reads `a.Greeter` from the
-header classes and a rerun is UP-TO-DATE).
+(`gradle-plugin/.../KtrsHeaders.groovy`, TestKit test `KtrsHeadersTest`: a KSP chain
+`a` <- `b` <- `c` with configure-on-demand and parallel enabled, run with and without
+`--no-configure-on-demand`; no `compileKotlin` is executed, each processor reads the upstream
+class from header classes, a rerun is UP-TO-DATE, and a task that resolves its own project's
+configuration at creation does not break configuration).
 
 Oracle (`crates/ktrs/tests/headers_conformance.rs`, public fixtures under
 `crates/ktrs/tests/headers/`, Kotlin 2.4.21 `-Xheader-mode`; a class passes when its decoded
@@ -400,6 +402,11 @@ Experimental headers (off by default; without the flag the build is unchanged):
 # (build/ktrs/headers/<compileTask>/, its input JSON beside it); KSP2 tasks (KspAATask) read
 # those directories instead of compiled classes or jars, so upstream compileKotlin does not run.
 ```
+
+Each project registers its header tasks and rewires its own KSP tasks in its own context after
+it is evaluated; an upstream task is mapped to its header task when Gradle computes the
+dependencies (through the upstream project's `ktrsHeaderTargets`), so configure-on-demand and
+parallel builds work and no task is created from another project's context.
 
 Limits: only `ktrsCheck` requested by its full name on the command line enables it (the task
 graph cannot gain tasks once ready; an abbreviation logs that headers were not used). Rewired

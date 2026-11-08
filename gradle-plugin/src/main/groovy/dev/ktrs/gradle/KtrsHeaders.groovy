@@ -27,10 +27,18 @@ import org.gradle.api.tasks.bundling.AbstractArchiveTask
  * classpath of the header tasks themselves. On those classpaths, C's destination directory and
  * its source set's jar (Kotlin resolves project dependencies to jars) are replaced by C's header
  * directory, the (empty) Java output directory of the same source set is dropped, and the build
- * dependencies on C, its Java compile, `classes` and jar tasks are replaced by `ktrsHeaders<C>`. C therefore never enters the task graph through these consumers. Any other
- * task that consumes C's classes still pulls in C (then [KtrsPlugin#skipCompiledOutputs] applies
- * as without headers), and the plugin logs it. Source sets with handwritten Java sources keep
- * their real compilations (Java needs compiled Kotlin classes and ktrs does not emit Java).
+ * dependencies on C, its Java compile, `classes` and jar tasks are replaced by `ktrsHeaders<C>`.
+ * C therefore never enters the task graph through these consumers. Any other task that consumes
+ * C's classes still pulls in C (then [KtrsPlugin#skipCompiledOutputs] applies as without
+ * headers), and the plugin logs it. Source sets with handwritten Java sources keep their real
+ * compilations (Java needs compiled Kotlin classes and ktrs does not emit Java).
+ *
+ * Everything is set up per project, in that project's own context once it is evaluated: its
+ * header tasks are registered (and listed in the extra property [TARGETS]) and its KSP tasks are
+ * rewired lazily as they are created. The rewired classpaths map an upstream task to its header
+ * task when Gradle computes the dependencies, by looking up [TARGETS] of the task's project, which
+ * is evaluated by then (a project dependency configures its project). So no task is created from
+ * another project's context, and configure-on-demand sees the rewired dependencies.
  *
  * Whether `ktrsCheck` is requested is decided from the task names on the command line before the
  * task graph exists (the graph cannot gain tasks once it is ready); an abbreviated name compiles
@@ -38,28 +46,21 @@ import org.gradle.api.tasks.bundling.AbstractArchiveTask
  */
 class KtrsHeaders {
     static final String PROPERTY = 'ktrs.experimentalHeaders'
+    /** Extra property of a project: its [Target]s, set when headers are in use. */
+    static final String TARGETS = 'ktrsHeaderTargets'
+    static final String HEADER_TASK_PREFIX = 'ktrsHeaders'
 
     /** A Kotlin JVM compilation whose class output is replaced by `ktrs headers`. */
     static class Target {
         Task compile
+        /** The Java compile of the same source set (no Java sources, so its output is empty). */
+        Task javaCompile
+        /** The source set's jar, when it has one. */
+        AbstractArchiveTask jar
+        /** Compile, Java compile, `classes` and jar task names of the source set. */
+        Set<String> taskNames
         File headerDir
         TaskProvider<Exec> header
-    }
-
-    final Project root
-    final KtrsExtension extension
-    final List<Target> targets = []
-    /** Kotlin destination directory and source set jar of each target -> its header directory. */
-    final Map<File, File> replacedFiles = [:]
-    /** Java output directories of target source sets (no Java sources, hence empty). */
-    final Set<File> droppedFiles = [] as Set
-    /** Kotlin/Java compile, `classes` and jar tasks of each target. */
-    final Map<Task, Target> byTask = [:]
-    final List<Task> rewiredKspTasks = []
-
-    private KtrsHeaders(Project root, KtrsExtension extension) {
-        this.root = root
-        this.extension = extension
     }
 
     static boolean enabled(Project root, KtrsExtension extension) {
@@ -72,17 +73,21 @@ class KtrsHeaders {
     }
 
     static void configure(Project root, KtrsExtension extension) {
-        root.gradle.projectsEvaluated {
-            if (!enabled(root, extension)) return
-            if (!checkRequested(root)) {
-                root.gradle.taskGraph.whenReady { graph ->
-                    if (graph.allTasks.any { it.name == 'ktrsCheck' }) {
-                        root.logger.lifecycle("ktrs: experimental headers are enabled but not used: request ktrsCheck by its full name")
-                    }
+        root.allprojects { Project p ->
+            // After the Kotlin plugin's own afterEvaluate work, so that its compile tasks are complete.
+            p.plugins.withId('org.jetbrains.kotlin.jvm') {
+                p.afterEvaluate {
+                    if (enabled(root, extension) && checkRequested(root)) install(p, extension)
                 }
-                return
             }
-            new KtrsHeaders(root, extension).install()
+        }
+        root.gradle.taskGraph.whenReady { graph ->
+            if (!enabled(root, extension)) return
+            if (checkRequested(root)) {
+                report(root, graph)
+            } else if (graph.allTasks.any { it.name == 'ktrsCheck' }) {
+                root.logger.lifecycle("ktrs: experimental headers are enabled but not used: request ktrsCheck by its full name")
+            }
         }
     }
 
@@ -95,85 +100,91 @@ class KtrsHeaders {
         false
     }
 
-    private void install() {
-        root.allprojects.each { Project p -> collectTargets(p) }
-        targets.each { Target t -> t.header = registerHeaderTask(t) }
-        root.allprojects.each { Project p ->
-            p.tasks.matching { isKspTask(it) }.each { Task t ->
-                rewireInPlace(p, t.kspConfig.libraries as ConfigurableFileCollection)
-                rewiredKspTasks << t
-            }
+    /** Runs in [p]'s context after it is evaluated. */
+    private static void install(Project p, KtrsExtension extension) {
+        def targets = collectTargets(p)
+        targets.each { Target t -> t.header = registerHeaderTask(p, t, extension) }
+        p.extensions.extraProperties.set(TARGETS, targets)
+        p.tasks.configureEach { Task t ->
+            if (isKspTask(t)) rewireInPlace(p, t.kspConfig.libraries as ConfigurableFileCollection)
         }
-        root.gradle.taskGraph.whenReady { graph ->
-            def headers = targets.count { graph.hasTask(it.header.get()) }
-            def ksp = rewiredKspTasks.count { graph.hasTask(it) }
-            root.logger.lifecycle("ktrs: experimental headers in use: ${headers} compilations emitted by ktrs headers, ${ksp} KSP tasks read header classpaths")
-            targets.each { Target t ->
-                if (graph.hasTask(t.compile)) {
-                    root.logger.lifecycle("ktrs: ${t.compile.path} stays in the task graph: a task that is not rewired consumes its classes")
-                }
+    }
+
+    private static void report(Project root, graph) {
+        def tasks = graph.allTasks
+        def headers = tasks.count { it.name.startsWith(HEADER_TASK_PREFIX) }
+        def ksp = tasks.count { isKspTask(it) }
+        root.logger.lifecycle("ktrs: experimental headers in use: ${headers} compilations emitted by ktrs headers, ${ksp} KSP tasks read header classpaths")
+        tasks.each { Task t ->
+            if (targetOf(t)?.compile == t) {
+                root.logger.lifecycle("ktrs: ${t.path} stays in the task graph: a task that is not rewired consumes its classes")
             }
         }
     }
 
-    private void collectTargets(Project p) {
+    /** The target whose compile, Java compile, `classes` or jar task [task] is; null otherwise. */
+    static Target targetOf(Task task) {
+        def extra = task.project.extensions.extraProperties
+        if (!extra.has(TARGETS)) return null
+        (extra.get(TARGETS) as List<Target>).find { task.name in it.taskNames }
+    }
+
+    private static List<Target> collectTargets(Project p) {
         def sourceSets = p.extensions.findByType(SourceSetContainer)
-        if (sourceSets == null) return
+        if (sourceSets == null) return []
         def buildDir = p.layout.buildDirectory.get().asFile
-        sourceSets.each { sourceSet ->
+        sourceSets.findResults { sourceSet ->
             def compile = p.tasks.findByName(sourceSet.getCompileTaskName('kotlin'))
-            if (compile == null || !KtrsPlugin.isKotlinJvmCompile(compile)) return
+            if (compile == null || !KtrsPlugin.isKotlinJvmCompile(compile)) return null
             def javaCompile = p.tasks.findByName(sourceSet.compileJavaTaskName)
             // Generated Java sources (KSP) live under the build directory; they are rejected when
             // the header task runs, since they do not exist yet at configuration time.
             def handwrittenJava = javaCompile != null && javaCompile.source.files.any { !it.toPath().startsWith(buildDir.toPath()) }
             if (handwrittenJava) {
                 p.logger.info("ktrs: ${compile.path} is compiled by kotlinc: ${javaCompile.path} has Java sources")
-                return
+                return null
             }
-            def target = new Target(compile: compile, headerDir: new File(buildDir, "ktrs/headers/${compile.name}"))
-            targets << target
-            replacedFiles[compile.destinationDirectory.get().asFile] = target.headerDir
-            byTask[compile] = target
-            if (javaCompile != null) {
-                droppedFiles << javaCompile.destinationDirectory.get().asFile
-                byTask[javaCompile] = target
-            }
-            def classes = p.tasks.findByName(sourceSet.classesTaskName)
-            if (classes != null) byTask[classes] = target
-            // Kotlin resolves project dependencies on its compile classpath to their jars.
             def jar = p.tasks.findByName(sourceSet.jarTaskName)
-            if (jar instanceof AbstractArchiveTask) {
-                replacedFiles[jar.archiveFile.get().asFile] = target.headerDir
-                byTask[jar] = target
-            }
+            new Target(
+                compile: compile,
+                javaCompile: javaCompile,
+                jar: jar instanceof AbstractArchiveTask ? jar : null,
+                taskNames: [compile.name, sourceSet.compileJavaTaskName, sourceSet.classesTaskName, sourceSet.jarTaskName] as Set,
+                headerDir: new File(buildDir, "ktrs/headers/${compile.name}"),
+            )
         }
     }
 
     /**
-     * [original] with the classes of every target replaced by its header directory, both in the
-     * files and in the build dependencies.
+     * [original] with the classes of every upstream target replaced by its header directory, both
+     * in the files and in the build dependencies. Targets are found through the build
+     * dependencies, so the replacement follows whatever [original] depends on when it is used.
      */
-    private FileCollection headerClasspath(Project p, FileCollection original) {
+    private static FileCollection headerClasspath(Project p, FileCollection original) {
+        def dependencies = { -> original.buildDependencies.getDependencies(null) }
         p.files({
-            original.files.findResults { File f -> droppedFiles.contains(f) ? null : (replacedFiles[f] ?: f) }.unique()
+            Map<File, File> replaced = [:]
+            Set<File> dropped = [] as Set
+            dependencies().findResults { targetOf(it) }.unique().each { Target t ->
+                replaced[t.compile.destinationDirectory.get().asFile] = t.headerDir
+                if (t.jar != null) replaced[t.jar.archiveFile.get().asFile] = t.headerDir
+                if (t.javaCompile != null) dropped << t.javaCompile.destinationDirectory.get().asFile
+            }
+            original.files.findResults { File f -> dropped.contains(f) ? null : (replaced[f] ?: f) }.unique()
         }).builtBy({
-            original.buildDependencies.getDependencies(null).collect { Task d ->
-                def target = byTask[d]
-                target != null ? target.header.get() : d
-            }.unique()
+            dependencies().collect { Task d -> targetOf(d)?.header?.get() ?: d }.unique()
         })
     }
 
-    private void rewireInPlace(Project p, ConfigurableFileCollection collection) {
+    private static void rewireInPlace(Project p, ConfigurableFileCollection collection) {
         def original = p.files(collection.from.toArray())
         collection.setFrom(headerClasspath(p, original))
     }
 
-    private TaskProvider<Exec> registerHeaderTask(Target target) {
+    private static TaskProvider<Exec> registerHeaderTask(Project p, Target target, KtrsExtension extension) {
         Task compile = target.compile
-        Project p = compile.project
-        p.tasks.register("ktrsHeaders${compile.name.capitalize()}", Exec) { Exec task ->
+        Project root = p.rootProject
+        p.tasks.register("${HEADER_TASK_PREFIX}${compile.name.capitalize()}", Exec) { Exec task ->
             task.group = 'ktrs'
             task.description = "Emits the declaration-only classes of ${compile.path} with ktrs headers (experimental)."
             task.notCompatibleWithConfigurationCache('serializes Kotlin compile task inputs')
@@ -197,7 +208,7 @@ class KtrsHeaders {
             task.inputs.files(friendPaths).withPropertyName('friendPaths').withNormalizer(ClasspathNormalizer)
             task.inputs.files(compile.pluginClasspath).withPropertyName('pluginClasspath').withNormalizer(ClasspathNormalizer)
             task.inputs.property('compilation', p.provider { compilation() })
-            task.inputs.files(p.provider { explicitBinary() ?: [] }).withPropertyName('ktrsBinary')
+            task.inputs.files(p.provider { explicitBinary(root, extension) ?: [] }).withPropertyName('ktrsBinary')
             task.inputs.property('ktrsVersion', extension.version)
             task.outputs.dir(target.headerDir).withPropertyName('headers')
             task.outputs.file(json).withPropertyName('compilationJson')
@@ -213,7 +224,7 @@ class KtrsHeaders {
         }
     }
 
-    private String explicitBinary() {
+    private static String explicitBinary(Project root, KtrsExtension extension) {
         (root.findProperty('ktrs.bin') ?: extension.binary.orNull)?.toString()
     }
 }
