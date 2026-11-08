@@ -66,10 +66,14 @@ depends on. Model export only needs Gradle configuration.
 0. Real project: `ktrs check` reports 0 errors like kotlinc (generated sources must exist: run the
    project's KSP/generator tasks once, then export the model). Warnings match kotlinc
    position for position (compiler 2.3: Java enum entries carry no deprecation before 2.5, Kotlin
-   enum entries of other modules are deserialized without one). Next: the known false negative (Kotlin class extending a Java class whose Kotlin property is
-   implemented by an abstract Java getter of another supertype), and checker behaviour that
-   differs by compiler version (`DiagnosticSettings::compiler_version`, e.g. IMPOSSIBLE_IS_CHECK
-   via smart casts is USELESS_IS_CHECK before 2.4).
+   enum entries of other modules are deserialized without one). The former suspected false negative (a Kotlin property implemented by an
+   abstract Java getter of another supertype) is reported like kotlinc 2.3.21
+   (ABSTRACT_CLASS_MEMBER_NOT_IMPLEMENTED). Checker behaviour that differs by compiler version
+   goes through `DiagnosticSettings::compiler_version` (`compiler_before(major, minor)`; so far
+   IMPOSSIBLE_IS_CHECK via smart casts is USELESS_IS_CHECK before 2.4, Java enum entries are
+   deprecated only since 2.5); add cases when a project on another compiler differs.
+   Check upstream behaviour of a reduced case with `scripts/kotlinc.sh <version> a.kt B.java`
+   (released kotlinc from the Gradle cache).
    Debugging method: copy one failing file to a scratch dir, point the file's compilation at the
    copy in a copy of the full model (keep all compilations), reduce, write a synthetic test.
    Harness `project.diagnostics` has no checker diagnostics; use `checkers::tests::check_resolved`.

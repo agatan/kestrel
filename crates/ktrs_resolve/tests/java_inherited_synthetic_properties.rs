@@ -87,3 +87,14 @@ fn deprecated_java_accessors_through_synthetic_properties() {
     let d = checked("fun f(b: B) { b.x; b.x = 1; b.y; b.y = 2 }\n", &java, &["DEPRECATION"]);
     assert_eq!(d.len(), 2, "{d:?}");
 }
+
+#[test]
+fn abstract_java_getter_of_another_supertype_does_not_implement_the_property() {
+    let result = diagnostics("interface HasCount { val count: Int }\nclass Concrete : Adapter()", &[
+        ("Parent.java", "public abstract class Parent { public abstract int getCount(); }"),
+        ("Adapter.java", "public abstract class Adapter extends Parent implements HasCount {}"),
+    ]);
+    // The intersection of `HasCount.count` and the abstract `Parent.getCount` stays abstract
+    // (kotlinc 2.3.21: "does not implement abstract base class member: val count: Int").
+    assert_eq!(result, vec![r#"ABSTRACT_CLASS_MEMBER_NOT_IMPLEMENTED ["Concrete", "count"]"#]);
+}
