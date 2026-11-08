@@ -68,6 +68,8 @@ impl Emitter<'_> {
     }
 
     fn signature(&self, t: TypeId, mode: Mode, boxed: bool) -> Result<String, String> {
+        let t = super::expand_aliases(self.phase.r, self.session, t);
+        let t = super::suspend_function_as_plain(t).unwrap_or(t);
         match t.kind() {
             TypeKind::TypeParameter { param, .. } => Ok(format!("T{};", param.name().as_str())),
             TypeKind::Class { class, args, .. } if class.as_string() == "kotlin/Array" => Ok(format!(
@@ -80,25 +82,23 @@ impl Emitter<'_> {
             )),
             TypeKind::Class { class, args, .. } if !args.is_empty() => {
                 let parameters = self.class_parameters(*class);
-                let mut s = format!("L{}<", mapped(*class));
-                for (i, arg) in args.iter().enumerate() {
-                    let declared = parameters.get(i).map_or(Variance::Invariant, |p| p.data().variance);
-                    let (projection, ty) = match *arg {
-                        Projection::Star => {
-                            s.push('*');
-                            continue;
-                        }
-                        Projection::In(t) => (Variance::In, t),
-                        Projection::Out(t) => (Variance::Out, t),
-                        Projection::Invariant(t) | Projection::Conflicting(t) => (Variance::Invariant, t),
-                    };
-                    match self.wildcard(declared, projection, ty, mode) {
-                        Variance::In => s.push('-'),
-                        Variance::Out => s.push('+'),
-                        Variance::Invariant => {}
+                // `Outer<A>.Inner<B>`: an inner class's arguments are its own, then its outers'.
+                let own = self.own_parameter_count(*class);
+                if own < args.len() {
+                    let outer = class.outer().ok_or("inner class without outer")?;
+                    let outer_type = TypeId::class(outer, args[own..].to_vec(), false);
+                    let outer_sig = self.signature(outer_type, mode, true)?;
+                    let mut s = format!("{}.{}", outer_sig.trim_end_matches(';'), class.short_name().as_str());
+                    if own > 0 {
+                        s.push('<');
+                        self.arguments(&mut s, &parameters, &args[..own], mode)?;
+                        s.push('>');
                     }
-                    s.push_str(&self.signature(ty, mode.argument(effective_variance(declared, projection)), true)?);
+                    s.push(';');
+                    return Ok(s);
                 }
+                let mut s = format!("L{}<", mapped(*class));
+                self.arguments(&mut s, &parameters, args, mode)?;
                 s.push_str(">;");
                 Ok(s)
             }
@@ -141,6 +141,38 @@ impl Emitter<'_> {
         }
         out.push('>');
         Ok(out)
+    }
+
+    fn arguments(&self, s: &mut String, parameters: &[TypeParamId], args: &[Projection], mode: Mode) -> Result<(), String> {
+        for (i, arg) in args.iter().enumerate() {
+                    let declared = parameters.get(i).map_or(Variance::Invariant, |p| p.data().variance);
+                    let (projection, ty) = match *arg {
+                        Projection::Star => {
+                            s.push('*');
+                            continue;
+                        }
+                        Projection::In(t) => (Variance::In, t),
+                        Projection::Out(t) => (Variance::Out, t),
+                        Projection::Invariant(t) | Projection::Conflicting(t) => (Variance::Invariant, t),
+                    };
+                    match self.wildcard(declared, projection, ty, mode) {
+                        Variance::In => s.push('-'),
+                        Variance::Out => s.push('+'),
+                        Variance::Invariant => {}
+                    }
+                    s.push_str(&self.signature(ty, mode.argument(effective_variance(declared, projection)), true)?);
+                }
+        Ok(())
+    }
+
+    fn own_parameter_count(&self, class: ktrs_sema::name::ClassId) -> usize {
+        self.phase.r.class_like(self.session, class).map_or(0, |c| {
+            c.data()
+                .type_parameters
+                .iter()
+                .filter(|t| t.data().owner.get() == Some(&ktrs_sema::symbols::TypeParamOwner::Class(c)))
+                .count()
+        })
     }
 
     fn class_parameters(&self, class: ktrs_sema::name::ClassId) -> Vec<TypeParamId> {

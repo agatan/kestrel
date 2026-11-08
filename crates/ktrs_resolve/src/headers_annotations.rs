@@ -307,7 +307,15 @@ pub(super) fn apply_callable(
                         let ConstValue::Class(ty) = value else {
                             return Err("@Throws requires class literals".into());
                         };
-                        let class = ty.class_id().ok_or("@Throws argument has no class")?;
+                        let mut class = ty.class_id().ok_or("@Throws argument has no class")?;
+                        // `kotlin.IllegalStateException` etc. are typealiases of Java classes.
+                        if let Some(expansion) = phase
+                            .r
+                            .class_like(session, class)
+                            .and_then(|c| c.data().alias_expansion.get().copied())
+                        {
+                            class = expansion.class_id().ok_or("@Throws typealias does not expand to a class")?;
+                        }
                         method.exceptions.push(super::mapped(class));
                     }
                 }
@@ -401,6 +409,18 @@ pub(super) fn property_annotations(
         if let DeclKind::Property(p) = &phase.r.hir_file(file).decl(decl).kind {
             if let Some(field) = p.backing_field {
                 raw.extend(raw_decl_annotations(phase, symbol, field)?.into_iter().map(|(_, v)| (Some(Target::Field), v)));
+            }
+            // ... and `@setparam:` ones onto the setter's parameter.
+            if let Some(setter) = p.setter {
+                if let DeclKind::PropertyAccessor(a) = &phase.r.hir_file(file).decl(setter).kind {
+                    for &parameter in &a.value_parameters {
+                        raw.extend(
+                            raw_decl_annotations(phase, symbol, parameter)?
+                                .into_iter()
+                                .map(|(_, v)| (Some(Target::SetterParameter), v)),
+                        );
+                    }
+                }
             }
         }
     }

@@ -113,7 +113,7 @@ pub fn emit(
                 .path
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned());
-            let mut meta = Meta::default();
+            let mut meta = Meta::new(e.phase.r, e.session);
             let mut package = p::Package::default();
             for symbol in top {
                 match symbol {
@@ -260,7 +260,11 @@ impl Emitter<'_> {
         };
         let mut writer = ClassWriter::new(internal(c.class_id()));
         writer.source_file = Some(self.source_name.clone());
-        writer.access_flags = visibility(status.visibility) | a::SUPER;
+        // Class files know only public and package-private; InnerClasses keeps the rest.
+        writer.access_flags = match status.visibility {
+            Visibility::Private | Visibility::PrivateToThis => 0,
+            _ => a::PUBLIC,
+        } | a::SUPER;
         if status.modality == Modality::Final {
             writer.access_flags |= a::FINAL;
         }
@@ -278,10 +282,29 @@ impl Emitter<'_> {
                 | a::ANNOTATION;
         }
         if kind == ClassKind::EnumClass {
-            writer.access_flags |= a::ENUM;
+            writer.access_flags = (writer.access_flags & !(a::FINAL | a::ABSTRACT)) | a::ENUM | self.enum_modality_flags(c);
         }
-        let mut meta = Meta::default();
+        let mut meta = Meta::new(self.phase.r, self.session);
         // Inner classes see their outers' type parameters too; only their own are declared.
+        // A nested class's serializer continues its outers' type-parameter ids.
+        let mut outer = c.class_id().outer();
+        let mut chain = Vec::new();
+        while let Some(id) = outer {
+            if let Some(o) = self.phase.r.class_like(self.session, id) {
+                chain.push(o);
+            }
+            outer = id.outer();
+        }
+        for o in chain.iter().rev() {
+            let own: Vec<TypeParamId> = o
+                .data()
+                .type_parameters
+                .iter()
+                .copied()
+                .filter(|t| t.data().owner.get() == Some(&ktrs_sema::symbols::TypeParamOwner::Class(*o)))
+                .collect();
+            meta.register(&own);
+        }
         meta.register(&data.type_parameters);
         let own_params: Vec<TypeParamId> = data
             .type_parameters
@@ -328,25 +351,25 @@ impl Emitter<'_> {
         }
         if let Some(name) = data.companion_name() {
             cp.companion_object_name = Some(meta.string(name.as_str()));
-            writer.fields.push(FieldWriter::new(
+            let mut field = FieldWriter::new(
                 name.as_str(),
                 format!("L{};", internal(c.class_id().nested(name))),
                 a::PUBLIC | a::STATIC | a::FINAL,
-            ));
+            );
+            field.annotations.invisible.push(not_null());
+            writer.fields.push(field);
         }
         if kind == ClassKind::Object && !status.has(sf::COMPANION) {
-            writer.fields.push(FieldWriter::new(
-                "INSTANCE",
-                format!("L{};", writer.name),
-                a::PUBLIC | a::STATIC | a::FINAL,
-            ));
+            let mut field = FieldWriter::new("INSTANCE", format!("L{};", writer.name), a::PUBLIC | a::STATIC | a::FINAL);
+            field.annotations.invisible.push(not_null());
+            writer.fields.push(field);
         }
         if status.has(sf::COMPANION) {
             if self.outer_is_interface(c) {
                 writer.fields.push(FieldWriter::new(
                     "$$INSTANCE",
                     format!("L{};", writer.name),
-                    a::STATIC | a::FINAL,
+                    a::STATIC | a::FINAL | a::SYNTHETIC,
                 ));
             } else {
                 writer.methods.push(MethodWriter::new(
@@ -379,8 +402,7 @@ impl Emitter<'_> {
                 inner_class: writer.name.clone().into(),
                 outer_class: Some(internal(outer).into()),
                 inner_name: Some(c.class_id().short_name().as_str().to_string().into()),
-                access_flags: (writer.access_flags & !a::SUPER)
-                    | if status.has(sf::INNER) { 0 } else { a::STATIC },
+                access_flags: self.inner_class_flags(c),
             });
         }
         if let DeclKind::Class(cd) = &self.file.decl(d).kind {
@@ -407,7 +429,16 @@ impl Emitter<'_> {
                     Some(DeclSymbol::Class(nested)) => {
                         cp.nested_class_name
                             .push(meta.string(nested.class_id().short_name().as_str()));
-                        meta.order.push(Slot::NestedClass(cp.nested_class_name.len() - 1));
+                        let slot = Slot::NestedClass(cp.nested_class_name.len() - 1);
+                        let private = nested.data().status.get().is_some_and(|s| {
+                            matches!(s.visibility, Visibility::Private | Visibility::PrivateToThis)
+                        });
+                        if private {
+                            let name = nested.class_id().short_name().as_str().to_string();
+                            meta.late.push((slot, MemberKey { priority: 2, name, receiver: false, value_parameters: 0, type_parameters: 0 }));
+                        } else {
+                            meta.order.push(slot);
+                        }
                         if matches!(
                             nested
                                 .data()
@@ -425,19 +456,7 @@ impl Emitter<'_> {
                             inner_name: Some(
                                 nested.class_id().short_name().as_str().to_string().into(),
                             ),
-                            access_flags: visibility(
-                                nested
-                                    .data()
-                                    .status
-                                    .get()
-                                    .ok_or("nested status missing")?
-                                    .visibility,
-                            ) | a::FINAL
-                                | if nested.data().status.get().is_some_and(|s| s.has(sf::INNER)) {
-                                    0
-                                } else {
-                                    a::STATIC
-                                },
+                            access_flags: self.inner_class_flags(nested),
                         });
                         // Companion property fields live on the outer class.
                         for mut field in self.class(nested, member, out)? {
@@ -455,22 +474,17 @@ impl Emitter<'_> {
                                 let mut get = MethodWriter::new(
                                     format!("access${getter}$cp"),
                                     format!("(){}", field.descriptor),
-                                    a::PUBLIC | a::STATIC | a::FINAL,
+                                    a::PUBLIC | a::STATIC | a::FINAL | a::SYNTHETIC,
                                 );
                                 get.signature = field.signature.as_ref().map(|s| format!("(){s}"));
-                                get.annotations.invisible.extend(
-                                    field.annotations.invisible.iter().filter(|a| a.type_descriptor.starts_with("Lorg/jetbrains/annotations/")).cloned(),
-                                );
                                 writer.methods.push(get);
                                 if field.access_flags & a::FINAL == 0 {
                                     let mut set = MethodWriter::new(
                                         format!("access$set{}$cp", capitalize(&field.name)),
                                         format!("({})V", field.descriptor),
-                                        a::PUBLIC | a::STATIC | a::FINAL,
+                                        a::PUBLIC | a::STATIC | a::FINAL | a::SYNTHETIC,
                                     );
                                     set.signature = field.signature.as_ref().map(|s| format!("({s})V"));
-                                    let nullability: Vec<_> = field.annotations.invisible.iter().filter(|a| a.type_descriptor.starts_with("Lorg/jetbrains/annotations/")).cloned().collect();
-                                    set.invisible_parameter_annotations.push(nullability);
                                     writer.methods.push(set);
                                 }
                             }
@@ -491,6 +505,16 @@ impl Emitter<'_> {
                                     {
                                         let (bridge, _) = self.method(*call, true, false)?;
                                         writer.methods.push(bridge);
+                                    } else if call.kind() == CallableKind::Property
+                                        && call.data().annotations.get().is_some_and(|a| {
+                                            has_annotation(a, "kotlin/jvm/JvmStatic")
+                                        })
+                                    {
+                                        // Static copies of a @JvmStatic companion property's accessors.
+                                        let mut scratch = ClassWriter::new(writer.name.clone());
+                                        let (mut functions, mut properties) = (Vec::new(), Vec::new());
+                                        self.callable(&mut scratch, &mut Meta::default(), &mut functions, &mut properties, *call, true, false)?;
+                                        writer.methods.extend(scratch.methods.into_iter().filter(|m| m.access_flags & a::SYNTHETIC == 0));
                                     }
                                 }
                             }
@@ -706,14 +730,41 @@ impl Emitter<'_> {
             }
         }
         bridges::emit(self, c, d, &mut writer)?;
+        // Default methods inherited from superinterfaces (compiled with DefaultImpls).
+        let inherited = bridges::inherited_defaults(self, c)?;
+        if kind != ClassKind::Interface {
+            for method in inherited.iter() {
+                if !writer.methods.iter().any(|m| m.name == method.name && m.descriptor == method.descriptor) {
+                    // kotlinc marks these DefaultImpls-delegating copies ACC_BRIDGE.
+                    let mut method = method.clone();
+                    method.access_flags |= a::BRIDGE;
+                    writer.methods.push(method);
+                }
+            }
+        }
         if kind == ClassKind::Interface {
             cp.jvm_class_flags = Some(3);
-            let defaults: Vec<_> = writer
+            let mut defaults: Vec<_> = writer
                 .methods
                 .iter()
                 .filter(|m| m.access_flags & (a::ABSTRACT | a::STATIC) == 0)
                 .cloned()
                 .collect();
+            defaults.extend(inherited);
+            let default_stubs: Vec<_> = writer
+                .methods
+                .iter()
+                .filter(|m| m.access_flags & a::STATIC != 0 && m.name.ends_with("$default"))
+                .cloned()
+                .collect();
+            let interface_params = self.type_parameters_signature(&own_params)?;
+            let this_signature = if own_params.is_empty() {
+                format!("L{};", writer.name)
+            } else {
+                let args: Vec<Projection> =
+                    own_params.iter().map(|&t| Projection::Invariant(TypeId::type_parameter(t, false))).collect();
+                self.type_signature(TypeId::class(c.class_id(), args, false), Mode::Parameter)?
+            };
             if !defaults.is_empty() {
                 let mut impls = ClassWriter::new(format!("{}$DefaultImpls", writer.name));
                 impls.access_flags |= a::FINAL;
@@ -736,6 +787,22 @@ impl Emitter<'_> {
                     bridge.signature = None;
                     writer.methods.push(bridge);
                     let mut method = method;
+                    // The static copy declares the interface's type parameters before its own
+                    // and takes the interface instance first.
+                    if method.signature.is_some() || !own_params.is_empty() {
+                        let own = method.signature.clone().unwrap_or_else(|| method.descriptor.clone());
+                        let (own_params_sig, rest) = match own.strip_prefix('<') {
+                            Some(_) => {
+                                let end = generic_params_end(&own).ok_or("malformed method signature")?;
+                                (own[1..end - 1].to_string(), own[end..].to_string())
+                            }
+                            None => (String::new(), own),
+                        };
+                        let iface = interface_params.strip_prefix('<').and_then(|p| p.strip_suffix('>')).unwrap_or("");
+                        let params = format!("{iface}{own_params_sig}");
+                        let params = if params.is_empty() { String::new() } else { format!("<{params}>") };
+                        method.signature = Some(format!("{params}({this_signature}{}", &rest[1..]));
+                    }
                     method.descriptor = desc;
                     method.access_flags = a::PUBLIC | a::STATIC;
                     method.deprecated = true;
@@ -752,6 +819,7 @@ impl Emitter<'_> {
                     );
                     impls.methods.push(method);
                 }
+                impls.methods.extend(default_stubs);
                 impls.annotations.visible.push(Annotation {
                     type_descriptor: "Lkotlin/Metadata;".into(),
                     elements: vec![
@@ -777,7 +845,7 @@ impl Emitter<'_> {
             || data
                 .supertypes
                 .get()
-                .is_some_and(|s| s.iter().any(|t| generic(*t)))
+                .is_some_and(|s| s.iter().any(|t| self.generic(*t)))
         {
             let mut sig = self.type_parameters_signature(&own_params)?;
             let supers = data.supertypes.get().ok_or("supertypes absent")?;
@@ -795,7 +863,12 @@ impl Emitter<'_> {
             for i in interfaces {
                 sig.push_str(&i);
             }
-            writer.signature = Some(sig);
+            // A `Nothing` argument (Void) in a supertype makes kotlinc skip the class Signature.
+            let nothing = supers.iter().any(|t| matches!(t.kind(), TypeKind::Class { args, .. }
+                if args.iter().any(|a| !matches!(a, Projection::In(_)) && a.type_or_none().is_some_and(|x| matches!(x.kind(), TypeKind::Class { class, .. } if class.as_string() == "kotlin/Nothing")))));
+            if !nothing {
+                writer.signature = Some(sig);
+            }
         }
         if self.module != "main" {
             cp.jvm_class_module_name = Some(meta.string(self.module));
@@ -814,9 +887,18 @@ impl Emitter<'_> {
         let mut hoisted = Vec::new();
         if status.has(sf::COMPANION) {
             let outer_is_interface = self.outer_is_interface(c);
-            let (moved, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut writer.fields)
-                .into_iter()
-                .partition(|f| !outer_is_interface || f.access_flags & a::PRIVATE == 0);
+            let fields = std::mem::take(&mut writer.fields);
+            let (moved, kept): (Vec<_>, Vec<_>) = if outer_is_interface {
+                // Interface companions keep their fields; consts are also copied to the
+                // interface, and header mode drops @JvmField fields.
+                let kept: Vec<_> = fields
+                    .into_iter()
+                    .filter(|f| f.name == "$$INSTANCE" || f.access_flags & a::PRIVATE != 0 || f.constant_value.is_some())
+                    .collect();
+                (kept.iter().filter(|f| f.constant_value.is_some()).cloned().collect(), kept)
+            } else {
+                fields.into_iter().partition(|f| f.name != "$$INSTANCE")
+            };
             hoisted = moved;
             writer.fields = kept
                 .into_iter()
@@ -828,6 +910,128 @@ impl Emitter<'_> {
         }
         self.finish(&mut writer, &mut meta, Metadata::Class(cp), out)?;
         Ok(hoisted)
+    }
+    /// InnerClasses lists every nested class the class file mentions (itself, its outers,
+    /// members, and classes in descriptors and signatures), with the nested class's flags.
+    fn complete_inner_classes(&self, w: &mut ClassWriter) {
+        let mut names: Vec<String> = vec![w.name.clone()];
+        names.extend(w.super_name.iter().cloned());
+        names.extend(w.interfaces.iter().cloned());
+        let mut texts: Vec<String> = w.signature.iter().cloned().collect();
+        for f in &w.fields {
+            texts.push(f.descriptor.clone());
+            texts.extend(f.signature.iter().cloned());
+        }
+        for m in &w.methods {
+            texts.push(m.descriptor.clone());
+            texts.extend(m.signature.iter().cloned());
+            names.extend(m.exceptions.iter().cloned());
+        }
+        for text in &texts {
+            // `L<internal name>` up to `;` or `<`; inner-class signatures continue with `.Name`.
+            let mut rest = text.as_str();
+            while let Some(i) = rest.find('L') {
+                rest = &rest[i + 1..];
+                let end = rest.find([';', '<']).unwrap_or(rest.len());
+                if rest[..end].contains('/') || rest[..end].contains('$') {
+                    names.push(rest[..end].to_string());
+                }
+                rest = &rest[end..];
+            }
+        }
+        for name in names {
+            let mut current = Some(name);
+            while let Some(name) = current.take() {
+                let Some(dollar) = name.rfind('$') else { break };
+                if w.inner_classes.iter().any(|e| e.inner_class.as_ref() == name) {
+                    current = Some(name[..dollar].to_string());
+                    continue;
+                }
+                let class_id = ClassId::from_string(&name.replace('$', "."));
+                let Some(symbol) = self.phase.r.class_like(self.session, class_id) else { break };
+                let Some(outer) = symbol.class_id().outer() else { break };
+                w.inner_classes.push(InnerClass {
+                    inner_class: name.clone().into(),
+                    outer_class: Some(internal(outer).into()),
+                    inner_name: Some(symbol.class_id().short_name().as_str().to_string().into()),
+                    access_flags: self.inner_class_flags(symbol),
+                });
+                current = Some(name[..dollar].to_string());
+            }
+        }
+    }
+    fn inner_class_flags(&self, c: ClassSymbol) -> u16 {
+        let data = c.data();
+        let Some(status) = data.status.get() else { return a::PUBLIC | a::STATIC };
+        let mut flags = match status.visibility {
+            Visibility::Private | Visibility::PrivateToThis => a::PRIVATE,
+            Visibility::Protected | Visibility::ProtectedAndPackage => a::PROTECTED,
+            _ => a::PUBLIC,
+        };
+        if !status.has(sf::INNER) {
+            flags |= a::STATIC;
+        }
+        match data.like {
+            ClassLikeKind::Class(ClassKind::Interface) => flags |= a::INTERFACE | a::ABSTRACT,
+            ClassLikeKind::Class(ClassKind::AnnotationClass) => flags |= a::INTERFACE | a::ABSTRACT | a::ANNOTATION,
+            ClassLikeKind::Class(ClassKind::EnumClass) => flags |= a::ENUM | self.enum_modality_flags(c),
+            _ => match status.modality {
+                Modality::Final => flags |= a::FINAL,
+                Modality::Abstract | Modality::Sealed => flags |= a::ABSTRACT,
+                Modality::Open => {}
+            },
+        }
+        flags
+    }
+    /// Enum classes are final unless an entry has a body, and abstract with abstract members.
+    fn enum_modality_flags(&self, c: ClassSymbol) -> u16 {
+        let ktrs_sema::symbols::Origin::Source { file, decl, .. } = c.data().origin else { return a::FINAL };
+        let hir = self.phase.r.hir_file(file);
+        let DeclKind::Class(class) = &hir.decl(decl).kind else { return a::FINAL };
+        let mut entry_bodies = false;
+        let mut abstract_members = false;
+        for &m in &class.declarations {
+            let member = hir.decl(m);
+            match &member.kind {
+                DeclKind::EnumEntry { initializer: Some(code), .. } => {
+                    // Entries with only arguments are anonymous objects too; a body has members.
+                    if let ktrs_sema::hir::ExprKind::AnonymousObject(object) = hir.body(code.body).expr(code.root).kind {
+                        if let DeclKind::AnonymousObject(body) = &hir.body(code.body).decl(object).kind {
+                            entry_bodies |= body
+                                .declarations
+                                .iter()
+                                .any(|&d| !matches!(hir.body(code.body).decl(d).kind, DeclKind::Constructor(_)));
+                        }
+                    }
+                }
+                DeclKind::Function(_) | DeclKind::Property(_) => {
+                    abstract_members |= member.modifiers.has(ktrs_sema::hir::Modifiers::ABSTRACT);
+                }
+                _ => {}
+            }
+        }
+        if abstract_members {
+            a::ABSTRACT
+        } else if entry_bodies {
+            0
+        } else {
+            a::FINAL
+        }
+    }
+    /// Whether a type needs a generic Signature (after alias expansion; arrays only through
+    /// their element).
+    fn generic(&self, t: TypeId) -> bool {
+        let t = expand_aliases(self.phase.r, self.session, t);
+        match t.kind() {
+            TypeKind::TypeParameter { .. } => true,
+            TypeKind::Class { class, args, .. } if class.as_string() == "kotlin/Array" => {
+                args.first().and_then(|a| a.type_or_none()).is_some_and(|e| self.generic(e))
+            }
+            TypeKind::Class { args, .. } => !args.is_empty(),
+            TypeKind::Flexible { lower, .. } => self.generic(*lower),
+            TypeKind::DefinitelyNotNull { original } => self.generic(*original),
+            _ => false,
+        }
     }
     fn outer_is_interface(&self, c: ClassSymbol) -> bool {
         c.class_id()
@@ -1042,17 +1246,20 @@ impl Emitter<'_> {
         if data.type_parameters.iter().any(|p| p.data().is_reified) {
             flags |= a::SYNTHETIC;
         }
-        // An inner class constructor's Signature leaves out the outer-instance parameter, so
-        // it is always written.
+        // An inner class constructor's Signature leaves out the outer-instance parameter; it
+        // is written when an outer class is generic.
         let inner_constructor = constructor && descriptor_.starts_with("(L") && data
             .dispatch_class
             .and_then(|id| self.phase.r.class_like(self.session, id))
-            .is_some_and(|o| o.data().status.get().is_some_and(|s| s.has(sf::INNER)));
+            .is_some_and(|o| {
+                o.data().status.get().is_some_and(|s| s.has(sf::INNER))
+                    && o.data().type_parameters.iter().any(|t| t.data().owner.get() != Some(&ktrs_sema::symbols::TypeParamOwner::Class(o)))
+            });
         let mut m = MethodWriter::new(name, descriptor_, flags);
         if inner_constructor
             || !data.type_parameters.is_empty()
-            || params.iter().any(|v| generic(v.ty))
-            || (!constructor && generic(crate::body::implicit::return_type(self.phase, c)))
+            || params.iter().any(|v| self.generic(v.ty))
+            || (!constructor && self.generic(crate::body::implicit::return_type(self.phase, c)))
             || status.has(sf::SUSPEND)
         {
             m.signature = Some(generic_sig);
@@ -1084,7 +1291,11 @@ impl Emitter<'_> {
             }]);
         }
         if data.type_parameters.iter().any(|p| p.data().is_reified) {
+            // Synthetic (reified inline) methods carry no nullability annotations.
             m.invisible_parameter_annotations.clear();
+            m.annotations.invisible.retain(|a| {
+                !matches!(a.type_descriptor.as_ref(), "Lorg/jetbrains/annotations/NotNull;" | "Lorg/jetbrains/annotations/Nullable;")
+            });
         }
         annotation_support::apply_callable(self.phase, self.session, c, &mut m, &signature.value_parameters)?;
         if self.java_parameters {
@@ -1365,7 +1576,7 @@ impl Emitter<'_> {
                 } | if static_ || in_object { a::STATIC } else { 0 }
                     | if status.has(sf::IS_VAR) { 0 } else { a::FINAL };
                 let mut field = FieldWriter::new(name, &desc, flags);
-                if generic(ty) {
+                if self.generic(ty) {
                     // IrTypeMapper.mapFieldSignature: var fields map like parameters.
                     let mode = if status.has(sf::IS_VAR) { Mode::Parameter } else { Mode::Return };
                     field.signature = Some(self.type_signature(ty, mode)?);
@@ -1437,7 +1648,18 @@ impl Emitter<'_> {
                     } else {
                         0
                     };
-                if interface || status.modality == Modality::Abstract {
+                // In an interface, an accessor with a body is a default method.
+                let body = |accessor: Option<DeclId>| {
+                    accessor.is_some_and(|d| matches!(&self.file.decl(d).kind, DeclKind::PropertyAccessor(a) if !a.is_default))
+                };
+                let setter_flags = if (interface && !body(source_property.and_then(|p| p.setter)))
+                    || status.modality == Modality::Abstract
+                {
+                    flags | a::ABSTRACT
+                } else {
+                    flags
+                };
+                if (interface && !body(source_property.and_then(|p| p.getter))) || status.modality == Modality::Abstract {
                     flags |= a::ABSTRACT;
                 }
                 // VALUE_FOR_ANNOTATION: KClass (also as an array element) is java.lang.Class.
@@ -1450,9 +1672,10 @@ impl Emitter<'_> {
                     nullable_annotation(&mut gm.annotations, ty);
                 }
                 annotation_support::merge(&mut gm.annotations, self.annotations(&property_annotations.getter)?);
-                if generic(ty) || sig.receiver.is_some_and(generic) {
+                if self.generic(ty) || sig.receiver.is_some_and(|r| self.generic(r)) {
                     gm.signature = Some(for_annotation(format!(
-                        "({}){}",
+                        "{}({}){}",
+                        self.type_parameters_signature(&data.type_parameters)?,
                         sig.receiver
                             .map(|r| self.type_signature(r, Mode::Parameter))
                             .transpose()?
@@ -1479,14 +1702,25 @@ impl Emitter<'_> {
                         });
                     let setter = self.mangle_internal(setter, c, accessors.setter);
                     let desc = format!("({prefix}{})V", descriptor(ty, false, false)?);
-                    let mut sm = MethodWriter::new(&setter, &desc, flags);
+                    let mut sm = MethodWriter::new(&setter, &desc, setter_flags);
                     annotation_support::merge(&mut sm.annotations, self.annotations(&property_annotations.setter)?);
+                    if let Some(receiver) = sig.receiver {
+                        let mut anns = self.annotations(&property_annotations.receiver)?;
+                        nullable_annotation(&mut anns, receiver);
+                        sm.parameter_annotations.push(anns.visible);
+                        sm.invisible_parameter_annotations.push(anns.invisible);
+                    }
                     let mut anns = self.annotations(&property_annotations.setter_parameter)?;
                     nullable_annotation(&mut anns, ty);
                     sm.parameter_annotations.push(anns.visible);
                     sm.invisible_parameter_annotations.push(anns.invisible);
-                    if generic(ty) {
-                        sm.signature = Some(format!("({})V", self.type_signature(ty, Mode::Parameter)?));
+                    if self.generic(ty) || sig.receiver.is_some_and(|r| self.generic(r)) {
+                        sm.signature = Some(format!(
+                            "{}({}{})V",
+                            self.type_parameters_signature(&data.type_parameters)?,
+                            sig.receiver.map(|r| self.type_signature(r, Mode::Parameter)).transpose()?.unwrap_or_default(),
+                            self.type_signature(ty, Mode::Parameter)?
+                        ));
                     }
                     if !accessors
                         .setter
@@ -1511,7 +1745,7 @@ impl Emitter<'_> {
                 let mut field = FieldWriter::new(
                     &field_name,
                     &desc,
-                    a::PRIVATE | a::FINAL | if static_ { a::STATIC } else { 0 },
+                    a::PRIVATE | a::FINAL | if static_ || in_object { a::STATIC } else { 0 },
                 );
                 nullable_annotation(&mut field.annotations, delegate);
                 w.fields.push(field);
@@ -1520,9 +1754,15 @@ impl Emitter<'_> {
                     desc: Some(meta.string(&desc)),
                 });
             }
-            if matches!(ty.kind(), TypeKind::TypeParameter { .. }) {
-                if let Some(field) = &mut ps.field {
-                    field.desc = Some(meta.string(&descriptor(ty, false, false)?));
+            // requiresPropertySignature: the field descriptor unless the class id rebuilds it.
+            if let Some(field) = &mut ps.field {
+                let desc = descriptor(ty, false, false)?;
+                let default = match ty.kind() {
+                    TypeKind::Class { class, .. } => Some(crate::library::jvm_names::map_class(&class.as_string())),
+                    _ => None,
+                };
+                if default.as_deref() != Some(desc.as_str()) {
+                    field.desc = Some(meta.string(&desc));
                 }
             }
             let marker_annotations = self.annotations(&property_annotations.property)?;
@@ -1541,6 +1781,10 @@ impl Emitter<'_> {
                 marker.deprecated = true;
                 w.methods.push(marker);
                 ps.synthetic_method = Some(meta.method_sig(&name, &desc));
+            }
+            // Header mode records no JVM members for private properties.
+            if matches!(status.visibility, Visibility::Private | Visibility::PrivateToThis) {
+                ps = p::JvmPropertySignature::default();
             }
             if ps != p::JvmPropertySignature::default() {
                 prop.jvm_property_signature = Some(ps);
@@ -1667,7 +1911,23 @@ impl Emitter<'_> {
         for field in &mut w.fields {
             nullability_last(&mut field.annotations.invisible);
         }
+        let is_nullability = |a: &Annotation<'static>| {
+            matches!(
+                a.type_descriptor.as_ref(),
+                "Lorg/jetbrains/annotations/NotNull;" | "Lorg/jetbrains/annotations/Nullable;"
+            )
+        };
         for method in &mut w.methods {
+            // Private methods get no nullability annotations.
+            if method.access_flags & a::PRIVATE != 0 {
+                method.annotations.invisible.retain(|a| !is_nullability(a));
+                for table in &mut method.invisible_parameter_annotations {
+                    table.retain(|a| !is_nullability(a));
+                }
+                if method.invisible_parameter_annotations.iter().all(|t| t.is_empty()) {
+                    method.invisible_parameter_annotations.clear();
+                }
+            }
             nullability_last(&mut method.annotations.invisible);
             method.invisible_parameter_annotations.iter_mut().for_each(nullability_last);
         }
@@ -1680,18 +1940,7 @@ impl Emitter<'_> {
             w.methods
                 .push(MethodWriter::new("<clinit>", "()V", a::STATIC));
         }
-        for field in &mut w.fields {
-            if field.access_flags & (a::STATIC | a::ENUM) == a::STATIC
-                && field.annotations.invisible.is_empty()
-                && field.descriptor.starts_with('L')
-                && field.access_flags & a::PUBLIC != 0
-            {
-                field.annotations.invisible.push(Annotation {
-                    type_descriptor: "Lorg/jetbrains/annotations/NotNull;".into(),
-                    elements: Vec::new(),
-                });
-            }
-        }
+        self.complete_inner_classes(w);
         w.inner_classes
             .sort_by(|a, b| a.inner_class.cmp(&b.inner_class));
         let bytes = w.write().map_err(|e| e.to_string())?;
@@ -1708,6 +1957,8 @@ struct Meta {
     order: Vec<Slot>,
     /// Class members kotlinc serializes after the declared ones, in comparator order.
     late: Vec<(Slot, MemberKey)>,
+    /// Class lookup for inner-class types (`outerType`).
+    classes: Option<(&'static crate::session::Resolver, SessionId)>,
 }
 
 /// In header mode kotlinc's `collectDeclarations` does not find private class members among
@@ -1742,6 +1993,7 @@ fn order_class_members(cp: &mut p::Class, meta: &mut Meta) {
     let slots: Vec<Slot> = meta.order.iter().copied().chain(late.into_iter().map(|(s, _)| s)).collect();
     let mut functions = Vec::new();
     let mut properties = Vec::new();
+    let mut nested = Vec::new();
     let mut order = Vec::new();
     for slot in slots {
         match slot {
@@ -1753,14 +2005,22 @@ fn order_class_members(cp: &mut p::Class, meta: &mut Meta) {
                 properties.push(std::mem::take(&mut cp.property[i]));
                 order.push(Slot::Property(properties.len() - 1));
             }
+            Slot::NestedClass(i) => {
+                nested.push(cp.nested_class_name[i]);
+                order.push(Slot::NestedClass(nested.len() - 1));
+            }
             other => order.push(other),
         }
     }
     cp.function = functions;
     cp.property = properties;
+    cp.nested_class_name = nested;
     meta.order = order;
 }
 impl Meta {
+    fn new(r: &'static crate::session::Resolver, session: SessionId) -> Self {
+        Meta { classes: Some((r, session)), ..Default::default() }
+    }
     fn string(&mut self, s: &str) -> i32 {
         self.writer.string(s)
     }
@@ -1772,6 +2032,95 @@ impl Meta {
         }
     }
     fn ty(&mut self, t: TypeId) -> Result<p::Type, String> {
+        // typeProto: the expanded type, with the alias form as `abbreviatedType`.
+        let (t, abbreviation) = match self.classes {
+            Some((r, session)) if is_alias(r, session, t) => {
+                (r.fully_expanded_type(session, t, &|a| r.alias_expansion(a)), Some(t))
+            }
+            _ => (t, t.attrs().abbreviation),
+        };
+        // A suspend function type is written as its runtime FunctionN+1 type, flagged suspend.
+        let (t, suspend) = match suspend_function_as_plain(t) {
+            Some(plain) => (plain, true),
+            None => (t, false),
+        };
+        let mut out = self.ty_unabbreviated(t)?;
+        if suspend {
+            out.flags = Some(mf::SUSPEND_TYPE.to_flags(1));
+        }
+        out.annotation = self.type_annotations(t)?;
+        if let Some(alias) = abbreviation {
+            if let TypeKind::Class { class, args, nullable } = alias.kind() {
+                let mut a = p::Type { type_alias_name: Some(self.writer.class_name(class.as_string())), ..Default::default() };
+                for arg in args {
+                    a.argument.push(self.type_argument(arg)?);
+                }
+                if *nullable {
+                    a.nullable = Some(true);
+                }
+                out.abbreviated_type = Some(Box::new(a));
+            }
+        }
+        Ok(out)
+    }
+    /// `getAnnotations()`: retained type-use annotations, then compiler-defined attributes.
+    fn type_annotations(&mut self, t: TypeId) -> Result<Vec<p::Annotation>, String> {
+        let attrs = t.lower_bound_if_flexible().attrs();
+        let mut out = Vec::new();
+        let retained = |id: ClassId| {
+            self.classes.and_then(|(r, session)| r.class_like(session, id)).is_some_and(|c| {
+                !c.data().annotations.get().is_some_and(|a| {
+                    a.iter().any(|v| {
+                        v.class_id.as_string() == "kotlin/annotation/Retention"
+                            && matches!(v.arguments.first(), Some((_, ConstValue::Enum(_, n))) if n.as_str() == "SOURCE")
+                    })
+                })
+            })
+        };
+        let custom: Vec<ClassId> = attrs.annotations.iter().copied().filter(|&id| retained(id)).collect();
+        for id in custom {
+            out.push(p::Annotation { id: self.writer.class_name(id.as_string()), argument: Vec::new() });
+        }
+        if attrs.flags & ktrs_sema::types::attr_flags::EXTENSION_FUNCTION_TYPE != 0 {
+            out.push(p::Annotation { id: self.writer.class_name("kotlin/ExtensionFunctionType"), argument: Vec::new() });
+        }
+        if attrs.context_function_type_params > 0 {
+            let value = p::AnnotationValue {
+                type_: Some(p::AnnotationValueType::Int),
+                int_value: Some(i64::from(attrs.context_function_type_params)),
+                ..Default::default()
+            };
+            out.push(p::Annotation {
+                id: self.writer.class_name("kotlin/ContextFunctionTypeParams"),
+                argument: vec![p::AnnotationArgument { name_id: self.string("count"), value }],
+            });
+        }
+        if let Some(name) = attrs.parameter_name {
+            let value = p::AnnotationValue {
+                type_: Some(p::AnnotationValueType::String),
+                string_value: Some(self.string(name.as_str())),
+                ..Default::default()
+            };
+            out.push(p::Annotation {
+                id: self.writer.class_name("kotlin/ParameterName"),
+                argument: vec![p::AnnotationArgument { name_id: self.string("name"), value }],
+            });
+        }
+        Ok(out)
+    }
+    fn type_argument(&mut self, arg: &Projection) -> Result<p::TypeArgument, String> {
+        Ok(p::TypeArgument {
+            projection: match arg {
+                Projection::Star => Some(p::Projection::Star),
+                Projection::In(_) => Some(p::Projection::In),
+                Projection::Out(_) => Some(p::Projection::Out),
+                _ => None,
+            },
+            type_: arg.type_or_none().map(|t| self.ty(t).map(Box::new)).transpose()?,
+            ..Default::default()
+        })
+    }
+    fn ty_unabbreviated(&mut self, t: TypeId) -> Result<p::Type, String> {
         let mut out = p::Type::default();
         match t.kind() {
             TypeKind::Class {
@@ -1783,6 +2132,25 @@ impl Meta {
                 if *nullable {
                     out.nullable = Some(true);
                 }
+                // fillFromPossiblyInnerType: an inner class keeps its own arguments and puts
+                // the rest on `outerType`.
+                let inner = self.classes.and_then(|(r, session)| r.class_like(session, *class)).filter(|c| {
+                    c.data().status.get().is_some_and(|s| s.has(sf::INNER))
+                });
+                let (args, outer) = match inner {
+                    Some(c) => {
+                        let own = c
+                            .data()
+                            .type_parameters
+                            .iter()
+                            .filter(|t| t.data().owner.get() == Some(&ktrs_sema::symbols::TypeParamOwner::Class(c)))
+                            .count()
+                            .min(args.len());
+                        let outer = class.outer().ok_or("inner class without outer")?;
+                        (&args[..own], Some(TypeId::class(outer, args[own..].to_vec(), false)))
+                    }
+                    None => (&args[..], None),
+                };
                 for arg in args {
                     out.argument.push(p::TypeArgument {
                         projection: match arg {
@@ -1797,6 +2165,9 @@ impl Meta {
                             .transpose()?,
                         ..Default::default()
                     });
+                }
+                if let Some(outer) = outer {
+                    out.outer_type = Some(Box::new(self.ty(outer)?));
                 }
             }
             TypeKind::TypeParameter { param, nullable } => {
@@ -2016,8 +2387,18 @@ fn class_flags(s: Status, k: ClassKind) -> i32 {
     }
     f
 }
+/// `ReturnValueStatus` (inherited by overrides in the STATUS phase).
+fn return_value_status(s: Status) -> i32 {
+    if s.has(sf::RETURN_VALUE_MUST_USE) {
+        1
+    } else if s.has(sf::RETURN_VALUE_IGNORABLE) {
+        2
+    } else {
+        0
+    }
+}
 fn function_flags(s: Status) -> i32 {
-    let mut f = common(s, false);
+    let mut f = common(s, false) | mf::RETURN_VALUE_STATUS_FUNCTION.to_flags(return_value_status(s));
     for (flag, field) in [
         (sf::INLINE, mf::IS_INLINE),
         (sf::SUSPEND, mf::IS_SUSPEND),
@@ -2033,7 +2414,7 @@ fn function_flags(s: Status) -> i32 {
     f
 }
 fn property_flags(s: Status) -> i32 {
-    let mut f = common(s, false) | mf::HAS_GETTER.to_flags(1);
+    let mut f = common(s, false) | mf::HAS_GETTER.to_flags(1) | mf::RETURN_VALUE_STATUS_PROPERTY.to_flags(return_value_status(s));
     for (flag, field) in [
         (sf::IS_VAR, mf::IS_VAR),
         (sf::IS_VAR, mf::HAS_SETTER),
@@ -2054,6 +2435,55 @@ fn internal(c: ClassId) -> String {
         Some((pkg, rel)) => format!("{pkg}/{}", rel.replace('.', "$")),
         None => raw.replace('.', "$"),
     }
+}
+fn is_alias(r: &crate::session::Resolver, session: SessionId, t: TypeId) -> bool {
+    matches!(t.kind(), TypeKind::Class { class, .. }
+        if r.class_like(session, *class).is_some_and(|c| c.data().like == ClassLikeKind::TypeAlias))
+}
+/// Expands type aliases everywhere in `t` (JVM descriptors and signatures see expansions).
+fn expand_aliases(r: &crate::session::Resolver, session: SessionId, t: TypeId) -> TypeId {
+    match t.kind() {
+        TypeKind::Class { .. } if is_alias(r, session, t) => {
+            expand_aliases(r, session, r.fully_expanded_type(session, t, &|a| r.alias_expansion(a)))
+        }
+        TypeKind::Class { class, args, nullable } => {
+            let expanded: Vec<Projection> = args
+                .iter()
+                .map(|p| match *p {
+                    Projection::Star => Projection::Star,
+                    Projection::Invariant(x) => Projection::Invariant(expand_aliases(r, session, x)),
+                    Projection::In(x) => Projection::In(expand_aliases(r, session, x)),
+                    Projection::Out(x) => Projection::Out(expand_aliases(r, session, x)),
+                    Projection::Conflicting(x) => Projection::Conflicting(expand_aliases(r, session, x)),
+                })
+                .collect();
+            if expanded.as_slice() == &args[..] {
+                t
+            } else {
+                TypeId::class_with_attrs(*class, expanded, *nullable, t.attrs().clone())
+            }
+        }
+        TypeKind::Flexible { lower, upper } => TypeId::flexible(expand_aliases(r, session, *lower), expand_aliases(r, session, *upper)),
+        _ => t,
+    }
+}
+/// `suspendFunctionTypeToFunctionTypeWithContinuation`: `suspend (P) -> R` is
+/// `Function2<P, Continuation<R>, Any?>` at runtime.
+fn suspend_function_as_plain(t: TypeId) -> Option<TypeId> {
+    let TypeKind::Class { class, args, nullable } = t.kind() else { return None };
+    let s = class.as_string();
+    let n: usize = s.strip_prefix("kotlin/coroutines/SuspendFunction")?.parse().ok()?;
+    let ret = args.last()?.type_or_none()?;
+    let continuation = TypeId::class(
+        ClassId::from_string("kotlin/coroutines/Continuation"),
+        vec![Projection::Invariant(ret)],
+        false,
+    );
+    let any = TypeId::class(ClassId::from_string("kotlin/Any"), ktrs_sema::types::Args::new(), true);
+    let mut plain: Vec<Projection> = args[..args.len() - 1].to_vec();
+    plain.push(Projection::Invariant(continuation));
+    plain.push(Projection::Invariant(any));
+    Some(TypeId::class_with_attrs(ClassId::from_string(&format!("kotlin/Function{}", n + 1)), plain, *nullable, t.attrs().clone()))
 }
 fn mapped(c: ClassId) -> String {
     let s = c.as_string();
@@ -2086,6 +2516,9 @@ fn mapped(c: ClassId) -> String {
             "java/util/ListIterator"
         }
         _ => {
+            if let Some(n) = s.strip_prefix("kotlin/coroutines/SuspendFunction").and_then(|n| n.parse::<usize>().ok()) {
+                return format!("kotlin/jvm/functions/Function{}", n + 1);
+            }
             if let Some(n) = s.strip_prefix("kotlin/Function") {
                 return format!("kotlin/jvm/functions/Function{n}");
             }
@@ -2178,14 +2611,25 @@ fn requires_function_signature(
     sb.push_str(&d);
     sb != desc
 }
-fn generic(t: TypeId) -> bool {
-    match t.kind() {
-        TypeKind::TypeParameter { .. } => true,
-        TypeKind::Class { args, .. } => !args.is_empty(),
-        TypeKind::Flexible { lower, .. } => generic(*lower),
-        TypeKind::DefinitelyNotNull { original } => generic(*original),
-        _ => false,
+/// End (exclusive) of the leading `<...>` of a generic signature, nesting-aware.
+fn generic_params_end(sig: &str) -> Option<usize> {
+    let mut depth = 0;
+    for (i, ch) in sig.char_indices() {
+        match ch {
+            '<' => depth += 1,
+            '>' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(i + 1);
+                }
+            }
+            _ => {}
+        }
     }
+    None
+}
+fn not_null() -> Annotation<'static> {
+    Annotation { type_descriptor: "Lorg/jetbrains/annotations/NotNull;".into(), elements: Vec::new() }
 }
 fn capitalize(s: &str) -> String {
     let mut c = s.chars();
