@@ -85,6 +85,27 @@ pub fn check_resolved_with(text: &str, extra: &[(&str, &str)], only: &[&str]) ->
     render(text, &p.trees[0], all)
 }
 
+/// `lib` (module 0) and `app` (module 1, depending on `lib`): diagnostics of `app`.
+fn check_two_modules(lib: &str, app: &str, only: &[&str]) -> Vec<String> {
+    let classpath: Vec<_> = stdlib_jar().into_iter().collect();
+    let module = |name: &str, text: &str, dependencies: Vec<usize>| MemoryModule {
+        name: name.into(),
+        files: vec![(format!("{name}.kt"), text.to_string())],
+        dependencies,
+        friends: vec![],
+        language: language_settings(),
+    };
+    let p = build(&[module("lib", lib, vec![]), module("app", app, vec![0])], &classpath).resolve_all();
+    let settings = DiagnosticSettings::default();
+    let file = ktrs_sema::hir::FileId(1);
+    let bodies = super::context::PhaseBodies { phase: p.phase, file };
+    let input = FileInput { r: p.phase.r, session: SessionId(1), file_idx: 0, tree: &p.trees[1], bodies: &bodies, settings: &settings };
+    let mut all = check_file(&input, Checkers::jvm());
+    all.extend(p.diagnostics.into_iter().map(|(d, _)| d).filter(|d| d.file == file));
+    let all = finish_file(&input, all).into_iter().filter(|d| only.is_empty() || only.contains(&d.factory)).collect();
+    render(app, &p.trees[1], all)
+}
+
 fn names(v: &[String]) -> Vec<&str> {
     v.iter().map(|s| s.split('@').next().unwrap()).collect()
 }
@@ -295,6 +316,18 @@ fn nested_classifier_of_java_supertype_in_anonymous_object() {
         ],
         &[],
     );
+    assert!(d.is_empty(), "{d:#?}");
+}
+
+#[test]
+fn no_smart_cast_on_generic_member_property_of_other_module() {
+    if stdlib_jar().is_none() {
+        return;
+    }
+    // `originalOrSelf()`: the substitution override `Paged<Int>.token` belongs to the library module.
+    let lib = "package lib\nclass Paged<out T>(val entry: T, val token: String?)\n";
+    let app = "import lib.Paged\nfun f(p: Paged<Int>): Int {\n    if (p.token == null) return 0\n    return p.token!!.length\n}\n";
+    let d = check_two_modules(lib, app, &["UNNECESSARY_NOT_NULL_ASSERTION", "SMARTCAST_IMPOSSIBLE"]);
     assert!(d.is_empty(), "{d:#?}");
 }
 

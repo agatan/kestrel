@@ -258,8 +258,10 @@ impl DfaHost for BodyResolver {
     }
 
     fn is_in_current_or_friend_module(&self, symbol: DfaSymbol) -> bool {
+        // `originalOrSelf().moduleData`: substitution and intersection overrides belong to the
+        // module of the overridden declaration.
         let origin = match symbol {
-            DfaSymbol::Callable(c) | DfaSymbol::ExtensionReceiver(c) => c.data().origin,
+            DfaSymbol::Callable(c) | DfaSymbol::ExtensionReceiver(c) => crate::member_scopes::unwrap_fake_overrides(c).data().origin,
             DfaSymbol::Class(c) => c.data().origin,
         };
         match origin.session() {
