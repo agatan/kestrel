@@ -71,8 +71,8 @@ depends on. Model export only needs Gradle configuration.
 
 ## In progress / next (priority order; item 0 is the real project, items 1-6 general compatibility)
 
-0. Real project: `ktrs check` reports 0 errors like kotlinc (generated sources must exist: run the
-   project's KSP/generator tasks once, then export the model). Warnings match kotlinc
+0. Real project: `ktrs check` reports 0 errors like kotlinc (`ktrs check` runs the KSP tasks when
+   their generated files are missing; other generators must have run). Warnings match kotlinc
    position for position (compiler 2.3: Java enum entries carry no deprecation before 2.5, Kotlin
    enum entries of other modules are deserialized without one). The former suspected false negative (a Kotlin property implemented by an
    abstract Java getter of another supertype) is reported like kotlinc 2.3.21
@@ -153,6 +153,7 @@ cargo build --release -p ktrs
 ./target/release/ktrs check <project-dir> --lint-task detektMain   # lint with type resolution
 ./target/release/ktrs lint <paths...>                              # lint files without a project
 # the model (<project-dir>/build/ktrs/model.json) is exported with the project's gradlew when it
-# is missing, a build file changed or a .kt file was added; --refresh-model forces it
+# is missing, a build file changed or a .kt file was added (--refresh-model forces it); KSP tasks
+# run when files they had generated are missing (--generate runs all of them: 133 tasks, 18 s)
 scripts/heavy.sh cargo test --release -p ktrs_resolve --test conformance_body -- --ignored --nocapture
 ```

@@ -109,6 +109,8 @@ KSP-generated sources (e.g. the `module` extensions of Koin annotations) are not
 reads them from disk. KSP adds `build/generated/ksp/<sourceSet>/{kotlin,java}` to the compile
 task's sources, but the task's file list contains them only after `ksp<SourceSet>Kotlin` ran.
 The model export therefore records these directories (`kspOutputDirs`) for projects applying
-`com.google.devtools.ksp`, and ktrs lists their files every time it loads the model. Run the
-KSP tasks (or a build) before `ktrs check` so that the generated declarations exist; otherwise
-references to them are reported as unresolved, as kotlinc would without KSP.
+`com.google.devtools.ksp`, and ktrs lists their files every time it loads the model.
+`ktrs check` runs a compilation's `ksp<SourceSet>Kotlin` task through Gradle when a file it had
+generated (listed in the model) is missing, and all KSP tasks with `--generate` (after edits that
+change what KSP generates); without them references to generated declarations are reported as
+unresolved, as kotlinc would without KSP.

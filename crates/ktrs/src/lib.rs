@@ -27,6 +27,8 @@ fn usage() -> ExitCode {
       --format text|checkstyle   lint report format (default text)
       --model FILE       use an exported model instead of build/ktrs/model.json
       --refresh-model    export the model again
+      --generate         run the KSP tasks first (they run automatically when files they had
+                         generated are missing)
       --diagnostics N    print at most N type diagnostics
 
   ktrs lint [--config detekt.yml] [--rules ktrs-rules.yml] [--build-upon-default-config[=true|false]]
@@ -446,7 +448,7 @@ fn cmd_check(args: &[String], extra: &[ExtraRules]) -> ExitCode {
     let mut dir: Option<PathBuf> = None;
     let mut model: Option<PathBuf> = None;
     let mut lint_task = "detekt".to_owned();
-    let (mut lint, mut types, mut fix, mut refresh) = (true, true, false, false);
+    let (mut lint, mut types, mut fix, mut refresh, mut generate) = (true, true, false, false, false);
     let mut format = "text".to_owned();
     let mut rules: Vec<PathBuf> = Vec::new();
     let mut show_diagnostics = usize::MAX;
@@ -477,6 +479,7 @@ fn cmd_check(args: &[String], extra: &[ExtraRules]) -> ExitCode {
             "--no-types" => types = false,
             "--fix" => fix = true,
             "--refresh-model" => refresh = true,
+            "--generate" => generate = true,
             a if a.starts_with('-') => return usage(),
             a if dir.is_none() => dir = Some(PathBuf::from(a)),
             _ => return usage(),
@@ -484,7 +487,7 @@ fn cmd_check(args: &[String], extra: &[ExtraRules]) -> ExitCode {
     }
     let model = match model {
         Some(m) => m,
-        None => match project_model(&dir.unwrap_or_else(|| PathBuf::from(".")), refresh) {
+        None => match project_model(dir.as_deref().unwrap_or(Path::new(".")), refresh) {
             Ok(m) => m,
             Err(e) => {
                 eprintln!("error: {e}");
@@ -492,6 +495,11 @@ fn cmd_check(args: &[String], extra: &[ExtraRules]) -> ExitCode {
             }
         },
     };
+    let project_dir = dir.unwrap_or_else(|| PathBuf::from("."));
+    if let Err(e) = generate_sources(&project_dir, &model, generate) {
+        eprintln!("error: {e}");
+        return ExitCode::from(2);
+    }
     let model = model.to_string_lossy().into_owned();
     let (types_result, resolved) = if types { check_types(&model, show_diagnostics) } else { (ExitCode::SUCCESS, None) };
     // Pass/fail follows the project's detekt `autoCorrect` like Gradle; files are only written
@@ -550,6 +558,42 @@ fn project_model(dir: &Path, refresh: bool) -> Result<PathBuf, String> {
     }
     eprintln!("project model exported in {:?}", t0.elapsed());
     Ok(model)
+}
+
+/// Runs the KSP tasks of the compilations whose KSP output is missing (all of them with
+/// `force`), and warns about other generated sources that do not exist.
+fn generate_sources(dir: &Path, model: &Path, force: bool) -> Result<(), String> {
+    let loaded = ktrs_project::GradleModel::load(model).map_err(|e| format!("{}: {e}", model.display()))?;
+    let mut tasks = Vec::new();
+    for c in loaded.compilations.iter().filter_map(|c| match c {
+        ktrs_project::CompilationEntry::Ok(c) => Some(c),
+        ktrs_project::CompilationEntry::Failed(_) => None,
+    }) {
+        for s in c.sources.iter().filter(|s| !s.exists() && !c.ksp_output_dirs.iter().any(|d| s.starts_with(d))) {
+            eprintln!("warning: {} does not exist (a generated source? run the Gradle task generating it)", s.display());
+        }
+        // The model lists the files KSP had generated when it was exported: one of them missing
+        // means the generated sources are gone (a clean, a fresh checkout).
+        let missing = c.sources.iter().any(|s| c.ksp_output_dirs.iter().any(|d| s.starts_with(d)) && !s.exists());
+        if c.ksp_output_dirs.is_empty() || !(force || missing) {
+            continue;
+        }
+        let Some(rest) = c.task.strip_prefix("compile") else { continue };
+        let project = if c.project == ":" { String::new() } else { c.project.clone() };
+        tasks.push(format!("{project}:ksp{rest}"));
+    }
+    if tasks.is_empty() {
+        return Ok(());
+    }
+    let gradlew = dir.join("gradlew");
+    eprintln!("running {} KSP tasks", tasks.len());
+    let t0 = Instant::now();
+    let status = std::process::Command::new(&gradlew).current_dir(dir).arg("-q").args(&tasks).status().map_err(|e| format!("{}: {e}", gradlew.display()))?;
+    if !status.success() {
+        return Err(format!("KSP tasks failed ({status})"));
+    }
+    eprintln!("KSP tasks done in {:?}", t0.elapsed());
+    Ok(())
 }
 
 /// Why the exported model must be refreshed, `None` when it is current.
