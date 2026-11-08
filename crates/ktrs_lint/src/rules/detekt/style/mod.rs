@@ -62,6 +62,7 @@ mod double_negative_lambda;
 mod use_let;
 
 // Rules requiring type resolution.
+mod abstract_class_can_be_interface;
 mod object_literal_to_lambda;
 mod unused_variable;
 mod abstract_class_can_be_concrete_class;
@@ -151,5 +152,6 @@ pub fn providers() -> Vec<RuleProvider> {
         abstract_class_can_be_concrete_class::provider(),
         unused_variable::provider(),
         object_literal_to_lambda::provider(),
+        abstract_class_can_be_interface::provider(),
     ]
 }
