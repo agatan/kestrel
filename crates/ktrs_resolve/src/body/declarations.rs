@@ -311,6 +311,13 @@ impl BodyResolver {
     fn resolve_local_class_member_headers(&mut self, r: DeclRef, sym: ClassSymbol) {
         let (DeclKind::Class(c) | DeclKind::AnonymousObject(c)) = self.decl(r).kind.clone() else { return };
         self.with_scopes_for_class(sym, None, None, |this| {
+            // SUPERTYPES of all nested classes before the member headers (TYPES): a member or a
+            // nested class may refer to a nested class declared after it.
+            for &m in &c.declarations {
+                if matches!(this.decl(DeclRef::Local(m)).kind, DeclKind::Class(_)) {
+                    this.resolve_local_class_supertypes(m);
+                }
+            }
             for &m in &c.declarations {
                 let mr = DeclRef::Local(m);
                 match &this.decl(mr).kind {
@@ -324,7 +331,6 @@ impl BodyResolver {
                     // members may use them before their declaration is transformed.
                     DeclKind::Class(_) => {
                         if let Some(LocalSymbol::Class(nested)) = this.local_symbol(m) {
-                            this.resolve_local_class_supertypes(m);
                             this.resolve_local_class_member_headers(mr, nested);
                         }
                     }

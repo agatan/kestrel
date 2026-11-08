@@ -451,6 +451,10 @@ impl Resolver {
             // the supertypes resolved so far.
             return crate::phases::supertypes::unpublished_supertypes(self, sym);
         }
+        // Re-entered while resolving the supertypes of a local class (a supertype loop): none yet.
+        if crate::body::locals::is_resolving_local_supertypes(sym) {
+            return &[];
+        }
         panic!("class {:?} of origin {:?} has no supertypes", sym.class_id(), sym.data().origin)
     }
 

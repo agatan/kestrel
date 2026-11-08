@@ -324,6 +324,7 @@ impl BodyResolver {
         };
         self.resolve_local_type_parameter_bounds(&c.type_parameters);
         let mut supertypes: SmallVec<[TypeId; 2]> = SmallVec::new();
+        let _resolving = ResolvingLocalSupertypes::enter(sym);
         for t in c.super_types {
             match self.resolve_type_ref_in_body(t) {
                 Some(t) => supertypes.push(self.fully_expanded_type(t)),
@@ -336,6 +337,35 @@ impl BodyResolver {
         let _ = sym.data().supertypes.set(supertypes.into_vec().into_boxed_slice());
         let _ = sym.data().sealed_inheritors.set(Box::new([]));
     }
+}
+
+thread_local! {
+    static RESOLVING_LOCAL_SUPERTYPES: std::cell::RefCell<Vec<ClassSymbol>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Marks a local class whose supertypes this thread is resolving (dropped when done).
+struct ResolvingLocalSupertypes(ClassSymbol);
+
+impl ResolvingLocalSupertypes {
+    fn enter(sym: ClassSymbol) -> ResolvingLocalSupertypes {
+        RESOLVING_LOCAL_SUPERTYPES.with(|s| s.borrow_mut().push(sym));
+        ResolvingLocalSupertypes(sym)
+    }
+}
+
+impl Drop for ResolvingLocalSupertypes {
+    fn drop(&mut self) {
+        RESOLVING_LOCAL_SUPERTYPES.with(|s| {
+            let popped = s.borrow_mut().pop();
+            assert_eq!(popped, Some(self.0), "unbalanced local supertype resolution");
+        });
+    }
+}
+
+/// The supertypes of `sym` are being resolved on this thread: a supertype loop through it
+/// (reported as CYCLIC_INHERITANCE_HIERARCHY) re-entered it.
+pub fn is_resolving_local_supertypes(sym: ClassSymbol) -> bool {
+    RESOLVING_LOCAL_SUPERTYPES.with(|s| s.borrow().contains(&sym))
 }
 
 /// A local class symbol's declaration in the current body, if it belongs to it.
