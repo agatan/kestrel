@@ -35,8 +35,10 @@ pub struct SyntaxTree {
 }
 
 impl SyntaxTree {
-    pub(crate) fn new(text: String, nodes: Vec<Node>, mut errors: Vec<(u32, Cow<'static, str>)>) -> Self {
+    pub(crate) fn new(text: String, mut nodes: Vec<Node>, mut errors: Vec<(u32, Cow<'static, str>)>) -> Self {
         errors.sort_by_key(|e| e.0);
+        // Built with an upper-bound capacity; trees are kept until linting ends.
+        nodes.shrink_to_fit();
         SyntaxTree { text, nodes, errors }
     }
 
