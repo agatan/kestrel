@@ -342,11 +342,19 @@ impl Emitter<'_> {
             ));
         }
         if status.has(sf::COMPANION) {
-            writer.methods.push(MethodWriter::new(
-                "<init>",
-                "(Lkotlin/jvm/internal/DefaultConstructorMarker;)V",
-                a::PUBLIC | a::SYNTHETIC,
-            ));
+            if self.outer_is_interface(c) {
+                writer.fields.push(FieldWriter::new(
+                    "$$INSTANCE",
+                    format!("L{};", writer.name),
+                    a::STATIC | a::FINAL,
+                ));
+            } else {
+                writer.methods.push(MethodWriter::new(
+                    "<init>",
+                    "(Lkotlin/jvm/internal/DefaultConstructorMarker;)V",
+                    a::PUBLIC | a::SYNTHETIC,
+                ));
+            }
         }
         if status.has(sf::INNER) {
             let outer = c.class_id().outer().ok_or("inner outer missing")?;
@@ -434,6 +442,38 @@ impl Emitter<'_> {
                         // Companion property fields live on the outer class.
                         for mut field in self.class(nested, member, out)? {
                             field.access_flags |= a::STATIC;
+                            // The companion's accessors reach private outer fields through
+                            // `access$get<Name>$cp` / `access$set<Name>$cp`.
+                            if field.access_flags & a::PRIVATE != 0 && field.constant_value.is_none() {
+                                let getter = if field.name.starts_with("is")
+                                    && field.name.as_bytes().get(2).is_some_and(|c| c.is_ascii_uppercase())
+                                {
+                                    field.name.clone()
+                                } else {
+                                    format!("get{}", capitalize(&field.name))
+                                };
+                                let mut get = MethodWriter::new(
+                                    format!("access${getter}$cp"),
+                                    format!("(){}", field.descriptor),
+                                    a::PUBLIC | a::STATIC | a::FINAL,
+                                );
+                                get.signature = field.signature.as_ref().map(|s| format!("(){s}"));
+                                get.annotations.invisible.extend(
+                                    field.annotations.invisible.iter().filter(|a| a.type_descriptor.starts_with("Lorg/jetbrains/annotations/")).cloned(),
+                                );
+                                writer.methods.push(get);
+                                if field.access_flags & a::FINAL == 0 {
+                                    let mut set = MethodWriter::new(
+                                        format!("access$set{}$cp", capitalize(&field.name)),
+                                        format!("({})V", field.descriptor),
+                                        a::PUBLIC | a::STATIC | a::FINAL,
+                                    );
+                                    set.signature = field.signature.as_ref().map(|s| format!("({s})V"));
+                                    let nullability: Vec<_> = field.annotations.invisible.iter().filter(|a| a.type_descriptor.starts_with("Lorg/jetbrains/annotations/")).cloned().collect();
+                                    set.invisible_parameter_annotations.push(nullability);
+                                    writer.methods.push(set);
+                                }
+                            }
                             writer.fields.push(field);
                         }
                         if nested
@@ -466,6 +506,10 @@ impl Emitter<'_> {
                             m.signature = Some(old);
                         }
                         let secondary = matches!(&self.file.decl(member).kind,DeclKind::Constructor(c) if !c.is_primary);
+                        let dropped = secondary
+                            && call.data().status.get().is_some_and(|s| {
+                                matches!(s.visibility, Visibility::Private | Visibility::PrivateToThis)
+                            });
                         let mut flags = common(
                             *call
                                 .data()
@@ -491,13 +535,14 @@ impl Emitter<'_> {
                         cp.constructor.push(p::Constructor {
                             flags: nondefault(flags, 6),
                             value_parameter,
-                            // Annotation classes have no JVM constructor.
-                            jvm_constructor_signature: (kind != ClassKind::AnnotationClass)
+                            // Annotation classes have no JVM constructor; header mode drops
+                            // private secondary constructors.
+                            jvm_constructor_signature: (kind != ClassKind::AnnotationClass && !dropped)
                                 .then(|| meta.method_sig(&m.name, &m.descriptor)),
                             annotation: annotations,
                             ..Default::default()
                         });
-                        if kind != ClassKind::AnnotationClass {
+                        if kind != ClassKind::AnnotationClass && !dropped {
                             self.defaults(&mut writer, call, &m, false)?;
                             if status.modality == Modality::Sealed {
                                 // Sealed constructors are private on the JVM; subclasses call a
@@ -656,7 +701,8 @@ impl Emitter<'_> {
                     value_parameter: values,
                     ..Default::default()
                 });
-                meta.order.push(Slot::Function(cp.function.len() - 1));
+                // Fake overrides of Any members: not declared, so sorted after declared ones.
+                meta.late.push((Slot::Function(cp.function.len() - 1), MemberKey::function(name, false, usize::from(params), 0)));
             }
         }
         bridges::emit(self, c, d, &mut writer)?;
@@ -767,13 +813,7 @@ impl Emitter<'_> {
         // companion's const/@JvmField fields, the rest stay private in the companion.
         let mut hoisted = Vec::new();
         if status.has(sf::COMPANION) {
-            let outer_is_interface = c
-                .class_id()
-                .outer()
-                .and_then(|o| self.phase.r.class_like(self.session, o))
-                .is_some_and(|o| {
-                    matches!(o.data().like, ClassLikeKind::Class(ClassKind::Interface | ClassKind::AnnotationClass))
-                });
+            let outer_is_interface = self.outer_is_interface(c);
             let (moved, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut writer.fields)
                 .into_iter()
                 .partition(|f| !outer_is_interface || f.access_flags & a::PRIVATE == 0);
@@ -788,6 +828,14 @@ impl Emitter<'_> {
         }
         self.finish(&mut writer, &mut meta, Metadata::Class(cp), out)?;
         Ok(hoisted)
+    }
+    fn outer_is_interface(&self, c: ClassSymbol) -> bool {
+        c.class_id()
+            .outer()
+            .and_then(|o| self.phase.r.class_like(self.session, o))
+            .is_some_and(|o| {
+                matches!(o.data().like, ClassLikeKind::Class(ClassKind::Interface | ClassKind::AnnotationClass))
+            })
     }
     fn validate_unmangled_type(&self, ty: TypeId) -> Result<(), String> {
         let ty = ty.lower_bound_if_flexible();
@@ -846,6 +894,21 @@ impl Emitter<'_> {
             .ty
             .ok_or("delegate inference did not produce a type".into())
     }
+    /// Internal class members get `$<module>` appended unless @PublishedApi or @JvmName.
+    fn mangle_internal(&self, name: String, c: CallableSymbol, accessor: Option<CallableSymbol>) -> String {
+        let annotations = |s: CallableSymbol| s.data().annotations.get().map(|a| a.as_ref()).unwrap_or(&[]);
+        let status = accessor.or(Some(c)).and_then(|s| s.data().status.get().copied());
+        let renamed = accessor.or(Some(c)).is_some_and(|s| has_annotation(annotations(s), "kotlin/jvm/JvmName"));
+        if status.is_some_and(|s| s.visibility == Visibility::Internal)
+            && c.data().dispatch_class.is_some()
+            && !renamed
+            && !has_annotation(annotations(c), "kotlin/PublishedApi")
+        {
+            format!("{name}${}", self.module.replace(['-', '.'], "_"))
+        } else {
+            name
+        }
+    }
     fn has_body(&self, c: CallableSymbol) -> bool {
         match c.data().origin {
             ktrs_sema::symbols::Origin::Source { decl, .. } => match &self.file.decl(decl).kind {
@@ -888,18 +951,7 @@ impl Emitter<'_> {
             )
             .unwrap_or_else(|| c.name().as_str().to_string())
         };
-        let name = if !constructor
-            && status.visibility == Visibility::Internal
-            && data.dispatch_class.is_some()
-            && !data
-                .annotations
-                .get()
-                .is_some_and(|a| has_annotation(a, "kotlin/PublishedApi"))
-        {
-            format!("{name}${}", self.module.replace(['-', '.'], "_"))
-        } else {
-            name
-        };
+        let name = if constructor { name } else { self.mangle_internal(name, c, None) };
         let mut flags = visibility(status.visibility);
         if static_ {
             flags |= a::STATIC | a::FINAL;
@@ -1169,6 +1221,14 @@ impl Emitter<'_> {
                             && !c.data().status.get().is_some_and(|s| s.has(sf::COMPANION))
                     }));
 
+        // Members of a (non-companion) object keep their backing fields static.
+        let in_object = data
+            .dispatch_class
+            .and_then(|id| self.phase.r.class_like(self.session, id))
+            .is_some_and(|c| {
+                c.data().like == ClassLikeKind::Class(ClassKind::Object)
+                    && !c.data().status.get().is_some_and(|s| s.has(sf::COMPANION))
+            });
         if c.kind() == CallableKind::Property {
             let ty = crate::body::implicit::return_type(self.phase, c);
             self.validate_unmangled_type(ty)?;
@@ -1302,7 +1362,7 @@ impl Emitter<'_> {
                     visibility(status.visibility)
                 } else {
                     a::PRIVATE
-                } | if static_ { a::STATIC } else { 0 }
+                } | if static_ || in_object { a::STATIC } else { 0 }
                     | if status.has(sf::IS_VAR) { 0 } else { a::FINAL };
                 let mut field = FieldWriter::new(name, &desc, flags);
                 if generic(ty) {
@@ -1320,18 +1380,15 @@ impl Emitter<'_> {
                     nullable_annotation(&mut field.annotations, ty);
                 }
                 annotation_support::merge(&mut field.annotations, self.annotations(&property_annotations.field)?);
+                // Header mode drops private properties' fields, except constructor properties
+                // and consts.
                 if !matches!(
                     status.visibility,
                     Visibility::Private | Visibility::PrivateToThis
                 ) || source_property.is_some_and(|p| p.from_parameter.is_some())
+                    || status.has(sf::CONST)
                 {
                     w.fields.push(field);
-                }
-                if !matches!(
-                    status.visibility,
-                    Visibility::Private | Visibility::PrivateToThis
-                ) || source_property.is_some_and(|p| p.from_parameter.is_some())
-                {
                     ps.field = Some(p::JvmFieldSignature::default());
                 }
             }
@@ -1367,6 +1424,7 @@ impl Emitter<'_> {
                             format!("get{capital}")
                         }
                     });
+                let getter = self.mangle_internal(getter, c, accessors.getter);
                 let prefix = sig
                     .receiver
                     .map(|r| descriptor(r, false, false))
@@ -1419,6 +1477,7 @@ impl Emitter<'_> {
                         .unwrap_or_else(|| {
                             format!("set{}", if is_boolean { &name[2..] } else { &capital })
                         });
+                    let setter = self.mangle_internal(setter, c, accessors.setter);
                     let desc = format!("({prefix}{})V", descriptor(ty, false, false)?);
                     let mut sm = MethodWriter::new(&setter, &desc, flags);
                     annotation_support::merge(&mut sm.annotations, self.annotations(&property_annotations.setter)?);
@@ -1487,7 +1546,12 @@ impl Emitter<'_> {
                 prop.jvm_property_signature = Some(ps);
             }
             properties.push(prop);
-            meta.order.push(Slot::Property(properties.len() - 1));
+            let slot = Slot::Property(properties.len() - 1);
+            if header_mode_moves(status, data.dispatch_class.is_some()) {
+                meta.late.push((slot, MemberKey::property(name, sig.receiver.is_some(), data.type_parameters.len())));
+            } else {
+                meta.order.push(slot);
+            }
         } else if c.kind() == CallableKind::Function {
             let (m, params) = self.method(c, static_, interface)?;
             let sig = data.signature.get().ok_or("signature missing")?;
@@ -1500,7 +1564,9 @@ impl Emitter<'_> {
                 type_parameter: meta.parameters(&data.type_parameters)?,
                 receiver_type: sig.receiver.map(|t| meta.ty(t)).transpose()?,
                 value_parameter: self.values(meta, &params)?,
-                jvm_method_signature: {
+                jvm_method_signature: if matches!(status.visibility, Visibility::Private | Visibility::PrivateToThis) {
+                    None // header mode emits no JVM method for it
+                } else {
                     // JvmSignatureSerializer.methodSignature: only what metadata cannot rebuild.
                     let name = (m.name != c.name().as_str()).then(|| meta.string(&m.name));
                     let ret = crate::body::implicit::return_type(self.phase, c);
@@ -1510,7 +1576,15 @@ impl Emitter<'_> {
                 },
                 ..Default::default()
             });
-            meta.order.push(Slot::Function(functions.len() - 1));
+            let slot = Slot::Function(functions.len() - 1);
+            if header_mode_moves(status, data.dispatch_class.is_some()) {
+                meta.late.push((
+                    slot,
+                    MemberKey::function(c.name().as_str(), sig.receiver.is_some(), sig.value_parameters.len(), data.type_parameters.len()),
+                ));
+            } else {
+                meta.order.push(slot);
+            }
             if !matches!(
                 status.visibility,
                 Visibility::Private | Visibility::PrivateToThis
@@ -1566,6 +1640,7 @@ impl Emitter<'_> {
         let is_class = matches!(value, Metadata::Class(_));
         let annotation = match value {
             Metadata::Class(mut c) => {
+                order_class_members(&mut c, meta);
                 intern_order::canonicalize_class(&meta.writer, &mut c, &meta.order).annotation(1, &c)
             }
             Metadata::Package(mut p) => {
@@ -1631,6 +1706,59 @@ struct Meta {
     params: Vec<TypeParamId>,
     /// Declaration order of the protobuf's members; the string table is rebuilt from it.
     order: Vec<Slot>,
+    /// Class members kotlinc serializes after the declared ones, in comparator order.
+    late: Vec<(Slot, MemberKey)>,
+}
+
+/// In header mode kotlinc's `collectDeclarations` does not find private class members among
+/// the class's declarations, so they follow the declared ones in `FirCallableDeclarationComparator`
+/// order (kind priority, name, receiver presence, parameter and type-parameter counts).
+fn header_mode_moves(status: Status, member: bool) -> bool {
+    member && matches!(status.visibility, Visibility::Private | Visibility::PrivateToThis)
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct MemberKey {
+    priority: u8,
+    name: String,
+    receiver: bool,
+    value_parameters: usize,
+    type_parameters: usize,
+}
+impl MemberKey {
+    fn function(name: &str, receiver: bool, value_parameters: usize, type_parameters: usize) -> Self {
+        MemberKey { priority: 3, name: name.into(), receiver, value_parameters, type_parameters }
+    }
+    fn property(name: &str, receiver: bool, type_parameters: usize) -> Self {
+        MemberKey { priority: 5, name: name.into(), receiver, value_parameters: 0, type_parameters }
+    }
+}
+
+/// Puts `cp`'s member lists in kotlinc's serialization order (declared, then `meta.late`) and
+/// leaves `meta.order` indexing the reordered lists.
+fn order_class_members(cp: &mut p::Class, meta: &mut Meta) {
+    let mut late = std::mem::take(&mut meta.late);
+    late.sort_by(|a, b| a.1.cmp(&b.1));
+    let slots: Vec<Slot> = meta.order.iter().copied().chain(late.into_iter().map(|(s, _)| s)).collect();
+    let mut functions = Vec::new();
+    let mut properties = Vec::new();
+    let mut order = Vec::new();
+    for slot in slots {
+        match slot {
+            Slot::Function(i) => {
+                functions.push(std::mem::take(&mut cp.function[i]));
+                order.push(Slot::Function(functions.len() - 1));
+            }
+            Slot::Property(i) => {
+                properties.push(std::mem::take(&mut cp.property[i]));
+                order.push(Slot::Property(properties.len() - 1));
+            }
+            other => order.push(other),
+        }
+    }
+    cp.function = functions;
+    cp.property = properties;
+    meta.order = order;
 }
 impl Meta {
     fn string(&mut self, s: &str) -> i32 {

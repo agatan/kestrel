@@ -202,7 +202,10 @@ pub(super) fn lower(
             jvm_method_signature: Some(meta.method_sig(&lowered_name, &lowered_descriptor)),
             ..Default::default()
         });
-        meta.order.push(super::Slot::Function(cp.function.len() - 1));
+        meta.late.push((
+            super::Slot::Function(cp.function.len() - 1),
+            super::MemberKey::function(name, false, usize::from(has_other), 0),
+        ));
     }
     writer.methods.push(MethodWriter::new(
         "box-impl",
