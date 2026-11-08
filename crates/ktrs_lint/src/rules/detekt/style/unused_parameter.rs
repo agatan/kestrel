@@ -121,6 +121,18 @@ mod tests {
     use crate::count_case;
     use crate::rules::detekt::test_util::{lint, messages, starts, trim_indent};
 
+    count_case!(does_not_report_function_parameter_used_by_implicit_invoke, "", r#"
+        fun <T, R> apply(f: (R) -> T, value: R): T = f(value)
+    "#, 0);
+    count_case!(does_not_report_zero_argument_function_parameter_used_by_implicit_invoke, "", r#"
+        fun elapsed(now: () -> Long): Long = now() - 1
+    "#, 0);
+    #[test]
+    fn reports_only_function_parameter_not_used_by_implicit_invoke() {
+        let code = "fun apply(used: () -> Int, unused: () -> Int): Int = used()";
+        assert_eq!(messages(&lint(super::provider(), code)), vec!["Function parameter `unused` is unused."]);
+    }
+
     count_case!(reports_single_parameters_if_they_are_unused_in_public_function, "", "fun function(unusedParameter: Int): Int {\n    return 5\n}", 1);
     count_case!(does_not_report_single_parameters_if_they_used_in_return_statement_in_public_function, "", "fun function(used: Int): Int {\n    return used\n}", 0);
     count_case!(does_not_report_single_parameters_if_they_used_in_public_function, "", "fun function(used: Int) {\n    println(used)\n}", 0);

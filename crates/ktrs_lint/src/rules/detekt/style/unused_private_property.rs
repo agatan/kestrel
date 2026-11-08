@@ -182,6 +182,32 @@ mod tests {
     #[allow(unused_imports)]
     use crate::{typed_case, typed_case_ignored, typed_messages, typed_starts};
 
+    // Regressions: a variable-as-function call references the property, not just `invoke`.
+    typed_case!(implicit_invoke_generic_constructor_property, "", r#"
+class A<T, R>(private val f: (R) -> T) { fun g(r: R): T = f(r) }
+"#, 0);
+    typed_case!(implicit_invoke_default_constructor_property, "", r#"
+class B(private val now: () -> Long = System::nanoTime) { fun h() = now() - 1 }
+"#, 0);
+    typed_case!(implicit_invoke_member_and_top_level_properties, "", r#"
+private val top: () -> Int = { 1 }
+class A {
+    private val f: () -> Int = { 2 }
+    fun g() = f() + top()
+}
+"#, 0);
+    typed_case!(implicit_invoke_constructor_parameter, "", r#"
+class A(f: () -> Int) { val result = f() }
+"#, 0);
+    typed_case!(implicit_invoke_only_in_property_initializer, "", r#"
+class A(private val f: () -> Int) { val result = f() }
+"#, 1);
+    typed_messages!(implicit_invoke_shadowing_keeps_property_unused, "", r#"
+class A(private val f: () -> Int) {
+    fun g(f: () -> Int) = f()
+}
+"#, ["Private property `f` is unused."]);
+
     typed_case!(reports_an_unused_member, "", r#"class Test {
     private val unused = "This is not used"
 

@@ -174,6 +174,28 @@ mod tests {
     #[allow(unused_imports)]
     use crate::{typed_case, typed_case_ignored, typed_messages, typed_starts};
 
+    typed_case!(does_not_report_private_invoke_operator_called_through_local_variable, "", r#"
+        class Callable {
+            private operator fun invoke(value: Int): Int = value
+
+            fun call(): Int {
+                val callable = this
+                return callable(1)
+            }
+        }
+    "#, 0);
+    typed_messages!(reports_only_private_invoke_overload_not_called_through_local_variable, "", r#"
+        class Callable {
+            private operator fun invoke(value: Int): Int = value
+            private operator fun invoke(value: String): String = value
+
+            fun call(): Int {
+                val callable = this
+                return callable(1)
+            }
+        }
+    "#, ["Private function `invoke` is unused."]);
+
     typed_case!(should_not_report_parameters_in_interface_functions, "", r#"interface UserPlugin {
     fun plug(application: Application)
     fun unplug()

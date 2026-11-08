@@ -218,6 +218,34 @@ mod semantic_smoke {
     }
 
     #[test]
+    fn implicit_invoke_reference_is_variable_but_call_is_invoke() {
+        struct Check(RuleMeta);
+        impl Rule for Check {
+            fn meta(&self) -> &RuleMeta { &self.0 }
+            fn check(&self, ctx: &mut FileContext<'_>) {
+                let sem = ctx.semantic().expect("typed");
+                let calls = ctx.nodes(CALL_EXPRESSION);
+                assert_eq!(calls.len(), 1);
+                let call = calls[0];
+                let name = ctx.tree.children(call).find(|n| ctx.tree.kind(*n) == REFERENCE_EXPRESSION).expect("callee name");
+                let reference = sem.reference(name).expect("variable reference");
+                let declaration = ctx.nodes(PROPERTY)[0];
+                assert_eq!(reference.handle, sem.declaration(declaration).expect("property").handle);
+                let resolved_call = sem.call(call).expect("invoke call");
+                assert!(resolved_call.info.is_implicit_invoke);
+                assert_eq!(resolved_call.symbol().info().name, "invoke");
+                assert_ne!(reference.handle, resolved_call.symbol().handle);
+            }
+        }
+        let provider = RuleProvider {
+            meta: RuleMeta { id: "CheckInvoke", rule_set: "test", description: "", active_by_default: true, requires_types: true, autocorrect: false },
+            create: |m, _| Box::new(Check(m.clone())),
+        };
+        let issues = super::lint_typed(provider, "", "class A { private val f: () -> Int = { 1 }\n fun g() = f() }").expect("Kotlin stdlib required");
+        assert!(issues.is_empty());
+    }
+
+    #[test]
     fn calls_and_types() {
         let code = "import java.time.LocalDate\nfun f(s: String?, l: List<Int>) {\n    LocalDate.now()\n    s?.substring(1)\n    l.map { it + 1 }\n    listOf(1, 2, 3)\n}\n";
         let Some(issues) = super::lint_typed(provider(), "", code) else { return };

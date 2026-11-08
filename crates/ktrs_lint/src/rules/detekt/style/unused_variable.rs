@@ -90,6 +90,26 @@ mod tests {
     #[allow(unused_imports)]
     use crate::{typed_case, typed_case_ignored, typed_messages, typed_starts};
 
+    typed_case!(does_not_report_local_function_variable_used_by_implicit_invoke, "", r#"
+        fun <T, R> apply(f: (R) -> T, value: R): T {
+            val local: (R) -> T = f
+            return local(value)
+        }
+    "#, 0);
+    typed_case!(does_not_report_local_callable_reference_used_by_implicit_invoke, "", r#"
+        fun elapsed(): Long {
+            val now: () -> Long = System::nanoTime
+            return now() - 1
+        }
+    "#, 0);
+    typed_messages!(reports_only_local_function_variable_not_used_by_implicit_invoke, "", r#"
+        fun apply(f: () -> Int): Int {
+            val used: () -> Int = f
+            val unused: () -> Int = f
+            return used()
+        }
+    "#, ["Variable `unused` is unused."]);
+
     typed_case!(not_report_ignored_variables_in_function_scope, "", r#"fun test() {
     val _ = 1 // ignored
     val foo = 2 // not ignored
