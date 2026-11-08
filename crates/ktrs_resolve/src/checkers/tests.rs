@@ -667,3 +667,16 @@ fn wrong_annotation_target() {
     );
     assert_eq!(d.len(), 2, "{d:#?}");
 }
+
+#[test]
+#[ignore = "needs on-demand return types of local class members (ReturnTypeCalculatorWithJump, designationMapForLocalClasses)"]
+fn local_class_members_use_implicit_types_of_later_functions() {
+    if stdlib_jar().is_none() {
+        return;
+    }
+    let body = "val someString = \"123\"\n    private fun foo(): Unit = with(someString) { bar(true)?.let { it.length } }\n    private fun bar(arg: Boolean) = with(someString) { if (arg) this else null }\n";
+    for text in [format!("val x = object {{\n    {body}}}\n"), format!("fun h() {{ class L {{\n    {body}}} }}\n"), format!("fun h() {{ val x = object {{\n    {body}}} }}\n")] {
+        let d = check_resolved_with(&text, &[], &[]);
+        assert!(d.is_empty(), "{text}\n{d:#?}");
+    }
+}

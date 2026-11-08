@@ -91,6 +91,9 @@ mod tests {
 fun test(c: C) {
     c["key"] ?: emptyList()
 }"#, 1);
+    typed_case!(safe_call_on_java_getter, "", r#"fun test(p: java.util.Properties?) {
+    val a = p?.stringPropertyNames() ?: emptySet()
+}"#, 1);
     typed_case!(not_null, "", r#"fun test(x: List<Int>) {
     val a = x ?: emptyList()
 }"#, 0);

@@ -501,10 +501,12 @@ impl<'a> Type<'a> {
     pub fn is_class(self, fq_name: &str) -> bool {
         self.fq_name().is_some_and(|n| n == fq_name)
     }
-    /// `isMarkedNullable`: written with `?` (platform types are not marked nullable).
+    /// `isMarkedNullable` (`ConeKotlinType.isMarkedNullable`): written with `?`; a platform type
+    /// only when both bounds are (`String!` is not, `x?.javaGetter` is).
     pub fn is_marked_nullable(self) -> bool {
         match self.kind() {
             TypeKind::Class { nullable, .. } | TypeKind::TypeParameter { nullable, .. } => nullable,
+            TypeKind::Flexible { lower, upper } => self.sem.ty(lower).is_marked_nullable() && self.sem.ty(upper).is_marked_nullable(),
             _ => false,
         }
     }

@@ -170,6 +170,9 @@ impl BodyResolver {
 
     /// `transformRegularClass`.
     pub fn transform_regular_class(&mut self, r: DeclRef) {
+        if matches!(r, DeclRef::Local(_)) && self.implicit_type_only {
+            return self.with_full_resolution(|this| this.transform_regular_class(r));
+        }
         let sym = self.class_symbol_of(r);
         let DeclKind::Class(c) = self.decl(r).kind.clone() else { unreachable!() };
         let is_local = matches!(r, DeclRef::Local(_));
@@ -256,7 +259,17 @@ impl BodyResolver {
     /// `transformAnonymousObject` for the declaration of an object expression or enum entry
     /// body.
     pub fn transform_anonymous_object(&mut self, decl: DeclId, _mode: ResolutionMode) -> ClassSymbol {
-        self.transform_anonymous_object_decl(DeclRef::Local(decl))
+        self.with_full_resolution(|this| this.transform_anonymous_object_decl(DeclRef::Local(decl)))
+    }
+
+    /// `runContractAndBodiesResolutionForLocalClass`: local classes are resolved completely
+    /// (`implicitTypeOnly = false`), also while an implicit type is being computed, as their
+    /// body is published with the enclosing one.
+    fn with_full_resolution<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
+        let old = std::mem::replace(&mut self.implicit_type_only, false);
+        let r = f(self);
+        self.implicit_type_only = old;
+        r
     }
 
     fn transform_anonymous_object_decl(&mut self, r: DeclRef) -> ClassSymbol {

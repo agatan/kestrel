@@ -90,6 +90,15 @@ mod tests {
     #[allow(unused_imports)]
     use crate::{typed_case, typed_case_ignored, typed_messages, typed_starts};
 
+    typed_case!(local_in_function_of_anonymous_object_property, "", r#"class C {
+    private val policy = object {
+        fun f(x: Int) {
+            val a = x
+            println(a)
+        }
+    }
+    fun g() = policy.f(1)
+}"#, 0);
     typed_case!(does_not_report_local_function_variable_used_by_implicit_invoke, "", r#"
         fun <T, R> apply(f: (R) -> T, value: R): T {
             val local: (R) -> T = f
