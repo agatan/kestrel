@@ -48,8 +48,8 @@ classpaths) is exported with the private registry token obtained by Gradle itsel
 | `gradle detekt` (cold daemon / warm `--rerun-tasks`) | 244 s / 261 s |
 | `gradle compileKotlin compileTestKotlin compileTestFixturesKotlin` after KSP | 101 s (113 tasks executed) |
 | ktrs prerequisites: KSP + generator tasks (deps' compileKotlin from build cache) / model export | 23 s / 6 s |
-| `ktrs check` without cache (types + type-resolution `detekt` lint of all tasks) / model export | 8.6 s (83.5 s CPU on 12 cores: body resolution 4.6 s, checkers 0.75 s, lint 1.9 s) / 22 s (only when build files change) |
-| `ktrs check` with the incremental cache (`build/ktrs/cache/`): cold / unchanged / edit in a leaf module / body edit in the most widely used module / declaration edit there | 8.6 s / 0.2 s / 1.2 s (2 of 178 sessions analyzed) / 0.56 s (1 session: dependents see its declarations only) / 9.3 s (172 sessions) |
+| `ktrs check` without cache (types + type-resolution `detekt` lint of all tasks) / model export | 8.3 s (82 s CPU on 12 cores: body resolution 4.5 s, checkers 0.73 s, lint 1.9 s) / 22 s (only when build files change) |
+| `ktrs check` with the incremental cache (`build/ktrs/cache/`): cold / unchanged / edit in a leaf module / body edit in the most widely used module / declaration edit there | 8.3 s / 0.2 s / 1.2 s (2 of 178 sessions analyzed) / 0.56 s (1 session: dependents see its declarations only) / 9.3 s (172 sessions) |
 
 Incremental cache: output and exit code are byte-identical to an uncached run (checked on the
 real project: cold, warm, leaf edit, shared-module edit, revert; text and checkstyle). A session
@@ -124,15 +124,14 @@ depends on. Model export only needs Gradle configuration.
    reasons. Lint release tests: 5,175 passed, 0 failed, 108 ignored; no new
    ignored cases. Script-rule cost (~1.5x parse): add Rust-side selectors such as ESLint-style
    callee filters before calling JS.
-6. Performance: cold `ktrs check` of the full real project is 8.6 s wall / 83.5 s CPU on 12
+6. Performance: cold `ktrs check` of the full real project is 8.3 s wall / 82 s CPU on 12
    cores (body phase 4.6 s, all cores busy). `/usr/bin/sample`: no dominant hotspot left (the
    tower task loop, interning, allocation). Done: per-thread front cache for `class_like`,
    per-session memo of top-level callables, lazy synthetic-property name sets, `FqName` text
    rendered once, `class_id!` literals. Candidates: (a) the lint semantic view re-runs the
    checkers per file with default settings (~0.5 s; rules could declare the compiler factories
    they read so only those checkers run, scripts reading diagnostics keep the full run);
-   (b) the cache fingerprint parses every file once more for `abi_text` (~0.3 s; reuse the
-   trees in `Analysis::load`); (c) declaration edits in a widely used module re-analyze every
+   (b, done) the analysis reuses the syntax trees the cache fingerprint parsed; (c) declaration edits in a widely used module re-analyze every
    dependent compilation (9.3 s): per-file lookup tracking like kotlinc's IC would be needed.
 
 ## Work in progress (`docs/wip/`)

@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use rayon::prelude::*;
+use rustc_hash::FxHashMap;
 
 use ktrs_project::{Project, Session};
 use ktrs_sema::hir::{FileId, HirFile};
@@ -53,18 +54,29 @@ impl std::error::Error for LoadError {}
 impl Analysis {
     /// Read, parse and build HIR for all Kotlin sources of all sessions, then index symbols.
     pub fn load(project: Project) -> Result<Analysis, LoadError> {
+        Self::load_parsed(project, &mut FxHashMap::default())
+    }
+
+    /// [`Analysis::load`] taking the syntax trees of `parsed` (by path) instead of reading and
+    /// parsing those files again.
+    pub fn load_parsed(project: Project, parsed: &mut FxHashMap<PathBuf, ktrs_syntax::SyntaxTree>) -> Result<Analysis, LoadError> {
         let t0 = Instant::now();
-        let mut work: Vec<(FileId, SessionId, PathBuf)> = Vec::new();
+        let mut work: Vec<(FileId, SessionId, PathBuf, Option<ktrs_syntax::SyntaxTree>)> = Vec::new();
         for (si, s) in project.sessions.iter().enumerate() {
             for p in &s.kotlin_sources {
-                work.push((FileId(work.len() as u32), SessionId(si as u32), p.clone()));
+                work.push((FileId(work.len() as u32), SessionId(si as u32), p.clone(), parsed.remove(p)));
             }
         }
         let files: Vec<SourceFile> = work
             .into_par_iter()
-            .map(|(id, session, path)| {
-                let text = std::fs::read_to_string(&path).map_err(|e| LoadError(format!("{}: {e}", path.display())))?;
-                let tree = if path.extension().is_some_and(|e| e == "kts") { ktrs_syntax::parse_script(&text) } else { ktrs_syntax::parse_file(&text) };
+            .map(|(id, session, path, tree)| {
+                let tree = match tree {
+                    Some(t) => t,
+                    None => {
+                        let text = std::fs::read_to_string(&path).map_err(|e| LoadError(format!("{}: {e}", path.display())))?;
+                        if path.extension().is_some_and(|e| e == "kts") { ktrs_syntax::parse_script(&text) } else { ktrs_syntax::parse_file(&text) }
+                    }
+                };
                 let hir = Arc::new(ktrs_hir_builder::build_file(&tree, id));
                 Ok(SourceFile { id, session, path, tree, hir })
             })

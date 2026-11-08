@@ -80,7 +80,7 @@ pub fn run(dir: &Path, format: &str, fix: bool, extra: &[crate::ExtraRules]) -> 
     let groups = prepare_lint(&detekt, &root_dir, if fix { Some(true) } else { None }, extra);
     let store = Store::load(dir);
     let lint_files: Vec<&Path> = groups.iter().flatten().flat_map(|g| g.files.iter().map(|p| p.as_path())).collect();
-    let fp = match &project {
+    let mut fp = match &project {
         Ok(p) => fingerprints(p, jdk.as_deref(), &lint_files, &store.files).map_err(|e| eprintln!("warning: the check cache is not used: {e}")).ok(),
         Err(_) => None,
     };
@@ -143,7 +143,7 @@ pub fn run(dir: &Path, format: &str, fix: bool, extra: &[crate::ExtraRules]) -> 
     let (types_result, resolution) = match project {
         Ok(project) => {
             let names: Vec<String> = project.sessions.iter().map(|s| s.name.clone()).collect();
-            let resolved = check_types(&project, jdk.as_deref(), &analyze);
+            let resolved = check_types(&project, jdk.as_deref(), &analyze, fp.as_mut().map(|fp| std::mem::take(&mut fp.contents.trees)).unwrap_or_default());
             match resolved {
                 Some((fresh, typed)) => {
                     let reports: Vec<&SessionReport> = fresh
@@ -203,7 +203,12 @@ pub fn run(dir: &Path, format: &str, fix: bool, extra: &[crate::ExtraRules]) -> 
 /// Type check of the sessions selected by `analyze` (over their dependencies): their reports by
 /// session index (`None` for the others) and the resolution for the type-resolution lint
 /// (`None` when no session is analyzed). `None` when the analysis failed (reported).
-fn check_types(project: &ktrs_project::Project, jdk: Option<&Path>, analyze: &[bool]) -> Option<(Vec<Option<SessionReport>>, Option<typed::TypedAnalysis>)> {
+fn check_types(
+    project: &ktrs_project::Project,
+    jdk: Option<&Path>,
+    analyze: &[bool],
+    mut parsed: FxHashMap<PathBuf, ktrs_syntax::SyntaxTree>,
+) -> Option<(Vec<Option<SessionReport>>, Option<typed::TypedAnalysis>)> {
     let n = project.sessions.len();
     if !analyze.iter().any(|a| *a) {
         return Some((vec![None; n], None));
@@ -211,7 +216,7 @@ fn check_types(project: &ktrs_project::Project, jdk: Option<&Path>, analyze: &[b
     let t0 = Instant::now();
     let copy = ktrs_project::Project { root_dir: project.root_dir.clone(), sessions: project.sessions.clone(), failed: project.failed.clone() };
     let (restricted, original) = typed::restrict_sessions(copy, analyze);
-    let mut analysis = match ktrs_resolve::driver::Analysis::load(restricted) {
+    let mut analysis = match ktrs_resolve::driver::Analysis::load_parsed(restricted, &mut parsed) {
         Ok(a) => a,
         Err(e) => {
             eprintln!("error: {e}");

@@ -112,13 +112,22 @@ fn stat_into(path: &Path, h: &mut KeyHasher) -> Result<(), String> {
 /// properties with an explicit type, `init` blocks and secondary constructor bodies — unless the
 /// declaration is `inline`/`const` or the body declares a `contract` (callers' smart casts).
 /// Everything else (signatures, annotations, implicitly typed bodies, delegates) is kept.
-pub fn abi_text(path: &Path, text: &str) -> String {
-    use ktrs_syntax::kind::SyntaxKind::*;
-    use ktrs_syntax::NodeId;
-    if path.extension().and_then(|e| e.to_str()) != Some("kt") {
+#[cfg(test)]
+fn abi_text(path: &Path, text: &str) -> String {
+    if !is_kotlin_file(path) {
         return text.to_owned();
     }
-    let t = ktrs_syntax::parse_file(text);
+    abi_text_of(&ktrs_syntax::parse_file(text), text)
+}
+
+fn is_kotlin_file(path: &Path) -> bool {
+    path.extension().and_then(|e| e.to_str()) == Some("kt")
+}
+
+/// [`abi_text`] of a parsed `.kt` file.
+fn abi_text_of(t: &ktrs_syntax::SyntaxTree, text: &str) -> String {
+    use ktrs_syntax::kind::SyntaxKind::*;
+    use ktrs_syntax::NodeId;
     let has_modifier = |n: NodeId, k: ktrs_syntax::SyntaxKind| {
         t.children(n).filter(|c| t.kind(*c) == MODIFIER_LIST).any(|m| t.children(m).any(|c| t.kind(c) == k))
     };
@@ -208,6 +217,9 @@ pub struct Contents {
     pub known: Vec<(PathBuf, Key, Key, Key)>,
     /// Files read in this run.
     pub read: usize,
+    /// Syntax trees of the `.kt` files read in this run (the analysis takes them instead of
+    /// parsing the files again).
+    pub trees: FxHashMap<PathBuf, ktrs_syntax::SyntaxTree>,
 }
 
 /// A file is read again unless its metadata is older than this when it was read: within a
@@ -220,7 +232,7 @@ const SETTLE_NANOS: i128 = 2_000_000_000;
 pub fn content_keys(paths: &[&Path], known: &FxHashMap<PathBuf, (Key, Key, Key)>) -> Result<Contents, String> {
     use std::os::unix::fs::MetadataExt;
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|e| format!("system time: {e}"))?.as_nanos() as i128;
-    let results: Vec<(PathBuf, (Key, Key), Option<Key>, bool)> = paths
+    let results: Vec<(PathBuf, (Key, Key), Option<Key>, Option<Option<ktrs_syntax::SyntaxTree>>)> = paths
         .par_iter()
         .map(|p| {
             let err = |e: std::io::Error| format!("{}: {e}", p.display());
@@ -231,19 +243,32 @@ pub fn content_keys(paths: &[&Path], known: &FxHashMap<PathBuf, (Key, Key, Key)>
             let stat = KeyHasher::new("file metadata").u64(m.dev()).u64(m.ino()).u64(m.size()).key(mtime as u128).key(ctime as u128).finish();
             if let Some((s, c, a)) = known.get(*p) {
                 if *s == stat {
-                    return Ok((p.to_path_buf(), (*c, *a), Some(stat), false));
+                    return Ok((p.to_path_buf(), (*c, *a), Some(stat), None));
                 }
             }
             let text = std::fs::read_to_string(p).map_err(err)?;
             let settled = mtime.max(ctime) < now - SETTLE_NANOS;
-            let keys = (KeyHasher::new("content").str(&text).finish(), KeyHasher::new("abi").str(&abi_text(p, &text)).finish());
-            Ok((p.to_path_buf(), keys, settled.then_some(stat), true))
+            let tree = is_kotlin_file(p).then(|| ktrs_syntax::parse_file(&text));
+            let abi = match &tree {
+                Some(t) => abi_text_of(t, &text),
+                None => text.clone(),
+            };
+            let keys = (KeyHasher::new("content").str(&text).finish(), KeyHasher::new("abi").str(&abi).finish());
+            Ok((p.to_path_buf(), keys, settled.then_some(stat), Some(tree)))
         })
         .collect::<Result<_, String>>()?;
-    let read = results.iter().filter(|r| r.3).count();
+    let read = results.iter().filter(|r| r.3.is_some()).count();
     let known = results.iter().filter_map(|(p, (c, a), s, _)| Some((p.clone(), (*s)?, *c, *a))).collect();
     let abi = results.iter().map(|(p, (_, a), _, _)| (p.clone(), *a)).collect();
-    Ok(Contents { keys: results.into_iter().map(|(p, (c, _), _, _)| (p, c)).collect(), abi, known, read })
+    let mut keys = FxHashMap::default();
+    let mut trees = FxHashMap::default();
+    for (p, (c, _), _, tree) in results {
+        if let Some(Some(t)) = tree {
+            trees.insert(p.clone(), t);
+        }
+        keys.insert(p, c);
+    }
+    Ok(Contents { keys, abi, known, read, trees })
 }
 
 /// The fingerprint of every session (by index).
