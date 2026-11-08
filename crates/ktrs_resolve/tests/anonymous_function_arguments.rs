@@ -154,3 +154,20 @@ class CodeFinder(repository: Repo) : Finder<Code, String>(
 )
 "#);
 }
+
+
+#[test]
+fn local_delegated_variables_infer_through_the_delegate_session() {
+    // `getValue` and the variable type take part in the inference of the delegate expression.
+    assert_no_diagnostics(r#"
+class Box<T>(val v: T) { operator fun getValue(r: Any?, p: kotlin.reflect.KProperty<*>): T = v }
+fun <T> box(): Box<T> = TODO()
+fun explicit(): Int { val x: String by box(); return x.length }
+fun lazyInt(): Int { val y by lazy { 1 }; return y.inc() }
+fun lazyString(): Int { val z by lazy { "a" }; return z.length }
+class R<T>(val v: T) { operator fun getValue(t: Any?, p: kotlin.reflect.KProperty<*>): T = v }
+class P<T>(val v: T) { operator fun provideDelegate(t: Any?, p: kotlin.reflect.KProperty<*>): R<T> = R(v) }
+fun provided(): Int { val w by P("s"); return w.length }
+"#);
+}
+

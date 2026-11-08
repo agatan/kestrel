@@ -121,12 +121,13 @@ sessions are re-analyzed), its revert 11 s; `ktrs check <dir>` directly 0.3-1.5 
    fixation-time fork points of `kt52782.kt` are resolved during completion since
    `asConstraintSystemCompleterContext` is applied; local-class supertype loops no longer panic).
    Known FP left: UPPER_BOUND_VIOLATED on recursive Java bounds (ignored test in
-   `tests/fork_point_completion.rs`). Not done: DelegateSession (delegates completed on their own), PCLA+delegate FPs in
+   `tests/fork_point_completion.rs`). Partly done: DelegateSession (local delegated variables; member/top-level ones complete the delegate alone), PCLA+delegate FPs in
    `pcla/issues/kt67993.kt`, RefinedTypeForDataFlow attribute.
-2. Recall: CANNOT_INFER_PARAMETER_TYPE (0/1098; reporting + a first local DelegateSession wiring
-   in `docs/wip/delegate-session-and-cannot-infer.patch`, see `docs/wip/README.md`: blocked on the
-   delegate inference session (`val x: T by inject()` would get false errors); stable-feature
-   FPs left after it are mostly PCLA (109) and delegated properties (93)), inference/pcla and
+2. Recall: CANNOT_INFER_PARAMETER_TYPE (0/1098; reporting in
+   `docs/wip/cannot-infer-parameter-type.patch`, see `docs/wip/README.md`). The delegate inference
+   session runs for local delegated variables; member/top-level delegated properties still
+   complete their delegate alone (blocks landing the reporting: 213 false errors on the real
+   project). Stable-feature FPs after it are mostly PCLA (109), inference/pcla and
    capturedTypes FPs (`docs/wip/captured-receiver-scopes.patch`), root-package quirk (KT-72170),
    inner classes of anonymous objects as supertypes.
 3. Checkers: CFA checkers (the CFG is not kept with resolved bodies; UNREACHABLE_CODE, an

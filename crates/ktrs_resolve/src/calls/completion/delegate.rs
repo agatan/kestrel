@@ -121,7 +121,10 @@ impl DelegateSession {
         if self.was_completion_run.get() || !Self::is_delegate_operator(candidate) {
             return;
         }
-        if candidate.call_info.name.as_str() == "provideDelegate" && !candidate.is_successful() {
+        // An error candidate (no `provideDelegate` found) is unsuccessful (upstream it carries
+        // its unresolved-reference diagnostic).
+        let is_error = matches!(candidate.symbol(), super::super::candidate::CandidateSymbol::ErrorFunction | super::super::candidate::CandidateSymbol::ErrorProperty);
+        if candidate.call_info.name.as_str() == "provideDelegate" && (is_error || !candidate.is_successful()) {
             return;
         }
         self.partially_resolved_calls.borrow_mut().push((call, candidate.clone()));

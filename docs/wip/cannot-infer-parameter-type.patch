@@ -1,0 +1,77 @@
+diff --git i/crates/ktrs_resolve/src/body/errors.rs w/crates/ktrs_resolve/src/body/errors.rs
+index e032ec4..6f0ccb9 100644
+--- i/crates/ktrs_resolve/src/body/errors.rs
++++ w/crates/ktrs_resolve/src/body/errors.rs
+@@ -147,6 +147,7 @@ pub fn body_diagnostics(file: FileId, b: &ResolvedBody, out: &mut Vec<Diagnostic
+             for d in &a.non_fatal_diagnostics {
+                 report(out, expr.source, *d);
+             }
++            uninferred_type_arguments(file, expr, a, out);
+         }
+     });
+ }
+@@ -190,3 +191,64 @@ fn cannot_be_resolved(b: &ResolvedBody, receiver: ExprId) -> bool {
+         _ => false,
+     }
+ }
++
++/// `CANNOT_INFER_PARAMETER_TYPE` on the type arguments the completion results writer stored as
++/// error types (`computeTypeArguments`: `ConeCannotInferTypeParameterType` of type variables
++/// fixed without information), on the explicit type argument or the callee (the fake
++/// `ImplicitTypeArgument` source).
++fn uninferred_type_arguments(file: FileId, expr: &ktrs_sema::hir::Expr, access: &ktrs_sema::hir::ResolvedAccess, out: &mut Vec<Diagnostic>) {
++    let (callee, explicit) = match &expr.kind {
++        ExprKind::QualifiedAccess { callee, type_arguments, .. } | ExprKind::Call { callee, type_arguments, .. } => (callee, type_arguments),
++        _ => return,
++    };
++    let (callee_source, symbol) = match callee {
++        Reference::ResolvedNamed { source, symbol, .. } => (*source, match symbol {
++            ktrs_sema::hir::ResolvedSymbol::Callable(c) => Some(*c),
++            _ => None,
++        }),
++        Reference::ResolvedError { source, symbol, .. } => (*source, match symbol {
++            ktrs_sema::hir::ResolvedSymbol::Callable(c) => Some(*c),
++            _ => None,
++        }),
++        Reference::WithCandidate { source, .. } => (*source, None),
++        _ => return,
++    };
++    // `computeTypeArguments` maps the type parameters of the declaration: a constructor has those
++    // declared by its class, not the outer-class ones an inner or local class captures.
++    let own = match symbol {
++        Some(c) if c.data().kind == ktrs_sema::symbols::CallableKind::Constructor && c.data().type_parameters.is_empty() => {
++            access.type_arguments.len().min(constructor_own_type_parameter_count(c))
++        }
++        _ => access.type_arguments.len(),
++    };
++    for (i, projection) in access.type_arguments.iter().take(own).enumerate() {
++        let Some(t) = projection.type_or_none() else { continue };
++        if !matches!(t.lower_bound_if_flexible().kind(), ktrs_sema::types::TypeKind::Error { kind: ktrs_sema::types::ErrorKind::Uninferred, .. }) {
++            continue;
++        }
++        let source = match explicit.get(i) {
++            Some(
++                ktrs_sema::hir::TypeProjectionRef::Invariant(_, s)
++                | ktrs_sema::hir::TypeProjectionRef::In(_, s)
++                | ktrs_sema::hir::TypeProjectionRef::Out(_, s)
++                | ktrs_sema::hir::TypeProjectionRef::Star(s)
++                | ktrs_sema::hir::TypeProjectionRef::Placeholder(s),
++            ) => *s,
++            None => callee_source,
++        };
++        let name = symbol.and_then(|s| s.data().type_parameters.get(i).map(|p| p.name().to_string())).unwrap_or_default();
++        out.push(Diagnostic { file, source, positioning: Positioning::Default, factory: "CANNOT_INFER_PARAMETER_TYPE", args: vec![name], severity: Severity::Error });
++    }
++}
++
++/// The number of type parameters a constructor's class declares itself (its type parameter list
++/// starts with them, followed by the captured outer ones).
++fn constructor_own_type_parameter_count(constructor: ktrs_sema::symbols::CallableSymbol) -> usize {
++    let Some(t) = constructor.data().return_type.get() else { return 0 };
++    let first = t.type_arguments().first().and_then(|a| a.type_or_none()).map(|a| a.kind().clone());
++    let Some(ktrs_sema::types::TypeKind::TypeParameter { param, .. }) = first else { return 0 };
++    match param.data().owner.get() {
++        Some(ktrs_sema::symbols::TypeParamOwner::Class(class)) => class.data().type_parameters.iter().filter(|p| crate::session::is_own_type_parameter(**p, *class)).count(),
++        _ => 0,
++    }
++}

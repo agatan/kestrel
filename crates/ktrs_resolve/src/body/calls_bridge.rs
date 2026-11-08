@@ -300,7 +300,7 @@ impl BodyResolver {
         id
     }
 
-    fn apply_completion_write(&mut self, w: CompletionWrite) {
+    pub(crate) fn apply_completion_write(&mut self, w: CompletionWrite) {
         match w {
             CompletionWrite::Call(c) => self.apply_call_write(c),
             CompletionWrite::Lambda(l) => {

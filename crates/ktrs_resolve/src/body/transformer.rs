@@ -99,6 +99,9 @@ pub struct BodyResolver {
     pub context: BodyResolveContext,
     /// `implicitTypeOnly`: IMPLICIT_TYPES_BODY_RESOLVE mode.
     pub implicit_type_only: bool,
+    /// Set while the accessors of a delegated variable are resolved inside its delegate inference
+    /// session: an implicit getter type is only known once the session is completed.
+    pub defer_getter_return_type: bool,
     /// `FirExpressionsResolveTransformer.containingSafeCallExpression`.
     pub containing_safe_call_expression: Option<ExprId>,
     /// `FirAbstractContractResolveTransformerDispatcher.insideContractDescription`.
@@ -142,6 +145,7 @@ impl BodyResolver {
             analyzed_lambdas: Default::default(),
             pending_lambdas: Default::default(),
             inference_session: None,
+            defer_getter_return_type: false,
             dfa: Default::default(),
             context: BodyResolveContext::new(),
             implicit_type_only,

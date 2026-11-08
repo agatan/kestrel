@@ -912,7 +912,7 @@ impl BodyResolver {
                                 ad.body = Some(Code { root, ..body });
                             }
                         }
-                        if a.is_getter && sym.data().return_type.get().is_none() {
+                        if a.is_getter && sym.data().return_type.get().is_none() && !this.defer_getter_return_type {
                             let t = this.implicit_return_type_from_accessor_body(accessor, sym, body);
                             let _ = sym.data().return_type.set(t);
                         }
@@ -927,6 +927,14 @@ impl BodyResolver {
     }
 
     fn implicit_return_type_from_accessor_body(&self, accessor: DeclRef, sym: CallableSymbol, body: Code) -> TypeId {
+        match self.accessor_body_result_type(accessor, body) {
+            Some(t) => super::implicit::approximate_declaration_type(self, sym, t, false),
+            None => TypeId::error(ErrorKind::Other("getter without expression body".into())),
+        }
+    }
+
+    /// The type of the returned expression of an expression-bodied accessor.
+    fn accessor_body_result_type(&self, accessor: DeclRef, body: Code) -> Option<TypeId> {
         let read = |arena: &ktrs_sema::hir::Body, root: ExprId| -> Option<TypeId> {
             let ExprKind::Block { statements } = &arena.expr(root).kind else { return None };
             let [Stmt::Expr(e)] = statements.as_slice() else { return None };
@@ -943,10 +951,7 @@ impl BodyResolver {
             }
             DeclRef::File(_) => self.phase.resolved(self.file.id, body.body).and_then(|b| read(&b.arena, b.root)),
         };
-        match t {
-            Some(t) => super::implicit::approximate_declaration_type(self, sym, t, false),
-            None => TypeId::error(ErrorKind::Other("getter without expression body".into())),
-        }
+        t
     }
 
     /// `transformBackingField` with an explicit initializer (`field = ...`).
@@ -997,6 +1002,22 @@ impl BodyResolver {
 
     }
 
+    /// `getResolvedProvideDelegateIfSuccessful` inside a delegate inference session: the call is
+    /// resolved without completion and selected when its candidate is successful.
+    fn provide_delegate_in_session_if_successful(&mut self, provide_delegate_call: ExprId, delegate: ExprId) -> Option<ExprId> {
+        let diagnostics = self.diagnostics.len();
+        self.set_explicit_receiver(provide_delegate_call, Some(delegate));
+        let call = self.transform_function_call_internal(provide_delegate_call, ResolutionMode::RECEIVER_RESOLUTION, super::expressions::CallResolutionMode::ProvideDelegate);
+        let successful = self.calls.candidate_of.get(&self.xref(call)).is_some_and(|c| {
+            !matches!(c.symbol(), crate::calls::candidate::CandidateSymbol::ErrorFunction | crate::calls::candidate::CandidateSymbol::ErrorProperty) && c.is_successful()
+        });
+        if successful {
+            return Some(call);
+        }
+        self.diagnostics.truncate(diagnostics);
+        None
+    }
+
     /// `getResolvedProvideDelegateIfSuccessful`: `delegate.provideDelegate(thisRef, ::property)`
     /// when it resolves, else `None` (the call is dropped with its diagnostics).
     fn resolved_provide_delegate_if_successful(&mut self, provide_delegate_call: ExprId, delegate: ExprId) -> Option<ExprId> {
@@ -1011,6 +1032,104 @@ impl BodyResolver {
     }
 
     /// `transformLocalVariable`.
+    /// `transformPropertyAccessorsWithDelegate` of a local variable: the delegate expression is
+    /// resolved without completion, then `provideDelegate` and the accessors (only the getter for
+    /// an implicitly typed variable) inside a `FirDelegatedPropertyInferenceSession`, which is
+    /// completed (or postponed into the enclosing PCLA session) afterwards.
+    fn transform_local_delegated_variable(&mut self, r: DeclRef, sym: CallableSymbol, delegate: Code, getter: Option<DeclId>, setter: Option<DeclId>, declared: Option<TypeId>) {
+        use crate::calls::completion::delegate::{DelegateCompletion, DelegateSession};
+        use crate::calls::completion::InferenceSession;
+        let DeclRef::Local(d) = r else { unreachable!() };
+        self.dfa.enter_delegate_expression();
+        let root = delegate.root;
+        let (expression, provide_delegate_call) = match self.kind(root).clone() {
+            ExprKind::WrappedDelegate { expression, provide_delegate_call } => (expression, Some(provide_delegate_call)),
+            _ => (root, None),
+        };
+        // `transformDelegateExpression`: `ResolutionMode.Delegate`, then integer literal approximation.
+        let e = self.transform_expr(expression, ResolutionMode::Delegate);
+        self.approximate_integer_literal_and_operator(e, None);
+        let session = DelegateSession::new(self, Some(self.xref(e)));
+        let outer = self.inference_session.replace(InferenceSession::Delegate(session.clone()));
+        let e = match provide_delegate_call {
+            Some(call) => self.provide_delegate_in_session_if_successful(call, e).unwrap_or(e),
+            None => e,
+        };
+        let root = if provide_delegate_call.is_some() {
+            if let ExprKind::WrappedDelegate { expression, .. } = &mut self.e_mut(root).kind {
+                *expression = e;
+            }
+            root
+        } else {
+            e
+        };
+        // The delegate field (`this$delegate` of the accessors) has the delegate's current type.
+        if root != e {
+            if let Some(t) = self.ty(e) {
+                self.set_ty(root, t);
+            }
+        }
+        let dr = self.xref(root);
+        self.with_dfa(|dfa, h| dfa.exit_delegate_expression(h, dr));
+        if let DeclKind::Property(pd) = &mut self.arena.decls[d.idx()].kind {
+            pd.delegate = Some(Code { root, ..delegate });
+        }
+        // With an explicit type the getter returns it: its `getValue` call is resolved against it.
+        if let (Some(t), Some(gs)) = (declared, getter.and_then(|g| self.accessor_symbol(DeclRef::Local(g)))) {
+            let _ = gs.data().return_type.set(t);
+        }
+        // Without an explicit type, `setValue` does not take part in the inference.
+        let deferred = std::mem::replace(&mut self.defer_getter_return_type, true);
+        if let Some(g) = getter {
+            self.transform_accessor(r, sym, DeclRef::Local(g), declared);
+        }
+        if declared.is_some() {
+            if let Some(s) = setter {
+                self.transform_accessor(r, sym, DeclRef::Local(s), declared);
+            }
+        }
+        self.defer_getter_return_type = deferred;
+        self.inference_session = outer;
+        let getter_body = getter.and_then(|g| match &self.arena.decls[g.idx()].kind {
+            DeclKind::PropertyAccessor(a) => a.body.map(|b| (g, b)),
+            _ => None,
+        });
+        // `currentPropertyTypeRef`: the getter type before completion (may contain variables).
+        let current_type = getter_body.and_then(|(g, b)| self.accessor_body_result_type(DeclRef::Local(g), b));
+        let current_type = match session.complete_session_or_postpone_if_non_root(self) {
+            DelegateCompletion::Completed { writes, substitutor } => {
+                for w in writes {
+                    self.apply_completion_write(w);
+                }
+                let ctx = self.ctx;
+                current_type.map(|t| substitutor.0.substitute_or_self(ctx, t))
+            }
+            DelegateCompletion::Postponed => current_type,
+        };
+        let e = match self.kind(root) {
+            ExprKind::WrappedDelegate { expression, .. } => *expression,
+            _ => root,
+        };
+        if let Some(t) = self.ty(e) {
+            self.set_ty(root, t);
+        }
+        let getter_sym = getter.and_then(|g| self.accessor_symbol(DeclRef::Local(g)));
+        if declared.is_none() {
+            let t = current_type.map(|t| super::implicit::approximate_declaration_type(self, sym, t, true));
+            let t = t.unwrap_or_else(|| TypeId::error(ErrorKind::Other("delegated variable without getter type".into())));
+            let _ = sym.data().return_type.set(t);
+        }
+        let t = sym.data().return_type.get().copied();
+        if let (Some(t), Some(gs)) = (t, getter_sym) {
+            let _ = gs.data().return_type.set(t);
+        }
+        if declared.is_none() {
+            if let Some(s) = setter {
+                self.transform_accessor(r, sym, DeclRef::Local(s), t);
+            }
+        }
+    }
+
     fn transform_local_variable(&mut self, r: DeclRef) {
         let DeclRef::Local(d) = r else { unreachable!() };
         let DeclKind::Property(p) = self.arena.decls[d.idx()].kind.clone() else { unreachable!() };
@@ -1027,24 +1146,7 @@ impl BodyResolver {
             // `transformPropertyAccessorsWithDelegate`: the type of an implicitly typed delegated
             // variable is the type of its getter (`getValue`).
             self.create_local_variable_accessor_symbols(d, sym);
-            self.transform_property_delegate(r, sym, delegate);
-            if let Some(g) = p.getter {
-                self.transform_accessor(r, sym, DeclRef::Local(g), declared);
-            }
-            if declared.is_none() {
-                let t = p.getter.and_then(|g| self.accessor_symbol(DeclRef::Local(g))).and_then(|g| g.data().return_type.get().copied());
-                let t = t.unwrap_or_else(|| TypeId::error(ErrorKind::Other("delegated variable without getter type".into())));
-                let _ = sym.data().return_type.set(t);
-            }
-            let t = sym.data().return_type.get().copied();
-            if let Some(t) = t {
-                if let Some(g) = p.getter.and_then(|g| self.accessor_symbol(DeclRef::Local(g))) {
-                    let _ = g.data().return_type.set(t);
-                }
-            }
-            if let Some(s) = p.setter {
-                self.transform_accessor(r, sym, DeclRef::Local(s), t);
-            }
+            self.transform_local_delegated_variable(r, sym, delegate, p.getter, p.setter, declared);
         } else if let Some(init) = p.initializer {
             let mode = ResolutionMode::with_expected_type_or_independent(declared);
             let root = self.transform_expr(init.root, mode);

@@ -577,7 +577,9 @@ impl BodyResolver {
         if !choosing_option {
             let fr = self.xref(final_expr);
             let full = mode.force_full_completion();
-            if full {
+            // A `provideDelegate` candidate is dropped when unsuccessful: its receiver is the
+            // delegate expression, whose lambdas belong to the delegate inference session.
+            if full && call_mode != CallResolutionMode::ProvideDelegate {
                 self.analyze_remaining_lambda_arguments(id);
             }
             self.with_dfa(|d, h| d.exit_function_call(h, fr, true, full));
