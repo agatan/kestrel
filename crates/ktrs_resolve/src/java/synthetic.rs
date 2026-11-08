@@ -277,23 +277,19 @@ pub struct SyntheticPropertiesScope {
     pub base_scope: ScopeRef,
     pub dispatch_receiver_type: TypeId,
     pub settings: JavaLanguageSettings,
-    callable_names: NameSet,
+    /// Computed on first use: most scopes are only asked for a few names.
+    callable_names: std::sync::OnceLock<NameSet>,
     empty: NameSet,
 }
 
 impl SyntheticPropertiesScope {
     pub fn new(env: &'static dyn ScopeEnv, base_scope: ScopeRef, dispatch_receiver_type: TypeId) -> SyntheticPropertiesScope {
-        let callable_names = base_scope
-            .callable_names()
-            .iter()
-            .flat_map(|n| property_names_candidates_by_accessor_name(*n))
-            .collect();
         SyntheticPropertiesScope {
             env,
             base_scope,
             dispatch_receiver_type,
             settings: JavaLanguageSettings::new(env.language_version()),
-            callable_names,
+            callable_names: std::sync::OnceLock::new(),
             empty: NameSet::default(),
         }
     }
@@ -456,7 +452,7 @@ impl FirScope for SyntheticPropertiesScope {
 
 impl ContainingNamesAwareScope for SyntheticPropertiesScope {
     fn callable_names(&self) -> &NameSet {
-        &self.callable_names
+        self.callable_names.get_or_init(|| self.base_scope.callable_names().iter().flat_map(|n| property_names_candidates_by_accessor_name(*n)).collect())
     }
     fn classifier_names(&self) -> &NameSet {
         &self.empty
