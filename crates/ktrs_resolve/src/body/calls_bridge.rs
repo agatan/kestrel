@@ -544,6 +544,13 @@ impl BodyResolver {
     /// (`completeCall(result, ContextIndependent)`; parameter types are not used as expected
     /// types: annotation calls are not resolved against the constructor).
     pub fn transform_annotation_call_arguments(&mut self, arguments: &[ExprId]) -> Vec<ExprId> {
+        self.transform_arguments_of_fake_call(arguments, ResolutionMode::CONTEXT_DEPENDENT)
+    }
+
+    /// Arguments of a call that is never evaluated as such (annotation calls; collection
+    /// literals, which are not resolved as `arrayOf` calls): a fake graph (`enterFakeExpression`)
+    /// with its own argument level; the arguments are completed in independent mode.
+    pub fn transform_arguments_of_fake_call(&mut self, arguments: &[ExprId], mode: ResolutionMode) -> Vec<ExprId> {
         let Some(&first) = arguments.first() else { return Vec::new() };
         self.with_dfa(|d, h| d.enter_annotation_call(h));
         // `enterCallArguments(annotationCall, arguments)` (not a function call: the call node is
@@ -557,7 +564,7 @@ impl BodyResolver {
             .collect();
         let call = self.xref(first);
         self.with_dfa(|d, h| d.enter_call_arguments(h, call, false, &lambdas));
-        let out: Vec<ExprId> = arguments.iter().map(|a| self.transform_expr(*a, ResolutionMode::CONTEXT_DEPENDENT)).collect();
+        let out: Vec<ExprId> = arguments.iter().map(|a| self.transform_expr(*a, mode.clone())).collect();
         self.with_dfa(|d, h| d.exit_call_arguments(h));
         for &e in &out {
             let e = self.complete_call(e, &ResolutionMode::ContextIndependent, false);

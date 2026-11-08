@@ -1258,7 +1258,7 @@ impl BodyResolver {
             Some(e) => ResolutionMode::with_expected_type(e),
             None => ResolutionMode::CONTEXT_DEPENDENT,
         };
-        let out: Vec<ExprId> = elements.into_iter().map(|e| self.transform_expr(e, element_mode.clone())).collect();
+        let out = self.transform_arguments_of_fake_call(&elements, element_mode);
         if let ExprKind::CollectionLiteral { elements } = &mut self.e_mut(id).kind {
             *elements = out.clone();
         }
