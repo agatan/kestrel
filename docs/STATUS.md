@@ -30,7 +30,7 @@ classpaths) is exported with the private registry token obtained by Gradle itsel
 | Parser vs Kotlin PSI test data | 781/781 identical trees |
 | Parse real project (12,344 files) | 0.11 s, 0 syntax errors |
 | lint of `detekt` task inputs (11,726 files, detekt+ktlint rules) | 0.7 s, same pass/fail as `./gradlew detekt --auto-correct` |
-| `ktrs check --model` (full real project, 178 sessions, 12,498 files incl. KSP/generated sources) | ~8 s end to end, 6.4 GB max RSS; **0 errors** (kotlinc: 0); warnings identical to kotlinc's `--rerun-tasks` compile log (1166/1166 positions, none extra); deterministic |
+| `ktrs check --model` (full real project, 178 sessions, 12,498 files incl. KSP/generated sources) | ~8 s end to end, 6.3 GB max RSS; **0 errors** (kotlinc: 0); warnings identical to kotlinc's `--rerun-tasks` compile log (1166/1166 positions, none extra); deterministic |
 | lint of `detektMain` task inputs (type resolution, real project) | ~5-6 s, 4.9 GB (`./gradlew detektMain`: 378 s). All 67 modules against Gradle's SARIF reports (sources, not KSP output, whose order changes between runs): all 3069 findings matched; 2 extra, both in modules where detekt reports "compiler errors found during analysis" (it cannot resolve plugin-generated members such as `serializer()`): 1 UseOrEmpty and 1 UnreachableCode (`throw throw`, reported by kotlinc 2.3.21 `-Wextra` too). Auto-corrected findings are not in detekt's reports |
 | Injected errors (4 leaf modules: type errors, warnings, then compilable lint violations) | kotlinc 20/20 diagnostics and detekt 20/20 findings at the same positions (after porting kotlinc's no-warnings-when-errors reporting, release-specific positioning and ambiguity suppression). Edit loop: `gradlew compileKotlin` of the 4 modules 28.5 s, their `detektMain` 45-55 s; `ktrs check` of the whole project 10 s (10.3 s with `--lint-task detektMain`) |
 | Header-phase conformance (type/import diagnostics) | precision 97.9%, recall 94.3% |
@@ -181,7 +181,8 @@ sessions are re-analyzed), its revert 11 s; `ktrs check <dir>` directly 0.3-1.5 
    max RSS 8.14 GB -> 6.35 GB (-22%), instructions 841.4 G -> 825.1 G (-1.9%), output
    identical. Done there: niche-carrying u32 handles (`IdNz`: Name/ClassId/TypeId, HIR arena
    ids, class/callable/type-parameter symbols, ConeDiagnosticId: `Option` of them is 4 bytes),
-   `Expr` 112 -> 88 (boxed `BoundThis`/error payloads, `Reference` 48 -> 32, annotations in a
+   `Expr` 112 -> 80 (boxed `BoundThis`/`ResolvedError`/error payloads, `Reference` 48 -> 24,
+   annotations in a
    per-arena side table), `TypeRef` 136 -> 80, `Decl` 232 -> 136 (boxed class bodies and
    contracts, thin vectors), `ResolvedAccess` 112 -> 40, `TypeData` 88 -> 56 (thin type
    annotations, boxed `ErrorKind`; the TypeKind 40 -> 32 step alone was -1.3% instructions),
@@ -194,9 +195,13 @@ sessions are re-analyzed), its revert 11 s; `ktrs check <dir>` directly 0.3-1.5 
    items in that profile: generic Vec growth sites (~1 GB, unattributed), resolved bodies
    (clones of the raw arenas plus new nodes; the raw body arenas stay alive too), callable
    arena (~420 MB), hash tables (~400 MB before the scope change), Java class headers
-   (~140 MB). `Expr` stays 88 until `Reference` is 24 bytes (`ResolvedError` is the largest
-   variant); dropping raw body arenas once their resolution is published would remove the
-   largest duplication but needs every raw-body reader audited.
+   (~140 MB). Dropping raw body arenas once their resolution is published (the largest
+   duplication) is not safe as is: raw bodies are read after publication with raw semantics
+   by legacy contract extraction (`contracts/source.rs`, `with_private_body` on the callee's
+   possibly published body), the local-variable assignment analyzer (walks the raw HIR of
+   the root declaration, whose member bodies may already be published by IMPLICIT_TYPES),
+   the CFG builder's `hir_decl` and on-demand constant evaluation (`phases/annotations.rs`).
+   Each would first have to capture what it needs before publication.
    Done: per-thread fronts for class lookups and every interner (shared lock cache lines were
    the main parallel cost), settings-independent checker output reused by the lint view, one
    big-stack pool, one file per body task (largest first), `FqName` text cached, `class_id!`,
