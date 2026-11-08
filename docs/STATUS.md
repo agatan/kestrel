@@ -196,8 +196,9 @@ use `scripts/heavy.sh`, commit with explicit paths, update this file at mileston
 Tags `v*` trigger `.github/workflows/release.yml`: native release builds for macOS ARM64,
 Linux x86_64 and Linux ARM64, a GitHub Release containing `ktrs-<target>.tar.gz` (only the
 `ktrs` executable) and `.tar.gz.sha256` (hex digest only), then the Gradle plugin published
-with the tag's version without `v` to GitHub Packages. The first tag is still needed to verify
-hosted builds, release uploads and package publishing end to end.
+with the tag's version without `v` to GitHub Packages. Latest release: v0.1.1 (2026-11-08),
+verified end to end on the real project: plugin resolved from GitHub Packages, binary downloaded
+and checksum-verified, `./gradlew ktrsCheck` rc=0. (v0.1.0 has no release: its macOS job failed.)
 
 For a consumer, add the repository to **settings.gradle.kts** (keep `pluginManagement` first):
 
@@ -219,11 +220,11 @@ pluginManagement {
 In the root **build.gradle.kts**:
 
 ```kotlin
-plugins { id("dev.ktrs") version "0.1.0" } // use a published tag's version
+plugins { id("dev.ktrs") version "0.1.1" } // use a published tag's version
 
 // Optional: binary version defaults to the plugin version; repository defaults to agatan/ktrs.
 ktrs {
-    version = "0.1.0"
+    version = "0.1.1"
     repository = "agatan/ktrs"
 }
 ```

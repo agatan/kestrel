@@ -14,9 +14,9 @@ import org.gradle.api.tasks.Exec
  *
  * Apply it to the root project:
  * <pre>
- * plugins { id("dev.ktrs") version "0.1.0" }
+ * plugins { id("dev.ktrs") version "0.1.1" }
  * // By default, downloads the matching GitHub Release binary (plugin version).
- * ktrs { version = "0.1.0"; repository = "agatan/ktrs" } // optional overrides
+ * ktrs { version = "0.1.1"; repository = "agatan/ktrs" } // optional overrides
  * // ktrs { binary = "/path/to/ktrs" } or -Pktrs.bin=... bypasses downloading.
  * </pre>
  * Tasks: `ktrsCheck` (type check + lint, `-Pktrs.fix` applies auto-corrections) and `ktrsModel`
