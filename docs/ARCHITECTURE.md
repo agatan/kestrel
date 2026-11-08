@@ -144,7 +144,10 @@ Pipeline: parse, header phases, STATUS and implicit-type resolution (bodies only
 determine declaration types or delegates), then `ktrs_resolve::headers` converts symbols to
 class files (`headers.rs`; `headers_signature.rs` for generic signatures and wildcard modes,
 `headers_annotations.rs` for annotation routing/retention, `headers_bridges.rs` for bridges,
-inherited interface defaults and return-value status, `headers_value.rs` for value classes).
+inherited interface defaults and return-value status, `headers_value.rs` for value classes,
+`headers_inline.rs` for inline-class unboxing and `-<hash>` name mangling,
+`headers_enum_entries.rs` for `Enum$ENTRY` classes). Compiler plugins: all-open via the STATUS
+phase, no-arg as the emitted hidden constructor; any other plugin is rejected by the CLI.
 Concrete methods get throwing stubs. Byte-level writers live in `ktrs_jvm` beside the readers
 (`classfile::writer`, `metadata::writer`, the `.kotlin_module` writer). Metadata d2 order is
 kotlinc's: `metadata::intern_order` rebuilds the string table from the finished protobuf in

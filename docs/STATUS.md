@@ -33,7 +33,7 @@ classpaths) is exported with the private registry token obtained by Gradle itsel
 | `ktrs check --model` (full real project, 178 sessions, 12,498 files incl. KSP/generated sources) | ~8 s end to end, 5.8 GB max RSS; **0 errors** (kotlinc: 0); warnings identical to kotlinc's `--rerun-tasks` compile log (1166/1166 positions, none extra); deterministic |
 | lint of `detektMain` task inputs (type resolution, real project) | ~5-6 s, 4.9 GB (`./gradlew detektMain`: 378 s). All 67 modules against Gradle's SARIF reports (sources, not KSP output, whose order changes between runs): all 3069 findings matched; 2 extra, both in modules where detekt reports "compiler errors found during analysis" (it cannot resolve plugin-generated members such as `serializer()`): 1 UseOrEmpty and 1 UnreachableCode (`throw throw`, reported by kotlinc 2.3.21 `-Wextra` too). Auto-corrected findings are not in detekt's reports |
 | Injected errors (4 leaf modules: type errors, warnings, then compilable lint violations) | kotlinc 20/20 diagnostics and detekt 20/20 findings at the same positions (after porting kotlinc's no-warnings-when-errors reporting, release-specific positioning and ambiguity suppression). Edit loop: `gradlew compileKotlin` of the 4 modules 28.5 s, their `detektMain` 45-55 s; `ktrs check` of the whole project 10 s (10.3 s with `--lint-task detektMain`) |
-| Experimental JVM headers vs `kotlinc -Xheader-mode` 2.4.21 (public corpus, 25 cases) | 130/145 classes byte-for-byte in decoded ABI + exact `@Metadata`, 18/25 cases; 1 case rejected (value classes); explicit `ktrs headers` command only |
+| Experimental JVM headers vs `kotlinc -Xheader-mode` 2.4.21 (public corpus, 29 cases) | 172/177 classes byte-for-byte in decoded ABI + exact `@Metadata`, 25/29 cases; explicit `ktrs headers` command only |
 | Header-phase conformance (type/import diagnostics) | precision 97.9%, recall 94.3% |
 | Body conformance (resolution/inference, latest-LV config, 10,150 tests, 0 aborted) | TP 6,451 / FP 4,404; precision 59.4%, recall 73.1% (CANNOT_INFER_PARAMETER_TYPE reported since 2026-11-09: +734 TP / +386 FP; real project: 0 false errors) |
 | Checker conformance (7,498 tests, 100 aborted as on baseline) | TP 4,641 / FP 599; precision 88.6%, recall 81.7% |
@@ -257,36 +257,29 @@ header classes and a rerun is UP-TO-DATE).
 Oracle (`crates/ktrs/tests/headers_conformance.rs`, public fixtures under
 `crates/ktrs/tests/headers/`, Kotlin 2.4.21 `-Xheader-mode`; a class passes when its decoded
 class file without Code matches and `@kotlin.Metadata` is identical, d1/d2 included):
-**130/145 classes, 18/25 cases** (2026-11-09; was 18/41 classes on the first version).
-Both downstream kotlinc consumer fixtures compile against the ktrs headers.
+**172/177 classes, 25/29 cases** (2026-11-09; 130/145 before value classes, plugins, enum
+entry bodies and `$suspendImpl`). Both downstream kotlinc consumer fixtures compile against
+the ktrs headers. Every case passes except annotation_args 9/10, delegated 4/6, jvm_names 3/4,
+properties 1/2. Plugin cases list jars/options in `plugins.txt`; the jars come from the Gradle
+cache or `$KTRS_KOTLIN_PLUGIN_DIR` (e.g. `kotlin-noarg-compiler-plugin-embeddable-2.4.21.jar`
+from Maven Central).
 
-| Case | Classes | Case | Classes |
-|---|---|---|---|
-| annotation_args | 9/10 | inner_classes | 17/17 |
-| annotations | 4/4 | interfaces | 10/10 |
-| basic | 8/8 | jvm_annotations | 3/3 |
-| classes_objects | 7/7 | jvm_names | 3/4 |
-| consts | 4/4 | kinds | 7/7 |
-| data_value | rejected (0/6) | lateinit | 4/4 |
-| defaults | 5/5 | minimal, multifile, nested | 2/2, 3/3, 6/6 |
-| defaults_suspend | 2/2 | properties | 1/2 |
-| delegated | 4/6 | sealed_enum | 12/15 |
-| extensions | 3/3 | suspend | 3/4 |
-| generics | 4/4 | typealiases, variance | 3/3, 6/6 |
+Supported beyond plain declarations: inline value classes (unboxing, `-<hash>` mangling,
+members, generic/nested value classes, stdlib `Result`/`UInt`/`Duration`), all-open (incl.
+spring preset) and no-arg (incl. jpa preset). Other compiler plugins (kotlinx-serialization,
+parcelize, compose, ...) are rejected explicitly.
 
 Known gaps (each a mismatch or an explicit error, never silent):
-- Value classes in signatures (incl. stdlib `Result`, `Duration`, unsigned types): no
-  unboxing/name mangling yet; emission fails with an explicit error.
-- Enum entries with bodies: the `Enum$ENTRY` classes are not emitted.
 - Lambdas kept by header mode in delegate initializers (`x_delegate$lambda$0`), property
   references in delegates (`Settings$alias$2`), the optimized `getX$delegate` method for
   delegation to another property.
-- `suspend` interface default methods: `$suspendImpl` statics missing.
-- Annotation arguments: Java class literals inside `@Throws`/arrays are dropped by the
-  constant evaluator; `Array<String>::class` maps to `[Ljava/lang/Object;`.
-- Not covered by the corpus yet: context parameters, multiplatform `expect`, `@JvmDefault`
-  modes other than the 2.x default, `@JvmRecord`, `@JvmSuppressWildcards`/`@JvmWildcard`,
-  compiler plugins other than all-open (rejected explicitly).
+- Annotation arguments: Java class literals (`java.io.IOException::class`) are dropped by the
+  shared constant evaluator and `Array<String>::class` evaluates to `Array<*>`; fixing it
+  changes annotation values the checkers see, so it needs a checker-conformance run first.
+- kotlinx-serialization (`serializer()`, `$serializer`): rejected.
+- Not covered by the corpus yet: context parameters, multiplatform `expect`, `@JvmRecord`,
+  `@JvmSuppressWildcards`/`@JvmWildcard`, multi-field value classes, value classes in
+  `@JvmOverloads`/bridges of generic overrides.
 
 Run: `scripts/heavy.sh cargo test --release -p ktrs --test headers_conformance -- --ignored --nocapture`
 (`KTRS_CONFORMANCE_FILTER=<case>`); decoded dumps and javap output stay in
