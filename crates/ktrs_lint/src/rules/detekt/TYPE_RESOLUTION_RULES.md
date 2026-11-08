@@ -36,7 +36,7 @@ detekt's default-detekt-config.yml.
 | Deprecation | potential-bugs | no | ported |
 | DontDowncastCollectionTypes | potential-bugs | no | ported |
 | DoubleMutabilityForCollection | potential-bugs | yes | ported |
-| ElseCaseInsteadOfExhaustiveWhen | potential-bugs | no | not yet |
+| ElseCaseInsteadOfExhaustiveWhen | potential-bugs | no | ported |
 | ExitOutsideMain | potential-bugs | no | ported |
 | HasPlatformType | potential-bugs | yes | ported |
 | ImplicitDefaultLocale | potential-bugs | yes | ported |
@@ -51,15 +51,15 @@ detekt's default-detekt-config.yml.
 | UnsafeCallOnNullableType | potential-bugs | yes | ported |
 | UnsafeCast | potential-bugs | yes | ported |
 | IgnoredReturnValue | potential-bugs | yes | ported |
-| ImplicitUnitReturnType | potential-bugs | no | not yet |
+| ImplicitUnitReturnType | potential-bugs | no | ported |
 | NullableToStringCall | potential-bugs | no | ported |
 | UnreachableCatchBlock | potential-bugs | yes | ported |
 | CastToNullableType | potential-bugs | no | ported |
 | CastNullableToNonNullableType | potential-bugs | no | ported |
 | UnusedUnaryOperator | potential-bugs | yes | ported |
-| PropertyUsedBeforeDeclaration | potential-bugs | no | not yet |
+| PropertyUsedBeforeDeclaration | potential-bugs | no | ported |
 | CharArrayToStringCall | potential-bugs | no | ported |
-| MissingSuperCall | potential-bugs | no | not yet |
+| MissingSuperCall | potential-bugs | no | ported |
 | CanBeNonNullable | style | no | not yet |
 | ForbiddenAnnotation | style | no | not yet |
 | ForbiddenMethodCall | style | no | not yet |
@@ -103,4 +103,4 @@ detekt's default-detekt-config.yml.
 | UnnecessaryReversed | style | no | not yet |
 | UnnecessaryFullyQualifiedName | style | no | not yet |
 
-Total: 93 rules; 62 ported (all 43 active by default).
+Total: 93 rules; 66 ported (all 43 active by default).

@@ -41,6 +41,11 @@ mod wrong_equals_type_parameter;
 /// Rules in detekt's `PotentialBugProvider` order .
 pub fn providers() -> Vec<RuleProvider> {
     vec![
+        else_case_instead_of_exhaustive_when::provider(),
+        implicit_unit_return_type::provider(),
+        missing_super_call::provider(),
+        property_used_before_declaration::provider(),
+
         equals_always_returns_true_or_false::provider(),
         equals_with_hash_code_exist::provider(),
         explicit_garbage_collection_call::provider(),
@@ -75,3 +80,8 @@ pub fn providers() -> Vec<RuleProvider> {
         dont_downcast_collection_types::provider(),
     ]
 }
+
+mod else_case_instead_of_exhaustive_when;
+mod implicit_unit_return_type;
+mod missing_super_call;
+mod property_used_before_declaration;
