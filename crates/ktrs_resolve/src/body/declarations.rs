@@ -77,9 +77,8 @@ impl BodyResolver {
             let root = args[0].expr;
             self.with_body(Code { body, root }, |this, root| {
                 let old = std::mem::replace(&mut this.context.is_inside_annotation_context, true);
-                for arg in &args {
-                    this.transform_expr(arg.expr, ResolutionMode::CONTEXT_DEPENDENT);
-                }
+                let exprs: Vec<ExprId> = args.iter().map(|a| a.expr).collect();
+                this.transform_annotation_call_arguments(&exprs);
                 this.context.is_inside_annotation_context = old;
                 root
             });

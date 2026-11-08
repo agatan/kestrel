@@ -531,14 +531,40 @@ impl BodyResolver {
         // Arguments of annotations of non-local declarations live in their own arena and are
         // resolved with it.
         if Some(arguments_body) == self.body_id {
-            let mut out = Vec::with_capacity(arguments.len());
-            for a in arguments {
-                let e = self.transform_expr(a.expr, ResolutionMode::CONTEXT_DEPENDENT);
-                out.push(ktrs_sema::hir::Argument { expr: e, ..a });
-            }
+            let exprs: Vec<ExprId> = arguments.iter().map(|a| a.expr).collect();
+            let transformed = self.transform_annotation_call_arguments(&exprs);
+            let out = arguments.into_iter().zip(transformed).map(|(a, e)| ktrs_sema::hir::Argument { expr: e, ..a }).collect();
             self.set_raw_arguments(id, out);
         }
         id
+    }
+
+    /// The arguments of an annotation call (`transformAnnotationCall`): resolved in dependent
+    /// mode inside the annotation call's fake graph, then completed with the annotation call
+    /// (`completeCall(result, ContextIndependent)`; parameter types are not used as expected
+    /// types: annotation calls are not resolved against the constructor).
+    pub fn transform_annotation_call_arguments(&mut self, arguments: &[ExprId]) -> Vec<ExprId> {
+        let Some(&first) = arguments.first() else { return Vec::new() };
+        self.with_dfa(|d, h| d.enter_annotation_call(h));
+        // `enterCallArguments(annotationCall, arguments)` (not a function call: the call node is
+        // only the identity of the lambda split node).
+        let lambdas: Vec<crate::dfa::host::DeclKey> = arguments
+            .iter()
+            .filter_map(|a| match self.kind(*a) {
+                ExprKind::AnonymousFunction(d) => Some(self.dkey(*d)),
+                _ => None,
+            })
+            .collect();
+        let call = self.xref(first);
+        self.with_dfa(|d, h| d.enter_call_arguments(h, call, false, &lambdas));
+        let out: Vec<ExprId> = arguments.iter().map(|a| self.transform_expr(*a, ResolutionMode::CONTEXT_DEPENDENT)).collect();
+        self.with_dfa(|d, h| d.exit_call_arguments(h));
+        for &e in &out {
+            let e = self.complete_call(e, &ResolutionMode::ContextIndependent, false);
+            self.analyze_remaining_lambda_arguments(e);
+        }
+        self.with_dfa(|d, h| d.exit_annotation_call(h));
+        out
     }
 
     /// The type of an unqualified `super` with several supertypes (`transformSuperReceiver`):
