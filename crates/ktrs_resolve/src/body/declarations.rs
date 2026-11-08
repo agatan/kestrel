@@ -737,6 +737,11 @@ impl BodyResolver {
                     this.transform_property_delegate(r, sym, delegate);
                 }
                 let property_type = sym.data().return_type.get().copied();
+                // `transformBackingField` of the default backing field once the property type is
+                // known (`canResolveBackingFieldEarly`): it gets the property type.
+                if let (Some(t), Some(bf)) = (property_type, sym.data().accessors.get().and_then(|a| a.backing_field)) {
+                    let _ = bf.data().return_type.set(t);
+                }
                 // `resolveAccessors`
                 if let Some(g) = p.getter {
                     this.transform_accessor(r, sym, this.same_arena(r, g), property_type);
@@ -822,8 +827,10 @@ impl BodyResolver {
                         this.context.store_variable(n, s);
                     }
                 }
-                let has_explicit_type = !matches!(this.type_ref_kind(property, p.return_type), TypeRefKind::Implicit);
-                if receiver.is_none() && has_explicit_type && p.delegate.is_none() && p.context_parameters.is_empty() {
+                // `returnTypeRef !is FirImplicitTypeRef`: declared, or already inferred from the
+                // initializer (implicit types are resolved before the accessors).
+                let has_return_type = property_sym.data().return_type.get().is_some();
+                if receiver.is_none() && has_return_type && p.delegate.is_none() && p.context_parameters.is_empty() {
                     if let Some(bf) = property_sym.data().accessors.get().and_then(|acc| acc.backing_field) {
                         this.context.store_backing_field(bf);
                     }

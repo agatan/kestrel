@@ -303,3 +303,9 @@ class C : I, J { override fun m() { super.m() } }
 ");
     assert_eq!(reported(&p), vec![("UNRESOLVED_REFERENCE", "foo".to_string()), ("UNRESOLVED_REFERENCE", "unknown".to_string()), ("AMBIGUOUS_SUPER", "super".to_string())]);
 }
+
+#[test]
+fn backing_field_of_property_with_inferred_type() {
+    let p = resolve("class C {\n    val zz = 1\n        get() = field * 2\n    var s = \"\"\n        set(v) { field = v + field.length }\n}\n");
+    assert_eq!(reported(&p), vec![]);
+}
