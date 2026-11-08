@@ -80,7 +80,7 @@ pub struct Attrs {
     /// Number of context parameters for context function types.
     pub context_function_type_params: u8,
     /// Type-use annotations (by class id), e.g. `@Composable`, kept for checkers.
-    pub annotations: SmallVec<[ClassId; 1]>,
+    pub annotations: thin_vec::ThinVec<ClassId>,
     /// `@ParameterName("x")` on function type parameters.
     pub parameter_name: Option<crate::name::Name>,
 }
@@ -244,12 +244,12 @@ fn fresh_unique() -> u32 {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct TypeId(u32);
+pub struct TypeId(crate::name::IdNz);
 
 impl TypeId {
     #[inline]
     pub fn intern(data: TypeData) -> TypeId {
-        TypeId(TYPES.intern(data))
+        TypeId(crate::name::IdNz::new(TYPES.intern(data)))
     }
     #[inline]
     pub fn of(kind: TypeKind) -> TypeId {
@@ -257,7 +257,7 @@ impl TypeId {
     }
     #[inline]
     pub fn data(self) -> &'static TypeData {
-        TYPES.get(self.0)
+        TYPES.get(self.0.get())
     }
     #[inline]
     pub fn kind(self) -> &'static TypeKind {
@@ -269,12 +269,12 @@ impl TypeId {
     }
     #[inline]
     pub const fn raw(self) -> u32 {
-        self.0
+        self.0.get()
     }
     /// The type whose [`TypeId::raw`] is `raw` (handles given out to lint rules).
     #[inline]
     pub const fn from_raw(raw: u32) -> TypeId {
-        TypeId(raw)
+        TypeId(crate::name::IdNz::new(raw))
     }
 
     pub fn class(class: ClassId, args: impl Into<Args>, nullable: bool) -> TypeId {

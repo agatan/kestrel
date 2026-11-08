@@ -16,14 +16,40 @@ static NAMES: LazyLock<Interner<Box<str>>> = LazyLock::new(|| {
     i
 });
 
+/// An interned id stored as `id + 1`, so that `Option` of a handle needs no extra space.
+/// Order and hash are those of the plain id.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct IdNz(std::num::NonZeroU32);
+
+impl IdNz {
+    #[inline]
+    pub(crate) const fn new(id: u32) -> IdNz {
+        match std::num::NonZeroU32::new(id.wrapping_add(1)) {
+            Some(n) => IdNz(n),
+            None => panic!("interned id overflow"),
+        }
+    }
+    #[inline]
+    pub(crate) const fn get(self) -> u32 {
+        self.0.get() - 1
+    }
+}
+
+impl std::hash::Hash for IdNz {
+    #[inline]
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.get().hash(state)
+    }
+}
+
 /// An identifier or special name (`<init>`, `<anonymous>`, ...).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct Name(u32);
+pub struct Name(IdNz);
 
 impl Name {
     #[inline]
     pub fn new(s: &str) -> Name {
-        Name(NAMES.intern_with(s, |s: &str| s.into()))
+        Name(IdNz::new(NAMES.intern_with(s, |s: &str| s.into())))
     }
     /// `Name.identifier`: strips surrounding backticks of an escaped identifier.
     #[inline]
@@ -33,7 +59,7 @@ impl Name {
     }
     #[inline]
     pub fn as_str(self) -> &'static str {
-        NAMES.get(self.0)
+        NAMES.get(self.0.get())
     }
     #[inline]
     pub fn is_special(self) -> bool {
@@ -41,11 +67,11 @@ impl Name {
     }
     #[inline]
     pub const fn raw(self) -> u32 {
-        self.0
+        self.0.get()
     }
     #[inline]
     pub const fn from_raw(raw: u32) -> Name {
-        Name(raw)
+        Name(IdNz::new(raw))
     }
 }
 
@@ -333,17 +359,17 @@ static CLASS_IDS: LazyLock<Interner<ClassIdData>> = LazyLock::new(Interner::new)
 
 /// `org.jetbrains.kotlin.name.ClassId`: package + (possibly nested) relative class name.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct ClassId(u32);
+pub struct ClassId(IdNz);
 
 impl ClassId {
     pub fn new(package: FqName, relative: FqName, is_local: bool) -> ClassId {
         debug_assert!(!relative.is_root());
-        ClassId(CLASS_IDS.intern(ClassIdData { package, relative, is_local, local_disambiguator: 0 }))
+        ClassId(IdNz::new(CLASS_IDS.intern(ClassIdData { package, relative, is_local, local_disambiguator: 0 })))
     }
     /// A fresh id for a local class declaration (equal ids denote the same declaration).
     pub fn new_local_unique(package: FqName, relative: FqName) -> ClassId {
         let local_disambiguator = LOCAL_CLASS_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        ClassId(CLASS_IDS.intern(ClassIdData { package, relative, is_local: true, local_disambiguator }))
+        ClassId(IdNz::new(CLASS_IDS.intern(ClassIdData { package, relative, is_local: true, local_disambiguator })))
     }
     pub fn top_level(package: FqName, name: Name) -> ClassId {
         ClassId::new(package, FqName::ROOT.child(name), false)
@@ -363,7 +389,7 @@ impl ClassId {
     }
     #[inline]
     pub fn data(self) -> &'static ClassIdData {
-        CLASS_IDS.get(self.0)
+        CLASS_IDS.get(self.0.get())
     }
     #[inline]
     pub fn package(self) -> FqName {
@@ -390,12 +416,12 @@ impl ClassId {
         if p.is_root() {
             None
         } else {
-            Some(ClassId(CLASS_IDS.intern(ClassIdData { relative: p, ..*d })))
+            Some(ClassId(IdNz::new(CLASS_IDS.intern(ClassIdData { relative: p, ..*d }))))
         }
     }
     pub fn nested(self, name: Name) -> ClassId {
         let d = self.data();
-        ClassId(CLASS_IDS.intern(ClassIdData { relative: d.relative.child(name), ..*d }))
+        ClassId(IdNz::new(CLASS_IDS.intern(ClassIdData { relative: d.relative.child(name), ..*d })))
     }
     pub fn outermost(self) -> ClassId {
         let mut c = self;
@@ -419,7 +445,7 @@ impl ClassId {
     }
     #[inline]
     pub const fn raw(self) -> u32 {
-        self.0
+        self.0.get()
     }
 }
 

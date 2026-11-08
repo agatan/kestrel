@@ -8,8 +8,6 @@
 //! has the attribute it calls `left.op(right)`, otherwise `right?.op(null)`. Our `Attrs` is a
 //! fixed struct, so each key's `union`/`intersect`/`add` is spelled out below.
 
-use smallvec::SmallVec;
-
 use crate::types::{attr_flags as f, Attrs, TypeId};
 
 /// Flags whose `union` keeps the attribute only when both sides have it (`union = other`).
@@ -30,7 +28,7 @@ pub fn union(a: &Attrs, b: &Attrs) -> Attrs {
         abbreviation: None,
         // ContextFunctionTypeParams: union = other.
         context_function_type_params: if a.context_function_type_params > 0 { b.context_function_type_params } else { 0 },
-        annotations: SmallVec::new(),
+        annotations: thin_vec::ThinVec::new(),
         // ParameterNameTypeAttribute: union = null.
         parameter_name: None,
     }
@@ -50,7 +48,7 @@ pub fn intersect(a: &Attrs, b: &Attrs) -> Attrs {
         } else {
             b.context_function_type_params
         },
-        annotations: SmallVec::new(),
+        annotations: thin_vec::ThinVec::new(),
         // ParameterNameTypeAttribute: intersect = null.
         parameter_name: None,
     }
