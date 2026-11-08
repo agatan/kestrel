@@ -345,7 +345,7 @@ fn initialize_resulting_reference(r: &super::atoms::ConeResolvedCallableReferenc
 }
 
 /// `FirCallResolver.resolveDelegatingConstructorCall(call, constructedType, derivedClass)`.
-pub fn resolve_delegating_constructor_call(host: &mut dyn ResolutionHost, init: CallInfoInit, constructed_type: Option<TypeId>, outer_type: Option<TypeId>, callee_source: Source) -> NamedReference {
+pub fn resolve_delegating_constructor_call(host: &mut dyn ResolutionHost, init: CallInfoInit, constructed_type: Option<TypeId>, outer_type: Option<TypeId>, callee_source: Source, is_super: bool) -> NamedReference {
     let info = CallInfo::new(&*host, init);
     let Some(constructed_type) = constructed_type else {
         return build_reference_with_error_candidate(&*host, &info, ConeCallDiagnostic::ErroneousDelegatedConstructorCall, callee_source);
@@ -356,6 +356,13 @@ pub fn resolve_delegating_constructor_call(host: &mut dyn ResolutionHost, init: 
         let c = collector.borrow();
         reduce_candidates(host, &c)
     };
+    // `classLikeBySuperRef?.isInterface`: a super call to an interface has no constructor.
+    if reduced.is_empty() && is_super {
+        let class = constructed_type.class_id().and_then(|c| host.session().resolver.class_like(host.session().session, c));
+        if class.and_then(|c| fully_expanded_class(&*host, c)).is_some_and(|c| super::symbol_utils::class_kind(c) == Some(ClassKind::Interface)) {
+            return build_reference_with_error_candidate(&*host, &info, ConeCallDiagnostic::NoConstructor, callee_source);
+        }
+    }
     let reference = create_resolved_named_reference(host, callee_source, info.name, &info, &reduced, applicability, None, true, None, None);
     if reduced.len() == 1 {
         reduced[0].update_sources_of_receivers();

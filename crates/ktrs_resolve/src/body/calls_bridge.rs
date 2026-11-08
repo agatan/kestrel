@@ -516,7 +516,7 @@ impl BodyResolver {
             is_used_as_get_class_receiver: false,
         };
         let reference = self.with_tower_data_mode(super::context::TowerDataMode::Regular, |this| {
-            call_resolver::resolve_delegating_constructor_call(this, init, constructed, None, callee_source)
+            call_resolver::resolve_delegating_constructor_call(this, init, constructed, None, callee_source, !is_this)
         });
         self.store_named_reference(id, reference, Some(self.e(id).source));
         let unit = self.builtin_types().unit;

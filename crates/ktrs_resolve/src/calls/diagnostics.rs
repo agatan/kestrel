@@ -154,6 +154,7 @@ pub fn to_fir_diagnostics(host: &dyn ResolutionHost, diagnostic: &ConeCallDiagno
             }
             v
         }
+        ConeCallDiagnostic::NoConstructor => vec![d("NO_CONSTRUCTOR", call_or_assignment_source.unwrap_or(source), vec![])],
         other => map_other(host, other, source).into_iter().collect(),
     }
 }
@@ -170,13 +171,12 @@ fn map_other(_host: &dyn ResolutionHost, diagnostic: &ConeCallDiagnostic, source
         ConeCallDiagnostic::NoCompanionObject { candidate } => d("NO_COMPANION_OBJECT", source, vec![render_symbol(candidate.symbol())]),
         ConeCallDiagnostic::FunctionExpected { expression, ty } => d("FUNCTION_EXPECTED", source, vec![expression.clone(), render_type(*ty)]),
         ConeCallDiagnostic::ResolutionToClassifier { class, .. } => d("RESOLUTION_TO_CLASSIFIER", source, vec![class.class_id().as_string()]),
-        ConeCallDiagnostic::NoConstructor => d("NO_CONSTRUCTOR", source, vec![]),
         ConeCallDiagnostic::Unsupported { message } => d("UNSUPPORTED", source, vec![message.clone()]),
         ConeCallDiagnostic::IllegalAnnotation { name } => d("NOT_AN_ANNOTATION_CLASS", source, vec![name.as_str().to_string()]),
         ConeCallDiagnostic::ErroneousDelegatedConstructorCall => return None,
         // Reported by checkers when not for `NONE_APPLICABLE`.
         ConeCallDiagnostic::TypeParameterInQualifiedAccess { .. } => return None,
-        ConeCallDiagnostic::InapplicableCandidate { .. } | ConeCallDiagnostic::Ambiguity { .. } | ConeCallDiagnostic::FunctionCallExpected { .. } => unreachable!(),
+        ConeCallDiagnostic::InapplicableCandidate { .. } | ConeCallDiagnostic::Ambiguity { .. } | ConeCallDiagnostic::FunctionCallExpected { .. } | ConeCallDiagnostic::NoConstructor => unreachable!(),
     })
 }
 

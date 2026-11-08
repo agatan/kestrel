@@ -315,3 +315,9 @@ fn calls_on_this_before_the_super_call_are_not_reported() {
     let p = resolve("open class Base(p: Any?) { fun foo(): Int = 1 }\nclass B : Base {\n    constructor() : super(this.foo())\n}\n");
     assert_eq!(reported(&p), vec![("INSTANCE_ACCESS_BEFORE_SUPER_CALL", "this".to_string())]);
 }
+
+#[test]
+fn super_constructor_call_to_an_interface() {
+    let p = resolve("interface I\nabstract class A : I()\n");
+    assert_eq!(reported(&p), vec![("NO_CONSTRUCTOR", "()".to_string())]);
+}
