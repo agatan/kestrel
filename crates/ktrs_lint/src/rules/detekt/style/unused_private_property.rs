@@ -183,6 +183,10 @@ mod tests {
     use crate::{typed_case, typed_case_ignored, typed_messages, typed_starts};
 
     // Regressions: a variable-as-function call references the property, not just `invoke`.
+    typed_case!(constructor_property_named_by_an_argument_is_used, "", r#"class Foo(private val text: String) {
+    val count: Int = text.length
+}
+fun make() = Foo(text = "a")"#, 0);
     typed_case!(implicit_invoke_generic_constructor_property, "", r#"
 class A<T, R>(private val f: (R) -> T) { fun g(r: R): T = f(r) }
 "#, 0);

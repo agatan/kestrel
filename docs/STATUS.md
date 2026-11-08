@@ -25,7 +25,7 @@ classpaths) is exported with the private registry token obtained by Gradle itsel
 | Parse real project (12,344 files) | 0.11 s, 0 syntax errors |
 | `ktrs lint --model` (detekt task inputs, 11,726 files, detekt+ktlint rules) | 0.7 s, same pass/fail as `./gradlew detekt --auto-correct` |
 | `ktrs check --model` (full real project, 178 sessions, 12,498 files incl. KSP/generated sources) | ~8 s end to end, 8.6 GB max RSS; **0 errors** (kotlinc: 0); warnings identical to kotlinc's `--rerun-tasks` compile log (1166/1166 positions, none extra); deterministic |
-| `ktrs lint --model --task detektMain` (type resolution, real project) | 4.3 s, 4.6 GB; on 3 modules compared with `./gradlew detektMain`: 197/197 Gradle findings matched, 0 extra after the UnusedPrivateProperty fix |
+| `ktrs lint --model --task detektMain` (type resolution, real project) | ~5-6 s, 4.9 GB (`./gradlew detektMain`: 378 s). All 67 modules against Gradle's SARIF reports (sources, not KSP output, whose order changes between runs): 3067 of 3069 findings matched; missing: 2 UnreachableCode (UNREACHABLE_CODE needs CFA, item 3); extra: 1 UseOrEmpty in a module where detekt itself cannot resolve plugin-generated `serializer()` ("compiler errors found during analysis"). Auto-corrected findings are not in detekt's reports |
 | Header-phase conformance (type/import diagnostics) | precision 97.9%, recall 94.3% |
 | Body conformance (resolution/inference, latest-LV config, ~10,050 tests, 0 aborted) | precision 58.6%, recall 64.6% (~69% of FPs are in experimental-feature tests) |
 | Checker conformance | precision 88.2%, recall 81.2% (scored factories) |

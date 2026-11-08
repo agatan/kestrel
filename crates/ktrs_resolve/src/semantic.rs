@@ -95,6 +95,21 @@ fn reference_source(r: &Reference) -> Option<ktrs_sema::hir::Source> {
 }
 
 impl<'t> FileSemantic<'t> {
+    /// `KtValueArgumentName.referenceExpression.mainReference`: the name of a named argument
+    /// refers to the parameter of the callee it names.
+    fn argument_name_parameter(&self, node: NodeId) -> Option<SymbolHandle> {
+        let t = self.tree;
+        let name = t.parent(node).filter(|p| t.node(*p).kind == VALUE_ARGUMENT_NAME)?;
+        let argument = t.parent(name).filter(|p| t.node(*p).kind == VALUE_ARGUMENT)?;
+        let owner = t.parent(t.parent(argument).filter(|l| t.node(*l).kind == VALUE_ARGUMENT_LIST)?)?;
+        let SymbolHandle::Callable(callee) = SemanticBackend::call(self, owner)?.symbol else { return None };
+        let callee = CallableSymbol(crate::member_scopes::unwrap_substitution_overrides(CallableSymbol(callee)).0);
+        let text = t.node_text(node);
+        let text = text.strip_prefix('`').and_then(|x| x.strip_suffix('`')).unwrap_or(text);
+        let parameter = callee.data().signature.get()?.value_parameters.iter().find(|p| p.name.as_str() == text)?;
+        Some(SymbolHandle::Callable(parameter.symbol?.0))
+    }
+
     /// `tree` must be the tree the file's HIR was built from; `header_diagnostics` are the
     /// diagnostics of the header phases reported for this file.
     pub fn new(phase: &'static BodyPhase, file: FileId, tree: &'t SyntaxTree, header_diagnostics: Vec<Diagnostic>) -> FileSemantic<'t> {
@@ -715,6 +730,9 @@ impl SemanticBackend for FileSemantic<'_> {
             Reference::ResolvedNamed { symbol, .. } | Reference::ResolvedError { symbol, .. } => Some(sym_handle(*symbol)),
             _ => None,
         };
+        if let Some(p) = self.argument_name_parameter(node) {
+            return Some(p);
+        }
         // The access whose source is the node (e.g. the variable of an implicit `invoke`, whose
         // call shares the callee's node), then the expression owning the callee reference.
         if let Some(&(b, e)) = self.exprs.get(&node.0) {
