@@ -17,7 +17,7 @@ crate::simple_typed_rule!(UnsafeCast, "UnsafeCast", "potential-bugs", "Cast oper
         }
         if sem.diagnostics_on(e).any(|d| d.factory == "CAST_NEVER_SUCCEEDS") {
             let left = t.binary_left(e).map(|l| t.node_text(l)).unwrap_or("");
-            let right = t.type_reference(e).map(|r| t.node_text(r)).unwrap_or("");
+            let right = t.first_child_of_kind(e, TYPE_REFERENCE).map(|r| t.node_text(r)).unwrap_or("");
             ctx.report(e, format!("{left} cast to {right} cannot succeed."));
         }
     }

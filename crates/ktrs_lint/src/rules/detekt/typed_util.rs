@@ -374,3 +374,15 @@ pub fn label_targets_lambda(t: &SyntaxTree, jump: NodeId, lambda: NodeId) -> boo
         .map(|c| t.node_text(c).trim_matches('`').to_owned());
     call_name.as_deref() == Some(label)
 }
+
+/// detekt-psi-utils `KtExpression.isNullable(shouldConsiderPlatformTypeAsNullable)`.
+pub fn is_nullable_expression(t: &SyntaxTree, sem: Semantic<'_>, e: NodeId, platform_is_nullable: bool) -> bool {
+    if t.kind(e) == SAFE_ACCESS_EXPRESSION {
+        return !sem.diagnostics_on(e).any(|d| d.factory == "UNNECESSARY_SAFE_CALL");
+    }
+    match sem.expression_type(e) {
+        Some(ty) if ty.is_flexible() && !platform_is_nullable => false,
+        Some(ty) => ty.can_be_null(),
+        None => false,
+    }
+}

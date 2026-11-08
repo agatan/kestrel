@@ -15,6 +15,10 @@ mod useless_postfix_expression;
 mod util;
 
 // Rules requiring type resolution.
+mod unnecessary_not_null_check;
+mod exit_outside_main;
+mod cast_nullable_to_non_nullable_type;
+mod cast_to_nullable_type;
 mod unused_unary_operator;
 mod ignored_return_value;
 mod unreachable_catch_block;
@@ -59,5 +63,9 @@ pub fn providers() -> Vec<RuleProvider> {
         unreachable_catch_block::provider(),
         ignored_return_value::provider(),
         unused_unary_operator::provider(),
+        cast_to_nullable_type::provider(),
+        cast_nullable_to_non_nullable_type::provider(),
+        exit_outside_main::provider(),
+        unnecessary_not_null_check::provider(),
     ]
 }
