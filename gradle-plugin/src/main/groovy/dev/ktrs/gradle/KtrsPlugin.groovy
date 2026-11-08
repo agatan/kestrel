@@ -268,14 +268,25 @@ class KtrsPlugin implements Plugin<Project> {
     static void skipCompiledOutputs(Project root) {
         root.gradle.taskGraph.whenReady { graph ->
             if (!graph.allTasks.any { it.name == 'ktrsModel' || it.name == 'ktrsCheck' }) return
+            // allTasks is in execution order, so a producer's upstream producers are decided first.
+            // Timestamps are read before anything runs: a producer whose upstream producer runs
+            // (e.g. a jar after its resources are copied anew) must run too.
+            Set<Task> running = [] as Set
             graph.allTasks.each { Task t ->
                 def sources = sourcesOfClassProducer(t)
                 if (sources == null) return
                 def outputs = t.outputs.files.files.findAll { it.exists() }
-                if (outputs.isEmpty()) return
-                def stale = newestModification(sources) > newestModification(outputs)
-                if (stale) {
+                if (outputs.isEmpty()) {
+                    running << t
+                    return
+                }
+                def upstream = graph.getDependencies(t).find { it in running }
+                if (upstream != null) {
+                    root.logger.lifecycle("ktrs: ${t.path} runs: ${upstream.path} runs")
+                    running << t
+                } else if (newestModification(sources) > newestModification(outputs)) {
                     root.logger.lifecycle("ktrs: ${t.path} runs: its sources are newer than its outputs")
+                    running << t
                 } else {
                     t.enabled = false
                 }
