@@ -1,15 +1,13 @@
 // Gradle init script that exports the Kotlin compilation model for ktrs and runs `ktrs check`.
 //
 // Usage (or copy this file to ~/.gradle/init.d/ once and drop the -I option):
-//   ./gradlew -I /path/to/ktrs-model.init.gradle ktrsCheck   [-Pktrs.bin=/path/to/ktrs] [-Pktrs.fix] [-Pktrs.generate]
+//   ./gradlew -I /path/to/ktrs-model.init.gradle ktrsCheck   [-Pktrs.bin=/path/to/ktrs] [-Pktrs.fix]
 //   ./gradlew -I /path/to/ktrs-model.init.gradle ktrsModel   [-Pktrs.out=/abs/path/model.json]
 // Source generators (KSP, code generators: the build dependencies of the compile tasks' sources)
-// run only on the first export (no build/ktrs/generated.stamp yet) and with -Pktrs.generate:
-// generators such as KSP need the compiled classes of the modules they depend on, so running them
-// compiles those modules. Pass -Pktrs.generate after changes that affect generated sources
-// (annotations processed by KSP, generator inputs); -Pktrs.skipGenerators never runs them. The
-// model is written to build/ktrs/model.json, where `ktrs check` finds it; re-running
-// `ktrs check` directly afterwards reuses it.
+// run when their inputs changed, without compiling anything that was compiled before: see the
+// task graph hook at the end. -Pktrs.skipGenerators never runs them. The model is written to
+// build/ktrs/model.json, where `ktrs check` finds it; re-running `ktrs check` directly afterwards
+// reuses it.
 //
 // For every Kotlin JVM compile task it records the exact inputs kotlinc receives:
 // source files, classpath (libraries), friend paths, compiler options and compiler
@@ -127,13 +125,11 @@ allprojects { p ->
     // Each project resolves its own configurations (Gradle forbids cross-project resolution).
     def part = p.tasks.register('ktrsModelPart') {
         notCompatibleWithConfigurationCache('serializes Kotlin compile task inputs')
-        // Source generators (KSP, ...): what the compile tasks' sources are built by. They run on the
-        // first export (no build/ktrs/generated.stamp yet) and with -Pktrs.generate: generators such
-        // as KSP need the compiled classes of the modules they depend on, so running them compiles.
+        // Source generators (KSP, ...): what the compile tasks' sources are built by. Gradle runs
+        // them when their inputs changed; the compilations they depend on are not run when their
+        // output exists (see the task graph hook below).
         dependsOn {
-            def root = p.rootProject
-            def generated = new File(root.buildDir, 'ktrs/generated.stamp').exists()
-            if (root.hasProperty('ktrs.skipGenerators') || (generated && !root.hasProperty('ktrs.generate'))) return []
+            if (p.rootProject.hasProperty('ktrs.skipGenerators')) return []
             p.tasks.matching { isKotlinJvmCompile(it) }.collect { t -> t.sources.buildDependencies.getDependencies(t) }.flatten()
         }
         def outFile = new File(p.buildDir, 'ktrs/model-part.json')
@@ -186,10 +182,6 @@ rootProject { root ->
                 detekt       : detekt,
             ]))
             println "ktrs: wrote ${compilations.size()} compilations to ${f}"
-            // The generators ran in this build (or earlier): later exports skip them.
-            if (!root.hasProperty('ktrs.skipGenerators')) {
-                new File(root.buildDir, 'ktrs/generated.stamp').text = "source generators ran; -Pktrs.generate runs them again\n"
-            }
         }
     }
     root.tasks.register('ktrsCheck', Exec) {
@@ -200,5 +192,21 @@ rootProject { root ->
         def args = [bin.toString(), 'check', root.projectDir.absolutePath]
         if (root.hasProperty('ktrs.fix')) args << '--fix'
         commandLine(args)
+    }
+}
+
+// Generators such as KSP take the compiled classes of the modules they depend on. When ktrs runs
+// them, the compilations, jars and resource copies that already have an output are skipped: the
+// generators read the classes on disk, so a generator reruns when its own sources change (its
+// classpath inputs stay the same) and nothing is compiled. ktrs itself analyzes the sources of
+// every module, not these classes. Tasks without any output yet (a fresh checkout) still run.
+gradle.taskGraph.whenReady { graph ->
+    if (!graph.allTasks.any { it.name == 'ktrsModel' || it.name == 'ktrsCheck' }) return
+    graph.allTasks.each { t ->
+        def producesClasses = isKotlinJvmCompile(t) || t instanceof org.gradle.api.tasks.compile.AbstractCompile ||
+            t instanceof org.gradle.api.tasks.bundling.AbstractArchiveTask || t instanceof org.gradle.language.jvm.tasks.ProcessResources
+        if (producesClasses && t.outputs.files.files.any { it.exists() }) {
+            t.enabled = false
+        }
     }
 }
