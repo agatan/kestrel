@@ -153,6 +153,7 @@ fn check_member(
         }
     }
     check_visibility(member, st.visibility, &overridden, source, reporter);
+    check_deprecation(ctx, member, &overridden, source, reporter);
     // `checkDefaultValues`.
     if member.kind() == CallableKind::Function {
         if let DeclKind::Function(f) = &decl.kind {
@@ -194,6 +195,21 @@ fn check_member(
             return;
         }
     }
+}
+
+/// `checkDeprecation`: an override of only deprecated members must be deprecated itself (the
+/// hidden-replacement overrides of `DeprecatedOverrideOfHiddenReplacements` are not checked).
+fn check_deprecation(ctx: &CheckerContext<'_>, member: CallableSymbol, overridden: &[CallableSymbol], source: ktrs_sema::hir::Source, reporter: &mut Reporter<'_>) {
+    use crate::checkers::expression::deprecation::callable_deprecation;
+    if callable_deprecation(ctx, member).is_some() || overridden.is_empty() {
+        return;
+    }
+    if !overridden.iter().all(|o| callable_deprecation(ctx, *o).is_some()) {
+        return;
+    }
+    let o = overridden[0];
+    let message = callable_deprecation(ctx, o).and_then(|d| d.message).unwrap_or_default();
+    reporter.report(source, "OVERRIDE_DEPRECATION", vec![o.name().as_str().into(), message]);
 }
 
 /// `checkVisibility` (without the property accessor delegation and invisible base checks).

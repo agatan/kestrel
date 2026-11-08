@@ -95,7 +95,7 @@ pub fn deprecation_of_annotations(annotations: &[AnnotationValue], api: Language
     None
 }
 
-fn callable_deprecation(ctx: &CheckerContext<'_>, c: CallableSymbol) -> Option<Deprecation> {
+pub(crate) fn callable_deprecation(ctx: &CheckerContext<'_>, c: CallableSymbol) -> Option<Deprecation> {
     let original = crate::member_scopes::original_or_self(c);
     let annotations = original.data().annotations.get()?;
     deprecation_of_annotations(annotations, ctx.language().language_version)

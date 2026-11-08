@@ -427,6 +427,18 @@ fn opt_in_on_member_of_anonymous_object() {
 }
 
 #[test]
+fn override_of_deprecated_member() {
+    if stdlib_jar().is_none() {
+        return;
+    }
+    let d = check_resolved(
+        "interface I { @Deprecated(\"old\") fun f(); fun g() }\ninterface J { fun g() }\nclass A : I, J {\n    override fun f() {}\n    override fun g() {}\n}\nclass B : I, J {\n    @Deprecated(\"also\") override fun f() {}\n    override fun g() {}\n}\n",
+        &["OVERRIDE_DEPRECATION"],
+    );
+    assert_eq!(names(&d), vec!["OVERRIDE_DEPRECATION"], "{d:#?}");
+}
+
+#[test]
 fn overrides_and_parameter_names() {
     if stdlib_jar().is_none() {
         return;
