@@ -13,10 +13,34 @@ use rustc_hash::FxBuildHasher;
 
 const SHARDS: usize = 64;
 
+/// Slots of an interner's per-thread front cache (direct-mapped by hash).
+const FRONT_SLOTS: usize = 2048;
+
+/// A front cache slot: a published entry (hash, value, id); `value` is null when empty.
+#[derive(Clone, Copy)]
+struct FrontSlot {
+    hash: u64,
+    value: *const (),
+    id: u32,
+}
+
+const EMPTY_FRONT_SLOT: FrontSlot = FrontSlot { hash: 0, value: std::ptr::null(), id: 0 };
+
+thread_local! {
+    /// Per-thread front caches of the interners (by [`Interner::index`]): hits read no shared
+    /// lock, so hot values (common types and names) do not bounce lock cache lines between
+    /// worker threads.
+    static FRONTS: std::cell::RefCell<Vec<Box<[FrontSlot]>>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+static INTERNER_INDEX: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 /// Hash-consing table mapping values to dense `u32` ids.
 pub struct Interner<T: 'static + Eq + Hash + Send + Sync> {
     shards: Box<[RwLock<HashTable<(&'static T, u32)>>]>,
     values: boxcar::Vec<&'static T>,
+    /// Process-unique index of this interner's front caches.
+    index: usize,
 }
 
 impl<T: 'static + Eq + Hash + Send + Sync> Default for Interner<T> {
@@ -27,7 +51,48 @@ impl<T: 'static + Eq + Hash + Send + Sync> Default for Interner<T> {
 
 impl<T: 'static + Eq + Hash + Send + Sync> Interner<T> {
     pub fn new() -> Self {
-        Interner { shards: (0..SHARDS).map(|_| RwLock::new(HashTable::new())).collect(), values: boxcar::Vec::new() }
+        Interner {
+            shards: (0..SHARDS).map(|_| RwLock::new(HashTable::new())).collect(),
+            values: boxcar::Vec::new(),
+            index: INTERNER_INDEX.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+        }
+    }
+
+    #[inline]
+    fn front_slot(hash: u64) -> usize {
+        (hash.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 53) as usize % FRONT_SLOTS
+    }
+
+    /// The id of a value equal to `key` in this thread's front cache.
+    #[inline]
+    fn front_get<Q>(&self, hash: u64, key: &Q) -> Option<u32>
+    where
+        T: std::borrow::Borrow<Q>,
+        Q: ?Sized + Eq,
+    {
+        FRONTS.with_borrow(|fronts| {
+            let slot = *fronts.get(self.index)?.get(Self::front_slot(hash))?;
+            if slot.value.is_null() || slot.hash != hash {
+                return None;
+            }
+            // SAFETY: non-null slot values are `&'static T` entries of this interner.
+            let value: &'static T = unsafe { &*(slot.value as *const T) };
+            (value.borrow() == key).then_some(slot.id)
+        })
+    }
+
+    #[inline]
+    fn front_put(&self, hash: u64, value: &'static T, id: u32) {
+        FRONTS.with_borrow_mut(|fronts| {
+            if fronts.len() <= self.index {
+                fronts.resize_with(self.index + 1, || Vec::new().into_boxed_slice());
+            }
+            let slots = &mut fronts[self.index];
+            if slots.is_empty() {
+                *slots = vec![EMPTY_FRONT_SLOT; FRONT_SLOTS].into_boxed_slice();
+            }
+            slots[Self::front_slot(hash)] = FrontSlot { hash, value: value as *const T as *const (), id };
+        })
     }
 
     #[inline]
@@ -43,34 +108,50 @@ impl<T: 'static + Eq + Hash + Send + Sync> Interner<T> {
         Q: ?Sized + Eq + Hash,
     {
         let hash = FxBuildHasher.hash_one(key);
+        if let Some(id) = self.front_get(hash, key) {
+            return id;
+        }
         let shard = self.shard(hash);
-        if let Some(&(_, id)) = shard.read().find(hash, |e| e.0.borrow() == key) {
+        if let Some(&(v, id)) = shard.read().find(hash, |e| e.0.borrow() == key) {
+            self.front_put(hash, v, id);
             return id;
         }
         let mut w = shard.write();
-        if let Some(&(_, id)) = w.find(hash, |e| e.0.borrow() == key) {
+        if let Some(&(v, id)) = w.find(hash, |e| e.0.borrow() == key) {
+            drop(w);
+            self.front_put(hash, v, id);
             return id;
         }
         let leaked: &'static T = Box::leak(Box::new(to_owned(key)));
         let id = self.values.push(leaked) as u32;
         w.insert_unique(hash, (leaked, id), |e| FxBuildHasher.hash_one(e.0.borrow()));
+        drop(w);
+        self.front_put(hash, leaked, id);
         id
     }
 
     #[inline]
     pub fn intern(&self, value: T) -> u32 {
         let hash = FxBuildHasher.hash_one(&value);
+        if let Some(id) = self.front_get(hash, &value) {
+            return id;
+        }
         let shard = self.shard(hash);
-        if let Some(&(_, id)) = shard.read().find(hash, |e| *e.0 == value) {
+        if let Some(&(v, id)) = shard.read().find(hash, |e| *e.0 == value) {
+            self.front_put(hash, v, id);
             return id;
         }
         let mut w = shard.write();
-        if let Some(&(_, id)) = w.find(hash, |e| *e.0 == value) {
+        if let Some(&(v, id)) = w.find(hash, |e| *e.0 == value) {
+            drop(w);
+            self.front_put(hash, v, id);
             return id;
         }
         let leaked: &'static T = Box::leak(Box::new(value));
         let id = self.values.push(leaked) as u32;
         w.insert_unique(hash, (leaked, id), |e| FxBuildHasher.hash_one(e.0));
+        drop(w);
+        self.front_put(hash, leaked, id);
         id
     }
 
