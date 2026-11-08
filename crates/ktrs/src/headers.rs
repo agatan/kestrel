@@ -86,8 +86,11 @@ fn execute(args: &[String]) -> Result<(), String> {
         detekt: vec![],
     })
     .map_err(|e| e.to_string())?;
+    // all-open (incl. the spring preset) and no-arg (incl. jpa) are emulated; other plugins
+    // change the JVM ABI in ways the emitter does not reproduce (e.g. kotlinx-serialization's
+    // generated `$serializer` classes), so they are rejected.
     for plugin in &project.sessions[0].plugins {
-        if *plugin != ktrs_project::KnownPlugin::AllOpen {
+        if !matches!(plugin, ktrs_project::KnownPlugin::AllOpen | ktrs_project::KnownPlugin::NoArg) {
             return Err(format!(
                 "experimental headers do not support compiler plugin {plugin:?}"
             ));

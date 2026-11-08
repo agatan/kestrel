@@ -625,6 +625,9 @@ impl Emitter<'_> {
                 }
             }
         }
+        if self.needs_no_arg_constructor(c, kind, status) {
+            no_arg_constructor(&mut writer, &mut cp, &mut meta)?;
+        }
         if status.modality == Modality::Sealed {
             // SealedClassInheritors.kt stores inheritors sorted by fully qualified name.
             let mut inheritors: Vec<ClassId> =
@@ -1056,6 +1059,23 @@ impl Emitter<'_> {
             return; // an inline class over a primitive
         }
         nullable_annotation(annotations, if jvm == t { t } else { inline_class_reference(t) });
+    }
+    /// kotlin-noarg / kotlin-jpa (`FirNoArgConstructorGenerator`): a class matching the
+    /// no-arg annotations without a constructor callable with no arguments gets a hidden one.
+    fn needs_no_arg_constructor(&self, c: ClassSymbol, kind: ClassKind, status: Status) -> bool {
+        let config = &self.phase.r.session(self.session).plugins.config;
+        if config.no_arg_annotations.is_empty() || kind != ClassKind::Class || status.has(sf::INNER) {
+            return false;
+        }
+        let predicate = crate::plugins::noarg::predicate(&config.no_arg_annotations);
+        if !crate::plugins::predicates::matches(self.phase.r, self.session, &predicate, c) {
+            return false;
+        }
+        let constructors = crate::java::facade::class_members(c).map(|m| m.constructors.clone()).unwrap_or_default();
+        // A constructor whose parameters all have defaults already has a JVM `()V` overload.
+        !constructors.iter().any(|k| {
+            k.data().signature.get().is_some_and(|s| s.value_parameters.iter().all(|p| p.has_default))
+        })
     }
     fn outer_is_interface(&self, c: ClassSymbol) -> bool {
         c.class_id()
@@ -2723,6 +2743,45 @@ fn generic_params_end(sig: &str) -> Option<usize> {
         }
     }
     None
+}
+/// The no-arg plugin's constructor: public `()V`, `@Deprecated(HIDDEN)` for Kotlin callers.
+fn no_arg_constructor(writer: &mut ClassWriter, cp: &mut p::Class, meta: &mut Meta) -> Result<(), String> {
+    const MESSAGE: &str = "No-arg constructor is hidden from direct usage";
+    let mut method = MethodWriter::new("<init>", "()V", a::PUBLIC);
+    method.deprecated = true;
+    method.annotations.visible.push(Annotation {
+        type_descriptor: "Lkotlin/Deprecated;".into(),
+        elements: vec![
+            ("message".into(), ElementValue::String(MESSAGE.into())),
+            ("level".into(), ElementValue::Enum { type_descriptor: "Lkotlin/DeprecationLevel;".into(), const_name: "HIDDEN".into() }),
+        ],
+    });
+    method.annotations.visible.push(Annotation { type_descriptor: "Ljava/lang/Deprecated;".into(), elements: Vec::new() });
+    writer.methods.push(method);
+    let deprecated = ktrs_sema::symbols::AnnotationValue {
+        class_id: ClassId::from_string("kotlin/Deprecated"),
+        arguments: [
+            (ktrs_sema::name::Name::new("message"), ConstValue::String(MESSAGE.into())),
+            (
+                ktrs_sema::name::Name::new("level"),
+                ConstValue::Enum(ClassId::from_string("kotlin/DeprecationLevel"), ktrs_sema::name::Name::new("HIDDEN")),
+            ),
+        ]
+        .into_iter()
+        .collect(),
+    };
+    let java_deprecated = ktrs_sema::symbols::AnnotationValue {
+        class_id: ClassId::from_string("java/lang/Deprecated"),
+        arguments: Default::default(),
+    };
+    let annotation = vec![meta.annotation(&deprecated)?, meta.annotation(&java_deprecated)?];
+    cp.constructor.push(p::Constructor {
+        flags: Some(mf::HAS_ANNOTATIONS.to_flags(1) | mf::VISIBILITY.to_flags(3) | mf::IS_SECONDARY.to_flags(1)),
+        jvm_constructor_signature: Some(meta.method_sig("<init>", "()V")),
+        annotation,
+        ..Default::default()
+    });
+    Ok(())
 }
 fn not_null() -> Annotation<'static> {
     Annotation { type_descriptor: "Lorg/jetbrains/annotations/NotNull;".into(), elements: Vec::new() }

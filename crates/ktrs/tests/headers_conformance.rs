@@ -216,6 +216,41 @@ fn consumer_check(
     Ok(passed)
 }
 
+/// `<case>/plugins.txt`: `jar <artifact>` (a Kotlin 2.4.21 compiler plugin, from the Gradle
+/// cache or `$KTRS_KOTLIN_PLUGIN_DIR/<artifact>-2.4.21.jar`) and `option <plugin:id:name=value>`
+/// lines, passed to both kotlinc and ktrs.
+fn plugins(case: &Path) -> TestResult<(Vec<PathBuf>, Vec<String>)> {
+    let file = case.join("plugins.txt");
+    if !file.exists() {
+        return Ok((Vec::new(), Vec::new()));
+    }
+    let (mut jars, mut options) = (Vec::new(), Vec::new());
+    for line in fs::read_to_string(&file)?.lines().map(str::trim).filter(|l| !l.is_empty()) {
+        match line.split_once(' ') {
+            Some(("jar", artifact)) => {
+                let from_dir = std::env::var_os("KTRS_KOTLIN_PLUGIN_DIR")
+                    .map(|d| PathBuf::from(d).join(format!("{artifact}-{VERSION}.jar")))
+                    .filter(|p| p.exists());
+                let jar = match from_dir {
+                    Some(p) => p,
+                    None => {
+                        let home = std::env::var_os("GRADLE_USER_HOME").map(PathBuf::from).unwrap_or_else(|| {
+                            PathBuf::from(std::env::var_os("HOME").expect("HOME")).join(".gradle")
+                        });
+                        jar(&home.join("caches/modules-2/files-2.1"), "org.jetbrains.kotlin", artifact, Some(VERSION)).map_err(|e| {
+                            format!("{e}; download {artifact}-{VERSION}.jar into $KTRS_KOTLIN_PLUGIN_DIR")
+                        })?
+                    }
+                };
+                jars.push(jar);
+            }
+            Some(("option", option)) => options.push(option.to_string()),
+            _ => return Err(format!("{}: malformed line {line:?}", file.display()).into()),
+        }
+    }
+    Ok((jars, options))
+}
+
 fn run_case(
     case: &Path,
     artifacts: &Path,
@@ -234,6 +269,7 @@ fn run_case(
         return Err(format!("empty corpus case: {}", case.display()).into());
     }
     let kotlin_cp = std::env::join_paths(libraries)?;
+    let (plugin_jars, plugin_options) = plugins(case)?;
     let mut compiler = Command::new("java");
     compiler
         .arg("-cp")
@@ -248,6 +284,8 @@ fn run_case(
             "-module-name",
             "headers",
         ])
+        .args(plugin_jars.iter().map(|j| format!("-Xplugin={}", j.display())))
+        .args(plugin_options.iter().flat_map(|o| ["-P".to_string(), o.clone()]))
         .arg("-classpath")
         .arg(kotlin_cp)
         .arg("-d")
@@ -259,7 +297,8 @@ fn run_case(
         "rootDir": artifacts, "gradleVersion": "oracle", "compilations": [{
             "project": ":", "projectDir": artifacts, "task": "compileKotlin", "moduleName": "headers",
             "sources": sources, "libraries": libraries, "friendPaths": [], "destination": actual,
-            "languageVersion": "2.4", "apiVersion": "2.4", "jvmTarget": "1.8"
+            "languageVersion": "2.4", "apiVersion": "2.4", "jvmTarget": "1.8",
+            "pluginClasspath": plugin_jars, "pluginOptions": plugin_options
         }]
     });
     let model_path = artifacts.join("model.json");
