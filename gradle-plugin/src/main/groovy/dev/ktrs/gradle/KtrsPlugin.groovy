@@ -35,7 +35,9 @@ import org.gradle.api.tasks.Exec
  *
  * Source generators (KSP, code generators: the build dependencies of the compile tasks' sources)
  * run when their inputs changed, without compiling anything that was compiled before (see
- * [skipCompiledOutputs]); `-Pktrs.skipGenerators` never runs them.
+ * [skipCompiledOutputs]); `-Pktrs.skipGenerators` never runs them. Experimental: with
+ * `ktrs { experimentalHeaders = true }` (or `-Pktrs.experimentalHeaders=true`) generators read
+ * classes emitted by `ktrs headers` instead of compiled classes (see [KtrsHeaders]).
  */
 class KtrsPlugin implements Plugin<Project> {
     static final String EXTENSION = 'ktrs'
@@ -48,10 +50,12 @@ class KtrsPlugin implements Plugin<Project> {
         def extension = root.extensions.create(EXTENSION, KtrsExtension)
         extension.version.convention(KtrsInstaller.pluginVersion())
         extension.repository.convention('agatan/ktrs')
+        extension.experimentalHeaders.convention(false)
         root.allprojects { Project p -> registerModelPart(p) }
         registerModel(root)
         registerCheck(root, extension)
         skipCompiledOutputs(root)
+        KtrsHeaders.configure(root, extension)
     }
 
     static boolean isKotlinJvmCompile(Task task) {
@@ -237,13 +241,18 @@ class KtrsPlugin implements Plugin<Project> {
             task.notCompatibleWithConfigurationCache('runs ktrs on the exported model')
             task.dependsOn('ktrsModel')
             task.doFirst {
-                def bin = root.findProperty('ktrs.bin') ?: extension.binary.orNull
-                if (!bin) bin = new KtrsInstaller().install(root, extension).absolutePath
-                def args = [bin.toString(), 'check', root.projectDir.absolutePath]
+                def args = [binary(root, extension), 'check', root.projectDir.absolutePath]
                 if (root.hasProperty('ktrs.fix')) args << '--fix'
                 task.commandLine(args)
             }
         }
+    }
+
+    /** `-Pktrs.bin`, then `ktrs { binary }`, then the downloaded release binary. */
+    static String binary(Project root, KtrsExtension extension) {
+        def bin = root.findProperty('ktrs.bin') ?: extension.binary.orNull
+        if (!bin) bin = new KtrsInstaller().install(root, extension).absolutePath
+        bin.toString()
     }
 
     /**
@@ -296,9 +305,13 @@ class KtrsPlugin implements Plugin<Project> {
     }
 }
 
-/** Optional binary override, release version (defaults to plugin version), and owner/repository. */
+/**
+ * Optional binary override, release version (defaults to plugin version), owner/repository, and
+ * the experimental header opt-in (see [KtrsHeaders], default false).
+ */
 abstract class KtrsExtension {
     abstract Property<String> getBinary()
     abstract Property<String> getVersion()
     abstract Property<String> getRepository()
+    abstract Property<Boolean> getExperimentalHeaders()
 }

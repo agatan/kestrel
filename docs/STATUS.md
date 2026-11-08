@@ -246,8 +246,13 @@ sessions are re-analyzed), its revert 11 s; `ktrs check <dir>` directly 0.3-1.5 
 ## Experimental JVM headers
 
 **Experimental, explicit opt-in only.** `ktrs headers --compilation <input> [--task :module:compileKotlin] --out <dir>`
-(see ARCHITECTURE). Default `ktrs check` and the Gradle plugin are unchanged; Gradle/KSP wiring
-is not done (next step, behind an opt-in flag).
+(see ARCHITECTURE). Default `ktrs check` and the Gradle plugin are unchanged. The Gradle plugin
+wires it behind `ktrs { experimentalHeaders = true }` / `-Pktrs.experimentalHeaders=true`
+(off by default; see How to run): KSP tasks read `ktrsHeaders<compileTask>` outputs instead of
+compiled classes, so upstream `compileKotlin` tasks do not run in `ktrsCheck` builds
+(`gradle-plugin/.../KtrsHeaders.groovy`, TestKit test `KtrsHeadersTest`: a three-module KSP
+fixture where `:a:compileKotlin` is not executed, the processor reads `a.Greeter` from the
+header classes and a rerun is UP-TO-DATE).
 
 Oracle (`crates/ktrs/tests/headers_conformance.rs`, public fixtures under
 `crates/ktrs/tests/headers/`, Kotlin 2.4.21 `-Xheader-mode`; a class passes when its decoded
@@ -392,5 +397,28 @@ scripts/heavy.sh ./target/release/ktrs check <project-dir> # re-check with the e
 ./target/release/ktrs lint <paths...>       # lint files without a project
 scripts/heavy.sh cargo test --release -p ktrs_resolve --test conformance_body -- --ignored --nocapture
 ```
+
+Experimental headers (off by default; without the flag the build is unchanged):
+
+```sh
+./gradlew ktrsCheck -Pktrs.experimentalHeaders=true   # or ktrs { experimentalHeaders = true }
+# Needs a ktrs binary with the `headers` command (ktrs { binary = ... } until a release has it).
+# Kotlin JVM compilations of source sets without handwritten Java get ktrsHeaders<compileTask>
+# (build/ktrs/headers/<compileTask>/, its input JSON beside it); KSP2 tasks (KspAATask) read
+# those directories instead of compiled classes or jars, so upstream compileKotlin does not run.
+```
+
+Limits: only `ktrsCheck` requested by its full name on the command line enables it (the task
+graph cannot gain tasks once ready; an abbreviation logs that headers were not used). Rewired
+consumers are KSP2 tasks and the header tasks; any other task consuming a compilation's classes
+keeps that compilation in the graph (logged, `skipCompiledOutputs` applies as before), e.g. a KSP
+processor module in the same build is compiled and jarred normally. Source sets with handwritten
+Java sources are compiled by kotlinc/javac; KSP-generated Java sources fail the header task
+explicitly. Unsupported compiler options/plugins and value-class signatures fail the header task
+with the `ktrs headers` error (see Experimental JVM headers). Header classes carry no resources.
+KSP1 (`KspTaskJvm`) and Android are not handled.
+Plugin tests: `gradle -p gradle-plugin test` (`KtrsHeadersTest` uses `target/release/ktrs`, or
+`-Pktrs.testBinary=...`, and downloads the Kotlin 2.4.21 / KSP 2.3.12 / detekt Gradle plugins;
+it is skipped when the binary is missing).
 
 On Linux, set `JAVA_HOME` to a JDK, or have `java` on PATH; the CLI discovers `java.home`.

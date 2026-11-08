@@ -131,7 +131,10 @@ unresolved, as kotlinc would without KSP.
 ## Experimental JVM declaration headers
 
 `ktrs headers --compilation <input> [--task :module:compileKotlin] --out <dir>` is an explicit,
-experimental opt-in; `check` and the Gradle plugin do not use it. `<input>` is an exported
+experimental opt-in; `check` does not use it, and the Gradle plugin only with
+`experimentalHeaders` (`KtrsHeaders.groovy`: per-compilation `ktrsHeaders<compileTask>` tasks;
+KSP2 `libraries` are rewired to header directories, replacing the compile/jar task
+dependencies, so upstream compilations stay out of the task graph). `<input>` is an exported
 model plus a full task path, a single JSON `Compilation` (sources, libraries/classpath,
 friend paths, module name, language/API version, JVM target, opt-ins, free args), or a kotlinc
 argument file. Inputs are explicit (a per-compilation Gradle task passes upstream header
