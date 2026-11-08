@@ -30,7 +30,7 @@ classpaths) is exported with the private registry token obtained by Gradle itsel
 | Parser vs Kotlin PSI test data | 781/781 identical trees |
 | Parse real project (12,344 files) | 0.11 s, 0 syntax errors |
 | lint of `detekt` task inputs (11,726 files, detekt+ktlint rules) | 0.7 s, same pass/fail as `./gradlew detekt --auto-correct` |
-| `ktrs check --model` (full real project, 178 sessions, 12,498 files incl. KSP/generated sources) | ~8 s end to end, 6.3 GB max RSS; **0 errors** (kotlinc: 0); warnings identical to kotlinc's `--rerun-tasks` compile log (1166/1166 positions, none extra); deterministic |
+| `ktrs check --model` (full real project, 178 sessions, 12,498 files incl. KSP/generated sources) | ~8 s end to end, 5.8 GB max RSS; **0 errors** (kotlinc: 0); warnings identical to kotlinc's `--rerun-tasks` compile log (1166/1166 positions, none extra); deterministic |
 | lint of `detektMain` task inputs (type resolution, real project) | ~5-6 s, 4.9 GB (`./gradlew detektMain`: 378 s). All 67 modules against Gradle's SARIF reports (sources, not KSP output, whose order changes between runs): all 3069 findings matched; 2 extra, both in modules where detekt reports "compiler errors found during analysis" (it cannot resolve plugin-generated members such as `serializer()`): 1 UseOrEmpty and 1 UnreachableCode (`throw throw`, reported by kotlinc 2.3.21 `-Wextra` too). Auto-corrected findings are not in detekt's reports |
 | Injected errors (4 leaf modules: type errors, warnings, then compilable lint violations) | kotlinc 20/20 diagnostics and detekt 20/20 findings at the same positions (after porting kotlinc's no-warnings-when-errors reporting, release-specific positioning and ambiguity suppression). Edit loop: `gradlew compileKotlin` of the 4 modules 28.5 s, their `detektMain` 45-55 s; `ktrs check` of the whole project 10 s (10.3 s with `--lint-task detektMain`) |
 | Header-phase conformance (type/import diagnostics) | precision 97.9%, recall 94.3% |
@@ -189,19 +189,26 @@ sessions are re-analyzed), its revert 11 s; `ktrs check <dir>` directly 0.3-1.5 
    `CallableData` 320 -> 256, tower `Step` 160 -> 128, interner tables hold ids only, 4-shard
    per-name caches inside scopes (`ScopeMap`; scope structs were 3 KB and spread a few dozen
    entries over 64 tiny tables), shrink-to-fit of raw HIR, published body arenas and CST
-   node vectors. Heap profile recipe: build with the system allocator, run with
-   `MallocStackLogging=lite`, pause at the end and run `heap -s <pid>` (allocation sites with
-   counts and bytes; `malloc_history -callTree` is too slow at this size). Remaining big
-   items in that profile: generic Vec growth sites (~1 GB, unattributed), resolved bodies
-   (clones of the raw arenas plus new nodes; the raw body arenas stay alive too), callable
-   arena (~420 MB), hash tables (~400 MB before the scope change), Java class headers
-   (~140 MB). Dropping raw body arenas once their resolution is published (the largest
-   duplication) is not safe as is: raw bodies are read after publication with raw semantics
-   by legacy contract extraction (`contracts/source.rs`, `with_private_body` on the callee's
-   possibly published body), the local-variable assignment analyzer (walks the raw HIR of
-   the root declaration, whose member bodies may already be published by IMPLICIT_TYPES),
-   the CFG builder's `hir_decl` and on-demand constant evaluation (`phases/annotations.rs`).
-   Each would first have to capture what it needs before publication.
+   node vectors, thin vectors in the Java class model, CST nodes without stored end offsets
+   (20 -> 16 bytes); after the pass max RSS is ~5.8 GB (main at the start of the second
+   round: 6.25 GB). Heap profiles: `cargo build --release -p ktrs --features heap-profile`
+   (sampling profiler, `crates/ktrs/src/heap_profile.rs`; ~15% slower), run `ktrs check`,
+   then `scripts/heap_profile_report.py target/release/ktrs <stderr> [depth] [rows]`; the
+   snapshot is taken right before linting (the peak). Peak live heap then (5.1 GB live of
+   6.2 GB RSS, before the Java/CST changes): CST trees 675 MB (28M nodes + 107 MB text), raw
+   HIR arenas 555 MB, resolved body arenas ~500 MB, Java class models ~600 MB, callable arena
+   ~550 MB, use-site member caches ~310 MB (~250 MB of it filled by the not-implemented
+   override checker, which asks every class for every member name), types ~400 MB.
+   Dropping raw body arenas once their resolution is published (the largest duplication) is
+   not safe: raw bodies are read after publication with raw semantics by legacy contract
+   extraction (`contracts/source.rs`, `with_private_body` on the callee's possibly published
+   body), the local-variable assignment analyzer (its root can be a class whose member bodies
+   it walks; IMPLICIT_TYPES may have published them), the CFG builder's `hir_decl`, deferred
+   publication in `resolve_code` (re-resolves a private clone without checking for a
+   published body) and on-demand constant evaluation (`phases/annotations.rs`). A safe way to
+   remove the duplication is a copy-on-write resolved arena (raw nodes shared, resolution
+   types in a side array, only modified/new nodes stored), which costs an indirection on every
+   node access.
    Done: per-thread fronts for class lookups and every interner (shared lock cache lines were
    the main parallel cost), settings-independent checker output reused by the lint view, one
    big-stack pool, one file per body task (largest first), `FqName` text cached, `class_id!`,
