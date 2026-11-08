@@ -142,7 +142,6 @@ not a guarantee that every failure requires a resolver change.
 | UnnecessaryInnerClass | Incorrectly reports an inner class that invokes an outer function-valued member (1 failing upstream case). |
 | UnnecessaryLet | Parameter-reference counting and invoke handling differ from detekt (4 failing upstream cases). |
 | UnnecessaryReversed | Current test classpath resolves `reversed()` to `kotlin.collections.List.reversed`, while detekt's matcher targets the collections extension; 5 upstream cases fail. |
-| UseIfEmptyOrIfBlank | The upstream String.isEmpty case does not produce the required finding. Negated-condition expectations must remain one finding, not zero. |
 
 ### Other unported rules
 
