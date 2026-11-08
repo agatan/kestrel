@@ -584,6 +584,7 @@ impl<'a> TypeResolver<'a> {
                 self.process_candidate(cfg, &mut collector, CandidateSymbol::Classifier(ScopeClassifier::Class(sym)), None);
             }
         }
+        filter_out_ambiguous_typealiases(&mut collector.candidates);
         match collector.candidates.len() {
             0 => TypeResolutionResult::Unresolved,
             1 => TypeResolutionResult::Resolved(collector.candidates.pop().expect("one")),
@@ -863,4 +864,23 @@ fn smallest_unresolvable_prefix(parts: &[(Name, Source)], resolved_count: usize)
 /// Whether a source is a real (PSI-backed, non-generated) element.
 pub fn is_real(source: Source) -> bool {
     source.kind == SrcKind::Real && !source.node.is_none()
+}
+
+/// `FirTypeCandidateCollector.filterOutAmbiguousTypealiases` with the JVM
+/// `classTypealiasesThatDontCauseAmbiguity` (`kotlin.jvm.Throws` -> `kotlin.Throws`): when both
+/// the class and its alias are found (default imports `kotlin.*` and `kotlin.jvm.*`), the alias
+/// is dropped.
+fn filter_out_ambiguous_typealiases(candidates: &mut Vec<TypeCandidate>) {
+    if candidates.len() <= 1 {
+        return;
+    }
+    let class_id = |c: &TypeCandidate| match c.symbol {
+        CandidateSymbol::Classifier(ScopeClassifier::Class(k)) => Some(k.class_id()),
+        _ => None,
+    };
+    let throws = ClassId::from_string("kotlin/jvm/Throws");
+    let throws_alias = ClassId::from_string("kotlin/Throws");
+    if candidates.iter().any(|c| class_id(c) == Some(throws)) {
+        candidates.retain(|c| class_id(c) != Some(throws_alias));
+    }
 }

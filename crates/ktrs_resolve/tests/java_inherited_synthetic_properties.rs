@@ -58,3 +58,9 @@ fn throwable_message_with_java_interface_getter() {
     ]);
     assert!(classpath_result.is_empty(), "{classpath_result:?}");
 }
+
+#[test]
+fn throws_annotation_from_default_imports_is_not_ambiguous() {
+    let d = diagnostics_all("@Throws(IllegalStateException::class)\nfun f() {}\n", &[]);
+    assert!(d.is_empty(), "{d:?}");
+}
