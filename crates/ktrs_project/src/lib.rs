@@ -341,13 +341,37 @@ impl Project {
                 by_output.insert(d, SessionIdx(i as u32));
             }
         }
+        // Jars of project dependencies (`<projectDir>/build/libs/*.jar`, built by the `jar` and
+        // `testFixturesJar` tasks): they package the main / testFixtures source set outputs.
+        let mut by_project_source_set: FxHashMap<(PathBuf, &std::ffi::OsStr), SessionIdx> = FxHashMap::default();
+        for (i, c) in compilations.iter().enumerate() {
+            if let Some(set) = c.destination.file_name() {
+                by_project_source_set.entry((c.project_dir.clone(), set)).or_insert(SessionIdx(i as u32));
+            }
+        }
+        let producer = |lib: &PathBuf| -> Option<SessionIdx> {
+            if let Some(&s) = by_output.get(lib) {
+                return Some(s);
+            }
+            if lib.extension()? != "jar" {
+                return None;
+            }
+            let libs = lib.parent()?;
+            let build = libs.parent()?;
+            if libs.file_name()? != "libs" || build.file_name()? != "build" {
+                return None;
+            }
+            let stem = lib.file_stem()?.to_str()?;
+            let set = if stem.ends_with("-test-fixtures") { "testFixtures" } else { "main" };
+            by_project_source_set.get(&(build.parent()?.to_path_buf(), std::ffi::OsStr::new(set))).copied()
+        };
         let mut sessions = Vec::with_capacity(compilations.len());
         for (i, c) in compilations.iter().enumerate() {
             let idx = SessionIdx(i as u32);
             let mut binary_classpath = Vec::new();
             let mut source_dependencies = Vec::new();
             for lib in &c.libraries {
-                match by_output.get(lib) {
+                match producer(lib).as_ref() {
                     Some(&s) if s != idx => {
                         if !source_dependencies.contains(&s) {
                             source_dependencies.push(s);
@@ -360,7 +384,7 @@ impl Project {
             let friends = c
                 .friend_paths
                 .iter()
-                .filter_map(|p| by_output.get(p).copied())
+                .filter_map(|p| producer(p))
                 .filter(|s| *s != idx)
                 .fold(Vec::new(), |mut acc, s| {
                     if !acc.contains(&s) {
@@ -466,5 +490,26 @@ mod tests {
         let p = Project::from_model(model).unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(p.sessions[0].kotlin_sources, vec![src, kotlin.join("org/koin/ksp/generated/Module.kt")]);
+    }
+
+    #[test]
+    fn project_jars_map_to_their_source_sets() {
+        let compilation = |project_dir: &str, set: &str, libraries: &[&str]| {
+            format!(
+                r#"{{"project":":x","projectDir":"{project_dir}","task":"compile{set}Kotlin","sources":[],"libraries":[{libs}],"friendPaths":[],"destination":"{project_dir}/build/classes/kotlin/{set}"}}"#,
+                libs = libraries.iter().map(|l| format!("\"{l}\"")).collect::<Vec<_>>().join(",")
+            )
+        };
+        let json = format!(
+            r#"{{"rootDir":"/p","gradleVersion":"9","compilations":[{},{},{}],"detekt":[]}}"#,
+            compilation("/p/lib", "main", &[]),
+            compilation("/p/lib", "testFixtures", &["/p/lib/build/libs/lib.jar"]),
+            compilation("/p/app", "main", &["/p/lib/build/libs/lib.jar", "/p/lib/build/libs/lib-test-fixtures.jar", "/m/other.jar"]),
+        );
+        let model: GradleModel = serde_json::from_str(&json).unwrap();
+        let p = Project::from_model(model).unwrap();
+        assert_eq!(p.sessions[1].source_dependencies, vec![SessionIdx(0)]);
+        assert_eq!(p.sessions[2].source_dependencies, vec![SessionIdx(0), SessionIdx(1)]);
+        assert_eq!(p.sessions[2].binary_classpath, vec![PathBuf::from("/m/other.jar")]);
     }
 }
