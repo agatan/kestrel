@@ -66,7 +66,7 @@ pub fn find_element_at(t: &SyntaxTree, offset: u32) -> Option<NodeId> {
     let mut i = nodes.partition_point(|n| n.start <= offset);
     while i > 0 {
         i -= 1;
-        let n = &nodes[i];
+        let n = t.node(NodeId(i as u32));
         if n.subtree_end == i as u32 + 1 && n.start < n.end {
             return (offset < n.end && i != 0).then_some(NodeId(i as u32));
         }

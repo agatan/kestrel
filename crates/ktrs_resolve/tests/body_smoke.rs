@@ -21,7 +21,8 @@ fn types_of(p: &ktrs_resolve::harness::ResolvedProject, text: &str) -> Vec<Strin
     let tree = &p.trees[0];
     let model = ktrs_resolve::body::model::FileModel::new(p.phase, ktrs_sema::hir::FileId::new(0));
     let mut out = Vec::new();
-    for (i, n) in tree.nodes().iter().enumerate() {
+    for i in 0..tree.len() {
+        let n = tree.node(ktrs_syntax::NodeId(i as u32));
         if &tree.text()[n.start as usize..n.end as usize] == text {
             if let Some(t) = model.expression_type(Src(i as u32)) {
                 out.push(format!("{t:?}"));

@@ -9,11 +9,25 @@ use std::fmt::Write;
 
 use crate::kind::SyntaxKind::{self, *};
 
+/// A node with its range ([`SyntaxTree::node`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Node {
     pub kind: SyntaxKind,
     pub start: u32,
     pub end: u32,
+    /// Parent node index, `u32::MAX` for the root.
+    pub parent: u32,
+    /// Index one past the last descendant.
+    pub subtree_end: u32,
+}
+
+/// A stored node (16 bytes): the end offset is not stored. Tokens cover the text contiguously
+/// in preorder, so a node ends where the first node after its subtree starts (at the end of
+/// the text for the last subtree).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RawNode {
+    pub kind: SyntaxKind,
+    pub start: u32,
     /// Parent node index, `u32::MAX` for the root.
     pub parent: u32,
     /// Index one past the last descendant.
@@ -29,16 +43,16 @@ impl NodeId {
 
 pub struct SyntaxTree {
     text: String,
-    nodes: Vec<Node>,
+    nodes: Vec<RawNode>,
     /// Error elements with messages, sorted by node id.
     errors: Vec<(u32, Cow<'static, str>)>,
 }
 
 impl SyntaxTree {
-    pub(crate) fn new(text: String, mut nodes: Vec<Node>, mut errors: Vec<(u32, Cow<'static, str>)>) -> Self {
+    pub(crate) fn new(text: String, nodes: Vec<Node>, mut errors: Vec<(u32, Cow<'static, str>)>) -> Self {
         errors.sort_by_key(|e| e.0);
-        // Built with an upper-bound capacity; trees are kept until linting ends.
-        nodes.shrink_to_fit();
+        debug_assert!(nodes.iter().all(|n| n.end == nodes.get(n.subtree_end as usize).map_or(text.len() as u32, |m| m.start)), "node ends are derivable");
+        let nodes: Vec<RawNode> = nodes.iter().map(|n| RawNode { kind: n.kind, start: n.start, parent: n.parent, subtree_end: n.subtree_end }).collect();
         SyntaxTree { text, nodes, errors }
     }
 
@@ -47,7 +61,7 @@ impl SyntaxTree {
         &self.text
     }
     #[inline]
-    pub fn nodes(&self) -> &[Node] {
+    pub fn nodes(&self) -> &[RawNode] {
         &self.nodes
     }
     #[inline]
@@ -59,8 +73,13 @@ impl SyntaxTree {
         self.nodes.is_empty()
     }
     #[inline]
-    pub fn node(&self, id: NodeId) -> &Node {
-        &self.nodes[id.0 as usize]
+    pub fn node(&self, id: NodeId) -> Node {
+        let n = self.nodes[id.0 as usize];
+        Node { kind: n.kind, start: n.start, end: self.end_of(n), parent: n.parent, subtree_end: n.subtree_end }
+    }
+    #[inline]
+    fn end_of(&self, n: RawNode) -> u32 {
+        self.nodes.get(n.subtree_end as usize).map_or(self.text.len() as u32, |m| m.start)
     }
     #[inline]
     pub fn kind(&self, id: NodeId) -> SyntaxKind {
@@ -68,8 +87,8 @@ impl SyntaxTree {
     }
     #[inline]
     pub fn node_text(&self, id: NodeId) -> &str {
-        let n = &self.nodes[id.0 as usize];
-        &self.text[n.start as usize..n.end as usize]
+        let n = self.nodes[id.0 as usize];
+        &self.text[n.start as usize..self.end_of(n) as usize]
     }
     #[inline]
     pub fn parent(&self, id: NodeId) -> Option<NodeId> {
@@ -172,7 +191,7 @@ fn escape(s: &str) -> Cow<'_, str> {
 }
 
 pub struct Children<'a> {
-    nodes: &'a [Node],
+    nodes: &'a [RawNode],
     next: u32,
     end: u32,
 }

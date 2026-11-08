@@ -77,7 +77,8 @@ fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
 /// Whether an offset lies in a header position: no enclosing body, expression or argument.
 fn is_header_position(tree: &SyntaxTree, start: u32, end: u32) -> bool {
     let mut node = None;
-    for (i, n) in tree.nodes().iter().enumerate() {
+    for i in 0..tree.len() {
+        let n = tree.node(NodeId(i as u32));
         if n.start <= start && end <= n.end && n.start < n.end {
             node = Some(NodeId(i as u32));
         }

@@ -62,7 +62,7 @@ impl Rule for SerialVersionUIDInSerializableClass {
 }
 
 fn report_at_name(ctx: &mut FileContext<'_>, element: NodeId, message: String) {
-    let n = *ctx.tree.node(ctx.tree.name_or_self(element));
+    let n = ctx.tree.node(ctx.tree.name_or_self(element));
     ctx.report_range(element, n.start, n.end, message);
 }
 

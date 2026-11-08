@@ -60,7 +60,7 @@ impl Rule for DataClassContainsFunctions {
                     t.name(class).unwrap_or("null"),
                     function_name.unwrap_or("null")
                 );
-                let n = *t.node(t.name_or_self(function));
+                let n = t.node(t.name_or_self(function));
                 ctx.report_range(function, n.start, n.end, message);
             }
         }

@@ -52,7 +52,7 @@ impl Rule for MaximumLineLength {
         }
         for (i, n) in tree.nodes().iter().enumerate() {
             let node = NodeId(i as u32);
-            if !n.kind.is_token() || n.kind == WHITE_SPACE || n.start == n.end {
+            if !n.kind.is_token() || n.kind == WHITE_SPACE || n.start == tree.node(node).end {
                 continue;
             }
             if !tree.kt_next_leaf(node).is_none_or(|l| tree.is_white_space_with_newline(l)) {
