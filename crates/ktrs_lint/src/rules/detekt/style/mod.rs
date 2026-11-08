@@ -85,9 +85,30 @@ mod use_require;
 mod use_require_not_null;
 mod use_check_not_null;
 
+mod double_negative_expression;
+
+mod multiline_lambda_it_parameter;
+
+
+
+
+
+
+mod use_data_class;
+
+
+
+
+
+mod forbidden_named_param;
+
 /// Providers in detekt's RuleSetProvider order.
 pub fn providers() -> Vec<RuleProvider> {
     vec![
+        use_data_class::provider(),
+        forbidden_named_param::provider(),
+        multiline_lambda_it_parameter::provider(),
+        double_negative_expression::provider(),
         cascading_call_wrapping::provider(),
         class_ordering::provider(),
         collapsible_if_statements::provider(),

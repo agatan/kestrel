@@ -110,3 +110,29 @@ cargo build --release -p ktrs
 # export a model: ./gradlew -I gradle/ktrs-model.init.gradle ktrsModel --no-configuration-cache -Pktrs.out=/abs/model.json
 scripts/heavy.sh cargo test --release -p ktrs_resolve --test conformance_body -- --ignored --nocapture
 ```
+
+## Java meta-annotation header completion (2026-11-08)
+
+Java qualifier resolution reads declaration annotations independently of enhanced headers,
+matching FIR's separate lazy annotation data. Header defaults and unenhanced supertypes use
+compute-then-publish caches: generic class literals retain DEFAULT raw-bound erasure without
+holding an initializer across recursive header requests. The sampled stall was a cross-thread
+cycle in default-qualifier OnceLocks; no nested rayon work was found in the current Java/library
+initialization paths (source indexing is sequential and classpath indexing uses scoped threads).
+
+Synthetic regressions cover self/mutual meta-annotations, generic class literals and parameter
+nullability defaults through Java source and compiled binary providers, with four workers and
+20 cold sessions per provider. A separate unit test checks that ordinary meta-annotation lookup
+does not complete annotation headers. The binary regression requires JDK `javac`.
+
+Validation: release CLI build passed. All non-ignored integration tests passed; the resolver
+unit suite has 132 passing and 9 failing tests. The same 9 member-scope tests fail on the
+unmodified HEAD in its test-only header resolver (`ValueParameter` is unhandled).
+
+The full exported model (178 sessions, 12,202 files) finishes without hanging: 9.75 s wall time,
+8,844,361,728 bytes maximum RSS. It exits 1 with 9 diagnostics: ARGUMENT_TYPE_MISMATCH 5,
+DEPRECATION 2, ABSTRACT_MEMBER_NOT_IMPLEMENTED 1, RETURN_TYPE_MISMATCH 1; 109 files report body
+internal errors (empty type intersections / anonymous-function CFG), which remain to be fixed.
+The smaller exported model still reports 0 diagnostics and 0 failed files (0.51 s wall time).
+Runs used a 900-second timeout. `/usr/bin/time -l` reported wall time but could not report RSS
+because sandbox `sysctl kern.clockrate` is denied; RSS was collected with `wait4` instead.
