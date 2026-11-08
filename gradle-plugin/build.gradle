@@ -7,10 +7,40 @@ plugins {
 }
 
 group = 'dev.ktrs'
-version = '0.1.0'
+version = providers.gradleProperty('version').getOrElse('0.1.0')
+
+repositories { mavenCentral() }
 
 dependencies {
     implementation localGroovy()
+    testImplementation gradleTestKit()
+    testImplementation 'junit:junit:4.13.2'
+}
+
+def versionResources = layout.buildDirectory.dir('generated/version-resources')
+tasks.register('generateVersionResource') {
+    inputs.property('pluginVersion', project.version.toString())
+    outputs.dir(versionResources)
+    doLast {
+        def resource = versionResources.get().file('dev/ktrs/gradle/version.properties').asFile
+        resource.parentFile.mkdirs()
+        resource.text = "version=${project.version}\n"
+    }
+}
+sourceSets.main.resources.srcDir(versionResources)
+tasks.named('processResources') { dependsOn('generateVersionResource') }
+
+publishing {
+    repositories {
+        maven {
+            name = 'GitHubPackages'
+            url = uri('https://maven.pkg.github.com/agatan/ktrs')
+            credentials {
+                username = System.getenv('GITHUB_ACTOR')
+                password = System.getenv('GITHUB_TOKEN')
+            }
+        }
+    }
 }
 
 tasks.withType(GroovyCompile).configureEach { options.release = 17 }

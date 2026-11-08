@@ -228,8 +228,22 @@ fn cmd_lint(args: &[String], extra: &[ExtraRules]) -> ExitCode {
 /// The JDK runtime image (`$JAVA_HOME/lib/modules`), the platform classpath of kotlinc.
 pub(crate) fn jdk_image() -> Option<std::path::PathBuf> {
     let home = std::env::var_os("JAVA_HOME").map(std::path::PathBuf::from).or_else(|| {
-        let out = std::process::Command::new("/usr/libexec/java_home").output().ok()?;
-        out.status.success().then(|| std::path::PathBuf::from(String::from_utf8_lossy(&out.stdout).trim()))
+        #[cfg(target_os = "macos")]
+        {
+            let out = std::process::Command::new("/usr/libexec/java_home").output().ok()?;
+            out.status.success().then(|| std::path::PathBuf::from(String::from_utf8_lossy(&out.stdout).trim()))
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            // java on Linux is commonly an alternatives symlink; ask the runtime for its home.
+            let out = std::process::Command::new("java").args(["-XshowSettings:properties", "-version"]).output().ok()?;
+            if !out.status.success() {
+                return None;
+            }
+            String::from_utf8_lossy(&out.stderr).lines().find_map(|line| {
+                line.trim().strip_prefix("java.home = ").map(std::path::PathBuf::from)
+            })
+        }
     })?;
     let modules = home.join("lib/modules");
     modules.exists().then_some(modules)

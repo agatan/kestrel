@@ -15,10 +15,18 @@ import org.gradle.api.tasks.Exec
  * Apply it to the root project:
  * <pre>
  * plugins { id("dev.ktrs") version "0.1.0" }
- * ktrs { binary = "/path/to/ktrs" }   // or -Pktrs.bin=..., default: `ktrs` on the PATH
+ * // By default, downloads the matching GitHub Release binary (plugin version).
+ * ktrs { version = "0.1.0"; repository = "agatan/ktrs" } // optional overrides
+ * // ktrs { binary = "/path/to/ktrs" } or -Pktrs.bin=... bypasses downloading.
  * </pre>
  * Tasks: `ktrsCheck` (type check + lint, `-Pktrs.fix` applies auto-corrections) and `ktrsModel`
  * (writes build/ktrs/model.json, `-Pktrs.out=` for another path).
+ * Download credentials: Gradle property `ktrs.githubToken`, then `gpr.key`, then environment
+ * `GITHUB_TOKEN`. Private releases require a PAT with repo read access. Verified binaries are
+ * cached in Gradle user home under caches/ktrs/&lt;version&gt;/&lt;target&gt;/ktrs. Downloading only
+ * happens during `ktrsCheck`, never during configuration or model export. Resolve the plugin
+ * itself from https://maven.pkg.github.com/agatan/ktrs in pluginManagement repositories, with
+ * GitHub username and a PAT with read:packages (and repo access for this private repository).
  *
  * For every Kotlin JVM compile task the model records the exact inputs kotlinc receives: source
  * files, classpath, friend paths, compiler options and compiler plugin classpath/options; for
@@ -38,6 +46,8 @@ class KtrsPlugin implements Plugin<Project> {
             throw new GradleException("The dev.ktrs plugin must be applied to the root project, not ${root.path}")
         }
         def extension = root.extensions.create(EXTENSION, KtrsExtension)
+        extension.version.convention(KtrsInstaller.pluginVersion())
+        extension.repository.convention('agatan/ktrs')
         root.allprojects { Project p -> registerModelPart(p) }
         registerModel(root)
         registerCheck(root, extension)
@@ -226,7 +236,8 @@ class KtrsPlugin implements Plugin<Project> {
             task.notCompatibleWithConfigurationCache('runs ktrs on the exported model')
             task.dependsOn('ktrsModel')
             task.doFirst {
-                def bin = root.findProperty('ktrs.bin') ?: extension.binary.getOrElse('ktrs')
+                def bin = root.findProperty('ktrs.bin') ?: extension.binary.orNull
+                if (!bin) bin = new KtrsInstaller().install(root, extension).absolutePath
                 def args = [bin.toString(), 'check', root.projectDir.absolutePath]
                 if (root.hasProperty('ktrs.fix')) args << '--fix'
                 task.commandLine(args)
@@ -256,7 +267,9 @@ class KtrsPlugin implements Plugin<Project> {
     }
 }
 
-/** `ktrs { binary = "..." }`: the ktrs executable (default: `ktrs` on the PATH). */
+/** Optional binary override, release version (defaults to plugin version), and owner/repository. */
 abstract class KtrsExtension {
     abstract Property<String> getBinary()
+    abstract Property<String> getVersion()
+    abstract Property<String> getRepository()
 }

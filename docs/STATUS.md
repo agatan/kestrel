@@ -93,6 +93,8 @@ sessions are re-analyzed), its revert 11 s; `ktrs check <dir>` directly 0.3-1.5 
   compatibility work ongoing.
 - `ktrs_lint` + `ktrs_semantic`: engine, detekt/ktlint rules, semantic API, custom rules.
 - `ktrs_project`: Gradle model (`dev.ktrs` Gradle plugin, `gradle-plugin/`) → sessions.
+  Plugin publishing and three-platform CLI releases are configured in `.github/workflows/release.yml`;
+  `ktrsCheck` downloads and SHA-256-verifies the matching private release at execution time.
 - `ktrs`: CLI: `check [project-dir]` (type check + lint with type resolution of the exported model;
   `--fix`, `--checkstyle`), `lint <paths>` without a project; Gradle task `ktrsCheck` (plugin `dev.ktrs`).
 
@@ -191,20 +193,83 @@ use `scripts/heavy.sh`, commit with explicit paths, update this file at mileston
 
 ## How to run
 
+Tags `v*` trigger `.github/workflows/release.yml`: native release builds for macOS ARM64,
+Linux x86_64 and Linux ARM64, a GitHub Release containing `ktrs-<target>.tar.gz` (only the
+`ktrs` executable) and `.tar.gz.sha256` (hex digest only), then the Gradle plugin published
+with the tag's version without `v` to GitHub Packages. The first tag is still needed to verify
+hosted builds, release uploads and package publishing end to end.
+
+For a consumer, add the repository to **settings.gradle.kts** (keep `pluginManagement` first):
+
+```kotlin
+pluginManagement {
+    repositories {
+        maven {
+            url = uri("https://maven.pkg.github.com/agatan/ktrs")
+            credentials {
+                username = providers.gradleProperty("gpr.user").orNull ?: System.getenv("GITHUB_ACTOR")
+                password = providers.gradleProperty("gpr.key").orNull ?: System.getenv("GITHUB_TOKEN")
+            }
+        }
+        gradlePluginPortal()
+    }
+}
 ```
-cargo build --release -p ktrs
-(cd gradle-plugin && gradle publishToMavenLocal)   # the dev.ktrs Gradle plugin (0.1.0)
-# in the project: settings.gradle.kts pluginManagement { repositories { mavenLocal(); ... } },
-#   root build.gradle.kts plugins { id("dev.ktrs") version "0.1.0" } and
-#   ktrs { binary = "/path/to/ktrs" } (or -Pktrs.bin=..., default `ktrs` on the PATH), then
+
+In the root **build.gradle.kts**:
+
+```kotlin
+plugins { id("dev.ktrs") version "0.1.0" } // use a published tag's version
+
+// Optional: binary version defaults to the plugin version; repository defaults to agatan/ktrs.
+ktrs {
+    version = "0.1.0"
+    repository = "agatan/ktrs"
+}
+```
+
+Set `gpr.user=<GitHub username>` and `gpr.key=<PAT>` in `~/.gradle/gradle.properties`, or set
+`GITHUB_ACTOR` and `GITHUB_TOKEN`. For private GitHub Packages, the PAT needs `read:packages`
+and access to this repository. For downloading private release assets, it needs repo read
+access (classic PAT: `repo`; fine-grained PAT: repository Contents read). Authorize organization
+SSO if required. Do not commit tokens to the project. The binary downloader uses Gradle
+property `ktrs.githubToken`, then `gpr.key`, then environment `GITHUB_TOKEN`; use
+`ktrs.githubToken` when release access needs a different token from Maven package access.
+
+`./gradlew ktrsCheck` downloads through the GitHub REST API at task execution time, verifies the
+SHA-256 asset, then atomically installs the executable in
+`<gradleUserHome>/caches/ktrs/<version>/<target>/ktrs`. An existing executable is reused.
+The cache is keyed by version and target; clear that entry when switching repositories for the
+same version.
+Configuration and `ktrsModel` never download. Supported platforms are macOS ARM64 and Linux
+x86_64/ARM64 (GNU); unsupported platforms get an error with instructions for supplying a binary.
+The first download needs `tar` on PATH. To use a local build or a custom binary, set
+`ktrs { binary = "/path/to/ktrs" }` or pass `-Pktrs.bin=/path/to/ktrs` (highest priority).
+An explicit override bypasses platform detection and downloading; use `binary = "ktrs"`
+explicitly to search PATH.
+
+For local plugin development:
+
+```sh
+scripts/heavy.sh cargo build --release -p ktrs
+# With Gradle on PATH (no wrapper is included):
+gradle -p gradle-plugin build
+gradle -p gradle-plugin publishToMavenLocal  # default version 0.1.0; override with -Pversion=...
+# In the consumer settings' pluginManagement repositories, add mavenLocal().
+# Set ktrs { binary = "/path/to/ktrs/target/release/ktrs" } for the local CLI.
+```
+
+```sh
 ./gradlew ktrsCheck   # [-Pktrs.fix] [-Pktrs.skipGenerators]; ./gradlew ktrsModel only exports
-#   runs the source generators (KSP, ...: build dependencies of the compile tasks' sources),
-#   writes build/ktrs/model.json and runs ktrs check
-#   source generators (KSP, ...) run when their inputs changed, reading the classes already on
-#   disk: compilations/jars with an existing output are disabled in ktrs builds, so nothing compiles
-./target/release/ktrs check <project-dir>   # re-check with the exported model (type check + typed lint)
-# <project>/ktrs.yml: ktrs-only settings in the detekt config format, overriding the detekt config
-#   (rules on/off, parameters) plus `excludes:` (globs relative to the root, files not linted)
+# Runs source generators (KSP, ...: build dependencies of compile tasks' sources),
+# writes build/ktrs/model.json and runs ktrs check.
+# Generators run when their inputs changed, reading classes already on disk:
+# compilations/jars with an existing output are disabled in ktrs builds.
+scripts/heavy.sh ./target/release/ktrs check <project-dir> # re-check with the exported model
+# <project>/ktrs.yml: ktrs-only settings in detekt config format, overriding detekt config
+# (rules on/off, parameters) plus excludes (globs relative to the root, files not linted).
 ./target/release/ktrs lint <paths...>       # lint files without a project
 scripts/heavy.sh cargo test --release -p ktrs_resolve --test conformance_body -- --ignored --nocapture
 ```
+
+On Linux, set `JAVA_HOME` to a JDK, or have `java` on PATH; the CLI discovers `java.home`.
