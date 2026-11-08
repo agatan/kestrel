@@ -43,9 +43,12 @@ fn declaration_file(origin: Origin) -> Option<FileId> {
 
 /// `internal`: same module or a friend module (`isInFriendModule`).
 fn internal_visible(r: &Resolver, use_session: SessionId, origin: Origin) -> bool {
-    match origin.session() {
-        Some(s) => s == use_session || r.session(use_session).friends.contains(&s),
-        None => false,
+    match origin {
+        Origin::Library { root } | Origin::Java { root } => r.session(use_session).providers.friend_roots.contains(&root),
+        _ => match origin.session() {
+            Some(s) => s == use_session || r.session(use_session).friends.contains(&s),
+            None => false,
+        },
     }
 }
 

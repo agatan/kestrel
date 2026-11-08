@@ -115,6 +115,10 @@ pub struct LibraryProviders {
     pub builtins: Option<Arc<dyn SymbolProvider>>,
     /// `JavaSymbolProvider` over the module's Java sources (hook for the Java model).
     pub java_sources: Option<Arc<dyn SymbolProvider>>,
+    /// Root keys of binary classpath entries that are friend paths (`-Xfriend-paths` not
+    /// produced by a source session, e.g. another compilation's class or header directory):
+    /// their `internal` declarations are visible.
+    pub friend_roots: Vec<u32>,
 }
 
 /// Location of a source class-like declaration and its SUPERTYPES side table.
@@ -765,6 +769,14 @@ pub fn resolver_with_binary_classpaths(analysis: &crate::driver::Analysis) -> Re
         let language = LanguageVersionSettings::from_project(&st.session.settings).unwrap_or_default();
         let binary_classpath: Vec<std::path::PathBuf> = st.session.binary_classpath.iter().cloned().chain(jdk.clone()).collect();
         let mut providers = crate::harness::library_providers(&cache, &binary_classpath, &language);
+        providers.friend_roots = st
+            .session
+            .compilation
+            .friend_paths
+            .iter()
+            .filter(|p| st.session.binary_classpath.contains(p))
+            .map(|p| cache.get(p.clone()).key().0)
+            .collect();
         if !st.session.java_sources.is_empty() {
             // `JavaSymbolProvider` over the module's Java sources; they see the module's and its
             // dependencies' Kotlin sources.

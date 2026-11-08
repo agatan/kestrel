@@ -74,6 +74,7 @@ impl ScopeEnv for BodyScopeEnv {
     fn is_friend_module(&self, other: ModuleKey) -> bool {
         match other {
             ModuleKey::Session(o) => self.env.r.session(self.env.s).friends.contains(&o),
+            ModuleKey::Library(root) => self.env.r.session(self.env.s).providers.friend_roots.contains(&root),
             _ => false,
         }
     }

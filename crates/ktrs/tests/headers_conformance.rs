@@ -515,3 +515,56 @@ fn headers_match_kotlinc() -> TestResult<()> {
     }
     Ok(())
 }
+
+/// A second compilation (test fixtures) sees the `internal` declarations of the compilation
+/// whose header directory is on its friend paths, and only then.
+#[test]
+#[ignore = "requires the Kotlin 2.4.21 stdlib in the Gradle cache; run with scripts/heavy.sh"]
+fn friend_header_directories_expose_internal_declarations() -> TestResult<()> {
+    let cache_home = std::env::var_os("GRADLE_USER_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").expect("HOME")).join(".gradle"));
+    let stdlib = jar(&cache_home.join("caches/modules-2/files-2.1"), "org.jetbrains.kotlin", "kotlin-stdlib", Some(VERSION))?;
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/headers-friends");
+    if root.exists() {
+        fs::remove_dir_all(&root)?;
+    }
+    fs::create_dir_all(root.join("main"))?;
+    fs::create_dir_all(root.join("fixtures"))?;
+    let main_source = root.join("main/Main.kt");
+    fs::write(&main_source, "package friends\n\ninternal const val LIMIT: Int = 3\ninternal fun helper(): Int = LIMIT\n")?;
+    let fixture_source = root.join("fixtures/Fixture.kt");
+    // An inferred return type makes headers resolve the body (and its references).
+    fs::write(&fixture_source, "package friends\n\nfun fixture() = helper() + LIMIT\n")?;
+    let compilation = |name: &str, source: &Path, libraries: Vec<PathBuf>, friends: Vec<PathBuf>| {
+        serde_json::json!({
+            "project": ":", "projectDir": root, "task": name, "moduleName": format!("app:{name}"),
+            "sources": [source], "libraries": libraries, "friendPaths": friends,
+            "destination": root.join(name).join("classes"),
+            "languageVersion": "2.4", "apiVersion": "2.4", "jvmTarget": "1.8"
+        })
+    };
+    let run = |json: serde_json::Value, out: &Path| -> TestResult<Output> {
+        let path = out.with_extension("json");
+        fs::write(&path, serde_json::to_vec_pretty(&json)?)?;
+        Ok(Command::new(env!("CARGO_BIN_EXE_ktrs")).arg("headers").arg("--compilation").arg(&path).arg("--out").arg(out).output()?)
+    };
+    let main_out = root.join("main-headers");
+    checked_output(run(compilation("main", &main_source, vec![stdlib.clone()], vec![]), &main_out)?)?;
+    let libraries = vec![stdlib.clone(), main_out.clone()];
+    let with_friend = run(compilation("fixtures", &fixture_source, libraries.clone(), vec![main_out.clone()]), &root.join("fixtures-headers"))?;
+    checked_output(with_friend)?;
+    let without_friend = run(compilation("fixtures", &fixture_source, libraries, vec![]), &root.join("fixtures-headers-2"))?;
+    let stderr = String::from_utf8_lossy(&without_friend.stderr);
+    if without_friend.status.success() || !stderr.contains("INVISIBLE_REFERENCE") {
+        return Err(format!("internal declarations of a non-friend directory must be invisible: {stderr}").into());
+    }
+    Ok(())
+}
+
+fn checked_output(output: Output) -> TestResult<Output> {
+    if !output.status.success() {
+        return Err(format!("ktrs headers failed: {}", String::from_utf8_lossy(&output.stderr)).into());
+    }
+    Ok(output)
+}
