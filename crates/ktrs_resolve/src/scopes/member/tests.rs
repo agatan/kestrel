@@ -299,7 +299,7 @@ impl Resolve<'_> {
                     f.data().return_type.set(t).expect("once");
                 }
             }
-            DeclKind::PropertyAccessor(_) | DeclKind::BackingField { .. } => {}
+            DeclKind::PropertyAccessor(_) | DeclKind::BackingField { .. } | DeclKind::ValueParameter(_) => {}
             k => panic!("callable {k:?}"),
         }
     }

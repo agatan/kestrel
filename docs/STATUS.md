@@ -7,7 +7,7 @@ anyone taking over). Unfinished work: `docs/wip/`.
 result (0 errors, every warning at the same position) in ~8 s, and `ktrs lint` gives Gradle
 detekt's result in 0.7 s (plain) / ~6 s (`detektMain`, 3067/3069 findings) against 244-378 s for
 Gradle. No real-project difference is known other than findings detekt misses because its own analysis cannot resolve compiler-plugin members.
-Items 1-6 below are general compatibility work measured on the Kotlin compiler's test data;
+`cargo test --release --workspace` passes (0 failures). Items 1-6 below are general compatibility work measured on the Kotlin compiler's test data;
 they do not change results on the reference project.
 
 ## Goal
