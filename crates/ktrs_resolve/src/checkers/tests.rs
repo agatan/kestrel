@@ -468,6 +468,40 @@ fn deprecated_data_class_property_generated_members_are_not_reported() {
 }
 
 #[test]
+fn deprecated_delegated_property_does_not_report_its_own_accessors() {
+    if stdlib_jar().is_none() { return; }
+    let d = check_resolved("class C { @Deprecated(\"old\") val p by lazy { 1 }\n @Deprecated(\"old\") var q by mutableMapOf<String, Int>() }\nfun f(c: C) = c.p\n", &["DEPRECATION"]);
+    assert_eq!(d.len(), 1, "{d:#?}");
+}
+
+#[test]
+fn assignment_to_deprecated_property() {
+    if stdlib_jar().is_none() { return; }
+    let d = check_resolved("@Deprecated(\"old\") var p = 1\nfun f() { p = 2 }\n", &["DEPRECATION"]);
+    assert_eq!(names(&d), vec!["DEPRECATION"], "{d:#?}");
+}
+
+#[test]
+fn data_class_non_public_constructor() {
+    if stdlib_jar().is_none() { return; }
+    let d = check_resolved(
+        "data class A internal constructor(val x: Int)\ndata class B(val x: Int)\n@ConsistentCopyVisibility data class C private constructor(val x: Int)\nclass D private constructor(val x: Int)\n",
+        &["DATA_CLASS_COPY_VISIBILITY_WILL_BE_CHANGED_WARNING", "DATA_CLASS_COPY_VISIBILITY_WILL_BE_CHANGED_ERROR"],
+    );
+    assert_eq!(d.len(), 1, "{d:#?}");
+    assert!(d[0].starts_with("DATA_CLASS_COPY_VISIBILITY_WILL_BE_CHANGED_WARNING@13..21"), "{d:#?}");
+}
+
+#[test]
+fn deprecated_enum_entries_of_other_modules_are_not_reported() {
+    if stdlib_jar().is_none() { return; }
+    let lib = "enum class E { A, @Deprecated(\"old\") B }\n@Deprecated(\"old\") fun old() = 1\nfun same() = E.B\n";
+    let d = check_two_modules(lib, "fun f() = E.B\nfun g() = old()\n", &["DEPRECATION"]);
+    assert_eq!(d.len(), 1, "{d:#?}");
+    assert!(d[0].contains("old"), "{d:#?}");
+}
+
+#[test]
 fn overrides_and_parameter_names() {
     if stdlib_jar().is_none() {
         return;

@@ -33,6 +33,7 @@ const V2_2: Option<LanguageVersion> = Some(LanguageVersion::KOTLIN_2_2);
 const V2_3: Option<LanguageVersion> = Some(LanguageVersion::KOTLIN_2_3);
 
 features! {
+    DataClassCopyRespectsConstructorVisibility = None,
     EnableDfaWarningsInK2 = V2_3,
     ReportExposedTypeForMoreCasesOfTypeParameterBounds = V2_2,
     ReportExposedTypeForInternalTypeParameterBounds = V2_3,

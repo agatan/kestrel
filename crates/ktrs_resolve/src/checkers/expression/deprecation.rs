@@ -6,7 +6,7 @@
 //!
 //! Deprecations come from `@kotlin.Deprecated`, `@kotlin.DeprecatedSinceKotlin` (against the
 //! language version, as the API version) and `@java.lang.Deprecated`. Inheritance of deprecations
-//! by overrides, accessor-specific deprecations, version requirements and typealias expansion
+//! by overrides, accessor-specific deprecations of Kotlin properties, version requirements and typealias expansion
 //! diagnostics are not ported.
 
 use ktrs_sema::hir::{Desugaring, ExprKind, Reference, ResolvedSymbol, Source, SrcKind};
@@ -15,7 +15,7 @@ use ktrs_sema::standard::standard_class_ids;
 use ktrs_sema::symbols::{AnnotationValue, CallableKind, CallableSymbol, ClassSymbol, ConstValue};
 use ktrs_sema::typesystem::LanguageVersion;
 
-use crate::checkers::context::{CheckerContext, ExprNode, Reporter, TypeRefNode};
+use crate::checkers::context::{CheckerContext, ExprNode, Reporter, Sym, TypeRefNode};
 
 /// `DeprecationLevelValue`.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -97,8 +97,49 @@ pub fn deprecation_of_annotations(annotations: &[AnnotationValue], api: Language
 
 pub(crate) fn callable_deprecation(ctx: &CheckerContext<'_>, c: CallableSymbol) -> Option<Deprecation> {
     let original = crate::member_scopes::original_or_self(c);
+    if original.kind() == CallableKind::EnumEntry {
+        let origin = original.data().origin;
+        if origin.is_java() {
+            // Java enum entries have no deprecations provider before 2.5 (`FirJavaFacade`).
+            if ctx.settings.compiler_before(2, 5) {
+                return None;
+            }
+        } else if origin.session() != Some(ctx.session) {
+            // Kotlin enum entries of other compilations are deserialized without a deprecations
+            // provider (`ClassDeserialization`): kotlinc sees module dependencies as binaries.
+            return None;
+        }
+    }
     let annotations = original.data().annotations.get()?;
     deprecation_of_annotations(annotations, ctx.language().language_version)
+}
+
+/// `getUseSitesForCallSite`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CallSite {
+    /// `FirPropertyAccessExpression`.
+    Read,
+    /// `FirVariableAssignment`.
+    Write,
+    Other,
+}
+
+/// `getDeprecation(session, callSite)`. A Java synthetic property is deprecated through its
+/// accessors (`getDeprecationsProviderFromAccessors`): the getter's deprecations apply to reads,
+/// the setter's to assignments. Accessor-specific deprecations of Kotlin properties
+/// (`@get:Deprecated`) are not ported.
+fn use_site_deprecation(ctx: &CheckerContext<'_>, c: CallableSymbol, call_site: CallSite) -> Option<Deprecation> {
+    let original = crate::member_scopes::original_or_self(c);
+    if original.kind() != CallableKind::SyntheticProperty {
+        return callable_deprecation(ctx, c);
+    }
+    let accessors = original.data().accessors.get()?;
+    let accessor = match call_site {
+        CallSite::Read => accessors.getter,
+        CallSite::Write => accessors.setter,
+        CallSite::Other => None,
+    }?;
+    callable_deprecation(ctx, accessor)
 }
 
 fn class_deprecation(ctx: &CheckerContext<'_>, c: ClassSymbol) -> Option<Deprecation> {
@@ -151,6 +192,16 @@ fn is_excluded(s: Source) -> bool {
     matches!(s.kind, SrcKind::Desugared(Desugaring::DataClassComponentFunction | Desugaring::DataClassCopyFunction | Desugaring::DataClassCopyFunctionParameter | Desugaring::PropertyFromParameter))
 }
 
+/// `isDelegatedPropertySelfAccess`: the generated accessor or delegate call of a delegated
+/// property referencing the property itself (`getValue(this, ::p)` in the accessor,
+/// `provideDelegate` in the initializer).
+fn is_delegated_property_self_access(ctx: &CheckerContext<'_>, s: Source, symbol: CallableSymbol) -> bool {
+    if !matches!(s.kind, SrcKind::Desugared(Desugaring::DelegatedPropertyGetter | Desugaring::DelegatedPropertySetter | Desugaring::DelegatedPropertySetterValueParameter | Desugaring::DelegatedPropertyDelegateExpression)) {
+        return false;
+    }
+    ctx.containing_declarations.iter().rev().take(2).any(|c| c.symbol == Some(Sym::Callable(symbol)))
+}
+
 /// `FirDeprecationChecker`.
 pub fn deprecation_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, reporter: &mut Reporter<'_>) {
     if is_excluded(e.expr.source) {
@@ -162,7 +213,13 @@ pub fn deprecation_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, reporter:
             return;
         }
     }
-    let callee = match &e.expr.kind {
+    // `FirVariableAssignment.toReference`: the assigned variable.
+    let (target, call_site) = match e.expr.kind {
+        ExprKind::Assignment { lvalue, .. } => (e.at(lvalue), CallSite::Write),
+        ExprKind::QualifiedAccess { .. } => (*e, CallSite::Read),
+        _ => (*e, CallSite::Other),
+    };
+    let callee = match &target.expr.kind {
         ExprKind::QualifiedAccess { callee, .. }
         | ExprKind::Call { callee, .. }
         | ExprKind::CallableReference { callee, .. }
@@ -174,7 +231,10 @@ pub fn deprecation_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, reporter:
         Reference::ResolvedNamed { symbol: ResolvedSymbol::Callable(c), source, .. } => (*c, *source),
         _ => return,
     };
-    let source = if source.node.is_none() { e.expr.source } else { source };
+    if is_delegated_property_self_access(ctx, e.expr.source, symbol) {
+        return;
+    }
+    let source = if source.node.is_none() { target.expr.source } else { source };
     let name = symbol.name().as_str().to_string();
     if let ExprKind::DelegatedConstructorCall { .. } = e.expr.kind {
         if let Some(d) = callable_deprecation(ctx, symbol) {
@@ -183,7 +243,7 @@ pub fn deprecation_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, reporter:
         return;
     }
     // `getWorstDeprecation`: a constructor is also deprecated through its class.
-    let mut worst = callable_deprecation(ctx, symbol);
+    let mut worst = use_site_deprecation(ctx, symbol, call_site);
     if symbol.kind() == CallableKind::Constructor {
         let class = symbol.data().dispatch_class.and_then(|id| ctx.r.class_like(ctx.session, id));
         if let Some(cd) = class.and_then(|c| class_deprecation(ctx, c)) {

@@ -1,4 +1,5 @@
-//! Java accessor implementations of inherited Kotlin properties.
+//! Java interop checked against the JDK: accessor implementations of inherited Kotlin
+//! properties, Java deprecations.
 
 use ktrs_resolve::checkers::{check_files, factory::DiagnosticSettings};
 use ktrs_resolve::harness::{build, stdlib_jar, MemoryModule};
@@ -15,6 +16,10 @@ fn diagnostics_all(source: &str, extra: &[(&str, &str)]) -> Vec<String> {
 
 /// Checker diagnostics of `sample.kt` (only `only` factories when non-empty).
 fn checked(source: &str, extra: &[(&str, &str)], only: &[&str]) -> Vec<String> {
+    checked_with(source, extra, only, DiagnosticSettings::default())
+}
+
+fn checked_with(source: &str, extra: &[(&str, &str)], only: &[&str], settings: DiagnosticSettings) -> Vec<String> {
     let mut classpath = vec![stdlib_jar().expect("kotlin-stdlib is required")];
     let home = std::env::var_os("JAVA_HOME").map(std::path::PathBuf::from).unwrap_or_else(|| {
         let output = std::process::Command::new("/usr/libexec/java_home").output().expect("find JDK");
@@ -28,7 +33,6 @@ fn checked(source: &str, extra: &[(&str, &str)], only: &[&str]) -> Vec<String> {
         name: "sample".into(), files, dependencies: vec![], friends: vec![], language: LanguageVersionSettings::default(),
     }], &classpath).resolve_all();
     assert!(project.internal_errors.is_empty(), "{:?}", project.internal_errors);
-    let settings = DiagnosticSettings::default();
     check_files(project.phase, &|file| &project.trees[file.idx()], &[FileId(0)], &|_| &settings,
         project.diagnostics.into_iter().map(|(diagnostic, _)| diagnostic).collect())
         .into_iter().filter(|diagnostic| only.is_empty() || only.contains(&diagnostic.factory))
@@ -63,4 +67,23 @@ fn throwable_message_with_java_interface_getter() {
 fn throws_annotation_from_default_imports_is_not_ambiguous() {
     let d = diagnostics_all("@Throws(IllegalStateException::class)\nfun f() {}\n", &[]);
     assert!(d.is_empty(), "{d:?}");
+}
+
+#[test]
+fn deprecated_java_enum_entries_depend_on_compiler_version() {
+    let java = [("E.java", "public enum E { A, @Deprecated B }")];
+    let source = "fun g() = E.B\nfun f(e: E) = when (e) { E.A -> 1; E.B -> 2 }\n";
+    let d = checked(source, &java, &["DEPRECATION"]);
+    assert_eq!(d.len(), 2, "{d:?}");
+    // Java enum entries get deprecations only since 2.5 (`FirJavaFacade`).
+    let settings = DiagnosticSettings { compiler_version: Some((2, 4)), ..DiagnosticSettings::default() };
+    let d = checked_with(source, &java, &["DEPRECATION"], settings);
+    assert!(d.is_empty(), "{d:?}");
+}
+
+#[test]
+fn deprecated_java_accessors_through_synthetic_properties() {
+    let java = [("B.java", "public class B { @Deprecated public int getX() { return 1; } public void setX(int v) {} public int getY() { return 1; } @Deprecated public void setY(int v) {} }")];
+    let d = checked("fun f(b: B) { b.x; b.x = 1; b.y; b.y = 2 }\n", &java, &["DEPRECATION"]);
+    assert_eq!(d.len(), 2, "{d:?}");
 }

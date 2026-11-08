@@ -1,5 +1,6 @@
 //! Port of compiler/fir/checkers/checkers.common/src/org/jetbrains/kotlin/fir/analysis/checkers/
-//! expression/FirDataClassCopyUsageWillBecomeInaccessibleChecker.kt from the Kotlin project
+//! {expression/FirDataClassCopyUsageWillBecomeInaccessibleChecker,
+//! declaration/FirDataClassNonPublicConstructorChecker}.kt from the Kotlin project
 //! (Copyright 2010-2026 JetBrains s.r.o. and Kotlin Programming Language contributors, Apache
 //! License 2.0). Modified: translated to Rust. Only data classes declared in sources are
 //! checked (their primary constructor is known).
@@ -7,7 +8,11 @@
 use ktrs_sema::hir::{DeclKind, ExprKind, Reference, ResolvedSymbol};
 use ktrs_sema::symbols::{status_flags, CallableKind, CallableSymbol, ClassSymbol, Origin, SyntheticKind};
 
-use crate::checkers::context::{CheckerContext, ExprNode, Reporter};
+use ktrs_sema::name::ClassId;
+use ktrs_sema::hir::{ClassKind, Visibility};
+
+use crate::checkers::context::{CheckerContext, DeclNode, ExprNode, Reporter, Sym};
+use crate::checkers::features::{supports, DataClassCopyRespectsConstructorVisibility};
 use crate::checkers::helpers::is_member_visible;
 
 /// `FirDataClassCopyUsageWillBecomeInaccessibleChecker`.
@@ -31,6 +36,30 @@ pub fn data_class_copy_usage_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>,
     if !is_member_visible(ctx, constructor) {
         reporter.report_deprecation(*source, "DATA_CLASS_INVISIBLE_COPY_USAGE", vec![], ctx.language());
     }
+}
+
+/// `FirDataClassNonPublicConstructorChecker`: a non-public primary constructor of a data class is
+/// exposed by `copy` until `DataClassCopyRespectsConstructorVisibility`.
+pub fn data_class_non_public_constructor_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, reporter: &mut Reporter<'_>) {
+    if supports(ctx.language(), DataClassCopyRespectsConstructorVisibility) {
+        return;
+    }
+    let Some(Sym::Class(class)) = d.symbol else { return };
+    if ctx.r.class_kind(class) != Some(ClassKind::Class) || !ctx.r.class_status(class).has(status_flags::DATA) {
+        return;
+    }
+    let Some(constructor) = primary_constructor(ctx, class) else { return };
+    if constructor.data().status.get().expect("constructor status").visibility == Visibility::Public {
+        return;
+    }
+    let annotated = class.data().annotations.get().is_some_and(|a| {
+        a.iter().any(|x| x.class_id == ClassId::from_string("kotlin/ConsistentCopyVisibility") || x.class_id == ClassId::from_string("kotlin/ExposedCopyVisibility"))
+    });
+    if annotated {
+        return;
+    }
+    let Origin::Source { file, decl, .. } = constructor.data().origin else { return };
+    reporter.report_deprecation(ctx.r.hir_file(file).decl(decl).source, "DATA_CLASS_COPY_VISIBILITY_WILL_BE_CHANGED", vec![], ctx.language());
 }
 
 /// `isDataClassCopy`: the generated `copy` of a data class.
