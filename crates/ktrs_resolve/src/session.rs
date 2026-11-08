@@ -235,12 +235,27 @@ fn next_memo_epoch() -> u64 {
     MEMO_EPOCHS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
+/// Slots of the per-thread class lookup front (direct-mapped, 16 bytes each: small enough to
+/// stay in the L1/L2 cache for the hot classes).
+const CLASS_FRONT_SLOTS: usize = 4096;
+
+/// A [`CLASS_FRONT`] slot: (session, class id, symbol or `u32::MAX` for none); session
+/// `u32::MAX` marks an empty slot.
+type FrontSlot = (u32, u32, u32);
+
+const EMPTY_SLOT: FrontSlot = (u32::MAX, 0, 0);
+
 thread_local! {
     /// Per-thread front of the sessions' class memos: hot lookups (`kotlin.Any`, `String`, ...)
     /// would otherwise bounce the shared shard locks between all worker threads. Entries are
     /// copies of published shared-memo values, valid while the epoch matches.
-    static CLASS_FRONT: std::cell::RefCell<(u64, FxHashMap<(SessionId, ClassId), Option<ClassSymbol>>)> =
-        std::cell::RefCell::new((0, FxHashMap::default()));
+    static CLASS_FRONT: std::cell::RefCell<(u64, Box<[FrontSlot]>)> =
+        std::cell::RefCell::new((0, vec![EMPTY_SLOT; CLASS_FRONT_SLOTS].into_boxed_slice()));
+}
+
+fn front_slot(session: SessionId, id: ClassId) -> usize {
+    let h = (u64::from(id.raw()) | (u64::from(session.0) << 32)).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    (h >> 52) as usize % CLASS_FRONT_SLOTS
 }
 
 impl Resolver {
@@ -284,21 +299,23 @@ impl Resolver {
     /// `session.symbolProvider.getClassLikeSymbolByClassId(id)`.
     pub fn class_like(&self, session: SessionId, id: ClassId) -> Option<ClassSymbol> {
         let epoch = self.memo_epoch.load(std::sync::atomic::Ordering::Acquire);
-        let front = CLASS_FRONT.with_borrow_mut(|(e, m)| {
+        let slot = front_slot(session, id);
+        let front = CLASS_FRONT.with_borrow_mut(|(e, slots)| {
             if *e != epoch {
                 *e = epoch;
-                m.clear();
+                slots.fill(EMPTY_SLOT);
             }
-            m.get(&(session, id)).copied()
+            let (s, c, v) = slots[slot];
+            (s == session.0 && c == id.raw()).then(|| (v != u32::MAX).then_some(ClassSymbol(v)))
         });
         if let Some(c) = front {
             return c;
         }
         let s = self.session(session);
         let c = s.class_memo.get_or_compute(id, || self.class_like_uncached(s, id));
-        CLASS_FRONT.with_borrow_mut(|(e, m)| {
+        CLASS_FRONT.with_borrow_mut(|(e, slots)| {
             if *e == epoch {
-                m.insert((session, id), c);
+                slots[slot] = (session.0, id.raw(), c.map_or(u32::MAX, |c| c.0));
             }
         });
         c
