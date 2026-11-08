@@ -62,6 +62,8 @@ mod double_negative_lambda;
 mod use_let;
 
 // Rules requiring type resolution.
+mod use_sum_of_instead_of_flat_map_size;
+mod nullable_boolean_check;
 mod use_empty_counterpart;
 mod unused_private_property;
 mod unused_private_function;
@@ -159,5 +161,7 @@ pub fn providers() -> Vec<RuleProvider> {
         unused_private_function::provider(),
         unused_private_property::provider(),
         use_empty_counterpart::provider(),
+        nullable_boolean_check::provider(),
+        use_sum_of_instead_of_flat_map_size::provider(),
     ]
 }

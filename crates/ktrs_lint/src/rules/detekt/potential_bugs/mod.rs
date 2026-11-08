@@ -15,6 +15,7 @@ mod useless_postfix_expression;
 mod util;
 
 // Rules requiring type resolution.
+mod dont_downcast_collection_types;
 mod char_array_to_string_call;
 mod nullable_to_string_call;
 mod unnecessary_not_null_check;
@@ -71,5 +72,6 @@ pub fn providers() -> Vec<RuleProvider> {
         unnecessary_not_null_check::provider(),
         nullable_to_string_call::provider(),
         char_array_to_string_call::provider(),
+        dont_downcast_collection_types::provider(),
     ]
 }
