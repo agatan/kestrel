@@ -140,6 +140,9 @@ enum Step {
     Level { group: TowerGroup, level: TowerLevel, info: StepInfo, explicit_receiver_kind: ExplicitReceiverKind, on_empty: OnEmpty, guard: Guard },
     /// `processCandidatesWithGivenImplicitReceiverAsValue` (expanded when reached).
     ImplicitReceiverBlock { receiver: ImplicitValueRef, depth: usize, group: TowerGroup, info: Rc<CallInfo>, skip_synthetics: bool },
+    /// The remaining steps of `runResolverForNoReceiver` from position `next` of its
+    /// enumeration (generated one at a time: most calls stop at an early level).
+    NoReceiverRest { next: usize, info: Rc<CallInfo>, skip_synthetics: bool },
 }
 
 /// What a task does with a successful level (`onSuccessfulLevel`).
@@ -246,6 +249,12 @@ impl<'a, 'h> TowerResolver<'a, 'h> {
         loop {
             let Some(step) = task.steps.pop_front() else { return };
             match step {
+                Step::NoReceiverRest { next, info, skip_synthetics } => {
+                    if let Some((step, after)) = no_receiver_step(&task.names, next, &info, skip_synthetics) {
+                        task.steps.push_front(Step::NoReceiverRest { next: after, info, skip_synthetics });
+                        task.steps.push_front(step);
+                    }
+                }
                 Step::ImplicitReceiverBlock { receiver, depth, group, info, skip_synthetics } => {
                     let new_steps = implicit_receiver_block_steps(&*self.ctx.host, &task.names, receiver, depth, group, &info, skip_synthetics);
                     for s in new_steps.into_iter().rev() {
@@ -640,50 +649,69 @@ fn run_resolver_for_expression_receiver(host: &dyn ResolutionHost, task: &mut Ta
     }
 }
 
-/// `runResolverForNoReceiver`.
+/// `runResolverForNoReceiver`: its steps are generated lazily ([`no_receiver_step`]).
 fn run_resolver_for_no_receiver(host: &dyn ResolutionHost, task: &mut Task, info: &Rc<CallInfo>, skip_synthetics: bool) {
-    let names = task.names.clone();
     let _ = host;
-    for (index, local) in &names.locals {
+    task.steps.push_back(Step::NoReceiverRest { next: 0, info: info.clone(), skip_synthetics });
+}
+
+/// The step at or after position `from` of the `runResolverForNoReceiver` enumeration (local
+/// scopes, then for each non-local element its scope level and its implicit receiver block),
+/// with the position after it.
+fn no_receiver_step(names: &TowerDataElementsForName, from: usize, info: &Rc<CallInfo>, skip_synthetics: bool) -> Option<(Step, usize)> {
+    let n_locals = names.locals.len();
+    let mut i = from;
+    if i < n_locals {
+        let (index, local) = &names.locals[i];
         let key = ScopeKey::Local(*index);
-        task.steps.push_back(Step::Level {
-            group: TowerGroup::EMPTY_ROOT.local(*index),
-            level: scope_level(TowerScope::Local(local.clone()), None),
-            info: StepInfo::Shared(info.clone()),
-            explicit_receiver_kind: ExplicitReceiverKind::NoExplicitReceiver,
-            on_empty: OnEmpty::AddEmptyScope(key),
-            guard: Guard::VariableAccessOrScopeNotEmpty(key),
-        });
+        return Some((
+            Step::Level {
+                group: TowerGroup::EMPTY_ROOT.local(*index),
+                level: scope_level(TowerScope::Local(local.clone()), None),
+                info: StepInfo::Shared(info.clone()),
+                explicit_receiver_kind: ExplicitReceiverKind::NoExplicitReceiver,
+                on_empty: OnEmpty::AddEmptyScope(key),
+                guard: Guard::VariableAccessOrScopeNotEmpty(key),
+            },
+            i + 1,
+        ));
     }
-    for (depth, lexical) in names.non_local().enumerate() {
-        if !lexical.is_local {
-            if let Some(scope) = &lexical.scope {
-                let key = ScopeKey::NonLocal(depth);
-                task.steps.push_back(Step::Level {
-                    group: TowerGroup::EMPTY_ROOT.non_local(depth),
-                    level: TowerLevel::ScopeBased {
-                        scope: scope.clone(),
-                        given_extension_receiver: None,
-                        with_hide_members_only: false,
-                        constructor_filter: ConstructorFilter::OnlyNested,
-                        dispatch_receiver_for_statics: lexical.static_scope_owner_symbol.map(StaticsReceiver::ImplicitQualifier),
-                    },
-                    info: StepInfo::Shared(info.clone()),
-                    explicit_receiver_kind: ExplicitReceiverKind::NoExplicitReceiver,
-                    on_empty: OnEmpty::AddEmptyScope(key),
-                    guard: Guard::VariableAccessOrScopeNotEmpty(key),
-                });
+    let non_local = &names.non_local_outer_first;
+    let n = non_local.len();
+    loop {
+        let j = i - n_locals;
+        let depth = j / 2;
+        if depth >= n {
+            return None;
+        }
+        // `nonLocalTowerDataElements.asReversed()`.
+        let lexical = &non_local[n - 1 - depth];
+        if j % 2 == 0 {
+            if !lexical.is_local {
+                if let Some(scope) = &lexical.scope {
+                    let key = ScopeKey::NonLocal(depth);
+                    let step = Step::Level {
+                        group: TowerGroup::EMPTY_ROOT.non_local(depth),
+                        level: TowerLevel::ScopeBased {
+                            scope: scope.clone(),
+                            given_extension_receiver: None,
+                            with_hide_members_only: false,
+                            constructor_filter: ConstructorFilter::OnlyNested,
+                            dispatch_receiver_for_statics: lexical.static_scope_owner_symbol.map(StaticsReceiver::ImplicitQualifier),
+                        },
+                        info: StepInfo::Shared(info.clone()),
+                        explicit_receiver_kind: ExplicitReceiverKind::NoExplicitReceiver,
+                        on_empty: OnEmpty::AddEmptyScope(key),
+                        guard: Guard::VariableAccessOrScopeNotEmpty(key),
+                    };
+                    return Some((step, i + 1));
+                }
             }
+        } else if let Some(r) = &lexical.implicit_receiver {
+            let step = Step::ImplicitReceiverBlock { receiver: r.clone(), depth, group: TowerGroup::EMPTY_ROOT.implicit(depth), info: info.clone(), skip_synthetics };
+            return Some((step, i + 1));
         }
-        if let Some(r) = &lexical.implicit_receiver {
-            task.steps.push_back(Step::ImplicitReceiverBlock {
-                receiver: r.clone(),
-                depth,
-                group: TowerGroup::EMPTY_ROOT.implicit(depth),
-                info: info.clone(),
-                skip_synthetics,
-            });
-        }
+        i += 1;
     }
 }
 
