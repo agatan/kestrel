@@ -1,8 +1,8 @@
 //! Port of core/metadata.jvm/src/jvm_module.proto,
 //! core/metadata.jvm/src/org/jetbrains/kotlin/metadata/jvm/deserialization/ModuleMapping.kt and
 //! BinaryModuleData.kt from the Kotlin project (Copyright 2010-2026 JetBrains s.r.o. and Kotlin
-//! Programming Language contributors, Apache License 2.0). Modified: translated to Rust; reading
-//! only; version compatibility is reported, not enforced (callers decide, see
+//! Programming Language contributors, Apache License 2.0). Modified: translated to Rust; version
+//! compatibility is reported, not enforced (callers decide, see
 //! [`ModuleMapping::version`]).
 
 use std::collections::HashMap;
@@ -316,5 +316,125 @@ mod tests {
         for len in 0..FIXTURE.len() {
             let _ = ModuleMapping::parse(&FIXTURE[..len]);
         }
+    }
+}
+
+impl super::writer::EncodeMessage for Module {
+    fn encode(&self, w: &mut super::writer::ProtoWriter) {
+        for part in &self.package_parts {
+            w.message(1, part);
+        }
+        for part in &self.metadata_parts {
+            w.message(2, part);
+        }
+        for name in &self.jvm_package_name {
+            w.data(3, name.as_bytes());
+        }
+        if let Some(table) = &self.string_table {
+            w.message(4, table);
+        }
+        if let Some(table) = &self.qualified_name_table {
+            w.message(5, table);
+        }
+        for annotation in &self.annotation {
+            w.message(6, annotation);
+        }
+        for class in &self.optional_annotation_class {
+            w.message(16, class);
+        }
+    }
+}
+impl super::writer::EncodeMessage for PackagePartsProto {
+    fn encode(&self, w: &mut super::writer::ProtoWriter) {
+        w.data(1, self.package_fq_name.as_bytes());
+        for name in &self.short_class_name {
+            w.data(2, name.as_bytes());
+        }
+        w.packed(3, &self.multifile_facade_short_name_id);
+        for name in &self.multifile_facade_short_name {
+            w.data(4, name.as_bytes());
+        }
+        for name in &self.class_with_jvm_package_name_short_name {
+            w.data(5, name.as_bytes());
+        }
+        w.packed(6, &self.class_with_jvm_package_name_package_id);
+        w.packed(
+            7,
+            &self.class_with_jvm_package_name_multifile_facade_short_name_id,
+        );
+    }
+}
+
+/// Serializes a `META-INF/<module-name>.kotlin_module` file. Version numbers and flags use
+/// big-endian integers before the module protobuf, as in `ModuleMappingKt.serializeToByteArray`.
+/// Package parts are JVM short names (e.g. `FooKt`); package names are dot-separated.
+pub fn write_module_mapping(version: &[i32], strict: bool, module: &Module) -> Result<Vec<u8>> {
+    use super::writer::EncodeMessage;
+    if version.is_empty() || version.len() > MAX_LENGTH {
+        return Err(Error::MalformedMetadata(
+            ".kotlin_module: invalid version length".into(),
+        ));
+    }
+    let mut bytes = Vec::new();
+    bytes.extend((version.len() as i32).to_be_bytes());
+    for number in version {
+        bytes.extend(number.to_be_bytes());
+    }
+    if is_kotlin_1_4_or_later(&BinaryVersion::new(version.to_vec())) {
+        let flags = if strict {
+            STRICT_METADATA_VERSION_SEMANTICS_FLAG
+        } else {
+            0
+        };
+        bytes.extend(flags.to_be_bytes());
+    } else if strict {
+        return Err(Error::MalformedMetadata(
+            ".kotlin_module: strict semantics require version >= 1.4".into(),
+        ));
+    }
+    bytes.extend(module.to_bytes());
+    Ok(bytes)
+}
+
+#[cfg(test)]
+mod writer_tests {
+    use super::*;
+    #[test]
+    fn kotlin_module_roundtrip_preserves_packages_and_facades() {
+        let fixture =
+            include_bytes!("../../tests/fixtures/kotlin/META-INF/fixture-module.kotlin_module");
+        let original = ModuleMapping::parse(fixture).unwrap();
+        let version = &original.version.version.numbers;
+        let bytes = write_module_mapping(version, false, &original.module).unwrap();
+        let decoded = ModuleMapping::parse(&bytes).unwrap();
+        assert_eq!(original.module, decoded.module);
+        assert_eq!(original.packages, decoded.packages);
+        assert_eq!(bytes, fixture);
+    }
+    #[test]
+    fn writes_empty_and_multifile_packages() {
+        let module = Module {
+            package_parts: vec![PackagePartsProto {
+                package_fq_name: "test.pkg".into(),
+                short_class_name: vec!["OneKt".into(), "Both__TwoKt".into()],
+                multifile_facade_short_name_id: vec![0, 1],
+                multifile_facade_short_name: vec!["Both".into()],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let bytes = write_module_mapping(&[2, 4, 0], true, &module).unwrap();
+        let decoded = ModuleMapping::parse(&bytes).unwrap();
+        let package = decoded.find_package_parts("test.pkg").unwrap();
+        assert_eq!(
+            package.parts().collect::<Vec<_>>(),
+            ["test/pkg/OneKt", "test/pkg/Both__TwoKt"]
+        );
+        assert_eq!(
+            package.multifile_facade_name("test/pkg/Both__TwoKt"),
+            Some("test/pkg/Both")
+        );
+        assert!(write_module_mapping(&[], false, &module).is_err());
+        assert!(write_module_mapping(&[1, 3, 0], true, &module).is_err());
     }
 }

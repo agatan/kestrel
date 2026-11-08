@@ -1,7 +1,6 @@
 //! Port of core/metadata.jvm/src/org/jetbrains/kotlin/metadata/jvm/deserialization/BitEncoding.java
 //! and utfEncoding.kt from the Kotlin project (Copyright 2010-2026 JetBrains s.r.o. and Kotlin
-//! Programming Language contributors, Apache License 2.0). Modified: translated to Rust; decoding
-//! only.
+//! Programming Language contributors, Apache License 2.0). Modified: translated to Rust.
 //!
 //! `@Metadata.d1` stores protobuf bytes as Java strings. Strings are processed as UTF-16 code
 //! units, exactly like the Java implementation (`(byte) s.charAt(i)`).
@@ -137,4 +136,26 @@ mod tests {
         assert!(decode_bytes::<&str>(&[]).unwrap().is_empty());
         assert!(decode_bytes(&[""]).unwrap().is_empty());
     }
+}
+
+/// Encodes protobuf bytes using Kotlin's current UTF-8 mode (`BitEncoding.encodeBytes`).
+/// Each byte becomes a character in U+0000..U+00FF; chunks fit a JVM modified-UTF8 constant.
+pub fn encode_bytes(data: &[u8]) -> Vec<String> {
+    let mut result = Vec::new();
+    let mut current = String::from("\0");
+    let mut length = 2usize; // Modified UTF-8 encodes the marker as C0 80.
+    for &byte in data {
+        let width = if byte == 0 || byte >= 128 { 2 } else { 1 };
+        current.push(char::from(byte));
+        length += width;
+        if length >= 65534 {
+            result.push(current);
+            current = String::new();
+            length = 0;
+        }
+    }
+    if !current.is_empty() {
+        result.push(current);
+    }
+    result
 }

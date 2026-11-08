@@ -15,6 +15,7 @@ pub mod proto;
 mod protobuf;
 pub mod type_table;
 pub mod version;
+pub mod writer;
 
 pub use builtins::BuiltInsPackageFragment;
 pub use module_mapping::{ModuleMapping, PackageParts};

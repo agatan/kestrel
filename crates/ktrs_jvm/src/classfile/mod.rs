@@ -9,6 +9,7 @@ mod annotations;
 mod constant_pool;
 mod reader;
 pub mod signature;
+pub mod writer;
 
 use std::borrow::Cow;
 
