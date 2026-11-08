@@ -256,6 +256,7 @@ impl BodyResolver {
                 arguments: vec![Argument { expr: argument, kind: ArgumentKind::Positional, source }],
                 origin: CallOrigin::Regular,
                 is_implicit_invoke: false,
+                is_call_with_explicit_receiver: false,
                 resolved: None,
             },
             None,

@@ -221,13 +221,13 @@ impl BodyResolver {
                 None => return id,
             },
         };
-        let (origin, is_implicit_invoke) = match self.kind(id) {
-            ExprKind::Call { origin, is_implicit_invoke, .. } => (*origin, *is_implicit_invoke),
-            _ => (CallOrigin::Regular, false),
+        let (origin, is_implicit_invoke, is_call_with_explicit_receiver) = match self.kind(id) {
+            ExprKind::Call { origin, is_implicit_invoke, is_call_with_explicit_receiver, .. } => (*origin, *is_implicit_invoke, *is_call_with_explicit_receiver),
+            _ => (CallOrigin::Regular, false, false),
         };
         let explicit_receiver = self.explicit_receiver_of(id).map(|e| ExplicitReceiver::Expr(self.xref(e)));
         let init = CallInfoInit {
-            call_site: CallSite::FunctionCall { expr: r, origin, is_implicit_invoke, is_call_with_explicit_receiver: explicit_receiver.is_some() },
+            call_site: CallSite::FunctionCall { expr: r, origin, is_implicit_invoke, is_call_with_explicit_receiver },
             call_kind: CallKind::Function,
             name,
             explicit_receiver,

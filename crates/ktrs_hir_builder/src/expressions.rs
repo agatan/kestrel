@@ -383,7 +383,7 @@ impl Builder<'_> {
     pub(crate) fn call(&mut self, source: Source, callee: Reference, receiver: Option<ExprId>, arguments: Vec<Argument>, origin: CallOrigin) -> ExprId {
         self.expr(
             source,
-            ExprKind::Call { callee, explicit_receiver: receiver, type_arguments: Vec::new(), arguments, origin, is_implicit_invoke: false, resolved: None },
+            ExprKind::Call { callee, explicit_receiver: receiver, type_arguments: Vec::new(), arguments, origin, is_implicit_invoke: false, is_call_with_explicit_receiver: false, resolved: None },
         )
     }
 
@@ -1670,7 +1670,7 @@ impl Builder<'_> {
                     type_arguments: Vec::new(),
                     arguments,
                     origin: CallOrigin::Regular,
-                    is_implicit_invoke: receiver_for_invoke.is_some(), resolved: None
+                    is_implicit_invoke: receiver_for_invoke.is_some(), is_call_with_explicit_receiver: false, resolved: None
                 },
             )
         };
@@ -1754,7 +1754,7 @@ impl Builder<'_> {
             new_arguments.extend(arguments);
             let e = self.expr(
                 source,
-                ExprKind::Call { callee, explicit_receiver, type_arguments, arguments: new_arguments, origin, is_implicit_invoke: true, resolved: None },
+                ExprKind::Call { callee, explicit_receiver, type_arguments, arguments: new_arguments, origin, is_implicit_invoke: true, is_call_with_explicit_receiver: true, resolved: None },
             );
             self.e_mut(e).annotations = old.annotations;
             return e;

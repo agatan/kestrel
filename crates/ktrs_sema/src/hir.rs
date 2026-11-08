@@ -1128,6 +1128,10 @@ pub enum ExprKind {
         origin: CallOrigin,
         /// `FirImplicitInvokeCall` (`expr(args)` → `expr.invoke(args)`).
         is_implicit_invoke: bool,
+        /// `FirImplicitInvokeCall.isCallWithExplicitReceiver`: an implicit invoke selector whose
+        /// receiver became the first argument (`a.(f)()`, `convertFirSelector`). Only set
+        /// together with `is_implicit_invoke`.
+        is_call_with_explicit_receiver: bool,
         resolved: Option<Box<ResolvedAccess>>,
     },
     /// `FirComponentCall` (`componentN()` of a positional destructuring declaration).
