@@ -39,7 +39,7 @@ mod tests {
     typed_case!(reports_string_format_call_with_template_but_without_explicit_locale, "", r#"fun x() {
     String.format("%d", 1)
 }"#, 1);
-    typed_case!(zz_probe_multiline_elvis_arguments, "", r#"class H(val id: Int)
+    typed_case!(reports_multiline_format_extension_call_with_elvis_arguments, "", r#"class H(val id: Int)
 fun f(a: H?, b: H?): String {
     return "x: %s, y: %s".format(
         a?.id ?: "none",
