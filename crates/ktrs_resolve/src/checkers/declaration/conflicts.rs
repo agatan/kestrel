@@ -193,6 +193,9 @@ fn is_conflict(ctx: &CheckerContext<'_>, a: Conflicting, b: Conflicting) -> bool
         return false;
     }
     let (Conflicting::Callable(a), Conflicting::Callable(b)) = (a, b) else { return true };
+    if are_compatible_main_functions(ctx, a, b) {
+        return false;
+    }
     let is_final = |c: CallableSymbol| {
         c.data().status.get().is_some_and(|s| s.modality == ktrs_sema::hir::Modality::Final)
     };
@@ -213,6 +216,58 @@ fn is_conflict(ctx: &CheckerContext<'_>, a: Conflicting, b: Conflicting) -> bool
     let (ca, cb) = (contexts(a), contexts(b));
     let shadows = |x: &[TypeId], y: &[TypeId]| x.iter().all(|tx| y.iter().any(|ty| crate::checkers::helpers::is_subtype_of(ctx, *ty, *tx)));
     shadows(&cb, &ca) && shadows(&ca, &cb)
+}
+
+/// `areCompatibleMainFunctions`: `main` functions of different files do not conflict.
+fn are_compatible_main_functions(ctx: &CheckerContext<'_>, a: CallableSymbol, b: CallableSymbol) -> bool {
+    let file = |c: CallableSymbol| match c.data().origin {
+        Origin::Source { file, .. } => Some(file),
+        _ => None,
+    };
+    file(a) != file(b) && represents_main_function_allowing_conflicting_overloads(ctx, a) && represents_main_function_allowing_conflicting_overloads(ctx, b)
+}
+
+/// `representsMainFunctionAllowingConflictingOverloads`.
+fn represents_main_function_allowing_conflicting_overloads(ctx: &CheckerContext<'_>, c: CallableSymbol) -> bool {
+    let data = c.data();
+    if c.kind() != CallableKind::Function || c.name().as_str() != "main" || data.id.class.is_some() {
+        return false;
+    }
+    // `isAllowedForMainFunction`: the default status, except that `suspend` and the
+    // return value status may be present.
+    let Some(status) = data.status.get() else { return false };
+    if status.visibility != ktrs_sema::hir::Visibility::Public && status.modality != ktrs_sema::hir::Modality::Final {
+        return false;
+    }
+    let ignored = status_flags::SUSPEND | status_flags::HAS_STABLE_PARAMETER_NAMES | status_flags::RETURN_VALUE_MUST_USE | status_flags::RETURN_VALUE_IGNORABLE;
+    if status.flags & !ignored != 0 {
+        return false;
+    }
+    let Some(sig) = data.signature.get() else { return false };
+    if sig.receiver.is_some() || !data.type_parameters.is_empty() || !sig.context_parameters.is_empty() {
+        return false;
+    }
+    let Some(&return_type) = data.return_type.get() else { return false };
+    if !ktrs_sema::typesystem::type_utils::is_unit(crate::checkers::helpers::fully_expanded(ctx, return_type)) {
+        return false;
+    }
+    match sig.value_parameters.as_slice() {
+        [] => true,
+        [p] => {
+            // Only `Array<String>` and `Array<out String>`.
+            let t = crate::checkers::helpers::fully_expanded(ctx, p.ty);
+            if t.class_id() != Some(ClassId::from_string("kotlin/Array")) {
+                return false;
+            }
+            match t.type_arguments() {
+                [ktrs_sema::types::Projection::Invariant(e) | ktrs_sema::types::Projection::Out(e)] => {
+                    crate::checkers::helpers::fully_expanded(ctx, *e).class_id() == Some(ClassId::from_string("kotlin/String")) && !e.is_marked_nullable()
+                }
+                _ => false,
+            }
+        }
+        _ => false,
+    }
 }
 
 /// `FirDeclarationCollector.collect`: declarations by representation, with their conflicts.

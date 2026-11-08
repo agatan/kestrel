@@ -229,6 +229,23 @@ fn conflicts() {
 }
 
 #[test]
+fn main_functions_of_different_files_do_not_conflict() {
+    if stdlib_jar().is_none() {
+        return;
+    }
+    let only = &["CONFLICTING_OVERLOADS"];
+    let d = check_resolved_with(
+        "fun main() {}\nfun helper(x: Int) {}\n",
+        &[("other.kt", "fun main() {}\nfun helper(y: Int) {}\n"), ("third.kt", "fun main(args: Array<String>) {}\n")],
+        only,
+    );
+    assert_eq!(d, vec![r#"CONFLICTING_OVERLOADS@14..32 "fun helper(x: Int)"(helper)"#], "{d:#?}");
+    // A `main` that is not an entry point (receiver, non-Unit, other parameter types) conflicts.
+    let d = check_resolved_with("fun main(): Int = 1\n", &[("other.kt", "fun main(): Int = 2\n")], only);
+    assert_eq!(names(&d), vec!["CONFLICTING_OVERLOADS"], "{d:#?}");
+}
+
+#[test]
 fn overrides_and_parameter_names() {
     if stdlib_jar().is_none() {
         return;
