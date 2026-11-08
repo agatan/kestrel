@@ -487,6 +487,14 @@ impl BodyResolver {
         self.set_callee(call, Reference::ConeError { name, diagnostic: d, source });
     }
 
+    /// `ConeUnresolvedNameError(Name.identifier(operation.operator))` replacing the callee of the
+    /// chosen call of an indexed augmented assignment none of whose forms resolves.
+    pub fn report_unresolved_augmented_operator(&mut self, call: ExprId, source: Source, operator: &'static str) {
+        let name = ktrs_sema::name::Name::identifier(operator);
+        let d = self.call_cone(&crate::calls::diagnostics::ConeCallDiagnostic::UnresolvedName { name, operator_token: None, receiver_type: None }, source, Some(source));
+        self.set_callee(call, Reference::ConeError { name, diagnostic: d, source });
+    }
+
     /// `FirCallResolver.resolveDelegatingConstructorCall` + completion.
     pub fn resolve_delegated_constructor_call(&mut self, id: ExprId) -> ExprId {
         let ExprKind::DelegatedConstructorCall { arguments, is_this, constructed_type, callee_source, .. } = self.kind(id).clone() else { unreachable!() };

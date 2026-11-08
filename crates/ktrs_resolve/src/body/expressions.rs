@@ -1580,6 +1580,13 @@ impl BodyResolver {
         let ExprKind::IndexedAccessAugmentedAssignment { op, lhs_get_call, rhs, array_access_source } = self.kind(id).clone() else { unreachable!() };
         let source = self.e(id).source;
         let fake = source.with_kind(augmented_source_kind(op));
+        // `enterCallArguments(indexedAccessAugmentedAssignment, listOf(rhs))`
+        let lambdas: Vec<crate::dfa::host::DeclKey> = match self.kind(rhs) {
+            ExprKind::AnonymousFunction(d) => vec![self.dkey(*d)],
+            _ => Vec::new(),
+        };
+        let ar = self.xref(id);
+        self.with_dfa(|d, h| d.enter_call_arguments(h, ar, false, &lambdas));
         // The get call: receiver and index arguments are resolved once.
         let receiver = self.explicit_receiver_of(lhs_get_call).expect("indexed access receiver");
         let receiver = self.transform_as_explicit_receiver(receiver, ResolutionMode::RECEIVER_RESOLUTION, false);
@@ -1588,23 +1595,55 @@ impl BodyResolver {
         let get_call = self.transform_function_call_internal(lhs_get_call, ResolutionMode::CONTEXT_DEPENDENT, CallResolutionMode::OptionForAugmentedAssignment);
         let get_call = self.complete_call(get_call, &ResolutionMode::RECEIVER_RESOLUTION, false);
         let right = self.transform_expr(rhs, ResolutionMode::CONTEXT_DEPENDENT);
+        self.with_dfa(|d, h| d.exit_call_arguments(h));
+        // a.get(b).plusAssign(c)
         let assign_call = self.build_operator_call(assign_operator_name(op), fake, Source::NONE, get_call, vec![right]);
         let resolved_assign = self.transform_function_call_internal(assign_call, ResolutionMode::CONTEXT_DEPENDENT, CallResolutionMode::OptionForAugmentedAssignment);
-        if self.candidate_is_successful(resolved_assign) == Some(true) {
-            return self.complete_call(resolved_assign, &ResolutionMode::ContextIndependent, false);
-        }
-        // `a.set(i, a.get(i).plus(b))`
+        let assign_ok = self.candidate_is_successful(resolved_assign) == Some(true);
+        let choose_assign = |this: &mut Self| {
+            let r = this.xref(resolved_assign);
+            this.with_dfa(|d, h| d.enter_function_call(h, r));
+            let completed = this.complete_call(resolved_assign, &ResolutionMode::ContextIndependent, false);
+            this.with_dfa(|d, h| d.exit_function_call(h, r, true, true));
+            completed
+        };
+        // a.set(b, a.get(b).plus(c))
         let operator_call = self.build_operator_call(simple_operator_name(op), fake, Source::NONE, get_call, vec![right]);
         let operator_call = self.transform_function_call_internal(operator_call, ResolutionMode::CONTEXT_DEPENDENT, CallResolutionMode::OptionForAugmentedAssignment);
-        let operator_call = self.complete_call(operator_call, &ResolutionMode::ContextIndependent, false);
+        let operator_ok = self.candidate_is_successful(operator_call) == Some(true);
+        // If `plus` is already inapplicable, `set` is not tried.
+        if assign_ok && !operator_ok {
+            return choose_assign(self);
+        }
         let index_args = self.raw_arguments_of(get_call).unwrap_or_default();
         let mut set_args: Vec<ExprId> = index_args.iter().map(|a| a.expr).collect();
         set_args.push(operator_call);
         let set_call = self.build_operator_call(Name::identifier("set"), array_access_source, Source::NONE, receiver, set_args);
         let set_call = self.transform_function_call_internal(set_call, ResolutionMode::ContextIndependent, CallResolutionMode::OptionForAugmentedAssignment);
-        let set_call = self.complete_call(set_call, &ResolutionMode::ContextIndependent, false);
-        let unit = self.builtin_types().unit;
-        self.alloc(source.with_kind(Desugaring::IndexedAssignmentCoercionBlock), ExprKind::Block { statements: vec![Stmt::Expr(set_call)] }, Some(unit))
+        let set_ok = self.candidate_is_successful(set_call) == Some(true);
+        let choose_set = |this: &mut Self| {
+            let r = this.xref(set_call);
+            this.with_dfa(|d, h| d.enter_function_call(h, r));
+            let set_call = this.complete_call(set_call, &ResolutionMode::ContextIndependent, false);
+            this.with_dfa(|d, h| d.exit_function_call(h, r, true, true));
+            let unit = this.builtin_types().unit;
+            this.alloc(source.with_kind(Desugaring::IndexedAssignmentCoercionBlock), ExprKind::Block { statements: vec![Stmt::Expr(set_call)] }, Some(unit))
+        };
+        match (assign_ok, set_ok) {
+            (true, true) => {
+                let r = choose_assign(self);
+                self.report_operator_ambiguity(r, source, set_call);
+                r
+            }
+            (true, false) => choose_assign(self),
+            (false, true) => choose_set(self),
+            (false, false) => {
+                // `reportUnresolvedReference`: `ConeUnresolvedNameError(operation.operator)`.
+                let r = choose_assign(self);
+                self.report_unresolved_augmented_operator(r, source, augmented_operator_token(op));
+                r
+            }
+        }
     }
 }
 
@@ -1625,6 +1664,17 @@ fn augmented_source_kind(op: AugmentedOperator) -> Desugaring {
         AugmentedOperator::TimesAssign => Desugaring::DesugaredTimesAssign,
         AugmentedOperator::DivAssign => Desugaring::DesugaredDivAssign,
         AugmentedOperator::RemAssign => Desugaring::DesugaredRemAssign,
+    }
+}
+
+/// `FirOperation.operator` of an augmented assignment.
+fn augmented_operator_token(op: AugmentedOperator) -> &'static str {
+    match op {
+        AugmentedOperator::PlusAssign => "+=",
+        AugmentedOperator::MinusAssign => "-=",
+        AugmentedOperator::TimesAssign => "*=",
+        AugmentedOperator::DivAssign => "/=",
+        AugmentedOperator::RemAssign => "%=",
     }
 }
 
