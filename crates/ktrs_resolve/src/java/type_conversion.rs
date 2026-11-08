@@ -397,7 +397,7 @@ fn recursion_marker(p: TypeParamId) -> TypeId {
 }
 
 fn is_recursion_marker(t: TypeId) -> bool {
-    matches!(t.kind(), TypeKind::Error { kind: ErrorKind::Other(s), .. } if s.starts_with("RecursiveTypeParameterDuringErasure:"))
+    matches!(t.kind(), TypeKind::Error { kind, .. } if matches!(&**kind, ErrorKind::Other(s) if s.starts_with("RecursiveTypeParameterDuringErasure:")))
 }
 
 /// `ConeKotlinType.eraseAsUpperBound`.

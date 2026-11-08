@@ -244,7 +244,7 @@ pub enum TypeKind {
     IntegerLiteral { lit: IntegerLiteral, nullable: bool },
     /// `ConeErrorType`. `id` makes every error distinct (FIR uses identity equality).
     /// `nullable` is `Boolean?` upstream: `None` means unknown (`canBeNull` is then true).
-    Error { id: u32, kind: ErrorKind, delegated: Option<TypeId>, nullable: Option<bool> },
+    Error { id: u32, kind: Box<ErrorKind>, delegated: Option<TypeId>, nullable: Option<bool> },
     /// `ConeDynamicType` (JS only, kept for completeness).
     Dynamic { lower: TypeId, upper: TypeId },
 }
@@ -312,10 +312,10 @@ impl TypeId {
         Self::of(TypeKind::DefinitelyNotNull { original })
     }
     pub fn error(kind: ErrorKind) -> TypeId {
-        Self::of(TypeKind::Error { id: fresh_unique(), kind, delegated: None, nullable: None })
+        Self::of(TypeKind::Error { id: fresh_unique(), kind: Box::new(kind), delegated: None, nullable: None })
     }
     pub fn error_with(kind: ErrorKind, delegated: Option<TypeId>, nullable: Option<bool>) -> TypeId {
-        Self::of(TypeKind::Error { id: fresh_unique(), kind, delegated, nullable })
+        Self::of(TypeKind::Error { id: fresh_unique(), kind: Box::new(kind), delegated, nullable })
     }
     /// `ConeCapturedType(constructor = ConeCapturedTypeConstructor(...))`.
     pub fn new_captured(data: CapturedConstructorData) -> TypeId {

@@ -90,7 +90,7 @@ impl StandardOverrideChecker {
     pub fn is_equal_types(&self, candidate_type: TypeId, base_type: TypeId, substitutor: &ScopeSubstitutor) -> bool {
         if let (TypeKind::Error { kind: a, .. }, TypeKind::Error { kind: b, .. }) = (candidate_type.kind(), base_type.kind()) {
             // `maybeEqualErrorTypes`: unresolved user types with the same qualifier.
-            return match (a, b) {
+            return match (&**a, &**b) {
                 (ktrs_sema::types::ErrorKind::UnresolvedType(x), ktrs_sema::types::ErrorKind::UnresolvedType(y)) => x == y,
                 _ => false,
             };
