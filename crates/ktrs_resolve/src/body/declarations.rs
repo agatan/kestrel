@@ -454,6 +454,8 @@ impl BodyResolver {
             // fallthrough: resolve
         } else if let DeclRef::File(_) = r {
             if f.body.is_some_and(|b| self.phase.resolved(self.file.id, b.body).is_some()) {
+                // The IMPLICIT_TYPES resolution of the body skipped the annotations.
+                self.transform_declaration_annotations(r);
                 return;
             }
         }
@@ -1092,6 +1094,8 @@ impl BodyResolver {
         let tps = self.create_local_type_parameters(&f.type_parameters);
         let _ = tps;
         self.resolve_local_type_parameter_bounds(&f.type_parameters);
+        // `anonymousFunction.transformAnnotations` (e.g. `list.map @Suppress("x") { .. }`).
+        self.transform_declaration_annotations(DeclRef::Local(d));
         let _ = self.resolve_type_ref_in_body(f.return_type);
         if let Some(r) = &f.receiver {
             let _ = self.resolve_type_ref_in_body(r.type_ref);

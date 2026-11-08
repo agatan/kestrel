@@ -1871,6 +1871,11 @@ impl Builder<'_> {
         };
         let annotations = self.convert_annotation_entries(&expression.annotation_entries(t));
         match result {
+            // `FirAnonymousFunctionExpression.annotations` are those of its anonymous function.
+            Fir::Expr(e) if matches!(self.e_mut(e).kind, ExprKind::AnonymousFunction(_)) => {
+                let ExprKind::AnonymousFunction(d) = self.e_mut(e).kind else { unreachable!() };
+                self.d_mut(d).annotations.extend(annotations)
+            }
             Fir::Expr(e) => self.e_mut(e).annotations.extend(annotations),
             Fir::Decl(d) => self.d_mut(d).annotations.extend(annotations),
         }

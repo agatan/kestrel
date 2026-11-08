@@ -95,6 +95,9 @@ mod double_negative_expression;
 
 mod multiline_lambda_it_parameter;
 
+mod forbidden_annotation;
+mod forbidden_method_call;
+mod max_chained_calls_on_same_line;
 mod use_data_class;
 
 mod forbidden_named_param;
@@ -104,6 +107,9 @@ pub fn providers() -> Vec<RuleProvider> {
     vec![
         forbidden_opt_in::provider(),
         unnecessary_inner_class::provider(),
+        forbidden_annotation::provider(),
+        forbidden_method_call::provider(),
+        max_chained_calls_on_same_line::provider(),
         use_data_class::provider(),
         forbidden_named_param::provider(),
         multiline_lambda_it_parameter::provider(),

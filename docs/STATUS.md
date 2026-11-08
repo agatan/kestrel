@@ -36,7 +36,7 @@ classpaths) is exported with the private registry token obtained by Gradle itsel
 | Body conformance (resolution/inference, latest-LV config, ~10,050 tests, 0 aborted) | precision 58.6%, recall 64.6% (~69% of FPs are in experimental-feature tests) |
 | Checker conformance | precision 88.2%, recall 81.2% (scored factories) |
 | Conformance runners | sharded child processes, < 1.4 GB, 13-19 s per suite |
-| detekt rules | 134 syntax rules + 82/93 type-resolution rules (all 43 default-active) |
+| detekt rules | 134 syntax rules + 85/93 type-resolution rules (all 43 default-active) |
 | ktlint wrapper rules | 100/100 |
 | Custom rules | YAML pattern rules (`ktrs-rules.yml`) and JS/TS script rules (embedded QuickJS); examples in `docs/examples/ktrs-rules.yml`; real-project typed lint with them: 5.2 s |
 
@@ -107,7 +107,7 @@ depends on. Model export only needs Gradle configuration.
 4. Resolver facts needed by lint rules: UNREACHABLE_CODE, extension `invoke`, `"".isEmpty()`
    resolving to kotlin.text, `this.x =` in object literals, delegated local types, sources
    of for-loop/delegate calls, suspend conversion of callable references, `suspend {}`.
-5. Remaining 11 detekt type rules (none default-active); 12 rules landed on 2026-11-08 with
+5. Remaining 8 detekt type rules (none default-active); 12 rules landed on 2026-11-08 with
    their upstream cases, nine more are partial ports in `docs/wip/`; see
    `crates/ktrs_lint/src/rules/detekt/TYPE_RESOLUTION_RULES.md` for the rule list and exclusion
    reasons. Lint release tests: 5,175 passed, 0 failed, 108 ignored; no new

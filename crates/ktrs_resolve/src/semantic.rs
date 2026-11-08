@@ -96,6 +96,43 @@ fn reference_source(r: &Reference) -> Option<ktrs_sema::hir::Source> {
 }
 
 impl<'t> FileSemantic<'t> {
+    /// `resolveToCall()` of the operation reference of `==`/`!=` (`FirEqualityOperatorCall`):
+    /// the `equals` member of the left operand's class, called on it with the right operand.
+    fn equality_operator_call(&self, node: NodeId) -> Option<api::CallInfo> {
+        let t = self.tree;
+        if t.node(node).kind != OPERATION_REFERENCE {
+            return None;
+        }
+        let binary = t.parent(node).filter(|p| t.node(*p).kind == BINARY_EXPRESSION)?;
+        if !t.children(node).any(|c| matches!(t.node(c).kind, EQEQ | EXCLEQ)) {
+            return None;
+        }
+        let mut operands = t.children(binary).filter(|c| ktrs_lint_psi_is_expression(t.node(*c).kind));
+        let (left, right) = (operands.next()?, operands.next()?);
+        let left_type = tid(SemanticBackend::expression_type(self, left)?);
+        let env = self.phase.r.env(self.session);
+        let class = env.expand_type_alias(left_type).unwrap_or(left_type).lower_bound_if_flexible().class_id()?;
+        let class = SymbolHandle::Class(self.phase.r.class_like(self.session, class)?.0);
+        let equals = SemanticBackend::member_scope_callables(self, class).into_iter().find(|f| {
+            let SymbolHandle::Callable(c) = *f else { return false };
+            let c = CallableSymbol(c);
+            c.kind() == CallableKind::Function && c.name().as_str() == "equals" && c.data().signature.get().is_some_and(|s| s.value_parameters.len() == 1)
+        })?;
+        Some(api::CallInfo {
+            kind: api::CallKind::Function,
+            symbol: equals,
+            node,
+            dispatch_receiver: Some(th(left_type)),
+            extension_receiver: None,
+            explicit_receiver: Some(left),
+            arguments: vec![api::CallArgument { node: right, parameter: 0, is_spread: false }],
+            type_arguments: Vec::new(),
+            is_implicit_invoke: false,
+            return_type: Some(th(ktrs_sema::typesystem::type_utils::standard_types().boolean)),
+            implicit_receiver: None,
+        })
+    }
+
     /// `KtValueArgumentName.referenceExpression.mainReference`: the name of a named argument
     /// refers to the parameter of the callee it names.
     fn argument_name_parameter(&self, node: NodeId) -> Option<SymbolHandle> {
@@ -758,9 +795,20 @@ impl SemanticBackend for FileSemantic<'_> {
     }
 
     fn is_package_reference(&self, node: NodeId) -> bool {
-        self.exprs.get(&node.0).is_some_and(|&(b, e)| {
-            matches!(&self.arena(b).expr(e).kind, ExprKind::ResolvedQualifier(q) if q.symbol.is_none() && q.class_id.is_none())
-        })
+        if let Some(&(b, e)) = self.exprs.get(&node.0) {
+            return matches!(&self.arena(b).expr(e).kind, ExprKind::ResolvedQualifier(q) if q.symbol.is_none() && q.class_id.is_none());
+        }
+        // The package part of a package-qualified call (`kotlin.run { }`) has no FIR expression;
+        // its reference resolves to a `KaPackageSymbol`.
+        let t = self.tree;
+        if !matches!(t.node(node).kind, REFERENCE_EXPRESSION | DOT_QUALIFIED_EXPRESSION) {
+            return false;
+        }
+        let text: String = t.node_text(node).chars().filter(|c| !c.is_whitespace()).collect();
+        if text.is_empty() || !text.split('.').all(|p| !p.is_empty() && p.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '`')) {
+            return false;
+        }
+        self.phase.r.has_package(self.session, ktrs_sema::name::FqName::parse(&text.replace('`', "")))
     }
 
     fn type_abbreviation(&self, ty: TypeHandle) -> Option<TypeHandle> {
@@ -801,6 +849,9 @@ impl SemanticBackend for FileSemantic<'_> {
     }
 
     fn call(&self, node: NodeId) -> Option<api::CallInfo> {
+        if let Some(info) = self.equality_operator_call(node) {
+            return Some(info);
+        }
         // On a function-valued callee name the Analysis API resolves the variable access;
         // the enclosing call expression resolves its implicit invoke.
         let t = self.tree;
