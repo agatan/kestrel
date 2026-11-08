@@ -95,6 +95,21 @@ pub fn check_file(input: &FileInput<'_>, checkers: &Checkers) -> Vec<Diagnostic>
     c.reporter.diagnostics
 }
 
+/// The JVM checkers' output for a file of `phase` (unfiltered, see [`finish_file`]). A run that
+/// took no settings-dependent branch computes what any settings would, so it is recorded in the
+/// phase and reused (the lint semantic view checks with default settings).
+pub fn check_file_settings_independent(phase: &crate::body::BodyPhase, input: &FileInput<'_>) -> Vec<Diagnostic> {
+    let file = input.r.session(input.session).file(input.file_idx).id;
+    if let Some(recorded) = phase.checker_diagnostics(file) {
+        return recorded.to_vec();
+    }
+    let (diagnostics, dependent) = factory::observe_settings_dependence(|| check_file(input, Checkers::jvm()));
+    if !dependent {
+        phase.record_checker_diagnostics(file, diagnostics.clone());
+    }
+    diagnostics
+}
+
 /// The final diagnostics of a file from all phases: effective severity (`-Xwarning-level`),
 /// `@Suppress` (with `ERROR_SUPPRESSION` warnings), sorted and deduplicated.
 pub fn finish_file(input: &FileInput<'_>, mut diagnostics: Vec<Diagnostic>) -> Vec<Diagnostic> {
@@ -147,7 +162,7 @@ pub fn check_files<'t>(
             let (session, file_idx) = phase.r.file_loc(file);
             let bodies = context::PhaseBodies { phase, file };
             let input = FileInput { r: phase.r, session, file_idx, tree: tree(file), bodies: &bodies, settings: settings(session) };
-            ds.extend(check_file(&input, Checkers::jvm()));
+            ds.extend(check_file_settings_independent(phase, &input));
             finish_file(&input, ds)
         })
         .collect();

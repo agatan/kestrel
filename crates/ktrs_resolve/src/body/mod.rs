@@ -127,6 +127,9 @@ pub struct FileBodies {
     /// Sources of the dead elements found by `UnreachableCodeChecker` (an extended checker, see
     /// `unreachable`), in recording order.
     unreachable_code: parking_lot::Mutex<Vec<ktrs_sema::hir::Source>>,
+    /// Output of the JVM checkers that no diagnostic setting influenced (see
+    /// `checkers::check_file_settings_independent`), shared by every consumer of the file.
+    checker_diagnostics: OnceLock<Vec<crate::diagnostics::Diagnostic>>,
 }
 
 /// The body resolution phases over all sessions of a resolver: scope sessions and the store of
@@ -150,7 +153,7 @@ impl BodyPhase {
         let mut files: Vec<Option<FileBodies>> = (0..max).map(|_| None).collect();
         for s in &r.sessions {
             for f in &s.sources.files {
-                files[f.id.idx()] = Some(FileBodies { bodies: f.bodies.iter().map(|_| OnceLock::new()).collect(), unreachable_code: Default::default() });
+                files[f.id.idx()] = Some(FileBodies { bodies: f.bodies.iter().map(|_| OnceLock::new()).collect(), unreachable_code: Default::default(), checker_diagnostics: OnceLock::new() });
             }
         }
         let call_sessions = r.sessions.iter().map(|_| OnceLock::new()).collect();
@@ -207,6 +210,15 @@ impl BodyPhase {
     /// subgraph of several declarations' graphs).
     pub fn unreachable_code(&self, file: FileId) -> Vec<ktrs_sema::hir::Source> {
         self.file_bodies(file).unreachable_code.lock().clone()
+    }
+
+    /// The settings-independent checker output of a file, if recorded.
+    pub(crate) fn checker_diagnostics(&self, file: FileId) -> Option<&[crate::diagnostics::Diagnostic]> {
+        self.file_bodies(file).checker_diagnostics.get().map(|v| v.as_slice())
+    }
+
+    pub(crate) fn record_checker_diagnostics(&self, file: FileId, diagnostics: Vec<crate::diagnostics::Diagnostic>) {
+        let _ = self.file_bodies(file).checker_diagnostics.set(diagnostics);
     }
 
     /// All published bodies of a file, in `BodyId` order.

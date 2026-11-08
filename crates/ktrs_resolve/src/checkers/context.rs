@@ -292,7 +292,8 @@ impl<'s> Reporter<'s> {
         }
         let f = factory(name);
         debug_assert!(args.len() <= f.arity as usize, "{name} takes {} arguments, got {}", f.arity, args.len());
-        let Some(severity) = self.settings.effective_severity(f) else { return };
-        self.diagnostics.push(Diagnostic { file: self.file, source, positioning: Positioning::Strategy(strategy), factory: f.name, args, severity });
+        // Severity settings (`-Xwarning-level`, `-nowarn`, `-Werror`) apply in `finish_file`,
+        // so the checker output itself does not depend on them.
+        self.diagnostics.push(Diagnostic { file: self.file, source, positioning: Positioning::Strategy(strategy), factory: f.name, args, severity: f.default_severity() });
     }
 }

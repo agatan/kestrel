@@ -123,12 +123,19 @@ pub fn create_phase(r: &'static Resolver) -> &'static BodyPhase {
 /// Runs `f` on a thread pool whose threads have 64 MiB stacks (deep expressions and implicit
 /// type chains recurse deeply).
 pub fn with_big_stacks<R: Send>(f: impl FnOnce() -> R + Send) -> R {
-    let pool = rayon::ThreadPoolBuilder::new().stack_size(64 << 20).build().expect("thread pool");
-    pool.install(f)
+    // One pool for the process: building it spawns a thread per core with its stack.
+    static POOL: std::sync::LazyLock<rayon::ThreadPool> =
+        std::sync::LazyLock::new(|| rayon::ThreadPoolBuilder::new().stack_size(64 << 20).build().expect("thread pool"));
+    POOL.install(f)
 }
 
 fn all_files(r: &Resolver) -> Vec<(SessionId, u32)> {
-    r.sessions.iter().flat_map(|s| (0..s.sources.files.len() as u32).map(move |i| (s.id, i))).collect()
+    let mut files: Vec<(SessionId, u32)> = r.sessions.iter().flat_map(|s| (0..s.sources.files.len() as u32).map(move |i| (s.id, i))).collect();
+    // Largest bodies first (scheduled one file per task, see `run_for`): a big file started
+    // last would leave the other workers idle at the end of a phase. Files are resolved
+    // independently, so the order changes no result.
+    files.sort_by_cached_key(|&(s, i)| std::cmp::Reverse(r.session(s).sources.files[i as usize].bodies.iter().map(|b| b.exprs.len()).sum::<usize>()));
+    files
 }
 
 /// STATUS, IMPLICIT_TYPES and BODY_RESOLVE (call inside [`with_big_stacks`]).
@@ -158,7 +165,7 @@ pub fn run_for(phase: &'static BodyPhase, parallel: bool, body: &(dyn Fn(Session
     let t1 = Instant::now();
     let run_phase = |files: &[(SessionId, u32)], implicit: bool| -> Vec<(FileId, String)> {
         if parallel {
-            files.par_iter().filter_map(|(s, i)| resolve_file_guarded(phase, *s, *i, implicit)).collect()
+            files.par_iter().with_max_len(1).filter_map(|(s, i)| resolve_file_guarded(phase, *s, *i, implicit)).collect()
         } else {
             files.iter().filter_map(|(s, i)| resolve_file_guarded(phase, *s, *i, implicit)).collect()
         }

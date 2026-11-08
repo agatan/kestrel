@@ -540,7 +540,7 @@ impl<'t> FileSemantic<'t> {
         let settings = crate::checkers::factory::DiagnosticSettings::default();
         let bodies = crate::checkers::context::PhaseBodies { phase: self.phase, file: self.file };
         let input = crate::checkers::FileInput { r, session, file_idx, tree: self.tree, bodies: &bodies, settings: &settings };
-        all.extend(crate::checkers::check_file(&input, crate::checkers::registry::Checkers::jvm()));
+        all.extend(crate::checkers::check_file_settings_independent(self.phase, &input));
         let all = crate::checkers::finish_file(&input, all);
         let mut out: Vec<api::CompilerDiagnostic> = all
             .into_iter()

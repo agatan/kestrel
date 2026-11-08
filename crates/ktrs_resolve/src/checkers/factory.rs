@@ -98,6 +98,40 @@ pub struct DiagnosticSettings {
     pub compiler_version: Option<(u32, u32, u32)>,
 }
 
+thread_local! {
+    /// Set when a checker decision on this thread depended on the diagnostic settings (an
+    /// answer that differs from the one of `DiagnosticSettings::default()`).
+    static SETTINGS_DEPENDENT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Records that the current checker run took a settings-dependent branch.
+pub(crate) fn mark_settings_dependent() {
+    SETTINGS_DEPENDENT.with(|c| c.set(true));
+}
+
+/// Runs `f` and returns whether it took a settings-dependent branch on this thread.
+pub(crate) fn observe_settings_dependence<R>(f: impl FnOnce() -> R) -> (R, bool) {
+    let before = SETTINGS_DEPENDENT.with(|c| c.replace(false));
+    let r = f();
+    let dependent = SETTINGS_DEPENDENT.with(|c| c.replace(before));
+    if dependent {
+        mark_settings_dependent();
+    }
+    (r, dependent)
+}
+
+impl Factory {
+    /// The severity without `-Xwarning-level` settings.
+    pub fn default_severity(&self) -> Severity {
+        match self.severity {
+            FactorySeverity::Error => Severity::Error,
+            // INFO diagnostics are not rendered by the CLI; they never reach this point
+            // because no ported checker reports one.
+            FactorySeverity::Warning | FactorySeverity::Info => Severity::Warning,
+        }
+    }
+}
+
 impl DiagnosticSettings {
     pub fn from_project(s: &LanguageSettings) -> DiagnosticSettings {
         DiagnosticSettings {
@@ -121,7 +155,12 @@ impl DiagnosticSettings {
 
     /// Whether the project's compiler is older than `major.minor.patch`.
     pub fn compiler_before_release(&self, major: u32, minor: u32, patch: u32) -> bool {
-        self.compiler_version.is_some_and(|v| v < (major, minor, patch))
+        let before = self.compiler_version.is_some_and(|v| v < (major, minor, patch));
+        if before {
+            // The default settings (the ported compiler) answer `false`.
+            mark_settings_dependent();
+        }
+        before
     }
 
     /// The positioning strategy of `factory` in the project's compiler when it differs from the
@@ -147,12 +186,7 @@ impl DiagnosticSettings {
             Some(WarningLevel::Error) => Some(Severity::Error),
             Some(WarningLevel::Warning) => Some(Severity::FixedWarning),
             Some(WarningLevel::Disabled) => None,
-            None => Some(match f.severity {
-                FactorySeverity::Error => Severity::Error,
-                // INFO diagnostics are not rendered by the CLI; they never reach this point
-                // because no ported checker reports one.
-                FactorySeverity::Warning | FactorySeverity::Info => Severity::Warning,
-            }),
+            None => Some(f.default_severity()),
         }
     }
 

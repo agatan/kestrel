@@ -135,6 +135,8 @@ fn annotations_accept(annotations: &[AnnotationValue], marker: ClassId) -> bool 
 fn is_acceptable(ctx: &CheckerContext<'_>, arena: Option<Arena<'_>>, e: &Experimentality) -> bool {
     let fq = e.marker.as_fq_name().as_string();
     if ctx.settings.opt_in.iter().any(|o| *o == fq) {
+        // The default settings opt in to nothing.
+        crate::checkers::factory::mark_settings_dependent();
         return true;
     }
     for c in &ctx.containing_declarations {
