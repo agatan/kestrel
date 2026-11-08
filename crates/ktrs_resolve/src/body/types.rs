@@ -32,6 +32,15 @@ impl BodyResolver {
             return None;
         }
         let scopes = self.context.current_classifier_scopes();
+        if let TypeRefKind::Generated { class, args } = &tr.kind {
+            if let Some(local) = self.local_class_of_generated_type(*class, &scopes) {
+                let args = args.clone();
+                let args: Option<ktrs_sema::types::Args> = args.into_iter().map(|a| self.resolve_type_ref_impl(a, bare).map(ktrs_sema::types::Projection::Invariant)).collect();
+                let t = TypeId::class(local.class_id(), args?, false);
+                self.arena.type_refs[id.idx()].ty = Some(t);
+                return Some(t);
+            }
+        }
         let classes = self.context.containing_class_declarations.clone();
         let (resolved, diagnostics) = {
             let mut resolver = TypeResolver::for_body(self.r, self.session, self.file_idx, &self.arena, &self.local_symbols);
@@ -47,5 +56,19 @@ impl BodyResolver {
         let t = resolved.map(|r| r.ty)?;
         self.arena.type_refs[id.idx()].ty = Some(t);
         Some(t)
+    }
+
+    /// The local class a generated type ref names: the one visible in `scopes` (the innermost
+    /// declaration of that name), else the last one created.
+    fn local_class_of_generated_type(&self, class: ktrs_sema::name::ClassId, scopes: &[crate::scopes::Scope]) -> Option<ktrs_sema::symbols::ClassSymbol> {
+        if !class.is_local() {
+            return None;
+        }
+        let candidates = self.local_classes_by_hir_id.get(&class)?;
+        let visible = scopes.iter().find_map(|s| match s {
+            crate::scopes::Scope::LocalClassifiers(classes) => classes.iter().map(|(_, c)| *c).find(|c| candidates.contains(c)),
+            _ => None,
+        });
+        visible.or_else(|| candidates.last().copied())
     }
 }

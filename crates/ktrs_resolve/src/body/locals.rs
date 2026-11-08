@@ -277,6 +277,7 @@ impl BodyResolver {
         }
         self.local_symbols[decl.idx()] = Some(LocalSymbol::Class(sym));
         LOCAL_CLASSES.insert_if_absent(class_id, sym);
+        self.local_classes_by_hir_id.entry(c.class_id).or_default().push(sym);
         let mut members = ClassMembers::default();
         for &m in &c.declarations {
             let md = self.arena.decls[m.idx()].clone();

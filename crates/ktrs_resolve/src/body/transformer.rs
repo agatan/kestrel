@@ -91,6 +91,9 @@ pub struct BodyResolver {
     pub analyzed_lambdas: rustc_hash::FxHashSet<(Option<BodyId>, DeclId)>,
     /// Trailing lambda arguments (`isTrailingLambda`), identified within their body arena.
     pub trailing_lambdas: rustc_hash::FxHashSet<(Option<BodyId>, ExprId)>,
+    /// Local classes by the `ClassId` the HIR builder gave them (`<local>/Name`, not unique),
+    /// in creation order: generated type refs (self types of data class members) name them so.
+    pub local_classes_by_hir_id: rustc_hash::FxHashMap<ktrs_sema::name::ClassId, Vec<ktrs_sema::symbols::ClassSymbol>>,
     /// `FirDataFlowAnalyzer` + `DataFlowAnalyzerContext` of the file.
     pub dfa: crate::dfa::analyzer::DataFlowAnalyzer,
     pub context: BodyResolveContext,
@@ -135,6 +138,7 @@ impl BodyResolver {
             extra_diagnostics: Vec::new(),
             implicit_values_of: Default::default(),
             trailing_lambdas: Default::default(),
+            local_classes_by_hir_id: Default::default(),
             analyzed_lambdas: Default::default(),
             pending_lambdas: Default::default(),
             inference_session: None,

@@ -98,3 +98,45 @@ fun sample(xs: List<Missing>) {
 }
 "#);
 }
+
+#[test]
+fn build_list_of_local_data_class_in_local_function() {
+    assert_no_diagnostics(r#"
+fun sample(): Int {
+    data class State(val size: Int, val log: List<Int>)
+    var total = 0
+    fun explore(state: State, depth: Int) {
+        if (depth == 0) return
+        val nextStates = buildList {
+            add(State(state.size + 1, state.log + 1))
+            if (state.size > 0) {
+                add(state.copy(log = state.log + 2))
+            }
+        }
+        for (next in nextStates) {
+            total += next.log.size + next.size
+            explore(next, depth - 1)
+        }
+    }
+    explore(State(0, emptyList()), 3)
+    return total
+}
+"#);
+}
+
+#[test]
+fn build_list_with_data_class_copy() { assert_no_diagnostics("data class St(val n: Int)\nfun f(s: St): Int { val xs = buildList { add(St(1)); add(s.copy(n = 2)) }; return xs.first().n }\n"); }
+#[test]
+fn build_list_with_only_data_class_copy() { assert_no_diagnostics("data class St(val n: Int)\nfun f(s: St): Int { val xs = buildList { add(s.copy(n = 2)) }; return xs.first().n }\n"); }
+#[test]
+fn build_list_with_local_data_class_copy() { assert_no_diagnostics("fun f(): Int { data class St(val n: Int)\n val s = St(0)\n val xs = buildList { add(St(1)); add(s.copy(n = 2)) }; return xs.first().n }\n"); }
+#[test]
+fn build_list_in_local_function_with_local_data_class_copy() { assert_no_diagnostics("fun f(): Int { data class St(val n: Int)\n fun g(s: St): Int { val xs = buildList { add(s.copy(n = 2)) }; return xs.first().n }\n return g(St(0)) }\n"); }
+#[test]
+fn copy_of_local_data_class() { assert_no_diagnostics("fun f(): Int { data class St(val n: Int)\n val s = St(0)\n val x = s.copy(n = 2)\n return x.n }\n"); }
+#[test]
+fn copy_of_local_data_class_as_argument() { assert_no_diagnostics("fun f(): Int { data class St(val n: Int)\n val s = St(0)\n val x = listOf(s.copy(n = 2))\n return x.first().n }\n"); }
+#[test]
+fn copy_of_same_named_local_data_classes() {
+    assert_no_diagnostics("fun f(): Int { data class St(val n: Int)\n return St(0).copy(n = 1).n }\nfun g(): String { data class St(val s: String)\n return St(\"\").copy(s = \"x\").s }\n");
+}
