@@ -48,8 +48,8 @@ classpaths) is exported with the private registry token obtained by Gradle itsel
 | `gradle detekt` (cold daemon / warm `--rerun-tasks`) | 244 s / 261 s |
 | `gradle compileKotlin compileTestKotlin compileTestFixturesKotlin` after KSP | 101 s (113 tasks executed) |
 | ktrs prerequisites: KSP + generator tasks (deps' compileKotlin from build cache) / model export | 23 s / 6 s |
-| `ktrs check` (types + `detekt` lint) / with `--lint-task detektMain` / model export | 10 s / 10.3 s (the type-resolution lint reuses the check's resolution) / 22 s (only when build files change) |
-| `ktrs check` with the incremental cache (`build/ktrs/cache/`): cold / unchanged / edit in a leaf module / body edit in the most widely used module / declaration edit there | 9.9 s / 0.2 s / 1.2 s (2 of 178 sessions analyzed) / 0.56 s (1 session: dependents see its declarations only) / 9.3 s (172 sessions) |
+| `ktrs check` without cache (types + type-resolution `detekt` lint of all tasks) / model export | 9.5 s (93 s CPU on 12 cores: body resolution 4.9 s, checkers 1.0 s, lint 1.9 s) / 22 s (only when build files change) |
+| `ktrs check` with the incremental cache (`build/ktrs/cache/`): cold / unchanged / edit in a leaf module / body edit in the most widely used module / declaration edit there | 9.5 s / 0.2 s / 1.2 s (2 of 178 sessions analyzed) / 0.56 s (1 session: dependents see its declarations only) / 9.3 s (172 sessions) |
 
 Incremental cache: output and exit code are byte-identical to an uncached run (checked on the
 real project: cold, warm, leaf edit, shared-module edit, revert; text and checkstyle). A session
