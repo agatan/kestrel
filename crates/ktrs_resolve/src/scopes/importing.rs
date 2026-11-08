@@ -224,9 +224,9 @@ impl SimpleImportingScope {
         process_classifiers_from_imports(r, session, None, imports, &|_, _| false, f);
     }
 
-    pub fn process_callables_by_name(&self, r: &Resolver, session: SessionId, name: Name, f: &mut dyn FnMut(CallableSymbol)) {
+    pub fn process_callables_by_name(&self, r: &Resolver, session: SessionId, scope_session: Option<&'static crate::member_scopes::ScopeSession>, name: Name, f: &mut dyn FnMut(CallableSymbol)) {
         let Some(imports) = self.simple_imports.get(&name) else { return };
-        process_callables_from_imports(r, session, None, imports, &|_, _| false, f);
+        process_callables_from_imports(r, session, scope_session, None, imports, &|_, _| false, f);
     }
 }
 
@@ -238,17 +238,19 @@ impl StarImportingScope {
         process_classifiers_from_imports(r, session, Some(name), &self.star_imports, &|i, n| self.is_excluded(i, n), f);
     }
 
-    pub fn process_callables_by_name(&self, r: &Resolver, session: SessionId, name: Name, f: &mut dyn FnMut(CallableSymbol)) {
-        process_callables_from_imports(r, session, Some(name), &self.star_imports, &|i, n| self.is_excluded(i, n), f);
+    pub fn process_callables_by_name(&self, r: &Resolver, session: SessionId, scope_session: Option<&'static crate::member_scopes::ScopeSession>, name: Name, f: &mut dyn FnMut(CallableSymbol)) {
+        process_callables_from_imports(r, session, scope_session, Some(name), &self.star_imports, &|i, n| self.is_excluded(i, n), f);
     }
 }
 
 /// `processCallablesFromImportsByName` (functions and properties together). Members of an
-/// imported class are taken from its declared members: statics, or all members of an object
-/// (the imported copies of `buildImportedVersion` are not created yet).
+/// imported object come from its use-site member scope (`getStaticsScope` of an object; inherited
+/// members included), statics of other classes from their declared members (the imported copies
+/// of `buildImportedVersion` are not created yet).
 fn process_callables_from_imports(
     r: &Resolver,
     session: SessionId,
+    scope_session: Option<&'static crate::member_scopes::ScopeSession>,
     name: Option<Name>,
     imports: &[ResolvedImport],
     is_excluded: &dyn Fn(&ResolvedImport, Name) -> bool,
@@ -261,8 +263,14 @@ fn process_callables_from_imports(
         }
         if let Some(parent) = import.resolved_parent_class_id() {
             if let Some(owner) = r.class_like(session, parent).filter(|c| c.data().like != ClassLikeKind::TypeAlias) {
+                let is_object = r.class_kind(owner) == Some(ClassKind::Object);
+                if let (true, Some(ss)) = (is_object, scope_session) {
+                    let scope = ss.unsubstituted_scope(owner);
+                    scope.process_functions_by_name(imported_name, &mut *f);
+                    scope.process_properties_by_name(imported_name, &mut *f);
+                    continue;
+                }
                 if let Some(members) = crate::java::facade::class_members(owner) {
-                    let is_object = r.class_kind(owner) == Some(ClassKind::Object);
                     if let Some(v) = members.static_callables.get(&imported_name) {
                         v.iter().copied().for_each(&mut *f);
                     }

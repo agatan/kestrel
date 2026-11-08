@@ -321,3 +321,9 @@ fn super_constructor_call_to_an_interface() {
     let p = resolve("interface I\nabstract class A : I()\n");
     assert_eq!(reported(&p), vec![("NO_CONSTRUCTOR", "()".to_string())]);
 }
+
+#[test]
+fn imported_inherited_members_of_objects() {
+    let p = resolve("package a\nimport a.K.f\nimport a.K.p\nopen class Base { fun f() {}\n val p = 1 }\nobject K : Base()\nfun t() { f(); p }\n");
+    assert_eq!(reported(&p), vec![]);
+}

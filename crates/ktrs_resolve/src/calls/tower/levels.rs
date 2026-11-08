@@ -197,7 +197,7 @@ fn tower_scope_callables(scope: &TowerScope, name: Name, functions: bool, f: &mu
 
 fn importing_scope_callables(ctx: &TowerContext<'_>, scope: &Scope, name: Name, functions: bool, f: &mut dyn FnMut(CallableSymbol)) {
     let s = ctx.host.session();
-    scope.process_callables_by_name(s.resolver, s.session, name, &mut |c| {
+    scope.process_callables_by_name(s.resolver, s.session, Some(s.scope_session), name, &mut |c| {
         let ok = if functions { is_function_symbol(c) } else { is_variable_symbol(c) };
         if ok {
             f(c)

@@ -327,7 +327,7 @@ impl<'a> Evaluator<'a> {
         }
         for scope in &self.scopes.scopes {
             let mut found: Option<Target> = None;
-            scope.process_callables_by_name(self.r, self.session, name, &mut |c| {
+            scope.process_callables_by_name(self.r, self.session, None, name, &mut |c| {
                 if found.is_none() && matches!(c.kind(), CallableKind::Property | CallableKind::Field | CallableKind::EnumEntry) {
                     found = Some(Target::Callable(c));
                 }
