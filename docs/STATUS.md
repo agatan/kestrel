@@ -59,8 +59,11 @@ type-checked (exporting the rest needs private registry credentials).
    (only on the conformance latest-LV config; nested lambda returned from a top-level-style
    lambda). Not done: DelegateSession (delegates completed on their own), PCLA+delegate FPs in
    `pcla/issues/kt67993.kt`, RefinedTypeForDataFlow attribute.
-2. Recall: CANNOT_INFER_PARAMETER_TYPE (0/1081), inference/pcla and capturedTypes FPs,
-   root-package quirk (KT-72170), inner classes of anonymous objects as supertypes.
+2. Recall: CANNOT_INFER_PARAMETER_TYPE (0/1081; reporting ready in
+   `docs/wip/cannot-infer-parameter-type.patch` (+669 TP, +696 FP) but blocked on DelegateSession:
+   `var x: String by Delegates.notNull()` would get a false CANNOT_INFER), inference/pcla and
+   capturedTypes FPs (`docs/wip/captured-receiver-scopes.patch`), root-package quirk (KT-72170),
+   inner classes of anonymous objects as supertypes.
 3. Checkers: CFA checkers (need CFG kept with resolved bodies), const evaluation coverage,
    JVM checkers, inline/suspend, use-site annotation targets, REDUNDANT_MODALITY_MODIFIER.
 4. Resolver facts needed by lint rules: UNREACHABLE_CODE, extension `invoke`, `"".isEmpty()`

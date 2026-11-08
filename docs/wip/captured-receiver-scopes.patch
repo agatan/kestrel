@@ -1,0 +1,230 @@
+diff --git i/crates/ktrs_resolve/src/body/calls_bridge.rs w/crates/ktrs_resolve/src/body/calls_bridge.rs
+index e79ad22..3708ac3 100644
+--- i/crates/ktrs_resolve/src/body/calls_bridge.rs
++++ w/crates/ktrs_resolve/src/body/calls_bridge.rs
+@@ -931,6 +931,10 @@ impl ResolutionHost for BodyResolver {
+         super::implicit::return_type(self.phase, symbol)
+     }
+ 
++    fn resolved_callable_symbol(&self, e: ExprRef) -> Option<CallableSymbol> {
++        self.resolved_callable(self.expr_of_ref(e))
++    }
++
+     fn inference_session(&self) -> Option<completion::InferenceSession> {
+         self.inference_session.clone()
+     }
+diff --git i/crates/ktrs_resolve/src/calls/completion/results.rs w/crates/ktrs_resolve/src/calls/completion/results.rs
+index 1917609..7d0a135 100644
+--- i/crates/ktrs_resolve/src/calls/completion/results.rs
++++ w/crates/ktrs_resolve/src/calls/completion/results.rs
+@@ -149,16 +149,25 @@ impl ResultsWriter {
+         host.session().approximator.approximate_to_super_type(s, TypeApproximatorConfiguration::FinalApproximationAfterResolutionAndInference).unwrap_or(s)
+     }
+ 
++    /// `substituteType`: the type of a completed call or callable reference; captured types are
++    /// kept (`IntermediateApproximationToSupertypeAfterCompletionInK2`).
++    fn substitute_type(&self, host: &dyn ResolutionHost, t: TypeId) -> TypeId {
++        let ctx = host.session().ctx;
++        let s = self.substitutor.substitute_or_self(ctx, t);
++        let s = host.session().approximator.approximate_to_super_type(s, TypeApproximatorConfiguration::IntermediateApproximationToSupertypeAfterCompletionInK2).unwrap_or(s);
++        remove_exact_attribute(s)
++    }
++
+     /// The final result type of the top-level call (`resultType` after the writer).
+     pub fn final_type_of_call(&self, host: &dyn ResolutionHost, _candidate: &CandidateRef, initial_type: TypeId) -> TypeId {
+-        self.finally_substitute(host, initial_type)
++        self.substitute_type(host, initial_type)
+     }
+ 
+     /// Writes a completed call and its argument tree.
+     pub fn write_call(&mut self, host: &dyn ResolutionHost, candidate: &CandidateRef) {
+         let ctx = host.session().ctx;
+         let initial = super::initial_type_of_candidate(host, candidate);
+-        let result_type = self.finally_substitute(host, initial);
++        let result_type = self.substitute_type(host, initial);
+         let callee = if candidate.is_successful() {
+             CalleeWrite::Resolved(candidate.symbol())
+         } else {
+@@ -324,7 +333,7 @@ impl ResultsWriter {
+         } else if let Some(r) = p.as_callable_reference() {
+             let reference = r.resulting_reference.borrow().clone();
+             let resolved_type = match r.resulting_type_for_callable_reference.get() {
+-                Some(t) => self.finally_substitute(host, t),
++                Some(t) => self.substitute_type(host, t),
+                 None => ctx.create_error_type("Unresolved callable reference", None),
+             };
+             let call = match &reference {
+diff --git i/crates/ktrs_resolve/src/calls/mod.rs w/crates/ktrs_resolve/src/calls/mod.rs
+index 7feb400..e209377 100644
+--- i/crates/ktrs_resolve/src/calls/mod.rs
++++ w/crates/ktrs_resolve/src/calls/mod.rs
+@@ -361,6 +361,11 @@ pub trait ResolutionHost {
+     fn inference_session(&self) -> Option<completion::InferenceSession> {
+         None
+     }
++
++    /// `toResolvedCallableSymbol()` of an already resolved expression.
++    fn resolved_callable_symbol(&self, _e: ExprRef) -> Option<CallableSymbol> {
++        None
++    }
+ }
+ 
+ /// A containing declaration (`containingDeclarations` element).
+diff --git i/crates/ktrs_resolve/src/calls/tower/levels.rs w/crates/ktrs_resolve/src/calls/tower/levels.rs
+index 73837c6..ccce223 100644
+--- i/crates/ktrs_resolve/src/calls/tower/levels.rs
++++ w/crates/ktrs_resolve/src/calls/tower/levels.rs
+@@ -12,6 +12,7 @@ use ktrs_sema::name::Name;
+ use ktrs_sema::standard::standard_class_ids;
+ use ktrs_sema::symbols::{CallableKind, CallableSymbol, ClassLikeKind, ClassSymbol};
+ use ktrs_sema::typesystem::type_utils as tu;
++use ktrs_sema::typesystem::LanguageFeature;
+ use ktrs_sema::types::{Projection, TypeId, TypeKind};
+ 
+ use crate::member_scopes::copy_type::CallableCopyTypeCalculator;
+@@ -473,6 +474,22 @@ fn should_skip_candidate_with_inconsistent_extension_receiver(ctx: &TowerContext
+     !ctx.host.session().ctx.is_subtype_of_types(extension_receiver_type, star_projected, false)
+ }
+ 
++/// `ExpressionReceiverValue.cachedScopeIfAvailable()`: the scope of an explicit `this` is that of
++/// its implicit receiver, the scope of a stored local variable is cached
++/// (`LocalVariableScopeStorage`).
++fn cached_scope_if_available(host: &dyn ResolutionHost, receiver: &ReceiverValue) -> Option<ScopeRef> {
++    let ReceiverValue::Expression(ExplicitReceiver::Expr(e)) = receiver else { return receiver.scope(host) };
++    if let ExprKind::ThisReceiver { implicit_value: Some(v), .. } = host.expr_kind(*e) {
++        return v.implicit_scope(host.session().scope_session);
++    }
++    let Some(variable) = host.resolved_callable_symbol(*e) else { return receiver.scope(host) };
++    let storage = &host.tower_data_context().local_variable_scope_storage;
++    match storage.get_scope(variable, receiver.ty(host), || receiver.scope(host)) {
++        Some(scope) => scope,
++        None => receiver.scope(host),
++    }
++}
++
+ /// `DispatchReceiverMemberScopeTowerLevel.processMembers`.
+ fn process_members(
+     ctx: &mut TowerContext<'_>,
+@@ -483,7 +500,12 @@ fn process_members(
+     functions: bool,
+     consumer: &mut dyn FnMut(&mut TowerContext<'_>, LevelCandidate) -> CandidateApplicability,
+ ) -> ProcessResult {
+-    let Some(scope) = dispatch_receiver.scope(ctx.host) else { return ProcessResult::ScopeEmpty };
++    let scope = if ctx.host.session().supports(LanguageFeature::CacheLocalVariableScopes) {
++        cached_scope_if_available(ctx.host, dispatch_receiver)
++    } else {
++        dispatch_receiver.scope(ctx.host)
++    };
++    let Some(scope) = scope else { return ProcessResult::ScopeEmpty };
+     let ss = ctx.host.session().scope_session;
+     let collect = |scope: ScopeRef, out: &mut Vec<CallableSymbol>| -> ProcessResult {
+         let mut result = ProcessResult::ScopeEmpty;
+diff --git i/crates/ktrs_resolve/src/tower_data/mod.rs w/crates/ktrs_resolve/src/tower_data/mod.rs
+index 34067d8..2d09d88 100644
+--- i/crates/ktrs_resolve/src/tower_data/mod.rs
++++ w/crates/ktrs_resolve/src/tower_data/mod.rs
+@@ -22,7 +22,7 @@
+ //! smart casts to them (`replaceImplicitValueType`), exactly like the mutable `ImplicitValue`
+ //! objects upstream; `create_snapshot(keep_mutable = false)` freezes copies.
+ 
+-use std::cell::{Cell, OnceCell};
++use std::cell::{Cell, OnceCell, RefCell};
+ use std::rc::Rc;
+ 
+ use ktrs_sema::hir::Source;
+@@ -523,9 +523,46 @@ impl ImplicitValueStorage {
+     }
+ }
+ 
++/// `LocalVariableScopeStorage`: the member scopes of receivers that are local variables (or
++/// parameters) stored in the context, by variable and receiver type. Reusing a scope reuses the
++/// types captured from the receiver type (`a.set(0, a.get(0))` with `a: Array<*>`). The data-flow
++/// variable of the upstream key is the variable itself (a local variable has one real variable).
++#[derive(Clone, Default)]
++pub struct LocalVariableScopeStorage {
++    map: Rc<rustc_hash::FxHashMap<CallableSymbol, Rc<RefCell<rustc_hash::FxHashMap<TypeId, Option<ScopeRef>>>>>>,
++}
++
++impl std::fmt::Debug for LocalVariableScopeStorage {
++    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++        f.debug_struct("LocalVariableScopeStorage").field("variables", &self.map.len()).finish()
++    }
++}
++
++impl LocalVariableScopeStorage {
++    /// `addLocalVariable(symbol)`: a fresh cache for the variable.
++    fn add_local_variable(&self, symbol: CallableSymbol) -> LocalVariableScopeStorage {
++        let mut map = (*self.map).clone();
++        map.insert(symbol, Rc::new(RefCell::new(rustc_hash::FxHashMap::default())));
++        LocalVariableScopeStorage { map: Rc::new(map) }
++    }
++
++    /// `getScope(receiverValue)`: `None` when the receiver is not a stored variable (the caller
++    /// computes the scope without caching).
++    pub fn get_scope(&self, variable: CallableSymbol, ty: TypeId, compute: impl FnOnce() -> Option<ScopeRef>) -> Option<Option<ScopeRef>> {
++        let cache = self.map.get(&variable)?;
++        if let Some(s) = cache.borrow().get(&ty) {
++            return Some(*s);
++        }
++        let s = compute();
++        cache.borrow_mut().insert(ty, s);
++        Some(s)
++    }
++}
++
+ /// `FirTowerDataContext`.
+ #[derive(Clone, Default, Debug)]
+ pub struct FirTowerDataContext {
++    pub local_variable_scope_storage: LocalVariableScopeStorage,
+     tower_data_elements: Rc<Vec<FirTowerDataElement>>,
+     pub implicit_value_storage: ImplicitValueStorage,
+     classes_under_initialization: Rc<Vec<ClassSymbol>>,
+@@ -591,7 +628,9 @@ impl FirTowerDataContext {
+     pub fn add_local_variable(&self, name: Name, symbol: CallableSymbol) -> FirTowerDataContext {
+         let Some(old_last_scope) = self.local_scopes.last() else { return self.clone() };
+         let new_last_scope = old_last_scope.store_variable(name, symbol);
+-        self.replace_last_local_scope(new_last_scope)
++        let mut c = self.replace_last_local_scope(new_last_scope);
++        c.local_variable_scope_storage = self.local_variable_scope_storage.add_local_variable(symbol);
++        c
+     }
+ 
+     /// `setLastLocalScope(newLastScope)`.
+@@ -728,6 +767,7 @@ impl FirTowerDataContext {
+             classes_under_initialization: self.classes_under_initialization.clone(),
+             local_scopes: self.local_scopes.clone(),
+             non_local_tower_data_elements: Rc::new(self.non_local_tower_data_elements.iter().map(|e| e.create_snapshot(keep_mutable, &mut mapper)).collect()),
++            local_variable_scope_storage: self.local_variable_scope_storage.clone(),
+         }
+     }
+ 
+diff --git i/crates/ktrs_sema/src/typesystem/env.rs w/crates/ktrs_sema/src/typesystem/env.rs
+index 744b8e4..6a3405f 100644
+--- i/crates/ktrs_sema/src/typesystem/env.rs
++++ w/crates/ktrs_sema/src/typesystem/env.rs
+@@ -105,6 +105,8 @@ pub enum LanguageFeature {
+     /// `ConstraintSystemCompleter.isEagerLambdaAnalysisEnabled`.
+     EagerLambdaAnalysis,
+     // ---- call resolution (fir .../resolve/calls)
++    /// `DispatchReceiverMemberScopeTowerLevel` (`LocalVariableScopeStorage`).
++    CacheLocalVariableScopes,
+     CallableReferenceOverloadResolutionInLambda,
+     CallableReferencesWithBoundCompanionDontWinOverDefaultImports,
+     CheckLambdaAgainstTypeVariableContradictionInResolution,
+@@ -182,6 +184,7 @@ impl LanguageFeature {
+         LanguageFeature::ConsiderUseSiteRecursiveBoundsOnCapturedTypes,
+         LanguageFeature::ForbidInferringTypeVariablesIntoEmptyIntersection,
+         LanguageFeature::EagerLambdaAnalysis,
++        LanguageFeature::CacheLocalVariableScopes,
+         LanguageFeature::CallableReferenceOverloadResolutionInLambda,
+         LanguageFeature::CallableReferencesWithBoundCompanionDontWinOverDefaultImports,
+         LanguageFeature::CheckLambdaAgainstTypeVariableContradictionInResolution,
+@@ -221,7 +224,7 @@ impl LanguageFeature {
+             CallableReferenceOverloadResolutionInLambda | DoNotRunSuspendConversionForLambdaReturnStatements | ForbidEnumEntryNamedEntries => {
+                 LanguageVersion::KOTLIN_2_2
+             }
+-            ContextParameters | DontMakeExplicitNullableJavaTypeArgumentsFlexible | SkipHiddenObjectsInResolution | ProperlyCheckUpperBoundsViolationsWhenCreatingFreshVariables => {
++            CacheLocalVariableScopes | ContextParameters | DontMakeExplicitNullableJavaTypeArgumentsFlexible | SkipHiddenObjectsInResolution | ProperlyCheckUpperBoundsViolationsWhenCreatingFreshVariables => {
+                 LanguageVersion::KOTLIN_2_4
+             }
+             FixApplicabilityOfEmptyIntersection => LanguageVersion::KOTLIN_2_5,
