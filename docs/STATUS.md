@@ -27,8 +27,8 @@ classpaths) is exported with the private registry token obtained by Gradle itsel
 | `ktrs check --model` (full real project, 178 sessions, 12,498 files incl. KSP/generated sources) | ~8 s end to end, 8.6 GB max RSS; **0 errors** (kotlinc: 0); warnings identical to kotlinc's `--rerun-tasks` compile log (1166/1166 positions, none extra); deterministic |
 | `ktrs lint --model --task detektMain` (type resolution, real project) | 4.3 s, 4.6 GB; on 3 modules compared with `./gradlew detektMain`: 197/197 Gradle findings matched, 0 extra after the UnusedPrivateProperty fix |
 | Header-phase conformance (type/import diagnostics) | precision 97.9%, recall 94.3% |
-| Body conformance (resolution/inference, latest-LV config, ~10,050 tests, 0 aborted) | precision 58.0%, recall 64.3% (~69% of FPs are in experimental-feature tests) |
-| Checker conformance | precision 84.0%, recall 81.6% (scored factories) |
+| Body conformance (resolution/inference, latest-LV config, ~10,050 tests, 0 aborted) | precision 58.6%, recall 64.6% (~69% of FPs are in experimental-feature tests) |
+| Checker conformance | precision 88.2%, recall 81.2% (scored factories) |
 | Conformance runners | sharded child processes, < 1.4 GB, 13-19 s per suite |
 | detekt rules | 134 syntax rules + 70/93 type-resolution rules (all 43 default-active) |
 | ktlint wrapper rules | 100/100 |
@@ -66,8 +66,7 @@ depends on. Model export only needs Gradle configuration.
 0. Real project: `ktrs check` reports 0 errors like kotlinc (generated sources must exist: run the
    project's KSP/generator tasks once, then export the model). Warnings match kotlinc
    position for position (compiler 2.3: Java enum entries carry no deprecation before 2.5, Kotlin
-   enum entries of other modules are deserialized without one). Next: implement `sealed_siblings` of the DFA host,
-   the known false negative (Kotlin class extending a Java class whose Kotlin property is
+   enum entries of other modules are deserialized without one). Next: the known false negative (Kotlin class extending a Java class whose Kotlin property is
    implemented by an abstract Java getter of another supertype), and checker behaviour that
    differs by compiler version (`DiagnosticSettings::compiler_version`, e.g. IMPOSSIBLE_IS_CHECK
    via smart casts is USELESS_IS_CHECK before 2.4).

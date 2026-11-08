@@ -502,6 +502,18 @@ fn deprecated_enum_entries_of_other_modules_are_not_reported() {
 }
 
 #[test]
+fn data_flow_based_exhaustiveness_with_sealed_siblings() {
+    if stdlib_jar().is_none() {
+        return;
+    }
+    let d = check_resolved(
+        "sealed interface S { object A : S; object B : S; class C : S }\nfun m(t: S): Int {\n    if (t != S.A && t != S.B) throw IllegalStateException()\n    return when (t) { S.A -> 10; S.B -> 20 }\n}\nfun k(t: S): Int {\n    val first = if (t == S.A) 1 else if (t == S.B) 2 else throw IllegalStateException()\n    return first + when (t) { S.A -> 10; S.B -> 20 }\n}\nfun i(t: S): Int {\n    if (t !is S.A && t !is S.B) throw IllegalStateException()\n    return when (t) { S.A -> 10; S.B -> 20 }\n}\n",
+        &["NO_ELSE_IN_WHEN"],
+    );
+    assert!(d.is_empty(), "{d:#?}");
+}
+
+#[test]
 fn overrides_and_parameter_names() {
     if stdlib_jar().is_none() {
         return;

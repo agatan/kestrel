@@ -285,6 +285,14 @@ impl BodyResolver {
                 let Some(class) = self.regular_class_of(t) else { return };
                 let all = self.collect_all_subclasses_if_sealed(class);
                 let mut checked: FxHashSet<ClassSymbol> = FxHashSet::default();
+                // `inferVariantsFromSubjectSmartCast`: known non-types of the subject count as
+                // checked branches.
+                let inferred = known_non_values.iter().filter_map(|l| match l {
+                    ktrs_sema::hir::SmartcastLowerType::Cone(ty) => self.fully_expanded_type(*ty).class_id().and_then(|c| self.r.class_like(self.session, c)),
+                    ktrs_sema::hir::SmartcastLowerType::Symbol(ResolvedSymbol::Class(c)) => Some(*c),
+                    _ => None,
+                });
+                let mut branches: Vec<(ClassSymbol, bool)> = inferred.map(|s| (s, false)).collect();
                 for c in &conditions {
                     let (symbol, negated) = match self.kind(*c) {
                         ExprKind::Equality { op, right, .. } => {
@@ -306,6 +314,9 @@ impl BodyResolver {
                         }
                         _ => continue,
                     };
+                    branches.push((symbol, negated));
+                }
+                for (symbol, negated) in branches {
                     for sub in &all {
                         let is_sub = self.is_subclass_of(*sub, symbol);
                         let hit = if negated { !is_sub && !self.is_subclass_of(symbol, *sub) } else { is_sub };
@@ -387,7 +398,7 @@ impl BodyResolver {
     }
 
     /// `collectAllSubclassesIfSealed`: the non-sealed leaves of a sealed hierarchy.
-    fn collect_all_subclasses_if_sealed(&self, class: ClassSymbol) -> Vec<ClassSymbol> {
+    pub(super) fn collect_all_subclasses_if_sealed(&self, class: ClassSymbol) -> Vec<ClassSymbol> {
         let mut out = Vec::new();
         let mut visited = FxHashSet::default();
         visited.insert(class);
@@ -413,7 +424,7 @@ impl BodyResolver {
     }
 
     /// `isSubclassOf(other, isStrict = false, lookupInterfaces = true)`.
-    fn is_subclass_of(&self, sub: ClassSymbol, sup: ClassSymbol) -> bool {
+    pub(super) fn is_subclass_of(&self, sub: ClassSymbol, sup: ClassSymbol) -> bool {
         if sub == sup {
             return true;
         }

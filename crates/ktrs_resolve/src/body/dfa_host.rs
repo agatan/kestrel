@@ -11,9 +11,10 @@ use std::cell::RefCell;
 
 use rustc_hash::FxHashMap;
 
-use ktrs_sema::hir::{BodyId, DeclKind, Expr, ExprId, ExprKind, HirFile, LiteralValue, Modality, Modifiers, Reference, ResolvedSymbol, Stmt, ThisOwner, Visibility};
+use ktrs_sema::hir::{BodyId, ClassKind, DeclKind, Expr, ExprId, ExprKind, HirFile, LiteralValue, Modality, Modifiers, Reference, ResolvedSymbol, Stmt, ThisOwner, Visibility};
 use ktrs_sema::name::ClassId;
-use ktrs_sema::symbols::{status_flags as sf, CallableKind, CallableSymbol, ClassLikeKind, Origin};
+use ktrs_sema::standard::standard_class_ids;
+use ktrs_sema::symbols::{status_flags as sf, CallableKind, CallableSymbol, ClassLikeKind, ClassSymbol, Origin};
 use ktrs_sema::typesystem::{LanguageVersion, TypeContext};
 use ktrs_sema::types::TypeId;
 
@@ -300,8 +301,19 @@ impl DfaHost for BodyResolver {
         }
     }
 
-    fn sealed_siblings(&self, _class: ClassId) -> Vec<DfaSymbol> {
-        Vec::new()
+    /// `FirRegularClassSymbol.getSealedSiblings()` (`FirSealedSiblingsCalculator.collectSealedSiblingsFor`):
+    /// the classes of the sealed hierarchies of `class`'s supertypes that are not its
+    /// supertypes and can't be its subtypes. `isJavaNonAbstractSealed` classes are not part of
+    /// the universe, as in `collect_all_subclasses_if_sealed`.
+    fn sealed_siblings(&self, class: ClassId) -> Vec<DfaSymbol> {
+        let Some(symbol) = self.r.class_like(self.session, class).filter(|c| matches!(c.data().like, ClassLikeKind::Class(_))) else { return Vec::new() };
+        let is_final = |c: ClassSymbol| self.r.modality(c) == Modality::Final;
+        let is_class = |c: ClassSymbol| self.r.class_kind(c) == Some(ClassKind::Class);
+        self.relevant_sealed_universe(symbol)
+            .into_iter()
+            .filter(|&other| (is_final(symbol) || is_final(other) || is_class(symbol) && is_class(other)) && !self.is_subclass_of(other, symbol))
+            .map(DfaSymbol::Class)
+            .collect()
     }
 
     /// `FirEnumEntrySymbol.getEnumSiblings()`: the other entries of the entry's enum class.
@@ -434,5 +446,28 @@ impl DfaHost for BodyResolver {
             }
         };
         self.context.tower_data_context().implicit_value_storage.replace_implicit_value_type(b, ty);
+    }
+}
+
+impl BodyResolver {
+    /// `relevantSealedUniverseCache`: the members of the sealed hierarchies above `symbol` that
+    /// are not its supertypes.
+    fn relevant_sealed_universe(&self, symbol: ClassSymbol) -> Vec<ClassSymbol> {
+        let mut result = Vec::new();
+        let mut add_if_non_super = |other: ClassSymbol| {
+            if !self.is_subclass_of(symbol, other) && !result.contains(&other) {
+                result.push(other);
+            }
+        };
+        for st in self.r.supertypes(symbol) {
+            let expanded = self.type_context().fully_expanded_type(*st);
+            let Some(s) = expanded.class_id().filter(|id| *id != standard_class_ids().any).and_then(|id| self.r.class_like(self.session, id)) else { continue };
+            if !matches!(s.data().like, ClassLikeKind::Class(_)) {
+                continue;
+            }
+            self.relevant_sealed_universe(s).into_iter().for_each(&mut add_if_non_super);
+            self.collect_all_subclasses_if_sealed(s).into_iter().for_each(&mut add_if_non_super);
+        }
+        result
     }
 }
