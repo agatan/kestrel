@@ -104,18 +104,19 @@ impl TowerDataElementsForName {
 
 // ----------------------------------------------------------------------------- steps
 
-/// Identity of a scope across enumerations (`emptyScopes`).
+/// Identity of a scope across enumerations (`emptyScopes`). Indices are `u32` to keep tower
+/// steps small.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 enum ScopeKey {
-    Local(usize),
-    NonLocal(usize),
+    Local(u32),
+    NonLocal(u32),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum OnEmpty {
     Nothing,
     AddEmptyScope(ScopeKey),
-    AddEmptyImplicitReceiver(usize),
+    AddEmptyImplicitReceiver(u32),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -124,7 +125,7 @@ enum Guard {
     /// `info.callKind == VariableAccess || scope !in emptyScopes`.
     VariableAccessOrScopeNotEmpty(ScopeKey),
     ScopeNotEmpty(ScopeKey),
-    ImplicitReceiverNotEmpty(usize),
+    ImplicitReceiverNotEmpty(u32),
 }
 
 /// The call info of a step.
@@ -161,7 +162,7 @@ struct Task {
     steps: VecDeque<Step>,
     names: Rc<TowerDataElementsForName>,
     empty_scopes: Vec<ScopeKey>,
-    implicit_receivers_with_empty_scopes: Vec<usize>,
+    implicit_receivers_with_empty_scopes: Vec<u32>,
 }
 
 // ----------------------------------------------------------------------------- manager
@@ -663,7 +664,7 @@ fn no_receiver_step(names: &TowerDataElementsForName, from: usize, info: &Rc<Cal
     let mut i = from;
     if i < n_locals {
         let (index, local) = &names.locals[i];
-        let key = ScopeKey::Local(*index);
+        let key = ScopeKey::Local(*index as u32);
         return Some((
             Step::Level {
                 group: TowerGroup::EMPTY_ROOT.local(*index),
@@ -689,7 +690,7 @@ fn no_receiver_step(names: &TowerDataElementsForName, from: usize, info: &Rc<Cal
         if j % 2 == 0 {
             if !lexical.is_local {
                 if let Some(scope) = &lexical.scope {
-                    let key = ScopeKey::NonLocal(depth);
+                    let key = ScopeKey::NonLocal(depth as u32);
                     let step = Step::Level {
                         group: TowerGroup::EMPTY_ROOT.non_local(depth),
                         level: TowerLevel::ScopeBased {
@@ -740,11 +741,11 @@ fn implicit_receiver_block_steps(host: &dyn ResolutionHost, names: &Rc<TowerData
         level: member_level(receiver_value.clone(), None, skip_synthetics),
         info: StepInfo::Shared(info.clone()),
         explicit_receiver_kind: ExplicitReceiverKind::NoExplicitReceiver,
-        on_empty: OnEmpty::AddEmptyImplicitReceiver(depth),
+        on_empty: OnEmpty::AddEmptyImplicitReceiver(depth as u32),
         guard: Guard::Always,
     });
     for (index, local) in &names.locals {
-        let key = ScopeKey::Local(*index);
+        let key = ScopeKey::Local(*index as u32);
         steps.push(Step::Level {
             group: parent_group.local(*index),
             level: scope_level(TowerScope::Local(local.clone()), Some(receiver_value.clone())),
@@ -757,7 +758,7 @@ fn implicit_receiver_block_steps(host: &dyn ResolutionHost, names: &Rc<TowerData
     for (d, lexical) in names.non_local().enumerate() {
         if !lexical.is_local {
             if let Some(scope) = &lexical.scope {
-                let key = ScopeKey::NonLocal(d);
+                let key = ScopeKey::NonLocal(d as u32);
                 steps.push(Step::Level {
                     group: parent_group.non_local(d),
                     level: scope_level(scope.clone(), Some(receiver_value.clone())),
@@ -775,7 +776,7 @@ fn implicit_receiver_block_steps(host: &dyn ResolutionHost, names: &Rc<TowerData
                 info: StepInfo::Shared(info.clone()),
                 explicit_receiver_kind: ExplicitReceiverKind::NoExplicitReceiver,
                 on_empty: OnEmpty::Nothing,
-                guard: Guard::ImplicitReceiverNotEmpty(d),
+                guard: Guard::ImplicitReceiverNotEmpty(d as u32),
             });
         }
     }

@@ -88,13 +88,22 @@ fn subscript(code: u64, kind: TowerGroupKind) -> u64 {
 pub struct TowerGroup {
     code: u64,
     invoke_resolve_priority: InvokeResolvePriority,
-    /// Code of the `receiverGroup` (a trivial group with `INVOKE_RECEIVER` priority).
-    receiver_group: Option<u64>,
+    /// Code of the `receiverGroup` (a trivial group with `INVOKE_RECEIVER` priority), or
+    /// [`NO_RECEIVER_GROUP`] (keeps the group small: it is copied with every tower step).
+    receiver_group: u64,
 }
+
+/// `receiverGroup == null`: no valid code has all used-bits set (at most `USABLE_BITS` are used).
+const NO_RECEIVER_GROUP: u64 = u64::MAX;
 
 impl TowerGroup {
     const fn root(invoke_resolve_priority: InvokeResolvePriority) -> TowerGroup {
-        TowerGroup { code: 0, invoke_resolve_priority, receiver_group: None }
+        TowerGroup { code: 0, invoke_resolve_priority, receiver_group: NO_RECEIVER_GROUP }
+    }
+
+    #[inline]
+    fn receiver_group(self) -> Option<u64> {
+        (self.receiver_group != NO_RECEIVER_GROUP).then_some(self.receiver_group)
     }
 
     pub const EMPTY_ROOT: TowerGroup = TowerGroup::root(InvokeResolvePriority::None);
@@ -161,8 +170,8 @@ impl TowerGroup {
             !matches!(invoke_resolve_priority, InvokeResolvePriority::None | InvokeResolvePriority::InvokeReceiver),
             "invokeResolvePriority should be non-trivial when receiverGroup is specified"
         );
-        assert!(receiver_group.receiver_group.is_none(), "receiverGroup should be trivial");
-        TowerGroup { code: self.code, invoke_resolve_priority, receiver_group: Some(receiver_group.code) }
+        assert!(receiver_group.receiver_group().is_none(), "receiverGroup should be trivial");
+        TowerGroup { code: self.code, invoke_resolve_priority, receiver_group: receiver_group.code }
     }
 
     /// `InvokeResolvePriority(invokeResolvePriority)`.
@@ -170,7 +179,7 @@ impl TowerGroup {
         if invoke_resolve_priority == InvokeResolvePriority::None {
             return self;
         }
-        TowerGroup { code: self.code, invoke_resolve_priority, receiver_group: None }
+        TowerGroup { code: self.code, invoke_resolve_priority, receiver_group: NO_RECEIVER_GROUP }
     }
 }
 
@@ -179,7 +188,7 @@ impl PartialEq for TowerGroup {
         if self.code != other.code || self.invoke_resolve_priority != other.invoke_resolve_priority {
             return false;
         }
-        match (self.receiver_group, other.receiver_group) {
+        match (self.receiver_group(), other.receiver_group()) {
             (Some(a), Some(b)) => a == b,
             _ => true,
         }
@@ -196,15 +205,15 @@ impl PartialOrd for TowerGroup {
 
 impl Ord for TowerGroup {
     fn cmp(&self, other: &Self) -> Ordering {
-        if self.receiver_group.is_none()
-            && other.receiver_group.is_none()
+        if self.receiver_group().is_none()
+            && other.receiver_group().is_none()
             && self.invoke_resolve_priority == InvokeResolvePriority::None
             && other.invoke_resolve_priority == InvokeResolvePriority::None
         {
             return self.code.cmp(&other.code);
         }
-        let receiver_code = self.receiver_group.unwrap_or(0);
-        let other_receiver_code = other.receiver_group.unwrap_or(0);
+        let receiver_code = self.receiver_group().unwrap_or(0);
+        let other_receiver_code = other.receiver_group().unwrap_or(0);
         let this_max = self.code.max(receiver_code);
         let other_max = other.code.max(other_receiver_code);
         let result_max = this_max.cmp(&other_max);
