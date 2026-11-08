@@ -330,8 +330,9 @@ impl BodyResolver {
         let companion_object = self.companion_object_symbol(owner);
         let companion_receiver = companion_object.map(|c| ImplicitValue::dispatch_receiver(c, crate::member_scopes::default_type(c), self.class_source(c)));
         let mut super_elements = Vec::new();
-        let super_types = self.ss.lookup_super_types(owner, false);
-        for super_type in super_types {
+        // `lookupSuperTypes(owner, lookupInterfaces = false, deep = true, substituteTypes = true)`.
+        let super_types = crate::scopes::lookup_super_classes(self.r, self.session, owner, &|c| self.r.supertypes(c).to_vec());
+        for (super_type, _) in super_types {
             let expanded = self.fully_expanded_type(super_type);
             let Some(super_class) = expanded.class_id().and_then(|c| self.r.class_like(self.session, c)) else { continue };
             if !matches!(super_class.data().like, ClassLikeKind::Class(_)) {

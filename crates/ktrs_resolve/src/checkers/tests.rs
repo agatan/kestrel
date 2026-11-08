@@ -283,6 +283,22 @@ fn data_flow_based_exhaustiveness_of_nested_when() {
 }
 
 #[test]
+fn nested_classifier_of_java_supertype_in_anonymous_object() {
+    if stdlib_jar().is_none() {
+        return;
+    }
+    let d = check_resolved_with(
+        "fun make(): Call<String> = object : Forwarding<String>() {\n    override fun start(listener: Listener<String>) {}\n}\nclass Named : Forwarding<String>() {\n    override fun start(listener: Listener<String>) {}\n}\n",
+        &[
+            ("Call.java", "public abstract class Call<T> { public abstract static class Listener<T> {} public abstract void start(Listener<T> listener); }"),
+            ("Forwarding.java", "public abstract class Forwarding<T> extends Call<T> { }"),
+        ],
+        &[],
+    );
+    assert!(d.is_empty(), "{d:#?}");
+}
+
+#[test]
 fn overrides_and_parameter_names() {
     if stdlib_jar().is_none() {
         return;

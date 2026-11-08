@@ -210,7 +210,8 @@ impl Scope {
 /// then the one a compiler plugin generated (`FirCompositeNestedClassifierScope` of the declared
 /// and the `FirGeneratedClassNestedClassifierScope`).
 pub fn nested_classifier(r: &Resolver, session: SessionId, klass: ClassSymbol, name: Name) -> Option<ClassSymbol> {
-    let members = klass.data().members.get()?;
+    // Java class members are built on demand.
+    let members = crate::java::facade::class_members(klass)?;
     if let Some(id) = members.classifiers.get(&name) {
         if let Some((s, _)) = r.source_class(klass) {
             return s.sources.class_like(*id);
@@ -222,7 +223,7 @@ pub fn nested_classifier(r: &Resolver, session: SessionId, klass: ClassSymbol, n
 
 /// `FirSession.nestedClassifierScope(klass)` (null when the class has no nested classifiers).
 pub fn nested_classifier_scope(klass: ClassSymbol) -> Option<Scope> {
-    let members = klass.data().members.get()?;
+    let members = crate::java::facade::class_members(klass)?;
     let generated = klass.data().generated.get().is_some_and(|g| !g.members.classifiers.is_empty());
     (!members.classifiers.is_empty() || generated).then_some(Scope::NestedClassifier(klass))
 }
@@ -309,7 +310,7 @@ pub fn lookup_super_classes(
 pub fn supertype_nested_classifier_scope(r: &Resolver, session: SessionId, super_type: TypeId) -> Option<Scope> {
     let class = super_type.class_id()?;
     let klass = r.class_like(session, class).filter(|c| matches!(c.data().like, ClassLikeKind::Class(_)))?;
-    klass.data().members.get()?;
+    crate::java::facade::class_members(klass)?;
     let substitution = ScopeSubstitution::default().chained_after(substitution_for_supertype(r, session, super_type));
     Some(Scope::NestedClassifierWithSubstitution(klass, substitution))
 }
