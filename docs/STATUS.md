@@ -24,7 +24,7 @@ classpaths) is exported with the private registry token obtained by Gradle itsel
 | Parser vs Kotlin PSI test data | 781/781 identical trees |
 | Parse real project (12,344 files) | 0.11 s, 0 syntax errors |
 | `ktrs lint --model` (detekt task inputs, 11,726 files, detekt+ktlint rules) | 0.7 s, same pass/fail as `./gradlew detekt --auto-correct` |
-| `ktrs check --model` (full real project, 178 sessions, 12,498 files incl. KSP/generated sources) | ~8 s end to end, 8.6 GB max RSS; 57 errors + 522 warnings, all false (kotlinc: 0 errors); 0 internal errors; one diagnostic is nondeterministic (see item 0) |
+| `ktrs check --model` (full real project, 178 sessions, 12,498 files incl. KSP/generated sources) | ~8 s end to end, 8.6 GB max RSS; 15-17 errors, all false (kotlinc: 0); 0 internal errors; 2 nondeterministic (item 0) |
 | `ktrs lint --model --task detektMain` (type resolution, real project) | 4.3 s, 4.6 GB; on 3 modules compared with `./gradlew detektMain`: 197/197 Gradle findings matched, 0 extra after the UnusedPrivateProperty fix |
 | Header-phase conformance (type/import diagnostics) | precision 97.9%, recall 94.3% |
 | Body conformance (resolution/inference, latest-LV config, ~10,050 tests, 0 aborted) | precision 58.0%, recall 64.3% (~69% of FPs are in experimental-feature tests) |
@@ -33,6 +33,18 @@ classpaths) is exported with the private registry token obtained by Gradle itsel
 | detekt rules | 134 syntax rules + 70/93 type-resolution rules (all 43 default-active) |
 | ktlint wrapper rules | 100/100 |
 | Custom rules | YAML pattern rules (`ktrs-rules.yml`) and JS/TS script rules (embedded QuickJS) |
+
+## End-to-end timing on the real project (2026-11-08, fresh clone, warm ~/.gradle caches)
+
+| Step | Time |
+|---|---|
+| `gradle detekt` (cold daemon / warm `--rerun-tasks`) | 244 s / 261 s |
+| `gradle compileKotlin compileTestKotlin compileTestFixturesKotlin` after KSP | 101 s (113 tasks executed) |
+| ktrs prerequisites: KSP + generator tasks (deps' compileKotlin from build cache) / model export | 23 s / 6 s |
+| `ktrs lint --model` / `ktrs check --model` / `ktrs lint --task detektMain` | 0.7 s / 8 s / 5 s |
+
+KSP needs compiled dependencies: without a build cache hit the KSP step compiles the modules it
+depends on. Model export only needs Gradle configuration.
 
 ## Layers (crate → state)
 
@@ -52,28 +64,20 @@ classpaths) is exported with the private registry token obtained by Gradle itsel
 ## In progress / next (priority order)
 
 0. Real-project false positives of `ktrs check` (full model; generated sources must exist: run
-   the project's KSP/generator tasks once, then export the model). Remaining (57 errors):
-   ABSTRACT_MEMBER_NOT_IMPLEMENTED 16 (Kotlin classes extending Java collections: Java accessors
-   of inherited Kotlin properties, `docs/wip/java-inherited-synthetic-property-overrides.patch`),
-   RETURN_TYPE_MISMATCH 8, NO_ELSE_IN_WHEN 6 (data-flow-based exhaustiveness after a merge:
-   `val a = when (t) { A -> 1; B -> 2; else -> throw X() }; when (t) { A -> ..; B -> .. }` must be
-   exhaustive (common excluded values of the joined branch flows), plus protobuf `UNRECOGNIZED`),
-   UNRESOLVED_REFERENCE 5, OVERLOAD_RESOLUTION_AMBIGUITY 4, promoted warnings (USELESS_ELVIS 3,
-   UNNECESSARY_NOT_NULL_ASSERTION 3, UNNECESSARY_SAFE_CALL 2, IMPOSSIBLE_IS_CHECK 2, USELESS_CAST,
-   SENSELESS_COMPARISON), NOTHING_TO_OVERRIDE 2, ARGUMENT_TYPE_MISMATCH 2, OPT_IN_USAGE_ERROR,
-   INVISIBLE_REFERENCE. Nondeterminism: one OVERLOAD_RESOLUTION_AMBIGUITY on `x.toProto()` with
-   `x` a delegated entity property (`val x by T.column`) appears in some runs only.
+   the project's KSP/generator tasks once, then export the model). Remaining (15-17 errors):
+   ABSTRACT_MEMBER_NOT_IMPLEMENTED 6 (Kotlin classes extending Java collections such as TreeSet
+   or a Map: Java accessors of inherited Kotlin properties,
+   `docs/wip/java-inherited-synthetic-property-overrides.patch`), `@Throws` ambiguity 4
+   (kotlin.Throws alias vs kotlin.jvm.Throws from default star imports; upstream test
+   testsWithStdLib/annotations/throws.kt has no ambiguity, cause not found), IMPOSSIBLE_IS_CHECK 2
+   (`when (x) { is A -> ..; is B -> .. }` after a contract smart cast to A), RETURN_TYPE_MISMATCH 1,
+   OPT_IN_USAGE_ERROR 1, INVISIBLE_REFERENCE 1. Nondeterministic: OVERLOAD_RESOLUTION_AMBIGUITY on
+   calls whose argument is a delegated entity property (`val x by T.column`, implicit type from
+   the delegate) appears in some runs only: the delegate-inferred type depends on which thread
+   resolves the property first. `sealed_siblings` of the DFA host is still unimplemented.
    Method that works: copy one failing file to a scratch dir, point the file's compilation at the
-   copy in a copy of the full model (keep all compilations, or dependencies become unresolved),
-   reduce it, then write a synthetic regression test. Note: harness `project.diagnostics` has no
-   checker diagnostics; use `checkers::tests::check_resolved` for checker-reported factories.
-   Fixed so far: project jars map to source sessions (149/178 sessions were silently skipped),
-   Java meta-annotation header deadlock, lambdas with non-local-return last statements, lambdas in
-   delegated constructor calls, error-call lambdas in augmented assignments, implicit invoke
-   receivers, isCallWithExplicitReceiver, main functions in different files, companion-nested
-   classifiers in body type refs, SAM constructors of type aliases, designated resolution with
-   primary constructor parameters (was thread-order dependent), bare-return Unit coercion,
-   `super<Generic>`, data-flow exhaustiveness for enum/Boolean subjects, local data class copy().
+   copy in a copy of the full model (keep all compilations), reduce it, write a synthetic test.
+   Harness `project.diagnostics` has no checker diagnostics; use `checkers::tests::check_resolved`.
 
 1. Body/calls compatibility. Done: synthetic calls (when/try/?:/!!/==, ACCEPT_SPECIFIC_TYPE for
    callable references and 2.3 top-level lambdas), delegated locals/provideDelegate, contract
