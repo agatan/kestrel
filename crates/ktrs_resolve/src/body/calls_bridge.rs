@@ -446,7 +446,7 @@ impl BodyResolver {
                 context_arguments,
                 type_arguments: c.type_arguments.into_iter().map(Projection::Invariant).collect(),
                 argument_mapping,
-                non_fatal_diagnostics: Vec::new(),
+                non_fatal_diagnostics: Default::default(),
             };
         }
     }

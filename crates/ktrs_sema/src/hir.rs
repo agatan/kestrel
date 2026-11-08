@@ -879,16 +879,16 @@ pub struct ResolvedAccess {
     pub dispatch_receiver: Option<ExprId>,
     pub extension_receiver: Option<ExprId>,
     /// `contextArguments`.
-    pub context_arguments: Vec<ExprId>,
+    pub context_arguments: thin_vec::ThinVec<ExprId>,
     /// `typeArguments` after completion (explicit or inferred), in type parameter order.
-    pub type_arguments: Vec<Projection>,
+    pub type_arguments: thin_vec::ThinVec<Projection>,
     /// `FirResolvedArgumentList`: arguments in call order after completion (named/spread
     /// wrappers removed, vararg elements grouped into `VarargArguments`), each with the index
     /// of its value parameter in the callee's signature. `None` for property accesses and
     /// unresolved calls (whose arguments stay in the raw list).
-    pub argument_mapping: Option<Vec<MappedArgument>>,
+    pub argument_mapping: Option<thin_vec::ThinVec<MappedArgument>>,
     /// `nonFatalDiagnostics`.
-    pub non_fatal_diagnostics: Vec<ConeDiagnosticId>,
+    pub non_fatal_diagnostics: thin_vec::ThinVec<ConeDiagnosticId>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
