@@ -13,14 +13,14 @@ detekt's default-detekt-config.yml.
 | NestedScopeFunctions | complexity | no | ported |
 | ReplaceSafeCallChainWithRun | complexity | no | ported |
 | NamedArguments | complexity | no | ported |
-| CoroutineLaunchedInTestWithoutRunTest | coroutines | no | not yet |
+| CoroutineLaunchedInTestWithoutRunTest | coroutines | no | ported |
 | InjectDispatcher | coroutines | yes | ported |
 | RedundantSuspendModifier | coroutines | yes | ported |
 | SleepInsteadOfDelay | coroutines | yes | ported |
 | SuspendFunWithFlowReturnType | coroutines | yes | ported |
 | SuspendFunWithCoroutineScopeReceiver | coroutines | no | ported |
-| SuspendFunSwallowedCancellation | coroutines | no | not yet |
-| SuspendFunInFinallySection | coroutines | no | not yet |
+| SuspendFunSwallowedCancellation | coroutines | no | ported |
+| SuspendFunInFinallySection | coroutines | no | ported |
 | InstanceOfCheckForException | exceptions | yes | ported |
 | ReturnFromFinally | exceptions | yes | ported |
 | ObjectExtendsThrowable | exceptions | no | ported |
@@ -131,8 +131,6 @@ not a guarantee that every failure requires a resolver change.
 
 | Rule | Reason for exclusion |
 |---|---|
-| CoroutineLaunchedInTestWithoutRunTest | Misses GlobalScope launches and flow collection, including calls through helper functions (4 failing upstream cases). |
-| SuspendFunInFinallySection | Treats NonCancellable and its type alias as unprotected; also miscounts nested suspend calls (2 failing upstream cases). |
 | ForbiddenAnnotation | Missing semantic annotation/type facts cause missed Java annotations, aliases and nested annotation constructors (12 failing upstream cases). |
 | ForbiddenMethodCall | Operator calls, default-parameter signatures and property accessor calls differ from detekt (15 failing upstream cases). |
 | ForbiddenOptIn | Cannot identify the OptIn annotation through the current semantic type lookup (4 failing upstream cases). |
@@ -147,12 +145,11 @@ not a guarantee that every failure requires a resolver change.
 The nine rules below had no implementation in either consumed patch and remain unported.
 Their upstream analysis requirements still need a complete implementation and test port:
 
-- SuspendFunSwallowedCancellation: catch/rethrow and cancellation propagation.
 - CanBeNonNullable: assignments, writes, delegates and nullability across all references.
 - UnusedImport: import aliases, KDoc references, implicit calls and companion imports.
 - UnnecessaryFullyQualifiedName: scope-sensitive accessibility, imports and shadowing.
 
-Remaining: **6** rules, all disabled by default.
+Remaining: **3** rules, all disabled by default.
 
 ### Ported later (2026-11-08, started by Codex, verified here)
 
@@ -160,10 +157,12 @@ All upstream spec cases ported as tests: CouldBeSequence, NullCheckOnMutableProp
 UnnamedParameterUse pass completely; MissingUseCall passes all but one case, ignored with its
 reason (it reports `it.lines()`, a `java.util.stream.Stream`, inside a `use` lambda). New
 semantic facts: `for_loop_calls`, `top_level_callables`, `inspect_declaration` (declarations
-of other source files), `has_stable_parameter_names`. Partial ports of
-CoroutineLaunchedInTestWithoutRunTest, SuspendFunInFinallySection and
-SuspendFunSwallowedCancellation (14 failing upstream cases between them) are kept in
-`docs/wip/detekt-coroutine-typed-rules.patch`.
+of other source files), `has_stable_parameter_names`. CoroutineLaunchedInTestWithoutRunTest, SuspendFunInFinallySection and
+SuspendFunSwallowedCancellation followed once two resolver gaps were fixed: lambdas whose last
+statement is an assignment or a loop return `Unit` (`lastStatement as? FirExpression ?:
+Unit`, `FirBlock.lastExpression`), and object qualifiers used as values (`withContext(NonCancellable)`)
+have their object type in the semantic view. One SuspendFunSwallowedCancellation case is ignored
+with its reason (the implicit invoke of a suspend function value).
 
 Style rules landed the same way, each with at least its upstream cases:
 ExplicitCollectionElementAccessMethod, ForbiddenOptIn, OptionalUnit (explicit API mode is a

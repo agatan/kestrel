@@ -34,10 +34,10 @@ classpaths) is exported with the private registry token obtained by Gradle itsel
 | lint of `detektMain` task inputs (type resolution, real project) | ~5-6 s, 4.9 GB (`./gradlew detektMain`: 378 s). All 67 modules against Gradle's SARIF reports (sources, not KSP output, whose order changes between runs): all 3069 findings matched; 2 extra, both in modules where detekt reports "compiler errors found during analysis" (it cannot resolve plugin-generated members such as `serializer()`): 1 UseOrEmpty and 1 UnreachableCode (`throw throw`, reported by kotlinc 2.3.21 `-Wextra` too). Auto-corrected findings are not in detekt's reports |
 | Injected errors (4 leaf modules: type errors, warnings, then compilable lint violations) | kotlinc 20/20 diagnostics and detekt 20/20 findings at the same positions (after porting kotlinc's no-warnings-when-errors reporting, release-specific positioning and ambiguity suppression). Edit loop: `gradlew compileKotlin` of the 4 modules 28.5 s, their `detektMain` 45-55 s; `ktrs check` of the whole project 10 s (10.3 s with `--lint-task detektMain`) |
 | Header-phase conformance (type/import diagnostics) | precision 97.9%, recall 94.3% |
-| Body conformance (resolution/inference, latest-LV config, ~10,050 tests, 0 aborted) | precision 58.7%, recall 64.7% (~69% of FPs are in experimental-feature tests) |
-| Checker conformance | precision 88.2%, recall 81.2% (scored factories) |
+| Body conformance (resolution/inference, latest-LV config, ~10,050 tests, 0 aborted) | precision 58.8%, recall 64.7% (~69% of FPs are in experimental-feature tests) |
+| Checker conformance | precision 88.2%, recall 81.6% (scored factories) |
 | Conformance runners | sharded child processes, < 1.4 GB, 13-19 s per suite |
-| detekt rules | 134 syntax rules + 87/93 type-resolution rules (all 43 default-active) |
+| detekt rules | 134 syntax rules + 90/93 type-resolution rules (all 43 default-active) |
 | ktlint wrapper rules | 100/100 |
 | Custom rules | YAML pattern rules (`ktrs-rules.yml`) and JS/TS script rules (embedded QuickJS); examples in `docs/examples/ktrs-rules.yml`; real-project typed lint with them: 5.2 s |
 
@@ -122,7 +122,7 @@ depends on. Model export only needs Gradle configuration.
    JVM checkers, inline/suspend, use-site annotation targets, REDUNDANT_MODALITY_MODIFIER.
 4. Resolver facts needed by lint rules: UNREACHABLE_CODE, extension `invoke`, `this.x =` in object literals, delegated local types, sources
    of for-loop/delegate calls, suspend conversion of callable references, `suspend {}`.
-5. Remaining 6 detekt type rules (none default-active); 12 rules landed on 2026-11-08 with
+5. Remaining 3 detekt type rules (none default-active: UnusedImport, CanBeNonNullable, UnnecessaryFullyQualifiedName); 12 rules landed on 2026-11-08 with
    their upstream cases, nine more are partial ports in `docs/wip/`; see
    `crates/ktrs_lint/src/rules/detekt/TYPE_RESOLUTION_RULES.md` for the rule list and exclusion
    reasons. Lint release tests: 5,175 passed, 0 failed, 108 ignored; no new

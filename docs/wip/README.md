@@ -9,16 +9,3 @@ Partial Codex change to crates/ktrs_resolve/tests/conformance_checkers.rs from a
 (checker additions: const evaluation coverage, JVM checkers, use-site targets). Not built or
 tested; review before applying.
 
-## detekt-coroutine-typed-rules.patch (updated 2026-11-08)
-CoroutineLaunchedInTestWithoutRunTest, SuspendFunInFinallySection, SuspendFunSwallowedCancellation
-plus two resolver changes: `semantic.rs` gives object qualifiers whose source is the callee
-reference (`ReferenceInAtomicQualifiedAccess`, e.g. `withContext(NonCancellable)`) their object
-type (SuspendFunInFinallySection then passes 5/5), and a first attempt in `dfa_host.rs` at a real
-inference bug: a lambda whose last statement is a loop or an assignment
-(`runCatching { for (...) {} }`, `run { x = 2 }`) gets an uninferred return type
-(`Result<ERROR: Uninferred>`) where kotlinc infers Unit (checked with scripts/kotlinc.sh 2.3.21:
-`val u: Int = run { for (i in 1..2) {} }` is INITIALIZER_TYPE_MISMATCH 'Unit'). Marking those
-statements `NonExpression` is not enough: the Unit return info does not reach the constraint
-system. The 7 SuspendFunSwallowedCancellation failures and the CoroutineLaunchedInTest ones are
-mostly this bug. Fix it in the resolver first, then re-check the real project (0 errors,
-warnings identical).

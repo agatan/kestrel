@@ -836,7 +836,8 @@ impl BodyResolver {
     pub fn last_expression(&self, block: ExprId) -> Option<ExprId> {
         match self.kind(block) {
             ExprKind::Block { statements } => match statements.last() {
-                Some(Stmt::Expr(e)) => Some(*e),
+                // `FirBlock.lastExpression`: `statements.lastOrNull() as? FirExpression`.
+                Some(Stmt::Expr(e)) if self.is_fir_expression(*e) => Some(*e),
                 _ => None,
             },
             _ => None,
@@ -1073,7 +1074,22 @@ impl ResolutionHost for BodyResolver {
             self.collect_lambda_returns(body.root, d, &mut returns);
             // `returnExpressionsOfAnonymousFunction` includes the last statement, also when it is a
             // jump: the exit node's previous nodes include the dead block exit after it.
-            let last = self.last_expression(body.root);
+            // `lastStatement as? FirExpression ?: buildUnitExpression { source = last statement }`.
+            let last = match self.kind(body.root) {
+                ExprKind::Block { statements } => match statements.last().copied() {
+                    Some(Stmt::Expr(e)) if self.is_fir_expression(e) => Some(e),
+                    Some(st) => {
+                        let source = match st {
+                            Stmt::Expr(e) => self.e(e).source,
+                            Stmt::Decl(d) => self.arena.decls[d.idx()].source,
+                        };
+                        let unit = self.builtin_types().unit;
+                        Some(self.alloc(source.with_kind(ktrs_sema::hir::Desugaring::ImplicitUnitOfLastStatement), ExprKind::Unit, Some(unit)))
+                    }
+                    None => None,
+                },
+                _ => None,
+            };
             if let Some(l) = last {
                 returns.push(l);
             }

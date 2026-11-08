@@ -838,13 +838,18 @@ impl BodyResolver {
             _ => {
                 // `writeResultType`: the type of the last expression, `Unit` otherwise.
                 let t = match last {
-                    Some(Stmt::Expr(e)) => self.resolved_type(e),
+                    Some(Stmt::Expr(e)) if self.is_fir_expression(e) => self.resolved_type(e),
                     _ => self.builtin_types().unit,
                 };
                 self.set_ty(id, t);
             }
         }
         self.with_dfa(|d, h| d.exit_block(h, br));
+    }
+
+    /// Whether the node is a `FirExpression` (variable assignments and loops are statements).
+    pub fn is_fir_expression(&self, e: ExprId) -> bool {
+        !matches!(self.kind(e), ExprKind::Assignment { .. } | ExprKind::While { .. } | ExprKind::DoWhile { .. })
     }
 
     pub fn is_unit_or_flexible_unit(&self, t: TypeId) -> bool {

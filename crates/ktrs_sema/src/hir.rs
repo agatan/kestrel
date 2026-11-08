@@ -77,6 +77,9 @@ pub enum Desugaring {
     ImplicitUnitReturn,
     /// `ImplicitUnit.ForEmptyLambda`.
     ImplicitUnitForEmptyLambda,
+    /// The `Unit` expression `returnExpressionsOfAnonymousFunction` builds for a lambda whose last
+    /// statement is not an expression (source of that statement).
+    ImplicitUnitOfLastStatement,
     /// `ImplicitUnit.IndexedAssignmentCoercion`.
     ImplicitUnitIndexedAssignmentCoercion,
     IndexedAssignmentCoercionBlock,

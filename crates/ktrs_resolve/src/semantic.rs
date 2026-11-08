@@ -862,6 +862,14 @@ impl SemanticBackend for FileSemantic<'_> {
             if let Some(t) = self.arena(b).expr(e).ty {
                 return Some(th(t));
             }
+        } else if let Some(&(b, e)) = self.desugared.get(&node.0) {
+            // A name resolved to a qualifier keeps the source of its callee reference
+            // (`ReferenceInAtomicQualifiedAccess`); an object qualifier is still a value there.
+            if let ExprKind::ResolvedQualifier(q) = &self.arena(b).expr(e).kind {
+                if let Some(object) = q.accessed_object {
+                    return Some(th(crate::member_scopes::default_type(object)));
+                }
+            }
         }
         let t = self.tree;
         match t.node(node).kind {
