@@ -363,7 +363,9 @@ impl BodyResolver {
         }
         let explicit = !matches!(self.arena.type_ref(super_type).kind, ktrs_sema::hir::TypeRefKind::Implicit);
         let result = if explicit {
-            let declared = self.resolve_type_ref_in_body(super_type).filter(|t| !t.is_error());
+            // `typeResolverTransformer.withBareTypes { transformTypeRef }`: `super<Generic>` names
+            // the supertype without its arguments.
+            let declared = self.resolve_type_ref_in_body_with_bare_types(super_type).filter(|t| !t.is_error());
             let actual = declared.and_then(|t| {
                 let t = self.fully_expanded_type(t);
                 let class_id = t.class_id()?;

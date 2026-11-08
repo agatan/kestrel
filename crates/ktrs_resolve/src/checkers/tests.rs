@@ -259,6 +259,30 @@ fn bare_return_coerces_last_lambda_expression_to_unit() {
 }
 
 #[test]
+fn qualified_super_of_generic_supertype_without_arguments() {
+    if stdlib_jar().is_none() {
+        return;
+    }
+    let d = check_resolved(
+        "interface Adaptor<A, B, C> { fun delete(ids: List<A>): Int = ids.size }\ninterface Other { fun delete(ids: List<String>): Int = 0 }\nclass Repo : Adaptor<String, Int, Long>, Other {\n    override fun delete(ids: List<String>): Int = super<Adaptor>.delete(ids) + super<Other>.delete(ids)\n}\n",
+        &[],
+    );
+    assert!(d.is_empty(), "{d:#?}");
+}
+
+#[test]
+fn data_flow_based_exhaustiveness_of_nested_when() {
+    if stdlib_jar().is_none() {
+        return;
+    }
+    let d = check_resolved(
+        "enum class S { A, B, C }\nclass X(val s: S) {\n    fun f(): Int = when (s) {\n        S.C -> 3\n        else -> when (s) { S.A -> 1; S.B -> 2 }\n    }\n    fun g(t: S): Int {\n        if (t == S.A) return 0\n        return when (t) { S.B -> 2; S.C -> 3 }\n    }\n}\n",
+        &["NO_ELSE_IN_WHEN"],
+    );
+    assert!(d.is_empty(), "{d:#?}");
+}
+
+#[test]
 fn overrides_and_parameter_names() {
     if stdlib_jar().is_none() {
         return;

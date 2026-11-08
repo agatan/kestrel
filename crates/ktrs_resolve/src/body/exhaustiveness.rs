@@ -205,8 +205,23 @@ impl BodyResolver {
         out
     }
 
+    /// `(whenExpression.subjectVariable?.initializer as? FirSmartCastExpression)?.lowerTypesFromSmartCast`
+    /// with `DataFlowBasedExhaustiveness`: values the subject is known not to be.
+    fn subject_lower_types(&self, id: ExprId) -> Vec<ktrs_sema::hir::SmartcastLowerType> {
+        if !self.supports(LanguageFeature::DataFlowBasedExhaustiveness) {
+            return Vec::new();
+        }
+        let ExprKind::When { subject_variable: Some(v), .. } = self.kind(id) else { return Vec::new() };
+        let ktrs_sema::hir::DeclKind::Property(p) = &self.arena.decls[v.idx()].kind else { return Vec::new() };
+        match p.initializer.map(|i| self.kind(i.root)) {
+            Some(ExprKind::SmartCast { lower_types, .. }) => lower_types.clone(),
+            _ => Vec::new(),
+        }
+    }
+
     fn compute_missing_cases(&mut self, checker: Checker, id: ExprId, t: TypeId, out: &mut Vec<WhenMissingCase>) {
         let conditions = self.exhaustiveness_conditions(id);
+        let known_non_values = self.subject_lower_types(id);
         match checker {
             Checker::Nothing => {}
             Checker::Nullable => {
@@ -219,6 +234,13 @@ impl BodyResolver {
                     return;
                 }
                 let (mut has_true, mut has_false) = (false, false);
+                for l in &known_non_values {
+                    match l {
+                        ktrs_sema::hir::SmartcastLowerType::BooleanLiteral(true) => has_true = true,
+                        ktrs_sema::hir::SmartcastLowerType::BooleanLiteral(false) => has_false = true,
+                        _ => {}
+                    }
+                }
                 for c in &conditions {
                     if let ExprKind::Equality { op: EqualityOperator::Eq | EqualityOperator::Identity, right, .. } = self.kind(*c) {
                         if let ExprKind::Literal { value: LiteralValue::Bool(b), .. } = self.kind(*right) {
@@ -244,6 +266,7 @@ impl BodyResolver {
                 let Some(class) = self.regular_class_of(t) else { return };
                 let entries: Vec<_> = crate::java::facade::class_members(class).map(|m| m.enum_entries.clone()).unwrap_or_default();
                 let mut not_checked: Vec<_> = entries;
+                not_checked.retain(|e| !known_non_values.contains(&ktrs_sema::hir::SmartcastLowerType::Symbol(ResolvedSymbol::Callable(*e))));
                 for c in &conditions {
                     if let ExprKind::Equality { op: EqualityOperator::Eq | EqualityOperator::Identity, right, .. } = self.kind(*c) {
                         let right = self.unwrap_smartcast_expression(*right);
