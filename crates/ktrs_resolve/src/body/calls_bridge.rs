@@ -923,10 +923,6 @@ impl ResolutionHost for BodyResolver {
         super::implicit::return_type(self.phase, symbol)
     }
 
-    fn resolved_callable_symbol(&self, e: ExprRef) -> Option<CallableSymbol> {
-        self.resolved_callable(self.expr_of_ref(e))
-    }
-
     fn inference_session(&self) -> Option<completion::InferenceSession> {
         self.inference_session.clone()
     }
