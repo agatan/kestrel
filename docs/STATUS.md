@@ -1,0 +1,88 @@
+# ktrs status (handoff document)
+
+Last updated: 2026-11-08 (keep this file current at every milestone; it is the entry point for
+anyone taking over).
+
+## Goal
+
+Rust reimplementation of the Kotlin K2 frontend + detekt/ktlint-compatible linter, so CI can
+type-check and lint large Gradle projects (incl. Maven dependencies) at a fraction of
+kotlinc/detekt cost, with type-aware custom rules that need no Rust build. Priorities: speed
+(redesign allowed), kotlinc-compatible results, extensibility. See docs/ARCHITECTURE.md,
+docs/CUSTOM_RULES.md, docs/EXTENSIBILITY.md.
+
+## Current numbers
+
+Reference machine: 12-core Apple Silicon, 64 GB. "Real project" = a private 12k-file /
+2M-line Gradle project (70 modules); only the subset whose classpath could be exported is
+type-checked (exporting the rest needs private registry credentials).
+
+| Area | Result |
+|---|---|
+| Parser vs Kotlin PSI test data | 781/781 identical trees |
+| Parse real project (12,344 files) | 0.11 s, 0 syntax errors |
+| `ktrs lint --model` (detekt task inputs, 11,726 files, detekt+ktlint rules) | 0.7 s, same pass/fail as `./gradlew detekt --auto-correct` |
+| `ktrs check --model` (exported sessions, 494 files) | ~0.5-1.3 s end to end, 0 diagnostics (kotlinc: 0) |
+| Header-phase conformance (type/import diagnostics) | precision 97.9%, recall 94.3% |
+| Body conformance (resolution/inference, latest-LV config, 10,053 tests) | precision 57.3%, recall 64.1% (~69% of FPs are in experimental-feature tests) |
+| Checker conformance | precision 84.0%, recall 81.6% (scored factories) |
+| Conformance runners | sharded child processes, < 1.4 GB, 13-19 s per suite |
+| detekt rules | 134 syntax rules + 59/93 type-resolution rules (all 43 default-active) |
+| ktlint wrapper rules | 100/100 |
+| Custom rules | YAML pattern rules (`ktrs-rules.yml`) and JS/TS script rules (embedded QuickJS) |
+
+## Layers (crate → state)
+
+- `ktrs_syntax`: lexer/parser port, done.
+- `ktrs_hir_builder`: raw FIR equivalent, done.
+- `ktrs_jvm`: jars, jimage (JDK), class files, Kotlin metadata, done.
+- `ktrs_java`: Java model from class files and Java sources, done.
+- `ktrs_resolve`: sessions/providers, header phases, member scopes + STATUS, Java support,
+  library deserialization, inference, calls (tower resolver, PCLA, SAM, ILT ops), body
+  resolution, synthetic calls, DFA/CFG, contracts, annotation phases, compiler plugins
+  (kotlinx.serialization, all-open, no-arg), checkers (many families). Works end to end;
+  compatibility work ongoing.
+- `ktrs_lint` + `ktrs_semantic`: engine, detekt/ktlint rules, semantic API, custom rules.
+- `ktrs_project`: Gradle model (`gradle/ktrs-model.init.gradle`) → sessions.
+- `ktrs`: CLI (`parse`, `lint`, `lint --model [--task detektMain]`, `check --model`).
+
+## In progress / next (priority order)
+
+1. Body/calls compatibility: 0 panics in conformance (contracts recursion abort in
+   `testsWithStdLib/contracts/dsl/errors/recursiveContract*.kt`; "Type variable T should not
+   be fixed" with `@OverloadResolutionByLambdaReturnType`; bounds before TYPES in
+   `pcla/issues/kt67993.kt`; CFG for collection literals and lambdas in annotations); 2.3-style
+   top-level lambdas (`resolveAnonymousFunctionExpressionWithSyntheticOuterCall`), DelegateSession.
+   Uncommitted WIP may exist in body/, calls/, tower_data/.
+2. Recall: CANNOT_INFER_PARAMETER_TYPE (0/1081), inference/pcla and capturedTypes FPs,
+   root-package quirk (KT-72170), inner classes of anonymous objects as supertypes.
+3. Checkers: CFA checkers (need CFG kept with resolved bodies), const evaluation coverage,
+   JVM checkers, inline/suspend, use-site annotation targets, REDUNDANT_MODALITY_MODIFIER.
+4. Resolver facts needed by lint rules: UNREACHABLE_CODE, extension `invoke`, `"".isEmpty()`
+   resolving to kotlin.text, `this.x =` in object literals, delegated local types, sources
+   of for-loop/delegate calls, suspend conversion of callable references, `suspend {}`.
+5. Remaining 34 detekt type rules (none default-active); script-rule cost (~1.5x parse;
+   add Rust-side selectors).
+6. Performance: profile the full real project once the complete model is available.
+
+## Operating rules
+
+- Heavy commands only via `scripts/heavy.sh` (a full conformance run once took 31 GB and
+  concurrent runs crashed the machine). ≤3 concurrent agents.
+- Never commit anything from the private sample project (code, names, rule semantics).
+- Commit with explicit paths; push via SSH remote `origin` (private GitHub repo) on request.
+- Upstream checkouts: Kotlin (sparse) `~/repos/src/github.com/JetBrains/kotlin`, detekt
+  `~/repos/src/github.com/detekt/detekt` (v2.0.0-alpha.6), ktlint
+  `~/repos/src/github.com/pinterest/ktlint` (1.8.0).
+
+## How to run
+
+```
+cargo build --release -p ktrs
+./target/release/ktrs parse <dir>
+./target/release/ktrs lint --model model.json --no-write          # detekt task inputs
+./target/release/ktrs lint --model model.json --task detektMain   # with type resolution
+./target/release/ktrs check --model model.json                    # type check
+# export a model: ./gradlew -I gradle/ktrs-model.init.gradle ktrsModel --no-configuration-cache -Pktrs.out=/abs/model.json
+scripts/heavy.sh cargo test --release -p ktrs_resolve --test conformance_body -- --ignored --nocapture
+```

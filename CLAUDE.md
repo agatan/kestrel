@@ -1,6 +1,8 @@
 # ktrs development rules
 
-- Read docs/ARCHITECTURE.md first.
+- Read docs/STATUS.md (current state, numbers, next steps) and docs/ARCHITECTURE.md first.
+- Update docs/STATUS.md whenever a milestone lands (numbers, done/next lists), so work can be
+  handed over at any time.
 - Memory safety of the machine matters: wrap every heavy command in `scripts/heavy.sh`
   (it takes a machine-wide lock): `cargo build --release`, `cargo test --release`,
   conformance runners, `ktrs check`/`ktrs lint` on large projects. Example:
