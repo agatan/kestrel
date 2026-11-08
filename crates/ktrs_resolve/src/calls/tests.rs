@@ -376,6 +376,9 @@ impl ResolutionHost for TestHost<'_> {
     fn expr_source(&self, _e: ExprRef) -> Source {
         Source::NONE
     }
+    fn is_implicit_unit_of_bare_return(&self, _e: ExprRef) -> bool {
+        false
+    }
     fn return_type(&self, symbol: CallableSymbol) -> TypeId {
         match symbol.data().return_type.get() {
             Some(t) => *t,

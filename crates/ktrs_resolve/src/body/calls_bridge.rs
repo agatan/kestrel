@@ -949,6 +949,11 @@ impl ResolutionHost for BodyResolver {
         self.e(self.expr_of_ref(r)).source
     }
 
+    fn is_implicit_unit_of_bare_return(&self, r: ExprRef) -> bool {
+        let e = self.e(self.expr_of_ref(r));
+        matches!(e.kind, ExprKind::Unit) && matches!(e.source.kind, ktrs_sema::hir::SrcKind::Desugared(ktrs_sema::hir::Desugaring::ImplicitUnitReturn))
+    }
+
     fn return_type(&self, symbol: CallableSymbol) -> TypeId {
         super::implicit::return_type(self.phase, symbol)
     }

@@ -331,6 +331,9 @@ pub trait ResolutionHost {
     /// `resolvedType` (body resolution guarantees arguments are resolved before atoms are made).
     fn resolved_type(&self, e: ExprRef) -> TypeId;
     fn expr_source(&self, e: ExprRef) -> Source;
+    /// `it is FirUnitExpression && it.source?.kind == KtFakeSourceElementKind.ImplicitUnit.Return`:
+    /// the result of a `return` without value.
+    fn is_implicit_unit_of_bare_return(&self, e: ExprRef) -> bool;
 
     /// `returnTypeCalculator.tryCalculateReturnType(symbol)`: the (possibly implicit) return type
     /// of a declaration, computing implicit types on demand.

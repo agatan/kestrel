@@ -841,7 +841,9 @@ pub(crate) fn apply_results_of_analyzed_lambda_to_candidate_system(
     let return_type = f.return_type.unwrap_or_else(|| substitute(l.return_type()));
     let is_unit_or_flexible_unit = tu::is_unit(return_type.lower_bound_if_flexible()) && tu::is_unit(return_type.upper_bound_if_flexible());
     let will_become_unit = !return_type.is_marked_nullable() && candidate.system_ref().has_upper_or_equal_unit_constraint(return_type);
-    let is_last_expression_coerced_to_unit = is_unit_or_flexible_unit || will_become_unit;
+    // `lambdaWithExplicitEmptyReturns`: a bare `return@label` makes the last expression coerced.
+    let has_explicit_empty_return = f.is_lambda && return_expressions.iter().any(|e| host.is_implicit_unit_of_bare_return(*e));
+    let is_last_expression_coerced_to_unit = is_unit_or_flexible_unit || will_become_unit || has_explicit_empty_return;
     let sink = super::candidate::CheckerSink { candidate, stop_on_first_error: false };
     for (atom_r, e) in return_atoms.iter().zip(return_expressions) {
         let is_last_expression = Some(*e) == last_expression;
