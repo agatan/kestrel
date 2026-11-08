@@ -84,7 +84,7 @@ detekt's default-detekt-config.yml.
 | UseCheckNotNull | style | yes | ported |
 | UseRequireNotNull | style | yes | ported |
 | RedundantHigherOrderMapUsage | style | yes | ported |
-| UseIfEmptyOrIfBlank | style | no | not yet |
+| UseIfEmptyOrIfBlank | style | no | ported |
 | MultilineLambdaItParameter | style | no | ported |
 | UseIsNullOrEmpty | style | yes | ported |
 | UseOrEmpty | style | yes | ported |
@@ -95,7 +95,7 @@ detekt's default-detekt-config.yml.
 | UnnecessaryReversed | style | no | not yet |
 | UnnecessaryFullyQualifiedName | style | no | not yet |
 
-Total: 93 rules; 85 ported (all 43 active by default).
+Total: 93 rules; 86 ported (all 43 active by default).
 
 
 ## Validation of the remaining-rule ports (2026-11-08)
@@ -154,7 +154,7 @@ Their upstream analysis requirements still need a complete implementation and te
 - UnusedImport: import aliases, KDoc references, implicit calls and companion imports.
 - UnnecessaryFullyQualifiedName: scope-sensitive accessibility, imports and shadowing.
 
-Remaining: **8** rules, all disabled by default.
+Remaining: **7** rules, all disabled by default.
 
 ### Ported later (2026-11-08, started by Codex, verified here)
 
@@ -173,5 +173,7 @@ language setting from the model), RedundantExplicitType (with the typealias regr
 UnnecessaryAny, UnnecessaryBracesAroundTrailingLambda, UnnecessaryInnerClass, UnnecessaryLet.
 ForbiddenAnnotation, ForbiddenMethodCall and MaxChainedCallsOnSameLine followed (lambda
 annotations, annotations of implicitly typed functions, `==` resolving to `equals`, package
-qualifiers). Partial ports of UnnecessaryReversed, UnusedImport, UseIfEmptyOrIfBlank and an
+qualifiers). UseIfEmptyOrIfBlank followed once members of JVM-mapped classes hidden by Kotlin
+(`CharSequence.isEmpty()` of JDK 15+) are hidden at call sites. Partial ports of
+UnnecessaryReversed, UnusedImport and an
 untested CanBeNonNullable are in `docs/wip/detekt-style-typed-rules.patch`.

@@ -187,10 +187,22 @@ fn check_hidden_declaration(host: &mut dyn ResolutionHost, candidate: &Candidate
     }
 }
 
-/// `isHiddenForThisCallSite`: Java members hidden by Kotlin (`hiddenStatusOfCall`) are not modeled
-/// (`JvmMappedScope` hides them before they reach resolution).
-fn is_hidden_for_this_call_site(_host: &dyn ResolutionHost, _candidate: &Candidate, _s: ktrs_sema::symbols::CallableSymbol, _sink: &CheckerSink<'_>) -> bool {
-    false
+/// `isHiddenForThisCallSite`: members of JVM-mapped classes that Kotlin hides
+/// (`hiddenStatusOfCall` without `isCallToOverride`), e.g. `CharSequence.isEmpty()` of JDK 15+,
+/// so that `kotlin.text.isEmpty` is chosen. The overridden-symbol walk of upstream (calls of
+/// overrides of hidden members) is not ported.
+fn is_hidden_for_this_call_site(host: &dyn ResolutionHost, candidate: &Candidate, s: ktrs_sema::symbols::CallableSymbol, _sink: &CheckerSink<'_>) -> bool {
+    use crate::java::mapped::JdkMemberStatus as J;
+    if s.kind() != CallableKind::Function || s.data().dispatch_receiver_type.is_none() {
+        return false;
+    }
+    let Some(status) = crate::java::mapped::hidden_everywhere_beside_super_calls_status(crate::member_scopes::original_or_self(s)) else { return false };
+    let is_super_call = is_super_call(host, candidate);
+    match status {
+        J::Hidden | J::HiddenInDeclaringClassOnly => !is_super_call,
+        J::HiddenFake => true,
+        J::Visible | J::Drop => false,
+    }
 }
 
 /// `CheckVisibility`.
