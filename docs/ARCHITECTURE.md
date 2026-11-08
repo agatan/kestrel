@@ -56,7 +56,7 @@ across the projects of a process, so binary dependencies are deserialized once p
 - `ktrs_resolve` — sessions, symbol providers (sources, Kotlin binaries via metadata, Java,
   built-ins), scopes, header phases, inference, body resolution (ports of compiler/fir/*,
   compiler/resolution.common). `driver.rs` runs the pipeline.
-- `ktrs_project` — Gradle model (`gradle/ktrs-model.init.gradle` export: Kotlin compile
+- `ktrs_project` — Gradle model (`dev.ktrs` Gradle plugin export: Kotlin compile
   tasks and detekt tasks) → sessions.
 - `ktrs_lint` — lint engine (detekt config/suppression/reporting semantics) and rule ports of
   detekt rule sets and the ktlint wrapper.
@@ -78,7 +78,7 @@ across the projects of a process, so binary dependencies are deserialized once p
 
 ## Pipeline (mirrors FirResolvePhase)
 
-1. Load project model (Gradle init script `gradle/ktrs-model.init.gradle`; cached by hash of
+1. Load project model (Gradle plugin `dev.ktrs` in `gradle-plugin/`; cached by hash of
    build files). One *module session* per Kotlin compilation (main, test, testFixtures...)
    with its sources, classpath, friend paths, language settings, plugins. Classpath entries
    that are other compilations' output directories are replaced by those compilations' source

@@ -18,10 +18,10 @@ fn usage() -> ExitCode {
         "usage:
   ktrs check [project-dir] [--fix] [--checkstyle]
       Type-check (kotlinc's diagnostics) and lint (detekt + ktlint, with type resolution) a
-      Gradle project from its model (build/ktrs/model.json). `./gradlew ktrsCheck` (init script
-      gradle/ktrs-model.init.gradle, e.g. in ~/.gradle/init.d/) runs the source generators
-      (KSP, ...), exports the model and runs this; run ktrs check directly to re-check after
-      edits. Custom rules: ktrs-rules.yml next to detekt.yml.
+      Gradle project from its model (build/ktrs/model.json). `./gradlew ktrsCheck` (Gradle
+      plugin `dev.ktrs` on the root project) runs the source generators (KSP, ...), exports
+      the model and runs this; run ktrs check directly to re-check after edits. Custom rules:
+      ktrs-rules.yml next to detekt.yml.
       --fix            write detekt/ktlint auto-corrections to the files
       --checkstyle     lint report in checkstyle XML
 
@@ -235,7 +235,7 @@ pub(crate) fn jdk_image() -> Option<std::path::PathBuf> {
     modules.exists().then_some(modules)
 }
 
-/// `ktrs check`: type check and lint of the project model exported by the Gradle init script.
+/// `ktrs check`: type check and lint of the project model exported by the `dev.ktrs` Gradle plugin.
 fn cmd_check(args: &[String], extra: &[ExtraRules]) -> ExitCode {
     let mut dir: Option<PathBuf> = None;
     let mut fix = false;
@@ -253,7 +253,7 @@ fn cmd_check(args: &[String], extra: &[ExtraRules]) -> ExitCode {
     let model = dir.join("build/ktrs/model.json");
     if !model.exists() {
         eprintln!(
-            "error: {} does not exist: export it with `./gradlew -I gradle/ktrs-model.init.gradle ktrsCheck` \
+            "error: {} does not exist: export it with `./gradlew ktrsCheck` (Gradle plugin `dev.ktrs`) \
              (runs the source generators, writes the model and runs ktrs check)",
             model.display()
         );

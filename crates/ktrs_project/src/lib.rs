@@ -1,4 +1,4 @@
-//! Project model: Kotlin compilations exported from Gradle by `gradle/ktrs-model.init.gradle`,
+//! Project model: Kotlin compilations exported from Gradle by the `dev.ktrs` Gradle plugin (`gradle-plugin/`),
 //! turned into analysis sessions.
 //!
 //! kotlinc sees other modules of the same build as compiled class directories on the

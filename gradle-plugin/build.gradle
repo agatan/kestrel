@@ -1,0 +1,28 @@
+// The ktrs Gradle plugin (`dev.ktrs`): exports the Kotlin compilation model of a build and runs
+// `ktrs check` on it. Build and install locally with `gradle publishToMavenLocal` in this directory.
+plugins {
+    id 'java-gradle-plugin'
+    id 'groovy'
+    id 'maven-publish'
+}
+
+group = 'dev.ktrs'
+version = '0.1.0'
+
+dependencies {
+    implementation localGroovy()
+}
+
+tasks.withType(GroovyCompile).configureEach { options.release = 17 }
+tasks.withType(JavaCompile).configureEach { options.release = 17 }
+
+gradlePlugin {
+    plugins {
+        ktrs {
+            id = 'dev.ktrs'
+            implementationClass = 'dev.ktrs.gradle.KtrsPlugin'
+            displayName = 'ktrs'
+            description = 'Fast Kotlin type checking and detekt-compatible lint with ktrs'
+        }
+    }
+}

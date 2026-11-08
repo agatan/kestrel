@@ -92,9 +92,9 @@ sessions are re-analyzed), its revert 11 s; `ktrs check <dir>` directly 0.3-1.5 
   (kotlinx.serialization, all-open, no-arg), checkers (many families). Works end to end;
   compatibility work ongoing.
 - `ktrs_lint` + `ktrs_semantic`: engine, detekt/ktlint rules, semantic API, custom rules.
-- `ktrs_project`: Gradle model (`gradle/ktrs-model.init.gradle`) → sessions.
+- `ktrs_project`: Gradle model (`dev.ktrs` Gradle plugin, `gradle-plugin/`) → sessions.
 - `ktrs`: CLI: `check [project-dir]` (type check + lint with type resolution of the exported model;
-  `--fix`, `--checkstyle`), `lint <paths>` without a project; Gradle task `ktrsCheck` (init script).
+  `--fix`, `--checkstyle`), `lint <paths>` without a project; Gradle task `ktrsCheck` (plugin `dev.ktrs`).
 
 ## In progress / next (priority order; item 0 is the real project, items 1-6 general compatibility)
 
@@ -193,9 +193,13 @@ use `scripts/heavy.sh`, commit with explicit paths, update this file at mileston
 
 ```
 cargo build --release -p ktrs
-./gradlew -I gradle/ktrs-model.init.gradle ktrsCheck -Pktrs.bin=$PWD/target/release/ktrs  # in the project:
+(cd gradle-plugin && gradle publishToMavenLocal)   # the dev.ktrs Gradle plugin (0.1.0)
+# in the project: settings.gradle.kts pluginManagement { repositories { mavenLocal(); ... } },
+#   root build.gradle.kts plugins { id("dev.ktrs") version "0.1.0" } and
+#   ktrs { binary = "/path/to/ktrs" } (or -Pktrs.bin=..., default `ktrs` on the PATH), then
+./gradlew ktrsCheck   # [-Pktrs.fix] [-Pktrs.skipGenerators]; ./gradlew ktrsModel only exports
 #   runs the source generators (KSP, ...: build dependencies of the compile tasks' sources),
-#   writes build/ktrs/model.json and runs ktrs check (put the init script in ~/.gradle/init.d/)
+#   writes build/ktrs/model.json and runs ktrs check
 #   source generators (KSP, ...) run when their inputs changed, reading the classes already on
 #   disk: compilations/jars with an existing output are disabled in ktrs builds, so nothing compiles
 ./target/release/ktrs check <project-dir>   # re-check with the exported model (type check + typed lint)

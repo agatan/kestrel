@@ -1,0 +1,262 @@
+package dev.ktrs.gradle
+
+import groovy.json.JsonOutput
+import groovy.json.JsonSlurper
+import org.gradle.api.GradleException
+import org.gradle.api.Plugin
+import org.gradle.api.Project
+import org.gradle.api.Task
+import org.gradle.api.provider.Property
+import org.gradle.api.tasks.Exec
+
+/**
+ * `dev.ktrs`: exports the Kotlin compilation model of the build for ktrs and runs `ktrs check`.
+ *
+ * Apply it to the root project:
+ * <pre>
+ * plugins { id("dev.ktrs") version "0.1.0" }
+ * ktrs { binary = "/path/to/ktrs" }   // or -Pktrs.bin=..., default: `ktrs` on the PATH
+ * </pre>
+ * Tasks: `ktrsCheck` (type check + lint, `-Pktrs.fix` applies auto-corrections) and `ktrsModel`
+ * (writes build/ktrs/model.json, `-Pktrs.out=` for another path).
+ *
+ * For every Kotlin JVM compile task the model records the exact inputs kotlinc receives: source
+ * files, classpath, friend paths, compiler options and compiler plugin classpath/options; for
+ * every detekt task its sources, configuration and classpath. Properties are read dynamically so
+ * that the plugin does not depend on a particular Kotlin or detekt Gradle plugin version.
+ *
+ * Source generators (KSP, code generators: the build dependencies of the compile tasks' sources)
+ * run when their inputs changed, without compiling anything that was compiled before (see
+ * [skipCompiledOutputs]); `-Pktrs.skipGenerators` never runs them.
+ */
+class KtrsPlugin implements Plugin<Project> {
+    static final String EXTENSION = 'ktrs'
+
+    @Override
+    void apply(Project root) {
+        if (root != root.rootProject) {
+            throw new GradleException("The dev.ktrs plugin must be applied to the root project, not ${root.path}")
+        }
+        def extension = root.extensions.create(EXTENSION, KtrsExtension)
+        root.allprojects { Project p -> registerModelPart(p) }
+        registerModel(root)
+        registerCheck(root, extension)
+        skipCompiledOutputs(root)
+    }
+
+    static boolean isKotlinJvmCompile(Task task) {
+        def c = task.getClass()
+        while (c != null) {
+            if (c.name == 'org.jetbrains.kotlin.gradle.tasks.KotlinCompile') return true
+            c = c.superclass
+        }
+        false
+    }
+
+    static boolean isDetektTask(Task task) {
+        def c = task.getClass()
+        while (c != null) {
+            if (c.name == 'dev.detekt.gradle.Detekt' || c.name == 'io.gitlab.arturbosch.detekt.Detekt') return true
+            c = c.superclass
+        }
+        false
+    }
+
+    static String optValue(prop) {
+        if (prop == null) return null
+        try {
+            def v = prop.getOrNull()
+            return v == null ? null : v.toString()
+        } catch (MissingMethodException ignored) {
+            return prop.toString()
+        }
+    }
+
+    static String rootCause(Throwable e) {
+        def cause = e
+        while (cause.cause != null && cause.cause != cause) cause = cause.cause
+        "${e.message}: ${cause.message}".toString()
+    }
+
+    /** Resolves a file collection, returning `[error: message]` instead of failing the export. */
+    static Object resolveOrError(Closure<List> body) {
+        try {
+            return body()
+        } catch (Throwable e) {
+            return [error: rootCause(e)]
+        }
+    }
+
+    static Map collectCompilation(Task task) {
+        def opts = task.compilerOptions
+        def files = { fc -> fc.files.collect { it.absolutePath }.sort() }
+        def pluginOptions = []
+        if (task.hasProperty('pluginOptions')) {
+            task.pluginOptions.get().each { cpo ->
+                cpo.arguments.each { arg -> pluginOptions << arg.toString() }
+            }
+        }
+        // KSP adds build/generated/ksp/<sourceSet>/{kotlin,java} to the task's sources, but
+        // `task.sources` only lists files that exist, i.e. nothing until ksp<SourceSet>Kotlin ran.
+        // Export the directories so that ktrs lists them when it loads the model.
+        def kspOutputDirs = []
+        if (task.project.plugins.hasPlugin('com.google.devtools.ksp')) {
+            def m = task.name =~ /^compile(.*)Kotlin$/
+            if (m.matches()) {
+                def variant = m.group(1)
+                def sourceSet = variant ? variant[0].toLowerCase() + variant.substring(1) : 'main'
+                def base = new File(task.project.layout.buildDirectory.get().asFile, "generated/ksp/${sourceSet}")
+                kspOutputDirs = [new File(base, 'kotlin').absolutePath, new File(base, 'java').absolutePath]
+            }
+        }
+        [
+            project         : task.project.path,
+            projectDir      : task.project.projectDir.absolutePath,
+            task            : task.name,
+            moduleName      : optValue(opts.moduleName),
+            sources         : files(task.sources),
+            libraries       : files(task.libraries),
+            friendPaths     : files(task.friendPaths),
+            destination     : task.destinationDirectory.get().asFile.absolutePath,
+            languageVersion : optValue(opts.languageVersion),
+            apiVersion      : optValue(opts.apiVersion),
+            jvmTarget       : optValue(opts.jvmTarget),
+            optIn           : opts.optIn.get().collect { it.toString() },
+            freeCompilerArgs: opts.freeCompilerArgs.get().collect { it.toString() },
+            javaParameters  : opts.javaParameters.getOrElse(false),
+            pluginClasspath : files(task.pluginClasspath),
+            pluginOptions   : pluginOptions,
+            kspOutputDirs   : kspOutputDirs,
+        ]
+    }
+
+    static Map collectDetekt(Task task) {
+        def prop = { String name -> task.hasProperty(name) ? task.property(name) : null }
+        def bool = { String name ->
+            def v = prop(name)
+            if (v == null) return null
+            try { return v.getOrNull() } catch (MissingMethodException ignored) { return v }
+        }
+        def basePath = prop('basePath')
+        [
+            project               : task.project.path,
+            task                  : task.name,
+            sources               : task.source.files.collect { it.absolutePath }.sort(),
+            config                : prop('config')?.files?.collect { it.absolutePath } ?: [],
+            baseline              : prop('baseline')?.getOrNull()?.asFile?.absolutePath,
+            buildUponDefaultConfig: bool('buildUponDefaultConfig'),
+            allRules              : bool('allRules'),
+            autoCorrect           : bool('autoCorrect'),
+            parallel              : bool('parallel'),
+            basePath              : basePath == null ? null : (basePath.respondsTo('getOrNull') ? basePath.getOrNull()?.toString() : basePath.toString()),
+            classpath             : resolveOrError { prop('classpath')?.files?.collect { it.absolutePath } ?: [] },
+        ]
+    }
+
+    static File partFile(Project p) {
+        new File(p.layout.buildDirectory.get().asFile, 'ktrs/model-part.json')
+    }
+
+    /** Each project writes its part (Gradle forbids resolving other projects' configurations). */
+    static void registerModelPart(Project p) {
+        p.tasks.register('ktrsModelPart') { Task task ->
+            task.notCompatibleWithConfigurationCache('serializes Kotlin compile task inputs')
+            // Source generators (KSP, ...): what the compile tasks' sources are built by.
+            task.dependsOn {
+                if (p.rootProject.hasProperty('ktrs.skipGenerators')) return []
+                p.tasks.matching { isKotlinJvmCompile(it) }.collect { t -> t.sources.buildDependencies.getDependencies(t) }.flatten()
+            }
+            task.outputs.upToDateWhen { false }
+            task.doLast {
+                def compilations = []
+                p.tasks.matching { isKotlinJvmCompile(it) }.each { t ->
+                    // A compilation whose classpath cannot be resolved (e.g. missing credentials)
+                    // is recorded with its error so that ktrs reports it, instead of aborting.
+                    try {
+                        compilations << collectCompilation(t)
+                    } catch (Throwable e) {
+                        compilations << [project: t.project.path, projectDir: t.project.projectDir.absolutePath, task: t.name, error: rootCause(e)]
+                    }
+                }
+                def detekt = []
+                p.tasks.matching { isDetektTask(it) }.each { t -> detekt << collectDetekt(t) }
+                def out = partFile(p)
+                out.parentFile.mkdirs()
+                out.text = JsonOutput.toJson([compilations: compilations, detekt: detekt])
+            }
+        }
+    }
+
+    static void registerModel(Project root) {
+        root.tasks.register('ktrsModel') { Task task ->
+            task.group = 'verification'
+            task.description = 'Writes the Kotlin compilation model of the build for ktrs (build/ktrs/model.json).'
+            task.notCompatibleWithConfigurationCache('aggregates per-project models')
+            root.allprojects.each { p -> task.dependsOn("${p.path == ':' ? '' : p.path}:ktrsModelPart") }
+            task.doLast {
+                def out = root.findProperty('ktrs.out') ?: new File(root.layout.buildDirectory.get().asFile, 'ktrs/model.json').path
+                def slurper = new JsonSlurper()
+                def compilations = []
+                def detekt = []
+                root.allprojects.each { p ->
+                    def f = partFile(p)
+                    if (f.exists()) {
+                        def part = slurper.parse(f)
+                        compilations.addAll(part.compilations)
+                        detekt.addAll(part.detekt)
+                    }
+                }
+                def f = new File(out.toString())
+                f.parentFile.mkdirs()
+                f.text = JsonOutput.prettyPrint(JsonOutput.toJson([
+                    rootDir      : root.projectDir.absolutePath,
+                    gradleVersion: root.gradle.gradleVersion,
+                    compilations : compilations,
+                    detekt       : detekt,
+                ]))
+                root.logger.lifecycle("ktrs: wrote ${compilations.size()} compilations to ${f}")
+            }
+        }
+    }
+
+    static void registerCheck(Project root, KtrsExtension extension) {
+        root.tasks.register('ktrsCheck', Exec) { Exec task ->
+            task.group = 'verification'
+            task.description = 'Type-checks and lints the project with ktrs.'
+            task.notCompatibleWithConfigurationCache('runs ktrs on the exported model')
+            task.dependsOn('ktrsModel')
+            task.doFirst {
+                def bin = root.findProperty('ktrs.bin') ?: extension.binary.getOrElse('ktrs')
+                def args = [bin.toString(), 'check', root.projectDir.absolutePath]
+                if (root.hasProperty('ktrs.fix')) args << '--fix'
+                task.commandLine(args)
+            }
+        }
+    }
+
+    /**
+     * Generators such as KSP take the compiled classes of the modules they depend on. In builds that
+     * run ktrs, the compilations, jars and resource copies that already have an output are skipped:
+     * the generators read the classes on disk, so a generator reruns when its own sources change
+     * (its classpath inputs stay the same) and nothing is compiled. ktrs itself analyzes the
+     * sources of every module, not these classes. Tasks without any output yet (a fresh checkout)
+     * still run.
+     */
+    static void skipCompiledOutputs(Project root) {
+        root.gradle.taskGraph.whenReady { graph ->
+            if (!graph.allTasks.any { it.name == 'ktrsModel' || it.name == 'ktrsCheck' }) return
+            graph.allTasks.each { Task t ->
+                def producesClasses = isKotlinJvmCompile(t) || t instanceof org.gradle.api.tasks.compile.AbstractCompile ||
+                    t instanceof org.gradle.api.tasks.bundling.AbstractArchiveTask || t instanceof org.gradle.language.jvm.tasks.ProcessResources
+                if (producesClasses && t.outputs.files.files.any { it.exists() }) {
+                    t.enabled = false
+                }
+            }
+        }
+    }
+}
+
+/** `ktrs { binary = "..." }`: the ktrs executable (default: `ktrs` on the PATH). */
+abstract class KtrsExtension {
+    abstract Property<String> getBinary()
+}
