@@ -384,7 +384,7 @@ impl BodyResolver {
             // by call resolution (the super type is then fixed by the selected candidate).
             match super_types.as_slice() {
                 [single] => *single,
-                _ => self.find_type_for_super_candidates(&super_types, _containing_call),
+                _ => self.find_type_for_super_candidates(&super_types, _containing_call, super_type, source),
             }
         };
         self.arena.type_refs[super_type.idx()].ty = Some(result);

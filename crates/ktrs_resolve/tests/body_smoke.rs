@@ -291,3 +291,15 @@ fn imported_java_enum_entries_of_unloaded_classes() {
     let p = resolve("import java.lang.annotation.ElementType.ANNOTATION_TYPE\nimport java.util.concurrent.TimeUnit.SECONDS\nval x = ANNOTATION_TYPE\nval y = SECONDS\n");
     assert_eq!(reported(&p), vec![]);
 }
+
+#[test]
+fn calls_on_unresolvable_receivers_are_not_reported() {
+    // `ErrorNodeDiagnosticCollectorComponent.cannotBeResolved`: unresolved receivers and an
+    // ambiguous `super` suppress the errors of the calls on them.
+    let p = resolve("fun f() { foo.bar(); unknown().x }
+interface I { fun m() {} }
+interface J { fun m() {} }
+class C : I, J { override fun m() { super.m() } }
+");
+    assert_eq!(reported(&p), vec![("UNRESOLVED_REFERENCE", "foo".to_string()), ("UNRESOLVED_REFERENCE", "unknown".to_string()), ("AMBIGUOUS_SUPER", "super".to_string())]);
+}

@@ -67,8 +67,9 @@ impl BodyResolver {
     /// `ConeDiagnostic` of a call diagnostic on `source`.
     pub(super) fn call_cone(&mut self, d: &crate::calls::diagnostics::ConeCallDiagnostic, source: Source, call_source: Option<Source>) -> ktrs_sema::hir::ConeDiagnosticId {
         let fir = crate::calls::diagnostics::to_fir_diagnostics(&*self, d, source, call_source);
+        let is_unresolved_name = matches!(d, crate::calls::diagnostics::ConeCallDiagnostic::UnresolvedName { .. });
         let mut ids = fir.into_iter().map(|f| {
-            ConeDiagnostic::Call(CallDiagnostic { factory: f.factory, args: f.args, positioning: f.positioning, source: f.source, severity: f.severity })
+            ConeDiagnostic::Call(CallDiagnostic { factory: f.factory, args: f.args, positioning: f.positioning, source: f.source, severity: f.severity, is_unresolved_name })
         });
         let first = ids.next().unwrap_or(ConeDiagnostic::Unsupported { reason: "unreported call diagnostic".into() });
         let id = self.cone(first);
@@ -480,6 +481,7 @@ impl BodyResolver {
             positioning: crate::diagnostics::Positioning::Default,
             source: Some(source),
             severity: crate::diagnostics::Severity::Error,
+            is_unresolved_name: false,
         }));
         let name = self.callee_name_source(call).map(|(n, _)| n).unwrap_or_else(|| ktrs_sema::name::Name::new("<operator>"));
         self.set_callee(call, Reference::ConeError { name, diagnostic: d, source });
@@ -542,13 +544,21 @@ impl BodyResolver {
     /// The type of an unqualified `super` with several supertypes (`transformSuperReceiver`):
     /// the single supertype `findTypesForSuperCandidates` (SuperCalls.kt) selects by the
     /// members named like the containing call, an error type otherwise.
-    pub fn find_type_for_super_candidates(&mut self, super_types: &[TypeId], containing_call: ExprId) -> TypeId {
-        match self.find_types_for_super_candidates(super_types, containing_call).as_slice() {
+    pub fn find_type_for_super_candidates(&mut self, super_types: &[TypeId], containing_call: ExprId, super_type_ref: ktrs_sema::hir::TypeRefId, super_source: Source) -> TypeId {
+        let types = self.find_types_for_super_candidates(super_types, containing_call);
+        match types.as_slice() {
             // Errors on the callee are reported (`ConeUnreportedDuplicateDiagnostic`).
             [] => TypeId::error(ErrorKind::Other("Unresolved super method".into())),
             [single] => *single,
-            // `ConeAmbiguousSuper` (AMBIGUOUS_SUPER is reported on the error type ref by checkers).
-            _ => TypeId::error(ErrorKind::Other("Ambiguous super".into())),
+            _ => {
+                let d = ConeDiagnostic::AmbiguousSuper(types);
+                let t = self.error_type(&d);
+                let id = self.cone(d);
+                // The error type ref replacing the implicit one has the source of `super`.
+                self.arena.type_refs[super_type_ref.idx()].source = super_source;
+                self.body_type_ref_errors.push((super_type_ref, id));
+                t
+            }
         }
     }
 

@@ -10,7 +10,7 @@
 //! type refs of resolved bodies are reported. Diagnostics of call resolution arrive as
 //! [`ConeDiagnostic::Call`] with their factory computed by the calls module.
 
-use ktrs_sema::hir::{ConeDiagnosticId, ExprKind, FileId, Reference, Source};
+use ktrs_sema::hir::{ConeDiagnosticId, ExprId, ExprKind, FileId, Reference, Source};
 
 use crate::diagnostics::{Diagnostic, Positioning, Severity};
 
@@ -77,6 +77,7 @@ fn cone_to_diagnostic_default_positioning(file: FileId, source: Source, d: &Cone
             let severity = if *kind == DiagnosticKind::LabelNameClash { Severity::Warning } else { Severity::Error };
             mk(f, Vec::new(), severity)
         }
+        ConeDiagnostic::AmbiguousSuper(types) => mk("AMBIGUOUS_SUPER", types.iter().map(|t| ktrs_sema::render::render_type(*t)).collect(), Severity::Error),
         ConeDiagnostic::InstanceAccessBeforeSuperCall { target } => mk("INSTANCE_ACCESS_BEFORE_SUPER_CALL", vec![target.to_string()], Severity::Error),
         ConeDiagnostic::InaccessibleOuterClass(c) => mk("INACCESSIBLE_OUTER_CLASS_RECEIVER", vec![c.class_id().to_string()], Severity::Error),
         ConeDiagnostic::LocalVariableNoTypeOrInitializer(s) => match s.kind() {
@@ -127,6 +128,8 @@ pub fn body_diagnostics(file: FileId, b: &ResolvedBody, out: &mut Vec<Diagnostic
             }
             _ => b.synthetic_callees.get(&e),
         };
+        // If the receiver cannot be resolved, no further problems are reported for the call.
+        let callee = callee.filter(|_| !receivers(&expr.kind).any(|r| cannot_be_resolved(b, r)));
         match callee {
             Some(Reference::ConeError { diagnostic, source, .. })
             | Some(Reference::ResolvedError { diagnostic, source, .. })
@@ -146,4 +149,43 @@ pub fn body_diagnostics(file: FileId, b: &ResolvedBody, out: &mut Vec<Diagnostic
             }
         }
     });
+}
+
+/// The explicit, dispatch and extension receivers of a qualified access.
+fn receivers(kind: &ExprKind) -> impl Iterator<Item = ExprId> + '_ {
+    let (explicit, resolved) = match kind {
+        ExprKind::QualifiedAccess { explicit_receiver, resolved, .. } | ExprKind::Call { explicit_receiver, resolved, .. } => (*explicit_receiver, resolved.as_deref()),
+        _ => (None, None),
+    };
+    explicit.into_iter().chain(resolved.into_iter().flat_map(|a| a.dispatch_receiver.into_iter().chain(a.extension_receiver)))
+}
+
+/// `ErrorNodeDiagnosticCollectorComponent.cannotBeResolved`: the receiver has an error type
+/// whose diagnostic is an unresolved name, an access before the super call, an ambiguous or
+/// unavailable `super`, or an unresolved label.
+fn cannot_be_resolved(b: &ResolvedBody, receiver: ExprId) -> bool {
+    let e = b.arena.expr(receiver);
+    if !e.ty.is_some_and(|t| t.lower_bound_if_flexible().is_error()) {
+        return false;
+    }
+    let blocking = |d: &ConeDiagnostic| match d {
+        ConeDiagnostic::Call(c) => c.is_unresolved_name,
+        ConeDiagnostic::UnresolvedName { .. } | ConeDiagnostic::InstanceAccessBeforeSuperCall { .. } | ConeDiagnostic::AmbiguousSuper(_) => true,
+        ConeDiagnostic::Simple { kind, .. } => {
+            matches!(kind, DiagnosticKind::NotASupertype | DiagnosticKind::SuperNotAvailable | DiagnosticKind::UnresolvedLabel | DiagnosticKind::AmbiguousLabel)
+        }
+        _ => false,
+    };
+    match &e.kind {
+        // The type of an erroneous access is the error type of its reference's diagnostic.
+        ExprKind::QualifiedAccess { callee, .. } | ExprKind::Call { callee, .. } => match callee {
+            Reference::ConeError { diagnostic, .. } | Reference::ResolvedError { diagnostic, .. } | Reference::WithCandidate { error: Some(diagnostic), .. } => {
+                blocking(b.cone(*diagnostic))
+            }
+            // The type of `super` carries the diagnostic of its super type ref.
+            Reference::Super { super_type, .. } => b.type_ref_errors.iter().any(|(tr, d)| tr == super_type && blocking(b.cone(*d))),
+            _ => false,
+        },
+        _ => false,
+    }
 }

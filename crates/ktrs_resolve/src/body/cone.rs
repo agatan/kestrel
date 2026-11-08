@@ -81,6 +81,9 @@ pub enum ConeDiagnostic {
     Unsupported { reason: Box<str> },
     /// `ConeContractDescriptionError` (contract resolution is reported by checkers).
     ContractDescription { reason: Box<str> },
+    /// `ConeAmbiguousSuper`: an unqualified `super` whose member is declared by several
+    /// supertypes.
+    AmbiguousSuper(Vec<TypeId>),
     /// A diagnostic of call resolution (candidates, inapplicability, ambiguity, ...), converted
     /// by the calls module.
     Call(crate::body::cone::CallDiagnostic),
@@ -98,6 +101,9 @@ pub struct CallDiagnostic {
     /// The source the diagnostic is reported on, when it differs from the error node's.
     pub source: Option<ktrs_sema::hir::Source>,
     pub severity: crate::diagnostics::Severity,
+    /// Created from a `ConeUnresolvedNameError` (receivers with it cannot be resolved:
+    /// `ErrorNodeDiagnosticCollectorComponent.cannotBeResolved`).
+    pub is_unresolved_name: bool,
 }
 
 impl ConeDiagnostic {
@@ -125,6 +131,7 @@ impl ConeDiagnostic {
             ConeDiagnostic::TypeMismatch { lower, upper } => format!("Type mismatch: {lower:?} </: {upper:?}"),
             ConeDiagnostic::FunctionExpected { expression, ty } => format!("Expression ''{expression}'' of type {ty:?} cannot be invoked as a function"),
             ConeDiagnostic::Unsupported { reason } | ConeDiagnostic::ContractDescription { reason } => reason.to_string(),
+            ConeDiagnostic::AmbiguousSuper(_) => "Ambiguous supertype".into(),
             ConeDiagnostic::Call(c) => format!("{} {:?}", c.factory, c.args),
         }
     }
