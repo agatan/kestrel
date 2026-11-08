@@ -179,6 +179,9 @@ pub fn run(dir: &Path, format: &str, fix: bool, extra: &[crate::ExtraRules]) -> 
             let use_cache = !matches!(resolution, Resolution::Failed);
             let cached: Vec<Vec<Option<&FileLint>>> = lint_keys.iter().map(|keys| keys.iter().map(|k| k.filter(|_| use_cache).and_then(|k| store.lint.get(&k))).collect()).collect();
             let typed_files: FxHashSet<PathBuf> = groups.iter().filter(|g| g.full).flat_map(|g| g.task_files.iter().cloned()).collect();
+            // Live heap after type checking, before linting (the peak of a cold run).
+            #[cfg(feature = "heap-profile")]
+            crate::heap_profile::report();
             let (code, fresh) = run_lint(groups, &cached, resolution, &model_path, &typed_files, format, fix, detekt.iter().filter(|t| linted_task(t)).count());
             let n_linted = cached.iter().flatten().filter(|c| c.is_none()).count();
             if let (Some(fresh), Some(_)) = (fresh, fp.as_ref().filter(|_| !fix && use_cache)) {

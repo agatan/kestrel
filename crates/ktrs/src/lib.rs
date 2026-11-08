@@ -10,6 +10,8 @@ use rayon::prelude::*;
 mod abi;
 mod cache;
 mod check;
+#[cfg(feature = "heap-profile")]
+pub mod heap_profile;
 mod plugin_rules;
 mod typed;
 

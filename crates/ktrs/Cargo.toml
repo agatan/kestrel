@@ -12,6 +12,10 @@ path = "src/lib.rs"
 name = "ktrs"
 path = "src/main.rs"
 
+[features]
+# Sampling heap profiler (macOS): live allocations by call stack at exit (src/heap_profile.rs).
+heap-profile = []
+
 [dependencies]
 ktrs_syntax = { path = "../ktrs_syntax" }
 ktrs_lint = { path = "../ktrs_lint" }
