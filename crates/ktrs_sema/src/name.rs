@@ -171,11 +171,13 @@ struct FqNameData {
     last: Name,
     /// The dotted text, rendered on first use (not part of the identity).
     text: OnceLock<Box<str>>,
+    /// The text with `/` separators (package part of a class id), rendered on first use.
+    slash_text: OnceLock<Box<str>>,
 }
 
 impl FqNameData {
     fn new(parent: u32, last: Name) -> FqNameData {
-        FqNameData { parent, last, text: OnceLock::new() }
+        FqNameData { parent, last, text: OnceLock::new(), slash_text: OnceLock::new() }
     }
 }
 
@@ -285,6 +287,15 @@ impl FqName {
             None => Box::from(""),
             Some(p) if p.is_root() => Box::from(d.last.as_str()),
             Some(p) => format!("{}.{}", p.as_str(), d.last.as_str()).into_boxed_str(),
+        })
+    }
+    /// The text with `/` separators (`a/b/C`; empty for the root), rendered once per name.
+    pub fn as_slash_str(self) -> &'static str {
+        let d = FQ_NAMES.get(self.0);
+        d.slash_text.get_or_init(|| match self.parent() {
+            None => Box::from(""),
+            Some(p) if p.is_root() => Box::from(d.last.as_str()),
+            Some(p) => format!("{}/{}", p.as_slash_str(), d.last.as_str()).into_boxed_str(),
         })
     }
     #[inline]
@@ -400,11 +411,10 @@ impl ClassId {
     /// String form `a/b/C.D`.
     pub fn as_string(self) -> String {
         let d = self.data();
-        let pkg = d.package.segments().iter().map(|n| n.as_str()).collect::<Vec<_>>().join("/");
-        if pkg.is_empty() {
+        if d.package.is_root() {
             d.relative.as_string()
         } else {
-            format!("{}/{}", pkg, d.relative.as_string())
+            format!("{}/{}", d.package.as_slash_str(), d.relative.as_str())
         }
     }
     #[inline]
