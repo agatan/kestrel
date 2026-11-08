@@ -14,11 +14,12 @@ use ktrs_syntax::SyntaxTree;
 use crate::diagnostics::Diagnostic;
 use crate::library::LibraryOptions;
 use crate::session::{LanguageVersionSettings, LibraryProviders, ResolveSession, Resolver};
+use crate::providers::SymbolProvider;
 use crate::source_provider::SourceProvider;
 
 pub struct MemoryModule {
     pub name: String,
-    /// (file name, text)
+    /// (file name, text); `.java` files are Java sources of the module (they get no `FileId`).
     pub files: Vec<(String, String)>,
     /// Indices of modules this one depends on (in classpath order).
     pub dependencies: Vec<usize>,
@@ -72,25 +73,32 @@ pub fn stdlib_jar() -> Option<PathBuf> {
     ["2.4.21", "2.4.20", "2.3.21", "2.3.0"].iter().find_map(|v| gradle_cache_jar("org.jetbrains.kotlin", "kotlin-stdlib", v))
 }
 
+static ROOT_CACHE: LazyLock<RootCache> = LazyLock::new(|| RootCache::new(ClasspathOptions::default()));
+
 /// Library providers shared by all in-memory projects of the process, by classpath and language
 /// version (the only inputs of [`library_providers`]): library symbols are deserialized once
 /// (they live for the whole process) instead of once per project.
 fn shared_library_providers(classpath: &[PathBuf], language: &LanguageVersionSettings) -> LibraryProviders {
     type Key = (Vec<PathBuf>, ktrs_sema::typesystem::LanguageVersion);
-    static CACHE: LazyLock<RootCache> = LazyLock::new(|| RootCache::new(ClasspathOptions::default()));
     static PROVIDERS: LazyLock<Mutex<FxHashMap<Key, LibraryProviders>>> = LazyLock::new(Default::default);
     let key = (classpath.to_vec(), language.language_version);
     let mut providers = PROVIDERS.lock().expect("library providers lock");
-    providers.entry(key).or_insert_with(|| library_providers(&CACHE, classpath, language)).clone()
+    providers.entry(key).or_insert_with(|| library_providers(&ROOT_CACHE, classpath, language)).clone()
 }
 
 pub fn build(modules: &[MemoryModule], classpath: &[PathBuf]) -> MemoryProject {
     let mut trees = Vec::new();
     let mut file_names = Vec::new();
     let mut sessions = Vec::new();
+    let mut module_sources: Vec<Arc<SourceProvider>> = Vec::new();
     for (mi, m) in modules.iter().enumerate() {
         let mut hirs = Vec::new();
+        let mut java = Vec::new();
         for (name, text) in &m.files {
+            if name.ends_with(".java") {
+                java.push(ktrs_java::JavaSourceFile { path: PathBuf::from(name), text: Some(text.as_str().into()) });
+                continue;
+            }
             let id = FileId(trees.len() as u32);
             let tree = if name.ends_with(".kts") { ktrs_syntax::parse_script(text) } else { ktrs_syntax::parse_file(text) };
             hirs.push(Arc::new(ktrs_hir_builder::build_file(&tree, id)));
@@ -98,14 +106,27 @@ pub fn build(modules: &[MemoryModule], classpath: &[PathBuf]) -> MemoryProject {
             file_names.push(name.clone());
         }
         let id = SessionId(mi as u32);
+        let sources = Arc::new(SourceProvider::new(id, hirs));
+        let mut providers = shared_library_providers(classpath, &m.language);
+        if !java.is_empty() {
+            // `JavaSymbolProvider` over the module's Java sources; they see the module's and its
+            // dependencies' Kotlin sources (as `resolver_with_binary_classpaths`).
+            let mut kotlin: Vec<Arc<dyn SymbolProvider>> = vec![sources.clone()];
+            kotlin.extend(m.dependencies.iter().map(|d| module_sources[*d].clone() as Arc<dyn SymbolProvider>));
+            let library: Vec<Arc<dyn SymbolProvider>> = providers.library.iter().chain(providers.builtins.iter()).cloned().collect();
+            let cp = ROOT_CACHE.classpath(classpath.iter().cloned());
+            let settings = crate::java::session::JavaLanguageSettings::new(m.language.language_version);
+            providers.java_sources = Some(crate::java::provider::java_source_provider(id, &cp, java, kotlin, library, settings));
+        }
+        module_sources.push(sources.clone());
         sessions.push(ResolveSession::new(
             id,
             m.name.clone(),
-            Arc::new(SourceProvider::new(id, hirs)),
+            sources,
             m.dependencies.iter().map(|d| SessionId(*d as u32)).collect(),
             m.friends.iter().map(|d| SessionId(*d as u32)).collect(),
             m.language.clone(),
-            shared_library_providers(classpath, &m.language),
+            providers,
         ));
     }
     MemoryProject { trees, file_names, resolver: Resolver::new(sessions) }

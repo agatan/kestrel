@@ -154,12 +154,11 @@ impl KotlinClassSource for ProviderKotlinClasses {
 pub fn java_source_provider(
     session: SessionId,
     classpath: &Classpath,
-    java_files: Vec<std::path::PathBuf>,
+    files: Vec<JavaSourceFile>,
     kotlin: Vec<Arc<dyn SymbolProvider>>,
     library: Vec<Arc<dyn SymbolProvider>>,
     settings: JavaLanguageSettings,
 ) -> Arc<JavaSourceSymbolProvider> {
-    let files = java_files.into_iter().map(|path| JavaSourceFile { path, text: None }).collect();
     let external: Box<dyn ExternalClassProvider> = Box::new(KotlinClassesForJava {
         source: ProviderKotlinClasses { providers: kotlin.clone() },
     });

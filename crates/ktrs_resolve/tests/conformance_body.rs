@@ -218,7 +218,7 @@ fn apply_language_directive(
 }
 
 fn skip(case: &TestCase) -> Option<&'static str> {
-    if case.files.iter().any(|f| !f.name.ends_with(".kt")) {
+    if case.files.iter().any(|f| !f.name.ends_with(".kt") && !f.name.ends_with(".java")) {
         return Some("non-Kotlin files");
     }
     for (d, v) in &case.directives {
@@ -402,7 +402,10 @@ impl Runner {
                 };
                 if in_module {
                     modules[mi].files.push((f.name.clone(), f.text.clone()));
-                    file_order.push(fi);
+                    // Java sources get no `FileId`.
+                    if !f.name.ends_with(".java") {
+                        file_order.push(fi);
+                    }
                 }
             }
         }
@@ -426,7 +429,9 @@ impl Runner {
             if case.has_directive(directive) {
                 for f in files {
                     let text = std::fs::read_to_string(helpers.join(f)).expect("helper file");
-                    file_order.insert(modules[0].files.len(), usize::MAX);
+                    // After the Kotlin files of the first module (FileIds are assigned in module order).
+                    let kotlin_files = modules[0].files.iter().filter(|(n, _)| !n.ends_with(".java")).count();
+                    file_order.insert(kotlin_files, usize::MAX);
                     modules[0].files.push((f.to_string(), text));
                 }
             }
@@ -470,7 +475,7 @@ impl Runner {
             }
         }
         let relevant = |n: &str| FACTORIES.contains(&n) && !disabled.iter().any(|d| d == n);
-        let expected: Vec<&Diag> = case.expected.iter().filter(|d| relevant(&d.name)).collect();
+        let expected: Vec<&Diag> = case.expected.iter().filter(|d| relevant(&d.name) && !case.files[d.file].name.ends_with(".java")).collect();
         let actual: Vec<(usize, u32, u32, &'static str)> = actual
             .iter()
             .filter(|(d, _)| relevant(d.factory))
