@@ -34,7 +34,7 @@ struct Fingerprints {
     sessions: Vec<Key>,
 }
 
-fn fingerprints(project: &ktrs_project::Project, jdk: Option<&Path>, lint_files: &[&Path], known_files: &FxHashMap<PathBuf, (Key, Key)>) -> Result<Fingerprints, String> {
+fn fingerprints(project: &ktrs_project::Project, jdk: Option<&Path>, lint_files: &[&Path], known_files: &FxHashMap<PathBuf, (Key, Key, Key)>) -> Result<Fingerprints, String> {
     let mut names = FxHashSet::default();
     if let Some(s) = project.sessions.iter().find(|s| !names.insert(s.name.as_str())) {
         return Err(format!("two compilations are named {}", s.name));
@@ -45,7 +45,7 @@ fn fingerprints(project: &ktrs_project::Project, jdk: Option<&Path>, lint_files:
     paths.sort();
     paths.dedup();
     let contents = cache::content_keys(&paths, known_files)?;
-    let sessions = cache::session_keys(project, environment, &contents.keys)?;
+    let sessions = cache::session_keys(project, environment, &contents.keys, &contents.abi)?;
     Ok(Fingerprints { environment, contents, sessions })
 }
 
