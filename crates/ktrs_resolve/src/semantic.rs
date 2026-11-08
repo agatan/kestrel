@@ -8,7 +8,7 @@
 
 use std::sync::{Arc, OnceLock};
 
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashSet;
 
 use ktrs_semantic as api;
 use ktrs_semantic::{SemanticBackend, SymbolHandle, TypeHandle};
@@ -24,6 +24,45 @@ use crate::body::{BodyPhase, LocalSymbol, ResolvedBody};
 use crate::diagnostics::Diagnostic;
 
 /// Semantic model of one file of a resolved [`BodyPhase`].
+/// A map keyed by syntax node index (dense: a slot per node of the file's tree).
+struct NodeMap<V> {
+    slots: Vec<Option<V>>,
+}
+
+impl<V: Copy> NodeMap<V> {
+    fn new(nodes: usize) -> Self {
+        NodeMap { slots: vec![None; nodes] }
+    }
+
+    #[inline]
+    fn get(&self, node: &u32) -> Option<&V> {
+        self.slots.get(*node as usize)?.as_ref()
+    }
+
+    fn slot(&mut self, node: u32) -> &mut Option<V> {
+        let i = node as usize;
+        if i >= self.slots.len() {
+            self.slots.resize(i + 1, None);
+        }
+        &mut self.slots[i]
+    }
+
+    fn insert(&mut self, node: u32, value: V) {
+        *self.slot(node) = Some(value);
+    }
+
+    fn or_insert(&mut self, node: u32, value: V) {
+        let slot = self.slot(node);
+        if slot.is_none() {
+            *slot = Some(value);
+        }
+    }
+
+    fn map<W: Copy>(self, f: impl Fn(V) -> W) -> NodeMap<W> {
+        NodeMap { slots: self.slots.into_iter().map(|v| v.map(&f)).collect() }
+    }
+}
+
 pub struct FileSemantic<'t> {
     phase: &'static BodyPhase,
     session: SessionId,
@@ -31,12 +70,12 @@ pub struct FileSemantic<'t> {
     tree: &'t SyntaxTree,
     source_trees: Option<Arc<dyn Fn(u32) -> Option<&'t SyntaxTree> + Send + Sync + 't>>,
     bodies: Vec<Arc<ResolvedBody>>,
-    exprs: FxHashMap<u32, (u32, ExprId)>,
+    exprs: NodeMap<(u32, ExprId)>,
     /// Outermost expression per node among those with a desugared source (`a += b`, `for`).
-    desugared: FxHashMap<u32, (u32, ExprId)>,
-    callees: FxHashMap<u32, (u32, ExprId)>,
-    decls: FxHashMap<u32, SymbolHandle>,
-    type_refs: FxHashMap<u32, TypeId>,
+    desugared: NodeMap<(u32, ExprId)>,
+    callees: NodeMap<(u32, ExprId)>,
+    decls: NodeMap<SymbolHandle>,
+    type_refs: NodeMap<TypeId>,
     header_diagnostics: Vec<Diagnostic>,
     diagnostics: OnceLock<Vec<api::CompilerDiagnostic>>,
 }
@@ -154,11 +193,12 @@ impl<'t> FileSemantic<'t> {
         let r = phase.r;
         let (session, file_idx) = r.file_loc(file);
         let bodies: Vec<Arc<ResolvedBody>> = phase.file_results(file).cloned().collect();
-        let mut exprs = FxHashMap::default();
-        let mut desugared = FxHashMap::default();
-        let mut callees = FxHashMap::default();
-        let mut decls = FxHashMap::default();
-        let mut type_refs = FxHashMap::default();
+        let n = tree.len();
+        let mut exprs = NodeMap::new(n);
+        let mut desugared = NodeMap::new(n);
+        let mut callees: NodeMap<(u32, ExprId, bool)> = NodeMap::new(n);
+        let mut decls = NodeMap::new(n);
+        let mut type_refs = NodeMap::new(n);
         let hir = r.session(session).file(file_idx);
         let file_symbols = &r.session(session).sources.file_symbols[file_idx as usize];
         for (i, d) in hir.decls.iter().enumerate() {
@@ -169,7 +209,7 @@ impl<'t> FileSemantic<'t> {
                         crate::source_provider::DeclSymbol::Callable(c) => SymbolHandle::Callable(c.0),
                         crate::source_provider::DeclSymbol::TypeParameter(p) => SymbolHandle::TypeParameter(p.0),
                     };
-                    decls.entry(d.source.node.0).or_insert(h);
+                    decls.or_insert(d.source.node.0, h);
                 }
             }
         }
@@ -195,13 +235,13 @@ impl<'t> FileSemantic<'t> {
                         LocalSymbol::Class(c) => SymbolHandle::Class(c.0),
                         LocalSymbol::TypeParameter(p) => SymbolHandle::TypeParameter(p.0),
                     };
-                    decls.entry(d.source.node.0).or_insert(h);
+                    decls.or_insert(d.source.node.0, h);
                 }
             }
             for t in &b.arena.type_refs {
                 if let (Some(ty), SrcKind::Real) = (t.ty, t.source.kind) {
                     if !t.source.node.is_none() {
-                        type_refs.entry(t.source.node.0).or_insert(ty);
+                        type_refs.or_insert(t.source.node.0, ty);
                     }
                 }
             }
@@ -211,10 +251,10 @@ impl<'t> FileSemantic<'t> {
                     match expr.source.kind {
                         // The outermost node with a source wins (e.g. a smart cast over its original).
                         SrcKind::Real => {
-                            exprs.entry(expr.source.node.0).or_insert((bi, e));
+                            exprs.or_insert(expr.source.node.0, (bi, e));
                         }
                         SrcKind::Desugared(_) => {
-                            desugared.entry(expr.source.node.0).or_insert((bi, e));
+                            desugared.or_insert(expr.source.node.0, (bi, e));
                         }
                         SrcKind::Implicit => {}
                     }
@@ -224,15 +264,9 @@ impl<'t> FileSemantic<'t> {
                         // Several calls may share a callee node (`a !in b` is `!a.contains(b)`):
                         // the one with a real source wins over desugared ones.
                         let real = src.kind == SrcKind::Real;
-                        match callees.entry(src.node.0) {
-                            std::collections::hash_map::Entry::Vacant(v) => {
-                                v.insert((bi, e, real));
-                            }
-                            std::collections::hash_map::Entry::Occupied(mut o) => {
-                                if real && !o.get().2 {
-                                    o.insert((bi, e, real));
-                                }
-                            }
+                        let slot = callees.slot(src.node.0);
+                        if slot.is_none_or(|(_, _, was_real)| real && !was_real) {
+                            *slot = Some((bi, e, real));
                         }
                     }
                 }
@@ -243,14 +277,14 @@ impl<'t> FileSemantic<'t> {
             for (i, expr) in b.arena.exprs.iter().enumerate() {
                 if expr.source.kind == SrcKind::Real && !expr.source.node.is_none() && expr.ty.is_some() {
                     let e = ExprId(i as u32);
-                    exprs.entry(expr.source.node.0).or_insert((bi, e));
+                    exprs.or_insert(expr.source.node.0, (bi, e));
                     if let Some(src) = callee_of(&expr.kind).and_then(reference_source) {
-                        if !src.node.is_none() { callees.entry(src.node.0).or_insert((bi, e, src.kind == SrcKind::Real)); }
+                        if !src.node.is_none() { callees.or_insert(src.node.0, (bi, e, src.kind == SrcKind::Real)); }
                     }
                 }
             }
         }
-        let callees = callees.into_iter().map(|(k, (b, e, _))| (k, (b, e))).collect();
+        let callees = callees.map(|(b, e, _)| (b, e));
         FileSemantic { phase, session, file, tree, source_trees: None, bodies, exprs, desugared, callees, decls, type_refs, header_diagnostics, diagnostics: OnceLock::new() }
     }
 
