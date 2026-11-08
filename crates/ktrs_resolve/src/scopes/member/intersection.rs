@@ -387,7 +387,7 @@ impl TypeIntersectionScopeContext {
         let key = most_specific[0];
         let member = match key.member.kind() {
             CallableKind::Function => self.create_intersection_override_function(&most_specific_symbols, extracted_symbols, new_modality, new_visibility, contains_multiple_non_subsumed),
-            CallableKind::Property => self.create_intersection_override_variable(
+            CallableKind::Property | CallableKind::SyntheticProperty => self.create_intersection_override_variable(
                 &most_specific_symbols,
                 extracted_symbols,
                 Some(&non_subsumed_non_phantom),

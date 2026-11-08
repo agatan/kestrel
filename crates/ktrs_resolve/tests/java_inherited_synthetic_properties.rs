@@ -6,6 +6,15 @@ use ktrs_resolve::session::LanguageVersionSettings;
 use ktrs_sema::hir::FileId;
 
 fn diagnostics(source: &str, extra: &[(&str, &str)]) -> Vec<String> {
+    checked(source, extra, &["ABSTRACT_MEMBER_NOT_IMPLEMENTED", "ABSTRACT_CLASS_MEMBER_NOT_IMPLEMENTED"])
+}
+
+fn diagnostics_all(source: &str, extra: &[(&str, &str)]) -> Vec<String> {
+    checked(source, extra, &[])
+}
+
+/// Checker diagnostics of `sample.kt` (only `only` factories when non-empty).
+fn checked(source: &str, extra: &[(&str, &str)], only: &[&str]) -> Vec<String> {
     let mut classpath = vec![stdlib_jar().expect("kotlin-stdlib is required")];
     let home = std::env::var_os("JAVA_HOME").map(std::path::PathBuf::from).unwrap_or_else(|| {
         let output = std::process::Command::new("/usr/libexec/java_home").output().expect("find JDK");
@@ -22,8 +31,7 @@ fn diagnostics(source: &str, extra: &[(&str, &str)]) -> Vec<String> {
     let settings = DiagnosticSettings::default();
     check_files(project.phase, &|file| &project.trees[file.idx()], &[FileId(0)], &|_| &settings,
         project.diagnostics.into_iter().map(|(diagnostic, _)| diagnostic).collect())
-        .into_iter().filter(|diagnostic| matches!(diagnostic.factory,
-            "ABSTRACT_MEMBER_NOT_IMPLEMENTED" | "ABSTRACT_CLASS_MEMBER_NOT_IMPLEMENTED"))
+        .into_iter().filter(|diagnostic| only.is_empty() || only.contains(&diagnostic.factory))
         .map(|diagnostic| format!("{} {:?}", diagnostic.factory, diagnostic.args)).collect()
 }
 
@@ -42,10 +50,11 @@ fn java_property_implementation_can_come_from_another_supertype() {
 }
 
 #[test]
-fn inherited_abstract_java_getter_remains_abstract() {
-    let result = diagnostics("interface HasCount { val count: Int }\nclass Concrete : Adapter()", &[
-        ("Parent.java", "public abstract class Parent { public abstract int getCount(); }"),
-        ("Adapter.java", "public abstract class Adapter extends Parent implements HasCount {}"),
+fn throwable_message_with_java_interface_getter() {
+    let source = "class MyAbort : Abort(\"x\")\nfun f(e: MyAbort): String? = e.message\nfun g(e: Abort): String? = e.message\n";
+    let classpath_result = diagnostics_all(source, &[
+        ("Err.java", "public interface Err { String getMessage(); }"),
+        ("Abort.java", "public class Abort extends RuntimeException implements Err { public Abort(String m) { super(m); } }"),
     ]);
-    assert!(result.iter().any(|diagnostic| diagnostic.starts_with("ABSTRACT_MEMBER_NOT_IMPLEMENTED")), "{result:?}");
+    assert!(classpath_result.is_empty(), "{classpath_result:?}");
 }

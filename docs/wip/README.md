@@ -8,12 +8,3 @@
 Partial Codex change to crates/ktrs_resolve/tests/conformance_checkers.rs from a cancelled job
 (checker additions: const evaluation coverage, JVM checkers, use-site targets). Not built or
 tested; review before applying.
-
-## java-inherited-synthetic-property-overrides.patch (+ .test.rs)
-`syntheticPropertyFromOverride` for Java classes whose Kotlin property is implemented by a Java
-accessor declared in another supertype, with special builtin getters (`size`, `keySet`, ...)
-when the class has no Kotlin superclass (`hasKotlinSuper`). Fixes ABSTRACT_MEMBER_NOT_IMPLEMENTED
-on Kotlin classes extending Java collections. Blocked: synthetic properties then reach the
-override checker, intersection and substitution overrides, which only handle
-`CallableKind::Property` (upstream `FirSyntheticProperty` is a `FirProperty`; substitution has
-a dedicated synthetic-property copy). The `.test.rs` file goes to `crates/ktrs_resolve/tests/`.

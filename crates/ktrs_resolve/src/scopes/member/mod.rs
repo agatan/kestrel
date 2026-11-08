@@ -312,7 +312,7 @@ impl OverriddenKind {
     pub fn of(symbol: CallableSymbol) -> Option<OverriddenKind> {
         match symbol.kind() {
             CallableKind::Function => Some(OverriddenKind::Function),
-            CallableKind::Property => Some(OverriddenKind::Property),
+            CallableKind::Property | CallableKind::SyntheticProperty => Some(OverriddenKind::Property),
             _ => None,
         }
     }

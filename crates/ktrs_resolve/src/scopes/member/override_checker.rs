@@ -167,7 +167,8 @@ impl StandardOverrideChecker {
 
     /// `isOverriddenProperty(overrideCandidate, baseDeclaration, ignoreVisibility)`.
     pub fn is_overridden_property_full(&self, override_candidate: CallableSymbol, base_declaration: CallableSymbol, ignore_visibility: bool) -> bool {
-        if override_candidate.kind() != CallableKind::Property {
+        // `overrideCandidate !is FirProperty`; `FirSyntheticProperty` is one.
+        if !matches!(override_candidate.kind(), CallableKind::Property | CallableKind::SyntheticProperty) {
             return false;
         }
         let Some(substitutor) = self.build_type_parameters_substitutor_if_compatible(override_candidate, base_declaration, false) else {
@@ -250,14 +251,16 @@ impl OverrideChecker for IntersectionScopeOverrideChecker {
 /// `FirOverrideChecker.similarFunctionsOrBothProperties`.
 pub fn similar_functions_or_both_properties(checker: &dyn OverrideChecker, override_candidate: CallableSymbol, base_declaration: CallableSymbol) -> bool {
     // (`FirDeclarationOrigin.DynamicScope` candidates do not exist on the JVM.)
+    // `FirSyntheticProperty` is a `FirProperty`.
+    let is_property = |k| matches!(k, CallableKind::Property | CallableKind::SyntheticProperty);
     match override_candidate.kind() {
         CallableKind::Function => match base_declaration.kind() {
             CallableKind::Function => checker.is_overridden_function(override_candidate, base_declaration),
-            CallableKind::Property => checker.is_overridden_property(override_candidate, base_declaration),
+            k if is_property(k) => checker.is_overridden_property(override_candidate, base_declaration),
             _ => false,
         },
         CallableKind::Constructor => false,
-        CallableKind::Property => base_declaration.kind() == CallableKind::Property && checker.is_overridden_property(override_candidate, base_declaration),
+        k if is_property(k) => is_property(base_declaration.kind()) && checker.is_overridden_property(override_candidate, base_declaration),
         CallableKind::Field => base_declaration.kind() == CallableKind::Field,
         k => panic!("Unknown fir callable type {k:?} ({:?} vs {:?})", override_candidate.data().id, base_declaration.data().id),
     }

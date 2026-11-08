@@ -13,9 +13,7 @@
 //!
 //! # Deviations
 //!
-//! Special getter names of builtin properties (`BuiltinSpecialProperties`) are not used for
-//! synthetic property overrides, and suspend Java methods (`replaceWithWrapperSymbolIfNeeded`)
-//! are not turned into suspend functions.
+//! Suspend Java methods (`replaceWithWrapperSymbolIfNeeded`) are not turned into suspend functions.
 
 use std::sync::LazyLock;
 
@@ -23,8 +21,8 @@ use parking_lot::RwLock;
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
 
-use ktrs_sema::hir::{ClassKind, Visibility};
-use ktrs_sema::name::{ClassId, Name};
+use ktrs_sema::hir::{ClassKind, Modality, Visibility};
+use ktrs_sema::name::{ClassId, FqName, Name};
 use ktrs_sema::standard::standard_class_ids;
 use ktrs_sema::symbols::{status_flags as sf, CallableKind, CallableSymbol, ClassLikeKind, ClassMembers, ClassSymbol, Origin};
 use ktrs_sema::types::{Projection, TypeId, TypeKind, TypeParamId};
@@ -693,33 +691,74 @@ impl JavaClassUseSiteMemberScope {
     }
 
     /// `syntheticPropertyFromOverride`: a Kotlin property implemented by a Java getter (and
-    /// setter) declared in this class becomes a synthetic property of the class. Only the
-    /// declared scope is searched (not the other supertypes).
+    /// setter) in this class or another supertype becomes a synthetic property of the class.
     fn synthetic_property_from_override(&self, r: &'static ResultOfIntersection) -> Option<CallableSymbol> {
         r.overridden_members().iter().find_map(|m| {
             let p = m.member;
-            if p.kind() != CallableKind::Property || raw_status(self.cx.ss.env, p).visibility == Some(Visibility::Private) {
+            if !matches!(p.kind(), CallableKind::Property | CallableKind::SyntheticProperty) || raw_status(self.cx.ss.env, p).visibility == Some(Visibility::Private) {
                 return None;
             }
-            let getter = self.find_accessor_override(p, &getter_name(p.name()), 0)?;
-            let is_var = p.data().status.get().is_some_and(|s| s.has(sf::IS_VAR));
-            let setter = if is_var {
-                Some(self.find_accessor_override(p, &setter_name(p.name()), 1)?)
-            } else {
-                None
-            };
-            Some(super::synthetic::java_overridden_synthetic_property(self.class, p.name(), getter, setter))
+            self.create_override_property(p, None).or_else(|| {
+                self.super_type_scopes.iter().filter(|scope| !std::ptr::eq(**scope, m.base_scope)).find_map(|scope| self.create_override_property(p, Some(*scope)))
+            })
         })
     }
 
-    fn find_accessor_override(&self, property: CallableSymbol, name: &str, extra_params: usize) -> Option<CallableSymbol> {
+    fn can_use_special_getters(&self) -> bool {
+        fn has_kotlin_super(scope: &JavaClassUseSiteMemberScope, class: ClassSymbol, visited: &mut FxHashSet<ClassSymbol>) -> bool {
+            if !visited.insert(class) {
+                return false;
+            }
+            let data = class.data();
+            if data.origin.is_java() {
+                return data.supertypes.get().is_some_and(|types| types.iter().filter_map(|t| t.class_id().and_then(|id| scope.cx.ss.env.class_symbol(id))).any(|c| has_kotlin_super(scope, c, visited)));
+            }
+            !matches!(data.like, ClassLikeKind::Class(ClassKind::Interface))
+                && data.origin != Origin::BuiltIns
+                && !(class.class_id().package().starts_with(FqName::parse("kotlin")) && java_to_kotlin_class_map().is_mapped_kotlin_class(class.class_id()))
+        }
+        !has_kotlin_super(self, self.class, &mut FxHashSet::default())
+    }
+
+    fn create_override_property(&self, property: CallableSymbol, scope: Option<ScopeRef>) -> Option<CallableSymbol> {
+        let getter_name = if self.can_use_special_getters() {
+            self.builtin_special_property_getter_name(property).map(|name| name.as_str().to_owned())
+        } else {
+            None
+        }.unwrap_or_else(|| getter_name(property.name()));
+        let getter = self.find_accessor_override(property, &getter_name, 0, scope)?;
+        let setter = if property.data().status.get().is_some_and(|s| s.has(sf::IS_VAR)) {
+            let setter = self.find_accessor_override(property, &setter_name(property.name()), 1, scope)?;
+            if crate::member_scopes::status(setter).modality != crate::member_scopes::status(getter).modality {
+                return None;
+            }
+            Some(setter)
+        } else {
+            None
+        };
+        let modality = scope.map(|_| {
+            let rank = |m| match m { Modality::Final => 0, Modality::Sealed => 1, Modality::Open => 2, Modality::Abstract => 3 };
+            let property_modality = crate::member_scopes::status(property).modality;
+            let getter_modality = crate::member_scopes::status(getter).modality;
+            if rank(property_modality) < rank(getter_modality) { property_modality } else { getter_modality }
+        });
+        Some(super::synthetic::java_overridden_synthetic_property(self.class, property.name(), getter, setter, modality))
+    }
+
+    fn find_accessor_override(&self, property: CallableSymbol, name: &str, extra_params: usize, scope: Option<ScopeRef>) -> Option<CallableSymbol> {
         let sig = property.data().signature.get()?;
         if sig.receiver.is_some() || !sig.context_parameters.is_empty() {
             return None;
         }
         let property_type = property.data().return_type.get().copied();
         let ctx = TypeContext::new(self.cx.ss.env);
-        self.declared(Name::new(name)).iter().copied().find(|c| {
+        let mut candidates = Vec::new();
+        if let Some(scope) = scope {
+            scope.process_functions_by_name(Name::new(name), &mut |c| candidates.push(c));
+        } else {
+            candidates.extend_from_slice(self.declared(Name::new(name)));
+        }
+        candidates.into_iter().find(|c| {
             let Some(csig) = c.data().signature.get() else { return false };
             if c.kind() != CallableKind::Function || csig.value_parameters.len() != extra_params {
                 return false;

@@ -62,3 +62,24 @@ fn implicit_property_type_with_constructor_parameter_needed_by_other_file() {
     assert!(project.internal_errors.is_empty(), "{:?}", project.internal_errors);
     assert!(project.diagnostics.is_empty(), "{:?}", project.diagnostics.iter().map(|(d, r)| (d.factory, &d.args, r)).collect::<Vec<_>>());
 }
+
+/// A property whose type comes from its delegate (`val x by Table.column`), first needed by
+/// another file (designated resolution).
+#[test]
+fn delegated_property_type_needed_by_other_file() {
+    let classpath: Vec<_> = stdlib_jar().into_iter().collect();
+    let module = MemoryModule {
+        name: "sample".into(),
+        files: vec![
+            ("user.kt".into(), "fun take(x: String): Int = 1\nfun take(x: Int): Int = 2\nfun use(e: Entry): Int = take(e.name) + take(e.size)\n".into()),
+            ("table.kt".into(), "class Column<T>\nopen class Table { fun text(): Column<String> = Column(); fun integer(): Column<Int> = Column() }\nobject Entries : Table() { val name = text(); val size = integer() }\n".into()),
+            ("entity.kt".into(), "import kotlin.reflect.KProperty\nopen class Entity { operator fun <T> Column<T>.getValue(thisRef: Entity, property: KProperty<*>): T = TODO() }\nclass Entry : Entity() {\n    val name by Entries.name\n    val size by Entries.size\n}\n".into()),
+        ],
+        dependencies: vec![],
+        friends: vec![],
+        language: LanguageVersionSettings::default(),
+    };
+    let project = build(&[module], &classpath).resolve_all();
+    assert!(project.internal_errors.is_empty(), "{:?}", project.internal_errors);
+    assert!(project.diagnostics.is_empty(), "{:?}", project.diagnostics.iter().map(|(d, r)| (d.factory, &d.args, r)).collect::<Vec<_>>());
+}

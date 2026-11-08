@@ -24,7 +24,7 @@ classpaths) is exported with the private registry token obtained by Gradle itsel
 | Parser vs Kotlin PSI test data | 781/781 identical trees |
 | Parse real project (12,344 files) | 0.11 s, 0 syntax errors |
 | `ktrs lint --model` (detekt task inputs, 11,726 files, detekt+ktlint rules) | 0.7 s, same pass/fail as `./gradlew detekt --auto-correct` |
-| `ktrs check --model` (full real project, 178 sessions, 12,498 files incl. KSP/generated sources) | ~8 s end to end, 8.6 GB max RSS; 15-17 errors, all false (kotlinc: 0); 0 internal errors; 2 nondeterministic (item 0) |
+| `ktrs check --model` (full real project, 178 sessions, 12,498 files incl. KSP/generated sources) | ~8 s end to end, 8.6 GB max RSS; 9-11 errors, all false (kotlinc: 0); 0 internal errors; some runs add 2 nondeterministic ones (item 0) |
 | `ktrs lint --model --task detektMain` (type resolution, real project) | 4.3 s, 4.6 GB; on 3 modules compared with `./gradlew detektMain`: 197/197 Gradle findings matched, 0 extra after the UnusedPrivateProperty fix |
 | Header-phase conformance (type/import diagnostics) | precision 97.9%, recall 94.3% |
 | Body conformance (resolution/inference, latest-LV config, ~10,050 tests, 0 aborted) | precision 58.0%, recall 64.3% (~69% of FPs are in experimental-feature tests) |
@@ -64,10 +64,8 @@ depends on. Model export only needs Gradle configuration.
 ## In progress / next (priority order)
 
 0. Real-project false positives of `ktrs check` (full model; generated sources must exist: run
-   the project's KSP/generator tasks once, then export the model). Remaining (15-17 errors):
-   ABSTRACT_MEMBER_NOT_IMPLEMENTED 6 (Kotlin classes extending Java collections such as TreeSet
-   or a Map: Java accessors of inherited Kotlin properties,
-   `docs/wip/java-inherited-synthetic-property-overrides.patch`), `@Throws` ambiguity 4
+   the project's KSP/generator tasks once, then export the model). Remaining (9-11 errors):
+   `@Throws` ambiguity 4
    (kotlin.Throws alias vs kotlin.jvm.Throws from default star imports; upstream test
    testsWithStdLib/annotations/throws.kt has no ambiguity, cause not found), IMPOSSIBLE_IS_CHECK 2
    (`when (x) { is A -> ..; is B -> .. }` after a contract smart cast to A), RETURN_TYPE_MISMATCH 1,
@@ -75,6 +73,9 @@ depends on. Model export only needs Gradle configuration.
    calls whose argument is a delegated entity property (`val x by T.column`, implicit type from
    the delegate) appears in some runs only: the delegate-inferred type depends on which thread
    resolves the property first. `sealed_siblings` of the DFA host is still unimplemented.
+   Known false negative: a Kotlin class extending a Java class whose Kotlin property is
+   implemented by an abstract Java getter of another supertype is not reported (upstream
+   behaviour of that case unverified). Single-threaded runs (`RAYON_NUM_THREADS=1`) are stable.
    Method that works: copy one failing file to a scratch dir, point the file's compilation at the
    copy in a copy of the full model (keep all compilations), reduce it, write a synthetic test.
    Harness `project.diagnostics` has no checker diagnostics; use `checkers::tests::check_resolved`.

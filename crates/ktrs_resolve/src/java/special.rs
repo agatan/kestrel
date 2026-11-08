@@ -268,7 +268,8 @@ impl JavaClassUseSiteMemberScope {
                 continue;
             }
             let has_corresponding = self.entry(property_name, OverriddenKind::Property).members.iter().any(|p| {
-                p.kind() == CallableKind::Property
+                // `propertySymbol !is FirPropertySymbol` (synthetic properties are property symbols).
+                matches!(p.kind(), CallableKind::Property | CallableKind::SyntheticProperty)
                     && raw_status(self.env(), *p).visibility != Some(Visibility::Private)
                     && self.is_overridden_in_class_by(*p, f)
             });
@@ -314,7 +315,7 @@ impl JavaClassUseSiteMemberScope {
 
     /// `getJvmMethodNameIfSpecial` for properties (`ClassicBuiltinSpecialProperties`): `size` for
     /// `Collection.size`, `keySet` for `Map.keys`, ... found through the overridden properties.
-    fn builtin_special_property_getter_name(&self, property: CallableSymbol) -> Option<Name> {
+    pub(super) fn builtin_special_property_getter_name(&self, property: CallableSymbol) -> Option<Name> {
         if !is_builtin_special_property_short_name(property.name()) {
             return None;
         }

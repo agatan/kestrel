@@ -73,7 +73,8 @@ impl ClassSubstitutionScope {
         self.overrides.get_or_insert_with(original, || match original.kind() {
             CallableKind::Function => self.create_substitution_override_function(original),
             CallableKind::Constructor => self.create_substitution_override_constructor(original),
-            CallableKind::Property => self.create_substitution_override_property(original),
+            // `FirSyntheticProperty` is a `FirProperty`.
+            CallableKind::Property | CallableKind::SyntheticProperty => self.create_substitution_override_property(original),
             CallableKind::Field => self.create_substitution_override_field(original),
             k => panic!("symbol {k:?} {:?} is not overridable", original.data().id),
         })
@@ -257,7 +258,7 @@ impl FirScope for ClassSubstitutionScope {
     fn process_properties_by_name(&self, name: Name, processor: &mut dyn FnMut(CallableSymbol)) {
         self.use_site_member_scope.process_properties_by_name(name, &mut |original| {
             let symbol = match original.kind() {
-                CallableKind::Property | CallableKind::Field => self.override_of(original),
+                CallableKind::Property | CallableKind::SyntheticProperty | CallableKind::Field => self.override_of(original),
                 _ => original,
             };
             processor(symbol)

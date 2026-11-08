@@ -102,7 +102,8 @@ impl ClassUseSiteMemberScope {
             // Only properties take part in intersections; fields are collected aside.
             for (_, members) in grouped.iter_mut() {
                 members.retain(|s| match s.kind() {
-                    CallableKind::Property => true,
+                    // `is FirPropertySymbol` (synthetic overrides from Java supertypes included).
+                    CallableKind::Property | CallableKind::SyntheticProperty => true,
                     CallableKind::Field => {
                         fields.push(*s);
                         false

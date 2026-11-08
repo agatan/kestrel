@@ -230,13 +230,13 @@ fn build_synthetic_property(
 
 /// `FirJavaOverriddenSyntheticPropertySymbol` built by `JavaClassUseSiteMemberScope` for a Kotlin
 /// property implemented by Java accessors of `class`.
-pub fn java_overridden_synthetic_property(class: ClassSymbol, name: Name, getter: CallableSymbol, setter: Option<CallableSymbol>) -> CallableSymbol {
+pub fn java_overridden_synthetic_property(class: ClassSymbol, name: Name, getter: CallableSymbol, setter: Option<CallableSymbol>, modality: Option<Modality>) -> CallableSymbol {
     let session = match class.data().origin {
         Origin::JavaSource { session } => session,
         // Library classes: the property belongs to no source session.
         _ => SessionId(u32::MAX),
     };
-    build_synthetic_property(session, CallableId::member(class.class_id(), name), name, getter, setter, None)
+    build_synthetic_property(session, CallableId::member(class.class_id(), name), name, getter, setter, modality)
 }
 
 /// The property of a Java annotation class method (`JavaAnnotationSyntheticPropertiesScope`):
