@@ -71,15 +71,15 @@ impl<'h> TowerContext<'h> {
 
 /// `TowerDataElementsForName`.
 struct TowerDataElementsForName {
-    /// `nonLocalTowerDataElements.asReversed()`.
-    non_local: Vec<FirTowerDataElement>,
+    /// `nonLocalTowerDataElements` (outermost first; see [`Self::non_local`]).
+    non_local_outer_first: Rc<Vec<FirTowerDataElement>>,
     /// `reversedFilteredLocalScopes` as (index, scope).
     locals: Vec<(usize, FirLocalScope)>,
 }
 
 impl TowerDataElementsForName {
     fn new(name: Name, context: &FirTowerDataContext) -> TowerDataElementsForName {
-        let non_local: Vec<FirTowerDataElement> = context.non_local_tower_data_elements().iter().rev().cloned().collect();
+        let non_local_outer_first = context.shared_non_local_tower_data_elements().clone();
         let base = context.local_scopes();
         let last_index = base.len().wrapping_sub(1);
         let mut locals = Vec::new();
@@ -88,12 +88,17 @@ impl TowerDataElementsForName {
                 locals.push((last_index - i, base[i].clone()));
             }
         }
-        TowerDataElementsForName { non_local, locals }
+        TowerDataElementsForName { non_local_outer_first, locals }
+    }
+
+    /// `nonLocalTowerDataElements.asReversed()`.
+    fn non_local(&self) -> std::iter::Rev<std::slice::Iter<'_, FirTowerDataElement>> {
+        self.non_local_outer_first.iter().rev()
     }
 
     /// `implicitReceivers` with their depth.
     fn implicit_receivers(&self) -> Vec<(usize, ImplicitValueRef)> {
-        self.non_local.iter().enumerate().filter_map(|(i, e)| e.implicit_receiver.clone().map(|r| (i, r))).collect()
+        self.non_local().enumerate().filter_map(|(i, e)| e.implicit_receiver.clone().map(|r| (i, r))).collect()
     }
 }
 
@@ -613,7 +618,7 @@ fn run_resolver_for_expression_receiver(host: &dyn ResolutionHost, task: &mut Ta
             ExplicitReceiverKind::ExtensionReceiver,
         ));
     }
-    for (depth, lexical) in names.non_local.iter().enumerate() {
+    for (depth, lexical) in names.non_local().enumerate() {
         if !lexical.is_local {
             if let Some(scope) = &lexical.scope {
                 task.steps.push_back(level_step(
@@ -650,7 +655,7 @@ fn run_resolver_for_no_receiver(host: &dyn ResolutionHost, task: &mut Task, info
             guard: Guard::VariableAccessOrScopeNotEmpty(key),
         });
     }
-    for (depth, lexical) in names.non_local.iter().enumerate() {
+    for (depth, lexical) in names.non_local().enumerate() {
         if !lexical.is_local {
             if let Some(scope) = &lexical.scope {
                 let key = ScopeKey::NonLocal(depth);
@@ -721,7 +726,7 @@ fn implicit_receiver_block_steps(host: &dyn ResolutionHost, names: &Rc<TowerData
             guard: Guard::ScopeNotEmpty(key),
         });
     }
-    for (d, lexical) in names.non_local.iter().enumerate() {
+    for (d, lexical) in names.non_local().enumerate() {
         if !lexical.is_local {
             if let Some(scope) = &lexical.scope {
                 let key = ScopeKey::NonLocal(d);
@@ -835,7 +840,7 @@ fn run_resolver_for_invoke(host: &dyn ResolutionHost, task: &mut Task, info: &Rc
             ExplicitReceiverKind::ExtensionReceiver,
         ));
     }
-    for (depth, lexical) in names.non_local.iter().enumerate() {
+    for (depth, lexical) in names.non_local().enumerate() {
         if !lexical.is_local {
             if let Some(scope) = &lexical.scope {
                 task.steps.push_back(level_step(

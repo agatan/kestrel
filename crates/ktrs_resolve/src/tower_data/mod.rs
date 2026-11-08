@@ -554,6 +554,11 @@ impl FirTowerDataContext {
         &self.non_local_tower_data_elements
     }
 
+    /// [`Self::non_local_tower_data_elements`] as the shared list (no copy).
+    pub fn shared_non_local_tower_data_elements(&self) -> &Rc<Vec<FirTowerDataElement>> {
+        &self.non_local_tower_data_elements
+    }
+
     /// `localScopes`.
     pub fn local_scopes(&self) -> &[FirLocalScope] {
         &self.local_scopes
