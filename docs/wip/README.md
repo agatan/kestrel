@@ -14,3 +14,10 @@ tested. Apply, build, port the detekt tests, then update TYPE_RESOLUTION_RULES.m
 Partial Codex change to crates/ktrs_resolve/tests/conformance_checkers.rs from a cancelled job
 (checker additions: const evaluation coverage, JVM checkers, use-site targets). Not built or
 tested; review before applying.
+
+## codex-detekt-type-rules-partial-2.patch
+Second partial Codex attempt at the remaining detekt type rules (NamedArguments,
+CoroutineLaunchedInTestWithoutRunTest, NullCheckOnMutableProperty, PropertyUsedBeforeDeclaration,
+UnnamedParameterUse, Forbidden{Annotation,MethodCall,NamedParam,OptIn}, OptionalUnit,
+UnnecessaryInnerClass, UnnecessaryLet, UnnecessaryReversed, UseDataClass, UseIfEmptyOrIfBlank, ...).
+Overlaps with the first patch; stopped mid-way, NOT built or tested. Reconcile both, then build/test.
