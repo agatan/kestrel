@@ -141,7 +141,7 @@ fn custom_rules(explicit: &[PathBuf], configs: &[PathBuf]) -> Result<Vec<ktrs_li
 }
 
 #[allow(clippy::too_many_arguments)]
-fn cmd_lint_model(model_path: &str, task: &str, format: &str, auto_correct_override: Option<bool>, write: bool, rules_files: &[PathBuf], extra: &[ExtraRules]) -> ExitCode {
+fn cmd_lint_model(model_path: &str, task: &str, format: &str, auto_correct_override: Option<bool>, write: bool, rules_files: &[PathBuf], extra: &[ExtraRules], resolved: Option<&typed::TypedAnalysis>) -> ExitCode {
     let model = match ktrs_project::GradleModel::load(Path::new(model_path)) {
         Ok(m) => m,
         Err(e) => {
@@ -195,14 +195,18 @@ fn cmd_lint_model(model_path: &str, task: &str, format: &str, auto_correct_overr
     let t0 = Instant::now();
     // Resolve the compilations of all files linted in full mode once.
     let typed_files: rustc_hash::FxHashSet<PathBuf> = groups.iter().filter(|(k, _)| k.4).flat_map(|(_, f)| f.iter().cloned()).collect();
-    let typed = if typed_files.is_empty() {
+    let owned;
+    let typed: Option<&typed::TypedAnalysis> = if typed_files.is_empty() {
         None
+    } else if let Some(r) = resolved {
+        Some(r)
     } else {
         match typed::TypedAnalysis::resolve(Path::new(model_path), &typed_files) {
             Ok(a) => {
                 let phases: Vec<String> = a.timings.iter().map(|(n, d)| format!("{n} {d:?}")).collect();
                 eprintln!("type resolution: {} sessions, {} files; {}", a.analysis.sessions.len(), a.analysis.files.len(), phases.join(", "));
-                Some(a)
+                owned = a;
+                Some(&owned)
             }
             Err(e) => {
                 eprintln!("error: {e}");
@@ -263,7 +267,7 @@ fn cmd_lint_model(model_path: &str, task: &str, format: &str, auto_correct_overr
             }
         };
         n_files += files.len();
-        let issues = match (&typed, full && engine.type_aware_rule_count() > 0) {
+        let issues = match (typed, full && engine.type_aware_rule_count() > 0) {
             (Some(typed), true) => {
                 let results: Vec<(Vec<ktrs_lint::Issue>, Option<&'static str>)> = ktrs_resolve::body::pipeline::with_big_stacks(|| {
                     sources
@@ -489,10 +493,10 @@ fn cmd_check(args: &[String], extra: &[ExtraRules]) -> ExitCode {
         },
     };
     let model = model.to_string_lossy().into_owned();
-    let types_result = if types { check_types(&model, show_diagnostics) } else { ExitCode::SUCCESS };
+    let (types_result, resolved) = if types { check_types(&model, show_diagnostics) } else { (ExitCode::SUCCESS, None) };
     // Pass/fail follows the project's detekt `autoCorrect` like Gradle; files are only written
     // with --fix.
-    let lint_result = if lint { cmd_lint_model(&model, &lint_task, &format, if fix { Some(true) } else { None }, fix, &rules, extra) } else { ExitCode::SUCCESS };
+    let lint_result = if lint { cmd_lint_model(&model, &lint_task, &format, if fix { Some(true) } else { None }, fix, &rules, extra, resolved.as_ref()) } else { ExitCode::SUCCESS };
     if types_result == ExitCode::from(2) || lint_result == ExitCode::from(2) {
         ExitCode::from(2)
     } else if types_result == ExitCode::SUCCESS && lint_result == ExitCode::SUCCESS {
@@ -577,13 +581,14 @@ fn model_staleness(dir: &Path, model: &Path) -> Result<Option<String>, String> {
 }
 
 /// Type check of the model's compilations (kotlinc's diagnostics).
-fn check_types(model: &str, show_diagnostics: usize) -> ExitCode {
+/// Returns the resolution for the type-resolution lint rules of the same run.
+fn check_types(model: &str, show_diagnostics: usize) -> (ExitCode, Option<typed::TypedAnalysis>) {
     let t0 = Instant::now();
     let project = match ktrs_project::GradleModel::load(Path::new(&model)).and_then(ktrs_project::Project::from_model) {
         Ok(p) => p,
         Err(e) => {
             eprintln!("error: {e}");
-            return ExitCode::from(2);
+            return (ExitCode::from(2), None);
         }
     };
     for f in &project.failed {
@@ -593,7 +598,7 @@ fn check_types(model: &str, show_diagnostics: usize) -> ExitCode {
         Ok(a) => a,
         Err(e) => {
             eprintln!("error: {e}");
-            return ExitCode::from(2);
+            return (ExitCode::from(2), None);
         }
     };
     match jdk_image() {
@@ -618,7 +623,7 @@ fn check_types(model: &str, show_diagnostics: usize) -> ExitCode {
         Ok(r) => Box::leak(Box::new(r)),
         Err(e) => {
             eprintln!("error: {e}");
-            return ExitCode::from(2);
+            return (ExitCode::from(2), None);
         }
     };
     let t2 = Instant::now();
@@ -630,6 +635,8 @@ fn check_types(model: &str, show_diagnostics: usize) -> ExitCode {
     });
     let t3 = Instant::now();
     let mut diagnostics = resolver.sink.take_sorted();
+    let header_diagnostics = diagnostics.clone();
+    let t_resolved = t0.elapsed();
     let files: Vec<_> = analysis.files.iter().map(|f| f.id).collect();
     diagnostics.extend(ktrs_resolve::body::pipeline::collect_diagnostics(phase, &files));
     let diagnostic_settings: Vec<ktrs_resolve::checkers::factory::DiagnosticSettings> =
@@ -751,11 +758,9 @@ fn check_types(model: &str, show_diagnostics: usize) -> ExitCode {
     for (f, n) in &counts {
         eprintln!("  {f}: {n}");
     }
-    if errors > 0 {
-        ExitCode::from(1)
-    } else {
-        ExitCode::SUCCESS
-    }
+    let code = if errors > 0 { ExitCode::from(1) } else { ExitCode::SUCCESS };
+    let failures = b.failures.clone();
+    (code, Some(typed::TypedAnalysis::from_check(analysis, phase, &header_diagnostics, &failures, vec![("check", t_resolved)])))
 }
 
 /// A function returning additional rule providers (custom rule sets).

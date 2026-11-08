@@ -32,7 +32,7 @@ classpaths) is exported with the private registry token obtained by Gradle itsel
 | lint of `detekt` task inputs (11,726 files, detekt+ktlint rules) | 0.7 s, same pass/fail as `./gradlew detekt --auto-correct` |
 | `ktrs check --model` (full real project, 178 sessions, 12,498 files incl. KSP/generated sources) | ~8 s end to end, 8.6 GB max RSS; **0 errors** (kotlinc: 0); warnings identical to kotlinc's `--rerun-tasks` compile log (1166/1166 positions, none extra); deterministic |
 | lint of `detektMain` task inputs (type resolution, real project) | ~5-6 s, 4.9 GB (`./gradlew detektMain`: 378 s). All 67 modules against Gradle's SARIF reports (sources, not KSP output, whose order changes between runs): all 3069 findings matched; 2 extra, both in modules where detekt reports "compiler errors found during analysis" (it cannot resolve plugin-generated members such as `serializer()`): 1 UseOrEmpty and 1 UnreachableCode (`throw throw`, reported by kotlinc 2.3.21 `-Wextra` too). Auto-corrected findings are not in detekt's reports |
-| Injected errors (4 leaf modules: type errors, warnings, then compilable lint violations) | kotlinc 20/20 diagnostics and detekt 20/20 findings at the same positions (after porting kotlinc's no-warnings-when-errors reporting, release-specific positioning and ambiguity suppression). Edit loop: `gradlew compileKotlin` of the 4 modules 28.5 s, their `detektMain` 45-55 s; `ktrs check` of the whole project 10 s (13 s with `--lint-task detektMain`) |
+| Injected errors (4 leaf modules: type errors, warnings, then compilable lint violations) | kotlinc 20/20 diagnostics and detekt 20/20 findings at the same positions (after porting kotlinc's no-warnings-when-errors reporting, release-specific positioning and ambiguity suppression). Edit loop: `gradlew compileKotlin` of the 4 modules 28.5 s, their `detektMain` 45-55 s; `ktrs check` of the whole project 10 s (10.3 s with `--lint-task detektMain`) |
 | Header-phase conformance (type/import diagnostics) | precision 97.9%, recall 94.3% |
 | Body conformance (resolution/inference, latest-LV config, ~10,050 tests, 0 aborted) | precision 58.6%, recall 64.6% (~69% of FPs are in experimental-feature tests) |
 | Checker conformance | precision 88.2%, recall 81.2% (scored factories) |
@@ -48,7 +48,7 @@ classpaths) is exported with the private registry token obtained by Gradle itsel
 | `gradle detekt` (cold daemon / warm `--rerun-tasks`) | 244 s / 261 s |
 | `gradle compileKotlin compileTestKotlin compileTestFixturesKotlin` after KSP | 101 s (113 tasks executed) |
 | ktrs prerequisites: KSP + generator tasks (deps' compileKotlin from build cache) / model export | 23 s / 6 s |
-| `ktrs check` (types + `detekt` lint) / with `--lint-task detektMain` / model export | 10 s / 13 s / 22 s (only when build files change) |
+| `ktrs check` (types + `detekt` lint) / with `--lint-task detektMain` / model export | 10 s / 10.3 s (the type-resolution lint reuses the check's resolution) / 22 s (only when build files change) |
 
 KSP needs compiled dependencies: without a build cache hit the KSP step compiles the modules it
 depends on. Model export only needs Gradle configuration.

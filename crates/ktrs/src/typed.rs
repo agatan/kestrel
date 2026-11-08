@@ -134,6 +134,27 @@ impl TypedAnalysis {
         Ok(TypedAnalysis { analysis, phase, by_path, header_diagnostics, incomplete, timings })
     }
 
+    /// The resolution `ktrs check` already ran for the whole project (header diagnostics taken
+    /// from the resolver's sink before they were reported).
+    pub fn from_check(
+        analysis: Analysis,
+        phase: &'static ktrs_resolve::body::BodyPhase,
+        header: &[Diagnostic],
+        failures: &[(FileId, String)],
+        timings: Vec<(&'static str, Duration)>,
+    ) -> TypedAnalysis {
+        let mut header_diagnostics: FxHashMap<FileId, Vec<Diagnostic>> = FxHashMap::default();
+        for d in header {
+            header_diagnostics.entry(d.file).or_default().push(d.clone());
+        }
+        let mut by_path: FxHashMap<PathBuf, FileId> = analysis.files.iter().map(|f| (f.path.clone(), f.id)).collect();
+        for (f, _) in failures {
+            by_path.remove(&analysis.files[f.idx()].path);
+        }
+        let incomplete = incomplete_sessions(&analysis);
+        TypedAnalysis { analysis, phase, by_path, header_diagnostics, incomplete, timings }
+    }
+
     /// The resolved file of `path`, or why there is none.
     pub fn file(&self, path: &Path) -> Result<FileId, Unavailable> {
         let Some(&f) = self.by_path.get(path) else {
