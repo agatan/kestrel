@@ -200,7 +200,7 @@ impl BodyResolver {
                         None => (ThisOwner::Class(self.context.containing_class_declarations.last().copied().expect("class")), TypeId::error(ErrorKind::UnresolvedType(c.to_string().into()))),
                     },
                 };
-                self.set_callee(id, Reference::BoundThis { label: None, bound: Some(bound), context_receiver_number: None, is_implicit: true, diagnostic: None, source: Source::NONE });
+                self.set_callee(id, Reference::BoundThis(Box::new(ktrs_sema::hir::BoundThis { label: None, bound: Some(bound), is_implicit: true, diagnostic: None, source: Source::NONE })));
                 self.set_ty(id, ty);
                 id
             }
@@ -239,7 +239,7 @@ impl BodyResolver {
                 }
                 id
             }
-            Reference::BoundThis { .. } | Reference::WithCandidate { .. } => id,
+            Reference::BoundThis(_) | Reference::WithCandidate { .. } => id,
             Reference::Named { .. } => {
                 self.transform_type_arguments_of(id);
                 let transformed = self.resolve_variable_access_and_select_candidate(id, is_used_as_receiver, is_used_as_get_class_receiver, &mode);
@@ -275,7 +275,7 @@ impl BodyResolver {
             let t = self.error_type(&d);
             if is_ambiguous {
                 let diag = self.cone(d);
-                self.set_callee(id, Reference::BoundThis { label, bound: None, context_receiver_number: None, is_implicit: false, diagnostic: Some(diag), source });
+                self.set_callee(id, Reference::BoundThis(Box::new(ktrs_sema::hir::BoundThis { label, bound: None, is_implicit: false, diagnostic: Some(diag), source })));
                 self.set_ty(id, t);
                 return id;
             }
@@ -310,7 +310,7 @@ impl BodyResolver {
             }
         };
         let diagnostic = diagnostic.map(|d| self.cone(d));
-        self.set_callee(id, Reference::BoundThis { label, bound, context_receiver_number: None, is_implicit: false, diagnostic, source });
+        self.set_callee(id, Reference::BoundThis(Box::new(ktrs_sema::hir::BoundThis { label, bound, is_implicit: false, diagnostic, source })));
         let _ = mode;
         self.set_ty(id, result_type);
         id

@@ -247,7 +247,7 @@ impl BodyResolver {
         let unwrapped = self.unwrap_smartcast_expression(receiver);
         let stable = match self.kind(unwrapped) {
             ExprKind::ResolvedQualifier(_) | ExprKind::Literal { .. } => true,
-            ExprKind::QualifiedAccess { callee: Reference::BoundThis { .. }, .. } => true,
+            ExprKind::QualifiedAccess { callee: Reference::BoundThis(_), .. } => true,
             ExprKind::QualifiedAccess { .. } => self.variable_symbol_of(unwrapped).is_some_and(|v| !self.is_var(v)) && self.explicit_receiver_of(unwrapped).is_none(),
             _ => false,
         };

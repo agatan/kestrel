@@ -792,8 +792,8 @@ pub enum Reference {
     DelegateField { property: DeclRef, source: Source },
     /// Reference to an already known symbol (generated code).
     ToSymbol(crate::hir::SymbolRef),
-    /// `FirErrorNamedReference`.
-    Error { name: Option<Name>, diagnostic: Diagnostic, source: Source },
+    /// `FirErrorNamedReference` (boxed diagnostic: rare, and keeps references small).
+    Error { name: Option<Name>, diagnostic: Box<Diagnostic>, source: Source },
 
     // ---- resolved references (body resolution)
     /// `FirNamedReferenceWithCandidate` (`error == None`) / `FirErrorReferenceWithCandidate`:
@@ -805,17 +805,20 @@ pub enum Reference {
     ResolvedError { name: Name, symbol: ResolvedSymbol, diagnostic: ConeDiagnosticId, source: Source },
     /// `FirErrorNamedReference` created by resolution (`ConeUnresolvedNameError`, ...).
     ConeError { name: Name, diagnostic: ConeDiagnosticId, source: Source },
-    /// `FirThisReference` after resolution (explicit or implicit receiver).
-    BoundThis {
-        label: Option<Name>,
-        /// `boundSymbol`; `None` when unresolved (`diagnostic` is then set).
-        bound: Option<ThisOwner>,
-        /// `contextReceiverNumber` of legacy context receivers.
-        context_receiver_number: Option<u32>,
-        is_implicit: bool,
-        diagnostic: Option<ConeDiagnosticId>,
-        source: Source,
-    },
+    /// `FirThisReference` after resolution (explicit or implicit receiver); boxed to keep
+    /// references (and so expressions) small.
+    BoundThis(Box<BoundThis>),
+}
+
+/// The data of [`Reference::BoundThis`].
+#[derive(Clone, Debug)]
+pub struct BoundThis {
+    pub label: Option<Name>,
+    /// `boundSymbol`; `None` when unresolved (`diagnostic` is then set).
+    pub bound: Option<ThisOwner>,
+    pub is_implicit: bool,
+    pub diagnostic: Option<ConeDiagnosticId>,
+    pub source: Source,
 }
 
 /// `FirBasedSymbol` a resolved reference points to.

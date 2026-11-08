@@ -137,9 +137,9 @@ pub fn body_diagnostics(file: FileId, b: &ResolvedBody, out: &mut Vec<Diagnostic
                 let s = if source.node.is_none() { expr.source } else { *source };
                 report(out, s, *diagnostic);
             }
-            Some(Reference::BoundThis { diagnostic: Some(d), source, .. }) => {
-                let s = if source.node.is_none() { expr.source } else { *source };
-                report(out, s, *d);
+            Some(Reference::BoundThis(t)) if t.diagnostic.is_some() => {
+                let s = if t.source.node.is_none() { expr.source } else { t.source };
+                report(out, s, t.diagnostic.expect("checked"));
             }
             _ => {}
         }
@@ -182,7 +182,7 @@ fn cannot_be_resolved(b: &ResolvedBody, receiver: ExprId) -> bool {
             Reference::ConeError { diagnostic, .. } | Reference::ResolvedError { diagnostic, .. } | Reference::WithCandidate { error: Some(diagnostic), .. } => {
                 blocking(b.cone(*diagnostic))
             }
-            Reference::BoundThis { diagnostic: Some(d), .. } => blocking(b.cone(*d)),
+            Reference::BoundThis(t) => t.diagnostic.is_some_and(|d| blocking(b.cone(d))),
             // The type of `super` carries the diagnostic of its super type ref.
             Reference::Super { super_type, .. } => b.type_ref_errors.iter().any(|(tr, d)| tr == super_type && blocking(b.cone(*d))),
             _ => false,

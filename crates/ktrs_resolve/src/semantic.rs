@@ -102,7 +102,7 @@ fn bound_this(arena: &Body, mut e: ExprId, implicit: bool) -> Option<api::Receiv
     loop {
         match &arena.expr(e).kind {
             ExprKind::SmartCast { original, .. } => e = *original,
-            ExprKind::QualifiedAccess { callee: Reference::BoundThis { bound: Some(b), is_implicit, .. }, .. } if *is_implicit || !implicit => return Some(receiver_owner(*b)),
+            ExprKind::QualifiedAccess { callee: Reference::BoundThis(t), .. } if t.bound.is_some() && (t.is_implicit || !implicit) => return t.bound.map(receiver_owner),
             _ => return None,
         }
     }

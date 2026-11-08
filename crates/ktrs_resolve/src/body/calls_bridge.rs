@@ -751,7 +751,7 @@ impl BodyResolver {
     /// `ImplicitValue.computeExpression()`: an implicit `this` receiver expression.
     pub fn implicit_receiver_expression_of(&mut self, v: &ImplicitValueRef) -> ExprId {
         let bound = Some(super::expressions::this_owner(v.bound_symbol));
-        let callee = Reference::BoundThis { label: None, bound, context_receiver_number: None, is_implicit: true, diagnostic: None, source: v.source };
+        let callee = Reference::BoundThis(Box::new(ktrs_sema::hir::BoundThis { label: None, bound, is_implicit: true, diagnostic: None, source: v.source }));
         let e = self.alloc(Source::NONE, ExprKind::QualifiedAccess { callee, explicit_receiver: None, type_arguments: Vec::new().into(), resolved: None }, Some(v.ty()));
         self.implicit_values_of.insert(self.xref(e), v.clone());
         e
@@ -959,8 +959,8 @@ impl ResolutionHost for BodyResolver {
             }
             ExprKind::CheckNotNull { argument } => K::CheckNotNull { argument: xref(*argument), candidate: self.calls.candidate_of.get(&r).cloned() },
             ExprKind::CheckedSafeCallSubject { original_receiver } => K::CheckedSafeCallSubject { original_receiver: xref(*original_receiver) },
-            ExprKind::QualifiedAccess { callee: Reference::BoundThis { is_implicit, .. }, .. } => {
-                K::ThisReceiver { implicit_value: self.implicit_values_of.get(&r).cloned(), is_implicit: *is_implicit }
+            ExprKind::QualifiedAccess { callee: Reference::BoundThis(t), .. } => {
+                K::ThisReceiver { implicit_value: self.implicit_values_of.get(&r).cloned(), is_implicit: t.is_implicit }
             }
             ExprKind::QualifiedAccess { callee: Reference::This { .. }, .. } => K::ThisReceiver { implicit_value: None, is_implicit: false },
             ExprKind::QualifiedAccess { callee: Reference::Super { .. }, .. } => K::SuperReceiver,

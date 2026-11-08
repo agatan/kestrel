@@ -422,8 +422,8 @@ impl<'a> Dumper<'a> {
             Reference::ResolvedNamed { symbol, .. } => format!("R|{}|", render_symbol(*symbol)),
             Reference::ResolvedError { symbol, .. } => format!("<ERROR R|{}|>", render_symbol(*symbol)),
             Reference::ConeError { name, .. } => format!("<ERROR {name}>"),
-            Reference::BoundThis { label, is_implicit, .. } => {
-                format!("{}this{}", if *is_implicit { "<implicit>" } else { "" }, label.map(|l| format!("@{l}")).unwrap_or_default())
+            Reference::BoundThis(t) => {
+                format!("{}this{}", if t.is_implicit { "<implicit>" } else { "" }, t.label.map(|l| format!("@{l}")).unwrap_or_default())
             }
         }
     }

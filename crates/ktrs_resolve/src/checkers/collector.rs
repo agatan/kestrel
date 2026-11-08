@@ -333,7 +333,7 @@ impl<'c, 'a> Collector<'c, 'a> {
         run_expr(&ec.basic, ctx, e, r);
         match &e.expr.kind {
             ExprKind::QualifiedAccess { callee, .. } => {
-                if matches!(callee, ktrs_sema::hir::Reference::This { .. } | ktrs_sema::hir::Reference::BoundThis { .. } | ktrs_sema::hir::Reference::ImplicitThis(_)) {
+                if matches!(callee, ktrs_sema::hir::Reference::This { .. } | ktrs_sema::hir::Reference::BoundThis(_) | ktrs_sema::hir::Reference::ImplicitThis(_)) {
                     run_expr(&ec.this_receiver_expression, ctx, e, r);
                 }
                 run_expr(&ec.qualified_access_expression, ctx, e, r);

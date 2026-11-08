@@ -352,7 +352,7 @@ impl ConeEffectExtractor<'_> {
                 Some(Element::Boolean(BooleanExpression::IsNull { parameter_index, is_negated }))
             }
             ExprKind::SmartCast { original, .. } => self.visit(*original),
-            ExprKind::QualifiedAccess { callee: Reference::BoundThis { bound, .. }, .. } => self.visit_this(*bound, expr.ty?),
+            ExprKind::QualifiedAccess { callee: Reference::BoundThis(t), .. } => self.visit_this(t.bound, expr.ty?),
             ExprKind::QualifiedAccess { callee: Reference::ResolvedNamed { symbol: ResolvedSymbol::Callable(c), .. }, .. } => {
                 if c.kind() != CallableKind::ValueParameter {
                     return None;

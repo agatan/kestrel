@@ -161,8 +161,8 @@ impl DfaHost for BodyResolver {
                 });
                 ExprShape::WhenSubject { subject, variable }
             }
-            ExprKind::QualifiedAccess { callee: Reference::BoundThis { bound, .. }, .. } => ExprShape::ThisReceiver {
-                bound: bound.map(|b| match b {
+            ExprKind::QualifiedAccess { callee: Reference::BoundThis(t), .. } => ExprShape::ThisReceiver {
+                bound: t.bound.map(|b| match b {
                     ThisOwner::Class(c) => DfaSymbol::Class(c),
                     ThisOwner::ExtensionReceiver(c) => DfaSymbol::ExtensionReceiver(c),
                     ThisOwner::ContextReceiver(c, _) => DfaSymbol::Callable(c),

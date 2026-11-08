@@ -164,8 +164,8 @@ fn callee_source(r: &ktrs_sema::hir::Reference) -> Option<Source> {
         | WithCandidate { source, .. }
         | ResolvedNamed { source, .. }
         | ResolvedError { source, .. }
-        | ConeError { source, .. }
-        | BoundThis { source, .. } => Some(*source),
+        | ConeError { source, .. } => Some(*source),
+        BoundThis(t) => Some(t.source),
         ImplicitThis(_) | ToSymbol(_) => None,
     }
 }
@@ -328,7 +328,7 @@ pub fn callee_name(e: &ExprNode<'_>) -> String {
             name.as_str().to_string()
         }
         Error { name: Some(name), .. } => name.as_str().to_string(),
-        This { .. } | BoundThis { .. } | ImplicitThis(_) => "this".into(),
+        This { .. } | BoundThis(_) | ImplicitThis(_) => "this".into(),
         Super { .. } => "super".into(),
         _ => "???".into(),
     }

@@ -1605,7 +1605,7 @@ impl Builder<'_> {
                     },
                 };
                 (
-                    Reference::Error { name: None, diagnostic: Diagnostic::new(DiagnosticKind::SuperNotAllowed, "Super cannot be a callee"), source },
+                    Reference::Error { name: None, diagnostic: Box::new(Diagnostic::new(DiagnosticKind::SuperNotAllowed, "Super cannot be a callee")), source },
                     None,
                 )
             }
@@ -1613,7 +1613,7 @@ impl Builder<'_> {
                 Reference::Named { name: *names::INVOKE, source: default_source.with_kind(Desugaring::ImplicitInvokeCall) },
                 parenthesized_argument,
             ),
-            None => (Reference::Error { name: None, diagnostic: Diagnostic::syntax("Call has no callee"), source: default_source }, None),
+            None => (Reference::Error { name: None, diagnostic: Box::new(Diagnostic::syntax("Call has no callee")), source: default_source }, None),
             Some(c) => {
                 let receiver = self.to_fir_expression_self(c.0, "Incorrect invoke receiver");
                 (Reference::Named { name: *names::INVOKE, source: default_source.with_kind(Desugaring::ImplicitInvokeCall) }, Some(receiver))
@@ -1898,7 +1898,7 @@ impl Builder<'_> {
         let t = self.t;
         let callee = match expression.callable_reference(t) {
             Some(r) => Reference::Named { name: Name::identifier(r.referenced_name(t)), source: self.src(r.0) },
-            None => Reference::Error { name: None, diagnostic: Diagnostic::syntax("No callable reference"), source: self.src(expression.0) },
+            None => Reference::Error { name: None, diagnostic: Box::new(Diagnostic::syntax("No callable reference")), source: self.src(expression.0) },
         };
         let explicit_receiver = expression.receiver_expression(t).map(|r| self.to_fir_expression_self(r.0, "Incorrect receiver expression"));
         let has_question_mark_at_lhs = expression.has_question_marks(t);
