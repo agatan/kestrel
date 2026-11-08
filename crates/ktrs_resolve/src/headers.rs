@@ -42,6 +42,20 @@ pub fn emit(
     let mut out = Vec::new();
     let mut multifile: std::collections::BTreeMap<String, (ClassWriter, Vec<String>)> =
         std::collections::BTreeMap::new();
+    // Classes some source class extends: header mode keeps private ones that are part of a
+    // (public) type hierarchy.
+    let mut supertypes = std::collections::HashSet::new();
+    for symbols in state.sources.file_symbols.iter() {
+        for symbol in symbols.decl_symbols.iter().flatten() {
+            if let DeclSymbol::Class(c) = symbol {
+                for t in c.data().supertypes.get().map(|s| s.as_ref()).unwrap_or(&[]) {
+                    if let Some(id) = t.class_id() {
+                        supertypes.insert(id);
+                    }
+                }
+            }
+        }
+    }
     for (index, file) in state.sources.files.iter().enumerate() {
         let source = analysis
             .files
@@ -55,6 +69,8 @@ pub fn emit(
             session,
             file,
             symbols,
+            path: &source.path,
+            supertypes: &supertypes,
             source_name: source
                 .path
                 .file_name()
@@ -85,7 +101,17 @@ pub fn emit(
                 _ => {}
             }
         }
-        if !top.is_empty() {
+        // Header mode emits no facade for a file whose top-level declarations are all private
+        // callables.
+        let visible = top.iter().any(|symbol| match symbol {
+            DeclSymbol::Callable(c) => !c
+                .data()
+                .status
+                .get()
+                .is_some_and(|s| matches!(s.visibility, Visibility::Private | Visibility::PrivateToThis)),
+            _ => true,
+        });
+        if visible {
             let stem = source
                 .path
                 .file_stem()
@@ -242,6 +268,8 @@ struct Emitter<'a> {
     symbols: &'a FileSymbols,
     module: &'a str,
     source_name: String,
+    path: &'a std::path::Path,
+    supertypes: &'a std::collections::HashSet<ClassId>,
     java_parameters: bool,
 }
 enum Metadata {
@@ -250,7 +278,34 @@ enum Metadata {
     MultifilePackage(p::Package, String),
 }
 impl Emitter<'_> {
-    fn class(
+    fn class(&self, c: ClassSymbol, d: DeclId, out: &mut Vec<(String, Vec<u8>)>) -> Result<Vec<FieldWriter>, String> {
+        self.class_inner(c, d, out).map_err(|e| self.locate(e, c.data().origin, c.class_id().short_name().as_str()))
+    }
+    /// Prefixes an emission error with `path:line: name` of the declaration it concerns (once;
+    /// errors from members are already located).
+    fn locate(&self, error: String, origin: ktrs_sema::symbols::Origin, name: &str) -> String {
+        let path = self.path.display().to_string();
+        if error.starts_with(&path) {
+            return error;
+        }
+        let line = match origin {
+            ktrs_sema::symbols::Origin::Source { file, decl, .. } => {
+                let source = self.phase.r.hir_file(file).decl(decl).source.node;
+                if source.is_none() || !std::ptr::eq(&**self.phase.r.hir_file(file), self.file) {
+                    None
+                } else {
+                    let start = self.tree.node(ktrs_syntax::NodeId(source.0)).start as usize;
+                    Some(self.tree.text()[..start.min(self.tree.text().len())].matches('\n').count() + 1)
+                }
+            }
+            _ => None,
+        };
+        match line {
+            Some(line) => format!("{path}:{line}: {name}: {error}"),
+            None => format!("{path}: {name}: {error}"),
+        }
+    }
+    fn class_inner(
         &self,
         c: ClassSymbol,
         d: DeclId,
@@ -358,8 +413,15 @@ impl Emitter<'_> {
             }
         }
         meta.by_name.clear();
+        let companion_dropped = data.companion_name().is_some_and(|name| {
+            self.phase.r.class_like(self.session, c.class_id().nested(name)).is_some_and(|k| {
+                self.effectively_private(k) && !self.supertypes.contains(&k.class_id())
+            })
+        });
         if let Some(name) = data.companion_name() {
             cp.companion_object_name = Some(meta.string(name.as_str()));
+        }
+        if let Some(name) = data.companion_name().filter(|_| !companion_dropped) {
             let mut field = FieldWriter::new(
                 name.as_str(),
                 format!("L{};", internal(c.class_id().nested(name))),
@@ -442,21 +504,18 @@ impl Emitter<'_> {
                         let private = nested.data().status.get().is_some_and(|s| {
                             matches!(s.visibility, Visibility::Private | Visibility::PrivateToThis)
                         });
-                        if private {
+                        if private && !self.extends_sealed(nested) && !self.supertypes.contains(&nested.class_id()) {
                             let name = nested.class_id().short_name().as_str().to_string();
                             meta.late.push((slot, MemberKey { priority: 2, name, receiver: false, value_parameters: 0, type_parameters: 0 }));
                         } else {
                             meta.order.push(slot);
                         }
-                        if matches!(
-                            nested
-                                .data()
-                                .status
-                                .get()
-                                .ok_or("nested status missing")?
-                                .visibility,
-                            Visibility::Private | Visibility::PrivateToThis
-                        ) {
+                        // Header mode drops (effectively) private nested classes, except those
+                        // in a type hierarchy: sealed inheritors and supertypes of other classes.
+                        if self.effectively_private(nested)
+                            && !self.extends_sealed(nested)
+                            && !self.supertypes.contains(&nested.class_id())
+                        {
                             continue;
                         }
                         writer.inner_classes.push(InnerClass {
@@ -630,6 +689,19 @@ impl Emitter<'_> {
                 }
             }
         }
+        // An instance field sharing its name with a hoisted companion field is `name$1`.
+        let statics: Vec<String> =
+            writer.fields.iter().filter(|f| f.access_flags & a::STATIC != 0).map(|f| f.name.clone()).collect();
+        for field in writer.fields.iter_mut().filter(|f| f.access_flags & a::STATIC == 0 && statics.contains(&f.name)) {
+            let property_name = meta.string(&field.name);
+            field.name = format!("{}$1", field.name);
+            let renamed = meta.string(&field.name);
+            for prop in cp.property.iter_mut().filter(|p| p.name == property_name) {
+                if let Some(f) = prop.jvm_property_signature.as_mut().and_then(|ps| ps.field.as_mut()) {
+                    f.name = Some(renamed);
+                }
+            }
+        }
         if self.needs_no_arg_constructor(c, kind, status) {
             no_arg_constructor(&mut writer, &mut cp, &mut meta)?;
         }
@@ -693,7 +765,7 @@ impl Emitter<'_> {
                 ("hashCode", "()I", "kotlin/Int", false),
                 ("toString", "()Ljava/lang/String;", "kotlin/String", false),
             ] {
-                if writer.methods.iter().any(|m| m.name == name) {
+                if writer.methods.iter().any(|m| m.name == name) || self.final_in_superclass(c, name, usize::from(params)) {
                     continue;
                 }
                 let mut method = MethodWriter::new(name, desc, a::PUBLIC);
@@ -789,7 +861,7 @@ impl Emitter<'_> {
                     own_params.iter().map(|&t| Projection::Invariant(TypeId::type_parameter(t, false))).collect();
                 self.type_signature(TypeId::class(c.class_id(), args, false), Mode::Parameter)?
             };
-            if !defaults.is_empty() {
+            if !defaults.is_empty() || !default_stubs.is_empty() {
                 let mut impls = ClassWriter::new(format!("{}$DefaultImpls", writer.name));
                 impls.access_flags |= a::FINAL;
                 impls.source_file = writer.source_file.clone();
@@ -865,6 +937,30 @@ impl Emitter<'_> {
                 ));
             }
         }
+        // Kotlin collection supertypes add the JVM marker interfaces (read-only: KMappedMarker).
+        let mut markers: Vec<String> = Vec::new();
+        for t in data.supertypes.get().map(|s| s.as_ref()).unwrap_or(&[]) {
+            let Some(id) = t.class_id() else { continue };
+            let marker = match id.as_string().as_str() {
+                "kotlin/collections/Iterable" | "kotlin/collections/Collection" | "kotlin/collections/List"
+                | "kotlin/collections/Set" | "kotlin/collections/Map" | "kotlin/collections/Map.Entry"
+                | "kotlin/collections/Iterator" | "kotlin/collections/ListIterator" => "KMappedMarker",
+                "kotlin/collections/MutableIterable" => "KMutableIterable",
+                "kotlin/collections/MutableCollection" => "KMutableCollection",
+                "kotlin/collections/MutableList" => "KMutableList",
+                "kotlin/collections/MutableSet" => "KMutableSet",
+                "kotlin/collections/MutableMap" => "KMutableMap",
+                "kotlin/collections/MutableMap.MutableEntry" => "KMutableMap$Entry",
+                "kotlin/collections/MutableIterator" => "KMutableIterator",
+                "kotlin/collections/MutableListIterator" => "KMutableListIterator",
+                _ => continue,
+            };
+            let marker = format!("kotlin/jvm/internal/markers/{marker}");
+            if !markers.contains(&marker) {
+                markers.push(marker);
+            }
+        }
+        writer.interfaces.extend(markers.iter().cloned());
         if !own_params.is_empty()
             || data
                 .supertypes
@@ -886,6 +982,9 @@ impl Emitter<'_> {
             sig.push_str(class_super.as_deref().unwrap_or("Ljava/lang/Object;"));
             for i in interfaces {
                 sig.push_str(&i);
+            }
+            for marker in &markers {
+                sig.push_str(&format!("L{marker};"));
             }
             // A `Nothing` argument (Void) in a supertype makes kotlinc skip the class Signature.
             let nothing = supers.iter().any(|t| matches!(t.kind(), TypeKind::Class { args, .. }
@@ -1082,6 +1181,59 @@ impl Emitter<'_> {
             k.data().signature.get().is_some_and(|s| s.value_parameters.iter().all(|p| p.has_default))
         })
     }
+    /// Private, or nested in a private class.
+    pub(super) fn effectively_private(&self, c: ClassSymbol) -> bool {
+        let mut id = Some(c.class_id());
+        while let Some(current) = id {
+            let private = self.phase.r.class_like(self.session, current).and_then(|k| k.data().status.get().copied()).is_some_and(|s| {
+                matches!(s.visibility, Visibility::Private | Visibility::PrivateToThis)
+            });
+            if private {
+                return true;
+            }
+            id = current.outer();
+        }
+        false
+    }
+    /// A data class generates no equals/hashCode/toString a superclass declares final.
+    fn final_in_superclass(&self, c: ClassSymbol, name: &str, arity: usize) -> bool {
+        let scope = self.phase.scope_session(self.session).unsubstituted_scope(c);
+        let name = ktrs_sema::name::Name::new(name);
+        crate::member_scopes::prewarm(scope, crate::member_scopes::OverriddenKind::Function, name);
+        let mut found = false;
+        scope.process_functions_by_name(name, &mut |f| {
+            let original = crate::member_scopes::unwrap_fake_overrides(f);
+            let from_any = original.data().dispatch_class.is_some_and(|id| id.as_string() == "kotlin/Any");
+            found |= !from_any
+                && original.data().dispatch_class != Some(c.class_id())
+                && original.data().signature.get().is_some_and(|s| s.value_parameters.len() == arity)
+                && original.data().status.get().is_some_and(|s| s.modality == Modality::Final);
+        });
+        found
+    }
+    fn extends_sealed(&self, c: ClassSymbol) -> bool {
+        c.data().supertypes.get().is_some_and(|supers| {
+            supers.iter().any(|t| {
+                t.class_id()
+                    .and_then(|id| self.phase.r.class_like(self.session, id))
+                    .and_then(|s| s.data().status.get().copied())
+                    .is_some_and(|s| s.modality == Modality::Sealed)
+            })
+        })
+    }
+    fn in_private_class(&self, c: CallableSymbol) -> bool {
+        let mut class = c.data().dispatch_class;
+        while let Some(id) = class {
+            let private = self.phase.r.class_like(self.session, id).and_then(|k| k.data().status.get().copied()).is_some_and(|s| {
+                matches!(s.visibility, Visibility::Private | Visibility::PrivateToThis)
+            });
+            if private {
+                return true;
+            }
+            class = id.outer();
+        }
+        false
+    }
     fn outer_is_interface(&self, c: ClassSymbol) -> bool {
         c.class_id()
             .outer()
@@ -1154,7 +1306,9 @@ impl Emitter<'_> {
             && !renamed
             && !has_annotation(annotations(c), "kotlin/PublishedApi")
         {
-            format!("{name}${}", self.module.replace(['-', '.'], "_"))
+            // NameUtils.sanitizeAsJavaIdentifier: non-letters/digits become `_`.
+            let module: String = self.module.chars().map(|ch| if ch.is_alphanumeric() { ch } else { '_' }).collect();
+            format!("{name}${module}")
         } else {
             name
         }
@@ -1268,7 +1422,7 @@ impl Emitter<'_> {
         } else {
             descriptor(
                 self.jvm_top(crate::body::implicit::return_type(self.phase, c)),
-                false,
+                bridges::boxed_return(self, c),
                 true,
             )?
         };
@@ -1306,10 +1460,12 @@ impl Emitter<'_> {
         m.annotations =
             self.annotations(data.annotations.get().map(|a| a.as_ref()).unwrap_or(&[]))?;
         if !constructor && !status.has(sf::SUSPEND) && ret != "V" {
-            self.nullable_annotation(
-                &mut m.annotations,
-                crate::body::implicit::return_type(self.phase, c),
-            );
+            let ty = crate::body::implicit::return_type(self.phase, c);
+            if bridges::boxed_return(self, c) {
+                nullable_annotation(&mut m.annotations, inline_class_reference(ty));
+            } else {
+                self.nullable_annotation(&mut m.annotations, ty);
+            }
         }
         m.invisible_parameter_annotations = params
             .iter()
@@ -1446,7 +1602,22 @@ impl Emitter<'_> {
         }
         Ok(())
     }
+    #[allow(clippy::too_many_arguments)]
     fn callable(
+        &self,
+        w: &mut ClassWriter,
+        meta: &mut Meta,
+        functions: &mut Vec<p::Function>,
+        properties: &mut Vec<p::Property>,
+        c: CallableSymbol,
+        static_: bool,
+        interface: bool,
+    ) -> Result<(), String> {
+        self.callable_inner(w, meta, functions, properties, c, static_, interface)
+            .map_err(|e| self.locate(e, c.data().origin, c.name().as_str()))
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn callable_inner(
         &self,
         w: &mut ClassWriter,
         meta: &mut Meta,
@@ -1458,6 +1629,9 @@ impl Emitter<'_> {
     ) -> Result<(), String> {
         let data = c.data();
         let status = *data.status.get().ok_or("status missing")?;
+        // Header mode emits no JVM members for private declarations, including members of
+        // private classes.
+        let hidden = matches!(status.visibility, Visibility::Private | Visibility::PrivateToThis) || self.in_private_class(c);
         let static_ = static_
             || (data
                 .annotations
@@ -1578,7 +1752,18 @@ impl Emitter<'_> {
                 }
                 if mf::IS_NOT_DEFAULT.get(setter_flags) {
                     let setter = setter.ok_or("setter missing")?;
-                    let parameters = &setter.data().signature.get().ok_or("setter signature unresolved")?.value_parameters;
+                    // The implicit `<set-?>` of a property with an inferred type is typed by body
+                    // resolution, which headers skip: it has the property's type.
+                    let parameters: Vec<ValueParam> = setter
+                        .data()
+                        .signature
+                        .get()
+                        .ok_or("setter signature unresolved")?
+                        .value_parameters
+                        .iter()
+                        .map(|p| ValueParam { ty: if p.ty.is_error() { ty } else { p.ty }, ..p.clone() })
+                        .collect();
+                    let parameters = &parameters;
                     prop.setter_value_parameter =
                         Some(self.values(meta, parameters)?.into_iter().next().ok_or("setter parameter missing")?);
                 }
@@ -1624,6 +1809,16 @@ impl Emitter<'_> {
                     a::PRIVATE
                 } | if static_ || in_object { a::STATIC } else { 0 }
                     | if status.has(sf::IS_VAR) { 0 } else { a::FINAL };
+                // @Volatile / @Transient become field modifiers.
+                let field_marks = data.annotations.get().map(|x| x.as_ref()).unwrap_or(&[]).iter().chain(&property_annotations.field);
+                let mut flags = flags;
+                for mark in field_marks {
+                    match mark.class_id.as_string().as_str() {
+                        "kotlin/jvm/Volatile" | "kotlin/concurrent/Volatile" => flags |= a::VOLATILE,
+                        "kotlin/jvm/Transient" => flags |= a::TRANSIENT,
+                        _ => {}
+                    }
+                }
                 let mut field = FieldWriter::new(name, &desc, flags);
                 if self.generic(ty) {
                     // IrTypeMapper.mapFieldSignature: var fields map like parameters.
@@ -1642,7 +1837,7 @@ impl Emitter<'_> {
                 annotation_support::merge(&mut field.annotations, self.annotations(&property_annotations.field)?);
                 // Header mode drops private properties' fields, except constructor properties
                 // and consts.
-                if !matches!(status.visibility, Visibility::Private | Visibility::PrivateToThis)
+                if !hidden
                     || status.has(sf::CONST)
                     || value_underlying
                 {
@@ -1650,12 +1845,7 @@ impl Emitter<'_> {
                     ps.field = Some(p::JvmFieldSignature::default());
                 }
             }
-            if !jvm_field
-                && !matches!(
-                    status.visibility,
-                    Visibility::Private | Visibility::PrivateToThis
-                )
-            {
+            if !jvm_field && !hidden {
                 let is_boolean = name.starts_with("is")
                     && name
                         .as_bytes()
@@ -1721,9 +1911,13 @@ impl Emitter<'_> {
                 let for_annotation = |s: String| {
                     if annotation_class { s.replace("Lkotlin/reflect/KClass", "Ljava/lang/Class") } else { s }
                 };
-                let desc = for_annotation(format!("({prefix}){}", descriptor(self.jvm_top(ty), false, false)?));
+                // An override of a generic (reference-typed) member returns the boxed type.
+                let boxed = bridges::boxed_return(self, c);
+                let desc = for_annotation(format!("({prefix}){}", descriptor(self.jvm_top(ty), boxed, false)?));
                 let mut gm = MethodWriter::new(&getter, &desc, flags);
-                if !annotation_class {
+                if boxed {
+                    nullable_annotation(&mut gm.annotations, inline_class_reference(ty));
+                } else if !annotation_class {
                     self.nullable_annotation(&mut gm.annotations, ty);
                 }
                 annotation_support::merge(&mut gm.annotations, self.annotations(&property_annotations.getter)?);
@@ -1761,6 +1955,12 @@ impl Emitter<'_> {
                     };
                     let setter = self.mangle_internal(setter, c, accessors.setter);
                     let desc = format!("({prefix}{})V", descriptor(self.jvm_top(ty), false, false)?);
+                    // The setter has its own visibility (`protected set`).
+                    let setter_visibility = accessors
+                        .setter
+                        .and_then(|s| s.data().status.get())
+                        .map_or(setter_flags & (a::PUBLIC | a::PROTECTED | a::PRIVATE), |s| visibility(s.visibility));
+                    let setter_flags = (setter_flags & !(a::PUBLIC | a::PROTECTED | a::PRIVATE)) | setter_visibility;
                     let mut sm = MethodWriter::new(&setter, &desc, setter_flags);
                     annotation_support::merge(&mut sm.annotations, self.annotations(&property_annotations.setter)?);
                     if let Some(receiver) = sig.receiver {
@@ -1844,7 +2044,7 @@ impl Emitter<'_> {
                 ps.synthetic_method = Some(meta.method_sig(&name, &desc));
             }
             // Header mode records no JVM members for private properties.
-            if matches!(status.visibility, Visibility::Private | Visibility::PrivateToThis) && !status.has(sf::CONST) && !value_underlying {
+            if hidden && !status.has(sf::CONST) && !value_underlying {
                 ps = p::JvmPropertySignature::default();
             }
             // Const/@JvmField properties of interface companions live on the interface.
@@ -1878,7 +2078,7 @@ impl Emitter<'_> {
                 type_parameter: meta.parameters(&data.type_parameters)?,
                 receiver_type: sig.receiver.map(|t| meta.ty(t)).transpose()?,
                 value_parameter: self.values(meta, &params)?,
-                jvm_method_signature: if matches!(status.visibility, Visibility::Private | Visibility::PrivateToThis) {
+                jvm_method_signature: if hidden {
                     None // header mode emits no JVM method for it
                 } else {
                     // JvmSignatureSerializer.methodSignature: only what metadata cannot rebuild.
@@ -1899,10 +2099,7 @@ impl Emitter<'_> {
             } else {
                 meta.order.push(slot);
             }
-            if !matches!(
-                status.visibility,
-                Visibility::Private | Visibility::PrivateToThis
-            ) {
+            if !hidden {
                 self.defaults(w, c, &m, static_)?;
                 // An overridable suspend function with a body keeps it in a static
                 // `$suspendImpl` (the state machine overrides call through).

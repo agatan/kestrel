@@ -74,14 +74,23 @@ impl Emitter<'_> {
         let t = super::suspend_function_as_plain(t).unwrap_or(t);
         match t.kind() {
             TypeKind::TypeParameter { param, .. } => Ok(format!("T{};", param.name().as_str())),
-            TypeKind::Class { class, args, .. } if class.as_string() == "kotlin/Array" => Ok(format!(
-                "[{}",
-                args.first()
-                    .and_then(|a| a.type_or_none())
-                    .map(|t| self.signature(t, mode.argument(Variance::Invariant), true))
-                    .transpose()?
-                    .unwrap_or("Ljava/lang/Object;".into())
-            )),
+            TypeKind::Class { class, args, .. } if class.as_string() == "kotlin/Array" => {
+                // `toGenericArgumentMode(effectiveVariance, ofArray = true)`: `Array<out T>`
+                // (varargs) keeps the covariant mode for its element.
+                let variance = match args.first() {
+                    Some(Projection::Out(_)) => Variance::Out,
+                    Some(Projection::In(_)) => Variance::In,
+                    _ => Variance::Invariant,
+                };
+                Ok(format!(
+                    "[{}",
+                    args.first()
+                        .and_then(|a| a.type_or_none())
+                        .map(|t| self.signature(t, mode.argument(variance), true))
+                        .transpose()?
+                        .unwrap_or("Ljava/lang/Object;".into())
+                ))
+            }
             TypeKind::Class { class, args, .. } if !args.is_empty() => {
                 let parameters = self.class_parameters(*class);
                 // `Outer<A>.Inner<B>`: an inner class's arguments are its own, then its outers'.

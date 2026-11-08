@@ -26,6 +26,10 @@ pub(super) fn emit(
     let DeclKind::Class(source) = &emitter.file.decl(declaration).kind else {
         return Err("bridge owner is not a class declaration".into());
     };
+    // Members of (effectively) private classes have no JVM methods, so no bridges either.
+    if emitter.effectively_private(class) {
+        return Ok(());
+    }
     let scope = emitter
         .phase
         .scope_session(emitter.session)
@@ -61,6 +65,9 @@ pub(super) fn emit(
         for base in overridden {
             // Substitution scopes expose String for Sink<String>. JVM dispatch still uses the
             // original Sink<T> declaration's Object descriptor, which is why it is unwrapped.
+            if in_private_class(emitter, base) {
+                continue;
+            }
             let (erased, _) = emitter.method(base, false, false)?;
             if erased.access_flags & (access::PRIVATE | access::STATIC) != 0 {
                 continue;
@@ -77,6 +84,50 @@ pub(super) fn emit(
             }
         }
     }
+    // Property getters (and setters) overriding a generic declaration get erased bridges too.
+    for &member in &source.declarations {
+        let Some(DeclSymbol::Callable(property)) = emitter.symbols.get(member) else { continue };
+        if property.kind() != CallableKind::Property {
+            continue;
+        }
+        let Some(status) = property.data().status.get() else { continue };
+        if matches!(status.visibility, Visibility::Private | Visibility::PrivateToThis) || status.has(status_flags::CONST) {
+            continue;
+        }
+        if property.data().annotations.get().is_some_and(|a| super::has_annotation(a, "kotlin/jvm/JvmField")) {
+            continue;
+        }
+        let name = property.name();
+        let text = name.as_str();
+        let getter = if text.starts_with("is") && text.as_bytes().get(2).is_some_and(|c| c.is_ascii_uppercase()) {
+            text.to_string()
+        } else {
+            format!("get{}", super::capitalize(text))
+        };
+        let own = super::descriptor(emitter.jvm_top(crate::body::implicit::return_type(emitter.phase, property)), false, false)?;
+        prewarm(scope, OverriddenKind::Property, name);
+        let mut overridden = Vec::new();
+        process_all_overridden(scope, OverriddenKind::Property, property, &mut |base| {
+            let original = unwrap_fake_overrides(base);
+            if !overridden.contains(&original) {
+                overridden.push(original);
+            }
+            ProcessorAction::Next
+        });
+        for base in overridden {
+            if base.data().signature.get().is_some_and(|s| s.receiver.is_some()) || in_private_class(emitter, base) {
+                continue;
+            }
+            let erased = super::descriptor(emitter.jvm_top(crate::body::implicit::return_type(emitter.phase, base)), false, false)?;
+            if erased == own {
+                continue;
+            }
+            let key = (getter.clone(), format!("(){erased}"));
+            if existing.insert(key.clone()) {
+                bridges.push(MethodWriter::new(key.0, key.1, access::PUBLIC | access::BRIDGE | access::SYNTHETIC));
+            }
+        }
+    }
     // Scope iteration may follow hash sets; class-file output must remain deterministic.
     bridges.sort_by(|a, b| (&a.name, &a.descriptor).cmp(&(&b.name, &b.descriptor)));
     writer.methods.extend(bridges);
@@ -87,6 +138,9 @@ pub(super) fn emit(
 /// as JVM methods with the descriptors seen from `class` (substituted). Classes get
 /// delegating copies and subinterfaces get DefaultImpls copies of them (compatibility mode).
 pub(super) fn inherited_defaults(emitter: &Emitter<'_>, class: ClassSymbol) -> Result<Vec<MethodWriter>, String> {
+    if emitter.effectively_private(class) {
+        return Ok(Vec::new());
+    }
     let scope = emitter.phase.scope_session(emitter.session).unsubstituted_scope(class);
     let mut names: Vec<_> = scope.callable_names().iter().copied().collect();
     names.sort_by(|a, b| a.as_str().cmp(b.as_str()));
@@ -110,6 +164,14 @@ pub(super) fn inherited_defaults(emitter: &Emitter<'_>, class: ClassSymbol) -> R
             continue;
         };
         if owner.data().like != ClassLikeKind::Class(ClassKind::Interface) || !matches!(owner.data().origin, Origin::Source { .. }) {
+            continue;
+        }
+        // Members of (effectively) private classes have no JVM methods in header mode.
+        if in_private_class(emitter, original) {
+            continue;
+        }
+        // A superclass that already inherits the default provides the delegating method.
+        if inherited_by_superclass(emitter, class, symbol.name(), original) {
             continue;
         }
         let Some(status) = original.data().status.get() else { continue };
@@ -195,4 +257,58 @@ pub(super) fn inherited_return_value_status(emitter: &Emitter<'_>, symbol: Calla
             _ => 0,
         };
     status
+}
+
+fn inherited_by_superclass(emitter: &Emitter<'_>, class: ClassSymbol, name: ktrs_sema::name::Name, original: CallableSymbol) -> bool {
+    if class.data().like == ClassLikeKind::Class(ClassKind::Interface) {
+        return false;
+    }
+    let supers = class.data().supertypes.get().map(|s| s.as_ref()).unwrap_or(&[]);
+    let superclass = supers.iter().filter_map(|t| t.class_id()).filter_map(|id| emitter.phase.r.class_like(emitter.session, id)).find(|s| {
+        matches!(s.data().like, ClassLikeKind::Class(k) if k != ClassKind::Interface && k != ClassKind::AnnotationClass)
+            && s.class_id().as_string() != "kotlin/Any"
+    });
+    let Some(superclass) = superclass else { return false };
+    let scope = emitter.phase.scope_session(emitter.session).unsubstituted_scope(superclass);
+    let mut found = false;
+    prewarm(scope, OverriddenKind::Function, name);
+    scope.process_functions_by_name(name, &mut |s| found |= unwrap_fake_overrides(s) == original);
+    prewarm(scope, OverriddenKind::Property, name);
+    scope.process_properties_by_name(name, &mut |s| found |= unwrap_fake_overrides(s) == original);
+    found
+}
+
+fn in_private_class(emitter: &Emitter<'_>, symbol: CallableSymbol) -> bool {
+    symbol
+        .data()
+        .dispatch_class
+        .and_then(|id| emitter.phase.r.class_like(emitter.session, id))
+        .is_some_and(|c| emitter.effectively_private(c))
+}
+
+/// `forceBoxedReturnType`: an override whose primitive return type overrides a member
+/// returning a reference type (e.g. a type parameter) returns the boxed type.
+pub(super) fn boxed_return(emitter: &Emitter<'_>, symbol: CallableSymbol) -> bool {
+    let Some(status) = symbol.data().status.get() else { return false };
+    if !status.has(status_flags::OVERRIDE) {
+        return false;
+    }
+    let own = super::descriptor(emitter.jvm_top(crate::body::implicit::return_type(emitter.phase, symbol)), false, true);
+    if !own.is_ok_and(|d| d.len() == 1 && d != "V") {
+        return false;
+    }
+    let Some(kind) = OverriddenKind::of(symbol) else { return false };
+    let Some(class) = symbol.data().dispatch_class.and_then(|id| emitter.phase.r.class_like(emitter.session, id)) else {
+        return false;
+    };
+    let scope = emitter.phase.scope_session(emitter.session).unsubstituted_scope(class);
+    prewarm(scope, kind, symbol.name());
+    let mut boxed = false;
+    process_all_overridden(scope, kind, symbol, &mut |base| {
+        let original = unwrap_fake_overrides(base);
+        let d = super::descriptor(emitter.jvm_top(crate::body::implicit::return_type(emitter.phase, original)), false, true);
+        boxed |= d.is_ok_and(|d| d.len() > 1);
+        ProcessorAction::Next
+    });
+    boxed
 }

@@ -309,6 +309,8 @@ pub(super) fn apply_callable(
         match value.class_id.as_string().as_str() {
             "kotlin/Deprecated" => method.deprecated = true,
             "kotlin/jvm/JvmSynthetic" => method.access_flags |= access::SYNTHETIC,
+            "kotlin/jvm/Synchronized" | "kotlin/concurrent/Synchronized" => method.access_flags |= access::SYNCHRONIZED,
+            "kotlin/jvm/Strictfp" => method.access_flags |= access::STRICT,
             "kotlin/jvm/Throws" | "kotlin/Throws" => {
                 for (_, value) in &value.arguments {
                     let values = match value {
