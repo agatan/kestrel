@@ -246,8 +246,10 @@ impl BodyResolveContext {
                         out.push(Scope::LocalClassifiers(l.classifiers().iter().rev().copied().collect()));
                     }
                 }
-                Some(TowerScope::Member(_)) => {
-                    if let Some(owner) = e.static_scope_owner_symbol {
+                // `createCurrentScopeList()`: the static scope of the class and the static scope
+                // of its companion object (`companionStaticScope`, no owner symbol).
+                Some(TowerScope::Member(s)) => {
+                    if let Some(owner) = e.static_scope_owner_symbol.or_else(|| s.nested_classifier_owner()) {
                         out.push(Scope::NestedClassifier(owner));
                     }
                 }
@@ -267,6 +269,7 @@ impl Default for BodyResolveContext {
 /// `FirClass.staticScope(holder)` of a Kotlin class: nested classifiers and static callables
 /// (`FirKotlinScopeProvider.getStaticScope`).
 pub struct ClassStaticScope {
+    class: ClassSymbol,
     nested: Option<NamesAwareRef>,
     statics: Option<NamesAwareRef>,
     callable_names: NameSet,
@@ -298,6 +301,9 @@ impl ContainingNamesAwareScope for ClassStaticScope {
     fn classifier_names(&self) -> &NameSet {
         &self.classifier_names
     }
+    fn nested_classifier_owner(&self) -> Option<ClassSymbol> {
+        self.nested.map(|_| self.class)
+    }
 }
 
 impl BodyResolver {
@@ -315,7 +321,7 @@ impl BodyResolver {
         }
         let callable_names = statics.map(|s| s.callable_names().clone()).unwrap_or_default();
         let classifier_names = nested.map(|s| s.classifier_names().clone()).unwrap_or_default();
-        let leaked: NamesAwareRef = crate::member_scopes::concurrent::leak(ClassStaticScope { nested, statics, callable_names, classifier_names });
+        let leaked: NamesAwareRef = crate::member_scopes::concurrent::leak(ClassStaticScope { class, nested, statics, callable_names, classifier_names });
         Some(leaked)
     }
 

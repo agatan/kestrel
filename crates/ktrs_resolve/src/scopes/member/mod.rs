@@ -183,6 +183,11 @@ pub trait ContainingNamesAwareScope: FirScope {
     fn has_definitely_no_static_members(&self) -> bool {
         false
     }
+    /// The class whose nested classifiers this scope contains (static scopes of classes), for
+    /// type resolution against the scopes of a tower data context.
+    fn nested_classifier_owner(&self) -> Option<ClassSymbol> {
+        None
+    }
 }
 
 /// `FirTypeScope`: member scope of a type, which also knows the direct overridden members of
