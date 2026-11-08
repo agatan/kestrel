@@ -277,12 +277,13 @@ class KtrsPlugin implements Plugin<Project> {
                 if (sources == null) return
                 def outputs = t.outputs.files.files.findAll { it.exists() }
                 if (outputs.isEmpty()) {
-                    running << t
+                    // Without sources the task is NO-SOURCE and produces nothing.
+                    if (sources.any { it.exists() }) running << t
                     return
                 }
                 def upstream = graph.getDependencies(t).find { it in running }
                 if (upstream != null) {
-                    root.logger.lifecycle("ktrs: ${t.path} runs: ${upstream.path} runs")
+                    root.logger.info("ktrs: ${t.path} runs: ${upstream.path} runs")
                     running << t
                 } else if (newestModification(sources) > newestModification(outputs)) {
                     root.logger.lifecycle("ktrs: ${t.path} runs: its sources are newer than its outputs")
