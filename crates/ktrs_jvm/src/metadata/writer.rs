@@ -809,6 +809,7 @@ pub struct MetadataWriter {
 enum Entry {
     String(String),
     Class(String),
+    LocalClass(String),
 }
 impl MetadataWriter {
     pub fn new() -> Self {
@@ -833,6 +834,21 @@ impl MetadataWriter {
         } else {
             self.string_table.record.push(StringTableRecord::default());
         }
+        index
+    }
+    /// A local or anonymous class name (`getQualifiedClassNameIndex(isLocal = true)`): a
+    /// literal string, listed in `localName`.
+    pub fn local_class_name(&mut self, value: impl Into<String>) -> i32 {
+        let value = value.into();
+        if let Some(&i) = self.indices.get(&value) {
+            return i;
+        }
+        let index = self.strings.len() as i32;
+        self.indices.insert(value.clone(), index);
+        self.entries.push(Entry::LocalClass(value.clone()));
+        self.strings.push(value);
+        self.string_table.record.push(StringTableRecord::default());
+        self.string_table.local_name.push(index);
         index
     }
     /// Class IDs use slash-separated packages and dot-separated nested class names.
@@ -863,13 +879,14 @@ impl MetadataWriter {
     /// The text interned at `index` (a string, or a class id for class names).
     pub fn strings_entry(&self, index: i32) -> String {
         match &self.entries[index as usize] {
-            Entry::String(s) | Entry::Class(s) => s.clone(),
+            Entry::String(s) | Entry::Class(s) | Entry::LocalClass(s) => s.clone(),
         }
     }
     pub(crate) fn reintern(&self, index: i32, into: &mut MetadataWriter) -> i32 {
         match &self.entries[index as usize] {
             Entry::String(s) => into.string(s.as_str()),
             Entry::Class(c) => into.class_name(c.as_str()),
+            Entry::LocalClass(c) => into.local_class_name(c.as_str()),
         }
     }
     pub fn annotation(&self, kind: i32, message: &impl EncodeMessage) -> ClassAnnotation<'static> {

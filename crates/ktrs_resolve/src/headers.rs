@@ -3,6 +3,8 @@
 mod annotation_support;
 #[path = "headers_bridges.rs"]
 mod bridges;
+#[path = "headers_enum_entries.rs"]
+mod enum_entries;
 #[path = "headers_inline.rs"]
 mod inline_classes;
 #[path = "headers_signature.rs"]
@@ -611,6 +613,9 @@ impl Emitter<'_> {
                             ..Default::default()
                         });
                         meta.order.push(Slot::EnumEntry(cp.enum_entry.len() - 1));
+                        if let Some(inner) = self.enum_entry_class(c, call, out)? {
+                            writer.inner_classes.push(inner);
+                        }
                     }
                     Some(DeclSymbol::Callable(call)) => self.callable(
                         &mut writer,
@@ -1899,6 +1904,30 @@ impl Emitter<'_> {
                 Visibility::Private | Visibility::PrivateToThis
             ) {
                 self.defaults(w, c, &m, static_)?;
+                // An overridable suspend function with a body keeps it in a static
+                // `$suspendImpl` (the state machine overrides call through).
+                let open_owner = data
+                    .dispatch_class
+                    .and_then(|id| self.phase.r.class_like(self.session, id))
+                    .and_then(|o| o.data().status.get().copied())
+                    .is_some_and(|s| s.modality != Modality::Final);
+                let overridable =
+                    !static_ && open_owner && status.modality != Modality::Final && m.access_flags & a::ABSTRACT == 0;
+                if status.has(sf::SUSPEND) && overridable && self.has_body(c) {
+                    let this = format!("L{};", w.name);
+                    // Public in interfaces, package-private in classes.
+                    let visibility = if interface { a::PUBLIC } else { 0 };
+                    let mut implementation = MethodWriter::new(
+                        format!("{}$suspendImpl", m.name),
+                        format!("({this}{}", &m.descriptor[1..]),
+                        visibility | a::STATIC | a::SYNTHETIC,
+                    );
+                    implementation.signature = m.signature.as_ref().map(|sig| match sig.find('(') {
+                        Some(i) => format!("{}({this}{}", &sig[..i], &sig[i + 1..]),
+                        None => sig.clone(),
+                    });
+                    w.methods.push(implementation);
+                }
                 w.methods.push(m);
             }
         }
