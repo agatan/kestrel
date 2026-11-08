@@ -2,7 +2,7 @@
 
 Rules of detekt 2.0.0-alpha.6 annotated with `@RequiresAnalysisApi`. Ported rules use the
 semantic model (`ktrs_semantic`, `FileContext::semantic()`) and run only with type resolution
-(`ktrs lint --model ... --task detektMain`), like detekt's `--analysis-mode full`. Their tests
+(`ktrs check --lint-task detektMain`), like detekt's `--analysis-mode full`. Their tests
 are ported from detekt; cases the resolver cannot pass yet are `#[ignore]`d with the missing fact
 as the reason (`cargo test -p ktrs_lint -- --ignored --list`). "Active" is the `active` value in
 detekt's default-detekt-config.yml.

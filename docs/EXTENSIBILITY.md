@@ -62,7 +62,7 @@ arguments, rendering, and subtyping: `is_subtype_of("kotlin.collections.List")` 
 and `is_subtype_of_type(other)` (full subtyping).
 
 Type-aware rules run only with type resolution, like detekt's `RequiresAnalysisApi` rules in
-`--analysis-mode full`: `ktrs lint --model model.json --task detektMain` (detekt Gradle tasks
+`--analysis-mode full`: `ktrs check --lint-task detektMain` (detekt Gradle tasks
 with a classpath). The compilations of the task's sources are resolved once with the `check`
 pipeline and files are linted in parallel with their models. Plain `detekt` tasks (no classpath)
 skip these rules and do not resolve anything. Files whose compilation could not be exported

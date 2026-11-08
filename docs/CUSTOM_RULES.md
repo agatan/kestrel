@@ -25,7 +25,7 @@ without a build step. Type information is what makes rules precise (ruleguard).
 ### Tier 1 — declarative pattern rules (`ktrs-rules.yml`) — implemented
 
 Rules live in `ktrs-rules.yml` next to the detekt config (loaded automatically by
-`ktrs lint --model ...` for each detekt task's config directory, and by `ktrs lint --config
+`ktrs check` for each detekt task's config directory, and by `ktrs lint --config
 detekt.yml` / `--base dir`), or are passed with `--rules file.yml` (repeatable).
 
 ```yaml

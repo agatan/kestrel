@@ -13,19 +13,25 @@ mod typed;
 fn usage() -> ExitCode {
     eprintln!(
         "usage:
-  ktrs parse <paths...>                       parse all .kt/.kts files, report syntax errors and timing
-  ktrs check --model model.json [--diagnostics N]  analyze a Gradle project exported by gradle/ktrs-model.init.gradle
-  ktrs lint --model model.json [--task detekt] [--format text|checkstyle] [--auto-correct|--no-auto-correct] [--no-write]
-            [--rules ktrs-rules.yml]
-                                              lint the inputs of the project's detekt tasks (tasks with a
-                                              classpath, e.g. detektMain, run type-resolution rules)
-  ktrs lint [--config detekt.yml] [--rules ktrs-rules.yml] [--build-upon-default-config[=true|false]] [--base dir]
-            [--format text|checkstyle] <paths...>
-      --build-upon-default-config  layer --config over detekt's default config (default: true,
-                                   like the Gradle plugin convention); without a --config file
-                                   the default config is always used
-      --rules                      custom pattern rules (docs/CUSTOM_RULES.md); ktrs-rules.yml next to
-                                   the detekt config is loaded automatically"
+  ktrs check [project-dir] [options]
+      Type-check (kotlinc's diagnostics) and lint (detekt + ktlint) a Gradle project.
+      The project model (build/ktrs/model.json) is exported with Gradle when it is missing or
+      the build files changed; generated sources (KSP, ...) must exist, e.g. after a build.
+      --lint-task NAME   detekt tasks to lint: `detekt` (default, like ./gradlew detekt) or
+                         `detektMain` & co. (with type resolution)
+      --no-lint          type-check only        --no-types   lint only
+      --fix              write detekt/ktlint auto-corrections to the files (findings the
+                         project's detekt config auto-corrects do not fail the check)
+      --rules FILE       custom rules (docs/CUSTOM_RULES.md); ktrs-rules.yml next to the
+                         detekt config is loaded automatically
+      --format text|checkstyle   lint report format (default text)
+      --model FILE       use an exported model instead of build/ktrs/model.json
+      --refresh-model    export the model again
+      --diagnostics N    print at most N type diagnostics
+
+  ktrs lint [--config detekt.yml] [--rules ktrs-rules.yml] [--build-upon-default-config[=true|false]]
+            [--base dir] [--format text|checkstyle] [--auto-correct] <paths...>
+      Lint files without a Gradle project (detekt's default config unless --config)."
     );
     ExitCode::from(2)
 }
@@ -78,61 +84,6 @@ fn read_all(files: &[PathBuf]) -> Result<Vec<(String, String)>, String> {
         .par_iter()
         .map(|p| std::fs::read_to_string(p).map(|t| (p.to_string_lossy().into_owned(), t)).map_err(|e| format!("{}: {e}", p.display())))
         .collect()
-}
-
-fn cmd_parse(args: &[String]) -> ExitCode {
-    let paths: Vec<PathBuf> = args.iter().map(PathBuf::from).collect();
-    let t0 = Instant::now();
-    let files = collect_files(&paths);
-    let t_walk = t0.elapsed();
-    let sources = match read_all(&files) {
-        Ok(s) => s,
-        Err(e) => {
-            eprintln!("error: {e}");
-            return ExitCode::from(2);
-        }
-    };
-    let t_read = t0.elapsed();
-    let bytes: usize = sources.iter().map(|(_, t)| t.len()).sum();
-    let lines: usize = sources.iter().map(|(_, t)| t.bytes().filter(|&b| b == b'\n').count()).sum();
-    let t1 = Instant::now();
-    let results: Vec<(usize, Vec<(u32, String)>)> = sources
-        .par_iter()
-        .map(|(path, text)| {
-            let tree = if path.ends_with(".kts") { ktrs_syntax::parse_script(text) } else { ktrs_syntax::parse_file(text) };
-            let errs = tree.errors().map(|(n, m)| (tree.node(n).start, m.to_owned())).collect();
-            (tree.len(), errs)
-        })
-        .collect();
-    let t_parse = t1.elapsed();
-    let nodes: usize = results.iter().map(|r| r.0).sum();
-    let mut n_err = 0;
-    for ((path, text), (_, errs)) in sources.iter().zip(&results) {
-        for (off, msg) in errs {
-            n_err += 1;
-            if n_err <= 50 {
-                let line = text[..*off as usize].bytes().filter(|&b| b == b'\n').count() + 1;
-                eprintln!("{path}:{line}: {msg}");
-            }
-        }
-    }
-    eprintln!(
-        "{} files, {} lines, {:.1} MB, {} nodes; walk {:?}, read {:?}, parse {:?} ({:.0} MB/s); {} syntax errors",
-        files.len(),
-        lines,
-        bytes as f64 / 1e6,
-        nodes,
-        t_walk,
-        t_read - t_walk,
-        t_parse,
-        bytes as f64 / 1e6 / t_parse.as_secs_f64(),
-        n_err
-    );
-    if n_err > 0 {
-        ExitCode::from(1)
-    } else {
-        ExitCode::SUCCESS
-    }
 }
 
 /// Apply the autocorrect edits of `issues` to the files and write them back.
@@ -388,21 +339,6 @@ fn cmd_lint_model(model_path: &str, task: &str, format: &str, auto_correct_overr
 }
 
 fn cmd_lint(args: &[String], extra: &[ExtraRules]) -> ExitCode {
-    if let Some(i) = args.iter().position(|a| a == "--model") {
-        let Some(model) = args.get(i + 1) else { return usage() };
-        let task = args.iter().position(|a| a == "--task").and_then(|j| args.get(j + 1)).map(String::as_str).unwrap_or("detekt");
-        let format = args.iter().position(|a| a == "--format").and_then(|j| args.get(j + 1)).map(String::as_str).unwrap_or("text");
-        let auto_correct = if args.iter().any(|a| a == "--auto-correct") {
-            Some(true)
-        } else if args.iter().any(|a| a == "--no-auto-correct") {
-            Some(false)
-        } else {
-            None
-        };
-        let write = !args.iter().any(|a| a == "--no-write");
-        let rules: Vec<PathBuf> = args.iter().enumerate().filter(|(_, a)| *a == "--rules").filter_map(|(j, _)| args.get(j + 1)).map(PathBuf::from).collect();
-        return cmd_lint_model(model, task, format, auto_correct, write, &rules, extra);
-    }
     let mut config_path = None;
     let mut base = None;
     let mut format = "text".to_owned();
@@ -501,21 +437,147 @@ fn jdk_image() -> Option<std::path::PathBuf> {
     modules.exists().then_some(modules)
 }
 
-fn cmd_check(args: &[String]) -> ExitCode {
-    let mut model = None;
+/// `ktrs check`: the project model, then type check and lint.
+fn cmd_check(args: &[String], extra: &[ExtraRules]) -> ExitCode {
+    let mut dir: Option<PathBuf> = None;
+    let mut model: Option<PathBuf> = None;
+    let mut lint_task = "detekt".to_owned();
+    let (mut lint, mut types, mut fix, mut refresh) = (true, true, false, false);
+    let mut format = "text".to_owned();
+    let mut rules: Vec<PathBuf> = Vec::new();
     let mut show_diagnostics = usize::MAX;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
-            "--model" => model = it.next().cloned(),
+            "--model" => match it.next() {
+                Some(m) => model = Some(PathBuf::from(m)),
+                None => return usage(),
+            },
+            "--lint-task" => match it.next() {
+                Some(t) => lint_task = t.clone(),
+                None => return usage(),
+            },
+            "--rules" => match it.next() {
+                Some(r) => rules.push(PathBuf::from(r)),
+                None => return usage(),
+            },
+            "--format" => match it.next() {
+                Some(f) => format = f.clone(),
+                None => return usage(),
+            },
             "--diagnostics" => match it.next().and_then(|n| n.parse().ok()) {
                 Some(n) => show_diagnostics = n,
                 None => return usage(),
             },
+            "--no-lint" => lint = false,
+            "--no-types" => types = false,
+            "--fix" => fix = true,
+            "--refresh-model" => refresh = true,
+            a if a.starts_with('-') => return usage(),
+            a if dir.is_none() => dir = Some(PathBuf::from(a)),
             _ => return usage(),
         }
     }
-    let Some(model) = model else { return usage() };
+    let model = match model {
+        Some(m) => m,
+        None => match project_model(&dir.unwrap_or_else(|| PathBuf::from(".")), refresh) {
+            Ok(m) => m,
+            Err(e) => {
+                eprintln!("error: {e}");
+                return ExitCode::from(2);
+            }
+        },
+    };
+    let model = model.to_string_lossy().into_owned();
+    let types_result = if types { check_types(&model, show_diagnostics) } else { ExitCode::SUCCESS };
+    // Pass/fail follows the project's detekt `autoCorrect` like Gradle; files are only written
+    // with --fix.
+    let lint_result = if lint { cmd_lint_model(&model, &lint_task, &format, if fix { Some(true) } else { None }, fix, &rules, extra) } else { ExitCode::SUCCESS };
+    if types_result == ExitCode::from(2) || lint_result == ExitCode::from(2) {
+        ExitCode::from(2)
+    } else if types_result == ExitCode::SUCCESS && lint_result == ExitCode::SUCCESS {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(1)
+    }
+}
+
+/// The Gradle init script exporting the project model (`ktrsModel` task).
+const MODEL_INIT_SCRIPT: &str = include_str!("../../../gradle/ktrs-model.init.gradle");
+
+/// `<dir>/build/ktrs/model.json`, exported with the project's Gradle wrapper when it is missing,
+/// older than a Gradle build file, or a source file was added next to the known ones.
+fn project_model(dir: &Path, refresh: bool) -> Result<PathBuf, String> {
+    let dir = dir.canonicalize().map_err(|e| format!("{}: {e}", dir.display()))?;
+    let out_dir = dir.join("build/ktrs");
+    let model = out_dir.join("model.json");
+    let stale = refresh || match model_staleness(&dir, &model) {
+        Ok(reason) => {
+            if let Some(r) = &reason {
+                eprintln!("exporting the project model ({r})");
+            }
+            reason.is_some()
+        }
+        Err(e) => return Err(e),
+    };
+    if !stale {
+        return Ok(model);
+    }
+    let gradlew = dir.join("gradlew");
+    if !gradlew.exists() {
+        return Err(format!("{}: no Gradle wrapper (gradlew) to export the project model; pass --model", dir.display()));
+    }
+    std::fs::create_dir_all(&out_dir).map_err(|e| format!("{}: {e}", out_dir.display()))?;
+    let init = out_dir.join("ktrs-model.init.gradle");
+    std::fs::write(&init, MODEL_INIT_SCRIPT).map_err(|e| format!("{}: {e}", init.display()))?;
+    let t0 = Instant::now();
+    let status = std::process::Command::new(&gradlew)
+        .current_dir(&dir)
+        .arg("-q")
+        .arg("-I")
+        .arg(&init)
+        .arg("ktrsModel")
+        .arg("--no-configuration-cache")
+        .arg(format!("-Pktrs.out={}", model.display()))
+        .status()
+        .map_err(|e| format!("{}: {e}", gradlew.display()))?;
+    if !status.success() {
+        return Err(format!("model export failed ({status}): ./gradlew -I {} ktrsModel", init.display()));
+    }
+    eprintln!("project model exported in {:?}", t0.elapsed());
+    Ok(model)
+}
+
+/// Why the exported model must be refreshed, `None` when it is current.
+fn model_staleness(dir: &Path, model: &Path) -> Result<Option<String>, String> {
+    let Ok(meta) = std::fs::metadata(model) else { return Ok(Some("no exported model".into())) };
+    let exported = meta.modified().map_err(|e| format!("{}: {e}", model.display()))?;
+    let loaded = ktrs_project::GradleModel::load(model).map_err(|e| format!("{}: {e}", model.display()))?;
+    let known: std::collections::HashSet<PathBuf> = loaded.compilations.iter().filter_map(|c| match c { ktrs_project::CompilationEntry::Ok(c) => Some(c), ktrs_project::CompilationEntry::Failed(_) => None }).flat_map(|c| c.sources.iter().cloned()).collect();
+    let source_dirs: std::collections::HashSet<PathBuf> = known.iter().filter_map(|p| p.parent().map(Path::to_path_buf)).collect();
+    let walker = ignore::WalkBuilder::new(dir).hidden(true).filter_entry(|e| e.file_name() != "build" && e.file_name() != ".gradle").build();
+    for entry in walker {
+        let entry = entry.map_err(|e| e.to_string())?;
+        let path = entry.path();
+        if !entry.file_type().is_some_and(|t| t.is_file()) {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy();
+        let build_file = name.starts_with("build.gradle") || name.starts_with("settings.gradle") || name == "gradle.properties" || name.ends_with(".versions.toml");
+        if build_file {
+            let modified = entry.metadata().map_err(|e| e.to_string())?.modified().map_err(|e| e.to_string())?;
+            if modified > exported {
+                return Ok(Some(format!("{} changed", path.display())));
+            }
+        } else if name.ends_with(".kt") && path.parent().is_some_and(|p| source_dirs.contains(p)) && !known.contains(path) {
+            return Ok(Some(format!("{} is new", path.display())));
+        }
+    }
+    Ok(None)
+}
+
+/// Type check of the model's compilations (kotlinc's diagnostics).
+fn check_types(model: &str, show_diagnostics: usize) -> ExitCode {
     let t0 = Instant::now();
     let project = match ktrs_project::GradleModel::load(Path::new(&model)).and_then(ktrs_project::Project::from_model) {
         Ok(p) => p,
@@ -719,9 +781,8 @@ pub fn run(args: Vec<String>, extra: &[ExtraRules]) -> ExitCode {
     // real-world code needs far more than the default 2 MiB thread stack.
     rayon::ThreadPoolBuilder::new().stack_size(64 << 20).build_global().expect("thread pool");
     match args.first().map(|s| s.as_str()) {
-        Some("parse") => cmd_parse(&args[1..]),
         Some("lint") => cmd_lint(&args[1..], extra),
-        Some("check") => cmd_check(&args[1..]),
+        Some("check") => cmd_check(&args[1..], extra),
         _ => usage(),
     }
 }
