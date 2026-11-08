@@ -424,7 +424,7 @@ impl<'t> Builder<'t> {
 
     pub fn type_ref(&mut self, source: Source, kind: TypeRefKind) -> TypeRefId {
         let id = TypeRefId(self.arena.type_refs.len() as u32);
-        self.arena.type_refs.push(TypeRef { source, kind, annotations: Vec::new(), ty: None });
+        self.arena.type_refs.push(TypeRef { source, kind, annotations: Default::default(), ty: None });
         id
     }
 
@@ -500,7 +500,7 @@ impl<'t> Builder<'t> {
                 }
             }
         };
-        TypeRef { source: tr.source, kind, annotations: Vec::new(), ty: None }
+        TypeRef { source: tr.source, kind, annotations: Default::default(), ty: None }
     }
 
     // ----------------------------------------------------------------------- sources

@@ -203,7 +203,7 @@ impl BodyResolver {
     /// `generateTemporaryVariable(name, initializer, typeRef)`: a local `val` declared in the
     /// current arena, resolved (its symbol created and stored in the local scope).
     pub fn generate_temporary_variable(&mut self, name: Name, initializer: ExprId, ty: TypeId, source: Source) -> DeclId {
-        let type_ref = self.alloc_type_ref(TypeRef { source, kind: TypeRefKind::Resolved(ty), annotations: Vec::new(), ty: Some(ty) });
+        let type_ref = self.alloc_type_ref(TypeRef { source, kind: TypeRefKind::Resolved(ty), annotations: Default::default(), ty: Some(ty) });
         let decl = Decl {
             source,
             name,

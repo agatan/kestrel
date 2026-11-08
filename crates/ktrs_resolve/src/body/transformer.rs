@@ -327,7 +327,7 @@ impl BodyResolver {
 
     /// Stores a `ConeDiagnostic` of the current arena.
     pub fn cone(&mut self, d: ConeDiagnostic) -> ConeDiagnosticId {
-        let id = ConeDiagnosticId(self.cone_diagnostics.len() as u32);
+        let id = ConeDiagnosticId::new(self.cone_diagnostics.len());
         self.cone_diagnostics.push(d);
         id
     }

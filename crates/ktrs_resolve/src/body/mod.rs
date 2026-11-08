@@ -117,7 +117,7 @@ pub struct ResolvedBody {
 impl ResolvedBody {
     #[inline]
     pub fn cone(&self, id: ktrs_sema::hir::ConeDiagnosticId) -> &ConeDiagnostic {
-        &self.cone_diagnostics[id.0 as usize]
+        &self.cone_diagnostics[id.idx()]
     }
 }
 

@@ -380,7 +380,7 @@ pub enum ClassKind {
 pub struct TypeRef {
     pub source: Source,
     pub kind: TypeRefKind,
-    pub annotations: Vec<ExprId>,
+    pub annotations: thin_vec::ThinVec<ExprId>,
     /// `FirResolvedTypeRef.coneType`: set by body resolution on type refs of body arenas (the
     /// raw `kind` is kept as `delegatedTypeRef`). Header type refs stay unresolved: their types
     /// are stored in the symbols.
@@ -396,13 +396,13 @@ pub enum TypeRefKind {
     ImplicitBuiltin(ClassId),
     /// `FirImplicitNullableAnyTypeRef` (default upper bound of type parameters).
     ImplicitNullableAny,
-    /// `FirUserTypeRef`: `a.b.C<X>.D<Y>?`.
-    User { qualifier: SmallVec<[QualifierPart; 2]>, nullable: bool },
+    /// `FirUserTypeRef`: `a.b.C<X>.D<Y>?` (most are a single part).
+    User { qualifier: SmallVec<[QualifierPart; 1]>, nullable: bool },
     /// `FirFunctionTypeRef`.
     Function {
         receiver: Option<TypeRefId>,
-        context_parameters: Vec<TypeRefId>,
-        parameters: Vec<FunctionTypeParameter>,
+        context_parameters: thin_vec::ThinVec<TypeRefId>,
+        parameters: thin_vec::ThinVec<FunctionTypeParameter>,
         return_type: TypeRefId,
         is_suspend: bool,
         nullable: bool,
@@ -869,9 +869,27 @@ pub enum ThisOwner {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct CandidateId(pub u32);
 
-/// Handle of a `ConeDiagnostic` in the storage of the resolved body that owns the arena.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, PartialOrd, Ord)]
-pub struct ConeDiagnosticId(pub u32);
+/// Handle of a `ConeDiagnostic` in the storage of the resolved body that owns the arena
+/// (`Option` of it needs no extra space).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ConeDiagnosticId(crate::name::IdNz);
+
+impl ConeDiagnosticId {
+    #[inline]
+    pub fn new(index: usize) -> ConeDiagnosticId {
+        ConeDiagnosticId(crate::name::IdNz::new(index as u32))
+    }
+    #[inline]
+    pub fn idx(self) -> usize {
+        self.0.get() as usize
+    }
+}
+
+impl std::fmt::Debug for ConeDiagnosticId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "ConeDiagnosticId({})", self.0.get())
+    }
+}
 
 /// Resolution results of a `FirQualifiedAccessExpression` / `FirCall` / `FirDelegatedConstructorCall`.
 #[derive(Clone, Debug, Default)]

@@ -474,7 +474,7 @@ impl BodyResolver {
     pub fn candidate_is_unresolved_name(&self, id: ExprId) -> bool {
         match self.callee_of(id) {
             Some(Reference::WithCandidate { error: Some(d), .. }) => {
-                matches!(&self.cone_diagnostics[d.0 as usize], ConeDiagnostic::Call(c) if c.factory == "UNRESOLVED_REFERENCE")
+                matches!(&self.cone_diagnostics[d.idx()], ConeDiagnostic::Call(c) if c.factory == "UNRESOLVED_REFERENCE")
             }
             _ => false,
         }

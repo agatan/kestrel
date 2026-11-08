@@ -110,7 +110,7 @@ impl Builder<'_> {
                         }
                     }
                 }
-                TypeRefKind::Function { receiver, context_parameters, parameters, return_type, is_suspend, nullable: is_nullable }
+                TypeRefKind::Function { receiver, context_parameters: context_parameters.into(), parameters: parameters.into(), return_type, is_suspend, nullable: is_nullable }
             }
             Some(KtTypeElement::Intersection(intersection)) => {
                 let left = self.to_fir_or_error_type(intersection.left_type_ref(t));
@@ -133,7 +133,7 @@ impl Builder<'_> {
                 annotations.push(self.visit_annotation_entry(entry));
             }
         }
-        self.arena.type_refs[id.idx()].annotations = annotations;
+        self.arena.type_refs[id.idx()].annotations = annotations.into();
         id
     }
 
@@ -146,7 +146,7 @@ impl Builder<'_> {
         reference: KtSimpleNameExpression,
     ) -> TypeRefKind {
         let t = self.t;
-        let mut qualifier: SmallVec<[QualifierPart; 2]> = SmallVec::new();
+        let mut qualifier: SmallVec<[QualifierPart; 1]> = SmallVec::new();
         let mut kt_qualifier = Some(user_type);
         let mut reference_expression = Some(reference);
         while let (Some(q), Some(r)) = (kt_qualifier, reference_expression) {

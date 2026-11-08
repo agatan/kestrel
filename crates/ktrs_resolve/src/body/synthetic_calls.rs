@@ -322,7 +322,7 @@ impl BodyResolver {
             return id;
         }
         let source = self.e(id).source;
-        if let Some(diag) = super::errors::cone_to_diagnostic(self.file.id, source, &self.cone_diagnostics[diagnostic.0 as usize]) {
+        if let Some(diag) = super::errors::cone_to_diagnostic(self.file.id, source, &self.cone_diagnostics[diagnostic.idx()]) {
             self.diagnostics.push(diag);
         }
         let ty = self.ty(id);
@@ -401,7 +401,7 @@ impl BodyResolver {
                 // Several applicable overloads with target type `Any`: no overload was applicable
                 // with the expected type, so OVERLOAD_RESOLUTION_AMBIGUITY becomes NONE_APPLICABLE.
                 if let Reference::ConeError { diagnostic, .. } = callee {
-                    if let ConeDiagnostic::Call(c) = &mut self.cone_diagnostics[diagnostic.0 as usize] {
+                    if let ConeDiagnostic::Call(c) = &mut self.cone_diagnostics[diagnostic.idx()] {
                         if c.factory == "OVERLOAD_RESOLUTION_AMBIGUITY" {
                             c.factory = "NONE_APPLICABLE";
                         }

@@ -1585,7 +1585,7 @@ impl Builder<'_> {
         let all = self.tr(type_ref).annotations.clone();
         let annotations = self.filter_use_site_target(&all, AnnotationUseSiteTarget::Receiver);
         let remaining: Vec<ExprId> = all.into_iter().filter(|a| self.use_site_target_of(*a) != Some(AnnotationUseSiteTarget::Receiver)).collect();
-        self.arena.type_refs[type_ref.idx()].annotations = remaining;
+        self.arena.type_refs[type_ref.idx()].annotations = remaining.into();
         ReceiverParameter { type_ref, source, annotations }
     }
 

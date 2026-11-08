@@ -1305,7 +1305,7 @@ impl BodyResolver {
     /// The implicit `it` parameter of a lambda with one parameter.
     pub fn create_it_parameter(&mut self, lambda: DeclId, t: TypeId) -> DeclId {
         let source = self.arena.decls[lambda.idx()].source;
-        let type_ref = self.alloc_type_ref(ktrs_sema::hir::TypeRef { source: ktrs_sema::hir::Source::NONE, kind: TypeRefKind::Resolved(t), annotations: Vec::new(), ty: Some(t) });
+        let type_ref = self.alloc_type_ref(ktrs_sema::hir::TypeRef { source: ktrs_sema::hir::Source::NONE, kind: TypeRefKind::Resolved(t), annotations: Default::default(), ty: Some(t) });
         let decl = ktrs_sema::hir::Decl {
             source,
             name: Name::identifier("it"),
