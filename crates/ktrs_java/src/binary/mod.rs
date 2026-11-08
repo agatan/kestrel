@@ -318,7 +318,7 @@ pub(crate) fn build_class(
         record_components.push(JavaRecordComponent {
             name: Name::new(&rc.name),
             modifiers: modifiers(0),
-            annotations: b.annotations(&rc.annotations, ctx, ctx)?,
+            annotations: b.annotations(&rc.annotations, ctx, ctx)?.into(),
             ty,
             // TODO upstream: "Read isVararg properly".
             is_vararg: false,
@@ -362,10 +362,10 @@ pub(crate) fn build_class(
             let parts = b.method_parts(ctx, m, method_access, owner, &class_info, true)?;
             constructors.push(JavaConstructor {
                 modifiers: modifiers(method_access),
-                annotations: parts.annotations,
+                annotations: parts.annotations.into(),
                 is_deprecated_in_javadoc: is_set_u32(method_access, ACC_DEPRECATED),
-                type_parameters: parts.type_parameters,
-                value_parameters: parts.value_parameters,
+                type_parameters: parts.type_parameters.into(),
+                value_parameters: parts.value_parameters.into(),
                 source: None,
             });
         } else {
@@ -378,10 +378,10 @@ pub(crate) fn build_class(
                 name: Name::new(&m.name),
                 modifiers: modifiers(method_access),
                 is_native: is_set(method_access, access::NATIVE),
-                annotations: parts.annotations,
+                annotations: parts.annotations.into(),
                 is_deprecated_in_javadoc: is_set_u32(method_access, ACC_DEPRECATED),
-                type_parameters: parts.type_parameters,
-                value_parameters: parts.value_parameters,
+                type_parameters: parts.type_parameters.into(),
+                value_parameters: parts.value_parameters.into(),
                 return_type: parts.return_type,
                 annotation_parameter_default_value: parts.annotation_default,
                 source: None,
@@ -402,10 +402,10 @@ pub(crate) fn build_class(
         class_id: header.class_id,
         origin,
         modifiers: class_modifiers,
-        annotations,
+        annotations: annotations.into(),
         is_deprecated_in_javadoc: is_set_u32(access, ACC_DEPRECATED),
-        type_parameters,
-        supertypes: std::mem::take(&mut supertypes),
+        type_parameters: type_parameters.into(),
+        supertypes: std::mem::take(&mut supertypes).into(),
         inner_class_names: header.own_inner_classes.iter().map(|(n, _)| *n).collect(),
         is_interface,
         is_annotation_type: is_set(access, access::ANNOTATION),
@@ -413,11 +413,11 @@ pub(crate) fn build_class(
         is_record: is_set_u32(access, ACC_RECORD),
         is_value,
         is_sealed: !permitted_types.is_empty(),
-        permitted_types,
-        methods,
-        fields,
-        constructors,
-        record_components,
+        permitted_types: permitted_types.into(),
+        methods: methods.into(),
+        fields: fields.into(),
+        constructors: constructors.into(),
+        record_components: record_components.into(),
         has_default_constructor: false,
     })
 }
@@ -482,7 +482,7 @@ impl Builder<'_> {
                         .iter()
                         .map(|t| ctx.resolve_classifier_type(self.env, t))
                         .collect::<Result<_>>()?,
-                    annotations: Vec::new(),
+                    annotations: Vec::new().into(),
                 })
             })
             .collect()
@@ -679,7 +679,7 @@ impl Builder<'_> {
         Ok(Some(JavaField {
             name: Name::new(&f.name),
             modifiers: modifiers(field_access),
-            annotations,
+            annotations: annotations.into(),
             is_deprecated_in_javadoc: is_set_u32(field_access, ACC_DEPRECATED),
             is_enum_entry: is_set(field_access, access::ENUM),
             ty,
@@ -888,7 +888,7 @@ impl Builder<'_> {
             .enumerate()
             .map(|(i, ((ty, name), annotations))| JavaValueParameter {
                 name,
-                annotations,
+                annotations: annotations.into(),
                 ty,
                 is_vararg: is_varargs && i == param_count - 1,
                 is_from_source: false,

@@ -112,7 +112,7 @@ fn normalize_constant(c: &mut JavaConstant) {
     }
 }
 
-fn normalize_annotations(k: &Kinds, list: &mut Vec<JavaAnnotation>, declaration: bool) {
+fn normalize_annotations(k: &Kinds, list: &mut thin_vec::ThinVec<JavaAnnotation>, declaration: bool) {
     list.retain(|a| !(k.is(a, &k.source_retention) || (declaration && k.is(a, &k.type_use_only))));
     for a in list {
         normalize_annotation(k, a);
@@ -290,7 +290,7 @@ fn normalize(k: &Kinds, c: &mut JavaClass) {
             .retain(|a| !k.is(a, &k.not_for_record_components));
         normalize_annotations(k, &mut rc.annotations, true);
         // `AnnotationsCollectorRecordComponentVisitor` never loads type annotations.
-        *rc.ty.annotations_mut() = Vec::new();
+        *rc.ty.annotations_mut() = Vec::new().into();
         // Upstream TODO: binary record components never report varargs.
         rc.is_vararg = false;
         normalize_type(k, &mut rc.ty);

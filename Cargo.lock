@@ -294,6 +294,7 @@ dependencies = [
  "parking_lot",
  "rayon",
  "rustc-hash",
+ "thin-vec",
 ]
 
 [[package]]

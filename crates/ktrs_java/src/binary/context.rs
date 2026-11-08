@@ -108,11 +108,11 @@ impl ResolutionContext {
             }
             RawType::Primitive(p) => JavaType::Primitive(JavaPrimitiveType {
                 ty: *p,
-                annotations: Vec::new(),
+                annotations: Vec::new().into(),
             }),
             RawType::Array(component) => JavaType::Array(JavaArrayType {
                 component_type: Box::new(self.resolve(env, component)?),
-                annotations: Vec::new(),
+                annotations: Vec::new().into(),
             }),
             RawType::Wildcard { bound, is_extends } => JavaType::Wildcard(JavaWildcardType {
                 bound: match bound {
@@ -120,7 +120,7 @@ impl ResolutionContext {
                     None => None,
                 },
                 is_extends: *is_extends,
-                annotations: Vec::new(),
+                annotations: Vec::new().into(),
             }),
         })
     }
@@ -144,9 +144,9 @@ impl ResolutionContext {
                 let is_raw = type_arguments.is_empty() && is_raw_class_reference(env, classifier)?;
                 Ok(JavaClassifierType {
                     classifier,
-                    type_arguments,
+                    type_arguments: type_arguments.into(),
                     is_raw,
-                    annotations: Vec::new(),
+                    annotations: Vec::new().into(),
                 })
             }
             RawType::TypeVariable(name) => {
@@ -171,9 +171,9 @@ impl ResolutionContext {
         let is_raw = is_raw_class_reference(env, classifier)?;
         Ok(JavaClassifierType {
             classifier,
-            type_arguments: Vec::new(),
+            type_arguments: Vec::new().into(),
             is_raw,
-            annotations: Vec::new(),
+            annotations: Vec::new().into(),
         })
     }
 }

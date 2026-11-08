@@ -75,7 +75,7 @@ pub fn class_default_qualifiers(sym: ClassSymbol) -> Option<JavaTypeQualifiersBy
                             info.facade.report(format!("package-info of {}: {e}", package.as_string()));
                             Vec::new()
                         }
-                    },
+                    }.into(),
                 };
                 let annotations = convert_annotations(info.facade, &java_annotations, false);
                 resolver.extract_and_merge_default_qualifiers(None, &annotations, false)

@@ -11,6 +11,7 @@ ktrs_sema = { path = "../ktrs_sema" }
 parking_lot = "0.12"
 rayon = "1.10"
 rustc-hash = "2"
+thin-vec = "0.2.21"
 
 [dev-dependencies]
 ktrs_conformance = { path = "../ktrs_conformance" }

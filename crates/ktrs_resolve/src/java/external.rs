@@ -55,17 +55,17 @@ fn to_java_type(t: TypeId) -> Option<JavaType> {
                     Projection::Star => JavaType::Wildcard(JavaWildcardType {
                         bound: None,
                         is_extends: true,
-                        annotations: Vec::new(),
+                        annotations: Vec::new().into(),
                     }),
                     Projection::Out(x) => JavaType::Wildcard(JavaWildcardType {
                         bound: Some(Box::new(to_java_type(*x)?)),
                         is_extends: true,
-                        annotations: Vec::new(),
+                        annotations: Vec::new().into(),
                     }),
                     Projection::In(x) => JavaType::Wildcard(JavaWildcardType {
                         bound: Some(Box::new(to_java_type(*x)?)),
                         is_extends: false,
-                        annotations: Vec::new(),
+                        annotations: Vec::new().into(),
                     }),
                     Projection::Invariant(x) | Projection::Conflicting(x) => to_java_type(*x)?,
                 });

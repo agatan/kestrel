@@ -31,7 +31,7 @@ pub(crate) fn java_type(
             all.extend(self::annotations(s, scope, annotations)?);
             JavaType::Primitive(JavaPrimitiveType {
                 ty: *ty,
-                annotations: all,
+                annotations: all.into(),
             })
         }
         TypeAst::Array {
@@ -39,7 +39,7 @@ pub(crate) fn java_type(
             annotations,
         } => JavaType::Array(JavaArrayType {
             component_type: Box::new(java_type(s, scope, component, member_annotations)?),
-            annotations: self::annotations(s, scope, annotations)?,
+            annotations: self::annotations(s, scope, annotations)?.into(),
         }),
         TypeAst::Wildcard {
             annotations, bound, ..
@@ -52,7 +52,7 @@ pub(crate) fn java_type(
                     None => None,
                 },
                 is_extends: !matches!(bound, Some((false, _))),
-                annotations: all,
+                annotations: all.into(),
             })
         }
         TypeAst::Class { parts, .. } => {
@@ -83,12 +83,12 @@ fn classifier_type(
     Ok(JavaClassifierType {
         classifier,
         type_arguments: if is_raw {
-            Vec::new()
+            Vec::new().into()
         } else {
             arguments.into_iter().flatten().collect()
         },
         is_raw,
-        annotations,
+        annotations: annotations.into(),
     })
 }
 
@@ -312,7 +312,7 @@ fn within_declaration_chain(t: JavaType, chain: &[ClassId]) -> JavaType {
             return JavaType::Wildcard(JavaWildcardType {
                 bound: None,
                 is_extends: true,
-                annotations: Vec::new(),
+                annotations: Vec::new().into(),
             });
         }
     }
@@ -329,7 +329,7 @@ fn find_type_args_in_hierarchy(
         return Ok(None);
     };
     if id == target {
-        return Ok(Some(ty.type_arguments.clone()));
+        return Ok(Some(ty.type_arguments.to_vec()));
     }
     if !visited.insert(id) {
         return Ok(None);
@@ -417,7 +417,7 @@ pub(crate) fn type_parameters(
                         Err(e) => Some(Err(e)),
                     })
                     .collect::<Result<_>>()?,
-                annotations: annotations(s, &scope, &tp.annotations)?,
+                annotations: annotations(s, &scope, &tp.annotations)?.into(),
             })
         })
         .collect()
@@ -433,7 +433,7 @@ pub(crate) fn value_parameter(
     Ok(JavaValueParameter {
         name: Some(p.name.name),
         ty: java_type(s, scope, &p.ty, &type_use)?,
-        annotations,
+        annotations: annotations.into(),
         is_vararg: p.is_varargs,
         is_from_source: true,
         source: Some(p.span),

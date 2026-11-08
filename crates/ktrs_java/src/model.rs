@@ -105,25 +105,25 @@ pub struct JavaClass {
     pub class_id: ClassId,
     pub origin: JavaClassOrigin,
     pub modifiers: JavaModifiers,
-    pub annotations: Vec<JavaAnnotation>,
+    pub annotations: thin_vec::ThinVec<JavaAnnotation>,
     pub is_deprecated_in_javadoc: bool,
-    pub type_parameters: Vec<JavaTypeParameter>,
+    pub type_parameters: thin_vec::ThinVec<JavaTypeParameter>,
     /// Binary: the superclass (if any) first, then the interfaces. Source: implicit supertypes
     /// (`Enum<E>`, `Annotation`, `Record`, `Object`) as java-direct adds them.
-    pub supertypes: Vec<JavaClassifierType>,
+    pub supertypes: thin_vec::ThinVec<JavaClassifierType>,
     /// Simple names of the directly declared member classes.
-    pub inner_class_names: Vec<Name>,
+    pub inner_class_names: thin_vec::ThinVec<Name>,
     pub is_interface: bool,
     pub is_annotation_type: bool,
     pub is_enum: bool,
     pub is_record: bool,
     pub is_value: bool,
     pub is_sealed: bool,
-    pub permitted_types: Vec<JavaClassifierType>,
-    pub methods: Vec<JavaMethod>,
-    pub fields: Vec<JavaField>,
-    pub constructors: Vec<JavaConstructor>,
-    pub record_components: Vec<JavaRecordComponent>,
+    pub permitted_types: thin_vec::ThinVec<JavaClassifierType>,
+    pub methods: thin_vec::ThinVec<JavaMethod>,
+    pub fields: thin_vec::ThinVec<JavaField>,
+    pub constructors: thin_vec::ThinVec<JavaConstructor>,
+    pub record_components: thin_vec::ThinVec<JavaRecordComponent>,
     /// `hasDefaultConstructor()`: never for binary classes (all constructors are explicit there).
     pub has_default_constructor: bool,
 }
@@ -179,10 +179,10 @@ pub struct JavaMethod {
     pub name: Name,
     pub modifiers: JavaModifiers,
     pub is_native: bool,
-    pub annotations: Vec<JavaAnnotation>,
+    pub annotations: thin_vec::ThinVec<JavaAnnotation>,
     pub is_deprecated_in_javadoc: bool,
-    pub type_parameters: Vec<JavaTypeParameter>,
-    pub value_parameters: Vec<JavaValueParameter>,
+    pub type_parameters: thin_vec::ThinVec<JavaTypeParameter>,
+    pub value_parameters: thin_vec::ThinVec<JavaValueParameter>,
     pub return_type: JavaType,
     /// `annotationParameterDefaultValue`; `hasAnnotationParameterDefaultValue` is `is_some()`.
     pub annotation_parameter_default_value: Option<JavaAnnotationArgument>,
@@ -193,10 +193,10 @@ pub struct JavaMethod {
 #[derive(Clone, Debug, PartialEq)]
 pub struct JavaConstructor {
     pub modifiers: JavaModifiers,
-    pub annotations: Vec<JavaAnnotation>,
+    pub annotations: thin_vec::ThinVec<JavaAnnotation>,
     pub is_deprecated_in_javadoc: bool,
-    pub type_parameters: Vec<JavaTypeParameter>,
-    pub value_parameters: Vec<JavaValueParameter>,
+    pub type_parameters: thin_vec::ThinVec<JavaTypeParameter>,
+    pub value_parameters: thin_vec::ThinVec<JavaValueParameter>,
     pub source: Option<SourceSpan>,
 }
 
@@ -205,7 +205,7 @@ pub struct JavaConstructor {
 pub struct JavaField {
     pub name: Name,
     pub modifiers: JavaModifiers,
-    pub annotations: Vec<JavaAnnotation>,
+    pub annotations: thin_vec::ThinVec<JavaAnnotation>,
     pub is_deprecated_in_javadoc: bool,
     pub is_enum_entry: bool,
     pub ty: JavaType,
@@ -222,7 +222,7 @@ pub struct JavaField {
 pub struct JavaValueParameter {
     /// `None` when the name is unknown (binary without `MethodParameters`).
     pub name: Option<Name>,
-    pub annotations: Vec<JavaAnnotation>,
+    pub annotations: thin_vec::ThinVec<JavaAnnotation>,
     pub ty: JavaType,
     pub is_vararg: bool,
     pub is_from_source: bool,
@@ -234,7 +234,7 @@ pub struct JavaValueParameter {
 pub struct JavaRecordComponent {
     pub name: Name,
     pub modifiers: JavaModifiers,
-    pub annotations: Vec<JavaAnnotation>,
+    pub annotations: thin_vec::ThinVec<JavaAnnotation>,
     pub ty: JavaType,
     pub is_vararg: bool,
     pub source: Option<SourceSpan>,
@@ -244,8 +244,8 @@ pub struct JavaRecordComponent {
 #[derive(Clone, Debug, PartialEq)]
 pub struct JavaTypeParameter {
     pub name: Name,
-    pub upper_bounds: Vec<JavaClassifierType>,
-    pub annotations: Vec<JavaAnnotation>,
+    pub upper_bounds: thin_vec::ThinVec<JavaClassifierType>,
+    pub annotations: thin_vec::ThinVec<JavaAnnotation>,
 }
 
 /// What declares a type parameter. Together with the name this replaces upstream's object
@@ -300,7 +300,7 @@ impl JavaType {
         }
     }
 
-    pub fn annotations_mut(&mut self) -> &mut Vec<JavaAnnotation> {
+    pub fn annotations_mut(&mut self) -> &mut thin_vec::ThinVec<JavaAnnotation> {
         match self {
             JavaType::Classifier(t) => &mut t.annotations,
             JavaType::Primitive(t) => &mut t.annotations,
@@ -317,7 +317,7 @@ impl JavaType {
     pub fn primitive(ty: Option<PrimitiveType>) -> JavaType {
         JavaType::Primitive(JavaPrimitiveType {
             ty,
-            annotations: Vec::new(),
+            annotations: thin_vec::ThinVec::new(),
         })
     }
 }
@@ -328,18 +328,18 @@ pub struct JavaClassifierType {
     pub classifier: JavaClassifier,
     /// Arguments for the type parameters of the class, then of its outer classes (innermost
     /// first), up to the first static class. Empty when [`Self::is_raw`].
-    pub type_arguments: Vec<JavaType>,
+    pub type_arguments: thin_vec::ThinVec<JavaType>,
     pub is_raw: bool,
-    pub annotations: Vec<JavaAnnotation>,
+    pub annotations: thin_vec::ThinVec<JavaAnnotation>,
 }
 
 impl JavaClassifierType {
     pub fn new(classifier: JavaClassifier) -> JavaClassifierType {
         JavaClassifierType {
             classifier,
-            type_arguments: Vec::new(),
+            type_arguments: thin_vec::ThinVec::new(),
             is_raw: false,
-            annotations: Vec::new(),
+            annotations: thin_vec::ThinVec::new(),
         }
     }
 
@@ -358,14 +358,14 @@ impl JavaClassifierType {
 pub struct JavaPrimitiveType {
     /// `None` is `void`.
     pub ty: Option<PrimitiveType>,
-    pub annotations: Vec<JavaAnnotation>,
+    pub annotations: thin_vec::ThinVec<JavaAnnotation>,
 }
 
 /// `JavaArrayType`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct JavaArrayType {
     pub component_type: Box<JavaType>,
-    pub annotations: Vec<JavaAnnotation>,
+    pub annotations: thin_vec::ThinVec<JavaAnnotation>,
 }
 
 /// `JavaWildcardType`.
@@ -373,14 +373,14 @@ pub struct JavaArrayType {
 pub struct JavaWildcardType {
     pub bound: Option<Box<JavaType>>,
     pub is_extends: bool,
-    pub annotations: Vec<JavaAnnotation>,
+    pub annotations: thin_vec::ThinVec<JavaAnnotation>,
 }
 
 /// `JavaAnnotation`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct JavaAnnotation {
     pub class_id: Option<ClassId>,
-    pub arguments: Vec<JavaAnnotationArgument>,
+    pub arguments: thin_vec::ThinVec<JavaAnnotationArgument>,
     /// `isFreshlySupportedTypeUseAnnotation`: set for class-file type annotations in the positions
     /// that were not loaded before (see `BinaryJavaAnnotation`).
     pub is_freshly_supported_type_use: bool,
@@ -409,7 +409,7 @@ pub enum JavaAnnotationArgumentValue {
     /// `JavaLiteralAnnotationArgument`; `None` for a `null` literal.
     Literal(Option<JavaConstant>),
     /// `JavaArrayAnnotationArgument`; elements have no names.
-    Array(Vec<JavaAnnotationArgument>),
+    Array(thin_vec::ThinVec<JavaAnnotationArgument>),
     /// `JavaEnumValueAnnotationArgument`.
     EnumValue {
         enum_class_id: Option<ClassId>,
