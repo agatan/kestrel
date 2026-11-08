@@ -1,7 +1,8 @@
 # ktrs status (handoff document)
 
-Last updated: 2026-11-08 (keep this file current at every milestone; it is the entry point for
-anyone taking over).
+Last updated: 2026-11-08, handoff point (keep this file current at every milestone; it is the
+entry point for anyone taking over). At this point: working tree clean, no agents running,
+HEAD builds, real-project check = 0 diagnostics, unfinished work saved in `docs/wip/`.
 
 ## Goal
 
@@ -22,9 +23,9 @@ type-checked (exporting the rest needs private registry credentials).
 | Parser vs Kotlin PSI test data | 781/781 identical trees |
 | Parse real project (12,344 files) | 0.11 s, 0 syntax errors |
 | `ktrs lint --model` (detekt task inputs, 11,726 files, detekt+ktlint rules) | 0.7 s, same pass/fail as `./gradlew detekt --auto-correct` |
-| `ktrs check --model` (exported sessions, 494 files) | ~0.5-1.3 s end to end, 0 diagnostics (kotlinc: 0) |
+| `ktrs check --model` (exported sessions, 494 files) | ~0.5-1.3 s end to end (body phase ~0.23 s), 0 diagnostics (kotlinc: 0); re-verified at handoff |
 | Header-phase conformance (type/import diagnostics) | precision 97.9%, recall 94.3% |
-| Body conformance (resolution/inference, latest-LV config, 10,053 tests) | precision 57.3%, recall 64.1% (~69% of FPs are in experimental-feature tests) |
+| Body conformance (resolution/inference, latest-LV config, ~10,050 tests, 0 aborted, 5 internal errors) | precision 57.3%, recall 64.1% (~69% of FPs are in experimental-feature tests) |
 | Checker conformance | precision 84.0%, recall 81.6% (scored factories) |
 | Conformance runners | sharded child processes, < 1.4 GB, 13-19 s per suite |
 | detekt rules | 134 syntax rules + 59/93 type-resolution rules (all 43 default-active) |
@@ -69,9 +70,22 @@ type-checked (exporting the rest needs private registry credentials).
 4. Resolver facts needed by lint rules: UNREACHABLE_CODE, extension `invoke`, `"".isEmpty()`
    resolving to kotlin.text, `this.x =` in object literals, delegated local types, sources
    of for-loop/delegate calls, suspend conversion of callable references, `suspend {}`.
-5. Remaining 34 detekt type rules (none default-active); script-rule cost (~1.5x parse;
-   add Rust-side selectors).
+5. Remaining 34 detekt type rules (none default-active; untested partial port of 10 in
+   `docs/wip/codex-detekt-type-rules-partial.patch`); script-rule cost (~1.5x parse; add
+   Rust-side selectors such as ESLint-style callee filters before calling JS).
 6. Performance: profile the full real project once the complete model is available.
+
+## Work in progress (`docs/wip/`)
+
+Unfinished changes are kept as patches with notes in `docs/wip/README.md`, never as broken
+commits: CANNOT_INFER_PARAMETER_TYPE reporting, captured receiver scopes, and two partial
+Codex jobs (detekt type rules, checkers runner). Apply with `git apply`, then build and test.
+
+## Delegation
+
+Codex is installed and logged in; delegating self-contained tasks via the `codex:codex-rescue`
+agent type worked well for non-overlapping areas. Give every agent: read CLAUDE.md + this file,
+use `scripts/heavy.sh`, commit with explicit paths, update this file at milestones.
 
 ## Operating rules
 
