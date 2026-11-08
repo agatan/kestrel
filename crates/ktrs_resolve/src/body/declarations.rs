@@ -295,6 +295,14 @@ impl BodyResolver {
                             let _ = s.data().return_type.set(crate::member_scopes::default_type(sym));
                         }
                     }
+                    // `runAllPhasesForLocalClassLikeDeclarations` covers the nested classes too:
+                    // members may use them before their declaration is transformed.
+                    DeclKind::Class(_) => {
+                        if let Some(LocalSymbol::Class(nested)) = this.local_symbol(m) {
+                            this.resolve_local_class_supertypes(m);
+                            this.resolve_local_class_member_headers(mr, nested);
+                        }
+                    }
                     _ => {}
                 }
             }
