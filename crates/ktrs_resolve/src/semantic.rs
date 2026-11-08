@@ -31,6 +31,8 @@ pub struct FileSemantic<'t> {
     tree: &'t SyntaxTree,
     bodies: Vec<Arc<ResolvedBody>>,
     exprs: FxHashMap<u32, (u32, ExprId)>,
+    /// Outermost expression per node among those with a desugared source (`a += b`, `for`).
+    desugared: FxHashMap<u32, (u32, ExprId)>,
     callees: FxHashMap<u32, (u32, ExprId)>,
     decls: FxHashMap<u32, SymbolHandle>,
     type_refs: FxHashMap<u32, TypeId>,
@@ -100,6 +102,7 @@ impl<'t> FileSemantic<'t> {
         let (session, file_idx) = r.file_loc(file);
         let bodies: Vec<Arc<ResolvedBody>> = phase.file_results(file).cloned().collect();
         let mut exprs = FxHashMap::default();
+        let mut desugared = FxHashMap::default();
         let mut callees = FxHashMap::default();
         let mut decls = FxHashMap::default();
         let mut type_refs = FxHashMap::default();
@@ -141,18 +144,39 @@ impl<'t> FileSemantic<'t> {
             }
             crate::body::model::walk(&b.arena, b.root, &mut |e| {
                 let expr = b.arena.expr(e);
-                if expr.source.kind == SrcKind::Real && !expr.source.node.is_none() {
-                    // The outermost node with a source wins (e.g. a smart cast over its original).
-                    exprs.entry(expr.source.node.0).or_insert((bi, e));
+                if !expr.source.node.is_none() {
+                    match expr.source.kind {
+                        // The outermost node with a source wins (e.g. a smart cast over its original).
+                        SrcKind::Real => {
+                            exprs.entry(expr.source.node.0).or_insert((bi, e));
+                        }
+                        SrcKind::Desugared(_) => {
+                            desugared.entry(expr.source.node.0).or_insert((bi, e));
+                        }
+                        SrcKind::Implicit => {}
+                    }
                 }
                 if let Some(src) = callee_of(&expr.kind).and_then(reference_source) {
                     if !src.node.is_none() {
-                        callees.entry(src.node.0).or_insert((bi, e));
+                        // Several calls may share a callee node (`a !in b` is `!a.contains(b)`):
+                        // the one with a real source wins over desugared ones.
+                        let real = src.kind == SrcKind::Real;
+                        match callees.entry(src.node.0) {
+                            std::collections::hash_map::Entry::Vacant(v) => {
+                                v.insert((bi, e, real));
+                            }
+                            std::collections::hash_map::Entry::Occupied(mut o) => {
+                                if real && !o.get().2 {
+                                    o.insert((bi, e, real));
+                                }
+                            }
+                        }
                     }
                 }
             });
         }
-        FileSemantic { phase, session, file, tree, bodies, exprs, callees, decls, type_refs, header_diagnostics, diagnostics: OnceLock::new() }
+        let callees = callees.into_iter().map(|(k, (b, e, _))| (k, (b, e))).collect();
+        FileSemantic { phase, session, file, tree, bodies, exprs, desugared, callees, decls, type_refs, header_diagnostics, diagnostics: OnceLock::new() }
     }
 
     fn arena(&self, b: u32) -> &Body {
@@ -187,6 +211,14 @@ impl<'t> FileSemantic<'t> {
             }
         }
         if let Some(&(b, e)) = self.callees.get(&node.0) {
+            // `a !in b` is `!b.contains(a)`: the operator stands for `contains`.
+            if t.node(node).kind == OPERATION_REFERENCE && t.node_text(node) == "!in" {
+                if let ExprKind::Call { callee: Reference::ResolvedNamed { name, .. }, explicit_receiver: Some(r), .. } = &self.arena(b).expr(e).kind {
+                    if name.as_str() == "not" {
+                        return Some((b, self.unwrap_call(b, *r)));
+                    }
+                }
+            }
             return Some((b, e));
         }
         // The target of an assignment (`x = ...`, `a.x = ...`): the assignment's lvalue.
@@ -202,6 +234,19 @@ impl<'t> FileSemantic<'t> {
                     }
                 }
             }
+        }
+        // The operator of `a op= b`: `a = a.op(b)` or `a.opAssign(b)`, attached to the binary
+        // expression.
+        if t.node(node).kind == OPERATION_REFERENCE {
+            let p = t.parent(node)?;
+            let &(b, e) = self.exprs.get(&p.0).or_else(|| self.desugared.get(&p.0))?;
+            let arena = self.arena(b);
+            let e = self.unwrap_call(b, e);
+            let target = match &arena.expr(e).kind {
+                ExprKind::Assignment { rvalue, .. } => self.unwrap_call(b, *rvalue),
+                _ => e,
+            };
+            return callee_of(&arena.expr(target).kind).map(|_| (b, target));
         }
         match t.node(node).kind {
             CALL_EXPRESSION => {
