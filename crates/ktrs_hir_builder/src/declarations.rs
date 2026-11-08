@@ -754,7 +754,7 @@ impl Builder<'_> {
             } else {
                 None
             };
-            let target = FunctionTarget { label_name: None, is_lambda: false, decl: b.loc(decl_id) };
+            let target = FunctionTarget { label_name: None, is_lambda: false, is_anonymous: false, decl: b.loc(decl_id) };
             b.ctx.fir_function_targets.push(target);
             let annotations = b.extract_annotations(constructor);
             let params = constructor.value_parameters(t);
@@ -1331,7 +1331,7 @@ impl Builder<'_> {
                 }
             }
             let source = b.src(function.0);
-            let target = FunctionTarget { label_name, is_lambda: false, decl: b.loc(decl_id) };
+            let target = FunctionTarget { label_name, is_lambda: false, is_anonymous: is_anonymous_function, decl: b.loc(decl_id) };
             b.ctx.fir_function_targets.push(target);
             let annotations = b.extract_annotations(function);
             let mut type_parameters = b.convert_type_parameters(function);
@@ -1515,7 +1515,7 @@ impl Builder<'_> {
                 .flatten()
                 .map(|name| Label { name, source: expression_source.with_kind(Desugaring::GeneratedLambdaLabel) })
         });
-        let target = FunctionTarget { label_name: label.map(|l| l.name), is_lambda: true, decl: self.loc(decl_id) };
+        let target = FunctionTarget { label_name: label.map(|l| l.name), is_lambda: true, is_anonymous: true, decl: self.loc(decl_id) };
         self.ctx.fir_function_targets.push(target);
         let kt_body = literal.body_expression(t);
         let body = self.with_body(|b| {
@@ -2207,7 +2207,7 @@ impl Builder<'_> {
                 };
                 let mut annotations = accessor_annotations_from_property;
                 annotations.extend(self.extract_annotations(accessor));
-                let target = FunctionTarget { label_name: None, is_lambda: false, decl: self.loc(decl_id) };
+                let target = FunctionTarget { label_name: None, is_lambda: false, is_anonymous: false, decl: self.loc(decl_id) };
                 self.ctx.fir_function_targets.push(target);
                 let params = accessor.value_parameters(t);
                 let mut value_parameters: Vec<DeclId> = params

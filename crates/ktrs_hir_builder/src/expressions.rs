@@ -486,8 +486,8 @@ impl Builder<'_> {
 
     pub(crate) fn function_target_ref(&self, t: FunctionTarget) -> ReturnTarget {
         let r = self.decl_ref(t.decl);
-        let is_anonymous = matches!(self.arena_decl(t.decl).kind, DeclKind::AnonymousFunction(_));
-        if is_anonymous {
+        // The declaration's kind is only set once its body is built.
+        if t.is_anonymous {
             ReturnTarget::AnonymousFunction(r)
         } else {
             ReturnTarget::Function(r)

@@ -108,6 +108,8 @@ impl Fir {
 pub(crate) struct FunctionTarget {
     pub label_name: Option<Name>,
     pub is_lambda: bool,
+    /// Lambdas and anonymous functions (`fun() {}`): returns target `ReturnTarget::AnonymousFunction`.
+    pub is_anonymous: bool,
     pub decl: DeclLoc,
 }
 
