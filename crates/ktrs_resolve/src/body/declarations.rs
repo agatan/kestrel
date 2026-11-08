@@ -61,7 +61,10 @@ impl BodyResolver {
         for d in self.file.declarations.clone() {
             self.transform_declaration(DeclRef::File(d));
         }
-        self.with_dfa(|d, h| d.exit_file(h));
+        self.with_dfa(|d, h| {
+            let g = d.exit_file(h);
+            h.record_unreachable_code(&d.graph_builder.cfg, None, g);
+        });
     }
 
     /// Resolves the arguments of annotations of non-local declarations (their argument arenas).
@@ -197,7 +200,12 @@ impl BodyResolver {
                             this.transform_member(r, m);
                         }
                     });
-                    this.with_dfa(|d, h| d.exit_class(h, key));
+                    this.with_dfa(|d, h| {
+            if let Some(r) = d.exit_class(h, key) {
+                h.record_unreachable_code(&d.graph_builder.cfg, Some(key), Some(r.member_graph));
+                h.record_unreachable_code(&d.graph_builder.cfg, Some(key), r.static_graph);
+            }
+        });
                 })
             })
         });
@@ -288,7 +296,12 @@ impl BodyResolver {
                         this.transform_declaration(DeclRef::Local(m));
                     }
                 });
-                this.with_dfa(|d, h| d.exit_class(h, key));
+                this.with_dfa(|d, h| {
+            if let Some(r) = d.exit_class(h, key) {
+                h.record_unreachable_code(&d.graph_builder.cfg, Some(key), Some(r.member_graph));
+                h.record_unreachable_code(&d.graph_builder.cfg, Some(key), r.static_graph);
+            }
+        });
             })
         });
         sym
@@ -462,7 +475,10 @@ impl BodyResolver {
                             }
                         }
                     }
-                    this.with_dfa(|d, h| d.exit_function(h, key));
+                    this.with_dfa(|d, h| {
+            let g = d.exit_function(h, key);
+            h.record_unreachable_code(&d.graph_builder.cfg, Some(key), g);
+        });
                 })
             })
         });
@@ -617,7 +633,10 @@ impl BodyResolver {
                 }
             })
         });
-        self.with_dfa(|d, h| d.exit_function(h, key));
+        self.with_dfa(|d, h| {
+            let g = d.exit_function(h, key);
+            h.record_unreachable_code(&d.graph_builder.cfg, Some(key), g);
+        });
     }
 
     /// `transformAnonymousInitializer` (`withAnonymousInitializer`).
@@ -790,7 +809,10 @@ impl BodyResolver {
                 }
             })
         });
-        self.with_dfa(|d, h| d.exit_property(h, key));
+        self.with_dfa(|d, h| {
+            let g = d.exit_property(h, key);
+            h.record_unreachable_code(&d.graph_builder.cfg, Some(key), g);
+        });
     }
 
     /// The type of a variable from its resolved initializer (`storeVariableReturnType` +
@@ -888,7 +910,10 @@ impl BodyResolver {
                         }
                     })
                 });
-                this.with_dfa(|d, h| d.exit_function(h, key));
+                this.with_dfa(|d, h| {
+            let g = d.exit_function(h, key);
+            h.record_unreachable_code(&d.graph_builder.cfg, Some(key), g);
+        });
             })
         });
     }
@@ -1245,7 +1270,10 @@ impl BodyResolver {
                         }
                     }
                 });
-                this.with_dfa(|dfa, h| dfa.exit_function(h, key));
+                this.with_dfa(|dfa, h| {
+            let g = dfa.exit_function(h, key);
+            h.record_unreachable_code(&dfa.graph_builder.cfg, Some(key), g);
+        });
             })
         });
     }

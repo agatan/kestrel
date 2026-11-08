@@ -70,6 +70,7 @@ pub mod synthetic_calls;
 pub mod transformer;
 pub mod tree;
 pub mod types;
+pub mod unreachable;
 
 use std::sync::{Arc, OnceLock};
 
@@ -123,6 +124,9 @@ impl ResolvedBody {
 /// Resolved bodies of one file, by `BodyId`.
 pub struct FileBodies {
     pub bodies: Box<[OnceLock<Arc<ResolvedBody>>]>,
+    /// Sources of the dead elements found by `UnreachableCodeChecker` (an extended checker, see
+    /// `unreachable`), in recording order.
+    unreachable_code: parking_lot::Mutex<Vec<ktrs_sema::hir::Source>>,
 }
 
 /// The body resolution phases over all sessions of a resolver: scope sessions and the store of
@@ -146,7 +150,7 @@ impl BodyPhase {
         let mut files: Vec<Option<FileBodies>> = (0..max).map(|_| None).collect();
         for s in &r.sessions {
             for f in &s.sources.files {
-                files[f.id.idx()] = Some(FileBodies { bodies: f.bodies.iter().map(|_| OnceLock::new()).collect() });
+                files[f.id.idx()] = Some(FileBodies { bodies: f.bodies.iter().map(|_| OnceLock::new()).collect(), unreachable_code: Default::default() });
             }
         }
         let call_sessions = r.sessions.iter().map(|_| OnceLock::new()).collect();
@@ -192,6 +196,17 @@ impl BodyPhase {
         let cell = &self.file_bodies(file).bodies[resolved.body.idx()];
         let _ = cell.set(Arc::new(resolved));
         cell.get().expect("published")
+    }
+
+    /// Records dead elements of a file found by `UnreachableCodeChecker`.
+    pub(crate) fn record_unreachable_code(&self, file: FileId, sources: Vec<ktrs_sema::hir::Source>) {
+        self.file_bodies(file).unreachable_code.lock().extend(sources);
+    }
+
+    /// The dead elements recorded for a file (duplicates possible: a graph can be analyzed as a
+    /// subgraph of several declarations' graphs).
+    pub fn unreachable_code(&self, file: FileId) -> Vec<ktrs_sema::hir::Source> {
+        self.file_bodies(file).unreachable_code.lock().clone()
     }
 
     /// All published bodies of a file, in `BodyId` order.

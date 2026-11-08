@@ -47,27 +47,49 @@ impl Rule for UnreachableCode {
 
 // Port of detekt-rules-potential-bugs/src/test/kotlin/dev/detekt/rules/potentialbugs/UnreachableCodeSpec.kt
 //
-// Resolver gap: ktrs does not report UNREACHABLE_CODE yet (control-flow graph checkers are not
-// ported), so the cases expecting findings are ignored; the USELESS_ELVIS case runs.
 #[cfg(test)]
 mod tests {
-    use crate::{typed_case, typed_case_ignored};
+    use crate::typed_case;
 
-    typed_case_ignored!("resolver gap: UNREACHABLE_CODE is not reported", reports_unreachable_code_after_return, "", "fun f(i: Int) {\n    if (i == 0) {\n        return\n        println()\n    }\n}", 1);
-    typed_case_ignored!("resolver gap: UNREACHABLE_CODE is not reported", reports_unreachable_code_after_return_in_lambda, "", "fun f(s: String): Boolean {\n    s.let {\n        return it.length < 3\n        println()\n    }\n    return false\n}", 2);
-    typed_case_ignored!("resolver gap: UNREACHABLE_CODE is not reported", 
+    typed_case!(reports_unreachable_code_after_return, "", "fun f(i: Int) {\n    if (i == 0) {\n        return\n        println()\n    }\n}", 1);
+    typed_case!(reports_unreachable_code_after_return_in_lambda, "", "fun f(s: String): Boolean {\n    s.let {\n        return it.length < 3\n        println()\n    }\n    return false\n}", 2);
+    typed_case!(
         reports_unreachable_code_after_return_with_label,
         "",
         "fun f(ints: List<Int>): List<Int> {\n    return ints.map f@{\n        if (it == 0) {\n            return@f 0\n            println()\n        }\n        return@f 1\n    }\n}",
         1
     );
-    typed_case_ignored!("resolver gap: UNREACHABLE_CODE is not reported", reports_unreachable_code_after_throwing_an_exception, "", "fun f(i: Int) {\n    if (i == 0) {\n        throw IllegalArgumentException()\n        println()\n    }\n}", 1);
-    typed_case_ignored!("resolver gap: UNREACHABLE_CODE is not reported", 
+    typed_case!(reports_unreachable_code_after_throwing_an_exception, "", "fun f(i: Int) {\n    if (i == 0) {\n        throw IllegalArgumentException()\n        println()\n    }\n}", 1);
+    typed_case!(
         reports_unreachable_code_after_break_and_continue,
         "",
         "fun f() {\n    for (i in 1..2) {\n        break\n        println()\n    }\n    for (i in 1..2) {\n        continue\n        println()\n    }\n}",
         2
     );
+    // kotlinc 2.3.21 -Wextra: "unreachable code" on the outer jumps.
+    typed_case!(reports_jump_whose_argument_always_jumps, "", r#"fun validate(groups: List<List<Int>>): List<Int> {
+    return groups.flatMap { group ->
+        if (group.isEmpty()) {
+            return@flatMap return emptyList()
+        }
+        group
+    }
+}"#, 1);
+    typed_case!(reports_throw_of_throw_in_lambda, "", r#"fun <T> t(f: (Int) -> T): T = f(1)
+val x = t { it.toString().toIntOrNull() ?: throw throw IllegalStateException() }"#, 1);
+    typed_case!(reports_return_of_when_whose_branches_return, "", r#"sealed interface D
+class V1(val n: Int) : D
+class V2(val n: Int) : D
+fun provide(d: D): List<String> {
+    return when (d) {
+        is V1 -> {
+            return if (d.n > 0) listOf("a") else emptyList()
+        }
+        is V2 -> {
+            return emptyList()
+        }
+    }
+}"#, 1);
     typed_case!(
         does_not_report_reachable_code_after_conditional_return_with_label,
         "",
@@ -81,19 +103,19 @@ mod tests {
         "fun f(i: Int) {\n    if (i == 0) {\n        println(i)\n        throw IllegalArgumentException()\n    }\n    println()\n}",
         0
     );
-    typed_case_ignored!("resolver gap: UNREACHABLE_CODE is not reported", 
+    typed_case!(
         reports_unreachable_code_after_if_expression,
         "",
         "fun test(b: Boolean): Int {\n    if (b) {\n        return 1\n    } else {\n        return 2\n    }\n    return 0\n}",
         1
     );
-    typed_case_ignored!("resolver gap: UNREACHABLE_CODE is not reported", 
+    typed_case!(
         reports_unreachable_code_after_when_expression,
         "",
         "enum class E { A, B }\n\nfun test(e: E): Int {\n    when (e) {\n        E.A -> return 1\n        E.B -> return 2\n    }\n    return 0\n}",
         1
     );
-    typed_case_ignored!("resolver gap: UNREACHABLE_CODE is not reported", 
+    typed_case!(
         reports_unreachable_code_after_try_expression,
         "",
         "fun test(): Int {\n    try {\n        return 1\n    } catch (e: Exception) {\n        throw e\n    }\n    return 0\n}",

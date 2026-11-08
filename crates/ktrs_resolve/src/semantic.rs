@@ -483,8 +483,39 @@ impl<'t> FileSemantic<'t> {
                 Some(api::CompilerDiagnostic { factory: d.factory, node: NodeId(d.source.node.0), start, end, args: d.args, message })
             })
             .collect();
+        out.extend(self.unreachable_code_diagnostics());
         out.sort_by(|a, b| (a.node, a.start, a.factory, &a.args).cmp(&(b.node, b.start, b.factory, &b.args)));
         out.dedup();
+        out
+    }
+
+    /// `UnreachableCodeChecker` (extended checker, recorded during body resolution): one
+    /// UNREACHABLE_CODE per dead element that is not inside another dead element
+    /// (`collectInnerNodes`, by source range).
+    fn unreachable_code_diagnostics(&self) -> Vec<api::CompilerDiagnostic> {
+        let t = self.tree;
+        let mut ranges: Vec<(u32, u32, NodeId)> = self
+            .phase
+            .unreachable_code(self.file)
+            .into_iter()
+            .map(|s| {
+                let n = NodeId(s.node.0);
+                let r = t.node(n);
+                (r.start, r.end, n)
+            })
+            .collect();
+        ranges.sort_by_key(|&(start, end, n)| (start, std::cmp::Reverse(end), n));
+        ranges.dedup();
+        let mut out = Vec::new();
+        let mut outer_end = 0;
+        for (start, end, node) in ranges {
+            if !out.is_empty() && end <= outer_end {
+                continue;
+            }
+            outer_end = end;
+            let message = crate::checkers::messages::render("UNREACHABLE_CODE", &[]).unwrap_or_else(|| "Unreachable code.".to_owned());
+            out.push(api::CompilerDiagnostic { factory: "UNREACHABLE_CODE", node, start, end, args: Vec::new(), message });
+        }
         out
     }
 }

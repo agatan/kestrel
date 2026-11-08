@@ -660,6 +660,24 @@ impl Cfg {
     // ------------------------------------------------------------------ graphs
 
     /// `subGraphs` of a node (`CFGNodeWithSubgraphs`).
+    /// `ControlFlowGraph.allNodes()` of `UnreachableCodeChecker`: the nodes of `root` and of its
+    /// subgraphs, recursively.
+    pub fn all_nodes(&self, root: GraphId) -> Vec<NodeId> {
+        let mut out = Vec::new();
+        let mut seen = rustc_hash::FxHashSet::default();
+        let mut stack = vec![root];
+        while let Some(g) = stack.pop() {
+            if !seen.insert(g) {
+                continue;
+            }
+            for &n in &self.graph(g).nodes {
+                out.push(n);
+                stack.extend(self.sub_graphs(n));
+            }
+        }
+        out
+    }
+
     pub fn sub_graphs(&self, n: NodeId) -> Vec<GraphId> {
         if let Some(g) = self.explicit_sub_graphs.get(&n) {
             return g.clone();

@@ -6,7 +6,7 @@ anyone taking over). Unfinished work: `docs/wip/`.
 **Real-project goal: met.** On the private reference project, `ktrs check` gives kotlinc's
 result (0 errors, every warning at the same position) in ~8 s, and `ktrs lint` gives Gradle
 detekt's result in 0.7 s (plain) / ~6 s (`detektMain`, 3067/3069 findings) against 244-378 s for
-Gradle. The only known real-project difference is UNREACHABLE_CODE (item 3, 2 findings).
+Gradle. No real-project difference is known other than findings detekt misses because its own analysis cannot resolve compiler-plugin members.
 Items 1-6 below are general compatibility work measured on the Kotlin compiler's test data;
 they do not change results on the reference project.
 
@@ -31,7 +31,7 @@ classpaths) is exported with the private registry token obtained by Gradle itsel
 | Parse real project (12,344 files) | 0.11 s, 0 syntax errors |
 | `ktrs lint --model` (detekt task inputs, 11,726 files, detekt+ktlint rules) | 0.7 s, same pass/fail as `./gradlew detekt --auto-correct` |
 | `ktrs check --model` (full real project, 178 sessions, 12,498 files incl. KSP/generated sources) | ~8 s end to end, 8.6 GB max RSS; **0 errors** (kotlinc: 0); warnings identical to kotlinc's `--rerun-tasks` compile log (1166/1166 positions, none extra); deterministic |
-| `ktrs lint --model --task detektMain` (type resolution, real project) | ~5-6 s, 4.9 GB (`./gradlew detektMain`: 378 s). All 67 modules against Gradle's SARIF reports (sources, not KSP output, whose order changes between runs): 3067 of 3069 findings matched; missing: 2 UnreachableCode (UNREACHABLE_CODE needs CFA, item 3); extra: 1 UseOrEmpty in a module where detekt itself cannot resolve plugin-generated `serializer()` ("compiler errors found during analysis"). Auto-corrected findings are not in detekt's reports |
+| `ktrs lint --model --task detektMain` (type resolution, real project) | ~5-6 s, 4.9 GB (`./gradlew detektMain`: 378 s). All 67 modules against Gradle's SARIF reports (sources, not KSP output, whose order changes between runs): all 3069 findings matched; 2 extra, both in modules where detekt reports "compiler errors found during analysis" (it cannot resolve plugin-generated members such as `serializer()`): 1 UseOrEmpty and 1 UnreachableCode (`throw throw`, reported by kotlinc 2.3.21 `-Wextra` too). Auto-corrected findings are not in detekt's reports |
 | Header-phase conformance (type/import diagnostics) | precision 97.9%, recall 94.3% |
 | Body conformance (resolution/inference, latest-LV config, ~10,050 tests, 0 aborted) | precision 58.6%, recall 64.6% (~69% of FPs are in experimental-feature tests) |
 | Checker conformance | precision 88.2%, recall 81.2% (scored factories) |
@@ -101,8 +101,10 @@ depends on. Model export only needs Gradle configuration.
    `var x: String by Delegates.notNull()` would get a false CANNOT_INFER), inference/pcla and
    capturedTypes FPs (`docs/wip/captured-receiver-scopes.patch`), root-package quirk (KT-72170),
    inner classes of anonymous objects as supertypes.
-3. Checkers: CFA checkers (need CFG kept with resolved bodies; first UNREACHABLE_CODE,
-   `extra/UnreachableCodeChecker`, the last real-project lint difference), const evaluation coverage,
+3. Checkers: CFA checkers (the CFG is not kept with resolved bodies; UNREACHABLE_CODE, an
+   extended checker, is computed when a file-level declaration's graph completes and is only
+   reported to the lint semantic view, like kotlinc without `-Wextra`; bodies first resolved
+   in implicit-type mode build no graph and are not checked), const evaluation coverage,
    JVM checkers, inline/suspend, use-site annotation targets, REDUNDANT_MODALITY_MODIFIER.
 4. Resolver facts needed by lint rules: UNREACHABLE_CODE, extension `invoke`, `"".isEmpty()`
    resolving to kotlin.text, `this.x =` in object literals, delegated local types, sources
