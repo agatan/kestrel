@@ -1354,7 +1354,18 @@ impl BodyResolver {
         }
         let (sr, rr) = (self.xref(id), self.xref(r));
         self.with_dfa(|d, h| d.enter_safe_call_after_null_check(h, sr, rr, kind));
-        let receiver_type = self.resolved_type(r);
+        // K2's propagateTypeFromOriginalReceiver keeps member resolution on the
+        // type before a stable smart cast intersected it with Nothing?. Otherwise
+        // bottom is compatible with unrelated extension receivers as well.
+        let receiver_type = match self.kind(r) {
+            ExprKind::SmartCast {
+                smartcast_type_without_nullable_nothing: Some(t),
+                stability: ktrs_sema::hir::SmartcastStability::StableValue,
+                ..
+            } => *t,
+            _ => self.resolved_type(r),
+        };
+        let receiver_type = self.ctx.fully_expanded_type(receiver_type);
         let subject_type = self.ctx.make_definitely_not_null_or_not_null(receiver_type, false);
         self.set_ty(subject, subject_type);
         let s = self.transform_expr(selector, mode);

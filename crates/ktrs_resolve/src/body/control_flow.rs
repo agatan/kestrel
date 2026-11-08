@@ -291,6 +291,13 @@ impl BodyResolver {
 
     /// `labeledElement.returnTypeRef` when resolved.
     fn declared_return_type_of_target(&mut self, r: DeclRef) -> Option<TypeId> {
+        if let DeclRef::Local(d) = r {
+            if let ktrs_sema::hir::DeclKind::AnonymousFunction(f) = &self.arena.decls[d.idx()].kind {
+                if let Some(t) = self.arena.type_ref(f.return_type).ty {
+                    return Some(t);
+                }
+            }
+        }
         let sym = match self.decl_ref_symbol(r)? {
             LocalSymbol::Callable(c) => c,
             _ => return None,

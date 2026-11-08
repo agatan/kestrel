@@ -1337,6 +1337,15 @@ impl BodyResolver {
             Some(LocalSymbol::Callable(c)) => c,
             _ => self.create_local_variable_symbol(d, Name::new("<anonymous>"), CallableKind::AnonymousFunction),
         };
+        // K2's transformAnonymousFunctionBody updates the implicit return type before
+        // resolving the body, so explicit return@label expressions see the same expected
+        // type as the last expression. Keep this in the mutable arena until completion:
+        // PCLA can still supply an unfixed type variable here.
+        if let Some(t) = expected_return {
+            if matches!(self.arena.type_ref(f.return_type).kind, TypeRefKind::Implicit) {
+                self.arena.type_refs[f.return_type.idx()].ty = Some(t);
+            }
+        }
         let label = f.label.map(|l| l.name);
         let key = crate::dfa::host::DeclKey { body: self.body_id, decl: d };
         self.analyzed_lambdas.insert((self.body_id, d));

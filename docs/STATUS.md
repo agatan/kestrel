@@ -34,8 +34,8 @@ classpaths) is exported with the private registry token obtained by Gradle itsel
 | lint of `detektMain` task inputs (type resolution, real project) | ~5-6 s, 4.9 GB (`./gradlew detektMain`: 378 s). All 67 modules against Gradle's SARIF reports (sources, not KSP output, whose order changes between runs): all 3069 findings matched; 2 extra, both in modules where detekt reports "compiler errors found during analysis" (it cannot resolve plugin-generated members such as `serializer()`): 1 UseOrEmpty and 1 UnreachableCode (`throw throw`, reported by kotlinc 2.3.21 `-Wextra` too). Auto-corrected findings are not in detekt's reports |
 | Injected errors (4 leaf modules: type errors, warnings, then compilable lint violations) | kotlinc 20/20 diagnostics and detekt 20/20 findings at the same positions (after porting kotlinc's no-warnings-when-errors reporting, release-specific positioning and ambiguity suppression). Edit loop: `gradlew compileKotlin` of the 4 modules 28.5 s, their `detektMain` 45-55 s; `ktrs check` of the whole project 10 s (10.3 s with `--lint-task detektMain`) |
 | Header-phase conformance (type/import diagnostics) | precision 97.9%, recall 94.3% |
-| Body conformance (resolution/inference, latest-LV config, 10,150 tests, 0 aborted) | TP 5,717 / FP 4,018; precision 58.7%, recall 64.8% |
-| Checker conformance (7,498 tests, 100 aborted as on baseline) | TP 4,639 / FP 611; precision 88.4%, recall 81.6% |
+| Body conformance (resolution/inference, latest-LV config, 10,150 tests, 0 aborted) | TP 6,451 / FP 4,404; precision 59.4%, recall 73.1% (CANNOT_INFER_PARAMETER_TYPE reported since 2026-11-09: +734 TP / +386 FP; real project: 0 false errors) |
+| Checker conformance (7,498 tests, 100 aborted as on baseline) | TP 4,641 / FP 599; precision 88.6%, recall 81.7% |
 | Conformance runners | sharded child processes, < 1.4 GB, 13-19 s per suite |
 | detekt rules | 134 syntax rules + 93/93 type-resolution rules (all 43 default-active) |
 | ktlint wrapper rules | 100/100 |
@@ -156,9 +156,9 @@ sessions are re-analyzed), its revert 11 s; `ktrs check <dir>` directly 0.3-1.5 
    RefinedTypeForDataFlow attribute. The body runner still reports the pre-existing
    `pcla/unsafeAssignmentExtra.kt` fixation error; the checker runner still aborts its
    1200..1300 chunk with a stack overflow (100 cases), as on the baseline.
-2. Recall: CANNOT_INFER_PARAMETER_TYPE reporting is being evaluated from
-   `docs/wip/cannot-infer-parameter-type.patch` after the delegate-session port.
-   Other stable-feature FPs include PCLA, capturedTypes
+2. Recall: CANNOT_INFER_PARAMETER_TYPE is reported (labeled returns in lambdas take the
+   lambda's expected return type; safe calls on receivers smart-cast to `Nothing?` resolve on
+   the original type, `propagateTypeFromOriginalReceiver`). Stable-feature FPs include PCLA, capturedTypes
    (`docs/wip/captured-receiver-scopes.patch`), root-package quirk (KT-72170), and
    inner classes of anonymous objects as supertypes.
 3. Checkers: CFA checkers (the CFG is not kept with resolved bodies; UNREACHABLE_CODE, an
@@ -245,7 +245,7 @@ sessions are re-analyzed), its revert 11 s; `ktrs check <dir>` directly 0.3-1.5 
 ## Work in progress (`docs/wip/`)
 
 Unfinished changes are kept as patches with notes in `docs/wip/README.md`, never as broken
-commits: CANNOT_INFER_PARAMETER_TYPE reporting, captured receiver scopes, and the partial
+commits: captured receiver scopes and the partial
 checkers runner. Both detekt type-rule patches have been consumed and removed. Apply remaining
 patches with `git apply`, then build and test.
 

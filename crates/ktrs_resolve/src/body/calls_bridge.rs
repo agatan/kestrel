@@ -320,6 +320,7 @@ impl BodyResolver {
                         let _ = s.data().return_type.set(l.return_type);
                     }
                     if let DeclKind::AnonymousFunction(af) = &mut self.arena.decls[d.idx()].kind {
+                        self.arena.type_refs[af.return_type.idx()].ty = Some(l.return_type);
                         let resolved = af.resolved.get_or_insert_with(|| {
                             Box::new(ktrs_sema::hir::ResolvedAnonymousFunction {
                                 invocation_kind: None,
