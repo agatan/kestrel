@@ -152,7 +152,7 @@ fn check_member(
             }
         }
     }
-    check_visibility(member, st.visibility, &overridden, source, reporter);
+    check_visibility_of_member(arena, member, decl, st.visibility, &overridden, reporter);
     check_deprecation(ctx, member, &overridden, source, reporter);
     // `checkDefaultValues`.
     if member.kind() == CallableKind::Function {
@@ -212,9 +212,46 @@ fn check_deprecation(ctx: &CheckerContext<'_>, member: CallableSymbol, overridde
     reporter.report(source, "OVERRIDE_DEPRECATION", vec![o.name().as_str().into(), message]);
 }
 
-/// `checkVisibility` (without the property accessor delegation and invisible base checks).
-fn check_visibility(member: CallableSymbol, visibility: Visibility, overridden: &[CallableSymbol], source: ktrs_sema::hir::Source, reporter: &mut Reporter<'_>) {
-    let mut pairs: Vec<(CallableSymbol, Visibility)> = overridden.iter().map(|o| (*o, status(*o).visibility)).collect();
+/// `checkVisibility` of a declared member: a property with accessors delegates the check to
+/// them (`canDelegateVisibilityConsistencyChecksToAccessors`), so that `private set` of an
+/// override of a public `var` is reported on the setter.
+fn check_visibility_of_member(
+    arena: crate::checkers::context::Arena<'_>,
+    member: CallableSymbol,
+    decl: &ktrs_sema::hir::Decl,
+    visibility: Visibility,
+    overridden: &[CallableSymbol],
+    reporter: &mut Reporter<'_>,
+) {
+    let accessors = (member.kind() == CallableKind::Property).then(|| member.data().accessors.get().copied()).flatten();
+    let Some(accessors) = accessors.filter(|a| a.getter.is_some() || a.setter.is_some()) else {
+        let pairs: Vec<_> = overridden.iter().map(|o| (*o, *o)).collect();
+        check_visibility(visibility, &pairs, decl.source, reporter);
+        return;
+    };
+    if overridden.is_empty() {
+        return;
+    }
+    let DeclKind::Property(p) = &decl.kind else { panic!("property symbol without a property declaration") };
+    // An accessor without its own declaration (`val x = 1`) has the property's source
+    // (`KtFakeSourceElementKind.DefaultAccessor`).
+    let accessor_source = |d: Option<ktrs_sema::hir::DeclId>| d.map(|d| arena.decl(d).source).filter(|s| s.is_real()).unwrap_or(decl.source);
+    let overridden_accessors = |o: &CallableSymbol| if o.kind() == CallableKind::Property || o.kind() == CallableKind::SyntheticProperty { o.data().accessors.get().copied() } else { None };
+    if let Some(getter) = accessors.getter {
+        let overridden_getters: Vec<_> = overridden.iter().map(|o| (overridden_accessors(o).and_then(|a| a.getter).unwrap_or(*o), *o)).collect();
+        check_visibility(status(getter).visibility, &overridden_getters, accessor_source(p.getter), reporter);
+    }
+    if let Some(setter) = accessors.setter {
+        let overridden_setters: Vec<_> = overridden.iter().filter_map(|o| overridden_accessors(o).and_then(|a| a.setter).map(|s| (s, *o))).collect();
+        check_visibility(status(setter).visibility, &overridden_setters, accessor_source(p.setter), reporter);
+    }
+}
+
+/// `checkVisibility` of a callable of `visibility` against its overridden ones (without the
+/// invisible base check): pairs of the overridden symbol (an accessor for accessor checks) and the
+/// callable whose name and containing class the diagnostic names.
+fn check_visibility(visibility: Visibility, overridden: &[(CallableSymbol, CallableSymbol)], source: ktrs_sema::hir::Source, reporter: &mut Reporter<'_>) {
+    let mut pairs: Vec<(CallableSymbol, Visibility)> = overridden.iter().map(|(o, named)| (*named, status(*o).visibility)).collect();
     pairs.sort_by_key(|(_, v)| compare_visibility(visibility, *v).unwrap_or(i32::MIN));
     for (o, ov) in pairs {
         let Some(owner) = member_scopes::containing_class_lookup_tag(o) else { continue };
@@ -230,7 +267,6 @@ fn check_visibility(member: CallableSymbol, visibility: Visibility, overridden: 
             _ => {}
         }
     }
-    let _ = member;
 }
 
 /// `substituteAllTypeParameters`: the base declaration's type parameters replaced by the
