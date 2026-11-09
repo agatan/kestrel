@@ -30,7 +30,7 @@ classpaths) is exported with the private registry token obtained by Gradle itsel
 | Parser vs Kotlin PSI test data | 781/781 identical trees |
 | Parse real project (12,344 files) | 0.11 s, 0 syntax errors |
 | lint of `detekt` task inputs (11,726 files, detekt+ktlint rules) | 0.7 s, same pass/fail as `./gradlew detekt --auto-correct` |
-| `ktrs check --model` (full real project, 178 sessions, 12,498 files incl. KSP/generated sources) | ~8 s end to end, 5.8 GB max RSS; **0 errors** (kotlinc: 0); warnings identical to kotlinc's `--rerun-tasks` compile log (1166/1166 positions, none extra); deterministic |
+| `ktrs check --model` (full real project, 178 sessions, 12,498 files incl. KSP/generated sources) | ~8 s end to end, 5.8 GB max RSS (newer revision, 195 compilations / 15.4k files, 2026-11-10: cold 8.35 s, 5.97 GB); **0 errors** (kotlinc: 0); warnings identical to kotlinc's `--rerun-tasks` compile log (1166/1166 positions, none extra); deterministic |
 | Real project, newer revision (2026-11-09, `ktrsCheck` from clean, main source sets compiled by kotlinc) | warnings: 879/879 of kotlinc's positions in main source sets; all source sets incl. tests 1265/1265, none extra (after Java enum entry deprecations, DANGEROUS_CHARACTERS, UNUSED_EXPRESSION and checkers over parameter default values). Test source sets: 15 false errors fixed (local functions in implicit-type bodies, class-header `this`) |
 | lint of `detektMain` task inputs (type resolution, real project) | ~5-6 s, 4.9 GB (`./gradlew detektMain`: 378 s). All 67 modules against Gradle's SARIF reports (sources, not KSP output, whose order changes between runs): all 3069 findings matched; 2 extra, both in modules where detekt reports "compiler errors found during analysis" (it cannot resolve plugin-generated members such as `serializer()`): 1 UseOrEmpty and 1 UnreachableCode (`throw throw`, reported by kotlinc 2.3.21 `-Wextra` too). Auto-corrected findings are not in detekt's reports |
 | Injected errors (4 leaf modules: type errors, warnings, then compilable lint violations) | kotlinc 20/20 diagnostics and detekt 20/20 findings at the same positions (after porting kotlinc's no-warnings-when-errors reporting, release-specific positioning and ambiguity suppression). Edit loop: `gradlew compileKotlin` of the 4 modules 28.5 s, their `detektMain` 45-55 s; `ktrs check` of the whole project 10 s (10.3 s with `--lint-task detektMain`) |
@@ -495,6 +495,37 @@ sessions are re-analyzed), its revert 11 s; `ktrs check <dir>` directly 0.3-1.5 
    `build/ktrs/cache` aside only inside `scripts/heavy.sh` (a script that moved it before taking
    the lock raced another agent's run on 2026-11-10 and the user's cache was lost; it was
    regenerated with a main build).
+   Memory/lint pass 3 (2026-11-10, alternating cold pairs on a quiet machine, each step against
+   the previous one): max RSS 6.86 -> 5.97 GB (-13%), total ~8.7 s -> ~8.35 s, stdout identical,
+   conformance unchanged. Where the peak comes from (max RSS after each step, cold run): 1.2 GB
+   after fingerprinting (CSTs), 2.6 GB after HIR building, 3.35 GB after the header phases,
+   6.4 GB after BODY_RESOLVE, 6.7 GB after checkers, 6.85 GB at the end of lint: the peak is
+   cumulative live data, so only data dead before the end (or shrunk) lowers it, and freeing
+   before lint alone gains at most the 0.45 GB that checkers and lint add. Landed: (1) the typed
+   lint group takes a resolved file's text from its syntax tree instead of reading the file
+   again (14.5k opens; lint 2.20 -> 1.83 s, total -3.5%); (2) raw body arenas are released when
+   their file's BODY_RESOLVE task has published them (`RawBodies`; resolution works on clones,
+   so every resolved body was held twice), keeping the arenas raw HIR is read from on demand
+   later (annotation arguments, `const val` initializers, parameter defaults, bodies of
+   functions with contracts): max RSS -8.3%, +0.2% instructions; 180 MB of raw arenas stay
+   (mostly bodies containing a local annotation); (3) CST nodes are 10 bytes instead of 16,
+   stored as columns (kind, start, parent and subtree end relative to the index in 16 bits,
+   overflow in two side tables): max RSS -4.8%, instructions +1.9%, time unchanged (the same 10
+   bytes as an array of structs with the start in 16-bit halves: +1.8% total time). Rejected: overriding
+   `String.prototype.includes` with an `indexOf`-based JS function (QuickJS's `includes`
+   compares at every position, 18% of lint samples are in it, but most calls are on short
+   strings: +1.4% instructions, lint +3%); NoUnusedImports without per-pair string building
+   (normalized import paths computed once, ktlint's always-true `isValidImport` dropped: the
+   rule 1.76 -> 0.83 s of lint CPU, lint -4.6% CPU, ~1% of total); freeing raw bodies only after
+   the body phase (-3.2%, superseded by (2)). Measured: body phase wall vs threads (6/8/10/12:
+   6.3/4.94/4.54/4.4 s, i.e. 37.8/39.5/45.4/52.8 thread-seconds vs 33.5 s single-threaded):
+   beyond 8 threads the gain is small (efficiency cores, shared caches), contention itself is
+   moderate. Left: lint CPU is 68% user JS rules (QuickJS), `ForbiddenComment` 3.7% (regexes
+   per comment), the semantic index 2.4%; checkers 0.5 s (opt-in experimentalities 17% of
+   checker CPU, Java nullability 14%: a global `RwLock` map read per qualified access
+   (`enhanced_member_info`), conflicts 11%); `CallableData` is 256 B (Java members); the raw
+   arenas kept for local annotations could be released if the evaluator read local annotation
+   arguments from the resolved arena.
    Done: per-thread fronts for class lookups and every interner (shared lock cache lines were
    the main parallel cost), settings-independent checker output reused by the lint view, one
    big-stack pool, one file per body task (largest first), `FqName` text cached, `class_id!`,
