@@ -124,22 +124,29 @@ enum CallSite {
     Other,
 }
 
-/// `getDeprecation(session, callSite)`. A Java synthetic property is deprecated through its
-/// accessors (`getDeprecationsProviderFromAccessors`): the getter's deprecations apply to reads,
-/// the setter's to assignments. Accessor-specific deprecations of Kotlin properties
-/// (`@get:Deprecated`) are not ported.
+/// `getDeprecation(session, callSite)` (`getUseSitesForCallSite` + `forUseSite`). A Java
+/// synthetic property is deprecated through its accessors only
+/// (`getDeprecationsProviderFromAccessors`): the getter's deprecations apply to reads, the
+/// setter's to assignments. A Kotlin property adds its accessors' deprecations
+/// (`getDeprecationsAnnotationInfoByUseSiteFromAccessors`: `@Deprecated get`, `@get:Deprecated`)
+/// as `PROPERTY_GETTER`/`PROPERTY_SETTER` entries, which take precedence over the property's own
+/// deprecation at reads and assignments.
 fn use_site_deprecation(ctx: &CheckerContext<'_>, c: CallableSymbol, call_site: CallSite) -> Option<Deprecation> {
     let original = crate::member_scopes::original_or_self(c);
-    if original.kind() != CallableKind::SyntheticProperty {
-        return callable_deprecation(ctx, c);
+    let accessor_deprecation = || {
+        let accessors = original.data().accessors.get()?;
+        let accessor = match call_site {
+            CallSite::Read => accessors.getter,
+            CallSite::Write => accessors.setter,
+            CallSite::Other => None,
+        }?;
+        callable_deprecation(ctx, accessor)
+    };
+    match original.kind() {
+        CallableKind::SyntheticProperty => accessor_deprecation(),
+        CallableKind::Property => accessor_deprecation().or_else(|| callable_deprecation(ctx, c)),
+        _ => callable_deprecation(ctx, c),
     }
-    let accessors = original.data().accessors.get()?;
-    let accessor = match call_site {
-        CallSite::Read => accessors.getter,
-        CallSite::Write => accessors.setter,
-        CallSite::Other => None,
-    }?;
-    callable_deprecation(ctx, accessor)
 }
 
 fn class_deprecation(ctx: &CheckerContext<'_>, c: ClassSymbol) -> Option<Deprecation> {
