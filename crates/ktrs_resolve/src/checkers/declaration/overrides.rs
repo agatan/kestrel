@@ -8,7 +8,7 @@
 //! not ported yet.
 
 use ktrs_sema::hir::{ClassKind, DeclKind, Desugaring, Modality, SrcKind, Visibility};
-use ktrs_sema::symbols::{status_flags, CallableKind, CallableSymbol, Status};
+use ktrs_sema::symbols::{status_flags, CallableKind, CallableSymbol, Origin, Status, SyntheticKind};
 use ktrs_sema::typesystem::checker::TypeCheckerState;
 use ktrs_sema::typesystem::substitution::substitutor_by_map;
 use ktrs_sema::typesystem::{AbstractTypeChecker, NoHooks};
@@ -73,13 +73,18 @@ pub fn override_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, reporter: &m
         return;
     }
     let has_callables = class.declarations.iter().any(|m| matches!(d.arena.decl(*m).kind, DeclKind::Function(_) | DeclKind::Property(_)));
+    // Intersection overrides are only created in the scope of a class with several supertypes.
+    let may_have_intersections = class_symbol.data().supertypes.get().is_some_and(|s| s.len() > 1);
     // Member scopes of a class reachable from its own supertypes (a loop through another
     // module, `classpathSubstitution/cyclicSupertype.kt`) are not built.
-    if !has_callables || reaches_itself(ctx, class_symbol) {
+    if !(has_callables || may_have_intersections) || reaches_itself(ctx, class_symbol) {
         return;
     }
     let scope_session = phase.scope_session(ctx.session);
     let scope = scope_session.unsubstituted_scope(class_symbol);
+    if may_have_intersections {
+        check_intersection_overrides(class_symbol, d.decl.source, scope, reporter);
+    }
     for &m in &class.declarations {
         let decl = d.arena.decl(m);
         let Some(Sym::Callable(member)) = ctx.symbol_of(d.arena, m) else { continue };
@@ -197,6 +202,55 @@ fn check_member(
     }
 }
 
+/// `checkMember` of the intersection overrides the class's own scope creates
+/// (`processAllProperties` / `processAllFunctions` members with origin `IntersectionOverride`
+/// whose containing class is this one); their source is the class. Only the visibility checks
+/// apply to them: modality, return types and deprecation are skipped for intersection overrides,
+/// and their `var`-ness is the one of a `var` they intersect.
+fn check_intersection_overrides(class_symbol: ktrs_sema::symbols::ClassSymbol, source: ktrs_sema::hir::Source, scope: ScopeRef, reporter: &mut Reporter<'_>) {
+    let class_id = class_symbol.class_id();
+    let is_own = |c: CallableSymbol| {
+        matches!(c.data().origin, Origin::Synthetic { kind: SyntheticKind::IntersectionOverride, .. }) && member_scopes::containing_class_lookup_tag(c) == Some(class_id)
+    };
+    let mut members = Vec::new();
+    for &name in scope.callable_names() {
+        scope.process_properties_by_name(name, &mut |c| {
+            if is_own(c) {
+                members.push(c);
+            }
+        });
+        scope.process_functions_by_name(name, &mut |c| {
+            if is_own(c) {
+                members.push(c);
+            }
+        });
+    }
+    for member in members {
+        let overridden = get_direct_overridden_safe(scope, member);
+        if overridden.is_empty() || status(member).visibility == Visibility::Unknown {
+            continue;
+        }
+        let accessors = (member.kind() == CallableKind::Property).then(|| member.data().accessors.get().copied()).flatten();
+        let Some(accessors) = accessors.filter(|a| a.getter.is_some() || a.setter.is_some()) else {
+            let pairs: Vec<_> = overridden.iter().map(|o| (*o, *o)).collect();
+            check_visibility(status(member).visibility, &pairs, source, false, reporter);
+            continue;
+        };
+        let overridden_accessors = |o: &CallableSymbol| if o.kind() == CallableKind::Property { o.data().accessors.get().copied() } else { None };
+        // `wouldMissDiagnosticInK1`: an accessor of an intersection override whose visibility
+        // differs from the property's is reported as a warning.
+        let differs = |a: CallableSymbol| status(a).visibility != status(member).visibility;
+        if let Some(getter) = accessors.getter {
+            let pairs: Vec<_> = overridden.iter().map(|o| (overridden_accessors(o).and_then(|a| a.getter).unwrap_or(*o), *o)).collect();
+            check_visibility(status(getter).visibility, &pairs, source, differs(getter), reporter);
+        }
+        if let Some(setter) = accessors.setter {
+            let pairs: Vec<_> = overridden.iter().filter_map(|o| overridden_accessors(o).and_then(|a| a.setter).map(|s| (s, *o))).collect();
+            check_visibility(status(setter).visibility, &pairs, source, differs(setter), reporter);
+        }
+    }
+}
+
 /// `checkDeprecation`: an override of only deprecated members must be deprecated itself (the
 /// hidden-replacement overrides of `DeprecatedOverrideOfHiddenReplacements` are not checked).
 fn check_deprecation(ctx: &CheckerContext<'_>, member: CallableSymbol, overridden: &[CallableSymbol], source: ktrs_sema::hir::Source, reporter: &mut Reporter<'_>) {
@@ -226,7 +280,7 @@ fn check_visibility_of_member(
     let accessors = (member.kind() == CallableKind::Property).then(|| member.data().accessors.get().copied()).flatten();
     let Some(accessors) = accessors.filter(|a| a.getter.is_some() || a.setter.is_some()) else {
         let pairs: Vec<_> = overridden.iter().map(|o| (*o, *o)).collect();
-        check_visibility(visibility, &pairs, decl.source, reporter);
+        check_visibility(visibility, &pairs, decl.source, false, reporter);
         return;
     };
     if overridden.is_empty() {
@@ -239,29 +293,35 @@ fn check_visibility_of_member(
     let overridden_accessors = |o: &CallableSymbol| if o.kind() == CallableKind::Property || o.kind() == CallableKind::SyntheticProperty { o.data().accessors.get().copied() } else { None };
     if let Some(getter) = accessors.getter {
         let overridden_getters: Vec<_> = overridden.iter().map(|o| (overridden_accessors(o).and_then(|a| a.getter).unwrap_or(*o), *o)).collect();
-        check_visibility(status(getter).visibility, &overridden_getters, accessor_source(p.getter), reporter);
+        check_visibility(status(getter).visibility, &overridden_getters, accessor_source(p.getter), false, reporter);
     }
     if let Some(setter) = accessors.setter {
         let overridden_setters: Vec<_> = overridden.iter().filter_map(|o| overridden_accessors(o).and_then(|a| a.setter).map(|s| (s, *o))).collect();
-        check_visibility(status(setter).visibility, &overridden_setters, accessor_source(p.setter), reporter);
+        check_visibility(status(setter).visibility, &overridden_setters, accessor_source(p.setter), false, reporter);
     }
 }
 
 /// `checkVisibility` of a callable of `visibility` against its overridden ones (without the
 /// invisible base check): pairs of the overridden symbol (an accessor for accessor checks) and the
 /// callable whose name and containing class the diagnostic names.
-fn check_visibility(visibility: Visibility, overridden: &[(CallableSymbol, CallableSymbol)], source: ktrs_sema::hir::Source, reporter: &mut Reporter<'_>) {
+/// `warning`: the `_WARNING` factories (`wouldMissDiagnosticInK1`).
+fn check_visibility(visibility: Visibility, overridden: &[(CallableSymbol, CallableSymbol)], source: ktrs_sema::hir::Source, warning: bool, reporter: &mut Reporter<'_>) {
+    let (change, weaken) = if warning {
+        ("CANNOT_CHANGE_ACCESS_PRIVILEGE_WARNING", "CANNOT_WEAKEN_ACCESS_PRIVILEGE_WARNING")
+    } else {
+        ("CANNOT_CHANGE_ACCESS_PRIVILEGE", "CANNOT_WEAKEN_ACCESS_PRIVILEGE")
+    };
     let mut pairs: Vec<(CallableSymbol, Visibility)> = overridden.iter().map(|(o, named)| (*named, status(*o).visibility)).collect();
     pairs.sort_by_key(|(_, v)| compare_visibility(visibility, *v).unwrap_or(i32::MIN));
     for (o, ov) in pairs {
         let Some(owner) = member_scopes::containing_class_lookup_tag(o) else { continue };
         match compare_visibility(visibility, ov) {
             None => {
-                reporter.report(source, "CANNOT_CHANGE_ACCESS_PRIVILEGE", vec![visibility_text(visibility).into(), o.name().as_str().into(), owner.short_name().as_str().into()]);
+                reporter.report(source, change, vec![visibility_text(visibility).into(), o.name().as_str().into(), owner.short_name().as_str().into()]);
                 break;
             }
             Some(c) if c < 0 => {
-                reporter.report(source, "CANNOT_WEAKEN_ACCESS_PRIVILEGE", vec![visibility_text(visibility).into(), o.name().as_str().into(), owner.short_name().as_str().into()]);
+                reporter.report(source, weaken, vec![visibility_text(visibility).into(), o.name().as_str().into(), owner.short_name().as_str().into()]);
                 break;
             }
             _ => {}
