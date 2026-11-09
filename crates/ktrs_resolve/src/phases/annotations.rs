@@ -376,6 +376,25 @@ impl<'a> Evaluator<'a> {
         }
     }
 
+    /// Whether the first scope declaring a callable `name` is a default import of `kotlin`: the
+    /// compile-time extensions (`mod`, `floorDiv`, `code`) are constant only as stdlib calls
+    /// (`fromKotlinPackage`), not when a declaration of the file or an import shadows them.
+    fn resolves_to_stdlib_extension(&self, name: Name) -> bool {
+        let kotlin = FqName::parse("kotlin");
+        for scope in &self.scopes.scopes {
+            let mut found: Option<bool> = None;
+            scope.process_callables_by_name(self.r, self.session, None, name, &mut |c| {
+                if found.is_none() {
+                    found = Some(c.data().id.package == kotlin);
+                }
+            });
+            if let Some(from_kotlin) = found {
+                return from_kotlin;
+            }
+        }
+        false
+    }
+
     fn target_of(&self, body: &Body, e: ExprId) -> Option<Target> {
         match &body.expr(e).kind {
             ExprKind::QualifiedAccess { callee: Reference::Named { name, .. }, explicit_receiver, .. } => match explicit_receiver {
@@ -402,14 +421,45 @@ impl<'a> Evaluator<'a> {
                 }
                 Some(ConstValue::String(s.into()))
             }
-            ExprKind::QualifiedAccess { .. } => match self.target_of(body, e)? {
-                Target::Callable(c) if c.kind() == CallableKind::EnumEntry => Some(ConstValue::Enum(c.data().id.class?, c.name())),
-                Target::Callable(c) => {
+            ExprKind::QualifiedAccess { callee, explicit_receiver, .. } => match self.target_of(body, e) {
+                Some(Target::Callable(c)) if c.kind() == CallableKind::EnumEntry => Some(ConstValue::Enum(c.data().id.class?, c.name())),
+                Some(Target::Callable(c)) => {
                     let v = const_value(self.r, c)?;
                     Some(convert(v, expected_class))
                 }
-                _ => None,
+                Some(_) => None,
+                // `isCompileTimeBuiltinProperty`: `String.length`, `Char.code`.
+                None => {
+                    let (Reference::Named { name, .. }, Some(r)) = (callee, explicit_receiver) else { return None };
+                    match (name.as_str(), self.eval(body, *r, None)?) {
+                        ("length", ConstValue::String(s)) => Some(ConstValue::Int(s.encode_utf16().count() as i32)),
+                        ("code", ConstValue::Char(c)) if self.resolves_to_stdlib_extension(*name) => Some(ConstValue::Int(c as i32)),
+                        _ => None,
+                    }
+                }
             },
+            ExprKind::Comparison { op, compare_to_call } => {
+                let ConstValue::Int(sign) = self.eval(body, *compare_to_call, None)? else { return None };
+                use ktrs_sema::hir::ComparisonOperator as Op;
+                Some(ConstValue::Bool(match op {
+                    Op::Lt => sign < 0,
+                    Op::LtEq => sign <= 0,
+                    Op::Gt => sign > 0,
+                    Op::GtEq => sign >= 0,
+                }))
+            }
+            ExprKind::Equality { op, left, right } => {
+                use ktrs_sema::hir::EqualityOperator as Op;
+                let equal = match op {
+                    Op::Eq | Op::NotEq => const_equals(&self.eval(body, *left, None)?, &self.eval(body, *right, None)?)?,
+                    Op::Identity | Op::NotIdentity => return None,
+                };
+                Some(ConstValue::Bool(equal == matches!(op, Op::Eq)))
+            }
+            ExprKind::BooleanOperator { is_and, left, right } => {
+                let (ConstValue::Bool(a), ConstValue::Bool(b)) = (self.eval(body, *left, None)?, self.eval(body, *right, None)?) else { return None };
+                Some(ConstValue::Bool(if *is_and { a && b } else { a || b }))
+            }
             ExprKind::GetClass { argument } => {
                 let Target::Class(c) = self.target_of(body, *argument)? else { return None };
                 let args: Args = c.data().type_parameters.iter().map(|_| Projection::Star).collect();
@@ -437,6 +487,7 @@ impl<'a> Evaluator<'a> {
                         }
                         Some(ConstValue::Array(out))
                     }
+                    (Some(_), "mod" | "floorDiv") if !self.resolves_to_stdlib_extension(*name) => None,
                     (Some(r), _) if arguments.len() <= 1 => {
                         // Operator calls on constants (`a + b`, `-a`, `a.toLong()` ...).
                         let lhs = self.eval(body, *r, None);
@@ -589,31 +640,173 @@ fn format_double(d: f64) -> String {
     }
 }
 
-/// `FirExpressionEvaluator` for operator calls on constants (the common subset).
+/// `FirExpressionEvaluator.visitEqualityOperatorCall` (`==` / `!=`): operands of the constant
+/// types (primitives and `String`, unsigned types only with IntrinsicConstEvaluation, a 2.5
+/// feature); values compare as boxed values do (`Double.equals`).
+fn const_equals(a: &ConstValue, b: &ConstValue) -> Option<bool> {
+    use ConstValue as C;
+    Some(match (a, b) {
+        (C::Double(x), C::Double(y)) => (x.is_nan() && y.is_nan()) || x.to_bits() == y.to_bits(),
+        (C::Float(x), C::Float(y)) => (x.is_nan() && y.is_nan()) || x.to_bits() == y.to_bits(),
+        (C::Bool(_) | C::Char(_) | C::Byte(_) | C::Short(_) | C::Int(_) | C::Long(_) | C::String(_), _) => a == b,
+        _ => return None,
+    })
+}
+
+/// A primitive number as evaluated by `evaluateBinary`: integers widen to `Int` or `Long`,
+/// floating-point values to `Float` or `Double`.
+#[derive(Clone, Copy)]
+enum Num {
+    Int(i32),
+    Long(i64),
+    Float(f32),
+    Double(f64),
+}
+
+impl Num {
+    fn of(v: &ConstValue) -> Option<Num> {
+        Some(match *v {
+            ConstValue::Byte(x) => Num::Int(x as i32),
+            ConstValue::Short(x) => Num::Int(x as i32),
+            ConstValue::Int(x) => Num::Int(x),
+            ConstValue::Long(x) => Num::Long(x),
+            ConstValue::Float(x) => Num::Float(x),
+            ConstValue::Double(x) => Num::Double(x),
+            _ => return None,
+        })
+    }
+    fn rank(self) -> u8 {
+        match self {
+            Num::Int(_) => 0,
+            Num::Long(_) => 1,
+            Num::Float(_) => 2,
+            Num::Double(_) => 3,
+        }
+    }
+    fn as_i64(self) -> i64 {
+        match self {
+            Num::Int(x) => x as i64,
+            Num::Long(x) => x,
+            Num::Float(x) => x as i64,
+            Num::Double(x) => x as i64,
+        }
+    }
+    fn as_f64(self) -> f64 {
+        match self {
+            Num::Int(x) => x as f64,
+            Num::Long(x) => x as f64,
+            Num::Float(x) => x as f64,
+            Num::Double(x) => x,
+        }
+    }
+}
+
+/// `FirExpressionEvaluator` for builtin calls on constants (`isCompileTimeBuiltinCall` without
+/// IntrinsicConstEvaluation): arithmetic, bitwise and unary operators, `compareTo`,
+/// `floorDiv`/`mod`, number conversions, `toString`, `String.get` and `String.plus`.
 fn evaluate_operator(name: &str, lhs: ConstValue, rhs: Option<ConstValue>) -> Option<ConstValue> {
     use ConstValue as C;
-    match (name, lhs, rhs) {
-        ("plus", C::String(a), Some(b)) => Some(C::String(format!("{a}{}", to_string(&b)?).into())),
-        ("unaryMinus", C::Int(a), None) => Some(C::Int(a.wrapping_neg())),
-        ("unaryMinus", C::Long(a), None) => Some(C::Long(a.wrapping_neg())),
-        ("unaryMinus", C::Double(a), None) => Some(C::Double(-a)),
-        ("unaryMinus", C::Float(a), None) => Some(C::Float(-a)),
-        ("unaryPlus", v, None) => Some(v),
-        ("not", C::Bool(a), None) => Some(C::Bool(!a)),
-        ("toLong", C::Int(a), None) => Some(C::Long(a as i64)),
-        ("toInt", C::Long(a), None) => Some(C::Int(a as i32)),
-        ("toString", v, None) => to_string(&v).map(|s| C::String(s.into())),
-        (op, C::Int(a), Some(C::Int(b))) => int_op(op, a as i64, b as i64).map(|v| C::Int(v as i32)),
-        (op, C::Long(a), Some(C::Long(b))) => long_op(op, a, b).map(C::Long),
-        (op, C::Long(a), Some(C::Int(b))) => long_op(op, a, b as i64).map(C::Long),
-        (op, C::Int(a), Some(C::Long(b))) => long_op(op, a as i64, b).map(C::Long),
-        (op, C::Double(a), Some(C::Double(b))) => double_op(op, a, b).map(C::Double),
-        (op, C::Double(a), Some(C::Int(b))) => double_op(op, a, b as f64).map(C::Double),
-        (op, C::Int(a), Some(C::Double(b))) => double_op(op, a as f64, b).map(C::Double),
-        ("and", C::Bool(a), Some(C::Bool(b))) => Some(C::Bool(a && b)),
-        ("or", C::Bool(a), Some(C::Bool(b))) => Some(C::Bool(a || b)),
-        _ => None,
+    match (name, &lhs, &rhs) {
+        ("toString", v, None) => return to_string(v).map(|s| C::String(s.into())),
+        ("plus", C::String(a), Some(b)) => return Some(C::String(format!("{a}{}", to_string(b)?).into())),
+        ("get", C::String(a), Some(C::Int(i))) => return a.encode_utf16().nth(usize::try_from(*i).ok()?).map(C::Char),
+        ("compareTo", C::String(a), Some(C::String(b))) => return Some(C::Int(sign(a.encode_utf16().cmp(b.encode_utf16())))),
+        ("compareTo", C::Char(a), Some(C::Char(b))) => return Some(C::Int(sign(a.cmp(b)))),
+        ("compareTo", C::Bool(a), Some(C::Bool(b))) => return Some(C::Int(sign(a.cmp(b)))),
+        ("plus", C::Char(a), Some(C::Int(b))) => return Some(C::Char((*a as i32).wrapping_add(*b) as u16)),
+        ("minus", C::Char(a), Some(C::Int(b))) => return Some(C::Char((*a as i32).wrapping_sub(*b) as u16)),
+        ("minus", C::Char(a), Some(C::Char(b))) => return Some(C::Int(*a as i32 - *b as i32)),
+        ("not", C::Bool(a), None) => return Some(C::Bool(!a)),
+        ("and", C::Bool(a), Some(C::Bool(b))) => return Some(C::Bool(*a && *b)),
+        ("or", C::Bool(a), Some(C::Bool(b))) => return Some(C::Bool(*a || *b)),
+        ("xor", C::Bool(a), Some(C::Bool(b))) => return Some(C::Bool(a != b)),
+        _ => {}
     }
+    if let Some(v) = number_conversion(name, &lhs) {
+        return Some(v);
+    }
+    let a = Num::of(&lhs)?;
+    let Some(rhs) = rhs else {
+        return match (name, a) {
+            ("unaryPlus", _) => Some(match a {
+                Num::Int(x) => C::Int(x),
+                _ => lhs,
+            }),
+            ("unaryMinus", Num::Int(x)) => Some(C::Int(x.wrapping_neg())),
+            ("unaryMinus", Num::Long(x)) => Some(C::Long(x.wrapping_neg())),
+            ("unaryMinus", Num::Float(x)) => Some(C::Float(-x)),
+            ("unaryMinus", Num::Double(x)) => Some(C::Double(-x)),
+            ("inv", Num::Int(x)) if matches!(lhs, C::Int(_)) => Some(C::Int(!x)),
+            ("inv", Num::Long(x)) => Some(C::Long(!x)),
+            _ => None,
+        };
+    };
+    let b = Num::of(&rhs)?;
+    if name == "compareTo" {
+        return Some(C::Int(if a.rank() >= 2 || b.rank() >= 2 {
+            match a.as_f64().partial_cmp(&b.as_f64()) {
+                Some(o) => sign(o),
+                // `Double.compareTo`: NaN is greater than everything.
+                None => sign(a.as_f64().is_nan().cmp(&b.as_f64().is_nan())),
+            }
+        } else {
+            sign(a.as_i64().cmp(&b.as_i64()))
+        }));
+    }
+    // Shifts and bitwise operators are members of `Int` and `Long` only.
+    if matches!(name, "shl" | "shr" | "ushr" | "and" | "or" | "xor") {
+        return match (&lhs, &rhs) {
+            (C::Int(x), C::Int(y)) => int_op(name, *x as i64, *y as i64).map(|v| C::Int(v as i32)),
+            (C::Long(x), C::Int(y)) if matches!(name, "shl" | "shr" | "ushr") => long_op(name, *x, *y as i64).map(C::Long),
+            (C::Long(x), C::Long(y)) if !matches!(name, "shl" | "shr" | "ushr") => long_op(name, *x, *y).map(C::Long),
+            _ => None,
+        };
+    }
+    match a.rank().max(b.rank()) {
+        0 => int_op(name, a.as_i64(), b.as_i64()).map(|v| C::Int(v as i32)),
+        1 => long_op(name, a.as_i64(), b.as_i64()).map(C::Long),
+        2 => float_op(name, a.as_f64() as f32, b.as_f64() as f32).map(C::Float),
+        _ => double_op(name, a.as_f64(), b.as_f64()).map(C::Double),
+    }
+}
+
+fn sign(o: std::cmp::Ordering) -> i32 {
+    o as i32
+}
+
+/// `OperatorNameConventions.NUMBER_CONVERSIONS` of numbers and `Char`.
+fn number_conversion(name: &str, v: &ConstValue) -> Option<ConstValue> {
+    use ConstValue as C;
+    let n = match v {
+        C::Char(c) => Num::Int(*c as i32),
+        _ => Num::of(v)?,
+    };
+    // Floating-point values convert to the smaller integer types through `Int`.
+    let int = || match n {
+        Num::Float(_) | Num::Double(_) => n.as_f64() as i32,
+        _ => n.as_i64() as i32,
+    };
+    Some(match name {
+        "toByte" => C::Byte(int() as i8),
+        "toShort" => C::Short(int() as i16),
+        "toChar" => C::Char(int() as u16),
+        "toInt" => C::Int(int()),
+        "toLong" => C::Long(match n {
+            Num::Float(_) | Num::Double(_) => n.as_f64() as i64,
+            _ => n.as_i64(),
+        }),
+        "toFloat" => C::Float(match n {
+            Num::Double(d) => d as f32,
+            Num::Float(f) => f,
+            _ => n.as_i64() as f32,
+        }),
+        "toDouble" => C::Double(match n {
+            Num::Float(f) => f as f64,
+            Num::Double(d) => d,
+            _ => n.as_i64() as f64,
+        }),
+        _ => return None,
+    })
 }
 
 fn int_op(op: &str, a: i64, b: i64) -> Option<i64> {
@@ -624,6 +817,11 @@ fn int_op(op: &str, a: i64, b: i64) -> Option<i64> {
         "times" => a.wrapping_mul(b),
         "div" if b != 0 => a.wrapping_div(b),
         "rem" if b != 0 => a.wrapping_rem(b),
+        "floorDiv" if b != 0 => a.wrapping_div(b) - i32::from((a % b != 0) && ((a < 0) != (b < 0))),
+        "mod" if b != 0 => {
+            let r = a.wrapping_rem(b);
+            if r != 0 && ((r < 0) != (b < 0)) { r + b } else { r }
+        }
         "shl" => a.wrapping_shl(b as u32),
         "shr" => a.wrapping_shr(b as u32),
         "ushr" => ((a as u32).wrapping_shr(b as u32)) as i32,
@@ -641,12 +839,28 @@ fn long_op(op: &str, a: i64, b: i64) -> Option<i64> {
         "times" => a.wrapping_mul(b),
         "div" if b != 0 => a.wrapping_div(b),
         "rem" if b != 0 => a.wrapping_rem(b),
+        "floorDiv" if b != 0 => a.wrapping_div(b) - i64::from((a % b != 0) && ((a < 0) != (b < 0))),
+        "mod" if b != 0 => {
+            let r = a.wrapping_rem(b);
+            if r != 0 && ((r < 0) != (b < 0)) { r + b } else { r }
+        }
         "shl" => a.wrapping_shl(b as u32),
         "shr" => a.wrapping_shr(b as u32),
         "ushr" => ((a as u64).wrapping_shr(b as u32)) as i64,
         "and" => a & b,
         "or" => a | b,
         "xor" => a ^ b,
+        _ => return None,
+    })
+}
+
+fn float_op(op: &str, a: f32, b: f32) -> Option<f32> {
+    Some(match op {
+        "plus" => a + b,
+        "minus" => a - b,
+        "times" => a * b,
+        "div" => a / b,
+        "rem" => a % b,
         _ => return None,
     })
 }

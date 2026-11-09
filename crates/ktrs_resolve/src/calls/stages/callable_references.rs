@@ -37,11 +37,13 @@ pub fn create_kproperty_type(receiver_type: Option<TypeId>, return_type: TypeId,
 }
 
 /// `FirCallableReferenceLhsResolver.resolveLhsAsType`: the LHS of `T::foo` as a type when it is
-/// a qualifier of a non-object class (`FirTypeResolverImpl.resolveTypeOnDoubleColonLhs` without
-/// `ProperSupportOfInnerClassesInCallableReferenceLHS`, a 2.5 feature). The type is built from the
-/// qualifier's own symbol, so a type alias keeps the arguments it fixes (`typealias P = Pair<String,
-/// Int>`; `P::first`); arguments not written are star projections, or the type parameter itself
-/// for a local class capturing a type parameter of its enclosing function.
+/// a qualifier of a non-object class (`FirTypeResolverImpl.resolveTypeOnDoubleColonLhs`). The type
+/// is built from the qualifier's own symbol, so a type alias keeps the arguments it fixes
+/// (`typealias P = Pair<String, Int>`; `P::first`); arguments not written are star projections, or
+/// the type parameter itself for a local class capturing a type parameter of its enclosing
+/// function. Not ported: the implicit outer-class arguments of inner classes
+/// (`ProperSupportOfInnerClassesInCallableReferenceLHS`, 2.5: `matchQualifierPartsAndClassesForLhs`,
+/// `addImplicitTypeArguments`).
 pub fn resolve_lhs_as_type(host: &dyn ResolutionHost, reference: ExprRef) -> Option<CallableReferenceLhsAsType> {
     let ExprKind::CallableReference(info) = host.expr_kind(reference) else { return None };
     let lhs = info.explicit_receiver?;
