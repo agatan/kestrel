@@ -301,7 +301,7 @@ fn has_dependency_to_other_type_variables(c: &NewConstraintSystemImpl<'_>, v: Ty
 fn has_dependency_to_other_type_variable(c: &NewConstraintSystemImpl<'_>, constraint: &Constraint, owner: TypeVarId) -> bool {
     let ctx = c.ctx();
     ctx.arguments_count(ctx.lower_bound_if_flexible(constraint.type_)) != 0
-        && ctx.contains(constraint.type_, &mut |it| match ctx.type_constructor(it) {
+        && ctx.contains(constraint.type_, &mut |it| match ctx.non_class_type_constructor(it) {
             TypeConstructor::TypeVariable(x) => x != owner && c.not_fixed_type_variables().contains_key(&x),
             _ => false,
         })
@@ -317,7 +317,7 @@ fn compute_ilt_constraints_related_flags(c: &NewConstraintSystemImpl<'_>, v: Typ
     let mut has_proper_non_ilt_constraint = false;
     for it in constraints.iter() {
         let is_proper = is_proper_argument_constraint(c, it);
-        let contains_ilt = ctx.contains(it.type_, &mut |x| ctx.is_integer_literal_type_constructor(ctx.type_constructor(x)));
+        let contains_ilt = ctx.contains(it.type_, &mut |x| ctx.is_integer_literal_type_constructor(ctx.non_class_type_constructor(x)));
         let is_proper_non_ilt = is_proper && !contains_ilt;
         has_proper_non_ilt_equality_constraint = has_proper_non_ilt_equality_constraint || (is_proper_non_ilt && it.kind == ConstraintKind::Equality);
         has_proper_non_ilt_constraint = has_proper_non_ilt_constraint || is_proper_non_ilt;
@@ -372,7 +372,7 @@ fn is_proper_type(c: &NewConstraintSystemImpl<'_>, t: TypeId) -> bool {
 }
 
 fn is_not_fixed_relevant_variable(c: &NewConstraintSystemImpl<'_>, t: TypeId) -> bool {
-    let TypeConstructor::TypeVariable(key) = c.ctx().type_constructor(t) else { return false };
+    let TypeConstructor::TypeVariable(key) = c.ctx().non_class_type_constructor(t) else { return false };
     if !c.not_fixed_type_variables().contains_key(&key) {
         return false;
     }

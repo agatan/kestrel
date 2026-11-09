@@ -243,11 +243,13 @@ fn next_memo_epoch() -> u64 {
 /// stay in the L1/L2 cache for the hot classes).
 const CLASS_FRONT_SLOTS: usize = 4096;
 
-/// A [`CLASS_FRONT`] slot: (session, class id, symbol or `u32::MAX` for none); session
-/// `u32::MAX` marks an empty slot.
-type FrontSlot = (u32, u32, u32);
+/// A [`CLASS_FRONT`] slot: (session, class id, symbol or `u32::MAX` for none, whether the
+/// symbol is a type alias); session `u32::MAX` marks an empty slot. The alias flag answers
+/// the type-alias checks of every type operation (`fullyExpandedType`) without reading the
+/// class data.
+type FrontSlot = (u32, u32, u32, bool);
 
-const EMPTY_SLOT: FrontSlot = (u32::MAX, 0, 0);
+const EMPTY_SLOT: FrontSlot = (u32::MAX, 0, 0, false);
 
 thread_local! {
     /// Per-thread front of the sessions' class memos: hot lookups (`kotlin.Any`, `String`, ...)
@@ -302,6 +304,20 @@ impl Resolver {
 
     /// `session.symbolProvider.getClassLikeSymbolByClassId(id)`.
     pub fn class_like(&self, session: SessionId, id: ClassId) -> Option<ClassSymbol> {
+        self.class_like_with_alias_flag(session, id).0
+    }
+
+    /// The type alias `id` names in `session`, if it names one.
+    #[inline]
+    pub fn type_alias(&self, session: SessionId, id: ClassId) -> Option<ClassSymbol> {
+        match self.class_like_with_alias_flag(session, id) {
+            (Some(c), true) => Some(c),
+            _ => None,
+        }
+    }
+
+    /// [`Self::class_like`] and whether the symbol is a type alias.
+    fn class_like_with_alias_flag(&self, session: SessionId, id: ClassId) -> (Option<ClassSymbol>, bool) {
         let epoch = self.memo_epoch.load(std::sync::atomic::Ordering::Acquire);
         let slot = front_slot(session, id);
         let front = CLASS_FRONT.with_borrow_mut(|(e, slots)| {
@@ -309,20 +325,21 @@ impl Resolver {
                 *e = epoch;
                 slots.fill(EMPTY_SLOT);
             }
-            let (s, c, v) = slots[slot];
-            (s == session.0 && c == id.raw()).then(|| (v != u32::MAX).then(|| ClassSymbol::new(v)))
+            let (s, c, v, alias) = slots[slot];
+            (s == session.0 && c == id.raw()).then(|| ((v != u32::MAX).then(|| ClassSymbol::new(v)), alias))
         });
-        if let Some(c) = front {
-            return c;
+        if let Some(found) = front {
+            return found;
         }
         let s = self.session(session);
         let c = s.class_memo.get_or_compute(id, || self.class_like_uncached(s, id));
+        let alias = c.is_some_and(|c| c.data().like == ClassLikeKind::TypeAlias);
         CLASS_FRONT.with_borrow_mut(|(e, slots)| {
             if *e == epoch {
-                slots[slot] = (session.0, id.raw(), c.map_or(u32::MAX, |c| c.raw()));
+                slots[slot] = (session.0, id.raw(), c.map_or(u32::MAX, |c| c.raw()), alias);
             }
         });
-        c
+        (c, alias)
     }
 
     fn class_like_uncached(&self, s: &ResolveSession, id: ClassId) -> Option<ClassSymbol> {
@@ -578,8 +595,8 @@ impl Resolver {
         match t.kind() {
             TypeKind::Flexible { .. } => ctx.map_types_or_self(t, true, |b| Some(self.fully_expanded_rec(ctx, session, b, expansion, seen))),
             TypeKind::Class { class, .. } => {
-                let Some(sym) = self.class_like(session, *class) else { return t };
-                if sym.data().like != ClassLikeKind::TypeAlias || seen.contains(&sym) {
+                let Some(sym) = self.type_alias(session, *class) else { return t };
+                if seen.contains(&sym) {
                     return t;
                 }
                 let Some(direct) = self.direct_expansion_type(ctx, sym, t, expansion) else { return t };
@@ -848,10 +865,7 @@ impl TypeEnv for SessionEnv<'_> {
 
     fn expand_type_alias(&self, ty: TypeId) -> Option<TypeId> {
         let TypeKind::Class { class, .. } = ty.kind() else { return None };
-        let sym = self.r.class_like(self.s, *class)?;
-        if sym.data().like != ClassLikeKind::TypeAlias {
-            return None;
-        }
+        self.r.type_alias(self.s, *class)?;
         Some(self.r.fully_expanded_type(self.s, ty, &|a| self.r.alias_expansion(a)))
     }
 

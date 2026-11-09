@@ -354,7 +354,8 @@ impl AbstractTypeChecker {
             );
         }
 
-        if let Some(r) = Self::check_subtype_for_special_cases(state, c.lower_bound_if_flexible(prepared_sub), c.upper_bound_if_flexible(prepared_super)) {
+        // The prepared types are expanded already: their bounds need no further expansion.
+        if let Some(r) = Self::check_subtype_for_special_cases(state, prepared_sub.lower_bound_if_flexible(), prepared_super.upper_bound_if_flexible()) {
             H::add_subtype_constraint(state, prepared_sub, prepared_super, is_from_nullability_constraint);
             return r;
         }
@@ -364,7 +365,7 @@ impl AbstractTypeChecker {
             return r;
         }
 
-        Self::is_subtype_of_for_single_classifier_type(state, c.lower_bound_if_flexible(prepared_sub), c.upper_bound_if_flexible(prepared_super))
+        Self::is_subtype_of_for_single_classifier_type(state, prepared_sub.lower_bound_if_flexible(), prepared_super.upper_bound_if_flexible())
     }
 
     fn check_subtype_for_integer_literal_type<H: TypeCheckerHooks>(state: &mut TypeCheckerState<'_, H>, sub: TypeId, sup: TypeId) -> Option<bool> {

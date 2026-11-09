@@ -512,13 +512,13 @@ impl<'a> NewConstraintSystemImpl<'a> {
     fn is_proper_type_impl(&self, t: TypeId) -> bool {
         let ctx = self.ctx();
         !ctx.contains(t, &mut |it| {
-            let captured_type = ctx.as_rigid_type(it).and_then(|r| ctx.as_captured_type_unwrapping_dnn(r));
+            let captured_type = ctx.rigid_as_captured_type_unwrapping_dnn(it);
             let type_to_check = match captured_type {
                 Some(cc) if ctx.capture_status(cc) == ktrs_sema::types::CaptureStatus::FromExpression => ctx.projection(cc).type_or_none(),
                 _ => Some(it),
             };
             let Some(type_to_check) = type_to_check else { return false };
-            let TypeConstructor::TypeVariable(v) = ctx.type_constructor(type_to_check) else { return false };
+            let TypeConstructor::TypeVariable(v) = ctx.non_class_type_constructor(type_to_check) else { return false };
             if self.type_variables_that_are_counted_as_proper_types.as_ref().is_some_and(|s| s.contains(&v)) {
                 return false;
             }

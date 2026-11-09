@@ -35,7 +35,7 @@ pub(crate) fn incorporate(state: &mut InjectorState<'_, '_, '_>, type_variable: 
 fn are_there_recursive_constraints(state: &InjectorState<'_, '_, '_>, constraint: &Constraint, type_variable: TypeVarId) -> bool {
     let ctx = state.ctx;
     let target = TypeConstructor::TypeVariable(type_variable);
-    ctx.contains(constraint.type_, &mut |it| ctx.unwrap_stub_type_variable_constructor(ctx.type_constructor(it)) == target)
+    ctx.contains(constraint.type_, &mut |it| ctx.unwrap_stub_type_variable_constructor(ctx.non_class_type_constructor(it)) == target)
 }
 
 /// `TypeVariableMarker.forEachConstraint(action)`: index loop over the variable's constraint
@@ -345,7 +345,7 @@ fn is_potential_useful_nullability_constraint(state: &InjectorState<'_, '_, '_>,
 fn contains_nested_type_variable(state: &InjectorState<'_, '_, '_>, t: TypeId, target_variable: TypeVarId) -> bool {
     let ctx = state.ctx;
     any_nested_argument(state, t, |state, type_argument| match type_argument.type_or_none() {
-        Some(x) => get_type_variable(state, ctx.unwrap_stub_type_variable_constructor(ctx.type_constructor(x))) == Some(target_variable),
+        Some(x) => get_type_variable(state, ctx.unwrap_stub_type_variable_constructor(ctx.non_class_type_constructor(x))) == Some(target_variable),
         None => false,
     })
 }

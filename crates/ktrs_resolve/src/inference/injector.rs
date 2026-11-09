@@ -276,7 +276,7 @@ fn should_we_skip_constraint(ctx: TypeContext<'_>, type_variable: TypeVarId, con
         return false;
     }
     let constraint_type = constraint.type_;
-    if ctx.type_constructor(constraint_type) == TypeConstructor::TypeVariable(type_variable) {
+    if ctx.non_class_type_constructor(constraint_type) == TypeConstructor::TypeVariable(type_variable) {
         if ctx.is_marked_nullable(ctx.lower_bound_if_flexible(constraint_type)) && constraint.kind == ConstraintKind::Lower {
             return false; // T? <: T
         }
@@ -712,7 +712,7 @@ fn internal_add_subtype_constraint(state: &mut InjectorState<'_, '_, '_>, sub_ty
 /// Extracts a type variable only from a type like `Captured(out T)`.
 fn extract_type_variable_for_subtype(state: &mut InjectorState<'_, '_, '_>, sub_type: TypeId, super_type: TypeId, is_no_infer: bool) -> Option<TypeId> {
     let ctx = state.ctx;
-    let type_marker = ctx.as_rigid_type(sub_type).and_then(|r| ctx.as_captured_type_unwrapping_dnn(r))?;
+    let type_marker = ctx.rigid_as_captured_type_unwrapping_dnn(sub_type)?;
     let projection = ctx.projection(type_marker);
     let projection_type = projection.type_or_none()?;
     if projection.kind() == Some(Variance::In) {
@@ -756,7 +756,8 @@ fn extract_type_variable_for_subtype(state: &mut InjectorState<'_, '_, '_>, sub_
 /// - `Foo? <: T & Any` => ERROR (for K2 only); `Foo <: T & Any` => `Foo <: T`
 fn simplify_lower_constraint(state: &mut InjectorState<'_, '_, '_>, type_variable: TypeId, sub_type: TypeId, is_no_infer: bool, is_from_nullability_constraint: bool) -> bool {
     let ctx = state.ctx;
-    let sub_type_constructor = ctx.type_constructor(sub_type);
+    // Only compared with type variable constructors.
+    let sub_type_constructor = ctx.non_class_type_constructor(sub_type);
     let lower_constraint = match type_variable.kind() {
         TypeKind::Flexible { lower, upper } | TypeKind::Dynamic { lower, upper } => {
             debug_assert!(
@@ -878,8 +879,8 @@ fn simplify_upper_constraint(state: &mut InjectorState<'_, '_, '_>, type_variabl
 
 fn simplify_constraint_for_possible_intersection_sub_type(state: &mut InjectorState<'_, '_, '_>, sub_type: TypeId, super_type: TypeId, is_no_infer: bool) -> Option<bool> {
     let ctx = state.ctx;
-    let sub_type = ctx.lower_bound_if_flexible(sub_type);
-    let tc = ctx.type_constructor(sub_type);
+    // An intersection type is never a type alias: no expansion is needed to rule others out.
+    let tc = ctx.non_class_type_constructor(sub_type);
     if !ctx.is_intersection(tc) {
         return None;
     }

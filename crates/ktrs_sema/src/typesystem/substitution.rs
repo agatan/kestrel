@@ -299,7 +299,9 @@ impl AbstractConeSubstitutor for ConeTypeSubstitutorByTypeConstructor {
         if !tu::is_lookup_tag_based(t) && !matches!(t.kind(), TypeKind::Stub { .. } | TypeKind::TypeVariable { .. }) {
             return None;
         }
-        let c = ctx.type_constructor(t);
+        // Only class and error keys can match the constructor of an expanded type alias.
+        let class_keys = self.map.iter().any(|(k, _)| matches!(k, TypeConstructor::Class(_) | TypeConstructor::Error(_)));
+        let c = if class_keys { ctx.type_constructor(t) } else { ctx.non_class_type_constructor(t) };
         let new = self.map.iter().find(|(k, _)| *k == c).map(|(_, v)| *v)?;
         let approximated = if self.approximate_integer_literals { super::integer_literals::approximate_integer_literal_type(new, None) } else { new };
         Some(tu::with_combined_attributes_from(update_nullability_if_needed(ctx, approximated, t), t))

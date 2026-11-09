@@ -126,7 +126,7 @@ pub fn extract_all_containing_type_variables(ctx: TypeContext<'_>, t: TypeId) ->
 
 fn extract_all_containing_type_variables_no_capture_type_processing(ctx: TypeContext<'_>, t: TypeId, result: &mut SmallVec<[TypeVarId; 4]>) {
     ctx.contains(t, &mut |nested| {
-        if let TypeConstructor::TypeVariable(v) = ctx.unwrap_stub_type_variable_constructor(ctx.type_constructor(nested)) {
+        if let TypeConstructor::TypeVariable(v) = ctx.unwrap_stub_type_variable_constructor(ctx.non_class_type_constructor(nested)) {
             if !result.contains(&v) {
                 result.push(v);
             }
@@ -149,7 +149,7 @@ pub fn is_proper_type_for_fixation(
     // But at the same time, we don't forbid fixing into T := MutableList<F>
     // Exception: semi-fixing to other type variables is allowed during overload resolution by lambda return type
     if !allow_semi_fixation_to_other_type_variables {
-        if let TypeConstructor::TypeVariable(v) = ctx.type_constructor(t) {
+        if let TypeConstructor::TypeVariable(v) = ctx.non_class_type_constructor(t) {
             if is_not_fixed(v) {
                 return false;
             }
@@ -173,7 +173,7 @@ fn extract_projections_for_all_captured_types_internal(ctx: TypeContext<'_>, t: 
         }
         return;
     }
-    let simple_base_type = ctx.as_rigid_type(t).and_then(|r| ctx.as_captured_type_unwrapping_dnn(r));
+    let simple_base_type = ctx.rigid_as_captured_type_unwrapping_dnn(t);
     let projection_type = match simple_base_type {
         Some(cc) => {
             let Some(argument_type) = ctx.projection(cc).type_or_none() else { return };
@@ -195,7 +195,7 @@ fn extract_projections_for_all_captured_types_internal(ctx: TypeContext<'_>, t: 
 /// `KotlinTypeMarker.containsTypeVariable(typeVariable)`.
 pub fn contains_type_variable(ctx: TypeContext<'_>, t: TypeId, type_variable: TypeVarId) -> bool {
     let target = TypeConstructor::TypeVariable(type_variable);
-    if ctx.contains(t, &mut |x| ctx.unwrap_stub_type_variable_constructor(ctx.type_constructor(x)) == target) {
+    if ctx.contains(t, &mut |x| ctx.unwrap_stub_type_variable_constructor(ctx.non_class_type_constructor(x)) == target) {
         return true;
     }
     extract_projections_for_all_captured_types(ctx, t)

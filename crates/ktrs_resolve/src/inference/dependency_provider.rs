@@ -101,7 +101,7 @@ impl TypeVariableDependencyInformationProvider {
         for variable_with_constraints in c.not_fixed_type_variables().values() {
             let from = variable_with_constraints.type_variable;
             for constraint in variable_with_constraints.constraints().borrow().iter() {
-                let constraint_type_constructor = ctx.type_constructor(constraint.type_);
+                let constraint_type_constructor = ctx.non_class_type_constructor(constraint.type_);
                 for_all_my_type_variables(c, constraint.type_, |it| {
                     self.deep_type_variable_dependencies.entry(from).or_default().insert(it);
                     self.deep_type_variable_dependencies.entry(it).or_default().insert(from);
@@ -224,7 +224,7 @@ fn my_type_variable(c: &NewConstraintSystemImpl<'_>, tc: TypeConstructor) -> Opt
 fn for_all_my_type_variables(c: &NewConstraintSystemImpl<'_>, t: TypeId, mut action: impl FnMut(TypeVarId)) {
     let ctx = c.ctx();
     ctx.contains(t, &mut |it| {
-        if let Some(v) = my_type_variable(c, ctx.type_constructor(it)) {
+        if let Some(v) = my_type_variable(c, ctx.non_class_type_constructor(it)) {
             action(v);
         }
         false

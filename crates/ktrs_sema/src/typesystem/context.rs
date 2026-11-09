@@ -188,9 +188,19 @@ impl<'a> TypeContext<'a> {
         self.as_captured_type(self.original_if_definitely_not_nullable(t))
     }
 
+    /// `asRigidType()?.asCapturedTypeUnwrappingDnn()`. A type alias expands to a class or
+    /// error type, never to a captured type, so no expansion (class lookup) is needed.
+    #[inline]
+    pub fn rigid_as_captured_type_unwrapping_dnn(self, t: TypeId) -> Option<CapturedConstructorId> {
+        if flexible_bounds(t).is_some() {
+            return None;
+        }
+        self.as_captured_type_unwrapping_dnn(t)
+    }
+
     /// `isCapturedType()`.
     pub fn is_captured_type(self, t: TypeId) -> bool {
-        self.as_rigid_type(t).and_then(|r| self.as_captured_type_unwrapping_dnn(r)).is_some()
+        self.rigid_as_captured_type_unwrapping_dnn(t).is_some()
     }
 
     /// `asDefinitelyNotNullType()`; returns the original type.
@@ -208,9 +218,10 @@ impl<'a> TypeContext<'a> {
         self.as_definitely_not_null_type(t).unwrap_or(t)
     }
 
-    /// `isDefinitelyNotNullType()`.
+    /// `isDefinitelyNotNullType()` (`asRigidType()` is not needed: an expanded alias is never a
+    /// definitely-not-null type).
     pub fn is_definitely_not_null_type(self, t: TypeId) -> bool {
-        self.as_rigid_type(t).is_some_and(|r| matches!(r.kind(), TypeKind::DefinitelyNotNull { .. }))
+        matches!(t.kind(), TypeKind::DefinitelyNotNull { .. })
     }
 
     /// `KotlinTypeMarker.isMarkedNullable()`: `fullyExpandedType().isMarkedNullable`.
@@ -259,6 +270,19 @@ impl<'a> TypeContext<'a> {
         match flexible_bounds(t) {
             Some((lower, _)) => self.type_constructor_rigid(lower),
             None => self.type_constructor_rigid(self.as_rigid_type(t).unwrap_or(t)),
+        }
+    }
+
+    /// [`Self::type_constructor`] for checks against constructors that a type alias expansion
+    /// cannot produce: type variables, stubs, type parameters, captured, intersection and
+    /// integer literal types. An alias expands to a class or error type, so it only differs from
+    /// `typeConstructor()` by keeping an alias's own class constructor, without a class lookup.
+    /// Not for class constructors (`Nothing`, `Any`, ...), which an alias can stand for.
+    #[inline]
+    pub fn non_class_type_constructor(self, t: TypeId) -> TypeConstructor {
+        match flexible_bounds(t) {
+            Some((lower, _)) => self.type_constructor_rigid(lower),
+            None => self.type_constructor_rigid(t),
         }
     }
 
