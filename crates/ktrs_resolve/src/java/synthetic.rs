@@ -14,10 +14,12 @@
 //! (`hiddenStatusOfCall`), `isJavaTypeOnThePath`, unstable smart cast marking and
 //! `originalForSubstitutionOverrideAttr`.
 
+use std::cell::RefCell;
 use std::sync::LazyLock;
 
 use parking_lot::RwLock;
 use rustc_hash::{FxHashMap, FxHashSet};
+use smallvec::SmallVec;
 
 use ktrs_sema::hir::Modality;
 use ktrs_sema::name::{CallableId, Name};
@@ -128,17 +130,41 @@ pub fn property_names_by_set_method_name(method: Name) -> Vec<Name> {
     .collect()
 }
 
+/// Accessor names derived from a name by the conventions below (at most three).
+pub type AccessorNames = SmallVec<[Name; 3]>;
+
+thread_local! {
+    /// Per-thread memos of [`possible_get_method_names`] and
+    /// [`property_names_candidates_by_accessor_name`]: pure functions of a name, asked for every
+    /// property lookup through a Java class scope (string building and name interning otherwise).
+    static GET_METHOD_NAMES: RefCell<FxHashMap<Name, AccessorNames>> = RefCell::default();
+    static PROPERTY_NAME_CANDIDATES: RefCell<FxHashMap<Name, AccessorNames>> = RefCell::default();
+}
+
+fn memoized(memo: &'static std::thread::LocalKey<RefCell<FxHashMap<Name, AccessorNames>>>, name: Name, compute: fn(Name) -> AccessorNames) -> AccessorNames {
+    if let Some(v) = memo.with_borrow(|m| m.get(&name).cloned()) {
+        return v;
+    }
+    let v = compute(name);
+    memo.with_borrow_mut(|m| m.insert(name, v.clone()));
+    v
+}
+
 /// `possibleGetMethodNames`.
-pub fn possible_get_method_names(property: Name) -> Vec<Name> {
+pub fn possible_get_method_names(property: Name) -> AccessorNames {
+    memoized(&GET_METHOD_NAMES, property, compute_possible_get_method_names)
+}
+
+fn compute_possible_get_method_names(property: Name) -> AccessorNames {
     if property.is_special() {
-        return Vec::new();
+        return AccessorNames::new();
     }
     let id = property.as_str();
-    let Some(first) = id.chars().next() else { return Vec::new() };
+    let Some(first) = id.chars().next() else { return AccessorNames::new() };
     if !(first.is_alphabetic() || first == '_' || first == '$') || first.is_ascii_uppercase() {
-        return Vec::new();
+        return AccessorNames::new();
     }
-    let mut result = Vec::with_capacity(3);
+    let mut result = AccessorNames::new();
     if starts_with_is_prefix(id) {
         result.push(property);
     }
@@ -163,15 +189,19 @@ pub fn set_method_name(getter: Name) -> Name {
 }
 
 /// `getPropertyNamesCandidatesByAccessorName`.
-pub fn property_names_candidates_by_accessor_name(name: Name) -> Vec<Name> {
+pub fn property_names_candidates_by_accessor_name(name: Name) -> AccessorNames {
+    memoized(&PROPERTY_NAME_CANDIDATES, name, compute_property_names_candidates_by_accessor_name)
+}
+
+fn compute_property_names_candidates_by_accessor_name(name: Name) -> AccessorNames {
     let s = name.as_str();
     if s.starts_with("get") || s.starts_with("is") {
         return property_name_by_get_method_name(name).into_iter().collect();
     }
     if s.starts_with("set") {
-        return property_names_by_set_method_name(name);
+        return property_names_by_set_method_name(name).into_iter().collect();
     }
-    super::jvm_signatures::property_name_candidates_by_special_getter_name(name)
+    super::jvm_signatures::property_name_candidates_by_special_getter_name(name).into_iter().collect()
 }
 
 // ----------------------------------------------------------------------------- symbols
@@ -466,12 +496,12 @@ mod tests {
     #[test]
     fn names() {
         let n = |s: &str| Name::new(s);
-        assert_eq!(possible_get_method_names(n("name")), vec![n("getName"), n("getNAME")]);
+        assert_eq!(possible_get_method_names(n("name")).to_vec(), vec![n("getName"), n("getNAME")]);
         assert_eq!(
-            possible_get_method_names(n("isEmpty")),
+            possible_get_method_names(n("isEmpty")).to_vec(),
             vec![n("isEmpty"), n("getIsEmpty"), n("getISEmpty")]
         );
-        assert_eq!(possible_get_method_names(n("url")), vec![n("getUrl"), n("getURL")]);
+        assert_eq!(possible_get_method_names(n("url")).to_vec(), vec![n("getUrl"), n("getURL")]);
         assert_eq!(property_name_by_get_method_name(n("getURL")), Some(n("url")));
         assert_eq!(property_name_by_get_method_name(n("getURLConnection")), Some(n("urlConnection")));
         assert_eq!(property_name_by_get_method_name(n("getaX")), None);

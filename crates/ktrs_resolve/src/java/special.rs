@@ -290,7 +290,7 @@ impl JavaClassUseSiteMemberScope {
         let receivers: Vec<TypeId> = sig.context_parameters.iter().map(|p| p.ty).chain(sig.receiver).collect();
         let is_var = d.status.get().is_some_and(|s| s.has(sf::IS_VAR));
         let getter_names = match self.builtin_special_property_getter_name(property) {
-            Some(n) => vec![n],
+            Some(n) => smallvec::smallvec![n],
             None => possible_get_method_names(d.id.name),
         };
         let current = self.descriptor_without_return(f);
