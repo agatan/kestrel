@@ -86,6 +86,17 @@ impl ReceiverValue {
                 // intersection of the original and smart cast types is the expression type).
                 let t = host.resolved_type(e);
                 let t = match host.expr_kind(e) {
+                    ExprKind::SmartCast { smartcast_type, is_stable: false, original, .. } if !smartcast_type.is_error() => {
+                        // `FirUnstableSmartcastTypeScope`: members of the smart cast type are
+                        // found, and rejected by `CheckDispatchReceiver`.
+                        let smartcast_scope = ss.type_scope(smartcast_type, CallableCopyTypeCalculator::DoNothing);
+                        let original_scope = ss.type_scope(host.resolved_type(original), CallableCopyTypeCalculator::DoNothing);
+                        return match (smartcast_scope, original_scope) {
+                            (Some(s), Some(o)) => Some(crate::member_scopes::unstable_smartcast::unstable_smartcast_scope(s, o)),
+                            (s, None) => s,
+                            (None, o) => o,
+                        };
+                    }
                     ExprKind::SmartCast { smartcast_type, .. } if !smartcast_type.is_error() => host.resolved_type(e),
                     _ => t,
                 };

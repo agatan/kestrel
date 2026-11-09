@@ -171,6 +171,10 @@ pub fn check_dispatch_receiver(host: &mut dyn ResolutionHost, candidate: &Candid
     let ctx = host.session().ctx;
     let t = dispatch.resolved_type(host);
     let is_receiver_unsafe = !ktrs_sema::typesystem::checker::AbstractNullabilityChecker::is_subtype_of_any_ctx(ctx, t);
+    let is_candidate_from_unstable_smartcast = match (candidate.origin_scope, candidate.symbol()) {
+        (Some(super::super::candidate::OriginScope::Type(scope)), CandidateSymbol::Callable(s)) => crate::member_scopes::unstable_smartcast::is_symbol_from_unstable_smartcast(scope, s),
+        _ => false,
+    };
     // Unstable smart casts on the explicit receiver.
     let explicit = match candidate.call_info.explicit_receiver {
         Some(super::super::call_info::ExplicitReceiver::Expr(e)) => Some(e),
@@ -182,12 +186,12 @@ pub fn check_dispatch_receiver(host: &mut dyn ResolutionHost, candidate: &Candid
             _ => e,
         };
         match host.expr_kind(e) {
-            ExprKind::SmartCast { original, is_stable, smartcast_type } => Some((e, original, is_stable, smartcast_type)),
+            ExprKind::SmartCast { original, is_stable, smartcast_type, .. } => Some((e, original, is_stable, smartcast_type)),
             _ => None,
         }
     });
     if let Some((e, original, false, smartcast_type)) = smartcasted {
-        if is_receiver_unsafe && !is_unsafe_as_dispatch_receiver(ctx, smartcast_type) {
+        if is_candidate_from_unstable_smartcast || (is_receiver_unsafe && !is_unsafe_as_dispatch_receiver(ctx, smartcast_type)) {
             let target = candidate
                 .symbol()
                 .callable()
@@ -217,6 +221,9 @@ pub fn check_dispatch_receiver(host: &mut dyn ResolutionHost, candidate: &Candid
             _ => t,
         };
         return sink.yield_diagnostic(ResolutionDiagnostic::InapplicableUnsafeReceiver { actual_type });
+    }
+    if is_candidate_from_unstable_smartcast {
+        return sink.yield_diagnostic(ResolutionDiagnostic::InapplicableWrongReceiver { expected_type: None, actual_type: None });
     }
     Ok(())
 }

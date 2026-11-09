@@ -286,7 +286,16 @@ pub enum ExprKind {
     /// `FirCollectionLiteral`.
     CollectionLiteral,
     /// `FirSmartCastExpression`.
-    SmartCast { original: ExprRef, is_stable: bool, smartcast_type: TypeId },
+    SmartCast {
+        original: ExprRef,
+        is_stable: bool,
+        smartcast_type: TypeId,
+        /// `smartcastStability` (rendered by SMARTCAST_IMPOSSIBLE).
+        stability: ktrs_sema::hir::SmartcastStability,
+        /// The callee name of `original` (the `CALLEE_NAME` of SMARTCAST_IMPOSSIBLE); `None`
+        /// for expressions without a named callee.
+        callee_name: Option<&'static str>,
+    },
     /// `FirCheckNotNullCall` (`x!!`); `candidate` of its not yet completed synthetic call.
     CheckNotNull { argument: ExprRef, candidate: Option<CandidateRef> },
     /// `FirCheckedSafeCallSubject`.

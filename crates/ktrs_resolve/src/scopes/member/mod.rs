@@ -55,6 +55,7 @@ pub mod session;
 pub mod subst;
 pub mod substitution;
 pub mod synthesized;
+pub mod unstable_smartcast;
 pub mod use_site;
 pub mod visibility;
 

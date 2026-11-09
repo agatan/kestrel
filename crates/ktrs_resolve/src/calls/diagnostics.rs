@@ -264,8 +264,18 @@ fn map_inapplicable_candidate_error(host: &dyn ResolutionHost, candidate: &Candi
             ResolutionDiagnostic::InfixCallOfNonInfixFunction { function } => Some(d("INFIX_MODIFIER_REQUIRED", source, vec![render_symbol(CandidateSymbol::Callable(*function))])),
             ResolutionDiagnostic::OperatorCallOfNonOperatorFunction { function } => Some(d("OPERATOR_MODIFIER_REQUIRED", source, vec![render_symbol(CandidateSymbol::Callable(*function))])),
             ResolutionDiagnostic::OperatorCallOfConstructor { constructor } => Some(d("OPERATOR_CALL_ON_CONSTRUCTOR", source, vec![constructor.name().as_str().to_string()])),
-            ResolutionDiagnostic::UnstableSmartCast { argument, target_type, is_cast_to_not_null, .. } => {
-                Some(d("SMARTCAST_IMPOSSIBLE", host.expr_source(*argument), vec![render_type(*target_type), is_cast_to_not_null.to_string()]))
+            ResolutionDiagnostic::UnstableSmartCast { argument, target_type, is_cast_to_not_null, is_implicit_invoke_receiver } => {
+                // `SMARTCAST_IMPOSSIBLE(targetType, argument, argument.smartcastStability.description, isCastToNotNull)`.
+                let (name, stability) = match host.expr_kind(*argument) {
+                    ExprKind::SmartCast { callee_name, stability, .. } => (callee_name.unwrap_or("???"), stability),
+                    other => panic!("unstable smart cast argument is not a smart cast: {other:?}"),
+                };
+                let factory = if *is_implicit_invoke_receiver { "SMARTCAST_IMPOSSIBLE_ON_IMPLICIT_INVOKE_RECEIVER" } else { "SMARTCAST_IMPOSSIBLE" };
+                Some(d(
+                    factory,
+                    host.expr_source(*argument),
+                    vec![crate::checkers::renderers::TypeRenderer::new(&[*target_type]).render(*target_type), name.to_string(), crate::checkers::expression::type_mismatch::stability_description(stability).to_string(), is_cast_to_not_null.to_string()],
+                ))
             }
             ResolutionDiagnostic::DslScopeViolation { callee } => Some(d("DSL_SCOPE_VIOLATION", source, vec![render_symbol(*callee)])),
             ResolutionDiagnostic::InferenceError(e) => {

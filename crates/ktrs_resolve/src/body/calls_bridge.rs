@@ -973,7 +973,26 @@ impl ResolutionHost for BodyResolver {
             ExprKind::QualifiedErrorAccess { selector, .. } => K::QualifiedErrorAccess { selector: xref(*selector) },
             ExprKind::CollectionLiteral { .. } => K::CollectionLiteral,
             ExprKind::SmartCast { original, smartcast_type, stability, .. } => {
-                K::SmartCast { original: xref(*original), is_stable: *stability == ktrs_sema::hir::SmartcastStability::StableValue, smartcast_type: *smartcast_type }
+                let mut unwrapped = *original;
+                while let ExprKind::SmartCast { original, .. } = &arena.expr(unwrapped).kind {
+                    unwrapped = *original;
+                }
+                let callee_name = match &arena.expr(unwrapped).kind {
+                    ExprKind::QualifiedAccess { callee, .. } | ExprKind::Call { callee, .. } => match callee {
+                        Reference::Named { name, .. } | Reference::ResolvedNamed { name, .. } | Reference::ConeError { name, .. } | Reference::WithCandidate { name, .. } => Some(name.as_str()),
+                        Reference::ResolvedError(e) => Some(e.name.as_str()),
+                        Reference::This { .. } | Reference::BoundThis(_) | Reference::ImplicitThis(_) => Some("this"),
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                K::SmartCast {
+                    original: xref(*original),
+                    is_stable: *stability == ktrs_sema::hir::SmartcastStability::StableValue,
+                    smartcast_type: *smartcast_type,
+                    stability: *stability,
+                    callee_name,
+                }
             }
             ExprKind::CheckNotNull { argument } => K::CheckNotNull { argument: xref(*argument), candidate: self.calls.candidate_of.get(&r).cloned() },
             ExprKind::CheckedSafeCallSubject { original_receiver } => K::CheckedSafeCallSubject { original_receiver: xref(*original_receiver) },
