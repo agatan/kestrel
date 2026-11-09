@@ -273,7 +273,12 @@ impl ControlFlowGraphBuilder {
     pub fn enter_function<H: DfaHost + ?Sized>(&mut self, host: &H, function: DeclKey) -> (Option<NodeId>, NodeId) {
         let decl = hir_decl(host.hir_file(), function);
         let (name, is_local_named) = match &decl.kind {
-            DeclKind::Function(f) => (decl.name.as_str().to_string(), f.is_local),
+            // `status.visibility == Visibilities.Local`: the HIR of members of local classes is
+            // local too (a member resolved on demand is entered inside another body).
+            DeclKind::Function(f) => {
+                let status = host.local_property_symbol(function).and_then(|s| s.data().status.get().copied());
+                (decl.name.as_str().to_string(), f.is_local && status.is_none_or(|s| s.visibility == hir::Visibility::Local))
+            }
             DeclKind::PropertyAccessor(a) => ((if a.is_getter { "<getter>" } else { "<setter>" }).to_string(), false),
             DeclKind::Constructor(_) => ("<init>".to_string(), false),
             k => panic!("Unknown function: {:?}", k),

@@ -669,7 +669,6 @@ fn wrong_annotation_target() {
 }
 
 #[test]
-#[ignore = "needs on-demand return types of local class members (ReturnTypeCalculatorWithJump, designationMapForLocalClasses)"]
 fn local_class_members_use_implicit_types_of_later_functions() {
     if stdlib_jar().is_none() {
         return;

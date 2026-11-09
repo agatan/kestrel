@@ -106,6 +106,12 @@ pub struct BodyResolver {
     pub containing_safe_call_expression: Option<ExprId>,
     /// `FirAbstractContractResolveTransformerDispatcher.insideContractDescription`.
     pub inside_contract_description: bool,
+    /// `designationMapForLocalClasses`: the members (and their accessors) of the local classes
+    /// whose bodies are being transformed, with the context of their class body.
+    pub local_class_members: rustc_hash::FxHashMap<DeclId, super::implicit::LocalClassMember>,
+    /// Local class members already transformed by a jump of the return type calculator; the
+    /// class body skips them.
+    pub jumped_local_members: rustc_hash::FxHashSet<(Option<BodyId>, DeclId)>,
 }
 
 impl BodyResolver {
@@ -151,6 +157,8 @@ impl BodyResolver {
             implicit_type_only,
             containing_safe_call_expression: None,
             inside_contract_description: false,
+            local_class_members: Default::default(),
+            jumped_local_members: Default::default(),
         }
     }
 

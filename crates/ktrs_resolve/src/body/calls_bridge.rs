@@ -1049,6 +1049,10 @@ impl ResolutionHost for BodyResolver {
         super::implicit::return_type(self.phase, symbol)
     }
 
+    fn prepare_return_type(&mut self, symbol: CallableSymbol) {
+        self.jump_to_local_class_member(symbol);
+    }
+
     fn inference_session(&self) -> Option<completion::InferenceSession> {
         self.inference_session.clone()
     }

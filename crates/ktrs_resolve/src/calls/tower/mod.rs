@@ -324,6 +324,9 @@ impl<'a, 'h> TowerResolver<'a, 'h> {
         let factory = task.factory.clone();
         let should_stop_resolve = || collector.borrow().should_stop_resolve();
         let mut consumer = |ctx: &mut TowerContext<'_>, c: LevelCandidate| -> CandidateApplicability {
+            if let CandidateSymbol::Callable(s) = c.symbol {
+                ctx.host.prepare_return_type(s);
+            }
             let candidate = factory.create_candidate(
                 &*ctx.host,
                 &info,

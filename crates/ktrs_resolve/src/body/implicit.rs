@@ -163,6 +163,7 @@ impl BodyResolver {
         if let Some(t) = symbol.data().return_type.get() {
             return *t;
         }
+        self.jump_to_local_class_member(symbol);
         return_type(self.phase, symbol)
     }
 
@@ -189,6 +190,126 @@ impl BodyResolver {
                 });
             }
         }
+    }
+}
+
+// ------------------------------------------------------------------ local classes
+
+/// The context of a local class body (`outerTowerDataContexts` and the designation through the
+/// enclosing local classes of `ReturnTypeCalculatorWithJump`), saved when the class body is
+/// entered: a member resolved on demand is transformed in it.
+#[derive(Clone)]
+pub struct LocalClassBodyContext {
+    regular: super::context::RegularTowerDataContexts,
+    containers: Vec<Container>,
+    containing_class_declarations: Vec<ClassSymbol>,
+    type_parameter_scopes: Vec<std::sync::Arc<[ktrs_sema::types::TypeParamId]>>,
+    containing_declarations: Vec<crate::calls::ContainingDeclaration>,
+    public_api_inline_function: Option<CallableSymbol>,
+    is_inside_assignment_rhs: bool,
+    is_inside_annotation_context: bool,
+}
+
+/// An entry of `designationMapForLocalClasses`: a member declaration (function or property) of
+/// a local class whose body is being transformed.
+#[derive(Clone)]
+pub struct LocalClassMember {
+    body: Option<ktrs_sema::hir::BodyId>,
+    member: DeclId,
+    class: std::rc::Rc<LocalClassBodyContext>,
+}
+
+impl BodyResolver {
+    /// Makes the functions and properties of the local class whose body is the current context
+    /// resolvable on demand (`runContractAndBodiesResolutionForLocalClass` creating its
+    /// `ReturnTypeCalculatorWithJump`). Returns the registered keys for
+    /// [`Self::exit_local_class_body`].
+    pub fn enter_local_class_body(&mut self, members: &[DeclId]) -> Vec<DeclId> {
+        let class = std::rc::Rc::new(LocalClassBodyContext {
+            regular: self.context.regular.clone(),
+            containers: self.context.containers.clone(),
+            containing_class_declarations: self.context.containing_class_declarations.clone(),
+            type_parameter_scopes: self.context.type_parameter_scopes.clone(),
+            containing_declarations: self.calls.containing_declarations.clone(),
+            public_api_inline_function: self.context.public_api_inline_function,
+            is_inside_assignment_rhs: self.context.is_inside_assignment_rhs,
+            is_inside_annotation_context: self.context.is_inside_annotation_context,
+        });
+        let mut keys = Vec::new();
+        for &m in members {
+            match &self.arena.decls[m.idx()].kind {
+                DeclKind::Function(_) => keys.push((m, m)),
+                // Accessors are resolved with their property.
+                DeclKind::Property(p) => keys.extend([Some(m), p.getter, p.setter].into_iter().flatten().map(|d| (d, m))),
+                _ => {}
+            }
+        }
+        for &(key, member) in &keys {
+            self.local_class_members.insert(key, LocalClassMember { body: self.body_id, member, class: class.clone() });
+        }
+        keys.into_iter().map(|(k, _)| k).collect()
+    }
+
+    /// The class body of [`Self::enter_local_class_body`] is complete: its members have types.
+    pub fn exit_local_class_body(&mut self, keys: Vec<DeclId>) {
+        for k in keys {
+            self.local_class_members.remove(&k);
+        }
+    }
+
+    /// Whether the class body loop must skip member `m` (transformed by a jump).
+    pub fn is_jumped_local_member(&self, m: DeclId) -> bool {
+        self.jumped_local_members.contains(&(self.body_id, m))
+    }
+
+    /// `ReturnTypeCalculatorWithJump.resolveDeclaration` for a member of a local class whose
+    /// body is being transformed: the member is transformed now, in the context of its class
+    /// body, unless its type is known or being computed (then [`return_type`] gives the type or
+    /// the recursion error). Unlike FIR (`implicitTypeOnly` designated transformer, then the
+    /// class body transforms the member again without its resolved body), the member is
+    /// transformed completely once and skipped by its class body.
+    pub fn jump_to_local_class_member(&mut self, symbol: CallableSymbol) {
+        let data = symbol.data();
+        if data.return_type.get().is_some() || is_computing(symbol) {
+            return;
+        }
+        let Origin::Local { body, decl, .. } = data.origin else { return };
+        if self.body_id != Some(body) {
+            return;
+        }
+        let Some(entry) = self.local_class_members.get(&decl).filter(|e| e.body == self.body_id) else { return };
+        let (member, class) = (entry.member, entry.class.clone());
+        if let Some(super::LocalSymbol::Callable(m)) = self.local_symbol(member) {
+            if is_computing(m) {
+                return;
+            }
+        }
+        if !self.jumped_local_members.insert((self.body_id, member)) {
+            return;
+        }
+        let mut saved = (*class).clone();
+        self.swap_local_class_body_context(&mut saved);
+        let safe_call = self.containing_safe_call_expression.take();
+        let contract = std::mem::replace(&mut self.inside_contract_description, false);
+        let defer_getter = std::mem::replace(&mut self.defer_getter_return_type, false);
+        let implicit_type_only = std::mem::replace(&mut self.implicit_type_only, false);
+        self.transform_declaration(ktrs_sema::hir::DeclRef::Local(member));
+        self.implicit_type_only = implicit_type_only;
+        self.defer_getter_return_type = defer_getter;
+        self.inside_contract_description = contract;
+        self.containing_safe_call_expression = safe_call;
+        self.swap_local_class_body_context(&mut saved);
+    }
+
+    fn swap_local_class_body_context(&mut self, c: &mut LocalClassBodyContext) {
+        std::mem::swap(&mut self.context.regular, &mut c.regular);
+        std::mem::swap(&mut self.context.containers, &mut c.containers);
+        std::mem::swap(&mut self.context.containing_class_declarations, &mut c.containing_class_declarations);
+        std::mem::swap(&mut self.context.type_parameter_scopes, &mut c.type_parameter_scopes);
+        std::mem::swap(&mut self.calls.containing_declarations, &mut c.containing_declarations);
+        std::mem::swap(&mut self.context.public_api_inline_function, &mut c.public_api_inline_function);
+        std::mem::swap(&mut self.context.is_inside_assignment_rhs, &mut c.is_inside_assignment_rhs);
+        std::mem::swap(&mut self.context.is_inside_annotation_context, &mut c.is_inside_annotation_context);
     }
 }
 

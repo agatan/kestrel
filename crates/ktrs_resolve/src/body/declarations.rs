@@ -216,8 +216,15 @@ impl BodyResolver {
                     let build = !this.implicit_type_only;
                     this.with_dfa(|d, h| d.enter_class(h, key, build));
                     this.with_container(Container::Class { symbol: sym, decl: key, is_anonymous_object: false }, |this| {
+                        let jumps = is_local.then(|| this.enter_local_class_body(&c.declarations));
                         for &m in &c.declarations {
+                            if is_local && this.is_jumped_local_member(m) {
+                                continue;
+                            }
                             this.transform_member(r, m);
+                        }
+                        if let Some(keys) = jumps {
+                            this.exit_local_class_body(keys);
                         }
                     });
                     this.with_dfa(|d, h| {
@@ -229,6 +236,12 @@ impl BodyResolver {
                 })
             })
         });
+    }
+
+    /// A member of a local class or anonymous object (`Computing` status for its implicit type:
+    /// other members may ask for it before it is transformed).
+    fn is_local_class_member(&self, r: DeclRef) -> bool {
+        matches!(r, DeclRef::Local(_)) && matches!(self.context.container_if_any(), Some(Container::Class { .. }))
     }
 
     /// A member declaration of a class (same arena as the class).
@@ -314,9 +327,13 @@ impl BodyResolver {
                 let build = !this.implicit_type_only;
                 this.with_dfa(|d, h| d.enter_class(h, key, build));
                 this.with_container(Container::Class { symbol: sym, decl: key, is_anonymous_object: true }, |this| {
+                    let jumps = this.enter_local_class_body(&c.declarations);
                     for &m in &c.declarations {
-                        this.transform_declaration(DeclRef::Local(m));
+                        if !this.is_jumped_local_member(m) {
+                            this.transform_declaration(DeclRef::Local(m));
+                        }
                     }
+                    this.exit_local_class_body(jumps);
                 });
                 this.with_dfa(|d, h| {
             if let Some(r) = d.exit_class(h, key) {
@@ -479,7 +496,7 @@ impl BodyResolver {
         if matches!(r, DeclRef::Local(_)) && !matches!(self.context.container_if_any(), Some(Container::Class { .. })) {
             self.context.store_function(name, sym);
         }
-        let computing = has_implicit_type && matches!(r, DeclRef::File(_));
+        let computing = has_implicit_type && (matches!(r, DeclRef::File(_)) || self.is_local_class_member(r));
         let _guard = computing.then(|| super::implicit::ComputingGuard::enter(sym));
         let tps: Vec<_> = sym.data().type_parameters.to_vec();
         let key = self.decl_ref_key(r);
@@ -782,7 +799,7 @@ impl BodyResolver {
                 return;
             }
         }
-        let computing = has_implicit_type && matches!(r, DeclRef::File(_));
+        let computing = has_implicit_type && (matches!(r, DeclRef::File(_)) || self.is_local_class_member(r));
         let _guard = computing.then(|| super::implicit::ComputingGuard::enter(sym));
         let tps: Vec<_> = sym.data().type_parameters.to_vec();
         let key = self.decl_ref_key(r);

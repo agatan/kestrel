@@ -350,6 +350,12 @@ pub trait ResolutionHost {
     /// of a declaration, computing implicit types on demand.
     fn return_type(&self, symbol: CallableSymbol) -> TypeId;
 
+    /// Computes the implicit return type of `symbol` now if that needs the host's own state
+    /// (members of the local classes being resolved: the jump of `ReturnTypeCalculatorWithJump`
+    /// along `designationMapForLocalClasses`). Called for every candidate symbol before its
+    /// candidate is created, so that [`Self::return_type`] finds the type.
+    fn prepare_return_type(&mut self, _symbol: CallableSymbol) {}
+
     /// Materializes a `FirResolvedQualifier` (`buildResolvedQualifierForClass`,
     /// `toImplicitResolvedQualifierReceiver`) as an expression.
     fn build_resolved_qualifier(&mut self, qualifier: ResolvedQualifier) -> ExprRef;
