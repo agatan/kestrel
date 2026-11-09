@@ -257,8 +257,9 @@ class from header classes, a rerun is UP-TO-DATE, and a task that resolves its o
 configuration at creation does not break configuration).
 
 Real project (private, ~150 KSP tasks, 2026-11-09, `ktrsCheck` from `gradle clean`, no build
-cache): default 142 s with 96 `compileKotlin` executed; experimental headers 75 s with 4
-`compileKotlin` (modules with handwritten Java) and 104 `ktrsHeaders*` tasks; findings
+cache): default 142 s with 96 `compileKotlin` executed; experimental headers 75-85 s with 1
+`compileKotlin` (an in-build KSP processor, which must run) and the rest emitted by
+`ktrs headers` (+ `ktrsHeadersJava*` javac for mixed Kotlin/Java source sets); findings
 identical. No-op rerun 11 s (header tasks UP-TO-DATE).
 
 Oracle (`crates/ktrs/tests/headers_conformance.rs`, public fixtures under
