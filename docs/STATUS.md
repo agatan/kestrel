@@ -35,6 +35,7 @@ classpaths) is exported with the private registry token obtained by Gradle itsel
 | lint of `detektMain` task inputs (type resolution, real project) | ~5-6 s, 4.9 GB (`./gradlew detektMain`: 378 s). All 67 modules against Gradle's SARIF reports (sources, not KSP output, whose order changes between runs): all 3069 findings matched; 2 extra, both in modules where detekt reports "compiler errors found during analysis" (it cannot resolve plugin-generated members such as `serializer()`): 1 UseOrEmpty and 1 UnreachableCode (`throw throw`, reported by kotlinc 2.3.21 `-Wextra` too). Auto-corrected findings are not in detekt's reports |
 | Injected errors (4 leaf modules: type errors, warnings, then compilable lint violations) | kotlinc 20/20 diagnostics and detekt 20/20 findings at the same positions (after porting kotlinc's no-warnings-when-errors reporting, release-specific positioning and ambiguity suppression). Edit loop: `gradlew compileKotlin` of the 4 modules 28.5 s, their `detektMain` 45-55 s; `ktrs check` of the whole project 10 s (10.3 s with `--lint-task detektMain`) |
 | Experimental JVM headers vs `kotlinc -Xheader-mode` 2.4.21 (public corpus, 34 cases) | 216/223 classes byte-for-byte in decoded ABI + exact `@Metadata`, 29/34 cases; explicit `ktrs headers` command only |
+| Diagnostic messages vs kotlinc 2.4.21 | real project 1265/1265 warning texts identical; conformance cases 12,807/13,739 messages identical at kotlinc's positions (see "Diagnostic messages") |
 | Header-phase conformance (type/import diagnostics) | precision 97.9%, recall 94.3% |
 | Body conformance (resolution/inference, latest-LV config, 10,150 tests, 0 aborted) | TP 6,943 / FP 4,172; precision 62.5%, recall 78.5% (pass 4: +57 TP / -55 FP, see below; CANNOT_INFER_PARAMETER_TYPE reported since 2026-11-09: +734 TP / +386 FP; unstable smart cast scope 2026-11-10: -77 FP; second 2026-11-10 pass: +211 TP / -106 FP; pass 3 (all callable-reference errors, UNSAFE_CALLABLE_REFERENCE scored): +161 TP / +15 FP, see below; real project: 0 false errors) |
 | Checker conformance (7,366 tests, 100 aborted as on baseline; upstream implicit language settings honored) | TP 5,302 / FP 287; precision 94.9%, recall 91.2% (pass 4: +16 TP; 2026-11-10 compatibility passes: +56 TP / +3 FP, then +241 TP / +3 FP, then pass 3: +185 TP / -38 FP, see below) |
@@ -44,6 +45,54 @@ classpaths) is exported with the private registry token obtained by Gradle itsel
 | Custom rules | YAML pattern rules (`ktrs-rules.yml`) and JS/TS script rules (embedded QuickJS); examples in `docs/examples/ktrs-rules.yml`; real-project typed lint with them: 5.2 s |
 | detekt baselines | `Detekt.baseline` files are read (Current/ManuallySuppressedIssues); findings are matched by detekt's baseline id `<rule>:<file name>:<signature>` (port of `Signatures.kt`). On the real project 482/490 baselined findings of a ported plugin rule are filtered; the rest differ in the rule port, not the signature. Creating baselines is not supported |
 | detekt plugins | `detektPlugins` jars cannot run; `ktrs check` warns about their active rules that are neither native nor ported as custom rules |
+
+## Diagnostic messages: kotlinc 2.4.21 texts (2026-11-10)
+
+Branch `wip/messages`. `ktrs check` printed `FACTORY: args`; it now prints the kotlinc message
+(`w: file://path:line:col <message>`, multi-line messages included), measured against released
+kotlinc 2.4.21.
+
+| Measure | Before | After |
+|---|---|---|
+| Real project: warning messages identical to kotlinc's Gradle log (positions/count identical to `r14.out`, 0 errors) | 0 / 1,265 | **1,265 / 1,265** |
+| Conformance cases (checker suite, single module): ktrs messages at the position and severity of a kotlinc 2.4.21 diagnostic, kotlinc run on the same files | (raw output) | 12,807 / 13,739 (93.2%) |
+| `.diag.txt` full-text expectations of the test data (development compiler; `MESSAGES` line of the checker runner) | (raw output) | 272 / 338 |
+| Checker / body scores | unchanged (FN/FP lines of the checker report identical to compat pass 4) | |
+
+How it works: `checkers/message_table.rs` is generated from the released compiler
+(`scripts/gen_message_table.sh 2.4.21` dumps `FirErrorsDefaultMessages` /
+`FirJvmErrorsDefaultMessages` by reflection: patterns as registered, deprecation warning suffixes
+included, and the parameter renderer names). Diagnostics keep FIR-rendered string arguments;
+`messages::render` is `MessageFormat` (choice elements included; parameterless factories print
+the pattern verbatim). `checkers/symbol_renderer.rs` ports the `FirDiagnosticRenderers` symbol
+renderers (`SYMBOL`, `SYMBOL_WITH_ALL_MODIFIERS`, `SYMBOL_WITH_CONTAINING_DECLARATION`,
+`TYPE_PARAMETER_OWNER_SYMBOL`, ...), `renderers.rs` the readability/adaptive type renderers.
+Report sites were ported for deprecations (no `ReplaceWith` in 2.4.21; class deprecation wins
+ties for constructors), call diagnostics (candidates, `NONE_APPLICABLE` nested messages,
+`UNRESOLVED_REFERENCE` operator/receiver, `INVISIBLE_REFERENCE`, one `RENDER_TYPE` context per
+diagnostic), overrides, not-implemented members, conflicting declarations, type-ref and import
+diagnostics (header phases render with declared statuses). Factories the released compiler does
+not know print `FACTORY: args`.
+
+Tooling: `scripts/messages/compare_conformance.sh 2.4.21 <dir> [--mismatches]` dumps the checker
+suite's cases and ktrs messages, compiles every case with kotlinc in one JVM
+(`BatchKotlinc.java`, ~7,200 cases, ~1 h; `KEEP_KOTLINC=1` reuses the kotlinc output) and
+compares (`compare_messages.py`, also lists factories whose argument count differs from the
+message's). `KOTLINC_GRADLE_STYLE=1 scripts/kotlinc.sh` prints kotlinc diagnostics in the
+`ktrs check` format. Regression: `crates/ktrs_resolve/tests/diagnostic_messages.rs`.
+
+Remaining differences (mostly not message rendering): types substituted/inferred differently
+(`ARGUMENT_TYPE_MISMATCH` 686/1,061, `UNSAFE_CALL` 'Nothing?'), different factories at the same
+position (`TYPEALIAS_EXPANSION_DEPRECATION`, `INVISIBLE_ABSTRACT_MEMBER_FROM_SUPER`, unresolved
+for-loop operators, dev-only `PLACEHOLDER_PROJECTION_IN_TYPEREF`), candidate order of
+`NONE_APPLICABLE` (`Int.minus` overloads) and member order of `ABSTRACT_MEMBER_NOT_IMPLEMENTED`
+(ktrs sorts by name), `NONE_APPLICABLE` does not report the diagnostics shared by all candidates,
+captured-type disambiguation (`CapturedType(...)#1`), error-type reasons of inference
+(`Unknown lambda return type`, lambda parameters inferred in argument checking), invisible
+companion/constructor symbol choice of `INVISIBLE_REFERENCE`, type-ref `OVERLOAD_RESOLUTION_AMBIGUITY`
+(no candidates), `NO_VALUE_FOR_PARAMETER` names of function-type parameters, and trailing
+`NOT_RENDERED` arguments not passed (`*_TYPE_MISMATCH`, `UNSAFE_CALL`; they do not change texts).
+The CLI decapitalizes the first letter for plain terminal output; ktrs keeps Gradle's form.
 
 ## Compatibility pass 4: local class members, constraint errors, annotation types, callable references (2026-11-10)
 
