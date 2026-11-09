@@ -13,13 +13,13 @@
 use rustc_hash::FxHashMap;
 use smallvec::SmallVec;
 
-use ktrs_sema::hir::{ClassKind, DeclId, DeclKind, DeclOrigin, Desugaring, SrcKind};
+use ktrs_sema::hir::{ClassKind, DeclId, DeclKind, DeclOrigin, Desugaring, ExprKind, SrcKind, Stmt};
 use ktrs_sema::name::{ClassId, Name};
 use ktrs_sema::symbols::{status_flags, CallableKind, CallableSymbol, ClassSymbol, Origin};
 use ktrs_sema::typesystem::substitution::{substitutor_by_map, ConeSubstitutor};
 use ktrs_sema::types::{TypeId, TypeKind, TypeParamId};
 
-use crate::checkers::context::{Arena, CheckerContext, DeclNode, Reporter, Sym};
+use crate::checkers::context::{Arena, CheckerContext, DeclNode, ExprNode, Reporter, Sym};
 use crate::inference::components::new_type_parameter_based_type_variable;
 use crate::inference::model::position::ConstraintPosition;
 use crate::providers::SymbolProvider;
@@ -374,18 +374,27 @@ fn collect_constructors(ctx: &CheckerContext<'_>, c: &mut Collector, k: ClassSym
     }
 }
 
-fn report(ctx: &CheckerContext<'_>, c: Collector, container_is_file: bool, reporter: &mut Reporter<'_>) {
+/// The source of a declaration of this file (top-level, member or, in `arena`, local).
+fn source_of(ctx: &CheckerContext<'_>, arena: Arena<'_>, d: Conflicting) -> Option<ktrs_sema::hir::Source> {
+    let origin = match d {
+        Conflicting::Class(k) => k.data().origin,
+        Conflicting::Callable(f) => f.data().origin,
+    };
+    match origin {
+        Origin::Source { file, decl, .. } if file == ctx.file.id => Some(ctx.file.decl(decl).source),
+        Origin::Local { file, body, decl, .. } if file == ctx.file.id && arena.body_id() == Some(body) => Some(arena.decl(decl).source),
+        _ => None,
+    }
+}
+
+fn report(ctx: &CheckerContext<'_>, arena: Arena<'_>, c: Collector, container_is_file: bool, reporter: &mut Reporter<'_>) {
     for (d, symbols) in c.conflicts {
         if symbols.is_empty() {
             continue;
         }
         let source = match d {
             Conflicting::Class(k) => source_of_class(ctx, k),
-            Conflicting::Callable(f) => match f.data().origin {
-                Origin::Source { file, decl, .. } if file == ctx.file.id => Some(ctx.file.decl(decl).source),
-                Origin::Local { .. } => None,
-                _ => None,
-            },
+            Conflicting::Callable(_) => source_of(ctx, arena, d),
         };
         let Some(source) = source else { continue };
         let is_primary = |x: Conflicting| matches!(x, Conflicting::Callable(f) if is_primary_constructor(ctx, f));
@@ -467,7 +476,7 @@ pub fn conflicts_file_checker(ctx: &CheckerContext<'_>, reporter: &mut Reporter<
         Conflicting::Callable(f) => matches!(f.data().origin, Origin::Source { file: x, .. } if x == file.id),
         Conflicting::Class(k) => matches!(k.data().origin, Origin::Source { file: x, .. } if x == file.id),
     });
-    report(ctx, c, true, reporter);
+    report(ctx, arena, c, true, reporter);
 }
 
 /// Private top-level callables of other files are not visible (`visibilityChecker.isVisible`).
@@ -487,7 +496,30 @@ pub fn conflicts_class_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, repor
     for &m in &class.declarations {
         collect_declaration(ctx, &mut c, d.arena, m);
     }
-    report(ctx, c, false, reporter);
+    report(ctx, d.arena, c, false, reporter);
+}
+
+/// `FirConflictsExpressionChecker.checkForLocalConflictingFunctions`: local functions and the
+/// constructors of local classes declared in the same block.
+pub fn conflicts_block_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, reporter: &mut Reporter<'_>) {
+    let ExprKind::Block { statements } = &e.expr.kind else { return };
+    let arena = e.arena;
+    let mut c = Collector::default();
+    for s in statements {
+        let Stmt::Decl(id) = s else { continue };
+        let decl = arena.decl(*id);
+        match (&decl.kind, ctx.symbol_of(arena, *id)) {
+            (DeclKind::Function(_), Some(Sym::Callable(f))) if f.kind() == CallableKind::Function && is_collectable_decl(arena, *id) => {
+                if !has_error_types(f) {
+                    c.collect(ctx, Conflicting::Callable(f), presenter::function(f));
+                }
+            }
+            (DeclKind::Class(_), Some(Sym::Class(k))) => collect_constructors(ctx, &mut c, k),
+            _ => {}
+        }
+    }
+    c.conflicts.retain(|(d, _)| d.is_function_like());
+    report(ctx, arena, c, false, reporter);
 }
 
 /// `checkForLocalRedeclarations` for type parameters and value parameters of a declaration.
@@ -553,8 +585,13 @@ fn has_annotation(x: Conflicting, id: &str) -> bool {
     annotations_of(x).iter().any(|a| a.class_id == id)
 }
 
-/// `isDeprecationLevelHidden`: `@Deprecated(level = DeprecationLevel.HIDDEN)`.
+/// `isDeprecationLevelHidden`: `@Deprecated(level = DeprecationLevel.HIDDEN)`. Local
+/// declarations never get a resolved `deprecationsProvider` (it is computed for non-local
+/// declarations in COMPILER_REQUIRED_ANNOTATIONS), so they are never hidden here.
 fn is_deprecation_hidden(c: CallableSymbol) -> bool {
+    if matches!(c.data().origin, Origin::Local { .. }) {
+        return false;
+    }
     let ids = ktrs_sema::standard::standard_class_ids();
     annotations_of(Conflicting::Callable(c)).iter().any(|a| {
         a.class_id == ids.annotations.deprecated

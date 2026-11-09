@@ -41,6 +41,7 @@ fn expression_checkers() -> ExpressionCheckers {
         when_expression: vec![exhaustive_when::exhaustive_when_checker],
         return_expression: vec![type_mismatch::function_return_type_mismatch_checker],
         variable_assignment: vec![type_mismatch::assignment_type_mismatch_checker],
+        block: vec![conflicts::conflicts_block_checker],
         ..Default::default()
     }
 }
