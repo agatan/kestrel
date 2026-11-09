@@ -335,6 +335,22 @@ sessions are re-analyzed), its revert 11 s; `ktrs check <dir>` directly 0.3-1.5 
    the Rust global allocator: -15.6% instructions, -1.45 s wall, lint 4.1 -> 2.5 s), CallableData
    accessors well under 1% (so no hot/cold split of CallableData). Wall time of the lint phase
    varies by +-0.3 s between identical runs: compare several alternating pairs.
+   Lint phase (2026-11-09, real project with its JS script rules, cold): `KTRS_LINT_PROFILE=1`
+   prints per-rule wall time summed over threads. 84 s summed, ~85% of it in the project's
+   QuickJS script rules (most walk the whole tree from `KT_FILE`: ~30 tree walks per file in
+   JS); built-in rules and the semantic index are a few percent. The scripts' `node.kind`
+   (a Debug-formatted String per call), `children`, `parent`, `range` and `text` (the root's
+   text re-decoded to UTF-16 on every read) were native calls; they are now JS reads of typed
+   arrays of the file's tree, handed over once per file, with the file text crossing once.
+   Paired cold runs on a quiet machine: lint 8.8/8.0 s -> 6.6/6.55 s, total 21.5/18.2 s ->
+   17.1/17.1 s, instructions 1386 G -> 1210 G (-12.6%), output identical, max RSS unchanged
+   within noise (6.8-7.5 GB). After this, ~85% of the lint samples are the QuickJS interpreter
+   running the scripts' own logic (getter calls, `new Node`, spreads, JS regex ~5%); the
+   remaining native calls, options JSON and per-rule setup are ~2%. Rejected: linting the
+   largest files first (lint 6.7 -> 23-24 s with the same CPU time, so workers waited; not
+   investigated further), caching `Node` objects per id (changes `===`/expando semantics of
+   scripts). Not tried: overlapping lint with the type check (the body phase already keeps
+   ~9 cores busy, and lint needs the published bodies).
    Done: per-thread fronts for class lookups and every interner (shared lock cache lines were
    the main parallel cost), settings-independent checker output reused by the lint view, one
    big-stack pool, one file per body task (largest first), `FqName` text cached, `class_id!`,

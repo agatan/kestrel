@@ -196,6 +196,11 @@ Implementation notes:
 - Rust selects nodes from the kind index and calls JS once per subscribed kind and file with all
   node ids; files without such nodes never enter JS. One engine per worker thread and script
   set; scripts are compiled once per thread.
+- `kind`, `parent`, `children`, `range` and `text` are read in JS from typed arrays of the file's
+  tree (kinds, parents, subtree ends, byte and UTF-16 starts), handed to the engine once per
+  file; the file text crosses once per file and `text` is a substring of it. Other properties
+  (`name`, `callee`, `receiver`, `selector`, `arguments`, `ctx.semantic`) call into Rust.
+  `KTRS_LINT_PROFILE=1` prints the lint phase's per-rule wall time (summed over threads).
 - Cost on the Kotlin compiler sources (16,051 files, 10.5M nodes, syntax-only, release, 10 cores):
   lint 320–330 ms without scripts; 380–390 ms with three script rules subscribed to
   `CALL_EXPRESSION`, `FUN` and `BINARY_EXPRESSION` (~1M handler calls, two to three handle
