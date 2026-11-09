@@ -11,7 +11,7 @@
 
 use ktrs_sema::hir::{CallOrigin, Source};
 use ktrs_sema::name::Name;
-use ktrs_sema::types::TypeId;
+use ktrs_sema::types::{Projection, TypeId, TypeKind};
 
 use crate::diagnostics::{Positioning, Severity};
 use crate::inference::model::position::{CandidateApplicability, ConstraintPosition, ConstraintSystemError};
@@ -316,7 +316,11 @@ fn map_inapplicable_candidate_error(host: &dyn ResolutionHost, candidate: &Candi
                     AtomExpr::Expr(e) if matches!(host.expr_kind(*e), ExprKind::AnonymousFunction(_)) && !host.resolved_type(*e).is_error() => host.resolved_type(*e),
                     _ => substitute(*actual_type),
                 };
-                Some(argument_type_mismatch(atom_source(host, argument, source), expected, actual, *is_mismatch_due_to_nullability, anonymous_function_if_return_expression.is_some()))
+                let source = atom_source(host, argument, source);
+                match member_projected_out(host, candidate, expected) {
+                    Some(projected_out) if anonymous_function_if_return_expression.is_none() => Some(d("MEMBER_PROJECTED_OUT", source, projected_out)),
+                    _ => Some(argument_type_mismatch(source, expected, actual, *is_mismatch_due_to_nullability, anonymous_function_if_return_expression.is_some())),
+                }
             }
             ResolutionDiagnostic::UnitReturnTypeLambdaContradictsExpectedType { lambda, whole_lambda_expected_type } => {
                 let [a, e] = render_types([substitute(host.resolved_type(*lambda)), substitute(*whole_lambda_expected_type)]);
@@ -417,8 +421,31 @@ fn inapplicable_nullable_receiver(candidate: &CandidateRef, actual_type: TypeId,
     }
 }
 
-/// `argumentTypeMismatch` (without the MEMBER_PROJECTED_OUT and EXPECTED_PARAMETER_TYPE_MISMATCH
-/// refinements): RETURN_TYPE_MISMATCH for a lambda's return expression.
+/// The MEMBER_PROJECTED_OUT case of `argumentTypeMismatch` (arguments: receiver type, projection
+/// kind, callable): the expected type is a type captured from an `out` / star projection of the
+/// candidate's receiver (`A<out T>.foo(x: T)`).
+fn member_projected_out(host: &dyn ResolutionHost, candidate: &CandidateRef, expected: TypeId) -> Option<Vec<String>> {
+    let TypeKind::Captured { constructor, .. } = *expected.kind() else { return None };
+    let kind = match constructor.data().projection {
+        Projection::Out(_) => "out",
+        Projection::Star => "star",
+        _ => return None,
+    };
+    let receiver = candidate.chosen_extension_receiver().or_else(|| candidate.dispatch_receiver())?;
+    let receiver_type = match &receiver.expr {
+        AtomExpr::Expr(e) => host.resolved_type(*e),
+        AtomExpr::Implicit { ty, .. } => *ty,
+        AtomExpr::Stub { ty, .. } => (*ty)?,
+    };
+    let symbol = match candidate.symbol() {
+        CandidateSymbol::Callable(c) => CandidateSymbol::Callable(crate::member_scopes::original_or_self(c)),
+        other => other,
+    };
+    Some(vec![render_type(receiver_type), kind.to_string(), render_symbol(host, symbol)])
+}
+
+/// `argumentTypeMismatch` (without the EXPECTED_PARAMETER_TYPE_MISMATCH refinement):
+/// RETURN_TYPE_MISMATCH for a lambda's return expression.
 fn argument_type_mismatch(source: Source, expected: TypeId, actual: TypeId, is_mismatch_due_to_nullability: bool, is_return_expression: bool) -> CallFirDiagnostic {
     // One adaptive `RENDER_TYPE` context over both types.
     if is_return_expression {
