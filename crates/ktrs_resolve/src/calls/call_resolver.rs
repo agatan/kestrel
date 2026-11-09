@@ -227,7 +227,7 @@ pub fn resolve_variable_access_and_select_candidate(host: &mut dyn ResolutionHos
     if init.explicit_receiver.is_none() {
         let all_class_like = result.candidates.iter().all(|c| matches!(c.symbol(), CandidateSymbol::Class(_)));
         if !result.applicability.is_success() || (is_used_as_receiver && all_class_like) {
-            if let Some((qualifier, applicability)) = resolve_root_part_of_qualifier(&*host, name, callee_source, qualifier_type_arguments(&init.type_arguments)) {
+            if let Some((qualifier, applicability)) = resolve_root_part_of_qualifier(&*host, name, callee_source, qualifier_type_arguments(&init.type_arguments), is_used_as_receiver) {
                 if applicability == CandidateApplicability::Resolved || !result.applicability.is_success() {
                     return VariableAccessResult::Qualifier(qualifier);
                 }
@@ -625,8 +625,9 @@ fn package_qualifier(package: FqName, source: Source, explicit_parent: Option<Ex
 }
 
 /// `resolveRootPartOfQualifier`: a classifier visible by `name` (scopes of the tower, innermost
-/// first) or a top-level package.
-pub fn resolve_root_part_of_qualifier(host: &dyn ResolutionHost, name: Name, source: Source, type_arguments: Vec<TypeId>) -> Option<(ResolvedQualifier, CandidateApplicability)> {
+/// first), else `continueQualifierInPackage(ROOT, name)`: a top-level package, or (KT-72173, as
+/// K1) a class of the root package without import when the access is a receiver (`Root.f()`).
+pub fn resolve_root_part_of_qualifier(host: &dyn ResolutionHost, name: Name, source: Source, type_arguments: Vec<TypeId>, is_used_as_receiver: bool) -> Option<(ResolvedQualifier, CandidateApplicability)> {
     let s = host.session();
     let context = host.tower_data_context();
     let mut found: Option<ClassSymbol> = None;
@@ -664,11 +665,19 @@ pub fn resolve_root_part_of_qualifier(host: &dyn ResolutionHost, name: Name, sou
     if let Some(c) = found {
         return Some((build_resolved_qualifier_for_class(host, c, source, None, type_arguments), CandidateApplicability::Resolved));
     }
-    let package = FqName::ROOT.child(name);
+    continue_qualifier_in_package(host, FqName::ROOT, name, source, None).filter(|(q, _)| is_used_as_receiver || q.symbol.is_none())
+}
+
+/// `continueQualifierInPackage(parentFqName, name, ...)`: the package `parent.name`, else the
+/// top-level class `parent.name`.
+fn continue_qualifier_in_package(host: &dyn ResolutionHost, parent: FqName, name: Name, source: Source, explicit_parent: Option<ExprRef>) -> Option<(ResolvedQualifier, CandidateApplicability)> {
+    let s = host.session();
+    let package = parent.child(name);
     if s.resolver.has_package(s.session, package) {
-        return Some((package_qualifier(package, source, None), CandidateApplicability::Resolved));
+        return Some((package_qualifier(package, source, explicit_parent), CandidateApplicability::Resolved));
     }
-    None
+    let c = s.resolver.class_like(s.session, ktrs_sema::name::ClassId::top_level(parent, name))?;
+    Some((build_resolved_qualifier_for_class(host, c, source, explicit_parent, Vec::new()), CandidateApplicability::Resolved))
 }
 
 /// `FirResolvedQualifier.continueQualifier(...)`: `a.b` where `a` is a qualifier.
@@ -679,12 +688,6 @@ pub fn continue_qualifier(host: &dyn ResolutionHost, receiver: &ResolvedQualifie
             let nested = crate::scopes::nested_classifier(s.resolver, s.session, class, name)?;
             Some((build_resolved_qualifier_for_class(host, nested, source, Some(receiver_expr), Vec::new()), CandidateApplicability::Resolved))
         }
-        None => {
-            if let Some(c) = s.resolver.class_like(s.session, ktrs_sema::name::ClassId::top_level(receiver.package, name)) {
-                return Some((build_resolved_qualifier_for_class(host, c, source, Some(receiver_expr), Vec::new()), CandidateApplicability::Resolved));
-            }
-            let package = receiver.package.child(name);
-            s.resolver.has_package(s.session, package).then(|| (package_qualifier(package, source, Some(receiver_expr)), CandidateApplicability::Resolved))
-        }
+        None => continue_qualifier_in_package(host, receiver.package, name, source, Some(receiver_expr)),
     }
 }
