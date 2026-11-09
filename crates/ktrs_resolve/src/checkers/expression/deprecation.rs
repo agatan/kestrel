@@ -16,6 +16,8 @@ use ktrs_sema::symbols::{AnnotationValue, CallableKind, CallableSymbol, ClassSym
 use ktrs_sema::typesystem::LanguageVersion;
 
 use crate::checkers::context::{CheckerContext, ExprNode, Reporter, Sym, TypeRefNode};
+use crate::checkers::renderers::optional_sentence;
+use crate::checkers::symbol_renderer;
 
 /// `DeprecationLevelValue`.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -29,9 +31,9 @@ pub enum Level {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Deprecation {
     pub level: Level,
+    /// `getMessage`: the `message` argument (the released compiler does not render
+    /// `ReplaceWith`).
     pub message: Option<String>,
-    /// `ReplaceWith(expression, imports)`.
-    pub replace_with: Option<(String, Vec<String>)>,
 }
 
 fn string_arg(a: &AnnotationValue, name: &str) -> Option<String> {
@@ -70,27 +72,10 @@ pub fn deprecation_of_annotations(annotations: &[AnnotationValue], api: Language
                 return None;
             };
         }
-        let replace_with = a.arguments.iter().find(|(n, _)| n.as_str() == "replaceWith").and_then(|(_, v)| match v {
-            ConstValue::Annotation(r) => {
-                let expression = string_arg(r, "expression")?;
-                let imports = r
-                    .arguments
-                    .iter()
-                    .find(|(n, _)| n.as_str() == "imports")
-                    .map(|(_, v)| match v {
-                        ConstValue::Array(xs) => xs.iter().filter_map(|x| if let ConstValue::String(s) = x { Some(s.to_string()) } else { None }).collect(),
-                        ConstValue::String(s) => vec![s.to_string()],
-                        _ => Vec::new(),
-                    })
-                    .unwrap_or_default();
-                (!expression.is_empty()).then_some((expression, imports))
-            }
-            _ => None,
-        });
-        return Some(Deprecation { level, message: string_arg(a, "message"), replace_with });
+        return Some(Deprecation { level, message: string_arg(a, "message") });
     }
     if annotations.iter().any(|a| a.class_id == java_deprecated) {
-        return Some(Deprecation { level: Level::Warning, message: None, replace_with: None });
+        return Some(Deprecation { level: Level::Warning, message: None });
     }
     None
 }
@@ -153,45 +138,12 @@ fn class_deprecation(ctx: &CheckerContext<'_>, c: ClassSymbol) -> Option<Depreca
     deprecation_of_annotations(c.data().annotations.get()?, ctx.language().language_version)
 }
 
-/// `getMessageWithReplacement`.
-fn message_with_replacement(d: &Deprecation) -> String {
-    let message = d.message.as_deref().unwrap_or("").trim().to_string();
-    let Some((expression, imports)) = &d.replace_with else { return message };
-    let mut s = String::new();
-    if !message.is_empty() {
-        s.push_str(&message);
-        if !message.ends_with('.') {
-            s.push('.');
-        }
-        s.push(' ');
-    }
-    s.push_str(&format!("Replace with '{expression}'"));
-    if !imports.is_empty() {
-        s.push_str(" and import ");
-        s.push_str(&imports.iter().map(|i| format!("'{i}'")).collect::<Vec<_>>().join(", "));
-    }
-    s.push('.');
-    s
-}
-
-/// `OPTIONAL_SENTENCE`.
-fn optional_sentence(s: &str) -> String {
-    if s.trim().is_empty() {
-        return String::new();
-    }
-    let mut out = format!(" {}", s.trim());
-    if !out.ends_with('.') {
-        out.push('.');
-    }
-    out
-}
-
 fn report(source: Source, name: &str, d: &Deprecation, reporter: &mut Reporter<'_>) {
     let factory = match d.level {
         Level::Warning => "DEPRECATION",
         Level::Error | Level::Hidden => "DEPRECATION_ERROR",
     };
-    reporter.report(source, factory, vec![name.to_string(), optional_sentence(&message_with_replacement(d))]);
+    reporter.report(source, factory, vec![name.to_string(), optional_sentence(d.message.as_deref().unwrap_or(""))]);
 }
 
 /// `isExcludedSourceKind`.
@@ -242,31 +194,26 @@ pub fn deprecation_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, reporter:
         return;
     }
     let source = if source.node.is_none() { target.expr.source } else { source };
-    let original = crate::member_scopes::original_or_self(symbol);
-    let name = if original.kind() == CallableKind::EnumEntry && original.data().origin.is_java() {
-        let ty = *original.data().return_type.get().expect("Java enum entry type");
-        format!("enum entry {}: {}", symbol.name().as_str(), super::super::renderers::TypeRenderer::new(&[ty]).render(ty))
-    } else {
-        symbol.name().as_str().to_string()
-    };
+    // `referencedSymbol` rendered by `FirDiagnosticRenderers.SYMBOL`.
+    let name = symbol_renderer::callable(ctx.r, ctx.session, symbol);
     if let ExprKind::DelegatedConstructorCall { .. } = e.expr.kind {
         if let Some(d) = callable_deprecation(ctx, symbol) {
             report(source, &name, &d, reporter);
         }
         return;
     }
-    // `getWorstDeprecation`: a constructor is also deprecated through its class.
+    // `getWorstDeprecation`: `maxOrNull` of [the class it is called through, the constructor];
+    // the class comes first, so it wins ties.
     let mut worst = use_site_deprecation(ctx, symbol, call_site);
     if symbol.kind() == CallableKind::Constructor {
         let class = symbol.data().dispatch_class.and_then(|id| ctx.r.class_like(ctx.session, id));
         if let Some(cd) = class.and_then(|c| class_deprecation(ctx, c)) {
-            if worst.as_ref().is_none_or(|w| cd.level > w.level) {
+            if worst.as_ref().is_none_or(|w| cd.level >= w.level) {
                 worst = Some(cd);
             }
         }
     }
     if let Some(d) = worst {
-        let name = if symbol.kind() == CallableKind::Constructor { symbol.data().dispatch_class.map(|c| c.short_name().as_str().to_string()).unwrap_or(name.clone()) } else { name.clone() };
         report(source, &name, &d, reporter);
     }
     report_call_to_deprecated_override_of_hidden(ctx, &target, symbol, source, &name, reporter);
@@ -307,12 +254,12 @@ pub fn deprecated_qualifier_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, 
     }
     let Some(symbol) = q.symbol else { return };
     if let Some(d) = class_deprecation(ctx, symbol) {
-        report(e.expr.source, symbol.class_id().short_name().as_str(), &d, reporter);
+        report(e.expr.source, &symbol_renderer::class(ctx.r, ctx.session, symbol), &d, reporter);
     }
     // Accessing the companion is the last transition of `TA -> Owner ~> Companion`.
     let Some(companion) = q.accessed_object.filter(|_| q.resolved_to_companion_object) else { return };
     let Some(d) = class_deprecation(ctx, companion) else { return };
-    let name = companion.class_id().short_name();
+    let name = symbol_renderer::class(ctx.r, ctx.session, companion);
     let recently_fixed = e.arena.body_id().is_some_and(|body| {
         q.non_fatal_diagnostics.iter().any(|x| matches!(ctx.bodies.cone(body, *x), Some(crate::body::cone::ConeDiagnostic::ResolvedToCompanionObjectWasRecentlyFixed)))
     });
@@ -321,11 +268,11 @@ pub fn deprecated_qualifier_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, 
         reporter.report(
             e.expr.source,
             "DEPRECATION_ERROR_MIGRATION_PERIOD_WARNING",
-            vec![name.to_string(), optional_sentence(&message_with_replacement(&d)), "This will become an error in language version 2.5. See: https://youtrack.jetbrains.com/issue/KTLC-408".to_string()],
+            vec![name.to_string(), optional_sentence(d.message.as_deref().unwrap_or("")), "This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-408.".to_string()],
         );
         return;
     }
-    report(e.expr.source, name.as_str(), &d, reporter);
+    report(e.expr.source, &name, &d, reporter);
 }
 
 /// `FirDeprecatedTypeChecker`.
@@ -337,7 +284,7 @@ pub fn deprecated_type_checker(ctx: &CheckerContext<'_>, t: &TypeRefNode<'_>, re
     let abbreviated = ty.attrs().abbreviation.unwrap_or(ty);
     let Some(symbol) = abbreviated.lower_bound_if_flexible().class_id().and_then(|id| ctx.r.class_like(ctx.session, id)) else { return };
     if let Some(d) = class_deprecation(ctx, symbol) {
-        report(t.type_ref.source, symbol.class_id().short_name().as_str(), &d, reporter);
+        report(t.type_ref.source, &symbol_renderer::class(ctx.r, ctx.session, symbol), &d, reporter);
     }
 }
 
@@ -362,7 +309,7 @@ pub fn deprecated_import_checker(ctx: &CheckerContext<'_>, reporter: &mut Report
         while let Some(id) = class_id {
             if let Some(symbol) = ctx.r.class_like(ctx.session, id) {
                 if let Some(d) = class_deprecation(ctx, symbol) {
-                    report(import.source, id.short_name().as_str(), &d, reporter);
+                    report(import.source, &symbol_renderer::class(ctx.r, ctx.session, symbol), &d, reporter);
                 }
             }
             class_id = id.outer();

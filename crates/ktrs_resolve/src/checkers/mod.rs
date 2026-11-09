@@ -43,6 +43,7 @@ pub mod positioning;
 pub mod registry;
 pub mod renderers;
 pub mod suppression;
+pub mod symbol_renderer;
 pub mod targets;
 pub mod type_compat;
 pub mod types;

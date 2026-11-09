@@ -66,7 +66,7 @@ fun suppressed(items: ArrayList<String>) = items.getFirst()
     let first = findings.iter().find(|d| d.0 == "DEPRECATION").expect("deprecation");
     assert_eq!(
         first.2,
-        "'getFirst' is deprecated. This declaration will be renamed in a future version of Kotlin. Please consider using the 'first()' stdlib extension if the collection supports fast random access."
+        "'fun getFirst(): String!' is deprecated. This declaration will be renamed in a future version of Kotlin. Please consider using the 'first()' stdlib extension if the collection supports fast random access."
     );
     let last = findings.iter().filter(|d| d.0 == "DEPRECATION").nth(1).expect("deprecation");
     assert!(last.2.contains("'last()' stdlib extension"), "{last:?}");

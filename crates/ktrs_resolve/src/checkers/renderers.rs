@@ -24,8 +24,52 @@ pub fn class_id(id: ClassId) -> String {
     id.as_fq_name().as_string()
 }
 
-/// Adaptive `RENDER_TYPE` over the types of one diagnostic.
+/// `RENDER_TYPE` of several arguments of one diagnostic: the adaptive context spans all of them
+/// (`RenderingContext.of(a, b, ...)`).
+pub fn render_types<const N: usize>(types: [TypeId; N]) -> [String; N] {
+    let r = TypeRenderer::new(&types);
+    types.map(|t| r.render(t))
+}
+
+/// `RENDER_TYPE` of a diagnostic with a single type argument.
+pub fn render_type(t: TypeId) -> String {
+    TypeRenderer::new(&[t]).render(t)
+}
+
+/// `FirDiagnosticRenderers.OPTIONAL_SENTENCE`: ` text.` (trimmed, with a final period), or
+/// nothing for blank text.
+pub fn optional_sentence(s: &str) -> String {
+    let s = s.trim();
+    if s.is_empty() {
+        return String::new();
+    }
+    let mut out = format!(" {s}");
+    if !out.ends_with('.') {
+        out.push('.');
+    }
+    out
+}
+
+/// `KtDiagnosticRenderers.VISIBILITY`: `Visibility.externalDisplayName`.
+pub fn visibility(v: ktrs_sema::hir::Visibility) -> &'static str {
+    use ktrs_sema::hir::Visibility as V;
+    match v {
+        V::Public => "public",
+        V::Protected | V::ProtectedAndPackage => "protected",
+        V::Internal => "internal",
+        V::Private | V::PrivateToThis => "private",
+        V::Local => "local",
+        V::PackagePrivate => "package-private",
+        V::Unknown => "unknown",
+    }
+}
+
+/// `RENDER_TYPE` (adaptive, over the types of one diagnostic) or the plain
+/// `ConeTypeRendererForReadability { ConeIdShortRenderer() }` of the symbol renderers.
 pub struct TypeRenderer {
+    /// `FirAdaptiveTypeRenderingKey`: ambiguous names qualified, type parameters with their
+    /// owner.
+    adaptive: bool,
     /// Class ids whose short name is shared by another class among the rendered types.
     ambiguous: Vec<ClassId>,
     /// Type parameters sharing a name with another type parameter (`#1`, `#2`).
@@ -33,7 +77,7 @@ pub struct TypeRenderer {
 }
 
 impl TypeRenderer {
-    /// A renderer for the types of one diagnostic.
+    /// The adaptive renderer for the types of one diagnostic (`RENDER_TYPE`).
     pub fn new(types: &[TypeId]) -> TypeRenderer {
         let mut classes: Vec<ClassId> = Vec::new();
         let mut params: Vec<TypeParamId> = Vec::new();
@@ -61,7 +105,12 @@ impl TypeRenderer {
                 ambiguous_params.insert(p, i + 1);
             }
         }
-        TypeRenderer { ambiguous, ambiguous_params }
+        TypeRenderer { adaptive: true, ambiguous, ambiguous_params }
+    }
+
+    /// `ConeTypeRendererForReadability { ConeIdShortRenderer() }`: relative class names.
+    pub fn short() -> TypeRenderer {
+        TypeRenderer { adaptive: false, ambiguous: Vec::new(), ambiguous_params: FxHashMap::default() }
     }
 
     pub fn render(&self, t: TypeId) -> String {
@@ -70,14 +119,26 @@ impl TypeRenderer {
         s
     }
 
+    /// `FirRenderer.visitResolvedTypeRef`: `renderAsPossibleFunctionType` of a resolved type
+    /// reference (declared types of the symbol renderers).
+    pub fn render_type_ref(&self, t: TypeId) -> String {
+        let mut s = String::new();
+        match t.kind() {
+            TypeKind::Class { class, args, nullable } if !args.is_empty() => match FunctionTypeKind::of_class_id(*class) {
+                Some(kind) if !kind.is_reflect_type() => self.render_possible_function_type(t, kind, args, *nullable, &mut s),
+                _ => self.render_into(t, &mut s),
+            },
+            _ => self.render_into(t, &mut s),
+        }
+        s
+    }
+
     fn render_into(&self, t: TypeId, out: &mut String) {
         match t.kind() {
             TypeKind::Class { class, args, nullable } => {
-                if let Some(kind) = FunctionTypeKind::of_class_id(*class) {
-                    if !kind.is_reflect_type() && !args.is_empty() {
-                        self.render_function_type(t, kind, args, *nullable, out);
-                        return;
-                    }
+                if is_function_class(*class) {
+                    self.render_function_type(t, *class, args, *nullable, out);
+                    return;
                 }
                 self.render_class(*class, args, out);
                 if *nullable {
@@ -86,6 +147,12 @@ impl TypeRenderer {
             }
             TypeKind::TypeParameter { param, nullable } => {
                 out.push_str(param.name().as_str());
+                if !self.adaptive {
+                    if *nullable {
+                        out.push('?');
+                    }
+                    return;
+                }
                 if let Some(i) = self.ambiguous_params.get(param) {
                     out.push('#');
                     out.push_str(&i.to_string());
@@ -97,20 +164,7 @@ impl TypeRenderer {
                 out.push_str(&type_parameter_owner(*param));
                 out.push(')');
             }
-            TypeKind::Flexible { lower, upper } => {
-                let l = self.render(*lower);
-                let u = self.render(*upper);
-                if l == u.replace('?', "") {
-                    out.push_str(&u.replace('?', "!"));
-                } else if u.ends_with('?') && format!("{l}?") == u {
-                    out.push_str(&l);
-                    out.push('!');
-                } else if format!("({l})?") == u {
-                    out.push_str(&format!("({l})!"));
-                } else {
-                    out.push_str(&format!("({l}..{u})"));
-                }
-            }
+            TypeKind::Flexible { lower, upper } => out.push_str(&self.render_flexible(*lower, *upper)),
             TypeKind::DefinitelyNotNull { original } => {
                 self.render_into(*original, out);
                 out.push_str(" & Any");
@@ -154,6 +208,21 @@ impl TypeRenderer {
         }
     }
 
+    /// `ConeTypeRendererForReadability.render(ConeFlexibleType)`.
+    fn render_flexible(&self, lower: TypeId, upper: TypeId) -> String {
+        let l = self.render(lower);
+        let u = self.render(upper);
+        if let Some(compact) = flexible_compact(&l, &u) {
+            return compact;
+        }
+        if let TypeKind::DefinitelyNotNull { original } = lower.kind() {
+            if let Some(compact) = flexible_compact(&self.render(*original), &u) {
+                return compact;
+            }
+        }
+        format!("({l}..{u})")
+    }
+
     fn class_name(&self, class: ClassId) -> String {
         let rel = class.relative().as_string();
         if self.ambiguous.contains(&class) {
@@ -182,7 +251,11 @@ impl TypeRenderer {
     fn render_projection(&self, p: Projection, out: &mut String) {
         match p {
             Projection::Star => out.push('*'),
-            Projection::Invariant(t) | Projection::Conflicting(t) => self.render_into(t, out),
+            Projection::Invariant(t) => self.render_into(t, out),
+            Projection::Conflicting(t) => {
+                out.push_str("CONFLICTING-PROJECTION ");
+                self.render_into(t, out);
+            }
             Projection::In(t) => {
                 out.push_str("in ");
                 self.render_into(t, out);
@@ -194,60 +267,161 @@ impl TypeRenderer {
         }
     }
 
-    /// `ConeTypeRenderer.renderFunctionType`: `suspend R.(A, B) -> C`.
-    fn render_function_type(&self, t: TypeId, kind: FunctionTypeKind, args: &[Projection], nullable: bool, out: &mut String) {
-        let mut s = String::new();
-        if kind == FunctionTypeKind::SuspendFunction {
-            s.push_str("suspend ");
-        }
-        let is_extension = t.attrs().flags & attr_flags::EXTENSION_FUNCTION_TYPE != 0;
-        let context_count = t.attrs().context_function_type_params as usize;
-        let (params, ret) = args.split_at(args.len() - 1);
-        let (contexts, rest) = params.split_at(context_count.min(params.len()));
-        if !contexts.is_empty() {
-            s.push_str("context(");
-            for (i, c) in contexts.iter().enumerate() {
-                if i > 0 {
-                    s.push_str(", ");
-                }
-                self.render_projection(*c, &mut s);
-            }
-            s.push_str(") ");
-        }
-        let rest = if is_extension && !rest.is_empty() {
-            let receiver = rest[0];
-            let mut r = String::new();
-            self.render_projection(receiver, &mut r);
-            let needs_parens = matches!(receiver.type_or_none().map(|x| x.kind()), Some(TypeKind::Class { class, .. }) if FunctionTypeKind::of_class_id(*class).is_some());
-            if needs_parens {
-                s.push('(');
-                s.push_str(&r);
-                s.push(')');
-            } else {
-                s.push_str(&r);
-            }
-            s.push('.');
-            &rest[1..]
-        } else {
-            rest
-        };
-        s.push('(');
-        for (i, p) in rest.iter().enumerate() {
-            if i > 0 {
-                s.push_str(", ");
-            }
-            self.render_projection(*p, &mut s);
-        }
-        s.push_str(") -> ");
-        self.render_projection(ret[0], &mut s);
+    /// `ConeTypeRenderer.renderFunctionType`: `suspend R.(A, B) -> C` for the classes
+    /// `kotlin.FunctionN` / `kotlin.coroutines.SuspendFunctionN`.
+    fn render_function_type(&self, t: TypeId, class: ClassId, args: &[Projection], nullable: bool, out: &mut String) {
         if nullable {
             out.push('(');
-            out.push_str(&s);
-            out.push_str(")?");
+        }
+        if FunctionTypeKind::of_class_id(class) == Some(FunctionTypeKind::SuspendFunction) {
+            out.push_str("suspend ");
+        }
+        let mut rest = args;
+        let contexts = (t.attrs().context_function_type_params as usize).min(rest.len());
+        if contexts > 0 {
+            out.push_str("context(");
+            for (i, c) in rest[..contexts].iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                self.render_projection(*c, out);
+            }
+            out.push_str(") ");
+            rest = &rest[contexts..];
+        }
+        if t.attrs().flags & attr_flags::EXTENSION_FUNCTION_TYPE != 0 {
+            if let Some((receiver, tail)) = rest.split_first() {
+                let parens = could_benefit_from_parenthesizing(*receiver);
+                if parens {
+                    out.push('(');
+                }
+                self.render_projection(*receiver, out);
+                if parens {
+                    out.push(')');
+                }
+                rest = tail;
+            }
+            out.push('.');
+        }
+        out.push('(');
+        if let Some((ret, params)) = rest.split_last() {
+            for (i, p) in params.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                self.render_projection(*p, out);
+            }
+            out.push_str(") -> ");
+            self.render_projection(*ret, out);
         } else {
-            out.push_str(&s);
+            out.push_str(") -> ");
+        }
+        if nullable {
+            out.push_str(")?");
         }
     }
+
+    /// `ConeTypeRenderer.renderAsPossibleFunctionType` of a non-reflect function kind.
+    fn render_possible_function_type(&self, t: TypeId, kind: FunctionTypeKind, args: &[Projection], nullable: bool, out: &mut String) {
+        if nullable {
+            out.push('(');
+        }
+        if kind == FunctionTypeKind::SuspendFunction {
+            out.push_str("suspend ");
+        }
+        let mut regular = args;
+        let contexts = t.attrs().context_function_type_params as usize;
+        let mut context_params: &[Projection] = &[];
+        if contexts > 0 && regular.len() > contexts {
+            context_params = &regular[..contexts];
+            regular = &regular[contexts..];
+        }
+        let mut receiver = None;
+        if t.attrs().flags & attr_flags::EXTENSION_FUNCTION_TYPE != 0 && regular.len() >= 2 && regular[0] != Projection::Star {
+            receiver = Some(regular[0]);
+            regular = &regular[1..];
+        }
+        if !context_params.is_empty() {
+            out.push_str("context(");
+            for (i, c) in context_params.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                self.render_projection(*c, out);
+            }
+            out.push_str(") ");
+        }
+        let (ret, params) = regular.split_last().expect("function type without a return type argument");
+        if let Some(r) = receiver {
+            self.render_projection(r, out);
+            out.push('.');
+        }
+        out.push('(');
+        for (i, p) in params.iter().enumerate() {
+            if i > 0 {
+                out.push_str(", ");
+            }
+            self.render_projection(*p, out);
+        }
+        out.push_str(") -> ");
+        self.render_projection(*ret, out);
+        if nullable {
+            out.push_str(")?");
+        }
+    }
+}
+
+/// `ClassId.isFunctionType` of `ConeTypeRenderer`: `kotlin.FunctionN` and
+/// `kotlin.coroutines.SuspendFunctionN` (with a number).
+fn is_function_class(class: ClassId) -> bool {
+    let ids = ktrs_sema::standard::standard_class_ids();
+    let package = class.package();
+    let name = class.relative().as_string();
+    let digits = |prefix: &str| name.strip_prefix(prefix).is_some_and(|n| !n.is_empty() && n.parse::<u32>().is_ok());
+    (package == ids.base_kotlin_package && digits("Function")) || (package == ids.base_coroutines_package && digits("SuspendFunction"))
+}
+
+/// `couldBenefitFromParenthesizing`: `(in T).() -> Unit`, `(T & Any).() -> Unit`,
+/// `(() -> Unit).() -> Unit`.
+fn could_benefit_from_parenthesizing(p: Projection) -> bool {
+    match p {
+        Projection::Invariant(t) => match t.kind() {
+            TypeKind::DefinitelyNotNull { .. } => true,
+            TypeKind::Class { class, nullable, .. } => is_function_class(*class) && !nullable,
+            _ => false,
+        },
+        _ => true,
+    }
+}
+
+/// `ConeTypeRendererForReadability.renderFlexibleTypeCompact`.
+fn flexible_compact(lower: &str, upper: &str) -> Option<String> {
+    if lower == upper.replace('?', "") {
+        return Some(upper.replace('?', "!"));
+    }
+    if upper.ends_with('?') && format!("{lower}?") == upper {
+        return Some(format!("{lower}!"));
+    }
+    if format!("({lower})?") == upper {
+        return Some(format!("({lower})!"));
+    }
+    // `renderFlexibleMutabilityOrArrayElementVarianceType`.
+    let collections = if lower.starts_with("kotlin.collections.") { "kotlin.collections." } else { "" };
+    let kotlin = if lower.starts_with("kotlin.") { "kotlin." } else { "" };
+    replace_prefixes(lower, &format!("{collections}Mutable"), upper, collections, &format!("{collections}(Mutable)"))
+        .or_else(|| replace_prefixes(lower, &format!("{collections}MutableMap.MutableEntry"), upper, &format!("{collections}Map.Entry"), &format!("{collections}(Mutable)Map.(Mutable)Entry")))
+        .or_else(|| replace_prefixes(lower, &format!("{kotlin}Array<"), upper, &format!("{kotlin}Array<out "), &format!("{kotlin}Array<(out) ")))
+}
+
+/// `replacePrefixesInTypeRepresentations`.
+fn replace_prefixes(lower: &str, lower_prefix: &str, upper: &str, upper_prefix: &str, folded_prefix: &str) -> Option<String> {
+    let (l, u) = (lower.strip_prefix(lower_prefix)?, upper.strip_prefix(upper_prefix)?);
+    let folded = format!("{folded_prefix}{l}");
+    if l == u {
+        return Some(folded);
+    }
+    let differ_only_in_nullability = l == u.replace('?', "") || (u.ends_with('?') && format!("{l}?") == u) || format!("({l})?") == u;
+    differ_only_in_nullability.then(|| format!("{folded}!"))
 }
 
 fn collect(t: TypeId, classes: &mut Vec<ClassId>, params: &mut Vec<TypeParamId>) {

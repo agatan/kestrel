@@ -575,9 +575,9 @@ fn deprecations() {
     assert_eq!(
         d,
         vec![
-            r#"DEPRECATION@120..121 "f"(f;  use g. Replace with 'g()'.)"#,
-            r#"DEPRECATION_ERROR@125..126 "C"(C;  no.)"#,
-            r#"DEPRECATION_ERROR@140..141 "C"(C;  no.)"#,
+            r#"DEPRECATION@120..121 "f"(fun f(): Unit;  use g.)"#,
+            r#"DEPRECATION_ERROR@125..126 "C"(constructor(): C;  no.)"#,
+            r#"DEPRECATION_ERROR@140..141 "C"(class C : Any;  no.)"#,
         ],
         "{d:#?}"
     );

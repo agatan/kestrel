@@ -71,6 +71,8 @@ fun Settings.ext() {
     let found = deprecations(source);
     let tokens: Vec<&str> = found.iter().map(|d| d.0.as_str()).collect();
     assert_eq!(tokens, ["readOld", "writeOld", "targeted", "whole", "whole", "readOld"], "{found:?}");
-    assert_eq!(found[0].1, "'readOld' is deprecated. use readNew.");
-    assert_eq!(found[1].1, "'writeOld' is deprecated. use writeNew.");
+    // kotlinc 2.4.21 renders the property (`FirDiagnosticRenderers.SYMBOL`).
+    assert_eq!(found[0].1, "'var readOld: String' is deprecated. use readNew.");
+    assert_eq!(found[1].1, "'var writeOld: String' is deprecated. use writeNew.");
+    assert_eq!(found[2].1, "'val targeted: Int' is deprecated. targeted getter.");
 }

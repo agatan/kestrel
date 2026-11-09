@@ -352,11 +352,11 @@ fn session_reports(
             let line = before.matches('\n').count() + 1;
             let col = before.len() - before.rfind('\n').map(|p| p + 1).unwrap_or(0) + 1;
             let prefix = if d.severity == Severity::Error { "e" } else { "w" };
-            let args = if d.args.is_empty() { String::new() } else { format!(": {}", d.args.join(", ")) };
+            let message = ktrs_resolve::checkers::messages::render_or_raw(d.factory, &d.args);
             reports[s].diagnostics.push(ReportedDiagnostic {
                 path: f.path.clone(),
                 range,
-                line: format!("{prefix}: file://{}:{line}:{col} {}{args}", f.path.display(), d.factory),
+                line: format!("{prefix}: file://{}:{line}:{col} {message}", f.path.display()),
                 fails,
                 factory: d.factory.to_owned(),
             });

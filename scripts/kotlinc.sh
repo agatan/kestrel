@@ -4,6 +4,8 @@
 #   scripts/kotlinc.sh 2.3.21 sample.kt Base.java
 # The version must have been downloaded by some Gradle build (kotlin-compiler-embeddable and
 # kotlin-stdlib of that version). Diagnostics go to stderr; class files to a temporary directory.
+# KOTLINC_GRADLE_STYLE=1 renders diagnostics as Gradle does (`w: file:///path:line:col message`,
+# the format of `ktrs check`).
 set -eu
 [ $# -ge 2 ] || { echo "usage: $0 <kotlin version> <files...>" >&2; exit 2; }
 version=$1
@@ -26,4 +28,6 @@ classpath=$classpath:$(jar org.jetbrains annotations)
 
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
-java -cp "$classpath" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect -classpath "$stdlib" -d "$out" "$@"
+renderer=
+[ -n "${KOTLINC_GRADLE_STYLE:-}" ] && renderer=-Dorg.jetbrains.kotlin.cliMessageRenderer=GradleStyle
+java $renderer -cp "$classpath" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect -classpath "$stdlib" -d "$out" "$@"
