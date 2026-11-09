@@ -151,6 +151,10 @@ pub fn body_diagnostics(file: FileId, b: &ResolvedBody, out: &mut Vec<Diagnostic
             }
             uninferred_type_arguments(file, expr, a, out);
         }
+        // `FirCallableReferenceAccess` is a qualified access: its uninferred type arguments too.
+        if let ExprKind::CallableReference { resolved: Some(a), .. } = &expr.kind {
+            uninferred_type_arguments(file, expr, a, out);
+        }
     });
 }
 
@@ -201,7 +205,9 @@ fn cannot_be_resolved(b: &ResolvedBody, receiver: ExprId) -> bool {
 /// `ImplicitTypeArgument` source).
 fn uninferred_type_arguments(file: FileId, expr: &ktrs_sema::hir::Expr, access: &ktrs_sema::hir::ResolvedAccess, out: &mut Vec<Diagnostic>) {
     let (callee, explicit) = match &expr.kind {
-        ExprKind::QualifiedAccess { callee, type_arguments, .. } | ExprKind::Call { callee, type_arguments, .. } => (callee, type_arguments),
+        ExprKind::QualifiedAccess { callee, type_arguments, .. } | ExprKind::Call { callee, type_arguments, .. } | ExprKind::CallableReference { callee, type_arguments, .. } => {
+            (callee, type_arguments)
+        }
         _ => return,
     };
     let (callee_source, symbol) = match callee {
