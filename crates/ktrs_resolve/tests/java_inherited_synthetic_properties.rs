@@ -75,8 +75,8 @@ fn deprecated_java_enum_entries_depend_on_compiler_version() {
     let source = "fun g() = E.B\nfun f(e: E) = when (e) { E.A -> 1; E.B -> 2 }\n";
     let d = checked(source, &java, &["DEPRECATION"]);
     assert_eq!(d.len(), 2, "{d:?}");
-    // Java enum entries get deprecations only since 2.5 (`FirJavaFacade`).
-    let settings = DiagnosticSettings { compiler_version: Some((2, 4, 0)), ..DiagnosticSettings::default() };
+    // Java enum entries get deprecations since 2.4 (`FirJavaFacade`).
+    let settings = DiagnosticSettings { compiler_version: Some((2, 3, 21)), ..DiagnosticSettings::default() };
     let d = checked_with(source, &java, &["DEPRECATION"], settings);
     assert!(d.is_empty(), "{d:?}");
 }

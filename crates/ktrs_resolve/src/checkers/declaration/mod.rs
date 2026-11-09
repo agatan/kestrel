@@ -4,6 +4,7 @@ pub mod annotation_target;
 pub mod conflicts;
 pub mod const_property;
 pub mod exposed_visibility;
+pub mod jvm_names;
 pub mod modifier;
 pub mod not_implemented;
 pub mod overrides;

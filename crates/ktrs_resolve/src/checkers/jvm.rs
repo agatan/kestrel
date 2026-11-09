@@ -6,12 +6,19 @@
 //! contributors, Apache License 2.0). Modified: translated to Rust; only ported checkers are
 //! listed.
 
+use super::declaration::jvm_names;
 use super::expression::java_nullability as jn;
-use super::registry::{Checkers, DeclarationCheckers, ExpressionCheckers};
+use super::registry::{Checkers, DeclarationCheckers, ExpressionCheckers, TypeCheckers};
 
 pub fn jvm_checkers() -> Checkers {
     Checkers {
-        declarations: DeclarationCheckers { property: vec![jn::property_java_nullability_warning_checker], ..Default::default() },
+        declarations: DeclarationCheckers {
+            basic: vec![jvm_names::declaration_checker],
+            file: vec![jvm_names::file_checker],
+            property: vec![jn::property_java_nullability_warning_checker],
+            ..Default::default()
+        },
+        types: TypeCheckers { type_ref: vec![jvm_names::functional_type_parameter_checker] },
         expressions: ExpressionCheckers {
             function_call: vec![jn::qualified_access_java_nullability_warning_checker],
             throw_expression: vec![jn::throw_java_nullability_warning_checker],
@@ -22,6 +29,5 @@ pub fn jvm_checkers() -> Checkers {
             return_expression: vec![jn::return_java_nullability_warning_checker],
             ..Default::default()
         },
-        ..Default::default()
     }
 }

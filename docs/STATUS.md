@@ -37,13 +37,51 @@ classpaths) is exported with the private registry token obtained by Gradle itsel
 | Experimental JVM headers vs `kotlinc -Xheader-mode` 2.4.21 (public corpus, 34 cases) | 216/223 classes byte-for-byte in decoded ABI + exact `@Metadata`, 29/34 cases; explicit `ktrs headers` command only |
 | Header-phase conformance (type/import diagnostics) | precision 97.9%, recall 94.3% |
 | Body conformance (resolution/inference, latest-LV config, 10,150 tests, 0 aborted) | TP 6,514 / FP 4,395; precision 59.7%, recall 73.8% (CANNOT_INFER_PARAMETER_TYPE reported since 2026-11-09: +734 TP / +386 FP; real project: 0 false errors) |
-| Checker conformance (7,498 tests, 100 aborted as on baseline) | TP 4,645 / FP 599; precision 88.6%, recall 81.7% |
+| Checker conformance (7,498 tests, 100 aborted as on baseline) | TP 4,654 / FP 599; precision 88.6%, recall 81.7% |
 | Conformance runners | sharded child processes, < 1.4 GB, 13-19 s per suite |
 | detekt rules | 134 syntax rules + 93/93 type-resolution rules (all 43 default-active) |
 | ktlint wrapper rules | 100/100 |
 | Custom rules | YAML pattern rules (`ktrs-rules.yml`) and JS/TS script rules (embedded QuickJS); examples in `docs/examples/ktrs-rules.yml`; real-project typed lint with them: 5.2 s |
 | detekt baselines | `Detekt.baseline` files are read (Current/ManuallySuppressedIssues); findings are matched by detekt's baseline id `<rule>:<file name>:<signature>` (port of `Signatures.kt`). On the real project 482/490 baselined findings of a ported plugin rule are filtered; the rest differ in the rule port, not the signature. Creating baselines is not supported |
 | detekt plugins | `detektPlugins` jars cannot run; `ktrs check` warns about their active rules that are neither native nor ported as custom rules |
+
+## Java enum deprecation and JVM names (2026-11-09)
+
+Baseline: `62f9d97` on `wip/compat-java-enum`. Java-source and class-file enum
+constants already retain their annotations; the deprecation checker incorrectly disabled
+Java enum deprecations before compiler 2.5. Released kotlinc 2.3.21 does not warn, while
+2.4.0 and 2.4.21 do. The boundary is now 2.4, and Java enum diagnostic arguments render
+`enum entry OLD: JavaEnum` with `Deprecated in Java.`. Both plain references and when
+conditions are covered, for both Java origins; older-compiler behavior is preserved.
+
+Ported FIR's JVM invalid/dangerous-name checker: regular classes, named functions,
+properties, type/value parameters, enum entries, type aliases and package segments;
+functional-type parameter names share the same check. Fake sources and internal special
+names are excluded. Illegal characters take precedence over dangerous characters;
+characters are deduplicated in FIR's fixed order. References are not checked as declarations.
+
+The four self-written tests in `tests/java_enum_and_jvm_names.rs` cover Java sources and
+javac class files, compiler versions, exact positions/messages, nondeprecated constants,
+ordinary fields, suppression, all declaration kinds, functional types, illegal-character
+precedence and escaped names beginning with `<`. These and the seven existing Java interop
+tests pass; resolver library tests: 165 passed, 1 ignored. All release tests/conformance
+commands used `/Users/agatan/repos/src/github.com/agatan/ktrs/scripts/heavy.sh`.
+
+Filtered body/checker conformance (`KTRS_CONFORMANCE_FILTER=declarationChecks/nameWithDangerousCharacters`)
+passes; dangerous names match 8/8 with no FP. Full before/after runs use identical scoring
+(including the newly scored INVALID_CHARACTERS and DANGEROUS_CHARACTERS factories):
+
+| Suite | Before TP / FP | After TP / FP |
+|---|---|---|
+| Body (10,150 cases, 1,133 skipped, 0 aborted) | 6,514 / 4,395 | 6,514 / 4,395 |
+| Checkers (7,498 cases, 3,685 skipped, 100 aborted) | 4,645 / 599 | 4,654 / 599 |
+
+The body report is unchanged. The checker report only removes nine FNs (eight dangerous
+names and one invalid package name); no new FP/FN/internal-error report lines. The existing
+checker shard abort at 1200..1300 and inference fixation error remain unchanged. Full runs
+exit successfully. Reports and final logs are under `target/compat-validation/`
+(`{body,checkers}-{before,after}.txt`, `{body,checkers}-final.log`, `regressions.log`,
+`resolver-lib.log`). The private project's warning count was not remeasured in this worktree.
 
 ## Delegated-property validation (2026-11-08)
 
@@ -140,13 +178,13 @@ sessions are re-analyzed), its revert 11 s; `ktrs check <dir>` directly 0.3-1.5 
    delegated-call arguments). Its INSTANCE_ACCESS_BEFORE_SUPER_CALL checker is not ported.
    (`ktrs check` runs the KSP tasks when
    their generated files are missing; other generators must have run). Warnings match kotlinc
-   position for position (compiler 2.3: Java enum entries carry no deprecation before 2.5, Kotlin
+   position for position (compiler 2.3: Java enum entries carry no deprecation before 2.4, Kotlin
    enum entries of other modules are deserialized without one). The former suspected false negative (a Kotlin property implemented by an
    abstract Java getter of another supertype) is reported like kotlinc 2.3.21
    (ABSTRACT_CLASS_MEMBER_NOT_IMPLEMENTED). Checker behaviour that differs by compiler version
    goes through `DiagnosticSettings::compiler_version` (`compiler_before(major, minor)`; so far
    IMPOSSIBLE_IS_CHECK via smart casts is USELESS_IS_CHECK before 2.4, Java enum entries are
-   deprecated only since 2.5); add cases when a project on another compiler differs.
+   deprecated since 2.4); add cases when a project on another compiler differs.
    Check upstream behaviour of a reduced case with `scripts/kotlinc.sh <version> a.kt B.java`
    (released kotlinc from the Gradle cache).
    Debugging method: copy one failing file to a scratch dir, point the file's compilation at the

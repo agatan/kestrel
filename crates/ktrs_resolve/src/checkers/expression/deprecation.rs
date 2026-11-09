@@ -100,8 +100,8 @@ pub(crate) fn callable_deprecation(ctx: &CheckerContext<'_>, c: CallableSymbol) 
     if original.kind() == CallableKind::EnumEntry {
         let origin = original.data().origin;
         if origin.is_java() {
-            // Java enum entries have no deprecations provider before 2.5 (`FirJavaFacade`).
-            if ctx.settings.compiler_before(2, 5) {
+            // Java enum entries have no deprecations provider before 2.4 (`FirJavaFacade`; verified with released 2.3.21/2.4.0).
+            if ctx.settings.compiler_before(2, 4) {
                 return None;
             }
         } else if origin.session() != Some(ctx.session) {
@@ -235,7 +235,13 @@ pub fn deprecation_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, reporter:
         return;
     }
     let source = if source.node.is_none() { target.expr.source } else { source };
-    let name = symbol.name().as_str().to_string();
+    let original = crate::member_scopes::original_or_self(symbol);
+    let name = if original.kind() == CallableKind::EnumEntry && original.data().origin.is_java() {
+        let ty = *original.data().return_type.get().expect("Java enum entry type");
+        format!("enum entry {}: {}", symbol.name().as_str(), super::super::renderers::TypeRenderer::new(&[ty]).render(ty))
+    } else {
+        symbol.name().as_str().to_string()
+    };
     if let ExprKind::DelegatedConstructorCall { .. } = e.expr.kind {
         if let Some(d) = callable_deprecation(ctx, symbol) {
             report(source, &name, &d, reporter);
