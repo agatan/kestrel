@@ -1286,7 +1286,8 @@ impl BodyResolver {
             };
             let t = declared
                 .or_else(|| info.as_ref().and_then(|inf| inf.parameters.get(i).copied()))
-                .unwrap_or_else(|| TypeId::error(ErrorKind::Other("Cannot infer lambda parameter type".into())));
+                // `ConeCannotInferValueParameterType.readableDescriptionAsTypeConstructor`.
+                .unwrap_or_else(|| TypeId::error(ErrorKind::Other(format!("Unknown type for value parameter {}", self.arena.decls[p.idx()].name.as_str()).into())));
             if let Some(LocalSymbol::Callable(s)) = self.local_symbol(*p) {
                 let _ = s.data().return_type.set(t);
             }

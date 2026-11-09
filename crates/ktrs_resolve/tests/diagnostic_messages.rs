@@ -182,3 +182,70 @@ w: sample.kt:82:5 Name contains character(s) that can cause problems on Windows:
 "#,
     );
 }
+
+#[test]
+fn errors_render_symbols_types_and_candidates() {
+    let sample = r#"package errors
+
+interface Shape {
+    fun area(): Double
+    val name: String
+}
+
+class Square : Shape
+
+open class Base {
+    open fun f(x: Int): Int = x
+}
+
+class Derived : Base() {
+    override fun f(x: Int): String = ""
+    override fun g() {}
+}
+
+fun over(a: Int) {}
+fun over(a: Long) {}
+
+fun conflict(a: Int) {}
+fun conflict(b: Int) {}
+
+fun <T : Comparable<T>> pick(a: T, b: T): T = a
+
+fun take(n: Int, s: String) {}
+
+class Box<T>(val t: T)
+
+fun use(s: String?, list: List<Int>) {
+    take("x", 1)
+    take(1)
+    s.length
+    list.missing
+    undefinedName()
+    over("x")
+    pick(1, "a")
+    val b: Box<Int, Int>? = null
+}
+"#;
+    assert_messages(
+        &[("errors.kt", sample)],
+        r#"e: errors.kt:8:1 Class 'Square' is not abstract and does not implement abstract members:
+fun area(): Double
+val name: String
+e: errors.kt:15:29 Return type of 'fun f(x: Int): String' is not a subtype of the return type of the overridden member 'fun f(x: Int): Int' defined in 'errors.Base'.
+e: errors.kt:16:5 'g' overrides nothing.
+e: errors.kt:22:1 Conflicting overloads:
+fun conflict(b: Int): Unit
+e: errors.kt:23:1 Conflicting overloads:
+fun conflict(a: Int): Unit
+e: errors.kt:32:10 Argument type mismatch: actual type is 'String', but 'Int' was expected.
+e: errors.kt:32:15 Argument type mismatch: actual type is 'Int', but 'String' was expected.
+e: errors.kt:33:5 No value passed for parameter 's'.
+e: errors.kt:34:6 Only safe (?.) or non-null asserted (!!.) calls are allowed on a nullable receiver of type 'String?'.
+e: errors.kt:35:10 Unresolved reference 'missing' on receiver of type 'List<Int>'.
+e: errors.kt:36:5 Unresolved reference 'undefinedName'.
+e: errors.kt:37:10 Argument type mismatch: actual type is 'String', but 'Int' was expected.
+e: errors.kt:38:13 Argument type mismatch: actual type is 'String', but 'Int' was expected.
+e: errors.kt:39:15 One type argument expected for 'class Box<T> : Any'.
+"#,
+    );
+}

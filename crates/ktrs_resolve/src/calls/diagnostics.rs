@@ -242,7 +242,7 @@ pub fn unresolved_reference_args(name: &str, operator_token: Option<&str>, recei
 pub fn invisible_reference_args(r: &crate::session::Resolver, session: ktrs_sema::symbols::SessionId, s: crate::checkers::context::Sym) -> Vec<String> {
     use crate::checkers::context::Sym;
     let (visibility, containing) = match s {
-        Sym::Callable(c) => (crate::calls::symbol_utils::status(c).visibility, c.data().id.class),
+        Sym::Callable(c) => (crate::checkers::symbol_renderer::callable_status(r, c).visibility, c.data().id.class),
         Sym::Class(c) => (r.class_status(c).visibility, c.class_id().outer()),
         Sym::TypeParameter(_) => panic!("INVISIBLE_REFERENCE of a type parameter"),
     };
@@ -273,7 +273,16 @@ fn map_other(host: &dyn ResolutionHost, diagnostic: &ConeCallDiagnostic, source:
         ConeCallDiagnostic::InapplicableWrongReceiver { candidates } => d("UNRESOLVED_REFERENCE_WRONG_RECEIVER", source, vec![render_symbol(host, candidates[0].symbol())]),
         ConeCallDiagnostic::NoCompanionObject { candidate } => d("NO_COMPANION_OBJECT", source, vec![render_symbol(host, candidate.symbol())]),
         ConeCallDiagnostic::FunctionExpected { expression, ty } => d("FUNCTION_EXPECTED", source, vec![expression.clone(), render_type(*ty)]),
-        ConeCallDiagnostic::ResolutionToClassifier { class, .. } => d("RESOLUTION_TO_CLASSIFIER", source, vec![render_symbol(host, CandidateSymbol::Class(*class))]),
+        ConeCallDiagnostic::ResolutionToClassifier { class, .. } => {
+            let st = session.resolver.class_status(*class);
+            let factory = match class.data().like {
+                ktrs_sema::symbols::ClassLikeKind::Class(ktrs_sema::hir::ClassKind::Interface) => "INTERFACE_AS_FUNCTION",
+                ktrs_sema::symbols::ClassLikeKind::Class(ktrs_sema::hir::ClassKind::Class) if st.has(ktrs_sema::symbols::status_flags::INNER) => "INNER_CLASS_CONSTRUCTOR_NO_RECEIVER",
+                ktrs_sema::symbols::ClassLikeKind::Class(ktrs_sema::hir::ClassKind::Class) if st.has(ktrs_sema::symbols::status_flags::EXPECT) => "EXPECT_CLASS_AS_FUNCTION",
+                _ => "RESOLUTION_TO_CLASSIFIER",
+            };
+            d(factory, source, vec![render_symbol(host, CandidateSymbol::Class(*class))])
+        }
         ConeCallDiagnostic::Unsupported { message } => d("UNSUPPORTED", source, vec![message.clone()]),
         ConeCallDiagnostic::IllegalAnnotation { name } => d("NOT_AN_ANNOTATION_CLASS", source, vec![name.as_str().to_string()]),
         ConeCallDiagnostic::ErroneousDelegatedConstructorCall => return None,

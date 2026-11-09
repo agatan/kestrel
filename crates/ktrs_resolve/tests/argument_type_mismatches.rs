@@ -55,5 +55,5 @@ fun use(ml: MutableList<String>) {
         ]
     );
     // "Return type mismatch: expected 'String', actual 'Int'."
-    assert_eq!(errors.last().map(|x| x.3.as_str()), Some("kotlin.String"));
+    assert_eq!(errors.last().map(|x| x.3.as_str()), Some("String"));
 }

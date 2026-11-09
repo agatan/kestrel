@@ -197,12 +197,22 @@ impl TypeRenderer {
                     out.push('?');
                 }
             }
-            TypeKind::Error { delegated, .. } => match delegated {
+            TypeKind::Error { delegated, kind, .. } => match delegated {
                 Some(d) => {
                     out.push_str("uninferred ");
                     self.render_into(*d, out);
                 }
-                None => out.push_str("???"),
+                // `ConeTypeRendererForReadability.renderDiagnostic`.
+                None => {
+                    use ktrs_sema::types::ErrorKind;
+                    let description = match kind.as_ref() {
+                        ErrorKind::UnresolvedType(q) | ErrorKind::UnresolvedQualifier(q) => format!("Unresolved qualified name: {q}"),
+                        ErrorKind::Uninferred => "Cannot infer type".to_string(),
+                        ErrorKind::RecursionInImplicitTypes => "Recursive implicit type".to_string(),
+                        ErrorKind::Other(reason) => reason.to_string(),
+                    };
+                    out.push_str(&format!("??? ({description})"));
+                }
             },
             TypeKind::Dynamic { .. } => out.push_str("dynamic"),
         }

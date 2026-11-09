@@ -133,12 +133,9 @@ fn check_member(
     if let Some(mismatch) = overridden.iter().copied().find(|o| is_suspend(*o) != is_suspend(member)) {
         if overridden.iter().any(|o| is_suspend(*o) != is_suspend(mismatch)) {
             // `(DECLARATION_NAME(containing class), commaSeparated(SYMBOL_WITH_CONTAINING_DECLARATION))`.
-            let class = ctx.containing_class().and_then(|c| match c.symbol {
-                Some(crate::checkers::context::Sym::Class(c)) => Some(c.class_id().short_name().as_str().to_string()),
-                _ => None,
-            });
+            let class = member.data().dispatch_class.map(|c| c.short_name().as_str().to_string()).unwrap_or_default();
             let members = overridden.iter().map(|o| sr::symbol_with_containing_declaration(ctx.r, ctx.session, Sym::Callable(*o))).collect::<Vec<_>>().join(", ");
-            reporter.report(source, "CONFLICTING_INHERITED_MEMBERS", vec![class.unwrap_or_default(), members]);
+            reporter.report(source, "CONFLICTING_INHERITED_MEMBERS", vec![class, members]);
         } else {
             let name = if is_suspend(member) { "NON_SUSPEND_OVERRIDDEN_BY_SUSPEND" } else { "SUSPEND_OVERRIDDEN_BY_NON_SUSPEND" };
             reporter.report(source, name, vec![member.name().as_str().into(), sr::symbol_with_containing_declaration(ctx.r, ctx.session, Sym::Callable(mismatch))]);
@@ -333,17 +330,19 @@ fn check_visibility(visibility: Visibility, overridden: &[(CallableSymbol, Calla
     } else {
         ("CANNOT_CHANGE_ACCESS_PRIVILEGE", "CANNOT_WEAKEN_ACCESS_PRIVILEGE")
     };
-    let mut pairs: Vec<(CallableSymbol, Visibility)> = overridden.iter().map(|(o, named)| (*named, status(*o).visibility)).collect();
-    pairs.sort_by_key(|(_, v)| compare_visibility(visibility, *v).unwrap_or(i32::MIN));
-    for (o, ov) in pairs {
+    // `DECLARATION_NAME` of the overridden symbol: a property accessor's name is `accessor`.
+    let name_of = |named: CallableSymbol, accessor: bool| if accessor { "accessor".to_string() } else { named.name().as_str().to_string() };
+    let mut pairs: Vec<(CallableSymbol, Visibility, bool)> = overridden.iter().map(|(o, named)| (*named, status(*o).visibility, o.kind() == CallableKind::PropertyAccessor)).collect();
+    pairs.sort_by_key(|(_, v, _)| compare_visibility(visibility, *v).unwrap_or(i32::MIN));
+    for (o, ov, accessor) in pairs {
         let Some(owner) = member_scopes::containing_class_lookup_tag(o) else { continue };
         match compare_visibility(visibility, ov) {
             None => {
-                reporter.report(source, change, vec![visibility_text(visibility).into(), o.name().as_str().into(), owner.short_name().as_str().into()]);
+                reporter.report(source, change, vec![visibility_text(visibility).into(), name_of(o, accessor), owner.short_name().as_str().into()]);
                 break;
             }
             Some(c) if c < 0 => {
-                reporter.report(source, weaken, vec![visibility_text(visibility).into(), o.name().as_str().into(), owner.short_name().as_str().into()]);
+                reporter.report(source, weaken, vec![visibility_text(visibility).into(), name_of(o, accessor), owner.short_name().as_str().into()]);
                 break;
             }
             _ => {}

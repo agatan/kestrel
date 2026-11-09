@@ -4,7 +4,9 @@
 #   scripts/messages/compare_conformance.sh 2.4.21 <work dir> [--mismatches]
 # The checker runner writes every case and the ktrs messages to <work dir>; kotlinc then compiles
 # each case in one JVM; scripts/messages/compare_messages.py compares the messages at the
-# positions both report. KTRS_CONFORMANCE_FILTER restricts the cases.
+# positions both report. KTRS_CONFORMANCE_FILTER restricts the cases. With KEEP_KOTLINC=1 the
+# kotlinc output of an earlier run in <work dir> is kept (only ktrs is run again; kotlinc only
+# for cases without output).
 set -eu
 [ $# -ge 2 ] || { echo "usage: $0 <kotlin version> <work dir> [--mismatches]" >&2; exit 2; }
 version=$1
@@ -19,7 +21,11 @@ jar() { # group artifact [version]
     printf '%s' "$found"
 }
 
-rm -rf "$work"
+if [ -n "${KEEP_KOTLINC:-}" ]; then
+    find "$work" -name ktrs.txt -delete
+else
+    rm -rf "$work"
+fi
 mkdir -p "$work"
 KTRS_CONFORMANCE_MESSAGES_DIR=$work "$root/scripts/heavy.sh" cargo test --release -p ktrs_resolve --test conformance_checkers -- --ignored --nocapture > "$work.ktrs.log" 2>&1
 
@@ -33,5 +39,5 @@ classpath=$classpath:$(jar org.jetbrains annotations)
 classes=$(mktemp -d)
 trap 'rm -rf "$classes"' EXIT
 javac -d "$classes" -cp "$classpath" "$root/scripts/messages/BatchKotlinc.java"
-find "$work" -mindepth 1 -maxdepth 1 -type d | sort | xargs -n 200 "$root/scripts/heavy.sh" java -Xss8m -cp "$classpath:$classes" BatchKotlinc "$stdlib" > "$work.kotlinc.log" 2>&1
+for dir in "$work"/*/; do [ -e "$dir/kotlinc.txt" ] || printf '%s\n' "$dir"; done | xargs -n 200 "$root/scripts/heavy.sh" java -Xss8m -cp "$classpath:$classes" BatchKotlinc "$stdlib" > "$work.kotlinc.log" 2>&1
 python3 "$root/scripts/messages/compare_messages.py" "$work" "$@"

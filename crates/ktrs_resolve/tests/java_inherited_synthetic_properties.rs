@@ -96,5 +96,5 @@ fn abstract_java_getter_of_another_supertype_does_not_implement_the_property() {
     ]);
     // The intersection of `HasCount.count` and the abstract `Parent.getCount` stays abstract
     // (kotlinc 2.3.21: "does not implement abstract base class member: val count: Int").
-    assert_eq!(result, vec![r#"ABSTRACT_CLASS_MEMBER_NOT_IMPLEMENTED ["Concrete", "count"]"#]);
+    assert_eq!(result, vec![r#"ABSTRACT_CLASS_MEMBER_NOT_IMPLEMENTED ["Class 'Concrete'", "member:\nval count: Int"]"#]);
 }

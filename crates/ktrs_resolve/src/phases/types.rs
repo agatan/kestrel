@@ -253,7 +253,7 @@ impl Walker<'_> {
         }
         for (id, bounds) in &all {
             let cyclic = has_supertype_path_to_parameter(&all, *id, *id, &mut Vec::new());
-            let bounds: Box<[TypeId]> = if cyclic { Box::new([TypeId::error(ErrorKind::Other("cyclic type bound".into()))]) } else { bounds.clone().into() };
+            let bounds: Box<[TypeId]> = if cyclic { Box::new([TypeId::error(ErrorKind::Other(format!("Type parameter {} has cyclic bounds", id.name().as_str()).into()))]) } else { bounds.clone().into() };
             id.data().bounds.set(bounds).expect("type parameter bounds resolved twice");
         }
     }

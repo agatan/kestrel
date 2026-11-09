@@ -646,7 +646,8 @@ impl BodyResolver {
             let DeclKind::AnonymousFunction(f) = self.arena.decls[d.idx()].kind.clone() else { continue };
             for p in &f.value_parameters {
                 if let Some(LocalSymbol::Callable(s)) = self.local_symbol(*p) {
-                    let _ = s.data().return_type.set(TypeId::error(ErrorKind::Other("Cannot infer lambda parameter type".into())));
+                    let reason = format!("Unknown type for value parameter {}", self.arena.decls[p.idx()].name.as_str());
+                    let _ = s.data().return_type.set(TypeId::error(ErrorKind::Other(reason.into())));
                 }
             }
             analyzed_any = true;

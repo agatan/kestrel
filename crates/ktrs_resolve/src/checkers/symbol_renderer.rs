@@ -125,17 +125,10 @@ impl SymbolRenderer<'_> {
         self.r.expect("symbol rendering with modifiers needs the resolver")
     }
 
-    /// The resolved status, or for source callables before STATUS the declared one.
     fn status(&self, c: CallableSymbol) -> Status {
-        if let Some(st) = c.data().status.get() {
-            return *st;
-        }
-        match c.data().origin {
-            Origin::Source { file, decl, .. } => {
-                let (session, idx) = self.r().file_loc(file);
-                crate::session::provisional_callable_status(self.r().session(session).file(idx), decl)
-            }
-            origin => panic!("status of {:?} ({origin:?}) is not resolved", c.data().id),
+        match c.data().status.get() {
+            Some(st) => *st,
+            None => callable_status(self.r(), c),
         }
     }
 
@@ -497,6 +490,22 @@ impl SymbolRenderer<'_> {
         if p.has_default {
             out.push_str(" = ...");
         }
+    }
+}
+
+/// The resolved status of a callable, or before STATUS (header-phase diagnostics) the declared
+/// one of its source declaration (copies: of their original).
+pub fn callable_status(r: &Resolver, c: CallableSymbol) -> Status {
+    if let Some(st) = c.data().status.get() {
+        return *st;
+    }
+    match (c.data().origin, c.data().original) {
+        (Origin::Source { file, decl, .. }, _) => {
+            let (session, idx) = r.file_loc(file);
+            crate::session::provisional_callable_status(r.session(session).file(idx), decl)
+        }
+        (_, Some(original)) => callable_status(r, original),
+        (origin, None) => panic!("status of {:?} ({origin:?}) is not resolved", c.data().id),
     }
 }
 
