@@ -354,6 +354,33 @@ sessions are re-analyzed), its revert 11 s; `ktrs check <dir>` directly 0.3-1.5 
    investigated further), caching `Node` objects per id (changes `===`/expando semantics of
    scripts). Not tried: overlapping lint with the type check (the body phase already keeps
    ~9 cores busy, and lint needs the published bodies).
+   Body-phase pass (2026-11-09; the real project now has 195 compilations / 15,441 files; 4
+   alternating cold pairs, quiet machine): body 6.01 s -> 5.48 s (-8.7%), type check 7.70 s ->
+   6.99 s, total 10.74 s -> 10.29 s, instructions 798.4 G -> 758.5 G (-5.0%), max RSS 7.37 GB
+   -> 6.99 GB (-5.1%), stdout identical, conformance unchanged. The body phase is work-bound:
+   62 s single-threaded, 9.9 s on 8 threads and no faster on 12 under background load, no long
+   tail (the last 12 files finish within 50 ms). Landed: (1) Java class file headers and binary
+   class models shared across sessions (`ktrs_java::session`): 191 distinct classpaths had built
+   42.8k models of 9.0k classes; a binary-only session reuses a model only if its classpath
+   resolves every class the build asked about (`class_exists`/`class_shape`/
+   `binary_class_maps_internal_name`, recorded by `Recorder`) to the same root (-3.7%
+   instructions, -410 MB); (2) per-thread memo of the Java accessor-name conventions
+   (`possible_get_method_names`: ~3% of body samples rebuilt strings and interned names on
+   every property lookup through a Java scope; body -5.2%); (3) interner misses allocate and
+   append the value before taking the shard write lock, 256 shards (~4.5M types are interned
+   during the body phase; type-interner shard locks were the largest lock wait; body -3.4%).
+   Rejected (<3% or a cost): storing the low hash bits in interner entries (no value reads
+   when rehashing/probing; -4.1% body with (3) but +0.9% RSS), lazy generation of the steps of
+   an implicit receiver's tower block (`processCandidatesWithGivenImplicitReceiverAsValue`;
+   -1.0% instructions, -2.7% body) and processing generated tower steps without the deque
+   round trip (no further gain). Sampled body profile after the pass: tower `resume` 7% self,
+   memmove 3.6%, class lookups for alias expansion (`class_like` + `expand_type_alias` +
+   `fully_expanded_type`) ~6%, malloc/free ~5%, lock waits ~8% (mostly type interning),
+   `top_level_callables` 1.6% (Arc clones of memo values). Memory left on the table: 2.0M
+   callables x 256 B (Java members 621k, locals 600k), 5.1M types (~77 B each incl. table and
+   box), Java FIR classes and members still per session (~250 MB; sharing them would need the
+   enhancement's session lookups -- qualifier nicknames, package-info defaults, overridden
+   members -- validated like the models).
    Done: per-thread fronts for class lookups and every interner (shared lock cache lines were
    the main parallel cost), settings-independent checker output reused by the lint view, one
    big-stack pool, one file per body task (largest first), `FqName` text cached, `class_id!`,
