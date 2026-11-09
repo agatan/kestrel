@@ -463,6 +463,38 @@ sessions are re-analyzed), its revert 11 s; `ktrs check <dir>` directly 0.3-1.5 
    session). With at most ~90% of the ceiling reachable after the variant split, plus
    validation cost, the gain stays under the 3% bar. Not worth it unless enhancement stops
    querying the owning session lazily.
+   Body-phase pass 2 (2026-11-10, 4 alternating cold pairs against main 9e9d36c, quiet
+   machine): body 4.95 s -> 4.35 s (-12.0%), type check 6.38 s -> 5.71 s, total 9.22 s ->
+   8.61 s, instructions 758.9 G -> 727.7 G (-4.1%), user 92.3 s -> 86.3 s, max RSS 6.99 ->
+   6.96 GB (unchanged), stdout identical, conformance unchanged. Single-threaded the body phase
+   is 33.5 s of CPU with the same instruction count as parallel runs, so the parallel cost is
+   stalls on shared cache lines, not extra work. Landed: (1) inference checks against type
+   variable, captured, intersection and integer literal constructors (`contains` walks,
+   fixation, incorporation) use `non_class_type_constructor` / `rigid_as_captured_type_unwrapping_dnn`,
+   which skip the type alias expansion (an expansion is a class or error type); bounds of
+   prepared subtyping types are not expanded again; the class lookup front records whether a
+   symbol is an alias, so alias checks read no `ClassData` (~250M expansions per run before:
+   -5.1% instructions, -4.0% body); (2) scope-based tower levels refer to the task's local and
+   non-local scopes by position (`LevelScope`) instead of cloning them into every step: importing
+   scopes are `Arc`s whose counts bounced between threads (-4.4% body at -0.5% instructions);
+   (3) interner values are stored under ids of per-thread blocks of 256 (`Values`: one shared
+   counter update per block; boxcar bumped two shared counters per insert and threads wrote
+   adjacent entries) and the type interner's shard tables are sized for ~4M types up front
+   (a growing shard rehashed every value under its write lock; all lock waits of the body phase
+   were type interning): -6.6% body. Ids of interned values are unique but no longer dense.
+   Rejected (<3%): a per-thread front for `top_level_callables` with leaked memo slices (-0.8%
+   body); per-thread id blocks for the symbol arenas (`Arena`, values inline: no gain);
+   mimalloc options `purge_delay=0`, `page_reclaim_on_free`, `page_full_retain=0` (max RSS
+   unchanged: the peak is live data). Measured, not acted on: the tower's eager
+   `implicit_receiver_block_steps` is 1.7% of body self time (its lazy variant was rejected
+   before); type interning is ~30M calls per run (4.5M inserts; type variable types are interned
+   twice per fresh variable, integer literal constructors intern a normalized type per call);
+   the peak is during lint (CSTs, 0.76 GB, live until lint ends; the lint phase adds ~0.45 GB),
+   and a quarter of `_platform_memmove` is `Vec` growth. Conformance note: checkers FP was
+   322 at a844542 (STATUS said 323). Benchmark hygiene: move the real project's
+   `build/ktrs/cache` aside only inside `scripts/heavy.sh` (a script that moved it before taking
+   the lock raced another agent's run on 2026-11-10 and the user's cache was lost; it was
+   regenerated with a main build).
    Done: per-thread fronts for class lookups and every interner (shared lock cache lines were
    the main parallel cost), settings-independent checker output reused by the lint view, one
    big-stack pool, one file per body task (largest first), `FqName` text cached, `class_id!`,
