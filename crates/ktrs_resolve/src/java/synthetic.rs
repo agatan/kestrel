@@ -10,8 +10,7 @@
 //! `original` = the getter. Symbols are cached per (session, getter, setter), so the same
 //! accessors always yield the same property.
 //!
-//! Not ported: the hidden-status checks of `computeGetterCompatibility`
-//! (`hiddenStatusOfCall`), `isJavaTypeOnThePath`, unstable smart cast marking and
+//! Not ported: `isJavaTypeOnThePath`, unstable smart cast marking and
 //! `originalForSubstitutionOverrideAttr`.
 
 use std::cell::RefCell;
@@ -206,8 +205,17 @@ fn compute_property_names_candidates_by_accessor_name(name: Name) -> AccessorNam
 
 // ----------------------------------------------------------------------------- symbols
 
-static SYNTHETIC: LazyLock<RwLock<FxHashMap<(SessionId, Name, CallableSymbol, Option<CallableSymbol>, Option<Modality>), CallableSymbol>>> =
-    LazyLock::new(Default::default);
+type SyntheticKey = (SessionId, Name, CallableSymbol, Option<CallableSymbol>, Option<Modality>, bool);
+
+static SYNTHETIC: LazyLock<RwLock<FxHashMap<SyntheticKey, CallableSymbol>>> = LazyLock::new(Default::default);
+/// Synthetic properties whose getter overrides a JDK member hidden in its declaring class
+/// (`FirSyntheticProperty.deprecatedOverrideOfHidden`).
+static DEPRECATED_OVERRIDE_OF_HIDDEN: LazyLock<RwLock<FxHashSet<CallableSymbol>>> = LazyLock::new(Default::default);
+
+/// `FirSimpleSyntheticPropertySymbol.deprecatedOverrideOfHidden`.
+pub fn is_deprecated_override_of_hidden(p: CallableSymbol) -> bool {
+    DEPRECATED_OVERRIDE_OF_HIDDEN.read().contains(&p)
+}
 
 fn build_synthetic_property(
     session: SessionId,
@@ -216,8 +224,9 @@ fn build_synthetic_property(
     getter: CallableSymbol,
     setter: Option<CallableSymbol>,
     modality: Option<Modality>,
+    deprecated_override_of_hidden: bool,
 ) -> CallableSymbol {
-    let key = (session, name, getter, setter, modality);
+    let key = (session, name, getter, setter, modality, deprecated_override_of_hidden);
     if let Some(s) = SYNTHETIC.read().get(&key) {
         return *s;
     }
@@ -255,7 +264,12 @@ fn build_synthetic_property(
         })
         .expect("fresh");
     d.constant.set(None).expect("fresh");
-    *SYNTHETIC.write().entry(key).or_insert(s)
+    let mut cache = SYNTHETIC.write();
+    let s = *cache.entry(key).or_insert(s);
+    if deprecated_override_of_hidden {
+        DEPRECATED_OVERRIDE_OF_HIDDEN.write().insert(s);
+    }
+    s
 }
 
 /// `FirJavaOverriddenSyntheticPropertySymbol` built by `JavaClassUseSiteMemberScope` for a Kotlin
@@ -266,7 +280,7 @@ pub fn java_overridden_synthetic_property(class: ClassSymbol, name: Name, getter
         // Library classes: the property belongs to no source session.
         _ => SessionId(u32::MAX),
     };
-    build_synthetic_property(session, CallableId::member(class.class_id(), name), name, getter, setter, modality)
+    build_synthetic_property(session, CallableId::member(class.class_id(), name), name, getter, setter, modality, false)
 }
 
 /// The property of a Java annotation class method (`JavaAnnotationSyntheticPropertiesScope`):
@@ -284,6 +298,7 @@ pub fn java_annotation_synthetic_property(class: ClassSymbol, getter: CallableSy
         getter,
         None,
         Some(Modality::Final),
+        false,
     )
 }
 
@@ -307,18 +322,21 @@ pub struct SyntheticPropertiesScope {
     pub base_scope: ScopeRef,
     pub dispatch_receiver_type: TypeId,
     pub settings: JavaLanguageSettings,
+    /// `isSuperCall`: the scope of a `super` receiver.
+    pub is_super_call: bool,
     /// Computed on first use: most scopes are only asked for a few names.
     callable_names: std::sync::OnceLock<NameSet>,
     empty: NameSet,
 }
 
 impl SyntheticPropertiesScope {
-    pub fn new(env: &'static dyn ScopeEnv, base_scope: ScopeRef, dispatch_receiver_type: TypeId) -> SyntheticPropertiesScope {
+    pub fn new(env: &'static dyn ScopeEnv, base_scope: ScopeRef, dispatch_receiver_type: TypeId, is_super_call: bool) -> SyntheticPropertiesScope {
         SyntheticPropertiesScope {
             env,
             base_scope,
             dispatch_receiver_type,
             settings: JavaLanguageSettings::new(env.language_version()),
+            is_super_call,
             callable_names: std::sync::OnceLock::new(),
             empty: NameSet::default(),
         }
@@ -364,7 +382,7 @@ impl SyntheticPropertiesScope {
         if g.status.get().is_some_and(|s| s.has(sf::STATIC)) {
             return;
         }
-        let (compatibility, original_java_getter) = self.getter_compatibility(getter);
+        let (compatibility, deprecated_override_of_hidden, original_java_getter) = self.getter_compatibility(getter);
         if compatibility == GetterCompatibility::Incompatible {
             return;
         }
@@ -413,6 +431,7 @@ impl SyntheticPropertiesScope {
             getter,
             matching_setter,
             None,
+            deprecated_override_of_hidden,
         ));
     }
 
@@ -422,16 +441,25 @@ impl SyntheticPropertiesScope {
         AbstractTypeChecker::equal_types_ctx(self.ctx(), getter_return_type, setter_parameter_type, false, false)
     }
 
-    /// `computeGetterCompatibility` (requires the base scope prewarmed for the getter's name).
-    fn getter_compatibility(&self, getter: CallableSymbol) -> (GetterCompatibility, Option<CallableSymbol>) {
+    /// `computeGetterCompatibility` (requires the base scope prewarmed for the getter's name):
+    /// the compatibility, `deprecatedOverrideOfHidden` and the original Java getter.
+    fn getter_compatibility(&self, getter: CallableSymbol) -> (GetterCompatibility, bool, Option<CallableSymbol>) {
+        use super::mapped::{hidden_status_of_call, CallToPotentiallyHiddenSymbolResult as R};
         let kotlin_base_allowed = !self
             .settings
             .supports(JavaLanguageFeature::DontCreateSyntheticPropertiesWithoutBaseJavaGetter);
         let mut result = GetterCompatibility::Incompatible;
         let mut original_java_getter = None;
+        let mut is_hidden_everywhere_beside_super_calls = false;
+        let mut is_deprecated_override_of_hidden = false;
         let mut visited: FxHashSet<MemberWithBaseScope> = FxHashSet::default();
-        let mut stack = vec![(getter, self.base_scope)];
-        while let Some((symbol, scope)) = stack.pop() {
+        let mut stack = vec![(getter, self.base_scope, false)];
+        while let Some((symbol, scope, is_overridden)) = stack.pop() {
+            match hidden_status_of_call(symbol, self.is_super_call, is_overridden) {
+                R::Hidden => is_hidden_everywhere_beside_super_calls = true,
+                R::VisibleWithDeprecation => is_deprecated_override_of_hidden = true,
+                R::Visible => {}
+            }
             let overridden = get_direct_overridden_members_with_base_scope(scope, symbol);
             // Members of mapped built-ins (`JvmMappedScope`) are copies of the JDK methods with
             // their (`Enhancement`) origin.
@@ -449,11 +477,14 @@ impl SyntheticPropertiesScope {
             }
             for m in overridden {
                 if visited.insert(m) {
-                    stack.push((m.member, m.base_scope));
+                    stack.push((m.member, m.base_scope, true));
                 }
             }
         }
-        (result, original_java_getter)
+        if is_hidden_everywhere_beside_super_calls {
+            result = GetterCompatibility::Incompatible;
+        }
+        (result, is_deprecated_override_of_hidden, original_java_getter)
     }
 }
 

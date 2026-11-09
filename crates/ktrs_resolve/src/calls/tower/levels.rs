@@ -609,7 +609,9 @@ fn process_members(
         } else {
             (dispatch_receiver_type, scope)
         };
-        let synthetic = crate::java::synthetic::SyntheticPropertiesScope::new(ss.env, use_site, type_for_synthetic_scope);
+        // `isSuperCall = info.callSite.isSuperCall()`.
+        let is_super_call = matches!(info.explicit_receiver, Some(ExplicitReceiver::Expr(e)) if matches!(ctx.host.expr_kind(e), ExprKind::SuperReceiver));
+        let synthetic = crate::java::synthetic::SyntheticPropertiesScope::new(ss.env, use_site, type_for_synthetic_scope, is_super_call);
         let mut found = Vec::new();
         synthetic.process_properties_by_name(info.name, &mut |s| found.push(s));
         for s in found {

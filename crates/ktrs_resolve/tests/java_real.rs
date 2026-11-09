@@ -252,7 +252,7 @@ mod scopes {
         statics.process_functions_by_name(Name::new("currentThread"), &mut |f| found.push(render::render_callable(f)));
         eprintln!("Thread.currentThread: {found:?}");
         assert_eq!(found.len(), 1);
-        let synthetic = SyntheticPropertiesScope::new(ss.env, scope, ktrs_resolve::java::facade::default_type(thread));
+        let synthetic = SyntheticPropertiesScope::new(ss.env, scope, ktrs_resolve::java::facade::default_type(thread), false);
         let mut props = Vec::new();
         synthetic.process_properties_by_name(Name::new("name"), &mut |p| props.push(p));
         assert_eq!(props.len(), 1, "Thread.name");

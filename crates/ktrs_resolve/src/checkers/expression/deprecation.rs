@@ -259,9 +259,35 @@ pub fn deprecation_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, reporter:
         }
     }
     if let Some(d) = worst {
-        let name = if symbol.kind() == CallableKind::Constructor { symbol.data().dispatch_class.map(|c| c.short_name().as_str().to_string()).unwrap_or(name) } else { name };
+        let name = if symbol.kind() == CallableKind::Constructor { symbol.data().dispatch_class.map(|c| c.short_name().as_str().to_string()).unwrap_or(name.clone()) } else { name.clone() };
         report(source, &name, &d, reporter);
     }
+    report_call_to_deprecated_override_of_hidden(ctx, &target, symbol, source, &name, reporter);
+}
+
+/// `reportCallToDeprecatedOverrideOfHidden`: calls of overrides of JDK members that Kotlin hides
+/// in their declaring class (`ArrayList.getFirst()` of JDK 21, KT-65440).
+fn report_call_to_deprecated_override_of_hidden(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, symbol: CallableSymbol, source: Source, name: &str, reporter: &mut Reporter<'_>) {
+    let (ExprKind::QualifiedAccess { resolved: Some(a), .. } | ExprKind::Call { resolved: Some(a), .. }) = &e.expr.kind else { return };
+    let Some(body) = e.arena.body_id() else { return };
+    let flagged = a
+        .non_fatal_diagnostics
+        .iter()
+        .any(|d| matches!(ctx.bodies.cone(body, *d), Some(crate::body::cone::ConeDiagnostic::CallToDeprecatedOverrideOfHidden)));
+    if !flagged {
+        return;
+    }
+    // The synthetic property's getter (`delegateFunctionSymbol`) names the replacement.
+    let callable_name = match crate::java::synthetic::synthetic_property_accessors(symbol).and_then(|acc| acc.getter) {
+        Some(getter) => crate::member_scopes::original_or_self(getter).name(),
+        None => symbol.name(),
+    };
+    let message = match callable_name.as_str() {
+        "getFirst" => "This declaration will be renamed in a future version of Kotlin. Please consider using the 'first()' stdlib extension if the collection supports fast random access.",
+        "getLast" => "This declaration will be renamed in a future version of Kotlin. Please consider using the 'last()' stdlib extension if the collection supports fast random access.",
+        _ => "This declaration is redundant in Kotlin and might be removed soon.",
+    };
+    reporter.report(source, "DEPRECATION", vec![name.to_string(), optional_sentence(message)]);
 }
 
 /// `FirDeprecatedQualifierChecker` (the qualifier's classifier).

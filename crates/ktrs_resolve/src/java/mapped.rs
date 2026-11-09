@@ -59,6 +59,31 @@ pub fn hidden_everywhere_beside_super_calls_status(s: CallableSymbol) -> Option<
     STATUS.read().get(&s).copied().filter(|s| *s != JdkMemberStatus::Visible)
 }
 
+/// `CallToPotentiallyHiddenSymbolResult`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum CallToPotentiallyHiddenSymbolResult {
+    Hidden,
+    Visible,
+    VisibleWithDeprecation,
+}
+
+/// `hiddenStatusOfCall`: whether a call of `s` (`is_call_to_override`: `s` is overridden by the
+/// called symbol) is hidden, visible, or visible with the deprecation of KT-65440
+/// (`List.getFirst` and other JDK members Kotlin hides in their declaring class).
+pub fn hidden_status_of_call(s: CallableSymbol, is_super_call: bool, is_call_to_override: bool) -> CallToPotentiallyHiddenSymbolResult {
+    use CallToPotentiallyHiddenSymbolResult as R;
+    let Some(status) = hidden_everywhere_beside_super_calls_status(crate::member_scopes::original_or_self(s)) else { return R::Visible };
+    match status {
+        JdkMemberStatus::Hidden if is_super_call => R::Visible,
+        JdkMemberStatus::Hidden => R::Hidden,
+        JdkMemberStatus::HiddenInDeclaringClassOnly if is_super_call || is_call_to_override => R::VisibleWithDeprecation,
+        JdkMemberStatus::HiddenInDeclaringClassOnly => R::Hidden,
+        JdkMemberStatus::HiddenFake if is_call_to_override => R::VisibleWithDeprecation,
+        JdkMemberStatus::HiddenFake => R::Hidden,
+        JdkMemberStatus::Visible | JdkMemberStatus::Drop => R::Visible,
+    }
+}
+
 /// `wrapScopeWithJvmMapped`.
 pub fn wrap_scope_with_jvm_mapped(
     ss: &'static ScopeSession,

@@ -84,6 +84,9 @@ pub enum ConeDiagnostic {
     /// `ConeAmbiguousSuper`: an unqualified `super` whose member is declared by several
     /// supertypes.
     AmbiguousSuper(Vec<TypeId>),
+    /// `ConeCallToDeprecatedOverrideOfHidden` (a non-fatal diagnostic reported as DEPRECATION by
+    /// the deprecation checker).
+    CallToDeprecatedOverrideOfHidden,
     /// A diagnostic of call resolution (candidates, inapplicability, ambiguity, ...), converted
     /// by the calls module.
     Call(crate::body::cone::CallDiagnostic),
@@ -133,6 +136,7 @@ impl ConeDiagnostic {
             ConeDiagnostic::Unsupported { reason } | ConeDiagnostic::ContractDescription { reason } => reason.to_string(),
             ConeDiagnostic::AmbiguousSuper(_) => "Ambiguous supertype".into(),
             ConeDiagnostic::Call(c) => format!("{} {:?}", c.factory, c.args),
+            ConeDiagnostic::CallToDeprecatedOverrideOfHidden => "Call to deprecated override of hidden".into(),
         }
     }
 

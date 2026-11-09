@@ -31,7 +31,7 @@ use crate::inference::model::position::{CandidateApplicability, ConstraintPositi
 
 use super::atoms::AtomExpr;
 use super::call_info::{CallKind, CallSite, TypeArgument};
-use super::candidate::{Candidate, CandidateRef, CandidateSymbol, CheckerSink, ResolutionDiagnostic, StageResult, TypeArgumentMapping};
+use super::candidate::{Candidate, CandidateRef, CandidateSymbol, CheckerSink, OriginScope, ResolutionDiagnostic, StageResult, TypeArgumentMapping};
 use super::symbol_utils as su;
 use super::{ExprKind, ResolutionHost};
 
@@ -188,21 +188,38 @@ fn check_hidden_declaration(host: &mut dyn ResolutionHost, candidate: &Candidate
 }
 
 /// `isHiddenForThisCallSite`: members of JVM-mapped classes that Kotlin hides
-/// (`hiddenStatusOfCall` without `isCallToOverride`), e.g. `CharSequence.isEmpty()` of JDK 15+,
-/// so that `kotlin.text.isEmpty` is chosen. The overridden-symbol walk of upstream (calls of
-/// overrides of hidden members) is not ported.
-fn is_hidden_for_this_call_site(host: &dyn ResolutionHost, candidate: &Candidate, s: ktrs_sema::symbols::CallableSymbol, _sink: &CheckerSink<'_>) -> bool {
-    use crate::java::mapped::JdkMemberStatus as J;
+/// (`hiddenStatusOfCall`), e.g. `CharSequence.isEmpty()` of JDK 15+, so that
+/// `kotlin.text.isEmpty` is chosen. Calls of overrides of members hidden in their declaring
+/// class (`ArrayList.getFirst()` of JDK 21) and super calls of them stay visible with
+/// `CallToDeprecatedOverrideOfHidden` (reported as DEPRECATION by the deprecation checker).
+fn is_hidden_for_this_call_site(host: &dyn ResolutionHost, candidate: &Candidate, s: ktrs_sema::symbols::CallableSymbol, sink: &CheckerSink<'_>) -> bool {
+    use crate::java::mapped::{hidden_status_of_call, CallToPotentiallyHiddenSymbolResult as R};
+    if s.kind() == CallableKind::SyntheticProperty && crate::java::synthetic::is_deprecated_override_of_hidden(s) {
+        sink.report_diagnostic(ResolutionDiagnostic::CallToDeprecatedOverrideOfHidden);
+    }
     if s.kind() != CallableKind::Function || s.data().dispatch_receiver_type.is_none() {
         return false;
     }
-    let Some(status) = crate::java::mapped::hidden_everywhere_beside_super_calls_status(crate::member_scopes::original_or_self(s)) else { return false };
     let is_super_call = is_super_call(host, candidate);
-    match status {
-        J::Hidden | J::HiddenInDeclaringClassOnly => !is_super_call,
-        J::HiddenFake => true,
-        J::Visible | J::Drop => false,
+    if hidden_status_of_call(s, is_super_call, false) == R::Hidden {
+        return true;
     }
+    let Some(OriginScope::Type(scope)) = candidate.origin_scope.as_ref() else { return false };
+    let scope = *scope;
+    let mut hidden = false;
+    let mut deprecated = false;
+    crate::member_scopes::process_all_overridden(scope, crate::member_scopes::OverriddenKind::Function, s, &mut |o| match hidden_status_of_call(o, is_super_call, true) {
+        R::Visible => crate::member_scopes::ProcessorAction::Next,
+        result => {
+            hidden = result == R::Hidden;
+            deprecated = result == R::VisibleWithDeprecation;
+            crate::member_scopes::ProcessorAction::Stop
+        }
+    });
+    if deprecated {
+        sink.report_diagnostic(ResolutionDiagnostic::CallToDeprecatedOverrideOfHidden);
+    }
+    hidden
 }
 
 /// `CheckVisibility`.

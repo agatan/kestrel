@@ -51,6 +51,8 @@ pub trait BodyResults: Sync {
     /// The body resolution phase (inference components, scope sessions), if bodies were
     /// resolved.
     fn phase(&self) -> Option<&crate::body::BodyPhase>;
+    /// A cone diagnostic of `body` (e.g. the `nonFatalDiagnostics` of a resolved access).
+    fn cone(&self, body: BodyId, id: ktrs_sema::hir::ConeDiagnosticId) -> Option<&crate::body::cone::ConeDiagnostic>;
 }
 
 /// No resolved bodies: only declarations and header type refs are checked.
@@ -64,6 +66,9 @@ impl BodyResults for NoBodies {
         None
     }
     fn phase(&self) -> Option<&crate::body::BodyPhase> {
+        None
+    }
+    fn cone(&self, _body: BodyId, _id: ktrs_sema::hir::ConeDiagnosticId) -> Option<&crate::body::cone::ConeDiagnostic> {
         None
     }
 }
@@ -88,6 +93,9 @@ impl BodyResults for PhaseBodies<'_> {
     }
     fn phase(&self) -> Option<&crate::body::BodyPhase> {
         Some(self.phase)
+    }
+    fn cone(&self, body: BodyId, id: ktrs_sema::hir::ConeDiagnosticId) -> Option<&crate::body::cone::ConeDiagnostic> {
+        self.phase.resolved(self.file, body).map(|b| b.cone(id))
     }
 }
 

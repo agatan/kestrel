@@ -143,8 +143,8 @@ impl BodyResolver {
         }
     }
 
-    /// Receivers of a candidate resolved without completion (local variables, simple
-    /// properties).
+    /// Receivers and non-fatal diagnostics of a candidate resolved without completion (local
+    /// variables, simple properties).
     fn write_receivers_of_candidate(&mut self, id: ExprId, c: &CandidateRef) {
         let dispatch = c.dispatch_receiver().map(|a| self.materialize_atom(&a));
         let extension = c.chosen_extension_receiver().map(|a| self.materialize_atom(&a));
@@ -152,6 +152,21 @@ impl BodyResolver {
             let a = self.access_mut(id);
             a.dispatch_receiver = dispatch;
             a.extension_receiver = extension;
+        }
+        let non_fatal_diagnostics = self.non_fatal_diagnostics_of_candidate(c);
+        if !non_fatal_diagnostics.is_empty() {
+            self.access_mut(id).non_fatal_diagnostics.extend(non_fatal_diagnostics);
+        }
+    }
+
+    /// The `nonFatalDiagnostics` a resolved candidate adds to its access
+    /// (`FirCallCompletionResultsWriterTransformer`: `ConeCallToDeprecatedOverrideOfHidden`).
+    fn non_fatal_diagnostics_of_candidate(&mut self, c: &CandidateRef) -> Vec<ktrs_sema::hir::ConeDiagnosticId> {
+        let deprecated = c.diagnostics().iter().any(|d| matches!(d, crate::calls::candidate::ResolutionDiagnostic::CallToDeprecatedOverrideOfHidden));
+        if deprecated {
+            vec![self.cone(ConeDiagnostic::CallToDeprecatedOverrideOfHidden)]
+        } else {
+            Vec::new()
         }
     }
 
@@ -441,13 +456,15 @@ impl BodyResolver {
             }
         }
         if matches!(self.kind(e), ExprKind::QualifiedAccess { .. } | ExprKind::Call { .. } | ExprKind::CallableReference { .. } | ExprKind::ComponentCall { .. } | ExprKind::DelegatedConstructorCall { .. }) {
+            // `nonFatalDiagnostics` of the candidate (`FirCallCompletionResultsWriterTransformer`).
+            let non_fatal_diagnostics = self.non_fatal_diagnostics_of_candidate(&c.candidate);
             *self.access_mut(e) = ResolvedAccess {
                 dispatch_receiver: dispatch,
                 extension_receiver: extension,
                 context_arguments,
                 type_arguments: c.type_arguments.into_iter().map(Projection::Invariant).collect(),
                 argument_mapping,
-                non_fatal_diagnostics: Default::default(),
+                non_fatal_diagnostics: non_fatal_diagnostics.into_iter().collect(),
             };
         }
     }
