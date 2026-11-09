@@ -31,7 +31,7 @@ use ktrs_sema::types::TypeId;
 
 use crate::inference::model::position::CandidateApplicability;
 use crate::scopes::Scope;
-use crate::tower_data::{FirTowerDataContext, FirTowerDataElement, FirLocalScope, ImplicitValueRef, TowerScope};
+use crate::tower_data::{FirTowerDataContext, FirTowerDataElement, ImplicitValueRef, TowerScope};
 
 use super::call_info::{CallArgument, CallInfo, CallKind, ExplicitReceiver};
 use super::candidate::{CandidateCollector, CandidateRef, CandidateSymbol, ExplicitReceiverKind};
@@ -40,7 +40,7 @@ use super::stages::process_candidate;
 use super::{ExprKind, ExprRef, ResolutionHost};
 
 use group::{InvokeResolvePriority, TowerGroup};
-use levels::{ConstructorFilter, LevelCandidate, ProcessResult, ReceiverValue, StaticsReceiver, TowerLevel};
+use levels::{ConstructorFilter, LevelCandidate, LevelScope, ProcessResult, ReceiverValue, StaticsReceiver, TowerLevel};
 
 pub type CollectorRef = Rc<RefCell<CandidateCollector>>;
 
@@ -74,7 +74,7 @@ struct TowerDataElementsForName {
     /// `nonLocalTowerDataElements` (outermost first; see [`Self::non_local`]).
     non_local_outer_first: Rc<Vec<FirTowerDataElement>>,
     /// `reversedFilteredLocalScopes` as (index, scope).
-    locals: Vec<(usize, FirLocalScope)>,
+    locals: Vec<(usize, TowerScope)>,
 }
 
 impl TowerDataElementsForName {
@@ -85,7 +85,7 @@ impl TowerDataElementsForName {
         let mut locals = Vec::new();
         for i in (0..base.len()).rev() {
             if base[i].may_contain_name(name) {
-                locals.push((last_index - i, base[i].clone()));
+                locals.push((last_index - i, TowerScope::Local(base[i].clone())));
             }
         }
         TowerDataElementsForName { non_local_outer_first, locals }
@@ -94,6 +94,18 @@ impl TowerDataElementsForName {
     /// `nonLocalTowerDataElements.asReversed()`.
     fn non_local(&self) -> std::iter::Rev<std::slice::Iter<'_, FirTowerDataElement>> {
         self.non_local_outer_first.iter().rev()
+    }
+
+    /// The scope a level refers to.
+    fn scope<'s>(&'s self, scope: &'s LevelScope) -> &'s TowerScope {
+        match scope {
+            LevelScope::Local(i) => &self.locals[*i as usize].1,
+            LevelScope::NonLocal(depth) => {
+                let element = &self.non_local_outer_first[self.non_local_outer_first.len() - 1 - *depth as usize];
+                element.scope.as_ref().expect("level of a non-local element without scope")
+            }
+            LevelScope::Own(s) => s,
+        }
     }
 
     /// `implicitReceivers` with their depth.
@@ -326,7 +338,8 @@ impl<'a, 'h> TowerResolver<'a, 'h> {
             let applicability = process_candidate(ctx.host, &candidate, true, false);
             collector.borrow_mut().consume_processed_candidate(group, candidate, applicability)
         };
-        let result = level.handle(self.ctx, &info, &should_stop_resolve, &mut consumer);
+        let names = task.names.clone();
+        let result = level.handle(&names, self.ctx, &info, &should_stop_resolve, &mut consumer);
         if task.collector.borrow().is_success() {
             self.on_successful_level(task, group);
         }
@@ -575,7 +588,7 @@ fn level_step(group: TowerGroup, level: TowerLevel, info: &Rc<CallInfo>, explici
     Step::Level { group, level, info: StepInfo::Shared(info.clone()), explicit_receiver_kind, on_empty: OnEmpty::Nothing, guard: Guard::Always }
 }
 
-fn scope_level(scope: TowerScope, extension_receiver: Option<ReceiverValue>) -> TowerLevel {
+fn scope_level(scope: LevelScope, extension_receiver: Option<ReceiverValue>) -> TowerLevel {
     let constructor_filter = if extension_receiver.is_none() { ConstructorFilter::OnlyNested } else { ConstructorFilter::Both };
     TowerLevel::ScopeBased { scope, given_extension_receiver: extension_receiver, with_hide_members_only: false, constructor_filter, dispatch_receiver_for_statics: None }
 }
@@ -599,7 +612,7 @@ fn process_extensions_that_hide_members(host: &dyn ResolutionHost, task: &mut Ta
         task.steps.push_back(level_step(
             parent_group.top_prioritized(index),
             TowerLevel::ScopeBased {
-                scope: TowerScope::Classifier(scope),
+                scope: LevelScope::Own(TowerScope::Classifier(scope)),
                 given_extension_receiver: Some(receiver.clone()),
                 with_hide_members_only: true,
                 constructor_filter: ConstructorFilter::Both,
@@ -620,24 +633,22 @@ fn run_resolver_for_expression_receiver(host: &dyn ResolutionHost, task: &mut Ta
         return;
     }
     let names = task.names.clone();
-    for (index, local) in &names.locals {
+    for (i, (index, _)) in names.locals.iter().enumerate() {
         task.steps.push_back(level_step(
             parent_group.local(*index),
-            scope_level(TowerScope::Local(local.clone()), Some(explicit_receiver_value.clone())),
+            scope_level(LevelScope::Local(i as u32), Some(explicit_receiver_value.clone())),
             info,
             ExplicitReceiverKind::ExtensionReceiver,
         ));
     }
     for (depth, lexical) in names.non_local().enumerate() {
-        if !lexical.is_local {
-            if let Some(scope) = &lexical.scope {
-                task.steps.push_back(level_step(
-                    parent_group.non_local(depth),
-                    scope_level(scope.clone(), Some(explicit_receiver_value.clone())),
-                    info,
-                    ExplicitReceiverKind::ExtensionReceiver,
-                ));
-            }
+        if !lexical.is_local && lexical.scope.is_some() {
+            task.steps.push_back(level_step(
+                parent_group.non_local(depth),
+                scope_level(LevelScope::NonLocal(depth as u32), Some(explicit_receiver_value.clone())),
+                info,
+                ExplicitReceiverKind::ExtensionReceiver,
+            ));
         }
         if let Some(r) = &lexical.implicit_receiver {
             task.steps.push_back(level_step(
@@ -663,12 +674,12 @@ fn no_receiver_step(names: &TowerDataElementsForName, from: usize, info: &Rc<Cal
     let n_locals = names.locals.len();
     let mut i = from;
     if i < n_locals {
-        let (index, local) = &names.locals[i];
-        let key = ScopeKey::Local(*index as u32);
+        let index = names.locals[i].0;
+        let key = ScopeKey::Local(index as u32);
         return Some((
             Step::Level {
-                group: TowerGroup::EMPTY_ROOT.local(*index),
-                level: scope_level(TowerScope::Local(local.clone()), None),
+                group: TowerGroup::EMPTY_ROOT.local(index),
+                level: scope_level(LevelScope::Local(i as u32), None),
                 info: StepInfo::Shared(info.clone()),
                 explicit_receiver_kind: ExplicitReceiverKind::NoExplicitReceiver,
                 on_empty: OnEmpty::AddEmptyScope(key),
@@ -688,25 +699,23 @@ fn no_receiver_step(names: &TowerDataElementsForName, from: usize, info: &Rc<Cal
         // `nonLocalTowerDataElements.asReversed()`.
         let lexical = &non_local[n - 1 - depth];
         if j % 2 == 0 {
-            if !lexical.is_local {
-                if let Some(scope) = &lexical.scope {
-                    let key = ScopeKey::NonLocal(depth as u32);
-                    let step = Step::Level {
-                        group: TowerGroup::EMPTY_ROOT.non_local(depth),
-                        level: TowerLevel::ScopeBased {
-                            scope: scope.clone(),
-                            given_extension_receiver: None,
-                            with_hide_members_only: false,
-                            constructor_filter: ConstructorFilter::OnlyNested,
-                            dispatch_receiver_for_statics: lexical.static_scope_owner_symbol.map(StaticsReceiver::ImplicitQualifier),
-                        },
-                        info: StepInfo::Shared(info.clone()),
-                        explicit_receiver_kind: ExplicitReceiverKind::NoExplicitReceiver,
-                        on_empty: OnEmpty::AddEmptyScope(key),
-                        guard: Guard::VariableAccessOrScopeNotEmpty(key),
-                    };
-                    return Some((step, i + 1));
-                }
+            if !lexical.is_local && lexical.scope.is_some() {
+                let key = ScopeKey::NonLocal(depth as u32);
+                let step = Step::Level {
+                    group: TowerGroup::EMPTY_ROOT.non_local(depth),
+                    level: TowerLevel::ScopeBased {
+                        scope: LevelScope::NonLocal(depth as u32),
+                        given_extension_receiver: None,
+                        with_hide_members_only: false,
+                        constructor_filter: ConstructorFilter::OnlyNested,
+                        dispatch_receiver_for_statics: lexical.static_scope_owner_symbol.map(StaticsReceiver::ImplicitQualifier),
+                    },
+                    info: StepInfo::Shared(info.clone()),
+                    explicit_receiver_kind: ExplicitReceiverKind::NoExplicitReceiver,
+                    on_empty: OnEmpty::AddEmptyScope(key),
+                    guard: Guard::VariableAccessOrScopeNotEmpty(key),
+                };
+                return Some((step, i + 1));
             }
         } else if let Some(r) = &lexical.implicit_receiver {
             let step = Step::ImplicitReceiverBlock { receiver: r.clone(), depth, group: TowerGroup::EMPTY_ROOT.implicit(depth), info: info.clone(), skip_synthetics };
@@ -725,7 +734,7 @@ fn implicit_receiver_block_steps(host: &dyn ResolutionHost, names: &Rc<TowerData
             steps.push(level_step(
                 parent_group.top_prioritized(index),
                 TowerLevel::ScopeBased {
-                    scope: TowerScope::Classifier(scope.clone()),
+                    scope: LevelScope::Own(TowerScope::Classifier(scope.clone())),
                     given_extension_receiver: Some(receiver_value.clone()),
                     with_hide_members_only: true,
                     constructor_filter: ConstructorFilter::Both,
@@ -744,11 +753,11 @@ fn implicit_receiver_block_steps(host: &dyn ResolutionHost, names: &Rc<TowerData
         on_empty: OnEmpty::AddEmptyImplicitReceiver(depth as u32),
         guard: Guard::Always,
     });
-    for (index, local) in &names.locals {
+    for (i, (index, _)) in names.locals.iter().enumerate() {
         let key = ScopeKey::Local(*index as u32);
         steps.push(Step::Level {
             group: parent_group.local(*index),
-            level: scope_level(TowerScope::Local(local.clone()), Some(receiver_value.clone())),
+            level: scope_level(LevelScope::Local(i as u32), Some(receiver_value.clone())),
             info: StepInfo::Shared(info.clone()),
             explicit_receiver_kind: ExplicitReceiverKind::NoExplicitReceiver,
             on_empty: OnEmpty::AddEmptyScope(key),
@@ -756,18 +765,16 @@ fn implicit_receiver_block_steps(host: &dyn ResolutionHost, names: &Rc<TowerData
         });
     }
     for (d, lexical) in names.non_local().enumerate() {
-        if !lexical.is_local {
-            if let Some(scope) = &lexical.scope {
-                let key = ScopeKey::NonLocal(d as u32);
-                steps.push(Step::Level {
-                    group: parent_group.non_local(d),
-                    level: scope_level(scope.clone(), Some(receiver_value.clone())),
-                    info: StepInfo::Shared(info.clone()),
-                    explicit_receiver_kind: ExplicitReceiverKind::NoExplicitReceiver,
-                    on_empty: OnEmpty::AddEmptyScope(key),
-                    guard: Guard::ScopeNotEmpty(key),
-                });
-            }
+        if !lexical.is_local && lexical.scope.is_some() {
+            let key = ScopeKey::NonLocal(d as u32);
+            steps.push(Step::Level {
+                group: parent_group.non_local(d),
+                level: scope_level(LevelScope::NonLocal(d as u32), Some(receiver_value.clone())),
+                info: StepInfo::Shared(info.clone()),
+                explicit_receiver_kind: ExplicitReceiverKind::NoExplicitReceiver,
+                on_empty: OnEmpty::AddEmptyScope(key),
+                guard: Guard::ScopeNotEmpty(key),
+            });
         }
         if let Some(r) = &lexical.implicit_receiver {
             steps.push(Step::Level {
@@ -795,7 +802,7 @@ fn run_resolver_for_qualifier_receiver(host: &dyn ResolutionHost, task: &mut Tas
                 task.steps.push_back(level_step(
                     TowerGroup::qualifier_or_classifier(),
                     TowerLevel::ScopeBased {
-                        scope: TowerScope::Member(statics),
+                        scope: LevelScope::Own(TowerScope::Member(statics)),
                         given_extension_receiver: None,
                         with_hide_members_only: false,
                         constructor_filter: ConstructorFilter::OnlyNested,
@@ -812,7 +819,7 @@ fn run_resolver_for_qualifier_receiver(host: &dyn ResolutionHost, task: &mut Tas
                     task.steps.push_back(level_step(
                         TowerGroup::qualifier_or_classifier(),
                         TowerLevel::ScopeBased {
-                            scope: TowerScope::Member(nested),
+                            scope: LevelScope::Own(TowerScope::Member(nested)),
                             given_extension_receiver: None,
                             with_hide_members_only: false,
                             constructor_filter: ConstructorFilter::OnlyNested,
@@ -827,7 +834,7 @@ fn run_resolver_for_qualifier_receiver(host: &dyn ResolutionHost, task: &mut Tas
         None => {
             // A package qualifier: its member scope.
             let scope = Scope::PackageMember { package: q.package, excluded: Rc::<[Name]>::from(Vec::new()).to_vec().into() };
-            task.steps.push_back(level_step(TowerGroup::qualifier_or_classifier(), scope_level(TowerScope::Classifier(scope), None), info, ExplicitReceiverKind::NoExplicitReceiver));
+            task.steps.push_back(level_step(TowerGroup::qualifier_or_classifier(), scope_level(LevelScope::Own(TowerScope::Classifier(scope)), None), info, ExplicitReceiverKind::NoExplicitReceiver));
         }
     }
     if q.symbol.is_some() {
@@ -861,24 +868,22 @@ fn run_resolver_for_invoke(host: &dyn ResolutionHost, task: &mut Task, info: &Rc
     let value = ReceiverValue::Expression(invoke_receiver);
     task.steps.push_back(level_step(with_receiver(TowerGroup::EMPTY_ROOT.member()), member_level(value.clone(), None, false), info, ExplicitReceiverKind::DispatchReceiver));
     let names = task.names.clone();
-    for (index, local) in &names.locals {
+    for (i, (index, _)) in names.locals.iter().enumerate() {
         task.steps.push_back(level_step(
             with_receiver(TowerGroup::EMPTY_ROOT.local(*index)),
-            scope_level(TowerScope::Local(local.clone()), Some(value.clone())),
+            scope_level(LevelScope::Local(i as u32), Some(value.clone())),
             info,
             ExplicitReceiverKind::ExtensionReceiver,
         ));
     }
     for (depth, lexical) in names.non_local().enumerate() {
-        if !lexical.is_local {
-            if let Some(scope) = &lexical.scope {
-                task.steps.push_back(level_step(
-                    with_receiver(TowerGroup::EMPTY_ROOT.non_local(depth)),
-                    scope_level(scope.clone(), Some(value.clone())),
-                    info,
-                    ExplicitReceiverKind::ExtensionReceiver,
-                ));
-            }
+        if !lexical.is_local && lexical.scope.is_some() {
+            task.steps.push_back(level_step(
+                with_receiver(TowerGroup::EMPTY_ROOT.non_local(depth)),
+                scope_level(LevelScope::NonLocal(depth as u32), Some(value.clone())),
+                info,
+                ExplicitReceiverKind::ExtensionReceiver,
+            ));
         }
         if let Some(r) = &lexical.implicit_receiver {
             task.steps.push_back(level_step(

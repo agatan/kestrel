@@ -139,6 +139,17 @@ impl ConstructorFilter {
     }
 }
 
+/// The scope of a scope-based level: a scope of the task's tower data by position (shared by
+/// the task's steps instead of cloned into each), or a scope of the level's own.
+#[derive(Clone, Debug)]
+pub enum LevelScope {
+    /// `reversedFilteredLocalScopes[i]` of the task.
+    Local(u32),
+    /// The scope of the task's non-local tower data element at this depth.
+    NonLocal(u32),
+    Own(TowerScope),
+}
+
 /// A tower level.
 #[derive(Clone, Debug)]
 pub enum TowerLevel {
@@ -146,7 +157,7 @@ pub enum TowerLevel {
     DispatchReceiverMember { dispatch_receiver: ReceiverValue, given_extension_receiver: Option<ReceiverValue>, skip_synthetics: bool },
     /// `ScopeBasedTowerLevel`.
     ScopeBased {
-        scope: TowerScope,
+        scope: LevelScope,
         given_extension_receiver: Option<ReceiverValue>,
         with_hide_members_only: bool,
         constructor_filter: ConstructorFilter,
@@ -232,30 +243,38 @@ impl TowerLevel {
     }
 
     /// `TowerLevelHandler.handleLevel` for this level.
-    pub fn handle(&self, ctx: &mut TowerContext<'_>, info: &CallInfo, should_stop_resolve: &dyn Fn() -> bool, consumer: &mut dyn FnMut(&mut TowerContext<'_>, LevelCandidate) -> CandidateApplicability) -> ProcessResult {
+    pub(super) fn handle(
+        &self,
+        names: &super::TowerDataElementsForName,
+        ctx: &mut TowerContext<'_>,
+        info: &CallInfo,
+        should_stop_resolve: &dyn Fn() -> bool,
+        consumer: &mut dyn FnMut(&mut TowerContext<'_>, LevelCandidate) -> CandidateApplicability,
+    ) -> ProcessResult {
         match info.call_kind {
             CallKind::VariableAccess => {
-                let mut r = self.process_properties_by_name(ctx, info, consumer);
+                let mut r = self.process_properties_by_name(names, ctx, info, consumer);
                 if !should_stop_resolve() && self.is_scope_based_without_extension_receiver() {
-                    r = r.plus(self.process_objects_by_name(ctx, info, consumer));
+                    r = r.plus(self.process_objects_by_name(names, ctx, info, consumer));
                 }
                 r
             }
-            CallKind::Function | CallKind::CollectionLiteral => self.process_functions_by_name(ctx, info, consumer),
+            CallKind::Function | CallKind::CollectionLiteral => self.process_functions_by_name(names, ctx, info, consumer),
             CallKind::CallableReference => {
-                let a = self.process_functions_by_name(ctx, info, consumer);
-                a.plus(self.process_properties_by_name(ctx, info, consumer))
+                let a = self.process_functions_by_name(names, ctx, info, consumer);
+                a.plus(self.process_properties_by_name(names, ctx, info, consumer))
             }
             other => panic!("Unsupported call kind in tower resolver: {other:?}"),
         }
     }
 
-    fn process_functions_by_name(&self, ctx: &mut TowerContext<'_>, info: &CallInfo, consumer: &mut dyn FnMut(&mut TowerContext<'_>, LevelCandidate) -> CandidateApplicability) -> ProcessResult {
+    fn process_functions_by_name(&self, names: &super::TowerDataElementsForName, ctx: &mut TowerContext<'_>, info: &CallInfo, consumer: &mut dyn FnMut(&mut TowerContext<'_>, LevelCandidate) -> CandidateApplicability) -> ProcessResult {
         match self {
             TowerLevel::DispatchReceiverMember { dispatch_receiver, given_extension_receiver, skip_synthetics } => {
                 process_members(ctx, info, dispatch_receiver, given_extension_receiver.as_ref(), *skip_synthetics, true, consumer)
             }
             TowerLevel::ScopeBased { scope, given_extension_receiver, with_hide_members_only, constructor_filter, dispatch_receiver_for_statics } => {
+                let scope = names.scope(scope);
                 let mut symbols: Vec<CallableSymbol> = Vec::new();
                 process_constructors_by_name(ctx, scope, info, *constructor_filter, &mut |c| symbols.push(c));
                 match scope {
@@ -275,12 +294,13 @@ impl TowerLevel {
         }
     }
 
-    fn process_properties_by_name(&self, ctx: &mut TowerContext<'_>, info: &CallInfo, consumer: &mut dyn FnMut(&mut TowerContext<'_>, LevelCandidate) -> CandidateApplicability) -> ProcessResult {
+    fn process_properties_by_name(&self, names: &super::TowerDataElementsForName, ctx: &mut TowerContext<'_>, info: &CallInfo, consumer: &mut dyn FnMut(&mut TowerContext<'_>, LevelCandidate) -> CandidateApplicability) -> ProcessResult {
         match self {
             TowerLevel::DispatchReceiverMember { dispatch_receiver, given_extension_receiver, skip_synthetics } => {
                 process_members(ctx, info, dispatch_receiver, given_extension_receiver.as_ref(), *skip_synthetics, false, consumer)
             }
             TowerLevel::ScopeBased { scope, given_extension_receiver, with_hide_members_only, dispatch_receiver_for_statics, .. } => {
+                let scope = names.scope(scope);
                 let mut symbols: Vec<CallableSymbol> = Vec::new();
                 match scope {
                     TowerScope::Classifier(s) => importing_scope_callables(ctx, s, info.name, false, &mut |c| symbols.push(c)),
@@ -299,8 +319,9 @@ impl TowerLevel {
         }
     }
 
-    fn process_objects_by_name(&self, ctx: &mut TowerContext<'_>, info: &CallInfo, consumer: &mut dyn FnMut(&mut TowerContext<'_>, LevelCandidate) -> CandidateApplicability) -> ProcessResult {
+    fn process_objects_by_name(&self, names: &super::TowerDataElementsForName, ctx: &mut TowerContext<'_>, info: &CallInfo, consumer: &mut dyn FnMut(&mut TowerContext<'_>, LevelCandidate) -> CandidateApplicability) -> ProcessResult {
         let TowerLevel::ScopeBased { scope, .. } = self else { return ProcessResult::Found };
+        let scope = names.scope(scope);
         let mut classes: Vec<CandidateSymbol> = Vec::new();
         process_classifiers_by_name(ctx, scope, info.name, &mut |c| match c {
             ClassifierSymbol::Class(c) => classes.push(CandidateSymbol::Class(c)),
