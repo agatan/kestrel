@@ -316,6 +316,7 @@ dependencies = [
  "ktrs_sema",
  "ktrs_semantic",
  "ktrs_syntax",
+ "memchr",
  "rayon",
  "regex",
  "rquickjs",

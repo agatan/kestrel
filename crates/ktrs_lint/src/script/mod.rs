@@ -26,8 +26,9 @@
 //! thread. A script error aborts the run with the script's message and stack (it is never
 //! dropped silently).
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::Arc;
 
 use rquickjs::{Context, Ctx, Function, Module, Object, Persistent, Runtime};
@@ -319,6 +320,8 @@ struct ThreadEngine {
     set_tree: Persistent<Function<'static>>,
     /// `FileContext::file_serial` of the file whose arrays are installed (0: none).
     file: std::cell::Cell<u64>,
+    /// The context's opaque (see [`string_includes`]).
+    file_text: Rc<FileText>,
     context: Context,
     _runtime: Runtime,
     _set: Arc<ScriptSet>,
@@ -369,7 +372,84 @@ fn sym_from(h: f64) -> SymbolHandle {
     }
 }
 
-fn natives<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<Object<'js>> {
+/// The JS string of the installed file's text (`fileText`), which `String.prototype.includes`
+/// searches in the file's UTF-8 text instead (see [`string_includes`]).
+#[derive(Default)]
+struct FileText {
+    /// The `JSString` handed out for the installed file (null: none yet).
+    ptr: Cell<*mut std::ffi::c_void>,
+    /// Keeps that string alive while `ptr` is recorded, so no other string can get its address.
+    value: RefCell<Option<Persistent<rquickjs::String<'static>>>>,
+}
+
+impl FileText {
+    fn clear(&self) {
+        self.ptr.set(std::ptr::null_mut());
+        self.value.borrow_mut().take();
+    }
+}
+
+/// `String.prototype.includes` (the original is `func_data[0]`). The rules' file gates
+/// (`file.text.includes("...")`, docs/CUSTOM_RULES.md) search the whole file text, and QuickJS
+/// compares the needle at every position: on the file's own string with one argument the
+/// needle is found with `memmem` in the file's UTF-8 text. That is the same answer: both are
+/// valid UTF-16 (the text comes from a Rust `str`; needles with lone surrogates take the
+/// original), and a UTF-8 byte match of a valid needle starts and ends at character
+/// boundaries. Every other call goes to the original.
+unsafe extern "C" fn string_includes(
+    ctx: *mut rquickjs::qjs::JSContext,
+    this: rquickjs::qjs::JSValue,
+    argc: std::ffi::c_int,
+    argv: *mut rquickjs::qjs::JSValue,
+    _magic: std::ffi::c_int,
+    func_data: *mut rquickjs::qjs::JSValue,
+) -> rquickjs::qjs::JSValue {
+    use rquickjs::qjs;
+    // SAFETY: QuickJS passes `argc` arguments and the function's one data value; the context's
+    // opaque is the engine's `FileText` (set before any script runs and never changed).
+    unsafe {
+        let file_text = qjs::JS_GetContextOpaque(ctx) as *const FileText;
+        if argc == 1 && qjs::JS_IsString(this) && qjs::JS_IsString(*argv) && qjs::JS_VALUE_GET_PTR(this) == (*file_text).ptr.get() {
+            let mut len = 0;
+            let p = qjs::JS_ToCStringLen2(ctx, &mut len, *argv, false);
+            if p.is_null() {
+                return qjs::JS_EXCEPTION;
+            }
+            let needle = std::slice::from_raw_parts(p as *const u8, len as usize);
+            // A lone surrogate is kept as its 3-byte encoding (ED A0..BF ..).
+            let found = if needle.windows(2).any(|w| w[0] == 0xED && w[1] >= 0xA0) {
+                None
+            } else {
+                Some(tree(|t| memchr::memmem::find(t.text().as_bytes(), needle).is_some()))
+            };
+            qjs::JS_FreeCString(ctx, p);
+            if let Some(found) = found {
+                return if found { qjs::JS_TRUE } else { qjs::JS_FALSE };
+            }
+        }
+        qjs::JS_Call(ctx, *func_data, this, argc, argv)
+    }
+}
+
+/// Replaces `String.prototype.includes` by [`string_includes`] and makes `file_text` the
+/// context's opaque (it must outlive the context).
+fn install_string_includes(ctx: &Ctx<'_>, file_text: &FileText) -> rquickjs::Result<()> {
+    use rquickjs::qjs;
+    let proto: Object = ctx.globals().get::<_, Object>("String")?.get("prototype")?;
+    let original: rquickjs::Value = proto.get("includes")?;
+    let mut data = original.as_raw();
+    // SAFETY: `data` is a live value (QuickJS duplicates it); the returned value is owned.
+    let f = unsafe {
+        qjs::JS_SetContextOpaque(ctx.as_raw().as_ptr(), file_text as *const FileText as *mut std::ffi::c_void);
+        rquickjs::Value::from_raw(ctx.clone(), qjs::JS_NewCFunctionData(ctx.as_raw().as_ptr(), Some(string_includes), 1, 0, 1, &mut data))
+    };
+    if f.is_exception() {
+        return Err(rquickjs::Error::Exception);
+    }
+    proto.set("includes", f)
+}
+
+fn natives<'js>(ctx: &Ctx<'js>, file_text: Rc<FileText>) -> rquickjs::Result<Object<'js>> {
     let k = Object::new(ctx.clone())?;
     macro_rules! f {
         ($name:literal, $body:expr) => {
@@ -378,7 +458,13 @@ fn natives<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<Object<'js>> {
     }
     // Kinds, ranges, text, parents and children are read in JS from the file's arrays
     // (`FileArrays`); only the whole text crosses here, once per file.
-    f!("fileText", || tree(|t| t.text().to_owned()));
+    f!("fileText", move |ctx: Ctx<'js>| -> rquickjs::Result<rquickjs::String<'js>> {
+        let s = rquickjs::String::from_str(ctx.clone(), &tree(|t| t.text().to_owned()))?;
+        // SAFETY: a string value's pointer is its `JSString`.
+        file_text.ptr.set(unsafe { rquickjs::qjs::JS_VALUE_GET_PTR(s.as_raw()) });
+        *file_text.value.borrow_mut() = Some(Persistent::save(&ctx, s.clone()));
+        Ok(s)
+    });
     f!("name", |id: u32| tree(|t| t.name(node(id)).map(str::to_owned)));
     f!("callee", |id: u32| tree(|t| opt_node(if t.kind(node(id)) == CALL_EXPRESSION { t.callee_expression(node(id)) } else { None })));
     f!("receiver", |id: u32| tree(|t| opt_node(if matches!(t.kind(node(id)), DOT_QUALIFIED_EXPRESSION | SAFE_ACCESS_EXPRESSION) { t.receiver_expression(node(id)) } else { None })));
@@ -566,8 +652,10 @@ impl ThreadEngine {
     fn new(set: &Arc<ScriptSet>) -> Result<ThreadEngine, String> {
         let runtime = new_runtime()?;
         let context = Context::full(&runtime).map_err(|e| e.to_string())?;
+        let file_text = Rc::new(FileText::default());
         let (handlers, dispatch, make_ctx, set_tree) = context.with(|ctx| -> Result<_, String> {
-            let k = natives(&ctx).map_err(|e| exception(&ctx, e))?;
+            install_string_includes(&ctx, &file_text).map_err(|e| exception(&ctx, e))?;
+            let k = natives(&ctx, file_text.clone()).map_err(|e| exception(&ctx, e))?;
             ctx.globals().set("__k", k).map_err(|e| exception(&ctx, e))?;
             ctx.eval::<(), _>(PRELUDE).map_err(|e| format!("prelude: {}", exception(&ctx, e)))?;
             let dispatch: Function = ctx.globals().get("__dispatch").map_err(|e| exception(&ctx, e))?;
@@ -594,7 +682,14 @@ impl ThreadEngine {
             }
             Ok((handlers, Persistent::save(&ctx, dispatch), Persistent::save(&ctx, make_ctx), Persistent::save(&ctx, set_tree)))
         })?;
-        Ok(ThreadEngine { handlers, dispatch, make_ctx, set_tree, file: std::cell::Cell::new(0), context, _runtime: runtime, _set: set.clone() })
+        Ok(ThreadEngine { handlers, dispatch, make_ctx, set_tree, file: std::cell::Cell::new(0), file_text, context, _runtime: runtime, _set: set.clone() })
+    }
+}
+
+impl Drop for ThreadEngine {
+    fn drop(&mut self) {
+        // The recorded string is freed while its runtime is alive.
+        self.file_text.clear();
     }
 }
 
@@ -640,6 +735,7 @@ impl Rule for ScriptRule {
             engine.context.with(|js| {
                 let run = || -> rquickjs::Result<()> {
                     if engine.file.get() != ctx.file_serial {
+                        engine.file_text.clear();
                         FileArrays::new(ctx.tree).install(&js, &engine.set_tree.clone().restore(&js)?)?;
                         engine.file.set(ctx.file_serial);
                     }

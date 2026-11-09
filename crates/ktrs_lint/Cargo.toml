@@ -8,6 +8,7 @@ license.workspace = true
 ktrs_syntax = { path = "../ktrs_syntax" }
 ktrs_semantic = { path = "../ktrs_semantic" }
 regex = "1"
+memchr = "2"
 fancy-regex = "0.20"
 yaml-rust2 = "0.10"
 rayon = "1"

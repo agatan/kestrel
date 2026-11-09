@@ -202,3 +202,31 @@ export default {
         vec!["1:1 Walk FUN 0,29 [fun g() {\n    println(\"é\")\n}] FUN_KEYWORD,IDENTIFIER,VALUE_PARAMETER_LIST,BLOCK KT_FILE", "2:5 NoPrintln no println: \"é\"", "2:13 Walk STRING_TEMPLATE 22,26 [\"é\"] OPEN_QUOTE,LITERAL_STRING_TEMPLATE_ENTRY,CLOSING_QUOTE VALUE_ARGUMENT"]
     );
 }
+
+#[test]
+fn includes_on_the_file_text_matches_index_of() {
+    // `String.prototype.includes` searches the file's own string natively (`string_includes`).
+    let script = r#"
+export default {
+  id: "Includes",
+  visit: {
+    KT_FILE(file, ctx) {
+      const text = file.text;
+      const needles = ["fun", "ä", "日本", "😀", "\uD83D", "\uDE00", "x😀", "", "absent", "ä́", "fun main"];
+      const results = needles.map((n) => {
+        if (text.includes(n) !== text.indexOf(n) >= 0) ctx.report(file, `mismatch ${JSON.stringify(n)}`);
+        return text.includes(n);
+      });
+      if (text.includes("fun", 5) !== text.indexOf("fun", 5) >= 0) ctx.report(file, "mismatch with position");
+      if (text.substring(1).includes("un") !== true) ctx.report(file, "mismatch on another string");
+      let threw = false;
+      try { text.includes(/fun/); } catch (e) { threw = e instanceof TypeError; }
+      if (!threw) ctx.report(file, "regexp accepted");
+      ctx.report(file, results.map((r) => (r ? 1 : 0)).join(""));
+    },
+  },
+};
+"#;
+    let code = "// ä 日本 😀\nfun main() {}";
+    assert_eq!(lint_syntax(&[("includes.js", script)], "", code), vec!["1:1 Includes 11111101001"]);
+}
