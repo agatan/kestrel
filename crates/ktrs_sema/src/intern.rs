@@ -6,6 +6,7 @@
 //! objects freely).
 
 use std::hash::{BuildHasher, Hash};
+use std::sync::atomic::{AtomicPtr, AtomicUsize, Ordering};
 
 use hashbrown::HashTable;
 use parking_lot::RwLock;
@@ -35,12 +36,81 @@ thread_local! {
 
 static INTERNER_INDEX: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-/// Hash-consing table mapping values to dense `u32` ids.
+/// Ids a thread takes at a time for the values it adds.
+const ID_BLOCK: usize = 256;
+
+/// Ids per interner (the block table is reserved for them; untouched parts are not resident).
+const MAX_IDS: usize = 1 << 28;
+
+thread_local! {
+    /// Per-thread rest of the current id block of each interner (by [`Interner::index`]):
+    /// (next id, end).
+    static ID_CURSORS: std::cell::RefCell<Vec<(u32, u32)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Values by id. Each thread appends to its own block of ids, so concurrent inserts share a
+/// counter only once per block and never write the same cache line (a single append-only
+/// vector had every insert bump two shared counters and write next to other threads' entries).
+/// Ids are unique, not dense: a thread's unused rest of a block stays empty.
+struct Values<T: 'static> {
+    /// Blocks of `ID_BLOCK` value slots by `id / ID_BLOCK` (null until taken).
+    blocks: Box<[AtomicPtr<AtomicPtr<T>>]>,
+    next_block: AtomicUsize,
+}
+
+impl<T: 'static> Values<T> {
+    fn new() -> Self {
+        // SAFETY: null is the all-zero `AtomicPtr`.
+        let blocks = unsafe { Box::<[AtomicPtr<AtomicPtr<T>>]>::new_zeroed_slice(MAX_IDS / ID_BLOCK).assume_init() };
+        Values { blocks, next_block: AtomicUsize::new(0) }
+    }
+
+    /// Stores `value` under a fresh id of this thread's block.
+    fn push(&self, index: usize, value: &'static T) -> u32 {
+        let id = ID_CURSORS.with_borrow_mut(|cursors| {
+            if cursors.len() <= index {
+                cursors.resize(index + 1, (0, 0));
+            }
+            let (next, end) = cursors[index];
+            if next < end {
+                cursors[index].0 = next + 1;
+                return next;
+            }
+            let b = self.next_block.fetch_add(1, Ordering::Relaxed);
+            assert!(b < self.blocks.len(), "interner id overflow");
+            let slots: Box<[AtomicPtr<T>]> = (0..ID_BLOCK).map(|_| AtomicPtr::new(std::ptr::null_mut())).collect();
+            self.blocks[b].store(Box::leak(slots).as_mut_ptr(), Ordering::Release);
+            let first = (b * ID_BLOCK) as u32;
+            cursors[index] = (first + 1, first + ID_BLOCK as u32);
+            first
+        });
+        self.slot(id).store(value as *const T as *mut T, Ordering::Release);
+        id
+    }
+
+    #[inline]
+    fn slot(&self, id: u32) -> &AtomicPtr<T> {
+        let block = self.blocks[id as usize / ID_BLOCK].load(Ordering::Acquire);
+        assert!(!block.is_null(), "unknown interned id {id}");
+        // SAFETY: a non-null block has `ID_BLOCK` slots and is never freed.
+        unsafe { &*block.add(id as usize % ID_BLOCK) }
+    }
+
+    #[inline]
+    fn get(&self, id: u32) -> &'static T {
+        let value = self.slot(id).load(Ordering::Acquire);
+        assert!(!value.is_null(), "unknown interned id {id}");
+        // SAFETY: non-null slots hold leaked `&'static T` values.
+        unsafe { &*value }
+    }
+}
+
+/// Hash-consing table mapping values to unique `u32` ids.
 pub struct Interner<T: 'static + Eq + Hash + Send + Sync> {
     /// Ids by hash (the values are reached through `values`: 4 bytes per entry).
     shards: Box<[RwLock<HashTable<u32>>]>,
-    values: boxcar::Vec<&'static T>,
-    /// Process-unique index of this interner's front caches.
+    values: Values<T>,
+    /// Process-unique index of this interner's front caches and id cursors.
     index: usize,
 }
 
@@ -52,9 +122,16 @@ impl<T: 'static + Eq + Hash + Send + Sync> Default for Interner<T> {
 
 impl<T: 'static + Eq + Hash + Send + Sync> Interner<T> {
     pub fn new() -> Self {
+        Self::with_capacity(0)
+    }
+
+    /// An interner whose shard tables hold `capacity` entries in total before growing: a
+    /// growing shard rehashes under its write lock, which reads (and hashes) every value of
+    /// the shard while all other threads that need the shard wait.
+    pub fn with_capacity(capacity: usize) -> Self {
         Interner {
-            shards: (0..SHARDS).map(|_| RwLock::new(HashTable::new())).collect(),
-            values: boxcar::Vec::new(),
+            shards: (0..SHARDS).map(|_| RwLock::new(HashTable::with_capacity(capacity / SHARDS))).collect(),
+            values: Values::new(),
             index: INTERNER_INDEX.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
         }
     }
@@ -147,7 +224,7 @@ impl<T: 'static + Eq + Hash + Send + Sync> Interner<T> {
     /// another thread inserted an equal value meanwhile, its id wins and this slot stays unused.
     fn insert(&self, hash: u64, value: T) -> u32 {
         let leaked: &'static T = Box::leak(Box::new(value));
-        let mut id = self.values.push(leaked) as u32;
+        let mut id = self.values.push(self.index, leaked);
         let mut w = self.shard(hash).write();
         match w.find(hash, |&e| self.get(e) == leaked) {
             Some(&e) => id = e,
@@ -162,15 +239,7 @@ impl<T: 'static + Eq + Hash + Send + Sync> Interner<T> {
 
     #[inline]
     pub fn get(&self, id: u32) -> &'static T {
-        self.values[id as usize]
-    }
-
-    pub fn len(&self) -> usize {
-        self.values.count()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.len() == 0
+        self.values.get(id)
     }
 }
 

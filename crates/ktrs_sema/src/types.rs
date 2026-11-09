@@ -255,7 +255,9 @@ pub struct TypeData {
     pub attrs: Attrs,
 }
 
-static TYPES: LazyLock<Interner<TypeData>> = LazyLock::new(Interner::new);
+/// Sized for large projects (millions of types; a project of 15k files interns ~5M): the
+/// tables' control bytes are 1 byte per slot, untouched slots are not resident.
+static TYPES: LazyLock<Interner<TypeData>> = LazyLock::new(|| Interner::with_capacity(4 << 20));
 static UNIQUE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 fn fresh_unique() -> u32 {
