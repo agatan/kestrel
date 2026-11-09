@@ -207,6 +207,12 @@ Implementation notes:
   property reads each); parsing alone takes 41 ms. The cost is per visited node (≈0.4 µs CPU
   including handle reads), so subscribe to the narrowest kind and prefer Tier 1 patterns
   (which run in Rust) for simple shapes.
+- Pattern that made a project's 38 script rules ~2x faster as a whole (lint phase 6.6 -> 3.4 s):
+  handlers run in `visit` key order and `ctx` is per rule and file, so put `KT_FILE` first,
+  check a necessary text condition of the file (e.g. the called name appears in the file text)
+  and store it, imports etc. in `ctx`; then do the real work in narrow kinds
+  (`CALL_EXPRESSION`, `PROPERTY`, ...) and return immediately when the gate failed. Do not
+  walk the whole tree from `KT_FILE`.
 
 ### Tier 3 — Rust rule crates (existing)
 

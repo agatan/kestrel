@@ -335,6 +335,9 @@ sessions are re-analyzed), its revert 11 s; `ktrs check <dir>` directly 0.3-1.5 
    the Rust global allocator: -15.6% instructions, -1.45 s wall, lint 4.1 -> 2.5 s), CallableData
    accessors well under 1% (so no hot/cold split of CallableData). Wall time of the lint phase
    varies by +-0.3 s between identical runs: compare several alternating pairs.
+   Rewriting the real project's script rules (in that project, not here) to subscribe to narrow
+   kinds behind a `KT_FILE` text gate stored in `ctx`, with pruned walks, took the cold lint
+   phase to 3.3-3.5 s (from ~6.6 s) with identical findings; see CUSTOM_RULES.md performance.
    Lint phase (2026-11-09, real project with its JS script rules, cold): `KTRS_LINT_PROFILE=1`
    prints per-rule wall time summed over threads. 84 s summed, ~85% of it in the project's
    QuickJS script rules (most walk the whole tree from `KT_FILE`: ~30 tree walks per file in
