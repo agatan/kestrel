@@ -378,9 +378,24 @@ sessions are re-analyzed), its revert 11 s; `ktrs check <dir>` directly 0.3-1.5 
    `fully_expanded_type`) ~6%, malloc/free ~5%, lock waits ~8% (mostly type interning),
    `top_level_callables` 1.6% (Arc clones of memo values). Memory left on the table: 2.0M
    callables x 256 B (Java members 621k, locals 600k), 5.1M types (~77 B each incl. table and
-   box), Java FIR classes and members still per session (~250 MB; sharing them would need the
-   enhancement's session lookups -- qualifier nicknames, package-info defaults, overridden
-   members -- validated like the models).
+   box), Java FIR classes and members still per library session. Sharing them was measured and
+   rejected (2026-11-09): library facades build 43.7k Java class symbols of 9.1k distinct
+   (root, class) and 584k declared members of 135k distinct (the JDK root 207k of the 449k
+   repeats, one generated API jar 163k); counted by model variant (which every validated scheme
+   must keep apart) 179k members remain distinct. Ceiling, measured with an unsound build that
+   shares every library Java class by (root, class) without validation (2 alternating pairs,
+   stdout identical here): instructions -0.85%, max RSS -3.8% (7.07 -> 6.80 GB), wall unchanged;
+   Java FIR building is ~2.8% of non-idle samples. A sound scheme cannot be validated at
+   adoption the way models are: every lazy part of a Java class (header completion in cycles,
+   `ensure_members`, `class_default_qualifiers`, and the use-site member enhancement, which
+   converts parameter annotations and member type-parameter bounds through the owning
+   `JavaFacade` from any scope session) asks the owning session later, so its dependencies are
+   unknown when another session adopts the symbol. Knowing them up front means computing
+   members eagerly (transitively over member signatures: far more classes than are used) or a
+   static over-approximation over the closure of referenced classes (too large to check per
+   session). With at most ~90% of the ceiling reachable after the variant split, plus
+   validation cost, the gain stays under the 3% bar. Not worth it unless enhancement stops
+   querying the owning session lazily.
    Done: per-thread fronts for class lookups and every interner (shared lock cache lines were
    the main parallel cost), settings-independent checker output reused by the lint view, one
    big-stack pool, one file per body task (largest first), `FqName` text cached, `class_id!`,
