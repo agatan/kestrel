@@ -132,11 +132,10 @@ class KtrsHeaders {
     /**
      * Compiler plugins `ktrs headers` rejects (by plugin jar name, as ktrs_project's
      * detect_plugins), so their compilations keep running kotlinc. all-open and no-arg are
-     * supported. kotlinx-serialization: kotlinc -Xheader-mode itself crashes on serializable classes
-     * with default values, so there is no oracle to emit its members against.
+     * supported; kotlinx-serialization is approximated (`ktrs headers` omits the generated
+     * members, warns, and fails on declarations that depend on them).
      */
     static final List<String> UNSUPPORTED_PLUGIN_JARS = [
-        'kotlin-serialization-compiler-plugin', 'kotlinx-serialization-compiler-plugin',
         'kotlin-parcelize-compiler', 'kotlin-compose-compiler-plugin', 'kotlin-power-assert-compiler-plugin',
         'kotlin-lombok-compiler-plugin', 'kotlin-assignment-compiler-plugin', 'kotlin-sam-with-receiver-compiler-plugin',
     ]
