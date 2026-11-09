@@ -1,6 +1,6 @@
 # ktrs status (handoff document)
 
-Last updated: 2026-11-09 (keep this file current at every milestone; it is the entry point for
+Last updated: 2026-11-10 (keep this file current at every milestone; it is the entry point for
 anyone taking over). Unfinished work: `docs/wip/`.
 
 **Real-project goal: met.** On the private reference project, `ktrs check` gives kotlinc's
@@ -36,14 +36,46 @@ classpaths) is exported with the private registry token obtained by Gradle itsel
 | Injected errors (4 leaf modules: type errors, warnings, then compilable lint violations) | kotlinc 20/20 diagnostics and detekt 20/20 findings at the same positions (after porting kotlinc's no-warnings-when-errors reporting, release-specific positioning and ambiguity suppression). Edit loop: `gradlew compileKotlin` of the 4 modules 28.5 s, their `detektMain` 45-55 s; `ktrs check` of the whole project 10 s (10.3 s with `--lint-task detektMain`) |
 | Experimental JVM headers vs `kotlinc -Xheader-mode` 2.4.21 (public corpus, 34 cases) | 216/223 classes byte-for-byte in decoded ABI + exact `@Metadata`, 29/34 cases; explicit `ktrs headers` command only |
 | Header-phase conformance (type/import diagnostics) | precision 97.9%, recall 94.3% |
-| Body conformance (resolution/inference, latest-LV config, 10,150 tests, 0 aborted) | TP 6,514 / FP 4,395; precision 59.7%, recall 73.8% (CANNOT_INFER_PARAMETER_TYPE reported since 2026-11-09: +734 TP / +386 FP; real project: 0 false errors) |
-| Checker conformance (7,366 tests, 100 aborted as on baseline; upstream implicit language settings honored) | TP 4,805 / FP 320; precision 93.8%, recall 82.7% |
+| Body conformance (resolution/inference, latest-LV config, 10,150 tests, 0 aborted) | TP 6,514 / FP 4,318; precision 60.1%, recall 73.8% (CANNOT_INFER_PARAMETER_TYPE reported since 2026-11-09: +734 TP / +386 FP; unstable smart cast scope 2026-11-10: -77 FP; real project: 0 false errors) |
+| Checker conformance (7,366 tests, 100 aborted as on baseline; upstream implicit language settings honored) | TP 4,861 / FP 323; precision 93.8%, recall 83.6% (2026-11-10 compatibility pass: +56 TP / +3 FP, see below) |
 | Conformance runners | sharded child processes, < 1.4 GB, 13-19 s per suite |
 | detekt rules | 134 syntax rules + 93/93 type-resolution rules (all 43 default-active) |
 | ktlint wrapper rules | 100/100 |
 | Custom rules | YAML pattern rules (`ktrs-rules.yml`) and JS/TS script rules (embedded QuickJS); examples in `docs/examples/ktrs-rules.yml`; real-project typed lint with them: 5.2 s |
 | detekt baselines | `Detekt.baseline` files are read (Current/ManuallySuppressedIssues); findings are matched by detekt's baseline id `<rule>:<file name>:<signature>` (port of `Signatures.kt`). On the real project 482/490 baselined findings of a ported plugin rule are filtered; the rest differ in the rule port, not the signature. Creating baselines is not supported |
 | detekt plugins | `detektPlugins` jars cannot run; `ktrs check` warns about their active rules that are neither native nor ported as custom rules |
+
+## Compatibility pass: hidden JDK overrides, unstable smart casts, accessors (2026-11-10)
+
+Branch `wip/compat-recall` from `0917cbf`. Factories chosen from the per-case FN/FP reports for
+relevance to ordinary JVM application code (experimental-feature directories such as
+collection literals, name-based destructuring and context-sensitive resolution were left out).
+Each fix was followed by full body + checker runs diffed per case against the previous run
+(reports in `target/compat-recall/{body,checkers}-{base,1,2,3,4}.txt`).
+
+| Step | Root cause | Body TP / FP | Checkers TP / FP |
+|---|---|---|---|
+| baseline | | 6,514 / 4,395 | 4,805 / 320 |
+| 1. JDK 21 `List.getFirst`/`getLast` overrides (DEPRECATION, DEPRECATION_ERROR) | `isHiddenForThisCallSite` lacked the overridden-symbol walk and `computeGetterCompatibility` the hidden-status checks; `ConeCallToDeprecatedOverrideOfHidden` was never produced. Now ported; the non-fatal diagnostic is kept in `ResolvedAccess.non_fatal_diagnostics` (also for accesses resolved without completion) and read by the deprecation checker through `BodyResults::cone` | 6,514 / 4,395 | 4,840 / 324 |
+| 2. SMARTCAST_IMPOSSIBLE instead of UNRESOLVED_REFERENCE (mutable properties, captured `var`s) | `FirUnstableSmartcastTypeScope` was not ported: unstable smart cast receivers were resolved on the original type only. Port in `scopes/member/unstable_smartcast.rs` (shared per scope pair; "from the smart cast" is answered by asking the original scope), `CheckDispatchReceiver` rejects such candidates; SMARTCAST_IMPOSSIBLE from calls now has FIR's arguments and the implicit-invoke variant | 6,514 / 4,318 | 4,840 / 324 |
+| 3. CANNOT_WEAKEN/CHANGE_ACCESS_PRIVILEGE on `private set` of overrides | `checkVisibility` did not delegate to property accessors | 6,514 / 4,318 | 4,849 / 324 |
+| 4. DEPRECATION of `@Deprecated get` / `@get:Deprecated` accessors | Kotlin property deprecations ignored accessor annotations (per-use-site lookup was only done for Java synthetic properties) | 6,514 / 4,318 | 4,861 / 323 |
+
+The 4 checker FPs added in step 1 are all in `testsWithJava17/newListMethods.kt`, whose
+expectations assume a JDK 17 runtime; the runners use `JAVA_HOME` (JDK 21 here), where kotlinc
+reports these deprecations too (compare `testsWithJava21/newListMethods.kt`). No other case gained
+an FP, FN or internal error in either runner. Self-written regressions:
+`crates/ktrs_resolve/tests/{hidden_jdk_overrides,unstable_smart_casts,override_accessor_visibility,accessor_deprecations}.rs`
+(`hidden_jdk_overrides` needs a JDK 21+ runtime image). `cargo test --release --workspace`:
+6,187 passed, 0 failed, 127 ignored. Private real project: `ktrs check` output (0 errors, 1,265
+warnings) is line-for-line identical to the `0917cbf` binary's.
+
+Left for later: deprecated companions accessed through their class (`Owner.member()`, FIR
+`FirDeprecatedQualifierChecker` + `resolvedToCompanionObject`) needs `markNotUsedAsExpression`
+(not ported: `ResolvedQualifier.accessed_object` is never cleared for qualifiers that are not
+used as expressions, e.g. `Owner.Nested`); class-level override checks of intersection overrides
+(`processAllProperties` in `FirOverrideChecker`, the remaining CANNOT_WEAKEN_ACCESS_PRIVILEGE
+FNs); CONFLICTING_OVERLOADS of local functions (200 FNs in two files).
 
 ## Unit lambda usage and parameter defaults (2026-11-09)
 
