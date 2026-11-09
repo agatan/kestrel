@@ -35,8 +35,8 @@ classpaths) is exported with the private registry token obtained by Gradle itsel
 | Injected errors (4 leaf modules: type errors, warnings, then compilable lint violations) | kotlinc 20/20 diagnostics and detekt 20/20 findings at the same positions (after porting kotlinc's no-warnings-when-errors reporting, release-specific positioning and ambiguity suppression). Edit loop: `gradlew compileKotlin` of the 4 modules 28.5 s, their `detektMain` 45-55 s; `ktrs check` of the whole project 10 s (10.3 s with `--lint-task detektMain`) |
 | Experimental JVM headers vs `kotlinc -Xheader-mode` 2.4.21 (public corpus, 34 cases) | 216/223 classes byte-for-byte in decoded ABI + exact `@Metadata`, 29/34 cases; explicit `ktrs headers` command only |
 | Header-phase conformance (type/import diagnostics) | precision 97.9%, recall 94.3% |
-| Body conformance (resolution/inference, latest-LV config, 10,150 tests, 0 aborted) | TP 6,451 / FP 4,404; precision 59.4%, recall 73.1% (CANNOT_INFER_PARAMETER_TYPE reported since 2026-11-09: +734 TP / +386 FP; real project: 0 false errors) |
-| Checker conformance (7,498 tests, 100 aborted as on baseline) | TP 4,641 / FP 599; precision 88.6%, recall 81.7% |
+| Body conformance (resolution/inference, latest-LV config, 10,150 tests, 0 aborted) | TP 6,514 / FP 4,395; precision 59.7%, recall 73.8% (CANNOT_INFER_PARAMETER_TYPE reported since 2026-11-09: +734 TP / +386 FP; real project: 0 false errors) |
+| Checker conformance (7,498 tests, 100 aborted as on baseline) | TP 4,645 / FP 599; precision 88.6%, recall 81.7% |
 | Conformance runners | sharded child processes, < 1.4 GB, 13-19 s per suite |
 | detekt rules | 134 syntax rules + 93/93 type-resolution rules (all 43 default-active) |
 | ktlint wrapper rules | 100/100 |
@@ -129,7 +129,15 @@ sessions are re-analyzed), its revert 11 s; `ktrs check <dir>` directly 0.3-1.5 
 
 ## In progress / next (priority order; item 0 is the real project, items 1-6 general compatibility)
 
-0. Real project: `ktrs check` reports 0 errors like kotlinc (`ktrs check` runs the KSP tasks when
+0. Real project: `ktrs check` reports 0 errors like kotlinc. 2026-11-09 fixes of false errors in
+   a newer revision (body +63 TP / -9 FP, checkers +4 TP, no new FP/FN per case): bodies of
+   functions, accessors and lambdas are resolved with `withFullBodyResolve` also while an
+   implicit type is computed (local declarations with explicit types were skipped and unresolved),
+   and `InaccessibleReceiverKind::ClassHeader` produces inapplicable candidates as in FIR (unlabeled
+   `this` in an anonymous object's supertype call is the enclosing receiver); the applicable kind is
+   the separate `SecondaryConstructor` (LV without ImprovedResolutionInSecondaryConstructors, also in
+   delegated-call arguments). Its INSTANCE_ACCESS_BEFORE_SUPER_CALL checker is not ported.
+   (`ktrs check` runs the KSP tasks when
    their generated files are missing; other generators must have run). Warnings match kotlinc
    position for position (compiler 2.3: Java enum entries carry no deprecation before 2.5, Kotlin
    enum entries of other modules are deserialized without one). The former suspected false negative (a Kotlin property implemented by an
