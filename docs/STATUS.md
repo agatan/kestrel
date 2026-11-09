@@ -293,8 +293,14 @@ KSP needs compiled dependencies: without a build cache hit the KSP step compiles
 depends on. Model export only needs Gradle configuration. ktrs builds disable compilations, jars
 and resource copies that already have an output, so generators rerun only when their own sources
 change and read the classes on disk (an upstream API change reaches generated code at the next
-real build). Through Gradle on the real project (`ktrsCheck`, warm daemon): unchanged 6-7.6 s, an
-edit anywhere 6.1 s (nothing executed, ktrs 1.4 s); a new `@Single` class in the largest KSP
+real build). Through Gradle on the real project (`ktrsCheck`, warm daemon, 2026-11-10, plugin
+after the warm-path pass): unchanged 5.5-5.8 s (before: 6.7-7.9 s), a body edit in a leaf module
+6.0-6.3 s (before: 7.5-7.9 s); model export and findings identical. Of the unchanged run ~0.8 s
+is the project's settings script, ~1.9 s configuring the ~195 projects and building the graph,
+~1.2 s executing (ktrs 0.3 s), the rest Gradle start/finish and Develocity. Removed: the
+`whenReady` file walks of skipCompiledOutputs (~1.1 s), `ktrsModel` re-parsing and
+pretty-printing 23 MB of JSON (~0.8 s), and the per-build source walks of `ktrsModelPart`
+(now up to date). Earlier (2026-11-08) numbers: a new `@Single` class in the largest KSP
 module 25 s (its `kspKotlin` ~14 s, ktrs 6.4 s: the generated Koin classes change, 25 dependent
 sessions are re-analyzed), its revert 11 s; `ktrs check <dir>` directly 0.3-1.5 s.
 
@@ -749,6 +755,27 @@ scripts/heavy.sh ./target/release/ktrs check <project-dir> # re-check with the e
 scripts/heavy.sh cargo test --release -p ktrs_resolve --test conformance_body -- --ignored --nocapture
 ```
 
+Gradle configuration cache: `ktrsModelPart`, `ktrsModel`, `ktrsCheck` and the skipping of
+compiled outputs are compatible (no Project access at execution; the skip decision is an
+`onlyIf` taken when each compile/jar/resources task is about to run, with a build service
+recording which producers ran, so a reused entry still compiles an edited upstream module).
+Opt in from the consumer: `org.gradle.configuration-cache=true` in its gradle.properties or
+`--configuration-cache`. Without it the behaviour is the same as before. With a reused entry
+Gradle skips settings, project configuration and graph building (TestKit:
+`KtrsConfigurationCacheTest`, store then reuse, same findings as without the cache, an
+upstream edit is compiled and seen by KSP, a source edit is checked). The consumer's own
+build logic must be compatible too: on the real project the entry is never reused because its
+settings script runs an external command fetching an access token at configuration time (a
+new token each build invalidates the entry) and its Develocity `buildScan` callbacks capture
+the settings script object (problems that fail the store unless `org.gradle.configuration-cache.problems=warn`).
+Until those are fixed there, enabling the cache costs ~1-2 s per build (stored every time).
+`ktrsModelPart` is up to date unless sources (fingerprinted by Gradle) or the resolved
+classpaths and options change; with `-Pktrs.skipGenerators` it always runs. Behaviour change
+of skipCompiledOutputs: the timestamps are read when the task is about to run, so a
+compilation whose KSP output changed in the same build is compiled in that build (before, at
+the next one). Headers mode is not cache-compatible (its tasks opt out; Gradle then runs
+without the cache).
+
 Experimental headers (off by default; without the flag the build is unchanged):
 
 ```sh
@@ -767,7 +794,7 @@ parallel builds work and no task is created from another project's context.
 Limits: only `ktrsCheck` requested by its full name on the command line enables it (the task
 graph cannot gain tasks once ready; an abbreviation logs that headers were not used). Rewired
 consumers are KSP2 tasks and the header tasks; any other task consuming a compilation's classes
-keeps that compilation in the graph (logged, `skipCompiledOutputs` applies as before), e.g. a KSP
+keeps that compilation in the graph (logged, skipping compiled outputs applies as before), e.g. a KSP
 processor module in the same build is compiled and jarred normally. Source sets with handwritten
 Java sources are compiled by kotlinc/javac; KSP-generated Java sources fail the header task
 explicitly. Unsupported compiler options/plugins and value-class signatures fail the header task
