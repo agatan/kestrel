@@ -88,7 +88,7 @@ fn value_parameters(tree: &SyntaxTree, list: Option<NodeId>) -> Vec<NodeId> {
 
 /// Leaves (empty composites included, like `isLeaf20`) of `node` in document order.
 fn collect_leaves(tree: &SyntaxTree, node: NodeId) -> impl Iterator<Item = NodeId> + '_ {
-    (node.0..tree.node(node).subtree_end).map(NodeId).filter(move |n| tree.is_leaf(*n))
+    (node.0..tree.subtree_end(node)).map(NodeId).filter(move |n| tree.is_leaf(*n))
 }
 
 impl ClassSignature {

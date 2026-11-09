@@ -175,7 +175,7 @@ enum Child {
 impl<'a> KDoc<'a> {
     /// Parse the DOC_COMMENT token `doc`.
     pub fn of(t: &'a SyntaxTree, doc: NodeId) -> KDoc<'a> {
-        KDoc::parse(t.node_text(doc), t.node(doc).start)
+        KDoc::parse(t.node_text(doc), t.start(doc))
     }
 
     pub fn parse(text: &'a str, base: u32) -> KDoc<'a> {

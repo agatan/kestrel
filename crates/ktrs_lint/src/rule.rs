@@ -132,17 +132,17 @@ impl KindIndex {
     pub fn build(tree: &SyntaxTree) -> KindIndex {
         let n_kinds = SyntaxKind::__LAST as usize + 1;
         let mut counts = vec![0u32; n_kinds + 1];
-        for node in tree.nodes() {
-            counts[node.kind as usize + 1] += 1;
+        for i in 0..tree.len() as u32 {
+            counts[tree.kind(NodeId(i)) as usize + 1] += 1;
         }
         for i in 1..counts.len() {
             counts[i] += counts[i - 1];
         }
         let mut fill = counts.clone();
         let mut ids = vec![NodeId(0); tree.len()];
-        for (i, node) in tree.nodes().iter().enumerate() {
-            let slot = &mut fill[node.kind as usize];
-            ids[*slot as usize] = NodeId(i as u32);
+        for i in 0..tree.len() as u32 {
+            let slot = &mut fill[tree.kind(NodeId(i)) as usize];
+            ids[*slot as usize] = NodeId(i);
             *slot += 1;
         }
         KindIndex { offsets: counts, ids }

@@ -13,13 +13,13 @@ use crate::psi::Psi;
 /// in `element`'s subtree (the outer visitor does not descend into a function it measured).
 pub fn calculate(t: &SyntaxTree, element: NodeId) -> u32 {
     let mut complexity = 0;
-    let end = t.node(element).subtree_end;
+    let end = t.subtree_end(element);
     let mut i = element.0;
     while i < end {
         let id = NodeId(i);
         if t.kind(id) == FUN {
             complexity += function_complexity(t, id);
-            i = t.node(id).subtree_end;
+            i = t.subtree_end(id);
         } else {
             i += 1;
         }
@@ -34,7 +34,7 @@ fn function_complexity(t: &SyntaxTree, function: NodeId) -> u32 {
     let mut nesting_ends: Vec<u32> = Vec::new();
     // End of the subtree of the top-most binary expression being visited (`topMostBinExpr`).
     let mut top_most_bin_expr_end = 0;
-    let end = t.node(function).subtree_end;
+    let end = t.subtree_end(function);
     let mut i = function.0;
     while i < end {
         while nesting_ends.last().is_some_and(|e| *e <= i) {
@@ -42,7 +42,7 @@ fn function_complexity(t: &SyntaxTree, function: NodeId) -> u32 {
         }
         let nesting = nesting_ends.len() as u32;
         let id = NodeId(i);
-        let subtree_end = t.node(id).subtree_end;
+        let subtree_end = t.subtree_end(id);
         let mut nest = false;
         match t.kind(id) {
             FUN if id != function => {
@@ -107,7 +107,7 @@ fn binary_expr_complexity(t: &SyntaxTree, top_most: NodeId) -> u32 {
             let op_ref = t.operation_reference(b)?;
             let op = t.operation_token(b).filter(|op| matches!(op, ANDAND | OROR))?;
             let is_enclosed = t.parent(b).is_some_and(|p| t.kind(p) == PARENTHESIZED);
-            Some((t.node(op_ref).start, op, is_enclosed))
+            Some((t.start(op_ref), op, is_enclosed))
         })
         .collect();
     used.sort_by_key(|u| u.0);

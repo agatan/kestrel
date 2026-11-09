@@ -49,7 +49,7 @@ impl Rule for LargeClass {
         for k in (0..classes.len()).rev() {
             let c = classes[k];
             let lines = lines_of_code(t, c) as i64;
-            let subtree_end = t.node(c).subtree_end;
+            let subtree_end = t.subtree_end(c);
             let desc_end = k + 1 + classes[k + 1..].partition_point(|d| d.0 < subtree_end);
             let nested_lines = suffix[k + 1] - suffix[desc_end];
             lines_per_class[k] = if nested_lines > 0 { lines - nested_lines } else { lines };

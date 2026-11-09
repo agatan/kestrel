@@ -393,11 +393,11 @@ impl P<'_> {
                 None => self.el(n),
             },
             UselessElvis => match self.operation_reference(n) {
-                Some(op) => (self.tree.node(op).start, self.tree.node(n).end),
+                Some(op) => (self.tree.start(op), self.tree.end(n)),
                 None => self.el(n),
             },
             UselessElvisLeft => match self.operation_reference(n) {
-                Some(op) => (self.tree.node(n).start, self.tree.node(op).end),
+                Some(op) => (self.tree.start(n), self.tree.end(op)),
                 None => self.el(n),
             },
             ValOrVarNode => match self.kind(n) {
@@ -474,7 +474,7 @@ impl P<'_> {
             VariableInitializer => self.el(self.variable_initializer(n)),
             LongLiteralSuffix => {
                 if self.kind(n) == INTEGER_CONSTANT {
-                    let end = self.tree.node(n).end;
+                    let end = self.tree.end(n);
                     (end - 1, end)
                 } else {
                     self.el(n)
@@ -611,7 +611,7 @@ impl P<'_> {
             },
             CONSTRUCTOR_DELEGATION_CALL => {
                 // Implicit delegation calls have an empty text range.
-                if self.tree.node(n).start == self.tree.node(n).end {
+                if self.tree.start(n) == self.tree.end(n) {
                     let ctor = std::iter::successors(self.tree.parent(n), |p| self.tree.parent(*p)).find(|p| self.kind(*p) == SECONDARY_CONSTRUCTOR);
                     return match ctor {
                         Some(c) => self.secondary_constructor_delegation_call(c),
@@ -881,14 +881,14 @@ impl P<'_> {
             CONSTRUCTOR_DELEGATION_CALL => self.child(n, CONSTRUCTOR_DELEGATION_REFERENCE).unwrap_or(n),
             SUPER_TYPE_CALL_ENTRY => {
                 let callee = self.child(n, CONSTRUCTOR_CALLEE).unwrap_or(n);
-                if self.tree.node(callee).start == self.tree.node(callee).end {
+                if self.tree.start(callee) == self.tree.end(callee) {
                     if let Some(gp) = self.tree.parent(n).and_then(|p| self.tree.parent(p)).filter(|gp| self.kind(*gp) == ENUM_ENTRY) {
                         return self.find_reference(gp, locate_referenced_name);
                     }
                 }
                 callee
             }
-            CONSTRUCTOR_CALLEE if self.tree.node(n).start == self.tree.node(n).end => {
+            CONSTRUCTOR_CALLEE if self.tree.start(n) == self.tree.end(n) => {
                 let ggp = self.tree.parent(n).and_then(|p| self.tree.parent(p)).and_then(|p| self.tree.parent(p));
                 match ggp.filter(|g| self.kind(*g) == ENUM_ENTRY) {
                     Some(g) => return self.find_reference(g, locate_referenced_name),

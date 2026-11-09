@@ -140,14 +140,14 @@ impl<'t> FileSemantic<'t> {
     /// the `equals` member of the left operand's class, called on it with the right operand.
     fn equality_operator_call(&self, node: NodeId) -> Option<api::CallInfo> {
         let t = self.tree;
-        if t.node(node).kind != OPERATION_REFERENCE {
+        if t.kind(node) != OPERATION_REFERENCE {
             return None;
         }
-        let binary = t.parent(node).filter(|p| t.node(*p).kind == BINARY_EXPRESSION)?;
-        if !t.children(node).any(|c| matches!(t.node(c).kind, EQEQ | EXCLEQ)) {
+        let binary = t.parent(node).filter(|p| t.kind(*p) == BINARY_EXPRESSION)?;
+        if !t.children(node).any(|c| matches!(t.kind(c), EQEQ | EXCLEQ)) {
             return None;
         }
-        let mut operands = t.children(binary).filter(|c| ktrs_lint_psi_is_expression(t.node(*c).kind));
+        let mut operands = t.children(binary).filter(|c| ktrs_lint_psi_is_expression(t.kind(*c)));
         let (left, right) = (operands.next()?, operands.next()?);
         let left_type = tid(SemanticBackend::expression_type(self, left)?);
         let env = self.phase.r.env(self.session);
@@ -177,9 +177,9 @@ impl<'t> FileSemantic<'t> {
     /// refers to the parameter of the callee it names.
     fn argument_name_parameter(&self, node: NodeId) -> Option<SymbolHandle> {
         let t = self.tree;
-        let name = t.parent(node).filter(|p| t.node(*p).kind == VALUE_ARGUMENT_NAME)?;
-        let argument = t.parent(name).filter(|p| t.node(*p).kind == VALUE_ARGUMENT)?;
-        let owner = t.parent(t.parent(argument).filter(|l| t.node(*l).kind == VALUE_ARGUMENT_LIST)?)?;
+        let name = t.parent(node).filter(|p| t.kind(*p) == VALUE_ARGUMENT_NAME)?;
+        let argument = t.parent(name).filter(|p| t.kind(*p) == VALUE_ARGUMENT)?;
+        let owner = t.parent(t.parent(argument).filter(|l| t.kind(*l) == VALUE_ARGUMENT_LIST)?)?;
         let SymbolHandle::Callable(callee) = SemanticBackend::call(self, owner)?.symbol else { return None };
         let callee = CallableSymbol::new(crate::member_scopes::unwrap_substitution_overrides(CallableSymbol::new(callee)).raw());
         let text = t.node_text(node);
@@ -329,7 +329,7 @@ impl<'t> FileSemantic<'t> {
         }
         if let Some(&(b, e)) = self.callees.get(&node.0) {
             // `a !in b` is `!b.contains(a)`: the operator stands for `contains`.
-            if t.node(node).kind == OPERATION_REFERENCE && t.node_text(node) == "!in" {
+            if t.kind(node) == OPERATION_REFERENCE && t.node_text(node) == "!in" {
                 if let ExprKind::Call { callee: Reference::ResolvedNamed { name, .. }, explicit_receiver: Some(r), .. } = &self.arena(b).expr(e).kind {
                     if name.as_str() == "not" {
                         return Some((b, self.unwrap_call(b, *r)));
@@ -339,8 +339,8 @@ impl<'t> FileSemantic<'t> {
             return Some((b, e));
         }
         // The target of an assignment (`x = ...`, `a.x = ...`): the assignment's lvalue.
-        if let Some(p) = t.parent(node).filter(|p| t.node(*p).kind == BINARY_EXPRESSION) {
-            let is_left = t.children(p).find(|c| ktrs_lint_psi_is_expression(t.node(*c).kind)) == Some(node);
+        if let Some(p) = t.parent(node).filter(|p| t.kind(*p) == BINARY_EXPRESSION) {
+            let is_left = t.children(p).find(|c| ktrs_lint_psi_is_expression(t.kind(*c))) == Some(node);
             if is_left {
                 if let Some(&(b, e)) = self.exprs.get(&p.0) {
                     if let ExprKind::Assignment { lvalue, .. } = &self.arena(b).expr(e).kind {
@@ -354,7 +354,7 @@ impl<'t> FileSemantic<'t> {
         }
         // The operator of `a op= b`: `a = a.op(b)` or `a.opAssign(b)`, attached to the binary
         // expression.
-        if t.node(node).kind == OPERATION_REFERENCE {
+        if t.kind(node) == OPERATION_REFERENCE {
             let p = t.parent(node)?;
             let &(b, e) = self.exprs.get(&p.0).or_else(|| self.desugared.get(&p.0))?;
             let arena = self.arena(b);
@@ -365,16 +365,16 @@ impl<'t> FileSemantic<'t> {
             };
             return callee_of(&arena.expr(target).kind).map(|_| (b, target));
         }
-        match t.node(node).kind {
+        match t.kind(node) {
             CALL_EXPRESSION => {
-                let callee = t.children(node).find(|c| ktrs_lint_psi_is_expression(t.node(*c).kind))?;
+                let callee = t.children(node).find(|c| ktrs_lint_psi_is_expression(t.kind(*c)))?;
                 if let Some(c) = self.callees.get(&callee.0) {
                     return Some(*c);
                 }
                 // The selector call of `a.f()`: FIR attaches the call to the qualified expression.
                 let p = t.parent(node)?;
-                let is_selector = matches!(t.node(p).kind, DOT_QUALIFIED_EXPRESSION | SAFE_ACCESS_EXPRESSION)
-                    && t.children(p).filter(|c| ktrs_lint_psi_is_expression(t.node(*c).kind)).nth(1) == Some(node);
+                let is_selector = matches!(t.kind(p), DOT_QUALIFIED_EXPRESSION | SAFE_ACCESS_EXPRESSION)
+                    && t.children(p).filter(|c| ktrs_lint_psi_is_expression(t.kind(*c))).nth(1) == Some(node);
                 if !is_selector {
                     return None;
                 }
@@ -383,18 +383,18 @@ impl<'t> FileSemantic<'t> {
                 callee_of(&self.arena(b).expr(e).kind).map(|_| (b, e))
             }
             DOT_QUALIFIED_EXPRESSION | SAFE_ACCESS_EXPRESSION => {
-                let selector = t.children(node).filter(|c| ktrs_lint_psi_is_expression(t.node(*c).kind)).nth(1)?;
+                let selector = t.children(node).filter(|c| ktrs_lint_psi_is_expression(t.kind(*c))).nth(1)?;
                 if selector == node {
                     return None;
                 }
                 self.call_expr(selector)
             }
             BINARY_EXPRESSION | PREFIX_EXPRESSION | POSTFIX_EXPRESSION => {
-                let op = t.children(node).find(|c| t.node(*c).kind == OPERATION_REFERENCE)?;
+                let op = t.children(node).find(|c| t.kind(*c) == OPERATION_REFERENCE)?;
                 self.callees.get(&op.0).copied()
             }
             PARENTHESIZED | ANNOTATED_EXPRESSION | LABELED_EXPRESSION => {
-                let inner = t.children(node).filter(|c| ktrs_lint_psi_is_expression(t.node(*c).kind)).last()?;
+                let inner = t.children(node).filter(|c| ktrs_lint_psi_is_expression(t.kind(*c))).last()?;
                 self.call_expr(inner)
             }
             _ => None,
@@ -456,7 +456,7 @@ impl<'t> FileSemantic<'t> {
 
     fn is_spread_argument(&self, node: NodeId) -> bool {
         let t = self.tree;
-        t.parent(node).is_some_and(|p| t.node(p).kind == VALUE_ARGUMENT && t.children(p).any(|c| t.kind(c) == MUL))
+        t.parent(node).is_some_and(|p| t.kind(p) == VALUE_ARGUMENT && t.children(p).any(|c| t.kind(c) == MUL))
     }
 
     /// Whether a value parameter symbol is declared `vararg` (from its declaration).
@@ -836,7 +836,7 @@ impl SemanticBackend for FileSemantic<'_> {
         // The package part of a package-qualified call (`kotlin.run { }`) has no FIR expression;
         // its reference resolves to a `KaPackageSymbol`.
         let t = self.tree;
-        if !matches!(t.node(node).kind, REFERENCE_EXPRESSION | DOT_QUALIFIED_EXPRESSION) {
+        if !matches!(t.kind(node), REFERENCE_EXPRESSION | DOT_QUALIFIED_EXPRESSION) {
             return false;
         }
         let text: String = t.node_text(node).chars().filter(|c| !c.is_whitespace()).collect();
@@ -873,16 +873,16 @@ impl SemanticBackend for FileSemantic<'_> {
             }
         }
         let t = self.tree;
-        match t.node(node).kind {
+        match t.kind(node) {
             PARENTHESIZED | ANNOTATED_EXPRESSION | LABELED_EXPRESSION => {
-                let inner = t.children(node).filter(|c| ktrs_lint_psi_is_expression(t.node(*c).kind)).last()?;
+                let inner = t.children(node).filter(|c| ktrs_lint_psi_is_expression(t.kind(*c))).last()?;
                 self.expression_type(inner)
             }
             _ => {
                 // The selector of `a.b` / `a?.b` has the type of the qualified expression.
                 let p = t.parent(node)?;
-                if matches!(t.node(p).kind, DOT_QUALIFIED_EXPRESSION | SAFE_ACCESS_EXPRESSION)
-                    && t.children(p).filter(|c| ktrs_lint_psi_is_expression(t.node(*c).kind)).nth(1) == Some(node)
+                if matches!(t.kind(p), DOT_QUALIFIED_EXPRESSION | SAFE_ACCESS_EXPRESSION)
+                    && t.children(p).filter(|c| ktrs_lint_psi_is_expression(t.kind(*c))).nth(1) == Some(node)
                 {
                     return self.expression_type(p);
                 }
@@ -916,9 +916,9 @@ impl SemanticBackend for FileSemantic<'_> {
 
     fn for_loop_calls(&self, node: NodeId) -> Vec<api::CallInfo> {
         let t = self.tree;
-        if t.node(node).kind != FOR { return Vec::new(); }
+        if t.kind(node) != FOR { return Vec::new(); }
         let Some(range) = t.first_child_of_kind(node, LOOP_RANGE)
-            .and_then(|r| t.children(r).find(|c| ktrs_lint_psi_is_expression(t.node(*c).kind))) else { return Vec::new() };
+            .and_then(|r| t.children(r).find(|c| ktrs_lint_psi_is_expression(t.kind(*c)))) else { return Vec::new() };
         let Some(&(b, root)) = self.desugared.get(&node.0) else { return Vec::new() };
         let arena = self.arena(b);
         let mut out = Vec::new();
@@ -935,8 +935,8 @@ impl SemanticBackend for FileSemantic<'_> {
     fn property_delegate_calls(&self, node: NodeId) -> Vec<api::CallInfo> {
         use ktrs_sema::hir::Desugaring::*;
         let t = self.tree;
-        let node = if t.node(node).kind == PROPERTY_DELEGATE {
-            match t.children(node).find(|c| ktrs_lint_psi_is_expression(t.node(*c).kind)) {
+        let node = if t.kind(node) == PROPERTY_DELEGATE {
+            match t.children(node).find(|c| ktrs_lint_psi_is_expression(t.kind(*c))) {
                 Some(e) => e,
                 None => return Vec::new(),
             }
@@ -1006,7 +1006,7 @@ impl SemanticBackend for FileSemantic<'_> {
         // The callee name of an implicit `invoke` (`f(x)` with a variable `f`): the variable.
         // Resolve it before the shared callee source, which may instead point to `invoke`.
         let t = self.tree;
-        if let Some(call) = t.parent(node).filter(|p| t.node(*p).kind == CALL_EXPRESSION && t.children(*p).find(|c| ktrs_lint_psi_is_expression(t.node(*c).kind)) == Some(node)) {
+        if let Some(call) = t.parent(node).filter(|p| t.kind(*p) == CALL_EXPRESSION && t.children(*p).find(|c| ktrs_lint_psi_is_expression(t.kind(*c))) == Some(node)) {
             if let Some((b, e)) = self.call_expr(call) {
                 let arena = self.arena(b);
                 if let ExprKind::Call { is_implicit_invoke: true, explicit_receiver: Some(r), .. } = &arena.expr(e).kind {
@@ -1031,9 +1031,9 @@ impl SemanticBackend for FileSemantic<'_> {
         }
         // A lambda's symbol is on its `LAMBDA_EXPRESSION` or its `FUNCTION_LITERAL`.
         let t = self.tree;
-        match t.node(node).kind {
+        match t.kind(node) {
             LAMBDA_EXPRESSION => {
-                let f = t.children(node).find(|c| t.node(*c).kind == FUNCTION_LITERAL)?;
+                let f = t.children(node).find(|c| t.kind(*c) == FUNCTION_LITERAL)?;
                 self.decls.get(&f.0).copied()
             }
             FUNCTION_LITERAL => self.decls.get(&t.parent(node)?.0).copied(),

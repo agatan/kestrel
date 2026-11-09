@@ -201,16 +201,15 @@ pub(crate) fn children_cast<T: AstNode>(t: &SyntaxTree, n: NodeId) -> impl Itera
 /// Siblings after `n` (exclusive), in order.
 pub(crate) fn next_siblings(t: &SyntaxTree, n: NodeId) -> impl Iterator<Item = NodeId> + '_ {
     let parent = t.parent(n);
-    let start = t.node(n).subtree_end;
-    let end = parent.map(|p| t.node(p).subtree_end).unwrap_or(start);
-    let nodes = t.nodes();
+    let start = t.subtree_end(n);
+    let end = parent.map(|p| t.subtree_end(p)).unwrap_or(start);
     let mut next = start;
     std::iter::from_fn(move || {
         if next >= end {
             return None;
         }
         let id = next;
-        next = nodes[id as usize].subtree_end;
+        next = t.subtree_end(NodeId(id));
         Some(NodeId(id))
     })
 }

@@ -187,7 +187,7 @@ struct State<'t> {
 /// `lastChildLeafOrSelf20`: the last node of the subtree in preorder.
 #[inline]
 fn last_leaf(tree: &SyntaxTree, id: NodeId) -> NodeId {
-    NodeId(tree.node(id).subtree_end - 1)
+    NodeId(tree.subtree_end(id) - 1)
 }
 
 /// `treePrev` in O(depth): the node before `id` in preorder is either the parent or the last

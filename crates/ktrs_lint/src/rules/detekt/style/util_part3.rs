@@ -34,7 +34,7 @@ pub fn spans_multiple_code_lines(t: &SyntaxTree, id: NodeId) -> bool {
     });
     let Some(first) = code_tokens.next() else { return false };
     let Some(last) = code_tokens.last() else { return false };
-    t.text()[t.node(first).start as usize..t.node(last).start as usize].contains('\n')
+    t.text()[t.start(first) as usize..t.start(last) as usize].contains('\n')
 }
 
 /// `BracePolicy` of BracesOnIfStatements / BracesOnWhenStatements.

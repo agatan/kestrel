@@ -68,7 +68,7 @@ impl Rule for UselessPostfixExpression {
                     properties.extend(t.value_parameters(e).into_iter().filter(|p| t.has_val_or_var(*p)).filter_map(|p| t.name(p)));
                 }
                 RETURN => {
-                    skip_until = t.node(e).subtree_end;
+                    skip_until = t.subtree_end(e);
                     let Some(returned) = t.returned_expression(e) else { continue };
                     let should_be_reported = |postfix: NodeId| {
                         let receiver = t.unary_base(postfix).map(|b| t.node_text(b));
@@ -87,7 +87,7 @@ impl Rule for UselessPostfixExpression {
                     }
                 }
                 _ => {
-                    skip_until = t.node(e).subtree_end;
+                    skip_until = t.subtree_end(e);
                     let left_text = t.binary_left(e).map(|l| t.node_text(l));
                     let Some(right) = t.binary_right(e) else { continue };
                     let mut found: Vec<NodeId> = Vec::new();

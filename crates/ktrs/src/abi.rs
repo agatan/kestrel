@@ -101,7 +101,7 @@ pub fn abi_drops(t: &SyntaxTree) -> Vec<(u32, u32)> {
                 let params = t.children(n).position(|c| t.kind(c) == VALUE_PARAMETER_LIST);
                 let typed = params.is_some_and(|i| t.children(n).skip(i + 1).take_while(|c| *c != b).any(|c| t.kind(c) == TYPE_REFERENCE));
                 if (typed || t.kind(b) == BLOCK) && !mentions_contract(b) {
-                    drop.push((t.node(b).start, t.node(b).end));
+                    drop.push((t.start(b), t.end(b)));
                 }
             }
             PROPERTY => {
@@ -117,11 +117,11 @@ pub fn abi_drops(t: &SyntaxTree) -> Vec<(u32, u32)> {
                         EQ => after_eq = true,
                         PROPERTY_ACCESSOR if !has_modifier(t, c, INLINE_KEYWORD) => {
                             if let Some(b) = body(c).filter(|b| !mentions_contract(*b)) {
-                                drop.push((t.node(b).start, t.node(b).end));
+                                drop.push((t.start(b), t.end(b)));
                             }
                         }
                         k if after_eq && !k.is_token() => {
-                            drop.push((t.node(c).start, t.node(c).end));
+                            drop.push((t.start(c), t.end(c)));
                             after_eq = false;
                         }
                         _ => {}
@@ -130,7 +130,7 @@ pub fn abi_drops(t: &SyntaxTree) -> Vec<(u32, u32)> {
             }
             CLASS_INITIALIZER | SECONDARY_CONSTRUCTOR => {
                 if let Some(b) = t.children(n).find(|c| t.kind(*c) == BLOCK) {
-                    drop.push((t.node(b).start, t.node(b).end));
+                    drop.push((t.start(b), t.end(b)));
                 }
             }
             _ => {}
@@ -180,13 +180,13 @@ fn structure_key(t: &SyntaxTree, drops: &[(u32, u32)], cuts: &[(u32, u32)]) -> K
     };
     let mut h = KeyHasher::new("structure");
     let mut last_drop = None;
-    let docs: Vec<(u32, u32)> = t.descendants(NodeId::ROOT).filter(|n| t.kind(*n) == DOC_COMMENT).map(|n| (t.node(n).start, t.node(n).end)).collect();
+    let docs: Vec<(u32, u32)> = t.descendants(NodeId::ROOT).filter(|n| t.kind(*n) == DOC_COMMENT).map(|n| (t.start(n), t.end(n))).collect();
     for n in t.descendants(NodeId::ROOT) {
         let k = t.kind(n);
         if !k.is_token() || matches!(k, WHITE_SPACE | EOL_COMMENT | BLOCK_COMMENT | SHEBANG_COMMENT | DOC_COMMENT) {
             continue;
         }
-        let start = t.node(n).start;
+        let start = t.start(n);
         if inside(cuts, start).is_some() || inside(&docs, start).is_some() {
             continue;
         }
@@ -215,7 +215,7 @@ pub fn summarize_kotlin(t: &SyntaxTree, text: &str) -> AbiSummary {
         if implicit.contains(&name) || has_modifier(t, n, OPERATOR_KEYWORD) {
             return;
         }
-        let (start, end) = (t.node(n).start, t.node(n).end);
+        let (start, end) = (t.start(n), t.end(n));
         let member_text = render(text, start, end, &drops, &[]);
         let kept_body = !drops.iter().any(|&(s, e)| s >= start && e <= end);
         let body_mentions = kept_body.then(|| identifiers(t, n));

@@ -34,18 +34,7 @@ pub fn utf16_len(s: &str) -> usize {
 impl SyntaxTree {
     #[inline]
     pub fn text_len(&self, id: NodeId) -> u32 {
-        let n = self.node(id);
-        n.end - n.start
-    }
-
-    #[inline]
-    pub fn start(&self, id: NodeId) -> u32 {
-        self.node(id).start
-    }
-
-    #[inline]
-    pub fn end(&self, id: NodeId) -> u32 {
-        self.node(id).end
+        self.end(id) - self.start(id)
     }
 
     /// `textContains(c)`.
@@ -264,7 +253,7 @@ impl SyntaxTree {
 
     /// Kotlin `ASTNode.leaves(forward = true)`: tokens after `id`'s subtree in document order.
     pub fn leaves_after(&self, id: NodeId) -> impl Iterator<Item = NodeId> + '_ {
-        let start = self.node(id).subtree_end;
+        let start = self.subtree_end(id);
         (start..self.len() as u32).map(NodeId).filter(move |n| self.kind(*n).is_token())
     }
 

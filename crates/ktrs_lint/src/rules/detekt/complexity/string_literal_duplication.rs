@@ -44,9 +44,9 @@ struct StringLiteralDuplication {
 /// string has no closing quote).
 fn plain_content(t: &SyntaxTree, template: NodeId) -> &str {
     let n = t.node(template);
-    let start = t.first_child(template).map_or(n.start, |q| t.node(q).end);
+    let start = t.first_child(template).map_or(n.start, |q| t.end(q));
     let end = match t.last_child(template) {
-        Some(q) if t.kind(q) == CLOSING_QUOTE => t.node(q).start,
+        Some(q) if t.kind(q) == CLOSING_QUOTE => t.start(q),
         _ => n.end,
     };
     &t.text()[start as usize..end.max(start) as usize]

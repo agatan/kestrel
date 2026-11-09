@@ -9,8 +9,8 @@ impl SyntaxTree {
     #[inline]
     pub fn next_sibling(&self, id: NodeId) -> Option<NodeId> {
         let parent = self.parent(id)?;
-        let next = self.node(id).subtree_end;
-        (next < self.node(parent).subtree_end).then_some(NodeId(next))
+        let next = self.subtree_end(id);
+        (next < self.subtree_end(parent)).then_some(NodeId(next))
     }
 
     /// `treePrev` (linear in the number of preceding siblings).
@@ -41,7 +41,7 @@ impl SyntaxTree {
     /// Whether the node has no children (tokens and empty composite nodes).
     #[inline]
     pub fn is_leaf(&self, id: NodeId) -> bool {
-        self.node(id).subtree_end == id.0 + 1
+        self.subtree_end(id) == id.0 + 1
     }
 
     /// `prevLeaf()`: the closest preceding leaf in document order (including whitespace and
@@ -52,7 +52,7 @@ impl SyntaxTree {
         while i > 0 {
             i -= 1;
             // A node before `id` in preorder that is not an ancestor of `id` and is a leaf.
-            if self.node(NodeId(i)).subtree_end == i + 1 {
+            if self.subtree_end(NodeId(i)) == i + 1 {
                 return Some(NodeId(i));
             }
         }
@@ -62,9 +62,9 @@ impl SyntaxTree {
     /// `nextLeaf()`: the closest following leaf in document order.
     #[inline]
     pub fn next_leaf(&self, id: NodeId) -> Option<NodeId> {
-        let mut i = self.node(id).subtree_end;
+        let mut i = self.subtree_end(id);
         while (i as usize) < self.len() {
-            if self.node(NodeId(i)).subtree_end == i + 1 {
+            if self.subtree_end(NodeId(i)) == i + 1 {
                 return Some(NodeId(i));
             }
             i += 1;
@@ -124,7 +124,7 @@ impl SyntaxTree {
     #[inline]
     pub fn first_leaf(&self, id: NodeId) -> NodeId {
         let mut i = id.0;
-        while self.node(NodeId(i)).subtree_end != i + 1 {
+        while self.subtree_end(NodeId(i)) != i + 1 {
             i += 1;
         }
         NodeId(i)
@@ -152,7 +152,7 @@ impl SyntaxTree {
     /// Whether `a` is `b` or an ancestor of `b`.
     #[inline]
     pub fn contains(&self, a: NodeId, b: NodeId) -> bool {
-        a.0 <= b.0 && b.0 < self.node(a).subtree_end
+        a.0 <= b.0 && b.0 < self.subtree_end(a)
     }
 
     /// The deepest leaf starting at or containing byte `offset`.

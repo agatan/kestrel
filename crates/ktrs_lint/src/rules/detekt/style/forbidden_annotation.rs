@@ -38,8 +38,8 @@ impl Rule for ForbiddenAnnotation {
                     Some(r) => format!("The annotation `{name}` has been forbidden: {r}"),
                     None => format!("The annotation `{name}` has been forbidden in the detekt config."),
                 };
-                let end = t.children(n).find(|c| !t.kind(*c).is_token()).map_or(t.node(n).end, |c| t.node(c).end);
-                ctx.report_range(n, t.node(n).start, end, message);
+                let end = t.children(n).find(|c| !t.kind(*c).is_token()).map_or(t.end(n), |c| t.end(c));
+                ctx.report_range(n, t.start(n), end, message);
             }
         }
     }

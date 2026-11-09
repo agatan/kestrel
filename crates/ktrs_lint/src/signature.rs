@@ -121,11 +121,11 @@ fn function_signature(tree: &SyntaxTree, fun: NodeId) -> String {
     let start = tree
         .children(fun)
         .find(|c| !tree.kind(*c).is_trivia())
-        .map_or(node.start, |c| tree.node(c).start)
+        .map_or(node.start, |c| tree.start(c))
         - node.start;
     let params = tree.first_child_of_kind(fun, VALUE_PARAMETER_LIST).map(|p| tree.node(p));
     let end = match tree.type_reference(fun) {
-        Some(t) => tree.node(t).end,
+        Some(t) => tree.end(t),
         None => params.map_or(node.start, |p| p.end),
     } - node.start;
     // detekt requires a non-empty range (`require(startOffset < endOffset)`); a function without

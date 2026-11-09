@@ -21,18 +21,20 @@ pub struct Node {
     pub subtree_end: u32,
 }
 
-/// A stored node (16 bytes): the end offset is not stored. Tokens cover the text contiguously
-/// in preorder, so a node ends where the first node after its subtree starts (at the end of
-/// the text for the last subtree).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RawNode {
-    pub kind: SyntaxKind,
-    pub start: u32,
-    /// Parent node index, `u32::MAX` for the root.
-    pub parent: u32,
-    /// Index one past the last descendant.
-    pub subtree_end: u32,
-}
+// Nodes are stored as columns, 10 bytes per node (trees hold tens of millions of them): kind,
+// start offset, and the parent and subtree end relative to the node's index in 16 bits. The end
+// offset is not stored: tokens cover the text contiguously in preorder, so a node ends where
+// the first node after its subtree starts (at the end of the text for the last subtree).
+// Relative values that do not fit (children of the root and of huge nodes, subtrees of more
+// than 65534 nodes) are [`FAR`]: the absolute value is in a small side table. A parent that is
+// the root has its own marker, so ancestor walks reach the root without a lookup.
+
+/// Relative parent of the root.
+const NO_PARENT: u16 = 0;
+/// Relative parent of a child of the root (stored only when the index does not fit).
+const PARENT_ROOT: u16 = u16::MAX - 1;
+/// A relative value that does not fit: the absolute one is in a side table.
+const FAR: u16 = u16::MAX;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct NodeId(pub u32);
@@ -43,7 +45,16 @@ impl NodeId {
 
 pub struct SyntaxTree {
     text: String,
-    nodes: Vec<RawNode>,
+    kinds: Box<[SyntaxKind]>,
+    starts: Box<[u32]>,
+    /// `index - parent`, [`NO_PARENT`], [`PARENT_ROOT`] or [`FAR`] (`far_parents`).
+    parents: Box<[u16]>,
+    /// `subtree_end - index` (at least 1) or [`FAR`] (`far_ends`).
+    sizes: Box<[u16]>,
+    /// (node, parent) of the nodes whose relative parent does not fit, by node.
+    far_parents: Box<[(u32, u32)]>,
+    /// (node, subtree end) of the nodes whose subtree size does not fit, by node.
+    far_ends: Box<[(u32, u32)]>,
     /// Error elements with messages, sorted by node id.
     errors: Vec<(u32, Cow<'static, str>)>,
 }
@@ -52,59 +63,135 @@ impl SyntaxTree {
     pub(crate) fn new(text: String, nodes: Vec<Node>, mut errors: Vec<(u32, Cow<'static, str>)>) -> Self {
         errors.sort_by_key(|e| e.0);
         debug_assert!(nodes.iter().all(|n| n.end == nodes.get(n.subtree_end as usize).map_or(text.len() as u32, |m| m.start)), "node ends are derivable");
-        let nodes: Vec<RawNode> = nodes.iter().map(|n| RawNode { kind: n.kind, start: n.start, parent: n.parent, subtree_end: n.subtree_end }).collect();
-        SyntaxTree { text, nodes, errors }
+        let (mut far_parents, mut far_ends) = (Vec::new(), Vec::new());
+        let mut parents = Vec::with_capacity(nodes.len());
+        let mut sizes = Vec::with_capacity(nodes.len());
+        for (i, n) in nodes.iter().enumerate() {
+            let i = i as u32;
+            parents.push(match n.parent {
+                u32::MAX => NO_PARENT,
+                p if i - p < PARENT_ROOT as u32 => (i - p) as u16,
+                0 => PARENT_ROOT,
+                p => {
+                    far_parents.push((i, p));
+                    FAR
+                }
+            });
+            sizes.push(match n.subtree_end - i {
+                d if d < FAR as u32 => d as u16,
+                _ => {
+                    far_ends.push((i, n.subtree_end));
+                    FAR
+                }
+            });
+        }
+        SyntaxTree {
+            text,
+            kinds: nodes.iter().map(|n| n.kind).collect(),
+            starts: nodes.iter().map(|n| n.start).collect(),
+            parents: parents.into(),
+            sizes: sizes.into(),
+            far_parents: far_parents.into(),
+            far_ends: far_ends.into(),
+            errors,
+        }
     }
 
     #[inline]
     pub fn text(&self) -> &str {
         &self.text
     }
+    /// Start offset of node `id`.
     #[inline]
-    pub fn nodes(&self) -> &[RawNode] {
-        &self.nodes
+    pub fn start(&self, id: NodeId) -> u32 {
+        self.starts[id.0 as usize]
+    }
+    /// Index one past the last descendant of node `id`.
+    #[inline]
+    pub fn subtree_end(&self, id: NodeId) -> u32 {
+        let d = self.sizes[id.0 as usize];
+        if d != FAR {
+            id.0 + d as u32
+        } else {
+            far(&self.far_ends, id.0)
+        }
     }
     #[inline]
     pub fn len(&self) -> usize {
-        self.nodes.len()
+        self.kinds.len()
     }
     #[inline]
     pub fn is_empty(&self) -> bool {
-        self.nodes.is_empty()
+        self.kinds.is_empty()
     }
     #[inline]
     pub fn node(&self, id: NodeId) -> Node {
-        let n = self.nodes[id.0 as usize];
-        Node { kind: n.kind, start: n.start, end: self.end_of(n), parent: n.parent, subtree_end: n.subtree_end }
+        let subtree_end = self.subtree_end(id);
+        Node {
+            kind: self.kind(id),
+            start: self.start(id),
+            end: self.end_of(subtree_end),
+            parent: self.parent(id).map_or(u32::MAX, |p| p.0),
+            subtree_end,
+        }
     }
+    /// End offset of node `id`.
     #[inline]
-    fn end_of(&self, n: RawNode) -> u32 {
-        self.nodes.get(n.subtree_end as usize).map_or(self.text.len() as u32, |m| m.start)
+    pub fn end(&self, id: NodeId) -> u32 {
+        self.end_of(self.subtree_end(id))
+    }
+    /// End offset of a node whose subtree ends at `subtree_end`.
+    #[inline]
+    fn end_of(&self, subtree_end: u32) -> u32 {
+        if (subtree_end as usize) < self.kinds.len() {
+            self.start(NodeId(subtree_end))
+        } else {
+            self.text.len() as u32
+        }
     }
     #[inline]
     pub fn kind(&self, id: NodeId) -> SyntaxKind {
-        self.nodes[id.0 as usize].kind
+        self.kinds[id.0 as usize]
     }
     #[inline]
     pub fn node_text(&self, id: NodeId) -> &str {
-        let n = self.nodes[id.0 as usize];
-        &self.text[n.start as usize..self.end_of(n) as usize]
+        &self.text[self.start(id) as usize..self.end_of(self.subtree_end(id)) as usize]
     }
     #[inline]
     pub fn parent(&self, id: NodeId) -> Option<NodeId> {
-        let p = self.nodes[id.0 as usize].parent;
-        (p != u32::MAX).then_some(NodeId(p))
+        let d = self.parents[id.0 as usize];
+        if d.wrapping_sub(1) < PARENT_ROOT - 1 {
+            Some(NodeId(id.0 - d as u32))
+        } else {
+            match d {
+                NO_PARENT => None,
+                PARENT_ROOT => Some(NodeId::ROOT),
+                _ => Some(NodeId(far(&self.far_parents, id.0))),
+            }
+        }
     }
     #[inline]
     pub fn children(&self, id: NodeId) -> Children<'_> {
-        let n = &self.nodes[id.0 as usize];
-        Children { nodes: &self.nodes, next: id.0 + 1, end: n.subtree_end }
+        Children { tree: self, next: id.0 + 1, end: self.subtree_end(id) }
     }
     /// Preorder traversal of all descendants (excluding `id`).
     #[inline]
     pub fn descendants(&self, id: NodeId) -> impl Iterator<Item = NodeId> + '_ {
-        let n = &self.nodes[id.0 as usize];
-        (id.0 + 1..n.subtree_end).map(NodeId)
+        (id.0 + 1..self.subtree_end(id)).map(NodeId)
+    }
+    /// The last node whose start is `<= offset`, if any (node starts are non-decreasing in
+    /// preorder).
+    pub fn last_node_starting_at_or_before(&self, offset: u32) -> Option<NodeId> {
+        let (mut lo, mut hi) = (0usize, self.kinds.len());
+        while lo < hi {
+            let mid = (lo + hi) / 2;
+            if self.start(NodeId(mid as u32)) <= offset {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        lo.checked_sub(1).map(|i| NodeId(i as u32))
     }
     pub fn error_message(&self, id: NodeId) -> Option<&str> {
         self.errors.binary_search_by_key(&id.0, |e| e.0).ok().map(|i| &*self.errors[i].1)
@@ -190,8 +277,14 @@ fn escape(s: &str) -> Cow<'_, str> {
     Cow::Owned(r)
 }
 
+/// The absolute value of node `id` in a side table of a [`SyntaxTree`].
+#[inline(never)]
+fn far(table: &[(u32, u32)], id: u32) -> u32 {
+    table[table.binary_search_by_key(&id, |e| e.0).expect("far node value recorded")].1
+}
+
 pub struct Children<'a> {
-    nodes: &'a [RawNode],
+    tree: &'a SyntaxTree,
     next: u32,
     end: u32,
 }
@@ -204,7 +297,39 @@ impl Iterator for Children<'_> {
             return None;
         }
         let id = self.next;
-        self.next = self.nodes[id as usize].subtree_end;
+        self.next = self.tree.subtree_end(NodeId(id));
         Some(NodeId(id))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{NodeId, FAR};
+
+    /// Parents and subtree ends that do not fit the 16-bit relative fields (a block with more
+    /// than 65535 nodes, deep inside the file) round-trip through the side tables.
+    #[test]
+    fn far_parents_and_subtree_ends() {
+        let mut text = String::from("class A {\n  fun f() {\n");
+        for i in 0..40_000 {
+            text.push_str(&format!("    g({i})\n"));
+        }
+        text.push_str("  }\n}\nfun h() = 1\n");
+        let t = crate::parse_file(&text);
+        assert!(!t.far_parents.is_empty() && !t.far_ends.is_empty());
+        assert!(t.parents.contains(&FAR) && t.sizes.contains(&FAR));
+        let mut leaves = String::new();
+        for i in 1..t.len() as u32 {
+            let id = NodeId(i);
+            let p = t.parent(id).expect("non-root nodes have a parent");
+            assert!(p.0 < i && i < t.subtree_end(p), "{i} is inside its parent {p:?}");
+            assert!(t.children(p).any(|c| c == id));
+            if t.is_leaf(id) {
+                leaves.push_str(t.node_text(id));
+            }
+        }
+        assert_eq!(leaves, text);
+        assert_eq!(t.parent(NodeId::ROOT), None);
+        assert_eq!(t.subtree_end(NodeId::ROOT), t.len() as u32);
     }
 }

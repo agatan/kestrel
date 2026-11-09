@@ -66,12 +66,12 @@ impl Rule for LoopWithTooManyJumpStatements {
 /// is skipped entirely when it is a loop).
 fn count_jumps(t: &SyntaxTree, body: NodeId) -> i64 {
     let mut count = 0;
-    let end = t.node(body).subtree_end;
+    let end = t.subtree_end(body);
     let mut i = body.0;
     while i < end {
         let kind = t.kind(NodeId(i));
         if is_loop(kind) {
-            i = t.node(NodeId(i)).subtree_end;
+            i = t.subtree_end(NodeId(i));
             continue;
         }
         if matches!(kind, BREAK | CONTINUE) {

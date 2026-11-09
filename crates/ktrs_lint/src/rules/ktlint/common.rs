@@ -307,7 +307,7 @@ pub fn walk(tree: &SyntaxTree, mut f: impl FnMut(NodeId, Visit)) {
     let mut stack: Vec<NodeId> = Vec::with_capacity(64);
     for i in 0..tree.len() as u32 {
         while let Some(&top) = stack.last() {
-            if tree.node(top).subtree_end <= i {
+            if tree.subtree_end(top) <= i {
                 stack.pop();
                 f(top, Visit::Exit);
             } else {

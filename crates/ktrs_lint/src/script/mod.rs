@@ -281,14 +281,15 @@ impl FileArrays {
         let text = t.text();
         // Node starts are non-decreasing in preorder: convert them with one scan of the text.
         let (mut pos, mut pos16) = (0usize, 0u32);
-        for node in t.nodes() {
-            let start = node.start as usize;
-            pos16 += text[pos..start].encode_utf16().count() as u32;
-            pos = start;
-            kinds.push(node.kind as u16);
-            parents.push(if node.parent == u32::MAX { -1 } else { node.parent as i32 });
-            subtree_ends.push(node.subtree_end);
-            starts.push(node.start);
+        for i in 0..n as u32 {
+            let id = NodeId(i);
+            let start = t.start(id);
+            pos16 += text[pos..start as usize].encode_utf16().count() as u32;
+            pos = start as usize;
+            kinds.push(t.kind(id) as u16);
+            parents.push(t.parent(id).map_or(-1, |p| p.0 as i32));
+            subtree_ends.push(t.subtree_end(id));
+            starts.push(start);
             starts16.push(pos16);
         }
         let len16 = pos16 + text[pos..].encode_utf16().count() as u32;

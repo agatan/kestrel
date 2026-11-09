@@ -51,7 +51,7 @@ impl Rule for NoTabs {
             if !text.contains('\t') {
                 continue;
             }
-            let base = t.node(doc).start;
+            let base = t.start(doc);
             let owner = kt_element_or_parent(t, doc);
             for (s, e) in kdoc_whitespace_tokens(text) {
                 if text[s..e].contains('\t') {

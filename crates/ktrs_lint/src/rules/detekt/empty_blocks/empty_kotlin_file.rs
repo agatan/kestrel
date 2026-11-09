@@ -30,7 +30,7 @@ impl Rule for EmptyKotlinFile {
         let package = t.first_child_of_kind(NodeId::ROOT, PACKAGE_DIRECTIVE);
         // The file text with the package directive removed is blank.
         let (before, after) = match package {
-            Some(p) => (&text[..t.node(p).start as usize], &text[t.node(p).end as usize..]),
+            Some(p) => (&text[..t.start(p) as usize], &text[t.end(p) as usize..]),
             None => (text, ""),
         };
         if !(before.chars().all(char::is_whitespace) && after.chars().all(char::is_whitespace)) {

@@ -129,7 +129,7 @@ impl LeafRange {
 /// `childrenBetween` over the leaves of `node`: from the leaf `start` up to and including the first leaf matching `end`
 /// (or the last leaf of `node`). `None` when `start` is not a leaf of `node`.
 fn leaves_between(tree: &SyntaxTree, node: NodeId, start: NodeId, end: impl Fn(NodeId) -> bool) -> Option<LeafRange> {
-    let subtree_end = tree.node(node).subtree_end;
+    let subtree_end = tree.subtree_end(node);
     if !(start.0 > node.0 && start.0 < subtree_end && tree.is_leaf(start)) {
         return None;
     }

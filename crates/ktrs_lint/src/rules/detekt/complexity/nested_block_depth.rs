@@ -34,7 +34,7 @@ struct NestedBlockDepth {
 /// number of enclosing nodes that incremented it, tracked as a stack of their subtree ends.
 fn is_too_deep(t: &SyntaxTree, function: NodeId, allowed_depth: i64) -> bool {
     let mut depth_ends: Vec<u32> = Vec::new();
-    let end = t.node(function).subtree_end;
+    let end = t.subtree_end(function);
     let mut i = function.0;
     while i < end {
         while depth_ends.last().is_some_and(|e| *e <= i) {
@@ -49,7 +49,7 @@ fn is_too_deep(t: &SyntaxTree, function: NodeId, allowed_depth: i64) -> bool {
             CALL_EXPRESSION => {
                 // `visitCallExpression` only descends into calls of nesting functions.
                 if !is_used_for_nesting(t, id, NESTING_FUNCTIONS) {
-                    i = t.node(id).subtree_end;
+                    i = t.subtree_end(id);
                     continue;
                 }
                 first_lambda_has_body(t, id)
@@ -60,7 +60,7 @@ fn is_too_deep(t: &SyntaxTree, function: NodeId, allowed_depth: i64) -> bool {
             if depth_ends.len() as i64 + 1 > allowed_depth {
                 return true;
             }
-            depth_ends.push(t.node(id).subtree_end);
+            depth_ends.push(t.subtree_end(id));
         }
         i += 1;
     }

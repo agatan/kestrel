@@ -62,8 +62,7 @@ pub fn kt_element_or_parent(t: &SyntaxTree, id: NodeId) -> NodeId {
 /// the last non-empty leaf whose start is `<= offset`. O(log n) instead of a root-down walk,
 /// which is O(width × depth) and dominated MaxLineLength on files with many top-level nodes.
 pub fn find_element_at(t: &SyntaxTree, offset: u32) -> Option<NodeId> {
-    let nodes = t.nodes();
-    let mut i = nodes.partition_point(|n| n.start <= offset);
+    let mut i = t.last_node_starting_at_or_before(offset).map_or(0, |n| n.0 as usize + 1);
     while i > 0 {
         i -= 1;
         let n = t.node(NodeId(i as u32));
@@ -103,13 +102,13 @@ pub fn elements_in_range(t: &SyntaxTree, start: u32, end: u32) -> Vec<NodeId> {
     while offset < end {
         // findFirstLeafWhollyInRange
         let Some(mut leaf) = find_element_at(t, offset) else { break };
-        if t.node(leaf).start < offset {
+        if t.start(leaf) < offset {
             match next_non_empty_leaf(t, leaf) {
                 Some(l) => leaf = l,
                 None => break,
             }
         }
-        if t.node(leaf).end > end {
+        if t.end(leaf) > end {
             break;
         }
         let mut element = leaf;
@@ -121,7 +120,7 @@ pub fn elements_in_range(t: &SyntaxTree, start: u32, end: u32) -> Vec<NodeId> {
             element = p;
         }
         out.push(element);
-        offset = t.node(element).end;
+        offset = t.end(element);
     }
     out
 }

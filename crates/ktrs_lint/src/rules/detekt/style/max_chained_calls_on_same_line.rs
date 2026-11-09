@@ -114,8 +114,8 @@ fn new_line(t: &SyntaxTree, node: NodeId) -> bool {
     }
     let end = call
         .and_then(|c| t.callee_expression(c))
-        .map_or(t.node(receiver).end - 1, |c| t.node(c).end - 1);
-    t.text()[end as usize..(t.node(selector).start + 1) as usize].contains('\n')
+        .map_or(t.end(receiver) - 1, |c| t.end(c) - 1);
+    t.text()[end as usize..(t.start(selector) + 1) as usize].contains('\n')
 }
 
 #[cfg(test)]

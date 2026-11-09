@@ -58,7 +58,7 @@ impl Rule for MayBeConstant {
             }
             let name = t.name(property).unwrap_or("<no name provided>");
             let ident = t.name_or_self(property);
-            let (start, end) = (t.node(ident).start, t.node(ident).end);
+            let (start, end) = (t.start(ident), t.end(ident));
             ctx.report_range(property, start, end, format!("{name} can be a `const val`."));
         }
     }

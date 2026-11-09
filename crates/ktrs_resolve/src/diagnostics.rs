@@ -135,14 +135,14 @@ pub fn mark_element(tree: &SyntaxTree, node: NodeId) -> (u32, u32) {
     fn start(tree: &SyntaxTree, node: NodeId) -> u32 {
         match tree.children(node).find(|c| !is_trivia(tree.kind(*c))) {
             Some(c) => start(tree, c),
-            None => tree.node(node).start,
+            None => tree.start(node),
         }
     }
     fn end(tree: &SyntaxTree, node: NodeId) -> u32 {
         let children: Vec<NodeId> = tree.children(node).collect();
         match children.into_iter().rev().find(|c| !is_trivia(tree.kind(*c))) {
             Some(c) => end(tree, c),
-            None => tree.node(node).end,
+            None => tree.end(node),
         }
     }
     (start(tree, node), end(tree, node))

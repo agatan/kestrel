@@ -51,7 +51,7 @@ impl Rule for LongMethod {
             let body = t.body_expression(f);
             let body_lines = body.map_or(0, |b| lines_of_code(t, b)) as i64;
             let lines = if is_nested { lines_of_code(t, f) as i64 } else { body_lines };
-            let subtree_end = t.node(f).subtree_end;
+            let subtree_end = t.subtree_end(f);
             let desc_end = k + 1 + functions[k + 1..].partition_point(|d| d.0 < subtree_end);
             let nested_lines = suffix[k + 1] - suffix[desc_end];
             cache[k] = if nested_lines > 0 { lines - nested_lines } else { lines };

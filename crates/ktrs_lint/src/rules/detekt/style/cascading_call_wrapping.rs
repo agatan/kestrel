@@ -51,7 +51,7 @@ fn operands(t: &SyntaxTree, expr: NodeId) -> Option<(NodeId, NodeId)> {
 /// `containsNewline()`: a line break between the receiver/left operand and the selector/right one.
 fn contains_newline(t: &SyntaxTree, expr: NodeId) -> bool {
     let Some((lhs, rhs)) = operands(t, expr) else { return false };
-    t.text()[t.node(lhs).end as usize..t.node(rhs).start as usize].contains('\n')
+    t.text()[t.end(lhs) as usize..t.start(rhs) as usize].contains('\n')
 }
 
 /// `receiverContainsNewline()`.
@@ -84,7 +84,7 @@ impl CascadingCallWrapping {
         } else {
             match (t.operation_reference(expr), t.binary_right(expr)) {
                 (Some(op), Some(rhs)) => {
-                    let (start, end) = (t.node(op).start, t.node(rhs).end);
+                    let (start, end) = (t.start(op), t.end(rhs));
                     ctx.report_range(expr, start, end, message);
                 }
                 _ => ctx.report(expr, message),

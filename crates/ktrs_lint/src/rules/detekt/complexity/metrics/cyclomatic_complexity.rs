@@ -32,7 +32,7 @@ impl Default for CyclomaticConfig {
 /// a whole file), visiting it like detekt's visitor does.
 pub fn calculate(t: &SyntaxTree, node: NodeId, config: &CyclomaticConfig) -> u32 {
     let mut complexity = 0;
-    let end = t.node(node).subtree_end;
+    let end = t.subtree_end(node);
     let mut i = node.0;
     while i < end {
         let id = NodeId(i);
@@ -67,7 +67,7 @@ pub fn calculate(t: &SyntaxTree, node: NodeId, config: &CyclomaticConfig) -> u32
             }
             _ => {}
         }
-        i = if skip_children { t.node(id).subtree_end } else { i + 1 };
+        i = if skip_children { t.subtree_end(id) } else { i + 1 };
     }
     complexity
 }

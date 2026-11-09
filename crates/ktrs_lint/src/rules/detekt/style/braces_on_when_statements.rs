@@ -47,7 +47,7 @@ impl Rule for BracesOnWhenStatements {
             // A branch is multi-line when anything after its arrow contains a line break.
             let is_multi_line = entries.iter().any(|e| {
                 t.first_child_of_kind(*e, ARROW)
-                    .is_some_and(|arrow| t.text()[t.node(arrow).end as usize..t.node(*e).end as usize].contains('\n'))
+                    .is_some_and(|arrow| t.text()[t.end(arrow) as usize..t.end(*e) as usize].contains('\n'))
             });
             let policy = if is_multi_line { self.multi_line } else { self.single_line };
             let violators: Vec<NodeId> = match policy {

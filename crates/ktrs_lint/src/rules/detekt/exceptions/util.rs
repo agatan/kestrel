@@ -14,7 +14,7 @@ use crate::rules::detekt::common::JavaRegex;
 /// receiver itself too), in preorder.
 pub fn nodes_in<'a>(ctx: &FileContext<'a>, kind: SyntaxKind, root: NodeId) -> &'a [NodeId] {
     let all = ctx.nodes(kind);
-    let end = ctx.tree.node(root).subtree_end;
+    let end = ctx.tree.subtree_end(root);
     let lo = all.partition_point(|n| n.0 < root.0);
     let hi = all.partition_point(|n| n.0 < end);
     &all[lo..hi]

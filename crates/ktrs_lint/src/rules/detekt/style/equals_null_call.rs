@@ -43,7 +43,7 @@ impl Rule for EqualsNullCall {
             let is_equals = t.callee_expression(call).is_some_and(|c| t.node_text(c) == "equals");
             if is_equals && matches!(t.value_arguments(call).as_slice(), [arg] if t.node_text(*arg) == "null") {
                 ctx.report(call, DESCRIPTION);
-                reported_subtree_end = t.node(call).subtree_end;
+                reported_subtree_end = t.subtree_end(call);
             }
         }
     }

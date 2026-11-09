@@ -253,14 +253,14 @@ fn are_parentheses_necessary(t: &SyntaxTree, inner: NodeId, current_inner: NodeI
         if matches!(parent_kind, DOT_QUALIFIED_EXPRESSION | SAFE_ACCESS_EXPRESSION) {
             return true;
         }
-        let current_end = t.node(current_inner).end;
+        let current_end = t.end(current_inner);
         let mut current = Some(parent);
         while let Some(c) = current {
             let k = t.kind(c);
             if k == BLOCK || is_declaration(k) || is_statement_expression(k) || k == KT_FILE || k == SCRIPT {
                 break;
             }
-            if t.node(c).end != current_end {
+            if t.end(c) != current_end {
                 // If the current expression is "guarded" by parentheses, no extra ones are needed.
                 return k != PARENTHESIZED && k != VALUE_ARGUMENT_LIST;
             }

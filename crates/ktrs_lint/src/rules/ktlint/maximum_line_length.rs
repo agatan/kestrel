@@ -50,9 +50,10 @@ impl Rule for MaximumLineLength {
         if !text.split('\n').any(|l| utf16_len(l) > self.max_line_length) {
             return;
         }
-        for (i, n) in tree.nodes().iter().enumerate() {
-            let node = NodeId(i as u32);
-            if !n.kind.is_token() || n.kind == WHITE_SPACE || n.start == tree.node(node).end {
+        for i in 0..tree.len() as u32 {
+            let node = NodeId(i);
+            let n = tree.node(node);
+            if !n.kind.is_token() || n.kind == WHITE_SPACE || n.start == n.end {
                 continue;
             }
             if !tree.kt_next_leaf(node).is_none_or(|l| tree.is_white_space_with_newline(l)) {

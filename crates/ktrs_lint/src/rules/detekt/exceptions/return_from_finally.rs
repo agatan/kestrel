@@ -47,7 +47,7 @@ impl Rule for ReturnFromFinally {
             for r in t.descendants(final_expression).filter(|d| t.kind(*d) == RETURN).collect::<Vec<_>>() {
                 // `parentOfType<KtCallableDeclaration>()` must contain the finally block.
                 let target = t.strict_parent_of_kinds(r, &[FUN, FUNCTION_LITERAL, PROPERTY, VALUE_PARAMETER, PRIMARY_CONSTRUCTOR, SECONDARY_CONSTRUCTOR, DESTRUCTURING_DECLARATION_ENTRY]);
-                let inside = target.is_some_and(|f| t.node(f).start <= start && end <= t.node(f).end);
+                let inside = target.is_some_and(|f| t.start(f) <= start && end <= t.end(f));
                 if inside && (!self.ignore_labeled || t.target_label(r).is_none()) {
                     ctx.report(r, DESCRIPTION);
                 }

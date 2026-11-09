@@ -41,7 +41,7 @@ impl Rule for CouldBeSequence {
         // KtTreeVisitorVoid visits children before evaluating the call. Source order alone
         // visits outer calls first, so preserve upstream's postorder for nested chains.
         let mut calls = ctx.nodes(CALL_EXPRESSION).to_vec();
-        calls.sort_by_key(|n| (t.node(*n).end, std::cmp::Reverse(n.0)));
+        calls.sort_by_key(|n| (t.end(*n), std::cmp::Reverse(n.0)));
         for call in calls {
             if visited.contains(&call) || !eligible(t, sem, call, &mut sequence_functions) {
                 continue;
