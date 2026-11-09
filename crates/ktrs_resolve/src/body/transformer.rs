@@ -37,7 +37,6 @@ struct ArenaState {
     diagnostics: Vec<crate::diagnostics::Diagnostic>,
     type_ref_errors: Vec<(TypeRefId, ConeDiagnosticId)>,
     unit_coerced_blocks: rustc_hash::FxHashSet<ExprId>,
-    qualifiers_not_used_as_expression: rustc_hash::FxHashSet<ExprId>,
     synthetic_callees: rustc_hash::FxHashMap<ExprId, ktrs_sema::hir::Reference>,
 }
 
@@ -67,8 +66,6 @@ pub struct BodyResolver {
     pub body_type_ref_no_type_arguments: Vec<(TypeRefId, ClassSymbol)>,
     /// Blocks with `isUnitCoerced`.
     pub unit_coerced_blocks: rustc_hash::FxHashSet<ExprId>,
-    /// Resolved qualifiers with `markNotUsedAsExpression`.
-    pub qualifiers_not_used_as_expression: rustc_hash::FxHashSet<ExprId>,
     /// `calleeReference` of synthetic calls of the current arena ([`ResolvedBody::synthetic_callees`]).
     pub synthetic_callees: rustc_hash::FxHashMap<ExprId, ktrs_sema::hir::Reference>,
     /// Written synthetic calls whose system has a contradiction (their type is recomputed
@@ -135,7 +132,6 @@ impl BodyResolver {
             body_type_ref_errors: Vec::new(),
             body_type_ref_no_type_arguments: Vec::new(),
             unit_coerced_blocks: Default::default(),
-            qualifiers_not_used_as_expression: Default::default(),
             synthetic_callees: Default::default(),
             synthetic_calls_with_contradiction: Default::default(),
             saved_arenas: Vec::new(),
@@ -207,7 +203,6 @@ impl BodyResolver {
             diagnostics: std::mem::replace(&mut self.diagnostics, std::mem::take(&mut rb.diagnostics)),
             type_ref_errors: std::mem::replace(&mut self.body_type_ref_errors, std::mem::take(&mut rb.type_ref_errors)),
             unit_coerced_blocks: std::mem::replace(&mut self.unit_coerced_blocks, std::mem::take(&mut rb.unit_coerced_blocks)),
-            qualifiers_not_used_as_expression: std::mem::take(&mut self.qualifiers_not_used_as_expression),
             synthetic_callees: std::mem::replace(&mut self.synthetic_callees, std::mem::take(&mut rb.synthetic_callees)),
         };
         self.saved_arenas.push(saved);
@@ -220,7 +215,6 @@ impl BodyResolver {
         rb.type_ref_errors = std::mem::replace(&mut self.body_type_ref_errors, saved.type_ref_errors);
         rb.synthetic_callees = std::mem::replace(&mut self.synthetic_callees, saved.synthetic_callees);
         rb.unit_coerced_blocks = std::mem::replace(&mut self.unit_coerced_blocks, saved.unit_coerced_blocks);
-        self.qualifiers_not_used_as_expression = saved.qualifiers_not_used_as_expression;
         self.body_id = saved.body;
         r
     }

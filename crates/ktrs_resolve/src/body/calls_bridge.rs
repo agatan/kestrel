@@ -351,6 +351,14 @@ impl BodyResolver {
             CompletionWrite::CallableReference(c) => {
                 let e = self.expr_of_ref(c.expr);
                 self.set_ty(e, c.resolved_type);
+                if let (Some(call), ExprKind::CallableReference { explicit_receiver: Some(receiver), .. }) = (&c.call, self.kind(e)) {
+                    let receiver = ExplicitReceiver::Expr(self.xref(*receiver));
+                    if let Some((q, _)) = call_resolver::qualifier_receiver(&*self, Some(receiver)) {
+                        if !call_resolver::is_used_as_expression_receiver_in(&*self, q, &call.candidate) {
+                            self.mark_qualifier_not_used_as_expression(q);
+                        }
+                    }
+                }
                 if let Some(call) = c.call {
                     self.apply_call_write(call);
                 }
@@ -1050,7 +1058,7 @@ impl ResolutionHost for BodyResolver {
             explicit_parent: q.explicit_parent.map(|p| self.expr_of_ref(p)),
             is_nullable_lhs_for_callable_reference: false,
             resolved_lhs_type_for_callable_reference: None,
-            resolved_to_companion_object: false,
+            resolved_to_companion_object: q.resolved_to_companion_object,
             type_arguments: q.type_arguments.iter().map(|t| Projection::Invariant(*t)).collect(),
             non_fatal_diagnostics: Vec::new(),
             error: None,
@@ -1059,6 +1067,32 @@ impl ResolutionHost for BodyResolver {
         let r = self.xref(e);
         self.calls.qualifiers.insert(r, Rc::new(q));
         r
+    }
+
+    fn mark_qualifier_not_used_as_expression(&mut self, r: ExprRef) {
+        if let Some(q) = self.calls.qualifiers.get_mut(&r) {
+            let q = Rc::make_mut(q);
+            q.accessed_object_symbol = None;
+            q.resolved_to_companion_object = false;
+        }
+        let e = self.expr_of_ref(r);
+        if let ExprKind::ResolvedQualifier(q) = &mut self.e_mut(e).kind {
+            q.accessed_object = None;
+            q.resolved_to_companion_object = false;
+        }
+    }
+
+    fn mark_qualifier_resolved_to_companion_recently_fixed(&mut self, r: ExprRef) {
+        let e = self.expr_of_ref(r);
+        let ExprKind::ResolvedQualifier(q) = &self.e(e).kind else { return };
+        let fixed = ConeDiagnostic::ResolvedToCompanionObjectWasRecentlyFixed;
+        if q.non_fatal_diagnostics.iter().any(|d| matches!(self.cone_diagnostics[d.idx()], ConeDiagnostic::ResolvedToCompanionObjectWasRecentlyFixed)) {
+            return;
+        }
+        let d = self.cone(fixed);
+        if let ExprKind::ResolvedQualifier(q) = &mut self.e_mut(e).kind {
+            q.non_fatal_diagnostics.push(d);
+        }
     }
 
     fn implicit_receiver_expression(&mut self, value: &ImplicitValueRef) -> ExprRef {

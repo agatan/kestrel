@@ -309,6 +309,23 @@ pub fn deprecated_qualifier_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, 
     if let Some(d) = class_deprecation(ctx, symbol) {
         report(e.expr.source, symbol.class_id().short_name().as_str(), &d, reporter);
     }
+    // Accessing the companion is the last transition of `TA -> Owner ~> Companion`.
+    let Some(companion) = q.accessed_object.filter(|_| q.resolved_to_companion_object) else { return };
+    let Some(d) = class_deprecation(ctx, companion) else { return };
+    let name = companion.class_id().short_name();
+    let recently_fixed = e.arena.body_id().is_some_and(|body| {
+        q.non_fatal_diagnostics.iter().any(|x| matches!(ctx.bodies.cone(body, *x), Some(crate::body::cone::ConeDiagnostic::ResolvedToCompanionObjectWasRecentlyFixed)))
+    });
+    let feature = crate::checkers::features::ReportDeprecatedCompanionInDelegation;
+    if d.level != Level::Warning && recently_fixed && !crate::checkers::features::supports(ctx.language(), feature) {
+        reporter.report(
+            e.expr.source,
+            "DEPRECATION_ERROR_MIGRATION_PERIOD_WARNING",
+            vec![name.to_string(), optional_sentence(&message_with_replacement(&d)), "This will become an error in language version 2.5. See: https://youtrack.jetbrains.com/issue/KTLC-408".to_string()],
+        );
+        return;
+    }
+    report(e.expr.source, name.as_str(), &d, reporter);
 }
 
 /// `FirDeprecatedTypeChecker`.

@@ -1180,7 +1180,8 @@ impl BodyResolver {
         }
         let type_of_expression = match self.kind(lhs).clone() {
             ExprKind::ResolvedQualifier(q) => {
-                self.qualifiers_not_used_as_expression.insert(lhs);
+                let r = self.xref(lhs);
+                crate::calls::ResolutionHost::mark_qualifier_not_used_as_expression(self, r);
                 let args: Args = if !q.type_arguments.is_empty() {
                     q.type_arguments.iter().copied().collect()
                 } else {

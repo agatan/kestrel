@@ -257,6 +257,8 @@ pub struct ResolvedQualifier {
     pub resolved_type: TypeId,
     /// `accessedObjectSymbol`: object or companion that the qualifier can be used as a value of.
     pub accessed_object_symbol: Option<ClassSymbol>,
+    /// `resolvedToCompanionObject`: `accessed_object_symbol` is the companion of a class.
+    pub resolved_to_companion_object: bool,
     /// `explicitParent` qualifier.
     pub explicit_parent: Option<ExprRef>,
     /// `isFullyQualified`.
@@ -351,6 +353,14 @@ pub trait ResolutionHost {
     /// Materializes a `FirResolvedQualifier` (`buildResolvedQualifierForClass`,
     /// `toImplicitResolvedQualifierReceiver`) as an expression.
     fn build_resolved_qualifier(&mut self, qualifier: ResolvedQualifier) -> ExprRef;
+
+    /// `FirResolvedQualifier.markNotUsedAsExpression()`: the qualifier is no value of its
+    /// object or companion (`Owner.Nested`, `Owner.staticMember`).
+    fn mark_qualifier_not_used_as_expression(&mut self, qualifier: ExprRef);
+
+    /// `appendNonFatalDiagnostics(ConeResolvedToCompanionObjectWasRecentlyFixed)` on a
+    /// qualifier receiver whose call was not resolved in its companion's scope.
+    fn mark_qualifier_resolved_to_companion_recently_fixed(&mut self, qualifier: ExprRef);
 
     /// Materializes the implicit receiver expression of an implicit value
     /// (`ImplicitValue.computeExpression()`: `this` with the current, possibly smart cast type).

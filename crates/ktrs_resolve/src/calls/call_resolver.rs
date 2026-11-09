@@ -170,6 +170,25 @@ pub fn resolve_call_and_select_candidate(host: &mut dyn ResolutionHost, init: Ca
         c.update_sources_of_receivers();
     }
     let implicit_invoke = candidate.as_ref().filter(|c| c.call_info.name != result.info.name || c.call_info.explicit_receiver != result.info.explicit_receiver).map(|c| (*c.call_info).clone());
+    let explicit_receiver = match &implicit_invoke {
+        Some(info) => info.explicit_receiver,
+        None => result.info.explicit_receiver,
+    };
+    if let Some((receiver, q)) = qualifier_receiver(&*host, explicit_receiver) {
+        if let Some(c) = &candidate {
+            if !c.is_from_companion_object_type_scope {
+                host.mark_qualifier_resolved_to_companion_recently_fixed(receiver);
+            }
+            if c.is_successful() && !is_used_as_expression_receiver_in(&*host, receiver, c) {
+                host.mark_qualifier_not_used_as_expression(receiver);
+            }
+        }
+        // An implicit invoke on an explicit companion (`Owner.Companion()`): `Owner` was not
+        // processed yet.
+        if let Some(parent) = q.explicit_parent {
+            host.mark_qualifier_not_used_as_expression(parent);
+        }
+    }
     CallResolutionResult { reference, implicit_invoke, forwarded_diagnostics: result.forwarded_diagnostics }
 }
 
@@ -198,6 +217,7 @@ pub fn resolve_variable_access_and_select_candidate(host: &mut dyn ResolutionHos
         if let Some((e, q)) = &explicit_qualifier {
             if let Some((qualifier, applicability)) = continue_qualifier(&*host, q, *e, name, callee_source) {
                 if applicability == CandidateApplicability::Resolved || !basic_result.applicability.is_success() {
+                    host.mark_qualifier_not_used_as_expression(unwrap_smart_cast(&*host, *e));
                     return VariableAccessResult::Qualifier(qualifier);
                 }
             }
@@ -234,6 +254,11 @@ pub fn resolve_variable_access_and_select_candidate(host: &mut dyn ResolutionHos
         function_call_expected.then_some(CallKind::Function),
         None,
     );
+    if let Some((receiver, _)) = qualifier_receiver(&*host, init.explicit_receiver) {
+        if result.candidates.is_empty() || !result.candidates.iter().all(|c| is_used_as_expression_receiver_in(&*host, receiver, c)) {
+            host.mark_qualifier_not_used_as_expression(receiver);
+        }
+    }
     let referenced = match &reference {
         NamedReference::Resolved { symbol, .. } => Some(*symbol),
         NamedReference::WithCandidate(c) => Some(c.symbol()),
@@ -517,16 +542,34 @@ fn build_reference_with_error_candidate(host: &dyn ResolutionHost, call_info: &C
 // ----------------------------------------------------------------------------- qualifiers
 
 /// `typeForQualifier`: the type of a qualifier used as an expression.
-fn type_for_qualifier(host: &dyn ResolutionHost, symbol: Option<ClassSymbol>) -> (TypeId, Option<ClassSymbol>, bool) {
+/// `initTypeAndObjectAccess`: (type, accessed object, resolved to companion, can be value).
+fn type_for_qualifier(host: &dyn ResolutionHost, symbol: Option<ClassSymbol>) -> (TypeId, Option<ClassSymbol>, bool, bool) {
     let unit = tu::standard_types().unit;
-    let Some(symbol) = symbol else { return (unit, None, false) };
-    let Some(class) = fully_expanded_class(host, symbol) else { return (unit, None, false) };
+    let Some(symbol) = symbol else { return (unit, None, false, false) };
+    let Some(class) = fully_expanded_class(host, symbol) else { return (unit, None, false, false) };
     match super::symbol_utils::class_kind(class) {
-        Some(ClassKind::Object) | Some(ClassKind::EnumEntry) => (crate::member_scopes::default_type(class), Some(class), true),
+        Some(ClassKind::Object) | Some(ClassKind::EnumEntry) => (crate::member_scopes::default_type(class), Some(class), false, true),
         _ => match companion_object_symbol(host, class) {
-            Some(companion) => (crate::member_scopes::default_type(companion), Some(companion), true),
-            None => (unit, None, false),
+            Some(companion) => (crate::member_scopes::default_type(companion), Some(companion), true, true),
+            None => (unit, None, false, false),
         },
+    }
+}
+
+/// `FirResolvedQualifier.isUsedAsExpressionReceiverIn(candidate)`.
+pub fn is_used_as_expression_receiver_in(host: &dyn ResolutionHost, qualifier: ExprRef, candidate: &CandidateRef) -> bool {
+    let is = |a: Option<super::atoms::AtomRef>| a.and_then(|a| a.expr.expr()).is_some_and(|e| unwrap_smart_cast(host, e) == qualifier);
+    let is_static = matches!(candidate.symbol(), CandidateSymbol::Callable(s) if super::symbol_utils::is_static(s));
+    (is(candidate.dispatch_receiver()) && !is_static) || is(candidate.chosen_extension_receiver())
+}
+
+/// The explicit receiver when it is a (possibly smart cast) `FirResolvedQualifier`.
+pub(crate) fn qualifier_receiver(host: &dyn ResolutionHost, receiver: Option<ExplicitReceiver>) -> Option<(ExprRef, Rc<ResolvedQualifier>)> {
+    let Some(ExplicitReceiver::Expr(e)) = receiver else { return None };
+    let e = unwrap_smart_cast(host, e);
+    match host.expr_kind(e) {
+        ExprKind::ResolvedQualifier(q) => Some((e, q)),
+        _ => None,
     }
 }
 
@@ -547,7 +590,7 @@ fn qualifier_type_arguments(type_arguments: &[super::call_info::TypeArgument]) -
 /// `buildResolvedQualifierForClass(symbol, source, explicitParent, typeArguments)`.
 pub fn build_resolved_qualifier_for_class(host: &dyn ResolutionHost, symbol: ClassSymbol, source: Source, explicit_parent: Option<ExprRef>, type_arguments: Vec<TypeId>) -> ResolvedQualifier {
     let class_id = symbol.class_id();
-    let (resolved_type, accessed_object_symbol, can_be_value) = type_for_qualifier(host, Some(symbol));
+    let (resolved_type, accessed_object_symbol, resolved_to_companion_object, can_be_value) = type_for_qualifier(host, Some(symbol));
     ResolvedQualifier {
         source,
         package: class_id.package(),
@@ -557,6 +600,7 @@ pub fn build_resolved_qualifier_for_class(host: &dyn ResolutionHost, symbol: Cla
         type_arguments,
         resolved_type,
         accessed_object_symbol,
+        resolved_to_companion_object,
         explicit_parent,
         is_fully_qualified: explicit_parent.is_some(),
         can_be_value,
@@ -573,6 +617,7 @@ fn package_qualifier(package: FqName, source: Source, explicit_parent: Option<Ex
         type_arguments: Vec::new(),
         resolved_type: tu::standard_types().unit,
         accessed_object_symbol: None,
+        resolved_to_companion_object: false,
         explicit_parent,
         is_fully_qualified: explicit_parent.is_some(),
         can_be_value: false,

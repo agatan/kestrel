@@ -48,6 +48,7 @@ features! {
     ForbidExternalEnumEntriesAndPrimaryConstructorProperties = V2_5,
     ExplicitInlineValueClassesSyntax = V2_5,
     NoDeprecationOnImportStatements = V2_4,
+    ReportDeprecatedCompanionInDelegation = V2_5,
     MultiPlatformProjects = None,
     CompanionExtensions = None,
     FullValueClasses = None,

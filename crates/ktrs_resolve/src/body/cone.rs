@@ -87,6 +87,9 @@ pub enum ConeDiagnostic {
     /// `ConeCallToDeprecatedOverrideOfHidden` (a non-fatal diagnostic reported as DEPRECATION by
     /// the deprecation checker).
     CallToDeprecatedOverrideOfHidden,
+    /// `ConeResolvedToCompanionObjectWasRecentlyFixed` (a non-fatal diagnostic of a qualifier
+    /// receiver: deprecations of its companion are reported in a migration period).
+    ResolvedToCompanionObjectWasRecentlyFixed,
     /// A diagnostic of call resolution (candidates, inapplicability, ambiguity, ...), converted
     /// by the calls module.
     Call(crate::body::cone::CallDiagnostic),
@@ -137,6 +140,7 @@ impl ConeDiagnostic {
             ConeDiagnostic::AmbiguousSuper(_) => "Ambiguous supertype".into(),
             ConeDiagnostic::Call(c) => format!("{} {:?}", c.factory, c.args),
             ConeDiagnostic::CallToDeprecatedOverrideOfHidden => "Call to deprecated override of hidden".into(),
+            ConeDiagnostic::ResolvedToCompanionObjectWasRecentlyFixed => "Resolved to companion object was recently fixed".into(),
         }
     }
 
