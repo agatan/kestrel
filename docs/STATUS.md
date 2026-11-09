@@ -36,14 +36,46 @@ classpaths) is exported with the private registry token obtained by Gradle itsel
 | Injected errors (4 leaf modules: type errors, warnings, then compilable lint violations) | kotlinc 20/20 diagnostics and detekt 20/20 findings at the same positions (after porting kotlinc's no-warnings-when-errors reporting, release-specific positioning and ambiguity suppression). Edit loop: `gradlew compileKotlin` of the 4 modules 28.5 s, their `detektMain` 45-55 s; `ktrs check` of the whole project 10 s (10.3 s with `--lint-task detektMain`) |
 | Experimental JVM headers vs `kotlinc -Xheader-mode` 2.4.21 (public corpus, 34 cases) | 216/223 classes byte-for-byte in decoded ABI + exact `@Metadata`, 29/34 cases; explicit `ktrs headers` command only |
 | Header-phase conformance (type/import diagnostics) | precision 97.9%, recall 94.3% |
-| Body conformance (resolution/inference, latest-LV config, 10,150 tests, 0 aborted) | TP 6,886 / FP 4,227; precision 62.0%, recall 77.8% (CANNOT_INFER_PARAMETER_TYPE reported since 2026-11-09: +734 TP / +386 FP; unstable smart cast scope 2026-11-10: -77 FP; second 2026-11-10 pass: +211 TP / -106 FP; pass 3 (all callable-reference errors, UNSAFE_CALLABLE_REFERENCE scored): +161 TP / +15 FP, see below; real project: 0 false errors) |
-| Checker conformance (7,366 tests, 100 aborted as on baseline; upstream implicit language settings honored) | TP 5,287 / FP 287; precision 94.9%, recall 91.0% (2026-11-10 compatibility passes: +56 TP / +3 FP, then +241 TP / +3 FP, then pass 3: +185 TP / -38 FP, see below) |
+| Body conformance (resolution/inference, latest-LV config, 10,150 tests, 0 aborted) | TP 6,943 / FP 4,172; precision 62.5%, recall 78.5% (pass 4: +57 TP / -55 FP, see below; CANNOT_INFER_PARAMETER_TYPE reported since 2026-11-09: +734 TP / +386 FP; unstable smart cast scope 2026-11-10: -77 FP; second 2026-11-10 pass: +211 TP / -106 FP; pass 3 (all callable-reference errors, UNSAFE_CALLABLE_REFERENCE scored): +161 TP / +15 FP, see below; real project: 0 false errors) |
+| Checker conformance (7,366 tests, 100 aborted as on baseline; upstream implicit language settings honored) | TP 5,302 / FP 287; precision 94.9%, recall 91.2% (pass 4: +16 TP; 2026-11-10 compatibility passes: +56 TP / +3 FP, then +241 TP / +3 FP, then pass 3: +185 TP / -38 FP, see below) |
 | Conformance runners | sharded child processes, < 1.4 GB, 13-19 s per suite |
 | detekt rules | 134 syntax rules + 93/93 type-resolution rules (all 43 default-active) |
 | ktlint wrapper rules | 100/100 |
 | Custom rules | YAML pattern rules (`ktrs-rules.yml`) and JS/TS script rules (embedded QuickJS); examples in `docs/examples/ktrs-rules.yml`; real-project typed lint with them: 5.2 s |
 | detekt baselines | `Detekt.baseline` files are read (Current/ManuallySuppressedIssues); findings are matched by detekt's baseline id `<rule>:<file name>:<signature>` (port of `Signatures.kt`). On the real project 482/490 baselined findings of a ported plugin rule are filtered; the rest differ in the rule port, not the signature. Creating baselines is not supported |
 | detekt plugins | `detektPlugins` jars cannot run; `ktrs check` warns about their active rules that are neither native nor ported as custom rules |
+
+## Compatibility pass 4: local class members, constraint errors, annotation types, callable references (2026-11-10)
+
+Branch `wip/compat5` from `1515dc9`. Full body + checker runs were diffed per case after every
+step (reports in `target/compat5/{body,checkers}-{base,s1..s4}.txt` of the worktree).
+
+| Step | Root cause | Body TP / FP | Checkers TP / FP |
+|---|---|---|---|
+| baseline (`1515dc9`) | | 6,886 / 4,227 | 5,287 / 287 |
+| 1. Members of local classes / anonymous objects used before their declaration | No local variant of `ReturnTypeCalculatorWithJump`: their implicit types were "not resolved yet" errors. Now a local class body registers its functions/properties (`designationMapForLocalClasses`, `body/implicit.rs`) with the context of the class body; a candidate symbol without a type (`ResolutionHost::prepare_return_type`, called before candidate creation) is transformed on demand in that context with the Computing status, and skipped by its class body afterwards. The CFG builder decides local function nodes by the symbol's local visibility (a member entered inside another body keeps the flow of its class enter node, `cfg/localClassesWithImplicit.kt`) | 6,886 / 4,153 | 5,287 / 287 |
+| 2. NewConstraintError at argument/lambda/receiver positions | `mapConstraintSystemError` mapped every such error to TYPE_MISMATCH; now ARGUMENT_TYPE_MISMATCH / RETURN_TYPE_MISMATCH on the argument / lambda result, TYPE_MISMATCH only for the expected type. RETURN_TYPE_MISMATCH of call candidates had its type arguments swapped. These errors only arise from explicit type arguments and fork points in ktrs (argument mismatches come from the argument checks), so the suites do not change | 6,886 / 4,153 | 5,287 / 287 |
+| 3. OPT_IN_USAGE / DEPRECATION on annotation usages (`@EAnno fun f()`, `@Old class C`) | The annotation call's `annotationTypeRef` was never visited by the type ref checkers. Runners now skip cases using `IntroducedAt` (stable in the 2.5 stdlib the test data assumes; the 2.4 stdlib requires ExperimentalVersionOverloading and kotlinc 2.4.21 reports it like ktrs) | 6,886 / 4,153 | 5,302 / 287 |
+| 4. CANNOT_INFER_PARAMETER_TYPE on callable references (`if (c) ::bar4 else ::foo4`, `val f = ::foo4`) | Uninferred type arguments were reported for calls and qualified accesses only, not for callable references | 6,943 / 4,172 | 5,302 / 287 |
+
+New FPs: step 4 adds 19, all exposing known gaps: 13 inner-class constructor references
+(`callableReference/generic/innerConstructors.kt`, `innerClasses/inCallableReferenceLHS/classReference.kt`:
+2.5 ProperSupportOfInnerClassesInCallableReferenceLHS, implicit outer arguments not ported) and 6
+generic callable references in PCLA lambdas (`pcla/fixationOnDemand/.../GenericCallableReference.kt`).
+Real project: `ktrs check` output (0 errors, 1,265 warnings) is line-for-line identical to `r13.out`
+after every step. Self-written regressions (kotlinc 2.4.21):
+`crates/ktrs_resolve/tests/{local_class_implicit_types,argument_type_mismatches,annotation_type_checks,callable_reference_inference}.rs`;
+the formerly ignored `checkers::tests::local_class_members_use_implicit_types_of_later_functions` passes. `cargo test --release --workspace`: 6,211 passed, 0 failed, 126 ignored.
+
+Remaining gaps found on the way: TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM is never reported
+(also top-level `fun a() = b(); fun b() = a()`); a member of a nested class of a local class that
+is not entered yet (`fun b() = N().a(); class N { fun a() = 1 }`) is not resolved on demand;
+`(::foo)()` inside a PCLA lambda (kt67993) reports NO_VALUE_FOR_PARAMETER / CANNOT_INFER; OPT_IN of
+`vararg x: UInt` (the checker sees the element type, FIR the `UIntArray` parameter type) and of
+annotations of anonymous functions in implicit-type property initializers; the
+`j+k/collectionOverrides` and `targetedBuiltIns/getOrDefault` ARGUMENT_TYPE_MISMATCH FNs are a
+runner artifact (the runners put kotlin-stdlib on the classpath of `tests/`, whose expectations
+assume no stdlib extensions; with stdlib kotlinc reports TYPE_INFERENCE_ONLY_INPUT_TYPES_ERROR).
 
 ## Compatibility pass 3: callable references, constants, annotation targets, upper bounds (2026-11-10)
 
@@ -348,11 +380,8 @@ sessions are re-analyzed), its revert 11 s; `ktrs check <dir>` directly 0.3-1.5 
    Harness `project.diagnostics` has no checker diagnostics; use `checkers::tests::check_resolved`.
    Nondeterminism: compare several parallel runs and `RAYON_NUM_THREADS=1`.
 
-1. Body/calls compatibility. Next: on-demand implicit return types of local class / anonymous
-   object members used before their declaration (`ReturnTypeCalculatorWithJump` with
-   `designationMapForLocalClasses`; ignored test in `checkers/tests.rs`, most FPs of
-   `pcla/issues/kt67993.kt`); ARGUMENT_TYPE_MISMATCH instead of TYPE_MISMATCH for argument
-   positions of constraint errors (`mapConstraintSystemError`); implicit outer-class arguments of
+1. Body/calls compatibility. Next: TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM; on-demand types
+   of members of not yet entered nested classes of local classes; implicit outer-class arguments of
    inner classes on callable-reference LHSs (2.5 `ProperSupportOfInnerClassesInCallableReferenceLHS`,
    `innerClasses/inCallableReferenceLHS`); `x::hashCode` on a nullable receiver
    (UNSAFE_CALLABLE_REFERENCE FN); local classes declared in a lambda referenced
