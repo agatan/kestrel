@@ -1,0 +1,8 @@
+jar kotlin-serialization-compiler-plugin-embeddable
+library org.jetbrains.kotlinx kotlinx-serialization-core-jvm
+approximate headers/serializationapprox/Payload.class
+approximate headers/serializationapprox/Payload$$serializer.class
+approximate headers/serializationapprox/Payload$Companion.class
+approximate headers/serializationapprox/Envelope.class
+approximate headers/serializationapprox/Envelope$$serializer.class
+approximate headers/serializationapprox/Envelope$Companion.class

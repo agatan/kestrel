@@ -33,7 +33,7 @@ classpaths) is exported with the private registry token obtained by Gradle itsel
 | `ktrs check --model` (full real project, 178 sessions, 12,498 files incl. KSP/generated sources) | ~8 s end to end, 5.8 GB max RSS; **0 errors** (kotlinc: 0); warnings identical to kotlinc's `--rerun-tasks` compile log (1166/1166 positions, none extra); deterministic |
 | lint of `detektMain` task inputs (type resolution, real project) | ~5-6 s, 4.9 GB (`./gradlew detektMain`: 378 s). All 67 modules against Gradle's SARIF reports (sources, not KSP output, whose order changes between runs): all 3069 findings matched; 2 extra, both in modules where detekt reports "compiler errors found during analysis" (it cannot resolve plugin-generated members such as `serializer()`): 1 UseOrEmpty and 1 UnreachableCode (`throw throw`, reported by kotlinc 2.3.21 `-Wextra` too). Auto-corrected findings are not in detekt's reports |
 | Injected errors (4 leaf modules: type errors, warnings, then compilable lint violations) | kotlinc 20/20 diagnostics and detekt 20/20 findings at the same positions (after porting kotlinc's no-warnings-when-errors reporting, release-specific positioning and ambiguity suppression). Edit loop: `gradlew compileKotlin` of the 4 modules 28.5 s, their `detektMain` 45-55 s; `ktrs check` of the whole project 10 s (10.3 s with `--lint-task detektMain`) |
-| Experimental JVM headers vs `kotlinc -Xheader-mode` 2.4.21 (public corpus, 32 cases) | 203/210 classes byte-for-byte in decoded ABI + exact `@Metadata`, 27/32 cases; explicit `ktrs headers` command only |
+| Experimental JVM headers vs `kotlinc -Xheader-mode` 2.4.21 (public corpus, 33 cases) | 205/212 classes byte-for-byte in decoded ABI + exact `@Metadata`, 28/33 cases; explicit `ktrs headers` command only |
 | Header-phase conformance (type/import diagnostics) | precision 97.9%, recall 94.3% |
 | Body conformance (resolution/inference, latest-LV config, 10,150 tests, 0 aborted) | TP 6,451 / FP 4,404; precision 59.4%, recall 73.1% (CANNOT_INFER_PARAMETER_TYPE reported since 2026-11-09: +734 TP / +386 FP; real project: 0 false errors) |
 | Checker conformance (7,498 tests, 100 aborted as on baseline) | TP 4,641 / FP 599; precision 88.6%, recall 81.7% |
@@ -259,7 +259,7 @@ configuration at creation does not break configuration).
 Oracle (`crates/ktrs/tests/headers_conformance.rs`, public fixtures under
 `crates/ktrs/tests/headers/`, Kotlin 2.4.21 `-Xheader-mode`; a class passes when its decoded
 class file without Code matches and `@kotlin.Metadata` is identical, d1/d2 included):
-**203/210 classes, 27/32 cases** (2026-11-09). Both downstream kotlinc consumer fixtures
+**205/212 classes, 28/33 cases** (2026-11-09). Both downstream kotlinc consumer fixtures
 compile against the ktrs headers. Failing: annotation_args 9/10, delegated 4/6,
 hierarchy_shapes 14/16 (collection stub methods), jvm_names 3/4, properties 1/2. On a large
 private module (234 files) the javap-level member sets differ for 20 of 1412 classes (the gaps
@@ -269,8 +269,8 @@ from Maven Central).
 
 Supported beyond plain declarations: inline value classes (unboxing, `-<hash>` mangling,
 members, generic/nested value classes, stdlib `Result`/`UInt`/`Duration`), all-open (incl.
-spring preset) and no-arg (incl. jpa preset). Other compiler plugins (kotlinx-serialization,
-parcelize, compose, ...) are rejected explicitly.
+spring preset) and no-arg (incl. jpa preset). kotlinx-serialization is approximated (below); other
+compiler plugins (parcelize, compose, ...) are rejected explicitly.
 
 Known gaps (each a mismatch or an explicit error, never silent):
 - Lambdas kept by header mode in delegate initializers (`x_delegate$lambda$0`), property
@@ -279,10 +279,13 @@ Known gaps (each a mismatch or an explicit error, never silent):
 - Annotation arguments: Java class literals (`java.io.IOException::class`) are dropped by the
   shared constant evaluator and `Array<String>::class` evaluates to `Array<*>`; fixing it
   changes annotation values the checkers see, so it needs a checker-conformance run first.
-- kotlinx-serialization (`serializer()`, `$serializer`): rejected. kotlinc 2.4.21
-  `-Xheader-mode` itself crashes in the serialization IR plugin for `@Serializable` classes
-  with default property values (NPE in `generateInternalConstructor`), so there is no usable
-  oracle; such compilations need a real compileKotlin.
+- kotlinx-serialization is an approximation: classes are emitted without the plugin's members
+  (`$serializer`, generated companions, `serializer()`, the `SerializationConstructorMarker`
+  constructor, `write$Self`), with one warning per compilation. A header that depends on a
+  generated declaration (an inferred type, a signature naming a generated class) is a located
+  error. The oracle case serialization_approx compares the non-serializable classes only
+  (`approximate` lines in plugins.txt): kotlinc 2.4.21 `-Xheader-mode` itself crashes in the
+  serialization IR plugin for `@Serializable` classes with default property values.
 - Collection stub methods of classes implementing Kotlin collections (`iterator()`,
   `size()`/`getSize()`, `remove`/`removeAt`, `toArray` bridges); bridges for Java map
   subclasses; private members kept for `access$` accessors of private inline functions.

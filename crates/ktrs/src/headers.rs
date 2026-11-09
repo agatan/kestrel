@@ -86,10 +86,18 @@ fn execute(args: &[String]) -> Result<(), String> {
         detekt: vec![],
     })
     .map_err(|e| e.to_string())?;
-    // all-open (incl. the spring preset) and no-arg (incl. jpa) are emulated; other plugins
-    // change the JVM ABI in ways the emitter does not reproduce (e.g. kotlinx-serialization's
-    // generated `$serializer` classes), so they are rejected.
+    // all-open (incl. the spring preset) and no-arg (incl. jpa) are emulated; kotlinx-serialization
+    // is approximated (its generated members are omitted); other plugins change the JVM ABI in
+    // ways the emitter does not reproduce, so they are rejected.
     for plugin in &project.sessions[0].plugins {
+        if *plugin == ktrs_project::KnownPlugin::KotlinxSerialization {
+            // An approximation: the classes are emitted without the members the plugin
+            // generates; headers depending on those members fail (see headers_plugin_deps).
+            eprintln!(
+                "warning: kotlinx-serialization: generated serializers, serializer() and synthetic constructors are omitted from these headers"
+            );
+            continue;
+        }
         if !matches!(plugin, ktrs_project::KnownPlugin::AllOpen | ktrs_project::KnownPlugin::NoArg) {
             return Err(format!(
                 "experimental headers do not support compiler plugin {plugin:?}"

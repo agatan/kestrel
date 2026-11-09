@@ -5,6 +5,8 @@ mod annotation_support;
 mod bridges;
 #[path = "headers_enum_entries.rs"]
 mod enum_entries;
+#[path = "headers_plugin_deps.rs"]
+mod plugin_deps;
 #[path = "headers_inline.rs"]
 mod inline_classes;
 #[path = "headers_signature.rs"]
@@ -413,15 +415,15 @@ impl Emitter<'_> {
             }
         }
         meta.by_name.clear();
-        let companion_dropped = data.companion_name().is_some_and(|name| {
+        let companion_dropped = data.companion.is_some_and(|name| {
             self.phase.r.class_like(self.session, c.class_id().nested(name)).is_some_and(|k| {
                 self.effectively_private(k) && !self.supertypes.contains(&k.class_id())
             })
         });
-        if let Some(name) = data.companion_name() {
+        if let Some(name) = data.companion {
             cp.companion_object_name = Some(meta.string(name.as_str()));
         }
-        if let Some(name) = data.companion_name().filter(|_| !companion_dropped) {
+        if let Some(name) = data.companion.filter(|_| !companion_dropped) {
             let mut field = FieldWriter::new(
                 name.as_str(),
                 format!("L{};", internal(c.class_id().nested(name))),
@@ -1627,6 +1629,13 @@ impl Emitter<'_> {
         static_: bool,
         interface: bool,
     ) -> Result<(), String> {
+        self.reject_plugin_dependencies(c)?;
+        if let Some(signature) = c.data().signature.get() {
+            for t in signature.receiver.iter().chain(signature.value_parameters.iter().map(|p| &p.ty)) {
+                self.reject_plugin_type(*t)?;
+            }
+        }
+        self.reject_plugin_type(crate::body::implicit::return_type(self.phase, c))?;
         let data = c.data();
         let status = *data.status.get().ok_or("status missing")?;
         // Header mode emits no JVM members for private declarations, including members of

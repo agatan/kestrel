@@ -219,12 +219,24 @@ fn consumer_check(
 /// `<case>/plugins.txt`: `jar <artifact>` (a Kotlin 2.4.21 compiler plugin, from the Gradle
 /// cache or `$KTRS_KOTLIN_PLUGIN_DIR/<artifact>-2.4.21.jar`) and `option <plugin:id:name=value>`
 /// lines, passed to both kotlinc and ktrs.
-fn plugins(case: &Path) -> TestResult<(Vec<PathBuf>, Vec<String>)> {
+/// Per-case compiler setup from `plugins.txt`.
+#[derive(Default)]
+struct CaseSetup {
+    jars: Vec<PathBuf>,
+    options: Vec<String>,
+    /// Extra classpath entries (`library <group> <artifact>`, newest in the Gradle cache).
+    libraries: Vec<PathBuf>,
+    /// Class files ktrs only approximates (`approximate <path>`): excluded from comparison.
+    approximate: Vec<PathBuf>,
+}
+
+fn plugins(case: &Path) -> TestResult<CaseSetup> {
     let file = case.join("plugins.txt");
     if !file.exists() {
-        return Ok((Vec::new(), Vec::new()));
+        return Ok(CaseSetup::default());
     }
-    let (mut jars, mut options) = (Vec::new(), Vec::new());
+    let mut setup = CaseSetup::default();
+    let (jars, options) = (&mut setup.jars, &mut setup.options);
     for line in fs::read_to_string(&file)?.lines().map(str::trim).filter(|l| !l.is_empty()) {
         match line.split_once(' ') {
             Some(("jar", artifact)) => {
@@ -245,10 +257,18 @@ fn plugins(case: &Path) -> TestResult<(Vec<PathBuf>, Vec<String>)> {
                 jars.push(jar);
             }
             Some(("option", option)) => options.push(option.to_string()),
+            Some(("library", coordinates)) => {
+                let (group, artifact) = coordinates.split_once(' ').ok_or_else(|| format!("{}: malformed line {line:?}", file.display()))?;
+                let home = std::env::var_os("GRADLE_USER_HOME")
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").expect("HOME")).join(".gradle"));
+                setup.libraries.push(jar(&home.join("caches/modules-2/files-2.1"), group, artifact, None)?);
+            }
+            Some(("approximate", path)) => setup.approximate.push(PathBuf::from(path)),
             _ => return Err(format!("{}: malformed line {line:?}", file.display()).into()),
         }
     }
-    Ok((jars, options))
+    Ok(setup)
 }
 
 fn run_case(
@@ -268,8 +288,11 @@ fn run_case(
     if sources.is_empty() {
         return Err(format!("empty corpus case: {}", case.display()).into());
     }
+    let setup = plugins(case)?;
+    let libraries: Vec<PathBuf> = libraries.iter().cloned().chain(setup.libraries.iter().cloned()).collect();
+    let libraries = libraries.as_slice();
     let kotlin_cp = std::env::join_paths(libraries)?;
-    let (plugin_jars, plugin_options) = plugins(case)?;
+    let (plugin_jars, plugin_options) = (setup.jars.clone(), setup.options.clone());
     let mut compiler = Command::new("java");
     compiler
         .arg("-cp")
@@ -320,8 +343,13 @@ fn run_case(
         )
         .into());
     }
-    let expected_classes = classes(&expected)?;
-    let actual_classes = classes(&actual)?;
+    let mut expected_classes = classes(&expected)?;
+    let mut actual_classes = classes(&actual)?;
+    for path in &setup.approximate {
+        expected_classes.remove(path);
+        actual_classes.remove(path);
+        eprintln!("  APPROXIMATE {} (not compared)", path.display());
+    }
     if expected_classes.is_empty() {
         return Err("kotlinc emitted no classes".into());
     }
@@ -567,4 +595,54 @@ fn checked_output(output: Output) -> TestResult<Output> {
         return Err(format!("ktrs headers failed: {}", String::from_utf8_lossy(&output.stderr)).into());
     }
     Ok(output)
+}
+
+/// kotlinx-serialization is approximated: plugin-generated members are omitted (with a warning),
+/// and a header inferred from one of them is a located error, never a silently different header.
+#[test]
+#[ignore = "requires the Kotlin 2.4.21 stdlib, kotlinx-serialization-core and the serialization plugin in the Gradle cache"]
+fn serialization_headers_reject_dependencies_on_generated_members() -> TestResult<()> {
+    let home = std::env::var_os("GRADLE_USER_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").expect("HOME")).join(".gradle"));
+    let cache = home.join("caches/modules-2/files-2.1");
+    let libraries = vec![
+        jar(&cache, "org.jetbrains.kotlin", "kotlin-stdlib", Some(VERSION))?,
+        jar(&cache, "org.jetbrains.kotlinx", "kotlinx-serialization-core-jvm", None)?,
+    ];
+    let plugin = jar(&cache, "org.jetbrains.kotlin", "kotlin-serialization-compiler-plugin-embeddable", Some(VERSION))?;
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/headers-serialization");
+    if root.exists() {
+        fs::remove_dir_all(&root)?;
+    }
+    fs::create_dir_all(&root)?;
+    let run = |name: &str, text: &str| -> TestResult<Output> {
+        let source = root.join(format!("{name}.kt"));
+        fs::write(&source, text)?;
+        let json = serde_json::json!({
+            "project": ":", "projectDir": root, "task": name, "moduleName": name,
+            "sources": [source], "libraries": libraries, "friendPaths": [],
+            "destination": root.join(name), "languageVersion": "2.4", "apiVersion": "2.4", "jvmTarget": "1.8",
+            "pluginClasspath": [plugin]
+        });
+        let path = root.join(format!("{name}.json"));
+        fs::write(&path, serde_json::to_vec_pretty(&json)?)?;
+        Ok(Command::new(env!("CARGO_BIN_EXE_ktrs")).arg("headers").arg("--compilation").arg(&path).arg("--out").arg(root.join(format!("{name}-out"))).output()?)
+    };
+    let header = "package s\n\nimport kotlinx.serialization.KSerializer\nimport kotlinx.serialization.Serializable\n\n@Serializable\ndata class Item(val id: Long)\n";
+    let ok = run("explicit", &format!("{header}val itemSerializer: KSerializer<Item> = Item.serializer()\n"))?;
+    let stderr = String::from_utf8_lossy(&ok.stderr);
+    if !ok.status.success() || !stderr.contains("warning: kotlinx-serialization") {
+        return Err(format!("an explicitly typed use of a generated member must be accepted with a warning: {stderr}").into());
+    }
+    let classes = files_under(&root.join("explicit-out"), "class")?;
+    if classes.iter().any(|c| c.to_string_lossy().contains("$serializer") || c.to_string_lossy().contains("Item$Companion")) {
+        return Err(format!("generated classes must be omitted: {classes:?}").into());
+    }
+    let inferred = run("inferred", &format!("{header}val itemSerializer = Item.serializer()\n"))?;
+    let stderr = String::from_utf8_lossy(&inferred.stderr);
+    if inferred.status.success() || !stderr.contains("inferred.kt:8: itemSerializer:") || !stderr.contains("serializer") {
+        return Err(format!("an inferred type from a generated member must be a located error: {stderr}").into());
+    }
+    Ok(())
 }

@@ -124,7 +124,7 @@ pub(super) fn lower(
         cp.nested_class_name.push(meta.string(c.class_id().short_name().as_str()));
         meta.order.push(super::Slot::NestedClass(cp.nested_class_name.len() - 1));
     }
-    if let Some(name) = class.data().companion_name() {
+    if let Some(name) = class.data().companion {
         cp.companion_object_name = Some(meta.string(name.as_str()));
     }
     emitter.callable(
