@@ -247,8 +247,11 @@ pub fn emit(
         .jvm_target
         .as_deref()
         .unwrap_or("1.8");
+    // Gradle's JvmTarget names (`JVM_1_8`, `JVM_25`) as well as kotlinc's (`1.8`, `25`).
+    let target = target.strip_prefix("JVM_").unwrap_or(target);
     let target = target
-        .strip_prefix("1.")
+        .strip_prefix("1_")
+        .or_else(|| target.strip_prefix("1."))
         .unwrap_or(target)
         .parse::<u16>()
         .map_err(|_| format!("invalid JVM target: {target}"))?;
@@ -2041,7 +2044,7 @@ impl Emitter<'_> {
             // requiresPropertySignature: the field descriptor unless the class id rebuilds it.
             if let Some(field) = ps.field.as_mut().filter(|_| delegate_type.is_none()) {
                 let desc = descriptor(self.jvm_top(ty), false, false)?;
-                let default = match ty.kind() {
+                let default = match ty.lower_bound_if_flexible().kind() {
                     TypeKind::Class { class, .. } => Some(crate::library::jvm_names::map_class(&class.as_string())),
                     _ => None,
                 };
@@ -2964,7 +2967,7 @@ fn requires_function_signature(
     ret: TypeId,
     desc: &str,
 ) -> bool {
-    let default = |t: TypeId| match t.kind() {
+    let default = |t: TypeId| match t.lower_bound_if_flexible().kind() {
         TypeKind::Class { class, .. } => Some(crate::library::jvm_names::map_class(&class.as_string())),
         _ => None,
     };
@@ -3062,6 +3065,10 @@ fn inline_class_reference(t: TypeId) -> TypeId {
     TypeId::class(ClassId::from_string("kotlin/Any"), ktrs_sema::types::Args::new(), t.lower_bound_if_flexible().is_marked_nullable())
 }
 fn nullable_annotation(as_: &mut Annotations<'static>, t: TypeId) {
+    // Platform (flexible) types have unknown nullability: no annotation.
+    if matches!(t.kind(), TypeKind::Flexible { .. }) {
+        return;
+    }
     if matches!(t.kind(),TypeKind::TypeParameter{param,nullable:false} if param.bounds().iter().any(|b|b.is_marked_nullable()))
     {
         return;

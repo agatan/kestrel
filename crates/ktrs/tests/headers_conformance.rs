@@ -271,6 +271,28 @@ fn plugins(case: &Path) -> TestResult<CaseSetup> {
     Ok(setup)
 }
 
+/// The Java sources of a mixed source set compile with javac against the ktrs headers.
+fn javac_check(java_sources: &[PathBuf], artifacts: &Path, headers: &Path, libraries: &[PathBuf]) -> TestResult<bool> {
+    if java_sources.is_empty() {
+        return Ok(true);
+    }
+    let classpath = std::env::join_paths(std::iter::once(headers.to_path_buf()).chain(libraries.iter().cloned()))?;
+    let result = Command::new("javac")
+        .arg("-cp")
+        .arg(classpath)
+        .arg("-d")
+        .arg(artifacts.join("javac"))
+        .args(java_sources)
+        .output()?;
+    fs::write(artifacts.join("javac.stderr"), &result.stderr)?;
+    let passed = result.status.success();
+    eprintln!("  javac against ktrs headers: {}", if passed { "PASS" } else { "FAIL" });
+    if !passed {
+        eprintln!("{}", String::from_utf8_lossy(&result.stderr));
+    }
+    Ok(passed)
+}
+
 fn run_case(
     case: &Path,
     artifacts: &Path,
@@ -284,7 +306,9 @@ fn run_case(
     let expected = artifacts.join("kotlinc");
     let actual = artifacts.join("ktrs");
     fs::create_dir_all(&expected)?;
-    let sources = files_under(case, "kt")?;
+    // Java sources of a mixed source set are inputs of both compilers (resolution only).
+    let java_sources = files_under(case, "java")?;
+    let sources: Vec<PathBuf> = files_under(case, "kt")?.into_iter().chain(java_sources.iter().cloned()).collect();
     if sources.is_empty() {
         return Err(format!("empty corpus case: {}", case.display()).into());
     }
@@ -438,7 +462,8 @@ fn run_case(
         if modules_passed { "PASS" } else { "FAIL" }
     );
     let consumer_passed = consumer_check(case, artifacts, compiler_cp, libraries)?;
-    Ok((passed, total, consumer_passed && modules_passed))
+    let javac_passed = javac_check(&java_sources, artifacts, &actual, libraries)?;
+    Ok((passed, total, consumer_passed && modules_passed && javac_passed))
 }
 
 #[test]
