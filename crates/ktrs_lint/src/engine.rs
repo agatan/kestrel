@@ -10,6 +10,53 @@ use crate::line_index::LineIndex;
 use crate::rule::{FileContext, Finding, KindIndex, Rule, RuleProvider};
 use crate::suppress::Suppressions;
 
+/// Per-rule wall time of the lint phase, summed over files and threads (`KTRS_LINT_PROFILE=1`).
+pub mod profile {
+    use std::sync::{Mutex, OnceLock};
+    use std::time::{Duration, Instant};
+
+    use rustc_hash::FxHashMap;
+
+    static ENABLED: OnceLock<bool> = OnceLock::new();
+    static TOTALS: Mutex<Option<FxHashMap<&'static str, (Duration, u64)>>> = Mutex::new(None);
+
+    pub fn enabled() -> bool {
+        *ENABLED.get_or_init(|| std::env::var_os("KTRS_LINT_PROFILE").is_some())
+    }
+
+    /// Times `f` under `key` when profiling is enabled.
+    #[inline]
+    pub fn time<T>(key: &'static str, f: impl FnOnce() -> T) -> T {
+        if !enabled() {
+            return f();
+        }
+        let t = Instant::now();
+        let r = f();
+        add(key, t.elapsed());
+        r
+    }
+
+    pub fn add(key: &'static str, d: Duration) {
+        let mut totals = TOTALS.lock().expect("lint profile lock");
+        let e = totals.get_or_insert_with(FxHashMap::default).entry(key).or_default();
+        e.0 += d;
+        e.1 += 1;
+    }
+
+    /// The `rows` largest entries, one per line.
+    pub fn report(rows: usize) -> String {
+        let totals = TOTALS.lock().expect("lint profile lock");
+        let mut v: Vec<_> = totals.iter().flatten().map(|(k, v)| (*k, *v)).collect();
+        v.sort_by(|a, b| b.1 .0.cmp(&a.1 .0));
+        let sum: Duration = v.iter().map(|e| e.1 .0).sum();
+        let mut out = format!("lint profile: {sum:?} summed over threads\n");
+        for (k, (d, n)) in v.into_iter().take(rows) {
+            out.push_str(&format!("{:>10.1} ms {:>5.1}% {n:>8} {k}\n", d.as_secs_f64() * 1e3, d.as_secs_f64() * 100.0 / sum.as_secs_f64()));
+        }
+        out
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Severity {
     Error,
@@ -50,6 +97,9 @@ impl Issue {
         format!("{}:{}:{}", self.finding.rule, file_name, self.signature)
     }
 }
+
+/// `FileContext::file_serial` of the next linted file.
+static NEXT_FILE_SERIAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 struct PathFilter {
     includes: Vec<Glob>,
@@ -196,9 +246,12 @@ impl Engine {
     /// on). Without a model, rules requiring types are skipped for this file.
     pub fn lint_with_semantic(&self, path: &str, tree: &ktrs_syntax::SyntaxTree, semantic: Option<&dyn ktrs_semantic::SemanticBackend>) -> Vec<Issue> {
         let rel = self.relative(path);
-        let lines = LineIndex::new(tree.text());
-        let kinds = KindIndex::build(tree);
-        let suppressions = Suppressions::build(tree, &kinds);
+        let (lines, kinds, suppressions) = profile::time("<engine: file indexes>", || {
+            let lines = LineIndex::new(tree.text());
+            let kinds = KindIndex::build(tree);
+            let suppressions = Suppressions::build(tree, &kinds);
+            (lines, kinds, suppressions)
+        });
         let mut ctx = FileContext {
             path,
             rel_path: &rel,
@@ -209,6 +262,7 @@ impl Engine {
             current: None,
             autocorrect: self.autocorrect,
             semantic,
+            file_serial: NEXT_FILE_SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
         };
         let mut issues = Vec::new();
         for r in &self.rules {
@@ -225,7 +279,7 @@ impl Engine {
             ctx.current = Some(meta);
             // `--auto-correct` off wraps the config in detekt's DisabledAutoCorrectConfig.
             ctx.autocorrect = self.autocorrect && r.autocorrect;
-            r.rule.check(&mut ctx);
+            profile::time(meta.id, || r.rule.check(&mut ctx));
             for f in ctx.findings.drain(..) {
                 if suppressions.is_suppressed(tree, f.element, meta.id, meta.rule_set, &r.aliases) {
                     continue;

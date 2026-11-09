@@ -258,12 +258,66 @@ thread_local! {
     static ENGINES: RefCell<FxHashMap<usize, Box<ThreadEngine>>> = RefCell::new(FxHashMap::default());
 }
 
+/// The structure of one file's tree for the prelude's `Node` (`__setTree`), so that the
+/// properties scripts read on every visited node (kind, parent, children, range, text) are
+/// plain array reads in JS instead of native calls. Ranges are in bytes (as `range` reports
+/// them) and in UTF-16 units (to slice the file's JS string for `text`).
+struct FileArrays {
+    kinds: Vec<u16>,
+    parents: Vec<i32>,
+    /// One past the last descendant of each node (children are walked by skipping subtrees).
+    subtree_ends: Vec<u32>,
+    starts: Vec<u32>,
+    starts16: Vec<u32>,
+    len: u32,
+    len16: u32,
+}
+
+impl FileArrays {
+    fn new(t: &SyntaxTree) -> FileArrays {
+        let n = t.len();
+        let (mut kinds, mut parents, mut subtree_ends, mut starts, mut starts16) =
+            (Vec::with_capacity(n), Vec::with_capacity(n), Vec::with_capacity(n), Vec::with_capacity(n), Vec::with_capacity(n));
+        let text = t.text();
+        // Node starts are non-decreasing in preorder: convert them with one scan of the text.
+        let (mut pos, mut pos16) = (0usize, 0u32);
+        for node in t.nodes() {
+            let start = node.start as usize;
+            pos16 += text[pos..start].encode_utf16().count() as u32;
+            pos = start;
+            kinds.push(node.kind as u16);
+            parents.push(if node.parent == u32::MAX { -1 } else { node.parent as i32 });
+            subtree_ends.push(node.subtree_end);
+            starts.push(node.start);
+            starts16.push(pos16);
+        }
+        let len16 = pos16 + text[pos..].encode_utf16().count() as u32;
+        FileArrays { kinds, parents, subtree_ends, starts, starts16, len: text.len() as u32, len16 }
+    }
+
+    fn install<'js>(self, js: &Ctx<'js>, set_tree: &Function<'js>) -> rquickjs::Result<()> {
+        use rquickjs::TypedArray;
+        set_tree.call::<_, ()>((
+            TypedArray::new(js.clone(), self.kinds)?,
+            TypedArray::new(js.clone(), self.parents)?,
+            TypedArray::new(js.clone(), self.subtree_ends)?,
+            TypedArray::new(js.clone(), self.starts)?,
+            TypedArray::new(js.clone(), self.starts16)?,
+            self.len,
+            self.len16,
+        ))
+    }
+}
+
 /// A per-thread engine with all scripts of a set evaluated.
 struct ThreadEngine {
     /// Per script: (kind, handler).
     handlers: Vec<Vec<(SyntaxKind, Persistent<Function<'static>>)>>,
     dispatch: Persistent<Function<'static>>,
     make_ctx: Persistent<Function<'static>>,
+    set_tree: Persistent<Function<'static>>,
+    /// `FileContext::file_serial` of the file whose arrays are installed (0: none).
+    file: std::cell::Cell<u64>,
     context: Context,
     _runtime: Runtime,
     _set: Arc<ScriptSet>,
@@ -321,12 +375,9 @@ fn natives<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<Object<'js>> {
             k.set($name, Function::new(ctx.clone(), $body)?)?;
         };
     }
-    f!("kind", |id: u32| tree(|t| format!("{:?}", t.kind(node(id)))));
-    f!("text", |id: u32| tree(|t| t.node_text(node(id)).to_owned()));
-    f!("start", |id: u32| tree(|t| t.node(node(id)).start));
-    f!("end", |id: u32| tree(|t| t.node(node(id)).end));
-    f!("parent", |id: u32| tree(|t| opt_node(t.parent(node(id)))));
-    f!("children", |id: u32| tree(|t| t.children(node(id)).filter(|c| !t.kind(*c).is_trivia()).map(|c| c.0).collect::<Vec<u32>>()));
+    // Kinds, ranges, text, parents and children are read in JS from the file's arrays
+    // (`FileArrays`); only the whole text crosses here, once per file.
+    f!("fileText", || tree(|t| t.text().to_owned()));
     f!("name", |id: u32| tree(|t| t.name(node(id)).map(str::to_owned)));
     f!("callee", |id: u32| tree(|t| opt_node(if t.kind(node(id)) == CALL_EXPRESSION { t.callee_expression(node(id)) } else { None })));
     f!("receiver", |id: u32| tree(|t| opt_node(if matches!(t.kind(node(id)), DOT_QUALIFIED_EXPRESSION | SAFE_ACCESS_EXPRESSION) { t.receiver_expression(node(id)) } else { None })));
@@ -514,12 +565,19 @@ impl ThreadEngine {
     fn new(set: &Arc<ScriptSet>) -> Result<ThreadEngine, String> {
         let runtime = new_runtime()?;
         let context = Context::full(&runtime).map_err(|e| e.to_string())?;
-        let (handlers, dispatch, make_ctx) = context.with(|ctx| -> Result<_, String> {
+        let (handlers, dispatch, make_ctx, set_tree) = context.with(|ctx| -> Result<_, String> {
             let k = natives(&ctx).map_err(|e| exception(&ctx, e))?;
             ctx.globals().set("__k", k).map_err(|e| exception(&ctx, e))?;
             ctx.eval::<(), _>(PRELUDE).map_err(|e| format!("prelude: {}", exception(&ctx, e)))?;
             let dispatch: Function = ctx.globals().get("__dispatch").map_err(|e| exception(&ctx, e))?;
             let make_ctx: Function = ctx.globals().get("__makeCtx").map_err(|e| exception(&ctx, e))?;
+            let set_tree: Function = ctx.globals().get("__setTree").map_err(|e| exception(&ctx, e))?;
+            let init: Function = ctx.globals().get("__initKinds").map_err(|e| exception(&ctx, e))?;
+            // `node.kind` is the kind's Rust name (as `visit` keys and `is(kind)` use it).
+            let names: Vec<String> = SyntaxKind::ALL.iter().map(|k| format!("{k:?}")).collect();
+            let trivia: Vec<u8> = SyntaxKind::ALL.iter().map(|k| k.is_trivia() as u8).collect();
+            let trivia = rquickjs::TypedArray::new(ctx.clone(), trivia).map_err(|e| exception(&ctx, e))?;
+            init.call::<_, ()>((names, trivia)).map_err(|e| format!("prelude: {}", exception(&ctx, e)))?;
             let mut handlers = Vec::new();
             for (path, js) in &set.sources {
                 let export = evaluate_module(&ctx, path, js)?;
@@ -533,9 +591,9 @@ impl ThreadEngine {
                 }
                 handlers.push(per_kind);
             }
-            Ok((handlers, Persistent::save(&ctx, dispatch), Persistent::save(&ctx, make_ctx)))
+            Ok((handlers, Persistent::save(&ctx, dispatch), Persistent::save(&ctx, make_ctx), Persistent::save(&ctx, set_tree)))
         })?;
-        Ok(ThreadEngine { handlers, dispatch, make_ctx, context, _runtime: runtime, _set: set.clone() })
+        Ok(ThreadEngine { handlers, dispatch, make_ctx, set_tree, file: std::cell::Cell::new(0), context, _runtime: runtime, _set: set.clone() })
     }
 }
 
@@ -580,6 +638,10 @@ impl Rule for ScriptRule {
             let engine = &engines[&key];
             engine.context.with(|js| {
                 let run = || -> rquickjs::Result<()> {
+                    if engine.file.get() != ctx.file_serial {
+                        FileArrays::new(ctx.tree).install(&js, &engine.set_tree.clone().restore(&js)?)?;
+                        engine.file.set(ctx.file_serial);
+                    }
                     let options = js.json_parse(self.options.clone())?;
                     let make_ctx = engine.make_ctx.clone().restore(&js)?;
                     let rule_ctx: rquickjs::Value = make_ctx.call((options, self.meta.requires_types))?;

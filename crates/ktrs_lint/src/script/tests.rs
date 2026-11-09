@@ -157,3 +157,48 @@ fn scripts_listed_in_the_rules_file() {
     let ids: Vec<(&str, &str)> = rules.iter().map(|r| (r.meta.rule_set, r.meta.id)).collect();
     assert_eq!(ids, vec![("project", "NoTodo"), ("project", "NoPrintln")]);
 }
+
+/// Node properties read from the per-file arrays: UTF-16 text slices of non-ASCII files,
+/// byte ranges, children without trivia, and the arrays are replaced for the next file.
+#[test]
+fn node_structure_of_non_ascii_files() {
+    let walk = r#"
+export default {
+  id: "Walk",
+  visit: {
+    KT_FILE(file, ctx) {
+      const stack = [file];
+      while (stack.length) {
+        const n = stack.pop();
+        stack.push(...n.children);
+        if (n.kind === "STRING_TEMPLATE" || n.kind === "FUN") {
+          ctx.report(n, `${n.kind} ${n.range} [${n.text}] ${n.children.map((c) => c.kind).join(",")} ${n.parent.kind}`);
+        }
+      }
+    },
+  },
+};
+"#;
+    let code = "// コメント 😀\nfun f() = \"日本😀語\" + \"x\"\n";
+    assert_eq!(
+        lint_syntax(&[("walk.js", walk)], "", code),
+        vec![
+            "1:1 Walk FUN 0,52 [// コメント 😀\nfun f() = \"日本😀語\" + \"x\"] FUN_KEYWORD,IDENTIFIER,VALUE_PARAMETER_LIST,EQ,BINARY_EXPRESSION KT_FILE",
+            "2:11 Walk STRING_TEMPLATE 31,46 [\"日本😀語\"] OPEN_QUOTE,LITERAL_STRING_TEMPLATE_ENTRY,CLOSING_QUOTE BINARY_EXPRESSION",
+            "2:21 Walk STRING_TEMPLATE 49,52 [\"x\"] OPEN_QUOTE,LITERAL_STRING_TEMPLATE_ENTRY,CLOSING_QUOTE BINARY_EXPRESSION",
+        ]
+    );
+    // Two script rules and two files: the second file's arrays replace the first's.
+    let (_, paths) = write_scripts(&[("walk2.js", walk), ("noPrintln2.js", NO_PRINTLN)]);
+    let rules = super::load(&paths, "custom").expect("load");
+    let config = Config::empty();
+    let mut engine = Engine::new(&[], &config, Path::new("/project")).expect("engine");
+    engine.add_custom_rules(&rules, &config).expect("rules");
+    let first = ktrs_syntax::parse_file(code);
+    let second = ktrs_syntax::parse_file("fun g() {\n    println(\"é\")\n}\n");
+    assert_eq!(render(engine.lint("/project/A.kt", &first)).len(), 3);
+    assert_eq!(
+        render(engine.lint("/project/B.kt", &second)),
+        vec!["1:1 Walk FUN 0,29 [fun g() {\n    println(\"é\")\n}] FUN_KEYWORD,IDENTIFIER,VALUE_PARAMETER_LIST,BLOCK KT_FILE", "2:5 NoPrintln no println: \"é\"", "2:13 Walk STRING_TEMPLATE 22,26 [\"é\"] OPEN_QUOTE,LITERAL_STRING_TEMPLATE_ENTRY,CLOSING_QUOTE VALUE_ARGUMENT"]
+    );
+}

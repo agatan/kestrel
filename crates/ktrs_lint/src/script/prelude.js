@@ -3,13 +3,33 @@
 "use strict";
 const K = globalThis.__k;
 
+// The current file's tree (`__setTree`, see `FileArrays` in script/mod.rs) and the kind tables.
+let T = null;
+let KINDS = null;
+let TRIVIA = null;
+globalThis.__initKinds = function (names, trivia) { KINDS = names; TRIVIA = trivia; };
+globalThis.__setTree = function (kinds, parents, subtreeEnds, starts, starts16, len, len16) {
+  T = { kinds, parents, subtreeEnds, starts, starts16, len, len16, text: null };
+};
+const endOf = (id) => { const e = T.subtreeEnds[id]; return e < T.kinds.length ? T.starts[e] : T.len; };
+const end16Of = (id) => { const e = T.subtreeEnds[id]; return e < T.kinds.length ? T.starts16[e] : T.len16; };
+
 class Node {
   constructor(id) { this.id = id; }
-  get kind() { return K.kind(this.id); }
-  get text() { return K.text(this.id); }
-  get range() { return [K.start(this.id), K.end(this.id)]; }
-  get parent() { const p = K.parent(this.id); return p < 0 ? null : new Node(p); }
-  get children() { return K.children(this.id).map((i) => new Node(i)); }
+  get kind() { return KINDS[T.kinds[this.id]]; }
+  get text() {
+    const text = T.text === null ? (T.text = K.fileText()) : T.text;
+    const s = T.starts16[this.id], e = end16Of(this.id);
+    return s === 0 && e === T.len16 ? text : text.substring(s, e);
+  }
+  get range() { return [T.starts[this.id], endOf(this.id)]; }
+  get parent() { const p = T.parents[this.id]; return p < 0 ? null : new Node(p); }
+  get children() {
+    const out = [];
+    const end = T.subtreeEnds[this.id];
+    for (let c = this.id + 1; c < end; c = T.subtreeEnds[c]) if (!TRIVIA[T.kinds[c]]) out.push(new Node(c));
+    return out;
+  }
   /** Declared name (`fun f`, `val x`, `class C`, parameters), or null. */
   get name() { return K.name(this.id); }
   /** Callee of a call (`f` in `f(x)`), or null. */

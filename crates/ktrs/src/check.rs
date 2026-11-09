@@ -682,7 +682,11 @@ fn run_lint(
             let (issues, reason) = lint_file(&g.engine, g.typed, typed, path, text);
             FileLint { issues: issues.iter().map(CachedIssue::new).collect(), skipped: reason.map(str::to_owned) }
         };
+        let t_group = Instant::now();
         let mut fresh: Vec<FileLint> = if g.typed { ktrs_resolve::body::pipeline::with_big_stacks(|| sources.par_iter().map(lint).collect()) } else { sources.par_iter().map(lint).collect() };
+        if ktrs_lint::engine::profile::enabled() {
+            eprintln!("lint group: {} files (typed {}) in {:?}", sources.len(), g.typed, t_group.elapsed());
+        }
         let mut group_results = Vec::with_capacity(g.files.len());
         let mut issues = Vec::new();
         let mut fresh_iter = fresh.drain(..);
@@ -731,6 +735,9 @@ fn run_lint(
     if groups.iter().any(|g| g.typed) {
         eprintln!("{n_typed} files linted with type resolution ({n_linted} not cached) in {:?}", t_lint.elapsed());
     }
+    if ktrs_lint::engine::profile::enabled() {
+        eprint!("{}", ktrs_lint::engine::profile::report(60));
+    }
     let out = match format {
         "checkstyle" => ktrs_lint::report::checkstyle(&all_issues),
         _ => ktrs_lint::report::text(&all_issues),
@@ -767,7 +774,7 @@ fn lint_file(engine: &ktrs_lint::Engine, typed_group: bool, typed: Option<&typed
     match file {
         Ok(f) => {
             let typed = typed.expect("resolved file");
-            let semantic = typed.semantic(f);
+            let semantic = ktrs_lint::engine::profile::time("<semantic index>", || typed.semantic(f));
             (engine.lint_with_semantic(path, typed.tree(f), Some(&semantic)), None)
         }
         Err(reason) => plain(Some(reason)),

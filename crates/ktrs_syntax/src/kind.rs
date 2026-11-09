@@ -20,6 +20,9 @@ macro_rules! kinds {
         }
 
         impl SyntaxKind {
+            /// Every kind, indexed by its discriminant (`SyntaxKind::ALL[k as usize] == k`).
+            pub const ALL: &'static [SyntaxKind] = &[$(SyntaxKind::$tok,)* SyntaxKind::__LAST_TOKEN, $(SyntaxKind::$node,)* SyntaxKind::__LAST];
+
             pub const fn debug_name(self) -> &'static str {
                 match self {
                     $(SyntaxKind::$tok => $tname,)*

@@ -71,6 +71,8 @@ pub struct FileContext<'a> {
     /// Whether autocorrect edits should be produced.
     pub autocorrect: bool,
     pub(crate) semantic: Option<&'a dyn ktrs_semantic::SemanticBackend>,
+    /// Unique per linted file (never 0), so per-file data can be shared by the rules of a file.
+    pub(crate) file_serial: u64,
 }
 
 impl<'a> FileContext<'a> {
