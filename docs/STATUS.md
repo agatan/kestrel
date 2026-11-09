@@ -36,14 +36,37 @@ classpaths) is exported with the private registry token obtained by Gradle itsel
 | Injected errors (4 leaf modules: type errors, warnings, then compilable lint violations) | kotlinc 20/20 diagnostics and detekt 20/20 findings at the same positions (after porting kotlinc's no-warnings-when-errors reporting, release-specific positioning and ambiguity suppression). Edit loop: `gradlew compileKotlin` of the 4 modules 28.5 s, their `detektMain` 45-55 s; `ktrs check` of the whole project 10 s (10.3 s with `--lint-task detektMain`) |
 | Experimental JVM headers vs `kotlinc -Xheader-mode` 2.4.21 (public corpus, 34 cases) | 216/223 classes byte-for-byte in decoded ABI + exact `@Metadata`, 29/34 cases; explicit `ktrs headers` command only |
 | Header-phase conformance (type/import diagnostics) | precision 97.9%, recall 94.3% |
-| Body conformance (resolution/inference, latest-LV config, 10,150 tests, 0 aborted) | TP 6,725 / FP 4,212; precision 61.5%, recall 76.2% (CANNOT_INFER_PARAMETER_TYPE reported since 2026-11-09: +734 TP / +386 FP; unstable smart cast scope 2026-11-10: -77 FP; second 2026-11-10 pass: +211 TP / -106 FP, see below; real project: 0 false errors) |
-| Checker conformance (7,366 tests, 100 aborted as on baseline; upstream implicit language settings honored) | TP 5,102 / FP 325; precision 94.0%, recall 87.8% (2026-11-10 compatibility passes: +56 TP / +3 FP, then +241 TP / +3 FP, see below) |
+| Body conformance (resolution/inference, latest-LV config, 10,150 tests, 0 aborted) | TP 6,886 / FP 4,227; precision 62.0%, recall 77.8% (CANNOT_INFER_PARAMETER_TYPE reported since 2026-11-09: +734 TP / +386 FP; unstable smart cast scope 2026-11-10: -77 FP; second 2026-11-10 pass: +211 TP / -106 FP; pass 3 (all callable-reference errors, UNSAFE_CALLABLE_REFERENCE scored): +161 TP / +15 FP, see below; real project: 0 false errors) |
+| Checker conformance (7,366 tests, 100 aborted as on baseline; upstream implicit language settings honored) | TP 5,287 / FP 287; precision 94.9%, recall 91.0% (2026-11-10 compatibility passes: +56 TP / +3 FP, then +241 TP / +3 FP, then pass 3: +185 TP / -38 FP, see below) |
 | Conformance runners | sharded child processes, < 1.4 GB, 13-19 s per suite |
 | detekt rules | 134 syntax rules + 93/93 type-resolution rules (all 43 default-active) |
 | ktlint wrapper rules | 100/100 |
 | Custom rules | YAML pattern rules (`ktrs-rules.yml`) and JS/TS script rules (embedded QuickJS); examples in `docs/examples/ktrs-rules.yml`; real-project typed lint with them: 5.2 s |
 | detekt baselines | `Detekt.baseline` files are read (Current/ManuallySuppressedIssues); findings are matched by detekt's baseline id `<rule>:<file name>:<signature>` (port of `Signatures.kt`). On the real project 482/490 baselined findings of a ported plugin rule are filtered; the rest differ in the rule port, not the signature. Creating baselines is not supported |
 | detekt plugins | `detektPlugins` jars cannot run; `ktrs check` warns about their active rules that are neither native nor ported as custom rules |
+
+## Compatibility pass 3: callable references, constants, annotation targets, upper bounds (2026-11-10)
+
+Branch `wip/compat4` (rebased onto `ab4a980`). Full body + checker runs were diffed per case after
+every step (reports in `target/compat4/{body,checkers}-{base,s1..s6,r1}.txt` of the worktree).
+
+| Step | Root cause | Body TP / FP | Checkers TP / FP |
+|---|---|---|---|
+| baseline (`9f4da45`) | | 6,725 / 4,212 | 5,102 / 325 |
+| 1. All callable-reference errors reported (OVERLOAD_RESOLUTION_AMBIGUITY, INAPPLICABLE_CANDIDATE, NONE_APPLICABLE, ...) | `computeSignatureTypes` did not apply `removeTypeVariableTypes(TypeParameter)` to the reference's resulting type, so `fun f(Long, Long)` and `fun <T> f(T, T)` were equally specific (`::maxOf` for `(Long, Long) -> Long` or a Java SAM). `getCallableReferenceAdaptation` lacked vararg adaptation (`varargParameterTypeByExpectedParameter`, RefinedVarargConversionRulesForCallableReferences) and the suspend conversion of references (`Receiver::ext` for `suspend Receiver.() -> Unit`). `resolveLhsAsType` built the LHS from the expanded class, losing type alias arguments. Unsafe receivers are UNSAFE_CALLABLE_REFERENCE (now scored: 9 TP / 4 FP) | 6,887 / 4,227 | 5,102 / 323 |
+| 2. CONST_VAL_WITH_NON_CONST_INITIALIZER on `1 < 2`, `a && b`, `x == y`, `'\n'.code.toByte()`, `"s".length`, `'a' + 1`, `(-7).mod(3)` | The CONSTANT_EVALUATION evaluator lacked comparisons, equality, boolean operators, builtin properties and most `isCompileTimeBuiltinCall` functions (FirExpressionEvaluator without IntrinsicConstEvaluation). Shadowed stdlib extensions (`fun Int.mod`) stay non-constant | 6,887 / 4,227 | 5,102 / 286 |
+| 3. WRONG_ANNOTATION_TARGET on `y: @A Int`, `@A 0`, local functions/variables/parameters and local class type parameters | FirTypeAnnotationChecker and the target check of FirExpressionAnnotationChecker were not ported; type annotations' classes were not recorded; local annotations without arguments have no `ResolvedAnnotation` (the call's type is used); local type parameter annotations were never resolved | 6,887 / 4,227 | 5,233 / 287 |
+| 4. UPPER_BOUND_VIOLATED for explicit call type arguments and function type parts | FirUpperBoundViolatedQualifiedAccessExpressionChecker was not ported, and every NewConstraintError of an inapplicable candidate became TYPE_MISMATCH (FIR: only argument/expected-type positions); function type refs were skipped as nested | 6,886 / 4,227 | 5,287 / 287 |
+
+New FPs: step 1 adds 41 (companion extensions and contextual references, experimental; 6
+INAPPLICABLE_CANDIDATE in `pcla/issues/kt67993.kt` from anonymous-object members referenced before
+their implicit return type is known, see next steps) and removes 14; step 3 adds 1
+(`annotationTargetResolvedAmbiguously.kt`, a user class named `Target`). Step 4 drops one
+duplicate ARGUMENT_TYPE_MISMATCH. The real project's 9 false errors of reporting all reference
+errors are gone: `ktrs check` output (0 errors, 1,265 warnings) is line-for-line identical to
+`r12.out` after every step and after the rebase. Self-written regressions (kotlinc 2.4.21):
+`crates/ktrs_resolve/tests/{callable_reference_expected_types,const_evaluation,annotation_targets,upper_bound_violations}.rs`.
+`cargo test --release --workspace` (after the rebase): 6,206 passed, 0 failed, 127 ignored.
 
 ## Compatibility pass 2: qualifiers, local overloads, intersection overrides, raw scopes, callable references (2026-11-10)
 
@@ -319,10 +342,15 @@ sessions are re-analyzed), its revert 11 s; `ktrs check <dir>` directly 0.3-1.5 
    Harness `project.diagnostics` has no checker diagnostics; use `checkers::tests::check_resolved`.
    Nondeterminism: compare several parallel runs and `RAYON_NUM_THREADS=1`.
 
-1. Body/calls compatibility. Next: callable references against SAM-converted Java parameters
-   (`::maxOf` for `LongBinaryOperator`) and extension-function parameters (`Receiver::ext`), then
-   report their remaining errors (pass 2, step 6); local classes declared in a lambda referenced
-   as `::C` there; raw inner classes. Done: synthetic calls (when/try/?:/!!/==, ACCEPT_SPECIFIC_TYPE for
+1. Body/calls compatibility. Next: on-demand implicit return types of local class / anonymous
+   object members used before their declaration (`ReturnTypeCalculatorWithJump` with
+   `designationMapForLocalClasses`; ignored test in `checkers/tests.rs`, most FPs of
+   `pcla/issues/kt67993.kt`); ARGUMENT_TYPE_MISMATCH instead of TYPE_MISMATCH for argument
+   positions of constraint errors (`mapConstraintSystemError`); implicit outer-class arguments of
+   inner classes on callable-reference LHSs (2.5 `ProperSupportOfInnerClassesInCallableReferenceLHS`,
+   `innerClasses/inCallableReferenceLHS`); `x::hashCode` on a nullable receiver
+   (UNSAFE_CALLABLE_REFERENCE FN); local classes declared in a lambda referenced
+as `::C` there; raw inner classes. Done: synthetic calls (when/try/?:/!!/==, ACCEPT_SPECIFIC_TYPE for
    callable references and 2.3 top-level lambdas), delegated properties (local, member and
    top-level, including provideDelegate), contract recursion guard, initialTypeOfCandidate,
    CFG levels for annotations/collection literals/augmented assignments. Delegate expressions
@@ -342,7 +370,8 @@ sessions are re-analyzed), its revert 11 s; `ktrs check <dir>` directly 0.3-1.5 
 3. Checkers: CFA checkers (the CFG is not kept with resolved bodies; UNREACHABLE_CODE, an
    extended checker, is computed when a file-level declaration's graph completes and is only
    reported to the lint semantic view, like kotlinc without `-Wextra`; bodies first resolved
-   in implicit-type mode build no graph and are not checked), const evaluation coverage,
+   in implicit-type mode build no graph and are not checked), const evaluation with
+   IntrinsicConstEvaluation (2.5: unsigned and String intrinsics),
    JVM checkers, inline/suspend, use-site annotation targets, REDUNDANT_MODALITY_MODIFIER.
 4. Resolver facts needed by lint rules: UNREACHABLE_CODE, extension `invoke`, `this.x =` in object literals, delegated local types, sources
    of for-loop/delegate calls, suspend conversion of callable references, `suspend {}`.
