@@ -401,7 +401,7 @@ impl ResolutionHost for TestHost<'_> {
     fn mark_qualifier_resolved_to_companion_recently_fixed(&mut self, _qualifier: ExprRef) {}
     fn implicit_receiver_expression(&mut self, value: &ImplicitValueRef) -> ExprRef {
         let ty = value.ty();
-        self.alloc(ExprKind::ThisReceiver { implicit_value: Some(value.clone()), is_implicit: true }, Some(ty))
+        self.alloc(ExprKind::ThisReceiver { implicit_value: Some(value.clone()), is_implicit: true, bound: None }, Some(ty))
     }
     fn build_invoke_receiver(&mut self, request: InvokeReceiverRequest) -> Option<ExprRef> {
         let e = self.alloc(ExprKind::Other { candidate: None }, None);

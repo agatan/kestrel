@@ -71,6 +71,33 @@ impl ReceiverValue {
         }
     }
 
+    /// The scope `DispatchReceiverMemberScopeTowerLevel.processMembers` looks members up in:
+    /// with CacheLocalVariableScopes, `cachedScopeIfAvailable()` of expression receivers (the
+    /// scope of the implicit receiver an explicit `this` refers to, or the cached scope of a
+    /// local variable), else `scope()`.
+    pub fn member_scope(&self, host: &dyn ResolutionHost) -> Option<ScopeRef> {
+        let ReceiverValue::Expression(ExplicitReceiver::Expr(e)) = self else { return self.scope(host) };
+        if !host.session().supports(ktrs_sema::typesystem::LanguageFeature::CacheLocalVariableScopes) {
+            return self.scope(host);
+        }
+        if let ExprKind::ThisReceiver { bound: Some(owner), .. } = host.expr_kind(*e) {
+            // `implicitValueStorage.getBySymbol(boundSymbol)?.scope()`: the receiver value of the
+            // current context, whose scope is computed once.
+            use crate::tower_data::ImplicitBoundSymbol as B;
+            use ktrs_sema::hir::ThisOwner as O;
+            let storage = &host.tower_data_context().implicit_value_storage;
+            let current = storage.implicit_values().iter().find(|v| match (v.bound_symbol, owner) {
+                (B::Class(a), O::Class(b)) => a == b,
+                (B::ExtensionReceiver(a), O::ExtensionReceiver(b)) => a == b,
+                _ => false,
+            });
+            if let Some(current) = current {
+                return current.implicit_scope(host.session().scope_session);
+            }
+        }
+        host.tower_data_context().local_variable_scope_storage.get_scope(host.resolved_variable_of(*e), || host.data_flow_variable(*e), host.resolved_type(*e), || self.scope(host))
+    }
+
     /// `scope()`.
     pub fn scope(&self, host: &dyn ResolutionHost) -> Option<ScopeRef> {
         let ss = host.session().scope_session;
@@ -515,7 +542,7 @@ fn process_members(
     functions: bool,
     consumer: &mut dyn FnMut(&mut TowerContext<'_>, LevelCandidate) -> CandidateApplicability,
 ) -> ProcessResult {
-    let Some(scope) = dispatch_receiver.scope(ctx.host) else { return ProcessResult::ScopeEmpty };
+    let Some(scope) = dispatch_receiver.member_scope(ctx.host) else { return ProcessResult::ScopeEmpty };
     let ss = ctx.host.session().scope_session;
     let collect = |scope: ScopeRef, out: &mut Vec<CallableSymbol>| -> ProcessResult {
         let mut result = ProcessResult::ScopeEmpty;

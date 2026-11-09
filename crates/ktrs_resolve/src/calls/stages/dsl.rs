@@ -46,7 +46,7 @@ fn implicit_value_of(host: &dyn ResolutionHost, a: &AtomRef) -> Option<ImplicitV
                 _ => *e,
             };
             match host.expr_kind(e) {
-                ExprKind::ThisReceiver { implicit_value: Some(v), is_implicit: true } => Some(v),
+                ExprKind::ThisReceiver { implicit_value: Some(v), is_implicit: true, .. } => Some(v),
                 _ => None,
             }
         }

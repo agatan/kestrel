@@ -154,24 +154,32 @@ impl ResultsWriter {
         self.writes
     }
 
-    /// `finallySubstituteOrSelf` + `approximateIfNeeded` (types of expressions).
+    /// `finallySubstituteOrSelf` (lambda signatures, callable reference types): the final
+    /// substitution with integer literal types approximated.
     fn finally_substitute(&self, host: &dyn ResolutionHost, t: TypeId) -> TypeId {
-        let ctx = host.session().ctx;
-        let s = self.substitutor.substitute_or_self(ctx, t);
-        let s = remove_exact_attribute(s);
-        host.session().approximator.approximate_to_super_type(s, TypeApproximatorConfiguration::FinalApproximationAfterResolutionAndInference).unwrap_or(s)
+        let s = self.substitutor.substitute_or_self(host.session().ctx, t);
+        ktrs_sema::typesystem::integer_literals::approximate_integer_literal_type(s, None)
+    }
+
+    /// `substituteType` (result types of calls and accesses): the final substitution,
+    /// approximated with `IntermediateApproximationToSupertypeAfterCompletionInK2`, which keeps
+    /// captured types (`a.get(0)` of `a: Array<*>` is `CapturedType(*)`), without `@Exact`.
+    fn substitute_result_type(&self, host: &dyn ResolutionHost, t: TypeId) -> TypeId {
+        let s = self.finally_substitute(host, t);
+        let s = host.session().approximator.approximate_to_super_type(s, TypeApproximatorConfiguration::IntermediateApproximationToSupertypeAfterCompletionInK2).unwrap_or(s);
+        remove_exact_attribute(s)
     }
 
     /// The final result type of the top-level call (`resultType` after the writer).
     pub fn final_type_of_call(&self, host: &dyn ResolutionHost, _candidate: &CandidateRef, initial_type: TypeId) -> TypeId {
-        self.finally_substitute(host, initial_type)
+        self.substitute_result_type(host, initial_type)
     }
 
     /// Writes a completed call and its argument tree.
     pub fn write_call(&mut self, host: &dyn ResolutionHost, candidate: &CandidateRef) {
         let ctx = host.session().ctx;
         let initial = super::initial_type_of_candidate(host, candidate);
-        let result_type = self.finally_substitute(host, initial);
+        let result_type = self.substitute_result_type(host, initial);
         let callee = if candidate.is_successful() {
             CalleeWrite::Resolved(candidate.symbol())
         } else {

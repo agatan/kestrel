@@ -107,13 +107,20 @@ impl BodyResolver {
 
     /// Writes a `NamedReference` into the callee of `id` (and its type).
     pub(super) fn store_named_reference(&mut self, id: ExprId, reference: NamedReference, call_source: Option<Source>) {
+        self.store_named_reference_impl(id, reference, call_source, false)
+    }
+
+    /// `store_named_reference`; `is_lhs_of_assignment` (`callSite is FirVariableAssignment` in
+    /// `resolveVariableAccessAndSelectCandidate`): a resolved reference's type is approximated to
+    /// a subtype (`x.foo = ..` with `x: Base<*>` and `foo: Inv<T>?` expects `Nothing?`).
+    fn store_named_reference_impl(&mut self, id: ExprId, reference: NamedReference, call_source: Option<Source>, is_lhs_of_assignment: bool) {
         let r = self.xref(id);
         match reference {
             NamedReference::Resolved { name, symbol, source, candidate } => match candidate_symbol_to_resolved(symbol) {
                 Some(s) => {
                     self.set_callee(id, Reference::ResolvedNamed { name, symbol: s, kind: ResolvedReferenceKind::Plain, source });
                     self.write_receivers_of_candidate(id, &candidate);
-                    self.store_type_from_callee(id, false);
+                    self.store_type_from_callee(id, is_lhs_of_assignment);
                 }
                 None => {
                     let d = self.cone(ConeDiagnostic::Unsupported { reason: "error symbol".into() });
@@ -216,7 +223,7 @@ impl BodyResolver {
                 self.alloc(self.e(id).source, ExprKind::ResolvedReifiedParameterReference { param: p }, Some(t))
             }
             VariableAccessResult::Access(reference) => {
-                self.store_named_reference(id, reference, None);
+                self.store_named_reference_impl(id, reference, None, matches!(mode, ResolutionMode::AssignmentLValue));
                 id
             }
         }
@@ -1023,9 +1030,9 @@ impl ResolutionHost for BodyResolver {
             ExprKind::CheckNotNull { argument } => K::CheckNotNull { argument: xref(*argument), candidate: self.calls.candidate_of.get(&r).cloned() },
             ExprKind::CheckedSafeCallSubject { original_receiver } => K::CheckedSafeCallSubject { original_receiver: xref(*original_receiver) },
             ExprKind::QualifiedAccess { callee: Reference::BoundThis(t), .. } => {
-                K::ThisReceiver { implicit_value: self.implicit_values_of.get(&r).cloned(), is_implicit: t.is_implicit }
+                K::ThisReceiver { implicit_value: self.implicit_values_of.get(&r).cloned(), is_implicit: t.is_implicit, bound: t.bound }
             }
-            ExprKind::QualifiedAccess { callee: Reference::This { .. }, .. } => K::ThisReceiver { implicit_value: None, is_implicit: false },
+            ExprKind::QualifiedAccess { callee: Reference::This { .. }, .. } => K::ThisReceiver { implicit_value: None, is_implicit: false, bound: None },
             ExprKind::QualifiedAccess { callee: Reference::Super { .. }, .. } => K::SuperReceiver,
             ExprKind::Literal { value, .. } => K::Literal {
                 rendered_value: match value {
@@ -1064,6 +1071,23 @@ impl ResolutionHost for BodyResolver {
 
     fn prepare_return_type(&mut self, symbol: CallableSymbol) {
         self.jump_to_local_class_member(symbol);
+    }
+
+    fn resolved_variable_of(&self, r: ExprRef) -> Option<CallableSymbol> {
+        let (body, e) = self.deref_xref(r);
+        let arena = self.arena_of(body).expect("live expression arena");
+        let e = match &arena.expr(e).kind {
+            ExprKind::SmartCast { original, .. } => *original,
+            _ => e,
+        };
+        match &arena.expr(e).kind {
+            ExprKind::QualifiedAccess { callee: Reference::ResolvedNamed { symbol: ResolvedSymbol::Callable(c), .. }, .. } => Some(*c),
+            _ => None,
+        }
+    }
+
+    fn data_flow_variable(&self, r: ExprRef) -> Option<crate::dfa::variables::DataFlowVariable> {
+        self.dfa.get_or_create_variable(self, r)
     }
 
     fn inference_session(&self) -> Option<completion::InferenceSession> {

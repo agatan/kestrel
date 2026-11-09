@@ -64,7 +64,7 @@ fn receiver_of(host: &dyn ResolutionHost, expr: &AtomExpr, ty: TypeId) -> Receiv
                 ExprKind::SuperReceiver => {
                     r.super_this_type = host.tower_data_context().implicit_value_storage.last_dispatch_receiver().map(|this| this.ty());
                 }
-                ExprKind::ThisReceiver { implicit_value, is_implicit } => {
+                ExprKind::ThisReceiver { implicit_value, is_implicit, .. } => {
                     r.is_explicit = !is_implicit;
                     r.this_bound = Some(implicit_value.as_ref().and_then(|v| bound_class(&v.bound_symbol)));
                 }

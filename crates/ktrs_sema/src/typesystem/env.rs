@@ -106,6 +106,8 @@ pub enum LanguageFeature {
     EagerLambdaAnalysis,
     // ---- call resolution (fir .../resolve/calls)
     CallableReferenceOverloadResolutionInLambda,
+    /// `DispatchReceiverMemberScopeTowerLevel` reuses the scopes of local variable receivers.
+    CacheLocalVariableScopes,
     CallableReferencesWithBoundCompanionDontWinOverDefaultImports,
     CheckLambdaAgainstTypeVariableContradictionInResolution,
     CompanionBlocks,
@@ -184,6 +186,7 @@ impl LanguageFeature {
         LanguageFeature::ForbidInferringTypeVariablesIntoEmptyIntersection,
         LanguageFeature::EagerLambdaAnalysis,
         LanguageFeature::CallableReferenceOverloadResolutionInLambda,
+        LanguageFeature::CacheLocalVariableScopes,
         LanguageFeature::CallableReferencesWithBoundCompanionDontWinOverDefaultImports,
         LanguageFeature::CheckLambdaAgainstTypeVariableContradictionInResolution,
         LanguageFeature::CompanionBlocks,
@@ -224,6 +227,7 @@ impl LanguageFeature {
                 LanguageVersion::KOTLIN_2_2
             }
             ContextParameters
+            | CacheLocalVariableScopes
             | DontMakeExplicitNullableJavaTypeArgumentsFlexible
             | SkipHiddenObjectsInResolution
             | ProperlyCheckUpperBoundsViolationsWhenCreatingFreshVariables

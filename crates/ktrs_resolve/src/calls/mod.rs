@@ -304,7 +304,7 @@ pub enum ExprKind {
     CheckedSafeCallSubject { original_receiver: ExprRef },
     /// `FirThisReceiverExpression` (explicit `this`, or an implicit receiver materialized by
     /// body resolution).
-    ThisReceiver { implicit_value: Option<ImplicitValueRef>, is_implicit: bool },
+    ThisReceiver { implicit_value: Option<ImplicitValueRef>, is_implicit: bool, bound: Option<ktrs_sema::hir::ThisOwner> },
     /// `FirSuperReceiverExpression`.
     SuperReceiver,
     /// `FirLiteralExpression` (`value?.toString()` for `ConeFunctionExpectedError`).
@@ -355,6 +355,17 @@ pub trait ResolutionHost {
     /// along `designationMapForLocalClasses`). Called for every candidate symbol before its
     /// candidate is created, so that [`Self::return_type`] finds the type.
     fn prepare_return_type(&mut self, _symbol: CallableSymbol) {}
+
+    /// `receiverExpression.toResolvedCallableSymbol()` (through smart casts): the variable a
+    /// receiver expression reads, the key of `LocalVariableScopeStorage`.
+    fn resolved_variable_of(&self, _e: ExprRef) -> Option<CallableSymbol> {
+        None
+    }
+
+    /// `dataFlowAnalyzer.getOrCreateVariable(receiverExpression)`.
+    fn data_flow_variable(&self, _e: ExprRef) -> Option<crate::dfa::variables::DataFlowVariable> {
+        None
+    }
 
     /// Materializes a `FirResolvedQualifier` (`buildResolvedQualifierForClass`,
     /// `toImplicitResolvedQualifierReceiver`) as an expression.

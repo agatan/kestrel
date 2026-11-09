@@ -529,6 +529,50 @@ impl ImplicitValueStorage {
     }
 }
 
+/// `LocalVariableScopeStorage` (CacheLocalVariableScopes): the member scopes of local variable
+/// receivers, reused per (data flow variable, type), so that `a.set(0, a.get(0))` on
+/// `a: Array<*>` captures the star projection once. Every `addLocalVariable` starts an empty
+/// cache for its symbol; contexts derived from it (snapshots of lambdas) share that cache.
+#[derive(Clone, Default)]
+pub struct LocalVariableScopeStorage {
+    variables: Rc<Vec<(CallableSymbol, Rc<LocalVariableScopes>)>>,
+}
+
+type LocalVariableScopes = std::cell::RefCell<rustc_hash::FxHashMap<(crate::dfa::variables::DataFlowVariable, ktrs_sema::types::TypeId), Option<crate::member_scopes::ScopeRef>>>;
+
+impl std::fmt::Debug for LocalVariableScopeStorage {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "LocalVariableScopeStorage({} variables)", self.variables.len())
+    }
+}
+
+impl LocalVariableScopeStorage {
+    /// `addLocalVariable(symbol)`.
+    fn add_local_variable(&self, symbol: CallableSymbol) -> LocalVariableScopeStorage {
+        LocalVariableScopeStorage { variables: adding(&self.variables, [(symbol, Rc::default())]) }
+    }
+
+    /// `getScope(receiverValue, getDataFlowVariable)`: `compute` (`receiverValue.scope()`) unless
+    /// the receiver is a stored local variable with a data flow variable.
+    pub fn get_scope(
+        &self,
+        symbol: Option<CallableSymbol>,
+        variable: impl FnOnce() -> Option<crate::dfa::variables::DataFlowVariable>,
+        ty: ktrs_sema::types::TypeId,
+        compute: impl FnOnce() -> Option<crate::member_scopes::ScopeRef>,
+    ) -> Option<crate::member_scopes::ScopeRef> {
+        let Some(scopes) = symbol.and_then(|s| self.variables.iter().rev().find(|(v, _)| *v == s)) else { return compute() };
+        let Some(variable) = variable() else { return compute() };
+        let key = (variable, ty);
+        if let Some(scope) = scopes.1.borrow().get(&key) {
+            return *scope;
+        }
+        let scope = compute();
+        scopes.1.borrow_mut().insert(key, scope);
+        scope
+    }
+}
+
 /// `FirTowerDataContext`.
 #[derive(Clone, Default, Debug)]
 pub struct FirTowerDataContext {
@@ -537,6 +581,7 @@ pub struct FirTowerDataContext {
     classes_under_initialization: Rc<Vec<ClassSymbol>>,
     local_scopes: Rc<Vec<FirLocalScope>>,
     non_local_tower_data_elements: Rc<Vec<FirTowerDataElement>>,
+    pub local_variable_scope_storage: LocalVariableScopeStorage,
 }
 
 fn adding<T: Clone>(v: &Rc<Vec<T>>, items: impl IntoIterator<Item = T>) -> Rc<Vec<T>> {
@@ -602,7 +647,7 @@ impl FirTowerDataContext {
     pub fn add_local_variable(&self, name: Name, symbol: CallableSymbol) -> FirTowerDataContext {
         let Some(old_last_scope) = self.local_scopes.last() else { return self.clone() };
         let new_last_scope = old_last_scope.store_variable(name, symbol);
-        self.replace_last_local_scope(new_last_scope)
+        FirTowerDataContext { local_variable_scope_storage: self.local_variable_scope_storage.add_local_variable(symbol), ..self.replace_last_local_scope(new_last_scope) }
     }
 
     /// `setLastLocalScope(newLastScope)`.
@@ -739,6 +784,7 @@ impl FirTowerDataContext {
             classes_under_initialization: self.classes_under_initialization.clone(),
             local_scopes: self.local_scopes.clone(),
             non_local_tower_data_elements: Rc::new(self.non_local_tower_data_elements.iter().map(|e| e.create_snapshot(keep_mutable, &mut mapper)).collect()),
+            local_variable_scope_storage: self.local_variable_scope_storage.clone(),
         }
     }
 
