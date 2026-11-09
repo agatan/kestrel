@@ -100,13 +100,29 @@ impl BodyResolver {
         match r {
             DeclRef::File(_) => self.transform_file_annotations(&annotations),
             DeclRef::Local(d) => {
-                let mut out = Vec::with_capacity(annotations.len());
-                for a in annotations {
-                    out.push(self.transform_expr(a, ResolutionMode::ContextIndependent));
+                self.transform_local_annotations(d);
+                // `transformTypeParameter`: the annotations of the type parameters of a local
+                // class or callable.
+                let type_parameters: Vec<DeclId> = match &self.arena.decls[d.idx()].kind {
+                    DeclKind::Class(c) => c.type_parameters.to_vec(),
+                    DeclKind::Function(f) => f.type_parameters.to_vec(),
+                    DeclKind::Property(p) => p.type_parameters.to_vec(),
+                    _ => Vec::new(),
+                };
+                for p in type_parameters {
+                    self.transform_local_annotations(p);
                 }
-                self.arena.decls[d.idx()].annotations = out.into();
             }
         }
+    }
+
+    fn transform_local_annotations(&mut self, d: DeclId) {
+        let annotations = self.arena.decls[d.idx()].annotations.to_vec();
+        let mut out = Vec::with_capacity(annotations.len());
+        for a in annotations {
+            out.push(self.transform_expr(a, ResolutionMode::ContextIndependent));
+        }
+        self.arena.decls[d.idx()].annotations = out.into();
     }
 
     /// `transformDeclaration` dispatch.

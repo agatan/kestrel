@@ -29,7 +29,7 @@ fn declaration_checkers() -> DeclarationCheckers {
 
 fn expression_checkers() -> ExpressionCheckers {
     ExpressionCheckers {
-        basic: vec![deprecation::deprecation_checker, opt_in::opt_in_usage_access_checker],
+        basic: vec![deprecation::deprecation_checker, opt_in::opt_in_usage_access_checker, annotation_target::expression_annotation_checker],
         resolved_qualifier: vec![deprecation::deprecated_qualifier_checker],
         type_operator_call: vec![cast_operators::cast_operators_checker],
         qualified_access_expression: vec![data_class_copy::data_class_copy_usage_checker],
@@ -48,6 +48,6 @@ fn expression_checkers() -> ExpressionCheckers {
 
 fn type_checkers() -> TypeCheckers {
     TypeCheckers {
-        type_ref: vec![deprecation::deprecated_type_checker, opt_in::opt_in_usage_type_ref_checker, upper_bound::upper_bound_violated_type_checker, redundant_nullable::redundant_nullable_checker, platform_class_mapped::platform_class_mapped_to_kotlin_type_ref_checker],
+        type_ref: vec![deprecation::deprecated_type_checker, opt_in::opt_in_usage_type_ref_checker, upper_bound::upper_bound_violated_type_checker, redundant_nullable::redundant_nullable_checker, platform_class_mapped::platform_class_mapped_to_kotlin_type_ref_checker, annotation_target::type_annotation_checker],
     }
 }

@@ -2,7 +2,8 @@
 //! src/org/jetbrains/kotlin/fir/analysis/checkers/declaration/FirAnnotationChecker.kt and
 //! `getAllowedAnnotationTargets` of FirAnnotationHelpers.kt from the Kotlin project (Copyright
 //! 2010-2026 JetBrains s.r.o. and Kotlin Programming Language contributors, Apache License 2.0).
-//! Modified: translated to Rust. Only annotations without a use-site target are checked:
+//! Modified: translated to Rust. Also type/FirTypeAnnotationChecker.kt and the target check of
+//! expression/FirExpressionAnnotationChecker.kt. Only annotations without a use-site target are checked:
 //! `checkAnnotationUseSiteTarget` and the distribution of use-site targeted annotations to
 //! accessors and fields are not ported.
 
@@ -10,7 +11,7 @@ use ktrs_sema::hir::{DeclKind, ExprKind};
 use ktrs_sema::standard::standard_class_ids;
 use ktrs_sema::symbols::{ClassSymbol, ConstValue};
 
-use crate::checkers::context::{CheckerContext, DeclNode, Reporter};
+use crate::checkers::context::{Arena, CheckerContext, DeclNode, ExprNode, Reporter, TypeRefNode};
 use crate::checkers::helpers::fully_expanded;
 use crate::checkers::targets::{actual_target_list, DeclPosition, KotlinTarget};
 
@@ -34,29 +35,77 @@ pub fn annotation_target_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, rep
     let actual = actual_target_list(ctx.tree, ctx.language(), d.arena, d.decl, &pos);
     for &a in &d.decl.annotations {
         let call = d.arena.expr(a);
-        let ExprKind::AnnotationCall { use_site_target: None, resolved, .. } = &call.kind else { continue };
-        let Some(applicable) = annotation_class(ctx, d, a, resolved.as_deref()).and_then(|t| allowed_targets(ctx, t)) else { continue };
+        let ExprKind::AnnotationCall { use_site_target: None, .. } = &call.kind else { continue };
+        let Some(applicable) = allowed_targets_of_call(ctx, d.arena, a) else { continue };
         let fits = |targets: &[KotlinTarget]| targets.iter().any(|t| applicable.contains(t));
         if fits(&actual.default_targets) || fits(&actual.can_be_substituted) {
             continue;
         }
         let description = actual.default_targets.first().map_or("unidentified target", |t| t.description());
-        let rendered: Vec<&str> = applicable.iter().map(|t| t.description()).collect();
-        reporter.report(call.source, "WRONG_ANNOTATION_TARGET", vec![description.into(), rendered.join(", ")]);
+        report_wrong_target(reporter, call, description, &applicable);
     }
 }
 
 /// The annotation type: resolved by body resolution in body arenas, by the TYPES phase
 /// (`annotation_classes`) for non-local declarations; `None` when unresolved.
-fn annotation_class(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, a: ktrs_sema::hir::ExprId, resolved: Option<&ktrs_sema::hir::ResolvedAnnotation>) -> Option<ktrs_sema::types::TypeId> {
-    if let Some(r) = resolved {
+fn annotation_class(ctx: &CheckerContext<'_>, arena: Arena<'_>, a: ktrs_sema::hir::ExprId) -> Option<ktrs_sema::types::TypeId> {
+    let call = arena.expr(a);
+    if let ExprKind::AnnotationCall { resolved: Some(r), .. } = &call.kind {
         return Some(r.ty);
     }
-    if !d.arena.is_file() {
-        return None;
+    if !arena.is_file() {
+        // `annotationTypeRef.coneType` of an annotation without arguments to resolve.
+        return call.ty;
     }
     let class = *ctx.r.session(ctx.session).annotation_classes[ctx.file_idx as usize].get()?.get(&a)?;
     Some(ktrs_sema::types::TypeId::class(class, ktrs_sema::types::Args::new(), false))
+}
+
+/// The targets an annotation call of `arena` allows (`None`: unresolved, all targets).
+fn allowed_targets_of_call(ctx: &CheckerContext<'_>, arena: Arena<'_>, a: ktrs_sema::hir::ExprId) -> Option<Vec<KotlinTarget>> {
+    annotation_class(ctx, arena, a).and_then(|t| allowed_targets(ctx, t))
+}
+
+fn report_wrong_target(reporter: &mut Reporter<'_>, call: &ktrs_sema::hir::Expr, target: &str, applicable: &[KotlinTarget]) {
+    let rendered: Vec<&str> = applicable.iter().map(|t| t.description()).collect();
+    reporter.report(call.source, "WRONG_ANNOTATION_TARGET", vec![target.into(), rendered.join(", ")]);
+}
+
+/// `FirTypeAnnotationChecker` (annotations without a use-site target; `@receiver:`-style
+/// targets and `@ExtensionFunctionType` are not checked).
+pub fn type_annotation_checker(ctx: &CheckerContext<'_>, t: &TypeRefNode<'_>, reporter: &mut Reporter<'_>) {
+    for &a in &t.type_ref.annotations {
+        let call = t.arena.expr(a);
+        let ExprKind::AnnotationCall { use_site_target: None, .. } = &call.kind else { continue };
+        if !call.source.is_real() {
+            continue;
+        }
+        let Some(applicable) = allowed_targets_of_call(ctx, t.arena, a) else { continue };
+        if !applicable.contains(&KotlinTarget::Type) {
+            report_wrong_target(reporter, call, KotlinTarget::Type.description(), &applicable);
+        }
+    }
+}
+
+/// `FirExpressionAnnotationChecker` (WRONG_ANNOTATION_TARGET; the use-site target and repeated
+/// annotation checks are not ported).
+pub fn expression_annotation_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, reporter: &mut Reporter<'_>) {
+    let annotations = e.arena.expr_annotations(e.id);
+    if annotations.is_empty() || matches!(e.expr.kind, ExprKind::Error { .. }) {
+        return;
+    }
+    // No WRONG_ANNOTATION_TARGET on a block (KT-52175).
+    if matches!(e.expr.kind, ExprKind::Block { .. }) && e.expr.source.is_real() {
+        return;
+    }
+    for &a in annotations {
+        let call = e.arena.expr(a);
+        let ExprKind::AnnotationCall { .. } = &call.kind else { continue };
+        let Some(applicable) = allowed_targets_of_call(ctx, e.arena, a) else { continue };
+        if !applicable.contains(&KotlinTarget::Expression) {
+            report_wrong_target(reporter, call, KotlinTarget::Expression.description(), &applicable);
+        }
+    }
 }
 
 /// `FirAnnotation.getAllowedAnnotationTargets`: `None` for an unresolved annotation type (all

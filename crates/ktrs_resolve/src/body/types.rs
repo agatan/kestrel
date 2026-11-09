@@ -42,13 +42,20 @@ impl BodyResolver {
             }
         }
         let classes = self.context.containing_class_declarations.clone();
-        let (resolved, diagnostics) = {
+        let (resolved, diagnostics, annotation_classes) = {
             let mut resolver = TypeResolver::for_body(self.r, self.session, self.file_idx, &self.arena, &self.local_symbols);
             resolver.bare_types_allowed = bare;
             let cfg = TypeResolutionConfiguration { scopes: &scopes, containing_classes: &classes };
             let r = resolver.resolve_type_ref(cfg, id);
-            (r, std::mem::take(&mut resolver.diagnostics))
+            (r, std::mem::take(&mut resolver.diagnostics), std::mem::take(&mut resolver.type_annotation_classes))
         };
+        // `annotationTypeRef.coneType` of the type annotations.
+        for (a, class) in annotation_classes {
+            let e = &mut self.arena.exprs[a.idx()];
+            if e.ty.is_none() {
+                e.ty = Some(TypeId::class(class, ktrs_sema::types::Args::new(), false));
+            }
+        }
         let real = self.arena.type_ref(id).source.is_real();
         if real {
             self.diagnostics.extend(diagnostics);

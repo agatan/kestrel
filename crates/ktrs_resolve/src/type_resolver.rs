@@ -186,6 +186,9 @@ pub struct TypeResolver<'a> {
     pub bare_types_allowed: bool,
     /// Diagnostics of error type refs met so far.
     pub diagnostics: Vec<Diagnostic>,
+    /// Resolved classes of the type annotations met so far (`annotationTypeRef` of the
+    /// annotations of a type ref, read by the type annotation checker).
+    pub type_annotation_classes: Vec<(ktrs_sema::hir::ExprId, ClassId)>,
 }
 
 fn part_args(p: &QualifierPart) -> &[TypeProjectionRef] {
@@ -204,6 +207,7 @@ impl<'a> TypeResolver<'a> {
             expand_type_aliases,
             bare_types_allowed: false,
             diagnostics: Vec::new(),
+            type_annotation_classes: Vec::new(),
         }
     }
 
@@ -406,6 +410,7 @@ impl<'a> TypeResolver<'a> {
         let ids = standard_class_ids();
         for &a in annotations {
             let Some(class_id) = self.resolve_annotation_type(cfg, a) else { continue };
+            self.type_annotation_classes.push((a, class_id));
             if class_id == ids.annotations.extension_function_type {
                 if allow_extension_function_type {
                     attrs.flags |= attr_flags::EXTENSION_FUNCTION_TYPE;

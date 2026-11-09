@@ -61,6 +61,7 @@ pub fn resolve_file(r: &Resolver, session: SessionId, file_idx: u32) {
     }
     let diagnostics = std::mem::take(&mut w.tr.diagnostics);
     r.sink.report_all(diagnostics);
+    w.annotation_classes.extend(std::mem::take(&mut w.tr.type_annotation_classes));
     let _ = s.annotation_classes[file_idx as usize].set(std::mem::take(&mut w.annotation_classes));
 }
 
