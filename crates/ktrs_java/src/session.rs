@@ -10,11 +10,11 @@
 
 use std::cell::RefCell;
 use std::path::PathBuf;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, LazyLock, OnceLock};
 
-use ktrs_jvm::{ClassFile, Classpath, RootId};
+use ktrs_jvm::{ClassFile, Classpath, RootId, RootKey};
 use ktrs_sema::name::{ClassId, FqName, Name};
-use parking_lot::RwLock;
+use parking_lot::{Mutex, RwLock};
 use rustc_hash::FxHashMap;
 
 use crate::binary::{self, BinaryClassHeader};
@@ -64,19 +64,72 @@ struct SourceIndex {
     packages: rustc_hash::FxHashSet<FqName>,
 }
 
-struct BinaryEntry {
+/// What a binary class entry derives from class files alone (the class's own, and for a nested
+/// class its outer class's in the same root): shared by every session through [`HEADERS`].
+struct SharedEntry {
     header: BinaryClassHeader,
-    root: RootId,
     path: String,
     has_outer: bool,
 }
+
+/// A binary class of this session's classpath: the shared header and the classpath root (a
+/// per-classpath index) it was found in.
+#[derive(Clone)]
+struct BinaryEntry {
+    shared: Arc<SharedEntry>,
+    root: RootId,
+}
+
+/// A class located in a root: the key of everything derived from class files.
+type RootClass = (RootKey, ClassId);
+
+/// How a class id resolved in the classpath a binary model was built with (`None`: absent).
+type Resolution = (ClassId, Option<RootKey>);
+
+/// A binary class model and the resolutions of every class its build asked about: valid in any
+/// binary-only session that resolves those classes to the same roots (see
+/// `JavaModelSession::binary_model`).
+struct SharedModel {
+    resolutions: Box<[Resolution]>,
+    class: Arc<JavaClass>,
+}
+
+const SHARDS: usize = 64;
+
+/// A process-wide map from located classes, sharded by key hash.
+struct RootClassMap<V> {
+    shards: Box<[RwLock<FxHashMap<RootClass, V>>]>,
+}
+
+impl<V: Clone> RootClassMap<V> {
+    fn new() -> Self {
+        RootClassMap { shards: (0..SHARDS).map(|_| RwLock::new(FxHashMap::default())).collect() }
+    }
+
+    fn shard(&self, key: &RootClass) -> &RwLock<FxHashMap<RootClass, V>> {
+        use std::hash::BuildHasher;
+        &self.shards[(rustc_hash::FxBuildHasher.hash_one(key) >> 40) as usize % SHARDS]
+    }
+
+    fn get(&self, key: &RootClass) -> Option<V> {
+        self.shard(key).read().get(key).cloned()
+    }
+}
+
+/// Class file headers by located class. Sessions of different classpaths read the same roots
+/// (jars are shared through `RootCache`), so a header is read once per process, not per session.
+static HEADERS: LazyLock<RootClassMap<Option<Arc<SharedEntry>>>> = LazyLock::new(RootClassMap::new);
+
+/// Binary class models by located class, one per distinct resolution of the classes they refer
+/// to (usually one: most classpaths agree on where a class's references live).
+static MODELS: LazyLock<RootClassMap<Arc<[Arc<SharedModel>]>>> = LazyLock::new(RootClassMap::new);
 
 pub struct JavaModelSession {
     classpath: Classpath,
     external: Option<Box<dyn ExternalClassProvider>>,
     sources: Vec<SourceSlot>,
     index: OnceLock<std::result::Result<SourceIndex, String>>,
-    binary_entries: RwLock<FxHashMap<ClassId, Option<Arc<BinaryEntry>>>>,
+    binary_entries: RwLock<FxHashMap<ClassId, Option<BinaryEntry>>>,
     classes: RwLock<FxHashMap<ClassId, Arc<JavaClass>>>,
     source_supertypes: RwLock<FxHashMap<ClassId, Arc<[JavaClassifierType]>>>,
     direct_supertype_ids: RwLock<FxHashMap<ClassId, Arc<[ClassId]>>>,
@@ -133,22 +186,72 @@ impl JavaModelSession {
             return Ok(Some(c.clone()));
         }
         let built = if let Some(r) = self.source_class(id)? {
-            source::build_class(self, &r)?
+            Arc::new(source::build_class(self, &r)?)
         } else if let Some(e) = self.binary_entry(id)? {
-            let bytes = self.read_root(e.root, &e.path)?;
-            let class = ClassFile::parse(&bytes)?;
-            let origin = JavaClassOrigin::Binary {
-                root: self.classpath.root_key(e.root),
-                path: e.path.as_str().into(),
-            };
-            binary::build_class(self, &class, &e.header, origin, e.has_outer)?
+            if self.is_binary_only() {
+                self.binary_model(id, &e)?
+            } else {
+                Arc::new(self.build_binary(self, &e)?)
+            }
         } else {
             return Ok(None);
         };
-        let built = Arc::new(built);
         Ok(Some(
             self.classes.write().entry(id).or_insert(built).clone(),
         ))
+    }
+
+    /// Whether every [`Env`] answer of this session is a function of where its classpath locates
+    /// classes (no Java sources, no Kotlin classes): then binary models can be shared.
+    fn is_binary_only(&self) -> bool {
+        self.sources.is_empty() && self.external.is_none()
+    }
+
+    fn build_binary(&self, env: &dyn Env, e: &BinaryEntry) -> Result<JavaClass> {
+        let bytes = self.read_root(e.root, &e.shared.path)?;
+        let class = ClassFile::parse(&bytes)?;
+        let origin = JavaClassOrigin::Binary {
+            root: self.classpath.root_key(e.root),
+            path: e.shared.path.as_str().into(),
+        };
+        binary::build_class(env, &class, &e.shared.header, origin, e.shared.has_outer)
+    }
+
+    /// The model of binary class `id` of a binary-only session, shared with every other such
+    /// session that resolves the classes the model refers to the same way. A binary build asks
+    /// its environment only `class_exists`, `class_shape` and `binary_class_maps_internal_name`
+    /// (see [`Recorder`]); their answers are functions of the class files at the roots the
+    /// classpath locates the asked classes in, so equal resolutions give an equal model.
+    fn binary_model(&self, id: ClassId, e: &BinaryEntry) -> Result<Arc<JavaClass>> {
+        let key = (self.classpath.root_key(e.root), id);
+        let known = MODELS.get(&key);
+        for m in known.iter().flat_map(|v| v.iter()) {
+            if self.resolves_as(&m.resolutions)? {
+                return Ok(m.class.clone());
+            }
+        }
+        let recorder = Recorder { session: self, resolutions: Mutex::new(Vec::new()) };
+        let class = Arc::new(self.build_binary(&recorder, e)?);
+        let mut resolutions = recorder.resolutions.into_inner();
+        resolutions.sort_unstable();
+        resolutions.dedup();
+        let model = Arc::new(SharedModel { resolutions: resolutions.into(), class: class.clone() });
+        let mut shard = MODELS.shard(&key).write();
+        let entry = shard.entry(key).or_insert_with(|| Arc::from([]));
+        if !entry.iter().any(|m| m.resolutions == model.resolutions) {
+            *entry = entry.iter().cloned().chain(std::iter::once(model)).collect();
+        }
+        Ok(class)
+    }
+
+    /// Whether this session resolves every recorded class as recorded.
+    fn resolves_as(&self, resolutions: &[Resolution]) -> Result<bool> {
+        for &(id, root) in resolutions {
+            if self.located_root(id)? != root {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     /// `JavaClassFinder.findPackage != null`: the package has Java sources (or is an ancestor of
@@ -324,15 +427,17 @@ impl JavaModelSession {
 
     /// `readBinaryJavaClass` up to the header: nested classes are found next to their outer
     /// class file, through the outer class's own `InnerClasses` entries.
-    fn binary_entry(&self, id: ClassId) -> Result<Option<Arc<BinaryEntry>>> {
+    fn binary_entry(&self, id: ClassId) -> Result<Option<BinaryEntry>> {
         if let Some(e) = self.binary_entries.read().get(&id) {
             return Ok(e.clone());
         }
-        let entry = self.read_binary_entry(id)?.map(Arc::new);
+        let entry = self.read_binary_entry(id)?;
         self.binary_entries.write().insert(id, entry.clone());
         Ok(entry)
     }
 
+    /// `readBinaryJavaClass` up to the header: nested classes are found next to their outer
+    /// class file, through the outer class's own `InnerClasses` entries.
     fn read_binary_entry(&self, id: ClassId) -> Result<Option<BinaryEntry>> {
         if id.is_local() {
             return Ok(None);
@@ -341,68 +446,62 @@ impl JavaModelSession {
             let Some(outer_entry) = self.binary_entry(outer)? else {
                 return Ok(None);
             };
-            let Some(access) = outer_entry.header.own_inner_class_access(id.short_name()) else {
-                return Ok(None);
-            };
-            let path = format!(
-                "{}${}.class",
-                outer_entry.header.internal_name,
-                id.short_name()
-            );
-            let Some(bytes) = self
-                .classpath
-                .root(outer_entry.root)
-                .ok()
-                .map(|r| r.read(&path))
-                .transpose()?
-                .flatten()
-            else {
-                return Ok(None);
-            };
+            let root = outer_entry.root;
+            let shared = self.shared_entry(root, id, || {
+                let outer = &outer_entry.shared.header;
+                let Some(access) = outer.own_inner_class_access(id.short_name()) else {
+                    return Ok(None);
+                };
+                let path = format!("{}${}.class", outer.internal_name, id.short_name());
+                let Some(bytes) = self.classpath.root(root).ok().map(|r| r.read(&path)).transpose()?.flatten() else {
+                    return Ok(None);
+                };
+                let class = ClassFile::parse(&bytes)?;
+                let header = binary::read_header(&class, id, Some((outer, access)))?;
+                Ok(Some(SharedEntry { header, path, has_outer: true }))
+            })?;
+            return Ok(shared.map(|shared| BinaryEntry { shared, root }));
+        }
+        let path = top_level_class_path(id);
+        let Some(root) = self.classpath.locate(&path) else {
+            return Ok(None);
+        };
+        let shared = self.shared_entry(root, id, || {
+            let bytes = self.read_root(root, &path)?;
             let class = ClassFile::parse(&bytes)?;
-            let header = binary::read_header(&class, id, Some((&outer_entry.header, access)))?;
-            return Ok(Some(BinaryEntry {
-                header,
-                root: outer_entry.root,
-                path,
-                has_outer: true,
-            }));
+            // A '$' in the file name may come from a nested class rather than a top-level one.
+            if id.short_name().as_str().contains('$') && binary::is_not_top_level_class(&class) {
+                return Ok(None);
+            }
+            let header = binary::read_header(&class, id, None)?;
+            Ok(Some(SharedEntry { header, path: path.clone(), has_outer: false }))
+        })?;
+        Ok(shared.map(|shared| BinaryEntry { shared, root }))
+    }
+
+    /// The [`HEADERS`] entry of `id` in `root`, read with `read` on first request.
+    fn shared_entry(&self, root: RootId, id: ClassId, read: impl FnOnce() -> Result<Option<SharedEntry>>) -> Result<Option<Arc<SharedEntry>>> {
+        let key = (self.classpath.root_key(root), id);
+        if let Some(e) = HEADERS.get(&key) {
+            return Ok(e);
         }
-        let package = id.package().as_string().replace('.', "/");
-        let name = id.short_name();
-        let path = if package.is_empty() {
-            format!("{name}.class")
+        let entry = read()?.map(Arc::new);
+        Ok(HEADERS.shard(&key).write().entry(key).or_insert(entry).clone())
+    }
+
+    /// The root this session's classpath finds class `id` in (`None`: not a binary class here),
+    /// as `class_exists` probes it. Every binary answer about `id` is a function of this root.
+    fn located_root(&self, id: ClassId) -> Result<Option<RootKey>> {
+        let root = if id.outer().is_none() && !id.short_name().as_str().contains('$') {
+            self.classpath.locate(&top_level_class_path(id))
         } else {
-            format!("{package}/{name}.class")
+            self.binary_entry(id)?.map(|e| e.root)
         };
-        let Some(resource) = self.classpath.find_resource(&path)? else {
-            return Ok(None);
-        };
-        let class = ClassFile::parse(&resource.bytes)?;
-        // A '$' in the file name may come from a nested class rather than a top-level one.
-        if name.as_str().contains('$') && binary::is_not_top_level_class(&class) {
-            return Ok(None);
-        }
-        let header = binary::read_header(&class, id, None)?;
-        Ok(Some(BinaryEntry {
-            header,
-            root: resource.root,
-            path,
-            has_outer: false,
-        }))
+        Ok(root.map(|r| self.classpath.root_key(r)))
     }
 
     fn binary_exists(&self, id: ClassId) -> Result<bool> {
-        if id.outer().is_none() && !id.short_name().as_str().contains('$') {
-            let package = id.package().as_string().replace('.', "/");
-            let path = if package.is_empty() {
-                format!("{}.class", id.short_name())
-            } else {
-                format!("{package}/{}.class", id.short_name())
-            };
-            return Ok(self.classpath.locate(&path).is_some());
-        }
-        Ok(self.binary_entry(id)?.is_some())
+        Ok(self.located_root(id)?.is_some())
     }
 
     // ------------------------------------------------------------------ cycle guards
@@ -478,7 +577,7 @@ impl JavaModelSession {
                 })
             } else {
                 self.binary_entry(id)?
-                    .map(|e| e.header.direct_supertype_ids.clone())
+                    .map(|e| e.shared.header.direct_supertype_ids.clone())
             };
         let Some(ids) = ids else {
             return Ok(Arc::from([]));
@@ -564,12 +663,13 @@ impl Env for JavaModelSession {
                 return Ok(Some(Arc::new(s)));
             }
         }
-        Ok(self.binary_entry(id)?.map(|e| e.header.shape.clone()))
+        Ok(self.binary_entry(id)?.map(|e| e.shared.header.shape.clone()))
     }
 
     fn binary_class_maps_internal_name(&self, id: ClassId, internal_name: &str) -> Result<bool> {
         Ok(self.binary_entry(id)?.is_some_and(|e| {
-            e.header
+            e.shared
+                .header
                 .context
                 .map_internal_name_to_class_id(internal_name)
                 == id
@@ -693,4 +793,119 @@ fn has_type_use_target(annotations: &[JavaAnnotation]) -> bool {
     a.arguments
         .first()
         .is_some_and(|arg| is_type_use(&arg.value))
+}
+
+/// `pkg/Name.class` of a top-level class.
+fn top_level_class_path(id: ClassId) -> String {
+    let package = id.package().as_string().replace('.', "/");
+    if package.is_empty() {
+        format!("{}.class", id.short_name())
+    } else {
+        format!("{package}/{}.class", id.short_name())
+    }
+}
+
+/// The environment of a shared binary build: a binary-only session's answers, recording how the
+/// classpath resolves every class asked about (the validity condition of the shared model).
+struct Recorder<'a> {
+    session: &'a JavaModelSession,
+    resolutions: Mutex<Vec<Resolution>>,
+}
+
+impl Recorder<'_> {
+    fn record(&self, id: ClassId) -> Result<()> {
+        let root = self.session.located_root(id)?;
+        self.resolutions.lock().push((id, root));
+        Ok(())
+    }
+}
+
+impl Env for Recorder<'_> {
+    fn class_exists(&self, id: ClassId) -> Result<bool> {
+        self.record(id)?;
+        self.session.class_exists(id)
+    }
+
+    fn class_shape(&self, id: ClassId) -> Result<Option<Arc<ClassShape>>> {
+        self.record(id)?;
+        self.session.class_shape(id)
+    }
+
+    fn binary_class_maps_internal_name(&self, id: ClassId, internal_name: &str) -> Result<bool> {
+        self.record(id)?;
+        self.session.binary_class_maps_internal_name(id, internal_name)
+    }
+
+    // A binary build asks nothing else; answers depending on other models could not be validated
+    // by resolutions alone.
+    fn supertypes(&self, id: ClassId) -> Result<Option<Arc<[JavaClassifierType]>>> {
+        unreachable!("binary class builds do not ask for supertypes ({})", id.as_string())
+    }
+
+    fn is_type_use_annotation(&self, id: ClassId) -> Result<bool> {
+        unreachable!("binary class builds do not ask for type-use annotations ({})", id.as_string())
+    }
+
+    fn constant_value(&self, id: ClassId, name: Name) -> Result<Option<JavaConstant>> {
+        unreachable!("binary class builds do not ask for constants ({}.{name})", id.as_string())
+    }
+
+    fn declares_field(&self, id: ClassId, name: Name) -> Result<bool> {
+        unreachable!("binary class builds do not ask for fields ({}.{name})", id.as_string())
+    }
+
+    fn module_packages(&self, module: &str) -> Vec<FqName> {
+        unreachable!("binary class builds do not ask for module packages ({module})")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ktrs_jvm::classfile::writer::{ClassWriter, MethodWriter};
+    use ktrs_jvm::{ClasspathOptions, RootCache};
+
+    fn write_class(dir: &std::path::Path, class: &ClassWriter) {
+        let path = dir.join(format!("{}.class", class.name));
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, class.write().unwrap()).unwrap();
+    }
+
+    fn return_classifier(session: &JavaModelSession, id: ClassId) -> (Arc<JavaClass>, JavaClassifierType) {
+        let class = session.find_class(id).unwrap().unwrap();
+        let JavaType::Classifier(t) = &class.methods[0].return_type else { panic!("classifier return type") };
+        let t = t.clone();
+        (class, t)
+    }
+
+    /// A model is shared by sessions that resolve its references alike, and rebuilt where they
+    /// resolve differently (here: a referenced generic class missing from the classpath).
+    #[test]
+    fn binary_models_are_shared_per_resolution() {
+        let base = std::env::temp_dir().join(format!("ktrs-java-share-{}", std::process::id()));
+        let (user, lib) = (base.join("user"), base.join("lib"));
+        let mut a = ClassWriter::new("p/A");
+        a.methods.push(MethodWriter::new("m", "()Lp/B;", 0x0001));
+        write_class(&user, &a);
+        let mut b = ClassWriter::new("p/B");
+        b.signature = Some("<T:Ljava/lang/Object;>Ljava/lang/Object;".into());
+        write_class(&lib, &b);
+
+        let cache = RootCache::new(ClasspathOptions::default());
+        let with_lib = || JavaModelSession::new(cache.classpath([user.clone(), lib.clone()]), Vec::new(), None);
+        let without_lib = JavaModelSession::new(cache.classpath([user.clone()]), Vec::new(), None);
+        let id = ClassId::from_string("p/A");
+        let b_id = ClassId::from_string("p/B");
+
+        let (first, t) = return_classifier(&with_lib(), id);
+        assert_eq!(t.classifier, JavaClassifier::Class(b_id));
+        assert!(t.is_raw);
+        let (second, _) = return_classifier(&with_lib(), id);
+        assert!(Arc::ptr_eq(&first, &second), "same resolution: shared model");
+        let (missing, t) = return_classifier(&without_lib, id);
+        assert!(!Arc::ptr_eq(&first, &missing));
+        assert_eq!(t.classifier, JavaClassifier::Unresolved(b_id.as_fq_name()));
+        assert!(!t.is_raw);
+        std::fs::remove_dir_all(&base).unwrap();
+    }
 }
