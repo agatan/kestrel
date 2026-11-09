@@ -48,7 +48,7 @@ pub fn annotation_target_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, rep
 
 /// The annotation type: resolved by body resolution in body arenas, by the TYPES phase
 /// (`annotation_classes`) for non-local declarations; `None` when unresolved.
-fn annotation_class(ctx: &CheckerContext<'_>, arena: Arena<'_>, a: ktrs_sema::hir::ExprId) -> Option<ktrs_sema::types::TypeId> {
+pub(crate) fn annotation_class(ctx: &CheckerContext<'_>, arena: Arena<'_>, a: ktrs_sema::hir::ExprId) -> Option<ktrs_sema::types::TypeId> {
     let call = arena.expr(a);
     if let ExprKind::AnnotationCall { resolved: Some(r), .. } = &call.kind {
         return Some(r.ty);

@@ -432,10 +432,13 @@ impl<'c, 'a> Collector<'c, 'a> {
                 | ExprKind::CallableReference { .. }
         );
         // Annotation call arguments live in their own arena (`arguments_body`).
-        if let ExprKind::AnnotationCall { arguments_body, .. } = &expr.kind {
+        if let ExprKind::AnnotationCall { arguments_body, type_ref, .. } = &expr.kind {
             self.check_expression(&node);
             let saved_inline = self.ctx.inline_function.take();
             self.ctx.calls_or_assignments.push(id);
+            // `annotationTypeRef` (opt-in and deprecation of the annotation class).
+            let annotation_type = super::declaration::annotation_target::annotation_class(&self.ctx, arena, id);
+            self.visit_type_ref(arena, *type_ref, annotation_type);
             let args_arena = match arena {
                 Arena::Body(b, a) if b == *arguments_body => Some(Arena::Body(b, a)),
                 _ => self.ctx.bodies.resolved(*arguments_body).map(|(a, _)| Arena::Body(*arguments_body, a)),

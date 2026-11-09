@@ -194,9 +194,10 @@ fn skip(case: &TestCase) -> Option<&'static str> {
             _ => {}
         }
     }
-    // Declarations newer than the kotlin-stdlib of the Gradle cache / unported features.
+    // Declarations newer than the kotlin-stdlib of the Gradle cache / unported features
+    // (`IntroducedAt` is stable since 2.5; the 2.4 stdlib requires ExperimentalVersionOverloading).
     if case.files.iter().any(|f| {
-        ["RichError", "WillBecomeValue", "KotlinActual"]
+        ["RichError", "WillBecomeValue", "KotlinActual", "IntroducedAt"]
             .iter()
             .any(|n| f.text.contains(n))
     }) {
