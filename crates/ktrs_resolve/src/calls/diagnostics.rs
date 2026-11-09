@@ -14,7 +14,7 @@ use ktrs_sema::name::Name;
 use ktrs_sema::types::TypeId;
 
 use crate::diagnostics::{Positioning, Severity};
-use crate::inference::model::position::{CandidateApplicability, ConstraintSystemError};
+use crate::inference::model::position::{CandidateApplicability, ConstraintPosition, ConstraintSystemError};
 
 use super::atoms::AtomExpr;
 use super::call_info::CallSite;
@@ -332,7 +332,15 @@ fn inapplicable_nullable_receiver(candidate: &CandidateRef, actual_type: TypeId,
 /// `ConstraintSystemError.mapConstraintSystemError` (subset).
 fn map_constraint_system_error(e: &ConstraintSystemError, source: Source) -> Vec<CallFirDiagnostic> {
     match e {
-        ConstraintSystemError::NewConstraintError { lower_type, upper_type, .. } => vec![d("TYPE_MISMATCH", source, vec![render_type(*upper_type), render_type(*lower_type)])],
+        // Only argument and expected-type positions produce a diagnostic: an explicit type
+        // argument outside its bounds is UPPER_BOUND_VIOLATED of the qualified access checker.
+        // Not ported: ARGUMENT_TYPE_MISMATCH / RETURN_TYPE_MISMATCH for argument positions.
+        ConstraintSystemError::NewConstraintError { lower_type, upper_type, position } => match position.from() {
+            ConstraintPosition::RegularArgument { .. } | ConstraintPosition::LambdaArgument { .. } | ConstraintPosition::Receiver { .. } | ConstraintPosition::ExpectedType => {
+                vec![d("TYPE_MISMATCH", source, vec![render_type(*upper_type), render_type(*lower_type)])]
+            }
+            _ => Vec::new(),
+        },
         ConstraintSystemError::NotEnoughInformationForTypeParameter { type_variable, .. } => {
             vec![d("CANNOT_INFER_PARAMETER_TYPE", source, vec![type_variable.data().debug_name.as_str().to_string()])]
         }

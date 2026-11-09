@@ -32,7 +32,7 @@ fn expression_checkers() -> ExpressionCheckers {
         basic: vec![deprecation::deprecation_checker, opt_in::opt_in_usage_access_checker, annotation_target::expression_annotation_checker],
         resolved_qualifier: vec![deprecation::deprecated_qualifier_checker],
         type_operator_call: vec![cast_operators::cast_operators_checker],
-        qualified_access_expression: vec![data_class_copy::data_class_copy_usage_checker],
+        qualified_access_expression: vec![data_class_copy::data_class_copy_usage_checker, upper_bound::upper_bound_violated_qualified_access_checker],
         function_call: vec![conversion::redundant_call_of_conversion_method_checker],
         equality_operator_call: vec![equality::equality_compatibility_checker],
         safe_call_expression: vec![nullability::unnecessary_safe_call_checker],
