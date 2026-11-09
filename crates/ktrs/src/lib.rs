@@ -91,7 +91,7 @@ pub(crate) fn read_all(files: &[PathBuf]) -> Result<Vec<(String, String)>, Strin
 }
 
 /// Apply the autocorrect edits of `issues` to the files and write them back.
-pub(crate) fn write_fixes(sources: &[(String, String)], issues: &[ktrs_lint::Issue]) -> Result<usize, String> {
+pub(crate) fn write_fixes<T: AsRef<str>>(sources: &[(String, T)], issues: &[ktrs_lint::Issue]) -> Result<usize, String> {
     let mut by_path: std::collections::HashMap<&str, Vec<&ktrs_lint::Issue>> = std::collections::HashMap::new();
     for i in issues.iter().filter(|i| !i.finding.edits.is_empty()) {
         by_path.entry(i.path.as_str()).or_default().push(i);
@@ -99,6 +99,7 @@ pub(crate) fn write_fixes(sources: &[(String, String)], issues: &[ktrs_lint::Iss
     let mut written = 0;
     for (path, text) in sources {
         let Some(file_issues) = by_path.get(path.as_str()) else { continue };
+        let text = text.as_ref();
         let normalized = ktrs_lint::engine::normalize_line_separators(text);
         if let Some(fixed) = ktrs_lint::engine::apply_edits(&normalized, file_issues) {
             let out = ktrs_lint::engine::restore_line_separators(text, fixed);

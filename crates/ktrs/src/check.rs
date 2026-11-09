@@ -8,6 +8,7 @@
 //! merges fresh and cached results in the order of a full run. The output is that of a full run:
 //! every cached value is what the same computation produced for the same inputs.
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
@@ -671,14 +672,14 @@ fn run_lint(
         n_files += g.files.len();
         let dirty: Vec<PathBuf> = g.files.iter().zip(cached).filter(|(_, c)| c.is_none()).map(|(f, _)| f.clone()).collect();
         n_linted += dirty.len();
-        let sources = match crate::read_all(&dirty) {
+        let sources = match group_sources(&dirty, if g.typed { typed } else { None }) {
             Ok(s) => s,
             Err(e) => {
                 eprintln!("error: {e}");
                 return (ExitCode::from(2), None);
             }
         };
-        let lint = |(path, text): &(String, String)| -> FileLint {
+        let lint = |(path, text): &(String, Cow<'_, str>)| -> FileLint {
             let (issues, reason) = lint_file(&g.engine, g.typed, typed, path, text);
             FileLint { issues: issues.iter().map(CachedIssue::new).collect(), skipped: reason.map(str::to_owned) }
         };
@@ -746,6 +747,21 @@ fn run_lint(
     let corrected = all_issues.iter().filter(|i| i.auto_corrected).count();
     eprintln!("{} detekt tasks, {} files, {} issues ({} auto-corrected, {} files rewritten) in {:?}", n_tasks, n_files, all_issues.len(), corrected, fixed_files, t0.elapsed());
     (crate::exit_code(&all_issues), Some(results))
+}
+
+/// The texts of `files`: a file resolved by `typed` is the text its syntax tree was parsed from
+/// (the contents its cache key and analysis are of), the others are read.
+fn group_sources<'a>(files: &[PathBuf], typed: Option<&'a typed::TypedAnalysis>) -> Result<Vec<(String, Cow<'a, str>)>, String> {
+    files
+        .par_iter()
+        .map(|p| {
+            let text = match typed.and_then(|t| Some(t.tree(t.file(p).ok()?).text())) {
+                Some(text) => Cow::Borrowed(text),
+                None => Cow::Owned(std::fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()))?),
+            };
+            Ok((p.to_string_lossy().into_owned(), text))
+        })
+        .collect()
 }
 
 /// Lints one file, with its semantic model in a type-resolution group (`typed`): the issues in
