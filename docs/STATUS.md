@@ -253,6 +253,11 @@ sessions are re-analyzed), its revert 11 s; `ktrs check <dir>` directly 0.3-1.5 
 
 ## Experimental JVM headers
 
+**Frozen (2026-11-09): kept as an experimental opt-in, no further work.** Each compiler plugin
+(kotlinx-serialization, ...) needs its generated members reimplemented, and for some kotlinc's
+own `-Xheader-mode` crashes, so there is no oracle: an open-ended patch stream. Priority is the
+default mode's warm/cold speed and kotlinc/detekt compatibility instead.
+
 **Experimental, explicit opt-in only.** `ktrs headers --compilation <input> [--task :module:compileKotlin] --out <dir>`
 (see ARCHITECTURE). Default `ktrs check` and the Gradle plugin are unchanged. The Gradle plugin
 wires it behind `ktrs { experimentalHeaders = true }` / `-Pktrs.experimentalHeaders=true`
