@@ -36,7 +36,16 @@ class KtrsInstaller {
         (project.findProperty('ktrs.githubToken') ?: project.findProperty('gpr.key') ?: System.getenv('GITHUB_TOKEN'))?.toString()
     }
 
+    /** A FileChannel lock is held per JVM; tasks of one build install from parallel threads. */
+    private static final Object JVM_LOCK = new Object()
+
     File install(Project project, KtrsExtension extension) {
+        synchronized (JVM_LOCK) {
+            installLocked(project, extension)
+        }
+    }
+
+    private File installLocked(Project project, KtrsExtension extension) {
         def version = extension.version.get()
         def repository = extension.repository.get()
         if (!(version ==~ /[A-Za-z0-9][A-Za-z0-9._+\-]*/)) throw new GradleException("ktrs: invalid release version: ${version}")

@@ -100,6 +100,17 @@ class KtrsInstallerTest {
         assertEquals(['install.lock', 'ktrs'], binary.parentFile.list().toList().sort())
     }
 
+    @Test void parallelInstallsInOneJvmDownloadOnce() {
+        def pool = java.util.concurrent.Executors.newFixedThreadPool(8)
+        try {
+            def results = (1..8).collect { pool.submit({ installer.install(project, extension) } as java.util.concurrent.Callable<File>) }*.get()
+            assertEquals(1, results.unique().size())
+            assertEquals(3, requests)
+        } finally {
+            pool.shutdown()
+        }
+    }
+
     @Test void followsAssetRedirectWithoutForwardingToken() {
         redirectAsset = true
         assertTrue(installer.install(project, extension).canExecute())
