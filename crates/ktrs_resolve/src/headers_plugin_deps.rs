@@ -1,6 +1,6 @@
-//! ktrs headers omit the members compiler plugins generate (kotlinx-serialization's
-//! `$serializer`, `serializer()`, generated companions, synthetic constructors). A header must
-//! then not depend on them: a declaration type inferred from, or a signature naming, a
+//! ktrs headers omit some members compiler plugins generate (kotlinx-serialization's
+//! `$serializer`, synthetic constructors, `write$Self`; generated companions and `serializer()`
+//! are emitted, see headers_generated). A header must then not depend on the omitted ones: a declaration type inferred from, or a signature naming, a
 //! plugin-generated declaration is an error instead of a silently different header.
 
 use ktrs_sema::hir::{DeclKind, ExprKind, Reference, ResolvedSymbol};
@@ -41,12 +41,12 @@ impl Emitter<'_> {
                     _ => None,
                 };
                 if let Some(Reference::ResolvedNamed { symbol, name, .. }) = callee {
-                    let origin = match symbol {
-                        ResolvedSymbol::Callable(s) => Some(s.data().origin),
-                        ResolvedSymbol::Class(s) => Some(s.data().origin),
-                        ResolvedSymbol::TypeParameter(_) => None,
+                    let omitted = match symbol {
+                        ResolvedSymbol::Callable(s) => omitted_callable(*s),
+                        ResolvedSymbol::Class(s) => omitted_class(*s),
+                        ResolvedSymbol::TypeParameter(_) => false,
                     };
-                    if matches!(origin, Some(Origin::Plugin { .. })) {
+                    if omitted {
                         return Err(plugin_error(name.as_str()));
                     }
                 }
@@ -62,7 +62,7 @@ impl Emitter<'_> {
     pub(super) fn reject_plugin_type(&self, t: TypeId) -> Result<(), String> {
         match t.kind() {
             TypeKind::Class { class, args, .. } => {
-                if self.phase.r.class_like(self.session, *class).is_some_and(|c| matches!(c.data().origin, Origin::Plugin { .. })) {
+                if self.phase.r.class_like(self.session, *class).is_some_and(omitted_class) {
                     return Err(plugin_error(&class.as_string()));
                 }
                 for arg in args {
@@ -80,6 +80,19 @@ impl Emitter<'_> {
             _ => Ok(()),
         }
     }
+}
+
+/// Plugin-generated classes headers do not emit: everything but generated companions.
+fn omitted_class(c: ktrs_sema::symbols::ClassSymbol) -> bool {
+    matches!(c.data().origin, Origin::Plugin { .. })
+        && !c.data().status.get().is_some_and(|s| s.has(ktrs_sema::symbols::status_flags::COMPANION))
+}
+
+/// Plugin-generated callables headers do not emit: everything but the `serializer()`
+/// factories (and the members of emitted generated companions, which are those factories).
+fn omitted_callable(c: CallableSymbol) -> bool {
+    matches!(c.data().origin, Origin::Plugin { .. })
+        && !(c.kind() == ktrs_sema::symbols::CallableKind::Function && c.name().as_str() == "serializer")
 }
 
 fn plugin_error(name: &str) -> String {

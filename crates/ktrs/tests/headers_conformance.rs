@@ -597,11 +597,11 @@ fn checked_output(output: Output) -> TestResult<Output> {
     Ok(output)
 }
 
-/// kotlinx-serialization is approximated: plugin-generated members are omitted (with a warning),
-/// and a header inferred from one of them is a located error, never a silently different header.
+/// kotlinx-serialization is approximated: generated companions and `serializer()` are emitted,
+/// `$serializer` classes and serialization constructors are omitted (with a warning).
 #[test]
 #[ignore = "requires the Kotlin 2.4.21 stdlib, kotlinx-serialization-core and the serialization plugin in the Gradle cache"]
-fn serialization_headers_reject_dependencies_on_generated_members() -> TestResult<()> {
+fn serialization_headers_emit_companions_and_omit_serializer_classes() -> TestResult<()> {
     let home = std::env::var_os("GRADLE_USER_HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").expect("HOME")).join(".gradle"));
@@ -636,13 +636,15 @@ fn serialization_headers_reject_dependencies_on_generated_members() -> TestResul
         return Err(format!("an explicitly typed use of a generated member must be accepted with a warning: {stderr}").into());
     }
     let classes = files_under(&root.join("explicit-out"), "class")?;
-    if classes.iter().any(|c| c.to_string_lossy().contains("$serializer") || c.to_string_lossy().contains("Item$Companion")) {
-        return Err(format!("generated classes must be omitted: {classes:?}").into());
+    if classes.iter().any(|c| c.to_string_lossy().contains("$serializer")) {
+        return Err(format!("$serializer classes must be omitted: {classes:?}").into());
+    }
+    if !classes.iter().any(|c| c.to_string_lossy().ends_with("Item$Companion.class")) {
+        return Err(format!("the generated companion must be emitted: {classes:?}").into());
     }
     let inferred = run("inferred", &format!("{header}val itemSerializer = Item.serializer()\n"))?;
-    let stderr = String::from_utf8_lossy(&inferred.stderr);
-    if inferred.status.success() || !stderr.contains("inferred.kt:8: itemSerializer:") || !stderr.contains("serializer") {
-        return Err(format!("an inferred type from a generated member must be a located error: {stderr}").into());
+    if !inferred.status.success() {
+        return Err(format!("an inferred type from serializer() is emitted: {}", String::from_utf8_lossy(&inferred.stderr)).into());
     }
     Ok(())
 }

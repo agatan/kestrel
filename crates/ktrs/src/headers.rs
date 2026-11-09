@@ -94,7 +94,7 @@ fn execute(args: &[String]) -> Result<(), String> {
             // An approximation: the classes are emitted without the members the plugin
             // generates; headers depending on those members fail (see headers_plugin_deps).
             eprintln!(
-                "warning: kotlinx-serialization: generated serializers, serializer() and synthetic constructors are omitted from these headers"
+                "warning: kotlinx-serialization: generated $serializer classes, serialization constructors and write$Self are omitted from these headers"
             );
             continue;
         }

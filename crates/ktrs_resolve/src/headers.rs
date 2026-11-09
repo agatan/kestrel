@@ -7,6 +7,8 @@ mod bridges;
 mod enum_entries;
 #[path = "headers_plugin_deps.rs"]
 mod plugin_deps;
+#[path = "headers_generated.rs"]
+mod generated;
 #[path = "headers_inline.rs"]
 mod inline_classes;
 #[path = "headers_signature.rs"]
@@ -420,10 +422,22 @@ impl Emitter<'_> {
                 self.effectively_private(k) && !self.supertypes.contains(&k.class_id())
             })
         });
-        if let Some(name) = data.companion {
+        // A companion the serialization plugin generated is emitted like a declared one.
+        let generated_companion = if data.companion.is_none() { self.generated_companion(c) } else { None };
+        let companion_name = data.companion.or(generated_companion.map(|k| k.class_id().short_name()));
+        if let Some(name) = companion_name {
             cp.companion_object_name = Some(meta.string(name.as_str()));
         }
-        if let Some(name) = data.companion.filter(|_| !companion_dropped) {
+        if let Some(companion) = generated_companion {
+            cp.nested_class_name.push(meta.string(companion.class_id().short_name().as_str()));
+            meta.late.push((
+                Slot::NestedClass(cp.nested_class_name.len() - 1),
+                MemberKey { priority: 2, name: companion.class_id().short_name().as_str().to_string(), receiver: false, value_parameters: 0, type_parameters: 0 },
+            ));
+            let inner = self.generated_companion_class(c, companion, out)?;
+            writer.inner_classes.push(inner);
+        }
+        if let Some(name) = companion_name.filter(|_| !companion_dropped) {
             let mut field = FieldWriter::new(
                 name.as_str(),
                 format!("L{};", internal(c.class_id().nested(name))),
@@ -704,6 +718,8 @@ impl Emitter<'_> {
                 }
             }
         }
+        // kotlinx-serialization's `serializer()` factories of a declared companion or object.
+        self.emit_serializer_factories(c, &mut writer, &mut cp, &mut meta)?;
         if self.needs_no_arg_constructor(c, kind, status) {
             no_arg_constructor(&mut writer, &mut cp, &mut meta)?;
         }
