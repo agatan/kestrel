@@ -158,8 +158,13 @@ impl ScopeSession {
         }
         let symbol = regular_class_symbol(self.env, supertype.class_id()?)?;
         // `substitutorForSuperType` (raw supertypes: `ConeRawScopeSubstitutor`, Java facade).
-        let substitutor =
-            if supertype.type_arguments().is_empty() { ScopeSubstitutor::EMPTY } else { self.substitutor_for_scope(symbol.data().type_parameters.as_ref(), supertype) };
+        let substitutor = if is_raw_class_type(supertype) {
+            ScopeSubstitutor::raw()
+        } else if supertype.type_arguments().is_empty() {
+            ScopeSubstitutor::EMPTY
+        } else {
+            self.substitutor_for_scope(symbol.data().type_parameters.as_ref(), supertype)
+        };
         let derived_id = derived_class.class_id();
         Some(self.scope_for_class_impl(symbol, substitutor, true, derived_class, class_is_expect(self.env, derived_class) && is_regular(derived_class), derived_id))
     }
@@ -304,7 +309,11 @@ impl ScopeSession {
         let Some(class) = fully_expanded_type.class_id().and_then(|c| class_symbol_no_alias(self.env, c)) else {
             return self.class_type.insert_if_absent(t, None);
         };
-        let substitutor = self.substitutor_for_scope(class.data().type_parameters.as_ref(), fully_expanded_type);
+        let substitutor = if is_raw_class_type(t) {
+            ScopeSubstitutor::raw()
+        } else {
+            self.substitutor_for_scope(class.data().type_parameters.as_ref(), fully_expanded_type)
+        };
         let captured = substitutor.has_captured_types();
         // `memberOwnerLookupTag = lookupTag` of the (unexpanded) type.
         let scope = self.scope_for_class(class, substitutor, t.class_id().expect("class-like type"));
@@ -313,6 +322,11 @@ impl ScopeSession {
         }
         self.class_type.insert_if_absent(t, Some(scope))
     }
+}
+
+/// `attributes.contains(CompilerConeAttributes.RawType)` (the lower bound of a raw type).
+fn is_raw_class_type(t: TypeId) -> bool {
+    t.attrs().flags & ktrs_sema::types::attr_flags::RAW != 0
 }
 
 fn is_regular(c: ClassSymbol) -> bool {

@@ -361,8 +361,25 @@ fn extract_nullability_annotation_on_bounded_wildcard(annotations: &[JavaAnnotat
 
 /// `List<FirTypeParameterSymbol>.getProjectionsForRawType(session, nullabilities = null)`.
 pub fn projections_for_raw_type(env: JavaAwareEnv<'_>, params: &[TypeParamId]) -> SmallVec<[TypeId; 2]> {
+    projections_for_raw_type_with_nullabilities(TypeContext::new(&env), params, |_| false)
+}
+
+/// `getProjectionsForRawType(session, nullabilities)`: the erasures, nullable where
+/// `nullable(index)`.
+pub fn projections_for_raw_type_with_nullabilities(ctx: TypeContext<'_>, params: &[TypeParamId], nullable: impl Fn(usize) -> bool) -> SmallVec<[TypeId; 2]> {
     let mut cache = FxHashMap::default();
-    params.iter().map(|p| erase_to_upper_bound(env, *p, &mut cache)).collect()
+    params
+        .iter()
+        .enumerate()
+        .map(|(i, p)| {
+            let erased = erase_to_upper_bound(ctx, *p, &mut cache);
+            if nullable(i) {
+                ctx.with_nullability(erased, true)
+            } else {
+                erased
+            }
+        })
+        .collect()
 }
 
 /// Marker for a type parameter whose erasure is in progress
@@ -374,7 +391,7 @@ enum Erasure {
 }
 
 /// `FirTypeParameter.eraseToUpperBound(mode = FOR_RAW_TYPE_ERASURE)`.
-fn erase_to_upper_bound(env: JavaAwareEnv<'_>, p: TypeParamId, cache: &mut FxHashMap<TypeParamId, Erasure>) -> TypeId {
+fn erase_to_upper_bound(ctx: TypeContext<'_>, p: TypeParamId, cache: &mut FxHashMap<TypeParamId, Erasure>) -> TypeId {
     match cache.get(&p) {
         Some(Erasure::Done(t)) => return *t,
         Some(Erasure::InProgress) => return recursion_marker(p),
@@ -383,7 +400,7 @@ fn erase_to_upper_bound(env: JavaAwareEnv<'_>, p: TypeParamId, cache: &mut FxHas
     cache.insert(p, Erasure::InProgress);
     // `bounds.first()`: unresolved (not yet converted) Java bounds erase to `Any`.
     let result = match facade::type_parameter_bounds_for_erasure(p).first() {
-        Some(b) => erase_as_upper_bound(env, *b, cache),
+        Some(b) => erase_as_upper_bound(ctx, *b, cache),
         None => standard_types().any,
     };
     cache.insert(p, Erasure::Done(result));
@@ -401,19 +418,18 @@ fn is_recursion_marker(t: TypeId) -> bool {
 }
 
 /// `ConeKotlinType.eraseAsUpperBound`.
-fn erase_as_upper_bound(env: JavaAwareEnv<'_>, t: TypeId, cache: &mut FxHashMap<TypeParamId, Erasure>) -> TypeId {
-    let ctx = TypeContext::new(&env);
+fn erase_as_upper_bound(ctx: TypeContext<'_>, t: TypeId, cache: &mut FxHashMap<TypeParamId, Erasure>) -> TypeId {
     match t.kind() {
-        TypeKind::Class { .. } | TypeKind::Error { .. } => erase_arguments_deeply(env, t, cache),
+        TypeKind::Class { .. } | TypeKind::Error { .. } => erase_arguments_deeply(ctx, t, cache),
         TypeKind::Flexible { lower, upper } => {
             let (lower, upper) = (*lower, *upper);
-            let l = erase_as_upper_bound(env, lower, cache);
-            let u = erase_as_upper_bound(env, upper, cache);
+            let l = erase_as_upper_bound(ctx, lower, cache);
+            let u = erase_as_upper_bound(ctx, upper, cache);
             ctx.cone_flexible_or_simple_type(l, u, false)
         }
         TypeKind::TypeParameter { param, nullable } => {
             let (param, nullable) = (*param, *nullable);
-            let erased = erase_to_upper_bound(env, param, cache);
+            let erased = erase_to_upper_bound(ctx, param, cache);
             if nullable {
                 ctx.with_nullability(erased, true)
             } else {
@@ -421,7 +437,7 @@ fn erase_as_upper_bound(env: JavaAwareEnv<'_>, t: TypeId, cache: &mut FxHashMap<
             }
         }
         TypeKind::DefinitelyNotNull { original } => {
-            let erased = erase_as_upper_bound(env, *original, cache);
+            let erased = erase_as_upper_bound(ctx, *original, cache);
             ctx.make_cone_type_definitely_not_null_or_not_null(erased, false, false)
         }
         other => panic!("unexpected Java type parameter upper bound kind: {other:?}"),
@@ -429,18 +445,17 @@ fn erase_as_upper_bound(env: JavaAwareEnv<'_>, t: TypeId, cache: &mut FxHashMap<
 }
 
 /// `eraseArgumentsDeeply` (`replaceArgumentsDeeply` with the raw-erasure replacement).
-fn erase_arguments_deeply(env: JavaAwareEnv<'_>, t: TypeId, cache: &mut FxHashMap<TypeParamId, Erasure>) -> TypeId {
+fn erase_arguments_deeply(ctx: TypeContext<'_>, t: TypeId, cache: &mut FxHashMap<TypeParamId, Erasure>) -> TypeId {
     let args = t.type_arguments();
     if args.is_empty() {
         return t;
     }
-    let ctx = TypeContext::new(&env);
     let new_args: SmallVec<[Projection; 4]> = args
         .iter()
         .map(|a| {
             let Some(ty) = a.type_or_none() else { return *a };
             let deep = if !ty.type_arguments().is_empty() {
-                ktrs_sema::typesystem::type_utils::replace_projection_type(*a, replace_deeply(env, ty, cache))
+                ktrs_sema::typesystem::type_utils::replace_projection_type(*a, replace_deeply(ctx, ty, cache))
             } else {
                 *a
             };
@@ -449,25 +464,24 @@ fn erase_arguments_deeply(env: JavaAwareEnv<'_>, t: TypeId, cache: &mut FxHashMa
                 TypeKind::TypeParameter { param, .. } => *param,
                 _ => return deep,
             };
-            let erased = erase_to_upper_bound(env, param, cache);
+            let erased = erase_to_upper_bound(ctx, param, cache);
             if is_recursion_marker(erased) {
                 return Projection::Star;
             }
             Projection::Invariant(erased)
         })
         .collect();
-    let _ = ctx;
     with_arguments(t, &new_args)
 }
 
 /// `KotlinTypeMarker.replaceArgumentsDeeply` for an argument type (flexible bounds separately).
-fn replace_deeply(env: JavaAwareEnv<'_>, t: TypeId, cache: &mut FxHashMap<TypeParamId, Erasure>) -> TypeId {
+fn replace_deeply(ctx: TypeContext<'_>, t: TypeId, cache: &mut FxHashMap<TypeParamId, Erasure>) -> TypeId {
     match flexible_bounds(t) {
         Some((lower, upper)) => {
-            let l = erase_arguments_deeply(env, lower, cache);
-            let u = erase_arguments_deeply(env, upper, cache);
-            TypeContext::new(&env).cone_flexible_or_simple_type(l, u, false)
+            let l = erase_arguments_deeply(ctx, lower, cache);
+            let u = erase_arguments_deeply(ctx, upper, cache);
+            ctx.cone_flexible_or_simple_type(l, u, false)
         }
-        None => erase_arguments_deeply(env, t, cache),
+        None => erase_arguments_deeply(ctx, t, cache),
     }
 }

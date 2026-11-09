@@ -28,11 +28,35 @@ impl Hash for SubstitutionMap {
     }
 }
 
-/// `ConeSubstitutor.Empty` (empty chain), a `ConeSubstitutorByMap`, or a `ChainedSubstitutor`
-/// of those.
+/// One link of a chain: a `ConeSubstitutorByMap` or the `ConeRawScopeSubstitutor` of a raw type's
+/// member scope.
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+enum Link {
+    Map(SubstitutionMap),
+    Raw,
+}
+
+impl Link {
+    fn substitute_or_null(&self, ctx: TypeContext<'_>, t: TypeId) -> Option<TypeId> {
+        match self {
+            Link::Map(m) => m.0.substitute_or_null(ctx, t),
+            Link::Raw => crate::java::raw_scope::ConeRawScopeSubstitutor.substitute_or_null(ctx, t),
+        }
+    }
+
+    fn substitute_argument(&self, ctx: TypeContext<'_>, projection: Projection, index: usize) -> Option<Projection> {
+        match self {
+            Link::Map(m) => m.0.substitute_argument(ctx, projection, index),
+            Link::Raw => crate::java::raw_scope::ConeRawScopeSubstitutor.substitute_argument(ctx, projection, index),
+        }
+    }
+}
+
+/// `ConeSubstitutor.Empty` (empty chain), a `ConeSubstitutorByMap`, `ConeRawScopeSubstitutor`, or
+/// a `ChainedSubstitutor` of those.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Default)]
 pub struct ScopeSubstitutor {
-    chain: Vec<SubstitutionMap>,
+    chain: Vec<Link>,
 }
 
 impl ScopeSubstitutor {
@@ -41,9 +65,14 @@ impl ScopeSubstitutor {
     /// `substitutorByMap(substitution, session, allowIdenticalSubstitution)`.
     pub fn by_map(substitution: SmallVec<[(TypeParamId, TypeId); 4]>, allow_identical_substitution: bool) -> ScopeSubstitutor {
         match ConeSubstitutorByMap::create(substitution, allow_identical_substitution) {
-            Some(s) => ScopeSubstitutor { chain: vec![SubstitutionMap(s)] },
+            Some(s) => ScopeSubstitutor { chain: vec![Link::Map(SubstitutionMap(s))] },
             None => ScopeSubstitutor::EMPTY,
         }
+    }
+
+    /// `ConeRawScopeSubstitutor(useSiteSession)`.
+    pub fn raw() -> ScopeSubstitutor {
+        ScopeSubstitutor { chain: vec![Link::Raw] }
     }
 
     /// `this == ConeSubstitutor.Empty`.
@@ -64,7 +93,7 @@ impl ScopeSubstitutor {
     /// type, so the resulting scopes are never shared between call sites (as upstream, where
     /// the cache key contains the fresh captured types).
     pub fn has_captured_types(&self) -> bool {
-        self.chain.iter().any(|m| m.0.substitution.iter().any(|(_, t)| tu::has_capture(*t)))
+        self.chain.iter().any(|m| matches!(m, Link::Map(m) if m.0.substitution.iter().any(|(_, t)| tu::has_capture(*t))))
     }
 
     /// `substituteOrSelf(type)`.
@@ -87,7 +116,7 @@ impl ConeSubstitutor for ScopeSubstitutor {
         let mut current: Option<TypeId> = None;
         for link in &self.chain {
             let input = current.unwrap_or(t);
-            if let Some(r) = link.0.substitute_or_null(ctx, input) {
+            if let Some(r) = link.substitute_or_null(ctx, input) {
                 current = Some(r);
             }
         }
@@ -98,7 +127,7 @@ impl ConeSubstitutor for ScopeSubstitutor {
         let mut current: Option<Projection> = None;
         for link in &self.chain {
             let input = current.unwrap_or(projection);
-            if let Some(r) = link.0.substitute_argument(ctx, input, index) {
+            if let Some(r) = link.substitute_argument(ctx, input, index) {
                 current = Some(r);
             }
         }

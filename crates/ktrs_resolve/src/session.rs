@@ -347,6 +347,14 @@ impl Resolver {
         if let Some(c) = s.providers.library.as_ref().and_then(|p| p.class_like(id)) {
             return Some(c);
         }
+        // Java sources of dependency modules: kotlinc sees them as classes on the classpath,
+        // after the JDK and the binaries (a dependency's `java.util.Date` does not shadow the
+        // JDK's).
+        for d in &s.dependencies {
+            if let Some(c) = self.session(*d).providers.java_sources.as_ref().and_then(|p| p.class_like(id)) {
+                return Some(c);
+            }
+        }
         if let Some(c) = s.providers.builtins.as_ref().and_then(|p| p.class_like(id)) {
             return Some(c);
         }
@@ -404,7 +412,10 @@ impl Resolver {
         s.package_memo.get_or_compute(package, || {
             s.sources.has_package(package)
                 || s.providers.java_sources.as_ref().is_some_and(|p| p.has_package(package))
-                || s.dependencies.iter().any(|d| self.session(*d).sources.has_package(package))
+                || s.dependencies.iter().any(|d| {
+                    let dep = self.session(*d);
+                    dep.sources.has_package(package) || dep.providers.java_sources.as_ref().is_some_and(|p| p.has_package(package))
+                })
                 || s.providers.library.as_ref().is_some_and(|p| p.has_package(package))
                 || s.providers.builtins.as_ref().is_some_and(|p| p.has_package(package))
                 || synthetic_function_package(package)

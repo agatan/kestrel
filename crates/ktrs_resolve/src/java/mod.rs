@@ -41,6 +41,7 @@ pub mod facade;
 pub mod jvm_signatures;
 pub mod mapped;
 pub mod provider;
+pub mod raw_scope;
 pub mod sam;
 pub mod scopes;
 pub mod session;
