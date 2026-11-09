@@ -227,8 +227,7 @@ fn map_inapplicable_candidate_error(host: &dyn ResolutionHost, candidate: &Candi
                     AtomExpr::Expr(e) if matches!(host.expr_kind(*e), ExprKind::AnonymousFunction(_)) && !host.resolved_type(*e).is_error() => host.resolved_type(*e),
                     _ => substitute(*actual_type),
                 };
-                let factory = if anonymous_function_if_return_expression.is_some() { "RETURN_TYPE_MISMATCH" } else { "ARGUMENT_TYPE_MISMATCH" };
-                Some(d(factory, atom_source(host, argument, source), vec![render_type(actual), render_type(expected), is_mismatch_due_to_nullability.to_string()]))
+                Some(argument_type_mismatch(atom_source(host, argument, source), expected, actual, *is_mismatch_due_to_nullability, anonymous_function_if_return_expression.is_some()))
             }
             ResolutionDiagnostic::UnitReturnTypeLambdaContradictsExpectedType { lambda, whole_lambda_expected_type } => {
                 Some(d("ARGUMENT_TYPE_MISMATCH", host.expr_source(*lambda), vec![render_type(substitute(host.resolved_type(*lambda))), render_type(substitute(*whole_lambda_expected_type)), "false".into()]))
@@ -279,7 +278,7 @@ fn map_inapplicable_candidate_error(host: &dyn ResolutionHost, candidate: &Candi
             }
             ResolutionDiagnostic::DslScopeViolation { callee } => Some(d("DSL_SCOPE_VIOLATION", source, vec![render_symbol(*callee)])),
             ResolutionDiagnostic::InferenceError(e) => {
-                diagnostics.extend(map_constraint_system_error(e, source));
+                diagnostics.extend(map_constraint_system_error(host, e, source, qualified_access_source, &substitute));
                 continue;
             }
             ResolutionDiagnostic::InferredEmptyIntersection { incompatible_types, is_error, .. } => {
@@ -329,18 +328,49 @@ fn inapplicable_nullable_receiver(candidate: &CandidateRef, actual_type: TypeId,
     }
 }
 
+/// `argumentTypeMismatch` (without the MEMBER_PROJECTED_OUT and EXPECTED_PARAMETER_TYPE_MISMATCH
+/// refinements): RETURN_TYPE_MISMATCH for a lambda's return expression.
+fn argument_type_mismatch(source: Source, expected: TypeId, actual: TypeId, is_mismatch_due_to_nullability: bool, is_return_expression: bool) -> CallFirDiagnostic {
+    if is_return_expression {
+        d("RETURN_TYPE_MISMATCH", source, vec![render_type(expected), render_type(actual), String::new(), is_mismatch_due_to_nullability.to_string()])
+    } else {
+        d("ARGUMENT_TYPE_MISMATCH", source, vec![render_type(actual), render_type(expected), is_mismatch_due_to_nullability.to_string()])
+    }
+}
+
 /// `ConstraintSystemError.mapConstraintSystemError` (subset).
-fn map_constraint_system_error(e: &ConstraintSystemError, source: Source) -> Vec<CallFirDiagnostic> {
+fn map_constraint_system_error(
+    host: &dyn ResolutionHost,
+    e: &ConstraintSystemError,
+    source: Source,
+    qualified_access_source: Option<Source>,
+    substitute: &dyn Fn(TypeId) -> TypeId,
+) -> Vec<CallFirDiagnostic> {
     match e {
-        // Only argument and expected-type positions produce a diagnostic: an explicit type
-        // argument outside its bounds is UPPER_BOUND_VIOLATED of the qualified access checker.
-        // Not ported: ARGUMENT_TYPE_MISMATCH / RETURN_TYPE_MISMATCH for argument positions.
-        ConstraintSystemError::NewConstraintError { lower_type, upper_type, position } => match position.from() {
-            ConstraintPosition::RegularArgument { .. } | ConstraintPosition::LambdaArgument { .. } | ConstraintPosition::Receiver { .. } | ConstraintPosition::ExpectedType => {
-                vec![d("TYPE_MISMATCH", source, vec![render_type(*upper_type), render_type(*lower_type)])]
-            }
-            _ => Vec::new(),
-        },
+        // Argument positions are argument type mismatches; an explicit type argument outside its
+        // bounds is UPPER_BOUND_VIOLATED of the qualified access checker, other positions are
+        // reported by the contradiction of the completed call.
+        ConstraintSystemError::NewConstraintError { lower_type, upper_type, position } => {
+            let element_source = |e: super::super::inference::model::position::ElementRef| super::atoms::expr_of_element(e).map(|x| host.expr_source(x));
+            let (argument, report_on, is_return_expression) = match position.from() {
+                ConstraintPosition::RegularArgument { argument } => (element_source(*argument), None, false),
+                ConstraintPosition::LambdaArgument { anonymous_function, return_expression, .. } => (element_source(*anonymous_function), return_expression.and_then(element_source), true),
+                ConstraintPosition::Receiver { receiver } => {
+                    let s = element_source(*receiver);
+                    (s, s.filter(|s| s.kind == ktrs_sema::hir::SrcKind::Real).or(Some(source)), false)
+                }
+                ConstraintPosition::ExpectedType => {
+                    let ctx = host.session().ctx;
+                    let inferred = if ktrs_sema::typesystem::type_utils::is_nullable_nothing(*lower_type) { ctx.with_nullability(*upper_type, true) } else { *lower_type };
+                    let due_to_nullability = super::stages::argument_checking::is_type_mismatch_due_to_nullability(host, *lower_type, *upper_type);
+                    return vec![d("TYPE_MISMATCH", qualified_access_source.unwrap_or(source), vec![render_type(substitute(*upper_type)), render_type(substitute(inferred)), due_to_nullability.to_string()])];
+                }
+                _ => return Vec::new(),
+            };
+            let Some(argument) = argument else { return Vec::new() };
+            let due_to_nullability = super::stages::argument_checking::is_type_mismatch_due_to_nullability(host, *lower_type, *upper_type);
+            vec![argument_type_mismatch(report_on.unwrap_or(argument), substitute(*upper_type), substitute(*lower_type), due_to_nullability, is_return_expression)]
+        }
         ConstraintSystemError::NotEnoughInformationForTypeParameter { type_variable, .. } => {
             vec![d("CANNOT_INFER_PARAMETER_TYPE", source, vec![type_variable.data().debug_name.as_str().to_string()])]
         }
