@@ -391,6 +391,14 @@ impl ResolutionHost for TestHost<'_> {
         let ty = qualifier.resolved_type;
         self.alloc(ExprKind::ResolvedQualifier(Rc::new(qualifier)), Some(ty))
     }
+    fn mark_qualifier_not_used_as_expression(&mut self, qualifier: ExprRef) {
+        if let ExprKind::ResolvedQualifier(q) = &mut self.nodes[qualifier.0 as usize].kind {
+            let q = Rc::make_mut(q);
+            q.accessed_object_symbol = None;
+            q.resolved_to_companion_object = false;
+        }
+    }
+    fn mark_qualifier_resolved_to_companion_recently_fixed(&mut self, _qualifier: ExprRef) {}
     fn implicit_receiver_expression(&mut self, value: &ImplicitValueRef) -> ExprRef {
         let ty = value.ty();
         self.alloc(ExprKind::ThisReceiver { implicit_value: Some(value.clone()), is_implicit: true }, Some(ty))

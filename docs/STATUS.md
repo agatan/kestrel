@@ -36,14 +36,50 @@ classpaths) is exported with the private registry token obtained by Gradle itsel
 | Injected errors (4 leaf modules: type errors, warnings, then compilable lint violations) | kotlinc 20/20 diagnostics and detekt 20/20 findings at the same positions (after porting kotlinc's no-warnings-when-errors reporting, release-specific positioning and ambiguity suppression). Edit loop: `gradlew compileKotlin` of the 4 modules 28.5 s, their `detektMain` 45-55 s; `ktrs check` of the whole project 10 s (10.3 s with `--lint-task detektMain`) |
 | Experimental JVM headers vs `kotlinc -Xheader-mode` 2.4.21 (public corpus, 34 cases) | 216/223 classes byte-for-byte in decoded ABI + exact `@Metadata`, 29/34 cases; explicit `ktrs headers` command only |
 | Header-phase conformance (type/import diagnostics) | precision 97.9%, recall 94.3% |
-| Body conformance (resolution/inference, latest-LV config, 10,150 tests, 0 aborted) | TP 6,514 / FP 4,318; precision 60.1%, recall 73.8% (CANNOT_INFER_PARAMETER_TYPE reported since 2026-11-09: +734 TP / +386 FP; unstable smart cast scope 2026-11-10: -77 FP; real project: 0 false errors) |
-| Checker conformance (7,366 tests, 100 aborted as on baseline; upstream implicit language settings honored) | TP 4,861 / FP 323; precision 93.8%, recall 83.6% (2026-11-10 compatibility pass: +56 TP / +3 FP, see below) |
+| Body conformance (resolution/inference, latest-LV config, 10,150 tests, 0 aborted) | TP 6,725 / FP 4,212; precision 61.5%, recall 76.2% (CANNOT_INFER_PARAMETER_TYPE reported since 2026-11-09: +734 TP / +386 FP; unstable smart cast scope 2026-11-10: -77 FP; second 2026-11-10 pass: +211 TP / -106 FP, see below; real project: 0 false errors) |
+| Checker conformance (7,366 tests, 100 aborted as on baseline; upstream implicit language settings honored) | TP 5,102 / FP 325; precision 94.0%, recall 87.8% (2026-11-10 compatibility passes: +56 TP / +3 FP, then +241 TP / +3 FP, see below) |
 | Conformance runners | sharded child processes, < 1.4 GB, 13-19 s per suite |
 | detekt rules | 134 syntax rules + 93/93 type-resolution rules (all 43 default-active) |
 | ktlint wrapper rules | 100/100 |
 | Custom rules | YAML pattern rules (`ktrs-rules.yml`) and JS/TS script rules (embedded QuickJS); examples in `docs/examples/ktrs-rules.yml`; real-project typed lint with them: 5.2 s |
 | detekt baselines | `Detekt.baseline` files are read (Current/ManuallySuppressedIssues); findings are matched by detekt's baseline id `<rule>:<file name>:<signature>` (port of `Signatures.kt`). On the real project 482/490 baselined findings of a ported plugin rule are filtered; the rest differ in the rule port, not the signature. Creating baselines is not supported |
 | detekt plugins | `detektPlugins` jars cannot run; `ktrs check` warns about their active rules that are neither native nor ported as custom rules |
+
+## Compatibility pass 2: qualifiers, local overloads, intersection overrides, raw scopes, callable references (2026-11-10)
+
+Branch `wip/compat3` from `a844542`, continuing the deferred items of the pass below. Each step
+was followed by full body + checker runs diffed per case against the previous run (reports in
+`target/compat3/{body,checkers}-{base,s1,...,s7}.txt` of the worktree).
+
+| Step | Root cause | Body TP / FP | Checkers TP / FP |
+|---|---|---|---|
+| baseline (`a844542`) | | 6,514 / 4,318 | 4,861 / 322 |
+| 1. DEPRECATION of a deprecated companion used through its class (`Owner.member()`, `Owner.CONST`, `val x = Owner`) | `markNotUsedAsExpression` was not ported (the unused `qualifiers_not_used_as_expression` set was a stub) and `resolvedToCompanionObject` was always false. Ported at FIR's sites (`FirCallResolver` calls/variable accesses/`continueQualifier`, callable references in the results writer, `transformGetClassCall`) as `ResolutionHost::mark_qualifier_not_used_as_expression`; `FirDeprecatedQualifierChecker` reports the companion, with the 2.4 migration warning when `ConeResolvedToCompanionObjectWasRecentlyFixed` is set | 6,514 / 4,318 | 4,868 / 325 |
+| 2. CONFLICTING_OVERLOADS of local functions / local class constructors | `FirConflictsExpressionChecker` (block checker) was not ported; local declarations never have a hidden deprecation (their `deprecationsProvider` is not resolved) | 6,514 / 4,318 | 5,070 / 325 |
+| 3. CANNOT_WEAKEN_ACCESS_PRIVILEGE(_WARNING) on classes inheriting intersection overrides (`class E : C(), T` with a protected `C.foo` implementing `T.foo`) | `FirOverrideChecker` iterates the class scope (`processAllProperties/Functions`), ktrs only the declarations. Intersection overrides created in the class's own scope are now checked (visibility only, reported on the class; accessors with a visibility different from the property's use the `_WARNING` factories). Only classes with several supertypes are scanned | 6,514 / 4,318 | 5,102 / 325 |
+| 4. Java sources of dependency modules were invisible (UNRESOLVED_REFERENCE) | Class/package lookups consulted only the dependencies' Kotlin sources. Now their Java sources too, after the binaries (a dependency's `java.util.Date` does not shadow the JDK's) | 6,512 / 4,181 | 5,102 / 325 |
+| 5. ARGUMENT_TYPE_MISMATCH on members of raw Java types | `ConeRawScopeSubstitutor` was not ported: raw receivers substituted the erased arguments only, so `List<Map<K, T>>` parameters stayed generic. Port in `java/raw_scope.rs`, used by `class_scope`/`scope_for_supertype` for types with the RAW attribute (`ScopeSubstitutor` links are a map or the raw substitutor); the erasure helpers of `type_conversion.rs` take a `TypeContext` | 6,513 / 4,169 | 5,102 / 325 |
+| 6. UNRESOLVED_REFERENCE of callable references (`::missing`, `Holder::absent`) | The results writer dropped the error reference of a completed callable reference. Unresolved names are kept; an unresolved left-hand side suppresses the reference's error (`FirCallableReferenceAccess` is a qualified access for `cannotBeResolved`) | 6,725 / 4,212 | 5,102 / 325 |
+
+New FPs, all from pre-existing resolution gaps that the steps exposed: step 1 adds 3
+DEPRECATION_ERROR in `contextSensitiveResolutionUsingExpectedType/*/hiddenQualifier.kt`
+(experimental feature off in ktrs; kotlinc 2.4.21 without it reports the same); step 4 adds 2 FNs
+in `jvm/modules/unnamedDoesNotReadNotAdded.kt` (JPMS module graphs are not modeled); step 5 adds 1
+CANNOT_INFER_PARAMETER_TYPE in `problems/malformedRawTypes.kt` (raw inner classes, as the existing
+`rawTypes/genericInnerClass.kt` FPs); step 6 adds 43 UNRESOLVED_REFERENCE (20 in
+`typeAliasToInnerConstructors.kt`, type arguments on object/`this` qualifiers, a local class
+referenced as `::C` inside the lambda declaring it, `::foo` on a smart cast implicit receiver).
+Step 6 deliberately keeps other callable-reference errors unreported: with all of them the
+private project got 9 false errors (`::maxOf` for a Java `LongBinaryOperator`/`BiFunction`
+parameter: OVERLOAD_RESOLUTION_AMBIGUITY; `Receiver::extension` for an extension-function
+parameter: INAPPLICABLE_CANDIDATE). Those two resolution gaps are the next step before reporting
+the remaining callable-reference errors (+150 TP / +140 FP in the suite when enabled).
+
+Self-written regressions (expectations confirmed with kotlinc 2.4.21):
+`crates/ktrs_resolve/tests/{companion_deprecations,local_conflicting_overloads,intersection_override_visibility,raw_type_scopes,unresolved_callable_references}.rs`.
+Private real project: `ktrs check` output (0 errors, 1,265 warnings) is line-for-line identical
+to the `a844542` binary's after every step. `cargo test --release --workspace`: 6,195 passed,
+0 failed, 127 ignored.
 
 ## Compatibility pass: hidden JDK overrides, unstable smart casts, accessors (2026-11-10)
 
@@ -70,12 +106,8 @@ an FP, FN or internal error in either runner. Self-written regressions:
 6,187 passed, 0 failed, 127 ignored. Private real project: `ktrs check` output (0 errors, 1,265
 warnings) is line-for-line identical to the `0917cbf` binary's.
 
-Left for later: deprecated companions accessed through their class (`Owner.member()`, FIR
-`FirDeprecatedQualifierChecker` + `resolvedToCompanionObject`) needs `markNotUsedAsExpression`
-(not ported: `ResolvedQualifier.accessed_object` is never cleared for qualifiers that are not
-used as expressions, e.g. `Owner.Nested`); class-level override checks of intersection overrides
-(`processAllProperties` in `FirOverrideChecker`, the remaining CANNOT_WEAKEN_ACCESS_PRIVILEGE
-FNs); CONFLICTING_OVERLOADS of local functions (200 FNs in two files).
+Left for later (done in pass 2 above): deprecated companions accessed through their class,
+class-level override checks of intersection overrides, CONFLICTING_OVERLOADS of local functions.
 
 ## Unit lambda usage and parameter defaults (2026-11-09)
 
@@ -287,7 +319,10 @@ sessions are re-analyzed), its revert 11 s; `ktrs check <dir>` directly 0.3-1.5 
    Harness `project.diagnostics` has no checker diagnostics; use `checkers::tests::check_resolved`.
    Nondeterminism: compare several parallel runs and `RAYON_NUM_THREADS=1`.
 
-1. Body/calls compatibility. Done: synthetic calls (when/try/?:/!!/==, ACCEPT_SPECIFIC_TYPE for
+1. Body/calls compatibility. Next: callable references against SAM-converted Java parameters
+   (`::maxOf` for `LongBinaryOperator`) and extension-function parameters (`Receiver::ext`), then
+   report their remaining errors (pass 2, step 6); local classes declared in a lambda referenced
+   as `::C` there; raw inner classes. Done: synthetic calls (when/try/?:/!!/==, ACCEPT_SPECIFIC_TYPE for
    callable references and 2.3 top-level lambdas), delegated properties (local, member and
    top-level, including provideDelegate), contract recursion guard, initialTypeOfCandidate,
    CFG levels for annotations/collection literals/augmented assignments. Delegate expressions
