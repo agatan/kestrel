@@ -158,6 +158,8 @@ pub fn body_diagnostics(file: FileId, b: &ResolvedBody, out: &mut Vec<Diagnostic
 fn receivers(kind: &ExprKind) -> impl Iterator<Item = ExprId> + '_ {
     let (explicit, resolved) = match kind {
         ExprKind::QualifiedAccess { explicit_receiver, resolved, .. } | ExprKind::Call { explicit_receiver, resolved, .. } => (*explicit_receiver, resolved.as_deref()),
+        // `FirCallableReferenceAccess` is a `FirQualifiedAccessExpression` (`Unresolved::foo`).
+        ExprKind::CallableReference { explicit_receiver, .. } => (*explicit_receiver, None),
         _ => (None, None),
     };
     explicit.into_iter().chain(resolved.into_iter().flat_map(|a| a.dispatch_receiver.into_iter().chain(a.extension_receiver)))
