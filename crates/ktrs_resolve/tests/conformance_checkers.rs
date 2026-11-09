@@ -21,6 +21,8 @@ use ktrs_sema::hir::FileId;
 
 /// Factories reported by the ported checkers.
 const FACTORIES: &[&str] = &[
+    "UNUSED_EXPRESSION",
+    "UNUSED_LAMBDA_EXPRESSION",
     "WRONG_ANNOTATION_TARGET",
     "EXPOSED_FUNCTION_RETURN_TYPE",
     "EXPOSED_PARAMETER_TYPE",
@@ -339,20 +341,34 @@ fn run_case(
         .unwrap()
         .to_string_lossy()
         .replace(".fir.kt", ".kt");
+    // JvmDiagnosticConfiguration applies LANGUAGE: +CollectionLiterals to this
+    // entire directory. Like explicit LANGUAGE directives below, this unported
+    // experimental mode must not be scored using the default language settings.
+    if path.starts_with(root.join("tests/collectionLiterals")) {
+        return None;
+    }
     let Ok(case) = parse_test(&text, &name) else {
         return None;
     };
     if skip(&case).is_some() {
         return None;
     }
-    let disabled: Vec<String> = case
-        .directive("DIAGNOSTICS")
-        .map(|v| {
-            v.split_whitespace()
-                .filter_map(|t| t.strip_prefix('-').map(str::to_owned))
-                .collect()
-        })
-        .unwrap_or_default();
+    // Kotlin's JvmDiagnosticConfiguration disables DEFAULT_UNUSED_DIAGNOSTICS
+    // by default, enabling them for these suites and through DIAGNOSTICS: +NAME.
+    let unused_enabled = ["tests/crv", "tests/crvFull", "tests/controlFlowAnalysis", "tests/extraCheckers"]
+        .iter().any(|dir| path.starts_with(root.join(dir)));
+    let mut disabled: Vec<String> = if unused_enabled { vec![] } else {
+        vec!["UNUSED_EXPRESSION".into(), "UNUSED_LAMBDA_EXPRESSION".into()]
+    };
+    if let Some(directives) = case.directive("DIAGNOSTICS") {
+        for directive in directives.split_whitespace().map(|t| t.trim_end_matches(',')) {
+            if let Some(name) = directive.strip_prefix('-') {
+                disabled.push(name.to_owned());
+            } else if let Some(name) = directive.strip_prefix('+') {
+                disabled.retain(|d| d != name);
+            }
+        }
+    }
     // Modules.
     let module_names: Vec<String> = if case.modules.is_empty() {
         vec!["main".into()]

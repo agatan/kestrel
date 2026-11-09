@@ -31,19 +31,82 @@ classpaths) is exported with the private registry token obtained by Gradle itsel
 | Parse real project (12,344 files) | 0.11 s, 0 syntax errors |
 | lint of `detekt` task inputs (11,726 files, detekt+ktlint rules) | 0.7 s, same pass/fail as `./gradlew detekt --auto-correct` |
 | `ktrs check --model` (full real project, 178 sessions, 12,498 files incl. KSP/generated sources) | ~8 s end to end, 5.8 GB max RSS; **0 errors** (kotlinc: 0); warnings identical to kotlinc's `--rerun-tasks` compile log (1166/1166 positions, none extra); deterministic |
-| Real project, newer revision (2026-11-09, `ktrsCheck` from clean, main source sets compiled by kotlinc) | warnings: 879/879 of kotlinc's positions, none extra (869 before Java enum entry deprecations and DANGEROUS_CHARACTERS). Test source sets: 15 false errors fixed (local functions in implicit-type bodies, class-header `this`) |
+| Real project, newer revision (2026-11-09, `ktrsCheck` from clean, main source sets compiled by kotlinc) | warnings: 879/879 of kotlinc's positions in main source sets; all source sets incl. tests 1265/1265, none extra (after Java enum entry deprecations, DANGEROUS_CHARACTERS, UNUSED_EXPRESSION and checkers over parameter default values). Test source sets: 15 false errors fixed (local functions in implicit-type bodies, class-header `this`) |
 | lint of `detektMain` task inputs (type resolution, real project) | ~5-6 s, 4.9 GB (`./gradlew detektMain`: 378 s). All 67 modules against Gradle's SARIF reports (sources, not KSP output, whose order changes between runs): all 3069 findings matched; 2 extra, both in modules where detekt reports "compiler errors found during analysis" (it cannot resolve plugin-generated members such as `serializer()`): 1 UseOrEmpty and 1 UnreachableCode (`throw throw`, reported by kotlinc 2.3.21 `-Wextra` too). Auto-corrected findings are not in detekt's reports |
 | Injected errors (4 leaf modules: type errors, warnings, then compilable lint violations) | kotlinc 20/20 diagnostics and detekt 20/20 findings at the same positions (after porting kotlinc's no-warnings-when-errors reporting, release-specific positioning and ambiguity suppression). Edit loop: `gradlew compileKotlin` of the 4 modules 28.5 s, their `detektMain` 45-55 s; `ktrs check` of the whole project 10 s (10.3 s with `--lint-task detektMain`) |
 | Experimental JVM headers vs `kotlinc -Xheader-mode` 2.4.21 (public corpus, 34 cases) | 216/223 classes byte-for-byte in decoded ABI + exact `@Metadata`, 29/34 cases; explicit `ktrs headers` command only |
 | Header-phase conformance (type/import diagnostics) | precision 97.9%, recall 94.3% |
 | Body conformance (resolution/inference, latest-LV config, 10,150 tests, 0 aborted) | TP 6,514 / FP 4,395; precision 59.7%, recall 73.8% (CANNOT_INFER_PARAMETER_TYPE reported since 2026-11-09: +734 TP / +386 FP; real project: 0 false errors) |
-| Checker conformance (7,498 tests, 100 aborted as on baseline) | TP 4,654 / FP 599; precision 88.6%, recall 81.7% |
+| Checker conformance (7,366 tests, 100 aborted as on baseline; upstream implicit language settings honored) | TP 4,805 / FP 320; precision 93.8%, recall 82.7% |
 | Conformance runners | sharded child processes, < 1.4 GB, 13-19 s per suite |
 | detekt rules | 134 syntax rules + 93/93 type-resolution rules (all 43 default-active) |
 | ktlint wrapper rules | 100/100 |
 | Custom rules | YAML pattern rules (`ktrs-rules.yml`) and JS/TS script rules (embedded QuickJS); examples in `docs/examples/ktrs-rules.yml`; real-project typed lint with them: 5.2 s |
 | detekt baselines | `Detekt.baseline` files are read (Current/ManuallySuppressedIssues); findings are matched by detekt's baseline id `<rule>:<file name>:<signature>` (port of `Signatures.kt`). On the real project 482/490 baselined findings of a ported plugin rule are filtered; the rest differ in the rule port, not the signature. Creating baselines is not supported |
 | detekt plugins | `detektPlugins` jars cannot run; `ktrs check` warns about their active rules that are neither native nor ported as custom rules |
+
+## Unit lambda usage and parameter defaults (2026-11-09)
+
+Baseline: `c2ab65e` on `wip/compat-tests`. Ported `FirUnusedExpressionChecker`,
+`FirUnusedCheckerBase` usage propagation and conservative `hasSideEffect`. The resolver
+already computes block Unit coercion while analyzing postponed lambdas, but discarded that
+fact when publishing the arena. `ResolvedBody` now retains it through ordinary and deferred
+completion. The checker uses that fact rather than treating every lambda returning Unit as
+coerced: `every { values.add(1); Unit }` uses its last expression to infer T, whereas the
+subsequent `answers { values.add(2); Unit }` discards it. Both this distinction and the
+`every { run() } answers { ...; Unit }` shape were confirmed with released kotlinc 2.4.21.
+Its `FirUnusedCheckerBase.UsageVisitorBase` bytecode also confirms the lambda-body Used
+state and the block's `isUnitCoerced` override.
+
+Parameter defaults already have collector traversal. They were skipped in implicit-type
+resolution, then a named function whose body had been published during return-type inference
+returned early in the full pass. Full resolution now processes signature content even when
+the body is cached, matching FIR's `transformFunctionContent`; `with_body` still reuses the
+published body. Deprecation and other expression checkers consequently see the resolved
+defaults. The original block-body example already worked; inferred expression-body functions,
+including nested default lambdas, reproduce the missing diagnostics.
+
+Changed implementation files: `body/{declarations,mod,transformer}.rs`,
+`checkers/common.rs`, `checkers/declaration/{mod,unused_expression}.rs` under
+`crates/ktrs_resolve/src/`. Self-written regressions:
+`crates/ktrs_resolve/tests/{unused_expressions,default_value_checkers}.rs` (four tests).
+They check exact positions, inferred versus coerced Unit, side effects, suppression, function
+body forms, constructors, local functions, nested defaults and unnecessary `!!`.
+Kotlinc 2.4.21 confirms the expectations. Resolver release tests pass: **302 passed,
+0 failed, 9 ignored**, excluding the duplicated child-process summary of java_meta_annotations.
+The final four focused tests also pass. All release/conformance runs used
+`/Users/agatan/repos/src/github.com/agatan/ktrs/scripts/heavy.sh`.
+
+`tests/conformance_checkers.rs` now scores both unused-expression factories. It follows
+upstream `JvmDiagnosticConfiguration` / `DEFAULT_UNUSED_DIAGNOSTICS`: unused diagnostics
+are disabled by default, enabled in the applicable directories and overridden by signed
+DIAGNOSTICS directives (including comma-separated entries). The upstream directory-wide
+`LANGUAGE: +CollectionLiterals` setting is now treated like explicit LANGUAGE directives:
+its 132 cases are skipped because custom collection-literal resolution is unported. These
+experimental cases cannot be compared to default-language results: released 2.4.21 without
+`-Xcollection-literals` also reports Array-versus-custom-collection mismatches.
+No production diagnostic is suppressed for these cases. This corrects the checker harness's
+coverage and scoring; its new totals are not directly comparable to the earlier 7,498-case table.
+
+Full before/after checker runs rebuilt the baseline and final implementations with the
+**same corrected harness**, including the newly scored unused factories:
+
+| Suite | Before TP / FP | After TP / FP |
+|---|---|---|
+| Body (10,150 cases, 1,133 skipped, 0 aborted) | 6,514 / 4,395 | 6,514 / 4,395 |
+| Checkers (7,366 cases, 3,817 skipped, 100 aborted) | 4,649 / 320 | 4,805 / 320 |
+
+Body reports are byte-identical. Checker reports have no new FP/FN/internal-error entries:
+145 UNUSED_EXPRESSION, nine UNUSED_LAMBDA_EXPRESSION and two other FNs are removed.
+The existing checker shard abort at 1200..1300 and body inference fixation error remain.
+Both full runners exit successfully. Filtered body/checker runs with
+`KTRS_CONFORMANCE_FILTER=UnusedExpression` also exit successfully; the checker matches
+107/109 with no FP (two type-LHS callable-reference FNs remain).
+Reports/logs are in `target/unit-default-validation/`: `{body,checkers}-{before,after}.{txt,log}`,
+`{body,checkers}-filtered.{txt,log}`, `resolver.log`, `focused-final.log`, and `paired.log`.
+The paired checker script restores final source files even if the baseline command fails.
+Changes remain uncommitted. The private project's supplied 1,257/1,265 warning-position count
+was not remeasured here.
 
 ## Java enum deprecation and JVM names (2026-11-09)
 

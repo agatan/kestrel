@@ -112,6 +112,8 @@ pub struct ResolvedBody {
     /// and the fake calls of callable references outside call arguments), which have no callee
     /// in HIR: see `synthetic_calls`.
     pub synthetic_callees: rustc_hash::FxHashMap<ExprId, ktrs_sema::hir::Reference>,
+    /// FIR block.isUnitCoerced, retained for expression usage checking.
+    pub unit_coerced_blocks: rustc_hash::FxHashSet<ExprId>,
 }
 
 impl ResolvedBody {

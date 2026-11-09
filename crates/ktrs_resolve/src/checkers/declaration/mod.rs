@@ -9,3 +9,5 @@ pub mod modifier;
 pub mod not_implemented;
 pub mod overrides;
 pub mod type_parameter_bounds;
+
+pub mod unused_expression;

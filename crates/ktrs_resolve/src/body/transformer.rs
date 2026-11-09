@@ -191,6 +191,7 @@ impl BodyResolver {
             diagnostics: Vec::new(),
             type_ref_errors: Vec::new(),
             synthetic_callees: Default::default(),
+            unit_coerced_blocks: Default::default(),
         };
         let r = self.with_resolved_body_as_current(&mut resolved, |this| f(this, code.root));
         (r, resolved)
@@ -205,7 +206,7 @@ impl BodyResolver {
             cone_diagnostics: std::mem::replace(&mut self.cone_diagnostics, std::mem::take(&mut rb.cone_diagnostics)),
             diagnostics: std::mem::replace(&mut self.diagnostics, std::mem::take(&mut rb.diagnostics)),
             type_ref_errors: std::mem::replace(&mut self.body_type_ref_errors, std::mem::take(&mut rb.type_ref_errors)),
-            unit_coerced_blocks: std::mem::take(&mut self.unit_coerced_blocks),
+            unit_coerced_blocks: std::mem::replace(&mut self.unit_coerced_blocks, std::mem::take(&mut rb.unit_coerced_blocks)),
             qualifiers_not_used_as_expression: std::mem::take(&mut self.qualifiers_not_used_as_expression),
             synthetic_callees: std::mem::replace(&mut self.synthetic_callees, std::mem::take(&mut rb.synthetic_callees)),
         };
@@ -218,7 +219,7 @@ impl BodyResolver {
         rb.diagnostics = std::mem::replace(&mut self.diagnostics, saved.diagnostics);
         rb.type_ref_errors = std::mem::replace(&mut self.body_type_ref_errors, saved.type_ref_errors);
         rb.synthetic_callees = std::mem::replace(&mut self.synthetic_callees, saved.synthetic_callees);
-        self.unit_coerced_blocks = saved.unit_coerced_blocks;
+        rb.unit_coerced_blocks = std::mem::replace(&mut self.unit_coerced_blocks, saved.unit_coerced_blocks);
         self.qualifiers_not_used_as_expression = saved.qualifiers_not_used_as_expression;
         self.body_id = saved.body;
         r

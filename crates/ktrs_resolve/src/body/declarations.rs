@@ -456,15 +456,9 @@ impl BodyResolver {
             return;
         }
         let sym = self.callable_symbol_of(r);
-        if !has_implicit_type || sym.data().return_type.get().is_none() {
-            // fallthrough: resolve
-        } else if let DeclRef::File(_) = r {
-            if f.body.is_some_and(|b| self.phase.resolved(self.file.id, b.body).is_some()) {
-                // The IMPLICIT_TYPES resolution of the body skipped the annotations.
-                self.transform_declaration_annotations(r);
-                return;
-            }
-        }
+        // A body completed while inferring the return type does not complete its
+        // parameter defaults. Like FIR's transformFunctionContent, resolve the
+        // signature content in the full pass; resolve_code reuses the completed body.
         let name = self.decl(r).name;
         if matches!(r, DeclRef::Local(_)) && !matches!(self.context.container_if_any(), Some(Container::Class { .. })) {
             self.context.store_function(name, sym);
