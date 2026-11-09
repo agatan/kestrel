@@ -1,6 +1,7 @@
 //! Declaration checkers.
 
 pub mod annotation_target;
+pub mod anonymous_function_type_parameters;
 pub mod conflicts;
 pub mod const_property;
 pub mod exposed_visibility;

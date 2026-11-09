@@ -1217,36 +1217,39 @@ impl BodyResolver {
         let name = self.arena.decls[d.idx()].name;
         let sym = self.create_local_variable_symbol(d, name, CallableKind::AnonymousFunction);
         let tps = self.create_local_type_parameters(&f.type_parameters);
-        let _ = tps;
-        self.resolve_local_type_parameter_bounds(&f.type_parameters);
-        // `anonymousFunction.transformAnnotations` (e.g. `list.map @Suppress("x") { .. }`).
-        self.transform_declaration_annotations(DeclRef::Local(d));
-        let _ = self.resolve_type_ref_in_body(f.return_type);
-        if let Some(r) = &f.receiver {
-            let _ = self.resolve_type_ref_in_body(r.type_ref);
-        }
-        for p in f.context_parameters.iter().chain(&f.value_parameters) {
-            if let DeclKind::ValueParameter(vp) = &self.arena.decls[p.idx()].kind {
-                let tr = vp.type_ref;
-                let _ = self.resolve_type_ref_in_body(tr);
+        // `context.withTypeParametersOf(anonymousFunction)`: `fun <T> (t: T) {}` (reported by
+        // TYPE_PARAMETERS_NOT_ALLOWED) resolves `T`.
+        self.with_type_parameters_of(&tps, |this| {
+            this.resolve_local_type_parameter_bounds(&f.type_parameters);
+            // `anonymousFunction.transformAnnotations` (e.g. `list.map @Suppress("x") { .. }`).
+            this.transform_declaration_annotations(DeclRef::Local(d));
+            let _ = this.resolve_type_ref_in_body(f.return_type);
+            if let Some(r) = &f.receiver {
+                let _ = this.resolve_type_ref_in_body(r.type_ref);
             }
-            let pname = self.arena.decls[p.idx()].name;
-            self.create_local_variable_symbol(*p, pname, CallableKind::ValueParameter);
-        }
-        let _ = sym;
-        match mode {
-            ResolutionMode::ContextDependent { .. } => {
-                let key = crate::dfa::host::DeclKey { body: self.body_id, decl: d };
-                let er = self.xref(id);
-                self.with_dfa(|dfa, h| dfa.enter_anonymous_function_expression(h, er, key));
-                self.pending_lambdas.insert((self.body_id, d));
-                let snapshot = self.context.tower_data_context().create_snapshot(true);
-                self.context.anonymous_function_contexts.insert(key, snapshot);
-                id
+            for p in f.context_parameters.iter().chain(&f.value_parameters) {
+                if let DeclKind::ValueParameter(vp) = &this.arena.decls[p.idx()].kind {
+                    let tr = vp.type_ref;
+                    let _ = this.resolve_type_ref_in_body(tr);
+                }
+                let pname = this.arena.decls[p.idx()].name;
+                this.create_local_variable_symbol(*p, pname, CallableKind::ValueParameter);
             }
-            ResolutionMode::WithExpected(w) => self.transform_top_level_anonymous_function(id, Some(w.expected_type)),
-            _ => self.transform_top_level_anonymous_function(id, None),
-        }
+            let _ = sym;
+            match mode {
+                ResolutionMode::ContextDependent { .. } => {
+                    let key = crate::dfa::host::DeclKey { body: this.body_id, decl: d };
+                    let er = this.xref(id);
+                    this.with_dfa(|dfa, h| dfa.enter_anonymous_function_expression(h, er, key));
+                    this.pending_lambdas.insert((this.body_id, d));
+                    let snapshot = this.context.tower_data_context().create_snapshot(true);
+                    this.context.anonymous_function_contexts.insert(key, snapshot);
+                    id
+                }
+                ResolutionMode::WithExpected(w) => this.transform_top_level_anonymous_function(id, Some(w.expected_type)),
+                _ => this.transform_top_level_anonymous_function(id, None),
+            }
+        })
     }
 
     /// `transformTopLevelAnonymousFunctionExpression`: lambdas that are not call arguments.
