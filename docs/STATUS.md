@@ -37,8 +37,8 @@ classpaths) is exported with the private registry token obtained by Gradle itsel
 | Experimental JVM headers vs `kotlinc -Xheader-mode` 2.4.21 (public corpus, 34 cases) | 216/223 classes byte-for-byte in decoded ABI + exact `@Metadata`, 29/34 cases; explicit `ktrs headers` command only |
 | Diagnostic messages vs kotlinc 2.4.21 | real project 1265/1265 warning texts identical; conformance cases 12,807/13,739 messages identical at kotlinc's positions (see "Diagnostic messages") |
 | Header-phase conformance (type/import diagnostics) | precision 97.9%, recall 94.3% |
-| Body conformance (resolution/inference, latest-LV config, 10,150 tests, 0 aborted) | TP 6,943 / FP 4,172; precision 62.5%, recall 78.5% (pass 4: +57 TP / -55 FP, see below; CANNOT_INFER_PARAMETER_TYPE reported since 2026-11-09: +734 TP / +386 FP; unstable smart cast scope 2026-11-10: -77 FP; second 2026-11-10 pass: +211 TP / -106 FP; pass 3 (all callable-reference errors, UNSAFE_CALLABLE_REFERENCE scored): +161 TP / +15 FP, see below; real project: 0 false errors) |
-| Checker conformance (7,366 tests, 100 aborted as on baseline; upstream implicit language settings honored) | TP 5,302 / FP 287; precision 94.9%, recall 91.2% (pass 4: +16 TP; 2026-11-10 compatibility passes: +56 TP / +3 FP, then +241 TP / +3 FP, then pass 3: +185 TP / -38 FP, see below) |
+| Body conformance (resolution/inference, latest-LV config, 10,150 tests, 0 aborted) | TP 6,948 / FP 4,012; precision 63.4%, recall 78.5% (pass 5: +5 TP / -160 FP, see below; pass 4: +57 TP / -55 FP, see below; CANNOT_INFER_PARAMETER_TYPE reported since 2026-11-09: +734 TP / +386 FP; unstable smart cast scope 2026-11-10: -77 FP; second 2026-11-10 pass: +211 TP / -106 FP; pass 3 (all callable-reference errors, UNSAFE_CALLABLE_REFERENCE scored): +161 TP / +15 FP, see below; real project: 0 false errors) |
+| Checker conformance (7,366 tests, 100 aborted as on baseline; upstream implicit language settings honored) | TP 5,293 / FP 281; precision 95.0%, recall 91.1% (pass 5: +4 TP / -6 FP against `444c90c`, which measures 5,289 / 287; pass 4: +16 TP; 2026-11-10 compatibility passes: +56 TP / +3 FP, then +241 TP / +3 FP, then pass 3: +185 TP / -38 FP, see below) |
 | Conformance runners | sharded child processes, < 1.4 GB, 13-19 s per suite |
 | detekt rules | 134 syntax rules + 93/93 type-resolution rules (all 43 default-active) |
 | ktlint wrapper rules | 100/100 |
@@ -93,6 +93,37 @@ companion/constructor symbol choice of `INVISIBLE_REFERENCE`, type-ref `OVERLOAD
 (no candidates), `NO_VALUE_FOR_PARAMETER` names of function-type parameters, and trailing
 `NOT_RENDERED` arguments not passed (`*_TYPE_MISMATCH`, `UNSAFE_CALL`; they do not change texts).
 The CLI decapitalizes the first letter for plain terminal output; ktrs keeps Gradle's form.
+
+## Compatibility pass 5: root-package qualifiers, error expressions, captured receiver types (2026-11-10)
+
+Branch `wip/compat6`, rebased onto `444c90c`. Full body + checker runs were diffed per case after
+every step (reports in `target/compat6/{body,checkers}-{base,s1..s5,main}.txt` of the worktree).
+Steps are measured on `52bc41b`; `s5` (rebased tip) has the same FP/FN lines as `s4`.
+
+| Step | Root cause | Body TP / FP | Checkers TP / FP |
+|---|---|---|---|
+| baseline (`52bc41b`) | | 6,943 / 4,172 | 5,302 / 287 |
+| 1. Root-package classes without import (`Root.Nested()`, `Obj.h()` from `package pkg`, KT-72173) | `resolveRootPartOfQualifier` ends with `continueQualifierInPackage(ROOT, name)`, kept for receivers or packages; not ported. `continueQualifier` in a package now checks the package before the class, as FIR | 6,945 / 4,126 | 5,302 / 287 |
+| 2. `(l2@ l1@ s)()`, `(_@ s).invoke()` (CANNOT_INFER_PARAMETER_TYPE, NO_VALUE_FOR_PARAMETER) | A forbidden label wraps the expression in an error expression, whose type is the wrapped expression's (`FirErrorExpressionImpl.coneTypeOrNull`); ktrs gave it an error type, and `invoke` resolved to `DeepRecursiveFunction.invoke` | 6,945 / 4,101 | 5,303 / 284 |
+| 3. Type parameters of anonymous functions (`fun <T> (t: T): T`: UNRESOLVED_REFERENCE `T`) | `transformAnonymousFunctionExpression` runs inside `withTypeParametersOf(anonymousFunction)`; FirAnonymousFunctionTypeParametersChecker (TYPE_PARAMETERS_NOT_ALLOWED) ported | 6,945 / 4,019 (3+4) | 5,303 / 284 |
+| 4. MEMBER_PROJECTED_OUT (`a.foo("")` with `a: A<out CharSequence>`) | `argumentTypeMismatch` reported ARGUMENT_TYPE_MISMATCH for expected types captured from out/star projections of the receiver (MEMBER_PROJECTED_OUT is not scored in the body suite) | (with 3) | 5,303 / 284 |
+| 5. Captured receiver types (`a.set(0, a.get(0))` on `Array<*>`, `x.foo = invOf()` on `Base<*>`) | No `LocalVariableScopeStorage` (CacheLocalVariableScopes, 2.4): every receiver lookup captured `*` anew; now scopes of stored local variables are cached per (data flow variable, type) in the tower data context, and explicit `this` uses its implicit receiver's scope. The results writer approximated call result types with FinalApproximation (captured types became `Any?`); FIR uses IntermediateApproximation for calls and no approximation for lambdas / callable references. Resolved references left of `=` were not approximated to a subtype (`storeTypeFromCallee(isLhsOfAssignment)`) | 6,948 / 4,012 | 5,306 / 281 |
+
+No step adds a FP or FN line. Real project: `ktrs check` output (0 errors, 1,265 warnings) identical
+to `r14.out` after step 2 and, rebased, to `r15.out` including message texts. Self-written
+regressions (kotlinc 2.4.21): `crates/ktrs_resolve/tests/{root_package_qualifiers,labeled_error_expressions,anonymous_function_type_parameters,member_projected_out}.rs`.
+`cargo test --release --workspace` (rebased tip): 6,217 passed, 0 failed, 126 ignored.
+
+Remaining gaps found on the way: diagnostics stored in error expressions (MULTIPLE_LABELS_ARE_FORBIDDEN,
+UNDERSCORE_IS_RESERVED on labels) are not reported; INITIALIZER_TYPE_MISMATCH on
+`val c: String = (l2@ l1@ s)().plus(1)` is at the initializer, kotlinc reports it at `=`; the
+largest remaining non-experimental body FP files are PCLA (`pcla/stubTypes/memberScope.kt`,
+`fixationOnDemand/*GenericCallableReference.kt`, `kt67993.kt`), inner-class type aliases
+(`nestedTypeAliases/innerRHSInGeneric.kt`, `typeAliasToInnerConstructors.kt`, 2.5 inner-class LHS),
+delegate inference (`delegatedProperty/inference/{differentDelegatedExpressions,noErrorsForImplicitConstraints}.kt`)
+and Java sources the JLS parser rejects (`inference/flexibleConstraints.kt`: `import` without `;`).
+Most of the 4,012 body FPs are experimental features (collection literals, name-based
+destructuring, context-sensitive resolution, strict equals, holdsIn/impliesReturn contracts).
 
 ## Compatibility pass 4: local class members, constraint errors, annotation types, callable references (2026-11-10)
 
@@ -429,7 +460,7 @@ sessions are re-analyzed), its revert 11 s; `ktrs check <dir>` directly 0.3-1.5 
    Harness `project.diagnostics` has no checker diagnostics; use `checkers::tests::check_resolved`.
    Nondeterminism: compare several parallel runs and `RAYON_NUM_THREADS=1`.
 
-1. Body/calls compatibility. Next: TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM; on-demand types
+1. Body/calls compatibility. Next: PCLA stub-type member scopes and `(::foo)()` in PCLA lambdas; error-expression diagnostics (labels); delegate inference FPs; TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM; on-demand types
    of members of not yet entered nested classes of local classes; implicit outer-class arguments of
    inner classes on callable-reference LHSs (2.5 `ProperSupportOfInnerClassesInCallableReferenceLHS`,
    `innerClasses/inCallableReferenceLHS`); `x::hashCode` on a nullable receiver
