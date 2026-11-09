@@ -3,31 +3,32 @@
 "use strict";
 const K = globalThis.__k;
 
-// The current file's tree (`__setTree`, see `FileArrays` in script/mod.rs) and the kind tables.
-let T = null;
-let KINDS = null;
-let TRIVIA = null;
+// The current file's tree (`__setTree`, see `FileArrays` in script/mod.rs) and the kind tables,
+// in top-level bindings: these are read for every visited node.
+let KINDS = null, TRIVIA = null;
+let KIND_OF = null, PARENT = null, SUBTREE_END = null, START = null, START16 = null;
+let N = 0, LEN = 0, LEN16 = 0, TEXT = null;
 globalThis.__initKinds = function (names, trivia) { KINDS = names; TRIVIA = trivia; };
 globalThis.__setTree = function (kinds, parents, subtreeEnds, starts, starts16, len, len16) {
-  T = { kinds, parents, subtreeEnds, starts, starts16, len, len16, text: null };
+  KIND_OF = kinds; PARENT = parents; SUBTREE_END = subtreeEnds; START = starts; START16 = starts16;
+  N = kinds.length; LEN = len; LEN16 = len16; TEXT = null;
 };
-const endOf = (id) => { const e = T.subtreeEnds[id]; return e < T.kinds.length ? T.starts[e] : T.len; };
-const end16Of = (id) => { const e = T.subtreeEnds[id]; return e < T.kinds.length ? T.starts16[e] : T.len16; };
 
 class Node {
   constructor(id) { this.id = id; }
-  get kind() { return KINDS[T.kinds[this.id]]; }
+  get kind() { return KINDS[KIND_OF[this.id]]; }
   get text() {
-    const text = T.text === null ? (T.text = K.fileText()) : T.text;
-    const s = T.starts16[this.id], e = end16Of(this.id);
-    return s === 0 && e === T.len16 ? text : text.substring(s, e);
+    if (TEXT === null) TEXT = K.fileText();
+    const id = this.id, e = SUBTREE_END[id];
+    const s = START16[id], end = e < N ? START16[e] : LEN16;
+    return s === 0 && end === LEN16 ? TEXT : TEXT.substring(s, end);
   }
-  get range() { return [T.starts[this.id], endOf(this.id)]; }
-  get parent() { const p = T.parents[this.id]; return p < 0 ? null : new Node(p); }
+  get range() { const e = SUBTREE_END[this.id]; return [START[this.id], e < N ? START[e] : LEN]; }
+  get parent() { const p = PARENT[this.id]; return p < 0 ? null : new Node(p); }
   get children() {
     const out = [];
-    const end = T.subtreeEnds[this.id];
-    for (let c = this.id + 1; c < end; c = T.subtreeEnds[c]) if (!TRIVIA[T.kinds[c]]) out.push(new Node(c));
+    const end = SUBTREE_END[this.id];
+    for (let c = this.id + 1; c < end; c = SUBTREE_END[c]) if (TRIVIA[KIND_OF[c]] === 0) out.push(new Node(c));
     return out;
   }
   /** Declared name (`fun f`, `val x`, `class C`, parameters), or null. */
