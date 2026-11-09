@@ -143,7 +143,9 @@ pub struct CallableReferenceAdaptation {
     pub defaults: usize,
     /// `mappedArguments` as (parameter, kind).
     pub mapped_arguments: Vec<(ParamRef, ResolvedCallArgumentKind)>,
-    pub suspend_conversion: bool,
+    /// `CallableReferenceConversionStrategy.CustomConversion(kind)`: the function kind a
+    /// non-suspend reference is converted to.
+    pub suspend_conversion: Option<ktrs_sema::standard::FunctionTypeKind>,
 }
 
 /// `ResolvedCallArgument` kinds.
@@ -577,7 +579,7 @@ impl Candidate {
 
     /// `usesFunctionKindConversion`.
     pub fn uses_function_kind_conversion(&self) -> bool {
-        !self.arguments_with_function_kind_conversion.borrow().is_empty() || self.callable_reference_adaptation.borrow().as_ref().is_some_and(|a| a.suspend_conversion)
+        !self.arguments_with_function_kind_conversion.borrow().is_empty() || self.callable_reference_adaptation.borrow().as_ref().is_some_and(|a| a.suspend_conversion.is_some())
     }
 
     /// `usesNumericClassConversion`.

@@ -5,9 +5,8 @@
 //! 2010-2026 JetBrains s.r.o. and Kotlin Programming Language contributors, Apache License 2.0).
 //! Modified: translated to Rust.
 //!
-//! Not ported yet: vararg adaptation of callable references (`varargParameterTypeByExpectedParameter`)
-//! and suspend conversion of references (`CallableReferenceConversionStrategy.CustomConversion`);
-//! references needing them are inapplicable.
+//! Plugin function kinds (`supportsConversionFromSimpleFunctionType` of non-builtin kinds) are
+//! not modeled: the only custom conversion is to suspend function types.
 
 use ktrs_sema::name::{ClassId, FqName, Name};
 use ktrs_sema::standard::FunctionTypeKind;
@@ -20,7 +19,7 @@ use crate::inference::model::position::{CandidateApplicability, ConstraintPositi
 
 use super::super::atoms::{element_of, AtomExpr, ConeResolutionAtom};
 use super::super::call_info::{CallableReferenceLhsAsType, ExplicitReceiver};
-use super::super::candidate::{CallableReferenceAdaptation, Candidate, CandidateRef, CandidateSymbol, CheckerSink, ResolutionDiagnostic, ResolvedCallArgumentKind, StageResult};
+use super::super::candidate::{ParamRef, CallableReferenceAdaptation, Candidate, CandidateRef, CandidateSymbol, CheckerSink, ResolutionDiagnostic, ResolvedCallArgumentKind, StageResult};
 use super::super::symbol_utils as su;
 use super::super::{ExprKind, ExprRef, ResolutionHost};
 use super::arguments_mapper::{map_arguments, ResolvedCallArgument};
@@ -38,7 +37,11 @@ pub fn create_kproperty_type(receiver_type: Option<TypeId>, return_type: TypeId,
 }
 
 /// `FirCallableReferenceLhsResolver.resolveLhsAsType`: the LHS of `T::foo` as a type when it is
-/// a qualifier of a non-object class (type arguments as written, star projections otherwise).
+/// a qualifier of a non-object class (`FirTypeResolverImpl.resolveTypeOnDoubleColonLhs` without
+/// `ProperSupportOfInnerClassesInCallableReferenceLHS`, a 2.5 feature). The type is built from the
+/// qualifier's own symbol, so a type alias keeps the arguments it fixes (`typealias P = Pair<String,
+/// Int>`; `P::first`); arguments not written are star projections, or the type parameter itself
+/// for a local class capturing a type parameter of its enclosing function.
 pub fn resolve_lhs_as_type(host: &dyn ResolutionHost, reference: ExprRef) -> Option<CallableReferenceLhsAsType> {
     let ExprKind::CallableReference(info) = host.expr_kind(reference) else { return None };
     let lhs = info.explicit_receiver?;
@@ -51,13 +54,23 @@ pub fn resolve_lhs_as_type(host: &dyn ResolutionHost, reference: ExprRef) -> Opt
     if !info.has_question_mark_at_lhs && su::class_kind(class) == Some(ktrs_sema::hir::ClassKind::Object) {
         return None;
     }
-    let params = &class.data().type_parameters;
-    let args: Args = if q.type_arguments.is_empty() {
-        params.iter().map(|_| Projection::Star).collect()
-    } else {
-        q.type_arguments.iter().map(|t| Projection::Invariant(*t)).collect()
-    };
-    Some(CallableReferenceLhsAsType { ty: TypeId::class(class.class_id(), args, info.has_question_mark_at_lhs) })
+    let symbol = q.symbol?;
+    let is_local = symbol.class_id().is_local();
+    let args: Args = symbol
+        .data()
+        .type_parameters
+        .iter()
+        .enumerate()
+        .map(|(i, p)| match q.type_arguments.get(i) {
+            Some(t) => Projection::Invariant(*t),
+            None if is_local && !matches!(p.data().owner.get(), Some(ktrs_sema::symbols::TypeParamOwner::Class(_) | ktrs_sema::symbols::TypeParamOwner::TypeAlias(_))) => {
+                Projection::Invariant(TypeId::type_parameter(*p, false))
+            }
+            None => Projection::Star,
+        })
+        .collect();
+    let ty = host.session().ctx.fully_expanded_type(TypeId::class(symbol.class_id(), args, info.has_question_mark_at_lhs));
+    Some(CallableReferenceLhsAsType { ty })
 }
 
 /// `EagerResolveOfCallableReferences`.
@@ -165,7 +178,7 @@ fn build_resulting_type_and_adaptation(
                     }
                 }
             };
-            let base_kind = if su::has_flag(symbol, sf::SUSPEND) { FunctionTypeKind::SuspendFunction } else { FunctionTypeKind::Function };
+            let base_kind = adaptation.as_ref().and_then(|a| a.suspend_conversion).unwrap_or(if su::has_flag(symbol, sf::SUSPEND) { FunctionTypeKind::SuspendFunction } else { FunctionTypeKind::Function });
             let kind = if adaptation.is_none() || force_reflection_type { base_kind.reflect_kind() } else { base_kind.non_reflect_kind() };
             let receiver = receiver_type.filter(|_| signature.receiver.is_some());
             let _ = ctx;
@@ -222,48 +235,146 @@ fn get_callable_reference_adaptation(
     if !super::super::candidate::all_successful(&mapping.diagnostics) {
         return None;
     }
+    // `(A, B, C) -> Unit` against `fun foo(a: A, b: B = B(), vararg c: C)`.
     let mut defaults = 0;
+    let mut vararg_mapping_state: Option<VarargMappingState> = None;
     let mut mapped_argument_types: Vec<Option<TypeId>> = vec![None; fake.len()];
     let mut mapped_arguments = Vec::new();
-    let mut is_there_vararg = false;
+    let mut mapped_vararg_elements: Vec<(ParamRef, usize)> = Vec::new();
+    let index_of = |atom: &super::super::atoms::AtomRef| fake.iter().position(|f| std::rc::Rc::ptr_eq(f, atom)).expect("fake argument");
     for (p, a) in &mapping.parameter_to_call_argument_map {
         let param = p.get(signature);
-        match a {
-            ResolvedCallArgument::DefaultArgument => {
-                defaults += 1;
-                mapped_arguments.push((*p, ResolvedCallArgumentKind::Default));
-            }
-            ResolvedCallArgument::SimpleArgument(atom) => {
-                if param.vararg_element.is_some() {
-                    return None;
+        let arguments: &[super::super::atoms::AtomRef] = match a {
+            ResolvedCallArgument::DefaultArgument => &[],
+            ResolvedCallArgument::SimpleArgument(atom) => std::slice::from_ref(atom),
+            ResolvedCallArgument::VarargArgument(args) => args,
+        };
+        for atom in arguments {
+            let index = index_of(atom);
+            let mapped_argument = match param.vararg_element {
+                Some(element_type) => {
+                    let (vararg_type, state) = vararg_parameter_type_by_expected_parameter(host, candidate, input_types[index + unbound_receiver_count], element_type, param.ty, vararg_mapping_state);
+                    vararg_mapping_state = Some(state);
+                    match state {
+                        // A second argument mapped to the array is always a type mismatch.
+                        VarargMappingState::MappedWithArray => mapped_arguments.push((*p, ResolvedCallArgumentKind::Simple)),
+                        VarargMappingState::MappedWithPlainArgs => match mapped_vararg_elements.iter_mut().find(|(x, _)| x == p) {
+                            Some((_, n)) => *n += 1,
+                            None => mapped_vararg_elements.push((*p, 1)),
+                        },
+                    }
+                    vararg_type
                 }
-                let index = fake.iter().position(|f| std::rc::Rc::ptr_eq(f, atom)).expect("fake argument");
-                mapped_argument_types[index] = Some(param.ty);
-                mapped_arguments.push((*p, ResolvedCallArgumentKind::Simple));
-            }
-            ResolvedCallArgument::VarargArgument(args) => {
-                if !args.is_empty() {
-                    return None;
+                None => {
+                    mapped_arguments.push((*p, ResolvedCallArgumentKind::Simple));
+                    Some(param.ty)
                 }
-                is_there_vararg = true;
-                mapped_arguments.push((*p, ResolvedCallArgumentKind::Vararg(0)));
-            }
+            };
+            mapped_argument_types[index] = mapped_argument;
+        }
+        if matches!(a, ResolvedCallArgument::DefaultArgument) {
+            defaults += 1;
+            mapped_arguments.push((*p, ResolvedCallArgumentKind::Default));
         }
     }
     if mapped_argument_types.iter().any(Option::is_none) {
         return None;
     }
+    let mut is_there_vararg = !mapped_vararg_elements.is_empty();
+    for (p, n) in mapped_vararg_elements {
+        mapped_arguments.push((p, ResolvedCallArgumentKind::Vararg(n)));
+    }
+    for (i, p) in signature.value_parameters.iter().enumerate() {
+        let r = ParamRef::Value(i as u32);
+        if p.vararg_element.is_some() && !mapped_arguments.iter().any(|(x, _)| *x == r) {
+            mapped_arguments.push((r, ResolvedCallArgumentKind::Vararg(0)));
+            is_there_vararg = true;
+        }
+    }
     let return_type = host.return_type(function);
     let coerce_to_unit = tu::is_unit(return_expected_type.lower_bound_if_flexible()) && !tu::is_unit(host.session().ctx.fully_expanded_type(return_type));
-    if defaults == 0 && !is_there_vararg && !coerce_to_unit {
+    if is_base_type_for_numbered_reference_types(expected_type) {
+        mapped_arguments.clear();
+    }
+    // `CallableReferenceConversionStrategy.CustomConversion`: a non-suspend function referenced
+    // where a suspend function type is expected.
+    let expected_kind = host.session().ctx.function_type_kind(expected_type).filter(|k| !matches!(k, FunctionTypeKind::Function | FunctionTypeKind::KFunction));
+    let suspend_conversion = expected_kind.filter(|_| !su::has_flag(function, sf::SUSPEND));
+    if defaults == 0 && !is_there_vararg && !coerce_to_unit && suspend_conversion.is_none() {
+        // A trivial adaptation would make the resulting type FunctionN instead of KFunctionN.
         return None;
     }
-    let _ = candidate;
     Some(CallableReferenceAdaptation {
         argument_types: mapped_argument_types.into_iter().map(|t| t.expect("mapped")).collect(),
         coercion_strategy_is_coerce_to_unit: coerce_to_unit,
         defaults,
         mapped_arguments,
-        suspend_conversion: false,
+        suspend_conversion,
+    })
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum VarargMappingState {
+    MappedWithPlainArgs,
+    MappedWithArray,
+}
+
+/// `varargParameterTypeByExpectedParameter`: the type an expected parameter is mapped to for a
+/// vararg parameter (`None`: no vararg adaptation possible). `array_type` is the vararg
+/// parameter's type (`elementType.createOutArrayType()`).
+fn vararg_parameter_type_by_expected_parameter(
+    host: &dyn ResolutionHost,
+    candidate: &Candidate,
+    expected_parameter_type: TypeId,
+    element_type: TypeId,
+    array_type: TypeId,
+    state: Option<VarargMappingState>,
+) -> (Option<TypeId>, VarargMappingState) {
+    let refined = host.session().supports(ktrs_sema::typesystem::LanguageFeature::RefinedVarargConversionRulesForCallableReferences);
+    match state {
+        None => {
+            let ctx = host.session().ctx;
+            if is_array_or_primitive_array(expected_parameter_type)
+                || is_applicable_type_variable_for_mapping_as_array(candidate, expected_parameter_type, candidate.substitutor().substitute_or_self(ctx, array_type), refined)
+            {
+                (Some(array_type), VarargMappingState::MappedWithArray)
+            } else {
+                (Some(element_type), VarargMappingState::MappedWithPlainArgs)
+            }
+        }
+        Some(VarargMappingState::MappedWithPlainArgs) => {
+            if !refined && (is_array_or_primitive_array(expected_parameter_type) || matches!(expected_parameter_type.kind(), TypeKind::TypeVariable { .. })) {
+                (None, VarargMappingState::MappedWithPlainArgs)
+            } else {
+                (Some(element_type), VarargMappingState::MappedWithPlainArgs)
+            }
+        }
+        Some(VarargMappingState::MappedWithArray) => (None, VarargMappingState::MappedWithArray),
+    }
+}
+
+/// `isApplicableTypeVariableForMappingAsArray`: `fun <T> myMap(x: (T) -> Unit)` with
+/// `myMap(::of)` for `fun of(vararg args: String)` may pass `Tv` as `Array<String>` unless a
+/// lower constraint of `Tv` is incompatible with the array.
+fn is_applicable_type_variable_for_mapping_as_array(candidate: &Candidate, expected_parameter_type: TypeId, array_type: TypeId, refined: bool) -> bool {
+    let TypeKind::TypeVariable { var, .. } = *expected_parameter_type.kind() else { return false };
+    if !refined {
+        return true;
+    }
+    let mut system = candidate.system();
+    let constraints = system.not_fixed_type_variables().get(&var).unwrap_or_else(|| panic!("Not found type variable: {var:?}")).constraints_snapshot();
+    constraints.iter().all(|c| !c.kind.implies_lower() || system.is_subtype_constraint_compatible(c.type_, array_type))
+}
+
+/// `ConeKotlinType.isBaseTypeForNumberedReferenceTypes`.
+fn is_base_type_for_numbered_reference_types(t: TypeId) -> bool {
+    tu::class_id(t.lower_bound_if_flexible()).is_some_and(|c| matches!(c.as_string().as_str(), "kotlin/reflect/KProperty" | "kotlin/reflect/KMutableProperty" | "kotlin/reflect/KCallable"))
+}
+
+/// `ConeKotlinType.isArrayOrPrimitiveArray` (unsigned arrays included).
+fn is_array_or_primitive_array(t: TypeId) -> bool {
+    let ids = ktrs_sema::standard::standard_class_ids();
+    tu::class_id(t.lower_bound_if_flexible()).is_some_and(|c| {
+        c == ids.array || ids.primitive_array_type_by_element_type.values().any(|a| *a == c) || ids.unsigned_array_type_by_element_type.values().any(|a| *a == c)
     })
 }

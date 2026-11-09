@@ -123,6 +123,7 @@ pub enum LanguageFeature {
     SkipHiddenObjectsInResolution,
     UnitConversionsOnArbitraryExpressions,
     ProperlyCheckUpperBoundsViolationsWhenCreatingFreshVariables,
+    RefinedVarargConversionRulesForCallableReferences,
 }
 
 /// A Kotlin language version (`LanguageVersion`).
@@ -200,6 +201,7 @@ impl LanguageFeature {
         LanguageFeature::SkipHiddenObjectsInResolution,
         LanguageFeature::UnitConversionsOnArbitraryExpressions,
         LanguageFeature::ProperlyCheckUpperBoundsViolationsWhenCreatingFreshVariables,
+        LanguageFeature::RefinedVarargConversionRulesForCallableReferences,
     ];
 
     /// `LanguageFeature.sinceVersion` (`None`: not enabled by default in any version).
@@ -221,7 +223,11 @@ impl LanguageFeature {
             CallableReferenceOverloadResolutionInLambda | DoNotRunSuspendConversionForLambdaReturnStatements | ForbidEnumEntryNamedEntries => {
                 LanguageVersion::KOTLIN_2_2
             }
-            ContextParameters | DontMakeExplicitNullableJavaTypeArgumentsFlexible | SkipHiddenObjectsInResolution | ProperlyCheckUpperBoundsViolationsWhenCreatingFreshVariables => {
+            ContextParameters
+            | DontMakeExplicitNullableJavaTypeArgumentsFlexible
+            | SkipHiddenObjectsInResolution
+            | ProperlyCheckUpperBoundsViolationsWhenCreatingFreshVariables
+            | RefinedVarargConversionRulesForCallableReferences => {
                 LanguageVersion::KOTLIN_2_4
             }
             FixApplicabilityOfEmptyIntersection => LanguageVersion::KOTLIN_2_5,

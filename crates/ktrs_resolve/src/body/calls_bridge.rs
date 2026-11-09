@@ -361,12 +361,9 @@ impl BodyResolver {
                 }
                 if let Some(call) = c.call {
                     self.apply_call_write(call);
-                } else if let Some(NamedReference::Error { name, diagnostic: diagnostic @ crate::calls::diagnostics::ConeCallDiagnostic::UnresolvedName { .. }, source, .. }) = &c.reference {
+                } else if let Some(NamedReference::Error { name, diagnostic, source, .. }) = &c.reference {
                     // `FirErrorReferenceWithCandidate.toErrorReference`: the reference keeps its
-                    // diagnostic. Only unresolved names are kept for now: overload resolution of
-                    // references against SAM-converted and extension-function expected types is
-                    // incomplete (`::maxOf` for a Java `LongBinaryOperator`, `Receiver::extension`
-                    // for an extension-function parameter would be false errors).
+                    // diagnostic.
                     let d = self.call_cone(diagnostic, *source, None);
                     self.set_callee(e, Reference::ConeError { name: *name, diagnostic: d, source: *source });
                 }

@@ -609,7 +609,8 @@ fn compute_signature_types(host: &dyn ResolutionHost, call: &Candidate, called: 
         let args = t.type_arguments();
         for a in &args[..args.len().saturating_sub(1)] {
             let ty = a.type_or_none().unwrap_or(tu::standard_types().nullable_any);
-            result.push((Some(prepare_type(host, call, ty)), None));
+            let ty = ktrs_sema::typesystem::substitution::remove_type_variable_types_to_type_parameters(host.session().ctx, prepare_type(host, call, ty));
+            result.push((Some(ty), None));
         }
     } else if call.argument_mapping_initialized() {
         let sams = call.sam_conversion_infos_of_arguments.borrow().clone();

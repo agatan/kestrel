@@ -311,7 +311,7 @@ fn map_inapplicable_candidate_error(host: &dyn ResolutionHost, candidate: &Candi
     }
 }
 
-/// `inapplicableNullableReceiver`: `UNSAFE_CALL` / `UNSAFE_INFIX_CALL` / `UNSAFE_OPERATOR_CALL` /
+/// `inapplicableNullableReceiver`: `UNSAFE_CALL` / `UNSAFE_CALLABLE_REFERENCE` / `UNSAFE_INFIX_CALL` / `UNSAFE_OPERATOR_CALL` /
 /// `UNSAFE_IMPLICIT_INVOKE_CALL`.
 fn inapplicable_nullable_receiver(candidate: &CandidateRef, actual_type: TypeId, source: Source, qualified_access_source: Source) -> CallFirDiagnostic {
     if candidate.call_info.is_implicit_invoke() {
@@ -321,7 +321,8 @@ fn inapplicable_nullable_receiver(candidate: &CandidateRef, actual_type: TypeId,
         CallSite::FunctionCall { origin: CallOrigin::Infix, .. } => d("UNSAFE_INFIX_CALL", source, vec![render_type(actual_type), candidate.call_info.name.as_str().to_string()]),
         CallSite::FunctionCall { origin: CallOrigin::Operator, .. } => d("UNSAFE_OPERATOR_CALL", source, vec![render_type(actual_type), candidate.call_info.name.as_str().to_string()]),
         _ => {
-            let mut x = d("UNSAFE_CALL", qualified_access_source, vec![render_type(actual_type)]);
+            let factory = if matches!(candidate.call_info.call_site, CallSite::CallableReference { .. }) { "UNSAFE_CALLABLE_REFERENCE" } else { "UNSAFE_CALL" };
+            let mut x = d(factory, qualified_access_source, vec![render_type(actual_type)]);
             x.positioning = Positioning::Default;
             x
         }

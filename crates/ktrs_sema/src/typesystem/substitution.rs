@@ -321,3 +321,23 @@ impl AbstractConeSubstitutor for StubTypesToTypeVariablesSubstitutor {
         }
     }
 }
+
+/// `removeTypeVariableTypes(typeContext, TypeVariableReplacement.TypeParameter)`
+/// (fir/semantics.api .../resolve/calls/TypeVariableTypeRemovingSubstitutor.kt): type variables
+/// become their original type parameters, other type variables error types.
+pub fn remove_type_variable_types_to_type_parameters(ctx: TypeContext<'_>, t: TypeId) -> TypeId {
+    TypeVariableTypeRemovingSubstitutor.substitute_or_self(ctx, t)
+}
+
+struct TypeVariableTypeRemovingSubstitutor;
+
+impl AbstractConeSubstitutor for TypeVariableTypeRemovingSubstitutor {
+    fn substitute_type(&self, _ctx: TypeContext<'_>, t: TypeId) -> Option<TypeId> {
+        let TypeKind::TypeVariable { var, nullable } = *t.kind() else { return None };
+        Some(match var.data().original_type_parameter {
+            Some(p) => tu::with_attributes(TypeId::type_parameter(p, nullable), attributes(t).into_owned()),
+            // `ConeUnknownLambdaParameterTypeDiagnostic`
+            None => TypeId::error(crate::types::ErrorKind::Other("Unknown lambda parameter type".into())),
+        })
+    }
+}
