@@ -101,6 +101,19 @@ class KtrsPlugin implements Plugin<Project> {
         }
     }
 
+    /**
+     * The Java sources of [task]'s source set (its Java compile's sources), which kotlinc sees
+     * through the Java source roots: `task.sources` lists Kotlin files only. KSP's Java output is
+     * exported as a directory ([kspOutputDirs]) instead.
+     */
+    static List<String> javaSources(Task task, List<String> kspOutputDirs) {
+        def javaCompile = task.project.tasks.findByName(task.name.replaceFirst(/Kotlin$/, 'Java'))
+        if (!(javaCompile instanceof org.gradle.api.tasks.compile.JavaCompile)) return []
+        javaCompile.source.files.collect { it.absolutePath }.findAll { path ->
+            !kspOutputDirs.any { path.startsWith(it + File.separator) }
+        }
+    }
+
     static Map collectCompilation(Task task) {
         def opts = task.compilerOptions
         def files = { fc -> fc.files.collect { it.absolutePath }.sort() }
@@ -128,7 +141,7 @@ class KtrsPlugin implements Plugin<Project> {
             projectDir      : task.project.projectDir.absolutePath,
             task            : task.name,
             moduleName      : optValue(opts.moduleName),
-            sources         : files(task.sources),
+            sources         : (files(task.sources) + javaSources(task, kspOutputDirs)).unique().sort(),
             libraries       : files(task.libraries),
             friendPaths     : files(task.friendPaths),
             destination     : task.destinationDirectory.get().asFile.absolutePath,
@@ -297,6 +310,9 @@ class KtrsPlugin implements Plugin<Project> {
 
     /** The source files of a task that produces classes, jars or resources; null for other tasks. */
     static Collection<File> sourcesOfClassProducer(Task t) {
+        // Header tasks are cheap and read other header outputs that timestamps of their own
+        // sources do not cover; Gradle's up-to-date check decides for them.
+        if (t.name.startsWith(KtrsHeaders.HEADER_TASK_PREFIX)) return null
         if (isKotlinJvmCompile(t)) return t.sources.files
         if (t instanceof org.gradle.api.tasks.compile.AbstractCompile) return t.source.files
         if (t instanceof org.gradle.language.jvm.tasks.ProcessResources) return t.source.files

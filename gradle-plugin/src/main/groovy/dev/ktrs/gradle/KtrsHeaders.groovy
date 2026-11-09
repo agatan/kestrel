@@ -12,26 +12,28 @@ import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.SourceSetContainer
 import org.gradle.api.tasks.TaskProvider
 import org.gradle.api.tasks.bundling.AbstractArchiveTask
+import org.gradle.api.tasks.compile.JavaCompile
 
 /**
  * Experimental (`ktrs { experimentalHeaders = true }` or `-Pktrs.experimentalHeaders=true`):
  * in a build that requests `ktrsCheck`, source generators read declaration-only class files
  * emitted by `ktrs headers` instead of the classes of a real Kotlin compilation.
  *
- * For every Kotlin JVM compilation C of a JVM source set without handwritten Java sources, the
- * task `ktrsHeaders<C>` in C's project writes C's compilation (the model export entry, with the
- * classpath pointing at upstream header directories) to build/ktrs/headers/<C>.json and runs
- * `ktrs headers` into build/ktrs/headers/<C>/.
+ * For every Kotlin JVM compilation C of a JVM source set, the task `ktrsHeaders<C>` in C's
+ * project writes C's compilation (the model export entry, with the classpath pointing at upstream
+ * header directories; Java sources are resolved, not emitted) to build/ktrs/headers/<C>.json and
+ * runs `ktrs headers` into build/ktrs/headers/<C>/. A source set with handwritten Java sources
+ * also gets `ktrsHeadersJava<C>`: javac over its Java sources against the headers, into
+ * build/ktrs/headers/<C>-java/.
  *
  * Rewired consumers: the `libraries` of every KSP2 task (`KspAATask.kspConfig.libraries`) and the
- * classpath of the header tasks themselves. On those classpaths, C's destination directory and
- * its source set's jar (Kotlin resolves project dependencies to jars) are replaced by C's header
- * directory, the (empty) Java output directory of the same source set is dropped, and the build
- * dependencies on C, its Java compile, `classes` and jar tasks are replaced by `ktrsHeaders<C>`.
- * C therefore never enters the task graph through these consumers. Any other task that consumes
- * C's classes still pulls in C (then [KtrsPlugin#skipCompiledOutputs] applies as without
- * headers), and the plugin logs it. Source sets with handwritten Java sources keep their real
- * compilations (Java needs compiled Kotlin classes and ktrs does not emit Java).
+ * classpath of the header tasks themselves. On those classpaths, C's destination directory is
+ * replaced by C's header directory, the Java output directory of the same source set by the
+ * javac output (dropped when there is no handwritten Java), its jar (Kotlin resolves project
+ * dependencies to jars) by both, and the build dependencies on C, its Java compile, `classes` and
+ * jar tasks by the header tasks. C therefore never enters the task graph through these consumers.
+ * Any other task that consumes C's classes still pulls in C (then
+ * [KtrsPlugin#skipCompiledOutputs] applies as without headers), and the plugin logs it.
  *
  * Everything is set up per project, in that project's own context once it is evaluated: its
  * header tasks are registered (and listed in the extra property [TARGETS]) and its KSP tasks are
@@ -53,14 +55,28 @@ class KtrsHeaders {
     /** A Kotlin JVM compilation whose class output is replaced by `ktrs headers`. */
     static class Target {
         Task compile
-        /** The Java compile of the same source set (no Java sources, so its output is empty). */
+        /** The Java compile of the same source set. */
         Task javaCompile
+        /** Whether the source set has handwritten Java sources (compiled by [javaHeader]). */
+        boolean handwrittenJava
         /** The source set's jar, when it has one. */
         AbstractArchiveTask jar
         /** Compile, Java compile, `classes` and jar task names of the source set. */
         Set<String> taskNames
         File headerDir
         TaskProvider<Exec> header
+        /** Output of [javaHeader]: the source set's Java classes compiled against the headers. */
+        File javaHeaderDir
+        TaskProvider<JavaCompile> javaHeader
+
+        /** The header outputs standing in for this source set's classes and jar. */
+        List<File> headerOutputs() { javaHeader != null ? [headerDir, javaHeaderDir] : [headerDir] }
+
+        /** The header tasks standing in for the source set task named [name]. */
+        List<Task> headerTasks(String name) {
+            if (javaHeader == null || name == compile.name) return [header.get()]
+            name == javaCompile.name ? [javaHeader.get()] : [header.get(), javaHeader.get()]
+        }
     }
 
     static boolean enabled(Project root, KtrsExtension extension) {
@@ -103,7 +119,10 @@ class KtrsHeaders {
     /** Runs in [p]'s context after it is evaluated. */
     private static void install(Project p, KtrsExtension extension) {
         def targets = collectTargets(p)
-        targets.each { Target t -> t.header = registerHeaderTask(p, t, extension) }
+        targets.each { Target t ->
+            t.header = registerHeaderTask(p, t, extension)
+            if (t.handwrittenJava) t.javaHeader = registerJavaHeaderTask(p, t)
+        }
         p.extensions.extraProperties.set(TARGETS, targets)
         p.tasks.configureEach { Task t ->
             if (isKspTask(t)) rewireInPlace(p, t.kspConfig.libraries as ConfigurableFileCollection)
@@ -112,7 +131,7 @@ class KtrsHeaders {
 
     private static void report(Project root, graph) {
         def tasks = graph.allTasks
-        def headers = tasks.count { it.name.startsWith(HEADER_TASK_PREFIX) }
+        def headers = tasks.count { it.name.startsWith(HEADER_TASK_PREFIX) && it instanceof Exec }
         def ksp = tasks.count { isKspTask(it) }
         root.logger.lifecycle("ktrs: experimental headers in use: ${headers} compilations emitted by ktrs headers, ${ksp} KSP tasks read header classpaths")
         tasks.each { Task t ->
@@ -156,10 +175,6 @@ class KtrsHeaders {
             // Generated Java sources (KSP) live under the build directory; they are rejected when
             // the header task runs, since they do not exist yet at configuration time.
             def handwrittenJava = javaCompile != null && javaCompile.source.files.any { !it.toPath().startsWith(buildDir.toPath()) }
-            if (handwrittenJava) {
-                p.logger.info("ktrs: ${compile.path} is compiled by kotlinc: ${javaCompile.path} has Java sources")
-                return null
-            }
             def unsupported = unsupportedPlugin(compile)
             if (unsupported != null) {
                 p.logger.lifecycle("ktrs: ${compile.path} is compiled by kotlinc: ktrs headers do not support the compiler plugin ${unsupported}")
@@ -169,9 +184,11 @@ class KtrsHeaders {
             new Target(
                 compile: compile,
                 javaCompile: javaCompile,
+                handwrittenJava: handwrittenJava,
                 jar: jar instanceof AbstractArchiveTask ? jar : null,
                 taskNames: [compile.name, sourceSet.compileJavaTaskName, sourceSet.classesTaskName, sourceSet.jarTaskName] as Set,
                 headerDir: new File(buildDir, "ktrs/headers/${compile.name}"),
+                javaHeaderDir: new File(buildDir, "ktrs/headers/${compile.name}-java"),
             )
         }
     }
@@ -184,16 +201,16 @@ class KtrsHeaders {
     private static FileCollection headerClasspath(Project p, FileCollection original) {
         def dependencies = { -> original.buildDependencies.getDependencies(null) }
         p.files({
-            Map<File, File> replaced = [:]
-            Set<File> dropped = [] as Set
+            Map<File, List<File>> replaced = [:]
             dependencies().findResults { targetOf(it) }.unique().each { Target t ->
-                replaced[t.compile.destinationDirectory.get().asFile] = t.headerDir
-                if (t.jar != null) replaced[t.jar.archiveFile.get().asFile] = t.headerDir
-                if (t.javaCompile != null) dropped << t.javaCompile.destinationDirectory.get().asFile
+                replaced[t.compile.destinationDirectory.get().asFile] = [t.headerDir]
+                if (t.jar != null) replaced[t.jar.archiveFile.get().asFile] = t.headerOutputs()
+                // Without handwritten Java the Java output is empty and dropped.
+                if (t.javaCompile != null) replaced[t.javaCompile.destinationDirectory.get().asFile] = t.javaHeader != null ? [t.javaHeaderDir] : []
             }
-            original.files.findResults { File f -> dropped.contains(f) ? null : (replaced[f] ?: f) }.unique()
+            original.files.collectMany { File f -> replaced.containsKey(f) ? replaced[f] : [f] }.unique()
         }).builtBy({
-            dependencies().collect { Task d -> targetOf(d)?.header?.get() ?: d }.unique()
+            dependencies().collectMany { Task d -> targetOf(d)?.headerTasks(d.name) ?: [d] }.unique()
         })
     }
 
@@ -225,6 +242,7 @@ class KtrsHeaders {
                 JsonOutput.toJson(c)
             }
             task.inputs.files(compile.sources).withPropertyName('sources').withPathSensitivity(PathSensitivity.RELATIVE)
+            if (target.handwrittenJava) task.inputs.files(target.javaCompile.source).withPropertyName('javaSources').withPathSensitivity(PathSensitivity.RELATIVE)
             task.inputs.files(libraries).withPropertyName('libraries').withNormalizer(ClasspathNormalizer)
             task.inputs.files(friendPaths).withPropertyName('friendPaths').withNormalizer(ClasspathNormalizer)
             task.inputs.files(compile.pluginClasspath).withPropertyName('pluginClasspath').withNormalizer(ClasspathNormalizer)
@@ -234,14 +252,33 @@ class KtrsHeaders {
             task.outputs.dir(target.headerDir).withPropertyName('headers')
             task.outputs.file(json).withPropertyName('compilationJson')
             task.doFirst {
-                def text = compilation()
-                def java = compile.sources.files.findAll { it.name.endsWith('.java') }
-                if (!java.isEmpty()) {
-                    throw new GradleException("ktrs: experimental headers emit Kotlin declarations only, but ${compile.path} compiles Java sources: ${java.first()}")
-                }
-                json.text = text
+                json.text = compilation()
                 task.commandLine([KtrsPlugin.binary(root, extension), 'headers', '--compilation', json.absolutePath, '--out', target.headerDir.absolutePath])
             }
+        }
+    }
+
+    /**
+     * javac over the source set's Java sources (handwritten and generated), against the upstream
+     * headers and this source set's Kotlin headers, with the original task's options and
+     * annotation processors; Java classes are cheap to compile, Kotlin ones are what headers avoid.
+     */
+    private static TaskProvider<JavaCompile> registerJavaHeaderTask(Project p, Target target) {
+        JavaCompile original = target.javaCompile as JavaCompile
+        p.tasks.register("${HEADER_TASK_PREFIX}Java${target.compile.name.capitalize()}", JavaCompile) { JavaCompile task ->
+            task.group = 'ktrs'
+            task.description = "Compiles the Java sources of ${original.path} against ktrs headers (experimental)."
+            task.source = original.source
+            task.classpath = headerClasspath(p, original.classpath) + p.files(target.headerDir).builtBy(target.header)
+            task.destinationDirectory.set(target.javaHeaderDir)
+            task.javaCompiler.set(original.javaCompiler)
+            task.sourceCompatibility = original.sourceCompatibility
+            task.targetCompatibility = original.targetCompatibility
+            task.options.release.set(original.options.release)
+            task.options.encoding = original.options.encoding
+            task.options.compilerArgs = original.options.compilerArgs
+            task.options.annotationProcessorPath = original.options.annotationProcessorPath
+            task.options.generatedSourceOutputDirectory.set(new File(target.javaHeaderDir.parentFile, "${target.compile.name}-java-generated"))
         }
     }
 

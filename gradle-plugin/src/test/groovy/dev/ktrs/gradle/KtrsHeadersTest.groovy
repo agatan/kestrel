@@ -37,6 +37,7 @@ class KtrsHeadersTest {
         assertTrue(eager.output.contains('ktrs: experimental headers in use: 3 compilations emitted by ktrs headers, 6 KSP tasks read header classpaths'))
         assertTrue(new File(temporary.root, 'a/build/ktrs/headers/compileKotlin/a/Greeter.class').isFile())
         assertTrue(new File(temporary.root, 'b/build/ktrs/headers/compileKotlin/b/Loud.class').isFile())
+        assertTrue(new File(temporary.root, 'b/build/ktrs/headers/compileKotlin-java/b/Helper.class').isFile())
         assertFalse(new File(temporary.root, 'a/build/classes/kotlin/main').exists())
         assertFalse(new File(temporary.root, 'b/build/classes/kotlin/main').exists())
         assertTrue(generated('a').contains('"greet,shout"'))
@@ -63,6 +64,7 @@ class KtrsHeadersTest {
         }
         assertEquals(headerOutcome, result.task(':a:ktrsHeadersCompileKotlin')?.outcome)
         assertEquals(headerOutcome, result.task(':b:ktrsHeadersCompileKotlin')?.outcome)
+        assertEquals(headerOutcome, result.task(':b:ktrsHeadersJavaCompileKotlin')?.outcome)
         assertEquals(headerOutcome, result.task(':c:ktrsHeadersCompileKotlin')?.outcome)
         ['a', 'b', 'c'].each { m -> assertNotNull(result.task(":${m}:kspKotlin")) }
         assertEquals(TaskOutcome.SUCCESS, result.task(':ktrsCheck').outcome)
@@ -147,7 +149,19 @@ class KtrsHeadersTest {
             import a.Greeter
 
             class Loud(name: String) : Greeter(name) {
-                fun yell(): String = shout() + a.MEMBERS + MEMBERS
+                fun yell(): String = shout() + a.MEMBERS + MEMBERS + Helper.twice(this)
+            }
+        ''')
+        // Handwritten Java in `b`, both ways: Kotlin calls it and it uses Kotlin of `a` and `b`.
+        file('b/src/main/java/b/Helper.java', '''
+            package b;
+
+            public final class Helper {
+                private Helper() {}
+
+                public static String twice(Loud loud) {
+                    return loud.greet(2) + a.Greeter.DEFAULT;
+                }
             }
         ''')
         kspModule('c', 'Use', 'b.Loud', ["implementation project(':b')"], '''
