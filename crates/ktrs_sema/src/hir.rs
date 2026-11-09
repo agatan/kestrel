@@ -1425,7 +1425,83 @@ pub struct HirFile {
     pub exprs: Vec<Expr>,
     /// Annotations of the file arena's expressions (see [`Body::expr_annotations`]).
     pub expr_annotations: ExprAnnotations,
-    pub bodies: Vec<Body>,
+    pub bodies: RawBodies,
+}
+
+/// The raw body arenas of a file ([`HirFile::bodies`]), by `BodyId`.
+///
+/// Body resolution works on a copy of a raw arena and publishes the copy; the raw arena of a
+/// published body is then dead unless code that reads raw HIR on demand reaches it (the constant
+/// evaluator, contract resolution). [`RawBodies::release`] frees such dead arenas while the rest
+/// of the file stays shared. A released arena is gone for good: reading it panics.
+pub struct RawBodies {
+    bodies: Box<[std::cell::UnsafeCell<Body>]>,
+    released: Box<[std::sync::atomic::AtomicBool]>,
+}
+
+// SAFETY: a body is only written by `release`, whose contract excludes concurrent readers of it.
+unsafe impl Sync for RawBodies {}
+
+impl RawBodies {
+    pub fn new(bodies: Vec<Body>) -> RawBodies {
+        let released = bodies.iter().map(|_| std::sync::atomic::AtomicBool::new(false)).collect();
+        RawBodies { bodies: bodies.into_iter().map(std::cell::UnsafeCell::new).collect(), released }
+    }
+    #[inline]
+    pub fn len(&self) -> usize {
+        self.bodies.len()
+    }
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.bodies.is_empty()
+    }
+    /// The raw arena of body `id`. Panics if it was released.
+    #[inline]
+    pub fn get(&self, id: BodyId) -> &Body {
+        if self.released[id.idx()].load(std::sync::atomic::Ordering::Relaxed) {
+            panic!("the raw arena of {id:?} was read after its release");
+        }
+        // SAFETY: not released, so no `release` call may run while the reference is alive.
+        unsafe { &*self.bodies[id.idx()].get() }
+    }
+    /// The raw arenas in `BodyId` order. Panics at a released one.
+    pub fn iter(&self) -> impl Iterator<Item = &Body> {
+        (0..self.bodies.len() as u32).map(|i| self.get(BodyId::new(i)))
+    }
+    pub fn is_released(&self, id: BodyId) -> bool {
+        self.released[id.idx()].load(std::sync::atomic::Ordering::Relaxed)
+    }
+    /// Frees the raw arena of body `id`.
+    ///
+    /// # Safety
+    /// No reference obtained from [`RawBodies::get`] for `id` may be alive, and no other thread
+    /// may read body `id` from now on.
+    pub unsafe fn release(&self, id: BodyId) {
+        self.released[id.idx()].store(true, std::sync::atomic::Ordering::Relaxed);
+        // SAFETY: by the caller's contract nothing reads the cell any more.
+        unsafe { *self.bodies[id.idx()].get() = Body::default() };
+    }
+}
+
+impl Clone for RawBodies {
+    fn clone(&self) -> RawBodies {
+        RawBodies::new(self.iter().cloned().collect())
+    }
+}
+
+impl std::fmt::Debug for RawBodies {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut l = f.debug_list();
+        for i in 0..self.bodies.len() as u32 {
+            let id = BodyId::new(i);
+            if self.is_released(id) {
+                l.entry(&"<released>");
+            } else {
+                l.entry(self.get(id));
+            }
+        }
+        l.finish()
+    }
 }
 
 impl HirFile {
@@ -1448,6 +1524,25 @@ impl HirFile {
     }
     #[inline]
     pub fn body(&self, id: BodyId) -> &Body {
-        &self.bodies[id.idx()]
+        self.bodies.get(id)
+    }
+}
+
+#[cfg(test)]
+mod raw_bodies_tests {
+    use super::{Body, BodyId, RawBodies};
+
+    #[test]
+    fn released_arenas_are_freed_and_not_readable() {
+        let mut b = Body::default();
+        b.exprs.reserve(4);
+        let bodies = RawBodies::new(vec![Body::default(), b]);
+        let (kept, released) = (BodyId::new(0), BodyId::new(1));
+        // SAFETY: no reference to body 1 exists.
+        unsafe { bodies.release(released) };
+        assert!(bodies.is_released(released) && !bodies.is_released(kept));
+        assert!(bodies.get(kept).exprs.is_empty());
+        assert_eq!(format!("{bodies:?}").matches("<released>").count(), 1);
+        assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| bodies.get(released).exprs.len())).is_err());
     }
 }

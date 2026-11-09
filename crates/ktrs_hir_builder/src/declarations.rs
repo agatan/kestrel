@@ -156,7 +156,6 @@ impl Builder<'_> {
         arena.shrink_to_fit();
         let mut bodies = std::mem::take(&mut self.bodies);
         bodies.iter_mut().for_each(Body::shrink_to_fit);
-        bodies.shrink_to_fit();
         HirFile {
             id,
             package,
@@ -168,7 +167,7 @@ impl Builder<'_> {
             type_refs: arena.type_refs,
             exprs: arena.exprs,
             expr_annotations: arena.expr_annotations,
-            bodies,
+            bodies: RawBodies::new(bodies),
         }
     }
 

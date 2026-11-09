@@ -209,6 +209,48 @@ impl BodyPhase {
         cell.get().expect("published")
     }
 
+    /// Releases the raw arenas of `file`'s published bodies once its BODY_RESOLVE task has
+    /// ended (see `ktrs_sema::hir::RawBodies`), keeping those that raw HIR is read from on
+    /// demand afterwards: annotation arguments (of non-local declarations: own arenas; of local
+    /// ones: the enclosing arena) and `const val` initializers for the constant evaluator,
+    /// parameter defaults (annotation parameter defaults are evaluated too), and the bodies of
+    /// functions with a contract description (resolved on demand by their callers).
+    ///
+    /// Other bodies are only read by their file's task: implicit types are all computed before
+    /// BODY_RESOLVE starts, and a published body is never resolved again.
+    pub(crate) fn release_raw_bodies(&self, hir: &ktrs_sema::hir::HirFile) {
+        use ktrs_sema::hir::{DeclKind, ExprKind, Modifiers};
+        let n = hir.bodies.len();
+        let mut keep = vec![false; n];
+        for e in &hir.exprs {
+            if let ExprKind::AnnotationCall { arguments_body, .. } = &e.kind {
+                keep[arguments_body.idx()] = true;
+            }
+        }
+        for d in &hir.decls {
+            let code = match &d.kind {
+                DeclKind::Property(p) if d.modifiers.has(Modifiers::CONST) => p.initializer,
+                DeclKind::ValueParameter(p) => p.default_value,
+                DeclKind::Function(f) if f.contract.is_some() => f.body,
+                _ => None,
+            };
+            if let Some(code) = code {
+                keep[code.body.idx()] = true;
+            }
+        }
+        for (i, keep) in keep.into_iter().enumerate() {
+            let id = BodyId::new(i as u32);
+            if keep || self.resolved(hir.id, id).is_none() || hir.bodies.is_released(id) {
+                continue;
+            }
+            if hir.body(id).exprs.iter().any(|e| matches!(e.kind, ExprKind::AnnotationCall { .. })) {
+                continue;
+            }
+            // SAFETY: see above; the reference of the annotation scan is dead.
+            unsafe { hir.bodies.release(id) };
+        }
+    }
+
     /// Records dead elements of a file found by `UnreachableCodeChecker`.
     pub(crate) fn record_unreachable_code(&self, file: FileId, sources: Vec<ktrs_sema::hir::Source>) {
         self.file_bodies(file).unreachable_code.lock().extend(sources);

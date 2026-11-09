@@ -75,6 +75,10 @@ across the projects of a process, so binary dependencies are deserialized once p
 - Raw HIR is immutable and shared. Each non-local executable body is a separate arena;
   resolution produces resolved copies/side tables per body. This allows any thread to
   resolve any body (e.g. to compute an implicit return type) without locking the file.
+  When a file's BODY_RESOLVE task ends, the raw arenas of its published bodies are released
+  (`RawBodies`), except those raw HIR is still read from on demand (annotation arguments,
+  `const val` initializers, parameter defaults, functions with contracts); the copies would
+  otherwise be the largest duplicate in memory (~8% of a cold check's peak RSS).
 
 ## Pipeline (mirrors FirResolvePhase)
 

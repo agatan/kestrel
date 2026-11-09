@@ -48,7 +48,7 @@ impl<'a> Dumper<'a> {
     }
 
     fn body_arena(&self, id: BodyId) -> Arena<'a> {
-        let b = &self.file.bodies[id.idx()];
+        let b = self.file.body(id);
         Arena { exprs: &b.exprs, decls: &b.decls, type_refs: &b.type_refs, expr_annotations: &b.expr_annotations, body: Some(id) }
     }
 

@@ -250,7 +250,7 @@ fn bodies_are_separate_arenas() {
     // The return target of the body refers to the function in the file arena.
     let tree = ktrs_syntax::parse_file("fun f() { return }");
     let file = build_file(&tree, FileId::new(0));
-    let body = &file.bodies[0];
+    let body = file.body(ktrs_sema::hir::BodyId::new(0));
     let ret = body.exprs.iter().find_map(|e| match e.kind {
         ExprKind::Return { target, .. } => Some(target),
         _ => None,
@@ -263,7 +263,7 @@ fn sources_point_at_cst() {
     let src = "fun f() { for (x in xs) {} }";
     let tree = ktrs_syntax::parse_file(src);
     let file = build_file(&tree, FileId::new(0));
-    let body = &file.bodies[0];
+    let body = file.body(ktrs_sema::hir::BodyId::new(0));
     let it = body.decls.iter().find(|d| d.name.as_str() == "<iterator>").unwrap();
     assert_eq!(it.source.kind, SrcKind::Desugared(Desugaring::DesugaredForLoop));
     assert_eq!(tree.node_text(ktrs_syntax::NodeId(it.source.node.0)), "xs");

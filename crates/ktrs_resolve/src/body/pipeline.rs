@@ -98,11 +98,17 @@ pub struct BodyTimings {
 }
 
 /// Resolves one file; a panic is turned into an internal error of that file (the other files
-/// are still resolved, the failure is reported by the caller).
+/// are still resolved, the failure is reported by the caller). A file whose BODY_RESOLVE task
+/// succeeded releases its dead raw arenas (`BodyPhase::release_raw_bodies`).
 fn resolve_file_guarded(phase: &'static BodyPhase, s: SessionId, i: u32, implicit: bool) -> Option<(FileId, String)> {
     let file = phase.r.session(s).file(i).id;
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| super::declarations::resolve_file(phase, s, i, implicit))) {
-        Ok(()) => None,
+        Ok(()) => {
+            if !implicit {
+                phase.release_raw_bodies(phase.r.session(s).file(i));
+            }
+            None
+        }
         Err(e) => {
             let msg = e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_else(|| "panic".into());
             Some((file, msg))
