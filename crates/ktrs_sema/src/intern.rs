@@ -11,7 +11,7 @@ use hashbrown::HashTable;
 use parking_lot::RwLock;
 use rustc_hash::FxBuildHasher;
 
-const SHARDS: usize = 64;
+const SHARDS: usize = 256;
 
 /// Slots of an interner's per-thread front cache (direct-mapped by hash).
 const FRONT_SLOTS: usize = 2048;
@@ -112,25 +112,10 @@ impl<T: 'static + Eq + Hash + Send + Sync> Interner<T> {
         if let Some(id) = self.front_get(hash, key) {
             return id;
         }
-        let shard = self.shard(hash);
-        if let Some(&id) = shard.read().find(hash, |&e| self.get(e).borrow() == key) {
-            let v = self.get(id);
-            self.front_put(hash, v, id);
+        if let Some(id) = self.shared_get(hash, key) {
             return id;
         }
-        let mut w = shard.write();
-        if let Some(&id) = w.find(hash, |&e| self.get(e).borrow() == key) {
-            let v = self.get(id);
-            drop(w);
-            self.front_put(hash, v, id);
-            return id;
-        }
-        let leaked: &'static T = Box::leak(Box::new(to_owned(key)));
-        let id = self.values.push(leaked) as u32;
-        w.insert_unique(hash, id, |&e| FxBuildHasher.hash_one(self.get(e).borrow()));
-        drop(w);
-        self.front_put(hash, leaked, id);
-        id
+        self.insert(hash, to_owned(key))
     }
 
     #[inline]
@@ -139,24 +124,39 @@ impl<T: 'static + Eq + Hash + Send + Sync> Interner<T> {
         if let Some(id) = self.front_get(hash, &value) {
             return id;
         }
-        let shard = self.shard(hash);
-        if let Some(&id) = shard.read().find(hash, |&e| *self.get(e) == value) {
-            let v = self.get(id);
-            self.front_put(hash, v, id);
+        if let Some(id) = self.shared_get(hash, &value) {
             return id;
         }
-        let mut w = shard.write();
-        if let Some(&id) = w.find(hash, |&e| *self.get(e) == value) {
-            let v = self.get(id);
-            drop(w);
-            self.front_put(hash, v, id);
-            return id;
-        }
+        self.insert(hash, value)
+    }
+
+    /// The id of a value equal to `key` in the shared table (then cached in the front).
+    #[inline]
+    fn shared_get<Q>(&self, hash: u64, key: &Q) -> Option<u32>
+    where
+        T: std::borrow::Borrow<Q>,
+        Q: ?Sized + Eq,
+    {
+        let id = *self.shard(hash).read().find(hash, |&e| self.get(e).borrow() == key)?;
+        self.front_put(hash, self.get(id), id);
+        Some(id)
+    }
+
+    /// Interns a value missing from the shared table. The value is allocated and appended to
+    /// `values` before the write lock is taken, so the lock only covers the table insert; when
+    /// another thread inserted an equal value meanwhile, its id wins and this slot stays unused.
+    fn insert(&self, hash: u64, value: T) -> u32 {
         let leaked: &'static T = Box::leak(Box::new(value));
-        let id = self.values.push(leaked) as u32;
-        w.insert_unique(hash, id, |&e| FxBuildHasher.hash_one(self.get(e)));
+        let mut id = self.values.push(leaked) as u32;
+        let mut w = self.shard(hash).write();
+        match w.find(hash, |&e| self.get(e) == leaked) {
+            Some(&e) => id = e,
+            None => {
+                w.insert_unique(hash, id, |&e| FxBuildHasher.hash_one(self.get(e)));
+            }
+        }
         drop(w);
-        self.front_put(hash, leaked, id);
+        self.front_put(hash, self.get(id), id);
         id
     }
 
