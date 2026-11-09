@@ -483,7 +483,15 @@ impl BodyResolver {
                 *non_expression = Some(s2);
             }
         }
-        if !self.has_resolved_type(id) {
+        // `FirErrorExpressionImpl.coneTypeOrNull`: the wrapped expression's type (`(l1@ l2@ s)()`
+        // invokes `s`), else an error type.
+        let wrapped = match self.kind(id) {
+            ExprKind::Error { expression: Some(e), .. } => self.ty(*e),
+            _ => None,
+        };
+        if let Some(t) = wrapped {
+            self.set_ty(id, t);
+        } else if !self.has_resolved_type(id) {
             let t = TypeId::error(ErrorKind::Other("error expression".into()));
             self.set_ty(id, t);
         }
