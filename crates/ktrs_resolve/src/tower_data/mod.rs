@@ -73,9 +73,15 @@ pub enum ImplicitOwner {
 /// `InaccessibleReceiverKind`.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum InaccessibleReceiverKind {
+    /// `SecondaryConstructor`: `this` in secondary constructor parameter defaults and delegated
+    /// calls while ImprovedResolutionInSecondaryConstructors is disabled. It produces applicable
+    /// candidates (kotlinc reports INSTANCE_ACCESS_BEFORE_SUPER_CALL in a checker).
+    SecondaryConstructor,
     /// `OuterClassOfNonInner`.
     OuterClassOfNonInner,
-    /// `ClassHeader`.
+    /// `ClassHeader`: `this` in a class header (supertype calls, primary constructor defaults).
+    /// Unlabeled `this` skips it, so in an anonymous object's supertype call it is the
+    /// enclosing receiver.
     ClassHeader,
 }
 
@@ -83,8 +89,8 @@ impl InaccessibleReceiverKind {
     /// `producesApplicableCandidate`.
     pub fn produces_applicable_candidate(self) -> bool {
         match self {
-            InaccessibleReceiverKind::OuterClassOfNonInner => false,
-            InaccessibleReceiverKind::ClassHeader => true,
+            InaccessibleReceiverKind::SecondaryConstructor => true,
+            InaccessibleReceiverKind::OuterClassOfNonInner | InaccessibleReceiverKind::ClassHeader => false,
         }
     }
 }

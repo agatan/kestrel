@@ -274,9 +274,11 @@ impl BodyResolver {
         self.with_full_resolution(|this| this.transform_anonymous_object_decl(DeclRef::Local(decl)))
     }
 
-    /// `runContractAndBodiesResolutionForLocalClass`: local classes are resolved completely
-    /// (`implicitTypeOnly = false`), also while an implicit type is being computed, as their
-    /// body is published with the enclosing one.
+    /// `withFullBodyResolve` (`implicitTypeOnly = false`): function, accessor and lambda bodies
+    /// and local classes (`runContractAndBodiesResolutionForLocalClass`) are resolved completely,
+    /// also while an implicit type is being computed, as the body is published with the
+    /// enclosing declaration and not resolved again. Local declarations with explicit types
+    /// inside them are therefore transformed and stored in the local scope.
     fn with_full_resolution<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
         let old = std::mem::replace(&mut self.implicit_type_only, false);
         let r = f(self);
@@ -480,7 +482,7 @@ impl BodyResolver {
                     this.with_dfa(|d, h| d.enter_function(h, key));
                     this.transform_value_parameter_default_values(r, &f.value_parameters);
                     if let Some(body) = f.body {
-                        let (_, root) = this.resolve_code(body, |this, root| this.transform_expr(root, ResolutionMode::ContextIndependent));
+                        let (_, root) = this.with_full_resolution(|this| this.resolve_code(body, |this, root| this.transform_expr(root, ResolutionMode::ContextIndependent)));
                         if let DeclRef::Local(d) = r {
                             if let DeclKind::Function(fd) = &mut this.arena.decls[d.idx()].kind {
                                 fd.body = Some(Code { root, ..body });
@@ -553,6 +555,25 @@ impl BodyResolver {
         })
     }
 
+    /// `forConstructorParametersOrDelegatedConstructorCallChildren`: the constructor's
+    /// parameters, and for secondary constructors without ImprovedResolutionInSecondaryConstructors
+    /// the inaccessible (but applicable) receiver of the owning class.
+    fn add_constructor_parameters_context(&mut self, is_primary: bool, owning_class: Option<ClassSymbol>, params: &[(Name, CallableSymbol)]) {
+        if let Some(oc) = owning_class.filter(|_| !is_primary) {
+            if !self.supports(ktrs_sema::typesystem::LanguageFeature::ImprovedResolutionInSecondaryConstructors) {
+                let v = crate::tower_data::ImplicitValue::inaccessible(
+                    oc,
+                    crate::member_scopes::default_type(oc),
+                    crate::tower_data::InaccessibleReceiverKind::SecondaryConstructor,
+                    ktrs_sema::hir::Source::NONE,
+                );
+                self.context.add_receiver(Some(oc.class_id().short_name()), v);
+            }
+        }
+        let scope = self.constructor_parameters_scope(params);
+        self.context.add_local_scope(scope);
+    }
+
     /// `transformValueParameter` for the default values of a function's parameters.
     fn transform_value_parameter_default_values(&mut self, owner: DeclRef, params: &[DeclId]) {
         if self.implicit_type_only {
@@ -595,30 +616,17 @@ impl BodyResolver {
             this.with_container(Container::Callable { symbol: sym, decl: key, kind: CallableContainerKind::Constructor }, |this| {
                 this.transform_declaration_annotations(r);
                 let params = this.parameters_of(r, &c.value_parameters);
+                let param_scope = params.iter().map(|(_, n, s)| (*n, *s)).collect::<Vec<_>>();
                 // `forConstructorParameters`
                 this.with_tower_data_cleanup(|this| {
-                    if !c.is_primary {
-                        if let Some(oc) = owning_class {
-                            if !this.supports(ktrs_sema::typesystem::LanguageFeature::ImprovedResolutionInSecondaryConstructors) {
-                                let v = crate::tower_data::ImplicitValue::inaccessible(
-                                    oc,
-                                    crate::member_scopes::default_type(oc),
-                                    crate::tower_data::InaccessibleReceiverKind::ClassHeader,
-                                    ktrs_sema::hir::Source::NONE,
-                                );
-                                this.context.add_receiver(Some(oc.class_id().short_name()), v);
-                            }
-                        }
-                    }
-                    let scope = this.constructor_parameters_scope(&params.iter().map(|(_, n, s)| (*n, *s)).collect::<Vec<_>>());
-                    this.context.add_local_scope(scope);
+                    this.add_constructor_parameters_context(c.is_primary, owning_class, &param_scope);
                     this.transform_value_parameter_default_values(r, &c.value_parameters);
                 });
                 // `transformDelegatedConstructor`
                 if let Some(call) = c.delegated_call {
-                    let scope = this.constructor_parameters_scope(&params.iter().map(|(_, n, s)| (*n, *s)).collect::<Vec<_>>());
+                    // `forDelegatedConstructorCallChildren`
                     let (_, root) = this.with_tower_data_cleanup(|this| {
-                        this.context.add_local_scope(scope);
+                        this.add_constructor_parameters_context(c.is_primary, owning_class, &param_scope);
                         this.resolve_code(call, |this, root| this.transform_expr(root, ResolutionMode::ContextIndependent))
                     });
                     if let DeclRef::Local(d) = r {
@@ -917,7 +925,7 @@ impl BodyResolver {
                             this.context.store_variable(*n, *s);
                         }
                         let body = a.body.expect("accessor body");
-                        let (_, root) = this.resolve_code(body, |this, root| this.transform_expr(root, ResolutionMode::ContextIndependent));
+                        let (_, root) = this.with_full_resolution(|this| this.resolve_code(body, |this, root| this.transform_expr(root, ResolutionMode::ContextIndependent)));
                         if let DeclRef::Local(d) = accessor {
                             if let DeclKind::PropertyAccessor(ad) = &mut this.arena.decls[d.idx()].kind {
                                 ad.body = Some(Code { root, ..body });
@@ -1351,7 +1359,7 @@ impl BodyResolver {
         self.analyzed_lambdas.insert((self.body_id, d));
         self.pending_lambdas.remove(&(self.body_id, d));
         let _ = expr;
-        self.with_tower_data_cleanup(|this| {
+        self.with_full_resolution(|this| this.with_tower_data_cleanup(|this| {
             this.context.add_local_scope(FirLocalScope::new());
             this.with_container(Container::Callable { symbol: sym, decl: key, kind: CallableContainerKind::AnonymousFunction }, |this| {
                 this.with_dfa(|dfa, h| dfa.enter_function(h, key));
@@ -1384,7 +1392,7 @@ impl BodyResolver {
             h.record_unreachable_code(&dfa.graph_builder.cfg, Some(key), g);
         });
             })
-        });
+        }));
     }
 
     /// Legacy top-level lambda resolution computes its return type after the body.
