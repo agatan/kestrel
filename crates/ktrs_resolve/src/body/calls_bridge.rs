@@ -522,10 +522,23 @@ impl BodyResolver {
     }
 
     /// `ConeOperatorAmbiguityError` on an augmented assignment.
-    pub fn report_operator_ambiguity(&mut self, call: ExprId, source: Source, _other: ExprId) {
+    pub fn report_operator_ambiguity(&mut self, call: ExprId, source: Source, other: ExprId) {
+        // `candidateSymbols` (the assignment operator, then the other form) by
+        // `SYMBOLS_ON_NEXT_LINES`.
+        let symbol_of = |id: ExprId| {
+            self.candidate_symbol(id).or_else(|| match self.callee_of(id) {
+                Some(Reference::ResolvedNamed { symbol: ktrs_sema::hir::ResolvedSymbol::Callable(c), .. }) => Some(*c),
+                _ => None,
+            })
+        };
+        let rendered: String = [call, other]
+            .into_iter()
+            .filter_map(symbol_of)
+            .map(|c| format!("\n{}", crate::checkers::symbol_renderer::callable(self.r, self.session, c)))
+            .collect();
         let d = self.cone(ConeDiagnostic::Call(CallDiagnostic {
             factory: "ASSIGN_OPERATOR_AMBIGUITY",
-            args: Vec::new(),
+            args: vec![rendered],
             positioning: crate::diagnostics::Positioning::Default,
             source: Some(source),
             severity: crate::diagnostics::Severity::Error,

@@ -103,24 +103,30 @@ fn d(factory: &'static str, source: Source, args: Vec<String>) -> CallFirDiagnos
     CallFirDiagnostic { factory, args, positioning: Positioning::Default, source: Some(source), severity: Severity::Error }
 }
 
-fn render_type(t: TypeId) -> String {
-    ktrs_sema::render::render_type(t)
+use crate::checkers::renderers::{render_type, render_types};
+
+/// `FirDiagnosticRenderers.SYMBOL` of a candidate.
+fn render_symbol(host: &dyn ResolutionHost, s: CandidateSymbol) -> String {
+    let session = host.session();
+    let sym = match s {
+        CandidateSymbol::Callable(c) => crate::checkers::context::Sym::Callable(c),
+        CandidateSymbol::Class(c) => crate::checkers::context::Sym::Class(c),
+        CandidateSymbol::TypeParameter(p) => crate::checkers::context::Sym::TypeParameter(p),
+        // Error candidates are `FirErrorFunction` / `FirErrorProperty` symbols.
+        CandidateSymbol::ErrorFunction | CandidateSymbol::ErrorProperty => return "???".into(),
+    };
+    crate::checkers::symbol_renderer::symbol(session.resolver, session.session, sym)
 }
 
-fn render_symbol(s: CandidateSymbol) -> String {
-    match s {
-        CandidateSymbol::Callable(c) => {
-            let id = c.data().id;
-            match id.class {
-                Some(cl) => format!("{}.{}", cl.as_string().replace('/', "."), id.name.as_str()),
-                None if id.package.is_root() => id.name.as_str().to_string(),
-                None => format!("{}.{}", id.package.as_string(), id.name.as_str()),
-            }
-        }
-        CandidateSymbol::Class(c) => c.class_id().as_string().replace('/', "."),
-        CandidateSymbol::TypeParameter(p) => p.name().as_str().to_string(),
-        CandidateSymbol::ErrorFunction | CandidateSymbol::ErrorProperty => "<error>".into(),
-    }
+/// `FirDiagnosticRenderers.SYMBOL` of a context parameter.
+fn context_parameter_symbol(host: &dyn ResolutionHost, p: &ktrs_sema::symbols::ValueParam) -> String {
+    let session = host.session();
+    crate::checkers::symbol_renderer::value_parameter(session.resolver, session.session, p)
+}
+
+/// `FirDiagnosticRenderers.SYMBOLS_ON_NEXT_LINES`.
+fn render_symbols_on_next_lines(host: &dyn ResolutionHost, symbols: impl Iterator<Item = CandidateSymbol>) -> String {
+    symbols.map(|s| format!("\n{}", render_symbol(host, s))).collect()
 }
 
 /// `AbstractConeResolutionAtom.containsErrorTypeForSuppressingAmbiguityError`.
@@ -161,17 +167,19 @@ pub fn to_fir_diagnostics(host: &dyn ResolutionHost, diagnostic: &ConeCallDiagno
             if suppressed {
                 vec![]
             } else if applicability.is_success() {
-                vec![d("OVERLOAD_RESOLUTION_AMBIGUITY", source, vec![candidates.iter().map(|(c, _)| render_symbol(c.symbol())).collect::<Vec<_>>().join(", ")])]
+                vec![d("OVERLOAD_RESOLUTION_AMBIGUITY", source, vec![render_symbols_on_next_lines(host, candidates.iter().map(|(c, _)| c.symbol()))])]
             } else if *applicability == CandidateApplicability::UnsafeCall {
                 let first = &candidates[0].0;
                 map_inapplicable_candidate_error(host, first, source, call_or_assignment_source)
             } else {
                 let _ = name;
-                vec![d("NONE_APPLICABLE", source, vec![candidates.iter().map(|(c, _)| render_symbol(c.symbol())).collect::<Vec<_>>().join(", ")])]
+                vec![none_applicable(host, candidates, source)]
             }
         }
         ConeCallDiagnostic::FunctionCallExpected { name, has_value_parameters, original } => {
-            let mut v = vec![d("FUNCTION_CALL_EXPECTED", source, vec![name.as_str().to_string(), has_value_parameters.to_string()])];
+            // `FUNCTION_PARAMETERS`: `...` when the function has value parameters.
+            let parameters = if *has_value_parameters { "..." } else { "" };
+            let mut v = vec![d("FUNCTION_CALL_EXPECTED", source, vec![name.as_str().to_string(), parameters.to_string()])];
             if let Some(o) = original {
                 v.extend(to_fir_diagnostics(host, o, source, call_or_assignment_source));
             }
@@ -182,18 +190,90 @@ pub fn to_fir_diagnostics(host: &dyn ResolutionHost, diagnostic: &ConeCallDiagno
     }
 }
 
-fn map_other(_host: &dyn ResolutionHost, diagnostic: &ConeCallDiagnostic, source: Source) -> Option<CallFirDiagnostic> {
+/// `noneApplicable`: `NONE_APPLICABLE` with every candidate and its nested diagnostics
+/// (`CANDIDATES_WITH_DIAGNOSTIC_MESSAGES`) except those shared by all candidates. Upstream also
+/// reports the shared diagnostics on the call; ktrs does not (yet), only the message is ported.
+fn none_applicable(host: &dyn ResolutionHost, candidates: &[(CandidateRef, Option<Box<ConeCallDiagnostic>>)], source: Source) -> CallFirDiagnostic {
+    let with_diagnostics: Vec<(CandidateSymbol, Vec<CallFirDiagnostic>)> = candidates
+        .iter()
+        .map(|(c, diagnostic)| {
+            let nested = match diagnostic.as_deref() {
+                // `forNoneApplicable`: a type parameter used as an expression.
+                Some(ConeCallDiagnostic::TypeParameterInQualifiedAccess { candidate }) => vec![d("TYPE_PARAMETER_IS_NOT_AN_EXPRESSION", source, vec![render_symbol(host, candidate.symbol())])],
+                Some(nested) => to_fir_diagnostics(host, nested, source, None),
+                None => Vec::new(),
+            };
+            (c.symbol(), nested)
+        })
+        .collect();
+    let same = |a: &CallFirDiagnostic, b: &CallFirDiagnostic| a.factory == b.factory && a.source == b.source && a.args == b.args && a.positioning == b.positioning;
+    let shared = |x: &CallFirDiagnostic| with_diagnostics.iter().all(|(_, ds)| ds.iter().any(|y| same(x, y)));
+    let mut message = String::new();
+    for (symbol, nested) in &with_diagnostics {
+        message.push_str(&render_symbol(host, *symbol));
+        let own: Vec<&CallFirDiagnostic> = nested.iter().filter(|x| !shared(x)).collect();
+        if !own.is_empty() {
+            message.push_str(":\n");
+            for x in own {
+                message.push_str("  ");
+                message.push_str(&crate::checkers::messages::render_or_raw(x.factory, &x.args));
+                message.push('\n');
+            }
+        }
+        message.push('\n');
+    }
+    d("NONE_APPLICABLE", source, vec![message.trim().to_string()])
+}
+
+/// `UNRESOLVED_REFERENCE(name, operator, receiverType)` arguments: `FOR_OPTIONAL_OPERATOR` and
+/// `FOR_OPTIONAL_RECEIVER` (a class-like receiver without errors).
+pub fn unresolved_reference_args(name: &str, operator_token: Option<&str>, receiver_type: Option<TypeId>) -> Vec<String> {
+    let operator = operator_token.filter(|t| !t.trim().is_empty()).map(|t| format!(" for operator '{t}'")).unwrap_or_default();
+    // `unwrapToSimpleTypeUsingLowerBound() as? ConeClassLikeType`.
+    let receiver = receiver_type
+        .map(|t| t.lower_bound_if_flexible())
+        .filter(|t| matches!(t.kind(), ktrs_sema::types::TypeKind::Class { .. }) && !ktrs_sema::typesystem::type_utils::has_error(*t))
+        .map(|t| format!(" on receiver of type '{}'", render_type(t)))
+        .unwrap_or_default();
+    vec![name.to_string(), operator, receiver]
+}
+
+/// `toInvisibleReferenceDiagnostic`: `INVISIBLE_REFERENCE(symbol, visibility, containing class)`.
+pub fn invisible_reference_args(r: &crate::session::Resolver, session: ktrs_sema::symbols::SessionId, s: crate::checkers::context::Sym) -> Vec<String> {
+    use crate::checkers::context::Sym;
+    let (visibility, containing) = match s {
+        Sym::Callable(c) => (crate::calls::symbol_utils::status(c).visibility, c.data().id.class),
+        Sym::Class(c) => (r.class_status(c).visibility, c.class_id().outer()),
+        Sym::TypeParameter(_) => panic!("INVISIBLE_REFERENCE of a type parameter"),
+    };
+    vec![
+        crate::checkers::symbol_renderer::symbol(r, session, s),
+        crate::checkers::renderers::visibility(visibility).to_string(),
+        crate::checkers::symbol_renderer::name_of_declaration_or_file(containing),
+    ]
+}
+
+fn map_other(host: &dyn ResolutionHost, diagnostic: &ConeCallDiagnostic, source: Source) -> Option<CallFirDiagnostic> {
+    let session = host.session();
     Some(match diagnostic {
-        ConeCallDiagnostic::UnresolvedName { name, operator_token, .. } => match operator_token {
-            Some(t) => d("UNRESOLVED_REFERENCE", source, vec![name.as_str().to_string(), t.to_string()]),
-            None => d("UNRESOLVED_REFERENCE", source, vec![name.as_str().to_string()]),
-        },
-        ConeCallDiagnostic::HiddenCandidate { candidate } => d("UNRESOLVED_REFERENCE", source, vec![render_symbol(candidate.symbol())]),
-        ConeCallDiagnostic::Visibility { candidate } => d("INVISIBLE_REFERENCE", source, vec![render_symbol(candidate.symbol())]),
-        ConeCallDiagnostic::InapplicableWrongReceiver { candidates } => d("UNRESOLVED_REFERENCE_WRONG_RECEIVER", source, candidates.iter().map(|c| render_symbol(c.symbol())).collect()),
-        ConeCallDiagnostic::NoCompanionObject { candidate } => d("NO_COMPANION_OBJECT", source, vec![render_symbol(candidate.symbol())]),
+        ConeCallDiagnostic::UnresolvedName { name, operator_token, receiver_type } => d("UNRESOLVED_REFERENCE", source, unresolved_reference_args(name.as_str(), *operator_token, *receiver_type)),
+        // Hidden callables look like unresolved references.
+        ConeCallDiagnostic::HiddenCandidate { candidate } => {
+            let name = candidate.symbol().callable().map(|c| c.name().as_str().to_string()).unwrap_or_else(|| "<no name provided>".into());
+            d("UNRESOLVED_REFERENCE", source, unresolved_reference_args(&name, None, None))
+        }
+        ConeCallDiagnostic::Visibility { candidate } => {
+            let sym = match candidate.symbol() {
+                CandidateSymbol::Callable(c) => crate::checkers::context::Sym::Callable(c),
+                CandidateSymbol::Class(c) => crate::checkers::context::Sym::Class(c),
+                other => panic!("invisible candidate {other:?}"),
+            };
+            d("INVISIBLE_REFERENCE", source, invisible_reference_args(session.resolver, session.session, sym))
+        }
+        ConeCallDiagnostic::InapplicableWrongReceiver { candidates } => d("UNRESOLVED_REFERENCE_WRONG_RECEIVER", source, vec![render_symbol(host, candidates[0].symbol())]),
+        ConeCallDiagnostic::NoCompanionObject { candidate } => d("NO_COMPANION_OBJECT", source, vec![render_symbol(host, candidate.symbol())]),
         ConeCallDiagnostic::FunctionExpected { expression, ty } => d("FUNCTION_EXPECTED", source, vec![expression.clone(), render_type(*ty)]),
-        ConeCallDiagnostic::ResolutionToClassifier { class, .. } => d("RESOLUTION_TO_CLASSIFIER", source, vec![class.class_id().as_string()]),
+        ConeCallDiagnostic::ResolutionToClassifier { class, .. } => d("RESOLUTION_TO_CLASSIFIER", source, vec![render_symbol(host, CandidateSymbol::Class(*class))]),
         ConeCallDiagnostic::Unsupported { message } => d("UNSUPPORTED", source, vec![message.clone()]),
         ConeCallDiagnostic::IllegalAnnotation { name } => d("NOT_AN_ANNOTATION_CLASS", source, vec![name.as_str().to_string()]),
         ConeCallDiagnostic::ErroneousDelegatedConstructorCall => return None,
@@ -205,7 +285,7 @@ fn map_other(_host: &dyn ResolutionHost, diagnostic: &ConeCallDiagnostic, source
 
 /// `ConeInapplicableCandidateError.mapInapplicableCandidateError`.
 fn map_inapplicable_candidate_error(host: &dyn ResolutionHost, candidate: &CandidateRef, source: Source, qualified_access_source: Option<Source>) -> Vec<CallFirDiagnostic> {
-    let generic = d("INAPPLICABLE_CANDIDATE", source, vec![render_symbol(candidate.symbol())]);
+    let generic = d("INAPPLICABLE_CANDIDATE", source, vec![render_symbol(host, candidate.symbol())]);
     let mut diagnostics: Vec<CallFirDiagnostic> = Vec::new();
     let qs = qualified_access_source.unwrap_or(source);
     let ctx = host.session().ctx;
@@ -216,7 +296,7 @@ fn map_inapplicable_candidate_error(host: &dyn ResolutionHost, candidate: &Candi
     for root in candidate.diagnostics().iter().filter(|x| !x.is_success()) {
         let produced = match root {
             ResolutionDiagnostic::VarargArgumentOutsideParentheses { argument, .. } => Some(d("VARARG_OUTSIDE_PARENTHESES", atom_source(host, argument, qs), vec![])),
-            ResolutionDiagnostic::NamedArgumentNotAllowed { argument, forbidden_target, .. } => Some(d("NAMED_ARGUMENTS_NOT_ALLOWED", atom_source(host, argument, source), vec![format!("{forbidden_target:?}")])),
+            ResolutionDiagnostic::NamedArgumentNotAllowed { argument, forbidden_target, .. } => Some(d("NAMED_ARGUMENTS_NOT_ALLOWED", atom_source(host, argument, source), vec![forbidden_target.description().to_string()])),
             ResolutionDiagnostic::MixingNamedAndPositionArguments { argument } => Some(d("MIXING_NAMED_AND_POSITIONAL_ARGUMENTS", atom_source(host, argument, source), vec![])),
             ResolutionDiagnostic::ArgumentTypeMismatch { expected_type, actual_type, argument, is_mismatch_due_to_nullability, anonymous_function_if_return_expression, system_had_contradiction } => {
                 if !candidate.used_outer_cs() && *system_had_contradiction {
@@ -230,24 +310,25 @@ fn map_inapplicable_candidate_error(host: &dyn ResolutionHost, candidate: &Candi
                 Some(argument_type_mismatch(atom_source(host, argument, source), expected, actual, *is_mismatch_due_to_nullability, anonymous_function_if_return_expression.is_some()))
             }
             ResolutionDiagnostic::UnitReturnTypeLambdaContradictsExpectedType { lambda, whole_lambda_expected_type } => {
-                Some(d("ARGUMENT_TYPE_MISMATCH", host.expr_source(*lambda), vec![render_type(substitute(host.resolved_type(*lambda))), render_type(substitute(*whole_lambda_expected_type)), "false".into()]))
+                let [a, e] = render_types([substitute(host.resolved_type(*lambda)), substitute(*whole_lambda_expected_type)]);
+                Some(d("ARGUMENT_TYPE_MISMATCH", host.expr_source(*lambda), vec![a, e, "false".into()]))
             }
             ResolutionDiagnostic::ErrorTypeInArguments | ResolutionDiagnostic::UnsuccessfulCallableReferenceArgument => None,
             ResolutionDiagnostic::NoReceiverAllowed => Some(d("NO_RECEIVER_ALLOWED", qs, vec![])),
             ResolutionDiagnostic::NoContextArgument { parameter } => {
-                let name = candidate.signature().map(|s| parameter.get(s).name.as_str().to_string()).unwrap_or_default();
+                let name = candidate.signature().map(|s| context_parameter_symbol(host, parameter.get(s))).unwrap_or_default();
                 Some(d("NO_CONTEXT_ARGUMENT", qs, vec![name]))
             }
             ResolutionDiagnostic::UnsupportedContextualDeclarationCall => Some(d("UNSUPPORTED_CONTEXTUAL_DECLARATION_CALL", source, vec![])),
             ResolutionDiagnostic::AmbiguousContextArgument { parameter } => {
-                let name = candidate.signature().map(|s| parameter.get(s).name.as_str().to_string()).unwrap_or_default();
+                let name = candidate.signature().map(|s| context_parameter_symbol(host, parameter.get(s))).unwrap_or_default();
                 Some(d("AMBIGUOUS_CONTEXT_ARGUMENT", qs, vec![name]))
             }
-            ResolutionDiagnostic::TypeVariableAsExplicitReceiver { explicit_receiver, type_parameter } => Some(d("BUILDER_INFERENCE_STUB_RECEIVER", host.expr_source(*explicit_receiver), vec![type_parameter.name().as_str().to_string()])),
+            ResolutionDiagnostic::TypeVariableAsExplicitReceiver { explicit_receiver, type_parameter } => Some(d("BUILDER_INFERENCE_STUB_RECEIVER", host.expr_source(*explicit_receiver), vec![type_parameter.name().as_str().to_string(), type_parameter_owner_name(*type_parameter)])),
             ResolutionDiagnostic::NullForNotNullType { argument, expected_type } => Some(d("NULL_FOR_NONNULL_TYPE", atom_source(host, argument, source), vec![render_type(substitute(*expected_type))])),
             ResolutionDiagnostic::NonVarargSpread { argument } => Some(d("NON_VARARG_SPREAD", atom_source(host, argument, source), vec![])),
             ResolutionDiagnostic::ArgumentPassedTwice { argument } => Some(d("ARGUMENT_PASSED_TWICE", atom_source(host, argument, source), vec![])),
-            ResolutionDiagnostic::TooManyArguments { argument, function } => Some(d("TOO_MANY_ARGUMENTS", atom_source(host, argument, source), vec![render_symbol(CandidateSymbol::Callable(*function))])),
+            ResolutionDiagnostic::TooManyArguments { argument, function } => Some(d("TOO_MANY_ARGUMENTS", atom_source(host, argument, source), vec![render_symbol(host, CandidateSymbol::Callable(*function))])),
             ResolutionDiagnostic::NoValueForParameter { parameter, function } => {
                 let p = parameter.get(super::symbol_utils::signature(*function));
                 let name = p.ty.attrs().parameter_name.unwrap_or(p.name);
@@ -260,8 +341,8 @@ fn map_inapplicable_candidate_error(host: &dyn ResolutionHost, candidate: &Candi
             ResolutionDiagnostic::NameForAmbiguousParameter { argument } => Some(d("NAME_FOR_AMBIGUOUS_PARAMETER", atom_source(host, argument, source), vec![])),
             ResolutionDiagnostic::InapplicableUnsafeReceiver { actual_type } => Some(inapplicable_nullable_receiver(candidate, *actual_type, source, qs)),
             ResolutionDiagnostic::ManyLambdaExpressionArguments { argument } => Some(d("MANY_LAMBDA_EXPRESSION_ARGUMENTS", atom_source(host, argument, source), vec![])),
-            ResolutionDiagnostic::InfixCallOfNonInfixFunction { function } => Some(d("INFIX_MODIFIER_REQUIRED", source, vec![render_symbol(CandidateSymbol::Callable(*function))])),
-            ResolutionDiagnostic::OperatorCallOfNonOperatorFunction { function } => Some(d("OPERATOR_MODIFIER_REQUIRED", source, vec![render_symbol(CandidateSymbol::Callable(*function))])),
+            ResolutionDiagnostic::InfixCallOfNonInfixFunction { function } => Some(d("INFIX_MODIFIER_REQUIRED", source, vec![render_symbol(host, CandidateSymbol::Callable(*function))])),
+            ResolutionDiagnostic::OperatorCallOfNonOperatorFunction { function } => Some(d("OPERATOR_MODIFIER_REQUIRED", source, vec![crate::checkers::symbol_renderer::symbol_with_containing_declaration(host.session().resolver, host.session().session, crate::checkers::context::Sym::Callable(*function))])),
             ResolutionDiagnostic::OperatorCallOfConstructor { constructor } => Some(d("OPERATOR_CALL_ON_CONSTRUCTOR", source, vec![constructor.name().as_str().to_string()])),
             ResolutionDiagnostic::UnstableSmartCast { argument, target_type, is_cast_to_not_null, is_implicit_invoke_receiver } => {
                 // `SMARTCAST_IMPOSSIBLE(targetType, argument, argument.smartcastStability.description, isCastToNotNull)`.
@@ -276,21 +357,20 @@ fn map_inapplicable_candidate_error(host: &dyn ResolutionHost, candidate: &Candi
                     vec![crate::checkers::renderers::TypeRenderer::new(&[*target_type]).render(*target_type), name.to_string(), crate::checkers::expression::type_mismatch::stability_description(stability).to_string(), is_cast_to_not_null.to_string()],
                 ))
             }
-            ResolutionDiagnostic::DslScopeViolation { callee } => Some(d("DSL_SCOPE_VIOLATION", source, vec![render_symbol(*callee)])),
+            ResolutionDiagnostic::DslScopeViolation { callee } => Some(d("DSL_SCOPE_VIOLATION", source, vec![render_symbol(host, *callee)])),
             ResolutionDiagnostic::InferenceError(e) => {
                 diagnostics.extend(map_constraint_system_error(host, e, source, qualified_access_source, &substitute));
                 continue;
             }
-            ResolutionDiagnostic::InferredEmptyIntersection { incompatible_types, is_error, .. } => {
-                let factory = if *is_error { "INFERRED_TYPE_VARIABLE_INTO_EMPTY_INTERSECTION_ERROR" } else { "INFERRED_TYPE_VARIABLE_INTO_EMPTY_INTERSECTION_WARNING" };
-                Some(d(factory, source, incompatible_types.iter().map(|t| render_type(*t)).collect()))
+            ResolutionDiagnostic::InferredEmptyIntersection { incompatible_types, causing_types, type_variable, kind, is_error, .. } => {
+                Some(inferred_into_empty_intersection(source, *type_variable, incompatible_types, causing_types, *kind, *is_error))
             }
             ResolutionDiagnostic::AdaptedCallableReferenceIsUsedWithReflection => Some(d("ADAPTED_CALLABLE_REFERENCE_AGAINST_REFLECTION_TYPE", source, vec![])),
             ResolutionDiagnostic::WrongNumberOfTypeArguments { desired_count, symbol } => {
-                Some(d("WRONG_NUMBER_OF_TYPE_ARGUMENTS", qs, vec![desired_count.to_string(), render_symbol(*symbol)]))
+                Some(d("WRONG_NUMBER_OF_TYPE_ARGUMENTS", qs, vec![desired_count.to_string(), render_symbol(host, *symbol)]))
             }
-            ResolutionDiagnostic::MissingInnerClassConstructorReceiver { .. } => Some(d("INNER_CLASS_CONSTRUCTOR_NO_RECEIVER", qs, vec![render_symbol(candidate.symbol())])),
-            ResolutionDiagnostic::InaccessibleOuterClassReceiver { class } => Some(d("INACCESSIBLE_OUTER_CLASS_RECEIVER", qs, vec![class.class_id().as_string()])),
+            ResolutionDiagnostic::MissingInnerClassConstructorReceiver { .. } => Some(d("INNER_CLASS_CONSTRUCTOR_NO_RECEIVER", qs, vec![render_symbol(host, candidate.symbol())])),
+            ResolutionDiagnostic::InaccessibleOuterClassReceiver { class } => Some(d("INACCESSIBLE_OUTER_CLASS_RECEIVER", qs, vec![render_symbol(host, CandidateSymbol::Class(*class))])),
             ResolutionDiagnostic::InaccessibleFromClassHeader => Some(d("INSTANCE_ACCESS_BEFORE_SUPER_CALL", qs, vec!["<this>".into()])),
             // `genericDiagnostic.takeIf { candidate.symbol !is FirSyntheticFunctionSymbol }`
             _ if candidate.symbol().callable().is_some_and(crate::body::synthetic_calls::is_fake_function) => None,
@@ -317,8 +397,8 @@ fn inapplicable_nullable_receiver(candidate: &CandidateRef, actual_type: TypeId,
         return d("UNSAFE_IMPLICIT_INVOKE_CALL", source, vec![render_type(actual_type)]);
     }
     match candidate.call_info.call_site {
-        CallSite::FunctionCall { origin: CallOrigin::Infix, .. } => d("UNSAFE_INFIX_CALL", source, vec![render_type(actual_type), candidate.call_info.name.as_str().to_string()]),
-        CallSite::FunctionCall { origin: CallOrigin::Operator, .. } => d("UNSAFE_OPERATOR_CALL", source, vec![render_type(actual_type), candidate.call_info.name.as_str().to_string()]),
+        CallSite::FunctionCall { origin: CallOrigin::Infix, .. } => d("UNSAFE_INFIX_CALL", source, vec![render_type(actual_type), String::new(), candidate.call_info.name.as_str().to_string(), String::new()]),
+        CallSite::FunctionCall { origin: CallOrigin::Operator, .. } => d("UNSAFE_OPERATOR_CALL", source, vec![render_type(actual_type), String::new(), candidate.call_info.name.as_str().to_string(), String::new()]),
         _ => {
             let factory = if matches!(candidate.call_info.call_site, CallSite::CallableReference { .. }) { "UNSAFE_CALLABLE_REFERENCE" } else { "UNSAFE_CALL" };
             let mut x = d(factory, qualified_access_source, vec![render_type(actual_type)]);
@@ -331,10 +411,13 @@ fn inapplicable_nullable_receiver(candidate: &CandidateRef, actual_type: TypeId,
 /// `argumentTypeMismatch` (without the MEMBER_PROJECTED_OUT and EXPECTED_PARAMETER_TYPE_MISMATCH
 /// refinements): RETURN_TYPE_MISMATCH for a lambda's return expression.
 fn argument_type_mismatch(source: Source, expected: TypeId, actual: TypeId, is_mismatch_due_to_nullability: bool, is_return_expression: bool) -> CallFirDiagnostic {
+    // One adaptive `RENDER_TYPE` context over both types.
     if is_return_expression {
-        d("RETURN_TYPE_MISMATCH", source, vec![render_type(expected), render_type(actual), String::new(), is_mismatch_due_to_nullability.to_string()])
+        let [e, a] = render_types([expected, actual]);
+        d("RETURN_TYPE_MISMATCH", source, vec![e, a, String::new(), is_mismatch_due_to_nullability.to_string()])
     } else {
-        d("ARGUMENT_TYPE_MISMATCH", source, vec![render_type(actual), render_type(expected), is_mismatch_due_to_nullability.to_string()])
+        let [a, e] = render_types([actual, expected]);
+        d("ARGUMENT_TYPE_MISMATCH", source, vec![a, e, is_mismatch_due_to_nullability.to_string()])
     }
 }
 
@@ -363,7 +446,10 @@ fn map_constraint_system_error(
                     let ctx = host.session().ctx;
                     let inferred = if ktrs_sema::typesystem::type_utils::is_nullable_nothing(*lower_type) { ctx.with_nullability(*upper_type, true) } else { *lower_type };
                     let due_to_nullability = super::stages::argument_checking::is_type_mismatch_due_to_nullability(host, *lower_type, *upper_type);
-                    return vec![d("TYPE_MISMATCH", qualified_access_source.unwrap_or(source), vec![render_type(substitute(*upper_type)), render_type(substitute(inferred)), due_to_nullability.to_string()])];
+                    return vec![d("TYPE_MISMATCH", qualified_access_source.unwrap_or(source), {
+                        let [expected, inferred] = render_types([substitute(*upper_type), substitute(inferred)]);
+                        vec![expected, inferred, due_to_nullability.to_string()]
+                    })];
                 }
                 _ => return Vec::new(),
             };
@@ -374,10 +460,40 @@ fn map_constraint_system_error(
         ConstraintSystemError::NotEnoughInformationForTypeParameter { type_variable, .. } => {
             vec![d("CANNOT_INFER_PARAMETER_TYPE", source, vec![type_variable.data().debug_name.as_str().to_string()])]
         }
-        ConstraintSystemError::InferredEmptyIntersection { incompatible_types, is_error, .. } => {
-            let factory = if *is_error { "INFERRED_TYPE_VARIABLE_INTO_EMPTY_INTERSECTION_ERROR" } else { "INFERRED_TYPE_VARIABLE_INTO_EMPTY_INTERSECTION_WARNING" };
-            vec![d(factory, source, incompatible_types.iter().map(|t| render_type(*t)).collect())]
+        ConstraintSystemError::InferredEmptyIntersection { incompatible_types, causing_types, type_variable, kind, is_error } => {
+            vec![inferred_into_empty_intersection(source, *type_variable, incompatible_types, causing_types, *kind, *is_error)]
         }
         _ => Vec::new(),
+    }
+}
+
+/// `inferredIntoEmptyIntersection`: `(typeVariable, incompatibleTypes, kind.description,
+/// causingTypesText)`. Possibly empty intersections keep the reported factory of the callers.
+fn inferred_into_empty_intersection(
+    source: Source,
+    type_variable: ktrs_sema::types::TypeVarId,
+    incompatible: &[TypeId],
+    causing: &[TypeId],
+    kind: ktrs_sema::typesystem::empty_intersection::EmptyIntersectionTypeKind,
+    is_error: bool,
+) -> CallFirDiagnostic {
+    let factory = if is_error { "INFERRED_TYPE_VARIABLE_INTO_EMPTY_INTERSECTION_ERROR" } else { "INFERRED_TYPE_VARIABLE_INTO_EMPTY_INTERSECTION_WARNING" };
+    let data = type_variable.data();
+    let name = data.original_type_parameter.map(|p| p.name()).unwrap_or(data.debug_name);
+    // `RENDER_COLLECTION_OF_TYPES`: one adaptive context over the collection.
+    let renderer = crate::checkers::renderers::TypeRenderer::new(incompatible);
+    let incompatible_text = incompatible.iter().map(|t| renderer.render(*t)).collect::<Vec<_>>().join(", ");
+    // `causingTypes.joinToString()` (`ConeKotlinType.toString`, the debug rendering).
+    let causing_text = if incompatible == causing { String::new() } else { format!(": {}", causing.iter().map(|t| ktrs_sema::render::render_type(*t)).collect::<Vec<_>>().join(", ")) };
+    d(factory, source, vec![name.as_str().to_string(), incompatible_text, kind.description().to_string(), causing_text])
+}
+
+/// `containingDeclarationSymbol.memberDeclarationNameOrNull` of a type parameter.
+fn type_parameter_owner_name(p: ktrs_sema::types::TypeParamId) -> String {
+    use ktrs_sema::symbols::TypeParamOwner;
+    match p.data().owner.get() {
+        Some(TypeParamOwner::Class(c) | TypeParamOwner::TypeAlias(c)) => c.class_id().short_name().as_str().to_string(),
+        Some(TypeParamOwner::Callable(c)) => c.name().as_str().to_string(),
+        Some(TypeParamOwner::None) | None => panic!("type parameter {} without a member declaration", p.name().as_str()),
     }
 }

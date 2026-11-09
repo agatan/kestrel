@@ -233,6 +233,18 @@ pub enum ForbiddenNamedArgumentsTarget {
     InteropFunction,
 }
 
+impl ForbiddenNamedArgumentsTarget {
+    /// `toString()`: the description used in `NAMED_ARGUMENTS_NOT_ALLOWED`.
+    pub fn description(self) -> &'static str {
+        match self {
+            ForbiddenNamedArgumentsTarget::NonKotlinFunction => "non-Kotlin functions",
+            ForbiddenNamedArgumentsTarget::InvokeOnFunctionType => "function types",
+            ForbiddenNamedArgumentsTarget::ExpectedClassMember => "members of expected classes",
+            ForbiddenNamedArgumentsTarget::InteropFunction => "interop functions with ambiguous parameter names",
+        }
+    }
+}
+
 impl ResolutionDiagnostic {
     /// `FirInaccessibleReceiverExpression.toInaccessibleReceiverDiagnostic()` of an implicit
     /// receiver that produces an inapplicable candidate.

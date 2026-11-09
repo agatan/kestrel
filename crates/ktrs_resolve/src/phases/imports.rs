@@ -190,8 +190,9 @@ fn import_status_of_callable_members(r: &Resolver, session: SessionId, file: Fil
     }
 }
 
-fn invisible(file: FileId, source: Source, name: String) -> Diagnostic {
-    Diagnostic::error(file, source, Positioning::ReferenceByQualified, "INVISIBLE_REFERENCE", vec![name])
+/// `INVISIBLE_REFERENCE(symbol, visibility, containing class)`.
+fn invisible(r: &Resolver, session: SessionId, file: FileId, source: Source, symbol: crate::checkers::context::Sym) -> Diagnostic {
+    Diagnostic::error(file, source, Positioning::ReferenceByQualified, "INVISIBLE_REFERENCE", crate::calls::diagnostics::invisible_reference_args(r, session, symbol))
 }
 
 /// `FirImportsChecker` + `FirUnresolvedInMiddleOfImportChecker` for one file.
@@ -291,7 +292,7 @@ fn check_all_under_from_object(r: &Resolver, session: SessionId, fid: FileId, im
         }
     }
     if !visibility::is_class_visible_in_import(r, session, fid, class_like) {
-        out.push(Diagnostic { positioning: Positioning::ImportSegmentFromLast(0), ..invisible(fid, import.source, class_like.class_id().short_name().to_string()) });
+        out.push(Diagnostic { positioning: Positioning::ImportSegmentFromLast(0), ..invisible(r, session, fid, import.source, crate::checkers::context::Sym::Class(class_like)) });
     }
 }
 
@@ -304,13 +305,13 @@ fn check_can_be_imported(r: &Resolver, session: SessionId, fid: FileId, import: 
         let Some(parent_like) = r.class_like(session, parent_class_id) else { return };
         let Some(parent_class) = fully_expanded_class(r, session, parent_like) else { return };
         if parent_like.data().like == ClassLikeKind::TypeAlias && !visibility::is_class_visible_in_import(r, session, fid, parent_like) {
-            out.push(Diagnostic { positioning: Positioning::ImportSegmentFromLast(1), ..invisible(fid, import.source, parent_like.class_id().short_name().to_string()) });
+            out.push(Diagnostic { positioning: Positioning::ImportSegmentFromLast(1), ..invisible(r, session, fid, import.source, crate::checkers::context::Sym::Class(parent_like)) });
         }
         let mut depth = 1u8;
         let mut cur = Some(parent_class);
         while let Some(c) = cur {
             if !visibility::is_class_visible_in_import(r, session, fid, c) {
-                out.push(Diagnostic { positioning: Positioning::ImportSegmentFromLast(depth), ..invisible(fid, import.source, c.class_id().short_name().to_string()) });
+                out.push(Diagnostic { positioning: Positioning::ImportSegmentFromLast(depth), ..invisible(r, session, fid, import.source, crate::checkers::context::Sym::Class(c)) });
             }
             cur = c.class_id().outer().and_then(|o| r.class_like(session, o)).and_then(|o| fully_expanded_class(r, session, o));
             depth += 1;
@@ -328,7 +329,7 @@ fn check_can_be_imported(r: &Resolver, session: SessionId, fid: FileId, import: 
                 }
             }
             ImportStatus::Invisible(c) => {
-                out.push(Diagnostic { positioning: Positioning::ImportSegmentFromLast(0), ..invisible(fid, import.source, c.name().to_string()) });
+                out.push(Diagnostic { positioning: Positioning::ImportSegmentFromLast(0), ..invisible(r, session, fid, import.source, crate::checkers::context::Sym::Callable(c)) });
             }
             status => {
                 if r.class_like(session, parent_class.class_id().nested(imported_name)).is_some() {
@@ -343,12 +344,12 @@ fn check_can_be_imported(r: &Resolver, session: SessionId, fid: FileId, import: 
         }
         return;
     }
-    let mut resolved_name: Option<String> = None;
+    let mut resolved: Option<crate::checkers::context::Sym> = None;
     if let Some(c) = r.class_like(session, ClassId::new(fq_name.parent().expect("non-root"), FqName::ROOT.child(imported_name), false)) {
         if visibility::is_class_visible_in_import(r, session, fid, c) {
             return;
         }
-        resolved_name = Some(imported_name.to_string());
+        resolved = Some(crate::checkers::context::Sym::Class(c));
     }
     let mut callables = crate::providers::Callables::new();
     r.top_level_callables(session, fq_name.parent().expect("non-root"), imported_name, &mut callables);
@@ -356,12 +357,12 @@ fn check_can_be_imported(r: &Resolver, session: SessionId, fid: FileId, import: 
         if visibility::is_callable_visible_in_import(r, session, fid, *c) {
             return;
         }
-        if resolved_name.is_none() {
-            resolved_name = Some(imported_name.to_string());
+        if resolved.is_none() {
+            resolved = Some(crate::checkers::context::Sym::Callable(*c));
         }
     }
-    if let Some(n) = resolved_name {
-        out.push(Diagnostic { positioning: Positioning::ImportSegmentFromLast(0), ..invisible(fid, import.source, n) });
+    if let Some(symbol) = resolved {
+        out.push(Diagnostic { positioning: Positioning::ImportSegmentFromLast(0), ..invisible(r, session, fid, import.source, symbol) });
         return;
     }
     if r.has_package(session, fq_name) {

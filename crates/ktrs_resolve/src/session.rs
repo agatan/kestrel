@@ -761,6 +761,37 @@ pub fn provisional_class_status(file: &HirFile, decl: DeclId) -> Status {
     Status { visibility, modality, flags }
 }
 
+/// The status of a source callable before the STATUS phase (header-phase diagnostics render
+/// symbols): declared modifiers with FIR's defaults for visibility and modality.
+pub fn provisional_callable_status(file: &HirFile, decl: DeclId) -> Status {
+    let d = file.decl(decl);
+    let m = d.modifiers;
+    let visibility = crate::member_scopes::visibility_of_modifiers(m).unwrap_or(Visibility::Public);
+    let modality = crate::member_scopes::modality_of_modifiers(m).unwrap_or(Modality::Final);
+    let mut flags = 0;
+    for (bit, flag) in [
+        (Modifiers::EXPECT, sf::EXPECT),
+        (Modifiers::ACTUAL, sf::ACTUAL),
+        (Modifiers::OVERRIDE, sf::OVERRIDE),
+        (Modifiers::OPERATOR, sf::OPERATOR),
+        (Modifiers::INFIX, sf::INFIX),
+        (Modifiers::INLINE, sf::INLINE),
+        (Modifiers::TAILREC, sf::TAILREC),
+        (Modifiers::EXTERNAL, sf::EXTERNAL),
+        (Modifiers::CONST, sf::CONST),
+        (Modifiers::LATEINIT, sf::LATEINIT),
+        (Modifiers::SUSPEND, sf::SUSPEND),
+    ] {
+        if m.has(bit) {
+            flags |= flag;
+        }
+    }
+    if matches!(&d.kind, DeclKind::Property(p) if p.is_var) {
+        flags |= sf::IS_VAR;
+    }
+    Status { visibility, modality, flags }
+}
+
 /// Builds the resolve sessions of an analysis (`FirJvmSessionFactory.createSourceSession` for
 /// each compilation); `providers` creates the binary dependency providers of a session.
 pub fn resolver_from_analysis(

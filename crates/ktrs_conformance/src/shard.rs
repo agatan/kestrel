@@ -117,7 +117,11 @@ pub struct Outcome {
     pub skipped: usize,
     pub failed: usize,
     pub skip_reasons: BTreeMap<String, usize>,
-    /// `FP`/`FN`/`PANIC` lines.
+    /// Diagnostics whose message text was compared with the compiler's (`.diag.txt` files of
+    /// the test data), and those with an identical message. Not part of the scores.
+    pub messages_compared: usize,
+    pub messages_identical: usize,
+    /// `FP`/`FN`/`PANIC`/`MSG` lines.
     pub report: String,
 }
 
@@ -139,6 +143,7 @@ impl Outcome {
         for (r, n) in &self.skip_reasons {
             s.push_str(&format!("SKIP {n} {r}\n"));
         }
+        s.push_str(&format!("MESSAGES {} {}\n", self.messages_compared, self.messages_identical));
         s.push_str(&self.report);
         s
     }
@@ -164,6 +169,10 @@ impl Outcome {
                     st.expected += num(w.next().unwrap_or(""));
                     st.actual += num(w.next().unwrap_or(""));
                     st.matched += num(w.next().unwrap_or(""));
+                }
+                Some("MESSAGES") => {
+                    self.messages_compared += num(w.next().unwrap_or(""));
+                    self.messages_identical += num(w.next().unwrap_or(""));
                 }
                 Some("SKIP") => {
                     let n = num(w.next().unwrap_or(""));
@@ -203,6 +212,9 @@ impl Outcome {
             100.0 * tm as f64 / ta.max(1) as f64,
             100.0 * tm as f64 / te.max(1) as f64
         );
+        if self.messages_compared > 0 {
+            println!("MESSAGES (.diag.txt) compared {} identical {}", self.messages_compared, self.messages_identical);
+        }
     }
 }
 

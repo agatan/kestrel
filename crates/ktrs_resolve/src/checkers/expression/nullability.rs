@@ -27,7 +27,7 @@ pub fn unnecessary_safe_call_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>,
     match kind {
         SafeCallKind::NullSafe => {
             if !ctx.with_types(|c| c.can_be_null(receiver_type, false)) && supports(ctx.language(), features::EnableDfaWarningsInK2) {
-                reporter.report(e.expr.source, "UNNECESSARY_SAFE_CALL", vec!["non-null".into(), TypeRenderer::new(&[receiver_type]).render(receiver_type)]);
+                reporter.report(e.expr.source, "UNNECESSARY_SAFE_CALL", vec![TypeRenderer::new(&[receiver_type]).render(receiver_type)]);
             }
         }
         // Rich errors (`!.`) are not supported.

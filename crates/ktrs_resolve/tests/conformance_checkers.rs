@@ -259,6 +259,7 @@ fn checkers_conformance() {
                             |n: &str| FACTORIES.contains(&n) && !disabled.iter().any(|d| d == n);
                         let expected: Vec<&Diag> =
                             case.expected.iter().filter(|d| relevant(&d.name)).collect();
+                        compare_messages(path, &case, &actual, &mut out);
                         for f in FACTORIES {
                             let e: Vec<_> = expected
                                 .iter()
@@ -309,7 +310,91 @@ fn checkers_conformance() {
     }
 }
 
-type Actual = Vec<(usize, u32, u32, &'static str)>;
+/// (file index, start, end, factory, `severity: message` as in `.diag.txt` files).
+type Actual = Vec<(usize, u32, u32, &'static str, String)>;
+
+fn dump_file_name(name: &str) -> String {
+    name.replace('/', "__")
+}
+
+/// Writes `ktrs.txt` of a dumped case: the diagnostics of its Kotlin files as `ktrs check`
+/// prints them (columns in characters, as kotlinc counts them).
+fn dump_messages(dir: &Path, files: &[(String, String)], trees: &[ktrs_syntax::SyntaxTree], diagnostics: &[ktrs_resolve::diagnostics::Diagnostic]) {
+    let kotlin: Vec<&(String, String)> = files.iter().filter(|(n, _)| !n.ends_with(".java")).collect();
+    let mut lines = Vec::new();
+    for d in diagnostics {
+        let (name, text) = kotlin[d.file.idx()];
+        let Some((start, _)) = d.range(&trees[d.file.idx()]) else { continue };
+        let before = &text[..start as usize];
+        let line = before.matches('\n').count() + 1;
+        let col = before.chars().count() - before.rfind('\n').map(|p| before[..=p].chars().count()).unwrap_or(0) + 1;
+        let prefix = if d.severity == ktrs_resolve::diagnostics::Severity::Error { "e" } else { "w" };
+        let path = dir.join(dump_file_name(name));
+        lines.push(format!("{prefix}: file://{}:{line}:{col} {}\t{}\t{}", path.display(), ktrs_resolve::checkers::messages::render_or_raw(d.factory, &d.args).replace('\n', "\\n"), d.factory, d.args.len()));
+    }
+    let file = dir.join("ktrs.txt");
+    std::fs::write(&file, lines.join("\n")).unwrap_or_else(|e| panic!("{}: {e}", file.display()));
+}
+
+/// Compares the messages of the diagnostics with the compiler's of the case's `.diag.txt`
+/// (`/<file>:<line>:<column>: <severity>: <message>` entries): every diagnostic at a position
+/// and severity of an entry is compared. Mismatches are `MSG` report lines (newlines as `\n`).
+fn compare_messages(path: &Path, case: &TestCase, actual: &Actual, out: &mut Outcome) {
+    let diag = PathBuf::from(format!("{}.diag.txt", path.to_string_lossy().trim_end_matches(".kt")));
+    let Ok(text) = std::fs::read_to_string(&diag) else { return };
+    let header = |l: &str| -> Option<(String, String)> {
+        let rest = l.strip_prefix('/')?;
+        let mut parts = rest.splitn(4, ':');
+        let (file, line, col) = (parts.next()?, parts.next()?, parts.next()?);
+        line.parse::<u32>().ok()?;
+        col.parse::<u32>().ok()?;
+        let message = parts.next()?.strip_prefix(' ')?;
+        ["error: ", "warning: ", "info: "].iter().any(|s| message.starts_with(s)).then(|| (format!("{file}:{line}:{col}"), message.to_string()))
+    };
+    // Entries are separated by an empty line; messages may span lines.
+    let mut expected: Vec<(String, String)> = Vec::new();
+    for l in text.lines() {
+        match header(l) {
+            Some(e) => expected.push(e),
+            None => {
+                if let Some((_, m)) = expected.last_mut() {
+                    m.push('\n');
+                    m.push_str(l);
+                }
+            }
+        }
+    }
+    for (_, m) in &mut expected {
+        while m.ends_with('\n') {
+            m.pop();
+        }
+    }
+    for (file, start, _, _, message) in actual {
+        let f = &case.files[*file];
+        let before = &f.text[..*start as usize];
+        let line = before.matches('\n').count() + 1;
+        let col = before.chars().count() - before.rfind('\n').map(|p| before[..=p].chars().count()).unwrap_or(0) + 1;
+        let at = format!("{}:{line}:{col}", f.name);
+        let severity = message.split(':').next().unwrap_or("");
+        let candidates: Vec<usize> = expected.iter().enumerate().filter(|(_, (p, m))| *p == at && m.split(':').next() == Some(severity)).map(|(i, _)| i).collect();
+        if candidates.is_empty() {
+            continue;
+        }
+        out.messages_compared += 1;
+        match candidates.iter().find(|i| expected[**i].1 == *message) {
+            Some(i) => {
+                out.messages_identical += 1;
+                expected.remove(*i);
+            }
+            None => out.report.push_str(&format!(
+                "MSG {} {at} actual {:?} expected {:?}\n",
+                path.display(),
+                message,
+                candidates.iter().map(|i| expected[*i].1.as_str()).collect::<Vec<_>>()
+            )),
+        }
+    }
+}
 
 /// Resolves and checks one test case: `None` when skipped, `Err` on a panic.
 fn run_case(
@@ -456,6 +541,18 @@ fn run_case(
             }
         }
     }
+    // `KTRS_CONFORMANCE_MESSAGES_DIR`: single-module cases are written there for a comparison
+    // of all messages with kotlinc (scripts/messages/compare_conformance.sh).
+    let dump = std::env::var_os("KTRS_CONFORMANCE_MESSAGES_DIR").filter(|_| modules.len() == 1).map(|d| {
+        let rel = path.strip_prefix(root).unwrap_or(path).to_string_lossy().replace('/', "__");
+        let dir = PathBuf::from(d).join(rel);
+        std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display()));
+        for (name, text) in &modules[0].files {
+            let file = dir.join(dump_file_name(name));
+            std::fs::write(&file, text).unwrap_or_else(|e| panic!("{}: {e}", file.display()));
+        }
+        dir
+    });
     let project = build(&modules, classpath);
     // `// OPT_IN: a.B, c.D` (the `-opt-in` compiler argument).
     let mut case_settings = settings.clone();
@@ -479,12 +576,21 @@ fn run_case(
             &|_| settings,
             all,
         );
+        if let Some(dir) = &dump {
+            dump_messages(dir, &modules[0].files, trees, &checked);
+        }
         checked
             .into_iter()
             .filter(|d| file_order[d.file.idx()] != usize::MAX)
             .filter_map(|d| {
+                let severity = match d.severity {
+                    ktrs_resolve::diagnostics::Severity::Error => "error",
+                    ktrs_resolve::diagnostics::Severity::Warning => "warning",
+                    _ => "info",
+                };
+                let message = format!("{severity}: {}", ktrs_resolve::checkers::messages::render_or_raw(d.factory, &d.args));
                 d.range(&trees[d.file.idx()])
-                    .map(|(s, e)| (file_order[d.file.idx()], s, e, d.factory))
+                    .map(|(s, e)| (file_order[d.file.idx()], s, e, d.factory, message))
             })
             .collect::<Actual>()
     }));

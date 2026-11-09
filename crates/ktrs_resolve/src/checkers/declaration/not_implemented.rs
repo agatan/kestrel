@@ -123,7 +123,8 @@ pub fn not_implemented_override_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'
         };
         scope.process_callables_by_name_once(name, &mut collect);
     }
-    let class_name = class.class_id().short_name().as_str().to_string();
+    // `RENDER_CLASS_OR_OBJECT_QUOTED`.
+    let class_name = crate::checkers::symbol_renderer::class_or_object_quoted(class);
     if !can_have_abstract {
         let from_interface_or_enum = |s: &CallableSymbol| {
             containing_class(ctx, member_scopes::unwrap_fake_overrides(*s)).is_some_and(|c| matches!(ctx.r.class_kind(c), Some(ClassKind::Interface | ClassKind::EnumClass)))
@@ -131,9 +132,23 @@ pub fn not_implemented_override_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'
         let (iface, other): (Vec<CallableSymbol>, Vec<CallableSymbol>) = not_implemented.iter().partition(|s| from_interface_or_enum(s));
         let containing = ctx.containing_declarations.last();
         let is_enum_entry_initializer = matches!(containing.map(|c| &c.decl.kind), Some(DeclKind::EnumEntry { .. })) && source.kind == SrcKind::Desugared(Desugaring::EnumInitializer);
-        let names = |v: &[CallableSymbol]| v.iter().map(|s| member_scopes::unwrap_fake_overrides(*s).name().as_str().to_string()).collect::<Vec<_>>().join(", ");
+        // `prefix("member:", "members:", SYMBOLS_ON_NEXT_LINES)` of the unwrapped symbols.
+        let names = |v: &[CallableSymbol]| {
+            let prefix = if v.len() == 1 { "member:" } else { "members:" };
+            let symbols: String = v.iter().map(|s| format!("\n{}", crate::checkers::symbol_renderer::callable(ctx.r, ctx.session, member_scopes::unwrap_fake_overrides(*s)))).collect();
+            format!("{prefix}{symbols}")
+        };
         if is_enum_entry_initializer && !iface.is_empty() {
-            let entry = containing.map(|c| c.decl.name.as_str().to_string()).unwrap_or_default();
+            // `RENDER_ENUM_ENTRY_QUOTED`: `Enum entry 'E.A'`.
+            let enum_class = ctx.containing_declarations.iter().rev().skip(1).find_map(|c| match c.symbol {
+                Some(crate::checkers::context::Sym::Class(e)) => Some(e.class_id().short_name().as_str().to_string()),
+                _ => None,
+            });
+            let entry_name = containing.map(|c| c.decl.name.as_str().to_string()).unwrap_or_default();
+            let entry = match enum_class {
+                Some(e) => format!("Enum entry '{e}.{entry_name}'"),
+                None => format!("Enum entry '{entry_name}'"),
+            };
             reporter.report(source, "ABSTRACT_MEMBER_NOT_IMPLEMENTED_BY_ENUM_ENTRY", vec![entry, names(&iface)]);
         } else if !iface.is_empty() {
             reporter.report(source, "ABSTRACT_MEMBER_NOT_IMPLEMENTED", vec![class_name.clone(), names(&iface)]);

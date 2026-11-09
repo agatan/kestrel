@@ -115,7 +115,7 @@ fn compute_raw_supertypes(r: &Resolver, session: SessionId, file_idx: u32, decl:
         let mut diagnostics: Vec<Diagnostic> = tr.diagnostics.drain(before..).collect();
         let (ty, diagnostic) = if !is_type_alias && matches!(cone.kind(), TypeKind::TypeParameter { .. }) && resolved.diagnostic.is_none() {
             let d = ConeDiag::TypeParameterSupertype;
-            diagnostics.extend(cone_diag_to_diagnostic(file.id, type_ref.source, &d));
+            diagnostics.extend(cone_diag_to_diagnostic(r, session, file.id, type_ref.source, &d));
             (TypeId::error(ErrorKind::Other("type parameter supertype".into())), Some(d))
         } else {
             (resolved.ty, resolved.diagnostic)
@@ -404,7 +404,7 @@ fn finalize(r: &Resolver, sym: ClassSymbol, is_alias: bool) -> Option<(Vec<TypeI
     for x in &raw.refs {
         if looped && !x.is_implicit_builtin {
             let d = if is_alias { ConeDiag::RecursiveTypealiasExpansion } else { ConeDiag::LoopInSupertype };
-            diagnostics.extend(cone_diag_to_diagnostic(file, x.source, &d));
+            diagnostics.extend(cone_diag_to_diagnostic(r, session, file, x.source, &d));
             types.push(TypeId::error(ErrorKind::Other("loop in supertypes".into())));
             continue;
         }

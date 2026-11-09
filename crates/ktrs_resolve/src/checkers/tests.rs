@@ -189,7 +189,7 @@ fn nullability_and_casts() {
         d,
         vec![
             r#"USELESS_CAST@61..70 "as String""#,
-            r#"UNNECESSARY_SAFE_CALL@76..78 "?."(non-null; String)"#,
+            r#"UNNECESSARY_SAFE_CALL@76..78 "?."(String)"#,
             r#"UNNECESSARY_NOT_NULL_ASSERTION@90..92 "!!"(String)"#,
             r#"USELESS_ELVIS@107..112 "?: \"\""(String)"#,
             r#"USELESS_ELVIS_RIGHT_IS_NULL@127..134 "?: null""#,
@@ -238,16 +238,28 @@ fn conflicts() {
     assert_eq!(
         d,
         vec![
-            r#"CONFLICTING_OVERLOADS@0..13 "fun f(x: Int)"(f)"#,
-            r#"CONFLICTING_OVERLOADS@17..30 "fun f(y: Int)"(f)"#,
-            r#"REDECLARATION@95..96 "p"(p)"#,
-            r#"REDECLARATION@105..106 "p"(p)"#,
-            r#"CONFLICTING_OVERLOADS@121..128 "fun m()"(m)"#,
-            r#"CONFLICTING_OVERLOADS@133..140 "fun m()"(m)"#,
-            r#"REDECLARATION@149..150 "q"(q)"#,
-            r#"REDECLARATION@160..161 "q"(q)"#,
-            r#"REDECLARATION@174..175 "a"(a, a)"#,
-            r#"REDECLARATION@182..183 "a"(a, a)"#,
+            r#"CONFLICTING_OVERLOADS@0..13 "fun f(x: Int)"(
+fun f(y: Int): Unit)"#,
+            r#"CONFLICTING_OVERLOADS@17..30 "fun f(y: Int)"(
+fun f(x: Int): Unit)"#,
+            r#"REDECLARATION@95..96 "p"(
+val p: Int)"#,
+            r#"REDECLARATION@105..106 "p"(
+val p: Int)"#,
+            r#"CONFLICTING_OVERLOADS@121..128 "fun m()"(
+fun m(): Unit)"#,
+            r#"CONFLICTING_OVERLOADS@133..140 "fun m()"(
+fun m(): Unit)"#,
+            r#"REDECLARATION@149..150 "q"(
+val q: Int)"#,
+            r#"REDECLARATION@160..161 "q"(
+val q: Int)"#,
+            r#"REDECLARATION@174..175 "a"(
+a: Int
+a: Int)"#,
+            r#"REDECLARATION@182..183 "a"(
+a: Int
+a: Int)"#,
         ],
         "{d:#?}"
     );
@@ -264,7 +276,8 @@ fn main_functions_of_different_files_do_not_conflict() {
         &[("other.kt", "fun main() {}\nfun helper(y: Int) {}\n"), ("third.kt", "fun main(args: Array<String>) {}\n")],
         only,
     );
-    assert_eq!(d, vec![r#"CONFLICTING_OVERLOADS@14..32 "fun helper(x: Int)"(helper)"#], "{d:#?}");
+    assert_eq!(d, vec![r#"CONFLICTING_OVERLOADS@14..32 "fun helper(x: Int)"(
+fun helper(y: Int): Unit)"#], "{d:#?}");
     // A `main` that is not an entry point (receiver, non-Unit, other parameter types) conflicts.
     let d = check_resolved_with("fun main(): Int = 1\n", &[("other.kt", "fun main(): Int = 2\n")], only);
     assert_eq!(names(&d), vec!["CONFLICTING_OVERLOADS"], "{d:#?}");

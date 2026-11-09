@@ -34,7 +34,8 @@ enum Modifiers {
 
 /// Renders symbols for one diagnostic.
 pub struct SymbolRenderer<'r> {
-    r: &'r Resolver,
+    /// `None` for `TYPE_PARAMETER_OWNER_SYMBOL`, which needs no supertypes or statuses.
+    r: Option<&'r Resolver>,
     session: SessionId,
     modifiers: Modifiers,
     types: TypeRenderer,
@@ -42,7 +43,7 @@ pub struct SymbolRenderer<'r> {
 
 /// `FirDiagnosticRenderers.SYMBOL`.
 pub fn symbol(r: &Resolver, session: SessionId, s: Sym) -> String {
-    SymbolRenderer { r, session, modifiers: Modifiers::Partial, types: TypeRenderer::short() }.render(s)
+    SymbolRenderer { r: Some(r), session, modifiers: Modifiers::Partial, types: TypeRenderer::short() }.render(s)
 }
 
 /// `FirDiagnosticRenderers.SYMBOL` of a callable.
@@ -58,18 +59,20 @@ pub fn class(r: &Resolver, session: SessionId, c: ClassSymbol) -> String {
 /// `FirDiagnosticRenderers.SYMBOL` of a value parameter of a signature (`name: Type`).
 pub fn value_parameter(r: &Resolver, session: SessionId, p: &ValueParam) -> String {
     let mut out = String::new();
-    SymbolRenderer { r, session, modifiers: Modifiers::Partial, types: TypeRenderer::short() }.value_parameter(p, &mut out);
+    SymbolRenderer { r: Some(r), session, modifiers: Modifiers::Partial, types: TypeRenderer::short() }.value_parameter(p, &mut out);
     out
 }
 
 /// `FirDiagnosticRenderers.SYMBOL_WITH_ALL_MODIFIERS`.
 pub fn symbol_with_all_modifiers(r: &Resolver, session: SessionId, s: Sym) -> String {
-    SymbolRenderer { r, session, modifiers: Modifiers::All, types: TypeRenderer::short() }.render(s)
+    SymbolRenderer { r: Some(r), session, modifiers: Modifiers::All, types: TypeRenderer::short() }.render(s)
 }
 
-/// `FirDiagnosticRenderers.TYPE_PARAMETER_OWNER_SYMBOL`.
-pub fn type_parameter_owner(r: &Resolver, session: SessionId, s: Sym) -> String {
-    SymbolRenderer { r, session, modifiers: Modifiers::None, types: TypeRenderer::short() }.render(s)
+/// `FirDiagnosticRenderers.TYPE_PARAMETER_OWNER_SYMBOL`: the owner with its type parameters
+/// and their bounds, without modifiers, signature or supertypes (`class B<X : A<X>>`,
+/// `fun <T, S : T> test`).
+pub fn type_parameter_owner(s: Sym) -> String {
+    SymbolRenderer { r: None, session: SessionId(0), modifiers: Modifiers::None, types: TypeRenderer::short() }.render(s)
 }
 
 /// `FirDiagnosticRenderers.SYMBOL_WITH_CONTAINING_DECLARATION`: `'fun f(): Unit' defined in
@@ -118,6 +121,24 @@ pub fn class_or_object_quoted(c: ClassSymbol) -> String {
 }
 
 impl SymbolRenderer<'_> {
+    fn r(&self) -> &Resolver {
+        self.r.expect("symbol rendering with modifiers needs the resolver")
+    }
+
+    /// The resolved status, or for source callables before STATUS the declared one.
+    fn status(&self, c: CallableSymbol) -> Status {
+        if let Some(st) = c.data().status.get() {
+            return *st;
+        }
+        match c.data().origin {
+            Origin::Source { file, decl, .. } => {
+                let (session, idx) = self.r().file_loc(file);
+                crate::session::provisional_callable_status(self.r().session(session).file(idx), decl)
+            }
+            origin => panic!("status of {:?} ({origin:?}) is not resolved", c.data().id),
+        }
+    }
+
     fn render(&self, s: Sym) -> String {
         let mut out = String::new();
         match s {
@@ -229,11 +250,11 @@ impl SymbolRenderer<'_> {
         let d = c.data();
         if d.like == ClassLikeKind::AnonymousObject {
             out.push_str("object : ");
-            self.separated_types(self.r.supertypes(c), out);
+            self.separated_types(self.r().supertypes(c), out);
             return;
         }
         if self.modifiers != Modifiers::None {
-            let st = self.r.class_status(c);
+            let st = self.r().class_status(c);
             let is_java_interface = d.like == ClassLikeKind::Class(ClassKind::Interface) && d.origin.is_java();
             let is_value = st.has(sf::VALUE_CLASS);
             self.member_modifiers(st, false, is_java_interface, static_policy(d.origin, false), is_value, out);
@@ -251,6 +272,9 @@ impl SymbolRenderer<'_> {
         out.push(' ');
         out.push_str(d.class_id.short_name().as_str());
         self.type_parameters(&d.type_parameters, out);
+        if self.modifiers == Modifiers::None {
+            return;
+        }
         if d.like == ClassLikeKind::TypeAlias {
             if let Some(expanded) = d.alias_expansion.get() {
                 out.push_str(" = ");
@@ -258,7 +282,7 @@ impl SymbolRenderer<'_> {
             }
             return;
         }
-        let supertypes = self.r.supertypes(c);
+        let supertypes = self.r().supertypes(c);
         if !supertypes.is_empty() {
             out.push_str(" : ");
             self.separated_types(supertypes, out);
@@ -327,10 +351,10 @@ impl SymbolRenderer<'_> {
             CallableKind::Constructor => {
                 self.contexts(sig.map(|s| &s.context_parameters[..]).unwrap_or(&[]), out);
                 if self.modifiers == Modifiers::All {
-                    Self::modifier(out, Self::visibility(crate::calls::symbol_utils::status(c).visibility));
+                    Self::modifier(out, Self::visibility(self.status(c).visibility));
                 }
                 if self.modifiers != Modifiers::None {
-                    let st = crate::calls::symbol_utils::status(c);
+                    let st = self.status(c);
                     if st.has(sf::EXPECT) {
                         Self::modifier(out, "expect");
                     }
@@ -344,7 +368,7 @@ impl SymbolRenderer<'_> {
                     out.push('.');
                 }
                 out.push_str("constructor");
-                let params = crate::calls::symbol_utils::type_parameters(c, |id| self.r.class_like(self.session, id));
+                let params = crate::calls::symbol_utils::type_parameters(c, |id| self.r().class_like(self.session, id));
                 self.type_parameters(params, out);
                 if self.modifiers != Modifiers::None {
                     self.value_parameters(sig.map(|s| &s.value_parameters[..]).unwrap_or(&[]), out);
@@ -373,7 +397,7 @@ impl SymbolRenderer<'_> {
         // `visitMemberDeclaration`.
         let is_local = matches!(d.kind, CallableKind::LocalVariable) || matches!(d.origin, Origin::Local { .. }) && d.kind == CallableKind::Property;
         if self.modifiers != Modifiers::None && !matches!(d.kind, CallableKind::LocalVariable) {
-            let st = crate::calls::symbol_utils::status(c);
+            let st = self.status(c);
             let static_modifier = static_policy(d.origin, d.kind == CallableKind::EnumEntry);
             self.member_modifiers(st, is_local, false, static_modifier, false, out);
         }
@@ -382,7 +406,7 @@ impl SymbolRenderer<'_> {
             CallableKind::AnonymousFunction => "fun".to_string(),
             CallableKind::Property | CallableKind::LocalVariable | CallableKind::SyntheticProperty => {
                 let prefix = if is_local { "local " } else { "" };
-                format!("{prefix}{}", if is_var(c) { "var" } else { "val" })
+                format!("{prefix}{}", if is_var(c, self.status(c)) { "var" } else { "val" })
             }
             CallableKind::Field => "field".to_string(),
             CallableKind::EnumEntry => "enum entry".to_string(),
@@ -413,11 +437,11 @@ impl SymbolRenderer<'_> {
 
     /// The outer class type of an inner class constructor (`dispatchReceiverType`).
     fn inner_constructor_outer(&self, c: CallableSymbol) -> Option<TypeId> {
-        let class = c.data().dispatch_class.and_then(|id| self.r.class_like(self.session, id))?;
-        if !self.r.class_status(class).has(sf::INNER) {
+        let class = c.data().dispatch_class.and_then(|id| self.r().class_like(self.session, id))?;
+        if !self.r().class_status(class).has(sf::INNER) {
             return None;
         }
-        let outer = class.class_id().outer().and_then(|id| self.r.class_like(self.session, id))?;
+        let outer = class.class_id().outer().and_then(|id| self.r().class_like(self.session, id))?;
         Some(crate::member_scopes::default_type(outer))
     }
 
@@ -487,11 +511,11 @@ fn static_policy(origin: Origin, is_enum_entry: bool) -> Option<&'static str> {
     }
 }
 
-fn is_var(c: CallableSymbol) -> bool {
+fn is_var(c: CallableSymbol, status: Status) -> bool {
     let d = c.data();
     match d.kind {
         CallableKind::SyntheticProperty => d.accessors.get().is_some_and(|a| a.setter.is_some()),
-        _ => d.status.get().is_some_and(|s| s.has(sf::IS_VAR)),
+        _ => status.has(sf::IS_VAR),
     }
 }
 

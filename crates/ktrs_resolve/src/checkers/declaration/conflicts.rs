@@ -408,7 +408,8 @@ fn report(ctx: &CheckerContext<'_>, arena: Arena<'_>, c: Collector, container_is
         } else {
             "REDECLARATION"
         };
-        let rendered = symbols.iter().map(|s| render(*s)).collect::<Vec<_>>().join(", ");
+        // `SYMBOLS_ON_NEXT_LINES`.
+        let rendered: String = symbols.iter().map(|s| format!("\n{}", render(ctx, *s))).collect();
         reporter.report(source, factory, vec![rendered]);
     }
 }
@@ -430,11 +431,13 @@ fn source_of_class(ctx: &CheckerContext<'_>, k: ClassSymbol) -> Option<ktrs_sema
     }
 }
 
-fn render(s: Conflicting) -> String {
-    match s {
-        Conflicting::Callable(c) => c.name().as_str().to_string(),
-        Conflicting::Class(k) => k.class_id().short_name().as_str().to_string(),
-    }
+/// `FirDiagnosticRenderers.SYMBOL`.
+fn render(ctx: &CheckerContext<'_>, s: Conflicting) -> String {
+    let sym = match s {
+        Conflicting::Callable(c) => crate::checkers::context::Sym::Callable(c),
+        Conflicting::Class(k) => crate::checkers::context::Sym::Class(k),
+    };
+    crate::checkers::symbol_renderer::symbol(ctx.r, ctx.session, sym)
 }
 
 /// `FirConflictsDeclarationChecker` for a file: top-level declarations against the package
@@ -546,7 +549,6 @@ pub fn local_redeclarations_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, 
         DeclKind::TypeAlias { type_parameters, .. } => groups.push(type_parameters.clone()),
         _ => {}
     }
-    let _ = ctx;
     for g in groups {
         if g.len() <= 1 {
             continue;
@@ -562,10 +564,18 @@ pub fn local_redeclarations_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, 
                 None => by_name.push((decl.name, vec![id])),
             }
         }
-        for (name, ids) in by_name {
+        for (_, ids) in by_name {
             if ids.len() > 1 {
+                // `SYMBOLS_ON_NEXT_LINES` of all the same-named parameters.
+                let rendered: String = ids
+                    .iter()
+                    .map(|id| match ctx.symbol_of(d.arena, *id) {
+                        Some(sym) => format!("\n{}", crate::checkers::symbol_renderer::symbol(ctx.r, ctx.session, sym)),
+                        None => format!("\n{}", d.arena.decl(*id).name.as_str()),
+                    })
+                    .collect();
                 for id in &ids {
-                    reporter.report(d.arena.decl(*id).source, "REDECLARATION", vec![vec![name.as_str(); ids.len()].join(", ")]);
+                    reporter.report(d.arena.decl(*id).source, "REDECLARATION", vec![rendered.clone()]);
                 }
             }
         }

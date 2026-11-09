@@ -80,7 +80,9 @@ pub enum ConeDiag {
 
 /// Maps a type-ref diagnostic to the FIR diagnostic (`toFirDiagnostics`) reported on the error
 /// type ref with `source`.
-pub fn cone_diag_to_diagnostic(file: FileId, source: Source, d: &ConeDiag) -> Option<Diagnostic> {
+pub fn cone_diag_to_diagnostic(r: &Resolver, session: SessionId, file: FileId, source: Source, d: &ConeDiag) -> Option<Diagnostic> {
+    use crate::calls::diagnostics::{invisible_reference_args, unresolved_reference_args};
+    use crate::checkers::context::Sym;
     let e = |src: Source, pos: Positioning, factory: &'static str, args: Vec<String>| Some(Diagnostic::error(file, src, pos, factory, args));
     match d {
         ConeDiag::UnresolvedTypeQualifier(parts) => {
@@ -89,27 +91,27 @@ pub fn cone_diag_to_diagnostic(file: FileId, source: Source, d: &ConeDiag) -> Op
                 if name.as_str() == "_" && parts.len() == 1 {
                     return e(last_source, Positioning::Default, "PLACEHOLDER_PROJECTION_IN_TYPEREF", vec![]);
                 }
-                e(last_source, Positioning::ReferencedNameByQualified, "UNRESOLVED_REFERENCE", vec![name.to_string()])
+                e(last_source, Positioning::ReferencedNameByQualified, "UNRESOLVED_REFERENCE", unresolved_reference_args(name.as_str(), None, None))
             } else {
                 let q = parts.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>().join(".");
-                e(source, Positioning::ReferencedNameByQualified, "UNRESOLVED_REFERENCE", vec![q])
+                e(source, Positioning::ReferencedNameByQualified, "UNRESOLVED_REFERENCE", unresolved_reference_args(&q, None, None))
             }
         }
         ConeDiag::TypeVisibility { symbol, source: s } => {
-            e(*s, Positioning::ReferenceByQualified, "INVISIBLE_REFERENCE", vec![symbol.class_id().short_name().to_string()])
+            e(*s, Positioning::ReferenceByQualified, "INVISIBLE_REFERENCE", invisible_reference_args(r, session, Sym::Class(*symbol)))
         }
-        ConeDiag::Visibility(symbol) => e(source, Positioning::ReferenceByQualified, "INVISIBLE_REFERENCE", vec![symbol.class_id().short_name().to_string()]),
+        ConeDiag::Visibility(symbol) => e(source, Positioning::ReferenceByQualified, "INVISIBLE_REFERENCE", invisible_reference_args(r, session, Sym::Class(*symbol))),
         ConeDiag::WrongNumberOfTypeArguments { desired, symbol, source: s, on_list } => e(
             *s,
             if *on_list { Positioning::TypeArgumentListOfQualifierPart } else { Positioning::TypeArgumentListOrSelf },
             "WRONG_NUMBER_OF_TYPE_ARGUMENTS",
-            vec![desired.to_string(), symbol.class_id().as_fq_name().to_string()],
+            vec![desired.to_string(), crate::checkers::symbol_renderer::class(r, session, *symbol)],
         ),
         ConeDiag::TypeArgumentsForOuterClassWhenNestedReferenced { part_source } => {
             e(*part_source, Positioning::TypeArgumentListOfQualifierPart, "TYPE_ARGUMENTS_FOR_OUTER_CLASS_WHEN_NESTED_REFERENCED", vec![])
         }
         ConeDiag::OuterClassArgumentsRequired(symbol) => {
-            e(source, Positioning::Default, "OUTER_CLASS_ARGUMENTS_REQUIRED", vec![symbol.class_id().as_fq_name().to_string()])
+            e(source, Positioning::Default, "OUTER_CLASS_ARGUMENTS_REQUIRED", vec![outer_class_arguments_required(*symbol)])
         }
         ConeDiag::UnexpectedTypeArguments { part_source } => {
             e(*part_source, Positioning::TypeArgumentListOfQualifierPart, "TYPE_ARGUMENTS_NOT_ALLOWED", vec!["for type parameters".into()])
@@ -123,6 +125,32 @@ pub fn cone_diag_to_diagnostic(file: FileId, source: Source, d: &ConeDiag) -> Op
         }
         ConeDiag::ForbiddenIntersection | ConeDiag::CyclicTypeBound | ConeDiag::RawBuilder | ConeDiag::Unsupported => None,
     }
+}
+
+/// `RENDER_CLASS_OR_OBJECT_NAME_QUOTED`: `class 'Inner'` (short name).
+fn outer_class_arguments_required(c: ktrs_sema::symbols::ClassSymbol) -> String {
+    use ktrs_sema::hir::ClassKind;
+    let st = c.data().status.get().copied();
+    let prefix = match c.data().like {
+        ktrs_sema::symbols::ClassLikeKind::TypeAlias => "typealias",
+        ktrs_sema::symbols::ClassLikeKind::Class(k) => {
+            if st.is_some_and(|s| s.has(ktrs_sema::symbols::status_flags::COMPANION)) {
+                "companion object"
+            } else if k == ClassKind::Interface {
+                "interface"
+            } else if k == ClassKind::EnumClass {
+                "enum class"
+            } else if k == ClassKind::EnumEntry {
+                "enum entry"
+            } else if c.class_id().is_local() {
+                "object"
+            } else {
+                "class"
+            }
+        }
+        ktrs_sema::symbols::ClassLikeKind::AnonymousObject => "object",
+    };
+    format!("{prefix} '{}'", c.class_id().short_name().as_str())
 }
 
 /// A resolved type reference: the cone type and the diagnostic of the error type ref (if any).
@@ -243,7 +271,7 @@ impl<'a> TypeResolver<'a> {
     }
 
     fn report(&mut self, source: Source, d: &ConeDiag) {
-        if let Some(diag) = cone_diag_to_diagnostic(self.file.id, source, d) {
+        if let Some(diag) = cone_diag_to_diagnostic(self.r, self.session, self.file.id, source, d) {
             self.diagnostics.push(diag);
         }
     }

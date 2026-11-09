@@ -15,6 +15,7 @@ use ktrs_sema::typesystem::{AbstractTypeChecker, NoHooks};
 use ktrs_sema::types::{TypeId, TypeKind, TypeParamId};
 use smallvec::SmallVec;
 
+use crate::checkers::symbol_renderer as sr;
 use crate::checkers::context::{CheckerContext, DeclNode, Reporter, Sym};
 use crate::java::class_map::java_to_kotlin_class_map;
 use crate::member_scopes::{self, get_direct_overridden_safe, ScopeRef};
@@ -49,18 +50,33 @@ fn compare_visibility(a: Visibility, b: Visibility) -> Option<i32> {
     Some(ra - rb)
 }
 
+/// `KtDiagnosticRenderers.VISIBILITY`.
 fn visibility_text(v: Visibility) -> &'static str {
-    match v {
-        Visibility::Public => "public",
-        Visibility::Protected => "protected",
-        Visibility::Internal => "internal",
-        Visibility::Private => "private",
-        Visibility::PrivateToThis => "private/*private to this*/",
-        Visibility::Local => "local",
-        Visibility::PackagePrivate => "package-private",
-        Visibility::ProtectedAndPackage => "protected/*protected and package*/",
-        Visibility::Unknown => "unknown",
+    crate::checkers::renderers::visibility(v)
+}
+
+/// The `NOTHING_TO_OVERRIDE` candidates (`reportNothingToOverride`): open or abstract members of
+/// the same name and kind declared in supertypes, rendered as
+/// ` Potential signatures for overriding:` + `SYMBOLS_ON_NEXT_LINES`.
+fn nothing_to_override_candidates(ctx: &CheckerContext<'_>, member: CallableSymbol, scope: ScopeRef) -> String {
+    let own = member_scopes::containing_class_lookup_tag(member);
+    let mut candidates = Vec::new();
+    let mut collect = |c: CallableSymbol| {
+        let open = matches!(status(c).modality, Modality::Open | Modality::Abstract);
+        if open && member_scopes::containing_class_lookup_tag(member_scopes::unwrap_fake_overrides(c)) != own {
+            candidates.push(c);
+        }
+    };
+    if member.kind() == CallableKind::Property {
+        scope.process_properties_by_name(member.name(), &mut collect);
+    } else {
+        scope.process_functions_by_name(member.name(), &mut collect);
     }
+    if candidates.is_empty() {
+        return String::new();
+    }
+    let symbols: String = candidates.iter().map(|c| format!("\n{}", sr::callable(ctx.r, ctx.session, *c))).collect();
+    format!(" Potential signatures for overriding:{symbols}")
 }
 
 /// `FirOverrideChecker` (`Regular` and `ForExpectClass`).
@@ -116,10 +132,16 @@ fn check_member(
     let is_suspend = |c: CallableSymbol| status(c).has(status_flags::SUSPEND);
     if let Some(mismatch) = overridden.iter().copied().find(|o| is_suspend(*o) != is_suspend(member)) {
         if overridden.iter().any(|o| is_suspend(*o) != is_suspend(mismatch)) {
-            reporter.report(source, "CONFLICTING_INHERITED_MEMBERS", vec![String::new(), member.name().as_str().into()]);
+            // `(DECLARATION_NAME(containing class), commaSeparated(SYMBOL_WITH_CONTAINING_DECLARATION))`.
+            let class = ctx.containing_class().and_then(|c| match c.symbol {
+                Some(crate::checkers::context::Sym::Class(c)) => Some(c.class_id().short_name().as_str().to_string()),
+                _ => None,
+            });
+            let members = overridden.iter().map(|o| sr::symbol_with_containing_declaration(ctx.r, ctx.session, Sym::Callable(*o))).collect::<Vec<_>>().join(", ");
+            reporter.report(source, "CONFLICTING_INHERITED_MEMBERS", vec![class.unwrap_or_default(), members]);
         } else {
             let name = if is_suspend(member) { "NON_SUSPEND_OVERRIDDEN_BY_SUSPEND" } else { "SUSPEND_OVERRIDDEN_BY_NON_SUSPEND" };
-            reporter.report(source, name, vec![member.name().as_str().into(), mismatch.name().as_str().into()]);
+            reporter.report(source, name, vec![member.name().as_str().into(), sr::symbol_with_containing_declaration(ctx.r, ctx.session, Sym::Callable(mismatch))]);
         }
     }
     // Data class generated members are checked by `DATA_CLASS_OVERRIDE_*` (not ported).
@@ -136,7 +158,7 @@ fn check_member(
         return;
     }
     if overridden.is_empty() {
-        reporter.report(source, "NOTHING_TO_OVERRIDE", vec![member.name().as_str().into(), String::new()]);
+        reporter.report(source, "NOTHING_TO_OVERRIDE", vec![member.name().as_str().into(), nothing_to_override_candidates(ctx, member, scope)]);
         return;
     }
     if let Some(f) = overridden.iter().find(|o| status(**o).modality == Modality::Final) {
@@ -148,7 +170,7 @@ fn check_member(
         let is_var = |c: CallableSymbol| status(c).has(status_flags::IS_VAR);
         if !is_var(member) {
             if let Some(v) = overridden.iter().find(|o| o.kind() == CallableKind::Property && is_var(**o)) {
-                reporter.report(source, "VAR_OVERRIDDEN_BY_VAL", vec![v.name().as_str().into(), member.name().as_str().into()]);
+                reporter.report(source, "VAR_OVERRIDDEN_BY_VAL", vec![sr::symbol_with_containing_declaration(ctx.r, ctx.session, Sym::Callable(*v)), sr::callable(ctx.r, ctx.session, member)]);
             }
             if !st.has(status_flags::LATEINIT) {
                 if let Some(v) = overridden.iter().find(|o| o.kind() == CallableKind::Property && status(**o).has(status_flags::LATEINIT) && !is_var(**o)) {
@@ -196,7 +218,7 @@ fn check_member(
                 _ if status(member).has(status_flags::IS_VAR) => "VAR_TYPE_MISMATCH_ON_OVERRIDE",
                 _ => "PROPERTY_TYPE_MISMATCH_ON_OVERRIDE",
             };
-            reporter.report(source, name, vec![member.name().as_str().into(), o.name().as_str().into()]);
+            reporter.report(source, name, vec![sr::callable(ctx.r, ctx.session, member), sr::symbol_with_containing_declaration(ctx.r, ctx.session, Sym::Callable(*o))]);
             return;
         }
     }

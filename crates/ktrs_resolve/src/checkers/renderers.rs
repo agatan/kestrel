@@ -16,7 +16,7 @@ use rustc_hash::FxHashMap;
 
 use ktrs_sema::name::{ClassId, FqName};
 use ktrs_sema::standard::FunctionTypeKind;
-use ktrs_sema::symbols::{ClassLikeKind, TypeParamOwner};
+use ktrs_sema::symbols::TypeParamOwner;
 use ktrs_sema::types::{attr_flags, Projection, TypeId, TypeKind, TypeParamId};
 
 /// `KtDiagnosticRenderers.CLASS_ID`: the fully qualified name.
@@ -451,47 +451,12 @@ fn collect(t: TypeId, classes: &mut Vec<ClassId>, params: &mut Vec<TypeParamId>)
     }
 }
 
-/// `TYPE_PARAMETER_OWNER_SYMBOL`: `class Name<T>` / `fun <T> name`.
+/// `TYPE_PARAMETER_OWNER_SYMBOL` of the owner of a type parameter.
 fn type_parameter_owner(p: TypeParamId) -> String {
+    use super::context::Sym;
     match p.data().owner.get() {
-        Some(TypeParamOwner::Class(c)) | Some(TypeParamOwner::TypeAlias(c)) => {
-            let d = c.data();
-            let keyword = match d.like {
-                ClassLikeKind::TypeAlias => "typealias",
-                ClassLikeKind::Class(ktrs_sema::hir::ClassKind::Interface) => "interface",
-                ClassLikeKind::Class(ktrs_sema::hir::ClassKind::Object) => "object",
-                ClassLikeKind::Class(ktrs_sema::hir::ClassKind::EnumClass) => "enum class",
-                ClassLikeKind::Class(ktrs_sema::hir::ClassKind::AnnotationClass) => "annotation class",
-                _ => "class",
-            };
-            let local = if d.class_id.is_local() { "local " } else { "" };
-            let params: Vec<&str> = d.type_parameters.iter().map(|t| t.name().as_str()).collect();
-            if params.is_empty() {
-                format!("{local}{keyword} {}", d.class_id.short_name().as_str())
-            } else {
-                format!("{local}{keyword} {}<{}>", d.class_id.short_name().as_str(), params.join(", "))
-            }
-        }
-        Some(TypeParamOwner::Callable(c)) => {
-            let d = c.data();
-            let params: Vec<&str> = d.type_parameters.iter().map(|t| t.name().as_str()).collect();
-            let keyword = match d.kind {
-                ktrs_sema::symbols::CallableKind::Property => {
-                    if d.status.get().is_some_and(|s| s.has(ktrs_sema::symbols::status_flags::IS_VAR)) {
-                        "var"
-                    } else {
-                        "val"
-                    }
-                }
-                _ => "fun",
-            };
-            let local = if matches!(d.origin, ktrs_sema::symbols::Origin::Local { .. }) { "local " } else { "" };
-            if params.is_empty() {
-                format!("{local}{keyword} {}", d.id.name.as_str())
-            } else {
-                format!("{local}{keyword} <{}> {}", params.join(", "), d.id.name.as_str())
-            }
-        }
+        Some(TypeParamOwner::Class(c)) | Some(TypeParamOwner::TypeAlias(c)) => super::symbol_renderer::type_parameter_owner(Sym::Class(*c)),
+        Some(TypeParamOwner::Callable(c)) => super::symbol_renderer::type_parameter_owner(Sym::Callable(*c)),
         Some(TypeParamOwner::None) | None => "???".to_string(),
     }
 }

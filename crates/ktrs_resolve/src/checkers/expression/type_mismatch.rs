@@ -304,7 +304,7 @@ pub fn function_return_type_mismatch_checker(ctx: &CheckerContext<'_>, e: &ExprN
                 reporter.report(
                     result.expr.source,
                     "SMARTCAST_IMPOSSIBLE",
-                    vec![TypeRenderer::new(&[function_return_type]).render(function_return_type), callee, stability_description(*stability).to_string()],
+                    vec![TypeRenderer::new(&[function_return_type]).render(function_return_type), callee, stability_description(*stability).to_string(), String::new()],
                 );
                 return;
             }
