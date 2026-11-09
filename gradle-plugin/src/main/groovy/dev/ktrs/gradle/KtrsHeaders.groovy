@@ -33,7 +33,7 @@ import org.gradle.api.tasks.compile.JavaCompile
  * dependencies to jars) by both, and the build dependencies on C, its Java compile, `classes` and
  * jar tasks by the header tasks. C therefore never enters the task graph through these consumers.
  * Any other task that consumes C's classes still pulls in C (then
- * [KtrsPlugin#skipCompiledOutputs] applies as without headers), and the plugin logs it.
+ * [SkipCompiledOutputs] applies as without headers), and the plugin logs it.
  *
  * Everything is set up per project, in that project's own context once it is evaluated: its
  * header tasks are registered (and listed in the extra property [TARGETS]) and its KSP tasks are

@@ -1,0 +1,42 @@
+package dev.ktrs.gradle
+
+import org.gradle.api.DefaultTask
+import org.gradle.api.provider.Property
+import org.gradle.api.tasks.Internal
+import org.gradle.api.tasks.TaskAction
+import org.gradle.process.ExecOperations
+
+import javax.inject.Inject
+
+/**
+ * `ktrsCheck`: runs `ktrs check <root>` on the exported model. Every value is a provider that is
+ * read only when the task runs, so the binary is resolved (and downloaded) at execution time and
+ * the task can be stored in the configuration cache; ktrs keeps its own incremental cache, so
+ * the task always runs.
+ */
+abstract class KtrsCheckTask extends DefaultTask {
+    /** `-Pktrs.bin`, then `ktrs { binary }`; absent means the downloaded release binary. */
+    @Internal abstract Property<String> getBinary()
+    @Internal abstract Property<String> getVersion()
+    @Internal abstract Property<String> getRepository()
+    @Internal abstract Property<String> getRootDir()
+    @Internal abstract Property<String> getGradleUserHome()
+    @Internal abstract Property<Boolean> getFix()
+    /** Download credentials in precedence order (see [KtrsInstaller#token]). */
+    @Internal abstract Property<String> getGithubToken()
+    @Internal abstract Property<String> getGprKey()
+    @Internal abstract Property<String> getEnvironmentToken()
+
+    @Inject abstract ExecOperations getExecOperations()
+
+    @TaskAction void check() {
+        def bin = binary.orNull
+        if (!bin) {
+            def token = KtrsInstaller.token(githubToken.orNull, gprKey.orNull, environmentToken.orNull)
+            bin = new KtrsInstaller().install(new File(gradleUserHome.get()), version.get(), repository.get(), token, logger).absolutePath
+        }
+        def args = [bin.toString(), 'check', rootDir.get()]
+        if (fix.get()) args << '--fix'
+        execOperations.exec { it.commandLine(args) }
+    }
+}

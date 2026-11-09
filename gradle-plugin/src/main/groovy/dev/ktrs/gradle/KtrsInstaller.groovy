@@ -3,6 +3,7 @@ package dev.ktrs.gradle
 import groovy.json.JsonSlurper
 import org.gradle.api.GradleException
 import org.gradle.api.Project
+import org.gradle.api.logging.Logger
 
 import java.nio.channels.FileChannel
 import java.nio.file.Files
@@ -32,33 +33,40 @@ class KtrsInstaller {
         throw new GradleException("ktrs: unsupported platform ${os}/${arch}; supported: macOS ARM64, Linux x86_64 and ARM64. Set ktrs.binary or -Pktrs.bin to use your own executable.")
     }
 
+    /** Property `ktrs.githubToken`, then `gpr.key`, then environment `GITHUB_TOKEN`; empty values are skipped. */
+    static String token(Object githubToken, Object gprKey, Object environmentToken) {
+        (githubToken ?: gprKey ?: environmentToken)?.toString()
+    }
+
     static String token(Project project) {
-        (project.findProperty('ktrs.githubToken') ?: project.findProperty('gpr.key') ?: System.getenv('GITHUB_TOKEN'))?.toString()
+        token(project.findProperty('ktrs.githubToken'), project.findProperty('gpr.key'), System.getenv('GITHUB_TOKEN'))
     }
 
     /** A FileChannel lock is held per JVM; tasks of one build install from parallel threads. */
     private static final Object JVM_LOCK = new Object()
 
     File install(Project project, KtrsExtension extension) {
+        install(project.gradle.gradleUserHomeDir, extension.version.get(), extension.repository.get(), token(project), project.logger)
+    }
+
+    /** Needs no Project, so that it can run in a task restored from the configuration cache. */
+    File install(File gradleUserHome, String version, String repository, String credentials, Logger logger) {
         synchronized (JVM_LOCK) {
-            installLocked(project, extension)
+            installLocked(gradleUserHome, version, repository, credentials, logger)
         }
     }
 
-    private File installLocked(Project project, KtrsExtension extension) {
-        def version = extension.version.get()
-        def repository = extension.repository.get()
+    private File installLocked(File gradleUserHome, String version, String repository, String credentials, Logger logger) {
         if (!(version ==~ /[A-Za-z0-9][A-Za-z0-9._+\-]*/)) throw new GradleException("ktrs: invalid release version: ${version}")
         if (!(repository ==~ /[A-Za-z0-9_.\-]+\/[A-Za-z0-9_.\-]+/)) throw new GradleException("ktrs: expected repository in owner/name form: ${repository}")
         def platform = target(System.getProperty('os.name'), System.getProperty('os.arch'))
-        def directory = new File(project.gradle.gradleUserHomeDir, "caches/ktrs/${version}/${platform}").toPath()
+        def directory = new File(gradleUserHome, "caches/ktrs/${version}/${platform}").toPath()
         Files.createDirectories(directory)
         def binary = directory.resolve('ktrs')
         FileChannel.open(directory.resolve('install.lock'), StandardOpenOption.CREATE, StandardOpenOption.WRITE).withCloseable { channel ->
             channel.lock().withCloseable {
                 if (Files.isRegularFile(binary) && Files.isExecutable(binary)) return binary.toFile()
-                project.logger.lifecycle("ktrs: downloading ${repository} v${version} (${platform})")
-                def credentials = token(project)
+                logger.lifecycle("ktrs: downloading ${repository} v${version} (${platform})")
                 def release = new JsonSlurper().parseText(new String(
                     download(new URL("https://api.github.com/repos/${repository}/releases/tags/v${version}"), credentials, 'application/vnd.github+json'), 'UTF-8'))
                 def name = "ktrs-${platform}.tar.gz".toString()

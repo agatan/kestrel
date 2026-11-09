@@ -163,6 +163,8 @@ class KtrsInstallerTest {
         assertEquals('fixture-token', KtrsInstaller.token(project))
         project.extensions.extraProperties.set('ktrs.githubToken', '')
         assertEquals('packages-token', KtrsInstaller.token(project))
+        assertEquals('env-token', KtrsInstaller.token(null, '', 'env-token'))
+        assertNull(KtrsInstaller.token(null, null, null))
     }
 
     @Test void defaultsToBakedPluginVersion() {
