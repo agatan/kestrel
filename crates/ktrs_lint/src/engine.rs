@@ -106,18 +106,36 @@ struct PathFilter {
     excludes: Vec<Glob>,
 }
 
-impl PathFilter {
-    fn from_config(c: &Config) -> Result<Option<PathFilter>, GlobError> {
+/// The distinct path filters of an engine's rules (most rules of a rule set share the same
+/// `includes`/`excludes`): each is matched once per file.
+#[derive(Default)]
+struct PathFilters {
+    filters: Vec<PathFilter>,
+    by_patterns: rustc_hash::FxHashMap<(Vec<String>, Vec<String>), usize>,
+}
+
+impl PathFilters {
+    /// The filter of a rule or rule set configuration (`None`: no `includes`/`excludes`).
+    fn from_config(&mut self, c: &Config) -> Result<Option<usize>, GlobError> {
         let inc = c.str_list_or("includes", &[]);
         let exc = c.str_list_or("excludes", &[]);
         if inc.is_empty() && exc.is_empty() {
             return Ok(None);
         }
-        Ok(Some(PathFilter {
+        if let Some(i) = self.by_patterns.get(&(inc.clone(), exc.clone())) {
+            return Ok(Some(*i));
+        }
+        let filter = PathFilter {
             includes: inc.iter().map(|g| Glob::new(g)).collect::<Result<_, _>>()?,
             excludes: exc.iter().map(|g| Glob::new(g)).collect::<Result<_, _>>()?,
-        }))
+        };
+        self.filters.push(filter);
+        self.by_patterns.insert((inc, exc), self.filters.len() - 1);
+        Ok(Some(self.filters.len() - 1))
     }
+}
+
+impl PathFilter {
     fn is_ignored(&self, rel: &str) -> bool {
         let included = self.includes.is_empty() || self.includes.iter().any(|g| g.matches(rel));
         let excluded = self.excludes.iter().any(|g| g.matches(rel));
@@ -127,8 +145,9 @@ impl PathFilter {
 
 struct ConfiguredRule {
     rule: std::sync::Arc<dyn Rule>,
-    filter: Option<PathFilter>,
-    set_filter: Option<PathFilter>,
+    /// Indices into the engine's [`PathFilters`].
+    filter: Option<usize>,
+    set_filter: Option<usize>,
     severity: Severity,
     aliases: Vec<String>,
     /// detekt `Rule.autoCorrect`: rule `autoCorrect` (default false) and not disabled by the
@@ -142,6 +161,7 @@ fn configure(
     meta: &crate::rule::RuleMeta,
     config: &Config,
     defaults: Option<&Config>,
+    filters: &mut PathFilters,
     create: impl FnOnce(&Config) -> std::sync::Arc<dyn Rule>,
 ) -> Result<Option<ConfiguredRule>, GlobError> {
     let set_cfg = config.sub(meta.rule_set);
@@ -157,8 +177,8 @@ fn configure(
     }
     Ok(Some(ConfiguredRule {
         rule: create(&cfg),
-        filter: PathFilter::from_config(&cfg)?,
-        set_filter: PathFilter::from_config(&set_cfg)?,
+        filter: filters.from_config(&cfg)?,
+        set_filter: filters.from_config(&set_cfg)?,
         // detekt `computeSeverity`: rule, then rule set, then error.
         severity: Severity::parse(&cfg.str_or("severity", &set_cfg.str_or("severity", "error"))),
         aliases: cfg.str_list_or("aliases", &[]),
@@ -168,6 +188,7 @@ fn configure(
 
 pub struct Engine {
     rules: Vec<ConfiguredRule>,
+    filters: PathFilters,
     /// detekt `--analysis-mode full`: rules requiring types are instantiated.
     type_resolution: bool,
     base_path: String,
@@ -193,16 +214,17 @@ impl Engine {
 
     fn build(providers: &[RuleProvider], config: &Config, base_path: &Path, type_resolution: bool) -> Result<Engine, GlobError> {
         let mut rules = Vec::new();
+        let mut filters = PathFilters::default();
         for p in providers {
             // `RuleDescriptor.getRules`: `active && executable`.
             if p.meta.requires_types && !type_resolution {
                 continue;
             }
-            if let Some(r) = configure(&p.meta, config, None, |cfg| std::sync::Arc::from((p.create)(&p.meta, cfg)))? {
+            if let Some(r) = configure(&p.meta, config, None, &mut filters, |cfg| std::sync::Arc::from((p.create)(&p.meta, cfg)))? {
                 rules.push(r);
             }
         }
-        Ok(Engine { rules, type_resolution, base_path: base_path.to_string_lossy().into_owned(), autocorrect: false })
+        Ok(Engine { rules, filters, type_resolution, base_path: base_path.to_string_lossy().into_owned(), autocorrect: false })
     }
 
     /// Adds rules defined at runtime (`ktrs-rules.yml`), configured like built-in rules: the
@@ -212,7 +234,7 @@ impl Engine {
             if c.meta.requires_types && !self.type_resolution {
                 continue;
             }
-            if let Some(r) = configure(&c.meta, config, Some(&c.defaults), |cfg| (c.create)(cfg))? {
+            if let Some(r) = configure(&c.meta, config, Some(&c.defaults), &mut self.filters, |cfg| (c.create)(cfg))? {
                 self.rules.push(r);
             }
         }
@@ -264,9 +286,10 @@ impl Engine {
             semantic,
             file_serial: NEXT_FILE_SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
         };
+        let ignored: Vec<bool> = self.filters.filters.iter().map(|f| f.is_ignored(&rel)).collect();
         let mut issues = Vec::new();
         for r in &self.rules {
-            if r.set_filter.as_ref().is_some_and(|f| f.is_ignored(&rel)) || r.filter.as_ref().is_some_and(|f| f.is_ignored(&rel)) {
+            if r.set_filter.is_some_and(|f| ignored[f]) || r.filter.is_some_and(|f| ignored[f]) {
                 continue;
             }
             let meta = r.rule.meta();
