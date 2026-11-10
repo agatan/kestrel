@@ -79,20 +79,25 @@ pub fn restrict_sessions(project: Project, roots: &[bool]) -> (Project, Vec<usiz
     (Project { root_dir: project.root_dir, sessions, failed: project.failed }, original)
 }
 
+/// A classpath entry that a build would produce (Kotlin classes of a compilation that was not
+/// exported, or a jar of a project) and that does not exist.
+fn is_missing_build_output(p: &Path) -> bool {
+    let text = p.to_string_lossy();
+    !p.exists() && (text.contains("/build/classes/kotlin/") || text.contains("/build/libs/"))
+}
+
+/// The distinct missing build outputs on the classpaths of `sessions`, sorted.
+pub fn missing_build_outputs(sessions: &[&ktrs_project::Session]) -> Vec<PathBuf> {
+    let missing: std::collections::BTreeSet<PathBuf> = sessions.iter().flat_map(|s| s.binary_classpath.iter()).filter(|p| is_missing_build_output(p)).cloned().collect();
+    missing.into_iter().collect()
+}
+
 /// Sessions whose classpath lacks the output of a compilation that was not exported (its
 /// sources are not analyzed and its classes were never built), and sessions depending on them
 /// (as `ktrs check` reports them).
 pub fn incomplete_sessions(sessions: &[&ktrs_project::Session]) -> Vec<bool> {
     let n = sessions.len();
-    let mut incomplete: Vec<bool> = sessions
-        .iter()
-        .map(|s| {
-            s.binary_classpath.iter().any(|p| {
-                let text = p.to_string_lossy();
-                !p.exists() && (text.contains("/build/classes/kotlin/") || text.contains("/build/libs/"))
-            })
-        })
-        .collect();
+    let mut incomplete: Vec<bool> = sessions.iter().map(|s| s.binary_classpath.iter().any(|p| is_missing_build_output(p))).collect();
     loop {
         let mut changed = false;
         for i in 0..n {

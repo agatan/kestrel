@@ -67,10 +67,12 @@ pub fn run(dir: &Path, format: &str, fix: bool, extra: &[crate::ExtraRules]) -> 
     let detekt = gradle.detekt.clone();
     let root_dir = gradle.root_dir.clone();
     let project = ktrs_project::Project::from_model(gradle).map_err(|e| e.to_string());
+    // A compilation that is not checked is never a pass.
+    let unchecked_compilations = project.as_ref().is_ok_and(|p| !p.failed.is_empty());
     match &project {
         Ok(p) => {
             for f in &p.failed {
-                eprintln!("warning: {}:{} was not exported by Gradle (no classpath) and is skipped: {}", f.project, f.task, f.error);
+                eprintln!("error: {}:{} was not exported by Gradle (no classpath) and is not checked: {}", f.project, f.task, f.error);
             }
         }
         Err(e) => eprintln!("error: {e}"),
@@ -204,7 +206,7 @@ pub fn run(dir: &Path, format: &str, fix: bool, extra: &[crate::ExtraRules]) -> 
         t_fingerprints,
         t0.elapsed()
     );
-    if types_result == ExitCode::from(2) || lint_result == ExitCode::from(2) {
+    if types_result == ExitCode::from(2) || lint_result == ExitCode::from(2) || unchecked_compilations {
         ExitCode::from(2)
     } else if types_result == ExitCode::SUCCESS && lint_result == ExitCode::SUCCESS {
         ExitCode::SUCCESS
@@ -292,6 +294,9 @@ fn check_types(
         t0.elapsed()
     );
     let incomplete = typed::incomplete_sessions(&analysis.sessions.iter().map(|s| &s.session).collect::<Vec<_>>());
+    for path in typed::missing_build_outputs(&analysis.sessions.iter().map(|s| &s.session).collect::<Vec<_>>()) {
+        eprintln!("error: missing build output on a classpath: {}", path.display());
+    }
     let reports = session_reports(&analysis, &diagnostics, &b.failures, &diagnostic_settings, &incomplete);
     let mut fresh = vec![None; n];
     for (i, r) in reports.into_iter().enumerate() {
@@ -378,7 +383,8 @@ fn session_reports(
 fn print_type_report(reports: &[&SessionReport]) -> ExitCode {
     let skipped_sessions = reports.iter().filter(|r| r.incomplete).count();
     if skipped_sessions > 0 {
-        eprintln!("warning: {skipped_sessions} sessions depend on compilations that were not exported; their diagnostics are not reported");
+        // Not a verdict: these sessions were not checked (exit code 2 below).
+        eprintln!("error: {skipped_sessions} sessions were not checked: a build output on their classpath does not exist (build it, e.g. the jar task of that project, and run again)");
     }
     let mut reported: Vec<&ReportedDiagnostic> = reports.iter().flat_map(|r| &r.diagnostics).collect();
     reported.sort_by(|a, b| (a.path.as_path(), a.range).cmp(&(b.path.as_path(), b.range)));
@@ -401,7 +407,9 @@ fn print_type_report(reports: &[&SessionReport]) -> ExitCode {
     for (f, n) in &counts {
         eprintln!("  {f}: {n}");
     }
-    if errors > 0 {
+    if skipped_sessions > 0 {
+        ExitCode::from(2)
+    } else if errors > 0 {
         ExitCode::from(1)
     } else {
         ExitCode::SUCCESS

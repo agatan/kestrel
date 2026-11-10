@@ -93,10 +93,11 @@ generality gaps within minutes, which confirms the item's priority:
   OVERLOAD_RESOLUTION_AMBIGUITY: `JvmTypeSpecificityComparator` (Java `f(int)` beats
   `f(Integer)`) was not ported. Body suite +1 TP / -1 FP, no new line; reference project
   unchanged. Regression: `crates/ktrs_resolve/tests/java_primitive_overloads.rs`.
-- Fail-open (open, C5): 58 of 63 sessions were "incomplete" (a shadow jar of another project
-  on their classpath is not built by `ktrsCheck`), their 3,473 diagnostics were dropped with
-  a warning and the exit code did not reflect it. Needed: exit 2 when a session is not
-  checked, and the plugin must build classpath artifacts that are not compilation outputs.
+- Fail-open (C5): 58 of 63 sessions were "incomplete" (shadow jars of other projects on
+  their classpath are not built by `ktrsCheck`), their 3,473 diagnostics were dropped with a
+  warning and the exit code did not reflect it. Fixed: `ktrs check` exits 2 and names the
+  missing build outputs when a session or an unexported compilation is not checked. Open: the
+  plugin must build classpath artifacts that are not compilation outputs (shadow jars).
 - Lint parity (open, C3): detekt's rule-level `ignoreAnnotated` / `ignoreFunction`
   (`dev.detekt.core.suppressors`) are not implemented in the engine: 5,403 false findings of
   FunctionNaming / ClassNaming on that project. The reference project does not use them.
