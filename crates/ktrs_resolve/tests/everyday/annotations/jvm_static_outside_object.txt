@@ -1,0 +1,1 @@
+error: 5:5 [JVM_STATIC_NOT_IN_OBJECT_OR_COMPANION] Only members in named objects and companion objects can be annotated with '@JvmStatic'.

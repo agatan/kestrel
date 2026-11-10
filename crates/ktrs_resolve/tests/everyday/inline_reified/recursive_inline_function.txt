@@ -1,0 +1,1 @@
+error: 6:35 [RECURSION_IN_INLINE] Inline function 'fun factorial(n: Int, onStep: (Int) -> Unit): Int' cannot be recursive.

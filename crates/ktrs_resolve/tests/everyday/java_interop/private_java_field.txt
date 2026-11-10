@@ -1,0 +1,1 @@
+error: Main.kt:6:43 [INVISIBLE_REFERENCE] Cannot access 'field count: Int': it is private in 'legacy.Counter'.

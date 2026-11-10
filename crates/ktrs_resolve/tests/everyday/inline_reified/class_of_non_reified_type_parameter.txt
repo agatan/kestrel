@@ -1,0 +1,1 @@
+error: 6:29 [TYPE_PARAMETER_AS_REIFIED] Cannot use 'T' as reified type parameter. Use a class instead.

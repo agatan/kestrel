@@ -1,0 +1,1 @@
+error: 4:24 [GENERIC_THROWABLE_SUBCLASS] Subclass of 'Throwable' cannot have type parameters.

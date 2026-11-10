@@ -1,0 +1,4 @@
+error: 4:22 [CONST_VAL_WITH_NON_CONST_INITIALIZER] Const 'val' initializer must be a constant value.
+error: 4:26 [UNRESOLVED_REFERENCE] Unresolved reference 'd' on receiver of type 'Double'.
+error: 4:26 [UNSUPPORTED] Literals must be surrounded by whitespace.
+error: 4:27 [SYNTAX] Syntax error: Expecting an element.

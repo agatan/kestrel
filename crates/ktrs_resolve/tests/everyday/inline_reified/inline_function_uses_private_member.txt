@@ -1,0 +1,1 @@
+error: 16:13 [NON_PUBLIC_CALL_FROM_PUBLIC_INLINE] Public-API inline function cannot access non-public-API function.

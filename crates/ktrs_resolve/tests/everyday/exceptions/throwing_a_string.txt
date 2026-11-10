@@ -1,0 +1,1 @@
+error: 6:15 [TYPE_MISMATCH] Type mismatch: inferred type is 'String', but 'Throwable' was expected.

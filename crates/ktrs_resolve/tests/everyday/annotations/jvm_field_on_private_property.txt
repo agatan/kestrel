@@ -1,0 +1,1 @@
+error: 5:5 [INAPPLICABLE_JVM_FIELD] JvmField has no effect on a private property.

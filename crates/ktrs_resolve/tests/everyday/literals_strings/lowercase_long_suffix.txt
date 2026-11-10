@@ -1,0 +1,1 @@
+error: 4:41 [WRONG_LONG_SUFFIX] Use 'L' instead of 'l'.

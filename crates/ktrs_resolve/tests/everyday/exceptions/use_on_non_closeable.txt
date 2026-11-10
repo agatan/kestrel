@@ -1,0 +1,2 @@
+error: 9:54 [CANNOT_INFER_PARAMETER_TYPE] Cannot infer type for type parameter 'R'. Specify it explicitly.
+error: 9:54 [UNRESOLVED_REFERENCE_WRONG_RECEIVER] Candidate 'fun <T : Closeable?, R> T.use(block: (T) -> R): R' is inapplicable because of a receiver type mismatch.

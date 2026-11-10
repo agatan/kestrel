@@ -1,0 +1,1 @@
+error: 9:25 [CANNOT_INFER_PARAMETER_TYPE] Cannot infer type for type parameter 'T'. Specify it explicitly.

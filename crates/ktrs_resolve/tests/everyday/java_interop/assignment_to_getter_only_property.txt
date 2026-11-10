@@ -1,0 +1,1 @@
+error: Main.kt:8:13 [VAL_REASSIGNMENT] 'val' cannot be reassigned.

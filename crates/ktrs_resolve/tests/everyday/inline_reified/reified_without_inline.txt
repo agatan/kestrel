@@ -1,0 +1,1 @@
+error: 7:10 [REIFIED_TYPE_PARAMETER_NO_INLINE] Only type parameters of inline functions can be reified.

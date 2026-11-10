@@ -1,0 +1,2 @@
+error: Main.kt:6:51 [NAMED_ARGUMENTS_NOT_ALLOWED] Named arguments are prohibited for non-Kotlin functions.
+error: Main.kt:6:75 [NAMED_ARGUMENTS_NOT_ALLOWED] Named arguments are prohibited for non-Kotlin functions.

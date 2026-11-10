@@ -1,0 +1,1 @@
+error: Main.kt:6:42 [RETURN_TYPE_MISMATCH] Return type mismatch: expected 'List<Int>', actual '(Mutable)List<String!>!'.

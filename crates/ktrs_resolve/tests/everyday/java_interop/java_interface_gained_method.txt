@@ -1,0 +1,1 @@
+error: Main.kt:6:1 [ABSTRACT_MEMBER_NOT_IMPLEMENTED] Class 'LoggingListener' is not abstract and does not implement abstract member:

@@ -1,0 +1,1 @@
+error: Main.kt:7:20 [INITIALIZER_TYPE_MISMATCH] Initializer type mismatch: expected 'String', actual 'Unit'.

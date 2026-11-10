@@ -1,0 +1,1 @@
+error: 7:15 [ASSIGNMENT_TYPE_MISMATCH] Assignment type mismatch: actual type is 'Double', but 'Int' was expected.

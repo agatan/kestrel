@@ -1,0 +1,1 @@
+error: 5:60 [ARGUMENT_TYPE_MISMATCH] Argument type mismatch: actual type is 'Int', but 'Throwable!' was expected.

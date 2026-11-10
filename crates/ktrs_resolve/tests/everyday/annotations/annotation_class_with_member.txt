@@ -1,0 +1,1 @@
+error: 5:5 [ANNOTATION_CLASS_MEMBER] Members are prohibited in annotation classes.

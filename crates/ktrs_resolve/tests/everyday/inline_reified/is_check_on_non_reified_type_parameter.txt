@@ -1,0 +1,1 @@
+error: 7:22 [CANNOT_CHECK_FOR_ERASED] Cannot check for instance of erased type 'T (of fun <T> onlyOfType)'.

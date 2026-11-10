@@ -1,0 +1,1 @@
+error: 7:33 [TYPE_MISMATCH] Type mismatch: inferred type is 'InsufficientFunds', but 'Throwable' was expected.

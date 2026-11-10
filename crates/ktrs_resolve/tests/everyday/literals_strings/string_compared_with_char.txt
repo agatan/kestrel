@@ -1,0 +1,1 @@
+error: 4:43 [EQUALITY_NOT_APPLICABLE] Operator '==' cannot be applied to 'String' and 'Char'.

@@ -1,0 +1,1 @@
+error: 4:27 [INT_LITERAL_OUT_OF_RANGE] Value out of range.

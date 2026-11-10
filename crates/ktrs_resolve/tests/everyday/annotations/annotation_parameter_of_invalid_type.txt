@@ -1,0 +1,1 @@
+error: 4:35 [INVALID_TYPE_OF_ANNOTATION_MEMBER] Invalid type of annotation member.

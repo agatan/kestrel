@@ -1,0 +1,1 @@
+error: 5:12 [NO_SET_METHOD] No 'set' operator method providing array access.

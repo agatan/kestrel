@@ -1,0 +1,1 @@
+error: 8:21 [USAGE_IS_NOT_INLINABLE] Illegal usage of inline parameter 'action: () -> Unit'. Add 'noinline' modifier to the parameter declaration.

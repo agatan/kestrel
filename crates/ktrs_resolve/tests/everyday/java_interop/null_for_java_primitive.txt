@@ -1,0 +1,1 @@
+error: Main.kt:6:50 [NULL_FOR_NONNULL_TYPE] Null cannot be a value of a non-null type 'Int'.

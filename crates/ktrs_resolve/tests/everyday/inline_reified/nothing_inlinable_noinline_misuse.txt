@@ -1,0 +1,1 @@
+error: 4:13 [ILLEGAL_INLINE_PARAMETER_MODIFIER] Modifier is only allowed for function parameters of an inline function.

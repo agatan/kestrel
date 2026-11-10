@@ -1,0 +1,1 @@
+error: 5:27 [EMPTY_CHARACTER_LITERAL] Empty character literal.

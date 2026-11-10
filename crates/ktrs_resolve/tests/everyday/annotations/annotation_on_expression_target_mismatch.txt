@@ -1,0 +1,1 @@
+error: 7:14 [WRONG_ANNOTATION_TARGET] This annotation is not applicable to target 'value parameter'. Applicable targets: property

@@ -1,0 +1,1 @@
+error: 4:38 [TOO_MANY_CHARACTERS_IN_CHARACTER_LITERAL] Too many characters in a character literal.

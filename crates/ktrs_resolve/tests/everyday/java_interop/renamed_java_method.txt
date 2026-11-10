@@ -1,0 +1,1 @@
+error: Main.kt:6:60 [UNRESOLVED_REFERENCE] Unresolved reference 'lookup' on receiver of type 'CustomerDao'.

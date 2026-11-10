@@ -1,0 +1,1 @@
+error: 10:33 [COMPONENT_FUNCTION_MISSING] Destructuring of type 'Pair<String, String>' requires operator function 'component3()'.

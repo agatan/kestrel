@@ -1,0 +1,1 @@
+error: 9:14 [ARGUMENT_TYPE_MISMATCH] Argument type mismatch: actual type is 'String.Companion', but 'KClass<*>' was expected.

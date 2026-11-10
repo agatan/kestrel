@@ -1,0 +1,9 @@
+error: 8:9 [INITIALIZER_REQUIRED_FOR_DESTRUCTURING_DECLARATION] Initializer required for destructuring declaration.
+error: 8:9 [SYNTAX] Syntax error: Expecting '{' to open a block.
+error: 8:10 [UNSUPPORTED_FEATURE] The feature "name based destructuring" is only available since language version 2.5
+error: 8:23 [UNRESOLVED_REFERENCE] Unresolved reference 'BufferedReader'.
+error: 8:37 [SYNTAX] Syntax error: Expecting ')'.
+error: 8:38 [SYNTAX] Syntax error: Unexpected tokens (use ';' to separate expressions on the same line).
+error: 9:9 [RETURN_NOT_ALLOWED] 'return' is prohibited here.
+error: 11:1 [NO_RETURN_IN_FUNCTION_WITH_BLOCK_BODY] Missing return statement.
+error: 11:2 [SYNTAX] Syntax error: Expecting 'catch' or 'finally'.

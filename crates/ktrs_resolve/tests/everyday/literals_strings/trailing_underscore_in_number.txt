@@ -1,0 +1,1 @@
+error: 4:34 [ILLEGAL_UNDERSCORE] Incorrect usage of underscore in numeric literal.

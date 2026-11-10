@@ -1,0 +1,3 @@
+error: Main.kt:4:15 [INVISIBLE_REFERENCE] Cannot access 'class Internals : Any': it is package-private in file.
+error: Main.kt:6:25 [INVISIBLE_REFERENCE] Cannot access 'class Internals : Any': it is package-private in file.
+error: Main.kt:6:35 [INVISIBLE_REFERENCE] Cannot access 'static fun version(): String!': it is package-private in 'legacy.Internals'.

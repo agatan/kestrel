@@ -1,0 +1,1 @@
+warning: 6:21 [DIVISION_BY_ZERO] Division by zero.

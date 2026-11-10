@@ -1,0 +1,2 @@
+error: 5:5 [WRONG_MODIFIER_TARGET] Modifier 'inline' is not applicable to 'member property with backing field'.
+error: 5:12 [INLINE_PROPERTY_WITH_BACKING_FIELD] Inline property cannot have a backing field.

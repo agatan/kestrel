@@ -1,0 +1,1 @@
+error: 8:5 [REPEATED_ANNOTATION] This annotation is not repeatable.

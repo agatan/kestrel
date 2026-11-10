@@ -1,0 +1,1 @@
+error: Main.kt:6:33 [FINAL_SUPERTYPE] This type is final, so it cannot be extended.

@@ -1,0 +1,7 @@
+error: 7:39 [SYNTAX] Syntax error: Expecting ')'.
+error: 7:40 [SYNTAX] Syntax error: Expecting a block: { ... }.
+error: 7:41 [UNRESOLVED_REFERENCE] Unresolved reference 'IllegalStateException' on receiver of type 'Unit'.
+error: 7:62 [SYNTAX] Syntax error: Expecting an element.
+error: 7:62 [SYNTAX] Syntax error: Unexpected tokens (use ';' to separate expressions on the same line).
+error: 8:9 [RETURN_NOT_ALLOWED] 'return' is prohibited here.
+error: 10:1 [NO_RETURN_IN_FUNCTION_WITH_BLOCK_BODY] Missing return statement.

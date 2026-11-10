@@ -1,0 +1,2 @@
+error: 7:27 [COMPONENT_FUNCTION_MISSING] Destructuring of type 'Size' requires operator function 'component1()'.
+error: 7:27 [COMPONENT_FUNCTION_MISSING] Destructuring of type 'Size' requires operator function 'component2()'.

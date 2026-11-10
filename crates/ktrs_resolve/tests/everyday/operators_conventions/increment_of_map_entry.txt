@@ -1,0 +1,1 @@
+error: 7:22 [UNSAFE_OPERATOR_CALL] Operator call is prohibited on a nullable receiver of type 'Int?'. Use '?.'-qualified call instead.

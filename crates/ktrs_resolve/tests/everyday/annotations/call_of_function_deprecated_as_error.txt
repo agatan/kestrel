@@ -1,0 +1,1 @@
+error: 9:48 [DEPRECATION_ERROR] 'fun format(cents: Long): String' is deprecated. Use formatAmount.

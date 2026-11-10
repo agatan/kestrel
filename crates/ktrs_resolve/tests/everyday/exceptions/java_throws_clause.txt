@@ -1,0 +1,6 @@
+error: 7:1 [NON_MEMBER_FUNCTION_NO_BODY] Function 'read' must have a body.
+error: 7:32 [SYNTAX] Syntax error: Expecting a top level declaration.
+error: 7:39 [SYNTAX] Syntax error: Expecting a top level declaration.
+error: 7:51 [FUNCTION_DECLARATION_WITH_NO_NAME] Function declaration must have a name.
+error: 7:51 [SYNTAX] Syntax error: Expecting a top level declaration.
+error: 8:17 [UNRESOLVED_REFERENCE] Unresolved reference 'path'.

@@ -1,0 +1,1 @@
+error: 6:42 [NONE_APPLICABLE] None of the following candidates is applicable:

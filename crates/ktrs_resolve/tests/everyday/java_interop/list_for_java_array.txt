@@ -1,0 +1,1 @@
+error: Main.kt:6:26 [ARGUMENT_TYPE_MISMATCH] Argument type mismatch: actual type is 'List<String>', but 'Array<(out) String!>!' was expected.

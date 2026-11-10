@@ -1,0 +1,1 @@
+error: 5:27 [NON_LOCAL_RETURN_NOT_ALLOWED] Cannot inline 'block: () -> Unit' here: it might contain non-local returns. Add 'crossinline' modifier to parameter declaration 'block: () -> Unit'.

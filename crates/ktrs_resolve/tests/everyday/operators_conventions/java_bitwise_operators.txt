@@ -1,0 +1,7 @@
+error: 7:38 [RETURN_TYPE_MISMATCH] Return type mismatch: expected 'Boolean', actual 'Int'.
+error: 7:43 [SYNTAX] Syntax error: Expecting ')'.
+error: 7:44 [SYNTAX] Syntax error: Expecting a top level declaration.
+error: 7:46 [SYNTAX] Syntax error: Expecting a top level declaration.
+error: 7:51 [SYNTAX] Syntax error: Expecting a top level declaration.
+error: 7:53 [SYNTAX] Syntax error: Expecting a top level declaration.
+error: 7:56 [SYNTAX] Syntax error: Expecting a top level declaration.
