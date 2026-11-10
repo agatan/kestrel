@@ -131,6 +131,8 @@ pub enum LanguageFeature {
     ForbidGetSetValueWithTooManyParameters,
     /// `OperatorFunctionChecks.EqualsOverridesEqualsOfAny` outside regular classes.
     ForbidOperatorEqualsInEnumEntriesAndAnonymousObjects,
+    /// `FirClassVarianceChecker` (definitely non-null and flexible types).
+    ReportTypeVarianceConflictsInDnnAndFlexible,
     /// `operator fun of`. Not in [`LanguageFeature::ALL`]: collection literals are not modeled.
     CollectionLiterals,
 }
@@ -214,6 +216,7 @@ impl LanguageFeature {
         LanguageFeature::RefinedVarargConversionRulesForCallableReferences,
         LanguageFeature::ForbidGetSetValueWithTooManyParameters,
         LanguageFeature::ForbidOperatorEqualsInEnumEntriesAndAnonymousObjects,
+        LanguageFeature::ReportTypeVarianceConflictsInDnnAndFlexible,
     ];
 
     /// `LanguageFeature.sinceVersion` (`None`: not enabled by default in any version).
@@ -273,7 +276,7 @@ impl LanguageFeature {
             }
             ForbidInferringTypeVariablesIntoEmptyIntersection | EagerLambdaAnalysis | CollectionLiterals => return None,
             ForbidGetSetValueWithTooManyParameters => LanguageVersion::KOTLIN_2_4,
-            ForbidOperatorEqualsInEnumEntriesAndAnonymousObjects => LanguageVersion::KOTLIN_2_5,
+            ForbidOperatorEqualsInEnumEntriesAndAnonymousObjects | ReportTypeVarianceConflictsInDnnAndFlexible => LanguageVersion::KOTLIN_2_5,
         })
     }
 

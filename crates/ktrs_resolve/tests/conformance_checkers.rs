@@ -21,6 +21,11 @@ use ktrs_sema::hir::FileId;
 
 /// Factories reported by the ported checkers.
 const FACTORIES: &[&str] = &[
+    // FirClassVarianceChecker
+    "TYPE_VARIANCE_CONFLICT_ERROR",
+    "TYPE_VARIANCE_CONFLICT_IN_EXPANDED_TYPE",
+    // FirInapplicableLateinitChecker
+    "INAPPLICABLE_LATEINIT_MODIFIER",
     // FirOperatorModifierChecker
     "INAPPLICABLE_OPERATOR_MODIFIER",
     "INAPPLICABLE_OPERATOR_MODIFIER_WARNING",
