@@ -100,8 +100,9 @@ by (file, offset, id) before output.
 
 `ktrs check` is incremental (`crates/ktrs/src/check.rs`, `cache.rs`; cache in
 `<project>/build/ktrs/cache/`): each session has a fingerprint (ktrs executable, JDK image,
-compilation settings, source contents, binary classpath metadata, and the fingerprints of its
-dependencies and friends, transitively), and each linted file a key (task group settings incl.
+compilation settings, source contents, binary classpath metadata, and what it can see of the declarations of its dependencies and
+friends, transitively: members, classes, type aliases and imports by the names it mentions,
+`abi.rs`), and each linted file a key (task group settings incl.
 config and custom-rule file contents, file content, and in type-resolution groups the
 fingerprints of the sessions containing it). Only sessions without a cached report, or
 containing files without a cached lint result, are analyzed: the project is restricted to them

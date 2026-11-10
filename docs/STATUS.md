@@ -446,7 +446,7 @@ separately by the supervisor; it is not part of this worktree's measurements.
 | `gradle compileKotlin compileTestKotlin compileTestFixturesKotlin` after KSP | 101 s (113 tasks executed) |
 | ktrs prerequisites: KSP + generator tasks (deps' compileKotlin from build cache) / model export | 23 s / 6 s |
 | `ktrs check` without cache (types + type-resolution `detekt` lint of all tasks) / model export | 6.6 s (64 s CPU on 12 cores, 44 s single-threaded: body resolution 3.85 s, checkers 0.35 s, lint 1.1 s) / 22 s (only when build files change) |
-| `ktrs check` with the incremental cache (`build/ktrs/cache/`): cold / unchanged / new unused function in the most widely used module / signature change of a function used by a few compilations / revert | 6.6 s / 0.3 s / 0.56 s (1 of 178 sessions analyzed) / 0.7 s (3 sessions) / 0.7 s; class header, type alias or operator changes still re-check every dependent (~7 s) |
+| `ktrs check` with the incremental cache (`build/ktrs/cache/`): cold / unchanged / new unused function in the most widely used module / signature change of a function used by a few compilations / revert | 6.6 s / 0.3 s / 0.56 s (1 of 178 sessions analyzed) / 0.7 s (3 sessions) / 0.7 s. Header-level edits (2026-11-10, 195 sessions): a new class or type alias in the most widely used module 0.7 s (1 session; before: 183 sessions, ~12 s), a new import used in a body 0.7 s (1), a constructor parameter of a data class used by 15 files ~8 s (34 sessions); top-level operator conventions, new packages and Java sources still re-check every dependent |
 
 Project settings: `ktrs.yml` at the project root overrides the detekt configuration for ktrs
 (same format) and can exclude files (`excludes`). ktrs lints every detekt task with type
@@ -460,13 +460,22 @@ real project: cold, warm, leaf edit, shared-module edit, revert; text and checks
 is re-analyzed when its sources or the declarations of a compilation it depends on change
 (transitively). `--fix` does not use the lint cache.
 Dependents see the declaration-level text of their dependencies split by name (`abi.rs`):
-the structure (classes and their headers, constructors, enum entries, type aliases, operator
-convention members, `fun interface` members) is always visible; top-level and member functions
-and properties are visible to a session only when its files mention their name or a class whose
-supertypes include their class, and members whose text keeps a body (implicit types, `inline`,
-`const`, contracts) make the names they mention visible too. Bodies that cannot change declared
-types are not part of it (`abi_drops`), so a body edit re-checks only its own compilation.
-Per-file summaries are cached in `abi.bin` by content hash.
+top-level and member functions and properties are visible to a session only when its files
+mention their name or a class whose supertypes include their class; members whose text keeps a
+body (implicit types, `inline`, `const`, contracts) and annotation arguments of seen
+declarations (deprecation messages) make the names they mention visible too. Top-level classes
+(headers, constructors, enum entries, nested classes, operator convention and `fun interface`
+members) and type aliases are units seen by name: a session sees one when any of its names is
+mentioned by its own files or by anything it sees (seen member signatures, seen class headers,
+Java sources, kept bodies; a dependency type reaches a dependent only through such text), plus
+the subclasses of seen sealed classes (exhaustiveness). A file's package and file annotations,
+star imports and imports of operator names are seen with any seen declaration of the file, a
+named import only when a seen declaration mentions the imported name or alias. Always visible:
+the set of dependency packages, top-level operator conventions and unnamed declarations, Java
+sources. Bodies that cannot change declared types are not part of it (`drop_nodes`), so a body
+edit re-checks only its own compilation. Per-file summaries are cached in `abi.bin` by content
+hash (19.8 MB on the real project, was 10.7 MB). Known blind spot (accepted): a type of a
+source compilation reaching a dependent only through a binary jar on its classpath.
 
 KSP needs compiled dependencies: without a build cache hit the KSP step compiles the modules it
 depends on. Model export only needs Gradle configuration. ktrs builds disable compilations, jars
@@ -782,8 +791,20 @@ as `::C` there; raw inner classes. Done: synthetic calls (when/try/?:/!!/==, ACC
    ~8 s (empty member levels 1.6 s, empty importing levels 1.6 s), resolution stages 7.2 s
    (CheckArguments 2.6 s, CheckExtensionReceiver 1.4 s, fresh type variable substitutor 1.0 s),
    completion of calls with type variables 6.4 s (simple calls 0.9 s), variable accesses 1.4 s. Not done: PGO (needs a public training project whose
-   model can be exported), lint per-file semantic maps,
-   class header edits in a widely used module still re-analyze every dependent compilation.
+   model can be exported), lint per-file semantic maps.
+   Incremental pass 6 (2026-11-10, against main 750cb98): header-level edits are seen by name
+   (see "Incremental cache" above): on a copy of the real project, sessions re-analyzed of 195
+   for a new class / data class constructor change / new import / new type alias / revert:
+   main 183/183/183/183/183, now 1/34/1/1/34, every step byte-identical to an uncached run
+   of the same tree. Cold runs unchanged (2 alternating pairs: 686.3/685.3 G vs 686.8/686.3 G
+   instructions, stdout identical); warm (unchanged) fingerprints ~0.29-0.31 s as on main (a
+   first version that hashed paths per seen item and scanned all ids per session took them to
+   0.39 s). Not attempted (ceiling under the 3% bar on the cold metric): body star-import
+   callables (`process_default_star_callables` ~3% of body samples, ~1.5% of total),
+   `ClassId::top_level` interning in star-import classifier lookups (~1.4% of body),
+   ForbiddenComment (~4% of lint, ~1% of total) and the lint semantic index (~3% of lint).
+   Possible next step for the incremental path: the data class case (34 sessions) is bounded
+   by the sessions whose files mention the class name or see a member whose signature does.
 
 ## Experimental JVM headers
 
