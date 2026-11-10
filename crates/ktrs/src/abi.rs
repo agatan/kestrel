@@ -8,8 +8,8 @@
 //! - units: top-level classes (with their headers, constructors, enum entries, nested classes
 //!   and the members that are used without being named at the use site: operator conventions,
 //!   members of `fun interface`s) and type aliases, keyed by the names they declare;
-//! - the context (package, imports, file annotations), which gives the file's declarations
-//!   their meaning, and the package name;
+//! - the context (package, file annotations, star imports) and the imports by imported name,
+//!   which give the file's declarations their meaning, and the package name;
 //! - the rest of the file (top-level operator conventions, declarations without a name), which
 //!   every dependent sees.
 //!
@@ -21,7 +21,7 @@
 //! dependency reaches a dependent only through text the dependent sees: its own files, a seen
 //! member's signature, a seen class's header, a Java source), and the subclasses of the sealed
 //! classes it sees (exhaustiveness). It sees a file's context when it sees any declaration of
-//! the file, and the set of packages of its dependencies. Everything is keyed by 32-bit name
+//! the file, with the imports of the names those declarations mention, and the set of packages of its dependencies. Everything is keyed by 32-bit name
 //! hashes: a collision only makes a session see more than it needs.
 
 use std::hash::Hasher;
@@ -73,8 +73,11 @@ pub struct Unit {
 /// The ABI of a source file, split for name-based visibility.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct AbiSummary {
-    /// Hash of the package directive, imports and file annotations.
+    /// Hash of the package directive, file annotations, star imports and the imports of names
+    /// used without being mentioned (operator conventions).
     pub context: Key,
+    /// The other imports: (the name they import or their alias, hash), sorted.
+    pub imports: Vec<(u32, Key)>,
     /// Hash of the package name.
     pub package: Key,
     pub members: Vec<Member>,
@@ -281,6 +284,18 @@ fn closure_names(t: &SyntaxTree, marks: &[u8], n: NodeId, kept_members: bool) ->
     sorted(v)
 }
 
+/// The name an import directive makes visible (its alias or last segment); `None` for star
+/// imports (and malformed ones).
+fn import_name(t: &SyntaxTree, d: NodeId) -> Option<u32> {
+    if t.descendants(d).any(|c| t.kind(c) == MUL) {
+        return None;
+    }
+    if let Some(alias) = t.children(d).find(|c| t.kind(*c) == IMPORT_ALIAS) {
+        return t.descendants(alias).find(|c| t.kind(*c) == IDENTIFIER).map(|c| name_hash(t.node_text(c)));
+    }
+    t.descendants(d).filter(|c| t.kind(*c) == IDENTIFIER).last().map(|c| name_hash(t.node_text(c)))
+}
+
 /// The summary of a parsed `.kt` file.
 pub fn summarize_kotlin(t: &SyntaxTree, text: &str) -> AbiSummary {
     let drops = drop_nodes(t);
@@ -342,13 +357,26 @@ pub fn summarize_kotlin(t: &SyntaxTree, text: &str) -> AbiSummary {
     let mut rest_mentions = Vec::new();
     let mut has_rest = false;
     let mut units = Vec::new();
+    let mut imports = Vec::new();
     for n in t.children(NodeId::ROOT) {
         let k = t.kind(n);
         if k.is_trivia() || marks[n.0 as usize] == CUT {
             continue;
         }
         match k {
-            PACKAGE_DIRECTIVE | IMPORT_LIST | FILE_ANNOTATION_LIST => {
+            IMPORT_LIST => {
+                for d in t.children(n).filter(|d| t.kind(*d) == IMPORT_DIRECTIVE) {
+                    let mut h = KeyHasher::new("import");
+                    tokens(&mut h, d);
+                    match import_name(t, d).filter(|n| !implicit.contains(n) && !t.node_text(d).contains("component")) {
+                        Some(name) => imports.push((name, h.finish())),
+                        None => {
+                            context.key(h.finish());
+                        }
+                    }
+                }
+            }
+            PACKAGE_DIRECTIVE | FILE_ANNOTATION_LIST => {
                 tokens(&mut context, n);
                 if k == PACKAGE_DIRECTIVE {
                     tokens(&mut package, n);
@@ -396,7 +424,8 @@ pub fn summarize_kotlin(t: &SyntaxTree, text: &str) -> AbiSummary {
         units.push(Unit { names: Vec::new(), text: rest.finish(), closure: mentions.clone(), mentions, supers: Vec::new(), sealed: Vec::new(), always: true });
     }
     let all = sorted(t.descendants(NodeId::ROOT).filter(|c| t.kind(*c) == IDENTIFIER).map(|c| name_hash(t.node_text(c))).collect());
-    AbiSummary { context: context.finish(), package: package.finish(), members, units, mentions: all, classes }
+    imports.sort_unstable();
+    AbiSummary { context: context.finish(), imports, package: package.finish(), members, units, mentions: all, classes }
 }
 
 /// The summary of a file that is not split (Java sources, scripts): all of it is seen by every
@@ -417,7 +446,7 @@ pub fn summarize_whole(text: &str) -> AbiSummary {
         sealed: Vec::new(),
         always: true,
     };
-    AbiSummary { context: 0, package: 0, members: Vec::new(), units: vec![whole], mentions, classes: Vec::new() }
+    AbiSummary { context: 0, imports: Vec::new(), package: 0, members: Vec::new(), units: vec![whole], mentions, classes: Vec::new() }
 }
 
 /// A source file of a session.
@@ -431,6 +460,8 @@ pub struct SourceFile<'a> {
 /// its dependencies ([`DependencyIndex::visible_key`]).
 pub struct DependencyIndex<'a> {
     files: Vec<SourceFile<'a>>,
+    /// Hashes of the files' paths.
+    paths: Vec<Key>,
     /// Files by session.
     by_session: Vec<Vec<u32>>,
     /// (file, index in the file) of every member and unit.
@@ -462,6 +493,7 @@ impl<'a> DependencyIndex<'a> {
         let sealed: FxHashSet<u32> = files.iter().flat_map(|f| f.summary.units.iter().flat_map(|u| u.sealed.iter().copied())).collect();
         let mut x = DependencyIndex {
             files: Vec::new(),
+            paths: files.iter().map(|f| KeyHasher::new("path").path(f.path).finish()).collect(),
             by_session: vec![Vec::new(); sessions],
             members: Vec::new(),
             units: Vec::new(),
@@ -521,22 +553,24 @@ impl<'a> DependencyIndex<'a> {
         let mut mentioned: FxHashSet<u32> = FxHashSet::default();
         let mut seen: FxHashSet<u32> = FxHashSet::default();
         let mut classes: FxHashSet<u32> = FxHashSet::default();
-        let mut member_seen = vec![false; self.members.len()];
-        let mut unit_seen = vec![false; self.units.len()];
+        // Seen members and units: a flag by id, and the ids in the order they were seen.
+        let mut member_seen = (vec![false; self.members.len()], Vec::new());
+        let mut unit_seen = (vec![false; self.units.len()], Vec::new());
         let mut work: Vec<Work> = Vec::new();
-        let see = |f: u32, mentions: &[u32], closure: &[u32], seen: &mut bool, work: &mut Vec<Work>| {
-            if is_dep(f) && !std::mem::replace(seen, true) {
+        let see = |id: u32, f: u32, mentions: &[u32], closure: &[u32], seen: &mut (Vec<bool>, Vec<u32>), work: &mut Vec<Work>| {
+            if is_dep(f) && !std::mem::replace(&mut seen.0[id as usize], true) {
+                seen.1.push(id);
                 work.extend(mentions.iter().map(|n| Work::Seen(*n)));
                 work.extend(closure.iter().map(|n| Work::Mention(*n)));
             }
         };
-        let see_member = |id: u32, member_seen: &mut [bool], work: &mut Vec<Work>| {
+        let see_member = |id: u32, member_seen: &mut (Vec<bool>, Vec<u32>), work: &mut Vec<Work>| {
             let (f, m) = self.member(id);
-            see(f, &m.mentions, &m.closure, &mut member_seen[id as usize], work);
+            see(id, f, &m.mentions, &m.closure, member_seen, work);
         };
-        let see_unit = |id: u32, unit_seen: &mut [bool], work: &mut Vec<Work>| {
+        let see_unit = |id: u32, unit_seen: &mut (Vec<bool>, Vec<u32>), work: &mut Vec<Work>| {
             let (f, u) = self.unit(id);
-            see(f, &u.mentions, &u.closure, &mut unit_seen[id as usize], work);
+            see(id, f, &u.mentions, &u.closure, unit_seen, work);
         };
         for &f in &self.by_session[session] {
             work.extend(self.files[f as usize].summary.mentions.iter().map(|n| Work::Mention(*n)));
@@ -583,28 +617,46 @@ impl<'a> DependencyIndex<'a> {
             h.key(p);
         }
         // By file and content, not position: adding an unseen declaration changes nothing.
-        let mut units: Vec<(u32, Key)> = (0..self.units.len() as u32).filter(|id| unit_seen[*id as usize]).map(|id| (self.units[id as usize].0, self.unit(id).1.text)).collect();
-        let mut members: Vec<(u32, u32, u32, Key)> = (0..self.members.len() as u32)
-            .filter(|id| member_seen[*id as usize])
+        let mut units: Vec<(u32, Key, &Unit)> = unit_seen
+            .1
+            .iter()
             .map(|id| {
-                let (f, m) = self.member(id);
-                (f, m.container, m.name, m.text)
+                let (f, u) = self.unit(*id);
+                (f, u.text, u)
             })
             .collect();
-        units.sort_unstable();
-        members.sort_unstable();
-        let mut files: Vec<u32> = units.iter().map(|u| u.0).chain(members.iter().map(|m| m.0)).collect();
-        files.sort_unstable();
-        files.dedup();
-        for f in files {
+        let mut members: Vec<(u32, u32, u32, Key, &Member)> = member_seen
+            .1
+            .iter()
+            .map(|id| {
+                let (f, m) = self.member(*id);
+                (f, m.container, m.name, m.text, m)
+            })
+            .collect();
+        units.sort_unstable_by_key(|u| (u.0, u.1));
+        members.sort_unstable_by_key(|m| (m.0, m.1, m.2, m.3));
+        let (mut ui, mut mi) = (0, 0);
+        // Per seen file (in file order): its context, the imports of the names its seen
+        // declarations mention, its seen units and members.
+        while ui < units.len() || mi < members.len() {
+            let f = units.get(ui).map_or(u32::MAX, |u| u.0).min(members.get(mi).map_or(u32::MAX, |m| m.0));
+            let uj = ui + units[ui..].iter().take_while(|u| u.0 == f).count();
+            let mj = mi + members[mi..].iter().take_while(|m| m.0 == f).count();
             let file = &self.files[f as usize];
-            h.str("file").path(file.path).key(file.summary.context);
-        }
-        for (f, text) in units {
-            h.str("unit").path(self.files[f as usize].path).key(text);
-        }
-        for (f, container, name, text) in members {
-            h.str("member").path(self.files[f as usize].path).u64(u64::from(container)).u64(u64::from(name)).key(text);
+            h.str("file").key(self.paths[f as usize]).key(file.summary.context);
+            let mentioned_here = |n: u32| {
+                units[ui..uj].iter().any(|u| u.2.mentions.binary_search(&n).is_ok()) || members[mi..mj].iter().any(|m| m.4.mentions.binary_search(&n).is_ok())
+            };
+            for (name, import) in file.summary.imports.iter().filter(|(n, _)| mentioned_here(*n)) {
+                h.u64(u64::from(*name)).key(*import);
+            }
+            for u in &units[ui..uj] {
+                h.str("unit").key(u.1);
+            }
+            for m in &members[mi..mj] {
+                h.str("member").u64(u64::from(m.1)).u64(u64::from(m.2)).key(m.3);
+            }
+            (ui, mi) = (uj, mj);
         }
         h.finish()
     }
@@ -722,6 +774,13 @@ mod tests {
         let user = "fun main() { a() }";
         assert_ne!(seen(user, "import x.Y\nfun a(): Y = Y()"), seen(user, "import z.Y\nfun a(): Y = Y()"));
         assert_eq!(seen_all(user, &["fun a() {}", "import x.Y\nclass B"]), seen_all(user, &["fun a() {}", "import z.Y\nclass B"]));
+        // Imports of names the seen declarations do not mention (used in dropped bodies).
+        assert_eq!(seen(user, "import x.Y\nfun a() {}"), seen(user, "import x.Y\nimport x.Z\nfun a() {}"));
+        assert_eq!(seen(user, "import x.Y\nfun a() {}"), seen(user, "import z.Y\nfun a() {}"));
+        assert_ne!(seen(user, "import x.Y\nfun a(): Y = Y()"), seen(user, "import x.Y as Z\nfun a(): Y = Y()"));
+        // Star imports and imported operators.
+        assert_ne!(seen(user, "fun a() {}"), seen(user, "import x.*\nfun a() {}"));
+        assert_ne!(seen(user, "fun a() = 1 + 2"), seen(user, "import x.plus\nfun a() = 1 + 2"));
         // A new package is seen by every dependent; a new file in a known package is not.
         assert_ne!(seen_all(user, &["package p\nfun a() {}"]), seen_all(user, &["package p\nfun a() {}", "package q\nclass B"]));
         assert_eq!(seen_all(user, &["package p\nfun a() {}"]), seen_all(user, &["package p\nfun a() {}", "package p\nclass B"]));
