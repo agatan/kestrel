@@ -111,12 +111,32 @@ impl FunctionMatcher {
         Some(FunctionMatcher { fully_qualified_name: name.replace('`', ""), parameters })
     }
 
+    /// `match(function: KtNamedFunction, fullAnalysis)`: by the function's name or declared
+    /// fully qualified name; with parameters only under full analysis, by the declared types.
+    pub fn matches_declaration(&self, t: &SyntaxTree, sem: Option<Semantic<'_>>, function: NodeId) -> bool {
+        if self.parameters.is_some() && sem.is_none() {
+            return false;
+        }
+        let named = t.name(function) == Some(self.fully_qualified_name.as_str()) || declared_fq_name(t, function).as_deref() == Some(self.fully_qualified_name.as_str());
+        if !named {
+            return false;
+        }
+        let Some(expected) = &self.parameters else { return true };
+        let Some(symbol) = sem.and_then(|s| s.declaration(function)) else { return false };
+        Self::encountered_parameters(sem.expect("checked above"), symbol) == *expected
+    }
+
     /// `match(symbol: KaCallableSymbol)`.
     pub fn matches(&self, sem: Semantic<'_>, symbol: ktrs_semantic::Symbol<'_>) -> bool {
         if callable_fq_name_string(sem, symbol) != self.fully_qualified_name {
             return false;
         }
         let Some(expected) = &self.parameters else { return true };
+        Self::encountered_parameters(sem, symbol) == *expected
+    }
+
+    /// The receiver and value parameter types of `symbol` as detekt renders them.
+    fn encountered_parameters(sem: Semantic<'_>, symbol: ktrs_semantic::Symbol<'_>) -> Vec<String> {
         let mut encountered: Vec<String> = Vec::new();
         encountered.extend(symbol.receiver_type().map(type_fq_name_string));
         for p in symbol.value_parameters() {
@@ -125,7 +145,7 @@ impl FunctionMatcher {
                 None => encountered.push(type_fq_name_string(sem.ty(p.ty))),
             }
         }
-        encountered == *expected
+        encountered
     }
 }
 
@@ -148,6 +168,25 @@ pub fn callable_fq_name_string(sem: Semantic<'_>, symbol: ktrs_semantic::Symbol<
     }
     let _ = sem;
     info.fq_name
+}
+
+/// `KtNamedDeclaration.fqName`: the package and containing classes of a top-level or member
+/// declaration; `None` for local declarations.
+fn declared_fq_name(t: &SyntaxTree, declaration: NodeId) -> Option<String> {
+    let name = match t.name(declaration) {
+        Some(n) => n.to_owned(),
+        None if t.kind(declaration) == OBJECT_DECLARATION => "Companion".to_owned(),
+        None => return None,
+    };
+    let parent = t.parent(declaration)?;
+    match t.kind(parent) {
+        KT_FILE => Some(t.package_name()).map(|p| if p.is_empty() { name.clone() } else { format!("{p}.{name}") }),
+        CLASS_BODY => {
+            let owner = t.parent(parent).filter(|o| matches!(t.kind(*o), CLASS | OBJECT_DECLARATION))?;
+            Some(format!("{}.{name}", declared_fq_name(t, owner)?))
+        }
+        _ => None,
+    }
 }
 
 fn split_params(s: &str) -> Option<Vec<String>> {
@@ -263,7 +302,8 @@ pub fn is_used_as_expression(t: &SyntaxTree, sem: Semantic<'_>, e: NodeId) -> bo
 /// annotations; unresolved annotations fall back to detekt's `FullQualifiedNameGuesser` over
 /// the imports (without its table of default-imported classes).
 pub struct AnnotationExcluder<'a> {
-    excludes: &'a [regex::Regex],
+    /// `excludes.any { it.matches(name) }` (the whole name matches).
+    excluded: Box<dyn Fn(&str) -> bool + 'a>,
     package: Option<String>,
     imports: Vec<(String, String)>,
     star_imports: Vec<String>,
@@ -271,6 +311,12 @@ pub struct AnnotationExcluder<'a> {
 
 impl<'a> AnnotationExcluder<'a> {
     pub fn new(t: &SyntaxTree, excludes: &'a [regex::Regex]) -> AnnotationExcluder<'a> {
+        AnnotationExcluder::with_matcher(t, move |n| excludes.iter().any(|x| x.find(n).is_some_and(|m| m.start() == 0 && m.end() == n.len())))
+    }
+
+    /// An excluder over any name predicate (the rule-level `ignoreAnnotated` uses detekt's
+    /// `fullyQualifiedNameGlobToRegex`, which needs a look-ahead).
+    pub fn with_matcher(t: &SyntaxTree, excluded: impl Fn(&str) -> bool + 'a) -> AnnotationExcluder<'a> {
         let package = Some(t.package_name()).filter(|p| !p.is_empty());
         let mut imports = Vec::new();
         let mut star_imports = Vec::new();
@@ -285,7 +331,7 @@ impl<'a> AnnotationExcluder<'a> {
             let name = alias.unwrap_or_else(|| fq.rsplit('.').next().unwrap_or("").to_owned());
             imports.push((name, fq));
         }
-        AnnotationExcluder { excludes, package, imports, star_imports }
+        AnnotationExcluder { excluded: Box::new(excluded), package, imports, star_imports }
     }
 
     /// `shouldExclude(annotationEntries)` of `owner`'s annotations.
@@ -304,7 +350,7 @@ impl<'a> AnnotationExcluder<'a> {
                 [fq] => suffixes_of_resolved(sem, fq),
                 _ => self.guessed_names(text),
             };
-            names.iter().any(|n| self.excludes.iter().any(|x| x.is_match(n) && x.find(n).is_some_and(|m| m.start() == 0 && m.end() == n.len())))
+            names.iter().any(|n| (self.excluded)(n))
         })
     }
 

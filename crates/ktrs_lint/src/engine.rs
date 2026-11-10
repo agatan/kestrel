@@ -153,6 +153,12 @@ struct ConfiguredRule {
     /// detekt `Rule.autoCorrect`: rule `autoCorrect` (default false) and not disabled by the
     /// rule set.
     autocorrect: bool,
+    /// detekt's `AnnotationSuppressor`: `ignoreAnnotated` of the rule (annotation names or
+    /// fully qualified name globs); findings under code annotated with one are dropped.
+    ignore_annotated: Vec<crate::rules::detekt::common::JavaRegex>,
+    /// detekt's `FunctionSuppressor`: `ignoreFunction` of the rule; findings under the
+    /// definition of a matching function are dropped.
+    ignore_function: Vec<crate::rules::detekt::typed_util::FunctionMatcher>,
 }
 
 /// detekt's rule activation and settings (`RuleDescriptor.getRules`); `defaults` is the rule's own
@@ -183,6 +189,15 @@ fn configure(
         severity: Severity::parse(&cfg.str_or("severity", &set_cfg.str_or("severity", "error"))),
         aliases: cfg.str_list_or("aliases", &[]),
         autocorrect: cfg.bool_or("autoCorrect", false) && set_cfg.bool_or("autoCorrect", true),
+        ignore_annotated: cfg.str_list_or("ignoreAnnotated", &[]).iter().map(|g| crate::rules::detekt::style::util_part1::fully_qualified_name_glob_to_regex(meta, "ignoreAnnotated", g)).collect(),
+        ignore_function: cfg
+            .str_list_or("ignoreFunction", &[])
+            .iter()
+            .map(|g| {
+                crate::rules::detekt::typed_util::FunctionMatcher::from_signature(g)
+                    .unwrap_or_else(|| crate::rules::detekt::common::invalid_config(meta, "ignoreFunction", format!("malformed function signature {g:?}")))
+            })
+            .collect(),
     }))
 }
 
@@ -303,8 +318,29 @@ impl Engine {
             // `--auto-correct` off wraps the config in detekt's DisabledAutoCorrectConfig.
             ctx.autocorrect = self.autocorrect && r.autocorrect;
             profile::time(meta.id, || r.rule.check(&mut ctx));
+            let sem = ctx.semantic();
+            // Built on the first finding of a rule with `ignoreAnnotated` (it reads the imports).
+            let mut excluder: Option<crate::rules::detekt::typed_util::AnnotationExcluder<'_>> = None;
             for f in ctx.findings.drain(..) {
                 if suppressions.is_suppressed(tree, f.element, meta.id, meta.rule_set, &r.aliases) {
+                    continue;
+                }
+                // detekt `buildSuppressors`: the finding's element or an element around it is
+                // annotated with an `ignoreAnnotated` annotation, or lies in the definition of an
+                // `ignoreFunction` function.
+                if !r.ignore_annotated.is_empty() {
+                    let excluder = excluder.get_or_insert_with(|| {
+                        crate::rules::detekt::typed_util::AnnotationExcluder::with_matcher(tree, |name: &str| r.ignore_annotated.iter().any(|x| x.matches(name)))
+                    });
+                    if std::iter::once(f.element).chain(tree.ancestors(f.element)).any(|n| excluder.should_exclude(tree, sem, n)) {
+                        continue;
+                    }
+                }
+                if !r.ignore_function.is_empty()
+                    && std::iter::once(f.element)
+                        .chain(tree.ancestors(f.element))
+                        .any(|n| tree.kind(n) == ktrs_syntax::kind::SyntaxKind::FUN && r.ignore_function.iter().any(|m| m.matches_declaration(tree, sem, n)))
+                {
                     continue;
                 }
                 let (line, column) = lines.line_col(tree.text(), f.start);
@@ -357,6 +393,60 @@ mod line_separator_tests {
         let engine = Engine::new(&providers, &config, Path::new("")).unwrap();
         let code = "enum class E(val v: Int) {\r\n    A(1),\r\n    B(2),\r\n    ;\r\n\r\n    companion object\r\n}\r\n";
         assert!(engine.lint_files(&[("E.kt".to_owned(), code.to_owned())]).is_empty());
+    }
+}
+
+/// detekt's rule-level suppressors (`dev.detekt.core.suppressors`): self-written cases.
+#[cfg(test)]
+mod suppressor_tests {
+    use super::*;
+
+    /// Lines of the findings of `rule` (in `rule_set`) with `settings` as the rule's config.
+    fn lines(rule_set: &str, rule: &str, settings: &str, code: &str) -> Vec<u32> {
+        let config = Config::from_yaml_str(&format!("{rule_set}:\n  {rule}:\n    active: true\n    {settings}\n")).unwrap();
+        let providers: Vec<_> = crate::rules::all().into_iter().filter(|p| p.meta.id == rule).collect();
+        assert_eq!(providers.len(), 1, "rule {rule}");
+        let engine = Engine::new(&providers, &config, Path::new("")).unwrap();
+        engine.lint_files(&[("S.kt".to_owned(), code.to_owned())]).iter().map(|i| i.line).collect()
+    }
+
+    const SPEC: &str = "package sample\n\nimport org.junit.jupiter.api.Nested\nimport org.junit.jupiter.api.Test\n\nclass Spec {\n    @Test\n    fun `should match`() {}\n\n    fun `not a test`() {}\n\n    @Nested\n    inner class `when nested` {\n        @Test\n        fun `also a test`() {}\n    }\n\n    inner class `not nested`\n}\n";
+
+    #[test]
+    fn ignore_annotated_by_simple_name() {
+        assert_eq!(lines("naming", "FunctionNaming", "ignoreAnnotated: []", SPEC), [8, 10, 15]);
+        assert_eq!(lines("naming", "FunctionNaming", "ignoreAnnotated: ['Test']", SPEC), [10]);
+    }
+
+    #[test]
+    fn ignore_annotated_by_fully_qualified_name_uses_the_imports() {
+        assert_eq!(lines("naming", "ClassNaming", "ignoreAnnotated: []", SPEC), [13, 18]);
+        assert_eq!(lines("naming", "ClassNaming", "ignoreAnnotated: ['org.junit.jupiter.api.Nested']", SPEC), [18]);
+        assert_eq!(lines("naming", "ClassNaming", "ignoreAnnotated: ['org.junit.jupiter.api.*']", SPEC), [18]);
+        // Another annotation of the same simple name is not excluded.
+        assert_eq!(lines("naming", "ClassNaming", "ignoreAnnotated: ['org.example.Nested']", SPEC), [13, 18]);
+    }
+
+    #[test]
+    fn ignore_annotated_covers_everything_under_the_annotated_element() {
+        // The function in the `@Nested` class is under an annotated class.
+        assert_eq!(lines("naming", "FunctionNaming", "ignoreAnnotated: ['Nested']", SPEC), [8, 10]);
+        let code = "annotation class Preview\n\n@Preview\nfun a() {\n    println(42)\n}\n\nfun b() {\n    println(43)\n}\n";
+        assert_eq!(lines("style", "MagicNumber", "ignoreAnnotated: ['Preview']", &format!("package sample\n\n{code}")), [11]);
+        // Without types detekt guesses the annotation's name from the imports and the package
+        // (`FullQualifiedNameGuesser`): in a file with neither, nothing is guessed.
+        assert_eq!(lines("style", "MagicNumber", "ignoreAnnotated: ['Preview']", code), [5, 9]);
+    }
+
+    #[test]
+    fn ignore_function_by_name_or_fully_qualified_name() {
+        let code = "package sample\n\nfun a() {\n    println(42)\n}\n\nclass C {\n    fun b() {\n        println(43)\n    }\n}\n";
+        assert_eq!(lines("style", "MagicNumber", "ignoreFunction: []", code), [4, 9]);
+        assert_eq!(lines("style", "MagicNumber", "ignoreFunction: ['a']", code), [9]);
+        assert_eq!(lines("style", "MagicNumber", "ignoreFunction: ['sample.a', 'sample.C.b']", code), Vec::<u32>::new());
+        assert_eq!(lines("style", "MagicNumber", "ignoreFunction: ['other.a']", code), [4, 9]);
+        // A signature with parameters only matches under full analysis.
+        assert_eq!(lines("style", "MagicNumber", "ignoreFunction: ['a()']", code), [4, 9]);
     }
 }
 

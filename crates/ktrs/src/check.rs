@@ -165,7 +165,10 @@ pub fn run(dir: &Path, format: &str, fix: bool, extra: &[crate::ExtraRules]) -> 
                         .collect();
                     let code = print_type_report(&reports);
                     if let Some(fp) = fp.as_ref().filter(|_| n_analyzed > 0 || store.sessions.len() != names.len()) {
-                        let entries = names.iter().zip(&fp.sessions).zip(&reports).map(|((n, k), r)| (n.clone(), *k, (*r).clone())).collect();
+                        // A session that was not checked has no result to reuse: whether it can be
+                        // checked depends on files (build outputs of its dependencies) that its
+                        // fingerprint does not cover.
+                        let entries = names.iter().zip(&fp.sessions).zip(&reports).filter(|(_, r)| !r.incomplete).map(|((n, k), r)| (n.clone(), *k, (*r).clone())).collect();
                         if let Err(e) = store.save_types(entries) {
                             eprintln!("warning: the type-check cache was not saved: {e}");
                         }

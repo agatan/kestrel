@@ -30,9 +30,9 @@ the checker core itself is no longer the bottleneck (see C4 evidence).
 
 | Property | State | Evidence |
 |---|---|---|
-| C1 | **Good on one project.** | Private reference project (~195 compilations, 15.4k Kotlin files, one KSP processor): 0 errors and warnings identical to kotlinc's in position and text, re-measured on its newest default-branch revision, which ktrs had never seen (1,513 source files changed since the previously validated revision): 1,297/1,297 warnings, none extra. No public code base is measured. |
+| C1 | **Good on the reference project; one public project matches after one fix (see P3 pilot).** | Private reference project (~195 compilations, 15.4k Kotlin files, one KSP processor): 0 errors and warnings identical to kotlinc's in position and text, re-measured on its newest default-branch revision, which ktrs had never seen (1,513 source files changed since the previously validated revision): 1,297/1,297 warnings, none extra. No public code base is measured. |
 | C2 | **Not met, and was not measured.** | The reference project always compiles, so it only measures C1. Probes of everyday mistakes against kotlinc 2.4.21 (`scripts/probe.sh`): syntax errors were not reported at all until P0 (a file with 5 syntax errors passed `ktrs check`); of 31 errors kotlinc reports in a probe of control-flow and declaration mistakes (`val` reassignment, uninitialized variable, missing `return`, uninitialized property, `break` outside a loop, multiple varargs, ...) ktrs reports 2. Also missing: suspend calls from non-suspend code, default values of the wrong type, extending a final class, instantiating an abstract class, abstract/body mismatches of members, data class constructor rules. Type mismatches, unresolved references, argument errors, overrides, exhaustiveness and nullability are reported like kotlinc. Cause: of 355 checkers registered upstream, 18 have all their factories scored by a conformance runner (`scripts/checker_coverage.py`). |
-| C3 | Good at rest. | Untyped lint of the `detekt` task inputs: same pass/fail as `./gradlew detekt --auto-correct`. Typed lint against Gradle `detektMain` SARIF: 3,069/3,069 findings, 2 extra (in modules where detekt itself reports compiler errors). 134 syntax + 93/93 type-resolution detekt rules and 100/100 ktlint wrapper rules ported with upstream rule tests. The reference project's own detekt plugin rules are ported as script rules (482/490 baselined findings reproduced). |
+| C3 | Good at rest on the reference project; first public project needed a missing engine feature (see P3 pilot). | Untyped lint of the `detekt` task inputs: same pass/fail as `./gradlew detekt --auto-correct`. Typed lint against Gradle `detektMain` SARIF: 3,069/3,069 findings, 2 extra (in modules where detekt itself reports compiler errors). 134 syntax + 93/93 type-resolution detekt rules and 100/100 ktlint wrapper rules ported with upstream rule tests. The reference project's own detekt plugin rules are ported as script rules (482/490 baselined findings reproduced). |
 | C4 | Core fast; end to end depends on Gradle. | `ktrs check` cold 8.2-9.0 s, ~6 GB; unchanged 0.3 s; body edit 0.7 s; widely used signature change ~8 s. Through Gradle: warm no-op 5.5 s (configuration); from a clean checkout without build cache **4 min 34 s** (386 tasks: KSP needs the compiled classes of upstream modules), of which ktrs is 9 s. The reference project's PR lint job runs the plain (untyped) detekt task with auto-correct, which needs neither KSP nor compilation: ktrs does that workload in 0.7 s. |
 | C5 | Partly. | Internal errors are reported per file and exit 2; output is deterministic and byte-identical with and without the incremental cache. ktrs has no CI of its own except the release workflow: regressions are caught by agents running suites by hand. |
 
@@ -86,21 +86,33 @@ until a user needs them).
 - CI for ktrs itself: unit tests, conformance without per-case regressions, the everyday-error
   corpus, the public corpus, and an instruction-count budget for the cold check.
 
-Pilot 2026-11-10 (open-source detekt, 63 compilations / 991 files, Kotlin 2.4.10, plugin applied
-by an init script; nothing of it is in CI yet). The first public project found three
-generality gaps within minutes, which confirms the item's priority:
-- False errors (fixed): every AssertJ `assertThat(<Boolean or Int>)` was
+Pilot 2026-11-10: open-source detekt (63 compilations, 991 Kotlin files, Kotlin 2.4.10), the
+plugin applied by an init script. The first public project found five generality gaps the
+private one could not show; four are fixed. Result now: all 63 sessions checked, 0 diagnostics
+(kotlinc: 0 errors, 0 warnings); cold 0.79 s, unchanged 0.06 s, cold and warm output identical;
+lint 3 findings (before: 5,703) where the project's own detekt task reports none.
+- Fixed, false errors: every AssertJ `assertThat(<Boolean or Int>)` was
   OVERLOAD_RESOLUTION_AMBIGUITY: `JvmTypeSpecificityComparator` (Java `f(int)` beats
-  `f(Integer)`) was not ported. Body suite +1 TP / -1 FP, no new line; reference project
-  unchanged. Regression: `crates/ktrs_resolve/tests/java_primitive_overloads.rs`.
-- Fail-open (C5): 58 of 63 sessions were "incomplete" (shadow jars of other projects on
-  their classpath are not built by `ktrsCheck`), their 3,473 diagnostics were dropped with a
-  warning and the exit code did not reflect it. Fixed: `ktrs check` exits 2 and names the
-  missing build outputs when a session or an unexported compilation is not checked. Open: the
-  plugin must build classpath artifacts that are not compilation outputs (shadow jars).
-- Lint parity (open, C3): detekt's rule-level `ignoreAnnotated` / `ignoreFunction`
-  (`dev.detekt.core.suppressors`) are not implemented in the engine: 5,403 false findings of
-  FunctionNaming / ClassNaming on that project. The reference project does not use them.
+  `f(Integer)`) was not ported. Body suite +1 TP / -1 FP, no new line.
+  Regression: `crates/ktrs_resolve/tests/java_primitive_overloads.rs`.
+- Fixed, fail-open (C5): 58 of 63 sessions were "incomplete" (shadow jars of other projects on
+  their classpath did not exist), their 3,473 diagnostics were dropped with a warning and the
+  exit code did not reflect it. `ktrs check` now exits 2 and names the missing build outputs
+  when a session or an unexported compilation is not checked.
+- Fixed, stale cache: an unchecked session's report was cached, and stayed "unchecked" after
+  the missing jar of its dependency was built (its own fingerprint did not change). Reports of
+  unchecked sessions are no longer cached.
+- Fixed, lint parity (C3): detekt's rule-level `ignoreAnnotated` / `ignoreFunction`
+  (`dev.detekt.core.suppressors`) were not implemented: 5,700 false findings of
+  FunctionNaming / ClassNaming / UnnecessaryInnerClass. Tests: `engine::suppressor_tests`.
+- Open: `ktrsCheck` does not build classpath artifacts that are not compilation outputs
+  (three shadow jars here, built by hand for the pilot); the Gradle plugin must depend on
+  their tasks.
+- Open: the 3 remaining lint findings (ClassNaming on two lower-case enum entries,
+  UnnecessaryInheritance on `object : Any()`); the rule ports follow detekt 2.0.0-alpha.6
+  sources, the project checks itself with an earlier release: not decided which side is right.
+- Not yet part of any automated run; the comparison with kotlinc was done by hand
+  (`--rerun-tasks` compile of all 63 compilations).
 
 **P4. Adoption on the reference project (needs the owner: it changes that repository's CI).**
 1. Replace the PR lint job by ktrs in untyped mode (parity measured, minutes -> seconds, no
