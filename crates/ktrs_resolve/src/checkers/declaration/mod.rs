@@ -1,5 +1,6 @@
 //! Declaration checkers.
 
+pub mod annotation_class;
 pub mod annotation_target;
 pub mod anonymous_function_type_parameters;
 pub mod class_variance;

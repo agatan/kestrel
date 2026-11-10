@@ -135,6 +135,10 @@ pub enum LanguageFeature {
     ReportTypeVarianceConflictsInDnnAndFlexible,
     /// `operator fun of`. Not in [`LanguageFeature::ALL`]: collection literals are not modeled.
     CollectionLiterals,
+    /// `FirExpressionEvaluator` intrinsics (unsigned and `String` operations, `Enum.name`).
+    /// Not in [`LanguageFeature::ALL`]: only the checkers' evaluator branches on it, and the
+    /// intrinsic values are not computed.
+    IntrinsicConstEvaluation,
 }
 
 /// A Kotlin language version (`LanguageVersion`).
@@ -276,7 +280,9 @@ impl LanguageFeature {
             }
             ForbidInferringTypeVariablesIntoEmptyIntersection | EagerLambdaAnalysis | CollectionLiterals => return None,
             ForbidGetSetValueWithTooManyParameters => LanguageVersion::KOTLIN_2_4,
-            ForbidOperatorEqualsInEnumEntriesAndAnonymousObjects | ReportTypeVarianceConflictsInDnnAndFlexible => LanguageVersion::KOTLIN_2_5,
+            ForbidOperatorEqualsInEnumEntriesAndAnonymousObjects | ReportTypeVarianceConflictsInDnnAndFlexible | IntrinsicConstEvaluation => {
+                LanguageVersion::KOTLIN_2_5
+            }
         })
     }
 

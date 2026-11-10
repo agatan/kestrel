@@ -21,6 +21,16 @@ use ktrs_sema::hir::FileId;
 
 /// Factories reported by the ported checkers.
 const FACTORIES: &[&str] = &[
+    // FirAnnotationExpressionChecker (argument constness), FirConstPropertyChecker,
+    // FirAnnotationClassDeclarationChecker (default values)
+    "ANNOTATION_ARGUMENT_MUST_BE_CONST",
+    "ANNOTATION_ARGUMENT_MUST_BE_ENUM_CONST",
+    "ANNOTATION_ARGUMENT_MUST_BE_KCLASS_LITERAL",
+    "ANNOTATION_ARGUMENT_KCLASS_LITERAL_OF_TYPE_PARAMETER_ERROR",
+    "ANNOTATION_ARGUMENT_WITH_CONTROL_FLOW_NOT_SUPPORTED",
+    "NON_CONST_VAL_USED_IN_CONSTANT_EXPRESSION",
+    "ANNOTATION_PARAMETER_DEFAULT_VALUE_MUST_BE_CONSTANT",
+    "CONST_VAL_WITH_CONTROL_FLOW_IN_INITIALIZER",
     // FirProjectionRelationChecker
     "REDUNDANT_PROJECTION",
     "CONFLICTING_PROJECTION",

@@ -1,9 +1,9 @@
 //! Port of compiler/fir/checkers/checkers.common/src/org/jetbrains/kotlin/fir/analysis/checkers/
 //! declaration/FirConstPropertyChecker.kt from the Kotlin project (Copyright 2010-2026 JetBrains
 //! s.r.o. and Kotlin Programming Language contributors, Apache License 2.0). Modified: translated
-//! to Rust. The initializer is evaluated by the CONSTANT_EVALUATION phase evaluator
-//! (`phases::annotations::const_value`); its failure kinds (division by zero, non-const vals,
-//! control flow) are not distinguished: all report `CONST_VAL_WITH_NON_CONST_INITIALIZER`.
+//! to Rust. The resolved initializer is evaluated by the checkers' port of
+//! `FirExpressionEvaluator` (`checkers::evaluator`); kotlinc before 2.5 reports on the
+//! initializer, later versions on the element the evaluator names.
 
 use ktrs_sema::hir::{ClassKind, DeclKind, Modifiers, Source, Src};
 use ktrs_sema::standard::standard_class_ids;
@@ -11,6 +11,7 @@ use ktrs_syntax::kind::SyntaxKind;
 use ktrs_syntax::NodeId;
 
 use crate::checkers::context::{CheckerContext, DeclNode, Reporter};
+use crate::checkers::evaluator::{evaluate_expression, Evaluation, Failure};
 use crate::checkers::expression::type_mismatch::code_root;
 use crate::checkers::helpers::fully_expanded;
 use crate::checkers::renderers::TypeRenderer;
@@ -71,9 +72,27 @@ pub fn const_property_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, report
     if root.ty().is_none_or(|t| ktrs_sema::typesystem::type_utils::has_error(t)) {
         return;
     }
-    if d.arena.is_file() && crate::phases::annotations::const_value(ctx.r, symbol).is_none() {
-        reporter.report(root.expr.source, "CONST_VAL_WITH_NON_CONST_INITIALIZER", vec![]);
+    if !d.arena.is_file() {
+        return;
     }
+    let Some(Evaluation::NotEvaluated(failure, inner)) = evaluate_expression(ctx, root) else { return };
+    // kotlinc before 2.5 reports on the initializer.
+    let source = if ctx.settings.compiler_before(2, 5) { root.expr.source } else { inner };
+    let factory = match failure {
+        Failure::ResolutionError => return,
+        Failure::DivisionByZero => {
+            reporter.report(source, "DIVISION_BY_ZERO", vec![]);
+            "CONST_VAL_WITH_NON_CONST_INITIALIZER"
+        }
+        Failure::TrimMarginBlankPrefix => {
+            reporter.report(source, "TRIM_MARGIN_BLANK_PREFIX", vec![]);
+            "CONST_VAL_WITH_NON_CONST_INITIALIZER"
+        }
+        Failure::NotConstValInConstExpression => "NON_CONST_VAL_USED_IN_CONSTANT_EXPRESSION",
+        Failure::ControlFlowNotSupported => "CONST_VAL_WITH_CONTROL_FLOW_IN_INITIALIZER",
+        _ => "CONST_VAL_WITH_NON_CONST_INITIALIZER",
+    };
+    reporter.report(source, factory, vec![]);
 }
 
 /// `canBeUsedForConstVal`: non-null primitives, unsigned types and `String`.

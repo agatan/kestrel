@@ -6,8 +6,8 @@
 //! contributors, Apache License 2.0). Modified: translated to Rust; only ported checkers are
 //! listed, in upstream order.
 
-use super::declaration::{annotation_target, anonymous_function_type_parameters, class_variance, conflicts, const_property, delegated_property, exposed_visibility, lateinit, modifier, not_implemented, operator_modifier, overrides, type_parameter_bounds};
-use super::expression::{cast_operators, conversion, data_class_copy, deprecation, opt_in, equality, exhaustive_when, nullability, type_mismatch};
+use super::declaration::{annotation_class, annotation_target, anonymous_function_type_parameters, class_variance, conflicts, const_property, delegated_property, exposed_visibility, lateinit, modifier, not_implemented, operator_modifier, overrides, type_parameter_bounds};
+use super::expression::{annotation_arguments, cast_operators, conversion, data_class_copy, deprecation, opt_in, equality, exhaustive_when, nullability, type_mismatch};
 use super::registry::{Checkers, DeclarationCheckers, ExpressionCheckers, TypeCheckers};
 use super::types::{platform_class_mapped, projection_relation, redundant_nullable, upper_bound};
 
@@ -25,6 +25,7 @@ fn declaration_checkers() -> DeclarationCheckers {
         function: vec![operator_modifier::operator_modifier_checker],
         simple_function: vec![overrides::parameter_name_changed_on_override_checker],
         anonymous_function: vec![anonymous_function_type_parameters::anonymous_function_type_parameters_checker],
+        value_parameter: vec![annotation_class::annotation_parameter_default_value_checker],
         ..Default::default()
     }
 }
@@ -44,6 +45,7 @@ fn expression_checkers() -> ExpressionCheckers {
         return_expression: vec![type_mismatch::function_return_type_mismatch_checker],
         variable_assignment: vec![type_mismatch::assignment_type_mismatch_checker],
         block: vec![conflicts::conflicts_block_checker],
+        annotation_call: vec![annotation_arguments::annotation_expression_checker],
         ..Default::default()
     }
 }

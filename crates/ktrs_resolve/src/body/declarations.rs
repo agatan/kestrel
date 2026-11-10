@@ -504,10 +504,20 @@ impl BodyResolver {
             this.with_container(Container::Callable { symbol: sym, decl: key, kind: CallableContainerKind::Function }, |this| {
                 if !this.implicit_type_only {
                     this.transform_declaration_annotations(r);
+                    // The parameter annotations of non-local functions are resolved in the
+                    // ANNOTATION_ARGUMENTS phase, outside the scope of the parameters; those of
+                    // local functions in their body's (kotlinc 2.4 resolves `@A(x) x: T` of a
+                    // local function to the parameter, KT-78002).
+                    if matches!(r, DeclRef::File(_)) {
+                        for &p in &f.value_parameters {
+                            let pr = this.same_arena(r, p);
+                            this.transform_declaration_annotations(pr);
+                        }
+                    }
                 }
                 this.for_function_body(r, sym, &f.context_parameters, &f.value_parameters, |this| {
                     this.with_dfa(|d, h| d.enter_function(h, key));
-                    this.transform_value_parameter_default_values(r, &f.value_parameters);
+                    this.transform_value_parameter_default_values(r, &f.value_parameters, matches!(r, DeclRef::Local(_)));
                     if let Some(body) = f.body {
                         let (_, root) = this.with_full_resolution(|this| this.resolve_code(body, |this, root| this.transform_expr(root, ResolutionMode::ContextIndependent)));
                         if let DeclRef::Local(d) = r {
@@ -601,15 +611,18 @@ impl BodyResolver {
         self.context.add_local_scope(scope);
     }
 
-    /// `transformValueParameter` for the default values of a function's parameters.
-    fn transform_value_parameter_default_values(&mut self, owner: DeclRef, params: &[DeclId]) {
+    /// `transformValueParameter` for the default values of a function's parameters (and their
+    /// annotations when `annotations`).
+    fn transform_value_parameter_default_values(&mut self, owner: DeclRef, params: &[DeclId], annotations: bool) {
         if self.implicit_type_only {
             return;
         }
         for &p in params {
             let pr = self.same_arena(owner, p);
             let DeclKind::ValueParameter(vp) = self.decl(pr).kind.clone() else { continue };
-            self.transform_declaration_annotations(pr);
+            if annotations {
+                self.transform_declaration_annotations(pr);
+            }
             let Some(default) = vp.default_value else { continue };
             let expected = self.value_parameter_symbol(pr).and_then(|s| s.data().return_type.get().copied());
             let mode = match expected {
@@ -647,7 +660,7 @@ impl BodyResolver {
                 // `forConstructorParameters`
                 this.with_tower_data_cleanup(|this| {
                     this.add_constructor_parameters_context(c.is_primary, owning_class, &param_scope);
-                    this.transform_value_parameter_default_values(r, &c.value_parameters);
+                    this.transform_value_parameter_default_values(r, &c.value_parameters, true);
                 });
                 // `transformDelegatedConstructor`
                 if let Some(call) = c.delegated_call {

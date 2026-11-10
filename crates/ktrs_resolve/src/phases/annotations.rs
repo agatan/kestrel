@@ -559,7 +559,7 @@ fn array_element_type(t: TypeId) -> Option<TypeId> {
     Some(TypeId::class(primitive, Args::new(), false))
 }
 
-fn literal(kind: LiteralKind, value: &LiteralValue, expected: Option<ClassId>) -> Option<ConstValue> {
+pub(crate) fn literal(kind: LiteralKind, value: &LiteralValue, expected: Option<ClassId>) -> Option<ConstValue> {
     let ids = standard_class_ids();
     Some(match (kind, value) {
         (LiteralKind::Null, _) => ConstValue::Null,
@@ -591,7 +591,7 @@ fn literal(kind: LiteralKind, value: &LiteralValue, expected: Option<ClassId>) -
 }
 
 /// Integer conversion to the expected type (integer literal approximation).
-fn convert(v: ConstValue, expected: Option<ClassId>) -> ConstValue {
+pub(crate) fn convert(v: ConstValue, expected: Option<ClassId>) -> ConstValue {
     let ids = standard_class_ids();
     let Some(e) = expected else { return v };
     let int = match v {
@@ -614,7 +614,7 @@ fn convert(v: ConstValue, expected: Option<ClassId>) -> ConstValue {
     }
 }
 
-fn to_string(v: &ConstValue) -> Option<String> {
+pub(crate) fn to_string(v: &ConstValue) -> Option<String> {
     Some(match v {
         ConstValue::String(s) => s.to_string(),
         ConstValue::Int(i) => i.to_string(),
@@ -643,7 +643,7 @@ fn format_double(d: f64) -> String {
 /// `FirExpressionEvaluator.visitEqualityOperatorCall` (`==` / `!=`): operands of the constant
 /// types (primitives and `String`, unsigned types only with IntrinsicConstEvaluation, a 2.5
 /// feature); values compare as boxed values do (`Double.equals`).
-fn const_equals(a: &ConstValue, b: &ConstValue) -> Option<bool> {
+pub(crate) fn const_equals(a: &ConstValue, b: &ConstValue) -> Option<bool> {
     use ConstValue as C;
     Some(match (a, b) {
         (C::Double(x), C::Double(y)) => (x.is_nan() && y.is_nan()) || x.to_bits() == y.to_bits(),
@@ -704,7 +704,7 @@ impl Num {
 /// `FirExpressionEvaluator` for builtin calls on constants (`isCompileTimeBuiltinCall` without
 /// IntrinsicConstEvaluation): arithmetic, bitwise and unary operators, `compareTo`,
 /// `floorDiv`/`mod`, number conversions, `toString`, `String.get` and `String.plus`.
-fn evaluate_operator(name: &str, lhs: ConstValue, rhs: Option<ConstValue>) -> Option<ConstValue> {
+pub(crate) fn evaluate_operator(name: &str, lhs: ConstValue, rhs: Option<ConstValue>) -> Option<ConstValue> {
     use ConstValue as C;
     match (name, &lhs, &rhs) {
         ("toString", v, None) => return to_string(v).map(|s| C::String(s.into())),

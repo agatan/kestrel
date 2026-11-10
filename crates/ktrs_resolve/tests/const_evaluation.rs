@@ -49,7 +49,8 @@ fn builtin_operations_on_constants_are_constant() {
     )
     .resolve_all();
     assert!(project.internal_errors.is_empty(), "{:?}", project.internal_errors);
-    let settings = DiagnosticSettings::default();
+    // kotlinc 2.4 (CONST_VAL_WITH_CONTROL_FLOW_IN_INITIALIZER is reported since 2.5).
+    let settings = DiagnosticSettings { compiler_version: Some((2, 4, 21)), ..DiagnosticSettings::default() };
     let diagnostics = check_files(project.phase, &|f| &project.trees[f.idx()], &[FileId::new(0)], &|_| &settings, project.diagnostics.iter().map(|(d, _)| d.clone()).collect());
     let mut errors: Vec<(String, String)> = diagnostics
         .iter()
@@ -111,7 +112,8 @@ fn shadowed_stdlib_extensions_are_not_constant() {
     )
     .resolve_all();
     assert!(project.internal_errors.is_empty(), "{:?}", project.internal_errors);
-    let settings = DiagnosticSettings::default();
+    // kotlinc 2.4 (CONST_VAL_WITH_CONTROL_FLOW_IN_INITIALIZER is reported since 2.5).
+    let settings = DiagnosticSettings { compiler_version: Some((2, 4, 21)), ..DiagnosticSettings::default() };
     let diagnostics = check_files(project.phase, &|f| &project.trees[f.idx()], &[FileId::new(0)], &|_| &settings, project.diagnostics.iter().map(|(d, _)| d.clone()).collect());
     let errors: Vec<(String, String)> = diagnostics
         .iter()

@@ -29,6 +29,7 @@ pub mod common;
 pub mod context;
 pub mod declaration;
 pub mod effective_visibility;
+pub mod evaluator;
 pub mod expression;
 pub mod factory;
 mod factory_table;
