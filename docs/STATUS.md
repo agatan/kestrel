@@ -111,9 +111,12 @@ resolution); message-text parity beyond what the corpora show; JVM headers.
 project? (2) Which public projects form the corpus, and may ktrs's CI run on GitHub Actions
 of the private repository? (3) Whether to spike native KSP output after P4 step 2.
 
-**In flight.** Expression checkers (suspend
-calls first): a Codex job on `wip/checkers-expr` in `~/.cache/ktrs/cl-expr`. Control-flow and
-declaration checkers were started and lost with a session; nothing landed.
+**In flight (agents, each in its own checkout, branches unmerged).** Expression checkers
+(suspend calls done, jumps, instantiation, throw/catch, default values next): Codex on
+`wip/checkers-expr` in `~/.cache/ktrs/cl-expr`. Control-flow and property-initialization
+checkers: `wip/checkers-cfa` in `~/.cache/ktrs/wt-cfa`. Everyday-error corpus and its ratchet
+test (P1): `wip/everyday-corpus` in `~/.cache/ktrs/wt-corpus`. Declaration checkers
+(supertypes, members, parameters, annotations): not started; brief kept outside the repository.
 
 ## Current numbers
 
