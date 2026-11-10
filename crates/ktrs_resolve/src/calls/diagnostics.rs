@@ -106,7 +106,7 @@ fn d(factory: &'static str, source: Source, args: Vec<String>) -> CallFirDiagnos
 use crate::checkers::renderers::{render_type, render_types};
 
 /// `FirDiagnosticRenderers.SYMBOL` of a candidate.
-fn render_symbol(host: &dyn ResolutionHost, s: CandidateSymbol) -> String {
+pub(crate) fn render_symbol(host: &dyn ResolutionHost, s: CandidateSymbol) -> String {
     let session = host.session();
     let sym = match s {
         CandidateSymbol::Callable(c) => crate::checkers::context::Sym::Callable(c),

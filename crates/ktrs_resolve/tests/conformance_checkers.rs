@@ -21,6 +21,11 @@ use ktrs_sema::hir::FileId;
 
 /// Factories reported by the ported checkers.
 const FACTORIES: &[&str] = &[
+    // FirDelegatedPropertyChecker
+    "DELEGATE_SPECIAL_FUNCTION_MISSING",
+    "DELEGATE_SPECIAL_FUNCTION_AMBIGUITY",
+    "DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE",
+    "DELEGATE_SPECIAL_FUNCTION_RETURN_TYPE_MISMATCH",
     // ErrorNodeDiagnosticCollectorComponent.visitErrorExpression
     "UNDERSCORE_IS_RESERVED",
     "MULTIPLE_LABELS_ARE_FORBIDDEN",

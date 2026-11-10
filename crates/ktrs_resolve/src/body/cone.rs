@@ -110,6 +110,33 @@ pub struct CallDiagnostic {
     /// Created from a `ConeUnresolvedNameError` (receivers with it cannot be resolved:
     /// `ErrorNodeDiagnosticCollectorComponent.cannotBeResolved`).
     pub is_unresolved_name: bool,
+    /// What FirDelegatedPropertyChecker reports instead, for the `getValue` / `setValue` /
+    /// `provideDelegate` calls of delegated property accessors (`None` for other calls and other
+    /// diagnostics).
+    pub delegate: Option<DelegateCallError>,
+}
+
+/// The diagnostics of `getValue` / `setValue` calls that FirDelegatedPropertyChecker reports on the
+/// delegate (ErrorNodeDiagnosticCollectorComponent skips them).
+#[derive(Clone, Debug)]
+pub enum DelegateCallError {
+    /// `ConeUnresolvedNameError`, `ConeInapplicableWrongReceiver`: DELEGATE_SPECIAL_FUNCTION_MISSING.
+    Missing,
+    /// A successful `ConeAmbiguityError`: DELEGATE_SPECIAL_FUNCTION_AMBIGUITY with the rendered
+    /// candidates (`SYMBOLS_ON_NEXT_LINES`).
+    Ambiguity(String),
+    /// An inapplicable `ConeAmbiguityError` or `ConeInapplicableCandidateError`:
+    /// DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE with the rendered candidates.
+    NoneApplicable(String),
+}
+
+/// `source.kind is KtFakeSourceElementKind.DelegatedPropertyAccessor`.
+pub fn is_delegated_property_accessor(source: ktrs_sema::hir::Source) -> bool {
+    use ktrs_sema::hir::Desugaring as D;
+    matches!(
+        source.kind,
+        ktrs_sema::hir::SrcKind::Desugared(D::DelegatedPropertyGetter | D::DelegatedPropertySetter | D::DelegatedPropertySetterValueParameter | D::DelegatedPropertyDelegateExpression)
+    )
 }
 
 impl ConeDiagnostic {

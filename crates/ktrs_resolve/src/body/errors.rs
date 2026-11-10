@@ -157,12 +157,19 @@ pub fn body_diagnostics(file: FileId, b: &ResolvedBody, out: &mut Vec<Diagnostic
         let callee = callee.filter(|_| !receivers(&expr.kind).any(|r| cannot_be_resolved(b, r)));
         match callee {
             Some(Reference::ConeError { diagnostic, source, .. }) | Some(Reference::WithCandidate { error: Some(diagnostic), source, .. }) => {
-                let s = if source.node.is_none() { expr.source } else { *source };
-                report(out, s, *diagnostic);
+                // Will be handled by FirDelegatedPropertyChecker.
+                let delegate = matches!(b.cone(*diagnostic), ConeDiagnostic::Call(c) if c.delegate.is_some());
+                if !(delegate && super::cone::is_delegated_property_accessor(*source)) {
+                    let s = if source.node.is_none() { expr.source } else { *source };
+                    report(out, s, *diagnostic);
+                }
             }
             Some(Reference::ResolvedError(r)) => {
-                let s = if r.source.node.is_none() { expr.source } else { r.source };
-                report(out, s, r.diagnostic);
+                let delegate = matches!(b.cone(r.diagnostic), ConeDiagnostic::Call(c) if c.delegate.is_some());
+                if !(delegate && super::cone::is_delegated_property_accessor(r.source)) {
+                    let s = if r.source.node.is_none() { expr.source } else { r.source };
+                    report(out, s, r.diagnostic);
+                }
             }
             Some(Reference::BoundThis(t)) if t.diagnostic.is_some() => {
                 let s = if t.source.node.is_none() { expr.source } else { t.source };

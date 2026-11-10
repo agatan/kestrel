@@ -6,7 +6,7 @@
 //! contributors, Apache License 2.0). Modified: translated to Rust; only ported checkers are
 //! listed, in upstream order.
 
-use super::declaration::{annotation_target, anonymous_function_type_parameters, conflicts, const_property, exposed_visibility, modifier, not_implemented, overrides, type_parameter_bounds};
+use super::declaration::{annotation_target, anonymous_function_type_parameters, conflicts, const_property, delegated_property, exposed_visibility, modifier, not_implemented, overrides, type_parameter_bounds};
 use super::expression::{cast_operators, conversion, data_class_copy, deprecation, opt_in, equality, exhaustive_when, nullability, type_mismatch};
 use super::registry::{Checkers, DeclarationCheckers, ExpressionCheckers, TypeCheckers};
 use super::types::{platform_class_mapped, redundant_nullable, upper_bound};
@@ -21,7 +21,7 @@ fn declaration_checkers() -> DeclarationCheckers {
         file: vec![conflicts::conflicts_file_checker, deprecation::deprecated_import_checker],
         class: vec![conflicts::conflicts_class_checker, overrides::override_checker, not_implemented::not_implemented_override_checker, data_class_copy::data_class_non_public_constructor_checker],
         type_parameter: vec![type_parameter_bounds::type_parameter_bounds_checker],
-        property: vec![type_mismatch::initializer_type_mismatch_checker, const_property::const_property_checker],
+        property: vec![type_mismatch::initializer_type_mismatch_checker, const_property::const_property_checker, delegated_property::delegated_property_checker],
         simple_function: vec![overrides::parameter_name_changed_on_override_checker],
         anonymous_function: vec![anonymous_function_type_parameters::anonymous_function_type_parameters_checker],
         ..Default::default()

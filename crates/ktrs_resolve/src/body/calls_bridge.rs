@@ -64,16 +64,43 @@ impl BodyResolver {
         e
     }
 
+    /// The `FirDelegatedPropertyChecker` diagnostic of a delegate accessor call's error.
+    fn delegate_call_error(&self, d: &crate::calls::diagnostics::ConeCallDiagnostic) -> Option<super::cone::DelegateCallError> {
+        use super::cone::DelegateCallError as E;
+        use crate::calls::diagnostics::ConeCallDiagnostic as C;
+        let render = |symbols: &mut dyn Iterator<Item = crate::calls::candidate::CandidateSymbol>| -> String {
+            symbols.map(|s| format!("\n{}", crate::calls::diagnostics::render_symbol(&*self, s))).collect()
+        };
+        Some(match d {
+            C::UnresolvedName { .. } | C::InapplicableWrongReceiver { .. } => E::Missing,
+            C::Ambiguity { applicability, candidates, .. } => {
+                let rendered = render(&mut candidates.iter().map(|(c, _)| c.symbol()));
+                if applicability.is_success() {
+                    E::Ambiguity(rendered)
+                } else {
+                    E::NoneApplicable(rendered)
+                }
+            }
+            C::InapplicableCandidate { candidate, .. } => E::NoneApplicable(render(&mut std::iter::once(candidate.symbol()))),
+            _ => return None,
+        })
+    }
+
     /// `ConeDiagnostic` of a call diagnostic on `source`.
     pub(super) fn call_cone(&mut self, d: &crate::calls::diagnostics::ConeCallDiagnostic, source: Source, call_source: Option<Source>) -> ktrs_sema::hir::ConeDiagnosticId {
         let fir = crate::calls::diagnostics::to_fir_diagnostics(&*self, d, source, call_source);
         let is_unresolved_name = matches!(d, crate::calls::diagnostics::ConeCallDiagnostic::UnresolvedName { .. });
+        let delegate = if super::cone::is_delegated_property_accessor(source) { self.delegate_call_error(d) } else { None };
         let mut ids = fir.into_iter().map(|f| {
-            ConeDiagnostic::Call(CallDiagnostic { factory: f.factory, args: f.args, positioning: f.positioning, source: f.source, severity: f.severity, is_unresolved_name })
+            ConeDiagnostic::Call(CallDiagnostic { factory: f.factory, args: f.args, positioning: f.positioning, source: f.source, severity: f.severity, is_unresolved_name, delegate: delegate.clone() })
         });
         let first = ids.next().unwrap_or(ConeDiagnostic::Unsupported { reason: "unreported call diagnostic".into() });
         let id = self.cone(first);
         for extra in ids {
+            // Reported by FirDelegatedPropertyChecker instead.
+            if delegate.is_some() {
+                continue;
+            }
             if let Some(d) = super::errors::cone_to_diagnostic(self.file.id, source, &extra) {
                 self.diagnostics.push(d);
             }
@@ -550,6 +577,7 @@ impl BodyResolver {
             source: Some(source),
             severity: crate::diagnostics::Severity::Error,
             is_unresolved_name: false,
+            delegate: None,
         }));
         let name = self.callee_name_source(call).map(|(n, _)| n).unwrap_or_else(|| ktrs_sema::name::Name::new("<operator>"));
         self.set_callee(call, Reference::ConeError { name, diagnostic: d, source });
