@@ -9,6 +9,7 @@ pub mod exposed_visibility;
 pub mod jvm_names;
 pub mod modifier;
 pub mod not_implemented;
+pub mod operator_modifier;
 pub mod overrides;
 pub mod type_parameter_bounds;
 

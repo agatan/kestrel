@@ -28,7 +28,7 @@
 //!   [`enhancement::qualifier_resolver`]; AbstractSignatureParts.kt → [`enhancement::signature_parts`];
 //!   javaTypeUtils.kt → [`enhancement::type_enhancement`]; predefinedEnhancementInfo.kt →
 //!   [`enhancement::predefined`]; SignatureEnhancement.kt → [`enhancement::signature`];
-//!   OperatorFunctionChecks.kt → [`enhancement::operator`]
+//!   OperatorFunctionChecks.kt → [`crate::operator_checks`]
 
 #![allow(clippy::type_complexity, clippy::too_many_arguments)]
 

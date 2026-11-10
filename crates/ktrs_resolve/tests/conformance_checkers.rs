@@ -21,6 +21,9 @@ use ktrs_sema::hir::FileId;
 
 /// Factories reported by the ported checkers.
 const FACTORIES: &[&str] = &[
+    // FirOperatorModifierChecker
+    "INAPPLICABLE_OPERATOR_MODIFIER",
+    "INAPPLICABLE_OPERATOR_MODIFIER_WARNING",
     // FirDelegatedPropertyChecker
     "DELEGATE_SPECIAL_FUNCTION_MISSING",
     "DELEGATE_SPECIAL_FUNCTION_AMBIGUITY",

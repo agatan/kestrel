@@ -19,6 +19,7 @@ pub mod providers;
 /// module (`scopes/mod.rs`) and the member scopes evolve independently.
 #[path = "scopes/member/mod.rs"]
 pub mod member_scopes;
+pub mod operator_checks;
 /// The STATUS phase (`phases/status.rs`), wired at the crate root like `member_scopes`.
 #[path = "phases/status.rs"]
 pub mod status_phase;

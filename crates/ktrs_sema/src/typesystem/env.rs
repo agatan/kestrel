@@ -126,6 +126,13 @@ pub enum LanguageFeature {
     UnitConversionsOnArbitraryExpressions,
     ProperlyCheckUpperBoundsViolationsWhenCreatingFreshVariables,
     RefinedVarargConversionRulesForCallableReferences,
+    // ---- checkers
+    /// `OperatorFunctionChecks` (`getValue`/`setValue` arity).
+    ForbidGetSetValueWithTooManyParameters,
+    /// `OperatorFunctionChecks.EqualsOverridesEqualsOfAny` outside regular classes.
+    ForbidOperatorEqualsInEnumEntriesAndAnonymousObjects,
+    /// `operator fun of`. Not in [`LanguageFeature::ALL`]: collection literals are not modeled.
+    CollectionLiterals,
 }
 
 /// A Kotlin language version (`LanguageVersion`).
@@ -205,6 +212,8 @@ impl LanguageFeature {
         LanguageFeature::UnitConversionsOnArbitraryExpressions,
         LanguageFeature::ProperlyCheckUpperBoundsViolationsWhenCreatingFreshVariables,
         LanguageFeature::RefinedVarargConversionRulesForCallableReferences,
+        LanguageFeature::ForbidGetSetValueWithTooManyParameters,
+        LanguageFeature::ForbidOperatorEqualsInEnumEntriesAndAnonymousObjects,
     ];
 
     /// `LanguageFeature.sinceVersion` (`None`: not enabled by default in any version).
@@ -262,7 +271,9 @@ impl LanguageFeature {
             AvoidStarProjectingSupertypeOfRecursiveCapturedTypes | ConsiderUseSiteRecursiveBoundsOnCapturedTypes => {
                 LanguageVersion::KOTLIN_2_6
             }
-            ForbidInferringTypeVariablesIntoEmptyIntersection | EagerLambdaAnalysis => return None,
+            ForbidInferringTypeVariablesIntoEmptyIntersection | EagerLambdaAnalysis | CollectionLiterals => return None,
+            ForbidGetSetValueWithTooManyParameters => LanguageVersion::KOTLIN_2_4,
+            ForbidOperatorEqualsInEnumEntriesAndAnonymousObjects => LanguageVersion::KOTLIN_2_5,
         })
     }
 

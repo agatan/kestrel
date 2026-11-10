@@ -773,7 +773,7 @@ fn enhance_member(
         } else {
             Some(nd.dispatch_receiver_type.unwrap_or_else(|| facade::default_type(info.class)))
         };
-        if super::operator::is_operator(ctx, s, dispatch_receiver) {
+        if crate::operator_checks::is_operator(ctx, s, dispatch_receiver) {
             status.flags |= sf::OPERATOR;
         }
     }
