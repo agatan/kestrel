@@ -31,7 +31,7 @@ the checker core itself is no longer the bottleneck (see C4 evidence).
 | Property | State | Evidence |
 |---|---|---|
 | C1 | **Good on the reference project; one public project matches after one fix (see P3 pilot).** | Private reference project (~195 compilations, 15.4k Kotlin files, one KSP processor): 0 errors and warnings identical to kotlinc's in position and text, re-measured on its newest default-branch revision, which ktrs had never seen (1,513 source files changed since the previously validated revision): 1,297/1,297 warnings, none extra. No public code base is measured. |
-| C2 | **Not met, and was not measured.** | The reference project always compiles, so it only measures C1. Probes of everyday mistakes against kotlinc 2.4.21 (`scripts/probe.sh`): syntax errors were not reported at all until P0 (a file with 5 syntax errors passed `ktrs check`); of 31 errors kotlinc reports in a probe of control-flow and declaration mistakes (`val` reassignment, uninitialized variable, missing `return`, uninitialized property, `break` outside a loop, multiple varargs, ...) ktrs reports 2. Also missing: suspend calls from non-suspend code, default values of the wrong type, extending a final class, instantiating an abstract class, abstract/body mismatches of members, data class constructor rules. Type mismatches, unresolved references, argument errors, overrides, exhaustiveness and nullability are reported like kotlinc. Cause: of 355 checkers registered upstream, 18 have all their factories scored by a conformance runner (`scripts/checker_coverage.py`). |
+| C2 | **Not met; measured since 2026-11-10: the everyday corpus (708 self-written cases, kotlinc 2.4.21 expectations, `crates/ktrs_resolve/tests/everyday/`) gives verdict recall 411/532 = 77.3% and diagnostic recall 537/744 = 72.2%; weakest kinds: control flow 29%, inline/reified 27%, annotations 35%, properties 39%, class kinds 40%, inheritance 50%; calls, names, nullability, types, generics, overrides, visibility, coroutines, `when`, syntax are 89-100%.** History of the finding: | The reference project always compiles, so it only measures C1. Probes of everyday mistakes against kotlinc 2.4.21 (`scripts/probe.sh`): syntax errors were not reported at all until P0 (a file with 5 syntax errors passed `ktrs check`); of 31 errors kotlinc reports in a probe of control-flow and declaration mistakes (`val` reassignment, uninitialized variable, missing `return`, uninitialized property, `break` outside a loop, multiple varargs, ...) ktrs reports 2. Also missing: suspend calls from non-suspend code, default values of the wrong type, extending a final class, instantiating an abstract class, abstract/body mismatches of members, data class constructor rules. Type mismatches, unresolved references, argument errors, overrides, exhaustiveness and nullability are reported like kotlinc. Cause: of 355 checkers registered upstream, 18 have all their factories scored by a conformance runner (`scripts/checker_coverage.py`). |
 | C3 | Good at rest on the reference project; first public project needed a missing engine feature (see P3 pilot). | Untyped lint of the `detekt` task inputs: same pass/fail as `./gradlew detekt --auto-correct`. Typed lint against Gradle `detektMain` SARIF: 3,069/3,069 findings, 2 extra (in modules where detekt itself reports compiler errors). 134 syntax + 93/93 type-resolution detekt rules and 100/100 ktlint wrapper rules ported with upstream rule tests. The reference project's own detekt plugin rules are ported as script rules (482/490 baselined findings reproduced). |
 | C4 | Core fast; end to end depends on Gradle. | `ktrs check` cold 8.2-9.0 s, ~6 GB; unchanged 0.3 s; body edit 0.7 s; widely used signature change ~8 s. Through Gradle: warm no-op 5.5 s (configuration); from a clean checkout without build cache **4 min 34 s** (386 tasks: KSP needs the compiled classes of upstream modules), of which ktrs is 9 s. The reference project's PR lint job runs the plain (untyped) detekt task with auto-correct, which needs neither KSP nor compilation: ktrs does that workload in 0.7 s. |
 | C5 | Partly. | Internal errors are reported per file and exit 2; output is deterministic and byte-identical with and without the incremental cache. ktrs has no CI of its own except the release workflow: regressions are caught by agents running suites by hand. |
@@ -60,10 +60,21 @@ trusted to say "no", nobody uses it yet, and its end-to-end time is decided outs
   without subject is not reported (FirCommaInWhenConditionChecker).
 
 **P1. Measure C2 before porting more (the steering instrument).**
-- Everyday-error corpus: self-written Kotlin files, one mistake each, grouped by kind, checked
-  into the repository and compared in batch with released kotlinc (reuse `BatchKotlinc`).
-  Metric: verdict recall (kotlinc rejects the file, ktrs rejects it) and diagnostic recall
-  (same factory at the same position). It is also the regression suite for P2.
+- Everyday-error corpus: done 2026-11-10. `crates/ktrs_resolve/tests/everyday/` (README:
+  how to add a case and regenerate expectations with `scripts/everyday_expectations.sh`), 532
+  cases kotlinc 2.4.21 rejects and 176 it accepts, in 21 kinds; the ratchet test
+  `tests/everyday_corpus.rs` runs in the normal test suite, fails on any false alarm or
+  regression, and must be re-blessed (`KTRS_EVERYDAY_BLESS=1`) when a gap closes
+  (`KTRS_EVERYDAY_REPORT=1` prints totals, the per-kind table and the missed factories ranked
+  by cases). Numbers: at first measurement 72.9% verdict / 68.7% diagnostic recall and 2 false
+  alarm families; after the suspend-call and jump checkers and the Java primitive overload
+  fix 77.3% / 72.2% and 1 false alarm (the constructor of an inner class of a generic class
+  called without an expected type: CANNOT_INFER_PARAMETER_TYPE; open). Top missed: VAL_REASSIGNMENT,
+  NO_RETURN_IN_FUNCTION_WITH_BLOCK_BODY, INITIALIZER_TYPE_MISMATCH (position when the
+  initializer is a call), MUST_BE_INITIALIZED*, UNINITIALIZED_VARIABLE, convention calls
+  reported as UNRESOLVED_REFERENCE instead of NO_SET_METHOD / ITERATOR_MISSING /
+  COMPONENT_FUNCTION_MISSING. The case distribution is an agent's estimate of everyday
+  mistakes, not a measured frequency.
 - Mutation harness: mutate valid public code with realistic operators (rename a reference,
   drop an argument or a `return`, change a type, assign a `val`, remove an import or
   `override`, unbalance a brace, drop `suspend`, ...), kotlinc as oracle, rank the factories
@@ -148,12 +159,22 @@ resolution); message-text parity beyond what the corpora show; JVM headers.
 project? (2) Which public projects form the corpus, and may ktrs's CI run on GitHub Actions
 of the private repository? (3) Whether to spike native KSP output after P4 step 2.
 
-**In flight (agents, each in its own checkout, branches unmerged).** Expression checkers
-(suspend calls done, jumps, instantiation, throw/catch, default values next): Codex on
-`wip/checkers-expr` in `~/.cache/ktrs/cl-expr`. Control-flow and property-initialization
-checkers: `wip/checkers-cfa` in `~/.cache/ktrs/wt-cfa`. Everyday-error corpus and its ratchet
-test (P1): `wip/everyday-corpus` in `~/.cache/ktrs/wt-corpus`. Declaration checkers
-(supertypes, members, parameters, annotations): not started; brief kept outside the repository.
+**Merged 2026-11-10.** Suspend calls (`FirSuspendCallChecker`: ILLEGAL_SUSPEND_FUNCTION_CALL,
+ILLEGAL_SUSPEND_PROPERTY_ACCESS, NON_LOCAL_SUSPENSION_POINT,
+ILLEGAL_RESTRICTED_SUSPENDING_FUNCTION_CALL), jumps/labels/returns and implicit `Nothing`
+types (`checkers/expression/jumps.rs`): checker suite +310 TP, 0 new FP (TP 7,079 of 7,625
+expected, precision 96.6%, recall 92.8%), body suite +1 TP / -9 FP; reference project output
+identical; `cargo test --release --workspace` 6,248 passed, 0 failed.
+
+**In flight (paused 2026-11-10 when the agents hit a usage limit; work is uncommitted in the
+worktrees, briefs are outside the repository in `~/.cache/ktrs/validate/BRIEF-*.md`).**
+Control-flow and property-initialization checkers: `~/.cache/ktrs/wt-cfa`
+(`wip/checkers-cfa`, 25 modified files, steps 1-3 implemented and being validated, nothing
+committed). Gradle plugin building classpath artifacts that are not compilation outputs:
+`~/.cache/ktrs/wt-plugin` (`wip/plugin-classpath-artifacts`, just started). Not started:
+round 2 of the expression checkers (`BRIEF-expr2.md`: the open false alarm first, then
+convention calls, initializer positions, throw/catch, instantiation, inline, `when`) and the
+declaration checkers (`BRIEF-decl.md`).
 
 ## Current numbers
 
