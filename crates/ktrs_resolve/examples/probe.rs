@@ -14,6 +14,24 @@ use ktrs_resolve::session::LanguageVersionSettings;
 use ktrs_sema::hir::FileId;
 
 fn main() {
+    // Match the released compiler selected by scripts/probe.sh. With no selected version,
+    // retain the harness default (the upstream development version).
+    let compiler_version = match std::env::var("KTRS_PROBE_COMPILER_VERSION") {
+        Ok(version) => {
+            let parts: Vec<u32> = version.split('.').map(|p| p.parse().expect("numeric compiler version component")).collect();
+            assert_eq!(parts.len(), 3, "compiler version must be major.minor.patch");
+            Some((parts[0], parts[1], parts[2]))
+        }
+        Err(std::env::VarError::NotPresent) => None,
+        Err(error) => panic!("KTRS_PROBE_COMPILER_VERSION: {error}"),
+    };
+    let mut language = LanguageVersionSettings::default();
+    if let Some((major, minor, _)) = compiler_version {
+        language.language_version = ktrs_sema::typesystem::LanguageVersion {
+            major: major.try_into().expect("compiler major version fits u8"),
+            minor: minor.try_into().expect("compiler minor version fits u8"),
+        };
+    }
     let paths: Vec<String> = std::env::args().skip(1).collect();
     if paths.is_empty() {
         eprintln!("usage: probe <files...>");
@@ -25,14 +43,14 @@ fn main() {
     let java: Vec<(String, String)> = paths.iter().filter(|p| p.ends_with(".java")).map(read).collect();
     let files: Vec<(String, String)> = kotlin.iter().cloned().chain(java).collect();
     let project = build(
-        &[MemoryModule { name: "probe".into(), files, dependencies: vec![], friends: vec![], language: LanguageVersionSettings::default() }],
+        &[MemoryModule { name: "probe".into(), files, dependencies: vec![], friends: vec![], language }],
         &[stdlib_jar().expect("kotlin-stdlib in the Gradle cache"), jdk_image().expect("a JDK (JAVA_HOME)")],
     )
     .resolve_all();
     for (file, error) in &project.internal_errors {
         eprintln!("internal error in {}: {error}", kotlin[file.idx()].0);
     }
-    let settings = DiagnosticSettings::default();
+    let settings = DiagnosticSettings { compiler_version, ..Default::default() };
     let ids: Vec<FileId> = (0..kotlin.len() as u32).map(FileId::new).collect();
     let diagnostics = check_files(project.phase, &|f| &project.trees[f.idx()], &ids, &|_| &settings, project.diagnostics.into_iter().map(|(d, _)| d).collect());
     let mut lines: Vec<(usize, usize, usize, String)> = diagnostics

@@ -11,7 +11,8 @@ version=$1
 shift
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-"$root/target/release/examples/probe" "$@" | sort > "$tmp/ktrs" || echo "ktrs probe failed" >&2
+KTRS_PROBE_COMPILER_VERSION="$version" "$root/target/release/examples/probe" "$@" > "$tmp/ktrs.raw"
+sort "$tmp/ktrs.raw" > "$tmp/ktrs"
 # kotlinc prints `w: file:///abs/path:line:col message`; multi-line messages keep their first line.
 KOTLINC_GRADLE_STYLE=1 "$root/scripts/kotlinc.sh" "$version" "$@" 2>&1 | grep -E '^[ew]: ' | sed -E "s#file://$(pwd)/##; s#file://##" | sort > "$tmp/kotlinc" || true
 echo "--- kotlinc $version"
