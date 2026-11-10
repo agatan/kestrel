@@ -255,6 +255,8 @@ impl<'c, 'a> Collector<'c, 'a> {
                     self.visit_type_ref(arena, rcv.type_ref, signature.and_then(|s| s.receiver));
                 }
                 self.visit_parameters(arena, &f.value_parameters, signature.map(|s| s.value_parameters.as_slice()));
+                // `fun(): T {}` (a lambda's return type ref is implicit and skipped).
+                self.visit_type_ref(arena, f.return_type, return_type);
                 if let Some(b) = f.body {
                     self.visit_code(arena, b);
                 }

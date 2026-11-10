@@ -644,7 +644,7 @@ impl Resolver {
 
 /// `createParametersSubstitutor(...).substituteOrSelf(type)` restricted to the types that can
 /// appear in a type alias expansion.
-fn substitute_alias_arguments(ctx: TypeContext<'_>, map: &[(TypeParamId, Projection)], t: TypeId) -> Option<TypeId> {
+pub fn substitute_alias_arguments(ctx: TypeContext<'_>, map: &[(TypeParamId, Projection)], t: TypeId) -> Option<TypeId> {
     match t.kind() {
         TypeKind::Class { .. } | TypeKind::Error { .. } => {
             let args = t.type_arguments();
@@ -665,7 +665,7 @@ fn substitute_alias_arguments(ctx: TypeContext<'_>, map: &[(TypeParamId, Project
     }
 }
 
-fn substitute_alias_argument(ctx: TypeContext<'_>, map: &[(TypeParamId, Projection)], projection: Projection) -> Option<Projection> {
+pub fn substitute_alias_argument(ctx: TypeContext<'_>, map: &[(TypeParamId, Projection)], projection: Projection) -> Option<Projection> {
     let ty = projection.type_or_none()?;
     let simple = ktrs_sema::typesystem::type_utils::unwrap_to_simple_type_using_lower_bound(ty);
     let mapped = match simple.kind() {

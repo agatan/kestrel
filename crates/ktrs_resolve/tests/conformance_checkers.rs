@@ -21,6 +21,10 @@ use ktrs_sema::hir::FileId;
 
 /// Factories reported by the ported checkers.
 const FACTORIES: &[&str] = &[
+    // FirProjectionRelationChecker
+    "REDUNDANT_PROJECTION",
+    "CONFLICTING_PROJECTION",
+    "CONFLICTING_PROJECTION_IN_TYPEALIAS_EXPANSION",
     // FirClassVarianceChecker
     "TYPE_VARIANCE_CONFLICT_ERROR",
     "TYPE_VARIANCE_CONFLICT_IN_EXPANDED_TYPE",
