@@ -21,6 +21,8 @@ use ktrs_sema::hir::FileId;
 
 /// Factories reported by the ported checkers.
 const FACTORIES: &[&str] = &[
+    // Syntax errors (error elements of the parser; `KotlinLightParser.checkOrReportSyntaxErrors`)
+    "SYNTAX",
     // FirAnnotationExpressionChecker (argument constness), FirConstPropertyChecker,
     // FirAnnotationClassDeclarationChecker (default values)
     "ANNOTATION_ARGUMENT_MUST_BE_CONST",

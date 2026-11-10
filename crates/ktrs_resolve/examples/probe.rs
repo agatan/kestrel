@@ -37,14 +37,16 @@ fn main() {
     let diagnostics = check_files(project.phase, &|f| &project.trees[f.idx()], &ids, &|_| &settings, project.diagnostics.into_iter().map(|(d, _)| d).collect());
     let mut lines: Vec<(usize, usize, usize, String)> = diagnostics
         .into_iter()
-        .map(|d| {
+        .filter_map(|d| {
             let (name, text) = &kotlin[d.file.idx()];
-            let start = d.range(&project.trees[d.file.idx()]).map_or(0, |(s, _)| s as usize);
+            // A diagnostic whose positioning strategy finds no valid range is not reported
+            // (as `ktrs check`).
+            let start = d.range(&project.trees[d.file.idx()])?.0 as usize;
             let line_start = text[..start].rfind('\n').map_or(0, |i| i + 1);
             let line = text[..start].matches('\n').count() + 1;
             let column = text[line_start..start].chars().count() + 1;
             let severity = if d.severity == Severity::Error { "e" } else { "w" };
-            (d.file.idx(), line, column, format!("{severity}: {name}:{line}:{column} {}", messages::render_or_raw(d.factory, &d.args)))
+            Some((d.file.idx(), line, column, format!("{severity}: {name}:{line}:{column} {}", messages::render_or_raw(d.factory, &d.args))))
         })
         .collect();
     lines.sort();

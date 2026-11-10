@@ -95,7 +95,11 @@ pub fn check_file(input: &FileInput<'_>, checkers: &Checkers) -> Vec<Diagnostic>
     };
     let mut c = Collector { ctx, checkers, reporter: Reporter::new(file.id, input.settings) };
     c.visit_file();
-    c.reporter.diagnostics
+    let mut diagnostics = c.reporter.diagnostics;
+    // Reported by kotlinc while it parses the file; here with the file's other diagnostics so
+    // that every consumer (check, lint view) gets them.
+    diagnostics.extend(crate::diagnostics::syntax_errors(file.id, input.tree));
+    diagnostics
 }
 
 /// The JVM checkers' output for a file of `phase` (unfiltered, see [`finish_file`]). A run that

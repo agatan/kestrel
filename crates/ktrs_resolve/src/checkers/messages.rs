@@ -12,8 +12,11 @@
 /// that the released compiler does not register (newer upstream factories).
 fn entry(factory: &str) -> Option<&'static (&'static str, &'static str, &'static [&'static str])> {
     let all = super::message_table::MESSAGES;
-    all.binary_search_by(|(n, _, _)| (*n).cmp(factory)).ok().map(|i| &all[i])
+    all.binary_search_by(|(n, _, _)| (*n).cmp(factory)).ok().map(|i| &all[i]).or_else(|| SYNTAX_MESSAGES.iter().find(|(n, _, _)| *n == factory))
 }
+
+/// `FirSyntaxErrorsDefaultMessages` (raw FIR building; not part of the generated table).
+static SYNTAX_MESSAGES: [(&str, &str, &[&str]); 1] = [("SYNTAX", "Syntax error{0}.", &["OPTIONAL_COLON_TO_STRING"])];
 
 /// The default message pattern of a factory.
 pub fn pattern(factory: &str) -> Option<&'static str> {

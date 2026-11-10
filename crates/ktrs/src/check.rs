@@ -436,6 +436,11 @@ struct LintGroup {
 /// are reported; the result is the lint's exit code then.
 fn prepare_lint(detekt: &[ktrs_project::DetektTask], root_dir: &Path, auto_correct_override: Option<bool>, extra: &[crate::ExtraRules]) -> Result<Vec<LintGroup>, ExitCode> {
     let tasks: Vec<_> = detekt.iter().filter(|t| linted_task(t)).collect();
+    if detekt.is_empty() {
+        // The project does not apply detekt: only its compilations are checked.
+        eprintln!("no detekt tasks in the model: lint skipped");
+        return Ok(Vec::new());
+    }
     if tasks.is_empty() {
         eprintln!("error: no detekt tasks with a classpath (detektMain, ...) in the model");
         return Err(ExitCode::from(2));

@@ -55,6 +55,9 @@ pub enum Positioning {
     TypeArgumentListOfQualifierPart,
     /// A `SourceElementPositioningStrategies` entry of the checkers' factories.
     Strategy(crate::checkers::positioning::Strategy),
+    /// `SYNTAX_ERROR` on the offsets of an error element (`KtOffsetsOnlySourceElement`): the
+    /// element's own range; always valid.
+    SyntaxError,
 }
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
@@ -85,6 +88,9 @@ impl Diagnostic {
         if let Positioning::Strategy(s) = self.positioning {
             return crate::checkers::positioning::mark(tree, node, s);
         }
+        if self.positioning == Positioning::SyntaxError {
+            return Some((tree.start(node), tree.end(node)));
+        }
         // `PositioningStrategy.isValid`: diagnostics on elements ending in a syntax error are
         // not reported.
         if has_syntax_errors(tree, node) {
@@ -107,7 +113,7 @@ impl Diagnostic {
                 Some(s) => NodeId(s.0),
                 None => node,
             },
-            Positioning::Strategy(_) => unreachable!("handled above"),
+            Positioning::Strategy(_) | Positioning::SyntaxError => unreachable!("handled above"),
         };
         Some(mark_element(tree, target))
     }
@@ -273,4 +279,17 @@ impl DiagnosticSink {
         v.dedup_by(|a, b| a.file == b.file && a.source.node == b.source.node && a.factory == b.factory && a.args == b.args);
         v
     }
+}
+
+/// The syntax errors of a file, in document order: one `SYNTAX` diagnostic per error element the
+/// parser left behind (`KotlinLightParser.checkOrReportSyntaxErrors` with
+/// `DiagnosticReporter.toKotlinParsingErrorListener`). The argument is rendered as by
+/// `OPTIONAL_COLON_TO_STRING`.
+pub fn syntax_errors(file: FileId, tree: &SyntaxTree) -> Vec<Diagnostic> {
+    tree.errors()
+        .map(|(node, message)| {
+            let argument = if message.is_empty() { String::new() } else { format!(": {message}") };
+            Diagnostic::error(file, Source::real(Src(node.0)), Positioning::SyntaxError, "SYNTAX", vec![argument])
+        })
+        .collect()
 }
