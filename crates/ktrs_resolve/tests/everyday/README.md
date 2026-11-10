@@ -95,7 +95,13 @@ KTRS_EVERYDAY_REPORT=1 KTRS_EVERYDAY_OUT=/abs/report.txt \
 
 `scripts/everyday_expectations.sh 2.3.21` compiles every case with that compiler and writes
 `<name>.2.3.21.txt` only where its output differs from the baseline `<name>.txt` (and removes
-such a file when the outputs became equal). It also fails for the cases whose verdict differs in
-that version. The test compares ktrs with the baseline version; the version-keyed files document
-where compilers differ. To move the baseline, change `baseline` in the script, regenerate, and
+such a file when the outputs became equal). It exits with status 1 and lists the cases whose
+verdict differs in that version (for 2.3.21: two instance checks that became errors in 2.4).
+The test compares ktrs with the baseline version only; the version-keyed files document where
+compilers differ (2.3.21: 55 cases, mostly the position of `NO_VALUE_FOR_PARAMETER` and the
+text of `UNRESOLVED_REFERENCE`). They are complete as of the last run for that version: after
+adding or changing cases, run the script again for each version that has keyed files.
+
+For a Kotlin upgrade: run the script with the new version, read the keyed files it writes, then
+change `baseline` in the script, regenerate, delete the keyed files of the new baseline and
 review the diff of the `.txt` files together with `KNOWN_GAPS.txt`.

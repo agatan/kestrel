@@ -1,0 +1,2 @@
+error: 9:54 [CANNOT_INFER_PARAMETER_TYPE] Cannot infer type for type parameter 'R'. Specify it explicitly.
+error: 9:54 [UNRESOLVED_REFERENCE_WRONG_RECEIVER] Unresolved reference. None of the following candidates is applicable because of a receiver type mismatch:

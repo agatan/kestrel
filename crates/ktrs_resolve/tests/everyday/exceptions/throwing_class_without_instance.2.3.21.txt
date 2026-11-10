@@ -1,0 +1,2 @@
+error: 5:23 [NO_COMPANION_OBJECT] Classifier 'class IllegalStateException : RuntimeException' does not have a companion object, so it cannot be used as an expression.
+error: 5:23 [TYPE_MISMATCH] Type mismatch: inferred type is 'Unit', but 'Throwable' was expected.

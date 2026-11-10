@@ -1,0 +1,2 @@
+error: 4:53 [RETURN_TYPE_MISMATCH] Return type mismatch: expected 'String', actual 'Char'.
+error: 4:64 [ARGUMENT_TYPE_MISMATCH] Argument type mismatch: actual type is 'Char', but 'Int' was expected.

@@ -1,0 +1,2 @@
+error: 7:12 [NAMED_PARAMETER_NOT_FOUND] No parameter with name 'url' found.
+error: 7:12 [NO_VALUE_FOR_PARAMETER] No value passed for parameter 'path'.

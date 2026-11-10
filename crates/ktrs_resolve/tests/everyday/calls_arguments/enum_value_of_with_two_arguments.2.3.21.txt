@@ -1,0 +1,1 @@
+error: 6:54 [TOO_MANY_ARGUMENTS] Too many arguments for 'static fun valueOf(value: String): Level'.

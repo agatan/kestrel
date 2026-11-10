@@ -1,0 +1,1 @@
+error: 7:22 [ARGUMENT_TYPE_MISMATCH] Argument type mismatch: actual type is 'Unit', but '(String) -> Unit' was expected.

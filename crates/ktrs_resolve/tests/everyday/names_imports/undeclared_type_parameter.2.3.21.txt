@@ -1,0 +1,5 @@
+error: 4:32 [UNRESOLVED_REFERENCE] Unresolved reference 'T'.
+error: 4:45 [UNRESOLVED_REFERENCE] Unresolved reference 'T'.
+error: 4:49 [UNRESOLVED_REFERENCE] Unresolved reference 'T'.
+error: 4:59 [CANNOT_INFER_PARAMETER_TYPE] Cannot infer type for type parameter 'T'. Specify it explicitly.
+error: 4:59 [UNRESOLVED_REFERENCE_WRONG_RECEIVER] Unresolved reference. None of the following candidates is applicable because of a receiver type mismatch:

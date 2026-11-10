@@ -1,0 +1,1 @@
+error: 5:12 [INLINE_PROPERTY_WITH_BACKING_FIELD] Inline property cannot have a backing field.
