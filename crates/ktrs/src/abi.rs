@@ -2,23 +2,32 @@
 //! so that a declaration edit re-checks only the dependents that can see the edited declaration.
 //!
 //! A Kotlin file's declaration-level ("ABI") text drops bodies that cannot change declared
-//! types (see [`abi_drops`]). It is then split into:
+//! types (see [`drop_nodes`]). It is then split into:
 //! - tracked members: top-level and class-member functions and properties, keyed by name and
 //!   by the simple name of the containing class;
-//! - the structure: everything else (package, imports, classes with their headers, primary and
-//!   secondary constructors, enum entries, type aliases), plus the members that are used
-//!   without being named at the use site (operator conventions, members of `fun interface`s).
+//! - units: top-level classes (with their headers, constructors, enum entries, nested classes
+//!   and the members that are used without being named at the use site: operator conventions,
+//!   members of `fun interface`s) and type aliases, keyed by the names they declare;
+//! - the context (package, imports, file annotations), which gives the file's declarations
+//!   their meaning, and the package name;
+//! - the rest of the file (top-level operator conventions, declarations without a name), which
+//!   every dependent sees.
 //!
-//! A dependent session sees a tracked member when one of its files mentions the member's name,
-//! or mentions a class whose supertypes (by name, transitively) include the member's class
-//! (overrides, implementations and inherited members). A member whose text keeps its body
-//! (implicit type, `inline`, `const`, contracts) makes the names its text mentions visible too,
-//! since its type follows them. Everything is keyed by 32-bit name hashes: a collision only
-//! makes a session see more members than it needs.
+//! A dependent session sees a tracked member when its files, or the text of something it sees
+//! whose type follows the names it mentions (kept bodies, annotation arguments), mention the
+//! member's name, or mention a class whose supertypes (by name, transitively) include the
+//! member's class (overrides, implementations and inherited members). It sees a unit when one
+//! of the unit's names is mentioned by its files or by anything it sees (a type declared in a
+//! dependency reaches a dependent only through text the dependent sees: its own files, a seen
+//! member's signature, a seen class's header, a Java source), and the subclasses of the sealed
+//! classes it sees (exhaustiveness). It sees a file's context when it sees any declaration of
+//! the file, and the set of packages of its dependencies. Everything is keyed by 32-bit name
+//! hashes: a collision only makes a session see more than it needs.
 
 use std::hash::Hasher;
+use std::path::Path;
 
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 use serde::{Deserialize, Serialize};
 
 use crate::cache::{Key, KeyHasher};
@@ -33,16 +42,43 @@ pub struct Member {
     pub container: u32,
     /// Hash of the member's declaration-level text.
     pub text: Key,
-    /// Names mentioned by the member's text when it kept a body (its type may follow them).
-    pub body_mentions: Option<Vec<u32>>,
+    /// Names its declaration-level text mentions (the types of its signature).
+    pub mentions: Vec<u32>,
+    /// Names whose members can change what a dependent observes of this member: `mentions`
+    /// when the text kept a body (its type follows them), else the names in its annotation
+    /// arguments (constants rendered in diagnostics, such as deprecation messages).
+    pub closure: Vec<u32>,
+}
+
+/// A class or type alias with everything inside it except its tracked members, or (`always`)
+/// the part of a file every dependent sees.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Unit {
+    /// The names it declares (the class, its nested classes and enum entries; the alias).
+    pub names: Vec<u32>,
+    /// Hash of its declaration-level text without the tracked members.
+    pub text: Key,
+    /// Names its text mentions.
+    pub mentions: Vec<u32>,
+    /// Like [`Member::closure`]: names in annotation arguments and in members that kept a body.
+    pub closure: Vec<u32>,
+    /// Names in the supertype lists of its classes.
+    pub supers: Vec<u32>,
+    /// Names of its sealed classes.
+    pub sealed: Vec<u32>,
+    /// Seen by every dependent.
+    pub always: bool,
 }
 
 /// The ABI of a source file, split for name-based visibility.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct AbiSummary {
-    /// Hash of the declaration-level text without the tracked members.
-    pub structure: Key,
+    /// Hash of the package directive, imports and file annotations.
+    pub context: Key,
+    /// Hash of the package name.
+    pub package: Key,
     pub members: Vec<Member>,
+    pub units: Vec<Unit>,
     /// Names the file mentions (sorted, deduplicated).
     pub mentions: Vec<u32>,
     /// Classes declared in the file: (name, names in its supertype list).
@@ -74,8 +110,8 @@ fn declared_name(t: &SyntaxTree, n: NodeId) -> Option<&str> {
     t.children(n).find(|c| t.kind(*c) == IDENTIFIER).map(|c| t.node_text(c))
 }
 
-/// Source ranges of the bodies dropped from the declaration-level text, sorted.
-pub fn abi_drops(t: &SyntaxTree) -> Vec<(u32, u32)> {
+/// The nodes of the bodies dropped from the declaration-level text, in preorder.
+fn drop_nodes(t: &SyntaxTree) -> Vec<NodeId> {
     let mentions_contract = |n: NodeId| t.node_text(n).contains("contract");
     // The body of a function/accessor-like node: its BLOCK or the expression after `=`.
     let body = |n: NodeId| -> Option<NodeId> {
@@ -90,7 +126,7 @@ pub fn abi_drops(t: &SyntaxTree) -> Vec<(u32, u32)> {
         }
         None
     };
-    let mut drop: Vec<(u32, u32)> = Vec::new();
+    let mut drop: Vec<NodeId> = Vec::new();
     for n in t.descendants(NodeId::ROOT) {
         match t.kind(n) {
             FUN => {
@@ -101,7 +137,7 @@ pub fn abi_drops(t: &SyntaxTree) -> Vec<(u32, u32)> {
                 let params = t.children(n).position(|c| t.kind(c) == VALUE_PARAMETER_LIST);
                 let typed = params.is_some_and(|i| t.children(n).skip(i + 1).take_while(|c| *c != b).any(|c| t.kind(c) == TYPE_REFERENCE));
                 if (typed || t.kind(b) == BLOCK) && !mentions_contract(b) {
-                    drop.push((t.start(b), t.end(b)));
+                    drop.push(b);
                 }
             }
             PROPERTY => {
@@ -117,11 +153,11 @@ pub fn abi_drops(t: &SyntaxTree) -> Vec<(u32, u32)> {
                         EQ => after_eq = true,
                         PROPERTY_ACCESSOR if !has_modifier(t, c, INLINE_KEYWORD) => {
                             if let Some(b) = body(c).filter(|b| !mentions_contract(*b)) {
-                                drop.push((t.start(b), t.end(b)));
+                                drop.push(b);
                             }
                         }
                         k if after_eq && !k.is_token() => {
-                            drop.push((t.start(c), t.end(c)));
+                            drop.push(c);
                             after_eq = false;
                         }
                         _ => {}
@@ -130,7 +166,7 @@ pub fn abi_drops(t: &SyntaxTree) -> Vec<(u32, u32)> {
             }
             CLASS_INITIALIZER | SECONDARY_CONSTRUCTOR => {
                 if let Some(b) = t.children(n).find(|c| t.kind(*c) == BLOCK) {
-                    drop.push((t.start(b), t.end(b)));
+                    drop.push(b);
                 }
             }
             _ => {}
@@ -140,18 +176,16 @@ pub fn abi_drops(t: &SyntaxTree) -> Vec<(u32, u32)> {
     drop
 }
 
-/// `text[start..end]` with the `drops` inside it replaced by `{}` and the `cuts` removed.
-fn render(text: &str, start: u32, end: u32, drops: &[(u32, u32)], cuts: &[(u32, u32)]) -> String {
-    let mut edits: Vec<(u32, u32, &str)> = drops.iter().map(|&(s, e)| (s, e, "{}")).chain(cuts.iter().map(|&(s, e)| (s, e, "#"))).collect();
-    edits.sort();
+/// `text[start..end]` with the `drops` inside it replaced by `{}`.
+fn render(text: &str, start: u32, end: u32, drops: &[(u32, u32)]) -> String {
     let mut out = String::with_capacity((end - start) as usize);
     let mut pos = start;
-    for (s, e, with) in edits {
+    for &(s, e) in drops {
         if s < pos || e > end || s < start {
             continue;
         }
         out.push_str(&text[pos as usize..s as usize]);
-        out.push_str(with);
+        out.push_str("{}");
         pos = e;
     }
     out.push_str(&text[pos as usize..end as usize]);
@@ -161,78 +195,113 @@ fn render(text: &str, start: u32, end: u32, drops: &[(u32, u32)], cuts: &[(u32, 
 /// The declaration-level text of a parsed `.kt` file.
 #[cfg(test)]
 pub fn abi_text_of(t: &SyntaxTree, text: &str) -> String {
-    render(text, 0, text.len() as u32, &abi_drops(t), &[])
+    let drops: Vec<(u32, u32)> = drop_nodes(t).into_iter().map(|b| (t.start(b), t.end(b))).collect();
+    render(text, 0, text.len() as u32, &drops)
 }
 
-fn identifiers(t: &SyntaxTree, n: NodeId) -> Vec<u32> {
-    let mut v: Vec<u32> = t.descendants(n).filter(|c| t.kind(*c) == IDENTIFIER).map(|c| name_hash(t.node_text(c))).collect();
+/// Marks of nodes (by id): the root of a dropped body or of a tracked member.
+const DROP: u8 = 1;
+const CUT: u8 = 2;
+
+/// Walks the tokens inside `n` (whitespace and comments excluded), skipping dropped bodies
+/// (reported once each as `None`) and, with `skip_cuts`, tracked members.
+fn walk(t: &SyntaxTree, marks: &[u8], n: NodeId, skip_cuts: bool, mut f: impl FnMut(Option<NodeId>)) {
+    let end = t.subtree_end(n);
+    let mut i = n.0 + 1;
+    while i < end {
+        let id = NodeId(i);
+        let k = t.kind(id);
+        match marks[i as usize] {
+            DROP => {
+                f(None);
+                i = t.subtree_end(id);
+            }
+            CUT if skip_cuts => i = t.subtree_end(id),
+            _ if k == DOC_COMMENT => i = t.subtree_end(id),
+            _ => {
+                if k.is_token() && !k.is_trivia() {
+                    f(Some(id));
+                }
+                i += 1;
+            }
+        }
+    }
+}
+
+fn sorted(mut v: Vec<u32>) -> Vec<u32> {
     v.sort_unstable();
     v.dedup();
     v
 }
 
-/// Hash of the tokens outside the `cuts` (whitespace and comments excluded, so that adding or
-/// removing a cut member leaves no trace); a dropped body counts as one `{}` token.
-fn structure_key(t: &SyntaxTree, drops: &[(u32, u32)], cuts: &[(u32, u32)]) -> Key {
-    let inside = |ranges: &[(u32, u32)], start: u32| -> Option<(u32, u32)> {
-        let i = ranges.partition_point(|r| r.0 <= start);
-        ranges[..i].iter().rev().find(|r| start < r.1).copied()
-    };
-    let mut h = KeyHasher::new("structure");
-    let mut last_drop = None;
-    let docs: Vec<(u32, u32)> = t.descendants(NodeId::ROOT).filter(|n| t.kind(*n) == DOC_COMMENT).map(|n| (t.start(n), t.end(n))).collect();
-    for n in t.descendants(NodeId::ROOT) {
-        let k = t.kind(n);
-        if !k.is_token() || matches!(k, WHITE_SPACE | EOL_COMMENT | BLOCK_COMMENT | SHEBANG_COMMENT | DOC_COMMENT) {
+/// Names (identifiers) inside `n` outside dropped bodies (and tracked members, with `skip_cuts`).
+fn identifiers(t: &SyntaxTree, marks: &[u8], n: NodeId, skip_cuts: bool) -> Vec<u32> {
+    let mut v = Vec::new();
+    walk(t, marks, n, skip_cuts, |c| {
+        if let Some(c) = c.filter(|c| t.kind(*c) == IDENTIFIER) {
+            v.push(name_hash(t.node_text(c)));
+        }
+    });
+    sorted(v)
+}
+
+/// Whether a dropped body lies inside `n`.
+fn has_drop(t: &SyntaxTree, marks: &[u8], n: NodeId) -> bool {
+    marks[n.0 as usize + 1..t.subtree_end(n) as usize].contains(&DROP)
+}
+
+/// Names in the annotation arguments inside `n` (see [`Member::closure`]) outside dropped bodies
+/// and tracked members, and with `kept_members` those of the untracked functions and properties
+/// that kept their body.
+fn closure_names(t: &SyntaxTree, marks: &[u8], n: NodeId, kept_members: bool) -> Vec<u32> {
+    let mut v = Vec::new();
+    let end = t.subtree_end(n);
+    let mut i = n.0 + 1;
+    while i < end {
+        let id = NodeId(i);
+        if marks[i as usize] != 0 {
+            i = t.subtree_end(id);
             continue;
         }
-        let start = t.start(n);
-        if inside(cuts, start).is_some() || inside(&docs, start).is_some() {
-            continue;
-        }
-        if let Some(d) = inside(drops, start) {
-            if last_drop != Some(d) {
-                h.str("{}");
-                last_drop = Some(d);
+        match t.kind(id) {
+            ANNOTATION_ENTRY => {
+                for a in t.children(id).filter(|c| t.kind(*c) == VALUE_ARGUMENT_LIST) {
+                    v.extend(identifiers(t, marks, a, true));
+                }
             }
-            continue;
+            FUN | PROPERTY if kept_members && !has_drop(t, marks, id) => {
+                v.extend(identifiers(t, marks, id, true));
+                i = t.subtree_end(id);
+                continue;
+            }
+            _ => {}
         }
-        h.str(t.node_text(n));
+        i += 1;
     }
-    h.finish()
+    sorted(v)
 }
 
 /// The summary of a parsed `.kt` file.
 pub fn summarize_kotlin(t: &SyntaxTree, text: &str) -> AbiSummary {
-    let drops = abi_drops(t);
-    let mut members = Vec::new();
-    let mut cuts = Vec::new();
-    let mut classes = Vec::new();
-    let implicit: FxHashSet<u32> = IMPLICITLY_CALLED.iter().map(|n| name_hash(n)).collect();
-    let track = |n: NodeId, container: u32, members: &mut Vec<Member>, cuts: &mut Vec<(u32, u32)>| {
-        let Some(name) = declared_name(t, n) else { return };
-        let name = name_hash(name);
-        if implicit.contains(&name) || has_modifier(t, n, OPERATOR_KEYWORD) {
-            return;
-        }
-        let (start, end) = (t.start(n), t.end(n));
-        let member_text = render(text, start, end, &drops, &[]);
-        let kept_body = !drops.iter().any(|&(s, e)| s >= start && e <= end);
-        let body_mentions = kept_body.then(|| identifiers(t, n));
-        members.push(Member { name, container, text: KeyHasher::new("member").str(&member_text).finish(), body_mentions });
-        cuts.push((start, end));
-    };
-    for n in t.children(NodeId::ROOT) {
-        if matches!(t.kind(n), FUN | PROPERTY) {
-            track(n, 0, &mut members, &mut cuts);
-        }
+    let drops = drop_nodes(t);
+    let drop_ranges: Vec<(u32, u32)> = drops.iter().map(|b| (t.start(*b), t.end(*b))).collect();
+    let mut marks = vec![0u8; t.len()];
+    for d in &drops {
+        marks[d.0 as usize] = DROP;
     }
+    let implicit: FxHashSet<u32> = IMPLICITLY_CALLED.iter().map(|n| name_hash(n)).collect();
+    let trackable = |n: NodeId| {
+        matches!(t.kind(n), FUN | PROPERTY) && declared_name(t, n).is_some_and(|d| !implicit.contains(&name_hash(d))) && !has_modifier(t, n, OPERATOR_KEYWORD)
+    };
+    // Tracked members: (node, container).
+    let mut tracked: Vec<(NodeId, u32)> = t.children(NodeId::ROOT).filter(|n| trackable(*n)).map(|n| (n, 0)).collect();
+    let mut classes = Vec::new();
     for n in t.descendants(NodeId::ROOT) {
         if !matches!(t.kind(n), CLASS | OBJECT_DECLARATION) {
             continue;
         }
         let name = declared_name(t, n).map(name_hash).unwrap_or(0);
-        let supers = t.children(n).find(|c| t.kind(*c) == SUPER_TYPE_LIST).map(|l| identifiers(t, l)).unwrap_or_default();
+        let supers = t.children(n).find(|c| t.kind(*c) == SUPER_TYPE_LIST).map(|l| identifiers(t, &marks, l, false)).unwrap_or_default();
         if name != 0 {
             classes.push((name, supers));
         }
@@ -241,99 +310,332 @@ pub fn summarize_kotlin(t: &SyntaxTree, text: &str) -> AbiSummary {
             continue;
         }
         let Some(body) = t.children(n).find(|c| t.kind(*c) == CLASS_BODY) else { continue };
-        for m in t.children(body) {
-            if matches!(t.kind(m), FUN | PROPERTY) {
-                track(m, name, &mut members, &mut cuts);
-            }
-        }
+        tracked.extend(t.children(body).filter(|m| trackable(*m)).map(|m| (m, name)));
     }
-    cuts.sort();
-    let structure = structure_key(t, &drops, &cuts);
-    AbiSummary { structure, members, mentions: identifiers(t, NodeId::ROOT), classes }
-}
-
-/// The summary of a file that is not split (Java sources, scripts): all of it is structure,
-/// and every identifier-like word counts as mentioned.
-pub fn summarize_whole(text: &str) -> AbiSummary {
-    let mut mentions: Vec<u32> = text
-        .split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '$'))
-        .filter(|w| w.chars().next().is_some_and(|c| c.is_alphabetic() || c == '_'))
-        .map(name_hash)
+    for (n, _) in &tracked {
+        marks[n.0 as usize] = CUT;
+    }
+    let members = tracked
+        .iter()
+        .map(|&(n, container)| {
+            let member_text = render(text, t.start(n), t.end(n), &drop_ranges);
+            let mentions = identifiers(t, &marks, n, false);
+            let closure = if has_drop(t, &marks, n) { closure_names(t, &marks, n, false) } else { mentions.clone() };
+            Member {
+                name: declared_name(t, n).map(name_hash).unwrap_or(0),
+                container,
+                text: KeyHasher::new("member").str(&member_text).finish(),
+                mentions,
+                closure,
+            }
+        })
         .collect();
-    mentions.sort_unstable();
-    mentions.dedup();
-    AbiSummary { structure: KeyHasher::new("whole").str(text).finish(), members: Vec::new(), mentions, classes: Vec::new() }
-}
-
-/// The key of what a session sees of the files of the sessions it depends on (`deps`), given
-/// the names its own files mention.
-pub fn visible_dependency_key(own: &[&AbiSummary], deps: &[(&std::path::Path, &AbiSummary)]) -> Key {
-    let mut mentioned: FxHashSet<u32> = own.iter().flat_map(|s| s.mentions.iter().copied()).collect();
-    // Supertype names by class name, over the session and its dependencies.
-    let mut supers: rustc_hash::FxHashMap<u32, Vec<u32>> = rustc_hash::FxHashMap::default();
-    for s in own.iter().copied().chain(deps.iter().map(|(_, s)| *s)) {
-        for (c, sup) in &s.classes {
-            supers.entry(*c).or_default().extend(sup.iter().copied());
+    // Hashes the tokens of `n` outside tracked members; a dropped body counts as one `{}` token.
+    let tokens = |h: &mut KeyHasher, n: NodeId| {
+        walk(t, &marks, n, true, |c| {
+            h.str(c.map_or("{}", |c| t.node_text(c)));
+        });
+    };
+    let mut context = KeyHasher::new("context");
+    let mut package = KeyHasher::new("package");
+    let mut rest = KeyHasher::new("rest");
+    let mut rest_mentions = Vec::new();
+    let mut has_rest = false;
+    let mut units = Vec::new();
+    for n in t.children(NodeId::ROOT) {
+        let k = t.kind(n);
+        if k.is_trivia() || marks[n.0 as usize] == CUT {
+            continue;
+        }
+        match k {
+            PACKAGE_DIRECTIVE | IMPORT_LIST | FILE_ANNOTATION_LIST => {
+                tokens(&mut context, n);
+                if k == PACKAGE_DIRECTIVE {
+                    tokens(&mut package, n);
+                }
+            }
+            CLASS | OBJECT_DECLARATION | TYPEALIAS if declared_name(t, n).is_some() => {
+                let (mut names, mut supers, mut sealed) = (Vec::new(), Vec::new(), Vec::new());
+                for c in std::iter::once(n).chain(t.descendants(n)) {
+                    match t.kind(c) {
+                        CLASS | OBJECT_DECLARATION | ENUM_ENTRY | TYPEALIAS => {
+                            if let Some(name) = declared_name(t, c).map(name_hash) {
+                                names.push(name);
+                                if has_modifier(t, c, SEALED_KEYWORD) {
+                                    sealed.push(name);
+                                }
+                            }
+                        }
+                        SUPER_TYPE_LIST => supers.extend(identifiers(t, &marks, c, true)),
+                        _ => {}
+                    }
+                }
+                let mut h = KeyHasher::new("unit");
+                tokens(&mut h, n);
+                units.push(Unit {
+                    names: sorted(names),
+                    text: h.finish(),
+                    mentions: identifiers(t, &marks, n, true),
+                    closure: closure_names(t, &marks, n, true),
+                    supers: sorted(supers),
+                    sealed: sorted(sealed),
+                    always: false,
+                });
+            }
+            _ => {
+                walk(t, &marks, n, true, |c| {
+                    rest.str(c.map_or("{}", |c| t.node_text(c)));
+                    has_rest = true;
+                });
+                rest_mentions.extend(identifiers(t, &marks, n, true));
+            }
         }
     }
-    let mut classes: FxHashSet<u32> = FxHashSet::default();
-    let grow_classes = |names: &mut dyn Iterator<Item = u32>, classes: &mut FxHashSet<u32>| {
-        let mut stack: Vec<u32> = names.filter(|n| supers.contains_key(n)).collect();
-        while let Some(c) = stack.pop() {
-            if classes.insert(c) {
-                stack.extend(supers.get(&c).into_iter().flatten().copied());
+    if has_rest {
+        let mentions = sorted(rest_mentions);
+        units.push(Unit { names: Vec::new(), text: rest.finish(), closure: mentions.clone(), mentions, supers: Vec::new(), sealed: Vec::new(), always: true });
+    }
+    let all = sorted(t.descendants(NodeId::ROOT).filter(|c| t.kind(*c) == IDENTIFIER).map(|c| name_hash(t.node_text(c))).collect());
+    AbiSummary { context: context.finish(), package: package.finish(), members, units, mentions: all, classes }
+}
+
+/// The summary of a file that is not split (Java sources, scripts): all of it is seen by every
+/// dependent, and every identifier-like word counts as mentioned.
+pub fn summarize_whole(text: &str) -> AbiSummary {
+    let mentions = sorted(
+        text.split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '$'))
+            .filter(|w| w.chars().next().is_some_and(|c| c.is_alphabetic() || c == '_'))
+            .map(name_hash)
+            .collect(),
+    );
+    let whole = Unit {
+        names: Vec::new(),
+        text: KeyHasher::new("whole").str(text).finish(),
+        mentions: mentions.clone(),
+        closure: Vec::new(),
+        supers: Vec::new(),
+        sealed: Vec::new(),
+        always: true,
+    };
+    AbiSummary { context: 0, package: 0, members: Vec::new(), units: vec![whole], mentions, classes: Vec::new() }
+}
+
+/// A source file of a session.
+pub struct SourceFile<'a> {
+    pub path: &'a Path,
+    pub summary: &'a AbiSummary,
+    pub session: usize,
+}
+
+/// Name indexes over the source files of all sessions, to compute what each session sees of
+/// its dependencies ([`DependencyIndex::visible_key`]).
+pub struct DependencyIndex<'a> {
+    files: Vec<SourceFile<'a>>,
+    /// Files by session.
+    by_session: Vec<Vec<u32>>,
+    /// (file, index in the file) of every member and unit.
+    members: Vec<(u32, u32)>,
+    units: Vec<(u32, u32)>,
+    /// Units seen by every dependent.
+    always: Vec<u32>,
+    members_by_name: FxHashMap<u32, Vec<u32>>,
+    members_by_container: FxHashMap<u32, Vec<u32>>,
+    units_by_name: FxHashMap<u32, Vec<u32>>,
+    /// Units by the sealed class names in their supertype lists.
+    units_by_sealed_super: FxHashMap<u32, Vec<u32>>,
+    /// Supertype names by class name.
+    supers: FxHashMap<u32, Vec<u32>>,
+}
+
+/// A step of [`DependencyIndex::visible_key`].
+enum Work {
+    /// A name whose members the session sees (it also sees the name's units).
+    Mention(u32),
+    /// A name whose units the session sees.
+    Seen(u32),
+    /// A class whose members the session sees (and those of its supertypes).
+    Class(u32),
+}
+
+impl<'a> DependencyIndex<'a> {
+    pub fn new(files: Vec<SourceFile<'a>>, sessions: usize) -> DependencyIndex<'a> {
+        let sealed: FxHashSet<u32> = files.iter().flat_map(|f| f.summary.units.iter().flat_map(|u| u.sealed.iter().copied())).collect();
+        let mut x = DependencyIndex {
+            files: Vec::new(),
+            by_session: vec![Vec::new(); sessions],
+            members: Vec::new(),
+            units: Vec::new(),
+            always: Vec::new(),
+            members_by_name: FxHashMap::default(),
+            members_by_container: FxHashMap::default(),
+            units_by_name: FxHashMap::default(),
+            units_by_sealed_super: FxHashMap::default(),
+            supers: FxHashMap::default(),
+        };
+        for (fi, f) in files.iter().enumerate() {
+            let fi = fi as u32;
+            x.by_session[f.session].push(fi);
+            for (i, m) in f.summary.members.iter().enumerate() {
+                let id = x.members.len() as u32;
+                x.members.push((fi, i as u32));
+                x.members_by_name.entry(m.name).or_default().push(id);
+                if m.container != 0 {
+                    x.members_by_container.entry(m.container).or_default().push(id);
+                }
+            }
+            for (i, u) in f.summary.units.iter().enumerate() {
+                let id = x.units.len() as u32;
+                x.units.push((fi, i as u32));
+                if u.always {
+                    x.always.push(id);
+                }
+                for n in &u.names {
+                    x.units_by_name.entry(*n).or_default().push(id);
+                }
+                for s in u.supers.iter().filter(|s| sealed.contains(s)) {
+                    x.units_by_sealed_super.entry(*s).or_default().push(id);
+                }
+            }
+            for (c, sup) in &f.summary.classes {
+                x.supers.entry(*c).or_default().extend(sup.iter().copied());
             }
         }
-    };
-    grow_classes(&mut mentioned.iter().copied(), &mut classes);
-    let members: Vec<(usize, usize, &Member)> =
-        deps.iter().enumerate().flat_map(|(f, (_, s))| s.members.iter().enumerate().map(move |(i, m)| (f, i, m))).collect();
-    let mut visible = vec![false; members.len()];
-    loop {
-        let mut grew = false;
-        for (k, (_, _, m)) in members.iter().enumerate() {
-            if visible[k] || !(mentioned.contains(&m.name) || (m.container != 0 && classes.contains(&m.container))) {
-                continue;
+        x.files = files;
+        x
+    }
+
+    fn member(&self, id: u32) -> (u32, &Member) {
+        let (f, i) = self.members[id as usize];
+        (f, &self.files[f as usize].summary.members[i as usize])
+    }
+
+    fn unit(&self, id: u32) -> (u32, &Unit) {
+        let (f, i) = self.units[id as usize];
+        (f, &self.files[f as usize].summary.units[i as usize])
+    }
+
+    /// The key of what `session` sees of the files of the sessions it depends on (`deps`, by
+    /// session index; false for the session itself).
+    pub fn visible_key(&self, session: usize, deps: &[bool]) -> Key {
+        let is_dep = |f: u32| deps[self.files[f as usize].session];
+        let mut mentioned: FxHashSet<u32> = FxHashSet::default();
+        let mut seen: FxHashSet<u32> = FxHashSet::default();
+        let mut classes: FxHashSet<u32> = FxHashSet::default();
+        let mut member_seen = vec![false; self.members.len()];
+        let mut unit_seen = vec![false; self.units.len()];
+        let mut work: Vec<Work> = Vec::new();
+        let see = |f: u32, mentions: &[u32], closure: &[u32], seen: &mut bool, work: &mut Vec<Work>| {
+            if is_dep(f) && !std::mem::replace(seen, true) {
+                work.extend(mentions.iter().map(|n| Work::Seen(*n)));
+                work.extend(closure.iter().map(|n| Work::Mention(*n)));
             }
-            visible[k] = true;
-            if let Some(body) = &m.body_mentions {
-                let new: Vec<u32> = body.iter().copied().filter(|n| mentioned.insert(*n)).collect();
-                if !new.is_empty() {
-                    grow_classes(&mut new.into_iter(), &mut classes);
-                    grew = true;
+        };
+        let see_member = |id: u32, member_seen: &mut [bool], work: &mut Vec<Work>| {
+            let (f, m) = self.member(id);
+            see(f, &m.mentions, &m.closure, &mut member_seen[id as usize], work);
+        };
+        let see_unit = |id: u32, unit_seen: &mut [bool], work: &mut Vec<Work>| {
+            let (f, u) = self.unit(id);
+            see(f, &u.mentions, &u.closure, &mut unit_seen[id as usize], work);
+        };
+        for &f in &self.by_session[session] {
+            work.extend(self.files[f as usize].summary.mentions.iter().map(|n| Work::Mention(*n)));
+        }
+        for &id in &self.always {
+            see_unit(id, &mut unit_seen, &mut work);
+        }
+        while let Some(w) = work.pop() {
+            match w {
+                Work::Mention(n) => {
+                    if mentioned.insert(n) {
+                        work.push(Work::Seen(n));
+                        for id in self.members_by_name.get(&n).into_iter().flatten() {
+                            see_member(*id, &mut member_seen, &mut work);
+                        }
+                        if self.supers.contains_key(&n) {
+                            work.push(Work::Class(n));
+                        }
+                    }
+                }
+                Work::Class(c) => {
+                    if classes.insert(c) {
+                        for id in self.members_by_container.get(&c).into_iter().flatten() {
+                            see_member(*id, &mut member_seen, &mut work);
+                        }
+                        work.extend(self.supers.get(&c).into_iter().flatten().map(|s| Work::Class(*s)));
+                    }
+                }
+                Work::Seen(n) => {
+                    if seen.insert(n) {
+                        for id in self.units_by_name.get(&n).into_iter().flatten().chain(self.units_by_sealed_super.get(&n).into_iter().flatten()) {
+                            see_unit(*id, &mut unit_seen, &mut work);
+                        }
+                    }
                 }
             }
         }
-        if !grew {
-            break;
+        let mut h = KeyHasher::new("visible dependencies");
+        let mut packages: Vec<Key> =
+            (0..deps.len()).filter(|s| deps[*s]).flat_map(|s| self.by_session[s].iter().map(|f| self.files[*f as usize].summary.package)).collect();
+        packages.sort_unstable();
+        packages.dedup();
+        for p in packages {
+            h.key(p);
         }
+        // By file and content, not position: adding an unseen declaration changes nothing.
+        let mut units: Vec<(u32, Key)> = (0..self.units.len() as u32).filter(|id| unit_seen[*id as usize]).map(|id| (self.units[id as usize].0, self.unit(id).1.text)).collect();
+        let mut members: Vec<(u32, u32, u32, Key)> = (0..self.members.len() as u32)
+            .filter(|id| member_seen[*id as usize])
+            .map(|id| {
+                let (f, m) = self.member(id);
+                (f, m.container, m.name, m.text)
+            })
+            .collect();
+        units.sort_unstable();
+        members.sort_unstable();
+        let mut files: Vec<u32> = units.iter().map(|u| u.0).chain(members.iter().map(|m| m.0)).collect();
+        files.sort_unstable();
+        files.dedup();
+        for f in files {
+            let file = &self.files[f as usize];
+            h.str("file").path(file.path).key(file.summary.context);
+        }
+        for (f, text) in units {
+            h.str("unit").path(self.files[f as usize].path).key(text);
+        }
+        for (f, container, name, text) in members {
+            h.str("member").path(self.files[f as usize].path).u64(u64::from(container)).u64(u64::from(name)).key(text);
+        }
+        h.finish()
     }
-    let mut h = KeyHasher::new("visible dependencies");
-    for (path, s) in deps {
-        h.path(path).key(s.structure);
-    }
-    // By file and content, not position: adding an invisible member changes nothing.
-    let mut seen: Vec<(usize, u32, u32, Key)> = members.iter().enumerate().filter(|(k, _)| visible[*k]).map(|(_, (f, _, m))| (*f, m.container, m.name, m.text)).collect();
-    seen.sort_unstable();
-    for (f, container, name, text) in seen {
-        h.path(deps[f].0).u64(u64::from(container)).u64(u64::from(name)).key(text);
-    }
-    h.finish()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::Path;
 
     fn summary(text: &str) -> AbiSummary {
         summarize_kotlin(&ktrs_syntax::parse_file(text), text)
     }
 
-    /// The key a session whose only file is `user` sees of a dependency whose only file is `dep`.
+    /// The key a session whose only file is `user` sees of a dependency with the files `deps`
+    /// (Kotlin, or Java when the name is given: `("J.java", text)`).
+    fn seen_files(user: &str, deps: &[(&str, &str)]) -> Key {
+        let u = summary(user);
+        let d: Vec<AbiSummary> = deps.iter().map(|(p, t)| if p.ends_with(".java") { summarize_whole(t) } else { summary(t) }).collect();
+        let mut files = vec![SourceFile { path: Path::new("user.kt"), summary: &u, session: 0 }];
+        files.extend(d.iter().zip(deps).map(|(s, (p, _))| SourceFile { path: Path::new(*p), summary: s, session: 1 }));
+        DependencyIndex::new(files, 2).visible_key(0, &[false, true])
+    }
+
+    fn seen_all(user: &str, deps: &[&str]) -> Key {
+        let paths: Vec<String> = (0..deps.len()).map(|i| format!("dep{i}.kt")).collect();
+        let files: Vec<(&str, &str)> = paths.iter().map(|p| p.as_str()).zip(deps.iter().copied()).collect();
+        seen_files(user, &files)
+    }
+
     fn seen(user: &str, dep: &str) -> Key {
-        let (u, d) = (summary(user), summary(dep));
-        visible_dependency_key(&[&u], &[(Path::new("dep.kt"), &d)])
+        seen_all(user, &[dep])
     }
 
     #[test]
@@ -358,6 +660,14 @@ mod tests {
     }
 
     #[test]
+    fn annotation_arguments_make_their_dependencies_visible() {
+        let dep = |v: &str| format!("@Deprecated(MESSAGE) fun a() {{}}\nconst val MESSAGE = \"{v}\"");
+        assert_ne!(seen("fun main() { a() }", &dep("x")), seen("fun main() { a() }", &dep("y")));
+        let dep = |v: &str| format!("@Deprecated(MESSAGE) class A\nconst val MESSAGE = \"{v}\"");
+        assert_ne!(seen("val a: A? = null", &dep("x")), seen("val a: A? = null", &dep("y")));
+    }
+
+    #[test]
     fn members_of_supertypes_of_mentioned_classes_are_visible() {
         // An implementation of `I` (through `B`) sees abstract members added to `I`.
         let user = "class C : B()";
@@ -368,14 +678,61 @@ mod tests {
     }
 
     #[test]
-    fn structure_and_implicitly_called_members_are_always_visible() {
-        let user = "fun main() {}";
+    fn classes_and_aliases_are_seen_by_name() {
+        let user = "fun main() { D() }";
         assert_ne!(seen(user, "class D"), seen(user, "class D : Runnable"));
-        assert_ne!(seen(user, "class D"), seen(user, "class D\nclass E"));
-        assert_ne!(seen(user, "enum class E { A }"), seen(user, "enum class E { A, B }"));
-        assert_ne!(seen(user, "typealias T = Int"), seen(user, "typealias T = Long"));
-        assert_ne!(seen(user, "class D"), seen(user, "class D\noperator fun D.plus(d: D) = d"));
+        assert_ne!(seen(user, "enum class D { A }"), seen(user, "enum class D { A, B }"));
         assert_ne!(seen(user, "class D { override fun equals(other: Any?) = true }"), seen(user, "class D"));
+        assert_ne!(seen(user, "class D { operator fun plus(d: D) = d }"), seen(user, "class D"));
+        // Classes and aliases nobody mentions.
+        assert_eq!(seen(user, "class D"), seen(user, "class D\nclass E"));
+        assert_eq!(seen(user, "class D\nclass E"), seen(user, "class D\nclass E : Runnable"));
+        assert_eq!(seen(user, "class D\ntypealias T = Int"), seen(user, "class D\ntypealias T = Long"));
+        assert_ne!(seen("val t: T = 1", "typealias T = Int"), seen("val t: T = 1", "typealias T = Long"));
+        // Nested classes are part of their top-level class.
+        assert_ne!(seen("val n: D.N? = null", "class D { class N }"), seen("val n: D.N? = null", "class D { class N : Runnable }"));
+    }
+
+    #[test]
+    fn types_reach_dependents_through_what_they_see() {
+        // `a()` returns a `D`: its supertypes, and theirs, matter to the user.
+        let user = "fun main() { a().x() }";
+        let dep = |sup: &str| format!("fun a(): D = D()\nclass D : E()\nopen class E{sup}");
+        assert_ne!(seen(user, &dep("")), seen(user, &dep(" : Runnable")));
+        // Across files of the dependency, and through an implicit type.
+        assert_ne!(seen_all(user, &["fun a(): D = D()", "class D"]), seen_all(user, &["fun a(): D = D()", "class D : Runnable"]));
+        let f = "fun a() = b()\nfun b(): D = D()";
+        assert_ne!(seen_all(user, &[f, "class D"]), seen_all(user, &[f, "class D : Runnable"]));
+        // Through a Java source.
+        let java = ("J.java", "class J { static D get() { return null; } }");
+        assert_ne!(seen_files("fun main() { J.get() }", &[java, ("d.kt", "class D")]), seen_files("fun main() { J.get() }", &[java, ("d.kt", "class D : Runnable")]));
+    }
+
+    #[test]
+    fn subclasses_of_seen_sealed_classes_are_visible() {
+        let user = "fun f(s: S) = when (s) { is A -> 1 }";
+        assert_ne!(seen_all(user, &["sealed class S", "class A : S()"]), seen_all(user, &["sealed class S", "class A : S()", "class B : S()"]));
+        // Subclasses of classes that are not sealed.
+        let user = "fun f(s: O) = 1";
+        assert_eq!(seen_all(user, &["open class O", "class A : O()"]), seen_all(user, &["open class O", "class A : O()", "class B : O()"]));
+    }
+
+    #[test]
+    fn contexts_are_seen_with_their_declarations() {
+        let user = "fun main() { a() }";
+        assert_ne!(seen(user, "import x.Y\nfun a(): Y = Y()"), seen(user, "import z.Y\nfun a(): Y = Y()"));
+        assert_eq!(seen_all(user, &["fun a() {}", "import x.Y\nclass B"]), seen_all(user, &["fun a() {}", "import z.Y\nclass B"]));
+        // A new package is seen by every dependent; a new file in a known package is not.
+        assert_ne!(seen_all(user, &["package p\nfun a() {}"]), seen_all(user, &["package p\nfun a() {}", "package q\nclass B"]));
+        assert_eq!(seen_all(user, &["package p\nfun a() {}"]), seen_all(user, &["package p\nfun a() {}", "package p\nclass B"]));
+    }
+
+    #[test]
+    fn top_level_operators_and_java_sources_are_always_visible() {
+        let user = "fun main() {}";
+        assert_ne!(seen(user, "class D"), seen(user, "class D\noperator fun D.plus(d: D) = d"));
+        assert_ne!(seen_files(user, &[("J.java", "class J {}")]), seen_files(user, &[("J.java", "class J { int x; }")]));
+        let user = "val f: F? = null";
         assert_ne!(seen(user, "fun interface F { fun f(x: Int) }"), seen(user, "fun interface F { fun f(x: Long) }"));
     }
 }

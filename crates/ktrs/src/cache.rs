@@ -4,7 +4,7 @@
 //! - type check, per compilation (session): the session fingerprint ([`session_keys`]) covers
 //!   the ktrs executable, the JDK image, the compilation's settings, the contents of its Kotlin
 //!   and Java sources, the metadata of its binary classpath and what it can see of the sources
-//!   of the sessions it depends on, transitively (`abi::visible_dependency_key`). The cached value is what
+//!   of the sessions it depends on, transitively (`abi::DependencyIndex::visible_key`). The cached value is what
 //!   the session contributes to the report after kotlinc's per-compilation filtering.
 //! - lint, per (detekt task group, file): the key covers the group's settings (configuration and
 //!   custom rule file contents), the file's path and content and, for groups linting with type
@@ -30,7 +30,7 @@ use ktrs_project::Project;
 pub type Key = u128;
 
 /// Bumped when the meaning of cached values changes without a change of the executable.
-const FORMAT: &str = "ktrs-check-cache-3";
+const FORMAT: &str = "ktrs-check-cache-4";
 
 pub struct KeyHasher(SipHasher13);
 
@@ -221,12 +221,17 @@ pub fn session_keys(project: &Project, environment: Key, contents: &FxHashMap<Pa
             h.finish()
         })
         .collect();
-    fn sources<'a>(s: &'a ktrs_project::Session, summaries: &'a FxHashMap<PathBuf, Arc<AbiSummary>>) -> Vec<(&'a Path, &'a AbiSummary)> {
-        s.kotlin_sources.iter().chain(&s.java_sources).map(|p| (p.as_path(), &*summaries[p.as_path()])).collect()
-    }
     let n = project.sessions.len();
+    let files: Vec<crate::abi::SourceFile> = project
+        .sessions
+        .iter()
+        .enumerate()
+        .flat_map(|(i, s)| s.kotlin_sources.iter().chain(&s.java_sources).map(move |p| (i, p)))
+        .map(|(session, p)| crate::abi::SourceFile { path: p.as_path(), summary: &summaries[p.as_path()], session })
+        .collect();
+    let index = crate::abi::DependencyIndex::new(files, n);
     // A session's results depend on its own sources and on what it can see of the compilations
-    // it depends on (transitively): see `abi::visible_dependency_key`.
+    // it depends on (transitively): see `abi::DependencyIndex::visible_key`.
     Ok((0..n)
         .into_par_iter()
         .map(|i| {
@@ -239,10 +244,9 @@ pub fn session_keys(project: &Project, environment: Key, contents: &FxHashMap<Pa
                 let s = &project.sessions[j];
                 stack.extend(s.source_dependencies.iter().chain(&s.friends).map(|d| d.0 as usize));
             }
-            let own_files: Vec<&AbiSummary> = sources(&project.sessions[i], summaries).into_iter().map(|(_, a)| a).collect();
-            let deps: Vec<(&Path, &AbiSummary)> = (0..n).filter(|j| seen[*j] && *j != i).flat_map(|j| sources(&project.sessions[j], summaries)).collect();
+            seen[i] = false;
             let mut h = KeyHasher::new("closure");
-            h.key(own[i]).key(crate::abi::visible_dependency_key(&own_files, &deps));
+            h.key(own[i]).key(index.visible_key(i, &seen));
             h.finish()
         })
         .collect())
