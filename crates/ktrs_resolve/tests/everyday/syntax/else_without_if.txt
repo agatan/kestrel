@@ -1,0 +1,2 @@
+error: 7:5 [SYNTAX] Syntax error: Expecting an element.
+error: 8:9 [VAL_REASSIGNMENT] 'val' cannot be reassigned.

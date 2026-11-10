@@ -1,0 +1,3 @@
+error: 5:23 [WRONG_NUMBER_OF_TYPE_ARGUMENTS] 2 type arguments expected for 'interface Map<K, out V> : Any'.
+error: 5:34 [CANNOT_INFER_PARAMETER_TYPE] Cannot infer type for type parameter 'K'. Specify it explicitly.
+error: 5:34 [CANNOT_INFER_PARAMETER_TYPE] Cannot infer type for type parameter 'V'. Specify it explicitly.

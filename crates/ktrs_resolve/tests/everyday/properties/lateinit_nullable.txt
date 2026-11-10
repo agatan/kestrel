@@ -1,0 +1,1 @@
+error: 7:5 [INAPPLICABLE_LATEINIT_MODIFIER] 'lateinit' modifier is not allowed on properties of a type with nullable upper bound.

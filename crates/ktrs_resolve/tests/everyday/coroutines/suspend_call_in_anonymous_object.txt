@@ -1,0 +1,1 @@
+error: 8:9 [NON_LOCAL_SUSPENSION_POINT] Suspension functions can only be called within coroutine body.

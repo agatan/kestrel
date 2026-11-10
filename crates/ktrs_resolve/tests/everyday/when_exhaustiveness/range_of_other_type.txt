@@ -1,0 +1,1 @@
+error: 5:5 [TYPE_INFERENCE_ONLY_INPUT_TYPES_ERROR] Type inference failed. The value of the type parameter 'T' must be mentioned in input types (argument types, receiver type, or expected type). Try to specify it explicitly.

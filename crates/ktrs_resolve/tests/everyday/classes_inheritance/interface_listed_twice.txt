@@ -1,0 +1,1 @@
+error: 8:46 [SUPERTYPE_APPEARS_TWICE] A supertype appears twice.

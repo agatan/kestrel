@@ -1,0 +1,1 @@
+error: 5:25 [INITIALIZER_TYPE_MISMATCH] Initializer type mismatch: expected 'Char', actual 'String'.

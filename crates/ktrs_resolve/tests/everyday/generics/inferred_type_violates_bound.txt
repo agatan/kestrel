@@ -1,0 +1,2 @@
+error: 8:12 [CANNOT_INFER_PARAMETER_TYPE] Cannot infer type for type parameter 'T'. Specify it explicitly.
+error: 8:16 [ARGUMENT_TYPE_MISMATCH] Argument type mismatch: actual type is 'List<Player>', but 'List<uninferred T (of fun <T : Comparable<T>> top)>' was expected.

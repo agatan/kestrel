@@ -1,0 +1,2 @@
+error: 6:34 [ENUM_CLASS_CONSTRUCTOR_CALL] Enum types cannot be instantiated.
+error: 6:34 [INVISIBLE_REFERENCE] Cannot access 'constructor(hex: String): Color': it is private in 'colors.Color'.

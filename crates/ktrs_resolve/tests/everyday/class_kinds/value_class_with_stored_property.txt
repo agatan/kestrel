@@ -1,0 +1,1 @@
+error: 6:5 [PROPERTY_WITH_BACKING_FIELD_INSIDE_VALUE_CLASS] Value class cannot have properties with backing fields.

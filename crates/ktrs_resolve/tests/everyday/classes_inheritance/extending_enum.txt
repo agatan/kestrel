@@ -1,0 +1,2 @@
+error: 6:15 [FINAL_SUPERTYPE] This type is final, so it cannot be extended.
+error: 6:15 [INVISIBLE_REFERENCE] Cannot access 'constructor(): Color': it is private in 'colors.Color'.

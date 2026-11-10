@@ -1,0 +1,1 @@
+error: 5:21 [DELEGATE_SPECIAL_FUNCTION_MISSING] Type 'Lazy<String>' has no method 'setValue(Database, KMutableProperty1<*, *>, String)', so it cannot serve as a delegate for var (read-write property).

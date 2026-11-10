@@ -1,0 +1,1 @@
+error: 5:20 [INITIALIZER_TYPE_MISMATCH] Initializer type mismatch: expected 'Int', actual 'Number'.

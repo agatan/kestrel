@@ -1,0 +1,1 @@
+error: 5:18 [INLINE_CLASS_CONSTRUCTOR_WRONG_PARAMETERS_SIZE] Value class must have exactly one primary constructor parameter.

@@ -1,0 +1,1 @@
+error: 6:42 [NO_ELSE_IN_WHEN] 'when' expression must be exhaustive. Add the 'REFUNDED' branch or an 'else' branch.

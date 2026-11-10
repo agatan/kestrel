@@ -1,0 +1,4 @@
+error: 6:23 [NO_VALUE_FOR_PARAMETER] No value passed for parameter 'y'.
+error: 6:30 [SYNTAX] Syntax error: Expecting ')'.
+error: 6:32 [SYNTAX] Syntax error: Expecting a top level declaration.
+error: 6:33 [SYNTAX] Syntax error: Expecting a top level declaration.

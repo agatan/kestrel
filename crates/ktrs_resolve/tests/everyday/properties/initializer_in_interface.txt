@@ -1,0 +1,1 @@
+error: 6:25 [PROPERTY_INITIALIZER_IN_INTERFACE] Property initializers in interfaces are prohibited.

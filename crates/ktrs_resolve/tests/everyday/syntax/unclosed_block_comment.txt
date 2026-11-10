@@ -1,0 +1,3 @@
+error: 4:52 [NO_RETURN_IN_FUNCTION_WITH_BLOCK_BODY] Missing return statement.
+error: 4:53 [SYNTAX] Syntax error: Expecting '}'.
+error: 8:1 [SYNTAX] Syntax error: Unclosed comment.

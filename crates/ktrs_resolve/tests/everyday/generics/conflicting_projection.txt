@@ -1,0 +1,1 @@
+error: 8:32 [CONFLICTING_PROJECTION] Projection conflicts with variance of the corresponding type parameter of 'Producer<in String>'. Remove the projection or replace it with '*'.

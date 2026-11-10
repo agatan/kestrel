@@ -1,0 +1,1 @@
+error: 6:17 [UNINITIALIZED_VARIABLE] Variable 'title' must be initialized.

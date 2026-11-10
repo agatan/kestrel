@@ -1,0 +1,1 @@
+error: 5:24 [CONST_VAL_WITH_NON_CONST_INITIALIZER] Const 'val' initializer must be a constant value.

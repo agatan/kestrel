@@ -1,0 +1,1 @@
+error: 5:17 [FUNCTION_EXPECTED] Expression 'length' of type 'Int' cannot be invoked as a function. Function 'invoke()' is not found.

@@ -1,0 +1,1 @@
+error: 5:5 [ABSTRACT_PROPERTY_IN_NON_ABSTRACT_CLASS] Abstract property 'timeoutSeconds' in non-abstract class 'Defaults'.

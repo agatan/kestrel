@@ -1,0 +1,1 @@
+error: 6:38 [UNSAFE_CALL] Only safe (?.) or non-null asserted (!!.) calls are allowed on a nullable receiver of type 'String?'.

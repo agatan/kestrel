@@ -1,0 +1,1 @@
+error: 10:19 [CAPTURED_VAL_INITIALIZATION] Captured values cannot be initialized because of possible reassignments.

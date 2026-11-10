@@ -1,0 +1,2 @@
+error: 4:20 [UNRESOLVED_IMPORT] Unresolved reference 'squareRoot'.
+error: 6:43 [UNRESOLVED_REFERENCE] Unresolved reference 'squareRoot'.

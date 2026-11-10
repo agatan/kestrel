@@ -1,0 +1,1 @@
+error: 6:17 [EXPOSED_PARAMETER_TYPE] 'public' function exposes its 'private-in-file' parameter type 'Credentials'.

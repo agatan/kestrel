@@ -1,0 +1,1 @@
+error: 9:1 [ABSTRACT_MEMBER_NOT_IMPLEMENTED] Class 'Customer' is not abstract and does not implement abstract member:

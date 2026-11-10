@@ -1,0 +1,1 @@
+error: 16:42 [SMARTCAST_IMPOSSIBLE] Smart cast to 'CharSequence' is impossible, because 'pattern' is a local variable that is mutated in a capturing closure.

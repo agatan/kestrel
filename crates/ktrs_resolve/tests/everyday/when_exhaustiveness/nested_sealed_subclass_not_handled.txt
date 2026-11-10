@@ -1,0 +1,1 @@
+error: 10:38 [NO_ELSE_IN_WHEN] 'when' expression must be exhaustive. Add the 'is UserDeleted' branch or an 'else' branch.

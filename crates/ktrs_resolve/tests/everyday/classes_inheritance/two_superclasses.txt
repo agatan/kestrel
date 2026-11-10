@@ -1,0 +1,1 @@
+error: 7:56 [MANY_CLASSES_IN_SUPERTYPE_LIST] Only one class can appear in a supertype list.

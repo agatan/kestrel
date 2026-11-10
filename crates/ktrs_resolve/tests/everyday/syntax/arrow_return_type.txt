@@ -1,0 +1,6 @@
+error: 4:1 [NON_MEMBER_FUNCTION_NO_BODY] Function 'celsiusToFahrenheit' must have a body.
+error: 4:42 [SYNTAX] Syntax error: Expecting a top level declaration.
+error: 4:45 [SYNTAX] Syntax error: Expecting a top level declaration.
+error: 4:52 [FUNCTION_DECLARATION_WITH_NO_NAME] Function declaration must have a name.
+error: 4:52 [SYNTAX] Syntax error: Expecting a top level declaration.
+error: 5:12 [UNRESOLVED_REFERENCE] Unresolved reference 'celsius'.

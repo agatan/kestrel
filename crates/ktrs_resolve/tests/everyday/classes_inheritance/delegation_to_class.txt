@@ -1,0 +1,2 @@
+error: 8:29 [DELEGATION_NOT_TO_INTERFACE] Delegation is supported only for interfaces.
+error: 8:29 [SUPERTYPE_NOT_INITIALIZED] This type has a constructor, so it must be initialized here.

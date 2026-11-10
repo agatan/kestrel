@@ -1,0 +1,1 @@
+error: 4:1 [MUST_BE_INITIALIZED] Property must be initialized.

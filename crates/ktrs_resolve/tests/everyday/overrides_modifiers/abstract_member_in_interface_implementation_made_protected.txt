@@ -1,0 +1,1 @@
+error: 9:5 [CANNOT_WEAKEN_ACCESS_PRIVILEGE] Cannot weaken access privilege protected for 'run' in 'Task'.

@@ -1,0 +1,1 @@
+error: 8:5 [ABSTRACT_MEMBER_NOT_IMPLEMENTED_BY_ENUM_ENTRY] Enum entry 'Operation.SUBTRACT' does not implement abstract member:

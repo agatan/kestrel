@@ -1,0 +1,1 @@
+error: 6:19 [CLASS_IN_SUPERTYPE_FOR_ENUM] Enum classes cannot extend classes.

@@ -1,0 +1,1 @@
+error: 8:28 [INTERFACE_AS_FUNCTION] Interface 'interface Clock : Any' does not have constructors.

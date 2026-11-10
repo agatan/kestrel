@@ -1,0 +1,2 @@
+error: 4:33 [SYNTAX] Syntax error: Incomplete code.
+error: 4:33 [SYNTAX] Syntax error: Type expected.

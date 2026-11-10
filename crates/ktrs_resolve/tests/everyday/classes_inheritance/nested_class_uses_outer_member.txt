@@ -1,0 +1,1 @@
+error: 6:51 [INACCESSIBLE_OUTER_CLASS_RECEIVER] Outer class 'class Tree : Any' of non-inner class cannot be used as receiver.

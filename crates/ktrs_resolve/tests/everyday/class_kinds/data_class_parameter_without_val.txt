@@ -1,0 +1,1 @@
+error: 4:69 [DATA_CLASS_NOT_PROPERTY_PARAMETER] Primary constructor of data class must only have property ('val' / 'var') parameters.

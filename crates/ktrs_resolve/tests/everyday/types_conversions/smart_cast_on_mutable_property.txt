@@ -1,0 +1,1 @@
+error: 12:20 [SMARTCAST_IMPOSSIBLE] Smart cast to 'Circle' is impossible, because 'selected' is a mutable property that could be mutated concurrently.

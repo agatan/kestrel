@@ -1,0 +1,1 @@
+error: 7:18 [ITERATOR_ON_NULLABLE] Non-nullable value required to call an 'iterator()' method in a for-loop.

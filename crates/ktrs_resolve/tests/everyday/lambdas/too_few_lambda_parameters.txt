@@ -1,0 +1,1 @@
+error: 5:26 [ARGUMENT_TYPE_MISMATCH] Argument type mismatch: actual type is '(Int) -> Unit', but '(Int, String) -> Unit' was expected.

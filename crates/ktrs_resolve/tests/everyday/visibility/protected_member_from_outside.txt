@@ -1,0 +1,1 @@
+error: 10:12 [INVISIBLE_REFERENCE] Cannot access 'fun invalidate(): Unit': it is protected in 'widgets.Widget'.

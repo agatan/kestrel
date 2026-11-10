@@ -1,0 +1,1 @@
+error: 6:5 [INCOMPATIBLE_TYPES] Incompatible types 'Int' and 'String'.

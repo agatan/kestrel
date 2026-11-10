@@ -1,0 +1,1 @@
+error: 10:15 [ABSTRACT_SUPER_CALL] Abstract member cannot be accessed directly.

@@ -1,0 +1,9 @@
+error: 6:5 [ITERATOR_AMBIGUITY] Method 'iterator()' is ambiguous for this expression. Applicable candidates:
+error: 6:12 [SYNTAX] Syntax error: Expecting 'in'.
+error: 6:13 [SYNTAX] Syntax error: Expecting ')'.
+error: 6:17 [UNRESOLVED_REFERENCE] Unresolved reference 'i'.
+error: 6:32 [UNRESOLVED_REFERENCE] Unresolved reference 'i'.
+error: 6:33 [UNRESOLVED_REFERENCE] Unresolved reference 'i'.
+error: 6:35 [SYNTAX] Syntax error: Unexpected tokens (use ';' to separate expressions on the same line).
+error: 7:21 [UNRESOLVED_REFERENCE] Unresolved reference 'i'.
+error: 7:24 [UNRESOLVED_REFERENCE] Unresolved reference 'i'.

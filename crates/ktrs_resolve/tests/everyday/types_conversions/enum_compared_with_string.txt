@@ -1,0 +1,1 @@
+error: 8:37 [EQUALITY_NOT_APPLICABLE] Operator '==' cannot be applied to 'Currency' and 'String'.

@@ -1,0 +1,2 @@
+error: 4:12 [MULTIPLE_VARARG_PARAMETERS] Multiple vararg parameters are prohibited.
+error: 4:36 [MULTIPLE_VARARG_PARAMETERS] Multiple vararg parameters are prohibited.

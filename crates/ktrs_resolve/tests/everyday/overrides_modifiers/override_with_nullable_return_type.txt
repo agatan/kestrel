@@ -1,0 +1,1 @@
+error: 9:36 [RETURN_TYPE_MISMATCH_ON_OVERRIDE] Return type of 'fun nameOf(id: Long): String?' is not a subtype of the return type of the overridden member 'fun nameOf(id: Long): String' defined in 'lookup.NameLookup'.

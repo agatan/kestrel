@@ -1,0 +1,1 @@
+error: 4:16 [CONSTRUCTOR_IN_OBJECT] Objects cannot have constructors.

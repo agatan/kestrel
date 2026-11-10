@@ -1,0 +1,1 @@
+error: 14:23 [UPPER_BOUND_VIOLATED] Type argument is not within its bounds: type parameter 'T (of class SortedBag<T : Comparable<T>>)' must be subtype of 'Comparable<Task>', but actual: 'Task'.

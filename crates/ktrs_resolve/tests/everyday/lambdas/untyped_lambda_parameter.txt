@@ -1,0 +1,1 @@
+error: 4:19 [VALUE_PARAMETER_WITHOUT_EXPLICIT_TYPE] An explicit type is required on a value parameter.

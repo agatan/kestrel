@@ -1,0 +1,5 @@
+error: 5:5 [UNRESOLVED_REFERENCE] Unresolved reference 'int'.
+error: 5:15 [SYNTAX] Syntax error: Expecting an element.
+error: 5:17 [SYNTAX] Syntax error: Unexpected tokens (use ';' to separate expressions on the same line).
+error: 7:9 [UNRESOLVED_REFERENCE] Unresolved reference 'total'.
+error: 9:20 [UNRESOLVED_REFERENCE] Unresolved reference 'total'.

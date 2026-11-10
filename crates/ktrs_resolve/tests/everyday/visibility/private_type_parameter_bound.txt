@@ -1,0 +1,1 @@
+error: 8:10 [EXPOSED_TYPE_PARAMETER_BOUND] 'public' generic exposes its 'private-in-file' parameter bound type 'Ranked'.

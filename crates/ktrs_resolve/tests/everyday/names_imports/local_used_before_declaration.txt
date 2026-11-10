@@ -1,0 +1,1 @@
+error: 5:21 [UNRESOLVED_REFERENCE] Unresolved reference 'rate'.

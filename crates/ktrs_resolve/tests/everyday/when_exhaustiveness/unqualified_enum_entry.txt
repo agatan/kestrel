@@ -1,0 +1,2 @@
+error: 6:36 [NO_ELSE_IN_WHEN] 'when' expression must be exhaustive. Add the 'GREEN' branch or an 'else' branch.
+error: 7:5 [UNRESOLVED_REFERENCE] Unresolved reference 'GREEN'.

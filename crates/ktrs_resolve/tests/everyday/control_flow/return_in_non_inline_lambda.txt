@@ -1,0 +1,1 @@
+error: 10:29 [RETURN_NOT_ALLOWED] 'return' is prohibited here.

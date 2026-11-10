@@ -1,0 +1,1 @@
+error: 9:9 [ILLEGAL_RESTRICTED_SUSPENDING_FUNCTION_CALL] Restricted suspending functions can invoke member or extension suspending functions only on their restricted coroutine scope.

@@ -1,0 +1,1 @@
+error: 13:23 [INVISIBLE_REFERENCE] Cannot access 'constructor(value: Long): UserId': it is private in 'ids.UserId'.

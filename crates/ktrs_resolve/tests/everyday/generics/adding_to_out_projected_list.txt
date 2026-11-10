@@ -1,0 +1,1 @@
+error: 5:16 [MEMBER_PROJECTED_OUT] Receiver type 'MutableList<out Number>' contains out projection which prohibits the use of 'fun add(element: E): Boolean'.

@@ -1,0 +1,1 @@
+error: 6:20 [NULLABLE_SUPERTYPE] Supertypes cannot be nullable.

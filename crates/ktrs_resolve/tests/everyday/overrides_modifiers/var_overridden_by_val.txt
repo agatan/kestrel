@@ -1,0 +1,1 @@
+error: 9:14 [VAR_OVERRIDDEN_BY_VAL] 'var' property 'var timeoutSeconds: Int' defined in 'settings.Configurable' cannot be overridden by 'val' property 'val timeoutSeconds: Int'.

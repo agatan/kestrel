@@ -1,0 +1,1 @@
+error: 4:16 [CONSTRUCTOR_IN_INTERFACE] Interfaces cannot have constructors.

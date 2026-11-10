@@ -1,0 +1,1 @@
+error: 8:23 [NO_CONSTRUCTOR] This type does not have a constructor.

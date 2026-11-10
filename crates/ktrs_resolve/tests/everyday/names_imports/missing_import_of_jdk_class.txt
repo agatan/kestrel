@@ -1,0 +1,2 @@
+error: 7:20 [UNRESOLVED_REFERENCE] Unresolved reference 'Duration'.
+error: 7:31 [UNRESOLVED_REFERENCE] Unresolved reference 'Duration'.

@@ -1,0 +1,1 @@
+error: 10:5 [OVERRIDING_FINAL_MEMBER] 'total' in 'PriceCalculator' is final and cannot be overridden.

@@ -1,0 +1,5 @@
+error: 7:29 [SYNTAX] Syntax error: Expecting '}'.
+error: 7:45 [SYNTAX] Syntax error: Expecting '}'.
+error: 7:46 [SYNTAX] Syntax error: Expecting '"'.
+error: 8:2 [SYNTAX] Syntax error: Expecting '"'.
+error: 8:2 [SYNTAX] Syntax error: Expecting '}'.

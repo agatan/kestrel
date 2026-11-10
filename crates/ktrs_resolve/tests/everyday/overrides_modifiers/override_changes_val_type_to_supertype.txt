@@ -1,0 +1,1 @@
+error: 6:33 [PROPERTY_TYPE_MISMATCH_ON_OVERRIDE] Type of 'val sound: CharSequence' is not a subtype of overridden property 'val sound: String' defined in 'animals.Animal'.

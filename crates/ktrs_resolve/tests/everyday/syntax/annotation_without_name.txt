@@ -1,0 +1,1 @@
+error: 5:5 [SYNTAX] Syntax error: Expected annotation identifier after '@'.

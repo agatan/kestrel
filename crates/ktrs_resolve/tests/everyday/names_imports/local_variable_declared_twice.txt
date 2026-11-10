@@ -1,0 +1,2 @@
+error: 5:9 [REDECLARATION] Conflicting declarations:
+error: 6:9 [REDECLARATION] Conflicting declarations:

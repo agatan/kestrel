@@ -1,0 +1,1 @@
+error: 5:20 [VALUE_CLASS_CONSTRUCTOR_NOT_FINAL_READ_ONLY_PARAMETER] Value class primary constructor must only have final read-only ('val') property parameters.

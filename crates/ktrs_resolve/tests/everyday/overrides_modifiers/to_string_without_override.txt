@@ -1,0 +1,1 @@
+error: 5:9 [VIRTUAL_MEMBER_HIDDEN] 'toString' hides member of supertype 'Any' and needs an 'override' modifier.

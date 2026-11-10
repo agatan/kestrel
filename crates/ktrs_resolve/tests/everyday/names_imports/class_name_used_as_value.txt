@@ -1,0 +1,2 @@
+error: 10:40 [ARGUMENT_TYPE_MISMATCH] Argument type mismatch: actual type is 'Unit', but 'Clock' was expected.
+error: 10:40 [NO_COMPANION_OBJECT] Classifier 'class Clock : Any' does not have a companion object, so it cannot be used as an expression.

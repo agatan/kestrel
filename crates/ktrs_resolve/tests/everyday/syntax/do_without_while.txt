@@ -1,0 +1,1 @@
+error: 10:10 [SYNTAX] Syntax error: Expecting 'while' followed by a post-condition.

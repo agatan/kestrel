@@ -1,0 +1,1 @@
+error: 14:13 [INVISIBLE_SETTER] Cannot access 'balance': it is private in 'accounts.Account'.

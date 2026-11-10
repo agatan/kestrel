@@ -1,0 +1,1 @@
+error: 5:5 [INAPPLICABLE_LATEINIT_MODIFIER] 'lateinit' modifier is not allowed on properties with initializer.

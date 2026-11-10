@@ -1,0 +1,1 @@
+error: 4:35 [NO_ELSE_IN_WHEN] 'when' expression must be exhaustive. Add an 'else' branch.

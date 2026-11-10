@@ -1,0 +1,1 @@
+error: 5:20 [CANNOT_CHECK_FOR_ERASED] Cannot check for instance of erased type 'List<String>'.

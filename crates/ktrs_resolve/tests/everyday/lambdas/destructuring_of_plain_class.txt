@@ -1,0 +1,2 @@
+error: 6:66 [COMPONENT_FUNCTION_MISSING] Destructuring of type 'Person' requires operator function 'component1()'.
+error: 6:66 [COMPONENT_FUNCTION_MISSING] Destructuring of type 'Person' requires operator function 'component2()'.

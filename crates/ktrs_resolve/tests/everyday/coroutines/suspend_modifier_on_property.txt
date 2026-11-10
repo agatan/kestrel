@@ -1,0 +1,1 @@
+error: 5:5 [WRONG_MODIFIER_TARGET] Modifier 'suspend' is not applicable to 'member property with backing field'.

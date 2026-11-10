@@ -1,0 +1,1 @@
+error: 6:26 [TOO_MANY_ARGUMENTS] Too many arguments for 'fun invoke(p1: Int): Unit'.

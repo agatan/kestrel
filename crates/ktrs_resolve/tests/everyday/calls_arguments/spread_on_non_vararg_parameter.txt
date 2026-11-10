@@ -1,0 +1,1 @@
+error: 7:9 [NON_VARARG_SPREAD] The spread operator (*foo) can only be applied in a vararg position.

@@ -1,0 +1,1 @@
+error: 10:1 [SYNTAX] Syntax error: Expecting a top level declaration.

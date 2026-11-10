@@ -1,0 +1,2 @@
+error: 7:9 [UNINITIALIZED_VARIABLE] Variable 'line' must be initialized.
+error: 9:12 [UNINITIALIZED_VARIABLE] Variable 'line' must be initialized.

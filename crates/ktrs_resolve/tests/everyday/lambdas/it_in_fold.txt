@@ -1,0 +1,2 @@
+error: 4:55 [ARGUMENT_TYPE_MISMATCH] Argument type mismatch: actual type is '() -> Long', but '(Long, Long) -> Long' was expected.
+error: 4:57 [UNRESOLVED_REFERENCE] Unresolved reference 'it'.

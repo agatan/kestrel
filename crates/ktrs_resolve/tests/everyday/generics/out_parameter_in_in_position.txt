@@ -1,0 +1,1 @@
+error: 6:20 [TYPE_VARIANCE_CONFLICT_ERROR] Type parameter 'T' is declared as 'out' but occurs in 'in' position in type 'T (of interface Source<out T>)'.

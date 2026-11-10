@@ -1,0 +1,1 @@
+error: 8:19 [VIRTUAL_MEMBER_HIDDEN] 'id' hides member of supertype 'Entity' and needs an 'override' modifier.

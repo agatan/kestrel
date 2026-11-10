@@ -1,0 +1,2 @@
+error: 8:22 [SINGLETON_IN_SUPERTYPE] Cannot extend an object.
+error: 8:22 [UNRESOLVED_REFERENCE] Unresolved reference 'DefaultRegistry'.

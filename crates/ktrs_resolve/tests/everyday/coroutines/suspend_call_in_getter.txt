@@ -1,0 +1,1 @@
+error: 10:24 [ILLEGAL_SUSPEND_FUNCTION_CALL] Suspend function 'suspend fun current(): String' can only be called from a coroutine or another suspend function.

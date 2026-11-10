@@ -1,0 +1,2 @@
+error: 8:5 [ILLEGAL_SELECTOR] The expression cannot be a selector (cannot occur after a dot).
+error: 8:12 [UNRESOLVED_REFERENCE] Unresolved reference 'titles'.

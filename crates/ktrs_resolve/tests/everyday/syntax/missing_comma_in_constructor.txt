@@ -1,0 +1,1 @@
+error: 6:21 [SYNTAX] Syntax error: Expecting comma or ')'.

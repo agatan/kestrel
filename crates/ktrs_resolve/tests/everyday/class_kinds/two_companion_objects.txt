@@ -1,0 +1,1 @@
+error: 9:5 [MANY_COMPANION_OBJECTS] Only one companion object is allowed per class.

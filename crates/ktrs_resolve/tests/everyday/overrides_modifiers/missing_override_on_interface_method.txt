@@ -1,0 +1,1 @@
+error: 9:9 [VIRTUAL_MEMBER_HIDDEN] 'handle' hides member of supertype 'Handler' and needs an 'override' modifier.

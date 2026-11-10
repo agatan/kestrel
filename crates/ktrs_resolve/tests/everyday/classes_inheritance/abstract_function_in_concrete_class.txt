@@ -1,0 +1,1 @@
+error: 5:5 [ABSTRACT_FUNCTION_IN_NON_ABSTRACT_CLASS] Abstract function 'charge' in non-abstract class 'PaymentProvider'.

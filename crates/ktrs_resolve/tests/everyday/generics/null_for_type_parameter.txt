@@ -1,0 +1,1 @@
+error: 8:38 [NULL_FOR_NONNULL_TYPE] Null cannot be a value of a non-null type 'T (of class Registry<T>)'.

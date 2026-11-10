@@ -1,0 +1,2 @@
+error: 4:1 [INCOMPATIBLE_MODIFIERS] Modifier 'open' is incompatible with 'data'.
+error: 4:6 [INCOMPATIBLE_MODIFIERS] Modifier 'data' is incompatible with 'open'.

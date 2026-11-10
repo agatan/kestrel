@@ -1,0 +1,6 @@
+error: 5:5 [VARIABLE_WITH_NO_TYPE_NO_INITIALIZER] This variable must either have an explicit type or be initialized.
+error: 5:8 [SYNTAX] Syntax error: Expecting property name or receiver type.
+error: 5:9 [LOCAL_OBJECT_NOT_ALLOWED] Named object '<no name provided>' cannot be local. Try to use an anonymous object instead.
+error: 5:16 [SYNTAX] Syntax error: Name expected.
+error: 5:18 [SYNTAX] Syntax error: Unexpected tokens (use ';' to separate expressions on the same line).
+error: 6:18 [SYNTAX] Syntax error: Expecting a class body.

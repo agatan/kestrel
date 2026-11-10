@@ -1,0 +1,2 @@
+error: 4:14 [CONFLICTING_JVM_DECLARATIONS] Platform declaration clash: The following declarations have the same JVM signature (getName()Ljava/lang/String;):
+error: 5:5 [CONFLICTING_JVM_DECLARATIONS] Platform declaration clash: The following declarations have the same JVM signature (getName()Ljava/lang/String;):

@@ -1,0 +1,1 @@
+error: 7:5 [NO_ELSE_IN_WHEN] 'when' expression must be exhaustive. Add the 'WARN' branch or an 'else' branch.

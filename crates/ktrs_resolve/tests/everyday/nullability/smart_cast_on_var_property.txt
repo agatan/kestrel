@@ -1,0 +1,1 @@
+error: 13:13 [SMARTCAST_IMPOSSIBLE] Smart cast to 'Connection' is impossible, because 'current' is a mutable property that could be mutated concurrently.

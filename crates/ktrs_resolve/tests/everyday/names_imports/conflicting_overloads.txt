@@ -1,0 +1,3 @@
+error: 4:1 [CONFLICTING_OVERLOADS] Conflicting overloads:
+error: 6:35 [OVERLOAD_RESOLUTION_AMBIGUITY] Overload resolution ambiguity between candidates:
+error: 8:1 [CONFLICTING_OVERLOADS] Conflicting overloads:

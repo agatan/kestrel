@@ -1,0 +1,1 @@
+error: 7:9 [EXPOSED_PROPERTY_TYPE] 'public' property exposes its 'internal' type argument 'Connection'.

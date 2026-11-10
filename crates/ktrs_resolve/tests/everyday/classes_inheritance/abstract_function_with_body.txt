@@ -1,0 +1,1 @@
+error: 5:5 [ABSTRACT_FUNCTION_WITH_BODY] Function 'render' with a body cannot be abstract.

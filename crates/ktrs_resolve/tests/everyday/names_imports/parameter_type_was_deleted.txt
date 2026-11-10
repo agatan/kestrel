@@ -1,0 +1,2 @@
+error: 6:41 [UNRESOLVED_REFERENCE] Unresolved reference 'Coupon'.
+error: 6:101 [UNRESOLVED_REFERENCE] Unresolved reference 'amount'.

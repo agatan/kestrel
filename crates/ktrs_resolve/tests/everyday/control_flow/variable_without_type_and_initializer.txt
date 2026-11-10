@@ -1,0 +1,2 @@
+error: 5:9 [VARIABLE_WITH_NO_TYPE_NO_INITIALIZER] This variable must either have an explicit type or be initialized.
+error: 7:48 [UNRESOLVED_REFERENCE] Unresolved reference 'length'.

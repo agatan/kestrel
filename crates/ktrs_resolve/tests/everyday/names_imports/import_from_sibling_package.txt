@@ -1,0 +1,3 @@
+error: Main.kt:4:12 [UNRESOLVED_IMPORT] Unresolved reference 'model'.
+error: Main.kt:6:26 [UNRESOLVED_REFERENCE] Unresolved reference 'Account'.
+error: Main.kt:6:36 [UNRESOLVED_REFERENCE] Unresolved reference 'Account'.

@@ -1,0 +1,2 @@
+error: 6:5 [CONFUSING_BRANCH_CONDITION_ERROR] Logical expression in when-with-subject. The branch will be matched by comparing the result of the logical expression with the subject. To suppress the diagnostic, wrap the expression with parentheses.
+error: 6:5 [INCOMPATIBLE_TYPES] Incompatible types 'Int' and 'Boolean'.

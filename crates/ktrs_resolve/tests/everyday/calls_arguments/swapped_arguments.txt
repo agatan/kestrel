@@ -1,0 +1,2 @@
+error: 13:23 [ARGUMENT_TYPE_MISMATCH] Argument type mismatch: actual type is 'Int', but 'String' was expected.
+error: 13:26 [ARGUMENT_TYPE_MISMATCH] Argument type mismatch: actual type is 'String', but 'Int' was expected.

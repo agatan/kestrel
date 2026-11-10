@@ -1,0 +1,2 @@
+error: 6:67 [CANNOT_INFER_PARAMETER_TYPE] Cannot infer type for type parameter 'R'. Specify it explicitly.
+error: 6:86 [UNRESOLVED_REFERENCE] Unresolved reference 'surname'.

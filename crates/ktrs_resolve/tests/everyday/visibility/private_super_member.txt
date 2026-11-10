@@ -1,0 +1,1 @@
+error: 12:9 [INVISIBLE_REFERENCE] Cannot access 'fun log(message: String): Unit': it is private in 'workers.Worker'.

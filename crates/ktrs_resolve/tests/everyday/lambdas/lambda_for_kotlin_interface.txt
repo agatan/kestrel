@@ -1,0 +1,2 @@
+error: 8:27 [INITIALIZER_TYPE_MISMATCH] Initializer type mismatch: expected 'ClickListener', actual '(??? (Unknown lambda parameter type)) -> ??? (Unknown lambda return type)'.
+error: 8:31 [VALUE_PARAMETER_WITHOUT_EXPLICIT_TYPE] An explicit type is required on a value parameter.

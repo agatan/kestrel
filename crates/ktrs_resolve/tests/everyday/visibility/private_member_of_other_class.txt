@@ -1,0 +1,1 @@
+error: 13:43 [INVISIBLE_REFERENCE] Cannot access 'fun next(): Int': it is private in 'billing.InvoiceNumbers'.

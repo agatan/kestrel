@@ -1,0 +1,1 @@
+error: 6:23 [NON_CONST_VAL_USED_IN_CONSTANT_EXPRESSION] Only 'const val' can be used in constant expressions.

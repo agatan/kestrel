@@ -1,0 +1,25 @@
+error: 5:1 [SYNTAX] Syntax error: Expecting member declaration.
+error: 5:2 [SYNTAX] Syntax error: Expecting member declaration.
+error: 5:3 [SYNTAX] Syntax error: Expecting member declaration.
+error: 5:4 [SYNTAX] Syntax error: Expecting member declaration.
+error: 5:5 [SYNTAX] Syntax error: Expecting member declaration.
+error: 5:6 [SYNTAX] Syntax error: Expecting member declaration.
+error: 5:7 [SYNTAX] Syntax error: Expecting member declaration.
+error: 5:9 [SYNTAX] Syntax error: Expecting member declaration.
+error: 6:9 [REDECLARATION] Conflicting declarations:
+error: 7:1 [SYNTAX] Syntax error: Expecting member declaration.
+error: 7:4 [SYNTAX] Syntax error: Expecting member declaration.
+error: 7:7 [SYNTAX] Syntax error: Expecting member declaration.
+error: 8:9 [REDECLARATION] Conflicting declarations:
+error: 9:1 [SYNTAX] Syntax error: Expecting member declaration.
+error: 9:2 [SYNTAX] Syntax error: Expecting member declaration.
+error: 9:3 [SYNTAX] Syntax error: Expecting member declaration.
+error: 9:4 [SYNTAX] Syntax error: Expecting member declaration.
+error: 9:5 [SYNTAX] Syntax error: Expecting member declaration.
+error: 9:6 [SYNTAX] Syntax error: Expecting member declaration.
+error: 9:7 [SYNTAX] Syntax error: Expecting member declaration.
+error: 9:9 [SYNTAX] Syntax error: Expecting member declaration.
+error: 9:16 [SYNTAX] Syntax error: Expecting member declaration.
+error: 9:17 [SYNTAX] Syntax error: Expecting member declaration.
+error: 9:23 [SYNTAX] Syntax error: Expecting member declaration.
+error: 9:24 [SYNTAX] Syntax error: Expecting member declaration.

@@ -1,0 +1,1 @@
+error: 6:9 [ILLEGAL_SUSPEND_FUNCTION_CALL] Suspend function 'suspend fun invoke(p1: String): Unit' can only be called from a coroutine or another suspend function.

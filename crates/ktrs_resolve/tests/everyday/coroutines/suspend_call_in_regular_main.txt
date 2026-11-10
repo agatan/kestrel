@@ -1,0 +1,1 @@
+error: 7:19 [ILLEGAL_SUSPEND_FUNCTION_CALL] Suspend function 'suspend fun migrate(): Int' can only be called from a coroutine or another suspend function.

@@ -1,0 +1,1 @@
+error: 7:16 [NO_VALUE_FOR_PARAMETER] No value passed for parameter 'vatRate'.

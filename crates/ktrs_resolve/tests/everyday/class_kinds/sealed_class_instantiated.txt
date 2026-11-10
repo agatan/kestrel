@@ -1,0 +1,1 @@
+error: 8:37 [INVISIBLE_REFERENCE] Cannot access 'constructor(name: String): Command': it is protected in 'commands.Command'.

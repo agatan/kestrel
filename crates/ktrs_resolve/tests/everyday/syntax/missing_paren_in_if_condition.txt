@@ -1,0 +1,4 @@
+error: 7:27 [UNRESOLVED_REFERENCE] Unresolved reference 'invoke' on receiver of type 'Boolean'.
+error: 8:9 [RETURN_NOT_ALLOWED] 'return' is prohibited here.
+error: 9:6 [SYNTAX] Syntax error: Expecting ').
+error: 11:1 [NO_RETURN_IN_FUNCTION_WITH_BLOCK_BODY] Missing return statement.

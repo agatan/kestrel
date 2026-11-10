@@ -1,0 +1,1 @@
+error: 8:68 [INAPPLICABLE_CANDIDATE] Inapplicable candidate(s): suspend fun enrich(line: String): String

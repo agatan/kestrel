@@ -1,0 +1,1 @@
+error: 12:1 [MANY_INTERFACES_MEMBER_NOT_IMPLEMENTED] Class 'Copier' must override 'status' because it inherits multiple interface methods for it.

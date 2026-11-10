@@ -1,0 +1,2 @@
+error: 5:5 [MUST_BE_INITIALIZED_OR_BE_ABSTRACT] Property must be initialized or be abstract.
+error: 5:21 [SYNTAX] Syntax error: Property getter or setter expected.

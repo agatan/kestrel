@@ -1,0 +1,1 @@
+error: Bike.kt:6:14 [SEALED_INHERITOR_IN_DIFFERENT_PACKAGE] A class can only extend a sealed class or interface declared in the same package.

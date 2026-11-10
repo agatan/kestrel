@@ -1,0 +1,1 @@
+error: 8:21 [FINAL_SUPERTYPE] This type is final, so it cannot be extended.

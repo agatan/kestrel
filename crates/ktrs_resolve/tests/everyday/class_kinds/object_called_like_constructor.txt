@@ -1,0 +1,2 @@
+error: 8:34 [UNRESOLVED_REFERENCE] Unresolved reference 'SystemClock'.
+error: 8:48 [UNRESOLVED_REFERENCE] Unresolved reference 'now'.

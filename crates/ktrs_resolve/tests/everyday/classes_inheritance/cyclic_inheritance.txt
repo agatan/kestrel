@@ -1,0 +1,2 @@
+error: 4:23 [CYCLIC_INHERITANCE_HIERARCHY] Cycle in supertypes and/or containing declarations detected.
+error: 6:23 [CYCLIC_INHERITANCE_HIERARCHY] Cycle in supertypes and/or containing declarations detected.

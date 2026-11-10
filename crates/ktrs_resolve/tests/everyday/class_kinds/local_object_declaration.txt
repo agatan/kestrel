@@ -1,0 +1,1 @@
+error: 5:5 [LOCAL_OBJECT_NOT_ALLOWED] Named object 'Counter' cannot be local. Try to use an anonymous object instead.

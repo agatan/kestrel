@@ -1,0 +1,2 @@
+error: 6:65 [ARGUMENT_TYPE_MISMATCH] Argument type mismatch: actual type is 'String', but '(String) -> String' was expected.
+error: 6:65 [NO_VALUE_FOR_PARAMETER] No value passed for parameter 'word'.

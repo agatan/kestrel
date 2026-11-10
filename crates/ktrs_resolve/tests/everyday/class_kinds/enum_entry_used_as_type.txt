@@ -1,0 +1,1 @@
+error: 6:25 [ENUM_ENTRY_AS_TYPE] Use of enum entry names as types is prohibited. Use enum type instead.

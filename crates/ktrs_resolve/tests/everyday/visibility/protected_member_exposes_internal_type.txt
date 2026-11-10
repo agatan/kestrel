@@ -1,0 +1,1 @@
+error: 7:28 [EXPOSED_FUNCTION_RETURN_TYPE] 'protected (in Engine)' function exposes its 'internal' return type 'Plan'.

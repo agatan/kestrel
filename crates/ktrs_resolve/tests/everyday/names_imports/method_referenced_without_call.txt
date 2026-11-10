@@ -1,0 +1,1 @@
+error: 5:37 [FUNCTION_CALL_EXPECTED] Function invocation 'isEmpty()' expected.

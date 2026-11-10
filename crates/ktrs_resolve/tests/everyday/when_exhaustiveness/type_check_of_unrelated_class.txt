@@ -1,0 +1,1 @@
+error: 8:5 [IMPOSSIBLE_IS_CHECK_ERROR] Check for instance is always 'false'.

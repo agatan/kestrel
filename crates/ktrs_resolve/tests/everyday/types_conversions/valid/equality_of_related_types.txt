@@ -1,0 +1,2 @@
+warning: 10:28 [UNNECESSARY_SAFE_CALL] Unnecessary safe call on a non-null receiver of type 'Money'.
+warning: 10:55 [UNNECESSARY_SAFE_CALL] Unnecessary safe call on a non-null receiver of type 'Money'.

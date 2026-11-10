@@ -1,0 +1,1 @@
+error: 5:15 [COMMA_IN_WHEN_CONDITION_WITHOUT_ARGUMENT] Use '||' instead of commas in conditions of 'when' without a subject.

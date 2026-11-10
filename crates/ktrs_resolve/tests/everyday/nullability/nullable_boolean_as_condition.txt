@@ -1,0 +1,1 @@
+error: 6:13 [CONDITION_TYPE_MISMATCH] Condition type mismatch: inferred type is 'Boolean?' but 'Boolean' was expected.

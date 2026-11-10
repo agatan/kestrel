@@ -1,0 +1,1 @@
+error: 7:9 [EXPOSED_FUNCTION_RETURN_TYPE] 'public' function exposes its 'private-in-file' return type argument 'Row'.

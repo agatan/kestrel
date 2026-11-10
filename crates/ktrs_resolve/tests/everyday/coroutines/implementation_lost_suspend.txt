@@ -1,0 +1,1 @@
+error: 9:18 [SUSPEND_OVERRIDDEN_BY_NON_SUSPEND] Non-suspend function 'send' cannot override suspend function 'suspend fun send(to: String, body: String): Boolean' defined in 'gateways.mail.MailGateway'.

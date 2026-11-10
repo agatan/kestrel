@@ -1,0 +1,1 @@
+error: 10:1 [ABSTRACT_MEMBER_NOT_IMPLEMENTED] Class 'InMemoryRepository' is not abstract and does not implement abstract member:

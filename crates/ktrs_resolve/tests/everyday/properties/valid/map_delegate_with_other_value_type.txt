@@ -1,0 +1,1 @@
+warning: 5:25 [INFERRED_TYPE_VARIABLE_INTO_EMPTY_INTERSECTION_WARNING] Type argument for type parameter 'V1' cannot be inferred because it has incompatible upper bounds: Int, String (multiple incompatible classes). This will become an error in a future release. See https://youtrack.jetbrains.com/issue/KT-51221.

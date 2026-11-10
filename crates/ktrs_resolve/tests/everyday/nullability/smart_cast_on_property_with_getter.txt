@@ -1,0 +1,1 @@
+error: 8:51 [SMARTCAST_IMPOSSIBLE] Smart cast to 'String' is impossible, because 'latest' is a property that has an open or custom getter.

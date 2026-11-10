@@ -1,0 +1,7 @@
+error: 4:37 [RETURN_TYPE_MISMATCH] Return type mismatch: expected 'String', actual 'Any'.
+error: 7:9 [SYNTAX] Syntax error: Expecting '->'.
+error: 7:10 [SYNTAX] Syntax error: Expecting '->'.
+error: 7:10 [SYNTAX] Syntax error: Expecting an expression.
+error: 7:19 [SYNTAX] Syntax error: Expecting '->'.
+error: 7:19 [SYNTAX] Syntax error: Expecting an expression.
+error: 7:20 [SYNTAX] Syntax error: Expecting an element.

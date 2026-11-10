@@ -1,0 +1,1 @@
+error: 4:38 [DATA_CLASS_VARARG_PARAMETER] Primary constructor vararg parameters are prohibited for data classes.

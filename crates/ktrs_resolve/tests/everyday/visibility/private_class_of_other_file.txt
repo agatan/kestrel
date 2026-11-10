@@ -1,0 +1,2 @@
+error: Writer.kt:4:31 [INVISIBLE_REFERENCE] Cannot access 'class Record : Any': it is private in file.
+error: Writer.kt:4:57 [INVISIBLE_REFERENCE] Cannot access 'class Record : Any': it is private in file.

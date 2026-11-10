@@ -1,0 +1,1 @@
+error: 5:32 [RETURN_TYPE_MISMATCH] Return type mismatch: expected 'Int', actual 'String'.

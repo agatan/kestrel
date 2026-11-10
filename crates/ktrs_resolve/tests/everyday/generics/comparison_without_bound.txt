@@ -1,0 +1,1 @@
+error: 4:53 [UNRESOLVED_REFERENCE_WRONG_RECEIVER] Candidate 'fun String.compareTo(other: String, ignoreCase: Boolean = ...): Int' is inapplicable because of a receiver type mismatch.

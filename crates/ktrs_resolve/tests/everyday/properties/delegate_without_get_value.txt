@@ -1,0 +1,1 @@
+error: 7:23 [DELEGATE_SPECIAL_FUNCTION_MISSING] Type 'Preference' has no method 'getValue(Settings, KProperty1<*, *>)', so it cannot serve as a delegate.

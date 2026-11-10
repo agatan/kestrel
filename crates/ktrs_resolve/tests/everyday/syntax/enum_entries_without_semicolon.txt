@@ -1,0 +1,1 @@
+error: 7:12 [SYNTAX] Syntax error: Expecting ';' after the last enum entry or '}' to close enum class body.

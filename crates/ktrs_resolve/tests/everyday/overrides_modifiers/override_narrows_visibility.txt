@@ -1,0 +1,3 @@
+error: 9:5 [CANNOT_WEAKEN_ACCESS_PRIVILEGE] Cannot weaken access privilege private for 'activate' in 'Plugin'.
+error: 9:5 [INCOMPATIBLE_MODIFIERS] Modifier 'private' is incompatible with 'override'.
+error: 9:13 [INCOMPATIBLE_MODIFIERS] Modifier 'override' is incompatible with 'private'.

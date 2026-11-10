@@ -1,0 +1,1 @@
+error: 14:39 [INVISIBLE_REFERENCE] Cannot access 'class Entry : Any': it is private in 'caches.Cache'.

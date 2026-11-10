@@ -1,0 +1,1 @@
+error: 5:31 [ABSTRACT_PROPERTY_WITH_INITIALIZER] Property with initializer cannot be abstract.

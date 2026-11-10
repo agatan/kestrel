@@ -1,0 +1,2 @@
+error: 5:5 [INCOMPATIBLE_MODIFIERS] Modifier 'private' is incompatible with 'abstract'.
+error: 5:13 [INCOMPATIBLE_MODIFIERS] Modifier 'abstract' is incompatible with 'private'.

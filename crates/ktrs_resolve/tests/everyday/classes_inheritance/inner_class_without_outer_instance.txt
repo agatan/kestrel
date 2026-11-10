@@ -1,0 +1,1 @@
+error: 10:34 [INNER_CLASS_CONSTRUCTOR_NO_RECEIVER] Constructor of the inner class 'inner class Branch : Any' can only be called with a receiver of the containing class.

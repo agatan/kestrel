@@ -1,0 +1,1 @@
+error: Login.kt:4:67 [INVISIBLE_REFERENCE] Cannot access 'fun salt(): String': it is private in file.

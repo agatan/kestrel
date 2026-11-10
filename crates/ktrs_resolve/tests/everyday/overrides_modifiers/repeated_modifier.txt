@@ -1,0 +1,1 @@
+error: 5:13 [REPEATED_MODIFIER] Repeated 'private'.

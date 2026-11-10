@@ -1,0 +1,1 @@
+error: 8:39 [FUNCTION_EXPECTED] Expression 'cells' of type 'IntArray' cannot be invoked as a function. Function 'invoke()' is not found.

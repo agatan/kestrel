@@ -1,0 +1,2 @@
+error: 10:22 [COMPONENT_FUNCTION_ON_NULLABLE] Operator call 'component1()' cannot be applied to destructuring of nullable type 'Pair<Int, Int>?'.
+error: 10:22 [COMPONENT_FUNCTION_ON_NULLABLE] Operator call 'component2()' cannot be applied to destructuring of nullable type 'Pair<Int, Int>?'.
