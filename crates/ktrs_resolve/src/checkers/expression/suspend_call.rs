@@ -1,8 +1,8 @@
 //! Port of compiler/fir/checkers/checkers.common/src/org/jetbrains/kotlin/fir/analysis/checkers/
 //! expression/FirSuspendCallChecker.kt from the Kotlin project (Copyright 2010-2026 JetBrains
 //! s.r.o. and Kotlin Programming Language contributors, Apache License 2.0).
-//! Modified: translated to Rust. Restricted receiver identity and suspend modifier syntax are
-//! not checked here; only resolved calls and coroutineContext accesses are diagnosed.
+//! Modified: translated to Rust. Suspend modifier syntax and default-value restrictions are
+//! not checked here; receiver identity is checked by restricted_suspension.rs.
 
 use ktrs_sema::hir::{DeclKind, ExprKind, InlineStatus, Modifiers};
 use ktrs_sema::standard::{standard_class_ids, FunctionTypeKind};
@@ -55,8 +55,11 @@ pub fn suspend_call_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, reporter
             DeclKind::ValueParameter(_) => {}
             _ => {
                 reporter.report(e.expr.source, "NON_LOCAL_SUSPENSION_POINT", vec![]);
-                return;
+                break;
             }
         }
+    }
+    if super::restricted_suspension::allowed(ctx, e, &ctx.containing_declarations[enclosing], symbol) == Some(false) {
+        reporter.report(e.expr.source, "ILLEGAL_RESTRICTED_SUSPENDING_FUNCTION_CALL", vec![]);
     }
 }

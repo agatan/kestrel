@@ -92,6 +92,7 @@ pub fn check_file(input: &FileInput<'_>, checkers: &Checkers) -> Vec<Diagnostic>
         is_contract_body: false,
         inline_function: None,
         opt_in: Default::default(),
+        restricted_suspension: Default::default(),
     };
     let mut c = Collector { ctx, checkers, reporter: Reporter::new(file.id, input.settings) };
     c.visit_file();

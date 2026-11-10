@@ -27,6 +27,7 @@ const FACTORIES: &[&str] = &[
     "ILLEGAL_SUSPEND_FUNCTION_CALL",
     "ILLEGAL_SUSPEND_PROPERTY_ACCESS",
     "NON_LOCAL_SUSPENSION_POINT",
+    "ILLEGAL_RESTRICTED_SUSPENDING_FUNCTION_CALL",
     // FirAnnotationExpressionChecker (argument constness), FirConstPropertyChecker,
     // FirAnnotationClassDeclarationChecker (default values)
     "ANNOTATION_ARGUMENT_MUST_BE_CONST",

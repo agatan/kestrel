@@ -235,6 +235,8 @@ pub struct CheckerContext<'a> {
     pub inline_function: Option<CallableSymbol>,
     /// Experimentalities of the callables the file references (opt-in checker).
     pub opt_in: crate::checkers::expression::opt_in::Memo,
+    /// RestrictsSuspension receiver types, shared by accesses of this file.
+    pub restricted_suspension: crate::checkers::expression::restricted_suspension::Memo,
 }
 
 impl<'a> CheckerContext<'a> {
