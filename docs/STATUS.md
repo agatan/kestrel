@@ -69,7 +69,16 @@ trusted to say "no", nobody uses it yet, and its end-to-end time is decided outs
   `override`, unbalance a brace, drop `suspend`, ...), kotlinc as oracle, rank the factories
   ktrs misses by how often mutants hit them.
 - Frequencies from reality: the kinds of compile errors in the reference project's failed CI
-  runs (read locally; only aggregated factory counts are used, nothing is committed).
+  runs (read locally; only aggregated factory counts are used). First sample, 2026-11-10: 56
+  distinct compile failures. What reaches CI is almost entirely resolution errors after a
+  signature changed elsewhere: NONE_APPLICABLE, NO_VALUE_FOR_PARAMETER, ARGUMENT_TYPE_MISMATCH,
+  CANNOT_INFER_PARAMETER_TYPE, UNRESOLVED_REFERENCE, NAMED_PARAMETER_NOT_FOUND cover nearly all
+  failed runs, and ktrs reports all of these factories. Seen and not reported by ktrs:
+  MISSING_DEPENDENCY_SUPERCLASS, INVISIBLE_SETTER, NO_TYPE_ARGUMENTS_ON_RHS (a handful of runs).
+  So the checker gaps found by the probes (control flow, declarations) matter for the inner
+  loop, where every mistake is seen, far more than for CI. Next: replay a sample of the
+  failing commits and count how many ktrs rejects at kotlinc's positions (supporting a factory
+  is an upper bound, not a measurement).
 
 **P2. Close C2 in the order P1 gives.** Known top items regardless of the ranking: control-flow
 checkers (`VAL_REASSIGNMENT`, `UNINITIALIZED_VARIABLE`, `NO_RETURN_IN_FUNCTION_WITH_BLOCK_BODY`,
