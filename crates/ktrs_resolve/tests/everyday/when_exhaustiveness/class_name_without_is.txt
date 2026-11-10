@@ -1,0 +1,2 @@
+error: 8:40 [NO_ELSE_IN_WHEN] 'when' expression must be exhaustive. Add the 'is Success' branch or an 'else' branch.
+error: 9:5 [NO_COMPANION_OBJECT] Classifier 'class Success : Result' does not have a companion object, so it cannot be used as an expression.

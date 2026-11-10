@@ -1,0 +1,1 @@
+warning: 14:18 [DATA_CLASS_COPY_VISIBILITY_WILL_BE_CHANGED_WARNING] Non-public primary constructor is exposed via the generated 'copy()' method of the 'data' class.

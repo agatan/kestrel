@@ -248,6 +248,9 @@ fn report(cases: &[Case], results: &[Result<Diagnostics, String>]) -> String {
     // factory -> (cases, occurrences) of missed errors in rejected cases.
     let mut missed: BTreeMap<&str, (BTreeSet<&str>, usize)> = BTreeMap::new();
     let mut missed_warnings: BTreeMap<&str, (BTreeSet<&str>, usize)> = BTreeMap::new();
+    // The same for errors of ktrs that kotlinc does not report in rejected cases.
+    let mut extra: BTreeMap<&str, (BTreeSet<&str>, usize)> = BTreeMap::new();
+    let mut messages = Vec::new();
     let mut not_rejected = Vec::new();
     let mut false_alarms = Vec::new();
     let mut crashes = Vec::new();
@@ -284,6 +287,17 @@ fn report(cases: &[Case], results: &[Result<Diagnostics, String>]) -> String {
             let entry = if key.error { &mut missed } else { &mut missed_warnings }.entry(&key.factory).or_default();
             entry.0.insert(&case.id);
             entry.1 += 1;
+        }
+        for (key, message) in actual.iter().filter(|(k, _)| k.error && !case.valid) {
+            match case.expected.get(key) {
+                None => {
+                    let entry = extra.entry(&key.factory).or_default();
+                    entry.0.insert(&case.id);
+                    entry.1 += 1;
+                }
+                Some(expected) if expected != message => messages.push(format!("{}: {key}\n    kotlinc: {expected}\n    ktrs:    {message}", case.id)),
+                Some(_) => {}
+            }
         }
         if case.valid {
             false_alarms.extend(actual.iter().filter(|(k, _)| k.error).map(|(k, m)| format!("{}: {k} {m}", case.id)));
@@ -325,7 +339,7 @@ fn report(cases: &[Case], results: &[Result<Diagnostics, String>]) -> String {
         .unwrap();
     }
 
-    for (title, table) in [("missed error factories", &missed), ("missed warning factories (valid cases)", &missed_warnings)] {
+    for (title, table) in [("missed error factories", &missed), ("missed warning factories (valid cases)", &missed_warnings), ("extra error factories (cases kotlinc rejects)", &extra)] {
         let mut ranked: Vec<(&str, usize, usize, &str)> = table.iter().map(|(f, (cases, n))| (*f, cases.len(), *n, *cases.first().expect("a case"))).collect();
         ranked.sort_by(|a, b| (b.1, b.2, a.0).cmp(&(a.1, a.2, b.0)));
         writeln!(out, "\n{title}, by number of cases ({}):", ranked.len()).unwrap();
@@ -334,7 +348,7 @@ fn report(cases: &[Case], results: &[Result<Diagnostics, String>]) -> String {
             writeln!(out, "{cases:>5} {occurrences:>5}  {factory:<60} {first}").unwrap();
         }
     }
-    for (title, lines) in [("cases kotlinc rejects and ktrs accepts", &not_rejected), ("false alarms (errors in valid cases)", &false_alarms), ("crashes", &crashes)] {
+    for (title, lines) in [("cases kotlinc rejects and ktrs accepts", &not_rejected), ("errors with another message", &messages), ("false alarms (errors in valid cases)", &false_alarms), ("crashes", &crashes)] {
         writeln!(out, "\n{title} ({}):", lines.len()).unwrap();
         for line in lines {
             writeln!(out, "  {line}").unwrap();

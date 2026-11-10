@@ -1,0 +1,1 @@
+warning: 33:25 [UNNECESSARY_SAFE_CALL] Unnecessary safe call on a non-null receiver of type 'String'.

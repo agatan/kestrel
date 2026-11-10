@@ -1,0 +1,1 @@
+error: 10:22 [NULL_FOR_NONNULL_TYPE] Null cannot be a value of a non-null type 'Connection'.

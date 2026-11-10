@@ -1,0 +1,1 @@
+error: 6:9 [SYNTAX] Syntax error: Expecting an element.

@@ -1,0 +1,2 @@
+error: 5:39 [UNRESOLVED_REFERENCE] Unresolved reference 'self'.
+error: 5:52 [UNRESOLVED_REFERENCE] Unresolved reference 'self'.

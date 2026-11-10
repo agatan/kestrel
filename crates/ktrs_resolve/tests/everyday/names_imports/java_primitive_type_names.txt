@@ -1,0 +1,2 @@
+error: 4:24 [UNRESOLVED_REFERENCE] Unresolved reference 'int'.
+error: 4:31 [UNRESOLVED_REFERENCE] Unresolved reference 'long'.

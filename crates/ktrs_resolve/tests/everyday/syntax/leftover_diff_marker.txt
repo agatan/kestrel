@@ -1,0 +1,1 @@
+error: 6:1 [SYNTAX] Syntax error: Expecting member declaration.

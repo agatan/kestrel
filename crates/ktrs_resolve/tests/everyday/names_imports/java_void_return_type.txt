@@ -1,0 +1,2 @@
+error: 5:18 [UNRESOLVED_REFERENCE] Unresolved reference 'void'.
+error: 7:5 [NO_RETURN_IN_FUNCTION_WITH_BLOCK_BODY] Missing return statement.

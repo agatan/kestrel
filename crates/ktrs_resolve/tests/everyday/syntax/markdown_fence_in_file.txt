@@ -1,0 +1,9 @@
+error: 2:1 [SYNTAX] Syntax error: Expecting a top level declaration.
+error: 2:2 [SYNTAX] Syntax error: Expecting a top level declaration.
+error: 2:3 [SYNTAX] Syntax error: Expecting a top level declaration.
+error: 2:4 [SYNTAX] Syntax error: Expecting a top level declaration.
+error: 3:1 [SYNTAX] Syntax error: Expecting a top level declaration.
+error: 3:9 [SYNTAX] Syntax error: Expecting a top level declaration.
+error: 6:1 [SYNTAX] Syntax error: Expecting a top level declaration.
+error: 6:2 [SYNTAX] Syntax error: Expecting a top level declaration.
+error: 6:3 [SYNTAX] Syntax error: Expecting a top level declaration.

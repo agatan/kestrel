@@ -1,0 +1,1 @@
+error: 11:5 [SUPER_NOT_AVAILABLE] No supertypes are accessible in this context.

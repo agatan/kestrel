@@ -1,0 +1,2 @@
+error: Main.kt:6:27 [INTERFACE_AS_FUNCTION] Interface 'interface Callback : Any' does not have constructors.
+error: Main.kt:6:38 [CANNOT_INFER_VALUE_PARAMETER_TYPE] Cannot infer type for value parameter 'result'. Specify it explicitly.

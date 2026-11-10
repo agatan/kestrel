@@ -1,0 +1,5 @@
+error: 5:5 [UNRESOLVED_REFERENCE] Unresolved reference 'total'.
+error: 5:10 [SYNTAX] Syntax error: Unexpected tokens (use ';' to separate expressions on the same line).
+error: 6:48 [UNRESOLVED_REFERENCE] Unresolved reference 'total'.
+error: 6:53 [UNRESOLVED_REFERENCE] Unresolved reference 'total'.
+error: 7:12 [UNRESOLVED_REFERENCE] Unresolved reference 'total'.

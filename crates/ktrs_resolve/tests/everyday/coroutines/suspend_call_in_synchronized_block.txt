@@ -1,0 +1,1 @@
+error: 12:13 [SUSPENSION_POINT_INSIDE_CRITICAL_SECTION] The 'flush' suspension point is inside a critical section.

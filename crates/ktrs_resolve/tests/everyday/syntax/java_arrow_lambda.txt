@@ -1,0 +1,7 @@
+error: 4:56 [UNRESOLVED_REFERENCE] Unresolved reference 'x'.
+error: 4:57 [SYNTAX] Syntax error: Expecting ')'.
+error: 4:58 [SYNTAX] Syntax error: Expecting a top level declaration.
+error: 4:61 [SYNTAX] Syntax error: Expecting a top level declaration.
+error: 4:63 [SYNTAX] Syntax error: Expecting a top level declaration.
+error: 4:65 [SYNTAX] Syntax error: Expecting a top level declaration.
+error: 4:66 [SYNTAX] Syntax error: Expecting a top level declaration.

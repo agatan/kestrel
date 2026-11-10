@@ -1,0 +1,1 @@
+error: 9:13 [BREAK_OR_CONTINUE_OUTSIDE_A_LOOP] 'break' and 'continue' are only allowed inside loops.

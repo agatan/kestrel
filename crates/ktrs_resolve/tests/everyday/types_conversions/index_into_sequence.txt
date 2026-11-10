@@ -1,0 +1,1 @@
+error: 6:53 [NO_GET_METHOD] No 'get' operator method providing array access.

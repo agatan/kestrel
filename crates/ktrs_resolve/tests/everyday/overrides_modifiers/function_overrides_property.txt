@@ -1,0 +1,2 @@
+error: 8:1 [ABSTRACT_MEMBER_NOT_IMPLEMENTED] Class 'Tag' is not abstract and does not implement abstract member:
+error: 9:5 [NOTHING_TO_OVERRIDE] 'name' overrides nothing.

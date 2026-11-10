@@ -1,0 +1,4 @@
+error: 6:29 [NO_THIS] 'this' is not defined in this context.
+error: 6:34 [UNRESOLVED_REFERENCE] Unresolved reference 'owner'.
+error: 6:44 [NO_THIS] 'this' is not defined in this context.
+error: 6:49 [UNRESOLVED_REFERENCE] Unresolved reference 'balance'.
