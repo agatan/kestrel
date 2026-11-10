@@ -378,7 +378,7 @@ pub fn check_arguments(host: &mut dyn ResolutionHost, candidate: &CandidateRef, 
 }
 
 /// `shouldHaveLowPriorityDueToSAM` (Java SAM types used by a non-Java candidate).
-fn should_have_low_priority_due_to_sam(host: &dyn ResolutionHost, candidate: &Candidate) -> bool {
+pub(crate) fn should_have_low_priority_due_to_sam(host: &dyn ResolutionHost, candidate: &Candidate) -> bool {
     if !candidate.uses_sam_conversion() {
         return false;
     }

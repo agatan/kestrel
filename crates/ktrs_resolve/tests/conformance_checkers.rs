@@ -23,6 +23,10 @@ use ktrs_sema::hir::FileId;
 const FACTORIES: &[&str] = &[
     // Syntax errors (error elements of the parser; `KotlinLightParser.checkOrReportSyntaxErrors`)
     "SYNTAX",
+    // FirSuspendCallChecker (call context)
+    "ILLEGAL_SUSPEND_FUNCTION_CALL",
+    "ILLEGAL_SUSPEND_PROPERTY_ACCESS",
+    "NON_LOCAL_SUSPENSION_POINT",
     // FirAnnotationExpressionChecker (argument constness), FirConstPropertyChecker,
     // FirAnnotationClassDeclarationChecker (default values)
     "ANNOTATION_ARGUMENT_MUST_BE_CONST",

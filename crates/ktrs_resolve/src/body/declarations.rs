@@ -1316,7 +1316,13 @@ impl BodyResolver {
         let expected_return = declared_return.or_else(|| info.as_ref().map(|i| i.return_type));
         let return_type = self.transform_anonymous_function_body(id, d, receiver, expected_return);
         let return_type = declared_return.unwrap_or(return_type);
-        let kind = info.as_ref().map(|i| i.kind).unwrap_or(FunctionTypeKind::Function);
+        // The raw builder represents `suspend { ... }` as a lambda with SUSPEND.
+        // Preserve its own function kind even without a contextual expected type.
+        let kind = if self.arena.decls[d.idx()].modifiers.has(ktrs_sema::hir::Modifiers::SUSPEND) {
+            FunctionTypeKind::SuspendFunction
+        } else {
+            info.as_ref().map(|i| i.kind).unwrap_or(FunctionTypeKind::Function)
+        };
         let fn_type = construct_function_type(kind, receiver, &params, return_type);
         if let Some(LocalSymbol::Callable(s)) = self.local_symbol(d) {
             let _ = s.data().return_type.set(return_type);

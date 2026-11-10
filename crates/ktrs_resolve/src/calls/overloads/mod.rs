@@ -321,7 +321,7 @@ fn uses_sam_conversion_or_sam_constructor(c: &Candidate) -> bool {
 fn choose_by_flags(host: &dyn ResolutionHost, candidates: Vec<CandidateRef>, flags: DiscriminationFlags) -> Vec<CandidateRef> {
     if flags.low_priority_sams {
         let f = DiscriminationFlags { low_priority_sams: false, ..flags };
-        if let Some(r) = filter_by_flag(host, &candidates, |c| !c.diagnostics().iter().any(|d| matches!(d, super::candidate::ResolutionDiagnostic::LowerPriorityToPreserveCompatibility)) || !c.uses_sam_conversion(), f) {
+        if let Some(r) = filter_by_flag(host, &candidates, |c| !super::stages::argument_checking::should_have_low_priority_due_to_sam(host, c), f) {
             return r;
         }
     }

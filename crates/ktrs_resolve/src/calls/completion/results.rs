@@ -316,7 +316,11 @@ impl ResultsWriter {
             }
             let context_parameter_types: Vec<TypeId> = l.context_parameter_types.iter().map(|t| sub(*t)).collect();
             let return_type = sub(l.return_type());
-            let kind = l.expected_function_type_kind.map(|k| k.non_reflect_kind()).unwrap_or(ktrs_sema::standard::FunctionTypeKind::Function);
+            let kind = if l.anonymous_function.is_suspend {
+                ktrs_sema::standard::FunctionTypeKind::SuspendFunction
+            } else {
+                l.expected_function_type_kind.map(|k| k.non_reflect_kind()).unwrap_or(ktrs_sema::standard::FunctionTypeKind::Function)
+            };
             let declared_parameters: Vec<TypeId> = if l.coerce_first_parameter_to_extension_receiver { parameter_types[1..].to_vec() } else { parameter_types.clone() };
             let function_type = super::super::stages::function_types::create_function_type(
                 kind,
