@@ -3,12 +3,73 @@
 Last updated: 2026-11-10 (keep this file current at every milestone; it is the entry point for
 anyone taking over). Unfinished work: `docs/wip/`.
 
-**Real-project goal: met.** On the private reference project, `ktrs check` gives kotlinc's
-result (0 errors, every warning at the same position) in ~8 s, and `ktrs lint` gives Gradle
-detekt's result in 0.7 s (plain) / ~6 s (`detektMain`, 3067/3069 findings) against 244-378 s for
-Gradle. No real-project difference is known other than findings detekt misses because its own analysis cannot resolve compiler-plugin members.
-`cargo test --release --workspace` passes (0 failures). Items 1-6 below are general compatibility work measured on the Kotlin compiler's test data;
-they do not change results on the reference project.
+## Overview (start here)
+
+**What ktrs is.** A Rust reimplementation of the Kotlin K2 compiler frontend (parser, FIR-style
+resolution, inference, checkers; diagnostics only, no code generation) plus a detekt/ktlint
+compatible linter with type resolution and custom rules (YAML patterns, JS/TS scripts, no Rust
+build). It type-checks and lints whole Gradle projects, including Maven dependencies, JDK, Java
+sources and KSP-generated code, far faster than `kotlinc` + Gradle `detekt`.
+
+**Goal.** On a large real-world Gradle project, `./gradlew ktrsCheck` (or `ktrs check`) must give
+the same result as kotlinc + detekt, quickly both cold and warm. Priorities, in order: speed
+(redesign of upstream algorithms allowed), kotlinc/detekt-compatible results (a false error is
+worse than a missed one), extensibility (custom rules). Faithful ports of FIR are preferred for
+compatibility. Experimental JVM header emission (`ktrs headers`, to skip upstream compileKotlin
+for KSP) is frozen behind an opt-in (2026-11-09): patching each compiler plugin was judged a dead end.
+
+**State (2026-11-10, release v0.1.17).** The real-project goal is met.
+- Private reference project: ~195 Gradle compilations, 15.4k Kotlin files, KSP.
+  - `ktrs check` gives 0 errors, like kotlinc.
+  - Its 1265 warnings are identical to kotlinc's in position and text.
+  - detekt and custom-rule findings match Gradle detekt.
+- Times on that project:
+  - Cold `ktrs check` without cache: ~8.9 s, ~6.0 GB max RSS, on 12 cores.
+  - Warm, nothing changed: ktrs 0.3 s; `./gradlew ktrsCheck` ~5.5 s, most of it Gradle configuration.
+  - After an edit:
+    - a body edit or a new class / type alias / import: ~0.7 s;
+    - a widely used signature change: re-checks only the mentioning sessions (e.g. 34 of 195, ~8 s).
+- General compatibility on the Kotlin compiler's own test data. Each pass is listed below; work continues here.
+  - Header phase: precision 97.9% / recall 94.3%.
+  - Body resolution: precision 63.7% / recall 78.6%. Most remaining FPs come from experimental
+    language features and PCLA / delegate inference.
+  - Checkers: precision 96.1% / recall 92.0%.
+  - Messages: 93.6% identical to kotlinc 2.4.21.
+- Distribution:
+  - `dev.ktrs` Gradle plugin on GitHub Packages; tags `v*` build macOS ARM64 and Linux x86_64/ARM64 CLIs.
+  - The plugin downloads and verifies the matching CLI.
+  - It is configuration-cache compatible, skips compilations whose classes are on disk, and runs
+    only the generators (KSP, ...) whose inputs changed.
+- `cargo test --release --workspace` passes (0 failures). The Gradle plugin TestKit suite passes.
+
+**Where to look.**
+- docs/ARCHITECTURE.md: crates, phases, caches.
+- docs/CUSTOM_RULES.md, docs/EXTENSIBILITY.md: rules.
+- "Current numbers" below.
+- "In progress / next": the prioritized backlog.
+- The dated pass sections: what each pass changed and why, with numbers.
+- "Operating rules" and "How to run" at the end.
+
+**Most valuable next work.**
+1. Compatibility: unported checkers with many FNs (counts in the checker test data).
+   - CFA: VAL_REASSIGNMENT 215, UNINITIALIZED_VARIABLE 204, MUST_BE_INITIALIZED* ~180.
+   - Inline declaration checks: NOTHING_TO_INLINE 66, NON_PUBLIC_CALL_FROM_PUBLIC_INLINE 59.
+   - REPEATED_ANNOTATION 64, MULTIPLE_VARARG_PARAMETERS 45, NESTED_CLASS_NOT_ALLOWED 40, EXTENSION_SHADOWED_BY_MEMBER 34.
+   - Then the PCLA / delegate inference FPs and inner-class type rendering in messages.
+2. Warm path through Gradle: configuration (~2-3 s on ~195 projects) dominates.
+   - Configuration-cache reuse is blocked only by the consumer's settings script: an external
+     token command, and Develocity callbacks capturing script objects.
+   - Fixing those on the consumer side should remove configuration from warm runs (not measured
+     on the real project; the TestKit fixture reuses its cache).
+3. Cold path: remaining candidates are each < 3% (see the performance pass sections).
+   Bigger wins need structural changes, e.g. smaller `CallableData`, or lint memory overlapping with checkers.
+
+**Ground rules.**
+- Never commit or name anything from the private reference project.
+- Heavy commands only via `scripts/heavy.sh`.
+- Commit with explicit paths.
+- Output-preserving optimizations must keep byte-identical output.
+- Experimental work goes behind an option.
 
 ## Goal
 
