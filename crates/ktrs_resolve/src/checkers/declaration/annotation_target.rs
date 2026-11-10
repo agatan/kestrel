@@ -26,6 +26,13 @@ pub fn annotation_target_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, rep
     if generated(d.decl.origin) || ctx.containing_declarations.last().is_some_and(|c| generated(c.decl.origin)) {
         return;
     }
+    // `moveOrDeleteIrrelevantAnnotations` leaves an annotation without use-site target of a
+    // `val` parameter on exactly one of the parameter, its property and the backing field, and
+    // both the parameter and the property have `T_VALUE_PARAMETER_WITH_VAL`: checking it on the
+    // parameter reports it once, as upstream.
+    if d.decl.source.kind == ktrs_sema::hir::SrcKind::Desugared(ktrs_sema::hir::Desugaring::PropertyFromParameter) {
+        return;
+    }
     let owner = ctx.containing_declarations.last();
     let class_kind = owner.and_then(|c| match &c.decl.kind {
         DeclKind::Class(k) | DeclKind::AnonymousObject(k) => Some(k.class_kind),

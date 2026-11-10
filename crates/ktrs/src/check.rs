@@ -343,6 +343,7 @@ fn session_reports(
         // `GroupingMessageCollector.flush`: a compilation with errors reports only its errors
         // unless `-Xreport-all-warnings` is given.
         let has_errors = entries.iter().any(|(d, _, _)| d.severity == Severity::Error);
+        let mut printed = std::collections::HashSet::new();
         for (d, fails, range) in entries {
             if d.severity != Severity::Error && has_errors && !settings[s].report_all_warnings {
                 continue;
@@ -353,13 +354,13 @@ fn session_reports(
             let col = before.len() - before.rfind('\n').map(|p| p + 1).unwrap_or(0) + 1;
             let prefix = if d.severity == Severity::Error { "e" } else { "w" };
             let message = ktrs_resolve::checkers::messages::render_or_raw(d.factory, &d.args);
-            reports[s].diagnostics.push(ReportedDiagnostic {
-                path: f.path.clone(),
-                range,
-                line: format!("{prefix}: file://{}:{line}:{col} {message}", f.path.display()),
-                fails,
-                factory: d.factory.to_owned(),
-            });
+            let line = format!("{prefix}: file://{}:{line}:{col} {message}", f.path.display());
+            // `GroupingMessageCollector` keeps messages in a `LinkedHashMultimap`: a message
+            // repeated at one location (two `reportOn`s with the same rendered text) prints once.
+            if !printed.insert((d.file, range, line.clone())) {
+                continue;
+            }
+            reports[s].diagnostics.push(ReportedDiagnostic { path: f.path.clone(), range, line, fails, factory: d.factory.to_owned() });
         }
     }
     let mut failures = failures.to_vec();

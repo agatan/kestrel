@@ -271,12 +271,23 @@ fn checkers_conformance() {
                                 .filter(|d| d.3 == *f && relevant(d.3))
                                 .map(|d| (d.0, d.1, d.2))
                                 .collect();
-                            let m = a.iter().filter(|x| e.contains(x)).count();
+                            // Multiset matching: kotlinc reports a diagnostic once per
+                            // `reportOn`, so repeated diagnostics at one position count.
+                            let mut unmatched_e = e.clone();
+                            let mut unmatched_a = Vec::new();
+                            for x in &a {
+                                match unmatched_e.iter().position(|y| y == x) {
+                                    Some(i) => {
+                                        unmatched_e.swap_remove(i);
+                                    }
+                                    None => unmatched_a.push(*x),
+                                }
+                            }
                             let s = out.stats.entry(f.to_string()).or_default();
                             s.expected += e.len();
                             s.actual += a.len();
-                            s.matched += m;
-                            for x in a.iter().filter(|x| !e.contains(x)) {
+                            s.matched += a.len() - unmatched_a.len();
+                            for x in &unmatched_a {
                                 let t = &case.files[x.0].text;
                                 out.report.push_str(&format!(
                                     "FP {f} {}:{} `{}`\n",
@@ -285,7 +296,7 @@ fn checkers_conformance() {
                                     &t[x.1 as usize..x.2 as usize]
                                 ));
                             }
-                            for x in e.iter().filter(|x| !a.contains(x)) {
+                            for x in &unmatched_e {
                                 let t = &case.files[x.0].text;
                                 out.report.push_str(&format!(
                                     "FN {f} {}:{} `{}`\n",
@@ -330,7 +341,11 @@ fn dump_messages(dir: &Path, files: &[(String, String)], trees: &[ktrs_syntax::S
         let col = before.chars().count() - before.rfind('\n').map(|p| before[..=p].chars().count()).unwrap_or(0) + 1;
         let prefix = if d.severity == ktrs_resolve::diagnostics::Severity::Error { "e" } else { "w" };
         let path = dir.join(dump_file_name(name));
-        lines.push(format!("{prefix}: file://{}:{line}:{col} {}\t{}\t{}", path.display(), ktrs_resolve::checkers::messages::render_or_raw(d.factory, &d.args).replace('\n', "\\n"), d.factory, d.args.len()));
+        let entry = format!("{prefix}: file://{}:{line}:{col} {}\t{}\t{}", path.display(), ktrs_resolve::checkers::messages::render_or_raw(d.factory, &d.args).replace('\n', "\\n"), d.factory, d.args.len());
+        // A message repeated at one position prints once (`GroupingMessageCollector`).
+        if !lines.contains(&entry) {
+            lines.push(entry);
+        }
     }
     let file = dir.join("ktrs.txt");
     std::fs::write(&file, lines.join("\n")).unwrap_or_else(|e| panic!("{}: {e}", file.display()));

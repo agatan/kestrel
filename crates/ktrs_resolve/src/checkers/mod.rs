@@ -112,7 +112,7 @@ pub fn check_file_settings_independent(phase: &crate::body::BodyPhase, input: &F
 }
 
 /// The final diagnostics of a file from all phases: effective severity (`-Xwarning-level`),
-/// `@Suppress` (with `ERROR_SUPPRESSION` warnings), sorted and deduplicated.
+/// `@Suppress` (with `ERROR_SUPPRESSION` warnings), sorted.
 pub fn finish_file(input: &FileInput<'_>, mut diagnostics: Vec<Diagnostic>) -> Vec<Diagnostic> {
     let file = input.r.session(input.session).file(input.file_idx).id;
     let mut reporter = Reporter::new(file, input.settings);
@@ -130,8 +130,9 @@ pub fn finish_file(input: &FileInput<'_>, mut diagnostics: Vec<Diagnostic>) -> V
         None => true,
     });
     suppressions.retain(input.tree, &mut diagnostics);
+    // Every `reportOn` is kept, like FIR's diagnostic collector (repeated messages are merged
+    // when printed, as by kotlinc's message collector).
     diagnostics.sort_by(|a, b| (a.file, a.source.node, a.factory, &a.args, a.positioning).cmp(&(b.file, b.source.node, b.factory, &b.args, b.positioning)));
-    diagnostics.dedup_by(|a, b| a.file == b.file && a.source.node == b.source.node && a.factory == b.factory && a.args == b.args);
     diagnostics
 }
 

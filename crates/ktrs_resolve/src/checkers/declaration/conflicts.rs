@@ -479,6 +479,14 @@ pub fn conflicts_file_checker(ctx: &CheckerContext<'_>, reporter: &mut Reporter<
         Conflicting::Callable(f) => matches!(f.data().origin, Origin::Source { file: x, .. } if x == file.id),
         Conflicting::Class(k) => matches!(k.data().origin, Origin::Source { file: x, .. } if x == file.id),
     });
+    // `collectTopLevel` collects constructors against named functions only; constructors of one
+    // top-level class conflict with each other in `collectClassMembers` (`context.isTopLevel`).
+    let is_constructor = |x: &Conflicting| matches!(x, Conflicting::Callable(f) if f.kind() == CallableKind::Constructor);
+    for (d, symbols) in &mut c.conflicts {
+        if is_constructor(d) {
+            symbols.retain(|s| !is_constructor(s));
+        }
+    }
     report(ctx, arena, c, true, reporter);
 }
 
