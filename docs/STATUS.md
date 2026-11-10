@@ -35,10 +35,10 @@ classpaths) is exported with the private registry token obtained by Gradle itsel
 | lint of `detektMain` task inputs (type resolution, real project) | ~5-6 s, 4.9 GB (`./gradlew detektMain`: 378 s). All 67 modules against Gradle's SARIF reports (sources, not KSP output, whose order changes between runs): all 3069 findings matched; 2 extra, both in modules where detekt reports "compiler errors found during analysis" (it cannot resolve plugin-generated members such as `serializer()`): 1 UseOrEmpty and 1 UnreachableCode (`throw throw`, reported by kotlinc 2.3.21 `-Wextra` too). Auto-corrected findings are not in detekt's reports |
 | Injected errors (4 leaf modules: type errors, warnings, then compilable lint violations) | kotlinc 20/20 diagnostics and detekt 20/20 findings at the same positions (after porting kotlinc's no-warnings-when-errors reporting, release-specific positioning and ambiguity suppression). Edit loop: `gradlew compileKotlin` of the 4 modules 28.5 s, their `detektMain` 45-55 s; `ktrs check` of the whole project 10 s (10.3 s with `--lint-task detektMain`) |
 | Experimental JVM headers vs `kotlinc -Xheader-mode` 2.4.21 (public corpus, 34 cases) | 216/223 classes byte-for-byte in decoded ABI + exact `@Metadata`, 29/34 cases; explicit `ktrs headers` command only |
-| Diagnostic messages vs kotlinc 2.4.21 | real project 1265/1265 warning texts identical; conformance cases 13,418/14,341 messages identical at kotlinc's positions (see "Diagnostic messages"; pass 7) |
+| Diagnostic messages vs kotlinc 2.4.21 | real project 1265/1265 warning texts identical; conformance cases 13,418/14,341 messages identical at kotlinc's positions (see "Diagnostic messages"; pass 7; not re-measured after pass 8) |
 | Header-phase conformance (type/import diagnostics) | precision 97.9%, recall 94.3% |
 | Body conformance (resolution/inference, latest-LV config, 10,150 tests, 0 aborted) | TP 6,950 / FP 3,963; precision 63.7%, recall 78.6% (pass 6: +2 TP / -49 FP, see below; pass 5: +5 TP / -160 FP, see below; pass 4: +57 TP / -55 FP, see below; CANNOT_INFER_PARAMETER_TYPE reported since 2026-11-09: +734 TP / +386 FP; unstable smart cast scope 2026-11-10: -77 FP; second 2026-11-10 pass: +211 TP / -106 FP; pass 3 (all callable-reference errors, UNSAFE_CALLABLE_REFERENCE scored): +161 TP / +15 FP, see below; real project: 0 false errors) |
-| Checker conformance (7,366 tests, 100 aborted as on baseline; upstream implicit language settings honored; positions matched as multisets since pass 6) | TP 5,894 / FP 283 over 6,395 expected; precision 95.4%, recall 92.2% (pass 7: +419 TP / -2 FP, 9 factories newly scored, see below; pass 6: +183 TP / +3 FP against 5,292 / 282 under multiset scoring, 17 factories newly scored, see below; pass 5: +4 TP / -6 FP against `444c90c`, which measures 5,289 / 287; pass 4: +16 TP; 2026-11-10 compatibility passes: +56 TP / +3 FP, then +241 TP / +3 FP, then pass 3: +185 TP / -38 FP, see below) |
+| Checker conformance (7,366 tests, 100 aborted as on baseline; upstream implicit language settings honored; positions matched as multisets since pass 6) | TP 6,141 / FP 248 over 6,677 expected; precision 96.1%, recall 92.0% (pass 8: +247 TP / -35 FP, 8 factories newly scored, see below; pass 7: +419 TP / -2 FP, 9 factories newly scored, see below; pass 6: +183 TP / +3 FP against 5,292 / 282 under multiset scoring, 17 factories newly scored, see below; pass 5: +4 TP / -6 FP against `444c90c`, which measures 5,289 / 287; pass 4: +16 TP; 2026-11-10 compatibility passes: +56 TP / +3 FP, then +241 TP / +3 FP, then pass 3: +185 TP / -38 FP, see below) |
 | Conformance runners | sharded child processes, < 1.4 GB, 13-19 s per suite |
 | detekt rules | 134 syntax rules + 93/93 type-resolution rules (all 43 default-active) |
 | ktlint wrapper rules | 100/100 |
@@ -93,6 +93,31 @@ companion/constructor symbol choice of `INVISIBLE_REFERENCE`, type-ref `OVERLOAD
 (no candidates), `NO_VALUE_FOR_PARAMETER` names of function-type parameters, and trailing
 `NOT_RENDERED` arguments not passed (`*_TYPE_MISMATCH`, `UNSAFE_CALL`; they do not change texts).
 The CLI decapitalizes the first letter for plain terminal output; ktrs keeps Gradle's form.
+
+## Compatibility pass 8: annotation argument constness (2026-11-10)
+
+Branch `wip/compat9` (rebased onto `d383a86`). Reports in `target/compat9/` of the worktree.
+
+| Step | Root cause | Body TP / FP | Checkers TP / FP |
+|---|---|---|---|
+| baseline (`750cb98`) | | 6,950 / 3,963 | 5,894 / 283 |
+| ANNOTATION_ARGUMENT_MUST_BE_CONST 99/125, NON_CONST_VAL_USED_IN_CONSTANT_EXPRESSION 80/110, ANNOTATION_PARAMETER_DEFAULT_VALUE_MUST_BE_CONSTANT 21/21, `_ENUM_CONST` 5/5, `_KCLASS_LITERAL` 9/9, `_WITH_CONTROL_FLOW_NOT_SUPPORTED` 3/3, CONST_VAL_WITH_CONTROL_FLOW_IN_INITIALIZER 7/7; CONST_VAL_WITH_NON_CONST_INITIALIZER -38 FP / -22 FN | FirAnnotationExpressionChecker (argument constness) and the default-value check of FirAnnotationClassDeclarationChecker were not ported; FirConstPropertyChecker reported every failure of the raw-HIR CONSTANT_EVALUATION evaluator on the initializer. New `checkers::evaluator`: a port of `EvaluationVisitor` (checker stage) over resolved HIR returning result kinds and sources; undecidable cases (values it does not compute, `const val`s of other sessions without a value, uncompleted candidates, IntrinsicConstEvaluation intrinsics) count as evaluated. kotlinc before 2.5 (`compiler_before(2, 5)`) reports on the argument / initializer and has no local-val, control-flow, division-by-zero and `trimMargin` kinds (checked against kotlinc 2.4.21). Parameter annotations of non-local functions were resolved inside the parameters' scope (`fun f(@A(x) x: String)` saw the parameter; kotlinc does not; local functions and constructors do in 2.4). Annotations of `val` parameters are checked once (on the parameter), not again on the property/field/accessors or the data class `copy` | 6,950 / 3,963 | 6,141 / 248 |
+
+The 3 new FP lines: `annotationOnLocalFunctionObservesParameter.kt` (master resolves local function
+parameter annotations outside the parameters, KT-78002; 2.4.21 like ktrs), `lambdaInCallInAnnotation.kt`
+(`listOf({ it })`), `problems/invalidCode.kt` (syntax error). FN left: header annotations of inner
+classes resolving outer members (`annotationArgumentScopeForNestedClass.kt`), annotations on
+delegated property accessors (`@get:Anno(foo)` of `var foo by ...`), unresolved operator calls
+(`sit-amet`), `const val` chains through other sessions. Real project: `ktrs check` output identical
+to `r16.out` (0 errors, 1,265 warnings). Messages not re-measured (new factories are
+parameterless). Regression (kotlinc 2.4.21): `crates/ktrs_resolve/tests/annotation_argument_constness.rs`.
+`cargo test --release --workspace`: 6,233 passed, 0 failed, 126 ignored.
+
+Next (unchanged from pass 7 minus the above): CFA checkers (VAL_REASSIGNMENT 215, UNINITIALIZED_VARIABLE
+204, MUST_BE_INITIALIZED* ~180), FirInlineDeclarationChecker (NOTHING_TO_INLINE 66,
+NON_PUBLIC_CALL_FROM_PUBLIC_INLINE 59), REPEATED_ANNOTATION 64, MULTIPLE_VARARG_PARAMETERS 45,
+NESTED_CLASS_NOT_ALLOWED 40, EXTENSION_SHADOWED_BY_MEMBER 34 (raw test-data counts), inner class type
+rendering `Outer<A>.Inner<B>` in messages.
 
 ## Compatibility pass 7: unported declaration and type checkers (2026-11-10)
 
