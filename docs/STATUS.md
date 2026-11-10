@@ -35,10 +35,10 @@ classpaths) is exported with the private registry token obtained by Gradle itsel
 | lint of `detektMain` task inputs (type resolution, real project) | ~5-6 s, 4.9 GB (`./gradlew detektMain`: 378 s). All 67 modules against Gradle's SARIF reports (sources, not KSP output, whose order changes between runs): all 3069 findings matched; 2 extra, both in modules where detekt reports "compiler errors found during analysis" (it cannot resolve plugin-generated members such as `serializer()`): 1 UseOrEmpty and 1 UnreachableCode (`throw throw`, reported by kotlinc 2.3.21 `-Wextra` too). Auto-corrected findings are not in detekt's reports |
 | Injected errors (4 leaf modules: type errors, warnings, then compilable lint violations) | kotlinc 20/20 diagnostics and detekt 20/20 findings at the same positions (after porting kotlinc's no-warnings-when-errors reporting, release-specific positioning and ambiguity suppression). Edit loop: `gradlew compileKotlin` of the 4 modules 28.5 s, their `detektMain` 45-55 s; `ktrs check` of the whole project 10 s (10.3 s with `--lint-task detektMain`) |
 | Experimental JVM headers vs `kotlinc -Xheader-mode` 2.4.21 (public corpus, 34 cases) | 216/223 classes byte-for-byte in decoded ABI + exact `@Metadata`, 29/34 cases; explicit `ktrs headers` command only |
-| Diagnostic messages vs kotlinc 2.4.21 | real project 1265/1265 warning texts identical; conformance cases 12,807/13,739 messages identical at kotlinc's positions (see "Diagnostic messages") |
+| Diagnostic messages vs kotlinc 2.4.21 | real project 1265/1265 warning texts identical; conformance cases 13,023/13,926 messages identical at kotlinc's positions (see "Diagnostic messages"; pass 6) |
 | Header-phase conformance (type/import diagnostics) | precision 97.9%, recall 94.3% |
-| Body conformance (resolution/inference, latest-LV config, 10,150 tests, 0 aborted) | TP 6,948 / FP 4,012; precision 63.4%, recall 78.5% (pass 5: +5 TP / -160 FP, see below; pass 4: +57 TP / -55 FP, see below; CANNOT_INFER_PARAMETER_TYPE reported since 2026-11-09: +734 TP / +386 FP; unstable smart cast scope 2026-11-10: -77 FP; second 2026-11-10 pass: +211 TP / -106 FP; pass 3 (all callable-reference errors, UNSAFE_CALLABLE_REFERENCE scored): +161 TP / +15 FP, see below; real project: 0 false errors) |
-| Checker conformance (7,366 tests, 100 aborted as on baseline; upstream implicit language settings honored) | TP 5,293 / FP 281; precision 95.0%, recall 91.1% (pass 5: +4 TP / -6 FP against `444c90c`, which measures 5,289 / 287; pass 4: +16 TP; 2026-11-10 compatibility passes: +56 TP / +3 FP, then +241 TP / +3 FP, then pass 3: +185 TP / -38 FP, see below) |
+| Body conformance (resolution/inference, latest-LV config, 10,150 tests, 0 aborted) | TP 6,950 / FP 3,963; precision 63.7%, recall 78.6% (pass 6: +2 TP / -49 FP, see below; pass 5: +5 TP / -160 FP, see below; pass 4: +57 TP / -55 FP, see below; CANNOT_INFER_PARAMETER_TYPE reported since 2026-11-09: +734 TP / +386 FP; unstable smart cast scope 2026-11-10: -77 FP; second 2026-11-10 pass: +211 TP / -106 FP; pass 3 (all callable-reference errors, UNSAFE_CALLABLE_REFERENCE scored): +161 TP / +15 FP, see below; real project: 0 false errors) |
+| Checker conformance (7,366 tests, 100 aborted as on baseline; upstream implicit language settings honored; positions matched as multisets since pass 6) | TP 5,475 / FP 285 over 5,976 expected; precision 95.1%, recall 91.6% (pass 6: +183 TP / +3 FP against 5,292 / 282 under multiset scoring, 17 factories newly scored, see below; pass 5: +4 TP / -6 FP against `444c90c`, which measures 5,289 / 287; pass 4: +16 TP; 2026-11-10 compatibility passes: +56 TP / +3 FP, then +241 TP / +3 FP, then pass 3: +185 TP / -38 FP, see below) |
 | Conformance runners | sharded child processes, < 1.4 GB, 13-19 s per suite |
 | detekt rules | 134 syntax rules + 93/93 type-resolution rules (all 43 default-active) |
 | ktlint wrapper rules | 100/100 |
@@ -93,6 +93,39 @@ companion/constructor symbol choice of `INVISIBLE_REFERENCE`, type-ref `OVERLOAD
 (no candidates), `NO_VALUE_FOR_PARAMETER` names of function-type parameters, and trailing
 `NOT_RENDERED` arguments not passed (`*_TYPE_MISMATCH`, `UNSAFE_CALL`; they do not change texts).
 The CLI decapitalizes the first letter for plain terminal output; ktrs keeps Gradle's form.
+
+## Compatibility pass 6: repeated diagnostics, error expressions, delegated property checker (2026-11-10)
+
+Branch `wip/compat7` from `0bc3854`. Full body + checker runs diffed per case after every step
+(reports in `target/compat7/` of the worktree). The checker runner now matches positions as
+multisets (two diagnostics of one factory at one position count twice, as in the test data);
+the baseline re-measured that way is TP 5,292 / FP 282 (set scoring: 5,293 / 281).
+
+| Step | Root cause | Body TP / FP | Checkers TP / FP |
+|---|---|---|---|
+| baseline (`0bc3854`, multiset scoring) | | 6,948 / 4,012 | 5,292 / 282 |
+| 1. CANNOT_WEAKEN_ACCESS_PRIVILEGE 34 -> 59/59 (regression of `444c90c`) | `finish_file` merged diagnostics with equal (node, factory, args); once an overridden accessor renders as `'accessor'` (DECLARATION_NAME), getter and setter diagnostics became equal. FIR keeps every `reportOn`; kotlinc's `GroupingMessageCollector` (a `LinkedHashMultimap`) prints a repeated message at one location once, so the merge moved to `ktrs check` output. Two checkers relied on the merge: CONFLICTING_OVERLOADS compared top-level constructors at file level too (`collectTopLevel` pairs them with named functions only), WRONG_ANNOTATION_TARGET checked `val` parameter annotations on the parameter and its property (`moveOrDeleteIrrelevantAnnotations` keeps one) | 6,948 / 4,012 | 5,321 / 279 |
+| 2. Error expressions: UNDERSCORE_IS_RESERVED / MULTIPLE_LABELS_ARE_FORBIDDEN on labels, literal errors (INT_LITERAL_OUT_OF_RANGE, WRONG_LONG_SUFFIX, ILLEGAL_ESCAPE, character literals, ILLEGAL_UNDERSCORE, ...), UNSUPPORTED_CLASS_LITERALS_WITH_EMPTY_LHS | `ErrorNodeDiagnosticCollectorComponent.visitErrorExpression` not ported; `ConeDiagnosticWithSource` reports on the label (`hir::Diagnostic.source`); nothing on desugared `for` loops (`DesugaredForLoop` sources are skipped); labeled loops (`nonExpressionElement`) are walked | 6,951 / 4,012 | 5,424 / 279 (13 factories scored) |
+| 3. FirDelegatedPropertyChecker (DELEGATE_SPECIAL_FUNCTION_MISSING / _AMBIGUITY / _NONE_APPLICABLE / _RETURN_TYPE_MISMATCH) | getValue/setValue call errors were reported as the call's own diagnostics (ARGUMENT_TYPE_MISMATCH, TOO_MANY_ARGUMENTS, UNRESOLVED_REFERENCE on the delegate); upstream skips them for DelegatedPropertyAccessor sources and the checker reports on `by`. The error kind and rendered candidates are recorded with the call diagnostic (`body::cone::DelegateCallError`) | 6,950 / 3,963 | 5,475 / 285 (4 factories scored) |
+
+No step adds a FP or FN line of an already scored factory. The 10 new checker FP lines of step 3
+are pre-existing resolution differences now reported under the delegate factories: a `Nothing`
+delegate (`by TODO()`) resolves getValue to an ambiguity instead of unresolved (kotlinc:
+MISSING), delegate inference (`notNullAssertionInLocalDelegated.kt`, `kt32249.kt`) and PCLA.
+Real project: `ktrs check` output identical to `r15.out` after every step. Messages vs kotlinc
+2.4.21 (conformance cases): 12,873 / 13,748 after step 1, 13,023 / 13,926 after step 3; delegate
+messages differ in the property reference type of unresolved calls (kotlinc renders
+`KProperty1<*, *>` when the call is unresolved and `KProperty0<String>` where ktrs has
+`KProperty0<*>`: callable-reference argument types of error calls). Self-written regressions
+(kotlinc 2.4.21): `crates/ktrs_resolve/tests/{repeated_diagnostics,labeled_error_expressions,delegated_property_checker}.rs`.
+`cargo test --release --workspace`: 6,219 passed, 0 failed, 126 ignored.
+
+Remaining gaps found on the way: FirReservedUnderscore declaration/expression checkers
+(UNDERSCORE_IS_RESERVED on declarations, `unnamedParameterOnOverride.kt`), EXPRESSION_EXPECTED
+family of error expressions (factory depends on the element type), error expressions outside
+body arenas (default values, annotation arguments), `ConeConstraintSystemHasContradiction` of
+delegate calls, NOT_FUNCTION_AS_OPERATOR, the largest non-experimental body FP files listed
+under pass 5 (PCLA, inner-class type aliases are experimental-only).
 
 ## Compatibility pass 5: root-package qualifiers, error expressions, captured receiver types (2026-11-10)
 
@@ -460,7 +493,7 @@ sessions are re-analyzed), its revert 11 s; `ktrs check <dir>` directly 0.3-1.5 
    Harness `project.diagnostics` has no checker diagnostics; use `checkers::tests::check_resolved`.
    Nondeterminism: compare several parallel runs and `RAYON_NUM_THREADS=1`.
 
-1. Body/calls compatibility. Next: PCLA stub-type member scopes and `(::foo)()` in PCLA lambdas; error-expression diagnostics (labels); delegate inference FPs; TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM; on-demand types
+1. Body/calls compatibility. Next: PCLA stub-type member scopes and `(::foo)()` in PCLA lambdas; `Nothing` receivers of delegate getValue (ambiguity vs unresolved); callable-reference argument types of error calls; delegate inference FPs; TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM; on-demand types
    of members of not yet entered nested classes of local classes; implicit outer-class arguments of
    inner classes on callable-reference LHSs (2.5 `ProperSupportOfInnerClassesInCallableReferenceLHS`,
    `innerClasses/inCallableReferenceLHS`); `x::hashCode` on a nullable receiver
