@@ -1,0 +1,5 @@
+warning: 6:21 [USELESS_CAST] Cast is redundant.
+warning: 7:23 [CAST_NEVER_SUCCEEDS] This cast can never succeed.
+warning: 8:17 [USELESS_IS_CHECK] Check for instance is always 'true'.
+warning: 9:24 [USELESS_CAST] Cast is redundant.
+warning: 14:22 [UNCHECKED_CAST] Unchecked cast of 'Any?' to 'T (of fun <T> generic)'.

@@ -1,0 +1,2 @@
+warning: 7:16 [DEPRECATION] 'constructor(p0: Int, p1: Int, p2: Int): Date' is deprecated. Deprecated in Java.
+warning: 8:17 [DEPRECATION] 'var year: Int' is deprecated. Deprecated in Java.

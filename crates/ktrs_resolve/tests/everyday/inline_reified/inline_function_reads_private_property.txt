@@ -1,0 +1,1 @@
+error: 6:50 [NON_PUBLIC_CALL_FROM_PUBLIC_INLINE] Public-API inline function cannot access non-public-API property.

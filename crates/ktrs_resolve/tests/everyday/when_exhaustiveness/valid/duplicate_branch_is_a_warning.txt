@@ -1,0 +1,1 @@
+warning: 7:5 [DUPLICATE_BRANCH_CONDITION_IN_WHEN] Duplicate branch condition in 'when'.

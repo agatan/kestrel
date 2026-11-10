@@ -1,0 +1,4 @@
+warning: 7:25 [UNNECESSARY_NOT_NULL_ASSERTION] Unnecessary non-null assertion (!!) on a non-null receiver of type 'String'.
+warning: 8:24 [UNNECESSARY_SAFE_CALL] Unnecessary safe call on a non-null receiver of type 'String'.
+warning: 9:26 [USELESS_ELVIS] Elvis operator (?:) always returns the left operand of non-nullable type 'String'.
+warning: 11:21 [SENSELESS_COMPARISON] Condition is always 'false'.

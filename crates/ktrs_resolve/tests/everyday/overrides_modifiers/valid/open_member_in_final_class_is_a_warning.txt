@@ -1,0 +1,2 @@
+warning: 5:5 [NON_FINAL_MEMBER_IN_FINAL_CLASS] 'open' has no effect on a final class.
+warning: 6:5 [NON_FINAL_MEMBER_IN_FINAL_CLASS] 'open' has no effect on a final class.
