@@ -7,8 +7,9 @@
 //! Apache License 2.0). Modified: translated to Rust.
 //!
 //! Not ported yet: eager lambda analysis (`EagerLambdaAnalysis` is not enabled by stable language
-//! versions) and `FirOverloadByLambdaReturnTypeResolver` (`@OverloadResolutionByLambdaReturnType`),
-//! `JvmTypeSpecificityComparator` (`TypeSpecificityComparator.NONE` is used).
+//! versions) and `FirOverloadByLambdaReturnTypeResolver` (`@OverloadResolutionByLambdaReturnType`).
+//! `JvmTypeSpecificityComparator` is a port of compiler/resolution.common.jvm/src/org/jetbrains/
+//! kotlin/resolve/jvm/JvmTypeSpecificityComparator.kt (same project and license).
 
 use std::rc::Rc;
 
@@ -451,7 +452,7 @@ fn compare_calls_by_used_arguments(host: &dyn ResolutionHost, call1: &FlatSignat
 }
 
 /// `SimpleConstraintSystem.isSignatureEquallyOrMoreSpecific` with
-/// `SpecificityComparisonWithNumerics` and `TypeSpecificityComparator.NONE`.
+/// `SpecificityComparisonWithNumerics` and `JvmTypeSpecificityComparator`.
 fn is_signature_equally_or_more_specific(host: &dyn ResolutionHost, cs: &mut NewConstraintSystemImpl<'static>, specific: &FlatSignature, general: &FlatSignature, use_original_sam_types: bool) -> bool {
     if specific.has_extension_receiver != general.has_extension_receiver {
         return false;
@@ -495,6 +496,9 @@ fn is_signature_equally_or_more_specific(host: &dyn ResolutionHost, cs: &mut New
 /// `FlatSignatureComparisonState.isLessSpecific`.
 fn is_less_specific(host: &dyn ResolutionHost, cs: &mut NewConstraintSystemImpl<'static>, type_parameters: &[TypeParamId], substitutor: &dyn ConeSubstitutor, specific: TypeId, general: TypeId) -> bool {
     let ctx = host.session().ctx;
+    if is_definitely_less_specific(host, specific, general) {
+        return true;
+    }
     let depends = !type_parameters.is_empty() && ctx.contains(general, &mut |t| matches!(t.kind(), TypeKind::TypeParameter { param, .. } if type_parameters.contains(param)));
     if !depends {
         if !ctx.is_subtype_of_types(specific, general, false) && !is_non_subtype_equally_or_more_specific(host, specific, general) {
@@ -510,6 +514,26 @@ fn is_less_specific(host: &dyn ResolutionHost, cs: &mut NewConstraintSystemImpl<
         }
     }
     false
+}
+
+/// `JvmTypeSpecificityComparator.isDefinitelyLessSpecific`: of the Java overloads `foo(int)` and
+/// `foo(Integer)` a call `foo(1)` takes the primitive one; without it the two are equally
+/// specific (`Int` and `Int!` are subtypes of each other) and the call is ambiguous.
+fn is_definitely_less_specific(host: &dyn ResolutionHost, specific: TypeId, general: TypeId) -> bool {
+    let ctx = host.session().ctx;
+    // `isDefinitelyLessSpecificForFlexibleSpecific`: `specific` is a flexible primitive (a
+    // wrapper in Java) and `general` a not-nullable primitive: `Int!` vs `Int` or `Byte`.
+    if specific.is_flexible() && !general.is_flexible() && tu::is_primitive(general) && tu::is_primitive(specific.lower_bound_if_flexible()) {
+        return true;
+    }
+    if !host.session().supports(LanguageFeature::OverloadResolutionSpecificityForEnhancedJvmPrimitiveWrappers) {
+        return false;
+    }
+    // `isDefinitelyLessSpecificForSameEnhancedNotNullable`: `general` is `int` and `specific`
+    // the same class not mapped to the primitive (nullable, flexible or `@NotNull Integer`).
+    // `isPrimitiveInJava`: a rigid, not nullable primitive type without enhanced nullability.
+    let is_primitive_in_java = |t: TypeId| !t.is_flexible() && !ctx.is_nullable_type(t) && !ctx.has_enhanced_nullability(t) && tu::is_primitive(t);
+    is_primitive_in_java(general) && ctx.are_equal_type_constructors(ctx.type_constructor(specific), ctx.type_constructor(general)) && !is_primitive_in_java(specific)
 }
 
 /// `SpecificityComparisonWithNumerics.isNonSubtypeEquallyOrMoreSpecific`.

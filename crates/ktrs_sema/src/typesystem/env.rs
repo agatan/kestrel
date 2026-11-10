@@ -88,6 +88,8 @@ pub enum LanguageFeature {
     DiscriminateNothingAsNullabilityConstraintInInference,
     /// `ResultTypeResolver.representativeFromEqualityConstraints`.
     ReportUpperBoundViolatedInCallArgumentInteractions,
+    /// `JvmTypeSpecificityComparator.isDefinitelyLessSpecificForSameEnhancedNotNullable` (KT-9182).
+    OverloadResolutionSpecificityForEnhancedJvmPrimitiveWrappers,
     /// `ConstraintIncorporator.addNewConstraintForSecondIncorporationKind`, `ResultTypeResolver.findSuperType`.
     DontIgnoreUpperBoundViolatedOnImplicitArguments,
     /// `ConstraintIncorporator.generateNewConstraintForSecondIncorporationKind`.
@@ -190,6 +192,7 @@ impl LanguageFeature {
         LanguageFeature::DisableMaxTypeDepthFromInitialConstraints,
         LanguageFeature::DiscriminateNothingAsNullabilityConstraintInInference,
         LanguageFeature::ReportUpperBoundViolatedInCallArgumentInteractions,
+        LanguageFeature::OverloadResolutionSpecificityForEnhancedJvmPrimitiveWrappers,
         LanguageFeature::DontIgnoreUpperBoundViolatedOnImplicitArguments,
         LanguageFeature::EnhancementsOfSecondIncorporationKind25,
         LanguageFeature::EliminateSecondKindIncorporation,
@@ -269,7 +272,8 @@ impl LanguageFeature {
             | LexicographicVariableReadinessCalculation
             | DisableMaxTypeDepthFromInitialConstraints
             | DiscriminateNothingAsNullabilityConstraintInInference
-            | ReportUpperBoundViolatedInCallArgumentInteractions => LanguageVersion::KOTLIN_2_4,
+            | ReportUpperBoundViolatedInCallArgumentInteractions
+            | OverloadResolutionSpecificityForEnhancedJvmPrimitiveWrappers => LanguageVersion::KOTLIN_2_4,
             FixesForIntersectionTypesIn25
             | DontIgnoreUpperBoundViolatedOnImplicitArguments
             | EnhancementsOfSecondIncorporationKind25

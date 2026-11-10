@@ -86,6 +86,21 @@ until a user needs them).
 - CI for ktrs itself: unit tests, conformance without per-case regressions, the everyday-error
   corpus, the public corpus, and an instruction-count budget for the cold check.
 
+Pilot 2026-11-10 (open-source detekt, 63 compilations / 991 files, Kotlin 2.4.10, plugin applied
+by an init script; nothing of it is in CI yet). The first public project found three
+generality gaps within minutes, which confirms the item's priority:
+- False errors (fixed): every AssertJ `assertThat(<Boolean or Int>)` was
+  OVERLOAD_RESOLUTION_AMBIGUITY: `JvmTypeSpecificityComparator` (Java `f(int)` beats
+  `f(Integer)`) was not ported. Body suite +1 TP / -1 FP, no new line; reference project
+  unchanged. Regression: `crates/ktrs_resolve/tests/java_primitive_overloads.rs`.
+- Fail-open (open, C5): 58 of 63 sessions were "incomplete" (a shadow jar of another project
+  on their classpath is not built by `ktrsCheck`), their 3,473 diagnostics were dropped with
+  a warning and the exit code did not reflect it. Needed: exit 2 when a session is not
+  checked, and the plugin must build classpath artifacts that are not compilation outputs.
+- Lint parity (open, C3): detekt's rule-level `ignoreAnnotated` / `ignoreFunction`
+  (`dev.detekt.core.suppressors`) are not implemented in the engine: 5,403 false findings of
+  FunctionNaming / ClassNaming on that project. The reference project does not use them.
+
 **P4. Adoption on the reference project (needs the owner: it changes that repository's CI).**
 1. Replace the PR lint job by ktrs in untyped mode (parity measured, minutes -> seconds, no
    KSP or compilation involved); keep Gradle detekt as a scheduled cross-check at first.
