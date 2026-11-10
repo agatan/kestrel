@@ -703,6 +703,34 @@ as `::C` there; raw inner classes. Done: synthetic calls (when/try/?:/!!/==, ACC
    (`enhanced_member_info`), conflicts 11%); `CallableData` is 256 B (Java members); the raw
    arenas kept for local annotations could be released if the evaluator read local annotation
    arguments from the resolved arena.
+   Lint/checker pass 4 (2026-11-10, against main 37011d7; the machine was busy throughout, so
+   wall times are noisy and instructions are the stable metric): instructions 757.0 G ->
+   687.5 G (-9.2%), user 100.8 -> 89.7 s (-11%), checker phase ('diagnostics') ~0.78 ->
+   ~0.60 s, lint ~2.9 -> ~2.5 s (4 alternating pairs; quiet-machine steps below), max RSS
+   unchanged, stdout identical to main, conformance unchanged. Landed: (1) script rules:
+   `String.prototype.includes` on the file's own string (`file.text`, the rule gates) is a
+   native function that searches the file's UTF-8 text with `memmem` (QuickJS compared the
+   needle at every position: 5% of all CPU samples; lone-surrogate needles and other strings
+   go to the original): lint -12.5%, instructions -5.6%; (2) checkers: the deprecation checker
+   renders the referenced symbol only for a report (it rendered every callee: 25% of checker
+   CPU), opt-in experimentalities of referenced callables are memoized per file, and the
+   enhanced Java member side table is sharded (its single `RwLock` showed as
+   `lock_shared_slow`): checker phase -20%, instructions -1.9%; (3) NoUnusedImports
+   normalizes import paths once per file, drops the always-true `isValidImport` recomputation
+   and tests membership in an import directive by preorder range (the rule 2.66 -> 0.98 s of
+   lint CPU, instructions -1.3%); (4) the lint engine matches each distinct
+   `includes`/`excludes` filter once per file instead of per rule (glob regexes were ~7% of
+   lint samples): lint -10%. Rejected: reserving tower step capacity (`VecDeque` growth in
+   `run_resolver` is ~2% of body samples; -1.0% instructions, body change not measurable).
+   Measured, not acted on: the cold fingerprint step (~0.65 s) is mostly reading the 15.4k
+   sources (3.3 s CPU summed; reading the files with 1/4/12 threads takes 0.92/0.67/0.91 s on
+   this machine, so the file system does not scale), parsing 2.1 s CPU, ABI summaries 1.05 s;
+   overlapping lint preparation (~0.08 s) with the reads is the only easy gain. Heap profile
+   at the lint peak: the callable arena is ~1.1 GB allocated (boxcar buckets; untouched bucket
+   tails are not resident), CSTs 0.54 GB, published bodies ~0.6 GB. Left: `ForbiddenComment`
+   ~4% of lint CPU, the semantic index ~3%, the project's script rules ~70%;
+   `StarImportingScope::process_classifiers_by_name` interns a `ClassId` per star import and
+   lookup (`ClassId::top_level`, ~1.4% of body samples); `process_default_star_callables` ~3%.
    Done: per-thread fronts for class lookups and every interner (shared lock cache lines were
    the main parallel cost), settings-independent checker output reused by the lint view, one
    big-stack pool, one file per body task (largest first), `FqName` text cached, `class_id!`,
