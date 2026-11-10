@@ -1854,8 +1854,8 @@ impl Builder<'_> {
             Fir::Expr(e) => (self.e(e).source, None, Some(Stmt::Expr(e))),
             Fir::Decl(d) => (self.d(d).source, None, Some(Stmt::Decl(d))),
         };
-        let _ = label_source;
-        Some(Fir::Expr(self.expr(source, ExprKind::Error { diagnostic: Diagnostic::new(kind, message), expression: expression_, non_expression })))
+        let diagnostic = Diagnostic { source: label_source, ..Diagnostic::new(kind, message) };
+        Some(Fir::Expr(self.expr(source, ExprKind::Error { diagnostic, expression: expression_, non_expression })))
     }
 
     fn visit_annotated_expression(&mut self, expression: KtAnnotatedExpression) -> Option<Fir> {

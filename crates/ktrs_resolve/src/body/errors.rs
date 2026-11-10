@@ -52,6 +52,31 @@ fn simple_factory(kind: DiagnosticKind) -> Option<&'static str> {
     })
 }
 
+/// `ErrorNodeDiagnosticCollectorComponent.visitErrorExpression` for the diagnostics of raw FIR
+/// error expressions (`ConeSyntaxDiagnostic` is reported by the parser). Not reported: kinds
+/// whose error expressions ktrs creates elsewhere or whose factory depends on the element type
+/// (`ExpressionExpected`), `ConeNotAnnotationContainer` (FirAnnotationExpressionChecker) and
+/// ktrs-internal `Other` nodes.
+fn error_expression_factory(kind: ktrs_sema::hir::DiagnosticKind) -> Option<&'static str> {
+    use ktrs_sema::hir::DiagnosticKind as K;
+    Some(match kind {
+        K::UnderscoreIsReserved => "UNDERSCORE_IS_RESERVED",
+        K::MultipleLabelsAreForbidden => "MULTIPLE_LABELS_ARE_FORBIDDEN",
+        K::IntLiteralOutOfRange => "INT_LITERAL_OUT_OF_RANGE",
+        K::IntLiteralWithLeadingZeros => "INT_LITERAL_WITH_LEADING_ZEROS",
+        K::FloatLiteralOutOfRange => "FLOAT_LITERAL_OUT_OF_RANGE",
+        K::WrongLongSuffix => "WRONG_LONG_SUFFIX",
+        K::IllegalConstExpression => "ILLEGAL_CONST_EXPRESSION",
+        K::IllegalUnderscore => "ILLEGAL_UNDERSCORE",
+        K::IncorrectCharacterLiteral => "INCORRECT_CHARACTER_LITERAL",
+        K::EmptyCharacterLiteral => "EMPTY_CHARACTER_LITERAL",
+        K::TooManyCharactersInCharacterLiteral => "TOO_MANY_CHARACTERS_IN_CHARACTER_LITERAL",
+        K::IllegalEscape => "ILLEGAL_ESCAPE",
+        K::UnsupportedClassLiteralsWithEmptyLhs => "UNSUPPORTED_CLASS_LITERALS_WITH_EMPTY_LHS",
+        _ => return None,
+    })
+}
+
 /// The positioning strategy of a factory (`KtDiagnosticFactory.positioningStrategy`) when the
 /// diagnostic was created with the default one.
 fn with_factory_positioning(mut d: Diagnostic) -> Diagnostic {
@@ -144,6 +169,16 @@ pub fn body_diagnostics(file: FileId, b: &ResolvedBody, out: &mut Vec<Diagnostic
                 report(out, s, t.diagnostic.expect("checked"));
             }
             _ => {}
+        }
+        if let ExprKind::Error { diagnostic, .. } = &expr.kind {
+            // `reportFirDiagnostic`: nothing on a desugared `for` (FirForLoopChecker), so labels of
+            // a `for` loop are not checked.
+            let for_loop = expr.source.kind == ktrs_sema::hir::SrcKind::Desugared(ktrs_sema::hir::Desugaring::DesugaredForLoop);
+            if let Some(factory) = error_expression_factory(diagnostic.kind).filter(|_| !for_loop) {
+                // `ConeDiagnosticWithSource` is reported on its own source.
+                let source = if diagnostic.source.node.is_none() { expr.source } else { diagnostic.source };
+                out.push(with_factory_positioning(Diagnostic { file, source, positioning: Positioning::Default, factory, args: Vec::new(), severity: Severity::Error }));
+            }
         }
         if let ExprKind::QualifiedAccess { resolved: Some(a), .. } | ExprKind::Call { resolved: Some(a), .. } = &expr.kind {
             for d in &a.non_fatal_diagnostics {

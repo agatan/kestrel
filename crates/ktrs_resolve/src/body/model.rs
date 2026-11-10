@@ -127,8 +127,12 @@ pub fn for_each_child(kind: &ExprKind, f: &mut dyn FnMut(ExprId)) {
             f(*receiver);
             f(*selector);
         }
-        ExprKind::Error { expression, .. } => {
+        ExprKind::Error { expression, non_expression, .. } => {
             if let Some(e) = expression {
+                f(*e);
+            }
+            // `nonExpressionElement`: a labeled loop (a statement in FIR).
+            if let Some(Stmt::Expr(e)) = non_expression {
                 f(*e);
             }
         }

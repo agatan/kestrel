@@ -1,7 +1,8 @@
 //! Self-written regressions for forbidden labels (`l2@ l1@ s`, `_@ s`): the error expression
 //! wrapping the labeled expression has the wrapped expression's type
-//! (`FirErrorExpressionImpl.coneTypeOrNull`), so invoking it resolves `s.invoke()`
-//! (expectations confirmed with kotlinc 2.4.21).
+//! (`FirErrorExpressionImpl.coneTypeOrNull`), so invoking it resolves `s.invoke()`; the
+//! diagnostics of error expressions are reported on the label (not for desugared `for` loops)
+//! and for literals (expectations confirmed with kotlinc 2.4.21).
 
 use ktrs_resolve::checkers::{check_files, factory::DiagnosticSettings};
 use ktrs_resolve::diagnostics::Severity;
@@ -10,12 +11,22 @@ use ktrs_resolve::session::LanguageVersionSettings;
 use ktrs_sema::hir::FileId;
 
 #[test]
-fn forbidden_labels_keep_the_labeled_expression_type() {
+fn forbidden_labels_keep_the_labeled_expression_type_and_are_reported() {
     let source = r#"fun bar(s: () -> Int) {
     val a: Int = (l2@ l1@ s)()
     val b: Int = (_@ s).invoke()
     val c: String = (__@ _@ s)().toString()
     val d: Int = (l2@ l1@ s)().plus(1)
+}
+fun loops(s: String) {
+    a@ b@ for (i in 1..2) { }
+    c@ d@ while (true) { break }
+    e@ g@ do { } while (false)
+    _@ for (i in 1..2) { }
+    __@ while (true) { break }
+    val l = m@ n@ { 1 }
+    val i = 0x
+    val c = ''
 }
 "#;
     let project = build(
@@ -35,7 +46,23 @@ fn forbidden_labels_keep_the_labeled_expression_type() {
         })
         .collect();
     errors.sort();
-    // kotlinc also reports MULTIPLE_LABELS_ARE_FORBIDDEN / UNDERSCORE_IS_RESERVED on the labels
-    // (diagnostics of error expressions, not reported by ktrs yet).
-    assert_eq!(errors, Vec::<(usize, usize, String)>::new());
+    let e = |l: usize, c: usize, f: &str| (l, c, f.to_string());
+    let multiple = "MULTIPLE_LABELS_ARE_FORBIDDEN";
+    let underscore = "UNDERSCORE_IS_RESERVED";
+    assert_eq!(
+        errors,
+        vec![
+            e(2, 19, multiple),
+            e(3, 19, underscore),
+            e(4, 22, underscore),
+            e(4, 26, underscore),
+            e(5, 19, multiple),
+            e(9, 5, multiple),
+            e(10, 5, multiple),
+            e(12, 5, underscore),
+            e(13, 13, multiple),
+            e(14, 13, "INT_LITERAL_OUT_OF_RANGE"),
+            e(15, 13, "EMPTY_CHARACTER_LITERAL"),
+        ]
+    );
 }

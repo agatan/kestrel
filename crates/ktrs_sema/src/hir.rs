@@ -282,11 +282,14 @@ pub enum DiagnosticKind {
 pub struct Diagnostic {
     pub kind: DiagnosticKind,
     pub message: Box<str>,
+    /// `ConeDiagnosticWithSource.source` (the label of `ConeUnderscoreIsReserved` /
+    /// `ConeMultipleLabelsAreForbidden`); `Source::NONE`: reported on the error node's source.
+    pub source: Source,
 }
 
 impl Diagnostic {
     pub fn new(kind: DiagnosticKind, message: impl Into<Box<str>>) -> Diagnostic {
-        Diagnostic { kind, message: message.into() }
+        Diagnostic { kind, message: message.into(), source: Source::NONE }
     }
     pub fn syntax(message: impl Into<Box<str>>) -> Diagnostic {
         Diagnostic::new(DiagnosticKind::Syntax, message)

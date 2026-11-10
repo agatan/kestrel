@@ -181,6 +181,10 @@ impl P<'_> {
         match self.kind(n) {
             CLASS | OBJECT_DECLARATION | FUN | PROPERTY | VALUE_PARAMETER | TYPE_PARAMETER | TYPEALIAS | ENUM_ENTRY
             | DESTRUCTURING_DECLARATION_ENTRY => self.child(n, IDENTIFIER),
+            // `KtLabelReferenceExpression.getReferencedNameElement()` (light tree: the
+            // `LABEL_QUALIFIER` without `@`).
+            LABEL => self.child(n, IDENTIFIER),
+            LABEL_QUALIFIER => self.child(n, LABEL).and_then(|l| self.child(l, IDENTIFIER)),
             _ => None,
         }
     }
