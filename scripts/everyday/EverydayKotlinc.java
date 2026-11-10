@@ -92,7 +92,7 @@ public class EverydayKotlinc {
                     problems.add(id + ": no baseline expectation (run kotlinc " + baseline + " first)");
                 } else if (Files.readString(base).equals(text)) {
                     Files.deleteIfExists(keyed);
-                } else {
+                } else if (!Files.exists(keyed) || !Files.readString(keyed).equals(text)) {
                     Files.writeString(keyed, text);
                     written++;
                 }

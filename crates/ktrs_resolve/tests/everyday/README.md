@@ -98,7 +98,7 @@ KTRS_EVERYDAY_REPORT=1 KTRS_EVERYDAY_OUT=/abs/report.txt \
 such a file when the outputs became equal). It exits with status 1 and lists the cases whose
 verdict differs in that version (for 2.3.21: two instance checks that became errors in 2.4).
 The test compares ktrs with the baseline version only; the version-keyed files document where
-compilers differ (2.3.21: 55 cases, mostly the position of `NO_VALUE_FOR_PARAMETER` and the
+compilers differ (2.3.21: 56 cases, mostly the position of `NO_VALUE_FOR_PARAMETER` and the
 text of `UNRESOLVED_REFERENCE`). They are complete as of the last run for that version: after
 adding or changing cases, run the script again for each version that has keyed files.
 
