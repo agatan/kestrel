@@ -5,7 +5,11 @@ use crate::rules::detekt::test_util::{trim_indent, typed_classpath};
 use crate::Config;
 
 fn write_scripts(scripts: &[(&str, &str)]) -> (std::path::PathBuf, Vec<std::path::PathBuf>) {
-    let dir = std::env::temp_dir().join(format!("ktrs-script-test-{}-{}", std::process::id(), scripts.iter().map(|s| s.0).collect::<Vec<_>>().join("-")));
+    // One directory per call: tests run in parallel, and two tests with scripts of the same
+    // name would otherwise read each other's half-written files.
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let serial = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("ktrs-script-test-{}-{serial}-{}", std::process::id(), scripts.iter().map(|s| s.0).collect::<Vec<_>>().join("-")));
     std::fs::create_dir_all(&dir).expect("tmp");
     let paths = scripts
         .iter()
