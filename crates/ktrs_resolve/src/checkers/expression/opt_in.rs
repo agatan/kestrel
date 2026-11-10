@@ -16,10 +16,26 @@ use crate::checkers::context::{Arena, CheckerContext, ExprNode, Reporter, Sym, T
 
 /// `Experimentality`.
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct Experimentality {
+pub struct Experimentality {
     marker: ClassId,
     is_error: bool,
     message: Option<String>,
+}
+
+/// `loadExperimentalities` of the callables a file references, by (callable, from setter): a
+/// file references the same callables many times, and most have none.
+pub type Memo = std::cell::RefCell<rustc_hash::FxHashMap<(CallableSymbol, bool), std::rc::Rc<[Experimentality]>>>;
+
+/// [`callable_experimentalities`] of a referenced callable (from a fresh walk), memoized.
+fn referenced_callable_experimentalities(ctx: &CheckerContext<'_>, c: CallableSymbol, from_setter: bool) -> std::rc::Rc<[Experimentality]> {
+    if let Some(r) = ctx.opt_in.borrow().get(&(c, from_setter)) {
+        return r.clone();
+    }
+    let mut out = Vec::new();
+    callable_experimentalities(ctx, c, from_setter, &mut out, &mut Vec::new());
+    let r: std::rc::Rc<[Experimentality]> = out.into();
+    ctx.opt_in.borrow_mut().insert((c, from_setter), r.clone());
+    r
 }
 
 fn requires_opt_in() -> ClassId {
@@ -228,8 +244,7 @@ pub fn opt_in_usage_access_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, r
         ExprKind::Assignment { lvalue, .. } => match &e.at(*lvalue).expr.kind {
             ExprKind::QualifiedAccess { callee, .. } => {
                 let Reference::ResolvedNamed { symbol: ResolvedSymbol::Callable(c), .. } = callee else { return };
-                let mut out = Vec::new();
-                callable_experimentalities(ctx, *c, true, &mut out, &mut Vec::new());
+                let out = referenced_callable_experimentalities(ctx, *c, true);
                 report(ctx, Some(e.arena), &out, e.at(*lvalue).expr.source, reporter);
                 return;
             }
@@ -249,14 +264,15 @@ pub fn opt_in_usage_access_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, r
         Reference::ResolvedNamed { symbol, .. } => *symbol,
         _ => return,
     };
-    let mut out = Vec::new();
-    let mut visited = Vec::new();
     match symbol {
-        ResolvedSymbol::Callable(c) => callable_experimentalities(ctx, c, false, &mut out, &mut visited),
-        ResolvedSymbol::Class(c) => class_experimentalities(ctx, c, &mut out, &mut visited),
-        ResolvedSymbol::TypeParameter(_) => return,
+        ResolvedSymbol::Callable(c) => report(ctx, Some(e.arena), &referenced_callable_experimentalities(ctx, c, false), e.expr.source, reporter),
+        ResolvedSymbol::Class(c) => {
+            let mut out = Vec::new();
+            class_experimentalities(ctx, c, &mut out, &mut Vec::new());
+            report(ctx, Some(e.arena), &out, e.expr.source, reporter);
+        }
+        ResolvedSymbol::TypeParameter(_) => {}
     }
-    report(ctx, Some(e.arena), &out, e.expr.source, reporter);
 }
 
 /// `FirOptInUsageTypeRefChecker` (class and type alias references).

@@ -342,11 +342,12 @@ pub struct EnhancedMemberInfo {
     pub warnings: Option<EnhancementWarnings>,
 }
 
-static ENHANCED: LazyLock<RwLock<FxHashMap<CallableSymbol, &'static EnhancedMemberInfo>>> = LazyLock::new(Default::default);
+/// Sharded: checkers and scopes read it for most referenced callables from every thread.
+static ENHANCED: LazyLock<crate::library::cache::SideTable<CallableSymbol, EnhancedMemberInfo>> = LazyLock::new(crate::library::cache::SideTable::new);
 
 /// The enhancement data of an enhanced Java member.
 pub fn enhanced_member_info(s: CallableSymbol) -> Option<&'static EnhancedMemberInfo> {
-    ENHANCED.read().get(&s).copied()
+    ENHANCED.get(&s)
 }
 
 /// `FirEnhancedSymbolsStorage` of a use-site session.
@@ -373,13 +374,7 @@ impl EnhancedSymbolsStorage {
         let Some(info) = java_member_info(member) else { return member };
         let enhanced = match enhance_member(self.session, member, info, overridden) {
             Some((s, warnings)) => {
-                ENHANCED.write().insert(
-                    s,
-                    Box::leak(Box::new(EnhancedMemberInfo {
-                        unenhanced: member,
-                        warnings,
-                    })),
-                );
+                ENHANCED.insert(s, EnhancedMemberInfo { unenhanced: member, warnings });
                 s
             }
             None => member,

@@ -90,6 +90,7 @@ pub fn check_file(input: &FileInput<'_>, checkers: &Checkers) -> Vec<Diagnostic>
         containing_exprs: Vec::new(),
         is_contract_body: false,
         inline_function: None,
+        opt_in: Default::default(),
     };
     let mut c = Collector { ctx, checkers, reporter: Reporter::new(file.id, input.settings) };
     c.visit_file();

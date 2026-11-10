@@ -233,6 +233,8 @@ pub struct CheckerContext<'a> {
     pub is_contract_body: bool,
     /// Enclosing inline function (`inlineFunctionBodyContext` is non-null), if any.
     pub inline_function: Option<CallableSymbol>,
+    /// Experimentalities of the callables the file references (opt-in checker).
+    pub opt_in: crate::checkers::expression::opt_in::Memo,
 }
 
 impl<'a> CheckerContext<'a> {

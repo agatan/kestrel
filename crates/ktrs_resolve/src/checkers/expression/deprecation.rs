@@ -194,11 +194,12 @@ pub fn deprecation_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, reporter:
         return;
     }
     let source = if source.node.is_none() { target.expr.source } else { source };
-    // `referencedSymbol` rendered by `FirDiagnosticRenderers.SYMBOL`.
-    let name = symbol_renderer::callable(ctx.r, ctx.session, symbol);
+    // `referencedSymbol` rendered by `FirDiagnosticRenderers.SYMBOL` (only for a report: most
+    // references are not deprecated).
+    let name = || symbol_renderer::callable(ctx.r, ctx.session, symbol);
     if let ExprKind::DelegatedConstructorCall { .. } = e.expr.kind {
         if let Some(d) = callable_deprecation(ctx, symbol) {
-            report(source, &name, &d, reporter);
+            report(source, &name(), &d, reporter);
         }
         return;
     }
@@ -214,14 +215,14 @@ pub fn deprecation_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, reporter:
         }
     }
     if let Some(d) = worst {
-        report(source, &name, &d, reporter);
+        report(source, &name(), &d, reporter);
     }
-    report_call_to_deprecated_override_of_hidden(ctx, &target, symbol, source, &name, reporter);
+    report_call_to_deprecated_override_of_hidden(ctx, &target, symbol, source, name, reporter);
 }
 
 /// `reportCallToDeprecatedOverrideOfHidden`: calls of overrides of JDK members that Kotlin hides
 /// in their declaring class (`ArrayList.getFirst()` of JDK 21, KT-65440).
-fn report_call_to_deprecated_override_of_hidden(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, symbol: CallableSymbol, source: Source, name: &str, reporter: &mut Reporter<'_>) {
+fn report_call_to_deprecated_override_of_hidden(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, symbol: CallableSymbol, source: Source, name: impl FnOnce() -> String, reporter: &mut Reporter<'_>) {
     let (ExprKind::QualifiedAccess { resolved: Some(a), .. } | ExprKind::Call { resolved: Some(a), .. }) = &e.expr.kind else { return };
     let Some(body) = e.arena.body_id() else { return };
     let flagged = a
@@ -241,7 +242,7 @@ fn report_call_to_deprecated_override_of_hidden(ctx: &CheckerContext<'_>, e: &Ex
         "getLast" => "This declaration will be renamed in a future version of Kotlin. Please consider using the 'last()' stdlib extension if the collection supports fast random access.",
         _ => "This declaration is redundant in Kotlin and might be removed soon.",
     };
-    reporter.report(source, "DEPRECATION", vec![name.to_string(), optional_sentence(message)]);
+    reporter.report(source, "DEPRECATION", vec![name(), optional_sentence(message)]);
 }
 
 /// `FirDeprecatedQualifierChecker` (the qualifier's classifier).
