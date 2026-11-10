@@ -58,8 +58,10 @@ impl Rule for NoUnusedImports {
                 imports.push((path, node));
             }
         }
+        // `importPath.pathStr` without backticks, trimmed (compared below for every pair).
+        let normalized: Vec<String> = imports.iter().map(|(p, _)| p.path_str.replace('`', "").trim().to_owned()).collect();
         for &node in ctx.nodes(DOT_QUALIFIED_EXPRESSION) {
-            if let Some(expr) = static_import_with_existing_parent_import(tree, node, &imports) {
+            if let Some(expr) = static_import_with_existing_parent_import(tree, node, &normalized) {
                 parent_expressions.push(expr);
             }
         }
@@ -71,9 +73,15 @@ impl Rule for NoUnusedImports {
                 refs.insert((link.rsplit('.').next().unwrap_or("").to_owned(), false));
             }
         }
+        // `isPartOf(IMPORT_DIRECTIVE)`: inside the subtree of the last import directive before
+        // the node (the kind index lists nodes in preorder).
+        let in_import = |n: NodeId| {
+            let i = imports_nodes.partition_point(|d| d.0 < n.0);
+            i > 0 && n.0 < tree.subtree_end(imports_nodes[i - 1])
+        };
         for kind in [REFERENCE_EXPRESSION, OPERATION_REFERENCE] {
             for &node in ctx.nodes(kind) {
-                if tree.is_part_of(node, IMPORT_DIRECTIVE) {
+                if in_import(node) {
                     continue;
                 }
                 let Some(identifier) = tree.find_child(node, IDENTIFIER) else { continue };
@@ -87,9 +95,7 @@ impl Rule for NoUnusedImports {
         let direct_calls: Vec<&str> = refs.iter().filter(|(_, dq)| !dq).map(|(t, _)| t.as_str()).collect();
         let mut removed: Vec<NodeId> = Vec::new();
         for parent in &parent_expressions {
-            for (path, import_node) in &imports {
-                let import_path = path.path_str.replace('`', "");
-                let import_path = import_path.trim();
+            for ((_, import_node), import_path) in imports.iter().zip(&normalized) {
                 if import_path.ends_with(&format!(".{parent}")) && !direct_calls.iter().any(|c| import_path.ends_with(&format!(".{c}"))) {
                     if !removed.contains(import_node) {
                         removed.push(*import_node);
@@ -99,7 +105,7 @@ impl Rule for NoUnusedImports {
             }
         }
         let ref_texts: FxHashSet<&str> = refs.iter().map(|(t, _)| t.as_str()).collect();
-        for (path, node) in &imports {
+        for ((path, node), import_path) in imports.iter().zip(&normalized) {
             if removed.contains(node) {
                 continue;
             }
@@ -109,8 +115,6 @@ impl Rule for NoUnusedImports {
             } else {
                 Some(path.alias.clone().unwrap_or_else(|| path.path_str.rsplit('.').next().unwrap_or("").to_owned()).replace('`', "").trim().to_owned())
             };
-            let import_path = path.path_str.replace('`', "");
-            let import_path = import_path.trim();
             let same_package = path.alias.is_none()
                 && (package_name.is_empty() || import_path.starts_with(&format!("{package_name}.")))
                 && import_path.chars().skip(package_name.chars().count() + 1).all(|c| c != '.');
@@ -118,8 +122,9 @@ impl Rule for NoUnusedImports {
                 continue;
             }
             let Some(name) = name else { continue };
-            let is_valid_import = imports.iter().any(|(p, _)| p.path_str.replace('`', "").trim().contains(import_path));
-            if (!ref_texts.contains(name.as_str()) || !is_valid_import)
+            // ktlint's `isValidImport` (some import path contains this one) holds for every
+            // import: the list contains the import itself.
+            if !ref_texts.contains(name.as_str())
                 && !OPERATOR_SET.contains(&name.as_str())
                 && !is_component_n(&name)
                 && !(import_path.ends_with(".provideDelegate") && found_by_keyword)
@@ -176,7 +181,7 @@ fn selector_expression(tree: &SyntaxTree, dqe: NodeId) -> Option<NodeId> {
 }
 
 /// `isExpressionForStaticImportWithExistingParentImport()`; returns the text before the last `(`.
-fn static_import_with_existing_parent_import(tree: &SyntaxTree, node: NodeId, imports: &[(ImportPath, NodeId)]) -> Option<String> {
+fn static_import_with_existing_parent_import(tree: &SyntaxTree, node: NodeId, imports: &[String]) -> Option<String> {
     let text = tree.node_text(node);
     // `containsMethodCall()`
     if !text.rsplit('.').next().is_some_and(|l| l.contains('(')) {
@@ -190,9 +195,7 @@ fn static_import_with_existing_parent_import(tree: &SyntaxTree, node: NodeId, im
         return None;
     }
     let suffix = format!(".{method_call}");
-    for (path, _) in imports {
-        let p = path.path_str.replace('`', "");
-        let p = p.trim();
+    for p in imports {
         if !p.ends_with(&suffix) {
             continue;
         }
@@ -200,7 +203,7 @@ fn static_import_with_existing_parent_import(tree: &SyntaxTree, node: NodeId, im
             Some(i) => &p[..i],
             None => p,
         };
-        let count = imports.iter().filter(|(o, _)| o.path_str.replace('`', "").trim().starts_with(prefix)).count();
+        let count = imports.iter().filter(|o| o.starts_with(prefix)).count();
         if count > 1 {
             return Some(method_call.to_owned());
         }
