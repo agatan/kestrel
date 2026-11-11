@@ -1,0 +1,1 @@
+error: 6:57 [CONDITION_TYPE_MISMATCH] Condition type mismatch: inferred type is 'String?' but 'Boolean' was expected.

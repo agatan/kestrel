@@ -174,9 +174,20 @@ impl DiagnosticSettings {
             "CONTEXT_PARAMETERS_WITH_BACKING_FIELD" if self.compiler_before(2, 4) => P::Strategy(S::Default),
             "EXPLICIT_TYPE_ARGUMENTS_IN_PROPERTY_ACCESS" if self.compiler_before(2, 4) => P::ReferencedNameByQualified,
             "ASSIGNMENT_TYPE_MISMATCH" if self.compiler_before(2, 5) => P::Strategy(S::Operator),
+            // The strategy itself changed: `VARIABLE_INITIALIZER` marks the `=` before 2.5.
+            "INITIALIZER_TYPE_MISMATCH" | "FIELD_INITIALIZER_TYPE_MISMATCH" if self.compiler_before(2, 5) => P::EqOrLastChild,
             "VALUE_CLASS_WITHOUT_JVM_INLINE_ANNOTATION" if self.compiler_before(2, 5) => P::Strategy(S::Default),
             _ => return None,
         })
+    }
+
+    /// The range `d` is reported at by the project's compiler (`positioning_override` applied);
+    /// `None` when its positioning strategy finds no valid range.
+    pub fn range(&self, d: &crate::diagnostics::Diagnostic, tree: &ktrs_syntax::SyntaxTree) -> Option<(u32, u32)> {
+        match self.positioning_override(d.factory) {
+            Some(positioning) => crate::diagnostics::Diagnostic { positioning, ..d.clone() }.range(tree),
+            None => d.range(tree),
+        }
     }
 
     /// `AbstractKtDiagnosticFactory.getEffectiveSeverity`: `None` when the diagnostic is

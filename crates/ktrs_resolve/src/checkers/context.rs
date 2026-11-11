@@ -232,8 +232,10 @@ pub struct CheckerContext<'a> {
     /// `containingDeclarations` (outermost first).
     pub containing_declarations: Vec<Containing<'a>>,
     /// `callsOrAssignments`: enclosing qualified accesses, calls, annotation calls, delegated
-    /// constructor calls and assignments (outermost first).
-    pub calls_or_assignments: Vec<ExprId>,
+    /// constructor calls and assignments (outermost first), each with the arena it lives in
+    /// (`None`: the file arena): the arguments of an annotation of a non-local declaration are
+    /// in another arena than the annotation call.
+    pub calls_or_assignments: Vec<(Option<BodyId>, ExprId)>,
     /// `containingElements` restricted to the expressions enclosing the current one in its
     /// arena (outermost first; the current expression is last while it is checked).
     pub containing_exprs: Vec<ExprId>,

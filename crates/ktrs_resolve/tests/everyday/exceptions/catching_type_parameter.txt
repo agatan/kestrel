@@ -1,0 +1,1 @@
+error: 7:14 [TYPE_PARAMETER_IN_CATCH_CLAUSE] Non-reified type parameters cannot be used by catch parameters.

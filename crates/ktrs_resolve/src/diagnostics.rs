@@ -53,6 +53,10 @@ pub enum Positioning {
     /// The `KtTypeArgumentList` of the user type whose reference expression is the source
     /// (`FirTypeArgumentList.source` of a qualifier part); the source itself when it has none.
     TypeArgumentListOfQualifierPart,
+    /// `VARIABLE_INITIALIZER` of kotlinc before 2.5 (light tree): the `=` of the declaration, or
+    /// its last child (`LAST_CHILD`: the type of a loop parameter); never the initializer's
+    /// reference.
+    EqOrLastChild,
     /// A `SourceElementPositioningStrategies` entry of the checkers' factories.
     Strategy(crate::checkers::positioning::Strategy),
     /// `SYNTAX_ERROR` on the offsets of an error element (`KtOffsetsOnlySourceElement`): the
@@ -113,6 +117,10 @@ impl Diagnostic {
                 Some(s) => NodeId(s.0),
                 None => node,
             },
+            Positioning::EqOrLastChild => tree
+                .first_child_of_kind(node, EQ)
+                .or_else(|| tree.children(node).filter(|c| !is_trivia(tree.kind(*c))).last())
+                .unwrap_or(node),
             Positioning::Strategy(_) | Positioning::SyntaxError => unreachable!("handled above"),
         };
         Some(mark_element(tree, target))

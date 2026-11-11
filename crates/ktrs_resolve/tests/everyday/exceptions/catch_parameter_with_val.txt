@@ -1,0 +1,1 @@
+error: 7:14 [VAL_OR_VAR_ON_CATCH_PARAMETER] 'val' on catch parameter is prohibited.

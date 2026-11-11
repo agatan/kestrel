@@ -1,0 +1,1 @@
+error: 9:26 [PROTECTED_CONSTRUCTOR_NOT_IN_SUPER_CALL] Protected constructor 'constructor(id: Int): Node' from other classes can only be used in super-call.
