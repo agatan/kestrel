@@ -339,11 +339,7 @@ fn session_reports(
             continue;
         }
         // Positioning strategies that differ in the project's compiler release.
-        let range = match settings.positioning_override(d.factory) {
-            Some(positioning) => ktrs_resolve::diagnostics::Diagnostic { positioning, ..d.clone() }.range(&f.tree),
-            None => d.range(&f.tree),
-        };
-        if let Some(range) = range {
+        if let Some(range) = settings.range(d, &f.tree) {
             reported[s].push((d, settings.fails_compilation(d.severity), range));
         }
     }

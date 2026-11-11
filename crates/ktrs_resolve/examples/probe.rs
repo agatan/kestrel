@@ -59,7 +59,7 @@ fn main() {
             let (name, text) = &kotlin[d.file.idx()];
             // A diagnostic whose positioning strategy finds no valid range is not reported
             // (as `ktrs check`).
-            let start = d.range(&project.trees[d.file.idx()])?.0 as usize;
+            let start = settings.range(&d, &project.trees[d.file.idx()])?.0 as usize;
             let line_start = text[..start].rfind('\n').map_or(0, |i| i + 1);
             let line = text[..start].matches('\n').count() + 1;
             let column = text[line_start..start].chars().count() + 1;

@@ -13,5 +13,6 @@ pub mod nullability;
 pub mod opt_in;
 pub mod type_mismatch;
 pub mod suspend_call;
+pub mod throw_catch;
 pub mod restricted_suspension;
 pub mod jumps;

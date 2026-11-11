@@ -168,6 +168,17 @@ fn load_cases(root: &Path) -> Vec<Case> {
     cases
 }
 
+/// The kotlinc release the expectations (`<case>.txt`) come from (`baseline` of
+/// scripts/everyday_expectations.sh): ktrs runs as that compiler (language version, positions
+/// and checker behaviour of that release), as `scripts/probe.sh` does.
+const BASELINE: (u32, u32, u32) = (2, 4, 21);
+
+fn baseline_language() -> LanguageVersionSettings {
+    let mut language = LanguageVersionSettings::default();
+    language.language_version = ktrs_sema::typesystem::LanguageVersion { major: BASELINE.0 as u8, minor: BASELINE.1 as u8 };
+    language
+}
+
 /// The diagnostics of ktrs for a case (as `examples/probe.rs`: one module, kotlin-stdlib and the
 /// JDK; diagnostics without a range are not reported), or the internal error.
 fn run_ktrs(case: &Case, classpath: &[PathBuf], settings: &DiagnosticSettings) -> Result<Diagnostics, String> {
@@ -177,7 +188,7 @@ fn run_ktrs(case: &Case, classpath: &[PathBuf], settings: &DiagnosticSettings) -
     let files: Vec<(String, String)> = kotlin.iter().copied().chain(java).cloned().collect();
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let project = build(
-            &[MemoryModule { name: "everyday".into(), files, dependencies: vec![], friends: vec![], language: LanguageVersionSettings::default() }],
+            &[MemoryModule { name: "everyday".into(), files, dependencies: vec![], friends: vec![], language: baseline_language() }],
             classpath,
         )
         .resolve_all();
@@ -195,7 +206,7 @@ fn run_ktrs(case: &Case, classpath: &[PathBuf], settings: &DiagnosticSettings) -
                 _ => continue,
             };
             let (name, text) = kotlin[d.file.idx()];
-            let Some((start, _)) = d.range(&trees[d.file.idx()]) else { continue };
+            let Some((start, _)) = settings.range(&d, &trees[d.file.idx()]) else { continue };
             let start = start as usize;
             let line_start = text[..start].rfind('\n').map_or(0, |i| i + 1);
             let key = Key {
@@ -387,7 +398,7 @@ fn everyday_corpus() {
     assert!(!cases.is_empty(), "no case selected");
 
     let classpath = [stdlib_jar().expect("kotlin-stdlib in the Gradle cache"), jdk_image().expect("a JDK (JAVA_HOME)")];
-    let settings = DiagnosticSettings::default();
+    let settings = DiagnosticSettings { compiler_version: Some(BASELINE), ..Default::default() };
     let results: Vec<Result<Diagnostics, String>> = cases.iter().map(|c| run_ktrs(c, &classpath, &settings)).collect();
 
     let text = report(&cases, &results);

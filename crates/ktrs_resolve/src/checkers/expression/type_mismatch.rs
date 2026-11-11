@@ -62,6 +62,30 @@ pub fn initializer_type_mismatch_checker(ctx: &CheckerContext<'_>, d: &DeclNode<
     check_type_mismatch(ctx, property_type, None, initializer, source, true, reporter);
 }
 
+/// `FirValueParameterDefaultValueTypeMismatchChecker`: the default value of a parameter is not
+/// of the parameter's type (`fun f(limit: Int = "20")`). The declared type comes from the owner's
+/// signature (header parameters have no symbol of their own).
+pub fn value_parameter_default_value_type_mismatch_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, reporter: &mut Reporter<'_>) {
+    let DeclKind::ValueParameter(p) = &d.decl.kind else { return };
+    let Some(code) = p.default_value else { return };
+    let Some(default_value) = code_root(ctx, d.arena, code) else { return };
+    if matches!(default_value.expr.kind, ExprKind::Error { .. }) {
+        return;
+    }
+    let Some(owner) = ctx.containing_declarations.last() else { return };
+    let parameters: &[ktrs_sema::hir::DeclId] = match &owner.decl.kind {
+        DeclKind::Function(f) => &f.value_parameters,
+        DeclKind::Constructor(c) => &c.value_parameters,
+        DeclKind::PropertyAccessor(a) => &a.value_parameters,
+        DeclKind::AnonymousFunction(f) => &f.value_parameters,
+        _ => return,
+    };
+    let Some(index) = parameters.iter().position(|x| *x == d.id) else { return };
+    let Some(Sym::Callable(owner_symbol)) = owner.symbol else { return };
+    let Some(parameter_type) = owner_symbol.data().signature.get().and_then(|s| s.value_parameters.get(index)).map(|v| v.ty) else { return };
+    check_type_mismatch(ctx, parameter_type, None, default_value, d.decl.source, true, reporter);
+}
+
 /// `FirAssignmentTypeMismatchChecker`.
 pub fn assignment_type_mismatch_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, reporter: &mut Reporter<'_>) {
     let ExprKind::Assignment { lvalue, rvalue } = &e.expr.kind else { return };
@@ -144,7 +168,8 @@ fn check_type_mismatch(
         "ASSIGNMENT_TYPE_MISMATCH"
     } else if is_backing_field {
         "FIELD_INITIALIZER_TYPE_MISMATCH"
-    } else if callee_is_for_loop {
+    } else if callee_is_for_loop && !ctx.settings.compiler_before(2, 5) {
+        // kotlinc before 2.5: INITIALIZER_TYPE_MISMATCH on the type of the loop parameter.
         "TYPE_MISMATCH"
     } else {
         "INITIALIZER_TYPE_MISMATCH"
