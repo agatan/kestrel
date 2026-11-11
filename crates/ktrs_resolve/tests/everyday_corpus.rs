@@ -64,8 +64,26 @@ impl std::fmt::Display for Key {
     }
 }
 
-/// Diagnostics of one case: key -> first line of the message.
+/// Diagnostics of one case: key -> first line of the message. Several diagnostics of one factory
+/// at one position (`componentN` of a destructuring declaration, syntax errors) are one entry
+/// with their messages sorted and joined by ` // `, so the comparison does not depend on the
+/// order they were reported in.
 type Diagnostics = BTreeMap<Key, String>;
+
+fn diagnostics(entries: impl IntoIterator<Item = (Key, String)>) -> Diagnostics {
+    let mut grouped: BTreeMap<Key, Vec<String>> = BTreeMap::new();
+    for (key, message) in entries {
+        grouped.entry(key).or_default().push(message);
+    }
+    grouped
+        .into_iter()
+        .map(|(key, mut messages)| {
+            messages.sort();
+            messages.dedup();
+            (key, messages.join(" // "))
+        })
+        .collect()
+}
 
 struct Case {
     /// `<kind>/<name>` or `<kind>/valid/<name>`.
@@ -131,7 +149,7 @@ fn load_case(root: &Path, source: &Path) -> Case {
     assert!(files.iter().any(|(name, _)| name.ends_with(".kt")), "{id}: no Kotlin file");
     let expectation = root.join(format!("{id}.txt"));
     assert!(expectation.exists(), "{id}: no expectation file; run scripts/everyday_expectations.sh");
-    let expected: Diagnostics = read(&expectation).lines().map(|l| parse_expectation(l, &expectation)).collect();
+    let expected: Diagnostics = diagnostics(read(&expectation).lines().map(|l| parse_expectation(l, &expectation)));
     let valid = id.contains("/valid/");
     let rejected = expected.keys().any(|k| k.error);
     assert!(valid != rejected, "{id}: a case under valid/ must have no kotlinc error, any other case at least one");
@@ -173,9 +191,9 @@ fn run_ktrs(case: &Case, classpath: &[PathBuf], settings: &DiagnosticSettings) -
         }
         let ids: Vec<FileId> = (0..kotlin.len() as u32).map(FileId::new).collect();
         let trees = &project.trees;
-        let diagnostics = check_files(project.phase, &|f| &trees[f.idx()], &ids, &|_| settings, project.diagnostics.iter().map(|(d, _)| d.clone()).collect());
-        let mut out = Diagnostics::new();
-        for d in diagnostics {
+        let checked = check_files(project.phase, &|f| &trees[f.idx()], &ids, &|_| settings, project.diagnostics.iter().map(|(d, _)| d.clone()).collect());
+        let mut out = Vec::new();
+        for d in checked {
             let error = match d.severity {
                 Severity::Error => true,
                 Severity::Warning => false,
@@ -193,9 +211,9 @@ fn run_ktrs(case: &Case, classpath: &[PathBuf], settings: &DiagnosticSettings) -
                 factory: d.factory.to_string(),
             };
             let message = messages::render_or_raw(d.factory, &d.args);
-            out.entry(key).or_insert_with(|| message.lines().next().unwrap_or("").to_string());
+            out.push((key, message.lines().next().unwrap_or("").to_string()));
         }
-        Ok(out)
+        Ok(diagnostics(out))
     }));
     match result {
         Ok(r) => r,

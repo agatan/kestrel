@@ -1,0 +1,1 @@
+error: 5:5 [INITIALIZER_REQUIRED_FOR_DESTRUCTURING_DECLARATION] Initializer required for destructuring declaration.

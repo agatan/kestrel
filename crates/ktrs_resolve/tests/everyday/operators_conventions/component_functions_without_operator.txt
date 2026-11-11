@@ -1,0 +1,2 @@
+error: 10:10 [OPERATOR_MODIFIER_REQUIRED] 'operator' modifier is required on 'fun component1(): Int' defined in 'geometry.Point'.
+error: 10:13 [OPERATOR_MODIFIER_REQUIRED] 'operator' modifier is required on 'fun component2(): Int' defined in 'geometry.Point'.

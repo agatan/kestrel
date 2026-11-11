@@ -86,14 +86,76 @@ impl BodyResolver {
         })
     }
 
+    /// The kind of a `for` loop or `componentN` call's error for FirForLoopChecker and
+    /// FirDestructuringDeclarationChecker.
+    fn convention_call_error(&self, d: &crate::calls::diagnostics::ConeCallDiagnostic) -> super::cone::ConventionCallError {
+        use super::cone::{ConventionCallError as E, InapplicableCandidateProblem as P};
+        use crate::calls::candidate::ResolutionDiagnostic as R;
+        use crate::calls::diagnostics::ConeCallDiagnostic as C;
+        let render = |symbols: &mut dyn Iterator<Item = crate::calls::candidate::CandidateSymbol>| -> String {
+            symbols.map(|s| format!("\n{}", crate::calls::diagnostics::render_symbol(&*self, s))).collect()
+        };
+        match d {
+            C::UnresolvedName { .. } => E::UnresolvedName,
+            C::HiddenCandidate { .. } => E::HiddenCandidate,
+            C::InapplicableWrongReceiver { candidates } => E::InapplicableWrongReceiver { candidates: render(&mut candidates.iter().map(|c| c.symbol())) },
+            C::Ambiguity { applicability, candidates, .. } => E::Ambiguity { is_success: applicability.is_success(), candidates: render(&mut candidates.iter().map(|(c, _)| c.symbol())) },
+            C::InapplicableCandidate { applicability, candidate } => {
+                // `candidate.diagnostics.filter { it.applicability == diagnostic.applicability }`;
+                // FirForLoopChecker stops at the first unsafe receiver.
+                let mut problems = Vec::new();
+                for x in candidate.diagnostics().iter().filter(|x| x.applicability() == *applicability) {
+                    match x {
+                        R::InapplicableUnsafeReceiver { actual_type } => {
+                            problems.push(P::UnsafeReceiver(*actual_type));
+                            break;
+                        }
+                        R::OperatorCallOfNonOperatorFunction { function } => {
+                            problems.push(P::NonOperator(crate::checkers::symbol_renderer::symbol_with_containing_declaration(self.r, self.session, crate::checkers::context::Sym::Callable(*function))));
+                        }
+                        _ => {}
+                    }
+                }
+                E::InapplicableCandidate { candidate: render(&mut std::iter::once(candidate.symbol())), problems }
+            }
+            C::Visibility { candidate } => match candidate.symbol() {
+                crate::calls::candidate::CandidateSymbol::Callable(c) => E::Visibility { args: crate::calls::diagnostics::invisible_reference_args(self.r, self.session, crate::checkers::context::Sym::Callable(c)) },
+                _ => E::Other,
+            },
+            _ => E::Other,
+        }
+    }
+
     /// `ConeDiagnostic` of a call diagnostic on `source`.
     pub(super) fn call_cone(&mut self, d: &crate::calls::diagnostics::ConeCallDiagnostic, source: Source, call_source: Option<Source>) -> ktrs_sema::hir::ConeDiagnosticId {
         let fir = crate::calls::diagnostics::to_fir_diagnostics(&*self, d, source, call_source);
         let is_unresolved_name = matches!(d, crate::calls::diagnostics::ConeCallDiagnostic::UnresolvedName { .. });
         let delegate = if super::cone::is_delegated_property_accessor(source) { self.delegate_call_error(d) } else { None };
-        let mut ids = fir.into_iter().map(|f| {
-            ConeDiagnostic::Call(CallDiagnostic { factory: f.factory, args: f.args, positioning: f.positioning, source: f.source, severity: f.severity, is_unresolved_name, delegate: delegate.clone() })
-        });
+        let call_diagnostic = |f: crate::calls::diagnostics::CallFirDiagnostic| CallDiagnostic {
+            factory: f.factory,
+            args: f.args,
+            positioning: f.positioning,
+            source: f.source,
+            severity: f.severity,
+            is_unresolved_name,
+            delegate: delegate.clone(),
+            convention: None,
+            default_diagnostics: Vec::new(),
+        };
+        if super::cone::is_convention_call_source(source) {
+            // FirForLoopChecker / FirDestructuringDeclarationChecker report the call's
+            // diagnostics (or something else): the kind and all of `toFirDiagnostics` are kept.
+            let convention = Some(Box::new(self.convention_call_error(d)));
+            let default_diagnostics: Vec<crate::diagnostics::Diagnostic> =
+                fir.iter().filter_map(|f| super::errors::cone_to_diagnostic(self.file.id, source, &ConeDiagnostic::Call(call_diagnostic(f.clone())))).collect();
+            let first = match fir.into_iter().next() {
+                Some(f) => call_diagnostic(f),
+                // No FIR diagnostic of its own (e.g. a suppressed ambiguity): only the kind.
+                None => call_diagnostic(crate::calls::diagnostics::CallFirDiagnostic { factory: "OTHER_ERROR", args: Vec::new(), positioning: crate::diagnostics::Positioning::Default, source: None, severity: crate::diagnostics::Severity::Error }),
+            };
+            return self.cone(ConeDiagnostic::Call(CallDiagnostic { convention, default_diagnostics, ..first }));
+        }
+        let mut ids = fir.into_iter().map(|f| ConeDiagnostic::Call(call_diagnostic(f)));
         let first = ids.next().unwrap_or(ConeDiagnostic::Unsupported { reason: "unreported call diagnostic".into() });
         let id = self.cone(first);
         for extra in ids {
@@ -272,6 +334,8 @@ impl BodyResolver {
         };
         let (origin, is_implicit_invoke, is_call_with_explicit_receiver) = match self.kind(id) {
             ExprKind::Call { origin, is_implicit_invoke, is_call_with_explicit_receiver, .. } => (*origin, *is_implicit_invoke, *is_call_with_explicit_receiver),
+            // `FirComponentCall.origin` is `FirFunctionCallOrigin.Operator`.
+            ExprKind::ComponentCall { .. } => (CallOrigin::Operator, false, false),
             _ => (CallOrigin::Regular, false, false),
         };
         let explicit_receiver = self.explicit_receiver_of(id).map(|e| ExplicitReceiver::Expr(self.xref(e)));
@@ -578,6 +642,8 @@ impl BodyResolver {
             severity: crate::diagnostics::Severity::Error,
             is_unresolved_name: false,
             delegate: None,
+            convention: None,
+            default_diagnostics: Vec::new(),
         }));
         let name = self.callee_name_source(call).map(|(n, _)| n).unwrap_or_else(|| ktrs_sema::name::Name::new("<operator>"));
         self.set_callee(call, Reference::ConeError { name, diagnostic: d, source });

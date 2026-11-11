@@ -1,0 +1,4 @@
+error: 7:15 [CANNOT_INFER_PARAMETER_TYPE] Cannot infer type for type parameter 'K'. Specify it explicitly.
+error: 7:25 [COMPONENT_FUNCTION_MISSING] Destructuring of type 'Transfer' requires operator function 'component1()'.
+error: 7:25 [COMPONENT_FUNCTION_MISSING] Destructuring of type 'Transfer' requires operator function 'component2()'.
+error: 7:25 [COMPONENT_FUNCTION_MISSING] Destructuring of type 'Transfer' requires operator function 'component3()'.

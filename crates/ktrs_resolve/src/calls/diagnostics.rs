@@ -409,16 +409,44 @@ fn inapplicable_nullable_receiver(candidate: &CandidateRef, actual_type: TypeId,
     if candidate.call_info.is_implicit_invoke() {
         return d("UNSAFE_IMPLICIT_INVOKE_CALL", source, vec![render_type(actual_type)]);
     }
+    // A call written with a binary operator or as an augmented assignment (`source.elementType`
+    // is OPERATION_REFERENCE or BINARY_EXPRESSION) with its single argument, of an operator or
+    // infix function. Unary operators and `++` have no argument; array accesses, `for` loops,
+    // destructuring and delegates have the fake sources of other elements.
+    let function = candidate.symbol().callable().filter(|c| c.kind() == ktrs_sema::symbols::CallableKind::Function);
+    let is_operator_or_infix = function.is_some_and(|f| {
+        super::symbol_utils::has_flag(f, ktrs_sema::symbols::status_flags::OPERATOR) || super::symbol_utils::has_flag(f, ktrs_sema::symbols::status_flags::INFIX)
+    });
+    let written_as_binary_operation = !is_source_of_desugared_convention(source);
+    let binary = candidate.call_info.explicit_receiver.is_some() && candidate.call_info.arguments.len() == 1 && written_as_binary_operation && is_operator_or_infix;
     match candidate.call_info.call_site {
-        CallSite::FunctionCall { origin: CallOrigin::Infix, .. } => d("UNSAFE_INFIX_CALL", source, vec![render_type(actual_type), String::new(), candidate.call_info.name.as_str().to_string(), String::new()]),
-        CallSite::FunctionCall { origin: CallOrigin::Operator, .. } => d("UNSAFE_OPERATOR_CALL", source, vec![render_type(actual_type), String::new(), candidate.call_info.name.as_str().to_string(), String::new()]),
-        _ => {
-            let factory = if matches!(candidate.call_info.call_site, CallSite::CallableReference { .. }) { "UNSAFE_CALLABLE_REFERENCE" } else { "UNSAFE_CALL" };
-            let mut x = d(factory, qualified_access_source, vec![render_type(actual_type)]);
-            x.positioning = Positioning::Default;
-            x
-        }
+        CallSite::FunctionCall { origin: CallOrigin::Infix, .. } if binary => d("UNSAFE_INFIX_CALL", source, vec![render_type(actual_type), String::new(), candidate.call_info.name.as_str().to_string(), String::new()]),
+        CallSite::FunctionCall { origin: CallOrigin::Operator, .. } if binary => d("UNSAFE_OPERATOR_CALL", source, vec![render_type(actual_type), String::new(), candidate.call_info.name.as_str().to_string(), String::new()]),
+        CallSite::CallableReference { .. } => d("UNSAFE_CALLABLE_REFERENCE", qualified_access_source, vec![render_type(actual_type)]),
+        // `source.kind == ArrayAccessNameReference`: on the array access itself.
+        _ if source.kind == ktrs_sema::hir::SrcKind::Desugared(ktrs_sema::hir::Desugaring::ArrayAccessNameReference) => d("UNSAFE_CALL", source, vec![render_type(actual_type)]),
+        _ => d("UNSAFE_CALL", qualified_access_source, vec![render_type(actual_type)]),
     }
+}
+
+/// Whether `source` is the fake source of a desugared convention call that is not written with a
+/// binary operator: its element is not an OPERATION_REFERENCE or BINARY_EXPRESSION.
+fn is_source_of_desugared_convention(source: Source) -> bool {
+    use ktrs_sema::hir::Desugaring as D;
+    matches!(
+        source.kind,
+        ktrs_sema::hir::SrcKind::Desugared(
+            D::ArrayAccessNameReference
+                | D::ArrayIndexExpressionReference
+                | D::DesugaredForLoop
+                | D::DesugaredComponentFunctionCall
+                | D::DesugaredIncrementOrDecrement { .. }
+                | D::DelegatedPropertyGetter
+                | D::DelegatedPropertySetter
+                | D::DelegatedPropertySetterValueParameter
+                | D::DelegatedPropertyDelegateExpression
+        )
+    )
 }
 
 /// The MEMBER_PROJECTED_OUT case of `argumentTypeMismatch` (arguments: receiver type, projection

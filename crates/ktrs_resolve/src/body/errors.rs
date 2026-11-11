@@ -157,16 +157,13 @@ pub fn body_diagnostics(file: FileId, b: &ResolvedBody, out: &mut Vec<Diagnostic
         let callee = callee.filter(|_| !receivers(&expr.kind).any(|r| cannot_be_resolved(b, r)));
         match callee {
             Some(Reference::ConeError { diagnostic, source, .. }) | Some(Reference::WithCandidate { error: Some(diagnostic), source, .. }) => {
-                // Will be handled by FirDelegatedPropertyChecker.
-                let delegate = matches!(b.cone(*diagnostic), ConeDiagnostic::Call(c) if c.delegate.is_some());
-                if !(delegate && super::cone::is_delegated_property_accessor(*source)) {
+                if !reported_by_checker(b.cone(*diagnostic), *source) {
                     let s = if source.node.is_none() { expr.source } else { *source };
                     report(out, s, *diagnostic);
                 }
             }
             Some(Reference::ResolvedError(r)) => {
-                let delegate = matches!(b.cone(r.diagnostic), ConeDiagnostic::Call(c) if c.delegate.is_some());
-                if !(delegate && super::cone::is_delegated_property_accessor(r.source)) {
+                if !reported_by_checker(b.cone(r.diagnostic), r.source) {
                     let s = if r.source.node.is_none() { expr.source } else { r.source };
                     report(out, s, r.diagnostic);
                 }
@@ -198,6 +195,24 @@ pub fn body_diagnostics(file: FileId, b: &ResolvedBody, out: &mut Vec<Diagnostic
             uninferred_type_arguments(file, expr, a, out);
         }
     });
+}
+
+/// Whether a checker reports the diagnostic of an erroneous callee reference on `source` instead
+/// of the error-node collector (`processErrorReference` / `reportFirDiagnostic`).
+fn reported_by_checker(d: &ConeDiagnostic, source: Source) -> bool {
+    use ktrs_sema::hir::{Desugaring as D, IncDecElement, SrcKind};
+    let ConeDiagnostic::Call(c) = d else { return false };
+    match source.kind {
+        // FirDelegatedPropertyChecker.
+        _ if c.delegate.is_some() && super::cone::is_delegated_property_accessor(source) => true,
+        // FirForLoopChecker, FirDestructuringDeclarationChecker.
+        _ if super::cone::is_convention_call_source(source) => true,
+        // Already reported in FirConventionFunctionCallChecker (NO_GET_METHOD / NO_SET_METHOD).
+        SrcKind::Desugared(D::ArrayAccessNameReference) => c.is_unresolved_name,
+        // Prefix inc/dec on an array access has two calls to `get`: nothing for the second one.
+        SrcKind::Desugared(D::DesugaredIncrementOrDecrement { element: IncDecElement::SecondGetReference, .. }) => true,
+        _ => false,
+    }
 }
 
 /// The explicit, dispatch and extension receivers of a qualified access.

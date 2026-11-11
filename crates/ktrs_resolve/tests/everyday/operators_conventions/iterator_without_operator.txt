@@ -1,0 +1,1 @@
+error: 9:17 [OPERATOR_MODIFIER_REQUIRED] 'operator' modifier is required on 'fun iterator(): Iterator<String>' defined in 'paging.Page'.

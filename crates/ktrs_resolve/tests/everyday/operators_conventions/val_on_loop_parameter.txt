@@ -1,0 +1,1 @@
+error: 6:10 [VAL_OR_VAR_ON_LOOP_PARAMETER] 'val' on loop parameter is prohibited.

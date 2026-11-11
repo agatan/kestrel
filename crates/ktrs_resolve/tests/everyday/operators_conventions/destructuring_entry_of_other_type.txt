@@ -1,0 +1,1 @@
+error: 7:44 [COMPONENT_FUNCTION_RETURN_TYPE_MISMATCH] Operator call 'component2()' returns 'Int', but 'String' is expected.
