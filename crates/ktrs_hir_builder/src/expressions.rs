@@ -813,7 +813,10 @@ impl Builder<'_> {
             let has_guard = entry_guard.is_some();
             let conditions = entry.conditions(t);
             let condition = if entry.else_keyword(t).is_none() {
-                if has_subject {
+                // A subject variable without initializer (`when (val y: Any)`, an error of its
+                // own) is still the subject of the conditions, as in the light tree builder
+                // (`createWhenConditionConvertedResults(subjectVariable != null, ...)`).
+                if has_subject || subject_variable.is_some() {
                     let c = self.to_fir_when_conditions(&conditions, subject_variable);
                     self.guarded_by(c, entry_guard)
                 } else {

@@ -32,7 +32,7 @@ fn declaration_checkers() -> DeclarationCheckers {
 
 fn expression_checkers() -> ExpressionCheckers {
     ExpressionCheckers {
-        basic: vec![deprecation::deprecation_checker, opt_in::opt_in_usage_access_checker, annotation_target::expression_annotation_checker],
+        basic: vec![deprecation::deprecation_checker, opt_in::opt_in_usage_access_checker, annotation_target::expression_annotation_checker, super::expression::expression_expected::expression_expected_checker],
         resolved_qualifier: vec![deprecation::deprecated_qualifier_checker],
         type_operator_call: vec![cast_operators::cast_operators_checker],
         qualified_access_expression: vec![super::expression::suspend_call::suspend_call_checker, data_class_copy::data_class_copy_usage_checker, upper_bound::upper_bound_violated_qualified_access_checker],
@@ -42,6 +42,7 @@ fn expression_checkers() -> ExpressionCheckers {
         check_not_null_call: vec![nullability::not_null_assertion_checker],
         elvis_expression: vec![nullability::useless_elvis_checker],
         when_expression: vec![exhaustive_when::exhaustive_when_checker],
+        loop_expression: vec![super::expression::expression_expected::for_loop_statement_assignment_checker],
         loop_jump: vec![super::expression::jumps::loop_jump_checker],
         return_expression: vec![super::expression::jumps::return_syntax_checker, type_mismatch::function_return_type_mismatch_checker],
         variable_assignment: vec![super::expression::reassignment::reassignment_and_invisible_setter_checker, super::expression::initialization_before_declaration::initialization_before_declaration_checker, type_mismatch::assignment_type_mismatch_checker],

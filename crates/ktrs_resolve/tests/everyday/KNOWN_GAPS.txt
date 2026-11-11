@@ -60,8 +60,6 @@ classes_inheritance/secondary_constructors_without_super_call: missed error: 7:5
 classes_inheritance/super_call_of_abstract_method: missed error: 10:15 [ABSTRACT_SUPER_CALL]
 classes_inheritance/supertype_without_constructor_call: missed error: 8:24 [SUPERTYPE_NOT_INITIALIZED]
 classes_inheritance/two_superclasses: missed error: 7:56 [MANY_CLASSES_IN_SUPERTYPE_LIST]
-control_flow/assignment_in_while_condition: missed error: 9:13 [ASSIGNMENT_IN_EXPRESSION_CONTEXT]
-control_flow/assignment_instead_of_comparison: missed error: 8:13 [ASSIGNMENT_IN_EXPRESSION_CONTEXT]
 coroutines/suspend_call_in_synchronized_block: missed error: 12:13 [SUSPENSION_POINT_INSIDE_CRITICAL_SECTION]
 coroutines/suspend_lambda_for_regular_function_type: extra error: 5:31 [INITIALIZER_TYPE_MISMATCH]
 coroutines/suspend_lambda_for_regular_function_type: missed error: 5:29 [INITIALIZER_TYPE_MISMATCH]

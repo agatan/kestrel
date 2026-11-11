@@ -257,6 +257,11 @@ const FACTORIES: &[&str] = &[
     "WRONG_SETTER_PARAMETER_TYPE",
     "WRONG_SETTER_RETURN_TYPE",
     "ACCESSOR_FOR_DELEGATED_PROPERTY",
+    // ErrorNodeDiagnosticCollectorComponent.visitErrorExpression (`ExpressionExpected`)
+    "ASSIGNMENT_IN_EXPRESSION_CONTEXT",
+    "ANONYMOUS_FUNCTION_WITH_NAME",
+    "EXPECTED_CONDITION",
+    "EXPRESSION_EXPECTED",
 ];
 
 fn kotlin_repo() -> PathBuf {
