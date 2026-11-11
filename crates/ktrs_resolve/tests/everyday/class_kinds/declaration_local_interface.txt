@@ -1,0 +1,1 @@
+error: 2:14 [LOCAL_INTERFACE_NOT_ALLOWED] Interface 'Reader' cannot be local. Try to use an anonymous object or abstract class instead.

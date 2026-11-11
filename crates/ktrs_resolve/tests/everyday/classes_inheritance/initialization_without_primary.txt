@@ -1,0 +1,1 @@
+error: 3:17 [SUPERTYPE_INITIALIZED_WITHOUT_PRIMARY_CONSTRUCTOR] Supertype initialization is impossible without a primary constructor.

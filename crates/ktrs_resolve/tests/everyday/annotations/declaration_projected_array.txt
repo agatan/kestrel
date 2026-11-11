@@ -1,0 +1,1 @@
+error: 1:40 [PROJECTION_IN_TYPE_OF_ANNOTATION_MEMBER_ERROR] Projection in type of annotation member.

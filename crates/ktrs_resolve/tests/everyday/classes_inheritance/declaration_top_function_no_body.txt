@@ -1,0 +1,1 @@
+error: 2:1 [NON_MEMBER_FUNCTION_NO_BODY] Function 'read' must have a body.

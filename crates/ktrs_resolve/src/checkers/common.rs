@@ -17,14 +17,15 @@ pub fn common_checkers() -> Checkers {
 
 fn declaration_checkers() -> DeclarationCheckers {
     DeclarationCheckers {
-        basic: vec![super::declaration::unused_expression::unused_expression_checker, modifier::modifier_checker, conflicts::local_redeclarations_checker, exposed_visibility::exposed_visibility_checker, annotation_target::annotation_target_checker],
+        basic: vec![super::declaration::repeated_annotations::declaration_checker, super::declaration::unused_expression::unused_expression_checker, modifier::modifier_checker, conflicts::local_redeclarations_checker, exposed_visibility::exposed_visibility_checker, annotation_target::annotation_target_checker],
         file: vec![conflicts::conflicts_file_checker, deprecation::deprecated_import_checker],
-        class: vec![class_variance::class_variance_checker, conflicts::conflicts_class_checker, overrides::override_checker, not_implemented::not_implemented_override_checker, data_class_copy::data_class_non_public_constructor_checker],
+        class: vec![super::declaration::annotation_declarations::annotation_class_declaration_checker, super::declaration::class_kinds::class_kind_checker, super::declaration::constructor_delegation::constructor_delegation_checker,super::declaration::supertypes::supertypes_checker, super::declaration::supertypes::primary_constructor_supertype_checker,class_variance::class_variance_checker, conflicts::conflicts_class_checker, overrides::override_checker, not_implemented::not_implemented_override_checker, data_class_copy::data_class_non_public_constructor_checker],
         type_parameter: vec![type_parameter_bounds::type_parameter_bounds_checker],
-        property: vec![super::expression::jumps::implicit_nothing_checker, type_mismatch::initializer_type_mismatch_checker, const_property::const_property_checker, delegated_property::delegated_property_checker, lateinit::inapplicable_lateinit_checker],
-        function: vec![operator_modifier::operator_modifier_checker],
-        simple_function: vec![super::expression::jumps::implicit_nothing_checker, overrides::parameter_name_changed_on_override_checker],
+        property: vec![super::declaration::property_accessors::property_accessors_checker, super::expression::jumps::implicit_nothing_checker, type_mismatch::initializer_type_mismatch_checker, const_property::const_property_checker, delegated_property::delegated_property_checker, lateinit::inapplicable_lateinit_checker],
+        function: vec![super::declaration::parameters::function_parameter_checker,operator_modifier::operator_modifier_checker],
+        simple_function: vec![super::declaration::functions::function_declaration_checker,super::expression::jumps::implicit_nothing_checker, overrides::parameter_name_changed_on_override_checker],
         anonymous_function: vec![anonymous_function_type_parameters::anonymous_function_type_parameters_checker],
+        constructor: vec![super::declaration::class_kinds::constructor_allowed_checker],
         value_parameter: vec![annotation_class::annotation_parameter_default_value_checker],
         ..Default::default()
     }
@@ -32,10 +33,11 @@ fn declaration_checkers() -> DeclarationCheckers {
 
 fn expression_checkers() -> ExpressionCheckers {
     ExpressionCheckers {
-        basic: vec![deprecation::deprecation_checker, opt_in::opt_in_usage_access_checker, annotation_target::expression_annotation_checker],
+        basic: vec![super::declaration::repeated_annotations::expression_checker, deprecation::deprecation_checker, opt_in::opt_in_usage_access_checker, annotation_target::expression_annotation_checker],
         resolved_qualifier: vec![deprecation::deprecated_qualifier_checker],
         type_operator_call: vec![cast_operators::cast_operators_checker],
         qualified_access_expression: vec![super::expression::suspend_call::suspend_call_checker, data_class_copy::data_class_copy_usage_checker, upper_bound::upper_bound_violated_qualified_access_checker],
+        property_access_expression: vec![super::declaration::parameters::uninitialized_parameter_checker],
         function_call: vec![conversion::redundant_call_of_conversion_method_checker],
         equality_operator_call: vec![equality::equality_compatibility_checker],
         safe_call_expression: vec![nullability::unnecessary_safe_call_checker],
@@ -53,6 +55,6 @@ fn expression_checkers() -> ExpressionCheckers {
 
 fn type_checkers() -> TypeCheckers {
     TypeCheckers {
-        type_ref: vec![deprecation::deprecated_type_checker, opt_in::opt_in_usage_type_ref_checker, upper_bound::upper_bound_violated_type_checker, redundant_nullable::redundant_nullable_checker, platform_class_mapped::platform_class_mapped_to_kotlin_type_ref_checker, annotation_target::type_annotation_checker, projection_relation::projection_relation_checker],
+        type_ref: vec![super::declaration::repeated_annotations::type_checker, deprecation::deprecated_type_checker, opt_in::opt_in_usage_type_ref_checker, upper_bound::upper_bound_violated_type_checker, redundant_nullable::redundant_nullable_checker, platform_class_mapped::platform_class_mapped_to_kotlin_type_ref_checker, annotation_target::type_annotation_checker, projection_relation::projection_relation_checker],
     }
 }

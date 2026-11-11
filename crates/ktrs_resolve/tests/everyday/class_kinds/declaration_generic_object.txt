@@ -1,0 +1,1 @@
+error: 2:16 [TYPE_PARAMETERS_IN_OBJECT] Type parameters are prohibited for objects.

@@ -1,0 +1,2 @@
+error: 2:30 [CYCLIC_CONSTRUCTOR_DELEGATION_CALL] There's a cycle in the delegation calls chain.
+error: 2:65 [CYCLIC_CONSTRUCTOR_DELEGATION_CALL] There's a cycle in the delegation calls chain.

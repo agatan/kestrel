@@ -1,0 +1,1 @@
+error: 2:5 [SETTER_VISIBILITY_INCONSISTENT_WITH_PROPERTY_VISIBILITY] Setter visibility cannot be more permissive than property visibility.

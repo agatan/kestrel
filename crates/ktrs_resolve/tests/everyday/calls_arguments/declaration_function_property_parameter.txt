@@ -1,0 +1,1 @@
+error: 2:10 [VAL_OR_VAR_ON_FUN_PARAMETER] 'val' on function parameter is prohibited.

@@ -1,0 +1,1 @@
+error: 2:6 [DATA_CLASS_WITHOUT_PARAMETERS] Data class must have at least one primary constructor parameter.

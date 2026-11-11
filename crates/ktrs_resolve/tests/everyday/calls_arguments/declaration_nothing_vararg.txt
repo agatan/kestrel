@@ -1,0 +1,1 @@
+error: 2:10 [FORBIDDEN_VARARG_PARAMETER_TYPE] Prohibited vararg parameter type 'Nothing?'.

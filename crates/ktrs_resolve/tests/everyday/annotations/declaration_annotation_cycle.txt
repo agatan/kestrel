@@ -1,0 +1,1 @@
+error: 1:28 [CYCLE_IN_ANNOTATION_PARAMETER_ERROR] Cycle formed by one or more annotations and their parameter types.

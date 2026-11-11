@@ -1,0 +1,1 @@
+error: 2:5 [PRIVATE_SETTER_FOR_OPEN_PROPERTY] Private setters for open properties are prohibited.
