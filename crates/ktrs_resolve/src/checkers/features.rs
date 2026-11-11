@@ -53,6 +53,7 @@ features! {
     MultiPlatformProjects = None,
     CompanionExtensions = None,
     FullValueClasses = None,
+    ForbidInitializationBeforeDeclarationInAnonymous = V2_4,
     ProhibitOpenValDeferredInitialization = V2_0,
     ProhibitMissedMustBeInitializedWhenThereIsNoPrimaryConstructor = V2_0,
 }

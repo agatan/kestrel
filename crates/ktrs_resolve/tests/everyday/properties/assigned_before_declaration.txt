@@ -1,0 +1,1 @@
+error: 6:9 [INITIALIZATION_BEFORE_DECLARATION] Variable cannot be initialized before declaration.
