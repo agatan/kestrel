@@ -1,0 +1,1 @@
+error: 4:43 [CLASS_CANNOT_BE_EXTENDED_DIRECTLY] Class 'class Enum<E : Enum<E>> : Comparable<E>, Serializable' cannot be extended directly.

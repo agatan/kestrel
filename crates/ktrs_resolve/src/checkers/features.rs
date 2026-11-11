@@ -52,6 +52,7 @@ features! {
     MultiPlatformProjects = None,
     CompanionExtensions = None,
     FullValueClasses = None,
+    FunctionalTypeWithExtensionAsSupertype = None,
 }
 
 /// `languageVersionSettings.supportsFeature(feature)`.

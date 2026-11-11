@@ -18,13 +18,5 @@ pub mod type_parameter_bounds;
 
 pub mod unused_expression;
 
-pub mod supertypes;
-
-pub mod functions;
-pub mod parameters;
-pub mod class_kinds;
 pub mod constructor_delegation;
-
-pub mod annotation_declarations;
-pub mod repeated_annotations;
-pub mod property_accessors;
+pub mod supertypes;
