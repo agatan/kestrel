@@ -114,6 +114,57 @@ pub struct CallDiagnostic {
     /// `provideDelegate` calls of delegated property accessors (`None` for other calls and other
     /// diagnostics).
     pub delegate: Option<DelegateCallError>,
+    /// The kind of the diagnostic for the checkers of desugared convention calls (the calls of
+    /// a `for` loop and `componentN` calls), which report these calls' diagnostics instead of
+    /// ErrorNodeDiagnosticCollectorComponent (`None` for other calls).
+    pub convention: Option<Box<ConventionCallError>>,
+    /// `ConeDiagnostic.toFirDiagnostics` of a convention call's diagnostic, for the checker
+    /// that reports it (`reportDefaultDiagnostics`); the fields above are then not reported.
+    /// Empty for other calls.
+    pub default_diagnostics: Vec<crate::diagnostics::Diagnostic>,
+}
+
+/// The kind of the `ConeDiagnostic` of an `iterator()` / `hasNext()` / `next()` / `componentN()`
+/// call and what FirForLoopChecker and FirDestructuringDeclarationChecker render of its
+/// candidates, recorded when the diagnostic is created (candidates do not outlive call
+/// resolution).
+#[derive(Clone, Debug)]
+pub enum ConventionCallError {
+    /// `ConeUnresolvedNameError`.
+    UnresolvedName,
+    /// `ConeHiddenCandidateError`.
+    HiddenCandidate,
+    /// `ConeInapplicableWrongReceiver` with its candidate symbols (`SYMBOLS_ON_NEXT_LINES`).
+    InapplicableWrongReceiver { candidates: String },
+    /// `ConeAmbiguityError`: `applicability.isSuccess` and its candidate symbols
+    /// (`SYMBOLS_ON_NEXT_LINES`).
+    Ambiguity { is_success: bool, candidates: String },
+    /// `ConeInapplicableCandidateError`: the candidate symbol (`SYMBOLS_ON_NEXT_LINES`) and the
+    /// diagnostics of the candidate at the error's applicability that FirForLoopChecker
+    /// dispatches on, in order.
+    InapplicableCandidate { candidate: String, problems: Vec<InapplicableCandidateProblem> },
+    /// `ConeVisibilityError` with the arguments of INVISIBLE_REFERENCE.
+    Visibility { args: Vec<String> },
+    /// Any other diagnostic.
+    Other,
+}
+
+/// A diagnostic of an inapplicable candidate of a `for` loop convention call.
+#[derive(Clone, Debug)]
+pub enum InapplicableCandidateProblem {
+    /// `InapplicableUnsafeReceiver(actualType)`.
+    UnsafeReceiver(TypeId),
+    /// `OperatorCallOfNonOperatorFunction(function)`, rendered with
+    /// `SYMBOL_WITH_CONTAINING_DECLARATION`.
+    NonOperator(String),
+}
+
+/// The source of a call whose diagnostics FirForLoopChecker or
+/// FirDestructuringDeclarationChecker report (`reportFirDiagnostic` returns early for
+/// `KtFakeSourceElementKind.DesugaredForLoop` and for positional destructuring entries).
+pub fn is_convention_call_source(source: ktrs_sema::hir::Source) -> bool {
+    use ktrs_sema::hir::Desugaring as D;
+    matches!(source.kind, ktrs_sema::hir::SrcKind::Desugared(D::DesugaredForLoop | D::DesugaredComponentFunctionCall))
 }
 
 /// The diagnostics of `getValue` / `setValue` calls that FirDelegatedPropertyChecker reports on the

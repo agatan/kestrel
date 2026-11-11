@@ -1,0 +1,1 @@
+error: 13:20 [HAS_NEXT_MISSING] 'hasNext()' cannot be called on 'iterator()'.
