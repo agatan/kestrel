@@ -49,16 +49,21 @@ pub fn has_contract_description(phase: &'static BodyPhase, symbol: CallableSymbo
     match symbol.data().origin {
         Origin::Source { file, decl, .. } => match &phase.r.hir_file(file).decl(decl).kind {
             DeclKind::Function(f) => f.contract.is_some(),
+            DeclKind::Constructor(c) => c.contract.is_some(),
             _ => false,
         },
         _ => crate::library::extras::contract(symbol).is_some(),
     }
 }
 
-/// `FirFunction.contractOwner()` (no type alias constructors: constructors have no contracts in
-/// the analyses that use it).
+/// `FirFunction.contractOwner()`: the class constructor of a type alias constructor, and the
+/// declaration behind fake overrides.
 fn contract_owner(symbol: CallableSymbol) -> CallableSymbol {
-    unwrap_fake_overrides(symbol)
+    let is_type_alias_constructor = symbol.kind() == CallableKind::Constructor
+        && matches!(symbol.data().origin, Origin::Synthetic { .. })
+        && crate::calls::typealias_constructors::type_alias_of_constructor(symbol).is_some();
+    let function = if is_type_alias_constructor { symbol.data().original.unwrap_or(symbol) } else { symbol };
+    unwrap_fake_overrides(function)
 }
 
 fn boolean_not_id() -> CallableId {

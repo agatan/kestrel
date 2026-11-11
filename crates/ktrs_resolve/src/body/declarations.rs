@@ -592,6 +592,16 @@ impl BodyResolver {
         })
     }
 
+    /// `forConstructorBody` of a secondary constructor: its parameters as a local scope.
+    pub(crate) fn for_secondary_constructor_body<R>(&mut self, r: DeclRef, value_params: &[DeclId], f: impl FnOnce(&mut Self) -> R) -> R {
+        let params: Vec<(Name, CallableSymbol)> = self.parameters_of(r, value_params).into_iter().map(|(_, n, s)| (n, s)).collect();
+        let scope = self.constructor_parameters_scope(&params);
+        self.with_tower_data_cleanup(|this| {
+            this.context.add_local_scope(scope);
+            f(this)
+        })
+    }
+
     /// `forConstructorParametersOrDelegatedConstructorCallChildren`: the constructor's
     /// parameters, and for secondary constructors without ImprovedResolutionInSecondaryConstructors
     /// the inaccessible (but applicable) receiver of the owning class.

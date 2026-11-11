@@ -12,8 +12,8 @@
 //! Erroneous effects (`unresolvedEffects`) are dropped: they are only used by checkers
 //! (`ERROR_IN_CONTRACT_DESCRIPTION`), which read the description themselves.
 //!
-//! Not ported: contracts of property accessors, constructors, local functions and anonymous
-//! functions, and the `contract [...]` syntax (`FirRawContractDescription`).
+//! Not ported: contracts of property accessors, local functions and anonymous functions, and
+//! the `contract [...]` syntax (`FirRawContractDescription`).
 
 use std::sync::{Arc, LazyLock};
 
@@ -41,13 +41,17 @@ const HOLDS_IN_CONTRACTS: Feature = Feature { name: "HoldsInContracts", since: S
 
 static SOURCE_CONTRACTS: LazyLock<MemoMap<CallableSymbol, Option<Arc<ResolvedContract>>>> = LazyLock::new(MemoMap::new);
 
-/// The resolved contract of a source function (`None`: no contract description, the
-/// `contract` call is not `kotlin.contracts.contract`, or an error contract).
+/// The resolved contract of a source function or secondary constructor (`None`: no contract
+/// description, the `contract` call is not `kotlin.contracts.contract`, or an error contract).
 pub fn source_contract(phase: &'static BodyPhase, symbol: CallableSymbol) -> Option<Arc<ResolvedContract>> {
     let Origin::Source { session, file, decl } = symbol.data().origin else { return None };
-    let DeclKind::Function(f) = &phase.r.hir_file(file).decl(decl).kind else { return None };
-    let Some(ContractDescription::LegacyRaw { contract_call, .. }) = f.contract.as_deref() else { return None };
-    let body = f.body?;
+    let (contract, body) = match &phase.r.hir_file(file).decl(decl).kind {
+        DeclKind::Function(f) => (f.contract.as_deref(), f.body),
+        DeclKind::Constructor(c) => (c.contract.as_deref(), c.body),
+        _ => return None,
+    };
+    let Some(ContractDescription::LegacyRaw { contract_call, .. }) = contract else { return None };
+    let body = body?;
     // A contract whose resolution needs itself on this thread (through implicit types of
     // declarations calling the function with lambda arguments) is not available yet.
     if COMPUTING.with(|c| c.borrow().contains(&symbol)) {
@@ -80,8 +84,9 @@ thread_local! {
     static COMPUTING: std::cell::RefCell<rustc_hash::FxHashSet<CallableSymbol>> = Default::default();
 }
 
-/// `transformNamedFunction` of `FirDeclarationsContractResolveTransformer` along the
-/// designation file → outer classes → function.
+/// `transformNamedFunction` / `transformConstructor` of
+/// `FirDeclarationsContractResolveTransformer` along the designation file → outer classes →
+/// function.
 fn resolve_function_contract(
     phase: &'static BodyPhase,
     session: ktrs_sema::symbols::SessionId,
@@ -128,28 +133,39 @@ impl BodyResolver {
         }
     }
 
-    /// `withNamedFunction` + `forFunctionBody` + `transformContractDescriptionOwner` +
-    /// `transformLegacyRawContractDescriptionOwner`.
+    /// `withNamedFunction` + `forFunctionBody`, or `withConstructor` + `forConstructorBody`,
+    /// around `transformContractDescriptionOwner`.
     fn resolve_contract_of_function(&mut self, decl: DeclId, symbol: CallableSymbol, body: Code, contract_call: ExprId) -> Option<ResolvedContract> {
-        let DeclKind::Function(f) = self.file.decl(decl).kind.clone() else { return None };
         let r = DeclRef::File(decl);
         let key = DeclKey { body: None, decl };
-        let tps: Vec<_> = symbol.data().type_parameters.to_vec();
-        self.with_type_parameters_of(&tps, |this| {
-            this.with_container(Container::Callable { symbol, decl: key, kind: CallableContainerKind::Function }, |this| {
-                this.for_function_body(r, symbol, &f.context_parameters, &f.value_parameters, |this| {
-                    this.with_dfa(|d, h| d.enter_contract_description(h));
-                    let was_inside = std::mem::replace(&mut this.inside_contract_description, true);
-                    let (contract, _) = this.with_private_body(body, |this, _| {
-                        let call = this.transform_expr(contract_call, ResolutionMode::ContextIndependent);
-                        this.extract_legacy_contract(call, symbol)
-                    });
-                    this.inside_contract_description = was_inside;
-                    this.dfa.exit_contract_description();
-                    contract
+        match self.file.decl(decl).kind.clone() {
+            DeclKind::Function(f) => {
+                let tps: Vec<_> = symbol.data().type_parameters.to_vec();
+                self.with_type_parameters_of(&tps, |this| {
+                    this.with_container(Container::Callable { symbol, decl: key, kind: CallableContainerKind::Function }, |this| {
+                        this.for_function_body(r, symbol, &f.context_parameters, &f.value_parameters, |this| this.resolve_legacy_contract(symbol, body, contract_call))
+                    })
                 })
-            })
-        })
+            }
+            DeclKind::Constructor(c) => self.with_container(Container::Callable { symbol, decl: key, kind: CallableContainerKind::Constructor }, |this| {
+                this.for_secondary_constructor_body(r, &c.value_parameters, |this| this.resolve_legacy_contract(symbol, body, contract_call))
+            }),
+            _ => None,
+        }
+    }
+
+    /// `transformLegacyRawContractDescriptionOwner`: the `contract { ... }` call of `body`,
+    /// resolved privately in the current body context of `owner`.
+    fn resolve_legacy_contract(&mut self, owner: CallableSymbol, body: Code, contract_call: ExprId) -> Option<ResolvedContract> {
+        self.with_dfa(|d, h| d.enter_contract_description(h));
+        let was_inside = std::mem::replace(&mut self.inside_contract_description, true);
+        let (contract, _) = self.with_private_body(body, |this, _| {
+            let call = this.transform_expr(contract_call, ResolutionMode::ContextIndependent);
+            this.extract_legacy_contract(call, owner)
+        });
+        self.inside_contract_description = was_inside;
+        self.dfa.exit_contract_description();
+        contract
     }
 
     /// The effects of a resolved `contract { ... }` call (`buildResolvedContractDescription`).

@@ -76,6 +76,23 @@ fn captured_var_smart_cast_needs_in_place_lambda() {
     assert_reports("fun h(f: () -> Unit) {}\nfun f(p: String?) { var s: String? = p; if (s != null) { h { s.length }; s = null } }\n", "SMARTCAST_IMPOSSIBLE");
 }
 
+/// `callsInPlace` of a secondary constructor applies to the lambda arguments of its calls
+/// (also through a type alias); other effects of constructors are not applied by kotlinc.
+#[test]
+fn source_constructor_contracts() {
+    let classes = "import kotlin.contracts.*\n\
+         class Once { @OptIn(ExperimentalContracts::class) constructor(block: () -> Unit) { contract { callsInPlace(block, InvocationKind.EXACTLY_ONCE) }; block() } }\n\
+         class Plain { constructor(block: () -> Unit) { block() } }\n\
+         class Checked { @OptIn(ExperimentalContracts::class) constructor(x: Any?) { contract { returns() implies (x != null) }; if (x == null) error(\"null\") } }\n\
+         typealias OnceAlias = Once\n";
+    assert_clean(&format!("{classes}fun f(p: String?) {{ var s: String? = p; if (s != null) {{ Once {{ s.length }}; s = null }} }}\n"));
+    assert_clean(&format!("{classes}fun f(p: String?) {{ var s: String? = p; if (s != null) {{ OnceAlias {{ s.length }}; s = null }} }}\n"));
+    assert_clean(&format!("{classes}fun f(): Int {{ val v: Int; Once {{ v = 1 }}; return v }}\n"));
+    assert_clean(&format!("{classes}fun f(): Int {{ val v: Int; OnceAlias {{ v = 1 }}; return v }}\n"));
+    assert_reports(&format!("{classes}fun f(p: String?) {{ var s: String? = p; if (s != null) {{ Plain {{ s.length }}; s = null }} }}\n"), "SMARTCAST_IMPOSSIBLE");
+    assert_reports(&format!("{classes}fun f(x: String?): Int {{ Checked(x); return x.length }}\n"), "UNSAFE_CALL");
+}
+
 #[test]
 fn source_contracts() {
     assert_clean(
