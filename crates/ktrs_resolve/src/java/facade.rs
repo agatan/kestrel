@@ -666,7 +666,9 @@ impl MemberBuilder {
         let mut data = CallableData::new(kind, CallableId::member(class_id, name), self.origin);
         let mut tps: Vec<TypeParamId> = Vec::new();
         if class_type_parameters {
-            tps.extend(self.sym.data().type_parameters.iter().copied());
+            // `classTypeParameters = firJavaClass.typeParameters.filterIsInstance<FirTypeParameter>()`:
+            // the class's own type parameters, not the outer ones an inner class captures.
+            tps.extend(self.sym.data().type_parameters.iter().copied().filter(|p| crate::session::is_own_type_parameter(*p, self.sym)));
         }
         tps.extend(own_type_parameters.iter().copied());
         data.type_parameters = tps.into_boxed_slice();

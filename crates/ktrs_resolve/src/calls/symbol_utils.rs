@@ -16,13 +16,21 @@ use crate::member_scopes;
 
 static EMPTY_SIGNATURE: std::sync::LazyLock<Signature> = std::sync::LazyLock::new(Signature::default);
 
-/// `fir.typeParameters` of a callable: constructors use the type parameters of the constructed
-/// class (`FirConstructedClassTypeParameterRef`s), which the symbol does not repeat.
+/// `fir.typeParameters` of a callable: constructors use the type parameters declared by the
+/// constructed class (`constructorTypeParametersFromConstructedClass`:
+/// `FirConstructedClassTypeParameterRef`s), which the symbol does not repeat. The
+/// `FirOuterClassTypeParameterRef`s an inner or local class captures are not type parameters of
+/// its constructors: they stay the outer declaration's type parameters, substituted by the scope
+/// the constructor is found in (`scopeForConstructors(substitutor)`). Own type parameters come
+/// first in a class's list.
 pub fn type_parameters(s: CallableSymbol, class_of: impl Fn(ClassId) -> Option<ClassSymbol>) -> &'static [TypeParamId] {
     let d = s.data();
-    if d.kind == CallableKind::Constructor && d.type_parameters.is_empty() {
+    let is_type_alias_constructor = matches!(d.origin, ktrs_sema::symbols::Origin::Synthetic { kind: ktrs_sema::symbols::SyntheticKind::TypeAliasConstructor, .. });
+    if d.kind == CallableKind::Constructor && d.type_parameters.is_empty() && !is_type_alias_constructor {
         if let Some(c) = d.dispatch_class.and_then(&class_of) {
-            return &c.data().type_parameters;
+            let all: &'static [TypeParamId] = &c.data().type_parameters;
+            let own = all.iter().take_while(|p| crate::session::is_own_type_parameter(**p, c)).count();
+            return &all[..own];
         }
     }
     &d.type_parameters

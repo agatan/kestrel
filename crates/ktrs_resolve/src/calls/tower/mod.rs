@@ -18,7 +18,6 @@
 pub mod group;
 pub mod levels;
 
-use crate::member_scopes::FirScope as _;
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::rc::Rc;
@@ -947,8 +946,17 @@ pub fn run_resolver_for_delegating_constructor(host: &mut dyn ResolutionHost, in
         receivers.into_iter().find(|r| session.ctx.is_subtype_of_types(r.ty(), outer, false))
     });
     let factory = CandidateFactory::new(&*host, info);
+    // `constructedType.delegatingConstructorScope(derivedClass, outerType)`: the constructors of
+    // an inner class with the type arguments of the outer type.
+    let substitutor = match outer_type {
+        Some(outer) => {
+            let Some(outer_class) = outer.class_id().and_then(|c| session.resolver.class_like(session.session, c)) else { return collector };
+            session.scope_session.substitutor_for_scope(&outer_class.data().type_parameters, outer)
+        }
+        None => crate::member_scopes::ScopeSubstitutor::EMPTY,
+    };
     let mut constructors = Vec::new();
-    session.scope_session.declared_member_scope(class).process_declared_constructors(&mut |c| constructors.push(c));
+    levels::scope_for_constructors(&*host, class, substitutor).process_declared_constructors(&mut |c| constructors.push(c));
     let shared_info = Rc::new(info.clone());
     for c in constructors {
         let candidate = factory.create_candidate(

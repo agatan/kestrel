@@ -196,6 +196,11 @@ pub trait ContainingNamesAwareScope: FirScope {
     fn nested_classifier_owner(&self) -> Option<ClassSymbol> {
         None
     }
+    /// The substitution a `FirNestedClassifierScopeWithSubstitution` attaches to the inner
+    /// classes of `nested_classifier_owner` (the static scope of a generic super class).
+    fn nested_classifier_substitution(&self) -> Option<&crate::scopes::ScopeSubstitution> {
+        None
+    }
 }
 
 /// `FirTypeScope`: member scope of a type, which also knows the direct overridden members of

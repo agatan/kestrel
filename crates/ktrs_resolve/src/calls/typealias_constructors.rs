@@ -49,7 +49,7 @@ pub fn type_alias_constructor(host: &dyn ResolutionHost, alias: ClassSymbol, con
         .iter()
         .map(|p| ValueParam { ty: sub(p.ty), vararg_element: p.vararg_element.map(sub), ..p.clone() })
         .collect();
-    let mut d = CallableData::new(CallableKind::Constructor, o.id, Origin::Synthetic { session: s.session, kind: SyntheticKind::Other });
+    let mut d = CallableData::new(CallableKind::Constructor, o.id, Origin::Synthetic { session: s.session, kind: SyntheticKind::TypeAliasConstructor });
     d.dispatch_class = o.dispatch_class;
     d.type_parameters = alias.data().type_parameters.clone();
     d.original = Some(constructor);

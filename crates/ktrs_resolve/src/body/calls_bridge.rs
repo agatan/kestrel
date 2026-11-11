@@ -591,6 +591,19 @@ impl BodyResolver {
         self.set_callee(call, Reference::ConeError { name, diagnostic: d, source });
     }
 
+    /// `FirOuterClassManager.outerType(type)`: the type of the outer instance of an inner class
+    /// type (the containing class with the type arguments after the class's own ones).
+    fn outer_type(&self, t: TypeId) -> Option<TypeId> {
+        let class = t.class_id().and_then(|c| self.r.class_like(self.session, c))?;
+        if matches!(class.data().like, ktrs_sema::symbols::ClassLikeKind::Class(_)) && !self.r.is_inner(class) {
+            return None;
+        }
+        let containing = self.r.containing_class(self.session, class)?;
+        let own = self.r.own_type_parameter_count(class);
+        let arguments: Vec<ktrs_sema::types::Projection> = t.type_arguments().iter().skip(own).copied().collect();
+        Some(TypeId::class(containing.class_id(), arguments, false))
+    }
+
     /// `FirCallResolver.resolveDelegatingConstructorCall` + completion.
     pub fn resolve_delegated_constructor_call(&mut self, id: ExprId) -> ExprId {
         let ExprKind::DelegatedConstructorCall { arguments, is_this, constructed_type, callee_source, .. } = self.kind(id).clone() else { unreachable!() };
@@ -645,7 +658,8 @@ impl BodyResolver {
             is_used_as_get_class_receiver: false,
         };
         let reference = self.with_tower_data_mode(super::context::TowerDataMode::Regular, |this| {
-            call_resolver::resolve_delegating_constructor_call(this, init, constructed, None, callee_source, !is_this)
+            let outer_type = constructed.and_then(|t| this.outer_type(t));
+            call_resolver::resolve_delegating_constructor_call(this, init, constructed, outer_type, callee_source, !is_this)
         });
         self.store_named_reference(id, reference, Some(self.e(id).source));
         let unit = self.builtin_types().unit;

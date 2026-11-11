@@ -270,24 +270,6 @@ pub fn candidate_type_parameters(host: &dyn ResolutionHost, candidate: &Candidat
     }
 }
 
-/// `typeParameters.size` of the candidate's declaration as `MapTypeArguments` counts it: the
-/// type parameters of a constructor are those declared by its class
-/// (`constructorTypeParametersFromConstructedClass`), without the `FirOuterClassTypeParameterRef`s
-/// an inner or local class captures. Own type parameters come first, so the mapping by index of
-/// explicit type arguments is unaffected.
-fn explicit_type_parameter_count(host: &dyn ResolutionHost, candidate: &Candidate, params: &[TypeParamId]) -> usize {
-    let CandidateSymbol::Callable(s) = candidate.symbol() else { return params.len() };
-    let d = s.data();
-    if d.kind != CallableKind::Constructor || !d.type_parameters.is_empty() {
-        return params.len();
-    }
-    let session = host.session();
-    match d.dispatch_class.and_then(|c| session.resolver.class_like(session.session, c)) {
-        Some(class) => params.iter().filter(|p| crate::session::is_own_type_parameter(**p, class)).count(),
-        None => params.len(),
-    }
-}
-
 /// `MapTypeArguments`.
 fn map_type_arguments(host: &mut dyn ResolutionHost, candidate: &Candidate, sink: &CheckerSink<'_>) -> StageResult {
     let type_arguments = candidate.call_info.type_arguments.clone();
@@ -304,7 +286,7 @@ fn map_type_arguments(host: &mut dyn ResolutionHost, candidate: &Candidate, sink
         };
         return Ok(());
     }
-    let desired = explicit_type_parameter_count(host, candidate, params);
+    let desired = params.len();
     if type_arguments.len() == desired || candidate.call_info.call_kind == CallKind::DelegatingConstructorCall {
         *candidate.type_argument_mapping.borrow_mut() = TypeArgumentMapping::Mapped(type_arguments.to_vec());
         Ok(())
