@@ -510,11 +510,23 @@ pub fn conflicts_class_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, repor
     report(ctx, d.arena, c, false, reporter);
 }
 
-/// `FirConflictsExpressionChecker.checkForLocalConflictingFunctions`: local functions and the
-/// constructors of local classes declared in the same block.
+/// `FirConflictsExpressionChecker`: `checkForLocalRedeclarations` over the variables and
+/// classes declared in a block, and `checkForLocalConflictingFunctions` (local functions and
+/// the constructors of local classes declared in the same block).
 pub fn conflicts_block_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, reporter: &mut Reporter<'_>) {
     let ExprKind::Block { statements } = &e.expr.kind else { return };
     let arena = e.arena;
+    // `isDestructuredParameter`: those are checked with the parameters of their lambda.
+    if !is_destructured_parameters_block(arena, statements) {
+        let declared: Vec<DeclId> = statements
+            .iter()
+            .filter_map(|s| match s {
+                Stmt::Decl(id) if matches!(arena.decl(*id).kind, DeclKind::Property(_) | DeclKind::Class(_) | DeclKind::TypeAlias { .. }) => Some(*id),
+                _ => None,
+            })
+            .collect();
+        report_local_redeclarations(ctx, arena, declared, reporter);
+    }
     let mut c = Collector::default();
     for s in statements {
         let Stmt::Decl(id) = s else { continue };
@@ -533,7 +545,14 @@ pub fn conflicts_block_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, repor
     report(ctx, arena, c, false, reporter);
 }
 
-/// `checkForLocalRedeclarations` for type parameters and value parameters of a declaration.
+/// The block the raw builder puts around a lambda body with destructured parameters: the
+/// component variables (`getDestructuredParameter() != null`), then the body block itself.
+fn is_destructured_parameters_block(arena: Arena<'_>, statements: &[Stmt]) -> bool {
+    matches!(statements.last(), Some(Stmt::Expr(body)) if arena.expr(*body).source.kind == SrcKind::Desugared(Desugaring::LambdaDestructuringBlock))
+}
+
+/// `checkForLocalRedeclarations` for type parameters and value parameters of a declaration
+/// (`getDestructuredParameters`: with the variables of destructured lambda parameters).
 pub fn local_redeclarations_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, reporter: &mut Reporter<'_>) {
     if !d.decl.source.is_real() {
         return;
@@ -554,37 +573,56 @@ pub fn local_redeclarations_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, 
             }
         }
         DeclKind::Constructor(c) => groups.push(c.context_parameters.iter().chain(&c.value_parameters).copied().collect()),
+        DeclKind::AnonymousFunction(f) => {
+            let mut parameters: Vec<DeclId> = f.context_parameters.iter().chain(&f.value_parameters).copied().collect();
+            if let Some(ExprKind::Block { statements }) = f.body.map(|code| &d.arena.expr(code.root).kind) {
+                if is_destructured_parameters_block(d.arena, statements) {
+                    parameters.extend(statements.iter().filter_map(|s| match s {
+                        Stmt::Decl(id) => Some(*id),
+                        _ => None,
+                    }));
+                }
+            }
+            groups.push(f.type_parameters.to_vec());
+            groups.push(parameters);
+        }
         DeclKind::TypeAlias { type_parameters, .. } => groups.push(type_parameters.clone()),
         _ => {}
     }
     for g in groups {
-        if g.len() <= 1 {
+        report_local_redeclarations(ctx, d.arena, g, reporter);
+    }
+}
+
+/// `checkForLocalRedeclarations`: REDECLARATION on every one of the declarations of a scope
+/// that share a name.
+fn report_local_redeclarations(ctx: &CheckerContext<'_>, arena: Arena<'_>, declarations: Vec<DeclId>, reporter: &mut Reporter<'_>) {
+    if declarations.len() <= 1 {
+        return;
+    }
+    let mut by_name: Vec<(Name, Vec<DeclId>)> = Vec::new();
+    for id in declarations {
+        let decl = arena.decl(id);
+        if decl.name.is_special() || decl.origin == DeclOrigin::DanglingTypeParameter {
             continue;
         }
-        let mut by_name: Vec<(Name, Vec<DeclId>)> = Vec::new();
-        for id in g {
-            let decl = d.arena.decl(id);
-            if decl.name.is_special() || decl.origin == DeclOrigin::DanglingTypeParameter {
-                continue;
-            }
-            match by_name.iter_mut().find(|(n, _)| *n == decl.name) {
-                Some((_, v)) => v.push(id),
-                None => by_name.push((decl.name, vec![id])),
-            }
+        match by_name.iter_mut().find(|(n, _)| *n == decl.name) {
+            Some((_, v)) => v.push(id),
+            None => by_name.push((decl.name, vec![id])),
         }
-        for (_, ids) in by_name {
-            if ids.len() > 1 {
-                // `SYMBOLS_ON_NEXT_LINES` of all the same-named parameters.
-                let rendered: String = ids
-                    .iter()
-                    .map(|id| match ctx.symbol_of(d.arena, *id) {
-                        Some(sym) => format!("\n{}", crate::checkers::symbol_renderer::symbol(ctx.r, ctx.session, sym)),
-                        None => format!("\n{}", d.arena.decl(*id).name.as_str()),
-                    })
-                    .collect();
-                for id in &ids {
-                    reporter.report(d.arena.decl(*id).source, "REDECLARATION", vec![rendered.clone()]);
-                }
+    }
+    for (_, ids) in by_name {
+        if ids.len() > 1 {
+            // `SYMBOLS_ON_NEXT_LINES` of all the same-named declarations.
+            let rendered: String = ids
+                .iter()
+                .map(|id| match ctx.symbol_of(arena, *id) {
+                    Some(sym) => format!("\n{}", crate::checkers::symbol_renderer::symbol(ctx.r, ctx.session, sym)),
+                    None => format!("\n{}", arena.decl(*id).name.as_str()),
+                })
+                .collect();
+            for id in &ids {
+                reporter.report(arena.decl(*id).source, "REDECLARATION", vec![rendered.clone()]);
             }
         }
     }

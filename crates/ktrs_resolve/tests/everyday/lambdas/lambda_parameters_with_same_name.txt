@@ -1,0 +1,4 @@
+error: 4:22 [REDECLARATION] Conflicting declarations:
+error: 4:27 [REDECLARATION] Conflicting declarations:
+error: 5:19 [REDECLARATION] Conflicting declarations:
+error: 5:30 [REDECLARATION] Conflicting declarations:
