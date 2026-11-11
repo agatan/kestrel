@@ -8,6 +8,7 @@ pub mod data_class_copy;
 pub mod deprecation;
 pub mod equality;
 pub mod exhaustive_when;
+pub mod expression_expected;
 pub mod initialization_before_declaration;
 pub mod java_nullability;
 pub mod nullability;

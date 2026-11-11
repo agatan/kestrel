@@ -442,7 +442,9 @@ impl Walker<'_> {
         }
         self.annotations(&annotations);
         sym.data().signature.set(Signature { receiver: None, context_parameters: SmallVec::new(), value_parameters: params }).expect("accessor signature set twice");
-        let rt = if acc.is_getter { own.or(property_type) } else { Some(standard_types_unit()) };
+        // A setter with a declared return type has that type (WRONG_SETTER_RETURN_TYPE is the
+        // checkers' business), like `toFirOrUnitType`.
+        let rt = if acc.is_getter { own.or(property_type) } else { own.or(Some(standard_types_unit())) };
         if let Some(t) = rt {
             sym.data().return_type.set(t).expect("accessor return type set twice");
         }

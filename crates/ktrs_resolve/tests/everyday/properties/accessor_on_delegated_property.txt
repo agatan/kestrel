@@ -1,0 +1,1 @@
+error: 6:9 [ACCESSOR_FOR_DELEGATED_PROPERTY] Delegated property cannot have accessors with non-default implementations.
