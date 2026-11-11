@@ -1,0 +1,1 @@
+error: 6:9 [ABSTRACT_PROPERTY_WITH_GETTER] Property with getter implementation cannot be abstract.

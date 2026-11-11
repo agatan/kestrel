@@ -410,6 +410,45 @@ pub fn with_attributes(t: TypeId, a: Attrs) -> TypeId {
     }
 }
 
+/// `ConeKotlinType.equals`: structural equality in which only the attributes that implement
+/// equality upstream take part (`@EnhancedNullability`, `@ParameterName`). An abbreviated type
+/// (`typealias Text = String`) equals its expansion, a type with type-use annotations the type
+/// without them. `TypeId` equality is stricter: it distinguishes all attributes.
+pub fn cone_equals(a: TypeId, b: TypeId) -> bool {
+    if a == b {
+        return true;
+    }
+    let equal_attributes = || {
+        let (x, y) = (&a.data().attrs, &b.data().attrs);
+        (x.flags & attr_flags::ENHANCED_NULLABILITY) == (y.flags & attr_flags::ENHANCED_NULLABILITY) && x.parameter_name == y.parameter_name
+    };
+    let equal_projections = |x: &Projection, y: &Projection| match (x, y) {
+        (Projection::Star, Projection::Star) => true,
+        (Projection::Invariant(x), Projection::Invariant(y))
+        | (Projection::In(x), Projection::In(y))
+        | (Projection::Out(x), Projection::Out(y))
+        | (Projection::Conflicting(x), Projection::Conflicting(y)) => cone_equals(*x, *y),
+        _ => false,
+    };
+    match (a.kind(), b.kind()) {
+        (TypeKind::Class { class: c1, args: a1, nullable: n1 }, TypeKind::Class { class: c2, args: a2, nullable: n2 }) => {
+            c1 == c2 && n1 == n2 && a1.len() == a2.len() && equal_attributes() && a1.iter().zip(a2.iter()).all(|(x, y)| equal_projections(x, y))
+        }
+        (TypeKind::TypeParameter { param: p1, nullable: n1 }, TypeKind::TypeParameter { param: p2, nullable: n2 }) => p1 == p2 && n1 == n2 && equal_attributes(),
+        (TypeKind::TypeVariable { var: v1, nullable: n1 }, TypeKind::TypeVariable { var: v2, nullable: n2 }) => v1 == v2 && n1 == n2 && equal_attributes(),
+        (TypeKind::Flexible { lower: l1, upper: u1 }, TypeKind::Flexible { lower: l2, upper: u2 })
+        | (TypeKind::Dynamic { lower: l1, upper: u1 }, TypeKind::Dynamic { lower: l2, upper: u2 }) => {
+            cone_equals(*l1, *l2) && ((is_trivial_flexible(a) && is_trivial_flexible(b)) || cone_equals(*u1, *u2))
+        }
+        (TypeKind::DefinitelyNotNull { original: o1 }, TypeKind::DefinitelyNotNull { original: o2 }) => cone_equals(*o1, *o2),
+        (TypeKind::Intersection { types: t1, .. }, TypeKind::Intersection { types: t2, .. }) => {
+            t1.len() == t2.len() && t1.iter().all(|x| t2.iter().any(|y| cone_equals(*x, *y)))
+        }
+        // Captured, stub, integer literal and error types: identity.
+        _ => false,
+    }
+}
+
 /// `ConeKotlinType.withCombinedAttributesFrom(other)` (LookupTagUtils.kt).
 pub fn with_combined_attributes_from(t: TypeId, other: TypeId) -> TypeId {
     let o = attributes(other);

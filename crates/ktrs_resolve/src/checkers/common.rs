@@ -21,7 +21,7 @@ fn declaration_checkers() -> DeclarationCheckers {
         file: vec![conflicts::conflicts_file_checker, deprecation::deprecated_import_checker, property_initialization::top_level_properties_checker],
         class: vec![class_variance::class_variance_checker, property_initialization::member_properties_checker, conflicts::conflicts_class_checker, overrides::override_checker, not_implemented::not_implemented_override_checker, data_class_copy::data_class_non_public_constructor_checker],
         type_parameter: vec![type_parameter_bounds::type_parameter_bounds_checker],
-        property: vec![super::expression::jumps::implicit_nothing_checker, type_mismatch::initializer_type_mismatch_checker, const_property::const_property_checker, delegated_property::delegated_property_checker, lateinit::inapplicable_lateinit_checker],
+        property: vec![super::expression::jumps::implicit_nothing_checker, type_mismatch::initializer_type_mismatch_checker, const_property::const_property_checker, delegated_property::delegated_property_checker, lateinit::inapplicable_lateinit_checker, super::declaration::property_accessors::property_accessors_types_checker],
         function: vec![operator_modifier::operator_modifier_checker],
         simple_function: vec![super::expression::jumps::implicit_nothing_checker, overrides::parameter_name_changed_on_override_checker],
         anonymous_function: vec![anonymous_function_type_parameters::anonymous_function_type_parameters_checker],
