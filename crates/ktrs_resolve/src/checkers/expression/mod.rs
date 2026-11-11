@@ -10,6 +10,7 @@ pub mod exhaustive_when;
 pub mod java_nullability;
 pub mod nullability;
 pub mod opt_in;
+pub mod reassignment;
 pub mod type_mismatch;
 pub mod suspend_call;
 pub mod restricted_suspension;

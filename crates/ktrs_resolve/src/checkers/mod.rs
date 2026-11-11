@@ -97,6 +97,10 @@ pub fn check_file(input: &FileInput<'_>, checkers: &Checkers) -> Vec<Diagnostic>
     let mut c = Collector { ctx, checkers, reporter: Reporter::new(file.id, input.settings) };
     c.visit_file();
     let mut diagnostics = c.reporter.diagnostics;
+    // The control-flow analyses ran while the bodies were resolved (`body::cfa`).
+    if let Some(phase) = input.bodies.phase() {
+        diagnostics.extend(phase.cfa_diagnostics(file.id));
+    }
     // Reported by kotlinc while it parses the file; here with the file's other diagnostics so
     // that every consumer (check, lint view) gets them.
     diagnostics.extend(crate::diagnostics::syntax_errors(file.id, input.tree));

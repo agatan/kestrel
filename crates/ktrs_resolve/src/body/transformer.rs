@@ -112,6 +112,8 @@ pub struct BodyResolver {
     /// Local class members already transformed by a jump of the return type calculator; the
     /// class body skips them.
     pub jumped_local_members: rustc_hash::FxHashSet<(Option<BodyId>, DeclId)>,
+    /// State of the control-flow analyses (`cfa`).
+    pub cfa: super::cfa::CfaState,
 }
 
 impl BodyResolver {
@@ -159,6 +161,7 @@ impl BodyResolver {
             inside_contract_description: false,
             local_class_members: Default::default(),
             jumped_local_members: Default::default(),
+            cfa: super::cfa::CfaState::new(implicit_type_only),
         }
     }
 
@@ -236,7 +239,27 @@ impl BodyResolver {
         if let Some(b) = self.deferred_publication.as_ref().and_then(|bs| bs.iter().find(|b| b.body == body)) {
             return Some(&b.arena);
         }
+        if let Some(arena) = self.cfa.replayed_arena(body) {
+            return Some(arena);
+        }
         self.phase.resolved(self.file.id, body).map(|b| &b.arena)
+    }
+
+    /// The symbols of the local declarations of the arena [`Self::arena_of`] gives for `body`.
+    pub(crate) fn decl_symbols_of(&self, body: BodyId) -> Option<&[Option<LocalSymbol>]> {
+        if Some(body) == self.body_id {
+            return Some(&self.local_symbols);
+        }
+        if let Some(s) = self.saved_arenas.iter().rev().find(|s| s.body == Some(body)) {
+            return Some(&s.local_symbols);
+        }
+        if let Some(b) = self.deferred_publication.as_ref().and_then(|bs| bs.iter().find(|b| b.body == body)) {
+            return Some(&b.decl_symbols);
+        }
+        if let Some(symbols) = self.cfa.replayed_symbols(body) {
+            return Some(symbols);
+        }
+        self.phase.resolved(self.file.id, body).map(|b| &b.decl_symbols[..])
     }
 
     /// The arena of `body` when it is being resolved further out on the stack.

@@ -201,6 +201,19 @@ const FACTORIES: &[&str] = &[
     "ABSTRACT_MEMBER_NOT_IMPLEMENTED_BY_ENUM_ENTRY",
     "MANY_IMPL_MEMBER_NOT_IMPLEMENTED",
     "MANY_INTERFACES_MEMBER_NOT_IMPLEMENTED",
+    // FirReassignmentAndInvisibleSetterChecker (VAL_REASSIGNMENT also FirPropertyInitializationAnalyzer)
+    "VAL_REASSIGNMENT",
+    "VAL_REASSIGNMENT_VIA_BACKING_FIELD_ERROR",
+    "VARIABLE_EXPECTED",
+    "INVISIBLE_SETTER",
+    // FirPropertyInitializationAnalyzer (local variables), FirMemberPropertiesChecker /
+    // FirTopLevelPropertiesChecker (`collectInitializationInfo`)
+    "UNINITIALIZED_VARIABLE",
+    "CAPTURED_VAL_INITIALIZATION",
+    "CAPTURED_MEMBER_VAL_INITIALIZATION",
+    "NON_INLINE_MEMBER_VAL_INITIALIZATION",
+    // FirFunctionReturnChecker
+    "NO_RETURN_IN_FUNCTION_WITH_BLOCK_BODY",
 ];
 
 fn kotlin_repo() -> PathBuf {
