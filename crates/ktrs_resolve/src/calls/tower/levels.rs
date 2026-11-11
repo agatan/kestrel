@@ -15,7 +15,7 @@ use ktrs_sema::typesystem::type_utils as tu;
 use ktrs_sema::types::{Projection, TypeId, TypeKind};
 
 use crate::member_scopes::copy_type::CallableCopyTypeCalculator;
-use crate::member_scopes::{ClassifierSymbol, FirScope, ScopeRef};
+use crate::member_scopes::{ClassifierSymbol, FirScope, ScopeRef, ScopeSubstitutor};
 use crate::scopes::{Scope, ScopeClassifier};
 use crate::inference::model::position::CandidateApplicability;
 use crate::tower_data::{ImplicitValueRef, TowerScope};
@@ -350,7 +350,7 @@ impl TowerLevel {
         let TowerLevel::ScopeBased { scope, .. } = self else { return ProcessResult::Found };
         let scope = names.scope(scope);
         let mut classes: Vec<CandidateSymbol> = Vec::new();
-        process_classifiers_by_name(ctx, scope, info.name, &mut |c| match c {
+        process_classifiers_by_name(ctx, scope, info.name, &mut |c, _| match c {
             ClassifierSymbol::Class(c) => classes.push(CandidateSymbol::Class(c)),
             ClassifierSymbol::TypeParameter(p) => classes.push(CandidateSymbol::TypeParameter(p)),
         });
@@ -377,25 +377,29 @@ impl TowerLevel {
 }
 
 /// `processClassifiersByName` of a tower scope.
-fn process_classifiers_by_name(ctx: &TowerContext<'_>, scope: &TowerScope, name: Name, f: &mut dyn FnMut(ClassifierSymbol)) {
+fn process_classifiers_by_name(ctx: &TowerContext<'_>, scope: &TowerScope, name: Name, f: &mut dyn FnMut(ClassifierSymbol, &ScopeSubstitutor)) {
     match scope {
         TowerScope::Classifier(s) => {
             let session = ctx.host.session();
-            s.process_classifiers_by_name_with_substitution(session.resolver, session.session, name, &mut |c, _| match c {
-                ScopeClassifier::Class(c) => f(ClassifierSymbol::Class(c)),
-                ScopeClassifier::TypeParameter(p) => f(ClassifierSymbol::TypeParameter(p)),
+            s.process_classifiers_by_name_with_substitution(session.resolver, session.session, name, &mut |c, substitution| {
+                let substitutor = if substitution.is_empty() { ScopeSubstitutor::EMPTY } else { substitution.to_scope_substitutor() };
+                match c {
+                    ScopeClassifier::Class(c) => f(ClassifierSymbol::Class(c), &substitutor),
+                    ScopeClassifier::TypeParameter(p) => f(ClassifierSymbol::TypeParameter(p), &substitutor),
+                }
             });
         }
-        TowerScope::Local(l) => l.process_classifiers_by_name(name, &mut |c| f(ClassifierSymbol::Class(c))),
-        TowerScope::Member(m) => m.process_classifiers_by_name_with_substitution(name, &mut |c, _| f(c)),
+        TowerScope::Local(l) => l.process_classifiers_by_name(name, &mut |c| f(ClassifierSymbol::Class(c), &ScopeSubstitutor::EMPTY)),
+        TowerScope::Member(m) => m.process_classifiers_by_name_with_substitution(name, f),
     }
 }
 
-/// `processConstructorsByName`: constructors of the first matching classifier.
+/// `processConstructorsByName`: constructors of the first matching classifier, substituted by the
+/// substitutor the scope attaches to it (`processConstructors(matchedClassSymbol, substitutor)`).
 fn process_constructors_by_name(ctx: &TowerContext<'_>, scope: &TowerScope, info: &CallInfo, filter: ConstructorFilter, f: &mut dyn FnMut(CallableSymbol)) {
-    let mut first: Option<ClassSymbol> = None;
-    let mut first_invisible: Option<ClassSymbol> = None;
-    process_classifiers_by_name(ctx, scope, info.name, &mut |c| {
+    let mut first: Option<(ClassSymbol, ScopeSubstitutor)> = None;
+    let mut first_invisible: Option<(ClassSymbol, ScopeSubstitutor)> = None;
+    process_classifiers_by_name(ctx, scope, info.name, &mut |c, substitutor| {
         if first.is_some() {
             return;
         }
@@ -407,12 +411,12 @@ fn process_constructors_by_name(ctx: &TowerContext<'_>, scope: &TowerScope, info
         let s = ctx.host.session();
         let visible = crate::visibility::is_class_visible(s.resolver, s.session, ctx.host.file(), &containing_classes(ctx), c);
         if visible {
-            first = Some(c);
+            first = Some((c, substitutor.clone()));
         } else if first_invisible.is_none() {
-            first_invisible = Some(c);
+            first_invisible = Some((c, substitutor.clone()));
         }
     });
-    let Some(matched) = first.or(first_invisible) else { return };
+    let Some((matched, substitutor)) = first.or(first_invisible) else { return };
     let Some(class) = fully_expanded_class(ctx.host, matched) else { return };
     if !matches!(class.data().like, ClassLikeKind::Class(_)) {
         return;
@@ -427,12 +431,19 @@ fn process_constructors_by_name(ctx: &TowerContext<'_>, scope: &TowerScope, info
             }
         }
     } else {
-        ss.declared_member_scope(class).process_declared_constructors(f);
+        scope_for_constructors(ctx.host, class, substitutor).process_declared_constructors(f);
     }
     // `processSyntheticConstructors`
     if let Some(sam) = super::super::sam_constructor::sam_constructor(&*ctx.host, matched) {
         f(sam);
     }
+}
+
+/// `FirClass.scopeForConstructors(substitutor, memberOwnerClass = null)`: the constructors of
+/// `class` as the scope that found the class sees them, i.e. with the outer type parameters an
+/// inner class captures substituted (`stack.Cursor(1)` constructs `Stack<String>.Cursor`).
+pub(crate) fn scope_for_constructors(host: &dyn ResolutionHost, class: ClassSymbol, substitutor: ScopeSubstitutor) -> ScopeRef {
+    host.session().scope_session.scope_for_class(class, substitutor, class.class_id())
 }
 
 fn containing_classes(ctx: &TowerContext<'_>) -> Vec<ClassSymbol> {
@@ -555,17 +566,17 @@ fn process_members(
         if functions {
             // `processFunctionsAndConstructorsByName(info, ConstructorFilter.OnlyInner)`: inner
             // class constructors through the member scope.
-            let mut constructor_owner: Option<ClassSymbol> = None;
-            scope.process_classifiers_by_name_with_substitution(info.name, &mut |c, _| {
+            let mut constructor_owner: Option<(ClassSymbol, ScopeSubstitutor)> = None;
+            scope.process_classifiers_by_name_with_substitution(info.name, &mut |c, substitutor| {
                 if constructor_owner.is_none() {
                     if let ClassifierSymbol::Class(c) = c {
-                        constructor_owner = Some(c);
+                        constructor_owner = Some((c, substitutor.clone()));
                     }
                 }
             });
-            if let Some(c) = constructor_owner {
+            if let Some((c, substitutor)) = constructor_owner {
                 if su::is_inner_class(c) {
-                    ss.declared_member_scope(c).process_declared_constructors(&mut f);
+                    ss.scope_for_class(c, substitutor, c.class_id()).process_declared_constructors(&mut f);
                 }
             }
             scope.process_functions_by_name(info.name, &mut f);

@@ -144,6 +144,9 @@ pub struct BodyPhase {
     files: Vec<Option<FileBodies>>,
     /// `FirClass.staticScope` per use-site session.
     pub(crate) static_scopes: ShardedMap<(SessionId, ClassSymbol), Option<NamesAwareRef>>,
+    /// `FirNestedClassifierScopeWithSubstitution` of the static scope of a generic super class
+    /// with nested classifiers, per use-site session and supertype substitution.
+    pub(crate) super_type_static_scopes: ShardedMap<(SessionId, ClassSymbol, crate::member_scopes::ScopeSubstitutor), NamesAwareRef>,
     call_sessions: Vec<OnceLock<&'static crate::calls::CallResolutionSession>>,
     /// The synthetic functions of `FirSyntheticCallGenerator`, per use-site session.
     synthetic_functions: Vec<OnceLock<synthetic_calls::SyntheticFunctions>>,
@@ -160,7 +163,7 @@ impl BodyPhase {
         }
         let call_sessions = r.sessions.iter().map(|_| OnceLock::new()).collect();
         let synthetic_functions = r.sessions.iter().map(|_| OnceLock::new()).collect();
-        BodyPhase { r, scope_sessions, files, static_scopes: ShardedMap::new(), call_sessions, synthetic_functions }
+        BodyPhase { r, scope_sessions, files, static_scopes: ShardedMap::new(), super_type_static_scopes: ShardedMap::new(), call_sessions, synthetic_functions }
     }
 
     /// The call resolution session (inference components) of a use-site session.

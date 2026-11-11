@@ -94,9 +94,11 @@ impl ClassSubstitutionScope {
         } else {
             containing_class_lookup_tag(member)
         };
+        // `member.typeParameters`: a constructor has those its class declares.
+        let type_parameters = crate::calls::symbol_utils::type_parameters(member, |c| env.class_symbol(c));
         let (new_type_parameters, substitutor) = create_new_type_parameters_and_substitutor(
             env,
-            &member.data().type_parameters,
+            type_parameters,
             &self.substitutor,
             self.origin,
             self.dispatch_receiver_type_for_substituted_members.class_id() != member_owner_class,

@@ -163,7 +163,9 @@ fn copy_value_param(p: &ValueParam, new: Option<NewParameterType>, copy_default_
 /// are fresh copies.
 fn alloc_copy(env: &dyn ScopeEnv, kind: CallableKind, spec: &CopySpec, status: Status, type_parameters: Box<[TypeParamId]>, owns_type_parameters: bool) -> CallableSymbol {
     let mut data = CallableData::new(kind, spec.id, Origin::Synthetic { session: env.session_id(), kind: spec.kind });
-    data.dispatch_class = spec.dispatch_receiver_type.and_then(|t| t.class_id()).or(spec.id.class);
+    // The dispatch receiver of an inner class's constructor is the outer instance; its class
+    // stays the constructed one.
+    data.dispatch_class = if kind == CallableKind::Constructor { spec.id.class } else { spec.dispatch_receiver_type.and_then(|t| t.class_id()).or(spec.id.class) };
     data.dispatch_receiver_type = spec.dispatch_receiver_type;
     data.type_parameters = type_parameters;
     data.original = Some(spec.original);
@@ -390,9 +392,11 @@ pub fn callable_id_for_substitution_override(base: CallableSymbol, derived_class
 /// to itself, KT-70389). Returns `(None, substitutor)` when nothing changed and recreation is
 /// not forced.
 ///
-/// FIR constructors carry `FirConstructedClassTypeParameterRef`s of their class; ktrs
-/// constructors have no type parameters (resolution uses the class's), so that partition is
-/// always empty here.
+/// The type parameters of a constructor's class (`FirConstructedClassTypeParameterRef`s, here:
+/// type parameters owned by a class) are substituted last: own type parameters, then
+/// `substitutor` (the outer types' arguments), then the constructed class's own type parameters
+/// (`<U : T> constructor(u: U): Outer<T>.Inner<U>` with `{T -> Int}` becomes
+/// `<U_ : Int> constructor(u: U_): Outer<Int>.Inner<U_>`).
 pub fn create_new_type_parameters_and_substitutor(
     env: &dyn ScopeEnv,
     original: &[TypeParamId],
@@ -421,8 +425,11 @@ pub fn create_new_type_parameters_and_substitutor(
             copy
         })
         .collect();
-    let own: SmallVec<[(TypeParamId, TypeId); 4]> = original.iter().zip(new_type_parameters.iter()).map(|(o, n)| (*o, TypeId::type_parameter(*n, false))).collect();
-    let chained = ScopeSubstitutor::by_map(own, false).chain(substitutor);
+    let is_constructed_class_type_parameter = |p: &TypeParamId| matches!(p.data().owner.get(), Some(TypeParamOwner::Class(_)));
+    let pairs = |constructed_class: bool| -> SmallVec<[(TypeParamId, TypeId); 4]> {
+        original.iter().zip(new_type_parameters.iter()).filter(|(o, _)| is_constructed_class_type_parameter(o) == constructed_class).map(|(o, n)| (*o, TypeId::type_parameter(*n, false))).collect()
+    };
+    let chained = ScopeSubstitutor::by_map(pairs(false), false).chain(substitutor).chain(&ScopeSubstitutor::by_map(pairs(true), false));
     let ctx = type_context(env);
     let mut were_changes_in_type_parameters = force_type_parameters_recreation;
     for (new_tp, original_tp) in new_type_parameters.iter().zip(original.iter()) {

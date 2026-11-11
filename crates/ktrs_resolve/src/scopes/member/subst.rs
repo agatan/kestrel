@@ -70,6 +70,11 @@ impl ScopeSubstitutor {
         }
     }
 
+    /// A `ChainedSubstitutor` of `ConeSubstitutorByMap`s applied in order (`Empty` without maps).
+    pub fn chain_of_maps(maps: impl IntoIterator<Item = ConeSubstitutorByMap>) -> ScopeSubstitutor {
+        ScopeSubstitutor { chain: maps.into_iter().map(|m| Link::Map(SubstitutionMap(m))).collect() }
+    }
+
     /// `ConeRawScopeSubstitutor(useSiteSession)`.
     pub fn raw() -> ScopeSubstitutor {
         ScopeSubstitutor { chain: vec![Link::Raw] }

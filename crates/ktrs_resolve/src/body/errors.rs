@@ -264,15 +264,7 @@ fn uninferred_type_arguments(file: FileId, expr: &ktrs_sema::hir::Expr, access: 
         Reference::WithCandidate { source, .. } => (*source, None),
         _ => return,
     };
-    // `computeTypeArguments` maps the type parameters of the declaration: a constructor has those
-    // declared by its class, not the outer-class ones an inner or local class captures.
-    let own = match symbol {
-        Some(c) if c.data().kind == ktrs_sema::symbols::CallableKind::Constructor && c.data().type_parameters.is_empty() => {
-            access.type_arguments.len().min(constructor_own_type_parameter_count(c))
-        }
-        _ => access.type_arguments.len(),
-    };
-    for (i, projection) in access.type_arguments.iter().take(own).enumerate() {
+    for (i, projection) in access.type_arguments.iter().enumerate() {
         let Some(t) = projection.type_or_none() else { continue };
         if !matches!(t.lower_bound_if_flexible().kind(), ktrs_sema::types::TypeKind::Error { kind, .. } if matches!(kind.as_ref(), ktrs_sema::types::ErrorKind::Uninferred)) {
             continue;
@@ -289,17 +281,5 @@ fn uninferred_type_arguments(file: FileId, expr: &ktrs_sema::hir::Expr, access: 
         };
         let name = symbol.and_then(|s| s.data().type_parameters.get(i).map(|p| p.name().to_string())).unwrap_or_default();
         out.push(Diagnostic { file, source, positioning: Positioning::Default, factory: "CANNOT_INFER_PARAMETER_TYPE", args: vec![name], severity: Severity::Error });
-    }
-}
-
-/// The number of type parameters a constructor's class declares itself (its type parameter list
-/// starts with them, followed by the captured outer ones).
-fn constructor_own_type_parameter_count(constructor: ktrs_sema::symbols::CallableSymbol) -> usize {
-    let Some(t) = constructor.data().return_type.get() else { return 0 };
-    let first = t.type_arguments().first().and_then(|a| a.type_or_none()).map(|a| a.kind().clone());
-    let Some(ktrs_sema::types::TypeKind::TypeParameter { param, .. }) = first else { return 0 };
-    match param.data().owner.get() {
-        Some(ktrs_sema::symbols::TypeParamOwner::Class(class)) => class.data().type_parameters.iter().filter(|p| crate::session::is_own_type_parameter(**p, *class)).count(),
-        _ => 0,
     }
 }

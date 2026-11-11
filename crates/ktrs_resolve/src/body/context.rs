@@ -10,9 +10,7 @@
 //! a persistent value (see `tower_data`), so "cleanup" restores the saved value.
 //!
 //! Not ported: scripts, REPL snippets, code fragments, companion blocks, the IDE context
-//! collector mode (`isContextCollectorMode` is false), `wrapNestedClassifierScopeWithSubstitution
-//! ForSuperType` on super classes' static scopes (nested classifiers of generic super classes
-//! are found without substitution).
+//! collector mode (`isContextCollectorMode` is false).
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -250,7 +248,10 @@ impl BodyResolveContext {
                 // of its companion object (`companionStaticScope`, no owner symbol).
                 Some(TowerScope::Member(s)) => {
                     if let Some(owner) = e.static_scope_owner_symbol.or_else(|| s.nested_classifier_owner()) {
-                        out.push(Scope::NestedClassifier(owner));
+                        out.push(match s.nested_classifier_substitution() {
+                            Some(substitution) => Scope::NestedClassifierWithSubstitution(owner, substitution.clone()),
+                            None => Scope::NestedClassifier(owner),
+                        });
                     }
                 }
                 None => {}
@@ -306,7 +307,77 @@ impl ContainingNamesAwareScope for ClassStaticScope {
     }
 }
 
+/// `FirNestedClassifierScopeWithSubstitution(staticScope, substitutor)`: the static scope of a
+/// super class as its subclasses see it (`wrapNestedClassifierScopeWithSubstitutionForSuperType`):
+/// an inner class found in it carries the arguments of the supertype (`Base` inside
+/// `class Sub : Outer<Int>()` is `Outer<Int>.Base`).
+pub struct NestedClassifierScopeWithSubstitution {
+    original: NamesAwareRef,
+    /// `createSubstitutionForSupertype(superType, session)`, in the forms of classifier scopes
+    /// (type resolution) and of member scopes (constructors).
+    substitution: crate::scopes::ScopeSubstitution,
+    substitutor: ScopeSubstitutor,
+}
+
+impl FirScope for NestedClassifierScopeWithSubstitution {
+    fn process_classifiers_by_name_with_substitution(&self, name: Name, processor: &mut dyn FnMut(ClassifierSymbol, &ScopeSubstitutor)) {
+        self.original.process_classifiers_by_name_with_substitution(name, &mut |symbol, _| match symbol {
+            ClassifierSymbol::Class(c) if crate::calls::symbol_utils::is_inner_class(c) => processor(symbol, &self.substitutor),
+            _ => processor(symbol, &ScopeSubstitutor::EMPTY),
+        });
+    }
+    fn process_functions_by_name(&self, name: Name, processor: &mut dyn FnMut(CallableSymbol)) {
+        self.original.process_functions_by_name(name, processor);
+    }
+    fn process_properties_by_name(&self, name: Name, processor: &mut dyn FnMut(CallableSymbol)) {
+        self.original.process_properties_by_name(name, processor);
+    }
+    fn process_declared_constructors(&self, processor: &mut dyn FnMut(CallableSymbol)) {
+        self.original.process_declared_constructors(processor);
+    }
+    fn may_contain_name(&self, name: Name) -> bool {
+        self.original.may_contain_name(name)
+    }
+}
+
+impl ContainingNamesAwareScope for NestedClassifierScopeWithSubstitution {
+    fn callable_names(&self) -> &NameSet {
+        self.original.callable_names()
+    }
+    fn classifier_names(&self) -> &NameSet {
+        self.original.classifier_names()
+    }
+    fn has_definitely_no_static_members(&self) -> bool {
+        self.original.has_definitely_no_static_members()
+    }
+    fn nested_classifier_owner(&self) -> Option<ClassSymbol> {
+        self.original.nested_classifier_owner()
+    }
+    fn nested_classifier_substitution(&self) -> Option<&crate::scopes::ScopeSubstitution> {
+        Some(&self.substitution)
+    }
+}
+
 impl BodyResolver {
+    /// `superClass.staticScope(holder)?.wrapNestedClassifierScopeWithSubstitutionForSuperType(
+    /// superType, session)`. The wrapper only changes what inner classes are found with, so a
+    /// scope without classifiers or a supertype without arguments is used as it is.
+    fn static_scope_of_super_type(&self, super_class: ClassSymbol, super_type: TypeId) -> Option<TowerScope> {
+        let TowerScope::Member(original) = self.static_scope(super_class)? else { unreachable!("static scopes are member scopes") };
+        if original.classifier_names().is_empty() {
+            return Some(TowerScope::Member(original));
+        }
+        let substitution = crate::scopes::substitution_of_supertype(self.r, self.session, super_type);
+        if substitution.is_empty() {
+            return Some(TowerScope::Member(original));
+        }
+        let substitutor = substitution.to_scope_substitutor();
+        let wrapped = self.phase.super_type_static_scopes.get_or_insert_with((self.session, super_class, substitutor.clone()), || {
+            crate::member_scopes::concurrent::leak(NestedClassifierScopeWithSubstitution { original, substitution, substitutor }) as NamesAwareRef
+        });
+        Some(TowerScope::Member(wrapped))
+    }
+
     /// `FirClass.staticScope(holder)`.
     pub fn static_scope(&self, class: ClassSymbol) -> Option<TowerScope> {
         let ss = self.ss;
@@ -338,7 +409,7 @@ impl BodyResolver {
             if !matches!(super_class.data().like, ClassLikeKind::Class(_)) {
                 continue;
             }
-            if let Some(s) = self.static_scope(super_class) {
+            if let Some(s) = self.static_scope_of_super_type(super_class, expanded) {
                 super_elements.push(FirTowerDataElement::for_static_scope_linking(s, Some(super_class)));
             }
             if let Some(c) = self.companion_object_symbol(super_class) {

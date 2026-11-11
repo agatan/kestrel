@@ -70,6 +70,9 @@ pub enum SyntheticKind {
     /// `Synthetic.FakeFunction`: the functions of synthetic calls (`when`, `try`, `?:`, `!!`,
     /// `==`, callable references and lambdas outside call arguments).
     FakeFunction,
+    /// A constructor copy of `TypeAliasConstructorsSubstitutingScope` (`typeAliasConstructorInfo`):
+    /// its type parameters are the alias's, also when the alias has none.
+    TypeAliasConstructor,
     Other,
 }
 

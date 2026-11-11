@@ -71,6 +71,11 @@ impl ScopeSubstitution {
         ScopeSubstitution { maps }
     }
 
+    /// The same substitutor in the form member scopes are keyed by.
+    pub fn to_scope_substitutor(&self) -> crate::member_scopes::ScopeSubstitutor {
+        crate::member_scopes::ScopeSubstitutor::chain_of_maps(self.maps.iter().map(|m| (**m).clone()))
+    }
+
     /// `substituteOrNull`.
     pub fn substitute_or_null(&self, ctx: TypeContext<'_>, t: TypeId) -> Option<TypeId> {
         let mut changed = None;
@@ -303,6 +308,12 @@ pub fn lookup_super_classes(
         }
     }
     result
+}
+
+/// `createSubstitutionForSupertype(superType, session)` as a scope substitution (empty for a
+/// supertype without arguments).
+pub fn substitution_of_supertype(r: &Resolver, session: SessionId, super_type: TypeId) -> ScopeSubstitution {
+    ScopeSubstitution::default().chained_after(substitution_for_supertype(r, session, super_type))
 }
 
 /// `superType.lookupTag.getNestedClassifierScope(...)
