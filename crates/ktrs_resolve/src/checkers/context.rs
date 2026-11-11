@@ -53,6 +53,11 @@ pub trait BodyResults: Sync {
     fn phase(&self) -> Option<&crate::body::BodyPhase>;
     /// A cone diagnostic of `body` (e.g. the `nonFatalDiagnostics` of a resolved access).
     fn cone(&self, body: BodyId, id: ktrs_sema::hir::ConeDiagnosticId) -> Option<&crate::body::cone::ConeDiagnostic>;
+    /// What the initialization graph of a class of the file, or of the file's top-level
+    /// properties (`None`), says about its properties; `None` when it was not analyzed.
+    fn property_initialization(&self, _owner: crate::body::cfa::InitializationOwner) -> Option<crate::body::cfa::PropertyInitialization> {
+        None
+    }
 }
 
 /// No resolved bodies: only declarations and header type refs are checked.
@@ -96,6 +101,9 @@ impl BodyResults for PhaseBodies<'_> {
     }
     fn cone(&self, body: BodyId, id: ktrs_sema::hir::ConeDiagnosticId) -> Option<&crate::body::cone::ConeDiagnostic> {
         self.phase.resolved(self.file, body).map(|b| b.cone(id))
+    }
+    fn property_initialization(&self, owner: crate::body::cfa::InitializationOwner) -> Option<crate::body::cfa::PropertyInitialization> {
+        self.phase.property_initialization(self.file, owner)
     }
 }
 

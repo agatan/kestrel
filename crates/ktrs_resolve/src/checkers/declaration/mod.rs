@@ -14,6 +14,7 @@ pub mod modifier;
 pub mod not_implemented;
 pub mod operator_modifier;
 pub mod overrides;
+pub mod property_initialization;
 pub mod type_parameter_bounds;
 
 pub mod unused_expression;
