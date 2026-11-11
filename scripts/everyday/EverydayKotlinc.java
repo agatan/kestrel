@@ -13,6 +13,10 @@
 // writes `<name>.<version>.txt` only for the cases whose output differs from `<name>.txt`.
 // Fails when a case under `valid/` has an error, when another case has none, or when kotlinc
 // prints something this program does not understand.
+//
+// With -Deveryday.classify=true (scripts/mutants.sh: cases of unknown validity) accepted and
+// rejected cases are both fine, and a case kotlinc cannot handle gets no expectation file and is
+// listed on stderr without failing the run.
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
@@ -32,6 +36,7 @@ public class EverydayKotlinc {
         String version = args[2];
         String baseline = args[3];
         String filter = args.length > 4 ? args[4] : "";
+        boolean classify = Boolean.getBoolean("everyday.classify");
         Path out = Files.createTempDirectory("everyday-kotlinc");
         List<String> problems = new ArrayList<>();
         int cases = 0, written = 0;
@@ -76,8 +81,8 @@ public class EverydayKotlinc {
                 continue;
             }
             boolean valid = id.contains("/valid/");
-            if (valid && errors) problems.add(id + ": kotlinc " + version + " rejects a case under valid/");
-            if (!valid && !errors) problems.add(id + ": kotlinc " + version + " accepts a case that is not under valid/");
+            if (!classify && valid && errors) problems.add(id + ": kotlinc " + version + " rejects a case under valid/");
+            if (!classify && !valid && !errors) problems.add(id + ": kotlinc " + version + " accepts a case that is not under valid/");
             lines.sort(Comparator.comparing(Line::file).thenComparing(Line::line).thenComparing(Line::column).thenComparing(Line::text));
             String text = lines.stream().map(l -> l.text() + "\n").distinct().collect(Collectors.joining());
             Path base = root.resolve(id + ".txt");
@@ -102,7 +107,7 @@ public class EverydayKotlinc {
         if (!problems.isEmpty()) {
             problems.forEach(System.err::println);
             System.err.println(problems.size() + " problems");
-            System.exit(1);
+            if (!classify) System.exit(1);
         }
     }
 
