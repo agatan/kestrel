@@ -1,6 +1,6 @@
 # ktrs status (handoff document)
 
-Last updated: 2026-11-10 (replanned from zero the same day; keep this file current at every
+Last updated: 2026-11-11 (plan of 2026-11-10, replanned from zero that day; keep this file current at every
 milestone). This file holds the contract, the evidence, the gaps and the plan. Dated logs of
 past passes (what changed, why, numbers) are in docs/HISTORY.md; design in docs/ARCHITECTURE.md;
 rules in docs/CUSTOM_RULES.md and docs/EXTENSIBILITY.md; unfinished patches in `docs/wip/`.
@@ -75,10 +75,23 @@ trusted to say "no", nobody uses it yet, and its end-to-end time is decided outs
   reported as UNRESOLVED_REFERENCE instead of NO_SET_METHOD / ITERATOR_MISSING /
   COMPONENT_FUNCTION_MISSING. The case distribution is an agent's estimate of everyday
   mistakes, not a measured frequency.
-- Mutation harness: mutate valid public code with realistic operators (rename a reference,
-  drop an argument or a `return`, change a type, assign a `val`, remove an import or
-  `override`, unbalance a brace, drop `suspend`, ...), kotlinc as oracle, rank the factories
-  ktrs misses by how often mutants hit them.
+- Mutation harness: done 2026-11-11. `scripts/mutants.sh` (README of the corpus, "Mutants"):
+  39 operators (rename a reference, drop an argument or a `return`, change a type, `var` to
+  `val`, remove an import, modifier, initializer or `when` branch, unbalance a brace, ...) over
+  the corpus's 165 valid single-file cases give 6,141 mutants; kotlinc 2.4.21 rejects 4,692 and
+  accepts 1,449 (20 minutes of kotlinc; nothing of it is committed). ktrs on main (d54cfb5):
+  verdict recall 4,111/4,692 = 87.6%, diagnostic recall 80.7%, 0 crashes, false alarms in 11
+  accepted mutants, all of the one known family (inner class of a generic class), 62 of 283
+  warnings on accepted mutants missed. The 581 mutants ktrs lets pass, by kotlinc's diagnostics:
+  NO_RETURN_IN_FUNCTION_WITH_BLOCK_BODY 146, REDECLARATION 77 (local and member duplicates),
+  ABSTRACT_FUNCTION_IN_NON_ABSTRACT_CLASS/_WITH_BODY 60, VAL_REASSIGNMENT 58,
+  UNINITIALIZED_VARIABLE 29, MUST_BE_INITIALIZED* 40, ABSTRACT_PROPERTY_IN_NON_ABSTRACT_CLASS 23,
+  ASSIGNMENT_IN_EXPRESSION_CONTEXT 30, FINAL_SUPERTYPE 17, CREATING_AN_INSTANCE_OF_ABSTRACT_CLASS 9,
+  NULLABLE_SUPERTYPE 8, INITIALIZER_TYPE_MISMATCH 8, ARGUMENT_TYPE_MISMATCH 7 (annotation
+  arguments), TYPE_INFERENCE_ONLY_INPUT_TYPES_ERROR 7, THROWABLE_TYPE_MISMATCH 6, then a long
+  tail of 1-5. Operators with the lowest verdict recall: `var` to `val` 9%, dropped `return`
+  10%, deleted statement 12%, removed initializer 21%, `==` to `=` 27%. The mutated code is
+  the corpus's, so this ranks gaps; it is not a frequency of real mistakes either.
 - Frequencies from reality: the kinds of compile errors in the reference project's failed CI
   runs (read locally; only aggregated factory counts are used). First sample, 2026-11-10: 56
   distinct compile failures. What reaches CI is almost entirely resolution errors after a
@@ -166,15 +179,25 @@ types (`checkers/expression/jumps.rs`): checker suite +310 TP, 0 new FP (TP 7,07
 expected, precision 96.6%, recall 92.8%), body suite +1 TP / -9 FP; reference project output
 identical; `cargo test --release --workspace` 6,248 passed, 0 failed.
 
-**In flight (paused 2026-11-10 when the agents hit a usage limit; work is uncommitted in the
-worktrees, briefs are outside the repository in `~/.cache/ktrs/validate/BRIEF-*.md`).**
-Control-flow and property-initialization checkers: `~/.cache/ktrs/wt-cfa`
-(`wip/checkers-cfa`, 25 modified files, steps 1-3 implemented and being validated, nothing
-committed). Gradle plugin building classpath artifacts that are not compilation outputs:
-`~/.cache/ktrs/wt-plugin` (`wip/plugin-classpath-artifacts`, just started). Not started:
-round 2 of the expression checkers (`BRIEF-expr2.md`: the open false alarm first, then
-convention calls, initializer positions, throw/catch, instantiation, inline, `when`) and the
-declaration checkers (`BRIEF-decl.md`).
+**In flight (2026-11-11; briefs outside the repository in `~/.cache/ktrs/validate/BRIEF-*.md`,
+`BRIEF-round3.md` is the newest addendum).**
+- Control-flow and property-initialization checkers: worktree `~/.cache/ktrs/wt-cfa`
+  (`wip/checkers-cfa`; the inherited work is committed there as a wip commit and rebased).
+- Expression checkers round 2 (the false alarm first, convention calls, initializer positions,
+  throw/catch, instantiation, inline, `when`): worktree `~/.cache/ktrs/wt-expr2`
+  (`wip/checkers-expr2`).
+- Declaration checkers: a Codex job in a clone under the session's temporary directory
+  (`wip/checkers-decl`; Codex cannot write under `~/.cache`); its commits are fetched into the
+  shared repository when it reports.
+- Gradle plugin building classpath artifacts that are not compilation outputs:
+  `~/.cache/ktrs/wt-plugin` (`wip/plugin-classpath-artifacts`, rebased on main, the model gains
+  `outputs` per compilation; being validated by the orchestrator: TestKit, the public pilot
+  from clean, the private project with a re-exported model).
+- Next, when an agent slot is free: native generation of the Koin Annotations KSP output
+  (`BRIEF-ksp.md`), the lever for end-to-end time from a clean checkout (P5): 300 of the
+  reference project's 332 generated files come from that one public processor (Apache-2.0,
+  about 4,100 lines, sources at `~/repos/src/github.com/InsertKoinIO/koin-annotations` tag
+  2.3.1).
 
 ## Current numbers
 
@@ -291,6 +314,11 @@ use `scripts/heavy.sh`, commit with explicit paths, update this file at mileston
 
 ## Operating rules
 
+- Iterate with the `iter` cargo profile (no LTO, incremental: clean build 38 s, a change in
+  ktrs_resolve a few seconds; `scripts/probe.sh` uses its probe): `cargo test --profile iter ...`.
+  `release` (fat LTO, 2.5 minutes per link) is for measurements and the private-project check.
+- The disk of the reference machine is nearly full (about 25 GB free on 2026-11-11): never
+  build the debug profile, remove worktrees and `target` directories of merged work.
 - Heavy commands only via `scripts/heavy.sh` (a full conformance run once took 31 GB and
   concurrent runs crashed the machine). ≤3 concurrent agents.
 - Never commit anything from the private sample project (code, names, rule semantics).
