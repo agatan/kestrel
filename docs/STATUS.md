@@ -31,7 +31,7 @@ the checker core itself is no longer the bottleneck (see C4 evidence).
 | Property | State | Evidence |
 |---|---|---|
 | C1 | **Good on the reference project; one public project matches after one fix (see P3 pilot).** | Private reference project (~195 compilations, 15.4k Kotlin files, one KSP processor): 0 errors and warnings identical to kotlinc's in position and text, re-measured on its newest default-branch revision, which ktrs had never seen (1,513 source files changed since the previously validated revision): 1,297/1,297 warnings, none extra. No public code base is measured. |
-| C2 | **Not met; measured since 2026-11-10: the everyday corpus (708 self-written cases, kotlinc 2.4.21 expectations, `crates/ktrs_resolve/tests/everyday/`) gives verdict recall 411/532 = 77.3% and diagnostic recall 537/744 = 72.2%; weakest kinds: control flow 29%, inline/reified 27%, annotations 35%, properties 39%, class kinds 40%, inheritance 50%; calls, names, nullability, types, generics, overrides, visibility, coroutines, `when`, syntax are 89-100%.** History of the finding: | The reference project always compiles, so it only measures C1. Probes of everyday mistakes against kotlinc 2.4.21 (`scripts/probe.sh`): syntax errors were not reported at all until P0 (a file with 5 syntax errors passed `ktrs check`); of 31 errors kotlinc reports in a probe of control-flow and declaration mistakes (`val` reassignment, uninitialized variable, missing `return`, uninitialized property, `break` outside a loop, multiple varargs, ...) ktrs reports 2. Also missing: suspend calls from non-suspend code, default values of the wrong type, extending a final class, instantiating an abstract class, abstract/body mismatches of members, data class constructor rules. Type mismatches, unresolved references, argument errors, overrides, exhaustiveness and nullability are reported like kotlinc. Cause: of 355 checkers registered upstream, 18 have all their factories scored by a conformance runner (`scripts/checker_coverage.py`). |
+| C2 | **Not met. Everyday corpus (716 self-written cases, kotlinc 2.4.21 expectations, `crates/ktrs_resolve/tests/everyday/`) on main 2026-11-11: verdict recall 451/536 = 84.1%, diagnostic recall 590/756 = 78.0%, 0 false alarms (2026-11-10: 77.3% / 72.2%, 1 false alarm). Mutation measure (6,141 mutants, see P1) before those merges: verdict recall 87.6%. Open kinds: properties, class kinds, inheritance, annotations, inline/reified (in flight).** History of the finding: | The reference project always compiles, so it only measures C1. Probes of everyday mistakes against kotlinc 2.4.21 (`scripts/probe.sh`): syntax errors were not reported at all until P0 (a file with 5 syntax errors passed `ktrs check`); of 31 errors kotlinc reports in a probe of control-flow and declaration mistakes (`val` reassignment, uninitialized variable, missing `return`, uninitialized property, `break` outside a loop, multiple varargs, ...) ktrs reports 2. Also missing: suspend calls from non-suspend code, default values of the wrong type, extending a final class, instantiating an abstract class, abstract/body mismatches of members, data class constructor rules. Type mismatches, unresolved references, argument errors, overrides, exhaustiveness and nullability are reported like kotlinc. Cause: of 355 checkers registered upstream, 18 have all their factories scored by a conformance runner (`scripts/checker_coverage.py`). |
 | C3 | Good at rest on the reference project; first public project needed a missing engine feature (see P3 pilot). | Untyped lint of the `detekt` task inputs: same pass/fail as `./gradlew detekt --auto-correct`. Typed lint against Gradle `detektMain` SARIF: 3,069/3,069 findings, 2 extra (in modules where detekt itself reports compiler errors). 134 syntax + 93/93 type-resolution detekt rules and 100/100 ktlint wrapper rules ported with upstream rule tests. The reference project's own detekt plugin rules are ported as script rules (482/490 baselined findings reproduced). |
 | C4 | Core fast; end to end depends on Gradle. | `ktrs check` cold 8.2-9.0 s, ~6 GB; unchanged 0.3 s; body edit 0.7 s; widely used signature change ~8 s. Through Gradle: warm no-op 5.5 s (configuration); from a clean checkout without build cache **4 min 34 s** (386 tasks: KSP needs the compiled classes of upstream modules), of which ktrs is 9 s. The reference project's PR lint job runs the plain (untyped) detekt task with auto-correct, which needs neither KSP nor compilation: ktrs does that workload in 0.7 s. |
 | C5 | Partly. | Internal errors are reported per file and exit 2; output is deterministic and byte-identical with and without the incremental cache. ktrs has no CI of its own except the release workflow: regressions are caught by agents running suites by hand. |
@@ -138,9 +138,13 @@ lint 3 findings (before: 5,703) where the project's own detekt task reports none
 - Fixed, lint parity (C3): detekt's rule-level `ignoreAnnotated` / `ignoreFunction`
   (`dev.detekt.core.suppressors`) were not implemented: 5,700 false findings of
   FunctionNaming / ClassNaming / UnnecessaryInnerClass. Tests: `engine::suppressor_tests`.
-- Open: `ktrsCheck` does not build classpath artifacts that are not compilation outputs
-  (three shadow jars here, built by hand for the pilot); the Gradle plugin must depend on
-  their tasks.
+- Fixed 2026-11-11: `ktrsCheck` builds the classpath artifacts that are not compilation
+  outputs (`ClasspathArtifacts.groovy`: the producers of a compile classpath that are not
+  source set tasks of an exported compilation, decided from Gradle's task model), and the
+  model lists each compilation's `outputs` (ktrs maps exactly those to source sessions; a
+  model without them, from an older plugin, is rejected). From a clean checkout of the pilot
+  project: 63/63 compilations checked, 0 diagnostics, 18 s; no-op rerun 0.9 s. The private
+  reference project with a re-exported model: cold check identical.
 - Open: the 3 remaining lint findings (ClassNaming on two lower-case enum entries,
   UnnecessaryInheritance on `object : Any()`); the rule ports follow detekt 2.0.0-alpha.6
   sources, the project checks itself with an earlier release: not decided which side is right.
@@ -182,17 +186,18 @@ identical; `cargo test --release --workspace` 6,248 passed, 0 failed.
 **In flight (2026-11-11; briefs outside the repository in `~/.cache/ktrs/validate/BRIEF-*.md`,
 `BRIEF-round3.md` is the newest addendum).**
 - Control-flow and property-initialization checkers: worktree `~/.cache/ktrs/wt-cfa`
-  (`wip/checkers-cfa`; the inherited work is committed there as a wip commit and rebased).
-- Expression checkers round 2 (the false alarm first, convention calls, initializer positions,
-  throw/catch, instantiation, inline, `when`): worktree `~/.cache/ktrs/wt-expr2`
-  (`wip/checkers-expr2`).
-- Declaration checkers: a Codex job in a clone under the session's temporary directory
-  (`wip/checkers-decl`; Codex cannot write under `~/.cache`); its commits are fetched into the
-  shared repository when it reports.
-- Gradle plugin building classpath artifacts that are not compilation outputs:
-  `~/.cache/ktrs/wt-plugin` (`wip/plugin-classpath-artifacts`, rebased on main, the model gains
-  `outputs` per compilation; being validated by the orchestrator: TestKit, the public pilot
-  from clean, the private project with a re-exported model).
+  (`wip/checkers-cfa`). Merged so far (108a219): VAL_REASSIGNMENT, UNINITIALIZED_VARIABLE,
+  NO_RETURN_IN_FUNCTION_WITH_BLOCK_BODY and contracts of secondary constructors; property
+  initialization (`FirMemberPropertiesChecker`, MUST_BE_INITIALIZED*) continues there.
+- Expression checkers round 2 (convention calls, initializer positions, throw/catch,
+  instantiation, inline, `when`): worktree `~/.cache/ktrs/wt-expr2` (`wip/checkers-expr2`).
+  Merged so far (73b13ec): constructors of inner classes of generic classes (the corpus's
+  one false alarm).
+- Done by the orchestrator 2026-11-11: REDECLARATION of local variables, local classes and
+  lambda parameters (found by the mutation measure: 77 mutants passed for this reason).
+- Declaration checkers: worktree `~/.cache/ktrs/wt-decl` (`wip/checkers-decl`). A Codex run
+  was cut off by its usage limit after an hour (until 2026-11-13); its unvalidated draft is
+  the first commit of the branch and a Claude agent continues from it.
 - Next, when an agent slot is free: native generation of the Koin Annotations KSP output
   (`BRIEF-ksp.md`), the lever for end-to-end time from a clean checkout (P5): 300 of the
   reference project's 332 generated files come from that one public processor (Apache-2.0,
@@ -322,7 +327,8 @@ use `scripts/heavy.sh`, commit with explicit paths, update this file at mileston
 - Heavy commands only via `scripts/heavy.sh` (a full conformance run once took 31 GB and
   concurrent runs crashed the machine). ≤3 concurrent agents.
 - Never commit anything from the private sample project (code, names, rule semantics).
-- Codex jobs cannot write the shared checkout's `.git`; they commit and push from a `/tmp` clone. Sync the shared checkout afterwards (`git stash -u` + `git rebase origin/main`).
+- Codex jobs cannot write the shared checkout's `.git` nor anything under `~/.cache`: give them a clone under the temporary directory and fetch their branch from it (`git fetch <clone> <branch>:<branch>`); they cannot run `cold.sh` (it writes into the reference worktree).
+- The reference worktree's build pins a released plugin; to export its model with the plugin of this checkout run `./gradlew --include-build <ktrs>/gradle-plugin ktrsCheck -Pktrs.bin=<binary>` there (the model must list `outputs`).
 - Commit with explicit paths; push via SSH remote `origin` (private GitHub repo) on request.
 - Upstream checkouts: Kotlin (sparse) `~/repos/src/github.com/JetBrains/kotlin`, detekt
   `~/repos/src/github.com/detekt/detekt` (v2.0.0-alpha.6), ktlint
