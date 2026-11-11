@@ -1,0 +1,1 @@
+error: 9:42 [INVISIBLE_REFERENCE] Cannot access 'constructor(amount: Long): Payment': it is protected in 'payments.Payment'.

@@ -437,7 +437,7 @@ impl<'c, 'a> Collector<'c, 'a> {
         if let ExprKind::AnnotationCall { arguments_body, type_ref, .. } = &expr.kind {
             self.check_expression(&node);
             let saved_inline = self.ctx.inline_function.take();
-            self.ctx.calls_or_assignments.push(id);
+            self.ctx.calls_or_assignments.push((arena.body_id(), id));
             // `annotationTypeRef` (opt-in and deprecation of the annotation class).
             let annotation_type = super::declaration::annotation_target::annotation_class(&self.ctx, arena, id);
             self.visit_type_ref(arena, *type_ref, annotation_type);
@@ -460,7 +460,7 @@ impl<'c, 'a> Collector<'c, 'a> {
         }
         self.check_expression(&node);
         if is_call_or_assignment {
-            self.ctx.calls_or_assignments.push(id);
+            self.ctx.calls_or_assignments.push((arena.body_id(), id));
         }
         for &a in arena.expr_annotations(id) {
             self.visit_expr(arena, a);

@@ -59,6 +59,27 @@ const FACTORIES: &[&str] = &[
     "COMPONENT_FUNCTION_ON_NULLABLE",
     "COMPONENT_FUNCTION_RETURN_TYPE_MISMATCH",
     "INITIALIZER_REQUIRED_FOR_DESTRUCTURING_DECLARATION",
+    // FirAbstractClassInstantiationChecker, FirConstructorCallChecker,
+    // FirSealedClassConstructorCallChecker, FirProtectedConstructorNotInSuperCallChecker,
+    // FirAbstractSuperCallChecker, FirSuperCallWithDefaultsChecker
+    "CREATING_AN_INSTANCE_OF_ABSTRACT_CLASS",
+    "ENUM_CLASS_CONSTRUCTOR_CALL",
+    "CONSTRUCTOR_OR_SUPERTYPE_ON_TYPEALIAS_WITH_TYPE_PROJECTION",
+    "SEALED_CLASS_CONSTRUCTOR_CALL",
+    "PROTECTED_CONSTRUCTOR_NOT_IN_SUPER_CALL",
+    "ABSTRACT_SUPER_CALL",
+    "SUPER_CALL_WITH_DEFAULT_PARAMETERS",
+    // FirStandaloneQualifierChecker, `DiagnosticKind.ExpressionExpected`
+    "NO_COMPANION_OBJECT",
+    "EXPRESSION_EXPECTED_PACKAGE_FOUND",
+    "ASSIGNMENT_IN_EXPRESSION_CONTEXT",
+    "EXPRESSION_EXPECTED",
+    "EXPECTED_CONDITION",
+    "ANONYMOUS_FUNCTION_WITH_NAME",
+    // FirWhenConditionChecker, FirLoopConditionChecker, FirLogicExpressionTypeChecker
+    "CONDITION_TYPE_MISMATCH",
+    "HAS_NEXT_FUNCTION_TYPE_MISMATCH",
+    "DUPLICATE_BRANCH_CONDITION_IN_WHEN",
     // FirThrowExpressionTypeChecker, FirCatchParameterChecker
     "TYPE_MISMATCH",
     "THROWABLE_TYPE_MISMATCH",

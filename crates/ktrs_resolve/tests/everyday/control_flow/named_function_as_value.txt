@@ -1,0 +1,1 @@
+error: 4:19 [ANONYMOUS_FUNCTION_WITH_NAME] Anonymous functions with names are prohibited.

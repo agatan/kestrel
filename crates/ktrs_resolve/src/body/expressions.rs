@@ -382,12 +382,10 @@ impl BodyResolver {
                 }
             }
         } else {
-            // `findTypesForSuperCandidates` needs the candidates of the containing call: resolved
-            // by call resolution (the super type is then fixed by the selected candidate).
-            match super_types.as_slice() {
-                [single] => *single,
-                _ => self.find_type_for_super_candidates(&super_types, _containing_call, super_type, source),
-            }
+            // `findTypesForSuperCandidates`: also with a single supertype, since a method of `Any`
+            // that the supertype only declares abstractly is `Any`'s (`super.toString()` in a
+            // class implementing an interface with `override fun toString(): String`).
+            self.find_type_for_super_candidates(&super_types, _containing_call, super_type, source)
         };
         self.arena.type_refs[super_type.idx()].ty = Some(result);
         self.set_ty(id, result);

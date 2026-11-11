@@ -1,0 +1,1 @@
+error: 9:68 [SUPER_CALL_WITH_DEFAULT_PARAMETERS] Super-calls with default arguments are prohibited. Specify all arguments of 'super.render' explicitly.
