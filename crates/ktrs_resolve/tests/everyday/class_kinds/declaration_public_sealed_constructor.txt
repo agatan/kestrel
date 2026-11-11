@@ -1,0 +1,1 @@
+error: 2:19 [NON_PRIVATE_OR_PROTECTED_CONSTRUCTOR_IN_SEALED] Constructor must be private or protected in sealed class.

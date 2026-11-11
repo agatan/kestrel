@@ -1,0 +1,1 @@
+error: 2:16 [INAPPLICABLE_INFIX_MODIFIER] 'infix' modifier is inapplicable to this function.

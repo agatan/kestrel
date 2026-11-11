@@ -1,0 +1,2 @@
+error: 3:21 [INTERFACE_WITH_SUPERCLASS] An interface cannot extend a class.
+error: 3:21 [SUPERTYPE_INITIALIZED_IN_INTERFACE] Interfaces cannot initialize supertypes.

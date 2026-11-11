@@ -1,0 +1,1 @@
+error: 2:5 [GETTER_VISIBILITY_DIFFERS_FROM_PROPERTY_VISIBILITY] Getter visibility must be the same as property visibility.

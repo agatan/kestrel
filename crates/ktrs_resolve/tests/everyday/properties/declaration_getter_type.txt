@@ -1,0 +1,1 @@
+error: 2:12 [WRONG_GETTER_RETURN_TYPE] Getter return type must be equal to the type of the property, i.e. 'Int'.

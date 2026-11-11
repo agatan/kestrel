@@ -1,0 +1,1 @@
+error: 5:5 [PRIMARY_CONSTRUCTOR_DELEGATION_CALL_EXPECTED] Primary constructor call expected.

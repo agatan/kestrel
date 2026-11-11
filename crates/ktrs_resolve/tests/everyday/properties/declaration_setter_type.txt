@@ -1,0 +1,1 @@
+error: 2:16 [WRONG_SETTER_PARAMETER_TYPE] Setter parameter type must be equal to the type of the property, i.e. 'Int'.

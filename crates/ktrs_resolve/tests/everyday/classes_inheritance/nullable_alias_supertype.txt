@@ -1,0 +1,1 @@
+error: 4:17 [NULLABLE_SUPERTYPE_THROUGH_TYPEALIAS_ERROR] Supertypes through typealias cannot be nullable.

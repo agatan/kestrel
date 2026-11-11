@@ -1,0 +1,1 @@
+error: 2:5 [PRIVATE_SETTER_FOR_ABSTRACT_PROPERTY] Private setters for abstract properties are prohibited.

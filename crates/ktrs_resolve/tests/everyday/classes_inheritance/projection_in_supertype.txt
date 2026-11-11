@@ -1,0 +1,1 @@
+error: 8:22 [PROJECTION_IN_IMMEDIATE_ARGUMENT_TO_SUPERTYPE] Projections for immediate arguments of a supertype are prohibited.

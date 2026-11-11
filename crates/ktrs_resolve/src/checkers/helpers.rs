@@ -157,3 +157,34 @@ pub fn has_backing_field(ctx: &CheckerContext<'_>, arena: super::context::Arena<
         },
     )
 }
+
+/// `isInsideSpecificClass`: a containing regular class has the status flag `flag`.
+fn is_inside_class_with(ctx: &CheckerContext<'_>, flag: u32) -> bool {
+    ctx.containing_declarations.iter().any(|c| match (&c.decl.kind, c.symbol) {
+        (ktrs_sema::hir::DeclKind::Class(_), Some(super::context::Sym::Class(k))) => ctx.r.class_status(k).has(flag),
+        _ => false,
+    })
+}
+
+/// The resolved status flags of a class or callable declaration (`None` for declarations
+/// without status).
+fn status_flags_of(ctx: &CheckerContext<'_>, d: &super::context::DeclNode<'_>) -> Option<u32> {
+    match d.symbol? {
+        super::context::Sym::Class(c) => Some(ctx.r.class_status(c).flags),
+        super::context::Sym::Callable(c) => c.data().status.get().map(|s| s.flags),
+        super::context::Sym::TypeParameter(_) => None,
+    }
+}
+
+/// `FirMemberDeclaration.isEffectivelyExpect(containingClass)` (declarationUtils.kt): the
+/// declaration or a containing class is `expect`.
+pub fn is_effectively_expect(ctx: &CheckerContext<'_>, d: &super::context::DeclNode<'_>) -> bool {
+    status_flags_of(ctx, d).is_some_and(|f| f & status_flags::EXPECT != 0) || is_inside_class_with(ctx, status_flags::EXPECT)
+}
+
+/// `FirMemberDeclaration.isEffectivelyExternal(containingClass)` (declarationUtils.kt) for
+/// classes, functions and constructors: the declaration or a containing class is `external`.
+pub fn is_effectively_external(ctx: &CheckerContext<'_>, d: &super::context::DeclNode<'_>) -> bool {
+    debug_assert!(!matches!(d.decl.kind, ktrs_sema::hir::DeclKind::Property(_) | ktrs_sema::hir::DeclKind::PropertyAccessor(_)), "properties and accessors have rules of their own");
+    status_flags_of(ctx, d).is_some_and(|f| f & status_flags::EXTERNAL != 0) || is_inside_class_with(ctx, status_flags::EXTERNAL)
+}

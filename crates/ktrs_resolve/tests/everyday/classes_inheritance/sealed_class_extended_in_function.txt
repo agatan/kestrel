@@ -1,0 +1,2 @@
+error: 9:23 [SEALED_SUPERTYPE_IN_LOCAL_CLASS] Local class cannot extend a sealed class.
+error: 10:21 [SEALED_SUPERTYPE_IN_LOCAL_CLASS] Anonymous object cannot extend a sealed class.

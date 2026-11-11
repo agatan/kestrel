@@ -1,0 +1,1 @@
+error: 2:34 [UNINITIALIZED_PARAMETER] Parameter 'second' is uninitialized here.

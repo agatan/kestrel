@@ -56,6 +56,7 @@ features! {
     ForbidInitializationBeforeDeclarationInAnonymous = V2_4,
     ProhibitOpenValDeferredInitialization = V2_0,
     ProhibitMissedMustBeInitializedWhenThereIsNoPrimaryConstructor = V2_0,
+    FunctionalTypeWithExtensionAsSupertype = None,
 }
 
 /// `languageVersionSettings.supportsFeature(feature)`.

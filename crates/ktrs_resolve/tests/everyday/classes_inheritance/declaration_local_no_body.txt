@@ -1,0 +1,2 @@
+error: 2:29 [NON_ABSTRACT_FUNCTION_WITH_NO_BODY] Function 'local' without a body must be abstract.
+error: 2:29 [NON_MEMBER_FUNCTION_NO_BODY] Function 'local' must have a body.

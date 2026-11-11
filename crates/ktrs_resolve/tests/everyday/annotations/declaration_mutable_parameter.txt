@@ -1,0 +1,1 @@
+error: 1:26 [VAR_ANNOTATION_PARAMETER] An annotation parameter cannot be 'var'.

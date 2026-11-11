@@ -19,3 +19,6 @@ pub mod property_initialization;
 pub mod type_parameter_bounds;
 
 pub mod unused_expression;
+
+pub mod constructor_delegation;
+pub mod supertypes;

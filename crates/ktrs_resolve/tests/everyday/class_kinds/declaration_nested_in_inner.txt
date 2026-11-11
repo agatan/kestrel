@@ -1,0 +1,1 @@
+error: 2:38 [NESTED_CLASS_NOT_ALLOWED] 'Class' is prohibited here.

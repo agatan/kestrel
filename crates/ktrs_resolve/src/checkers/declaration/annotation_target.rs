@@ -69,7 +69,7 @@ pub(crate) fn annotation_class(ctx: &CheckerContext<'_>, arena: Arena<'_>, a: kt
 }
 
 /// The targets an annotation call of `arena` allows (`None`: unresolved, all targets).
-fn allowed_targets_of_call(ctx: &CheckerContext<'_>, arena: Arena<'_>, a: ktrs_sema::hir::ExprId) -> Option<Vec<KotlinTarget>> {
+pub(crate) fn allowed_targets_of_call(ctx: &CheckerContext<'_>, arena: Arena<'_>, a: ktrs_sema::hir::ExprId) -> Option<Vec<KotlinTarget>> {
     annotation_class(ctx, arena, a).and_then(|t| allowed_targets(ctx, t))
 }
 
@@ -117,7 +117,7 @@ pub fn expression_annotation_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>,
 
 /// `FirAnnotation.getAllowedAnnotationTargets`: `None` for an unresolved annotation type (all
 /// targets).
-fn allowed_targets(ctx: &CheckerContext<'_>, ty: ktrs_sema::types::TypeId) -> Option<Vec<KotlinTarget>> {
+pub(crate) fn allowed_targets(ctx: &CheckerContext<'_>, ty: ktrs_sema::types::TypeId) -> Option<Vec<KotlinTarget>> {
     if ty.is_error() {
         return None;
     }

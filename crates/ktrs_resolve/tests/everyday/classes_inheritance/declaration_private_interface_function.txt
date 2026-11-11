@@ -1,0 +1,1 @@
+error: 2:20 [PRIVATE_FUNCTION_WITH_NO_BODY] Function 'hidden' without a body cannot be private.

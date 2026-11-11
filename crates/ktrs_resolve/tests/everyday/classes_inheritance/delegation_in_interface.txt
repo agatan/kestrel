@@ -1,0 +1,1 @@
+error: 12:28 [DELEGATION_IN_INTERFACE] Delegation cannot be used in interfaces.

@@ -1,0 +1,1 @@
+error: 2:19 [NON_PRIVATE_CONSTRUCTOR_IN_ENUM] Constructor must be private in enum class.
