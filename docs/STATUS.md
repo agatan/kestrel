@@ -31,7 +31,7 @@ the checker core itself is no longer the bottleneck (see C4 evidence).
 | Property | State | Evidence |
 |---|---|---|
 | C1 | **Good on the reference project; one public project matches after one fix (see P3 pilot).** | Private reference project (~195 compilations, 15.4k Kotlin files, one KSP processor): 0 errors and warnings identical to kotlinc's in position and text, re-measured on its newest default-branch revision, which ktrs had never seen (1,513 source files changed since the previously validated revision): 1,297/1,297 warnings, none extra. No public code base is measured. |
-| C2 | **Not met. Everyday corpus (716 self-written cases, kotlinc 2.4.21 expectations, `crates/ktrs_resolve/tests/everyday/`) on main 2026-11-11: verdict recall 451/536 = 84.1%, diagnostic recall 590/756 = 78.0%, 0 false alarms (2026-11-10: 77.3% / 72.2%, 1 false alarm). Mutation measure (6,141 mutants, see P1) before those merges: verdict recall 87.6%. Open kinds: properties, class kinds, inheritance, annotations, inline/reified (in flight).** History of the finding: | The reference project always compiles, so it only measures C1. Probes of everyday mistakes against kotlinc 2.4.21 (`scripts/probe.sh`): syntax errors were not reported at all until P0 (a file with 5 syntax errors passed `ktrs check`); of 31 errors kotlinc reports in a probe of control-flow and declaration mistakes (`val` reassignment, uninitialized variable, missing `return`, uninitialized property, `break` outside a loop, multiple varargs, ...) ktrs reports 2. Also missing: suspend calls from non-suspend code, default values of the wrong type, extending a final class, instantiating an abstract class, abstract/body mismatches of members, data class constructor rules. Type mismatches, unresolved references, argument errors, overrides, exhaustiveness and nullability are reported like kotlinc. Cause: of 355 checkers registered upstream, 18 have all their factories scored by a conformance runner (`scripts/checker_coverage.py`). |
+| C2 | **Not met. Everyday corpus (728 self-written cases, kotlinc 2.4.21 expectations, `crates/ktrs_resolve/tests/everyday/`) on main cbca80c, 2026-11-11: verdict recall 471/546 = 86.3%, diagnostic recall 629/768 = 81.9%, 0 false alarms (2026-11-10: 77.3% / 72.2%, 1 false alarm). Mutation measure (6,141 mutants, see P1): verdict recall 95.4% (87.6% before the day's merges), 0 false alarms on the 1,449 mutants kotlinc accepts, 0 crashes. Open: class and member declarations (abstract functions, supertypes), annotations, assignments in expression context, instantiation, inline/reified (in flight).** History of the finding: | The reference project always compiles, so it only measures C1. Probes of everyday mistakes against kotlinc 2.4.21 (`scripts/probe.sh`): syntax errors were not reported at all until P0 (a file with 5 syntax errors passed `ktrs check`); of 31 errors kotlinc reports in a probe of control-flow and declaration mistakes (`val` reassignment, uninitialized variable, missing `return`, uninitialized property, `break` outside a loop, multiple varargs, ...) ktrs reports 2. Also missing: suspend calls from non-suspend code, default values of the wrong type, extending a final class, instantiating an abstract class, abstract/body mismatches of members, data class constructor rules. Type mismatches, unresolved references, argument errors, overrides, exhaustiveness and nullability are reported like kotlinc. Cause: of 355 checkers registered upstream, 18 have all their factories scored by a conformance runner (`scripts/checker_coverage.py`). |
 | C3 | Good at rest on the reference project; first public project needed a missing engine feature (see P3 pilot). | Untyped lint of the `detekt` task inputs: same pass/fail as `./gradlew detekt --auto-correct`. Typed lint against Gradle `detektMain` SARIF: 3,069/3,069 findings, 2 extra (in modules where detekt itself reports compiler errors). 134 syntax + 93/93 type-resolution detekt rules and 100/100 ktlint wrapper rules ported with upstream rule tests. The reference project's own detekt plugin rules are ported as script rules (482/490 baselined findings reproduced). |
 | C4 | Core fast; end to end depends on Gradle. | `ktrs check` cold 8.2-9.0 s, ~6 GB; unchanged 0.3 s; body edit 0.7 s; widely used signature change ~8 s. Through Gradle: warm no-op 5.5 s (configuration); from a clean checkout without build cache **4 min 34 s** (386 tasks: KSP needs the compiled classes of upstream modules), of which ktrs is 9 s. The reference project's PR lint job runs the plain (untyped) detekt task with auto-correct, which needs neither KSP nor compilation: ktrs does that workload in 0.7 s. |
 | C5 | Partly. | Internal errors are reported per file and exit 2; output is deterministic and byte-identical with and without the incremental cache. ktrs has no CI of its own except the release workflow: regressions are caught by agents running suites by hand. |
@@ -186,13 +186,15 @@ identical; `cargo test --release --workspace` 6,248 passed, 0 failed.
 **In flight (2026-11-11; briefs outside the repository in `~/.cache/ktrs/validate/BRIEF-*.md`,
 `BRIEF-round3.md` is the newest addendum).**
 - Control-flow and property-initialization checkers: worktree `~/.cache/ktrs/wt-cfa`
-  (`wip/checkers-cfa`). Merged so far (108a219): VAL_REASSIGNMENT, UNINITIALIZED_VARIABLE,
-  NO_RETURN_IN_FUNCTION_WITH_BLOCK_BODY and contracts of secondary constructors; property
-  initialization (`FirMemberPropertiesChecker`, MUST_BE_INITIALIZED*) continues there.
+  (`wip/checkers-cfa`). Merged so far (d4943d6): VAL_REASSIGNMENT, UNINITIALIZED_VARIABLE,
+  NO_RETURN_IN_FUNCTION_WITH_BLOCK_BODY, contracts of secondary constructors, the property
+  declaration and initialization checks (MUST_BE_INITIALIZED family),
+  INITIALIZATION_BEFORE_DECLARATION.
 - Expression checkers round 2 (convention calls, initializer positions, throw/catch,
   instantiation, inline, `when`): worktree `~/.cache/ktrs/wt-expr2` (`wip/checkers-expr2`).
-  Merged so far (73b13ec): constructors of inner classes of generic classes (the corpus's
-  one false alarm).
+  Merged so far (3a4f76f): constructors of inner classes of generic classes (the corpus's
+  one false alarm), convention calls (NO_GET_METHOD / NO_SET_METHOD, the for-loop and
+  destructuring factories instead of UNRESOLVED_REFERENCE).
 - Done by the orchestrator 2026-11-11: REDECLARATION of local variables, local classes and
   lambda parameters (found by the mutation measure: 77 mutants passed for this reason).
 - Declaration checkers: worktree `~/.cache/ktrs/wt-decl` (`wip/checkers-decl`). A Codex run
@@ -202,7 +204,13 @@ identical; `cargo test --release --workspace` 6,248 passed, 0 failed.
   (`BRIEF-ksp.md`), the lever for end-to-end time from a clean checkout (P5): 300 of the
   reference project's 332 generated files come from that one public processor (Apache-2.0,
   about 4,100 lines, sources at `~/repos/src/github.com/InsertKoinIO/koin-annotations` tag
-  2.3.1).
+  2.3.1). Groundwork is on `wip/native-ksp` (worktree `~/.cache/ktrs/wt-ksp`): the oracle
+  `scripts/koin_expectations.sh` runs the released processor standalone (KSPJvmMain, about
+  2 s per module, deterministic output) on self-written fixtures in
+  `crates/ktrs_ksp/tests/koin/` (three seed cases).
+- Usage limits: the Claude agents were cut off once on 2026-11-11 (5-hour limit) and resumed
+  with `SendMessage`; every validated step is committed on the agents' branches and merged
+  into main by the orchestrator as it lands.
 
 ## Current numbers
 
