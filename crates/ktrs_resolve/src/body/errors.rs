@@ -91,6 +91,11 @@ fn with_factory_positioning(mut d: Diagnostic) -> Diagnostic {
 /// `ConeDiagnostic.toFirDiagnostics(session, source)` for the diagnostics body resolution
 /// creates; `None` for diagnostics that are not reported (or reported by checkers).
 pub fn cone_to_diagnostic(file: FileId, source: Source, d: &ConeDiagnostic) -> Option<Diagnostic> {
+    // `reportFirDiagnostic`: nothing on the implicit `super()` call of a secondary constructor
+    // (FirCommonConstructorDelegationIssuesChecker reports EXPLICIT_DELEGATION_CALL_REQUIRED).
+    if source.kind == ktrs_sema::hir::SrcKind::Desugared(ktrs_sema::hir::Desugaring::ImplicitConstructor) {
+        return None;
+    }
     cone_to_diagnostic_default_positioning(file, source, d).map(with_factory_positioning)
 }
 

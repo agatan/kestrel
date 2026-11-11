@@ -624,6 +624,9 @@ impl BodyResolver {
         self.set_raw_arguments(id, out);
         self.with_dfa(|d, h| d.exit_call_arguments(h));
         let class = self.context.containing_class_declarations.last().copied();
+        if !is_this && self.arena.type_ref(constructed_type).ty.is_none() && matches!(self.arena.type_ref(constructed_type).kind, ktrs_sema::hir::TypeRefKind::Implicit) {
+            self.select_implicit_superclass(id, constructed_type);
+        }
         let constructed = if is_this {
             class.map(crate::member_scopes::default_type)
         } else {
@@ -661,6 +664,11 @@ impl BodyResolver {
             let outer_type = constructed.and_then(|t| this.outer_type(t));
             call_resolver::resolve_delegating_constructor_call(this, init, constructed, outer_type, callee_source, !is_this)
         });
+        // Upstream moves the source after completion; here before the reference is stored,
+        // because the diagnostics of the reference take the call's source when they are built.
+        if let CandidateSymbol::Callable(constructor) = reference.candidate().symbol() {
+            self.update_source_of_uninitialized_supertype_call(id, constructor);
+        }
         self.store_named_reference(id, reference, Some(self.e(id).source));
         let unit = self.builtin_types().unit;
         let completed = self.complete_call(id, &ResolutionMode::ContextIndependent, false);
@@ -671,6 +679,103 @@ impl BodyResolver {
         let cr = self.xref(completed);
         self.with_dfa(|d, h| d.exit_delegated_constructor_call(h, cr, true));
         completed
+    }
+
+    /// The explicit super type refs of the class being resolved (the innermost class container)
+    /// with their resolved types, and the class's source.
+    fn containing_class_super_type_refs(&self) -> Option<(Source, Vec<(Source, TypeId)>)> {
+        let (symbol, key) = self.context.containers.iter().rev().find_map(|c| match c {
+            super::context::Container::Class { symbol, decl, .. } => Some((*symbol, *decl)),
+            _ => None,
+        })?;
+        let decl = match key.body {
+            None => self.file.decl(key.decl),
+            Some(b) if Some(b) == self.body_id => &self.arena.decls[key.decl.idx()],
+            Some(_) => return None,
+        };
+        let (DeclKind::Class(k) | DeclKind::AnonymousObject(k)) = &decl.kind else { return None };
+        let types = symbol.data().supertypes.get().filter(|ts| ts.len() == k.super_types.len())?;
+        let refs = k
+            .super_types
+            .iter()
+            .zip(types.iter())
+            .map(|(&r, &t)| {
+                let source = match key.body {
+                    None => self.file.type_ref(r).source,
+                    Some(_) => self.arena.type_ref(r).source,
+                };
+                (source, t)
+            })
+            .collect();
+        Some((decl.source, refs))
+    }
+
+    /// `transformDelegatedConstructorCall`, `isSuper && constructedTypeRef is FirImplicitTypeRef`:
+    /// the constructed type of a super call without a super type call entry is the first
+    /// supertype that is a class (not an interface, enum, annotation class or object), else
+    /// `Any`. The constructed type ref takes the type and the source of that super type ref.
+    fn select_implicit_superclass(&mut self, call: ExprId, constructed_type: ktrs_sema::hir::TypeRefId) {
+        use ktrs_sema::hir::{ClassKind, Desugaring, SrcKind, TypeRefKind};
+        use ktrs_sema::symbols::status_flags as sf;
+        // `isCallToDelegatedConstructorWithoutArguments`
+        let without_arguments = self.e(call).source.kind == SrcKind::Desugared(Desugaring::DelegatingConstructorCall);
+        let refs = self.containing_class_super_type_refs().map(|(_, refs)| refs).unwrap_or_default();
+        let selected = refs.into_iter().find(|&(_, t)| {
+            if t.is_error() {
+                return false;
+            }
+            // `extractSuperTypeDeclaration`: the regular class of the type, through type aliases.
+            let Some(class) = self.fully_expanded_type(t).class_id().and_then(|c| self.r.class_like(self.session, c)) else { return false };
+            let is_external_constructor_without_arguments = without_arguments && self.r.class_status(class).has(sf::EXTERNAL);
+            self.r.class_kind(class) == Some(ClassKind::Class) && !is_external_constructor_without_arguments
+        });
+        let any = self.builtin_types().any;
+        let tr = &mut self.arena.type_refs[constructed_type.idx()];
+        match selected {
+            Some((source, t)) => {
+                tr.ty = Some(t);
+                tr.source = source;
+            }
+            None => {
+                // `session.builtinTypes.anyType` (`FirImplicitAnyTypeRef`).
+                tr.kind = TypeRefKind::ImplicitBuiltin(any.class_id().expect("Any"));
+                tr.source = Source::NONE;
+                tr.ty = Some(any);
+            }
+        }
+    }
+
+    /// "Update source of delegated constructor call when supertype isn't initialized": the
+    /// implicit super call of a primary constructor has the whole class as (fake) source; it
+    /// moves to the super type ref whose type is the return type of the called constructor.
+    fn update_source_of_uninitialized_supertype_call(&mut self, call: ExprId, constructor: CallableSymbol) {
+        use ktrs_sema::hir::{Desugaring, SrcKind};
+        let source = self.e(call).source;
+        let SrcKind::Desugared(_) = source.kind else { return };
+        let containing_constructor = self.context.containers.iter().rev().find_map(|c| match c {
+            super::context::Container::Callable { decl, kind: super::context::CallableContainerKind::Constructor, .. } => Some(*decl),
+            _ => None,
+        });
+        let is_primary = containing_constructor.is_some_and(|key| {
+            let decl = match key.body {
+                None => self.file.decl(key.decl),
+                Some(_) => &self.arena.decls[key.decl.idx()],
+            };
+            matches!(&decl.kind, DeclKind::Constructor(c) if c.is_primary)
+        });
+        if !is_primary {
+            return;
+        }
+        let Some((class_source, refs)) = self.containing_class_super_type_refs() else { return };
+        if source.node != class_source.node {
+            return;
+        }
+        let Some(return_type) = constructor.data().return_type.get().copied() else { return };
+        if let Some((super_source, _)) = refs.into_iter().find(|&(_, t)| t == return_type) {
+            if super_source.is_real() {
+                self.arena.exprs[call.idx()].source = super_source.with_kind(Desugaring::DelegatingConstructorCall);
+            }
+        }
     }
 
     /// `FirCallResolver.resolveAnnotationCall` + completion + argument mapping.
