@@ -21,6 +21,7 @@
 //! - FirImplicitBodyResolve.kt, ReturnTypeCalculator.kt → [`implicit`]
 //! - ConeDiagnostics.kt, ConeSimpleDiagnostic.kt → [`cone`]
 //! - ErrorNodeDiagnosticCollectorComponent.kt, coneDiagnosticToFirDiagnostic.kt → [`errors`]
+//! - ControlFlowAnalysisDiagnosticComponent.kt, analysis/cfa/** (checkers) → [`cfa`]
 //! - (lint API) → [`model`]
 //!
 //! # Resolved bodies
@@ -53,6 +54,7 @@
 //! body resolved twice by racing threads reports once.
 
 pub mod calls_bridge;
+pub mod cfa;
 pub mod cone;
 pub mod context;
 pub mod control_flow;
@@ -132,6 +134,8 @@ pub struct FileBodies {
     /// Output of the JVM checkers that no diagnostic setting influenced (see
     /// `checkers::check_file_settings_independent`), shared by every consumer of the file.
     checker_diagnostics: OnceLock<Vec<crate::diagnostics::Diagnostic>>,
+    /// Results of the control-flow analyses run while the bodies were resolved (see `cfa`).
+    cfa: parking_lot::Mutex<cfa::CfaResults>,
 }
 
 /// The body resolution phases over all sessions of a resolver: scope sessions and the store of
@@ -158,7 +162,7 @@ impl BodyPhase {
         let mut files: Vec<Option<FileBodies>> = (0..max).map(|_| None).collect();
         for s in &r.sessions {
             for f in &s.sources.files {
-                files[f.id.idx()] = Some(FileBodies { bodies: f.bodies.iter().map(|_| OnceLock::new()).collect(), unreachable_code: Default::default(), checker_diagnostics: OnceLock::new() });
+                files[f.id.idx()] = Some(FileBodies { bodies: f.bodies.iter().map(|_| OnceLock::new()).collect(), unreachable_code: Default::default(), checker_diagnostics: OnceLock::new(), cfa: Default::default() });
             }
         }
         let call_sessions = r.sessions.iter().map(|_| OnceLock::new()).collect();
@@ -263,6 +267,28 @@ impl BodyPhase {
     /// subgraph of several declarations' graphs).
     pub fn unreachable_code(&self, file: FileId) -> Vec<ktrs_sema::hir::Source> {
         self.file_bodies(file).unreachable_code.lock().clone()
+    }
+
+    /// Records the diagnostics of a control-flow analysis unit of `file` (the first result of a
+    /// unit wins: a declaration can be resolved by racing computations).
+    pub(crate) fn record_cfa_diagnostics(&self, file: FileId, unit: cfa::CfaUnit, diagnostics: Vec<crate::diagnostics::Diagnostic>) {
+        self.file_bodies(file).cfa.lock().record_diagnostics(unit, diagnostics);
+    }
+
+    /// Records what the initialization graph of `owner` says about its properties.
+    pub(crate) fn record_property_initialization(&self, file: FileId, owner: cfa::InitializationOwner, facts: cfa::PropertyInitialization) {
+        self.file_bodies(file).cfa.lock().record_initialization(owner, facts);
+    }
+
+    /// The diagnostics of the control-flow analyses of a file, in no particular order.
+    pub fn cfa_diagnostics(&self, file: FileId) -> Vec<crate::diagnostics::Diagnostic> {
+        self.file_bodies(file).cfa.lock().diagnostics().cloned().collect()
+    }
+
+    /// The initialization facts of a class of `file`, or of the file's top-level properties
+    /// (`None`); `None` when its initialization was not analyzed.
+    pub fn property_initialization(&self, file: FileId, owner: cfa::InitializationOwner) -> Option<cfa::PropertyInitialization> {
+        self.file_bodies(file).cfa.lock().initialization(owner).cloned()
     }
 
     /// The settings-independent checker output of a file, if recorded.

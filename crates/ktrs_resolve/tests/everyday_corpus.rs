@@ -22,6 +22,8 @@
 //! - `KTRS_EVERYDAY_REPORT=1` prints the report (totals, per-kind table, missed factories ranked
 //!   by number of cases); `KTRS_EVERYDAY_OUT=<file>` writes it to a file.
 //! - `KTRS_EVERYDAY_FILTER=<substring of kind/name>` runs a subset.
+//! - `KTRS_EVERYDAY_DIR=<corpus root>` measures another corpus of the same layout (the mutants
+//!   of `scripts/mutants.sh`): the report is produced, nothing is compared with a list.
 //! - `KTRS_EVERYDAY_BLESS=1` rewrites `KNOWN_GAPS.txt` from the current differences. It never
 //!   adds a `false-alarm` or a `crash`: those are added by hand, after a look at the case.
 
@@ -38,7 +40,10 @@ use ktrs_sema::hir::FileId;
 const KNOWN_GAPS: &str = "KNOWN_GAPS.txt";
 
 fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/everyday")
+    match std::env::var_os("KTRS_EVERYDAY_DIR") {
+        Some(dir) => PathBuf::from(dir),
+        None => Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/everyday"),
+    }
 }
 
 /// A diagnostic position and factory; `file` is empty in single-file cases.
@@ -407,6 +412,10 @@ fn everyday_corpus() {
     }
     if let Some(out) = std::env::var_os("KTRS_EVERYDAY_OUT") {
         std::fs::write(&out, &text).unwrap_or_else(|e| panic!("{}: {e}", Path::new(&out).display()));
+    }
+
+    if std::env::var_os("KTRS_EVERYDAY_DIR").is_some() {
+        return;
     }
 
     let known_path = root.join(KNOWN_GAPS);

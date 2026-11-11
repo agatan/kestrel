@@ -72,7 +72,8 @@ impl BodyResolver {
     /// declarations of the file arena (local declarations are subgraphs of those).
     pub(super) fn record_unreachable_code(&self, cfg: &Cfg, owner: Option<DeclKey>, graph: Option<GraphId>) {
         let Some(graph) = graph else { return };
-        if owner.is_some_and(|k| k.body.is_some()) {
+        // A body resolved again for the initialization analysis was recorded the first time.
+        if owner.is_some_and(|k| k.body.is_some()) || self.cfa_is_replaying() {
             return;
         }
         let mut dead = Vec::new();

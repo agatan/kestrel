@@ -7,6 +7,8 @@
 # one JVM and writes `<case>.txt` (baseline) or, for another version, `<case>.<version>.txt`
 # where the output differs from the baseline. The filter is a substring of `<kind>/<name>`.
 # Exit status 1 when kotlinc rejects a case under `valid/` or accepts another one.
+# EVERYDAY_ROOT=<dir> names another corpus root and EVERYDAY_CLASSIFY=1 accepts cases of unknown
+# validity (both for scripts/mutants.sh).
 set -eu
 baseline=2.4.21
 version=${1:-$baseline}
@@ -30,4 +32,4 @@ classpath=$classpath:$(jar org.jetbrains annotations)
 classes=$(mktemp -d)
 trap 'rm -rf "$classes"' EXIT
 javac -d "$classes" -cp "$classpath" "$root/scripts/everyday/EverydayKotlinc.java"
-java -Xss8m -Xmx2g -cp "$classpath:$classes" EverydayKotlinc "$root/crates/ktrs_resolve/tests/everyday" "$stdlib" "$version" "$baseline" "$filter"
+java -Xss8m -Xmx2g ${EVERYDAY_CLASSIFY:+-Deveryday.classify=true} -cp "$classpath:$classes" EverydayKotlinc "${EVERYDAY_ROOT:-$root/crates/ktrs_resolve/tests/everyday}" "$stdlib" "$version" "$baseline" "$filter"

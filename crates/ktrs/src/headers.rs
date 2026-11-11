@@ -44,9 +44,11 @@ fn execute(args: &[String]) -> Result<(), String> {
         "experimental: JVM header generation is not yet a replacement for kotlinc -Xheader-mode"
     );
     let started = Instant::now();
-    let compilation = load_compilation(Path::new(&input), task.as_deref())?;
+    let mut compilation = load_compilation(Path::new(&input), task.as_deref())?;
     // Unlike check, deliberately retain upstream compilation outputs as binary inputs.
     // A Gradle task supplies freshly emitted upstream headers on this explicit classpath.
+    // The compilation is the only one of its project: no classpath entry stands for it.
+    compilation.outputs = vec![compilation.destination.clone()];
     for path in compilation
         .sources
         .iter()
@@ -275,6 +277,7 @@ fn compiler_args(text: &str) -> Result<Compilation, String> {
         libraries: vec![],
         friend_paths: vec![],
         destination: cwd.join("build/headers"),
+        outputs: vec![],
         language_version: None,
         api_version: None,
         jvm_target: None,

@@ -105,3 +105,15 @@ adding or changing cases, run the script again for each version that has keyed f
 For a Kotlin upgrade: run the script with the new version, read the keyed files it writes, then
 change `baseline` in the script, regenerate, delete the keyed files of the new baseline and
 review the diff of the `.txt` files together with `KNOWN_GAPS.txt`.
+
+## Mutants
+
+`scripts/mutants.sh` measures the same property on a larger, machine-made sample: it mutates
+the valid cases of this corpus with 39 operators that imitate edits gone wrong
+(`scripts/mutants.py`: a renamed reference, a dropped argument or `return`, a changed type,
+`var` to `val`, a removed modifier, import, initializer or `when` branch, an unbalanced brace,
+...), lets kotlinc 2.4.21 decide which mutants it rejects and with which diagnostics, and runs
+this test's report on them (`KTRS_EVERYDAY_DIR`), the operator being the kind. Mutants kotlinc
+accepts are valid cases: an error of ktrs there is a false alarm. About 6,100 mutants, 20
+minutes of kotlinc; the output (`target/mutants/`, `report.txt`) is not committed. A gap found
+there becomes a hand-written case here when it is fixed.

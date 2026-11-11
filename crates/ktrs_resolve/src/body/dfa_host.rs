@@ -344,8 +344,36 @@ impl DfaHost for BodyResolver {
 
     fn report_smartcast_to_type_variable(&mut self, _e: ExprRef) {}
 
-    fn this_delegation_target(&self, _constructor: DeclKey) -> Option<DeclKey> {
-        None
+    fn this_delegation_target(&self, constructor: DeclKey) -> Option<DeclKey> {
+        // The resolved delegated constructor call: the root of its published body for a
+        // non-local constructor, the updated declaration of a local one.
+        let (arena, root) = match constructor.body {
+            None => {
+                let DeclKind::Constructor(c) = &self.file.decl(constructor.decl).kind else { return None };
+                let published = self.phase.resolved(self.file.id, c.delegated_call?.body)?;
+                (&published.arena, published.root)
+            }
+            Some(_) => {
+                let arena = self.arena_of(constructor.body)?;
+                let DeclKind::Constructor(c) = &arena.decls.get(constructor.decl.idx())?.kind else { return None };
+                (arena, c.delegated_call?.root)
+            }
+        };
+        let ExprKind::DelegatedConstructorCall { is_this: true, callee, .. } = &arena.exprs.get(root.idx())?.kind else { return None };
+        let target = match callee {
+            Reference::ResolvedNamed { symbol: ResolvedSymbol::Callable(c), .. } => *c,
+            Reference::ResolvedError(e) => e.symbol.callable()?,
+            _ => return None,
+        };
+        if target.kind() != CallableKind::Constructor {
+            return None;
+        }
+        // A constructor declared in the same class (the same arena of this file).
+        match target.data().origin {
+            Origin::Source { file, decl, .. } if file == self.file.id && constructor.body.is_none() => Some(DeclKey { body: None, decl }),
+            Origin::Local { file, body, decl, .. } if file == self.file.id && constructor.body == Some(body) => Some(DeclKey { body: Some(body), decl }),
+            _ => None,
+        }
     }
 
     fn anonymous_function_last_statement(&self, f: DeclKey) -> LambdaLastStatement {

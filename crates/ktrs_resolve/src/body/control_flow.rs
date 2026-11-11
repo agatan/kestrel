@@ -24,12 +24,14 @@ impl BodyResolver {
         let lp = crate::dfa::cfg::LoopRef { expr: self.xref(id), is_do_while: false };
         let key = crate::dfa::host::LoopKey { body: self.body_id.expect("loop in a body"), expr: id };
         let cr0 = self.xref(condition);
+        self.cfa_enter_loop(lp.expr);
         self.with_dfa(|d, h| d.enter_while_loop(h, lp, key, cr0));
         let c = self.transform_expr(condition, self.boolean_mode());
         let (cr, cv) = (self.xref(c), self.boolean_literal_value(c));
         self.with_dfa(|d, h| d.exit_while_loop_condition(h, lp, cr, cv));
         let b = self.transform_expr(block, ResolutionMode::ContextIndependent);
         self.with_dfa(|d, h| d.exit_while_loop(h, lp));
+        self.cfa_exit_repeatable();
         if let ExprKind::While { condition, block, .. } = &mut self.e_mut(id).kind {
             *condition = c;
             *block = b;
@@ -45,12 +47,14 @@ impl BodyResolver {
         let key = crate::dfa::host::LoopKey { body: self.body_id.expect("loop in a body"), expr: id };
         self.for_block(|this| {
             let cr0 = this.xref(condition);
+            this.cfa_enter_loop(lp.expr);
             this.with_dfa(|d, h| d.enter_do_while_loop(h, lp, key, cr0));
             this.transform_block_in_current_scope(block, ResolutionMode::ContextIndependent);
             this.with_dfa(|d, h| d.enter_do_while_loop_condition(h, lp));
             let c = this.transform_expr(condition, this.boolean_mode());
             let (cr, cv) = (this.xref(c), this.boolean_literal_value(c));
             this.with_dfa(|d, h| d.exit_do_while_loop(h, lp, cr, cv));
+            this.cfa_exit_repeatable();
             if let ExprKind::DoWhile { condition, .. } = &mut this.e_mut(id).kind {
                 *condition = c;
             }
@@ -270,7 +274,9 @@ impl BodyResolver {
         let jump = match target {
             ReturnTarget::Function(r) => Some(crate::dfa::cfg::JumpTarget::Return { function: self.decl_ref_key(r), is_anonymous: false }),
             ReturnTarget::AnonymousFunction(r) => Some(crate::dfa::cfg::JumpTarget::Return { function: self.decl_ref_key(r), is_anonymous: true }),
-            ReturnTarget::Error(_) => None,
+            // A `return` to an error target is still a jump: the code after it is dead (no edge
+            // leaves the node).
+            ReturnTarget::Error(_) => Some(crate::dfa::cfg::JumpTarget::Error),
         };
         if let Some(t) = jump {
             self.dfa.enter_jump(t);

@@ -25,6 +25,7 @@ macro_rules! features {
     )*};
 }
 
+const V2_0: Option<LanguageVersion> = Some(LanguageVersion::KOTLIN_2_0);
 const V2_1: Option<LanguageVersion> = Some(LanguageVersion::KOTLIN_2_1);
 const V2_4: Option<LanguageVersion> = Some(LanguageVersion::KOTLIN_2_4);
 const V2_5: Option<LanguageVersion> = Some(LanguageVersion::KOTLIN_2_5);
@@ -52,6 +53,9 @@ features! {
     MultiPlatformProjects = None,
     CompanionExtensions = None,
     FullValueClasses = None,
+    ForbidInitializationBeforeDeclarationInAnonymous = V2_4,
+    ProhibitOpenValDeferredInitialization = V2_0,
+    ProhibitMissedMustBeInitializedWhenThereIsNoPrimaryConstructor = V2_0,
 }
 
 /// `languageVersionSettings.supportsFeature(feature)`.
