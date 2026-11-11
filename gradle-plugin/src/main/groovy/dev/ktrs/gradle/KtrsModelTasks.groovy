@@ -38,6 +38,11 @@ class CompilationInput {
     FileCollection friendPaths
     FileCollection pluginClasspath
     Object destination
+    /**
+     * The files that stand for this compilation on the classpaths of other compilations (its
+     * destination among them); ktrs replaces them by the sources (see [ClasspathArtifacts]).
+     */
+    FileCollection outputs
     Object moduleName
     Object languageVersion
     Object apiVersion
@@ -67,17 +72,19 @@ class CompilationInput {
             }
         }
         // kotlinc sees the Java sources through the Java source roots: `task.sources` lists Kotlin files only.
-        def javaCompile = task.project.tasks.findByName(task.name.replaceFirst(/Kotlin$/, 'Java'))
+        def javaTask = task.project.tasks.findByName(task.name.replaceFirst(/Kotlin$/, 'Java'))
+        def javaCompile = javaTask instanceof JavaCompile ? (JavaCompile) javaTask : null
         new CompilationInput(
             project: task.project.path,
             projectDir: task.project.projectDir.absolutePath,
             task: task.name,
             sources: task.sources,
-            javaSources: javaCompile instanceof JavaCompile ? javaCompile.source : null,
+            javaSources: javaCompile?.source,
             libraries: task.libraries,
             friendPaths: task.friendPaths,
             pluginClasspath: task.pluginClasspath,
             destination: task.destinationDirectory,
+            outputs: ClasspathArtifacts.outputs(task, javaCompile),
             moduleName: opts.moduleName,
             languageVersion: opts.languageVersion,
             apiVersion: opts.apiVersion,
@@ -107,6 +114,7 @@ class CompilationInput {
             libraries       : paths(libraries),
             friendPaths     : paths(friendPaths),
             destination     : destination.get().asFile.absolutePath,
+            outputs         : paths(outputs),
             languageVersion : KtrsPlugin.optValue(languageVersion),
             apiVersion      : KtrsPlugin.optValue(apiVersion),
             jvmTarget       : KtrsPlugin.optValue(jvmTarget),
@@ -194,8 +202,10 @@ class DetektInput {
  * Up to date unless the sources (by path and content, which Gradle fingerprints from its file
  * system snapshots instead of walking the directories) or the rest of the entries ([resolved]:
  * classpaths, options) changed. The source trees, as inputs, make the part depend on the source
- * generators (KSP, ...: the build dependencies of the compile tasks' sources). With
- * `-Pktrs.skipGenerators` they are not inputs, generators do not run and the part always runs.
+ * generators (KSP, ...: the build dependencies of the compile tasks' sources); the part also
+ * depends on the tasks that build classpath entries ktrs reads as binaries
+ * ([ClasspathArtifacts#prerequisites]). With `-Pktrs.skipGenerators` the sources are not inputs,
+ * neither generators nor classpath artifacts are built, and the part always runs.
  */
 abstract class KtrsModelPartTask extends DefaultTask {
     @Internal abstract ListProperty<CompilationInput> getCompilations()

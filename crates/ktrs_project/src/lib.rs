@@ -3,8 +3,9 @@
 //!
 //! kotlinc sees other modules of the same build as compiled class directories on the
 //! classpath. ktrs analyzes the whole project from source instead: classpath entries that are
-//! the output directory of another compilation become a source dependency on that
-//! compilation's session.
+//! an output of another compilation (`Compilation::outputs`, decided by the Gradle plugin from
+//! Gradle's task model) become a source dependency on that compilation's session. They need not
+//! exist. Every other entry is a binary: a jar or directory that has to exist to be read.
 
 use std::path::{Path, PathBuf};
 
@@ -84,6 +85,12 @@ pub struct Compilation {
     pub libraries: Vec<PathBuf>,
     pub friend_paths: Vec<PathBuf>,
     pub destination: PathBuf,
+    /// The files that stand for this compilation on other compilations' classpaths: its
+    /// destination and the other outputs of its source set (Java classes, resources, the source
+    /// set's jar). The Gradle plugin lists them (`ClasspathArtifacts.groovy`); a model of a
+    /// whole build without them is rejected (`Project::from_model`).
+    #[serde(default)]
+    pub outputs: Vec<PathBuf>,
     pub language_version: Option<String>,
     pub api_version: Option<String>,
     pub jvm_target: Option<String>,
@@ -308,24 +315,6 @@ fn detect_plugins(c: &Compilation) -> Vec<KnownPlugin> {
     v
 }
 
-/// Output directories of a compilation that may appear on other compilations' classpaths:
-/// the Kotlin destination and the sibling Java/resources output dirs of the same source set.
-fn output_dirs(c: &Compilation) -> Vec<PathBuf> {
-    let mut v = vec![c.destination.clone()];
-    // build/classes/kotlin/<sourceSet> -> build/classes/java/<sourceSet>
-    if let (Some(set), Some(kotlin_dir)) = (c.destination.file_name(), c.destination.parent()) {
-        if kotlin_dir.file_name().is_some_and(|n| n == "kotlin") {
-            if let Some(classes) = kotlin_dir.parent() {
-                v.push(classes.join("java").join(set));
-                if let Some(build) = classes.parent() {
-                    v.push(build.join("resources").join(set));
-                }
-            }
-        }
-    }
-    v
-}
-
 impl Project {
     pub fn from_model(model: GradleModel) -> Result<Project, ModelError> {
         let mut failed = Vec::new();
@@ -341,36 +330,22 @@ impl Project {
             })
             .collect();
         let model = GradleModel { root_dir: model.root_dir, gradle_version: model.gradle_version, compilations: Vec::new(), detekt: model.detekt };
-        let mut by_output: FxHashMap<PathBuf, SessionIdx> = FxHashMap::default();
+        // Which compilation a classpath entry stands for. Only the model says so: a jar in a
+        // project's `build/libs` may as well be a repackaged one that has to be read as it is.
+        let mut by_output: FxHashMap<&Path, SessionIdx> = FxHashMap::default();
         for (i, c) in compilations.iter().enumerate() {
-            for d in output_dirs(c) {
-                by_output.insert(d, SessionIdx(i as u32));
+            if !c.outputs.contains(&c.destination) {
+                return Err(ModelError(format!(
+                    "{}:{}: the model does not list the outputs of this compilation; it was exported by an older dev.ktrs Gradle plugin: export it again with the plugin of this ktrs version",
+                    c.project.trim_end_matches(':'),
+                    c.task
+                )));
+            }
+            for output in &c.outputs {
+                by_output.entry(output).or_insert(SessionIdx(i as u32));
             }
         }
-        // Jars of project dependencies (`<projectDir>/build/libs/*.jar`, built by the `jar` and
-        // `testFixturesJar` tasks): they package the main / testFixtures source set outputs.
-        let mut by_project_source_set: FxHashMap<(PathBuf, &std::ffi::OsStr), SessionIdx> = FxHashMap::default();
-        for (i, c) in compilations.iter().enumerate() {
-            if let Some(set) = c.destination.file_name() {
-                by_project_source_set.entry((c.project_dir.clone(), set)).or_insert(SessionIdx(i as u32));
-            }
-        }
-        let producer = |lib: &PathBuf| -> Option<SessionIdx> {
-            if let Some(&s) = by_output.get(lib) {
-                return Some(s);
-            }
-            if lib.extension()? != "jar" {
-                return None;
-            }
-            let libs = lib.parent()?;
-            let build = libs.parent()?;
-            if libs.file_name()? != "libs" || build.file_name()? != "build" {
-                return None;
-            }
-            let stem = lib.file_stem()?.to_str()?;
-            let set = if stem.ends_with("-test-fixtures") { "testFixtures" } else { "main" };
-            by_project_source_set.get(&(build.parent()?.to_path_buf(), std::ffi::OsStr::new(set))).copied()
-        };
+        let producer = |lib: &PathBuf| -> Option<SessionIdx> { by_output.get(lib.as_path()).copied() };
         let mut sessions = Vec::with_capacity(compilations.len());
         for (i, c) in compilations.iter().enumerate() {
             let idx = SessionIdx(i as u32);
@@ -460,6 +435,7 @@ mod tests {
             libraries: vec![],
             friend_paths: vec![],
             destination: "/p/a/build/classes/kotlin/main".into(),
+            outputs: vec!["/p/a/build/classes/kotlin/main".into()],
             language_version: None,
             api_version: None,
             jvm_target: Some("21".into()),
@@ -476,7 +452,6 @@ mod tests {
         assert_eq!(s.warning_levels.get("USELESS_CAST"), Some(&WarningLevel::Error));
         assert_eq!(s.annotation_default_target.as_deref(), Some("param-property"));
         assert!(s.unknown_args.is_empty());
-        assert_eq!(output_dirs(&c)[1], PathBuf::from("/p/a/build/classes/java/main"));
     }
 
     #[test]
@@ -487,7 +462,7 @@ mod tests {
         std::fs::write(kotlin.join("org/koin/ksp/generated/Module.kt"), "package org.koin.ksp.generated\n").unwrap();
         let src = dir.join("src/main/kotlin/A.kt");
         let json = format!(
-            r#"{{"rootDir":"{d}","gradleVersion":"9","compilations":[{{"project":":","projectDir":"{d}","task":"compileKotlin","sources":["{src}"],"libraries":[],"friendPaths":[],"destination":"{d}/build/classes/kotlin/main","kspOutputDirs":["{k}","{d}/build/generated/ksp/main/java"]}}],"detekt":[]}}"#,
+            r#"{{"rootDir":"{d}","gradleVersion":"9","compilations":[{{"project":":","projectDir":"{d}","task":"compileKotlin","sources":["{src}"],"libraries":[],"friendPaths":[],"destination":"{d}/build/classes/kotlin/main","outputs":["{d}/build/classes/kotlin/main"],"kspOutputDirs":["{k}","{d}/build/generated/ksp/main/java"]}}],"detekt":[]}}"#,
             d = dir.display(),
             src = src.display(),
             k = kotlin.display()
@@ -498,24 +473,73 @@ mod tests {
         assert_eq!(p.sessions[0].kotlin_sources, vec![src, kotlin.join("org/koin/ksp/generated/Module.kt")]);
     }
 
+    /// A compilation entry of a project in `/p/<project>`: `outputs` are relative to its build
+    /// directory, `libraries` absolute.
+    fn compilation(project: &str, set: &str, outputs: &[&str], libraries: &[&str]) -> String {
+        let build = format!("/p/{project}/build");
+        let quoted = |paths: Vec<String>| paths.iter().map(|p| format!("\"{p}\"")).collect::<Vec<_>>().join(",");
+        format!(
+            r#"{{"project":":{project}","projectDir":"/p/{project}","task":"compile{set}Kotlin","sources":[],"libraries":[{libs}],"friendPaths":[],"destination":"{build}/classes/kotlin/{set}","outputs":[{outputs}]}}"#,
+            libs = quoted(libraries.iter().map(|l| l.to_string()).collect()),
+            outputs = quoted(std::iter::once(format!("{build}/classes/kotlin/{set}")).chain(outputs.iter().map(|o| format!("{build}/{o}"))).collect()),
+        )
+    }
+
+    fn project(compilations: &[String]) -> Result<Project, ModelError> {
+        let json = format!(r#"{{"rootDir":"/p","gradleVersion":"9","compilations":[{}],"detekt":[]}}"#, compilations.join(","));
+        Project::from_model(serde_json::from_str(&json).unwrap())
+    }
+
     #[test]
-    fn project_jars_map_to_their_source_sets() {
-        let compilation = |project_dir: &str, set: &str, libraries: &[&str]| {
-            format!(
-                r#"{{"project":":x","projectDir":"{project_dir}","task":"compile{set}Kotlin","sources":[],"libraries":[{libs}],"friendPaths":[],"destination":"{project_dir}/build/classes/kotlin/{set}"}}"#,
-                libs = libraries.iter().map(|l| format!("\"{l}\"")).collect::<Vec<_>>().join(",")
-            )
-        };
-        let json = format!(
-            r#"{{"rootDir":"/p","gradleVersion":"9","compilations":[{},{},{}],"detekt":[]}}"#,
-            compilation("/p/lib", "main", &[]),
-            compilation("/p/lib", "testFixtures", &["/p/lib/build/libs/lib.jar"]),
-            compilation("/p/app", "main", &["/p/lib/build/libs/lib.jar", "/p/lib/build/libs/lib-test-fixtures.jar", "/m/other.jar"]),
-        );
-        let model: GradleModel = serde_json::from_str(&json).unwrap();
-        let p = Project::from_model(model).unwrap();
+    fn outputs_of_a_compilation_become_source_dependencies() {
+        let p = project(&[
+            compilation("lib", "main", &["classes/java/main", "resources/main", "libs/lib.jar"], &[]),
+            compilation("lib", "testFixtures", &["libs/lib-test-fixtures.jar"], &["/p/lib/build/libs/lib.jar"]),
+            compilation(
+                "app",
+                "main",
+                &[],
+                &["/p/lib/build/classes/kotlin/main", "/p/lib/build/classes/java/main", "/p/lib/build/libs/lib-test-fixtures.jar", "/m/other.jar"],
+            ),
+        ])
+        .unwrap();
         assert_eq!(p.sessions[1].source_dependencies, vec![SessionIdx(0)]);
         assert_eq!(p.sessions[2].source_dependencies, vec![SessionIdx(0), SessionIdx(1)]);
         assert_eq!(p.sessions[2].binary_classpath, vec![PathBuf::from("/m/other.jar")]);
+    }
+
+    /// The model decides, not the location or name of a file: a jar in a project's `build/libs`
+    /// that is not an output of its compilation (a repackaged jar published in place of the
+    /// source set's jar) is read as a binary.
+    #[test]
+    fn a_project_jar_that_is_not_an_output_is_a_binary() {
+        let p = project(&[
+            compilation("lib", "main", &["libs/lib-plain.jar"], &[]),
+            compilation("app", "main", &[], &["/p/lib/build/libs/lib.jar", "/p/lib/build/libs/lib-plain.jar"]),
+        ])
+        .unwrap();
+        assert_eq!(p.sessions[1].source_dependencies, vec![SessionIdx(0)]);
+        assert_eq!(p.sessions[1].binary_classpath, vec![PathBuf::from("/p/lib/build/libs/lib.jar")]);
+    }
+
+    /// A compilation without sources (an aggregating project) is a session like any other: its
+    /// outputs, which no build ever creates, are not binaries of its dependents.
+    #[test]
+    fn outputs_of_a_compilation_without_sources_are_not_binaries() {
+        let p = project(&[
+            compilation("empty", "main", &["classes/java/main", "libs/empty.jar"], &[]),
+            compilation("app", "main", &[], &["/p/empty/build/classes/kotlin/main", "/p/empty/build/classes/java/main", "/p/empty/build/libs/empty.jar"]),
+        ])
+        .unwrap();
+        assert!(p.sessions[0].kotlin_sources.is_empty());
+        assert_eq!(p.sessions[1].source_dependencies, vec![SessionIdx(0)]);
+        assert!(p.sessions[1].binary_classpath.is_empty());
+    }
+
+    #[test]
+    fn a_model_without_outputs_is_rejected() {
+        let json = r#"{"rootDir":"/p","gradleVersion":"9","compilations":[{"project":":lib","projectDir":"/p/lib","task":"compileKotlin","sources":[],"libraries":[],"friendPaths":[],"destination":"/p/lib/build/classes/kotlin/main"}],"detekt":[]}"#;
+        let error = Project::from_model(serde_json::from_str(json).unwrap()).err().expect("rejected").to_string();
+        assert!(error.starts_with(":lib:compileKotlin: the model does not list the outputs"), "{error}");
     }
 }

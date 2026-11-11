@@ -32,7 +32,10 @@ import org.gradle.api.provider.Property
  *
  * Source generators (KSP, code generators: the build dependencies of the compile tasks' sources)
  * run when their inputs changed, without compiling anything that was compiled before (see
- * [SkipCompiledOutputs]); `-Pktrs.skipGenerators` never runs them. Experimental: with
+ * [SkipCompiledOutputs]). Classpath entries that are built by this build and are not the output
+ * of an exported compilation (shadow jars, jars of generated classes, plain Java projects) are
+ * built too, so that every compilation can be checked from a clean checkout (see
+ * [ClasspathArtifacts]). `-Pktrs.skipGenerators` runs neither. Experimental: with
  * `ktrs { experimentalHeaders = true }` (or `-Pktrs.experimentalHeaders=true`) generators read
  * classes emitted by `ktrs headers` instead of compiled classes (see [KtrsHeaders]).
  */
@@ -120,6 +123,7 @@ class KtrsPlugin implements Plugin<Project> {
             task.detekt.set(p.provider { p.tasks.matching { isDetektTask(it) }.collect { DetektInput.of(it) } })
             task.detekt.finalizeValueOnRead()
             task.skipGenerators.set(skipGenerators.map { true }.orElse(false))
+            task.dependsOn { skipGenerators.isPresent() ? [] : ClasspathArtifacts.prerequisites(p) }
             task.outputFile.set(p.layout.buildDirectory.file('ktrs/model-part.json'))
         }
     }

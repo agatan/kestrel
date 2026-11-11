@@ -24,6 +24,12 @@ import java.util.concurrent.ConcurrentHashMap
  * feeds still run: stale classes make generators skip or misgenerate (a processor defers symbols
  * whose types it cannot resolve). Interim until ktrs emits the header classes itself.
  *
+ * The producers the model depends on directly are never skipped: they build classpath entries
+ * that ktrs itself reads ([ClasspathArtifacts#prerequisites]), so a stale one would change the
+ * verdict. Gradle's own up-to-date check decides for them (it also sees changes that are not
+ * source edits: the version of a library repackaged into a shadow jar, the jar's configuration);
+ * the producers that feed them follow the rule above.
+ *
  * The task graph only attaches an `onlyIf` to each producer (with the paths of its producer
  * dependencies); the decision is taken when the task is about to run, after its dependencies
  * ran, from the files on disk and the producers that ran in this build ([ProducersRun]). It is
@@ -34,12 +40,15 @@ class SkipCompiledOutputs {
         def ran = root.gradle.sharedServices.registerIfAbsent('ktrsProducersRun', ProducersRun) {}
         root.gradle.taskGraph.whenReady { graph ->
             if (!graph.allTasks.any { it.name == 'ktrsModel' || it.name == 'ktrsCheck' }) return
+            def prerequisites = graph.allTasks.findAll { it instanceof KtrsModelPartTask }.collectMany { graph.getDependencies(it) } as Set
             graph.allTasks.each { Task t ->
                 if (!isClassProducer(t)) return
                 def upstream = graph.getDependencies(t).findAll { isClassProducer(it) }.collect { it.path }
+                def prerequisite = t in prerequisites
                 t.usesService(ran)
-                t.onlyIf('ktrs: no output yet, sources newer than outputs, or a producer it depends on ran',
-                    new ProducerRuns(ran: ran, upstream: upstream))
+                t.onlyIf(prerequisite ? 'ktrs: builds a classpath entry that ktrs reads' :
+                    'ktrs: no output yet, sources newer than outputs, or a producer it depends on ran',
+                    new ProducerRuns(ran: ran, upstream: upstream, prerequisite: prerequisite))
             }
         }
     }
@@ -107,11 +116,14 @@ abstract class ProducersRun implements BuildService<BuildServiceParameters.None>
 class ProducerRuns implements Spec<Task> {
     Provider<ProducersRun> ran
     List<String> upstream
+    /** The model depends on the task directly: it is never skipped (Gradle's up-to-date check decides). */
+    boolean prerequisite
 
     @Override boolean isSatisfiedBy(Task t) {
+        // The producers it feeds follow the same rule for a prerequisite as for any producer.
         def run = decide(t)
         if (run) ran.get().paths << t.path
-        run
+        run || prerequisite
     }
 
     private boolean decide(Task t) {

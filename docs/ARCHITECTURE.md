@@ -85,8 +85,13 @@ across the projects of a process, so binary dependencies are deserialized once p
 1. Load project model (Gradle plugin `dev.ktrs` in `gradle-plugin/`; cached by hash of
    build files). One *module session* per Kotlin compilation (main, test, testFixtures...)
    with its sources, classpath, friend paths, language settings, plugins. Classpath entries
-   that are other compilations' output directories are replaced by those compilations' source
-   sessions (we analyze the whole project from source).
+   that are outputs of another compilation are replaced by that compilation's source session
+   (we analyze the whole project from source). The model lists them per compilation
+   (`outputs`: the files its source set's compile, resources and jar tasks produce, taken from
+   Gradle's task model, never guessed from file names); they need not exist. Every other
+   classpath entry is read as a binary, so the Gradle plugin builds those that tasks of the
+   build produce (shadow or repackaged jars, jars of generated classes, plain Java projects:
+   `ClasspathArtifacts.groovy`) before the check; nothing else is compiled for the check.
 2. Parse + raw HIR build: parallel per file.
 3. Symbol index: package → top-level classifiers/callables per session.
 4. SUPERTYPES / TYPES / STATUS: header resolution, parallel per file; classifier lookups only.
