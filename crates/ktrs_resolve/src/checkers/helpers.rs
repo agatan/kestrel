@@ -138,3 +138,22 @@ pub fn is_member_visible(ctx: &CheckerContext<'_>, member: ktrs_sema::symbols::C
         },
     }
 }
+
+/// `FirProperty.hasBackingField` of a property declared in `arena` (`isReferredViaField` is read
+/// from the resolved accessor bodies: without resolved bodies an accessor is taken not to refer
+/// to the field).
+pub fn has_backing_field(ctx: &CheckerContext<'_>, arena: super::context::Arena<'_>, p: &ktrs_sema::hir::PropertyDecl, symbol: ktrs_sema::symbols::CallableSymbol, status: &ktrs_sema::symbols::Status) -> bool {
+    let field = symbol.data().accessors.get().and_then(|a| a.backing_field);
+    crate::body::cfa::has_backing_field(
+        p,
+        status,
+        |d| arena.decl(d),
+        |code| {
+            let Some(field) = field else { return false };
+            match arena {
+                super::context::Arena::File(_) => ctx.bodies.resolved(code.body).is_some_and(|(body, _)| crate::body::cfa::arena_refers_to(body, field)),
+                super::context::Arena::Body(_, body) => crate::body::cfa::arena_refers_to(body, field),
+            }
+        },
+    )
+}

@@ -44,7 +44,7 @@ fn expression_checkers() -> ExpressionCheckers {
         when_expression: vec![exhaustive_when::exhaustive_when_checker],
         loop_jump: vec![super::expression::jumps::loop_jump_checker],
         return_expression: vec![super::expression::jumps::return_syntax_checker, type_mismatch::function_return_type_mismatch_checker],
-        variable_assignment: vec![type_mismatch::assignment_type_mismatch_checker],
+        variable_assignment: vec![super::expression::reassignment::reassignment_and_invisible_setter_checker, type_mismatch::assignment_type_mismatch_checker],
         block: vec![conflicts::conflicts_block_checker],
         annotation_call: vec![annotation_arguments::annotation_expression_checker],
         ..Default::default()

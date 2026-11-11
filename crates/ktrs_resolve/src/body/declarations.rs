@@ -62,6 +62,7 @@ impl BodyResolver {
         self.with_dfa(|d, h| {
             let g = d.exit_file(h);
             h.record_unreachable_code(&d.graph_builder.cfg, None, g);
+            h.cfa_file_completed(&d.graph_builder.cfg, g);
         });
     }
 
@@ -214,6 +215,7 @@ impl BodyResolver {
                 this.with_scopes_for_class(sym, Some(label), primary, |this| {
                     let key = this.decl_ref_key(r);
                     let build = !this.implicit_type_only;
+                    let cfa_mark = this.cfa_mark();
                     this.with_dfa(|d, h| d.enter_class(h, key, build));
                     this.with_container(Container::Class { symbol: sym, decl: key, is_anonymous_object: false }, |this| {
                         let jumps = is_local.then(|| this.enter_local_class_body(&c.declarations));
@@ -231,6 +233,7 @@ impl BodyResolver {
             if let Some(r) = d.exit_class(h, key) {
                 h.record_unreachable_code(&d.graph_builder.cfg, Some(key), Some(r.member_graph));
                 h.record_unreachable_code(&d.graph_builder.cfg, Some(key), r.static_graph);
+                h.cfa_class_completed(&d.graph_builder.cfg, key, sym, &r, cfa_mark);
             }
         });
                 })
@@ -325,6 +328,7 @@ impl BodyResolver {
             this.with_scopes_for_class(sym, None, None, |this| {
                 let key = this.decl_ref_key(r);
                 let build = !this.implicit_type_only;
+                let cfa_mark = this.cfa_mark();
                 this.with_dfa(|d, h| d.enter_class(h, key, build));
                 this.with_container(Container::Class { symbol: sym, decl: key, is_anonymous_object: true }, |this| {
                     let jumps = this.enter_local_class_body(&c.declarations);
@@ -339,6 +343,7 @@ impl BodyResolver {
             if let Some(r) = d.exit_class(h, key) {
                 h.record_unreachable_code(&d.graph_builder.cfg, Some(key), Some(r.member_graph));
                 h.record_unreachable_code(&d.graph_builder.cfg, Some(key), r.static_graph);
+                h.cfa_class_completed(&d.graph_builder.cfg, key, sym, &r, cfa_mark);
             }
         });
             })
@@ -500,6 +505,9 @@ impl BodyResolver {
         let _guard = computing.then(|| super::implicit::ComputingGuard::enter(sym));
         let tps: Vec<_> = sym.data().type_parameters.to_vec();
         let key = self.decl_ref_key(r);
+        let cfa_mark = self.cfa_mark();
+        // A body published by the IMPLICIT_TYPES phase was analyzed there (see `cfa`).
+        let cfa_body_is_published = matches!(r, DeclRef::File(_)) && f.body.is_some_and(|b| self.phase.resolved(self.file.id, b.body).is_some());
         self.with_type_parameters_of(&tps, |this| {
             this.with_container(Container::Callable { symbol: sym, decl: key, kind: CallableContainerKind::Function }, |this| {
                 if !this.implicit_type_only {
@@ -529,6 +537,11 @@ impl BodyResolver {
                     this.with_dfa(|d, h| {
             let g = d.exit_function(h, key);
             h.record_unreachable_code(&d.graph_builder.cfg, Some(key), g);
+            if cfa_body_is_published {
+                h.cfa_discard(cfa_mark);
+            } else {
+                h.cfa_function_completed(&d.graph_builder.cfg, key, g, cfa_mark);
+            }
         });
                 })
             })
@@ -660,6 +673,7 @@ impl BodyResolver {
         let sym = self.callable_symbol_of(r);
         let owning_class = self.context.containing_class_declarations.last().copied();
         let key = self.decl_ref_key(r);
+        let cfa_mark = self.cfa_mark();
         // `forConstructor`
         self.with_dfa(|d, h| d.enter_function(h, key));
         self.with_tower_data_mode(TowerDataMode::ConstructorHeader, |this| {
@@ -706,6 +720,7 @@ impl BodyResolver {
         self.with_dfa(|d, h| {
             let g = d.exit_function(h, key);
             h.record_unreachable_code(&d.graph_builder.cfg, Some(key), g);
+            h.cfa_function_completed(&d.graph_builder.cfg, key, g, cfa_mark);
         });
     }
 
@@ -826,6 +841,7 @@ impl BodyResolver {
         let _guard = computing.then(|| super::implicit::ComputingGuard::enter(sym));
         let tps: Vec<_> = sym.data().type_parameters.to_vec();
         let key = self.decl_ref_key(r);
+        let cfa_mark = self.cfa_mark();
         self.with_dfa(|d, h| d.enter_property(h, key));
         self.with_type_parameters_of(&tps, |this| {
             this.with_container(Container::Callable { symbol: sym, decl: key, kind: CallableContainerKind::Property }, |this| {
@@ -834,7 +850,16 @@ impl BodyResolver {
                 if let Some(init) = p.initializer {
                     let expected = sym.data().return_type.get().copied().filter(|_| !has_implicit_type);
                     let mode = ResolutionMode::with_expected_type_or_independent(expected);
-                    let (t, root) = this.for_property_initializer(|this| this.resolve_code(init, |this, root| this.transform_expr(root, mode)));
+                    // An initializer published by the IMPLICIT_TYPES phase has no nodes in the
+                    // graph of its class or file: see `cfa` "Implicit types".
+                    let replay = this.cfa_initializer_needs_replay(r, init);
+                    let (t, root) = this.for_property_initializer(|this| {
+                        if replay {
+                            this.cfa_replay(init, |this, root| this.transform_expr(root, mode))
+                        } else {
+                            this.resolve_code(init, |this, root| this.transform_expr(root, mode))
+                        }
+                    });
                     if let DeclRef::Local(d) = r {
                         if let DeclKind::Property(pd) = &mut this.arena.decls[d.idx()].kind {
                             pd.initializer = Some(Code { root, ..init });
@@ -849,6 +874,8 @@ impl BodyResolver {
                 if let Some(delegate) = p.delegate {
                     if matches!(r, DeclRef::File(_)) && this.phase.resolved(this.file.id, delegate.body).is_none() {
                         accessors_done = this.transform_file_delegated_property(r, sym, delegate, p.getter, p.setter, has_implicit_type);
+                    } else if matches!(r, DeclRef::File(_)) {
+                        this.cfa_opaque_delegate(r, delegate);
                     } else if matches!(r, DeclRef::Local(_)) {
                         let declared = sym.data().return_type.get().copied().filter(|_| !has_implicit_type);
                         this.transform_delegated_property_accessors(r, sym, delegate, p.getter, p.setter, declared, false);
@@ -889,6 +916,7 @@ impl BodyResolver {
         self.with_dfa(|d, h| {
             let g = d.exit_property(h, key);
             h.record_unreachable_code(&d.graph_builder.cfg, Some(key), g);
+            h.cfa_property_completed(&d.graph_builder.cfg, key, g, cfa_mark);
         });
     }
 
@@ -934,6 +962,7 @@ impl BodyResolver {
         let Some(sym) = self.accessor_symbol(accessor) else { return };
         let DeclKind::Property(p) = self.decl(property).kind.clone() else { unreachable!() };
         let key = self.decl_ref_key(accessor);
+        let cfa_mark = self.cfa_mark();
         let receiver = self.signature_of(property_sym).and_then(|s| s.receiver);
         let label = self.decl(property).name;
         let has_body = a.body.is_some() && !a.is_default;
@@ -990,6 +1019,7 @@ impl BodyResolver {
                 this.with_dfa(|d, h| {
             let g = d.exit_function(h, key);
             h.record_unreachable_code(&d.graph_builder.cfg, Some(key), g);
+            h.cfa_function_completed(&d.graph_builder.cfg, key, g, cfa_mark);
         });
             })
         });
@@ -1223,6 +1253,10 @@ impl BodyResolver {
         };
         let had_explicit_type = declared.is_some();
         self.with_dfa(|dfa, h| dfa.exit_local_variable_declaration(h, key, sym, initializer, had_explicit_type));
+        // `requiresInitialization(isForInitialization = false)`
+        if p.initializer.is_none() && p.delegate.is_none() && !p.is_catch_parameter {
+            self.cfa_declare_uninitialized_local(sym);
+        }
     }
 
     // ------------------------------------------------------------------ anonymous functions
@@ -1422,6 +1456,8 @@ impl BodyResolver {
         self.with_full_resolution(|this| this.with_tower_data_cleanup(|this| {
             this.context.add_local_scope(FirLocalScope::new());
             this.with_container(Container::Callable { symbol: sym, decl: key, kind: CallableContainerKind::AnonymousFunction }, |this| {
+                let cfa_mark = this.cfa_mark();
+                let cfa_repeatable = this.cfa_enter_anonymous_function(key);
                 this.with_dfa(|dfa, h| dfa.enter_function(h, key));
                 this.with_label_and_receiver_type(label, sym, receiver, &[], |this| {
                     let params = match &this.arena.decls[d.idx()].kind {
@@ -1450,7 +1486,11 @@ impl BodyResolver {
                 this.with_dfa(|dfa, h| {
             let g = dfa.exit_function(h, key);
             h.record_unreachable_code(&dfa.graph_builder.cfg, Some(key), g);
+            h.cfa_function_completed(&dfa.graph_builder.cfg, key, g, cfa_mark);
         });
+                if cfa_repeatable {
+                    this.cfa_exit_repeatable();
+                }
             })
         }));
     }
