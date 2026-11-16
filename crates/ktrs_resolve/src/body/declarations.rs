@@ -811,7 +811,9 @@ impl BodyResolver {
         let expected = match r {
             DeclRef::File(d) => match self.file_decl_symbol(d) {
                 Some(crate::source_provider::DeclSymbol::Callable(c)) => c.data().return_type.get().copied(),
-                _ => None,
+                // A `$$delegate_N` field of a class of the file has no symbol: its type ref is the
+                // delegated super type ref, already resolved with the class's super types.
+                _ => self.delegated_super_type_of_file_field(d),
             },
             DeclRef::Local(_) => self.resolve_type_ref_in_body(type_ref),
         };
@@ -826,10 +828,29 @@ impl BodyResolver {
                 }
                 let key = this.decl_ref_key(r);
                 this.with_dfa(|d, h| d.enter_field(h, key));
-                this.resolve_code(initializer, |this, root| this.transform_expr(root, mode));
+                let (_, root) = this.resolve_code(initializer, |this, root| this.transform_expr(root, mode));
+                // The resolved root (a smart cast may wrap it) replaces the raw one of a local field.
+                if let DeclRef::Local(d) = r {
+                    if let DeclKind::Field { initializer: init, .. } = &mut this.arena.decls[d.idx()].kind {
+                        *init = Code { root, ..*init };
+                    }
+                }
                 this.with_dfa(|d, h| d.exit_field(h, key));
             })
         });
+    }
+
+    /// The resolved super type a delegate field `d` of the containing class of the file stands
+    /// for (`delegate_fields` maps it to the index of its super type ref).
+    fn delegated_super_type_of_file_field(&self, d: ktrs_sema::hir::DeclId) -> Option<TypeId> {
+        let Some(crate::body::context::Container::Class { symbol, decl, .. }) = self.context.container_if_any() else { return None };
+        if decl.body.is_some() {
+            return None;
+        }
+        let DeclKind::Class(k) = &self.file.decl(decl.decl).kind else { return None };
+        let &(index, _) = k.delegate_fields.iter().find(|(_, f)| *f == d)?;
+        let types = symbol.data().supertypes.get().filter(|ts| ts.len() == k.super_types.len())?;
+        types.get(index as usize).copied()
     }
 
     // ------------------------------------------------------------------ properties

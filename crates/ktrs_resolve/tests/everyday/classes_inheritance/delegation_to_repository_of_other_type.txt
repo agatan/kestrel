@@ -1,0 +1,1 @@
+error: 14:44 [TYPE_MISMATCH] Type mismatch: inferred type is 'InMemoryRepository<Order>', but 'Repository<User>' was expected.

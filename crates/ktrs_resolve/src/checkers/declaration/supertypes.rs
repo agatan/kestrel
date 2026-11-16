@@ -1,6 +1,6 @@
 //! Port of compiler/fir/checkers/checkers.common/src/org/jetbrains/kotlin/fir/analysis/checkers/
 //! declaration/{FirSupertypesChecker,FirPrimaryConstructorSuperTypeChecker,
-//! FirSealedSupertypeChecker}.kt, syntax/FirDelegationInInterfaceSyntaxChecker.kt and
+//! FirSealedSupertypeChecker,FirDelegateFieldTypeMismatchChecker}.kt, syntax/FirDelegationInInterfaceSyntaxChecker.kt and
 //! checkers.jvm/.../FirJvmPrimaryConstructorSuperTypeCheckerPlatformComponent.kt from the Kotlin
 //! project (Copyright 2010-2026 JetBrains s.r.o. and Kotlin Programming Language contributors,
 //! Apache License 2.0). Modified: translated to Rust; the resolved types of the super type refs
@@ -357,5 +357,27 @@ pub fn delegation_in_interface_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_
         if !source.node.is_none() && ctx.tree.parent(NodeId(source.node.0)).is_some_and(|p| ctx.tree.kind(p) == K::DELEGATED_SUPER_TYPE_ENTRY) {
             reporter.report(source, "DELEGATION_IN_INTERFACE", vec![]);
         }
+    }
+}
+
+/// `FirDelegateFieldTypeMismatchChecker`: the delegate expression of `: I by e` is not a subtype
+/// of the super type it delegates (error types equal to anything; calls whose reference is an
+/// error are reported by the error node collector).
+pub fn delegate_field_type_mismatch_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, reporter: &mut Reporter<'_>) {
+    use ktrs_sema::hir::Reference;
+    let Some((k, types)) = class_and_supertypes(d) else { return };
+    for &(index, field) in &k.delegate_fields {
+        let Some(&supertype) = types.get(index as usize) else { continue };
+        let DeclKind::Field { initializer, .. } = &d.arena.decl(field).kind else { continue };
+        let Some(root) = code_root(ctx, d.arena, *initializer) else { continue };
+        if let ExprKind::Call { callee: Reference::Error { .. } | Reference::ResolvedError(_) | Reference::ConeError { .. }, .. } = &root.expr.kind {
+            continue;
+        }
+        let Some(actual) = root.ty() else { continue };
+        if crate::checkers::helpers::is_subtype_of(ctx, actual, supertype) {
+            continue;
+        }
+        let [expected_text, actual_text] = crate::checkers::renderers::render_types([supertype, actual]);
+        reporter.report(root.expr.source, "TYPE_MISMATCH", vec![expected_text, actual_text, "false".into()]);
     }
 }
