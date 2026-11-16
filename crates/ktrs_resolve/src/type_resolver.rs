@@ -61,7 +61,7 @@ pub enum ConeDiag {
     /// `ConeSimpleDiagnostic(EnumEntryAsType)`.
     EnumEntryAsType,
     /// `ConeAmbiguityError` with successful candidates.
-    Ambiguity(Name),
+    Ambiguity(Vec<crate::checkers::context::Sym>),
     /// `ConeSimpleDiagnostic(LoopInSupertype)`.
     LoopInSupertype,
     /// `ConeSimpleDiagnostic(RecursiveTypealiasExpansion)`.
@@ -117,7 +117,11 @@ pub fn cone_diag_to_diagnostic(r: &Resolver, session: SessionId, file: FileId, s
             e(*part_source, Positioning::TypeArgumentListOfQualifierPart, "TYPE_ARGUMENTS_NOT_ALLOWED", vec!["for type parameters".into()])
         }
         ConeDiag::EnumEntryAsType => e(source, Positioning::SelectorByQualified, "ENUM_ENTRY_AS_TYPE", vec![]),
-        ConeDiag::Ambiguity(name) => e(source, Positioning::ReferenceByQualified, "OVERLOAD_RESOLUTION_AMBIGUITY", vec![name.to_string()]),
+        // `SYMBOLS_ON_NEXT_LINES`.
+        ConeDiag::Ambiguity(candidates) => {
+            let rendered = candidates.iter().map(|s| format!("\n{}", crate::checkers::symbol_renderer::symbol(r, session, *s))).collect();
+            e(source, Positioning::ReferenceByQualified, "OVERLOAD_RESOLUTION_AMBIGUITY", vec![rendered])
+        }
         ConeDiag::LoopInSupertype => e(source, Positioning::Default, "CYCLIC_INHERITANCE_HIERARCHY", vec![]),
         ConeDiag::RecursiveTypealiasExpansion => e(source, Positioning::Default, "RECURSIVE_TYPEALIAS_EXPANSION", vec![]),
         ConeDiag::TypeParameterSupertype => {
@@ -188,7 +192,7 @@ struct TypeCandidate {
 
 enum TypeResolutionResult {
     Resolved(TypeCandidate),
-    Ambiguity,
+    Ambiguity(Vec<CandidateSymbol>),
     Unresolved,
 }
 
@@ -617,34 +621,24 @@ impl<'a> TypeResolver<'a> {
                 self.process_candidate(cfg, &mut collector, CandidateSymbol::Classifier(ScopeClassifier::Class(sym)), None);
             }
         }
-        filter_out_ambiguous_typealiases(&mut collector.candidates);
+        filter_out_ambiguous_typealiases(&mut collector.candidates, |c| match c.symbol {
+            CandidateSymbol::Classifier(ScopeClassifier::Class(k)) => Some(k.class_id()),
+            _ => None,
+        });
         match collector.candidates.len() {
             0 => TypeResolutionResult::Unresolved,
             1 => TypeResolutionResult::Resolved(collector.candidates.pop().expect("one")),
-            _ => TypeResolutionResult::Ambiguity,
-        }
+            _ => TypeResolutionResult::Ambiguity(collector.candidates.iter().map(|c| c.symbol).collect()),
+    }
     }
 
     /// `FirTypeCandidateCollector.processCandidate`.
     fn process_candidate(&self, cfg: TypeResolutionConfiguration<'_>, collector: &mut Collector, symbol: CandidateSymbol, substitution: Option<ScopeSubstitution>) {
-        let mut applicability = Applicability::Resolved;
-        let mut visibility_error = false;
-        let visible = match symbol {
-            CandidateSymbol::Classifier(ScopeClassifier::Class(c)) => {
-                visibility::is_class_visible(self.r, self.session, self.file.id, cfg.containing_classes, c)
-            }
-            _ => true,
+        let applicability = match symbol {
+            CandidateSymbol::Classifier(ScopeClassifier::Class(c)) => class_applicability(self.r, self.session, self.file.id, cfg.containing_classes, c),
+            _ => Applicability::Resolved,
         };
-        if !visible {
-            applicability = Applicability::VisibilityError;
-            visibility_error = true;
-        }
-        if let CandidateSymbol::Classifier(ScopeClassifier::Class(c)) = symbol {
-            if self.r.is_deprecation_level_hidden(c) {
-                applicability = Applicability::Hidden;
-                visibility_error = false;
-            }
-        }
+        let visibility_error = applicability == Applicability::VisibilityError;
         if collector.applicability.is_none_or(|a| applicability > a) {
             collector.applicability = Some(applicability);
             collector.candidates.clear();
@@ -734,7 +728,16 @@ impl<'a> TypeResolver<'a> {
             Some(CandidateSymbol::EnumEntry(_)) => return error(ConeDiag::EnumEntryAsType),
             None => {
                 return match result {
-                    TypeResolutionResult::Ambiguity => error(ConeDiag::Ambiguity(qualifier.last().expect("non-empty").name)),
+                    TypeResolutionResult::Ambiguity(candidates) => error(ConeDiag::Ambiguity(
+                        candidates
+                            .iter()
+                            .map(|&c| match c {
+                                CandidateSymbol::Classifier(ScopeClassifier::Class(c)) => crate::checkers::context::Sym::Class(c),
+                                CandidateSymbol::Classifier(ScopeClassifier::TypeParameter(p)) => crate::checkers::context::Sym::TypeParameter(p),
+                                CandidateSymbol::EnumEntry(e) => crate::checkers::context::Sym::Callable(e),
+                            })
+                            .collect(),
+                    )),
                     _ => error(ConeDiag::UnresolvedTypeQualifier(qualifier.iter().map(|p| (p.name, p.source)).collect())),
                 };
             }
@@ -903,17 +906,58 @@ pub fn is_real(source: Source) -> bool {
 /// `classTypealiasesThatDontCauseAmbiguity` (`kotlin.jvm.Throws` -> `kotlin.Throws`): when both
 /// the class and its alias are found (default imports `kotlin.*` and `kotlin.jvm.*`), the alias
 /// is dropped.
-fn filter_out_ambiguous_typealiases(candidates: &mut Vec<TypeCandidate>) {
+fn filter_out_ambiguous_typealiases<T>(candidates: &mut Vec<T>, class_id: impl Fn(&T) -> Option<ClassId>) {
     if candidates.len() <= 1 {
         return;
     }
-    let class_id = |c: &TypeCandidate| match c.symbol {
-        CandidateSymbol::Classifier(ScopeClassifier::Class(k)) => Some(k.class_id()),
-        _ => None,
-    };
     let throws = ktrs_sema::class_id!("kotlin/jvm/Throws");
     let throws_alias = ktrs_sema::class_id!("kotlin/Throws");
     if candidates.iter().any(|c| class_id(c) == Some(throws)) {
         candidates.retain(|c| class_id(c) != Some(throws_alias));
+    }
+}
+
+/// The applicability `FirTypeCandidateCollector.processCandidate` gives a class-like symbol.
+fn class_applicability(r: &Resolver, session: SessionId, file: FileId, containing_classes: &[ClassSymbol], c: ClassSymbol) -> Applicability {
+    if r.is_deprecation_level_hidden(c) {
+        Applicability::Hidden
+    } else if !visibility::is_class_visible(r, session, file, containing_classes, c) {
+        Applicability::VisibilityError
+    } else {
+        Applicability::Resolved
+    }
+}
+
+/// `FirTypeCandidateCollector` over the classifiers a scope offers for a constructor call
+/// (`getFirstClassifierOrNull`), each with a payload (its substitutor).
+pub(crate) struct ClassCandidateCollector<T> {
+    candidates: Vec<(ClassSymbol, T)>,
+    applicability: Option<Applicability>,
+}
+
+impl<T> ClassCandidateCollector<T> {
+    pub(crate) fn new() -> Self {
+        ClassCandidateCollector { candidates: Vec::new(), applicability: None }
+    }
+
+    pub(crate) fn process(&mut self, r: &Resolver, session: SessionId, file: FileId, containing_classes: &[ClassSymbol], c: ClassSymbol, payload: T) {
+        let applicability = class_applicability(r, session, file, containing_classes, c);
+        if self.applicability.is_none_or(|a| applicability > a) {
+            self.applicability = Some(applicability);
+            self.candidates.clear();
+        }
+        if Some(applicability) == self.applicability && !self.candidates.iter().any(|(k, _)| *k == c) {
+            self.candidates.push((c, payload));
+        }
+    }
+
+    /// `getResult().resolvedCandidateOrNull()`: the single candidate of the best applicability,
+    /// `None` when there is none or they are ambiguous.
+    pub(crate) fn single(mut self) -> Option<(ClassSymbol, T)> {
+        filter_out_ambiguous_typealiases(&mut self.candidates, |(c, _)| Some(c.class_id()));
+        match self.candidates.len() {
+            1 => self.candidates.pop(),
+            _ => None,
+        }
     }
 }
