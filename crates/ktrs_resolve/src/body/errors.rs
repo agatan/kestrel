@@ -180,6 +180,15 @@ pub fn body_diagnostics(file: FileId, b: &ResolvedBody, out: &mut Vec<Diagnostic
             }
             _ => {}
         }
+        match &expr.kind {
+            ExprKind::AnonymousFunction(d) => lambda_parameter_types(file, b, *d, out),
+            ExprKind::Try { catches, .. } => {
+                for c in catches.iter() {
+                    catch_parameter_type(file, b, c.parameter, out);
+                }
+            }
+            _ => {}
+        }
         if let ExprKind::Error { diagnostic, .. } = &expr.kind {
             // `reportFirDiagnostic`: nothing on a desugared `for` (FirForLoopChecker), so labels of
             // a `for` loop are not checked.
@@ -209,6 +218,50 @@ pub fn body_diagnostics(file: FileId, b: &ResolvedBody, out: &mut Vec<Diagnostic
             for a in arguments.iter().skip(1) {
                 walk(&b.arena, a.expr, &mut visit);
             }
+        }
+    }
+}
+
+/// `visitErrorTypeRef` on the implicit type refs of a lambda's value parameters whose type
+/// could not be inferred before the lambda was analyzed (`ConeCannotInferValueParameterType`,
+/// converted by `toFirDiagnostics`).
+fn lambda_parameter_types(file: FileId, b: &ResolvedBody, lambda: ktrs_sema::hir::DeclId, out: &mut Vec<Diagnostic>) {
+    use ktrs_sema::hir::{DeclKind, TypeRefKind};
+    use ktrs_sema::types::{ErrorKind, TypeKind};
+    let DeclKind::AnonymousFunction(f) = &b.arena.decl(lambda).kind else { return };
+    for &p in f.value_parameters.iter() {
+        let parameter = b.arena.decl(p);
+        let DeclKind::ValueParameter(vp) = &parameter.kind else { continue };
+        // A declared type is reported where it is resolved.
+        if !matches!(b.arena.type_ref(vp.type_ref).kind, TypeRefKind::Implicit | TypeRefKind::Resolved(_)) {
+            continue;
+        }
+        let Some(Some(super::LocalSymbol::Callable(symbol))) = b.decl_symbols.get(p.idx()) else { continue };
+        let Some(t) = symbol.data().return_type.get().copied() else { continue };
+        let TypeKind::Error { kind, .. } = t.kind() else { continue };
+        let ErrorKind::CannotInferValueParameterType { parameter: name, top_level_lambda } = kind.as_ref() else { continue };
+        let (factory, args) = if *top_level_lambda {
+            ("VALUE_PARAMETER_WITHOUT_EXPLICIT_TYPE", Vec::new())
+        } else {
+            match name {
+                Some(n) if n.is_special() => ("CANNOT_INFER_IT_PARAMETER_TYPE", Vec::new()),
+                Some(n) => ("CANNOT_INFER_VALUE_PARAMETER_TYPE", vec![n.as_str().to_string()]),
+                None => ("CANNOT_INFER_VALUE_PARAMETER_TYPE", vec!["it".to_string()]),
+            }
+        };
+        out.push(with_factory_positioning(Diagnostic { file, source: parameter.source, positioning: Positioning::Default, factory, args, severity: Severity::Error }));
+    }
+}
+
+/// `visitErrorTypeRef` on the type ref of a catch parameter without a type (the raw builder's
+/// `createNoTypeForParameterTypeRef`).
+fn catch_parameter_type(file: FileId, b: &ResolvedBody, parameter: ktrs_sema::hir::DeclId, out: &mut Vec<Diagnostic>) {
+    use ktrs_sema::hir::{DeclKind, TypeRefKind};
+    let DeclKind::Property(p) = &b.arena.decl(parameter).kind else { return };
+    let type_ref = b.arena.type_ref(p.return_type);
+    if let TypeRefKind::Error { diagnostic, .. } = &type_ref.kind {
+        if diagnostic.kind == ktrs_sema::hir::DiagnosticKind::ValueParameterWithNoTypeAnnotation {
+            out.push(with_factory_positioning(Diagnostic { file, source: type_ref.source, positioning: Positioning::Default, factory: "VALUE_PARAMETER_WITHOUT_EXPLICIT_TYPE", args: Vec::new(), severity: Severity::Error }));
         }
     }
 }

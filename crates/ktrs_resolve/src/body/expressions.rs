@@ -608,6 +608,8 @@ impl BodyResolver {
         let mut lambdas = Vec::new();
         let mut stack = vec![call];
         let mut visited = rustc_hash::FxHashSet::default();
+        // The call of which a lambda is an argument.
+        let mut owners: rustc_hash::FxHashMap<ExprId, ExprId> = rustc_hash::FxHashMap::default();
         while let Some(e) = stack.pop() {
             if !visited.insert(e) {
                 continue;
@@ -639,6 +641,9 @@ impl BodyResolver {
                 k => super::model::for_each_child(k, &mut |c| stack.push(c)),
             }
             if let Some(args) = self.raw_arguments_of(e) {
+                for a in &args {
+                    owners.entry(a.expr).or_insert(e);
+                }
                 stack.extend(args.iter().map(|a| a.expr));
             }
         }
@@ -650,10 +655,22 @@ impl BodyResolver {
                 continue;
             }
             let DeclKind::AnonymousFunction(f) = self.arena.decls[d.idx()].kind.clone() else { continue };
+            // The parameter types of a lambda of an error candidate (an unresolved or inapplicable
+            // call) are type variables that nothing fixes before its analysis
+            // (`approximateLambdaInputType`: CANNOT_INFER_VALUE_PARAMETER_TYPE). Lambdas left here
+            // for other reasons are not reported: their calls resolved, so kotlinc infers the types.
+            let of_error_call = owners.get(&expr).is_some_and(|c| {
+                matches!(self.callee_of(*c), Some(Reference::ConeError { .. } | Reference::ResolvedError(_) | Reference::WithCandidate { error: Some(_), .. }))
+            });
             for p in &f.value_parameters {
                 if let Some(LocalSymbol::Callable(s)) = self.local_symbol(*p) {
-                    let reason = format!("Unknown type for value parameter {}", self.arena.decls[p.idx()].name.as_str());
-                    let _ = s.data().return_type.set(TypeId::error(ErrorKind::Other(reason.into())));
+                    let name = self.arena.decls[p.idx()].name;
+                    let t = if of_error_call {
+                        TypeId::error(ErrorKind::CannotInferValueParameterType { parameter: Some(name), top_level_lambda: false })
+                    } else {
+                        TypeId::error(ErrorKind::Other(format!("Unknown type for value parameter {}", name.as_str()).into()))
+                    };
+                    let _ = s.data().return_type.set(t);
                 }
             }
             analyzed_any = true;

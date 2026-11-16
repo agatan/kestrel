@@ -86,6 +86,11 @@ pub enum ErrorKind {
     UnresolvedQualifier(Box<str>),
     Uninferred,
     RecursionInImplicitTypes,
+    /// `ConeCannotInferValueParameterType`: the type of a lambda's value parameter (`parameter`:
+    /// its name, `None` for an implicit `it`) neither declared nor known before the lambda was
+    /// analyzed. `top_level_lambda`: the lambda is the argument of the synthetic call of a
+    /// lambda outside any call (`isTopLevelLambda`).
+    CannotInferValueParameterType { parameter: Option<crate::name::Name>, top_level_lambda: bool },
     Other(Box<str>),
 }
 

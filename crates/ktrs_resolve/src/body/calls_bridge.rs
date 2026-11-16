@@ -1280,6 +1280,7 @@ impl ResolutionHost for BodyResolver {
                     has_explicit_parameter_list: f.has_explicit_parameter_list,
                     is_trailing_lambda: self.trailing_lambdas.contains(&(body, e)),
                     value_parameter_types,
+                    value_parameter_names: f.value_parameters.iter().map(|p| arena.decls[p.idx()].name).collect(),
                     receiver_type: f.receiver.as_ref().and_then(|rp| ty(rp.type_ref)).filter(|_| !f.is_lambda),
                     context_parameter_types: f.context_parameters.iter().filter_map(|p| match &arena.decls[p.idx()].kind {
                         DeclKind::ValueParameter(vp) => ty(vp.type_ref),

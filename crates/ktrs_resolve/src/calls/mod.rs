@@ -211,6 +211,8 @@ pub struct AnonymousFunctionInfo {
     pub is_trailing_lambda: bool,
     /// Declared value parameter types (`None`: implicit type), in order.
     pub value_parameter_types: Vec<Option<TypeId>>,
+    /// The names of the declared value parameters, in order.
+    pub value_parameter_names: Vec<Name>,
     /// Declared receiver type of a function expression `fun T.() {}`.
     pub receiver_type: Option<TypeId>,
     /// Declared context parameter types of a function expression.
