@@ -349,7 +349,7 @@ impl AbstractConeSubstitutor for TypeVariableTypeToErrorSubstitutor<'_> {
                 // `ConeCannotInferTypeParameterType`, `isUninferredParameter = true`
                 Some(p) => {
                     let delegated = tu::with_attributes(TypeId::type_parameter(p, nullable), attributes(t).into_owned());
-                    TypeId::error_with(crate::types::ErrorKind::Uninferred, Some(delegated), None)
+                    TypeId::error_with(crate::types::ErrorKind::Uninferred(Some(p)), Some(delegated), None)
                 }
                 None => {
                     let is_return_type = var.data().debug_name.as_str() == self.return_type_variable_name;
@@ -361,7 +361,7 @@ impl AbstractConeSubstitutor for TypeVariableTypeToErrorSubstitutor<'_> {
             // `Tv & Any` with `Tv` replaced by an uninferred type parameter stays definitely not null.
             TypeKind::DefinitelyNotNull { original } => {
                 let substituted = self.substitute_or_self(ctx, original);
-                matches!(substituted.kind(), TypeKind::Error { kind, .. } if **kind == crate::types::ErrorKind::Uninferred)
+                matches!(substituted.kind(), TypeKind::Error { kind, .. } if matches!(**kind, crate::types::ErrorKind::Uninferred(_)))
                     .then(|| TypeId::of(TypeKind::DefinitelyNotNull { original: substituted }))
             }
             _ => None,

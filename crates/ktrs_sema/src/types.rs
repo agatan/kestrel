@@ -84,7 +84,9 @@ pub type Args = SmallVec<[Projection; 2]>;
 pub enum ErrorKind {
     UnresolvedType(Box<str>),
     UnresolvedQualifier(Box<str>),
-    Uninferred,
+    /// `ConeCannotInferTypeParameterType` (`isUninferredParameter`): a variable of the type
+    /// parameter fixed without information.
+    Uninferred(Option<TypeParamId>),
     RecursionInImplicitTypes,
     /// `ConeCannotInferValueParameterType`: the type of a lambda's value parameter (`parameter`:
     /// its name, `None` for an implicit `it`) neither declared nor known before the lambda was
@@ -434,8 +436,8 @@ mod tests {
         assert_ne!(a, a.with_marked_nullable(true));
         assert_eq!(a.with_marked_nullable(true).with_marked_nullable(false), a);
         assert_eq!(a.class_id(), Some(list));
-        let e1 = TypeId::error(ErrorKind::Uninferred);
-        let e2 = TypeId::error(ErrorKind::Uninferred);
+        let e1 = TypeId::error(ErrorKind::Uninferred(None));
+        let e2 = TypeId::error(ErrorKind::Uninferred(None));
         assert_ne!(e1, e2);
     }
 }

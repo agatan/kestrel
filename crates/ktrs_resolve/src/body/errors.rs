@@ -222,13 +222,32 @@ pub fn body_diagnostics(file: FileId, b: &ResolvedBody, out: &mut Vec<Diagnostic
     }
 }
 
-/// `visitErrorTypeRef` on the implicit type refs of a lambda's value parameters whose type
-/// could not be inferred before the lambda was analyzed (`ConeCannotInferValueParameterType`,
-/// converted by `toFirDiagnostics`).
+/// `visitErrorTypeRef` on the implicit type refs of a lambda's receiver and value parameters:
+/// types that could not be inferred before the lambda was analyzed
+/// (`ConeCannotInferValueParameterType`) and variables of type parameters fixed without
+/// information (`ConeCannotInferTypeParameterType`), converted by `toFirDiagnostics`.
 fn lambda_parameter_types(file: FileId, b: &ResolvedBody, lambda: ktrs_sema::hir::DeclId, out: &mut Vec<Diagnostic>) {
     use ktrs_sema::hir::{DeclKind, TypeRefKind};
     use ktrs_sema::types::{ErrorKind, TypeKind};
-    let DeclKind::AnonymousFunction(f) = &b.arena.decl(lambda).kind else { return };
+    let decl = b.arena.decl(lambda);
+    let DeclKind::AnonymousFunction(f) = &decl.kind else { return };
+    let uninferred = |t: ktrs_sema::types::TypeId| match t.kind() {
+        TypeKind::Error { kind, .. } => match kind.as_ref() {
+            ErrorKind::Uninferred(Some(p)) => Some(p.name().as_str().to_string()),
+            _ => None,
+        },
+        _ => None,
+    };
+    // The receiver of a lambda is never declared; its type ref has the lambda's source. It is the
+    // receiver of the lambda's (extension) function type.
+    if let (true, Some(r)) = (f.is_lambda, f.resolved.as_ref()) {
+        let function_type = r.function_type.lower_bound_if_flexible();
+        let is_extension = function_type.attrs().flags & ktrs_sema::types::attr_flags::EXTENSION_FUNCTION_TYPE != 0;
+        let receiver = function_type.type_arguments().first().and_then(|p| p.type_or_none()).filter(|_| is_extension);
+        if let Some(name) = receiver.and_then(uninferred) {
+            out.push(with_factory_positioning(Diagnostic { file, source: decl.source, positioning: Positioning::Default, factory: "CANNOT_INFER_PARAMETER_TYPE", args: vec![name], severity: Severity::Error }));
+        }
+    }
     for &p in f.value_parameters.iter() {
         let parameter = b.arena.decl(p);
         let DeclKind::ValueParameter(vp) = &parameter.kind else { continue };
@@ -238,6 +257,10 @@ fn lambda_parameter_types(file: FileId, b: &ResolvedBody, lambda: ktrs_sema::hir
         }
         let Some(Some(super::LocalSymbol::Callable(symbol))) = b.decl_symbols.get(p.idx()) else { continue };
         let Some(t) = symbol.data().return_type.get().copied() else { continue };
+        if let Some(name) = uninferred(t) {
+            out.push(with_factory_positioning(Diagnostic { file, source: parameter.source, positioning: Positioning::Default, factory: "CANNOT_INFER_PARAMETER_TYPE", args: vec![name], severity: Severity::Error }));
+            continue;
+        }
         let TypeKind::Error { kind, .. } = t.kind() else { continue };
         let ErrorKind::CannotInferValueParameterType { parameter: name, top_level_lambda } = kind.as_ref() else { continue };
         let (factory, args) = if *top_level_lambda {
@@ -350,7 +373,7 @@ fn uninferred_type_arguments(file: FileId, expr: &ktrs_sema::hir::Expr, access: 
     };
     for (i, projection) in access.type_arguments.iter().enumerate() {
         let Some(t) = projection.type_or_none() else { continue };
-        if !matches!(t.lower_bound_if_flexible().kind(), ktrs_sema::types::TypeKind::Error { kind, .. } if matches!(kind.as_ref(), ktrs_sema::types::ErrorKind::Uninferred)) {
+        if !matches!(t.lower_bound_if_flexible().kind(), ktrs_sema::types::TypeKind::Error { kind, .. } if matches!(kind.as_ref(), ktrs_sema::types::ErrorKind::Uninferred(_))) {
             continue;
         }
         let source = match explicit.get(i) {

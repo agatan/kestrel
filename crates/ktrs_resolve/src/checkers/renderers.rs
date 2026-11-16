@@ -207,7 +207,7 @@ impl TypeRenderer {
                     use ktrs_sema::types::ErrorKind;
                     let description = match kind.as_ref() {
                         ErrorKind::UnresolvedType(q) | ErrorKind::UnresolvedQualifier(q) => format!("Unresolved qualified name: {q}"),
-                        ErrorKind::Uninferred => "Cannot infer type".to_string(),
+                        ErrorKind::Uninferred(_) => "Cannot infer type".to_string(),
                         ErrorKind::RecursionInImplicitTypes => "Recursive implicit type".to_string(),
                         // `ConeCannotInferValueParameterType.readableDescriptionAsTypeConstructor`.
                         ErrorKind::CannotInferValueParameterType { parameter, .. } => {
