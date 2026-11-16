@@ -195,9 +195,10 @@ pub fn session_keys(project: &Project, environment: Key, contents: &FxHashMap<Pa
     classpath.sort();
     classpath.dedup();
     let stats: FxHashMap<&Path, Key> = classpath.par_iter().map(|p| Ok((*p, stat_key(p)?))).collect::<Result<_, String>>()?;
+    // Parallel: rendering the settings of every session is a large part of an unchanged run.
     let own: Vec<Key> = project
         .sessions
-        .iter()
+        .par_iter()
         .map(|s| {
             let mut h = KeyHasher::new("session");
             h.key(environment).str(&s.name);
