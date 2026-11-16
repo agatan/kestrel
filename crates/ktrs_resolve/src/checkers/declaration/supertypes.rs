@@ -76,8 +76,9 @@ pub fn supertypes_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, reporter: 
             reporter.report(source, "SUPERTYPE_IS_EXTENSION_OR_CONTEXT_FUNCTION_TYPE", vec![]);
         }
         // The exemption of type aliases to `Any` (an `expect` interface actualized to `Any`)
-        // is not in the released 2.4 compiler.
-        let supertype_is_not_typealias_to_any = ctx.settings.compiler_before(2, 5) || !is_typealias_to_any(expanded);
+        // is not in the released 2.4 compiler. The settings are asked last: a settings-dependent
+        // answer keeps the file's checker run from being reused by the lint view.
+        let supertype_is_not_typealias_to_any = !is_typealias_to_any(expanded) || ctx.settings.compiler_before(2, 5);
         if let Some(symbol) = regular_class(ctx, expanded) {
             if super_class_symbols.contains(&symbol) {
                 reporter.report(source, "SUPERTYPE_APPEARS_TWICE", vec![]);

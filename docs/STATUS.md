@@ -1,6 +1,6 @@
 # ktrs status (handoff document)
 
-Last updated: 2026-11-17, after e037f18, 3dbe237, fef4ea1 and 20bf97c (plan of 2026-11-10, replanned from zero that day; keep this file current at every
+Last updated: 2026-11-17, after e037f18, 3dbe237, fef4ea1, 20bf97c and the performance pass c308b47/4d0f059 (plan of 2026-11-10, replanned from zero that day; keep this file current at every
 milestone). This file holds the contract, the evidence, the gaps and the plan. Dated logs of
 past passes (what changed, why, numbers) are in docs/HISTORY.md; design in docs/ARCHITECTURE.md;
 rules in docs/CUSTOM_RULES.md and docs/EXTENSIBILITY.md; unfinished patches in `docs/wip/`.
@@ -322,6 +322,42 @@ REDECLARATION, supertype lists and constructor delegation (4b624d2: corpus 88.0%
   with type resolution: 4 findings detekt's build does not report (UnnecessaryInheritance
   `PropertiesAwareSpec.kt:23`, ClassNaming `AnalysisMode.kt:7,8`, `OutdatedDocumentation.kt:320`),
   so `ktrsCheck` there exits 1: open (C3, see the 2026-11-10 pilot note on detekt versions).
+
+**Performance pass 2026-11-17 (c308b47, 4d0f059; on top of 476b417).** Same workload as above
+(`make_multi.py`: 8 APFS clones of `~/repos/src/github.com/detekt/detekt-pilot` under one model,
+552 sessions, 8,008 files; the scripts of the pass are not in the tree), release, medians of 5
+interleaved runs:
+
+| Scenario | main 476b417 | after |
+|---|---|---|
+| cold | 2.39 s, CPU 25.9 s, 3.57 GB | 2.13 s, CPU 23.1 s, 3.02 GB |
+| unchanged | 0.06 s, 90 MB | 0.06 s, 92 MB |
+| body edit (detekt-api `Rule.kt`) | 0.11 s, 259 MB | 0.11 s, 259 MB |
+| pilot alone (69 sessions), cold | 0.37 s, 718 MB | 0.34 s, 645 MB |
+
+- Sessions with the same binary classpath and language version share one library session
+  (`resolver_with_binary_classpaths`): library symbols were deserialized once per session, 18% of
+  cold CPU (the pilot has 30 distinct classpaths for 69 compilations). Library loading is now 12%.
+- The supertype checker asked `compiler_before(2, 5)` before `is_typealias_to_any`, so with a 2.4
+  compiler every file with a supertype was settings-dependent and the lint view re-ran all
+  checkers on it; typed lint 302 -> 258 ms.
+- Output byte-identical to main in text and checkstyle, cached and uncached, through signature and
+  body edits and reverts, and on a mutated copy (738 files edited, 10,617 errors); workspace
+  6,287 passed, 0 failed.
+- Profile after (cold, 23.4 s of samples): body resolution 64% (tower 43%, of which candidate
+  checks 26%, inference 17%), lint 13%, library loading 12%, member scopes 9.5%, checkers 7.8%,
+  allocator 9.5%, `TypeId::data` 6.9% (memory stalls on the two-level slot lookup). Cold runs on
+  ~11 of 12 cores; the serial parts (model load, lint setup, phase barriers) add up to ~0.1 s.
+- Rejected (measured): interned values stored inline in the id blocks (one dependent load fewer
+  per `TypeId::data`): CPU -1.3%, wall -1.4%, RSS +4.6%. Not attempted, each bounded below 3% of
+  cold by the profile: `symbol_info` building strings for `Symbol::kind` (2.4% of CPU), one
+  parallel pass over all lint groups (lint runs on ~10.5 of 12 cores), `Candidate` allocation and
+  drop (~2.5%), lint setup in parallel with the model load (unchanged run of the pilot alone is
+  10 ms; the 60 ms of the workload come from its 8 configurations).
+- Next perf: Java library classes (12%: `find_java_class`, `build_members`, type conversion) are
+  still built once per distinct classpath; sharing them across classpaths needs proof that a
+  class's symbol depends only on its own root (enhancement and lookups go through the whole
+  classpath). A body edit spends ~20 ms opening the largest jar's central directory on one core.
 
 ## Current numbers
 
