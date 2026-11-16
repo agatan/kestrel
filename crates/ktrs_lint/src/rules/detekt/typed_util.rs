@@ -128,7 +128,13 @@ impl FunctionMatcher {
 
     /// `match(symbol: KaCallableSymbol)`.
     pub fn matches(&self, sem: Semantic<'_>, symbol: ktrs_semantic::Symbol<'_>) -> bool {
-        if callable_fq_name_string(sem, symbol) != self.fully_qualified_name {
+        self.matches_named(sem, symbol, &callable_fq_name_string(sem, symbol))
+    }
+
+    /// [`Self::matches`] given `symbol`'s `callable_fq_name_string` (computed once for many
+    /// matchers).
+    pub fn matches_named(&self, sem: Semantic<'_>, symbol: ktrs_semantic::Symbol<'_>, fq_name: &str) -> bool {
+        if fq_name != self.fully_qualified_name {
             return false;
         }
         let Some(expected) = &self.parameters else { return true };

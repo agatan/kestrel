@@ -20,12 +20,15 @@ impl Visitor<'_> {
         }
         // Reference children are visited before the reference itself in detekt.
         for c in t.children(n).filter(|c| !t.kind(*c).is_token()) { self.visit(c); }
-        let target = match t.kind(n) {
+        // The target matters only inside a candidate: most files have no inner class, and
+        // resolving each of their references is expensive.
+        let current = self.classes.last().copied().filter(|c| self.candidates.contains_key(c));
+        let target = || match t.kind(n) {
             THIS_EXPRESSION => self.sem.expression_type(n).and_then(|ty| ty.fq_name()),
             REFERENCE_EXPRESSION | OPERATION_REFERENCE | ARRAY_ACCESS_EXPRESSION => self.sem.call(n).and_then(|call| call.dispatch_receiver()).and_then(|ty| ty.fq_name()),
             _ => None,
         };
-        if let (Some(current), Some(target)) = (self.classes.last().copied(), target) {
+        if let Some((current, target)) = current.and_then(|c| Some((c, target()?))) {
             if let Some(parents) = self.candidates.get(&current) {
                 if let Some(i) = parents.iter().position(|p| self.sem.declaration(*p).is_some_and(|s| s.fq_name() == target)) {
                     let removed = parents[..i].to_vec();

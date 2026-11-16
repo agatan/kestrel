@@ -152,12 +152,22 @@ impl<'t> FileSemantic<'t> {
         let left_type = tid(SemanticBackend::expression_type(self, left)?);
         let env = self.phase.r.env(self.session);
         let class = env.expand_type_alias(left_type).unwrap_or(left_type).lower_bound_if_flexible().class_id()?;
-        let class = SymbolHandle::Class(self.phase.r.class_like(self.session, class)?.raw());
-        let equals = SemanticBackend::member_scope_callables(self, class).into_iter().find(|f| {
-            let SymbolHandle::Callable(c) = *f else { return false };
-            let c = CallableSymbol::new(c);
-            c.kind() == CallableKind::Function && c.name().as_str() == "equals" && c.data().signature.get().is_some_and(|s| s.value_parameters.len() == 1)
-        })?;
+        let class = self.phase.r.class_like(self.session, class)?;
+        // The first `equals` function of one parameter in the member scope (by name, not by
+        // listing every member).
+        let mut equals = None;
+        let scope = self.phase.scope_session(self.session).unsubstituted_scope(class);
+        let name = Name::new("equals");
+        // As listed by `member_scope_callables`: only names the scope reports.
+        if !scope.callable_names().contains(&name) {
+            return None;
+        }
+        scope.process_functions_by_name(name, &mut |f| {
+            if equals.is_none() && f.kind() == CallableKind::Function && f.name() == name && f.data().signature.get().is_some_and(|s| s.value_parameters.len() == 1) {
+                equals = Some(SymbolHandle::Callable(f.raw()));
+            }
+        });
+        let equals = equals?;
         Some(api::CallInfo {
             kind: api::CallKind::Function,
             symbol: equals,
