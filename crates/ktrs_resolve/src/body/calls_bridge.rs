@@ -306,7 +306,10 @@ impl BodyResolver {
             is_used_as_get_class_receiver,
         };
         match call_resolver::resolve_variable_access_and_select_candidate(self, init, source, is_used_as_receiver) {
-            VariableAccessResult::Qualifier(q) => {
+            VariableAccessResult::Qualifier(mut q) => {
+                // `buildResolvedQualifierResult(sourceElement = qualifiedAccess.source)`: `a.b`
+                // as a whole, not the name `b`.
+                q.source = self.e(id).source;
                 let qr = self.build_resolved_qualifier(q);
                 self.expr_of_ref(qr)
             }
