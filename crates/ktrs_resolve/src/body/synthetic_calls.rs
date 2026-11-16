@@ -345,8 +345,21 @@ impl BodyResolver {
         if mismatches.next().is_some() {
             return None;
         }
-        let t = candidate.system_ref().build_current_substitutor().substitute_or_self(self.ctx, actual);
-        Some(t)
+        let system = candidate.system_ref();
+        let non_error: Vec<(ktrs_sema::typesystem::TypeConstructor, TypeId)> = system
+            .fixed_type_variables()
+            .iter()
+            .filter(|(_, t)| !t.is_error())
+            .map(|(v, t)| (ktrs_sema::typesystem::TypeConstructor::TypeVariable(*v), *t))
+            .collect();
+        let substituted = ktrs_sema::typesystem::substitution::ConeTypeSubstitutorByTypeConstructor::new(non_error, false).substitute_or_self(self.ctx, actual);
+        let outer: Vec<ktrs_sema::types::TypeVarId> = system.outer_type_variables().map(|s| s.into_iter().collect()).unwrap_or_default();
+        Some(ktrs_sema::typesystem::substitution::remove_type_variable_types_to_errors(
+            self.ctx,
+            substituted,
+            crate::inference::components::TYPE_VARIABLE_NAME_FOR_LAMBDA_RETURN_TYPE,
+            &outer,
+        ))
     }
 
     /// `ConeKotlinType.adaptExpectedTypeForLambdaIfNeeded`: a lambda with an explicit parameter

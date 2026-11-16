@@ -155,7 +155,13 @@ pub fn complete_call(host: &mut dyn ResolutionHost, candidate: &CandidateRef, re
     run_completion_for_call(host, candidate, mode, initial_type);
     match mode {
         ConstraintSystemCompletionMode::Full => {
-            let substitutor = candidate.system_ref().build_current_substitutor();
+            // `buildAbstractResultingSubstitutor(typeContext)`: variables still not fixed (those of
+            // the parameters of a lambda without a function type expected) become error types.
+            let substitutor = {
+                let system = candidate.system_ref();
+                crate::inference::utils::build_abstract_resulting_substitutor(host.session().ctx, system.current_storage(), true)
+                    .unwrap_or_else(|| system.build_current_substitutor())
+            };
             let mut writer = results::ResultsWriter::new(&*host, Box::new(substitutor));
             writer.write_call(&*host, candidate);
             let result_type = writer.final_type_of_call(&*host, candidate, initial_type);
