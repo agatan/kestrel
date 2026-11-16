@@ -17,7 +17,7 @@ use crate::checkers::targets::{actual_target_list, DeclPosition, KotlinTarget};
 
 /// `FirAnnotationChecker` (WRONG_ANNOTATION_TARGET for annotations without a use-site target).
 pub fn annotation_target_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, reporter: &mut Reporter<'_>) {
-    if matches!(d.decl.kind, DeclKind::DanglingModifierList { .. }) || d.decl.annotations.is_empty() {
+    if matches!(d.decl.kind, DeclKind::DanglingModifierList { .. }) {
         return;
     }
     // Parameters of generated `copy` functions carry the annotations of the constructor
@@ -33,24 +33,82 @@ pub fn annotation_target_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, rep
     if d.decl.source.kind == ktrs_sema::hir::SrcKind::Desugared(ktrs_sema::hir::Desugaring::PropertyFromParameter) {
         return;
     }
-    let owner = ctx.containing_declarations.last();
-    let class_kind = owner.and_then(|c| match &c.decl.kind {
-        DeclKind::Class(k) | DeclKind::AnonymousObject(k) => Some(k.class_kind),
-        _ => None,
-    });
-    let pos = DeclPosition { is_member: class_kind.is_some(), in_annotation_class: class_kind == Some(ktrs_sema::hir::ClassKind::AnnotationClass) };
-    let actual = actual_target_list(ctx.tree, ctx.language(), d.arena, d.decl, &pos);
-    for &a in &d.decl.annotations {
-        let call = d.arena.expr(a);
-        let ExprKind::AnnotationCall { use_site_target: None, .. } = &call.kind else { continue };
-        let Some(applicable) = allowed_targets_of_call(ctx, d.arena, a) else { continue };
-        let fits = |targets: &[KotlinTarget]| targets.iter().any(|t| applicable.contains(t));
-        if fits(&actual.default_targets) || fits(&actual.can_be_substituted) {
-            continue;
+    let mut with_correct_target = Vec::with_capacity(d.decl.annotations.len());
+    if !d.decl.annotations.is_empty() {
+        let owner = ctx.containing_declarations.last();
+        let class_kind = owner.and_then(|c| match &c.decl.kind {
+            DeclKind::Class(k) | DeclKind::AnonymousObject(k) => Some(k.class_kind),
+            _ => None,
+        });
+        let pos = DeclPosition { is_member: class_kind.is_some(), in_annotation_class: class_kind == Some(ktrs_sema::hir::ClassKind::AnnotationClass) };
+        let actual = actual_target_list(ctx.tree, ctx.language(), d.arena, d.decl, &pos);
+        for &a in &d.decl.annotations {
+            let call = d.arena.expr(a);
+            let ExprKind::AnnotationCall { use_site_target: None, .. } = &call.kind else { continue };
+            let Some(applicable) = allowed_targets_of_call(ctx, d.arena, a) else { continue };
+            let fits = |targets: &[KotlinTarget]| targets.iter().any(|t| applicable.contains(t));
+            if fits(&actual.default_targets) || fits(&actual.can_be_substituted) {
+                with_correct_target.push(a);
+                continue;
+            }
+            let description = actual.default_targets.first().map_or("unidentified target", |t| t.description());
+            report_wrong_target(reporter, call, description, &applicable);
         }
-        let description = actual.default_targets.first().map_or("unidentified target", |t| t.description());
-        report_wrong_target(reporter, call, description, &applicable);
     }
+    // `checkRepeatedAnnotation(annotations - annotationsWithIncorrectTarget)`. Annotations with
+    // a use-site target are left out: their distribution to accessors, fields and parameters
+    // (`moveOrDeleteIrrelevantAnnotations`) is not ported.
+    check_repeated_annotations(ctx, d.arena, &with_correct_target, true, reporter);
+    // `checkAllRepeatedAnnotations(returnTypeRef)` (the annotations written on the type ref).
+    if d.decl.source.is_real() {
+        let return_type = match &d.decl.kind {
+            DeclKind::Function(f) => Some(f.return_type),
+            DeclKind::Property(p) => Some(p.return_type),
+            DeclKind::PropertyAccessor(a) => Some(a.return_type),
+            DeclKind::ValueParameter(p) => Some(p.type_ref),
+            DeclKind::TypeAlias { expanded, .. } => Some(*expanded),
+            _ => None,
+        };
+        if let Some(t) = return_type.map(|t| d.arena.type_ref(t)).filter(|t| t.source.is_real()) {
+            let annotations: Vec<ktrs_sema::hir::ExprId> =
+                t.annotations.iter().copied().filter(|&a| matches!(d.arena.expr(a).kind, ExprKind::AnnotationCall { use_site_target: None, .. })).collect();
+            check_repeated_annotations(ctx, d.arena, &annotations, true, reporter);
+        }
+    }
+}
+
+/// `checkRepeatedAnnotation(annotations, sources)`: REPEATED_ANNOTATION on every annotation of
+/// a type already applied before it, when that annotation class is not repeatable. Unresolved
+/// annotation types are skipped (their error types are never equal).
+fn check_repeated_annotations(ctx: &CheckerContext<'_>, arena: Arena<'_>, annotations: &[ktrs_sema::hir::ExprId], expand: bool, reporter: &mut Reporter<'_>) {
+    if annotations.len() <= 1 {
+        return;
+    }
+    let mut seen: Vec<ktrs_sema::types::TypeId> = Vec::with_capacity(annotations.len());
+    for &a in annotations {
+        let Some(ty) = annotation_class(ctx, arena, a).filter(|t| !t.is_error()) else { continue };
+        let ty = if expand { fully_expanded(ctx, ty) } else { ty };
+        if seen.contains(&ty) {
+            if !is_repeatable(ctx, ty) {
+                reporter.report(arena.expr(a).source, "REPEATED_ANNOTATION", vec![]);
+            }
+        } else {
+            seen.push(ty);
+        }
+    }
+}
+
+/// `FirAnnotation.isRepeatable` (JVM: `@kotlin.annotation.Repeatable` or
+/// `@java.lang.annotation.Repeatable`; a local annotation class is not repeatable). An
+/// annotation class whose annotations are not loaded counts as repeatable.
+fn is_repeatable(ctx: &CheckerContext<'_>, ty: ktrs_sema::types::TypeId) -> bool {
+    let Some(class) = fully_expanded(ctx, ty).class_id().and_then(|id| ctx.r.class_like(ctx.session, id)) else { return true };
+    if class.class_id().is_local() {
+        return false;
+    }
+    let Some(annotations) = class.data().annotations.get() else { return true };
+    let kotlin = standard_class_ids().annotations.repeatable;
+    annotations.iter().any(|a| a.class_id == kotlin || a.class_id.as_string() == "java/lang/annotation/Repeatable")
 }
 
 /// The annotation type: resolved by body resolution in body arenas, by the TYPES phase
@@ -94,25 +152,32 @@ pub fn type_annotation_checker(ctx: &CheckerContext<'_>, t: &TypeRefNode<'_>, re
     }
 }
 
-/// `FirExpressionAnnotationChecker` (WRONG_ANNOTATION_TARGET; the use-site target and repeated
-/// annotation checks are not ported).
+/// `FirExpressionAnnotationChecker` (WRONG_ANNOTATION_TARGET and REPEATED_ANNOTATION; the
+/// use-site target check is not ported).
 pub fn expression_annotation_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, reporter: &mut Reporter<'_>) {
     let annotations = e.arena.expr_annotations(e.id);
     if annotations.is_empty() || matches!(e.expr.kind, ExprKind::Error { .. }) {
         return;
     }
     // No WRONG_ANNOTATION_TARGET on a block (KT-52175).
-    if matches!(e.expr.kind, ExprKind::Block { .. }) && e.expr.source.is_real() {
-        return;
-    }
+    let in_real_block = matches!(e.expr.kind, ExprKind::Block { .. }) && e.expr.source.is_real();
+    let mut checked = Vec::with_capacity(annotations.len());
     for &a in annotations {
         let call = e.arena.expr(a);
-        let ExprKind::AnnotationCall { .. } = &call.kind else { continue };
+        let ExprKind::AnnotationCall { use_site_target, .. } = &call.kind else { continue };
+        if use_site_target.is_none() {
+            checked.push(a);
+        }
+        if in_real_block {
+            continue;
+        }
         let Some(applicable) = allowed_targets_of_call(ctx, e.arena, a) else { continue };
         if !applicable.contains(&KotlinTarget::Expression) {
             report_wrong_target(reporter, call, KotlinTarget::Expression.description(), &applicable);
         }
     }
+    let expand = crate::checkers::features::supports(ctx.language(), crate::checkers::features::ForbidAliasedRepeatedAnnotationsOnExpressionsInMultiplatform);
+    check_repeated_annotations(ctx, e.arena, &checked, expand, reporter);
 }
 
 /// `FirAnnotation.getAllowedAnnotationTargets`: `None` for an unresolved annotation type (all
@@ -128,7 +193,7 @@ pub(crate) fn allowed_targets(ctx: &CheckerContext<'_>, ty: ktrs_sema::types::Ty
 
 /// `FirClassLikeSymbol.getAllowedAnnotationTargets` (Java annotations also allow `EXPRESSION`,
 /// KT-67014).
-fn class_allowed_targets(class: ClassSymbol, defaults: impl FnOnce() -> Vec<KotlinTarget>) -> Vec<KotlinTarget> {
+pub(crate) fn class_allowed_targets(class: ClassSymbol, defaults: impl FnOnce() -> Vec<KotlinTarget>) -> Vec<KotlinTarget> {
     let is_java = class.data().origin.is_java();
     let target = standard_class_ids().annotations.target;
     let annotation = class.data().annotations.get().and_then(|a| a.iter().find(|x| x.class_id == target));

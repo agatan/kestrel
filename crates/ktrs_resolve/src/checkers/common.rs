@@ -21,7 +21,7 @@ fn declaration_checkers() -> DeclarationCheckers {
         basic: vec![super::declaration::unused_expression::unused_expression_checker, modifier::modifier_checker, conflicts::local_redeclarations_checker, exposed_visibility::exposed_visibility_checker, annotation_target::annotation_target_checker],
         file: vec![conflicts::conflicts_file_checker, deprecation::deprecated_import_checker, property_initialization::top_level_properties_checker],
         class: vec![supertypes::supertypes_checker, supertypes::primary_constructor_super_type_checker, supertypes::sealed_supertype_checker, class_variance::class_variance_checker, property_initialization::member_properties_checker, conflicts::conflicts_class_checker, overrides::override_checker, not_implemented::not_implemented_override_checker, data_class_copy::data_class_non_public_constructor_checker],
-        regular_class: vec![constructor_delegation::constructor_delegation_issues_checker, supertypes::delegation_in_interface_checker],
+        regular_class: vec![constructor_delegation::constructor_delegation_issues_checker, supertypes::delegation_in_interface_checker, annotation_class::annotation_class_declaration_checker],
         type_parameter: vec![type_parameter_bounds::type_parameter_bounds_checker],
         property: vec![super::expression::jumps::implicit_nothing_checker, type_mismatch::initializer_type_mismatch_checker, const_property::const_property_checker, delegated_property::delegated_property_checker, lateinit::inapplicable_lateinit_checker, super::declaration::property_accessors::property_accessors_types_checker],
         function: vec![operator_modifier::operator_modifier_checker],
