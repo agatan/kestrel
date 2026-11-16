@@ -16,6 +16,7 @@ pub fn jvm_checkers() -> Checkers {
             basic: vec![jvm_names::declaration_checker],
             file: vec![jvm_names::file_checker],
             property: vec![jn::property_java_nullability_warning_checker],
+            regular_class: vec![super::declaration::value_class::jvm_inline_applicability_checker],
             ..Default::default()
         },
         types: TypeCheckers { type_ref: vec![jvm_names::functional_type_parameter_checker] },
