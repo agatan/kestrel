@@ -67,6 +67,40 @@ class KtrsPluginTest {
         assertTrue(fix.output, fix.output.contains('fake ktrs: check ') && fix.output.contains(' --fix'))
     }
 
+    /**
+     * detekt 2 replaced the detekt task's `classpath` (deprecated, ignored by its plugin) by
+     * `libraries`: the model's classpath of a detekt 2 task is its `libraries`, of a detekt 1
+     * task its `classpath`.
+     */
+    @Test void detektLibrariesAreExportedAsTheClasspath() {
+        new File(temporary.root, 'settings.gradle').text = "rootProject.name = 'consumer'\n"
+        def source = { String pkg, String properties ->
+            def f = new File(temporary.root, "buildSrc/src/main/groovy/${pkg.replace('.', '/')}/Detekt.groovy")
+            f.parentFile.mkdirs()
+            f.text = """
+                package ${pkg}
+                import org.gradle.api.file.ConfigurableFileCollection
+                import org.gradle.api.tasks.*
+                abstract class Detekt extends SourceTask {
+                    ${properties}
+                    @TaskAction void run() {}
+                }
+            """
+        }
+        source('dev.detekt.gradle', '@InputFiles abstract ConfigurableFileCollection getClasspath()\n@InputFiles abstract ConfigurableFileCollection getLibraries()')
+        source('io.gitlab.arturbosch.detekt', '@InputFiles abstract ConfigurableFileCollection getClasspath()')
+        new File(temporary.root, 'build.gradle').text = """
+            plugins { id 'dev.ktrs' }
+            tasks.register('detektMain', dev.detekt.gradle.Detekt) { libraries.from('libs/a.jar'); classpath.from('libs/ignored.jar') }
+            tasks.register('detektPlain', dev.detekt.gradle.Detekt) { classpath.from('libs/ignored.jar') }
+            tasks.register('detektV1', io.gitlab.arturbosch.detekt.Detekt) { classpath.from('libs/b.jar') }
+        """
+        assertTrue(runner('ktrsModel').build().output.contains('wrote 0 compilations'))
+        def detekt = new groovy.json.JsonSlurper().parse(new File(temporary.root, 'build/ktrs/model.json')).detekt
+        def classpath = detekt.collectEntries { [it.task, it.classpath.collect { new File(it).name }] }
+        assertEquals([detektMain: ['a.jar'], detektPlain: [], detektV1: ['b.jar']], classpath)
+    }
+
     private GradleRunner runner(String... args) {
         GradleRunner.create().withProjectDir(temporary.root).withPluginClasspath()
             .withArguments(args.toList() + ['--stacktrace', '--no-watch-fs'])

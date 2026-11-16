@@ -17,11 +17,33 @@ impl std::fmt::Display for ConfigError {
 }
 impl std::error::Error for ConfigError {}
 
+/// A node of a shared YAML document: the value at `path` (mapping keys from the root).
+/// Sub-configs share their documents instead of copying subtrees (an engine takes thousands
+/// of sub-configs of the default config).
+#[derive(Clone, Debug)]
+struct Layer {
+    doc: Arc<Yaml>,
+    path: Arc<[Yaml]>,
+}
+
+impl Layer {
+    fn node(&self) -> &Yaml {
+        let mut node = &*self.doc;
+        for key in self.path.iter() {
+            node = match node {
+                Yaml::Hash(h) => h.get(key).expect("a layer's path exists in its document"),
+                _ => unreachable!("a layer's path goes through mappings"),
+            };
+        }
+        node
+    }
+}
+
 /// A (possibly layered) configuration node.
 #[derive(Clone, Debug)]
 pub struct Config {
     /// Layers from highest to lowest priority, all pointing at the same logical path.
-    layers: Arc<[Yaml]>,
+    layers: Arc<[Layer]>,
     /// The config this one was obtained from with `sub` (detekt `Config.parent`).
     parent: Option<Arc<Config>>,
 }
@@ -35,28 +57,29 @@ impl Config {
         let docs = YamlLoader::load_from_str(text).map_err(|e| ConfigError(format!("invalid YAML: {e}")))?;
         let doc = docs.into_iter().next().unwrap_or(Yaml::Hash(Default::default()));
         match doc {
-            Yaml::Hash(_) | Yaml::Null => Ok(Config { layers: Arc::from(vec![doc]), parent: None }),
+            Yaml::Hash(_) | Yaml::Null => Ok(Config { layers: Arc::from(vec![Layer { doc: Arc::new(doc), path: Arc::from(vec![]) }]), parent: None }),
             other => Err(ConfigError(format!("config root must be a mapping, got {other:?}"))),
         }
     }
 
     /// `CompositeConfig(lookFirst = self, lookSecond = fallback)`.
     pub fn with_fallback(&self, fallback: &Config) -> Config {
-        let mut v: Vec<Yaml> = self.layers.to_vec();
+        let mut v: Vec<Layer> = self.layers.to_vec();
         v.extend(fallback.layers.iter().cloned());
         Config { layers: Arc::from(v), parent: None }
     }
 
     /// `subConfig(key)`.
     pub fn sub(&self, key: &str) -> Config {
-        let v: Vec<Yaml> = self
+        let key = Yaml::String(key.to_owned());
+        let v: Vec<Layer> = self
             .layers
             .iter()
-            .filter_map(|l| match l {
-                Yaml::Hash(h) => h.get(&Yaml::String(key.to_owned())).cloned(),
-                _ => None,
+            .filter(|l| match l.node() {
+                Yaml::Hash(h) => h.get(&key).is_some_and(|y| !matches!(y, Yaml::Null | Yaml::BadValue)),
+                _ => false,
             })
-            .filter(|y| !matches!(y, Yaml::Null | Yaml::BadValue))
+            .map(|l| Layer { doc: l.doc.clone(), path: l.path.iter().chain([&key]).cloned().collect() })
             .collect();
         Config { layers: Arc::from(v), parent: Some(Arc::new(self.clone())) }
     }
@@ -68,8 +91,9 @@ impl Config {
     }
 
     fn raw(&self, key: &str) -> Option<&Yaml> {
-        self.layers.iter().find_map(|l| match l {
-            Yaml::Hash(h) => h.get(&Yaml::String(key.to_owned())).filter(|y| !matches!(y, Yaml::Null | Yaml::BadValue)),
+        let key = Yaml::String(key.to_owned());
+        self.layers.iter().find_map(|l| match l.node() {
+            Yaml::Hash(h) => h.get(&key).filter(|y| !matches!(y, Yaml::Null | Yaml::BadValue)),
             _ => None,
         })
     }
@@ -129,7 +153,7 @@ impl Config {
     pub fn keys(&self) -> Vec<String> {
         let mut v = Vec::new();
         for l in self.layers.iter() {
-            if let Yaml::Hash(h) = l {
+            if let Yaml::Hash(h) = l.node() {
                 for k in h.keys() {
                     if let Yaml::String(s) = k {
                         if !v.contains(s) {

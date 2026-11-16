@@ -1,7 +1,7 @@
 //! Port of detekt ForbiddenMethodCall (v2.0.0-alpha.6), Apache-2.0.
 use crate::psi::Psi;
 use crate::rule::{FileContext, Rule, RuleMeta, RuleProvider};
-use crate::rules::detekt::{common::values_with_reason, typed_util::FunctionMatcher};
+use crate::rules::detekt::{common::values_with_reason, typed_util::{FunctionMatcher, callable_fq_name_string}};
 use ktrs_semantic::{Symbol, SymbolKind};
 use ktrs_syntax::{NodeId, kind::SyntaxKind::*};
 pub fn provider() -> RuleProvider {
@@ -31,7 +31,7 @@ fn accessor_name(property: Symbol<'_>, accessor: Symbol<'_>, setter: bool) -> St
 impl Rule for ForbiddenMethodCall {
     fn meta(&self) -> &RuleMeta { &self.meta }
     fn check(&self, ctx: &mut FileContext<'_>) {
-        let Some(sem) = ctx.semantic() else { return };
+        let Some(sem) = ctx.semantic().filter(|_| !self.methods.is_empty()) else { return };
         let t = ctx.tree;
         for n in t.descendants(NodeId::ROOT) {
             let check = match t.kind(n) {
@@ -45,11 +45,14 @@ impl Rule for ForbiddenMethodCall {
             let Some(call) = call else { continue };
             for s in std::iter::once(call.symbol()).chain(call.symbol().all_overridden()) {
                 let setter = t.parent(n).is_some_and(|p| t.kind(p) == BINARY_EXPRESSION && t.operation_token(p) == Some(EQ));
-                let (target, name) = if matches!(s.kind(), SymbolKind::Property | SymbolKind::JavaSyntheticProperty) && t.kind(n) != OPERATION_REFERENCE {
-                    let Some(accessor) = s.property_accessor(setter) else { continue };
-                    (accessor, Some(accessor_name(s, accessor, setter)))
+                let accessor = matches!(s.kind(), SymbolKind::Property | SymbolKind::JavaSyntheticProperty) && t.kind(n) != OPERATION_REFERENCE;
+                let (target, name) = if accessor {
+                    let Some(a) = s.property_accessor(setter) else { continue };
+                    (a, Some(accessor_name(s, a, setter)))
                 } else { (s, None) };
-                let found = self.methods.iter().find(|(m, _)| match &name { Some(n) => m.fully_qualified_name == *n, None => m.matches(sem, target) });
+                // Accessors are matched by `name`, other callables by their fq name (built once).
+                let name = name.unwrap_or_else(|| callable_fq_name_string(sem, target));
+                let found = self.methods.iter().find(|(m, _)| if accessor { m.fully_qualified_name == name } else { m.matches_named(sem, target, &name) });
                 if let Some((m, reason)) = found {
                     let display = match &m.parameters { Some(p) => format!("{}({})", m.fully_qualified_name, p.join(", ")), None => m.fully_qualified_name.clone() };
                     ctx.report(n, match reason { Some(r) => format!("The method `{display}` has been forbidden: {r}"), None => format!("The method `{display}` has been forbidden in the detekt config.") });
