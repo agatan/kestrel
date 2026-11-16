@@ -7,6 +7,7 @@
 //! listed, in upstream order.
 
 use super::declaration::{constructor_delegation, supertypes};
+use super::declaration::{class_kinds, value_class};
 use super::declaration::{annotation_class, annotation_target, anonymous_function_type_parameters, class_variance, conflicts, const_property, delegated_property, exposed_visibility, lateinit, modifier, not_implemented, operator_modifier, overrides, property_initialization, type_parameter_bounds};
 use super::expression::{annotation_arguments, cast_operators, conversion, data_class_copy, deprecation, opt_in, equality, exhaustive_when, nullability, type_mismatch};
 use super::registry::{Checkers, DeclarationCheckers, ExpressionCheckers, TypeCheckers};
@@ -20,8 +21,10 @@ fn declaration_checkers() -> DeclarationCheckers {
     DeclarationCheckers {
         basic: vec![super::declaration::unused_expression::unused_expression_checker, modifier::modifier_checker, conflicts::local_redeclarations_checker, exposed_visibility::exposed_visibility_checker, annotation_target::annotation_target_checker],
         file: vec![conflicts::conflicts_file_checker, deprecation::deprecated_import_checker, property_initialization::top_level_properties_checker],
-        class: vec![supertypes::supertypes_checker, supertypes::primary_constructor_super_type_checker, supertypes::sealed_supertype_checker, class_variance::class_variance_checker, property_initialization::member_properties_checker, conflicts::conflicts_class_checker, overrides::override_checker, not_implemented::not_implemented_override_checker, data_class_copy::data_class_non_public_constructor_checker],
-        regular_class: vec![constructor_delegation::constructor_delegation_issues_checker, supertypes::delegation_in_interface_checker],
+        class: vec![supertypes::supertypes_checker, supertypes::primary_constructor_super_type_checker, supertypes::sealed_supertype_checker, class_variance::class_variance_checker, property_initialization::member_properties_checker, conflicts::conflicts_class_checker, overrides::override_checker, not_implemented::not_implemented_override_checker, data_class_copy::data_class_non_public_constructor_checker, class_kinds::not_implemented_override_simple_enum_entry_checker, class_kinds::throwable_subclass_checker, class_kinds::type_parameters_in_object_checker],
+        regular_class: vec![constructor_delegation::constructor_delegation_issues_checker, supertypes::delegation_in_interface_checker, class_kinds::enum_class_simple_checker, class_kinds::local_entity_not_allowed_checker, class_kinds::many_companion_objects_checker, class_kinds::data_class_primary_constructor_checker, class_kinds::nested_class_checker, value_class::value_class_declaration_checker, class_kinds::inline_class_declaration_checker],
+        constructor: vec![class_kinds::constructor_allowed_checker],
+        enum_entry: vec![class_kinds::enum_entries_redeclaration_checker],
         type_parameter: vec![type_parameter_bounds::type_parameter_bounds_checker],
         property: vec![super::expression::jumps::implicit_nothing_checker, type_mismatch::initializer_type_mismatch_checker, const_property::const_property_checker, delegated_property::delegated_property_checker, lateinit::inapplicable_lateinit_checker, super::declaration::property_accessors::property_accessors_types_checker],
         function: vec![operator_modifier::operator_modifier_checker],

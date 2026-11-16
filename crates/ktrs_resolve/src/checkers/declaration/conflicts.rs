@@ -326,7 +326,8 @@ fn is_collectable_decl(arena: Arena<'_>, id: DeclId) -> bool {
 /// Whether the callable's signature has error types (`isCollectable`).
 fn has_error_types(c: CallableSymbol) -> bool {
     let d = c.data();
-    let Some(sig) = d.signature.get() else { return true };
+    // Enum entries have no signature (and nothing that can have an error type).
+    let Some(sig) = d.signature.get() else { return c.kind() != CallableKind::EnumEntry };
     sig.context_parameters.iter().chain(&sig.value_parameters).any(|p| ktrs_sema::typesystem::type_utils::has_error(p.ty))
         || sig.receiver.is_some_and(ktrs_sema::typesystem::type_utils::has_error)
 }
