@@ -221,7 +221,26 @@ REDECLARATION, supertype lists and constructor delegation (4b624d2: corpus 88.0%
   which the runner enables for every test); `cargo test --profile iter --workspace` 6,287 passed,
   0 failed. **The private reference project was not re-checked** (not available on the machine
   since its reset): C1 on real code is unverified for this round; re-check before the next release.
-- Next: the 6 corpus cases above; REPEATED_ANNOTATION with use-site targets; the annotation forms of
+- Found after the merge, fixed 2026-11-16: an independent review of the annotation-call change
+  found that every named argument of a Java annotation (`@Column(name = ...)`,
+  `@SuppressWarnings(value = [...])`) was NAMED_ARGUMENTS_NOT_ALLOWED: the stable parameter names
+  of Java annotation constructors were not honoured (`forbiddenNamedArgumentsTargetOrNull`). The
+  corpus had no Java annotation, so it could not show it. Regression case:
+  `annotations/valid/java_annotations_with_named_arguments/`.
+- Public check 2026-11-16, detekt at bc658da (69 compilations, 1,001 files, Kotlin 2.4.21; plugin
+  applied by an init script, kotlinc via `compileKotlin compileTestKotlin --rerun-tasks`: 0 errors,
+  0 warnings): ktrs before round 4 6 errors, after the merge 96 (90 of the Java annotation bug),
+  after the fix 6 again. The 6 are false errors present before this round too (detekt code newer
+  than the 2026-11-10 pilot): RETURN_TYPE_MISMATCH `expected 'Unit?', actual 'Unit'` x3 in
+  `MissingStackTraceRecoverable.kt`, NO_CONTEXT_ARGUMENT for `KaSession` x3 in
+  `MoveLambdaOutsideParenthesesInspection.kt`; open, C1. `ktrs check` there also exits 2 with
+  "no detekt tasks with a classpath in the model" (lint not run): open.
+- Review notes, open: in `calls_bridge.rs` an annotation whose candidate has no callable keeps an
+  empty argument mapping (checkers and `@Suppress` then skip its arguments silently);
+  `transform_file_annotations` skips a file whose annotation classes are not computed yet; an
+  arguments body published by another path leaves `annotation_call` unset. Each should fail
+  loudly or be proven unreachable.
+- Next: the 6 detekt false errors; the 6 corpus cases above; REPEATED_ANNOTATION with use-site targets; the annotation forms of
   FirNamedVarargChecker; then P1's replay of failing CI commits and P3 (public corpus, CI).
 
 ## Current numbers

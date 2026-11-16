@@ -506,7 +506,12 @@ fn forbidden_named_arguments_target_ignoring_overridden(f: CallableSymbol) -> Op
     // the parameter names of its original.
     let f = member_scopes::unwrap_substitution_overrides(f);
     let d = f.data();
+    // `if (hasStableParameterNames) return null`: the constructor of a Java annotation class
+    // (`buildConstructorForAnnotationClass`) has stable names, other Java members do not.
     if d.origin.is_java() {
+        if d.status.get().is_some_and(|s| s.has(ktrs_sema::symbols::status_flags::HAS_STABLE_PARAMETER_NAMES)) {
+            return None;
+        }
         return Some(ForbiddenNamedArgumentsTarget::NonKotlinFunction);
     }
     // Synthetic `invoke` of function types.
