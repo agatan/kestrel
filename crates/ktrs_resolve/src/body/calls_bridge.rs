@@ -151,7 +151,7 @@ impl BodyResolver {
             let first = match fir.into_iter().next() {
                 Some(f) => call_diagnostic(f),
                 // No FIR diagnostic of its own (e.g. a suppressed ambiguity): only the kind.
-                None => call_diagnostic(crate::calls::diagnostics::CallFirDiagnostic { factory: "OTHER_ERROR", args: Vec::new(), positioning: crate::diagnostics::Positioning::Default, source: None, severity: crate::diagnostics::Severity::Error }),
+                None => call_diagnostic(crate::calls::diagnostics::CallFirDiagnostic { factory: "OTHER_ERROR", args: Vec::new(), positioning: crate::diagnostics::Positioning::Default, source: None, severity: crate::diagnostics::Severity::Error, identity: (None, Vec::new()) }),
             };
             return self.cone(ConeDiagnostic::Call(CallDiagnostic { convention, default_diagnostics, ..first }));
         }
@@ -1412,6 +1412,20 @@ impl ResolutionHost for BodyResolver {
     }
 
     fn build_resolved_qualifier(&mut self, q: crate::calls::ResolvedQualifier) -> ExprRef {
+        let error = match q.symbol {
+            Some(symbol) if q.visibility_error => Some(self.cone(ConeDiagnostic::Call(CallDiagnostic {
+                factory: "INVISIBLE_REFERENCE",
+                args: crate::calls::diagnostics::invisible_reference_args(self.r, self.session, crate::checkers::context::Sym::Class(symbol)),
+                positioning: crate::diagnostics::Positioning::Default,
+                source: None,
+                severity: crate::diagnostics::Severity::Error,
+                is_unresolved_name: false,
+                delegate: None,
+                convention: None,
+                default_diagnostics: Vec::new(),
+            }))),
+            _ => None,
+        };
         let class_id = q.relative_class_name.map(|rel| q.symbol.map(|s| s.class_id()).unwrap_or_else(|| ktrs_sema::name::ClassId::new(q.package, rel, false)));
         let node = ktrs_sema::hir::ResolvedQualifier {
             package: q.package,
@@ -1424,7 +1438,7 @@ impl ResolutionHost for BodyResolver {
             resolved_to_companion_object: q.resolved_to_companion_object,
             type_arguments: q.type_arguments.iter().map(|t| Projection::Invariant(*t)).collect(),
             non_fatal_diagnostics: Vec::new(),
-            error: None,
+            error,
         };
         let e = self.alloc(q.source, ExprKind::ResolvedQualifier(Box::new(node)), Some(q.resolved_type));
         let r = self.xref(e);

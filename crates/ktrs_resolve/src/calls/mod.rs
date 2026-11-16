@@ -265,6 +265,8 @@ pub struct ResolvedQualifier {
     pub is_fully_qualified: bool,
     /// `canBeValue` (an object, enum entry class or class with companion).
     pub can_be_value: bool,
+    /// `FirErrorResolvedQualifier` with `ConeVisibilityError(symbol)`: the class is invisible.
+    pub visibility_error: bool,
 }
 
 /// The kind of an expression as far as call resolution is concerned (the `is` checks the

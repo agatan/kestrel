@@ -615,6 +615,7 @@ pub fn build_resolved_qualifier_for_class(host: &dyn ResolutionHost, symbol: Cla
         explicit_parent,
         is_fully_qualified: explicit_parent.is_some(),
         can_be_value,
+        visibility_error: false,
     }
 }
 
@@ -632,49 +633,72 @@ fn package_qualifier(package: FqName, source: Source, explicit_parent: Option<Ex
         explicit_parent,
         is_fully_qualified: explicit_parent.is_some(),
         can_be_value: false,
+        visibility_error: false,
     }
 }
 
-/// `resolveRootPartOfQualifier`: a classifier visible by `name` (scopes of the tower, innermost
-/// first), else `continueQualifierInPackage(ROOT, name)`: a top-level package, or (KT-72173, as
-/// K1) a class of the root package without import when the access is a receiver (`Root.f()`).
+/// `resolveRootPartOfQualifier`: a classifier by `name` (scopes of the tower, innermost first;
+/// a visible one wins over invisible ones of inner scopes, and an invisible one makes the
+/// qualifier carry `ConeVisibilityError`), else `continueQualifierInPackage(ROOT, name)`: a
+/// top-level package, or (KT-72173, as K1) a class of the root package without import when the
+/// access is a receiver (`Root.f()`).
 pub fn resolve_root_part_of_qualifier(host: &dyn ResolutionHost, name: Name, source: Source, type_arguments: Vec<TypeId>, is_used_as_receiver: bool) -> Option<(ResolvedQualifier, CandidateApplicability)> {
     let s = host.session();
     let context = host.tower_data_context();
-    let mut found: Option<ClassSymbol> = None;
+    let containing: Vec<ClassSymbol> = host
+        .containing_declarations()
+        .iter()
+        .filter_map(|d| match d {
+            super::ContainingDeclaration::Class(c) => Some(*c),
+            _ => None,
+        })
+        .collect();
+    let visible: std::cell::Cell<Option<ClassSymbol>> = std::cell::Cell::new(None);
+    let invisible: std::cell::Cell<Option<ClassSymbol>> = std::cell::Cell::new(None);
+    let offer = |c: ClassSymbol| {
+        if visible.get().is_some() {
+            return;
+        }
+        if crate::visibility::is_class_visible(s.resolver, s.session, host.file(), &containing, c) {
+            visible.set(Some(c));
+        } else if invisible.get().is_none() {
+            invisible.set(Some(c));
+        }
+    };
     for local in context.local_scopes().iter().rev() {
-        local.process_classifiers_by_name(name, &mut |c| {
-            found.get_or_insert(c);
-        });
-        if found.is_some() {
+        local.process_classifiers_by_name(name, &mut |c| offer(c));
+        if visible.get().is_some() {
             break;
         }
     }
-    if found.is_none() {
+    if visible.get().is_none() {
         for element in context.non_local_tower_data_elements().iter().rev() {
             match &element.scope {
                 Some(TowerScope::Classifier(scope)) => scope.process_classifiers_by_name_with_substitution(s.resolver, s.session, name, &mut |c, _| {
                     if let crate::scopes::ScopeClassifier::Class(c) = c {
-                        found.get_or_insert(c);
+                        offer(c);
                     }
                 }),
                 Some(TowerScope::Member(m)) => m.process_classifiers_by_name_with_substitution(name, &mut |c, _| {
                     if let crate::member_scopes::ClassifierSymbol::Class(c) = c {
-                        found.get_or_insert(c);
+                        offer(c);
                     }
                 }),
-                Some(TowerScope::Local(l)) => l.process_classifiers_by_name(name, &mut |c| {
-                    found.get_or_insert(c);
-                }),
+                Some(TowerScope::Local(l)) => l.process_classifiers_by_name(name, &mut |c| offer(c)),
                 None => {}
             }
-            if found.is_some() {
+            if visible.get().is_some() {
                 break;
             }
         }
     }
-    if let Some(c) = found {
+    if let Some(c) = visible.get() {
         return Some((build_resolved_qualifier_for_class(host, c, source, None, type_arguments), CandidateApplicability::Resolved));
+    }
+    if let Some(c) = invisible.get() {
+        let mut qualifier = build_resolved_qualifier_for_class(host, c, source, None, type_arguments);
+        qualifier.visibility_error = true;
+        return Some((qualifier, CandidateApplicability::K2VisibilityError));
     }
     continue_qualifier_in_package(host, FqName::ROOT, name, source, None).filter(|(q, _)| is_used_as_receiver || q.symbol.is_none())
 }
