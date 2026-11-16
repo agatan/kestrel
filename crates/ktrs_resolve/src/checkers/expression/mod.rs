@@ -4,6 +4,7 @@ pub mod annotation_arguments;
 pub mod cast_operators;
 pub mod convention_calls;
 pub mod critical_section;
+pub mod collection_literal;
 pub mod conditions;
 pub mod confusing_when_branch;
 pub mod conversion;

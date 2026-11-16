@@ -102,6 +102,15 @@ fn feature_info(feature: LanguageFeature) -> (&'static str, Option<&'static str>
     }
 }
 
+/// The compiler argument that enables `feature` (`@Enables` of the CLI arguments), when it has
+/// its own; otherwise `-XXLanguage:+<name>`.
+fn enabling_argument(feature: LanguageFeature) -> Option<&'static str> {
+    match feature {
+        LanguageFeature::CollectionLiterals => Some("-Xcollection-literals"),
+        _ => None,
+    }
+}
+
 /// `FirDiagnosticRenderers.DEPRECATING_FEATURE` (`appendDeprecationWarningSuffix`).
 fn deprecation_warning_suffix(feature: LanguageFeature) -> String {
     let (_, since, issue) = feature_info(feature);
@@ -114,7 +123,7 @@ fn deprecation_warning_suffix(feature: LanguageFeature) -> String {
 
 /// `LanguageFeatureMessageRenderer(UNSUPPORTED)` of a feature that is not enabled by default
 /// (`presentableName`: the name split at capitals, lowercased).
-fn unsupported_feature_message(feature: LanguageFeature) -> String {
+pub(crate) fn unsupported_feature_message(feature: LanguageFeature) -> String {
     let (name, since, _) = feature_info(feature);
     let mut presentable = String::new();
     for c in name.chars() {
@@ -124,9 +133,12 @@ fn unsupported_feature_message(feature: LanguageFeature) -> String {
         presentable.push(c.to_ascii_lowercase());
     }
     match since {
-        None => format!(
-            "The feature \"{presentable}\" is experimental and should be enabled explicitly. This can be done by supplying the compiler argument '-XXLanguage:+{name}', but note that no stability guarantees are provided."
-        ),
+        None => {
+            let argument = enabling_argument(feature).map_or_else(|| format!("-XXLanguage:+{name}"), str::to_string);
+            format!(
+                "The feature \"{presentable}\" is experimental and should be enabled explicitly. This can be done by supplying the compiler argument '{argument}', but note that no stability guarantees are provided."
+            )
+        }
         Some(v) => format!("The feature \"{presentable}\" is only available since language version {v}"),
     }
 }

@@ -59,6 +59,7 @@ fn expression_checkers() -> ExpressionCheckers {
         block: vec![super::expression::convention_calls::for_loop_checker, conflicts::conflicts_block_checker, super::expression::convention_calls::destructuring_declaration_checker],
         annotation_call: vec![annotation_arguments::annotation_expression_checker],
         call: vec![super::expression::named_vararg::named_vararg_checker],
+        collection_literal: vec![super::expression::collection_literal::unsupported_collection_literal_checker],
         ..Default::default()
     }
 }
