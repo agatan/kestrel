@@ -308,6 +308,10 @@ pub struct ConeResolvedLambdaAtom {
     pub source_for_function_expression: Option<Source>,
     /// `returnStatements` (set after analysis).
     pub return_statements: RefCell<Vec<super::atoms::AtomRef>>,
+    /// The lambda's `returnTypeRef` once its body is analyzed with an expected return type from the
+    /// call position (`transformAnonymousFunctionBody`: `UpdateImplicitTypeRef(expectedReturnTypeRef)`);
+    /// `None` while it stays implicit (dependent analysis).
+    pub analyzed_return_type_ref: Cell<Option<TypeId>>,
 }
 
 /// `ConeLambdaWithTypeVariableAsExpectedTypeAtom`.
@@ -398,6 +402,7 @@ impl PostponedAtom {
                 coerce_first_parameter_to_extension_receiver,
                 source_for_function_expression,
                 return_statements: RefCell::new(Vec::new()),
+                analyzed_return_type_ref: Cell::new(None),
             }),
         )
     }

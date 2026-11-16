@@ -1020,8 +1020,18 @@ impl BodyResolver {
                 }
                 this.transform_declaration_annotations(accessor);
                 let params = this.parameters_of(accessor, &a.value_parameters);
+                // `withLabelAndReceiverType(property.name, property, ...)`: the property's context
+                // parameters are implicit values of its accessors.
+                let context_values: Vec<(CallableSymbol, TypeId, bool)> = this
+                    .parameters_of(property, &p.context_parameters)
+                    .iter()
+                    .map(|(pr, _, s)| {
+                        let legacy = matches!(&this.decl(*pr).kind, DeclKind::ValueParameter(v) if v.kind == ValueParameterKind::LegacyContextReceiver);
+                        (*s, this.return_type_of(*s), legacy)
+                    })
+                    .collect();
                 this.with_dfa(|d, h| d.enter_function(h, key));
-                this.with_label_and_receiver_type(Some(label), property_sym, receiver, &[], |this| {
+                this.with_label_and_receiver_type(Some(label), property_sym, receiver, &context_values, |this| {
                     this.with_tower_data_cleanup(|this| {
                         this.context.add_local_scope(FirLocalScope::new());
                         for (_, n, s) in &params {
@@ -1545,6 +1555,15 @@ impl BodyResolver {
         let types: Vec<TypeId> = returns.iter().filter_map(|e| self.ty(*e)).collect();
         if types.is_empty() {
             return self.builtin_types().unit;
+        }
+        // The lambdas of unresolved calls come here (`analyze_remaining_lambda_arguments`): their
+        // bodies are resolved in the dependent mode, and nothing completes the calls among their
+        // return expressions afterwards (upstream completes them with the error candidate's
+        // system). A result type that still holds a type variable of such a call has no common
+        // supertype with the others (`intersectTypes` of no constructors); the lambda's return
+        // type is unknown then.
+        if types.iter().any(|t| ktrs_sema::typesystem::type_utils::contains(*t, &mut |x| matches!(x.kind(), TypeKind::TypeVariable { .. }))) {
+            return TypeId::error(ErrorKind::Other("lambda result of an uncompleted call".into()));
         }
         ktrs_sema::typesystem::common_supertype::common_super_type(self.ctx, &types)
     }

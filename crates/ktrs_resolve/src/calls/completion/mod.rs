@@ -755,6 +755,7 @@ fn analyze_lambda_with(host: &mut dyn ResolutionHost, candidate: &CandidateRef, 
             None
         }
     };
+    l.analyzed_return_type_ref.set(expected_type_for_return_arguments);
     let in_pcla = with_pcla_session || outer_session.is_some();
     let approximate = |t: TypeId, is_receiver: bool| -> TypeId {
         // `useErrorTypeInsteadOfTypeVariableForParameterType`

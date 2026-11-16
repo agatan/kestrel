@@ -315,7 +315,18 @@ impl ResultsWriter {
                 }
             }
             let context_parameter_types: Vec<TypeId> = l.context_parameter_types.iter().map(|t| sub(*t)).collect();
-            let return_type = sub(l.return_type());
+            // `expectedReturnType` of transformAnonymousFunction, then `computeReturnType` for a lambda
+            // with a bare `return@label`: the lambda's resolved `returnTypeRef` when its body was
+            // analyzed with an expected return type, else Unit (`ImplicitUnit.Return`). So
+            // `analyze { if (c) return@analyze; x?.let { } }` is a `() -> Unit` lambda although the
+            // call's `R` is `Unit?`, and the bare return is not a RETURN_TYPE_MISMATCH.
+            let has_bare_return = l.anonymous_function.is_lambda
+                && l.return_statements.borrow().iter().any(|a| matches!(&a.expr, AtomExpr::Expr(e) if host.is_implicit_unit_of_bare_return(*e)));
+            let return_type = match l.anonymous_function.return_type.or(l.analyzed_return_type_ref.get()) {
+                Some(t) if has_bare_return => sub(t),
+                None if has_bare_return => tu::standard_types().unit,
+                _ => sub(l.return_type()),
+            };
             let kind = if l.anonymous_function.is_suspend {
                 ktrs_sema::standard::FunctionTypeKind::SuspendFunction
             } else {

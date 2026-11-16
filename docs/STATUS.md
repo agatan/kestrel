@@ -30,7 +30,7 @@ the checker core itself is no longer the bottleneck (see C4 evidence).
 
 | Property | State | Evidence |
 |---|---|---|
-| C1 | **Good on the reference project; one public project matches after one fix (see P3 pilot).** | Private reference project (~195 compilations, 15.4k Kotlin files, one KSP processor): 0 errors and warnings identical to kotlinc's in position and text, re-measured on its newest default-branch revision, which ktrs had never seen (1,513 source files changed since the previously validated revision): 1,297/1,297 warnings, none extra. No public code base is measured. |
+| C1 | **Good on the reference project (last checked before 2026-11-16); detekt (public, 1,001 files) identical to kotlinc on 2026-11-17 after the fixes listed under round 4.** | Private reference project (~195 compilations, 15.4k Kotlin files, one KSP processor): 0 errors and warnings identical to kotlinc's in position and text, re-measured on its newest default-branch revision, which ktrs had never seen (1,513 source files changed since the previously validated revision): 1,297/1,297 warnings, none extra. No public code base is measured. |
 | C2 | **Close on the corpus. Everyday corpus (814 self-written cases, kotlinc 2.4.21 expectations, `crates/ktrs_resolve/tests/everyday/`) on main, 2026-11-16: verdict recall 602/608 = 99.0%, diagnostic recall 790/837 = 94.4%, 0 false alarms on 206 valid cases (2026-11-11 4b624d2: 88.0% / 85.3%; 2026-11-10: 77.3% / 72.2%). Round-4 declaration checkers (2026-11-16): class kinds, functions and parameters, annotation classes and annotation calls, inline/reified. Mutation measure (6,141 mutants, see P1): verdict recall 95.4% (87.6% before the day's merges), 0 false alarms on the 1,449 mutants kotlinc accepts, 0 crashes. Mutation measure 2026-11-16 (7,291 mutants of the now 206 valid cases; kotlinc rejects 5,582, accepts 1,709): verdict recall 5,559/5,582 = 99.6%, diagnostic recall 91.4%, 0 false alarms, 0 crashes, 0 extra warnings; most missed diagnostics in rejected mutants: VALUE_PARAMETER_WITHOUT_EXPLICIT_TYPE (149 mutants), CANNOT_INFER_PARAMETER_TYPE (68), FUNCTION_DECLARATION_WITH_NO_NAME (59). Open on the corpus, 6 rejected cases ktrs accepts: SUSPENSION_POINT_INSIDE_CRITICAL_SECTION, a Java multi-catch (SYNTAX at another offset), TYPE_PARAMETER_IS_NOT_AN_EXPRESSION, CONFLICTING_JVM_DECLARATIONS (getter vs. function), COMMA_IN_WHEN_CONDITION_WITHOUT_ARGUMENT, TYPE_INFERENCE_ONLY_INPUT_TYPES_ERROR; plus 47 missed diagnostics in rejected cases (VALUE_PARAMETER_WITHOUT_EXPLICIT_TYPE of lambdas without an expected type needs inference, not a checker).** History of the finding: | The reference project always compiles, so it only measures C1. Probes of everyday mistakes against kotlinc 2.4.21 (`scripts/probe.sh`): syntax errors were not reported at all until P0 (a file with 5 syntax errors passed `ktrs check`); of 31 errors kotlinc reports in a probe of control-flow and declaration mistakes (`val` reassignment, uninitialized variable, missing `return`, uninitialized property, `break` outside a loop, multiple varargs, ...) ktrs reports 2. Also missing: suspend calls from non-suspend code, default values of the wrong type, extending a final class, instantiating an abstract class, abstract/body mismatches of members, data class constructor rules. Type mismatches, unresolved references, argument errors, overrides, exhaustiveness and nullability are reported like kotlinc. Cause: of 355 checkers registered upstream, 18 have all their factories scored by a conformance runner (`scripts/checker_coverage.py`). |
 | C3 | Good at rest on the reference project; first public project needed a missing engine feature (see P3 pilot). | Untyped lint of the `detekt` task inputs: same pass/fail as `./gradlew detekt --auto-correct`. Typed lint against Gradle `detektMain` SARIF: 3,069/3,069 findings, 2 extra (in modules where detekt itself reports compiler errors). 134 syntax + 93/93 type-resolution detekt rules and 100/100 ktlint wrapper rules ported with upstream rule tests. The reference project's own detekt plugin rules are ported as script rules (482/490 baselined findings reproduced). |
 | C4 | Core fast; end to end depends on Gradle. | `ktrs check` cold 8.2-9.0 s, ~6 GB; unchanged 0.3 s; body edit 0.7 s; widely used signature change ~8 s. Through Gradle: warm no-op 5.5 s (configuration); from a clean checkout without build cache **4 min 34 s** (386 tasks: KSP needs the compiled classes of upstream modules), of which ktrs is 9 s. The reference project's PR lint job runs the plain (untyped) detekt task with auto-correct, which needs neither KSP nor compilation: ktrs does that workload in 0.7 s. |
@@ -230,17 +230,36 @@ REDECLARATION, supertype lists and constructor delegation (4b624d2: corpus 88.0%
 - Public check 2026-11-16, detekt at bc658da (69 compilations, 1,001 files, Kotlin 2.4.21; plugin
   applied by an init script, kotlinc via `compileKotlin compileTestKotlin --rerun-tasks`: 0 errors,
   0 warnings): ktrs before round 4 6 errors, after the merge 96 (90 of the Java annotation bug),
-  after the fix 6 again. The 6 are false errors present before this round too (detekt code newer
-  than the 2026-11-10 pilot): RETURN_TYPE_MISMATCH `expected 'Unit?', actual 'Unit'` x3 in
-  `MissingStackTraceRecoverable.kt`, NO_CONTEXT_ARGUMENT for `KaSession` x3 in
-  `MoveLambdaOutsideParenthesesInspection.kt`; open, C1. `ktrs check` there also exits 2 with
-  "no detekt tasks with a classpath in the model" (lint not run): open.
+  after the fix 6, **after the two fixes below 0, as kotlinc** (2026-11-17). Both were false errors
+  before round 4 too (detekt code newer than the 2026-11-10 pilot):
+  - RETURN_TYPE_MISMATCH `expected 'Unit?', actual 'Unit'` on a bare `return@label` in a lambda
+    passed to a generic function whose `R` is inferred `Unit?`: the completion writer typed the
+    lambda with the call's `R`; upstream (`transformAnonymousFunction` + `computeReturnType`)
+    takes the lambda's own `returnTypeRef` when its body was analyzed with an expected return
+    type, else Unit when it has a bare return (`ConeResolvedLambdaAtom::analyzed_return_type_ref`).
+    Checker conformance -13 FP (RETURN_TYPE_MISMATCH), no new FP or FN.
+  - NO_CONTEXT_ARGUMENT in getters/setters of a property with context parameters: the property's
+    context parameters were not implicit values of its accessors (`withLabelAndReceiverType(
+    property.name, property, ...)`).
+  Regression cases: `lambdas/valid/bare_return_in_lambda_of_generic_call`,
+  `properties/valid/context_parameters_in_property_accessors` (both fail without the fixes).
+  `ktrs check` there exits 2 with "no detekt tasks with a classpath in the model" (lint not run): open.
+- Crash found by the mutation measure 2026-11-17 (older than round 4): a lambda of an unresolved
+  generic call (`withScope<Unit?> { if (c) return@withScope; x?.let { } }`) panicked in
+  `intersect_types` ("Expected some types"): the body of such a lambda is resolved in the
+  dependent mode and nothing completes the calls among its results, so the common supertype saw
+  `R?` of `let`. Its return type is now an error type when a result still holds a type variable.
+  Completing those calls as upstream does (with the error candidate's system) is open: resolving
+  the bodies context-independently instead gave 14 body-suite FP (CANNOT_INFER_PARAMETER_TYPE).
+  Case: `names_imports/unresolved_generic_call_with_lambda`.
+- Mutation measure after these fixes (7,382 mutants; kotlinc rejects 5,654, accepts 1,728):
+  verdict recall 99.6%, diagnostic recall 91.4%, 0 false alarms, 0 crashes.
 - Review notes, open: in `calls_bridge.rs` an annotation whose candidate has no callable keeps an
   empty argument mapping (checkers and `@Suppress` then skip its arguments silently);
   `transform_file_annotations` skips a file whose annotation classes are not computed yet; an
   arguments body published by another path leaves `annotation_call` unset. Each should fail
   loudly or be proven unreachable.
-- Next: the 6 detekt false errors; the 6 corpus cases above; REPEATED_ANNOTATION with use-site targets; the annotation forms of
+- Next: the 6 corpus cases above; REPEATED_ANNOTATION with use-site targets; the annotation forms of
   FirNamedVarargChecker; then P1's replay of failing CI commits and P3 (public corpus, CI).
 
 ## Current numbers
