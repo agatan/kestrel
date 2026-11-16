@@ -344,6 +344,11 @@ pub trait ResolutionHost {
     /// `resolvedType` (body resolution guarantees arguments are resolved before atoms are made).
     fn resolved_type(&self, e: ExprRef) -> TypeId;
     fn expr_source(&self, e: ExprRef) -> Source;
+    /// The declared types (`None`: implicit) and sources of the value parameters of an anonymous
+    /// function expression, analyzed or not; `None` for other expressions.
+    fn anonymous_function_value_parameters(&self, _e: ExprRef) -> Option<Vec<(Option<TypeId>, Source)>> {
+        None
+    }
     /// `it is FirUnitExpression && it.source?.kind == KtFakeSourceElementKind.ImplicitUnit.Return`:
     /// the result of a `return` without value.
     fn is_implicit_unit_of_bare_return(&self, e: ExprRef) -> bool;

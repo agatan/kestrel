@@ -1378,6 +1378,26 @@ impl ResolutionHost for BodyResolver {
         self.expr_of(r).expect("live expression").source
     }
 
+    fn anonymous_function_value_parameters(&self, r: ExprRef) -> Option<Vec<(Option<TypeId>, Source)>> {
+        let (body, e) = self.deref_xref(r);
+        let arena = self.arena_of(body)?;
+        let ExprKind::AnonymousFunction(d) = &arena.exprs.get(e.idx())?.kind else { return None };
+        let DeclKind::AnonymousFunction(f) = &arena.decls[d.idx()].kind else { return None };
+        Some(
+            f.value_parameters
+                .iter()
+                .map(|p| {
+                    let parameter = &arena.decls[p.idx()];
+                    let declared = match &parameter.kind {
+                        DeclKind::ValueParameter(vp) if !matches!(arena.type_ref(vp.type_ref).kind, ktrs_sema::hir::TypeRefKind::Implicit) => arena.type_ref(vp.type_ref).ty,
+                        _ => None,
+                    };
+                    (declared, parameter.source)
+                })
+                .collect(),
+        )
+    }
+
     fn is_implicit_unit_of_bare_return(&self, r: ExprRef) -> bool {
         let e = self.expr_of(r).expect("live expression");
         matches!(e.kind, ExprKind::Unit) && matches!(e.source.kind, ktrs_sema::hir::SrcKind::Desugared(ktrs_sema::hir::Desugaring::ImplicitUnitReturn))

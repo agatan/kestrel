@@ -319,7 +319,23 @@ fn map_inapplicable_candidate_error(host: &dyn ResolutionHost, candidate: &Candi
                 let source = atom_source(host, argument, source);
                 match member_projected_out(host, candidate, expected) {
                     Some(projected_out) if anonymous_function_if_return_expression.is_none() => Some(d("MEMBER_PROJECTED_OUT", source, projected_out)),
-                    _ => Some(argument_type_mismatch(source, expected, actual, *is_mismatch_due_to_nullability, anonymous_function_if_return_expression.is_some())),
+                    _ if anonymous_function_if_return_expression.is_none() => {
+                        let parameters = match &argument.expr {
+                            AtomExpr::Expr(e) => expected_parameter_type_mismatches(host, *e, expected, actual),
+                            _ => Vec::new(),
+                        };
+                        if parameters.is_empty() {
+                            Some(argument_type_mismatch(source, expected, actual, *is_mismatch_due_to_nullability, false))
+                        } else {
+                            for p in parameters {
+                                if !diagnostics.iter().any(|x| x.factory == p.factory && x.source == p.source && x.args == p.args) {
+                                    diagnostics.push(p);
+                                }
+                            }
+                            None
+                        }
+                    }
+                    _ => Some(argument_type_mismatch(source, expected, actual, *is_mismatch_due_to_nullability, true)),
                 }
             }
             ResolutionDiagnostic::UnitReturnTypeLambdaContradictsExpectedType { lambda, whole_lambda_expected_type } => {
@@ -472,7 +488,33 @@ fn member_projected_out(host: &dyn ResolutionHost, candidate: &CandidateRef, exp
     Some(vec![render_type(receiver_type), kind.to_string(), render_symbol(host, symbol)])
 }
 
-/// `argumentTypeMismatch` (without the EXPECTED_PARAMETER_TYPE_MISMATCH refinement):
+/// The EXPECTED_PARAMETER_TYPE_MISMATCH refinement of `argumentTypeMismatch` for a lambda
+/// argument whose function type has as many type arguments as the expected one: the declared
+/// parameter types that are not subtypes of the expected type argument at the same index.
+fn expected_parameter_type_mismatches(host: &dyn ResolutionHost, lambda: super::ExprRef, expected: TypeId, actual: TypeId) -> Vec<CallFirDiagnostic> {
+    let ctx = host.session().ctx;
+    let (e, a) = (expected.lower_bound_if_flexible(), actual.lower_bound_if_flexible());
+    if !ctx.is_some_function_type(e) || !ctx.is_some_function_type(a) || e.type_arguments().len() != a.type_arguments().len() {
+        return Vec::new();
+    }
+    let Some(parameters) = host.anonymous_function_value_parameters(lambda) else { return Vec::new() };
+    parameters
+        .into_iter()
+        .enumerate()
+        .filter_map(|(i, (declared, source))| {
+            // An implicit parameter type is the expected one.
+            let declared = declared?;
+            let expected_argument = e.type_arguments().get(i)?.type_or_none()?;
+            if ktrs_sema::typesystem::checker::AbstractTypeChecker::is_subtype_of_ctx(ctx, declared, expected_argument, true) {
+                return None;
+            }
+            let [a, e] = render_types([declared, expected_argument]);
+            Some(d("EXPECTED_PARAMETER_TYPE_MISMATCH", source, vec![a, e]))
+        })
+        .collect()
+}
+
+/// `argumentTypeMismatch` (EXPECTED_PARAMETER_TYPE_MISMATCH: `expected_parameter_type_mismatches`):
 /// RETURN_TYPE_MISMATCH for a lambda's return expression.
 fn argument_type_mismatch(source: Source, expected: TypeId, actual: TypeId, is_mismatch_due_to_nullability: bool, is_return_expression: bool) -> CallFirDiagnostic {
     // One adaptive `RENDER_TYPE` context over both types.
@@ -518,6 +560,14 @@ fn map_constraint_system_error(
                 _ => return Vec::new(),
             };
             let Some(argument) = argument else { return Vec::new() };
+            if let ConstraintPosition::RegularArgument { argument: element } = position.from() {
+                if let Some(e) = super::atoms::expr_of_element(*element) {
+                    let parameters = expected_parameter_type_mismatches(host, e, substitute(*upper_type), substitute(*lower_type));
+                    if !parameters.is_empty() {
+                        return parameters;
+                    }
+                }
+            }
             let due_to_nullability = super::stages::argument_checking::is_type_mismatch_due_to_nullability(host, *lower_type, *upper_type);
             vec![argument_type_mismatch(report_on.unwrap_or(argument), substitute(*upper_type), substitute(*lower_type), due_to_nullability, is_return_expression)]
         }

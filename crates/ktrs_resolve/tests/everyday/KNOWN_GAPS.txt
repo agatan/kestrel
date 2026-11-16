@@ -23,8 +23,6 @@ generics/instantiating_type_parameter: missed error: 7:52 [TYPE_PARAMETER_IS_NOT
 java_interop/missing_static_factory_arguments: missed error: 6:51 [NO_VALUE_FOR_PARAMETER]
 java_interop/package_private_java_class: missed error: Main.kt:6:25 [INVISIBLE_REFERENCE]
 lambdas/destructuring_of_plain_class: extra error: 6:82 [OPERATOR_MODIFIER_REQUIRED]
-lambdas/explicit_parameter_type_mismatch: extra error: 4:55 [ARGUMENT_TYPE_MISMATCH]
-lambdas/explicit_parameter_type_mismatch: missed error: 4:57 [EXPECTED_PARAMETER_TYPE_MISMATCH]
 lambdas/statement_lambda_where_value_expected: missed error: 6:12 [RETURN_TYPE_MISMATCH]
 literals_strings/java_double_suffix: missed error: 4:22 [CONST_VAL_WITH_NON_CONST_INITIALIZER]
 literals_strings/java_double_suffix: missed error: 4:26 [UNSUPPORTED]
