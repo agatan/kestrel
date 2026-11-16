@@ -27,7 +27,6 @@ overrides_modifiers/getter_clashes_with_property: missed error: 5:5 [CONFLICTING
 properties/delegate_without_get_value: message error: 7:23 [DELEGATE_SPECIAL_FUNCTION_MISSING]
 properties/lazy_var: extra error: 5:21 [DELEGATE_SPECIAL_FUNCTION_RETURN_TYPE_MISMATCH]
 properties/lazy_var: message error: 5:21 [DELEGATE_SPECIAL_FUNCTION_MISSING]
-properties/valid/map_delegate_with_other_value_type: missed warning: 5:25 [INFERRED_TYPE_VARIABLE_INTO_EMPTY_INTERSECTION_WARNING]
 syntax/java_style_for_loop: missed error: 6:33 [UNRESOLVED_REFERENCE]
 syntax/local_declaration_without_val: missed error: 6:53 [UNRESOLVED_REFERENCE]
 syntax/missing_parameter_type: message error: 4:33 [SYNTAX]

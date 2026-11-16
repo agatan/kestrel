@@ -180,7 +180,10 @@ impl ResultsWriter {
         let ctx = host.session().ctx;
         let initial = super::initial_type_of_candidate(host, candidate);
         let result_type = self.substitute_result_type(host, initial);
-        let callee = if candidate.is_successful() {
+        // `hasAdditionalResolutionErrors`: an empty intersection inferred at completion turns the
+        // reference into an error reference even when it is only a warning.
+        let has_additional_resolution_errors = candidate.system_initialized() && candidate.errors().iter().any(|e| e.is_inferred_empty_intersection());
+        let callee = if candidate.is_successful() && !has_additional_resolution_errors {
             CalleeWrite::Resolved(candidate.symbol())
         } else {
             CalleeWrite::Error { symbol: candidate.symbol(), diagnostic: create_cone_diagnostic_for_candidate_with_error(candidate.lowest_applicability(), candidate) }
