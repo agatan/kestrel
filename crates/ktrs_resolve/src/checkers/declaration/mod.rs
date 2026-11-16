@@ -14,6 +14,7 @@ pub mod jvm_names;
 pub mod lateinit;
 pub mod modifier;
 pub mod not_implemented;
+pub mod open_member;
 pub mod operator_modifier;
 pub mod overrides;
 pub mod property_accessors;
