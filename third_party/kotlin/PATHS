@@ -1,0 +1,7 @@
+# Upstream directories mirrored at the same relative paths (read by the conformance tests;
+# the last one is the LanguageFeature table the body suite reads).
+compiler/testData/diagnostics
+compiler/tests-spec/testData/diagnostics
+compiler/psi/psi-impl/testData/psi
+compiler/fir/analysis-tests/legacy-fir-tests/testData/enhancement
+core/language.version-settings/src/org/jetbrains/kotlin/config

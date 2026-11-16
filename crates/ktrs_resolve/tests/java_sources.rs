@@ -27,7 +27,7 @@ use ktrs_sema::typesystem::{ClassInfo, LanguageFeature, LanguageVersion, TypeEnv
 fn kotlin_repo() -> Option<PathBuf> {
     let p = std::env::var_os("KOTLIN_REPO")
         .map(PathBuf::from)
-        .or_else(|| Some(Path::new(&std::env::var_os("HOME")?).join("repos/src/github.com/JetBrains/kotlin")))?;
+        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../third_party/kotlin"));
     p.join("compiler/testData/diagnostics").is_dir().then_some(p)
 }
 

@@ -1,7 +1,7 @@
 //! Compares our tree dumps against `compiler/psi/psi-impl/testData/psi` of the Kotlin repo.
 //!
-//! Set `KOTLIN_REPO` to a checkout of https://github.com/JetBrains/kotlin (defaults to
-//! `~/repos/src/github.com/JetBrains/kotlin`). The test data is not vendored.
+//! Reads the vendored copy in `third_party/kotlin`; `KOTLIN_REPO` points it at another checkout of
+//! https://github.com/JetBrains/kotlin instead.
 //! `KTRS_PSI_FILTER=substring` restricts the files; `KTRS_PSI_VERBOSE=1` prints diffs.
 
 use std::path::{Path, PathBuf};
@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 fn kotlin_repo() -> Option<PathBuf> {
     let p = std::env::var_os("KOTLIN_REPO")
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(std::env::var("HOME").unwrap()).join("repos/src/github.com/JetBrains/kotlin"));
+        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../third_party/kotlin"));
     p.join("compiler/psi/psi-impl/testData/psi").is_dir().then_some(p)
 }
 

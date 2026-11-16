@@ -1,0 +1,2 @@
+# Upstream Kotlin test data: byte-exact, excluded from language stats.
+third_party/kotlin/** -text -diff linguist-vendored

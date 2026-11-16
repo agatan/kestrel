@@ -1,5 +1,5 @@
 //! Conformance of the header phases against compiler/testData/diagnostics of the Kotlin
-//! checkout (`KOTLIN_REPO`, default `~/repos/src/github.com/JetBrains/kotlin`).
+//! checkout (`KOTLIN_REPO`, default: the vendored copy in `third_party/kotlin`).
 //!
 //! Only diagnostics the header phases produce are compared, and only in header positions
 //! (outside bodies, initializers and other expressions). Reports precision and recall per
@@ -49,7 +49,7 @@ fn jdk_image() -> Option<PathBuf> {
 fn kotlin_repo() -> PathBuf {
     std::env::var_os("KOTLIN_REPO")
         .map(PathBuf::from)
-        .unwrap_or_else(|| Path::new(&std::env::var_os("HOME").expect("HOME")).join("repos/src/github.com/JetBrains/kotlin"))
+        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../third_party/kotlin"))
 }
 
 fn collect(dir: &Path, out: &mut Vec<PathBuf>) {

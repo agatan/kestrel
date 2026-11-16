@@ -962,7 +962,7 @@ fn boolean_variable_implications() {
 fn kotlin_repo() -> std::path::PathBuf {
     std::env::var_os("KOTLIN_REPO")
         .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| std::path::Path::new(&std::env::var_os("HOME").expect("HOME")).join("repos/src/github.com/JetBrains/kotlin"))
+        .unwrap_or_else(|| std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../third_party/kotlin"))
 }
 
 /// compiler/testData/diagnostics/tests/elvisReturnSimple.kt, emulating the transformer calls.

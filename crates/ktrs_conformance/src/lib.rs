@@ -236,7 +236,7 @@ mod tests {
 
     #[test]
     fn whole_corpus_parses() {
-        let root = std::path::PathBuf::from(std::env::var("HOME").unwrap()).join("repos/src/github.com/JetBrains/kotlin/compiler/testData/diagnostics/tests");
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../third_party/kotlin/compiler/testData/diagnostics/tests");
         if !root.is_dir() {
             return;
         }

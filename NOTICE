@@ -12,6 +12,14 @@ This product reads Kotlin metadata whose schema is defined in
 core/metadata/src/metadata.proto and core/metadata.jvm/src/jvm_metadata.proto
 of the Kotlin project (Apache License 2.0).
 
+This repository includes unmodified test data of the Kotlin project in third_party/kotlin
+(compiler/testData/diagnostics, compiler/tests-spec/testData/diagnostics,
+compiler/psi/psi-impl/testData/psi, compiler/fir/analysis-tests/legacy-fir-tests/testData/enhancement)
+and unmodified sources of core/language.version-settings/src/org/jetbrains/kotlin/config (read by
+the conformance tests),
+Copyright 2010-2026 JetBrains s.r.o. and Kotlin Programming Language contributors, licensed under
+the Apache License 2.0; see third_party/kotlin/README.md, LICENSE.txt and NOTICE.txt there.
+
 This product includes software derived from detekt (https://github.com/detekt/detekt),
 Copyright detekt contributors, licensed under the Apache License 2.0. In particular, the
 rules in crates/ktrs_lint/src/rules/detekt (and their tests) are ports of the detekt 2.0.0-alpha.6

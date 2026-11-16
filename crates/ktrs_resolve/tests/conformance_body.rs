@@ -1,6 +1,6 @@
 //! End-to-end conformance of resolution (header phases, STATUS, IMPLICIT_TYPES, BODY_RESOLVE)
 //! against compiler/testData/diagnostics/{tests,testsWithStdLib} of the Kotlin checkout
-//! (`KOTLIN_REPO`, default `~/repos/src/github.com/JetBrains/kotlin`), with kotlin-stdlib from
+//! (`KOTLIN_REPO`, default: the vendored copy in `third_party/kotlin`), with kotlin-stdlib from
 //! the Gradle cache and the JDK runtime image (`JAVA_HOME`).
 //!
 //! Scored: the diagnostics produced by resolution/inference ([`FACTORIES`]), in all positions.
@@ -78,10 +78,7 @@ const FACTORIES: &[&str] = &[
 fn kotlin_repo() -> PathBuf {
     std::env::var_os("KOTLIN_REPO")
         .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            Path::new(&std::env::var_os("HOME").expect("HOME"))
-                .join("repos/src/github.com/JetBrains/kotlin")
-        })
+        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../third_party/kotlin"))
 }
 
 fn collect(dir: &Path, out: &mut Vec<PathBuf>) {

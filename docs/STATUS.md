@@ -332,7 +332,7 @@ classpaths) is exported with the private registry token obtained by Gradle itsel
 
 | Area | Result |
 |---|---|
-| Parser vs Kotlin PSI test data | 781/781 identical trees |
+| Parser vs Kotlin PSI test data | 229/680 identical trees at v2.4.21 (vendored; 781/781 was against an older checkout: upstream now prints e.g. `FUN` where ktrs prints `FUNCTION`) |
 | Parse real project (12,344 files) | 0.11 s, 0 syntax errors |
 | lint of `detekt` task inputs (11,726 files, detekt+ktlint rules) | 0.7 s, same pass/fail as `./gradlew detekt --auto-correct` |
 | `ktrs check --model` (full real project, 178 sessions, 12,498 files incl. KSP/generated sources) | ~8 s end to end, 5.8 GB max RSS (newer revision, 195 compilations / 15.4k files, 2026-11-10: cold 8.35 s, 5.97 GB); **0 errors** (kotlinc: 0); warnings identical to kotlinc's `--rerun-tasks` compile log (1166/1166 positions, none extra); deterministic |
@@ -449,10 +449,10 @@ use `scripts/heavy.sh`, commit with explicit paths, update this file at mileston
   cache layout (`~/.gradle/caches/modules-2/files-2.1/<group>/<artifact>/<version>/<sha1>/`):
   kotlin-stdlib 2.4.21 and 2.3.21, kotlin-compiler-embeddable, kotlin-script-runtime,
   kotlin-reflect, kotlin-daemon-embeddable 2.4.21, kotlinx-coroutines-core-jvm and -test-jvm
-  1.10.2, org.jetbrains:annotations 26.0.2; Kotlin `v2.4.21` as a blobless sparse clone with
-  `compiler/fir/checkers`, `compiler/frontend.common`, `compiler/testData/diagnostics`,
-  `compiler/fir/analysis-tests/testData`, `compiler/tests-spec/testData/diagnostics`,
-  `core/language.version-settings` (needed by the body suite). Disk: ~350 GB free; still never
+  1.10.2, org.jetbrains:annotations 26.0.2. The upstream test data the tests read is vendored in
+  `third_party/kotlin` (Kotlin `v2.4.21`, `scripts/sync_kotlin_testdata.sh`); a Kotlin checkout
+  (blobless sparse clone with `compiler/fir/checkers`, `compiler/frontend.common`) is only needed
+  by the scripts that read upstream sources. Disk: ~350 GB free; still never
   build the debug profile, and remove worktrees and `target` directories of merged work.
 - Heavy commands only via `scripts/heavy.sh` (a full conformance run once took 31 GB and
   concurrent runs crashed the machine). ≤3 concurrent agents.

@@ -32,8 +32,11 @@ Compatibility is measured continuously against upstream test data:
 | Checkers | compiler/fir/checkers | compiler/testData/diagnostics, tests-spec |
 | Binary deps | core/metadata(.jvm), compiler/fir/fir-deserialization, compiler/fir/fir-jvm, java | real jars from Maven |
 
-The Kotlin checkout is expected at `~/repos/src/github.com/JetBrains/kotlin` (override with
-`KOTLIN_REPO`). Test data is never vendored into this repository.
+The test data is vendored, unmodified, in `third_party/kotlin` (upstream paths, pinned commit in
+`third_party/kotlin/COMMIT`, refreshed by `scripts/sync_kotlin_testdata.sh`); the tests read it by
+default, and `KOTLIN_REPO` points them at another checkout. Scripts that read upstream compiler
+sources (e.g. `scripts/checker_coverage.py`) still need a full checkout at
+`~/repos/src/github.com/JetBrains/kotlin` or `KOTLIN_REPO`.
 
 The diagnostic suites (`crates/ktrs_resolve/tests/conformance_{header,body,checkers}.rs`) run
 their cases in child processes (`ktrs_conformance::shard`: `KTRS_CONFORMANCE_CHUNK` cases per

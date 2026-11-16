@@ -1,5 +1,5 @@
 //! Spot-checks enhanced Java signatures against the FIR dumps of
-//! compiler/fir/analysis-tests/testData/enhancement (`*.java` + `*.fir.txt`): parameter, return
+//! compiler/fir/analysis-tests/legacy-fir-tests/testData/enhancement (`*.java` + `*.fir.txt`): parameter, return
 //! and field types of the dumped members, rendered the way FIR renders cone types
 //! (`T!`, `@EnhancedNullability T`, `Enhanced for warning(W) T`). Skips when the Kotlin
 //! checkout, the JDK, kotlin-stdlib or jsr305 is missing.
@@ -28,8 +28,8 @@ use ktrs_sema::typesystem::{ClassInfo, LanguageFeature, LanguageVersion, TypeEnv
 fn kotlin_repo() -> Option<PathBuf> {
     let p = std::env::var_os("KOTLIN_REPO")
         .map(PathBuf::from)
-        .or_else(|| Some(Path::new(&std::env::var_os("HOME")?).join("repos/src/github.com/JetBrains/kotlin")))?;
-    p.join("compiler/fir/analysis-tests/testData/enhancement").is_dir().then_some(p)
+        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../third_party/kotlin"));
+    p.join("compiler/fir/analysis-tests/legacy-fir-tests/testData/enhancement").is_dir().then_some(p)
 }
 
 fn jar(group: &str, artifact: &str, version: &str) -> Option<PathBuf> {
@@ -289,7 +289,7 @@ fn enhancement_dumps() {
     let cache = RootCache::new(ClasspathOptions::default());
     let cp = Arc::new(cache.classpath([stdlib, jsr305, jdk]));
     let lib = LibrarySession::new(cp.clone(), None, LibraryOptions::default(), JavaLanguageSettings::default(), Vec::new());
-    let dir = repo.join("compiler/fir/analysis-tests/testData/enhancement");
+    let dir = repo.join("compiler/fir/analysis-tests/legacy-fir-tests/testData/enhancement");
     let mut tests: Vec<PathBuf> = Vec::new();
     let mut stack = vec![dir];
     while let Some(d) = stack.pop() {

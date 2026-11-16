@@ -1,6 +1,6 @@
 //! Conformance of the checkers (compiler/fir/checkers) against
 //! compiler/testData/diagnostics/{tests,testsWithStdLib} of the Kotlin checkout (`KOTLIN_REPO`,
-//! default `~/repos/src/github.com/JetBrains/kotlin`): every case is resolved through BODY_RESOLVE
+//! default: the vendored copy in `third_party/kotlin`): every case is resolved through BODY_RESOLVE
 //! and checked; the factories of ported checkers ([`FACTORIES`]) are scored in all positions.
 //! Reports precision and recall per factory and the mismatches (`FP`/`FN` lines) to
 //! `$KTRS_CONFORMANCE_OUT` when set; `KTRS_CONFORMANCE_FILTER` restricts the run to test paths
@@ -473,10 +473,7 @@ const FACTORIES: &[&str] = &[
 fn kotlin_repo() -> PathBuf {
     std::env::var_os("KOTLIN_REPO")
         .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            Path::new(&std::env::var_os("HOME").expect("HOME"))
-                .join("repos/src/github.com/JetBrains/kotlin")
-        })
+        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../third_party/kotlin"))
 }
 
 fn collect(dir: &Path, out: &mut Vec<PathBuf>) {

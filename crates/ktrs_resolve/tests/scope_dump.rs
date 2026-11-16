@@ -1,6 +1,6 @@
 //! Conformance of member scopes against the `// SCOPE_DUMP` tests of compiler/testData/diagnostics
 //! (`FirScopeDumpHandler`, expected output in `<test>.overrides.txt`) of the Kotlin checkout
-//! (`KOTLIN_REPO`, default `~/repos/src/github.com/JetBrains/kotlin`). Reports the number of
+//! (`KOTLIN_REPO`, default: the vendored copy in `third_party/kotlin`). Reports the number of
 //! dumped classes that match exactly; mismatches go to `$KTRS_CONFORMANCE_OUT` when set.
 //!
 //! `cargo test --release -p ktrs_resolve --test scope_dump -- --ignored --nocapture`
@@ -25,7 +25,7 @@ use ktrs_sema::types::TypeId;
 fn kotlin_repo() -> PathBuf {
     std::env::var_os("KOTLIN_REPO")
         .map(PathBuf::from)
-        .unwrap_or_else(|| Path::new(&std::env::var_os("HOME").expect("HOME")).join("repos/src/github.com/JetBrains/kotlin"))
+        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../third_party/kotlin"))
 }
 
 fn type_ref(t: TypeId) -> String {
