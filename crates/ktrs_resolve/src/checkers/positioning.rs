@@ -323,7 +323,13 @@ impl P<'_> {
         match s {
             Default => self.default(n),
             WholeElement => self.el(n),
-            DeclarationName | ActualDeclarationName => self.declaration_name(n),
+            DeclarationName => self.declaration_name(n),
+            // `PsiPositioningStrategies.ACTUAL_DECLARATION_NAME`: the name identifier alone, also
+            // of classes.
+            ActualDeclarationName => match self.name_identifier(n) {
+                Some(id) => self.el(id),
+                None => self.el(n),
+            },
             DeclarationNameOnly => match self.name_identifier(n) {
                 Some(id) => self.el(id),
                 None if self.kind(n) == FUN => self.declaration_signature(n),
