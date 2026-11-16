@@ -150,7 +150,7 @@ class DetektInput {
     Map<String, Object> taskProperties
 
     static final List<String> PROPERTIES = ['config', 'baseline', 'buildUponDefaultConfig', 'allRules', 'autoCorrect',
-                                            'parallel', 'basePath', 'classpath', 'pluginClasspath']
+                                            'parallel', 'basePath', 'classpath', 'libraries', 'pluginClasspath']
 
     static DetektInput of(Task task) {
         new DetektInput(
@@ -184,7 +184,9 @@ class DetektInput {
             autoCorrect           : bool('autoCorrect'),
             parallel              : bool('parallel'),
             basePath              : basePath == null ? null : (basePath.respondsTo('getOrNull') ? basePath.getOrNull()?.toString() : basePath.toString()),
-            classpath             : KtrsPlugin.resolveOrError { prop('classpath')?.files?.collect { it.absolutePath } ?: [] },
+            // detekt 2 replaced `classpath` (deprecated, ignored) by `libraries`, which it passes
+            // as `--classpath` (`--analysis-mode full` when non-empty).
+            classpath             : KtrsPlugin.resolveOrError { (prop('libraries') != null ? prop('libraries') : prop('classpath'))?.files?.collect { it.absolutePath } ?: [] },
             pluginClasspath       : KtrsPlugin.resolveOrError { prop('pluginClasspath')?.files?.collect { it.absolutePath } ?: [] },
         ]
     }
