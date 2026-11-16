@@ -21,6 +21,7 @@ pub mod reassignment;
 pub mod type_mismatch;
 pub mod suspend_call;
 pub mod throw_catch;
+pub mod type_parameter_access;
 pub mod restricted_suspension;
 pub mod jumps;
 
