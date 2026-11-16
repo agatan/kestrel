@@ -411,6 +411,15 @@ fn map_inapplicable_candidate_error(host: &dyn ResolutionHost, candidate: &Candi
             }
         }
     }
+    // `ConeConstraintSystemHasContradiction.mapSystemHasContradictionError` of a candidate made
+    // unsuccessful by its completion: only the `@OnlyInputTypes` check is mapped here (the other
+    // errors of completion are reported by their own paths or not ported).
+    if candidate.lowest_applicability().is_success() && candidate.system_initialized() {
+        let errors = candidate.system_ref().errors().to_vec();
+        for e in errors.iter().filter(|e| matches!(***e, ConstraintSystemError::OnlyInputTypesDiagnostic { .. })) {
+            diagnostics.extend(map_constraint_system_error(host, e, source, qualified_access_source, &substitute));
+        }
+    }
     if diagnostics.len() > 1 {
         // More specific diagnostics replace the generic one.
         diagnostics.into_iter().filter(|x| !(x.factory == generic.factory && x.source == generic.source && x.args == generic.args)).collect()
@@ -570,6 +579,10 @@ fn map_constraint_system_error(
             }
             let due_to_nullability = super::stages::argument_checking::is_type_mismatch_due_to_nullability(host, *lower_type, *upper_type);
             vec![argument_type_mismatch(report_on.unwrap_or(argument), substitute(*upper_type), substitute(*lower_type), due_to_nullability, is_return_expression)]
+        }
+        ConstraintSystemError::OnlyInputTypesDiagnostic { type_variable } => {
+            let Some(parameter) = type_variable.data().original_type_parameter else { return Vec::new() };
+            vec![d("TYPE_INFERENCE_ONLY_INPUT_TYPES_ERROR", source, vec![parameter.name().as_str().to_string()])]
         }
         ConstraintSystemError::NotEnoughInformationForTypeParameter { type_variable, .. } => {
             vec![d("CANNOT_INFER_PARAMETER_TYPE", source, vec![type_variable.data().debug_name.as_str().to_string()])]
