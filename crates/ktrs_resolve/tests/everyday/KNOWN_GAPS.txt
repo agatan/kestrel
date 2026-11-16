@@ -42,4 +42,3 @@ visibility/private_class_of_other_file: message error: Writer.kt:4:31 [INVISIBLE
 visibility/private_class_of_other_file: message error: Writer.kt:4:57 [INVISIBLE_REFERENCE]
 visibility/private_nested_class: message error: 14:39 [INVISIBLE_REFERENCE]
 visibility/protected_member_exposes_internal_type: message error: 7:28 [EXPOSED_FUNCTION_RETURN_TYPE]
-when_exhaustiveness/boolean_condition_with_subject: missed error: 6:5 [CONFUSING_BRANCH_CONDITION_ERROR]
