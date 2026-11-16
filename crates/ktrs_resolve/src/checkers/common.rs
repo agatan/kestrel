@@ -50,7 +50,7 @@ fn expression_checkers() -> ExpressionCheckers {
         try_expression: vec![super::expression::throw_catch::catch_parameter_checker],
         get_class_call: vec![super::expression::reified::class_literal_type_parameter_checker],
         throw_expression: vec![super::expression::throw_catch::throw_expression_type_checker],
-        when_expression: vec![exhaustive_when::exhaustive_when_checker, super::expression::conditions::when_condition_checker],
+        when_expression: vec![exhaustive_when::exhaustive_when_checker, super::expression::conditions::when_condition_checker, super::expression::conditions::comma_in_when_condition_checker],
         loop_expression: vec![super::expression::conditions::loop_condition_checker, super::expression::expression_expected::for_loop_statement_assignment_checker],
         boolean_operator_expression: vec![super::expression::conditions::logic_expression_type_checker],
         loop_jump: vec![super::expression::jumps::loop_jump_checker],

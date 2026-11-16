@@ -65,5 +65,4 @@ visibility/private_class_of_other_file: message error: Writer.kt:4:57 [INVISIBLE
 visibility/private_nested_class: message error: 14:39 [INVISIBLE_REFERENCE]
 visibility/protected_member_exposes_internal_type: message error: 7:28 [EXPOSED_FUNCTION_RETURN_TYPE]
 when_exhaustiveness/boolean_condition_with_subject: missed error: 6:5 [CONFUSING_BRANCH_CONDITION_ERROR]
-when_exhaustiveness/comma_in_subjectless_when: missed error: 5:15 [COMMA_IN_WHEN_CONDITION_WITHOUT_ARGUMENT]
 when_exhaustiveness/range_of_other_type: missed error: 5:5 [TYPE_INFERENCE_ONLY_INPUT_TYPES_ERROR]

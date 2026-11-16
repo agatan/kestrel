@@ -439,6 +439,8 @@ const FACTORIES: &[&str] = &[
     // FirMemberFunctionsChecker, FirNonMemberFunctionsChecker, FirInfixFunctionDeclarationChecker,
     // FirFunctionParameterChecker, FirNamedVarargChecker, FirFunctionNameChecker
     "FUNCTION_DECLARATION_WITH_NO_NAME",
+    // FirCommaInWhenConditionChecker
+    "COMMA_IN_WHEN_CONDITION_WITHOUT_ARGUMENT",
     // FirOpenMemberChecker
     "NON_FINAL_MEMBER_IN_FINAL_CLASS",
     "NON_FINAL_MEMBER_IN_OBJECT",

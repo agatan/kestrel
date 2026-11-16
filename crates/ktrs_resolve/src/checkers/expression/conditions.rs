@@ -1,6 +1,7 @@
 //! Port of compiler/fir/checkers/checkers.common/src/org/jetbrains/kotlin/fir/analysis/checkers/
-//! expression/{FirWhenConditionChecker,FirLoopConditionChecker,FirLogicExpressionTypeChecker}.kt
-//! and `checkCondition` of checkers/FirHelpers.kt from the Kotlin project (Copyright 2010-2026
+//! expression/{FirWhenConditionChecker,FirLoopConditionChecker,FirLogicExpressionTypeChecker}.kt,
+//! syntax/FirCommaInWhenConditionChecker.kt and `checkCondition` of checkers/FirHelpers.kt from
+//! the Kotlin project (Copyright 2010-2026
 //! JetBrains s.r.o. and Kotlin Programming Language contributors, Apache License 2.0). Modified:
 //! translated to Rust.
 
@@ -10,6 +11,7 @@ use ktrs_sema::hir::{CallOrigin, ClassKind, ExprKind, LiteralValue, Reference, T
 use ktrs_sema::name::ClassId;
 use ktrs_sema::symbols::CallableSymbol;
 use ktrs_sema::types::TypeId;
+use ktrs_syntax::{NodeId, SyntaxKind};
 
 use crate::checkers::context::{CheckerContext, ExprNode, Reporter};
 use crate::checkers::helpers::{fully_expanded, is_subtype_of, resolved_callable, unwrap_smartcast};
@@ -79,6 +81,23 @@ impl BranchConstant {
             LiteralValue::Float(f) => BranchConstant::Float(f.to_bits()),
             LiteralValue::Double(d) => BranchConstant::Double(d.to_bits()),
             LiteralValue::String(s) => BranchConstant::String(s.clone()),
+        }
+    }
+}
+
+/// `FirCommaInWhenConditionChecker`: conditions of a `when` without subject separated by commas.
+pub fn comma_in_when_condition_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, reporter: &mut Reporter<'_>) {
+    let ExprKind::When { subject_variable: None, branches, .. } = &e.expr.kind else { return };
+    if e.expr.source.node.is_none() {
+        return;
+    }
+    for branch in branches {
+        if matches!(e.at(branch.condition).expr.kind, ExprKind::ElseIfTrue) || branch.source.node.is_none() {
+            continue;
+        }
+        let entry = NodeId(branch.source.node.0);
+        if ctx.tree.kind(entry) == SyntaxKind::WHEN_ENTRY && ctx.tree.first_child_of_kind(entry, SyntaxKind::COMMA).is_some() {
+            reporter.report(branch.source, "COMMA_IN_WHEN_CONDITION_WITHOUT_ARGUMENT", vec![]);
         }
     }
 }
