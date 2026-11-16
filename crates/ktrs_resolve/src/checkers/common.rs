@@ -29,7 +29,7 @@ fn declaration_checkers() -> DeclarationCheckers {
         type_parameter: vec![type_parameter_bounds::type_parameter_bounds_checker, super::declaration::inline_functions::reified_type_parameter_checker],
         property: vec![super::expression::jumps::implicit_nothing_checker, type_mismatch::initializer_type_mismatch_checker, const_property::const_property_checker, delegated_property::delegated_property_checker, lateinit::inapplicable_lateinit_checker, super::declaration::property_accessors::property_accessors_types_checker, super::declaration::inline_functions::inline_property_checker],
         function: vec![functions::function_parameter_checker, functions::non_member_functions_checker, functions::infix_function_declaration_checker, operator_modifier::operator_modifier_checker, super::declaration::inline_functions::inline_declaration_checker],
-        simple_function: vec![functions::member_functions_checker, super::expression::jumps::implicit_nothing_checker, overrides::parameter_name_changed_on_override_checker],
+        simple_function: vec![functions::member_functions_checker, functions::function_name_checker, super::expression::jumps::implicit_nothing_checker, overrides::parameter_name_changed_on_override_checker],
         anonymous_function: vec![anonymous_function_type_parameters::anonymous_function_type_parameters_checker],
         value_parameter: vec![type_mismatch::value_parameter_default_value_type_mismatch_checker, annotation_class::annotation_parameter_default_value_checker],
         ..Default::default()

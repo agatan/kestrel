@@ -437,7 +437,8 @@ const FACTORIES: &[&str] = &[
     "EXPECTED_CONDITION",
     "EXPRESSION_EXPECTED",
     // FirMemberFunctionsChecker, FirNonMemberFunctionsChecker, FirInfixFunctionDeclarationChecker,
-    // FirFunctionParameterChecker, FirNamedVarargChecker
+    // FirFunctionParameterChecker, FirNamedVarargChecker, FirFunctionNameChecker
+    "FUNCTION_DECLARATION_WITH_NO_NAME",
     "ABSTRACT_FUNCTION_IN_NON_ABSTRACT_CLASS",
     "ABSTRACT_FUNCTION_WITH_BODY",
     "PRIVATE_FUNCTION_WITH_NO_BODY",
