@@ -139,8 +139,9 @@ fn is_trivia(kind: SyntaxKind) -> bool {
 
 /// The tree a diagnostic's position and validity are computed on. kotlinc's CLI reports on the
 /// light tree (`LightTreePositioningStrategy`); the diagnostic tests of the compiler test data
-/// on the PSI (`PositioningStrategy`). The trees differ in the empty error elements that end a
-/// non-empty element: they are children of it in the PSI only.
+/// on the PSI (`PositioningStrategy`). Their validity differs for elements that end in an error
+/// element (see [`has_syntax_errors`]); measured on kotlinc 2.4.21 (the mutants of the everyday
+/// corpus), not derived from the light-tree builder.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum TreeView {
     Psi,
@@ -149,22 +150,22 @@ pub enum TreeView {
 
 /// `hasSyntaxErrors`: the element or its last composite child (recursively) is an error element.
 ///
-/// On the light tree an empty error element that ends an element after other content does not
-/// make it invalid: `class C(name)` (`Parameters must have type annotation` at the end of the
-/// parameter) gets VALUE_PARAMETER_WITHOUT_EXPLICIT_TYPE from kotlinc, a `do { }` without `while`
-/// NO_RETURN_IN_FUNCTION_WITH_BLOCK_BODY. An element that holds nothing but an empty error
-/// element (a reference without a name) stays invalid.
+/// On the light tree (`TreeView::LightTree`) an error element after other content of an element
+/// does not make it invalid: `class C(name)` (`Parameters must have type annotation` at the end
+/// of the parameter) gets VALUE_PARAMETER_WITHOUT_EXPLICIT_TYPE from kotlinc, a `do { }` without
+/// `while` NO_RETURN_IN_FUNCTION_WITH_BLOCK_BODY, `val x` at the end of a file
+/// MUST_BE_INITIALIZED_OR_BE_ABSTRACT. An element that begins with an error element (a reference
+/// without a name) stays invalid.
 pub fn has_syntax_errors(tree: &SyntaxTree, node: NodeId, view: TreeView) -> bool {
     if tree.kind(node) == ERROR_ELEMENT {
         return true;
     }
     let children: Vec<NodeId> = tree.children(node).filter(|c| !tree.kind(*c).is_trivia()).collect();
-    let is_empty_error = |c: NodeId| tree.kind(c) == ERROR_ELEMENT && tree.start(c) == tree.end(c);
     let last_composite = children
         .iter()
         .enumerate()
         .filter(|(i, c)| match tree.kind(**c) {
-            ERROR_ELEMENT => view == TreeView::Psi || !(is_empty_error(**c) && *i > 0),
+            ERROR_ELEMENT => view == TreeView::Psi || *i == 0,
             k => !k.is_token(),
         })
         .map(|(_, c)| *c)
