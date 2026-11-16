@@ -60,8 +60,16 @@ pub struct JavaRegex {
 }
 
 impl JavaRegex {
+    /// Compiled once per pattern and process: every engine (one per detekt task group) builds
+    /// the same rules' regexes.
     pub fn new(pattern: &str) -> Result<JavaRegex, fancy_regex::Error> {
-        Ok(JavaRegex { find: fancy_regex::Regex::new(pattern)?, full: fancy_regex::Regex::new(&format!(r"\A(?:{pattern})\z"))? })
+        static COMPILED: std::sync::LazyLock<std::sync::Mutex<rustc_hash::FxHashMap<String, JavaRegex>>> = std::sync::LazyLock::new(Default::default);
+        if let Some(r) = COMPILED.lock().expect("regex cache lock").get(pattern) {
+            return Ok(r.clone());
+        }
+        let r = JavaRegex { find: fancy_regex::Regex::new(pattern)?, full: fancy_regex::Regex::new(&format!(r"\A(?:{pattern})\z"))? };
+        COMPILED.lock().expect("regex cache lock").insert(pattern.to_owned(), r.clone());
+        Ok(r)
     }
     /// `Regex.matches(input)`: the entire input matches. Inputs that exceed the backtracking
     /// limit count as non-matching (Java would recurse/overflow instead).

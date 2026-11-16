@@ -24,7 +24,18 @@ const REGEX_META: &str = ".^$+{[]|()";
 const GLOB_META: &str = "\\*?[{";
 
 impl Glob {
+    /// Compiled once per pattern and process (every engine compiles the rules' `excludes`).
     pub fn new(pattern: &str) -> Result<Glob, GlobError> {
+        static COMPILED: std::sync::LazyLock<std::sync::Mutex<rustc_hash::FxHashMap<String, Glob>>> = std::sync::LazyLock::new(Default::default);
+        if let Some(g) = COMPILED.lock().expect("glob cache lock").get(pattern) {
+            return Ok(g.clone());
+        }
+        let g = Glob::compile(pattern)?;
+        COMPILED.lock().expect("glob cache lock").insert(pattern.to_owned(), g.clone());
+        Ok(g)
+    }
+
+    fn compile(pattern: &str) -> Result<Glob, GlobError> {
         let pattern = pattern.strip_prefix("glob:").unwrap_or(pattern);
         if pattern.starts_with("regex:") {
             return Err(GlobError(format!("{pattern}: only glob patterns are supported")));
