@@ -122,6 +122,12 @@ pub fn mark(tree: &SyntaxTree, node: NodeId, strategy: Strategy) -> Option<Range
     Some(p.mark(node, strategy))
 }
 
+/// The first range of `mark(element)` whether or not `isValid(element)` holds: the compiler's
+/// view (the CLI's message collector reports invalid diagnostics too).
+pub fn mark_unchecked(tree: &SyntaxTree, node: NodeId, strategy: Strategy) -> Range {
+    P { tree }.mark(node, strategy)
+}
+
 const VISIBILITY_MODIFIERS: &[SyntaxKind] = &[PRIVATE_KEYWORD, PUBLIC_KEYWORD, INTERNAL_KEYWORD, PROTECTED_KEYWORD];
 const MODALITY_MODIFIERS: &[SyntaxKind] = &[ABSTRACT_KEYWORD, FINAL_KEYWORD, SEALED_KEYWORD, OPEN_KEYWORD];
 
@@ -538,10 +544,20 @@ impl P<'_> {
             SpreadOperator => self.el(if self.kind(n) == VALUE_ARGUMENT { self.child(n, MUL).unwrap_or(n) } else { n }),
             TypealiasTypeReference => self.el(self.child(n, TYPE_REFERENCE).unwrap_or(n)),
             DeclarationWithBody => {
-                let body = self.child(n, BLOCK);
-                match body.and_then(|b| self.child(b, RBRACE)) {
-                    Some(r) => self.el(r),
-                    None => self.el(n),
+                // The light-tree strategy (the compiler's): a body without `}` (it ends in a
+                // syntax error) marks the last character of the block.
+                let body = if self.kind(n) == BLOCK { Some(n) } else { self.child(n, BLOCK) };
+                match (body, body.and_then(|b| self.tree.children(b).filter(|c| self.kind(*c) == RBRACE).last())) {
+                    (_, Some(r)) => self.el(r),
+                    (Some(b), None) => {
+                        let (start, end) = self.el(b);
+                        let text = &self.tree.text()[start as usize..end as usize];
+                        match text.chars().next_back() {
+                            Some(c) => (end - c.len_utf8() as u32, end),
+                            None => (start, end),
+                        }
+                    }
+                    (None, None) => self.el(n),
                 }
             }
             SecondaryConstructorDelegationCall => self.secondary_constructor_delegation_call(n),
