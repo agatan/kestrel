@@ -24,6 +24,7 @@ pub mod opt_in;
 pub mod prefix_and_suffix;
 pub mod reassignment;
 pub mod type_mismatch;
+pub mod when_subject;
 pub mod suspend_call;
 pub mod throw_catch;
 pub mod type_parameter_access;

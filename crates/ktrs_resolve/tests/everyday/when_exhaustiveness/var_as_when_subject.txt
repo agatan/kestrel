@@ -1,0 +1,1 @@
+error: 6:50 [ILLEGAL_DECLARATION_IN_WHEN_SUBJECT] Illegal variable declaration in 'when' subject: var. Must be a simple 'val' with an initializer.
