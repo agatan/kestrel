@@ -217,6 +217,8 @@ const FACTORIES: &[&str] = &[
     "ILLEGAL_SUSPEND_PROPERTY_ACCESS",
     "NON_LOCAL_SUSPENSION_POINT",
     "ILLEGAL_RESTRICTED_SUSPENDING_FUNCTION_CALL",
+    // FirJvmSuspensionPointInsideMutexLockChecker
+    "SUSPENSION_POINT_INSIDE_CRITICAL_SECTION",
     // FirAnnotationExpressionChecker (argument constness), FirConstPropertyChecker,
     // FirAnnotationClassDeclarationChecker (default values)
     "ANNOTATION_ARGUMENT_MUST_BE_CONST",

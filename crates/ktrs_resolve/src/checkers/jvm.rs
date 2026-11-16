@@ -21,7 +21,7 @@ pub fn jvm_checkers() -> Checkers {
         },
         types: TypeCheckers { type_ref: vec![jvm_names::functional_type_parameter_checker] },
         expressions: ExpressionCheckers {
-            function_call: vec![jn::qualified_access_java_nullability_warning_checker],
+            function_call: vec![jn::qualified_access_java_nullability_warning_checker, super::expression::critical_section::suspension_point_inside_mutex_lock_checker],
             throw_expression: vec![jn::throw_java_nullability_warning_checker],
             variable_assignment: vec![jn::assignment_java_nullability_warning_checker],
             boolean_operator_expression: vec![jn::condition_java_nullability_warning_checker],

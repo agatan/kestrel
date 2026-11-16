@@ -6,7 +6,6 @@
 # Lines may only disappear (README.md): `KTRS_EVERYDAY_BLESS=1` rewrites the list after a fix.
 class_kinds/object_called_like_constructor: message error: 8:34 [UNRESOLVED_REFERENCE]
 classes_inheritance/extending_object: message error: 8:22 [UNRESOLVED_REFERENCE]
-coroutines/suspend_call_in_synchronized_block: missed error: 12:13 [SUSPENSION_POINT_INSIDE_CRITICAL_SECTION]
 exceptions/java_multi_catch: missed error: 10:1 [NO_RETURN_IN_FUNCTION_WITH_BLOCK_BODY]
 exceptions/java_multi_catch: missed error: 7:39 [SYNTAX]
 exceptions/java_multi_catch: missed error: 7:40 [SYNTAX]
