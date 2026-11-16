@@ -20,6 +20,7 @@ pub mod initialization_before_declaration;
 pub mod java_nullability;
 pub mod nullability;
 pub mod opt_in;
+pub mod prefix_and_suffix;
 pub mod reassignment;
 pub mod type_mismatch;
 pub mod suspend_call;

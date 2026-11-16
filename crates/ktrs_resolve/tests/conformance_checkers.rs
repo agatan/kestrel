@@ -473,6 +473,8 @@ const FACTORIES: &[&str] = &[
     "WRONG_CONDITION_SUGGEST_GUARD",
     // FirDivisionByZeroChecker, FirConstPropertyChecker
     "DIVISION_BY_ZERO",
+    // FirPrefixAndSuffixSyntaxChecker and others
+    "UNSUPPORTED",
 ];
 
 fn kotlin_repo() -> PathBuf {
