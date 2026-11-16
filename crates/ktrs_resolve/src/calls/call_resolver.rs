@@ -403,22 +403,33 @@ pub fn resolve_annotation_call(host: &mut dyn ResolutionHost, init: CallInfoInit
     let Some(class) = annotation_class else {
         return build_reference_with_error_candidate(&*host, &info, ConeCallDiagnostic::UnresolvedName { name: info.name, operator_token: None, receiver_type: None }, callee_source);
     };
-    let Some(expanded) = fully_expanded_class(&*host, class).filter(|c| super::symbol_utils::class_kind(*c) == Some(ClassKind::AnnotationClass)) else {
+    let Some(expanded) = annotation_class_of(&*host, class) else {
         return build_reference_with_error_candidate(&*host, &info, ConeCallDiagnostic::IllegalAnnotation { name: info.name }, callee_source);
     };
-    let mut primary = None;
-    host.session().scope_session.declared_member_scope(expanded).process_declared_constructors(&mut |c| {
-        if primary.is_none() {
-            primary = Some(c);
-        }
-    });
-    let Some(constructor) = primary else {
+    let Some(constructor) = annotation_constructor(&*host, expanded) else {
         return build_reference_with_error_candidate(&*host, &info, ConeCallDiagnostic::NoConstructor, callee_source);
     };
     let factory = CandidateFactory::new(&*host, &info);
     let candidate = factory.create_candidate(&*host, &std::rc::Rc::new(info.clone()), CandidateSymbol::Callable(constructor), ExplicitReceiverKind::NoExplicitReceiver, None, None, None, false, false);
     let applicability = process_candidate(host, &candidate, true, false);
     create_resolved_named_reference(host, callee_source, info.name, &info, &[candidate], applicability, None, true, None, None)
+}
+
+/// The annotation class of an annotation type (`getCorrespondingClassSymbolOrNull` with
+/// `classKind == ANNOTATION_CLASS`), fully expanded.
+pub fn annotation_class_of(host: &dyn ResolutionHost, class: ClassSymbol) -> Option<ClassSymbol> {
+    fully_expanded_class(host, class).filter(|c| super::symbol_utils::class_kind(*c) == Some(ClassKind::AnnotationClass))
+}
+
+/// `getAnnotationConstructorSymbol`: the primary constructor of an annotation class.
+pub fn annotation_constructor(host: &dyn ResolutionHost, annotation_class: ClassSymbol) -> Option<ktrs_sema::symbols::CallableSymbol> {
+    let mut primary = None;
+    host.session().scope_session.declared_member_scope(annotation_class).process_declared_constructors(&mut |c| {
+        if primary.is_none() {
+            primary = Some(c);
+        }
+    });
+    primary
 }
 
 /// `createResolvedNamedReference(...)`.

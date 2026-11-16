@@ -24,6 +24,8 @@ impl BodyResolver {
             | ExprKind::CallableReference { callee, .. }
             | ExprKind::ComponentCall { callee, .. }
             | ExprKind::DelegatedConstructorCall { callee, .. } => Some(callee),
+            // An annotation call being resolved (`resolve_and_complete_annotation_call`).
+            ExprKind::AnnotationCall { resolved: Some(r), .. } => Some(&r.callee),
             _ => None,
         }
     }
@@ -36,6 +38,7 @@ impl BodyResolver {
             | ExprKind::CallableReference { callee, .. }
             | ExprKind::ComponentCall { callee, .. }
             | ExprKind::DelegatedConstructorCall { callee, .. } => *callee = r,
+            ExprKind::AnnotationCall { resolved: Some(a), .. } => a.callee = r,
             other => panic!("replaceCalleeReference on {other:?}"),
         }
     }

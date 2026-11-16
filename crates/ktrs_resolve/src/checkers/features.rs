@@ -57,6 +57,7 @@ features! {
     ProhibitOpenValDeferredInitialization = V2_0,
     ProhibitMissedMustBeInitializedWhenThereIsNoPrimaryConstructor = V2_0,
     FunctionalTypeWithExtensionAsSupertype = None,
+    ForbidAliasedRepeatedAnnotationsOnExpressionsInMultiplatform = V2_5,
 }
 
 /// `languageVersionSettings.supportsFeature(feature)`.

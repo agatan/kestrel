@@ -456,8 +456,11 @@ pub fn array_element_type(t: &BodyResolver, ty: TypeId) -> Option<TypeId> {
     if class == ids.array {
         return ty.type_arguments().first().and_then(|a| a.type_or_none());
     }
+    // `elementTypeByPrimitiveArrayType`, then `elementTypeByUnsignedArrayType`
+    // (`checkUnsignedArrays = true`).
     ids.primitive_array_type_by_element_type
         .iter()
+        .chain(&ids.unsigned_array_type_by_element_type)
         .find(|(_, a)| **a == class)
         .map(|(e, _)| TypeId::class(*e, ktrs_sema::types::Args::new(), false))
 }

@@ -139,7 +139,7 @@ pub fn body_diagnostics(file: FileId, b: &ResolvedBody, out: &mut Vec<Diagnostic
     for (tr, d) in &b.type_ref_errors {
         report(out, b.arena.type_ref(*tr).source, *d);
     }
-    walk(&b.arena, b.root, &mut |e| {
+    let mut visit = |e: ExprId| {
         let expr = b.arena.expr(e);
         let callee = match &expr.kind {
             ExprKind::QualifiedAccess { callee, .. }
@@ -147,6 +147,7 @@ pub fn body_diagnostics(file: FileId, b: &ResolvedBody, out: &mut Vec<Diagnostic
             | ExprKind::CallableReference { callee, .. }
             | ExprKind::ComponentCall { callee, .. }
             | ExprKind::DelegatedConstructorCall { callee, .. } => Some(callee),
+            ExprKind::AnnotationCall { resolved: Some(r), .. } => Some(&r.callee),
             ExprKind::ResolvedQualifier(q) => {
                 if let Some(d) = q.error {
                     report(out, expr.source, d);
@@ -199,7 +200,17 @@ pub fn body_diagnostics(file: FileId, b: &ResolvedBody, out: &mut Vec<Diagnostic
         if let ExprKind::CallableReference { resolved: Some(a), .. } = &expr.kind {
             uninferred_type_arguments(file, expr, a, out);
         }
-    });
+    };
+    walk(&b.arena, b.root, &mut visit);
+    // The resolved copy of an annotation call and its arguments after the first (the root).
+    if let Some(call) = b.annotation_call {
+        visit(call);
+        if let ExprKind::AnnotationCall { arguments, .. } = &b.arena.expr(call).kind {
+            for a in arguments.iter().skip(1) {
+                walk(&b.arena, a.expr, &mut visit);
+            }
+        }
+    }
 }
 
 /// Whether a checker reports the diagnostic of an erroneous callee reference on `source` instead

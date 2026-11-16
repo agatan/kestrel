@@ -184,6 +184,16 @@ impl BodyResolver {
         self.phase.publish(self.file.id, resolved).clone()
     }
 
+    /// `with_body` for the argument arena of an annotation call of the file arena: `f` returns
+    /// the root and the resolved copy of the call (`ResolvedBody::annotation_call`).
+    pub fn with_annotation_arguments_body(&mut self, code: Code, f: impl FnOnce(&mut Self, ExprId) -> (ExprId, Option<ExprId>)) {
+        if self.phase.resolved(self.file.id, code.body).is_some() {
+            return;
+        }
+        let ((root, annotation_call), resolved) = self.with_private_body(code, f);
+        self.phase.publish(self.file.id, ResolvedBody { root, annotation_call, ..resolved });
+    }
+
     /// Runs `f` on a private clone of the body arena of `code` (current while `f` runs) and
     /// returns its result with the resolved arena, without publishing it (`root` of the
     /// returned body is `code.root`; `with_body` sets it).
@@ -199,6 +209,7 @@ impl BodyResolver {
             type_ref_errors: Vec::new(),
             synthetic_callees: Default::default(),
             unit_coerced_blocks: Default::default(),
+            annotation_call: None,
         };
         let r = self.with_resolved_body_as_current(&mut resolved, |this| f(this, code.root));
         (r, resolved)
