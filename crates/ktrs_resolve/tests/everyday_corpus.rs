@@ -24,6 +24,8 @@
 //! - `KTRS_EVERYDAY_FILTER=<substring of kind/name>` runs a subset.
 //! - `KTRS_EVERYDAY_DIR=<corpus root>` measures another corpus of the same layout (the mutants
 //!   of `scripts/mutants.sh`): the report is produced, nothing is compared with a list.
+//! - `KTRS_EVERYDAY_DIFFS=<file>` writes every current difference, one per line in the format of
+//!   `KNOWN_GAPS.txt` (to compare two runs over the mutants).
 //! - `KTRS_EVERYDAY_BLESS=1` rewrites `KNOWN_GAPS.txt` from the current differences. It never
 //!   adds a `false-alarm` or a `crash`: those are added by hand, after a look at the case.
 
@@ -414,6 +416,11 @@ fn everyday_corpus() {
         std::fs::write(&out, &text).unwrap_or_else(|e| panic!("{}: {e}", Path::new(&out).display()));
     }
 
+    let current: BTreeSet<String> = cases.iter().zip(&results).flat_map(|(c, r)| differences(c, r).into_iter().map(move |d| format!("{}: {d}", c.id))).collect();
+    if let Some(out) = std::env::var_os("KTRS_EVERYDAY_DIFFS") {
+        let body: String = current.iter().map(|l| format!("{l}\n")).collect();
+        std::fs::write(&out, body).unwrap_or_else(|e| panic!("{}: {e}", Path::new(&out).display()));
+    }
     if std::env::var_os("KTRS_EVERYDAY_DIR").is_some() {
         return;
     }
@@ -421,7 +428,6 @@ fn everyday_corpus() {
     let known_path = root.join(KNOWN_GAPS);
     let case_of = |line: &str| line.split_once(": ").map(|(id, _)| id.to_string()).unwrap_or_else(|| panic!("{KNOWN_GAPS}: malformed line: {line}"));
     let read_known = || -> BTreeSet<String> { read(&known_path).lines().filter(|l| !l.starts_with('#') && selected(&case_of(l))).map(str::to_string).collect() };
-    let current: BTreeSet<String> = cases.iter().zip(&results).flat_map(|(c, r)| differences(c, r).into_iter().map(move |d| format!("{}: {d}", c.id))).collect();
     if bless {
         let before = read_known();
         let by_hand = |line: &str| line.contains(": false-alarm ") || line.ends_with(": crash");

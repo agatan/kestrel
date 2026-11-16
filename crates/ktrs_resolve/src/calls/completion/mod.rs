@@ -155,7 +155,13 @@ pub fn complete_call(host: &mut dyn ResolutionHost, candidate: &CandidateRef, re
     run_completion_for_call(host, candidate, mode, initial_type);
     match mode {
         ConstraintSystemCompletionMode::Full => {
-            let substitutor = candidate.system_ref().build_current_substitutor();
+            // `buildAbstractResultingSubstitutor(typeContext)`: variables still not fixed (those of
+            // the parameters of a lambda without a function type expected) become error types.
+            let substitutor = {
+                let system = candidate.system_ref();
+                crate::inference::utils::build_abstract_resulting_substitutor(host.session().ctx, system.current_storage(), true)
+                    .unwrap_or_else(|| system.build_current_substitutor())
+            };
             let mut writer = results::ResultsWriter::new(&*host, Box::new(substitutor));
             writer.write_call(&*host, candidate);
             let result_type = writer.final_type_of_call(&*host, candidate, initial_type);
@@ -757,19 +763,37 @@ fn analyze_lambda_with(host: &mut dyn ResolutionHost, candidate: &CandidateRef, 
     };
     l.analyzed_return_type_ref.set(expected_type_for_return_arguments);
     let in_pcla = with_pcla_session || outer_session.is_some();
-    let approximate = |t: TypeId, is_receiver: bool| -> TypeId {
+    let f = l.anonymous_function.clone();
+    let need_it = f.value_parameter_types.is_empty() && !f.has_explicit_parameter_list && parameters.len() == 1;
+    let top_level_lambda = candidate.call_info.name.as_str() == crate::body::synthetic_calls::synthetic_callable_id::ACCEPT_SPECIFIC_TYPE;
+    // `approximateLambdaInputType(valueParameter)`: `parameter` is the index of the value
+    // parameter (`None` for the receiver and context parameters).
+    let approximate = |t: TypeId, parameter: Option<usize>| -> TypeId {
         // `useErrorTypeInsteadOfTypeVariableForParameterType`
+        let is_receiver = parameter.is_none();
         let use_error = match t.kind() {
             TypeKind::TypeVariable { var, .. } => is_receiver || !in_pcla || var.data().original_type_parameter.is_none(),
             _ => false,
         };
         if use_error {
-            return ctx.create_error_type(if is_receiver { "Cannot infer receiver parameter type" } else { "Cannot infer lambda parameter type" }, None);
+            let fresh = matches!(t.kind(), TypeKind::TypeVariable { var, .. } if var.data().kind == ktrs_sema::types::TypeVarKind::LambdaParameterType);
+            return match parameter {
+                // `ConeCannotInferValueParameterType(parameter, isTopLevelLambda)`; the implicit `it`
+                // parameter has no declaration here. Only for the variables created for the
+                // parameters of a lambda without a function type expected (nothing can fix them):
+                // a variable of a type parameter of the call is fixed before the analysis by
+                // kotlinc, and one left unfixed here is a fixation order ktrs does not reproduce
+                // (it is not reported, as a false CANNOT_INFER_VALUE_PARAMETER_TYPE would be).
+                Some(i) if fresh => TypeId::error(ktrs_sema::types::ErrorKind::CannotInferValueParameterType {
+                    parameter: if need_it { None } else { f.value_parameter_names.get(i).copied() },
+                    top_level_lambda,
+                }),
+                Some(_) => ctx.create_error_type("Cannot infer lambda parameter type", None),
+                None => ctx.create_error_type("Cannot infer receiver parameter type", None),
+            };
         }
         host.session().approximator.approximate_to_super_type(t, TypeApproximatorConfiguration::IntermediateApproximationToSupertypeAfterCompletionInK2).unwrap_or(t)
     };
-    let f = l.anonymous_function.clone();
-    let need_it = f.value_parameter_types.is_empty() && !f.has_explicit_parameter_list && parameters.len() == 1;
     let the_parameters: Vec<TypeId> = if l.coerce_first_parameter_to_extension_receiver {
         let r = receiver.expect("Coercion to extension receiver while no receiver present");
         std::iter::once(r).chain(parameters.iter().copied()).collect()
@@ -779,9 +803,9 @@ fn analyze_lambda_with(host: &mut dyn ResolutionHost, candidate: &CandidateRef, 
     let request = LambdaAnalysisRequest {
         lambda: f.clone(),
         expected_type: l.expected_type(),
-        receiver_type: if l.coerce_first_parameter_to_extension_receiver { None } else { receiver.map(|r| approximate(r, true)) },
-        context_parameters: context_parameters.iter().map(|t| approximate(*t, false)).collect(),
-        parameters: the_parameters.iter().map(|t| approximate(*t, false)).collect(),
+        receiver_type: if l.coerce_first_parameter_to_extension_receiver { None } else { receiver.map(|r| approximate(r, None)) },
+        context_parameters: context_parameters.iter().map(|t| approximate(*t, None)).collect(),
+        parameters: the_parameters.iter().enumerate().map(|(i, t)| approximate(*t, Some(i))).collect(),
         need_it_parameter: need_it,
         expected_return_type: expected_type_for_return_arguments,
         candidate: candidate.clone(),

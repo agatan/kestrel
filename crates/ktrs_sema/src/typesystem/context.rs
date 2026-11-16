@@ -124,7 +124,7 @@ impl<'a> TypeContext<'a> {
 
     /// `isUninferredParameter()`.
     pub fn is_uninferred_parameter(self, t: TypeId) -> bool {
-        matches!(t.kind(), TypeKind::Error { kind, .. } if **kind == ErrorKind::Uninferred)
+        matches!(t.kind(), TypeKind::Error { kind, .. } if matches!(**kind, ErrorKind::Uninferred(_)))
     }
 
     #[inline]

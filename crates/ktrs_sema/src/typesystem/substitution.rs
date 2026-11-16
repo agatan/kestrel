@@ -329,6 +329,46 @@ pub fn remove_type_variable_types_to_type_parameters(ctx: TypeContext<'_>, t: Ty
     TypeVariableTypeRemovingSubstitutor.substitute_or_self(ctx, t)
 }
 
+/// `removeTypeVariableTypes(typeContext, TypeVariableReplacement.ErrorType, skipped)`: type
+/// variables of type parameters become uninferred error types of their type parameter, other
+/// type variables error types of an unknown lambda parameter or return type (by the name of the
+/// variable: `return_type_variable_name`); variables in `skipped` stay.
+pub fn remove_type_variable_types_to_errors(ctx: TypeContext<'_>, t: TypeId, return_type_variable_name: &str, skipped: &[crate::types::TypeVarId]) -> TypeId {
+    TypeVariableTypeToErrorSubstitutor { return_type_variable_name, skipped }.substitute_or_self(ctx, t)
+}
+
+struct TypeVariableTypeToErrorSubstitutor<'a> {
+    return_type_variable_name: &'a str,
+    skipped: &'a [crate::types::TypeVarId],
+}
+
+impl AbstractConeSubstitutor for TypeVariableTypeToErrorSubstitutor<'_> {
+    fn substitute_type(&self, ctx: TypeContext<'_>, t: TypeId) -> Option<TypeId> {
+        match *t.kind() {
+            TypeKind::TypeVariable { var, nullable } if !self.skipped.contains(&var) => Some(match var.data().original_type_parameter {
+                // `ConeCannotInferTypeParameterType`, `isUninferredParameter = true`
+                Some(p) => {
+                    let delegated = tu::with_attributes(TypeId::type_parameter(p, nullable), attributes(t).into_owned());
+                    TypeId::error_with(crate::types::ErrorKind::Uninferred(Some(p)), Some(delegated), None)
+                }
+                None => {
+                    let is_return_type = var.data().debug_name.as_str() == self.return_type_variable_name;
+                    // `ConeUnknownLambdaParameterTypeDiagnostic(isReturnType)`
+                    let reason = if is_return_type { "Unknown lambda return type" } else { "Unknown lambda parameter type" };
+                    TypeId::error(crate::types::ErrorKind::Other(reason.into()))
+                }
+            }),
+            // `Tv & Any` with `Tv` replaced by an uninferred type parameter stays definitely not null.
+            TypeKind::DefinitelyNotNull { original } => {
+                let substituted = self.substitute_or_self(ctx, original);
+                matches!(substituted.kind(), TypeKind::Error { kind, .. } if matches!(**kind, crate::types::ErrorKind::Uninferred(_)))
+                    .then(|| TypeId::of(TypeKind::DefinitelyNotNull { original: substituted }))
+            }
+            _ => None,
+        }
+    }
+}
+
 struct TypeVariableTypeRemovingSubstitutor;
 
 impl AbstractConeSubstitutor for TypeVariableTypeRemovingSubstitutor {

@@ -181,13 +181,14 @@ impl DiagnosticSettings {
         })
     }
 
-    /// The range `d` is reported at by the project's compiler (`positioning_override` applied);
-    /// `None` for a diagnostic without source. Diagnostics on elements ending in a syntax error
-    /// are kept, as the compiler reports them ([`crate::diagnostics::Diagnostic::compiler_range`]).
+    /// The range `d` is reported at by the project's compiler (`positioning_override` applied,
+    /// on the light tree kotlinc's CLI reports on); `None` when its positioning strategy finds no
+    /// valid range.
     pub fn range(&self, d: &crate::diagnostics::Diagnostic, tree: &ktrs_syntax::SyntaxTree) -> Option<(u32, u32)> {
+        let view = crate::diagnostics::TreeView::LightTree;
         match self.positioning_override(d.factory) {
-            Some(positioning) => crate::diagnostics::Diagnostic { positioning, ..d.clone() }.compiler_range(tree),
-            None => d.compiler_range(tree),
+            Some(positioning) => crate::diagnostics::Diagnostic { positioning, ..d.clone() }.range_in(tree, view),
+            None => d.range_in(tree, view),
         }
     }
 

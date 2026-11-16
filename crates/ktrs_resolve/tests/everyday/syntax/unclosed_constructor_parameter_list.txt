@@ -1,0 +1,6 @@
+error: 5:17 [VALUE_PARAMETER_WITHOUT_EXPLICIT_TYPE] An explicit type is required on a value parameter.
+error: 6:5 [SYNTAX] Syntax error: Parameters must have type annotation.
+error: 6:11 [SYNTAX] Syntax error: Expecting comma or ')'.
+error: 6:26 [SYNTAX] Syntax error: Expecting ')'.
+error: 6:26 [SYNTAX] Syntax error: Expecting comma or ')'.
+error: 6:27 [SYNTAX] Syntax error: Expecting member declaration.

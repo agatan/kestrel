@@ -325,7 +325,28 @@ impl ResultsWriter {
             let return_type = match l.anonymous_function.return_type.or(l.analyzed_return_type_ref.get()) {
                 Some(t) if has_bare_return => sub(t),
                 None if has_bare_return => tu::standard_types().unit,
-                _ => sub(l.return_type()),
+                _ => {
+                    let expected = sub(l.return_type());
+                    // `computeReturnType(isPassedAsFunctionArgument = true)` of a lambda: the common
+                    // supertype of its return expressions when it is Unit (`{ count += 1 }` where an
+                    // Int is expected is a `() -> Unit`), else the expected return type.
+                    let is_unit_or_flexible_unit = |t: TypeId| tu::is_unit(ctx.fully_expanded_type(t).lower_bound_if_flexible());
+                    if l.anonymous_function.is_lambda && l.anonymous_function.return_type.is_none() && !is_unit_or_flexible_unit(expected) {
+                        let types: Vec<TypeId> = l
+                            .return_statements
+                            .borrow()
+                            .iter()
+                            .filter_map(|a| match &a.expr {
+                                AtomExpr::Expr(e) => Some(sub(host.resolved_type(*e))),
+                                _ => None,
+                            })
+                            .collect();
+                        let common = if types.is_empty() { tu::standard_types().unit } else { ktrs_sema::typesystem::common_supertype::common_super_type(ctx, &types) };
+                        if tu::is_unit(ctx.fully_expanded_type(common)) { common } else { expected }
+                    } else {
+                        expected
+                    }
+                }
             };
             let kind = if l.anonymous_function.is_suspend {
                 ktrs_sema::standard::FunctionTypeKind::SuspendFunction

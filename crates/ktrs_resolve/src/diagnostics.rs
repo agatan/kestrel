@@ -83,38 +83,27 @@ impl Diagnostic {
     }
 
     /// Text range in the file according to the positioning strategy (`markElement` skips leading
-    /// and trailing comments/whitespace of the element). `None` for diagnostics without source.
-    ///
-    /// This is the view of upstream's diagnostic tests: `PositioningStrategy.isValid` hides
-    /// diagnostics on elements ending in a syntax error (`None`). The compiler reports them
-    /// ([`Diagnostic::compiler_range`]).
+    /// and trailing comments/whitespace of the element), as the diagnostic tests of the Kotlin
+    /// compiler see it ([`TreeView::Psi`]). `None` for diagnostics without source.
     pub fn range(&self, tree: &SyntaxTree) -> Option<(u32, u32)> {
-        self.range_with(tree, true)
+        self.range_in(tree, TreeView::Psi)
     }
 
-    /// The range kotlinc reports the diagnostic at: like [`Diagnostic::range`], but the CLI's
-    /// message collector (`FirDiagnosticsCompilerResultsReporter`) does not filter on
-    /// `isValid`, so diagnostics on elements ending in a syntax error are kept.
-    pub fn compiler_range(&self, tree: &SyntaxTree) -> Option<(u32, u32)> {
-        self.range_with(tree, false)
-    }
-
-    fn range_with(&self, tree: &SyntaxTree, check_validity: bool) -> Option<(u32, u32)> {
+    /// [`Diagnostic::range`] on the given view of the tree.
+    pub fn range_in(&self, tree: &SyntaxTree, view: TreeView) -> Option<(u32, u32)> {
         if self.source.node.is_none() {
             return None;
         }
         let node = NodeId(self.source.node.0);
         if let Positioning::Strategy(s) = self.positioning {
-            if !check_validity {
-                return Some(crate::checkers::positioning::mark_unchecked(tree, node, s));
-            }
-            return crate::checkers::positioning::mark(tree, node, s);
+            return crate::checkers::positioning::mark(tree, node, s, view);
         }
         if self.positioning == Positioning::SyntaxError {
             return Some((tree.start(node), tree.end(node)));
         }
-        // `PositioningStrategy.isValid`: diagnostics on elements ending in a syntax error.
-        if check_validity && has_syntax_errors(tree, node) {
+        // `PositioningStrategy.isValid`: diagnostics on elements ending in a syntax error are
+        // not reported.
+        if has_syntax_errors(tree, node, view) {
             return None;
         }
         let target = match self.positioning {
@@ -148,15 +137,41 @@ fn is_trivia(kind: SyntaxKind) -> bool {
     kind.is_trivia()
 }
 
-/// `hasSyntaxErrors(psiElement)`: the element or its last composite child (recursively) is an
-/// error element.
-pub fn has_syntax_errors(tree: &SyntaxTree, node: NodeId) -> bool {
+/// The tree a diagnostic's position and validity are computed on. kotlinc's CLI reports on the
+/// light tree (`LightTreePositioningStrategy`); the diagnostic tests of the compiler test data
+/// on the PSI (`PositioningStrategy`). Their validity differs for elements that end in an error
+/// element (see [`has_syntax_errors`]); measured on kotlinc 2.4.21 (the mutants of the everyday
+/// corpus), not derived from the light-tree builder.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TreeView {
+    Psi,
+    LightTree,
+}
+
+/// `hasSyntaxErrors`: the element or its last composite child (recursively) is an error element.
+///
+/// On the light tree (`TreeView::LightTree`) an error element after other content of an element
+/// does not make it invalid: `class C(name)` (`Parameters must have type annotation` at the end
+/// of the parameter) gets VALUE_PARAMETER_WITHOUT_EXPLICIT_TYPE from kotlinc, a `do { }` without
+/// `while` NO_RETURN_IN_FUNCTION_WITH_BLOCK_BODY, `val x` at the end of a file
+/// MUST_BE_INITIALIZED_OR_BE_ABSTRACT. An element that begins with an error element (a reference
+/// without a name) stays invalid.
+pub fn has_syntax_errors(tree: &SyntaxTree, node: NodeId, view: TreeView) -> bool {
     if tree.kind(node) == ERROR_ELEMENT {
         return true;
     }
-    let last_composite = tree.children(node).filter(|c| !tree.kind(*c).is_token() || tree.kind(*c) == ERROR_ELEMENT).last();
+    let children: Vec<NodeId> = tree.children(node).filter(|c| !tree.kind(*c).is_trivia()).collect();
+    let last_composite = children
+        .iter()
+        .enumerate()
+        .filter(|(i, c)| match tree.kind(**c) {
+            ERROR_ELEMENT => view == TreeView::Psi || *i == 0,
+            k => !k.is_token(),
+        })
+        .map(|(_, c)| *c)
+        .last();
     match last_composite {
-        Some(c) => has_syntax_errors(tree, c),
+        Some(c) => has_syntax_errors(tree, c, view),
         None => false,
     }
 }

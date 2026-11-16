@@ -1286,6 +1286,7 @@ impl ResolutionHost for BodyResolver {
                     has_explicit_parameter_list: f.has_explicit_parameter_list,
                     is_trailing_lambda: self.trailing_lambdas.contains(&(body, e)),
                     value_parameter_types,
+                    value_parameter_names: f.value_parameters.iter().map(|p| arena.decls[p.idx()].name).collect(),
                     receiver_type: f.receiver.as_ref().and_then(|rp| ty(rp.type_ref)).filter(|_| !f.is_lambda),
                     context_parameter_types: f.context_parameters.iter().filter_map(|p| match &arena.decls[p.idx()].kind {
                         DeclKind::ValueParameter(vp) => ty(vp.type_ref),
@@ -1381,6 +1382,26 @@ impl ResolutionHost for BodyResolver {
 
     fn expr_source(&self, r: ExprRef) -> Source {
         self.expr_of(r).expect("live expression").source
+    }
+
+    fn anonymous_function_value_parameters(&self, r: ExprRef) -> Option<Vec<(Option<TypeId>, Source)>> {
+        let (body, e) = self.deref_xref(r);
+        let arena = self.arena_of(body)?;
+        let ExprKind::AnonymousFunction(d) = &arena.exprs.get(e.idx())?.kind else { return None };
+        let DeclKind::AnonymousFunction(f) = &arena.decls[d.idx()].kind else { return None };
+        Some(
+            f.value_parameters
+                .iter()
+                .map(|p| {
+                    let parameter = &arena.decls[p.idx()];
+                    let declared = match &parameter.kind {
+                        DeclKind::ValueParameter(vp) if !matches!(arena.type_ref(vp.type_ref).kind, ktrs_sema::hir::TypeRefKind::Implicit) => arena.type_ref(vp.type_ref).ty,
+                        _ => None,
+                    };
+                    (declared, parameter.source)
+                })
+                .collect(),
+        )
     }
 
     fn is_implicit_unit_of_bare_return(&self, r: ExprRef) -> bool {

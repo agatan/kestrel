@@ -867,11 +867,18 @@ pub fn extract_lambda_info_from_function_type(
                 coerce_first_parameter_to_extension_receiver = true;
             }
         }
-        let declared: &[Option<TypeId>] = if coerce_first_parameter_to_extension_receiver { &argument_value_parameters[1..] } else { argument_value_parameters };
-        declared
+        let skipped = usize::from(coerce_first_parameter_to_extension_receiver);
+        argument_value_parameters[skipped..]
             .iter()
             .enumerate()
-            .map(|(i, t)| t.or_else(|| expected_parameters.get(i).copied()).unwrap_or_else(|| ctx.create_error_type("Cannot infer value parameter type", None)))
+            .map(|(i, t)| {
+                t.or_else(|| expected_parameters.get(i).copied()).unwrap_or_else(|| {
+                    // `ConeCannotInferValueParameterType(parameter, "Lambda or anonymous function has
+                    // more parameters than expected")`.
+                    let parameter = lambda.value_parameter_names.get(i + skipped).copied();
+                    TypeId::error(ktrs_sema::types::ErrorKind::CannotInferValueParameterType { parameter, top_level_lambda: false })
+                })
+            })
             .collect()
     };
     let context_parameters: Vec<TypeId> = if context_parameter_number == 0 {

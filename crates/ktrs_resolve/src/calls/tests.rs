@@ -224,6 +224,7 @@ impl<'e> TestHost<'e> {
                     has_explicit_parameter_list: !params.is_empty(),
                     is_trailing_lambda: false,
                     value_parameter_types: params.iter().map(|_| None).collect(),
+                    value_parameter_names: params.iter().map(|p| Name::identifier(p)).collect(),
                     receiver_type: None,
                     context_parameter_types: vec![],
                     return_type: None,

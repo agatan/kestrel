@@ -3,6 +3,7 @@
 pub mod annotation_arguments;
 pub mod cast_operators;
 pub mod convention_calls;
+pub mod critical_section;
 pub mod conditions;
 pub mod conversion;
 pub mod instantiation;

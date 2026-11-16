@@ -101,7 +101,10 @@ impl ConeConstraintSystemUtilContext<'_> {
             (TypeVarKind::TypeParameterBased, Some(p)) => {
                 // `typeParameterSymbol.resolvedAnnotationClassIds.any { it == OnlyInputTypes }`
                 let only_input_types = standard_class_ids().annotations.only_input_types;
+                // Source type parameters keep their annotations in the symbol, deserialized ones
+                // in the library's side table.
                 p.data().annotations.get().is_some_and(|a| a.iter().any(|x| x.class_id == only_input_types))
+                    || crate::library::extras::type_parameter_annotations(p).iter().any(|x| x.class_id == only_input_types)
             }
             _ => false,
         }

@@ -312,6 +312,8 @@ impl Collector {
 fn is_collectable_decl(arena: Arena<'_>, id: DeclId) -> bool {
     let d = arena.decl(id);
     match &d.kind {
+        // You can't redeclare something that has no name (`fun () {}`).
+        DeclKind::Function(_) if d.name == ktrs_sema::name::known::NO_NAME_PROVIDED => false,
         DeclKind::Function(_) => d.source.is_real() || d.source.kind == SrcKind::Desugared(Desugaring::DataClassComponentFunction) || d.source.kind == SrcKind::Desugared(Desugaring::DataClassCopyFunction),
         DeclKind::Class(_) | DeclKind::TypeAlias { .. } => !d.name.is_special(),
         DeclKind::Property(_) => {

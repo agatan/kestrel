@@ -389,7 +389,7 @@ fn process_variable_when_not_enough_information<H: CompletionHost>(c: &mut NewCo
     let d = type_variable.data();
     let result_error_type = match d.kind {
         // ConeCannotInferTypeParameterType, isUninferredParameter = true
-        TypeVarKind::TypeParameterBased => TypeId::error(ErrorKind::Uninferred),
+        TypeVarKind::TypeParameterBased => TypeId::error(ErrorKind::Uninferred(d.original_type_parameter)),
         TypeVarKind::LambdaParameterType => TypeId::error(ErrorKind::Other("Cannot infer lambda parameter type".into())),
         _ => TypeId::error(ErrorKind::Other(format!("Cannot infer type variable {}", d.debug_name.as_str()).into())),
     };
