@@ -173,7 +173,7 @@ pub fn to_fir_diagnostics(host: &dyn ResolutionHost, diagnostic: &ConeCallDiagno
                 map_inapplicable_candidate_error(host, first, source, call_or_assignment_source)
             } else {
                 let _ = name;
-                vec![none_applicable(host, candidates, source)]
+                none_applicable(host, candidates, source)
             }
         }
         ConeCallDiagnostic::FunctionCallExpected { name, has_value_parameters, original } => {
@@ -191,9 +191,9 @@ pub fn to_fir_diagnostics(host: &dyn ResolutionHost, diagnostic: &ConeCallDiagno
 }
 
 /// `noneApplicable`: `NONE_APPLICABLE` with every candidate and its nested diagnostics
-/// (`CANDIDATES_WITH_DIAGNOSTIC_MESSAGES`) except those shared by all candidates. Upstream also
-/// reports the shared diagnostics on the call; ktrs does not (yet), only the message is ported.
-fn none_applicable(host: &dyn ResolutionHost, candidates: &[(CandidateRef, Option<Box<ConeCallDiagnostic>>)], source: Source) -> CallFirDiagnostic {
+/// (`CANDIDATES_WITH_DIAGNOSTIC_MESSAGES`) except those shared by all candidates, followed by the
+/// shared diagnostics themselves, once each in order of first appearance.
+fn none_applicable(host: &dyn ResolutionHost, candidates: &[(CandidateRef, Option<Box<ConeCallDiagnostic>>)], source: Source) -> Vec<CallFirDiagnostic> {
     let with_diagnostics: Vec<(CandidateSymbol, Vec<CallFirDiagnostic>)> = candidates
         .iter()
         .map(|(c, diagnostic)| {
@@ -207,7 +207,17 @@ fn none_applicable(host: &dyn ResolutionHost, candidates: &[(CandidateRef, Optio
         })
         .collect();
     let same = |a: &CallFirDiagnostic, b: &CallFirDiagnostic| a.factory == b.factory && a.source == b.source && a.args == b.args && a.positioning == b.positioning;
-    let shared = |x: &CallFirDiagnostic| with_diagnostics.iter().all(|(_, ds)| ds.iter().any(|y| same(x, y)));
+    // `groupBy { diagnostic }.filter { it.value.size == candidates.size }`: a diagnostic occurs
+    // in the candidates' lists as often as there are candidates.
+    let mut groups: Vec<(&CallFirDiagnostic, usize)> = Vec::new();
+    for x in with_diagnostics.iter().flat_map(|(_, ds)| ds) {
+        match groups.iter_mut().find(|(y, _)| same(x, y)) {
+            Some((_, n)) => *n += 1,
+            None => groups.push((x, 1)),
+        }
+    }
+    let shared_diagnostics: Vec<&CallFirDiagnostic> = groups.into_iter().filter(|(_, n)| *n == with_diagnostics.len()).map(|(x, _)| x).collect();
+    let shared = |x: &CallFirDiagnostic| shared_diagnostics.iter().any(|y| same(x, y));
     let mut message = String::new();
     for (symbol, nested) in &with_diagnostics {
         message.push_str(&render_symbol(host, *symbol));
@@ -222,7 +232,9 @@ fn none_applicable(host: &dyn ResolutionHost, candidates: &[(CandidateRef, Optio
         }
         message.push('\n');
     }
-    d("NONE_APPLICABLE", source, vec![message.trim().to_string()])
+    let mut out = vec![d("NONE_APPLICABLE", source, vec![message.trim().to_string()])];
+    out.extend(shared_diagnostics.into_iter().cloned());
+    out
 }
 
 /// `UNRESOLVED_REFERENCE(name, operator, receiverType)` arguments: `FOR_OPTIONAL_OPERATOR` and

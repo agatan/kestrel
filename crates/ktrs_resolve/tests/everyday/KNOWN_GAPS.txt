@@ -23,7 +23,6 @@ exceptions/try_expression_branch_of_other_type: message error: 5:19 [INITIALIZER
 generics/inferred_type_violates_bound: message error: 8:16 [ARGUMENT_TYPE_MISMATCH]
 generics/instantiating_type_parameter: missed error: 7:52 [TYPE_PARAMETER_IS_NOT_AN_EXPRESSION]
 java_interop/lambda_for_java_interface_with_two_methods: missed error: Main.kt:6:38 [CANNOT_INFER_VALUE_PARAMETER_TYPE]
-java_interop/missing_static_factory_arguments: missed error: 6:51 [NO_VALUE_FOR_PARAMETER]
 java_interop/package_private_java_class: missed error: Main.kt:6:25 [INVISIBLE_REFERENCE]
 lambdas/destructuring_of_plain_class: extra error: 6:82 [OPERATOR_MODIFIER_REQUIRED]
 lambdas/explicit_parameter_type_mismatch: extra error: 4:55 [ARGUMENT_TYPE_MISMATCH]
