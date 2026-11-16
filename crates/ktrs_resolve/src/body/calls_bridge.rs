@@ -233,7 +233,10 @@ impl BodyResolver {
                 self.calls.candidates.push(candidate.clone());
                 self.calls.candidate_of.insert(r, candidate.clone());
                 self.set_callee(id, Reference::WithCandidate { name, candidate: cid, error: Some(d), source });
-                let t = TypeId::error(ErrorKind::Other(format!("error call {name}").into()));
+                // `typeFromCallee`: a `FirErrorReferenceWithCandidate` is a
+                // `FirNamedReferenceWithCandidate`, typed by its candidate (`a.get(i).plus(1)` with
+                // an unsafe `plus` is an `Int` argument of `set`).
+                let t = completion::initial_type_of_candidate(&*self, &candidate);
                 self.set_ty(id, t);
             }
         }
