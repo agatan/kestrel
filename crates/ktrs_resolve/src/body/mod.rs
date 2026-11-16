@@ -116,6 +116,9 @@ pub struct ResolvedBody {
     pub synthetic_callees: rustc_hash::FxHashMap<ExprId, ktrs_sema::hir::Reference>,
     /// FIR block.isUnitCoerced, retained for expression usage checking.
     pub unit_coerced_blocks: rustc_hash::FxHashSet<ExprId>,
+    /// In the argument arena of an annotation call of the file arena: the resolved copy of the
+    /// call (its callee reference and argument mapping; it is not reachable from `root`).
+    pub annotation_call: Option<ExprId>,
 }
 
 impl ResolvedBody {

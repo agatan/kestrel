@@ -4,12 +4,10 @@
 # case is rejected by both, or it is a warning); false-alarm = an error of ktrs in a case kotlinc
 # accepts; message = same diagnostic, other text; crash = internal error of ktrs.
 # Lines may only disappear (README.md): `KTRS_EVERYDAY_BLESS=1` rewrites the list after a fix.
-annotations/annotation_argument_of_other_type: missed error: 7:20 [ARGUMENT_TYPE_MISMATCH]
 annotations/annotation_class_with_member: missed error: 5:5 [ANNOTATION_CLASS_MEMBER]
 annotations/annotation_parameter_of_invalid_type: missed error: 4:35 [INVALID_TYPE_OF_ANNOTATION_MEMBER]
 annotations/annotation_parameter_without_val: missed error: 4:24 [MISSING_VAL_ON_ANNOTATION_PARAMETER]
 annotations/annotation_repeated: missed error: 8:5 [REPEATED_ANNOTATION]
-annotations/class_instead_of_class_literal: missed error: 9:14 [ARGUMENT_TYPE_MISMATCH]
 annotations/declaration_annotation_cycle: missed error: 1:28 [CYCLE_IN_ANNOTATION_PARAMETER_ERROR]
 annotations/declaration_expression_retention: missed error: 2:1 [RESTRICTED_RETENTION_FOR_EXPRESSION_ANNOTATION_ERROR]
 annotations/declaration_mutable_parameter: missed error: 1:26 [VAR_ANNOTATION_PARAMETER]
@@ -18,10 +16,7 @@ annotations/declaration_repeated_expression: missed error: 2:20 [REPEATED_ANNOTA
 annotations/declaration_repeated_type: missed error: 2:23 [REPEATED_ANNOTATION]
 annotations/jvm_field_on_private_property: missed error: 5:5 [INAPPLICABLE_JVM_FIELD]
 annotations/jvm_static_outside_object: missed error: 5:5 [JVM_STATIC_NOT_IN_OBJECT_OR_COMPANION]
-annotations/missing_annotation_argument: missed error: 7:6 [NO_VALUE_FOR_PARAMETER]
 annotations/nullable_annotation_parameter: missed error: 4:40 [NULLABLE_TYPE_OF_ANNOTATION_MEMBER]
-annotations/unknown_annotation_parameter_name: missed error: 7:12 [NAMED_PARAMETER_NOT_FOUND]
-annotations/unknown_annotation_parameter_name: missed error: 7:6 [NO_VALUE_FOR_PARAMETER]
 calls_arguments/declaration_default_self_reference: missed error: 2:23 [UNINITIALIZED_PARAMETER]
 calls_arguments/declaration_function_property_parameter: missed error: 2:10 [VAL_OR_VAR_ON_FUN_PARAMETER]
 calls_arguments/declaration_infix_top_level: missed error: 2:1 [INAPPLICABLE_INFIX_MODIFIER]

@@ -66,23 +66,50 @@ impl BodyResolver {
         });
     }
 
-    /// Resolves the arguments of annotations of non-local declarations (their argument arenas).
+    /// Resolves annotation calls of non-local declarations: a copy of the call is resolved in
+    /// its argument arena (`ResolvedBody::annotation_call`); the call stays in the file arena.
     pub fn transform_file_annotations(&mut self, annotations: &[ExprId]) {
+        let classes = self.r.session(self.session).annotation_classes[self.file_idx as usize].get();
         for &a in annotations {
-            let ExprKind::AnnotationCall { arguments, arguments_body, type_ref, .. } = &self.file.expr(a).kind else { continue };
-            let args = arguments.clone();
-            let body = *arguments_body;
-            let _ = type_ref;
-            if args.is_empty() {
+            let call = self.file.expr(a);
+            let ExprKind::AnnotationCall { arguments, arguments_body, type_ref, error, type_arguments, .. } = &call.kind else { continue };
+            // An unresolved annotation type is reported on the type
+            // (`ConeUnreportedDuplicateDiagnostic`): only its arguments are resolved. So are those
+            // of a call with type arguments (their type refs are header type refs of the file
+            // arena, not resolved here).
+            let class = classes.and_then(|m| m.get(&a)).copied().filter(|_| error.is_none() && type_arguments.is_empty());
+            if class.is_none() && arguments.is_empty() {
                 continue;
             }
-            let root = args[0].expr;
-            self.with_body(Code { body, root }, |this, root| {
+            let body = *arguments_body;
+            let root = match arguments.first() {
+                Some(first) => first.expr,
+                // The copy of the call is the only expression of the arena.
+                None => ExprId::new(self.file.body(body).exprs.len() as u32),
+            };
+            let call = call.clone();
+            let type_ref = self.file.type_ref(*type_ref).clone();
+            self.with_annotation_arguments_body(Code { body, root }, |this, root| {
                 let old = std::mem::replace(&mut this.context.is_inside_annotation_context, true);
-                let exprs: Vec<ExprId> = args.iter().map(|a| a.expr).collect();
-                this.transform_annotation_call_arguments(&exprs);
+                let resolved = match class {
+                    Some(class) => {
+                        let ty = TypeId::class(class, Args::new(), false);
+                        let type_ref = this.alloc_type_ref(ktrs_sema::hir::TypeRef { ty: Some(ty), ..type_ref });
+                        let mut kind = call.kind;
+                        if let ExprKind::AnnotationCall { type_ref: t, .. } = &mut kind {
+                            *t = type_ref;
+                        }
+                        let copy = this.alloc(call.source, kind, Some(ty));
+                        Some(this.resolve_and_complete_annotation_call(copy, ty))
+                    }
+                    None => {
+                        let exprs: Vec<ExprId> = arguments_of(&call.kind);
+                        this.transform_annotation_call_arguments(&exprs);
+                        None
+                    }
+                };
                 this.context.is_inside_annotation_context = old;
-                root
+                (resolved.filter(|_| root.idx() >= this.file.body(body).exprs.len()).unwrap_or(root), resolved)
             });
         }
     }
@@ -1576,3 +1603,11 @@ fn is_class(k: ClassKind) -> bool {
 
 #[allow(unused)]
 fn unused(_: &AnonymousFunctionDecl, _: TypeKind) {}
+
+/// The raw argument expressions of an annotation call.
+fn arguments_of(kind: &ExprKind) -> Vec<ExprId> {
+    match kind {
+        ExprKind::AnnotationCall { arguments, .. } => arguments.iter().map(|a| a.expr).collect(),
+        _ => Vec::new(),
+    }
+}

@@ -566,6 +566,16 @@ impl BodyResolver {
                 self.approximate_integer_literal_and_operator(ae, Some(t));
             }
         }
+        // `annotationCall.replaceArgumentMapping(argumentList.toAnnotationArgumentMapping())`.
+        if matches!(self.kind(e), ExprKind::AnnotationCall { resolved: Some(_), .. }) {
+            if let Some(constructor) = c.candidate.symbol().callable() {
+                let signature = crate::calls::symbol_utils::signature(constructor);
+                let mapping: Vec<(ktrs_sema::name::Name, ExprId)> = c.argument_mapping.iter().map(|(a, p)| (p.get(signature).name, self.expr_of_ref(*a))).collect();
+                if let ExprKind::AnnotationCall { resolved: Some(r), .. } = &mut self.e_mut(e).kind {
+                    r.argument_mapping = mapping;
+                }
+            }
+        }
         if matches!(self.kind(e), ExprKind::QualifiedAccess { .. } | ExprKind::Call { .. } | ExprKind::CallableReference { .. } | ExprKind::ComponentCall { .. } | ExprKind::DelegatedConstructorCall { .. }) {
             // `nonFatalDiagnostics` of the candidate (`FirCallCompletionResultsWriterTransformer`).
             let non_fatal_diagnostics = self.non_fatal_diagnostics_of_candidate(&c.candidate);
@@ -844,18 +854,112 @@ impl BodyResolver {
         }
     }
 
-    /// `FirCallResolver.resolveAnnotationCall` + completion + argument mapping.
-    pub fn resolve_and_complete_annotation_call(&mut self, id: ExprId, _ty: TypeId) -> ExprId {
-        let ExprKind::AnnotationCall { arguments, arguments_body, .. } = self.kind(id).clone() else { unreachable!() };
-        // Arguments of annotations of non-local declarations live in their own arena and are
-        // resolved with it.
-        if Some(arguments_body) == self.body_id {
+    /// `transformAnnotationCall` (`useArrayLiteralResolution()`:
+    /// `transformAnnotationCallPreCollectionLiterals`): the arguments are resolved with the types of
+    /// the parameters they map to, the call against the primary constructor of the annotation
+    /// class (`FirCallResolver.resolveAnnotationCall`), then completed; the argument mapping is
+    /// written to `resolved`. `id` is in the current arena with its arguments; an annotation type
+    /// that is not resolved to a class only gets its arguments resolved (its error is reported
+    /// on the type: `ConeUnreportedDuplicateDiagnostic`).
+    pub fn resolve_and_complete_annotation_call(&mut self, id: ExprId, ty: TypeId) -> ExprId {
+        let ExprKind::AnnotationCall { arguments, callee, callee_source, type_arguments, .. } = self.kind(id).clone() else { unreachable!() };
+        let class = ty.class_id().filter(|_| !ty.is_error()).and_then(|c| self.r.class_like(self.session, c));
+        // `CollectionLiterals` (2.7) is not ported: its path (arguments in dependent mode,
+        // collection literals as postponed `ConeCollectionLiteralAtom`s) is approximated by the
+        // `useArrayLiteralResolution()` one, except that a call with a collection literal
+        // argument only gets its arguments resolved.
+        let collection_literals = self.supports(ktrs_sema::typesystem::LanguageFeature::CollectionLiterals);
+        let class = class.filter(|_| !(collection_literals && arguments.iter().any(|a| matches!(self.kind(a.expr), ExprKind::CollectionLiteral { .. }))));
+        let Some(class) = class else {
             let exprs: Vec<ExprId> = arguments.iter().map(|a| a.expr).collect();
             let transformed = self.transform_annotation_call_arguments(&exprs);
             let out = arguments.into_iter().zip(transformed).map(|(a, e)| ktrs_sema::hir::Argument { expr: e, ..a }).collect();
             self.set_raw_arguments(id, out);
+            return id;
+        };
+        if let ExprKind::AnnotationCall { resolved, .. } = &mut self.e_mut(id).kind {
+            *resolved = Some(Box::new(ktrs_sema::hir::ResolvedAnnotation { callee: Reference::Named { name: callee, source: callee_source }, argument_mapping: Vec::new(), ty }));
         }
-        id
+        let annotation_class = call_resolver::annotation_class_of(&*self, class);
+        self.with_dfa(|d, h| d.enter_annotation(h));
+        let constructor = annotation_class.and_then(|c| call_resolver::annotation_constructor(&*self, c));
+        // `transformAnnotationCallArgumentsPreCollectionLiterals` (or `transformCallArguments` in
+        // dependent mode).
+        let modes: Vec<ResolutionMode> = match constructor {
+            Some(constructor) if !arguments.is_empty() => {
+                let atoms: Vec<crate::calls::atoms::AtomRef> = self.call_arguments(id).iter().map(|a| crate::calls::atoms::create_raw_atom(&*self, a)).collect();
+                let mapping = crate::calls::stages::arguments_mapper::map_arguments(&*self, &atoms, constructor, None, false, false);
+                let signature = crate::calls::symbol_utils::signature(constructor);
+                let by_argument = mapping.to_argument_to_parameter_mapping();
+                atoms
+                    .iter()
+                    .zip(&arguments)
+                    .map(|(atom, a)| {
+                        let parameter = by_argument.iter().find(|(x, _)| Rc::ptr_eq(x, atom)).map(|(_, p)| *p);
+                        let is_vararg = parameter.is_some_and(|p| {
+                            mapping.parameter_to_call_argument_map.iter().any(|(q, r)| *q == p && matches!(r, crate::calls::stages::arguments_mapper::ResolvedCallArgument::VarargArgument(_)))
+                        });
+                        let wrapped = !matches!(a.kind, ArgumentKind::Positional | ArgumentKind::TrailingLambda);
+                        let parameter_type = parameter.map(|p| {
+                            let v = p.get(signature);
+                            match v.vararg_element {
+                                Some(element) if is_vararg && !wrapped => element,
+                                _ => v.ty,
+                            }
+                        });
+                        match parameter_type {
+                            Some(t) => ResolutionMode::WithExpected(crate::calls::WithExpectedType {
+                                force_full_completion: false,
+                                array_literal_position: Some(crate::calls::ArrayLiteralPosition::AnnotationArgument),
+                                ..match ResolutionMode::with_expected_type(t) {
+                                    ResolutionMode::WithExpected(w) => w,
+                                    _ => unreachable!(),
+                                }
+                            }),
+                            None => ResolutionMode::CONTEXT_DEPENDENT,
+                        }
+                    })
+                    .collect()
+            }
+            _ => vec![ResolutionMode::CONTEXT_DEPENDENT; arguments.len()],
+        };
+        let out: Vec<ktrs_sema::hir::Argument> = arguments.iter().zip(modes).map(|(a, mode)| ktrs_sema::hir::Argument { expr: self.transform_expr(a.expr, mode), ..a.clone() }).collect();
+        self.set_raw_arguments(id, out);
+        let init = self.annotation_call_info(id, callee, &type_arguments);
+        let reference = call_resolver::resolve_annotation_call(self, init, Some(class), callee_source);
+        self.with_dfa(|d, h| d.exit_annotation(h));
+        self.store_named_reference(id, reference, Some(self.e(id).source));
+        let completed = self.complete_call(id, &ResolutionMode::ContextIndependent, false);
+        self.set_ty(completed, ty);
+        completed
+    }
+
+    /// `toCallInfo(annotation, reference)` of `FirCallResolver`.
+    fn annotation_call_info(&self, id: ExprId, callee: ktrs_sema::name::Name, type_arguments: &[TypeProjectionRef]) -> CallInfoInit {
+        let r = self.xref(id);
+        let type_arguments: Rc<[TypeArgument]> = type_arguments
+            .iter()
+            .map(|a| match *a {
+                TypeProjectionRef::Star(s) => TypeArgument::Star { source: s },
+                TypeProjectionRef::Placeholder(s) => TypeArgument::Placeholder { source: s },
+                TypeProjectionRef::Invariant(t, s) | TypeProjectionRef::In(t, s) | TypeProjectionRef::Out(t, s) => TypeArgument::Type {
+                    ty: self.arena.type_ref(t).ty.unwrap_or_else(|| TypeId::error(ErrorKind::Other("type argument".into()))),
+                    source: s,
+                },
+            })
+            .collect();
+        CallInfoInit {
+            call_site: CallSite::AnnotationCall { expr: r },
+            call_kind: CallKind::Function,
+            name: callee,
+            explicit_receiver: None,
+            arguments: self.call_arguments(id),
+            type_arguments,
+            resolution_mode: ResolutionMode::ContextIndependent,
+            origin: CallOrigin::Regular,
+            implicit_invoke_mode: ImplicitInvokeMode::None,
+            is_used_as_get_class_receiver: false,
+        }
     }
 
     /// The arguments of an annotation call (`transformAnnotationCall`): resolved in dependent
