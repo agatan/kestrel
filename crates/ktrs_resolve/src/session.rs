@@ -819,15 +819,22 @@ pub fn resolver_from_analysis(
 }
 
 /// [`resolver_from_analysis`] with library providers over each session's binary classpath
-/// (roots shared through one `RootCache`).
+/// (roots shared through one `RootCache`). Sessions with the same classpath and language version
+/// (the only inputs of the library providers) share them, so their library symbols are
+/// deserialized once.
 pub fn resolver_with_binary_classpaths(analysis: &crate::driver::Analysis) -> Result<Resolver, String> {
     let cache = ktrs_jvm::RootCache::new(ktrs_jvm::ClasspathOptions::default());
     // The JDK classes follow the module's classpath (kotlinc's `-jdk-home`).
     let jdk = crate::harness::jdk_image();
+    let shared: Mutex<FxHashMap<(Vec<std::path::PathBuf>, LanguageVersion), LibraryProviders>> = Mutex::default();
     resolver_from_analysis(analysis, |st| {
         let language = LanguageVersionSettings::from_project(&st.session.settings).unwrap_or_default();
         let binary_classpath: Vec<std::path::PathBuf> = st.session.binary_classpath.iter().cloned().chain(jdk.clone()).collect();
-        let mut providers = crate::harness::library_providers(&cache, &binary_classpath, &language);
+        let mut providers = shared
+            .lock()
+            .entry((binary_classpath.clone(), language.language_version))
+            .or_insert_with(|| crate::harness::library_providers(&cache, &binary_classpath, &language))
+            .clone();
         providers.friend_roots = st
             .session
             .compilation
