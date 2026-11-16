@@ -159,7 +159,7 @@ pub fn has_backing_field(ctx: &CheckerContext<'_>, arena: super::context::Arena<
 }
 
 /// `isInsideSpecificClass`: a containing regular class has the status flag `flag`.
-fn is_inside_class_with(ctx: &CheckerContext<'_>, flag: u32) -> bool {
+pub(crate) fn is_inside_class_with(ctx: &CheckerContext<'_>, flag: u32) -> bool {
     ctx.containing_declarations.iter().any(|c| match (&c.decl.kind, c.symbol) {
         (ktrs_sema::hir::DeclKind::Class(_), Some(super::context::Sym::Class(k))) => ctx.r.class_status(k).has(flag),
         _ => false,

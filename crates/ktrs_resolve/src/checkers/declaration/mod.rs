@@ -25,3 +25,4 @@ pub mod supertypes;
 
 pub mod class_kinds;
 pub mod value_class;
+pub mod functions;
