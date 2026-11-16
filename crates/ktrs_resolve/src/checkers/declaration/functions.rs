@@ -1,6 +1,6 @@
 //! Port of compiler/fir/checkers/checkers.common/src/org/jetbrains/kotlin/fir/analysis/checkers/
 //! declaration/{FirMemberFunctionsChecker,FirNonMemberFunctionsChecker,
-//! FirInfixFunctionDeclarationChecker,FirFunctionParameterChecker}.kt from the Kotlin project
+//! FirInfixFunctionDeclarationChecker,FirFunctionParameterChecker,FirFunctionNameChecker}.kt from the Kotlin project
 //! (Copyright 2010-2026 JetBrains s.r.o. and Kotlin Programming Language contributors, Apache
 //! License 2.0). Modified: translated to Rust. `checkParameterNameChangedOnOverride` of
 //! FirFunctionParameterChecker is [`super::overrides::parameter_name_changed_on_override_checker`].
@@ -8,6 +8,7 @@
 //! a companion extension. The JVM has no `platformDiagnosticSuppressor`.
 
 use ktrs_sema::hir::{ClassKind, Code, DeclId, DeclKind, DiagnosticKind, ExprId, ExprKind, Modality, Modifiers, Reference, ResolvedSymbol, Source, TypeRefKind, Visibility};
+use ktrs_sema::name::known;
 use ktrs_sema::standard::standard_class_ids;
 use ktrs_sema::symbols::{status_flags as sf, CallableSymbol, ClassSymbol};
 use ktrs_sema::typesystem::type_utils::standard_types;
@@ -70,6 +71,19 @@ pub fn member_functions_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, repo
         } else if !is_inside_expect_class && !has_abstract_modifier && !status.has(sf::EXTERNAL) && !is_inside_external {
             reporter.report(d.decl.source, "NON_ABSTRACT_FUNCTION_WITH_NO_BODY", vec![function_name]);
         }
+    }
+}
+
+/// `FirFunctionNameChecker`: a non-local function without a name (the parser makes a function
+/// of a block at top level, as after `fun f() -> T` or `function f() {}`).
+pub fn function_name_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, reporter: &mut Reporter<'_>) {
+    if !matches!(d.decl.kind, DeclKind::Function(_)) || !d.decl.source.is_real() || d.decl.name != known::NO_NAME_PROVIDED {
+        return;
+    }
+    // `containingDeclarations.lastOrNull() is FirFileSymbol || ... is FirClassSymbol<*>`.
+    let is_non_local = ctx.containing_declarations.last().is_none_or(|c| matches!(c.symbol, Some(Sym::Class(_))));
+    if is_non_local {
+        reporter.report(d.decl.source, "FUNCTION_DECLARATION_WITH_NO_NAME", vec![]);
     }
 }
 

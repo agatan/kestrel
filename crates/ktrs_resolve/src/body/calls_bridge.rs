@@ -128,7 +128,13 @@ impl BodyResolver {
 
     /// `ConeDiagnostic` of a call diagnostic on `source`.
     pub(super) fn call_cone(&mut self, d: &crate::calls::diagnostics::ConeCallDiagnostic, source: Source, call_source: Option<Source>) -> ktrs_sema::hir::ConeDiagnosticId {
-        let fir = crate::calls::diagnostics::to_fir_diagnostics(&*self, d, source, call_source);
+        // `ConeTypeParameterInQualifiedAccess` (reported by FirTypeParameterInQualifiedAccessChecker).
+        if let crate::calls::diagnostics::ConeCallDiagnostic::TypeParameterInQualifiedAccess { candidate } = d {
+            if let crate::calls::candidate::CandidateSymbol::TypeParameter(p) = candidate.symbol() {
+                return self.cone(ConeDiagnostic::TypeParameterInQualifiedAccess(p));
+            }
+        }
+        let fir =crate::calls::diagnostics::to_fir_diagnostics(&*self, d, source, call_source);
         let is_unresolved_name = matches!(d, crate::calls::diagnostics::ConeCallDiagnostic::UnresolvedName { .. });
         let delegate = if super::cone::is_delegated_property_accessor(source) { self.delegate_call_error(d) } else { None };
         let call_diagnostic = |f: crate::calls::diagnostics::CallFirDiagnostic| CallDiagnostic {

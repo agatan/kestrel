@@ -258,6 +258,8 @@ const FACTORIES: &[&str] = &[
     "TOO_MANY_CHARACTERS_IN_CHARACTER_LITERAL",
     "ILLEGAL_ESCAPE",
     "UNSUPPORTED_CLASS_LITERALS_WITH_EMPTY_LHS",
+    // NO_RECEIVER_ALLOWED is mostly a resolution diagnostic (`5.(::f)()`), not scored here.
+    "ILLEGAL_SELECTOR",
     "UNUSED_EXPRESSION",
     "UNUSED_LAMBDA_EXPRESSION",
     "WRONG_ANNOTATION_TARGET",
@@ -437,7 +439,17 @@ const FACTORIES: &[&str] = &[
     "EXPECTED_CONDITION",
     "EXPRESSION_EXPECTED",
     // FirMemberFunctionsChecker, FirNonMemberFunctionsChecker, FirInfixFunctionDeclarationChecker,
-    // FirFunctionParameterChecker, FirNamedVarargChecker
+    // FirFunctionParameterChecker, FirNamedVarargChecker, FirFunctionNameChecker
+    "FUNCTION_DECLARATION_WITH_NO_NAME",
+    // FirTypeParameterInQualifiedAccessChecker
+    "TYPE_PARAMETER_IS_NOT_AN_EXPRESSION",
+    "TYPE_PARAMETER_ON_LHS_OF_DOT",
+    "CALLABLE_REFERENCE_LHS_NOT_A_CLASS",
+    // FirCommaInWhenConditionChecker
+    "COMMA_IN_WHEN_CONDITION_WITHOUT_ARGUMENT",
+    // FirOpenMemberChecker
+    "NON_FINAL_MEMBER_IN_FINAL_CLASS",
+    "NON_FINAL_MEMBER_IN_OBJECT",
     "ABSTRACT_FUNCTION_IN_NON_ABSTRACT_CLASS",
     "ABSTRACT_FUNCTION_WITH_BODY",
     "PRIVATE_FUNCTION_WITH_NO_BODY",

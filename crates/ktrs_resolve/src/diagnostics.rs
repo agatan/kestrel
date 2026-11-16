@@ -84,20 +84,37 @@ impl Diagnostic {
 
     /// Text range in the file according to the positioning strategy (`markElement` skips leading
     /// and trailing comments/whitespace of the element). `None` for diagnostics without source.
+    ///
+    /// This is the view of upstream's diagnostic tests: `PositioningStrategy.isValid` hides
+    /// diagnostics on elements ending in a syntax error (`None`). The compiler reports them
+    /// ([`Diagnostic::compiler_range`]).
     pub fn range(&self, tree: &SyntaxTree) -> Option<(u32, u32)> {
+        self.range_with(tree, true)
+    }
+
+    /// The range kotlinc reports the diagnostic at: like [`Diagnostic::range`], but the CLI's
+    /// message collector (`FirDiagnosticsCompilerResultsReporter`) does not filter on
+    /// `isValid`, so diagnostics on elements ending in a syntax error are kept.
+    pub fn compiler_range(&self, tree: &SyntaxTree) -> Option<(u32, u32)> {
+        self.range_with(tree, false)
+    }
+
+    fn range_with(&self, tree: &SyntaxTree, check_validity: bool) -> Option<(u32, u32)> {
         if self.source.node.is_none() {
             return None;
         }
         let node = NodeId(self.source.node.0);
         if let Positioning::Strategy(s) = self.positioning {
+            if !check_validity {
+                return Some(crate::checkers::positioning::mark_unchecked(tree, node, s));
+            }
             return crate::checkers::positioning::mark(tree, node, s);
         }
         if self.positioning == Positioning::SyntaxError {
             return Some((tree.start(node), tree.end(node)));
         }
-        // `PositioningStrategy.isValid`: diagnostics on elements ending in a syntax error are
-        // not reported.
-        if has_syntax_errors(tree, node) {
+        // `PositioningStrategy.isValid`: diagnostics on elements ending in a syntax error.
+        if check_validity && has_syntax_errors(tree, node) {
             return None;
         }
         let target = match self.positioning {

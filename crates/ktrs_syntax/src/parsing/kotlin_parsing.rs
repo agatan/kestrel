@@ -2250,7 +2250,9 @@ impl<'t> Parser<'t> {
     }
 
     pub(super) fn parse_type_ref_with_recovery(&mut self, extra_recovery_set: TokenSet) {
-        self.parse_type_ref_full(extra_recovery_set, /* allowSimpleIntersectionTypes */ true, /* allowUnionTypes */ true);
+        // The parser of Kotlin 2.4 has no union types (rich errors, a later version's feature):
+        // `A | B` in a type is a syntax error (`catch (e: A | B)`).
+        self.parse_type_ref_full(extra_recovery_set, /* allowSimpleIntersectionTypes */ true, /* allowUnionTypes */ false);
     }
 
     fn parse_type_ref_full(&mut self, extra_recovery_set: TokenSet, allow_simple_intersection_types: bool, allow_union_types: bool) {
@@ -2295,7 +2297,7 @@ impl<'t> Parser<'t> {
 
             // This may be a function parameter list or just a parenthesized type
             self.advance(); // LPAR
-            let m = self.parse_type_ref_contents(TokenSet::EMPTY, /* allowSimpleIntersectionTypes */ true, true);
+            let m = self.parse_type_ref_contents(TokenSet::EMPTY, /* allowSimpleIntersectionTypes */ true, /* allowUnionTypes */ false);
             self.b.drop(m); // parenthesized types, no reference element around it is needed
 
             if self.at(RPAR) && self.lookahead(1) != ARROW {

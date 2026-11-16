@@ -73,6 +73,9 @@ fn error_expression_factory(kind: ktrs_sema::hir::DiagnosticKind) -> Option<&'st
         K::TooManyCharactersInCharacterLiteral => "TOO_MANY_CHARACTERS_IN_CHARACTER_LITERAL",
         K::IllegalEscape => "ILLEGAL_ESCAPE",
         K::UnsupportedClassLiteralsWithEmptyLhs => "UNSUPPORTED_CLASS_LITERALS_WITH_EMPTY_LHS",
+        // `checkSelectorInvariant`: a selector that is neither a name nor a call.
+        K::IllegalSelector => "ILLEGAL_SELECTOR",
+        K::NoReceiverAllowed => "NO_RECEIVER_ALLOWED",
         _ => return None,
     })
 }
