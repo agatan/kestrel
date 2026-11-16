@@ -323,6 +323,44 @@ REDECLARATION, supertype lists and constructor delegation (4b624d2: corpus 88.0%
   `PropertiesAwareSpec.kt:23`, ClassNaming `AnalysisMode.kt:7,8`, `OutdatedDocumentation.kt:320`),
   so `ktrsCheck` there exits 1: open (C3, see the 2026-11-10 pilot note on detekt versions).
 
+**Branch 2026-11-17 (checker-side corpus gaps, `worktree-agent-adba5027f7b9a4799`, not merged).**
+- Checkers: FirConfusingWhenBranchSyntaxChecker, FirDivisionByZeroChecker (the annotation
+  argument checker reported DIVISION_BY_ZERO as a stand-in; upstream's does not, which removed a
+  false warning on `@Ann(1 / a)` with `const val a = 0`), FirPrefixAndSuffixSyntaxChecker
+  (`0.19d`), FirUnsupportedCollectionLiteralWithArrayLiteralResolutionChecker (`[1, 2]` outside
+  annotations; not ported: `isInDefinitelyFailingPosition`, which only matters before 2.4),
+  FirPropertyFromParameterChecker, FirWhenSubjectChecker (not for destructuring subjects), the
+  full-form UNSUPPORTED_FEATURE of FirDestructuringDeclarationChecker. CONST_VAL_WITH_NON_CONST_INITIALIZER
+  is reported when the initializer has a resolution error, as upstream (a ktrs-only guard skipped it).
+  UNSUPPORTED_FEATURE names a feature's own compiler argument (`-Xcollection-literals`).
+- Inference reporting: an empty intersection inferred at completion makes the reference an error
+  reference (`hasAdditionalResolutionErrors`) and is reported at the callee of the call that owns
+  the type variable (`sourceOfCallToSymbolWith`); not definitely empty intersections are
+  INFERRED_TYPE_VARIABLE_INTO_POSSIBLE_EMPTY_INTERSECTION. Before, these warnings were never
+  reported on successful calls (map delegates `val s: String by mapOfInts` included).
+- Numbers (iter profile, before = main 476b417 on the same machine): everyday corpus verdict recall
+  615/616 -> 617/618 (2 cases added), diagnostic recall 838/853 -> 847/856 (98.2% -> 98.9%), 0
+  false alarms, warnings in valid cases 26/26 (was 25/26), 8 KNOWN_GAPS lines gone. Mutants
+  (the 7,382 of 2026-11-17): verdict recall 5,640 -> 5,644 of 5,654 (99.8%), diagnostic recall
+  12,798 -> 12,811 (96.3%), warnings in accepted mutants 299 -> 316 of 318, 0 extra, 0 false
+  alarms, 0 crashes. Checker conformance TP 9,299 -> 9,454, FP 522 -> 522 (CONFUSING_BRANCH_CONDITION_ERROR,
+  DIVISION_BY_ZERO, UNSUPPORTED, ABSTRACT_PROPERTY_IN_PRIMARY_CONSTRUCTOR_PARAMETERS,
+  ILLEGAL_DECLARATION_IN_WHEN_SUBJECT newly scored, all at 100% precision). Body conformance with
+  the three empty-intersection factories newly scored in both runs: TP 6,928 -> 6,981, FP 2,556 ->
+  2,574; all 18 new FP are these warnings (12 in collection-literal / latestLV tests, the rest in
+  callable-reference adaptation, `!!`/elvis special calls and a call already NONE_APPLICABLE),
+  none in a previously scored factory; the ERROR factory is 4/4. `cargo test --profile iter -p
+  ktrs_resolve` 395 passed, 0 failed.
+- Open (C1): the 6 remaining false empty-intersection warnings in conformance (above).
+- Skipped: CONFLICTING_JVM_DECLARATIONS (getter vs. function) is a JVM backend diagnostic,
+  reported by kotlinc only when the frontend has no errors; its message needs JVM descriptors of
+  arbitrary types, i.e. a JVM signature mapper for checking (the experimental header writer has one,
+  not wired to checking). The extra UNRESOLVED_REFERENCE of `reader.readLine()` in
+  `exceptions/java_try_with_resources` is resolution of a name-based destructuring entry whose
+  initializer is unresolved (resolution side).
+- Mutants ktrs still accepts (10): NO_TYPE_ARGUMENTS_ON_RHS (5, type resolution of `is List`),
+  NON_INTERNAL_PUBLISHED_API (2), ARGUMENT_TYPE_MISMATCH (2), INCORRECT_LEFT_COMPONENT_OF_INTERSECTION (1).
+
 ## Current numbers
 
 Reference machine: 12-core Apple Silicon, 64 GB. "Real project" = a private 12k-file /
