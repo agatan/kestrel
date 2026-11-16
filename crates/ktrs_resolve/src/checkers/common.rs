@@ -7,6 +7,7 @@
 //! listed, in upstream order.
 
 use super::declaration::{constructor_delegation, supertypes};
+use super::declaration::functions;
 use super::declaration::{annotation_class, annotation_target, anonymous_function_type_parameters, class_variance, conflicts, const_property, delegated_property, exposed_visibility, lateinit, modifier, not_implemented, operator_modifier, overrides, property_initialization, type_parameter_bounds};
 use super::expression::{annotation_arguments, cast_operators, conversion, data_class_copy, deprecation, opt_in, equality, exhaustive_when, nullability, type_mismatch};
 use super::registry::{Checkers, DeclarationCheckers, ExpressionCheckers, TypeCheckers};
@@ -24,8 +25,8 @@ fn declaration_checkers() -> DeclarationCheckers {
         regular_class: vec![constructor_delegation::constructor_delegation_issues_checker, supertypes::delegation_in_interface_checker],
         type_parameter: vec![type_parameter_bounds::type_parameter_bounds_checker],
         property: vec![super::expression::jumps::implicit_nothing_checker, type_mismatch::initializer_type_mismatch_checker, const_property::const_property_checker, delegated_property::delegated_property_checker, lateinit::inapplicable_lateinit_checker, super::declaration::property_accessors::property_accessors_types_checker],
-        function: vec![operator_modifier::operator_modifier_checker],
-        simple_function: vec![super::expression::jumps::implicit_nothing_checker, overrides::parameter_name_changed_on_override_checker],
+        function: vec![functions::function_parameter_checker, functions::non_member_functions_checker, functions::infix_function_declaration_checker, operator_modifier::operator_modifier_checker],
+        simple_function: vec![functions::member_functions_checker, super::expression::jumps::implicit_nothing_checker, overrides::parameter_name_changed_on_override_checker],
         anonymous_function: vec![anonymous_function_type_parameters::anonymous_function_type_parameters_checker],
         value_parameter: vec![type_mismatch::value_parameter_default_value_type_mismatch_checker, annotation_class::annotation_parameter_default_value_checker],
         ..Default::default()
@@ -53,6 +54,7 @@ fn expression_checkers() -> ExpressionCheckers {
         variable_assignment: vec![super::expression::reassignment::reassignment_and_invisible_setter_checker, super::expression::initialization_before_declaration::initialization_before_declaration_checker, type_mismatch::assignment_type_mismatch_checker],
         block: vec![super::expression::convention_calls::for_loop_checker, conflicts::conflicts_block_checker, super::expression::convention_calls::destructuring_declaration_checker],
         annotation_call: vec![annotation_arguments::annotation_expression_checker],
+        call: vec![super::expression::named_vararg::named_vararg_checker],
         ..Default::default()
     }
 }

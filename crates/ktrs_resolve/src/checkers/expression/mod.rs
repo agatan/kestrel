@@ -22,3 +22,5 @@ pub mod suspend_call;
 pub mod throw_catch;
 pub mod restricted_suspension;
 pub mod jumps;
+
+pub mod named_vararg;

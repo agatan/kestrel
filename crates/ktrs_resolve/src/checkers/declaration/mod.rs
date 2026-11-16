@@ -22,3 +22,5 @@ pub mod unused_expression;
 
 pub mod constructor_delegation;
 pub mod supertypes;
+
+pub mod functions;

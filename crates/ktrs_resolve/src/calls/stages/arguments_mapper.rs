@@ -502,6 +502,9 @@ fn are_named_arguments_forbidden_ignoring_overridden(f: CallableSymbol) -> bool 
 }
 
 fn forbidden_named_arguments_target_ignoring_overridden(f: CallableSymbol) -> Option<ForbiddenNamedArgumentsTarget> {
+    // A substitution override (`Function1<String, Boolean>.invoke`, `ArrayList<String>.add`) has
+    // the parameter names of its original.
+    let f = member_scopes::unwrap_substitution_overrides(f);
     let d = f.data();
     if d.origin.is_java() {
         return Some(ForbiddenNamedArgumentsTarget::NonKotlinFunction);

@@ -140,7 +140,8 @@ fn modifier_targets_and_parents() {
         return;
     }
     let d = check("inner class A\nclass B { inner class C; override val x = 1 }\nobject O { protected fun f() {} }\nfun h(vararg val x: Int) {}\n");
-    assert_eq!(names(&d), vec!["WRONG_MODIFIER_CONTAINING_DECLARATION", "WRONG_MODIFIER_CONTAINING_DECLARATION"], "{d:#?}");
+    // kotlinc 2.4.21 also reports the `val` (FirFunctionParameterChecker).
+    assert_eq!(names(&d), vec!["WRONG_MODIFIER_CONTAINING_DECLARATION", "WRONG_MODIFIER_CONTAINING_DECLARATION", "VAL_OR_VAR_ON_FUN_PARAMETER"], "{d:#?}");
 }
 
 #[test]
