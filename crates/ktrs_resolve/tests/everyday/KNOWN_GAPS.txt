@@ -38,7 +38,6 @@ lambdas/untyped_lambda_parameter: missed error: 4:19 [VALUE_PARAMETER_WITHOUT_EX
 literals_strings/java_double_suffix: missed error: 4:22 [CONST_VAL_WITH_NON_CONST_INITIALIZER]
 literals_strings/java_double_suffix: missed error: 4:26 [UNSUPPORTED]
 literals_strings/valid/constant_expressions_with_warnings: missed warning: 6:21 [DIVISION_BY_ZERO]
-names_imports/call_to_renamed_method: extra error: 11:61 [UNRESOLVED_REFERENCE]
 names_imports/class_declared_twice: extra error: 4:6 [CLASSIFIER_REDECLARATION]
 names_imports/class_declared_twice: extra error: 8:1 [CLASSIFIER_REDECLARATION]
 names_imports/class_declared_twice: missed error: 4:12 [CLASSIFIER_REDECLARATION]
