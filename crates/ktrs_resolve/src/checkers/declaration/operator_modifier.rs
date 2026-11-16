@@ -98,6 +98,7 @@ fn feature_info(feature: LanguageFeature) -> (&'static str, Option<&'static str>
         LanguageFeature::ForbidGetSetValueWithTooManyParameters => ("ForbidGetSetValueWithTooManyParameters", Some("2.4"), "KTLC-289"),
         LanguageFeature::ForbidOperatorEqualsInEnumEntriesAndAnonymousObjects => ("ForbidOperatorEqualsInEnumEntriesAndAnonymousObjects", Some("2.5"), "KT-86143"),
         LanguageFeature::CollectionLiterals => ("CollectionLiterals", None, "KT-80489"),
+        LanguageFeature::NameBasedDestructuring => ("NameBasedDestructuring", Some("2.5"), "KT-19627"),
         _ => panic!("no renderer metadata for {feature:?}"),
     }
 }

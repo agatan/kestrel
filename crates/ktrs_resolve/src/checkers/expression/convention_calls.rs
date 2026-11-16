@@ -283,8 +283,18 @@ pub fn destructuring_declaration_checker(ctx: &CheckerContext<'_>, e: &ExprNode<
         let Stmt::Decl(id) = statement else { continue };
         let decl = e.arena.decl(*id);
         let DeclKind::Property(p) = &decl.kind else { continue };
-        let component_call = p.initializer.map(|c| e.at(c.root)).filter(|i| matches!(i.expr.kind, ExprKind::ComponentCall { .. }));
+        let is_entry = !decl.source.node.is_none() && ctx.tree.kind(NodeId(decl.source.node.0)) == SyntaxKind::DESTRUCTURING_DECLARATION_ENTRY;
+        let initializer = p.initializer.map(|c| e.at(c.root));
+        if is_entry && initializer.is_some_and(|i| matches!(i.expr.kind, ExprKind::ComponentCall { .. } | ExprKind::QualifiedAccess { .. })) {
+            if let Some(container) = last_variable {
+                check_full_form_language_feature(ctx, NodeId(decl.source.node.0), e.arena.decl(container).source, reporter);
+            }
+        }
+        let component_call = initializer.filter(|i| matches!(i.expr.kind, ExprKind::ComponentCall { .. }));
         let Some(component_call) = component_call else {
+            if is_entry {
+                continue;
+            }
             // `val (...) = initializer`: `checkInitializer`.
             if is_missing_initializer(e, p) && !decl.source.node.is_none() && ctx.tree.kind(NodeId(decl.source.node.0)) == SyntaxKind::DESTRUCTURING_DECLARATION {
                 reporter.report(decl.source, "INITIALIZER_REQUIRED_FOR_DESTRUCTURING_DECLARATION", vec![]);
@@ -313,6 +323,26 @@ pub fn destructuring_declaration_checker(ctx: &CheckerContext<'_>, e: &ExprNode<
         };
         let Some(destructured) = destructured else { continue };
         check_entry(ctx, e, *id, &component_call, callee, destructured, reporter);
+    }
+}
+
+/// `checkFullFormLanguageFeature` of an entry in `ParensFull` syntax (`(val a = x)`: a `val` or
+/// `var` in the entry, no `[` in the destructuring declaration).
+fn check_full_form_language_feature(ctx: &CheckerContext<'_>, entry: NodeId, container: ktrs_sema::hir::Source, reporter: &mut Reporter<'_>) {
+    let feature = ktrs_sema::typesystem::LanguageFeature::NameBasedDestructuring;
+    if ctx.language().supports(feature) {
+        return;
+    }
+    let square_brackets = !container.node.is_none() && {
+        let node = NodeId(container.node.0);
+        ctx.tree.kind(node) == SyntaxKind::DESTRUCTURING_DECLARATION && ctx.tree.first_child_of_kind(node, SyntaxKind::LBRACKET).is_some()
+    };
+    if square_brackets {
+        return;
+    }
+    if let Some(keyword) = ctx.tree.children(entry).find(|c| matches!(ctx.tree.kind(*c), SyntaxKind::VAL_KEYWORD | SyntaxKind::VAR_KEYWORD)) {
+        let message = crate::checkers::declaration::operator_modifier::unsupported_feature_message(feature);
+        reporter.report(ktrs_sema::hir::Source::real(ktrs_sema::hir::Src(keyword.0)), "UNSUPPORTED_FEATURE", vec![message]);
     }
 }
 

@@ -7,7 +7,6 @@
 class_kinds/object_called_like_constructor: message error: 8:34 [UNRESOLVED_REFERENCE]
 classes_inheritance/extending_object: message error: 8:22 [UNRESOLVED_REFERENCE]
 exceptions/java_try_with_resources: extra error: 9:23 [UNRESOLVED_REFERENCE]
-exceptions/java_try_with_resources: missed error: 8:10 [UNSUPPORTED_FEATURE]
 exceptions/try_expression_branch_of_other_type: message error: 5:19 [INITIALIZER_TYPE_MISMATCH]
 generics/inferred_type_violates_bound: message error: 8:16 [ARGUMENT_TYPE_MISMATCH]
 java_interop/missing_static_factory_arguments: missed error: 6:51 [NO_VALUE_FOR_PARAMETER]
