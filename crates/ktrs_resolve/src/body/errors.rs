@@ -338,6 +338,8 @@ fn cannot_be_resolved(b: &ResolvedBody, receiver: ExprId) -> bool {
         _ => false,
     };
     match &e.kind {
+        // The subject of `a?.b` has the type of `a` made not-null, which keeps its diagnostic.
+        ExprKind::CheckedSafeCallSubject { original_receiver } => cannot_be_resolved(b, *original_receiver),
         // The type of an erroneous access is the error type of its reference's diagnostic.
         ExprKind::QualifiedAccess { callee, .. } | ExprKind::Call { callee, .. } => match callee {
             Reference::ConeError { diagnostic, .. } | Reference::WithCandidate { error: Some(diagnostic), .. } => blocking(b.cone(*diagnostic)),

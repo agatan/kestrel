@@ -160,7 +160,7 @@ impl BodyResolver {
             let first = match fir.into_iter().next() {
                 Some(f) => call_diagnostic(f),
                 // No FIR diagnostic of its own (e.g. a suppressed ambiguity): only the kind.
-                None => call_diagnostic(crate::calls::diagnostics::CallFirDiagnostic { factory: "OTHER_ERROR", args: Vec::new(), positioning: crate::diagnostics::Positioning::Default, source: None, severity: crate::diagnostics::Severity::Error }),
+                None => call_diagnostic(crate::calls::diagnostics::CallFirDiagnostic { factory: "OTHER_ERROR", args: Vec::new(), positioning: crate::diagnostics::Positioning::Default, source: None, severity: crate::diagnostics::Severity::Error, identity: (None, Vec::new()) }),
             };
             return self.cone(ConeDiagnostic::Call(CallDiagnostic { convention, default_diagnostics, ..first }));
         }
@@ -242,7 +242,10 @@ impl BodyResolver {
                 self.calls.candidates.push(candidate.clone());
                 self.calls.candidate_of.insert(r, candidate.clone());
                 self.set_callee(id, Reference::WithCandidate { name, candidate: cid, error: Some(d), source });
-                let t = TypeId::error(ErrorKind::Other(format!("error call {name}").into()));
+                // `typeFromCallee`: a `FirErrorReferenceWithCandidate` is a
+                // `FirNamedReferenceWithCandidate`, typed by its candidate (`a.get(i).plus(1)` with
+                // an unsafe `plus` is an `Int` argument of `set`).
+                let t = completion::initial_type_of_candidate(&*self, &candidate);
                 self.set_ty(id, t);
             }
         }
@@ -312,7 +315,10 @@ impl BodyResolver {
             is_used_as_get_class_receiver,
         };
         match call_resolver::resolve_variable_access_and_select_candidate(self, init, source, is_used_as_receiver) {
-            VariableAccessResult::Qualifier(q) => {
+            VariableAccessResult::Qualifier(mut q) => {
+                // `buildResolvedQualifierResult(sourceElement = qualifiedAccess.source)`: `a.b`
+                // as a whole, not the name `b`.
+                q.source = self.e(id).source;
                 let qr = self.build_resolved_qualifier(q);
                 self.expr_of_ref(qr)
             }
@@ -1478,6 +1484,20 @@ impl ResolutionHost for BodyResolver {
     }
 
     fn build_resolved_qualifier(&mut self, q: crate::calls::ResolvedQualifier) -> ExprRef {
+        let error = match q.symbol {
+            Some(symbol) if q.visibility_error => Some(self.cone(ConeDiagnostic::Call(CallDiagnostic {
+                factory: "INVISIBLE_REFERENCE",
+                args: crate::calls::diagnostics::invisible_reference_args(self.r, self.session, crate::checkers::context::Sym::Class(symbol)),
+                positioning: crate::diagnostics::Positioning::Default,
+                source: None,
+                severity: crate::diagnostics::Severity::Error,
+                is_unresolved_name: false,
+                delegate: None,
+                convention: None,
+                default_diagnostics: Vec::new(),
+            }))),
+            _ => None,
+        };
         let class_id = q.relative_class_name.map(|rel| q.symbol.map(|s| s.class_id()).unwrap_or_else(|| ktrs_sema::name::ClassId::new(q.package, rel, false)));
         let node = ktrs_sema::hir::ResolvedQualifier {
             package: q.package,
@@ -1490,7 +1510,7 @@ impl ResolutionHost for BodyResolver {
             resolved_to_companion_object: q.resolved_to_companion_object,
             type_arguments: q.type_arguments.iter().map(|t| Projection::Invariant(*t)).collect(),
             non_fatal_diagnostics: Vec::new(),
-            error: None,
+            error,
         };
         let e = self.alloc(q.source, ExprKind::ResolvedQualifier(Box::new(node)), Some(q.resolved_type));
         let r = self.xref(e);

@@ -1,6 +1,6 @@
 # ktrs status (handoff document)
 
-Last updated: 2026-11-17, after e037f18, 3dbe237, fef4ea1, 20bf97c and the performance pass c308b47/4d0f059 (plan of 2026-11-10, replanned from zero that day; keep this file current at every
+Last updated: 2026-11-17, after the merge of the call-side, checker-side and performance passes of that day (plan of 2026-11-10, replanned from zero that day; keep this file current at every
 milestone). This file holds the contract, the evidence, the gaps and the plan. Dated logs of
 past passes (what changed, why, numbers) are in docs/HISTORY.md; design in docs/ARCHITECTURE.md;
 rules in docs/CUSTOM_RULES.md and docs/EXTENSIBILITY.md; unfinished patches in `docs/wip/`.
@@ -397,6 +397,57 @@ interleaved runs:
 - Mutants ktrs still accepts (10): NO_TYPE_ARGUMENTS_ON_RHS (5, type resolution of `is List`),
   NON_INTERNAL_PUBLISHED_API (2), ARGUMENT_TYPE_MISMATCH (2), INCORRECT_LEFT_COMPONENT_OF_INTERSECTION (1).
 
+**Merged 2026-11-17 (call-side pass).** Closed 8
+KNOWN_GAPS families of the everyday corpus, each a port of upstream behaviour:
+- NONE_APPLICABLE also reports the nested diagnostics all candidates share (`LocalDate.of(year)`:
+  NO_VALUE_FOR_PARAMETER p1, p2); shared means equal factory, source, arguments and the symbol and
+  type parameters (`CallFirDiagnostic::identity`).
+- Constructors: the classifier of a scope is chosen by `FirTypeCandidateCollector`
+  (`type_resolver::ClassCandidateCollector`); two imported `Date` classes offer no constructor
+  (UNRESOLVED_REFERENCE). A type-ref OVERLOAD_RESOLUTION_AMBIGUITY lists its candidates.
+- Root of a qualifier (`resolveRootPartOfQualifier`): a visible classifier wins over invisible
+  ones of inner scopes; an invisible one only is INVISIBLE_REFERENCE on the qualifier
+  (package-private Java class).
+- A safe call on an unresolved receiver reports nothing more (`cannotBeResolved` through
+  `CheckedSafeCallSubject`).
+- A call whose single candidate is inapplicable is typed by that candidate before completion
+  (`typeFromCallee`): `counts[word] += 1` on a map is UNSAFE_OPERATOR_CALL.
+- A resolved qualifier has the source of the whole qualified access (`java.lang` as a value).
+- Numbers (measured against main 16c663d with the same runner): everyday corpus diagnostic recall
+  791 -> 796 / 838, extra errors 11 -> 7, 0 false alarms; body conformance TP 6,738 -> 6,760, FP
+  2,510 -> 2,505; checker conformance TP 9,161 -> 9,166, FP 552 -> 545. One new body FP line
+  (ARGUMENT_TYPE_MISMATCH in `samConversions/arrayAsVarargAfterSamArgumentProhibited.kt`) is a
+  shared diagnostic at a call that already has a false NONE_APPLICABLE on main: ktrs maps call
+  diagnostics when the call is stored, before its arguments are completed, and does not complete
+  the arguments of an ambiguous call with error types as kotlinc does. INVISIBLE_REFERENCE is
+  not scored by any runner; scored locally: +10 TP, 0 new FP.
+- Open, needs a design change: ktrs error types do not carry the cone diagnostic that made them,
+  so `cannotBeResolved` only sees receivers that are erroneous accesses themselves. kotlinc also
+  stays silent on `val x = unknown(); x.foo()` and on `x >= 1` with a destructured `x` of a
+  failed `componentN` (corpus: `lambdas/destructuring_of_plain_class`, extra
+  OPERATOR_MODIFIER_REQUIRED); ktrs reports UNRESOLVED_REFERENCE / OPERATOR_MODIFIER_REQUIRED
+  there. The second UNRESOLVED_REFERENCE at `++` of `total++` with `total` unresolved
+  (`syntax/java_style_for_loop`, `syntax/local_declaration_without_val`; also
+  `resolve/HiddenDeclarations.kt`) comes from the same family upstream (not located yet). The
+  delegate messages (`properties/lazy_var`, `properties/delegate_without_get_value`) need the
+  property reference of a delegate accessor typed `KPropertyN<*, *>` until
+  `replacePropertyReferenceTypeInDelegateAccessors`, and `lazy { }` inferred before `setValue` fails.
+
+
+**Combined main after the three passes of 2026-11-17 (perf c308b47/4d0f059, checker-side, call-side).**
+- Everyday corpus: verdict recall 617/618 = 99.8%, diagnostic recall 852/856 = 99.5% (98.2% on
+  476b417), 0 false alarms on 213 valid cases, warnings 26/26, 21 KNOWN_GAPS lines left.
+- Checker conformance TP 9,459 / FP 515 over 10,421 (476b417: 9,299 / 522); body TP 7,003 / FP
+  2,569 over 8,766 (the 18 FP of the newly scored empty-intersection warnings, minus 5 of the
+  call-side pass). `cargo test --profile iter --workspace` 6,287 passed, 0 failed.
+- Merge fix: the resolved qualifier's whole-access source (call-side pass) hid the class of its
+  last name from the semantic API (`sem.reference(B)` of `a.B`; MaxChainedCallsOnSameLine
+  counted class references as calls). `FileSemantic::new` maps the selector name to the qualifier.
+- Perf, release, 8-clone detekt workload, 5 interleaved cold runs against 476b417 under load
+  (load average ~8): wall 2.80 -> 2.36 s, CPU 27.1 -> 24.0 s, RSS 3.58 -> 3.07 GB; output
+  byte-identical to 476b417.
+- Not re-checked: the mutation measure on the combined tree, the private reference project.
+
 ## Current numbers
 
 Reference machine: 12-core Apple Silicon, 64 GB. "Real project" = a private 12k-file /
@@ -528,6 +579,9 @@ use `scripts/heavy.sh`, commit with explicit paths, update this file at mileston
   (blobless sparse clone with `compiler/fir/checkers`, `compiler/frontend.common`) is only needed
   by the scripts that read upstream sources. Disk: ~350 GB free; still never
   build the debug profile, and remove worktrees and `target` directories of merged work.
+- Never point `CARGO_TARGET_DIR` of a worktree at the main checkout's `target`: workspace
+  members are hashed by their path relative to the workspace root, so the worktree's artifacts
+  replace the main tree's and mtimes keep them (a stale parser silently passed a syntax case).
 - Heavy commands only via `scripts/heavy.sh` (a full conformance run once took 31 GB and
   concurrent runs crashed the machine). ≤3 concurrent agents.
 - Never commit anything from the private sample project (code, names, rule semantics).

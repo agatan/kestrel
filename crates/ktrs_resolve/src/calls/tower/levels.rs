@@ -394,29 +394,23 @@ fn process_classifiers_by_name(ctx: &TowerContext<'_>, scope: &TowerScope, name:
     }
 }
 
-/// `processConstructorsByName`: constructors of the first matching classifier, substituted by the
+/// `processConstructorsByName`: constructors of the matching classifier, substituted by the
 /// substitutor the scope attaches to it (`processConstructors(matchedClassSymbol, substitutor)`).
+/// `getFirstClassifierOrNull` (`FirTypeCandidateCollector`): the classifier of the best
+/// applicability; when two differ (two explicit imports of one name) the scope offers no
+/// constructor at all.
 fn process_constructors_by_name(ctx: &TowerContext<'_>, scope: &TowerScope, info: &CallInfo, filter: ConstructorFilter, f: &mut dyn FnMut(CallableSymbol)) {
-    let mut first: Option<(ClassSymbol, ScopeSubstitutor)> = None;
-    let mut first_invisible: Option<(ClassSymbol, ScopeSubstitutor)> = None;
+    let mut collector = crate::type_resolver::ClassCandidateCollector::new();
+    let s = ctx.host.session();
+    let containing = containing_classes(ctx);
     process_classifiers_by_name(ctx, scope, info.name, &mut |c, substitutor| {
-        if first.is_some() {
-            return;
-        }
         let ClassifierSymbol::Class(c) = c else { return };
-        if !filter.accepts(ctx.host.session().resolver.is_inner(c)) {
+        if !filter.accepts(s.resolver.is_inner(c)) {
             return;
         }
-        // `FirTypeCandidateCollector`: visible classifiers win over invisible ones.
-        let s = ctx.host.session();
-        let visible = crate::visibility::is_class_visible(s.resolver, s.session, ctx.host.file(), &containing_classes(ctx), c);
-        if visible {
-            first = Some((c, substitutor.clone()));
-        } else if first_invisible.is_none() {
-            first_invisible = Some((c, substitutor.clone()));
-        }
+        collector.process(s.resolver, s.session, ctx.host.file(), &containing, c, substitutor.clone());
     });
-    let Some((matched, substitutor)) = first.or(first_invisible) else { return };
+    let Some((matched, substitutor)) = collector.single() else { return };
     let Some(class) = fully_expanded_class(ctx.host, matched) else { return };
     if !matches!(class.data().like, ClassLikeKind::Class(_)) {
         return;

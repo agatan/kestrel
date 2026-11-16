@@ -263,6 +263,14 @@ impl<'t> FileSemantic<'t> {
                         // The outermost node with a source wins (e.g. a smart cast over its original).
                         SrcKind::Real => {
                             exprs.or_insert(expr.source.node.0, (bi, e));
+                            // A resolved qualifier has the source of the whole `a.B`; the
+                            // Analysis API still resolves the name `B` to it.
+                            let node = NodeId(expr.source.node.0);
+                            if matches!(expr.kind, ExprKind::ResolvedQualifier(_)) && matches!(tree.kind(node), DOT_QUALIFIED_EXPRESSION | SAFE_ACCESS_EXPRESSION) {
+                                if let Some(selector) = tree.children(node).filter(|c| ktrs_lint_psi_is_expression(tree.kind(*c))).nth(1) {
+                                    exprs.or_insert(selector.0, (bi, e));
+                                }
+                            }
                         }
                         SrcKind::Desugared(_) => {
                             desugared.or_insert(expr.source.node.0, (bi, e));
