@@ -468,6 +468,17 @@ const FACTORIES: &[&str] = &[
     "ASSIGNING_SINGLE_ELEMENT_TO_VARARG_IN_NAMED_FORM_FUNCTION_WARNING",
     "REDUNDANT_SPREAD_OPERATOR_IN_NAMED_FORM_IN_FUNCTION",
     "NAMED_ARGUMENTS_NOT_ALLOWED",
+    // FirConfusingWhenBranchSyntaxChecker
+    "CONFUSING_BRANCH_CONDITION_ERROR",
+    "WRONG_CONDITION_SUGGEST_GUARD",
+    // FirDivisionByZeroChecker, FirConstPropertyChecker
+    "DIVISION_BY_ZERO",
+    // FirWhenSubjectChecker
+    "ILLEGAL_DECLARATION_IN_WHEN_SUBJECT",
+    // FirPropertyFromParameterChecker
+    "ABSTRACT_PROPERTY_IN_PRIMARY_CONSTRUCTOR_PARAMETERS",
+    // FirPrefixAndSuffixSyntaxChecker and others
+    "UNSUPPORTED",
 ];
 
 fn kotlin_repo() -> PathBuf {

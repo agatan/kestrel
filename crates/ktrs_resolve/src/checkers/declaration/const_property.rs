@@ -68,10 +68,6 @@ pub fn const_property_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, report
         return;
     }
     let Some(root) = code_root(ctx, d.arena, init) else { return };
-    // A resolution error in the initializer is reported elsewhere (`ResolutionError`).
-    if root.ty().is_none_or(|t| ktrs_sema::typesystem::type_utils::has_error(t)) {
-        return;
-    }
     if !d.arena.is_file() {
         return;
     }

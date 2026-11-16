@@ -27,7 +27,7 @@ fn declaration_checkers() -> DeclarationCheckers {
         constructor: vec![class_kinds::constructor_allowed_checker],
         enum_entry: vec![class_kinds::enum_entries_redeclaration_checker],
         type_parameter: vec![type_parameter_bounds::type_parameter_bounds_checker, super::declaration::inline_functions::reified_type_parameter_checker],
-        property: vec![super::expression::jumps::implicit_nothing_checker, type_mismatch::initializer_type_mismatch_checker, const_property::const_property_checker, delegated_property::delegated_property_checker, lateinit::inapplicable_lateinit_checker, super::declaration::property_accessors::property_accessors_types_checker, super::declaration::inline_functions::inline_property_checker],
+        property: vec![super::expression::jumps::implicit_nothing_checker, super::declaration::property_from_parameter::property_from_parameter_checker, type_mismatch::initializer_type_mismatch_checker, const_property::const_property_checker, delegated_property::delegated_property_checker, lateinit::inapplicable_lateinit_checker, super::declaration::property_accessors::property_accessors_types_checker, super::declaration::inline_functions::inline_property_checker],
         function: vec![functions::function_parameter_checker, functions::non_member_functions_checker, functions::infix_function_declaration_checker, operator_modifier::operator_modifier_checker, super::declaration::inline_functions::inline_declaration_checker],
         simple_function: vec![functions::member_functions_checker, functions::function_name_checker, super::expression::jumps::implicit_nothing_checker, overrides::parameter_name_changed_on_override_checker],
         anonymous_function: vec![anonymous_function_type_parameters::anonymous_function_type_parameters_checker],
@@ -38,11 +38,11 @@ fn declaration_checkers() -> DeclarationCheckers {
 
 fn expression_checkers() -> ExpressionCheckers {
     ExpressionCheckers {
-        basic: vec![deprecation::deprecation_checker, opt_in::opt_in_usage_access_checker, annotation_target::expression_annotation_checker, super::expression::expression_expected::expression_expected_checker, super::declaration::inline_functions::inline_body_checker],
+        basic: vec![deprecation::deprecation_checker, super::expression::prefix_and_suffix::prefix_and_suffix_checker, opt_in::opt_in_usage_access_checker, annotation_target::expression_annotation_checker, super::expression::expression_expected::expression_expected_checker, super::declaration::inline_functions::inline_body_checker],
         resolved_qualifier: vec![deprecation::deprecated_qualifier_checker, super::expression::qualifiers::standalone_qualifier_checker],
         type_operator_call: vec![cast_operators::cast_operators_checker],
         qualified_access_expression: vec![super::expression::suspend_call::suspend_call_checker, data_class_copy::data_class_copy_usage_checker, upper_bound::upper_bound_violated_qualified_access_checker, super::expression::instantiation::class_instantiation_checker, super::expression::instantiation::abstract_super_call_checker, super::expression::reified::reified_checker, super::expression::type_parameter_access::type_parameter_in_qualified_access_checker],
-        function_call: vec![super::expression::convention_calls::convention_function_call_checker, conversion::redundant_call_of_conversion_method_checker, super::expression::convention_calls::assignment_operator_call_checker, super::expression::instantiation::constructor_call_checker, super::expression::instantiation::super_call_with_defaults_checker],
+        function_call: vec![super::expression::convention_calls::convention_function_call_checker, super::expression::division_by_zero::division_by_zero_checker, conversion::redundant_call_of_conversion_method_checker, super::expression::convention_calls::assignment_operator_call_checker, super::expression::instantiation::constructor_call_checker, super::expression::instantiation::super_call_with_defaults_checker],
         equality_operator_call: vec![equality::equality_compatibility_checker],
         safe_call_expression: vec![nullability::unnecessary_safe_call_checker],
         check_not_null_call: vec![nullability::not_null_assertion_checker],
@@ -50,7 +50,7 @@ fn expression_checkers() -> ExpressionCheckers {
         try_expression: vec![super::expression::throw_catch::catch_parameter_checker],
         get_class_call: vec![super::expression::reified::class_literal_type_parameter_checker],
         throw_expression: vec![super::expression::throw_catch::throw_expression_type_checker],
-        when_expression: vec![exhaustive_when::exhaustive_when_checker, super::expression::conditions::when_condition_checker, super::expression::conditions::comma_in_when_condition_checker],
+        when_expression: vec![exhaustive_when::exhaustive_when_checker, super::expression::conditions::when_condition_checker, super::expression::conditions::comma_in_when_condition_checker, super::expression::when_subject::when_subject_checker, super::expression::confusing_when_branch::confusing_when_branch_checker],
         loop_expression: vec![super::expression::conditions::loop_condition_checker, super::expression::expression_expected::for_loop_statement_assignment_checker],
         boolean_operator_expression: vec![super::expression::conditions::logic_expression_type_checker],
         loop_jump: vec![super::expression::jumps::loop_jump_checker],
@@ -59,6 +59,7 @@ fn expression_checkers() -> ExpressionCheckers {
         block: vec![super::expression::convention_calls::for_loop_checker, conflicts::conflicts_block_checker, super::expression::convention_calls::destructuring_declaration_checker],
         annotation_call: vec![annotation_arguments::annotation_expression_checker],
         call: vec![super::expression::named_vararg::named_vararg_checker],
+        collection_literal: vec![super::expression::collection_literal::unsupported_collection_literal_checker],
         ..Default::default()
     }
 }

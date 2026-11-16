@@ -81,6 +81,9 @@ impl BodyResolver {
                     E::NoneApplicable(rendered)
                 }
             }
+            // `ConeConstraintSystemHasContradiction if !candidate.isSuccessful`: a successful
+            // candidate with only `hasAdditionalResolutionErrors` keeps its own diagnostics.
+            C::InapplicableCandidate { applicability, candidate } if applicability.is_success() && candidate.is_successful() => return None,
             C::InapplicableCandidate { candidate, .. } => E::NoneApplicable(render(&mut std::iter::once(candidate.symbol()))),
             _ => return None,
         })
@@ -1252,6 +1255,42 @@ impl ResolutionHost for BodyResolver {
 
     fn file_imports_scope(&self) -> &[crate::scopes::Scope] {
         &self.context.file_imports_scope
+    }
+
+    fn callee_source_of_call_with(&self, call_site: ExprRef, type_parameter: ktrs_sema::types::TypeParamId) -> Option<Source> {
+        let (body, root) = self.deref_xref(call_site);
+        let mut stack = vec![(body, root)];
+        while let Some((body, e)) = stack.pop() {
+            let Some(arena) = self.arena_of(body) else { continue };
+            let kind = &arena.expr(e).kind;
+            let callee = match kind {
+                ExprKind::QualifiedAccess { callee, .. } | ExprKind::Call { callee, .. } | ExprKind::CallableReference { callee, .. } | ExprKind::ComponentCall { callee, .. } => Some(callee),
+                _ => None,
+            };
+            let resolved = match callee {
+                Some(Reference::ResolvedNamed { symbol: ResolvedSymbol::Callable(c), source, .. }) => Some((*c, *source)),
+                Some(Reference::ResolvedError(r)) => r.symbol.callable().map(|c| (c, r.source)),
+                // Not written yet: the callees of an outer call's arguments are written after it.
+                Some(Reference::WithCandidate { candidate, source, .. }) => self.calls.candidates.get(candidate.0 as usize).and_then(|c| c.symbol().callable()).map(|c| (c, *source)),
+                _ => None,
+            };
+            if let Some((symbol, source)) = resolved {
+                if symbol.data().type_parameters.contains(&type_parameter) {
+                    return Some(source);
+                }
+            }
+            let mut children = Vec::new();
+            if let ExprKind::AnonymousFunction(d) = kind {
+                if let DeclKind::AnonymousFunction(f) = &arena.decls[d.idx()].kind {
+                    if let Some(code) = f.body {
+                        children.push((Some(code.body), code.root));
+                    }
+                }
+            }
+            super::model::for_each_child(kind, &mut |c| children.push((body, c)));
+            stack.extend(children.into_iter().rev());
+        }
+        None
     }
 
     fn expr_kind(&self, r: ExprRef) -> crate::calls::ExprKind {

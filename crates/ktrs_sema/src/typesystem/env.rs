@@ -141,6 +141,9 @@ pub enum LanguageFeature {
     /// Not in [`LanguageFeature::ALL`]: only the checkers' evaluator branches on it, and the
     /// intrinsic values are not computed.
     IntrinsicConstEvaluation,
+    /// `val (val a = x)` destructuring by name (FirDestructuringDeclarationChecker). Not in
+    /// [`LanguageFeature::ALL`]: only the checkers branch on it.
+    NameBasedDestructuring,
 }
 
 /// A Kotlin language version (`LanguageVersion`).
@@ -284,7 +287,7 @@ impl LanguageFeature {
             }
             ForbidInferringTypeVariablesIntoEmptyIntersection | EagerLambdaAnalysis | CollectionLiterals => return None,
             ForbidGetSetValueWithTooManyParameters => LanguageVersion::KOTLIN_2_4,
-            ForbidOperatorEqualsInEnumEntriesAndAnonymousObjects | ReportTypeVarianceConflictsInDnnAndFlexible | IntrinsicConstEvaluation => {
+            ForbidOperatorEqualsInEnumEntriesAndAnonymousObjects | ReportTypeVarianceConflictsInDnnAndFlexible | IntrinsicConstEvaluation | NameBasedDestructuring => {
                 LanguageVersion::KOTLIN_2_5
             }
         })

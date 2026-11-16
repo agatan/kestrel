@@ -344,6 +344,12 @@ pub trait ResolutionHost {
     /// `resolvedType` (body resolution guarantees arguments are resolved before atoms are made).
     fn resolved_type(&self, e: ExprRef) -> TypeId;
     fn expr_source(&self, e: ExprRef) -> Source;
+    /// `sourceOfCallToSymbolWith(typeVariable)`: the callee source of the first qualified access
+    /// in the tree of `call_site` (pre-order, lambda bodies included) resolved to a callable
+    /// declaring `type_parameter`.
+    fn callee_source_of_call_with(&self, _call_site: ExprRef, _type_parameter: ktrs_sema::types::TypeParamId) -> Option<Source> {
+        None
+    }
     /// The declared types (`None`: implicit) and sources of the value parameters of an anonymous
     /// function expression, analyzed or not; `None` for other expressions.
     fn anonymous_function_value_parameters(&self, _e: ExprRef) -> Option<Vec<(Option<TypeId>, Source)>> {

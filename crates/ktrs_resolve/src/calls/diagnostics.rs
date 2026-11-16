@@ -388,7 +388,7 @@ fn map_inapplicable_candidate_error(host: &dyn ResolutionHost, candidate: &Candi
             }
             ResolutionDiagnostic::DslScopeViolation { callee } => Some(d("DSL_SCOPE_VIOLATION", source, vec![render_symbol(host, *callee)])),
             ResolutionDiagnostic::InferenceError(e) => {
-                diagnostics.extend(map_constraint_system_error(host, e, source, qualified_access_source, &substitute));
+                diagnostics.extend(map_constraint_system_error(host, e, candidate.call_info.call_site.expr(), source, qualified_access_source, &substitute));
                 continue;
             }
             ResolutionDiagnostic::InferredEmptyIntersection { incompatible_types, causing_types, type_variable, kind, is_error, .. } => {
@@ -412,12 +412,21 @@ fn map_inapplicable_candidate_error(host: &dyn ResolutionHost, candidate: &Candi
         }
     }
     // `ConeConstraintSystemHasContradiction.mapSystemHasContradictionError` of a candidate made
-    // unsuccessful by its completion: only the `@OnlyInputTypes` check is mapped here (the other
-    // errors of completion are reported by their own paths or not ported).
+    // unsuccessful by its completion (or with `hasAdditionalResolutionErrors`): only the
+    // `@OnlyInputTypes` check and empty intersections are mapped here (the other errors of
+    // completion are reported by their own paths or not ported).
     if candidate.lowest_applicability().is_success() && candidate.system_initialized() {
         let errors = candidate.system_ref().errors().to_vec();
         for e in errors.iter().filter(|e| matches!(***e, ConstraintSystemError::OnlyInputTypesDiagnostic { .. })) {
-            diagnostics.extend(map_constraint_system_error(host, e, source, qualified_access_source, &substitute));
+            diagnostics.extend(map_constraint_system_error(host, e, candidate.call_info.call_site.expr(), source, qualified_access_source, &substitute));
+        }
+        // `candidate.errors`: those of the system and of a delegate inference session.
+        for e in candidate.errors().iter().filter(|e| e.is_inferred_empty_intersection()) {
+            for p in map_constraint_system_error(host, e, candidate.call_info.call_site.expr(), source, qualified_access_source, &substitute) {
+                if !diagnostics.iter().any(|x| x.factory == p.factory && x.source == p.source && x.args == p.args) {
+                    diagnostics.push(p);
+                }
+            }
         }
     }
     if diagnostics.len() > 1 {
@@ -540,6 +549,7 @@ fn argument_type_mismatch(source: Source, expected: TypeId, actual: TypeId, is_m
 fn map_constraint_system_error(
     host: &dyn ResolutionHost,
     e: &ConstraintSystemError,
+    call_site: super::ExprRef,
     source: Source,
     qualified_access_source: Option<Source>,
     substitute: &dyn Fn(TypeId) -> TypeId,
@@ -588,14 +598,16 @@ fn map_constraint_system_error(
             vec![d("CANNOT_INFER_PARAMETER_TYPE", source, vec![type_variable.data().debug_name.as_str().to_string()])]
         }
         ConstraintSystemError::InferredEmptyIntersection { incompatible_types, causing_types, type_variable, kind, is_error } => {
-            vec![inferred_into_empty_intersection(source, *type_variable, incompatible_types, causing_types, *kind, *is_error)]
+            // `sourceOfCallToSymbolWith(typeVariable)` (type-parameter-based variables only).
+            let narrowed = type_variable.data().original_type_parameter.and_then(|p| host.callee_source_of_call_with(call_site, p));
+            vec![inferred_into_empty_intersection(narrowed.unwrap_or(source), *type_variable, incompatible_types, causing_types, *kind, *is_error)]
         }
         _ => Vec::new(),
     }
 }
 
 /// `inferredIntoEmptyIntersection`: `(typeVariable, incompatibleTypes, kind.description,
-/// causingTypesText)`. Possibly empty intersections keep the reported factory of the callers.
+/// causingTypesText)`.
 fn inferred_into_empty_intersection(
     source: Source,
     type_variable: ktrs_sema::types::TypeVarId,
@@ -604,7 +616,13 @@ fn inferred_into_empty_intersection(
     kind: ktrs_sema::typesystem::empty_intersection::EmptyIntersectionTypeKind,
     is_error: bool,
 ) -> CallFirDiagnostic {
-    let factory = if is_error { "INFERRED_TYPE_VARIABLE_INTO_EMPTY_INTERSECTION_ERROR" } else { "INFERRED_TYPE_VARIABLE_INTO_EMPTY_INTERSECTION_WARNING" };
+    let factory = if !kind.is_definitely_empty() {
+        "INFERRED_TYPE_VARIABLE_INTO_POSSIBLE_EMPTY_INTERSECTION"
+    } else if is_error {
+        "INFERRED_TYPE_VARIABLE_INTO_EMPTY_INTERSECTION_ERROR"
+    } else {
+        "INFERRED_TYPE_VARIABLE_INTO_EMPTY_INTERSECTION_WARNING"
+    };
     let data = type_variable.data();
     let name = data.original_type_parameter.map(|p| p.name()).unwrap_or(data.debug_name);
     // `RENDER_COLLECTION_OF_TYPES`: one adaptive context over the collection.

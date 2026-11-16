@@ -1,0 +1,2 @@
+error: 4:22 [ABSTRACT_PROPERTY_IN_PRIMARY_CONSTRUCTOR_PARAMETERS] Property in primary constructor cannot be declared as abstract.
+error: 8:1 [ABSTRACT_CLASS_MEMBER_NOT_IMPLEMENTED] Class 'Square' is not abstract and does not implement abstract base class member:
