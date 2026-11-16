@@ -12,6 +12,7 @@ pub mod qualifiers;
 pub mod reified;
 pub mod data_class_copy;
 pub mod deprecation;
+pub mod division_by_zero;
 pub mod equality;
 pub mod exhaustive_when;
 pub mod expression_expected;

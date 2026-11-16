@@ -15,7 +15,6 @@ java_interop/package_private_java_class: missed error: Main.kt:6:25 [INVISIBLE_R
 lambdas/destructuring_of_plain_class: extra error: 6:82 [OPERATOR_MODIFIER_REQUIRED]
 literals_strings/java_double_suffix: missed error: 4:22 [CONST_VAL_WITH_NON_CONST_INITIALIZER]
 literals_strings/java_double_suffix: missed error: 4:26 [UNSUPPORTED]
-literals_strings/valid/constant_expressions_with_warnings: missed warning: 6:21 [DIVISION_BY_ZERO]
 names_imports/call_to_renamed_method: extra error: 11:61 [UNRESOLVED_REFERENCE]
 names_imports/conflicting_imports: extra error: 7:21 [NONE_APPLICABLE]
 names_imports/conflicting_imports: message error: 7:14 [OVERLOAD_RESOLUTION_AMBIGUITY]

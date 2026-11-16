@@ -42,7 +42,7 @@ fn expression_checkers() -> ExpressionCheckers {
         resolved_qualifier: vec![deprecation::deprecated_qualifier_checker, super::expression::qualifiers::standalone_qualifier_checker],
         type_operator_call: vec![cast_operators::cast_operators_checker],
         qualified_access_expression: vec![super::expression::suspend_call::suspend_call_checker, data_class_copy::data_class_copy_usage_checker, upper_bound::upper_bound_violated_qualified_access_checker, super::expression::instantiation::class_instantiation_checker, super::expression::instantiation::abstract_super_call_checker, super::expression::reified::reified_checker, super::expression::type_parameter_access::type_parameter_in_qualified_access_checker],
-        function_call: vec![super::expression::convention_calls::convention_function_call_checker, conversion::redundant_call_of_conversion_method_checker, super::expression::convention_calls::assignment_operator_call_checker, super::expression::instantiation::constructor_call_checker, super::expression::instantiation::super_call_with_defaults_checker],
+        function_call: vec![super::expression::convention_calls::convention_function_call_checker, super::expression::division_by_zero::division_by_zero_checker, conversion::redundant_call_of_conversion_method_checker, super::expression::convention_calls::assignment_operator_call_checker, super::expression::instantiation::constructor_call_checker, super::expression::instantiation::super_call_with_defaults_checker],
         equality_operator_call: vec![equality::equality_compatibility_checker],
         safe_call_expression: vec![nullability::unnecessary_safe_call_checker],
         check_not_null_call: vec![nullability::not_null_assertion_checker],

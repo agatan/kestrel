@@ -471,6 +471,8 @@ const FACTORIES: &[&str] = &[
     // FirConfusingWhenBranchSyntaxChecker
     "CONFUSING_BRANCH_CONDITION_ERROR",
     "WRONG_CONDITION_SUGGEST_GUARD",
+    // FirDivisionByZeroChecker, FirConstPropertyChecker
+    "DIVISION_BY_ZERO",
 ];
 
 fn kotlin_repo() -> PathBuf {

@@ -75,10 +75,6 @@ fn check_argument(ctx: &CheckerContext<'_>, e: ExprNode<'_>, reporter: &mut Repo
         Failure::KClassLiteralOfTypeParameterError => ("ANNOTATION_ARGUMENT_KCLASS_LITERAL_OF_TYPE_PARAMETER_ERROR", source),
         Failure::NotConstValInConstExpression => ("NON_CONST_VAL_USED_IN_CONSTANT_EXPRESSION", source),
         Failure::ControlFlowNotSupported => ("ANNOTATION_ARGUMENT_WITH_CONTROL_FLOW_NOT_SUPPORTED", source),
-        Failure::DivisionByZero => {
-            reporter.report(source, "DIVISION_BY_ZERO", vec![]);
-            ("ANNOTATION_ARGUMENT_MUST_BE_CONST", source)
-        }
         Failure::TrimMarginBlankPrefix => {
             reporter.report(source, "TRIM_MARGIN_BLANK_PREFIX", vec![]);
             ("ANNOTATION_ARGUMENT_MUST_BE_CONST", source)
@@ -89,7 +85,7 @@ fn check_argument(ctx: &CheckerContext<'_>, e: ExprNode<'_>, reporter: &mut Repo
             let args: Vec<ExprNode<'_>> = arguments.iter().map(|a| e.at(a.expr)).collect();
             return check_elements(ctx, &args, reporter).map(|f| (f, source));
         }
-        Failure::NotConst => ("ANNOTATION_ARGUMENT_MUST_BE_CONST", source),
+        Failure::NotConst | Failure::DivisionByZero => ("ANNOTATION_ARGUMENT_MUST_BE_CONST", source),
     })
 }
 
