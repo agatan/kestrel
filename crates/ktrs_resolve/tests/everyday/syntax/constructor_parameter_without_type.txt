@@ -1,0 +1,2 @@
+error: 4:32 [VALUE_PARAMETER_WITHOUT_EXPLICIT_TYPE] An explicit type is required on a value parameter.
+error: 4:42 [SYNTAX] Syntax error: Parameters must have type annotation.

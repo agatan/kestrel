@@ -158,6 +158,10 @@ fn check_parameter_types(d: &DeclNode<'_>, function: &Function<'_>, reporter: &m
     for &p in function.value_parameters.iter().chain(function.context_parameters) {
         let parameter = d.arena.decl(p);
         let DeclKind::ValueParameter(vp) = &parameter.kind else { continue };
+        // `toFirDiagnostics`: nothing for a parameter without a name (KT-75831).
+        if parameter.name == ktrs_sema::name::known::NO_NAME_PROVIDED {
+            continue;
+        }
         if let TypeRefKind::Error { diagnostic, .. } = &d.arena.type_ref(vp.type_ref).kind {
             if diagnostic.kind == DiagnosticKind::ValueParameterWithNoTypeAnnotation {
                 reporter.report(parameter.source, "VALUE_PARAMETER_WITHOUT_EXPLICIT_TYPE", vec![]);

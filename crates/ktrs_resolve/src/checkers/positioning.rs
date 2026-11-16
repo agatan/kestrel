@@ -14,7 +14,7 @@
 use ktrs_syntax::kind::SyntaxKind::{self, *};
 use ktrs_syntax::{NodeId, SyntaxTree};
 
-use crate::diagnostics::{has_syntax_errors, mark_element};
+use crate::diagnostics::{has_syntax_errors, mark_element, TreeView};
 
 /// `SourceElementPositioningStrategies` entries (upstream names in UpperCamelCase).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, PartialOrd, Ord)]
@@ -114,8 +114,8 @@ type Range = (u32, u32);
 
 /// The range a diagnostic on `node` is shown at, or `None` when the strategy considers the
 /// element invalid (`isValid == false`: the element ends in a syntax error).
-pub fn mark(tree: &SyntaxTree, node: NodeId, strategy: Strategy) -> Option<Range> {
-    let p = P { tree };
+pub fn mark(tree: &SyntaxTree, node: NodeId, strategy: Strategy, view: TreeView) -> Option<Range> {
+    let p = P { tree, view };
     if !p.is_valid(node, strategy) {
         return None;
     }
@@ -127,6 +127,7 @@ const MODALITY_MODIFIERS: &[SyntaxKind] = &[ABSTRACT_KEYWORD, FINAL_KEYWORD, SEA
 
 struct P<'a> {
     tree: &'a SyntaxTree,
+    view: TreeView,
 }
 
 impl P<'_> {
@@ -305,8 +306,8 @@ impl P<'_> {
     fn is_valid(&self, n: NodeId, s: Strategy) -> bool {
         match s {
             Strategy::Commas => true,
-            Strategy::DeclarationReturnType => !has_syntax_errors(self.tree, self.declaration_return_type_target(n)),
-            _ => !has_syntax_errors(self.tree, n),
+            Strategy::DeclarationReturnType => !has_syntax_errors(self.tree, self.declaration_return_type_target(n), self.view),
+            _ => !has_syntax_errors(self.tree, n, self.view),
         }
     }
 
@@ -538,10 +539,15 @@ impl P<'_> {
             SpreadOperator => self.el(if self.kind(n) == VALUE_ARGUMENT { self.child(n, MUL).unwrap_or(n) } else { n }),
             TypealiasTypeReference => self.el(self.child(n, TYPE_REFERENCE).unwrap_or(n)),
             DeclarationWithBody => {
-                let body = self.child(n, BLOCK);
-                match body.and_then(|b| self.child(b, RBRACE)) {
-                    Some(r) => self.el(r),
-                    None => self.el(n),
+                let body = if self.kind(n) == BLOCK { Some(n) } else { self.child(n, BLOCK) };
+                match (body, body.and_then(|b| self.child(b, RBRACE))) {
+                    (_, Some(r)) => self.el(r),
+                    // The light-tree strategy marks the last symbol of a block without `}`.
+                    (Some(b), None) if self.view == TreeView::LightTree => {
+                        let (start, end) = self.el(b);
+                        if start < end { (end - 1, end) } else { (start, end) }
+                    }
+                    _ => self.el(n),
                 }
             }
             SecondaryConstructorDelegationCall => self.secondary_constructor_delegation_call(n),
