@@ -1,6 +1,6 @@
 # ktrs status (handoff document)
 
-Last updated: 2026-11-17 (plan of 2026-11-10, replanned from zero that day; keep this file current at every
+Last updated: 2026-11-17, after the merges of e037f18 and 3dbe237 (plan of 2026-11-10, replanned from zero that day; keep this file current at every
 milestone). This file holds the contract, the evidence, the gaps and the plan. Dated logs of
 past passes (what changed, why, numbers) are in docs/HISTORY.md; design in docs/ARCHITECTURE.md;
 rules in docs/CUSTOM_RULES.md and docs/EXTENSIBILITY.md; unfinished patches in `docs/wip/`.
@@ -261,6 +261,44 @@ REDECLARATION, supertype lists and constructor delegation (4b624d2: corpus 88.0%
   loudly or be proven unreachable.
 - Next: the 6 corpus cases above; REPEATED_ANNOTATION with use-site targets; the annotation forms of
   FirNamedVarargChecker; then P1's replay of failing CI commits and P3 (public corpus, CI).
+
+**Merged 2026-11-17 (syntax/declaration gaps, e037f18; performance, 3dbe237).** Combined main:
+`cargo test --profile iter --workspace` 6,287 passed, 0 failed.
+- Checkers: FirFunctionNameChecker (FUNCTION_DECLARATION_WITH_NO_NAME), FirOpenMemberChecker
+  (NON_FINAL_MEMBER_IN_FINAL_CLASS / _IN_OBJECT warnings), FirCommaInWhenConditionChecker (4/5 in
+  conformance: only the first of several commas is marked), FirTypeParameterInQualifiedAccessChecker
+  (TYPE_PARAMETER_IS_NOT_AN_EXPRESSION, TYPE_PARAMETER_ON_LHS_OF_DOT, CALLABLE_REFERENCE_LHS_NOT_A_CLASS),
+  ILLEGAL_SELECTOR / NO_RECEIVER_ALLOWED of raw error expressions (NO_RECEIVER_ALLOWED not scored:
+  3 FP on `5.(::f)()` from call resolution).
+- The kotlinc CLI never drops a diagnostic whose element ends in a syntax error (only upstream's
+  diagnostic tests do): `DiagnosticSettings::range` (check, corpus) keeps them, `Diagnostic::range`
+  (conformance) filters as before. Closes the P0 open item (VARIABLE_WITH_NO_TYPE_NO_INITIALIZER on
+  `val x = `); NO_RETURN_IN_FUNCTION_WITH_BLOCK_BODY of a body without `}` placed like kotlinc.
+- CLASSIFIER_REDECLARATION marks the name alone (conformance -25 FP). The parser no longer accepts
+  union types (`A | B`; not in Kotlin 2.4), so `catch (e: A | B)` is a syntax error as in kotlinc.
+- Numbers: everyday corpus verdict recall 606/609 = 99.5%, diagnostic recall 813/838 = 97.0%, 0
+  false alarms (26 KNOWN_GAPS lines gone); checker conformance TP 9,161 -> 9,257, FP 552 -> 529.
+  Mutation measure and the private project not re-run for this merge.
+- Open on the corpus: CONFLICTING_JVM_DECLARATIONS (a kotlinc backend diagnostic, reported only
+  without other errors; needs JVM signature mapping), the second UNRESOLVED_REFERENCE at `++` of
+  `i++` (java_style_for_loop, local_declaration_without_val), SUSPENSION_POINT_INSIDE_CRITICAL_SECTION.
+- Performance (workload: 8 APFS clones of the detekt pilot under one generated model, 552 sessions,
+  8,008 files; release, medians, output byte-identical in text and checkstyle, cached = uncached):
+  cold 2.78 -> 2.41 s (3.88 -> 3.66 GB), unchanged 0.23 -> 0.06 s, body edit 0.29 -> 0.11 s,
+  signature edit (52 sessions) 0.59 -> 0.41 s. Changes: lint config layers share YAML documents
+  instead of deep-copying subtrees and regexes/globs compile once per process (the unchanged path
+  was ~200 ms of serial engine setup); `==` looks up `equals` by name instead of listing the member
+  scope (also -9% RSS); UnnecessaryInnerClass and ForbiddenMethodCall resolve less (lint CPU 5.0 ->
+  3.3 s); session fingerprints in parallel. Cold is CPU-bound (>11 of 12 cores busy): body
+  resolution ~55% of CPU with a flat profile. Next perf: allocations in candidate/tower resolution,
+  memoizing `FileSemantic::call`/`symbol_info`, linting all groups in one parallel pass, RSS per
+  phase on a large real project.
+- Fixed, C3/C5: detekt 2 tasks expose `libraries` instead of `classpath`, so the plugin exported
+  every detekt 2 task with an empty classpath ("no detekt tasks with a classpath in the model",
+  exit 2 on the pilot). Test `detektLibrariesAreExportedAsTheClasspath`. The pilot is now linted
+  with type resolution: 4 findings detekt's build does not report (UnnecessaryInheritance
+  `PropertiesAwareSpec.kt:23`, ClassNaming `AnalysisMode.kt:7,8`, `OutdatedDocumentation.kt:320`),
+  so `ktrsCheck` there exits 1: open (C3, see the 2026-11-10 pilot note on detekt versions).
 
 ## Current numbers
 
