@@ -473,6 +473,8 @@ const FACTORIES: &[&str] = &[
     "WRONG_CONDITION_SUGGEST_GUARD",
     // FirDivisionByZeroChecker, FirConstPropertyChecker
     "DIVISION_BY_ZERO",
+    // FirPropertyFromParameterChecker
+    "ABSTRACT_PROPERTY_IN_PRIMARY_CONSTRUCTOR_PARAMETERS",
     // FirPrefixAndSuffixSyntaxChecker and others
     "UNSUPPORTED",
 ];

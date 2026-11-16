@@ -18,6 +18,7 @@ pub mod open_member;
 pub mod operator_modifier;
 pub mod overrides;
 pub mod property_accessors;
+pub mod property_from_parameter;
 pub mod property_initialization;
 pub mod type_parameter_bounds;
 
