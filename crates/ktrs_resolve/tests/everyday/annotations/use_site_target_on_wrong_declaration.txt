@@ -1,0 +1,7 @@
+error: 7:5 [INAPPLICABLE_TARGET_ON_PROPERTY] '@get:' annotations can only be applied to property declarations.
+error: 7:5 [WRONG_ANNOTATION_TARGET_WITH_USE_SITE_TARGET] This annotation is not applicable to target 'member function' and use-site target '@get'. Applicable targets: class, annotation class, property, field, local variable, value parameter, constructor, function, getter, setter, backing field
+error: 10:5 [INAPPLICABLE_TARGET_PROPERTY_IMMUTABLE] '@set:' annotations can only be applied to mutable properties.
+error: 13:5 [INAPPLICABLE_TARGET_PROPERTY_HAS_NO_DELEGATE] '@delegate:' annotations can only be applied to delegated properties.
+error: 16:5 [INAPPLICABLE_TARGET_PROPERTY_HAS_NO_BACKING_FIELD] '@field:' annotations can only be applied to properties with backing fields.
+error: 20:1 [WRONG_ANNOTATION_TARGET_WITH_USE_SITE_TARGET] This annotation is not applicable to target 'top level function' and use-site target '@file'. Applicable targets: class, annotation class, property, field, local variable, value parameter, constructor, function, getter, setter, backing field
+error: 20:2 [INAPPLICABLE_FILE_TARGET] '@file:' annotations can only be applied before package declaration.

@@ -384,6 +384,11 @@ impl Walker<'_> {
                 let _ = w.accessor(s, return_type);
             }
             w.annotations(&annotations);
+            // The `@field:` and `@delegate:` annotations are the backing field's.
+            if let Some(field) = p.backing_field {
+                let field_annotations = w.file.decl(field).annotations.clone();
+                w.annotations(&field_annotations);
+            }
             // A property from a vararg constructor parameter has the array type.
             if let Some(param) = p.from_parameter {
                 if let DeclKind::ValueParameter(vp) = &w.file.decl(param).kind {
