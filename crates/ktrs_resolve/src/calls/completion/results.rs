@@ -9,7 +9,7 @@
 //!
 //! Not ported yet: `updateSubstitutedMemberIfReceiverContainsTypeVariable`, PCLA tasks, wrapping
 //! arguments in SAM/function-kind conversion expressions (the conversions are reported in the
-//! write instead), collection literals, `prepareCustomReturnTypeSubstitutorForFunctionCall`.
+//! write instead), collection literals.
 
 use std::rc::Rc;
 
@@ -171,15 +171,29 @@ impl ResultsWriter {
     }
 
     /// The final result type of the top-level call (`resultType` after the writer).
-    pub fn final_type_of_call(&self, host: &dyn ResolutionHost, _candidate: &CandidateRef, initial_type: TypeId) -> TypeId {
-        self.substitute_result_type(host, initial_type)
+    pub fn final_type_of_call(&self, host: &dyn ResolutionHost, candidate: &CandidateRef, initial_type: TypeId) -> TypeId {
+        self.substitute_call_result_type(host, candidate, initial_type)
+    }
+
+    /// `resolvedType.substituteType(candidate, prepareCustomReturnTypeSubstitutorForFunctionCall() ?: finalSubstitutor)`.
+    fn substitute_call_result_type(&self, host: &dyn ResolutionHost, candidate: &CandidateRef, t: TypeId) -> TypeId {
+        let Some(overrides) = custom_return_type_overrides(host, &*self.substitutor, candidate) else {
+            return self.substitute_result_type(host, t);
+        };
+        // The call's type before completion (`candidate.substitutor` applied, its variables not
+        // fixed yet): the overrides replace the variables themselves.
+        let ctx = host.session().ctx;
+        let CandidateSymbol::Callable(s) = candidate.symbol() else { unreachable!("overrides are made for constructors only") };
+        let initial = candidate.substitutor().substitute_or_self(ctx, host.return_type(s));
+        // `ChainedSubstitutor(overrides, finalSubstitutor)`: the overriding values are final types.
+        self.substitute_result_type(host, overrides.substitute_or_self(ctx, initial))
     }
 
     /// Writes a completed call and its argument tree.
     pub fn write_call(&mut self, host: &dyn ResolutionHost, candidate: &CandidateRef) {
         let ctx = host.session().ctx;
         let initial = super::initial_type_of_candidate(host, candidate);
-        let result_type = self.substitute_result_type(host, initial);
+        let result_type = self.substitute_call_result_type(host, candidate, initial);
         // `hasAdditionalResolutionErrors`: an empty intersection inferred at completion turns the
         // reference into an error reference even when it is only a warning.
         let has_additional_resolution_errors = candidate.system_initialized() && candidate.errors().iter().any(|e| e.is_inferred_empty_intersection());
@@ -401,6 +415,43 @@ impl ResultsWriter {
             self.writes.push(CompletionWrite::CallableReference(CallableReferenceWrite { expr: p.expr, reference, resolved_type, call }));
         }
     }
+}
+
+/// `prepareCustomReturnTypeSubstitutorForFunctionCall`: a call of a Java constructor or SAM
+/// constructor with explicit type arguments gets `J<T>` for `J<T>()`, not the `J<T!>` its
+/// flexible explicit-argument constraints (`getTypePreservingFlexibilityWrtTypeVariable`) infer.
+/// Returns the overriding part of the chained substitutor, `None` where `finalSubstitutor` is used.
+fn custom_return_type_overrides(host: &dyn ResolutionHost, base: &dyn ConeSubstitutor, candidate: &CandidateRef) -> Option<Box<dyn ConeSubstitutor>> {
+    let TypeArgumentMapping::Mapped(arguments) = candidate.type_argument_mapping.borrow().clone() else { return None };
+    let CandidateSymbol::Callable(symbol) = candidate.symbol() else { return None };
+    if !is_java_constructor(symbol) && !is_synthetic_sam_constructor(symbol) {
+        return None;
+    }
+    let ctx = host.session().ctx;
+    let mut overriding = Vec::new();
+    for (index, v) in candidate.fresh_variables().iter().enumerate() {
+        let Some(base_argument) = base.substitute_or_null(ctx, TypeId::of(TypeKind::TypeVariable { var: *v, nullable: false })) else { continue };
+        if !matches!(base_argument.kind(), TypeKind::Flexible { .. }) {
+            continue;
+        }
+        let Some(super::super::call_info::TypeArgument::Type { ty: explicit, .. }) = arguments.get(index) else { continue };
+        overriding.push((ktrs_sema::typesystem::context::TypeConstructor::TypeVariable(*v), ctx.with_nullability_of(base_argument, *explicit)));
+    }
+    if overriding.is_empty() {
+        return None;
+    }
+    Some(ktrs_sema::typesystem::substitution::ConeTypeSubstitutorByTypeConstructor::create(overriding, false))
+}
+
+/// `isJavaConstructor`: the unwrapped constructor has the `Enhancement` origin.
+fn is_java_constructor(s: ktrs_sema::symbols::CallableSymbol) -> bool {
+    let s = crate::member_scopes::unwrap_substitution_overrides(s);
+    s.kind() == ktrs_sema::symbols::CallableKind::Constructor && crate::java::enhancement::signature::enhanced_member_info(s).is_some()
+}
+
+/// `isSyntheticSamConstructor`.
+fn is_synthetic_sam_constructor(s: ktrs_sema::symbols::CallableSymbol) -> bool {
+    matches!(s.data().origin, ktrs_sema::symbols::Origin::Synthetic { kind: ktrs_sema::symbols::SyntheticKind::SamConstructor, .. })
 }
 
 fn unwrapped_expr(a: &AtomRef) -> Option<ExprRef> {
