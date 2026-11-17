@@ -191,11 +191,6 @@ impl<'a> Evaluator<'_, 'a> {
         match &e.expr.kind {
             ExprKind::Error { .. } => NotEvaluated(Failure::ResolutionError, source),
             ExprKind::Literal { kind, value, .. } => {
-                // Without the unsigned classes on the classpath, FIR resolves an unsigned literal
-                // to an error expression (UNSIGNED_LITERAL_WITHOUT_DECLARATIONS_ON_CLASSPATH).
-                if self.is_unsigned(&e) && e.ty().is_some_and(|t| super::helpers::class_symbol(self.ctx, t).is_none()) {
-                    return NotEvaluated(Failure::ResolutionError, source);
-                }
                 let expected = self.type_class(&e);
                 Evaluated(Value::Literal(consts::literal(*kind, value, expected)))
             }
