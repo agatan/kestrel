@@ -401,6 +401,12 @@ pub trait SemanticBackend: Sync {
 
     // ---- symbols
     fn symbol_info(&self, symbol: SymbolHandle) -> SymbolInfo;
+    /// `symbol_info(symbol).kind`, without building its names.
+    fn symbol_kind(&self, symbol: SymbolHandle) -> SymbolKind;
+    /// `symbol_info(symbol).fq_name` alone.
+    fn symbol_fq_name(&self, symbol: SymbolHandle) -> String;
+    /// `symbol_info(symbol).visibility`, without building its names.
+    fn symbol_visibility(&self, symbol: SymbolHandle) -> Visibility;
     /// Getter/setter of a property, including Java synthetic properties.
     fn property_accessor(&self, symbol: SymbolHandle, setter: bool) -> Option<SymbolHandle>;
     fn value_parameters(&self, symbol: SymbolHandle) -> Vec<ParameterInfo>;
@@ -678,10 +684,13 @@ impl<'a> Symbol<'a> {
         self.sem.backend.symbol_info(self.handle)
     }
     pub fn kind(self) -> SymbolKind {
-        self.info().kind
+        self.sem.backend.symbol_kind(self.handle)
     }
     pub fn fq_name(self) -> String {
-        self.info().fq_name
+        self.sem.backend.symbol_fq_name(self.handle)
+    }
+    pub fn visibility(self) -> Visibility {
+        self.sem.backend.symbol_visibility(self.handle)
     }
     pub fn value_parameters(self) -> Vec<ParameterInfo> {
         self.sem.backend.value_parameters(self.handle)

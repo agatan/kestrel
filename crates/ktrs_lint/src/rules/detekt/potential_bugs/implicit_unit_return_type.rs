@@ -49,7 +49,7 @@ impl Rule for ImplicitUnitReturnType {
                 .all(|n| {
                     sem.declaration(n).is_some_and(|s| {
                         matches!(
-                            s.info().visibility,
+                            s.visibility(),
                             ktrs_semantic::Visibility::Public
                                 | ktrs_semantic::Visibility::Protected
                         )

@@ -75,11 +75,11 @@ impl Rule for UnusedPrivateProperty {
         let mut used_class = HashSet::new();
         let mut used_constructor = HashSet::new();
         let mut record = |reference: NodeId, symbol: ktrs_semantic::Symbol<'_>| {
-            let info = symbol.info();
+            let kind = symbol.kind();
             let Some(psi) = symbol.declaration_node() else { return };
-            let is_constructor_parameter = info.kind == ktrs_semantic::SymbolKind::ValueParameter
+            let is_constructor_parameter = kind == ktrs_semantic::SymbolKind::ValueParameter
                 && t.parent(psi).and_then(|l| t.parent(l)).is_some_and(|c| matches!(t.kind(c), PRIMARY_CONSTRUCTOR | SECONDARY_CONSTRUCTOR));
-            let is_private_property = info.kind == ktrs_semantic::SymbolKind::Property && info.visibility == ktrs_semantic::Visibility::Private;
+            let is_private_property = kind == ktrs_semantic::SymbolKind::Property && symbol.visibility() == ktrs_semantic::Visibility::Private;
             if !is_private_property && !is_constructor_parameter {
                 return;
             }
