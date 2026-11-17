@@ -232,13 +232,41 @@ fn is_unsafe_as_dispatch_receiver(ctx: ktrs_sema::typesystem::TypeContext<'_>, t
     !ktrs_sema::typesystem::checker::AbstractNullabilityChecker::is_subtype_of_any_ctx(ctx, t)
 }
 
-/// `isTypeMismatchDueToNullability(actualType, expectedType)`.
+/// `isTypeMismatchDueToNullability(actualType, expectedType)`. Asked for every argument of
+/// every inapplicable candidate (1.7M times in a cold check of the 552-session benchmark, mostly
+/// for the same types against the parameters of the same overloads), so the answers for types
+/// it is a function of are kept per session.
 pub fn is_type_mismatch_due_to_nullability(host: &dyn ResolutionHost, actual: TypeId, expected: TypeId) -> bool {
-    let ctx = host.session().ctx;
-    let nullable_expected = ctx.with_nullability(expected, true);
-    ctx.is_subtype_of_types(actual, nullable_expected, false) || {
-        let not_null_actual = ctx.with_nullability(actual, false);
-        ctx.is_subtype_of_types(not_null_actual, expected, false)
+    let s = host.session();
+    let compute = || {
+        let ctx = s.ctx;
+        let nullable_expected = ctx.with_nullability(expected, true);
+        ctx.is_subtype_of_types(actual, nullable_expected, false) || {
+            let not_null_actual = ctx.with_nullability(actual, false);
+            ctx.is_subtype_of_types(not_null_actual, expected, false)
+        }
+    };
+    if has_no_unique_parts(actual) && has_no_unique_parts(expected) {
+        s.nullability_mismatches.get_or_insert_with((actual, expected), compute)
+    } else {
+        compute()
+    }
+}
+
+/// Whether a type has no type variable, stub, captured or error type in it. The others are
+/// unique to one constraint system or expression (never asked again), and a captured type's
+/// supertypes are set after it is created, so a subtype check involving one is not a function
+/// of the type.
+fn has_no_unique_parts(t: TypeId) -> bool {
+    match t.kind() {
+        TypeKind::Class { args, .. } => args.iter().all(|p| p.type_or_none().is_none_or(has_no_unique_parts)),
+        TypeKind::TypeParameter { .. } | TypeKind::IntegerLiteral { .. } => true,
+        TypeKind::Flexible { lower, upper } | TypeKind::Dynamic { lower, upper } => has_no_unique_parts(*lower) && has_no_unique_parts(*upper),
+        TypeKind::DefinitelyNotNull { original } => has_no_unique_parts(*original),
+        TypeKind::Intersection { types, upper_bound_for_approximation } => {
+            types.iter().all(|t| has_no_unique_parts(*t)) && upper_bound_for_approximation.is_none_or(has_no_unique_parts)
+        }
+        TypeKind::Captured { .. } | TypeKind::TypeVariable { .. } | TypeKind::Stub { .. } | TypeKind::Error { .. } => false,
     }
 }
 
