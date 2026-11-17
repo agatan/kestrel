@@ -346,7 +346,8 @@ impl BodyResolver {
         // `breakLoopFor`: a local class is in scope in its own supertype list
         // (`class A : A()`); the refs of a class on a loop become loop errors.
         let mut visited = Vec::new();
-        if supertypes.iter().any(|t| self.supertype_reaches(*t, sym, &mut visited)) {
+        let reaches = supertypes.iter().any(|t| self.supertype_reaches(*t, sym, &mut visited));
+        if take_looped(sym) || reaches {
             for (i, &t) in c.super_types.iter().enumerate() {
                 let source = self.arena.type_ref(t).source;
                 if source.is_real() {
@@ -364,9 +365,17 @@ impl BodyResolver {
 }
 
 impl BodyResolver {
-    /// Whether `target` is `t`'s class or one of its superclasses or superinterfaces.
-    fn supertype_reaches(&self, t: TypeId, target: ClassSymbol, visited: &mut Vec<ClassSymbol>) -> bool {
+    /// Whether `target` is `t`'s class or one of its superclasses, superinterfaces or (for
+    /// local nested classes) containing classes (`breakLoopFor`). A local class of this body
+    /// whose supertypes are not resolved yet (declared later) is resolved first, as upstream's
+    /// supertype session computes supertypes on demand; one whose resolution is in progress on
+    /// this thread was reached from its own supertypes: a loop.
+    fn supertype_reaches(&mut self, t: TypeId, target: ClassSymbol, visited: &mut Vec<ClassSymbol>) -> bool {
         let Some(class) = t.class_id().and_then(|id| self.r.class_like(self.session, id)) else { return false };
+        self.class_reaches(class, target, visited)
+    }
+
+    fn class_reaches(&mut self, class: ClassSymbol, target: ClassSymbol, visited: &mut Vec<ClassSymbol>) -> bool {
         if class == target {
             return true;
         }
@@ -374,7 +383,31 @@ impl BodyResolver {
             return false;
         }
         visited.push(class);
-        self.r.supertypes(class).iter().any(|st| self.supertype_reaches(self.fully_expanded_type(*st), target, visited))
+        let local = local_class_decl(class);
+        if local.is_some() && class.data().supertypes.get().is_none() {
+            if is_resolving_local_supertypes(class) {
+                mark_loop_from(class);
+                return true;
+            }
+            match local {
+                Some((file, body, decl)) if file == self.file.id && Some(body) == self.body_id && self.local_symbol(decl) == Some(LocalSymbol::Class(class)) => {
+                    self.resolve_local_class_supertypes(decl);
+                }
+                _ => {}
+            }
+        }
+        if local.is_some() {
+            if let Some(outer) = class.class_id().outer().and_then(|id| self.r.class_like(self.session, id)) {
+                if self.class_reaches(outer, target, visited) {
+                    return true;
+                }
+            }
+        }
+        let supertypes = self.r.supertypes(class);
+        supertypes.iter().any(|st| {
+            let st = self.fully_expanded_type(*st);
+            self.supertype_reaches(st, target, visited)
+        })
     }
 }
 
@@ -399,6 +432,34 @@ impl Drop for ResolvingLocalSupertypes {
             assert_eq!(popped, Some(self.0), "unbalanced local supertype resolution");
         });
     }
+}
+
+thread_local! {
+    /// Local classes found on a supertype loop while their own supertypes were being resolved
+    /// (a class resolved on demand reached them again); their refs become loop errors when
+    /// their resolution completes.
+    static LOOPED_LOCAL_CLASSES: std::cell::RefCell<Vec<ClassSymbol>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// `sym`, whose supertypes are being resolved on this thread, was reached again: it and every
+/// class resolved on demand since (the path of `breakLoopFor`) are on a loop.
+fn mark_loop_from(sym: ClassSymbol) {
+    let path: Vec<ClassSymbol> = RESOLVING_LOCAL_SUPERTYPES.with(|s| {
+        let s = s.borrow();
+        let start = s.iter().position(|c| *c == sym).expect("a class being resolved");
+        s[start..].to_vec()
+    });
+    LOOPED_LOCAL_CLASSES.with(|l| l.borrow_mut().extend(path));
+}
+
+/// Whether `sym` was marked by [`mark_loop_from`] (and clears the mark).
+fn take_looped(sym: ClassSymbol) -> bool {
+    LOOPED_LOCAL_CLASSES.with(|l| {
+        let mut l = l.borrow_mut();
+        let before = l.len();
+        l.retain(|c| *c != sym);
+        l.len() != before
+    })
 }
 
 /// The supertypes of `sym` are being resolved on this thread: a supertype loop through it

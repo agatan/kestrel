@@ -117,7 +117,9 @@ fn resolve_function_contract(
     let mut result = None;
     if let Some(property) = property {
         t.with_designation(&path, &mut |t| {
-            result = t.with_property_accessor_for_contract(property, decl, |t| t.resolve_legacy_contract(symbol, body, contract_call)).flatten();
+            // `owner.valueParameters + owner.propertySymbol.fir.contextParameters`.
+            let property_symbol = t.file_callable(property);
+            result = t.with_property_accessor_for_contract(property, decl, |t| t.resolve_legacy_contract(symbol, property_symbol, body, contract_call)).flatten();
         });
         return result;
     }
@@ -155,25 +157,26 @@ impl BodyResolver {
                 let tps: Vec<_> = symbol.data().type_parameters.to_vec();
                 self.with_type_parameters_of(&tps, |this| {
                     this.with_container(Container::Callable { symbol, decl: key, kind: CallableContainerKind::Function }, |this| {
-                        this.for_function_body(r, symbol, &f.context_parameters, &f.value_parameters, |this| this.resolve_legacy_contract(symbol, body, contract_call))
+                        this.for_function_body(r, symbol, &f.context_parameters, &f.value_parameters, |this| this.resolve_legacy_contract(symbol, symbol, body, contract_call))
                     })
                 })
             }
             DeclKind::Constructor(c) => self.with_container(Container::Callable { symbol, decl: key, kind: CallableContainerKind::Constructor }, |this| {
-                this.for_secondary_constructor_body(r, &c.value_parameters, |this| this.resolve_legacy_contract(symbol, body, contract_call))
+                this.for_secondary_constructor_body(r, &c.value_parameters, |this| this.resolve_legacy_contract(symbol, symbol, body, contract_call))
             }),
             _ => None,
         }
     }
 
     /// `transformLegacyRawContractDescriptionOwner`: the `contract { ... }` call of `body`,
-    /// resolved privately in the current body context of `owner`.
-    fn resolve_legacy_contract(&mut self, owner: CallableSymbol, body: Code, contract_call: ExprId) -> Option<ResolvedContract> {
+    /// resolved privately in the current body context of `owner`; the context parameters are
+    /// those of `context_owner` (the property of an accessor, else `owner`).
+    fn resolve_legacy_contract(&mut self, owner: CallableSymbol, context_owner: CallableSymbol, body: Code, contract_call: ExprId) -> Option<ResolvedContract> {
         self.with_dfa(|d, h| d.enter_contract_description(h));
         let was_inside = std::mem::replace(&mut self.inside_contract_description, true);
         let (contract, _) = self.with_private_body(body, |this, _| {
             let call = this.transform_expr(contract_call, ResolutionMode::ContextIndependent);
-            this.extract_legacy_contract(call, owner)
+            this.extract_legacy_contract(call, owner, context_owner)
         });
         self.inside_contract_description = was_inside;
         self.dfa.exit_contract_description();
@@ -181,7 +184,7 @@ impl BodyResolver {
     }
 
     /// The effects of a resolved `contract { ... }` call (`buildResolvedContractDescription`).
-    fn extract_legacy_contract(&self, call: ExprId, owner: CallableSymbol) -> Option<ResolvedContract> {
+    fn extract_legacy_contract(&self, call: ExprId, owner: CallableSymbol, context_owner: CallableSymbol) -> Option<ResolvedContract> {
         let ExprKind::Call { callee, arguments, resolved, .. } = &self.arena.expr(call).kind else { return None };
         if resolved_callable_id(callee) != Some(contracts_id(None, "contract")) {
             // A user-defined `contract`: the description is dropped.
@@ -203,10 +206,11 @@ impl BodyResolver {
         let body = af.body?;
         let ExprKind::Block { statements } = &self.arena.expr(body.root).kind else { return None };
         let signature = owner.data().signature.get()?;
+        let context_parameters = &context_owner.data().signature.get()?.context_parameters;
         let extractor = ConeEffectExtractor {
             t: self,
             owner,
-            parameters: signature.value_parameters.iter().chain(signature.context_parameters.iter()).map(|p| p.symbol).collect(),
+            parameters: signature.value_parameters.iter().chain(context_parameters.iter()).map(|p| p.symbol).collect(),
             owner_has_receiver: signature.receiver.is_some(),
         };
         let mut effects = Vec::new();

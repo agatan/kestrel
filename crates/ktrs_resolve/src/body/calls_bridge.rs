@@ -251,8 +251,8 @@ impl BodyResolver {
         }
     }
 
-    /// Receivers and non-fatal diagnostics of a candidate resolved without completion (local
-    /// variables, simple properties).
+    /// Receivers, context arguments and non-fatal diagnostics of a candidate resolved without
+    /// completion (local variables, simple properties).
     fn write_receivers_of_candidate(&mut self, id: ExprId, c: &CandidateRef) {
         let dispatch = c.dispatch_receiver().map(|a| self.materialize_atom(&a));
         let extension = c.chosen_extension_receiver().map(|a| self.materialize_atom(&a));
@@ -260,6 +260,12 @@ impl BodyResolver {
             let a = self.access_mut(id);
             a.dispatch_receiver = dispatch;
             a.extension_receiver = extension;
+        }
+        // `replaceContextArguments(candidate.contextArguments())` (a contract of the getter of a
+        // property with context parameters refers to them).
+        let context_arguments: Vec<ExprId> = c.context_arguments().unwrap_or_default().iter().map(|a| self.materialize_atom(a)).collect();
+        if !context_arguments.is_empty() {
+            self.access_mut(id).context_arguments = context_arguments.into();
         }
         let non_fatal_diagnostics = self.non_fatal_diagnostics_of_candidate(c);
         if !non_fatal_diagnostics.is_empty() {

@@ -1,12 +1,8 @@
 # FP/FN/CRASH lines of the conformance suite (scripts/ci/conformance_ratchet.py); `key xCOUNT`.
-CRASH compiler/testData/diagnostics/tests/breakLoopsBug4.kt x1
-CRASH compiler/testData/diagnostics/tests/classpathSubstitution/cyclicSupertype.kt x1
-CRASH compiler/testData/diagnostics/tests/classpathSubstitution/cyclicSupertypeBetweenModules.kt x1
 CRASH compiler/testData/diagnostics/tests/inference/pcla/issues/kt47989a.kt x1
 CRASH compiler/testData/diagnostics/tests/inference/pcla/issues/kt47989b.kt x1
 CRASH compiler/testData/diagnostics/tests/inference/pcla/issues/kt67993.kt x1
 CRASH compiler/testData/diagnostics/tests/lambdaInCallInAnnotation.kt x1
-CRASH compiler/testData/diagnostics/tests/objectInnerClass.kt x1
 FN ANNOTATION_ARGUMENT_KCLASS_LITERAL_OF_TYPE_PARAMETER_ERROR compiler/testData/diagnostics/tests/classLiteral/inAnnotationArguments.kt:588 x1
 FN ANNOTATION_ARGUMENT_KCLASS_LITERAL_OF_TYPE_PARAMETER_ERROR compiler/testData/diagnostics/tests/classLiteral/inAnnotationArguments.kt:606 x1
 FN ANNOTATION_ARGUMENT_KCLASS_LITERAL_OF_TYPE_PARAMETER_ERROR compiler/testData/diagnostics/tests/classLiteral/inAnnotationArguments.kt:631 x1
