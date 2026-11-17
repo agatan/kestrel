@@ -39,7 +39,7 @@ fn declaration_checkers() -> DeclarationCheckers {
 
 fn expression_checkers() -> ExpressionCheckers {
     ExpressionCheckers {
-        basic: vec![deprecation::deprecation_checker, super::expression::prefix_and_suffix::prefix_and_suffix_checker, opt_in::opt_in_usage_access_checker, annotation_target::expression_annotation_checker, super::expression::expression_expected::expression_expected_checker, super::declaration::inline_functions::inline_body_checker],
+        basic: vec![deprecation::deprecation_checker, super::expression::prefix_and_suffix::prefix_and_suffix_checker, opt_in::opt_in_usage_access_checker, annotation_target::expression_annotation_checker, super::expression::expression_expected::expression_expected_checker, super::declaration::inline_functions::inline_body_checker, super::expression::recursive_problem::recursive_problem_checker],
         resolved_qualifier: vec![deprecation::deprecated_qualifier_checker, super::expression::qualifiers::standalone_qualifier_checker],
         type_operator_call: vec![cast_operators::cast_operators_checker],
         callable_reference_access: vec![super::expression::callable_reference::callable_reference_checker],

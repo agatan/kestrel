@@ -530,7 +530,9 @@ impl BodyResolver {
         if matches!(r, DeclRef::Local(_)) && !matches!(self.context.container_if_any(), Some(Container::Class { .. })) {
             self.context.store_function(name, sym);
         }
-        let computing = has_implicit_type && (matches!(r, DeclRef::File(_)) || self.is_local_class_member(r));
+        // A local function calling itself while its return type is inferred sees the recursion
+        // error type too (`fun f() = f()`: TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM).
+        let computing = has_implicit_type;
         let _guard = computing.then(|| super::implicit::ComputingGuard::enter(sym));
         let tps: Vec<_> = sym.data().type_parameters.to_vec();
         let key = self.decl_ref_key(r);

@@ -27,6 +27,7 @@ pub mod opt_in;
 pub mod prefix_and_suffix;
 pub mod private_to_this;
 pub mod reassignment;
+pub mod recursive_problem;
 pub mod type_mismatch;
 pub mod when_subject;
 pub mod suspend_call;
