@@ -25,6 +25,7 @@ pub mod published_api;
 pub mod operator_modifier;
 pub mod overrides;
 pub mod property_accessors;
+pub mod property_field_type;
 pub mod property_from_parameter;
 pub mod property_hides_java_field;
 pub mod property_initialization;
