@@ -871,7 +871,13 @@ impl BodyResolver {
         }
         let has_implicit_type = matches!(self.type_ref_kind(r, p.return_type), TypeRefKind::Implicit);
         let is_const = self.decl(r).modifiers.has(ktrs_sema::hir::Modifiers::CONST);
-        if !is_const && self.implicit_type_only && !has_implicit_type {
+        // An explicit backing field without a type (`field = mutableListOf()`) has an implicit type
+        // too (`cannotHaveDeepImplicitTypeRefs`).
+        let field_has_implicit_type = p.backing_field.is_some_and(|bf| match &self.decl(self.same_arena(r, bf)).kind {
+            DeclKind::BackingField { is_default: false, type_ref, .. } => matches!(self.type_ref_kind(r, *type_ref), TypeRefKind::Implicit),
+            _ => false,
+        });
+        if !is_const && self.implicit_type_only && !has_implicit_type && !field_has_implicit_type {
             return;
         }
         let sym = self.callable_symbol_of(r);
@@ -887,6 +893,8 @@ impl BodyResolver {
         }
         let computing = has_implicit_type && (matches!(r, DeclRef::File(_)) || self.is_local_class_member(r));
         let _guard = computing.then(|| super::implicit::ComputingGuard::enter(sym));
+        let field = sym.data().accessors.get().and_then(|a| a.backing_field).filter(|_| field_has_implicit_type && matches!(r, DeclRef::File(_)));
+        let _field_guard = field.map(super::implicit::ComputingGuard::enter);
         let tps: Vec<_> = sym.data().type_parameters.to_vec();
         let key = self.decl_ref_key(r);
         let cfa_mark = self.cfa_mark();
@@ -918,6 +926,14 @@ impl BodyResolver {
                         let _ = sym.data().return_type.set(t);
                     }
                 }
+                // `canResolveBackingFieldEarly`: an explicit backing field is resolved in the
+                // initializer scope (it sees the primary constructor parameters).
+                let field = sym.data().accessors.get().and_then(|a| a.backing_field);
+                let explicit_field = p.backing_field.filter(|bf| matches!(this.decl(this.same_arena(r, *bf)).kind, DeclKind::BackingField { is_default: false, .. }));
+                if let Some(bf) = explicit_field {
+                    let property_type = sym.data().return_type.get().copied();
+                    this.for_property_initializer(|this| this.transform_backing_field(r, this.same_arena(r, bf), field, property_type));
+                }
                 let mut accessors_done = (false, false);
                 if let Some(delegate) = p.delegate {
                     if matches!(r, DeclRef::File(_)) && this.phase.resolved(this.file.id, delegate.body).is_none() {
@@ -933,7 +949,7 @@ impl BodyResolver {
                 let property_type = sym.data().return_type.get().copied();
                 // `transformBackingField` of the default backing field once the property type is
                 // known (`canResolveBackingFieldEarly`): it gets the property type.
-                if let (Some(t), Some(bf)) = (property_type, sym.data().accessors.get().and_then(|a| a.backing_field)) {
+                if let (Some(t), Some(bf), None) = (property_type, field, explicit_field) {
                     let _ = bf.data().return_type.set(t);
                 }
                 // `resolveAccessors`
@@ -956,8 +972,8 @@ impl BodyResolver {
                 if let Some(s) = p.setter.filter(|_| !accessors_done.1) {
                     this.transform_accessor(r, sym, this.same_arena(r, s), property_type);
                 }
-                if let Some(bf) = p.backing_field {
-                    this.transform_backing_field(this.same_arena(r, bf), property_type);
+                if let Some(bf) = p.backing_field.filter(|_| explicit_field.is_none()) {
+                    this.transform_backing_field(r, this.same_arena(r, bf), field, property_type);
                 }
             })
         });
@@ -1117,11 +1133,27 @@ impl BodyResolver {
     }
 
     /// `transformBackingField` with an explicit initializer (`field = ...`).
-    fn transform_backing_field(&mut self, r: DeclRef, property_type: Option<TypeId>) {
-        let DeclKind::BackingField { initializer, .. } = self.decl(r).kind.clone() else { return };
-        let Some(init) = initializer else { return };
-        let mode = ResolutionMode::with_expected_type_or_independent(property_type);
-        self.resolve_code(init, |this, root| this.transform_expr(root, mode));
+    /// The initializer is resolved against the field's own type when it has one, else against
+    /// the property type; an explicit field without a type gets the initializer's type.
+    fn transform_backing_field(&mut self, property: DeclRef, r: DeclRef, field: Option<CallableSymbol>, property_type: Option<TypeId>) {
+        let DeclKind::BackingField { initializer, is_default, .. } = self.decl(r).kind.clone() else { return };
+        let field_type = field.and_then(|f| f.data().return_type.get().copied());
+        let initializer_type = initializer.map(|init| {
+            let mode = ResolutionMode::with_expected_type_or_independent(field_type.or(property_type));
+            // Published by the IMPLICIT_TYPES phase when the field type is implicit (as property
+            // initializers): replayed for the graph of the file or class.
+            if self.cfa_initializer_needs_replay(property, init) {
+                self.cfa_replay(init, |this, root| this.transform_expr(root, mode)).0
+            } else {
+                self.resolve_code(init, |this, root| this.transform_expr(root, mode)).0
+            }
+        });
+        let Some(field) = field.filter(|_| !is_default && field_type.is_none()) else { return };
+        let t = match initializer_type.flatten() {
+            Some(t) => super::implicit::approximate_declaration_type(self, field, t, false),
+            None => TypeId::error(ErrorKind::Other("Cannot infer variable type without an initializer".into())),
+        };
+        let _ = field.data().return_type.set(t);
     }
 
     /// `getResolvedProvideDelegateIfSuccessful` inside a delegate inference session: the call is

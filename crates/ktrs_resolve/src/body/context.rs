@@ -545,12 +545,59 @@ impl BodyResolver {
         if let Some(d) = declaration {
             self.calls.containing_declarations.push(d);
         }
+        // `withPublicApiInlineFunctionIfApplicable` of named functions and property accessors.
+        let public_api_inline_function = self.context.public_api_inline_function;
+        if let Container::Callable { symbol, kind: CallableContainerKind::Function | CallableContainerKind::PropertyAccessor, .. } = container {
+            if self.is_public_inline(symbol) {
+                self.context.public_api_inline_function = Some(symbol);
+            }
+        }
         let r = f(self);
+        self.context.public_api_inline_function = public_api_inline_function;
         if declaration.is_some() {
             self.calls.containing_declarations.pop();
         }
         self.context.containers.pop();
         r
+    }
+
+    /// `FirFunction.isPublicInline`: inline (an accessor also when its property is) with a
+    /// public-API `publishedApiEffectiveVisibility ?: effectiveVisibility` (public or protected
+    /// in non-local classes that are public, protected or `@PublishedApi internal`).
+    fn is_public_inline(&self, symbol: CallableSymbol) -> bool {
+        use ktrs_sema::hir::Visibility;
+        use ktrs_sema::symbols::status_flags as sf;
+        let property = (symbol.kind() == ktrs_sema::symbols::CallableKind::PropertyAccessor)
+            .then(|| self.context.containers.iter().rev().find_map(|c| match c {
+                Container::Callable { symbol: p, kind: CallableContainerKind::Property, .. } => Some(*p),
+                _ => None,
+            }))
+            .flatten();
+        let inline = |s: CallableSymbol| s.data().status.get().is_some_and(|st| st.has(sf::INLINE));
+        if !inline(symbol) && !property.is_some_and(inline) {
+            return false;
+        }
+        let published_api = ktrs_sema::standard::standard_class_ids().annotations.published_api;
+        let is_published = |annotations: Option<&Box<[ktrs_sema::symbols::AnnotationValue]>>| annotations.is_some_and(|a| a.iter().any(|x| x.class_id == published_api));
+        let public_api = |v: Visibility, published: bool| matches!(v, Visibility::Public | Visibility::Protected) || v == Visibility::Internal && published;
+        let Some(status) = symbol.data().status.get() else { return false };
+        let owner = property.unwrap_or(symbol);
+        if crate::calls::symbol_utils::is_local(owner) || !public_api(status.visibility, is_published(owner.data().annotations.get())) {
+            return false;
+        }
+        let mut next = owner.data().dispatch_class;
+        while let Some(id) = next {
+            if id.is_local() {
+                return false;
+            }
+            let Some(class) = self.r.class_like(self.session, id) else { return false };
+            let Some(st) = class.data().status.get() else { return false };
+            if !public_api(st.visibility, is_published(class.data().annotations.get())) {
+                return false;
+            }
+            next = id.outer();
+        }
+        true
     }
 
     /// `withContainingClass(declaration) { f }`.

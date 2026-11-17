@@ -11,7 +11,7 @@
 //! smart cast) and `findClassRepresentation` of compiler/fir/semantics.api/src/org/jetbrains/
 //! kotlin/fir/resolve/LookupTagUtils.kt.
 //!
-//! Not modeled: explicit backing fields (`hasVisibleBackingField`), the FE1.0 rule for public
+//! Not modeled: the FE1.0 rule for public
 //! setters of protected synthetic Java properties (`isCallToPropertySetter`), and the
 //! replacement of a smart-cast dispatch receiver by a rebuilt not-null smart cast (the receiver
 //! is only replaced when the original expression itself can be used).
@@ -91,8 +91,32 @@ fn receiver_of(host: &dyn ResolutionHost, expr: &AtomExpr, ty: TypeId) -> Receiv
     r
 }
 
-/// `visibilityChecker.isVisible(declaration, candidate)` (VisibilityUtils.kt).
+/// `visibilityChecker.isVisible(declaration, candidate)` (VisibilityUtils.kt), which also
+/// records `candidate.hasVisibleBackingField` for a property with an explicit backing field.
 pub fn is_visible(host: &dyn ResolutionHost, symbol: CallableSymbol, candidate: &Candidate) -> bool {
+    if !is_visible_declaration(host, symbol, candidate) {
+        return false;
+    }
+    if let Some(field) = explicit_backing_field(host, symbol) {
+        let receiver = candidate.dispatch_receiver().map(|d| receiver_of(host, &d.expr, d.resolved_type(host)));
+        candidate.has_visible_backing_field.set(is_visible_with(host, field, receiver, false));
+    }
+    true
+}
+
+/// `getBackingFieldIfApplicable`: the explicit backing field (`field = ...`) of a source property
+/// (`unwrapFakeOverridesAccountingForExplicitBackingFields`).
+pub fn explicit_backing_field(host: &dyn ResolutionHost, symbol: CallableSymbol) -> Option<CallableSymbol> {
+    let property = member_scopes::original_or_self(symbol);
+    if property.kind() != CallableKind::Property {
+        return None;
+    }
+    let field = property.data().accessors.get()?.backing_field?;
+    let decl = member_scopes::source_decl(host.session().scope_session.env, field.data().origin)?;
+    matches!(decl.kind, ktrs_sema::hir::DeclKind::BackingField { is_default: false, .. }).then_some(field)
+}
+
+fn is_visible_declaration(host: &dyn ResolutionHost, symbol: CallableSymbol, candidate: &Candidate) -> bool {
     // Dispatch receivers are not considered for constructors (and type alias constructors).
     if symbol.kind() == CallableKind::Constructor {
         return is_visible_with(host, symbol, None, false);

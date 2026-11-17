@@ -11,7 +11,7 @@ use std::cell::RefCell;
 
 use rustc_hash::FxHashMap;
 
-use ktrs_sema::hir::{BodyId, ClassKind, DeclKind, Expr, ExprId, ExprKind, HirFile, LiteralValue, Modality, Modifiers, Reference, ResolvedSymbol, Stmt, ThisOwner, Visibility};
+use ktrs_sema::hir::{BodyId, ClassKind, DeclKind, Expr, ExprId, ExprKind, HirFile, LiteralValue, Modality, Modifiers, Reference, ResolvedReferenceKind, ResolvedSymbol, Stmt, ThisOwner, Visibility};
 use ktrs_sema::name::ClassId;
 use ktrs_sema::standard::standard_class_ids;
 use ktrs_sema::symbols::{status_flags as sf, CallableKind, CallableSymbol, ClassLikeKind, ClassSymbol, Origin};
@@ -334,8 +334,26 @@ impl DfaHost for BodyResolver {
         None
     }
 
-    fn explicit_backing_field_type(&self, _access: ExprRef) -> Option<TypeId> {
-        None
+    /// `processBackingFieldAccess` / `tryAccessExplicitFieldSymbol`: the type of the visible
+    /// explicit backing field of an effectively final property, outside public-API inline
+    /// functions. Not modeled: `isPrivateToThisInvisibleAccess`.
+    fn explicit_backing_field_type(&self, access: ExprRef) -> Option<TypeId> {
+        let ExprKind::QualifiedAccess { callee, .. } = &self.expr_of(access)?.kind else { return None };
+        let Reference::ResolvedNamed { symbol: ResolvedSymbol::Callable(property), kind: ResolvedReferenceKind::PropertyWithExplicitBackingField { has_visible_backing_field: true }, .. } = callee else {
+            return None;
+        };
+        if self.context.public_api_inline_function.is_some() || crate::member_scopes::original_or_self(*property) != *property {
+            return None;
+        }
+        let is_effectively_final = crate::member_scopes::status(*property).modality == Modality::Final
+            || property.data().dispatch_class.and_then(|c| self.r.class_like(self.session, c)).is_some_and(|c| {
+                self.r.modality(c) == Modality::Final && self.r.class_kind(c) != Some(ClassKind::EnumClass)
+            });
+        if !is_effectively_final {
+            return None;
+        }
+        let field = crate::calls::visibility::explicit_backing_field(self, *property)?;
+        Some(super::implicit::return_type(self.phase, field))
     }
 
     fn equality_bound_type_of_parameter_access(&self, _access: ExprRef) -> Option<TypeId> {
