@@ -166,19 +166,49 @@ fn report_wrong_target(reporter: &mut Reporter<'_>, call: &ktrs_sema::hir::Expr,
     reporter.report(call.source, "WRONG_ANNOTATION_TARGET", vec![target.into(), rendered.join(", ")]);
 }
 
-/// `FirTypeAnnotationChecker` (annotations without a use-site target; `@receiver:`-style
-/// targets and `@ExtensionFunctionType` are not checked).
+/// `FirTypeAnnotationChecker`.
 pub fn type_annotation_checker(ctx: &CheckerContext<'_>, t: &TypeRefNode<'_>, reporter: &mut Reporter<'_>) {
     for &a in &t.type_ref.annotations {
         let call = t.arena.expr(a);
-        let ExprKind::AnnotationCall { use_site_target: None, .. } = &call.kind else { continue };
+        let ExprKind::AnnotationCall { use_site_target, .. } = &call.kind else { continue };
         if !call.source.is_real() {
             continue;
         }
-        let Some(applicable) = allowed_targets_of_call(ctx, t.arena, a) else { continue };
-        if !applicable.contains(&KotlinTarget::Type) {
+        let annotation_type = annotation_class(ctx, t.arena, a);
+        // `getAllowedAnnotationTargets`: all targets for an unresolved annotation type.
+        let applicable = annotation_type.and_then(|t| allowed_targets(ctx, t)).unwrap_or_else(|| KotlinTarget::ALL.to_vec());
+        // Annotations like `@receiver:` go into the receiver parameter, not the type ref.
+        if let Some(target) = use_site_target {
+            let rendered: Vec<&str> = applicable.iter().map(|t| t.description()).collect();
+            reporter.report(call.source, "WRONG_ANNOTATION_TARGET_WITH_USE_SITE_TARGET", vec![KotlinTarget::Type.description().into(), use_site_target_render_name(*target).into(), rendered.join(", ")]);
+        } else if !applicable.contains(&KotlinTarget::Type) {
             report_wrong_target(reporter, call, KotlinTarget::Type.description(), &applicable);
         }
+        let is_extension_function_type = annotation_type.and_then(|x| fully_expanded(ctx, x).class_id()) == Some(ktrs_sema::class_id!("kotlin/ExtensionFunctionType"));
+        if is_extension_function_type {
+            let ty = t.ty.map(|x| fully_expanded(ctx, x));
+            let is_function_type = ty.and_then(|x| x.class_id()).and_then(ktrs_sema::standard::FunctionTypeKind::of_class_id).is_some();
+            if !is_function_type || ty.is_some_and(|x| x.type_arguments().len() <= 1) {
+                reporter.report(call.source, "WRONG_EXTENSION_FUNCTION_TYPE", vec![]);
+            }
+        }
+    }
+}
+
+/// `AnnotationUseSiteTarget.renderName`.
+fn use_site_target_render_name(t: ktrs_sema::hir::AnnotationUseSiteTarget) -> &'static str {
+    use ktrs_sema::hir::AnnotationUseSiteTarget as T;
+    match t {
+        T::Field => "field",
+        T::File => "file",
+        T::Property => "property",
+        T::PropertyGetter => "get",
+        T::PropertySetter => "set",
+        T::Receiver => "receiver",
+        T::ConstructorParameter => "param",
+        T::SetterParameter => "setparam",
+        T::PropertyDelegateField => "delegate",
+        T::All => "all",
     }
 }
 

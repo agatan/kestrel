@@ -79,6 +79,7 @@ features! {
     ContextParameters = V2_4,
     CallableReferencesToContextual = None,
     ReportDeprecationsOfClassifiersInImplicitInvokes = V2_5,
+    AllowAnnotationsOnArgumentsOfAnnotations = V2_5,
 }
 
 /// `languageVersionSettings.supportsFeature(feature)`.
