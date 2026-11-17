@@ -492,6 +492,26 @@ const FACTORIES: &[&str] = &[
     "ABSTRACT_PROPERTY_IN_PRIMARY_CONSTRUCTOR_PARAMETERS",
     // FirPrefixAndSuffixSyntaxChecker and others
     "UNSUPPORTED",
+    // FirPrivateToThisAccessChecker; visibility errors of resolution
+    "INVISIBLE_REFERENCE",
+    "INVISIBLE_REFERENCE_WARNING",
+    // FirFunctionReturnTypeMismatchChecker and others; unstable smart casts of resolution
+    "SMARTCAST_IMPOSSIBLE",
+    // FirClassLiteralChecker
+    "CLASS_LITERAL_LHS_NOT_A_CLASS",
+    "CLASS_LITERAL_LHS_NOT_A_CLASS_WARNING",
+    "EXPRESSION_OF_NULLABLE_TYPE_IN_CLASS_LITERAL_LHS",
+    "EXPRESSION_OF_NULLABLE_TYPE_IN_CLASS_LITERAL_LHS_WARNING",
+    "NULLABLE_TYPE_IN_CLASS_LITERAL_LHS",
+    "WRONG_NUMBER_OF_TYPE_ARGUMENTS_IN_GET_CLASS_WARNING",
+    "TYPE_ARGUMENTS_NOT_ALLOWED_WARNING",
+    // FirMissingDependencyClassChecker, FirMissingDependencyClassInTypeAliasTypeChecker
+    "MISSING_DEPENDENCY_CLASS",
+    "MISSING_DEPENDENCY_CLASS_IN_EXPRESSION_TYPE",
+    "MISSING_DEPENDENCY_CLASS_IN_TYPEALIAS",
+    // FirPropertyAccessTypeArgumentsChecker, FirStandaloneQualifierChecker
+    "EXPLICIT_TYPE_ARGUMENTS_IN_PROPERTY_ACCESS",
+    "EXPLICIT_TYPE_ARGUMENTS_IN_PROPERTY_ACCESS_WARNING",
 ];
 
 fn kotlin_repo() -> PathBuf {

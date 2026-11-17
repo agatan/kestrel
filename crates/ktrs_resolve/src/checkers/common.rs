@@ -42,14 +42,15 @@ fn expression_checkers() -> ExpressionCheckers {
         basic: vec![deprecation::deprecation_checker, super::expression::prefix_and_suffix::prefix_and_suffix_checker, opt_in::opt_in_usage_access_checker, annotation_target::expression_annotation_checker, super::expression::expression_expected::expression_expected_checker, super::declaration::inline_functions::inline_body_checker],
         resolved_qualifier: vec![deprecation::deprecated_qualifier_checker, super::expression::qualifiers::standalone_qualifier_checker],
         type_operator_call: vec![cast_operators::cast_operators_checker],
-        qualified_access_expression: vec![super::expression::suspend_call::suspend_call_checker, data_class_copy::data_class_copy_usage_checker, upper_bound::upper_bound_violated_qualified_access_checker, super::expression::instantiation::class_instantiation_checker, super::expression::instantiation::abstract_super_call_checker, super::expression::reified::reified_checker, platform_class_mapped::platform_class_mapped_to_kotlin_implicit_type_argument_checker, super::expression::type_parameter_access::type_parameter_in_qualified_access_checker],
+        property_access_expression: vec![super::expression::qualifiers::property_access_type_arguments_checker],
+        qualified_access_expression: vec![super::expression::suspend_call::suspend_call_checker, super::expression::private_to_this::private_to_this_access_checker, super::expression::missing_dependency::missing_dependency_class_checker, data_class_copy::data_class_copy_usage_checker, upper_bound::upper_bound_violated_qualified_access_checker, super::expression::instantiation::class_instantiation_checker, super::expression::instantiation::abstract_super_call_checker, super::expression::reified::reified_checker, platform_class_mapped::platform_class_mapped_to_kotlin_implicit_type_argument_checker, super::expression::type_parameter_access::type_parameter_in_qualified_access_checker],
         function_call: vec![super::expression::convention_calls::convention_function_call_checker, super::expression::division_by_zero::division_by_zero_checker, conversion::redundant_call_of_conversion_method_checker, super::expression::convention_calls::assignment_operator_call_checker, super::expression::instantiation::constructor_call_checker, super::expression::instantiation::super_call_with_defaults_checker],
         equality_operator_call: vec![equality::equality_compatibility_checker],
         safe_call_expression: vec![nullability::unnecessary_safe_call_checker],
         check_not_null_call: vec![nullability::not_null_assertion_checker],
         elvis_expression: vec![nullability::useless_elvis_checker],
         try_expression: vec![super::expression::throw_catch::catch_parameter_checker],
-        get_class_call: vec![super::expression::reified::class_literal_type_parameter_checker],
+        get_class_call: vec![super::expression::class_literal::class_literal_checker],
         throw_expression: vec![super::expression::throw_catch::throw_expression_type_checker],
         when_expression: vec![exhaustive_when::exhaustive_when_checker, super::expression::conditions::when_condition_checker, super::expression::conditions::comma_in_when_condition_checker, super::expression::when_subject::when_subject_checker, super::expression::confusing_when_branch::confusing_when_branch_checker],
         loop_expression: vec![super::expression::conditions::loop_condition_checker, super::expression::expression_expected::for_loop_statement_assignment_checker],
@@ -67,6 +68,6 @@ fn expression_checkers() -> ExpressionCheckers {
 
 fn type_checkers() -> TypeCheckers {
     TypeCheckers {
-        type_ref: vec![deprecation::deprecated_type_checker, opt_in::opt_in_usage_type_ref_checker, upper_bound::upper_bound_violated_type_checker, redundant_nullable::redundant_nullable_checker, platform_class_mapped::platform_class_mapped_to_kotlin_type_ref_checker, annotation_target::type_annotation_checker, projection_relation::projection_relation_checker, super::types::definitely_not_nullable::definitely_not_nullable_checker],
+        type_ref: vec![deprecation::deprecated_type_checker, super::expression::missing_dependency::missing_dependency_class_in_type_alias_type_checker, opt_in::opt_in_usage_type_ref_checker, upper_bound::upper_bound_violated_type_checker, redundant_nullable::redundant_nullable_checker, platform_class_mapped::platform_class_mapped_to_kotlin_type_ref_checker, annotation_target::type_annotation_checker, projection_relation::projection_relation_checker, super::types::definitely_not_nullable::definitely_not_nullable_checker],
     }
 }

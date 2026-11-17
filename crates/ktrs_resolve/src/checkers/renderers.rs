@@ -57,7 +57,9 @@ pub fn visibility(v: ktrs_sema::hir::Visibility) -> &'static str {
         V::Public => "public",
         V::Protected | V::ProtectedAndPackage => "protected",
         V::Internal => "internal",
-        V::Private | V::PrivateToThis => "private",
+        V::Private => "private",
+        // `PrivateToThis.internalDisplayName`, which its `externalDisplayName` returns.
+        V::PrivateToThis => "private/*private to this*/",
         V::Local => "local",
         V::PackagePrivate => "package-private",
         V::Unknown => "unknown",

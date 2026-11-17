@@ -71,6 +71,11 @@ features! {
     CollectionLiteralsBasedAnnotationResolution = None,
     ConditionImpliesReturnsContracts = V2_3,
     HoldsInContracts = V2_3,
+    ForbidPrivateToThisUnboundCallableReferences = V2_4,
+    ForbidClassLiteralWithPotentiallyNullableReifiedLhs = V2_4,
+    ForbidUselessTypeArgumentsIn25 = V2_5,
+    ForbidUsingExpressionTypesWithInaccessibleContent = V2_2,
+    ForbidTypeAliasWithMissingDependencyType = V2_4,
 }
 
 /// `languageVersionSettings.supportsFeature(feature)`.

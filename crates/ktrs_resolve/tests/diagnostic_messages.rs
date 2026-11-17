@@ -6,7 +6,7 @@
 
 use ktrs_resolve::checkers::{check_files, factory::DiagnosticSettings, messages};
 use ktrs_resolve::diagnostics::Severity;
-use ktrs_resolve::harness::{build, stdlib_jar, MemoryModule};
+use ktrs_resolve::harness::{build, jdk_image, stdlib_jar, MemoryModule};
 use ktrs_resolve::session::LanguageVersionSettings;
 use ktrs_sema::hir::FileId;
 
@@ -21,7 +21,8 @@ fn rendered(files: &[(&str, &str)]) -> String {
             friends: vec![],
             language: LanguageVersionSettings::default(),
         }],
-        &[stdlib_jar().expect("kotlin-stdlib required")],
+        // The JDK: kotlin-stdlib's aliases (`StringBuilder`) expand to its classes.
+        &[stdlib_jar().expect("kotlin-stdlib required"), jdk_image().expect("JDK required")],
     )
     .resolve_all();
     assert!(project.internal_errors.is_empty(), "{:?}", project.internal_errors);
