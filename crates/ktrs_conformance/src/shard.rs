@@ -158,8 +158,12 @@ pub struct Outcome {
 
 /// kotlinc's verdict on a test of the diagnostic test data: `RUN_PIPELINE_TILL: BACKEND` means the
 /// test compiles (kotlinc reports no error), `FRONTEND` that it stops with errors; `None` for a
-/// test without the directive.
+/// test without the directive, and for one with `IGNORE_ERRORS`, whose backend runs on code with
+/// errors (`RUN_PIPELINE_TILL: BACKEND` with expected errors).
 pub fn kotlinc_rejects(text: &str) -> Option<bool> {
+    if text.lines().any(|l| l.strip_prefix("//").is_some_and(|d| d.trim() == "IGNORE_ERRORS")) {
+        return None;
+    }
     text.lines().find_map(|l| {
         let rest = l.strip_prefix("//")?.trim_start().strip_prefix("RUN_PIPELINE_TILL:")?.trim();
         match rest {

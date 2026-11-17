@@ -958,10 +958,11 @@ fn run_case(
         dir
     });
     let project = build(&modules, classpath);
-    // `// OPT_IN: a.B, c.D` (the `-opt-in` compiler argument).
+    // `// OPT_IN: a.B, c.D` or `a.B c.D` (the `-opt-in` compiler argument; values split as
+    // `RegisteredDirectivesParser.SPACES_PATTERN`).
     let mut case_settings = settings.clone();
     if let Some(v) = case.directive("OPT_IN") {
-        case_settings.opt_in.extend(v.split(',').map(|m| m.trim().to_string()).filter(|m| !m.is_empty()));
+        case_settings.opt_in.extend(v.split(|c: char| c == ',' || c.is_whitespace()).filter(|m| !m.is_empty()).map(str::to_string));
     }
     let settings = &case_settings;
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {

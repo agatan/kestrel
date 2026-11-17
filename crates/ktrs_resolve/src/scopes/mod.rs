@@ -183,8 +183,9 @@ impl Scope {
     /// `processFunctionsByName` + `processPropertiesByName` for the scopes that contain
     /// callables at header level (importing and package scopes). Members imported from objects
     /// come from their use-site member scope (`scope_session`; before the member scopes exist,
-    /// from their declared members).
-    pub fn process_callables_by_name(&self, r: &Resolver, session: SessionId, scope_session: Option<&'static crate::member_scopes::ScopeSession>, name: Name, f: &mut dyn FnMut(CallableSymbol)) {
+    /// from their declared members). `f` also gets the class a member of an object or a static
+    /// was imported through (`importedFromObjectOrStaticData.objectClassId`).
+    pub fn process_callables_by_name(&self, r: &Resolver, session: SessionId, scope_session: Option<&'static crate::member_scopes::ScopeSession>, name: Name, f: &mut dyn FnMut(CallableSymbol, Option<ClassSymbol>)) {
         match self {
             Scope::ExplicitSimpleImporting(s) | Scope::DefaultSimpleImporting(s) => s.process_callables_by_name(r, session, scope_session, name, f),
             Scope::ExplicitStarImporting(s) => s.process_callables_by_name(r, session, scope_session, name, f),
@@ -192,10 +193,10 @@ impl Scope {
                 let mut found = false;
                 importing::process_default_star_callables(r, session, high, name, &mut |c| {
                     found = true;
-                    f(c)
+                    f(c, None)
                 });
                 if !found {
-                    importing::process_default_star_callables(r, session, low, name, f);
+                    importing::process_default_star_callables(r, session, low, name, &mut |c| f(c, None));
                 }
             }
             Scope::PackageMember { package, excluded } => {
@@ -204,7 +205,7 @@ impl Scope {
                 }
                 let mut out = Callables::new();
                 r.top_level_callables(session, *package, name, &mut out);
-                out.into_iter().for_each(f);
+                out.into_iter().for_each(|c| f(c, None));
             }
             Scope::NestedClassifier(_) | Scope::NestedClassifierWithSubstitution(..) | Scope::TypeParameters(_) | Scope::LocalClassifiers(_) => {}
         }
