@@ -116,6 +116,11 @@ jobs:
           chmod +x "$RUNNER_TEMP/ktrs/ktrs"
           KTRS_BIN=$RUNNER_TEMP/ktrs/ktrs KTRS_GRADLE=$(command -v gradle) \
             scripts/public_corpus/ci.sh ${{ matrix.project }} "$RUNNER_TEMP/corpus"
+      - name: Instruction count of a cold check
+        if: matrix.project == 'detekt'
+        run: |
+          sudo apt-get install -y -qq valgrind > /dev/null
+          scripts/ci/instruction_count.sh "$RUNNER_TEMP/ktrs/ktrs" "$RUNNER_TEMP/corpus/detekt"
       - name: Upload report
         if: always()
         uses: actions/upload-artifact@v5

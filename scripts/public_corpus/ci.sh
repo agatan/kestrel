@@ -44,6 +44,12 @@ if [ "$max_extra" = - ]; then
     exit 0
 fi
 [ -f "$lint" ] || { echo "$1: no lint report (no detekt task ran)" >&2; exit 1; }
+# Maven Central sometimes answers a dependency request of the detekt classpath with "not found"
+# on hosted runners (seen once for detekt-cli's dependencies): one retry of that step only.
+if [ "$(tail -1 "$lint")" = "LINT: untrustworthy run" ] && grep -q "Could not resolve all files" "$dir/build/ktrs-public-corpus/detekt.log"; then
+    echo "$1: the detekt classpath did not resolve; retrying the detekt step once" >&2
+    GRADLE_ARGS=${paths:+-Porg.gradle.java.installations.paths=$paths} STEPS="detekt diff" "$root/scripts/public_corpus/run.sh" "$dir" > /dev/null || true
+fi
 summary=$(tail -1 "$lint")
 echo "$1: $summary"
 extra=$(printf '%s' "$summary" | sed -nE 's/^LINT: .* extra ([0-9]+) missed ([0-9]+)$/\1/p')
