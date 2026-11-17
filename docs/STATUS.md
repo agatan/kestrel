@@ -39,6 +39,16 @@ blocking.**
 | C4 | Core fast; end to end depends on Gradle. | 8-clone detekt workload (`scripts/perf/`, 552 sessions, 8,008 files), 2026-11-17: cold 2.16 -> 2.04 s, CPU 23.1 -> 21.9 s, 3.01 GB; unchanged 0.06 s; body edit 0.11 s. Reference project (older): `ktrs check` cold 8.2-9.0 s, ~6 GB; unchanged 0.3 s; body edit 0.7 s; widely used signature change ~8 s. Through Gradle: warm no-op 5.5 s (configuration); from a clean checkout without build cache **4 min 34 s** (386 tasks: KSP needs the compiled classes of upstream modules), of which ktrs is 9 s. The reference project's PR lint job runs the plain (untyped) detekt task with auto-correct, which needs neither KSP nor compilation: ktrs does that workload in 0.7 s. |
 | C5 | Partly. | Internal errors are reported per file and exit 2; output is deterministic and byte-identical with and without the incremental cache. CI (`.github/workflows/ci.yml`, 2026-11-17): workspace tests incl. the everyday ratchet, the three conformance suites against per-line baselines (`scripts/ci/conformance_ratchet.py`), nightly public corpus. First runs on GitHub (ubuntu-24.04) green: 6,308 tests passed, conformance numbers identical to macOS line by line; public corpus 6/6 as expected (run 44056058681). |
 
+**Verdict on the Kotlin compiler's test data (headline since 2026-11-17, main 5834bd2e):** the
+checker suite (full pipeline, Kotlin 2.4 defaults) compares per test kotlinc's verdict
+(`RUN_PIPELINE_TILL`) with ktrs's (any error, every factory): of 3,338 tests kotlinc accepts ktrs
+rejects 39 (1.17%; 16 stable 2.4 behaviour, 22 in experimental directories); of 3,800 tests kotlinc
+rejects ktrs accepts 520 (13.7%; 510 stable). Not yet measured at this level: 1,423 tests with Java
+files and 1,445 with language directives (skipped by that suite). Factory-level scores below cover
+66% of the test data's expected diagnostics (429 of 984 factories scored; 197 of 336 registered
+checkers have unported factories, `scripts/checker_coverage.py`, which skipped the common
+registries before 2026-11-17).
+
 Conformance on the Kotlin compiler's test data, main a93015be (2026-11-17): checkers TP 9,750 / FP
 368 over 10,485 (96.4% / 93.0% precision / recall); body, latest-LV mode TP 7,072 / FP 2,307 (75.4%
 precision; most FP are tests opting into CollectionLiterals / ContextSensitiveResolution, see
