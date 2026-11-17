@@ -104,6 +104,36 @@ fun <F> local(f: F): F {
     assert_eq!(errors(&[("a.kt", source)]), vec![]);
 }
 
+/// `TypeAliasConstructorsSubstitutingScope`: the constructor of a type alias of an inner class
+/// takes the outer type as an extension receiver (`x.OI()`, `Outer::OI`).
+#[test]
+fn type_alias_of_inner_class_constructor_calls() {
+    let source = r#"package p
+
+class Outer {
+    inner class Inner(val i: Int)
+}
+
+class Generic<T>(val t: T) {
+    inner class Inner { fun get(): T = t }
+}
+
+typealias OI = Outer.Inner
+typealias GI<T> = Generic<T>.Inner
+typealias GIntI = Generic<Int>.Inner
+
+fun test1(x: Outer): Int = x.OI(1).i
+fun test2(x: Generic<Int>): Int = x.GI().get()
+fun <T> test3(x: Generic<T>): T = x.GI().get()
+fun Generic<Int>.test4(): Int = GIntI().get()
+fun test5(x: Generic<String>) = x.GIntI()
+fun test6() = Outer::OI
+"#;
+    assert_eq!(errors(&[("a.kt", source)]), vec![
+        (19, 35, "Candidate 'constructor(): Generic.Inner<Int>' is inapplicable because of a receiver type mismatch.".into()),
+    ]);
+}
+
 #[test]
 fn inner_class_constructor_errors() {
     let source = r#"package stacks

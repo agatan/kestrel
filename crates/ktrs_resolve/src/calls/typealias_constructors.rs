@@ -56,8 +56,18 @@ pub fn type_alias_constructor(host: &dyn ResolutionHost, alias: ClassSymbol, con
     if let Some(st) = o.status.get() {
         d.status.set(*st).expect("fresh");
     }
+    // `outerType(expandedType)`: a type alias of an inner class (`typealias OI = Outer.Inner`) has
+    // the outer type as extension receiver (`Outer().OI()` reads as `fun Outer.OI(): OI`); the
+    // explicit receiver of a type alias found at top level is an extension receiver.
+    let outer = (s.resolver.is_inner(class))
+        .then(|| s.resolver.containing_class(s.session, class))
+        .flatten()
+        .map(|containing| {
+            let own = s.resolver.own_type_parameter_count(class);
+            TypeId::class(containing.class_id(), expansion.type_arguments().iter().skip(own).copied().collect::<ktrs_sema::types::Args>(), false)
+        });
     d.signature
-        .set(Signature { receiver: sig.receiver.map(sub), context_parameters: sig.context_parameters.iter().map(|p| ValueParam { ty: sub(p.ty), ..p.clone() }).collect(), value_parameters: params })
+        .set(Signature { receiver: outer.or(sig.receiver.map(sub)), context_parameters: sig.context_parameters.iter().map(|p| ValueParam { ty: sub(p.ty), ..p.clone() }).collect(), value_parameters: params })
         .expect("fresh");
     d.return_type.set(expansion).expect("fresh");
     d.annotations.set(o.annotations.get().cloned().unwrap_or_default()).expect("fresh");
