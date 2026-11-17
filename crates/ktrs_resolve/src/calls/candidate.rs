@@ -160,7 +160,7 @@ pub enum ResolvedCallArgumentKind {
 #[derive(Clone, Debug)]
 pub enum ResolutionDiagnostic {
     MixingNamedAndPositionArguments { argument: AtomRef },
-    InferredEmptyIntersection { incompatible_types: Vec<TypeId>, causing_types: Vec<TypeId>, type_variable: TypeVarId, kind: EmptyIntersectionTypeKind, is_error: bool, applicability: CandidateApplicability },
+    InferredEmptyIntersection { incompatible_types: Vec<TypeId>, causing_types: Vec<TypeId>, type_variable: TypeVarId, kind: EmptyIntersectionTypeKind, is_error: bool },
     TooManyArguments { argument: AtomRef, function: CallableSymbol },
     NamedArgumentNotAllowed { argument: AtomRef, function: CallableSymbol, forbidden_target: ForbiddenNamedArgumentsTarget },
     ArgumentPassedTwice { argument: AtomRef },
@@ -283,8 +283,8 @@ impl ResolutionDiagnostic {
             | D::MissingInnerClassConstructorReceiver { .. }
             | D::InaccessibleOuterClassReceiver { .. }
             | D::InaccessibleFromClassHeader
-            | D::UnsupportedCompanionBlockMemberCall => A::Inapplicable,
-            D::InferredEmptyIntersection { applicability, .. } => *applicability,
+            | D::UnsupportedCompanionBlockMemberCall
+            | D::InferredEmptyIntersection { .. } => A::Inapplicable,
             D::TooManyArguments { .. } | D::NoValueForParameter { .. } | D::NameNotFound { .. } | D::NameForAmbiguousParameter { .. } | D::ManyLambdaExpressionArguments { .. } => {
                 A::InapplicableArgumentsMappingError
             }

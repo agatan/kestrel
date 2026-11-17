@@ -121,7 +121,6 @@ pub enum LanguageFeature {
     DoNotRunSuspendConversionForLambdaReturnStatements,
     DontMakeExplicitNullableJavaTypeArgumentsFlexible,
     ExplicitContextArguments,
-    FixApplicabilityOfEmptyIntersection,
     ForbidEnumEntryNamedEntries,
     ImplicitSignedToUnsignedIntegerConversion,
     SkipHiddenObjectsInResolution,
@@ -217,7 +216,6 @@ impl LanguageFeature {
         LanguageFeature::DoNotRunSuspendConversionForLambdaReturnStatements,
         LanguageFeature::DontMakeExplicitNullableJavaTypeArgumentsFlexible,
         LanguageFeature::ExplicitContextArguments,
-        LanguageFeature::FixApplicabilityOfEmptyIntersection,
         LanguageFeature::ForbidEnumEntryNamedEntries,
         LanguageFeature::ImplicitSignedToUnsignedIntegerConversion,
         LanguageFeature::SkipHiddenObjectsInResolution,
@@ -256,7 +254,6 @@ impl LanguageFeature {
             | RefinedVarargConversionRulesForCallableReferences => {
                 LanguageVersion::KOTLIN_2_4
             }
-            FixApplicabilityOfEmptyIntersection => LanguageVersion::KOTLIN_2_5,
             CallableReferencesWithBoundCompanionDontWinOverDefaultImports | ExplicitContextArguments => LanguageVersion::KOTLIN_2_6,
             CompanionBlocks | ContextReceivers | DiscriminateSuspendInOverloadResolution | ImplicitSignedToUnsignedIntegerConversion | UnitConversionsOnArbitraryExpressions => {
                 return None
