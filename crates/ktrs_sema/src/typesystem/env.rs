@@ -118,6 +118,8 @@ enum LanguageFeature {
     /// `DispatchReceiverMemberScopeTowerLevel` reuses the scopes of local variable receivers.
     CacheLocalVariableScopes,
     CheckLambdaAgainstTypeVariableContradictionInResolution,
+    /// `CandidateFactory` (static members invoked on a companion-less class). Not in
+    /// [`LanguageFeature::ALL`]: companion blocks and extensions are not modeled.
     CompanionBlocksAndExtensions,
     ContextParameters,
     ContextReceivers,
@@ -212,7 +214,6 @@ impl LanguageFeature {
         LanguageFeature::CallableReferenceOverloadResolutionInLambda,
         LanguageFeature::CacheLocalVariableScopes,
         LanguageFeature::CheckLambdaAgainstTypeVariableContradictionInResolution,
-        LanguageFeature::CompanionBlocksAndExtensions,
         LanguageFeature::ContextParameters,
         LanguageFeature::ContextReceivers,
         LanguageFeature::CorrectSpecificityCheckForSignedAndUnsigned,

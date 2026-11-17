@@ -103,6 +103,9 @@ pub struct DiagnosticSettings {
     pub compiler_version: Option<(u32, u32, u32)>,
 }
 
+/// The compiler release ktrs ports (`DiagnosticSettings::compiler_version` `None`).
+pub const PORTED_COMPILER: (u32, u32, u32) = (2, 4, 21);
+
 thread_local! {
     /// Set when a checker decision on this thread depended on the diagnostic settings (an
     /// answer that differs from the one of `DiagnosticSettings::default()`).
@@ -160,9 +163,9 @@ impl DiagnosticSettings {
 
     /// Whether the project's compiler is older than `major.minor.patch`.
     pub fn compiler_before_release(&self, major: u32, minor: u32, patch: u32) -> bool {
-        let before = self.compiler_version.is_some_and(|v| v < (major, minor, patch));
-        if before {
-            // The default settings (the ported compiler) answer `false`.
+        let release = (major, minor, patch);
+        let before = self.compiler_version.unwrap_or(PORTED_COMPILER) < release;
+        if before != (PORTED_COMPILER < release) {
             mark_settings_dependent();
         }
         before
