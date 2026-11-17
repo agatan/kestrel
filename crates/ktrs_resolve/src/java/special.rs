@@ -52,9 +52,11 @@ static INITIAL_SIGNATURE: LazyLock<RwLock<FxHashMap<CallableSymbol, CallableSymb
 static COPIES: LazyLock<RwLock<FxHashMap<(ClassSymbol, CallableSymbol, Name, bool, Option<CallableSymbol>), CallableSymbol>>> =
     LazyLock::new(Default::default);
 
-/// `isHiddenToOvercomeSignatureClash`: the copy is invisible to calls (but still overrides).
+/// `isHiddenToOvercomeSignatureClash`: the copy is invisible to calls (but still overrides). The
+/// enhanced version of a copy keeps it (`attributes.copy()` of the enhancement).
 pub fn is_hidden_to_overcome_signature_clash(s: CallableSymbol) -> bool {
-    HIDDEN.read().contains(&s)
+    let hidden = HIDDEN.read();
+    hidden.contains(&s) || super::enhancement::signature::enhanced_member_info(s).is_some_and(|i| hidden.contains(&i.unenhanced))
 }
 
 /// `initialSignatureAttr`: the Java method a renamed or re-typed copy was made from.
