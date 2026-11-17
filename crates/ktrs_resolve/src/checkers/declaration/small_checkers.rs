@@ -1,0 +1,252 @@
+//! Ports of small declaration checkers of compiler/fir/checkers/src/org/jetbrains/kotlin/fir/
+//! analysis/checkers/declaration/ from the Kotlin project (Copyright 2010-2026 JetBrains s.r.o.
+//! and Kotlin Programming Language contributors, Apache License 2.0), each named at its
+//! function: FirAnonymousFunctionParametersChecker, FirSuspendAnonymousFunctionChecker,
+//! FirTypeParameterVarianceChecker, FirPropertyTypeParametersChecker,
+//! FirLocalExtensionPropertyChecker, FirMethodOfAnyImplementedInInterfaceChecker,
+//! FirDataObjectContentChecker, FirSealedInterfaceAllowedChecker,
+//! FirExplicitBackingFieldForbiddenChecker, FirDelegationSuperCallInEnumConstructorChecker, and
+//! expression/FirSingleNamedFunctionChecker. Modified: translated to Rust.
+
+use ktrs_sema::hir::{ClassKind, DeclKind, ExprKind, Modality, Modifiers, Source, Src, SrcKind, Stmt, Visibility};
+use ktrs_sema::symbols::{status_flags as sf, CallableSymbol};
+use ktrs_sema::types::{TypeId, TypeKind, TypeParamId, Variance};
+use ktrs_syntax::kind::SyntaxKind as K;
+use ktrs_syntax::NodeId;
+
+use crate::checkers::context::{CheckerContext, DeclNode, ExprNode, Reporter, Sym};
+
+/// `symbol is FirLocalPropertySymbol`.
+fn is_local_property(d: &ktrs_sema::hir::Decl) -> bool {
+    matches!(&d.kind, DeclKind::Property(p) if d.modifiers.has(Modifiers::LOCAL) || p.is_catch_parameter || p.is_for_loop_parameter || p.is_destructuring_container && p.is_local)
+}
+
+/// `FirAnonymousFunctionParametersChecker` and `FirSuspendAnonymousFunctionChecker`.
+pub fn anonymous_function_checker(_ctx: &CheckerContext<'_>, d: &DeclNode<'_>, reporter: &mut Reporter<'_>) {
+    let DeclKind::AnonymousFunction(f) = &d.decl.kind else { return };
+    for &p in &f.value_parameters {
+        let parameter = d.arena.decl(p);
+        let DeclKind::ValueParameter(v) = &parameter.kind else { continue };
+        if parameter.source.node.is_none() {
+            continue;
+        }
+        if v.default_value.is_some() {
+            reporter.report(parameter.source, "ANONYMOUS_FUNCTION_PARAMETER_WITH_DEFAULT_VALUE", vec![]);
+        }
+        if v.is_vararg {
+            reporter.report(parameter.source, "USELESS_VARARG_ON_PARAMETER", vec![]);
+        }
+    }
+    if !f.is_lambda && d.decl.modifiers.has(Modifiers::SUSPEND) {
+        reporter.report(d.decl.source, "ANONYMOUS_SUSPEND_FUNCTION", vec![]);
+    }
+}
+
+/// `FirTypeParameterVarianceChecker`.
+pub fn type_parameter_variance_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, reporter: &mut Reporter<'_>) {
+    let DeclKind::TypeParameter(tp) = &d.decl.kind else { return };
+    let Some(container) = ctx.containing_declarations.last() else { return };
+    if tp.variance != Variance::Invariant && matches!(container.decl.kind, DeclKind::Function(_) | DeclKind::TypeAlias { .. } | DeclKind::Property(_)) {
+        reporter.report(d.decl.source, "VARIANCE_ON_TYPE_PARAMETER_NOT_ALLOWED", vec![]);
+    }
+}
+
+/// `FirPropertyTypeParametersChecker` and `FirLocalExtensionPropertyChecker`.
+pub fn property_type_parameters_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, reporter: &mut Reporter<'_>) {
+    let DeclKind::Property(p) = &d.decl.kind else { return };
+    if is_local_property(d.decl) {
+        if let Some(receiver) = &p.receiver {
+            reporter.report(receiver.source, "LOCAL_EXTENSION_PROPERTY", vec![]);
+        }
+        return;
+    }
+    if p.type_parameters.is_empty() {
+        return;
+    }
+    let Some(symbol) = d.callable() else { return };
+    let Some(signature) = symbol.data().signature.get() else { return };
+    let parameters: Vec<(ktrs_sema::hir::DeclId, TypeParamId)> = p
+        .type_parameters
+        .iter()
+        .filter_map(|&tp| match ctx.symbol_of(d.arena, tp) {
+            Some(Sym::TypeParameter(t)) => Some((tp, t)),
+            _ => None,
+        })
+        .collect();
+    let mut used: Vec<TypeId> = Vec::new();
+    fn collect(t: TypeId, parameters: &[(ktrs_sema::hir::DeclId, TypeParamId)], used: &mut Vec<TypeId>) {
+        // `unwrapToSimpleTypeUsingLowerBound`.
+        let t = match t.lower_bound_if_flexible().kind() {
+            TypeKind::DefinitelyNotNull { original } => *original,
+            _ => t.lower_bound_if_flexible(),
+        };
+        if used.contains(&t) {
+            return;
+        }
+        used.push(t);
+        for a in t.type_arguments() {
+            if let Some(x) = a.type_or_none() {
+                collect(x, parameters, used);
+            }
+        }
+        if let TypeKind::TypeParameter { param, .. } = t.kind() {
+            // By name, as upstream.
+            for (_, own) in parameters.iter().filter(|(_, own)| own.name() == param.name()) {
+                for b in own.data().bounds.get().map(|b| b.to_vec()).unwrap_or_default() {
+                    collect(b, parameters, used);
+                }
+            }
+        }
+    }
+    if let Some(receiver) = signature.receiver {
+        collect(receiver, &parameters, &mut used);
+    }
+    for c in &signature.context_parameters {
+        collect(c.ty, &parameters, &mut used);
+    }
+    let used_names: Vec<_> = used.iter().filter_map(|t| if let TypeKind::TypeParameter { param, .. } = t.kind() { Some(param.name()) } else { None }).collect();
+    for (decl, parameter) in &parameters {
+        if !used_names.contains(&parameter.name()) {
+            reporter.report(d.arena.decl(*decl).source, "INCORRECT_TYPE_PARAMETER_OF_PROPERTY", vec![]);
+        }
+    }
+}
+
+/// The parameters of a declared function make it `hashCode()`, `toString()` or
+/// `equals(Any?)` (`isMethodOfAny` on the declared signature).
+fn is_method_of_any(ctx: &CheckerContext<'_>, function: CallableSymbol, name: &str) -> bool {
+    let Some(signature) = function.data().signature.get() else { return false };
+    if !signature.context_parameters.is_empty() || signature.receiver.is_some() {
+        return false;
+    }
+    match name {
+        "hashCode" | "toString" => signature.value_parameters.is_empty(),
+        "equals" => match &signature.value_parameters[..] {
+            [p] => {
+                let t = crate::checkers::helpers::fully_expanded(ctx, p.ty);
+                matches!(t.kind(), TypeKind::Class { class, nullable: true, .. } if *class == ktrs_sema::standard::standard_class_ids().any)
+            }
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+/// `FirMethodOfAnyImplementedInInterfaceChecker`, `FirSealedInterfaceAllowedChecker` and
+/// `FirDelegationSuperCallInEnumConstructorChecker`.
+pub fn class_members_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, reporter: &mut Reporter<'_>) {
+    let DeclKind::Class(k) = &d.decl.kind else { return };
+    if k.class_kind == ClassKind::Interface {
+        for &m in &k.declarations {
+            let member = d.arena.decl(m);
+            let DeclKind::Function(f) = &member.kind else { continue };
+            if f.body.is_none() {
+                continue;
+            }
+            let Some(Sym::Callable(function)) = ctx.symbol_of(d.arena, m) else { continue };
+            if is_method_of_any(ctx, function, member.name.as_str()) {
+                reporter.report(member.source, "METHOD_OF_ANY_IMPLEMENTED_IN_INTERFACE", vec![]);
+            }
+        }
+        if d.decl.modifiers.has(Modifiers::FUN) {
+            if let Some(keyword) = modifier_keyword(ctx, d.decl.source, K::SEALED_KEYWORD) {
+                reporter.report(keyword, "UNSUPPORTED_SEALED_FUN_INTERFACE", vec![]);
+            }
+        }
+    }
+    if k.class_kind == ClassKind::EnumClass {
+        for &m in &k.declarations {
+            let DeclKind::Constructor(c) = &d.arena.decl(m).kind else { continue };
+            if c.is_primary {
+                continue;
+            }
+            let Some(code) = c.delegated_call else { continue };
+            // The call as resolved (the raw arena of a non-local body is released).
+            let call = match d.arena {
+                crate::checkers::context::Arena::File(_) => ctx.bodies.resolved(code.body).map(|(arena, root)| arena.expr(root).clone()),
+                arena => Some(arena.expr(code.root).clone()),
+            };
+            let Some(call) = call else { continue };
+            if matches!(call.kind, ExprKind::DelegatedConstructorCall { is_this: false, .. }) && call.source.kind == SrcKind::Real {
+                reporter.report(call.source, "DELEGATION_SUPER_CALL_IN_ENUM_CONSTRUCTOR", vec![]);
+            }
+        }
+    }
+}
+
+/// The source of a modifier keyword of the declaration at `source`.
+fn modifier_keyword(ctx: &CheckerContext<'_>, source: Source, keyword: K) -> Option<Source> {
+    if source.node.is_none() {
+        return None;
+    }
+    let list = ctx.tree.first_child_of_kind(NodeId(source.node.0), K::MODIFIER_LIST)?;
+    let node = ctx.tree.children(list).find(|&m| ctx.tree.kind(m) == keyword)?;
+    Some(Source::real(Src(node.0)))
+}
+
+/// `FirDataObjectContentChecker`.
+pub fn data_object_content_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, reporter: &mut Reporter<'_>) {
+    let DeclKind::Function(_) = &d.decl.kind else { return };
+    if !d.decl.modifiers.has(Modifiers::OVERRIDE) || d.decl.source.kind != SrcKind::Real {
+        return;
+    }
+    let Some(container) = ctx.containing_declarations.last() else { return };
+    let DeclKind::Class(k) = &container.decl.kind else { return };
+    if k.class_kind != ClassKind::Object || !container.decl.modifiers.has(Modifiers::DATA) {
+        return;
+    }
+    let Some(function) = d.callable() else { return };
+    let name = d.decl.name.as_str();
+    if name != "toString" && is_method_of_any(ctx, function, name) {
+        reporter.report(d.decl.source, "DATA_OBJECT_CUSTOM_EQUALS_OR_HASH_CODE", vec![]);
+    }
+}
+
+/// `FirExplicitBackingFieldForbiddenChecker`.
+pub fn explicit_backing_field_forbidden_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, reporter: &mut Reporter<'_>) {
+    let DeclKind::BackingField { is_default: false, .. } = &d.decl.kind else { return };
+    let n = ctx.containing_declarations.len();
+    let Some(property) = ctx.containing_declarations.last() else { return };
+    let DeclKind::Property(p) = &property.decl.kind else { return };
+    let Some(Sym::Callable(symbol)) = property.symbol else { return };
+    let Some(status) = symbol.data().status.get() else { return };
+    // `findClosestClassOrObject()`.
+    let class = ctx.containing_declarations[..n - 1].iter().rev().find(|c| matches!(c.decl.kind, DeclKind::Class(_) | DeclKind::AnonymousObject(_)));
+    let class_kind = class.and_then(|c| match &c.decl.kind {
+        DeclKind::Class(k) | DeclKind::AnonymousObject(k) => Some(k.class_kind),
+        _ => None,
+    });
+    let class_is_final = class.is_some_and(|c| match c.symbol {
+        Some(Sym::Class(k)) => class_kind != Some(ClassKind::EnumClass) && ctx.r.class_status(k).modality == Modality::Final,
+        _ => false,
+    });
+    if class_kind == Some(ClassKind::Interface) {
+        reporter.report(d.decl.source, "EXPLICIT_BACKING_FIELD_IN_INTERFACE", vec![]);
+    } else if status.modality == Modality::Abstract {
+        reporter.report(d.decl.source, "EXPLICIT_BACKING_FIELD_IN_ABSTRACT_PROPERTY", vec![]);
+    } else if !(status.modality == Modality::Final || class_is_final) {
+        reporter.report(d.decl.source, "NON_FINAL_PROPERTY_WITH_EXPLICIT_BACKING_FIELD", vec![]);
+    }
+    if p.receiver.is_some() {
+        reporter.report(d.decl.source, "EXPLICIT_BACKING_FIELD_IN_EXTENSION", vec![]);
+    }
+    if status.has(sf::EXPECT) {
+        reporter.report(property.decl.source, "EXPECT_PROPERTY_WITH_EXPLICIT_BACKING_FIELD", vec![]);
+    }
+    if matches!(status.visibility, Visibility::Private | Visibility::PrivateToThis) {
+        reporter.report(property.decl.source, "EXPLICIT_FIELD_VISIBILITY_MUST_BE_LESS_PERMISSIVE", vec![]);
+    }
+}
+
+/// `FirSingleNamedFunctionChecker`.
+pub fn single_named_function_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, reporter: &mut Reporter<'_>) {
+    let ExprKind::Block { statements } = &e.expr.kind else { return };
+    if e.expr.source.kind != SrcKind::Desugared(ktrs_sema::hir::Desugaring::SingleExpressionBlock) {
+        return;
+    }
+    let [Stmt::Decl(decl)] = statements.as_slice() else { return };
+    let function = e.arena.decl(*decl);
+    if matches!(function.kind, DeclKind::Function(_)) {
+        reporter.report_deprecation(function.source, "SINGLE_ANONYMOUS_FUNCTION_WITH_NAME", vec![], ctx.language());
+    }
+}

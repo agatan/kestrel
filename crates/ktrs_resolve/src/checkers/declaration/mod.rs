@@ -25,6 +25,7 @@ pub mod modifier;
 pub mod not_implemented;
 pub mod open_member;
 pub mod published_api;
+pub mod small_checkers;
 pub mod operator_modifier;
 pub mod overrides;
 pub mod property_accessors;
