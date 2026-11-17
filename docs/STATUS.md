@@ -757,6 +757,21 @@ operator: `==` to `=` (diagnostic recall 49.7%). Not re-run: the private referen
   `cargo test --profile iter --workspace` 6,329 passed, 0 failed; public corpus compiler diagnostics
   unchanged on all six projects.
 
+- Checkers batch A (expressions/types, merged 2026-11-18): FirPrivateToThisAccessChecker
+  (INVISIBLE_REFERENCE scored as a whole: 313/1/24), SMARTCAST_IMPOSSIBLE scored (164/0/11),
+  FirClassLiteralChecker, FirMissingDependencyClass*, FirStandaloneQualifier /
+  PropertyAccessTypeArguments, FirCallableReferenceChecker, FirConventionFunctionCallChecker,
+  TYPEALIAS_EXPANSION_DEPRECATION*, FirRecursiveProblemChecker (`val a = b; val b = a` was
+  accepted), FirSuspendCallChecker remainders, FirTypeAnnotationChecker, FirAnnotationExpressionChecker,
+  nullable spreads, lateinit intrinsics, contract placement; `DeprecatedObject()` with an error-level
+  deprecation was a false error. Open: API_NOT_AVAILABLE (ktrs ignores the model's `apiVersion`),
+  version-requirement deprecations, FirTypeInLhsOfCallableReferenceChecker remainders, NOT_A_CLASS
+  (`@T`). The merge exposed a false error in the formerly lost chunk: `kotlin.Array<X>::class`
+  (class literal type from the written `lhs.typeArguments`, fixed); also 10 missed
+  INVISIBLE_REFERENCE on private companion objects (classObjects/*). Checker suite: expected
+  11,516, TP 10,658 (92.5% recall, 96.9% precision); verdicts: false errors 39 of 3,338, misses
+  520 -> 484 of 3,800. Everyday corpus 636/637, 876/880, 0 false alarms on 247 valid cases.
+
 Next, in order: lint extras on code detekt 1.23 cannot
 analyse are expected to stay (a 1.x project on Kotlin 2.2+ gets K2-correct findings from ktrs: say so
 in the docs for users comparing with their detekt); the private reference project (ClassNaming change);
