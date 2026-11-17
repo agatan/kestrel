@@ -835,7 +835,6 @@ FN NONE_APPLICABLE compiler/testData/diagnostics/tests/multimodule/hiddenClass/d
 FN NONE_APPLICABLE compiler/testData/diagnostics/tests/smartCasts/objectLiterals/captured.kt:427 x1
 FN NONE_APPLICABLE compiler/testData/diagnostics/tests/smartCasts/smartcastToNothingAfterCheckingForNull.kt:195 x1
 FN NONE_APPLICABLE compiler/testData/diagnostics/tests/smartCasts/smartcastToNothingAfterCheckingForNull.kt:253 x1
-FN NONE_APPLICABLE compiler/testData/diagnostics/testsWithStdLib/resolve/ambiguousTypeReferences/qualifierOrStaticObjectCase.kt:43 x1
 FN NO_VALUE_FOR_PARAMETER compiler/testData/diagnostics/tests/annotatedPackageQualifiers.kt:359 x1
 FN NO_VALUE_FOR_PARAMETER compiler/testData/diagnostics/tests/annotatedPackageQualifiers.kt:392 x1
 FN NO_VALUE_FOR_PARAMETER compiler/testData/diagnostics/tests/annotatedPackageQualifiers.kt:669 x1
@@ -1427,9 +1426,6 @@ FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/testsWithStdLib/problems/t
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/testsWithStdLib/problems/typeAnnotationArgument2.kt:164 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/testsWithStdLib/properties/backingField/explicitBackingFieldDeclarationScope.latestLV.kt:415 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/testsWithStdLib/properties/backingField/explicitBackingFieldDeclarationScope.latestLV.kt:418 x1
-FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/testsWithStdLib/resolve/ambiguousTypeReferences/qualifierEnumEntryOrCompanionMemberCase2.kt:63 x1
-FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/testsWithStdLib/resolve/ambiguousTypeReferences/qualifierOrStaticObjectCase.kt:48 x1
-FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/testsWithStdLib/resolve/ambiguousTypeReferences/qualifierStaticObjectOrCompanionMemberCase2.kt:63 x1
 FN UNSAFE_CALL compiler/testData/diagnostics/tests/collectionLiterals/cfg/varIsMutatedInLambdaInCL.latestLV.kt:1283 x1
 FN UNSAFE_CALL compiler/testData/diagnostics/tests/dataFlow/assignment/assignToNewVal.kt:152 x1
 FN UNSAFE_CALL compiler/testData/diagnostics/tests/dataFlow/assignment/uninitializedValNullability.kt:227 x1

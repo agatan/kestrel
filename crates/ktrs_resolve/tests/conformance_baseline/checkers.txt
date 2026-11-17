@@ -1690,9 +1690,6 @@ VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/properties/ba
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/properties/backingField/explicitBackingFieldTypeVarianceProblem.kt x1
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/properties/backingField/explicitBackingFieldWithJvmField.kt x1
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/properties/backingField/explicitFieldsInitializerTypeMismatch.kt x1
-VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/resolve/ambiguousTypeReferences/qualifierEnumEntryOrCompanionMemberCase2.kt x1
-VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/resolve/ambiguousTypeReferences/qualifierOrStaticObjectCase.kt x1
-VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/resolve/ambiguousTypeReferences/qualifierStaticObjectOrCompanionMemberCase2.kt x1
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/resolve/forEachInLocalClass.kt x1
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/resolve/hidesMembers.kt x1
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/resolve/samAgainstFunctionalType.kt x1
