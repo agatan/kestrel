@@ -210,7 +210,7 @@ impl ConeDiagnostic {
             ConeDiagnostic::InaccessibleOuterClass(c) => format!("Cannot access outer class ''{}'' of non-inner class", c.class_id()),
             ConeDiagnostic::TypeParameterInQualifiedAccess(p) => format!("Type parameter ${} in qualified access", p.name()),
             ConeDiagnostic::NoCompanionObject(c) => format!("Classifier ''{}'' does not have a companion object", c.class_id()),
-            ConeDiagnostic::NoTypeArgumentsOnRhs { desired_count, class } => format!("Type arguments ({desired_count}) of {} are not specified", class.class_id()),
+            ConeDiagnostic::NoTypeArgumentsOnRhs { .. } => "No type arguments on RHS".into(),
             ConeDiagnostic::LocalVariableNoTypeOrInitializer(s) => format!("Cannot infer variable type without initializer / getter / delegate: {}", s.name()),
             ConeDiagnostic::UnknownLambdaParameterType { is_return_type } => {
                 if *is_return_type { "Cannot infer lambda return type".into() } else { "Cannot infer lambda parameter type".into() }
