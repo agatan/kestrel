@@ -60,7 +60,7 @@ EXPERIMENTAL_DIRS = [
 ]
 
 RECORD = re.compile(r"^(FP|FN) (\S+) (\S+?):(\d+) `")
-VERDICT = re.compile(r"^VERDICT (false-error|missed-error) (\S+)$")
+VERDICT = re.compile(r"^VERDICT (false-error|missed-error|unmarked-error) (\S+)$")
 
 
 def feature_versions():

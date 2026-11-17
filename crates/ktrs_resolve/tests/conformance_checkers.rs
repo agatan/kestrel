@@ -820,7 +820,15 @@ fn checkers_conformance() {
                         }
                         // The verdict, all factories counted (scored or not).
                         let text = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-                        if let Some(rejects) = ktrs_conformance::shard::kotlinc_rejects(&text) {
+                        // `FRONTEND` means rejected only when the markup expects an error (factory
+                        // table severities, deprecation factories by their `_ERROR` form, and the
+                        // parser's SYNTAX) or `DIAGNOSTICS: -F` hides an error factory from it.
+                        let is_error = |name: &str| {
+                            name == "SYNTAX"
+                                || ktrs_resolve::checkers::factory::find(name).is_some_and(|f| f.severity == ktrs_resolve::checkers::factory::FactorySeverity::Error)
+                        };
+                        let markup_has_error = case.expected.iter().any(|d| is_error(&d.name)) || disabled.iter().any(|d| is_error(d));
+                        if let Some(kotlinc) = ktrs_conformance::shard::kotlinc_verdict(&text, markup_has_error) {
                             let ktrs_rejects = actual.iter().any(|d| d.4.starts_with("error:"));
                             if std::env::var_os("KTRS_CONFORMANCE_DUMP").is_some() {
                                 for (file, start, end, factory, message) in actual.iter().filter(|d| d.4.starts_with("error:")) {
@@ -828,7 +836,7 @@ fn checkers_conformance() {
                                     eprintln!("ERROR {} {}:{start} {factory} `{}` {message}", path.display(), case.files[*file].name, t.lines().next().unwrap_or(""));
                                 }
                             }
-                            if let Some(line) = ktrs_conformance::shard::verdict_line(&mut out, path, rejects, ktrs_rejects) {
+                            if let Some(line) = ktrs_conformance::shard::verdict_line(&mut out, path, kotlinc, ktrs_rejects) {
                                 out.report.push_str(&line);
                             }
                         }
