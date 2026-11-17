@@ -12,6 +12,11 @@ use crate::rules::detekt::typed_util::*;
 crate::simple_typed_rule!(SuspendFunWithFlowReturnType, "SuspendFunWithFlowReturnType", "coroutines", "The `suspend` modifier should not be used for functions that return a Coroutines Flow type. Flows are cold streams and invoking a function that returns one should not produce any side effects.", true, |ctx, sem, _meta| {
     let t = ctx.tree;
     for &f in ctx.nodes(FUN) {
+        // `visitNamedFunction` does not call super (1.23.8 and 2.0): functions nested in
+        // functions are not visited.
+        if t.ancestor_of_kind(f, FUN).is_some() {
+            continue;
+        }
         let Some(suspend) = t.modifier(f, SUSPEND_KEYWORD) else { continue };
         let returns_flow = sem.declaration(f).and_then(|s| s.return_type()).is_some_and(|ty| ty.is_subtype_of("kotlinx.coroutines.flow.Flow"));
         if returns_flow {
@@ -209,4 +214,17 @@ fun mutableStateFlowValues(): MutableStateFlow<Long> {
     return MutableStateFlow(value = 1L)
 }"#, 0);
 
+    // detekt-cli 1.23.8 reports neither: the visitor does not descend into named functions.
+    typed_case!(does_not_report_functions_nested_in_functions, "", r#"import kotlinx.coroutines.flow.Flow
+
+class T {
+    fun test() {
+        suspend fun local(): Flow<Int>? = null
+        val o = object {
+            suspend fun member(): Flow<Int>? = null
+        }
+        println(o)
+    }
+}"#, 0);
 }
+

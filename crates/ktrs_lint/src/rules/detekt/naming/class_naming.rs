@@ -36,9 +36,11 @@ impl Rule for ClassNaming {
 
     fn check(&self, ctx: &mut FileContext<'_>) {
         let t = ctx.tree;
-        // `visitClassOrObject` also visits enum entries (`KtEnumEntry` is a `KtClass`).
-        for kind in [CLASS, OBJECT_DECLARATION, ENUM_ENTRY] {
+        for kind in [CLASS, OBJECT_DECLARATION] {
             for &class in ctx.nodes(kind) {
+                if !super::util::visited_without_super(t, class) {
+                    continue;
+                }
                 // Declarations without a name identifier (object literals, unnamed companions) are skipped.
                 let Some(ident) = t.name_identifier(class) else { continue };
                 if !self.class_pattern.matches(t.name(class).unwrap_or_default()) {
@@ -133,10 +135,12 @@ mod tests {
         assert!(lint(super::provider(), &code).is_empty());
     }
 
+    /// `visitClassOrObject` does not call super (1.23.8 and 2.0): declarations inside a class or
+    /// object (nested classes and objects, companions, enum entries, classes in member
+    /// functions) are not visited. detekt-cli 1.23.8 reports only `bad_Top` and `local_Class`.
     #[test]
-    fn reports_enum_entries_like_detekt() {
-        // KtEnumEntry is a KtClass, so detekt's visitClassOrObject sees enum entries too.
-        let findings = lint(super::provider(), "enum class E { ACTIVE, NOT_ACTIVE }");
-        assert_eq!(text_locations(&findings), [(23, 33)]);
+    fn does_not_visit_declarations_inside_classes() {
+        let code = "class Outer {\n    class nested_Class\n    object nested_obj\n    companion object low_comp\n    enum class E { A_B }\n    fun m() {\n        class in_member\n    }\n}\n\nobject TestTables {\n    object cities\n}\n\nclass bad_Top\n\nfun f() {\n    class local_Class\n    println(local_Class())\n}\n";
+        assert_eq!(crate::rules::detekt::test_util::starts(&lint(super::provider(), code)), [(15, 7), (18, 11)]);
     }
 }

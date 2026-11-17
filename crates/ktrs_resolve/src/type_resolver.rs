@@ -221,6 +221,9 @@ pub struct TypeResolver<'a> {
     /// Resolved classes of the type annotations met so far (`annotationTypeRef` of the
     /// annotations of a type ref, read by the type annotation checker).
     pub type_annotation_classes: Vec<(ktrs_sema::hir::ExprId, ClassId)>,
+    /// Resolved types of the annotations met so far whose type ref names a type alias (the
+    /// expanded type with its abbreviation; read by the semantic model only).
+    pub aliased_annotation_types: Vec<(ktrs_sema::hir::ExprId, TypeId)>,
 }
 
 fn part_args(p: &QualifierPart) -> &[TypeProjectionRef] {
@@ -240,6 +243,7 @@ impl<'a> TypeResolver<'a> {
             bare_types_allowed: false,
             diagnostics: Vec::new(),
             type_annotation_classes: Vec::new(),
+            aliased_annotation_types: Vec::new(),
         }
     }
 
@@ -469,6 +473,9 @@ impl<'a> TypeResolver<'a> {
         let t = self.resolve_type_ref(cfg, *type_ref)?;
         if t.ty.is_error() {
             return None;
+        }
+        if t.ty.attrs().abbreviation.is_some() {
+            self.aliased_annotation_types.push((annotation, t.ty));
         }
         t.ty.class_id()
     }

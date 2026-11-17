@@ -156,6 +156,9 @@ pub struct ResolveSession {
     pub(crate) default_scopes: OnceLock<Arc<crate::scopes::DefaultImportingScopes>>,
     /// Per file: classes of the annotation calls of non-local declarations (TYPES phase).
     pub(crate) annotation_classes: Vec<OnceLock<FxHashMap<ktrs_sema::hir::ExprId, ClassId>>>,
+    /// Per file: the resolved types (with the alias as abbreviation) of those annotation calls
+    /// whose type ref names a type alias (TYPES phase; read by the semantic model).
+    pub(crate) aliased_annotation_types: Vec<OnceLock<FxHashMap<ktrs_sema::hir::ExprId, ktrs_sema::types::TypeId>>>,
 }
 
 impl ResolveSession {
@@ -213,6 +216,7 @@ impl ResolveSession {
             file_scopes: (0..n).map(|_| OnceLock::new()).collect(),
             default_scopes: OnceLock::new(),
             annotation_classes: (0..n).map(|_| OnceLock::new()).collect(),
+            aliased_annotation_types: (0..n).map(|_| OnceLock::new()).collect(),
         }
     }
 
