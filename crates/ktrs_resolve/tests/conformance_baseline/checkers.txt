@@ -1294,9 +1294,6 @@ FP DEPRECATION compiler/testData/diagnostics/tests/testsWithJava17/newListMethod
 FP DEPRECATION compiler/testData/diagnostics/tests/testsWithJava17/newListMethods.kt:456 x1
 FP DEPRECATION compiler/testData/diagnostics/tests/testsWithJava17/newListMethods.kt:498 x1
 FP DEPRECATION_ERROR compiler/testData/diagnostics/tests/annotations/LoadAnnotationsOnAnnotationProperties_before.kt:27 x1
-FP DEPRECATION_ERROR compiler/testData/diagnostics/tests/deprecated/kt82555/deprecatedHiddenCallableReferenceLHS.kt:272 x1
-FP DEPRECATION_ERROR compiler/testData/diagnostics/tests/deprecated/kt82555/deprecatedHiddenCallableReferenceLHS.kt:303 x1
-FP DEPRECATION_ERROR compiler/testData/diagnostics/tests/deprecated/kt82555/deprecatedHiddenGetClassLHS.kt:271 x1
 FP DEPRECATION_ERROR compiler/testData/diagnostics/tests/deprecated/kt82555/propertyInCompanionVsDeprecatedClassWithHiddenCompanion.kt:537 x1
 FP DEPRECATION_ERROR compiler/testData/diagnostics/tests/deprecated/kt82555/propertyInCompanionVsDeprecatedClassWithHiddenCompanion.kt:554 x1
 FP DEPRECATION_ERROR compiler/testData/diagnostics/tests/deprecated/kt82555/starImportedSealedVsImportedWithHiddenCompanion.kt:122 x1
@@ -1697,7 +1694,6 @@ VERDICT false-error compiler/testData/diagnostics/tests/contextSensitiveResoluti
 VERDICT false-error compiler/testData/diagnostics/tests/contextSensitiveResolutionUsingExpectedType/typePosition/simple.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/delegatedProperty/inference/notNullAssertionInLocalDelegated.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/delegatedProperty/provideDelegate/notNullAssertionInLocalDelegated.kt x1
-VERDICT false-error compiler/testData/diagnostics/tests/deprecated/kt82555/deprecatedHiddenGetClassLHS.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/exhaustiveness/negative/exhaustiveWithNegativeContextParameters.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/headerMode/anonymousObjects.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/headerMode/classDeclaration.kt x1

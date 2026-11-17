@@ -570,7 +570,6 @@ FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/controlStructures/fo
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/crashOnPlusAssignWithUnresolvedInBuildList.kt:158 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/declarationChecks/localVariablesWithTypeParameters_1_4.kt:143 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/declarationChecks/namedFunAsLastExpressionInBlock.kt:1028 x1
-FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/deprecated/kt82555/deprecatedHiddenCallableReferenceLHS.kt:306 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/diagnostics/conflictingOverloads.kt:1021 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/diagnostics/conflictingOverloads.kt:1045 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/diagnostics/conflictingOverloads.kt:401 x1

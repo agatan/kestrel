@@ -657,15 +657,24 @@ pub fn resolve_root_part_of_qualifier(host: &dyn ResolutionHost, name: Name, sou
         })
         .collect();
     let visible: std::cell::Cell<Option<ClassSymbol>> = std::cell::Cell::new(None);
-    let invisible: std::cell::Cell<Option<ClassSymbol>> = std::cell::Cell::new(None);
+    // `firstUnsuccessful`: the first candidate of `FirTypeCandidateCollector` that is not RESOLVED,
+    // with its applicability (K2_VISIBILITY_ERROR, or HIDDEN for `@Deprecated(level = HIDDEN)`).
+    let unsuccessful: std::cell::Cell<Option<(ClassSymbol, CandidateApplicability)>> = std::cell::Cell::new(None);
+    let api_version = s.resolver.language(s.session).language_version;
     let offer = |c: ClassSymbol| {
         if visible.get().is_some() {
             return;
         }
-        if crate::visibility::is_class_visible(s.resolver, s.session, host.file(), &containing, c) {
+        let applicability = if super::symbol_utils::is_class_deprecated_hidden(c, api_version) {
+            CandidateApplicability::Hidden
+        } else if !crate::visibility::is_class_visible(s.resolver, s.session, host.file(), &containing, c) {
+            CandidateApplicability::K2VisibilityError
+        } else {
             visible.set(Some(c));
-        } else if invisible.get().is_none() {
-            invisible.set(Some(c));
+            return;
+        };
+        if unsuccessful.get().is_none() {
+            unsuccessful.set(Some((c, applicability)));
         }
     };
     for local in context.local_scopes().iter().rev() {
@@ -698,10 +707,10 @@ pub fn resolve_root_part_of_qualifier(host: &dyn ResolutionHost, name: Name, sou
     if let Some(c) = visible.get() {
         return Some((build_resolved_qualifier_for_class(host, c, source, None, type_arguments), CandidateApplicability::Resolved));
     }
-    if let Some(c) = invisible.get() {
+    if let Some((c, applicability)) = unsuccessful.get() {
         let mut qualifier = build_resolved_qualifier_for_class(host, c, source, None, type_arguments);
-        qualifier.visibility_error = true;
-        return Some((qualifier, CandidateApplicability::K2VisibilityError));
+        qualifier.visibility_error = applicability == CandidateApplicability::K2VisibilityError;
+        return Some((qualifier, applicability));
     }
     continue_qualifier_in_package(host, FqName::ROOT, name, source, None).filter(|(q, _)| is_used_as_receiver || q.symbol.is_none())
 }
