@@ -333,16 +333,40 @@ impl JavaClassUseSiteMemberScope {
         let Some(property_type) = d.return_type.get().copied() else {
             return false;
         };
-        let receivers: Vec<TypeId> = sig.context_parameters.iter().map(|p| p.ty).chain(sig.receiver).collect();
         let is_var = d.status.get().is_some_and(|s| s.has(sf::IS_VAR));
-        let getter_names = match self.builtin_special_property_getter_name(property) {
-            Some(n) => smallvec::smallvec![n],
-            None => possible_get_method_names(d.id.name),
+        // (getter descriptor, setter descriptor) pairs, without return types.
+        let accessor_descriptors: SmallVec<[(String, Option<String>); 2]> = match super::synthetic::synthetic_property_accessors(property) {
+            // `FirSyntheticProperty`: the descriptors of its Java accessors.
+            Some(accessors) => {
+                if accessors.getter == Some(f) || accessors.setter == Some(f) {
+                    return true;
+                }
+                let getter = accessors.getter.expect("synthetic property getter");
+                smallvec::smallvec![(self.descriptor_without_return(getter), accessors.setter.map(|s| self.descriptor_without_return(s)))]
+            }
+            None => {
+                let receivers: Vec<TypeId> = sig.context_parameters.iter().map(|p| p.ty).chain(sig.receiver).collect();
+                let getter_names = match self.builtin_special_property_getter_name(property) {
+                    Some(n) => smallvec::smallvec![n],
+                    None => possible_get_method_names(d.id.name),
+                };
+                getter_names
+                    .iter()
+                    .map(|g| {
+                        (
+                            jvm_descriptor_without_return(self.env(), g.as_str(), receivers.iter().copied()),
+                            is_var.then(|| {
+                                jvm_descriptor_without_return(self.env(), set_method_name(*g).as_str(), receivers.iter().copied().chain([property_type]))
+                            }),
+                        )
+                    })
+                    .collect()
+            }
         };
         let current = self.descriptor_without_return(f);
         let ctx = TypeContext::new(self.env());
-        let getter_matches = getter_names.iter().any(|g| {
-            jvm_descriptor_without_return(self.env(), g.as_str(), receivers.iter().copied()) == current
+        let getter_matches = accessor_descriptors.iter().any(|(g, _)| {
+            *g == current
                 && f.data()
                     .return_type
                     .get()
@@ -354,9 +378,7 @@ impl JavaClassUseSiteMemberScope {
         if !is_var {
             return false;
         }
-        getter_names.iter().any(|g| {
-            jvm_descriptor_without_return(self.env(), set_method_name(*g).as_str(), receivers.iter().copied().chain([property_type])) == current
-        }) || getter_matches
+        accessor_descriptors.iter().any(|(_, s)| s.as_deref() == Some(current.as_str())) || getter_matches
     }
 
     /// `getJvmMethodNameIfSpecial` for properties (`ClassicBuiltinSpecialProperties`): `size` for

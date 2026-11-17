@@ -1682,7 +1682,6 @@ VERDICT false-error compiler/testData/diagnostics/tests/callResolution/eagerLamb
 VERDICT false-error compiler/testData/diagnostics/tests/callResolution/suspendCOnversionForReceiver.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/callableReference/bound/controlFlow.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/contextParameters/explicit/vararg.kt x1
-VERDICT false-error compiler/testData/diagnostics/tests/contextParameters/overrides/KJKHierarchyWithOverride.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/contextSensitiveResolutionUsingExpectedType/callArgumentPosition/ambiguouslyImportedInvisible.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/contextSensitiveResolutionUsingExpectedType/callArgumentPosition/contextParameters.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/contextSensitiveResolutionUsingExpectedType/callArgumentPosition/expectedTypeEnum.kt x1
@@ -1728,7 +1727,6 @@ VERDICT false-error compiler/testData/diagnostics/tests/inference/pcla/lambdaPar
 VERDICT false-error compiler/testData/diagnostics/tests/inference/pcla/oneParameter/oneTypeVariable/oneTypeInfoOrigin/sourceSinkFeedContexts/ThroughDelegatedLocalVariableMaterializeCase.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/innerClasses/inCallableReferenceLHS/misplacedArgumentsInChain.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/intersectionWithMultipleDefaultsInJavaOverriddenByIntersectionInKotlin.kt x1
-VERDICT false-error compiler/testData/diagnostics/tests/j+k/javaOverrideOfExtensionProperty.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/j+k/types/upperBoundsCheckAgainstSelfTypeInJava.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/jvm/nothingToOverrideWithRawParameter.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/numbers/kt41679.kt x1

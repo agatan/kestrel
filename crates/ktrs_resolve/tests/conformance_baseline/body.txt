@@ -382,8 +382,6 @@ FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/j+k/collectionOver
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/j+k/collectionOverrides/containsAndOverloadWithoutExplicitOverride.kt:85 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/j+k/collectionOverrides/irrelevantImplMutableList.kt:94 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/j+k/collectionOverrides/irrelevantImplMutableListKotlin.kt:94 x1
-FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/j+k/kt62118.kt:580 x1
-FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/j+k/kt62118.kt:673 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/lambdaInCallInAnnotation.latestLV.kt:119 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/library/Collections.kt:143 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/library/Collections.kt:1653 x1
