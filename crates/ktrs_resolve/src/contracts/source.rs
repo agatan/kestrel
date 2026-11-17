@@ -44,6 +44,8 @@ pub fn source_contract(phase: &'static BodyPhase, symbol: CallableSymbol) -> Opt
     let (contract, body) = match &phase.r.hir_file(file).decl(decl).kind {
         DeclKind::Function(f) => (f.contract.as_deref(), f.body),
         DeclKind::Constructor(c) => (c.contract.as_deref(), c.body),
+        // AllowContractsOnPropertyAccessors (2.3).
+        DeclKind::PropertyAccessor(a) => (a.contract.as_deref(), a.body),
         _ => return None,
     };
     let Some(ContractDescription::LegacyRaw { contract_call, .. }) = contract else { return None };
@@ -95,8 +97,16 @@ fn resolve_function_contract(
     let r = phase.r;
     let (_, file_idx) = r.file_loc(file);
     let parents = &r.session(session).parents[file_idx as usize];
+    let hir = r.hir_file(file);
+    // `parents` has no entries for accessors: their designation is the property's.
+    let property = match hir.decl(decl).kind {
+        DeclKind::PropertyAccessor(_) => Some(DeclId::new(
+            hir.decls.iter().position(|d| matches!(&d.kind, DeclKind::Property(p) if p.getter == Some(decl) || p.setter == Some(decl))).expect("accessor without its property") as u32,
+        )),
+        _ => None,
+    };
     let mut path = Vec::new();
-    let mut cur = parents[decl.idx()];
+    let mut cur = parents[property.unwrap_or(decl).idx()];
     while let Some(p) = cur {
         path.push(p);
         cur = parents[p.idx()];
@@ -105,6 +115,12 @@ fn resolve_function_contract(
     let mut t = BodyResolver::new(phase, session, file_idx, false);
     t.enter_file();
     let mut result = None;
+    if let Some(property) = property {
+        t.with_designation(&path, &mut |t| {
+            result = t.with_property_accessor_for_contract(property, decl, |t| t.resolve_legacy_contract(symbol, body, contract_call)).flatten();
+        });
+        return result;
+    }
     t.with_designation(&path, &mut |t| result = t.resolve_contract_of_function(decl, symbol, body, contract_call));
     result
 }
@@ -395,7 +411,8 @@ impl ConeEffectExtractor<'_> {
     /// `visitThisReceiverExpression`.
     fn visit_this(&self, bound: Option<ThisOwner>, ty: TypeId) -> Option<Element> {
         let allowed = match bound? {
-            ThisOwner::ExtensionReceiver(c) => c == self.owner,
+            // `declaration == owner || owner.isAccessorOf(declaration)`
+            ThisOwner::ExtensionReceiver(c) => c == self.owner || c.data().accessors.get().is_some_and(|a| a.getter == Some(self.owner) || a.setter == Some(self.owner)),
             ThisOwner::Class(c) => self.owner.data().dispatch_class == Some(c.data().class_id) && !self.owner_has_receiver,
             ThisOwner::ContextReceiver(..) => false,
         };

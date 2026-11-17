@@ -150,6 +150,7 @@ impl BodyResolver {
             delegate: delegate.clone(),
             convention: None,
             default_diagnostics: Vec::new(),
+            extra_diagnostics: Vec::new(),
         };
         if super::cone::is_convention_call_source(source) {
             // FirForLoopChecker / FirDestructuringDeclarationChecker report the call's
@@ -164,19 +165,16 @@ impl BodyResolver {
             };
             return self.cone(ConeDiagnostic::Call(CallDiagnostic { convention, default_diagnostics, ..first }));
         }
-        let mut ids = fir.into_iter().map(|f| ConeDiagnostic::Call(call_diagnostic(f)));
-        let first = ids.next().unwrap_or(ConeDiagnostic::Unsupported { reason: "unreported call diagnostic".into() });
-        let id = self.cone(first);
-        for extra in ids {
-            // Reported by FirDelegatedPropertyChecker instead.
-            if delegate.is_some() {
-                continue;
-            }
-            if let Some(d) = super::errors::cone_to_diagnostic(self.file.id, source, &extra) {
-                self.diagnostics.push(d);
-            }
+        let mut calls = fir.into_iter().map(call_diagnostic);
+        let Some(mut first) = calls.next() else {
+            return self.cone(ConeDiagnostic::Unsupported { reason: "unreported call diagnostic".into() });
+        };
+        // The others are reported by FirDelegatedPropertyChecker instead for delegate accessors.
+        if delegate.is_none() {
+            let file = self.file.id;
+            first.extra_diagnostics = calls.filter_map(|c| super::errors::cone_to_diagnostic(file, source, &ConeDiagnostic::Call(c))).collect();
         }
-        id
+        self.cone(ConeDiagnostic::Call(first))
     }
 
     fn type_arguments_of(&self, id: ExprId) -> Rc<[TypeArgument]> {
@@ -693,6 +691,7 @@ impl BodyResolver {
             delegate: None,
             convention: None,
             default_diagnostics: Vec::new(),
+            extra_diagnostics: Vec::new(),
         }));
         let name = self.callee_name_source(call).map(|(n, _)| n).unwrap_or_else(|| ktrs_sema::name::Name::new("<operator>"));
         self.set_callee(call, Reference::ConeError { name, diagnostic: d, source });
@@ -1527,6 +1526,7 @@ impl ResolutionHost for BodyResolver {
                 delegate: None,
                 convention: None,
                 default_diagnostics: Vec::new(),
+                extra_diagnostics: Vec::new(),
             }))),
             _ => None,
         };

@@ -323,9 +323,7 @@ impl BodyResolver {
             return id;
         }
         let source = self.e(id).source;
-        if let Some(diag) = super::errors::cone_to_diagnostic(self.file.id, source, &self.cone_diagnostics[diagnostic.idx()]) {
-            self.diagnostics.push(diag);
-        }
+        super::errors::cone_to_diagnostics(self.file.id, source, &self.cone_diagnostics[diagnostic.idx()], &mut self.diagnostics);
         let ty = self.ty(id);
         let error = ktrs_sema::hir::Diagnostic::new(ktrs_sema::hir::DiagnosticKind::Other, "top-level lambda");
         self.alloc(source, ExprKind::Error { diagnostic: error, expression: Some(id), non_expression: None }, ty)

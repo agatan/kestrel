@@ -103,6 +103,15 @@ pub fn cone_to_diagnostic(file: FileId, source: Source, d: &ConeDiagnostic) -> O
     cone_to_diagnostic_default_positioning(file, source, d).map(with_factory_positioning)
 }
 
+/// [`cone_to_diagnostic`] and the `extra_diagnostics` of a call's diagnostic: everything
+/// `toFirDiagnostics` reports for an error node.
+pub fn cone_to_diagnostics(file: FileId, source: Source, d: &ConeDiagnostic, out: &mut Vec<Diagnostic>) {
+    out.extend(cone_to_diagnostic(file, source, d));
+    if let ConeDiagnostic::Call(c) = d {
+        out.extend(c.extra_diagnostics.iter().cloned());
+    }
+}
+
 fn cone_to_diagnostic_default_positioning(file: FileId, source: Source, d: &ConeDiagnostic) -> Option<Diagnostic> {
     let mk = |factory: &'static str, args: Vec<String>, severity: Severity| Some(Diagnostic { file, source, positioning: Positioning::Default, factory, args, severity });
     match d {
@@ -136,11 +145,7 @@ fn cone_to_diagnostic_default_positioning(file: FileId, source: Source, d: &Cone
 /// The diagnostics of one resolved body (error nodes reachable from its root).
 pub fn body_diagnostics(file: FileId, b: &ResolvedBody, out: &mut Vec<Diagnostic>) {
     out.extend(b.diagnostics.iter().cloned());
-    let report = |out: &mut Vec<Diagnostic>, source: Source, id: ConeDiagnosticId| {
-        if let Some(d) = cone_to_diagnostic(file, source, b.cone(id)) {
-            out.push(d);
-        }
-    };
+    let report = |out: &mut Vec<Diagnostic>, source: Source, id: ConeDiagnosticId| cone_to_diagnostics(file, source, b.cone(id), out);
     for (tr, d) in &b.type_ref_errors {
         report(out, b.arena.type_ref(*tr).source, *d);
     }

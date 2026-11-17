@@ -13,7 +13,7 @@ use ktrs_sema::name::{known, Name};
 use ktrs_sema::symbols::{CallableKind, CallableSymbol, Signature};
 use ktrs_sema::typesystem::LanguageFeature;
 
-use crate::member_scopes::{self, ProcessorAction};
+use crate::member_scopes::{self, ProcessorAction, ScopeRef, ScopeSubstitutor};
 
 use super::super::atoms::{create_raw_atom, is_trailing_lambda_atom, AtomExpr, AtomRef, ConeResolutionAtom};
 use super::super::call_info::CallSite;
@@ -149,10 +149,12 @@ pub fn map_arguments(
         }
     }
     let is_indexed_set_operator = call_site_is_operator_call && function.kind() == CallableKind::Function && su::is_operator(function) && function.name() == known::SET;
+    let default_value_scope = default_value_scope(host, function, origin_scope);
     let mut p = Processor {
         function,
         signature,
         origin_scope,
+        default_value_scope,
         is_indexed_set_operator,
         look_in_context_parameters,
         state: State::PositionArguments,
@@ -186,6 +188,8 @@ struct Processor {
     function: CallableSymbol,
     signature: &'static Signature,
     origin_scope: Option<OriginScope>,
+    /// The scope `declaresDefaultValue` looks for overridden functions in.
+    default_value_scope: Option<ScopeRef>,
     is_indexed_set_operator: bool,
     look_in_context_parameters: bool,
     state: State,
@@ -350,7 +354,7 @@ impl Processor {
             if self.get(p).is_some() {
                 continue;
             }
-            if declares_default_value(self.function, self.origin_scope, index) {
+            if declares_default_value(self.function, self.default_value_scope, index) {
                 self.put(p, ResolvedCallArgument::DefaultArgument);
             } else if self.is_vararg(index) {
                 self.put(p, ResolvedCallArgument::VarargArgument(Vec::new()));
@@ -552,13 +556,30 @@ fn forbidden_named_arguments_target(f: CallableSymbol, origin_scope: Option<Orig
     }
 }
 
-/// `FirDefaultParameterResolver.declaresDefaultValue(function, originScope, index)`: the parameter
-/// or the corresponding parameter of an overridden function has a default value.
-fn declares_default_value(f: CallableSymbol, origin_scope: Option<OriginScope>, index: usize) -> bool {
+/// The type scope of `FirDefaultParametersResolver.declaresDefaultValue`: the origin scope when it
+/// is a type scope; for importing scopes (a member imported from an object) the scope of the
+/// containing class (`scopeForClass(ConeSubstitutor.Empty, ...)`).
+fn default_value_scope(host: &dyn ResolutionHost, f: CallableSymbol, origin_scope: Option<OriginScope>) -> Option<ScopeRef> {
+    match origin_scope? {
+        OriginScope::Type(s) => Some(s),
+        OriginScope::Importing { .. } if f.kind() == CallableKind::Function => {
+            let class_id = member_scopes::containing_class_lookup_tag(f)?;
+            let session = host.session();
+            let class = session.resolver.class_like(session.session, class_id)?;
+            Some(session.scope_session.scope_for_class(class, ScopeSubstitutor::EMPTY, class_id))
+        }
+        _ => None,
+    }
+}
+
+/// `FirDefaultParametersResolver.declaresDefaultValue(function, originScope, index)`: the parameter
+/// or the corresponding parameter of an overridden function has a default value (`scope` is
+/// [`default_value_scope`]).
+fn declares_default_value(f: CallableSymbol, scope: Option<ScopeRef>, index: usize) -> bool {
     if su::signature(f).value_parameters[index].has_default {
         return true;
     }
-    let Some(scope) = origin_scope.and_then(OriginScope::type_scope) else { return false };
+    let Some(scope) = scope else { return false };
     if f.kind() != CallableKind::Function {
         return false;
     }

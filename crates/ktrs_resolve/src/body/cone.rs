@@ -125,6 +125,10 @@ pub struct CallDiagnostic {
     /// that reports it (`reportDefaultDiagnostics`); the fields above are then not reported.
     /// Empty for other calls.
     pub default_diagnostics: Vec<crate::diagnostics::Diagnostic>,
+    /// The other diagnostics of `ConeDiagnostic.toFirDiagnostics` (e.g. one ARGUMENT_TYPE_MISMATCH
+    /// per mismatched argument), reported with this one: only if its error node stays in the
+    /// tree (an unchosen option of `a[i] += b` reports nothing).
+    pub extra_diagnostics: Vec<crate::diagnostics::Diagnostic>,
 }
 
 /// The kind of the `ConeDiagnostic` of an `iterator()` / `hasNext()` / `next()` / `componentN()`

@@ -1743,7 +1743,9 @@ impl BodyResolver {
         let mut set_args: Vec<ExprId> = index_args.iter().map(|a| a.expr).collect();
         set_args.push(operator_call);
         let set_call = self.build_operator_call(Name::identifier("set"), array_access_source, Source::NONE, receiver, set_args);
-        let set_call = self.transform_function_call_internal(set_call, ResolutionMode::ContextIndependent, CallResolutionMode::OptionForAugmentedAssignment);
+        // `resolveCandidateForAssignmentOperatorCall`: context-dependent like the other options, so
+        // an unchosen `set` is not completed (and reports nothing).
+        let set_call = self.transform_function_call_internal(set_call, ResolutionMode::CONTEXT_DEPENDENT, CallResolutionMode::OptionForAugmentedAssignment);
         let set_ok = self.candidate_is_successful(set_call) == Some(true);
         let choose_set = |this: &mut Self| {
             let r = this.xref(set_call);
