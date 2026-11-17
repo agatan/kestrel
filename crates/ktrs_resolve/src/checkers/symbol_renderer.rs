@@ -430,6 +430,11 @@ impl SymbolRenderer<'_> {
 
     /// The outer class type of an inner class constructor (`dispatchReceiverType`).
     fn inner_constructor_outer(&self, c: CallableSymbol) -> Option<TypeId> {
+        // Type alias constructors have no dispatch receiver type (their outer type is a receiver
+        // parameter, which constructors do not render).
+        if matches!(c.data().origin, Origin::Synthetic { kind: ktrs_sema::symbols::SyntheticKind::TypeAliasConstructor, .. }) {
+            return None;
+        }
         let class = c.data().dispatch_class.and_then(|id| self.r().class_like(self.session, id))?;
         if !self.r().class_status(class).has(sf::INNER) {
             return None;

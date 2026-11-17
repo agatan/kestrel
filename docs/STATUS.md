@@ -545,6 +545,63 @@ agents building), medians:
   3.3%, fingerprints 2.8%, member scopes 2.4%. Interned-id loads (`Values::slot`, `TypeId::data`,
   arenas) are ~10% of resolution samples, spread over every caller.
 
+**Merged 2026-11-17 (body conformance).** Lever: `scripts/conformance_triage.py REPORT` buckets
+the FP/FN lines of a conformance report by factory, directory and test, and classifies each test
+(`optin:<F>` for LANGUAGE opt-ins of features not stable in 2.4, `optout:<F>`, `optinApi`
+(ExperimentalExtendedContracts), `dir:<area>` (collection literals, context-sensitive resolution,
+PCLA, ...), `latestLV`, `stable`); `--valid` keeps tests kotlinc accepts (their FP are false
+errors), `--diff OLD NEW` compares two reports per factory. On d73e6be1 the body suite's 2,569 FP
+were 1,842 opt-in (CollectionLiterals 948, ContextSensitiveResolution 691), 102 experimental
+directories, 99 extended contracts, 10 latestLV and 513 stable (116 in valid code). The runner
+enabling CollectionLiterals/ContextSensitiveResolution everywhere is upstream's latest-LV
+configuration, not a runner bug; `KTRS_CONFORMANCE_LV=stable` now runs the 2.4 default
+configuration against the base expectations (precision 84.1%, recall 85.3% at the end). Fixed, all
+stable 2.4 behaviour checked against kotlinc 2.4.21: type alias constructors of inner classes
+(`x.OI()`, outer type as extension receiver); explicit backing fields (smart cast to the field
+type, field type and initializer scope, `publicApiInlineFunction`); `==` smart casts
+(`computeEqualsOverrideContract`, captured types); nested classes of local classes in type refs,
+a local class in its own supertypes and the resulting loop (was a stack overflow);
+NO_TYPE_ARGUMENTS_ON_RHS for uninferable bare types (was never reported, a false cast warning
+instead); no accessor bodies while an implicit property type is computed; imports of inherited
+Java statics. Body TP 7,003 -> 7,005, FP 2,569 -> 2,444 (stable 513 -> 414, valid code 116 -> 84),
+no factory up; checkers TP 9,459 -> 9,465, FP 515 -> 478, no FP up; everyday corpus unchanged
+(0 false alarms, 852/856); `cargo test --profile iter -p ktrs_resolve` 402 passed. Open: 46
+TYPE_INFERENCE_ONLY_INPUT_TYPES_ERROR FP in `tests/` are a runner artefact (upstream runs `tests/`
+with a minimal stdlib, not kotlin-stdlib); synthetic properties of Kotlin overrides with implicit
+return types (`fun foo() = text`); statics of a package-private Java superclass imported through a
+public subclass (INVISIBLE_REFERENCE, imported copies not ported); the default
+`LanguageVersionSettings` is 2.5 while kotlinc 2.4.21 defaults to 2.4.
+
+**Merged 2026-11-17 (Java interop typing).** Before = 3d65ac0b. Root causes: (1) the Kotlin-typed
+JDK collection members were already enhanced (`HashMap.put(K, V)` from the purely implemented
+`MutableMap`), but `java.util.HashMap<String, String>()` had type `HashMap<String!, String!>`:
+`prepareCustomReturnTypeSubstitutorForFunctionCall` (completion results writer) was not ported, so
+the flexible explicit-argument constraints of Java constructor and SAM constructor calls leaked into
+their type (`J<String>()` is `J<String>` in kotlinc); ported. (2) Members a Java class inherits from
+both a Java class and its purely implemented Kotlin interface (`LinkedHashMap.put`,
+`LinkedHashSet.add`) are intersection overrides, which kotlinc enhances when their key is a Java
+member (`isEnhanceableIntersection`); ported, without predefined signatures and for non-generic
+members only. `AbstractMap.put`, `Properties.put`, `Vector.add` and Java subclasses of `HashMap`
+stay flexible, as in kotlinc. (3) Exposed's missed PLATFORM_CLASS_MAPPED_TO_KOTLIN: inference was
+already right (`T := Integer!` for `<T> T get(int, Class<T>)` with `Integer::class.java`, in FIR
+too); the implicit-type-argument checker skipped flexible arguments, but `ConeKotlinType.classId`
+is that of the lower bound. Cases: everyday `java_interop/nullable_value_put_into_java_hash_map`,
+`java_interop/nullable_element_added_to_linked_hash_set`, `java_interop/valid/nullable_values_in_java_collections`,
+`java_interop/valid/platform_class_as_type_argument_of_java_generic_method`. Numbers: everyday
+verdict recall 622/623 -> 624/625, diagnostic recall 859/863 -> 861/865, 0 false alarms on 221
+valid cases, warnings 39/39; `cargo test --profile iter -p ktrs_resolve` 398 passed, 0 failed; checker
+conformance TP 9,530 -> 9,538 (NULL_FOR_NONNULL_TYPE +5, PLATFORM_CLASS_MAPPED_TO_KOTLIN +3), FP
+499 -> 507: the 8 new ones are INITIALIZER_TYPE_MISMATCH of `purelyImplementedCollection/{arrayList,sets}.kt`,
+missed before, now reported on the initializer where the dev test data marks `=` (the factory's
+known positioning gap at the default version; kotlinc 2.4.21 output on both files identical); body
+TP 7,047 -> 7,055, FP 2,433 unchanged. Public corpus: Exposed 0 errors, 507 warnings identical
+(498 before), 8 same position with 2.4.21 texts, 1 missed (was 10); moshi and detekt-pilot identical.
+Open: the last Exposed warning is PLATFORM_CLASS_MAPPED_TO_KOTLIN on the type argument of a class
+literal (`Array<Integer>::class.java`): HIR `ResolvedQualifier` keeps resolved type arguments only,
+so their type refs are never visited by type-ref checkers; enhanced intersection overrides carry no
+warning-level enhancement; `inheritedKtPrivateCls` (Java class extending a private Kotlin class)
+is still not ported.
+
 ## Current numbers
 
 Reference machine: 12-core Apple Silicon, 64 GB. "Real project" = a private 12k-file /

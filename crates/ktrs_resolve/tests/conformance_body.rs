@@ -15,7 +15,9 @@
 //! Cases run in child processes (`ktrs_conformance::shard`: `KTRS_CONFORMANCE_CHUNK` cases per
 //! child, `KTRS_CONFORMANCE_JOBS` children at once); a crashing case fails only its chunk.
 //! `// LANGUAGE` directives are applied on top of the latest-language-version configuration;
-//! cases toggling features resolution does not model are skipped.
+//! cases toggling features resolution does not model are skipped. `KTRS_CONFORMANCE_LV=stable`
+//! runs the default configuration instead (`LanguageVersion.LATEST_STABLE`, 2.4, against the
+//! base expectations): the one kotlinc 2.4 users compile with.
 //!
 //! `scripts/heavy.sh cargo test --release -p ktrs_resolve --test conformance_body -- --ignored --nocapture`
 
@@ -85,7 +87,23 @@ fn kotlin_repo() -> PathBuf {
         .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../third_party/kotlin"))
 }
 
-fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
+/// The test configuration modeled: the latest-language-version runners (default) or the
+/// default runners (`KTRS_CONFORMANCE_LV=stable`).
+#[derive(Clone, Copy, PartialEq)]
+enum Configuration {
+    LatestLv,
+    Stable,
+}
+
+fn configuration() -> Configuration {
+    match std::env::var("KTRS_CONFORMANCE_LV").as_deref() {
+        Err(std::env::VarError::NotPresent) | Ok("latest") => Configuration::LatestLv,
+        Ok("stable") => Configuration::Stable,
+        other => panic!("KTRS_CONFORMANCE_LV must be `latest` or `stable`, got {other:?}"),
+    }
+}
+
+fn collect(dir: &Path, config: Configuration, out: &mut Vec<PathBuf>) {
     let Ok(rd) = std::fs::read_dir(dir) else {
         return;
     };
@@ -93,7 +111,7 @@ fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
     entries.sort();
     for p in entries {
         if p.is_dir() {
-            collect(&p, out);
+            collect(&p, config, out);
         } else if let Some(name) = p.file_name().and_then(|n| n.to_str()) {
             if !name.ends_with(".kt") {
                 continue;
@@ -103,12 +121,11 @@ fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
                 // `.fir.kt`, `.ll.kt`, `.reversed.kt`, ... are variants of a base test.
                 continue;
             }
-            // The runner models the latest-language-version test configuration
-            // ([`latest_lv_settings`]), whose expectations differ from the base ones only in
-            // `.latestLV.kt` files.
+            // The expectations of the latest-language-version configuration
+            // ([`latest_lv_settings`]) differ from the base ones only in `.latestLV.kt` files.
             let latest = p.with_file_name(format!("{stem}.latestLV.kt"));
             let fir = p.with_file_name(format!("{stem}.fir.kt"));
-            out.push(if latest.exists() {
+            out.push(if latest.exists() && config == Configuration::LatestLv {
                 latest
             } else if fir.exists() {
                 fir
@@ -120,9 +137,22 @@ fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 struct UpstreamFeature {
-    /// `sinceVersion` is set (every version is at most the latest one).
-    by_version: bool,
+    /// `sinceVersion` (major, minor), `None` for features enabled only explicitly.
+    since: Option<(u8, u8)>,
     enabled_in_latest_lv_tests: bool,
+}
+
+/// `LanguageVersion.LATEST_STABLE` of the vendored test data's compiler.
+const LATEST_STABLE: (u8, u8) = (2, 4);
+
+impl UpstreamFeature {
+    fn enabled_by_default(&self, config: Configuration) -> bool {
+        match config {
+            // Every version is at most the latest one.
+            Configuration::LatestLv => self.since.is_some() || self.enabled_in_latest_lv_tests,
+            Configuration::Stable => self.since.is_some_and(|v| v <= LATEST_STABLE),
+        }
+    }
 }
 
 /// `LanguageFeature` entries of the Kotlin checkout
@@ -160,15 +190,18 @@ fn upstream_features(repo: &Path) -> BTreeMap<String, UpstreamFeature> {
             .unwrap_or("")
             .trim()
             .trim_start_matches("sinceVersion = ");
-        let by_version = since.starts_with("KOTLIN_");
+        let version = since.strip_prefix("KOTLIN_").map(|v| {
+            let (major, minor) = v.split_once('_').unwrap_or_else(|| panic!("{name}: sinceVersion {since:?}"));
+            (major.parse().expect("major version"), minor.parse().expect("minor version"))
+        });
         assert!(
-            by_version || since == "null",
+            version.is_some() || since == "null",
             "{name}: unexpected sinceVersion {since:?}"
         );
         out.insert(
             name.to_string(),
             UpstreamFeature {
-                by_version,
+                since: version,
                 enabled_in_latest_lv_tests: args.contains("enabledInLatestLVTests = true"),
             },
         );
@@ -198,6 +231,7 @@ fn apply_language_directive(
     settings: &mut LanguageVersionSettings,
     directive: &str,
     features: &BTreeMap<String, UpstreamFeature>,
+    config: Configuration,
 ) -> Result<(), &'static str> {
     for token in directive
         .split(|c: char| c.is_whitespace() || c == ',')
@@ -211,7 +245,7 @@ fn apply_language_directive(
         let Some(f) = features.get(name) else {
             return Err("unknown language feature");
         };
-        let default = f.by_version || f.enabled_in_latest_lv_tests;
+        let default = f.enabled_by_default(config);
         if on != default
             && !LanguageFeature::ALL
                 .iter()
@@ -261,6 +295,7 @@ struct Runner {
     root: PathBuf,
     classpath: Vec<PathBuf>,
     features: BTreeMap<String, UpstreamFeature>,
+    config: Configuration,
     dump: bool,
     trace: bool,
 }
@@ -282,6 +317,7 @@ impl Runner {
             root: kotlin_repo().join("compiler/testData/diagnostics"),
             classpath,
             features: upstream_features(&kotlin_repo()),
+            config: configuration(),
             dump: std::env::var_os("KTRS_CONFORMANCE_DUMP").is_some(),
             trace: std::env::var_os("KTRS_CONFORMANCE_TRACE").is_some(),
         })
@@ -290,8 +326,8 @@ impl Runner {
     /// The test files (sorted; `KTRS_CONFORMANCE_FILTER` / `KTRS_CONFORMANCE_EXCLUDE` applied).
     fn files(&self) -> Vec<PathBuf> {
         let mut files = Vec::new();
-        collect(&self.root.join("tests"), &mut files);
-        collect(&self.root.join("testsWithStdLib"), &mut files);
+        collect(&self.root.join("tests"), self.config, &mut files);
+        collect(&self.root.join("testsWithStdLib"), self.config, &mut files);
         if let Ok(filter) = std::env::var("KTRS_CONFORMANCE_FILTER") {
             files.retain(|p| p.to_string_lossy().contains(&filter));
         }
@@ -333,14 +369,20 @@ impl Runner {
         let Ok(case) = parse_test(&text, &name) else {
             return out.skip("markup");
         };
-        let mut language = latest_lv_settings(&self.features);
+        let mut language = match self.config {
+            Configuration::LatestLv => latest_lv_settings(&self.features),
+            Configuration::Stable => LanguageVersionSettings {
+                language_version: ktrs_sema::typesystem::LanguageVersion { major: LATEST_STABLE.0, minor: LATEST_STABLE.1 },
+                ..LanguageVersionSettings::default()
+            },
+        };
         let accepted = match skip(&case) {
             Some(r) => Err(r),
             None => case
                 .directives
                 .iter()
                 .filter(|(d, _)| d == "LANGUAGE")
-                .try_for_each(|(_, v)| apply_language_directive(&mut language, v, &self.features)),
+                .try_for_each(|(_, v)| apply_language_directive(&mut language, v, &self.features, self.config)),
         };
         if let Err(reason) = accepted {
             return out.skip(reason);

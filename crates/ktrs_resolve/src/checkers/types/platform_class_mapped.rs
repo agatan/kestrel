@@ -23,8 +23,8 @@ pub fn platform_class_mapped_to_kotlin_type_ref_checker(_ctx: &CheckerContext<'_
 /// `PlatformClassMappedToKotlinTypeRefChecker` on the type arguments the completion results
 /// writer adds to a call (`computeTypeArguments`): an inferred or `_` type argument is a resolved
 /// type ref too, with the callee's (fake `ImplicitTypeArgument`) or the placeholder's source.
-/// `ConeKotlinType.classId` is that of a class-like type only, so a flexible argument (a Java
-/// return type) is not reported.
+/// `ConeKotlinType.classId` is that of the lower bound, so a flexible argument (`T := Integer!`
+/// of a Java method `<T> T get(Class<T>)` called with `Integer::class.java`) is reported too.
 pub fn platform_class_mapped_to_kotlin_implicit_type_argument_checker(_ctx: &CheckerContext<'_>, e: &ExprNode<'_>, reporter: &mut Reporter<'_>) {
     let (callee, written, resolved) = match &e.expr.kind {
         ExprKind::QualifiedAccess { callee, type_arguments, resolved, .. } | ExprKind::Call { callee, type_arguments, resolved, .. } | ExprKind::CallableReference { callee, type_arguments, resolved, .. } => {
@@ -44,7 +44,7 @@ pub fn platform_class_mapped_to_kotlin_implicit_type_argument_checker(_ctx: &Che
             Some(TypeProjectionRef::Placeholder(s)) => *s,
             Some(_) => continue,
         };
-        let Some(TypeKind::Class { class, .. }) = argument.type_or_none().map(|t| t.kind()) else { continue };
+        let Some(TypeKind::Class { class, .. }) = argument.type_or_none().map(|t| t.lower_bound_if_flexible().kind()) else { continue };
         if source.node.is_none() {
             continue;
         }

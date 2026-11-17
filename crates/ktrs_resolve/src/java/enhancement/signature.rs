@@ -313,7 +313,7 @@ impl EnhancedSymbolsStorage {
             return *e;
         }
         let Some(info) = java_member_info(member) else { return member };
-        let enhanced = match enhance_member(self.session, member, info, overridden) {
+        let enhanced = match enhance_member(self.session, member, info, overridden, false) {
             Some((s, warnings)) => {
                 ENHANCED.insert(s, EnhancedMemberInfo { unenhanced: member, warnings });
                 s
@@ -322,6 +322,21 @@ impl EnhancedSymbolsStorage {
         };
         *self.cache.write().entry(member).or_insert(enhanced)
     }
+}
+
+/// `enhancedFunction` of an intersection override whose dispatch receiver is the Java class and
+/// whose key is an enhanced Java member (`isEnhanceableIntersection`): a Java class inheriting a
+/// Java member and the Kotlin member it overrides (`LinkedHashMap.put` from `HashMap` and from its
+/// purely implemented `MutableMap`) gets the Kotlin types. Not registered as an enhanced Java
+/// member: the copy stays an intersection override.
+pub fn enhanced_intersection_override(storage: &EnhancedSymbolsStorage, member: CallableSymbol, overridden: &[CallableSymbol]) -> CallableSymbol {
+    if let Some(e) = storage.cache.read().get(&member) {
+        return *e;
+    }
+    let key = crate::member_scopes::unwrap_fake_overrides(member);
+    let Some(java) = enhanced_member_info(key).and_then(|i| java_member_info(i.unenhanced)) else { return member };
+    let enhanced = enhance_member(storage.session, member, java, overridden, true).map_or(member, |(s, _)| s);
+    *storage.cache.write().entry(member).or_insert(enhanced)
 }
 
 /// The warnings of the enhanced Java member an overridden member was copied from.
@@ -464,11 +479,15 @@ fn parameter_annotations(class_info: &JavaClassInfo, kind: JavaMemberKind, index
 
 /// `enhance(original, name, precomputedOverridden)` for functions and constructors,
 /// `enhance(original, name)` for fields. `None` when the member is not enhanceable.
+/// `enhanceMethod` of a declared Java member, or of an intersection override in its Java class
+/// (`isEnhanceableIntersection`; `info` is then the Java declaration it was copied from, whose
+/// parameter annotations its parameters carry).
 fn enhance_member(
     session: &'static dyn JavaSession,
     member: CallableSymbol,
     info: &JavaMemberInfo,
     overridden: &[CallableSymbol],
+    intersection: bool,
 ) -> Option<(CallableSymbol, Option<EnhancementWarnings>)> {
     let class_info = java_class_info(info.class)?;
     let d = member.data();
@@ -484,7 +503,8 @@ fn enhance_member(
     let resolver = TypeQualifierResolver::new(session);
     let context = class_default_qualifiers(info.class);
     let annotations: &[AnnotationValue] = d.annotations.get().map_or(&[], |a| a);
-    let default_qualifiers = resolver.extract_and_merge_default_qualifiers(context, annotations, false);
+    // `computeDefaultQualifiers`: none for fake overrides.
+    let default_qualifiers = if intersection { None } else { resolver.extract_and_merge_default_qualifiers(context, annotations, false) };
     let is_annotation_class = class_info.java.is_annotation_type;
     let return_type = *d.return_type.get().expect("Java member return type");
 
@@ -521,6 +541,11 @@ fn enhance_member(
         .copied()
         .filter(|p| matches!(p.data().owner.get(), Some(TypeParamOwner::Callable(c)) if *c == member))
         .collect();
+    // The copied type parameters of a generic intersection override have no Java bounds to
+    // enhance from here; such members keep their flexible signature.
+    if intersection && !own_params.is_empty() {
+        return None;
+    }
     let own_java_params: &[ktrs_java::model::JavaTypeParameter] = match info.kind {
         JavaMemberKind::Method(i) => &class_info.java.methods[i].type_parameters,
         JavaMemberKind::Constructor(i) => &class_info.java.constructors[i].type_parameters,
@@ -539,7 +564,10 @@ fn enhance_member(
             .collect()
     };
 
+    // The JVM descriptor of an intersection override (with the substituted types) is not
+    // computed; none of the predefined signatures is inherited without being declared.
     let predefined = match info.kind {
+        _ if intersection => None,
         JavaMemberKind::Method(i) => predefined_info(info.class.class_id(), &class_info.java, &class_info.java.methods[i], session),
         _ => None,
     };
@@ -691,6 +719,11 @@ fn enhance_member(
     let mut data = CallableData::new(d.kind, d.id, d.origin);
     data.dispatch_class = d.dispatch_class;
     data.dispatch_receiver_type = d.dispatch_receiver_type;
+    if intersection {
+        // `FirIntersectionOverrideFunctionSymbol(methodId, overriddenMembers)`.
+        data.original = d.original;
+        data.intersections = overridden.iter().copied().collect();
+    }
     let mut tps: Vec<TypeParamId> = d.type_parameters.iter().copied().filter(|p| !own_params.contains(p)).collect();
     tps.extend(new_params.iter().copied());
     data.type_parameters = tps.into_boxed_slice();
