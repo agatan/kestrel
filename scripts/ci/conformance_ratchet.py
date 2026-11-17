@@ -12,7 +12,7 @@ factory and `path:offset` relative to the Kotlin checkout (the snippet after it 
 are counted, as the suites score positions as multisets. A CRASH line (`CRASH path: reason`, one
 per case that panicked, had a file with an internal error, or killed its child process) is keyed by
 its kind and path only: the reason (panic message) may change without the case being fixed. A
-VERDICT line (`VERDICT false-error|missed-error path`, checker suite: ktrs's verdict on the whole
+VERDICT line (`VERDICT false-error|missed-error|unmarked-error path`, checker suite: ktrs's verdict on the whole
 test, any error of any factory, differs from kotlinc's) is keyed by kind and path.
 """
 
@@ -25,7 +25,7 @@ ROOT = os.path.normpath(os.path.join(os.path.dirname(__file__), "../.."))
 BASELINES = os.path.join(ROOT, "crates/ktrs_resolve/tests/conformance_baseline")
 LINE = re.compile(r"^(FP|FN) (\S+) (\S+)")
 CRASH = re.compile(r"^CRASH (\S+): ")
-VERDICT = re.compile(r"^VERDICT (false-error|missed-error) (\S+)$")
+VERDICT = re.compile(r"^VERDICT (false-error|missed-error|unmarked-error) (\S+)$")
 # Test paths start at the upstream `compiler/testData/` directory wherever the checkout lives.
 UPSTREAM = re.compile(r"^.*?(?=compiler/testData/)")
 
@@ -100,10 +100,12 @@ def main():
     crash = lambda c: sum(n for k, n in c.items() if k.startswith("CRASH "))
     false_error = lambda c: sum(n for k, n in c.items() if k.startswith("VERDICT false-error "))
     missed_error = lambda c: sum(n for k, n in c.items() if k.startswith("VERDICT missed-error "))
+    unmarked_error = lambda c: sum(n for k, n in c.items() if k.startswith("VERDICT unmarked-error "))
     verdicts = ""
     if false_error(baseline) + false_error(current) + missed_error(baseline) + missed_error(current):
         verdicts = (f", false-error tests {false_error(baseline)} -> {false_error(current)}, "
-                    f"missed-error tests {missed_error(baseline)} -> {missed_error(current)}")
+                    f"missed-error tests {missed_error(baseline)} -> {missed_error(current)}, "
+                    f"unmarked-error tests {unmarked_error(baseline)} -> {unmarked_error(current)}")
     print(f"{suite}: FP {fp(baseline)} -> {fp(current)}, FN {fn(baseline)} -> {fn(current)}, "
           f"CRASH {crash(baseline)} -> {crash(current)}{verdicts}; "
           f"{sum(new.values())} new, {sum(gone.values())} gone")

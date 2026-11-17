@@ -150,36 +150,68 @@ pub struct Outcome {
     /// the test data), and those with an identical message. Not part of the scores.
     pub messages_compared: usize,
     pub messages_identical: usize,
-    /// Per-test verdicts, keyed `<kotlinc>/<ktrs>` with `accept`/`reject` (see [`verdict_line`]).
+    /// Per-test verdicts, keyed `<kotlinc>/<ktrs>`: kotlinc `accept`/`reject`/`unmarked`, ktrs
+    /// `accept`/`reject` (see [`verdict_line`]).
     pub verdicts: BTreeMap<String, usize>,
     /// `FP`/`FN`/`CRASH`/`VERDICT`/`MSG` lines.
     pub report: String,
 }
 
-/// kotlinc's verdict on a test of the diagnostic test data: `RUN_PIPELINE_TILL: BACKEND` means the
-/// test compiles (kotlinc reports no error), `FRONTEND` that it stops with errors; `None` for a
-/// test without the directive.
-pub fn kotlinc_rejects(text: &str) -> Option<bool> {
+/// kotlinc's verdict on a test of the diagnostic test data (see [`kotlinc_verdict`]).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum KotlincVerdict {
+    /// `RUN_PIPELINE_TILL: BACKEND`: kotlinc compiles the test.
+    Accepts,
+    /// `RUN_PIPELINE_TILL: FRONTEND` and the markup expects an error: kotlinc's frontend rejects it.
+    Rejects,
+    /// `RUN_PIPELINE_TILL: FRONTEND` without any error in the markup: the frontend accepts the
+    /// test's code; the pipeline stops for another reason (an error in the CHECK_TYPE helper
+    /// `checkType.kt`, a backend failure). Not a missed error.
+    FrontendWithoutErrorMarkup,
+}
+
+impl KotlincVerdict {
+    fn key(self) -> &'static str {
+        match self {
+            KotlincVerdict::Accepts => "accept",
+            KotlincVerdict::Rejects => "reject",
+            KotlincVerdict::FrontendWithoutErrorMarkup => "unmarked",
+        }
+    }
+}
+
+/// kotlinc's verdict on a test from its `RUN_PIPELINE_TILL` directive; `markup_has_error`: the
+/// test's `<!FACTORY!>` markup contains an error-severity factory. `None` for a test without the
+/// directive, and for one with `IGNORE_ERRORS`, whose backend runs on code with errors
+/// (`RUN_PIPELINE_TILL: BACKEND` with expected errors).
+pub fn kotlinc_verdict(text: &str, markup_has_error: bool) -> Option<KotlincVerdict> {
+    if text.lines().any(|l| l.strip_prefix("//").is_some_and(|d| d.trim() == "IGNORE_ERRORS")) {
+        return None;
+    }
     text.lines().find_map(|l| {
         let rest = l.strip_prefix("//")?.trim_start().strip_prefix("RUN_PIPELINE_TILL:")?.trim();
         match rest {
-            "BACKEND" => Some(false),
-            "FRONTEND" => Some(true),
+            "BACKEND" => Some(KotlincVerdict::Accepts),
+            "FRONTEND" if markup_has_error => Some(KotlincVerdict::Rejects),
+            "FRONTEND" => Some(KotlincVerdict::FrontendWithoutErrorMarkup),
             _ => None,
         }
     })
 }
 
-/// Counts the verdict of one test (kotlinc's from [`kotlinc_rejects`], ktrs's: whether it reported
+/// Counts the verdict of one test (kotlinc's from [`kotlinc_verdict`], ktrs's: whether it reported
 /// any error) and returns its report line when they differ: `VERDICT false-error <path>` (kotlinc
-/// compiles the test, ktrs reports an error: a user would be blocked) or `VERDICT missed-error
-/// <path>` (kotlinc rejects it, ktrs reports no error: a broken build would pass).
-pub fn verdict_line(out: &mut Outcome, path: &std::path::Path, kotlinc_rejects: bool, ktrs_rejects: bool) -> Option<String> {
-    let word = |r: bool| if r { "reject" } else { "accept" };
-    *out.verdicts.entry(format!("{}/{}", word(kotlinc_rejects), word(ktrs_rejects))).or_default() += 1;
-    match (kotlinc_rejects, ktrs_rejects) {
-        (false, true) => Some(format!("VERDICT false-error {}\n", path.display())),
-        (true, false) => Some(format!("VERDICT missed-error {}\n", path.display())),
+/// compiles the test, ktrs reports an error: a user would be blocked), `VERDICT missed-error
+/// <path>` (kotlinc rejects it, ktrs reports no error: a broken build would pass) or `VERDICT
+/// unmarked-error <path>` (ktrs reports an error in a [`KotlincVerdict::FrontendWithoutErrorMarkup`]
+/// test).
+pub fn verdict_line(out: &mut Outcome, path: &std::path::Path, kotlinc: KotlincVerdict, ktrs_rejects: bool) -> Option<String> {
+    let ktrs = if ktrs_rejects { "reject" } else { "accept" };
+    *out.verdicts.entry(format!("{}/{ktrs}", kotlinc.key())).or_default() += 1;
+    match (kotlinc, ktrs_rejects) {
+        (KotlincVerdict::Accepts, true) => Some(format!("VERDICT false-error {}\n", path.display())),
+        (KotlincVerdict::Rejects, false) => Some(format!("VERDICT missed-error {}\n", path.display())),
+        (KotlincVerdict::FrontendWithoutErrorMarkup, true) => Some(format!("VERDICT unmarked-error {}\n", path.display())),
         _ => None,
     }
 }
@@ -300,6 +332,10 @@ impl Outcome {
                 100.0 * n("reject/accept") as f64 / rejects.max(1) as f64,
                 100.0 * (n("accept/accept") + n("reject/reject")) as f64 / (accepts + rejects).max(1) as f64
             );
+            let unmarked = n("unmarked/accept") + n("unmarked/reject");
+            if unmarked > 0 {
+                println!("VERDICTS FRONTEND without error markup {unmarked}: ktrs errors {}", n("unmarked/reject"));
+            }
         }
     }
 }

@@ -116,6 +116,22 @@ pub fn override_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, reporter: &m
     }
 }
 
+/// `visibilityChecker.isVisible(overridden, ..., dispatchReceiver = null,
+/// skipCheckForContainingClassVisibility = true)` from a member of the subclass: protected members
+/// are visible there, internal ones in the same or a friend module, Java package-private ones in
+/// the same package.
+fn is_visible_from_subclass(ctx: &CheckerContext<'_>, member: CallableSymbol, overridden: CallableSymbol) -> bool {
+    match status(overridden).visibility {
+        Visibility::Private | Visibility::PrivateToThis => false,
+        Visibility::Internal => match overridden.data().origin.session() {
+            Some(s) => s == ctx.session || ctx.r.session(ctx.session).friends.contains(&s),
+            None => false,
+        },
+        Visibility::PackagePrivate => Some(overridden.data().id.package) == member.data().dispatch_class.map(|c| c.package()),
+        _ => true,
+    }
+}
+
 fn check_member(
     ctx: &CheckerContext<'_>,
     arena: crate::checkers::context::Arena<'_>,
@@ -149,7 +165,7 @@ fn check_member(
         if overridden.is_empty() || override_can_be_omitted(ctx, &overridden, scope_session) {
             return;
         }
-        let Some(o) = overridden.first().map(|o| member_scopes::original_or_self(*o)) else { return };
+        let Some(o) = overridden.iter().map(|o| member_scopes::original_or_self(*o)).find(|o| is_visible_from_subclass(ctx, member, *o)) else { return };
         let Some(owner) = member_scopes::containing_class_lookup_tag(o) else { return };
         reporter.report(source, "VIRTUAL_MEMBER_HIDDEN", vec![member.name().as_str().into(), owner.short_name().as_str().into()]);
         return;

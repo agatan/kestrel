@@ -72,6 +72,10 @@ pub enum CallToPotentiallyHiddenSymbolResult {
 /// (`List.getFirst` and other JDK members Kotlin hides in their declaring class).
 pub fn hidden_status_of_call(s: CallableSymbol, is_super_call: bool, is_call_to_override: bool) -> CallToPotentiallyHiddenSymbolResult {
     use CallToPotentiallyHiddenSymbolResult as R;
+    // `isHiddenToOvercomeSignatureClash` (fake overrides copy the attribute of their original).
+    if super::special::is_hidden_to_overcome_signature_clash(crate::member_scopes::unwrap_fake_overrides(s)) {
+        return R::Hidden;
+    }
     let Some(status) = hidden_everywhere_beside_super_calls_status(crate::member_scopes::original_or_self(s)) else { return R::Visible };
     match status {
         JdkMemberStatus::Hidden if is_super_call => R::Visible,

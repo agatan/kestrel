@@ -71,7 +71,7 @@ pub fn reified_type_parameter_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>
         reporter.report(d.decl.source, "REIFIED_TYPE_PARAMETER_NO_INLINE", vec![]);
     }
     if matches!(container.decl.kind, DeclKind::TypeAlias { .. }) {
-        reporter.report(d.decl.source, "REIFIED_TYPE_PARAMETER_ON_ALIAS", vec![]);
+        reporter.report_deprecation(d.decl.source, "REIFIED_TYPE_PARAMETER_ON_ALIAS", vec![], ctx.language());
     }
 }
 
@@ -317,7 +317,7 @@ pub fn inline_property_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, repor
     let Some(status) = symbol.data().status.get().copied() else { return };
     if has_backing_field(ctx, d.arena, p, symbol, &status) || p.delegate.is_some() {
         if d.decl.source.kind == SrcKind::Desugared(ktrs_sema::hir::Desugaring::PropertyFromParameter) {
-            reporter.report(d.decl.source, "INLINE_PROPERTY_WITH_BACKING_FIELD_DEPRECATION", vec![]);
+            reporter.report_deprecation(d.decl.source, "INLINE_PROPERTY_WITH_BACKING_FIELD_DEPRECATION", vec![], ctx.language());
         } else {
             reporter.report(d.decl.source, "INLINE_PROPERTY_WITH_BACKING_FIELD", vec![]);
         }
@@ -358,8 +358,10 @@ pub fn inline_body_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, reporter:
             if e.expr.source.node.is_none() {
                 return;
             }
-            InlineBody { ctx, inline_function }.check_visibility_and_access(e, setter, Some(property), reporter);
-            check_recursion(ctx, inline_function, setter, e.expr.source, reporter);
+            if !ctx.inline_body_suppressed {
+                InlineBody { ctx, inline_function }.check_visibility_and_access(e, setter, Some(property), reporter);
+                check_recursion(ctx, inline_function, setter, e.expr.source, reporter);
+            }
             return;
         }
         _ => return,
@@ -368,8 +370,10 @@ pub fn inline_body_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, reporter:
         return;
     }
     let body = InlineBody { ctx, inline_function };
-    body.check_visibility_and_access(e, target, None, reporter);
-    check_recursion(ctx, inline_function, target, e.expr.source, reporter);
+    if !ctx.inline_body_suppressed {
+        body.check_visibility_and_access(e, target, None, reporter);
+        check_recursion(ctx, inline_function, target, e.expr.source, reporter);
+    }
     body.check_inlinable_parameters(e, target, reporter);
 }
 

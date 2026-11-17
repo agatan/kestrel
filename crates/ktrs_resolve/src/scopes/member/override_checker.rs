@@ -155,7 +155,11 @@ impl StandardOverrideChecker {
         if cs.value_parameters.len() != bs.value_parameters.len() {
             return false;
         }
-        // `isHiddenToOvercomeSignatureClash` is a Java-only attribute (Java facade).
+        // `isHiddenToOvercomeSignatureClash` (a renamed `charAt` copy next to a declared `get`; fake
+        // overrides copy the attribute of their original).
+        if crate::java::special::is_hidden_to_overcome_signature_clash(super::unwrap_fake_overrides(base_declaration)) {
+            return false;
+        }
         let Some(substitutor) = self.build_type_parameters_substitutor_if_compatible(override_candidate, base_declaration, false) else {
             return false;
         };

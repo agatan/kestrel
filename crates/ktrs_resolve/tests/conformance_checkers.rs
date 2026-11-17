@@ -4,12 +4,21 @@
 //! and checked; the factories of ported checkers ([`FACTORIES`]) are scored in all positions.
 //! Reports precision and recall per factory and the mismatches (`FP`/`FN` lines) to
 //! `$KTRS_CONFORMANCE_OUT` when set; `KTRS_CONFORMANCE_FILTER` restricts the run to test paths
-//! containing it. Cases run in child processes (`ktrs_conformance::shard`).
+//! containing it; `KTRS_CONFORMANCE_DUMP` prints the errors of each case (stderr). Cases run in child processes (`ktrs_conformance::shard`).
+//! Configuration of the default runners: `LanguageVersion.LATEST_STABLE` (2.4) with the test's
+//! `// LANGUAGE` directives applied (`common/language.rs`, as `KTRS_CONFORMANCE_LV=stable` of the
+//! body suite; tests toggling a feature ktrs does not model are skipped); the Java sources of a
+//! test are compiled with it. Per test, the verdict (`VERDICT` lines): kotlinc's from
+//! `RUN_PIPELINE_TILL`, ktrs's = any error of any factory.
 //!
 //! `cargo test --release -p ktrs_resolve --test conformance_checkers -- --ignored --nocapture`
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+#[path = "common/language.rs"]
+mod language;
+use language::{case_settings, upstream_features, Configuration, UpstreamFeature};
 
 use ktrs_conformance::shard::Outcome;
 use ktrs_conformance::{parse_test, Diag, TestCase};
@@ -695,9 +704,8 @@ fn skip(case: &TestCase) -> Option<&'static str> {
             "TARGET_BACKEND" | "TARGET_PLATFORM" if !v.contains("JVM") => {
                 return Some("non-JVM target")
             }
-            "LANGUAGE" | "API_VERSION" | "LANGUAGE_VERSION" | "LANGUAGE_FEATURE_TOGGLED" => {
-                return Some("language settings")
-            }
+            // `LANGUAGE` and `LANGUAGE_FEATURE_TOGGLED` are applied by the runner ([`case_settings`]).
+            "API_VERSION" | "LANGUAGE_VERSION" => return Some("language version"),
             "FIR_DISABLE_LAZY_RESOLVE_CHECKS"
             | "IGNORE_FIR"
             | "IGNORE_K2"
@@ -719,17 +727,12 @@ fn skip(case: &TestCase) -> Option<&'static str> {
     None
 }
 
-/// The default language version (that of the ported compiler).
-fn language_settings() -> LanguageVersionSettings {
-    LanguageVersionSettings::default()
-}
-
-/// [`language_settings`] with the analysis flags of the case: explicit API mode of the
-/// `testsWithExplicitApi` / `testsWithExplicitReturnTypes` suites (STRICT, as their upstream
-/// test classes configure it) and of `// EXPLICIT_API_MODE:`.
-fn case_language_settings(path: &Path, root: &Path, case: &TestCase) -> LanguageVersionSettings {
+/// The case's language settings ([`case_settings`]) with the analysis flags of the case:
+/// explicit API mode of the `testsWithExplicitApi` / `testsWithExplicitReturnTypes` suites
+/// (STRICT, as their upstream test classes configure it) and of `// EXPLICIT_API_MODE:`.
+fn case_language_settings(path: &Path, root: &Path, case: &TestCase, language: &LanguageVersionSettings) -> LanguageVersionSettings {
     use ktrs_resolve::session::ExplicitApiMode;
-    let mut s = language_settings();
+    let mut s = language.clone();
     if path.starts_with(root.join("tests/testsWithExplicitApi")) {
         s.explicit_api_mode = ExplicitApiMode::Strict;
     }
@@ -771,6 +774,8 @@ fn checkers_conformance() {
         files.retain(|p| p.to_string_lossy().contains(&filter));
     }
     let settings = DiagnosticSettings::default();
+    // The default runners: `LanguageVersion.LATEST_STABLE` plus the test's `LANGUAGE` directives.
+    let features = upstream_features(&kotlin_repo());
     let total = ktrs_conformance::shard::drive("checkers_conformance", &files, |range| {
         let mut out = Outcome::default();
         // The checkers recurse over deep expressions like body resolution does.
@@ -781,7 +786,7 @@ fn checkers_conformance() {
             .expect("thread pool");
         pool.install(|| {
             for path in &files[range] {
-                let c = match run_case(path, &root, &classpath, &settings) {
+                let c = match run_case(path, &root, &classpath, &settings, &features) {
                     Ok(c) => c,
                     Err(reason) => {
                         out.skip(reason);
@@ -815,9 +820,23 @@ fn checkers_conformance() {
                         }
                         // The verdict, all factories counted (scored or not).
                         let text = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-                        if let Some(rejects) = ktrs_conformance::shard::kotlinc_rejects(&text) {
+                        // `FRONTEND` means rejected only when the markup expects an error (factory
+                        // table severities, deprecation factories by their `_ERROR` form, and the
+                        // parser's SYNTAX) or `DIAGNOSTICS: -F` hides an error factory from it.
+                        let is_error = |name: &str| {
+                            name == "SYNTAX"
+                                || ktrs_resolve::checkers::factory::find(name).is_some_and(|f| f.severity == ktrs_resolve::checkers::factory::FactorySeverity::Error)
+                        };
+                        let markup_has_error = case.expected.iter().any(|d| is_error(&d.name)) || disabled.iter().any(|d| is_error(d));
+                        if let Some(kotlinc) = ktrs_conformance::shard::kotlinc_verdict(&text, markup_has_error) {
                             let ktrs_rejects = actual.iter().any(|d| d.4.starts_with("error:"));
-                            if let Some(line) = ktrs_conformance::shard::verdict_line(&mut out, path, rejects, ktrs_rejects) {
+                            if std::env::var_os("KTRS_CONFORMANCE_DUMP").is_some() {
+                                for (file, start, end, factory, message) in actual.iter().filter(|d| d.4.starts_with("error:")) {
+                                    let t = &case.files[*file].text[*start as usize..*end as usize];
+                                    eprintln!("ERROR {} {}:{start} {factory} `{}` {message}", path.display(), case.files[*file].name, t.lines().next().unwrap_or(""));
+                                }
+                            }
+                            if let Some(line) = ktrs_conformance::shard::verdict_line(&mut out, path, kotlinc, ktrs_rejects) {
                                 out.report.push_str(&line);
                             }
                         }
@@ -978,6 +997,7 @@ fn run_case(
     root: &Path,
     classpath: &[PathBuf],
     settings: &DiagnosticSettings,
+    features: &BTreeMap<String, UpstreamFeature>,
 ) -> Result<Result<(TestCase, Actual, Vec<String>, Vec<String>), String>, &'static str> {
     if std::env::var_os("KTRS_CONFORMANCE_TRACE").is_some() {
         eprintln!("CASE {}", path.display());
@@ -1015,6 +1035,7 @@ fn run_case(
     if let Some(reason) = skip(&case) {
         return Err(reason);
     }
+    let language = case_settings(&case.directives, Configuration::Stable, features)?;
     // Kotlin's JvmDiagnosticConfiguration disables DEFAULT_UNUSED_DIAGNOSTICS
     // by default, enabling them for these suites and through DIAGNOSTICS: +NAME.
     let unused_enabled = ["tests/crv", "tests/crvFull", "tests/controlFlowAnalysis", "tests/extraCheckers"]
@@ -1044,7 +1065,7 @@ fn run_case(
             files: Vec::new(),
             dependencies: Vec::new(),
             friends: Vec::new(),
-            language: case_language_settings(path, root, &case),
+            language: case_language_settings(path, root, &case, &language),
         })
         .collect();
     // `// MODULE: name(dependencies)(friends)(dependsOn)`.
@@ -1135,10 +1156,11 @@ fn run_case(
         dir
     });
     let project = build(&modules, classpath);
-    // `// OPT_IN: a.B, c.D` (the `-opt-in` compiler argument).
+    // `// OPT_IN: a.B, c.D` or `a.B c.D` (the `-opt-in` compiler argument; values split as
+    // `RegisteredDirectivesParser.SPACES_PATTERN`).
     let mut case_settings = settings.clone();
     if let Some(v) = case.directive("OPT_IN") {
-        case_settings.opt_in.extend(v.split(',').map(|m| m.trim().to_string()).filter(|m| !m.is_empty()));
+        case_settings.opt_in.extend(v.split(|c: char| c == ',' || c.is_whitespace()).filter(|m| !m.is_empty()).map(str::to_string));
     }
     let settings = &case_settings;
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {

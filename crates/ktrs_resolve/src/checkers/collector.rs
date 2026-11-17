@@ -126,9 +126,11 @@ impl<'c, 'a> Collector<'c, 'a> {
         self.ctx.containing_declarations.push(Containing { arena, id, decl, symbol });
         let callable = node.callable();
         let saved_inline = self.ctx.inline_function;
+        let saved_body_suppressed = self.ctx.inline_body_suppressed;
         if let Some(c) = callable {
             if is_inline(c, &self.ctx) {
                 self.ctx.inline_function = Some(c);
+                self.ctx.inline_body_suppressed = false;
             }
         }
         for &a in &decl.annotations {
@@ -230,7 +232,14 @@ impl<'c, 'a> Collector<'c, 'a> {
             DeclKind::Field { initializer, .. } => self.visit_code(arena, *initializer),
             DeclKind::ValueParameter(p) => {
                 if let Some(d) = p.default_value {
+                    // `shouldSuppressInlineContextAt`: a lambda that is the default value of a
+                    // `noinline` parameter is not part of the inline function's body.
+                    let suppress = p.is_noinline
+                        && super::expression::type_mismatch::code_root(&self.ctx, arena, d).is_some_and(|root| matches!(root.expr.kind, ExprKind::AnonymousFunction(_)));
+                    let saved = self.ctx.inline_body_suppressed;
+                    self.ctx.inline_body_suppressed = saved || suppress;
                     self.visit_code(arena, d);
+                    self.ctx.inline_body_suppressed = saved;
                 }
             }
             DeclKind::TypeParameter(tp) => {
@@ -271,6 +280,7 @@ impl<'c, 'a> Collector<'c, 'a> {
             }
         }
         self.ctx.inline_function = saved_inline;
+        self.ctx.inline_body_suppressed = saved_body_suppressed;
         self.ctx.containing_declarations.pop();
     }
 

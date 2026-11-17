@@ -224,7 +224,7 @@ impl SimpleImportingScope {
         process_classifiers_from_imports(r, session, None, imports, &|_, _| false, f);
     }
 
-    pub fn process_callables_by_name(&self, r: &Resolver, session: SessionId, scope_session: Option<&'static crate::member_scopes::ScopeSession>, name: Name, f: &mut dyn FnMut(CallableSymbol)) {
+    pub fn process_callables_by_name(&self, r: &Resolver, session: SessionId, scope_session: Option<&'static crate::member_scopes::ScopeSession>, name: Name, f: &mut dyn FnMut(CallableSymbol, Option<ClassSymbol>)) {
         let Some(imports) = self.simple_imports.get(&name) else { return };
         process_callables_from_imports(r, session, scope_session, None, imports, &|_, _| false, f);
     }
@@ -238,7 +238,7 @@ impl StarImportingScope {
         process_classifiers_from_imports(r, session, Some(name), &self.star_imports, &|i, n| self.is_excluded(i, n), f);
     }
 
-    pub fn process_callables_by_name(&self, r: &Resolver, session: SessionId, scope_session: Option<&'static crate::member_scopes::ScopeSession>, name: Name, f: &mut dyn FnMut(CallableSymbol)) {
+    pub fn process_callables_by_name(&self, r: &Resolver, session: SessionId, scope_session: Option<&'static crate::member_scopes::ScopeSession>, name: Name, f: &mut dyn FnMut(CallableSymbol, Option<ClassSymbol>)) {
         process_callables_from_imports(r, session, scope_session, Some(name), &self.star_imports, &|i, n| self.is_excluded(i, n), f);
     }
 }
@@ -246,8 +246,9 @@ impl StarImportingScope {
 /// `processCallablesFromImportsByName` (functions and properties together). Members of an
 /// imported object come from its use-site member scope (`getStaticsScope` of an object; inherited
 /// members included), statics of Java classes from their static scope (inherited statics
-/// included), statics of other classes from their declared members (the imported copies of
-/// `buildImportedVersion` are not created yet).
+/// included), statics of other classes from their declared members. Instead of the imported copies
+/// of `buildImportedVersion`, `f` gets the class a member of an object or a static was imported
+/// through (`importedFromObjectOrStaticData.objectClassId`; enum entries get no copy).
 fn process_callables_from_imports(
     r: &Resolver,
     session: SessionId,
@@ -255,8 +256,9 @@ fn process_callables_from_imports(
     name: Option<Name>,
     imports: &[ResolvedImport],
     is_excluded: &dyn Fn(&ResolvedImport, Name) -> bool,
-    f: &mut dyn FnMut(CallableSymbol),
+    f: &mut dyn FnMut(CallableSymbol, Option<ClassSymbol>),
 ) {
+    let is_static = |c: CallableSymbol| c.data().status.get().is_some_and(|s| s.has(ktrs_sema::symbols::status_flags::STATIC));
     for import in imports {
         let Some(imported_name) = name.or_else(|| import.imported_name()) else { continue };
         if is_excluded(import, imported_name) {
@@ -267,31 +269,33 @@ fn process_callables_from_imports(
             // (`import pkg.Alias.*` of enum entries, KT-76746).
             if let Some(owner) = r.class_like(session, parent).and_then(|c| fully_expanded_class(r, session, c)) {
                 let is_object = r.class_kind(owner) == Some(ClassKind::Object);
+                let mut imported = |c: CallableSymbol| {
+                    let copied = (is_object || is_static(c)) && c.kind() != ktrs_sema::symbols::CallableKind::EnumEntry;
+                    f(c, copied.then_some(owner))
+                };
                 if let (true, Some(ss)) = (is_object, scope_session) {
                     let scope = ss.unsubstituted_scope(owner);
-                    scope.process_functions_by_name(imported_name, &mut *f);
-                    scope.process_properties_by_name(imported_name, &mut *f);
+                    scope.process_functions_by_name(imported_name, &mut imported);
+                    scope.process_properties_by_name(imported_name, &mut imported);
                     continue;
                 }
                 // `getStaticsScope` of a Java class: its statics and those it inherits
                 // (`import pkg.Sub.CONSTANT` of a constant declared in a superclass).
                 if let (true, Some(ss)) = (owner.data().origin.is_java(), scope_session) {
                     if let Some(scope) = ss.static_callable_member_scope(owner) {
-                        scope.process_functions_by_name(imported_name, &mut *f);
-                        scope.process_properties_by_name(imported_name, &mut *f);
+                        scope.process_functions_by_name(imported_name, &mut imported);
+                        scope.process_properties_by_name(imported_name, &mut imported);
                         continue;
                     }
                 }
                 if let Some(members) = crate::java::facade::class_members(owner) {
                     if let Some(v) = members.static_callables.get(&imported_name) {
-                        v.iter().copied().for_each(&mut *f);
+                        v.iter().copied().for_each(&mut imported);
                     }
                     if let Some(v) = members.callables.get(&imported_name) {
                         for c in v {
-                            let is_static = c.data().status.get().is_some_and(|s| s.has(ktrs_sema::symbols::status_flags::STATIC))
-                                || c.kind() == ktrs_sema::symbols::CallableKind::EnumEntry;
-                            if is_object || is_static {
-                                f(*c);
+                            if is_object || is_static(*c) || c.kind() == ktrs_sema::symbols::CallableKind::EnumEntry {
+                                imported(*c);
                             }
                         }
                     }
@@ -302,7 +306,7 @@ fn process_callables_from_imports(
         if imported_name.is_special() || !imported_name.as_str().is_empty() {
             let mut out = Callables::new();
             r.top_level_callables(session, import.package_fq_name, imported_name, &mut out);
-            out.into_iter().for_each(&mut *f);
+            out.into_iter().for_each(|c| f(c, None));
         }
     }
 }

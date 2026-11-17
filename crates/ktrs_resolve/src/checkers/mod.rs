@@ -91,6 +91,7 @@ pub fn check_file(input: &FileInput<'_>, checkers: &Checkers) -> Vec<Diagnostic>
         containing_exprs: Vec::new(),
         is_contract_body: false,
         inline_function: None,
+        inline_body_suppressed: false,
         opt_in: Default::default(),
         restricted_suspension: Default::default(),
     };
