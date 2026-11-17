@@ -17,13 +17,16 @@ const DESCRIPTION: &str = "Do not return within a finally statement. This can di
 pub fn provider() -> RuleProvider {
     RuleProvider {
         meta: RuleMeta { id: "ReturnFromFinally", rule_set: "exceptions", description: DESCRIPTION, active_by_default: true, requires_types: true, autocorrect: false },
-        create: |meta, config: &Config| Box::new(ReturnFromFinally { meta: meta.clone(), ignore_labeled: config.bool_or("ignoreLabeled", false) }),
+        create: |meta, config: &Config| Box::new(ReturnFromFinally { meta: meta.clone(), ignore_labeled: config.bool_or("ignoreLabeled", false), detekt1: crate::detekt1::emulates_1x(config) }),
     }
 }
 
 struct ReturnFromFinally {
     meta: RuleMeta,
     ignore_labeled: bool,
+    /// detekt 1.23.8 also reports a `Unit` finally block of a `Unit` try used as an expression
+    /// (no `returnsNonUnitType()` in `ReturnFromFinally.visitTryExpression` of 1.23.8).
+    detekt1: bool,
 }
 
 impl Rule for ReturnFromFinally {
@@ -39,7 +42,7 @@ impl Rule for ReturnFromFinally {
             let Some(final_expression) = t.first_child_of_kind(finally, BLOCK) else { continue };
             let final_type = sem.expression_type(final_expression);
             let type_equals = !t.block_statements(final_expression).is_empty() && final_type.map(|x| x.handle) == sem.expression_type(try_expr).map(|x| x.handle);
-            if is_used_as_expression(t, sem, try_expr) && type_equals && final_type.is_some_and(|ty| !ty.is_unit()) {
+            if is_used_as_expression(t, sem, try_expr) && type_equals && (self.detekt1 || final_type.is_some_and(|ty| !ty.is_unit())) {
                 ctx.report(finally, "Contents of the finally block do not affect the result of the expression.");
             }
             let range = t.node(final_expression);
@@ -182,4 +185,35 @@ fun bar(): Unit = try {
 } finally {
     tidyUp()
 }"#, 0);
+
+    /// detekt-cli 1.23.8 reports the finally blocks of `f` and `h`.
+    #[test]
+    fn detekt1_reports_unit_finally_blocks() {
+        let code = r#"var count = false
+
+fun f(b: Boolean): Unit = if (b) Unit else try {
+    println()
+} finally {
+    println()
 }
+
+fun g(): Long = try {
+    count = true
+    1L
+} finally {
+    count = false
+}
+
+fun h(): Int = try {
+    1
+} finally {
+    2
+}
+"#;
+        let Some(issues) = crate::rules::detekt::test_util::lint_typed_1x(super::provider(), "", code) else { return };
+        assert_eq!(crate::rules::detekt::test_util::starts(&issues), [(5, 3), (18, 3)]);
+        let issues = crate::rules::detekt::test_util::lint_typed(super::provider(), "", code).unwrap();
+        assert_eq!(crate::rules::detekt::test_util::starts(&issues), [(18, 3)]);
+    }
+}
+

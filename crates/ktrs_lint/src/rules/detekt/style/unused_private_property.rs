@@ -23,7 +23,7 @@ pub fn provider() -> RuleProvider {
         create: |meta, config: &Config| {
             let allowed = config.str_or("allowedNames", "ignored|expected|serialVersionUID");
             let allowed_names = JavaRegex::new(&allowed).unwrap_or_else(|e| crate::rules::detekt::common::invalid_config(meta, "allowedNames", e));
-            Box::new(UnusedPrivateProperty { meta: meta.clone(), allowed_names })
+            Box::new(UnusedPrivateProperty { meta: meta.clone(), allowed_names, detekt1: crate::detekt1::emulates_1x(config) })
         },
     }
 }
@@ -31,6 +31,8 @@ pub fn provider() -> RuleProvider {
 struct UnusedPrivateProperty {
     meta: RuleMeta,
     allowed_names: JavaRegex,
+    /// detekt 1.23.8's rule ([`detekt1_unused`]), without type resolution.
+    detekt1: bool,
 }
 
 impl Rule for UnusedPrivateProperty {
@@ -39,8 +41,21 @@ impl Rule for UnusedPrivateProperty {
     }
 
     fn check(&self, ctx: &mut FileContext<'_>) {
-        let Some(sem) = ctx.semantic() else { return };
         let t = ctx.tree;
+        if self.detekt1 {
+            for p in detekt1_unused(ctx, &self.allowed_names) {
+                let message = format!("Private property `{}` is unused.", t.name(p).unwrap_or("<no name provided>"));
+                match t.name_identifier(p) {
+                    Some(n) => {
+                        let r = t.node(n);
+                        ctx.report_range(p, r.start, r.end, message);
+                    }
+                    None => ctx.report(p, message),
+                }
+            }
+            return;
+        }
+        let Some(sem) = ctx.semantic() else { return };
         let mut top_level = Vec::new();
         let mut class_properties = Vec::new();
         let mut constructor_parameters = Vec::new();
@@ -144,6 +159,46 @@ impl Rule for UnusedPrivateProperty {
             }
         }
     }
+}
+
+/// detekt 1.23.8 `UnusedPrivatePropertyVisitor`, by name: private member and top-level
+/// properties, local properties, loop variables, non-property (or private) primary constructor
+/// parameters (not of `expect`, data, value or inline classes, nor of `actual` constructors) and
+/// secondary constructor parameters whose name is not the text of any reference expression of
+/// the file outside the package and import directives.
+fn detekt1_unused(ctx: &FileContext<'_>, allowed_names: &JavaRegex) -> Vec<NodeId> {
+    let t = ctx.tree;
+    let mut candidates = Vec::new();
+    for &p in ctx.nodes(VALUE_PARAMETER) {
+        if t.parent(p).is_some_and(|f| t.kind(f) == FOR) {
+            match t.first_child_of_kind(p, DESTRUCTURING_DECLARATION) {
+                Some(d) => candidates.extend(t.children(d).filter(|e| t.kind(*e) == DESTRUCTURING_DECLARATION_ENTRY)),
+                None => candidates.push(p),
+            }
+        }
+    }
+    for &c in ctx.nodes(PRIMARY_CONSTRUCTOR) {
+        let class = t.parent(c).filter(|p| t.kind(*p) == CLASS);
+        let expect = class.is_none_or(|k| t.has_modifier(k, EXPECT_KEYWORD));
+        let data_or_value = class.is_some_and(|k| t.is_data(k) || t.has_modifier(k, VALUE_KEYWORD) || t.has_modifier(k, INLINE_KEYWORD));
+        let actual = t.has_modifier(c, ACTUAL_KEYWORD);
+        candidates.extend(t.value_parameters(c).into_iter().filter(|p| (t.is_private(*p) || (!t.has_val_or_var(*p) && !actual)) && !expect && !data_or_value));
+    }
+    for &c in ctx.nodes(SECONDARY_CONSTRUCTOR) {
+        candidates.extend(t.value_parameters(c));
+    }
+    for &p in ctx.nodes(PROPERTY) {
+        if (t.is_private(p) && (t.is_member(p) || t.is_top_level(p))) || t.is_local(p) {
+            candidates.push(p);
+        }
+    }
+    let accessed: HashSet<&str> = ctx
+        .nodes(REFERENCE_EXPRESSION)
+        .iter()
+        .filter(|r| t.ancestor_of_kind(**r, PACKAGE_DIRECTIVE).is_none() && t.ancestor_of_kind(**r, IMPORT_DIRECTIVE).is_none())
+        .map(|r| t.node_text(*r).trim_matches('`'))
+        .collect();
+    candidates.into_iter().filter(|p| t.name(*p).is_some_and(|n| !allowed_names.matches(n) && !accessed.contains(n))).collect()
 }
 
 /// `isInPropertyInitializer(parameter)`.
@@ -562,4 +617,30 @@ class DelegatingResult(
     constructor(used: Any)
 }"#, 2);
 
+    /// detekt-cli 1.23.8 on this file reports `unusedLocal`, `p` and `q` (by name: `mode` and
+    /// `cacheSize` are used, also in initializers, and `x` is used as a name elsewhere).
+    #[test]
+    fn detekt1_matches_names() {
+        let code = r#"class A(private val mode: Int?, private val cacheSize: Int, p: Int) {
+    private val suffix = buildString { mode?.let { append(it) } }
+    private val delegate = object : java.util.LinkedHashMap<String, Int>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Int>?): Boolean = size >= cacheSize
+    }
+    private val x = 1
+    fun f(): Int {
+        val unusedLocal = 2
+        for (q in 1..2) println(1)
+        return suffix.length + delegate.size
+    }
 }
+
+fun g(x: Int) = x
+"#;
+        // Untyped in 1.x (`detekt1::rules` relabels the provider so).
+        let mut provider = super::provider();
+        provider.meta.requires_types = false;
+        let issues = crate::rules::detekt::test_util::lint_1x(provider, "allowedNames: '_|ignored|expected|serialVersionUID'", code);
+        assert_eq!(crate::rules::detekt::test_util::messages(&issues), ["Private property `p` is unused.", "Private property `unusedLocal` is unused.", "Private property `q` is unused."]);
+    }
+}
+

@@ -17,8 +17,13 @@
 //! - the build fails when the weighted issue count exceeds `build.maxIssues` ([`FailurePolicy`]),
 //!   not on severity `error`.
 //!
-//! Rule behaviour differences between the 1.23.8 rules (ktlint 0.50 for `formatting`) and the
-//! ported 2.0 rules (ktlint 1.8) are not emulated.
+//! Rule behaviour differences between the 1.23.8 rules and the ported 2.0 rules are emulated per
+//! rule where 1.23.8 is deterministic about them: a rule asks [`emulates_1x`] on its config and
+//! switches to the 1.23.8 behaviour (each such branch cites the 1.23.8 source). Findings that
+//! detekt 1.23.8 misses or adds only because its embedded Kotlin 2.0.21 (K1) compiler cannot read
+//! the classpath (Kotlin metadata newer than 2.1, i.e. libraries and the stdlib of Kotlin 2.2+
+//! projects) are not emulated. The `formatting` rules follow ktlint 1.8 except where ktlint 0.50
+//! (detekt-formatting 1.23.8) was found to differ (`SpacingAroundColon`, `SpacingAroundParens`).
 
 use std::sync::LazyLock;
 
@@ -37,6 +42,16 @@ pub const FORMATTING_CONFIG_YAML: &str = include_str!("detekt1/formatting_config
 
 /// The ktlint wrapper's rule set id in 1.x.
 pub const FORMATTING: &str = "formatting";
+
+/// Top-level key of the effective config of a detekt 1.x task (in [`CODE_DEFAULTS`], below every
+/// user config): rules read it with [`emulates_1x`].
+pub const DETEKT1_MARKER: &str = "ktrs-detekt1";
+
+/// Whether the rule configured by `rule_config` runs for a detekt 1.x task, so it reports what
+/// the 1.23.8 rule reports where that differs from the 2.0 rule.
+pub fn emulates_1x(rule_config: &Config) -> bool {
+    rule_config.root().bool_or(DETEKT1_MARKER, false)
+}
 
 /// Whether a detekt version (`detekt-cli` on the task's detekt classpath) is a 1.x release.
 pub fn is_detekt1(version: &str) -> bool {
@@ -61,6 +76,10 @@ pub const RENAMED: &[(&str, &[&str])] = &[
     ("UnusedImports", &["UnusedImport"]),
     ("UnusedPrivateMember", &["UnusedPrivateFunction"]),
 ];
+
+/// 1.x rules without `@RequiresTypeResolution` whose 2.0 port needs types; under a 1.x config the
+/// port emulates the untyped 1.23.8 rule ([`emulates_1x`]).
+const UNTYPED: &[&str] = &["UnusedPrivateProperty"];
 
 /// How a 1.x parameter value becomes the 2.0 one.
 #[derive(Clone, Copy, Debug)]
@@ -107,6 +126,7 @@ const LIST_PARAMS: &[(&str, &str, &str)] = &[("ForbiddenImport", "imports", "for
 /// of the rule classes, and options 2.0 added whose 2.0 default differs from 1.x's behaviour
 /// (`CastNullableToNonNullableType` of 1.23 considers platform types nullable).
 const CODE_DEFAULTS: &str = "\
+ktrs-detekt1: true
 potential-bugs:
   CastNullableToNonNullableType:
     ignorePlatformTypes: false
@@ -229,7 +249,8 @@ pub fn rules(ported: &[RuleProvider], formatting: bool) -> Detekt1Rules {
         for t in targets {
             for p in ported.iter().filter(|p| p.meta.rule_set == set2 && p.meta.id == *t) {
                 found = true;
-                providers.push(RuleProvider { meta: RuleMeta { id: r.id, rule_set: r.rule_set, active_by_default: r.active, ..p.meta.clone() }, create: p.create });
+                let requires_types = p.meta.requires_types && !UNTYPED.contains(&r.id);
+                providers.push(RuleProvider { meta: RuleMeta { id: r.id, rule_set: r.rule_set, active_by_default: r.active, requires_types, ..p.meta.clone() }, create: p.create });
             }
         }
         if !found {
@@ -358,19 +379,30 @@ impl FailurePolicy {
     }
 }
 
+/// The untyped findings of a detekt 1.x task with `user` config (`build_upon`:
+/// `buildUponDefaultConfig`, `formatting`: detekt-formatting on the plugin classpath) on `code`
+/// (as `A.kt`), as `line:rule_set:Rule`.
+#[cfg(test)]
+pub(crate) fn test_lint(user: &str, build_upon: bool, formatting: bool, code: &str) -> Vec<String> {
+    test_lint_issues(user, build_upon, formatting, code).iter().map(|i| format!("{}:{}:{}", i.line, i.finding.rule_set, i.finding.rule)).collect()
+}
+
+#[cfg(test)]
+pub(crate) fn test_lint_issues(user: &str, build_upon: bool, formatting: bool, code: &str) -> Vec<Issue> {
+    let r = rules(&crate::rules::all(), formatting);
+    let user = Config::from_yaml_str(user).unwrap();
+    let config = effective_config(Some(user), build_upon, &r.providers, formatting);
+    let engine = crate::engine::Engine::new(&r.providers, &config, std::path::Path::new("")).unwrap();
+    engine.lint_files(&[("A.kt".to_owned(), code.to_owned())])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::engine::Engine;
     use std::path::Path;
 
-    fn lint(user: &str, build_upon: bool, formatting: bool, code: &str) -> Vec<String> {
-        let r = rules(&crate::rules::all(), formatting);
-        let user = Config::from_yaml_str(user).unwrap();
-        let config = effective_config(Some(user), build_upon, &r.providers, formatting);
-        let engine = Engine::new(&r.providers, &config, Path::new("")).unwrap();
-        engine.lint_files(&[("A.kt".to_owned(), code.to_owned())]).iter().map(|i| format!("{}:{}:{}", i.line, i.finding.rule_set, i.finding.rule)).collect()
-    }
+    use super::test_lint as lint;
 
     /// Every rule of the 1.23.8 default configs is ported, except the ones 2.0 removed.
     #[test]
@@ -388,8 +420,8 @@ mod tests {
             let rule = (p.create)(&p.meta, &Config::empty());
             assert_eq!((rule.meta().rule_set, rule.meta().id), (p.meta.rule_set, p.meta.id));
         }
-        assert_eq!(lint("", true, false, "private val x = 1\n"), ["1:style:MayBeConst"]);
-        assert_eq!(lint("style:\n  MayBeConst:\n    active: false\n", true, false, "private val x = 1\n"), Vec::<String>::new());
+        assert_eq!(lint("", true, false, "private val x = 1\nfun y() = x\n"), ["1:style:MayBeConst"]);
+        assert_eq!(lint("style:\n  MayBeConst:\n    active: false\n", true, false, "private val x = 1\nfun y() = x\n"), Vec::<String>::new());
         assert_eq!(lint("", true, false, "\n"), ["1:empty-blocks:EmptyKtFile"]);
     }
 
@@ -424,7 +456,7 @@ mod tests {
 
     #[test]
     fn without_build_upon_default_config_only_listed_rules_run() {
-        let code = "private val x = 1\n\nfun f(a: Boolean, b: Boolean, c: Boolean, d: Boolean) = if (a && b && c && d) 1 else 0\n";
+        let code = "private val x = 1\nfun y() = x\nfun f(a: Boolean, b: Boolean, c: Boolean, d: Boolean) = if (a && b && c && d) 1 else 0\n";
         assert_eq!(lint("", true, true, code), ["1:style:MayBeConst", "3:complexity:ComplexCondition"]);
         assert_eq!(lint("style:\n  MayBeConst:\n    active: true\n", false, true, code), ["1:style:MayBeConst"]);
     }
@@ -434,7 +466,13 @@ mod tests {
     fn default_aliases_of_1x_rules_suppress() {
         assert_eq!(lint("", true, false, "fun F() = Unit\n"), ["1:naming:FunctionNaming"]);
         assert_eq!(lint("", true, false, "@Suppress(\"FunctionName\")\nfun F() = Unit\n"), Vec::<String>::new());
-        assert_eq!(lint("", true, false, "@Suppress(\"MayBeConstant\")\nprivate val x = 1\n"), Vec::<String>::new());
+        assert_eq!(lint("", true, false, "@Suppress(\"MayBeConstant\")\nprivate val x = 1\nfun y() = x\n"), Vec::<String>::new());
+    }
+
+    /// detekt 1.23.8's `UnusedPrivateProperty` is untyped (and ported as such for 1.x).
+    #[test]
+    fn untyped_1x_rules_run_without_type_resolution() {
+        assert_eq!(lint("", true, false, "fun f() {\n    val unused = 1\n}\n"), ["2:style:UnusedPrivateProperty"]);
     }
 
     #[test]

@@ -10,30 +10,68 @@ use crate::psi::Psi;
 use crate::rules::detekt::typed_util::*;
 use ktrs_syntax::NodeId;
 
-crate::simple_typed_rule!(AbstractClassCanBeConcreteClass, "AbstractClassCanBeConcreteClass", "style", "An abstract class is unnecessary. May be refactored to a concrete class.", true, |ctx, sem, _meta| {
-    let t = ctx.tree;
-    const NO_ABSTRACT_MEMBER: &str = "An abstract class without an abstract member can be refactored to a concrete class.";
-    for &class in ctx.nodes(CLASS) {
-        let Some(name) = t.name_identifier(class) else { continue };
-        if t.is_interface(class) || !t.is_abstract(class) {
-            continue;
+pub fn provider() -> crate::rule::RuleProvider {
+    crate::rule::RuleProvider {
+        meta: crate::rule::RuleMeta {
+            id: "AbstractClassCanBeConcreteClass",
+            rule_set: "style",
+            description: "An abstract class is unnecessary. May be refactored to a concrete class.",
+            active_by_default: true,
+            requires_types: true,
+            autocorrect: false,
+        },
+        create: |meta, config| Box::new(AbstractClassCanBeConcreteClass { meta: meta.clone(), detekt1: super::abstract_class_can_be_interface::Detekt1::of(config) }),
+    }
+}
+
+struct AbstractClassCanBeConcreteClass {
+    meta: crate::rule::RuleMeta,
+    /// detekt 1.x: `detekt1_verdict` of `style:UnnecessaryAbstractClass`.
+    detekt1: Option<super::abstract_class_can_be_interface::Detekt1>,
+}
+
+const NO_ABSTRACT_MEMBER: &str = "An abstract class without an abstract member can be refactored to a concrete class.";
+
+impl crate::rule::Rule for AbstractClassCanBeConcreteClass {
+    fn meta(&self) -> &crate::rule::RuleMeta {
+        &self.meta
+    }
+
+    fn check(&self, ctx: &mut crate::rule::FileContext<'_>) {
+        use super::abstract_class_can_be_interface::{detekt1_verdict, Detekt1Verdict};
+        let Some(sem) = ctx.semantic() else { return };
+        let t = ctx.tree;
+        if let Some(d1) = &self.detekt1 {
+            let excluder = AnnotationExcluder::new(t, &d1.exclude_annotated_classes);
+            let found: Vec<NodeId> = ctx.nodes(CLASS).iter().copied().filter(|c| detekt1_verdict(t, sem, &excluder, *c) == Some(Detekt1Verdict::NoAbstractMember)).collect();
+            for class in found {
+                let n = t.node(t.name_identifier(class).expect("a verdict needs a name"));
+                ctx.report_range(class, n.start, n.end, NO_ABSTRACT_MEMBER);
+            }
+            return;
         }
-        // `body.children.filterIsInstance<KtCallableDeclaration>()` + `val`/`var` constructor parameters.
-        let mut members: Vec<NodeId> = t.class_body(class).map(|b| t.children(b).filter(|c| matches!(t.kind(*c), FUN | PROPERTY)).collect()).unwrap_or_default();
-        let ctor_params = t.primary_constructor(class).map(|pc| t.value_parameters(pc)).unwrap_or_default();
-        members.extend(ctor_params.iter().copied().filter(|p| t.has_val_or_var(*p)));
-        let report = if !members.is_empty() {
-            let has_abstract = members.iter().any(|m| t.is_abstract(*m));
-            !has_abstract && !has_inherited_abstract_member(t, sem, class)
-        } else {
-            !ctor_params.is_empty()
-        };
-        if report {
-            let n = t.node(name);
-            ctx.report_range(class, n.start, n.end, NO_ABSTRACT_MEMBER);
+        for &class in ctx.nodes(CLASS) {
+            let Some(name) = t.name_identifier(class) else { continue };
+            if t.is_interface(class) || !t.is_abstract(class) {
+                continue;
+            }
+            // `body.children.filterIsInstance<KtCallableDeclaration>()` + `val`/`var` constructor parameters.
+            let mut members: Vec<NodeId> = t.class_body(class).map(|b| t.children(b).filter(|c| matches!(t.kind(*c), FUN | PROPERTY)).collect()).unwrap_or_default();
+            let ctor_params = t.primary_constructor(class).map(|pc| t.value_parameters(pc)).unwrap_or_default();
+            members.extend(ctor_params.iter().copied().filter(|p| t.has_val_or_var(*p)));
+            let report = if !members.is_empty() {
+                let has_abstract = members.iter().any(|m| t.is_abstract(*m));
+                !has_abstract && !has_inherited_abstract_member(t, sem, class)
+            } else {
+                !ctor_params.is_empty()
+            };
+            if report {
+                let n = t.node(name);
+                ctx.report_range(class, n.start, n.end, NO_ABSTRACT_MEMBER);
+            }
         }
     }
-});
+}
 
 /// `hasInheritedMember()`: some member of the class's member scope is abstract.
 fn has_inherited_abstract_member(t: &ktrs_syntax::SyntaxTree, sem: ktrs_semantic::Semantic<'_>, class: NodeId) -> bool {

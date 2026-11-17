@@ -420,11 +420,13 @@ mod suppressor_tests {
 
     #[test]
     fn ignore_annotated_by_fully_qualified_name_uses_the_imports() {
-        assert_eq!(lines("naming", "ClassNaming", "ignoreAnnotated: []", SPEC), [13, 18]);
-        assert_eq!(lines("naming", "ClassNaming", "ignoreAnnotated: ['org.junit.jupiter.api.Nested']", SPEC), [18]);
-        assert_eq!(lines("naming", "ClassNaming", "ignoreAnnotated: ['org.junit.jupiter.api.*']", SPEC), [18]);
+        // Top-level classes: ClassNaming does not visit classes inside classes.
+        let spec = "package sample\n\nimport org.junit.jupiter.api.Nested\n\n@Nested\nclass `when nested`\n\nclass `not nested`\n";
+        assert_eq!(lines("naming", "ClassNaming", "ignoreAnnotated: []", spec), [6, 8]);
+        assert_eq!(lines("naming", "ClassNaming", "ignoreAnnotated: ['org.junit.jupiter.api.Nested']", spec), [8]);
+        assert_eq!(lines("naming", "ClassNaming", "ignoreAnnotated: ['org.junit.jupiter.api.*']", spec), [8]);
         // Another annotation of the same simple name is not excluded.
-        assert_eq!(lines("naming", "ClassNaming", "ignoreAnnotated: ['org.example.Nested']", SPEC), [13, 18]);
+        assert_eq!(lines("naming", "ClassNaming", "ignoreAnnotated: ['org.example.Nested']", spec), [6, 8]);
     }
 
     #[test]

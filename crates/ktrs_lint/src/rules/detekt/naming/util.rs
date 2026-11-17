@@ -57,3 +57,10 @@ pub fn name_range(t: &SyntaxTree, decl: NodeId) -> (u32, u32) {
     let n = t.node(t.name_or_self(decl));
     (n.start, n.end)
 }
+
+/// Whether a rule whose `visitClassOrObject` does not call super (`ClassNaming`,
+/// `ForbiddenClassName`) visits `class`: it has no enclosing class or object, whose override
+/// returned without visiting its body.
+pub fn visited_without_super(t: &SyntaxTree, class: NodeId) -> bool {
+    !t.ancestors(class).any(|a| matches!(t.kind(a), CLASS | OBJECT_DECLARATION | ENUM_ENTRY))
+}

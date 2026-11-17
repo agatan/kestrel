@@ -225,11 +225,14 @@ impl<'t> FileSemantic<'t> {
             }
         }
         if let Some(annotations) = r.session(session).annotation_classes[file_idx as usize].get() {
+            // A type ref naming a type alias resolves to the alias (`KaTypeAliasSymbol`).
+            let aliased = r.session(session).aliased_annotation_types[file_idx as usize].get();
             for (&e, &class) in annotations {
                 if let ExprKind::AnnotationCall { type_ref, .. } = &hir.expr(e).kind {
                     let source = hir.type_ref(*type_ref).source;
                     if source.kind == SrcKind::Real && !source.node.is_none() {
-                        type_refs.insert(source.node.0, TypeId::class(class, ktrs_sema::types::Args::new(), false));
+                        let ty = aliased.and_then(|a| a.get(&e)).copied().unwrap_or_else(|| TypeId::class(class, ktrs_sema::types::Args::new(), false));
+                        type_refs.insert(source.node.0, ty);
                     }
                 }
             }

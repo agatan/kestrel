@@ -963,4 +963,21 @@ typealias Foo = Path"###,
         [],
         1
     );
+    files_case!(
+        does_not_report_an_imported_type_alias_used_as_an_annotation,
+        "",
+        r###"package b
+
+import a.Alias
+
+@Alias
+class C"###,
+        [r###"package a
+
+annotation class Real
+
+typealias Alias = Real"###],
+        0
+    );
 }
+
