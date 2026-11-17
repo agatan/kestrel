@@ -1,0 +1,4 @@
+# name	repository	revision	expected RESULT line of report.txt	JDK toolchains Gradle must find (besides the one it runs on)
+detekt	https://github.com/detekt/detekt.git	bc658da3a0a5efc37198367da7b85b88d6b12cda	identical	-
+moshi	https://github.com/square/moshi.git	889013ec2edb8d8034902662a1dc8c4f3b3f8111	identical	-
+exposed	https://github.com/JetBrains/Exposed.git	51b78c1fa4c8967aa56779fbcd8d6ae8dfa40c24	same diagnostics, other messages	17

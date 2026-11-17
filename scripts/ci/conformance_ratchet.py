@@ -1,0 +1,96 @@
+#!/usr/bin/env python3
+"""Per-line ratchet for the conformance suites: fails when a report has an FP or FN line that the
+committed baseline does not have (a regression on one upstream test), and prints the lines that
+disappeared (improvements; `--bless` writes the report as the new baseline).
+
+Usage:
+  scripts/ci/conformance_ratchet.py SUITE REPORT [--bless]
+
+SUITE is the baseline name under crates/ktrs_resolve/tests/conformance_baseline/ (checkers, body,
+stable); REPORT is the `KTRS_CONFORMANCE_OUT` file of that suite. A line is keyed by its kind,
+factory and `path:offset` relative to the Kotlin checkout (the snippet after it is dropped); keys
+are counted, as the suites score positions as multisets.
+"""
+
+import collections
+import os
+import re
+import sys
+
+ROOT = os.path.normpath(os.path.join(os.path.dirname(__file__), "../.."))
+BASELINES = os.path.join(ROOT, "crates/ktrs_resolve/tests/conformance_baseline")
+LINE = re.compile(r"^(FP|FN) (\S+) (\S+)")
+# Test paths start at the upstream `compiler/testData/` directory wherever the checkout lives.
+UPSTREAM = re.compile(r"^.*?(?=compiler/testData/)")
+
+
+def keys(lines):
+    counts = collections.Counter()
+    for line in lines:
+        m = LINE.match(line)
+        if not m:
+            continue
+        kind, factory, location = m.groups()
+        counts[f"{kind} {factory} {UPSTREAM.sub('', location, count=1)}"] += 1
+    return counts
+
+
+def read_baseline(path):
+    counts = collections.Counter()
+    with open(path) as f:
+        for line in f:
+            line = line.rstrip("\n")
+            if not line or line.startswith("#"):
+                continue
+            key, _, n = line.rpartition(" x")
+            if not key or not n.isdigit():
+                raise SystemExit(f"{path}: malformed line: {line}")
+            counts[key] = int(n)
+    return counts
+
+
+def write_baseline(path, counts):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        f.write("# FP/FN lines of the conformance suite (scripts/ci/conformance_ratchet.py); `key xCOUNT`.\n")
+        for key in sorted(counts):
+            f.write(f"{key} x{counts[key]}\n")
+
+
+def main():
+    args = [a for a in sys.argv[1:] if a != "--bless"]
+    bless = "--bless" in sys.argv[1:]
+    if len(args) != 2:
+        raise SystemExit(__doc__)
+    suite, report = args
+    with open(report) as f:
+        current = keys(f)
+    if not current:
+        raise SystemExit(f"{report}: no FP/FN lines; not a conformance report?")
+    path = os.path.join(BASELINES, f"{suite}.txt")
+    if bless:
+        write_baseline(path, current)
+        print(f"{suite}: wrote {sum(current.values())} lines to {os.path.relpath(path, ROOT)}")
+        return
+    if not os.path.exists(path):
+        raise SystemExit(f"{path} does not exist; run with --bless first")
+    baseline = read_baseline(path)
+    new = current - baseline
+    gone = baseline - current
+    for key in sorted(gone):
+        print(f"gone ({gone[key]}): {key}")
+    for key in sorted(new):
+        print(f"NEW ({new[key]}): {key}")
+    fp = lambda c: sum(n for k, n in c.items() if k.startswith("FP "))
+    fn = lambda c: sum(n for k, n in c.items() if k.startswith("FN "))
+    print(f"{suite}: FP {fp(baseline)} -> {fp(current)}, FN {fn(baseline)} -> {fn(current)}; "
+          f"{sum(new.values())} new, {sum(gone.values())} gone")
+    if new:
+        print(f"{suite}: regressions; fix them, or bless a deliberate trade with --bless", file=sys.stderr)
+        sys.exit(1)
+    if gone:
+        print(f"{suite}: improvements not yet in the baseline: rerun with --bless to lock them in")
+
+
+if __name__ == "__main__":
+    main()

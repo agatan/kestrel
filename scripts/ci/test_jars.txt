@@ -1,0 +1,21 @@
+# Maven Central artifacts the test suites read from the Gradle cache layout
+# (~/.gradle/caches/modules-2/files-2.1/<group>/<artifact>/<version>/<sha1>/<artifact>-<version>.jar).
+# Tests skip when a jar is missing, so CI fetches every line and fails when one is absent.
+# Kotlin 2.4.21: the ported compiler (stdlib for the suites, the rest for scripts/kotlinc.sh).
+org.jetbrains.kotlin:kotlin-stdlib:2.4.21
+org.jetbrains.kotlin:kotlin-compiler-embeddable:2.4.21
+org.jetbrains.kotlin:kotlin-script-runtime:2.4.21
+org.jetbrains.kotlin:kotlin-reflect:2.4.21
+org.jetbrains.kotlin:kotlin-daemon-embeddable:2.4.21
+# Older stdlib some tests pin (member scopes, Java and library loading).
+org.jetbrains.kotlin:kotlin-stdlib:2.3.21
+org.jetbrains:annotations:13.0
+org.jetbrains:annotations:26.0.2
+org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.10.2
+org.jetbrains.kotlinx:kotlinx-coroutines-test-jvm:1.10.2
+# Real-world Java libraries of the class-file and nullability-annotation tests.
+com.google.code.findbugs:jsr305:3.0.2
+com.google.guava:guava:33.4.0-jre
+org.jspecify:jspecify:1.0.0
+io.ktor:ktor-http-jvm:3.4.0
+io.ktor:ktor-utils-jvm:3.4.0
