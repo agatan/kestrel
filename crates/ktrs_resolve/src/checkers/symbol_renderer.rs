@@ -410,7 +410,8 @@ impl SymbolRenderer<'_> {
         }
         self.contexts(sig.map(|s| &s.context_parameters[..]).unwrap_or(&[]), out);
         // `visitMemberDeclaration`.
-        let is_local = matches!(d.kind, CallableKind::LocalVariable) || matches!(d.origin, Origin::Local { .. }) && d.kind == CallableKind::Property;
+        // `FirProperty.isLocal`: a variable of a body, not a member property of a local class.
+        let is_local = matches!(d.kind, CallableKind::LocalVariable) || matches!(d.origin, Origin::Local { .. }) && d.kind == CallableKind::Property && d.dispatch_class.is_none();
         if self.modifiers != Modifiers::None && !matches!(d.kind, CallableKind::LocalVariable) {
             let st = self.status(c);
             let static_modifier = static_policy(d.origin, d.kind == CallableKind::EnumEntry);

@@ -131,7 +131,6 @@ FN DEPRECATION compiler/testData/diagnostics/tests/testWithModifiedMockJdk/notCo
 FN DEPRECATION compiler/testData/diagnostics/tests/testsWithJava21/globalExtensionForHiddenInDeclaringMethod.kt:208 x1
 FN DEPRECATION compiler/testData/diagnostics/tests/testsWithJava21/memberExtensionForHiddenInDeclaringMethod.kt:264 x1
 FN DEPRECATION compiler/testData/diagnostics/testsWithStdLib/incorrectDeprecation.kt:137 x1
-FN DEPRECATION_ERROR compiler/testData/diagnostics/tests/annotations/deprecatedResolutionOfAnonymousObject.kt:213 x1
 FN DEPRECATION_ERROR compiler/testData/diagnostics/testsWithStdLib/targetedBuiltIns/blackListed.kt:327 x1
 FN DEPRECATION_ERROR compiler/testData/diagnostics/testsWithStdLib/targetedBuiltIns/blackListed.kt:503 x1
 FN EMPTY_CHARACTER_LITERAL compiler/testData/diagnostics/tests/CharacterLiterals.kt:151 x1
@@ -1252,7 +1251,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/annotations/cycleAnnota
 VERDICT missed-error compiler/testData/diagnostics/tests/annotations/cycleAnnotationOnReceiverParameterPropertyInsideLocalClass.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/annotations/cycleAnnotationOnTypeParameterFunction.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/annotations/cycleAnnotationOnTypeParameterProperty.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/annotations/deprecatedResolutionOfAnonymousObject.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/annotations/referenceOfAnnotatedFunctionInAnnotation.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/annotations/repeatable/containerAndAnnotationAreBothApplied.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/annotations/repeatable/containerArguments.kt x1
