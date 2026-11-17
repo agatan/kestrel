@@ -325,10 +325,10 @@ impl<'c, 'a> Collector<'c, 'a> {
     // ------------------------------------------------------------------------------ types
 
     fn visit_type_ref(&mut self, arena: Arena<'a>, id: TypeRefId, header_type: Option<TypeId>) {
-        self.visit_type_ref_in(arena, id, header_type, false);
+        self.visit_type_ref_in(arena, id, header_type, false, false);
     }
 
-    fn visit_type_ref_in(&mut self, arena: Arena<'a>, id: TypeRefId, header_type: Option<TypeId>, nested: bool) {
+    fn visit_type_ref_in(&mut self, arena: Arena<'a>, id: TypeRefId, header_type: Option<TypeId>, nested: bool, expression_type_argument: bool) {
         let tr = arena.type_ref(id);
         if matches!(tr.kind, TypeRefKind::Implicit | TypeRefKind::ImplicitBuiltin(_) | TypeRefKind::ImplicitNullableAny) {
             return;
@@ -339,7 +339,7 @@ impl<'c, 'a> Collector<'c, 'a> {
             return;
         }
         let ty = tr.ty.or(header_type);
-        let node = TypeRefNode { arena, id, type_ref: tr, ty, nested };
+        let node = TypeRefNode { arena, id, type_ref: tr, ty, nested, expression_type_argument };
         for c in &self.checkers.types.type_ref {
             c(&self.ctx, &node, &mut self.reporter);
         }
@@ -347,7 +347,7 @@ impl<'c, 'a> Collector<'c, 'a> {
             self.visit_expr(arena, a);
         }
         for (nested, nested_ty) in nested_types(arena, id, ty) {
-            self.visit_type_ref_in(arena, nested, nested_ty, true);
+            self.visit_type_ref_in(arena, nested, nested_ty, true, false);
         }
     }
 
@@ -509,7 +509,7 @@ impl<'c, 'a> Collector<'c, 'a> {
         let type_args = |s: &mut Self, args: &[TypeProjectionRef]| {
             for a in args {
                 match a {
-                    TypeProjectionRef::Invariant(t, _) | TypeProjectionRef::In(t, _) | TypeProjectionRef::Out(t, _) => s.visit_type_ref(arena, *t, None),
+                    TypeProjectionRef::Invariant(t, _) | TypeProjectionRef::In(t, _) | TypeProjectionRef::Out(t, _) => s.visit_type_ref_in(arena, *t, None, false, true),
                     TypeProjectionRef::Star(_) | TypeProjectionRef::Placeholder(_) => {}
                 }
             }
