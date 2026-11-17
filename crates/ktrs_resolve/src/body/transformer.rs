@@ -62,8 +62,6 @@ pub struct BodyResolver {
     pub diagnostics: Vec<crate::diagnostics::Diagnostic>,
     /// Error type refs of the current arena (`FirErrorTypeRef` with a cone diagnostic).
     pub body_type_ref_errors: Vec<(TypeRefId, ConeDiagnosticId)>,
-    /// `ConeNoTypeArgumentsOnRhsError` type refs (reported as NO_TYPE_ARGUMENTS_ON_RHS).
-    pub body_type_ref_no_type_arguments: Vec<(TypeRefId, ClassSymbol)>,
     /// Blocks with `isUnitCoerced`.
     pub unit_coerced_blocks: rustc_hash::FxHashSet<ExprId>,
     /// `calleeReference` of synthetic calls of the current arena ([`ResolvedBody::synthetic_callees`]).
@@ -138,7 +136,6 @@ impl BodyResolver {
             cone_diagnostics: Vec::new(),
             diagnostics: Vec::new(),
             body_type_ref_errors: Vec::new(),
-            body_type_ref_no_type_arguments: Vec::new(),
             unit_coerced_blocks: Default::default(),
             synthetic_callees: Default::default(),
             synthetic_calls_with_contradiction: Default::default(),

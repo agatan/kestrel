@@ -442,6 +442,10 @@ pub fn compute_representative_type_for_bare_type(t: &BodyResolver, ty: TypeId, o
         let found = s.type_arguments().iter().position(|a| a.type_or_none() == Some(pt));
         match found.and_then(|i| original.type_arguments().get(i)) {
             Some(a) => args.push(*a),
+            // `doUnify` finds no argument for a parameter the supertype does not mention
+            // (`x as Outer.Inner` with `x: Any`): no representative type.
+            None if !s.type_arguments().iter().any(|a| a.type_or_none().is_some_and(|a| ktrs_sema::typesystem::type_utils::contains(a, &mut |t| t == pt))) => return None,
+            // Nested occurrences are not unified: approximated by a star projection.
             None => args.push(Projection::Star),
         }
     }

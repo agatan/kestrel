@@ -125,6 +125,7 @@ fn cone_to_diagnostic_default_positioning(file: FileId, source: Source, d: &Cone
             args: c.args.clone(),
             severity: c.severity,
         }),
+        ConeDiagnostic::NoTypeArgumentsOnRhs { expected, star_projected_class } => mk("NO_TYPE_ARGUMENTS_ON_RHS", vec![expected.to_string(), star_projected_class.to_string()], Severity::Error),
         // `ConeUnsupported` created by ktrs for constructs whose resolution is not ported.
         ConeDiagnostic::Unsupported { .. } => None,
         _ => None,

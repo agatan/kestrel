@@ -1002,6 +1002,29 @@ impl BodyResolver {
         id
     }
 
+    /// `FirDiagnosticRenderers.STAR_PROJECTED_CLASS`: the relative class name with a star for
+    /// each type parameter after the class that declares it (`Outer<*>.Inner`).
+    fn render_star_projected_class(&self, class: ktrs_sema::symbols::ClassSymbol) -> String {
+        let mut chain = vec![class];
+        while let Some(outer) = chain.last().and_then(|c| c.class_id().outer()).and_then(|o| self.r.class_like(self.session, o)) {
+            chain.push(outer);
+        }
+        let mut out = String::new();
+        for c in chain.iter().rev() {
+            if !out.is_empty() {
+                out.push('.');
+            }
+            out.push_str(c.class_id().short_name().as_str());
+            let own = self.r.own_type_parameter_count(*c);
+            if own > 0 {
+                out.push('<');
+                out.push_str(&vec!["*"; own].join(", "));
+                out.push('>');
+            }
+        }
+        out
+    }
+
     /// `withTypeArgumentsForBareType`.
     fn with_type_arguments_for_bare_type(&mut self, t: TypeId, argument: ExprId, type_ref: ktrs_sema::hir::TypeRefId) -> TypeId {
         let expanded = self.fully_expanded_type(t);
@@ -1009,21 +1032,53 @@ impl BodyResolver {
             return t;
         }
         let Some(class) = expanded.class_id().and_then(|c| self.r.class_like(self.session, c)) else { return t };
+        // Local inner classes do not list the type parameters they capture from their outer
+        // classes here; upstream they do, and a bare type cannot infer them.
         if class.data().type_parameters.is_empty() {
-            return t;
+            let mut captured = 0;
+            let mut inner = class;
+            while self.r.is_inner(inner) {
+                let Some(outer) = inner.class_id().outer().and_then(|o| self.r.class_like(self.session, o)) else { break };
+                captured += self.r.own_type_parameter_count(outer);
+                inner = outer;
+            }
+            if captured == 0 || !class.class_id().is_local() {
+                return t;
+            }
+            // The arguments come from a left operand of (a subclass of) the class itself.
+            let mut original_classes = Vec::new();
+            let original = self.resolved_type(self.unwrap_expression(argument));
+            self.collect_symbols_for_type(original, &mut original_classes);
+            if original.is_error() || original_classes.iter().any(|c| self.is_subclass_of(*c, class)) {
+                return t;
+            }
+            let d = self.cone(ConeDiagnostic::NoTypeArgumentsOnRhs { expected: captured, star_projected_class: self.render_star_projected_class(class).into() });
+            self.body_type_ref_errors.push((type_ref, d));
+            return TypeId::error(ErrorKind::Other("no type arguments on rhs".into()));
         }
         let original = self.resolved_type(self.unwrap_expression(argument));
         match crate::body::implicit::compute_representative_type_for_bare_type(self, expanded, original) {
             Some(n) if n.type_arguments().is_empty() => t,
             Some(n) => n,
             None => {
+                // A local class whose type parameters are all captured from enclosing functions
+                // (not its own nor those of its outer classes) gets its default type.
+                let mut outer_classes = vec![class];
+                let mut next = class.class_id().outer().filter(|o| o.is_local());
+                while let Some(o) = next.and_then(|o| self.r.class_like(self.session, o)) {
+                    outer_classes.push(o);
+                    next = o.class_id().outer().filter(|o| o.is_local());
+                }
+                let captures_only_function_parameters = class.data().type_parameters.iter().all(|p| match p.data().owner.get() {
+                    Some(ktrs_sema::symbols::TypeParamOwner::Class(c)) => !outer_classes.contains(c),
+                    _ => true,
+                });
                 let local = matches!(class.data().origin, ktrs_sema::symbols::Origin::Local { .. });
-                if local {
+                if local && captures_only_function_parameters {
                     crate::member_scopes::default_type(class)
                 } else {
-                    let d = self.cone(ConeDiagnostic::Unsupported { reason: "no type arguments on rhs".into() });
+                    let d = self.cone(ConeDiagnostic::NoTypeArgumentsOnRhs { expected: class.data().type_parameters.len(), star_projected_class: self.render_star_projected_class(class).into() });
                     self.body_type_ref_errors.push((type_ref, d));
-                    self.body_type_ref_no_type_arguments.push((type_ref, class));
                     TypeId::error(ErrorKind::Other("no type arguments on rhs".into()))
                 }
             }

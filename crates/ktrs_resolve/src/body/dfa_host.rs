@@ -507,7 +507,7 @@ impl BodyResolver {
     /// are not its supertypes.
     /// `collectSymbolsForType`: the classes of a type (intersection components, type
     /// parameter bounds; flexible types by their lower bound).
-    fn collect_symbols_for_type(&self, t: TypeId, out: &mut Vec<ClassSymbol>) {
+    pub(super) fn collect_symbols_for_type(&self, t: TypeId, out: &mut Vec<ClassSymbol>) {
         let t = self.type_context().fully_expanded_type(t.lower_bound_if_flexible());
         match t.kind() {
             TypeKind::DefinitelyNotNull { original } => self.collect_symbols_for_type(*original, out),

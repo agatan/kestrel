@@ -79,6 +79,9 @@ pub enum ConeDiagnostic {
     FunctionExpected { expression: Box<str>, ty: TypeId },
     /// `ConeUnsupported`.
     Unsupported { reason: Box<str> },
+    /// `ConeNoTypeArgumentsOnRhsError`: a bare type on the right of `is`/`as` whose arguments
+    /// cannot be inferred from the left operand.
+    NoTypeArgumentsOnRhs { expected: usize, star_projected_class: Box<str> },
     /// `ConeContractDescriptionError` (contract resolution is reported by checkers).
     ContractDescription { reason: Box<str> },
     /// `ConeAmbiguousSuper`: an unqualified `super` whose member is declared by several
@@ -215,6 +218,7 @@ impl ConeDiagnostic {
             ConeDiagnostic::TypeMismatch { lower, upper } => format!("Type mismatch: {lower:?} </: {upper:?}"),
             ConeDiagnostic::FunctionExpected { expression, ty } => format!("Expression ''{expression}'' of type {ty:?} cannot be invoked as a function"),
             ConeDiagnostic::Unsupported { reason } | ConeDiagnostic::ContractDescription { reason } => reason.to_string(),
+            ConeDiagnostic::NoTypeArgumentsOnRhs { expected, .. } => format!("{expected} type arguments expected"),
             ConeDiagnostic::AmbiguousSuper(_) => "Ambiguous supertype".into(),
             ConeDiagnostic::Call(c) => format!("{} {:?}", c.factory, c.args),
             ConeDiagnostic::CallToDeprecatedOverrideOfHidden => "Call to deprecated override of hidden".into(),
