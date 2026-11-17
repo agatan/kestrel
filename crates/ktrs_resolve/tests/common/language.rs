@@ -144,17 +144,22 @@ pub fn apply_language_directive(
     Ok(())
 }
 
-/// The settings of a test: [`base_settings`] with every `LANGUAGE` directive applied
-/// (`LANGUAGE_FEATURE_TOGGLED` only adds a run with the feature toggled; the expectations are
-/// those of the base configuration).
+/// The settings of a test: [`base_settings`] with every `LANGUAGE` directive applied, and the
+/// feature of `LANGUAGE_FEATURE_TOGGLED: F` enabled (`LanguageVersionSettingsBuilder`: the base
+/// file runs with `F` on; its `.disabled.kt` variant, not scored, holds the expectations with `F`
+/// off).
 pub fn case_settings(
     directives: &[(String, String)],
     config: Configuration,
     features: &BTreeMap<String, UpstreamFeature>,
 ) -> Result<LanguageVersionSettings, &'static str> {
     let mut settings = base_settings(config, features);
-    for (_, v) in directives.iter().filter(|(d, _)| d == "LANGUAGE") {
-        apply_language_directive(&mut settings, v, features, config)?;
+    for (d, v) in directives {
+        match d.as_str() {
+            "LANGUAGE" => apply_language_directive(&mut settings, v, features, config)?,
+            "LANGUAGE_FEATURE_TOGGLED" => apply_language_directive(&mut settings, &format!("+{}", v.trim()), features, config)?,
+            _ => {}
+        }
     }
     Ok(settings)
 }

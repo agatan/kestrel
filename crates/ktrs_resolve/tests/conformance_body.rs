@@ -139,8 +139,7 @@ fn skip(case: &TestCase) -> Option<&'static str> {
             "TARGET_BACKEND" | "TARGET_PLATFORM" if !v.contains("JVM") => {
                 return Some("non-JVM target")
             }
-            // `LANGUAGE` is applied by the runner; `LANGUAGE_FEATURE_TOGGLED` only adds a run with
-            // the feature toggled (the expectations are those of the base configuration).
+            // `LANGUAGE` and `LANGUAGE_FEATURE_TOGGLED` are applied by the runner ([`case_settings`]).
             "API_VERSION" | "LANGUAGE_VERSION" => return Some("language version"),
             "FIR_DISABLE_LAZY_RESOLVE_CHECKS"
             | "IGNORE_FIR"

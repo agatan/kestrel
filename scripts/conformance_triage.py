@@ -10,7 +10,8 @@ Usage:
   scripts/conformance_triage.py REPORT --verdicts [--class stable]
 
 Classes (first match wins):
-  optin:<Feature>   a `LANGUAGE: +F` directive for a feature that is not stable in 2.4
+  optin:<Feature>   a `LANGUAGE: +F` or `LANGUAGE_FEATURE_TOGGLED: F` directive for a feature
+                    that is not stable in 2.4
                     (`sinceVersion` null or later than 2.4)
   optout:<Feature>  a `LANGUAGE: -F` directive for a feature stable by 2.4 (legacy behaviour)
   optinApi:<Ann>    the test opts into an experimental API that gates a language feature
@@ -120,7 +121,9 @@ class Classifier:
             text = open(path, encoding="utf-8").read()
         except OSError as e:
             sys.exit(f"{path}: {e}")
-        for directive in re.findall(r"^// ?LANGUAGE:(.*)$", text, re.M):
+        # `LANGUAGE_FEATURE_TOGGLED: F` runs the base file with `F` enabled.
+        toggled = ["+" + f.strip() for f in re.findall(r"^// ?LANGUAGE_FEATURE_TOGGLED:(.*)$", text, re.M)]
+        for directive in re.findall(r"^// ?LANGUAGE:(.*)$", text, re.M) + toggled:
             for token in re.split(r"[\s,]+", directive.strip()):
                 if len(token) < 2 or token[0] not in "+-":
                     continue

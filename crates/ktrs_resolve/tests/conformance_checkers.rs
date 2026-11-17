@@ -4,7 +4,7 @@
 //! and checked; the factories of ported checkers ([`FACTORIES`]) are scored in all positions.
 //! Reports precision and recall per factory and the mismatches (`FP`/`FN` lines) to
 //! `$KTRS_CONFORMANCE_OUT` when set; `KTRS_CONFORMANCE_FILTER` restricts the run to test paths
-//! containing it. Cases run in child processes (`ktrs_conformance::shard`).
+//! containing it; `KTRS_CONFORMANCE_DUMP` prints the errors of each case (stderr). Cases run in child processes (`ktrs_conformance::shard`).
 //! Configuration of the default runners: `LanguageVersion.LATEST_STABLE` (2.4) with the test's
 //! `// LANGUAGE` directives applied (`common/language.rs`, as `KTRS_CONFORMANCE_LV=stable` of the
 //! body suite; tests toggling a feature ktrs does not model are skipped); the Java sources of a
@@ -541,9 +541,7 @@ fn skip(case: &TestCase) -> Option<&'static str> {
             "TARGET_BACKEND" | "TARGET_PLATFORM" if !v.contains("JVM") => {
                 return Some("non-JVM target")
             }
-            // `LANGUAGE` is applied by the runner ([`case_settings`]); `LANGUAGE_FEATURE_TOGGLED`
-            // only adds a run with the feature toggled (the expectations are those of the base
-            // configuration).
+            // `LANGUAGE` and `LANGUAGE_FEATURE_TOGGLED` are applied by the runner ([`case_settings`]).
             "API_VERSION" | "LANGUAGE_VERSION" => return Some("language version"),
             "FIR_DISABLE_LAZY_RESOLVE_CHECKS"
             | "IGNORE_FIR"
@@ -634,6 +632,12 @@ fn checkers_conformance() {
                         let text = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
                         if let Some(rejects) = ktrs_conformance::shard::kotlinc_rejects(&text) {
                             let ktrs_rejects = actual.iter().any(|d| d.4.starts_with("error:"));
+                            if std::env::var_os("KTRS_CONFORMANCE_DUMP").is_some() {
+                                for (file, start, end, factory, message) in actual.iter().filter(|d| d.4.starts_with("error:")) {
+                                    let t = &case.files[*file].text[*start as usize..*end as usize];
+                                    eprintln!("ERROR {} {}:{start} {factory} `{}` {message}", path.display(), case.files[*file].name, t.lines().next().unwrap_or(""));
+                                }
+                            }
                             if let Some(line) = ktrs_conformance::shard::verdict_line(&mut out, path, rejects, ktrs_rejects) {
                                 out.report.push_str(&line);
                             }
