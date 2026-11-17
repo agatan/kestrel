@@ -708,7 +708,12 @@ operator: `==` to `=` (diagnostic recall 49.7%). Not re-run: the private referen
   1 / 0; detekt 1 / 1 / 0 / 1 / 1 (the missed UnusedImport is a detekt false positive: the import is
   used). Compiler diagnostics unchanged on all six projects.
 - Instruction count of a cold `ktrs check` (cachegrind, one thread, detekt project) in the nightly
-  corpus job: `scripts/ci/instruction_count.sh`, budget in `scripts/ci/instruction_budget.tsv`.
+  corpus job: `scripts/ci/instruction_count.sh`, budget in `scripts/ci/instruction_budget.tsv`:
+  33,618,149,374 (iter profile); a second run measured +0.02%, tolerance 3%. P3 is complete.
+- Found by CI, open (delegated): the checker suite has `panicked 103` and one shard child aborts
+  (`cases 1100..1200 failed: SIGABRT`), so 100 cases are never scored and the ratchet cannot see
+  them; panics at `session.rs:572` (local class without supertypes), `dfa/cfg/builder.rs:360/415`,
+  `class_variance.rs:248` (type variable in checkVarianceConflict).
 - Stable conformance FP round 2 (51 lines): explicit backing fields (stable since 2.4) through
   smart-cast intersections (`FirOverrideService.compareTo` prefers the property with a field; the field
   lookup stops at intersection overrides), in anonymous objects / local classes / enum entry bodies

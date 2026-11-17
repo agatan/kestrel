@@ -102,6 +102,17 @@ absent in older models, which keep the detekt 2 reading).
 
 `ktrs lint --detekt-version 1.23.8` reads `--config` the same way (with detekt-formatting).
 
+What a user of detekt 1.x sees: on a project compiled with Kotlin 2.2 or newer, detekt 1.23.8 cannot
+resolve the stdlib or any library, so its type-resolution rules (`detektMain`/`detektTest`) skip
+findings that need those types and report some wrong ones (UnreachableCode and
+RedundantSuspendModifier after calls it cannot resolve); its plain `detekt` task runs no
+type-resolution rule at all. `ktrs check` resolves everything and therefore reports more
+type-resolution findings than the project's detekt (on the public corpus: Exposed 1,638 extra and 184
+missed of 594, ktor-openapi-tools 32 / 9 of 20; `scripts/public_corpus/projects.tsv`). Those
+differences are detekt 1.23's analysis gaps, not configuration differences; a project that wants
+its current pass/fail disables those rules for ktrs in `ktrs.yml` (a detekt baseline does not help:
+detekt 1.23 never reported these findings, and ktrs reads baselines but does not create them).
+
 ## Global data model
 
 - Everything interned or allocated in global arenas lives for the whole process (batch tool);
