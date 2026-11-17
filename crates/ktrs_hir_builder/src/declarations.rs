@@ -262,8 +262,7 @@ impl Builder<'_> {
                 if is_companion_block_member {
                     modifiers.set(Modifiers::IN_COMPANION_BLOCK);
                 }
-                let mut type_parameters = b.convert_type_parameters(class_or_object);
-                type_parameters.extend(b.convert_dangling_type_parameters(class_or_object.0));
+                let type_parameters = b.convert_type_parameters(class_or_object);
                 let is_inner = modifiers.has(Modifiers::INNER);
                 let decl_id = b.reserve_decl();
                 b.with_captured_type_parameters(is_inner || is_local, &type_parameters.clone(), |b| {
@@ -1339,8 +1338,7 @@ impl Builder<'_> {
             let target = FunctionTarget { label_name, is_lambda: false, is_anonymous: is_anonymous_function, decl: b.loc(decl_id) };
             b.ctx.fir_function_targets.push(target);
             let annotations = b.extract_annotations(function);
-            let mut type_parameters = b.convert_type_parameters(function);
-            type_parameters.extend(b.convert_dangling_type_parameters(function.0));
+            let type_parameters = b.convert_type_parameters(function);
             let context_parameters = b.add_context_parameters(function.context_parameter_lists(t));
             let declaration_kind = if is_anonymous_function { ValueParameterDeclaration::Lambda } else { ValueParameterDeclaration::Function };
             let params = function.value_parameters(t);
@@ -1870,7 +1868,6 @@ impl Builder<'_> {
                 }
             } else {
                 fir.type_parameters = b.convert_type_parameters(property).into();
-                fir.type_parameters.extend(b.convert_dangling_type_parameters(property.0));
                 let type_parameters = fir.type_parameters.clone();
                 b.with_captured_type_parameters(true, &type_parameters, |b| {
                     let field_annotations: Vec<ExprId> = property_annotations

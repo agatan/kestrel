@@ -91,7 +91,6 @@ pub enum Desugaring {
     ClassDelegationField,
     ImplicitConstructor,
     DelegatingConstructorCall,
-    DanglingTypeParameter,
     DanglingModifierList,
     DataClassComponentFunction,
     DataClassCopyFunction,
@@ -491,8 +490,6 @@ pub enum DeclOrigin {
     DataClassMember,
     /// `Synthetic.DelegateField` (`$$delegate_N` of `: I by e`).
     DelegateField,
-    /// `Synthetic.DanglingTypeParameter` (`where T : X` without a declared `T`).
-    DanglingTypeParameter,
 }
 
 #[derive(Clone, Debug)]

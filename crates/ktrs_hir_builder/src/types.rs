@@ -1,7 +1,7 @@
 //! Type references, type projections, type parameters and annotations.
 //!
 //! Port of `toFirType`, `convertKtTypeElement`, `visitTypeProjection`, `visitAnnotationEntry`,
-//! `extractTypeParameter`, `convertDanglingTypeParameters` and `addTypeConstraints` of
+//! `extractTypeParameter` and `addTypeConstraints` of
 //! compiler/fir/raw-fir/psi2fir/src/org/jetbrains/kotlin/fir/builder/PsiRawFirBuilder.kt from the
 //! Kotlin project (Copyright 2010-2026 JetBrains s.r.o. and Kotlin Programming Language
 //! contributors, Apache License 2.0). Modified: translated to Rust.
@@ -322,50 +322,6 @@ impl Builder<'_> {
         })
     }
 
-    /// `convertDanglingTypeParameters`: `where` constraints on names that are not declared type
-    /// parameters.
-    pub(crate) fn convert_dangling_type_parameters(&mut self, owner: NodeId) -> Vec<DeclId> {
-        let t = self.t;
-        let declared: Vec<Name> = type_parameters_of(t, owner).iter().filter_map(|p| p.name(t)).map(Name::identifier).collect();
-        // `groupBy` keeps the first-occurrence order of the keys.
-        let mut groups: Vec<(Name, Vec<KtTypeConstraint>)> = Vec::new();
-        for c in type_constraints_of(t, owner) {
-            let Some(subject) = c.subject_type_parameter_name(t) else { continue };
-            let name = Name::identifier(subject.referenced_name(t));
-            match groups.iter_mut().find(|(n, _)| *n == name) {
-                Some((_, v)) => v.push(c),
-                None => groups.push((name, vec![c])),
-            }
-        }
-        let mut out = Vec::new();
-        for (name, constraints) in groups {
-            if declared.contains(&name) {
-                continue;
-            }
-            let source = constraints[0]
-                .subject_type_parameter_name(t)
-                .map(|s| self.fake(s.0, Desugaring::DanglingTypeParameter))
-                .unwrap_or(Source::NONE);
-            let mut bounds = Vec::new();
-            let mut constraint_annotations = Vec::new();
-            self.add_type_constraints(&constraints, &mut bounds, &mut constraint_annotations);
-            out.push(self.decl(Decl {
-                source,
-                name,
-                origin: DeclOrigin::DanglingTypeParameter,
-                modifiers: Modifiers::default(),
-                annotations: Vec::new().into(),
-                kind: DeclKind::TypeParameter(TypeParameterDecl {
-                    bounds,
-                    is_reified: false,
-                    variance: SemaVariance::Invariant,
-                    constraint_annotations,
-                }),
-            }));
-        }
-        out
-    }
-
     /// `addTypeConstraints`.
     fn add_type_constraints(&mut self, constraints: &[KtTypeConstraint], bounds: &mut Vec<TypeRefId>, constraint_annotations: &mut Vec<ExprId>) {
         let t = self.t;
@@ -408,10 +364,6 @@ pub(crate) fn safe_name(name: Option<&str>) -> Name {
         Some(n) => Name::identifier(n),
         None => *names::NO_NAME_PROVIDED_,
     }
-}
-
-fn type_parameters_of(t: &ktrs_syntax::SyntaxTree, owner: NodeId) -> Vec<KtTypeParameter> {
-    KtElementTpOwner(owner).type_parameters(t)
 }
 
 fn type_constraints_of(t: &ktrs_syntax::SyntaxTree, owner: NodeId) -> Vec<KtTypeConstraint> {
