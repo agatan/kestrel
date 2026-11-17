@@ -41,6 +41,10 @@ pub struct DetektTask {
     /// `detektPlugins` jars (third-party rule sets ktrs cannot run).
     #[serde(default)]
     pub plugin_classpath: Resolved<Vec<PathBuf>>,
+    /// The version of `detekt-cli` on the task's detekt classpath (`detektClasspath`); absent in
+    /// models of older plugins and when the classpath has no `detekt-cli` jar.
+    #[serde(default)]
+    pub detekt_version: Option<Resolved<String>>,
 }
 
 /// A value Gradle may have failed to resolve (recorded as `{"error": "..."}`).

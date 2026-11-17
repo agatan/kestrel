@@ -66,6 +66,34 @@ across the projects of a process, so binary dependencies are deserialized once p
 - `ktrs_conformance` — reader for upstream diagnostic test data; sharded conformance runs.
 - `ktrs` — CLI: `parse`, `lint` (`--model` lints the inputs of detekt tasks), `check --model`.
 
+## Lint configuration (detekt 2 and detekt 1.x)
+
+The rules are ports of detekt 2.0.0-alpha.6 and of its ktlint wrapper (ktlint 1.8). A detekt
+task's configuration is read in the dialect of the detekt version the task runs: the Gradle plugin
+exports `detektVersion` (the version of the `detekt-cli` jar on the task's `detektClasspath`;
+absent in older models, which keep the detekt 2 reading).
+
+- detekt 2 (`default_config.rs`): the 2.0.0-alpha.6 default config below the user config with
+  `buildUponDefaultConfig`, the ktlint wrapper as rule set `ktlint`; the build fails on findings of
+  severity `error`.
+- detekt 1.x (`detekt1.rs`): the default config of 1.23.8 (`detekt1/default_config.yml`), plus the
+  `formatting` rule set of `detekt1/formatting_config.yml` when `detekt-formatting` is on the
+  task's plugin classpath (without it no formatting rule runs, as in detekt 1.x). The ported rules
+  run under their 1.x ids and rule sets (`formatting:ArgumentListWrapping`,
+  `style:UnusedPrivateMember`, `style:UnnecessaryAbstractClass` for the two rules 2.0 split it
+  into, ...), so findings, `@Suppress`, baselines and config keys keep the 1.x names; the 1.x
+  threshold parameters (`threshold`, `functionThreshold`, `thresholdInFiles`, ..., reported at
+  `>=`) are translated to the 2.0 `allowed...` ones (reported at `>`); `android: true` of
+  `formatting` selects the `android_studio` code style; the 1.x rule classes' default aliases
+  apply. The build fails when the weighted number of findings of a task exceeds `build.maxIssues`
+  (`build.weights`, `build.excludeCorrectable`). 1.x rules that detekt 2 removed
+  (`PreferToOverPairSyntax`, `UnnecessaryAnnotationUseSiteTarget`,
+  `formatting:DiscouragedCommentLocation`) are not implemented: when active, `ktrs check` warns
+  once and does not check them. Behaviour differences of single rules between 1.23 (ktlint 0.50)
+  and the ported 2.0 rules (ktlint 1.8) are not emulated.
+
+`ktrs lint --detekt-version 1.23.8` reads `--config` the same way (with detekt-formatting).
+
 ## Global data model
 
 - Everything interned or allocated in global arenas lives for the whole process (batch tool);

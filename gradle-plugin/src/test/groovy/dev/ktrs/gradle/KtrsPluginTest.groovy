@@ -87,18 +87,20 @@ class KtrsPluginTest {
                 }
             """
         }
-        source('dev.detekt.gradle', '@InputFiles abstract ConfigurableFileCollection getClasspath()\n@InputFiles abstract ConfigurableFileCollection getLibraries()')
-        source('io.gitlab.arturbosch.detekt', '@InputFiles abstract ConfigurableFileCollection getClasspath()')
+        source('dev.detekt.gradle', '@InputFiles abstract ConfigurableFileCollection getClasspath()\n@InputFiles abstract ConfigurableFileCollection getLibraries()\n@InputFiles abstract ConfigurableFileCollection getDetektClasspath()')
+        source('io.gitlab.arturbosch.detekt', '@InputFiles abstract ConfigurableFileCollection getClasspath()\n@InputFiles abstract ConfigurableFileCollection getDetektClasspath()')
         new File(temporary.root, 'build.gradle').text = """
             plugins { id 'dev.ktrs' }
             tasks.register('detektMain', dev.detekt.gradle.Detekt) { libraries.from('libs/a.jar'); classpath.from('libs/ignored.jar') }
             tasks.register('detektPlain', dev.detekt.gradle.Detekt) { classpath.from('libs/ignored.jar') }
-            tasks.register('detektV1', io.gitlab.arturbosch.detekt.Detekt) { classpath.from('libs/b.jar') }
+            tasks.register('detektV1', io.gitlab.arturbosch.detekt.Detekt) { classpath.from('libs/b.jar'); detektClasspath.from('libs/detekt-core-1.23.8.jar', 'libs/detekt-cli-1.23.8.jar') }
         """
         assertTrue(runner('ktrsModel').build().output.contains('wrote 0 compilations'))
         def detekt = new groovy.json.JsonSlurper().parse(new File(temporary.root, 'build/ktrs/model.json')).detekt
         def classpath = detekt.collectEntries { [it.task, it.classpath.collect { new File(it).name }] }
         assertEquals([detektMain: ['a.jar'], detektPlain: [], detektV1: ['b.jar']], classpath)
+        // The detekt-cli version of the detekt classpath, null without one.
+        assertEquals([detektMain: null, detektPlain: null, detektV1: '1.23.8'], detekt.collectEntries { [it.task, it.detektVersion] })
     }
 
     private GradleRunner runner(String... args) {

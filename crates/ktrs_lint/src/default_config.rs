@@ -46,7 +46,11 @@ pub fn detekt_default_config() -> &'static Config {
 /// Default configuration for `providers`: detekt's defaults plus `active` entries for
 /// providers that detekt's default config does not list.
 pub fn default_config(providers: &[RuleProvider]) -> Config {
-    let base = detekt_default_config();
+    with_missing_providers(detekt_default_config(), providers)
+}
+
+/// `base` plus `active` entries for the providers it does not list.
+pub(crate) fn with_missing_providers(base: &Config, providers: &[RuleProvider]) -> Config {
     let missing: Vec<&RuleProvider> = providers.iter().filter(|p| !base.sub(p.meta.rule_set).has(p.meta.id)).collect();
     if missing.is_empty() {
         return base.clone();
@@ -64,7 +68,7 @@ pub fn effective_config(user: Option<Config>, build_upon_default_config: bool, p
 }
 
 /// `{rule_set: {RuleId: {active: f(p)}}}` for the given providers.
-fn active_layer<'a>(providers: impl Iterator<Item = &'a RuleProvider>, active: impl Fn(&RuleProvider) -> bool) -> Config {
+pub(crate) fn active_layer<'a>(providers: impl Iterator<Item = &'a RuleProvider>, active: impl Fn(&RuleProvider) -> bool) -> Config {
     let mut root = Hash::new();
     for p in providers {
         let set = root.entry(Yaml::String(p.meta.rule_set.to_owned())).or_insert_with(|| Yaml::Hash(Hash::new()));

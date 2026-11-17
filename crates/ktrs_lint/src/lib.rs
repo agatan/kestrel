@@ -4,6 +4,7 @@
 pub mod config;
 pub mod custom;
 pub mod default_config;
+pub mod detekt1;
 pub mod engine;
 pub mod glob;
 pub mod line_index;

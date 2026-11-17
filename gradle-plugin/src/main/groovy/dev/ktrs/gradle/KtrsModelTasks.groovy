@@ -150,7 +150,7 @@ class DetektInput {
     Map<String, Object> taskProperties
 
     static final List<String> PROPERTIES = ['config', 'baseline', 'buildUponDefaultConfig', 'allRules', 'autoCorrect',
-                                            'parallel', 'basePath', 'classpath', 'libraries', 'pluginClasspath']
+                                            'parallel', 'basePath', 'classpath', 'libraries', 'pluginClasspath', 'detektClasspath']
 
     static DetektInput of(Task task) {
         new DetektInput(
@@ -188,7 +188,16 @@ class DetektInput {
             // as `--classpath` (`--analysis-mode full` when non-empty).
             classpath             : KtrsPlugin.resolveOrError { (prop('libraries') != null ? prop('libraries') : prop('classpath'))?.files?.collect { it.absolutePath } ?: [] },
             pluginClasspath       : KtrsPlugin.resolveOrError { prop('pluginClasspath')?.files?.collect { it.absolutePath } ?: [] },
+            // detekt 1.x and 2 read configs differently; the version of the detekt-cli jar the
+            // task runs (null without one).
+            detektVersion         : KtrsPlugin.resolveOrError { detektVersion(prop('detektClasspath')?.files) },
         ]
+    }
+
+    /** The version of `detekt-cli-<version>.jar` among [files], or null. */
+    static String detektVersion(Collection<File> files) {
+        def cli = files?.collect { it.name }?.find { it.startsWith('detekt-cli-') && it.endsWith('.jar') }
+        cli == null ? null : cli.substring('detekt-cli-'.length(), cli.length() - '.jar'.length())
     }
 
     Map withSources(Map entry) {

@@ -34,8 +34,9 @@ fn usage() -> ExitCode {
       Experimental: emit JVM declaration headers from explicit compilation inputs.
 
   ktrs lint [--config detekt.yml] [--rules ktrs-rules.yml] [--build-upon-default-config[=true|false]]
-            [--base dir] [--format text|checkstyle] [--auto-correct] <paths...>
-      Lint files without a Gradle project (detekt's default config unless --config)."
+            [--base dir] [--format text|checkstyle] [--auto-correct] [--detekt-version 1.23.8] <paths...>
+      Lint files without a Gradle project (detekt's default config unless --config).
+      --detekt-version 1.x reads the config as detekt 1.x with detekt-formatting does."
     );
     ExitCode::from(2)
 }
@@ -152,6 +153,7 @@ fn cmd_lint(args: &[String], extra: &[ExtraRules]) -> ExitCode {
     let mut build_upon_default_config = true;
     let mut auto_correct = false;
     let mut rules_files: Vec<PathBuf> = Vec::new();
+    let mut detekt_version: Option<String> = None;
     let mut paths = Vec::new();
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -164,6 +166,10 @@ fn cmd_lint(args: &[String], extra: &[ExtraRules]) -> ExitCode {
             "--build-upon-default-config" | "--build-upon-default-config=true" => build_upon_default_config = true,
             "--build-upon-default-config=false" => build_upon_default_config = false,
             "--base" => base = it.next().cloned(),
+            "--detekt-version" => match it.next() {
+                Some(v) => detekt_version = Some(v.clone()),
+                None => return usage(),
+            },
             "--auto-correct" => auto_correct = true,
             "--format" => format = it.next().cloned().unwrap_or_default(),
             _ => paths.push(PathBuf::from(a)),
@@ -181,8 +187,26 @@ fn cmd_lint(args: &[String], extra: &[ExtraRules]) -> ExitCode {
         },
         None => None,
     };
-    let providers = all_providers(extra);
-    let config = ktrs_lint::default_config::effective_config(user_config, build_upon_default_config, &providers);
+    // detekt 1.x (`--detekt-version 1.x`): its config dialect, with the detekt-formatting plugin.
+    let detekt1 = detekt_version.as_deref().is_some_and(ktrs_lint::detekt1::is_detekt1);
+    let providers = if detekt1 {
+        let mut p = ktrs_lint::detekt1::rules(&ktrs_lint::rules::all(), true).providers;
+        p.extend(extra.iter().flat_map(|f| f()));
+        p
+    } else {
+        all_providers(extra)
+    };
+    let config = if detekt1 {
+        ktrs_lint::detekt1::effective_config(user_config, build_upon_default_config, &providers, true)
+    } else {
+        ktrs_lint::default_config::effective_config(user_config, build_upon_default_config, &providers)
+    };
+    if detekt1 {
+        let unported = ktrs_lint::detekt1::unported_active_rules(&config, &ktrs_lint::detekt1::rules(&ktrs_lint::rules::all(), true).unported);
+        if !unported.is_empty() {
+            eprintln!("warning: detekt 1.x: {} active rules have no ktrs implementation (detekt 2 removed them) and are not checked: {}", unported.len(), unported.join(", "));
+        }
+    }
     let base = base.map(PathBuf::from).unwrap_or_else(|| std::env::current_dir().expect("cwd"));
     let base = std::fs::canonicalize(&base).unwrap_or(base);
     let mut engine = match ktrs_lint::Engine::new(&providers, &config, Path::new(&base)) {
@@ -231,6 +255,10 @@ fn cmd_lint(args: &[String], extra: &[ExtraRules]) -> ExitCode {
     };
     print!("{out}");
     eprintln!("{} files, {} rules, {} issues in {:?}", files.len(), engine.rule_count(), issues.len(), t.elapsed());
+    if detekt1 {
+        let policy = ktrs_lint::detekt1::FailurePolicy::of(&config);
+        return if policy.fails(policy.weighted_count(&issues)) { ExitCode::from(1) } else { ExitCode::SUCCESS };
+    }
     exit_code(&issues)
 }
 

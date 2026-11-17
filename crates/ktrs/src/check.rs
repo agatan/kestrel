@@ -442,6 +442,43 @@ struct LintGroup {
     key: Key,
     /// The detekt baseline of each linted file's task (`Detekt.baseline`), if it exists.
     baselines: std::sync::Arc<FxHashMap<PathBuf, std::sync::Arc<FxHashSet<String>>>>,
+    /// When the build fails: on severity `error` (detekt 2), or detekt 1.x's `maxIssues`, per task.
+    failure: Failure,
+}
+
+enum Failure {
+    Severity,
+    /// detekt 1.x: the policy of the group's config and the files of each of its tasks.
+    MaxIssues(ktrs_lint::detekt1::FailurePolicy, Vec<FxHashSet<String>>),
+}
+
+impl LintGroup {
+    /// Whether `issues` (of this group, after the baseline) fail the build.
+    fn fails(&self, issues: &[ktrs_lint::Issue]) -> bool {
+        match &self.failure {
+            Failure::Severity => issues.iter().any(|i| i.severity == ktrs_lint::Severity::Error && !i.auto_corrected),
+            Failure::MaxIssues(policy, tasks) => tasks.iter().any(|files| policy.fails(policy.weighted_count(issues.iter().filter(|i| files.contains(&i.path))))),
+        }
+    }
+}
+
+/// The detekt dialect of a task: `Some(formatting)` for detekt 1.x (with the detekt-formatting
+/// plugin on its plugin classpath or not), `None` for detekt 2.
+fn detekt1_dialect(t: &ktrs_project::DetektTask) -> Result<Option<bool>, String> {
+    let version = match &t.detekt_version {
+        None => return Ok(None),
+        Some(ktrs_project::Resolved::Ok(v)) => v,
+        Some(ktrs_project::Resolved::Failed { error }) => return Err(format!("{}:{}: the detekt classpath could not be resolved by Gradle: {error}", t.project, t.task)),
+    };
+    if !ktrs_lint::detekt1::is_detekt1(version) {
+        return Ok(None);
+    }
+    let formatting = match &t.plugin_classpath {
+        ktrs_project::Resolved::Ok(jars) => jars.iter().any(|j| j.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("detekt-formatting-"))),
+        // Reported as a warning with the plugin rules below.
+        ktrs_project::Resolved::Failed { .. } => false,
+    };
+    Ok(Some(formatting))
 }
 
 /// Groups the detekt tasks with a classpath (`detektMain`, `detektTest`, ...: they cover the
@@ -514,24 +551,38 @@ fn prepare_lint(detekt: &[ktrs_project::DetektTask], root_dir: &Path, auto_corre
         }
     }
     let mut unimplemented: std::collections::BTreeMap<PathBuf, std::collections::BTreeSet<String>> = Default::default();
-    let mut keyed: Vec<((Vec<PathBuf>, bool, PathBuf, bool, bool), Vec<PathBuf>)> = Vec::new();
+    let mut unported_detekt1: std::collections::BTreeSet<String> = Default::default();
+    type GroupKey = (Vec<PathBuf>, bool, PathBuf, bool, bool, Option<bool>);
+    // The group's files and the sources of each of its tasks.
+    let mut keyed: Vec<(GroupKey, Vec<PathBuf>, Vec<&[PathBuf]>)> = Vec::new();
     for t in &tasks {
+        let dialect = match detekt1_dialect(t) {
+            Ok(d) => d,
+            Err(e) => {
+                eprintln!("error: {e}");
+                return Err(ExitCode::from(2));
+            }
+        };
         let key = (
             t.config.clone(),
             t.build_upon_default_config.unwrap_or(false),
             t.base_path.clone().unwrap_or_else(|| root_dir.to_path_buf()),
             auto_correct_override.unwrap_or(t.auto_correct.unwrap_or(false)),
             full_mode(t),
+            dialect,
         );
-        match keyed.iter_mut().find(|(k, _)| *k == key) {
-            Some((_, files)) => files.extend(t.sources.iter().cloned()),
-            None => keyed.push((key, t.sources.clone())),
+        match keyed.iter_mut().find(|(k, _, _)| *k == key) {
+            Some((_, files, per_task)) => {
+                files.extend(t.sources.iter().cloned());
+                per_task.push(&t.sources);
+            }
+            None => keyed.push((key, t.sources.clone(), vec![&t.sources])),
         }
     }
     // The type-resolution lint resolves the compilations of all files linted in full mode.
-    let any_full = keyed.iter().any(|(k, files)| k.4 && !files.is_empty());
+    let any_full = keyed.iter().any(|(k, files, _)| k.4 && !files.is_empty());
     let mut groups = Vec::new();
-    for ((configs, build_upon, base, auto_correct, full), task_files) in keyed {
+    for ((configs, build_upon, base, auto_correct, full, detekt1), task_files, per_task) in keyed {
         let mut files = task_files.clone();
         files.sort();
         files.dedup();
@@ -592,8 +643,26 @@ fn prepare_lint(detekt: &[ktrs_project::DetektTask], root_dir: &Path, auto_corre
                 }
             }
         }
-        let config = ktrs_lint::default_config::effective_config(user, build_upon, &providers);
-        let engine = if full { ktrs_lint::Engine::with_type_resolution(&providers, &config, &base) } else { ktrs_lint::Engine::new(&providers, &config, &base) };
+        // detekt 1.x: its rules (1.x ids and defaults) on the ported rules, its config dialect.
+        let detekt1_rules = detekt1.map(|formatting| {
+            let mut r = ktrs_lint::detekt1::rules(&ktrs_lint::rules::all(), formatting);
+            r.providers.extend(extra.iter().flat_map(|f| f()));
+            r
+        });
+        let providers = detekt1_rules.as_ref().map_or(&providers, |r| &r.providers);
+        let config = match detekt1 {
+            Some(formatting) => ktrs_lint::detekt1::effective_config(user, build_upon, providers, formatting),
+            None => ktrs_lint::default_config::effective_config(user, build_upon, providers),
+        };
+        let failure = match &detekt1_rules {
+            Some(r) => {
+                unported_detekt1.extend(ktrs_lint::detekt1::unported_active_rules(&config, &r.unported));
+                let tasks = per_task.iter().map(|files| files.iter().map(|f| f.to_string_lossy().into_owned()).collect()).collect();
+                Failure::MaxIssues(ktrs_lint::detekt1::FailurePolicy::of(&config), tasks)
+            }
+            None => Failure::Severity,
+        };
+        let engine = if full { ktrs_lint::Engine::with_type_resolution(providers, &config, &base) } else { ktrs_lint::Engine::new(providers, &config, &base) };
         let mut engine = match engine {
             Ok(e) => e,
             Err(e) => {
@@ -636,10 +705,22 @@ fn prepare_lint(detekt: &[ktrs_project::DetektTask], root_dir: &Path, auto_corre
             }
         }
         let typed = any_full && full && engine.type_aware_rule_count() > 0;
-        key.path(&base).u64(build_upon as u64).u64(auto_correct as u64).u64(full as u64).u64(typed as u64);
-        groups.push(LintGroup { engine, task_files, files, auto_correct, full, typed, key: key.finish(), baselines: baselines.clone() });
+        let dialect_key = match detekt1 {
+            None => 0,
+            Some(false) => 1,
+            Some(true) => 2,
+        };
+        key.path(&base).u64(build_upon as u64).u64(auto_correct as u64).u64(full as u64).u64(typed as u64).u64(dialect_key);
+        groups.push(LintGroup { engine, task_files, files, auto_correct, full, typed, key: key.finish(), baselines: baselines.clone(), failure });
     }
     crate::plugin_rules::warn(&unimplemented);
+    if !unported_detekt1.is_empty() {
+        let list = unported_detekt1.iter().map(String::as_str).collect::<Vec<_>>().join(", ");
+        eprintln!(
+            "warning: detekt 1.x: {} active rules have no ktrs implementation (detekt 2 removed them) and are not checked: {list} (deactivate them in ktrs.yml)",
+            unported_detekt1.len()
+        );
+    }
     Ok(groups)
 }
 
@@ -687,6 +768,7 @@ fn run_lint(
     let mut skipped: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
     let mut n_typed = 0usize;
     let mut names = cache::Interner::default();
+    let mut failed = false;
     for (g, cached) in groups.iter().zip(cached) {
         n_files += g.files.len();
         let dirty: Vec<PathBuf> = g.files.iter().zip(cached).filter(|(_, c)| c.is_none()).map(|(f, _)| f.clone()).collect();
@@ -746,6 +828,7 @@ fn run_lint(
         }
         // `BaselineResultMapping.filterByBaseline`: after the rules ran (auto-corrections apply).
         issues.retain(|i| !g.baselines.get(Path::new(&i.path)).is_some_and(|ids| ids.contains(&i.baseline_id())));
+        failed |= g.fails(&issues);
         all_issues.extend(issues);
         results.push(group_results);
     }
@@ -765,7 +848,7 @@ fn run_lint(
     print!("{out}");
     let corrected = all_issues.iter().filter(|i| i.auto_corrected).count();
     eprintln!("{} detekt tasks, {} files, {} issues ({} auto-corrected, {} files rewritten) in {:?}", n_tasks, n_files, all_issues.len(), corrected, fixed_files, t0.elapsed());
-    (crate::exit_code(&all_issues), Some(results))
+    (if failed { ExitCode::from(1) } else { ExitCode::SUCCESS }, Some(results))
 }
 
 /// The texts of `files`: a file resolved by `typed` is the text its syntax tree was parsed from
