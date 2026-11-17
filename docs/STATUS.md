@@ -448,6 +448,51 @@ KNOWN_GAPS families of the everyday corpus, each a port of upstream behaviour:
   byte-identical to 476b417.
 - Not re-checked: the mutation measure on the combined tree, the private reference project.
 
+**Performance pass 2026-11-17, round 2.** The workload and tools are now in the tree
+(`scripts/perf/`: `setup.sh` builds the 8-clone workload and a mutated copy, `bench.sh` runs
+interleaved scenarios, `verify.sh` is the byte-identity gate, `profile.sh` + `xsum.py`/`xcat.py`/
+`xtime.py` read xctrace profiles). Release, 7 interleaved runs per side, load average 8-14 (other
+agents building), medians:
+
+| Scenario | main d73e6be1 | after (dcc0c62) |
+|---|---|---|
+| cold | 2.16 s, CPU 23.1 s, 3.09 GB | 2.04 s, CPU 21.9 s, 3.01 GB |
+| unchanged | 0.06 s, 92 MB | 0.06 s, 91 MB |
+| body edit (detekt-api `Rule.kt`) | 0.11 s, 259 MB | 0.11 s, 260 MB |
+| signature edit (`Rule.report`) | 0.38 s, CPU 3.21 s | 0.36 s, CPU 3.04 s |
+| pilot alone (69 sessions), cold | 0.35 s, CPU 3.26 s | 0.33 s, CPU 3.09 s |
+
+- Accepted: `isTypeMismatchDueToNullability` kept per session for types without type variables,
+  stubs, captured or error types (asked 1.7M times per cold run for 83k distinct pairs; 3.4% of
+  CPU -> 1.6%); the mismatch substitutor skipped when it is the identity; `Symbol::kind`/
+  `fq_name`/`visibility` without building `SymbolInfo` (lint CPU summed over rules 2.96 -> 2.58 s);
+  the call resolution session kept in `BodyResolver` (0.9%); `isTriviallyFlexible` without FQ
+  name allocation (0.8%); `.kotlin_module` files read only on a per-root cache miss (101 -> 5 ms);
+  the missing-build-output test checks the path before `exists()` (16k serial stats, ~25 ms of
+  wall). Output byte-identical in text and checkstyle, cached and uncached, through edits and
+  reverts, on the workload and its mutated copy (26,027 lines); workspace 6,288 passed, 0 failed.
+- Rejected, measured: (1) sharing Java class symbols across classpaths. Upper bound: the workload
+  with its 198 classpaths reduced to 30 (copy-local jars pointed at one copy) costs 21.0 instead of
+  23.5 s of CPU; 56k Java class symbol builds are of 1,166 distinct classes. It cannot be keyed
+  soundly short of the classpath: the facade's lookups (supertypes, raw-type erasure, enhancement,
+  mutable-collection variance through the classpath's built-ins) go through the whole classpath
+  and continue lazily after a symbol is published. A JDK-only prototype (one facade per language
+  version for classes located in the JDK image; JDK class builds 23k -> 0.8k, output identical)
+  gave CPU 23.35 -> 22.90 s and wall 2.17 -> 2.18 s, below the bar before adding the
+  package-disjointness check and built-ins keying it would need. (2) Opening all roots and
+  building every library session's package index and module map in parallel before the header
+  phases: 2.16 vs 2.17 s (9 runs). The low-parallelism windows that motivated it were other
+  agents' load; at low load the header phases run on 10-12 cores.
+- Not attempted (bounded below 3% or workload artifacts): `Store::load` concurrent with the model
+  load and per-group `prepare_lint` (4-8 ms of unchanged/body edit; `prepare_lint` is 15 ms only
+  because the workload has 8 detekt configurations), a short-name prefilter in ForbiddenMethodCall
+  (1.2%; inactive in detekt's default config), a persistent jar index for body edits (jar opening
+  is ~13 ms of CPU of a 110 ms body edit and already parallel per classpath).
+- Profile after (cold, 21.9 s of samples): call resolution 30%, inference 17%, Java library
+  classes 12.7%, lint 10.7%, body transforms 10.5%, checkers 4.8%, Kotlin libraries 3.7%, parse
+  3.3%, fingerprints 2.8%, member scopes 2.4%. Interned-id loads (`Values::slot`, `TypeId::data`,
+  arenas) are ~10% of resolution samples, spread over every caller.
+
 ## Current numbers
 
 Reference machine: 12-core Apple Silicon, 64 GB. "Real project" = a private 12k-file /
