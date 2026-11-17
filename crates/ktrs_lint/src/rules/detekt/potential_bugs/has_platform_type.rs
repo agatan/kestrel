@@ -24,7 +24,7 @@ crate::simple_typed_rule!(HasPlatformType, "HasPlatformType", "potential-bugs", 
             continue;
         }
         let Some(sym) = sem.declaration(d) else { continue };
-        if sym.info().visibility == ktrs_semantic::Visibility::Public && sym.return_type().is_some_and(|ty| ty.is_flexible()) {
+        if sym.visibility() == ktrs_semantic::Visibility::Public && sym.return_type().is_some_and(|ty| ty.is_flexible()) {
             let kind = if t.kind(d) == FUN { "FUN" } else { "PROPERTY" };
             ctx.report(d, format!("{kind} has implicit platform type. Type must be declared explicitly."));
         }

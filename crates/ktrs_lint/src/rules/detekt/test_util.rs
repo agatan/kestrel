@@ -263,6 +263,52 @@ mod semantic_smoke {
     }
 
     #[test]
+    fn symbol_kind_fq_name_and_visibility_agree_with_info() {
+        struct Check(RuleMeta);
+        impl Rule for Check {
+            fn meta(&self) -> &RuleMeta {
+                &self.0
+            }
+            fn check(&self, ctx: &mut FileContext<'_>) {
+                let sem = ctx.semantic().expect("typed");
+                let mut symbols = Vec::new();
+                for &n in ctx.nodes(REFERENCE_EXPRESSION) {
+                    symbols.extend(sem.reference(n));
+                }
+                for &n in ctx.nodes(CALL_EXPRESSION) {
+                    symbols.extend(sem.call(n).map(|c| c.symbol()));
+                }
+                for kind in [CLASS, OBJECT_DECLARATION, FUN, PROPERTY, VALUE_PARAMETER, TYPE_PARAMETER, TYPEALIAS, ENUM_ENTRY, FUNCTION_LITERAL] {
+                    for &n in ctx.nodes(kind) {
+                        symbols.extend(sem.declaration(n));
+                    }
+                }
+                let mut kinds = std::collections::BTreeSet::new();
+                for s in symbols {
+                    let info = s.info();
+                    assert_eq!(s.kind(), info.kind, "{}", info.fq_name);
+                    assert_eq!(s.fq_name(), info.fq_name);
+                    assert_eq!(s.visibility(), info.visibility, "{}", info.fq_name);
+                    kinds.insert(format!("{:?}", info.kind));
+                }
+                ctx.report(ktrs_syntax::NodeId::ROOT, kinds.into_iter().collect::<Vec<_>>().join(","));
+            }
+        }
+        let provider = RuleProvider {
+            meta: RuleMeta { id: "CheckSymbols", rule_set: "test", description: "", active_by_default: true, requires_types: true, autocorrect: false },
+            create: |m, _| Box::new(Check(m.clone())),
+        };
+        let code = "import java.time.LocalDate\ntypealias N = Int\nenum class E { A }\nobject O { internal val x = 1 }\n\
+            class C<T>(private val p: T, q: Int) {\n    protected var r: N = q\n    companion object { const val K = 1 }\n    fun <U> g(u: U): T {\n        val l = listOf(u).map { it }\n        LocalDate.now()\n        println(E.A.name + O.x + K + r + l.size)\n        return p\n    }\n}\n\
+            fun String.ext() = length\nfun mk() = C(\"\", 2)\n";
+        let Some(issues) = super::lint_typed(provider, "", code) else { return };
+        assert_eq!(
+            super::messages(&issues),
+            vec!["AnonymousFunction,Class,Constructor,EnumClass,EnumEntry,Function,LocalVariable,Object,Property,TypeAlias,TypeParameter,ValueParameter"]
+        );
+    }
+
+    #[test]
     fn calls_and_types() {
         let code = "import java.time.LocalDate\nfun f(s: String?, l: List<Int>) {\n    LocalDate.now()\n    s?.substring(1)\n    l.map { it + 1 }\n    listOf(1, 2, 3)\n}\n";
         let Some(issues) = super::lint_typed(provider(), "", code) else { return };

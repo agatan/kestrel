@@ -14,7 +14,7 @@ use ktrs_semantic as api;
 use ktrs_semantic::{SemanticBackend, SymbolHandle, TypeHandle};
 use ktrs_sema::hir::{Body, ClassKind, DeclId, ExprId, ExprKind, FileId, Reference, ResolvedSymbol, SmartcastStability, SrcKind};
 use ktrs_sema::name::{CallableId, ClassId, FqName, Name};
-use ktrs_sema::symbols::{status_flags as sf, CallableKind, CallableSymbol, ClassLikeKind, ClassSymbol, ConstValue, Origin, SessionId, Status};
+use ktrs_sema::symbols::{status_flags as sf, CallableData, CallableKind, CallableSymbol, ClassData, ClassLikeKind, ClassSymbol, ConstValue, Origin, SessionId, Status};
 use ktrs_sema::types::{Projection, TypeId, TypeKind, TypeParamId};
 use ktrs_sema::typesystem::{TypeContext, TypeEnv};
 use ktrs_syntax::kind::SyntaxKind::*;
@@ -824,21 +824,81 @@ fn origin(o: Origin) -> api::SymbolOrigin {
     }
 }
 
-fn callable_fq(id: CallableId, is_local: bool) -> (String, String) {
+/// `SymbolInfo::fq_name` of a callable (`short`: its short name).
+fn callable_fq_name(id: CallableId, short: bool) -> String {
     let name = id.name.as_str();
-    if is_local {
-        return (name.to_owned(), name.to_owned());
+    if short {
+        return name.to_owned();
     }
     match id.class {
-        Some(c) => (format!("{}.{name}", c.as_fq_name().as_string()), format!("{}.{name}", c.as_string())),
+        Some(c) => format!("{}.{name}", c.as_fq_name().as_string()),
         None => {
             let pkg = id.package.as_string();
             if pkg.is_empty() {
-                (name.to_owned(), name.to_owned())
+                name.to_owned()
             } else {
-                (format!("{pkg}.{name}"), format!("{}/{name}", pkg.replace('.', "/")))
+                format!("{pkg}.{name}")
             }
         }
+    }
+}
+
+/// `SymbolInfo::id` of a callable (`short`: its short name).
+fn callable_id_string(id: CallableId, short: bool) -> String {
+    let name = id.name.as_str();
+    if short {
+        return name.to_owned();
+    }
+    match id.class {
+        Some(c) => format!("{}.{name}", c.as_string()),
+        None => {
+            let pkg = id.package.as_string();
+            if pkg.is_empty() {
+                name.to_owned()
+            } else {
+                format!("{}/{name}", pkg.replace('.', "/"))
+            }
+        }
+    }
+}
+
+/// `SymbolInfo::is_local` of a callable.
+fn is_local_callable(d: &CallableData) -> bool {
+    matches!(d.origin, Origin::Local { .. }) || matches!(d.kind, CallableKind::LocalVariable | CallableKind::AnonymousFunction)
+}
+
+/// Whether `SymbolInfo::fq_name` and `id` of a callable are its short name.
+fn has_short_fq_name(d: &CallableData) -> bool {
+    is_local_callable(d) || d.kind == CallableKind::ValueParameter
+}
+
+fn callable_symbol_kind(d: &CallableData) -> api::SymbolKind {
+    match d.kind {
+        CallableKind::Function => api::SymbolKind::Function,
+        CallableKind::PropertyAccessor => api::SymbolKind::PropertyAccessor,
+        CallableKind::Constructor => api::SymbolKind::Constructor,
+        CallableKind::Property => api::SymbolKind::Property,
+        CallableKind::Field => api::SymbolKind::Field,
+        CallableKind::EnumEntry => api::SymbolKind::EnumEntry,
+        CallableKind::LocalVariable => api::SymbolKind::LocalVariable,
+        CallableKind::ValueParameter => api::SymbolKind::ValueParameter,
+        CallableKind::AnonymousFunction => api::SymbolKind::AnonymousFunction,
+        CallableKind::SyntheticProperty => api::SymbolKind::JavaSyntheticProperty,
+    }
+}
+
+fn class_symbol_kind(d: &ClassData) -> api::SymbolKind {
+    match d.like {
+        ClassLikeKind::TypeAlias => api::SymbolKind::TypeAlias,
+        ClassLikeKind::AnonymousObject => api::SymbolKind::AnonymousObject,
+        ClassLikeKind::Class(k) => match k {
+            ClassKind::Class => api::SymbolKind::Class,
+            ClassKind::Interface => api::SymbolKind::Interface,
+            ClassKind::EnumClass => api::SymbolKind::EnumClass,
+            ClassKind::EnumEntry => api::SymbolKind::AnonymousObject,
+            ClassKind::AnnotationClass => api::SymbolKind::AnnotationClass,
+            ClassKind::Object => api::SymbolKind::Object,
+        },
     }
 }
 
@@ -1182,28 +1242,16 @@ impl SemanticBackend for FileSemantic<'_> {
             SymbolHandle::Callable(c) => {
                 let c = CallableSymbol::new(c);
                 let d = c.data();
-                let is_local = matches!(d.origin, Origin::Local { .. }) || matches!(d.kind, CallableKind::LocalVariable | CallableKind::AnonymousFunction);
-                let kind = match d.kind {
-                    CallableKind::Function => api::SymbolKind::Function,
-                    CallableKind::PropertyAccessor => api::SymbolKind::PropertyAccessor,
-                    CallableKind::Constructor => api::SymbolKind::Constructor,
-                    CallableKind::Property => api::SymbolKind::Property,
-                    CallableKind::Field => api::SymbolKind::Field,
-                    CallableKind::EnumEntry => api::SymbolKind::EnumEntry,
-                    CallableKind::LocalVariable => api::SymbolKind::LocalVariable,
-                    CallableKind::ValueParameter => api::SymbolKind::ValueParameter,
-                    CallableKind::AnonymousFunction => api::SymbolKind::AnonymousFunction,
-                    CallableKind::SyntheticProperty => api::SymbolKind::JavaSyntheticProperty,
-                };
-                let (fq_name, id) = callable_fq(d.id, is_local || matches!(d.kind, CallableKind::ValueParameter));
+                let is_local = is_local_callable(d);
+                let short = has_short_fq_name(d);
                 let st = d.status.get().copied();
                 let mut mods = st.map(modifiers).unwrap_or_default();
                 mods.is_vararg = d.kind == CallableKind::ValueParameter && self.is_vararg_parameter(c);
                 api::SymbolInfo {
-                    kind,
+                    kind: callable_symbol_kind(d),
                     name: d.id.name.as_str().to_owned(),
-                    fq_name,
-                    id,
+                    fq_name: callable_fq_name(d.id, short),
+                    id: callable_id_string(d.id, short),
                     containing_class: d.dispatch_class.map(|c| c.as_fq_name().as_string()),
                     origin: origin(d.origin),
                     visibility: st.map(|s| visibility(s.visibility)).unwrap_or(api::Visibility::Unknown),
@@ -1218,21 +1266,9 @@ impl SemanticBackend for FileSemantic<'_> {
             SymbolHandle::Class(c) => {
                 let c = ClassSymbol::new(c);
                 let d = c.data();
-                let kind = match d.like {
-                    ClassLikeKind::TypeAlias => api::SymbolKind::TypeAlias,
-                    ClassLikeKind::AnonymousObject => api::SymbolKind::AnonymousObject,
-                    ClassLikeKind::Class(k) => match k {
-                        ClassKind::Class => api::SymbolKind::Class,
-                        ClassKind::Interface => api::SymbolKind::Interface,
-                        ClassKind::EnumClass => api::SymbolKind::EnumClass,
-                        ClassKind::EnumEntry => api::SymbolKind::AnonymousObject,
-                        ClassKind::AnnotationClass => api::SymbolKind::AnnotationClass,
-                        ClassKind::Object => api::SymbolKind::Object,
-                    },
-                };
                 let st = self.class_status(c);
                 api::SymbolInfo {
-                    kind,
+                    kind: class_symbol_kind(d),
                     name: d.class_id.short_name().as_str().to_owned(),
                     fq_name: d.class_id.as_fq_name().as_string(),
                     id: d.class_id.as_string(),
@@ -1265,6 +1301,34 @@ impl SemanticBackend for FileSemantic<'_> {
                 }
             }
         }
+    }
+
+    fn symbol_kind(&self, symbol: SymbolHandle) -> api::SymbolKind {
+        match symbol {
+            SymbolHandle::Callable(c) => callable_symbol_kind(CallableSymbol::new(c).data()),
+            SymbolHandle::Class(c) => class_symbol_kind(ClassSymbol::new(c).data()),
+            SymbolHandle::TypeParameter(_) => api::SymbolKind::TypeParameter,
+        }
+    }
+
+    fn symbol_fq_name(&self, symbol: SymbolHandle) -> String {
+        match symbol {
+            SymbolHandle::Callable(c) => {
+                let d = CallableSymbol::new(c).data();
+                callable_fq_name(d.id, has_short_fq_name(d))
+            }
+            SymbolHandle::Class(c) => ClassSymbol::new(c).data().class_id.as_fq_name().as_string(),
+            SymbolHandle::TypeParameter(p) => TypeParamId::new(p).name().as_str().to_owned(),
+        }
+    }
+
+    fn symbol_visibility(&self, symbol: SymbolHandle) -> api::Visibility {
+        let status = match symbol {
+            SymbolHandle::Callable(c) => CallableSymbol::new(c).data().status.get().copied(),
+            SymbolHandle::Class(c) => self.class_status(ClassSymbol::new(c)),
+            SymbolHandle::TypeParameter(_) => return api::Visibility::Local,
+        };
+        status.map(|s| visibility(s.visibility)).unwrap_or(api::Visibility::Unknown)
     }
 
     fn property_accessor(&self, symbol: SymbolHandle, setter: bool) -> Option<SymbolHandle> {

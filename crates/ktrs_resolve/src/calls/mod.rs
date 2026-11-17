@@ -62,7 +62,7 @@ use ktrs_sema::types::TypeId;
 
 pub use crate::dfa::host::ExprRef;
 use crate::inference::InferenceComponents;
-use crate::member_scopes::concurrent::leak;
+use crate::member_scopes::concurrent::{leak, ShardedMap};
 use crate::member_scopes::ScopeSession;
 use crate::session::Resolver;
 use crate::tower_data::{FirTowerDataContext, ImplicitValueRef};
@@ -82,6 +82,9 @@ pub struct CallResolutionSession {
     pub ctx: TypeContext<'static>,
     pub approximator: &'static ConeTypeApproximator<'static>,
     pub inference: &'static InferenceComponents<'static>,
+    /// `isTypeMismatchDueToNullability` by (actual, expected) type, for types it is a function
+    /// of (see `argument_checking::is_type_mismatch_due_to_nullability`).
+    pub nullability_mismatches: ShardedMap<(TypeId, TypeId), bool>,
 }
 
 impl CallResolutionSession {
@@ -90,7 +93,7 @@ impl CallResolutionSession {
         let ctx = TypeContext::new(env);
         let approximator: &'static ConeTypeApproximator<'static> = leak(ConeTypeApproximator::new(ctx));
         let inference: &'static InferenceComponents<'static> = leak(InferenceComponents::new(ctx, approximator));
-        leak(CallResolutionSession { resolver, session: env.session_id(), scope_session, ctx, approximator, inference })
+        leak(CallResolutionSession { resolver, session: env.session_id(), scope_session, ctx, approximator, inference, nullability_mismatches: ShardedMap::new() })
     }
 
     /// `LanguageFeature.X.isEnabled()`.

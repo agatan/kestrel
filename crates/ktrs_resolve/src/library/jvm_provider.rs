@@ -599,19 +599,14 @@ impl JvmLibraryProvider {
 
     fn modules(&self) -> &[(RootKey, &'static ModuleMapping)] {
         self.modules.get_or_init(|| {
-            let resources = match self.classpath.kotlin_modules() {
-                Ok(r) => r,
-                Err(e) => {
-                    self.report(LibraryError { file: "<classpath>".into(), message: e.to_string() });
-                    return Vec::new();
-                }
-            };
             let mut out = Vec::new();
-            for r in resources {
+            for r in self.classpath.kotlin_modules() {
                 let key = (r.root_key, r.path.as_str().into(), self.options);
                 let loaded = MODULES.get_or_init(&key, || {
                     let file = root_file(r.root_key, &r.path);
-                    let mapping = ModuleMapping::parse(&r.bytes).map_err(|e| Arc::new(LibraryError { file: file.clone(), message: e.to_string() }))?;
+                    let error = |e: &dyn std::fmt::Display| Arc::new(LibraryError { file: file.clone(), message: e.to_string() });
+                    let bytes = r.read().map_err(|e| error(&e))?;
+                    let mapping = ModuleMapping::parse(&bytes).map_err(|e| error(&e))?;
                     // `loadModuleMapping`: an incompatible module is reported and treated as empty.
                     if !mapping.version.is_compatible(&self.options.metadata_version()) {
                         return Err(Arc::new(LibraryError {

@@ -55,7 +55,7 @@ fn candidate_symbol_to_resolved(s: CandidateSymbol) -> Option<ResolvedSymbol> {
 impl BodyResolver {
     /// The call resolution session of the use-site session.
     pub fn call_session(&self) -> &'static CallResolutionSession {
-        self.phase.call_session(self.session)
+        self.call_session
     }
 
     pub(super) fn expr_of_ref(&self, r: ExprRef) -> ExprId {

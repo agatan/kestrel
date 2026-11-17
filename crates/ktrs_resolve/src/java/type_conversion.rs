@@ -308,10 +308,7 @@ pub fn any_flexible() -> TypeId {
 /// interfaces, or a type parameter.
 fn is_trivially_flexible(classifier: JavaClassifier) -> bool {
     match classifier {
-        JavaClassifier::Class(id) => {
-            let fq = id.as_fq_name();
-            !java_to_kotlin_class_map().read_only_as_java().any(|j| j == fq)
-        }
+        JavaClassifier::Class(id) => !java_to_kotlin_class_map().is_read_only_as_java(id),
         JavaClassifier::TypeParameter(_) => true,
         JavaClassifier::Unresolved(_) => false,
     }
