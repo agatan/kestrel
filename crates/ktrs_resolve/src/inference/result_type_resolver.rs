@@ -21,7 +21,7 @@ use crate::inference::model::position::ConstraintPosition;
 use crate::inference::model::system::NewConstraintSystemImpl;
 use crate::inference::oracle::TrivialConstraintTypeInferenceOracle;
 use crate::inference::utils::{
-    extract_type_for_given_recursive_type_parameter, has_recursion_captured_types, has_recursive_type_parameters_with_given_self_type, is_proper_type_for_fixation,
+    extract_type_for_given_recursive_type_parameter, has_recursive_type_parameters_with_given_self_type, is_proper_type_for_fixation,
 };
 
 /// `TypeVariableDirectionCalculator.ResolveDirection`.
@@ -41,7 +41,11 @@ pub fn find_result_type(c: &mut NewConstraintSystemImpl<'_>, variable: TypeVarId
     if let Some(r) = find_result_type_or_null(c, variable, direction) {
         return r;
     }
-    // no proper constraints
+    // no proper constraints: `getDefaultType(direction, constraints)`
+    let constraints = constraints_of(c, variable);
+    if let Some(self_type) = get_default_type_for_self_type(c, variable, &constraints) {
+        return self_type;
+    }
     let ctx = c.ctx();
     if direction == ResolveDirection::ToSubtype {
         ctx.nothing_type()
@@ -140,7 +144,7 @@ fn prepare_sub_and_super_types(
         None => None,
         Some(a) => {
             let s = super_type.expect("super type");
-            if should_be_used_without_approximation(c, s, a, variable) || has_recursion_in_type_parameters_or_captured_types(c, ctx.type_constructor(s)) {
+            if should_be_used_without_approximation(c, s, a, variable) || has_recursive_type_parameters_with_given_self_type(ctx, ctx.type_constructor(s)) {
                 Some(s)
             } else {
                 Some(a)
@@ -150,14 +154,6 @@ fn prepare_sub_and_super_types(
     // Super type should be the most flexible, sub type should be the least one
     let prepared_super_type = make_flexible_if_necessary(c, variable, prepared_super_type);
     (prepared_sub_type, prepared_super_type)
-}
-
-fn has_recursion_in_type_parameters_or_captured_types(c: &NewConstraintSystemImpl<'_>, tc: TypeConstructor) -> bool {
-    if c.components.features.consider_use_site_recursive_bounds_on_captured_types {
-        has_recursion_captured_types(c.ctx(), tc)
-    } else {
-        has_recursive_type_parameters_with_given_self_type(c.ctx(), tc)
-    }
 }
 
 /// Whether using `approximated_result_type` as the result type leads to a contradiction
@@ -455,52 +451,26 @@ fn find_super_type(c: &mut NewConstraintSystemImpl<'_>, variable: TypeVarId) -> 
         .cloned()
         .collect();
 
-    let mut components: SmallVec<[TypeId; 2]> = SmallVec::new();
-    if !upper_constraints.is_empty() {
-        let it = compute_upper_type(c, &upper_constraints);
-        components.push(if has_not_null && ctx.is_nullable_type(it) && c.components.features.inference_enhancements_in_23 {
-            ctx.make_definitely_not_null_or_not_null(it, false)
-        } else {
-            it
-        });
+    if upper_constraints.is_empty() {
+        return None;
     }
-
-    // The computed upper type most likely satisfies the recursive constraints already, but if
-    // it's not (e.g., it's a supertype of one), we need to manually account for them too.
-    let dont_ignore = c.components.features.dont_ignore_upper_bound_violated_on_implicit_arguments;
-    let needs_explicit_self_type = components.is_empty() || (dont_ignore && {
-        let default_type = ctx.type_variable_default_type(variable);
-        !c.is_subtype_constraint_compatible(components[0], default_type)
-    });
-
-    if needs_explicit_self_type {
-        let use_only_constraints_from_declared_upper_bounds = !dont_ignore;
-        let constraints = constraints_of(c, variable);
-        if let Some(captured_type_for_self) = get_default_type_for_self_type(c, variable, &constraints, use_only_constraints_from_declared_upper_bounds) {
-            components.push(captured_type_for_self);
-        }
-    }
-
-    if components.is_empty() {
-        None
+    let it = compute_upper_type(c, &upper_constraints);
+    Some(if has_not_null && ctx.is_nullable_type(it) && c.components.features.inference_enhancements_in_23 {
+        ctx.make_definitely_not_null_or_not_null(it, false)
     } else {
-        Some(ctx.intersect_types(&components))
-    }
+        it
+    })
 }
 
-fn get_default_type_for_self_type(
-    c: &NewConstraintSystemImpl<'_>,
-    variable: TypeVarId,
-    constraints: &[ConstraintRef],
-    use_only_constraints_from_declared_upper_bounds: bool,
-) -> Option<TypeId> {
+/// `getDefaultTypeForSelfType(constraints)`.
+fn get_default_type_for_self_type(c: &NewConstraintSystemImpl<'_>, variable: TypeVarId, constraints: &[ConstraintRef]) -> Option<TypeId> {
     let ctx = c.ctx();
     let type_parameter = ctx.type_variable_type_parameter(variable)?;
 
     let types_for_recursive_type_parameters: SmallVec<[TypeId; 2]> = constraints
         .iter()
         .filter_map(|constraint| {
-            if (use_only_constraints_from_declared_upper_bounds && !constraint.position.from().is_declared_upper_bound()) || constraint.kind == ConstraintKind::Lower {
+            if !constraint.position.from().is_declared_upper_bound() {
                 return None;
             }
             extract_type_for_given_recursive_type_parameter(ctx, constraint.type_, type_parameter)
@@ -510,14 +480,9 @@ fn get_default_type_for_self_type(
         return None;
     }
 
-    if c.components.features.avoid_star_projecting_supertype_of_recursive_captured_types {
-        let super_type = prepare_supertype_for_captured(c, variable, &types_for_recursive_type_parameters, &|it| it);
-        ctx.create_captured_type_for_self_referential_supertypes(variable, &[super_type], CaptureStatus::FromExpression)
-    } else {
-        let star_projection = ctx.create_star_projection();
-        let super_type = prepare_supertype_for_captured(c, variable, &types_for_recursive_type_parameters, &|_| star_projection);
-        Some(ctx.create_captured_type(star_projection, vec![super_type], None, CaptureStatus::FromExpression))
-    }
+    let star_projection = ctx.create_star_projection();
+    let super_type = prepare_supertype_for_captured(c, variable, &types_for_recursive_type_parameters, &|_| star_projection);
+    Some(ctx.create_captured_type(star_projection, vec![super_type], None, CaptureStatus::FromExpression))
 }
 
 fn prepare_supertype_for_captured(

@@ -888,7 +888,7 @@ fn language_version_2_4_lexicographic_readiness() {
 }
 
 #[test]
-fn language_version_2_5_eliminate_second_kind_incorporation() {
+fn language_version_2_5_inference() {
     let env = ENV_25.get_or_init(|| env_with(SOURCE, LanguageVersion::KOTLIN_2_5));
     let Some(env) = env else { return };
     let cases: Vec<(E, &str)> = vec![

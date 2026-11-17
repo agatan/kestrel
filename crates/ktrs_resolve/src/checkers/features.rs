@@ -19,19 +19,24 @@ pub struct Feature {
 }
 
 macro_rules! features {
-    ($($id:ident = $since:expr,)*) => {$(
-        #[allow(non_upper_case_globals)]
-        pub const $id: Feature = Feature { name: stringify!($id), since: $since };
-    )*};
+    ($($id:ident = $since:expr,)*) => {
+        $(
+            #[allow(non_upper_case_globals)]
+            pub const $id: Feature = Feature { name: stringify!($id), since: $since };
+        )*
+        /// Every feature checkers read (checked against Kotlin 2.4.21 by
+        /// `crates/ktrs_resolve/tests/language_features.rs`).
+        pub const ALL: &[Feature] = &[$($id,)*];
+    };
 }
 
 const V2_0: Option<LanguageVersion> = Some(LanguageVersion::KOTLIN_2_0);
 const V2_1: Option<LanguageVersion> = Some(LanguageVersion::KOTLIN_2_1);
-const V2_4: Option<LanguageVersion> = Some(LanguageVersion::KOTLIN_2_4);
-const V2_5: Option<LanguageVersion> = Some(LanguageVersion::KOTLIN_2_5);
-
 const V2_2: Option<LanguageVersion> = Some(LanguageVersion::KOTLIN_2_2);
 const V2_3: Option<LanguageVersion> = Some(LanguageVersion::KOTLIN_2_3);
+const V2_4: Option<LanguageVersion> = Some(LanguageVersion::KOTLIN_2_4);
+const V2_5: Option<LanguageVersion> = Some(LanguageVersion::KOTLIN_2_5);
+const V2_6: Option<LanguageVersion> = Some(LanguageVersion::KOTLIN_2_6);
 
 features! {
     DataClassCopyRespectsConstructorVisibility = None,
@@ -39,19 +44,15 @@ features! {
     ReportExposedTypeForMoreCasesOfTypeParameterBounds = V2_2,
     ReportExposedTypeForInternalTypeParameterBounds = V2_3,
     AllowCheckForErasedTypesInContracts = V2_3,
-    TurnTypeCheckWarningsIntoErrors = V2_4,
     ReportErrorsForComparisonOperators = None,
-    StrictEqualsForStructuralClasses = None,
-    StrictEquals = None,
     ProhibitInlineModifierOnPrimaryConstructorParameters = V2_1,
     LocalVariableTargetedAnnotationOnDestructuring = V2_4,
     ForbidInlineEnumEntries = V2_4,
     ForbidExternalEnumEntriesAndPrimaryConstructorProperties = V2_5,
-    ExplicitInlineValueClassesSyntax = V2_5,
     NoDeprecationOnImportStatements = V2_4,
     ReportDeprecatedCompanionInDelegation = V2_5,
     MultiPlatformProjects = None,
-    CompanionExtensions = None,
+    CompanionBlocksAndExtensions = None,
     FullValueClasses = None,
     ForbidInitializationBeforeDeclarationInAnonymous = V2_4,
     ProhibitOpenValDeferredInitialization = V2_0,
@@ -60,6 +61,16 @@ features! {
     ForbidAliasedRepeatedAnnotationsOnExpressionsInMultiplatform = V2_5,
     AnnotationDefaultTargetMigrationWarning = V2_2,
     PropertyParamAnnotationDefaultTargetMode = V2_4,
+    ProhibitFunctionCallsInDefaultParametersOfInline = V2_4,
+    ForbidJvmAnnotationsOnAnnotationParameters = V2_2,
+    ForbidFieldAnnotationsOnAnnotationParameters = V2_2,
+    AllowReturnInExpressionBodyWithExplicitType = V2_3,
+    ForbidReturnInExpressionBodyWithoutExplicitTypeEdgeCases = V2_5,
+    ReportReificationProblemsInDnnAndFlexible = V2_6,
+    NullableNothingInReifiedPosition = V2_1,
+    CollectionLiteralsBasedAnnotationResolution = None,
+    ConditionImpliesReturnsContracts = V2_3,
+    HoldsInContracts = V2_3,
 }
 
 /// `languageVersionSettings.supportsFeature(feature)`.

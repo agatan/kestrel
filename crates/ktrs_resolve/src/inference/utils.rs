@@ -62,24 +62,6 @@ pub fn build_not_fixed_variables_to_non_subtypable_types_substitutor(ctx: TypeCo
     ConeTypeSubstitutorByTypeConstructor::new(map, false)
 }
 
-/// `TypeConstructorMarker.hasRecursionCapturedTypes()`.
-pub fn has_recursion_captured_types(ctx: TypeContext<'_>, c: TypeConstructor) -> bool {
-    let has_recursive_supertypes = |c: TypeConstructor| ctx.supertypes(c).iter().any(|s| has_recursion_captured_types(ctx, ctx.type_constructor(*s)));
-    match c {
-        TypeConstructor::Intersection(_) => has_recursive_supertypes(c),
-        TypeConstructor::Captured(_) => ctx.supertypes(c).iter().any(|s| has_as_argument(ctx, *s, c)),
-        _ => false,
-    }
-}
-
-fn has_as_argument(ctx: TypeContext<'_>, t: TypeId, constructor: TypeConstructor) -> bool {
-    let tc = ctx.type_constructor(t);
-    if ctx.is_intersection(tc) {
-        return ctx.supertypes(tc).iter().any(|s| has_as_argument(ctx, *s, constructor));
-    }
-    t.type_arguments().iter().any(|a| a.type_or_none().is_some_and(|x| ctx.type_constructor(x) == constructor))
-}
-
 /// `TypeConstructorMarker.hasRecursiveTypeParametersWithGivenSelfType()`.
 pub fn has_recursive_type_parameters_with_given_self_type(ctx: TypeContext<'_>, c: TypeConstructor) -> bool {
     if ctx.get_parameters(c).iter().any(|p| ctx.has_recursive_bounds(*p, Some(c))) {

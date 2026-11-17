@@ -33,11 +33,27 @@ impl ClassInfo {
     }
 }
 
+macro_rules! language_features {
+    ($(#[$enum_meta:meta])* enum LanguageFeature { $($(#[$meta:meta])* $variant:ident,)* }) => {
+        $(#[$enum_meta])*
+        #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+        pub enum LanguageFeature {
+            $($(#[$meta])* $variant,)*
+        }
+
+        impl LanguageFeature {
+            /// Every entry, including those resolution does not model ([`LanguageFeature::ALL`]).
+            pub const EVERY: &'static [LanguageFeature] = &[$(LanguageFeature::$variant,)*];
+        }
+    };
+}
+
+language_features! {
 /// Language features consulted by the ported algorithms (`LanguageVersionSettings`
 /// `supportsFeature` calls). Only the features the ported code branches on are listed; names
-/// are the upstream `org.jetbrains.kotlin.config.LanguageFeature` entry names.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum LanguageFeature {
+/// are the upstream `org.jetbrains.kotlin.config.LanguageFeature` entry names
+/// (`crates/ktrs_resolve/tests/language_features.rs` checks them against Kotlin 2.4.21).
+enum LanguageFeature {
     /// `ConeInferenceContext.supportsImprovedVarianceInCst` (NewCommonSuperTypeCalculator).
     ImprovedVarianceInCst,
     // ---- body resolution
@@ -46,7 +62,6 @@ pub enum LanguageFeature {
     ApproximateLocalTypesInPublicDeclarations,
     ImprovedResolutionInSecondaryConstructors,
     ResolveEqualsRhsInDependentContextWithCompletion,
-    DnnTypeForUnboundedReifiedTypeParameters,
     ContextSensitiveResolutionUsingExpectedType,
     ImprovedExhaustivenessChecksIn21,
     ImprovedExhaustivenessChecksIn23,
@@ -90,18 +105,10 @@ pub enum LanguageFeature {
     ReportUpperBoundViolatedInCallArgumentInteractions,
     /// `JvmTypeSpecificityComparator.isDefinitelyLessSpecificForSameEnhancedNotNullable` (KT-9182).
     OverloadResolutionSpecificityForEnhancedJvmPrimitiveWrappers,
-    /// `ConstraintIncorporator.addNewConstraintForSecondIncorporationKind`, `ResultTypeResolver.findSuperType`.
-    DontIgnoreUpperBoundViolatedOnImplicitArguments,
     /// `ConstraintIncorporator.generateNewConstraintForSecondIncorporationKind`.
     EnhancementsOfSecondIncorporationKind25,
-    /// Replaces the second incorporation kind by substitution at fixation.
-    EliminateSecondKindIncorporation,
     /// `ConstraintSystemCompleter.completionRefinementsFor25Enabled`.
     CallCompletionRefinementsFor25,
-    /// `ResultTypeResolver.getDefaultTypeForSelfType`.
-    AvoidStarProjectingSupertypeOfRecursiveCapturedTypes,
-    /// `ResultTypeResolver.hasRecursionInTypeParametersOrCapturedTypes`.
-    ConsiderUseSiteRecursiveBoundsOnCapturedTypes,
     /// `EmptyIntersectionTypeKind.isError` (`NewConstraintSystemImpl.checkInferredEmptyIntersection`).
     ForbidInferringTypeVariablesIntoEmptyIntersection,
     /// `ConstraintSystemCompleter.isEagerLambdaAnalysisEnabled`.
@@ -110,9 +117,10 @@ pub enum LanguageFeature {
     CallableReferenceOverloadResolutionInLambda,
     /// `DispatchReceiverMemberScopeTowerLevel` reuses the scopes of local variable receivers.
     CacheLocalVariableScopes,
-    CallableReferencesWithBoundCompanionDontWinOverDefaultImports,
     CheckLambdaAgainstTypeVariableContradictionInResolution,
-    CompanionBlocks,
+    /// `CandidateFactory` (static members invoked on a companion-less class). Not in
+    /// [`LanguageFeature::ALL`]: companion blocks and extensions are not modeled.
+    CompanionBlocksAndExtensions,
     ContextParameters,
     ContextReceivers,
     CorrectSpecificityCheckForSignedAndUnsigned,
@@ -144,6 +152,7 @@ pub enum LanguageFeature {
     /// [`LanguageFeature::ALL`]: only the checkers branch on it.
     NameBasedDestructuring,
 }
+}
 
 /// A Kotlin language version (`LanguageVersion`).
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -160,6 +169,10 @@ impl LanguageVersion {
     pub const KOTLIN_2_4: LanguageVersion = LanguageVersion { major: 2, minor: 4 };
     pub const KOTLIN_2_5: LanguageVersion = LanguageVersion { major: 2, minor: 5 };
     pub const KOTLIN_2_6: LanguageVersion = LanguageVersion { major: 2, minor: 6 };
+    /// `LanguageVersion.LATEST_STABLE` of Kotlin 2.4.21: the default language version.
+    pub const LATEST_STABLE: LanguageVersion = LanguageVersion::KOTLIN_2_4;
+    /// `LanguageVersion.entries.last()` of Kotlin 2.4.21 (the latest-LV test configuration).
+    pub const LATEST: LanguageVersion = LanguageVersion::KOTLIN_2_6;
 }
 
 impl LanguageFeature {
@@ -171,7 +184,6 @@ impl LanguageFeature {
         LanguageFeature::ApproximateLocalTypesInPublicDeclarations,
         LanguageFeature::ImprovedResolutionInSecondaryConstructors,
         LanguageFeature::ResolveEqualsRhsInDependentContextWithCompletion,
-        LanguageFeature::DnnTypeForUnboundedReifiedTypeParameters,
         LanguageFeature::ContextSensitiveResolutionUsingExpectedType,
         LanguageFeature::ImprovedExhaustivenessChecksIn21,
         LanguageFeature::ImprovedExhaustivenessChecksIn23,
@@ -195,19 +207,13 @@ impl LanguageFeature {
         LanguageFeature::DiscriminateNothingAsNullabilityConstraintInInference,
         LanguageFeature::ReportUpperBoundViolatedInCallArgumentInteractions,
         LanguageFeature::OverloadResolutionSpecificityForEnhancedJvmPrimitiveWrappers,
-        LanguageFeature::DontIgnoreUpperBoundViolatedOnImplicitArguments,
         LanguageFeature::EnhancementsOfSecondIncorporationKind25,
-        LanguageFeature::EliminateSecondKindIncorporation,
         LanguageFeature::CallCompletionRefinementsFor25,
-        LanguageFeature::AvoidStarProjectingSupertypeOfRecursiveCapturedTypes,
-        LanguageFeature::ConsiderUseSiteRecursiveBoundsOnCapturedTypes,
         LanguageFeature::ForbidInferringTypeVariablesIntoEmptyIntersection,
         LanguageFeature::EagerLambdaAnalysis,
         LanguageFeature::CallableReferenceOverloadResolutionInLambda,
         LanguageFeature::CacheLocalVariableScopes,
-        LanguageFeature::CallableReferencesWithBoundCompanionDontWinOverDefaultImports,
         LanguageFeature::CheckLambdaAgainstTypeVariableContradictionInResolution,
-        LanguageFeature::CompanionBlocks,
         LanguageFeature::ContextParameters,
         LanguageFeature::ContextReceivers,
         LanguageFeature::CorrectSpecificityCheckForSignedAndUnsigned,
@@ -239,7 +245,6 @@ impl LanguageFeature {
             ApproximateLocalTypesInPublicDeclarations | ImprovedResolutionInSecondaryConstructors | ResolveEqualsRhsInDependentContextWithCompletion => {
                 LanguageVersion::KOTLIN_2_4
             }
-            DnnTypeForUnboundedReifiedTypeParameters => LanguageVersion::KOTLIN_2_5,
             ContextSensitiveResolutionUsingExpectedType => return None,
             DisableCompatibilityModeForNewInference => LanguageVersion::KOTLIN_2_0,
             CheckLambdaAgainstTypeVariableContradictionInResolution | CorrectSpecificityCheckForSignedAndUnsigned => LanguageVersion::KOTLIN_2_1,
@@ -254,8 +259,7 @@ impl LanguageFeature {
             | RefinedVarargConversionRulesForCallableReferences => {
                 LanguageVersion::KOTLIN_2_4
             }
-            CallableReferencesWithBoundCompanionDontWinOverDefaultImports | ExplicitContextArguments => LanguageVersion::KOTLIN_2_6,
-            CompanionBlocks | ContextReceivers | DiscriminateSuspendInOverloadResolution | ImplicitSignedToUnsignedIntegerConversion | UnitConversionsOnArbitraryExpressions => {
+            CompanionBlocksAndExtensions | ContextReceivers | DiscriminateSuspendInOverloadResolution | ImplicitSignedToUnsignedIntegerConversion | UnitConversionsOnArbitraryExpressions => {
                 return None
             }
             ImprovedVarianceInCst
@@ -275,16 +279,12 @@ impl LanguageFeature {
             | ReportUpperBoundViolatedInCallArgumentInteractions
             | OverloadResolutionSpecificityForEnhancedJvmPrimitiveWrappers => LanguageVersion::KOTLIN_2_4,
             FixesForIntersectionTypesIn25
-            | DontIgnoreUpperBoundViolatedOnImplicitArguments
             | EnhancementsOfSecondIncorporationKind25
-            | EliminateSecondKindIncorporation
-            | CallCompletionRefinementsFor25 => LanguageVersion::KOTLIN_2_5,
-            AvoidStarProjectingSupertypeOfRecursiveCapturedTypes | ConsiderUseSiteRecursiveBoundsOnCapturedTypes => {
-                LanguageVersion::KOTLIN_2_6
-            }
-            ForbidInferringTypeVariablesIntoEmptyIntersection | EagerLambdaAnalysis | CollectionLiterals => return None,
+            | CallCompletionRefinementsFor25
+            | ExplicitContextArguments => LanguageVersion::KOTLIN_2_5,
+            ForbidInferringTypeVariablesIntoEmptyIntersection | EagerLambdaAnalysis | CollectionLiterals | IntrinsicConstEvaluation => return None,
             ForbidGetSetValueWithTooManyParameters => LanguageVersion::KOTLIN_2_4,
-            ForbidOperatorEqualsInEnumEntriesAndAnonymousObjects | ReportTypeVarianceConflictsInDnnAndFlexible | IntrinsicConstEvaluation | NameBasedDestructuring => {
+            ForbidOperatorEqualsInEnumEntriesAndAnonymousObjects | ReportTypeVarianceConflictsInDnnAndFlexible | NameBasedDestructuring => {
                 LanguageVersion::KOTLIN_2_5
             }
         })

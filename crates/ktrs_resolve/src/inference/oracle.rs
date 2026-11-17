@@ -26,8 +26,7 @@ impl<'a> TrivialConstraintTypeInferenceOracle<'a> {
         !self.ctx.is_nothing_constructor(self.ctx.type_constructor(result_type)) || self.ctx.is_dynamic(result_type)
     }
 
-    /// `isGeneratedConstraintTrivial(baseConstraint, otherConstraint, generatedConstraintType, isSubtype)`
-    /// (only without EliminateSecondKindIncorporation).
+    /// `isGeneratedConstraintTrivial(baseConstraint, otherConstraint, generatedConstraintType, isSubtype)`.
     pub fn is_generated_constraint_trivial(self, base_constraint: &Constraint, other_constraint: &Constraint, generated_constraint_type: TypeId, is_subtype: bool) -> bool {
         let c = self.ctx;
         if is_subtype && (c.is_nothing_marker(generated_constraint_type) || c.is_flexible_nothing(generated_constraint_type)) {

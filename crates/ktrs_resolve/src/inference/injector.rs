@@ -35,7 +35,6 @@ pub(crate) struct ConstraintContext {
     pub input_type_position_before_incorporation: Option<ConstraintPosition>,
     pub is_nullability_constraint: bool,
     pub is_no_infer: bool,
-    pub force_inflexibility_for_upper_type_at_direct_incorporation: bool,
 }
 
 /// The state of `TypeCheckerStateForConstraintInjector` (plus the flag of
@@ -50,14 +49,9 @@ pub(crate) struct InjectorHooks<'s, 'a> {
     stack_for_constraint_set_from_current_fork_point_branch: Vec<Vec<(TypeVarId, ConstraintRef)>>,
     base_lower_type: TypeId,
     base_upper_type: TypeId,
-    /// True only if direct incorporation happens for some `Type1 <: X <: Type2` where neither
-    /// type is a variable (see `Constraint.force_inflexibility_for_upper_type_at_direct_incorporation`).
-    is_non_trivial_direct_incorporation: bool,
     is_incorporating_constraint_from_declared_upper_bound: bool,
     is_incorporating_constraint_from_no_infer: bool,
     current_derived_from_set: DerivedFrom,
-    /// `TypeCheckerStateForConstraintSystem.isEqualityConstraintForFlexibleTypeVariable`.
-    is_equality_constraint_for_flexible_type_variable: bool,
 }
 
 /// `'t` is the type context lifetime of the checker state (any; the system's is `'a`).
@@ -77,11 +71,9 @@ fn new_state<'s, 'a>(c: &'s mut NewConstraintSystemImpl<'a>, position: Incorpora
         stack_for_constraint_set_from_current_fork_point_branch: Vec::new(),
         base_lower_type,
         base_upper_type,
-        is_non_trivial_direct_incorporation: false,
         is_incorporating_constraint_from_declared_upper_bound: false,
         is_incorporating_constraint_from_no_infer: false,
         current_derived_from_set: DerivedFrom::EMPTY,
-        is_equality_constraint_for_flexible_type_variable: false,
     };
     // TypeCheckerStateForConstraintSystem: errors and stubs equal to anything, no DNN/flexible
     // equality, type variables are not allowed (they go to the constraint system).
@@ -134,42 +126,6 @@ pub(crate) fn add_initial_equality_constraint(c: &mut NewConstraintSystemImpl<'_
     add_equality_constraint_and_incorporate_it(&mut state, type_variable, equal_type);
 }
 
-/// `addSubstitutedConstraintReplacementAfterVariableFixation(typeVariable, existingConstraint, newType, position)`:
-/// for a freshly fixed `T := ResultType` and a constraint `F <: SomeOtherType<T>` (already
-/// removed by the caller), adds `F <: SomeOtherType<ResultType>`.
-pub(crate) fn add_substituted_constraint_replacement_after_variable_fixation(
-    c: &mut NewConstraintSystemImpl<'_>,
-    type_variable: TypeVarId,
-    existing_constraint: &Constraint,
-    new_type: TypeId,
-    position: ConstraintPosition,
-) {
-    let default_type = c.ctx().type_variable_default_type(type_variable);
-    let initial_constraint = Rc::new(InitialConstraint { a: default_type, b: new_type, constraint_kind: existing_constraint.kind, position });
-    c.add_initial_constraint(initial_constraint.clone());
-
-    let mut state = new_state(c, IncorporationConstraintPosition::new(initial_constraint));
-    let input_type_position_before_incorporation = if existing_constraint.position.from().is_only_input_type() {
-        Some(existing_constraint.position.from().clone())
-    } else {
-        existing_constraint.input_type_position_before_incorporation.clone()
-    };
-    add_new_incorporated_constraint(
-        &mut state,
-        type_variable,
-        new_type,
-        ConstraintContext {
-            kind: existing_constraint.kind,
-            derived_from: DerivedFrom::EMPTY, // derivedFrom was only used for the second kind incorporation
-            input_type_position_before_incorporation,
-            is_nullability_constraint: existing_constraint.is_nullability_constraint,
-            is_no_infer: existing_constraint.is_no_infer,
-            force_inflexibility_for_upper_type_at_direct_incorporation: existing_constraint.force_inflexibility_for_upper_type_at_direct_incorporation,
-        },
-    );
-    process_constraints(&mut state);
-}
-
 fn add_sub_type_constraint_and_incorporate_it(state: &mut InjectorState<'_, '_, '_>, lower_type: TypeId, upper_type: TypeId) {
     set_constraining_types_to_print_debug_info(state, lower_type, upper_type);
     run_is_subtype_of(state, lower_type, upper_type, false, false);
@@ -179,7 +135,7 @@ fn add_sub_type_constraint_and_incorporate_it(state: &mut InjectorState<'_, '_, 
 fn add_equality_constraint_and_incorporate_it(state: &mut InjectorState<'_, '_, '_>, type_variable: TypeId, equal_type: TypeId) {
     set_constraining_types_to_print_debug_info(state, type_variable, equal_type);
     let tc = state.ctx.type_constructor(type_variable);
-    add_constraint(state, tc, equal_type, ConstraintKind::Equality, false, false, false);
+    add_constraint(state, tc, equal_type, ConstraintKind::Equality, false, false);
     process_constraints(state);
 }
 
@@ -372,10 +328,8 @@ fn add_constraint(
     kind: ConstraintKind,
     is_from_nullability_constraint: bool,
     is_no_infer: bool,
-    is_from_flexible_type_variable_position_at_upper_constraint: bool,
 ) {
     let type_variable = type_variable_of_constructor(state, type_variable_constructor);
-    let force = is_from_flexible_type_variable_position_at_upper_constraint && state.hooks.is_non_trivial_direct_incorporation;
     let derived_from = state.hooks.current_derived_from_set.clone();
     add_new_incorporated_constraint(
         state,
@@ -387,18 +341,16 @@ fn add_constraint(
             input_type_position_before_incorporation: None,
             is_nullability_constraint: is_from_nullability_constraint,
             is_no_infer,
-            // T! <: MyComparable && from MyComparable <: Comparable<in T!>!
-            force_inflexibility_for_upper_type_at_direct_incorporation: force,
         },
     );
 }
 
-fn add_upper_constraint(state: &mut InjectorState<'_, '_, '_>, type_variable: TypeConstructor, super_type: TypeId, is_no_infer: bool, is_upper_constraint_made_flexible_not_equality_position: bool) {
-    add_constraint(state, type_variable, super_type, ConstraintKind::Upper, false, is_no_infer, is_upper_constraint_made_flexible_not_equality_position);
+fn add_upper_constraint(state: &mut InjectorState<'_, '_, '_>, type_variable: TypeConstructor, super_type: TypeId, is_no_infer: bool) {
+    add_constraint(state, type_variable, super_type, ConstraintKind::Upper, false, is_no_infer);
 }
 
 fn add_lower_constraint(state: &mut InjectorState<'_, '_, '_>, type_variable: TypeConstructor, sub_type: TypeId, is_from_nullability_constraint: bool, is_no_infer: bool) {
-    add_constraint(state, type_variable, sub_type, ConstraintKind::Lower, is_from_nullability_constraint, is_no_infer, false);
+    add_constraint(state, type_variable, sub_type, ConstraintKind::Lower, is_from_nullability_constraint, is_no_infer);
 }
 
 fn is_captured_type_from_subtyping(state: &InjectorState<'_, '_, '_>, t: TypeId) -> bool {
@@ -432,10 +384,8 @@ pub(crate) fn process_new_initial_constraint_from_incorporation(
     }
     let use_max = state.hooks.c.components.features.use_max_type_depth_from_initial_constraints;
     if !use_max || (is_allowed_type(state, lower_type) && is_allowed_type(state, upper_type)) {
-        let is_non_trivial = !matches!(state.ctx.type_constructor(lower_type), TypeConstructor::TypeVariable(_));
         // No immediate recursive incorporation should happen
         debug_assert!(state.hooks.current_derived_from_set.is_empty());
-        state.hooks.is_non_trivial_direct_incorporation = is_non_trivial;
         state.hooks.current_derived_from_set = new_derived_from;
         state.hooks.is_incorporating_constraint_from_declared_upper_bound = is_from_declared_upper_bound;
         state.hooks.is_incorporating_constraint_from_no_infer = is_no_infer;
@@ -443,7 +393,6 @@ pub(crate) fn process_new_initial_constraint_from_incorporation(
         run_is_subtype_of(state, lower_type, upper_type, should_try_use_different_flexibility_for_upper_type, is_from_nullability_constraint);
 
         state.hooks.current_derived_from_set = DerivedFrom::EMPTY;
-        state.hooks.is_non_trivial_direct_incorporation = false;
         state.hooks.is_incorporating_constraint_from_declared_upper_bound = false;
         state.hooks.is_incorporating_constraint_from_no_infer = false;
     }
@@ -452,8 +401,7 @@ pub(crate) fn process_new_initial_constraint_from_incorporation(
 /// `addNewIncorporatedConstraint(typeVariable, type, constraintContext)`.
 pub(crate) fn add_new_incorporated_constraint(state: &mut InjectorState<'_, '_, '_>, type_variable: TypeVarId, t: TypeId, constraint_context: ConstraintContext) {
     let ctx = state.ctx;
-    let ConstraintContext { kind, derived_from, input_type_position_before_incorporation, is_nullability_constraint, is_no_infer, force_inflexibility_for_upper_type_at_direct_incorporation } =
-        constraint_context;
+    let ConstraintContext { kind, derived_from, input_type_position_before_incorporation, is_nullability_constraint, is_no_infer } = constraint_context;
 
     let mut target_type = t;
     if ctx.is_uninferred_parameter(target_type) {
@@ -496,7 +444,6 @@ pub(crate) fn add_new_incorporated_constraint(state: &mut InjectorState<'_, '_, 
         state.hooks.position.clone()
     };
 
-    let eliminate_second_kind = state.hooks.c.components.features.eliminate_second_kind_incorporation;
     let new_constraint = Rc::new(Constraint::new(
         kind,
         target_type,
@@ -505,7 +452,6 @@ pub(crate) fn add_new_incorporated_constraint(state: &mut InjectorState<'_, '_, 
         is_nullability_constraint,
         is_no_infer || state.hooks.is_incorporating_constraint_from_no_infer,
         input_type_position_before_incorporation,
-        force_inflexibility_for_upper_type_at_direct_incorporation && eliminate_second_kind,
     ));
     add_possible_new_constraint(state, type_variable, new_constraint);
 }
@@ -593,18 +539,6 @@ impl<'s, 'a> TypeCheckerHooks for InjectorHooks<'s, 'a> {
             return None;
         }
         Some(result.unwrap_or(true) && result2.unwrap_or(true))
-    }
-
-    fn run_for_equality(state: &mut TypeCheckerState<'_, Self>, a: TypeId, b: TypeId, block: &mut dyn FnMut(&mut TypeCheckerState<'_, Self>) -> bool) -> bool {
-        let ctx = state.ctx;
-        let is_flexible_type_variable = |t: TypeId| match t.kind() {
-            TypeKind::Flexible { lower, .. } | TypeKind::Dynamic { lower, .. } => ctx.is_type_variable_type(*lower),
-            _ => false,
-        };
-        state.hooks.is_equality_constraint_for_flexible_type_variable = is_flexible_type_variable(a) || is_flexible_type_variable(b);
-        let r = block(state);
-        state.hooks.is_equality_constraint_for_flexible_type_variable = false;
-        r
     }
 
     /// `TypeCheckerStateForConstraintInjector.runForkingPoint` (`allowForking` is always true
@@ -855,23 +789,13 @@ fn simplify_upper_constraint(state: &mut InjectorState<'_, '_, '_>, type_variabl
         super_type
     };
 
-    let is_upper_constraint_made_flexible = ctx.is_rigid_type(super_type) && ctx.is_flexible(new_upper_constraint_type);
-    let not_equality = !state.hooks.is_equality_constraint_for_flexible_type_variable;
     let tc = ctx.type_constructor(type_variable_lower_bound);
-    add_upper_constraint(state, tc, new_upper_constraint_type, is_no_infer, is_upper_constraint_made_flexible && not_equality);
+    add_upper_constraint(state, tc, new_upper_constraint_type, is_no_infer);
 
     // T? <: Type
     if ctx.is_marked_nullable(type_variable_lower_bound) {
         // T? <: F (or F! or F?)
         let supertype_is_type_variable = any_bound_is_my_type_variable(state, new_upper_constraint_type);
-        // For T? <: F => add Nothing? <: F (EliminateSecondKindIncorporation; previously this
-        // came from `insideOtherConstraint`).
-        if supertype_is_type_variable
-            && state.hooks.c.components.features.eliminate_second_kind_incorporation
-            && !ctx.is_marked_nullable(ctx.upper_bound_if_flexible(new_upper_constraint_type))
-        {
-            simplify_lower_constraint(state, new_upper_constraint_type, ctx.nullable_nothing_type(), is_no_infer, true);
-        }
         return supertype_is_type_variable || AbstractTypeChecker::is_subtype_of(state, ctx.nullable_nothing_type(), new_upper_constraint_type);
     }
     true

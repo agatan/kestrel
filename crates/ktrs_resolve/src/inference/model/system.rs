@@ -699,8 +699,6 @@ impl<'a> NewConstraintSystemImpl<'a> {
         let default_type = self.ctx().type_variable_default_type(variable);
         injector::add_initial_equality_constraint(self, default_type, result_type, position.clone());
 
-        self.substitute_constraints_referring_type_variable_being_fixed(variable, result_type, &position);
-
         let variable_with_constraints = self
             .storage
             .not_fixed_type_variables
@@ -715,7 +713,6 @@ impl<'a> NewConstraintSystemImpl<'a> {
             );
         }
 
-        // NOOP once EliminateSecondKindIncorporation is enabled
         self.remove_constraints_referring_type_variable_being_fixed(variable);
 
         self.storage.fixed_type_variables.insert(variable, result_type);
@@ -725,42 +722,9 @@ impl<'a> NewConstraintSystemImpl<'a> {
     }
 
     fn remove_constraints_referring_type_variable_being_fixed(&mut self, variable: TypeVarId) {
-        if self.components.features.eliminate_second_kind_incorporation {
-            return;
-        }
         let ctx = self.ctx();
         for other in self.storage.not_fixed_type_variables.values_mut() {
             other.remove_constraints(|c| contains_type_variable(ctx, c.type_, variable));
-        }
-    }
-
-    /// Given a type variable T and its result type, replaces `F <: SomeOtherType<T>` with
-    /// `F <: SomeOtherType<ResultType>` for all other variables (EliminateSecondKindIncorporation).
-    fn substitute_constraints_referring_type_variable_being_fixed(&mut self, variable: TypeVarId, result_type: TypeId, position: &ConstraintPosition) {
-        if !self.components.features.eliminate_second_kind_incorporation {
-            return;
-        }
-        let ctx = self.ctx();
-        let substitutor = ConeTypeSubstitutorByTypeConstructor::new(vec![(TypeConstructor::TypeVariable(variable), result_type)], false);
-
-        let mut constraints_to_be_added = Vec::new();
-        for (other_variable, other) in self.storage.not_fixed_type_variables.iter_mut() {
-            if *other_variable == variable {
-                continue;
-            }
-            for constraint in other.constraints_snapshot() {
-                if let Some(new_constraint_type) = substitutor.substitute_or_null(ctx, constraint.type_) {
-                    constraints_to_be_added.push((*other_variable, new_constraint_type, constraint));
-                }
-            }
-            other.remove_constraints(|c| contains_type_variable(ctx, c.type_, variable));
-        }
-
-        if ctx.is_error(result_type) {
-            return;
-        }
-        for (other_variable, new_constraint_type, existing_constraint) in constraints_to_be_added {
-            injector::add_substituted_constraint_replacement_after_variable_fixation(self, other_variable, &existing_constraint, new_constraint_type, position.clone());
         }
     }
 

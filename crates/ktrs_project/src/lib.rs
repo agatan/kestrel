@@ -153,11 +153,13 @@ pub struct LanguageSettings {
     pub suppress_warnings: bool,
     /// `-Xreport-all-warnings`: warnings are reported even when the compilation has errors.
     pub report_all_warnings: bool,
-    /// `-XXLanguage:+Feature` / `-XXLanguage:-Feature`.
+    /// Features toggled by `-X` flags and `-progressive` ([`flag_language_features`]), in
+    /// argument order.
+    pub flag_features: Vec<(String, bool)>,
+    /// `-XXLanguage:+Feature` / `-XXLanguage:-Feature` (applied after [`Self::flag_features`],
+    /// as `configureLanguageFeatures`).
     pub language_features: Vec<(String, bool)>,
-    pub context_parameters: bool,
     pub explicit_api: Option<String>,
-    pub annotation_default_target: Option<String>,
     pub jsr305: Vec<String>,
     /// Arguments ktrs does not interpret (reported once by the CLI).
     pub unknown_args: Vec<String>,
@@ -205,22 +207,39 @@ impl LanguageSettings {
                 s.language_features.push((name.to_owned(), on));
             } else if let Some(rest) = arg.strip_prefix("-Xexplicit-api=") {
                 s.explicit_api = Some(rest.to_owned());
-            } else if let Some(rest) = arg.strip_prefix("-Xannotation-default-target=") {
-                s.annotation_default_target = Some(rest.to_owned());
             } else if let Some(rest) = arg.strip_prefix("-Xjsr305=") {
                 s.jsr305.push(rest.to_owned());
+            } else if let Some(toggles) = flag_language_features(arg) {
+                s.flag_features.extend(toggles);
             } else {
                 match arg.as_str() {
                     "-Werror" | "-Xwarnings-as-errors" | "-Xall-warnings-as-errors" => s.all_warnings_as_errors = true,
                     "-nowarn" | "-Xsuppress-warnings" => s.suppress_warnings = true,
                     "-Xreport-all-warnings" => s.report_all_warnings = true,
-                    "-Xcontext-parameters" => s.context_parameters = true,
                     _ => s.unknown_args.push(arg.clone()),
                 }
             }
         }
         s
     }
+}
+
+/// Language feature facts of kotlinc 2.4.21, dumped by `scripts/language_features/dump.sh`.
+pub const KOTLINC_LANGUAGE_FEATURES: &str = include_str!("../data/kotlinc-2.4.21-language-features.tsv");
+
+/// The features a compiler flag toggles in kotlinc (`configureLanguageFeatures`: boolean `-X`
+/// flags, `-progressive`, `-Xannotation-default-target=...`), `None` when it toggles none.
+pub fn flag_language_features(arg: &str) -> Option<impl Iterator<Item = (String, bool)>> {
+    let toggles = KOTLINC_LANGUAGE_FEATURES.lines().find_map(|line| {
+        let rest = line.strip_prefix("flag\t")?;
+        let (flag, toggles) = rest.split_once('\t').expect("flag row: flag, toggles");
+        (flag == arg).then_some(toggles)
+    })?;
+    Some(toggles.split(' ').map(|t| match t.split_at(1) {
+        ("+", name) => (name.to_owned(), true),
+        ("-", name) => (name.to_owned(), false),
+        _ => panic!("malformed toggle {t:?} in the kotlinc language feature dump"),
+    }))
 }
 
 /// The Kotlin compiler version of a compilation: the version of the `kotlin-stdlib` jar on the
@@ -450,7 +469,7 @@ mod tests {
         assert_eq!(s.language_version.as_deref(), Some("2.3"));
         assert_eq!(s.compiler_version.as_deref(), Some("2.3.21"));
         assert_eq!(s.warning_levels.get("USELESS_CAST"), Some(&WarningLevel::Error));
-        assert_eq!(s.annotation_default_target.as_deref(), Some("param-property"));
+        assert_eq!(s.flag_features, vec![("PropertyParamAnnotationDefaultTargetMode".to_owned(), true)]);
         assert!(s.unknown_args.is_empty());
     }
 

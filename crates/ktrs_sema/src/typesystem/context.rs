@@ -24,7 +24,7 @@ use crate::types::{
 use super::attrs;
 use super::checker::{AbstractTypeChecker, NoHooks, SupertypesPolicy, TypeCheckerState};
 use super::env::{LanguageFeature, TypeEnv};
-use super::substitution::{ConeSubstitutor, ConeSubstitutorByMap, ConeTypeSubstitutorByTypeConstructor};
+use super::substitution::{ConeSubstitutorByMap, ConeTypeSubstitutorByTypeConstructor};
 use super::type_utils::{self as tu, attributes, flexible_bounds, standard_types};
 use crate::hir::{ClassKind, Modality};
 use crate::symbols::ClassLikeKind;
@@ -593,22 +593,6 @@ impl<'a> TypeContext<'a> {
             type_parameter: None,
         };
         TypeId::new_captured(data)
-    }
-
-    /// `createCapturedTypeForSelfReferentialSupertypes(typeVariable, supertypes, status)`.
-    pub fn create_captured_type_for_self_referential_supertypes(self, var: TypeVarId, supertypes: &[TypeId], status: CaptureStatus) -> Option<TypeId> {
-        let type_parameter = self.type_variable_type_parameter(var)?;
-        let captured = TypeId::new_captured(CapturedConstructorData {
-            projection: Projection::Star,
-            lower_type: None,
-            capture_status: status,
-            supertypes: std::sync::OnceLock::new(),
-            type_parameter: Some(type_parameter),
-        });
-        let substitutor = ConeTypeSubstitutorByTypeConstructor::new(vec![(TypeConstructor::TypeVariable(var), captured)], false);
-        let substituted: Box<[TypeId]> = supertypes.iter().map(|s| substitutor.substitute_or_self(self, *s)).collect();
-        self.as_captured_type(captured).expect("captured").init_supertypes(substituted);
-        Some(captured)
     }
 
     /// `hasRawSuperTypeRecursive()`.

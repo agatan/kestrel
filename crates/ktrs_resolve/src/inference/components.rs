@@ -38,12 +38,8 @@ pub struct InferenceFeatures {
     pub discriminate_nothing_as_nullability_constraint_in_inference: bool,
     pub report_upper_bound_violated_in_call_argument_interactions: bool,
     pub lexicographic_variable_readiness_calculation: bool,
-    pub dont_ignore_upper_bound_violated_on_implicit_arguments: bool,
     pub enhancements_of_second_incorporation_kind_25: bool,
-    pub eliminate_second_kind_incorporation: bool,
     pub call_completion_refinements_for_25: bool,
-    pub avoid_star_projecting_supertype_of_recursive_captured_types: bool,
-    pub consider_use_site_recursive_bounds_on_captured_types: bool,
     pub eager_lambda_analysis: bool,
 }
 
@@ -65,12 +61,8 @@ impl InferenceFeatures {
             discriminate_nothing_as_nullability_constraint_in_inference: s(F::DiscriminateNothingAsNullabilityConstraintInInference),
             report_upper_bound_violated_in_call_argument_interactions: s(F::ReportUpperBoundViolatedInCallArgumentInteractions),
             lexicographic_variable_readiness_calculation: s(F::LexicographicVariableReadinessCalculation),
-            dont_ignore_upper_bound_violated_on_implicit_arguments: s(F::DontIgnoreUpperBoundViolatedOnImplicitArguments),
             enhancements_of_second_incorporation_kind_25: s(F::EnhancementsOfSecondIncorporationKind25),
-            eliminate_second_kind_incorporation: s(F::EliminateSecondKindIncorporation),
             call_completion_refinements_for_25: s(F::CallCompletionRefinementsFor25),
-            avoid_star_projecting_supertype_of_recursive_captured_types: s(F::AvoidStarProjectingSupertypeOfRecursiveCapturedTypes),
-            consider_use_site_recursive_bounds_on_captured_types: s(F::ConsiderUseSiteRecursiveBoundsOnCapturedTypes),
             eager_lambda_analysis: s(F::EagerLambdaAnalysis),
         }
     }

@@ -34,8 +34,6 @@ use crate::providers::SymbolProvider;
 pub enum JavaLanguageFeature {
     /// `javaTypeUtils.enhanceInflexibleType` (`convertNestedErrorsToWarnings`).
     SupportJavaErrorEnhancementOfArgumentsOfWarningLevelEnhanced,
-    /// `FakePureImplementationsProviderWithUpdates` (`ConcurrentHashMap : ConcurrentMap`).
-    ConcurrentMapPurelyImplemented,
     /// `FirAnnotationTypeQualifierResolver.extractDefaultQualifiers` (package-info annotations).
     CheckPackageInfoNullnessAnnotations,
     /// Synthetic properties without a Java getter in the hierarchy.
@@ -47,10 +45,17 @@ pub enum JavaLanguageFeature {
 }
 
 impl JavaLanguageFeature {
+    pub const ALL: &'static [JavaLanguageFeature] = &[
+        Self::SupportJavaErrorEnhancementOfArgumentsOfWarningLevelEnhanced,
+        Self::CheckPackageInfoNullnessAnnotations,
+        Self::ForbidSyntheticPropertiesWithoutBaseJavaGetter,
+        Self::JavaSamConversionEqualsHashCode,
+        Self::DontCreateSyntheticPropertiesWithoutBaseJavaGetter,
+    ];
+
     pub fn name(self) -> &'static str {
         match self {
             Self::SupportJavaErrorEnhancementOfArgumentsOfWarningLevelEnhanced => "SupportJavaErrorEnhancementOfArgumentsOfWarningLevelEnhanced",
-            Self::ConcurrentMapPurelyImplemented => "ConcurrentMapPurelyImplemented",
             Self::CheckPackageInfoNullnessAnnotations => "CheckPackageInfoNullnessAnnotations",
             Self::ForbidSyntheticPropertiesWithoutBaseJavaGetter => "ForbidSyntheticPropertiesWithoutBaseJavaGetter",
             Self::JavaSamConversionEqualsHashCode => "JavaSamConversionEqualsHashCode",
@@ -62,7 +67,6 @@ impl JavaLanguageFeature {
     pub fn since_version(self) -> Option<LanguageVersion> {
         Some(match self {
             Self::SupportJavaErrorEnhancementOfArgumentsOfWarningLevelEnhanced => LanguageVersion::KOTLIN_2_1,
-            Self::ConcurrentMapPurelyImplemented => LanguageVersion::KOTLIN_2_6,
             Self::CheckPackageInfoNullnessAnnotations => LanguageVersion::KOTLIN_2_4,
             Self::ForbidSyntheticPropertiesWithoutBaseJavaGetter => LanguageVersion::KOTLIN_2_2,
             Self::DontCreateSyntheticPropertiesWithoutBaseJavaGetter => LanguageVersion::KOTLIN_2_4,
@@ -109,7 +113,7 @@ impl JavaLanguageSettings {
 impl Default for JavaLanguageSettings {
     /// `LanguageVersion.LATEST_STABLE` of the ported compiler.
     fn default() -> Self {
-        JavaLanguageSettings::new(LanguageVersion::KOTLIN_2_5)
+        JavaLanguageSettings::new(LanguageVersion::LATEST_STABLE)
     }
 }
 

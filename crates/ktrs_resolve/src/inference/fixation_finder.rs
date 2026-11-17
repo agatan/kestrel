@@ -5,14 +5,10 @@
 //! translated to Rust.
 //!
 //! The lexicographic `VariableReadinessCalculator.kt` (LanguageFeature
-//! LexicographicVariableReadinessCalculation, Kotlin 2.4, with
-//! `hasDependencyToOtherTypeVariablesViaSelfTypeAndShallowConstraint` for
-//! EliminateSecondKindIncorporation, Kotlin 2.5) is ported as [`lexicographic_readiness`].
+//! LexicographicVariableReadinessCalculation, Kotlin 2.4) is ported as [`lexicographic_readiness`].
 
-use ktrs_sema::typesystem::approximator::TypeApproximatorConfiguration;
-use ktrs_sema::typesystem::substitution::{ConeSubstitutor, ConeTypeSubstitutorByTypeConstructor};
 use ktrs_sema::typesystem::TypeConstructor;
-use ktrs_sema::types::{CaptureStatus, Projection, TypeId, TypeKind, TypeVarId, Variance};
+use ktrs_sema::types::{TypeId, TypeVarId};
 
 use crate::inference::completion::ConstraintSystemCompletionMode;
 use crate::inference::dependency_provider::TypeVariableDependencyInformationProvider;
@@ -438,116 +434,6 @@ const Q_HAS_NO_EXPLICIT_LOWER_NOTHING_CONSTRAINT: u32 = q(11);
 const Q_HAS_PROPER_EQUALITY_CONSTRAINT: u32 = q(12);
 const Q_HAS_PROPER_NON_NOTHING_NON_UPPER_CONSTRAINT: u32 = q(13);
 
-/// `hasDependencyToOtherTypeVariablesViaSelfTypeAndShallowConstraint` (EliminateSecondKindIncorporation):
-/// a variable with a nested self-occurrence (`T <: Comparable<T>`) and a shallow bound to another
-/// not fixed variable `S` (`T <: S`, `S <: T`, `T == S`) is parameterized by `S`, so `S` goes
-/// first. Before 2.5 the second incorporation kind derived `T <: Comparable<S>` eagerly, which
-/// made [`has_dependency_to_other_type_variables`] true directly.
-fn has_dependency_to_other_type_variables_via_self_type_and_shallow_constraint(c: &NewConstraintSystemImpl<'_>, v: TypeVarId) -> bool {
-    if !c.components.features.eliminate_second_kind_incorporation {
-        return false;
-    }
-    let Some(variable_with_constraints) = c.not_fixed_type_variables().get(&v) else { return false };
-    let ctx = c.ctx();
-    // Only nested self-occurrences (inside a type argument) matter.
-    let self_referred_constraints: Vec<_> = variable_with_constraints
-        .get_constraints_contained_specified_type_variable(ctx, v)
-        .into_iter()
-        .filter(|it| ctx.arguments_count(ctx.lower_bound_if_flexible(it.type_)) != 0)
-        .collect();
-    if self_referred_constraints.is_empty() {
-        return false;
-    }
-    let mut has_upper_shallow_neighbor = false;
-    let mut has_lower_shallow_neighbor = false;
-    for constraint in variable_with_constraints.constraints().borrow().iter() {
-        let rigid_type = ctx.lower_bound_if_flexible(constraint.type_);
-        let TypeConstructor::TypeVariable(neighbor) = ctx.type_constructor(ctx.original_if_definitely_not_nullable(rigid_type)) else { continue };
-        if neighbor == v {
-            continue;
-        }
-        if c.not_fixed_type_variables().contains_key(&neighbor) {
-            match constraint.kind {
-                // An EQUALITY bound is substituted without approximation.
-                ConstraintKind::Equality => return true,
-                ConstraintKind::Upper => has_upper_shallow_neighbor = true,
-                ConstraintKind::Lower => has_lower_shallow_neighbor = true,
-            }
-        }
-    }
-    if !has_upper_shallow_neighbor && !has_lower_shallow_neighbor {
-        return false;
-    }
-    // A type that survives approximation as evidence of a complex dependency on the neighbor:
-    // `T <: SomeSelfType<T>` and `T <: S` give `T <: SomeSelfType<out S>` (`Captured(out Stub(T))`),
-    // and `S <: T` symmetrically with `Captured(in Stub(T))`.
-    let stub = ctx.create_stub_type_for_type_variables_in_subtyping(v);
-    if has_upper_shallow_neighbor {
-        let captured = ctx.create_captured_type(ctx.create_type_argument(stub, Variance::Out), vec![stub], None, CaptureStatus::ForIncorporation);
-        if any_approximated_constraint_has_stub_type_survived(c, &self_referred_constraints, v, captured, v) {
-            return true;
-        }
-    }
-    if has_lower_shallow_neighbor {
-        let captured = ctx.create_captured_type(ctx.create_type_argument(stub, Variance::In), Vec::new(), Some(stub), CaptureStatus::ForIncorporation);
-        if any_approximated_constraint_has_stub_type_survived(c, &self_referred_constraints, v, captured, v) {
-            return true;
-        }
-    }
-    false
-}
-
-/// `anyApproximatedConstraintHasStubTypeSurvived` (`stub_variable`: the variable of the stub's
-/// constructor).
-fn any_approximated_constraint_has_stub_type_survived(c: &NewConstraintSystemImpl<'_>, self_referred_constraints: &[crate::inference::model::constraint::ConstraintRef], type_variable: TypeVarId, captured_substitution: TypeId, stub_variable: TypeVarId) -> bool {
-    let ctx = c.ctx();
-    let substitutor = ConeTypeSubstitutorByTypeConstructor::new(vec![(TypeConstructor::TypeVariable(type_variable), captured_substitution)], false);
-    for constraint in self_referred_constraints {
-        let substituted_type = substitutor.substitute_or_self(ctx, constraint.type_);
-        assert!(substituted_type != constraint.type_, "Substitution should not non-trivial for self-referred constraint {constraint:?}");
-        // The approximation direction mirrors the self-referred constraint.
-        if constraint.kind.implies_upper() && stub_survives_captured_type_approximation(c, substituted_type, true, stub_variable) {
-            return true;
-        }
-        if constraint.kind.implies_lower() && stub_survives_captured_type_approximation(c, substituted_type, false, stub_variable) {
-            return true;
-        }
-    }
-    false
-}
-
-fn stub_survives_captured_type_approximation(c: &NewConstraintSystemImpl<'_>, t: TypeId, to_super: bool, stub_variable: TypeVarId) -> bool {
-    let approximator = c.components.approximator;
-    let conf = TypeApproximatorConfiguration::StubTypesAwareIncorporation;
-    let approximated = if to_super { approximator.approximate_to_super_type(t, conf) } else { approximator.approximate_to_sub_type(t, conf) }.unwrap_or(t);
-    contains_unprojected_stub(c, approximated, stub_variable)
-}
-
-/// `containsUnprojectedStub`: mirrors the legacy `containsConstrainingTypeWithoutProjection`
-/// filter of the second incorporation kind (only an invariant occurrence of the neighbor counts).
-fn contains_unprojected_stub(c: &NewConstraintSystemImpl<'_>, t: TypeId, stub_variable: TypeVarId) -> bool {
-    let ctx = c.ctx();
-    if let TypeKind::Flexible { lower, upper } = *t.kind() {
-        return contains_unprojected_stub(c, lower, stub_variable) || (!ctx.is_trivially_flexible(t) && contains_unprojected_stub(c, upper, stub_variable));
-    }
-    for argument in t.type_arguments() {
-        let argument_type = match argument {
-            Projection::Star => continue,
-            Projection::Invariant(a) => {
-                if matches!(*a.kind(), TypeKind::Stub { var, .. } if var == stub_variable) {
-                    return true;
-                }
-                *a
-            }
-            Projection::In(a) | Projection::Out(a) | Projection::Conflicting(a) => *a,
-        };
-        if contains_unprojected_stub(c, argument_type, stub_variable) {
-            return true;
-        }
-    }
-    false
-}
-
 /// `VariableReadinessCalculator.getReadiness(dependencyProvider)` as a bit mask.
 pub fn lexicographic_readiness(c: &NewConstraintSystemImpl<'_>, v: TypeVarId, dependency_provider: &TypeVariableDependencyInformationProvider) -> u32 {
     let forbidden = !c.not_fixed_type_variables().contains_key(&v)
@@ -573,7 +459,7 @@ pub fn lexicographic_readiness(c: &NewConstraintSystemImpl<'_>, v: TypeVarId, de
         self_type_based && c.components.features.fixation_enhancements_in_22 && !is_reified(c, v) && has_direct_constraint_to_not_fixed_relevant_variable(c, v),
     );
     set(Q_HAS_PROPER_NON_SELF_TYPE_BASED_CONSTRAINT, has_proper && !self_type_based);
-    set(Q_HAS_NO_DEPENDENCIES_TO_OTHER_VARIABLES, !has_dependency_to_other_type_variables(c, v) && !has_dependency_to_other_type_variables_via_self_type_and_shallow_constraint(c, v));
+    set(Q_HAS_NO_DEPENDENCIES_TO_OTHER_VARIABLES, !has_dependency_to_other_type_variables(c, v));
     set(Q_HAS_PROPER_NON_TRIVIAL_CONSTRAINTS, !all_constraints_trivial_or_non_proper(c, v));
     set(Q_HAS_PROPER_NON_TRIVIAL_CONSTRAINTS_OTHER_THAN_INCORPORATED_FROM_DECLARED_UPPER_BOUND, !has_only_incorporated_constraints_from_declared_upper_bound(c, v));
     let list = constraints_of(c, v).expect("not fixed variable");

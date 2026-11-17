@@ -23,21 +23,17 @@ use ktrs_sema::hir::{
 };
 use ktrs_sema::name::{CallableId, ClassId, FqName, Name};
 use ktrs_sema::symbols::{CallableKind, CallableSymbol, Origin};
-use ktrs_sema::typesystem::LanguageVersion;
 use ktrs_sema::types::{TypeId, TypeKind};
 
 use crate::body::context::{CallableContainerKind, Container};
 use crate::body::mode::ResolutionMode;
 use crate::body::{BodyPhase, BodyResolver};
-use crate::checkers::features::{supports, Feature};
+use crate::checkers::features::{self, supports, Feature};
 use crate::dfa::contracts::{BooleanExpression, ConstantReference, EffectDeclaration, EventOccurrencesRange, LogicOperationKind, ResolvedContract};
 use crate::dfa::host::DeclKey;
 use crate::library::cache::MemoMap;
 use crate::member_scopes::unwrap_fake_overrides;
 
-const ALLOW_CHECK_FOR_ERASED_TYPES_IN_CONTRACTS: Feature = Feature { name: "AllowCheckForErasedTypesInContracts", since: Some(LanguageVersion::KOTLIN_2_3) };
-const CONDITION_IMPLIES_RETURNS_CONTRACTS: Feature = Feature { name: "ConditionImpliesReturnsContracts", since: Some(LanguageVersion::KOTLIN_2_3) };
-const HOLDS_IN_CONTRACTS: Feature = Feature { name: "HoldsInContracts", since: Some(LanguageVersion::KOTLIN_2_3) };
 
 static SOURCE_CONTRACTS: LazyLock<MemoMap<CallableSymbol, Option<Arc<ResolvedContract>>>> = LazyLock::new(MemoMap::new);
 
@@ -327,14 +323,14 @@ impl ConeEffectExtractor<'_> {
                     };
                     Some(Element::Effect(EffectDeclaration::CallsInPlace { parameter_index, kind }))
                 } else if id == contracts_id(Some("ContractBuilder"), "implies") {
-                    if !self.feature(CONDITION_IMPLIES_RETURNS_CONTRACTS) {
+                    if !self.feature(features::ConditionImpliesReturnsContracts) {
                         return None;
                     }
                     let condition = self.boolean_of(receiver)?;
                     let effect = self.visit_opt(args.first().copied())?.into_effect()?;
                     Some(Element::Effect(EffectDeclaration::ConditionalReturns { arguments_condition: condition, returns_effect: Box::new(effect) }))
                 } else if id == contracts_id(Some("ContractBuilder"), "holdsIn") {
-                    if !self.feature(HOLDS_IN_CONTRACTS) {
+                    if !self.feature(features::HoldsInContracts) {
                         return None;
                     }
                     let condition = self.boolean_of(receiver)?;
@@ -386,7 +382,7 @@ impl ConeEffectExtractor<'_> {
                     if !self.owner.data().type_parameters.contains(param) {
                         return None;
                     }
-                    if !param.data().is_reified && !self.feature(ALLOW_CHECK_FOR_ERASED_TYPES_IN_CONTRACTS) {
+                    if !param.data().is_reified && !self.feature(features::AllowCheckForErasedTypesInContracts) {
                         return None;
                     }
                 }

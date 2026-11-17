@@ -41,7 +41,7 @@ pub fn extension_shadowed_by_member_checker(ctx: &CheckerContext<'_>, d: &DeclNo
     {
         return;
     }
-    // `isCompanionExtension` needs CompanionExtensions, which no released version enables.
+    // `isCompanionExtension` needs CompanionBlocksAndExtensions, which no released version enables.
     let Some(receiver_class) = class_symbol(ctx, receiver) else { return };
     let Some(phase) = ctx.bodies.phase() else { return };
     let scope = phase.scope_session(ctx.session).unsubstituted_scope(receiver_class);

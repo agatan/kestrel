@@ -11,6 +11,7 @@ use ktrs_sema::typesystem::AbstractTypeChecker;
 use ktrs_sema::types::{TypeId, TypeKind};
 
 use crate::checkers::context::{CheckerContext, ExprNode, Reporter};
+use crate::checkers::factory::{choose_deprecation_factory, factory};
 use crate::checkers::features::{self, supports};
 use crate::checkers::helpers::{fully_expanded, resolved_callable};
 use crate::checkers::renderers::TypeRenderer;
@@ -203,24 +204,9 @@ fn report_inapplicability(
         Applicability::ImpossibleIsCheck => {
             let is_always_true = op != TypeOperator::Is;
             let value = if both_nullable { !is_always_true } else { is_always_true };
-            let name = if force_warning {
-                if both_nullable {
-                    "IMPOSSIBLE_IS_CHECK_RELYING_ON_NULL_WARNING"
-                } else {
-                    "IMPOSSIBLE_IS_CHECK_WARNING"
-                }
-            } else if supports(ctx.language(), features::TurnTypeCheckWarningsIntoErrors) {
-                if both_nullable {
-                    "IMPOSSIBLE_IS_CHECK_RELYING_ON_NULL_ERROR"
-                } else {
-                    "IMPOSSIBLE_IS_CHECK_ERROR"
-                }
-            } else if both_nullable {
-                "IMPOSSIBLE_IS_CHECK_RELYING_ON_NULL_DEPRECATION_WARNING"
-            } else {
-                "IMPOSSIBLE_IS_CHECK_DEPRECATION_WARNING"
-            };
-            reporter.report(source, name, vec![value.to_string()]);
+            let base = if both_nullable { "IMPOSSIBLE_IS_CHECK_RELYING_ON_NULL" } else { "IMPOSSIBLE_IS_CHECK" };
+            let chosen = if force_warning { factory(&format!("{base}_WARNING")) } else { choose_deprecation_factory(base, ctx.language()) };
+            reporter.report(source, chosen.name, vec![value.to_string()]);
         }
         Applicability::UselessIsCheck => {
             if !is_last_branch_of_exhaustive_when(ctx, e, l) {

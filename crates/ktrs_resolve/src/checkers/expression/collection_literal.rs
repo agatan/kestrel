@@ -27,7 +27,7 @@ pub fn unsupported_collection_literal_checker(ctx: &CheckerContext<'_>, e: &Expr
     let language = ctx.language();
     // `useArrayLiteralResolution()`: collection literals are resolved as array literals unless
     // the collection-literal resolution is enabled.
-    if language.supports(LanguageFeature::CollectionLiterals) || language.explicit_features.get("CollectionLiteralsBasedAnnotationResolution") == Some(&true) {
+    if language.supports(LanguageFeature::CollectionLiterals) || crate::checkers::features::supports(language, crate::checkers::features::CollectionLiteralsBasedAnnotationResolution) {
         return;
     }
     if is_inside_annotation_constructor(ctx) {

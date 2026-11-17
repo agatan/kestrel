@@ -46,9 +46,6 @@ impl TypeInfo {
         // `isFullValueClassOrObject` needs `FullValueClasses` (not enabled by default).
         self.is_inline_value_class
     }
-    pub fn is_structural_class(&self) -> bool {
-        self.is_value_class() || self.is_data_class_or_object || self.is_enum_class || self.is_annotation_class
-    }
     /// `isNullableEnum`.
     pub fn is_nullable_enum(&self) -> bool {
         self.is_enum_class && is_marked_or_flexibly_nullable(self.ty)

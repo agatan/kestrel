@@ -188,7 +188,6 @@ impl MutableVariableWithConstraints {
                             is_nullability_constraint: false,
                             is_no_infer: constraint.is_no_infer,
                             input_type_position_before_incorporation: None,
-                            force_inflexibility_for_upper_type_at_direct_incorporation: false,
                         })
                     } else {
                         constraint.clone()
