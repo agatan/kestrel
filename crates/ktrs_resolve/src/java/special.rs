@@ -59,9 +59,14 @@ pub fn is_hidden_to_overcome_signature_clash(s: CallableSymbol) -> bool {
     hidden.contains(&s) || super::enhancement::signature::enhanced_member_info(s).is_some_and(|i| hidden.contains(&i.unenhanced))
 }
 
-/// `initialSignatureAttr`: the Java method a renamed or re-typed copy was made from.
+/// `initialSignatureAttr`: the Java method a renamed or re-typed copy was made from. The enhanced
+/// version of a copy keeps it (`attributes.copy()` of the enhancement).
 pub fn initial_signature(s: CallableSymbol) -> Option<CallableSymbol> {
-    INITIAL_SIGNATURE.read().get(&s).copied()
+    let initial = INITIAL_SIGNATURE.read();
+    initial
+        .get(&s)
+        .or_else(|| super::enhancement::signature::enhanced_member_info(s).and_then(|i| initial.get(&i.unenhanced)))
+        .copied()
 }
 
 /// `OperatorConventions.isConventionName`.
