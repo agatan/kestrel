@@ -73,6 +73,17 @@ pub fn stdlib_jar() -> Option<PathBuf> {
     ["2.4.21", "2.4.20", "2.3.21", "2.3.0"].iter().find_map(|v| gradle_cache_jar("org.jetbrains.kotlin", "kotlin-stdlib", v))
 }
 
+/// The libraries upstream's diagnostic tests have on the classpath besides kotlin-stdlib and the
+/// JDK (`JvmEnvironmentConfigurator.getLibraryFilesExceptRealRuntime`: kotlin-test with the
+/// runtime, the JetBrains annotations jar always). `Err` names the jar missing from the Gradle
+/// cache (`scripts/ci/fetch_test_jars.sh` fetches it).
+pub fn upstream_test_libraries() -> Result<Vec<PathBuf>, String> {
+    [("org.jetbrains.kotlin", "kotlin-test", "2.4.21"), ("org.jetbrains", "annotations", "13.0")]
+        .iter()
+        .map(|&(group, artifact, version)| gradle_cache_jar(group, artifact, version).ok_or_else(|| format!("{group}:{artifact}:{version}")))
+        .collect()
+}
+
 static ROOT_CACHE: LazyLock<RootCache> = LazyLock::new(|| RootCache::new(ClasspathOptions::default()));
 
 /// Library providers shared by all in-memory projects of the process, by classpath and language

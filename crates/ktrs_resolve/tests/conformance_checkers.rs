@@ -573,6 +573,13 @@ fn checkers_conformance() {
             classpath.push(modules);
         }
     }
+    match ktrs_resolve::harness::upstream_test_libraries() {
+        Ok(libraries) => classpath.extend(libraries),
+        Err(jar) => {
+            eprintln!("skip: {jar} missing (scripts/ci/fetch_test_jars.sh)");
+            return;
+        }
+    }
     let root = kotlin_repo().join("compiler/testData/diagnostics");
     let mut files = Vec::new();
     collect(&root.join("tests"), &mut files);

@@ -263,7 +263,9 @@ fn process_callables_from_imports(
             continue;
         }
         if let Some(parent) = import.resolved_parent_class_id() {
-            if let Some(owner) = r.class_like(session, parent).filter(|c| c.data().like != ClassLikeKind::TypeAlias) {
+            // `getStaticsScope` of a type alias is that of its fully expanded class
+            // (`import pkg.Alias.*` of enum entries, KT-76746).
+            if let Some(owner) = r.class_like(session, parent).and_then(|c| fully_expanded_class(r, session, c)) {
                 let is_object = r.class_kind(owner) == Some(ClassKind::Object);
                 if let (true, Some(ss)) = (is_object, scope_session) {
                     let scope = ss.unsubstituted_scope(owner);
@@ -303,6 +305,15 @@ fn process_callables_from_imports(
             out.into_iter().for_each(&mut *f);
         }
     }
+}
+
+/// `fullyExpandedClass(session)`: a class itself, the class a type alias expands to.
+fn fully_expanded_class(r: &Resolver, session: SessionId, c: ClassSymbol) -> Option<ClassSymbol> {
+    if c.data().like != ClassLikeKind::TypeAlias {
+        return Some(c);
+    }
+    let expanded = r.fully_expanded_type(session, r.alias_expansion(c)?, &|a| r.alias_expansion(a));
+    r.class_like(session, expanded.class_id()?).filter(|e| e.data().like != ClassLikeKind::TypeAlias)
 }
 
 /// `FirSingleLevelDefaultStarImportingScope.processFunctionsByName/processPropertiesByName`.

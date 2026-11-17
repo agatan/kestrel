@@ -96,7 +96,6 @@ FN CONFLICTING_OVERLOADS compiler/testData/diagnostics/tests/dataClasses/conflic
 FN CONFLICTING_OVERLOADS compiler/testData/diagnostics/tests/dataClasses/conflictingOverloads.kt:42 x2
 FN CONFLICTING_OVERLOADS compiler/testData/diagnostics/tests/dataClasses/dataClassExplicitlyOverridingCopyNoDefaults.kt:104 x1
 FN CONFLICTING_OVERLOADS compiler/testData/diagnostics/tests/dataClasses/dataClassExplicitlyOverridingCopyWithDefaults.kt:104 x1
-FN CONFLICTING_OVERLOADS compiler/testData/diagnostics/tests/multimodule/hiddenClass/deprecatedHiddenImportPriority.kt:25 x2
 FN CONFLICTING_OVERLOADS compiler/testData/diagnostics/tests/overload/ConflictingOlverloadsGenericFunctions.kt:549 x1
 FN CONFLICTING_OVERLOADS compiler/testData/diagnostics/tests/overload/ConflictingOlverloadsGenericFunctions.kt:578 x1
 FN CONFLICTING_OVERLOADS compiler/testData/diagnostics/tests/override/ComplexValRedeclaration.kt:302 x1
@@ -796,9 +795,6 @@ FP DEPRECATION compiler/testData/diagnostics/tests/testsWithJava17/newListMethod
 FP DEPRECATION compiler/testData/diagnostics/tests/testsWithJava17/newListMethods.kt:160 x1
 FP DEPRECATION compiler/testData/diagnostics/tests/testsWithJava17/newListMethods.kt:456 x1
 FP DEPRECATION compiler/testData/diagnostics/tests/testsWithJava17/newListMethods.kt:498 x1
-FP DEPRECATION_ERROR compiler/testData/diagnostics/tests/multimodule/hiddenClass/deprecatedHiddenImportPriority.kt:37 x1
-FP DEPRECATION_ERROR compiler/testData/diagnostics/tests/multimodule/hiddenClass/deprecatedHiddenMultipleClasses.kt:49 x1
-FP DEPRECATION_ERROR compiler/testData/diagnostics/tests/problems/kt14059.kt:281 x1
 FP ERROR_SUPPRESSION compiler/testData/diagnostics/tests/visibility/checkCastToInaccessibleInterface.kt:157 x1
 FP ERROR_SUPPRESSION compiler/testData/diagnostics/testsWithStdLib/inference/annotationsForResolve/noInferDelegatedPropertyReference.kt:237 x1
 FP ERROR_SUPPRESSION compiler/testData/diagnostics/testsWithStdLib/inference/annotationsForResolve/noInferMismatchingClosestReceiver.kt:114 x1

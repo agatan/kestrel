@@ -322,15 +322,20 @@ impl BodyResolver {
             DeclKind::Class(c) | DeclKind::AnonymousObject(c) => c.clone(),
             _ => return,
         };
-        self.resolve_local_type_parameter_bounds(&c.type_parameters);
-        let mut supertypes: SmallVec<[TypeId; 2]> = SmallVec::new();
+        // The class's type parameters are in scope of their bounds and of the supertypes
+        // (`class Z<T : Comparable<T>> : Comparable<Z<T>>`).
+        let tps = sym.data().type_parameters.to_vec();
         let _resolving = ResolvingLocalSupertypes::enter(sym);
-        for &t in &c.super_types {
-            match self.resolve_type_ref_in_body(t) {
-                Some(t) => supertypes.push(self.fully_expanded_type(t)),
-                None => supertypes.push(self.builtin_types().any),
-            }
-        }
+        let mut supertypes: SmallVec<[TypeId; 2]> = self.with_type_parameters_of(&tps, |this| {
+            this.resolve_local_type_parameter_bounds(&c.type_parameters);
+            c.super_types
+                .iter()
+                .map(|&t| match this.resolve_type_ref_in_body(t) {
+                    Some(t) => this.fully_expanded_type(t),
+                    None => this.builtin_types().any,
+                })
+                .collect()
+        });
         // `breakLoopFor`: a local class is in scope in its own supertype list
         // (`class A : A()`); the refs of a class on a loop become loop errors.
         let mut visited = Vec::new();

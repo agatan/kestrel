@@ -523,7 +523,14 @@ impl Resolver {
 
     /// `isDeprecationLevelHidden` for classifiers whose annotations are known (binaries).
     pub fn is_deprecation_level_hidden(&self, sym: ClassSymbol) -> bool {
-        let Some(annotations) = sym.data().annotations.get() else { return false };
+        let early;
+        let annotations = match sym.data().annotations.get() {
+            Some(a) => a,
+            None => {
+                early = crate::phases::annotations::early_deprecations(self, sym);
+                &early
+            }
+        };
         let ids = standard_class_ids();
         annotations.iter().any(|a| {
             a.class_id == ids.annotations.deprecated

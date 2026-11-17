@@ -173,6 +173,10 @@ struct Task {
     names: Rc<TowerDataElementsForName>,
     empty_scopes: Vec<ScopeKey>,
     implicit_receivers_with_empty_scopes: Vec<u32>,
+    /// The task ran before (it is queued again by `suspendResolverTask` right before a level
+    /// whose `requestGroup` already happened); a fresh task requests the group of its first
+    /// level like any other.
+    started: bool,
 }
 
 // ----------------------------------------------------------------------------- manager
@@ -246,11 +250,12 @@ impl<'a, 'h> TowerResolver<'a, 'h> {
 
     /// `runTasks()`.
     fn run_tasks(&mut self) {
-        while let Some((group, task)) = self.queue.poll() {
+        while let Some((group, mut task)) = self.queue.poll() {
             if self.should_stop_at(group) {
                 continue;
             }
-            self.resume(task, true);
+            let resumed = std::mem::replace(&mut task.started, true);
+            self.resume(task, resumed);
         }
     }
 
@@ -370,6 +375,7 @@ impl<'a, 'h> TowerResolver<'a, 'h> {
             names: Rc::new(TowerDataElementsForName::new(name, self.ctx.host.tower_data_context())),
             empty_scopes: Vec::new(),
             implicit_receivers_with_empty_scopes: Vec::new(),
+            started: false,
         }
     }
 

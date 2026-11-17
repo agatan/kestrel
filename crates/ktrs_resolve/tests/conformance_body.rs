@@ -313,6 +313,13 @@ impl Runner {
                 classpath.push(modules);
             }
         }
+        match ktrs_resolve::harness::upstream_test_libraries() {
+            Ok(libraries) => classpath.extend(libraries),
+            Err(jar) => {
+                eprintln!("skip: {jar} missing (scripts/ci/fetch_test_jars.sh)");
+                return None;
+            }
+        }
         Some(Runner {
             root: kotlin_repo().join("compiler/testData/diagnostics"),
             classpath,
