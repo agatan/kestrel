@@ -75,6 +75,7 @@ features! {
     AllowAnyAsAnActualTypeForExpectInterface = None,
     AllowContractsOnPropertyAccessors = V2_3,
     AllowContractsOnSomeOperators = V2_3,
+    AllowAccessToProtectedFieldFromSuperCompanion = V2_1,
 }
 
 /// `languageVersionSettings.supportsFeature(feature)`.

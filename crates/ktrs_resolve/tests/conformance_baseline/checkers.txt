@@ -484,6 +484,7 @@ FN PLATFORM_CLASS_MAPPED_TO_KOTLIN compiler/testData/diagnostics/testsWithStdLib
 FN PLATFORM_CLASS_MAPPED_TO_KOTLIN compiler/testData/diagnostics/testsWithStdLib/j+k/UsingObject.kt:105 x1
 FN PLATFORM_CLASS_MAPPED_TO_KOTLIN compiler/testData/diagnostics/testsWithStdLib/j+k/importJavaMapped.kt:57 x1
 FN PLATFORM_CLASS_MAPPED_TO_KOTLIN compiler/testData/diagnostics/testsWithStdLib/problems/stringConstructors.kt:131 x1
+FN POSITIONED_VALUE_ARGUMENT_FOR_JAVA_ANNOTATION compiler/testData/diagnostics/testsWithStdLib/annotations/annotationParameters/valueArrayAndOtherDefault.kt:398 x1
 FN PROPERTY_WITH_NO_TYPE_NO_INITIALIZER compiler/testData/diagnostics/tests/declarationChecks/memberPropertyInitialized.kt:83 x1
 FN PROPERTY_WITH_NO_TYPE_NO_INITIALIZER compiler/testData/diagnostics/tests/properties/inferenceFromGetters/blockBodyGetter.kt:32 x1
 FN PROPERTY_WITH_NO_TYPE_NO_INITIALIZER compiler/testData/diagnostics/tests/properties/inferenceFromGetters/primaryConstructorParameter.kt:426 x1

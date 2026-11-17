@@ -557,6 +557,16 @@ const FACTORIES: &[&str] = &[
     "CONCURRENT_HASH_MAP_CONTAINS_OPERATOR_ERROR",
     // FirJvmReflectionApiCallChecker
     "NO_REFLECTION_IN_CLASS_PATH",
+    // FirJavaAnnotationsChecker
+    "DEPRECATED_JAVA_ANNOTATION",
+    "POSITIONED_VALUE_ARGUMENT_FOR_JAVA_ANNOTATION",
+    // FirJvmProtectedInSuperClassCompanionCallChecker
+    "SUBCLASS_CANT_CALL_COMPANION_PROTECTED_NON_STATIC",
+    // FirJvmIdentityEqualsOnJavaValueBasedClass, FirJvmIdentitySensitiveCallWithValueTypeObjectChecker
+    "IDENTITY_SENSITIVE_OPERATIONS_WITH_VALUE_TYPE",
+    "SYNCHRONIZED_BLOCK_ON_JAVA_VALUE_BASED_CLASS",
+    "SYNCHRONIZED_BLOCK_ON_VALUE_CLASS_OR_PRIMITIVE_ERROR",
+    "SYNCHRONIZED_BLOCK_ON_VALUE_CLASS_OR_PRIMITIVE_WARNING",
 ];
 
 /// The factories scored in cases with Java sources: the Java-dependent JVM checkers. Other
@@ -566,6 +576,9 @@ const JAVA_FACTORIES: &[&str] = &[
     "PROPERTY_HIDES_JAVA_FIELD",
     // FirJvmInconsistentOperatorFromJavaCallChecker
     "CONCURRENT_HASH_MAP_CONTAINS_OPERATOR_ERROR",
+    // FirJavaAnnotationsChecker
+    "DEPRECATED_JAVA_ANNOTATION",
+    "POSITIONED_VALUE_ARGUMENT_FOR_JAVA_ANNOTATION",
 ];
 
 fn kotlin_repo() -> PathBuf {
