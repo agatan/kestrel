@@ -245,8 +245,9 @@ impl StarImportingScope {
 
 /// `processCallablesFromImportsByName` (functions and properties together). Members of an
 /// imported object come from its use-site member scope (`getStaticsScope` of an object; inherited
-/// members included), statics of other classes from their declared members (the imported copies
-/// of `buildImportedVersion` are not created yet).
+/// members included), statics of Java classes from their static scope (inherited statics
+/// included), statics of other classes from their declared members (the imported copies of
+/// `buildImportedVersion` are not created yet).
 fn process_callables_from_imports(
     r: &Resolver,
     session: SessionId,
@@ -269,6 +270,15 @@ fn process_callables_from_imports(
                     scope.process_functions_by_name(imported_name, &mut *f);
                     scope.process_properties_by_name(imported_name, &mut *f);
                     continue;
+                }
+                // `getStaticsScope` of a Java class: its statics and those it inherits
+                // (`import pkg.Sub.CONSTANT` of a constant declared in a superclass).
+                if let (true, Some(ss)) = (owner.data().origin.is_java(), scope_session) {
+                    if let Some(scope) = ss.static_callable_member_scope(owner) {
+                        scope.process_functions_by_name(imported_name, &mut *f);
+                        scope.process_properties_by_name(imported_name, &mut *f);
+                        continue;
+                    }
                 }
                 if let Some(members) = crate::java::facade::class_members(owner) {
                     if let Some(v) = members.static_callables.get(&imported_name) {
