@@ -22,6 +22,14 @@ check every session.
 Needs JDK 21 on `JAVA_HOME`, network for the first Gradle run, and a Gradle distribution under
 `~/.gradle/wrapper/dists` to build the plugin jar (or `KTRS_GRADLE=<gradle>`).
 
+## In CI
+
+`projects.tsv` pins each project (repository, revision, the expected last line of `report.txt`,
+extra JDK toolchains). `ci.sh <name> <work-dir>` clones it fresh at that revision, runs `run.sh`
+and fails unless the report ends with the expected result; the `public-corpus` job of
+`.github/workflows/ci.yml` runs it nightly and on manual dispatch for every project. A new
+project needs a row there and in the job's matrix.
+
 ## Projects
 
 Measured revisions and results (kotlinc of the project's own Kotlin Gradle plugin; ktrs takes
@@ -31,7 +39,7 @@ compare a reduced case with `scripts/probe.sh <version>` before treating a diffe
 | Project | Revision | Kotlin | Compilations / files | kotlinc | ktrs |
 |---|---|---|---|---|---|
 | [detekt/detekt](https://github.com/detekt/detekt) | `bc658da` | 2.4.21 | 69 / 1,001 | 0 errors, 0 warnings | identical |
-| [JetBrains/Exposed](https://github.com/JetBrains/Exposed) | `51b78c1fa` | 2.3.20 | 52 / 708 | 0 errors, 516 warnings | 0 errors; 498 warnings identical, 8 at the same position with the 2.4.21 text, 10 missed (`PLATFORM_CLASS_MAPPED_TO_KOTLIN` on the inferred type argument of a Java generic method) |
+| [JetBrains/Exposed](https://github.com/JetBrains/Exposed) | `51b78c1fa` | 2.3.20 | 52 / 708 | 0 errors, 516 warnings | 0 errors; 516/516 warnings at kotlinc's positions, 8 of them with the 2.4.21 text (`same diagnostics, other messages`) |
 | [square/moshi](https://github.com/square/moshi) | `889013ec` | 2.3.21 | 17 / 161 | 0 errors, 4 warnings | identical |
 | [spring-petclinic/spring-petclinic-kotlin](https://github.com/spring-petclinic/spring-petclinic-kotlin) | `b4699a50` | 2.4.21 | 2 / 38 | 0 errors, 0 warnings | identical |
 | [gotson/komga](https://github.com/gotson/komga) | `db2ad643` | 2.4.10 | 9 / 569 | 0 errors, 122 warnings | identical |

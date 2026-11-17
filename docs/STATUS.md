@@ -1,6 +1,6 @@
 # ktrs status (handoff document)
 
-Last updated: 2026-11-17 evening, after the six merges of that day's second round (public corpus, corpus gaps round 2, performance round 2, body conformance, Java interop typing, language feature table; see "Combined main after the second round") (plan of 2026-11-10, replanned from zero that day; keep this file current at every
+Last updated: 2026-11-17 night, after the third round of that day (class-literal type refs, CI, stable body FP batches A and B, three more public projects; see "Third round of 2026-11-17") (plan of 2026-11-10, replanned from zero that day; keep this file current at every
 milestone). This file holds the contract, the evidence, the gaps and the plan. Dated logs of
 past passes (what changed, why, numbers) are in docs/HISTORY.md; design in docs/ARCHITECTURE.md;
 rules in docs/CUSTOM_RULES.md and docs/EXTENSIBILITY.md; unfinished patches in `docs/wip/`.
@@ -30,11 +30,11 @@ the checker core itself is no longer the bottleneck (see C4 evidence).
 
 | Property | State | Evidence |
 |---|---|---|
-| C1 | **Three public projects at 0 errors as kotlinc on main a93015be (2026-11-17): detekt and square/moshi identical in errors and warnings, JetBrains/Exposed 0 errors, 1 missed warning, 8 warnings at kotlinc's positions with 2.4.21 texts (project on Kotlin 2.3). Reference project last checked before 2026-11-16.** | Private reference project (~195 compilations, 15.4k Kotlin files, one KSP processor): 0 errors and warnings identical to kotlinc's in position and text, re-measured on its newest default-branch revision, which ktrs had never seen (1,513 source files changed since the previously validated revision): 1,297/1,297 warnings, none extra. Public corpus: `scripts/public_corpus/` (README lists projects and results). |
+| C1 | **Six public projects with kotlinc's diagnostics on main a0650866 (2026-11-17): detekt, square/moshi, spring-petclinic-kotlin (Spring Boot, JPA), gotson/komga (Spring Boot, kapt, jOOQ) and ktor-openapi-tools (Ktor server) identical in errors and warnings; JetBrains/Exposed 0 errors and 516/516 warnings at kotlinc's positions, 8 with 2.4.21 texts (project on Kotlin 2.3). Reference project last checked before 2026-11-16.** | Private reference project (~195 compilations, 15.4k Kotlin files, one KSP processor): 0 errors and warnings identical to kotlinc's in position and text, re-measured on its newest default-branch revision, which ktrs had never seen (1,513 source files changed since the previously validated revision): 1,297/1,297 warnings, none extra. Public corpus: `scripts/public_corpus/` (README lists projects and results). |
 | C2 | **Close on the corpus. Everyday corpus (818 self-written cases, kotlinc 2.4.21 expectations, `crates/ktrs_resolve/tests/everyday/`) on main, 2026-11-17 after the merges of the day (20bf97c): verdict recall 615/616 = 99.8%, diagnostic recall 838/853 = 98.2%, 0 false alarms on 213 valid cases; mutants (7,382) verdict recall 99.8%, diagnostic recall 96.2%, 0 false alarms, 0 crashes. Earlier that day: 603/609 = 99.0%, 791/838 = 94.4% (2026-11-11 4b624d2: 88.0% / 85.3%; 2026-11-10: 77.3% / 72.2%). Round-4 declaration checkers (2026-11-16): class kinds, functions and parameters, annotation classes and annotation calls, inline/reified. Mutation measure (6,141 mutants, see P1): verdict recall 95.4% (87.6% before the day's merges), 0 false alarms on the 1,449 mutants kotlinc accepts, 0 crashes. Mutation measure 2026-11-17 (7,382 mutants of the now 209 valid cases; kotlinc rejects 5,654, accepts 1,728): verdict recall 5,631/5,654 = 99.6%, diagnostic recall 91.4%, 0 false alarms, 0 crashes, 0 extra warnings (2026-11-16: 7,291 mutants, 99.6%, 0 false alarms); most missed diagnostics in rejected mutants: VALUE_PARAMETER_WITHOUT_EXPLICIT_TYPE (149 mutants), CANNOT_INFER_PARAMETER_TYPE (68), FUNCTION_DECLARATION_WITH_NO_NAME (59). Open on the corpus, 6 rejected cases ktrs accepts: SUSPENSION_POINT_INSIDE_CRITICAL_SECTION, a Java multi-catch (SYNTAX at another offset), TYPE_PARAMETER_IS_NOT_AN_EXPRESSION, CONFLICTING_JVM_DECLARATIONS (getter vs. function), COMMA_IN_WHEN_CONDITION_WITHOUT_ARGUMENT, TYPE_INFERENCE_ONLY_INPUT_TYPES_ERROR; plus 47 missed diagnostics in rejected cases (VALUE_PARAMETER_WITHOUT_EXPLICIT_TYPE of lambdas without an expected type needs inference, not a checker).** History of the finding: | The reference project always compiles, so it only measures C1. Probes of everyday mistakes against kotlinc 2.4.21 (`scripts/probe.sh`): syntax errors were not reported at all until P0 (a file with 5 syntax errors passed `ktrs check`); of 31 errors kotlinc reports in a probe of control-flow and declaration mistakes (`val` reassignment, uninitialized variable, missing `return`, uninitialized property, `break` outside a loop, multiple varargs, ...) ktrs reports 2. Also missing: suspend calls from non-suspend code, default values of the wrong type, extending a final class, instantiating an abstract class, abstract/body mismatches of members, data class constructor rules. Type mismatches, unresolved references, argument errors, overrides, exhaustiveness and nullability are reported like kotlinc. Cause: of 355 checkers registered upstream, 18 have all their factories scored by a conformance runner (`scripts/checker_coverage.py`). |
 | C3 | Good at rest on the reference project; first public project needed a missing engine feature (see P3 pilot). | Untyped lint of the `detekt` task inputs: same pass/fail as `./gradlew detekt --auto-correct`. Typed lint against Gradle `detektMain` SARIF: 3,069/3,069 findings, 2 extra (in modules where detekt itself reports compiler errors). 134 syntax + 93/93 type-resolution detekt rules and 100/100 ktlint wrapper rules ported with upstream rule tests. The reference project's own detekt plugin rules are ported as script rules (482/490 baselined findings reproduced). |
 | C4 | Core fast; end to end depends on Gradle. | 8-clone detekt workload (`scripts/perf/`, 552 sessions, 8,008 files), 2026-11-17: cold 2.16 -> 2.04 s, CPU 23.1 -> 21.9 s, 3.01 GB; unchanged 0.06 s; body edit 0.11 s. Reference project (older): `ktrs check` cold 8.2-9.0 s, ~6 GB; unchanged 0.3 s; body edit 0.7 s; widely used signature change ~8 s. Through Gradle: warm no-op 5.5 s (configuration); from a clean checkout without build cache **4 min 34 s** (386 tasks: KSP needs the compiled classes of upstream modules), of which ktrs is 9 s. The reference project's PR lint job runs the plain (untyped) detekt task with auto-correct, which needs neither KSP nor compilation: ktrs does that workload in 0.7 s. |
-| C5 | Partly. | Internal errors are reported per file and exit 2; output is deterministic and byte-identical with and without the incremental cache. ktrs has no CI of its own except the release workflow: regressions are caught by agents running suites by hand. |
+| C5 | Partly. | Internal errors are reported per file and exit 2; output is deterministic and byte-identical with and without the incremental cache. CI (`.github/workflows/ci.yml`, 2026-11-17): workspace tests incl. the everyday ratchet, the three conformance suites against per-line baselines (`scripts/ci/conformance_ratchet.py`), nightly public corpus; **not yet run on GitHub** (the branch was not pushed; Linux portability of the suites is unverified until the first run). |
 
 Conformance on the Kotlin compiler's test data, main a93015be (2026-11-17): checkers TP 9,750 / FP
 368 over 10,485 (96.4% / 93.0% precision / recall); body, latest-LV mode TP 7,072 / FP 2,307 (75.4%
@@ -151,7 +151,7 @@ lint 3 findings (before: 5,703) where the project's own detekt task reports none
 - Open: the 3 remaining lint findings (ClassNaming on two lower-case enum entries,
   UnnecessaryInheritance on `object : Any()`); the rule ports follow detekt 2.0.0-alpha.6
   sources, the project checks itself with an earlier release: not decided which side is right.
-- Not yet part of any automated run; the comparison with kotlinc was done by hand
+- Automated since 2026-11-17 (`scripts/public_corpus/ci.sh`, nightly CI job); before, the comparison with kotlinc was done by hand
   (`--rerun-tasks` compile of all 63 compilations).
 
 **P4. Adoption on the reference project (needs the owner: it changes that repository's CI).**
@@ -626,10 +626,49 @@ recall 13,569/14,017 = 96.8% (98.3% of those with kotlinc's message), 110 extra 
 mutants, 0 false alarms on 1,836 accepted mutants, warnings 404/406 with 0 extra, 0 crashes. Lowest
 operator: `==` to `=` (diagnostic recall 49.7%). Not re-run: the private reference project
 (unavailable on the machine).
-Next, in order: the remaining stable-behaviour body FP (84 in tests
-kotlinc accepts, mostly Java interop and inference); class-literal type refs in HIR; public corpus
-and suites in CI (P3); more public projects (different stacks: Spring, Ktor server, Android-free
-KSP users); P4 needs the owner.
+
+**Third round of 2026-11-17 (a0650866).**
+- Class-literal type refs (b0cd50f3): `hir::ResolvedQualifier::type_argument_refs` keeps the type
+  refs of the qualified access (`buildResolvedQualifierResult`), visited by type-ref checkers:
+  `Array<Integer>::class` reports PLATFORM_CLASS_MAPPED_TO_KOTLIN. Exposed 516/516 warnings.
+- CI for ktrs (P3): `.github/workflows/ci.yml` runs on push/PR the iter-profile workspace tests
+  (everyday ratchet, language feature table) and the checker, body and stable-body conformance
+  suites, each compared line by line with `crates/ktrs_resolve/tests/conformance_baseline/`
+  (`scripts/ci/conformance_ratchet.py`: a new FP/FN line fails; `--bless` after an improvement or
+  a deliberate trade, committed with the change); nightly and on dispatch the public corpus
+  (`scripts/public_corpus/projects.tsv` + `ci.sh`, pinned revisions and expected results). Test jars
+  come from Maven Central (`scripts/ci/test_jars.txt`, `fetch_test_jars.sh --check` fails on a
+  missing one: suites skip silently without their jars). `scripts/heavy.sh` uses `flock` where
+  `lockf` is missing. Missing from P3: the instruction-count budget of the cold check.
+- Stable body FP, tests kotlinc accepts: 57 lines in 37 tests at the start; 44 fixed (local classes
+  using their own type parameters, star imports through type aliases, header-block locals,
+  `@Deprecated(HIDDEN)` nested objects vs companion properties and hidden-class shadowing before
+  TYPES, Java getters overridden with implicit types, Java `Continuation` methods as suspend, Java
+  `@()`; the `CollectTypeVariableUsagesInfo` stage, `RefinedTypeForDataFlowTypeAttribute`, source
+  member copies in overload deduplication, smart casts to `Nothing?`, postponed callable-reference
+  scopes, indexed `+=` alternatives, inherited defaults of imported object members, contracts on
+  accessors, context parameters and `componentN`, explicit backing fields in substitution/intersection
+  overrides; runner: text before the first `// FILE:`, kotlin-test and annotations 13.0 on the
+  classpath as upstream). Open (13): `OptionalAnnotationClasses.kt` (3; needs
+  OPTIONAL_DECLARATION_USAGE_IN_NON_COMMON_SOURCE first), explicit backing fields through smart-cast
+  intersections (4), in public inline code of enum entries / anonymous objects (3), function-typed
+  backing fields as call targets (2), `suppress/singleError` (runner scores before `@Suppress`).
+- Public corpus +3 (spring-petclinic-kotlin, komga, ktor-openapi-tools), all identical. Bugs found
+  and fixed: kapt stub tasks were exported as compilations (2,664 false errors on komga), columns
+  were bytes instead of UTF-16 units (also in `scripts/probe.sh`), `@param:` use-site target checks
+  (REDUNDANT_ANNOTATION_TARGET, INAPPLICABLE_PARAM_TARGET).
+- Numbers on a0650866: checkers TP 9,761 / FP 338 over 10,494 (96.7% / 93.0%); body latest TP 7,112
+  / FP 2,150 (76.8% / 80.9%); stable TP 6,829 / FP 1,125 (85.9% / 86.0%); everyday corpus verdict
+  recall 625/626, diagnostic recall 862/866, 0 false alarms on 239 valid cases, warnings 44/44;
+  `cargo test --profile iter --workspace` 6,305 passed, 0 failed; public corpus 6/6 as expected.
+- Found, open: `ktrs check` exits 1 on lint findings in Exposed (15,575 issues over 52 detekt tasks),
+  ktor-openapi-tools (1,507, detekt 1.23.8 config) and petclinic (2); C3 parity of these projects'
+  own detekt setups is unmeasured. `isPrivateToThisInvisibleAccess` not ported.
+
+Next, in order: push and get CI green on GitHub (Linux); the remaining stable FP above and the
+stable FP in tests kotlinc rejects (`scripts/conformance_triage.py --class stable`); lint parity
+(C3) on the public projects' own detekt configurations; an instruction-count budget in CI; P4
+needs the owner.
 
 ## Current numbers
 
