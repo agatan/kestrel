@@ -22,6 +22,7 @@ pub mod overrides;
 pub mod property_accessors;
 pub mod property_from_parameter;
 pub mod property_initialization;
+pub mod type_constraints;
 pub mod type_parameter_bounds;
 
 pub mod unused_expression;

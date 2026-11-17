@@ -144,6 +144,10 @@ impl DfaHost for BodyResolver {
         self.file
     }
 
+    fn source_node(&self, r: ExprRef) -> ktrs_sema::hir::Src {
+        self.expr_of(r).map_or(ktrs_sema::hir::Src::NONE, |e| e.source.node)
+    }
+
     fn shape(&self, r: ExprRef) -> ExprShape {
         let (body, _) = self.deref_xref(r);
         let Some(e) = self.expr_of(r) else { return ExprShape::Other };
@@ -191,8 +195,11 @@ impl DfaHost for BodyResolver {
                 }),
             },
             ExprKind::QualifiedAccess { callee, resolved, .. } | ExprKind::Call { callee, resolved, .. } | ExprKind::ComponentCall { callee, resolved, .. } => {
+                // `FirReference.symbol`: a `FirResolvedErrorReference` is a resolved named
+                // reference too (an invisible member keeps its smart casts).
                 let callee = match callee {
                     Reference::ResolvedNamed { symbol, .. } => self.callee_info(*symbol),
+                    Reference::ResolvedError(e) => self.callee_info(e.symbol),
                     _ => None,
                 };
                 ExprShape::Resolvable {

@@ -262,8 +262,7 @@ impl Builder<'_> {
                 if is_companion_block_member {
                     modifiers.set(Modifiers::IN_COMPANION_BLOCK);
                 }
-                let mut type_parameters = b.convert_type_parameters(class_or_object);
-                type_parameters.extend(b.convert_dangling_type_parameters(class_or_object.0));
+                let type_parameters = b.convert_type_parameters(class_or_object);
                 let is_inner = modifiers.has(Modifiers::INNER);
                 let decl_id = b.reserve_decl();
                 b.with_captured_type_parameters(is_inner || is_local, &type_parameters.clone(), |b| {
@@ -1339,8 +1338,7 @@ impl Builder<'_> {
             let target = FunctionTarget { label_name, is_lambda: false, is_anonymous: is_anonymous_function, decl: b.loc(decl_id) };
             b.ctx.fir_function_targets.push(target);
             let annotations = b.extract_annotations(function);
-            let mut type_parameters = b.convert_type_parameters(function);
-            type_parameters.extend(b.convert_dangling_type_parameters(function.0));
+            let type_parameters = b.convert_type_parameters(function);
             let context_parameters = b.add_context_parameters(function.context_parameter_lists(t));
             let declaration_kind = if is_anonymous_function { ValueParameterDeclaration::Lambda } else { ValueParameterDeclaration::Function };
             let params = function.value_parameters(t);
@@ -1364,7 +1362,9 @@ impl Builder<'_> {
                     type_parameters: type_parameters.into(),
                     body,
                     has_expression_body,
-                    contract: contract.map(Box::new), resolved: None
+                    contract: contract.map(Box::new),
+                    is_trailing_lambda_on_new_line: false,
+                    resolved: None
                 })
             } else {
                 DeclKind::Function(FunctionDecl {
@@ -1575,7 +1575,9 @@ impl Builder<'_> {
                     type_parameters: Vec::new().into(),
                     body: Some(body),
                     has_expression_body: false,
-                    contract: None, resolved: None
+                    contract: None,
+                    is_trailing_lambda_on_new_line: is_trailing_lambda_on_new_line(t, expression.0),
+                    resolved: None
                 }),
             },
         );
@@ -1870,7 +1872,6 @@ impl Builder<'_> {
                 }
             } else {
                 fir.type_parameters = b.convert_type_parameters(property).into();
-                fir.type_parameters.extend(b.convert_dangling_type_parameters(property.0));
                 let type_parameters = fir.type_parameters.clone();
                 b.with_captured_type_parameters(true, &type_parameters, |b| {
                     let field_annotations: Vec<ExprId> = property_annotations
@@ -2533,4 +2534,28 @@ fn is_contract_block_fir_check(arena: &Body, statement: ExprId) -> bool {
         },
         None => false,
     }
+}
+
+/// `KtLambdaExpression.isTrailingLambdaOnNewLine` (the light-tree variant of
+/// `unexpectedTrailingLambdaOnNewLineOrNull`): the lambda (possibly labeled) is a
+/// `LAMBDA_ARGUMENT` and the whitespace and comments right before that argument contain a line
+/// break in a whitespace token.
+fn is_trailing_lambda_on_new_line(t: &ktrs_syntax::SyntaxTree, lambda: ktrs_syntax::NodeId) -> bool {
+    use ktrs_syntax::SyntaxKind as K;
+    let Some(mut parent) = t.parent(lambda) else { return false };
+    if t.kind(parent) == K::LABELED_EXPRESSION {
+        let Some(p) = t.parent(parent) else { return false };
+        parent = p;
+    }
+    if t.kind(parent) != K::LAMBDA_ARGUMENT {
+        return false;
+    }
+    let Some(call) = t.parent(parent) else { return false };
+    let siblings: Vec<ktrs_syntax::NodeId> = t.children(call).collect();
+    let Some(index) = siblings.iter().position(|s| *s == parent) else { return false };
+    siblings[..index]
+        .iter()
+        .rev()
+        .take_while(|s| t.kind(**s).is_trivia())
+        .any(|s| t.kind(*s) == K::WHITE_SPACE && t.node_text(*s).contains('\n'))
 }

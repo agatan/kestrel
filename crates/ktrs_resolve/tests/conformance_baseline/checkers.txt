@@ -153,7 +153,6 @@ FN ILLEGAL_DECLARATION_IN_WHEN_SUBJECT compiler/testData/diagnostics/tests/destr
 FN ILLEGAL_DECLARATION_IN_WHEN_SUBJECT compiler/testData/diagnostics/tests/destructuring/destructuringInWhenSubject.kt:276 x1
 FN ILLEGAL_RESTRICTED_SUSPENDING_FUNCTION_CALL compiler/testData/diagnostics/tests/restrictsSuspensionDifference.kt:226 x1
 FN ILLEGAL_RESTRICTED_SUSPENDING_FUNCTION_CALL compiler/testData/diagnostics/testsWithStdLib/coroutines/restrictSuspension/invokeExtension.kt:279 x1
-FN ILLEGAL_SUSPEND_FUNCTION_CALL compiler/testData/diagnostics/testsWithStdLib/properties/backingField/backingFieldTypeModifier.kt:273 x1
 FN INAPPLICABLE_JVM_FIELD compiler/testData/diagnostics/testsWithStdLib/annotations/jvmField/jvmFieldApplicability_1_6.kt:1292 x1
 FN INAPPLICABLE_JVM_FIELD compiler/testData/diagnostics/testsWithStdLib/properties/backingField/explicitBackingFieldWithJvmField.kt:32 x1
 FN INCOMPATIBLE_MODIFIERS compiler/testData/diagnostics/tests/modifiers/incompatibleVarianceModifiers.kt:126 x1
@@ -650,10 +649,6 @@ FN UNUSED_EXPRESSION compiler/testData/diagnostics/tests/callableReference/unuse
 FN UNUSED_EXPRESSION compiler/testData/diagnostics/tests/callableReference/unused.kt:226 x1
 FN UNUSED_EXPRESSION compiler/testData/diagnostics/tests/expressions/UnusedExpressionByType.kt:4571 x1
 FN UNUSED_EXPRESSION compiler/testData/diagnostics/tests/expressions/UnusedExpressionByType.kt:4593 x1
-FN UPPER_BOUND_VIOLATED compiler/testData/diagnostics/tests/MultipleBounds.kt:510 x1
-FN UPPER_BOUND_VIOLATED compiler/testData/diagnostics/tests/MultipleBounds.kt:523 x1
-FN UPPER_BOUND_VIOLATED compiler/testData/diagnostics/tests/MultipleBounds.kt:803 x1
-FN UPPER_BOUND_VIOLATED compiler/testData/diagnostics/tests/MultipleBounds.kt:826 x1
 FN UPPER_BOUND_VIOLATED compiler/testData/diagnostics/tests/callableReference/generic/boundViolated.kt:184 x1
 FN UPPER_BOUND_VIOLATED compiler/testData/diagnostics/tests/callableReference/generic/boundViolated.kt:215 x1
 FN UPPER_BOUND_VIOLATED compiler/testData/diagnostics/tests/diagnostics/upperBoundViolated.kt:1407 x1
@@ -950,9 +945,6 @@ FP INITIALIZER_TYPE_MISMATCH compiler/testData/diagnostics/testsWithStdLib/prope
 FP INITIALIZER_TYPE_MISMATCH compiler/testData/diagnostics/testsWithStdLib/properties/backingField/callableReferenceWithinInnerScope.kt:310 x1
 FP INITIALIZER_TYPE_MISMATCH compiler/testData/diagnostics/testsWithStdLib/properties/backingField/callableReferenceWithinInnerScope.kt:459 x1
 FP INITIALIZER_TYPE_MISMATCH compiler/testData/diagnostics/testsWithStdLib/properties/backingField/callableReferenceWithinInnerScope.kt:664 x1
-FP INITIALIZER_TYPE_MISMATCH compiler/testData/diagnostics/testsWithStdLib/properties/backingField/explicitBackingFieldAndMultipleIntersection.kt:295 x1
-FP INITIALIZER_TYPE_MISMATCH compiler/testData/diagnostics/testsWithStdLib/properties/backingField/explicitBackingFieldWithIntersectionWithGenericsErased.kt:213 x1
-FP INITIALIZER_TYPE_MISMATCH compiler/testData/diagnostics/testsWithStdLib/properties/backingField/explicitFieldWithFunctionType.kt:167 x1
 FP INITIALIZER_TYPE_MISMATCH compiler/testData/diagnostics/testsWithStdLib/purelyImplementedCollection/arrayList.kt:286 x1
 FP INITIALIZER_TYPE_MISMATCH compiler/testData/diagnostics/testsWithStdLib/purelyImplementedCollection/arrayList.kt:432 x1
 FP INITIALIZER_TYPE_MISMATCH compiler/testData/diagnostics/testsWithStdLib/purelyImplementedCollection/arrayListNullable.kt:323 x1

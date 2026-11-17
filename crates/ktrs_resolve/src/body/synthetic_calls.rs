@@ -433,7 +433,7 @@ impl BodyResolver {
             _ => (c.candidate.call_info.name, self.e(e).source, None),
         };
         let is_contradiction = matches!(c.callee, CalleeWrite::Error { .. }) && c.candidate.lowest_applicability().is_success();
-        let callee = self.resolved_callee_of_write(e, name, source, previous_error, c.callee.clone());
+        let callee = self.resolved_callee_of_write(e, name, source, previous_error, &c.candidate, c.callee.clone());
         if !c.result_type.is_error() && is_contradiction {
             // Resolved after the arguments are written (`write_result_types_of_synthetic_call_blocks`).
             self.synthetic_calls_with_contradiction.insert(e);

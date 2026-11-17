@@ -362,6 +362,10 @@ pub trait ResolutionHost {
     fn anonymous_function_value_parameters(&self, _e: ExprRef) -> Option<Vec<(Option<TypeId>, Source)>> {
         None
     }
+    /// `KtLambdaExpression.isTrailingLambdaOnNewLine` of a lambda expression.
+    fn is_trailing_lambda_on_new_line(&self, _e: ExprRef) -> bool {
+        false
+    }
     /// `it is FirUnitExpression && it.source?.kind == KtFakeSourceElementKind.ImplicitUnit.Return`:
     /// the result of a `return` without value.
     fn is_implicit_unit_of_bare_return(&self, e: ExprRef) -> bool;

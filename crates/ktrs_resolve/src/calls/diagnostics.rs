@@ -159,6 +159,12 @@ fn contains_error_type_for_suppressing_ambiguity_error(host: &dyn ResolutionHost
     ktrs_sema::typesystem::type_utils::has_error(a.resolved_type(host))
 }
 
+/// `unexpectedTrailingLambdaOnNewLineOrNull`: the argument is a lambda written as a trailing
+/// lambda on a new line.
+fn is_trailing_lambda_on_new_line(host: &dyn ResolutionHost, a: &super::atoms::ConeResolutionAtom) -> bool {
+    matches!(&a.expr, AtomExpr::Expr(e) if host.is_trailing_lambda_on_new_line(*e))
+}
+
 fn atom_source(host: &dyn ResolutionHost, a: &super::atoms::ConeResolutionAtom, fallback: Source) -> Source {
     let s = a.source(host);
     if s.node.is_none() {
@@ -389,6 +395,9 @@ fn map_inapplicable_candidate_error(host: &dyn ResolutionHost, candidate: &Candi
             ResolutionDiagnostic::NullForNotNullType { argument, expected_type } => Some(d("NULL_FOR_NONNULL_TYPE", atom_source(host, argument, source), vec![render_type(substitute(*expected_type))])),
             ResolutionDiagnostic::NonVarargSpread { argument } => Some(d("NON_VARARG_SPREAD", atom_source(host, argument, source), vec![])),
             ResolutionDiagnostic::ArgumentPassedTwice { argument } => Some(d("ARGUMENT_PASSED_TWICE", atom_source(host, argument, source), vec![])),
+            ResolutionDiagnostic::TooManyArguments { argument, .. } | ResolutionDiagnostic::ManyLambdaExpressionArguments { argument } if is_trailing_lambda_on_new_line(host, argument) => {
+                Some(d("UNEXPECTED_TRAILING_LAMBDA_ON_A_NEW_LINE", atom_source(host, argument, source), vec![]))
+            }
             ResolutionDiagnostic::TooManyArguments { argument, function } => Some(d("TOO_MANY_ARGUMENTS", atom_source(host, argument, source), vec![render_symbol(host, CandidateSymbol::Callable(*function))]).of(CandidateSymbol::Callable(*function))),
             ResolutionDiagnostic::NoValueForParameter { parameter, function } => {
                 let p = parameter.get(super::symbol_utils::signature(*function));

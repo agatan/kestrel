@@ -420,7 +420,7 @@ impl<'a> TypeResolver<'a> {
         for p in parameters {
             let t = self.resolved_or_error(cfg, p.type_ref);
             let t = match p.name {
-                Some(_) => with_parameter_name_attribute(t),
+                Some(name) => with_parameter_name_attribute(t, name),
                 None => t,
             };
             params.push(Projection::Invariant(t));
@@ -904,9 +904,12 @@ fn is_some_function_class(id: ClassId) -> bool {
     id == ids.function || id == ids.suspend_function || id == ids.kfunction
 }
 
-fn with_parameter_name_attribute(t: TypeId) -> TypeId {
+/// `withParameterNameAnnotation`: `@ParameterName(name)` on the type of a named function type
+/// parameter (`(s: String) -> Unit`), read by `invoke` calls for parameter names.
+fn with_parameter_name_attribute(t: TypeId, name: Name) -> TypeId {
     let mut attrs = t.attrs().clone();
     attrs.flags |= attr_flags::PARAMETER_NAME;
+    attrs.parameter_name = Some(name);
     t.with_attrs(attrs)
 }
 

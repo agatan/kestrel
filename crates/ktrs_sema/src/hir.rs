@@ -91,7 +91,6 @@ pub enum Desugaring {
     ClassDelegationField,
     ImplicitConstructor,
     DelegatingConstructorCall,
-    DanglingTypeParameter,
     DanglingModifierList,
     DataClassComponentFunction,
     DataClassCopyFunction,
@@ -491,8 +490,6 @@ pub enum DeclOrigin {
     DataClassMember,
     /// `Synthetic.DelegateField` (`$$delegate_N` of `: I by e`).
     DelegateField,
-    /// `Synthetic.DanglingTypeParameter` (`where T : X` without a declared `T`).
-    DanglingTypeParameter,
 }
 
 #[derive(Clone, Debug)]
@@ -693,6 +690,9 @@ pub struct AnonymousFunctionDecl {
     pub body: Option<Code>,
     pub has_expression_body: bool,
     pub contract: Option<Box<ContractDescription>>,
+    /// `KtLambdaExpression.isTrailingLambdaOnNewLine`: a trailing lambda argument separated from
+    /// the call by a line break (`foo()` then `{ ... }` on the next line).
+    pub is_trailing_lambda_on_new_line: bool,
     /// Set by body resolution.
     pub resolved: Option<Box<ResolvedAnonymousFunction>>,
 }

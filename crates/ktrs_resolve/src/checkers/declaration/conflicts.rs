@@ -617,7 +617,7 @@ fn report_local_redeclarations(ctx: &CheckerContext<'_>, arena: Arena<'_>, decla
     let mut by_name: Vec<(Name, Vec<DeclId>)> = Vec::new();
     for id in declarations {
         let decl = arena.decl(id);
-        if decl.name.is_special() || decl.origin == DeclOrigin::DanglingTypeParameter {
+        if decl.name.is_special() {
             continue;
         }
         match by_name.iter_mut().find(|(n, _)| *n == decl.name) {

@@ -5,8 +5,13 @@
 //! The syntactic `MiniCfgBuilder` walks the raw HIR (raw FIR equivalent) of the root declaration.
 //! Upstream it walks the FIR tree as it is when first needed, i.e. partially resolved; the only
 //! observable difference is `x++`/`x--`: resolved FIR has a desugared assignment marked
-//! `DesugaredIncrementOrDecrement` while raw FIR has a `FirIncrementDecrementExpression` that
-//! records nothing. ktrs always records them as operator assignments (the resolved form).
+//! `DesugaredIncrementOrDecrement` (an operator assignment) while raw FIR has a
+//! `FirIncrementDecrementExpression` that records nothing. The build is triggered on entering
+//! the first nested declaration, loop or call with lambda arguments (whose receiver and
+//! arguments are not resolved yet), and resolution follows the source order, so ktrs records an
+//! increment as an operator assignment when its syntax node precedes the trigger's (node ids are
+//! in preorder) and records nothing otherwise: `x++` in a lambda leaves smart casts of `x`
+//! stable, as in kotlinc.
 //!
 //! Assignment sets are shared between scopes exactly like upstream (`VariableAssignments.copy()`
 //! copies the map but shares the sets), hence `Rc<RefCell<..>>`.
@@ -17,7 +22,7 @@ use std::rc::Rc;
 use indexmap::{IndexMap, IndexSet};
 use rustc_hash::{FxBuildHasher, FxHashMap};
 
-use ktrs_sema::hir::{ArgumentKind, BodyId, Code, DeclId, DeclKind, Desugaring, ExprId, ExprKind, HirFile, Reference, SrcKind, Stmt};
+use ktrs_sema::hir::{ArgumentKind, BodyId, Code, DeclId, DeclKind, Desugaring, ExprId, ExprKind, HirFile, Reference, Src, SrcKind, Stmt};
 use ktrs_sema::name::Name;
 use ktrs_sema::typesystem::{AbstractTypeChecker, TypeContext};
 use ktrs_sema::types::TypeId;
@@ -141,20 +146,21 @@ impl LocalVariableAssignmentAnalyzer {
             })
     }
 
-    fn get_info_for_declaration(&mut self, file: &HirFile, key: ForkKey) -> Option<Rc<Fork>> {
+    /// `trigger`: the syntax node whose resolution starts when the info is first needed.
+    fn get_info_for_declaration(&mut self, file: &HirFile, key: ForkKey, trigger: Src) -> Option<Rc<Fork>> {
         let root = self.root?;
         if ForkKey::Decl(root) == key {
             return None;
         }
-        self.build_info_for_root(file, root);
+        self.build_info_for_root(file, root, trigger);
         self.assigned_by_declaration.as_ref().unwrap().get(&key).cloned()
     }
 
-    fn build_info_for_root(&mut self, file: &HirFile, root: DeclKey) {
+    fn build_info_for_root(&mut self, file: &HirFile, root: DeclKey, trigger: Src) {
         if self.assigned_by_declaration.is_some() {
             return;
         }
-        let mut b = MiniCfgBuilder::new(file, &mut self.assignment_arena);
+        let mut b = MiniCfgBuilder::new(file, &mut self.assignment_arena, trigger);
         b.visit_root(root);
         let MiniCfgBuilder { flows, forks, assignments, .. } = b;
         let forks = forks
@@ -166,7 +172,11 @@ impl LocalVariableAssignmentAnalyzer {
     }
 
     fn enter_scope(&mut self, file: &HirFile, key: ForkKey, evaluated_in_place: bool) {
-        let current = self.get_info_for_declaration(file, key);
+        let trigger = match key {
+            ForkKey::Decl(d) => hir_decl(file, d).source.node,
+            ForkKey::Loop(l) => file.body(l.body).expr(l.expr).source.node,
+        };
+        let current = self.get_info_for_declaration(file, key, trigger);
         let mut prohibit_in_this_scope = self.scopes.last().expect("no scope").1.copy();
         if !evaluated_in_place {
             for (outer_info, prohibit_in_outer) in self.scopes.iter_mut().rev() {
@@ -253,13 +263,14 @@ impl LocalVariableAssignmentAnalyzer {
         self.scopes.pop();
     }
 
-    pub fn enter_function_call(&mut self, file: &HirFile, lambda_args: &[DeclKey]) {
+    /// `call`: the call's syntax node (its explicit receiver and arguments are resolved after).
+    pub fn enter_function_call(&mut self, file: &HirFile, call: Src, lambda_args: &[DeclKey]) {
         if self.root.is_none() {
             return;
         }
         let mut level = Vec::new();
         for l in lambda_args {
-            if let Some(f) = self.get_info_for_declaration(file, ForkKey::Decl(*l)) {
+            if let Some(f) = self.get_info_for_declaration(file, ForkKey::Decl(*l), call) {
                 if !level.iter().any(|(x, _): &(Rc<Fork>, bool)| Rc::ptr_eq(x, &f)) {
                     level.push((f, false));
                 }
@@ -302,10 +313,11 @@ impl LocalVariableAssignmentAnalyzer {
         info.map(|i| i.assigned_inside.get_assigned_properties(&self.assignment_arena)).unwrap_or_default()
     }
 
-    /// `visitAssignment`: records the type of the first not yet resolved assignment.
-    pub fn visit_assignment(&mut self, file: &HirFile, property: DeclKey, ty: TypeId) {
+    /// `visitAssignment`: records the type of the first not yet resolved assignment
+    /// (`assignment`: the assignment's syntax node).
+    pub fn visit_assignment(&mut self, file: &HirFile, assignment: Src, property: DeclKey, ty: TypeId) {
         let Some(root) = self.root else { return };
-        self.build_info_for_root(file, root);
+        self.build_info_for_root(file, root, assignment);
         let Some(list) = self.variable_assignments.as_ref().and_then(|m| m.get(&property)) else { return };
         if let Some(a) = list.iter().find(|a| self.assignment_arena[**a as usize].ty.is_none()) {
             self.assignment_arena[*a as usize].ty = Some(ty);
@@ -329,10 +341,12 @@ struct MiniCfgBuilder<'a> {
     assignments: FxHashMap<DeclKey, Vec<AssignmentId>>,
     /// fork key → (flow whose `assignedLater` is the fork's, assignedInside).
     forks: FxHashMap<ForkKey, (usize, VariableAssignments)>,
+    /// The node whose resolution triggered the build: increments from it on are still raw.
+    raw_from: Src,
 }
 
 impl<'a> MiniCfgBuilder<'a> {
-    fn new(file: &'a HirFile, arena: &'a mut Vec<Assignment>) -> Self {
+    fn new(file: &'a HirFile, arena: &'a mut Vec<Assignment>, raw_from: Src) -> Self {
         MiniCfgBuilder {
             file,
             arena,
@@ -341,6 +355,7 @@ impl<'a> MiniCfgBuilder<'a> {
             variable_declarations: vec![FxHashMap::default()],
             assignments: FxHashMap::default(),
             forks: FxHashMap::default(),
+            raw_from,
         }
     }
 
@@ -662,7 +677,8 @@ impl<'a> MiniCfgBuilder<'a> {
             }
             ExprKind::IncrementDecrement { expression, .. } => {
                 self.visit_expr(b, *expression);
-                if let ExprKind::QualifiedAccess { callee, explicit_receiver: None, .. } = &file.body(b).expr(*expression).kind {
+                let resolved = expr.source.node.0 < self.raw_from.0;
+                if let (true, ExprKind::QualifiedAccess { callee, explicit_receiver: None, .. }) = (resolved, &file.body(b).expr(*expression).kind) {
                     self.record_assignment_by_reference(callee, true);
                 }
             }

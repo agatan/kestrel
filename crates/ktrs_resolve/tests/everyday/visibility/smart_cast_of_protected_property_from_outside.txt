@@ -1,0 +1,2 @@
+error: 8:13 [INVISIBLE_REFERENCE] Cannot access 'val result: Any?': it is protected in 'Job'.
+error: 8:40 [INVISIBLE_REFERENCE] Cannot access 'val result: Any?': it is protected in 'Job'.

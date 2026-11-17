@@ -269,11 +269,16 @@ impl BodyResolver {
     /// class body transforms the member again without its resolved body), the member is
     /// transformed completely once and skipped by its class body.
     pub fn jump_to_local_class_member(&mut self, symbol: CallableSymbol) {
-        let data = symbol.data();
-        if data.return_type.get().is_some() || is_computing(symbol) {
+        self.jump_to_local_class_member_owning(symbol, symbol);
+    }
+
+    /// [`Self::jump_to_local_class_member`] for `symbol` declared by the local class member
+    /// `member` (an explicit backing field is resolved with its property).
+    pub fn jump_to_local_class_member_owning(&mut self, symbol: CallableSymbol, member: CallableSymbol) {
+        if symbol.data().return_type.get().is_some() || is_computing(symbol) {
             return;
         }
-        let Origin::Local { body, decl, .. } = data.origin else { return };
+        let Origin::Local { body, decl, .. } = member.data().origin else { return };
         if self.body_id != Some(body) {
             return;
         }

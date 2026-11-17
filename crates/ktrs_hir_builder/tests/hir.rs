@@ -194,7 +194,8 @@ fn types() {
         "e: Map<*, in T>",
         "f: context(A) () -> Unit",
     ]);
-    check("fun <T> f() where X : Any {}", &["<T : <kotlin/Any?>, X : Any>"]);
+    // A constraint on an undeclared name adds no type parameter (`fillDanglingConstraintsTo`).
+    check("fun <T> f() where X : Any {}", &["fun <T : <kotlin/Any?>> f()"]);
 }
 
 #[test]

@@ -589,6 +589,15 @@ pub fn dispatch_receiver_type(env: &dyn ScopeEnv, s: CallableSymbol) -> Option<T
 /// `FirProperty.getExplicitBackingField()`: the backing field of `property` when it is declared
 /// (`field = ...`), or the copy of one a property copy carries (copies only carry explicit
 /// backing fields, see [`fake_override::create_copy_for_property`]).
+/// Explicit backing fields (`field = ...`) of members of local classes, anonymous objects and
+/// enum entry bodies: their declarations live in body arenas, which scopes cannot see.
+static LOCAL_EXPLICIT_BACKING_FIELDS: std::sync::LazyLock<concurrent::ShardedMap<CallableSymbol, ()>> = std::sync::LazyLock::new(concurrent::ShardedMap::new);
+
+/// Records an explicit backing field declared in a body arena (see [`explicit_backing_field_of`]).
+pub fn register_local_explicit_backing_field(field: CallableSymbol) {
+    LOCAL_EXPLICIT_BACKING_FIELDS.insert_if_absent(field, ());
+}
+
 pub fn explicit_backing_field_of(env: &dyn ScopeEnv, property: CallableSymbol) -> Option<CallableSymbol> {
     if property.kind() != CallableKind::Property {
         return None;
@@ -596,6 +605,7 @@ pub fn explicit_backing_field_of(env: &dyn ScopeEnv, property: CallableSymbol) -
     let field = property.data().accessors.get()?.backing_field?;
     match field.data().origin {
         Origin::Synthetic { .. } => Some(field),
+        Origin::Local { .. } => LOCAL_EXPLICIT_BACKING_FIELDS.get(&field).map(|_| field),
         origin => matches!(source_decl(env, origin)?.kind, ktrs_sema::hir::DeclKind::BackingField { is_default: false, .. }).then_some(field),
     }
 }

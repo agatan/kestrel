@@ -235,7 +235,14 @@ impl BodyResolver {
             }
             if let Some(f) = p.backing_field {
                 let s = CallableSymbol::alloc(CallableData::new(CallableKind::Field, id, self.local_origin(f)));
-                let _ = s.data().status.set(status);
+                let field = &self.arena.decls[f.idx()];
+                if let DeclKind::BackingField { is_default: false, .. } = field.kind {
+                    // An explicit field has its own (private by default) status.
+                    let _ = s.data().status.set(local_status(field.modifiers, is_member, None));
+                    crate::member_scopes::register_local_explicit_backing_field(s);
+                } else {
+                    let _ = s.data().status.set(status);
+                }
                 self.local_symbols[f.idx()] = Some(LocalSymbol::Callable(s));
                 accessors.backing_field = Some(s);
             }

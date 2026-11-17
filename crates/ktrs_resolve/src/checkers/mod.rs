@@ -158,6 +158,30 @@ pub fn check_files<'t>(
     settings: &(dyn Fn(SessionId) -> &'t DiagnosticSettings + Sync),
     diagnostics: Vec<Diagnostic>,
 ) -> Vec<Diagnostic> {
+    finish_files_with(phase, tree, files, settings, diagnostics, true)
+}
+
+/// [`check_files`] without running the checkers: only effective severities and `@Suppress` are
+/// applied to the given diagnostics (the body conformance suite scores resolution diagnostics
+/// as kotlinc reports them).
+pub fn finish_files<'t>(
+    phase: &crate::body::BodyPhase,
+    tree: &(dyn Fn(ktrs_sema::hir::FileId) -> &'t SyntaxTree + Sync),
+    files: &[ktrs_sema::hir::FileId],
+    settings: &(dyn Fn(SessionId) -> &'t DiagnosticSettings + Sync),
+    diagnostics: Vec<Diagnostic>,
+) -> Vec<Diagnostic> {
+    finish_files_with(phase, tree, files, settings, diagnostics, false)
+}
+
+fn finish_files_with<'t>(
+    phase: &crate::body::BodyPhase,
+    tree: &(dyn Fn(ktrs_sema::hir::FileId) -> &'t SyntaxTree + Sync),
+    files: &[ktrs_sema::hir::FileId],
+    settings: &(dyn Fn(SessionId) -> &'t DiagnosticSettings + Sync),
+    diagnostics: Vec<Diagnostic>,
+    run_checkers: bool,
+) -> Vec<Diagnostic> {
     use rayon::prelude::*;
     let mut by_file: rustc_hash::FxHashMap<ktrs_sema::hir::FileId, Vec<Diagnostic>> = rustc_hash::FxHashMap::default();
     let mut others = Vec::new();
@@ -175,7 +199,9 @@ pub fn check_files<'t>(
             let (session, file_idx) = phase.r.file_loc(file);
             let bodies = context::PhaseBodies { phase, file };
             let input = FileInput { r: phase.r, session, file_idx, tree: tree(file), bodies: &bodies, settings: settings(session) };
-            ds.extend(check_file_settings_independent(phase, &input));
+            if run_checkers {
+                ds.extend(check_file_settings_independent(phase, &input));
+            }
             finish_file(&input, ds)
         })
         .collect();
