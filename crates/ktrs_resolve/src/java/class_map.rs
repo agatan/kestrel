@@ -28,6 +28,9 @@ pub struct JavaToKotlinClassMap {
     mutable_to_read_only_class_id: FxHashMap<ClassId, ClassId>,
     read_only_to_mutable_class_id: FxHashMap<ClassId, ClassId>,
     mapped_kotlin_class_fq_names: FxHashSet<FqName>,
+    /// `getReadOnlyAsJava()`, and the short names of its classes.
+    read_only_java: FxHashSet<FqName>,
+    read_only_java_short_names: FxHashSet<Name>,
     pub mutability_mappings: Vec<PlatformMutabilityMapping>,
     function_n_class_id: ClassId,
     k_function_class_id: ClassId,
@@ -63,6 +66,8 @@ impl JavaToKotlinClassMap {
             mutable_to_read_only_class_id: FxHashMap::default(),
             read_only_to_mutable_class_id: FxHashMap::default(),
             mapped_kotlin_class_fq_names: FxHashSet::default(),
+            read_only_java: FxHashSet::default(),
+            read_only_java_short_names: FxHashSet::default(),
             mutability_mappings: Vec::new(),
             function_n_class_id: cid("kotlin/jvm/functions/FunctionN"),
             k_function_class_id: cid("kotlin/reflect/KFunction"),
@@ -157,6 +162,8 @@ impl JavaToKotlinClassMap {
             );
         }
         m.add_kotlin_to_java(FqName::parse("kotlin.Nothing"), cid("java/lang/Void"));
+        m.read_only_java = m.read_only_to_mutable.keys().map(|k| m.kotlin_to_java[k].as_fq_name()).collect();
+        m.read_only_java_short_names = m.read_only_java.iter().map(|f| f.short_name()).collect();
         m
     }
 
@@ -249,7 +256,13 @@ impl JavaToKotlinClassMap {
 
     /// `getReadOnlyAsJava()`: the Java classes of the mutability mappings.
     pub fn read_only_as_java(&self) -> impl Iterator<Item = FqName> + '_ {
-        self.read_only_to_mutable.keys().map(|k| self.kotlin_to_java[k].as_fq_name())
+        self.read_only_java.iter().copied()
+    }
+
+    /// Whether the FQ name of `id` is one of [`Self::read_only_as_java`] (the FQ name is built only
+    /// for classes with one of their short names).
+    pub fn is_read_only_as_java(&self, id: ClassId) -> bool {
+        self.read_only_java_short_names.contains(&id.short_name()) && self.read_only_java.contains(&id.as_fq_name())
     }
 }
 
