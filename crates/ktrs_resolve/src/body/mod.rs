@@ -241,7 +241,11 @@ impl BodyPhase {
             let code = match &d.kind {
                 DeclKind::Property(p) if d.modifiers.has(Modifiers::CONST) => p.initializer,
                 DeclKind::ValueParameter(p) => p.default_value,
+                // Contracts are resolved on demand from the raw body (`contracts::source`),
+                // also from other files: keep the bodies of every declaration with one.
                 DeclKind::Function(f) if f.contract.is_some() => f.body,
+                DeclKind::Constructor(c) if c.contract.is_some() => c.body,
+                DeclKind::PropertyAccessor(a) if a.contract.is_some() => a.body,
                 _ => None,
             };
             if let Some(code) = code {

@@ -4,8 +4,8 @@
 //! Resolution leaks its symbols and arenas on purpose (they live for the whole process), so a
 //! single process over thousands of cases grows to tens of GB. Each child handles
 //! `KTRS_CONFORMANCE_CHUNK` cases (default 100) and exits; at most `KTRS_CONFORMANCE_JOBS`
-//! children (default 2) run at once. A child that crashes (stack overflow, abort) fails only its
-//! chunk, which the parent reports.
+//! children (default 2) run at once. A chunk whose child crashes (stack overflow, abort) is
+//! bisected until only the crashing cases are lost; each is reported as a `CRASH` line.
 
 use std::collections::BTreeMap;
 use std::ops::Range;
@@ -45,7 +45,9 @@ fn env_usize(name: &str, default: usize) -> usize {
 }
 
 /// In the parent: runs the ignored test `test_name` of this test binary in child processes over
-/// `0..n` in chunks; results in chunk order.
+/// `0..n` in chunks; results ordered by range. A chunk whose child fails (a stack overflow or an
+/// abort cannot be caught in the child) is bisected and its halves re-run, so only the failing
+/// cases end as one-case results with an `Err`.
 pub fn run(test_name: &str, n: usize) -> Vec<ShardResult> {
     let chunk = env_usize("KTRS_CONFORMANCE_CHUNK", 100).max(1);
     let jobs = env_usize("KTRS_CONFORMANCE_JOBS", 2).max(1);
@@ -55,22 +57,50 @@ pub fn run(test_name: &str, n: usize) -> Vec<ShardResult> {
         std::process::id()
     ));
     std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display()));
-    let ranges: Vec<Range<usize>> = (0..n)
+    let mut pending: Vec<Range<usize>> = (0..n)
         .step_by(chunk)
         .map(|s| s..(s + chunk).min(n))
         .collect();
+    let mut done = Vec::new();
+    while !pending.is_empty() {
+        let outputs = run_children(&exe, test_name, &dir, &pending, jobs);
+        for (range, output) in std::mem::take(&mut pending).into_iter().zip(outputs) {
+            match output {
+                Err(e) if range.len() > 1 => {
+                    eprintln!("cases {}..{} failed: {e}; re-running both halves", range.start, range.end);
+                    let mid = range.start + range.len() / 2;
+                    pending.push(range.start..mid);
+                    pending.push(mid..range.end);
+                }
+                output => done.push(ShardResult { range, output }),
+            }
+        }
+    }
+    std::fs::remove_dir_all(&dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display()));
+    done.sort_by_key(|r| r.range.start);
+    done
+}
+
+/// Runs one child per range, `jobs` at once; the outputs in the order of `ranges`.
+fn run_children(
+    exe: &std::path::Path,
+    test_name: &str,
+    dir: &std::path::Path,
+    ranges: &[Range<usize>],
+    jobs: usize,
+) -> Vec<Result<String, String>> {
     let next = AtomicUsize::new(0);
-    let results: Mutex<Vec<Option<ShardResult>>> =
+    let results: Mutex<Vec<Option<Result<String, String>>>> =
         Mutex::new((0..ranges.len()).map(|_| None).collect());
     std::thread::scope(|scope| {
         for _ in 0..jobs.min(ranges.len()) {
             scope.spawn(|| loop {
                 let i = next.fetch_add(1, Ordering::SeqCst);
-                let Some(range) = ranges.get(i).cloned() else {
+                let Some(range) = ranges.get(i) else {
                     break;
                 };
-                let out = dir.join(format!("{i}.txt"));
-                let status = Command::new(&exe)
+                let out = dir.join(format!("{}-{}.txt", range.start, range.end));
+                let status = Command::new(exe)
                     .args([
                         test_name,
                         "--exact",
@@ -88,16 +118,15 @@ pub fn run(test_name: &str, n: usize) -> Vec<ShardResult> {
                 } else {
                     Err(format!("child exited with {status}"))
                 };
-                results.lock().expect("results")[i] = Some(ShardResult { range, output });
+                results.lock().expect("results")[i] = Some(output);
             });
         }
     });
-    std::fs::remove_dir_all(&dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display()));
     results
         .into_inner()
         .expect("results")
         .into_iter()
-        .map(|r| r.expect("every chunk ran"))
+        .map(|r| r.expect("every range ran"))
         .collect()
 }
 
@@ -121,8 +150,16 @@ pub struct Outcome {
     /// the test data), and those with an identical message. Not part of the scores.
     pub messages_compared: usize,
     pub messages_identical: usize,
-    /// `FP`/`FN`/`PANIC`/`MSG` lines.
+    /// `FP`/`FN`/`CRASH`/`MSG` lines.
     pub report: String,
+}
+
+/// The report line of a case that crashed (a panic, an internal error of one of its files, or a
+/// child process that died on it): one line per case, keyed by its path in
+/// `scripts/ci/conformance_ratchet.py`. Only the first line of `reason` is kept, so that the
+/// report stays one record per line.
+pub fn crash_line(path: &std::path::Path, reason: &str) -> String {
+    format!("CRASH {}: {}\n", path.display(), reason.lines().next().unwrap_or_default())
 }
 
 impl Outcome {
@@ -218,14 +255,15 @@ impl Outcome {
     }
 }
 
-/// Runs `run_range` over the cases `0..n`: in a child process over its range (writing the
-/// outcome for the parent; `None`), otherwise over all cases in child processes (the merged
-/// outcome; failed chunks are counted as failed cases and listed in the report).
+/// Runs `run_range` over the cases `0..cases.len()`: in a child process over its range (writing
+/// the outcome for the parent; `None`), otherwise over all cases in child processes (the merged
+/// outcome; a case whose child died is counted as failed and reported as a `CRASH` line).
 pub fn drive(
     test_name: &str,
-    n: usize,
+    cases: &[PathBuf],
     run_range: impl FnOnce(Range<usize>) -> Outcome,
 ) -> Option<Outcome> {
+    let n = cases.len();
     if let Some((range, out_path)) = child() {
         let out = run_range(range.start.min(n)..range.end.min(n));
         std::fs::write(&out_path, out.to_text())
@@ -237,12 +275,10 @@ pub fn drive(
         match shard.output {
             Ok(text) => total.merge_text(&text),
             Err(e) => {
-                let r = &shard.range;
-                eprintln!("cases {}..{} failed: {e}", r.start, r.end);
-                total.failed += r.len();
-                total
-                    .report
-                    .push_str(&format!("SHARD-FAILED {}..{}: {e}\n", r.start, r.end));
+                let path = &cases[shard.range.start];
+                eprintln!("case lost: {}: {e}", path.display());
+                total.failed += 1;
+                total.report.push_str(&crash_line(path, &format!("lost: {e}")));
             }
         }
     }

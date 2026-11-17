@@ -591,7 +591,7 @@ fn checkers_conformance() {
         files.retain(|p| p.to_string_lossy().contains(&filter));
     }
     let settings = DiagnosticSettings::default();
-    let total = ktrs_conformance::shard::drive("checkers_conformance", files.len(), |range| {
+    let total = ktrs_conformance::shard::drive("checkers_conformance", &files, |range| {
         let mut out = Outcome::default();
         // The checkers recurse over deep expressions like body resolution does.
         let pool = rayon::ThreadPoolBuilder::new()
@@ -608,11 +608,14 @@ fn checkers_conformance() {
                 match c {
                     Err(msg) => {
                         out.failed += 1;
-                        out.report
-                            .push_str(&format!("PANIC {}: {msg}\n", path.display()));
+                        out.report.push_str(&ktrs_conformance::shard::crash_line(path, &format!("panic: {msg}")));
                     }
-                    Ok((case, actual, disabled)) => {
+                    Ok((case, actual, disabled, internal_errors)) => {
                         out.run += 1;
+                        // Files whose resolution panicked (caught per file by the pipeline).
+                        if let Some(msg) = internal_errors.first() {
+                            out.report.push_str(&ktrs_conformance::shard::crash_line(path, &format!("internal error: {msg}")));
+                        }
                         let relevant =
                             |n: &str| FACTORIES.contains(&n) && !disabled.iter().any(|d| d == n);
                         let expected: Vec<&Diag> =
@@ -775,7 +778,7 @@ fn run_case(
     root: &Path,
     classpath: &[PathBuf],
     settings: &DiagnosticSettings,
-) -> Option<Result<(TestCase, Actual, Vec<String>), String>> {
+) -> Option<Result<(TestCase, Actual, Vec<String>, Vec<String>), String>> {
     if std::env::var_os("KTRS_CONFORMANCE_TRACE").is_some() {
         eprintln!("CASE {}", path.display());
     }
@@ -935,6 +938,7 @@ fn run_case(
     let settings = &case_settings;
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let resolved = project.resolve_all();
+        let internal_errors: Vec<String> = resolved.internal_errors.iter().map(|(_, msg)| msg.clone()).collect();
         let file_ids: Vec<FileId> = (0..resolved.trees.len() as u32).map(FileId::new).collect();
         let trees = &resolved.trees;
         let all = resolved
@@ -952,7 +956,7 @@ fn run_case(
         if let Some(dir) = &dump {
             dump_messages(dir, &modules[0].files, trees, &checked);
         }
-        checked
+        let actual = checked
             .into_iter()
             .filter(|d| file_order[d.file.idx()] != usize::MAX)
             .filter_map(|d| {
@@ -965,10 +969,11 @@ fn run_case(
                 d.range(&trees[d.file.idx()])
                     .map(|(s, e)| (file_order[d.file.idx()], s, e, d.factory, message))
             })
-            .collect::<Actual>()
+            .collect::<Actual>();
+        (actual, internal_errors)
     }));
     Some(match result {
-        Ok(actual) => Ok((case, actual, disabled)),
+        Ok((actual, internal_errors)) => Ok((case, actual, disabled, internal_errors)),
         Err(e) => Err(e
             .downcast_ref::<String>()
             .cloned()

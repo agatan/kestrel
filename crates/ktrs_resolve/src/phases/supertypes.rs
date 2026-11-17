@@ -334,16 +334,20 @@ fn is_in_loop(r: &Resolver, root: ClassSymbol) -> bool {
         }
         let is_subtyping_involved = was_subtyping_involved || is_subtyping_currently_involved;
         for t in &node.supertypes {
-            let super_decl = t.class_id().and_then(|c| r.class_like(decl_session, c));
+            // `firClassLike(session) ?: firClassLike(declaration's session)`: a supertype of a
+            // dependency's class resolves in the root's session first, so a source class that
+            // substitutes the dependency's class closes a loop through it
+            // (`classpathSubstitution/cyclicSupertype.kt`).
+            let super_decl = t.class_id().and_then(|c| r.class_like(session, c).or_else(|| r.class_like(decl_session, c)));
             check(r, session, st, super_decl, is_subtyping_involved, were_type_arguments_involved);
             if !is_subtyping_involved {
                 let mut visited_types: Vec<TypeId> = Vec::new();
-                check_type_arguments(r, session, decl_session, st, *t, was_subtyping_involved, &mut visited_types);
+                check_type_arguments(r, session, st, *t, was_subtyping_involved, &mut visited_types);
             }
         }
         st.path.pop();
     }
-    fn check_type_arguments(r: &Resolver, session: SessionId, decl_session: SessionId, st: &mut State, t: TypeId, was_subtyping_involved: bool, visited_types: &mut Vec<TypeId>) {
+    fn check_type_arguments(r: &Resolver, session: SessionId, st: &mut State, t: TypeId, was_subtyping_involved: bool, visited_types: &mut Vec<TypeId>) {
         if visited_types.contains(&t) {
             return;
         }
@@ -354,9 +358,10 @@ fn is_in_loop(r: &Resolver, root: ClassSymbol) -> bool {
             if !matches!(at.kind(), TypeKind::Class { .. }) {
                 continue;
             }
-            let sym = at.class_id().and_then(|c| r.class_like(decl_session, c));
+            // `lookupTag.toSymbol(session)`: in the root's session.
+            let sym = at.class_id().and_then(|c| r.class_like(session, c));
             check(r, session, st, sym, was_subtyping_involved, true);
-            check_type_arguments(r, session, decl_session, st, at, was_subtyping_involved, visited_types);
+            check_type_arguments(r, session, st, at, was_subtyping_involved, visited_types);
         }
     }
     let session = root.data().origin.session().expect("source");

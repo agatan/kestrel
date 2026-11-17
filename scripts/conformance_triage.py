@@ -89,7 +89,7 @@ def parse_report(path):
                 rel = os.path.relpath(os.path.normpath(test), DIAG)
                 snippet = line[m.end():].rstrip("\n").rstrip("`")
                 records.append([kind, factory, rel, int(offset), snippet])
-            elif records and not re.match(r"^(PANIC|INTERNAL) ", line):
+            elif records and not re.match(r"^CRASH ", line):
                 records[-1][4] += "\\n" + line.rstrip("\n").rstrip("`")
     return records
 

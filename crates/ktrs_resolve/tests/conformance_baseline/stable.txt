@@ -1,4 +1,8 @@
-# FP/FN lines of the conformance suite (scripts/ci/conformance_ratchet.py); `key xCOUNT`.
+# FP/FN/CRASH lines of the conformance suite (scripts/ci/conformance_ratchet.py); `key xCOUNT`.
+CRASH compiler/testData/diagnostics/tests/collectionLiterals/kt81777/inAnnotationDefaults.kt x1
+CRASH compiler/testData/diagnostics/tests/collectionLiterals/kt81777/inAnnotations.kt x1
+CRASH compiler/testData/diagnostics/tests/collectionLiterals/kt81777/withDisabledCL.kt x1
+CRASH compiler/testData/diagnostics/tests/lambdaInCallInAnnotation.kt x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/AutoCreatedIt.kt:280 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/annotations/AnnotationForClassTypeParameter.kt:275 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/annotations/AnnotationForClassTypeParameter.kt:336 x1
@@ -347,12 +351,6 @@ FN CANNOT_INFER_VALUE_PARAMETER_TYPE compiler/testData/diagnostics/tests/regress
 FN CANNOT_INFER_VALUE_PARAMETER_TYPE compiler/testData/diagnostics/tests/returnTypeMismatchOnLambdaInReturnOfLambda.kt:368 x1
 FN CANNOT_INFER_VALUE_PARAMETER_TYPE compiler/testData/diagnostics/testsWithStdLib/problems/TypeVariablesInWrappedSamCall.kt:140 x1
 FN CANNOT_INFER_VALUE_PARAMETER_TYPE compiler/testData/diagnostics/testsWithStdLib/problems/forEachOnZip.kt:121 x1
-FN CYCLIC_INHERITANCE_HIERARCHY compiler/testData/diagnostics/tests/breakLoopsBug4.kt:115 x1
-FN CYCLIC_INHERITANCE_HIERARCHY compiler/testData/diagnostics/tests/breakLoopsBug4.kt:204 x1
-FN CYCLIC_INHERITANCE_HIERARCHY compiler/testData/diagnostics/tests/classpathSubstitution/cyclicSupertype.kt:25 x1
-FN CYCLIC_INHERITANCE_HIERARCHY compiler/testData/diagnostics/tests/classpathSubstitution/cyclicSupertype2.kt:25 x1
-FN CYCLIC_INHERITANCE_HIERARCHY compiler/testData/diagnostics/tests/classpathSubstitution/cyclicSupertype2.kt:48 x1
-FN CYCLIC_INHERITANCE_HIERARCHY compiler/testData/diagnostics/tests/classpathSubstitution/cyclicSupertypeBetweenModules.kt:25 x1
 FN CYCLIC_INHERITANCE_HIERARCHY compiler/testData/diagnostics/tests/cyclicHierarchy/javaKotlinJavaCycle.kt:15 x1
 FN CYCLIC_INHERITANCE_HIERARCHY compiler/testData/diagnostics/tests/cyclicHierarchy/kotlinJavaCycle.kt:11 x1
 FN CYCLIC_INHERITANCE_HIERARCHY compiler/testData/diagnostics/tests/cyclicHierarchy/kotlinJavaKotlinCycle.kt:16 x1
@@ -2114,13 +2112,6 @@ FP UNSAFE_CALL compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/impli
 FP UNSAFE_CALL compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/impliesReturn/impliesReturnsOnSavedInPropertyValue.kt:842 x1
 FP UNSAFE_CALL compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/impliesReturn/impliesReturnsWithIncrement.kt:498 x1
 FP UNSAFE_CALL compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/impliesReturn/withDestructuringDeclarationOld.kt:804 x1
-FP UNSAFE_CALL compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/withContext/impliesContractWithContextProperty.kt:534 x1
-FP UNSAFE_CALL compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/withContext/impliesContractWithContextProperty.kt:796 x1
-FP UNSAFE_CALL compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/withContext/impliesReturnContractOnContextProperty.kt:1053 x1
-FP UNSAFE_CALL compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/withContext/impliesReturnContractOnContextProperty.kt:1150 x1
-FP UNSAFE_CALL compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/withContext/impliesReturnContractOnContextProperty.kt:1198 x1
-FP UNSAFE_CALL compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/withContext/impliesReturnContractOnContextProperty.kt:1283 x1
-FP UNSAFE_CALL compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/withContext/impliesReturnContractOnContextProperty.kt:925 x1
 FP UNSAFE_IMPLICIT_INVOKE_CALL compiler/testData/diagnostics/testsWithStdLib/smartcasts/unsoundSmartcast.kt:792 x1
 FP WRONG_NUMBER_OF_TYPE_ARGUMENTS compiler/testData/diagnostics/tests/generics/RawTypeInIsExpression.kt:158 x1
 FP WRONG_NUMBER_OF_TYPE_ARGUMENTS compiler/testData/diagnostics/tests/generics/RawTypeInIsPattern.kt:204 x1
