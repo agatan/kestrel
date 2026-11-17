@@ -1425,7 +1425,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/lambdaInCallInAnnotatio
 VERDICT missed-error compiler/testData/diagnostics/tests/localClasses/inCallableReferenceLHS/insideGenericClass.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/localClasses/inCallableReferenceLHS/outerNestedFuncLocalInner.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/localClassesInInlineFunctions.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/missingMultipleDefaultsOnTransitiveInheritance2.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/modifiers/const/fromJavaWithNonConstInitializer.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/modifiers/const/kotlinJavaCycle.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/modifiers/const/kt57802.kt x1
@@ -1433,10 +1432,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/modifiers/modifierOnPar
 VERDICT missed-error compiler/testData/diagnostics/tests/modifiers/multipleSuspendFunctionType.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/modifiers/primaryConstructorMissingKeyword.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/modifiers/suspendAnonymousFunction.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/moreThanOneOverriddenMissingK2.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/multipleDefaultsAnonymousObject.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/multipleDefaultsIncorrectlyAllowed1.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/multipleDefaultsNoSource.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/namedArguments/disallowForDelegationToJavaMethods.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/nestedObjectWithTypeArgumentsInCallableReferenceLHS.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/nestedTypeAliases/typeAliasExpansionCapturesOuterTypeParametersErrorMessage.kt x1
@@ -1446,9 +1441,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/nullabilityAndSmartCast
 VERDICT missed-error compiler/testData/diagnostics/tests/nullableTypes/nullableArgumentForIn.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/objectInnerClass.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/objects/localObjectInsideObject.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/override/MultipleDefaultParametersInSupertypes.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/override/MultipleDefaultsAndNamesInSupertypes.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/override/MultipleDefaultsAndSubstitutionOverrides.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/override/ObjectDelegationManyImpl.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/override/clashesOnInheritance/inconsistentTypeParameterValuesHandleAllSupertypes.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/override/clashesOnInheritance/inconsistentTypeParameterValuesOnAnonymousObject.kt x1

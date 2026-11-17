@@ -18,6 +18,7 @@ pub mod jvm_declarations;
 pub mod jvm_names;
 pub mod lateinit;
 pub mod mixed_functional_types;
+pub mod multiple_defaults;
 pub mod modifier;
 pub mod not_implemented;
 pub mod open_member;
