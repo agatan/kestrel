@@ -1,0 +1,5 @@
+warning: 11:12 [EXTENSION_SHADOWED_BY_MEMBER] This extension is shadowed by a member: 'fun area(): Double' defined in 'shapes.Circle'.
+warning: 12:12 [EXTENSION_SHADOWED_BY_MEMBER] This extension is shadowed by a member: 'val diameter: Double' defined in 'shapes.Circle'.
+warning: 13:12 [EXTENSION_FUNCTION_SHADOWED_BY_MEMBER_PROPERTY_WITH_INVOKE] This extension function is shadowed by a member property 'val onResize: () -> Unit' defined in 'shapes.Circle' with 'fun invoke(): R' defined in 'kotlin.Function0'.
+warning: 17:12 [EXTENSION_SHADOWED_BY_MEMBER] This extension is shadowed by a member: 'fun toString(): String' defined in 'kotlin.Any'.
+warning: 18:18 [EXTENSION_SHADOWED_BY_MEMBER] This extension is shadowed by a member: 'fun exists(): Boolean' defined in 'java.io.File'.

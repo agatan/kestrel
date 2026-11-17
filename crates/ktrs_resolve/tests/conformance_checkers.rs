@@ -289,6 +289,11 @@ const FACTORIES: &[&str] = &[
     // type ref checkers
     "REDUNDANT_NULLABLE",
     "PLATFORM_CLASS_MAPPED_TO_KOTLIN",
+    // FirExtensionShadowedByMemberChecker
+    "EXTENSION_SHADOWED_BY_MEMBER",
+    "EXTENSION_FUNCTION_SHADOWED_BY_MEMBER_PROPERTY_WITH_INVOKE",
+    // FirAnnotationChecker.checkPossibleMigrationToPropertyOrField
+    "ANNOTATION_WILL_BE_APPLIED_ALSO_TO_PROPERTY_OR_FIELD",
     // FirTypeParameterBoundsChecker
     "FINAL_UPPER_BOUND",
     // FirCastOperatorsChecker

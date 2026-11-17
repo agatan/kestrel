@@ -59,6 +59,9 @@ pub fn annotation_target_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, rep
     // a use-site target are left out: their distribution to accessors, fields and parameters
     // (`moveOrDeleteIrrelevantAnnotations`) is not ported.
     check_repeated_annotations(ctx, d.arena, &with_correct_target, true, reporter);
+    if matches!(&d.decl.kind, DeclKind::ValueParameter(p) if p.val_or_var.is_some()) {
+        check_possible_migration_to_property_or_field(ctx, d, reporter);
+    }
     // `checkAllRepeatedAnnotations(returnTypeRef)` (the annotations written on the type ref).
     if d.decl.source.is_real() {
         let return_type = match &d.decl.kind {
@@ -225,4 +228,53 @@ fn collect_enum_targets(v: &ConstValue, out: &mut Vec<KotlinTarget>) {
         }
         _ => {}
     }
+}
+
+/// `checkPossibleMigrationToPropertyOrField`: before `PropertyParamAnnotationDefaultTargetMode`
+/// (2.4) an annotation without use-site target on a `val`/`var` constructor parameter applies to
+/// the parameter only; `AnnotationDefaultTargetMigrationWarning` (2.2) warns where it will also
+/// apply to the property or the backing field.
+fn check_possible_migration_to_property_or_field(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, reporter: &mut Reporter<'_>) {
+    use crate::checkers::features::{supports, AnnotationDefaultTargetMigrationWarning, PropertyParamAnnotationDefaultTargetMode};
+    if !supports(ctx.language(), AnnotationDefaultTargetMigrationWarning) || supports(ctx.language(), PropertyParamAnnotationDefaultTargetMode) {
+        return;
+    }
+    let in_annotation_class = ctx.containing_declarations.iter().rev().nth(1).is_some_and(|c| matches!(&c.decl.kind, DeclKind::Class(k) if k.class_kind == ktrs_sema::hir::ClassKind::AnnotationClass));
+    for &a in &d.decl.annotations {
+        let call = d.arena.expr(a);
+        let ExprKind::AnnotationCall { use_site_target: None, .. } = &call.kind else { continue };
+        let Some(ty) = annotation_class(ctx, d.arena, a) else { continue };
+        let class = fully_expanded(ctx, ty).class_id().and_then(|id| ctx.r.class_like(ctx.session, id));
+        if !requires_migration_to_property_or_field_warning(class) {
+            continue;
+        }
+        let Some(allowed) = allowed_targets(ctx, ty) else { continue };
+        // `moveOrDeleteIrrelevantAnnotations`: an annotation not applicable to the parameter
+        // is moved to the property or field and is no longer among the parameter's annotations.
+        if !allowed.contains(&KotlinTarget::ValueParameter) {
+            continue;
+        }
+        if allowed.contains(&KotlinTarget::Property) {
+            reporter.report(call.source, "ANNOTATION_WILL_BE_APPLIED_ALSO_TO_PROPERTY_OR_FIELD", vec!["property".into()]);
+        } else if allowed.contains(&KotlinTarget::Field) && !in_annotation_class {
+            reporter.report(call.source, "ANNOTATION_WILL_BE_APPLIED_ALSO_TO_PROPERTY_OR_FIELD", vec!["field".into()]);
+        }
+    }
+}
+
+/// `requiresMigrationToPropertyOrFieldWarning`: not for the standard annotations of
+/// `STANDARD_ANNOTATION_IDS_WITHOUT_NECESSARY_MIGRATION` nor for opt-in markers.
+fn requires_migration_to_property_or_field_warning(class: Option<ClassSymbol>) -> bool {
+    let Some(class) = class else { return true };
+    let ids = standard_class_ids();
+    let id = class.class_id();
+    let id_string = id.as_string();
+    if id == ids.annotations.deprecated
+        || id == ids.annotations.deprecated_since_kotlin
+        || id == ids.annotations.suppress
+        || matches!(id_string.as_str(), "kotlin/OptIn" | "java/lang/Deprecated" | "java/lang/SuppressWarnings")
+    {
+        return false;
+    }
+    !class.data().annotations.get().is_some_and(|a| a.iter().any(|x| x.class_id.as_string() == "kotlin/RequiresOptIn"))
 }

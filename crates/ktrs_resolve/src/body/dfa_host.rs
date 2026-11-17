@@ -87,6 +87,13 @@ impl BodyResolver {
     }
 
     fn callee_info(s: ResolvedSymbol) -> Option<Callee> {
+        // `unwrapFakeOverridesIfNecessary` (`unwrapFakeOverridesAccountingForExplicitBackingFields`):
+        // each access of `c.p` on `c: C<*>` captures the star projection anew, so its substitution
+        // override differs between accesses; the variable is the one of the declaration.
+        let s = match s {
+            ResolvedSymbol::Callable(c) => ResolvedSymbol::Callable(crate::member_scopes::unwrap_substitution_overrides(c)),
+            s => s,
+        };
         let symbol = Self::dfa_symbol(s)?;
         let (is_variable, is_singleton, is_context_parameter) = match s {
             ResolvedSymbol::Callable(c) => (

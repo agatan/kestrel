@@ -3,17 +3,18 @@
 //! FirUpperBoundViolatedHelpers}.kt from the Kotlin
 //! project (Copyright 2010-2026 JetBrains s.r.o. and Kotlin Programming Language contributors,
 //! Apache License 2.0). Modified: translated to Rust. Type alias expansions
-//! (`UPPER_BOUND_VIOLATED_IN_TYPEALIAS_EXPANSION`) and platform upper bounds are not checked;
-//! star-projected arguments stay unsubstituted in the bounds (FE10-like substitution). Calls of
+//! (`UPPER_BOUND_VIOLATED_IN_TYPEALIAS_EXPANSION`) and platform upper bounds are not checked
+//! (FE10LikeConeSubstitutor.kt is ported as `Fe10LikeSubstitutor`). Calls of
 //! type alias constructors and the relaxed `ReportUpperBoundViolatedInCallArgumentInteractions`
 //! re-check are not ported.
 
 use smallvec::SmallVec;
 
 use ktrs_sema::hir::{DeclKind, ExprKind, Reference, ResolvedSymbol, Source, TypeProjectionRef, TypeRefId, TypeRefKind};
-use ktrs_sema::typesystem::substitution::substitutor_by_map;
-use ktrs_sema::typesystem::AbstractTypeChecker;
-use ktrs_sema::types::{TypeId, TypeKind, TypeParamId};
+use ktrs_sema::typesystem::substitution::{substitutor_by_map, update_nullability_if_needed, AbstractConeSubstitutor, ConeSubstitutor};
+use ktrs_sema::typesystem::type_utils as tu;
+use ktrs_sema::typesystem::{AbstractTypeChecker, TypeContext};
+use ktrs_sema::types::{Projection, TypeId, TypeKind, TypeParamId};
 
 use crate::body::cone::ConeDiagnostic;
 use crate::checkers::context::{Arena, CheckerContext, ExprNode, Reporter, TypeRefNode};
@@ -129,8 +130,7 @@ fn check(ctx: &CheckerContext<'_>, arena: Arena<'_>, id: TypeRefId, ty: TypeId, 
                 .collect()
         })
         .unwrap_or_default();
-    let map: SmallVec<[(TypeParamId, TypeId); 4]> = params.iter().zip(args.iter()).filter_map(|(p, a)| a.type_or_none().map(|t| (*p, t))).collect();
-    let substitutor = substitutor_by_map(map, false);
+    let substitutor = Fe10LikeSubstitutor { substitution: params.iter().copied().zip(args.iter().copied()).collect() };
     for (i, (param, arg)) in params.iter().zip(args.iter()).enumerate() {
         let Some(arg_type) = arg.type_or_none() else { continue };
         let Some(arg_ref) = arg_refs.get(i).copied().flatten() else { continue };
@@ -152,5 +152,51 @@ fn check(ctx: &CheckerContext<'_>, arena: Arena<'_>, id: TypeRefId, ty: TypeId, 
         if matches!(arg_type.kind(), TypeKind::Class { .. }) {
             check_type_ref(ctx, arena, arg_ref, arg_type, ignore_type_parameters, false, reporter);
         }
+    }
+}
+
+/// `FE10LikeConeSubstitutor`: a type parameter becomes the type of its argument's projection, a
+/// star projection `Any?`; as a type argument, the projection kinds of the bound's argument and
+/// of the substituted projection combine (`substituteArgument`), so `T : Entity<ID>` with
+/// `ID := *` is `Entity<*>`. Upstream carries the projection to the argument in a type attribute
+/// (`OriginalProjectionTypeAttribute`); here the class arguments are substituted directly.
+struct Fe10LikeSubstitutor {
+    substitution: SmallVec<[(TypeParamId, Projection); 4]>,
+}
+
+impl Fe10LikeSubstitutor {
+    fn projection_of(&self, t: TypeId) -> Option<Projection> {
+        let TypeKind::TypeParameter { param, .. } = t.kind() else { return None };
+        self.substitution.iter().find(|(p, _)| p == param).map(|(_, a)| *a)
+    }
+
+    /// `substituteArgument(projection, index)`.
+    fn substitute_argument(&self, ctx: TypeContext<'_>, projection: Projection) -> Option<Projection> {
+        let t = projection.type_or_none()?;
+        let substituted = self.substitute_or_null(ctx, t)?;
+        let Some(from_type) = self.projection_of(t) else { return Some(tu::replace_projection_type(projection, substituted)) };
+        let kind = std::mem::discriminant::<Projection>;
+        Some(match from_type {
+            Projection::Star => Projection::Star,
+            Projection::Invariant(_) => tu::replace_projection_type(projection, substituted),
+            p if kind(&p) == kind(&projection) => tu::replace_projection_type(projection, substituted),
+            p if matches!(projection, Projection::Invariant(_)) => tu::replace_projection_type(p, substituted),
+            _ => Projection::Star,
+        })
+    }
+}
+
+impl AbstractConeSubstitutor for Fe10LikeSubstitutor {
+    fn substitute_type(&self, ctx: TypeContext<'_>, t: TypeId) -> Option<TypeId> {
+        if let Some(projection) = self.projection_of(t) {
+            let new = projection.type_or_none().unwrap_or_else(|| ctx.nullable_any_type());
+            return Some(tu::with_combined_attributes_from(update_nullability_if_needed(ctx, new, t), t));
+        }
+        let args = t.type_arguments();
+        if !matches!(t.kind(), TypeKind::Class { .. }) || args.is_empty() {
+            return None;
+        }
+        let new_args: SmallVec<[Projection; 4]> = args.iter().map(|a| self.substitute_argument(ctx, *a).unwrap_or(*a)).collect();
+        (new_args.as_slice() != args).then(|| tu::with_arguments(t, &new_args))
     }
 }
