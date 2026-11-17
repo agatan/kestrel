@@ -30,7 +30,7 @@ use super::class_map::java_to_kotlin_class_map;
 use super::enhancement::signature::enhanced_member_info;
 use super::facade::{copy_member_info, default_type, java_member_info};
 use super::jvm_signatures::{
-    builtin_function_name_by_jvm_name, compute_jvm_descriptor, compute_jvm_signature, has_erased_value_parameters_in_java,
+    builtin_function_name_by_jvm_name, compute_jvm_signature, has_erased_value_parameters_in_java,
     is_builtin_special_property_short_name, is_same_as_builtin_method_with_erased_value_parameters, is_same_as_renamed_in_jvm_builtin,
     jvm_descriptor_without_return, jvm_name_of_renamed_built_in, ERASED_COLLECTION_PARAMETER_NAMES,
 };
@@ -424,10 +424,13 @@ impl JavaClassUseSiteMemberScope {
             })
             .filter_map(|m| self.overridden_builtin_with_erased_value_parameters(m.member, m.base_scope))
             .collect();
-        let descriptor = compute_jvm_descriptor(self.env(), f);
+        // The scope's own `FirFunction.computeJvmDescriptor` (`includeReturnType = false` by
+        // default) shadows the top-level one here: `String get(Object)` of a `Map<String, String>`
+        // implementation is hidden like `V get(Object)`.
+        let descriptor = self.descriptor_without_return(f);
         candidates
             .iter()
-            .any(|c| compute_jvm_descriptor(self.env(), *c) == descriptor && self.has_erased_parameters(f))
+            .any(|c| self.descriptor_without_return(*c) == descriptor && self.has_erased_parameters(f))
     }
 
     fn is_invisible(&self, s: CallableSymbol) -> bool {
