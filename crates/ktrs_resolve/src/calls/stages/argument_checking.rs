@@ -256,7 +256,7 @@ pub fn is_type_mismatch_due_to_nullability(host: &dyn ResolutionHost, actual: Ty
 /// Whether a type has no type variable, stub, captured or error type in it. The others are
 /// unique to one constraint system or expression (never asked again), and a captured type's
 /// supertypes are set after it is created, so a subtype check involving one is not a function
-/// of the type.
+/// of the type. Such a type is also left unchanged by a substitution of type variables.
 fn has_no_unique_parts(t: TypeId) -> bool {
     match t.kind() {
         TypeKind::Class { args, .. } => args.iter().all(|p| p.type_or_none().is_none_or(has_no_unique_parts)),
@@ -718,7 +718,13 @@ fn subtype_error(host: &dyn ResolutionHost, c: &ArgumentContext<'_>, atom: &Atom
     if argument_type.is_error() || expected_type.is_error() {
         return ResolutionDiagnostic::ErrorTypeInArguments;
     }
-    let (prepared_expected, prepared_actual) = c.with_cs(|cs| (prepare_type_for_argument_type_mismatch(cs, expected_type), prepare_type_for_argument_type_mismatch(cs, argument_type)));
+    // Without type variables (also none inside captured or error types) the substitution is the
+    // identity; building the substitutor for every inapplicable overload was 1% of a cold check.
+    let (prepared_expected, prepared_actual) = if has_no_unique_parts(expected_type) && has_no_unique_parts(argument_type) {
+        (expected_type, argument_type)
+    } else {
+        c.with_cs(|cs| (prepare_type_for_argument_type_mismatch(cs, expected_type), prepare_type_for_argument_type_mismatch(cs, argument_type)))
+    };
     ResolutionDiagnostic::ArgumentTypeMismatch {
         expected_type: prepared_expected,
         actual_type: prepared_actual,
