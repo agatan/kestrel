@@ -409,43 +409,38 @@ pub fn has_contract(t: &BodyResolver, symbol: CallableSymbol) -> bool {
 /// `computeRepresentativeTypeForBareType(type, originalType)` (bareTypes.kt): the type
 /// arguments of a bare type in `is`/`as` taken from the checked expression's type.
 pub fn compute_representative_type_for_bare_type(t: &BodyResolver, ty: TypeId, original: TypeId) -> Option<TypeId> {
-    let class_id = ty.class_id()?;
-    let original = original.lower_bound_if_flexible();
-    let original = match original.kind() {
-        TypeKind::DefinitelyNotNull { original } => *original,
-        _ => original,
-    };
-    if original.is_error() {
+    let expanded = t.fully_expanded_type(original.lower_bound_if_flexible());
+    if expanded != original {
+        return compute_representative_type_for_bare_type(t, ty, expanded);
+    }
+    let original = expanded;
+    if let TypeKind::Intersection { types, .. } = original.kind() {
+        let candidates: Vec<TypeId> = types.iter().filter_map(|x| compute_representative_type_for_bare_type(t, ty, *x)).collect();
+        return candidates.iter().find(|c| !c.type_arguments().is_empty()).or(candidates.first()).copied();
+    }
+    if let Some(approximated) = ConeTypeApproximator::new(t.ctx).approximate_to_super_type(original, Conf::FinalApproximationAfterResolutionAndInference) {
+        return compute_representative_type_for_bare_type(t, ty, approximated);
+    }
+    // `classLikeLookupTagIfAny` (not of a definitely-not-null type, a type parameter or an error).
+    let original_class = original.class_id()?;
+    let cast_class = t.r.class_like(t.session, ty.class_id()?)?;
+    let params = &cast_class.data().type_parameters;
+    let mut state = ktrs_sema::typesystem::checker::TypeCheckerState::new(t.ctx, true, false, false, ktrs_sema::typesystem::checker::NoHooks);
+    let super_type_with_parameters = ktrs_sema::typesystem::checker::AbstractTypeChecker::find_corresponding_supertypes(
+        &mut state,
+        crate::member_scopes::default_type(cast_class),
+        ktrs_sema::typesystem::context::TypeConstructor::Class(original_class),
+    )
+    .first()
+    .copied()
+    .filter(|s| matches!(s.kind(), TypeKind::Class { .. }))?;
+    let super_type = if original.is_marked_nullable() { t.ctx.with_nullability(super_type_with_parameters, true) } else { super_type_with_parameters };
+    let mut substitution = rustc_hash::FxHashMap::default();
+    if !crate::checkers::type_compat::do_unify(t.ctx, Projection::Invariant(original), Projection::Invariant(super_type), params, &mut substitution) {
         return None;
     }
-    let class = t.r.class_like(t.session, class_id)?;
-    let params = &class.data().type_parameters;
-    // Same class: reuse the arguments.
-    if original.class_id() == Some(class_id) {
-        let args: ktrs_sema::types::Args = original.type_arguments().iter().copied().collect();
-        return Some(TypeId::class(class_id, args, ty.is_marked_nullable()));
-    }
-    // A subclass of the original type: map the original's arguments through the
-    // supertype path (`C<T1..Tn> <: D<f(T)>`, `Ti` taken from `D`'s argument equal to `Ti`).
-    let original_class = original.class_id()?;
-    let default = crate::member_scopes::default_type(class);
-    let mut state = ktrs_sema::typesystem::checker::TypeCheckerState::new(t.ctx, true, false, false, ktrs_sema::typesystem::checker::NoHooks);
-    let supers = ktrs_sema::typesystem::checker::AbstractTypeChecker::find_corresponding_supertypes(
-        &mut state,
-        default,
-        ktrs_sema::typesystem::context::TypeConstructor::Class(original_class),
-    );
-    let s = supers.first()?;
-    let mut args: ktrs_sema::types::Args = ktrs_sema::types::Args::new();
-    for p in params.iter() {
-        let pt = TypeId::type_parameter(*p, false);
-        let found = s.type_arguments().iter().position(|a| a.type_or_none() == Some(pt));
-        match found.and_then(|i| original.type_arguments().get(i)) {
-            Some(a) => args.push(*a),
-            None => args.push(Projection::Star),
-        }
-    }
-    Some(TypeId::class(class_id, args, ty.is_marked_nullable()))
+    let args = params.iter().map(|p| substitution.get(p).copied()).collect::<Option<ktrs_sema::types::Args>>()?;
+    Some(TypeId::class(cast_class.class_id(), args, ty.is_marked_nullable()))
 }
 
 /// `arrayElementType()`: `Array<T>` → `T`, primitive arrays → the primitive type.

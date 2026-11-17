@@ -309,7 +309,7 @@ fn find_statically_known_subtype(ctx: &CheckerContext<'_>, supertype: TypeId, su
         });
         let mut substitution: FxHashMap<TypeParamId, Projection> = FxHashMap::default();
         if let Some(sw) = corresponding {
-            if !do_unify(ctx, Projection::Invariant(supertype), Projection::Invariant(sw), params, &mut substitution) {
+            if !ctx.with_types(|c| do_unify(c, Projection::Invariant(supertype), Projection::Invariant(sw), params, &mut substitution)) {
                 substitution.clear();
             }
         }
@@ -362,8 +362,8 @@ fn replace_type(p: Projection, t: TypeId) -> Projection {
 }
 
 /// `FirSession.doUnify`.
-fn do_unify(ctx: &CheckerContext<'_>, original: Projection, with_params: Projection, targets: &[TypeParamId], result: &mut FxHashMap<TypeParamId, Projection>) -> bool {
-    let expand = |p: Projection| p.type_or_none().map(|t| fully_expanded(ctx, t.lower_bound_if_flexible()));
+pub fn do_unify(c: ktrs_sema::typesystem::TypeContext<'_>, original: Projection, with_params: Projection, targets: &[TypeParamId], result: &mut FxHashMap<TypeParamId, Projection>) -> bool {
+    let expand = |p: Projection| p.type_or_none().map(|t| c.fully_expanded_type(t.lower_bound_if_flexible()));
     let original_type = expand(original);
     let with_params_type = expand(with_params);
     if with_params_type.is_some_and(|t| t.is_error()) {
@@ -373,7 +373,7 @@ fn do_unify(ctx: &CheckerContext<'_>, original: Projection, with_params: Project
         let mut intersection_result: FxHashMap<TypeParamId, Projection> = FxHashMap::default();
         for x in types {
             let mut local = FxHashMap::default();
-            if !do_unify(ctx, Projection::Invariant(*x), with_params, targets, &mut local) {
+            if !do_unify(c, Projection::Invariant(*x), with_params, targets, &mut local) {
                 return false;
             }
             let mut keys: Vec<_> = local.keys().copied().collect();
@@ -382,7 +382,7 @@ fn do_unify(ctx: &CheckerContext<'_>, original: Projection, with_params: Project
                 let v = local[&k];
                 let replace = match (intersection_result.get(&k), v.type_or_none()) {
                     (None, _) => true,
-                    (Some(existing), Some(t)) => existing.type_or_none().is_some_and(|e| ctx.with_types(|c| AbstractTypeChecker::is_subtype_of_ctx(c, t, e, true))),
+                    (Some(existing), Some(t)) => existing.type_or_none().is_some_and(|e| AbstractTypeChecker::is_subtype_of_ctx(c, t, e, true)),
                     _ => false,
                 };
                 if replace {
@@ -395,18 +395,18 @@ fn do_unify(ctx: &CheckerContext<'_>, original: Projection, with_params: Project
     }
     let (on, wn) = (normalize(original), normalize(with_params));
     if projection_kind_eq(on, wn) && matches!(on, Projection::In(_) | Projection::Out(_)) {
-        return do_unify(ctx, Projection::Invariant(original_type.unwrap()), Projection::Invariant(with_params_type.unwrap()), targets, result);
+        return do_unify(c, Projection::Invariant(original_type.unwrap()), Projection::Invariant(with_params_type.unwrap()), targets, result);
     }
     if original_type.is_some_and(|t| t.is_marked_nullable()) && with_params_type.is_some_and(|t| t.is_marked_nullable()) {
-        let o = replace_type(on, ctx.with_types(|c| c.with_nullability(original_type.unwrap(), false)));
-        let w = replace_type(wn, ctx.with_types(|c| c.with_nullability(with_params_type.unwrap(), false)));
-        return do_unify(ctx, o, w, targets, result);
+        let o = replace_type(on, c.with_nullability(original_type.unwrap(), false));
+        let w = replace_type(wn, c.with_nullability(with_params_type.unwrap(), false));
+        return do_unify(c, o, w, targets, result);
     }
     if !projection_kind_eq(on, wn) && !matches!(wn, Projection::Invariant(_)) {
         return true;
     }
     if let Some(TypeKind::DefinitelyNotNull { original: inner }) = with_params_type.map(|t| t.kind()) {
-        return do_unify(ctx, original, replace_type(wn, *inner), targets, result);
+        return do_unify(c, original, replace_type(wn, *inner), targets, result);
     }
     if !matches!(on, Projection::Star) && !original_type.is_some_and(|t| t.is_marked_nullable()) && with_params_type.is_some_and(|t| t.is_marked_nullable()) {
         return true;
@@ -431,7 +431,7 @@ fn do_unify(ctx: &CheckerContext<'_>, original: Projection, with_params: Project
         return true;
     }
     for (a, b) in oa.iter().zip(wa) {
-        if !do_unify(ctx, *a, *b, targets, result) {
+        if !do_unify(c, *a, *b, targets, result) {
             return false;
         }
     }

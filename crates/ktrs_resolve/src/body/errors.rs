@@ -114,6 +114,12 @@ fn cone_to_diagnostic_default_positioning(file: FileId, source: Source, d: &Cone
         ConeDiagnostic::AmbiguousSuper(types) => mk("AMBIGUOUS_SUPER", types.iter().map(|t| ktrs_sema::render::render_type(*t)).collect(), Severity::Error),
         ConeDiagnostic::InstanceAccessBeforeSuperCall { target } => mk("INSTANCE_ACCESS_BEFORE_SUPER_CALL", vec![target.to_string()], Severity::Error),
         ConeDiagnostic::InaccessibleOuterClass(c) => mk("INACCESSIBLE_OUTER_CLASS_RECEIVER", vec![c.class_id().to_string()], Severity::Error),
+        // `NO_TYPE_ARGUMENTS_ON_RHS(desiredCount, symbol)`; `STAR_PROJECTED_CLASS` renders the
+        // class with star projections.
+        ConeDiagnostic::NoTypeArgumentsOnRhs { desired_count, class } => {
+            let star_projected = crate::calls::completion::results::star_projected(crate::member_scopes::default_type(*class));
+            mk("NO_TYPE_ARGUMENTS_ON_RHS", vec![desired_count.to_string(), crate::checkers::renderers::TypeRenderer::new(&[star_projected]).render(star_projected)], Severity::Error)
+        }
         ConeDiagnostic::LocalVariableNoTypeOrInitializer(s) => match s.kind() {
             ktrs_sema::symbols::CallableKind::LocalVariable => mk("VARIABLE_WITH_NO_TYPE_NO_INITIALIZER", Vec::new(), Severity::Error),
             _ => None,

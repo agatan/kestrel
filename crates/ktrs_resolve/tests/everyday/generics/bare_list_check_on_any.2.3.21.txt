@@ -1,0 +1,2 @@
+error: 5:20 [NO_TYPE_ARGUMENTS_ON_RHS] One type argument expected. Use 'List<*>' if you do not intend to pass type arguments.
+error: 6:35 [UNRESOLVED_REFERENCE] Unresolved reference 'size'.

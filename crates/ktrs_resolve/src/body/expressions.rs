@@ -1018,6 +1018,11 @@ impl BodyResolver {
             return t;
         }
         let original = self.resolved_type(self.unwrap_expression(argument));
+        // `inferenceSession.getAndSemiFixCurrentResultIfTypeVariable(originalType) ?: originalType`
+        let original = match &self.inference_session {
+            Some(crate::calls::completion::InferenceSession::Pcla(pcla)) => pcla.get_and_semi_fix_current_result_if_type_variable(original).unwrap_or(original),
+            _ => original,
+        };
         match crate::body::implicit::compute_representative_type_for_bare_type(self, expanded, original) {
             Some(n) if n.type_arguments().is_empty() => t,
             Some(n) => n,
@@ -1026,10 +1031,11 @@ impl BodyResolver {
                 if local {
                     crate::member_scopes::default_type(class)
                 } else {
-                    let d = self.cone(ConeDiagnostic::Unsupported { reason: "no type arguments on rhs".into() });
+                    let d = ConeDiagnostic::NoTypeArgumentsOnRhs { desired_count: class.data().type_parameters.len(), class };
+                    let t = self.error_type(&d);
+                    let d = self.cone(d);
                     self.body_type_ref_errors.push((type_ref, d));
-                    self.body_type_ref_no_type_arguments.push((type_ref, class));
-                    TypeId::error(ErrorKind::Other("no type arguments on rhs".into()))
+                    t
                 }
             }
         }
