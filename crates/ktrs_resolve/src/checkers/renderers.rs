@@ -213,7 +213,7 @@ impl TypeRenderer {
                         ErrorKind::CannotInferValueParameterType { parameter, .. } => {
                             format!("Unknown type for value parameter {}", parameter.map_or("it".to_string(), |n| n.as_str().to_string()))
                         }
-                        ErrorKind::Other(reason) => reason.to_string(),
+                        ErrorKind::CannotBeResolved(reason) | ErrorKind::Other(reason) => reason.to_string(),
                     };
                     out.push_str(&format!("??? ({description})"));
                 }

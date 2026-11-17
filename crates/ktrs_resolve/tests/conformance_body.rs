@@ -76,6 +76,7 @@ const FACTORIES: &[&str] = &[
     "TYPE_ARGUMENTS_NOT_ALLOWED",
     "TYPE_ARGUMENTS_FOR_OUTER_CLASS_WHEN_NESTED_REFERENCED",
     "ENUM_ENTRY_AS_TYPE",
+    "NO_TYPE_ARGUMENTS_ON_RHS",
 ];
 
 fn kotlin_repo() -> PathBuf {

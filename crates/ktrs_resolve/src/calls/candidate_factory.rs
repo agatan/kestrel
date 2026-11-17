@@ -180,13 +180,13 @@ impl CandidateFactory {
     }
 
     /// `createErrorCandidate(callInfo, diagnostic)`.
-    pub fn create_error_candidate(&self, host: &dyn ResolutionHost, call_info: &CallInfo) -> CandidateRef {
+    pub fn create_error_candidate(&self, host: &dyn ResolutionHost, call_info: &CallInfo, diagnostic: &super::diagnostics::ConeCallDiagnostic) -> CandidateRef {
         let symbol = match call_info.call_kind {
             CallKind::VariableAccess => CandidateSymbol::ErrorProperty,
             CallKind::Function | CallKind::DelegatingConstructorCall | CallKind::CallableReference | CallKind::CollectionLiteral => CandidateSymbol::ErrorFunction,
             other => panic!("error candidate for {other:?}"),
         };
-        Candidate::new(CandidateInit {
+        let candidate = Candidate::new(CandidateInit {
             symbol,
             dispatch_receiver: None,
             given_extension_receiver: None,
@@ -197,7 +197,18 @@ impl CandidateFactory {
             is_from_companion_object_type_scope: false,
             is_from_original_type_in_presence_of_smart_cast: false,
             session: host.session(),
-        })
+        });
+        let reason: Box<str> = "error candidate".into();
+        let kind = if diagnostic.is_unresolved_name() { ktrs_sema::types::ErrorKind::CannotBeResolved(reason) } else { ktrs_sema::types::ErrorKind::Other(reason) };
+        candidate.error_symbol_type.set(Some(ktrs_sema::types::TypeId::error(kind)));
+        // Only the delegate session's base: error candidates joining the PCLA common system are
+        // not written back by the PCLA completion yet (they lose their diagnostic).
+        if let Some(super::completion::InferenceSession::Delegate(d)) = host.inference_session() {
+            if !self.base_system.storage().uses_outer_cs && d.base_for_candidate(&candidate) {
+                d.with_current_storage(|s| candidate.init_system_with_session_base(s));
+            }
+        }
+        candidate
     }
 }
 

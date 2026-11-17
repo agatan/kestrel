@@ -695,6 +695,17 @@ fn local_class_members_use_implicit_types_of_later_functions() {
 }
 
 #[test]
+fn empty_intersection_at_resolution_makes_the_candidate_inapplicable() {
+    if stdlib_jar().is_none() {
+        return;
+    }
+    // kotlinc 2.4.21 with `-language-version 2.5` too: NONE_APPLICABLE, no warning on a chosen candidate.
+    let text = "class W<T>\ninfix fun <T : Comparable<T>, S : T?> W<in S>.ge(t: T) {}\ninfix fun <T : Comparable<T>, S : T?> W<in S>.ge(o: W<in S>) {}\nfun f(w: W<Long>, n: Int) { w ge n }\n";
+    let d = check_resolved(text, &[]);
+    assert_eq!(names(&d), vec!["NONE_APPLICABLE"], "{d:#?}");
+}
+
+#[test]
 fn no_ambiguity_for_error_typed_arguments() {
     if stdlib_jar().is_none() {
         return;

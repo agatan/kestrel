@@ -11,6 +11,7 @@
 //! [`ConeDiagnostic::Call`] with their factory computed by the calls module.
 
 use ktrs_sema::hir::{ConeDiagnosticId, ExprId, ExprKind, FileId, Reference, Source};
+use ktrs_sema::types::{ErrorKind, TypeKind};
 
 use crate::diagnostics::{Diagnostic, Positioning, Severity};
 
@@ -113,6 +114,12 @@ fn cone_to_diagnostic_default_positioning(file: FileId, source: Source, d: &Cone
         ConeDiagnostic::AmbiguousSuper(types) => mk("AMBIGUOUS_SUPER", types.iter().map(|t| ktrs_sema::render::render_type(*t)).collect(), Severity::Error),
         ConeDiagnostic::InstanceAccessBeforeSuperCall { target } => mk("INSTANCE_ACCESS_BEFORE_SUPER_CALL", vec![target.to_string()], Severity::Error),
         ConeDiagnostic::InaccessibleOuterClass(c) => mk("INACCESSIBLE_OUTER_CLASS_RECEIVER", vec![c.class_id().to_string()], Severity::Error),
+        // `NO_TYPE_ARGUMENTS_ON_RHS(desiredCount, symbol)`; `STAR_PROJECTED_CLASS` renders the
+        // class with star projections.
+        ConeDiagnostic::NoTypeArgumentsOnRhs { desired_count, class } => {
+            let star_projected = crate::calls::completion::results::star_projected(crate::member_scopes::default_type(*class));
+            mk("NO_TYPE_ARGUMENTS_ON_RHS", vec![desired_count.to_string(), crate::checkers::renderers::TypeRenderer::new(&[star_projected]).render(star_projected)], Severity::Error)
+        }
         ConeDiagnostic::LocalVariableNoTypeOrInitializer(s) => match s.kind() {
             ktrs_sema::symbols::CallableKind::LocalVariable => mk("VARIABLE_WITH_NO_TYPE_NO_INITIALIZER", Vec::new(), Severity::Error),
             _ => None,
@@ -323,30 +330,27 @@ fn receivers(kind: &ExprKind) -> impl Iterator<Item = ExprId> + '_ {
 
 /// `ErrorNodeDiagnosticCollectorComponent.cannotBeResolved`: the receiver has an error type
 /// whose diagnostic is an unresolved name, an access before the super call, an ambiguous or
-/// unavailable `super`, or an unresolved label.
+/// unavailable `super`, or an unresolved label. The type carries it ([`ErrorKind::CannotBeResolved`],
+/// also through the variables it initializes); the error types of `this`, `super` and the subject
+/// of a safe call do not, so the receiver's own reference is looked at for them.
 fn cannot_be_resolved(b: &ResolvedBody, receiver: ExprId) -> bool {
     let e = b.arena.expr(receiver);
-    if !e.ty.is_some_and(|t| t.lower_bound_if_flexible().is_error()) {
-        return false;
+    let Some(ty) = e.ty.map(|t| t.lower_bound_if_flexible()) else { return false };
+    match ty.kind() {
+        TypeKind::Error { kind, .. } if matches!(**kind, ErrorKind::CannotBeResolved(_)) => return true,
+        TypeKind::Error { .. } => {}
+        _ => return false,
     }
-    let blocking = |d: &ConeDiagnostic| match d {
-        ConeDiagnostic::Call(c) => c.is_unresolved_name,
-        ConeDiagnostic::UnresolvedName { .. } | ConeDiagnostic::InstanceAccessBeforeSuperCall { .. } | ConeDiagnostic::AmbiguousSuper(_) => true,
-        ConeDiagnostic::Simple { kind, .. } => {
-            matches!(kind, DiagnosticKind::NotASupertype | DiagnosticKind::SuperNotAvailable | DiagnosticKind::UnresolvedLabel | DiagnosticKind::AmbiguousLabel)
-        }
-        _ => false,
-    };
     match &e.kind {
         // The subject of `a?.b` has the type of `a` made not-null, which keeps its diagnostic.
         ExprKind::CheckedSafeCallSubject { original_receiver } => cannot_be_resolved(b, *original_receiver),
         // The type of an erroneous access is the error type of its reference's diagnostic.
         ExprKind::QualifiedAccess { callee, .. } | ExprKind::Call { callee, .. } => match callee {
-            Reference::ConeError { diagnostic, .. } | Reference::WithCandidate { error: Some(diagnostic), .. } => blocking(b.cone(*diagnostic)),
-            Reference::ResolvedError(r) => blocking(b.cone(r.diagnostic)),
-            Reference::BoundThis(t) => t.diagnostic.is_some_and(|d| blocking(b.cone(d))),
+            Reference::ConeError { diagnostic, .. } | Reference::WithCandidate { error: Some(diagnostic), .. } => b.cone(*diagnostic).makes_receiver_unresolvable(),
+            Reference::ResolvedError(r) => b.cone(r.diagnostic).makes_receiver_unresolvable(),
+            Reference::BoundThis(t) => t.diagnostic.is_some_and(|d| b.cone(d).makes_receiver_unresolvable()),
             // The type of `super` carries the diagnostic of its super type ref.
-            Reference::Super { super_type, .. } => b.type_ref_errors.iter().any(|(tr, d)| tr == super_type && blocking(b.cone(*d))),
+            Reference::Super { super_type, .. } => b.type_ref_errors.iter().any(|(tr, d)| tr == super_type && b.cone(*d).makes_receiver_unresolvable()),
             _ => false,
         },
         _ => false,

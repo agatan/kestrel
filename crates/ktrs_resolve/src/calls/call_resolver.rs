@@ -546,7 +546,7 @@ fn create_resolved_named_reference(
 /// candidate fully processed (its arguments still get resolved during completion).
 fn build_reference_with_error_candidate(host: &dyn ResolutionHost, call_info: &CallInfo, diagnostic: ConeCallDiagnostic, source: Source) -> NamedReference {
     let factory = CandidateFactory::new(host, call_info);
-    let candidate = factory.create_error_candidate(host, call_info);
+    let candidate = factory.create_error_candidate(host, call_info, &diagnostic);
     NamedReference::Error { name: call_info.name, diagnostic, candidate, source }
 }
 

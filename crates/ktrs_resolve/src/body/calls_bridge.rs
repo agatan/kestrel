@@ -138,7 +138,7 @@ impl BodyResolver {
             }
         }
         let fir =crate::calls::diagnostics::to_fir_diagnostics(&*self, d, source, call_source);
-        let is_unresolved_name = matches!(d, crate::calls::diagnostics::ConeCallDiagnostic::UnresolvedName { .. });
+        let is_unresolved_name = d.is_unresolved_name();
         let delegate = if super::cone::is_delegated_property_accessor(source) { self.delegate_call_error(d) } else { None };
         let call_diagnostic = |f: crate::calls::diagnostics::CallFirDiagnostic| CallDiagnostic {
             factory: f.factory,
@@ -543,8 +543,17 @@ impl BodyResolver {
                 }
             },
             completion::results::CalleeWrite::Error { symbol, diagnostic } => {
-                let call_source = Some(self.e(e).source);
-                let d = self.call_cone(&diagnostic, source, call_source);
+                // The reference to the error candidate of an unresolved name keeps its diagnostic
+                // (an unresolved `setValue` completed with the delegate session's errors stays
+                // unresolved).
+                let unresolved_name = |d: &ktrs_sema::hir::ConeDiagnosticId| matches!(&self.cone_diagnostics[d.idx()], ConeDiagnostic::Call(c) if c.is_unresolved_name);
+                let d = match previous_error.filter(|d| candidate_symbol_to_resolved(symbol).is_none() && unresolved_name(d)) {
+                    Some(d) => d,
+                    None => {
+                        let call_source = Some(self.e(e).source);
+                        self.call_cone(&diagnostic, source, call_source)
+                    }
+                };
                 match candidate_symbol_to_resolved(symbol) {
                     Some(symbol) => Reference::ResolvedError(Box::new(ktrs_sema::hir::ResolvedErrorReference { name, symbol, diagnostic: d, source })),
                     None => Reference::ConeError { name, diagnostic: d, source },

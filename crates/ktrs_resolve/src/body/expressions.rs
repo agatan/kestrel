@@ -417,7 +417,12 @@ impl BodyResolver {
     pub fn type_from_callee(&mut self, id: ExprId) -> TypeId {
         let callee = self.callee_of(id).cloned();
         match callee {
-            Some(Reference::ConeError { .. }) | Some(Reference::Error { .. }) => TypeId::error(ErrorKind::Other("error reference".into())),
+            // `ConeErrorType(diagnostic)`.
+            Some(Reference::ConeError { diagnostic, .. }) => {
+                let reason: Box<str> = "error reference".into();
+                TypeId::error(if self.cone_diagnostics[diagnostic.idx()].makes_receiver_unresolvable() { ErrorKind::CannotBeResolved(reason) } else { ErrorKind::Other(reason) })
+            }
+            Some(Reference::Error { .. }) => TypeId::error(ErrorKind::Other("error reference".into())),
             Some(Reference::ResolvedNamed { symbol, .. }) => self.type_from_symbol(symbol),
             Some(Reference::ResolvedError(e)) => self.type_from_symbol(e.symbol),
             Some(Reference::This { label, .. }) => {
@@ -1013,6 +1018,11 @@ impl BodyResolver {
             return t;
         }
         let original = self.resolved_type(self.unwrap_expression(argument));
+        // `inferenceSession.getAndSemiFixCurrentResultIfTypeVariable(originalType) ?: originalType`
+        let original = match &self.inference_session {
+            Some(crate::calls::completion::InferenceSession::Pcla(pcla)) => pcla.get_and_semi_fix_current_result_if_type_variable(original).unwrap_or(original),
+            _ => original,
+        };
         match crate::body::implicit::compute_representative_type_for_bare_type(self, expanded, original) {
             Some(n) if n.type_arguments().is_empty() => t,
             Some(n) => n,
@@ -1021,10 +1031,11 @@ impl BodyResolver {
                 if local {
                     crate::member_scopes::default_type(class)
                 } else {
-                    let d = self.cone(ConeDiagnostic::Unsupported { reason: "no type arguments on rhs".into() });
+                    let d = ConeDiagnostic::NoTypeArgumentsOnRhs { desired_count: class.data().type_parameters.len(), class };
+                    let t = self.error_type(&d);
+                    let d = self.cone(d);
                     self.body_type_ref_errors.push((type_ref, d));
-                    self.body_type_ref_no_type_arguments.push((type_ref, class));
-                    TypeId::error(ErrorKind::Other("no type arguments on rhs".into()))
+                    t
                 }
             }
         }
@@ -1094,6 +1105,10 @@ impl BodyResolver {
         if let ExprKind::Assignment { lvalue, rvalue } = &mut self.e_mut(id).kind {
             *lvalue = l;
             *rvalue = r;
+        }
+        // `inferenceSession.addSubtypeConstraintIfCompatible(rValue.resolvedType, lValue.resolvedType, variableAssignment)`
+        if let Some(crate::calls::completion::InferenceSession::Pcla(pcla)) = &self.inference_session {
+            pcla.add_subtype_constraint_if_compatible(self.resolved_type(r), self.resolved_type(l));
         }
         let property = self.variable_symbol_of(self.unwrap_expression(l)).map(crate::dfa::host::DfaSymbol::Callable);
         let (ar, lr, rr) = (self.xref(id), self.xref(l), self.xref(r));

@@ -67,6 +67,9 @@ pub enum ConeDiagnostic {
     TypeParameterInQualifiedAccess(TypeParamId),
     /// `ConeNoCompanionObject`.
     NoCompanionObject(ClassSymbol),
+    /// `ConeNoTypeArgumentsOnRhsError`: a bare type in `is`/`as` whose arguments cannot be
+    /// inferred from the checked expression's type.
+    NoTypeArgumentsOnRhs { desired_count: usize, class: ClassSymbol },
     /// `ConeLocalVariableNoTypeOrInitializer`.
     LocalVariableNoTypeOrInitializer(CallableSymbol),
     /// `ConeUnknownLambdaParameterTypeDiagnostic`.
@@ -207,6 +210,7 @@ impl ConeDiagnostic {
             ConeDiagnostic::InaccessibleOuterClass(c) => format!("Cannot access outer class ''{}'' of non-inner class", c.class_id()),
             ConeDiagnostic::TypeParameterInQualifiedAccess(p) => format!("Type parameter ${} in qualified access", p.name()),
             ConeDiagnostic::NoCompanionObject(c) => format!("Classifier ''{}'' does not have a companion object", c.class_id()),
+            ConeDiagnostic::NoTypeArgumentsOnRhs { .. } => "No type arguments on RHS".into(),
             ConeDiagnostic::LocalVariableNoTypeOrInitializer(s) => format!("Cannot infer variable type without initializer / getter / delegate: {}", s.name()),
             ConeDiagnostic::UnknownLambdaParameterType { is_return_type } => {
                 if *is_return_type { "Cannot infer lambda return type".into() } else { "Cannot infer lambda parameter type".into() }
@@ -219,6 +223,19 @@ impl ConeDiagnostic {
             ConeDiagnostic::Call(c) => format!("{} {:?}", c.factory, c.args),
             ConeDiagnostic::CallToDeprecatedOverrideOfHidden => "Call to deprecated override of hidden".into(),
             ConeDiagnostic::ResolvedToCompanionObjectWasRecentlyFixed => "Resolved to companion object was recently fixed".into(),
+        }
+    }
+
+    /// The diagnostics `ErrorNodeDiagnosticCollectorComponent.cannotBeResolved` looks for on the
+    /// error type of a receiver: nothing more is reported for a call on such a receiver.
+    pub fn makes_receiver_unresolvable(&self) -> bool {
+        match self {
+            ConeDiagnostic::Call(c) => c.is_unresolved_name,
+            ConeDiagnostic::UnresolvedName { .. } | ConeDiagnostic::InstanceAccessBeforeSuperCall { .. } | ConeDiagnostic::AmbiguousSuper(_) => true,
+            ConeDiagnostic::Simple { kind, .. } => {
+                matches!(kind, DiagnosticKind::NotASupertype | DiagnosticKind::SuperNotAvailable | DiagnosticKind::UnresolvedLabel | DiagnosticKind::AmbiguousLabel)
+            }
+            _ => false,
         }
     }
 

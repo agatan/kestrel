@@ -460,14 +460,12 @@ fn check_incompatible_type_variable_upper_bounds(candidate: &Candidate, sink: &C
     };
     if let Some((upper_types, info, v)) = found {
         let is_error = info.kind.is_error(candidate.session.ctx);
-        let is_inapplicable = is_error || !candidate.session.supports(LanguageFeature::FixApplicabilityOfEmptyIntersection);
         return sink.yield_diagnostic(ResolutionDiagnostic::InferredEmptyIntersection {
             incompatible_types: upper_types,
             causing_types: info.casing_types.to_vec(),
             type_variable: v,
             kind: info.kind,
             is_error,
-            applicability: if is_inapplicable { CandidateApplicability::Inapplicable } else { CandidateApplicability::ResolvedLowPriority },
         });
     }
     Ok(())

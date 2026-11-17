@@ -450,6 +450,56 @@ KNOWN_GAPS families of the everyday corpus, each a port of upstream behaviour:
 
 **Merged 2026-11-17 (public corpus).** `scripts/public_corpus/run.sh <checkout>` (README there) applies the plugin of this checkout by an init script, exports the model, runs every compile task of the model with `--rerun-tasks --continue`, runs `ktrs check` and diffs the diagnostics (file:line:col, severity, first message line; message-only differences listed apart; a task that did not run, an unexported compilation or an unchecked session makes the run "untrustworthy"). Measured: detekt `bc658da` (Kotlin 2.4.21, 69 compilations, 1,001 files) identical, 0/0 as before; JetBrains/Exposed `51b78c1fa` (2.3.20, 52 / 708, needs a JDK 17 toolchain via `GRADLE_ARGS`; kotlinc 0 errors, 516 warnings): before 24 false errors, 150 missed warnings (most of them because a module with errors reports none), and one session not checked (exit 2) which once checked showed 87 more false errors; after 0 errors, 498 warnings identical, 8 at kotlinc's positions with 2.4.21 texts (USELESS_CAST, UPPER_BOUND_VIOLATED deprecation, a function type rendering), 10 missed; square/moshi `889013ec` (2.3.21, 17 / 161, KSP; 0 errors, 4 warnings): before 1 missed warning, after identical. Fixes: (1) smart casts of `c.p` with `c: C<*>` were lost: the data flow variable used the substitution override of `p`, which every access creates anew when the star projection is captured again (`unwrapFakeOverridesIfNecessary` in `callee_info`; under 2.4 hidden for locals by CacheLocalVariableScopes, still wrong for property receivers); (2) UPPER_BOUND_VIOLATED on `R<*, Record<*>>` for `T : Record<K>`: `FE10LikeConeSubstitutor` ported (star becomes `Any?` with its projection kept), checker conformance -13 FP; (3) lambdas never got the context parameters of their expected function type (`context(C) R.() -> Unit`, stdlib `context(x) { }`) as implicit values, nor anonymous functions their declared ones (87 false NO_CONTEXT_ARGUMENT and cascades); (4) C5: a build that moves `destinationDirectory` (Exposed's maven plugin) left KGP's default `build/classes/kotlin/main` on the test classpath, absent from the model's `outputs`, so the session was not checked: the plugin adds `KotlinCompilationOutput.classesDirs` to `outputs` (TestKit fixture `lib` covers it); (5) missing warnings: PLATFORM_CLASS_MAPPED_TO_KOTLIN on inferred type arguments (+8 TP), FirExtensionShadowedByMemberChecker ported (EXTENSION_SHADOWED_BY_MEMBER 33/33, ..._PROPERTY_WITH_INVOKE 4/4, both now scored), ANNOTATION_WILL_BE_APPLIED_ALSO_TO_PROPERTY_OR_FIELD under language versions 2.2-2.3 and `-Xannotation-default-target`. Regression cases: everyday `nullability/valid/smart_cast_on_property_of_star_projected_receiver`, `generics/valid/star_projection_in_bounded_type_argument`, `lambdas/valid/context_parameters_of_lambda_from_expected_type`, `java_interop/valid/platform_class_as_inferred_type_argument`, `overrides_modifiers/valid/extension_shadowed_by_member`; `tests/language_version_2_3.rs`. Numbers: `cargo test --profile iter -p ktrs_resolve` 397 passed (395 before, +2 tests), 0 failed; everyday corpus verdict recall 617/618, diagnostic recall 852/856, 0 false alarms on 218 valid cases, 35/35 warnings; checker conformance on the factories scored before TP 9,459 -> 9,467, FP 515 -> 502 (103 aborted on both), with the 3 newly scored factories 9,504 / 10,458, 0 FP among them; body TP 7,003 -> 7,006, FP 2,569 -> 2,542; gradle-plugin tests 19/19. Open: the 10 missed Exposed warnings (the inferred type argument of a Java generic method `<T> T get(int, Class<T>)` with `java.lang.String::class.java` is flexible in ktrs, plain `java.lang.String` in FIR); texts of other kotlinc releases are not modeled; the visibility of a shadowing member is decided for public and source-internal members only; the public corpus is not in CI.
 
+**Merged 2026-11-17 (corpus gaps, round 2).** Before = d73e6be1 (combined main), same runner.
+- C1: CheckIncompatibleTypeVariableUpperBounds makes a candidate inapplicable in every language
+  version. `FixApplicabilityOfEmptyIntersection` (RESOLVED_WITH_LOW_PRIORITY from 2.5) is not in
+  Kotlin 2.4.21 nor in the vendored LanguageVersionSettings (kotlinc 2.4.21 with
+  `-language-version 2.5` agrees); it caused the 8 false empty-intersection warnings outside
+  collection-literal / latest-LV delegate tests (callable-reference adaptation, `!!`/elvis,
+  kt52393/kt52431). The other ktrs-only features of the table (e.g. `EliminateSecondKindIncorporation`)
+  were not audited.
+- `cannotBeResolved`: error types carry whether their diagnostic ends resolution of uses as a
+  receiver (`ErrorKind::CannotBeResolved`); error candidates keep `ConeErrorType(diagnostic)` as
+  the type of their error symbol. `val x = unknown(); x.foo()`, destructured values of a missing
+  `componentN` and name-based destructuring entries are silent as in kotlinc (corpus: extra errors
+  of `exceptions/java_try_with_resources`, `lambdas/destructuring_of_plain_class` gone; body FP -77).
+- Delegates: error candidates of delegate operators start from the delegate session's storage
+  (upstream `Candidate.system`), so `var x: String by lazy { }` infers `Lazy<String>` (extra
+  DELEGATE_SPECIAL_FUNCTION_RETURN_TYPE_MISMATCH of `properties/lazy_var` gone); the reference to
+  an error candidate keeps its diagnostic when written. Not for the PCLA session yet (the PCLA
+  completion does not write error candidates back).
+- PCLA: an assignment in a builder lambda adds `rValue <: lValue` to the common system
+  (`addSubtypeConstraintIfCompatible`; ktrs had the method but never called it): a false
+  ASSIGNMENT_TYPE_MISMATCH on `field { suggest("x"); current = 1 }` (new valid case).
+- C2: bare types in `is`/`as` (`computeRepresentativeTypeForBareType` ported with `doUnify`;
+  undetermined arguments were star projections) and NO_TYPE_ARGUMENTS_ON_RHS reported (was an
+  unreported ConeUnsupported); FirPublishedApiChecker; FirDefinitelyNotNullableChecker (left part
+  and `(T & Any)?`; INCORRECT_RIGHT_COMPONENT_OF_INTERSECTION not ported: the right part's type
+  is not kept).
+- Numbers: everyday corpus (6 cases added) verdict recall 617/618 -> 622/623, diagnostic recall
+  852/856 -> 859/863, extra errors 3 -> 0, 0 false alarms on 214 valid cases, 19 KNOWN_GAPS lines.
+  Body conformance TP 7,003 -> 7,044, FP 2,569 -> 2,460 over 8,793 (NO_TYPE_ARGUMENTS_ON_RHS newly
+  scored, 23/27, 0 FP); checker TP 9,459 -> 9,485, FP 515 -> 512 over 10,448 (newly scored at 100%
+  precision: NON_INTERNAL_PUBLISHED_API 14/14, INCORRECT_LEFT_COMPONENT_OF_INTERSECTION 9/12,
+  NULLABLE_ON_DEFINITELY_NOT_NULLABLE 1/1). `cargo test --profile iter -p ktrs_resolve` 396
+  passed, 0 failed. Mutants (the 7,382 of 2026-11-17, kotlinc's expectations reused, both trees
+  measured): verdict recall 5,644 -> 5,652 of 5,654, diagnostic recall 12,856 -> 12,870 of 13,299,
+  extra errors 182 -> 109, warnings 316/318, 0 false alarms, 0 crashes; 87 differences gone, none
+  new. Still accepted: the two ARGUMENT_TYPE_MISMATCH mutants (annotation array literal, Java
+  collection member; both under Open).
+- Open: the second UNRESOLVED_REFERENCE at `++` of an unresolved `total++` (kotlinc reports the
+  name again on the whole postfix expression, from the assignment's lvalue; not located);
+  DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE missed with a false possible-empty-intersection warning
+  on `val t: Int by materializeDelegate()` (`delegatedProperty/inference/successfulProvideDelegateLeadsToRedGetValue`,
+  also at 2.4); an ambiguous call whose arguments get error types only after completion
+  (`f(1, emptyList())`) is reported (OVERLOAD_RESOLUTION_AMBIGUITY, NONE_APPLICABLE at latest LV)
+  where kotlinc suppresses it; annotation array literals are not checked against the parameter
+  (`@A(["1", 2])` for an IntArray: kotlinc resolves them as `intArrayOf`/`arrayOf` calls); Java
+  members overriding Kotlin collection members keep flexible parameters where kotlinc uses the
+  Kotlin types (`HashMap.put`, `TreeMap.put`, `ConcurrentHashMap.put`, `ArrayList.add/set` take
+  `String`, not `String!`; `AbstractMap.put` stays flexible in kotlinc too), so a nullable
+  argument is accepted; messages with `KMutableProperty1<*, *>` of delegate accessors.
+
 ## Current numbers
 
 Reference machine: 12-core Apple Silicon, 64 GB. "Real project" = a private 12k-file /
