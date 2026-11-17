@@ -138,7 +138,7 @@ impl BodyResolver {
             }
         }
         let fir =crate::calls::diagnostics::to_fir_diagnostics(&*self, d, source, call_source);
-        let is_unresolved_name = matches!(d, crate::calls::diagnostics::ConeCallDiagnostic::UnresolvedName { .. });
+        let is_unresolved_name = d.is_unresolved_name();
         let delegate = if super::cone::is_delegated_property_accessor(source) { self.delegate_call_error(d) } else { None };
         let call_diagnostic = |f: crate::calls::diagnostics::CallFirDiagnostic| CallDiagnostic {
             factory: f.factory,

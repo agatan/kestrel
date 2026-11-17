@@ -373,6 +373,7 @@ impl BodyResolver {
     pub fn error_type(&self, d: &ConeDiagnostic) -> TypeId {
         let kind = match d.simple_kind() {
             Some(super::cone::DiagnosticKind::RecursionInImplicitTypes) => ErrorKind::RecursionInImplicitTypes,
+            _ if d.makes_receiver_unresolvable() => ErrorKind::CannotBeResolved(d.reason().into()),
             _ => ErrorKind::Other(d.reason().into()),
         };
         TypeId::error(kind)

@@ -122,9 +122,10 @@ pub fn initial_type_of_candidate(host: &dyn ResolutionHost, candidate: &Candidat
             None => host.return_type(s),
         },
         CandidateSymbol::Class(c) => super::call_resolver::build_resolved_qualifier_for_class(host, c, Source::NONE, None, Vec::new()).resolved_type,
-        CandidateSymbol::TypeParameter(_) | CandidateSymbol::ErrorFunction | CandidateSymbol::ErrorProperty => {
-            return ctx.create_error_type("error candidate", None);
+        CandidateSymbol::ErrorFunction | CandidateSymbol::ErrorProperty => {
+            return candidate.error_symbol_type.get().expect("error candidates are made by createErrorCandidate");
         }
+        CandidateSymbol::TypeParameter(_) => return ctx.create_error_type("error candidate", None),
     };
     if !candidate.substitutor_initialized() {
         return t;

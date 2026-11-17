@@ -62,6 +62,11 @@ impl ConeCallDiagnostic {
     pub fn is_unresolved_or_hidden(&self) -> bool {
         matches!(self, ConeCallDiagnostic::UnresolvedName { .. } | ConeCallDiagnostic::HiddenCandidate { .. })
     }
+
+    /// `ConeUnresolvedNameError`.
+    pub fn is_unresolved_name(&self) -> bool {
+        matches!(self, ConeCallDiagnostic::UnresolvedName { .. })
+    }
 }
 
 /// `createConeDiagnosticForCandidateWithError(applicability, candidate)`.

@@ -180,13 +180,13 @@ impl CandidateFactory {
     }
 
     /// `createErrorCandidate(callInfo, diagnostic)`.
-    pub fn create_error_candidate(&self, host: &dyn ResolutionHost, call_info: &CallInfo) -> CandidateRef {
+    pub fn create_error_candidate(&self, host: &dyn ResolutionHost, call_info: &CallInfo, diagnostic: &super::diagnostics::ConeCallDiagnostic) -> CandidateRef {
         let symbol = match call_info.call_kind {
             CallKind::VariableAccess => CandidateSymbol::ErrorProperty,
             CallKind::Function | CallKind::DelegatingConstructorCall | CallKind::CallableReference | CallKind::CollectionLiteral => CandidateSymbol::ErrorFunction,
             other => panic!("error candidate for {other:?}"),
         };
-        Candidate::new(CandidateInit {
+        let candidate = Candidate::new(CandidateInit {
             symbol,
             dispatch_receiver: None,
             given_extension_receiver: None,
@@ -197,7 +197,11 @@ impl CandidateFactory {
             is_from_companion_object_type_scope: false,
             is_from_original_type_in_presence_of_smart_cast: false,
             session: host.session(),
-        })
+        });
+        let reason: Box<str> = "error candidate".into();
+        let kind = if diagnostic.is_unresolved_name() { ktrs_sema::types::ErrorKind::CannotBeResolved(reason) } else { ktrs_sema::types::ErrorKind::Other(reason) };
+        candidate.error_symbol_type.set(Some(ktrs_sema::types::TypeId::error(kind)));
+        candidate
     }
 }
 

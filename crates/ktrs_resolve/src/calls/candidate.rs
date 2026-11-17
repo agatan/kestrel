@@ -349,6 +349,9 @@ pub struct Candidate {
     fresh_variables: RefCell<Vec<TypeVarId>>,
 
     pub resulting_type_for_callable_reference: Cell<Option<TypeId>>,
+    /// The return type of the `FirErrorFunction` / `FirErrorProperty` of an error candidate
+    /// (`createErrorCandidate`): `ConeErrorType(diagnostic)`.
+    pub error_symbol_type: Cell<Option<TypeId>>,
     pub callable_reference_adaptation: RefCell<Option<CallableReferenceAdaptation>>,
     pub arguments_with_function_kind_conversion: RefCell<Vec<(ExprRef, FunctionConversionDescription)>>,
     pub sam_conversion_infos_of_arguments: RefCell<Vec<(ExprRef, SamConversionInfo)>>,
@@ -412,6 +415,7 @@ impl Candidate {
             substitutor: RefCell::new(None),
             fresh_variables: RefCell::new(Vec::new()),
             resulting_type_for_callable_reference: Cell::new(None),
+            error_symbol_type: Cell::new(None),
             callable_reference_adaptation: RefCell::new(None),
             arguments_with_function_kind_conversion: RefCell::new(Vec::new()),
             sam_conversion_infos_of_arguments: RefCell::new(Vec::new()),

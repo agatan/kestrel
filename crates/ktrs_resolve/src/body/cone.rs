@@ -222,6 +222,19 @@ impl ConeDiagnostic {
         }
     }
 
+    /// The diagnostics `ErrorNodeDiagnosticCollectorComponent.cannotBeResolved` looks for on the
+    /// error type of a receiver: nothing more is reported for a call on such a receiver.
+    pub fn makes_receiver_unresolvable(&self) -> bool {
+        match self {
+            ConeDiagnostic::Call(c) => c.is_unresolved_name,
+            ConeDiagnostic::UnresolvedName { .. } | ConeDiagnostic::InstanceAccessBeforeSuperCall { .. } | ConeDiagnostic::AmbiguousSuper(_) => true,
+            ConeDiagnostic::Simple { kind, .. } => {
+                matches!(kind, DiagnosticKind::NotASupertype | DiagnosticKind::SuperNotAvailable | DiagnosticKind::UnresolvedLabel | DiagnosticKind::AmbiguousLabel)
+            }
+            _ => false,
+        }
+    }
+
     /// `ConeSimpleDiagnostic.kind` if this is one.
     pub fn simple_kind(&self) -> Option<DiagnosticKind> {
         match self {

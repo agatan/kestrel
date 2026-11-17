@@ -417,7 +417,12 @@ impl BodyResolver {
     pub fn type_from_callee(&mut self, id: ExprId) -> TypeId {
         let callee = self.callee_of(id).cloned();
         match callee {
-            Some(Reference::ConeError { .. }) | Some(Reference::Error { .. }) => TypeId::error(ErrorKind::Other("error reference".into())),
+            // `ConeErrorType(diagnostic)`.
+            Some(Reference::ConeError { diagnostic, .. }) => {
+                let reason: Box<str> = "error reference".into();
+                TypeId::error(if self.cone_diagnostics[diagnostic.idx()].makes_receiver_unresolvable() { ErrorKind::CannotBeResolved(reason) } else { ErrorKind::Other(reason) })
+            }
+            Some(Reference::Error { .. }) => TypeId::error(ErrorKind::Other("error reference".into())),
             Some(Reference::ResolvedNamed { symbol, .. }) => self.type_from_symbol(symbol),
             Some(Reference::ResolvedError(e)) => self.type_from_symbol(e.symbol),
             Some(Reference::This { label, .. }) => {

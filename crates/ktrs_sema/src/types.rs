@@ -93,6 +93,12 @@ pub enum ErrorKind {
     /// analyzed. `top_level_lambda`: the lambda is the argument of the synthetic call of a
     /// lambda outside any call (`isTopLevelLambda`).
     CannotInferValueParameterType { parameter: Option<crate::name::Name>, top_level_lambda: bool },
+    /// The type of an access whose diagnostic ends the resolution of everything using it as a
+    /// receiver (`ErrorNodeDiagnosticCollectorComponent.cannotBeResolved`: an unresolved name, an
+    /// access before the super call, an ambiguous or unavailable `super`, an unresolved or
+    /// ambiguous label). Carried by the variables it initializes, as `ConeErrorType.diagnostic`.
+    /// Rendered as [`ErrorKind::Other`].
+    CannotBeResolved(Box<str>),
     Other(Box<str>),
 }
 
