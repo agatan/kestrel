@@ -91,6 +91,10 @@ pub enum ConeDiagnostic {
     /// `ConeCallToDeprecatedOverrideOfHidden` (a non-fatal diagnostic reported as DEPRECATION by
     /// the deprecation checker).
     CallToDeprecatedOverrideOfHidden,
+    /// The setter of the property an assignment writes is not visible with the dispatch receiver
+    /// of the assignment (decided by resolution, which has the receiver and the scopes; reported
+    /// as INVISIBLE_SETTER by FirReassignmentAndInvisibleSetterChecker).
+    InvisibleSetter,
     /// `ConeResolvedToCompanionObjectWasRecentlyFixed` (a non-fatal diagnostic of a qualifier
     /// receiver: deprecations of its companion are reported in a migration period).
     ResolvedToCompanionObjectWasRecentlyFixed,
@@ -234,6 +238,7 @@ impl ConeDiagnostic {
             ConeDiagnostic::AmbiguousSuper(_) => "Ambiguous supertype".into(),
             ConeDiagnostic::Call(c) => format!("{} {:?}", c.factory, c.args),
             ConeDiagnostic::CallToDeprecatedOverrideOfHidden => "Call to deprecated override of hidden".into(),
+            ConeDiagnostic::InvisibleSetter => "Invisible setter".into(),
             ConeDiagnostic::ResolvedToCompanionObjectWasRecentlyFixed => "Resolved to companion object was recently fixed".into(),
         }
     }

@@ -382,12 +382,6 @@ FN INVISIBLE_REFERENCE compiler/testData/diagnostics/tests/visibility/privateSea
 FN INVISIBLE_REFERENCE compiler/testData/diagnostics/tests/visibility/privateSealedNested.kt:201 x1
 FN INVISIBLE_REFERENCE compiler/testData/diagnostics/tests/visibility/privateSealedNested.kt:82 x1
 FN INVISIBLE_REFERENCE compiler/testData/diagnostics/tests/visibility/visibleDeclarationThroughInvisibleTypeAlias.kt:17 x1
-FN INVISIBLE_SETTER compiler/testData/diagnostics/tests/scopes/protectedVisibility/withSmartcast.kt:438 x1
-FN INVISIBLE_SETTER compiler/testData/diagnostics/tests/scopes/protectedVisibility/withSmartcast.kt:460 x1
-FN INVISIBLE_SETTER compiler/testData/diagnostics/tests/scopes/protectedVisibility/withSmartcast.kt:474 x1
-FN INVISIBLE_SETTER compiler/testData/diagnostics/tests/scopes/protectedVisibility/withSmartcast.kt:693 x1
-FN INVISIBLE_SETTER compiler/testData/diagnostics/tests/scopes/protectedVisibility/withSmartcast.kt:719 x1
-FN INVISIBLE_SETTER compiler/testData/diagnostics/tests/scopes/protectedVisibility/withSmartcast.kt:737 x1
 FN INVISIBLE_SETTER compiler/testData/diagnostics/tests/scopes/protectedVisibility/withSmartcast.kt:892 x1
 FN INVISIBLE_SETTER compiler/testData/diagnostics/tests/scopes/protectedVisibility/withSmartcast.kt:914 x1
 FN INVISIBLE_SETTER compiler/testData/diagnostics/tests/scopes/protectedVisibility/withSmartcast.kt:928 x1
@@ -1579,7 +1573,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/problems/multipleJavaCl
 VERDICT missed-error compiler/testData/diagnostics/tests/properties/inferenceFromGetters/blockBodyGetter.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/properties/inferenceFromGetters/members.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/properties/inferenceFromGetters/topLevel.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/properties/kt47621.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/properties/localPropertyExtensions.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/propertyVsField/propertyFieldShadow.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/rawTypes/kt57620.kt x1
@@ -1672,8 +1665,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/typealias/typealiasRhsR
 VERDICT missed-error compiler/testData/diagnostics/tests/unnamedParameterOnOverride.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/valueClasses/unsignedLiteralsWithoutArtifactOnClasspath.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/varargs/varargsAndOut1.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/visibility/invisibleSetterOfJavaClass.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/visibility/lackOfInvisibleSetterOfJavaClassInSamePackage.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/visibility/visibleDeclarationThroughInvisibleTypeAlias.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/when/intersectionExhaustivenessSimple.kt x1
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/annotations/JvmSyntheticOnDelegate.kt x1

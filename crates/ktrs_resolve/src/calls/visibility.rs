@@ -33,6 +33,9 @@ use super::{ContainingDeclaration, ExprKind, ResolutionHost};
 enum Decl {
     Callable(CallableSymbol),
     Class(ClassSymbol),
+    /// The setter of a property: its own visibility, everything else as `member` (the property,
+    /// or the Java method behind a `FirSyntheticPropertyAccessor`).
+    Setter { accessor: CallableSymbol, member: CallableSymbol, is_synthetic: bool },
 }
 
 /// What the visibility checks read of the dispatch receiver expression.
@@ -100,6 +103,30 @@ pub fn is_visible(host: &dyn ResolutionHost, symbol: CallableSymbol, candidate: 
     if let Some(field) = explicit_backing_field(host, symbol) {
         let receiver = candidate.dispatch_receiver().map(|d| receiver_of(host, &d.expr, d.resolved_type(host)));
         candidate.has_visible_backing_field.set(is_visible_with(host, field, receiver, false));
+    }
+    true
+}
+
+/// `shouldInvisibleSetterBeReported` of FirReassignmentAndInvisibleSetterChecker, negated:
+/// `visibilityChecker.isVisible(symbol.unwrapFakeOverrides().setterSymbol, ..., dispatchReceiver)`
+/// for the property a resolved assignment writes, with the dispatch receiver of its candidate.
+pub fn is_setter_visible(host: &dyn ResolutionHost, property: CallableSymbol, candidate: &Candidate) -> bool {
+    let property = member_scopes::unwrap_fake_overrides(property);
+    let Some(accessor) = property.data().accessors.get().and_then(|a| a.setter) else { return true };
+    // The setter of a synthetic property is the Java method (`FirSyntheticPropertyAccessor`).
+    let is_synthetic = property.kind() == CallableKind::SyntheticProperty;
+    let member = if is_synthetic { accessor } else { property };
+    let receiver = candidate.dispatch_receiver().map(|d| receiver_of(host, &d.expr, d.resolved_type(host)));
+    if !is_specific_declaration_visible(host, Decl::Setter { accessor, member, is_synthetic }, receiver.as_ref()) {
+        return false;
+    }
+    let session = host.session();
+    let mut parent = containing_non_local_class_of_callable(host, member, receiver.as_ref());
+    while let Some(c) = parent {
+        if !is_specific_declaration_visible(host, Decl::Class(c), None) {
+            return false;
+        }
+        parent = if c.class_id().is_local() { None } else { c.class_id().outer().and_then(|o| session.resolver.class_like(session.session, o)) };
     }
     true
 }
@@ -259,8 +286,9 @@ fn find_class_representation(host: &dyn ResolutionHost, t: TypeId, dispatch_rece
     }
 }
 
-fn visibility_of(decl: Decl) -> Visibility {
+fn visibility_of(host: &dyn ResolutionHost, decl: Decl) -> Visibility {
     match decl {
+        Decl::Setter { accessor, .. } => crate::visibility::callable_visibility(host.session().resolver, accessor),
         Decl::Callable(s) => s.data().status.get().map_or(Visibility::Public, |st| st.visibility),
         Decl::Class(c) => c.data().status.get().map_or(Visibility::Public, |st| st.visibility),
     }
@@ -268,7 +296,7 @@ fn visibility_of(decl: Decl) -> Visibility {
 
 fn origin_of(decl: Decl) -> Origin {
     match decl {
-        Decl::Callable(s) => s.data().origin,
+        Decl::Callable(s) | Decl::Setter { member: s, .. } => s.data().origin,
         Decl::Class(c) => c.data().origin,
     }
 }
@@ -276,14 +304,14 @@ fn origin_of(decl: Decl) -> Origin {
 /// `getOwnerLookupTag()`: the containing class of a member.
 fn owner_class(decl: Decl) -> Option<ClassId> {
     match decl {
-        Decl::Callable(s) => member_scopes::containing_class_lookup_tag(s),
+        Decl::Callable(s) | Decl::Setter { member: s, .. } => member_scopes::containing_class_lookup_tag(s),
         Decl::Class(c) => c.class_id().outer(),
     }
 }
 
 fn package_of(decl: Decl) -> FqName {
     match decl {
-        Decl::Callable(s) => s.data().id.package,
+        Decl::Callable(s) | Decl::Setter { member: s, .. } => s.data().id.package,
         Decl::Class(c) => c.class_id().package(),
     }
 }
@@ -298,18 +326,18 @@ fn use_site_module(host: &dyn ResolutionHost) -> ModuleKey {
 
 fn is_static(decl: Decl) -> bool {
     match decl {
-        Decl::Callable(s) => s.data().status.get().is_some_and(|st| st.has(sf::STATIC)),
+        Decl::Callable(s) | Decl::Setter { member: s, .. } => s.data().status.get().is_some_and(|st| st.has(sf::STATIC)),
         Decl::Class(_) => true,
     }
 }
 
 /// `isVariableOrNamedFunction()` (variables, named functions and property accessors).
 fn is_variable_or_named_function(decl: Decl) -> bool {
-    matches!(decl, Decl::Callable(s) if !matches!(s.kind(), CallableKind::Constructor | CallableKind::AnonymousFunction))
+    matches!(decl, Decl::Setter { .. }) || matches!(decl, Decl::Callable(s) if !matches!(s.kind(), CallableKind::Constructor | CallableKind::AnonymousFunction))
 }
 
 fn is_specific_declaration_visible(host: &dyn ResolutionHost, decl: Decl, receiver: Option<&Receiver>) -> bool {
-    match visibility_of(decl) {
+    match visibility_of(host, decl) {
         Visibility::Public | Visibility::Unknown | Visibility::Local => true,
         Visibility::Internal => {
             let m = module_of(decl);
@@ -374,13 +402,13 @@ fn can_see_private_member_of(host: &dyn ResolutionHost, decl: Decl, owner: Class
         return can_see_private_member_of(host, decl, companion_owner, receiver);
     }
     // Private static members are not accessible through a use-site dispatch receiver.
-    if let (Some(r), Decl::Callable(s), false) = (receiver, decl, is_static(decl)) {
+    if let (Some(r), Decl::Callable(s) | Decl::Setter { member: s, .. }, false) = (receiver, decl, is_static(decl)) {
         let Some(parameter_class) = dispatch_receiver_parameter_class(s) else { return true };
         let Some(star) = star_projected(host, parameter_class, true) else { return true };
         if find_class_representation(host, r.ty, star) != Some(parameter_class) {
             return false;
         }
-        if visibility_of(decl) == Visibility::PrivateToThis && r.this_bound != Some(Some(parameter_class)) {
+        if visibility_of(host, decl) == Visibility::PrivateToThis && r.this_bound != Some(Some(parameter_class)) {
             return false;
         }
     }
@@ -408,9 +436,9 @@ fn is_subclass_of(host: &dyn ResolutionHost, class: ClassSymbol, owner: ClassId)
 /// `canSeeProtectedMemberOf(usedSymbol, containingDeclarationOfUseSite, dispatchReceiver, ...)`.
 fn can_see_protected_member_of(host: &dyn ResolutionHost, decl: Decl, owner: ClassId, receiver: Option<&Receiver>) -> bool {
     // The dispatch receiver is not relevant for protected statics.
-    let is_static = matches!(decl, Decl::Callable(s) if s.data().status.get().is_some_and(|st| st.has(sf::STATIC)));
+    let is_static = !matches!(decl, Decl::Class(_)) && is_static(decl);
     let receiver = receiver.filter(|_| !is_static);
-    let is_synthetic_property = matches!(decl, Decl::Callable(s) if s.kind() == CallableKind::SyntheticProperty);
+    let is_synthetic_property = matches!(decl, Decl::Callable(s) if s.kind() == CallableKind::SyntheticProperty) || matches!(decl, Decl::Setter { is_synthetic: true, .. });
     if can_see_private_member_of(host, decl, owner, receiver) {
         return true;
     }

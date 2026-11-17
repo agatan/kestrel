@@ -17,8 +17,6 @@
 //! - `isConflictingError` does not look at the candidates of an erroneous reference: an
 //!   erroneous left-hand side never reports VARIABLE_EXPECTED here (its resolution error is
 //!   reported).
-//! - INVISIBLE_SETTER does not check the dispatch receiver ([`is_setter_visible`]): a setter
-//!   that its class makes visible for some receiver is taken to be visible.
 //! - A substitution override that only changes the dispatch receiver type stands for its
 //!   original (`crate::body::cfa::unwrap_receiver_only_substitution_override`).
 
@@ -36,7 +34,7 @@ pub fn reassignment_and_invisible_setter_checker(ctx: &CheckerContext<'_>, e: &E
     let lvalue = e.at(*lvalue);
     let access = unwrap_lvalue(lvalue);
     let reference = lvalue_reference(lvalue);
-    check_invisible_setter(ctx, lvalue, reference, reporter);
+    check_invisible_setter(ctx, lvalue, access, reference, reporter);
     check_val_reassignment_via_backing_field(ctx, lvalue, reference, reporter);
     check_val_reassignment_on_value_parameter_or_enum_entry(lvalue, reference, reporter);
     check_variable_expected(lvalue, access, reference, reporter);
@@ -147,68 +145,34 @@ fn is_var(ctx: &CheckerContext<'_>, c: CallableSymbol) -> bool {
     }
 }
 
-/// `checkInvisibleSetter`.
-fn check_invisible_setter(ctx: &CheckerContext<'_>, lvalue: ExprNode<'_>, reference: Option<&Reference>, reporter: &mut Reporter<'_>) {
+/// `checkInvisibleSetter`: `shouldInvisibleSetterBeReported` is decided by resolution
+/// (`calls::visibility::is_setter_visible`), which has the dispatch receiver and the scopes.
+fn check_invisible_setter(ctx: &CheckerContext<'_>, lvalue: ExprNode<'_>, access: Option<ExprNode<'_>>, reference: Option<&Reference>, reporter: &mut Reporter<'_>) {
     // `calleeReference.isVisibilityError`: the invisible property itself is reported.
     if matches!(reference, Some(Reference::ResolvedError(_))) {
         return;
     }
     let Some(property) = resolved_callable_of(reference) else { return };
-    if !matches!(property.kind(), CallableKind::Property) {
+    if !matches!(property.kind(), CallableKind::Property | CallableKind::SyntheticProperty) {
         return;
     }
-    let Some(setter) = unwrap_fake_overrides(property).data().accessors.get().and_then(|a| a.setter) else { return };
-    if is_setter_visible(ctx, setter) {
+    let Some(access) = access else { return };
+    let (ExprKind::QualifiedAccess { resolved: Some(resolved), .. } | ExprKind::Call { resolved: Some(resolved), .. }) = &access.expr.kind else { return };
+    let Some(body) = access.arena.body_id() else { return };
+    if !resolved.non_fatal_diagnostics.iter().any(|d| matches!(ctx.bodies.cone(body, *d), Some(crate::body::cone::ConeDiagnostic::InvisibleSetter))) {
         return;
     }
-    let visibility = match crate::visibility::callable_visibility(ctx.r, setter) {
-        Visibility::Unknown | Visibility::Local => return,
-        v => crate::checkers::renderers::visibility(v),
+    // `callableSymbol.setterSymbol?.visibility ?: Visibilities.Private`
+    let visibility = match unwrap_fake_overrides(property).data().accessors.get().and_then(|a| a.setter).map(|setter| crate::visibility::callable_visibility(ctx.r, setter)) {
+        Some(Visibility::Unknown | Visibility::Local) => return,
+        Some(v) => crate::checkers::renderers::visibility(v),
+        None => crate::checkers::renderers::visibility(Visibility::Private),
     };
     reporter.report(
         lvalue.expr.source,
         "INVISIBLE_SETTER",
         vec![property.name().as_str().to_string(), visibility.to_string(), name_of_declaration_or_file(property.data().id.class)],
     );
-}
-
-/// `FirVisibilityChecker.isVisible(setterSymbol, ...)` without the checks of the dispatch
-/// receiver (a `private` or `protected` setter is taken to be visible wherever its class makes
-/// it visible for some receiver: no diagnostic rather than a false one).
-fn is_setter_visible(ctx: &CheckerContext<'_>, setter: CallableSymbol) -> bool {
-    use ktrs_sema::name::ClassId;
-    let containing: Vec<ClassId> = ctx.containing_declarations.iter().filter_map(|c| match c.symbol { Some(Sym::Class(k)) => Some(k.class_id()), _ => None }).collect();
-    // `ownerIfCompanion`: the members of a companion are as visible as those of its class.
-    let owner_if_companion = |class: ClassId| -> ClassId {
-        match (class.outer(), ctx.r.class_like(ctx.session, class)) {
-            (Some(outer), Some(symbol)) if !class.is_local() && ctx.r.is_companion(symbol) => outer,
-            _ => class,
-        }
-    };
-    let can_see_private = |owner: ClassId| containing.contains(&owner_if_companion(owner));
-    match crate::visibility::callable_visibility(ctx.r, setter) {
-        Visibility::Public | Visibility::Unknown | Visibility::Local => true,
-        // `internal`: the same module or a friend module (also one given as binaries).
-        Visibility::Internal => match setter.data().origin {
-            Origin::Library { root } | Origin::Java { root } => ctx.r.session(ctx.session).providers.friend_roots.contains(&root),
-            origin => origin.session().is_some_and(|s| s == ctx.session || ctx.r.session(ctx.session).friends.contains(&s)),
-        },
-        Visibility::Private | Visibility::PrivateToThis => match setter.data().dispatch_class {
-            Some(owner) => can_see_private(owner),
-            None => matches!(setter.data().origin, Origin::Source { file, .. } if file == ctx.file.id),
-        },
-        Visibility::Protected | Visibility::ProtectedAndPackage | Visibility::PackagePrivate => match setter.data().dispatch_class {
-            Some(owner) => {
-                let star = |id: ClassId| {
-                    let n = ctx.r.class_like(ctx.session, id).map_or(0, |s| s.data().type_parameters.len());
-                    ktrs_sema::types::TypeId::class(id, std::iter::repeat_n(ktrs_sema::types::Projection::Star, n).collect::<smallvec::SmallVec<_>>(), false)
-                };
-                let is_subclass_of = |class: ClassId, of: ClassId| class == of || crate::checkers::helpers::is_subtype_of(ctx, star(class), star(of));
-                can_see_private(owner) || containing.iter().any(|c| is_subclass_of(*c, owner) || is_subclass_of(*c, owner_if_companion(owner)))
-            }
-            None => true,
-        },
-    }
 }
 
 /// `checkValReassignmentViaBackingField`: `field = ...` in the getter of a `val`.

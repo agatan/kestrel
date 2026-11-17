@@ -218,6 +218,7 @@ impl BodyResolver {
                     let kind = self.resolved_reference_kind(&candidate);
                     self.set_callee(id, Reference::ResolvedNamed { name, symbol: s, kind, source });
                     self.write_receivers_of_candidate(id, &candidate);
+                    self.record_invisible_setter(id, &candidate);
                     self.store_type_from_callee(id, is_lhs_of_assignment);
                 }
                 None => {
@@ -233,6 +234,7 @@ impl BodyResolver {
                 self.calls.candidates.push(c.clone());
                 self.calls.candidate_of.insert(r, c.clone());
                 self.set_callee(id, Reference::WithCandidate { name, candidate: cid, error: None, source });
+                self.record_invisible_setter(id, &c);
                 let t = completion::initial_type_of_candidate(&*self, &c);
                 self.set_ty(id, t);
             }
@@ -249,6 +251,28 @@ impl BodyResolver {
                 self.set_ty(id, t);
             }
         }
+    }
+
+    /// Marks an access of a property whose setter is not visible here
+    /// (`FirReassignmentAndInvisibleSetterChecker.shouldInvisibleSetterBeReported`). Every access
+    /// is marked, not only those resolved as the left-hand side of an assignment: `a.x += 1` and
+    /// `a.x++` assign to an access resolved as a read.
+    fn record_invisible_setter(&mut self, id: ExprId, c: &CandidateRef) {
+        use ktrs_sema::hir::Visibility;
+        use ktrs_sema::symbols::CallableKind;
+        let crate::calls::candidate::CandidateSymbol::Callable(property) = c.symbol() else { return };
+        if !matches!(property.kind(), CallableKind::Property | CallableKind::SyntheticProperty) {
+            return;
+        }
+        let Some(setter) = crate::member_scopes::unwrap_fake_overrides(property).data().accessors.get().and_then(|a| a.setter) else { return };
+        if matches!(crate::visibility::callable_visibility(self.r, setter), Visibility::Public | Visibility::Unknown | Visibility::Local) {
+            return;
+        }
+        if crate::calls::visibility::is_setter_visible(&*self, property, c) {
+            return;
+        }
+        let d = self.cone(ConeDiagnostic::InvisibleSetter);
+        self.access_mut(id).non_fatal_diagnostics.push(d);
     }
 
     /// Receivers, context arguments and non-fatal diagnostics of a candidate resolved without
