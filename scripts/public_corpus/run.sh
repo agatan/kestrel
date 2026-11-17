@@ -3,15 +3,17 @@
 # (contract property C1, see docs/STATUS.md and scripts/public_corpus/README.md):
 #   scripts/public_corpus/run.sh <project-dir> [<out-dir>]
 # Nothing in the project is edited: the `dev.ktrs` plugin of this checkout's gradle-plugin/ is
-# applied by an init script. Steps (STEPS="model kotlinc ktrs diff" by default; a rerun after a
-# ktrs fix needs only STEPS="ktrs diff"):
+# applied by an init script. Steps (STEPS="model kotlinc detekt ktrs diff" by default; a rerun
+# after a ktrs fix needs only STEPS="ktrs diff"):
 #   model    build the plugin jar, `gradlew ktrsModel` (exports build/ktrs/model.json and builds
 #            the classpath artifacts the model needs)
 #   kotlinc  every compile task of the model with `--rerun-tasks --continue`: kotlinc's e:/w: lines
+#   detekt   every detekt task of the model with `--continue` and XML reports: detekt's findings
 #   ktrs     `target/release/ktrs check` (under scripts/heavy.sh) on the exported model
-#   diff     diagnostics of both sides by file:line:col, severity and message (diff.py)
+#   diff     diagnostics of both sides by file:line:col, severity and message (diff.py), and lint
+#            findings by file:line:col and rule when the detekt step ran (lint_diff.py)
 # Outputs in <out-dir> (default <project-dir>/build/ktrs-public-corpus): init.gradle, model.log,
-# kotlinc.log, ktrs.out, ktrs.err, report.txt. Exit status 1 when the diagnostics differ.
+# kotlinc.log, detekt.log, ktrs.out, ktrs.err, report.txt, lint_report.txt. Exit status 1 when the diagnostics differ.
 # KTRS_BIN=<binary> checks with another ktrs; KTRS_GRADLE=<gradle> builds the plugin with another
 # Gradle (default: the newest distribution under ~/.gradle/wrapper/dists). GRADLE_ARGS are added to
 # both gradlew runs, e.g. GRADLE_ARGS=-Porg.gradle.java.installations.paths=<jdk17 home> for a
@@ -23,7 +25,7 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 out=${2:-$project/build/ktrs-public-corpus}
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
-steps=${STEPS:-model kotlinc ktrs diff}
+steps=${STEPS:-model kotlinc detekt ktrs diff}
 ktrs=${KTRS_BIN:-$root/target/release/ktrs}
 model=$project/build/ktrs/model.json
 [ -x "$project/gradlew" ] || { echo "$project has no gradlew" >&2; exit 2; }
@@ -60,6 +62,22 @@ for c in json.load(open(sys.argv[1]))["compilations"]:
     printf '%s\n' "$tasks" > "$out/kotlinc.tasks"
 fi
 
+if has_step detekt; then
+    tasks=$(python3 -I -c 'import json,sys
+for t in json.load(open(sys.argv[1])).get("detekt", []):
+    print((t["project"].rstrip(":") + ":" + t["task"]))' "$model" | sort -u)
+    if [ -n "$tasks" ]; then
+        echo "detekt: $(printf '%s\n' "$tasks" | wc -l | tr -d ' ') tasks" >&2
+        set +e
+        # shellcheck disable=SC2086 # one word per task path and argument
+        (cd "$project" && ./gradlew --console=plain ${GRADLE_ARGS:-} --init-script "$root/scripts/public_corpus/detekt-reports.gradle" -Pktrs.detektReports="$out/detekt-reports.tsv" --no-configuration-cache --continue $tasks) > "$out/detekt.log" 2>&1
+        echo "exit $?" > "$out/detekt.rc"
+        set -e
+    else
+        rm -f "$out/detekt.rc"
+    fi
+fi
+
 if has_step ktrs; then
     [ -x "$ktrs" ] || { echo "no ktrs binary at $ktrs (scripts/heavy.sh cargo build --release -p ktrs)" >&2; exit 2; }
     echo "ktrs: $ktrs check $project" >&2
@@ -70,6 +88,10 @@ if has_step ktrs; then
 fi
 
 if has_step diff; then
+    if [ -f "$out/detekt.rc" ]; then
+        python3 -I "$root/scripts/public_corpus/lint_diff.py" "$out" "$project" > "$out/lint_report.txt"
+        cat "$out/lint_report.txt"
+    fi
     python3 -I "$root/scripts/public_corpus/diff.py" "$out" "$project" > "$out/report.txt"
     cat "$out/report.txt"
     [ "$(tail -1 "$out/report.txt")" = "RESULT: identical" ]

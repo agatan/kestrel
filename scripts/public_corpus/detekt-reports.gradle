@@ -1,0 +1,28 @@
+// Init script of run.sh's detekt step: enables the checkstyle-format XML report of every detekt
+// task (detekt 1.x: `xml`, 2.x: `checkstyle`) and records where each task writes it, one
+// `<task path> TAB <report file>` line per task, into the file named by -Pktrs.detektReports.
+// Nested builds (buildSrc, included builds) run init scripts too, without the property: their
+// tasks are not in the model.
+def recordsPath = gradle.startParameter.projectProperties['ktrs.detektReports']
+if (recordsPath == null) {
+    return
+}
+def records = new File(recordsPath)
+records.text = ''
+// The analysis task class only (not DetektCreateBaselineTask, ...); Gradle decorates the class.
+def isDetekt = { t -> t.class.name ==~ /(io\.gitlab\.arturbosch\.detekt|dev\.detekt\.gradle)\.Detekt(_Decorated)?/ }
+gradle.projectsEvaluated {
+    allprojects { p ->
+        p.tasks.matching(isDetekt).each { t ->
+            (t.class.name.startsWith('dev.detekt') ? t.reports.checkstyle : t.reports.xml).required.set(true)
+        }
+    }
+}
+// detekt 1.x derives the default location (`<reportsDir>/<source set or task>.xml`) in
+// `xmlReportFile`; 2.x sets it as the convention of `outputLocation`.
+gradle.taskGraph.whenReady { graph ->
+    graph.allTasks.findAll(isDetekt).each { t ->
+        def file = t.class.name.startsWith('dev.detekt') ? t.reports.checkstyle.outputLocation.get() : t.xmlReportFile.get()
+        records << t.path + '\t' + file.asFile.absolutePath + '\n'
+    }
+}

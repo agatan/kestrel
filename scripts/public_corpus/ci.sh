@@ -13,6 +13,8 @@ repo=$(printf '%s' "$line" | cut -f2)
 rev=$(printf '%s' "$line" | cut -f3)
 expected=$(printf '%s' "$line" | cut -f4)
 jdks=$(printf '%s' "$line" | cut -f5)
+max_extra=$(printf '%s' "$line" | cut -f6)
+max_missed=$(printf '%s' "$line" | cut -f7)
 dir=$2/$1
 if [ ! -d "$dir/.git" ]; then
     git init -q "$dir"
@@ -34,3 +36,21 @@ set -e
 result=$(tail -1 "$dir/build/ktrs-public-corpus/report.txt")
 [ "$result" = "RESULT: $expected" ] || { echo "$1: $result, expected RESULT: $expected" >&2; exit 1; }
 echo "$1: $result"
+# Lint: ktrs's findings against the project's own detekt, within the budget of projects.tsv
+# (extra and missed findings; `-` for a project without detekt tasks).
+lint=$dir/build/ktrs-public-corpus/lint_report.txt
+if [ "$max_extra" = - ]; then
+    [ ! -f "$lint" ] || { echo "$1: has detekt tasks but no lint budget in projects.tsv: $(tail -1 "$lint")" >&2; exit 1; }
+    exit 0
+fi
+[ -f "$lint" ] || { echo "$1: no lint report (no detekt task ran)" >&2; exit 1; }
+summary=$(tail -1 "$lint")
+echo "$1: $summary"
+extra=$(printf '%s' "$summary" | sed -nE 's/^LINT: .* extra ([0-9]+) missed ([0-9]+)$/\1/p')
+missed=$(printf '%s' "$summary" | sed -nE 's/^LINT: .* extra ([0-9]+) missed ([0-9]+)$/\2/p')
+[ -n "$extra" ] || { echo "$1: lint comparison not trustworthy: $summary" >&2; exit 1; }
+[ "$extra" -le "$max_extra" ] && [ "$missed" -le "$max_missed" ] ||
+    { echo "$1: lint differences above the budget (extra <= $max_extra, missed <= $max_missed)" >&2; exit 1; }
+if [ "$extra" -lt "$max_extra" ] || [ "$missed" -lt "$max_missed" ]; then
+    echo "$1: lint differences below the budget: lower it in projects.tsv to $extra / $missed"
+fi

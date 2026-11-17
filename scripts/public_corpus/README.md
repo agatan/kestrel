@@ -11,7 +11,9 @@ STEPS="ktrs diff" scripts/public_corpus/run.sh <checkout>              # after a
 
 `run.sh` applies the `dev.ktrs` plugin of this checkout through an init script (the project is not
 edited), exports the model with `gradlew ktrsModel`, runs every compile task of the model with
-`--rerun-tasks --continue` (kotlinc's `e:`/`w:` lines are the oracle), runs
+`--rerun-tasks --continue` (kotlinc's `e:`/`w:` lines are the oracle), runs every detekt task of the
+model with checkstyle-format reports enabled (`detekt-reports.gradle`; the project's own detekt is
+the lint oracle, compared by `lint_diff.py` by file:line:col and rule into `lint_report.txt`), runs
 `target/release/ktrs check` under `scripts/heavy.sh`, and diffs the diagnostics by
 `file:line:col`, severity and the first line of the message (`diff.py`). It exits 1 when they
 differ. `report.txt` ends with `RESULT: identical`, `same diagnostics, other messages` (a text that
@@ -25,8 +27,11 @@ Needs JDK 21 on `JAVA_HOME`, network for the first Gradle run, and a Gradle dist
 ## In CI
 
 `projects.tsv` pins each project (repository, revision, the expected last line of `report.txt`,
-extra JDK toolchains). `ci.sh <name> <work-dir>` clones it fresh at that revision, runs `run.sh`
-and fails unless the report ends with the expected result; the `public-corpus` job of
+extra JDK toolchains, and a budget of lint differences: findings ktrs reports and the project's own
+detekt does not, and the reverse; `-` for a project without detekt tasks). `ci.sh <name> <work-dir>` clones it fresh at that revision, runs `run.sh`
+and fails unless the report ends with the expected result and the lint differences
+(`lint_report.txt`, last line `LINT: detekt <n> ktrs <n> matched <n> extra <n> missed <n>`) are
+within the budget; it says when they fall below it, so the budget only goes down; the `public-corpus` job of
 `.github/workflows/ci.yml` runs it nightly and on manual dispatch for every project. A new
 project needs a row there and in the job's matrix.
 
