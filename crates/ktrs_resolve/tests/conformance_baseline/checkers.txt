@@ -139,10 +139,6 @@ FN EMPTY_CHARACTER_LITERAL compiler/testData/diagnostics/tests/CharacterLiterals
 FN ERROR_SUPPRESSION compiler/testData/diagnostics/tests/suppressExposedPropertyTypeInConstructor.kt:121 x1
 FN ERROR_SUPPRESSION compiler/testData/diagnostics/tests/suppressExposedPropertyTypeInPrivateConstructor.kt:129 x1
 FN EXPOSED_PROPERTY_TYPE_IN_CONSTRUCTOR_ERROR compiler/testData/diagnostics/tests/suppressExposedPropertyTypeInPrivateConstructor.kt:304 x1
-FN EXPRESSION_EXPECTED_PACKAGE_FOUND compiler/testData/diagnostics/tests/callableReference/packageInLhs.kt:111 x1
-FN EXPRESSION_EXPECTED_PACKAGE_FOUND compiler/testData/diagnostics/tests/callableReference/packageInLhs.kt:39 x1
-FN EXPRESSION_EXPECTED_PACKAGE_FOUND compiler/testData/diagnostics/tests/callableReference/packageInLhs.kt:57 x1
-FN EXPRESSION_EXPECTED_PACKAGE_FOUND compiler/testData/diagnostics/tests/callableReference/packageInLhs.kt:97 x1
 FN EXPRESSION_EXPECTED_PACKAGE_FOUND compiler/testData/diagnostics/testsWithStdLib/annotations/jvmPackageName/incorrectJvmPackageName.kt:21 x1
 FN EXTERNAL_DECLARATION_CANNOT_HAVE_BODY compiler/testData/diagnostics/tests/modifiers/anonymousFunctionWithModifiersInStatementPosition.kt:111 x1
 FN FINAL_SUPERTYPE compiler/testData/diagnostics/tests/innerClasses/innerInsideNestedSealed.kt:117 x1
@@ -1312,7 +1308,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/callableReference/funct
 VERDICT missed-error compiler/testData/diagnostics/tests/callableReference/function/topLevelFromExtension.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/callableReference/function/topLevelFromExtensionInClass.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/callableReference/function/topLevelFromTopLevel.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/callableReference/packageInLhs.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/callableReference/property/accessViaSubclass.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/callableReference/property/backingField.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/callableReference/property/extensionPropertyOnNullable.kt x1
