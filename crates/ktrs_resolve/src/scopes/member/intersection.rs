@@ -322,8 +322,9 @@ impl TypeIntersectionScopeContext {
             if b_var && !b_subtypes_a {
                 return None;
             }
-            // `hasExplicitBackingField` (experimental explicit backing fields) is never set.
-            result = merge(a_var, b_var, result)?;
+            let has_explicit_backing_field = |s: CallableSymbol| s.kind() == CallableKind::Property && super::explicit_backing_field_of(env, s).is_some();
+            let by_explicit_backing_field = merge(has_explicit_backing_field(a_sym), has_explicit_backing_field(b_sym), result)?;
+            result = merge(a_var, b_var, by_explicit_backing_field)?;
         } else {
             panic!("Unexpected callable: {:?}", a_sym.kind());
         }

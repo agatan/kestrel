@@ -516,7 +516,25 @@ impl Runner {
             let first = msg.lines().next().unwrap_or_default();
             out.report.push_str(&format!("INTERNAL {}: {first}\n", path.display()));
         }
-        let actual = &resolved.diagnostics;
+        // Scored as kotlinc reports them: after effective severities and `@Suppress`.
+        let settings = ktrs_resolve::checkers::factory::DiagnosticSettings::default();
+        let file_ids: Vec<ktrs_sema::hir::FileId> = (0..resolved.trees.len() as u32).map(ktrs_sema::hir::FileId::new).collect();
+        let trees = &resolved.trees;
+        let finished = ktrs_resolve::checkers::finish_files(
+            resolved.phase,
+            &|f: ktrs_sema::hir::FileId| &trees[f.idx()],
+            &file_ids,
+            &|_| &settings,
+            resolved.diagnostics.iter().map(|(d, _)| d.clone()).collect(),
+        );
+        let actual: Vec<(ktrs_resolve::diagnostics::Diagnostic, Option<(u32, u32)>)> = finished
+            .into_iter()
+            .map(|d| {
+                let range = d.range(&trees[d.file.idx()]);
+                (d, range)
+            })
+            .collect();
+        let actual = &actual;
         if dump {
             eprintln!("CASE {}", path.display());
             for (d, r) in actual {

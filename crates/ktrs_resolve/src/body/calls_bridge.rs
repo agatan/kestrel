@@ -215,12 +215,7 @@ impl BodyResolver {
             NamedReference::Resolved { name, symbol, source, candidate } => match candidate_symbol_to_resolved(symbol) {
                 Some(s) => {
                     // `isExplicitBackingFieldAccess`: `buildExplicitBackingFieldReference`.
-                    let kind = match candidate.symbol() {
-                        crate::calls::candidate::CandidateSymbol::Callable(p) if crate::calls::visibility::explicit_backing_field(self, p).is_some() => {
-                            ResolvedReferenceKind::PropertyWithExplicitBackingField { has_visible_backing_field: candidate.has_visible_backing_field.get() }
-                        }
-                        _ => ResolvedReferenceKind::Plain,
-                    };
+                    let kind = self.resolved_reference_kind(&candidate);
                     self.set_callee(id, Reference::ResolvedNamed { name, symbol: s, kind, source });
                     self.write_receivers_of_candidate(id, &candidate);
                     self.store_type_from_callee(id, is_lhs_of_assignment);
@@ -533,21 +528,36 @@ impl BodyResolver {
             Some(Reference::WithCandidate { error, .. }) => *error,
             _ => None,
         };
-        let callee = self.resolved_callee_of_write(e, name, source, previous_error, c.callee.clone());
+        let callee = self.resolved_callee_of_write(e, name, source, previous_error, &c.candidate, c.callee.clone());
         if self.callee_of(e).is_some() {
             self.set_callee(e, callee);
         }
         self.write_call_results(e, c);
     }
 
+    /// `isExplicitBackingFieldAccess`: `buildExplicitBackingFieldReference` or a plain resolved
+    /// reference.
+    fn resolved_reference_kind(&mut self, candidate: &crate::calls::candidate::Candidate) -> ResolvedReferenceKind {
+        let crate::calls::candidate::CandidateSymbol::Callable(p) = candidate.symbol() else { return ResolvedReferenceKind::Plain };
+        let Some(field) = crate::calls::visibility::explicit_backing_field(self, p) else { return ResolvedReferenceKind::Plain };
+        let has_visible_backing_field = candidate.has_visible_backing_field.get();
+        if has_visible_backing_field {
+            // `processBackingFieldAccess` reads the field's type
+            // (`returnTypeCalculator.tryCalculateReturnType`): a field of a local class member
+            // declared further down is resolved first.
+            self.jump_to_local_class_member_owning(field, crate::member_scopes::original_or_self(p));
+        }
+        ResolvedReferenceKind::PropertyWithExplicitBackingField { has_visible_backing_field }
+    }
+
     /// `FirNamedReferenceWithCandidate.toResolvedReference()` of a written call.
-    pub(super) fn resolved_callee_of_write(&mut self, e: ExprId, name: ktrs_sema::name::Name, source: Source, previous_error: Option<ktrs_sema::hir::ConeDiagnosticId>, callee: completion::results::CalleeWrite) -> Reference {
+    pub(super) fn resolved_callee_of_write(&mut self, e: ExprId, name: ktrs_sema::name::Name, source: Source, previous_error: Option<ktrs_sema::hir::ConeDiagnosticId>, candidate: &crate::calls::candidate::Candidate, callee: completion::results::CalleeWrite) -> Reference {
         match callee {
             completion::results::CalleeWrite::Resolved(s) => match candidate_symbol_to_resolved(s) {
                 Some(symbol) => match previous_error {
                     // `FirErrorReferenceWithCandidate.toResolvedReference()` keeps the diagnostic.
                     Some(d) => Reference::ResolvedError(Box::new(ktrs_sema::hir::ResolvedErrorReference { name, symbol, diagnostic: d, source })),
-                    None => Reference::ResolvedNamed { name, symbol, kind: ResolvedReferenceKind::Plain, source },
+                    None => Reference::ResolvedNamed { name, symbol, kind: self.resolved_reference_kind(candidate), source },
                 },
                 None if previous_error.is_some() => Reference::ConeError { name, diagnostic: previous_error.expect("error"), source },
                 None => {

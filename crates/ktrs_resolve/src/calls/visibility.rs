@@ -107,13 +107,16 @@ pub fn is_visible(host: &dyn ResolutionHost, symbol: CallableSymbol, candidate: 
 /// `getBackingFieldIfApplicable`: the explicit backing field (`field = ...`) of a source property
 /// (`unwrapFakeOverridesAccountingForExplicitBackingFields`).
 pub fn explicit_backing_field(host: &dyn ResolutionHost, symbol: CallableSymbol) -> Option<CallableSymbol> {
-    let property = member_scopes::original_or_self(symbol);
-    if property.kind() != CallableKind::Property {
-        return None;
+    // `unwrapFakeOverridesAccountingForExplicitBackingFields`: explicit fields of intersection
+    // overrides point to the proper bases themselves, unlike other fake overrides.
+    let mut property = symbol;
+    while member_scopes::is_substitution_override(property) {
+        match property.data().original {
+            Some(o) => property = o,
+            None => break,
+        }
     }
-    let field = property.data().accessors.get()?.backing_field?;
-    let decl = member_scopes::source_decl(host.session().scope_session.env, field.data().origin)?;
-    matches!(decl.kind, ktrs_sema::hir::DeclKind::BackingField { is_default: false, .. }).then_some(field)
+    member_scopes::explicit_backing_field_of(host.session().scope_session.env, property)
 }
 
 fn is_visible_declaration(host: &dyn ResolutionHost, symbol: CallableSymbol, candidate: &Candidate) -> bool {
