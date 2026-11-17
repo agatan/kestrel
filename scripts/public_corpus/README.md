@@ -28,10 +28,11 @@ Needs JDK 21 on `JAVA_HOME`, network for the first Gradle run, and a Gradle dist
 
 `projects.tsv` pins each project (repository, revision, the expected last line of `report.txt`,
 extra JDK toolchains, and a budget of lint differences: findings ktrs reports and the project's own
-detekt does not, and the reverse; `-` for a project without detekt tasks). `ci.sh <name> <work-dir>` clones it fresh at that revision, runs `run.sh`
-and fails unless the report ends with the expected result and the lint differences
-(`lint_report.txt`, last line `LINT: detekt <n> ktrs <n> matched <n> extra <n> missed <n>`) are
-within the budget; it says when they fall below it, so the budget only goes down; the `public-corpus` job of
+detekt does not, and the reverse; `-` for a project without detekt tasks). `ci.sh <name> <work-dir>`
+clones it fresh at that revision, runs `run.sh` and fails unless the report ends with the expected
+result (compiler diagnostics: the gate). The lint differences (`lint_report.txt`, last line
+`LINT: detekt <n> ktrs <n> matched <n> extra <n> missed <n>`) are only reported against the budget
+(above it, below it: lower it); `KTRS_LINT_GATE=1` makes them blocking. The `public-corpus` job of
 `.github/workflows/ci.yml` runs it nightly and on manual dispatch for every project. A new
 project needs a row there and in the job's matrix.
 

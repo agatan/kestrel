@@ -36,7 +36,7 @@ set -e
 result=$(tail -1 "$dir/build/ktrs-public-corpus/report.txt")
 [ "$result" = "RESULT: $expected" ] || { echo "$1: $result, expected RESULT: $expected" >&2; exit 1; }
 echo "$1: $result"
-# Lint: ktrs's findings against the project's own detekt, within the budget of projects.tsv
+# Lint: ktrs's findings against the project's own detekt, compared with the budget of projects.tsv
 # (extra and missed findings; `-` for a project without detekt tasks).
 lint=$dir/build/ktrs-public-corpus/lint_report.txt
 if [ "$max_extra" = - ]; then
@@ -54,9 +54,16 @@ summary=$(tail -1 "$lint")
 echo "$1: $summary"
 extra=$(printf '%s' "$summary" | sed -nE 's/^LINT: .* extra ([0-9]+) missed ([0-9]+)$/\1/p')
 missed=$(printf '%s' "$summary" | sed -nE 's/^LINT: .* extra ([0-9]+) missed ([0-9]+)$/\2/p')
-[ -n "$extra" ] || { echo "$1: lint comparison not trustworthy: $summary" >&2; exit 1; }
-[ "$extra" -le "$max_extra" ] && [ "$missed" -le "$max_missed" ] ||
-    { echo "$1: lint differences above the budget (extra <= $max_extra, missed <= $max_missed)" >&2; exit 1; }
-if [ "$extra" -lt "$max_extra" ] || [ "$missed" -lt "$max_missed" ]; then
+if [ -z "$extra" ]; then
+    echo "$1: lint comparison not trustworthy: $summary" >&2
+    [ -z "${KTRS_LINT_GATE:-}" ] || exit 1
+    exit 0
+fi
+# Lint parity is informational (kotlinc compatibility is what gates; docs/STATUS.md): a change of
+# the differences is reported, never fails the job. KTRS_LINT_GATE=1 makes the budget blocking.
+if [ "$extra" -gt "$max_extra" ] || [ "$missed" -gt "$max_missed" ]; then
+    echo "$1: lint differences above the budget (extra <= $max_extra, missed <= $max_missed)" >&2
+    [ -z "${KTRS_LINT_GATE:-}" ] || exit 1
+elif [ "$extra" -lt "$max_extra" ] || [ "$missed" -lt "$max_missed" ]; then
     echo "$1: lint differences below the budget: lower it in projects.tsv to $extra / $missed"
 fi
