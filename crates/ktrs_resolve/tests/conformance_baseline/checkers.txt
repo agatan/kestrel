@@ -1646,7 +1646,6 @@ FP UPPER_BOUND_VIOLATED compiler/testData/diagnostics/tests/platformTypes/compar
 FP UPPER_BOUND_VIOLATED compiler/testData/diagnostics/tests/upperBoundViolatedImplicitTypeArgumentsWithBuilders.kt:1047 x1
 FP UPPER_BOUND_VIOLATED compiler/testData/diagnostics/tests/upperBoundViolatedImplicitTypeArgumentsWithBuilders.kt:1986 x1
 FP VIRTUAL_MEMBER_HIDDEN compiler/testData/diagnostics/tests/headerMode/classDeclaration.kt:1029 x1
-FP VIRTUAL_MEMBER_HIDDEN compiler/testData/diagnostics/tests/targetedBuiltIns/backwardCompatibility/hashMapGetOrDefault.kt:185 x1
 FP VIRTUAL_MEMBER_HIDDEN compiler/testData/diagnostics/tests/testsWithJava17/newListMethods.kt:139 x1
 FP VIRTUAL_MEMBER_HIDDEN compiler/testData/diagnostics/tests/testsWithJava17/newListMethods.kt:98 x1
 FP WRONG_ANNOTATION_TARGET compiler/testData/diagnostics/tests/contextSensitiveResolutionUsingExpectedType/callArgumentPosition/annotationArguments.kt:580 x1
@@ -1728,12 +1727,10 @@ VERDICT false-error compiler/testData/diagnostics/tests/inference/pcla/oneParame
 VERDICT false-error compiler/testData/diagnostics/tests/innerClasses/inCallableReferenceLHS/misplacedArgumentsInChain.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/intersectionWithMultipleDefaultsInJavaOverriddenByIntersectionInKotlin.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/j+k/types/upperBoundsCheckAgainstSelfTypeInJava.kt x1
-VERDICT false-error compiler/testData/diagnostics/tests/jvm/nothingToOverrideWithRawParameter.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/numbers/kt41679.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/override/overridesWithFlexibleBase.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/override/overridesWithFlexibleBase3.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/platformTypes/comparingWithWrongNullability.kt x1
-VERDICT false-error compiler/testData/diagnostics/tests/targetedBuiltIns/backwardCompatibility/hashMapGetOrDefault.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/unqualifiedEnum/correctJava.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/unqualifiedEnum/nested.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/unqualifiedEnum/typeAlias.kt x1
@@ -1920,6 +1917,14 @@ VERDICT missed-error compiler/testData/diagnostics/tests/java8Overrides/implemen
 VERDICT missed-error compiler/testData/diagnostics/tests/java8Overrides/overridingMethodOfAnyChain.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/java8Overrides/overridingMethodOfAnyDiamond.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/jvm/dataClassNonPublicConstructor/dataClassInternalConstructorUsageWillBecomeInaccessible.kt x1
+VERDICT missed-error compiler/testData/diagnostics/tests/jvm/duplicateJvmSignature/javaInterop/charAtAndOverload.kt x1
+VERDICT missed-error compiler/testData/diagnostics/tests/jvm/duplicateJvmSignature/javaInterop/charAtAndOverloadWithAbstractGetOpenCharAt.kt x1
+VERDICT missed-error compiler/testData/diagnostics/tests/jvm/duplicateJvmSignature/javaInterop/inheritFromJavaCollectionSubclassWithContainsOverload.kt x1
+VERDICT missed-error compiler/testData/diagnostics/tests/jvm/duplicateJvmSignature/javaInterop/overridesBuiltinNoMagic.kt x1
+VERDICT missed-error compiler/testData/diagnostics/tests/jvm/exposedPrivate/anonymousObjects.kt x1
+VERDICT missed-error compiler/testData/diagnostics/tests/jvm/exposedPrivate/differentInstructions.kt x1
+VERDICT missed-error compiler/testData/diagnostics/tests/jvm/exposedPrivate/protectedInInternalClass.kt x1
+VERDICT missed-error compiler/testData/diagnostics/tests/jvm/exposedPrivate/publicInInternalClass.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/jvm/inline/wrongInlineTarget.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/jvm/modules/internalJdkPackageUsage.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/jvm/modules/jdkModulesFromNamed.kt x1

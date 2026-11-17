@@ -183,14 +183,19 @@ impl KotlincVerdict {
 /// kotlinc's verdict on a test from its `RUN_PIPELINE_TILL` directive; `markup_has_error`: the
 /// test's `<!FACTORY!>` markup contains an error-severity factory. `None` for a test without the
 /// directive, and for one with `IGNORE_ERRORS`, whose backend runs on code with errors
-/// (`RUN_PIPELINE_TILL: BACKEND` with expected errors).
+/// (`RUN_PIPELINE_TILL: BACKEND` with expected errors). `IGNORE_FIR_DIAGNOSTICS` ("run backend even
+/// FIR reported some diagnostics with ERROR severity") marks a test FIR rejects: upstream's
+/// `NoFirCompilationErrorsHandler` fails such a test when FIR reports no error.
 pub fn kotlinc_verdict(text: &str, markup_has_error: bool) -> Option<KotlincVerdict> {
-    if text.lines().any(|l| l.strip_prefix("//").is_some_and(|d| d.trim() == "IGNORE_ERRORS")) {
+    let has_directive = |name: &str| text.lines().any(|l| l.strip_prefix("//").is_some_and(|d| d.trim() == name));
+    if has_directive("IGNORE_ERRORS") {
         return None;
     }
+    let fir_reports_errors = has_directive("IGNORE_FIR_DIAGNOSTICS");
     text.lines().find_map(|l| {
         let rest = l.strip_prefix("//")?.trim_start().strip_prefix("RUN_PIPELINE_TILL:")?.trim();
         match rest {
+            "BACKEND" if fir_reports_errors => Some(KotlincVerdict::Rejects),
             "BACKEND" => Some(KotlincVerdict::Accepts),
             "FRONTEND" if markup_has_error => Some(KotlincVerdict::Rejects),
             "FRONTEND" => Some(KotlincVerdict::FrontendWithoutErrorMarkup),
@@ -368,4 +373,31 @@ pub fn drive(
         }
     }
     Some(total)
+}
+
+#[cfg(test)]
+mod verdict_tests {
+    use super::{kotlinc_verdict, KotlincVerdict};
+
+    #[test]
+    fn verdict_follows_the_pipeline_directives() {
+        assert_eq!(kotlinc_verdict("// RUN_PIPELINE_TILL: BACKEND\nfun f() {}", false), Some(KotlincVerdict::Accepts));
+        assert_eq!(kotlinc_verdict("// RUN_PIPELINE_TILL: FRONTEND\nfun f() {}", true), Some(KotlincVerdict::Rejects));
+        assert_eq!(
+            kotlinc_verdict("// RUN_PIPELINE_TILL: FRONTEND\nfun f() {}", false),
+            Some(KotlincVerdict::FrontendWithoutErrorMarkup)
+        );
+        assert_eq!(kotlinc_verdict("// IGNORE_ERRORS\n// RUN_PIPELINE_TILL: BACKEND\n", true), None);
+        assert_eq!(kotlinc_verdict("fun f() {}", false), None);
+    }
+
+    /// The backend runs although FIR reports errors: kotlinc rejects the test.
+    #[test]
+    fn ignore_fir_diagnostics_is_a_rejected_test() {
+        let text = "// RUN_PIPELINE_TILL: BACKEND\n// IGNORE_FIR_DIAGNOSTICS\nfun f() {}";
+        assert_eq!(kotlinc_verdict(text, false), Some(KotlincVerdict::Rejects));
+        // `IGNORE_FIR_DIAGNOSTICS_DIFF` only skips the comparison of the diagnostics.
+        let diff = "// RUN_PIPELINE_TILL: BACKEND\n// IGNORE_FIR_DIAGNOSTICS_DIFF\nfun f() {}";
+        assert_eq!(kotlinc_verdict(diff, false), Some(KotlincVerdict::Accepts));
+    }
 }
