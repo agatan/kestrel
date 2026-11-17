@@ -198,6 +198,9 @@ pub struct ResolveSession {
     /// Per file: the resolved types (with the alias as abbreviation) of those annotation calls
     /// whose type ref names a type alias (TYPES phase; read by the semantic model).
     pub(crate) aliased_annotation_types: Vec<OnceLock<FxHashMap<ktrs_sema::hir::ExprId, ktrs_sema::types::TypeId>>>,
+    /// By file: the declared bounds of the type parameters whose bounds are cyclic (their
+    /// symbols have an error bound instead; `ConeCyclicTypeBound.bounds`).
+    pub(crate) cyclic_type_parameter_bounds: Vec<OnceLock<FxHashMap<ktrs_sema::types::TypeParamId, Box<[ktrs_sema::types::TypeId]>>>>,
 }
 
 impl ResolveSession {
@@ -256,6 +259,7 @@ impl ResolveSession {
             default_scopes: OnceLock::new(),
             annotation_classes: (0..n).map(|_| OnceLock::new()).collect(),
             aliased_annotation_types: (0..n).map(|_| OnceLock::new()).collect(),
+            cyclic_type_parameter_bounds: (0..n).map(|_| OnceLock::new()).collect(),
         }
     }
 

@@ -35,6 +35,8 @@ struct Walker<'a> {
     class_stack: Vec<ClassSymbol>,
     /// Resolved annotation classes of the file's annotation calls (for ANNOTATION_ARGUMENTS).
     annotation_classes: rustc_hash::FxHashMap<ExprId, ktrs_sema::name::ClassId>,
+    /// The declared bounds of type parameters with cyclic bounds.
+    cyclic_bounds: rustc_hash::FxHashMap<TypeParamId, Box<[TypeId]>>,
 }
 
 /// Runs the TYPES phase for one file.
@@ -52,6 +54,7 @@ pub fn resolve_file(r: &Resolver, session: SessionId, file_idx: u32) {
         static_scopes: file_scopes,
         class_stack: Vec::new(),
         annotation_classes: rustc_hash::FxHashMap::default(),
+        cyclic_bounds: rustc_hash::FxHashMap::default(),
     };
     for &a in &file.file_annotations {
         w.annotation(a);
@@ -63,6 +66,7 @@ pub fn resolve_file(r: &Resolver, session: SessionId, file_idx: u32) {
     r.sink.report_all(diagnostics);
     w.annotation_classes.extend(std::mem::take(&mut w.tr.type_annotation_classes));
     let _ = s.annotation_classes[file_idx as usize].set(std::mem::take(&mut w.annotation_classes));
+    let _ = s.cyclic_type_parameter_bounds[file_idx as usize].set(std::mem::take(&mut w.cyclic_bounds));
     let _ = s.aliased_annotation_types[file_idx as usize].set(std::mem::take(&mut w.tr.aliased_annotation_types).into_iter().collect());
 }
 
@@ -254,6 +258,9 @@ impl Walker<'_> {
         }
         for (id, bounds) in &all {
             let cyclic = has_supertype_path_to_parameter(&all, *id, *id, &mut Vec::new());
+            if cyclic {
+                self.cyclic_bounds.insert(*id, bounds.clone().into());
+            }
             let bounds: Box<[TypeId]> = if cyclic { Box::new([TypeId::error(ErrorKind::Other(format!("Type parameter {} has cyclic bounds", id.name().as_str()).into()))]) } else { bounds.clone().into() };
             id.data().bounds.set(bounds).expect("type parameter bounds resolved twice");
         }

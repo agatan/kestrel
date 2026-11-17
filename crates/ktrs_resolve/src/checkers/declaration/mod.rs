@@ -6,6 +6,7 @@ pub mod anonymous_function_type_parameters;
 pub mod class_variance;
 pub mod conflicts;
 pub mod const_property;
+pub mod cyclic_type_bounds;
 pub mod contracts;
 pub mod delegated_property;
 pub mod explicit_api;

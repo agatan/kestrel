@@ -1283,10 +1283,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/functionLiterals/return
 VERDICT missed-error compiler/testData/diagnostics/tests/generics/InconsistentTypeParameterBounds.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/generics/bareTypesWithStarProjections.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/generics/conflictingStarAndTypeParameterBounds.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/generics/cyclicBounds/diagnosticMessages.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/generics/cyclicBounds/dontCheckOuterTypeParameterRefs.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/generics/cyclicBounds/functions.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/generics/cyclicBounds/inClass.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/generics/doNotCaptureSupertype.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/generics/innerClasses/checkBoundsOuter.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/generics/innerClasses/implicitArguments/inStaticScope.kt x1
@@ -1316,7 +1312,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/inference/capturedTypes
 VERDICT missed-error compiler/testData/diagnostics/tests/inference/capturedTypes/overApproximationForInCaptured.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/inference/capturedTypes/overApproximationForOutCaptured.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/inference/coercionToUnit/coercionWithoutExpectedType.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/inference/commonSuperTypeOfTypesWithErrorSupertypes.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/inference/commonSystem/cstWithTypeContainingNonFixedVariable.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/inference/commonSystem/kt3372toCollection.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/inference/commonSystem/nestedLambdas.kt x1
@@ -1460,8 +1455,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/redeclarations/Duplicat
 VERDICT missed-error compiler/testData/diagnostics/tests/references/referenceToField.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/regressions/Jet53.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/regressions/crashWithStarProjection.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/regressions/itselfAsUpperBoundInClass.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/regressions/itselfAsUpperBoundInClassNotNull.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/regressions/kt9633.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/resolve/capturedTypesInLambdaParameter.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/resolve/dslMarker/dslMarkerNamedArgumentLambda.kt x1
