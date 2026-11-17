@@ -45,6 +45,8 @@ pub struct BodyResolver {
     pub phase: &'static BodyPhase,
     pub r: &'static Resolver,
     pub session: SessionId,
+    /// `phase.call_session(session)` (asked for by every step of call resolution).
+    pub(super) call_session: &'static crate::calls::CallResolutionSession,
     pub ss: &'static ScopeSession,
     pub ctx: TypeContext<'static>,
     pub file: &'static HirFile,
@@ -127,6 +129,7 @@ impl BodyResolver {
             phase,
             r,
             session,
+            call_session: phase.call_session(session),
             ss,
             ctx: TypeContext::new(env),
             file,
