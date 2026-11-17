@@ -644,6 +644,8 @@ const FACTORIES: &[&str] = &[
     "CONFLICTING_PROJECTION_IN_CALLABLE_REFERENCE_WARNING",
     // FirProjectionsOnNonClassTypeArgumentChecker
     "PROJECTION_ON_NON_CLASS_TYPE_ARGUMENT",
+    // FirAmbiguousAnonymousTypeChecker
+    "AMBIGUOUS_ANONYMOUS_TYPE_INFERRED",
 ];
 
 /// A factory listed twice would be scored twice (its stats and FP/FN lines doubled).

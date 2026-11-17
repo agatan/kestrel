@@ -1367,7 +1367,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/dataObjects/overrideEqu
 VERDICT missed-error compiler/testData/diagnostics/tests/declarationChecks/VarianceOnFunctionAndPropertyTypeParameters.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/declarationChecks/anonymousFunAsLastExpressionInBlock.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/declarationChecks/kt47245.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/declarationChecks/localObjectInInnerClass.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/declarationChecks/nonExpansiveInheritanceRestriction/JavaWithKotlin.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/defaultArguments/inheritedDefaultValue.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/defaultArguments/inheritedDefaultValueWithIntersectionOverride.kt x1
@@ -1386,7 +1385,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/diagnostics/functionAsE
 VERDICT missed-error compiler/testData/diagnostics/tests/enum/javaEnumValueOfMethod.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/enum/javaEnumValuesMethod.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/enum/javaEnumWithAbstractFun.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/exposed/ambiguousAnonymousExposed.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/extensions/GenericIterator2.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/funInterface/funInterfaceConstructorReferences_after.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/funInterface/functionDelegateClashOnJvm.kt x1
