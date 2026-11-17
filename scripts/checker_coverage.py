@@ -53,11 +53,18 @@ def sources():
 
 def registered():
     out = []
-    for platform, rel in (('common', 'checkers.common/src/org/jetbrains/kotlin/fir/analysis/checkers'), ('jvm', 'checkers.jvm/src/org/jetbrains/kotlin/fir/analysis/jvm/checkers')):
+    # The common registries moved from checkers.common/src to src (Kotlin 2.4); either layout.
+    layouts = {
+        'common': ('checkers.common/src/org/jetbrains/kotlin/fir/analysis/checkers', 'src/org/jetbrains/kotlin/fir/analysis/checkers'),
+        'jvm': ('checkers.jvm/src/org/jetbrains/kotlin/fir/analysis/jvm/checkers',),
+    }
+    for platform, rels in layouts.items():
         for kind in ('Declaration', 'Expression', 'Type'):
-            path = os.path.join(checkers, rel, ('Common' if platform == 'common' else 'Jvm') + kind + 'Checkers.kt')
-            if not os.path.exists(path):
-                continue
+            file = ('Common' if platform == 'common' else 'Jvm') + kind + 'Checkers.kt'
+            paths = [os.path.join(checkers, rel, file) for rel in rels if os.path.exists(os.path.join(checkers, rel, file))]
+            if not paths:
+                sys.exit(f'{file} not found under {checkers} (layouts: {", ".join(rels)})')
+            path = paths[0]
             for name in re.findall(r'^\s+(Fir[A-Za-z0-9]+)(?:\.[A-Za-z0-9.]+)?,', open(path).read(), re.M):
                 out.append((platform, kind, name))
     return out
