@@ -954,8 +954,13 @@ impl BodyResolver {
                 if let (Some(t), Some(bf), None) = (property_type, field, explicit_field) {
                     let _ = bf.data().return_type.set(t);
                 }
-                // `resolveAccessors`
-                if let Some(g) = p.getter.filter(|_| !accessors_done.0) {
+                // `resolveAccessors`. For an implicit type (`shouldResolveEverything` false), a
+                // custom setter body is not resolved, nor a getter body once the type is known
+                // (they may refer back to declarations whose types are being computed).
+                let is_default = |a: Option<DeclId>| a.is_none_or(|a| matches!(&this.decl(this.same_arena(r, a)).kind, DeclKind::PropertyAccessor(acc) if acc.is_default));
+                let may_resolve_setter = !this.implicit_type_only || is_default(p.getter) && is_default(p.setter);
+                let may_resolve_getter = may_resolve_setter || property_type.is_none();
+                if let Some(g) = p.getter.filter(|_| !accessors_done.0 && may_resolve_getter) {
                     this.transform_accessor(r, sym, this.same_arena(r, g), property_type);
                 }
                 if has_implicit_type && sym.data().return_type.get().is_none() {
@@ -971,7 +976,7 @@ impl BodyResolver {
                 if let (Some(t), DeclRef::File(_)) = (property_type, r) {
                     this.store_property_type_in_accessors(r, p.getter, p.setter, t);
                 }
-                if let Some(s) = p.setter.filter(|_| !accessors_done.1) {
+                if let Some(s) = p.setter.filter(|_| !accessors_done.1 && may_resolve_setter) {
                     this.transform_accessor(r, sym, this.same_arena(r, s), property_type);
                 }
                 if let Some(bf) = p.backing_field.filter(|_| explicit_field.is_none()) {

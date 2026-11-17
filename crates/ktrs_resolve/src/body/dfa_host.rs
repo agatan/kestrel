@@ -506,7 +506,7 @@ impl BodyResolver {
     /// `relevantSealedUniverseCache`: the members of the sealed hierarchies above `symbol` that
     /// are not its supertypes.
     /// `collectSymbolsForType`: the classes of a type (intersection components, type
-    /// parameter bounds; flexible types by their lower bound).
+    /// parameter bounds, supertypes of captured types; flexible types by their lower bound).
     pub(super) fn collect_symbols_for_type(&self, t: TypeId, out: &mut Vec<ClassSymbol>) {
         let t = self.type_context().fully_expanded_type(t.lower_bound_if_flexible());
         match t.kind() {
@@ -520,6 +520,7 @@ impl BodyResolver {
             }
             TypeKind::Intersection { types, .. } => types.iter().for_each(|t| self.collect_symbols_for_type(*t, out)),
             TypeKind::TypeParameter { param, .. } => param.data().bounds.get().into_iter().flatten().for_each(|b| self.collect_symbols_for_type(*b, out)),
+            TypeKind::Captured { constructor, .. } => constructor.supertypes().iter().for_each(|t| self.collect_symbols_for_type(*t, out)),
             _ => {}
         }
     }
