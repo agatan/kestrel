@@ -254,7 +254,11 @@ fn build_synthetic_property(
     status.modality = modality.unwrap_or(gs.modality);
     d.status.set(status).expect("fresh");
     d.signature.set(Signature::default()).expect("fresh");
-    d.return_type.set(*g.return_type.get().expect("getter return type")).expect("fresh");
+    // Unset while the getter's implicit type is not computed: `implicit::return_type` of the
+    // property computes it through the getter.
+    if let Some(t) = g.return_type.get() {
+        d.return_type.set(*t).expect("fresh");
+    }
     d.annotations.set(Box::new([])).expect("fresh");
     d.accessors
         .set(PropertyAccessors {
@@ -386,20 +390,24 @@ impl SyntheticPropertiesScope {
         if compatibility == GetterCompatibility::Incompatible {
             return;
         }
-        let Some(getter_return_type) = g.return_type.get().copied() else {
-            return;
-        };
+        // `(getter.returnTypeRef as? FirResolvedTypeRef)?.coneType`: a Kotlin override with an
+        // implicit return type (`override fun getText() = ""`) may not be resolved yet. It is
+        // computed here when a setter is looked for (`tryCalculateReturnTypeOrNull`, error types
+        // such as a recursion ignored); otherwise the property's type is computed with the
+        // getter's on use (`implicit::return_type`).
+        let mut getter_return_type = g.return_type.get().copied();
+        if getter_return_type.is_none() && need_setter {
+            getter_return_type = self.env.resolve_implicit_return_type(getter).filter(|t| !t.is_error());
+        }
         // `void` getters (non-enhanced not-null `Unit`) make no property.
-        let for_unit_check = original_java_getter
-            .and_then(|o| o.data().return_type.get().copied())
-            .unwrap_or(getter_return_type);
-        if for_unit_check.lower_bound_if_flexible().class_id() == Some(standard_class_ids().unit)
-            && !ktrs_sema::typesystem::type_utils::has_enhanced_nullability(for_unit_check)
-        {
+        let for_unit_check = original_java_getter.and_then(|o| o.data().return_type.get().copied()).or(getter_return_type);
+        if for_unit_check.is_some_and(|t| {
+            t.lower_bound_if_flexible().class_id() == Some(standard_class_ids().unit) && !ktrs_sema::typesystem::type_utils::has_enhanced_nullability(t)
+        }) {
             return;
         }
         let mut matching_setter = None;
-        if need_setter {
+        if let (true, Some(getter_return_type)) = (need_setter, getter_return_type) {
             let setter_name = set_method_name(getter_name);
             self.base_scope.process_functions_by_name(setter_name, &mut |setter| {
                 if matching_setter.is_some() {

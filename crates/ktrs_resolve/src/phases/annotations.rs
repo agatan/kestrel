@@ -901,6 +901,48 @@ pub(crate) fn header_file_annotation_value(r: &Resolver, file: FileId, annotatio
     Evaluator::new(r, session, file_idx, Vec::new()).annotation(r.hir_file(file), annotation)
 }
 
+thread_local! {
+    /// Classes whose `@Deprecated` annotations are being resolved early on this thread
+    /// (recursion guard: a source class named `Deprecated` annotated with `@Deprecated`).
+    static EARLY_DEPRECATIONS: RefCell<FxHashSet<ClassSymbol>> = RefCell::new(FxHashSet::default());
+}
+
+/// The `@kotlin.Deprecated` annotations of a non-local source class or type alias before this
+/// phase published its annotations (SUPERTYPES, TYPES). Upstream resolves `@Deprecated` and its
+/// arguments in COMPILER_REQUIRED_ANNOTATIONS, before SUPERTYPES
+/// (`FirCompilerRequiredAnnotationsResolveTransformer`: annotations whose short name is a
+/// compiler-required annotation's, `FirEnumAnnotationArgumentsTransformer` for `level`), so
+/// the type resolution of later phases already sees the deprecation (`isDeprecationLevelHidden`
+/// in `FirTypeCandidateCollector`).
+pub(crate) fn early_deprecations(r: &Resolver, sym: ClassSymbol) -> Box<[AnnotationValue]> {
+    let Origin::Source { session, file, decl } = sym.data().origin else { return Box::default() };
+    let hir = r.hir_file(file);
+    let deprecated = standard_class_ids().annotations.deprecated;
+    let annotations: SmallVec<[ExprId; 2]> = hir
+        .decl(decl)
+        .annotations
+        .iter()
+        .copied()
+        .filter(|&a| matches!(&hir.expr(a).kind, ExprKind::AnnotationCall { callee, .. } if *callee == deprecated.short_name()))
+        .collect();
+    if annotations.is_empty() || !EARLY_DEPRECATIONS.with(|e| e.borrow_mut().insert(sym)) {
+        return Box::default();
+    }
+    let (_, file_idx) = r.file_loc(file);
+    let classes = header_containing_classes(r, session, file_idx, decl);
+    let scopes = file_scopes(r, session, file_idx).scopes.clone();
+    let mut tr = crate::type_resolver::TypeResolver::new(r, session, file_idx, true);
+    let cfg = crate::type_resolver::TypeResolutionConfiguration { scopes: &scopes, containing_classes: &classes };
+    let mut evaluator = Evaluator::new(r, session, file_idx, classes.clone());
+    let values = annotations
+        .into_iter()
+        .filter(|&a| tr.resolve_annotation_type(cfg, a) == Some(deprecated))
+        .filter_map(|a| evaluator.annotation_of(hir, a, deprecated))
+        .collect();
+    EARLY_DEPRECATIONS.with(|e| e.borrow_mut().remove(&sym));
+    values
+}
+
 /// Evaluates an annotation parameter default using the same constant evaluator as annotations.
 pub(crate) fn header_constant_value(r: &Resolver, symbol: CallableSymbol, code: ktrs_sema::hir::Code, expected: TypeId) -> Option<ConstValue> {
     let Origin::Source { session, file, decl } = symbol.data().origin else { return None };

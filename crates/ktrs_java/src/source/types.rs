@@ -467,7 +467,26 @@ pub(crate) fn annotations(
 /// `JavaAnnotationOverAst`.
 fn annotation(s: &JavaModelSession, scope: &Scope, a: &AnnotationAst) -> Result<JavaAnnotation> {
     let names: Vec<Name> = a.name.iter().map(|i| i.name).collect();
-    let class_id = match resolve::resolve(s, scope, &names)? {
+    let class_id = if names.is_empty() {
+        // A nameless annotation (`@()`) has no class (`PsiAnnotation.qualifiedName == null`).
+        None
+    } else {
+        Some(annotation_class_id(s, scope, &names)?)
+    };
+    let arguments = a
+        .arguments
+        .iter()
+        .map(|arg| annotation_argument(s, scope, arg.name.map(|n| n.name), &arg.value))
+        .collect::<Result<_>>()?;
+    Ok(JavaAnnotation {
+        class_id,
+        arguments,
+        is_freshly_supported_type_use: false,
+    })
+}
+
+fn annotation_class_id(s: &JavaModelSession, scope: &Scope, names: &[Name]) -> Result<ClassId> {
+    Ok(match resolve::resolve(s, scope, names)? {
         Some(id) => id,
         None if names.len() > 1 => {
             top_level_class_id(&FqName::from_segments(names.iter().copied()).as_string())
@@ -482,16 +501,6 @@ fn annotation(s: &JavaModelSession, scope: &Scope, a: &AnnotationAst) -> Result<
             Some(fq) => top_level_class_id(&fq.as_string()),
             None => ClassId::top_level(FqName::ROOT, names[0]),
         },
-    };
-    let arguments = a
-        .arguments
-        .iter()
-        .map(|arg| annotation_argument(s, scope, arg.name.map(|n| n.name), &arg.value))
-        .collect::<Result<_>>()?;
-    Ok(JavaAnnotation {
-        class_id: Some(class_id),
-        arguments,
-        is_freshly_supported_type_use: false,
     })
 }
 

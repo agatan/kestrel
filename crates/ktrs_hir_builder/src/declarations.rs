@@ -1844,7 +1844,9 @@ impl Builder<'_> {
             let mut modifiers = b.mods(property);
             let mut fir = local_property(property_type, property_initializer, is_var);
             fir.receiver = receiver;
-            fir.is_local = b.ctx.in_local_context;
+            // `KtProperty.isLocal` also holds outside a local context: a `val` of a block in a
+            // class header (a delegation expression, a super constructor argument).
+            fir.is_local = b.ctx.in_local_context || is_local;
             let this_loc = b.loc(decl_id);
             let mut delegate = None;
             if is_local {

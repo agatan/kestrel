@@ -485,7 +485,9 @@ impl<'a> Parser<'a> {
 
     fn annotation(&mut self) -> PResult<AnnotationAst> {
         let start = self.expect(TokenKind::At, "'@'")?.start;
-        let name = self.qualified_name()?;
+        // `@()`: IntelliJ's Java parser recovers with an annotation without a name reference
+        // (the declaration stays; `javaClassWithEmptyAnnotationName.kt`).
+        let name = if self.at(TokenKind::LParen) { Vec::new() } else { self.qualified_name()? };
         let mut arguments = Vec::new();
         if self.at(TokenKind::LParen) {
             self.bump();

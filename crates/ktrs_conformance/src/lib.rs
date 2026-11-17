@@ -55,8 +55,9 @@ pub mod shard;
 
 pub fn parse_test(source: &str, default_name: &str) -> Result<TestCase, MarkupError> {
     let mut case = TestCase::default();
-    // Split into sections at `// FILE:` lines; text before the first FILE belongs to an
-    // implicit file named after the test.
+    // Split into sections at `// FILE:` lines; text before the first FILE belongs to the first
+    // file (`TestFiles.createTestFiles`: the first file starts at offset 0), or, without FILE
+    // directives, to an implicit file named after the test.
     let mut sections: Vec<(String, Option<String>, String)> = Vec::new();
     let mut cur_name = default_name.to_owned();
     let mut cur_module: Option<String> = None;
@@ -81,7 +82,7 @@ pub fn parse_test(source: &str, default_name: &str) -> Result<TestCase, MarkupEr
             continue;
         }
         if let Some(rest) = trimmed.strip_prefix("// FILE:") {
-            if seen_file || !only_comments(&cur_text) {
+            if seen_file {
                 sections.push((std::mem::take(&mut cur_name), cur_module.clone(), std::mem::take(&mut cur_text)));
             }
             cur_name = rest.trim().to_owned();
@@ -111,7 +112,7 @@ pub fn parse_test(source: &str, default_name: &str) -> Result<TestCase, MarkupEr
     Ok(case)
 }
 
-/// Preamble before the first `// FILE:` that holds only directives/comments is not a file.
+/// Text before a `// MODULE:` that holds only directives/comments is not a file.
 fn only_comments(text: &str) -> bool {
     text.lines().all(|l| {
         let t = l.trim();

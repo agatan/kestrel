@@ -155,6 +155,45 @@ fn copy_function(
     *COPIES.write().entry(key).or_insert(copy)
 }
 
+static SUSPEND_VIEWS: LazyLock<RwLock<FxHashMap<CallableSymbol, CallableSymbol>>> = LazyLock::new(Default::default);
+
+/// `JavaClassUseSiteMemberScope.replaceWithWrapperSymbolIfNeeded`: a Java method whose last
+/// parameter is a `kotlin.coroutines.Continuation<T>` is seen as `suspend` without that parameter,
+/// returning `T` (`buildMaybeJavaFunctionCopy` of the method).
+pub(super) fn replace_with_wrapper_symbol_if_needed(original: CallableSymbol) -> CallableSymbol {
+    if !is_java_or_enhancement(original) {
+        return original;
+    }
+    let d = original.data();
+    let Some(signature) = d.signature.get() else { return original };
+    let Some(continuation) = signature.value_parameters.last() else { return original };
+    let parameter_type = continuation.ty.lower_bound_if_flexible();
+    if parameter_type.class_id() != Some(standard_class_ids().continuation) {
+        return original;
+    }
+    let Some(return_type) = parameter_type.type_arguments().first().and_then(|a| a.type_or_none()) else { return original };
+    if let Some(s) = SUSPEND_VIEWS.read().get(&original) {
+        return *s;
+    }
+    let mut data = CallableData::new(CallableKind::Function, d.id, d.origin);
+    data.type_parameters = d.type_parameters.clone();
+    data.dispatch_receiver_type = d.dispatch_receiver_type;
+    data.dispatch_class = d.dispatch_class;
+    let view = CallableSymbol::alloc(data);
+    let nd = view.data();
+    let mut status = *d.status.get().expect("status");
+    status.flags |= sf::SUSPEND;
+    let mut signature = signature.clone();
+    signature.value_parameters.pop();
+    nd.status.set(status).expect("fresh");
+    nd.signature.set(signature).expect("fresh");
+    nd.return_type.set(return_type).expect("fresh");
+    nd.annotations.set(d.annotations.get().cloned().unwrap_or_default()).expect("fresh");
+    nd.constant.set(None).expect("fresh");
+    copy_member_info(original, view);
+    *SUSPEND_VIEWS.write().entry(original).or_insert(view)
+}
+
 // ----------------------------------------------------------------------------- JavaScopeUtils
 
 fn is_java_or_enhancement(s: CallableSymbol) -> bool {
@@ -418,8 +457,12 @@ impl JavaClassUseSiteMemberScope {
                 self.direct_overridden_for_declared_with_scopes(r, symbol, &mut out);
             }
             direct.push((symbol, leak_slice(out)));
-            destination.push(symbol);
+            // `destination += symbol.replaceWithWrapperSymbolIfNeeded()`: the suspend view
+            // replaces the declared method, also as the declaration supertype members are
+            // overridden by (`explicitlyDeclaredFunctions`).
+            destination.push(replace_with_wrapper_symbol_if_needed(symbol));
         }
+        let declared = destination.clone();
         let grouped = self.context.collect_members_grouped_by_scope(name, OverriddenKind::Function);
         let has_suspend = grouped
             .iter()

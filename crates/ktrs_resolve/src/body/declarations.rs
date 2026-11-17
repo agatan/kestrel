@@ -830,7 +830,9 @@ impl BodyResolver {
                 }
                 let key = this.decl_ref_key(r);
                 this.with_dfa(|d, h| d.enter_field(h, key));
-                let (_, root) = this.resolve_code(initializer, |this, root| this.transform_expr(root, mode));
+                // `withContainer(field)` of `transformField`: the field is the container of its
+                // initializer, so the `val`s declared in it are local variables, not class members.
+                let (_, root) = this.with_container(Container::Field(key), |this| this.resolve_code(initializer, |this, root| this.transform_expr(root, mode)));
                 // The resolved root (a smart cast may wrap it) replaces the raw one of a local field.
                 if let DeclRef::Local(d) = r {
                     if let DeclKind::Field { initializer: init, .. } = &mut this.arena.decls[d.idx()].kind {

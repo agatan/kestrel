@@ -11,9 +11,8 @@
 //! The function part of `JavaClassUseSiteMemberScope` (`collectFunctions`, `processSpecialFunctions`,
 //! `isVisibleInCurrentClass`) is in [`super::special`].
 //!
-//! # Deviations
-//!
-//! Suspend Java methods (`replaceWithWrapperSymbolIfNeeded`) are not turned into suspend functions.
+//! Suspend views of Java methods taking a trailing `Continuation` (`replaceWithWrapperSymbolIfNeeded`)
+//! are built in [`super::special`].
 
 use std::sync::LazyLock;
 

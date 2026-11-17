@@ -97,6 +97,9 @@ pub enum Container {
     /// enum entry, value parameter (`FirCallableDeclaration`).
     Callable { symbol: CallableSymbol, decl: DeclKey, kind: CallableContainerKind },
     AnonymousInitializer(DeclKey),
+    /// `FirField` (supertype delegation fields `$$delegate_N`, which have no symbol of a class
+    /// of the file).
+    Field(DeclKey),
     DanglingModifierList(DeclKey),
 }
 
