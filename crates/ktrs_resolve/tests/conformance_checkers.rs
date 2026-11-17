@@ -5,18 +5,26 @@
 //! Reports precision and recall per factory and the mismatches (`FP`/`FN` lines) to
 //! `$KTRS_CONFORMANCE_OUT` when set; `KTRS_CONFORMANCE_FILTER` restricts the run to test paths
 //! containing it. Cases run in child processes (`ktrs_conformance::shard`).
+//! Configuration of the default runners: `LanguageVersion.LATEST_STABLE` (2.4) with the test's
+//! `// LANGUAGE` directives applied (`common/language.rs`, as `KTRS_CONFORMANCE_LV=stable` of the
+//! body suite; tests toggling a feature ktrs does not model are skipped); the Java sources of a
+//! test are compiled with it. Per test, the verdict (`VERDICT` lines): kotlinc's from
+//! `RUN_PIPELINE_TILL`, ktrs's = any error of any factory.
 //!
 //! `cargo test --release -p ktrs_resolve --test conformance_checkers -- --ignored --nocapture`
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+#[path = "common/language.rs"]
+mod language;
+use language::{case_settings, upstream_features, Configuration, UpstreamFeature};
 
 use ktrs_conformance::shard::Outcome;
 use ktrs_conformance::{parse_test, Diag, TestCase};
 use ktrs_resolve::checkers::check_files;
 use ktrs_resolve::checkers::factory::DiagnosticSettings;
 use ktrs_resolve::harness::{build, stdlib_jar, MemoryModule};
-use ktrs_resolve::session::LanguageVersionSettings;
 use ktrs_sema::hir::FileId;
 
 /// Factories reported by the ported checkers.
@@ -525,7 +533,7 @@ fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 fn skip(case: &TestCase) -> Option<&'static str> {
-    if case.files.iter().any(|f| !f.name.ends_with(".kt")) {
+    if case.files.iter().any(|f| !f.name.ends_with(".kt") && !f.name.ends_with(".java")) {
         return Some("non-Kotlin files");
     }
     for (d, v) in &case.directives {
@@ -533,9 +541,10 @@ fn skip(case: &TestCase) -> Option<&'static str> {
             "TARGET_BACKEND" | "TARGET_PLATFORM" if !v.contains("JVM") => {
                 return Some("non-JVM target")
             }
-            "LANGUAGE" | "API_VERSION" | "LANGUAGE_VERSION" | "LANGUAGE_FEATURE_TOGGLED" => {
-                return Some("language settings")
-            }
+            // `LANGUAGE` is applied by the runner ([`case_settings`]); `LANGUAGE_FEATURE_TOGGLED`
+            // only adds a run with the feature toggled (the expectations are those of the base
+            // configuration).
+            "API_VERSION" | "LANGUAGE_VERSION" => return Some("language version"),
             "FIR_DISABLE_LAZY_RESOLVE_CHECKS"
             | "IGNORE_FIR"
             | "IGNORE_K2"
@@ -555,11 +564,6 @@ fn skip(case: &TestCase) -> Option<&'static str> {
         return Some("newer stdlib or unported feature");
     }
     None
-}
-
-/// The default language version (that of the ported compiler).
-fn language_settings() -> LanguageVersionSettings {
-    LanguageVersionSettings::default()
 }
 
 #[test]
@@ -591,6 +595,8 @@ fn checkers_conformance() {
         files.retain(|p| p.to_string_lossy().contains(&filter));
     }
     let settings = DiagnosticSettings::default();
+    // The default runners: `LanguageVersion.LATEST_STABLE` plus the test's `LANGUAGE` directives.
+    let features = upstream_features(&kotlin_repo());
     let total = ktrs_conformance::shard::drive("checkers_conformance", &files, |range| {
         let mut out = Outcome::default();
         // The checkers recurse over deep expressions like body resolution does.
@@ -601,7 +607,7 @@ fn checkers_conformance() {
             .expect("thread pool");
         pool.install(|| {
             for path in &files[range] {
-                let c = match run_case(path, &root, &classpath, &settings) {
+                let c = match run_case(path, &root, &classpath, &settings, &features) {
                     Ok(c) => c,
                     Err(reason) => {
                         out.skip(reason);
@@ -622,7 +628,7 @@ fn checkers_conformance() {
                         let relevant =
                             |n: &str| FACTORIES.contains(&n) && !disabled.iter().any(|d| d == n);
                         let expected: Vec<&Diag> =
-                            case.expected.iter().filter(|d| relevant(&d.name)).collect();
+                            case.expected.iter().filter(|d| relevant(&d.name) && !case.files[d.file].name.ends_with(".java")).collect();
                         compare_messages(path, &case, &actual, &mut out);
                         // The verdict, all factories counted (scored or not).
                         let text = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
@@ -789,6 +795,7 @@ fn run_case(
     root: &Path,
     classpath: &[PathBuf],
     settings: &DiagnosticSettings,
+    features: &BTreeMap<String, UpstreamFeature>,
 ) -> Result<Result<(TestCase, Actual, Vec<String>, Vec<String>), String>, &'static str> {
     if std::env::var_os("KTRS_CONFORMANCE_TRACE").is_some() {
         eprintln!("CASE {}", path.display());
@@ -826,6 +833,7 @@ fn run_case(
     if let Some(reason) = skip(&case) {
         return Err(reason);
     }
+    let language = case_settings(&case.directives, Configuration::Stable, features)?;
     // Kotlin's JvmDiagnosticConfiguration disables DEFAULT_UNUSED_DIAGNOSTICS
     // by default, enabling them for these suites and through DIAGNOSTICS: +NAME.
     let unused_enabled = ["tests/crv", "tests/crvFull", "tests/controlFlowAnalysis", "tests/extraCheckers"]
@@ -855,7 +863,7 @@ fn run_case(
             files: Vec::new(),
             dependencies: Vec::new(),
             friends: Vec::new(),
-            language: language_settings(),
+            language: language.clone(),
         })
         .collect();
     // `// MODULE: name(dependencies)(friends)(dependsOn)`.
@@ -899,7 +907,10 @@ fn run_case(
             };
             if in_module {
                 modules[mi].files.push((f.name.clone(), f.text.clone()));
-                file_order.push(fi);
+                // Java sources get no `FileId`.
+                if !f.name.ends_with(".java") {
+                    file_order.push(fi);
+                }
             }
         }
     }
@@ -923,7 +934,9 @@ fn run_case(
         if case.has_directive(directive) {
             for f in files {
                 let text = std::fs::read_to_string(helpers.join(f)).expect("helper file");
-                file_order.insert(modules[0].files.len(), usize::MAX);
+                // After the Kotlin files of the first module (FileIds are assigned in module order).
+                let kotlin_files = modules[0].files.iter().filter(|(n, _)| !n.ends_with(".java")).count();
+                file_order.insert(kotlin_files, usize::MAX);
                 modules[0].files.push((f.to_string(), text));
             }
         }

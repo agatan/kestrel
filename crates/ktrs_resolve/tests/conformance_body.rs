@@ -24,11 +24,13 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+#[path = "common/language.rs"]
+mod language;
+use language::{case_settings, upstream_features, Configuration, UpstreamFeature};
+
 use ktrs_conformance::shard::Outcome;
 use ktrs_conformance::{parse_test, Diag, TestCase};
 use ktrs_resolve::harness::{build, stdlib_jar, MemoryModule};
-use ktrs_resolve::session::LanguageVersionSettings;
-use ktrs_sema::typesystem::LanguageFeature;
 
 /// Factories reported by resolution (header phases, body resolution, call resolution).
 const FACTORIES: &[&str] = &[
@@ -87,14 +89,6 @@ fn kotlin_repo() -> PathBuf {
         .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../third_party/kotlin"))
 }
 
-/// The test configuration modeled: the latest-language-version runners (default) or the
-/// default runners (`KTRS_CONFORMANCE_LV=stable`).
-#[derive(Clone, Copy, PartialEq)]
-enum Configuration {
-    LatestLv,
-    Stable,
-}
-
 fn configuration() -> Configuration {
     match std::env::var("KTRS_CONFORMANCE_LV").as_deref() {
         Err(std::env::VarError::NotPresent) | Ok("latest") => Configuration::LatestLv,
@@ -134,128 +128,6 @@ fn collect(dir: &Path, config: Configuration, out: &mut Vec<PathBuf>) {
             });
         }
     }
-}
-
-struct UpstreamFeature {
-    /// `sinceVersion` (major, minor), `None` for features enabled only explicitly.
-    since: Option<(u8, u8)>,
-    enabled_in_latest_lv_tests: bool,
-}
-
-/// `LanguageVersion.LATEST_STABLE` of the vendored test data's compiler.
-const LATEST_STABLE: (u8, u8) = (2, 4);
-
-impl UpstreamFeature {
-    fn enabled_by_default(&self, config: Configuration) -> bool {
-        match config {
-            // Every version is at most the latest one.
-            Configuration::LatestLv => self.since.is_some() || self.enabled_in_latest_lv_tests,
-            Configuration::Stable => self.since.is_some_and(|v| v <= LATEST_STABLE),
-        }
-    }
-}
-
-/// `LanguageFeature` entries of the Kotlin checkout
-/// (core/language.version-settings/.../LanguageVersionSettings.kt) by name.
-fn upstream_features(repo: &Path) -> BTreeMap<String, UpstreamFeature> {
-    let path = repo.join(
-        "core/language.version-settings/src/org/jetbrains/kotlin/config/LanguageVersionSettings.kt",
-    );
-    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    let start = text
-        .find("enum class LanguageFeature(")
-        .expect("LanguageFeature enum");
-    let end = start
-        + text[start..]
-            .find("enum class LanguageVersion(")
-            .expect("LanguageVersion enum");
-    let mut out = BTreeMap::new();
-    for line in text[start..end].lines() {
-        let Some(rest) = line.strip_prefix("    ") else {
-            continue;
-        };
-        let Some(paren) = rest.find('(') else {
-            continue;
-        };
-        let name = &rest[..paren];
-        if !name.starts_with(|c: char| c.is_ascii_uppercase())
-            || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-        {
-            continue;
-        }
-        let args = &rest[paren + 1..];
-        let since = args
-            .split(',')
-            .next()
-            .unwrap_or("")
-            .trim()
-            .trim_start_matches("sinceVersion = ");
-        let version = since.strip_prefix("KOTLIN_").map(|v| {
-            let (major, minor) = v.split_once('_').unwrap_or_else(|| panic!("{name}: sinceVersion {since:?}"));
-            (major.parse().expect("major version"), minor.parse().expect("minor version"))
-        });
-        assert!(
-            version.is_some() || since == "null",
-            "{name}: unexpected sinceVersion {since:?}"
-        );
-        out.insert(
-            name.to_string(),
-            UpstreamFeature {
-                since: version,
-                enabled_in_latest_lv_tests: args.contains("enabledInLatestLVTests = true"),
-            },
-        );
-    }
-    out
-}
-
-/// The language settings of the latest-language-version diagnostic test runners: the latest
-/// language version (`LanguageVersion.entries.last()`) with the `enabledInLatestLVTests`
-/// features. Tests whose expectations differ in this configuration have a `.latestLV.kt` variant
-/// (`LATEST_LV_DIFFERENCE`), which [`collect`] picks.
-fn latest_lv_settings(features: &BTreeMap<String, UpstreamFeature>) -> LanguageVersionSettings {
-    LanguageVersionSettings {
-        language_version: ktrs_sema::typesystem::LanguageVersion::LATEST,
-        explicit_features: features
-            .iter()
-            .filter(|(_, f)| f.enabled_in_latest_lv_tests)
-            .map(|(name, _)| (name.clone(), true))
-            .collect(),
-        ..LanguageVersionSettings::default()
-    }
-}
-
-/// Applies `// LANGUAGE: +A -B` on top of `settings`. A toggle that changes the state of a
-/// feature resolution does not model (not a [`LanguageFeature`]) cannot be reproduced: `Err`.
-fn apply_language_directive(
-    settings: &mut LanguageVersionSettings,
-    directive: &str,
-    features: &BTreeMap<String, UpstreamFeature>,
-    config: Configuration,
-) -> Result<(), &'static str> {
-    for token in directive
-        .split(|c: char| c.is_whitespace() || c == ',')
-        .filter(|t| !t.is_empty())
-    {
-        let (on, name) = match token.split_at(1) {
-            ("+", n) => (true, n),
-            ("-", n) => (false, n),
-            _ => return Err("malformed LANGUAGE directive"),
-        };
-        let Some(f) = features.get(name) else {
-            return Err("unknown language feature");
-        };
-        let default = f.enabled_by_default(config);
-        if on != default
-            && !LanguageFeature::ALL
-                .iter()
-                .any(|f| format!("{f:?}") == name)
-        {
-            return Err("unmodeled language feature");
-        }
-        settings.explicit_features.insert(name.to_string(), on);
-    }
-    Ok(())
 }
 
 fn skip(case: &TestCase) -> Option<&'static str> {
@@ -376,24 +248,14 @@ impl Runner {
         let Ok(case) = parse_test(&text, &name) else {
             return out.skip("markup");
         };
-        let mut language = match self.config {
-            Configuration::LatestLv => latest_lv_settings(&self.features),
-            Configuration::Stable => LanguageVersionSettings {
-                language_version: ktrs_sema::typesystem::LanguageVersion { major: LATEST_STABLE.0, minor: LATEST_STABLE.1 },
-                ..LanguageVersionSettings::default()
-            },
-        };
         let accepted = match skip(&case) {
             Some(r) => Err(r),
-            None => case
-                .directives
-                .iter()
-                .filter(|(d, _)| d == "LANGUAGE")
-                .try_for_each(|(_, v)| apply_language_directive(&mut language, v, &self.features, self.config)),
+            None => case_settings(&case.directives, self.config, &self.features),
         };
-        if let Err(reason) = accepted {
-            return out.skip(reason);
-        }
+        let language = match accepted {
+            Ok(l) => l,
+            Err(reason) => return out.skip(reason),
+        };
         let disabled: Vec<String> = case
             .directive("DIAGNOSTICS")
             .map(|v| {
