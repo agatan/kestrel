@@ -120,7 +120,7 @@ jobs:
         if: matrix.project == 'detekt'
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq valgrind > /dev/null
-          scripts/ci/instruction_count.sh "$RUNNER_TEMP/ktrs/ktrs" "$RUNNER_TEMP/corpus/detekt"
+          scripts/ci/instruction_count.sh "$RUNNER_TEMP/ktrs/ktrs" "$RUNNER_TEMP/corpus/detekt" detekt
       - name: Upload report
         if: always()
         uses: actions/upload-artifact@v5
