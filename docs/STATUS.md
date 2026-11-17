@@ -24,7 +24,10 @@ this change compile and lint cleanly?" for the inner loop (humans and coding age
 | C5 | Robustness | a ktrs failure is never a silent pass | internal errors exit 2, deterministic output |
 
 Priorities among these when they conflict: C1 (a false error blocks people) > C2 > C4; speed of
-the checker core itself is no longer the bottleneck (see C4 evidence).
+the checker core itself is no longer the bottleneck (see C4 evidence). **Owner's direction
+(2026-11-17): kotlinc compatibility (C1, C2, kotlinc's warnings) comes first; detekt parity (C3) is
+low priority — lint rules can be added when needed. Lint differences in CI are reported, not
+blocking.**
 
 ## Where it stands (evidence, 2026-11-10 to 2026-11-17, v0.1.17 + main)
 
