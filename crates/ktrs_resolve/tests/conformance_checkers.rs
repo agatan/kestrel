@@ -595,6 +595,10 @@ const FACTORIES: &[&str] = &[
     "EXPLICIT_FIELD_VISIBILITY_MUST_BE_LESS_PERMISSIVE",
     "SINGLE_ANONYMOUS_FUNCTION_WITH_NAME_ERROR",
     "SINGLE_ANONYMOUS_FUNCTION_WITH_NAME_WARNING",
+    // FirInlineDeclarationChecker (checkSuperCalls)
+    "SUPER_CALL_FROM_PUBLIC_INLINE",
+    // FirInlineBody{NamedFunction,RegularClass}Checker, inherited default values
+    "NOT_YET_SUPPORTED_IN_INLINE",
     // FirCyclicTypeBoundsChecker
     "CYCLIC_GENERIC_UPPER_BOUND",
     // FirPackageConflictsWithClassifierChecker

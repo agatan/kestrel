@@ -1,0 +1,4 @@
+error: 13:42 [SUPER_CALL_FROM_PUBLIC_INLINE] Accessing super members from public-API inline function is deprecated.
+error: 15:44 [NOT_YET_SUPPORTED_IN_INLINE] Parameters with inherited default values are not yet supported in inline functions.
+error: 19:5 [NOT_YET_SUPPORTED_IN_INLINE] Local functions are not yet supported in inline functions.
+error: 20:5 [NOT_YET_SUPPORTED_IN_INLINE] Local classes are not yet supported in inline functions.

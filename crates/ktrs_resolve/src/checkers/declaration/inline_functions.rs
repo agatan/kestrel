@@ -11,10 +11,10 @@
 //! project (Copyright 2010-2026 JetBrains s.r.o. and Kotlin Programming Language contributors,
 //! Apache License 2.0). Modified: translated to Rust; the inline function of the body context is
 //! the innermost inline function on the containing declarations (`CheckerContext::inline_function`).
-//! Not ported: NON_PUBLIC_DATA_COPY_CALL_FROM_PUBLIC_INLINE, SUPER_CALL_FROM_PUBLIC_INLINE,
-//! CALLABLE_REFERENCE_TO_LESS_VISIBLE_DECLARATION_IN_INLINE, the parameters with inherited
-//! default values (NOT_YET_SUPPORTED_IN_INLINE) and `isReachableDueToLocalDispatchReceiver`,
-//! which is approximated by not checking accesses through a receiver of a local class.
+//! Also declaration/FirInlineBodyNamedFunctionChecker.kt and FirInlineBodyRegularClassChecker.kt
+//! and `checkParametersWithInheritedDefaultValues` of FirInlineCheckerPlatformSpecificComponent.kt.
+//! Not ported: NON_PUBLIC_DATA_COPY_CALL_FROM_PUBLIC_INLINE,
+//! CALLABLE_REFERENCE_TO_LESS_VISIBLE_DECLARATION_IN_INLINE.
 
 use ktrs_sema::hir::{DeclKind, ExprId, ExprKind, Source, SrcKind, Visibility};
 use ktrs_sema::standard::FunctionTypeKind;
@@ -201,6 +201,69 @@ fn check_parameters(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, f: &ktrs_sema::h
                 reporter.report(td.source, "REIFIED_TYPE_PARAMETER_IN_OVERRIDE", vec![]);
             }
         }
+        check_parameters_with_inherited_default_values(ctx, d, f, symbol, reporter);
+    }
+}
+
+/// `FirInlineCheckerPlatformSpecificComponent.checkParametersWithInheritedDefaultValues`.
+fn check_parameters_with_inherited_default_values(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, f: &ktrs_sema::hir::FunctionDecl, symbol: CallableSymbol, reporter: &mut Reporter<'_>) {
+    use crate::member_scopes::{self, OverriddenKind, ProcessorAction};
+    let Some(phase) = ctx.bodies.phase() else { return };
+    let Some(Sym::Class(class)) = ctx.containing_declarations.last().and_then(|c| c.symbol) else { return };
+    let scope = phase.scope_session(ctx.session).unsubstituted_scope(class);
+    member_scopes::prewarm(scope, OverriddenKind::Function, symbol.name());
+    let mut has_default = vec![false; f.value_parameters.len()];
+    // Every overridden function (the direct ones and theirs).
+    member_scopes::process_all_overridden(scope, OverriddenKind::Function, symbol, &mut |o| {
+        if let Some(signature) = o.data().signature.get() {
+            for (i, p) in signature.value_parameters.iter().enumerate() {
+                if p.has_default && i < has_default.len() {
+                    has_default[i] = true;
+                }
+            }
+        }
+        ProcessorAction::Next
+    });
+    for (i, &p) in f.value_parameters.iter().enumerate() {
+        let pd = d.arena.decl(p);
+        if matches!(&pd.kind, DeclKind::ValueParameter(vp) if vp.default_value.is_none()) && has_default[i] {
+            reporter.report(pd.source, "NOT_YET_SUPPORTED_IN_INLINE", vec!["Parameters with inherited default values".into()]);
+        }
+    }
+}
+
+/// `FirInlineBodyNamedFunctionChecker.isInsideInlineContext`: the declaration is in the body of
+/// a non-local inline function, not inside an object in it.
+fn is_inside_inline_context(ctx: &CheckerContext<'_>) -> bool {
+    for c in ctx.containing_declarations.iter().rev() {
+        match (&c.decl.kind, c.symbol) {
+            (DeclKind::Function(f), Some(Sym::Callable(s))) if is_inline(s) => {
+                if !f.is_local {
+                    return true;
+                }
+            }
+            (DeclKind::PropertyAccessor(_), Some(Sym::Callable(s))) if is_inline(s) => return true,
+            (DeclKind::AnonymousObject(_), _) => return false,
+            (DeclKind::Class(k), _) if k.class_kind == ktrs_sema::hir::ClassKind::Object => return false,
+            _ => {}
+        }
+    }
+    false
+}
+
+/// `FirInlineBodyNamedFunctionChecker`.
+pub fn inline_body_named_function_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, reporter: &mut Reporter<'_>) {
+    if matches!(d.decl.kind, DeclKind::Function(_)) && ctx.inline_function.is_some() && is_inside_inline_context(ctx) {
+        reporter.report(d.decl.source, "NOT_YET_SUPPORTED_IN_INLINE", vec!["Local functions".into()]);
+    }
+}
+
+/// `FirInlineBodyRegularClassChecker`.
+pub fn inline_body_regular_class_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, reporter: &mut Reporter<'_>) {
+    use ktrs_sema::hir::ClassKind;
+    let DeclKind::Class(k) = &d.decl.kind else { return };
+    if !matches!(k.class_kind, ClassKind::Object | ClassKind::EnumEntry) && ctx.inline_function.is_some() && is_inside_inline_context(ctx) {
+        reporter.report(d.decl.source, "NOT_YET_SUPPORTED_IN_INLINE", vec!["Local classes".into()]);
     }
 }
 
@@ -503,12 +566,10 @@ impl InlineBody<'_, '_> {
         if called.name().as_str() == "field" || is_backing_field {
             return;
         }
-        if self.through_local_dispatch_receiver(e) {
-            return;
-        }
         let Some(inline_ev) = self.published_effective_visibility(self.inline_function, None) else { return };
         let Some(recorded) = self.published_effective_visibility(called, property) else { return };
-        let accessed = if recorded == EV::Local { EV::Public } else { recorded };
+        // `accessedDeclarationEffectiveVisibility`.
+        let accessed = if recorded == EV::Local || self.is_reachable_due_to_local_dispatch_receiver(e, recorded) { EV::Public } else { recorded };
         let source = e.expr.source;
         let should_report_non_public = |v: EV| public_api(inline_ev) && !public_api(v) && v != EV::Local;
         if should_report_non_public(accessed) {
@@ -520,6 +581,9 @@ impl InlineBody<'_, '_> {
                 "PRIVATE_CLASS_MEMBER_FROM_INLINE",
                 vec![symbol_renderer::callable(ctx.r, ctx.session, called), symbol_renderer::callable(ctx.r, ctx.session, self.inline_function)],
             );
+        }
+        if public_api(inline_ev) && public_api(accessed) {
+            self.check_super_calls(e, called, reporter);
         }
         let is_constructor_call = called.kind() == CallableKind::Constructor;
         if public_api(inline_ev)
@@ -533,16 +597,37 @@ impl InlineBody<'_, '_> {
         }
     }
 
-    /// Whether the access goes through a dispatch receiver of a local class
-    /// (`isReachableDueToLocalDispatchReceiver`, approximated: never reported).
-    fn through_local_dispatch_receiver(&self, e: &ExprNode<'_>) -> bool {
+    /// `checkSuperCalls`: `super.member` where `super` is not that of a class declared in the
+    /// inline function.
+    fn check_super_calls(&self, e: &ExprNode<'_>, called: CallableSymbol, reporter: &mut Reporter<'_>) {
+        let access = match &e.expr.kind {
+            ExprKind::QualifiedAccess { resolved, .. } | ExprKind::Call { resolved, .. } => resolved.as_deref(),
+            _ => None,
+        };
+        let Some(receiver) = access.and_then(|a| a.dispatch_receiver) else { return };
+        let receiver = e.at(receiver);
+        let ExprKind::QualifiedAccess { callee: ktrs_sema::hir::Reference::Super { .. }, resolved, .. } = &receiver.expr.kind else { return };
+        // `receiver.dispatchReceiver?.resolvedType`: the class `super` belongs to.
+        let Some(owner) = resolved.as_deref().and_then(|r| r.dispatch_receiver).and_then(|d| e.at(d).ty()) else { return };
+        let Some(class) = fully_expanded(self.ctx, owner).lower_bound_if_flexible().class_id() else { return };
+        // `isDefinedInInlineFunction`: an anonymous object or a local class.
+        if !class.is_local() {
+            reporter.report(receiver.expr.source, "SUPER_CALL_FROM_PUBLIC_INLINE", vec![symbol_kind(called).into()]);
+        }
+    }
+
+    /// `isReachableDueToLocalDispatchReceiver`: the dispatch receiver is of a local class from
+    /// which a declaration of visibility `accessed` is reachable as a protected member.
+    fn is_reachable_due_to_local_dispatch_receiver(&self, e: &ExprNode<'_>, accessed: EV) -> bool {
         let access = match &e.expr.kind {
             ExprKind::QualifiedAccess { resolved, .. } | ExprKind::Call { resolved, .. } | ExprKind::CallableReference { resolved, .. } | ExprKind::ComponentCall { resolved, .. } => resolved.as_deref(),
             _ => None,
         };
         let Some(receiver) = access.and_then(|a| a.dispatch_receiver) else { return false };
         let Some(t) = e.at(receiver).ty() else { return false };
-        fully_expanded(self.ctx, t).lower_bound_if_flexible().class_id().is_some_and(|c| c.is_local())
+        let Some(class) = fully_expanded(self.ctx, t).lower_bound_if_flexible().class_id().filter(|c| c.is_local()) else { return false };
+        let vis = Visibilities::new(self.ctx);
+        matches!(vis.relation(EV::Protected(Some(class)), accessed), Permissiveness::Same | Permissiveness::Less)
     }
 
     /// `getNonPublicCallFromPublicInlineFactory` (`ProhibitPrivateOperatorCallInInline` is

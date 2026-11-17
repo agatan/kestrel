@@ -394,7 +394,6 @@ FN MISSING_DEPENDENCY_CLASS compiler/testData/diagnostics/tests/multimodule/Anon
 FN MISSING_DEPENDENCY_CLASS compiler/testData/diagnostics/tests/multimodule/AnonymousFunctionParametersOfInaccessibleTypes.kt:82 x1
 FN MISSING_DEPENDENCY_CLASS compiler/testData/diagnostics/tests/multimodule/LambdaReceiversOfInaccessibleTypes.kt:39 x1
 FN MISSING_DEPENDENCY_CLASS compiler/testData/diagnostics/tests/multimodule/LambdaReceiversOfInaccessibleTypes.kt:66 x1
-FN NON_PUBLIC_CALL_FROM_PUBLIC_INLINE compiler/testData/diagnostics/tests/checkers/internalSuperCallFromInlineFun.kt:231 x1
 FN NOT_A_FUNCTION_LABEL compiler/testData/diagnostics/tests/controlStructures/nestedLoopsWithMultipleLabels.kt:119 x1
 FN NOT_FUNCTION_AS_OPERATOR compiler/testData/diagnostics/tests/delegatedProperty/withInvokes.kt:396 x1
 FN NOT_FUNCTION_AS_OPERATOR compiler/testData/diagnostics/tests/delegatedProperty/withInvokes.kt:434 x1
@@ -1027,6 +1026,11 @@ FP NOTHING_TO_INLINE compiler/testData/diagnostics/tests/headerMode/privateDecla
 FP NOTHING_TO_INLINE compiler/testData/diagnostics/tests/headerMode/privateDeclaration.kt:831 x1
 FP NOTHING_TO_INLINE compiler/testData/diagnostics/tests/headerMode/privateDeclaration.kt:958 x1
 FP NOTHING_TO_OVERRIDE compiler/testData/diagnostics/tests/testWithModifiedMockJdk/notConsideredMethod.kt:196 x1
+FP NOT_YET_SUPPORTED_IN_INLINE compiler/testData/diagnostics/tests/headerMode/classDeclaration.kt:592 x1
+FP NOT_YET_SUPPORTED_IN_INLINE compiler/testData/diagnostics/tests/headerMode/functionDeclaration.kt:638 x1
+FP NOT_YET_SUPPORTED_IN_INLINE compiler/testData/diagnostics/tests/headerMode/functionDeclaration.kt:772 x1
+FP NOT_YET_SUPPORTED_IN_INLINE compiler/testData/diagnostics/tests/headerMode/functionDeclaration.kt:795 x1
+FP NOT_YET_SUPPORTED_IN_INLINE compiler/testData/diagnostics/tests/headerMode/objectDeclaration.kt:593 x1
 FP NOT_YET_SUPPORTED_LOCAL_INLINE_FUNCTION compiler/testData/diagnostics/tests/headerMode/functionDeclaration.kt:966 x1
 FP NO_REFLECTION_IN_CLASS_PATH compiler/testData/diagnostics/tests/inference/nothingType/kt34335.kt:423 x1
 FP NO_REFLECTION_IN_CLASS_PATH compiler/testData/diagnostics/testsWithStdLib/reflection/noReflectionInClassPath.kt:621 x1
@@ -1072,6 +1076,7 @@ VERDICT false-error compiler/testData/diagnostics/tests/delegatedProperty/provid
 VERDICT false-error compiler/testData/diagnostics/tests/headerMode/anonymousObjects.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/headerMode/classDeclaration.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/headerMode/functionDeclaration.kt x1
+VERDICT false-error compiler/testData/diagnostics/tests/headerMode/objectDeclaration.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/headerMode/privateDeclaration.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/headerMode/propertyDeclaration.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/imports/OptionalAnnotationClasses.kt x1
@@ -1193,7 +1198,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/cast/bare/EitherAs.kt x
 VERDICT missed-error compiler/testData/diagnostics/tests/cast/bare/EitherSafeAs.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/cast/bare/NullableAs.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/cast/bare/NullableAsNullable.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/checkers/internalSuperCallFromInlineFun.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/classObjects/selfCallsInCompanionSuperConstructor_error.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/controlFlowAnalysis/doWhileNotDefined.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/controlFlowAnalysis/enumInterdependence.kt x1
@@ -1229,7 +1233,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/dataFlowInfoTraversal/W
 VERDICT missed-error compiler/testData/diagnostics/tests/declarationChecks/anonymousFunAsLastExpressionInBlock.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/declarationChecks/localObjectInInnerClass.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/declarationChecks/nonExpansiveInheritanceRestriction/JavaWithKotlin.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/defaultArguments/inheritedDefaultValue.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/defaultArguments/inheritedDefaultValueWithIntersectionOverride.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/delegatedProperty/inference/successfulProvideDelegateLeadsToRedGetValue.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/delegatedProperty/inference/typeVariablesFlowComplex.kt x1
@@ -1326,14 +1329,9 @@ VERDICT missed-error compiler/testData/diagnostics/tests/inference/regressions/k
 VERDICT missed-error compiler/testData/diagnostics/tests/inference/regressions/kt4420.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/inference/upperBounds/conflictingSubstitutionsFromUpperBound.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/inference/upperBounds/intersectUpperBounds.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/inline/superCall.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/inline/superCallDepecation.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/inline/superCallFromMultipleSubclasses.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/inline/superProperty.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/inlineClasses/jvmExposeBoxed/jvmName.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/inlineClasses/jvmExposeBoxed/kt85086.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/inlineClasses/unsignedLiteralsWithoutArtifactOnClasspath.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/inlineFunctionContextBug.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/innerClasses/inCallableReferenceLHS/fromSuperclass.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/innerClasses/inCallableReferenceLHS/genericFunction.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/innerClasses/inCallableReferenceLHS/innerLocalClasses.kt x1
@@ -1378,7 +1376,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/kt46483.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/lambdaInCallInAnnotation.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/localClasses/inCallableReferenceLHS/insideGenericClass.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/localClasses/inCallableReferenceLHS/outerNestedFuncLocalInner.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/localClassesInInlineFunctions.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/modifiers/const/fromJavaWithNonConstInitializer.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/modifiers/const/kotlinJavaCycle.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/modifiers/const/kt57802.kt x1
