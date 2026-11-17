@@ -565,6 +565,17 @@ const FACTORIES: &[&str] = &[
     // checkInconsistentTypeParameters (FirSupertypesChecker, FirTypeParameterBoundsChecker)
     "INCONSISTENT_TYPE_PARAMETER_VALUES",
     "INCONSISTENT_TYPE_PARAMETER_BOUNDS",
+    // FirOptInUsageTypeRefChecker (inheritance), FirOptInAnnotationCallChecker,
+    // FirOptInMarkedDeclarationChecker, FirOptInAnnotationClassChecker
+    "OPT_IN_TO_INHERITANCE",
+    "OPT_IN_TO_INHERITANCE_ERROR",
+    "OPT_IN_WITHOUT_ARGUMENTS",
+    "OPT_IN_ARGUMENT_IS_NOT_MARKER",
+    "SUBCLASS_OPT_IN_INAPPLICABLE",
+    "SUBCLASS_OPT_IN_ARGUMENT_IS_NOT_MARKER",
+    "OPT_IN_MARKER_ON_WRONG_TARGET",
+    "OPT_IN_MARKER_WITH_WRONG_RETENTION",
+    "OPT_IN_MARKER_WITH_WRONG_TARGET",
     // FirCyclicTypeBoundsChecker
     "CYCLIC_GENERIC_UPPER_BOUND",
     // FirPackageConflictsWithClassifierChecker

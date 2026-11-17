@@ -482,6 +482,16 @@ pub fn expression_annotation_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>,
             continue;
         }
         let Some(applicable) = allowed_targets_of_call(ctx, e.arena, a) else { continue };
+        // The annotations of an object literal are those of the anonymous object
+        // (`T_OBJECT_LITERAL`).
+        if matches!(e.expr.kind, ExprKind::AnonymousObject(_)) {
+            let actual = crate::checkers::targets::lists::object_literal();
+            let fits = |targets: &[KotlinTarget]| targets.iter().any(|t| applicable.contains(t));
+            if !fits(&actual.default_targets) && !fits(&actual.can_be_substituted) {
+                report_wrong_target(reporter, call, actual.default_targets.first().map_or("unidentified target", |t| t.description()), &applicable);
+            }
+            continue;
+        }
         if !applicable.contains(&KotlinTarget::Expression) {
             report_wrong_target(reporter, call, KotlinTarget::Expression.description(), &applicable);
         }

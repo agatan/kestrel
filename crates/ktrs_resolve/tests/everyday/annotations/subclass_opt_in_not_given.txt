@@ -1,0 +1,4 @@
+error: 14:16 [OPT_IN_TO_INHERITANCE_ERROR] This class or interface requires opt-in to be implemented. Its usage must be marked with '@everyday.annotations.InternalApi' or '@OptIn(everyday.annotations.InternalApi::class)'
+error: 18:34 [OPT_IN_TO_INHERITANCE_ERROR] This class or interface requires opt-in to be implemented. Its usage must be marked with '@everyday.annotations.InternalApi' or '@OptIn(everyday.annotations.InternalApi::class)'
+error: 22:24 [SUBCLASS_OPT_IN_ARGUMENT_IS_NOT_MARKER] Annotation 'everyday.annotations.Plain' is not annotated with '@RequiresOptIn'.
+error: 25:1 [SUBCLASS_OPT_IN_INAPPLICABLE] '@SubclassOptInRequired' is not applicable to 'final class'.

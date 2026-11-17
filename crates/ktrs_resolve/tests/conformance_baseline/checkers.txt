@@ -3,12 +3,6 @@ CRASH compiler/testData/diagnostics/tests/inference/pcla/issues/kt47989a.kt x1
 CRASH compiler/testData/diagnostics/tests/inference/pcla/issues/kt47989b.kt x1
 CRASH compiler/testData/diagnostics/tests/inference/pcla/issues/kt67993.kt x1
 CRASH compiler/testData/diagnostics/tests/lambdaInCallInAnnotation.kt x1
-FN ANNOTATION_ARGUMENT_KCLASS_LITERAL_OF_TYPE_PARAMETER_ERROR compiler/testData/diagnostics/tests/classLiteral/inAnnotationArguments.kt:588 x1
-FN ANNOTATION_ARGUMENT_KCLASS_LITERAL_OF_TYPE_PARAMETER_ERROR compiler/testData/diagnostics/tests/classLiteral/inAnnotationArguments.kt:606 x1
-FN ANNOTATION_ARGUMENT_KCLASS_LITERAL_OF_TYPE_PARAMETER_ERROR compiler/testData/diagnostics/tests/classLiteral/inAnnotationArguments.kt:631 x1
-FN ANNOTATION_ARGUMENT_KCLASS_LITERAL_OF_TYPE_PARAMETER_ERROR compiler/testData/diagnostics/tests/classLiteral/inAnnotationArguments.kt:734 x1
-FN ANNOTATION_ARGUMENT_KCLASS_LITERAL_OF_TYPE_PARAMETER_ERROR compiler/testData/diagnostics/tests/diagnostics/annotationArgumentKClassLiteralTypeError.kt:186 x1
-FN ANNOTATION_ARGUMENT_KCLASS_LITERAL_OF_TYPE_PARAMETER_ERROR compiler/testData/diagnostics/tests/diagnostics/annotationArgumentKClassLiteralTypeError.kt:208 x1
 FN ANNOTATION_ARGUMENT_MUST_BE_CONST compiler/testData/diagnostics/tests/annotations/cycleAnnotationOnProperty.kt:169 x1
 FN ANNOTATION_ARGUMENT_MUST_BE_CONST compiler/testData/diagnostics/tests/annotations/cycleAnnotationOnPropertyField.kt:127 x1
 FN ANNOTATION_ARGUMENT_MUST_BE_CONST compiler/testData/diagnostics/tests/annotations/cycleAnnotationOnPropertyField.kt:276 x1
@@ -400,9 +394,6 @@ FN MISSING_DEPENDENCY_CLASS compiler/testData/diagnostics/tests/multimodule/Anon
 FN MISSING_DEPENDENCY_CLASS compiler/testData/diagnostics/tests/multimodule/AnonymousFunctionParametersOfInaccessibleTypes.kt:82 x1
 FN MISSING_DEPENDENCY_CLASS compiler/testData/diagnostics/tests/multimodule/LambdaReceiversOfInaccessibleTypes.kt:39 x1
 FN MISSING_DEPENDENCY_CLASS compiler/testData/diagnostics/tests/multimodule/LambdaReceiversOfInaccessibleTypes.kt:66 x1
-FN NON_CONST_VAL_USED_IN_CONSTANT_EXPRESSION compiler/testData/diagnostics/tests/classLiteral/inAnnotationArguments.kt:571 x1
-FN NON_CONST_VAL_USED_IN_CONSTANT_EXPRESSION compiler/testData/diagnostics/tests/classLiteral/inAnnotationArguments.kt:733 x1
-FN NON_CONST_VAL_USED_IN_CONSTANT_EXPRESSION compiler/testData/diagnostics/tests/diagnostics/annotationArgumentKClassLiteralTypeError.kt:165 x1
 FN NON_PUBLIC_CALL_FROM_PUBLIC_INLINE compiler/testData/diagnostics/tests/checkers/internalSuperCallFromInlineFun.kt:231 x1
 FN NOT_A_FUNCTION_LABEL compiler/testData/diagnostics/tests/controlStructures/nestedLoopsWithMultipleLabels.kt:119 x1
 FN NOT_FUNCTION_AS_OPERATOR compiler/testData/diagnostics/tests/delegatedProperty/withInvokes.kt:396 x1
@@ -1251,7 +1242,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/delegatedProperty/useTy
 VERDICT missed-error compiler/testData/diagnostics/tests/delegatedProperty/useTypeParameterOfExtensionProperty3.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/delegation/memberHidesSupertypeOverride/diamond.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/delegation/multipleDelegationRegression.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/diagnostics/annotationArgumentKClassLiteralTypeError.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/diagnostics/delegationSuperCallInEnumConstructor.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/diagnostics/functionAsExpression/Parameters.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/diagnostics/projectionsOnNonClassTypeArguments.kt x1
@@ -1533,22 +1523,12 @@ VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/annotations/j
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/annotations/jvmDefault/jvmDefaultWithoutCompatibility/disable.kt x1
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/annotations/jvmDefault/jvmDefaultWithoutCompatibility/noCompatibility.kt x1
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/annotations/strictfpOnClass.kt x1
-VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/annotations/subclassOptInRequired/InheritingByLocalClassifiers.kt x1
-VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/annotations/subclassOptInRequired/InnerAndNestedClasses.kt x1
-VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/annotations/subclassOptInRequired/JavaKotlinInterop.kt x1
-VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/annotations/subclassOptInRequired/Module.kt x1
-VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/annotations/subclassOptInRequired/NotApiMarkerAsArgument.kt x1
-VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/annotations/subclassOptInRequired/SeveralExperimentalMarkers.kt x1
-VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/annotations/subclassOptInRequired/Typealias.kt x1
-VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/annotations/subclassOptInRequired/WithInheritanceByDelegation.kt x1
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/builtins/arraysAreCloneable.kt x1
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/coroutines/callableReference/property.kt x1
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/coroutines/irrelevantSuspendDeclarations.kt x1
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/experimental/diffrentModules.kt x1
-VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/experimental/incorrectTargetsForExperimentalAnnotation.kt x1
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/experimental/overrideErrorOnPrimaryConstructorProperty.kt x1
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/experimental/staticImportOfObjectMember.kt x1
-VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/experimental/wrongTargetsWithoutExplicitTarget.kt x1
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/inference/annotationsForResolve/noInferAndLowPriority.kt x1
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/inference/arrayConstructor.kt x1
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/inference/kt3458.kt x1

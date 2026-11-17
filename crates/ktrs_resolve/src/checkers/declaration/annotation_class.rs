@@ -78,7 +78,7 @@ fn declaration_annotation(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, class_id: 
 
 /// `FirRegularClass.getRetention()` by the name of the `AnnotationRetention` entry (`None`:
 /// the default `RUNTIME`).
-fn retention(class: ClassSymbol) -> Option<&'static str> {
+pub(crate) fn retention(class: ClassSymbol) -> Option<&'static str> {
     let ids = standard_class_ids();
     let a = class.data().annotations.get()?.iter().find(|a| a.class_id == ids.annotations.retention)?;
     match a.arguments.iter().find(|(n, _)| n.as_str() == "value").map(|(_, v)| v) {
