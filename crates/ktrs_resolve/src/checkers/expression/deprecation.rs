@@ -6,8 +6,8 @@
 //!
 //! Deprecations come from `@kotlin.Deprecated`, `@kotlin.DeprecatedSinceKotlin` (against the
 //! language version, as the API version) and `@java.lang.Deprecated`. Inheritance of deprecations
-//! by overrides, accessor-specific deprecations of Kotlin properties, version requirements and typealias expansion
-//! diagnostics are not ported.
+//! by overrides, accessor-specific deprecations of Kotlin properties and version requirements are
+//! not ported; `@SinceKotlin` (API_NOT_AVAILABLE) is not, as the API version is not modeled.
 
 use ktrs_sema::hir::{Desugaring, ExprKind, Reference, ResolvedSymbol, Source, SrcKind};
 use ktrs_sema::name::ClassId;
@@ -138,12 +138,88 @@ fn class_deprecation(ctx: &CheckerContext<'_>, c: ClassSymbol) -> Option<Depreca
     deprecation_of_annotations(c.data().annotations.get()?, ctx.language().language_version)
 }
 
+/// `getDeprecationForCallSite` of a class-like symbol: its own deprecation; for a type alias the
+/// worst one of the alias and the classes of its expanded type (the first of equal ones).
+fn class_like_deprecation(ctx: &CheckerContext<'_>, c: ClassSymbol) -> Option<Deprecation> {
+    let mut worst = class_deprecation(ctx, c);
+    if c.data().like != ktrs_sema::symbols::ClassLikeKind::TypeAlias {
+        return worst;
+    }
+    let Some(expansion) = ctx.r.alias_expansion(c) else { return worst };
+    let expanded = crate::checkers::helpers::fully_expanded(ctx, expansion);
+    for_each_type(expanded, &mut |t| {
+        let Some(symbol) = t.class_id().and_then(|id| ctx.r.class_like(ctx.session, id)) else { return };
+        let Some(d) = class_like_deprecation(ctx, symbol) else { return };
+        if worst.as_ref().is_none_or(|w| d.level > w.level) {
+            worst = Some(d);
+        }
+    });
+    worst
+}
+
+/// `ConeKotlinType.forEachType` (type arguments before the type).
+fn for_each_type(t: ktrs_sema::types::TypeId, action: &mut dyn FnMut(ktrs_sema::types::TypeId)) {
+    use ktrs_sema::types::TypeKind;
+    match t.kind() {
+        TypeKind::Flexible { lower, upper } => {
+            for_each_type(*lower, action);
+            for_each_type(*upper, action);
+        }
+        TypeKind::DefinitelyNotNull { original } => for_each_type(*original, action),
+        TypeKind::Intersection { types, .. } => types.iter().for_each(|x| for_each_type(*x, action)),
+        TypeKind::Class { args, .. } => args.iter().filter_map(|a| a.type_or_none()).for_each(|x| for_each_type(x, action)),
+        _ => {}
+    }
+    action(t);
+}
+
+/// `isTypealiasExpansionOf` for a type alias: the deprecation `d` comes from its expansion (the
+/// alias has none of its own, or a lower one).
+fn is_type_alias_expansion_of(ctx: &CheckerContext<'_>, alias: ClassSymbol, d: &Deprecation) -> bool {
+    alias.data().like == ktrs_sema::symbols::ClassLikeKind::TypeAlias && class_deprecation(ctx, alias).is_none_or(|own| own.level < d.level)
+}
+
 fn report(source: Source, name: &str, d: &Deprecation, reporter: &mut Reporter<'_>) {
     let factory = match d.level {
         Level::Warning => "DEPRECATION",
         Level::Error | Level::Hidden => "DEPRECATION_ERROR",
     };
     reporter.report(source, factory, vec![name.to_string(), optional_sentence(d.message.as_deref().unwrap_or(""))]);
+}
+
+/// `reportDeprecation`: TYPEALIAS_EXPANSION_DEPRECATION(_ERROR) (the referenced symbol twice) for a
+/// deprecation of a type alias's expansion, DEPRECATION(_ERROR) otherwise.
+fn report_api_status(source: Source, name: &str, is_type_alias_expansion: bool, d: &Deprecation, reporter: &mut Reporter<'_>) {
+    if !is_type_alias_expansion {
+        return report(source, name, d, reporter);
+    }
+    let factory = match d.level {
+        Level::Warning => "TYPEALIAS_EXPANSION_DEPRECATION",
+        Level::Error | Level::Hidden => "TYPEALIAS_EXPANSION_DEPRECATION_ERROR",
+    };
+    // `{2}.` with the plain message (STRING), unlike DEPRECATION's optional sentence.
+    reporter.report(source, factory, vec![name.to_string(), name.to_string(), d.message.clone().unwrap_or_default()]);
+}
+
+/// A `migrationLF` of `reportDeprecation`: the feature and its issue link.
+struct Migration {
+    feature: crate::checkers::features::Feature,
+    issue: &'static str,
+}
+
+/// `reportApiStatusIfNeeded` for a class-like symbol: an error-level deprecation is a
+/// DEPRECATION_ERROR_MIGRATION_PERIOD_WARNING while `migration` is disabled.
+fn report_class_like(ctx: &CheckerContext<'_>, source: Source, symbol: ClassSymbol, migration: Option<Migration>, reporter: &mut Reporter<'_>) {
+    let Some(d) = class_like_deprecation(ctx, symbol) else { return };
+    let name = symbol_renderer::class(ctx.r, ctx.session, symbol);
+    if let Some(m) = migration.filter(|m| d.level != Level::Warning && !crate::checkers::features::supports(ctx.language(), m.feature)) {
+        let since = m.feature.since.expect("a migration feature has a version");
+        let feature = format!("This will become an error in language version {}.{}. See https://youtrack.jetbrains.com/issue/{}.", since.major, since.minor, m.issue);
+        reporter.report(source, "DEPRECATION_ERROR_MIGRATION_PERIOD_WARNING", vec![name, optional_sentence(d.message.as_deref().unwrap_or("")), feature]);
+        return;
+    }
+    let expansion = is_type_alias_expansion_of(ctx, symbol, &d);
+    report_api_status(source, &name, expansion, &d, reporter);
 }
 
 /// `isExcludedSourceKind`.
@@ -197,25 +273,30 @@ pub fn deprecation_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, reporter:
     // `referencedSymbol` rendered by `FirDiagnosticRenderers.SYMBOL` (only for a report: most
     // references are not deprecated).
     let name = || symbol_renderer::callable(ctx.r, ctx.session, symbol);
-    if let ExprKind::DelegatedConstructorCall { .. } = e.expr.kind {
+    if let ExprKind::DelegatedConstructorCall { constructed_type, .. } = e.expr.kind {
+        // Only the constructor's own deprecation: the class is FirDeprecatedTypeChecker's.
         if let Some(d) = callable_deprecation(ctx, symbol) {
-            report(source, &name(), &d, reporter);
+            let expansion = e.arena.type_ref(constructed_type).ty.is_some_and(|t| crate::checkers::helpers::fully_expanded(ctx, t).attrs().abbreviation.is_some());
+            report_api_status(source, &name(), expansion, &d, reporter);
         }
         return;
     }
-    // `getWorstDeprecation`: `maxOrNull` of [the class it is called through, the constructor];
-    // the class comes first, so it wins ties.
+    // `getWorstDeprecation`: `maxOrNull` of [the class it is called through (a type alias for
+    // its constructors), the constructor]; the class comes first, so it wins ties.
     let mut worst = use_site_deprecation(ctx, symbol, call_site);
+    let mut through_alias = None;
     if symbol.kind() == CallableKind::Constructor {
-        let class = symbol.data().dispatch_class.and_then(|id| ctx.r.class_like(ctx.session, id));
-        if let Some(cd) = class.and_then(|c| class_deprecation(ctx, c)) {
+        through_alias = crate::calls::typealias_constructors::type_alias_of_constructor(symbol);
+        let class = through_alias.or_else(|| symbol.data().dispatch_class.and_then(|id| ctx.r.class_like(ctx.session, id)));
+        if let Some(cd) = class.and_then(|c| class_like_deprecation(ctx, c)) {
             if worst.as_ref().is_none_or(|w| cd.level >= w.level) {
                 worst = Some(cd);
             }
         }
     }
     if let Some(d) = worst {
-        report(source, &name(), &d, reporter);
+        let expansion = through_alias.is_some_and(|alias| is_type_alias_expansion_of(ctx, alias, &d));
+        report_api_status(source, &name(), expansion, &d, reporter);
     }
     report_call_to_deprecated_override_of_hidden(ctx, &target, symbol, source, name, reporter);
 }
@@ -254,9 +335,12 @@ pub fn deprecated_qualifier_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, 
         return;
     }
     let Some(symbol) = q.symbol else { return };
-    if let Some(d) = class_deprecation(ctx, symbol) {
-        report(e.expr.source, &symbol_renderer::class(ctx.r, ctx.session, symbol), &d, reporter);
-    }
+    // `secondToLastContainer is FirImplicitInvokeCall && it.explicitReceiver == expression`
+    let invoked = ctx.containing_exprs.len().checked_sub(2).map(|i| e.at(ctx.containing_exprs[i])).is_some_and(|p| {
+        matches!(p.expr.kind, ExprKind::Call { is_implicit_invoke: true, explicit_receiver: Some(r), .. } if r == e.id)
+    });
+    let migration = invoked.then_some(Migration { feature: crate::checkers::features::ReportDeprecationsOfClassifiersInImplicitInvokes, issue: "KT-82456" });
+    report_class_like(ctx, e.expr.source, symbol, migration, reporter);
     // Accessing the companion is the last transition of `TA -> Owner ~> Companion`.
     let Some(companion) = q.accessed_object.filter(|_| q.resolved_to_companion_object) else { return };
     let Some(d) = class_deprecation(ctx, companion) else { return };
@@ -284,9 +368,7 @@ pub fn deprecated_type_checker(ctx: &CheckerContext<'_>, t: &TypeRefNode<'_>, re
     let Some(ty) = t.ty else { return };
     let abbreviated = ty.attrs().abbreviation.unwrap_or(ty);
     let Some(symbol) = abbreviated.lower_bound_if_flexible().class_id().and_then(|id| ctx.r.class_like(ctx.session, id)) else { return };
-    if let Some(d) = class_deprecation(ctx, symbol) {
-        report(t.type_ref.source, &symbol_renderer::class(ctx.r, ctx.session, symbol), &d, reporter);
-    }
+    report_class_like(ctx, t.type_ref.source, symbol, None, reporter);
 }
 
 /// `FirImportsChecker` deprecation part: the imported class (with `NoDeprecationOnImportStatements`

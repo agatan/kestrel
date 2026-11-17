@@ -78,6 +78,17 @@ fn is_data_class_copy(ctx: &CheckerContext<'_>, copy: CallableSymbol, class: Cla
     }
 }
 
+/// `FirCallableSymbol.isDataClassCopy(containingClass)` (PrivateToThisUtils.kt): the generated
+/// `copy` of the data class `class`.
+pub(crate) fn is_data_class_copy_of(ctx: &CheckerContext<'_>, symbol: CallableSymbol, class: ClassSymbol) -> bool {
+    let copy = crate::member_scopes::unwrap_substitution_overrides(symbol);
+    copy.name().as_str() == "copy"
+        && copy.kind() == CallableKind::Function
+        && ctx.r.class_kind(class) == Some(ClassKind::Class)
+        && copy.data().dispatch_class == Some(class.class_id())
+        && is_data_class_copy(ctx, copy, class)
+}
+
 /// The primary constructor of a source class.
 fn primary_constructor(ctx: &CheckerContext<'_>, class: ClassSymbol) -> Option<CallableSymbol> {
     let members = class.data().members.get()?;

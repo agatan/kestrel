@@ -309,7 +309,8 @@ impl SymbolRenderer<'_> {
     /// `FirRenderer.renderTypeParameter`: bounds other than a nullable `Any` are rendered.
     fn type_parameter(&self, p: TypeParamId, out: &mut String) {
         let d = p.data();
-        if d.is_reified {
+        // `modifierRenderer?.renderModifiers(typeParameter)`: no modifier renderer, no `reified`.
+        if d.is_reified && !matches!(self.modifiers, Modifiers::None) {
             out.push_str("reified ");
         }
         match d.variance {

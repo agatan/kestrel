@@ -276,12 +276,22 @@ impl BodyResolver {
     /// The `nonFatalDiagnostics` a resolved candidate adds to its access
     /// (`FirCallCompletionResultsWriterTransformer`: `ConeCallToDeprecatedOverrideOfHidden`).
     fn non_fatal_diagnostics_of_candidate(&mut self, c: &CandidateRef) -> Vec<ktrs_sema::hir::ConeDiagnosticId> {
-        let deprecated = c.diagnostics().iter().any(|d| matches!(d, crate::calls::candidate::ResolutionDiagnostic::CallToDeprecatedOverrideOfHidden));
+        use crate::calls::candidate::{CandidateSymbol, ResolutionDiagnostic};
+        let deprecated = c.diagnostics().iter().any(|d| matches!(d, ResolutionDiagnostic::CallToDeprecatedOverrideOfHidden));
+        // `subCandidate.diagnostics.firstIsInstanceOrNull<NotFunctionAsOperator>()`
+        let not_function_as_operator = c.diagnostics().iter().find_map(|d| match d {
+            ResolutionDiagnostic::NotFunctionAsOperator { symbol: CandidateSymbol::Callable(s) } => Some(ktrs_sema::hir::ResolvedSymbol::Callable(*s)),
+            ResolutionDiagnostic::NotFunctionAsOperator { symbol: CandidateSymbol::Class(s) } => Some(ktrs_sema::hir::ResolvedSymbol::Class(*s)),
+            _ => None,
+        });
+        let mut out = Vec::new();
         if deprecated {
-            vec![self.cone(ConeDiagnostic::CallToDeprecatedOverrideOfHidden)]
-        } else {
-            Vec::new()
+            out.push(self.cone(ConeDiagnostic::CallToDeprecatedOverrideOfHidden));
         }
+        if let Some(s) = not_function_as_operator {
+            out.push(self.cone(ConeDiagnostic::NotFunctionAsOperator(s)));
+        }
+        out
     }
 
     fn materialize_atom(&mut self, a: &crate::calls::atoms::AtomRef) -> ExprId {
@@ -1587,6 +1597,14 @@ impl ResolutionHost for BodyResolver {
         if let ExprKind::ResolvedQualifier(q) = &mut self.e_mut(e).kind {
             q.accessed_object = None;
             q.resolved_to_companion_object = false;
+        }
+    }
+
+    fn mark_qualifier_not_function_as_operator(&mut self, r: ExprRef, symbol: ktrs_sema::symbols::ClassSymbol) {
+        let e = self.expr_of_ref(r);
+        let d = self.cone(ConeDiagnostic::NotFunctionAsOperator(ktrs_sema::hir::ResolvedSymbol::Class(symbol)));
+        if let ExprKind::ResolvedQualifier(q) = &mut self.e_mut(e).kind {
+            q.non_fatal_diagnostics.push(d);
         }
     }
 

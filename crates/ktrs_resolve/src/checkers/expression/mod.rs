@@ -1,11 +1,14 @@
 //! Expression checkers.
 
 pub mod annotation_arguments;
+pub mod callable_reference;
 pub mod cast_operators;
+pub mod class_literal;
 pub mod convention_calls;
 pub mod critical_section;
 pub mod collection_literal;
 pub mod conditions;
+pub mod contract_placement;
 pub mod confusing_when_branch;
 pub mod conversion;
 pub mod instantiation;
@@ -19,16 +22,21 @@ pub mod exhaustive_when;
 pub mod expression_expected;
 pub mod initialization_before_declaration;
 pub mod java_nullability;
+pub mod lateinit_intrinsic;
+pub mod missing_dependency;
 pub mod nullability;
 pub mod opt_in;
 pub mod prefix_and_suffix;
+pub mod private_to_this;
 pub mod reassignment;
+pub mod recursive_problem;
 pub mod type_mismatch;
 pub mod when_subject;
 pub mod suspend_call;
 pub mod throw_catch;
 pub mod type_parameter_access;
 pub mod restricted_suspension;
+pub mod spread_of_nullable;
 pub mod jumps;
 
 pub mod named_vararg;

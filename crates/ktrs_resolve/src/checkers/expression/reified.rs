@@ -1,15 +1,13 @@
-//! Reified type arguments: FirReifiedChecker and the type parameter check of
-//! FirClassLiteralChecker.
+//! Reified type arguments: FirReifiedChecker.
 //!
 //! Port of compiler/fir/checkers/checkers.common/src/org/jetbrains/kotlin/fir/analysis/checkers/
-//! expression/{FirReifiedChecker,FirClassLiteralChecker}.kt and
+//! expression/FirReifiedChecker.kt and
 //! `unsupportedKindOfNothingAsReifiedOrInArray` of FirArrayOfNothingExpressionChecker.kt from the
 //! Kotlin project (Copyright 2010-2026 JetBrains s.r.o. and Kotlin Programming Language
 //! contributors, Apache License 2.0). Modified: translated to Rust. Not ported: the visibility
-//! warnings of FirReifiedChecker (INFERRED_INVISIBLE_*_WARNING) and the other checks of
-//! FirClassLiteralChecker (nullable left-hand sides, type arguments of class literals).
+//! warnings of FirReifiedChecker (INFERRED_INVISIBLE_*_WARNING).
 
-use ktrs_sema::hir::{ExprKind, Reference, ResolvedSymbol, Source, SrcKind, TypeProjectionRef};
+use ktrs_sema::hir::{ExprKind, Reference, Source, SrcKind, TypeProjectionRef};
 use ktrs_sema::standard::standard_class_ids;
 use ktrs_sema::symbols::{CallableKind, TypeParamOwner};
 use ktrs_sema::types::{Projection, TypeParamId};
@@ -129,34 +127,6 @@ fn check_argument(ctx: &CheckerContext<'_>, argument: TypeId, parameter: TypePar
 fn is_unsupported_nothing(ctx: &CheckerContext<'_>, t: TypeId) -> bool {
     let nullable_allowed = crate::checkers::features::supports(ctx.language(), crate::checkers::features::NullableNothingInReifiedPosition);
     t.class_id() == Some(standard_class_ids().nothing) && (!t.is_marked_nullable() || !nullable_allowed)
-}
-
-/// The TYPE_PARAMETER_AS_REIFIED check of `FirClassLiteralChecker` (`T::class` of a type
-/// parameter that is not reified).
-pub fn class_literal_type_parameter_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, reporter: &mut Reporter<'_>) {
-    let ExprKind::GetClass { argument } = &e.expr.kind else { return };
-    if e.expr.source.kind != SrcKind::Real || e.expr.source.node.is_none() {
-        return;
-    }
-    let a = e.at(*argument);
-    // A nullable left-hand side (`T?::class`) is reported, and returned on, before (not ported
-    // here).
-    let quest = ctx.tree.first_child_of_kind(ktrs_syntax::NodeId(e.expr.source.node.0), ktrs_syntax::SyntaxKind::QUEST).is_some();
-    // `calleeReference.toResolvedTypeParameterSymbol()` (an error reference included).
-    let parameter = match &a.expr.kind {
-        ExprKind::QualifiedAccess { callee: Reference::ResolvedNamed { symbol: ResolvedSymbol::TypeParameter(p), .. }, .. } => Some(p),
-        ExprKind::QualifiedAccess { callee: Reference::ResolvedError(r), .. } => match &r.symbol {
-            ResolvedSymbol::TypeParameter(p) => Some(p),
-            _ => None,
-        },
-        _ => None,
-    };
-    if let Some(p) = parameter {
-        let nullable_lhs = quest || a.ty().is_some_and(|t| t.is_marked_nullable());
-        if !p.data().is_reified && !nullable_lhs {
-            reporter.report(e.expr.source, "TYPE_PARAMETER_AS_REIFIED", vec![p.data().name.as_str().into()]);
-        }
-    }
 }
 
 /// A call of `kotlin.arrayOf`, `kotlin.emptyArray` or a primitive `kotlin.*ArrayOf`

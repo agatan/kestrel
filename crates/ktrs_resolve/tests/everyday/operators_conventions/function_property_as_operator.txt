@@ -1,0 +1,1 @@
+error: 9:19 [NOT_FUNCTION_AS_OPERATOR] Property 'val plus: (Money) -> Money' cannot be used as operator.

@@ -1,0 +1,2 @@
+error: 4:58 [SPREAD_OF_NULLABLE] The spread operator (*foo) cannot be applied to an argument of nullable type.
+error: 4:66 [ARGUMENT_TYPE_MISMATCH] Argument type mismatch: actual type is 'Array<String>?', but 'Array<out String>' was expected.

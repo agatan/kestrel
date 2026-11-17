@@ -19,8 +19,6 @@
 //!   kotlinc 2.4.21 the reported type is the type of the destructured variable (the element type
 //!   of a `for` loop). The name-based destructuring diagnostics of later language versions
 //!   (DESTRUCTURING_SHORT_FORM_*, UNSUPPORTED_FEATURE) are not ported.
-//! - NOT_FUNCTION_AS_OPERATOR is not reported (`ConeNotFunctionAsOperator` is not recorded as a
-//!   non-fatal diagnostic of the receiver).
 
 use ktrs_sema::hir::{DeclId, DeclKind, Desugaring, ExprKind, Reference, ResolvedSymbol, Source, SrcKind, Stmt};
 use ktrs_sema::name::Name;
@@ -80,12 +78,15 @@ fn resolved_named_function(callee: &Reference) -> Option<CallableSymbol> {
 
 // ------------------------------------------------------------ FirConventionFunctionCallChecker
 
-/// `FirConventionFunctionCallChecker`: NO_GET_METHOD / NO_SET_METHOD and
-/// COMPARE_TO_TYPE_MISMATCH.
+/// `FirConventionFunctionCallChecker`: NOT_FUNCTION_AS_OPERATOR, NO_GET_METHOD / NO_SET_METHOD
+/// and COMPARE_TO_TYPE_MISMATCH.
 pub fn convention_function_call_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, reporter: &mut Reporter<'_>) {
-    let ExprKind::Call { callee, origin, .. } = &e.expr.kind else { return };
+    let ExprKind::Call { callee, origin, resolved, .. } = &e.expr.kind else { return };
+    let receivers = resolved.as_deref().map(|r| (r.dispatch_receiver, r.extension_receiver)).unwrap_or((None, None));
+    let on_dispatch = check_not_function_as_operator(ctx, e, callee, receivers.0, receivers.0, reporter);
+    let on_extension = check_not_function_as_operator(ctx, e, callee, receivers.0, receivers.1, reporter);
     // `checkCompareToTypeMismatch`
-    if *origin == ktrs_sema::hir::CallOrigin::Operator && !is_error_reference(callee) {
+    if !on_dispatch && !on_extension && *origin == ktrs_sema::hir::CallOrigin::Operator && !is_error_reference(callee) {
         if let (Some((name, _)), Some(t)) = (callee_name_and_source(callee), e.ty()) {
             if name.as_str() == "compareTo" {
                 let expanded = fully_expanded(ctx, t);
@@ -109,6 +110,48 @@ pub fn convention_function_call_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'
         "set" => reporter.report(source, "NO_SET_METHOD", vec![]),
         _ => {}
     }
+}
+
+/// `checkNotFunctionAsOperator`: a property or object used as an operator through its `invoke`
+/// (`ConeNotFunctionAsOperator` on the receiver of the `invoke` call); true when
+/// NOT_FUNCTION_AS_OPERATOR was reported.
+fn check_not_function_as_operator(ctx: &CheckerContext<'_>, call: &ExprNode<'_>, callee: &Reference, dispatch: Option<ktrs_sema::hir::ExprId>, receiver: Option<ktrs_sema::hir::ExprId>, reporter: &mut Reporter<'_>) -> bool {
+    if dispatch.and_then(|d| call.at(d).ty()).is_some_and(|t| matches!(t.kind(), ktrs_sema::types::TypeKind::Dynamic { .. })) {
+        return false;
+    }
+    let Some(receiver) = receiver else { return false };
+    let unwrapped = crate::checkers::helpers::unwrap_smartcast(call.at(receiver));
+    let non_fatal: &[ktrs_sema::hir::ConeDiagnosticId] = match &unwrapped.expr.kind {
+        ExprKind::QualifiedAccess { resolved, .. } | ExprKind::Call { resolved, .. } | ExprKind::CallableReference { resolved, .. } | ExprKind::ComponentCall { resolved, .. } => {
+            resolved.as_deref().map(|r| &r.non_fatal_diagnostics[..]).unwrap_or(&[])
+        }
+        ExprKind::ResolvedQualifier(q) => &q.non_fatal_diagnostics,
+        _ => return false,
+    };
+    let Some(body) = call.arena.body_id() else { return false };
+    let Some(symbol) = non_fatal.iter().find_map(|d| match ctx.bodies.cone(body, *d) {
+        Some(ConeDiagnostic::NotFunctionAsOperator(s)) => Some(*s),
+        _ => None,
+    }) else {
+        return false;
+    };
+    if unwrapped.ty().and_then(|t| t.class_id()).is_some_and(|c| c.short_name().as_str() == "iterator") {
+        reporter.report(unwrapped.expr.source, "ITERATOR_MISSING", vec![]);
+        return false;
+    }
+    // Not reported for an ambiguous operator.
+    if callee_error(ctx, call, callee).is_some_and(|c| c.factory == "ASSIGN_OPERATOR_AMBIGUITY") {
+        return false;
+    }
+    let (kind, rendered) = match symbol {
+        ResolvedSymbol::Callable(c) => (if c.kind() == CallableKind::Property { "Property" } else { "Object" }, crate::checkers::symbol_renderer::symbol(ctx.r, ctx.session, crate::checkers::context::Sym::Callable(c))),
+        ResolvedSymbol::Class(c) => ("Object", crate::checkers::symbol_renderer::symbol(ctx.r, ctx.session, crate::checkers::context::Sym::Class(c))),
+        _ => return false,
+    };
+    // Reported on the callee reference of the call (the operator).
+    let Some((_, source)) = callee_name_and_source(callee) else { return false };
+    reporter.report(source, "NOT_FUNCTION_AS_OPERATOR", vec![kind.into(), rendered]);
+    true
 }
 
 // ------------------------------------------------------------- FirAssignmentOperatorCallChecker

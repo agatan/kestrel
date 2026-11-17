@@ -1,0 +1,3 @@
+warning: 7:20 [DEPRECATION] 'class LegacyConfig : Any' is deprecated. Use Settings instead.
+warning: 9:13 [TYPEALIAS_EXPANSION_DEPRECATION] 'typealias Config = LegacyConfig' uses 'typealias Config = LegacyConfig', which is deprecated. Use Settings instead.
+warning: 9:22 [TYPEALIAS_EXPANSION_DEPRECATION] 'constructor(values: Map<String, String>): LegacyConfig' uses 'constructor(values: Map<String, String>): LegacyConfig', which is deprecated. Use Settings instead.
