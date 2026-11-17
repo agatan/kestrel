@@ -60,14 +60,14 @@ fn approximate_to_super_type_or_self(c: &NewConstraintSystemImpl<'_>, t: TypeId,
     // In case we have an ILT as the subtype, we approximate it using the upper type as the expected type.
     if ctx.is_integer_literal_type_constructor(ctx.type_constructor(t)) {
         return approximator
-            .approximate_to_super_type(t, Conf::TopLevelIntegerLiteralTypeApproximationWithExpectedType { expected_type_for_integer_literal_type: super_type_candidate })
+            .approximate_to_super_type_in_inference(t, Conf::TopLevelIntegerLiteralTypeApproximationWithExpectedType { expected_type_for_integer_literal_type: super_type_candidate })
             .unwrap_or(t);
     }
-    approximator.approximate_to_super_type(t, Conf::InternalTypesApproximation).unwrap_or(t)
+    approximator.approximate_to_super_type_in_inference(t, Conf::InternalTypesApproximation).unwrap_or(t)
 }
 
 fn approximate_to_sub_type_or_self(c: &NewConstraintSystemImpl<'_>, t: TypeId) -> TypeId {
-    c.components.approximator.approximate_to_sub_type(t, Conf::InternalTypesApproximation).unwrap_or(t)
+    c.components.approximator.approximate_to_sub_type_in_inference(t, Conf::InternalTypesApproximation).unwrap_or(t)
 }
 
 /// `findResultTypeOrNull(variableWithConstraints, direction)`.
@@ -185,14 +185,14 @@ fn prepare_sub_and_super_types_legacy(
         if similar_captured_types_in_k2 {
             s
         } else {
-            approximator.approximate_to_super_type(s, Conf::InternalTypesApproximation).unwrap_or(s)
+            approximator.approximate_to_super_type_in_inference(s, Conf::InternalTypesApproximation).unwrap_or(s)
         }
     });
     let prepared_super_type = super_type.map(|s| {
         if similar_captured_types_in_k2 || has_recursive_type_parameters_with_given_self_type(ctx, ctx.type_constructor(s)) {
             s
         } else {
-            approximator.approximate_to_sub_type(s, Conf::InternalTypesApproximation).unwrap_or(s)
+            approximator.approximate_to_sub_type_in_inference(s, Conf::InternalTypesApproximation).unwrap_or(s)
         }
     });
     let prepared_super_type = make_flexible_if_necessary(c, variable, prepared_super_type);
@@ -261,7 +261,7 @@ fn special_result_for_intersection_type(c: &NewConstraintSystemImpl<'_>, first_c
 }
 
 fn to_public_type(c: &NewConstraintSystemImpl<'_>, t: TypeId) -> TypeId {
-    c.components.approximator.approximate_to_super_type(t, Conf::SAVE_ANONYMOUS_TYPES).unwrap_or(t)
+    c.components.approximator.approximate_to_super_type_in_inference(t, Conf::SAVE_ANONYMOUS_TYPES).unwrap_or(t)
 }
 
 fn is_suitable_type(c: &NewConstraintSystemImpl<'_>, result_type: TypeId, variable: TypeVarId) -> bool {
