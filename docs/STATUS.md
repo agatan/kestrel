@@ -620,9 +620,13 @@ qualifier keeps no type refs of class-literal arguments), 8 message-only differe
 Conformance and corpus numbers are those of the language-feature branch merged with f4804c02, a tree
 identical in code to a93015be: checkers TP 9,750 / FP 368, body TP 7,072 / FP 2,307, everyday corpus
 verdict recall 624/625, diagnostic recall 861/865, 0 false alarms on 221 valid cases.
-Not re-run on the combined tree: the mutation measure (last: 5,652/5,654 on the corpus-gaps branch),
-the private reference project (unavailable on the machine).
-Next, in order: the mutation measure on main; the remaining stable-behaviour body FP (84 in tests
+Mutation measure on a93015be (`scripts/mutants.sh`, regenerated: 7,814 mutants of the 221 valid
+cases; kotlinc 2.4.21 rejects 5,978, accepts 1,836): verdict recall 5,975/5,978 = 99.9%, diagnostic
+recall 13,569/14,017 = 96.8% (98.3% of those with kotlinc's message), 110 extra errors in rejected
+mutants, 0 false alarms on 1,836 accepted mutants, warnings 404/406 with 0 extra, 0 crashes. Lowest
+operator: `==` to `=` (diagnostic recall 49.7%). Not re-run: the private reference project
+(unavailable on the machine).
+Next, in order: the remaining stable-behaviour body FP (84 in tests
 kotlinc accepts, mostly Java interop and inference); class-literal type refs in HIR; public corpus
 and suites in CI (P3); more public projects (different stacks: Spring, Ktor server, Android-free
 KSP users); P4 needs the owner.
