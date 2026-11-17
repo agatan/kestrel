@@ -57,7 +57,9 @@
 //! and read in its condition after a `continue`), the static graph analysis of
 //! FirMemberPropertiesChecker (UNINITIALIZED_ENUM_ENTRY) and FirCallsEffectAnalyzer.
 
+mod enum_companion;
 mod function_return;
+mod tailrec;
 pub(crate) mod info;
 mod initialization;
 
@@ -83,6 +85,10 @@ pub enum CfaAnalysis {
     LocalVariables,
     /// `FirFunctionReturnChecker` of one function.
     FunctionReturn,
+    /// `FirTailrecFunctionChecker` of one function.
+    Tailrec,
+    /// `FirEnumCompanionInEnumConstructorCallChecker` of one class.
+    EnumCompanion,
     /// Initialization of the member properties of a class, or of the top-level properties of a
     /// file (`FirMemberPropertiesChecker` / `FirTopLevelPropertiesChecker`).
     Properties,
@@ -562,6 +568,7 @@ impl BodyResolver {
         if let Some(d) = function_return::check(self, cfg, function, graph) {
             self.cfa_record(self.cfa_unit(Some(function), CfaAnalysis::FunctionReturn), vec![d]);
         }
+        self.cfa_record(self.cfa_unit(Some(function), CfaAnalysis::Tailrec), tailrec::check(self, cfg, function, graph));
         // Roots: non-local functions and accessors (a constructor is part of its class graph).
         let is_root = function.body.is_none() && matches!(self.file.decl(function.decl).kind, DeclKind::Function(_) | DeclKind::PropertyAccessor(_));
         if is_root {
@@ -582,6 +589,7 @@ impl BodyResolver {
     pub(crate) fn cfa_class_completed(&mut self, cfg: &Cfg, class: DeclKey, symbol: ClassSymbol, result: &CfgExitClassResult, mark: CfaMark) {
         if !self.cfa.replaying {
             initialization::analyze_member_properties(self, cfg, Some(class), Some(symbol), result.member_graph);
+            self.cfa_record(self.cfa_unit(Some(class), CfaAnalysis::EnumCompanion), enum_companion::check(self, cfg, class, symbol, result.member_graph));
             if class.body.is_none() {
                 let graphs: Vec<GraphId> = std::iter::once(result.member_graph).chain(result.static_graph).collect();
                 self.cfa_analyze_root(cfg, Some(class), &graphs, mark);

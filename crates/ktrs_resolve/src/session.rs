@@ -59,21 +59,46 @@ pub struct LanguageVersionSettings {
     pub language_version: LanguageVersion,
     /// Explicitly enabled/disabled features by upstream name.
     pub explicit_features: FxHashMap<String, bool>,
-    /// AnalysisFlags.explicitApiMode is strict or warning.
-    pub explicit_api_mode_active: bool,
+    /// `AnalysisFlags.explicitApiMode` (`-Xexplicit-api`).
+    pub explicit_api_mode: ExplicitApiMode,
+    /// `AnalysisFlags.explicitReturnTypes` (`-XXexplicit-return-types`).
+    pub explicit_return_types: ExplicitApiMode,
+}
+
+/// `ExplicitApiMode`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum ExplicitApiMode {
+    #[default]
+    Disabled,
+    Strict,
+    Warning,
+}
+
+impl ExplicitApiMode {
+    /// The value of `-Xexplicit-api=` (`ExplicitApiMode.fromString`).
+    pub fn from_compiler_value(v: &str) -> Result<ExplicitApiMode, String> {
+        match v {
+            "strict" => Ok(ExplicitApiMode::Strict),
+            "warning" => Ok(ExplicitApiMode::Warning),
+            "disable" => Ok(ExplicitApiMode::Disabled),
+            _ => Err(format!("unsupported explicit API mode {v:?}")),
+        }
+    }
 }
 
 impl Default for LanguageVersionSettings {
     /// `LanguageVersion.LATEST_STABLE` of the ported compiler (as the library deserializer).
     fn default() -> Self {
-        LanguageVersionSettings { language_version: LanguageVersion::LATEST_STABLE, explicit_features: FxHashMap::default(), explicit_api_mode_active: false }
+        LanguageVersionSettings { language_version: LanguageVersion::LATEST_STABLE, explicit_features: FxHashMap::default(), explicit_api_mode: ExplicitApiMode::Disabled, explicit_return_types: ExplicitApiMode::Disabled }
     }
 }
 
 impl LanguageVersionSettings {
     pub fn from_project(s: &ktrs_project::LanguageSettings) -> Result<LanguageVersionSettings, String> {
         let mut r = LanguageVersionSettings::default();
-        r.explicit_api_mode_active = matches!(s.explicit_api.as_deref(), Some("strict" | "warning"));
+        if let Some(v) = &s.explicit_api {
+            r.explicit_api_mode = ExplicitApiMode::from_compiler_value(v)?;
+        }
         if let Some(v) = &s.language_version {
             r.language_version = parse_language_version(v)?;
         }
@@ -81,6 +106,11 @@ impl LanguageVersionSettings {
             r.explicit_features.insert(name.clone(), *on);
         }
         Ok(r)
+    }
+
+    /// `AnalysisFlags.explicitApiMode` is strict or warning.
+    pub fn explicit_api_mode_active(&self) -> bool {
+        self.explicit_api_mode != ExplicitApiMode::Disabled
     }
 
     /// `supportsFeature`.

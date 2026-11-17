@@ -80,6 +80,11 @@ features! {
     CallableReferencesToContextual = None,
     ReportDeprecationsOfClassifiersInImplicitInvokes = V2_5,
     AllowAnnotationsOnArgumentsOfAnnotations = V2_5,
+    FixedUninitializedEnumCompanionCheck = V2_4,
+    AllowAnyAsAnActualTypeForExpectInterface = None,
+    AllowContractsOnPropertyAccessors = V2_3,
+    AllowContractsOnSomeOperators = V2_3,
+    AllowAccessToProtectedFieldFromSuperCompanion = V2_1,
 }
 
 /// `languageVersionSettings.supportsFeature(feature)`.

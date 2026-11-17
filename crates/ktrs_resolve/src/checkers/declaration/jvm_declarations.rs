@@ -1,0 +1,328 @@
+//! FirSynchronizedAnnotationChecker, FirOverloadsChecker, FirJvmNameChecker, FirUpperBoundsChecker
+//! and FirJvmExternalDeclarationChecker.
+//!
+//! Port of compiler/fir/checkers/checkers.jvm/src/org/jetbrains/kotlin/fir/analysis/jvm/checkers/
+//! declaration/{FirSynchronizedAnnotationChecker,FirOverloadsChecker,FirJvmNameChecker,
+//! FirUpperBoundsChecker,FirJvmExternalDeclarationChecker}.kt from the Kotlin project (Copyright
+//! 2010-2026 JetBrains s.r.o. and Kotlin Programming Language contributors, Apache License 2.0).
+//! Modified: translated to Rust. FIR moves `@get:`/`@set:` annotations to the accessors; here they
+//! are checked on the accessor symbols when the property is visited. Not ported: `@Synchronized` on suspend anonymous functions (by their type), multiplatform
+//! `actual` functions of `@JvmOverloads`.
+
+use ktrs_sema::hir::{AnnotationUseSiteTarget as U, ClassKind, DeclKind, ExprId, ExprKind, LiteralValue, Modality, SrcKind, Visibility};
+use ktrs_sema::name::ClassId;
+use ktrs_sema::symbols::{status_flags as sf, CallableSymbol, ClassSymbol, Status};
+use ktrs_sema::types::TypeKind;
+
+use crate::checkers::context::{Arena, CheckerContext, DeclNode, Reporter, Sym};
+use crate::checkers::declaration::jvm_annotations::find_annotation;
+use crate::checkers::helpers::fully_expanded;
+
+/// What an annotation of a function-like declaration is applied to (FIR moves `@get:`/`@set:`
+/// annotations of a property to its accessors).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Function { is_local: bool },
+    Accessor,
+    Constructor,
+    AnonymousFunction,
+    /// A property (annotations without use-site target).
+    Property,
+}
+
+#[derive(Clone, Copy)]
+struct Target {
+    symbol: CallableSymbol,
+    /// The declaration whose class contains the target (the property of an accessor).
+    owner: CallableSymbol,
+    kind: Kind,
+    annotation: ExprId,
+}
+
+/// `getAnnotationByClassId(class_id)` of the declarations `d` stands for: its own annotation
+/// without use-site target, and for a property the `@get:`/`@set:` ones on its accessors.
+fn targets(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, class_id: &str) -> Vec<Target> {
+    let Some(symbol) = d.callable() else { return Vec::new() };
+    let kind = match &d.decl.kind {
+        DeclKind::Function(f) => Kind::Function { is_local: f.is_local },
+        DeclKind::PropertyAccessor(_) => Kind::Accessor,
+        DeclKind::Constructor(_) => Kind::Constructor,
+        DeclKind::AnonymousFunction(_) => Kind::AnonymousFunction,
+        DeclKind::Property(_) => Kind::Property,
+        _ => return Vec::new(),
+    };
+    // The raw builder moves `@get:`/`@set:` annotations to accessor declarations.
+    let own_targets: &[Option<U>] = match &d.decl.kind {
+        DeclKind::PropertyAccessor(a) if a.is_getter => &[None, Some(U::PropertyGetter)],
+        DeclKind::PropertyAccessor(_) => &[None, Some(U::PropertySetter)],
+        _ => &[None],
+    };
+    let owner = match (kind, ctx.containing_declarations.last().and_then(|c| c.symbol)) {
+        (Kind::Accessor, Some(Sym::Callable(property))) => property,
+        _ => symbol,
+    };
+    let mut out: Vec<Target> = find_annotation(ctx, d.arena, &d.decl.annotations, class_id, own_targets).map(|annotation| Target { symbol, owner, kind, annotation }).into_iter().collect();
+    if let DeclKind::Property(p) = &d.decl.kind {
+        // Annotations of accessors without a declaration stay on the property; the property
+        // stands for such an accessor.
+        let accessor = |decl: Option<ktrs_sema::hir::DeclId>| match decl.and_then(|a| ctx.symbol_of(d.arena, a)) {
+            Some(Sym::Callable(a)) => a,
+            _ => symbol,
+        };
+        for (target, accessor) in [(U::PropertyGetter, accessor(p.getter)), (U::PropertySetter, accessor(p.setter))] {
+            let Some(annotation) = find_annotation(ctx, d.arena, &d.decl.annotations, class_id, &[Some(target)]) else { continue };
+            out.push(Target { symbol: accessor, owner: symbol, kind: Kind::Accessor, annotation });
+        }
+    }
+    out
+}
+
+impl Target {
+    /// The resolved status of the target; an accessor whose status is not resolved has that of
+    /// its property (FIR copies modality and visibility to default accessors).
+    fn status(&self) -> Option<&'static Status> {
+        self.symbol.data().status.get().or_else(|| self.owner.data().status.get())
+    }
+}
+
+fn is_function(kind: Kind) -> bool {
+    kind != Kind::Property
+}
+
+/// `getContainingClassSymbol()` of a member.
+fn containing_class(ctx: &CheckerContext<'_>, c: CallableSymbol) -> Option<ClassSymbol> {
+    let id = match c.kind() {
+        ktrs_sema::symbols::CallableKind::Constructor => c.data().id.class?,
+        _ => c.data().dispatch_class?,
+    };
+    ctx.r.class_like(ctx.session, id)
+}
+
+/// `FirSynchronizedAnnotationChecker`.
+pub fn synchronized_annotation_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, reporter: &mut Reporter<'_>) {
+    for t in targets(ctx, d, "kotlin/jvm/Synchronized") {
+        if is_function(t.kind) {
+            synchronized(ctx, d.arena, t, reporter);
+        }
+    }
+}
+
+fn synchronized(ctx: &CheckerContext<'_>, arena: Arena<'_>, t: Target, reporter: &mut Reporter<'_>) {
+    let Some(status) = t.status() else { return };
+    let source = arena.expr(t.annotation).source;
+    if status.has(sf::INLINE) {
+        reporter.report(source, "SYNCHRONIZED_ON_INLINE", vec![]);
+        return;
+    }
+    if status.has(sf::SUSPEND) {
+        reporter.report(source, "SYNCHRONIZED_ON_SUSPEND_ERROR", vec![]);
+        return;
+    }
+    let Some(class) = containing_class(ctx, t.owner) else { return };
+    let class_status = ctx.r.class_status(class);
+    match ctx.r.class_kind(class) {
+        Some(ClassKind::Interface) => reporter.report(source, "SYNCHRONIZED_IN_INTERFACE", vec![]),
+        Some(ClassKind::AnnotationClass) => reporter.report(source, "SYNCHRONIZED_IN_ANNOTATION", vec![]),
+        _ if class_status.has(sf::VALUE_CLASS) || class_status.has(sf::INLINE) => reporter.report(source, "SYNCHRONIZED_ON_VALUE_CLASS", vec![]),
+        _ if status.modality == Modality::Abstract => reporter.report(source, "SYNCHRONIZED_ON_ABSTRACT", vec![]),
+        _ => {}
+    }
+}
+
+/// `FirOverloadsChecker`.
+pub fn overloads_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, reporter: &mut Reporter<'_>) {
+    for t in targets(ctx, d, "kotlin/jvm/JvmOverloads") {
+        if is_function(t.kind) {
+            overloads(ctx, d.arena, t, reporter);
+        }
+    }
+}
+
+fn overloads(ctx: &CheckerContext<'_>, arena: Arena<'_>, t: Target, reporter: &mut Reporter<'_>) {
+    let Some(status) = t.status() else { return };
+    if status.has(sf::ACTUAL) {
+        return;
+    }
+    let source = arena.expr(t.annotation).source;
+    let class_kind = containing_class(ctx, t.owner).and_then(|k| ctx.r.class_kind(k));
+    let in_local_class = ctx.containing_declarations.iter().any(|c| match &c.decl.kind {
+        DeclKind::Class(k) => k.is_local,
+        DeclKind::AnonymousObject(_) => true,
+        _ => false,
+    });
+    let has_default = t.symbol.data().signature.get().is_some_and(|s| s.value_parameters.iter().any(|p| p.has_default));
+    let factory = if class_kind == Some(ClassKind::Interface) {
+        "OVERLOADS_INTERFACE"
+    } else if status.modality == Modality::Abstract {
+        "OVERLOADS_ABSTRACT"
+    } else if t.kind == (Kind::Function { is_local: true }) || in_local_class {
+        "OVERLOADS_LOCAL"
+    } else if t.kind == Kind::Constructor && class_kind == Some(ClassKind::AnnotationClass) {
+        "OVERLOADS_ANNOTATION_CLASS_CONSTRUCTOR_ERROR"
+    } else if !matches!(status.visibility, Visibility::Public | Visibility::Protected | Visibility::Internal) {
+        "OVERLOADS_PRIVATE"
+    } else if !has_default {
+        "OVERLOADS_WITHOUT_DEFAULT_ARGUMENTS"
+    } else {
+        return;
+    };
+    reporter.report(source, factory, vec![]);
+}
+
+fn callable_status(d: &DeclNode<'_>) -> Option<Status> {
+    d.callable().and_then(|c| c.data().status.get().copied())
+}
+
+/// `Name.isValidIdentifier` (checked against kotlin-compiler-embeddable 2.4.21: `.`, `;`, `[`
+/// and `/` are rejected, a backslash is not).
+fn is_valid_identifier(name: &str) -> bool {
+    !name.is_empty() && !name.starts_with('<') && !name.contains(['.', ';', '[', '/'])
+}
+
+/// The string literal of the `name` argument of an annotation call.
+fn name_argument(ctx: &CheckerContext<'_>, arena: Arena<'_>, call: ExprId) -> Option<String> {
+    let ExprKind::AnnotationCall { arguments, arguments_body, resolved, .. } = &arena.expr(call).kind else { return None };
+    let args = match arena {
+        Arena::Body(b, a) if b == *arguments_body => a,
+        _ => match ctx.bodies.resolved(*arguments_body) {
+            Some((a, _)) => a,
+            None => ctx.file.body(*arguments_body),
+        },
+    };
+    let e = match resolved {
+        Some(r) => r.argument_mapping.iter().find(|(n, _)| n.as_str() == "name").map(|(_, e)| *e)?,
+        None => arguments.first()?.expr,
+    };
+    let e = args.exprs.get(e.idx())?;
+    // `name.resolvedType == stringType`.
+    if e.ty.is_some_and(|t| t.class_id() != Some(ktrs_sema::standard::standard_class_ids().string) || t.is_marked_nullable()) {
+        return None;
+    }
+    match &e.kind {
+        ExprKind::Literal { value: LiteralValue::String(s), .. } => Some(s.to_string()),
+        _ => None,
+    }
+}
+
+/// `FirJvmNameChecker`.
+pub fn jvm_name_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, reporter: &mut Reporter<'_>) {
+    for t in targets(ctx, d, "kotlin/jvm/JvmName") {
+        jvm_name(ctx, d.arena, t, reporter);
+    }
+}
+
+/// `FirJvmNameChecker` of a file (`@file:JvmName`).
+pub fn jvm_name_file_checker(ctx: &CheckerContext<'_>, reporter: &mut Reporter<'_>) {
+    let arena = Arena::File(ctx.file);
+    let Some(annotation) = find_annotation(ctx, arena, &ctx.file.file_annotations, "kotlin/jvm/JvmName", &[None, Some(U::File)]) else { return };
+    let Some(value) = name_argument(ctx, arena, annotation) else { return };
+    if !is_valid_identifier(&value) {
+        reporter.report(arena.expr(annotation).source, "ILLEGAL_JVM_NAME", vec![]);
+    }
+}
+
+fn jvm_name(ctx: &CheckerContext<'_>, arena: Arena<'_>, t: Target, reporter: &mut Reporter<'_>) {
+    let Some(value) = name_argument(ctx, arena, t.annotation) else { return };
+    let source = arena.expr(t.annotation).source;
+    if !is_valid_identifier(&value) {
+        reporter.report(source, "ILLEGAL_JVM_NAME", vec![]);
+    }
+    let class = containing_class(ctx, t.owner);
+    // `isRenamableFunction`: members, non-local functions and accessors.
+    let renamable = class.is_some() || matches!(t.kind, Kind::Function { is_local: false } | Kind::Constructor | Kind::Accessor);
+    if is_function(t.kind) && !renamable {
+        reporter.report(source, "INAPPLICABLE_JVM_NAME", vec![]);
+        return;
+    }
+    let Some(status) = t.status() else { return };
+    let overridable = status.visibility != Visibility::Private && status.modality != Modality::Final;
+    let class_not_final = class.is_some_and(|k| ctx.r.class_status(k).modality != Modality::Final);
+    let mangled = class.is_some_and(|k| ctx.r.class_status(k).has(sf::VALUE_CLASS) && k.class_id() != ClassId::from_string("kotlin/Result"));
+    if status.has(sf::OVERRIDE) || class_not_final && overridable || mangled {
+        reporter.report(source, "INAPPLICABLE_JVM_NAME", vec![]);
+    }
+}
+
+/// `FirUpperBoundsChecker`.
+pub fn upper_bounds_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, reporter: &mut Reporter<'_>) {
+    let Some(Sym::TypeParameter(p)) = d.symbol else { return };
+    let Some(bounds) = p.data().bounds.get() else { return };
+    let is_array = |t: ktrs_sema::types::TypeId| {
+        let t = fully_expanded(ctx, t);
+        let t = match t.kind() {
+            TypeKind::Flexible { lower, .. } => *lower,
+            _ => t,
+        };
+        // `isArrayType`: `Array`, primitive and unsigned arrays.
+        let ids = ktrs_sema::standard::standard_class_ids();
+        t.class_id().is_some_and(|c| c == ids.array || ids.primitive_array_type_by_element_type.values().any(|a| *a == c) || ids.unsigned_array_type_by_element_type.values().any(|a| *a == c))
+    };
+    if bounds.iter().any(|b| is_array(*b)) {
+        reporter.report(d.decl.source, "UPPER_BOUND_CANNOT_BE_ARRAY", vec![]);
+    }
+}
+
+/// `FirJvmExternalDeclarationChecker`.
+pub fn jvm_external_declaration_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, reporter: &mut Reporter<'_>) {
+    if matches!(d.decl.kind, DeclKind::PropertyAccessor(_)) {
+        return;
+    }
+    if let DeclKind::Property(p) = &d.decl.kind {
+        if let Some(getter) = p.getter {
+            let modality = callable_status(d).map(|s| s.modality);
+            let getter = DeclNode { arena: d.arena, id: getter, decl: d.arena.decl(getter), symbol: ctx.symbol_of(d.arena, getter) };
+            check_external(ctx, &getter, Some(d.decl.source), modality, reporter);
+        }
+    }
+    check_external(ctx, d, None, None, reporter);
+}
+
+fn check_external(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, report_source: Option<ktrs_sema::hir::Source>, modality: Option<Modality>, reporter: &mut Reporter<'_>) {
+    let external = match d.symbol {
+        Some(Sym::Callable(c)) => c.data().status.get().is_some_and(|s| s.has(sf::EXTERNAL)),
+        Some(Sym::Class(c)) => ctx.r.class_status(c).has(sf::EXTERNAL),
+        _ => return,
+    };
+    if !external {
+        return;
+    }
+    let source = d.decl.source;
+    if source.node.is_none() || source.kind != SrcKind::Real {
+        return;
+    }
+    let is_function = matches!(d.decl.kind, DeclKind::Function(_) | DeclKind::PropertyAccessor(_) | DeclKind::Constructor(_) | DeclKind::AnonymousFunction(_));
+    if !is_function {
+        let target = match d.decl.kind {
+            DeclKind::Property(_) => "property",
+            DeclKind::Class(_) => "class",
+            _ => "non-function declaration",
+        };
+        // `getModifier(EXTERNAL_KEYWORD)`.
+        let node = ktrs_syntax::NodeId(source.node.0);
+        let modifier = ctx.tree.first_child_of_kind(node, ktrs_syntax::kind::SyntaxKind::MODIFIER_LIST).and_then(|list| ctx.tree.children(list).find(|m| ctx.tree.kind(*m) == ktrs_syntax::kind::SyntaxKind::EXTERNAL_KEYWORD));
+        if let Some(m) = modifier {
+            reporter.report(ktrs_sema::hir::Source::real(ktrs_sema::hir::Src(m.0)), "WRONG_MODIFIER_TARGET", vec!["external".into(), target.into()]);
+        }
+        return;
+    }
+    let Some(status) = callable_status(d) else { return };
+    let Some(symbol) = d.callable() else { return };
+    if let Some(class) = containing_class(ctx, symbol) {
+        if ctx.r.class_kind(class) == Some(ClassKind::Interface) {
+            reporter.report(source, "EXTERNAL_DECLARATION_IN_INTERFACE", vec![]);
+        } else if modality.unwrap_or(status.modality) == Modality::Abstract {
+            reporter.report(report_source.unwrap_or(source), "EXTERNAL_DECLARATION_CANNOT_BE_ABSTRACT", vec![]);
+        }
+    }
+    let has_body = match &d.decl.kind {
+        DeclKind::Function(f) => f.body.is_some(),
+        DeclKind::PropertyAccessor(a) => a.body.is_some(),
+        _ => false,
+    };
+    if has_body {
+        reporter.report(source, "EXTERNAL_DECLARATION_CANNOT_HAVE_BODY", vec![]);
+    }
+    if status.has(sf::INLINE) {
+        reporter.report(source, "EXTERNAL_DECLARATION_CANNOT_BE_INLINED", vec![]);
+    }
+}

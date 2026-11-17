@@ -1,0 +1,1 @@
+warning: 7:1 [DEPRECATED_JAVA_ANNOTATION] This annotation is deprecated in Kotlin. Use '@kotlin.annotation.Retention' instead.

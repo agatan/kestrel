@@ -1,0 +1,2 @@
+error: 6:11 [UNINITIALIZED_ENUM_COMPANION] Companion object of enum class 'Plan' is uninitialized here.
+error: 7:9 [UNINITIALIZED_ENUM_COMPANION] Companion object of enum class 'Plan' is uninitialized here.
