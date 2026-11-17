@@ -1,0 +1,2 @@
+error: Customer.kt:4:7 [CLASSIFIER_REDECLARATION] Redeclaration:
+error: Customer.kt:5:11 [CLASSIFIER_REDECLARATION] Redeclaration:

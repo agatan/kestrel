@@ -562,6 +562,8 @@ const FACTORIES: &[&str] = &[
     "MULTIPLE_DEFAULTS_INHERITED_FROM_SUPERTYPES_WHEN_NO_EXPLICIT_OVERRIDE",
     "MULTIPLE_DEFAULTS_INHERITED_FROM_SUPERTYPES_WHEN_NO_EXPLICIT_OVERRIDE_DEPRECATION_ERROR",
     "MULTIPLE_DEFAULTS_INHERITED_FROM_SUPERTYPES_WHEN_NO_EXPLICIT_OVERRIDE_DEPRECATION_WARNING",
+    // FirPackageConflictsWithClassifierChecker
+    "PACKAGE_CONFLICTS_WITH_CLASSIFIER",
     // FirContractChecker, FirContractNotFirstStatementChecker
     "CONTRACT_NOT_ALLOWED",
     "ERROR_IN_CONTRACT_DESCRIPTION",
@@ -668,6 +670,8 @@ fn scored_factories_are_unique() {
 /// The factories scored in cases with Java sources: the Java-dependent JVM checkers. Other
 /// factories are not scored there (those cases were skipped before the JVM checkers were ported).
 const JAVA_FACTORIES: &[&str] = &[
+    // FirJvmConflictsChecker
+    "CLASSIFIER_REDECLARATION",
     // FirPropertyHidesJavaFieldChecker
     "PROPERTY_HIDES_JAVA_FIELD",
     // FirJvmInconsistentOperatorFromJavaCallChecker

@@ -7,8 +7,8 @@
 //! contributors, Apache License 2.0). Modified: translated to Rust.
 //!
 //! Members are collected from the class declaration (`declaredMemberScope`); inherited members
-//! and other files' classifiers with the same `ClassId` (`nameConflictsTracker`) are not
-//! considered.
+//! are not considered. Also declaration/FirPackageConflictsWithClassifierChecker.kt and
+//! checkers.jvm/.../declaration/FirJvmConflictsChecker.kt.
 
 use rustc_hash::FxHashMap;
 use smallvec::SmallVec;
@@ -487,6 +487,37 @@ pub fn conflicts_file_checker(ctx: &CheckerContext<'_>, reporter: &mut Reporter<
                 c.collect(ctx, Conflicting::Callable(o), rep);
             }
         }
+        // Classifier sources: the classifier the package scope finds, and the other ones of the
+        // same class id (`nameConflictsTracker`).
+        let class_id = ClassId::top_level(file.package, name);
+        let mut classifiers: Vec<ClassSymbol> = sources.class_like(class_id).into_iter().collect();
+        for k in sources.classifier_redeclarations(class_id) {
+            if !classifiers.contains(k) {
+                classifiers.push(*k);
+            }
+        }
+        for k in classifiers {
+            if matches!(k.data().origin, Origin::Source { file: f, .. } if f == file.id) {
+                continue;
+            }
+            let rep = presenter::class_like(class_id);
+            if c.by_representation.contains_key(&rep) {
+                c.collect(ctx, Conflicting::Class(k), rep);
+            }
+            // Its constructors against the named functions of this file.
+            let class = match k.data().like {
+                ktrs_sema::symbols::ClassLikeKind::TypeAlias => ctx.r.alias_expansion(k).and_then(|t| t.class_id()).and_then(|id| ctx.r.class_like(ctx.session, id)),
+                _ => Some(k),
+            };
+            let Some(class) = class.filter(|x| !matches!(ctx.r.class_kind(*x), Some(ClassKind::Object | ClassKind::EnumEntry))) else { continue };
+            let Some(members) = class.data().members.get() else { continue };
+            for ctor in &members.constructors {
+                let rep = presenter::constructor(*ctor, class_id);
+                if !has_error_types(*ctor) && c.by_representation.contains_key(&rep) {
+                    c.collect(ctx, Conflicting::Callable(*ctor), rep);
+                }
+            }
+        }
     }
     // Keep the conflicts of this file's declarations.
     c.conflicts.retain(|(d, _)| match d {
@@ -667,4 +698,34 @@ fn is_deprecation_hidden(c: CallableSymbol) -> bool {
         a.class_id == ids.annotations.deprecated
             && a.arguments.iter().any(|(n, v)| n.as_str() == "level" && matches!(v, ktrs_sema::symbols::ConstValue::Enum(_, e) if e.as_str() == "HIDDEN"))
     })
+}
+
+/// `FirPackageConflictsWithClassifierChecker`: a source classifier of this module named like
+/// the package of the file or one of its parents.
+pub fn package_conflicts_with_classifier_checker(ctx: &CheckerContext<'_>, reporter: &mut Reporter<'_>) {
+    let mut package = Some(ctx.file.package);
+    while let Some(current) = package {
+        let Some(parent) = current.parent() else { break };
+        package = Some(parent);
+        let name = current.short_name();
+        let class_id = ClassId::top_level(parent, name);
+        let Some(symbol) = ctx.r.class_like(ctx.session, class_id) else { continue };
+        if !matches!(symbol.data().origin, Origin::Source { session, .. } if session == ctx.session) {
+            continue;
+        }
+        reporter.report(ctx.file.package_source, "PACKAGE_CONFLICTS_WITH_CLASSIFIER", vec![class_id.as_fq_name().as_string()]);
+    }
+}
+
+/// `FirJvmConflictsChecker`: a class also declared in the Java sources of the module.
+pub fn jvm_conflicts_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, reporter: &mut Reporter<'_>) {
+    // A type alias only when it is `actual`.
+    let DeclKind::Class(_) = &d.decl.kind else { return };
+    let Some(class) = d.class() else { return };
+    if class.class_id().is_local() || ctx.r.class_status(class).has(status_flags::EXPECT) {
+        return;
+    }
+    let Some(java) = ctx.r.session(ctx.session).providers.java_sources.as_ref().and_then(|p| p.class_like(class.class_id())) else { return };
+    let rendered: String = [class, java].iter().map(|s| format!("\n{}", render(ctx, Conflicting::Class(*s)))).collect();
+    reporter.report(d.decl.source, "CLASSIFIER_REDECLARATION", vec![rendered]);
 }
