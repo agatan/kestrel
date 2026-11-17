@@ -642,6 +642,8 @@ const FACTORIES: &[&str] = &[
     "INVALID_QUALIFIER_IN_LHS_OF_CALLABLE_REFERENCE_TO_STATIC_WARNING",
     "PLACEHOLDER_PROJECTION_IN_QUALIFIER",
     "CONFLICTING_PROJECTION_IN_CALLABLE_REFERENCE_WARNING",
+    // FirProjectionsOnNonClassTypeArgumentChecker
+    "PROJECTION_ON_NON_CLASS_TYPE_ARGUMENT",
 ];
 
 /// A factory listed twice would be scored twice (its stats and FP/FN lines doubled).

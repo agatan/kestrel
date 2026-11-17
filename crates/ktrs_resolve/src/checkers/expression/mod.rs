@@ -11,6 +11,7 @@ pub mod conditions;
 pub mod confusing_when_branch;
 pub mod conversion;
 pub mod instantiation;
+pub mod projections_on_non_class_type_argument;
 pub mod protected_companion;
 pub mod qualifiers;
 pub mod reflection_api;

@@ -116,11 +116,6 @@ FN CONFLICTING_OVERLOADS compiler/testData/diagnostics/tests/redeclarations/Type
 FN CONFLICTING_OVERLOADS compiler/testData/diagnostics/tests/redeclarations/TypeAliasCtorVsFun.kt:232 x1
 FN CONFLICTING_OVERLOADS compiler/testData/diagnostics/tests/resolve/overloadConflicts/withVariance.kt:64 x1
 FN CONFLICTING_OVERLOADS compiler/testData/diagnostics/tests/resolve/overloadConflicts/withVariance.kt:90 x1
-FN CONSTRUCTOR_OR_SUPERTYPE_ON_TYPEALIAS_WITH_TYPE_PROJECTION_ERROR compiler/testData/diagnostics/tests/typealias/typeAliasConstructorCrazyProjections.kt:409 x1
-FN CONSTRUCTOR_OR_SUPERTYPE_ON_TYPEALIAS_WITH_TYPE_PROJECTION_ERROR compiler/testData/diagnostics/tests/typealias/typeAliasConstructorCrazyProjections.kt:447 x1
-FN CONSTRUCTOR_OR_SUPERTYPE_ON_TYPEALIAS_WITH_TYPE_PROJECTION_ERROR compiler/testData/diagnostics/tests/typealias/typeAliasConstructorForProjection.kt:176 x1
-FN CONSTRUCTOR_OR_SUPERTYPE_ON_TYPEALIAS_WITH_TYPE_PROJECTION_ERROR compiler/testData/diagnostics/tests/typealias/typeAliasConstructorForProjection.kt:196 x1
-FN CONSTRUCTOR_OR_SUPERTYPE_ON_TYPEALIAS_WITH_TYPE_PROJECTION_ERROR compiler/testData/diagnostics/tests/typealias/typeAliasConstructorForProjection.kt:214 x1
 FN CONTRACT_NOT_ALLOWED compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/errors/nonLambdaLiteralAsArgument.kt:316 x1
 FN DATA_CLASS_INVISIBLE_COPY_USAGE_ERROR compiler/testData/diagnostics/tests/jvm/dataClassNonPublicConstructor/dataClassInternalConstructorUsageWillBecomeInaccessible.kt:47 x1
 FN DELEGATE_SPECIAL_FUNCTION_MISSING compiler/testData/diagnostics/tests/declarationChecks/kt2096.kt:204 x1
@@ -1255,7 +1250,6 @@ VERDICT false-error compiler/testData/diagnostics/testsWithStdLib/inference/dele
 VERDICT missed-error compiler/testData/diagnostics/tests/DefaultValueForParameterInFunctionType.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/GenericArgumentConsistency.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/GenericFunctionIsLessSpecific.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/ProjectionOnFunctionArgumentErrror.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/UnderscoreUsageInAnnotation.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/UnderscoreUsageInCallableRefTypeLHS.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/UnderscoreUsageInType.kt x1
@@ -1395,7 +1389,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/deprecated/deprecatedSi
 VERDICT missed-error compiler/testData/diagnostics/tests/diagnostics/annotationArgumentKClassLiteralTypeError.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/diagnostics/delegationSuperCallInEnumConstructor.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/diagnostics/functionAsExpression/Parameters.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/diagnostics/projectionsOnNonClassTypeArguments.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/enum/javaEnumValueOfMethod.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/enum/javaEnumValuesMethod.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/enum/javaEnumWithAbstractFun.kt x1
@@ -1671,10 +1664,7 @@ VERDICT missed-error compiler/testData/diagnostics/tests/typeParameters/function
 VERDICT missed-error compiler/testData/diagnostics/tests/typeParameters/propertyTypeParametersWithUpperBounds.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/typealias/kt14612.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/typealias/kt15734.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/typealias/projectionsInTypeAliasConstructor.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/typealias/starProjection.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/typealias/typeAliasConstructorCrazyProjections.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/typealias/typeAliasConstructorForProjection.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/typealias/typeAliasConstructorVsFunction.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/typealias/typeAliasExpansionRepeatedAnnotations.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/typealias/typealiasRhsRepeatedAnnotationInArguments.kt x1
