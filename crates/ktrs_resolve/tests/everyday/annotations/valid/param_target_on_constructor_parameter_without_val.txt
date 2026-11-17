@@ -1,0 +1,2 @@
+warning: 8:5 [REDUNDANT_ANNOTATION_TARGET] Redundant annotation target 'param'.
+warning: 9:5 [REDUNDANT_ANNOTATION_TARGET] Redundant annotation target 'param'.
