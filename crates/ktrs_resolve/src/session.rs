@@ -77,6 +77,17 @@ impl LanguageVersionSettings {
         if let Some(v) = &s.language_version {
             r.language_version = parse_language_version(v)?;
         }
+        // `configureCommonLanguageFeatures` for `-Xannotation-default-target`.
+        let annotation_default_target: &[(&str, bool)] = match s.annotation_default_target.as_deref() {
+            None => &[],
+            Some("first-only-warn") => &[("AnnotationDefaultTargetMigrationWarning", true), ("PropertyParamAnnotationDefaultTargetMode", false)],
+            Some("param-property") => &[("PropertyParamAnnotationDefaultTargetMode", true)],
+            Some("first-only") => &[("AnnotationDefaultTargetMigrationWarning", false), ("PropertyParamAnnotationDefaultTargetMode", false)],
+            Some(other) => return Err(format!("unsupported -Xannotation-default-target={other}")),
+        };
+        for (name, on) in annotation_default_target {
+            r.explicit_features.insert((*name).to_owned(), *on);
+        }
         for (name, on) in &s.language_features {
             r.explicit_features.insert(name.clone(), *on);
         }

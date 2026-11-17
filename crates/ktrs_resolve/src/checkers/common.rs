@@ -32,6 +32,7 @@ fn declaration_checkers() -> DeclarationCheckers {
         simple_function: vec![functions::member_functions_checker, functions::function_name_checker, super::expression::jumps::implicit_nothing_checker, overrides::parameter_name_changed_on_override_checker],
         anonymous_function: vec![anonymous_function_type_parameters::anonymous_function_type_parameters_checker],
         value_parameter: vec![type_mismatch::value_parameter_default_value_type_mismatch_checker, annotation_class::annotation_parameter_default_value_checker],
+        callable: vec![super::declaration::extension_shadowed::extension_shadowed_by_member_checker],
         ..Default::default()
     }
 }
@@ -41,7 +42,7 @@ fn expression_checkers() -> ExpressionCheckers {
         basic: vec![deprecation::deprecation_checker, super::expression::prefix_and_suffix::prefix_and_suffix_checker, opt_in::opt_in_usage_access_checker, annotation_target::expression_annotation_checker, super::expression::expression_expected::expression_expected_checker, super::declaration::inline_functions::inline_body_checker],
         resolved_qualifier: vec![deprecation::deprecated_qualifier_checker, super::expression::qualifiers::standalone_qualifier_checker],
         type_operator_call: vec![cast_operators::cast_operators_checker],
-        qualified_access_expression: vec![super::expression::suspend_call::suspend_call_checker, data_class_copy::data_class_copy_usage_checker, upper_bound::upper_bound_violated_qualified_access_checker, super::expression::instantiation::class_instantiation_checker, super::expression::instantiation::abstract_super_call_checker, super::expression::reified::reified_checker, super::expression::type_parameter_access::type_parameter_in_qualified_access_checker],
+        qualified_access_expression: vec![super::expression::suspend_call::suspend_call_checker, data_class_copy::data_class_copy_usage_checker, upper_bound::upper_bound_violated_qualified_access_checker, super::expression::instantiation::class_instantiation_checker, super::expression::instantiation::abstract_super_call_checker, super::expression::reified::reified_checker, platform_class_mapped::platform_class_mapped_to_kotlin_implicit_type_argument_checker, super::expression::type_parameter_access::type_parameter_in_qualified_access_checker],
         function_call: vec![super::expression::convention_calls::convention_function_call_checker, super::expression::division_by_zero::division_by_zero_checker, conversion::redundant_call_of_conversion_method_checker, super::expression::convention_calls::assignment_operator_call_checker, super::expression::instantiation::constructor_call_checker, super::expression::instantiation::super_call_with_defaults_checker],
         equality_operator_call: vec![equality::equality_compatibility_checker],
         safe_call_expression: vec![nullability::unnecessary_safe_call_checker],

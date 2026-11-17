@@ -58,6 +58,8 @@ features! {
     ProhibitMissedMustBeInitializedWhenThereIsNoPrimaryConstructor = V2_0,
     FunctionalTypeWithExtensionAsSupertype = None,
     ForbidAliasedRepeatedAnnotationsOnExpressionsInMultiplatform = V2_5,
+    AnnotationDefaultTargetMigrationWarning = V2_2,
+    PropertyParamAnnotationDefaultTargetMode = V2_4,
 }
 
 /// `languageVersionSettings.supportsFeature(feature)`.

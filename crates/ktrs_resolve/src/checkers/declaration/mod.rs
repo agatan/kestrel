@@ -8,6 +8,7 @@ pub mod conflicts;
 pub mod const_property;
 pub mod delegated_property;
 pub mod exposed_visibility;
+pub mod extension_shadowed;
 pub mod inline_functions;
 pub mod jvm_annotations;
 pub mod jvm_names;

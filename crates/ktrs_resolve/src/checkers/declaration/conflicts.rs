@@ -112,13 +112,13 @@ mod presenter {
 }
 
 /// The flat signature of a declaration (`createSignature`).
-struct FlatSig {
+pub(crate) struct FlatSig {
     type_parameters: Vec<TypeParamId>,
     value_parameter_types: Vec<TypeId>,
     has_extension_receiver: bool,
 }
 
-fn flat_signature(c: CallableSymbol, ignore_context_parameters: bool) -> FlatSig {
+pub(crate) fn flat_signature(c: CallableSymbol, ignore_context_parameters: bool) -> FlatSig {
     let d = c.data();
     let sig = d.signature.get();
     let mut types = Vec::new();
@@ -136,8 +136,19 @@ fn flat_signature(c: CallableSymbol, ignore_context_parameters: bool) -> FlatSig
     FlatSig { type_parameters: d.type_parameters.to_vec(), value_parameter_types: types, has_extension_receiver: sig.is_some_and(|s| s.receiver.is_some()) }
 }
 
+/// `createSignatureForPossiblyShadowedExtension`: the value parameters of an extension, without
+/// its receiver.
+pub(crate) fn flat_signature_for_possibly_shadowed_extension(c: CallableSymbol) -> FlatSig {
+    let d = c.data();
+    let types = match (d.kind, d.signature.get()) {
+        (CallableKind::Function, Some(sig)) => sig.value_parameters.iter().map(|p| p.ty).collect(),
+        _ => Vec::new(),
+    };
+    FlatSig { type_parameters: d.type_parameters.to_vec(), value_parameter_types: types, has_extension_receiver: false }
+}
+
 /// `isEquallyOrMoreSpecific` with `OverloadabilitySpecificityCallbacks`.
-fn is_equally_or_more_specific(ctx: &CheckerContext<'_>, specific: &FlatSig, general: &FlatSig) -> bool {
+pub(crate) fn is_equally_or_more_specific(ctx: &CheckerContext<'_>, specific: &FlatSig, general: &FlatSig) -> bool {
     if specific.has_extension_receiver != general.has_extension_receiver {
         return false;
     }

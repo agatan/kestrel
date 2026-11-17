@@ -1589,6 +1589,15 @@ impl ResolutionHost for BodyResolver {
                 let _ = s.data().return_type.set(*t);
             }
         }
+        if f.context_parameters.is_empty() && !request.context_parameters.is_empty() {
+            let contexts: Vec<(CallableSymbol, TypeId)> = request.context_parameters.iter().map(|t| (self.create_lambda_context_parameter(d, *t), *t)).collect();
+            self.lambda_context_parameters.insert((self.body_id, d), contexts);
+        }
+        for (p, t) in f.context_parameters.iter().zip(&request.context_parameters) {
+            if let Some(LocalSymbol::Callable(s)) = self.local_symbol(*p) {
+                let _ = s.data().return_type.set(*t);
+            }
+        }
         let key = crate::dfa::host::DeclKey { body: self.body_id, decl: d };
         let dependent = request.expected_return_type.is_none();
         if dependent {

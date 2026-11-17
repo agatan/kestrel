@@ -53,6 +53,11 @@ class ClasspathArtifacts {
         def project = compile.project
         def files = project.objects.fileCollection().from(compile.destinationDirectory)
         if (javaCompile != null) files.from(javaCompile.destinationDirectory)
+        // The Kotlin compilation's own class directories (`KotlinCompilationOutput.classesDirs`):
+        // the source set's `classesDirs`, and so other compilations' classpaths, keep KGP's
+        // default directory when a build moves `destinationDirectory` elsewhere; nothing writes it.
+        def compilation = kotlinCompilationOf(compile)
+        if (compilation != null) files.from(compilation.output.classesDirs)
         def sourceSet = sourceSetOf(compile)
         if (sourceSet != null) {
             if (sourceSet.output.resourcesDir != null) files.from(sourceSet.output.resourcesDir)
@@ -60,6 +65,13 @@ class ClasspathArtifacts {
             if (jar instanceof AbstractArchiveTask) files.from(jar.archiveFile)
         }
         files
+    }
+
+    /** The `KotlinCompilation` of the Kotlin JVM compile task [compile] (`kotlin.target.compilations`); null without one. */
+    static Object kotlinCompilationOf(Task compile) {
+        def kotlin = compile.project.extensions.findByName('kotlin')
+        if (kotlin == null || !kotlin.hasProperty('target')) return null
+        kotlin.target.compilations.find { it.compileKotlinTaskName == compile.name }
     }
 
     /**

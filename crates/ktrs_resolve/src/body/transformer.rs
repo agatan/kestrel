@@ -86,6 +86,10 @@ pub struct BodyResolver {
     pub pending_lambdas: rustc_hash::FxHashSet<(Option<BodyId>, DeclId)>,
     /// Anonymous functions whose body was analyzed.
     pub analyzed_lambdas: rustc_hash::FxHashSet<(Option<BodyId>, DeclId)>,
+    /// The context parameters a lambda takes from its expected function type
+    /// (`replaceContextParameters` of `FirCallCompleter.LambdaAnalyzerImpl`), with their types:
+    /// synthetic `_` parameters, not part of the lambda's declaration.
+    pub lambda_context_parameters: rustc_hash::FxHashMap<(Option<BodyId>, DeclId), Vec<(CallableSymbol, TypeId)>>,
     /// Trailing lambda arguments (`isTrailingLambda`), identified within their body arena.
     pub trailing_lambdas: rustc_hash::FxHashSet<(Option<BodyId>, ExprId)>,
     /// Local classes by the `ClassId` the HIR builder gave them (`<local>/Name`, not unique),
@@ -150,6 +154,7 @@ impl BodyResolver {
             trailing_lambdas: Default::default(),
             local_classes_by_hir_id: Default::default(),
             analyzed_lambdas: Default::default(),
+            lambda_context_parameters: Default::default(),
             pending_lambdas: Default::default(),
             inference_session: None,
             defer_getter_return_type: false,

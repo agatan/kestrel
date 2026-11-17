@@ -2,7 +2,8 @@ package dev.ktrs.gradle
 
 /**
  * A build whose compile classpaths hold project artifacts that are not the output of an exported
- * compilation. `app` (a main and a test compilation) depends on:
+ * compilation. `lib` moves its Kotlin classes to `build/classes/java/main`, so the classpath of its
+ * test compilation names a directory nothing creates. `app` (a main and a test compilation) depends on:
  * - `empty`: a Kotlin project without sources that re-exports `lib`, a plain Kotlin library.
  *   Nothing ever creates the classes of `empty`;
  * - `bundle`: a project without Kotlin whose consumers get `build/libs/bundle.jar`, built by the
@@ -38,7 +39,17 @@ class ClasspathArtifactFixture {
             }
             ktrs { binary = '${binary.absolutePath}' }
         """)
-        file('lib/build.gradle', "plugins { id 'org.jetbrains.kotlin.jvm' }")
+        // The main classes go to the Java classes directory: the test classpath keeps KGP's
+        // default `build/classes/kotlin/main`, which nothing creates.
+        file('lib/build.gradle', """
+            plugins { id 'org.jetbrains.kotlin.jvm' }
+            tasks.named('compileKotlin') { destinationDirectory = layout.buildDirectory.dir('classes/java/main') }
+        """)
+        file('lib/src/test/kotlin/lib/LibTest.kt', '''
+            package lib
+
+            fun check(): Boolean = Lib().name() == "lib"
+        ''')
         file('lib/src/main/kotlin/lib/Lib.kt', '''
             package lib
 

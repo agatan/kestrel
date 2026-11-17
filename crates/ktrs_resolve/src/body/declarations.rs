@@ -1488,6 +1488,33 @@ impl BodyResolver {
         it
     }
 
+    /// A context parameter a lambda takes from its expected function type
+    /// (`LambdaAnalyzerImpl`: `buildValueParameter` named `_`, `FirValueParameterKind.ContextParameter`).
+    pub fn create_lambda_context_parameter(&mut self, lambda: DeclId, t: TypeId) -> CallableSymbol {
+        let source = self.arena.decls[lambda.idx()].source;
+        let type_ref = self.alloc_type_ref(ktrs_sema::hir::TypeRef { source: ktrs_sema::hir::Source::NONE, kind: TypeRefKind::Resolved(t), annotations: Default::default(), ty: Some(t) });
+        let decl = ktrs_sema::hir::Decl {
+            source,
+            name: Name::new("_"),
+            origin: ktrs_sema::hir::DeclOrigin::Source,
+            modifiers: Default::default(),
+            annotations: Vec::new().into(),
+            kind: DeclKind::ValueParameter(ktrs_sema::hir::ValueParameterDecl {
+                type_ref,
+                default_value: None,
+                is_vararg: false,
+                is_crossinline: false,
+                is_noinline: false,
+                kind: ValueParameterKind::ContextParameter,
+                val_or_var: None,
+            }),
+        };
+        let p = self.alloc_decl(decl);
+        let s = self.create_local_variable_symbol(p, Name::new("_"), CallableKind::ValueParameter);
+        let _ = s.data().return_type.set(t);
+        s
+    }
+
     /// `transformAnonymousFunctionBody`: resolve the body without computing a common
     /// return type. Call arguments may still return unfixed inference variables; their
     /// return expressions are constrained by lambda completion instead.
@@ -1517,9 +1544,22 @@ impl BodyResolver {
                 let cfa_mark = this.cfa_mark();
                 let cfa_repeatable = this.cfa_enter_anonymous_function(key);
                 this.with_dfa(|dfa, h| dfa.enter_function(h, key));
-                this.with_label_and_receiver_type(label, sym, receiver, &[], |this| {
+                // The declared context parameters of an anonymous function, else those the
+                // lambda took from its expected type.
+                let context_values: Vec<(CallableSymbol, TypeId, bool)> = if f.context_parameters.is_empty() {
+                    this.lambda_context_parameters.get(&(this.body_id, d)).map(|v| v.iter().map(|(s, t)| (*s, *t, false)).collect()).unwrap_or_default()
+                } else {
+                    f.context_parameters
+                        .iter()
+                        .filter_map(|p| match this.local_symbol(*p) {
+                            Some(LocalSymbol::Callable(s)) => Some((s, this.return_type_of(s), false)),
+                            _ => None,
+                        })
+                        .collect()
+                };
+                this.with_label_and_receiver_type(label, sym, receiver, &context_values, |this| {
                     let params = match &this.arena.decls[d.idx()].kind {
-                        DeclKind::AnonymousFunction(af) => af.value_parameters.clone(),
+                        DeclKind::AnonymousFunction(af) => af.context_parameters.iter().chain(&af.value_parameters).copied().collect::<Vec<_>>(),
                         _ => unreachable!(),
                     };
                     for p in params {
