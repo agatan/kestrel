@@ -1210,8 +1210,6 @@ FN WRONG_MODIFIER_TARGET compiler/testData/diagnostics/testsWithStdLib/coroutine
 FN WRONG_MODIFIER_TARGET compiler/testData/diagnostics/testsWithStdLib/coroutines/suspendFunctionType/nullableSuspendFunction.kt:82 x1
 FN WRONG_MODIFIER_TARGET compiler/testData/diagnostics/testsWithStdLib/instar.kt:185 x1
 FN WRONG_MODIFIER_TARGET compiler/testData/diagnostics/testsWithStdLib/outstar.kt:185 x1
-FP ABSTRACT_CLASS_MEMBER_NOT_IMPLEMENTED compiler/testData/diagnostics/tests/j+k/specialBuiltIns/hashtableInheritance.kt:43 x1
-FP ABSTRACT_CLASS_MEMBER_NOT_IMPLEMENTED compiler/testData/diagnostics/tests/j+k/specialBuiltIns/hashtableInheritance.kt:89 x1
 FP ABSTRACT_CLASS_MEMBER_NOT_IMPLEMENTED compiler/testData/diagnostics/tests/visibility/abstractInvisibleMemberFromKotlin.kt:277 x1
 FP ABSTRACT_CLASS_MEMBER_NOT_IMPLEMENTED compiler/testData/diagnostics/tests/visibility/abstractInvisibleMemberFromKotlin.kt:50 x1
 FP ABSTRACT_CLASS_MEMBER_NOT_IMPLEMENTED compiler/testData/diagnostics/tests/visibility/abstractInvisibleMemberFromKotlin.kt:85 x1
@@ -1731,13 +1729,10 @@ VERDICT false-error compiler/testData/diagnostics/tests/inference/pcla/oneParame
 VERDICT false-error compiler/testData/diagnostics/tests/innerClasses/inCallableReferenceLHS/misplacedArgumentsInChain.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/intersectionWithMultipleDefaultsInJavaOverriddenByIntersectionInKotlin.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/j+k/collectionOverrides/mapMethodsImplementedInJava.kt x1
-VERDICT false-error compiler/testData/diagnostics/tests/j+k/complexGenericOverride.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/j+k/javaOverrideOfExtensionProperty.kt x1
-VERDICT false-error compiler/testData/diagnostics/tests/j+k/specialBuiltIns/hashtableInheritance.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/j+k/types/upperBoundsCheckAgainstSelfTypeInJava.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/jvm/nothingToOverrideWithRawParameter.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/numbers/kt41679.kt x1
-VERDICT false-error compiler/testData/diagnostics/tests/override/InheritingJavaClassWithRawTypeInOverrideSignature.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/override/overridesWithFlexibleBase.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/override/overridesWithFlexibleBase3.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/platformTypes/comparingWithWrongNullability.kt x1

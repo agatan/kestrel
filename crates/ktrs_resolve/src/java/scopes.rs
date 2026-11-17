@@ -607,7 +607,10 @@ impl JavaClassUseSiteMemberScope {
         let scopes: Vec<ScopeRef> = super_types.into_iter().filter_map(|t| ss.scope_for_supertype(t, class)).collect();
         let super_type_scopes = leak_slice(scopes);
         let override_checker = leak(JavaOverrideChecker::new(ss.env, Some(super_type_scopes), true));
-        let context = TypeIntersectionScopeContext::new(ss, &ss.intersection_override_checker, super_type_scopes, default_type(class), true);
+        // `overrideCheckerForIntersection = null`: the members of the supertypes are grouped by the
+        // class's own `JavaOverrideChecker` (erased signatures), so `Dictionary.get(Object)` and
+        // `Map.get(K)` are one group in `Hashtable`.
+        let context = TypeIntersectionScopeContext::new(ss, override_checker, super_type_scopes, default_type(class), true);
         let mut callable_names: NameSet = members.callables.keys().copied().collect();
         let mut classifier_names: NameSet = members.classifiers.keys().copied().collect();
         for s in super_type_scopes {

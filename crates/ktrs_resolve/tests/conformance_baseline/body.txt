@@ -2811,8 +2811,10 @@ FP TYPE_INFERENCE_ONLY_INPUT_TYPES_ERROR compiler/testData/diagnostics/tests/lib
 FP TYPE_INFERENCE_ONLY_INPUT_TYPES_ERROR compiler/testData/diagnostics/tests/library/Collections.kt:1644 x1
 FP TYPE_INFERENCE_ONLY_INPUT_TYPES_ERROR compiler/testData/diagnostics/tests/library/Collections.kt:1964 x1
 FP TYPE_INFERENCE_ONLY_INPUT_TYPES_ERROR compiler/testData/diagnostics/tests/library/Collections.kt:468 x1
+FP TYPE_INFERENCE_ONLY_INPUT_TYPES_ERROR compiler/testData/diagnostics/tests/scopes/specialFunctionInJava_2.kt:142 x1
 FP TYPE_INFERENCE_ONLY_INPUT_TYPES_ERROR compiler/testData/diagnostics/tests/scopes/specialFunctionInJava_2.kt:198 x1
 FP TYPE_INFERENCE_ONLY_INPUT_TYPES_ERROR compiler/testData/diagnostics/tests/scopes/specialFunctionInJava_2.kt:248 x1
+FP TYPE_INFERENCE_ONLY_INPUT_TYPES_ERROR compiler/testData/diagnostics/tests/scopes/specialFunctionInJava_2.kt:76 x1
 FP TYPE_INFERENCE_ONLY_INPUT_TYPES_ERROR compiler/testData/diagnostics/tests/targetedBuiltIns/concurrentMapRemove.kt:244 x1
 FP TYPE_INFERENCE_ONLY_INPUT_TYPES_ERROR compiler/testData/diagnostics/tests/targetedBuiltIns/concurrentMapRemove.kt:311 x1
 FP TYPE_INFERENCE_ONLY_INPUT_TYPES_ERROR compiler/testData/diagnostics/tests/targetedBuiltIns/concurrentMapRemove.kt:459 x1
