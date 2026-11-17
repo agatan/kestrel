@@ -10,7 +10,7 @@
 //! report for the error type refs (the ref itself and nested ones), mapped as in
 //! `coneDiagnosticToFirDiagnostic.kt`.
 //!
-//! Not ported: context-sensitive resolution of sealed class inheritors, local class chains,
+//! Not ported: context-sensitive resolution of sealed class inheritors,
 //! union (rich error) types, plugin function type kinds, deprecation (`HIDDEN`) of source
 //! classifiers (their annotations are resolved later).
 
@@ -655,6 +655,9 @@ impl<'a> TypeResolver<'a> {
                 if rest.is_empty() {
                     return Some(CandidateSymbol::Classifier(c));
                 }
+                if let Some(s) = self.resolve_local_class_chain(sym, rest) {
+                    return Some(CandidateSymbol::Classifier(ScopeClassifier::Class(s)));
+                }
                 if let Some(s) = self.resolve_symbol_with_prefix(sym.class_id(), rest) {
                     return Some(CandidateSymbol::Classifier(ScopeClassifier::Class(s)));
                 }
@@ -662,6 +665,28 @@ impl<'a> TypeResolver<'a> {
             }
             ScopeClassifier::TypeParameter(_) => rest.is_empty().then_some(CandidateSymbol::Classifier(c)),
         }
+    }
+
+    /// `resolveLocalClassChain`: the nested classifiers of a local class (`A.B` with a local
+    /// `A`), which are not in the symbol provider, through their declared member scopes.
+    fn resolve_local_class_chain(&self, outermost: ClassSymbol, rest: &[QualifierPart]) -> Option<ClassSymbol> {
+        if !outermost.class_id().is_local() || !matches!(outermost.data().like, ClassLikeKind::Class(_)) {
+            return None;
+        }
+        let mut current = outermost;
+        for part in rest {
+            if !matches!(current.data().like, ClassLikeKind::Class(_)) {
+                return None;
+            }
+            let mut matching = None;
+            crate::scopes::nested_classifier_scope(current)?.process_classifiers_by_name_with_substitution(self.r, self.session, part.name, &mut |c, _| {
+                if let ScopeClassifier::Class(k) = c {
+                    matching = Some(k);
+                }
+            });
+            current = matching?;
+        }
+        Some(current)
     }
 
     /// `FirQualifierResolverImpl.resolveSymbolWithPrefix`.

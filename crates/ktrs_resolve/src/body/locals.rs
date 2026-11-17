@@ -325,10 +325,22 @@ impl BodyResolver {
         self.resolve_local_type_parameter_bounds(&c.type_parameters);
         let mut supertypes: SmallVec<[TypeId; 2]> = SmallVec::new();
         let _resolving = ResolvingLocalSupertypes::enter(sym);
-        for t in c.super_types {
+        for &t in &c.super_types {
             match self.resolve_type_ref_in_body(t) {
                 Some(t) => supertypes.push(self.fully_expanded_type(t)),
                 None => supertypes.push(self.builtin_types().any),
+            }
+        }
+        // `breakLoopFor`: a local class is in scope in its own supertype list
+        // (`class A : A()`); the refs of a class on a loop become loop errors.
+        let mut visited = Vec::new();
+        if supertypes.iter().any(|t| self.supertype_reaches(*t, sym, &mut visited)) {
+            for (i, &t) in c.super_types.iter().enumerate() {
+                let source = self.arena.type_ref(t).source;
+                if source.is_real() {
+                    self.diagnostics.extend(crate::type_resolver::cone_diag_to_diagnostic(self.r, self.session, self.file.id, source, &crate::type_resolver::ConeDiag::LoopInSupertype));
+                }
+                supertypes[i] = TypeId::error(ktrs_sema::types::ErrorKind::Other("loop in supertypes".into()));
             }
         }
         if supertypes.is_empty() {
@@ -336,6 +348,21 @@ impl BodyResolver {
         }
         let _ = sym.data().supertypes.set(supertypes.into_vec().into_boxed_slice());
         let _ = sym.data().sealed_inheritors.set(Box::new([]));
+    }
+}
+
+impl BodyResolver {
+    /// Whether `target` is `t`'s class or one of its superclasses or superinterfaces.
+    fn supertype_reaches(&self, t: TypeId, target: ClassSymbol, visited: &mut Vec<ClassSymbol>) -> bool {
+        let Some(class) = t.class_id().and_then(|id| self.r.class_like(self.session, id)) else { return false };
+        if class == target {
+            return true;
+        }
+        if visited.contains(&class) || !matches!(class.data().like, ktrs_sema::symbols::ClassLikeKind::Class(_)) {
+            return false;
+        }
+        visited.push(class);
+        self.r.supertypes(class).iter().any(|st| self.supertype_reaches(self.fully_expanded_type(*st), target, visited))
     }
 }
 

@@ -213,6 +213,9 @@ impl BodyResolver {
                     _ => None,
                 };
                 let sym = self.create_local_class_symbol(d, outer);
+                // The class is in its local scope while its supertypes are resolved
+                // (`class Node : Comparable<Node>`).
+                self.context.store_class_or_typealias_if_not_nested(self.decl(r).name, sym);
                 self.resolve_local_class_supertypes(d);
                 sym
             }
@@ -228,7 +231,6 @@ impl BodyResolver {
         let DeclKind::Class(c) = self.decl(r).kind.clone() else { unreachable!() };
         let is_local = matches!(r, DeclRef::Local(_));
         if is_local {
-            self.context.store_class_or_typealias_if_not_nested(self.decl(r).name, sym);
             self.resolve_local_class_member_headers(r, sym);
         }
         self.with_containing_class(sym, |this| {
