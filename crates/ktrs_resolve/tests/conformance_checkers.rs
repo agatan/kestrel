@@ -601,9 +601,12 @@ fn checkers_conformance() {
             .expect("thread pool");
         pool.install(|| {
             for path in &files[range] {
-                let Some(c) = run_case(path, &root, &classpath, &settings) else {
-                    out.skip("skipped");
-                    continue;
+                let c = match run_case(path, &root, &classpath, &settings) {
+                    Ok(c) => c,
+                    Err(reason) => {
+                        out.skip(reason);
+                        continue;
+                    }
                 };
                 match c {
                     Err(msg) => {
@@ -621,6 +624,14 @@ fn checkers_conformance() {
                         let expected: Vec<&Diag> =
                             case.expected.iter().filter(|d| relevant(&d.name)).collect();
                         compare_messages(path, &case, &actual, &mut out);
+                        // The verdict, all factories counted (scored or not).
+                        let text = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+                        if let Some(rejects) = ktrs_conformance::shard::kotlinc_rejects(&text) {
+                            let ktrs_rejects = actual.iter().any(|d| d.4.starts_with("error:"));
+                            if let Some(line) = ktrs_conformance::shard::verdict_line(&mut out, path, rejects, ktrs_rejects) {
+                                out.report.push_str(&line);
+                            }
+                        }
                         for f in FACTORIES {
                             let e: Vec<_> = expected
                                 .iter()
@@ -778,12 +789,12 @@ fn run_case(
     root: &Path,
     classpath: &[PathBuf],
     settings: &DiagnosticSettings,
-) -> Option<Result<(TestCase, Actual, Vec<String>, Vec<String>), String>> {
+) -> Result<Result<(TestCase, Actual, Vec<String>, Vec<String>), String>, &'static str> {
     if std::env::var_os("KTRS_CONFORMANCE_TRACE").is_some() {
         eprintln!("CASE {}", path.display());
     }
     let Ok(text) = std::fs::read_to_string(path) else {
-        return None;
+        return Err("unreadable");
     };
     // The test framework also accepts directives without a space after `//`.
     let text = text
@@ -796,7 +807,7 @@ fn run_case(
         || text.contains("-common")
         || depends_on
     {
-        return None;
+        return Err("multiplatform");
     }
     let name = path
         .file_name()
@@ -807,13 +818,13 @@ fn run_case(
     // entire directory. Like explicit LANGUAGE directives below, this unported
     // experimental mode must not be scored using the default language settings.
     if path.starts_with(root.join("tests/collectionLiterals")) {
-        return None;
+        return Err("collection literals");
     }
     let Ok(case) = parse_test(&text, &name) else {
-        return None;
+        return Err("markup");
     };
-    if skip(&case).is_some() {
-        return None;
+    if let Some(reason) = skip(&case) {
+        return Err(reason);
     }
     // Kotlin's JvmDiagnosticConfiguration disables DEFAULT_UNUSED_DIAGNOSTICS
     // by default, enabling them for these suites and through DIAGNOSTICS: +NAME.
@@ -972,7 +983,7 @@ fn run_case(
             .collect::<Actual>();
         (actual, internal_errors)
     }));
-    Some(match result {
+    Ok(match result {
         Ok((actual, internal_errors)) => Ok((case, actual, disabled, internal_errors)),
         Err(e) => Err(e
             .downcast_ref::<String>()

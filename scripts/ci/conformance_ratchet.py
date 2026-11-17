@@ -11,7 +11,9 @@ stable); REPORT is the `KTRS_CONFORMANCE_OUT` file of that suite. A line is keye
 factory and `path:offset` relative to the Kotlin checkout (the snippet after it is dropped); keys
 are counted, as the suites score positions as multisets. A CRASH line (`CRASH path: reason`, one
 per case that panicked, had a file with an internal error, or killed its child process) is keyed by
-its kind and path only: the reason (panic message) may change without the case being fixed.
+its kind and path only: the reason (panic message) may change without the case being fixed. A
+VERDICT line (`VERDICT false-error|missed-error path`, checker suite: ktrs's verdict on the whole
+test, any error of any factory, differs from kotlinc's) is keyed by kind and path.
 """
 
 import collections
@@ -23,6 +25,7 @@ ROOT = os.path.normpath(os.path.join(os.path.dirname(__file__), "../.."))
 BASELINES = os.path.join(ROOT, "crates/ktrs_resolve/tests/conformance_baseline")
 LINE = re.compile(r"^(FP|FN) (\S+) (\S+)")
 CRASH = re.compile(r"^CRASH (\S+): ")
+VERDICT = re.compile(r"^VERDICT (false-error|missed-error) (\S+)$")
 # Test paths start at the upstream `compiler/testData/` directory wherever the checkout lives.
 UPSTREAM = re.compile(r"^.*?(?=compiler/testData/)")
 
@@ -33,6 +36,10 @@ def keys(lines):
         m = CRASH.match(line)
         if m:
             counts[f"CRASH {UPSTREAM.sub('', m.group(1), count=1)}"] += 1
+            continue
+        m = VERDICT.match(line.rstrip("\n"))
+        if m:
+            counts[f"VERDICT {m.group(1)} {UPSTREAM.sub('', m.group(2), count=1)}"] += 1
             continue
         m = LINE.match(line)
         if not m:
@@ -91,8 +98,14 @@ def main():
     fp = lambda c: sum(n for k, n in c.items() if k.startswith("FP "))
     fn = lambda c: sum(n for k, n in c.items() if k.startswith("FN "))
     crash = lambda c: sum(n for k, n in c.items() if k.startswith("CRASH "))
+    false_error = lambda c: sum(n for k, n in c.items() if k.startswith("VERDICT false-error "))
+    missed_error = lambda c: sum(n for k, n in c.items() if k.startswith("VERDICT missed-error "))
+    verdicts = ""
+    if false_error(baseline) + false_error(current) + missed_error(baseline) + missed_error(current):
+        verdicts = (f", false-error tests {false_error(baseline)} -> {false_error(current)}, "
+                    f"missed-error tests {missed_error(baseline)} -> {missed_error(current)}")
     print(f"{suite}: FP {fp(baseline)} -> {fp(current)}, FN {fn(baseline)} -> {fn(current)}, "
-          f"CRASH {crash(baseline)} -> {crash(current)}; "
+          f"CRASH {crash(baseline)} -> {crash(current)}{verdicts}; "
           f"{sum(new.values())} new, {sum(gone.values())} gone")
     if new:
         print(f"{suite}: regressions; fix them, or bless a deliberate trade with --bless", file=sys.stderr)

@@ -150,8 +150,38 @@ pub struct Outcome {
     /// the test data), and those with an identical message. Not part of the scores.
     pub messages_compared: usize,
     pub messages_identical: usize,
-    /// `FP`/`FN`/`CRASH`/`MSG` lines.
+    /// Per-test verdicts, keyed `<kotlinc>/<ktrs>` with `accept`/`reject` (see [`verdict_line`]).
+    pub verdicts: BTreeMap<String, usize>,
+    /// `FP`/`FN`/`CRASH`/`VERDICT`/`MSG` lines.
     pub report: String,
+}
+
+/// kotlinc's verdict on a test of the diagnostic test data: `RUN_PIPELINE_TILL: BACKEND` means the
+/// test compiles (kotlinc reports no error), `FRONTEND` that it stops with errors; `None` for a
+/// test without the directive.
+pub fn kotlinc_rejects(text: &str) -> Option<bool> {
+    text.lines().find_map(|l| {
+        let rest = l.strip_prefix("//")?.trim_start().strip_prefix("RUN_PIPELINE_TILL:")?.trim();
+        match rest {
+            "BACKEND" => Some(false),
+            "FRONTEND" => Some(true),
+            _ => None,
+        }
+    })
+}
+
+/// Counts the verdict of one test (kotlinc's from [`kotlinc_rejects`], ktrs's: whether it reported
+/// any error) and returns its report line when they differ: `VERDICT false-error <path>` (kotlinc
+/// compiles the test, ktrs reports an error: a user would be blocked) or `VERDICT missed-error
+/// <path>` (kotlinc rejects it, ktrs reports no error: a broken build would pass).
+pub fn verdict_line(out: &mut Outcome, path: &std::path::Path, kotlinc_rejects: bool, ktrs_rejects: bool) -> Option<String> {
+    let word = |r: bool| if r { "reject" } else { "accept" };
+    *out.verdicts.entry(format!("{}/{}", word(kotlinc_rejects), word(ktrs_rejects))).or_default() += 1;
+    match (kotlinc_rejects, ktrs_rejects) {
+        (false, true) => Some(format!("VERDICT false-error {}\n", path.display())),
+        (true, false) => Some(format!("VERDICT missed-error {}\n", path.display())),
+        _ => None,
+    }
 }
 
 /// The report line of a case that crashed (a panic, an internal error of one of its files, or a
@@ -181,6 +211,9 @@ impl Outcome {
             s.push_str(&format!("SKIP {n} {r}\n"));
         }
         s.push_str(&format!("MESSAGES {} {}\n", self.messages_compared, self.messages_identical));
+        for (k, n) in &self.verdicts {
+            s.push_str(&format!("VERDICTS {k} {n}\n"));
+        }
         s.push_str(&self.report);
         s
     }
@@ -210,6 +243,10 @@ impl Outcome {
                 Some("MESSAGES") => {
                     self.messages_compared += num(w.next().unwrap_or(""));
                     self.messages_identical += num(w.next().unwrap_or(""));
+                }
+                Some("VERDICTS") => {
+                    let key = w.next().unwrap_or("").to_string();
+                    *self.verdicts.entry(key).or_default() += num(w.next().unwrap_or(""));
                 }
                 Some("SKIP") => {
                     let n = num(w.next().unwrap_or(""));
@@ -251,6 +288,18 @@ impl Outcome {
         );
         if self.messages_compared > 0 {
             println!("MESSAGES (.diag.txt) compared {} identical {}", self.messages_compared, self.messages_identical);
+        }
+        if !self.verdicts.is_empty() {
+            let n = |k: &str| self.verdicts.get(k).copied().unwrap_or(0);
+            let (accepts, rejects) = (n("accept/accept") + n("accept/reject"), n("reject/reject") + n("reject/accept"));
+            println!(
+                "VERDICTS kotlinc accepts {accepts}: ktrs false errors {} ({:.2}%); kotlinc rejects {rejects}: ktrs misses {} ({:.2}%); agreement {:.2}%",
+                n("accept/reject"),
+                100.0 * n("accept/reject") as f64 / accepts.max(1) as f64,
+                n("reject/accept"),
+                100.0 * n("reject/accept") as f64 / rejects.max(1) as f64,
+                100.0 * (n("accept/accept") + n("reject/reject")) as f64 / (accepts + rejects).max(1) as f64
+            );
         }
     }
 }
