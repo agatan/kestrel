@@ -26,7 +26,7 @@ use std::path::{Path, PathBuf};
 
 use ktrs_conformance::shard::Outcome;
 use ktrs_conformance::{parse_test, Diag, TestCase};
-use ktrs_resolve::harness::{build, stdlib_jar, MemoryModule};
+use ktrs_resolve::harness::{build, gradle_cache_jar, stdlib_jar, MemoryModule};
 use ktrs_resolve::session::LanguageVersionSettings;
 use ktrs_sema::typesystem::LanguageFeature;
 
@@ -307,6 +307,12 @@ impl Runner {
             return None;
         };
         let mut classpath = vec![stdlib];
+        // The test infrastructure compiles against kotlin-test too (`import kotlin.test.*` in
+        // tests kotlinc accepts, e.g. testsWithStdLib/smartcasts/assertIs.kt).
+        match gradle_cache_jar("org.jetbrains.kotlin", "kotlin-test", "2.4.21") {
+            Some(jar) => classpath.push(jar),
+            None => eprintln!("warning: kotlin-test 2.4.21 missing from the Gradle cache (scripts/ci/test_jars.txt)"),
+        }
         if let Some(home) = std::env::var_os("JAVA_HOME") {
             let modules = PathBuf::from(home).join("lib/modules");
             if modules.exists() {

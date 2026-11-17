@@ -582,7 +582,10 @@ impl BodyResolver {
         let extension = c.extension_receiver.map(|r| self.materialize_receiver(r));
         let context_arguments = c.context_arguments.into_iter().map(|r| self.materialize_receiver(r)).collect();
         let has_raw_arguments = self.raw_arguments_of(e).is_some_and(|a| !a.is_empty());
-        let argument_mapping = if c.argument_mapping.is_empty() && (has_raw_arguments || !matches!(self.kind(e), ExprKind::Call { .. } | ExprKind::DelegatedConstructorCall { .. })) {
+        // Function calls (`FirComponentCall` is one) have an argument mapping, possibly empty.
+        let argument_mapping = if c.argument_mapping.is_empty()
+            && (has_raw_arguments || !matches!(self.kind(e), ExprKind::Call { .. } | ExprKind::ComponentCall { .. } | ExprKind::DelegatedConstructorCall { .. }))
+        {
             None
         } else {
             Some(

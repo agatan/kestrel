@@ -154,7 +154,8 @@ impl BodyResolver {
         let x = |e| self.xref_in(body, e);
         let e = self.expr_of(call)?;
         match &e.kind {
-            ExprKind::Call { callee, resolved, .. } => {
+            // `FirComponentCall` is a `FirFunctionCall`.
+            ExprKind::Call { callee, resolved, .. } | ExprKind::ComponentCall { callee, resolved, .. } => {
                 let (symbol, candidate) = self.callee_symbol(callee)?;
                 if symbol.kind() != CallableKind::Function {
                     return None;

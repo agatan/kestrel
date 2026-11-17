@@ -7,6 +7,8 @@ org.jetbrains.kotlin:kotlin-compiler-embeddable:2.4.21
 org.jetbrains.kotlin:kotlin-script-runtime:2.4.21
 org.jetbrains.kotlin:kotlin-reflect:2.4.21
 org.jetbrains.kotlin:kotlin-daemon-embeddable:2.4.21
+# kotlin-test: on the classpath of the body conformance suite like in the upstream test runners.
+org.jetbrains.kotlin:kotlin-test:2.4.21
 # Older stdlib some tests pin (member scopes, Java and library loading).
 org.jetbrains.kotlin:kotlin-stdlib:2.3.21
 org.jetbrains:annotations:13.0

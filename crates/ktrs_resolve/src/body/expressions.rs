@@ -808,14 +808,26 @@ impl BodyResolver {
     pub fn transform_component_call(&mut self, id: ExprId, mode: ResolutionMode) -> ExprId {
         // Name-based destructuring of value classes is not enabled by default
         // (`FullValueClasses`/`NameBasedDestructuring` are disabled).
+        // `super.transformComponentCall` is `transformFunctionCall`: the data flow of a call
+        // (so that a contract of `componentN` applies, e.g. `returns() implies (this != null)`).
         self.transform_annotations_of(id);
         let ExprKind::ComponentCall { receiver, .. } = self.kind(id).clone() else { unreachable!() };
+        let cr = self.xref(id);
+        self.with_dfa(|d, h| d.enter_call_arguments(h, cr, true, &[]));
         let r = self.transform_as_explicit_receiver(receiver, ResolutionMode::RECEIVER_RESOLUTION, false);
         if let ExprKind::ComponentCall { receiver, .. } = &mut self.e_mut(id).kind {
             *receiver = r;
         }
+        self.dfa.exit_call_explicit_receiver();
+        self.with_dfa(|d, h| d.exit_call_arguments(h));
         let result = self.resolve_call_and_select_candidate(id, &mode);
-        self.complete_call(result, &mode, false)
+        let rr = self.xref(result);
+        self.with_dfa(|d, h| d.enter_function_call(h, rr));
+        let completed = self.complete_call(result, &mode, false);
+        let fr = self.xref(completed);
+        let full = mode.force_full_completion();
+        self.with_dfa(|d, h| d.exit_function_call(h, fr, true, full));
+        completed
     }
 
     // ------------------------------------------------------------------ blocks
