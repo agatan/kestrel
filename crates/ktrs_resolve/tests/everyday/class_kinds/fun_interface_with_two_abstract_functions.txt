@@ -1,0 +1,3 @@
+error: 4:1 [FUN_INTERFACE_WRONG_COUNT_OF_ABSTRACT_MEMBERS] Functional interface must have exactly one abstract function.
+error: 9:16 [INTERFACE_AS_FUNCTION] Interface 'fun interface Validator : Any' does not have constructors.
+error: 9:28 [UNRESOLVED_REFERENCE] Unresolved reference 'it'.

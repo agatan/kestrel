@@ -27,7 +27,7 @@ fn jvm_field() -> &'static str {
 
 /// The first annotation of `annotations` whose fully expanded class is `class_id` and whose
 /// use-site target is one of `targets` (`None`: no target).
-fn find_annotation(ctx: &CheckerContext<'_>, arena: Arena<'_>, annotations: &[ExprId], class_id: &str, targets: &[Option<U>]) -> Option<ExprId> {
+pub(crate) fn find_annotation(ctx: &CheckerContext<'_>, arena: Arena<'_>, annotations: &[ExprId], class_id: &str, targets: &[Option<U>]) -> Option<ExprId> {
     annotations.iter().copied().find(|&a| {
         let ExprKind::AnnotationCall { use_site_target, .. } = &arena.expr(a).kind else { return false };
         targets.contains(use_site_target) && annotation_class(ctx, arena, a).is_some_and(|t| fully_expanded(ctx, t).class_id().is_some_and(|c| c.as_string() == class_id))

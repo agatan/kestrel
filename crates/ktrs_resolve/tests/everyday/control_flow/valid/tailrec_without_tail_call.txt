@@ -1,0 +1,2 @@
+warning: 4:1 [NO_TAIL_CALLS_FOUND] A function is marked as tail-recursive but no tail calls are found.
+warning: 4:63 [NON_TAIL_RECURSIVE_CALL] Recursive call is not a tail call.

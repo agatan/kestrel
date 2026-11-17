@@ -492,6 +492,80 @@ const FACTORIES: &[&str] = &[
     "ABSTRACT_PROPERTY_IN_PRIMARY_CONSTRUCTOR_PARAMETERS",
     // FirPrefixAndSuffixSyntaxChecker and others
     "UNSUPPORTED",
+    // FirExplicitApiDeclarationChecker
+    "NO_EXPLICIT_VISIBILITY_IN_API_MODE",
+    "NO_EXPLICIT_VISIBILITY_IN_API_MODE_WARNING",
+    "NO_EXPLICIT_RETURN_TYPE_IN_API_MODE",
+    "NO_EXPLICIT_RETURN_TYPE_IN_API_MODE_WARNING",
+    // FirFunInterfaceDeclarationChecker
+    "FUN_INTERFACE_WRONG_COUNT_OF_ABSTRACT_MEMBERS",
+    "FUN_INTERFACE_CANNOT_HAVE_ABSTRACT_PROPERTIES",
+    "FUN_INTERFACE_ABSTRACT_METHOD_WITH_TYPE_PARAMETERS",
+    "FUN_INTERFACE_ABSTRACT_METHOD_WITH_DEFAULT_VALUE",
+    // FirTailrecFunctionChecker
+    "TAILREC_ON_VIRTUAL_MEMBER_ERROR",
+    "NON_TAIL_RECURSIVE_CALL",
+    "NO_TAIL_CALLS_FOUND",
+    "TAIL_RECURSION_IN_TRY_IS_NOT_SUPPORTED",
+    // FirEnumCompanionInEnumConstructorCallChecker
+    "UNINITIALIZED_ENUM_COMPANION",
+    // FirPropertyHidesJavaFieldChecker
+    "PROPERTY_HIDES_JAVA_FIELD",
+    // FirSynchronizedAnnotationChecker, FirOverloadsChecker, FirJvmNameChecker, FirUpperBoundsChecker,
+    // FirJvmExternalDeclarationChecker
+    "SYNCHRONIZED_ON_INLINE",
+    "SYNCHRONIZED_ON_SUSPEND_ERROR",
+    "SYNCHRONIZED_IN_INTERFACE",
+    "SYNCHRONIZED_IN_ANNOTATION",
+    "SYNCHRONIZED_ON_VALUE_CLASS",
+    "SYNCHRONIZED_ON_ABSTRACT",
+    "OVERLOADS_INTERFACE",
+    "OVERLOADS_ABSTRACT",
+    "OVERLOADS_LOCAL",
+    "OVERLOADS_ANNOTATION_CLASS_CONSTRUCTOR_ERROR",
+    "OVERLOADS_PRIVATE",
+    "OVERLOADS_WITHOUT_DEFAULT_ARGUMENTS",
+    "ILLEGAL_JVM_NAME",
+    "INAPPLICABLE_JVM_NAME",
+    "UPPER_BOUND_CANNOT_BE_ARRAY",
+    "EXTERNAL_DECLARATION_IN_INTERFACE",
+    "EXTERNAL_DECLARATION_CANNOT_BE_ABSTRACT",
+    "EXTERNAL_DECLARATION_CANNOT_HAVE_BODY",
+    "EXTERNAL_DECLARATION_CANNOT_BE_INLINED",
+    // FirTypeParameterBoundsChecker (the rest)
+    "BOUNDS_NOT_ALLOWED_IF_BOUNDED_BY_TYPE_PARAMETER",
+    "BOUND_ON_TYPE_ALIAS_PARAMETER_NOT_ALLOWED",
+    "CONFLICTING_UPPER_BOUNDS",
+    "ONLY_ONE_CLASS_BOUND_ALLOWED",
+    "REPEATED_BOUND",
+    "UPPER_BOUND_IS_EXTENSION_OR_CONTEXT_FUNCTION_TYPE",
+    // FirMixedFunctionalTypesInSupertypesChecker
+    "MIXING_SUSPEND_AND_NON_SUSPEND_SUPERTYPES",
+    "MIXING_FUNCTIONAL_KINDS_IN_SUPERTYPES",
+    // FirImplementationMismatchChecker (CONFLICTING_OVERLOADS above)
+    "RETURN_TYPE_MISMATCH_ON_INHERITANCE",
+    "PROPERTY_TYPE_MISMATCH_ON_INHERITANCE",
+    "VAR_TYPE_MISMATCH_ON_INHERITANCE",
+    "RETURN_TYPE_MISMATCH_BY_DELEGATION",
+    "PROPERTY_TYPE_MISMATCH_BY_DELEGATION",
+    "VAR_OVERRIDDEN_BY_VAL_BY_DELEGATION",
+    "DIFFERENT_NAMES_FOR_THE_SAME_PARAMETER_IN_SUPERTYPES",
+    "CONFLICTING_INHERITED_MEMBERS",
+    // FirContractChecker (`checkContractNotAllowed`), FirContractNotFirstStatementChecker
+    "CONTRACT_NOT_ALLOWED",
+    // FirJvmInconsistentOperatorFromJavaCallChecker
+    "CONCURRENT_HASH_MAP_CONTAINS_OPERATOR_ERROR",
+    // FirJvmReflectionApiCallChecker
+    "NO_REFLECTION_IN_CLASS_PATH",
+];
+
+/// The factories scored in cases with Java sources: the Java-dependent JVM checkers. Other
+/// factories are not scored there (those cases were skipped before the JVM checkers were ported).
+const JAVA_FACTORIES: &[&str] = &[
+    // FirPropertyHidesJavaFieldChecker
+    "PROPERTY_HIDES_JAVA_FIELD",
+    // FirJvmInconsistentOperatorFromJavaCallChecker
+    "CONCURRENT_HASH_MAP_CONTAINS_OPERATOR_ERROR",
 ];
 
 fn kotlin_repo() -> PathBuf {
@@ -525,7 +599,7 @@ fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 fn skip(case: &TestCase) -> Option<&'static str> {
-    if case.files.iter().any(|f| !f.name.ends_with(".kt")) {
+    if case.files.iter().any(|f| !f.name.ends_with(".kt") && !f.name.ends_with(".java")) {
         return Some("non-Kotlin files");
     }
     for (d, v) in &case.directives {
@@ -560,6 +634,24 @@ fn skip(case: &TestCase) -> Option<&'static str> {
 /// The default language version (that of the ported compiler).
 fn language_settings() -> LanguageVersionSettings {
     LanguageVersionSettings::default()
+}
+
+/// [`language_settings`] with the analysis flags of the case: explicit API mode of the
+/// `testsWithExplicitApi` / `testsWithExplicitReturnTypes` suites (STRICT, as their upstream
+/// test classes configure it) and of `// EXPLICIT_API_MODE:`.
+fn case_language_settings(path: &Path, root: &Path, case: &TestCase) -> LanguageVersionSettings {
+    use ktrs_resolve::session::ExplicitApiMode;
+    let mut s = language_settings();
+    if path.starts_with(root.join("tests/testsWithExplicitApi")) {
+        s.explicit_api_mode = ExplicitApiMode::Strict;
+    }
+    if path.starts_with(root.join("tests/testsWithExplicitReturnTypes")) {
+        s.explicit_return_types = ExplicitApiMode::Strict;
+    }
+    if let Some(v) = case.directive("EXPLICIT_API_MODE") {
+        s.explicit_api_mode = ExplicitApiMode::from_compiler_value(&v.trim().to_lowercase()).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    }
+    s
 }
 
 #[test]
@@ -613,11 +705,20 @@ fn checkers_conformance() {
                     }
                     Ok((case, actual, disabled)) => {
                         out.run += 1;
-                        let relevant =
-                            |n: &str| FACTORIES.contains(&n) && !disabled.iter().any(|d| d == n);
-                        let expected: Vec<&Diag> =
-                            case.expected.iter().filter(|d| relevant(&d.name)).collect();
-                        compare_messages(path, &case, &actual, &mut out);
+                        let has_java = case.files.iter().any(|f| f.name.ends_with(".java"));
+                        let relevant = |n: &str| {
+                            FACTORIES.contains(&n)
+                                && (!has_java || JAVA_FACTORIES.contains(&n))
+                                && !disabled.iter().any(|d| d == n)
+                        };
+                        let expected: Vec<&Diag> = case
+                            .expected
+                            .iter()
+                            .filter(|d| relevant(&d.name) && !case.files[d.file].name.ends_with(".java"))
+                            .collect();
+                        if !has_java {
+                            compare_messages(path, &case, &actual, &mut out);
+                        }
                         for f in FACTORIES {
                             let e: Vec<_> = expected
                                 .iter()
@@ -841,7 +942,7 @@ fn run_case(
             files: Vec::new(),
             dependencies: Vec::new(),
             friends: Vec::new(),
-            language: language_settings(),
+            language: case_language_settings(path, root, &case),
         })
         .collect();
     // `// MODULE: name(dependencies)(friends)(dependsOn)`.
@@ -885,7 +986,10 @@ fn run_case(
             };
             if in_module {
                 modules[mi].files.push((f.name.clone(), f.text.clone()));
-                file_order.push(fi);
+                // Java sources get no `FileId`.
+                if !f.name.ends_with(".java") {
+                    file_order.push(fi);
+                }
             }
         }
     }
@@ -909,7 +1013,9 @@ fn run_case(
         if case.has_directive(directive) {
             for f in files {
                 let text = std::fs::read_to_string(helpers.join(f)).expect("helper file");
-                file_order.insert(modules[0].files.len(), usize::MAX);
+                // After the Kotlin files of the first module (FileIds are assigned in module order).
+                let kotlin_files = modules[0].files.iter().filter(|(n, _)| !n.ends_with(".java")).count();
+                file_order.insert(kotlin_files, usize::MAX);
                 modules[0].files.push((f.to_string(), text));
             }
         }

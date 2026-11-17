@@ -1,0 +1,1 @@
+warning: Main.kt:5:9 [PROPERTY_HIDES_JAVA_FIELD] This property hides Java field 'field name: String!' thus making it inaccessible.

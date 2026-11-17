@@ -94,7 +94,7 @@ mod tests {
             fn $name() {
                 let code = crate::rules::detekt::test_util::trim_indent($code);
                 let language = ktrs_resolve::session::LanguageVersionSettings {
-                    explicit_api_mode_active: $mode,
+                    explicit_api_mode: if $mode { ktrs_resolve::session::ExplicitApiMode::Strict } else { ktrs_resolve::session::ExplicitApiMode::Disabled },
                     ..Default::default()
                 };
                 let Some(issues) = crate::rules::detekt::test_util::lint_typed_files_with_language(

@@ -71,6 +71,10 @@ features! {
     CollectionLiteralsBasedAnnotationResolution = None,
     ConditionImpliesReturnsContracts = V2_3,
     HoldsInContracts = V2_3,
+    FixedUninitializedEnumCompanionCheck = V2_4,
+    AllowAnyAsAnActualTypeForExpectInterface = None,
+    AllowContractsOnPropertyAccessors = V2_3,
+    AllowContractsOnSomeOperators = V2_3,
 }
 
 /// `languageVersionSettings.supportsFeature(feature)`.
