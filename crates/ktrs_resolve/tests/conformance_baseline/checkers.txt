@@ -357,6 +357,16 @@ FN INITIALIZER_TYPE_MISMATCH compiler/testData/diagnostics/testsWithStdLib/purel
 FN INITIALIZER_TYPE_MISMATCH compiler/testData/diagnostics/testsWithStdLib/purelyImplementedCollection/sets.kt:677 x1
 FN INITIALIZER_TYPE_MISMATCH compiler/testData/diagnostics/testsWithStdLib/purelyImplementedCollection/sets.kt:825 x1
 FN INITIALIZER_TYPE_MISMATCH compiler/testData/diagnostics/testsWithStdLib/purelyImplementedCollection/sets.kt:969 x1
+FN INVISIBLE_REFERENCE compiler/testData/diagnostics/tests/classObjects/ClassObjectVisibility.kt:77 x1
+FN INVISIBLE_REFERENCE compiler/testData/diagnostics/tests/classObjects/ClassObjectVisibility.kt:83 x1
+FN INVISIBLE_REFERENCE compiler/testData/diagnostics/tests/classObjects/ClassObjectVisibility.kt:87 x1
+FN INVISIBLE_REFERENCE compiler/testData/diagnostics/tests/classObjects/invisibleClassObjects.kt:185 x1
+FN INVISIBLE_REFERENCE compiler/testData/diagnostics/tests/classObjects/invisibleClassObjects.kt:194 x1
+FN INVISIBLE_REFERENCE compiler/testData/diagnostics/tests/classObjects/invisibleClassObjects.kt:203 x1
+FN INVISIBLE_REFERENCE compiler/testData/diagnostics/tests/classObjects/invisibleClassObjects.kt:223 x1
+FN INVISIBLE_REFERENCE compiler/testData/diagnostics/tests/classObjects/invisibleClassObjects.kt:247 x1
+FN INVISIBLE_REFERENCE compiler/testData/diagnostics/tests/classObjects/nestedClassInPrivateClassObject.kt:244 x1
+FN INVISIBLE_REFERENCE compiler/testData/diagnostics/tests/classObjects/nestedClassInPrivateClassObject.kt:272 x1
 FN INVISIBLE_REFERENCE compiler/testData/diagnostics/tests/enum/classObjectInEnumPrivate.kt:177 x1
 FN INVISIBLE_REFERENCE compiler/testData/diagnostics/tests/imports/ImportPrivateMembersWithStar.kt:509 x1
 FN INVISIBLE_REFERENCE compiler/testData/diagnostics/tests/jvm/internal/internalFromForeignModule.kt:126 x1
@@ -1216,7 +1226,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/ExternalAndAbstract.kt 
 VERDICT missed-error compiler/testData/diagnostics/tests/GenericArgumentConsistency.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/GenericFunctionIsLessSpecific.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/ProjectionOnFunctionArgumentErrror.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/RecursiveTypeInference.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/UnderscoreUsageInAnnotation.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/UnderscoreUsageInCallableRefTypeLHS.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/UnderscoreUsageInType.kt x1
@@ -1236,8 +1245,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/annotations/cycleAnnota
 VERDICT missed-error compiler/testData/diagnostics/tests/annotations/cycleAnnotationOnTypeParameterFunction.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/annotations/cycleAnnotationOnTypeParameterProperty.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/annotations/deprecatedResolutionOfAnonymousObject.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/annotations/illegalRequireKotlinValue.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/annotations/illegalSinceKotlinValue.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/annotations/nestedAliasWithNestedAnnotation.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/annotations/referenceOfAnnotatedFunctionInAnnotation.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/annotations/repeatable/containerArguments.kt x1
@@ -1258,12 +1265,8 @@ VERDICT missed-error compiler/testData/diagnostics/tests/annotations/withUseSite
 VERDICT missed-error compiler/testData/diagnostics/tests/annotations/withUseSiteTarget/SparamAnnotations.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/annotations/withUseSiteTarget/diagnosticWithoutPackage.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/annotations/withUseSiteTarget/diagnosticWithoutPackageWithSimpleAnnotation.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/annotations/withUseSiteTarget/receiverUseSiteTargetOnExtensionFunction.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/annotations/withUseSiteTarget/wrongParamAnnotationsOnTypes.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/callableReference/bound/object.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/callableReference/bound/reservedExpressionSyntax3.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/callableReference/callableReferenceAsLastExpressionInBlock.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/callableReference/function/annotationClassConstructor.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/callableReference/function/constructorFromClass.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/callableReference/function/constructorFromExtension.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/callableReference/function/constructorFromExtensionInClass.kt x1
@@ -1289,7 +1292,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/callableReference/funct
 VERDICT missed-error compiler/testData/diagnostics/tests/callableReference/function/topLevelFromExtensionInClass.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/callableReference/function/topLevelFromTopLevel.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/callableReference/generic/boundViolated.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/callableReference/kt52503.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/callableReference/packageInLhs.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/callableReference/property/accessViaSubclass.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/callableReference/property/backingField.kt x1
@@ -1307,8 +1309,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/cast/bare/EitherSafeAs.
 VERDICT missed-error compiler/testData/diagnostics/tests/cast/bare/NullableAs.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/cast/bare/NullableAsNullable.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/checkers/internalSuperCallFromInlineFun.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/classLiteral/genericClasses.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/classLiteral/smartCast.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/classObjects/selfCallsInCompanionSuperConstructor_error.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/companionObjectInEnumAccess.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/contracts/suppressContractWarning.kt x1
@@ -1322,7 +1322,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/controlFlowAnalysis/uni
 VERDICT missed-error compiler/testData/diagnostics/tests/controlFlowAnalysis/uninitializedQualifiedEnumEntry.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/controlStructures/kt30406.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/coroutines/callableReference/outsideSuspend.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/coroutines/modifierFormBuiltinSuspendFun.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/crashOnPlusAssignInBuildList.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/crvDisabled/contractDisabledErrorMessage.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/crvDisabled/disabledChecker.kt x1
@@ -1360,8 +1359,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/defaultArguments/inheri
 VERDICT missed-error compiler/testData/diagnostics/tests/delegatedProperty/inference/successfulProvideDelegateLeadsToRedGetValue.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/delegatedProperty/inference/typeVariablesFlowComplex.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/delegatedProperty/inference/useCompleterWithoutExpectedType.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/delegatedProperty/kt48546.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/delegatedProperty/recursiveType.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/delegatedProperty/useTypeParameterOfExtensionProperty.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/delegatedProperty/useTypeParameterOfExtensionProperty2.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/delegatedProperty/useTypeParameterOfExtensionProperty3.kt x1
@@ -1373,7 +1370,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/delegation/covariantOve
 VERDICT missed-error compiler/testData/diagnostics/tests/delegation/covariantOverrides/irrelevant.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/delegation/covariantOverrides/kt13952.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/delegation/covariantOverrides/simple.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/delegation/kt48546.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/delegation/memberHidesSupertypeOverride/diamond.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/deprecated/deprecatedSinceKotlin/deprecatedSinceKotlinOutsideKotlinPackage.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/diagnostics/annotationArgumentKClassLiteralTypeError.kt x1
@@ -1453,9 +1449,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/inference/pcla/assignme
 VERDICT missed-error compiler/testData/diagnostics/tests/inference/pcla/bothReceiverAndValueParameterNotFixed.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/inference/pcla/issues/kt59426.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/inference/pcla/issues/kt63648.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/inference/recursiveLocalFuns/localFactorial.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/inference/recursiveLocalFuns/recursiveFun.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/inference/recursiveLocalFuns/recursiveLambda.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/inference/regressions/kt1944.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/inference/regressions/kt2179.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/inference/regressions/kt2294.kt x1
@@ -1475,12 +1468,10 @@ VERDICT missed-error compiler/testData/diagnostics/tests/inlineClasses/jvmExpose
 VERDICT missed-error compiler/testData/diagnostics/tests/inlineClasses/jvmExposeBoxed/kt85086.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/inlineClasses/unsignedLiteralsWithoutArtifactOnClasspath.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/inlineFunctionContextBug.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/innerClasses/inCallableReferenceLHS/classReference.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/innerClasses/inCallableReferenceLHS/fromSuperclass.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/innerClasses/inCallableReferenceLHS/genericFunction.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/innerClasses/inCallableReferenceLHS/innerLocalClasses.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/innerClasses/inCallableReferenceLHS/upperBoundViolated.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/innerClasses/inCallableReferenceLHS/withPackage.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/innerClasses/inCallableReferenceLHS/withTypealias.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/j+k/collectorInference.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/j+k/kt2394.kt x1
@@ -1495,7 +1486,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/jvm/inline/wrongInlineT
 VERDICT missed-error compiler/testData/diagnostics/tests/jvm/modules/internalJdkPackageUsage.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/jvm/modules/sourcelessSmartcastSourcefulOriginalExpression.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/jvmNameInvalidCharacters.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/kt34857.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/kt46483.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/kt56877.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/lambdaInCallInAnnotation.kt x1
@@ -1508,10 +1498,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/modifiers/multipleSuspe
 VERDICT missed-error compiler/testData/diagnostics/tests/modifiers/primaryConstructorMissingKeyword.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/modifiers/suspendAnonymousFunction.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/moreThanOneOverriddenMissingK2.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/multimodule/InaccessibleGenericTypeVariousCases.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/multimodule/InaccessibleIntersectionType.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/multimodule/LambdaReceiversOfInaccessibleTypes.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/multimodule/inaccessibleSuperTypeWithRepeatedContext.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/multipleDefaultsAnonymousObject.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/multipleDefaultsIncorrectlyAllowed1.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/multipleDefaultsNoSource.kt x1
@@ -1544,11 +1530,9 @@ VERDICT missed-error compiler/testData/diagnostics/tests/packageWithModifiers.kt
 VERDICT missed-error compiler/testData/diagnostics/tests/parenthesizedTypes/splitModifierList.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/platformTypes/commonSupertype/mixedElvis.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/problems/kt12610.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/problems/kt18295.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/problems/kt34064.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/properties/inferenceFromGetters/blockBodyGetter.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/properties/inferenceFromGetters/members.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/properties/inferenceFromGetters/objectExpression.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/properties/inferenceFromGetters/topLevel.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/properties/localPropertyExtensions.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/redeclarations/ClassRedeclarationInDifferentFiles.kt x1
@@ -1558,11 +1542,9 @@ VERDICT missed-error compiler/testData/diagnostics/tests/redeclarations/PackageR
 VERDICT missed-error compiler/testData/diagnostics/tests/redeclarations/ParentPackageRedeclaredByClass.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/redeclarations/privateClasses.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/redeclarations/privateTypeAliases.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/references/referenceToExtension.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/references/referenceToField.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/regressions/Jet53.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/regressions/crashWithStarProjection.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/regressions/ea76264.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/regressions/itselfAsUpperBoundInClass.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/regressions/itselfAsUpperBoundInClassNotNull.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/regressions/kt55956.kt x1
@@ -1570,11 +1552,8 @@ VERDICT missed-error compiler/testData/diagnostics/tests/regressions/kt9633.kt x
 VERDICT missed-error compiler/testData/diagnostics/tests/resolve/capturedTypesInLambdaParameter.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/resolve/dslMarker/dslMarkerNamedArgumentLambda.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/resolve/dslMarker/dslMarkerOnExpectedTypeForInvokeExtensionCall.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/resolve/implicitPropertyTypeThatMakesBehaviorOrderDependant.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/resolve/implicitPropertyTypeThatMakesBehaviorOrderDependantComplexLoops.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/resolve/implicitPropertyTypeThatMakesBehaviorOrderDependantIdeMode.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/resolve/inferenceInLinkedLambdas.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/resolve/noImplicitPropertyTypeThatMakesBehaviorOrderDependant.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/resolve/priority/invokeExtensionVsOther.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/resolve/priority/invokeExtensionVsOther2.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/resolve/priority/kt10510.kt x1
@@ -1635,7 +1614,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/testsWithExplicitReturn
 VERDICT missed-error compiler/testData/diagnostics/tests/testsWithJava17/nullSourceInJvmModuleChecker.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/thisAndSuper/implicitInvokeOnSuper.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/thisAndSuper/thisInInnerClasses.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/tooLargeFunctionNThroughACallableReference.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/typeParameters/cannotHaveManyClassUpperBounds.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/typeParameters/deprecatedSyntax.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/typeParameters/extFunctionTypeAsUpperBound.kt x1
@@ -1660,7 +1638,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/typealias/typealiasRhsR
 VERDICT missed-error compiler/testData/diagnostics/tests/unnamedParameterOnOverride.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/valueClasses/unsignedLiteralsWithoutArtifactOnClasspath.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/varargs/varargsAndOut1.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/visibility/privateToThis.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/visibility/protectedInCompanion.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/visibility/visibleDeclarationThroughInvisibleTypeAlias.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/when/intersectionExhaustivenessSimple.kt x1
@@ -1694,7 +1671,6 @@ VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/contracts/dsl
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/errors/emptyContract.kt x1
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/errors/illegalConstructionInContractBlock.kt x1
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/errors/illegalEqualsCondition.kt x1
-VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/errors/nonLambdaLiteralAsArgument.kt x1
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/errors/recursiveContract.kt x1
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/errors/unlabeledReceiver.kt x1
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/contracts/fromSource/bad/callsInPlace/contractAndImplicitTypeInterdependency1.kt x1
@@ -1705,14 +1681,12 @@ VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/experimental/
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/experimental/incorrectTargetsForExperimentalAnnotation.kt x1
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/experimental/overrideErrorOnPrimaryConstructorProperty.kt x1
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/experimental/staticImportOfObjectMember.kt x1
-VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/experimental/usageNotAsAnnotation.kt x1
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/experimental/wrongTargetsWithoutExplicitTarget.kt x1
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/inference/annotationsForResolve/noInferAndLowPriority.kt x1
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/inference/arrayConstructor.kt x1
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/inference/kt3458.kt x1
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/inference/kt4975.kt x1
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/instar.kt x1
-VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/lateinit/isInitialized.kt x1
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/native/abstract.kt x1
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/native/body.kt x1
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/native/inline.kt x1

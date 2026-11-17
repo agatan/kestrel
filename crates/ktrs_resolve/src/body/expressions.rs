@@ -1293,8 +1293,25 @@ impl BodyResolver {
             ExprKind::ResolvedQualifier(q) => {
                 let r = self.xref(lhs);
                 crate::calls::ResolutionHost::mark_qualifier_not_used_as_expression(self, r);
+                // `lhs.typeArguments`: the arguments written on the qualifier, which resolution copies
+                // into it on every path; the resolved ones only exist on some
+                // (`kotlin.Array<Int>::class` continues a package qualifier without them).
+                let written_type = |t: ktrs_sema::hir::TypeRefId| self.arena.type_ref(t).ty.unwrap_or_else(|| TypeId::error(ErrorKind::Other("type argument".into())));
+                let written = || -> Args {
+                    q.type_argument_refs
+                        .iter()
+                        .map(|a| match *a {
+                            ktrs_sema::hir::TypeProjectionRef::Invariant(t, _) => Projection::Invariant(written_type(t)),
+                            ktrs_sema::hir::TypeProjectionRef::In(t, _) => Projection::In(written_type(t)),
+                            ktrs_sema::hir::TypeProjectionRef::Out(t, _) => Projection::Out(written_type(t)),
+                            ktrs_sema::hir::TypeProjectionRef::Star(_) | ktrs_sema::hir::TypeProjectionRef::Placeholder(_) => Projection::Star,
+                        })
+                        .collect()
+                };
                 let args: Args = if !q.type_arguments.is_empty() {
                     q.type_arguments.iter().copied().collect()
+                } else if !q.type_argument_refs.is_empty() {
+                    written()
                 } else {
                     let n = q.symbol.map(|s| s.data().type_parameters.len()).unwrap_or(0);
                     (0..n).map(|_| Projection::Star).collect()

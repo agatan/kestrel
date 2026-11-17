@@ -178,10 +178,13 @@ fn is_allowed_generic_array(t: TypeId) -> bool {
         })
 }
 
-/// `isAllowedTypeArgumentInClassLiteral`.
+/// `isAllowedTypeArgumentInClassLiteral`. `ConeErrorType` is a `ConeClassLikeType` without type
+/// arguments, so an erroneous argument (`Array<Array>::class`, reported as
+/// WRONG_NUMBER_OF_TYPE_ARGUMENTS) is allowed and causes no second error.
 fn is_allowed_type_argument(t: TypeId) -> bool {
     match t.kind() {
         TypeKind::Class { args, .. } if args.is_empty() => true,
+        TypeKind::Error { .. } => true,
         TypeKind::TypeParameter { param, .. } => param.data().is_reified,
         _ => is_allowed_generic_array(t),
     }
