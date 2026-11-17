@@ -1,0 +1,4 @@
+warning: Main.kt:7:21 [PLATFORM_CLASS_MAPPED_TO_KOTLIN] This class is not recommended for use in Kotlin. Use 'kotlin.String' instead.
+warning: Main.kt:7:52 [PLATFORM_CLASS_MAPPED_TO_KOTLIN] This class is not recommended for use in Kotlin. Use 'kotlin.String' instead.
+warning: Main.kt:8:21 [PLATFORM_CLASS_MAPPED_TO_KOTLIN] This class is not recommended for use in Kotlin. Use 'kotlin.Int' instead.
+warning: Main.kt:8:53 [PLATFORM_CLASS_MAPPED_TO_KOTLIN] This class is not recommended for use in Kotlin. Use 'kotlin.Int' instead.

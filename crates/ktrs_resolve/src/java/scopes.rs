@@ -30,7 +30,7 @@ use ktrs_sema::typesystem::type_utils::is_raw_flexible;
 use ktrs_sema::typesystem::{TypeContext, TypeEnv};
 
 use super::class_map::java_to_kotlin_class_map;
-use super::enhancement::signature::{enhanced_member_info, EnhancedSymbolsStorage};
+use super::enhancement::signature::{enhanced_intersection_override, enhanced_member_info, EnhancedSymbolsStorage};
 use super::facade::{ensure_members, java_class_info, java_member_info};
 use super::session::{JavaLanguageSettings, JavaSession};
 use crate::member_scopes::concurrent::{leak, leak_slice, ScopeMap, ShardedMap};
@@ -933,18 +933,30 @@ pub struct JavaClassMembersEnhancementScope {
 impl JavaClassMembersEnhancementScope {
     fn enhance(&self, original: CallableSymbol, kind: Option<OverriddenKind>) -> CallableSymbol {
         let own = java_member_info(original).is_some_and(|i| i.class == self.owner);
-        if !own {
+        let enhanced = if own {
+            let overridden = match kind {
+                Some(k) => self.use_site.direct_overridden_members(original, k),
+                None => Vec::new(),
+            };
+            self.cx.storage.enhanced(original, &overridden)
+        } else if kind == Some(OverriddenKind::Function) && self.is_enhanceable_intersection(original) {
+            let overridden = self.use_site.direct_overridden_members(original, OverriddenKind::Function);
+            enhanced_intersection_override(&self.cx.storage, original, &overridden)
+        } else {
             return original;
-        }
-        let overridden = match kind {
-            Some(k) => self.use_site.direct_overridden_members(original, k),
-            None => Vec::new(),
         };
-        let enhanced = self.cx.storage.enhanced(original, &overridden);
         if enhanced != original {
             self.enhanced_to_original.write().insert(enhanced, original);
         }
         enhanced
+    }
+
+    /// `isEnhanceableIntersection`: an intersection override of this class (not an inherited
+    /// one) whose key is an enhanced Java member.
+    fn is_enhanceable_intersection(&self, s: CallableSymbol) -> bool {
+        crate::member_scopes::is_intersection_override(s)
+            && s.data().dispatch_receiver_type.and_then(|t| t.class_id()) == Some(self.owner.class_id())
+            && enhanced_member_info(unwrap_fake_overrides(s)).is_some()
     }
 
     fn original(&self, s: CallableSymbol) -> CallableSymbol {
