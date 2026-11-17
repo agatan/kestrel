@@ -1,0 +1,125 @@
+name: CI
+
+# Regression gate of docs/STATUS.md P3: unit and integration tests (everyday-error corpus ratchet,
+# language feature table), the conformance suites against their per-line baselines, and, nightly
+# or on demand, the public corpus against kotlinc.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+    inputs:
+      public_corpus:
+        description: Also run the public corpus
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: '0'
+  # Conformance children at once (each < 1.4 GB); the runner has 4 cores and 16 GB.
+  KTRS_CONFORMANCE_JOBS: '4'
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install Rust toolchain
+        run: rustup toolchain install  # the version pinned by rust-toolchain.toml
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-targets: true
+      - name: Cache test jars
+        uses: actions/cache@v4
+        with:
+          path: ~/.gradle/caches/modules-2/files-2.1
+          key: test-jars-${{ hashFiles('scripts/ci/test_jars.txt') }}
+      - name: Fetch test jars
+        run: scripts/ci/fetch_test_jars.sh && scripts/ci/fetch_test_jars.sh --check
+      - name: Build
+        run: cargo build --profile iter --locked --workspace --all-targets
+      - name: Tests
+        run: cargo test --profile iter --locked --workspace
+      - name: Checker conformance
+        run: |
+          KTRS_CONFORMANCE_OUT=$RUNNER_TEMP/checkers.txt cargo test --profile iter --locked -p ktrs_resolve --test conformance_checkers -- --ignored --nocapture
+          scripts/ci/conformance_ratchet.py checkers "$RUNNER_TEMP/checkers.txt"
+      - name: Body conformance (latest language version)
+        run: |
+          KTRS_CONFORMANCE_OUT=$RUNNER_TEMP/body.txt cargo test --profile iter --locked -p ktrs_resolve --test conformance_body -- --ignored --nocapture
+          scripts/ci/conformance_ratchet.py body "$RUNNER_TEMP/body.txt"
+      - name: Body conformance (stable 2.4)
+        run: |
+          KTRS_CONFORMANCE_LV=stable KTRS_CONFORMANCE_OUT=$RUNNER_TEMP/stable.txt cargo test --profile iter --locked -p ktrs_resolve --test conformance_body -- --ignored --nocapture
+          scripts/ci/conformance_ratchet.py stable "$RUNNER_TEMP/stable.txt"
+      - name: Upload conformance reports
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: conformance-reports
+          path: ${{ runner.temp }}/*.txt
+          if-no-files-found: ignore
+      - name: Upload ktrs binary
+        uses: actions/upload-artifact@v5
+        with:
+          name: ktrs-iter-linux
+          path: target/iter/ktrs
+          if-no-files-found: error
+
+  public-corpus:
+    needs: test
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.public_corpus)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [detekt, moshi, exposed, spring-petclinic-kotlin, komga, ktor-openapi-tools]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with:
+          name: ktrs-iter-linux
+          path: ${{ runner.temp }}/ktrs
+      - uses: actions/setup-java@v5
+        id: jdk17
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14.3'
+      - name: Compare ktrs with kotlinc
+        env:
+          JDK_17: ${{ steps.jdk17.outputs.path }}
+        run: |
+          chmod +x "$RUNNER_TEMP/ktrs/ktrs"
+          KTRS_BIN=$RUNNER_TEMP/ktrs/ktrs KTRS_GRADLE=$(command -v gradle) \
+            scripts/public_corpus/ci.sh ${{ matrix.project }} "$RUNNER_TEMP/corpus"
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: public-corpus-${{ matrix.project }}
+          path: ${{ runner.temp }}/corpus/${{ matrix.project }}/build/ktrs-public-corpus/
+          if-no-files-found: ignore
