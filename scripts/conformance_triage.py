@@ -4,7 +4,8 @@ directory and test class, where the class says whether a test exercises stable K
 behaviour or an experimental / non-default configuration.
 
 Usage:
-  scripts/conformance_triage.py REPORT [--top N] [--class stable] [--factory F]
+  scripts/conformance_triage.py REPORT [--top N] [--class stable] [--factory F] [--valid]
+      [--lines FP|FN|all]
   scripts/conformance_triage.py --diff OLD NEW [--class stable]
 
 Classes (first match wins):
@@ -98,6 +99,11 @@ class Classifier:
         self.versions = feature_versions()
         self.cache = {}
 
+    def is_valid(self, rel):
+        """kotlinc accepts the test (`RUN_PIPELINE_TILL: BACKEND`): its FP are false errors."""
+        with open(os.path.join(DIAG, rel), encoding="utf-8") as f:
+            return re.search(r"^// ?RUN_PIPELINE_TILL: BACKEND", f.read(), re.M) is not None
+
     def classify(self, rel):
         if rel in self.cache:
             return self.cache[rel]
@@ -170,6 +176,8 @@ def report(args):
             continue
         if args.factory and r[1] != args.factory:
             continue
+        if args.valid and not cls.is_valid(r[2]):
+            continue
         sel.append((r, c))
     print(f"# Triage of {args.report}: {sum(fp_cls.values())} FP, {sum(fn_cls.values())} FN")
     print(f"\n## By class (tests = tests with at least one FP/FN line)\n")
@@ -182,7 +190,7 @@ def report(args):
         if c.startswith(("optin", "optout", "dir", "optinApi")):
             (detail_fp if r[0] == "FP" else detail_fn)[c] += 1
     table("Experimental / non-default classes in detail", detail_fp, detail_fn, args.top)
-    scope = f" ({args.cls or 'all classes'}{', ' + args.factory if args.factory else ''})"
+    scope = f" ({args.cls or 'all classes'}{', ' + args.factory if args.factory else ''}{', valid code' if args.valid else ''})"
     by = lambda key: (collections.Counter(key(r, c) for r, c in sel if r[0] == "FP"),
                       collections.Counter(key(r, c) for r, c in sel if r[0] == "FN"))
     table("By factory" + scope, *by(lambda r, c: r[1]), args.top)
@@ -235,6 +243,8 @@ def main():
     p.add_argument("--diff", nargs=2, metavar=("OLD", "NEW"))
     p.add_argument("--class", dest="cls", help="restrict the tables to one class (e.g. stable)")
     p.add_argument("--factory")
+    p.add_argument("--valid", action="store_true",
+                   help="only tests kotlinc accepts (RUN_PIPELINE_TILL: BACKEND): their FP are false errors")
     p.add_argument("--top", type=int, default=30)
     p.add_argument("--depth", type=int, default=2, help="directory depth for the directory table")
     p.add_argument("--lines", choices=["FP", "FN", "all"], help="also print the selected lines")
