@@ -31,6 +31,8 @@ pub fn union(a: &Attrs, b: &Attrs) -> Attrs {
         annotations: thin_vec::ThinVec::new(),
         // ParameterNameTypeAttribute: union = null.
         parameter_name: None,
+        // RefinedTypeForDataFlowTypeAttribute: union = null.
+        refined_type_for_data_flow: None,
     }
 }
 
@@ -51,6 +53,8 @@ pub fn intersect(a: &Attrs, b: &Attrs) -> Attrs {
         annotations: thin_vec::ThinVec::new(),
         // ParameterNameTypeAttribute: intersect = null.
         parameter_name: None,
+        // RefinedTypeForDataFlowTypeAttribute: intersect = null.
+        refined_type_for_data_flow: None,
     }
 }
 
@@ -76,6 +80,8 @@ pub fn add(a: &Attrs, b: &Attrs) -> Attrs {
         annotations,
         // ParameterNameTypeAttribute: add = this.
         parameter_name: a.parameter_name.or(b.parameter_name),
+        // RefinedTypeForDataFlowTypeAttribute: add = other ?: this.
+        refined_type_for_data_flow: b.refined_type_for_data_flow.or(a.refined_type_for_data_flow),
     }
 }
 
@@ -87,18 +93,24 @@ pub fn remove_flags(a: &Attrs, flags: u16) -> Attrs {
 }
 
 /// `ConeAttributes.transformTypesWith`: applies `transform` to attributes carrying a type (the
-/// abbreviation). Returns `None` if nothing was transformed.
+/// abbreviation, the refined type for data flow). Returns `None` if nothing was transformed.
 pub fn transform_types_with(a: &Attrs, mut transform: impl FnMut(TypeId) -> Option<TypeId>) -> Option<Attrs> {
-    let abbreviation = a.abbreviation?;
-    let transformed = transform(abbreviation)?;
-    if transformed == abbreviation {
-        return Some(a.clone());
+    let mut r: Option<Attrs> = None;
+    if let Some(abbreviation) = a.abbreviation {
+        if let Some(transformed) = transform(abbreviation) {
+            let r = r.get_or_insert_with(|| a.clone());
+            if transformed != abbreviation {
+                // `transformOrNull`: flatten a nested abbreviation to avoid exponential growth.
+                r.abbreviation = Some(transformed.attrs().abbreviation.unwrap_or(transformed));
+            }
+        }
     }
-    // `transformOrNull`: flatten a nested abbreviation to avoid exponential growth.
-    let new = transformed.attrs().abbreviation.unwrap_or(transformed);
-    let mut r = a.clone();
-    r.abbreviation = Some(new);
-    Some(r)
+    if let Some(refined) = a.refined_type_for_data_flow {
+        if let Some(transformed) = transform(refined) {
+            r.get_or_insert_with(|| a.clone()).refined_type_for_data_flow = Some(transformed);
+        }
+    }
+    r
 }
 
 /// `ConeAttribute.keepInInferredDeclarationType` filter (`filterNecessaryToKeep`).
@@ -111,16 +123,23 @@ pub fn filter_necessary_to_keep(a: &Attrs) -> Attrs {
 /// Whether the attribute set contains a "custom" attribute in the sense of
 /// `ConeInferenceContext.isCustomAttribute`: everything that is neither a compiler attribute,
 /// `ParameterNameTypeAttribute` nor `CustomAnnotationTypeAttribute`. Our `Attrs` model has
-/// only the abbreviation and the implicit-flexible marker in that category.
+/// only the abbreviation, the implicit-flexible marker and the refined type for data flow in
+/// that category.
 pub fn split_custom(a: &Attrs) -> (Attrs, Attrs) {
     let custom_flags = f::IMPLICIT_FLEXIBLE;
-    let custom = Attrs { flags: a.flags & custom_flags, abbreviation: a.abbreviation, ..Attrs::default() };
+    let custom = Attrs {
+        flags: a.flags & custom_flags,
+        abbreviation: a.abbreviation,
+        refined_type_for_data_flow: a.refined_type_for_data_flow,
+        ..Attrs::default()
+    };
     let rest = Attrs {
         flags: a.flags & !custom_flags,
         abbreviation: None,
         context_function_type_params: a.context_function_type_params,
         annotations: a.annotations.clone(),
         parameter_name: a.parameter_name,
+        refined_type_for_data_flow: None,
     };
     (custom, rest)
 }

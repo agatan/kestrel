@@ -110,12 +110,15 @@ impl ReceiverValue {
                     e = argument;
                 }
                 // `FirSmartCastExpression.smartcastScope`: the scope of the smart cast type (the
-                // intersection of the original and smart cast types is the expression type).
+                // intersection of the original and smart cast types is the expression type), or of
+                // `smartcastTypeWithoutNullableNothing` when the smart cast type is `Nothing?`
+                // (`x!!.length` where `x == null`).
                 let t = host.resolved_type(e);
                 let t = match host.expr_kind(e) {
-                    ExprKind::SmartCast { smartcast_type, is_stable: false, original, .. } if !smartcast_type.is_error() => {
+                    ExprKind::SmartCast { smartcast_type, smartcast_type_without_nullable_nothing, is_stable: false, original, .. } if !smartcast_type.is_error() => {
                         // `FirUnstableSmartcastTypeScope`: members of the smart cast type are
                         // found, and rejected by `CheckDispatchReceiver`.
+                        let smartcast_type = smartcast_type_without_nullable_nothing.unwrap_or(smartcast_type);
                         let smartcast_scope = ss.type_scope(smartcast_type, CallableCopyTypeCalculator::DoNothing);
                         let original_scope = ss.type_scope(host.resolved_type(original), CallableCopyTypeCalculator::DoNothing);
                         return match (smartcast_scope, original_scope) {
@@ -124,7 +127,9 @@ impl ReceiverValue {
                             (None, o) => o,
                         };
                     }
-                    ExprKind::SmartCast { smartcast_type, .. } if !smartcast_type.is_error() => host.resolved_type(e),
+                    ExprKind::SmartCast { smartcast_type, smartcast_type_without_nullable_nothing, .. } if !smartcast_type.is_error() => {
+                        smartcast_type_without_nullable_nothing.unwrap_or_else(|| host.resolved_type(e))
+                    }
                     _ => t,
                 };
                 if matches!(t.kind(), TypeKind::IntegerLiteral { .. }) {

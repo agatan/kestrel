@@ -115,6 +115,9 @@ pub struct Attrs {
     pub annotations: thin_vec::ThinVec<ClassId>,
     /// `@ParameterName("x")` on function type parameters.
     pub parameter_name: Option<crate::name::Name>,
+    /// `RefinedTypeForDataFlowTypeAttribute`: the type smart casts use for the value of a
+    /// synthetic call whose expected type was added as an equality constraint.
+    pub refined_type_for_data_flow: Option<TypeId>,
 }
 
 pub mod attr_flags {
@@ -131,7 +134,7 @@ pub mod attr_flags {
 
 impl Attrs {
     pub fn is_empty(&self) -> bool {
-        self.flags == 0 && self.abbreviation.is_none() && self.context_function_type_params == 0 && self.annotations.is_empty() && self.parameter_name.is_none()
+        self.flags == 0 && self.abbreviation.is_none() && self.context_function_type_params == 0 && self.annotations.is_empty() && self.parameter_name.is_none() && self.refined_type_for_data_flow.is_none()
     }
 }
 
@@ -388,6 +391,12 @@ impl TypeId {
             TypeKind::Class { args, .. } => args,
             _ => &[],
         }
+    }
+
+    /// `refinedTypeForDataFlowOrSelf`.
+    #[inline]
+    pub fn refined_type_for_data_flow_or_self(self) -> TypeId {
+        self.attrs().refined_type_for_data_flow.unwrap_or(self)
     }
 
     /// Same type with replaced attributes.

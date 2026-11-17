@@ -1223,8 +1223,10 @@ impl BodyResolver {
             self.set_explicit_receiver(id, Some(lhs));
         }
         let result = if mode.is_context_dependent() {
-            let snapshot = self.context.tower_data_context().create_snapshot(true);
-            self.context.callable_reference_contexts.insert(id, snapshot);
+            // `storeCallableReferenceContext`
+            let snapshot = self.context.tower_data_context().create_snapshot(false);
+            let key = self.xref(id);
+            self.context.callable_reference_contexts.insert(key, snapshot);
             id
         } else {
             self.resolve_callable_reference_with_synthetic_outer_call(id, mode.expected_type())

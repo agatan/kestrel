@@ -1048,7 +1048,6 @@ FP RETURN_TYPE_MISMATCH compiler/testData/diagnostics/tests/generics/kt34729.kt:
 FP RETURN_TYPE_MISMATCH compiler/testData/diagnostics/tests/generics/kt34729.kt:294 x1
 FP RETURN_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/kt28654.kt:118 x1
 FP RETURN_TYPE_MISMATCH compiler/testData/diagnostics/tests/problems/kt37498.kt:182 x1
-FP RETURN_TYPE_MISMATCH compiler/testData/diagnostics/tests/smartCasts/variables/ifNullAssignment.kt:176 x1
 FP RETURN_TYPE_MISMATCH compiler/testData/diagnostics/testsWithStdLib/properties/backingField/explicitBackingFieldAndUseSiteVariance.kt:134 x1
 FP RETURN_TYPE_MISMATCH compiler/testData/diagnostics/testsWithStdLib/properties/backingField/explicitBackingFieldAndUseSiteVariance.kt:229 x1
 FP RETURN_TYPE_MISMATCH compiler/testData/diagnostics/testsWithStdLib/properties/backingField/explicitBackingFieldGenericOutVariance.kt:147 x1

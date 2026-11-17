@@ -1,6 +1,6 @@
 //! Resolution stages: a port of compiler/fir/resolve/src/org/jetbrains/kotlin/fir/resolve/calls/
 //! stages/{ResolutionStageRunner, ResolutionStages, TypeArgumentMapping,
-//! CreateFreshTypeVariableSubstitutorStage, CollectTypeVariableUsagesInfo}.kt from the Kotlin
+//! CreateFreshTypeVariableSubstitutorStage}.kt from the Kotlin
 //! project (Copyright 2010-2026 JetBrains s.r.o. and Kotlin Programming Language contributors,
 //! Apache License 2.0). Modified: translated to Rust.
 //!
@@ -14,6 +14,7 @@ pub mod arguments_mapper;
 pub mod callable_references;
 pub mod dsl;
 pub mod function_types;
+mod type_variable_usages;
 
 use std::rc::Rc;
 
@@ -105,7 +106,7 @@ fn check(stage: Stage, host: &mut dyn ResolutionHost, candidate: &CandidateRef, 
         }
         MapArguments => arguments_mapper::map_arguments_stage(host, candidate, sink),
         CreateFreshTypeVariableSubstitutorStage => create_fresh_type_variable_substitutor(host, candidate, sink),
-        CollectTypeVariableUsagesInfo => Ok(()),
+        CollectTypeVariableUsagesInfo => type_variable_usages::collect_type_variable_usages_info(host, candidate),
         CheckDispatchReceiver => argument_checking::check_dispatch_receiver(host, candidate, sink),
         CheckExtensionReceiver => argument_checking::check_extension_receiver(host, candidate, sink),
         CheckArguments => argument_checking::check_arguments(host, candidate, sink),

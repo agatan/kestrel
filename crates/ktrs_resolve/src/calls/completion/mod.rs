@@ -207,6 +207,7 @@ fn add_constraint_from_expected_type(host: &dyn ResolutionHost, candidate: &Cand
     // compatibility.
     if w.force_full_completion && is_synthetic_function_call_that_should_use_equality_constraint(host, candidate, &system, expected_type) {
         system.add_equality_constraint_if_compatible(initial_type, expected_type, position);
+        candidate.mark_was_expected_type_added_as_equality_for_synthetic_call();
     } else if w.from_cast {
         if is_function_for_expect_type_from_cast_feature(candidate) {
             system.add_subtype_constraint(initial_type, expected_type, position);

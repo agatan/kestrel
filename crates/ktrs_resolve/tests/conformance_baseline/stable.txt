@@ -137,8 +137,6 @@ FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/flexible
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/flexibleConstraints.kt:460 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/kt28654.kt:118 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/nothingType/returnAsLastStatementInLambda.kt:802 x1
-FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/nullableVsDnnVariationsDisabled.kt:138 x1
-FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/nullableVsDnnVariationsDisabled.kt:184 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/pcla/issues/kt59426.kt:164 x2
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/pcla/issues/kt63648.kt:161 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/pcla/issues/kt74819f.kt:140 x1
@@ -299,7 +297,6 @@ FN CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/coe
 FN CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/coercionToUnit/coersionWithAnonymousFunctionsAndUnresolved.kt:2383 x1
 FN CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/crashWithNestedLambdasRedCode.kt:109 x1
 FN CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/nothingType/kt34335.kt:423 x1
-FN CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/nullableVsDnnVariationsDisabled.kt:180 x1
 FN CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/pcla/invalidateKeys.kt:214 x1
 FN CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/pcla/issues/kt47989a.kt:426 x1
 FN CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/pcla/issues/kt47989b.kt:426 x1
@@ -926,7 +923,6 @@ FN UNSAFE_CALL compiler/testData/diagnostics/tests/platformTypes/nullabilityWarn
 FN UNSAFE_CALL compiler/testData/diagnostics/tests/platformTypes/nullabilityWarnings/kt6829.kt:99 x1
 FN UNSAFE_CALL compiler/testData/diagnostics/tests/platformTypes/nullabilityWarnings/primitiveArray.kt:230 x1
 FN UNSAFE_CALL compiler/testData/diagnostics/tests/platformTypes/nullabilityWarnings/primitiveArray.kt:287 x1
-FN UNSAFE_CALL compiler/testData/diagnostics/tests/smartCasts/alwaysNullWithJava.kt:71 x1
 FN UNSAFE_CALL compiler/testData/diagnostics/tests/smartCasts/castchecks/variables.kt:1095 x1
 FN UNSAFE_CALL compiler/testData/diagnostics/tests/smartCasts/castchecks/variables.kt:391 x1
 FN UNSAFE_CALL compiler/testData/diagnostics/tests/smartCasts/castchecks/variables.kt:608 x1
@@ -936,7 +932,6 @@ FN UNSAFE_CALL compiler/testData/diagnostics/tests/smartCasts/extensionSafeCall.
 FN UNSAFE_CALL compiler/testData/diagnostics/tests/smartCasts/fieldExclExcl.kt:276 x1
 FN UNSAFE_CALL compiler/testData/diagnostics/tests/smartCasts/fieldPlus.kt:299 x1
 FN UNSAFE_CALL compiler/testData/diagnostics/tests/smartCasts/loops/WhileTrueWithBreakInIfCondition.kt:271 x1
-FN UNSAFE_CALL compiler/testData/diagnostics/tests/smartCasts/noSmartcastForNonFinalMembersFromJava.kt:162 x1
 FN UNSAFE_CALL compiler/testData/diagnostics/tests/smartCasts/ownerDeclaresBothModifies.kt:289 x1
 FN UNSAFE_CALL compiler/testData/diagnostics/tests/smartCasts/safecalls/insideIfExpr.kt:290 x1
 FN UNSAFE_CALL compiler/testData/diagnostics/tests/smartCasts/safecalls/insideIfExpr.kt:663 x1
@@ -1119,7 +1114,6 @@ FN WRONG_NUMBER_OF_TYPE_ARGUMENTS compiler/testData/diagnostics/tests/typeArgume
 FN WRONG_NUMBER_OF_TYPE_ARGUMENTS compiler/testData/diagnostics/tests/typealias/innerTypeAliasConstructor.kt:718 x1
 FN WRONG_NUMBER_OF_TYPE_ARGUMENTS compiler/testData/diagnostics/tests/typealias/innerTypeAliasConstructor.kt:750 x1
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/annotations/annotationArgumentScopeForNestedTypeAlias.kt:355 x1
-FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/callableReference/adapted/adaptationByExpectTypeOutsideCall.kt:947 x1
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/callableReference/function/longQualifiedNameGeneric.kt:173 x1
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/collectionLiterals/collectionLiteralsDisabled/arrayLiteralInNestedAnnotationCall.kt:593 x1
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/collectionLiterals/collectionLiteralsDisabled/arrayLiteralsInCallsReturningAnnotations.kt:501 x1
@@ -1163,8 +1157,6 @@ FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/evaluate/numberBin
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/evaluate/numberBinaryOperationsInfixCall.kt:380 x1
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/evaluate/numberBinaryOperationsInfixCall.kt:465 x1
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/incompleteCode/kt4866UnresolvedArrayAccess.kt:148 x1
-FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/dnnArgumentInferred.kt:166 x1
-FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/nothingType/nullableExpectedTypeFromVariable.kt:458 x1
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/pcla/fixationOnDemand/scopeNavigation/compositeTypes/IntersectedTypeVariable.kt:984 x1
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/pcla/stubTypes/memberScope.kt:1852 x1
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/pcla/stubTypes/memberScope.kt:2493 x1
@@ -1275,8 +1267,6 @@ FP CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/resolve/invok
 FP CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/smartCasts/fakeSmartCastOnEquality.kt:1183 x1
 FP CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/smartCasts/fakeSmartCastOnEquality.kt:1351 x1
 FP CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/smartCasts/fakeSmartCastOnEquality.kt:842 x1
-FP CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/smartCasts/variables/objectMembers.kt:1510 x1
-FP CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/smartCasts/variables/objectMembers.kt:881 x1
 FP CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/holdsIn/combinedContractWithCallInPlace.kt:1267 x1
 FP CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/holdsIn/combinedContractWithCallInPlace.kt:1329 x1
 FP CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/holdsIn/combinedContractWithCallInPlace.kt:1475 x1
@@ -1341,7 +1331,6 @@ FP NONE_APPLICABLE compiler/testData/diagnostics/tests/problems/kt53910.kt:731 x
 FP NONE_APPLICABLE compiler/testData/diagnostics/tests/resolve/nestedCalls/completeTypeInferenceForNestedInNoneApplicable.kt:103 x1
 FP NONE_APPLICABLE compiler/testData/diagnostics/tests/samConversions/arrayAsVarargAfterSamArgumentProhibited.kt:428 x1
 FP NONE_APPLICABLE compiler/testData/diagnostics/tests/samConversions/arrayAsVarargAfterSamArgumentProhibited.kt:596 x1
-FP NONE_APPLICABLE compiler/testData/diagnostics/tests/smartCasts/kt10444.kt:322 x1
 FP NONE_APPLICABLE compiler/testData/diagnostics/tests/smartCasts/kt2865.kt:232 x1
 FP NONE_APPLICABLE compiler/testData/diagnostics/testsWithStdLib/coroutines/inlineCrossinline/inlineOrdinaryOfCrossinlineOrdinary.kt:713 x1
 FP NONE_APPLICABLE compiler/testData/diagnostics/testsWithStdLib/coroutines/inlineCrossinline/inlineOrdinaryOfNoinlineOrdinary.kt:725 x1
@@ -1447,7 +1436,6 @@ FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/callResolution/eager
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/callResolution/eagerLambdaAnalysis/sumOfCase.kt:376 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/callResolution/eagerLambdaAnalysis/sumOfCase.kt:413 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/callResolution/eagerLambdaAnalysis/typeVariableInvariantReturnTypeFeatureEnabled.kt:431 x1
-FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/callableReference/resolve/chooseCallableReferenceDependingOnInferredReceiver.kt:547 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/cfg/postponedLambdaInReturn.kt:704 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/classObjects/typeParametersInAnnonymousObject.kt:226 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/classObjects/typeParametersInAnnonymousObject.kt:387 x1
@@ -2124,7 +2112,6 @@ FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/pcla/fixat
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/pcla/issues/kt74819d.kt:242 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/pcla/lambdaParameterForBareTypeAs.kt:444 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/pcla/regresssions/exponentialErrorsInCSInitial.kt:479 x1
-FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/infos/SmartCasts.kt:884 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inner/deepInnerClass.kt:127 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/j+k/kt62118.kt:756 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/j+k/recursionWithJavaSyntheticProperty.kt:109 x1
@@ -2133,7 +2120,6 @@ FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/multimodule/hiddenCl
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/problems/javaClassWithEmptyAnnotationName.kt:78 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/problems/javaClassWithEmptyAnnotationName.kt:91 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/problems/kt14059.kt:338 x1
-FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/problems/kt28430.kt:268 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/problems/typeArgumentsOnThis.kt:73 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/problems/typeArgumentsOnThis.kt:95 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/properties/kotlinOverridesJavaComplex.kt:275 x1
@@ -2156,12 +2142,6 @@ FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/smartCasts/lambdasWi
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/smartCasts/lambdasWithContracts/lambdaWithCallInPlaceAssignmnetsAndCycles.kt:6363 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/smartCasts/lambdasWithContracts/lambdaWithCallInPlaceAssignmnetsAndCycles.kt:8652 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/smartCasts/lambdasWithContracts/lambdaWithCallInPlaceAssignmnetsAndCycles.kt:8695 x1
-FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/smartCasts/loops/elvisInsideDoWhile.kt:141 x1
-FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/smartCasts/smartcastOnImplicitReceiverOfCallableReference.kt:173 x1
-FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/smartCasts/variables/objectMembers.kt:1254 x1
-FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/smartCasts/variables/objectMembers.kt:1311 x1
-FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/smartCasts/variables/objectMembers.kt:1875 x1
-FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/smartCasts/variables/objectMembers.kt:1949 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/smartCasts/varnotnull/unnecessaryWithMap.kt:471 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/smartCasts/varnotnull/unnecessaryWithMap.kt:486 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/testWithModifiedMockJdk/notConsideredGetter.kt:284 x1
@@ -2200,7 +2180,6 @@ FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/unqualifiedEnum/unqu
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/unqualifiedEnum/unqualifiedEnum.kt:338 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/unqualifiedEnum/unqualifiedEnum.kt:362 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/unqualifiedEnum/unqualifiedEnum.kt:387 x1
-FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/testsWithStdLib/callableReferences/fromBasicDiagnosticTests/chooseCallableReferenceDependingOnInferredReceiver.kt:439 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/accessorsAllowedInK2MultiModule.kt:113 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/accessorsAllowedInK2MultiModule.kt:208 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/accessorsAllowedInK2MultiModule.kt:234 x1
@@ -2230,7 +2209,6 @@ FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/testsWithStdLib/contracts/
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/testsWithStdLib/contracts/propertyAccessors/erasureMember.kt:587 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/testsWithStdLib/contracts/propertyAccessors/erasureMember.kt:840 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/testsWithStdLib/contracts/propertyAccessors/fullImplication.kt:1603 x1
-FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/testsWithStdLib/contracts/smartcasts/throwsEffect.kt:1159 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/testsWithStdLib/inference/intersectionInputType.kt:153 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/testsWithStdLib/properties/backingField/explicitBackingFieldIntersectionOverrides.kt:218 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/testsWithStdLib/properties/backingField/explicitBackingFieldWithIntersectionAndGenerics.kt:209 x1
@@ -2260,12 +2238,7 @@ FP UNSAFE_CALL compiler/testData/diagnostics/tests/inference/pcla/stubTypes/memb
 FP UNSAFE_CALL compiler/testData/diagnostics/tests/inference/pcla/stubTypes/memberScope.kt:2483 x1
 FP UNSAFE_CALL compiler/testData/diagnostics/tests/inference/pcla/stubTypes/memberScope.kt:3723 x1
 FP UNSAFE_CALL compiler/testData/diagnostics/tests/inference/pcla/stubTypes/memberScope.kt:4357 x1
-FP UNSAFE_CALL compiler/testData/diagnostics/tests/problems/kt28430.kt:312 x1
 FP UNSAFE_CALL compiler/testData/diagnostics/tests/resolve/varInsideLambdaThatPassedToExtensionFunctionWithTypeParametersThatDefinedInsideThisLambda.kt:290 x1
-FP UNSAFE_CALL compiler/testData/diagnostics/tests/smartCasts/boundSmartcasts/boundSmartcastsInBranches.kt:1564 x1
-FP UNSAFE_CALL compiler/testData/diagnostics/tests/smartCasts/boundSmartcasts/boundSmartcastsInBranches.kt:2235 x1
-FP UNSAFE_CALL compiler/testData/diagnostics/tests/smartCasts/smartcastToNothing.kt:603 x1
-FP UNSAFE_CALL compiler/testData/diagnostics/tests/smartCasts/variables/objectMembers.kt:387 x1
 FP UNSAFE_CALL compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/contractInDestructuringDeclarationOld.kt:1030 x1
 FP UNSAFE_CALL compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/holdsIn/differentConditionsOnCallSite.kt:1117 x1
 FP UNSAFE_CALL compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/holdsIn/differentConditionsOnCallSite.kt:652 x1

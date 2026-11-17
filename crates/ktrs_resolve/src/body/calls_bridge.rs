@@ -1398,7 +1398,7 @@ impl ResolutionHost for BodyResolver {
             ExprKind::Error { expression, .. } => K::ErrorExpression { expression: expression.map(|x| xref(x)) },
             ExprKind::QualifiedErrorAccess { selector, .. } => K::QualifiedErrorAccess { selector: xref(*selector) },
             ExprKind::CollectionLiteral { .. } => K::CollectionLiteral,
-            ExprKind::SmartCast { original, smartcast_type, stability, .. } => {
+            ExprKind::SmartCast { original, smartcast_type, smartcast_type_without_nullable_nothing, stability, .. } => {
                 let mut unwrapped = *original;
                 while let ExprKind::SmartCast { original, .. } = &arena.expr(unwrapped).kind {
                     unwrapped = *original;
@@ -1416,6 +1416,7 @@ impl ResolutionHost for BodyResolver {
                     original: xref(*original),
                     is_stable: *stability == ktrs_sema::hir::SmartcastStability::StableValue,
                     smartcast_type: *smartcast_type,
+                    smartcast_type_without_nullable_nothing: *smartcast_type_without_nullable_nothing,
                     stability: *stability,
                     callee_name,
                 }
@@ -1484,6 +1485,13 @@ impl ResolutionHost for BodyResolver {
 
     fn prepare_return_type(&mut self, symbol: CallableSymbol) {
         self.jump_to_local_class_member(symbol);
+    }
+
+    fn with_callable_reference_tower_data_context(&mut self, e: ExprRef, f: &mut dyn FnMut(&mut dyn ResolutionHost)) {
+        match self.context.callable_reference_contexts.get(&e).cloned() {
+            Some(ctx) => self.with_tower_data_context(ctx, |this| f(this)),
+            None => f(self),
+        }
     }
 
     fn resolved_variable_of(&self, r: ExprRef) -> Option<CallableSymbol> {

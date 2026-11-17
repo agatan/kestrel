@@ -71,6 +71,9 @@ pub struct BodyResolver {
     /// Written synthetic calls whose system has a contradiction (their type is recomputed
     /// once their arguments are written).
     pub synthetic_calls_with_contradiction: rustc_hash::FxHashSet<ExprId>,
+    /// Written synthetic calls whose candidate got the expected type as an equality constraint
+    /// (`wasExpectedTypeAddedAsEqualityForSyntheticCall`), refined once their blocks are written.
+    pub synthetic_calls_with_equality_expected_type: rustc_hash::FxHashSet<ExprId>,
     saved_arenas: Vec<ArenaState>,
     /// Expression identities for data flow analysis.
     pub expr_refs: super::dfa_host::ExprRefs,
@@ -146,6 +149,7 @@ impl BodyResolver {
             unit_coerced_blocks: Default::default(),
             synthetic_callees: Default::default(),
             synthetic_calls_with_contradiction: Default::default(),
+            synthetic_calls_with_equality_expected_type: Default::default(),
             saved_arenas: Vec::new(),
             expr_refs: Default::default(),
             calls: Default::default(),

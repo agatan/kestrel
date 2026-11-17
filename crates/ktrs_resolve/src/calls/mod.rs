@@ -299,6 +299,8 @@ pub enum ExprKind {
         original: ExprRef,
         is_stable: bool,
         smartcast_type: TypeId,
+        /// `smartcastTypeWithoutNullableNothing`.
+        smartcast_type_without_nullable_nothing: Option<TypeId>,
         /// `smartcastStability` (rendered by SMARTCAST_IMPOSSIBLE).
         stability: ktrs_sema::hir::SmartcastStability,
         /// The callee name of `original` (the `CALLEE_NAME` of SMARTCAST_IMPOSSIBLE); `None`
@@ -373,6 +375,11 @@ pub trait ResolutionHost {
     /// along `designationMapForLocalClasses`). Called for every candidate symbol before its
     /// candidate is created, so that [`Self::return_type`] finds the type.
     fn prepare_return_type(&mut self, _symbol: CallableSymbol) {}
+
+    /// `withCallableReferenceTowerDataContext(access) { f }`: runs `f` in the tower data context
+    /// saved when the callable reference `e` was postponed (`storeCallableReferenceContext`), so
+    /// that smart casts of implicit receivers at the reference apply.
+    fn with_callable_reference_tower_data_context(&mut self, e: ExprRef, f: &mut dyn FnMut(&mut dyn ResolutionHost));
 
     /// `receiverExpression.toResolvedCallableSymbol()` (through smart casts): the variable a
     /// receiver expression reads, the key of `LocalVariableScopeStorage`.
