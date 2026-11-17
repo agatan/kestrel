@@ -1671,10 +1671,18 @@ impl ResolutionHost for BodyResolver {
         Some(self.xref(r))
     }
 
+    fn matching_parameter_function_type(&self, function: CallableSymbol) -> Option<TypeId> {
+        self.matching_parameter_function_types.get(&function).copied()
+    }
+
     fn analyze_lambda(&mut self, request: completion::LambdaAnalysisRequest) -> completion::LambdaAnalysisResult {
         let e = self.expr_of_ref(request.lambda.expr);
         let ExprKind::AnonymousFunction(d) = self.kind(e).clone() else { unreachable!("lambda atom of a non-lambda") };
         let DeclKind::AnonymousFunction(f) = self.arena.decls[d.idx()].kind.clone() else { unreachable!() };
+        // `lambda.matchingParameterFunctionType = lambdaAtom.expectedType`
+        if let (Some(LocalSymbol::Callable(function)), Some(expected)) = (self.local_symbol(d), request.expected_type) {
+            self.matching_parameter_function_types.insert(function, expected);
+        }
         let mut params = f.value_parameters.clone();
         if request.need_it_parameter && params.is_empty() {
             if let Some(t) = request.parameters.first() {

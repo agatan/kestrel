@@ -1,0 +1,1 @@
+error: 25:9 [DSL_SCOPE_VIOLATION] 'fun row(block: Row.() -> Unit): Unit' cannot be called in this context with an implicit receiver. Use an explicit receiver if necessary.

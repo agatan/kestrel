@@ -3,18 +3,17 @@
 //! 2010-2026 JetBrains s.r.o. and Kotlin Programming Language contributors, Apache License 2.0).
 //! Modified: translated to Rust.
 //!
-//! Not ported: DSL markers on the expected function type of a lambda
-//! (`matchingParameterFunctionType` annotations) and `CheckReceiverShadowedByContextParameter`
-//! (context parameters are not enabled by stable language versions before 2.4).
+//! Not ported: `CheckReceiverShadowedByContextParameter` (context parameters are not enabled by
+//! stable language versions before 2.4).
 
 use rustc_hash::FxHashSet;
 
 use ktrs_sema::name::ClassId;
 use ktrs_sema::standard::standard_class_ids;
-use ktrs_sema::symbols::ClassLikeKind;
+use ktrs_sema::symbols::{CallableKind, ClassLikeKind};
 use ktrs_sema::types::{TypeId, TypeKind};
 
-use crate::tower_data::{ImplicitValueKind, ImplicitValueRef};
+use crate::tower_data::{ImplicitBoundSymbol, ImplicitValueKind, ImplicitValueRef};
 
 use super::super::atoms::{AtomExpr, AtomRef};
 use super::super::candidate::{Candidate, CheckerSink, ResolutionDiagnostic, StageResult};
@@ -61,18 +60,43 @@ fn check_impl(host: &dyn ResolutionHost, a: &AtomRef, candidate: &Candidate, sin
     let owner = value.bound_symbol.containing_declaration_if_parameter();
     let Some(start) = values.iter().position(|v| v.bound_symbol.containing_declaration_if_parameter() == owner) else { return };
     let closer = &values[start..];
-    let markers = dsl_markers(host, a.resolved_type(host));
+    let markers = dsl_markers(host, value.bound_symbol, a.resolved_type(host));
     if markers.is_empty() {
         return;
     }
-    if closer.iter().any(|v| v.bound_symbol != value.bound_symbol && dsl_markers(host, v.ty()).iter().any(|m| markers.contains(m))) {
+    if closer.iter().any(|v| v.bound_symbol != value.bound_symbol && dsl_markers(host, v.bound_symbol, v.ty()).iter().any(|m| markers.contains(m))) {
         sink.report_diagnostic(ResolutionDiagnostic::DslScopeViolation { callee: candidate.symbol() });
     }
 }
 
-/// `getDslMarkersOfImplicitValue` (type part).
-fn dsl_markers(host: &dyn ResolutionHost, t: TypeId) -> FxHashSet<ClassId> {
+/// `getDslMarkersOfImplicitValue`: the markers of the type of the value, and for a value of a
+/// lambda those written on the function type of the parameter the lambda is passed for
+/// (`fun body(block: @A (context(@B T) (@C R).() -> Unit))`: `@A` for any value of the lambda,
+/// `@B` for that context parameter, `@C` for the receiver).
+fn dsl_markers(host: &dyn ResolutionHost, bound_symbol: ImplicitBoundSymbol, t: TypeId) -> FxHashSet<ClassId> {
     let mut out = FxHashSet::default();
+    let function_type = match bound_symbol {
+        ImplicitBoundSymbol::ExtensionReceiver(owner) | ImplicitBoundSymbol::ContextParameter { owner, .. } if owner.kind() == CallableKind::AnonymousFunction => host.matching_parameter_function_type(owner),
+        _ => None,
+    };
+    if let Some(function_type) = function_type {
+        let ctx = host.session().ctx;
+        add_annotations(host, function_type.attrs().annotations.iter().copied(), &mut out);
+        match bound_symbol {
+            ImplicitBoundSymbol::ContextParameter { parameter, owner } => {
+                let index = su::signature(owner).context_parameters.iter().position(|p| p.symbol == Some(parameter));
+                if let Some(context_type) = index.and_then(|i| super::function_types::context_parameter_types(ctx, function_type).get(i).copied()) {
+                    collect(host, context_type, &mut out, &mut Vec::new());
+                }
+            }
+            ImplicitBoundSymbol::ExtensionReceiver(_) => {
+                if let Some(receiver_type) = super::function_types::receiver_type(ctx, function_type) {
+                    collect(host, receiver_type, &mut out, &mut Vec::new());
+                }
+            }
+            ImplicitBoundSymbol::Class(_) => {}
+        }
+    }
     collect(host, t, &mut out, &mut Vec::new());
     out
 }

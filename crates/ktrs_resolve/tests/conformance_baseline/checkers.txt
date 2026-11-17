@@ -1590,8 +1590,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/regressions/itselfAsUpp
 VERDICT missed-error compiler/testData/diagnostics/tests/regressions/kt55956.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/regressions/kt9633.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/resolve/capturedTypesInLambdaParameter.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/resolve/dslMarker/dslMarkerNamedArgumentLambda.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/resolve/dslMarker/dslMarkerOnExpectedTypeForInvokeExtensionCall.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/resolve/implicitPropertyTypeThatMakesBehaviorOrderDependantIdeMode.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/resolve/inferenceInLinkedLambdas.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/resolve/priority/invokeExtensionVsOther.kt x1

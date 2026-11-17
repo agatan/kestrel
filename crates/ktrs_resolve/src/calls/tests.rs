@@ -420,6 +420,9 @@ impl ResolutionHost for TestHost<'_> {
         }
         self.delegate.clone().map(super::completion::InferenceSession::Delegate)
     }
+    fn matching_parameter_function_type(&self, _function: CallableSymbol) -> Option<TypeId> {
+        None
+    }
     fn analyze_lambda(&mut self, request: LambdaAnalysisRequest) -> LambdaAnalysisResult {
         let e = request.lambda.expr;
         let (params, body) = self.nodes[e.0 as usize].lambda.clone().expect("lambda");
