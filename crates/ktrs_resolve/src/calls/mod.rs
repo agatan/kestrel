@@ -404,6 +404,10 @@ pub trait ResolutionHost {
     /// object or companion (`Owner.Nested`, `Owner.staticMember`).
     fn mark_qualifier_not_used_as_expression(&mut self, qualifier: ExprRef);
 
+    /// `buildResolvedQualifierForClass(..., nonFatalDiagnostics = [ConeNotFunctionAsOperator])` of
+    /// `createExplicitReceiverForInvoke`: an object used as an operator through its `invoke`.
+    fn mark_qualifier_not_function_as_operator(&mut self, _qualifier: ExprRef, _symbol: ClassSymbol) {}
+
     /// `appendNonFatalDiagnostics(ConeResolvedToCompanionObjectWasRecentlyFixed)` on a
     /// qualifier receiver whose call was not resolved in its companion's scope.
     fn mark_qualifier_resolved_to_companion_recently_fixed(&mut self, qualifier: ExprRef);

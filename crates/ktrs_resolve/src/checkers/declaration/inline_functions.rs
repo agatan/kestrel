@@ -71,7 +71,7 @@ pub fn reified_type_parameter_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>
         reporter.report(d.decl.source, "REIFIED_TYPE_PARAMETER_NO_INLINE", vec![]);
     }
     if matches!(container.decl.kind, DeclKind::TypeAlias { .. }) {
-        reporter.report(d.decl.source, "REIFIED_TYPE_PARAMETER_ON_ALIAS", vec![]);
+        reporter.report_deprecation(d.decl.source, "REIFIED_TYPE_PARAMETER_ON_ALIAS", vec![], ctx.language());
     }
 }
 
@@ -317,7 +317,7 @@ pub fn inline_property_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, repor
     let Some(status) = symbol.data().status.get().copied() else { return };
     if has_backing_field(ctx, d.arena, p, symbol, &status) || p.delegate.is_some() {
         if d.decl.source.kind == SrcKind::Desugared(ktrs_sema::hir::Desugaring::PropertyFromParameter) {
-            reporter.report(d.decl.source, "INLINE_PROPERTY_WITH_BACKING_FIELD_DEPRECATION", vec![]);
+            reporter.report_deprecation(d.decl.source, "INLINE_PROPERTY_WITH_BACKING_FIELD_DEPRECATION", vec![], ctx.language());
         } else {
             reporter.report(d.decl.source, "INLINE_PROPERTY_WITH_BACKING_FIELD", vec![]);
         }

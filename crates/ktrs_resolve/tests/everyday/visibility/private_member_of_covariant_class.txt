@@ -1,0 +1,1 @@
+error: 8:22 [INVISIBLE_REFERENCE] Cannot access 'fun contains(item: T): Boolean': it is private/*private to this*/ in 'Box'.

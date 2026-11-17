@@ -907,7 +907,7 @@ fn class_symbol_kind(d: &ClassData) -> api::SymbolKind {
 
 impl SemanticBackend for FileSemantic<'_> {
     fn explicit_api_mode_active(&self) -> bool {
-        self.phase.r.session(self.session).language.explicit_api_mode_active
+        self.phase.r.session(self.session).language.explicit_api_mode_active()
     }
 
     fn is_package_reference(&self, node: NodeId) -> bool {

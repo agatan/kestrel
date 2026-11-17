@@ -82,7 +82,7 @@ pub fn constructor_call_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, repo
     let Some(return_type) = constructor.data().return_type.get().copied() else { return };
     let is_type_alias_constructor = matches!(constructor.data().origin, Origin::Synthetic { kind: SyntheticKind::TypeAliasConstructor, .. });
     if is_type_alias_constructor && ktrs_sema::typesystem::type_utils::has_capture(return_type) {
-        reporter.report(e.expr.source, "CONSTRUCTOR_OR_SUPERTYPE_ON_TYPEALIAS_WITH_TYPE_PROJECTION", vec![]);
+        reporter.report_deprecation(e.expr.source, "CONSTRUCTOR_OR_SUPERTYPE_ON_TYPEALIAS_WITH_TYPE_PROJECTION", vec![], ctx.language());
     }
     let class = class_symbol(ctx, return_type);
     if class.is_some_and(|c| ctx.r.class_kind(c) == Some(ClassKind::EnumClass)) {

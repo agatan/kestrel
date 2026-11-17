@@ -1,0 +1,1 @@
+error: 6:23 [LATEINIT_INTRINSIC_CALL_ON_NON_LATEINIT] This declaration can only be called on a reference to a 'lateinit' property.

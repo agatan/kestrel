@@ -1,6 +1,6 @@
 # ktrs status (handoff document)
 
-Last updated: 2026-11-17 night, after the fourth round of that day (detekt 1.23.8 rule parity, lint in the public corpus, instruction-count gate; see "Fourth round of 2026-11-17") (plan of 2026-11-10, replanned from zero that day; keep this file current at every
+Last updated: 2026-11-18, after merging checkers batches A and B; **work in progress, see "In flight (2026-11-18)" right below the evidence table** (plan of 2026-11-10, replanned from zero that day; keep this file current at every
 milestone). This file holds the contract, the evidence, the gaps and the plan. Dated logs of
 past passes (what changed, why, numbers) are in docs/HISTORY.md; design in docs/ARCHITECTURE.md;
 rules in docs/CUSTOM_RULES.md and docs/EXTENSIBILITY.md; unfinished patches in `docs/wip/`.
@@ -38,6 +38,73 @@ blocking.**
 | C3 | Good at rest on the reference project; detekt 1.x configs read as detekt 1.23.8 since 2026-11-17 (see "Third round"), per-rule behaviour differences 1.23.8 vs the 2.0 port open. | Untyped lint of the `detekt` task inputs: same pass/fail as `./gradlew detekt --auto-correct`. Typed lint against Gradle `detektMain` SARIF: 3,069/3,069 findings, 2 extra (in modules where detekt itself reports compiler errors). 134 syntax + 93/93 type-resolution detekt rules and 100/100 ktlint wrapper rules ported with upstream rule tests. The reference project's own detekt plugin rules are ported as script rules (482/490 baselined findings reproduced). |
 | C4 | Core fast; end to end depends on Gradle. | 8-clone detekt workload (`scripts/perf/`, 552 sessions, 8,008 files), 2026-11-17: cold 2.16 -> 2.04 s, CPU 23.1 -> 21.9 s, 3.01 GB; unchanged 0.06 s; body edit 0.11 s. Reference project (older): `ktrs check` cold 8.2-9.0 s, ~6 GB; unchanged 0.3 s; body edit 0.7 s; widely used signature change ~8 s. Through Gradle: warm no-op 5.5 s (configuration); from a clean checkout without build cache **4 min 34 s** (386 tasks: KSP needs the compiled classes of upstream modules), of which ktrs is 9 s. The reference project's PR lint job runs the plain (untyped) detekt task with auto-correct, which needs neither KSP nor compilation: ktrs does that workload in 0.7 s. |
 | C5 | Partly. | Internal errors are reported per file and exit 2; output is deterministic and byte-identical with and without the incremental cache. CI (`.github/workflows/ci.yml`, 2026-11-17): workspace tests incl. the everyday ratchet, the three conformance suites against per-line baselines (`scripts/ci/conformance_ratchet.py`), nightly public corpus. First runs on GitHub (ubuntu-24.04) green: 6,308 tests passed, conformance numbers identical to macOS line by line; public corpus 6/6 as expected (run 44056058681). |
+
+**In flight (2026-11-18): read this first when taking over.**
+- Owner's direction: kotlinc compatibility first, edge cases included; the per-test verdict on the
+  upstream test data is the headline (below). Target: 0 false-error tests of stable 2.4 behaviour,
+  every remaining missed-error test explained.
+- **Plan revised 2026-11-18 (coordinator: thread "STATUS.md基準の互換性完全対応").** Finding: of the 512
+  `VERDICT missed-error` tests on main, 209 have no error-severity factory in their markup (205 use
+  the CHECK_TYPE helper): kotlinc's frontend accepts them, so the miss rate of 11.8% is overstated;
+  303 tests are real (`scripts/verdict_misses.py`, `--no-markup` lists the 209; not yet confirmed
+  against kotlinc itself, the verdict-parity agent checks a sample and fixes the runner). The 303
+  are a long tail: at most 20 tests per expected factory, nearly every factory already reported
+  somewhere by ktrs, so the work is per root cause, not per unported checker. Three agents, one
+  area each, merged by the coordinator in this order (re-measure and re-bless after each merge):
+  1. `t3/checker-verdict-conformance` (running since 2026-11-17): runner coverage (Java files,
+     LANGUAGE directives), the verdict metric fix above, all stable false errors (C1). No longer
+     does missed errors.
+  2. "Missed errors: declarations and annotations" (worktree from adee3e67): the 202 tests of
+     `/private/tmp/claude-501/ktrs-plan/declarations.txt` (annotations, contracts, redeclarations,
+     type parameter bounds, overrides, inline, JVM declaration checks).
+  3. "Missed errors: resolution and inference" (worktree from adee3e67): the 101 tests of
+     `/private/tmp/claude-501/ktrs-plan/resolution.txt` (smart casts and UNSAFE_CALL, unresolved
+     references, type arguments, FirJavaGenericVarianceViolationTypeChecker, typealias bounds).
+  After these: re-rank on the merged tree with the Java and LANGUAGE-directive tests included
+  (2,868 tests not measured at verdict level before), then diagnostic-level parity (854 FN / 341 FP
+  lines of the checker suite, stable body FP), then unscored factories.
+- Running in a separate worktree: "verdict parity" (branch `t3/checker-verdict-conformance`):
+  run Java-file and LANGUAGE-directive tests in the checker suite, drive stable `VERDICT
+  false-error` lines to 0, then rank and fix `VERDICT missed-error`. It started before batches A/B
+  were merged: its merge will conflict in `crates/ktrs_resolve/tests/conformance_checkers.rs`
+  (batch B already runs Java cases, scoring only `JAVA_FACTORIES` there) and in the baselines;
+  re-measure after merging (`scripts/ci/conformance_ratchet.py`, compare with both parents).
+- State on main 324a7114 (batches A and B merged): checker suite runs 8,384 tests (skipped 2,421:
+  language directives 1,445... see the suite's `skip reasons`); verdicts: kotlinc accepts 4,042, ktrs
+  false errors 66 (1.63%); kotlinc rejects 4,335, ktrs misses 512 (11.8%). The Java tests that
+  batch B started running added 27 false-error tests, mostly Java interop: collection overrides
+  (`charAt`/CharSequence, CharBuffer, Map methods implemented in Java), raw types in overrides,
+  package-private visibility, static imports via inheritance, Java records with generics. These are
+  the next C1 work. Checker suite TP 11,444 / expected 12,314 (97.1% precision, 92.9% recall);
+  body and stable suites unchanged; everyday corpus 640/641, 883/887, 0 false alarms on 254 valid
+  cases; 6,334 tests passed; public corpus unchanged.
+- Batch B (declarations/JVM, merged): explicit API mode (LanguageVersionSettings carries the
+  explicit API / explicit return types modes), tailrec, fun interface, enum companion, type
+  parameter bounds, mixed functional supertypes, implementation mismatch, contract placement,
+  property field type, PROPERTY_HIDES_JAVA_FIELD, @Synchronized, @JvmOverloads, @JvmName, array
+  upper bounds, external, ConcurrentHashMap `in`, reflection API, Java annotations, protected
+  companion calls, identity on value-based classes; OVERRIDE_DEPRECATION and access-privilege
+  warnings scored. Not reached: FirOverrideJavaNullabilityWarningChecker,
+  FirAccidentalOverrideClashChecker, FirJavaGenericVarianceViolationTypeChecker,
+  FirRepeatableAnnotationChecker, stable parts of FirAnnotationChecker, ERROR_IN_CONTRACT_DESCRIPTION,
+  DATA_CLASS_OVERRIDE_*, FirJvmRecordChecker, FirFieldAccessShadowedByInvisibleKotlinProperty,
+  FirJavaClassInheritsKtPrivateClass*. Merge fixes: FirContractNotFirstStatementChecker was ported by
+  both batches (batch A's copy removed); four factories were listed twice in the checker suite's
+  FACTORIES since before (scores doubled), now a test (`scored_factories_are_unique`) forbids it.
+- Next after verdict parity: the remaining unported checkers above (`scripts/checker_coverage.py`),
+  the factories ktrs reports but no suite scores (OVERLOAD_RESOLUTION_AMBIGUITY,
+  CONFLICTING_JVM_DECLARATIONS, UNRESOLVED_REFERENCE_WRONG_RECEIVER, ...), API_NOT_AVAILABLE
+  (the model's `apiVersion` is ignored), the 3 open CRASH causes.
+
+**Verdict on the Kotlin compiler's test data (headline since 2026-11-17, main 5834bd2e):** the
+checker suite (full pipeline, Kotlin 2.4 defaults) compares per test kotlinc's verdict
+(`RUN_PIPELINE_TILL`) with ktrs's (any error, every factory): of 3,338 tests kotlinc accepts ktrs
+rejects 39 (1.17%; 16 stable 2.4 behaviour, 22 in experimental directories); of 3,800 tests kotlinc
+rejects ktrs accepts 520 (13.7%; 510 stable). Not yet measured at this level: 1,423 tests with Java
+files and 1,445 with language directives (skipped by that suite). Factory-level scores below cover
+66% of the test data's expected diagnostics (429 of 984 factories scored; 197 of 336 registered
+checkers have unported factories, `scripts/checker_coverage.py`, which skipped the common
+registries before 2026-11-17).
 
 Conformance on the Kotlin compiler's test data, main a93015be (2026-11-17): checkers TP 9,750 / FP
 368 over 10,485 (96.4% / 93.0% precision / recall); body, latest-LV mode TP 7,072 / FP 2,307 (75.4%
@@ -746,6 +813,21 @@ operator: `==` to `=` (diagnostic recall 49.7%). Not re-run: the private referen
   corpus verdict recall 629/630, diagnostic recall 868/872, 0 false alarms on 241 valid cases;
   `cargo test --profile iter --workspace` 6,329 passed, 0 failed; public corpus compiler diagnostics
   unchanged on all six projects.
+
+- Checkers batch A (expressions/types, merged 2026-11-18): FirPrivateToThisAccessChecker
+  (INVISIBLE_REFERENCE scored as a whole: 313/1/24), SMARTCAST_IMPOSSIBLE scored (164/0/11),
+  FirClassLiteralChecker, FirMissingDependencyClass*, FirStandaloneQualifier /
+  PropertyAccessTypeArguments, FirCallableReferenceChecker, FirConventionFunctionCallChecker,
+  TYPEALIAS_EXPANSION_DEPRECATION*, FirRecursiveProblemChecker (`val a = b; val b = a` was
+  accepted), FirSuspendCallChecker remainders, FirTypeAnnotationChecker, FirAnnotationExpressionChecker,
+  nullable spreads, lateinit intrinsics, contract placement; `DeprecatedObject()` with an error-level
+  deprecation was a false error. Open: API_NOT_AVAILABLE (ktrs ignores the model's `apiVersion`),
+  version-requirement deprecations, FirTypeInLhsOfCallableReferenceChecker remainders, NOT_A_CLASS
+  (`@T`). The merge exposed a false error in the formerly lost chunk: `kotlin.Array<X>::class`
+  (class literal type from the written `lhs.typeArguments`, fixed); also 10 missed
+  INVISIBLE_REFERENCE on private companion objects (classObjects/*). Checker suite: expected
+  11,516, TP 10,658 (92.5% recall, 96.9% precision); verdicts: false errors 39 of 3,338, misses
+  520 -> 484 of 3,800. Everyday corpus 636/637, 876/880, 0 false alarms on 247 valid cases.
 
 Next, in order: lint extras on code detekt 1.23 cannot
 analyse are expected to stay (a 1.x project on Kotlin 2.2+ gets K2-correct findings from ktrs: say so

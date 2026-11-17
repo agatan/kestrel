@@ -1,0 +1,2 @@
+warning: 8:40 [IDENTITY_SENSITIVE_OPERATIONS_WITH_VALUE_TYPE] Identity-sensitive operation on an instance of value type 'LocalDate' may cause unexpected behavior or errors.
+warning: 8:51 [IDENTITY_SENSITIVE_OPERATIONS_WITH_VALUE_TYPE] Identity-sensitive operation on an instance of value type 'LocalDate' may cause unexpected behavior or errors.

@@ -188,3 +188,20 @@ pub fn is_effectively_external(ctx: &CheckerContext<'_>, d: &super::context::Dec
     debug_assert!(!matches!(d.decl.kind, ktrs_sema::hir::DeclKind::Property(_) | ktrs_sema::hir::DeclKind::PropertyAccessor(_)), "properties and accessors have rules of their own");
     status_flags_of(ctx, d).is_some_and(|f| f & status_flags::EXTERNAL != 0) || is_inside_class_with(ctx, status_flags::EXTERNAL)
 }
+
+/// `symbol.source` of a declaration of the checked file (non-local declarations of the file
+/// arena); `None` for declarations of other files and binaries, which cannot be reported here.
+pub fn source_in_file(ctx: &CheckerContext<'_>, origin: ktrs_sema::symbols::Origin) -> Option<ktrs_sema::hir::Source> {
+    match origin {
+        ktrs_sema::symbols::Origin::Source { file, decl, .. } if file == ctx.file.id => Some(ctx.file.decl(decl).source),
+        _ => None,
+    }
+}
+
+/// [`source_in_file`], and local declarations of `arena`.
+pub fn source_in_arena(ctx: &CheckerContext<'_>, arena: super::context::Arena<'_>, origin: ktrs_sema::symbols::Origin) -> Option<ktrs_sema::hir::Source> {
+    match origin {
+        ktrs_sema::symbols::Origin::Local { file, body, decl, .. } if file == ctx.file.id && arena.body_id() == Some(body) => Some(arena.decl(decl).source),
+        _ => source_in_file(ctx, origin),
+    }
+}

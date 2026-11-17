@@ -71,8 +71,9 @@ pub enum ConeDiagnostic {
     LocalVariableNoTypeOrInitializer(CallableSymbol),
     /// `ConeUnknownLambdaParameterTypeDiagnostic`.
     UnknownLambdaParameterType { is_return_type: bool },
-    /// `ConeNotFunctionAsOperator`.
-    NotFunctionAsOperator(CallableSymbol),
+    /// `ConeNotFunctionAsOperator`: a property or object used as an operator (through its
+    /// `invoke`), on the receiver of the `invoke` call.
+    NotFunctionAsOperator(ktrs_sema::hir::ResolvedSymbol),
     /// `ConeTypeMismatch`.
     TypeMismatch { lower: TypeId, upper: TypeId },
     /// `ConeFunctionExpectedError`.
@@ -218,7 +219,14 @@ impl ConeDiagnostic {
             ConeDiagnostic::UnknownLambdaParameterType { is_return_type } => {
                 if *is_return_type { "Cannot infer lambda return type".into() } else { "Cannot infer lambda parameter type".into() }
             }
-            ConeDiagnostic::NotFunctionAsOperator(s) => format!("Function is expected as operator: {}", s.name()),
+            ConeDiagnostic::NotFunctionAsOperator(s) => format!(
+                "Function is expected as operator: {}",
+                match s {
+                    ktrs_sema::hir::ResolvedSymbol::Callable(c) => c.name().as_str().to_string(),
+                    ktrs_sema::hir::ResolvedSymbol::Class(c) => c.class_id().short_name().as_str().to_string(),
+                    other => format!("{other:?}"),
+                }
+            ),
             ConeDiagnostic::TypeMismatch { lower, upper } => format!("Type mismatch: {lower:?} </: {upper:?}"),
             ConeDiagnostic::FunctionExpected { expression, ty } => format!("Expression ''{expression}'' of type {ty:?} cannot be invoked as a function"),
             ConeDiagnostic::Unsupported { reason } | ConeDiagnostic::ContractDescription { reason } => reason.to_string(),

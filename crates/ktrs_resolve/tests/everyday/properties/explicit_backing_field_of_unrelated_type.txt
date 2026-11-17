@@ -1,0 +1,1 @@
+error: 5:5 [INCONSISTENT_BACKING_FIELD_TYPE] The type of the backing field must be a subtype of the property's type.
