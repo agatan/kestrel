@@ -1338,6 +1338,9 @@ pub struct ResolvedQualifier {
     pub resolved_to_companion_object: bool,
     /// `typeArguments` (as written; resolved types).
     pub type_arguments: Vec<Projection>,
+    /// The type refs of `typeArguments` (`buildResolvedQualifierResult` copies those of the
+    /// qualified access), visited by type-ref checkers.
+    pub type_argument_refs: thin_vec::ThinVec<TypeProjectionRef>,
     pub non_fatal_diagnostics: Vec<ConeDiagnosticId>,
     /// `FirErrorResolvedQualifier.diagnostic`.
     pub error: Option<ConeDiagnosticId>,

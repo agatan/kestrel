@@ -326,8 +326,16 @@ impl BodyResolver {
                 // `buildResolvedQualifierResult(sourceElement = qualifiedAccess.source)`: `a.b`
                 // as a whole, not the name `b`.
                 q.source = self.e(id).source;
+                let written = match self.kind(id) {
+                    ExprKind::QualifiedAccess { type_arguments, .. } => type_arguments.clone(),
+                    _ => Default::default(),
+                };
                 let qr = self.build_resolved_qualifier(q);
-                self.expr_of_ref(qr)
+                let e = self.expr_of_ref(qr);
+                if let ExprKind::ResolvedQualifier(node) = &mut self.e_mut(e).kind {
+                    node.type_argument_refs = written;
+                }
+                e
             }
             VariableAccessResult::ReifiedTypeParameter(p) => {
                 let t = TypeId::type_parameter(p, false);
@@ -1525,6 +1533,7 @@ impl ResolutionHost for BodyResolver {
             resolved_lhs_type_for_callable_reference: None,
             resolved_to_companion_object: q.resolved_to_companion_object,
             type_arguments: q.type_arguments.iter().map(|t| Projection::Invariant(*t)).collect(),
+            type_argument_refs: Default::default(),
             non_fatal_diagnostics: Vec::new(),
             error,
         };

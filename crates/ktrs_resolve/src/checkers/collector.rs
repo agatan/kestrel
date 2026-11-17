@@ -523,6 +523,10 @@ impl<'c, 'a> Collector<'c, 'a> {
                 for_each_child(&expr.kind, &mut |c| self.visit_expr(arena, c));
                 type_args(self, type_arguments);
             }
+            ExprKind::ResolvedQualifier(q) => {
+                for_each_child(&expr.kind, &mut |c| self.visit_expr(arena, c));
+                type_args(self, &q.type_argument_refs);
+            }
             kind => for_each_child(kind, &mut |c| self.visit_expr(arena, c)),
         }
     }

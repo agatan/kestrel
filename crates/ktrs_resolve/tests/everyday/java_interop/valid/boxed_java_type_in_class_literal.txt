@@ -1,0 +1,3 @@
+warning: 2:43 [PLATFORM_CLASS_MAPPED_TO_KOTLIN] This class is not recommended for use in Kotlin. Use 'kotlin.Int' instead.
+warning: 4:50 [PLATFORM_CLASS_MAPPED_TO_KOTLIN] This class is not recommended for use in Kotlin. Use 'kotlin.Int' instead.
+warning: 6:54 [PLATFORM_CLASS_MAPPED_TO_KOTLIN] This class is not recommended for use in Kotlin. Use 'kotlin.Int' instead.
