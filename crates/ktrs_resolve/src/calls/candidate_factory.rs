@@ -201,6 +201,13 @@ impl CandidateFactory {
         let reason: Box<str> = "error candidate".into();
         let kind = if diagnostic.is_unresolved_name() { ktrs_sema::types::ErrorKind::CannotBeResolved(reason) } else { ktrs_sema::types::ErrorKind::Other(reason) };
         candidate.error_symbol_type.set(Some(ktrs_sema::types::TypeId::error(kind)));
+        // Only the delegate session's base: error candidates joining the PCLA common system are
+        // not written back by the PCLA completion yet (they lose their diagnostic).
+        if let Some(super::completion::InferenceSession::Delegate(d)) = host.inference_session() {
+            if !self.base_system.storage().uses_outer_cs && d.base_for_candidate(&candidate) {
+                d.with_current_storage(|s| candidate.init_system_with_session_base(s));
+            }
+        }
         candidate
     }
 }
