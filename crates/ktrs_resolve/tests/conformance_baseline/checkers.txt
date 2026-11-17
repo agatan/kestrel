@@ -1391,7 +1391,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/functionLiterals/functi
 VERDICT missed-error compiler/testData/diagnostics/tests/functionLiterals/functionLiteralWithoutArgumentList.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/functionLiterals/kt11733.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/functionLiterals/kt11733_1.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/functionLiterals/kt47493.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/functionLiterals/return/LocalReturnExplicitLabelNoParens.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/functionLiterals/return/LocalReturnExplicitLabelParens.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/functionLiterals/return/LocalReturnHasTypeNothing.kt x1
@@ -1698,7 +1697,6 @@ VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/inference/kt4
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/instar.kt x1
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/javaForKClass.kt x1
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/outstar.kt x1
-VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/problems/TypeVariablesInWrappedSamCall.kt x1
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/properties/backingField/explicitBackingFieldInInterface.kt x1
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/properties/backingField/explicitBackingFieldTypeVarianceProblem.kt x1
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/properties/backingField/explicitBackingFieldWithJvmField.kt x1
