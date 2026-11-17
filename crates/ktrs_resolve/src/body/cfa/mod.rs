@@ -645,8 +645,14 @@ impl BodyResolver {
         let mut effect = OpaqueEffect::None;
         // A body that refers to its own property was resolved while the type of the property
         // was being computed (a recursion error). Resolving it again, with the type known,
-        // would not rebuild the same graph: it stays opaque.
-        let refers_to_itself = arena.exprs.iter().any(|e| match &e.kind {
+        // would not rebuild the same graph: it stays opaque. (A property with an explicit type
+        // can be published early only for its explicit backing field, whose references to the
+        // property resolve the same way again.)
+        let has_implicit_type = match &self.file.decl(property).kind {
+            DeclKind::Property(p) => matches!(self.file.type_ref(p.return_type).kind, ktrs_sema::hir::TypeRefKind::Implicit),
+            _ => true,
+        };
+        let refers_to_itself = has_implicit_type && arena.exprs.iter().any(|e| match &e.kind {
             ExprKind::QualifiedAccess { callee, .. } | ExprKind::Call { callee, .. } | ExprKind::CallableReference { callee, .. } => {
                 resolved_callable(callee).and_then(|s| self.cfa_initialized_by(s, owner)) == Some(property)
             }

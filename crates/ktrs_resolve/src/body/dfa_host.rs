@@ -11,12 +11,12 @@ use std::cell::RefCell;
 
 use rustc_hash::FxHashMap;
 
-use ktrs_sema::hir::{BodyId, ClassKind, DeclKind, Expr, ExprId, ExprKind, HirFile, LiteralValue, Modality, Modifiers, Reference, ResolvedSymbol, Stmt, ThisOwner, Visibility};
+use ktrs_sema::hir::{BodyId, ClassKind, DeclKind, Expr, ExprId, ExprKind, HirFile, LiteralValue, Modality, Modifiers, Reference, ResolvedReferenceKind, ResolvedSymbol, Stmt, ThisOwner, Visibility};
 use ktrs_sema::name::ClassId;
 use ktrs_sema::standard::standard_class_ids;
 use ktrs_sema::symbols::{status_flags as sf, CallableKind, CallableSymbol, ClassLikeKind, ClassSymbol, Origin};
 use ktrs_sema::typesystem::{LanguageVersion, TypeContext};
-use ktrs_sema::types::TypeId;
+use ktrs_sema::types::{TypeId, TypeKind};
 
 use crate::dfa::cfg::builder::LambdaLastStatement;
 use crate::dfa::contracts::EventOccurrencesRange;
@@ -333,16 +333,48 @@ impl DfaHost for BodyResolver {
         self.contract_info_of_call(call)
     }
 
-    fn equals_is_safe_for_smart_cast(&self, _left_type: TypeId) -> bool {
-        false
+    /// `computeEqualsOverrideContract(type, trustExpectClasses = false) == SAFE_FOR_SMART_CAST`
+    /// (FirEqualsOverrideHelpers.kt): a final class of the type whose `equals` and whose
+    /// superclasses' `equals` are not overridden (sealed classes, generated `equals` of data and
+    /// value classes and trusted dependencies never reach `SAFE_FOR_SMART_CAST`).
+    fn equals_is_safe_for_smart_cast(&self, left_type: TypeId) -> bool {
+        let mut classes = Vec::new();
+        self.collect_symbols_for_type(left_type, &mut classes);
+        let is_final = |c: ClassSymbol| self.r.modality(c) == Modality::Final;
+        if !classes.iter().any(|c| is_final(*c) && self.declared_equals_is_safe_for_smart_cast(*c)) {
+            return false;
+        }
+        classes.iter().all(|c| {
+            crate::scopes::lookup_super_classes(self.r, self.session, *c, &|k| self.r.supertypes(k).to_vec()).iter().all(|(t, _)| {
+                self.type_context().fully_expanded_type(*t).class_id().and_then(|id| self.r.class_like(self.session, id)).is_none_or(|k| self.declared_equals_is_safe_for_smart_cast(k))
+            })
+        })
     }
 
     fn equality_bound_type(&self, _left_type: TypeId) -> Option<TypeId> {
         None
     }
 
-    fn explicit_backing_field_type(&self, _access: ExprRef) -> Option<TypeId> {
-        None
+    /// `processBackingFieldAccess` / `tryAccessExplicitFieldSymbol`: the type of the visible
+    /// explicit backing field of an effectively final property, outside public-API inline
+    /// functions. Not modeled: `isPrivateToThisInvisibleAccess`.
+    fn explicit_backing_field_type(&self, access: ExprRef) -> Option<TypeId> {
+        let ExprKind::QualifiedAccess { callee, .. } = &self.expr_of(access)?.kind else { return None };
+        let Reference::ResolvedNamed { symbol: ResolvedSymbol::Callable(property), kind: ResolvedReferenceKind::PropertyWithExplicitBackingField { has_visible_backing_field: true }, .. } = callee else {
+            return None;
+        };
+        if self.context.public_api_inline_function.is_some() || crate::member_scopes::original_or_self(*property) != *property {
+            return None;
+        }
+        let is_effectively_final = crate::member_scopes::status(*property).modality == Modality::Final
+            || property.data().dispatch_class.and_then(|c| self.r.class_like(self.session, c)).is_some_and(|c| {
+                self.r.modality(c) == Modality::Final && self.r.class_kind(c) != Some(ClassKind::EnumClass)
+            });
+        if !is_effectively_final {
+            return None;
+        }
+        let field = crate::calls::visibility::explicit_backing_field(self, *property)?;
+        Some(super::implicit::return_type(self.phase, field))
     }
 
     fn equality_bound_type_of_parameter_access(&self, _access: ExprRef) -> Option<TypeId> {
@@ -480,6 +512,48 @@ impl DfaHost for BodyResolver {
 impl BodyResolver {
     /// `relevantSealedUniverseCache`: the members of the sealed hierarchies above `symbol` that
     /// are not its supertypes.
+    /// `collectSymbolsForType`: the classes of a type (intersection components, type
+    /// parameter bounds, supertypes of captured types; flexible types by their lower bound).
+    pub(super) fn collect_symbols_for_type(&self, t: TypeId, out: &mut Vec<ClassSymbol>) {
+        let t = self.type_context().fully_expanded_type(t.lower_bound_if_flexible());
+        match t.kind() {
+            TypeKind::DefinitelyNotNull { original } => self.collect_symbols_for_type(*original, out),
+            TypeKind::Class { class, .. } => {
+                if let Some(c) = self.r.class_like(self.session, *class).filter(|c| matches!(c.data().like, ClassLikeKind::Class(_))) {
+                    if !out.contains(&c) {
+                        out.push(c);
+                    }
+                }
+            }
+            TypeKind::Intersection { types, .. } => types.iter().for_each(|t| self.collect_symbols_for_type(*t, out)),
+            TypeKind::TypeParameter { param, .. } => param.data().bounds.get().into_iter().flatten().for_each(|b| self.collect_symbols_for_type(*b, out)),
+            TypeKind::Captured { constructor, .. } => constructor.supertypes().iter().for_each(|t| self.collect_symbols_for_type(*t, out)),
+            _ => {}
+        }
+    }
+
+    /// `getDeclaredEqualsOverrideContract(...) == SAFE_FOR_SMART_CAST`.
+    fn declared_equals_is_safe_for_smart_cast(&self, class: ClassSymbol) -> bool {
+        let ids = standard_class_ids();
+        let id = class.class_id();
+        if id == ids.string || id == ids.any || id == ids.enum_ {
+            return true;
+        }
+        let status = self.r.class_status(class);
+        if id == ids.float || id == ids.double || status.has(sf::EXPECT) || status.has(sf::DATA) || status.has(sf::VALUE_CLASS) {
+            return false;
+        }
+        let mut declares_equals = false;
+        crate::member_scopes::FirScope::process_functions_by_name(self.ss.declared_member_scope(class), ktrs_sema::name::Name::identifier("equals"), &mut |f| {
+            let sig = crate::calls::symbol_utils::signature(f);
+            let is_equals = sig.receiver.is_none()
+                && sig.value_parameters.len() == 1
+                && matches!(sig.value_parameters[0].ty.kind(), TypeKind::Class { class, nullable: true, .. } if *class == ids.any);
+            declares_equals |= is_equals && f.data().dispatch_class == Some(id);
+        });
+        !declares_equals
+    }
+
     fn relevant_sealed_universe(&self, symbol: ClassSymbol) -> Vec<ClassSymbol> {
         let mut result = Vec::new();
         let mut add_if_non_super = |other: ClassSymbol| {

@@ -216,7 +216,14 @@ impl BodyResolver {
         match reference {
             NamedReference::Resolved { name, symbol, source, candidate } => match candidate_symbol_to_resolved(symbol) {
                 Some(s) => {
-                    self.set_callee(id, Reference::ResolvedNamed { name, symbol: s, kind: ResolvedReferenceKind::Plain, source });
+                    // `isExplicitBackingFieldAccess`: `buildExplicitBackingFieldReference`.
+                    let kind = match candidate.symbol() {
+                        crate::calls::candidate::CandidateSymbol::Callable(p) if crate::calls::visibility::explicit_backing_field(self, p).is_some() => {
+                            ResolvedReferenceKind::PropertyWithExplicitBackingField { has_visible_backing_field: candidate.has_visible_backing_field.get() }
+                        }
+                        _ => ResolvedReferenceKind::Plain,
+                    };
+                    self.set_callee(id, Reference::ResolvedNamed { name, symbol: s, kind, source });
                     self.write_receivers_of_candidate(id, &candidate);
                     self.store_type_from_callee(id, is_lhs_of_assignment);
                 }

@@ -67,9 +67,6 @@ pub enum ConeDiagnostic {
     TypeParameterInQualifiedAccess(TypeParamId),
     /// `ConeNoCompanionObject`.
     NoCompanionObject(ClassSymbol),
-    /// `ConeNoTypeArgumentsOnRhsError`: a bare type in `is`/`as` whose arguments cannot be
-    /// inferred from the checked expression's type.
-    NoTypeArgumentsOnRhs { desired_count: usize, class: ClassSymbol },
     /// `ConeLocalVariableNoTypeOrInitializer`.
     LocalVariableNoTypeOrInitializer(CallableSymbol),
     /// `ConeUnknownLambdaParameterTypeDiagnostic`.
@@ -82,6 +79,9 @@ pub enum ConeDiagnostic {
     FunctionExpected { expression: Box<str>, ty: TypeId },
     /// `ConeUnsupported`.
     Unsupported { reason: Box<str> },
+    /// `ConeNoTypeArgumentsOnRhsError`: a bare type on the right of `is`/`as` whose arguments
+    /// cannot be inferred from the left operand.
+    NoTypeArgumentsOnRhs { expected: usize, star_projected_class: Box<str> },
     /// `ConeContractDescriptionError` (contract resolution is reported by checkers).
     ContractDescription { reason: Box<str> },
     /// `ConeAmbiguousSuper`: an unqualified `super` whose member is declared by several
@@ -210,7 +210,6 @@ impl ConeDiagnostic {
             ConeDiagnostic::InaccessibleOuterClass(c) => format!("Cannot access outer class ''{}'' of non-inner class", c.class_id()),
             ConeDiagnostic::TypeParameterInQualifiedAccess(p) => format!("Type parameter ${} in qualified access", p.name()),
             ConeDiagnostic::NoCompanionObject(c) => format!("Classifier ''{}'' does not have a companion object", c.class_id()),
-            ConeDiagnostic::NoTypeArgumentsOnRhs { .. } => "No type arguments on RHS".into(),
             ConeDiagnostic::LocalVariableNoTypeOrInitializer(s) => format!("Cannot infer variable type without initializer / getter / delegate: {}", s.name()),
             ConeDiagnostic::UnknownLambdaParameterType { is_return_type } => {
                 if *is_return_type { "Cannot infer lambda return type".into() } else { "Cannot infer lambda parameter type".into() }
@@ -219,6 +218,7 @@ impl ConeDiagnostic {
             ConeDiagnostic::TypeMismatch { lower, upper } => format!("Type mismatch: {lower:?} </: {upper:?}"),
             ConeDiagnostic::FunctionExpected { expression, ty } => format!("Expression ''{expression}'' of type {ty:?} cannot be invoked as a function"),
             ConeDiagnostic::Unsupported { reason } | ConeDiagnostic::ContractDescription { reason } => reason.to_string(),
+            ConeDiagnostic::NoTypeArgumentsOnRhs { expected, .. } => format!("{expected} type arguments expected"),
             ConeDiagnostic::AmbiguousSuper(_) => "Ambiguous supertype".into(),
             ConeDiagnostic::Call(c) => format!("{} {:?}", c.factory, c.args),
             ConeDiagnostic::CallToDeprecatedOverrideOfHidden => "Call to deprecated override of hidden".into(),

@@ -391,6 +391,21 @@ impl Walker<'_> {
                     }
                 }
             }
+            // An explicit backing field (`field: T = ...`) has its own type; without one its type
+            // is inferred from its initializer in body resolution (`transformBackingField`).
+            let explicit_field_type = p.backing_field.and_then(|f| match &w.file.decl(f).kind {
+                DeclKind::BackingField { is_default: false, type_ref, .. } => Some(*type_ref),
+                _ => None,
+            });
+            if let Some(type_ref) = explicit_field_type {
+                let field = sym.data().accessors.get().and_then(|a| a.backing_field);
+                let is_implicit = matches!(w.file.type_ref(type_ref).kind, ktrs_sema::hir::TypeRefKind::Implicit);
+                if let (Some(f), false) = (field, is_implicit) {
+                    if let Some(t) = w.resolve(type_ref) {
+                        f.data().return_type.set(t).expect("backing field type");
+                    }
+                }
+            }
             if return_type.is_none() && p.initializer.is_none() && p.delegate.is_none() {
                 // `PropertyTypeFromGetterReturnType`.
                 return_type = getter_type;
@@ -404,7 +419,7 @@ impl Walker<'_> {
                             g.data().return_type.set(t).expect("getter type");
                         }
                     }
-                    if let Some(f) = acc.backing_field {
+                    if let Some(f) = acc.backing_field.filter(|_| explicit_field_type.is_none()) {
                         if f.data().return_type.get().is_none() {
                             f.data().return_type.set(t).expect("backing field type");
                         }
