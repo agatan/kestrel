@@ -90,6 +90,15 @@ impl Config {
         self.parent.as_deref()
     }
 
+    /// The config at the top of the [`Config::parent`] chain.
+    pub fn root(&self) -> &Config {
+        let mut c = self;
+        while let Some(p) = c.parent() {
+            c = p;
+        }
+        c
+    }
+
     fn raw(&self, key: &str) -> Option<&Yaml> {
         let key = Yaml::String(key.to_owned());
         self.layers.iter().find_map(|l| match l.node() {

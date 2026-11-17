@@ -24,6 +24,17 @@ pub fn lint_with(provider: RuleProvider, rule_config: &str, code: &str) -> Vec<I
 
 /// Lint `code` stored at `path` (relative to the project base, e.g. `src/main/kotlin/a/Foo.kt`).
 pub fn lint_file(provider: RuleProvider, rule_config: &str, path: &str, code: &str) -> Vec<Issue> {
+    lint_file_in(provider, rule_config, path, code, false)
+}
+
+/// [`lint_with`] for a detekt 1.x task (the rule emulates detekt 1.23.8, see
+/// [`crate::detekt1::emulates_1x`]).
+pub fn lint_1x(provider: RuleProvider, rule_config: &str, code: &str) -> Vec<Issue> {
+    lint_file_in(provider, rule_config, "Test.kt", code, true)
+}
+
+/// The config of a test: `rule_config` as the rule's entry, plus the detekt 1.x marker.
+fn test_config(provider: &RuleProvider, rule_config: &str, detekt1: bool) -> crate::config::Config {
     let mut rule = match YamlLoader::load_from_str(rule_config).expect("valid rule config YAML").into_iter().next() {
         Some(Yaml::Hash(h)) => h,
         None | Some(Yaml::Null) => Hash::new(),
@@ -34,7 +45,14 @@ pub fn lint_file(provider: RuleProvider, rule_config: &str, path: &str, code: &s
     set.insert(Yaml::String(provider.meta.id.to_owned()), Yaml::Hash(rule));
     let mut root = Hash::new();
     root.insert(Yaml::String(provider.meta.rule_set.to_owned()), Yaml::Hash(set));
-    let config = config_from_yaml(&Yaml::Hash(root));
+    if detekt1 {
+        root.insert(Yaml::String(crate::detekt1::DETEKT1_MARKER.to_owned()), Yaml::Boolean(true));
+    }
+    config_from_yaml(&Yaml::Hash(root))
+}
+
+fn lint_file_in(provider: RuleProvider, rule_config: &str, path: &str, code: &str, detekt1: bool) -> Vec<Issue> {
+    let config = test_config(&provider, rule_config, detekt1);
     let engine = Engine::new(std::slice::from_ref(&provider), &config, Path::new("/project")).expect("valid path filters");
     let full = format!("/project/{path}");
     let tree = if path.ends_with(".kts") { ktrs_syntax::parse_script(code) } else { ktrs_syntax::parse_file(code) };
@@ -135,20 +153,25 @@ pub fn lint_typed_files_with_language(provider: RuleProvider, rule_config: &str,
 
 /// Additional Java sources retain their `.java` extension for the Java source provider.
 pub fn lint_typed_named_files_with_language(provider: RuleProvider, rule_config: &str, code: &str, extra: &[(&str, &str)], language: ktrs_resolve::session::LanguageVersionSettings) -> Option<Vec<Issue>> {
+    lint_typed_in(provider, rule_config, code, extra, language, false)
+}
 
-    let classpath = typed_classpath()?;
-    let mut rule = match YamlLoader::load_from_str(rule_config).expect("valid rule config YAML").into_iter().next() {
-        Some(Yaml::Hash(h)) => h,
-        None | Some(Yaml::Null) => Hash::new(),
-        Some(other) => panic!("rule config must be a mapping, got {other:?}"),
-    };
-    rule.entry(Yaml::String("active".to_owned())).or_insert(Yaml::Boolean(true));
-    let mut set = Hash::new();
-    set.insert(Yaml::String(provider.meta.id.to_owned()), Yaml::Hash(rule));
-    let mut root = Hash::new();
-    root.insert(Yaml::String(provider.meta.rule_set.to_owned()), Yaml::Hash(set));
-    let config = config_from_yaml(&Yaml::Hash(root));
+/// [`lint_typed`] for a detekt 1.x task (the rule emulates detekt 1.23.8, see
+/// [`crate::detekt1::emulates_1x`]).
+pub fn lint_typed_1x(provider: RuleProvider, rule_config: &str, code: &str) -> Option<Vec<Issue>> {
+    lint_typed_in(provider, rule_config, code, &[], ktrs_resolve::session::LanguageVersionSettings { language_version: ktrs_sema::typesystem::LanguageVersion::KOTLIN_2_4, ..Default::default() }, true)
+}
+
+fn lint_typed_in(provider: RuleProvider, rule_config: &str, code: &str, extra: &[(&str, &str)], language: ktrs_resolve::session::LanguageVersionSettings, detekt1: bool) -> Option<Vec<Issue>> {
+    let config = test_config(&provider, rule_config, detekt1);
     let engine = Engine::with_type_resolution(std::slice::from_ref(&provider), &config, Path::new("/project")).expect("valid path filters");
+    lint_typed_with_engine(&engine, code, extra, language)
+}
+
+/// Resolves `code` (as `Test.kt`, plus `extra` files of the same module) against
+/// [`typed_classpath`] and lints it with `engine`. `None` when the stdlib is unavailable.
+fn lint_typed_with_engine(engine: &Engine, code: &str, extra: &[(&str, &str)], language: ktrs_resolve::session::LanguageVersionSettings) -> Option<Vec<Issue>> {
+    let classpath = typed_classpath()?;
     let mut files = vec![("Test.kt".to_owned(), code.to_owned())];
     files.extend(extra.iter().map(|(name, text)| (name.to_string(), text.to_string())));
     let module = ktrs_resolve::harness::MemoryModule {

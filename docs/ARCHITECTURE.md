@@ -89,8 +89,16 @@ absent in older models, which keep the detekt 2 reading).
   (`build.weights`, `build.excludeCorrectable`). 1.x rules that detekt 2 removed
   (`PreferToOverPairSyntax`, `UnnecessaryAnnotationUseSiteTarget`,
   `formatting:DiscouragedCommentLocation`) are not implemented: when active, `ktrs check` warns
-  once and does not check them. Behaviour differences of single rules between 1.23 (ktlint 0.50)
-  and the ported 2.0 rules (ktlint 1.8) are not emulated.
+  once and does not check them. Where a 1.23.8 rule (or ktlint 0.50 under `formatting`) behaves
+  differently from the ported 2.0 rule and is deterministic about it, the port emulates 1.23.8
+  under a 1.x config: `detekt1::effective_config` puts the marker `ktrs-detekt1` in the config,
+  rules ask `detekt1::emulates_1x(config)` (NoNameShadowing with K1's NAME_SHADOWING,
+  UnsafeCallOnNullableType, MapGetWithNotNullAssertionOperator, DoubleMutabilityForCollection,
+  UnnecessaryAbstractClass, the untyped UnusedPrivateProperty, ReturnFromFinally,
+  ForbiddenClassName, formatting SpacingAroundColon / SpacingAroundParens). Not emulated: what
+  1.23.8 misses or adds because its Kotlin 2.0.21 compiler (K1) cannot read the classpath
+  (libraries and stdlib of Kotlin 2.2+, metadata > 2.1), does not apply compiler plugins
+  (all-open) or treats JSpecify annotations as warnings.
 
 `ktrs lint --detekt-version 1.23.8` reads `--config` the same way (with detekt-formatting).
 

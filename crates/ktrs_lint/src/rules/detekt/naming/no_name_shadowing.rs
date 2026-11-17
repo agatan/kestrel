@@ -11,7 +11,48 @@ use crate::rules::detekt::typed_util::*;
 use ktrs_semantic::Semantic;
 use ktrs_syntax::{NodeId, SyntaxTree};
 
-crate::simple_typed_rule!(NoNameShadowing, "NoNameShadowing", "naming", "Disallow shadowing variable declarations.", true, |ctx, sem, _meta| {
+pub fn provider() -> crate::rule::RuleProvider {
+    crate::rule::RuleProvider {
+        meta: crate::rule::RuleMeta {
+            id: "NoNameShadowing",
+            rule_set: "naming",
+            description: "Disallow shadowing variable declarations.",
+            active_by_default: true,
+            requires_types: true,
+            autocorrect: false,
+        },
+        create: |meta, config| Box::new(NoNameShadowing { meta: meta.clone(), detekt1: crate::detekt1::emulates_1x(config) }),
+    }
+}
+
+struct NoNameShadowing {
+    meta: crate::rule::RuleMeta,
+    /// detekt 1.23.8's rule: [`detekt1_findings`].
+    detekt1: bool,
+}
+
+impl crate::rule::Rule for NoNameShadowing {
+    fn meta(&self) -> &crate::rule::RuleMeta {
+        &self.meta
+    }
+
+    fn check(&self, ctx: &mut crate::rule::FileContext<'_>) {
+        let Some(sem) = ctx.semantic() else { return };
+        let t = ctx.tree;
+        let found = if self.detekt1 { detekt1_findings(ctx, sem) } else { findings(ctx, sem) };
+        for (n, m) in found {
+            if t.kind(n) == IDENTIFIER {
+                let owner = t.parent(n).unwrap_or(n);
+                let r = t.node(n);
+                ctx.report_range(owner, r.start, r.end, m);
+            } else {
+                ctx.report(n, m);
+            }
+        }
+    }
+}
+
+fn findings(ctx: &crate::rule::FileContext<'_>, sem: Semantic<'_>) -> Vec<(NodeId, String)> {
     let t = ctx.tree;
     let mut found: Vec<(NodeId, String)> = Vec::new();
     for &p in ctx.nodes(PROPERTY) {
@@ -42,16 +83,119 @@ crate::simple_typed_rule!(NoNameShadowing, "NoNameShadowing", "naming", "Disallo
             found.push((lambda, "Name shadowed: implicit lambda parameter 'it'".to_owned()));
         }
     }
-    for (n, m) in found {
-        if t.kind(n) == IDENTIFIER {
-            let owner = t.parent(n).unwrap_or(n);
-            let r = t.node(n);
-            ctx.report_range(owner, r.start, r.end, m);
-        } else {
-            ctx.report(n, m);
+    found
+}
+
+/// detekt 1.23.8's `NoNameShadowing` (`io.gitlab.arturbosch.detekt.rules.naming.NoNameShadowing`):
+/// a declaration is reported when K1 reports `NAME_SHADOWING` on it, a lambda when it refers
+/// to its own implicit `it` directly (`isImplicitParameterReference`: the reference's strict
+/// parent lambda is the lambda) inside a lambda with an implicit parameter.
+fn detekt1_findings(ctx: &crate::rule::FileContext<'_>, sem: Semantic<'_>) -> Vec<(NodeId, String)> {
+    let t = ctx.tree;
+    let mut found = Vec::new();
+    let mut check = |d: NodeId| {
+        let Some(name_id) = t.name_identifier(d) else { return };
+        let name = t.node_text(name_id);
+        if name != "_" && k1_shadows(t, sem, d, name) {
+            found.push((name_id, format!("Name shadowed: {name}")));
+        }
+    };
+    for &p in ctx.nodes(PROPERTY) {
+        if t.is_local(p) {
+            check(p);
         }
     }
-});
+    for &e in ctx.nodes(DESTRUCTURING_DECLARATION_ENTRY) {
+        // Local destructuring declarations and loop variables, not destructured lambda
+        // parameters (K1 does not check those).
+        let decl = t.parent(e);
+        let holder = decl.and_then(|d| t.parent(d));
+        let checked = holder.is_some_and(|h| match t.kind(h) {
+            BLOCK => true,
+            VALUE_PARAMETER => t.parent(h).is_some_and(|f| t.kind(f) == FOR),
+            _ => false,
+        });
+        if checked {
+            check(e);
+        }
+    }
+    for &param in ctx.nodes(VALUE_PARAMETER) {
+        // Loop variables and lambda parameters; K1 does not check the parameters of
+        // functions, constructors, accessors and catch clauses.
+        let parent = t.parent(param);
+        let checked = parent.is_some_and(|p| t.kind(p) == FOR || (t.kind(p) == VALUE_PARAMETER_LIST && t.parent(p).is_some_and(|f| t.kind(f) == FUNCTION_LITERAL)));
+        if checked {
+            check(param);
+        }
+    }
+    for &lambda in ctx.nodes(LAMBDA_EXPRESSION) {
+        if has_direct_implicit_parameter_reference(t, sem, lambda) && t.strict_parent_of_kinds(lambda, &[LAMBDA_EXPRESSION]).is_some_and(|p| has_implicit_parameter(t, sem, p)) {
+            found.push((lambda, "Name shadowed: implicit lambda parameter 'it'".to_owned()));
+        }
+    }
+    found
+}
+
+/// K1's `ExpressionTypingUtils.checkVariableShadowing`: a local variable or parameter named
+/// `name` is in scope at `declaration` (`findLocalVariable`: declared earlier in an enclosing
+/// block, a parameter of an enclosing function, lambda (also its implicit `it`), accessor or
+/// catch clause, a loop variable or `when` subject), also across local and anonymous classes.
+/// Primary constructor parameters and properties are not local variables.
+fn k1_shadows(t: &SyntaxTree, sem: Semantic<'_>, declaration: NodeId, name: &str) -> bool {
+    let mut child = declaration;
+    for scope in ancestors(t, declaration) {
+        let visible = match t.kind(scope) {
+            BLOCK => t.children(scope).take_while(|c| *c != child).any(|c| match t.kind(c) {
+                PROPERTY => t.name(c) == Some(name),
+                DESTRUCTURING_DECLARATION => destructured_names(t, c).any(|n| n == name),
+                _ => false,
+            }),
+            FUN | FUNCTION_LITERAL | PROPERTY_ACCESSOR | SECONDARY_CONSTRUCTOR | CATCH if t.kind(child) != VALUE_PARAMETER_LIST => {
+                let params = t.first_child_of_kind(scope, VALUE_PARAMETER_LIST).map(|l| t.children(l).filter(|p| t.kind(*p) == VALUE_PARAMETER).collect::<Vec<_>>()).unwrap_or_default();
+                if t.kind(scope) == FUNCTION_LITERAL && params.is_empty() {
+                    name == "it" && t.parent(scope).is_some_and(|l| has_implicit_parameter(t, sem, l))
+                } else {
+                    params.into_iter().any(|p| parameter_names(t, p).any(|n| n == name))
+                }
+            }
+            FOR if t.kind(child) == BODY => t.first_child_of_kind(scope, VALUE_PARAMETER).is_some_and(|p| parameter_names(t, p).any(|n| n == name)),
+            WHEN if t.kind(child) == WHEN_ENTRY => t.first_child_of_kind(scope, PROPERTY).is_some_and(|p| t.name(p) == Some(name)),
+            _ => false,
+        };
+        if visible {
+            return true;
+        }
+        child = scope;
+    }
+    false
+}
+
+/// The names a parameter declares: its own, or its destructured entries'.
+fn parameter_names<'t>(t: &'t SyntaxTree, param: NodeId) -> Box<dyn Iterator<Item = &'t str> + 't> {
+    match t.first_child_of_kind(param, DESTRUCTURING_DECLARATION) {
+        Some(d) => Box::new(destructured_names(t, d)),
+        None => Box::new(t.name(param).into_iter()),
+    }
+}
+
+fn destructured_names<'t>(t: &'t SyntaxTree, decl: NodeId) -> impl Iterator<Item = &'t str> + 't {
+    t.children(decl).filter(move |e| t.kind(*e) == DESTRUCTURING_DECLARATION_ENTRY).filter_map(move |e| t.name(e))
+}
+
+/// detekt 1.23.8 `KtLambdaExpression.hasImplicitParameterReference(implicitParameter,
+/// bindingContext)`: a reference `it` whose strict parent lambda is `lambda` resolves to the
+/// implicit parameter (2.0 accepts any descendant).
+fn has_direct_implicit_parameter_reference(t: &SyntaxTree, sem: Semantic<'_>, lambda: NodeId) -> bool {
+    if !lambda_value_parameters(t, lambda).is_empty() {
+        return false;
+    }
+    let Some(params) = t.function_literal(lambda).and_then(|f| sem.declaration(f)).map(|s| s.value_parameters()) else { return false };
+    let [param] = &params[..] else { return false };
+    let Some(implicit) = param.symbol else { return false };
+    t.descendants(lambda).any(|d| {
+        t.kind(d) == REFERENCE_EXPRESSION && t.node_text(d) == "it" && t.strict_parent_of_kinds(d, &[LAMBDA_EXPRESSION]) == Some(lambda) && sem.reference(d).is_some_and(|s| s.handle == implicit)
+    })
+}
 
 fn ancestors(t: &SyntaxTree, n: NodeId) -> impl Iterator<Item = NodeId> + '_ {
     std::iter::successors(t.parent(n), move |x| t.parent(*x))
@@ -448,4 +592,113 @@ fun foo(b: (Int) -> Unit) {
     }
 }"#, 0);
 
+    /// `(line, column)` of the findings of the detekt 1.23.8 rule (detekt 1.x task).
+    fn starts_1x(code: &str) -> Option<Vec<(u32, u32)>> {
+        let issues = crate::rules::detekt::test_util::lint_typed_1x(super::provider(), "", code)?;
+        Some(crate::rules::detekt::test_util::starts(&issues))
+    }
+
+    /// Positions detekt-cli 1.23.8 reports on this file (Kotlin 2.0.21 stdlib, `--jvm-target 17`):
+    /// K1's NAME_SHADOWING is reported on local variables (also in nested blocks, local
+    /// functions and local or anonymous classes, loop and `when` subject variables) and lambda
+    /// parameters that shadow an earlier local variable or parameter, not on the parameters of
+    /// functions, anonymous functions or catch clauses nor on destructured lambda parameters.
+    #[test]
+    fn detekt1_reports_what_k1_name_shadowing_reports() {
+        let code = r#"fun outer(body: Int, optional: String?, value: List<Int>) {
+    fun local(body: String) = body.length
+    optional?.let { optional -> println(optional) }
+    value.forEach { value -> println(value) }
+    listOf(1 to 2).map { (body, x) -> body + x }
+    val a = 1
+    run {
+        val a = 2
+        println(a)
+    }
+    if (body > 0) {
+        val body = 3
+        println(body)
+    }
+    val optional = "x"
+    println(local("") + a + optional.length)
+    listOf(1).forEach {
+        listOf(2).forEach { x -> println(it + x) }
+    }
+    listOf(1).forEach {
+        val it = 5
+        println(it)
+    }
 }
+
+class C(val p: Int) {
+    init {
+        val p = 2
+        println(p)
+    }
+}
+
+fun f1(a: Int, b: List<Int>, c: Int, d: Pair<Int, Int>) {
+    for (a in b) println(a)
+    try {
+        println(c)
+    } catch (c: Exception) {
+        println(c)
+    }
+    val (x, y) = d
+    run {
+        val (x, z) = d
+        println(x + z)
+    }
+    fun local() {
+        val y = 5
+        println(y)
+    }
+    val o = object {
+        fun m() {
+            val x = 3
+            println(x)
+        }
+    }
+    class Local {
+        fun n(y: Int) = y
+    }
+    when (val c = a + 1) {
+        1 -> println(c)
+    }
+    println(x + y + o.hashCode() + Local().n(1))
+    b.forEach { _ -> println() }
+    val g = { d: Int -> d }
+    val h = fun(c: Int) = c
+    println(g(1) + h(2))
+    listOf(1).forEach {
+        listOf(2).map { it -> it }
+    }
+}
+"#;
+        let Some(starts) = starts_1x(code) else { return };
+        assert_eq!(starts, [(3, 21), (4, 21), (8, 13), (12, 13), (15, 9), (21, 13), (34, 10), (42, 14), (46, 13), (51, 17), (58, 15), (63, 15), (67, 25)]);
+    }
+
+    /// detekt 1.23.8 reports a lambda whose own body refers to its implicit `it` inside a
+    /// lambda with an implicit parameter; a reference from a nested lambda does not count (the
+    /// 2.0 rule counts it).
+    #[test]
+    fn detekt1_implicit_it_counts_only_direct_references() {
+        let code = r#"fun f() {
+    listOf(1).forEach {
+        listOf(2).forEach { println(it) }
+    }
+    listOf(1).forEach {
+        listOf(2).forEach {
+            listOf(3).map { x -> x + it }
+        }
+    }
+}
+"#;
+        let Some(starts) = starts_1x(code) else { return };
+        assert_eq!(starts, [(3, 27)]);
+        let issues = crate::rules::detekt::test_util::lint_typed(super::provider(), "", code).unwrap();
+        assert_eq!(crate::rules::detekt::test_util::starts(&issues), [(3, 27), (6, 27)]);
+    }
+}
+

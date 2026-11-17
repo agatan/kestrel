@@ -9,14 +9,49 @@ use crate::psi::Psi;
 #[allow(unused_imports)]
 use crate::rules::detekt::typed_util::*;
 
-crate::simple_typed_rule!(MapGetWithNotNullAssertionOperator, "MapGetWithNotNullAssertionOperator", "potential-bugs", "map.get() with not-null assertion operator (!!) can result in a NullPointerException. Consider usage of map.getValue(), map.getOrDefault() or map.getOrElse() instead.", true, |ctx, sem, _meta| {
-    let t = ctx.tree;
-    for &e in ctx.nodes(POSTFIX_EXPRESSION) {
-        if t.operation_token(e) == Some(EXCLEXCL) && is_map_get(t, sem, e) {
-            ctx.report(e, "map.get() with not-null assertion operator (!!)");
+pub fn provider() -> crate::rule::RuleProvider {
+    crate::rule::RuleProvider {
+        meta: crate::rule::RuleMeta {
+            id: "MapGetWithNotNullAssertionOperator",
+            rule_set: "potential-bugs",
+            description: "map.get() with not-null assertion operator (!!) can result in a NullPointerException. Consider usage of map.getValue(), map.getOrDefault() or map.getOrElse() instead.",
+            active_by_default: true,
+            requires_types: true,
+            autocorrect: false,
+        },
+        create: |meta, config| Box::new(MapGetWithNotNullAssertionOperator { meta: meta.clone(), detekt1: crate::detekt1::emulates_1x(config) }),
+    }
+}
+
+struct MapGetWithNotNullAssertionOperator {
+    meta: crate::rule::RuleMeta,
+    /// detekt 1.23.8: [`is_map_get_1x`].
+    detekt1: bool,
+}
+
+impl crate::rule::Rule for MapGetWithNotNullAssertionOperator {
+    fn meta(&self) -> &crate::rule::RuleMeta {
+        &self.meta
+    }
+
+    fn check(&self, ctx: &mut crate::rule::FileContext<'_>) {
+        let Some(sem) = ctx.semantic() else { return };
+        let t = ctx.tree;
+        for &e in ctx.nodes(POSTFIX_EXPRESSION) {
+            if t.operation_token(e) == Some(EXCLEXCL) && if self.detekt1 { is_map_get_1x(t, sem, e) } else { is_map_get(t, sem, e) } {
+                ctx.report(e, "map.get() with not-null assertion operator (!!)");
+            }
         }
     }
-});
+}
+
+/// detekt 1.23.8 `isMapGet()`: `baseExpression.getResolvedCall()?.resultingDescriptor?.fqNameSafe
+/// == kotlin.collections.Map.get`. K1 names a fake override after the class it is in, so the
+/// call's dispatch receiver is a `Map` itself, not a subtype (`MutableMap`, `HashMap`, ...).
+fn is_map_get_1x(t: &ktrs_syntax::SyntaxTree, sem: ktrs_semantic::Semantic<'_>, postfix: ktrs_syntax::NodeId) -> bool {
+    let Some(get) = t.unary_base(postfix).and_then(|b| sem.call(b)).filter(|c| c.kind() == ktrs_semantic::CallKind::Function) else { return false };
+    get.symbol().info().name == "get" && get.dispatch_receiver().and_then(|r| r.fq_name()).as_deref() == Some("kotlin.collections.Map")
+}
 
 /// `KtPostfixExpression.isMapGet()`.
 fn is_map_get(t: &ktrs_syntax::SyntaxTree, sem: ktrs_semantic::Semantic<'_>, postfix: ktrs_syntax::NodeId) -> bool {
@@ -137,4 +172,26 @@ fun f() {
     map[0]!!
 }"#, 0);
 
+    /// detekt-cli 1.23.8 reports `a["x"]!!`, `a.get("x")!!` and `mapOf(...)["x"]!!` only.
+    #[test]
+    fn detekt1_reports_only_map_get_itself() {
+        let code = r#"class Paths : java.util.LinkedHashMap<String, Int>()
+
+class MyMap(m: Map<String, Int>) : Map<String, Int> by m
+
+fun f(a: Map<String, Int>, b: MutableMap<String, Int>, c: HashMap<String, Int>, d: Paths, e: MyMap, g: java.util.HashMap<String, Int>) {
+    println(a["x"]!!)
+    println(b["x"]!!)
+    println(c["x"]!!)
+    println(d["x"]!!)
+    println(e["x"]!!)
+    println(a.get("x")!!)
+    println(g["x"]!!)
+    println(mapOf("x" to 1)["x"]!!)
 }
+"#;
+        let Some(issues) = crate::rules::detekt::test_util::lint_typed_1x(super::provider(), "", code) else { return };
+        assert_eq!(crate::rules::detekt::test_util::starts(&issues), [(6, 13), (11, 13), (13, 13)]);
+    }
+}
+

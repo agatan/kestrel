@@ -22,12 +22,14 @@ pub fn provider() -> RuleProvider {
             requires_types: false,
             autocorrect: true,
         },
-        create: |meta, _config: &Config| Box::new(SpacingAroundParens { meta: meta.clone() }),
+        create: |meta, config: &Config| Box::new(SpacingAroundParens { meta: meta.clone(), detekt1: crate::detekt1::emulates_1x(config) }),
     }
 }
 
 struct SpacingAroundParens {
     meta: RuleMeta,
+    /// detekt-formatting 1.23.8 wraps ktlint 0.50.0: [`ktlint_050_spacing`].
+    detekt1: bool,
 }
 
 fn kind_is(tree: &SyntaxTree, node: Option<NodeId>, kind: ktrs_syntax::SyntaxKind) -> bool {
@@ -125,6 +127,33 @@ fn is_unexpected_spacing_after(tree: &SyntaxTree, node: NodeId, next_leaf: Optio
         || (tree.is_white_space_with_newline(next_leaf) && kind_is(tree, after, RPAR))
 }
 
+/// `(spacingBefore, spacingAfter)` of ktlint 0.50.0's `SpacingAroundParensRule`: no newline
+/// cases, and spacing before `(` only after an identifier (not in a function type), `super` or a
+/// primary constructor's keyword, in a parameter or argument list.
+fn ktlint_050_spacing(tree: &SyntaxTree, node: NodeId, prev_leaf: Option<NodeId>, next_leaf: Option<NodeId>) -> (bool, bool) {
+    let prev_ws = prev_leaf.filter(|p| tree.is_white_space_without_newline(*p));
+    let before_ws = prev_ws.and_then(|p| tree.kt_prev_leaf(p));
+    let parent = tree.parent(node);
+    let before = prev_ws.is_some()
+        && if tree.kind(node) == LPAR {
+            ((kind_is(tree, before_ws, IDENTIFIER) && !kind_is(tree, parent.and_then(|p| tree.parent(p)), FUNCTION_TYPE))
+                || kind_is(tree, before_ws, SUPER_KEYWORD)
+                || kind_is(tree, before_ws.and_then(|l| tree.parent(l)), PRIMARY_CONSTRUCTOR))
+                && parent.is_some_and(|p| matches!(tree.kind(p), VALUE_PARAMETER_LIST | VALUE_ARGUMENT_LIST))
+        } else {
+            !kind_is(tree, before_ws, LPAR)
+        };
+    let after_ws = next_leaf.and_then(|n| tree.kt_next_leaf(n));
+    let after = next_leaf.is_some_and(|n| tree.is_white_space(n))
+        && if tree.kind(node) == LPAR {
+            let n = next_leaf.expect("checked");
+            (!tree.text_contains(n, '\n') || kind_is(tree, after_ws, RPAR)) && !after_ws.is_some_and(|a| matches!(tree.kind(a), EOL_COMMENT | BLOCK_COMMENT | DOC_COMMENT))
+        } else {
+            tree.is_white_space_without_newline(next_leaf.expect("checked")) && kind_is(tree, after_ws, RPAR)
+        };
+    (before, after)
+}
+
 impl Rule for SpacingAroundParens {
     fn meta(&self) -> &RuleMeta {
         &self.meta
@@ -136,8 +165,11 @@ impl Rule for SpacingAroundParens {
             for &node in ctx.nodes(kind) {
                 let prev_leaf = tree.kt_prev_leaf(node);
                 let next_leaf = tree.kt_next_leaf(node);
-                let spacing_before = is_unexpected_spacing_before(tree, node, prev_leaf);
-                let spacing_after = is_unexpected_spacing_after(tree, node, next_leaf);
+                let (spacing_before, spacing_after) = if self.detekt1 {
+                    ktlint_050_spacing(tree, node, prev_leaf, next_leaf)
+                } else {
+                    (is_unexpected_spacing_before(tree, node, prev_leaf), is_unexpected_spacing_after(tree, node, next_leaf))
+                };
                 // Both flags imply the respective whitespace leaf exists.
                 match (prev_leaf.filter(|_| spacing_before), next_leaf.filter(|_| spacing_after)) {
                     (Some(p), Some(n)) => emit_with_fix(ctx, node, tree.start(node), format!("Unexpected spacing around \"{text}\""), || {
@@ -447,4 +479,15 @@ val typeParameter2: (@Foo() () -> Unit) -> Unit = { { } }"#;
         ]);
         t.assert_formatted(formattedcode);
     }
+
+    /// detekt-cli 1.23.8 with detekt-formatting (ktlint 0.50.0) reports `Bar (`, `g (` and `h( )`,
+    /// not the `(` after a newline.
+    #[test]
+    fn detekt1_uses_ktlint_050() {
+        let code = "open class Bar(a: String)\n\nclass Foo : Bar (\"x\")\n\nfun f(a: Int, b: Int): Int {\n    val x = if\n        (a == b) {\n        1\n    } else {\n        2\n    }\n    return x\n}\n\nfun g (a: Int) = a\n\nfun h( ) = 1\n";
+        let issues = crate::detekt1::test_lint_issues("", true, true, code);
+        let parens: Vec<(u32, u32)> = issues.iter().filter(|i| i.finding.rule == "SpacingAroundParens").map(|i| (i.line, i.column)).collect();
+        assert_eq!(parens, [(3, 16), (15, 6), (17, 7)]);
+    }
 }
+

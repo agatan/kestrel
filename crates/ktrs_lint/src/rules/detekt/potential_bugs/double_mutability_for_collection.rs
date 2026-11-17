@@ -33,13 +33,16 @@ pub fn provider() -> RuleProvider {
             requires_types: true,
             autocorrect: false,
         },
-        create: |meta, config: &Config| Box::new(DoubleMutabilityForCollection { meta: meta.clone(), mutable_types: config.str_list_or("mutableTypes", DEFAULT_MUTABLE_TYPES) }),
+        create: |meta, config: &Config| Box::new(DoubleMutabilityForCollection { meta: meta.clone(), mutable_types: config.str_list_or("mutableTypes", DEFAULT_MUTABLE_TYPES), detekt1: crate::detekt1::emulates_1x(config) }),
     }
 }
 
 struct DoubleMutabilityForCollection {
     meta: RuleMeta,
     mutable_types: Vec<String>,
+    /// detekt 1.23.8 reports `Entity.from(property)` (`DoubleMutabilityForCollection.visitProperty`
+    /// of 1.23.8): the whole property, from its KDoc or first modifier.
+    detekt1: bool,
 }
 
 impl Rule for DoubleMutabilityForCollection {
@@ -59,6 +62,10 @@ impl Rule for DoubleMutabilityForCollection {
             if self.mutable_types.iter().any(|m| *m == fq) {
                 let name = t.name(p).unwrap_or("");
                 let message = format!("Variable {name} is declared as `var` with a mutable type {fq}. Consider using `val` or an immutable collection or value type");
+                if self.detekt1 {
+                    ctx.report(p, message);
+                    continue;
+                }
                 // `Entity.from(valOrVarKeyword, property)`.
                 match t.children(p).find(|c| matches!(t.kind(*c), VAR_KEYWORD | VAL_KEYWORD)) {
                     Some(k) => {
@@ -285,4 +292,13 @@ class MyClass {
     var myState by remember { mutableStateOf("foo") }
 }"#, 0);
 
+    #[test]
+    fn detekt1_reports_the_whole_property() {
+        let code = "class C {\n    /** Doc. */\n    private var list = mutableListOf(1)\n}\n";
+        let Some(issues) = crate::rules::detekt::test_util::lint_typed_1x(super::provider(), "", code) else { return };
+        assert_eq!(crate::rules::detekt::test_util::starts(&issues), [(2, 5)]);
+        let issues = crate::rules::detekt::test_util::lint_typed(super::provider(), "", code).unwrap();
+        assert_eq!(crate::rules::detekt::test_util::starts(&issues), [(3, 13)]);
+    }
 }
+

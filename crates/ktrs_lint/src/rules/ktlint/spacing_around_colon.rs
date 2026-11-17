@@ -22,12 +22,16 @@ pub fn provider() -> RuleProvider {
             requires_types: false,
             autocorrect: true,
         },
-        create: |meta, _config: &Config| Box::new(SpacingAroundColon { meta: meta.clone() }),
+        create: |meta, config: &Config| Box::new(SpacingAroundColon { meta: meta.clone(), detekt1: crate::detekt1::emulates_1x(config) }),
     }
 }
 
 struct SpacingAroundColon {
     meta: RuleMeta,
+    /// detekt-formatting 1.23.8 wraps ktlint 0.50.0, whose rule skips colons in annotations
+    /// (`if (node.isPartOf(ANNOTATION) || node.isPartOf(ANNOTATION_ENTRY)) return`, ktlint
+    /// issue 2093).
+    detekt1: bool,
 }
 
 /// `spacingBefore`.
@@ -128,6 +132,9 @@ impl Rule for SpacingAroundColon {
     fn check(&self, ctx: &mut FileContext<'_>) {
         let tree = ctx.tree;
         for &node in ctx.nodes(COLON) {
+            if self.detekt1 && tree.ancestors(node).any(|a| matches!(tree.kind(a), ANNOTATION | ANNOTATION_ENTRY)) {
+                continue;
+            }
             // removeUnexpectedNewlineBefore
             if let Some(prev_leaf) = tree.kt_prev_leaf(node).filter(|p| tree.is_white_space_with_newline(*p)) {
                 emit_with_fix(ctx, node, tree.start(prev_leaf), "Unexpected newline before \":\"", || {
@@ -538,4 +545,14 @@ fun foo4(): Int {
         ]);
         t.assert_formatted(formattedcode);
     }
+
+    /// detekt-cli 1.23.8 with detekt-formatting reports only the colon of `y`.
+    #[test]
+    fn detekt1_skips_colons_in_annotations() {
+        let code = "@file: Suppress(\"x\")\n\npackage p\n\n@field: Deprecated(\"x\")\nval y:Int = 1\n";
+        let issues = crate::detekt1::test_lint_issues("", true, true, code);
+        let colon: Vec<(u32, u32)> = issues.iter().filter(|i| i.finding.rule == "SpacingAroundColon").map(|i| (i.line, i.column)).collect();
+        assert_eq!(colon, [(6, 7)]);
+    }
 }
+

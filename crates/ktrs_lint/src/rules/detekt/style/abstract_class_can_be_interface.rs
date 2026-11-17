@@ -28,13 +28,17 @@ pub fn provider() -> RuleProvider {
             requires_types: true,
             autocorrect: false,
         },
-        create: |meta, config: &Config| Box::new(AbstractClassCanBeInterface { meta: meta.clone(), ignore_sealed_classes: config.bool_or("ignoreSealedClasses", false) }),
+        create: |meta, config: &Config| {
+            Box::new(AbstractClassCanBeInterface { meta: meta.clone(), ignore_sealed_classes: config.bool_or("ignoreSealedClasses", false), detekt1: Detekt1::of(config) })
+        },
     }
 }
 
 struct AbstractClassCanBeInterface {
     meta: RuleMeta,
     ignore_sealed_classes: bool,
+    /// detekt 1.x: [`detekt1_verdict`] of `style:UnnecessaryAbstractClass`.
+    detekt1: Option<Detekt1>,
 }
 
 impl Rule for AbstractClassCanBeInterface {
@@ -46,7 +50,18 @@ impl Rule for AbstractClassCanBeInterface {
         let Some(sem) = ctx.semantic() else { return };
         let t = ctx.tree;
         let mut found = Vec::new();
+        if let Some(d1) = &self.detekt1 {
+            let excluder = AnnotationExcluder::new(t, &d1.exclude_annotated_classes);
+            for &class in ctx.nodes(CLASS) {
+                if detekt1_verdict(t, sem, &excluder, class) == Some(Detekt1Verdict::NoConcreteMember) {
+                    found.push((class, t.name_identifier(class).expect("a verdict needs a name"), NO_CONCRETE_MEMBER));
+                }
+            }
+        }
         for &class in ctx.nodes(CLASS) {
+            if self.detekt1.is_some() {
+                break;
+            }
             let Some(name) = t.name_identifier(class) else { continue };
             let should_check = if t.is_interface(class) || is_local_class(t, class) {
                 false
@@ -133,6 +148,63 @@ fn check_members(t: &SyntaxTree, sem: Semantic<'_>, class: NodeId, members: &[No
         return false;
     }
     concrete_members.is_empty() && !has_inherited_member(t, sem, class, false)
+}
+
+/// The 1.x config of `style:UnnecessaryAbstractClass` (`excludeAnnotatedClasses`, deprecated in
+/// 1.23 and removed in 2.0: `.` literal, `*` any).
+pub(super) struct Detekt1 {
+    pub(super) exclude_annotated_classes: Vec<regex::Regex>,
+}
+
+impl Detekt1 {
+    pub(super) fn of(config: &Config) -> Option<Detekt1> {
+        crate::detekt1::emulates_1x(config).then(|| Detekt1 {
+            exclude_annotated_classes: config
+                .str_list_or("excludeAnnotatedClasses", &[])
+                .iter()
+                .map(|g| regex::Regex::new(&g.replace('.', "\\.").replace('*', ".*")).expect("an escaped glob is a valid regex"))
+                .collect(),
+        })
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Detekt1Verdict {
+    NoConcreteMember,
+    NoAbstractMember,
+}
+
+/// detekt 1.23.8 `UnnecessaryAbstractClass.check()`, which 2.0 split into
+/// `AbstractClassCanBeInterface` (`noConcreteMember`) and `AbstractClassCanBeConcreteClass`
+/// (`noAbstractMember`): only classes with the `abstract` modifier (not sealed, also local
+/// ones), and open members are concrete.
+pub(super) fn detekt1_verdict(t: &SyntaxTree, sem: Semantic<'_>, excluder: &AnnotationExcluder<'_>, class: NodeId) -> Option<Detekt1Verdict> {
+    t.name_identifier(class)?;
+    if excluder.should_exclude(t, Some(sem), class) || t.is_interface(class) || !t.is_abstract(class) {
+        return None;
+    }
+    let members = members(t, class);
+    if !members.is_empty() {
+        let (abstract_members, concrete_members): (Vec<NodeId>, Vec<NodeId>) = members.iter().partition(|m| t.is_abstract(**m));
+        return if abstract_members.is_empty() && !has_inherited_member(t, sem, class, true) {
+            Some(Detekt1Verdict::NoAbstractMember)
+        } else if abstract_members.iter().any(|m| t.is_internal(*m) || t.is_protected(*m)) || has_constructor_parameter(t, class) {
+            None
+        } else if concrete_members.is_empty() && !has_inherited_member(t, sem, class, false) {
+            Some(Detekt1Verdict::NoConcreteMember)
+        } else {
+            None
+        };
+    }
+    // `isAnyParentAbstract()`: some supertype is not an interface.
+    let any_parent_abstract = || sem.declaration(class).is_some_and(|c| c.supertypes().into_iter().any(|s| !s.is_any() && s.class_symbol().is_some_and(|k| k.kind() != ktrs_semantic::SymbolKind::Interface)));
+    if has_inherited_member(t, sem, class, true) && any_parent_abstract() {
+        None
+    } else if !has_constructor_parameter(t, class) {
+        Some(Detekt1Verdict::NoConcreteMember)
+    } else {
+        Some(Detekt1Verdict::NoAbstractMember)
+    }
 }
 
 // Port of detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/AbstractClassCanBeInterfaceSpec.kt
@@ -421,4 +493,51 @@ sealed class Result {
     data class FirstType(val first: String) : MySerializable()
     data class SecondType(val second: Int) : MySerializable()
 }"#, 1);
+
+    /// detekt-cli 1.23.8 (Kotlin 2.0.21 stdlib) reports `V`, `Q` and `R` of this file as
+    /// `UnnecessaryAbstractClass`: not the sealed class, and `P` has the concrete (open) `a`.
+    #[test]
+    fn detekt1_unnecessary_abstract_class() {
+        let code = r#"interface D {
+    val name: String
+    val x: Boolean get() = true
+    fun f(): String
 }
+
+abstract class V(override val name: String) : D {
+    override fun f() = ""
+    fun g() = 1
+}
+
+abstract class P {
+    open fun a(): String = "x"
+    abstract fun b(): String
+}
+
+sealed class S {
+    data class A(val a: Int) : S()
+}
+
+abstract class Q {
+    abstract fun b(): String
+}
+
+abstract class R {
+    fun c() = 1
+}
+
+@Deprecated("x")
+abstract class Excluded {
+    abstract fun b(): String
+}
+"#;
+        let lint = |p: crate::rule::RuleProvider, cfg: &str| crate::rules::detekt::test_util::lint_typed_1x(p, cfg, code).map(|i| crate::rules::detekt::test_util::starts(&i));
+        let Some(interface) = lint(super::provider(), "") else { return };
+        assert_eq!(interface, [(21, 16), (30, 16)]);
+        assert_eq!(lint(super::provider(), "excludeAnnotatedClasses: ['Deprecated']").unwrap(), [(21, 16)]);
+        assert_eq!(lint(crate::rules::detekt::style::abstract_class_can_be_concrete_class::provider(), "").unwrap(), [(7, 16), (25, 16)]);
+        let issues = crate::rules::detekt::test_util::lint_typed(super::provider(), "", code).unwrap();
+        assert_eq!(crate::rules::detekt::test_util::starts(&issues), [(12, 16), (17, 14), (21, 16), (30, 16)]);
+    }
+}
+

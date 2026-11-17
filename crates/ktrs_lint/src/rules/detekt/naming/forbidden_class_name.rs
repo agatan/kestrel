@@ -27,7 +27,9 @@ pub fn provider() -> RuleProvider {
                     JavaRegex::new(&pattern).unwrap_or_else(|e| invalid_config(meta, "forbiddenName", format!("invalid pattern {p:?}: {e}")))
                 })
                 .collect();
-            Box::new(ForbiddenClassName { meta: meta.clone(), forbidden_name })
+            let detekt1 = crate::detekt1::emulates_1x(config)
+                .then(|| config.str_list_or("forbiddenName", &[]).iter().map(|n| { let n = n.strip_prefix('*').unwrap_or(n); n.strip_suffix('*').unwrap_or(n).to_owned() }).collect());
+            Box::new(ForbiddenClassName { meta: meta.clone(), forbidden_name, detekt1 })
         },
     }
 }
@@ -35,6 +37,9 @@ pub fn provider() -> RuleProvider {
 struct ForbiddenClassName {
     meta: RuleMeta,
     forbidden_name: Vec<JavaRegex>,
+    /// detekt 1.23.8: `forbiddenName` entries without a leading and trailing `*` that the name
+    /// contains, ignoring case (`ForbiddenClassName` of 1.23.8; 2.0 matches globs).
+    detekt1: Option<Vec<String>>,
 }
 
 /// detekt-psi-utils `String.pathGlobToRegex()`: `.` is escaped, `*` → `.*`, `?` → `.`.
@@ -52,16 +57,21 @@ impl Rule for ForbiddenClassName {
             return;
         }
         let t = ctx.tree;
-        // `visitClassOrObject` also visits enum entries (`KtEnumEntry` is a `KtClass`).
-        for kind in [CLASS, OBJECT_DECLARATION, ENUM_ENTRY] {
+        for kind in [CLASS, OBJECT_DECLARATION] {
             for &class in ctx.nodes(kind) {
+                if !super::util::visited_without_super(t, class) {
+                    continue;
+                }
                 let Some(name) = class_or_object_name(t, class) else { continue };
-                let forbidden: Vec<&str> = self.forbidden_name.iter().filter(|r| r.matches(name)).map(JavaRegex::as_str).collect();
+                let (forbidden, verb): (Vec<&str>, &str) = match &self.detekt1 {
+                    Some(parts) => (parts.iter().filter(|p| name.to_lowercase().contains(&p.to_lowercase())).map(String::as_str).collect(), "contains"),
+                    None => (self.forbidden_name.iter().filter(|r| r.matches(name)).map(JavaRegex::as_str).collect(), "matches"),
+                };
                 if forbidden.is_empty() {
                     continue;
                 }
                 let (start, end) = name_range(t, class);
-                ctx.report_range(class, start, end, format!("Class name {name} is forbidden as it matches: {}", forbidden.join(", ")));
+                ctx.report_range(class, start, end, format!("Class name {name} is forbidden as it {verb}: {}", forbidden.join(", ")));
             }
         }
     }
@@ -124,4 +134,17 @@ mod tests {
     fn does_not_treat_pattern_as_a_substring() {
         assert!(lint_with(super::provider(), "forbiddenName: ['Manager']", "class TestManagerUtil {}").is_empty());
     }
+
+    /// detekt-cli 1.23.8 with `forbiddenName: ["_", "*top"]` reports `bad_Top` (`_, top`) and
+    /// `local_Class` (`_`), not the declarations inside classes (the visitor does not descend).
+    #[test]
+    fn detekt1_forbids_contained_names() {
+        let code = "class Outer {\n    class nested_Class\n}\n\nclass bad_Top\n\nfun f() {\n    class local_Class\n    println(local_Class())\n}\n";
+        let issues = crate::rules::detekt::test_util::lint_1x(super::provider(), "forbiddenName: ['_', '*top']", code);
+        assert_eq!(
+            crate::rules::detekt::test_util::messages(&issues),
+            ["Class name bad_Top is forbidden as it contains: _, top", "Class name local_Class is forbidden as it contains: _"]
+        );
+    }
 }
+
