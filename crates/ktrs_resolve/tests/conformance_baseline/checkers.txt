@@ -1481,7 +1481,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/j+k/arrayOfStarParametr
 VERDICT missed-error compiler/testData/diagnostics/tests/j+k/brokenCode/classDuplicates.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/j+k/collectionOverrides/containsAll.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/j+k/collectorInference.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/j+k/differentFilename.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/j+k/fieldOverridesFieldOfDifferentType.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/j+k/invisibleFake.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/j+k/invisibleFake2.kt x1
@@ -1559,7 +1558,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/platformTypes/noAnnotat
 VERDICT missed-error compiler/testData/diagnostics/tests/platformTypes/safeCall.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/problems/kt12610.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/problems/kt34064.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/problems/multipleJavaClassesInOneFile.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/properties/inferenceFromGetters/blockBodyGetter.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/properties/inferenceFromGetters/members.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/properties/inferenceFromGetters/topLevel.kt x1

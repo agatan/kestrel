@@ -723,9 +723,6 @@ FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/underscore
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/underscoredTypeInForbiddenPositions.kt:849 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/underscoredTypeInForbiddenPositions.kt:877 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/underscoredTypeInForbiddenPositions.kt:895 x2
-FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/j+k/differentFilename.kt:27 x1
-FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/j+k/differentFilename.kt:43 x1
-FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/j+k/differentFilename.kt:57 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/j+k/kt79138_javaClassAnnotatedWithMetadata/differentModulesWithKind.kt:20 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/j+k/purelyImplementedSupertype.kt:1219 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/j+k/purelyImplementedSupertype.kt:973 x1
@@ -746,7 +743,6 @@ FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/problems/kt53910.kt:
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/problems/kt53910.kt:645 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/problems/kt53910.kt:707 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/problems/kt53910.kt:777 x1
-FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/problems/multipleJavaClassesInOneFile.kt:66 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/problems/typeArgumentsOnThis.kt:64 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/problems/typeArgumentsOnThis.kt:86 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/qualifiedExpression/nullCalleeExpression.kt:77 x1
