@@ -1466,6 +1466,13 @@ impl ResolutionHost for BodyResolver {
         self.expr_of(r).expect("live expression").source
     }
 
+    fn is_trailing_lambda_on_new_line(&self, r: ExprRef) -> bool {
+        let (body, e) = self.deref_xref(r);
+        let Some(arena) = self.arena_of(body) else { return false };
+        let Some(ExprKind::AnonymousFunction(d)) = arena.exprs.get(e.idx()).map(|x| &x.kind) else { return false };
+        matches!(&arena.decls[d.idx()].kind, DeclKind::AnonymousFunction(f) if f.is_trailing_lambda_on_new_line)
+    }
+
     fn anonymous_function_value_parameters(&self, r: ExprRef) -> Option<Vec<(Option<TypeId>, Source)>> {
         let (body, e) = self.deref_xref(r);
         let arena = self.arena_of(body)?;

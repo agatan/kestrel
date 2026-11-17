@@ -2648,11 +2648,8 @@ FP NAMED_PARAMETER_NOT_FOUND compiler/testData/diagnostics/tests/contextParamete
 FP NAMED_PARAMETER_NOT_FOUND compiler/testData/diagnostics/tests/contextParameters/explicit/disabled.kt:290 x1
 FP NAMED_PARAMETER_NOT_FOUND compiler/testData/diagnostics/tests/dynamicTypes/withInvisibleSynthesized.kt:123 x1
 FP NAMED_PARAMETER_NOT_FOUND compiler/testData/diagnostics/tests/dynamicTypes/withInvisibleSynthesized.kt:98 x1
-FP NAMED_PARAMETER_NOT_FOUND compiler/testData/diagnostics/tests/noValueForParameterOfLambda.kt:238 x1
 FP NAMED_PARAMETER_NOT_FOUND compiler/testData/diagnostics/tests/noValueForParameterOfLambda.kt:339 x1
 FP NAMED_PARAMETER_NOT_FOUND compiler/testData/diagnostics/tests/noValueForParameterOfLambda.kt:462 x1
-FP NAMED_PARAMETER_NOT_FOUND compiler/testData/diagnostics/tests/override/parameterNames/invokeInFunctionClass.kt:601 x1
-FP NAMED_PARAMETER_NOT_FOUND compiler/testData/diagnostics/tests/override/parameterNames/invokeInFunctionClass.kt:671 x1
 FP NONE_APPLICABLE compiler/testData/diagnostics/tests/callableReference/function/extensionToSupertype.kt:274 x1
 FP NONE_APPLICABLE compiler/testData/diagnostics/tests/collectionLiterals/cfg/clArgumentInfluencesOverload.kt:326 x1
 FP NONE_APPLICABLE compiler/testData/diagnostics/tests/collectionLiterals/cfg/nonCLArgumentInfluencesOverloadForCL.kt:206 x1
@@ -2779,11 +2776,8 @@ FP NO_VALUE_FOR_PARAMETER compiler/testData/diagnostics/tests/enum/constructorWi
 FP NO_VALUE_FOR_PARAMETER compiler/testData/diagnostics/tests/inference/nonFunctionalExpectedTypeForLambdaArgument.kt:430 x1
 FP NO_VALUE_FOR_PARAMETER compiler/testData/diagnostics/tests/inference/pcla/issues/kt67993.kt:13813 x1
 FP NO_VALUE_FOR_PARAMETER compiler/testData/diagnostics/tests/inference/pcla/issues/kt67993.kt:14174 x1
-FP NO_VALUE_FOR_PARAMETER compiler/testData/diagnostics/tests/noValueForParameterOfLambda.kt:228 x1
 FP NO_VALUE_FOR_PARAMETER compiler/testData/diagnostics/tests/noValueForParameterOfLambda.kt:329 x1
 FP NO_VALUE_FOR_PARAMETER compiler/testData/diagnostics/tests/noValueForParameterOfLambda.kt:452 x1
-FP NO_VALUE_FOR_PARAMETER compiler/testData/diagnostics/tests/override/parameterNames/invokeInFunctionClass.kt:599 x1
-FP NO_VALUE_FOR_PARAMETER compiler/testData/diagnostics/tests/override/parameterNames/invokeInFunctionClass.kt:664 x1
 FP NO_VALUE_FOR_PARAMETER compiler/testData/diagnostics/tests/problems/invalidCode.kt:95 x1
 FP NO_VALUE_FOR_PARAMETER compiler/testData/diagnostics/tests/qualifiedExpression/calleeExpressionAsCallExpression.kt:52 x1
 FP NO_VALUE_FOR_PARAMETER compiler/testData/diagnostics/tests/regressions/kt13685.kt:120 x1
@@ -2792,9 +2786,6 @@ FP TOO_MANY_ARGUMENTS compiler/testData/diagnostics/tests/companionBlocks/implic
 FP TOO_MANY_ARGUMENTS compiler/testData/diagnostics/tests/companionBlocks/implicitInvokeLfEnabled.kt:698 x1
 FP TOO_MANY_ARGUMENTS compiler/testData/diagnostics/tests/companionExtensions/implicitInvokeLfEnabled.kt:483 x1
 FP TOO_MANY_ARGUMENTS compiler/testData/diagnostics/tests/expressionsInQaSelectorsCornerCases.kt:167 x1
-FP TOO_MANY_ARGUMENTS compiler/testData/diagnostics/tests/resolve/newLineLambda.kt:1959 x1
-FP TOO_MANY_ARGUMENTS compiler/testData/diagnostics/tests/resolve/newLineLambda.kt:437 x1
-FP TOO_MANY_ARGUMENTS compiler/testData/diagnostics/tests/resolve/newLineLambda.kt:483 x1
 FP TYPE_INFERENCE_ONLY_INPUT_TYPES_ERROR compiler/testData/diagnostics/tests/controlStructures/kt1075.kt:149 x1
 FP TYPE_INFERENCE_ONLY_INPUT_TYPES_ERROR compiler/testData/diagnostics/tests/controlStructures/kt1075.kt:201 x1
 FP TYPE_INFERENCE_ONLY_INPUT_TYPES_ERROR compiler/testData/diagnostics/tests/j+k/collectionOverrides/commonCollections.kt:114 x1
@@ -3712,8 +3703,6 @@ FP UNSAFE_CALLABLE_REFERENCE compiler/testData/diagnostics/tests/callableReferen
 FP UNSAFE_CALLABLE_REFERENCE compiler/testData/diagnostics/tests/callableReference/nullableMarkAndStatics/companionExtensions.kt:205 x1
 FP UNSAFE_CALLABLE_REFERENCE compiler/testData/diagnostics/tests/callableReference/nullableMarkAndStatics/companionExtensions.kt:222 x1
 FP UNSAFE_IMPLICIT_INVOKE_CALL compiler/testData/diagnostics/testsWithStdLib/smartcasts/unsoundSmartcast.kt:792 x1
-FP UNSAFE_OPERATOR_CALL compiler/testData/diagnostics/tests/nullabilityAndSmartCasts/kt362.kt:223 x1
-FP UNSAFE_OPERATOR_CALL compiler/testData/diagnostics/tests/nullabilityAndSmartCasts/kt362.kt:367 x1
 FP WRONG_NUMBER_OF_TYPE_ARGUMENTS compiler/testData/diagnostics/tests/callableReference/generic/staticsAndCompanionMembers/companionExtensions.kt:277 x1
 FP WRONG_NUMBER_OF_TYPE_ARGUMENTS compiler/testData/diagnostics/tests/callableReference/generic/staticsAndCompanionMembers/companionExtensions.kt:303 x1
 FP WRONG_NUMBER_OF_TYPE_ARGUMENTS compiler/testData/diagnostics/tests/callableReference/generic/staticsAndCompanionMembers/companionExtensions.kt:403 x1

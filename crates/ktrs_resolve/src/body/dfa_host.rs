@@ -195,8 +195,11 @@ impl DfaHost for BodyResolver {
                 }),
             },
             ExprKind::QualifiedAccess { callee, resolved, .. } | ExprKind::Call { callee, resolved, .. } | ExprKind::ComponentCall { callee, resolved, .. } => {
+                // `FirReference.symbol`: a `FirResolvedErrorReference` is a resolved named
+                // reference too (an invisible member keeps its smart casts).
                 let callee = match callee {
                     Reference::ResolvedNamed { symbol, .. } => self.callee_info(*symbol),
+                    Reference::ResolvedError(e) => self.callee_info(e.symbol),
                     _ => None,
                 };
                 ExprShape::Resolvable {

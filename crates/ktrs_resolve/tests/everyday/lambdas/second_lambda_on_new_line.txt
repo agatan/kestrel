@@ -1,0 +1,1 @@
+error: 9:5 [UNEXPECTED_TRAILING_LAMBDA_ON_A_NEW_LINE] Expression is treated as a trailing lambda argument; consider separating it from the call with semicolon.
