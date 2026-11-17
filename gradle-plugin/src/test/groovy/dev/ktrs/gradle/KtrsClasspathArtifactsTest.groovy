@@ -148,6 +148,28 @@ class KtrsClasspathArtifactsTest {
         model.compilations.each { assertTrue(it.toString(), it.error.contains('dev.ktrs.absent:absent:1.0')) }
     }
 
+    /**
+     * kapt's stub generation tasks subclass KotlinCompile but are not compilations kotlinc reports
+     * on (their sources lack what other tasks generate for the real compile): not exported.
+     */
+    @Test void kaptStubGenerationIsNotACompilation() {
+        new File(temporary.root, 'settings.gradle').text = """
+            pluginManagement { repositories { gradlePluginPortal(); mavenCentral() } }
+            dependencyResolutionManagement { repositories { mavenCentral() } }
+            rootProject.name = 'fixture'
+        """
+        new File(temporary.root, 'build.gradle').text = """
+            plugins {
+                id 'dev.ktrs'
+                id 'org.jetbrains.kotlin.jvm' version '${ClasspathArtifactFixture.KOTLIN}'
+                id 'org.jetbrains.kotlin.kapt' version '${ClasspathArtifactFixture.KOTLIN}'
+            }
+        """
+        def result = runner('ktrsModel').build()
+        def model = new JsonSlurper().parse(new File(temporary.root, 'build/ktrs/model.json'))
+        assertEquals(result.output, ['compileKotlin', 'compileTestKotlin'], model.compilations*.task.sort())
+    }
+
     private ClasspathArtifactFixture fixture() {
         def binary = new File(System.getProperty('ktrs.testBinary'))
         Assume.assumeTrue("ktrs binary not built: ${binary}".toString(), binary.canExecute())
