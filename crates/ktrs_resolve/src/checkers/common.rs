@@ -66,6 +66,6 @@ fn expression_checkers() -> ExpressionCheckers {
 
 fn type_checkers() -> TypeCheckers {
     TypeCheckers {
-        type_ref: vec![deprecation::deprecated_type_checker, opt_in::opt_in_usage_type_ref_checker, upper_bound::upper_bound_violated_type_checker, redundant_nullable::redundant_nullable_checker, platform_class_mapped::platform_class_mapped_to_kotlin_type_ref_checker, annotation_target::type_annotation_checker, projection_relation::projection_relation_checker],
+        type_ref: vec![deprecation::deprecated_type_checker, opt_in::opt_in_usage_type_ref_checker, upper_bound::upper_bound_violated_type_checker, redundant_nullable::redundant_nullable_checker, platform_class_mapped::platform_class_mapped_to_kotlin_type_ref_checker, annotation_target::type_annotation_checker, projection_relation::projection_relation_checker, super::types::definitely_not_nullable::definitely_not_nullable_checker],
     }
 }
