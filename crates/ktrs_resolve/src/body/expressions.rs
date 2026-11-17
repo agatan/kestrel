@@ -1100,6 +1100,10 @@ impl BodyResolver {
             *lvalue = l;
             *rvalue = r;
         }
+        // `inferenceSession.addSubtypeConstraintIfCompatible(rValue.resolvedType, lValue.resolvedType, variableAssignment)`
+        if let Some(crate::calls::completion::InferenceSession::Pcla(pcla)) = &self.inference_session {
+            pcla.add_subtype_constraint_if_compatible(self.resolved_type(r), self.resolved_type(l));
+        }
         let property = self.variable_symbol_of(self.unwrap_expression(l)).map(crate::dfa::host::DfaSymbol::Callable);
         let (ar, lr, rr) = (self.xref(id), self.xref(l), self.xref(r));
         self.with_dfa(|d, h| d.exit_variable_assignment(h, ar, lr, rr, property));
