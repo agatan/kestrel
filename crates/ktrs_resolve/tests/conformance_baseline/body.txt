@@ -2753,12 +2753,6 @@ FP NONE_APPLICABLE compiler/testData/diagnostics/tests/resolve/nestedCalls/compl
 FP NONE_APPLICABLE compiler/testData/diagnostics/tests/samConversions/arrayAsVarargAfterSamArgumentProhibited.kt:428 x1
 FP NONE_APPLICABLE compiler/testData/diagnostics/tests/samConversions/arrayAsVarargAfterSamArgumentProhibited.kt:596 x1
 FP NONE_APPLICABLE compiler/testData/diagnostics/tests/smartCasts/kt2865.kt:232 x1
-FP NONE_APPLICABLE compiler/testData/diagnostics/testsWithStdLib/coroutines/inlineCrossinline/inlineOrdinaryOfCrossinlineOrdinary.kt:713 x1
-FP NONE_APPLICABLE compiler/testData/diagnostics/testsWithStdLib/coroutines/inlineCrossinline/inlineOrdinaryOfNoinlineOrdinary.kt:725 x1
-FP NONE_APPLICABLE compiler/testData/diagnostics/testsWithStdLib/coroutines/inlineCrossinline/inlineOrdinaryOfOrdinary.kt:697 x1
-FP NONE_APPLICABLE compiler/testData/diagnostics/testsWithStdLib/coroutines/inlineCrossinline/inlineSuspendOfCrossinlineOrdinary.kt:717 x1
-FP NONE_APPLICABLE compiler/testData/diagnostics/testsWithStdLib/coroutines/inlineCrossinline/inlineSuspendOfNoinlineOrdinary.kt:730 x1
-FP NONE_APPLICABLE compiler/testData/diagnostics/testsWithStdLib/coroutines/inlineCrossinline/inlineSuspendOfOrdinary.kt:717 x1
 FP NOT_A_SUPERTYPE compiler/testData/diagnostics/tests/typealias/typeAliasAsSuperQualifier.kt:469 x1
 FP NOT_A_SUPERTYPE compiler/testData/diagnostics/tests/typealias/typeAliasAsSuperQualifier.kt:518 x1
 FP NOT_A_SUPERTYPE compiler/testData/diagnostics/tests/typealias/typeAliasAsSuperQualifier.kt:814 x1

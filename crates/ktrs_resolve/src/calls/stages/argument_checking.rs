@@ -604,7 +604,8 @@ fn should_run_conversion(host: &dyn ResolutionHost, c: &ArgumentContext<'_>) -> 
     if c.anonymous_function_if_return_expression.is_some() {
         return !host.session().supports(LanguageFeature::DoNotRunSuspendConversionForLambdaReturnStatements);
     }
-    !c.is_receiver
+    // Receivers too: `(::f).ext()` with `fun (suspend () -> Unit).ext()` (KT-46288).
+    true
 }
 
 /// `argumentTypeWithCustomConversion` (suspend conversion).

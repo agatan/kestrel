@@ -1,0 +1,1 @@
+error: 6:36 [UNRESOLVED_REFERENCE_WRONG_RECEIVER] Candidate 'fun suspend (Int) -> String.retried(times: Int): suspend (Int) -> String' is inapplicable because of a receiver type mismatch.

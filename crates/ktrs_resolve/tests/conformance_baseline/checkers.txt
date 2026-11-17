@@ -1080,10 +1080,6 @@ FN UPPER_BOUND_VIOLATED compiler/testData/diagnostics/tests/typealias/abbreviate
 FN UPPER_BOUND_VIOLATED compiler/testData/diagnostics/tests/upperBoundViolatedImplicitTypeArgumentsWithBuilders.kt:1982 x1
 FN USAGE_IS_NOT_INLINABLE compiler/testData/diagnostics/tests/contracts/pos/14UserDefined.kt:1277 x1
 FN USAGE_IS_NOT_INLINABLE compiler/testData/diagnostics/tests/contracts/pos/14UserDefined.kt:1445 x1
-FN USAGE_IS_NOT_INLINABLE compiler/testData/diagnostics/testsWithStdLib/coroutines/inlineCrossinline/inlineOrdinaryOfCrossinlineOrdinary.kt:711 x1
-FN USAGE_IS_NOT_INLINABLE compiler/testData/diagnostics/testsWithStdLib/coroutines/inlineCrossinline/inlineOrdinaryOfOrdinary.kt:695 x1
-FN USAGE_IS_NOT_INLINABLE compiler/testData/diagnostics/testsWithStdLib/coroutines/inlineCrossinline/inlineSuspendOfCrossinlineOrdinary.kt:715 x1
-FN USAGE_IS_NOT_INLINABLE compiler/testData/diagnostics/testsWithStdLib/coroutines/inlineCrossinline/inlineSuspendOfOrdinary.kt:715 x1
 FN USELESS_CAST compiler/testData/diagnostics/tests/inference/expectedTypeAdditionalTest.kt:130 x1
 FN USELESS_ELVIS compiler/testData/diagnostics/tests/contextSensitiveResolutionUsingExpectedType/otherExpectedTypePositions/elvisOperator.kt:464 x1
 FN USELESS_ELVIS compiler/testData/diagnostics/tests/contextSensitiveResolutionUsingExpectedType/otherExpectedTypePositions/elvisOperator.kt:519 x1
@@ -1675,7 +1671,6 @@ VERDICT false-error compiler/testData/diagnostics/tests/callResolution/eagerLamb
 VERDICT false-error compiler/testData/diagnostics/tests/callResolution/eagerLambdaAnalysis/sumOfCase.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/callResolution/eagerLambdaAnalysis/typeParameterReturnTypeVsList.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/callResolution/eagerLambdaAnalysis/valueVsUnit.kt x1
-VERDICT false-error compiler/testData/diagnostics/tests/callResolution/suspendCOnversionForReceiver.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/callableReference/bound/controlFlow.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/contextParameters/explicit/vararg.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/contextSensitiveResolutionUsingExpectedType/callArgumentPosition/ambiguouslyImportedInvisible.kt x1
