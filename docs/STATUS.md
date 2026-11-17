@@ -713,10 +713,19 @@ operator: `==` to `=` (diagnostic recall 49.7%). Not re-run: the private referen
 - Instruction count of a cold `ktrs check` (cachegrind, one thread, detekt project) in the nightly
   corpus job: `scripts/ci/instruction_count.sh`, budget in `scripts/ci/instruction_budget.tsv`:
   33,618,149,374 (iter profile); a second run measured +0.02%, tolerance 3%. P3 is complete.
-- Found by CI, open (delegated): the checker suite has `panicked 103` and one shard child aborts
-  (`cases 1100..1200 failed: SIGABRT`), so 100 cases are never scored and the ratchet cannot see
-  them; panics at `session.rs:572` (local class without supertypes), `dfa/cfg/builder.rs:360/415`,
-  `class_variance.rs:248` (type variable in checkVarianceConflict).
+- Conformance crashes (C5): one shard child of the checker suite aborted (a stack overflow on a
+  supertype loop through a substituted dependency class that `breakLoopFor` missed; overflows cannot
+  unwind), so 100 cases were never scored. The runner now bisects a crashed chunk down to single
+  cases, and every panicking / lost case / per-file internal error is a `CRASH <path>` line in the
+  report that the ratchet counts (the checker suite used to drop per-file internal errors silently).
+  Fixed: the overflow (supertypes looked up in the root's session first), local classes asking for a
+  later sibling's supertypes (`session.rs:572`), released raw arenas of accessors/constructors with
+  contracts. Open CRASH lines (checkers 4, body 3, stable 4): PCLA type variables left in declaration
+  return types inside the lambda (`class_variance.rs:248`; needs FirTypeVariablesAfterPCLATransformer
+  over declaration type refs, write-once return types in ktrs), `builder.rs:360` on
+  `lambdaInCallInAnnotation` (kotlinc 2.4.21 fails on it too), `builder.rs:415` in collection-literal
+  tests. Now: checkers TP 9,855 / FP 335 over 10,592; body TP 7,118 / FP 2,092; stable TP 6,835 /
+  FP 1,067; 6,333 tests passed; public corpus unchanged.
 - Stable conformance FP round 2 (51 lines): explicit backing fields (stable since 2.4) through
   smart-cast intersections (`FirOverrideService.compareTo` prefers the property with a field; the field
   lookup stops at intersection overrides), in anonymous objects / local classes / enum entry bodies
