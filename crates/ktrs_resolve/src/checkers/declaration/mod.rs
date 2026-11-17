@@ -13,6 +13,7 @@ pub mod explicit_api;
 pub mod exposed_visibility;
 pub mod extension_shadowed;
 pub mod implementation_mismatch;
+pub mod inconsistent_type_parameters;
 pub mod inline_functions;
 pub mod jvm_annotations;
 pub mod jvm_declarations;

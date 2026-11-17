@@ -1141,7 +1141,6 @@ VERDICT false-error compiler/testData/diagnostics/tests/visibility/packagePrivat
 VERDICT false-error compiler/testData/diagnostics/testsWithStdLib/experimental/useExperimentalOnWholeModule.kt x1
 VERDICT false-error compiler/testData/diagnostics/testsWithStdLib/inference/delegates/kt32249.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/DefaultValueForParameterInFunctionType.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/GenericArgumentConsistency.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/GenericFunctionIsLessSpecific.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/ProjectionOnFunctionArgumentErrror.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/UnderscoreUsageInAnnotation.kt x1
@@ -1198,7 +1197,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/callableReference/resol
 VERDICT missed-error compiler/testData/diagnostics/tests/callableReference/resolve/moreSpecificSimple.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/callableReference/resolve/noFakeDescriptorForObject.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/callableReference/whitespacesInExpression.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/cast/IsErasedAllowForTypeWithIrrelevantMixin.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/cast/bare/AsNullable.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/cast/bare/EitherAs.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/cast/bare/EitherSafeAs.kt x1
@@ -1280,9 +1278,7 @@ VERDICT missed-error compiler/testData/diagnostics/tests/functionLiterals/return
 VERDICT missed-error compiler/testData/diagnostics/tests/functionLiterals/return/LocalReturnInNestedLambda.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/functionLiterals/return/LocalReturnUnit.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/functionLiterals/return/MixedReturnsFromLambda.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/generics/InconsistentTypeParameterBounds.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/generics/bareTypesWithStarProjections.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/generics/conflictingStarAndTypeParameterBounds.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/generics/doNotCaptureSupertype.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/generics/innerClasses/checkBoundsOuter.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/generics/innerClasses/implicitArguments/inStaticScope.kt x1
@@ -1419,9 +1415,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/nullableTypes/nullableA
 VERDICT missed-error compiler/testData/diagnostics/tests/objectInnerClass.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/objects/localObjectInsideObject.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/override/ObjectDelegationManyImpl.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/override/clashesOnInheritance/inconsistentTypeParameterValuesHandleAllSupertypes.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/override/clashesOnInheritance/inconsistentTypeParameterValuesOnAnonymousObject.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/override/clashesOnInheritance/unrelatedInherited.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/override/manyImplFromOneKotlinInterfaceWithDelegation.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/packageWithModifiers.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/parenthesizedTypes/splitModifierList.kt x1
@@ -1505,7 +1498,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/smartCasts/varnotnull/p
 VERDICT missed-error compiler/testData/diagnostics/tests/smartCasts/varnotnull/setNotNullInTry.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/smartCasts/varnotnull/setNullInTry.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/smartCasts/varnotnull/setNullInTryFinally.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/subtyping/findClosestCorrespondingSupertype.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/subtyping/kt-1457.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/suppressExposedPropertyTypeInPrivateConstructor.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/suspendConversion/suspendCallFromAnonymousSuspend.kt x1

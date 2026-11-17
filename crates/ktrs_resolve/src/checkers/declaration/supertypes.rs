@@ -119,6 +119,11 @@ pub fn supertypes_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, reporter: 
     }
     check_delegation_not_to_interface(ctx, d, k, types, reporter);
     check_delegation_without_primary_constructor(d, k, reporter);
+    if k.super_types.len() > 1 {
+        if let Some(class) = d.class() {
+            super::inconsistent_type_parameters::check_inconsistent_type_parameters(ctx, &[(None, class)], d.decl.source, true, reporter);
+        }
+    }
 }
 
 /// `checkAnnotationOnSuperclass`: without a use-site target it can be a valid type annotation.
