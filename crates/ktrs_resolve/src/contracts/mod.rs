@@ -50,6 +50,7 @@ pub fn has_contract_description(phase: &'static BodyPhase, symbol: CallableSymbo
         Origin::Source { file, decl, .. } => match &phase.r.hir_file(file).decl(decl).kind {
             DeclKind::Function(f) => f.contract.is_some(),
             DeclKind::Constructor(c) => c.contract.is_some(),
+            DeclKind::PropertyAccessor(a) => a.contract.is_some(),
             _ => false,
         },
         _ => crate::library::extras::contract(symbol).is_some(),
@@ -153,7 +154,8 @@ impl BodyResolver {
         let x = |e| self.xref_in(body, e);
         let e = self.expr_of(call)?;
         match &e.kind {
-            ExprKind::Call { callee, resolved, .. } => {
+            // `FirComponentCall` is a `FirFunctionCall`.
+            ExprKind::Call { callee, resolved, .. } | ExprKind::ComponentCall { callee, resolved, .. } => {
                 let (symbol, candidate) = self.callee_symbol(callee)?;
                 if symbol.kind() != CallableKind::Function {
                     return None;

@@ -64,10 +64,24 @@ fn contains(set: &[CandidateRef], c: &CandidateRef) -> bool {
 
 // ----------------------------------------------------------------------------- equivalent calls
 
+/// `symbol.fir.moduleData.session.kind == FirSession.Kind.Source`.
 fn is_from_source(c: &Candidate) -> bool {
     match c.symbol() {
-        CandidateSymbol::Callable(s) => matches!(s.data().origin, Origin::Source { .. } | Origin::Local { .. } | Origin::JavaSource { .. }),
+        CandidateSymbol::Callable(s) => is_in_source_module(s),
         _ => false,
+    }
+}
+
+/// Whether the module data of `s` is a source session's. Copies made by a scope (substitution and
+/// intersection overrides, synthetic properties, ...) get the use-site session's module data
+/// (`moduleData = session.nullableModuleData ?: baseX.moduleData`, FirFakeOverrideGenerator), and
+/// every session of ours is a source session; field copies keep the base field's.
+fn is_in_source_module(s: CallableSymbol) -> bool {
+    match s.data().origin {
+        Origin::Source { .. } | Origin::Local { .. } | Origin::JavaSource { .. } | Origin::Plugin { .. } => true,
+        Origin::Synthetic { .. } if s.kind() == CallableKind::Field => s.data().original.is_none_or(is_in_source_module),
+        Origin::Synthetic { .. } => true,
+        Origin::Library { .. } | Origin::Java { .. } | Origin::BuiltIns => false,
     }
 }
 

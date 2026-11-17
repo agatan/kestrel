@@ -93,6 +93,12 @@ pub struct CopySpec {
     pub contains_multiple_non_subsumed: bool,
     pub delegated: Option<DelegatedWrapperData>,
     pub copy_default_values: bool,
+    /// `explicitBackingFieldNewReturnType` / `explicitBackingFieldCopySubstitutionForTypeUpdater`
+    /// (`null` = the base field's type).
+    pub explicit_backing_field_return_type: Option<TypeId>,
+    pub explicit_backing_field_deferred_return_type: Option<DeferredReturnType>,
+    /// `baseBackingField` (`null` = the base property's explicit backing field).
+    pub base_backing_field: Option<CallableSymbol>,
 }
 
 impl CopySpec {
@@ -117,6 +123,9 @@ impl CopySpec {
             contains_multiple_non_subsumed: false,
             delegated: None,
             copy_default_values: false,
+            explicit_backing_field_return_type: None,
+            explicit_backing_field_deferred_return_type: None,
+            base_backing_field: None,
         }
     }
 }
@@ -351,8 +360,38 @@ pub fn create_copy_for_property(env: &dyn ScopeEnv, base: CallableSymbol, spec: 
         }
         s
     });
-    symbol.data().accessors.set(PropertyAccessors { getter, setter, backing_field: None }).expect("fresh symbol");
+    // `backingField = (baseBackingField ?: baseProperty.getExplicitBackingField())?.let { ... }`:
+    // the field's own status and no receiver (`updateReceiver = false`).
+    let backing_field = spec.base_backing_field.or_else(|| super::explicit_backing_field_of(env, base)).map(|field| copy_backing_field(env, field, spec));
+    symbol.data().accessors.set(PropertyAccessors { getter, setter, backing_field }).expect("fresh symbol");
     register_extras(symbol, deferred, spec);
+    symbol
+}
+
+/// The `buildBackingField { ... }` of `createCopyForFirProperty`: a copy of an explicit backing
+/// field with the field's own status, no receiver (`updateReceiver = false`) and the type
+/// `explicitBackingFieldNewReturnType` (or its deferred substitution, or the base field's).
+fn copy_backing_field(env: &dyn ScopeEnv, field: CallableSymbol, spec: &CopySpec) -> CallableSymbol {
+    let mut field_spec = spec.clone();
+    field_spec.id = CallableId { name: field.name(), ..spec.id };
+    field_spec.original = field;
+    field_spec.intersections = Box::new([]);
+    field_spec.contains_multiple_non_subsumed = false;
+    field_spec.delegated = None;
+    let symbol = alloc_copy(env, CallableKind::Field, &field_spec, resolved_status(field), Box::new([]), false);
+    symbol.data().signature.set(Signature::default()).expect("fresh symbol");
+    let (return_type, deferred) = match (spec.explicit_backing_field_return_type, &spec.explicit_backing_field_deferred_return_type) {
+        (Some(t), _) => (Some(t), None),
+        (None, Some(d)) => (None, Some(d.clone())),
+        (None, None) => match field.data().return_type.get() {
+            Some(t) => (Some(*t), None),
+            None => (None, Some(DeferredReturnType::Substitution { substitutor: ScopeSubstitutor::EMPTY, base: field })),
+        },
+    };
+    if let Some(t) = return_type {
+        symbol.data().return_type.set(t).expect("fresh symbol");
+    }
+    register_extras(symbol, deferred, &field_spec);
     symbol
 }
 

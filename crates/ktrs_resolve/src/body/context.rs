@@ -137,8 +137,8 @@ pub struct BodyResolveContext {
     pub regular: RegularTowerDataContexts,
     /// `specialTowerDataContexts` of anonymous functions (saved when a lambda is postponed).
     pub anonymous_function_contexts: FxHashMap<DeclKey, FirTowerDataContext>,
-    /// `specialTowerDataContexts` of callable references.
-    pub callable_reference_contexts: FxHashMap<ktrs_sema::hir::ExprId, FirTowerDataContext>,
+    /// `specialTowerDataContexts` of callable references (saved when a reference is postponed).
+    pub callable_reference_contexts: FxHashMap<crate::dfa::host::ExprRef, FirTowerDataContext>,
     pub containers: Vec<Container>,
     /// `containingClassDeclarations`.
     pub containing_class_declarations: Vec<ClassSymbol>,

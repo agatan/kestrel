@@ -8,7 +8,7 @@
 //! resolved types from the symbols, see [`super::header_types`]), executable code from the
 //! resolved body arenas.
 
-use ktrs_sema::hir::{Code, DeclId, DeclKind, ExprId, ExprKind, Stmt, TypeProjectionRef, TypeRefId, TypeRefKind};
+use ktrs_sema::hir::{BodyId, Code, ContractDescription, DeclId, DeclKind, ExprId, ExprKind, Stmt, TypeProjectionRef, TypeRefId, TypeRefKind};
 use ktrs_sema::symbols::CallableSymbol;
 use ktrs_sema::types::TypeId;
 
@@ -20,6 +20,9 @@ pub struct Collector<'c, 'a> {
     pub ctx: CheckerContext<'a>,
     pub checkers: &'c Checkers,
     pub reporter: Reporter<'a>,
+    /// The leading `contract { }` call of the body being visited (`FirContractCallBlock`), by
+    /// arena and expression: visited with `isContractBody` (`insideContractBody`).
+    pub contract_call: Option<(BodyId, ExprId)>,
 }
 
 fn run_decl(list: &[DeclarationChecker], ctx: &CheckerContext<'_>, d: &DeclNode<'_>, r: &mut Reporter<'_>) {
@@ -171,7 +174,7 @@ impl<'c, 'a> Collector<'c, 'a> {
                 self.visit_parameters(arena, &f.value_parameters, signature.map(|s| s.value_parameters.as_slice()));
                 self.visit_type_ref(arena, f.return_type, return_type);
                 if let Some(b) = f.body {
-                    self.visit_code(arena, b);
+                    self.visit_body(arena, b, f.contract.as_deref());
                 }
             }
             DeclKind::Constructor(c) => {
@@ -181,7 +184,7 @@ impl<'c, 'a> Collector<'c, 'a> {
                     self.visit_code(arena, b);
                 }
                 if let Some(b) = c.body {
-                    self.visit_code(arena, b);
+                    self.visit_body(arena, b, c.contract.as_deref());
                 }
             }
             DeclKind::Property(p) => {
@@ -216,7 +219,7 @@ impl<'c, 'a> Collector<'c, 'a> {
                     self.visit_type_ref(arena, a.return_type, return_type);
                 }
                 if let Some(b) = a.body {
-                    self.visit_code(arena, b);
+                    self.visit_body(arena, b, a.contract.as_deref());
                 }
             }
             DeclKind::BackingField { initializer, .. } => {
@@ -286,6 +289,27 @@ impl<'c, 'a> Collector<'c, 'a> {
 
     /// Visits executable code: the resolved arena of a non-local body, or code of a local
     /// declaration inside the arena being visited.
+    /// [`Self::visit_code`] for the body of a function, constructor or accessor: a legacy
+    /// `contract { }` call is its first statement (the `FirContractCallBlock` of raw FIR).
+    fn visit_body(&mut self, arena: Arena<'a>, code: Code, contract: Option<&ContractDescription>) {
+        let saved = self.contract_call.take();
+        if matches!(contract, Some(ContractDescription::LegacyRaw { .. })) {
+            let target = match arena {
+                Arena::File(_) => self.ctx.bodies.resolved(code.body).map(|(resolved, root)| (code.body, resolved, root)),
+                Arena::Body(id, body) => Some((id, body, code.root)),
+            };
+            if let Some((id, body, root)) = target {
+                if let ExprKind::Block { statements } = &body.expr(root).kind {
+                    if let Some(Stmt::Expr(first)) = statements.first() {
+                        self.contract_call = Some((id, *first));
+                    }
+                }
+            }
+        }
+        self.visit_code(arena, code);
+        self.contract_call = saved;
+    }
+
     fn visit_code(&mut self, arena: Arena<'a>, code: Code) {
         match arena {
             Arena::File(_) => {
@@ -407,9 +431,17 @@ impl<'c, 'a> Collector<'c, 'a> {
     }
 
     pub fn visit_expr(&mut self, arena: Arena<'a>, id: ExprId) {
+        let is_contract_call = matches!(arena, Arena::Body(body, _) if self.contract_call == Some((body, id)));
+        if is_contract_call {
+            assert!(!self.ctx.is_contract_body, "nested contract body");
+            self.ctx.is_contract_body = true;
+        }
         self.ctx.containing_exprs.push(id);
         self.visit_expr_inner(arena, id);
         self.ctx.containing_exprs.pop();
+        if is_contract_call {
+            self.ctx.is_contract_body = false;
+        }
     }
 
     /// Visits the root of another arena (a body or annotation arguments): the enclosing

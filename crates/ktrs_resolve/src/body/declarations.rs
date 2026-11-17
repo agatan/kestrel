@@ -1029,6 +1029,59 @@ impl BodyResolver {
         }
     }
 
+    /// `withProperty` + `withPropertyAccessor(property, accessor)` of
+    /// `FirDeclarationsContractResolveTransformer.transformPropertyAccessor` for an accessor of a
+    /// property of the file arena: `f` runs where the accessor's contract is resolved (the
+    /// property's label and receiver, context parameters and the setter's parameter in scope).
+    pub(crate) fn with_property_accessor_for_contract<R>(&mut self, property: DeclId, accessor: DeclId, f: impl FnOnce(&mut Self) -> R) -> Option<R> {
+        let (pr, ar) = (DeclRef::File(property), DeclRef::File(accessor));
+        let DeclKind::Property(p) = self.decl(pr).kind.clone() else { return None };
+        let DeclKind::PropertyAccessor(a) = self.decl(ar).kind.clone() else { return None };
+        let property_sym = self.callable_symbol_of(pr);
+        let sym = self.accessor_symbol(ar)?;
+        let receiver = self.signature_of(property_sym).and_then(|s| s.receiver);
+        let label = self.decl(pr).name;
+        let tps: Vec<_> = property_sym.data().type_parameters.to_vec();
+        let (property_key, key) = (self.decl_ref_key(pr), self.decl_ref_key(ar));
+        let property_type = property_sym.data().return_type.get().copied();
+        Some(self.with_type_parameters_of(&tps, |this| {
+            this.with_container(Container::Callable { symbol: property_sym, decl: property_key, kind: CallableContainerKind::Property }, |this| {
+                this.with_tower_data_cleanup(|this| {
+                    this.context.add_local_scope(FirLocalScope::new());
+                    for cp in &p.context_parameters {
+                        if let Some(s) = this.value_parameter_symbol(DeclRef::File(*cp)) {
+                            let n = this.decl(DeclRef::File(*cp)).name;
+                            this.context.store_variable(n, s);
+                        }
+                    }
+                    this.with_container(Container::Callable { symbol: sym, decl: key, kind: CallableContainerKind::PropertyAccessor }, |this| {
+                        let params = this.parameters_of(ar, &a.value_parameters);
+                        let context_values: Vec<(CallableSymbol, TypeId, bool)> = this
+                            .parameters_of(pr, &p.context_parameters)
+                            .iter()
+                            .map(|(cr, _, s)| {
+                                let legacy = matches!(&this.decl(*cr).kind, DeclKind::ValueParameter(v) if v.kind == ValueParameterKind::LegacyContextReceiver);
+                                (*s, this.return_type_of(*s), legacy)
+                            })
+                            .collect();
+                        this.with_label_and_receiver_type(Some(label), property_sym, receiver, &context_values, |this| {
+                            this.with_tower_data_cleanup(|this| {
+                                this.context.add_local_scope(FirLocalScope::new());
+                                for (_, n, s) in &params {
+                                    if let Some(t) = property_type {
+                                        let _ = s.data().return_type.set(t);
+                                    }
+                                    this.context.store_variable(*n, *s);
+                                }
+                                f(this)
+                            })
+                        })
+                    })
+                })
+            })
+        }))
+    }
+
     /// `transformAccessor` (`withPropertyAccessor`).
     fn transform_accessor(&mut self, property: DeclRef, property_sym: CallableSymbol, accessor: DeclRef, property_type: Option<TypeId>) {
         let DeclKind::PropertyAccessor(a) = self.decl(accessor).kind.clone() else { unreachable!() };

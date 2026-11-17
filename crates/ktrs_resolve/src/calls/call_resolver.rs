@@ -314,7 +314,10 @@ pub fn resolve_callable_reference(host: &mut dyn ResolutionHost, containing_call
     info.callable_reference = Some(Rc::new(CallableReferenceData { expected_type, lhs_as_type: r.lhs_as_type, has_synthetic_outer_call }));
     let collector: CollectorRef = Rc::new(RefCell::new(CandidateCollector::new()));
     let factory = CandidateFactory::for_callable_references(&*host, containing_call_candidate);
-    tower::run_resolver(host, &info, collector.clone(), Some(factory));
+    let mut factory = Some(factory);
+    host.with_callable_reference_tower_data_context(atom.expr, &mut |host| {
+        tower::run_resolver(host, &info, collector.clone(), factory.take());
+    });
     let (reduced, applicability) = {
         let c = collector.borrow();
         reduce_candidates(host, &c)

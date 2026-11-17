@@ -94,7 +94,7 @@ pub fn check_file(input: &FileInput<'_>, checkers: &Checkers) -> Vec<Diagnostic>
         opt_in: Default::default(),
         restricted_suspension: Default::default(),
     };
-    let mut c = Collector { ctx, checkers, reporter: Reporter::new(file.id, input.settings) };
+    let mut c = Collector { ctx, checkers, reporter: Reporter::new(file.id, input.settings), contract_call: None };
     c.visit_file();
     let mut diagnostics = c.reporter.diagnostics;
     // The control-flow analyses ran while the bodies were resolved (`body::cfa`).

@@ -323,9 +323,7 @@ impl BodyResolver {
             return id;
         }
         let source = self.e(id).source;
-        if let Some(diag) = super::errors::cone_to_diagnostic(self.file.id, source, &self.cone_diagnostics[diagnostic.idx()]) {
-            self.diagnostics.push(diag);
-        }
+        super::errors::cone_to_diagnostics(self.file.id, source, &self.cone_diagnostics[diagnostic.idx()], &mut self.diagnostics);
         let ty = self.ty(id);
         let error = ktrs_sema::hir::Diagnostic::new(ktrs_sema::hir::DiagnosticKind::Other, "top-level lambda");
         self.alloc(source, ExprKind::Error { diagnostic: error, expression: Some(id), non_expression: None }, ty)
@@ -440,6 +438,11 @@ impl BodyResolver {
             // Resolved after the arguments are written (`write_result_types_of_synthetic_call_blocks`).
             self.synthetic_calls_with_contradiction.insert(e);
         }
+        // Read before the candidate is gone (`transformSyntheticCallWithDataFlowTypeRefining`);
+        // elvis expressions are not refined.
+        if c.candidate.was_expected_type_added_as_equality_for_synthetic_call.get() && !matches!(self.kind(e), ExprKind::Elvis { .. }) {
+            self.synthetic_calls_with_equality_expected_type.insert(e);
+        }
         self.set_ty(e, c.result_type);
         self.synthetic_callees.insert(e, callee);
     }
@@ -469,6 +472,44 @@ impl BodyResolver {
                     self.set_ty(e, t);
                 }
             }
+        }
+        if self.synthetic_calls_with_equality_expected_type.remove(&e) {
+            self.refine_type_for_data_flow(e, &arguments);
+        }
+    }
+
+    /// The `computeBranchTypes` + `addRefinedTypeForDataFlow` part of
+    /// `transformSyntheticCallWithDataFlowTypeRefining` (EqualityConstraintForOperatorsUnderAssignments,
+    /// 2.3): the equality constraint with the expected type makes `x = if (c) a else b` a `T?`
+    /// for `x: T?`, but smart casts see the common supertype of the branches.
+    fn refine_type_for_data_flow(&mut self, e: ExprId, arguments: &[ExprId]) {
+        let branch_types: Vec<TypeId> = match self.kind(e) {
+            ExprKind::When { exhaustiveness, .. } => {
+                if !exhaustiveness.as_ref().is_some_and(|s| s.is_exhaustive()) {
+                    return;
+                }
+                arguments.iter().map(|a| self.resolved_type(*a)).collect()
+            }
+            ExprKind::Try { .. } => arguments.iter().map(|a| self.resolved_type(*a)).collect(),
+            ExprKind::CheckNotNull { argument } => {
+                let t = self.resolved_type(*argument);
+                vec![self.ctx.make_definitely_not_null_or_not_null(t, false)]
+            }
+            _ => return,
+        };
+        // `addRefinedTypeForDataFlow(branchTypes)`
+        let current_type = self.resolved_type(e);
+        if self.is_unit_or_flexible_unit(current_type) {
+            return;
+        }
+        if branch_types.iter().any(|t| tu::contains(*t, &mut |x| x.is_error())) {
+            return;
+        }
+        let refined = common_super_type(self.ctx, &branch_types);
+        if !self.is_unit_or_flexible_unit(refined) && current_type != refined && ktrs_sema::typesystem::checker::AbstractTypeChecker::is_subtype_of_ctx(self.ctx, refined, current_type, true) {
+            let mut attrs = current_type.attrs().clone();
+            attrs.refined_type_for_data_flow = Some(refined);
+            self.set_ty(e, current_type.with_attrs(attrs));
         }
     }
 

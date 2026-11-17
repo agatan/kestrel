@@ -255,9 +255,9 @@ pub fn value_not_eq_bool(v: &RealVariable, b: bool) -> TypeStatement {
         lower_types: PVec::from_vec(vec![DfaType::BooleanLiteral(b)]),
     }
 }
-/// `variable typeEq type` (`refinedTypeForDataFlowOrSelf` is the identity in ktrs: no such attribute).
+/// `variable typeEq type`: the statement holds `type.refinedTypeForDataFlowOrSelf`.
 pub fn type_eq(v: &DataFlowVariable, t: TypeId) -> TypeStatement {
-    let upper = if matches!(t.kind(), TypeKind::Error { .. }) { Vec::new() } else { vec![t] };
+    let upper = if matches!(t.kind(), TypeKind::Error { .. }) { Vec::new() } else { vec![t.refined_type_for_data_flow_or_self()] };
     TypeStatement { variable: v.clone(), upper_types: PVec::from_vec(upper), lower_types: PVec::default() }
 }
 /// `variable typeNotEq type`.

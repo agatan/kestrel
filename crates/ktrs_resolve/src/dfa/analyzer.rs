@@ -1269,7 +1269,7 @@ impl DataFlowAnalyzer {
         if is_effectively_local {
             if let Some(DfaSymbol::Callable(c)) = property {
                 if let Some(d) = host.local_property_decl(c) {
-                    let t = host.type_of(rvalue);
+                    let t = host.type_of(rvalue).refined_type_for_data_flow_or_self();
                     self.variable_assignment_analyzer.visit_assignment(host.hir_file(), d, t);
                 }
             }

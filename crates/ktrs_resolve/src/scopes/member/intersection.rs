@@ -518,6 +518,11 @@ impl TypeIntersectionScopeContext {
                     .filter_map(|s| unwrap_substitution_overrides(*s).data().accessors.get().and_then(|a| a.setter))
                     .collect();
                 spec.new_setter_visibility = Some(self.override_checker.choose_intersection_visibility(&setters, self.dispatch_class_symbol));
+                // Picking a property with an explicit backing field preserves the field-related
+                // smart casts (`baseBackingField`, `explicitBackingFieldNewReturnType`).
+                let backing_field = most_specific.iter().find_map(|s| super::explicit_backing_field_of(self.env(), *s));
+                spec.base_backing_field = backing_field;
+                spec.explicit_backing_field_return_type = backing_field.and_then(|f| f.data().return_type.get().copied());
                 create_copy_for_property(self.env(), key, &spec)
             }
             None => {

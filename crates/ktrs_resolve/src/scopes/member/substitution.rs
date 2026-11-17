@@ -118,6 +118,13 @@ impl ClassSubstitutionScope {
             })
             .collect();
         let new_context_parameter_types: Vec<Option<TypeId>> = sig.context_parameters.iter().map(|p| substitutor.substitute_or_null(ctx, p.ty)).collect();
+        let (explicit_backing_field_return_type, explicit_backing_field_deferred) = match super::explicit_backing_field_of(env, member) {
+            Some(field) => match field.data().return_type.get() {
+                Some(t) => (substitutor.substitute_or_null(ctx, *t), None),
+                None => (None, Some(DeferredReturnType::Substitution { substitutor: substitutor.clone(), base: field })),
+            },
+            None => (None, None),
+        };
         SubstitutedData {
             new_type_parameters,
             new_dispatch_receiver_type,
@@ -126,6 +133,8 @@ impl ClassSubstitutionScope {
             deferred,
             new_parameter_types,
             new_context_parameter_types,
+            explicit_backing_field_return_type,
+            explicit_backing_field_deferred,
         }
     }
 
@@ -136,6 +145,8 @@ impl ClassSubstitutionScope {
             && data.new_type_parameters.is_none()
             && data.deferred.is_none()
             && data.new_context_parameter_types.iter().all(Option::is_none)
+            && data.explicit_backing_field_return_type.is_none()
+            && data.explicit_backing_field_deferred.is_none()
     }
 
     fn spec(&self, original: CallableSymbol, data: SubstitutedData, id_class: Option<ClassId>, with_types: bool) -> CopySpec {
@@ -149,6 +160,8 @@ impl ClassSubstitutionScope {
             spec.new_return_type = data.new_return_type;
             spec.new_type_parameters = Some(data.new_type_parameters.unwrap_or_else(|| original.data().type_parameters.clone()));
             spec.deferred_return_type = data.deferred;
+            spec.explicit_backing_field_return_type = data.explicit_backing_field_return_type;
+            spec.explicit_backing_field_deferred_return_type = data.explicit_backing_field_deferred;
         }
         spec
     }
@@ -250,6 +263,10 @@ struct SubstitutedData {
     deferred: Option<DeferredReturnType>,
     new_parameter_types: Vec<Option<NewParameterType>>,
     new_context_parameter_types: Vec<Option<TypeId>>,
+    /// `explicitBackingFieldReturnTypeData`: the substituted type of an explicit backing field,
+    /// or its deferred substitution.
+    explicit_backing_field_return_type: Option<TypeId>,
+    explicit_backing_field_deferred: Option<DeferredReturnType>,
 }
 
 impl FirScope for ClassSubstitutionScope {

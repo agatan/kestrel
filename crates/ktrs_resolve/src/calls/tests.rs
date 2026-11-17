@@ -353,6 +353,10 @@ fn diag_name(d: &super::diagnostics::ConeCallDiagnostic) -> String {
 }
 
 impl ResolutionHost for TestHost<'_> {
+    fn with_callable_reference_tower_data_context(&mut self, _e: ExprRef, f: &mut dyn FnMut(&mut dyn ResolutionHost)) {
+        f(self)
+    }
+
     fn session(&self) -> &'static CallResolutionSession {
         self.env.session
     }

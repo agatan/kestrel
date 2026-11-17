@@ -586,6 +586,20 @@ pub fn dispatch_receiver_type(env: &dyn ScopeEnv, s: CallableSymbol) -> Option<T
 }
 
 /// The HIR declaration of a source symbol.
+/// `FirProperty.getExplicitBackingField()`: the backing field of `property` when it is declared
+/// (`field = ...`), or the copy of one a property copy carries (copies only carry explicit
+/// backing fields, see [`fake_override::create_copy_for_property`]).
+pub fn explicit_backing_field_of(env: &dyn ScopeEnv, property: CallableSymbol) -> Option<CallableSymbol> {
+    if property.kind() != CallableKind::Property {
+        return None;
+    }
+    let field = property.data().accessors.get()?.backing_field?;
+    match field.data().origin {
+        Origin::Synthetic { .. } => Some(field),
+        origin => matches!(source_decl(env, origin)?.kind, ktrs_sema::hir::DeclKind::BackingField { is_default: false, .. }).then_some(field),
+    }
+}
+
 pub fn source_decl(env: &dyn ScopeEnv, origin: Origin) -> Option<&Decl> {
     match origin {
         Origin::Source { session, file, decl } => env.hir_file(session, file).map(|f| f.decl(decl)),

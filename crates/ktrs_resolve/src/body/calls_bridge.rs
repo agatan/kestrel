@@ -150,6 +150,7 @@ impl BodyResolver {
             delegate: delegate.clone(),
             convention: None,
             default_diagnostics: Vec::new(),
+            extra_diagnostics: Vec::new(),
         };
         if super::cone::is_convention_call_source(source) {
             // FirForLoopChecker / FirDestructuringDeclarationChecker report the call's
@@ -164,19 +165,16 @@ impl BodyResolver {
             };
             return self.cone(ConeDiagnostic::Call(CallDiagnostic { convention, default_diagnostics, ..first }));
         }
-        let mut ids = fir.into_iter().map(|f| ConeDiagnostic::Call(call_diagnostic(f)));
-        let first = ids.next().unwrap_or(ConeDiagnostic::Unsupported { reason: "unreported call diagnostic".into() });
-        let id = self.cone(first);
-        for extra in ids {
-            // Reported by FirDelegatedPropertyChecker instead.
-            if delegate.is_some() {
-                continue;
-            }
-            if let Some(d) = super::errors::cone_to_diagnostic(self.file.id, source, &extra) {
-                self.diagnostics.push(d);
-            }
+        let mut calls = fir.into_iter().map(call_diagnostic);
+        let Some(mut first) = calls.next() else {
+            return self.cone(ConeDiagnostic::Unsupported { reason: "unreported call diagnostic".into() });
+        };
+        // The others are reported by FirDelegatedPropertyChecker instead for delegate accessors.
+        if delegate.is_none() {
+            let file = self.file.id;
+            first.extra_diagnostics = calls.filter_map(|c| super::errors::cone_to_diagnostic(file, source, &ConeDiagnostic::Call(c))).collect();
         }
-        id
+        self.cone(ConeDiagnostic::Call(first))
     }
 
     fn type_arguments_of(&self, id: ExprId) -> Rc<[TypeArgument]> {
@@ -584,7 +582,10 @@ impl BodyResolver {
         let extension = c.extension_receiver.map(|r| self.materialize_receiver(r));
         let context_arguments = c.context_arguments.into_iter().map(|r| self.materialize_receiver(r)).collect();
         let has_raw_arguments = self.raw_arguments_of(e).is_some_and(|a| !a.is_empty());
-        let argument_mapping = if c.argument_mapping.is_empty() && (has_raw_arguments || !matches!(self.kind(e), ExprKind::Call { .. } | ExprKind::DelegatedConstructorCall { .. })) {
+        // Function calls (`FirComponentCall` is one) have an argument mapping, possibly empty.
+        let argument_mapping = if c.argument_mapping.is_empty()
+            && (has_raw_arguments || !matches!(self.kind(e), ExprKind::Call { .. } | ExprKind::ComponentCall { .. } | ExprKind::DelegatedConstructorCall { .. }))
+        {
             None
         } else {
             Some(
@@ -693,6 +694,7 @@ impl BodyResolver {
             delegate: None,
             convention: None,
             default_diagnostics: Vec::new(),
+            extra_diagnostics: Vec::new(),
         }));
         let name = self.callee_name_source(call).map(|(n, _)| n).unwrap_or_else(|| ktrs_sema::name::Name::new("<operator>"));
         self.set_callee(call, Reference::ConeError { name, diagnostic: d, source });
@@ -1398,7 +1400,7 @@ impl ResolutionHost for BodyResolver {
             ExprKind::Error { expression, .. } => K::ErrorExpression { expression: expression.map(|x| xref(x)) },
             ExprKind::QualifiedErrorAccess { selector, .. } => K::QualifiedErrorAccess { selector: xref(*selector) },
             ExprKind::CollectionLiteral { .. } => K::CollectionLiteral,
-            ExprKind::SmartCast { original, smartcast_type, stability, .. } => {
+            ExprKind::SmartCast { original, smartcast_type, smartcast_type_without_nullable_nothing, stability, .. } => {
                 let mut unwrapped = *original;
                 while let ExprKind::SmartCast { original, .. } = &arena.expr(unwrapped).kind {
                     unwrapped = *original;
@@ -1416,6 +1418,7 @@ impl ResolutionHost for BodyResolver {
                     original: xref(*original),
                     is_stable: *stability == ktrs_sema::hir::SmartcastStability::StableValue,
                     smartcast_type: *smartcast_type,
+                    smartcast_type_without_nullable_nothing: *smartcast_type_without_nullable_nothing,
                     stability: *stability,
                     callee_name,
                 }
@@ -1486,6 +1489,13 @@ impl ResolutionHost for BodyResolver {
         self.jump_to_local_class_member(symbol);
     }
 
+    fn with_callable_reference_tower_data_context(&mut self, e: ExprRef, f: &mut dyn FnMut(&mut dyn ResolutionHost)) {
+        match self.context.callable_reference_contexts.get(&e).cloned() {
+            Some(ctx) => self.with_tower_data_context(ctx, |this| f(this)),
+            None => f(self),
+        }
+    }
+
     fn resolved_variable_of(&self, r: ExprRef) -> Option<CallableSymbol> {
         let (body, e) = self.deref_xref(r);
         let arena = self.arena_of(body).expect("live expression arena");
@@ -1519,6 +1529,7 @@ impl ResolutionHost for BodyResolver {
                 delegate: None,
                 convention: None,
                 default_diagnostics: Vec::new(),
+                extra_diagnostics: Vec::new(),
             }))),
             _ => None,
         };

@@ -86,7 +86,7 @@ impl BodyResolver {
         }
     }
 
-    fn callee_info(s: ResolvedSymbol) -> Option<Callee> {
+    fn callee_info(&self, s: ResolvedSymbol) -> Option<Callee> {
         // `unwrapFakeOverridesIfNecessary` (`unwrapFakeOverridesAccountingForExplicitBackingFields`):
         // each access of `c.p` on `c: C<*>` captures the star projection anew, so its substitution
         // override differs between accesses; the variable is the one of the declaration.
@@ -99,12 +99,27 @@ impl BodyResolver {
             ResolvedSymbol::Callable(c) => (
                 matches!(c.kind(), CallableKind::Property | CallableKind::LocalVariable | CallableKind::ValueParameter | CallableKind::Field | CallableKind::EnumEntry),
                 c.kind() == CallableKind::EnumEntry,
-                false,
+                self.is_context_parameter(c),
             ),
             ResolvedSymbol::Class(c) => (false, matches!(c.data().like, ClassLikeKind::Class(ktrs_sema::hir::ClassKind::Object)), false),
             ResolvedSymbol::TypeParameter(_) => (false, false, false),
         };
         Some(Callee { symbol, is_variable, is_context_parameter, is_singleton })
+    }
+
+    /// `FirBasedSymbol.isContextParameter()`: a value parameter of kind context parameter (or
+    /// legacy context receiver). An access of one is an implicit variable (`VariableStorage`), the
+    /// same as the implicit context argument of a call.
+    fn is_context_parameter(&self, c: CallableSymbol) -> bool {
+        if c.kind() != CallableKind::ValueParameter {
+            return false;
+        }
+        let decl = match c.data().origin {
+            Origin::Source { file, decl, .. } => Some(&self.r.hir_file(file).decl(decl).kind),
+            Origin::Local { body, decl, .. } => self.arena_of(Some(body)).map(|a| &a.decl(decl).kind),
+            _ => None,
+        };
+        matches!(decl, Some(DeclKind::ValueParameter(v)) if v.kind != ktrs_sema::hir::ValueParameterKind::Regular)
     }
 }
 
@@ -163,7 +178,7 @@ impl DfaHost for BodyResolver {
                     }
                 });
                 let variable = variable.filter(|_| body == self.body_id).and_then(|v| match self.local_symbols.get(v.idx()).copied().flatten() {
-                    Some(super::LocalSymbol::Callable(c)) => Self::callee_info(ResolvedSymbol::Callable(c)),
+                    Some(super::LocalSymbol::Callable(c)) => self.callee_info(ResolvedSymbol::Callable(c)),
                     _ => None,
                 });
                 ExprShape::WhenSubject { subject, variable }
@@ -177,7 +192,7 @@ impl DfaHost for BodyResolver {
             },
             ExprKind::QualifiedAccess { callee, resolved, .. } | ExprKind::Call { callee, resolved, .. } | ExprKind::ComponentCall { callee, resolved, .. } => {
                 let callee = match callee {
-                    Reference::ResolvedNamed { symbol, .. } => Self::callee_info(*symbol),
+                    Reference::ResolvedNamed { symbol, .. } => self.callee_info(*symbol),
                     _ => None,
                 };
                 ExprShape::Resolvable {
@@ -357,13 +372,14 @@ impl DfaHost for BodyResolver {
 
     /// `processBackingFieldAccess` / `tryAccessExplicitFieldSymbol`: the type of the visible
     /// explicit backing field of an effectively final property, outside public-API inline
-    /// functions. Not modeled: `isPrivateToThisInvisibleAccess`.
+    /// functions; for a substitution or intersection override, its copy of the field (with the
+    /// substituted type). Not modeled: `isPrivateToThisInvisibleAccess`.
     fn explicit_backing_field_type(&self, access: ExprRef) -> Option<TypeId> {
         let ExprKind::QualifiedAccess { callee, .. } = &self.expr_of(access)?.kind else { return None };
         let Reference::ResolvedNamed { symbol: ResolvedSymbol::Callable(property), kind: ResolvedReferenceKind::PropertyWithExplicitBackingField { has_visible_backing_field: true }, .. } = callee else {
             return None;
         };
-        if self.context.public_api_inline_function.is_some() || crate::member_scopes::original_or_self(*property) != *property {
+        if self.context.public_api_inline_function.is_some() {
             return None;
         }
         let is_effectively_final = crate::member_scopes::status(*property).modality == Modality::Final
@@ -373,7 +389,7 @@ impl DfaHost for BodyResolver {
         if !is_effectively_final {
             return None;
         }
-        let field = crate::calls::visibility::explicit_backing_field(self, *property)?;
+        let field = crate::member_scopes::explicit_backing_field_of(self.call_session().scope_session.env, *property)?;
         Some(super::implicit::return_type(self.phase, field))
     }
 
