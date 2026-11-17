@@ -1611,7 +1611,6 @@ FP OPERATOR_MODIFIER_REQUIRED compiler/testData/diagnostics/tests/samConversions
 FP OPERATOR_MODIFIER_REQUIRED compiler/testData/diagnostics/tests/samConversions/kotlinSam.kt:564 x1
 FP OVERRIDE_DEPRECATION compiler/testData/diagnostics/tests/TraitOverrideObjectMethods.kt:165 x1
 FP OVERRIDING_FINAL_MEMBER compiler/testData/diagnostics/tests/thisAndSuper/unqualifiedSuper/unqualifiedSuperWithLocalClass.kt:387 x1
-FP PRIVATE_CLASS_MEMBER_FROM_INLINE compiler/testData/diagnostics/tests/inline/notExposingPrivateInNoInlineDefault.kt:196 x1
 FP REDUNDANT_ELSE_IN_WHEN compiler/testData/diagnostics/tests/exceptions/expectedSomeTypesOnBranchForWhenExpressionOfErroneousType.kt:143 x1
 FP REDUNDANT_ELSE_IN_WHEN compiler/testData/diagnostics/tests/generics/RawTypeInIsPattern.kt:291 x1
 FP RETURN_TYPE_MISMATCH compiler/testData/diagnostics/tests/AutoCreatedIt.kt:280 x1
@@ -1729,7 +1728,6 @@ VERDICT false-error compiler/testData/diagnostics/tests/inference/pcla/issues/kt
 VERDICT false-error compiler/testData/diagnostics/tests/inference/pcla/issues/kt74819h.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/inference/pcla/lambdaParameterForBareTypeAs.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/inference/pcla/oneParameter/oneTypeVariable/oneTypeInfoOrigin/sourceSinkFeedContexts/ThroughDelegatedLocalVariableMaterializeCase.kt x1
-VERDICT false-error compiler/testData/diagnostics/tests/inline/notExposingPrivateInNoInlineDefault.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/innerClasses/inCallableReferenceLHS/misplacedArgumentsInChain.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/intersectionWithMultipleDefaultsInJavaOverriddenByIntersectionInKotlin.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/j+k/collectionOverrides/mapMethodsImplementedInJava.kt x1
@@ -1743,9 +1741,7 @@ VERDICT false-error compiler/testData/diagnostics/tests/override/InheritingJavaC
 VERDICT false-error compiler/testData/diagnostics/tests/override/overridesWithFlexibleBase.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/override/overridesWithFlexibleBase3.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/platformTypes/comparingWithWrongNullability.kt x1
-VERDICT false-error compiler/testData/diagnostics/tests/syntheticExtensions/javaProperties/OverrideOnlyGetterFromGenericJavaClass.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/targetedBuiltIns/backwardCompatibility/hashMapGetOrDefault.kt x1
-VERDICT false-error compiler/testData/diagnostics/tests/testsWithJava17/jvmRecord/javaRecordWithGeneric.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/unqualifiedEnum/correctJava.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/unqualifiedEnum/nested.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/unqualifiedEnum/typeAlias.kt x1

@@ -358,8 +358,10 @@ pub fn inline_body_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, reporter:
             if e.expr.source.node.is_none() {
                 return;
             }
-            InlineBody { ctx, inline_function }.check_visibility_and_access(e, setter, Some(property), reporter);
-            check_recursion(ctx, inline_function, setter, e.expr.source, reporter);
+            if !ctx.inline_body_suppressed {
+                InlineBody { ctx, inline_function }.check_visibility_and_access(e, setter, Some(property), reporter);
+                check_recursion(ctx, inline_function, setter, e.expr.source, reporter);
+            }
             return;
         }
         _ => return,
@@ -368,8 +370,10 @@ pub fn inline_body_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, reporter:
         return;
     }
     let body = InlineBody { ctx, inline_function };
-    body.check_visibility_and_access(e, target, None, reporter);
-    check_recursion(ctx, inline_function, target, e.expr.source, reporter);
+    if !ctx.inline_body_suppressed {
+        body.check_visibility_and_access(e, target, None, reporter);
+        check_recursion(ctx, inline_function, target, e.expr.source, reporter);
+    }
     body.check_inlinable_parameters(e, target, reporter);
 }
 

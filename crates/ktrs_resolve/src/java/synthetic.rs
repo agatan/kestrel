@@ -362,7 +362,9 @@ impl SyntheticPropertiesScope {
         super::facade::java_class_info(class).is_some_and(|i| i.java.is_record)
     }
 
+    /// `isJavaRecordComponent` (fake overrides copy the attribute of their original).
     fn is_record_component(s: CallableSymbol) -> bool {
+        let s = crate::member_scopes::unwrap_fake_overrides(s);
         let unenhanced = enhanced_member_info(s).map_or(s, |i| i.unenhanced);
         super::facade::java_member_info(unenhanced).is_some_and(|i| i.is_java_record_component)
     }
@@ -422,7 +424,7 @@ impl SyntheticPropertiesScope {
                 if p.vararg_element.is_some() {
                     return;
                 }
-                if self.setter_type_is_consistent(getter_return_type, p.ty) {
+                if self.setter_type_is_consistent(property, getter, getter_return_type, setter, p.ty) {
                     matching_setter = Some(setter);
                 }
             });
@@ -443,10 +445,44 @@ impl SyntheticPropertiesScope {
         ));
     }
 
-    /// `setterTypeIsConsistentWithGetterType` (the overridden-setter search for subtypes is not
-    /// ported: only equal types match).
-    fn setter_type_is_consistent(&self, getter_return_type: TypeId, setter_parameter_type: TypeId) -> bool {
-        AbstractTypeChecker::equal_types_ctx(self.ctx(), getter_return_type, setter_parameter_type, false, false)
+    /// `setterTypeIsConsistentWithGetterType`: equal types, or a setter parameter that is a
+    /// supertype of the getter's return type when an overridden synthetic property of a supertype
+    /// has that setter (or the one it overrides) as its setter (`class Derived extends Base` that
+    /// overrides only `getX()` with a narrower type).
+    fn setter_type_is_consistent(&self, property: Name, getter: CallableSymbol, getter_return_type: TypeId, setter: CallableSymbol, setter_parameter_type: TypeId) -> bool {
+        if AbstractTypeChecker::equal_types_ctx(self.ctx(), getter_return_type, setter_parameter_type, false, false) {
+            return true;
+        }
+        if !AbstractTypeChecker::is_subtype_of_ctx(self.ctx(), getter_return_type, setter_parameter_type, false) {
+            return false;
+        }
+        let process_overrides = |start: CallableSymbol, setter_to_compare: Option<CallableSymbol>| -> bool {
+            let mut has_matching_setter = false;
+            crate::member_scopes::process_direct_overridden_with_base_scope(self.base_scope, crate::member_scopes::OverriddenKind::Function, start, &mut |symbol, scope| {
+                if has_matching_setter {
+                    return crate::member_scopes::ProcessorAction::Stop;
+                }
+                // `symbol.dispatchReceiverType` (implicit as the `dispatch_class` of source members).
+                let base_dispatch_receiver_type = symbol.data().dispatch_receiver_type.or_else(|| {
+                    symbol.data().dispatch_class.and_then(|c| self.env.class_symbol(c)).map(super::facade::default_type)
+                });
+                let Some(base_dispatch_receiver_type) = base_dispatch_receiver_type else { return crate::member_scopes::ProcessorAction::Next };
+                let synthetic_scope = SyntheticPropertiesScope::new(self.env, scope, base_dispatch_receiver_type, self.is_super_call);
+                let target = setter_to_compare.unwrap_or(symbol);
+                let mut found = false;
+                synthetic_scope.process_properties_by_name(property, &mut |p| {
+                    found |= p.data().accessors.get().is_some_and(|a| a.setter == Some(target));
+                });
+                if found {
+                    has_matching_setter = true;
+                    crate::member_scopes::ProcessorAction::Stop
+                } else {
+                    crate::member_scopes::ProcessorAction::Next
+                }
+            });
+            has_matching_setter
+        };
+        process_overrides(setter, None) || process_overrides(getter, Some(setter))
     }
 
     /// `computeGetterCompatibility` (requires the base scope prewarmed for the getter's name):
