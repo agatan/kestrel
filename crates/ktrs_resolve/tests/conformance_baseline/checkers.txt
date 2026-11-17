@@ -1727,8 +1727,6 @@ VERDICT false-error compiler/testData/diagnostics/tests/inference/pcla/oneParame
 VERDICT false-error compiler/testData/diagnostics/tests/innerClasses/inCallableReferenceLHS/misplacedArgumentsInChain.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/j+k/types/upperBoundsCheckAgainstSelfTypeInJava.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/numbers/kt41679.kt x1
-VERDICT false-error compiler/testData/diagnostics/tests/override/overridesWithFlexibleBase.kt x1
-VERDICT false-error compiler/testData/diagnostics/tests/override/overridesWithFlexibleBase3.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/platformTypes/comparingWithWrongNullability.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/unqualifiedEnum/correctJava.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/unqualifiedEnum/nested.kt x1

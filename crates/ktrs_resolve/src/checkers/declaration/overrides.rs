@@ -217,8 +217,12 @@ fn check_member(
         let Some(base_return) = o.data().return_type.get().copied() else { continue };
         let base_return = substitute_all_type_parameters(ctx, base_return, member, *o);
         let is_var = o.kind() == CallableKind::Property && status(*o).has(status_flags::IS_VAR);
+        // `dnnTypesEqualToFlexible = LanguageFeature.AllowDnnTypeOverridingFlexibleType.isEnabled()`:
+        // `Inv<E & Any>` may override a Java `Inv<E!>`.
+        let dnn_equal_to_flexible =
+            member_scopes::ScopeLanguageFeature::AllowDnnTypeOverridingFlexibleType.is_enabled(ctx.language().language_version);
         let ok = ctx.with_types(|c| {
-            let mut state = TypeCheckerState::new(c, false, false, false, NoHooks);
+            let mut state = TypeCheckerState::new(c, false, false, dnn_equal_to_flexible, NoHooks);
             if is_var {
                 AbstractTypeChecker::equal_types(&mut state, own_return, base_return)
             } else {
