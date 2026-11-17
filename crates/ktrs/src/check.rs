@@ -311,6 +311,14 @@ fn check_types(
     Some((fresh, Some(typed)))
 }
 
+/// 1-based line and column of the byte `offset` of `text` as kotlinc prints them: the column
+/// counts Java chars (UTF-16 code units) from the start of the line, not bytes.
+fn line_col(text: &str, offset: usize) -> (usize, usize) {
+    let before = &text[..offset];
+    let line_start = before.rfind('\n').map(|p| p + 1).unwrap_or(0);
+    (before.matches('\n').count() + 1, before[line_start..].encode_utf16().count() + 1)
+}
+
 /// What every session of `analysis` contributes to the report, like kotlinc's message
 /// collector per compilation.
 fn session_reports(
@@ -353,9 +361,7 @@ fn session_reports(
                 continue;
             }
             let f = &analysis.files[d.file.idx()];
-            let before = &f.tree.text()[..range.0 as usize];
-            let line = before.matches('\n').count() + 1;
-            let col = before.len() - before.rfind('\n').map(|p| p + 1).unwrap_or(0) + 1;
+            let (line, col) = line_col(f.tree.text(), range.0 as usize);
             let prefix = if d.severity == Severity::Error { "e" } else { "w" };
             let message = ktrs_resolve::checkers::messages::render_or_raw(d.factory, &d.args);
             let line = format!("{prefix}: file://{}:{line}:{col} {message}", f.path.display());
@@ -807,5 +813,18 @@ fn lint_file(engine: &ktrs_lint::Engine, typed_group: bool, typed: Option<&typed
             (engine.lint_with_semantic(path, typed.tree(f), Some(&semantic)), None)
         }
         Err(reason) => plain(Some(reason)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn columns_count_utf16_code_units_like_kotlinc() {
+        // kotlinc 2.4.21 reports the call of `old` on these lines at 2:31 and 3:28.
+        let text = "fun f() {}\nfun use() = listOf(\"不道德公會東立\", old(\"q\"))\nfun use() = listOf(\"😀😀\", old(\"q\"))\n";
+        let at = |line: &str| text.find(line).unwrap() + text[text.find(line).unwrap()..].find("old").unwrap();
+        assert_eq!(super::line_col(text, at("fun use() = listOf(\"不")), (2, 31));
+        assert_eq!(super::line_col(text, at("fun use() = listOf(\"😀")), (3, 28));
+        assert_eq!(super::line_col(text, 0), (1, 1));
     }
 }
