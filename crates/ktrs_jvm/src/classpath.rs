@@ -283,6 +283,22 @@ pub struct Resource<'a> {
     pub bytes: Cow<'a, [u8]>,
 }
 
+/// A `META-INF/*.kotlin_module` file of a classpath root, not read yet.
+pub struct ModuleFile<'a> {
+    /// Process-wide identity of the providing root.
+    pub root_key: RootKey,
+    /// `/`-separated path within the root.
+    pub path: String,
+    file: &'a Root,
+    payload: u32,
+}
+
+impl<'a> ModuleFile<'a> {
+    pub fn read(&self) -> Result<Cow<'a, [u8]>> {
+        self.file.read_payload(self.payload, &self.path)
+    }
+}
+
 /// An ordered classpath with JVM first-wins lookup. Roots may be shared with other classpaths
 /// (see [`RootCache`]); the package index is per classpath because it encodes this order.
 pub struct Classpath {
@@ -473,24 +489,18 @@ impl Classpath {
 
     /// Every `META-INF/*.kotlin_module` of every root, in classpath order (not first-wins: each
     /// module contributes its own package parts, as in kotlinc's `JvmPackagePartProvider`).
-    pub fn kotlin_modules(&self) -> Result<Vec<Resource<'_>>> {
+    /// Listed without reading them: their contents are cached per root by the callers.
+    pub fn kotlin_modules(&self) -> Vec<ModuleFile<'_>> {
         let mut out = Vec::new();
         for &id in self.roots_with_package("META-INF") {
             let Ok(root) = self.root(id) else { continue };
             for (name, payload) in root.index().files_in_package("META-INF") {
                 if name.ends_with(".kotlin_module") {
-                    let path = format!("META-INF/{name}");
-                    let bytes = root.read_payload(payload, &path)?;
-                    out.push(Resource {
-                        root: id,
-                        root_key: self.root_key(id),
-                        path,
-                        bytes,
-                    });
+                    out.push(ModuleFile { root_key: self.root_key(id), path: format!("META-INF/{name}"), file: root, payload });
                 }
             }
         }
-        Ok(out)
+        out
     }
 
     /// The `.kotlin_builtins` file of a package (`kotlin/collections` ->
@@ -556,12 +566,7 @@ mod tests {
         assert!(!cp.has_package("z"));
         assert_eq!(cp.classes_in_package("p"), ["A", "B", "C"]);
         assert_eq!(cp.classes_in_package("q/r"), ["D", "E"]);
-        let modules: Vec<_> = cp
-            .kotlin_modules()
-            .unwrap()
-            .into_iter()
-            .map(|r| r.path)
-            .collect();
+        let modules: Vec<_> = cp.kotlin_modules().into_iter().map(|m| m.path).collect();
         assert_eq!(
             modules,
             ["META-INF/one.kotlin_module", "META-INF/two.kotlin_module"]

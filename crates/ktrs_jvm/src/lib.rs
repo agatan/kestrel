@@ -18,7 +18,7 @@ pub mod zip;
 
 pub use classfile::ClassFile;
 pub use classpath::{
-    Classpath, ClasspathOptions, Resource, Root, RootCache, RootHandle, RootId, RootKey,
+    Classpath, ClasspathOptions, ModuleFile, Resource, Root, RootCache, RootHandle, RootId, RootKey,
 };
 pub use error::{Error, Result};
 pub use jimage::JImage;
