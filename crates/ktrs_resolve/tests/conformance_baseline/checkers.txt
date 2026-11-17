@@ -1725,7 +1725,6 @@ VERDICT false-error compiler/testData/diagnostics/tests/inference/pcla/issues/kt
 VERDICT false-error compiler/testData/diagnostics/tests/inference/pcla/lambdaParameterForBareTypeAs.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/inference/pcla/oneParameter/oneTypeVariable/oneTypeInfoOrigin/sourceSinkFeedContexts/ThroughDelegatedLocalVariableMaterializeCase.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/innerClasses/inCallableReferenceLHS/misplacedArgumentsInChain.kt x1
-VERDICT false-error compiler/testData/diagnostics/tests/intersectionWithMultipleDefaultsInJavaOverriddenByIntersectionInKotlin.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/j+k/types/upperBoundsCheckAgainstSelfTypeInJava.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/numbers/kt41679.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/override/overridesWithFlexibleBase.kt x1

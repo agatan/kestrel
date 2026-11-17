@@ -149,7 +149,7 @@ fn check_inheritance_clash(ctx: &CheckerContext<'_>, class: ClassSymbol, source:
         cleared
     } else if is_intersection_override(symbol) {
         // `isTrivialIntersectionOverride`.
-        let trivial = member_scopes::containing_class_lookup_tag(symbol) != Some(class.class_id()) || get_non_subsumed_overridden_symbols(MemberWithBaseScope { member: symbol, base_scope: scope }).len() <= 1;
+        let trivial = member_scopes::containing_class_lookup_tag(symbol) != Some(class.class_id()) || member_scopes::override_checker::is_trivial_intersection(MemberWithBaseScope { member: symbol, base_scope: scope });
         if trivial {
             return;
         }
