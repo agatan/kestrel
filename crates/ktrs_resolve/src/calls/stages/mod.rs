@@ -232,7 +232,7 @@ fn check_visibility(host: &mut dyn ResolutionHost, candidate: &Candidate, sink: 
             sink.yield_diagnostic(ResolutionDiagnostic::HiddenCandidate)?;
         }
     }
-    if !super::visibility::is_visible(host, s, candidate) {
+    if !super::visibility::is_visible(host, s, candidate) || !super::visibility::is_type_alias_of_constructor_visible(host, s) {
         return sink.yield_diagnostic(ResolutionDiagnostic::VisibilityError);
     }
     Ok(())

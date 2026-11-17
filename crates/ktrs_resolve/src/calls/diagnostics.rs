@@ -302,7 +302,7 @@ fn map_other(host: &dyn ResolutionHost, diagnostic: &ConeCallDiagnostic, source:
         }
         ConeCallDiagnostic::Visibility { candidate } => {
             let sym = match candidate.symbol() {
-                CandidateSymbol::Callable(c) => crate::checkers::context::Sym::Callable(c),
+                CandidateSymbol::Callable(c) => super::visibility::invisible_symbol(host, c, candidate),
                 CandidateSymbol::Class(c) => crate::checkers::context::Sym::Class(c),
                 other => panic!("invisible candidate {other:?}"),
             };

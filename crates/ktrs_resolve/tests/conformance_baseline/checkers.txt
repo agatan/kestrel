@@ -357,15 +357,10 @@ FN INVISIBLE_REFERENCE compiler/testData/diagnostics/tests/classObjects/nestedCl
 FN INVISIBLE_REFERENCE compiler/testData/diagnostics/tests/enum/classObjectInEnumPrivate.kt:177 x1
 FN INVISIBLE_REFERENCE compiler/testData/diagnostics/tests/imports/ImportPrivateMembersWithStar.kt:509 x1
 FN INVISIBLE_REFERENCE compiler/testData/diagnostics/tests/jvm/internal/internalFromForeignModule.kt:126 x1
-FN INVISIBLE_REFERENCE compiler/testData/diagnostics/tests/nestedTypeAliases/visibility.kt:1304 x1
-FN INVISIBLE_REFERENCE compiler/testData/diagnostics/tests/nestedTypeAliases/visibility.kt:1414 x1
-FN INVISIBLE_REFERENCE compiler/testData/diagnostics/tests/nestedTypeAliases/visibility.kt:2005 x1
-FN INVISIBLE_REFERENCE compiler/testData/diagnostics/tests/nestedTypeAliases/visibility.kt:2053 x1
 FN INVISIBLE_REFERENCE compiler/testData/diagnostics/tests/privateInFile/visibility.kt:127 x1
 FN INVISIBLE_REFERENCE compiler/testData/diagnostics/tests/resolve/constructorVsCompanion.kt:303 x1
 FN INVISIBLE_REFERENCE compiler/testData/diagnostics/tests/scopes/visibility2.kt:205 x1
 FN INVISIBLE_REFERENCE compiler/testData/diagnostics/tests/scopes/visibility3.kt:127 x1
-FN INVISIBLE_REFERENCE compiler/testData/diagnostics/tests/typealias/constructorCallThroughPrivateAlias.kt:117 x1
 FN INVISIBLE_REFERENCE compiler/testData/diagnostics/tests/typealias/privateInFile.kt:116 x1
 FN INVISIBLE_REFERENCE compiler/testData/diagnostics/tests/typealias/privateInFile.kt:48 x1
 FN INVISIBLE_REFERENCE compiler/testData/diagnostics/tests/typealias/privateInFile.kt:62 x1
@@ -377,7 +372,6 @@ FN INVISIBLE_REFERENCE compiler/testData/diagnostics/tests/visibility/privateDec
 FN INVISIBLE_REFERENCE compiler/testData/diagnostics/tests/visibility/privateSealedNested.kt:101 x1
 FN INVISIBLE_REFERENCE compiler/testData/diagnostics/tests/visibility/privateSealedNested.kt:201 x1
 FN INVISIBLE_REFERENCE compiler/testData/diagnostics/tests/visibility/privateSealedNested.kt:82 x1
-FN INVISIBLE_REFERENCE compiler/testData/diagnostics/tests/visibility/visibleDeclarationThroughInvisibleTypeAlias.kt:17 x1
 FN INVISIBLE_SETTER compiler/testData/diagnostics/tests/scopes/protectedVisibility/withSmartcast.kt:892 x1
 FN INVISIBLE_SETTER compiler/testData/diagnostics/tests/scopes/protectedVisibility/withSmartcast.kt:914 x1
 FN INVISIBLE_SETTER compiler/testData/diagnostics/tests/scopes/protectedVisibility/withSmartcast.kt:928 x1
@@ -1651,7 +1645,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/typealias/typealiasRhsR
 VERDICT missed-error compiler/testData/diagnostics/tests/unnamedParameterOnOverride.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/valueClasses/unsignedLiteralsWithoutArtifactOnClasspath.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/varargs/varargsAndOut1.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/visibility/visibleDeclarationThroughInvisibleTypeAlias.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/when/intersectionExhaustivenessSimple.kt x1
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/annotations/JvmSyntheticOnDelegate.kt x1
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/annotations/annotationAllRepeatable.kt x1

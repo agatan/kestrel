@@ -107,6 +107,51 @@ pub fn is_visible(host: &dyn ResolutionHost, symbol: CallableSymbol, candidate: 
     true
 }
 
+/// `visibilityChecker.isVisible(typeAlias.fir, candidate)` for the type alias of a type alias
+/// constructor (`CheckVisibility`): a class-like declaration is checked without a dispatch
+/// receiver, with its containing classes.
+pub fn is_type_alias_of_constructor_visible(host: &dyn ResolutionHost, constructor: CallableSymbol) -> bool {
+    match super::typealias_constructors::type_alias_of_constructor(constructor) {
+        Some(alias) => is_class_like_visible(host, alias),
+        None => true,
+    }
+}
+
+fn is_class_like_visible(host: &dyn ResolutionHost, class: ClassSymbol) -> bool {
+    let session = host.session();
+    let mut current = Some(class);
+    while let Some(c) = current {
+        if !is_specific_declaration_visible(host, Decl::Class(c), None) {
+            return false;
+        }
+        current = if c.class_id().is_local() { None } else { c.class_id().outer().and_then(|o| session.resolver.class_like(session.session, o)) };
+    }
+    true
+}
+
+/// The symbol of `ConeVisibilityError` for an invisible candidate
+/// (`createConeDiagnosticForCandidateWithError`): the invisible type alias of a type alias
+/// constructor; for a declaration that is visible by itself the nearest invisible containing
+/// class (not "Cannot access 'foo': it is public in 'Bar'"); else the candidate's symbol.
+pub fn invisible_symbol(host: &dyn ResolutionHost, symbol: CallableSymbol, candidate: &Candidate) -> crate::checkers::context::Sym {
+    use crate::checkers::context::Sym;
+    if let Some(alias) = super::typealias_constructors::type_alias_of_constructor(symbol).filter(|a| !is_class_like_visible(host, *a)) {
+        return Sym::Class(alias);
+    }
+    let receiver = if symbol.kind() == CallableKind::Constructor { None } else { candidate.dispatch_receiver().map(|d| receiver_of(host, &d.expr, d.resolved_type(host))) };
+    if is_visible_with(host, symbol, receiver, true) {
+        let session = host.session();
+        let mut parent = containing_non_local_class_of_callable(host, symbol, receiver.as_ref());
+        while let Some(c) = parent {
+            if !is_specific_declaration_visible(host, Decl::Class(c), None) {
+                return Sym::Class(c);
+            }
+            parent = if c.class_id().is_local() { None } else { c.class_id().outer().and_then(|o| session.resolver.class_like(session.session, o)) };
+        }
+    }
+    Sym::Callable(symbol)
+}
+
 /// `shouldInvisibleSetterBeReported` of FirReassignmentAndInvisibleSetterChecker, negated:
 /// `visibilityChecker.isVisible(symbol.unwrapFakeOverrides().setterSymbol, ..., dispatchReceiver)`
 /// for the property a resolved assignment writes, with the dispatch receiver of its candidate.
