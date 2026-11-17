@@ -1,0 +1,1 @@
+error: 14:9 [ERROR_IN_CONTRACT_DESCRIPTION] Error in contract description: 'everyday/controlflow/isPaid' is not part of the contracts DSL.

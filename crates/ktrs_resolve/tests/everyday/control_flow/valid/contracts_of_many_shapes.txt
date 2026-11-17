@@ -1,0 +1,1 @@
+warning: 58:5 [NON_FINAL_MEMBER_IN_FINAL_CLASS] 'open' has no effect on a final class.

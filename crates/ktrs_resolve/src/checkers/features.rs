@@ -84,6 +84,7 @@ features! {
     AllowAnyAsAnActualTypeForExpectInterface = None,
     AllowContractsOnPropertyAccessors = V2_3,
     AllowContractsOnSomeOperators = V2_3,
+    AllowReturnsResultOfContract = V2_5,
     AllowAccessToProtectedFieldFromSuperCompanion = V2_1,
 }
 

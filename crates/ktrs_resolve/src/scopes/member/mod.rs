@@ -109,6 +109,10 @@ pub trait ScopeEnv: TypeEnv + Send + Sync {
 
     /// `symbol.resolvedReturnTypeRef` of a declaration with an implicit return type: forces the
     /// implicit type computation (IMPLICIT_TYPES_BODY_RESOLVE). `None` while unsupported.
+    /// The body phase of this session, once created.
+    fn body_phase(&self) -> Option<&'static crate::body::BodyPhase> {
+        None
+    }
     fn resolve_implicit_return_type(&self, _symbol: CallableSymbol) -> Option<TypeId> {
         None
     }

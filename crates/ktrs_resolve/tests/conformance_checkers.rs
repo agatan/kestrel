@@ -543,8 +543,10 @@ const FACTORIES: &[&str] = &[
     "LATEINIT_INTRINSIC_CALL_ON_NON_ACCESSIBLE_PROPERTY",
     "LATEINIT_INTRINSIC_CALL_ON_NON_LATEINIT",
     "LATEINIT_INTRINSIC_CALL_ON_NON_LITERAL",
-    // FirContractChecker (`checkContractNotAllowed`), FirContractNotFirstStatementChecker
+    // FirContractChecker, FirContractNotFirstStatementChecker
     "CONTRACT_NOT_ALLOWED",
+    "ERROR_IN_CONTRACT_DESCRIPTION",
+    "ANNOTATION_IN_CONTRACT_ERROR",
     // FirExplicitApiDeclarationChecker
     "NO_EXPLICIT_VISIBILITY_IN_API_MODE",
     "NO_EXPLICIT_VISIBILITY_IN_API_MODE_WARNING",
@@ -735,6 +737,12 @@ fn case_language_settings(path: &Path, root: &Path, case: &TestCase) -> Language
     }
     if path.starts_with(root.join("tests/testsWithExplicitReturnTypes")) {
         s.explicit_return_types = ExplicitApiMode::Strict;
+    }
+    // `RETURN_VALUE_CHECKER_MODE` of the `crv` (CHECKER) and `crvFull` (FULL) suites, and
+    // `+AllowReturnsResultOfContract` of `crvFull/contracts`.
+    s.return_value_checker = path.starts_with(root.join("tests/crv")) || path.starts_with(root.join("tests/crvFull"));
+    if path.starts_with(root.join("tests/crvFull/contracts")) {
+        s.explicit_features.insert("AllowReturnsResultOfContract".into(), true);
     }
     if let Some(v) = case.directive("EXPLICIT_API_MODE") {
         s.explicit_api_mode = ExplicitApiMode::from_compiler_value(&v.trim().to_lowercase()).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
