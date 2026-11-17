@@ -664,6 +664,8 @@ const JAVA_FACTORIES: &[&str] = &[
     // FirJavaAnnotationsChecker
     "DEPRECATED_JAVA_ANNOTATION",
     "POSITIONED_VALUE_ARGUMENT_FOR_JAVA_ANNOTATION",
+    // FirJavaGenericVarianceViolationTypeChecker
+    "JAVA_TYPE_MISMATCH",
 ];
 
 fn kotlin_repo() -> PathBuf {

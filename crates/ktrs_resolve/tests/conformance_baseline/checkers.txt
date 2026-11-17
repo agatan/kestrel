@@ -1574,13 +1574,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/parenthesizedTypes/spli
 VERDICT missed-error compiler/testData/diagnostics/tests/platformTypes/commonSupertype/mixedElvis.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/platformTypes/commonSupertype/mixedIf.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/platformTypes/dereference.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/platformTypes/genericVarianceViolation/deepTypeHierarchy.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/platformTypes/genericVarianceViolation/javaOutProjection.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/platformTypes/genericVarianceViolation/kotlinOutProjection.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/platformTypes/genericVarianceViolation/kotlinStarProjection.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/platformTypes/genericVarianceViolation/listSuperType.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/platformTypes/genericVarianceViolation/simple.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/platformTypes/genericVarianceViolation/valueFromJava.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/platformTypes/inference.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/platformTypes/intVsIntegerAmbiguity.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/platformTypes/javaEmptyList.kt x1

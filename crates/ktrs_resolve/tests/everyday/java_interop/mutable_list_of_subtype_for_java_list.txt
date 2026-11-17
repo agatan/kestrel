@@ -1,0 +1,2 @@
+error: usage.kt:3:27 [JAVA_TYPE_MISMATCH] Java type mismatch: expected '(Mutable)List<Any!>!' but found 'MutableList<String>'. Use explicit cast.
+error: usage.kt:4:29 [JAVA_TYPE_MISMATCH] Java type mismatch: expected '(Mutable)Map<String!, Any!>!' but found 'MutableMap<String, Int>'. Use explicit cast.
