@@ -126,7 +126,16 @@ impl BodyResolver {
         }
         let annotations = self.annotations_of(r);
         match r {
-            DeclRef::File(_) => self.transform_file_annotations(&annotations),
+            DeclRef::File(d) => {
+                self.transform_file_annotations(&annotations);
+                // `FirAnnotationArgumentsTransformer` also resolves the annotations of the
+                // declaration's type refs, receiver and type parameters.
+                let file = self.file;
+                let in_header = header_type_annotations(file.decl(d), &|d| file.decl(d), &|t| file.type_ref(t));
+                if !in_header.is_empty() {
+                    self.transform_file_annotations(&in_header);
+                }
+            }
             DeclRef::Local(d) => {
                 self.transform_local_annotations(d);
                 // `transformTypeParameter`: the annotations of the type parameters of a local
@@ -140,6 +149,10 @@ impl BodyResolver {
                 for p in type_parameters {
                     self.transform_local_annotations(p);
                 }
+                // The annotations of the receiver and of the header type refs (those resolved
+                // while the signature was prepared were deferred to here).
+                let in_header = header_type_annotations(self.arena.decl(d), &|d| self.arena.decl(d), &|t| self.arena.type_ref(t));
+                self.transform_type_annotations(in_header);
             }
         }
     }
@@ -351,6 +364,8 @@ impl BodyResolver {
         let DeclRef::Local(d) = r else { panic!("anonymous object in the file arena") };
         let sym = self.create_local_class_symbol(d, None);
         self.resolve_local_class_supertypes(d);
+        // The annotations of the supertype refs.
+        self.transform_declaration_annotations(r);
         self.resolve_local_class_member_headers(r, sym);
         let DeclKind::AnonymousObject(c) = self.decl(r).kind.clone() else { unreachable!() };
         self.with_containing_class(sym, |this| {
@@ -430,6 +445,7 @@ impl BodyResolver {
             _ => return,
         };
         let tp_ids: Vec<_> = sym.data().type_parameters.to_vec();
+        let deferred = std::mem::replace(&mut self.defer_type_annotations, true);
         let ret = self.with_type_parameters_of(&tp_ids, |this| {
             this.resolve_local_type_parameter_bounds(&tps);
             let receiver_type = receiver.as_ref().and_then(|r| this.resolve_type_ref_in_body(r.type_ref));
@@ -438,6 +454,7 @@ impl BodyResolver {
             let _ = sym.data().signature.set(Signature { receiver: receiver_type, context_parameters, value_parameters });
             return_type.and_then(|t| this.resolve_type_ref_in_body(t))
         });
+        self.defer_type_annotations = deferred;
         match &decl.kind {
             DeclKind::Constructor(_) => {
                 if let Some(c) = owner_class {
@@ -1785,5 +1802,109 @@ fn arguments_of(kind: &ExprKind) -> Vec<ExprId> {
     match kind {
         ExprKind::AnnotationCall { arguments, .. } => arguments.iter().map(|a| a.expr).collect(),
         _ => Vec::new(),
+    }
+}
+
+/// The annotation calls in the header of a declaration other than its own: those of its type
+/// refs (nested ones included), of its receiver and of its type parameters with their bounds.
+/// Value parameters are declarations of their own.
+fn header_type_annotations<'a>(
+    decl: &'a ktrs_sema::hir::Decl,
+    decl_of: &dyn Fn(DeclId) -> &'a ktrs_sema::hir::Decl,
+    type_ref: &dyn Fn(ktrs_sema::hir::TypeRefId) -> &'a ktrs_sema::hir::TypeRef,
+) -> Vec<ExprId> {
+    let mut out = Vec::new();
+    let type_parameters = |ps: &[DeclId], out: &mut Vec<ExprId>| {
+        for &p in ps {
+            let decl = decl_of(p);
+            out.extend(decl.annotations.iter().copied());
+            if let DeclKind::TypeParameter(tp) = &decl.kind {
+                for &b in &tp.bounds {
+                    type_ref_annotations(type_ref, b, out);
+                }
+            }
+        }
+    };
+    let receiver = |r: &Option<ktrs_sema::hir::ReceiverParameter>, out: &mut Vec<ExprId>| {
+        if let Some(r) = r {
+            out.extend(r.annotations.iter().copied());
+            type_ref_annotations(type_ref, r.type_ref, out);
+        }
+    };
+    match &decl.kind {
+        DeclKind::Class(c) | DeclKind::AnonymousObject(c) => {
+            type_parameters(&c.type_parameters, &mut out);
+            for &t in &c.super_types {
+                type_ref_annotations(type_ref, t, &mut out);
+            }
+        }
+        DeclKind::TypeAlias { type_parameters: ps, expanded, .. } => {
+            type_parameters(ps, &mut out);
+            type_ref_annotations(type_ref, *expanded, &mut out);
+        }
+        DeclKind::Function(f) => {
+            type_parameters(&f.type_parameters, &mut out);
+            receiver(&f.receiver, &mut out);
+            type_ref_annotations(type_ref, f.return_type, &mut out);
+        }
+        DeclKind::Property(p) => {
+            type_parameters(&p.type_parameters, &mut out);
+            receiver(&p.receiver, &mut out);
+            if p.from_parameter.is_none() {
+                type_ref_annotations(type_ref, p.return_type, &mut out);
+            }
+        }
+        DeclKind::ValueParameter(p) => type_ref_annotations(type_ref, p.type_ref, &mut out),
+        _ => {}
+    }
+    out
+}
+
+/// The annotation calls of a type ref and of the type refs nested in it.
+pub(super) fn type_ref_annotations<'a>(type_ref: &dyn Fn(ktrs_sema::hir::TypeRefId) -> &'a ktrs_sema::hir::TypeRef, t: ktrs_sema::hir::TypeRefId, out: &mut Vec<ExprId>) {
+    use ktrs_sema::hir::{TypeProjectionRef, TypeRefKind};
+    let tr = type_ref(t);
+    out.extend(tr.annotations.iter().copied());
+    match &tr.kind {
+        TypeRefKind::User { qualifier, .. } => {
+            for part in qualifier {
+                for a in &part.type_arguments {
+                    match a {
+                        TypeProjectionRef::Invariant(t, _) | TypeProjectionRef::In(t, _) | TypeProjectionRef::Out(t, _) => type_ref_annotations(type_ref, *t, out),
+                        TypeProjectionRef::Star(_) | TypeProjectionRef::Placeholder(_) => {}
+                    }
+                }
+            }
+        }
+        TypeRefKind::Function { receiver, context_parameters, parameters, return_type, .. } => {
+            for t in receiver.iter().chain(context_parameters.iter()) {
+                type_ref_annotations(type_ref, *t, out);
+            }
+            for p in parameters {
+                type_ref_annotations(type_ref, p.type_ref, out);
+            }
+            type_ref_annotations(type_ref, *return_type, out);
+        }
+        TypeRefKind::Intersection { left, right, .. } => {
+            type_ref_annotations(type_ref, *left, out);
+            type_ref_annotations(type_ref, *right, out);
+        }
+        TypeRefKind::Union { types, .. } => {
+            for t in types {
+                type_ref_annotations(type_ref, *t, out);
+            }
+        }
+        TypeRefKind::Error { partially_resolved, .. } => {
+            if let Some(t) = partially_resolved {
+                type_ref_annotations(type_ref, *t, out);
+            }
+        }
+        TypeRefKind::Implicit
+        | TypeRefKind::ImplicitBuiltin(_)
+        | TypeRefKind::ImplicitNullableAny
+        | TypeRefKind::Dynamic { .. }
+        | TypeRefKind::Generated { .. }
+        | TypeRefKind::TypeParameter(_)
+        | TypeRefKind::Resolved(_) => {}
     }
 }
