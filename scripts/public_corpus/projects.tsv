@@ -1,7 +1,7 @@
 # name	repository	revision	expected RESULT line of report.txt	JDK toolchains Gradle must find (besides the one it runs on)	max lint findings ktrs reports and detekt does not (extra)	max lint findings detekt reports and ktrs does not (missed)
-detekt	https://github.com/detekt/detekt.git	bc658da3a0a5efc37198367da7b85b88d6b12cda	identical	-	4	1
+detekt	https://github.com/detekt/detekt.git	bc658da3a0a5efc37198367da7b85b88d6b12cda	identical	-	1	1
 moshi	https://github.com/square/moshi.git	889013ec2edb8d8034902662a1dc8c4f3b3f8111	identical	-	-	-
-exposed	https://github.com/JetBrains/Exposed.git	51b78c1fa4c8967aa56779fbcd8d6ae8dfa40c24	same diagnostics, other messages	17	1705	188
+exposed	https://github.com/JetBrains/Exposed.git	51b78c1fa4c8967aa56779fbcd8d6ae8dfa40c24	same diagnostics, other messages	17	1638	184
 spring-petclinic-kotlin	https://github.com/spring-petclinic/spring-petclinic-kotlin.git	b4699a50e621f8c9fee358230e4adf214d6292ac	identical	17	1	0
 komga	https://github.com/gotson/komga.git	db2ad643c64d9199f7dd01cd3cca3ff0e7a17445	identical	-	-	-
-ktor-openapi-tools	https://github.com/SMILEY4/ktor-openapi-tools.git	2ac0b5ee649d4f4a8e7d74744224247f76696748	identical	-	59	10
+ktor-openapi-tools	https://github.com/SMILEY4/ktor-openapi-tools.git	2ac0b5ee649d4f4a8e7d74744224247f76696748	identical	-	32	9

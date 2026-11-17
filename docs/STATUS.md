@@ -1,6 +1,6 @@
 # ktrs status (handoff document)
 
-Last updated: 2026-11-17 night, after the third round of that day (class-literal type refs, CI, stable body FP batches A and B, three more public projects; see "Third round of 2026-11-17") (plan of 2026-11-10, replanned from zero that day; keep this file current at every
+Last updated: 2026-11-17 night, after the fourth round of that day (detekt 1.23.8 rule parity, lint in the public corpus, instruction-count gate; see "Fourth round of 2026-11-17") (plan of 2026-11-10, replanned from zero that day; keep this file current at every
 milestone). This file holds the contract, the evidence, the gaps and the plan. Dated logs of
 past passes (what changed, why, numbers) are in docs/HISTORY.md; design in docs/ARCHITECTURE.md;
 rules in docs/CUSTOM_RULES.md and docs/EXTENSIBILITY.md; unfinished patches in `docs/wip/`.
@@ -680,11 +680,60 @@ operator: `==` to `=` (diagnostic recall 49.7%). Not re-run: the private referen
   UnusedImports of a type-aliased annotation (`kotlin.test.Test`: the resolver drops the alias on
   annotation types). `isPrivateToThisInvisibleAccess` not ported.
 
-Next, in order: per-rule parity with detekt 1.23.8 where projects pin it (NoNameShadowing, ClassNaming
-and the typed rules above; decide per rule whether to emulate 1.23 under a 1.x config); the
-remaining stable FP above and the stable FP in tests kotlinc rejects (`scripts/conformance_triage.py
---class stable`); lint findings of the public projects in the corpus comparison (today compiler
-diagnostics only); an instruction-count budget in CI; P4 needs the owner.
+**Fourth round of 2026-11-17 (lint parity and gates).**
+- detekt 1.23.8 per rule: under a 1.x config (marker `ktrs-detekt1` in the effective config) rules
+  emulate 1.23.8 where its logic is deterministic: NoNameShadowing (K1's shadowing check: locals
+  only, no local-function/anonymous-function/catch/destructured parameters, implicit `it` only by
+  direct reference), UnsafeCallOnNullableType (type before smart casts, bare `T` nullable),
+  MapGetWithNotNullAssertionOperator (`Map.get` only), DoubleMutabilityForCollection position,
+  UnnecessaryAbstractClass, untyped UnusedPrivateProperty, ReturnFromFinally on `Unit`,
+  ForbiddenClassName substring match, formatting SpacingAroundColon/Parens (ktlint 0.50). Port bugs
+  fixed for 2.x too: ClassNaming, ForbiddenClassName and SuspendFunWithFlowReturnType visited nested
+  declarations although detekt's visitors do not call `super` (checked in the 2.0 source; this
+  changes 2.x results: **re-check the private reference project before a release**); UnusedImport of
+  type-aliased annotation types (`kotlin.test.Test`; the resolver now keeps the alias per file for
+  `FileSemantic`). Most remaining differences are not rule logic: detekt 1.23.8 bundles Kotlin
+  2.0.21 (K1), which cannot read Kotlin 2.2+ metadata, so on these projects it cannot resolve the
+  stdlib or libraries and drops findings (UnreachableCode 111, RedundantSuspendModifier 66 missed by
+  ktrs are 1.23 false positives there) or adds them; not emulated (evidence: the same reduced source
+  under detekt-cli 1.23.8 with 2.0-metadata vs. 2.3-metadata jars, in the rule tests' comments).
+  The plain `detekt` task of these projects reports nothing; all 1.23 findings come from
+  `detektMain`/`detektTest`, which `ktrs check` matches.
+- Public corpus compares lint too: run.sh's `detekt` step runs every detekt task of the model with
+  checkstyle-format reports (`detekt-reports.gradle` records each report file; 1.x `xml`, 2.x
+  `checkstyle`), `lint_diff.py` compares by file:line:col and rule, `ci.sh` fails above the budget of
+  `projects.tsv` (extra / missed) and retries once when the detekt classpath did not resolve (a
+  transient Maven Central "not found" seen on a hosted runner). Now: Exposed detekt 594, ktrs 2,048,
+  matched 410, extra 1,638, missed 184; ktor-openapi-tools 20 / 43 / 11 / 32 / 9; petclinic 1 / 2 / 1 /
+  1 / 0; detekt 1 / 1 / 0 / 1 / 1 (the missed UnusedImport is a detekt false positive: the import is
+  used). Compiler diagnostics unchanged on all six projects.
+- Instruction count of a cold `ktrs check` (cachegrind, one thread, detekt project) in the nightly
+  corpus job: `scripts/ci/instruction_count.sh`, budget in `scripts/ci/instruction_budget.tsv`.
+- Stable conformance FP round 2 (51 lines): explicit backing fields (stable since 2.4) through
+  smart-cast intersections (`FirOverrideService.compareTo` prefers the property with a field; the field
+  lookup stops at intersection overrides), in anonymous objects / local classes / enum entry bodies
+  (registered at symbol creation with the field's visibility), as function-typed call targets;
+  `x++` in a lambda no longer kills an outer smart cast (increments still raw when the lazy
+  assignment analysis is built record nothing: a real false error, `if (c != null) f { c++ }`);
+  `where B : T` with an undeclared `B` adds no type parameter (FirTypeConstraintsChecker ported:
+  NAME_IN_CONSTRAINT_IS_NOT_A_TYPE_PARAMETER); UNEXPECTED_TRAILING_LAMBDA_ON_A_NEW_LINE; names of
+  function-type parameters kept (`(path: String) -> Unit`); smart casts kept on error-resolved
+  accesses (INVISIBLE_REFERENCE alone). The body runner scores after `@Suppress`/severities
+  (`finish_files`). Open: OptionalAnnotationClasses (needs OptionalAnnotationClassesProvider with the
+  OPTIONAL_DECLARATION_USAGE checker), 46 TYPE_INFERENCE_ONLY_INPUT_TYPES_ERROR lines that are a
+  runner artefact (upstream `tests/` run against `kotlin-stdlib-jvm-minimal-for-test`, not on Maven;
+  kotlinc with the real stdlib reports what ktrs reports), `@ParameterName` on source types,
+  UNDERSCORE_USAGE_WITHOUT_BACKTICKS; missed: INCONSISTENT_BACKING_FIELD_TYPE for function types.
+- Numbers on main after both merges: checkers TP 9,766 / FP 335 over 10,494 (96.7% / 93.1%); body
+  latest TP 7,112 / FP 2,099 (77.2% / 80.9%); stable TP 6,829 / FP 1,074 (86.4% / 86.0%); everyday
+  corpus verdict recall 629/630, diagnostic recall 868/872, 0 false alarms on 241 valid cases;
+  `cargo test --profile iter --workspace` 6,329 passed, 0 failed; public corpus compiler diagnostics
+  unchanged on all six projects.
+
+Next, in order: lint extras on code detekt 1.23 cannot
+analyse are expected to stay (a 1.x project on Kotlin 2.2+ gets K2-correct findings from ktrs: say so
+in the docs for users comparing with their detekt); the private reference project (ClassNaming change);
+P4 needs the owner.
 
 ## Current numbers
 
