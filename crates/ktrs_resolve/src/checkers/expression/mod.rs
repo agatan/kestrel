@@ -1,6 +1,7 @@
 //! Expression checkers.
 
 pub mod annotation_arguments;
+pub mod callable_reference;
 pub mod cast_operators;
 pub mod class_literal;
 pub mod convention_calls;

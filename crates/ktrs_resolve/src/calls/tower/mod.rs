@@ -516,7 +516,13 @@ impl<'a, 'h> TowerResolver<'a, 'h> {
                     let source = info.call_site.expr();
                     let src = self.ctx.host.expr_source(source);
                     let q = super::call_resolver::build_resolved_qualifier_for_class(&*self.ctx.host, c, src, explicit_parent, Vec::new());
-                    Some(self.ctx.host.build_resolved_qualifier(q))
+                    let qualifier = self.ctx.host.build_resolved_qualifier(q);
+                    let not_function_as_operator = candidate.lowest_applicability() == crate::inference::model::position::CandidateApplicability::K2NotFunctionAsOperator
+                        && candidate.diagnostics().iter().any(|d| matches!(d, super::candidate::ResolutionDiagnostic::NotFunctionAsOperator { .. }));
+                    if not_function_as_operator {
+                        self.ctx.host.mark_qualifier_not_function_as_operator(qualifier, c);
+                    }
+                    Some(qualifier)
                 }
                 _ => self.ctx.host.build_invoke_receiver(super::completion::InvokeReceiverRequest {
                     candidate: candidate.clone(),

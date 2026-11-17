@@ -126,8 +126,6 @@ FN DELEGATE_SPECIAL_FUNCTION_MISSING compiler/testData/diagnostics/tests/delegat
 FN DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE compiler/testData/diagnostics/tests/delegatedProperty/inference/genericMethods.kt:123 x1
 FN DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE compiler/testData/diagnostics/tests/delegatedProperty/inference/successfulProvideDelegateLeadsToRedGetValue.kt:89 x1
 FN DEPRECATION compiler/testData/diagnostics/tests/deprecated/genericConstructorUsage.kt:173 x1
-FN DEPRECATION compiler/testData/diagnostics/tests/deprecated/typealiasUsage.kt:297 x1
-FN DEPRECATION compiler/testData/diagnostics/tests/nestedTypeAliases/annotations.kt:407 x1
 FN DEPRECATION compiler/testData/diagnostics/tests/testWithModifiedMockJdk/notConsideredGetter.kt:284 x1
 FN DEPRECATION compiler/testData/diagnostics/tests/testWithModifiedMockJdk/notConsideredGetter.kt:314 x1
 FN DEPRECATION compiler/testData/diagnostics/tests/testWithModifiedMockJdk/notConsideredMethod.kt:399 x1
@@ -438,6 +436,9 @@ FN NON_CONST_VAL_USED_IN_CONSTANT_EXPRESSION compiler/testData/diagnostics/tests
 FN NON_CONST_VAL_USED_IN_CONSTANT_EXPRESSION compiler/testData/diagnostics/tests/annotations/typeParameterAnnotationsInLocalClass.kt:957 x1
 FN NON_CONST_VAL_USED_IN_CONSTANT_EXPRESSION compiler/testData/diagnostics/tests/diagnostics/annotationArgumentKClassLiteralTypeError.kt:165 x1
 FN NOT_A_FUNCTION_LABEL compiler/testData/diagnostics/tests/controlStructures/nestedLoopsWithMultipleLabels.kt:119 x1
+FN NOT_FUNCTION_AS_OPERATOR compiler/testData/diagnostics/tests/delegatedProperty/withInvokes.kt:396 x1
+FN NOT_FUNCTION_AS_OPERATOR compiler/testData/diagnostics/tests/delegatedProperty/withInvokes.kt:434 x1
+FN NOT_FUNCTION_AS_OPERATOR compiler/testData/diagnostics/tests/problems/kt12610.kt:330 x1
 FN NOT_YET_SUPPORTED_LOCAL_INLINE_FUNCTION compiler/testData/diagnostics/tests/modifiers/anonymousFunctionWithModifiersInStatementPosition.kt:48 x1
 FN NO_COMPANION_OBJECT compiler/testData/diagnostics/tests/annotations/nestedClassAsIsAsAnnotationParameter.kt:243 x1
 FN NO_COMPANION_OBJECT compiler/testData/diagnostics/tests/annotations/nestedClassAsIsAsAnnotationParameter.kt:277 x1
@@ -818,9 +819,6 @@ FP DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE compiler/testData/diagnostics/tests
 FP DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE compiler/testData/diagnostics/testsWithStdLib/inference/delegates/kt32249.kt:460 x1
 FP DELEGATE_SPECIAL_FUNCTION_RETURN_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/pcla/oneParameter/oneTypeVariable/oneTypeInfoOrigin/sourceSinkFeedContexts/ThroughDelegatedLocalVariableMaterializeCase.kt:619 x1
 FP DEPRECATION compiler/testData/diagnostics/tests/deprecated/genericConstructorUsage.kt:173 x1
-FP DEPRECATION compiler/testData/diagnostics/tests/deprecated/typealiasConstructor.kt:429 x1
-FP DEPRECATION compiler/testData/diagnostics/tests/deprecated/typealiasConstructor.kt:467 x1
-FP DEPRECATION compiler/testData/diagnostics/tests/deprecated/typealiasConstructor.kt:507 x1
 FP DEPRECATION compiler/testData/diagnostics/tests/j+k/specialBuiltIns/securityProvider.kt:90 x1
 FP DEPRECATION compiler/testData/diagnostics/tests/suppressNamedArg.kt:307 x1
 FP DEPRECATION compiler/testData/diagnostics/tests/suppressNamedArg.kt:545 x1
