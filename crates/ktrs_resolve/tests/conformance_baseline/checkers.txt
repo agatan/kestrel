@@ -649,10 +649,6 @@ FN UNUSED_EXPRESSION compiler/testData/diagnostics/tests/callableReference/unuse
 FN UNUSED_EXPRESSION compiler/testData/diagnostics/tests/callableReference/unused.kt:226 x1
 FN UNUSED_EXPRESSION compiler/testData/diagnostics/tests/expressions/UnusedExpressionByType.kt:4571 x1
 FN UNUSED_EXPRESSION compiler/testData/diagnostics/tests/expressions/UnusedExpressionByType.kt:4593 x1
-FN UPPER_BOUND_VIOLATED compiler/testData/diagnostics/tests/MultipleBounds.kt:510 x1
-FN UPPER_BOUND_VIOLATED compiler/testData/diagnostics/tests/MultipleBounds.kt:523 x1
-FN UPPER_BOUND_VIOLATED compiler/testData/diagnostics/tests/MultipleBounds.kt:803 x1
-FN UPPER_BOUND_VIOLATED compiler/testData/diagnostics/tests/MultipleBounds.kt:826 x1
 FN UPPER_BOUND_VIOLATED compiler/testData/diagnostics/tests/callableReference/generic/boundViolated.kt:184 x1
 FN UPPER_BOUND_VIOLATED compiler/testData/diagnostics/tests/callableReference/generic/boundViolated.kt:215 x1
 FN UPPER_BOUND_VIOLATED compiler/testData/diagnostics/tests/diagnostics/upperBoundViolated.kt:1407 x1

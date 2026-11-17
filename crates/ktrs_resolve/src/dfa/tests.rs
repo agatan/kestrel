@@ -129,6 +129,9 @@ impl DfaHost for Host {
     fn shape(&self, e: ExprRef) -> ExprShape {
         self.exprs[e.0 as usize].shape
     }
+    fn source_node(&self, _e: ExprRef) -> ktrs_sema::hir::Src {
+        ktrs_sema::hir::Src::NONE
+    }
     fn resolved_type(&self, e: ExprRef) -> Option<TypeId> {
         self.exprs[e.0 as usize].ty
     }

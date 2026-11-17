@@ -144,6 +144,10 @@ impl DfaHost for BodyResolver {
         self.file
     }
 
+    fn source_node(&self, r: ExprRef) -> ktrs_sema::hir::Src {
+        self.expr_of(r).map_or(ktrs_sema::hir::Src::NONE, |e| e.source.node)
+    }
+
     fn shape(&self, r: ExprRef) -> ExprShape {
         let (body, _) = self.deref_xref(r);
         let Some(e) = self.expr_of(r) else { return ExprShape::Other };

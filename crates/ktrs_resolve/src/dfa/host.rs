@@ -193,6 +193,8 @@ pub trait DfaHost {
     // ---------------------------------------------------------------- expressions
 
     fn shape(&self, e: ExprRef) -> ExprShape;
+    /// The syntax node of an expression (`Src::NONE` when it has none).
+    fn source_node(&self, e: ExprRef) -> ktrs_sema::hir::Src;
     /// `coneTypeOrNull` (`None` while unresolved).
     fn resolved_type(&self, e: ExprRef) -> Option<TypeId>;
     /// `resolvedType` (panics upstream when unresolved; hosts return an error type).

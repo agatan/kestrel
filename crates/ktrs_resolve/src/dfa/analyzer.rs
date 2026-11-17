@@ -1051,7 +1051,8 @@ impl DataFlowAnalyzer {
     /// (`unwrapAnonymousFunctionExpression`).
     pub fn enter_call_arguments<H: DfaHost + ?Sized>(&mut self, host: &mut H, call: ExprRef, is_function_call: bool, lambdas: &[DeclKey]) {
         self.graph_builder.enter_call(lambdas);
-        self.variable_assignment_analyzer.enter_function_call(host.hir_file(), lambdas);
+        let call_node = host.source_node(call);
+        self.variable_assignment_analyzer.enter_function_call(host.hir_file(), call_node, lambdas);
         if let Some(n) = self.graph_builder.enter_call_arguments(call, is_function_call, lambdas) {
             self.merge_incoming_flow(host, n, None);
         }
@@ -1270,7 +1271,8 @@ impl DataFlowAnalyzer {
             if let Some(DfaSymbol::Callable(c)) = property {
                 if let Some(d) = host.local_property_decl(c) {
                     let t = host.type_of(rvalue).refined_type_for_data_flow_or_self();
-                    self.variable_assignment_analyzer.visit_assignment(host.hir_file(), d, t);
+                    let node = host.source_node(assignment);
+                    self.variable_assignment_analyzer.visit_assignment(host.hir_file(), node, d, t);
                 }
             }
         }
