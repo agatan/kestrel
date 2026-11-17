@@ -72,14 +72,29 @@ impl Rule for UnusedImport {
                 continue;
             }
             names.insert(text.clone());
-            let symbol = sem.reference(n).or_else(|| {
-                let ut = t.parent(n).filter(|p| t.kind(*p) == USER_TYPE)?;
-                let tr = t.ancestors(ut).find(|p| t.kind(*p) == TYPE_REFERENCE)?;
-                sem.type_reference(tr).and_then(|ty| ty.class_symbol())
-            });
+            // A type reference resolves to the type alias it names (the Analysis API's
+            // `KaTypeAliasSymbol`), whose expansion is another classifier.
+            let user_type = t.parent(n).filter(|p| t.kind(*p) == USER_TYPE);
+            // The qualifiers of a nested type (`Outer.Nested`) are user types inside it.
+            let qualifier_depth = user_type.map_or(0, |ut| t.ancestors(ut).take_while(|p| t.kind(*p) == USER_TYPE).count());
+            let type_ref = user_type.and_then(|ut| t.ancestors(ut).find(|p| t.kind(*p) == TYPE_REFERENCE)).and_then(|tr| sem.type_reference(tr));
+            let mut found = Vec::new();
+            if qualifier_depth > 0 {
+                // `Outer` in `Outer.Nested`: the class `qualifier_depth` levels out of the type's.
+                if let Some(fq) = type_ref.and_then(|ty| ty.fq_name()) {
+                    let parts: Vec<&str> = fq.split('.').collect();
+                    if parts.len() > qualifier_depth {
+                        found.push(parts[..parts.len() - qualifier_depth].join("."));
+                    }
+                }
+            } else if let Some(alias) = type_ref.and_then(|ty| ty.abbreviation()) {
+                // `fq_name` looks through the alias; its rendering names it (`a.Alias<T>?`).
+                let rendered = alias.render();
+                found.push(rendered.split('<').next().unwrap_or_default().trim_end_matches(['?', '!']).to_owned());
+            }
+            let symbol = sem.reference(n).or_else(|| if qualifier_depth == 0 { type_ref.and_then(|ty| ty.class_symbol()) } else { None });
             // `fqNamesForImport`; a reference without any (unresolved, local, constructor: no
             // `callableId`) matches imports by its text.
-            let mut found = Vec::new();
             if let Some(s) = symbol {
                 let i = s.info();
                 if i.modifiers.is_companion {
@@ -908,6 +923,34 @@ fun test() {
         [r###"package additional
 
 class Something"###],
+        0
+    );
+    files_case!(
+        does_not_report_an_imported_type_alias_used_as_a_type,
+        "",
+        r###"package b
+
+import a.PathFilter
+
+class C(val filter: PathFilter)"###,
+        [r###"package a
+
+typealias PathFilter = (String) -> Boolean"###],
+        0
+    );
+    files_case!(
+        does_not_report_a_class_used_as_the_qualifier_of_a_nested_supertype,
+        "",
+        r###"package b
+
+import a.Outer
+
+class C : Outer.Nested()"###,
+        [r###"package a
+
+class Outer {
+    open class Nested
+}"###],
         0
     );
     files_case!(
