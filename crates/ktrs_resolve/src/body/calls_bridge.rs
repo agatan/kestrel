@@ -543,8 +543,16 @@ impl BodyResolver {
                 }
             },
             completion::results::CalleeWrite::Error { symbol, diagnostic } => {
-                let call_source = Some(self.e(e).source);
-                let d = self.call_cone(&diagnostic, source, call_source);
+                // The reference to an error candidate (`createErrorCandidate`) keeps its diagnostic
+                // (an unresolved `setValue` completed with the delegate session's errors stays
+                // unresolved).
+                let d = match previous_error.filter(|_| candidate_symbol_to_resolved(symbol).is_none()) {
+                    Some(d) => d,
+                    None => {
+                        let call_source = Some(self.e(e).source);
+                        self.call_cone(&diagnostic, source, call_source)
+                    }
+                };
                 match candidate_symbol_to_resolved(symbol) {
                     Some(symbol) => Reference::ResolvedError(Box::new(ktrs_sema::hir::ResolvedErrorReference { name, symbol, diagnostic: d, source })),
                     None => Reference::ConeError { name, diagnostic: d, source },

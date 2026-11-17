@@ -1,0 +1,1 @@
+error: 5:23 [DELEGATE_SPECIAL_FUNCTION_MISSING] Type 'Map<String, Int>' has no method 'setValue(Row, KMutableProperty1<*, *>, String)', so it cannot serve as a delegate for var (read-write property).
