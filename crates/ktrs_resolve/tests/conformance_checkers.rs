@@ -646,6 +646,8 @@ const FACTORIES: &[&str] = &[
     "PROJECTION_ON_NON_CLASS_TYPE_ARGUMENT",
     // FirAmbiguousAnonymousTypeChecker
     "AMBIGUOUS_ANONYMOUS_TYPE_INFERRED",
+    // FirJvmPolymorphicSignatureCallChecker
+    "SPREAD_ON_SIGNATURE_POLYMORPHIC_CALL_ERROR",
 ];
 
 /// A factory listed twice would be scored twice (its stats and FP/FN lines doubled).

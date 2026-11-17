@@ -31,6 +31,7 @@ pub mod missing_dependency;
 pub mod jvm_operators;
 pub mod nullability;
 pub mod opt_in;
+pub mod polymorphic_signature;
 pub mod prefix_and_suffix;
 pub mod private_to_this;
 pub mod reassignment;
