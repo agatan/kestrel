@@ -448,6 +448,33 @@ KNOWN_GAPS families of the everyday corpus, each a port of upstream behaviour:
   byte-identical to 476b417.
 - Not re-checked: the mutation measure on the combined tree, the private reference project.
 
+**Merged 2026-11-17 (body conformance).** Lever: `scripts/conformance_triage.py REPORT` buckets
+the FP/FN lines of a conformance report by factory, directory and test, and classifies each test
+(`optin:<F>` for LANGUAGE opt-ins of features not stable in 2.4, `optout:<F>`, `optinApi`
+(ExperimentalExtendedContracts), `dir:<area>` (collection literals, context-sensitive resolution,
+PCLA, ...), `latestLV`, `stable`); `--valid` keeps tests kotlinc accepts (their FP are false
+errors), `--diff OLD NEW` compares two reports per factory. On d73e6be1 the body suite's 2,569 FP
+were 1,842 opt-in (CollectionLiterals 948, ContextSensitiveResolution 691), 102 experimental
+directories, 99 extended contracts, 10 latestLV and 513 stable (116 in valid code). The runner
+enabling CollectionLiterals/ContextSensitiveResolution everywhere is upstream's latest-LV
+configuration, not a runner bug; `KTRS_CONFORMANCE_LV=stable` now runs the 2.4 default
+configuration against the base expectations (precision 84.1%, recall 85.3% at the end). Fixed, all
+stable 2.4 behaviour checked against kotlinc 2.4.21: type alias constructors of inner classes
+(`x.OI()`, outer type as extension receiver); explicit backing fields (smart cast to the field
+type, field type and initializer scope, `publicApiInlineFunction`); `==` smart casts
+(`computeEqualsOverrideContract`, captured types); nested classes of local classes in type refs,
+a local class in its own supertypes and the resulting loop (was a stack overflow);
+NO_TYPE_ARGUMENTS_ON_RHS for uninferable bare types (was never reported, a false cast warning
+instead); no accessor bodies while an implicit property type is computed; imports of inherited
+Java statics. Body TP 7,003 -> 7,005, FP 2,569 -> 2,444 (stable 513 -> 414, valid code 116 -> 84),
+no factory up; checkers TP 9,459 -> 9,465, FP 515 -> 478, no FP up; everyday corpus unchanged
+(0 false alarms, 852/856); `cargo test --profile iter -p ktrs_resolve` 402 passed. Open: 46
+TYPE_INFERENCE_ONLY_INPUT_TYPES_ERROR FP in `tests/` are a runner artefact (upstream runs `tests/`
+with a minimal stdlib, not kotlin-stdlib); synthetic properties of Kotlin overrides with implicit
+return types (`fun foo() = text`); statics of a package-private Java superclass imported through a
+public subclass (INVISIBLE_REFERENCE, imported copies not ported); the default
+`LanguageVersionSettings` is 2.5 while kotlinc 2.4.21 defaults to 2.4.
+
 ## Current numbers
 
 Reference machine: 12-core Apple Silicon, 64 GB. "Real project" = a private 12k-file /
