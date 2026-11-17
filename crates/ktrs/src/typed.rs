@@ -83,7 +83,9 @@ pub fn restrict_sessions(project: Project, roots: &[bool]) -> (Project, Vec<usiz
 /// exported, or a jar of a project) and that does not exist.
 fn is_missing_build_output(p: &Path) -> bool {
     let text = p.to_string_lossy();
-    !p.exists() && (text.contains("/build/classes/kotlin/") || text.contains("/build/libs/"))
+    // The path test first: the callers ask for every classpath entry of every session (8k on
+    // the 552-session benchmark), and `exists` is a file system call.
+    (text.contains("/build/classes/kotlin/") || text.contains("/build/libs/")) && !p.exists()
 }
 
 /// The distinct missing build outputs on the classpaths of `sessions`, sorted.
