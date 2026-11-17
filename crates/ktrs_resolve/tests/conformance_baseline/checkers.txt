@@ -118,6 +118,14 @@ FN CONSTRUCTOR_OR_SUPERTYPE_ON_TYPEALIAS_WITH_TYPE_PROJECTION_ERROR compiler/tes
 FN CONSTRUCTOR_OR_SUPERTYPE_ON_TYPEALIAS_WITH_TYPE_PROJECTION_ERROR compiler/testData/diagnostics/tests/typealias/typeAliasConstructorForProjection.kt:176 x1
 FN CONSTRUCTOR_OR_SUPERTYPE_ON_TYPEALIAS_WITH_TYPE_PROJECTION_ERROR compiler/testData/diagnostics/tests/typealias/typeAliasConstructorForProjection.kt:196 x1
 FN CONSTRUCTOR_OR_SUPERTYPE_ON_TYPEALIAS_WITH_TYPE_PROJECTION_ERROR compiler/testData/diagnostics/tests/typealias/typeAliasConstructorForProjection.kt:214 x1
+FN CONTRACT_NOT_ALLOWED compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/errors/nonLambdaLiteralAsArgument.kt:316 x1
+FN CONTRACT_NOT_ALLOWED compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/errors/notFirstStatement.kt:1564 x1
+FN CONTRACT_NOT_ALLOWED compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/errors/notFirstStatement.kt:859 x1
+FN CONTRACT_NOT_ALLOWED compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/errors/recursiveLocalContract.kt:334 x1
+FN CONTRACT_NOT_ALLOWED compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/errors/recursiveLocalContract.kt:441 x1
+FN CONTRACT_NOT_ALLOWED compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/errors/recursiveLocalContract.kt:548 x1
+FN CONTRACT_NOT_ALLOWED compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/errors/recursiveLocalContract.kt:672 x1
+FN CONTRACT_NOT_ALLOWED compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/errors/recursiveLocalContract.kt:796 x1
 FN DATA_CLASS_INVISIBLE_COPY_USAGE_ERROR compiler/testData/diagnostics/tests/jvm/dataClassNonPublicConstructor/dataClassInternalConstructorUsageWillBecomeInaccessible.kt:47 x1
 FN DELEGATE_SPECIAL_FUNCTION_MISSING compiler/testData/diagnostics/tests/declarationChecks/kt2096.kt:204 x1
 FN DELEGATE_SPECIAL_FUNCTION_MISSING compiler/testData/diagnostics/tests/declarationChecks/kt2096.kt:297 x1
@@ -1121,6 +1129,9 @@ FP NOTHING_TO_INLINE compiler/testData/diagnostics/tests/headerMode/privateDecla
 FP NOTHING_TO_INLINE compiler/testData/diagnostics/tests/headerMode/privateDeclaration.kt:958 x1
 FP NOTHING_TO_OVERRIDE compiler/testData/diagnostics/tests/testWithModifiedMockJdk/notConsideredMethod.kt:196 x1
 FP NOT_YET_SUPPORTED_LOCAL_INLINE_FUNCTION compiler/testData/diagnostics/tests/headerMode/functionDeclaration.kt:966 x1
+FP OPERATOR_MODIFIER_REQUIRED compiler/testData/diagnostics/tests/regressions/kt10843.kt:132 x1
+FP OPERATOR_MODIFIER_REQUIRED compiler/testData/diagnostics/tests/samConversions/kotlinSam.kt:527 x1
+FP OPERATOR_MODIFIER_REQUIRED compiler/testData/diagnostics/tests/samConversions/kotlinSam.kt:564 x1
 FP OPT_IN_USAGE_ERROR compiler/testData/diagnostics/testsWithStdLib/experimental/useExperimentalOnWholeModule.kt:46 x1
 FP OVERRIDING_FINAL_MEMBER compiler/testData/diagnostics/tests/thisAndSuper/unqualifiedSuper/unqualifiedSuperWithLocalClass.kt:387 x1
 FP REDUNDANT_ELSE_IN_WHEN compiler/testData/diagnostics/tests/exceptions/expectedSomeTypesOnBranchForWhenExpressionOfErroneousType.kt:143 x1

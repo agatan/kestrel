@@ -540,6 +540,16 @@ const FACTORIES: &[&str] = &[
     "DEPRECATED_SINCE_KOTLIN_WITH_UNORDERED_VERSIONS",
     "ILLEGAL_KOTLIN_VERSION_STRING_VALUE",
     "NEWER_VERSION_IN_SINCE_KOTLIN",
+    // FirForLoopChecker, FirSpreadOfNullableChecker
+    "OPERATOR_MODIFIER_REQUIRED",
+    "SPREAD_OF_NULLABLE",
+    // FirLateinitIntrinsicApplicabilityChecker
+    "LATEINIT_INTRINSIC_CALL_IN_INLINE_FUNCTION",
+    "LATEINIT_INTRINSIC_CALL_ON_NON_ACCESSIBLE_PROPERTY",
+    "LATEINIT_INTRINSIC_CALL_ON_NON_LATEINIT",
+    "LATEINIT_INTRINSIC_CALL_ON_NON_LITERAL",
+    // FirContractNotFirstStatementChecker (FirContractChecker reports it on declarations)
+    "CONTRACT_NOT_ALLOWED",
 ];
 
 fn kotlin_repo() -> PathBuf {
