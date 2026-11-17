@@ -41,6 +41,8 @@ const V2_6: Option<LanguageVersion> = Some(LanguageVersion::KOTLIN_2_6);
 features! {
     DataClassCopyRespectsConstructorVisibility = None,
     DontIgnoreUpperBoundViolatedOnImplicitArguments = V2_5,
+    ProperSupportOfInnerClassesInCallableReferenceLHS = V2_5,
+    ProhibitCallableReferencesToStaticsWithTypeArgumentsOrNullMarkInLhs = None,
     EnableDfaWarningsInK2 = V2_3,
     ReportExposedTypeForMoreCasesOfTypeParameterBounds = V2_2,
     ReportExposedTypeForInternalTypeParameterBounds = V2_3,
