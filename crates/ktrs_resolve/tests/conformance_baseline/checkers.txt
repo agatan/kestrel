@@ -1,4 +1,16 @@
-# FP/FN lines of the conformance suite (scripts/ci/conformance_ratchet.py); `key xCOUNT`.
+# FP/FN/CRASH lines of the conformance suite (scripts/ci/conformance_ratchet.py); `key xCOUNT`.
+CRASH compiler/testData/diagnostics/tests/breakLoopsBug4.kt x1
+CRASH compiler/testData/diagnostics/tests/classpathSubstitution/cyclicSupertype.kt x1
+CRASH compiler/testData/diagnostics/tests/classpathSubstitution/cyclicSupertypeBetweenModules.kt x1
+CRASH compiler/testData/diagnostics/tests/inference/pcla/issues/kt47989a.kt x1
+CRASH compiler/testData/diagnostics/tests/inference/pcla/issues/kt47989b.kt x1
+CRASH compiler/testData/diagnostics/tests/inference/pcla/issues/kt67993.kt x1
+CRASH compiler/testData/diagnostics/tests/lambdaInCallInAnnotation.kt x1
+CRASH compiler/testData/diagnostics/tests/objectInnerClass.kt x1
+FN ANNOTATION_ARGUMENT_KCLASS_LITERAL_OF_TYPE_PARAMETER_ERROR compiler/testData/diagnostics/tests/classLiteral/inAnnotationArguments.kt:588 x1
+FN ANNOTATION_ARGUMENT_KCLASS_LITERAL_OF_TYPE_PARAMETER_ERROR compiler/testData/diagnostics/tests/classLiteral/inAnnotationArguments.kt:606 x1
+FN ANNOTATION_ARGUMENT_KCLASS_LITERAL_OF_TYPE_PARAMETER_ERROR compiler/testData/diagnostics/tests/classLiteral/inAnnotationArguments.kt:631 x1
+FN ANNOTATION_ARGUMENT_KCLASS_LITERAL_OF_TYPE_PARAMETER_ERROR compiler/testData/diagnostics/tests/classLiteral/inAnnotationArguments.kt:734 x1
 FN ANNOTATION_ARGUMENT_KCLASS_LITERAL_OF_TYPE_PARAMETER_ERROR compiler/testData/diagnostics/tests/diagnostics/annotationArgumentKClassLiteralTypeError.kt:186 x1
 FN ANNOTATION_ARGUMENT_KCLASS_LITERAL_OF_TYPE_PARAMETER_ERROR compiler/testData/diagnostics/tests/diagnostics/annotationArgumentKClassLiteralTypeError.kt:208 x1
 FN ANNOTATION_ARGUMENT_MUST_BE_CONST compiler/testData/diagnostics/tests/annotations/annotationParameterMustBeConstant/lambdaParameter.kt:194 x1
@@ -405,7 +417,10 @@ FN NON_CONST_VAL_USED_IN_CONSTANT_EXPRESSION compiler/testData/diagnostics/tests
 FN NON_CONST_VAL_USED_IN_CONSTANT_EXPRESSION compiler/testData/diagnostics/tests/annotations/typeParameterAnnotationsInLocalClass.kt:860 x1
 FN NON_CONST_VAL_USED_IN_CONSTANT_EXPRESSION compiler/testData/diagnostics/tests/annotations/typeParameterAnnotationsInLocalClass.kt:905 x1
 FN NON_CONST_VAL_USED_IN_CONSTANT_EXPRESSION compiler/testData/diagnostics/tests/annotations/typeParameterAnnotationsInLocalClass.kt:957 x1
+FN NON_CONST_VAL_USED_IN_CONSTANT_EXPRESSION compiler/testData/diagnostics/tests/classLiteral/inAnnotationArguments.kt:571 x1
+FN NON_CONST_VAL_USED_IN_CONSTANT_EXPRESSION compiler/testData/diagnostics/tests/classLiteral/inAnnotationArguments.kt:733 x1
 FN NON_CONST_VAL_USED_IN_CONSTANT_EXPRESSION compiler/testData/diagnostics/tests/diagnostics/annotationArgumentKClassLiteralTypeError.kt:165 x1
+FN NON_PUBLIC_CALL_FROM_PUBLIC_INLINE compiler/testData/diagnostics/tests/checkers/internalSuperCallFromInlineFun.kt:231 x1
 FN NOT_A_FUNCTION_LABEL compiler/testData/diagnostics/tests/controlStructures/nestedLoopsWithMultipleLabels.kt:119 x1
 FN NOT_YET_SUPPORTED_LOCAL_INLINE_FUNCTION compiler/testData/diagnostics/tests/modifiers/anonymousFunctionWithModifiersInStatementPosition.kt:48 x1
 FN NO_COMPANION_OBJECT compiler/testData/diagnostics/tests/annotations/nestedClassAsIsAsAnnotationParameter.kt:243 x1
@@ -590,6 +605,8 @@ FN UNSUPPORTED compiler/testData/diagnostics/tests/annotations/annotationOnParam
 FN UNSUPPORTED compiler/testData/diagnostics/tests/annotations/annotationOnParameterInFunctionType.kt:503 x1
 FN UNSUPPORTED compiler/testData/diagnostics/tests/annotations/annotationOnParameterInFunctionType.kt:613 x1
 FN UNSUPPORTED compiler/testData/diagnostics/tests/callableReference/property/backingField.kt:105 x1
+FN UNSUPPORTED compiler/testData/diagnostics/tests/classLiteral/typealiases.kt:327 x1
+FN UNSUPPORTED compiler/testData/diagnostics/tests/classLiteral/typealiases.kt:347 x1
 FN UNSUPPORTED compiler/testData/diagnostics/tests/incompleteCode/diagnosticWithSyntaxError/typeReferenceError.kt:72 x1
 FN UNSUPPORTED compiler/testData/diagnostics/tests/inference/annotatedUnderscoredTypeArgument.kt:406 x1
 FN UNSUPPORTED compiler/testData/diagnostics/tests/inference/annotatedUnderscoredTypeArgument.kt:468 x1

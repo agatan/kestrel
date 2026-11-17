@@ -1,4 +1,11 @@
-# FP/FN lines of the conformance suite (scripts/ci/conformance_ratchet.py); `key xCOUNT`.
+# FP/FN/CRASH lines of the conformance suite (scripts/ci/conformance_ratchet.py); `key xCOUNT`.
+CRASH compiler/testData/diagnostics/tests/breakLoopsBug4.kt x1
+CRASH compiler/testData/diagnostics/tests/collectionLiterals/kt81777/inAnnotationDefaults.kt x1
+CRASH compiler/testData/diagnostics/tests/collectionLiterals/kt81777/inAnnotations.kt x1
+CRASH compiler/testData/diagnostics/tests/collectionLiterals/kt81777/withDisabledCL.kt x1
+CRASH compiler/testData/diagnostics/tests/lambdaInCallInAnnotation.kt x1
+CRASH compiler/testData/diagnostics/tests/objectInnerClass.kt x1
+CRASH compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/accessorsAllowedInK2MultiModule.kt x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/AutoCreatedIt.kt:280 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/annotations/AnnotationForClassTypeParameter.kt:275 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/annotations/AnnotationForClassTypeParameter.kt:336 x1

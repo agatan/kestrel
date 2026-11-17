@@ -505,16 +505,14 @@ impl Runner {
                     .cloned()
                     .or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string()))
                     .unwrap_or_default();
-                out.report
-                    .push_str(&format!("PANIC {}: {msg}\n", path.display()));
+                out.report.push_str(&ktrs_conformance::shard::crash_line(path, &format!("panic: {msg}")));
                 return;
             }
         };
         out.run += 1;
         // Files whose resolution panicked (caught per file by the pipeline).
-        for (_, msg) in &resolved.internal_errors {
-            let first = msg.lines().next().unwrap_or_default();
-            out.report.push_str(&format!("INTERNAL {}: {first}\n", path.display()));
+        if let Some((_, msg)) = resolved.internal_errors.first() {
+            out.report.push_str(&ktrs_conformance::shard::crash_line(path, &format!("internal error: {msg}")));
         }
         // Scored as kotlinc reports them: after effective severities and `@Suppress`.
         let settings = ktrs_resolve::checkers::factory::DiagnosticSettings::default();
@@ -617,7 +615,7 @@ fn run_conformance() {
     let Some(runner) = Runner::new() else { return };
     let files = runner.files();
     let total =
-        ktrs_conformance::shard::drive("body_diagnostics_conformance", files.len(), |range| {
+        ktrs_conformance::shard::drive("body_diagnostics_conformance", &files, |range| {
             let mut out = Outcome::default();
             for path in &files[range] {
                 runner.run_case(path, &mut out);

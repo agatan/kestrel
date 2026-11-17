@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Per-line ratchet for the conformance suites: fails when a report has an FP or FN line that the
-committed baseline does not have (a regression on one upstream test), and prints the lines that
+"""Per-line ratchet for the conformance suites: fails when a report has an FP, FN or CRASH line that
+the committed baseline does not have (a regression on one upstream test), and prints the lines that
 disappeared (improvements; `--bless` writes the report as the new baseline).
 
 Usage:
@@ -9,7 +9,9 @@ Usage:
 SUITE is the baseline name under crates/ktrs_resolve/tests/conformance_baseline/ (checkers, body,
 stable); REPORT is the `KTRS_CONFORMANCE_OUT` file of that suite. A line is keyed by its kind,
 factory and `path:offset` relative to the Kotlin checkout (the snippet after it is dropped); keys
-are counted, as the suites score positions as multisets.
+are counted, as the suites score positions as multisets. A CRASH line (`CRASH path: reason`, one
+per case that panicked, had a file with an internal error, or killed its child process) is keyed by
+its kind and path only: the reason (panic message) may change without the case being fixed.
 """
 
 import collections
@@ -20,6 +22,7 @@ import sys
 ROOT = os.path.normpath(os.path.join(os.path.dirname(__file__), "../.."))
 BASELINES = os.path.join(ROOT, "crates/ktrs_resolve/tests/conformance_baseline")
 LINE = re.compile(r"^(FP|FN) (\S+) (\S+)")
+CRASH = re.compile(r"^CRASH (\S+): ")
 # Test paths start at the upstream `compiler/testData/` directory wherever the checkout lives.
 UPSTREAM = re.compile(r"^.*?(?=compiler/testData/)")
 
@@ -27,6 +30,10 @@ UPSTREAM = re.compile(r"^.*?(?=compiler/testData/)")
 def keys(lines):
     counts = collections.Counter()
     for line in lines:
+        m = CRASH.match(line)
+        if m:
+            counts[f"CRASH {UPSTREAM.sub('', m.group(1), count=1)}"] += 1
+            continue
         m = LINE.match(line)
         if not m:
             continue
@@ -52,7 +59,7 @@ def read_baseline(path):
 def write_baseline(path, counts):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w") as f:
-        f.write("# FP/FN lines of the conformance suite (scripts/ci/conformance_ratchet.py); `key xCOUNT`.\n")
+        f.write("# FP/FN/CRASH lines of the conformance suite (scripts/ci/conformance_ratchet.py); `key xCOUNT`.\n")
         for key in sorted(counts):
             f.write(f"{key} x{counts[key]}\n")
 
@@ -66,7 +73,7 @@ def main():
     with open(report) as f:
         current = keys(f)
     if not current:
-        raise SystemExit(f"{report}: no FP/FN lines; not a conformance report?")
+        raise SystemExit(f"{report}: no FP/FN/CRASH lines; not a conformance report?")
     path = os.path.join(BASELINES, f"{suite}.txt")
     if bless:
         write_baseline(path, current)
@@ -83,7 +90,9 @@ def main():
         print(f"NEW ({new[key]}): {key}")
     fp = lambda c: sum(n for k, n in c.items() if k.startswith("FP "))
     fn = lambda c: sum(n for k, n in c.items() if k.startswith("FN "))
-    print(f"{suite}: FP {fp(baseline)} -> {fp(current)}, FN {fn(baseline)} -> {fn(current)}; "
+    crash = lambda c: sum(n for k, n in c.items() if k.startswith("CRASH "))
+    print(f"{suite}: FP {fp(baseline)} -> {fp(current)}, FN {fn(baseline)} -> {fn(current)}, "
+          f"CRASH {crash(baseline)} -> {crash(current)}; "
           f"{sum(new.values())} new, {sum(gone.values())} gone")
     if new:
         print(f"{suite}: regressions; fix them, or bless a deliberate trade with --bless", file=sys.stderr)

@@ -171,7 +171,7 @@ fn run_conformance() {
     if let Ok(filter) = std::env::var("KTRS_CONFORMANCE_FILTER") {
         files.retain(|p| p.to_string_lossy().contains(&filter));
     }
-    let total = ktrs_conformance::shard::drive("header_diagnostics_conformance", files.len(), |range| {
+    let total = ktrs_conformance::shard::drive("header_diagnostics_conformance", &files, |range| {
     let mut out = Outcome::default();
     for path in &files[range] {
         let Ok(text) = std::fs::read_to_string(path) else { continue };
@@ -254,7 +254,7 @@ fn run_conformance() {
             Err(e) => {
                 out.failed += 1;
                 let msg = e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_default();
-                out.report.push_str(&format!("PANIC {}: {msg}\n", path.display()));
+                out.report.push_str(&ktrs_conformance::shard::crash_line(path, &format!("panic: {msg}")));
                 continue;
             }
         };
