@@ -12,6 +12,11 @@ version=$1
 shift
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
+# kotlinc.sh's own failure would be swallowed below (kotlinc exits 1 on a compile error too).
+cache=${GRADLE_USER_HOME:-$HOME/.gradle}/caches/modules-2/files-2.1/org.jetbrains.kotlin
+for artifact in kotlin-compiler-embeddable kotlin-stdlib; do
+    [ -d "$cache/$artifact/$version" ] || { echo "$artifact $version is not in the Gradle cache" >&2; exit 2; }
+done
 probe=${KTRS_PROBE_BIN:-$root/target/iter/examples/probe}
 [ -x "$probe" ] || probe=$root/target/release/examples/probe
 [ -x "$probe" ] || { echo "probe binary not built (see the header of $0)" >&2; exit 2; }

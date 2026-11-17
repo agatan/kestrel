@@ -62,7 +62,8 @@ fn main() {
             let start = settings.range(&d, &project.trees[d.file.idx()])?.0 as usize;
             let line_start = text[..start].rfind('\n').map_or(0, |i| i + 1);
             let line = text[..start].matches('\n').count() + 1;
-            let column = text[line_start..start].chars().count() + 1;
+            // kotlinc counts Java chars (UTF-16 code units).
+            let column = text[line_start..start].encode_utf16().count() + 1;
             let severity = if d.severity == Severity::Error { "e" } else { "w" };
             Some((d.file.idx(), line, column, format!("{severity}: {name}:{line}:{column} {}", messages::render_or_raw(d.factory, &d.args))))
         })

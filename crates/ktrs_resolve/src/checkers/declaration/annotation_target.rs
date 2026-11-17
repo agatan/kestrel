@@ -3,9 +3,10 @@
 //! `getAllowedAnnotationTargets` of FirAnnotationHelpers.kt from the Kotlin project (Copyright
 //! 2010-2026 JetBrains s.r.o. and Kotlin Programming Language contributors, Apache License 2.0).
 //! Modified: translated to Rust. Also type/FirTypeAnnotationChecker.kt and the target check of
-//! expression/FirExpressionAnnotationChecker.kt. Only annotations without a use-site target are checked:
-//! `checkAnnotationUseSiteTarget` and the distribution of use-site targeted annotations to
-//! accessors and fields are not ported.
+//! expression/FirExpressionAnnotationChecker.kt. Only annotations without a use-site target are
+//! checked for their target; of `checkAnnotationUseSiteTarget` only the `CONSTRUCTOR_PARAMETER`
+//! branch is ported, the distribution of use-site targeted annotations to accessors and fields
+//! is not.
 
 use ktrs_sema::hir::{DeclKind, ExprKind};
 use ktrs_sema::standard::standard_class_ids;
@@ -33,6 +34,7 @@ pub fn annotation_target_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, rep
     if d.decl.source.kind == ktrs_sema::hir::SrcKind::Desugared(ktrs_sema::hir::Desugaring::PropertyFromParameter) {
         return;
     }
+    check_constructor_parameter_targets(ctx, d, reporter);
     let mut with_correct_target = Vec::with_capacity(d.decl.annotations.len());
     if !d.decl.annotations.is_empty() {
         let owner = ctx.containing_declarations.last();
@@ -76,6 +78,31 @@ pub fn annotation_target_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, rep
             let annotations: Vec<ktrs_sema::hir::ExprId> =
                 t.annotations.iter().copied().filter(|&a| matches!(d.arena.expr(a).kind, ExprKind::AnnotationCall { use_site_target: None, .. })).collect();
             check_repeated_annotations(ctx, d.arena, &annotations, true, reporter);
+        }
+    }
+}
+
+/// The `CONSTRUCTOR_PARAMETER` branch of `checkAnnotationUseSiteTarget` (`@param:`): redundant
+/// on a primary constructor parameter without `val`/`var`, inapplicable anywhere else but on a
+/// primary constructor parameter. Annotations copied from a use-site target are not checked.
+fn check_constructor_parameter_targets(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, reporter: &mut Reporter<'_>) {
+    use ktrs_sema::hir::AnnotationUseSiteTarget;
+    for &a in &d.decl.annotations {
+        let call = d.arena.expr(a);
+        let ExprKind::AnnotationCall { use_site_target: Some(AnnotationUseSiteTarget::ConstructorParameter), .. } = &call.kind else { continue };
+        if !call.source.is_real() {
+            continue;
+        }
+        match &d.decl.kind {
+            DeclKind::ValueParameter(p) => {
+                let in_primary_constructor = ctx.containing_declarations.last().is_some_and(|c| matches!(&c.decl.kind, DeclKind::Constructor(k) if k.is_primary));
+                if !in_primary_constructor {
+                    reporter.report(call.source, "INAPPLICABLE_PARAM_TARGET", vec![]);
+                } else if p.val_or_var.is_none() {
+                    reporter.report(call.source, "REDUNDANT_ANNOTATION_TARGET", vec!["param".into()]);
+                }
+            }
+            _ => reporter.report(call.source, "INAPPLICABLE_PARAM_TARGET", vec![]),
         }
     }
 }
