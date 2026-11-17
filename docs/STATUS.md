@@ -43,6 +43,26 @@ blocking.**
 - Owner's direction: kotlinc compatibility first, edge cases included; the per-test verdict on the
   upstream test data is the headline (below). Target: 0 false-error tests of stable 2.4 behaviour,
   every remaining missed-error test explained.
+- **Plan revised 2026-11-18 (coordinator: thread "STATUS.md基準の互換性完全対応").** Finding: of the 512
+  `VERDICT missed-error` tests on main, 209 have no error-severity factory in their markup (205 use
+  the CHECK_TYPE helper): kotlinc's frontend accepts them, so the miss rate of 11.8% is overstated;
+  303 tests are real (`scripts/verdict_misses.py`, `--no-markup` lists the 209; not yet confirmed
+  against kotlinc itself, the verdict-parity agent checks a sample and fixes the runner). The 303
+  are a long tail: at most 20 tests per expected factory, nearly every factory already reported
+  somewhere by ktrs, so the work is per root cause, not per unported checker. Three agents, one
+  area each, merged by the coordinator in this order (re-measure and re-bless after each merge):
+  1. `t3/checker-verdict-conformance` (running since 2026-11-17): runner coverage (Java files,
+     LANGUAGE directives), the verdict metric fix above, all stable false errors (C1). No longer
+     does missed errors.
+  2. "Missed errors: declarations and annotations" (worktree from adee3e67): the 202 tests of
+     `/private/tmp/claude-501/ktrs-plan/declarations.txt` (annotations, contracts, redeclarations,
+     type parameter bounds, overrides, inline, JVM declaration checks).
+  3. "Missed errors: resolution and inference" (worktree from adee3e67): the 101 tests of
+     `/private/tmp/claude-501/ktrs-plan/resolution.txt` (smart casts and UNSAFE_CALL, unresolved
+     references, type arguments, FirJavaGenericVarianceViolationTypeChecker, typealias bounds).
+  After these: re-rank on the merged tree with the Java and LANGUAGE-directive tests included
+  (2,868 tests not measured at verdict level before), then diagnostic-level parity (854 FN / 341 FP
+  lines of the checker suite, stable body FP), then unscored factories.
 - Running in a separate worktree: "verdict parity" (branch `t3/checker-verdict-conformance`):
   run Java-file and LANGUAGE-directive tests in the checker suite, drive stable `VERDICT
   false-error` lines to 0, then rank and fix `VERDICT missed-error`. It started before batches A/B
