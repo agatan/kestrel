@@ -124,9 +124,6 @@ pub struct Constraint {
     pub is_no_infer: bool,
     /// `inputTypePositionBeforeIncorporation` (an `OnlyInputTypeConstraintPosition`).
     pub input_type_position_before_incorporation: Option<ConstraintPosition>,
-    /// See upstream KT-88593: `T! <: SomeType` simplified to `T <: SomeType!` from direct
-    /// incorporation of two non-trivial constraints.
-    pub force_inflexibility_for_upper_type_at_direct_incorporation: bool,
 }
 
 /// Shared constraint (identity matters, see the module docs).
@@ -142,7 +139,6 @@ impl Constraint {
         is_nullability_constraint: bool,
         is_no_infer: bool,
         input_type_position_before_incorporation: Option<ConstraintPosition>,
-        force_inflexibility_for_upper_type_at_direct_incorporation: bool,
     ) -> Constraint {
         Constraint {
             kind,
@@ -153,7 +149,6 @@ impl Constraint {
             is_nullability_constraint,
             is_no_infer,
             input_type_position_before_incorporation,
-            force_inflexibility_for_upper_type_at_direct_incorporation,
         }
     }
 

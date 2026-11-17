@@ -27,9 +27,7 @@ pub(crate) fn incorporate(state: &mut InjectorState<'_, '_, '_>, type_variable: 
         return;
     }
     direct_with_variable(state, type_variable, constraint);
-    if !state.hooks.c.components.features.eliminate_second_kind_incorporation {
-        inside_other_constraint(state, type_variable, constraint, is_caused_by_fixation);
-    }
+    inside_other_constraint(state, type_variable, constraint, is_caused_by_fixation);
 }
 
 fn are_there_recursive_constraints(state: &InjectorState<'_, '_, '_>, constraint: &Constraint, type_variable: TypeVarId) -> bool {
@@ -61,30 +59,16 @@ fn direct_with_variable(state: &mut InjectorState<'_, '_, '_>, type_variable: Ty
     let ctx = state.ctx;
     let should_be_type_variable_flexible = state.hooks.c.components.util.should_be_flexible(type_variable);
 
-    // `isThereFlexibleEquality` (lazy).
-    let mut is_there_flexible_equality: Option<bool> = None;
-    let mut compute_flexible_equality = |state: &InjectorState<'_, '_, '_>| -> bool {
-        *is_there_flexible_equality.get_or_insert_with(|| {
-            get_constraints_for_variable(state, type_variable)
-                .borrow()
-                .iter()
-                .any(|it| it.kind == ConstraintKind::Equality && ctx.has_flexible_nullability(it.type_))
-        })
-    };
-
     // \alpha <: constraint.type
     if constraint.kind != ConstraintKind::Lower {
         for_each_constraint(state, type_variable, |state, it| {
             if !std::rc::Rc::ptr_eq(it, constraint) && it.kind != ConstraintKind::Upper {
-                let force_inflexibility_for_upper_type =
-                    constraint.force_inflexibility_for_upper_type_at_direct_incorporation && !compute_flexible_equality(state);
-                let upper_type = if force_inflexibility_for_upper_type { ctx.lower_bound_if_flexible(constraint.type_) } else { constraint.type_ };
                 let new_derived_from = compute_new_derived_from(state, constraint, it);
                 process_new_initial_constraint_from_incorporation(
                     state,
                     it.type_,
-                    upper_type,
-                    should_be_type_variable_flexible && !force_inflexibility_for_upper_type,
+                    constraint.type_,
+                    should_be_type_variable_flexible,
                     new_derived_from,
                     it.is_nullability_constraint,
                     false,
@@ -100,15 +84,12 @@ fn direct_with_variable(state: &mut InjectorState<'_, '_, '_>, type_variable: Ty
             if !std::rc::Rc::ptr_eq(it, constraint) && it.kind != ConstraintKind::Lower {
                 let is_from_declared_upper_bound =
                     it.position.from().is_declared_upper_bound() && !matches!(ctx.type_constructor(it.type_), TypeConstructor::TypeVariable(_));
-                let force_inflexibility_for_upper_type =
-                    it.force_inflexibility_for_upper_type_at_direct_incorporation && !compute_flexible_equality(state);
-                let upper_type = if force_inflexibility_for_upper_type { ctx.lower_bound_if_flexible(it.type_) } else { it.type_ };
                 let new_derived_from = compute_new_derived_from(state, constraint, it);
                 process_new_initial_constraint_from_incorporation(
                     state,
                     constraint.type_,
-                    upper_type,
-                    should_be_type_variable_flexible && !force_inflexibility_for_upper_type,
+                    it.type_,
+                    should_be_type_variable_flexible,
                     new_derived_from,
                     false,
                     is_from_declared_upper_bound,
@@ -127,8 +108,7 @@ fn compute_new_derived_from(state: &InjectorState<'_, '_, '_>, this: &Constraint
     this.derived_from.union(&other.derived_from)
 }
 
-/// `\alpha <: Number, \beta <: Inv<\alpha> => \beta <: Inv<out Number>` (only without
-/// EliminateSecondKindIncorporation).
+/// `\alpha <: Number, \beta <: Inv<\alpha> => \beta <: Inv<out Number>`.
 fn inside_other_constraint(state: &mut InjectorState<'_, '_, '_>, type_variable: TypeVarId, constraint: &ConstraintRef, is_caused_by_fixation: bool) {
     if constraint.derived_from.contains(type_variable) {
         return;
@@ -198,7 +178,6 @@ fn generate_new_constraint_for_second_incorporation_kind(
             other_constraint,
             prepared,
             false,
-            is_caused_by_fixation,
         );
     }
     if other_constraint.kind != ConstraintKind::Upper {
@@ -211,7 +190,6 @@ fn generate_new_constraint_for_second_incorporation_kind(
             other_constraint,
             prepared,
             true,
-            is_caused_by_fixation,
         );
     }
 }
@@ -265,12 +243,9 @@ fn add_new_constraint_for_second_incorporation_kind(
     // Inv<out Number>
     new_constraint_type: TypeId,
     is_subtype: bool,
-    is_caused_by_fixation: bool,
 ) {
     let ctx = state.ctx;
-    let features = state.hooks.c.components.features;
-    let preserve_constraints_with_nested_type_variables = is_caused_by_fixation && features.dont_ignore_upper_bound_violated_on_implicit_arguments;
-    if !preserve_constraints_with_nested_type_variables && contains_nested_type_variable(state, new_constraint_type, target_variable) {
+    if contains_nested_type_variable(state, new_constraint_type, target_variable) {
         return;
     }
 
@@ -316,7 +291,6 @@ fn add_new_constraint_for_second_incorporation_kind(
             input_type_position_before_incorporation: input_type_position,
             is_nullability_constraint,
             is_no_infer: cause_of_incorporation_constraint.is_no_infer || other_constraint.is_no_infer,
-            force_inflexibility_for_upper_type_at_direct_incorporation: false,
         },
     );
 }

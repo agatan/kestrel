@@ -66,7 +66,7 @@ pub struct LanguageVersionSettings {
 impl Default for LanguageVersionSettings {
     /// `LanguageVersion.LATEST_STABLE` of the ported compiler (as the library deserializer).
     fn default() -> Self {
-        LanguageVersionSettings { language_version: LanguageVersion::KOTLIN_2_5, explicit_features: FxHashMap::default(), explicit_api_mode_active: false }
+        LanguageVersionSettings { language_version: LanguageVersion::LATEST_STABLE, explicit_features: FxHashMap::default(), explicit_api_mode_active: false }
     }
 }
 
@@ -77,18 +77,7 @@ impl LanguageVersionSettings {
         if let Some(v) = &s.language_version {
             r.language_version = parse_language_version(v)?;
         }
-        // `configureCommonLanguageFeatures` for `-Xannotation-default-target`.
-        let annotation_default_target: &[(&str, bool)] = match s.annotation_default_target.as_deref() {
-            None => &[],
-            Some("first-only-warn") => &[("AnnotationDefaultTargetMigrationWarning", true), ("PropertyParamAnnotationDefaultTargetMode", false)],
-            Some("param-property") => &[("PropertyParamAnnotationDefaultTargetMode", true)],
-            Some("first-only") => &[("AnnotationDefaultTargetMigrationWarning", false), ("PropertyParamAnnotationDefaultTargetMode", false)],
-            Some(other) => return Err(format!("unsupported -Xannotation-default-target={other}")),
-        };
-        for (name, on) in annotation_default_target {
-            r.explicit_features.insert((*name).to_owned(), *on);
-        }
-        for (name, on) in &s.language_features {
+        for (name, on) in s.flag_features.iter().chain(&s.language_features) {
             r.explicit_features.insert(name.clone(), *on);
         }
         Ok(r)

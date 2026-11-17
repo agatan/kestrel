@@ -11,7 +11,6 @@ use std::cmp::Ordering;
 pub enum TowerGroupKind {
     Start,
     QualifierOrClassifier,
-    QualifierAsTypeLhsForCallableReference,
     TopPrioritized(u32),
     Member,
     InvokeExtensionWithImplicitReceiver,
@@ -28,7 +27,6 @@ impl TowerGroupKind {
         match self {
             TowerGroupKind::Start => 0,
             TowerGroupKind::QualifierOrClassifier => 1,
-            TowerGroupKind::QualifierAsTypeLhsForCallableReference => 2,
             TowerGroupKind::TopPrioritized(_) => 3,
             TowerGroupKind::Member => 4,
             TowerGroupKind::InvokeExtensionWithImplicitReceiver => 5,
@@ -118,9 +116,6 @@ impl TowerGroup {
     }
     pub fn qualifier_or_classifier() -> TowerGroup {
         TowerGroup::of(TowerGroupKind::QualifierOrClassifier)
-    }
-    pub fn qualifier_as_type_lhs_for_callable_reference() -> TowerGroup {
-        TowerGroup::of(TowerGroupKind::QualifierAsTypeLhsForCallableReference)
     }
     pub fn qualifier_value() -> TowerGroup {
         TowerGroup::of(TowerGroupKind::QualifierValue)

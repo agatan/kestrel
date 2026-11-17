@@ -92,13 +92,12 @@ pub fn jvm_field_applicability_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_
         "JvmField cannot be applied to a property of a value class type"
     } else if matches!(class.map(|c| &c.decl.kind), Some(DeclKind::Class(k)) if k.class_kind == ClassKind::AnnotationClass) {
         let language = ctx.language();
-        let feature = |name: &'static str| features::supports(language, features::Feature { name, since: Some(ktrs_sema::typesystem::LanguageVersion::KOTLIN_2_2) });
         let message = "JvmField has no effect on an annotation property";
-        if !feature("ForbidJvmAnnotationsOnAnnotationParameters") {
+        if !features::supports(language, features::ForbidJvmAnnotationsOnAnnotationParameters) {
             reporter.report(d.arena.expr(annotation).source, "INAPPLICABLE_JVM_FIELD_WARNING", vec![message.into()]);
             return;
         }
-        if feature("ForbidFieldAnnotationsOnAnnotationParameters") {
+        if features::supports(language, features::ForbidFieldAnnotationsOnAnnotationParameters) {
             return;
         }
         message

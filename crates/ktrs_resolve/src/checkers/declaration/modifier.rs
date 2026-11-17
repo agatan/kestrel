@@ -22,7 +22,6 @@ enum Compatibility {
     Repeated,
     Incompatible,
     CompatibleForClassesOnly,
-    InlineValueAllowed,
 }
 
 fn in_group(group: &[SyntaxKind], a: SyntaxKind, b: SyntaxKind) -> bool {
@@ -70,7 +69,7 @@ fn compatibility(first: SyntaxKind, second: SyntaxKind) -> Compatibility {
         return Incompatible;
     }
     if in_group(&[INLINE_KEYWORD, VALUE_KEYWORD], first, second) {
-        return InlineValueAllowed;
+        return Incompatible;
     }
     for other in [VALUE_KEYWORD, INLINE_KEYWORD, SEALED_KEYWORD, ABSTRACT_KEYWORD, INNER_KEYWORD, OPEN_KEYWORD] {
         if in_group(&[DATA_KEYWORD, other], first, second) {
@@ -243,7 +242,7 @@ fn possible_parent(token: SyntaxKind, parent: KotlinTarget, lv: &LanguageVersion
         INTERNAL_KEYWORD => any(&[T::ClassOnly, T::LocalClass, T::Object, T::ObjectLiteral, T::EnumClass, T::EnumEntry, T::Interface, T::File]),
         PRIVATE_KEYWORD => any(&[T::ClassOnly, T::LocalClass, T::Object, T::ObjectLiteral, T::Interface, T::EnumClass, T::EnumEntry, T::File]),
         COMPANION_KEYWORD => {
-            any(&[T::ClassOnly, T::Interface, T::EnumClass, T::AnnotationClass]) || (supports(lv, features::CompanionExtensions) && parent == T::File)
+            any(&[T::ClassOnly, T::Interface, T::EnumClass, T::AnnotationClass]) || (supports(lv, features::CompanionBlocksAndExtensions) && parent == T::File)
         }
         FINAL_KEYWORD => any(&[T::ClassOnly, T::LocalClass, T::Object, T::ObjectLiteral, T::EnumClass, T::EnumEntry, T::AnnotationClass, T::File]),
         VARARG_KEYWORD => any(&[T::Constructor, T::Function, T::Class]),
@@ -297,7 +296,7 @@ pub fn modifier_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, reporter: &m
     let actual_parents = parent_targets(parent);
     for (second_index, second) in modifiers.iter().enumerate() {
         for first in &modifiers[..second_index] {
-            check_compatibility_type(lv, first, second, &mut reported, d, reporter);
+            check_compatibility_type(first, second, &mut reported, d, reporter);
         }
         if !reported.contains(&second.node) {
             if !check_target(lv, second, &actual_targets, parent, reporter) || !check_parent(lv, second, actual_parents, d, parent, reporter) {
@@ -356,7 +355,6 @@ fn first_or_this(ts: &[KotlinTarget]) -> String {
 
 /// `checkCompatibilityType`.
 fn check_compatibility_type(
-    lv: &LanguageVersionSettings,
     first: &Modifier,
     second: &Modifier,
     reported: &mut Vec<NodeId>,
@@ -381,10 +379,7 @@ fn check_compatibility_type(
         }
         Compatibility::Redundant => reporter.report(second.source(), "REDUNDANT_MODIFIER", vec![st, ft]),
         Compatibility::ReverseRedundant => reporter.report(first.source(), "REDUNDANT_MODIFIER", vec![ft, st]),
-        c @ (Compatibility::Incompatible | Compatibility::CompatibleForClassesOnly | Compatibility::InlineValueAllowed) => {
-            if c == Compatibility::InlineValueAllowed && supports(lv, features::ExplicitInlineValueClassesSyntax) {
-                return;
-            }
+        c @ (Compatibility::Incompatible | Compatibility::CompatibleForClassesOnly) => {
             let owner_is_class = matches!(owner.decl.kind, DeclKind::Class(_) | DeclKind::AnonymousObject(_));
             if c == Compatibility::CompatibleForClassesOnly && owner_is_class {
                 return;
@@ -474,7 +469,7 @@ mod tests {
         assert_eq!(compatibility(SEALED_KEYWORD, ABSTRACT_KEYWORD), Compatibility::Redundant);
         assert_eq!(compatibility(PRIVATE_KEYWORD, OPEN_KEYWORD), Compatibility::CompatibleForClassesOnly);
         assert_eq!(compatibility(DATA_KEYWORD, OPEN_KEYWORD), Compatibility::Incompatible);
-        assert_eq!(compatibility(INLINE_KEYWORD, VALUE_KEYWORD), Compatibility::InlineValueAllowed);
+        assert_eq!(compatibility(INLINE_KEYWORD, VALUE_KEYWORD), Compatibility::Incompatible);
         assert_eq!(compatibility(OVERRIDE_KEYWORD, OPEN_KEYWORD), Compatibility::Compatible);
         assert_eq!(compatibility(FINAL_KEYWORD, FINAL_KEYWORD), Compatibility::Repeated);
     }

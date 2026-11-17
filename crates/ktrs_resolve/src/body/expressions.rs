@@ -1237,13 +1237,7 @@ impl BodyResolver {
                 }
             }
             ExprKind::ResolvedReifiedParameterReference { param } => {
-                let t = TypeId::type_parameter(param, false);
-                let t = if self.supports(ktrs_sema::typesystem::LanguageFeature::DnnTypeForUnboundedReifiedTypeParameters) {
-                    self.ctx.make_definitely_not_null_or_not_null(t, false)
-                } else {
-                    t
-                };
-                Projection::Invariant(t)
+                Projection::Invariant(TypeId::type_parameter(param, false))
             }
             _ => {
                 let t = self.resolved_type(lhs);

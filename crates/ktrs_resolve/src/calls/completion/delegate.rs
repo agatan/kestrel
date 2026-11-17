@@ -140,18 +140,13 @@ impl DelegateSession {
         use crate::inference::result_type_resolver::{find_result_type_or_null, ResolveDirection};
         use ktrs_sema::types::{TypeId, TypeKind};
         use ktrs_sema::typesystem::substitution::ConeSubstitutor;
-        use ktrs_sema::typesystem::LanguageFeature;
 
         let mut system = candidate.system();
         let mut bindings = Vec::new();
         if let TypeKind::TypeVariable { var, .. } = tu::unwrap_to_simple_type_using_lower_bound(ty).kind() {
             let var = *var;
             if system.not_fixed_type_variables().contains_key(&var) {
-                let counted = if system.ctx().supports(LanguageFeature::EliminateSecondKindIncorporation) {
-                    system.not_fixed_type_variables().keys().copied().collect()
-                } else {
-                    system.outer_type_variables().unwrap_or_default()
-                };
+                let counted = system.outer_type_variables().unwrap_or_default();
                 let result = system.with_type_variables_that_are_counted_as_proper_types(counted, true, |system| {
                     find_result_type_or_null(system, var, ResolveDirection::Unknown)
                 });

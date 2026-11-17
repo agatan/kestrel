@@ -31,9 +31,9 @@ use ktrs_sema::symbols::{
     status_flags as sf, AnnotationValue, CallableData, CallableKind, CallableSymbol, ClassSymbol, ConstValue, Signature, TypeParamData,
     TypeParamOwner, ValueParam,
 };
-use ktrs_sema::types::{Args, Projection, TypeId, TypeKind, TypeParamId};
+use ktrs_sema::types::{Args, Projection, TypeId, TypeParamId};
 use ktrs_sema::typesystem::substitution::{substitutor_by_map, ConeSubstitutor};
-use ktrs_sema::typesystem::type_utils::{new_flexible, standard_types};
+use ktrs_sema::typesystem::type_utils::standard_types;
 use ktrs_sema::typesystem::TypeContext;
 
 use super::predefined::{PredefinedFunctionEnhancementInfo, PREDEFINED_FUNCTION_ENHANCEMENT_INFO_BY_SIGNATURE};
@@ -43,7 +43,7 @@ use super::signature_parts::{SignatureParts, TypeEnhancementInfo};
 use super::type_enhancement::enhance;
 use crate::java::annotations::convert_annotations;
 use crate::java::facade::{self, convert_bounds, java_class_info, java_member_info, JavaClassInfo, JavaMemberInfo, JavaMemberKind};
-use crate::java::session::{JavaAwareEnv, JavaLanguageFeature, JavaSession};
+use crate::java::session::{JavaAwareEnv, JavaSession};
 use crate::java::type_conversion::{ConversionMode, JavaTypeConverter};
 
 // ----------------------------------------------------------------------------- default qualifiers
@@ -198,16 +198,15 @@ pub fn enhance_class_super_types(sym: ClassSymbol, info: &'static JavaClassInfo)
     let resolver = TypeQualifierResolver::new(session);
     let context = class_default_qualifiers(sym);
     let non_enhanced = unenhanced_super_types(info);
-    let (pure, pure_for_warning) = purely_implemented_supertypes(sym, info, session);
-    let excluded: SmallVec<[ClassId; 2]> = pure.iter().chain(pure_for_warning.iter()).filter_map(|t| t.class_id()).collect();
+    let pure = purely_implemented_supertype(sym, info, session);
+    let excluded = pure.and_then(|t| t.class_id());
     let p = parts(env, &resolver, &[], false, false, A::TypeUse, context, false);
     let mut result: Vec<TypeId> = non_enhanced
         .iter()
         .map(|t| enhance_type(&p, *t, &[], None).0)
-        .filter(|t| !t.class_id().is_some_and(|c| excluded.contains(&c)))
+        .filter(|t| excluded.is_none() || t.class_id() != excluded)
         .collect();
     result.extend(pure);
-    result.extend(pure_for_warning);
     result.into_boxed_slice()
 }
 
@@ -229,16 +228,6 @@ fn fake_pure_implementation(class: ClassId) -> Option<ClassId> {
     Some(ClassId::from_string(target))
 }
 
-/// `FakePureImplementationsProviderWithUpdates` (`ConcurrentMapPurelyImplemented`).
-fn pure_implementation_with_updates(class: ClassId) -> Option<ClassId> {
-    match class.as_fq_name().as_string().as_str() {
-        "java.util.concurrent.ConcurrentHashMap" | "java.util.concurrent.ConcurrentSkipListMap" => {
-            Some(ktrs_sema::class_id!("java/util/concurrent/ConcurrentMap"))
-        }
-        _ => None,
-    }
-}
-
 /// `isValidJavaFqName`.
 fn is_valid_java_fq_name(s: &str) -> bool {
     s.split('.').all(|part| {
@@ -247,8 +236,8 @@ fn is_valid_java_fq_name(s: &str) -> bool {
     })
 }
 
-/// `getPurelyImplementedSupertypesWithEnhancement`: the types, and the type for warnings.
-fn purely_implemented_supertypes(sym: ClassSymbol, info: &JavaClassInfo, session: &dyn JavaSession) -> (Vec<TypeId>, Option<TypeId>) {
+/// `getPurelyImplementedSupertype`.
+fn purely_implemented_supertype(sym: ClassSymbol, info: &JavaClassInfo, session: &dyn JavaSession) -> Option<TypeId> {
     let purely_implements = FqName::parse("kotlin.jvm.PurelyImplements");
     let from_annotation = class_annotations(sym, info)
         .iter()
@@ -260,43 +249,7 @@ fn purely_implemented_supertypes(sym: ClassSymbol, info: &JavaClassInfo, session
             }
             _ => None,
         });
-    let class_id = sym.class_id();
-    let settings = session.settings();
-    let concurrent_map = settings.supports(JavaLanguageFeature::ConcurrentMapPurelyImplemented);
-    let ids: Vec<ClassId> = [
-        from_annotation,
-        if concurrent_map {
-            pure_implementation_with_updates(class_id)
-        } else {
-            None
-        },
-        fake_pure_implementation(class_id),
-    ]
-    .into_iter()
-    .flatten()
-    .collect();
-    let for_warnings = if concurrent_map {
-        None
-    } else {
-        pure_implementation_with_updates(class_id)
-    };
-    let types = ids
-        .into_iter()
-        .filter_map(|id| build_purely_implemented_supertype(sym, session, id, from_annotation, false))
-        .collect();
-    let warning = for_warnings.and_then(|id| build_purely_implemented_supertype(sym, session, id, from_annotation, true));
-    (types, warning)
-}
-
-/// `buildPurelyImplementedSupertypeWithEnhancement`. For warnings, the arguments are flexible
-/// (the `ExplicitTypeArgumentIfMadeFlexibleSynthetically` attribute is not represented).
-fn build_purely_implemented_supertype(
-    sym: ClassSymbol,
-    session: &dyn JavaSession,
-    id: ClassId,
-    from_annotation: Option<ClassId>,
-    for_warnings: bool,
-) -> Option<TypeId> {
+    let id = from_annotation.or_else(|| fake_pure_implementation(sym.class_id()))?;
     let super_symbol = session.class_symbol(id)?;
     let super_count = super_symbol.data().type_parameters.len();
     let params = &sym.data().type_parameters;
@@ -307,19 +260,7 @@ fn build_purely_implemented_supertype(
     } else {
         return None;
     };
-    let args: Args = args
-        .into_iter()
-        .map(|t| {
-            if for_warnings {
-                let TypeKind::TypeParameter { param, .. } = t.kind() else {
-                    unreachable!()
-                };
-                Projection::Invariant(new_flexible(t, TypeId::type_parameter(*param, true)))
-            } else {
-                Projection::Invariant(t)
-            }
-        })
-        .collect();
+    let args: Args = args.into_iter().map(Projection::Invariant).collect();
     Some(TypeId::class(id, args, false))
 }
 

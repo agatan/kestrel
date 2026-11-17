@@ -25,7 +25,6 @@ use std::rc::Rc;
 use ktrs_sema::hir::Source;
 use ktrs_sema::name::{known, Name};
 use ktrs_sema::symbols::ClassSymbol;
-use ktrs_sema::typesystem::LanguageFeature;
 use ktrs_sema::types::TypeId;
 
 use crate::inference::model::position::CandidateApplicability;
@@ -843,10 +842,8 @@ fn run_resolver_for_qualifier_receiver(host: &dyn ResolutionHost, task: &mut Tas
         if let Some(lhs) = info.lhs_as_type() {
             let source = host.expr_source(receiver);
             let stub = ExplicitReceiver::Stub { ty: lhs.ty, source };
-            let fixed = host.session().supports(LanguageFeature::CallableReferencesWithBoundCompanionDontWinOverDefaultImports);
-            let parent = if fixed { TowerGroup::qualifier_as_type_lhs_for_callable_reference() } else { TowerGroup::qualifier_value() };
             let stub_info = Rc::new(info.replace_explicit_receiver(Some(stub)));
-            run_resolver_for_expression_receiver(host, task, &stub_info, stub, parent);
+            run_resolver_for_expression_receiver(host, task, &stub_info, stub, TowerGroup::qualifier_value());
         }
         if q.accessed_object_symbol.is_some() && q.type_arguments.is_empty() {
             run_resolver_for_expression_receiver(host, task, info, ExplicitReceiver::Expr(receiver), TowerGroup::qualifier_value());

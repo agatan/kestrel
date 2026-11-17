@@ -78,7 +78,7 @@ fn check_argument(ctx: &CheckerContext<'_>, argument: TypeId, parameter: TypePar
     let ids = standard_class_ids();
     let expanded = fully_expanded(ctx, argument);
     // `ReportReificationProblemsInDnnAndFlexible` (2.6) is not enabled by 2.4.
-    let deprecation_in_dnn_or_flexible = in_dnn_or_flexible && !crate::checkers::features::supports(ctx.language(), crate::checkers::features::Feature { name: "ReportReificationProblemsInDnnAndFlexible", since: Some(ktrs_sema::typesystem::LanguageVersion::KOTLIN_2_6) });
+    let deprecation_in_dnn_or_flexible = in_dnn_or_flexible && !crate::checkers::features::supports(ctx.language(), crate::checkers::features::ReportReificationProblemsInDnnAndFlexible);
     if expanded.class_id() == Some(ids.array) {
         // Type aliases can transform type arguments arbitrarily: the arguments of the expanded
         // type are checked.
@@ -127,7 +127,7 @@ fn check_argument(ctx: &CheckerContext<'_>, argument: TypeId, parameter: TypePar
 /// `unsupportedKindOfNothingAsReifiedOrInArray != null` (`NullableNothingInReifiedPosition`
 /// is enabled since 2.1).
 fn is_unsupported_nothing(ctx: &CheckerContext<'_>, t: TypeId) -> bool {
-    let nullable_allowed = crate::checkers::features::supports(ctx.language(), crate::checkers::features::Feature { name: "NullableNothingInReifiedPosition", since: Some(ktrs_sema::typesystem::LanguageVersion::KOTLIN_2_1) });
+    let nullable_allowed = crate::checkers::features::supports(ctx.language(), crate::checkers::features::NullableNothingInReifiedPosition);
     t.class_id() == Some(standard_class_ids().nothing) && (!t.is_marked_nullable() || !nullable_allowed)
 }
 

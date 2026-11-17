@@ -12,8 +12,7 @@ use ktrs_syntax::NodeId;
 
 use crate::checkers::context::{CheckerContext, DeclNode, ExprNode, Reporter};
 use crate::checkers::helpers::fully_expanded;
-use crate::checkers::features::{supports, Feature};
-use ktrs_sema::typesystem::LanguageVersion;
+use crate::checkers::features::{self, supports};
 
 pub fn loop_jump_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, reporter: &mut Reporter<'_>) {
     let (ExprKind::Break { target } | ExprKind::Continue { target }) = &e.expr.kind else { return };
@@ -80,8 +79,8 @@ pub fn return_syntax_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, reporte
                 _ => (false, true),
             };
             if expression_body {
-                let allow_explicit = supports(ctx.language(), Feature { name: "AllowReturnInExpressionBodyWithExplicitType", since: Some(LanguageVersion::KOTLIN_2_3) });
-                let forbid_edge_cases = supports(ctx.language(), Feature { name: "ForbidReturnInExpressionBodyWithoutExplicitTypeEdgeCases", since: Some(LanguageVersion::KOTLIN_2_5) });
+                let allow_explicit = supports(ctx.language(), features::AllowReturnInExpressionBodyWithExplicitType);
+                let forbid_edge_cases = supports(ctx.language(), features::ForbidReturnInExpressionBodyWithoutExplicitTypeEdgeCases);
                 if (allow_explicit || edge_case) && explicit {
                     if allow_explicit && ctx.containing_exprs.iter().any(|&id| {
                         let parent = e.at(id);

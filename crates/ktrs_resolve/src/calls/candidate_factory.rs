@@ -139,7 +139,7 @@ impl CandidateFactory {
         if let Some(r) = &call_info.candidate_for_common_invoke_receiver {
             if r.diagnostics().iter().any(|d| matches!(d, ResolutionDiagnostic::InvokeReceiverNoCompanionObject)) {
                 let is_static = symbol.callable().is_some_and(su::is_static);
-                if !is_static || !session.supports(LanguageFeature::CompanionBlocks) {
+                if !is_static || !session.supports(LanguageFeature::CompanionBlocksAndExtensions) {
                     result.add_diagnostic(ResolutionDiagnostic::InvokeOnHiddenCompanionObject);
                 }
             }

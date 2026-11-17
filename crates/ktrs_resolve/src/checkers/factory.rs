@@ -69,6 +69,11 @@ pub fn factory(name: &str) -> &'static Factory {
     }
 }
 
+/// All factories, sorted by name.
+pub fn all() -> &'static [Factory] {
+    super::factory_table::FACTORIES
+}
+
 /// The factory named `name`, if it exists.
 pub fn find(name: &str) -> Option<&'static Factory> {
     let all = super::factory_table::FACTORIES;

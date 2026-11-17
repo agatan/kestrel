@@ -209,7 +209,7 @@ fn is_inlinable_default_value(ctx: &CheckerContext<'_>, e: ExprNode<'_>) -> bool
     match &e.expr.kind {
         ExprKind::CallableReference { .. } | ExprKind::AnonymousFunction(_) => true,
         ExprKind::Literal { kind: ktrs_sema::hir::LiteralKind::Null, .. } => true,
-        ExprKind::Call { .. } => !crate::checkers::features::supports(ctx.language(), crate::checkers::features::Feature { name: "ProhibitFunctionCallsInDefaultParametersOfInline", since: Some(ktrs_sema::typesystem::LanguageVersion::KOTLIN_2_4) }),
+        ExprKind::Call { .. } => !crate::checkers::features::supports(ctx.language(), crate::checkers::features::ProhibitFunctionCallsInDefaultParametersOfInline),
         _ => false,
     }
 }

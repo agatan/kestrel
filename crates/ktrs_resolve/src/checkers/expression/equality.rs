@@ -1,7 +1,7 @@
 //! Port of compiler/fir/checkers/checkers.common/src/org/jetbrains/kotlin/fir/analysis/checkers/
 //! expression/FirEqualityCompatibilityChecker.kt from the Kotlin project (Copyright 2010-2026
 //! JetBrains s.r.o. and Kotlin Programming Language contributors, Apache License 2.0). Modified:
-//! translated to Rust. Equality bounds (`StrictEquals`, not enabled by default) are not ported.
+//! translated to Rust.
 
 use ktrs_sema::hir::EqualityOperator;
 use ktrs_sema::typesystem::type_utils::{is_marked_or_flexibly_nullable, is_nullable_nothing};
@@ -24,7 +24,6 @@ enum Applicability {
     GenerallyInapplicable,
     InapplicableAsEnums,
     InapplicableAsIdentityLess,
-    InapplicableAsStructuralClasses,
 }
 
 /// `FirEqualityCompatibilityChecker`.
@@ -57,13 +56,9 @@ fn check_applicability(ctx: &CheckerContext<'_>, op: EqualityOperator, l: &TypeI
         EqualityOperator::Eq | EqualityOperator::NotEq => {
             let one_is_builtin = l.is_builtin || r.is_builtin;
             let one_is_inline_value = l.is_inline_value_class || r.is_inline_value_class;
-            let one_is_structural_final = l.is_structural_class() && l.is_final || r.is_structural_class() && r.is_final;
             if (one_is_builtin || one_is_inline_value) && should_report_as_per_rules1(ctx, l, r) {
                 inapplicability_for(l, r)
-            } else if supports(ctx.language(), features::StrictEqualsForStructuralClasses) && one_is_structural_final && should_report_as_per_rules1(ctx, l, r) {
-                Applicability::InapplicableAsStructuralClasses
             } else {
-                // `checkEqualityApplicabilityByEqualityBounds`: `StrictEquals` is disabled.
                 Applicability::Applicable
             }
         }
@@ -140,7 +135,6 @@ fn report_inapplicability(
             let relax = (both_nullable_enums || intersections) && !report_errors;
             reporter.report(source, if force_warning || relax { "INCOMPATIBLE_ENUM_COMPARISON" } else { "INCOMPATIBLE_ENUM_COMPARISON_ERROR" }, types);
         }
-        Applicability::InapplicableAsStructuralClasses => reporter.report(source, "INCOMPATIBLE_STRUCTURAL_CLASS_COMPARISON", types),
         Applicability::GenerallyInapplicable if !source.is_real() => {
             reporter.report(source, if force_warning { "INCOMPATIBLE_TYPES_WARNING" } else { "INCOMPATIBLE_TYPES" }, types);
         }

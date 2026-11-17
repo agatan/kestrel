@@ -182,7 +182,7 @@ fn upstream_features(repo: &Path) -> BTreeMap<String, UpstreamFeature> {
 /// (`LATEST_LV_DIFFERENCE`), which [`collect`] picks.
 fn latest_lv_settings(features: &BTreeMap<String, UpstreamFeature>) -> LanguageVersionSettings {
     LanguageVersionSettings {
-        language_version: ktrs_sema::typesystem::LanguageVersion { major: 2, minor: 7 },
+        language_version: ktrs_sema::typesystem::LanguageVersion::LATEST,
         explicit_features: features
             .iter()
             .filter(|(_, f)| f.enabled_in_latest_lv_tests)
