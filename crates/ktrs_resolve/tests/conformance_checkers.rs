@@ -628,6 +628,9 @@ const FACTORIES: &[&str] = &[
     // FirJvmDefaultChecker
     "JVM_DEFAULT_WITHOUT_COMPATIBILITY_NOT_IN_ENABLE_MODE",
     "JVM_DEFAULT_WITH_COMPATIBILITY_NOT_IN_NO_COMPATIBILITY_MODE",
+    // FirStrictfpApplicabilityChecker, FirJvmSyntheticApplicabilityChecker
+    "STRICTFP_ON_CLASS",
+    "JVM_SYNTHETIC_ON_DELEGATE",
     // FirCyclicTypeBoundsChecker
     "CYCLIC_GENERIC_UPPER_BOUND",
     // FirPackageConflictsWithClassifierChecker
