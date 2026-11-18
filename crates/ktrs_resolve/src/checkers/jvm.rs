@@ -17,15 +17,15 @@ pub fn jvm_checkers() -> Checkers {
             function: vec![jvm_declarations::synchronized_annotation_checker, jvm_declarations::overloads_checker],
             type_parameter: vec![jvm_declarations::upper_bounds_checker],
             file: vec![jvm_names::file_checker, jvm_declarations::jvm_name_file_checker],
-            property: vec![jn::property_java_nullability_warning_checker, jvm_annotations::jvm_field_applicability_checker, jvm_declarations::synchronized_annotation_checker, jvm_declarations::overloads_checker],
+            property: vec![jn::property_java_nullability_warning_checker, jvm_annotations::jvm_field_applicability_checker, jvm_declarations::synchronized_annotation_checker, jvm_declarations::overloads_checker, jvm_declarations::jvm_synthetic_applicability_checker],
             regular_class: vec![super::declaration::value_class::jvm_inline_applicability_checker],
             class_like: vec![super::declaration::conflicts::jvm_conflicts_checker],
-            class: vec![super::declaration::property_hides_java_field::property_hides_java_field_checker],
+            class: vec![super::declaration::property_hides_java_field::property_hides_java_field_checker, jvm_declarations::strictfp_applicability_checker],
             ..Default::default()
         },
         types: TypeCheckers { type_ref: vec![jvm_names::functional_type_parameter_checker] },
         expressions: ExpressionCheckers {
-            basic: vec![super::expression::reflection_api::reflection_api_call_checker, super::expression::protected_companion::protected_in_super_class_companion_call_checker],
+            basic: vec![jvm_declarations::strictfp_object_literal_checker, super::expression::reflection_api::reflection_api_call_checker, super::expression::protected_companion::protected_in_super_class_companion_call_checker],
             annotation_call: vec![super::expression::java_annotations::java_annotations_checker],
             property_access_expression: vec![super::expression::java_field_shadowed::field_access_shadowed_by_invisible_kotlin_property_checker],
             callable_reference_access: vec![super::expression::java_field_shadowed::field_access_shadowed_by_invisible_kotlin_property_checker],

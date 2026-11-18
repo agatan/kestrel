@@ -43,6 +43,7 @@ pub mod when_subject;
 pub mod suspend_call;
 pub mod throw_catch;
 pub mod type_parameter_access;
+pub mod underscore;
 pub mod value_based_identity;
 pub mod restricted_suspension;
 pub mod spread_of_nullable;

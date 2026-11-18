@@ -628,6 +628,12 @@ const FACTORIES: &[&str] = &[
     // FirJvmDefaultChecker
     "JVM_DEFAULT_WITHOUT_COMPATIBILITY_NOT_IN_ENABLE_MODE",
     "JVM_DEFAULT_WITH_COMPATIBILITY_NOT_IN_NO_COMPATIBILITY_MODE",
+    // FirStrictfpApplicabilityChecker, FirJvmSyntheticApplicabilityChecker
+    "STRICTFP_ON_CLASS",
+    "JVM_SYNTHETIC_ON_DELEGATE",
+    // FirOverrideChecker (checkDataClassMembers)
+    "DATA_CLASS_OVERRIDE_CONFLICT",
+    "DATA_CLASS_OVERRIDE_DEFAULT_VALUES",
     // FirCyclicTypeBoundsChecker
     "CYCLIC_GENERIC_UPPER_BOUND",
     // FirPackageConflictsWithClassifierChecker
@@ -1322,7 +1328,14 @@ fn run_case(
         (actual, internal_errors)
     }));
     Ok(match result {
-        Ok((actual, internal_errors)) => Ok((case, actual, disabled, internal_errors)),
+        Ok((mut actual, internal_errors)) => {
+            // `FirDiagnosticsHandler` drops UNDERSCORE_USAGE_WITHOUT_BACKTICKS from the
+            // diagnostics of a CHECK_TYPE test (the helper's `_<T>()`).
+            if case.has_directive("CHECK_TYPE") {
+                actual.retain(|d| d.3 != "UNDERSCORE_USAGE_WITHOUT_BACKTICKS");
+            }
+            Ok((case, actual, disabled, internal_errors))
+        }
         Err(e) => Err(e
             .downcast_ref::<String>()
             .cloned()

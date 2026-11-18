@@ -1,0 +1,2 @@
+error: 12:1 [DATA_CLASS_OVERRIDE_CONFLICT] Function 'fun component1(): String' generated for the data class conflicts with the supertype member 'fun component1(): Int' defined in 'everyday.kinds.Versioned'.
+error: 14:1 [DATA_CLASS_OVERRIDE_DEFAULT_VALUES] Generated function 'copy' of the data class has default values for parameters which conflicts with the overriden member of supertype 'Draft'.
