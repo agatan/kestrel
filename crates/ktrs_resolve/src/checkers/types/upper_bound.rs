@@ -71,8 +71,16 @@ pub fn upper_bound_violated_qualified_access_checker(ctx: &CheckerContext<'_>, e
     let mut args: SmallVec<[Projection; 4]> = SmallVec::new();
     for (index, a) in type_arguments.iter().enumerate() {
         match a {
+            // `computeTypeArguments` (FirCallCompletionResultsWriterTransformer) replaces the type of
+            // a written argument by the one of the final substitutor (an argument of a Java type
+            // parameter may have been made flexible), unless the written type is an error.
             TypeProjectionRef::Invariant(r, source) => {
-                let Some(t) = e.arena.type_ref(*r).ty else { return };
+                let Some(written) = e.arena.type_ref(*r).ty else { return };
+                let inferred = resolved.as_ref().and_then(|r| r.type_arguments.get(index)).and_then(|p| p.type_or_none());
+                let t = match inferred {
+                    Some(t) if !ctx.with_types(|c| c.fully_expanded_type(written)).is_error() => t,
+                    _ => written,
+                };
                 args.push(with_source(Projection::Invariant(t), TypeArgumentSource { type_ref: Some(*r), source: *source }));
             }
             // `_`: the inferred argument the completion wrote, an implicit one (no source).

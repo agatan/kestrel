@@ -1134,7 +1134,6 @@ FP UNINITIALIZED_ENUM_COMPANION compiler/testData/diagnostics/tests/enum/referen
 FP UNINITIALIZED_ENUM_COMPANION compiler/testData/diagnostics/tests/enum/referenceToPreviousEnum.kt:309 x1
 FP UNINITIALIZED_VARIABLE compiler/testData/diagnostics/tests/secondaryConstructors/headerCallChecker/primaryVsSecondaryConstructor.kt:264 x1
 FP UNINITIALIZED_VARIABLE compiler/testData/diagnostics/tests/secondaryConstructors/headerCallChecker/primaryVsSecondaryConstructor.kt:280 x1
-FP UPPER_BOUND_VIOLATED compiler/testData/diagnostics/tests/platformTypes/comparingWithWrongNullability.kt:195 x1
 FP VIRTUAL_MEMBER_HIDDEN compiler/testData/diagnostics/tests/testsWithJava17/newListMethods.kt:139 x1
 FP VIRTUAL_MEMBER_HIDDEN compiler/testData/diagnostics/tests/testsWithJava17/newListMethods.kt:98 x1
 FP WRONG_MODIFIER_TARGET compiler/testData/diagnostics/tests/companionExtensions/companionExtensionsWithoutLf.kt:104 x1
@@ -1156,7 +1155,6 @@ VERDICT false-error compiler/testData/diagnostics/tests/inference/pcla/issues/kt
 VERDICT false-error compiler/testData/diagnostics/tests/inference/pcla/issues/kt74819h.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/inference/pcla/lambdaParameterForBareTypeAs.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/inference/pcla/oneParameter/oneTypeVariable/oneTypeInfoOrigin/sourceSinkFeedContexts/ThroughDelegatedLocalVariableMaterializeCase.kt x1
-VERDICT false-error compiler/testData/diagnostics/tests/platformTypes/comparingWithWrongNullability.kt x1
 VERDICT false-error compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/holdsIn/combinedContractWithReturnImplies.kt x1
 VERDICT false-error compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/holdsIn/withErasedType.kt x1
 VERDICT false-error compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/holdsIn/withInfixFunction.kt x1

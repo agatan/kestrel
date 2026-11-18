@@ -576,10 +576,7 @@ FN CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/can
 FN CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/coercionToUnit/coercionWithoutExpectedType.kt:390 x1
 FN CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/coercionToUnit/coersionWithAnonymousFunctionsAndUnresolved.kt:2383 x1
 FN CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/pcla/invalidateKeys.kt:214 x1
-FN CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/pcla/issues/kt47989a.kt:426 x1
-FN CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/pcla/issues/kt47989b.kt:426 x1
 FN CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/pcla/issues/kt49263.kt:165 x1
-FN CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/pcla/issues/kt55281.kt:393 x1
 FN CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/pcla/issues/kt56949.kt:161 x1
 FN CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/pcla/regresssions/exponentialErrorsInCSInitial.kt:969 x1
 FN CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/pcla/stubTypes/stubTypeReceiverRestriction.kt:218 x1

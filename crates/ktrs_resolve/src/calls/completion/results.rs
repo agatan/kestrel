@@ -281,9 +281,13 @@ impl ResultsWriter {
             .iter()
             .enumerate()
             .map(|(i, v)| {
+                // A written argument whose type is an error keeps it (`computeTypeArguments`:
+                // `if (typeRef.coneType.fullyExpandedType() is ConeErrorType) typeRef`).
                 if let TypeArgumentMapping::Mapped(args) = &explicit {
                     if let Some(super::super::call_info::TypeArgument::Type { ty, .. }) = args.get(i) {
-                        return *ty;
+                        if ctx.fully_expanded_type(*ty).is_error() {
+                            return *ty;
+                        }
                     }
                 }
                 let t = TypeId::of(TypeKind::TypeVariable { var: *v, nullable: false });
