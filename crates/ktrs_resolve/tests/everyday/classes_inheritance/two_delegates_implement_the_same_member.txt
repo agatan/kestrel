@@ -1,0 +1,1 @@
+error: 16:1 [MANY_IMPL_MEMBER_NOT_IMPLEMENTED] Class 'Channel' must override 'close' because it inherits multiple implementations for it.
