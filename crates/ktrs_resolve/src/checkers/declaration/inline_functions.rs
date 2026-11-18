@@ -859,6 +859,11 @@ fn unwrap_error_expression<'a>(e: ExprNode<'a>) -> ExprNode<'a> {
 /// `isInsidePrivateClass`.
 fn is_inside_private_class(ctx: &CheckerContext<'_>, c: CallableSymbol) -> bool {
     let Some(owner) = c.data().dispatch_class else { return false };
+    // Not for a class declared in the inline function itself (kotlinc 2.4.21 accepts the
+    // constructor call of a `private inner class` of an object literal there).
+    if owner.is_local() {
+        return false;
+    }
     let Some(class) = ctx.r.class_like(ctx.session, owner) else { return false };
     let status = ctx.r.class_status(class);
     if matches!(status.visibility, Visibility::Private | Visibility::PrivateToThis) {
