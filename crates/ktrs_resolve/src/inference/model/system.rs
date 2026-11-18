@@ -790,8 +790,8 @@ impl<'a> NewConstraintSystemImpl<'a> {
         // Approximation here is the same as ResultTypeResolver do
         let approximator = self.components.approximator;
         let approximated = match constraint_kind {
-            ConstraintKind::Lower => approximator.approximate_to_super_type(substituted_type, Conf::InternalTypesApproximation),
-            ConstraintKind::Upper => approximator.approximate_to_sub_type(substituted_type, Conf::InternalTypesApproximation),
+            ConstraintKind::Lower => approximator.approximate_to_super_type_in_inference(substituted_type, Conf::InternalTypesApproximation),
+            ConstraintKind::Upper => approximator.approximate_to_sub_type_in_inference(substituted_type, Conf::InternalTypesApproximation),
             ConstraintKind::Equality => None,
         };
         approximated.unwrap_or(substituted_type)

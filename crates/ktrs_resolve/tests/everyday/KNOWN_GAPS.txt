@@ -6,7 +6,6 @@
 # Lines may only disappear (README.md): `KTRS_EVERYDAY_BLESS=1` rewrites the list after a fix.
 class_kinds/object_called_like_constructor: message error: 8:34 [UNRESOLVED_REFERENCE]
 classes_inheritance/extending_object: message error: 8:22 [UNRESOLVED_REFERENCE]
-exceptions/try_expression_branch_of_other_type: message error: 5:19 [INITIALIZER_TYPE_MISMATCH]
 generics/inferred_type_violates_bound: message error: 8:16 [ARGUMENT_TYPE_MISMATCH]
 operators_conventions/comparison_without_compare_to: message error: 6:50 [UNRESOLVED_REFERENCE]
 overrides_modifiers/getter_clashes_with_property: missed error: 4:14 [CONFLICTING_JVM_DECLARATIONS]
@@ -17,8 +16,6 @@ properties/var_delegated_to_read_only_map: message error: 5:23 [DELEGATE_SPECIAL
 syntax/java_style_for_loop: missed error: 6:33 [UNRESOLVED_REFERENCE]
 syntax/local_declaration_without_val: missed error: 6:53 [UNRESOLVED_REFERENCE]
 syntax/missing_parameter_type: message error: 4:33 [SYNTAX]
-types_conversions/branches_of_different_types: message error: 4:34 [RETURN_TYPE_MISMATCH]
-types_conversions/elvis_default_of_other_type: message error: 4:46 [RETURN_TYPE_MISMATCH]
 visibility/private_class_of_other_file: message error: Writer.kt:4:31 [INVISIBLE_REFERENCE]
 visibility/private_class_of_other_file: message error: Writer.kt:4:57 [INVISIBLE_REFERENCE]
 visibility/private_nested_class: message error: 14:39 [INVISIBLE_REFERENCE]

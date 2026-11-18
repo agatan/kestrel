@@ -103,8 +103,10 @@ fn substitute_type_parameters(ctx: &CheckerContext<'_>, t: TypeId, from: Callabl
 /// `canOverride`.
 fn can_override(ctx: &CheckerContext<'_>, inherited: CallableSymbol, inherited_type: TypeId, base: CallableSymbol, base_type: TypeId) -> bool {
     let substituted = substitute_type_parameters(ctx, inherited_type, inherited, base);
+    let dnn_equal_to_flexible =
+        member_scopes::ScopeLanguageFeature::AllowDnnTypeOverridingFlexibleType.is_enabled(ctx.language().language_version);
     ctx.with_types(|c| {
-        let mut state = TypeCheckerState::new(c, false, false, false, NoHooks);
+        let mut state = TypeCheckerState::new(c, false, false, dnn_equal_to_flexible, NoHooks);
         if is_var(base) {
             AbstractTypeChecker::equal_types(&mut state, substituted, base_type)
         } else {
@@ -149,7 +151,7 @@ fn check_inheritance_clash(ctx: &CheckerContext<'_>, class: ClassSymbol, source:
         cleared
     } else if is_intersection_override(symbol) {
         // `isTrivialIntersectionOverride`.
-        let trivial = member_scopes::containing_class_lookup_tag(symbol) != Some(class.class_id()) || get_non_subsumed_overridden_symbols(MemberWithBaseScope { member: symbol, base_scope: scope }).len() <= 1;
+        let trivial = member_scopes::containing_class_lookup_tag(symbol) != Some(class.class_id()) || member_scopes::override_checker::is_trivial_intersection(MemberWithBaseScope { member: symbol, base_scope: scope });
         if trivial {
             return;
         }

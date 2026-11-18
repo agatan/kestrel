@@ -382,8 +382,6 @@ FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/j+k/collectionOver
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/j+k/collectionOverrides/containsAndOverloadWithoutExplicitOverride.kt:85 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/j+k/collectionOverrides/irrelevantImplMutableList.kt:94 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/j+k/collectionOverrides/irrelevantImplMutableListKotlin.kt:94 x1
-FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/j+k/kt62118.kt:580 x1
-FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/j+k/kt62118.kt:673 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/lambdaInCallInAnnotation.latestLV.kt:119 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/library/Collections.kt:143 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/library/Collections.kt:1653 x1
@@ -1151,7 +1149,6 @@ FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/controlStructures/fo
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/crashOnPlusAssignWithUnresolvedInBuildList.kt:158 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/declarationChecks/localVariablesWithTypeParameters_1_4.kt:143 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/declarationChecks/namedFunAsLastExpressionInBlock.kt:1028 x1
-FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/deprecated/kt82555/deprecatedHiddenCallableReferenceLHS.kt:306 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/destructuring/nameBasedDestructuringAnnotationErrorShortFrom.kt:1033 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/destructuring/nameBasedDestructuringAnnotationErrorShortFrom.kt:1040 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/destructuring/nameBasedDestructuringAnnotationErrorShortFrom.kt:733 x1
@@ -2756,12 +2753,6 @@ FP NONE_APPLICABLE compiler/testData/diagnostics/tests/resolve/nestedCalls/compl
 FP NONE_APPLICABLE compiler/testData/diagnostics/tests/samConversions/arrayAsVarargAfterSamArgumentProhibited.kt:428 x1
 FP NONE_APPLICABLE compiler/testData/diagnostics/tests/samConversions/arrayAsVarargAfterSamArgumentProhibited.kt:596 x1
 FP NONE_APPLICABLE compiler/testData/diagnostics/tests/smartCasts/kt2865.kt:232 x1
-FP NONE_APPLICABLE compiler/testData/diagnostics/testsWithStdLib/coroutines/inlineCrossinline/inlineOrdinaryOfCrossinlineOrdinary.kt:713 x1
-FP NONE_APPLICABLE compiler/testData/diagnostics/testsWithStdLib/coroutines/inlineCrossinline/inlineOrdinaryOfNoinlineOrdinary.kt:725 x1
-FP NONE_APPLICABLE compiler/testData/diagnostics/testsWithStdLib/coroutines/inlineCrossinline/inlineOrdinaryOfOrdinary.kt:697 x1
-FP NONE_APPLICABLE compiler/testData/diagnostics/testsWithStdLib/coroutines/inlineCrossinline/inlineSuspendOfCrossinlineOrdinary.kt:717 x1
-FP NONE_APPLICABLE compiler/testData/diagnostics/testsWithStdLib/coroutines/inlineCrossinline/inlineSuspendOfNoinlineOrdinary.kt:730 x1
-FP NONE_APPLICABLE compiler/testData/diagnostics/testsWithStdLib/coroutines/inlineCrossinline/inlineSuspendOfOrdinary.kt:717 x1
 FP NOT_A_SUPERTYPE compiler/testData/diagnostics/tests/typealias/typeAliasAsSuperQualifier.kt:469 x1
 FP NOT_A_SUPERTYPE compiler/testData/diagnostics/tests/typealias/typeAliasAsSuperQualifier.kt:518 x1
 FP NOT_A_SUPERTYPE compiler/testData/diagnostics/tests/typealias/typeAliasAsSuperQualifier.kt:814 x1
@@ -2811,8 +2802,10 @@ FP TYPE_INFERENCE_ONLY_INPUT_TYPES_ERROR compiler/testData/diagnostics/tests/lib
 FP TYPE_INFERENCE_ONLY_INPUT_TYPES_ERROR compiler/testData/diagnostics/tests/library/Collections.kt:1644 x1
 FP TYPE_INFERENCE_ONLY_INPUT_TYPES_ERROR compiler/testData/diagnostics/tests/library/Collections.kt:1964 x1
 FP TYPE_INFERENCE_ONLY_INPUT_TYPES_ERROR compiler/testData/diagnostics/tests/library/Collections.kt:468 x1
+FP TYPE_INFERENCE_ONLY_INPUT_TYPES_ERROR compiler/testData/diagnostics/tests/scopes/specialFunctionInJava_2.kt:142 x1
 FP TYPE_INFERENCE_ONLY_INPUT_TYPES_ERROR compiler/testData/diagnostics/tests/scopes/specialFunctionInJava_2.kt:198 x1
 FP TYPE_INFERENCE_ONLY_INPUT_TYPES_ERROR compiler/testData/diagnostics/tests/scopes/specialFunctionInJava_2.kt:248 x1
+FP TYPE_INFERENCE_ONLY_INPUT_TYPES_ERROR compiler/testData/diagnostics/tests/scopes/specialFunctionInJava_2.kt:76 x1
 FP TYPE_INFERENCE_ONLY_INPUT_TYPES_ERROR compiler/testData/diagnostics/tests/targetedBuiltIns/concurrentMapRemove.kt:244 x1
 FP TYPE_INFERENCE_ONLY_INPUT_TYPES_ERROR compiler/testData/diagnostics/tests/targetedBuiltIns/concurrentMapRemove.kt:311 x1
 FP TYPE_INFERENCE_ONLY_INPUT_TYPES_ERROR compiler/testData/diagnostics/tests/targetedBuiltIns/concurrentMapRemove.kt:459 x1

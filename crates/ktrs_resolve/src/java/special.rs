@@ -30,7 +30,7 @@ use super::class_map::java_to_kotlin_class_map;
 use super::enhancement::signature::enhanced_member_info;
 use super::facade::{copy_member_info, default_type, java_member_info};
 use super::jvm_signatures::{
-    builtin_function_name_by_jvm_name, compute_jvm_descriptor, compute_jvm_signature, has_erased_value_parameters_in_java,
+    builtin_function_name_by_jvm_name, compute_jvm_signature, has_erased_value_parameters_in_java,
     is_builtin_special_property_short_name, is_same_as_builtin_method_with_erased_value_parameters, is_same_as_renamed_in_jvm_builtin,
     jvm_descriptor_without_return, jvm_name_of_renamed_built_in, ERASED_COLLECTION_PARAMETER_NAMES,
 };
@@ -59,9 +59,14 @@ pub fn is_hidden_to_overcome_signature_clash(s: CallableSymbol) -> bool {
     hidden.contains(&s) || super::enhancement::signature::enhanced_member_info(s).is_some_and(|i| hidden.contains(&i.unenhanced))
 }
 
-/// `initialSignatureAttr`: the Java method a renamed or re-typed copy was made from.
+/// `initialSignatureAttr`: the Java method a renamed or re-typed copy was made from. The enhanced
+/// version of a copy keeps it (`attributes.copy()` of the enhancement).
 pub fn initial_signature(s: CallableSymbol) -> Option<CallableSymbol> {
-    INITIAL_SIGNATURE.read().get(&s).copied()
+    let initial = INITIAL_SIGNATURE.read();
+    initial
+        .get(&s)
+        .or_else(|| super::enhancement::signature::enhanced_member_info(s).and_then(|i| initial.get(&i.unenhanced)))
+        .copied()
 }
 
 /// `OperatorConventions.isConventionName`.
@@ -328,16 +333,40 @@ impl JavaClassUseSiteMemberScope {
         let Some(property_type) = d.return_type.get().copied() else {
             return false;
         };
-        let receivers: Vec<TypeId> = sig.context_parameters.iter().map(|p| p.ty).chain(sig.receiver).collect();
         let is_var = d.status.get().is_some_and(|s| s.has(sf::IS_VAR));
-        let getter_names = match self.builtin_special_property_getter_name(property) {
-            Some(n) => smallvec::smallvec![n],
-            None => possible_get_method_names(d.id.name),
+        // (getter descriptor, setter descriptor) pairs, without return types.
+        let accessor_descriptors: SmallVec<[(String, Option<String>); 2]> = match super::synthetic::synthetic_property_accessors(property) {
+            // `FirSyntheticProperty`: the descriptors of its Java accessors.
+            Some(accessors) => {
+                if accessors.getter == Some(f) || accessors.setter == Some(f) {
+                    return true;
+                }
+                let getter = accessors.getter.expect("synthetic property getter");
+                smallvec::smallvec![(self.descriptor_without_return(getter), accessors.setter.map(|s| self.descriptor_without_return(s)))]
+            }
+            None => {
+                let receivers: Vec<TypeId> = sig.context_parameters.iter().map(|p| p.ty).chain(sig.receiver).collect();
+                let getter_names = match self.builtin_special_property_getter_name(property) {
+                    Some(n) => smallvec::smallvec![n],
+                    None => possible_get_method_names(d.id.name),
+                };
+                getter_names
+                    .iter()
+                    .map(|g| {
+                        (
+                            jvm_descriptor_without_return(self.env(), g.as_str(), receivers.iter().copied()),
+                            is_var.then(|| {
+                                jvm_descriptor_without_return(self.env(), set_method_name(*g).as_str(), receivers.iter().copied().chain([property_type]))
+                            }),
+                        )
+                    })
+                    .collect()
+            }
         };
         let current = self.descriptor_without_return(f);
         let ctx = TypeContext::new(self.env());
-        let getter_matches = getter_names.iter().any(|g| {
-            jvm_descriptor_without_return(self.env(), g.as_str(), receivers.iter().copied()) == current
+        let getter_matches = accessor_descriptors.iter().any(|(g, _)| {
+            *g == current
                 && f.data()
                     .return_type
                     .get()
@@ -349,9 +378,7 @@ impl JavaClassUseSiteMemberScope {
         if !is_var {
             return false;
         }
-        getter_names.iter().any(|g| {
-            jvm_descriptor_without_return(self.env(), set_method_name(*g).as_str(), receivers.iter().copied().chain([property_type])) == current
-        }) || getter_matches
+        accessor_descriptors.iter().any(|(_, s)| s.as_deref() == Some(current.as_str())) || getter_matches
     }
 
     /// `getJvmMethodNameIfSpecial` for properties (`ClassicBuiltinSpecialProperties`): `size` for
@@ -419,10 +446,13 @@ impl JavaClassUseSiteMemberScope {
             })
             .filter_map(|m| self.overridden_builtin_with_erased_value_parameters(m.member, m.base_scope))
             .collect();
-        let descriptor = compute_jvm_descriptor(self.env(), f);
+        // The scope's own `FirFunction.computeJvmDescriptor` (`includeReturnType = false` by
+        // default) shadows the top-level one here: `String get(Object)` of a `Map<String, String>`
+        // implementation is hidden like `V get(Object)`.
+        let descriptor = self.descriptor_without_return(f);
         candidates
             .iter()
-            .any(|c| compute_jvm_descriptor(self.env(), *c) == descriptor && self.has_erased_parameters(f))
+            .any(|c| self.descriptor_without_return(*c) == descriptor && self.has_erased_parameters(f))
     }
 
     fn is_invisible(&self, s: CallableSymbol) -> bool {

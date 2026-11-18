@@ -242,6 +242,8 @@ fn build_synthetic_property(
     data.dispatch_class = g.dispatch_class;
     data.dispatch_receiver_type = g.dispatch_receiver_type;
     data.original = Some(getter);
+    // `FirSyntheticProperty.typeParameters` are the getter's.
+    data.type_parameters = g.type_parameters.clone();
     let s = CallableSymbol::alloc(data);
     let d = s.data();
     let mut status = *g.status.get().expect("getter status");
@@ -253,7 +255,14 @@ fn build_synthetic_property(
     status.visibility = gs.visibility;
     status.modality = modality.unwrap_or(gs.modality);
     d.status.set(status).expect("fresh");
-    d.signature.set(Signature::default()).expect("fresh");
+    // `FirSyntheticProperty.receiverParameter` / `contextParameters` are the getter's: an enhanced
+    // Java getter that overrides an extension property has them (`getA(String $this)`).
+    let accessor_shape = g.signature.get().map_or_else(Signature::default, |gs| Signature {
+        receiver: gs.receiver,
+        context_parameters: gs.context_parameters.clone(),
+        value_parameters: Default::default(),
+    });
+    d.signature.set(accessor_shape).expect("fresh");
     // Unset while the getter's implicit type is not computed: `implicit::return_type` of the
     // property computes it through the getter.
     if let Some(t) = g.return_type.get() {
@@ -285,6 +294,15 @@ pub fn java_overridden_synthetic_property(class: ClassSymbol, name: Name, getter
         _ => SessionId(u32::MAX),
     };
     build_synthetic_property(session, CallableId::member(class.class_id(), name), name, getter, setter, modality, false)
+}
+
+/// `FirSignatureEnhancement.enhance` of a `FirJavaOverriddenSyntheticPropertySymbol`: the same
+/// property over its enhanced accessors.
+pub fn java_overridden_synthetic_property_with_accessors(property: CallableSymbol, getter: CallableSymbol, setter: Option<CallableSymbol>) -> CallableSymbol {
+    let d = property.data();
+    let Origin::Synthetic { session, .. } = d.origin else { panic!("not a synthetic property: {:?}", d.id) };
+    let modality = d.status.get().expect("synthetic property status").modality;
+    build_synthetic_property(session, d.id, d.id.name, getter, setter, Some(modality), false)
 }
 
 /// The property of a Java annotation class method (`JavaAnnotationSyntheticPropertiesScope`):
