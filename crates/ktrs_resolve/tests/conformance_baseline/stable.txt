@@ -213,9 +213,6 @@ FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/targetedBuiltIns/g
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/targetedBuiltIns/mutableMapRemove.kt:730 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/targetedBuiltIns/mutableMapRemove.kt:795 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/targetedBuiltIns/mutableMapRemove.kt:860 x1
-FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/typealias/typeAliasConstructorTypeArgumentsInference.kt:122 x1
-FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/typealias/wrongNumberOfArgumentsInTypeAliasConstructor.kt:681 x1
-FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/typealias/wrongNumberOfArgumentsInTypeAliasConstructor.kt:930 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/when/whenAndLambdaWithExpectedType.kt:965 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/testsWithStdLib/annotations/annotationTargetResolvedAmbiguously.kt:709 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/testsWithStdLib/annotations/prohibitPositionedArgument/tooManyArgs.kt:3 x1
@@ -292,9 +289,6 @@ FN CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/typealias/typ
 FN CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/typealias/typeAliasConstructorCrazyProjections.kt:416 x1
 FN CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/typealias/typeAliasConstructorCrazyProjections.kt:447 x1
 FN CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/typealias/typeAliasConstructorCrazyProjections.kt:453 x1
-FN CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/typealias/typeAliasConstructorTypeArgumentsInference.kt:120 x1
-FN CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/typealias/wrongNumberOfArgumentsInTypeAliasConstructor.kt:679 x1
-FN CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/typealias/wrongNumberOfArgumentsInTypeAliasConstructor.kt:924 x1
 FN CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/testsWithStdLib/pcla/typeVariableShouldNotBeFixed.kt:302 x1
 FN CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/testsWithStdLib/pcla/upperBoundViolation.kt:257 x1
 FN CANNOT_INFER_VALUE_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/lambdasWithExplicitParametersViaReceiversFeatureDisabled.kt:328 x1
@@ -321,8 +315,6 @@ FN INAPPLICABLE_CANDIDATE compiler/testData/diagnostics/tests/callableReference/
 FN INAPPLICABLE_CANDIDATE compiler/testData/diagnostics/tests/cast/bare/UnrelatedColon.kt:94 x1
 FN INAPPLICABLE_CANDIDATE compiler/testData/diagnostics/tests/diagnostics/propertyTypeMismatchOnOverride.kt:533 x1
 FN INAPPLICABLE_CANDIDATE compiler/testData/diagnostics/tests/diagnostics/returnTypeMismatchOnOverride.kt:572 x1
-FN INAPPLICABLE_CANDIDATE compiler/testData/diagnostics/tests/falseNegativeUpperBoundViolated_WithPlaceholderAndOuterFunction.kt:442 x1
-FN INAPPLICABLE_CANDIDATE compiler/testData/diagnostics/tests/falseNegativeUpperBoundViolated_WithPlaceholderAndOuterFunction.kt:480 x1
 FN INAPPLICABLE_CANDIDATE compiler/testData/diagnostics/tests/generics/innerClasses/innerClassGenericBounds.kt:191 x1
 FN INAPPLICABLE_CANDIDATE compiler/testData/diagnostics/tests/generics/innerClasses/innerClassGenericBounds.kt:257 x1
 FN INAPPLICABLE_CANDIDATE compiler/testData/diagnostics/tests/generics/kt53656.kt:599 x1
@@ -874,10 +866,6 @@ FP CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/expressionsIn
 FP CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/expressionsInQaSelectorsCornerCases.kt:161 x1
 FP CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/expressionsInQaSelectorsCornerCases.kt:445 x1
 FP CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/expressionsInQaSelectorsCornerCases.kt:464 x1
-FP CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/falseNegativeUpperBoundViolated_WithPlaceholderAndOuterFunction.kt:405 x1
-FP CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/falseNegativeUpperBoundViolated_WithPlaceholderAndOuterFunction.kt:432 x1
-FP CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/falseNegativeUpperBoundViolated_WithPlaceholderAndOuterFunction.kt:470 x1
-FP CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/falseNegativeUpperBoundViolated_WithPlaceholderAndOuterFunction.kt:507 x1
 FP CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/functionLiterals/underscopeParameters.kt:624 x1
 FP CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/functionLiterals/underscopeParameters.kt:684 x1
 FP CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/functionLiterals/underscopeParameters.kt:749 x1
