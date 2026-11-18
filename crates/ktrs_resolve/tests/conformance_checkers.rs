@@ -622,6 +622,9 @@ const FACTORIES: &[&str] = &[
     "REPEATABLE_CONTAINER_TARGET_SET_NOT_A_SUBSET_ERROR",
     // FirDelegateUsesExtensionPropertyTypeParameterChecker
     "DELEGATE_USES_EXTENSION_PROPERTY_TYPE_PARAMETER_ERROR",
+    // FirJvmDefaultChecker
+    "JVM_DEFAULT_WITHOUT_COMPATIBILITY_NOT_IN_ENABLE_MODE",
+    "JVM_DEFAULT_WITH_COMPATIBILITY_NOT_IN_NO_COMPATIBILITY_MODE",
     // FirCyclicTypeBoundsChecker
     "CYCLIC_GENERIC_UPPER_BOUND",
     // FirPackageConflictsWithClassifierChecker
@@ -849,6 +852,9 @@ fn case_language_settings(path: &Path, root: &Path, case: &TestCase, language: &
     s.return_value_checker = path.starts_with(root.join("tests/crv")) || path.starts_with(root.join("tests/crvFull"));
     if path.starts_with(root.join("tests/crvFull/contracts")) {
         s.explicit_features.insert("AllowReturnsResultOfContract".into(), true);
+    }
+    if let Some(v) = case.directive("JVM_DEFAULT_MODE") {
+        s.jvm_default_mode = ktrs_resolve::session::JvmDefaultMode::from_compiler_value(v.trim()).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     }
     if let Some(v) = case.directive("EXPLICIT_API_MODE") {
         s.explicit_api_mode = ExplicitApiMode::from_compiler_value(&v.trim().to_lowercase()).unwrap_or_else(|e| panic!("{}: {e}", path.display()));

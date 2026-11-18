@@ -326,3 +326,25 @@ fn check_external(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, report_source: Opt
         reporter.report(source, "EXTERNAL_DECLARATION_CANNOT_BE_INLINED", vec![]);
     }
 }
+
+/// `FirJvmDefaultChecker`.
+pub fn jvm_default_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, reporter: &mut Reporter<'_>) {
+    use crate::session::JvmDefaultMode;
+    if d.decl.annotations.is_empty() {
+        return;
+    }
+    let call_of = |class: &str| {
+        d.decl.annotations.iter().copied().find(|&a| {
+            crate::checkers::declaration::annotation_target::annotation_class(ctx, d.arena, a)
+                .and_then(|t| crate::checkers::helpers::fully_expanded(ctx, t).class_id())
+                .is_some_and(|id| id.as_string() == class)
+        })
+    };
+    let mode = ctx.language().jvm_default_mode;
+    if let Some(a) = call_of("kotlin/jvm/JvmDefaultWithoutCompatibility").filter(|_| mode != JvmDefaultMode::Enable) {
+        reporter.report(d.arena.expr(a).source, "JVM_DEFAULT_WITHOUT_COMPATIBILITY_NOT_IN_ENABLE_MODE", vec![]);
+    }
+    if let Some(a) = call_of("kotlin/jvm/JvmDefaultWithCompatibility").filter(|_| mode != JvmDefaultMode::NoCompatibility) {
+        reporter.report(d.arena.expr(a).source, "JVM_DEFAULT_WITH_COMPATIBILITY_NOT_IN_NO_COMPATIBILITY_MODE", vec![]);
+    }
+}

@@ -1643,10 +1643,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/typealias/typealiasRhsR
 VERDICT missed-error compiler/testData/diagnostics/tests/unnamedParameterOnOverride.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/valueClasses/unsignedLiteralsWithoutArtifactOnClasspath.kt x1
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/annotations/JvmSyntheticOnDelegate.kt x1
-VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/annotations/jvmDefault/jvmDefaultWithCompatibility/disable.kt x1
-VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/annotations/jvmDefault/jvmDefaultWithCompatibility/enable.kt x1
-VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/annotations/jvmDefault/jvmDefaultWithoutCompatibility/disable.kt x1
-VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/annotations/jvmDefault/jvmDefaultWithoutCompatibility/noCompatibility.kt x1
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/annotations/strictfpOnClass.kt x1
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/annotations/useSiteTargetOnExpressionForbidden.kt x1
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/coroutines/callableReference/property.kt x1
