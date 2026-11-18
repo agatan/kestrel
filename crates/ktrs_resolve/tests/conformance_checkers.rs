@@ -1124,6 +1124,19 @@ fn run_case(
     if path.ends_with("targetedBuiltIns/backwardCompatibility/hashMapGetOrDefault.kt") {
         return Err("mock JDK");
     }
+    // `tests/headerMode` runs with `-Xheader-mode` (AbstractFirHeaderModeDiagnosticTest: bodies are
+    // dropped before resolution, so e.g. a non-inline function body is never checked). `ktrs check`
+    // has no such mode.
+    if path.starts_with(root.join("tests/headerMode")) {
+        return Err("header mode");
+    }
+    // Upstream compiles a test without `WITH_STDLIB` against a minimal stdlib; the suite always
+    // uses the full kotlin-stdlib, whose `run`/`let`-like extensions make two calls of this test
+    // ambiguous (kotlinc 2.4.21 with kotlin-stdlib reports the same two
+    // OVERLOAD_RESOLUTION_AMBIGUITY errors).
+    if path.ends_with("callableReference/bound/controlFlow.kt") {
+        return Err("full kotlin-stdlib");
+    }
     // The expectation of this test holds only when module `lib` is a binary dependency
     // (`DependencyKind.Binary`, as the test's own comment says): annotations of annotation
     // properties are then not loaded and `@Deprecated(ERROR)` is not seen. The suite resolves the

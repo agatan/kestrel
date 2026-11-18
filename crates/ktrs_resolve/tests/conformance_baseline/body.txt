@@ -2534,10 +2534,6 @@ FP INFERRED_TYPE_VARIABLE_INTO_POSSIBLE_EMPTY_INTERSECTION compiler/testData/dia
 FP INFERRED_TYPE_VARIABLE_INTO_POSSIBLE_EMPTY_INTERSECTION compiler/testData/diagnostics/tests/collectionLiterals/stdlibTypes/trickyCases/indirectUpperBound.kt:646 x1
 FP INFERRED_TYPE_VARIABLE_INTO_POSSIBLE_EMPTY_INTERSECTION compiler/testData/diagnostics/tests/collectionLiterals/stdlibTypes/trickyCases/indirectUpperBound.kt:738 x1
 FP INFERRED_TYPE_VARIABLE_INTO_POSSIBLE_EMPTY_INTERSECTION compiler/testData/diagnostics/tests/delegatedProperty/inference/successfulProvideDelegateLeadsToRedGetValue.latestLV.kt:92 x2
-FP NAMED_PARAMETER_NOT_FOUND compiler/testData/diagnostics/tests/contextParameters/explicit/disabled.kt:238 x1
-FP NAMED_PARAMETER_NOT_FOUND compiler/testData/diagnostics/tests/contextParameters/explicit/disabled.kt:258 x1
-FP NAMED_PARAMETER_NOT_FOUND compiler/testData/diagnostics/tests/contextParameters/explicit/disabled.kt:281 x1
-FP NAMED_PARAMETER_NOT_FOUND compiler/testData/diagnostics/tests/contextParameters/explicit/disabled.kt:290 x1
 FP NAMED_PARAMETER_NOT_FOUND compiler/testData/diagnostics/tests/dynamicTypes/withInvisibleSynthesized.kt:123 x1
 FP NAMED_PARAMETER_NOT_FOUND compiler/testData/diagnostics/tests/dynamicTypes/withInvisibleSynthesized.kt:98 x1
 FP NAMED_PARAMETER_NOT_FOUND compiler/testData/diagnostics/tests/noValueForParameterOfLambda.kt:339 x1
