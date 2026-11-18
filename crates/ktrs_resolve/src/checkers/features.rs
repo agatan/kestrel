@@ -80,6 +80,7 @@ features! {
     ForbidUsingExpressionTypesWithInaccessibleContent = V2_2,
     ForbidTypeAliasWithMissingDependencyType = V2_4,
     ContextParameters = V2_4,
+    ContextReceivers = None,
     CallableReferencesToContextual = None,
     ReportDeprecationsOfClassifiersInImplicitInvokes = V2_5,
     AllowAnnotationsOnArgumentsOfAnnotations = V2_5,

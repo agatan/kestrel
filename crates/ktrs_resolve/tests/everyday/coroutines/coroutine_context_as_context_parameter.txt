@@ -1,0 +1,2 @@
+error: 4:9 [COROUTINE_CONTEXT_AS_CONTEXT_PARAMETER_IS_RESERVED] Context parameter of type 'kotlin.coroutines.CoroutineContext' is reserved for future use.
+error: 7:21 [COROUTINE_CONTEXT_AS_CONTEXT_PARAMETER_IS_RESERVED] Context parameter of type 'kotlin.coroutines.CoroutineContext' is reserved for future use.

@@ -1,0 +1,2 @@
+error: 4:1 [CONTEXT_PARAMETERS_WITH_BACKING_FIELD] Property with context parameters cannot be initialized because it has no backing field.
+error: 5:22 [UNRESOLVED_REFERENCE] Unresolved reference 'logger'.
