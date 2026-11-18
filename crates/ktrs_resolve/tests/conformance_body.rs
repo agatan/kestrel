@@ -149,6 +149,8 @@ fn skip(case: &TestCase) -> Option<&'static str> {
             | "IGNORE_K2"
             | "ALLOW_KOTLIN_PACKAGE"
             | "STDLIB_COMPILATION" => return Some("special mode"),
+            // `AnalysisFlags.ideMode`: set by the IDE only, no compiler option reaches it.
+            "IDE_MODE" => return Some("IDE mode"),
             "MODULE" => {}
             _ => {}
         }
@@ -228,9 +230,10 @@ impl Runner {
             .to_string_lossy()
             .replace(".fir.kt", ".kt")
             .replace(".latestLV.kt", ".kt");
-        let Ok(case) = parse_test(&text, &name) else {
+        let Ok(mut case) = parse_test(&text, &name) else {
             return out.skip("markup");
         };
+        case.directives.splice(0..0, environment::default_directives(path, root));
         let accepted = match skip(&case) {
             Some(r) => Err(r),
             None => case_settings(&case.directives, self.config, &self.features),

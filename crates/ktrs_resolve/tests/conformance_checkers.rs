@@ -798,6 +798,8 @@ fn skip(case: &TestCase) -> Option<&'static str> {
             | "IGNORE_K2"
             | "ALLOW_KOTLIN_PACKAGE"
             | "STDLIB_COMPILATION" => return Some("special mode"),
+            // `AnalysisFlags.ideMode`: set by the IDE only, no compiler option reaches it.
+            "IDE_MODE" => return Some("IDE mode"),
             "MODULE" => {}
             _ => {}
         }
@@ -1105,9 +1107,10 @@ fn run_case(
     if path.starts_with(root.join("tests/collectionLiterals")) {
         return Err("collection literals");
     }
-    let Ok(case) = parse_test(&text, &name) else {
+    let Ok(mut case) = parse_test(&text, &name) else {
         return Err("markup");
     };
+    case.directives.splice(0..0, environment::default_directives(path, root));
     if let Some(reason) = skip(&case) {
         return Err(reason);
     }

@@ -836,9 +836,6 @@ FN UNSUPPORTED compiler/testData/diagnostics/tests/modifiers/modifierOnParameter
 FN UNSUPPORTED compiler/testData/diagnostics/tests/modifiers/modifierOnParameterInFunctionType.kt:959 x1
 FN UNSUPPORTED compiler/testData/diagnostics/tests/modifiers/modifierOnParameterInFunctionType.kt:988 x1
 FN UNSUPPORTED compiler/testData/diagnostics/tests/references/referenceToField.kt:90 x1
-FN UNSUPPORTED compiler/testData/diagnostics/tests/strictEquals/enabled/wrongElementsAnnotated.kt:193 x1
-FN UNSUPPORTED compiler/testData/diagnostics/tests/strictEquals/enabled/wrongElementsAnnotated.kt:258 x1
-FN UNSUPPORTED compiler/testData/diagnostics/tests/strictEquals/enabled/wrongElementsAnnotated.kt:51 x1
 FN UNSUPPORTED compiler/testData/diagnostics/tests/typealias/illegalTypeInTypeAliasExpansion.kt:174 x1
 FN UNSUPPORTED compiler/testData/diagnostics/tests/typealias/illegalTypeInTypeAliasExpansion.kt:297 x1
 FN UNSUPPORTED compiler/testData/diagnostics/tests/typealias/illegalTypeInTypeAliasExpansion.kt:578 x1
@@ -1639,7 +1636,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/redeclarations/Duplicat
 VERDICT missed-error compiler/testData/diagnostics/tests/references/referenceToField.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/regressions/crashWithStarProjection.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/regressions/kt9633.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/resolve/implicitPropertyTypeThatMakesBehaviorOrderDependantIdeMode.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/restrictsSuspensionDifference.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/smartCasts/varnotnull/classDelegationError.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/suppressExposedPropertyTypeInPrivateConstructor.kt x1
