@@ -1520,9 +1520,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/dataFlow/assignment/ass
 VERDICT missed-error compiler/testData/diagnostics/tests/dataFlow/assignment/uninitializedValNullability.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/declarationChecks/nonExpansiveInheritanceRestriction/JavaWithKotlin.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/delegatedProperty/inference/successfulProvideDelegateLeadsToRedGetValue.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/delegatedProperty/useTypeParameterOfExtensionProperty.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/delegatedProperty/useTypeParameterOfExtensionProperty2.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/delegatedProperty/useTypeParameterOfExtensionProperty3.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/delegation/Delegation_DifferentGenerics_Intersection_After.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/delegation/Delegation_DifferentGenerics_MultipleDelegation_After.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/delegation/Delegation_DifferentGenerics_RawType_After.kt x1
