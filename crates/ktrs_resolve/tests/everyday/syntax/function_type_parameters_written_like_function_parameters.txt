@@ -1,0 +1,7 @@
+error: 4:15 [MISSING_CONSTRUCTOR_KEYWORD] Use the 'constructor' keyword after the modifiers of the primary constructor.
+error: 6:52 [UNSUPPORTED] Function type parameters cannot have default values.
+error: 8:25 [UNSUPPORTED] Function type parameters cannot have modifiers.
+error: 8:47 [UNSUPPORTED] Function type parameters cannot be 'val' or 'var'.
+error: 8:83 [DUPLICATE_PARAMETER_NAME_IN_FUNCTION_TYPE] Duplicate parameter name in a function type.
+error: 9:14 [ARGUMENT_TYPE_MISMATCH] Argument type mismatch: actual type is 'Array<String>', but 'String' was expected.
+error: 13:13 [DEPRECATED_TYPE_PARAMETER_SYNTAX] Type parameters must be placed before function name.

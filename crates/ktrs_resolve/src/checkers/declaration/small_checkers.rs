@@ -6,7 +6,8 @@
 //! FirLocalExtensionPropertyChecker, FirMethodOfAnyImplementedInInterfaceChecker,
 //! FirDataObjectContentChecker, FirSealedInterfaceAllowedChecker,
 //! FirExplicitBackingFieldForbiddenChecker, FirDelegationSuperCallInEnumConstructorChecker, and
-//! expression/FirSingleNamedFunctionChecker. Modified: translated to Rust.
+//! expression/FirSingleNamedFunctionChecker, syntax/FirFunctionTypeParametersSyntaxChecker and
+//! syntax/FirMissingConstructorKeywordSyntaxChecker. Modified: translated to Rust.
 
 use ktrs_sema::hir::{ClassKind, DeclKind, ExprKind, Modality, Modifiers, Source, Src, SrcKind, Stmt, Visibility};
 use ktrs_sema::symbols::{status_flags as sf, CallableSymbol};
@@ -248,5 +249,35 @@ pub fn single_named_function_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>,
     let function = e.arena.decl(*decl);
     if matches!(function.kind, DeclKind::Function(_)) {
         reporter.report_deprecation(function.source, "SINGLE_ANONYMOUS_FUNCTION_WITH_NAME", vec![], ctx.language());
+    }
+}
+
+/// `FirFunctionTypeParametersSyntaxChecker`: `fun foo<T>()`.
+pub fn function_type_parameters_syntax_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, reporter: &mut Reporter<'_>) {
+    let source = d.decl.source;
+    if !matches!(d.decl.kind, DeclKind::Function(_)) || source.kind != SrcKind::Real || source.node.is_none() {
+        return;
+    }
+    let node = NodeId(source.node.0);
+    let type_parameters = ctx.tree.first_child_of_kind(node, K::TYPE_PARAMETER_LIST);
+    let name = ctx.tree.children(node).find(|c| ctx.tree.kind(*c) == K::IDENTIFIER);
+    if let (Some(type_parameters), Some(name)) = (type_parameters, name) {
+        if ctx.tree.start(type_parameters) > ctx.tree.start(name) {
+            reporter.report(source, "DEPRECATED_TYPE_PARAMETER_SYNTAX", vec![]);
+        }
+    }
+}
+
+/// `FirMissingConstructorKeywordSyntaxChecker`: `class A private ()`.
+pub fn missing_constructor_keyword_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, reporter: &mut Reporter<'_>) {
+    let source = d.decl.source;
+    if !matches!(d.decl.kind, DeclKind::Constructor(_)) || source.kind != SrcKind::Real || source.node.is_none() {
+        return;
+    }
+    let node = NodeId(source.node.0);
+    let has_modifiers = ctx.tree.children(node).any(|c| ctx.tree.kind(c) == K::MODIFIER_LIST);
+    let has_keyword = ctx.tree.children(node).any(|c| ctx.tree.kind(c) == K::CONSTRUCTOR_KEYWORD);
+    if has_modifiers && !has_keyword {
+        reporter.report(source, "MISSING_CONSTRUCTOR_KEYWORD", vec![]);
     }
 }

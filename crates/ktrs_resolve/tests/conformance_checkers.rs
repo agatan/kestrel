@@ -599,6 +599,11 @@ const FACTORIES: &[&str] = &[
     "SUPER_CALL_FROM_PUBLIC_INLINE",
     // FirInlineBody{NamedFunction,RegularClass}Checker, inherited default values
     "NOT_YET_SUPPORTED_IN_INLINE",
+    // Function type parameter checkers, FirFunctionTypeParametersSyntaxChecker,
+    // FirMissingConstructorKeywordSyntaxChecker
+    "DUPLICATE_PARAMETER_NAME_IN_FUNCTION_TYPE",
+    "DEPRECATED_TYPE_PARAMETER_SYNTAX",
+    "MISSING_CONSTRUCTOR_KEYWORD",
     // FirCyclicTypeBoundsChecker
     "CYCLIC_GENERIC_UPPER_BOUND",
     // FirPackageConflictsWithClassifierChecker
