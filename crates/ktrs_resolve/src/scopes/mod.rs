@@ -174,7 +174,13 @@ impl Scope {
             }
             Scope::LocalClassifiers(classes) => {
                 if let Some((_, c)) = classes.iter().find(|(n, _)| *n == name) {
-                    f(ScopeClassifier::Class(*c), &empty);
+                    // `FirLocalScope`: every type parameter of the class (the outer ones of the
+                    // enclosing function included) maps to itself, `allowIdenticalSubstitution`.
+                    let identity = c.data().type_parameters.iter().map(|p| (*p, TypeId::type_parameter(*p, false))).collect();
+                    match ConeSubstitutorByMap::create(identity, true) {
+                        Some(map) => f(ScopeClassifier::Class(*c), &ScopeSubstitution::of(map)),
+                        None => f(ScopeClassifier::Class(*c), &empty),
+                    }
                 }
             }
         }
