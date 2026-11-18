@@ -113,22 +113,79 @@ pub fn annotation_target_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, rep
     if matches!(&d.decl.kind, DeclKind::ValueParameter(p) if p.val_or_var.is_some()) {
         check_possible_migration_to_property_or_field(ctx, d, reporter);
     }
-    // `checkAllRepeatedAnnotations(returnTypeRef)` (the annotations written on the type ref).
+    // `checkAllRepeatedAnnotations(returnTypeRef)` / `(expandedTypeRef)`.
     if d.decl.source.is_real() {
-        let return_type = match &d.decl.kind {
-            DeclKind::Function(f) => Some(f.return_type),
-            DeclKind::Property(p) => Some(p.return_type),
-            DeclKind::PropertyAccessor(a) => Some(a.return_type),
-            DeclKind::ValueParameter(p) => Some(p.type_ref),
-            DeclKind::TypeAlias { expanded, .. } => Some(*expanded),
-            _ => None,
+        let callable_type = || d.callable().and_then(|c| c.data().return_type.get().copied());
+        let (type_ref, ty) = match &d.decl.kind {
+            DeclKind::Function(f) => (Some(f.return_type), callable_type()),
+            DeclKind::Property(p) => (Some(p.return_type), callable_type()),
+            DeclKind::PropertyAccessor(a) => (Some(a.return_type), callable_type()),
+            DeclKind::ValueParameter(p) => (Some(p.type_ref), callable_type()),
+            DeclKind::TypeAlias { expanded, .. } => (Some(*expanded), d.class().and_then(|c| c.data().alias_expansion.get().copied())),
+            _ => (None, None),
         };
-        if let Some(t) = return_type.map(|t| d.arena.type_ref(t)).filter(|t| t.source.is_real()) {
-            let annotations: Vec<ktrs_sema::hir::ExprId> =
-                t.annotations.iter().copied().filter(|&a| matches!(d.arena.expr(a).kind, ExprKind::AnnotationCall { use_site_target: None, .. })).collect();
-            check_repeated_annotations(ctx, d.arena, &annotations, true, reporter);
+        if let Some(t) = type_ref.map(|t| d.arena.type_ref(t)).filter(|t| t.source.is_real() || matches!(d.decl.kind, DeclKind::TypeAlias { .. })) {
+            if let Some(ty) = t.ty.or(ty) {
+                check_all_repeated_annotations(ctx, d.arena, t, ty, reporter);
+            }
         }
     }
+}
+
+/// `checkAllRepeatedAnnotations(typeRef)`: the custom annotations of every type of the expanded
+/// type (`forEachExpandedType`), which a type alias expansion concatenates with those of the use
+/// site. An annotation of the type ref itself is reported on its source, any other on the type
+/// ref. The attribute keeps class ids, so annotation classes with type parameters (whose types
+/// may differ in arguments) are not reported.
+fn check_all_repeated_annotations(ctx: &CheckerContext<'_>, arena: Arena<'_>, type_ref: &ktrs_sema::hir::TypeRef, ty: ktrs_sema::types::TypeId, reporter: &mut Reporter<'_>) {
+    let ids = standard_class_ids();
+    // The custom annotations written on the type ref, as `computeTypeAttributes` keeps them.
+    let own: Vec<(ktrs_sema::name::ClassId, ktrs_sema::hir::Source)> = type_ref
+        .annotations
+        .iter()
+        .filter_map(|&a| {
+            let class = annotation_class(ctx, arena, a).filter(|t| !t.is_error()).and_then(|t| fully_expanded(ctx, t).class_id())?;
+            let compiler = [ids.annotations.extension_function_type, ids.annotations.unsafe_variance, ids.annotations.exact, ids.annotations.no_infer];
+            (!compiler.contains(&class)).then(|| (class, arena.expr(a).source))
+        })
+        .collect();
+    let root = fully_expanded(ctx, ty);
+    for_each_expanded_type(ctx, ty, &mut |t| {
+        let annotations = &t.attrs().annotations;
+        if annotations.len() <= 1 {
+            return;
+        }
+        // The annotations of the type ref are the last ones of the root type.
+        let first_own = if t == root && annotations.len() >= own.len() && annotations[annotations.len() - own.len()..].iter().eq(own.iter().map(|(c, _)| c)) { annotations.len() - own.len() } else { annotations.len() };
+        for (i, class) in annotations.iter().enumerate() {
+            if !annotations[..i].contains(class) {
+                continue;
+            }
+            let annotation_type = ktrs_sema::types::TypeId::class(*class, ktrs_sema::types::Args::new(), false);
+            let generic = ctx.r.class_like(ctx.session, *class).is_none_or(|c| !c.data().type_parameters.is_empty());
+            if !generic && !is_repeatable(ctx, annotation_type) {
+                let source = if i >= first_own { own[i - first_own].1 } else { type_ref.source };
+                reporter.report(source, "REPEATED_ANNOTATION", vec![]);
+            }
+        }
+    });
+}
+
+/// `ConeKotlinType.forEachExpandedType` (`forEachType` with `prepareType = fullyExpandedType`).
+fn for_each_expanded_type(ctx: &CheckerContext<'_>, t: ktrs_sema::types::TypeId, action: &mut dyn FnMut(ktrs_sema::types::TypeId)) {
+    use ktrs_sema::types::TypeKind;
+    let t = fully_expanded(ctx, t);
+    match t.kind() {
+        TypeKind::Flexible { lower, upper } => {
+            for_each_expanded_type(ctx, *lower, action);
+            for_each_expanded_type(ctx, *upper, action);
+        }
+        TypeKind::DefinitelyNotNull { original } => for_each_expanded_type(ctx, *original, action),
+        TypeKind::Intersection { types, .. } => types.iter().for_each(|x| for_each_expanded_type(ctx, *x, action)),
+        TypeKind::Class { args, .. } => args.iter().filter_map(|a| a.type_or_none()).for_each(|x| for_each_expanded_type(ctx, x, action)),
+        _ => {}
+    }
+    action(t);
 }
 
 /// `FirAnnotationChecker` on the file (`FirFile` is a declaration): its `@file:` annotations.
@@ -386,7 +443,13 @@ fn check_repeated_annotations(ctx: &CheckerContext<'_>, arena: Arena<'_>, annota
     let mut seen: Vec<ktrs_sema::types::TypeId> = Vec::with_capacity(annotations.len());
     for &a in annotations {
         let Some(ty) = annotation_class(ctx, arena, a).filter(|t| !t.is_error()) else { continue };
-        let ty = if expand { fully_expanded(ctx, ty) } else { ty };
+        let mut ty = if expand { fully_expanded(ctx, ty) } else { ty };
+        // Cone types are equal whatever their abbreviation.
+        if expand && ty.attrs().abbreviation.is_some() {
+            let mut attrs = ty.attrs().clone();
+            attrs.abbreviation = None;
+            ty = ty.with_attrs(attrs);
+        }
         if seen.contains(&ty) {
             if !is_repeatable(ctx, ty) {
                 reporter.report(arena.expr(a).source, "REPEATED_ANNOTATION", vec![]);
@@ -515,8 +578,10 @@ pub fn expression_annotation_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>,
             report_wrong_target(reporter, call, KotlinTarget::Expression.description(), &applicable);
         }
     }
-    let expand = crate::checkers::features::supports(ctx.language(), crate::checkers::features::ForbidAliasedRepeatedAnnotationsOnExpressionsInMultiplatform);
-    check_repeated_annotations(ctx, e.arena, &checked, expand, reporter);
+    // `ForbidAliasedRepeatedAnnotationsOnExpressionsInMultiplatform` only matters where type refs
+    // stay unexpanded (`expect` aliases): a resolved type ref is the expanded type, and its
+    // abbreviation does not take part in the comparison.
+    check_repeated_annotations(ctx, e.arena, &checked, true, reporter);
 }
 
 /// `FirAnnotation.getAllowedAnnotationTargets`: `None` for an unresolved annotation type (all

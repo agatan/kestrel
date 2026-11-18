@@ -457,7 +457,7 @@ impl<'a> TypeResolver<'a> {
                 attrs.flags |= attr_flags::EXACT;
             } else if class_id == ids.annotations.no_infer {
                 attrs.flags |= attr_flags::NO_INFER;
-            } else if !attrs.annotations.contains(&class_id) {
+            } else {
                 attrs.annotations.push(class_id);
             }
         }
