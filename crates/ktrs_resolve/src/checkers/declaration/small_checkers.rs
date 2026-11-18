@@ -6,7 +6,9 @@
 //! FirLocalExtensionPropertyChecker, FirMethodOfAnyImplementedInInterfaceChecker,
 //! FirDataObjectContentChecker, FirSealedInterfaceAllowedChecker,
 //! FirExplicitBackingFieldForbiddenChecker, FirDelegationSuperCallInEnumConstructorChecker, and
-//! expression/FirSingleNamedFunctionChecker. Modified: translated to Rust.
+//! expression/FirSingleNamedFunctionChecker, syntax/FirFunctionTypeParametersSyntaxChecker and
+//! syntax/FirMissingConstructorKeywordSyntaxChecker, FirDelegateUsesExtensionPropertyTypeParameterChecker.
+//! Modified: translated to Rust.
 
 use ktrs_sema::hir::{ClassKind, DeclKind, ExprKind, Modality, Modifiers, Source, Src, SrcKind, Stmt, Visibility};
 use ktrs_sema::symbols::{status_flags as sf, CallableSymbol};
@@ -248,5 +250,123 @@ pub fn single_named_function_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>,
     let function = e.arena.decl(*decl);
     if matches!(function.kind, DeclKind::Function(_)) {
         reporter.report_deprecation(function.source, "SINGLE_ANONYMOUS_FUNCTION_WITH_NAME", vec![], ctx.language());
+    }
+}
+
+/// `FirFunctionTypeParametersSyntaxChecker`: `fun foo<T>()`.
+pub fn function_type_parameters_syntax_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, reporter: &mut Reporter<'_>) {
+    let source = d.decl.source;
+    if !matches!(d.decl.kind, DeclKind::Function(_)) || source.kind != SrcKind::Real || source.node.is_none() {
+        return;
+    }
+    let node = NodeId(source.node.0);
+    let type_parameters = ctx.tree.first_child_of_kind(node, K::TYPE_PARAMETER_LIST);
+    let name = ctx.tree.children(node).find(|c| ctx.tree.kind(*c) == K::IDENTIFIER);
+    if let (Some(type_parameters), Some(name)) = (type_parameters, name) {
+        if ctx.tree.start(type_parameters) > ctx.tree.start(name) {
+            reporter.report(source, "DEPRECATED_TYPE_PARAMETER_SYNTAX", vec![]);
+        }
+    }
+}
+
+/// `FirMissingConstructorKeywordSyntaxChecker`: `class A private ()`.
+pub fn missing_constructor_keyword_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, reporter: &mut Reporter<'_>) {
+    let source = d.decl.source;
+    if !matches!(d.decl.kind, DeclKind::Constructor(_)) || source.kind != SrcKind::Real || source.node.is_none() {
+        return;
+    }
+    let node = NodeId(source.node.0);
+    let has_modifiers = ctx.tree.children(node).any(|c| ctx.tree.kind(c) == K::MODIFIER_LIST);
+    let has_keyword = ctx.tree.children(node).any(|c| ctx.tree.kind(c) == K::CONSTRUCTOR_KEYWORD);
+    if has_modifiers && !has_keyword {
+        reporter.report(source, "MISSING_CONSTRUCTOR_KEYWORD", vec![]);
+    }
+}
+
+/// `FirDelegateUsesExtensionPropertyTypeParameterChecker`.
+pub fn delegate_uses_extension_property_type_parameter_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, reporter: &mut Reporter<'_>) {
+    let DeclKind::Property(p) = &d.decl.kind else { return };
+    let (Some(_), Some(delegate)) = (&p.receiver, p.delegate) else { return };
+    let parameters: Vec<TypeParamId> = p
+        .type_parameters
+        .iter()
+        .filter_map(|&tp| match ctx.symbol_of(d.arena, tp) {
+            Some(Sym::TypeParameter(t)) => Some(t),
+            _ => None,
+        })
+        .collect();
+    if parameters.is_empty() {
+        return;
+    }
+    let Some(root) = crate::checkers::expression::type_mismatch::code_root(ctx, d.arena, delegate) else { return };
+    let Some(mut delegate_type) = root.ty() else { return };
+    // The type of an object literal delegate is its supertype (kotlinc approximates the
+    // anonymous type of the delegate of a non-local property).
+    let mut object = root;
+    while let ExprKind::WrappedDelegate { expression, .. } = &object.expr.kind {
+        object = object.at(*expression);
+    }
+    if let ExprKind::AnonymousObject(decl) = &object.expr.kind {
+        if let Some(Sym::Class(anonymous)) = ctx.symbol_of(object.arena, *decl) {
+            if let Some(supertype) = anonymous.data().supertypes.get().and_then(|s| s.first().copied()) {
+                delegate_type = supertype;
+            }
+        }
+    }
+    let Some(phase) = ctx.bodies.phase() else { return };
+    // The class of the delegate: one of its properties has a type with a type parameter.
+    let unwrap = |t: TypeId| match t.lower_bound_if_flexible().kind() {
+        TypeKind::DefinitelyNotNull { original } => *original,
+        _ => t.lower_bound_if_flexible(),
+    };
+    let Some(class) = crate::checkers::helpers::fully_expanded(ctx, unwrap(delegate_type)).class_id().and_then(|id| ctx.r.class_like(ctx.session, id)) else { return };
+    fn contains_type_parameter(t: TypeId) -> bool {
+        match t.kind() {
+            TypeKind::TypeParameter { .. } => true,
+            TypeKind::Flexible { lower, upper } => contains_type_parameter(*lower) || contains_type_parameter(*upper),
+            TypeKind::DefinitelyNotNull { original } => contains_type_parameter(*original),
+            _ => t.type_arguments().iter().any(|a| a.type_or_none().is_some_and(contains_type_parameter)),
+        }
+    }
+    let mut property_found: Option<bool> = None;
+    let mut property_with_type_parameter_type = || {
+        *property_found.get_or_insert_with(|| {
+            let scope = phase.scope_session(ctx.session).unsubstituted_scope(class);
+            let mut found = false;
+            for name in scope.callable_names().iter().copied() {
+                scope.process_properties_by_name(name, &mut |s| {
+                    if s.data().return_type.get().is_some_and(|t| contains_type_parameter(*t)) {
+                        found = true;
+                    }
+                });
+            }
+            found
+        })
+    };
+    // `findUsedTypeParameterSymbol`.
+    fn find(t: TypeId, parameters: &[TypeParamId], property_found: &mut dyn FnMut() -> bool) -> Option<TypeParamId> {
+        for argument in t.type_arguments() {
+            let Some(the_type) = argument.type_or_none() else { continue };
+            let as_parameter = match the_type.lower_bound_if_flexible().kind() {
+                TypeKind::TypeParameter { param, .. } => Some(*param),
+                TypeKind::DefinitelyNotNull { original } => match original.kind() {
+                    TypeKind::TypeParameter { param, .. } => Some(*param),
+                    _ => None,
+                },
+                _ => None,
+            };
+            if let Some(parameter) = as_parameter.filter(|x| parameters.contains(x)) {
+                if property_found() {
+                    return Some(parameter);
+                }
+            }
+            if let Some(used) = find(the_type, parameters, property_found) {
+                return Some(used);
+            }
+        }
+        None
+    }
+    if let Some(used) = find(delegate_type, &parameters, &mut property_with_type_parameter_type) {
+        reporter.report(d.decl.source, "DELEGATE_USES_EXTENSION_PROPERTY_TYPE_PARAMETER_ERROR", vec![crate::checkers::symbol_renderer::symbol(ctx.r, ctx.session, Sym::TypeParameter(used))]);
     }
 }

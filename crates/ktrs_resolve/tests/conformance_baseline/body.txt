@@ -1351,7 +1351,6 @@ FN WRONG_NUMBER_OF_TYPE_ARGUMENTS compiler/testData/diagnostics/tests/typeArgume
 FN WRONG_NUMBER_OF_TYPE_ARGUMENTS compiler/testData/diagnostics/tests/typeArguments/inUnit.kt:934 x1
 FN WRONG_NUMBER_OF_TYPE_ARGUMENTS compiler/testData/diagnostics/tests/typealias/innerTypeAliasConstructor.kt:718 x1
 FN WRONG_NUMBER_OF_TYPE_ARGUMENTS compiler/testData/diagnostics/tests/typealias/innerTypeAliasConstructor.kt:750 x1
-FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/annotations/annotationArgumentScopeForNestedTypeAlias.kt:355 x1
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/annotations/suppressInAnnotation.kt:1695 x1
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/annotations/suppressInAnnotation.kt:1989 x1
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/callableReference/function/longQualifiedNameGeneric.kt:173 x1

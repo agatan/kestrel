@@ -173,7 +173,15 @@ impl BodyResolver {
             DeclKind::AnonymousObject(_) => {
                 let _ = self.transform_anonymous_object_decl(r);
             }
-            DeclKind::TypeAlias { .. } => self.transform_declaration_annotations(r),
+            // A nested type alias is static: its annotations do not see the instance members of
+            // the containing class (as those of a nested class), unless it is `inner`.
+            DeclKind::TypeAlias { .. } => match r {
+                DeclRef::File(_) if !self.decl(r).modifiers.has(ktrs_sema::hir::Modifiers::INNER) => {
+                    let sym = self.class_symbol_of(r);
+                    self.with_switched_tower_data_mode_for_static_nested_class(sym, |this| this.transform_declaration_annotations(r))
+                }
+                _ => self.transform_declaration_annotations(r),
+            },
             DeclKind::Function(_) => self.transform_named_function(r),
             DeclKind::Constructor(_) => self.transform_constructor(r),
             DeclKind::Property(_) => self.transform_property(r),

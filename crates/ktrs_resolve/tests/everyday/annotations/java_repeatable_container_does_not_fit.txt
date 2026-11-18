@@ -1,0 +1,4 @@
+error: 4:1 [REPEATABLE_CONTAINER_MUST_HAVE_VALUE_ARRAY_ERROR] Container annotation 'everyday/annotations/Tags' must have a property 'value' of type 'Array<everyday/annotations/Tag>'.
+error: 9:1 [REPEATABLE_CONTAINER_HAS_NON_DEFAULT_PARAMETER_ERROR] Container annotation 'everyday/annotations/Roles' does not have a default value for 'owner'.
+error: 9:1 [REPEATABLE_CONTAINER_HAS_SHORTER_RETENTION_ERROR] Container annotation 'everyday/annotations/Roles' has shorter retention ('SOURCE') than the repeatable annotation 'everyday/annotations/Role' ('RUNTIME').
+error: 15:1 [REPEATABLE_ANNOTATION_HAS_NESTED_CLASS_NAMED_CONTAINER_ERROR] Repeatable annotation cannot have a nested class named 'Container'. This name is reserved for auto-generated container class.
