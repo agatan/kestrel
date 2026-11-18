@@ -215,7 +215,7 @@ pub fn resolve_variable_access_and_select_candidate(host: &mut dyn ResolutionHos
     };
     if is_used_as_receiver || !basic_result.applicability.is_success() {
         if let Some((e, q)) = &explicit_qualifier {
-            if let Some((qualifier, applicability)) = continue_qualifier(&*host, q, *e, name, callee_source) {
+            if let Some((qualifier, applicability)) = continue_qualifier(&*host, q, *e, name, callee_source, qualifier_type_arguments(&init.type_arguments)) {
                 if applicability == CandidateApplicability::Resolved || !basic_result.applicability.is_success() {
                     host.mark_qualifier_not_used_as_expression(unwrap_smart_cast(&*host, *e));
                     return VariableAccessResult::Qualifier(qualifier);
@@ -746,7 +746,14 @@ fn continue_qualifier_in_package(host: &dyn ResolutionHost, parent: FqName, name
 }
 
 /// `FirResolvedQualifier.continueQualifier(...)`: `a.b` where `a` is a qualifier.
-pub fn continue_qualifier(host: &dyn ResolutionHost, receiver: &ResolvedQualifier, receiver_expr: ExprRef, name: Name, source: Source) -> Option<(ResolvedQualifier, CandidateApplicability)> {
+pub fn continue_qualifier(
+    host: &dyn ResolutionHost,
+    receiver: &ResolvedQualifier,
+    receiver_expr: ExprRef,
+    name: Name,
+    source: Source,
+    type_arguments: Vec<TypeId>,
+) -> Option<(ResolvedQualifier, CandidateApplicability)> {
     let s = host.session();
     match receiver.expanded_class.or(receiver.symbol) {
         Some(class) => {
@@ -756,7 +763,11 @@ pub fn continue_qualifier(host: &dyn ResolutionHost, receiver: &ResolvedQualifie
             // next to a hidden `object A`) wins over it.
             let api = s.resolver.language(s.session).language_version;
             let applicability = if super::symbol_utils::is_class_deprecated_hidden(nested, api) { CandidateApplicability::Hidden } else { CandidateApplicability::Resolved };
-            Some((build_resolved_qualifier_for_class(host, nested, source, Some(receiver_expr), Vec::new()), applicability))
+            // `typeArgumentsForQualifier = qualifiedAccess.typeArguments + extraTypeArguments`: the
+            // arguments of this part, then those of the outer parts (`Outer<Int>.Inner<Char>`).
+            let mut type_arguments = type_arguments;
+            type_arguments.extend(receiver.type_arguments.iter().copied());
+            Some((build_resolved_qualifier_for_class(host, nested, source, Some(receiver_expr), type_arguments), applicability))
         }
         None => continue_qualifier_in_package(host, receiver.package, name, source, Some(receiver_expr)),
     }

@@ -265,7 +265,9 @@ impl Fe10LikeSubstitutor {
     fn substitute_argument(&self, ctx: TypeContext<'_>, projection: Projection) -> Option<Projection> {
         let t = projection.type_or_none()?;
         let substituted = self.substitute_or_null(ctx, t)?;
-        let Some(from_type) = self.projection_of(t) else { return Some(tu::replace_projection_type(projection, substituted)) };
+        // `type.attributes.originalProjection`: the attributes of a flexible type are those of its
+        // lower bound, so a Java bound `B<Y!>` with `Y := *` is `B<*>` as well.
+        let Some(from_type) = self.projection_of(t.lower_bound_if_flexible()) else { return Some(tu::replace_projection_type(projection, substituted)) };
         let kind = std::mem::discriminant::<Projection>;
         Some(match from_type {
             Projection::Star => Projection::Star,
