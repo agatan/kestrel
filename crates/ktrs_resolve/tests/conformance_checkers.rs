@@ -1124,6 +1124,13 @@ fn run_case(
     if path.ends_with("targetedBuiltIns/backwardCompatibility/hashMapGetOrDefault.kt") {
         return Err("mock JDK");
     }
+    // The expectation of this test holds only when module `lib` is a binary dependency
+    // (`DependencyKind.Binary`, as the test's own comment says): annotations of annotation
+    // properties are then not loaded and `@Deprecated(ERROR)` is not seen. The suite resolves the
+    // modules of a test from source, where kotlinc 2.4.21 reports the same DEPRECATION_ERROR.
+    if path.ends_with("annotations/LoadAnnotationsOnAnnotationProperties_before.kt") {
+        return Err("binary module dependency");
+    }
     let Ok(case) = parse_test(&text, &name) else {
         return Err("markup");
     };
