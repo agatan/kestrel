@@ -992,8 +992,6 @@ FP ASSIGNMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/varargs/varargIn
 FP CANNOT_CHANGE_ACCESS_PRIVILEGE_WARNING compiler/testData/diagnostics/tests/intersectedVisibilitiesPropertyAccessorsAdditionalWarnigns.kt:487 x1
 FP CLASSIFIER_REDECLARATION compiler/testData/diagnostics/tests/sourceCompatibility/noMultiplatformProjects.kt:351 x1
 FP CLASSIFIER_REDECLARATION compiler/testData/diagnostics/tests/sourceCompatibility/noMultiplatformProjects.kt:83 x1
-FP COMPONENT_FUNCTION_MISSING compiler/testData/diagnostics/tests/declarationChecks/destructuringDeclarations/ForLoopMissingLoopParameterOld.kt:198 x2
-FP COMPONENT_FUNCTION_MISSING compiler/testData/diagnostics/tests/declarationChecks/destructuringDeclarations/ForLoopMissingLoopParameterOld.kt:272 x2
 FP CONFLICTING_OVERLOADS compiler/testData/diagnostics/tests/annotations/rendering/conflictingOverloads.kt:245 x1
 FP CONFLICTING_OVERLOADS compiler/testData/diagnostics/tests/dataClasses/conflictingCopyOverloads.kt:78 x1
 FP CONFLICTING_OVERLOADS compiler/testData/diagnostics/tests/dataClasses/conflictingOverloads.kt:44 x1
@@ -1569,7 +1567,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/inline/accessingPublicV
 VERDICT missed-error compiler/testData/diagnostics/tests/inline/exposingPackagePrivateTypeInInternal.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/inlineClasses/jvmExposeBoxed/jvmName.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/inlineClasses/jvmExposeBoxed/kt85086.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/inlineClasses/unsignedLiteralsWithoutArtifactOnClasspath.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/j+k/invisibleFake.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/j+k/invisibleFake2.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/j+k/kt79138_javaClassAnnotatedWithMetadata/differentModulesWithKind.kt x1
@@ -1595,7 +1592,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/jvm/modules/unnamedDepe
 VERDICT missed-error compiler/testData/diagnostics/tests/jvm/modules/unnamedDependsOnNamed_allModulePath.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/jvm/modules/unnamedDoesNotReadNotAdded.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/kt46483.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/kt54220.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/modifiers/const/fromJavaWithNonConstInitializer.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/modifiers/const/kotlinJavaCycle.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/modifiers/const/kt57802.kt x1
@@ -1651,7 +1647,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/typealias/typeAliasExpa
 VERDICT missed-error compiler/testData/diagnostics/tests/typealias/typealiasRhsRepeatedAnnotationInArguments.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/typealias/typealiasRhsRepeatedAnnotations.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/unnamedParameterOnOverride.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/valueClasses/unsignedLiteralsWithoutArtifactOnClasspath.kt x1
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/annotations/JvmSyntheticOnDelegate.kt x1
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/annotations/jvmDefault/jvmDefaultWithCompatibility/disable.kt x1
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/annotations/jvmDefault/jvmDefaultWithCompatibility/enable.kt x1
