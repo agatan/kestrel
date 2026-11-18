@@ -1,0 +1,1 @@
+warning: 15:31 [REDUNDANT_PROJECTION] Projection is redundant: the corresponding type parameter of 'List<out Number>' has the same variance.

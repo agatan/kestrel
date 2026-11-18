@@ -1,0 +1,2 @@
+error: 11:9 [AMBIGUOUS_ANONYMOUS_TYPE_INFERRED] Right-hand side has an anonymous type. Specify the type explicitly.
+error: 16:9 [AMBIGUOUS_ANONYMOUS_TYPE_INFERRED] Right-hand side has an anonymous type. Specify the type explicitly.

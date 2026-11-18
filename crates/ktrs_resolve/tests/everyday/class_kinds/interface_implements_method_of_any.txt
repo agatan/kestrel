@@ -1,0 +1,4 @@
+error: 7:18 [METHOD_OF_ANY_IMPLEMENTED_IN_INTERFACE] Interfaces cannot implement a method of 'Any'.
+error: 9:18 [METHOD_OF_ANY_IMPLEMENTED_IN_INTERFACE] Interfaces cannot implement a method of 'Any'.
+error: 11:18 [METHOD_OF_ANY_IMPLEMENTED_IN_INTERFACE] Interfaces cannot implement a method of 'Any'.
+error: 17:5 [DATA_OBJECT_CUSTOM_EQUALS_OR_HASH_CODE] Data object cannot have a custom implementation of 'equals' or 'hashCode'.

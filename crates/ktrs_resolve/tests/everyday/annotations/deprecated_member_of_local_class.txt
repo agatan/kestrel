@@ -1,0 +1,2 @@
+error: 19:22 [DEPRECATION_ERROR] 'fun narrow(value: Int): String' is deprecated. Use wide().
+error: 19:36 [DEPRECATION_ERROR] 'val count: Int' is deprecated. Use sum.

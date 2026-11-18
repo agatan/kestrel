@@ -1,0 +1,1 @@
+error: 5:26 [SPREAD_ON_SIGNATURE_POLYMORPHIC_CALL_ERROR] Spread operator is prohibited for arguments to signature-polymorphic calls.

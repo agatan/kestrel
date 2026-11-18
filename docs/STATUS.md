@@ -43,32 +43,51 @@ blocking.**
 - Owner's direction: kotlinc compatibility first, edge cases included; the per-test verdict on the
   upstream test data is the headline (below). Target: 0 false-error tests of stable 2.4 behaviour,
   every remaining missed-error test explained.
-- **Plan revised 2026-11-18 (coordinator: thread "STATUS.md基準の互換性完全対応").** Finding: of the 512
-  `VERDICT missed-error` tests on main, 209 have no error-severity factory in their markup (205 use
-  the CHECK_TYPE helper): kotlinc's frontend accepts them, so the miss rate of 11.8% is overstated;
-  303 tests are real (`scripts/verdict_misses.py`, `--no-markup` lists the 209; not yet confirmed
-  against kotlinc itself, the verdict-parity agent checks a sample and fixes the runner). The 303
-  are a long tail: at most 20 tests per expected factory, nearly every factory already reported
-  somewhere by ktrs, so the work is per root cause, not per unported checker. Three agents, one
-  area each, merged by the coordinator in this order (re-measure and re-bless after each merge):
-  1. `t3/checker-verdict-conformance` (running since 2026-11-17): runner coverage (Java files,
-     LANGUAGE directives), the verdict metric fix above, all stable false errors (C1). No longer
-     does missed errors.
-  2. "Missed errors: declarations and annotations" (worktree from adee3e67): the 202 tests of
-     `/private/tmp/claude-501/ktrs-plan/declarations.txt` (annotations, contracts, redeclarations,
-     type parameter bounds, overrides, inline, JVM declaration checks).
-  3. "Missed errors: resolution and inference" (worktree from adee3e67): the 101 tests of
-     `/private/tmp/claude-501/ktrs-plan/resolution.txt` (smart casts and UNSAFE_CALL, unresolved
-     references, type arguments, FirJavaGenericVarianceViolationTypeChecker, typealias bounds).
-  After these: re-rank on the merged tree with the Java and LANGUAGE-directive tests included
-  (2,868 tests not measured at verdict level before), then diagnostic-level parity (854 FN / 341 FP
-  lines of the checker suite, stable body FP), then unscored factories.
-- Running in a separate worktree: "verdict parity" (branch `t3/checker-verdict-conformance`):
-  run Java-file and LANGUAGE-directive tests in the checker suite, drive stable `VERDICT
-  false-error` lines to 0, then rank and fix `VERDICT missed-error`. It started before batches A/B
-  were merged: its merge will conflict in `crates/ktrs_resolve/tests/conformance_checkers.rs`
-  (batch B already runs Java cases, scoring only `JAVA_FACTORIES` there) and in the baselines;
-  re-measure after merging (`scripts/ci/conformance_ratchet.py`, compare with both parents).
+- **Plan revised 2026-11-18 (coordinator: thread "STATUS.md基準の互換性完全対応").** The missed errors
+  are a long tail (at most 20 tests per expected factory, nearly every factory already reported
+  somewhere by ktrs), so the work is per root cause, not per unported checker
+  (`scripts/verdict_misses.py` lists the tests with the errors kotlinc expects).
+- **Verdict parity merged (83527550).** The checker suite runs Java files and LANGUAGE directives
+  (9,347 tests run, 1,457 skipped: unmodeled language feature 592, multiplatform 513, collection
+  literals 215, ...). A FRONTEND test counts as rejected by kotlinc only when its markup has an
+  error-severity factory or a `DIAGNOSTICS: -F` directive hides one; the 218 FRONTEND tests without
+  error markup (CHECK_TYPE helper, backend failures; 3 confirmed with kotlinc 2.4.21) are their own
+  class (`VERDICT unmarked-error` when ktrs reports an error there: 2). Runner bug fixed in both
+  suites: `LANGUAGE_FEATURE_TOGGLED: F` runs with F enabled. Verdicts on main now: kotlinc accepts
+  4,357, ktrs false errors 94 (21 stable); kotlinc rejects 4,752, ktrs misses 375. Ratchet totals:
+  checkers FP 460 / FN 1,226 / CRASH 5; body 2,092 / 1,655 / 3; stable 964 / 923 / 3. 6,334 tests
+  passed; public corpus as projects.tsv. False errors fixed: imported Java statics of a
+  package-private base, `fun interface` lambdas outside calls, flexible elvis smart casts,
+  VIRTUAL_MEMBER_HIDDEN on invisible members, hidden renamed `charAt` copies (CharBuffer), Java
+  records implementing generic interfaces, narrowed Java getters, `noinline` default lambdas.
+- **Integration merge b4241d23 (2026-11-18 midday; the three agents' commits so far).** Checker
+  suite: kotlinc accepts 4,347, ktrs false errors 82; kotlinc rejects 4,761, ktrs misses 216 (was
+  375; 512 before the metric fix); FP 501 / FN 1,015 / CRASH 5. Body 2,090 / 1,565 / 3; stable
+  960 / 838 / 3. Workspace 6,338 passed; everyday corpus 678/679, 977/981, 0 false alarms on 293
+  valid cases. **Not run on the merged tree: public corpus, mutants.** Blessed with the merge and
+  assigned back: false WRONG_ANNOTATION_TARGET_WITH_USE_SITE_TARGET on `@all:`
+  (`annotationAllUseSiteTargetCompilable.kt`, a false-error test) and on misplaced file
+  annotations, NOT_YET_SUPPORTED_IN_INLINE in `tests/headerMode`, two ARGUMENT_TYPE_MISMATCH in
+  `annotations/suppressInAnnotation.kt` (declaration agent); UPPER_BOUND_VIOLATED_IN_TYPEALIAS_EXPANSION
+  lines in two LANGUAGE-directive tests (resolution agent). `resolve_root_part_of_qualifier` was
+  merged by hand from two branches (per-scope unambiguous candidates + HIDDEN applicability); the
+  resolution agent checks it against `FirTypeCandidateCollector`.
+- The agents were stopped twice by the API rate limit (three concurrent agents use up the window
+  in about 70 minutes); they commit per cause, and resuming is `t3_thread_send` to the same thread
+  (same worktree). Uncommitted work in a worktree survives only by luck.
+- **Running (three worktree agents, merged by the coordinator; re-measure and bless after each):**
+  1. `t3/declaration-checker-verdicts`: the 202 tests of `/private/tmp/claude-501/ktrs-plan/declarations.txt`
+     (annotations, contracts, redeclarations, type parameter bounds, overrides, inline, JVM
+     declaration checks). Interrupted once by an API rate limit, resumed.
+  2. `t3/resolution-verdict-missed-errors`: the 101 tests of `.../resolution.txt` (smart casts and
+     UNSAFE_CALL, unresolved references, type arguments, JAVA_TYPE_MISMATCH, typealias bounds).
+     Interrupted once, resumed.
+  3. "False errors left and Java/LANGUAGE misses" (from 83527550): the 21 stable false errors (Java
+     override/not-implemented group 8, delegate inference 3, receiver resolution 2, singles), a
+     decision per non-stable false-error class (73 lines), then the 72 misses the newly run tests
+     added (`.../java_language_misses.txt`; JAVA_FIELD_SHADOWED_BY_KOTLIN_PROPERTY 13).
+  After these: re-rank on the merged tree, then diagnostic-level parity (FN/FP lines of the checker
+  suite, stable body FP), then unscored factories.
 - State on main 324a7114 (batches A and B merged): checker suite runs 8,384 tests (skipped 2,421:
   language directives 1,445... see the suite's `skip reasons`); verdicts: kotlinc accepts 4,042, ktrs
   false errors 66 (1.63%); kotlinc rejects 4,335, ktrs misses 512 (11.8%). The Java tests that

@@ -1,8 +1,7 @@
 //! Port of compiler/fir/checkers/checkers.common/src/org/jetbrains/kotlin/fir/analysis/checkers/
 //! declaration/FirTypeParameterBoundsChecker.kt from the Kotlin project (Copyright 2010-2026
 //! JetBrains s.r.o. and Kotlin Programming Language contributors, Apache License 2.0). Modified:
-//! translated to Rust. Not ported: DYNAMIC_UPPER_BOUND (no `dynamic` on the JVM),
-//! INCONSISTENT_TYPE_PARAMETER_BOUNDS.
+//! translated to Rust. Not ported: DYNAMIC_UPPER_BOUND (no `dynamic` on the JVM).
 
 use ktrs_sema::hir::{ClassKind, DeclKind, Modifiers, Source};
 use ktrs_sema::types::{attr_flags, TypeId, TypeKind};
@@ -37,6 +36,7 @@ pub fn type_parameter_bounds_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>,
     }
     check_bound_uniqueness(ctx, bounds, &source_of, reporter);
     check_conflicting_bounds(ctx, bounds, param, d, reporter);
+    check_inconsistent_type_parameter_bounds(ctx, bounds, d, reporter);
     if matches!(container.decl.kind, DeclKind::TypeAlias { .. }) {
         // `checkTypeAliasBound`: the declared bounds.
         for i in 0..tp.bounds.len() {
@@ -158,4 +158,21 @@ fn check_final_upper_bounds(
             reporter.report(source, "FINAL_UPPER_BOUND", vec![TypeRenderer::new(&[*b]).render(*b)]);
         }
     }
+}
+
+/// `checkInconsistentTypeParameterBounds`.
+fn check_inconsistent_type_parameter_bounds(ctx: &CheckerContext<'_>, bounds: &[TypeId], d: &DeclNode<'_>, reporter: &mut Reporter<'_>) {
+    if bounds.len() <= 1 {
+        return;
+    }
+    let mut classes: Vec<(Option<TypeId>, ktrs_sema::symbols::ClassSymbol)> = Vec::new();
+    for bound in bounds {
+        let Some(class) = super::supertypes::regular_class(ctx, fully_expanded(ctx, *bound)) else { continue };
+        if classes.iter().any(|(_, c)| *c == class) {
+            // REPEATED_BOUND has been reported.
+            return;
+        }
+        classes.push((Some(*bound), class));
+    }
+    super::inconsistent_type_parameters::check_inconsistent_type_parameters(ctx, &classes, d.decl.source, false, reporter);
 }

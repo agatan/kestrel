@@ -33,6 +33,8 @@ pub fn union(a: &Attrs, b: &Attrs) -> Attrs {
         parameter_name: None,
         // RefinedTypeForDataFlowTypeAttribute: union = null.
         refined_type_for_data_flow: None,
+        // SourceAttribute: union = other ?: this.
+        source: b.source.or(a.source),
     }
 }
 
@@ -55,6 +57,8 @@ pub fn intersect(a: &Attrs, b: &Attrs) -> Attrs {
         parameter_name: None,
         // RefinedTypeForDataFlowTypeAttribute: intersect = null.
         refined_type_for_data_flow: None,
+        // SourceAttribute: intersect = other ?: this.
+        source: b.source.or(a.source),
     }
 }
 
@@ -82,6 +86,8 @@ pub fn add(a: &Attrs, b: &Attrs) -> Attrs {
         parameter_name: a.parameter_name.or(b.parameter_name),
         // RefinedTypeForDataFlowTypeAttribute: add = other ?: this.
         refined_type_for_data_flow: b.refined_type_for_data_flow.or(a.refined_type_for_data_flow),
+        // SourceAttribute: add = other ?: this.
+        source: b.source.or(a.source),
     }
 }
 
@@ -117,6 +123,7 @@ pub fn transform_types_with(a: &Attrs, mut transform: impl FnMut(TypeId) -> Opti
 pub fn filter_necessary_to_keep(a: &Attrs) -> Attrs {
     let mut r = a.clone();
     r.flags &= !(f::EXACT | f::NO_INFER | f::UNSAFE_VARIANCE);
+    r.source = None;
     r
 }
 
@@ -131,6 +138,7 @@ pub fn split_custom(a: &Attrs) -> (Attrs, Attrs) {
         flags: a.flags & custom_flags,
         abbreviation: a.abbreviation,
         refined_type_for_data_flow: a.refined_type_for_data_flow,
+        source: a.source,
         ..Attrs::default()
     };
     let rest = Attrs {
@@ -140,6 +148,7 @@ pub fn split_custom(a: &Attrs) -> (Attrs, Attrs) {
         annotations: a.annotations.clone(),
         parameter_name: a.parameter_name,
         refined_type_for_data_flow: None,
+        source: None,
     };
     (custom, rest)
 }

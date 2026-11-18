@@ -1452,6 +1452,8 @@ impl BodyResolver {
     /// `transformAnonymousObjectExpression`.
     pub fn transform_anonymous_object_expression(&mut self, id: ExprId, mode: ResolutionMode) -> ExprId {
         let ExprKind::AnonymousObject(decl) = self.kind(id).clone() else { unreachable!() };
+        // `anonymousObject.transformAnnotations`.
+        self.transform_annotations_of(id);
         let class = self.transform_anonymous_object(decl, mode);
         if !self.has_resolved_type(id) {
             self.set_ty(id, crate::member_scopes::default_type(class));

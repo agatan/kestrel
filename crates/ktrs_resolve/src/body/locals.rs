@@ -364,6 +364,7 @@ impl BodyResolver {
         // (`class Z<T : Comparable<T>> : Comparable<Z<T>>`).
         let tps = sym.data().type_parameters.to_vec();
         let _resolving = ResolvingLocalSupertypes::enter(sym);
+        let deferred = std::mem::replace(&mut self.defer_type_annotations, true);
         let mut supertypes: SmallVec<[TypeId; 2]> = self.with_type_parameters_of(&tps, |this| {
             this.resolve_local_type_parameter_bounds(&c.type_parameters);
             c.super_types
@@ -374,6 +375,7 @@ impl BodyResolver {
                 })
                 .collect()
         });
+        self.defer_type_annotations = deferred;
         // `breakLoopFor`: a local class is in scope in its own supertype list
         // (`class A : A()`); the refs of a class on a loop become loop errors.
         let mut visited = Vec::new();

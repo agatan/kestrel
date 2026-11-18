@@ -1,0 +1,5 @@
+error: 7:11 [WRONG_ANNOTATION_TARGET_WITH_USE_SITE_TARGET] This annotation is not applicable to target 'value parameter' and use-site target '@param'. Applicable targets: function
+error: 8:5 [WRONG_ANNOTATION_TARGET_WITH_USE_SITE_TARGET] This annotation is not applicable to target 'backing field' and use-site target '@field'. Applicable targets: function
+error: 11:5 [WRONG_ANNOTATION_TARGET_WITH_USE_SITE_TARGET] This annotation is not applicable to target 'getter' and use-site target '@get'. Applicable targets: function
+error: 14:5 [WRONG_ANNOTATION_TARGET_WITH_USE_SITE_TARGET] This annotation is not applicable to target 'declaration' and use-site target '@receiver'. Applicable targets: function
+error: 14:5 [WRONG_ANNOTATION_TARGET_WITH_USE_SITE_TARGET] This annotation is not applicable to target 'member function' and use-site target '@receiver'. Applicable targets: function

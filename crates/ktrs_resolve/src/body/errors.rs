@@ -221,6 +221,17 @@ pub fn body_diagnostics(file: FileId, b: &ResolvedBody, out: &mut Vec<Diagnostic
         }
     };
     walk(&b.arena, b.root, &mut visit);
+    // The arguments of the annotation calls of this arena (annotations of local declarations,
+    // of expressions and of type refs): `walk` stops at an annotation call.
+    for (i, e) in b.arena.exprs.iter().enumerate() {
+        let ExprKind::AnnotationCall { arguments, arguments_body, resolved, .. } = &e.kind else { continue };
+        if *arguments_body != b.body || resolved.is_none() || b.annotation_call == Some(ExprId::new(i as u32)) {
+            continue;
+        }
+        for a in arguments {
+            walk(&b.arena, a.expr, &mut visit);
+        }
+    }
     // The resolved copy of an annotation call and its arguments after the first (the root).
     if let Some(call) = b.annotation_call {
         visit(call);
@@ -276,10 +287,11 @@ fn lambda_parameter_types(file: FileId, b: &ResolvedBody, lambda: ktrs_sema::hir
         let (factory, args) = if *top_level_lambda {
             ("VALUE_PARAMETER_WITHOUT_EXPLICIT_TYPE", Vec::new())
         } else {
-            match name {
-                Some(n) if n.is_special() => ("CANNOT_INFER_IT_PARAMETER_TYPE", Vec::new()),
-                Some(n) => ("CANNOT_INFER_VALUE_PARAMETER_TYPE", vec![n.as_str().to_string()]),
-                None => ("CANNOT_INFER_VALUE_PARAMETER_TYPE", vec!["it".to_string()]),
+            // `this.valueParameter ?: valueParameter?.symbol`: the parameter of the diagnostic,
+            // else the one that has the type.
+            match name.unwrap_or(parameter.name) {
+                n if n.is_special() => ("CANNOT_INFER_IT_PARAMETER_TYPE", Vec::new()),
+                n => ("CANNOT_INFER_VALUE_PARAMETER_TYPE", vec![n.as_str().to_string()]),
             }
         };
         out.push(with_factory_positioning(Diagnostic { file, source: parameter.source, positioning: Positioning::Default, factory, args, severity: Severity::Error }));

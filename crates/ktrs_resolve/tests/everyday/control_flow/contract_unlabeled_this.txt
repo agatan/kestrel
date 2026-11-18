@@ -1,0 +1,2 @@
+error: 12:9 [ERROR_IN_CONTRACT_DESCRIPTION] Error in contract description: 'this' can only be a qualified reference to the extension receiver of contract owner..
+error: 17:80 [UNSAFE_CALL] Only safe (?.) or non-null asserted (!!.) calls are allowed on a nullable receiver of type 'Session?'.

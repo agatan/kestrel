@@ -2,35 +2,34 @@
 //! {type/FirUpperBoundViolatedTypeChecker,expression/FirUpperBoundViolatedQualifiedAccessExpressionChecker,
 //! FirUpperBoundViolatedHelpers}.kt from the Kotlin
 //! project (Copyright 2010-2026 JetBrains s.r.o. and Kotlin Programming Language contributors,
-//! Apache License 2.0). Modified: translated to Rust. Type alias expansions
-//! (`UPPER_BOUND_VIOLATED_IN_TYPEALIAS_EXPANSION`) and platform upper bounds are not checked
-//! (FE10LikeConeSubstitutor.kt is ported as `Fe10LikeSubstitutor`). Calls of
-//! type alias constructors and the relaxed `ReportUpperBoundViolatedInCallArgumentInteractions`
-//! re-check are not ported.
+//! Apache License 2.0). Modified: translated to Rust (FE10LikeConeSubstitutor.kt is ported as
+//! `Fe10LikeSubstitutor`). Not ported: platform upper bounds, the inferred type arguments of
+//! calls (UPPER_BOUND_VIOLATED_DEPRECATION_WARNING on implicit arguments) and the relaxed
+//! `ReportUpperBoundViolatedInCallArgumentInteractions` re-check, which only concerns them.
 
 use smallvec::SmallVec;
 
 use ktrs_sema::hir::{DeclKind, ExprKind, Reference, ResolvedSymbol, Source, TypeProjectionRef, TypeRefId, TypeRefKind};
+use ktrs_sema::symbols::ClassLikeKind;
 use ktrs_sema::typesystem::substitution::{substitutor_by_map, update_nullability_if_needed, AbstractConeSubstitutor, ConeSubstitutor};
 use ktrs_sema::typesystem::type_utils as tu;
 use ktrs_sema::typesystem::{AbstractTypeChecker, TypeContext};
-use ktrs_sema::types::{Projection, TypeId, TypeKind, TypeParamId};
+use ktrs_sema::types::{Projection, TypeArgumentSource, TypeId, TypeKind, TypeParamId};
 
 use crate::body::cone::ConeDiagnostic;
 use crate::checkers::context::{Arena, CheckerContext, ExprNode, Reporter, TypeRefNode};
+use crate::checkers::features::{supports, DontIgnoreUpperBoundViolatedOnImplicitArguments};
+use crate::checkers::helpers::fully_expanded;
 use crate::checkers::renderers::TypeRenderer;
 
 /// `FirUpperBoundViolatedTypeChecker`.
 pub fn upper_bound_violated_type_checker(ctx: &CheckerContext<'_>, t: &TypeRefNode<'_>, reporter: &mut Reporter<'_>) {
-    // Nested type refs are checked by the recursion of their outermost ref.
-    if t.nested || !t.type_ref.source.is_real() {
+    // Type arguments and function type parts are traversed from their outermost type ref: bound
+    // violations within type aliases depend on the use site.
+    if t.nested || t.expression_type_argument || !t.type_ref.source.is_real() {
         return;
     }
-    let without_arguments = match &t.type_ref.kind {
-        TypeRefKind::User { qualifier, .. } => qualifier.last().is_some_and(|p| p.type_arguments.is_empty()),
-        TypeRefKind::Function { .. } => false,
-        _ => return,
-    };
+    let without_arguments = matches!(&t.type_ref.kind, TypeRefKind::User { qualifier, .. } if qualifier.last().is_some_and(|p| p.type_arguments.is_empty()));
     let in_type_operator = ctx.containing_exprs.last().is_some_and(|e| matches!(t.arena.expr(*e).kind, ExprKind::TypeOperator { type_ref, .. } if type_ref == t.id));
     if in_type_operator && without_arguments {
         return;
@@ -40,26 +39,16 @@ pub fn upper_bound_violated_type_checker(ctx: &CheckerContext<'_>, t: &TypeRefNo
         && !decls.next().is_some_and(|c| matches!(c.decl.kind, DeclKind::Class(_) | DeclKind::AnonymousObject(_)));
     let ignore_type_parameters = ctx.containing_declarations.last().is_some_and(|c| matches!(c.decl.kind, DeclKind::TypeAlias { .. }));
     let Some(ty) = t.ty else { return };
-    check_type_ref(ctx, t.arena, t.id, ty, ignore_type_parameters, in_type_operator || in_parameter_bounds_of_non_class, reporter);
-}
-
-/// A user type is checked with its arguments; the parts of a function type each on their own.
-fn check_type_ref(ctx: &CheckerContext<'_>, arena: Arena<'_>, id: TypeRefId, ty: TypeId, ignore_type_parameters: bool, in_operator_or_bounds: bool, reporter: &mut Reporter<'_>) {
-    match &arena.type_ref(id).kind {
-        TypeRefKind::Function { .. } => {
-            for (part, part_ty) in crate::checkers::header_types::nested_types(arena, id, Some(ty)) {
-                if let Some(part_ty) = part_ty {
-                    check_type_ref(ctx, arena, part, part_ty, ignore_type_parameters, in_operator_or_bounds, reporter);
-                }
-            }
-        }
-        _ => check(ctx, arena, id, ty, ignore_type_parameters, in_operator_or_bounds, reporter),
+    let ty = ty.lower_bound_if_flexible();
+    if !matches!(ty.kind(), TypeKind::Class { .. }) {
+        return;
     }
+    let options = Options { ignore_type_parameters, in_operator_or_bounds: in_type_operator || in_parameter_bounds_of_non_class, ..Options::default() };
+    check_type(ctx, t.arena, Some(t.id), ty, Some(t.type_ref.source), options, reporter);
 }
 
 /// `FirUpperBoundViolatedQualifiedAccessExpressionChecker`: explicit type arguments of a call or
-/// property access against the bounds of the callee's type parameters. Arguments of the type
-/// arguments are checked by the type ref checker.
+/// property access against the bounds of the callee's type parameters.
 pub fn upper_bound_violated_qualified_access_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, reporter: &mut Reporter<'_>) {
     let (ExprKind::QualifiedAccess { callee, type_arguments, .. } | ExprKind::Call { callee, type_arguments, .. }) = &e.expr.kind else { return };
     if type_arguments.is_empty() {
@@ -76,83 +65,176 @@ pub fn upper_bound_violated_qualified_access_checker(ctx: &CheckerContext<'_>, e
         }
         _ => return,
     };
-    if crate::calls::typealias_constructors::type_alias_of_constructor(symbol).is_some() {
-        return;
-    }
     // A constructor's type parameters are those of its class.
     let params: &[TypeParamId] = crate::calls::symbol_utils::type_parameters(symbol, |c| ctx.r.class_like(ctx.session, c));
     // Projections are reported elsewhere; the counts must match.
-    let mut args: SmallVec<[(TypeId, Source); 4]> = SmallVec::new();
+    let mut args: SmallVec<[Projection; 4]> = SmallVec::new();
     for a in type_arguments {
-        let TypeProjectionRef::Invariant(r, _) = a else { return };
+        let TypeProjectionRef::Invariant(r, source) = a else { return };
         let Some(t) = e.arena.type_ref(*r).ty else { return };
-        args.push((t, e.arena.type_ref(*r).source));
+        args.push(with_source(Projection::Invariant(t), TypeArgumentSource { type_ref: Some(*r), source: *source }));
     }
     if args.len() != params.len() {
         return;
     }
-    let substitutor = substitutor_by_map(params.iter().zip(&args).map(|(p, (t, _))| (*p, *t)).collect(), false);
-    for (param, (arg_type, source)) in params.iter().zip(&args) {
-        let bounds = ctx.with_types(|c| c.get_upper_bounds(*param));
-        let intersection = ctx.with_types(|c| c.intersect_types(bounds));
-        let upper = ctx.with_types(|c| substitutor.substitute_or_self(c, intersection));
-        if !ctx.with_types(|c| AbstractTypeChecker::is_subtype_of_ctx(c, *arg_type, upper, true)) {
-            let r = TypeRenderer::new(&[upper, *arg_type, TypeId::type_parameter(*param, false)]);
-            let extra = if matches!(upper.lower_bound_if_flexible().kind(), TypeKind::Captured { .. }) { "Consider removing the explicit type arguments" } else { "" };
-            reporter.report(*source, "UPPER_BOUND_VIOLATED", vec![r.render(upper), r.render(*arg_type), r.render(TypeId::type_parameter(*param, false)), extra.into()]);
-        }
+    let substitutor = substitutor_by_map(params.iter().zip(&args).filter_map(|(p, a)| a.type_or_none().map(|t| (*p, t))).collect(), false);
+    let fallback = Some(e.expr.source);
+    if let Some(alias) = crate::calls::typealias_constructors::type_alias_of_constructor(symbol) {
+        // `typeAliasConstructorInfo.typeAliasSymbol.defaultType()` with the arguments of the call.
+        let default_type = TypeId::class(alias.class_id(), alias.data().type_parameters.iter().map(|p| Projection::Invariant(TypeId::type_parameter(*p, false))).collect::<ktrs_sema::types::Args>(), false);
+        let not_expanded = ctx.with_types(|c| substitutor.substitute_or_self(c, default_type));
+        check_type(ctx, e.arena, None, not_expanded, fallback, Options::default(), reporter);
+    } else {
+        let substitute = |c: TypeContext<'_>, t: TypeId| substitutor.substitute_or_self(c, t);
+        check_arguments(ctx, e.arena, params, &args, &substitute, fallback, Options::default(), reporter);
     }
 }
 
-fn check(ctx: &CheckerContext<'_>, arena: Arena<'_>, id: TypeRefId, ty: TypeId, ignore_type_parameters: bool, in_operator_or_bounds: bool, reporter: &mut Reporter<'_>) {
-    let ty = ty.lower_bound_if_flexible();
-    // Type aliases are expanded with use-site dependent bounds: not checked here.
-    if ty.attrs().abbreviation.is_some() {
-        return;
+/// The flags of `checkUpperBoundViolated`.
+#[derive(Clone, Copy, Default)]
+pub struct Options {
+    pub report_expansion_error: bool,
+    pub ignore_type_parameters: bool,
+    pub in_operator_or_bounds: bool,
+    pub type_alias_expansion: bool,
+}
+
+/// `ConeTypeProjection.withSource`: an existing source is kept.
+pub fn with_source(projection: Projection, source: TypeArgumentSource) -> Projection {
+    let Some(t) = projection.type_or_none() else { return projection };
+    if t.attrs().source.is_some() {
+        return projection;
     }
+    let mut attrs = t.attrs().clone();
+    attrs.source = Some(source);
+    tu::replace_projection_type(projection, t.with_attrs(attrs))
+}
+
+/// `extractArgumentsTypeRefAndSource(typeRef)`: the written arguments of a user type, those of
+/// the last qualifier part first (the order of the type's arguments), or the parts of a function
+/// type.
+fn extract_arguments_type_ref_and_source(arena: Arena<'_>, id: TypeRefId) -> Option<Vec<TypeArgumentSource>> {
+    let of = |r: TypeRefId| TypeArgumentSource { type_ref: Some(r), source: arena.type_ref(r).source };
+    match &arena.type_ref(id).kind {
+        TypeRefKind::User { qualifier, .. } => Some(
+            qualifier
+                .iter()
+                .rev()
+                .flat_map(|part| &part.type_arguments)
+                .map(|a| match a {
+                    TypeProjectionRef::Invariant(r, s) | TypeProjectionRef::In(r, s) | TypeProjectionRef::Out(r, s) => TypeArgumentSource { type_ref: Some(*r), source: *s },
+                    TypeProjectionRef::Star(s) | TypeProjectionRef::Placeholder(s) => TypeArgumentSource { type_ref: None, source: *s },
+                })
+                .collect(),
+        ),
+        TypeRefKind::Function { receiver, context_parameters, parameters, return_type, .. } => {
+            Some(context_parameters.iter().copied().chain(*receiver).chain(parameters.iter().map(|p| p.type_ref)).chain([*return_type]).map(of).collect())
+        }
+        _ => None,
+    }
+}
+
+/// `checkUpperBoundViolated(typeRef, notExpandedType, ...)`: expands `not_expanded` keeping the
+/// sources of the written arguments of `type_ref` and checks the arguments of the expansion.
+fn check_type(ctx: &CheckerContext<'_>, arena: Arena<'_>, type_ref: Option<TypeRefId>, not_expanded: TypeId, fallback: Option<Source>, options: Options, reporter: &mut Reporter<'_>) {
+    let abbreviated = not_expanded.attrs().abbreviation.unwrap_or(not_expanded);
+    let ty = match type_ref {
+        Some(id) => {
+            let TypeKind::Class { .. } = abbreviated.kind() else { return };
+            let Some(sources) = extract_arguments_type_ref_and_source(arena, id) else { return };
+            // Inner types have the arguments of their outer types at the end, without source.
+            let args: SmallVec<[Projection; 4]> = abbreviated.type_arguments().iter().enumerate().map(|(i, p)| sources.get(i).map_or(*p, |s| with_source(*p, *s))).collect();
+            let expanded = fully_expanded(ctx, tu::with_arguments(abbreviated, &args));
+            let whole = TypeArgumentSource { type_ref: None, source: arena.type_ref(id).source };
+            let args: SmallVec<[Projection; 4]> = expanded.type_arguments().iter().map(|p| with_source(*p, whole)).collect();
+            tu::with_arguments(expanded, &args)
+        }
+        None => fully_expanded(ctx, not_expanded),
+    };
     let TypeKind::Class { class, args, .. } = ty.kind() else { return };
     if args.is_empty() {
         return;
     }
-    let Some(symbol) = ctx.r.class_like(ctx.session, *class) else { return };
+    let Some(symbol) = ctx.r.class_like(ctx.session, *class).filter(|c| c.data().like != ClassLikeKind::TypeAlias) else { return };
     let params: &[TypeParamId] = &symbol.data().type_parameters;
-    let TypeRefKind::User { qualifier, .. } = &arena.type_ref(id).kind else { return };
-    // Argument refs of the last qualifier part pair with the first type arguments.
-    let arg_refs: Vec<Option<TypeRefId>> = qualifier
-        .last()
-        .map(|p| {
-            p.type_arguments
-                .iter()
-                .map(|a| match a {
-                    TypeProjectionRef::Invariant(r, _) | TypeProjectionRef::In(r, _) | TypeProjectionRef::Out(r, _) => Some(*r),
-                    TypeProjectionRef::Star(_) | TypeProjectionRef::Placeholder(_) => None,
-                })
-                .collect()
-        })
-        .unwrap_or_default();
+    if params.is_empty() {
+        return;
+    }
     let substitutor = Fe10LikeSubstitutor { substitution: params.iter().copied().zip(args.iter().copied()).collect() };
-    for (i, (param, arg)) in params.iter().zip(args.iter()).enumerate() {
+    let substitute = |c: TypeContext<'_>, t: TypeId| substitutor.substitute_or_self(c, t);
+    let type_alias_expansion = abbreviated.class_id().is_some_and(|id| ctx.r.type_alias(ctx.session, id).is_some());
+    check_arguments(ctx, arena, params, args, &substitute, fallback, Options { report_expansion_error: true, type_alias_expansion, ..options }, reporter);
+}
+
+/// `FE10LikeConeSubstitutor(typeParameters, typeArguments)` for [`check_arguments`].
+pub fn fe10_like_substitutor(params: &[TypeParamId], args: &[Projection]) -> impl Fn(TypeContext<'_>, TypeId) -> TypeId {
+    let substitutor = Fe10LikeSubstitutor { substitution: params.iter().copied().zip(args.iter().copied()).collect() };
+    move |c, t| substitutor.substitute_or_self(c, t)
+}
+
+/// `checkUpperBoundViolated(typeParameters, typeArguments, substitutor, ...)`.
+#[allow(clippy::too_many_arguments)]
+pub fn check_arguments(
+    ctx: &CheckerContext<'_>,
+    arena: Arena<'_>,
+    params: &[TypeParamId],
+    args: &[Projection],
+    substitute: &dyn Fn(TypeContext<'_>, TypeId) -> TypeId,
+    fallback: Option<Source>,
+    options: Options,
+    reporter: &mut Reporter<'_>,
+) {
+    for (param, arg) in params.iter().zip(args) {
         let Some(arg_type) = arg.type_or_none() else { continue };
-        let Some(arg_ref) = arg_refs.get(i).copied().flatten() else { continue };
-        if !ignore_type_parameters || (arg_type.type_arguments().is_empty() && !matches!(arg_type.kind(), TypeKind::TypeParameter { .. })) {
+        let source_attribute = arg_type.attrs().source;
+        let arg_ref = source_attribute.and_then(|s| s.type_ref);
+        let arg_source = source_attribute.map(|s| s.source);
+        // `isExplicitTypeArgumentSource`: implicit type arguments have no type ref here.
+        let must_relax = arg_source.is_none() && !supports(ctx.language(), DontIgnoreUpperBoundViolatedOnImplicitArguments);
+        if !options.ignore_type_parameters || (arg_type.type_arguments().is_empty() && !matches!(arg_type.kind(), TypeKind::TypeParameter { .. })) {
             let bounds = ctx.with_types(|c| c.get_upper_bounds(*param));
             let intersection = ctx.with_types(|c| c.intersect_types(bounds));
-            let upper = ctx.with_types(|c| substitutor.substitute_or_self(c, intersection));
+            let upper = ctx.with_types(|c| substitute(c, intersection));
             if !ctx.with_types(|c| AbstractTypeChecker::is_subtype_of_ctx(c, arg_type, upper, true)) {
-                let r = TypeRenderer::new(&[upper, arg_type, TypeId::type_parameter(*param, false)]);
-                let args = vec![r.render(upper), r.render(arg_type), r.render(TypeId::type_parameter(*param, false)), String::new()];
-                let source = arena.type_ref(arg_ref).source;
-                if in_operator_or_bounds {
-                    reporter.report_deprecation(source, "UPPER_BOUND_VIOLATED_IN_TYPE_OPERATOR_OR_PARAMETER_BOUNDS", args, ctx.language());
+                let Some(source) = arg_source.or(fallback) else { continue };
+                let (upper, actual) = ctx.with_types(|c| (without_sources(c, upper), without_sources(c, arg_type)));
+                let parameter = TypeId::type_parameter(*param, false);
+                let r = TypeRenderer::new(&[upper, actual, parameter]);
+                let mut rendered = vec![r.render(upper), r.render(actual), r.render(parameter)];
+                if options.report_expansion_error && (arg_ref.is_none() || options.type_alias_expansion) {
+                    let factory = if must_relax { "UPPER_BOUND_VIOLATED_IN_TYPEALIAS_EXPANSION_DEPRECATION_WARNING" } else { "UPPER_BOUND_VIOLATED_IN_TYPEALIAS_EXPANSION" };
+                    reporter.report(source, factory, rendered);
                 } else {
-                    reporter.report(source, "UPPER_BOUND_VIOLATED", args);
+                    let captured = matches!(upper.lower_bound_if_flexible().kind(), TypeKind::Captured { .. });
+                    rendered.push(if captured { "Consider removing the explicit type arguments" } else { "" }.into());
+                    if options.in_operator_or_bounds {
+                        reporter.report_deprecation(source, "UPPER_BOUND_VIOLATED_IN_TYPE_OPERATOR_OR_PARAMETER_BOUNDS", rendered, ctx.language());
+                    } else if must_relax {
+                        reporter.report(source, "UPPER_BOUND_VIOLATED_DEPRECATION_WARNING", rendered);
+                    } else {
+                        reporter.report(source, "UPPER_BOUND_VIOLATED", rendered);
+                    }
                 }
             }
         }
         if matches!(arg_type.kind(), TypeKind::Class { .. }) {
-            check_type_ref(ctx, arena, arg_ref, arg_type, ignore_type_parameters, false, reporter);
+            check_type(ctx, arena, arg_ref, arg_type, fallback, Options { ignore_type_parameters: options.ignore_type_parameters, ..Options::default() }, reporter);
         }
     }
+}
+
+/// The type without the source attributes this checker adds (for rendering).
+fn without_sources(ctx: TypeContext<'_>, t: TypeId) -> TypeId {
+    struct Remove;
+    impl AbstractConeSubstitutor for Remove {
+        fn substitute_type(&self, ctx: TypeContext<'_>, t: TypeId) -> Option<TypeId> {
+            t.attrs().source?;
+            let mut attrs = t.attrs().clone();
+            attrs.source = None;
+            Some(self.substitute_or_self(ctx, t.with_attrs(attrs)))
+        }
+    }
+    Remove.substitute_or_self(ctx, t)
 }
 
 /// `FE10LikeConeSubstitutor`: a type parameter becomes the type of its argument's projection, a

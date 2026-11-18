@@ -19,6 +19,7 @@ pub fn jvm_checkers() -> Checkers {
             file: vec![jvm_names::file_checker, jvm_declarations::jvm_name_file_checker],
             property: vec![jn::property_java_nullability_warning_checker, jvm_annotations::jvm_field_applicability_checker, jvm_declarations::synchronized_annotation_checker, jvm_declarations::overloads_checker],
             regular_class: vec![super::declaration::value_class::jvm_inline_applicability_checker],
+            class_like: vec![super::declaration::conflicts::jvm_conflicts_checker],
             class: vec![super::declaration::property_hides_java_field::property_hides_java_field_checker],
             ..Default::default()
         },
@@ -27,7 +28,7 @@ pub fn jvm_checkers() -> Checkers {
             basic: vec![super::expression::reflection_api::reflection_api_call_checker, super::expression::protected_companion::protected_in_super_class_companion_call_checker],
             annotation_call: vec![super::expression::java_annotations::java_annotations_checker],
             equality_operator_call: vec![super::expression::value_based_identity::identity_equals_on_java_value_based_class_checker],
-            function_call: vec![jn::qualified_access_java_nullability_warning_checker, super::expression::critical_section::suspension_point_inside_mutex_lock_checker, super::expression::jvm_operators::inconsistent_operator_from_java_call_checker, super::expression::value_based_identity::identity_sensitive_call_with_value_type_object_checker],
+            function_call: vec![jn::qualified_access_java_nullability_warning_checker, super::expression::java_generic_variance::java_generic_variance_violation_type_checker, super::expression::polymorphic_signature::polymorphic_signature_call_checker, super::expression::critical_section::suspension_point_inside_mutex_lock_checker, super::expression::jvm_operators::inconsistent_operator_from_java_call_checker, super::expression::value_based_identity::identity_sensitive_call_with_value_type_object_checker],
             throw_expression: vec![jn::throw_java_nullability_warning_checker],
             variable_assignment: vec![jn::assignment_java_nullability_warning_checker],
             boolean_operator_expression: vec![jn::condition_java_nullability_warning_checker],

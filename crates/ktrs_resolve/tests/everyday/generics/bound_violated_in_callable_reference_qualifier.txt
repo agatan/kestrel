@@ -1,0 +1,2 @@
+error: 8:80 [UPPER_BOUND_VIOLATED] Type argument is not within its bounds: type parameter 'N (of class Measurement<N : Number>)' must be subtype of 'Number', but actual: 'String'.
+error: 8:89 [INAPPLICABLE_CANDIDATE] Inapplicable candidate(s): val unit: String

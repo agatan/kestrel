@@ -168,6 +168,14 @@ fn vendored_source_matches_the_released_compiler() {
     assert_eq!((source.latest_stable, source.latest), (compiler.latest_stable, compiler.latest));
 }
 
+/// Features with a `sinceApiVersion` that ktrs consults all the same: the API version they need
+/// is not above the default API version of the language versions that enable them, so they are
+/// only wrong under an explicitly lowered `-api-version`.
+const API_VERSIONED: &[&str] = &[
+    // Since 2.5 with API version 2.4.
+    "AllowReturnsResultOfContract",
+];
+
 #[test]
 fn ktrs_features_match_kotlin_2_4_21() {
     let upstream = vendored();
@@ -186,7 +194,7 @@ fn ktrs_features_match_kotlin_2_4_21() {
                 }
                 // ktrs does not model the API version: a feature that needs a newer one than 1.0
                 // would be enabled under `-api-version` settings where kotlinc disables it.
-                if u.since_api != (LanguageVersion { major: 1, minor: 0 }) {
+                if u.since_api != (LanguageVersion { major: 1, minor: 0 }) && !API_VERSIONED.contains(&name.as_str()) {
                     drift.push(format!("{table}: {name} has sinceApiVersion {:?}", u.since_api));
                 }
                 // A feature no class of the compiler references gates nothing in Kotlin 2.4.21.

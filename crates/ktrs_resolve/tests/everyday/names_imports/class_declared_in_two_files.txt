@@ -1,0 +1,4 @@
+error: Archive.kt:3:7 [CLASSIFIER_REDECLARATION] Redeclaration:
+error: Archive.kt:5:15 [CLASSIFIER_REDECLARATION] Redeclaration:
+error: Invoice.kt:4:7 [CLASSIFIER_REDECLARATION] Redeclaration:
+error: Invoice.kt:6:15 [CLASSIFIER_REDECLARATION] Redeclaration:

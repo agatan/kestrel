@@ -16,7 +16,4 @@ properties/var_delegated_to_read_only_map: message error: 5:23 [DELEGATE_SPECIAL
 syntax/java_style_for_loop: missed error: 6:33 [UNRESOLVED_REFERENCE]
 syntax/local_declaration_without_val: missed error: 6:53 [UNRESOLVED_REFERENCE]
 syntax/missing_parameter_type: message error: 4:33 [SYNTAX]
-visibility/private_class_of_other_file: message error: Writer.kt:4:31 [INVISIBLE_REFERENCE]
-visibility/private_class_of_other_file: message error: Writer.kt:4:57 [INVISIBLE_REFERENCE]
-visibility/private_nested_class: message error: 14:39 [INVISIBLE_REFERENCE]
 visibility/protected_member_exposes_internal_type: message error: 7:28 [EXPOSED_FUNCTION_RETURN_TYPE]

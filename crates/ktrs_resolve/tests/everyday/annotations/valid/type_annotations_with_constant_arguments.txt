@@ -1,0 +1,1 @@
+warning: 26:38 [USELESS_CAST] Cast is redundant.

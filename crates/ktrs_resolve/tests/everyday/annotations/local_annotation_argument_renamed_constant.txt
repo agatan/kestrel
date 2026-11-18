@@ -1,0 +1,2 @@
+error: 10:11 [UNRESOLVED_REFERENCE] Unresolved reference 'METERS'.
+error: 11:22 [UNRESOLVED_REFERENCE] Unresolved reference 'METERS'.

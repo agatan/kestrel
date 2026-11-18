@@ -1,0 +1,6 @@
+error: 5:1 [OPT_IN_MARKER_WITH_WRONG_RETENTION] Opt-in requirement marker annotation cannot be used with SOURCE retention. Use BINARY retention instead.
+error: 6:1 [OPT_IN_MARKER_WITH_WRONG_TARGET] Opt-in requirement marker annotation cannot be used on the following code elements: type usage.
+error: 9:14 [OPT_IN_MARKER_ON_WRONG_TARGET] Opt-in requirement marker annotation cannot be used on parameter.
+error: 11:9 [OPT_IN_MARKER_ON_WRONG_TARGET] Opt-in requirement marker annotation cannot be used on getter.
+error: 13:15 [OPT_IN_MARKER_ON_WRONG_TARGET] Opt-in requirement marker annotation cannot be used on parameter.
+error: 14:9 [OPT_IN_MARKER_ON_WRONG_TARGET] Opt-in requirement marker annotation cannot be used on variable.

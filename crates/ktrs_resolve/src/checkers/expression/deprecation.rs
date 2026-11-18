@@ -95,8 +95,89 @@ pub(crate) fn callable_deprecation(ctx: &CheckerContext<'_>, c: CallableSymbol) 
             return None;
         }
     }
+    if let Some(local) = local_annotations(ctx, original.data().origin, original.kind() == CallableKind::PropertyAccessor, None) {
+        return local_deprecation(ctx, &local);
+    }
     let annotations = original.data().annotations.get()?;
     deprecation_of_annotations(annotations, ctx.language().language_version)
+}
+
+/// The annotations of a local class or of a member of one, read from its resolved annotation
+/// calls: local symbols carry no annotation values (the header evaluator works on file arenas).
+/// Upstream computes the deprecations of local classes and their members with the classes
+/// (`runAllPhasesForLocalClassLikeDeclarations`); local functions and variables have no
+/// deprecations provider and are never reported. `None`: not such a declaration.
+/// An accessor also gets the annotations its property targets at it (`@get:`, `@set:`); a
+/// property keeps those without an accessor target. Not modeled: `DeprecationLevel.HIDDEN`
+/// hiding the member from resolution.
+/// `accessor_target`: for a property, only the annotations it targets at that accessor (a
+/// default accessor has no declaration of its own).
+fn local_annotations(ctx: &CheckerContext<'_>, origin: ktrs_sema::symbols::Origin, is_accessor: bool, accessor_target: Option<ktrs_sema::hir::AnnotationUseSiteTarget>) -> Option<Vec<AnnotationValue>> {
+    use ktrs_sema::hir::{AnnotationUseSiteTarget as T, DeclKind};
+    let ktrs_sema::symbols::Origin::Local { file, body, decl, .. } = origin else { return None };
+    if file != ctx.file_id() {
+        return None;
+    }
+    let (resolved, _) = ctx.bodies.resolved(body)?;
+    let arena = crate::checkers::context::Arena::Body(body, resolved);
+    let declaration = arena.decl(decl);
+    // A member of a local class, or the class itself.
+    let is_class = matches!(declaration.kind, DeclKind::Class(_) | DeclKind::AnonymousObject(_));
+    let class_of = |member: ktrs_sema::hir::DeclId| resolved.decls.iter().any(|d| matches!(&d.kind, DeclKind::Class(c) | DeclKind::AnonymousObject(c) if c.declarations.contains(&member)));
+    let property_of_accessor = || resolved.decls.iter().enumerate().find(|(_, d)| matches!(&d.kind, DeclKind::Property(p) if p.getter == Some(decl) || p.setter == Some(decl)));
+    let mut out = Vec::new();
+    let read = |annotations: &[ktrs_sema::hir::ExprId], accept: &dyn Fn(Option<T>) -> bool, out: &mut Vec<AnnotationValue>| {
+        for &a in annotations {
+            let ExprKind::AnnotationCall { use_site_target, resolved: call, .. } = &arena.expr(a).kind else { continue };
+            if !accept(*use_site_target) {
+                continue;
+            }
+            let Some(class_id) = crate::checkers::declaration::annotation_target::annotation_class(ctx, arena, a).and_then(|t| t.class_id()) else { continue };
+            let mut value = AnnotationValue { class_id, arguments: Default::default() };
+            for (name, argument) in call.iter().flat_map(|c| c.argument_mapping.iter()) {
+                let node = ExprNode::new(arena, *argument);
+                let constant = match crate::checkers::evaluator::evaluate_expression(ctx, node) {
+                    Some(crate::checkers::evaluator::Evaluation::Evaluated(crate::checkers::evaluator::Value::Literal(Some(v)))) => v,
+                    Some(crate::checkers::evaluator::Evaluation::Evaluated(crate::checkers::evaluator::Value::EnumEntry(entry))) => match node.ty().and_then(|t| t.class_id()) {
+                        Some(enum_class) => ConstValue::Enum(enum_class, entry),
+                        None => continue,
+                    },
+                    _ => continue,
+                };
+                value.arguments.push((*name, constant));
+            }
+            out.push(value);
+        }
+    };
+    if is_accessor {
+        let (property_id, property) = property_of_accessor()?;
+        if !class_of(ktrs_sema::hir::DeclId::new(property_id as u32)) {
+            return None;
+        }
+        let target = match &property.kind {
+            DeclKind::Property(p) if p.getter == Some(decl) => T::PropertyGetter,
+            _ => T::PropertySetter,
+        };
+        read(&declaration.annotations, &|_| true, &mut out);
+        read(&property.annotations, &|t| t == Some(target), &mut out);
+    } else if is_class {
+        read(&declaration.annotations, &|_| true, &mut out);
+    } else {
+        if !class_of(decl) {
+            return None;
+        }
+        match accessor_target {
+            Some(target) => read(&declaration.annotations, &|t| t == Some(target), &mut out),
+            None => read(&declaration.annotations, &|t| !matches!(t, Some(T::PropertyGetter | T::PropertySetter | T::Field | T::PropertyDelegateField | T::SetterParameter)), &mut out),
+        }
+    }
+    Some(out)
+}
+
+/// The deprecation of [`local_annotations`]. A hidden member is not found by resolution upstream
+/// (UNRESOLVED_REFERENCE), which is not modeled for local classes: nothing is reported for it.
+fn local_deprecation(ctx: &CheckerContext<'_>, annotations: &[AnnotationValue]) -> Option<Deprecation> {
+    deprecation_of_annotations(annotations, ctx.language().language_version).filter(|d| d.level != Level::Hidden)
 }
 
 /// `getUseSitesForCallSite`.
@@ -129,12 +210,25 @@ fn use_site_deprecation(ctx: &CheckerContext<'_>, c: CallableSymbol, call_site: 
     };
     match original.kind() {
         CallableKind::SyntheticProperty => accessor_deprecation(),
-        CallableKind::Property => accessor_deprecation().or_else(|| callable_deprecation(ctx, c)),
+        CallableKind::Property => accessor_deprecation()
+            .or_else(|| {
+                // `@get:Deprecated` on a member property of a local class.
+                let target = match call_site {
+                    CallSite::Read => ktrs_sema::hir::AnnotationUseSiteTarget::PropertyGetter,
+                    CallSite::Write => ktrs_sema::hir::AnnotationUseSiteTarget::PropertySetter,
+                    CallSite::Other => return None,
+                };
+                local_annotations(ctx, original.data().origin, false, Some(target)).and_then(|a| local_deprecation(ctx, &a))
+            })
+            .or_else(|| callable_deprecation(ctx, c)),
         _ => callable_deprecation(ctx, c),
     }
 }
 
 fn class_deprecation(ctx: &CheckerContext<'_>, c: ClassSymbol) -> Option<Deprecation> {
+    if let Some(local) = local_annotations(ctx, c.data().origin, false, None) {
+        return local_deprecation(ctx, &local);
+    }
     deprecation_of_annotations(c.data().annotations.get()?, ctx.language().language_version)
 }
 

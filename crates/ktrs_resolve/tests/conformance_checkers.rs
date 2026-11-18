@@ -534,6 +534,18 @@ const FACTORIES: &[&str] = &[
     "MODIFIER_FORM_FOR_NON_BUILT_IN_SUSPEND",
     "MODIFIER_FORM_FOR_NON_BUILT_IN_SUSPEND_FUN_ERROR",
     "NON_MODIFIER_FORM_FOR_BUILT_IN_SUSPEND",
+    // FirAnnotationChecker (use-site targets, `@DeprecatedSinceKotlin`)
+    "INAPPLICABLE_TARGET_ON_PROPERTY",
+    "INAPPLICABLE_TARGET_ON_PROPERTY_WARNING",
+    "INAPPLICABLE_TARGET_PROPERTY_HAS_NO_BACKING_FIELD",
+    "INAPPLICABLE_TARGET_PROPERTY_HAS_NO_DELEGATE",
+    "INAPPLICABLE_TARGET_PROPERTY_IMMUTABLE",
+    "INAPPLICABLE_FILE_TARGET",
+    "INAPPLICABLE_ALL_TARGET",
+    "WRONG_ANNOTATION_TARGET_WARNING",
+    "DEPRECATED_SINCE_KOTLIN_OUTSIDE_KOTLIN_SUBPACKAGE",
+    "DEPRECATED_SINCE_KOTLIN_WITHOUT_DEPRECATED",
+    "DEPRECATED_SINCE_KOTLIN_WITH_DEPRECATED_LEVEL",
     // FirTypeAnnotationChecker
     "WRONG_ANNOTATION_TARGET_WITH_USE_SITE_TARGET",
     "WRONG_EXTENSION_FUNCTION_TYPE",
@@ -552,8 +564,58 @@ const FACTORIES: &[&str] = &[
     "LATEINIT_INTRINSIC_CALL_ON_NON_ACCESSIBLE_PROPERTY",
     "LATEINIT_INTRINSIC_CALL_ON_NON_LATEINIT",
     "LATEINIT_INTRINSIC_CALL_ON_NON_LITERAL",
-    // FirContractChecker (`checkContractNotAllowed`), FirContractNotFirstStatementChecker
+    // FirMultipleDefaultsInheritedFromSupertypesChecker
+    "MULTIPLE_DEFAULTS_INHERITED_FROM_SUPERTYPES",
+    "MULTIPLE_DEFAULTS_INHERITED_FROM_SUPERTYPES_DEPRECATION_ERROR",
+    "MULTIPLE_DEFAULTS_INHERITED_FROM_SUPERTYPES_DEPRECATION_WARNING",
+    "MULTIPLE_DEFAULTS_INHERITED_FROM_SUPERTYPES_WHEN_NO_EXPLICIT_OVERRIDE",
+    "MULTIPLE_DEFAULTS_INHERITED_FROM_SUPERTYPES_WHEN_NO_EXPLICIT_OVERRIDE_DEPRECATION_ERROR",
+    "MULTIPLE_DEFAULTS_INHERITED_FROM_SUPERTYPES_WHEN_NO_EXPLICIT_OVERRIDE_DEPRECATION_WARNING",
+    // checkInconsistentTypeParameters (FirSupertypesChecker, FirTypeParameterBoundsChecker)
+    "INCONSISTENT_TYPE_PARAMETER_VALUES",
+    "INCONSISTENT_TYPE_PARAMETER_BOUNDS",
+    // FirOptInUsageTypeRefChecker (inheritance), FirOptInAnnotationCallChecker,
+    // FirOptInMarkedDeclarationChecker, FirOptInAnnotationClassChecker
+    "OPT_IN_TO_INHERITANCE",
+    "OPT_IN_TO_INHERITANCE_ERROR",
+    "OPT_IN_WITHOUT_ARGUMENTS",
+    "OPT_IN_ARGUMENT_IS_NOT_MARKER",
+    "SUBCLASS_OPT_IN_INAPPLICABLE",
+    "SUBCLASS_OPT_IN_ARGUMENT_IS_NOT_MARKER",
+    "OPT_IN_MARKER_ON_WRONG_TARGET",
+    "OPT_IN_MARKER_WITH_WRONG_RETENTION",
+    "OPT_IN_MARKER_WITH_WRONG_TARGET",
+    // Small declaration checkers (checkers/declaration/small_checkers.rs)
+    "ANONYMOUS_FUNCTION_PARAMETER_WITH_DEFAULT_VALUE",
+    "USELESS_VARARG_ON_PARAMETER",
+    "ANONYMOUS_SUSPEND_FUNCTION",
+    "VARIANCE_ON_TYPE_PARAMETER_NOT_ALLOWED",
+    "INCORRECT_TYPE_PARAMETER_OF_PROPERTY",
+    "LOCAL_EXTENSION_PROPERTY",
+    "METHOD_OF_ANY_IMPLEMENTED_IN_INTERFACE",
+    "UNSUPPORTED_SEALED_FUN_INTERFACE",
+    "DELEGATION_SUPER_CALL_IN_ENUM_CONSTRUCTOR",
+    "DATA_OBJECT_CUSTOM_EQUALS_OR_HASH_CODE",
+    "EXPLICIT_BACKING_FIELD_IN_INTERFACE",
+    "EXPLICIT_BACKING_FIELD_IN_ABSTRACT_PROPERTY",
+    "NON_FINAL_PROPERTY_WITH_EXPLICIT_BACKING_FIELD",
+    "EXPLICIT_BACKING_FIELD_IN_EXTENSION",
+    "EXPECT_PROPERTY_WITH_EXPLICIT_BACKING_FIELD",
+    "EXPLICIT_FIELD_VISIBILITY_MUST_BE_LESS_PERMISSIVE",
+    "SINGLE_ANONYMOUS_FUNCTION_WITH_NAME_ERROR",
+    "SINGLE_ANONYMOUS_FUNCTION_WITH_NAME_WARNING",
+    // FirInlineDeclarationChecker (checkSuperCalls)
+    "SUPER_CALL_FROM_PUBLIC_INLINE",
+    // FirInlineBody{NamedFunction,RegularClass}Checker, inherited default values
+    "NOT_YET_SUPPORTED_IN_INLINE",
+    // FirCyclicTypeBoundsChecker
+    "CYCLIC_GENERIC_UPPER_BOUND",
+    // FirPackageConflictsWithClassifierChecker
+    "PACKAGE_CONFLICTS_WITH_CLASSIFIER",
+    // FirContractChecker, FirContractNotFirstStatementChecker
     "CONTRACT_NOT_ALLOWED",
+    "ERROR_IN_CONTRACT_DESCRIPTION",
+    "ANNOTATION_IN_CONTRACT_ERROR",
     // FirExplicitApiDeclarationChecker
     "NO_EXPLICIT_VISIBILITY_IN_API_MODE",
     "NO_EXPLICIT_VISIBILITY_IN_API_MODE_WARNING",
@@ -641,6 +703,22 @@ const FACTORIES: &[&str] = &[
     "OVERRIDE_DEPRECATION",
     "CANNOT_WEAKEN_ACCESS_PRIVILEGE_WARNING",
     "CANNOT_CHANGE_ACCESS_PRIVILEGE_WARNING",
+    // FirUpperBoundViolatedHelpers (type alias expansions)
+    "UPPER_BOUND_VIOLATED_IN_TYPEALIAS_EXPANSION",
+    "UPPER_BOUND_VIOLATED_IN_TYPEALIAS_EXPANSION_DEPRECATION_WARNING",
+    // FirTypeInLhsOfCallableReferenceChecker
+    "WRONG_NUMBER_OF_TYPE_ARGUMENTS_WARNING",
+    "WRONG_NUMBER_OF_TYPE_ARGUMENTS_IN_LOCAL_CLASS_IN_LHS_WARNING",
+    "INVALID_QUALIFIER_IN_LHS_OF_CALLABLE_REFERENCE_TO_STATIC_ERROR",
+    "INVALID_QUALIFIER_IN_LHS_OF_CALLABLE_REFERENCE_TO_STATIC_WARNING",
+    "PLACEHOLDER_PROJECTION_IN_QUALIFIER",
+    "CONFLICTING_PROJECTION_IN_CALLABLE_REFERENCE_WARNING",
+    // FirProjectionsOnNonClassTypeArgumentChecker
+    "PROJECTION_ON_NON_CLASS_TYPE_ARGUMENT",
+    // FirAmbiguousAnonymousTypeChecker
+    "AMBIGUOUS_ANONYMOUS_TYPE_INFERRED",
+    // FirJvmPolymorphicSignatureCallChecker
+    "SPREAD_ON_SIGNATURE_POLYMORPHIC_CALL_ERROR",
 ];
 
 /// A factory listed twice would be scored twice (its stats and FP/FN lines doubled).
@@ -656,6 +734,8 @@ fn scored_factories_are_unique() {
 /// The factories scored in cases with Java sources: the Java-dependent JVM checkers. Other
 /// factories are not scored there (those cases were skipped before the JVM checkers were ported).
 const JAVA_FACTORIES: &[&str] = &[
+    // FirJvmConflictsChecker
+    "CLASSIFIER_REDECLARATION",
     // FirPropertyHidesJavaFieldChecker
     "PROPERTY_HIDES_JAVA_FIELD",
     // FirJvmInconsistentOperatorFromJavaCallChecker
@@ -663,6 +743,8 @@ const JAVA_FACTORIES: &[&str] = &[
     // FirJavaAnnotationsChecker
     "DEPRECATED_JAVA_ANNOTATION",
     "POSITIONED_VALUE_ARGUMENT_FOR_JAVA_ANNOTATION",
+    // FirJavaGenericVarianceViolationTypeChecker
+    "JAVA_TYPE_MISMATCH",
 ];
 
 fn kotlin_repo() -> PathBuf {
@@ -738,6 +820,12 @@ fn case_language_settings(path: &Path, root: &Path, case: &TestCase, language: &
     }
     if path.starts_with(root.join("tests/testsWithExplicitReturnTypes")) {
         s.explicit_return_types = ExplicitApiMode::Strict;
+    }
+    // `RETURN_VALUE_CHECKER_MODE` of the `crv` (CHECKER) and `crvFull` (FULL) suites, and
+    // `+AllowReturnsResultOfContract` of `crvFull/contracts`.
+    s.return_value_checker = path.starts_with(root.join("tests/crv")) || path.starts_with(root.join("tests/crvFull"));
+    if path.starts_with(root.join("tests/crvFull/contracts")) {
+        s.explicit_features.insert("AllowReturnsResultOfContract".into(), true);
     }
     if let Some(v) = case.directive("EXPLICIT_API_MODE") {
         s.explicit_api_mode = ExplicitApiMode::from_compiler_value(&v.trim().to_lowercase()).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
