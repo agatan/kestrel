@@ -1324,7 +1324,14 @@ fn run_case(
         (actual, internal_errors)
     }));
     Ok(match result {
-        Ok((actual, internal_errors)) => Ok((case, actual, disabled, internal_errors)),
+        Ok((mut actual, internal_errors)) => {
+            // `FirDiagnosticsHandler` drops UNDERSCORE_USAGE_WITHOUT_BACKTICKS from the
+            // diagnostics of a CHECK_TYPE test (the helper's `_<T>()`).
+            if case.has_directive("CHECK_TYPE") {
+                actual.retain(|d| d.3 != "UNDERSCORE_USAGE_WITHOUT_BACKTICKS");
+            }
+            Ok((case, actual, disabled, internal_errors))
+        }
         Err(e) => Err(e
             .downcast_ref::<String>()
             .cloned()
