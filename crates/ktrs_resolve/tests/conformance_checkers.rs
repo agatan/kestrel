@@ -631,6 +631,9 @@ const FACTORIES: &[&str] = &[
     // FirStrictfpApplicabilityChecker, FirJvmSyntheticApplicabilityChecker
     "STRICTFP_ON_CLASS",
     "JVM_SYNTHETIC_ON_DELEGATE",
+    // FirOverrideChecker (checkDataClassMembers)
+    "DATA_CLASS_OVERRIDE_CONFLICT",
+    "DATA_CLASS_OVERRIDE_DEFAULT_VALUES",
     // FirCyclicTypeBoundsChecker
     "CYCLIC_GENERIC_UPPER_BOUND",
     // FirPackageConflictsWithClassifierChecker
