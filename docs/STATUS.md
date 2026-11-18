@@ -89,8 +89,22 @@ blocking.**
   (worktree from 68608969), reproduces upstream's test environment (minimal stdlib jar built by a
   script, CI included), then takes the 26 real inference gaps (@NoInfer, PCLA, common supertype
   with non-fixed variables, FirEnumEntryInitializationChecker, ...).
-- The agents were stopped twice by the API rate limit (three concurrent agents use up the window
-  in about 70 minutes); they commit per cause, and resuming is `t3_thread_send` to the same thread
+- **Integration merge 19a48acd (2026-11-18 night): the headline now.** The suites run each test in
+  upstream's environment (`tests/common/environment.rs`: minimal stdlib jar built by
+  `scripts/build_minimal_stdlib.sh` and vendored in `third_party/kotlin_test_env/`, mock JDK
+  fetched by `scripts/ci/fetch_kotlin_test_env.sh`, directive jars). Checker suite, 9,191 tests
+  run: kotlinc accepts 4,292, **ktrs false errors 20 (0.47%)**; kotlinc rejects 4,661, **ktrs misses
+  147 (3.15%)**; agreement 98.13%. FP 326 / FN 829 / CRASH 5; body 1,942 / 1,356 / 3; stable
+  218 / 575 / 3 (was 956 / 830: mostly the environment). Workspace 6,339 passed; everyday corpus 0
+  false alarms. **Not run on this tree: public corpus, mutants.** The 20 false errors: PCLA 9
+  (`inference/pcla`), extended contracts 9 (`contracts/dsl/holdsIn`, `impliesReturn`,
+  `withContext`: experimental API), `OptionalAnnotationClasses`,
+  `platformTypes/comparingWithWrongNullability`. Blessed with the merge, open: 3 FP
+  ASSIGNMENT_TYPE_MISMATCH in `generics/capturedParameters`, 1 FP INITIALIZER_TYPE_MISMATCH in
+  `innerClasses/inCallableReferenceLHS/genericFunction.kt`. Top missed factories now: TYPE_MISMATCH
+  8, UNSUPPORTED 6, JAVA_MODULE_DOES_NOT_EXPORT_PACKAGE 6 (`scripts/verdict_misses.py --by-factory`).
+- The agents were stopped three times by the API rate limit (three concurrent agents use up the
+  window in 50-70 minutes, then nothing runs for hours until someone resumes them); they commit per cause, and resuming is `t3_thread_send` to the same thread
   (same worktree). Uncommitted work in a worktree survives only by luck.
 - **Running (three worktree agents, merged by the coordinator; re-measure and bless after each):**
   1. `t3/declaration-checker-verdicts`: the 202 tests of `/private/tmp/claude-501/ktrs-plan/declarations.txt`
