@@ -1,0 +1,1 @@
+error: 2:1 [WRONG_MODIFIER_TARGET] Modifier 'internal' is not applicable to 'file'.
