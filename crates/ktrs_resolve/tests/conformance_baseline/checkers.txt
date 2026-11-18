@@ -1482,12 +1482,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/UnderscoreUsageInType.k
 VERDICT missed-error compiler/testData/diagnostics/tests/UnderscoreUsageInVariableAsFunctionCall.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/annotations/JvmSerializableLambdaAnnotation.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/annotations/companionObjectUnderRequiresOptIn.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/annotations/repeatable/containerAndAnnotationAreBothApplied.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/annotations/repeatable/containerArguments.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/annotations/repeatable/containerRetention.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/annotations/repeatable/containerTarget.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/annotations/repeatable/javaRepeatableInKotlin.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/annotations/repeatable/nestedClassContainer.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/annotations/repeatable/onExpressionWithAlias.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/annotations/typeParameterAsAnnotation.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/annotations/typeUse/kt46173.kt x1

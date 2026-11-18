@@ -613,6 +613,13 @@ const FACTORIES: &[&str] = &[
     "DUPLICATE_PARAMETER_NAME_IN_FUNCTION_TYPE",
     "DEPRECATED_TYPE_PARAMETER_SYNTAX",
     "MISSING_CONSTRUCTOR_KEYWORD",
+    // FirRepeatableAnnotationChecker
+    "REPEATED_ANNOTATION_WITH_CONTAINER",
+    "REPEATABLE_ANNOTATION_HAS_NESTED_CLASS_NAMED_CONTAINER_ERROR",
+    "REPEATABLE_CONTAINER_MUST_HAVE_VALUE_ARRAY_ERROR",
+    "REPEATABLE_CONTAINER_HAS_NON_DEFAULT_PARAMETER_ERROR",
+    "REPEATABLE_CONTAINER_HAS_SHORTER_RETENTION_ERROR",
+    "REPEATABLE_CONTAINER_TARGET_SET_NOT_A_SUBSET_ERROR",
     // FirCyclicTypeBoundsChecker
     "CYCLIC_GENERIC_UPPER_BOUND",
     // FirPackageConflictsWithClassifierChecker
@@ -739,6 +746,13 @@ fn scored_factories_are_unique() {
 /// The factories scored in cases with Java sources: the Java-dependent JVM checkers. Other
 /// factories are not scored there (those cases were skipped before the JVM checkers were ported).
 const JAVA_FACTORIES: &[&str] = &[
+    // FirRepeatableAnnotationChecker
+    "REPEATED_ANNOTATION_WITH_CONTAINER",
+    "REPEATABLE_ANNOTATION_HAS_NESTED_CLASS_NAMED_CONTAINER_ERROR",
+    "REPEATABLE_CONTAINER_MUST_HAVE_VALUE_ARRAY_ERROR",
+    "REPEATABLE_CONTAINER_HAS_NON_DEFAULT_PARAMETER_ERROR",
+    "REPEATABLE_CONTAINER_HAS_SHORTER_RETENTION_ERROR",
+    "REPEATABLE_CONTAINER_TARGET_SET_NOT_A_SUBSET_ERROR",
     // FirFieldAccessShadowedByInvisibleKotlinProperty
     "JAVA_FIELD_SHADOWED_BY_KOTLIN_PROPERTY",
     // FirJvmConflictsChecker

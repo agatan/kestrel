@@ -400,7 +400,7 @@ fn check_repeated_annotations(ctx: &CheckerContext<'_>, arena: Arena<'_>, annota
 /// `FirAnnotation.isRepeatable` (JVM: `@kotlin.annotation.Repeatable` or
 /// `@java.lang.annotation.Repeatable`; a local annotation class is not repeatable). An
 /// annotation class whose annotations are not loaded counts as repeatable.
-fn is_repeatable(ctx: &CheckerContext<'_>, ty: ktrs_sema::types::TypeId) -> bool {
+pub(crate) fn is_repeatable(ctx: &CheckerContext<'_>, ty: ktrs_sema::types::TypeId) -> bool {
     let Some(class) = fully_expanded(ctx, ty).class_id().and_then(|id| ctx.r.class_like(ctx.session, id)) else { return true };
     if class.class_id().is_local() {
         return false;
