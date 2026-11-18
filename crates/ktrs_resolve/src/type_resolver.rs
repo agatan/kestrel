@@ -864,6 +864,14 @@ impl<'a> TypeResolver<'a> {
     /// `isValidTypeParameterFromOuterDeclaration`.
     fn is_valid_type_parameter_from_outer_declaration(&self, p: TypeParamId, declaration: Option<ClassSymbol>) -> bool {
         let Some(declaration) = declaration else { return true };
+        // A type parameter of an enclosing function or local class (outer parameter of a local
+        // class): upstream's `topContainer` is then that function or a local class inside it, which
+        // list it. `containing_classes` holds the non-local containers only.
+        match p.data().owner.get() {
+            Some(TypeParamOwner::Callable(_)) => return true,
+            Some(TypeParamOwner::Class(c)) if c.class_id().is_local() => return true,
+            _ => {}
+        }
         let mut visited: Vec<ClassSymbol> = Vec::new();
         self.contains_type_parameter(p, declaration, &mut visited)
     }

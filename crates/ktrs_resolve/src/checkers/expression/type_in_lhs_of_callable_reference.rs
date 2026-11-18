@@ -63,28 +63,10 @@ fn own_type_parameter_count(ctx: &CheckerContext<'_>, symbol: ClassSymbol) -> us
     }
 }
 
-/// `typeParameterSymbols`: the own type parameters, then the `FirOuterClassTypeParameterRef`s.
-/// The symbols of local classes only have the own ones here; the others are read from the
-/// declaration (`appendOuterTypeParameters`).
-fn type_parameters(ctx: &CheckerContext<'_>, symbol: ClassSymbol) -> Vec<TypeParamId> {
-    let mut parameters = symbol.data().type_parameters.to_vec();
-    let Some((file, body, decl)) = crate::body::locals::local_class_decl(symbol) else { return parameters };
-    if file != ctx.file_id() {
-        return parameters;
-    }
-    let Some((arena, _)) = ctx.bodies.resolved(body) else { return parameters };
-    let (ktrs_sema::hir::DeclKind::Class(class) | ktrs_sema::hir::DeclKind::AnonymousObject(class)) = &arena.decls[decl.idx()].kind else { return parameters };
-    for outer in &class.outer_type_parameters {
-        let outer_symbol = match *outer {
-            ktrs_sema::hir::DeclRef::Local(d) => ctx.bodies.local_symbol(body, d),
-            ktrs_sema::hir::DeclRef::File(d) => ctx.file_symbol(d),
-        };
-        match outer_symbol {
-            Some(Sym::TypeParameter(p)) => parameters.push(p),
-            other => panic!("outer type parameter {outer:?} of {:?} is {other:?}", symbol.class_id()),
-        }
-    }
-    parameters
+/// `typeParameterSymbols`: the own type parameters, then the `FirOuterClassTypeParameterRef`s
+/// (for a local class those of the enclosing functions too).
+fn type_parameters(symbol: ClassSymbol) -> Vec<TypeParamId> {
+    symbol.data().type_parameters.to_vec()
 }
 
 /// `containingDeclarationSymbol is FirClassLikeSymbol`.
@@ -155,7 +137,7 @@ pub fn type_in_lhs_of_callable_reference_checker(ctx: &CheckerContext<'_>, e: &E
         return;
     }
     // `resolveTypeOnDoubleColonLhs` without ProperSupportOfInnerClassesInCallableReferenceLHS.
-    let type_parameters = type_parameters(ctx, symbol);
+    let type_parameters = type_parameters(symbol);
     let class_type_parameters: Vec<TypeParamId> = type_parameters.iter().copied().filter(|p| is_class_type_parameter(*p)).collect();
     let mut diagnostic = (type_arguments.len() != class_type_parameters.len()).then(|| WrongNumberOfTypeArguments {
         desired_count: class_type_parameters.len(),
@@ -174,8 +156,6 @@ pub fn type_in_lhs_of_callable_reference_checker(ctx: &CheckerContext<'_>, e: &E
             None => Projection::Star,
         })
         .collect();
-    // The types of local classes have no arguments for the parameters of outer declarations.
-    let lhs_arguments: Args = lhs_arguments.into_iter().take(symbol.data().type_parameters.len()).collect();
     let lhs_type = TypeId::class(symbol.class_id(), lhs_arguments, *has_question_mark_at_lhs);
     if diagnostic.is_none() {
         diagnostic = match_qualifier_parts_and_classes(ctx, lhs, symbol);

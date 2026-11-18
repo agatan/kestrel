@@ -111,6 +111,13 @@ pub fn base_settings(config: Configuration, features: &BTreeMap<String, Upstream
     }
 }
 
+/// Experimental features (`sinceVersion = null`) that [`LanguageFeature`] names, because a
+/// checker asks for them, but whose resolution ktrs does not implement: a test that turns one on
+/// cannot be reproduced. ContextSensitiveResolutionUsingExpectedType resolves a bare name
+/// against the expected type; EagerLambdaAnalysis analyses lambdas during overload resolution;
+/// ExplicitContextArguments passes context arguments by name.
+const UNIMPLEMENTED_FEATURES: &[&str] = &["ContextSensitiveResolutionUsingExpectedType", "EagerLambdaAnalysis", "ExplicitContextArguments"];
+
 /// Applies `// LANGUAGE: +A -B` on top of `settings`. A toggle that changes the state of a
 /// feature ktrs does not model (not a [`LanguageFeature`]) cannot be reproduced: `Err`.
 pub fn apply_language_directive(
@@ -133,9 +140,10 @@ pub fn apply_language_directive(
         };
         let default = f.enabled_by_default(config);
         if on != default
-            && !LanguageFeature::ALL
+            && (!LanguageFeature::ALL
                 .iter()
                 .any(|f| format!("{f:?}") == name)
+                || UNIMPLEMENTED_FEATURES.contains(&name))
         {
             return Err("unmodeled language feature");
         }

@@ -64,8 +64,10 @@ pub fn is_any_of_delegate_operators(call_site: CallSite, name: ktrs_sema::name::
 impl DelegateSession {
     /// `FirDelegatedPropertyInferenceSession(resolutionContext, callCompleter, delegateExpression)`.
     pub fn new(host: &dyn ResolutionHost, delegate_expression: Option<ExprRef>) -> DelegateSessionRef {
+        // `(delegateExpression as? FirResolvable)?.candidate()`: a call, or the synthetic call of
+        // `expr!!` (FirCheckNotNullCall is resolvable too).
         let delegate_candidate = delegate_expression.and_then(|e| match host.expr_kind(e) {
-            ExprKind::Other { candidate } => candidate,
+            ExprKind::Other { candidate } | ExprKind::CheckNotNull { candidate, .. } => candidate,
             _ => None,
         });
         let non_trivial_parent_session = match host.inference_session() {

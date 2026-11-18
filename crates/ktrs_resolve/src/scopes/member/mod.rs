@@ -684,8 +684,21 @@ pub fn raw_status(env: &dyn ScopeEnv, s: CallableSymbol) -> RawStatus {
     }
     match source_decl(env, d.origin) {
         Some(decl) => raw_status_of_modifiers(decl.modifiers),
-        None => panic!("raw status of {:?}: unresolved non-source declaration", d.id),
+        None => match LOCAL_RAW_STATUSES.get(&s) {
+            Some(raw) => raw,
+            None => panic!("raw status of {:?}: unresolved non-source declaration", d.id),
+        },
     }
+}
+
+/// The raw statuses of the members of local classes whose status is resolved with the member
+/// headers of their class (overriding functions: `operator` and `infix` come from the overridden
+/// members). Scopes of the class built before that read the raw status, as for source declarations.
+static LOCAL_RAW_STATUSES: std::sync::LazyLock<concurrent::ShardedMap<CallableSymbol, RawStatus>> = std::sync::LazyLock::new(concurrent::ShardedMap::new);
+
+/// Registers the raw status of a local declaration whose status is not resolved yet.
+pub fn register_local_raw_status(s: CallableSymbol, raw: RawStatus) {
+    LOCAL_RAW_STATUSES.insert_if_absent(s, raw);
 }
 
 /// `isStatic` (works before STATUS for source declarations).
