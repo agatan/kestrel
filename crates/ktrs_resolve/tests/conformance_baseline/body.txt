@@ -2451,7 +2451,6 @@ FP OUTER_CLASS_ARGUMENTS_REQUIRED compiler/testData/diagnostics/tests/generics/i
 FP TOO_MANY_ARGUMENTS compiler/testData/diagnostics/tests/companionBlocks/implicitInvokeLfEnabled.kt:518 x1
 FP TOO_MANY_ARGUMENTS compiler/testData/diagnostics/tests/companionBlocks/implicitInvokeLfEnabled.kt:698 x1
 FP TOO_MANY_ARGUMENTS compiler/testData/diagnostics/tests/companionExtensions/implicitInvokeLfEnabled.kt:483 x1
-FP UNRESOLVED_IMPORT compiler/testData/diagnostics/tests/collectionLiterals/formerArrayLiterals/inAnnotationCallsOutsideOfAnnotations.kt:137 x1
 FP UNRESOLVED_IMPORT compiler/testData/diagnostics/tests/illegalCharsInPackageWithDots.kt:26 x1
 FP UNRESOLVED_IMPORT compiler/testData/diagnostics/tests/imports/OptionalAnnotationClasses.kt:146 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/UnderscoreUsageInCall.kt:563 x1
@@ -2545,8 +2544,6 @@ FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/collectionLiterals/d
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/collectionLiterals/deprecatedCompanionObject.kt:386 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/collectionLiterals/deprecatedCompanionObject.kt:403 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/collectionLiterals/deprecatedCompanionObject.kt:455 x1
-FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/collectionLiterals/formerArrayLiterals/inAnnotationCallsOutsideOfAnnotations.kt:1368 x1
-FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/collectionLiterals/formerArrayLiterals/inAnnotationCallsOutsideOfAnnotations.kt:1424 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/collectionLiterals/kt84559.kt:153 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/collectionLiterals/kt84559.kt:479 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/collectionLiterals/kt84559.kt:564 x1

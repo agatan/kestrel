@@ -49,7 +49,6 @@ pub enum Jdk {
     Full,
 }
 
-#[allow(dead_code)] // the directive-specific jars are wired in by the next commit
 pub struct TestEnvironment {
     stdlib: PathBuf,
     minimal_stdlib: PathBuf,
@@ -124,7 +123,21 @@ impl TestEnvironment {
         if runtime != Runtime::Minimal {
             classpath.push(self.kotlin_test.clone());
         }
+        if runtime == Runtime::StdlibAndReflect {
+            classpath.push(self.reflect.clone());
+        }
         classpath.push(self.mock_jdk_annotations.clone());
+        if case.has_directive("STDLIB_JDK8") {
+            classpath.push(self.stdlib_jdk8.clone());
+        }
+        if case.has_directive("WITH_KOTLIN_JVM_ANNOTATIONS") || case.has_directive("ENABLE_FOREIGN_ANNOTATIONS") {
+            classpath.push(self.annotations_jvm.clone());
+        }
+        // `JvmForeignAnnotationsConfigurator` compiles `third-party/annotations` (JSpecify among
+        // them) and `third-party/jsr305` to jars; the released jars declare the same annotations.
+        if case.has_directive("ENABLE_FOREIGN_ANNOTATIONS") {
+            classpath.extend(self.foreign_annotations.iter().cloned());
+        }
         classpath
     }
 }
