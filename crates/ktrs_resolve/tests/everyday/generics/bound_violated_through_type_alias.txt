@@ -1,0 +1,2 @@
+error: 22:20 [UPPER_BOUND_VIOLATED_IN_TYPEALIAS_EXPANSION] Type argument is not within its bounds: type parameter 'E (of class Repository<E : Entity>)' must be subtype of 'Entity', but actual: 'String'.
+error: 22:35 [UPPER_BOUND_VIOLATED_IN_TYPEALIAS_EXPANSION] Type argument is not within its bounds: type parameter 'E (of class Repository<E : Entity>)' must be subtype of 'Entity', but actual: 'String'.

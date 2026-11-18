@@ -941,7 +941,7 @@ pub fn is_real(source: Source) -> bool {
 /// `classTypealiasesThatDontCauseAmbiguity` (`kotlin.jvm.Throws` -> `kotlin.Throws`): when both
 /// the class and its alias are found (default imports `kotlin.*` and `kotlin.jvm.*`), the alias
 /// is dropped.
-fn filter_out_ambiguous_typealiases<T>(candidates: &mut Vec<T>, class_id: impl Fn(&T) -> Option<ClassId>) {
+pub(crate) fn filter_out_ambiguous_typealiases<T>(candidates: &mut Vec<T>, class_id: impl Fn(&T) -> Option<ClassId>) {
     if candidates.len() <= 1 {
         return;
     }

@@ -1,0 +1,1 @@
+error: usage.kt:7:15 [INVISIBLE_SETTER] Cannot access 'label': it is protected in 'widgets.Widget'.

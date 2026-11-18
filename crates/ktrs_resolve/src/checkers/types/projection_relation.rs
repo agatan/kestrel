@@ -81,7 +81,7 @@ pub fn projection_relation_checker(ctx: &CheckerContext<'_>, t: &TypeRefNode<'_>
         _ => return,
     };
     let abbreviated = ty.attrs().abbreviation.unwrap_or(ty);
-    do_check(ctx, &sources, abbreviated, reporter);
+    do_check(ctx, &sources, abbreviated, None, reporter);
 }
 
 fn regular_class(ctx: &CheckerContext<'_>, t: TypeId) -> Option<ClassSymbol> {
@@ -90,8 +90,9 @@ fn regular_class(ctx: &CheckerContext<'_>, t: TypeId) -> Option<ClassSymbol> {
     matches!(s.data().like, ClassLikeKind::Class(_)).then_some(s)
 }
 
-/// `ProjectionRelationCheckerImpl.doCheck`.
-fn do_check(ctx: &CheckerContext<'_>, sources: &[Source], abbreviated: TypeId, reporter: &mut Reporter<'_>) {
+/// `ProjectionRelationCheckerImpl.doCheck`. `deprecation_warning`: the factory of a conflicting
+/// projection while the `Deprecation` feature is disabled.
+pub fn do_check(ctx: &CheckerContext<'_>, sources: &[Source], abbreviated: TypeId, deprecation_warning: Option<&'static str>, reporter: &mut Reporter<'_>) {
     let problematic = collect_from_type_ref(ctx, sources, abbreviated);
     let expanded = fully_expanded(ctx, abbreviated);
     for data in problematic {
@@ -104,7 +105,9 @@ fn do_check(ctx: &CheckerContext<'_>, sources: &[Source], abbreviated: TypeId, r
         let redundant = matches!(data.projection, Projection::In(_)) && proto_variance == Variance::In
             || matches!(data.projection, Projection::Out(_)) && proto_variance == Variance::Out;
         let factory = if conflicting {
-            if abbreviated != expanded {
+            if let Some(warning) = deprecation_warning {
+                warning
+            } else if abbreviated != expanded {
                 "CONFLICTING_PROJECTION_IN_TYPEALIAS_EXPANSION"
             } else {
                 "CONFLICTING_PROJECTION"

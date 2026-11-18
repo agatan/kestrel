@@ -1,0 +1,4 @@
+error: 13:12 [INVISIBLE_SETTER] Cannot access 'count': it is protected in 'Counter'.
+error: 14:12 [INVISIBLE_SETTER] Cannot access 'count': it is protected in 'Counter'.
+error: 15:12 [INVISIBLE_SETTER] Cannot access 'count': it is protected in 'Counter'.
+error: 17:16 [INVISIBLE_SETTER] Cannot access 'count': it is protected in 'Counter'.

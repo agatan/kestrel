@@ -40,6 +40,29 @@ fn is_standalone(ctx: &CheckerContext<'_>, e: &ExprNode<'_>) -> bool {
     }
 }
 
+/// `FirPackageOnLhsQualifierChecker`: a package on the left of `::` (`foo.bar::test`,
+/// `foo.bar::class`).
+pub fn package_on_lhs_qualifier_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, reporter: &mut Reporter<'_>) {
+    let ExprKind::ResolvedQualifier(q) = &e.expr.kind else { return };
+    if q.symbol.is_some() {
+        return;
+    }
+    let of_callable_reference = ctx
+        .calls_or_assignments
+        .last()
+        .filter(|(arena, _)| *arena == e.arena.body_id())
+        .is_some_and(|&(_, last)| matches!(&e.at(last).expr.kind, ExprKind::CallableReference { explicit_receiver, .. } if *explicit_receiver == Some(e.id)));
+    // `getClassCalls.lastOrNull()`
+    let of_get_class = ctx.containing_exprs.iter().rev().find_map(|p| match &e.at(*p).expr.kind {
+        ExprKind::GetClass { argument } => Some(*argument == e.id),
+        _ => None,
+    });
+    if !of_callable_reference && of_get_class != Some(true) {
+        return;
+    }
+    reporter.report(e.expr.source, "EXPRESSION_EXPECTED_PACKAGE_FOUND", vec![]);
+}
+
 /// `FirStandaloneQualifierChecker`.
 pub fn standalone_qualifier_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, reporter: &mut Reporter<'_>) {
     let ExprKind::ResolvedQualifier(q) = &e.expr.kind else { return };

@@ -1136,12 +1136,11 @@ mod annotation_lookup_tests {
         let provider = Arc::new(JavaSourceSymbolProvider::new(
             SessionId(1),
             &cp,
-            vec![JavaSourceFile {
-                path: "Annotations.java".into(),
-                text: Some(
-                    "package raw; @Self @Other @interface Self {} @Self @interface Other {}".into(),
-                ),
-            }],
+            // One file per class: a source class is found through the file named after it.
+            vec![
+                JavaSourceFile { path: "Self.java".into(), text: Some("package raw; @Self @Other @interface Self {}".into()) },
+                JavaSourceFile { path: "Other.java".into(), text: Some("package raw; @Self @interface Other {}".into()) },
+            ],
             None,
         ));
         let session = Box::leak(Box::new(LibraryJavaSession::new(

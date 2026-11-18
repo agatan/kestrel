@@ -118,6 +118,17 @@ pub struct Attrs {
     /// `RefinedTypeForDataFlowTypeAttribute`: the type smart casts use for the value of a
     /// synthetic call whose expected type was added as an equality constraint.
     pub refined_type_for_data_flow: Option<TypeId>,
+    /// `SourceAttribute` (FirUpperBoundViolatedHelpers.kt): the written type argument a type
+    /// comes from, kept through type alias expansion. Only the upper bound checkers set it.
+    pub source: Option<TypeArgumentSource>,
+}
+
+/// `FirTypeRefSource`: the type ref of a written type argument (`None` for a star projection or
+/// a fallback) and where to report. The ids belong to the arena the checker runs on.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct TypeArgumentSource {
+    pub type_ref: Option<crate::hir::TypeRefId>,
+    pub source: crate::hir::Source,
 }
 
 pub mod attr_flags {
@@ -134,7 +145,7 @@ pub mod attr_flags {
 
 impl Attrs {
     pub fn is_empty(&self) -> bool {
-        self.flags == 0 && self.abbreviation.is_none() && self.context_function_type_params == 0 && self.annotations.is_empty() && self.parameter_name.is_none() && self.refined_type_for_data_flow.is_none()
+        self.flags == 0 && self.abbreviation.is_none() && self.context_function_type_params == 0 && self.annotations.is_empty() && self.parameter_name.is_none() && self.refined_type_for_data_flow.is_none() && self.source.is_none()
     }
 }
 

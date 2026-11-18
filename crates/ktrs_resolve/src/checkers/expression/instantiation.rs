@@ -11,6 +11,7 @@
 
 use ktrs_sema::hir::{ClassKind, ExprKind, Modality, Reference, ResolvedSymbol, Source, Visibility};
 use ktrs_sema::symbols::{status_flags as sf, CallableKind, CallableSymbol, ClassSymbol, Origin, SyntheticKind};
+use ktrs_sema::types::{Projection, TypeId};
 
 use crate::checkers::context::{CheckerContext, ExprNode, Reporter, Sym};
 use crate::checkers::helpers::class_symbol;
@@ -81,7 +82,10 @@ pub fn constructor_call_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, repo
     let Some(constructor) = resolved_constructor(callee, false) else { return };
     let Some(return_type) = constructor.data().return_type.get().copied() else { return };
     let is_type_alias_constructor = matches!(constructor.data().origin, Origin::Synthetic { kind: SyntheticKind::TypeAliasConstructor, .. });
-    if is_type_alias_constructor && ktrs_sema::typesystem::type_utils::has_capture(return_type) {
+    // `coneType.contains { it is ConeCapturedType }`: upstream takes the constructor from the
+    // scope of the expanded type, which captures its projections; the copies here keep them.
+    let captures = |t: TypeId| ktrs_sema::typesystem::type_utils::has_capture(t) || t.type_arguments().iter().any(|a| !matches!(a, Projection::Invariant(_)));
+    if is_type_alias_constructor && captures(return_type) {
         reporter.report_deprecation(e.expr.source, "CONSTRUCTOR_OR_SUPERTYPE_ON_TYPEALIAS_WITH_TYPE_PROJECTION", vec![], ctx.language());
     }
     let class = class_symbol(ctx, return_type);

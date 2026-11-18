@@ -264,7 +264,17 @@ impl SymbolRenderer<'_> {
         });
         out.push(' ');
         out.push_str(d.class_id.short_name().as_str());
-        self.type_parameters(&d.type_parameters, out);
+        // `renderTypeParameters`: a `FirOuterClassTypeParameterRef` is `Outer(name)`.
+        if !d.type_parameters.is_empty() {
+            out.push('<');
+            for (i, p) in d.type_parameters.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                self.type_parameter_ref(*p, d.like != ClassLikeKind::TypeAlias && !crate::session::is_own_type_parameter(*p, c), out);
+            }
+            out.push('>');
+        }
         if self.modifiers == Modifiers::None {
             return;
         }
@@ -308,6 +318,11 @@ impl SymbolRenderer<'_> {
 
     /// `FirRenderer.renderTypeParameter`: bounds other than a nullable `Any` are rendered.
     fn type_parameter(&self, p: TypeParamId, out: &mut String) {
+        self.type_parameter_ref(p, false, out);
+    }
+
+    /// `renderTypeParameter(typeParameter, forOuterTypeRef)`.
+    fn type_parameter_ref(&self, p: TypeParamId, for_outer_type_ref: bool, out: &mut String) {
         let d = p.data();
         // `modifierRenderer?.renderModifiers(typeParameter)`: no modifier renderer, no `reified`.
         if d.is_reified && !matches!(self.modifiers, Modifiers::None) {
@@ -318,7 +333,13 @@ impl SymbolRenderer<'_> {
             Variance::In => out.push_str("in "),
             Variance::Out => out.push_str("out "),
         }
-        out.push_str(d.name.as_str());
+        if for_outer_type_ref {
+            out.push_str("Outer(");
+            out.push_str(d.name.as_str());
+            out.push(')');
+        } else {
+            out.push_str(d.name.as_str());
+        }
         // `meaningfulBounds`: a flexible `Any!` is not a lookup-tag-based type, so it is kept.
         let bounds: Vec<TypeId> = d.bounds.get().map(|b| b.iter().copied().filter(|b| !(b.is_marked_nullable() && is_any_class(*b))).collect()).unwrap_or_default();
         if !bounds.is_empty() {
@@ -389,7 +410,8 @@ impl SymbolRenderer<'_> {
         }
         self.contexts(sig.map(|s| &s.context_parameters[..]).unwrap_or(&[]), out);
         // `visitMemberDeclaration`.
-        let is_local = matches!(d.kind, CallableKind::LocalVariable) || matches!(d.origin, Origin::Local { .. }) && d.kind == CallableKind::Property;
+        // `FirProperty.isLocal`: a variable of a body, not a member property of a local class.
+        let is_local = matches!(d.kind, CallableKind::LocalVariable) || matches!(d.origin, Origin::Local { .. }) && d.kind == CallableKind::Property && d.dispatch_class.is_none();
         if self.modifiers != Modifiers::None && !matches!(d.kind, CallableKind::LocalVariable) {
             let st = self.status(c);
             let static_modifier = static_policy(d.origin, d.kind == CallableKind::EnumEntry);
