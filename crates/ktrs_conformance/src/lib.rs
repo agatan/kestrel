@@ -210,6 +210,19 @@ fn parse_marker_list(inner: &str) -> Vec<(String, Option<String>)> {
             args = Some(raw.strip_prefix('"').and_then(|r| r.strip_suffix('"')).unwrap_or(raw).to_owned());
             i = j + 1;
         }
+        // `{LT}`, `{PSI}`, `{JVM}`, ...: the configurations a diagnostic is reported in. A
+        // released kotlinc parses with the light tree: a diagnostic of the PSI parser only is
+        // not expected. The list goes on after the tag.
+        let mut psi_only = false;
+        if i < b.len() && b[i] == b'{' {
+            let end = inner[i..].find('}').map_or(b.len(), |k| i + k);
+            let mut tags = inner[i + 1..end].split(';').map(str::trim).filter(|t| !t.is_empty()).peekable();
+            psi_only = tags.peek().is_some() && tags.all(|t| t == "PSI");
+            i = (end + 1).min(b.len());
+        }
+        if psi_only {
+            continue;
+        }
         v.push((name, args));
     }
     v
@@ -233,6 +246,14 @@ mod tests {
         assert_eq!(&c.files[0].text[tm.start as usize..tm.end as usize], "\"OK\"");
         let z = c.expected.iter().find(|d| d.name == "UNRESOLVED_REFERENCE").unwrap();
         assert_eq!(z.file, 1);
+    }
+
+    #[test]
+    fn marker_tags() {
+        let list = parse_marker_list("A{PSI}, B{LT}, C, D{PSI;PSI}, E{JVM}, F(\"y\"){LT}");
+        let names: Vec<&str> = list.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(names, ["B", "C", "E", "F"]);
+        assert_eq!(list[3].1.as_deref(), Some("y"));
     }
 
     #[test]
