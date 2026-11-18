@@ -89,7 +89,9 @@ pub fn parse_test(source: &str, default_name: &str) -> Result<TestCase, MarkupEr
             seen_file = true;
             continue;
         }
-        if let Some(rest) = trimmed.strip_prefix("// ") {
+        // `RegisteredDirectivesParser.DIRECTIVE_PATTERN`: `^//\s*([A-Z0-9_]+)(:[ \t]*(.*))? *$`
+        // (`//WITH_STDLIB` is a directive too).
+        if let Some(rest) = trimmed.strip_prefix("//").map(str::trim_start) {
             if let Some(colon) = rest.find(':') {
                 let name = &rest[..colon];
                 if !name.is_empty() && name.bytes().all(|b| b.is_ascii_uppercase() || b == b'_' || b.is_ascii_digit()) {

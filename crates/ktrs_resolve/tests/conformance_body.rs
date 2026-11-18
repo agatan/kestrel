@@ -24,13 +24,16 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+#[path = "common/environment.rs"]
+mod environment;
 #[path = "common/language.rs"]
 mod language;
+use environment::TestEnvironment;
 use language::{case_settings, upstream_features, Configuration, UpstreamFeature};
 
 use ktrs_conformance::shard::Outcome;
 use ktrs_conformance::{parse_test, Diag, TestCase};
-use ktrs_resolve::harness::{build, stdlib_jar, MemoryModule};
+use ktrs_resolve::harness::{build, MemoryModule};
 
 /// Factories reported by resolution (header phases, body resolution, call resolution).
 const FACTORIES: &[&str] = &[
@@ -164,7 +167,7 @@ fn skip(case: &TestCase) -> Option<&'static str> {
 
 struct Runner {
     root: PathBuf,
-    classpath: Vec<PathBuf>,
+    environment: TestEnvironment,
     features: BTreeMap<String, UpstreamFeature>,
     config: Configuration,
     dump: bool,
@@ -172,33 +175,15 @@ struct Runner {
 }
 
 impl Runner {
-    fn new() -> Option<Runner> {
-        let Some(stdlib) = stdlib_jar() else {
-            eprintln!("skip: kotlin-stdlib missing");
-            return None;
-        };
-        let mut classpath = vec![stdlib];
-        if let Some(home) = std::env::var_os("JAVA_HOME") {
-            let modules = PathBuf::from(home).join("lib/modules");
-            if modules.exists() {
-                classpath.push(modules);
-            }
-        }
-        match ktrs_resolve::harness::upstream_test_libraries() {
-            Ok(libraries) => classpath.extend(libraries),
-            Err(jar) => {
-                eprintln!("skip: {jar} missing (scripts/ci/fetch_test_jars.sh)");
-                return None;
-            }
-        }
-        Some(Runner {
+    fn new() -> Runner {
+        Runner {
             root: kotlin_repo().join("compiler/testData/diagnostics"),
-            classpath,
+            environment: TestEnvironment::locate(),
             features: upstream_features(&kotlin_repo()),
             config: configuration(),
             dump: std::env::var_os("KTRS_CONFORMANCE_DUMP").is_some(),
             trace: std::env::var_os("KTRS_CONFORMANCE_TRACE").is_some(),
-        })
+        }
     }
 
     /// The test files (sorted; `KTRS_CONFORMANCE_FILTER` / `KTRS_CONFORMANCE_EXCLUDE` applied).
@@ -217,7 +202,6 @@ impl Runner {
 
     fn run_case(&self, path: &Path, out: &mut Outcome) {
         let root = &self.root;
-        let classpath = &self.classpath;
         let dump = self.dump;
         if self.trace {
             eprintln!("CASE {}", path.display());
@@ -354,7 +338,7 @@ impl Runner {
                 }
             }
         }
-        let project = build(&modules, classpath);
+        let project = build(&modules, &self.environment.classpath(path, root, &case));
         let result =
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| project.resolve_all()));
         let resolved = match result {
@@ -473,7 +457,7 @@ fn body_diagnostics_conformance() {
 }
 
 fn run_conformance() {
-    let Some(runner) = Runner::new() else { return };
+    let runner = Runner::new();
     let files = runner.files();
     let total =
         ktrs_conformance::shard::drive("body_diagnostics_conformance", &files, |range| {

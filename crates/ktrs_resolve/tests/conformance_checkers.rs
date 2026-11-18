@@ -16,15 +16,18 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+#[path = "common/environment.rs"]
+mod environment;
 #[path = "common/language.rs"]
 mod language;
+use environment::TestEnvironment;
 use language::{case_settings, upstream_features, Configuration, UpstreamFeature};
 
 use ktrs_conformance::shard::Outcome;
 use ktrs_conformance::{parse_test, Diag, TestCase};
 use ktrs_resolve::checkers::check_files;
 use ktrs_resolve::checkers::factory::DiagnosticSettings;
-use ktrs_resolve::harness::{build, stdlib_jar, MemoryModule};
+use ktrs_resolve::harness::{build, MemoryModule};
 use ktrs_resolve::session::LanguageVersionSettings;
 use ktrs_sema::hir::FileId;
 
@@ -838,24 +841,7 @@ fn case_language_settings(path: &Path, root: &Path, case: &TestCase, language: &
 #[test]
 #[ignore]
 fn checkers_conformance() {
-    let Some(stdlib) = stdlib_jar() else {
-        eprintln!("skip: kotlin-stdlib missing");
-        return;
-    };
-    let mut classpath = vec![stdlib.clone()];
-    if let Some(home) = std::env::var_os("JAVA_HOME") {
-        let modules = PathBuf::from(home).join("lib/modules");
-        if modules.exists() {
-            classpath.push(modules);
-        }
-    }
-    match ktrs_resolve::harness::upstream_test_libraries() {
-        Ok(libraries) => classpath.extend(libraries),
-        Err(jar) => {
-            eprintln!("skip: {jar} missing (scripts/ci/fetch_test_jars.sh)");
-            return;
-        }
-    }
+    let environment = TestEnvironment::locate();
     let root = kotlin_repo().join("compiler/testData/diagnostics");
     let mut files = Vec::new();
     collect(&root.join("tests"), &mut files);
@@ -876,7 +862,7 @@ fn checkers_conformance() {
             .expect("thread pool");
         pool.install(|| {
             for path in &files[range] {
-                let c = match run_case(path, &root, &classpath, &settings, &features) {
+                let c = match run_case(path, &root, &environment, &settings, &features) {
                     Ok(c) => c,
                     Err(reason) => {
                         out.skip(reason);
@@ -1085,7 +1071,7 @@ fn compare_messages(path: &Path, case: &TestCase, actual: &Actual, out: &mut Out
 fn run_case(
     path: &Path,
     root: &Path,
-    classpath: &[PathBuf],
+    environment: &TestEnvironment,
     settings: &DiagnosticSettings,
     features: &BTreeMap<String, UpstreamFeature>,
 ) -> Result<Result<(TestCase, Actual, Vec<String>, Vec<String>), String>, &'static str> {
@@ -1118,13 +1104,6 @@ fn run_case(
     // experimental mode must not be scored using the default language settings.
     if path.starts_with(root.join("tests/collectionLiterals")) {
         return Err("collection literals");
-    }
-    // Upstream compiles a test without `FULL_JDK` against its mock JDK (a reduced JDK 6 `rt.jar`);
-    // the suite always uses the real JDK. This test declares a non-override `getOrDefault` in a
-    // `HashMap` subclass: valid against the mock JDK, VIRTUAL_MEMBER_HIDDEN against a JDK 8+
-    // (kotlinc 2.4.21 on JDK 21 reports it too).
-    if path.ends_with("targetedBuiltIns/backwardCompatibility/hashMapGetOrDefault.kt") {
-        return Err("mock JDK");
     }
     let Ok(case) = parse_test(&text, &name) else {
         return Err("markup");
@@ -1252,7 +1231,7 @@ fn run_case(
         }
         dir
     });
-    let project = build(&modules, classpath);
+    let project = build(&modules, &environment.classpath(path, root, &case));
     // `// OPT_IN: a.B, c.D` or `a.B c.D` (the `-opt-in` compiler argument; values split as
     // `RegisteredDirectivesParser.SPACES_PATTERN`).
     let mut case_settings = settings.clone();

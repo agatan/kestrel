@@ -1,15 +1,22 @@
 # Maven Central artifacts the test suites read from the Gradle cache layout
 # (~/.gradle/caches/modules-2/files-2.1/<group>/<artifact>/<version>/<sha1>/<artifact>-<version>.jar).
-# Tests skip when a jar is missing, so CI fetches every line and fails when one is absent.
+# CI fetches every line and fails when one is absent; the conformance suites fail on a missing jar
+# of their environment (crates/ktrs_resolve/tests/common/environment.rs), other tests skip.
 # Kotlin 2.4.21: the ported compiler (stdlib for the suites, the rest for scripts/kotlinc.sh).
 org.jetbrains.kotlin:kotlin-stdlib:2.4.21
 org.jetbrains.kotlin:kotlin-compiler-embeddable:2.4.21
 org.jetbrains.kotlin:kotlin-script-runtime:2.4.21
 org.jetbrains.kotlin:kotlin-reflect:2.4.21
 org.jetbrains.kotlin:kotlin-daemon-embeddable:2.4.21
-# On the classpath of the diagnostic suites with kotlin-stdlib, as upstream's test runtime
-# (`JvmEnvironmentConfigurator.getLibraryFilesExceptRealRuntime`; annotations:13.0 below too).
+# The classpath of the conformance suites besides kotlin-stdlib, kotlin-script-runtime and
+# kotlin-reflect, as upstream's test runtime (`JvmEnvironmentConfigurator`): kotlin-test with
+# `WITH_STDLIB`, kotlin-stdlib-jdk8 with `STDLIB_JDK8`, kotlin-annotations-jvm with
+# `WITH_KOTLIN_JVM_ANNOTATIONS`. The minimal stdlib of the other tests is
+# third_party/kotlin_test_env (scripts/build_minimal_stdlib.sh), the mock JDK comes from
+# scripts/ci/fetch_kotlin_test_env.sh.
 org.jetbrains.kotlin:kotlin-test:2.4.21
+org.jetbrains.kotlin:kotlin-stdlib-jdk8:2.4.21
+org.jetbrains.kotlin:kotlin-annotations-jvm:2.4.21
 # Older stdlib some tests pin (member scopes, Java and library loading).
 org.jetbrains.kotlin:kotlin-stdlib:2.3.21
 org.jetbrains:annotations:13.0
