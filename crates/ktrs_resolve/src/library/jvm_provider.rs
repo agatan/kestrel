@@ -593,11 +593,11 @@ impl JvmLibraryProvider {
         out
     }
 
-    fn report(&self, e: LibraryError) {
+    pub(crate) fn report(&self, e: LibraryError) {
         self.errors.lock().push(e);
     }
 
-    fn modules(&self) -> &[(RootKey, &'static ModuleMapping)] {
+    pub(crate) fn modules(&self) -> &[(RootKey, &'static ModuleMapping)] {
         self.modules.get_or_init(|| {
             let mut out = Vec::new();
             for r in self.classpath.kotlin_modules() {

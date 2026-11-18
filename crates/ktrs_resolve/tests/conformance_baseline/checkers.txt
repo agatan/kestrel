@@ -1145,7 +1145,6 @@ FP WRONG_MODIFIER_TARGET compiler/testData/diagnostics/tests/companionExtensions
 FP WRONG_MODIFIER_TARGET compiler/testData/diagnostics/tests/companionExtensions/implicitInvokeLfDisabled.kt:49 x1
 FP WRONG_MODIFIER_TARGET compiler/testData/diagnostics/tests/companionExtensions/implicitInvokeLfDisabled.kt:94 x1
 FP WRONG_MODIFIER_TARGET compiler/testData/diagnostics/testsWithStdLib/properties/backingField/randomWeirdBackingFields.kt:94 x1
-VERDICT false-error compiler/testData/diagnostics/tests/imports/OptionalAnnotationClasses.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/inference/pcla/issues/kt67875.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/inference/pcla/issues/kt74819.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/inference/pcla/issues/kt74819a.kt x1

@@ -61,3 +61,26 @@ impl SymbolProvider for CompositeProvider<'_> {
         self.providers.iter().any(|p| p.has_package(package))
     }
 }
+
+/// `FirCompositeSymbolProvider` owning its providers.
+pub struct ChainProvider(pub Vec<std::sync::Arc<dyn SymbolProvider>>);
+
+impl SymbolProvider for ChainProvider {
+    fn class_annotations(&self, id: ClassId) -> Option<&'static [ktrs_sema::symbols::AnnotationValue]> {
+        self.0.iter().find_map(|p| p.class_annotations(id))
+    }
+
+    fn class_like(&self, id: ClassId) -> Option<ClassSymbol> {
+        self.0.iter().find_map(|p| p.class_like(id))
+    }
+
+    fn top_level_callables(&self, package: FqName, name: Name, out: &mut Callables) {
+        for p in &self.0 {
+            p.top_level_callables(package, name, out);
+        }
+    }
+
+    fn has_package(&self, package: FqName) -> bool {
+        self.0.iter().any(|p| p.has_package(package))
+    }
+}
