@@ -50,7 +50,7 @@ pub fn upper_bound_violated_type_checker(ctx: &CheckerContext<'_>, t: &TypeRefNo
 /// `FirUpperBoundViolatedQualifiedAccessExpressionChecker`: explicit type arguments of a call or
 /// property access against the bounds of the callee's type parameters.
 pub fn upper_bound_violated_qualified_access_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, reporter: &mut Reporter<'_>) {
-    let (ExprKind::QualifiedAccess { callee, type_arguments, .. } | ExprKind::Call { callee, type_arguments, .. }) = &e.expr.kind else { return };
+    let (ExprKind::QualifiedAccess { callee, type_arguments, resolved, .. } | ExprKind::Call { callee, type_arguments, resolved, .. }) = &e.expr.kind else { return };
     if type_arguments.is_empty() {
         return;
     }
@@ -69,10 +69,19 @@ pub fn upper_bound_violated_qualified_access_checker(ctx: &CheckerContext<'_>, e
     let params: &[TypeParamId] = crate::calls::symbol_utils::type_parameters(symbol, |c| ctx.r.class_like(ctx.session, c));
     // Projections are reported elsewhere; the counts must match.
     let mut args: SmallVec<[Projection; 4]> = SmallVec::new();
-    for a in type_arguments {
-        let TypeProjectionRef::Invariant(r, source) = a else { return };
-        let Some(t) = e.arena.type_ref(*r).ty else { return };
-        args.push(with_source(Projection::Invariant(t), TypeArgumentSource { type_ref: Some(*r), source: *source }));
+    for (index, a) in type_arguments.iter().enumerate() {
+        match a {
+            TypeProjectionRef::Invariant(r, source) => {
+                let Some(t) = e.arena.type_ref(*r).ty else { return };
+                args.push(with_source(Projection::Invariant(t), TypeArgumentSource { type_ref: Some(*r), source: *source }));
+            }
+            // `_`: the inferred argument the completion wrote, an implicit one (no source).
+            TypeProjectionRef::Placeholder(_) => {
+                let Some(t) = resolved.as_ref().and_then(|r| r.type_arguments.get(index)).and_then(|p| p.type_or_none()) else { return };
+                args.push(Projection::Invariant(t));
+            }
+            _ => return,
+        }
     }
     if args.len() != params.len() {
         return;

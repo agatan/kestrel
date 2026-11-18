@@ -72,6 +72,23 @@ blocking.**
   lines in two LANGUAGE-directive tests (resolution agent). `resolve_root_part_of_qualifier` was
   merged by hand from two branches (per-scope unambiguous candidates + HIDDEN applicability); the
   resolution agent checks it against `FirTypeCandidateCollector`.
+- **Resolution branch finished and merged (68608969).** Misses 211 of 4,761, false errors 82 of
+  4,347; checkers FP 500 / FN 1,006; body 2,086 / 1,557; stable 956 / 830; 6,338 tests passed;
+  public corpus as projects.tsv (release build at 68608969). Ported: upper bounds through type
+  alias expansions, FirTypeInLhsOfCallableReferenceChecker, FirJavaGenericVarianceViolationTypeChecker,
+  FirProjectionsOnNonClassTypeArgumentChecker, INVISIBLE_SETTER by FirVisibilityChecker,
+  FirAmbiguousAnonymousTypeChecker, FirPackageOnLhsQualifierChecker, DSL markers on function types,
+  FirJvmPolymorphicSignatureCallChecker, ConeCannotInferValueParameterType, Java source classes
+  only through `<Name>.java`, type alias constructor visibility, deprecations of local class
+  members, ambiguous classifiers of a scope, CheckReceiverShadowedByContextParameter. The merged
+  `resolve_root_part_of_qualifier` was checked against FirTypeCandidateCollector (type parameters
+  are still not candidates). **Finding: 31 of its remaining misses are the runner's environment,
+  not ktrs:** the suites always use the full stdlib where upstream uses
+  `kotlin-stdlib-jvm-minimal-for-test` (23 smart-cast tests: `x.hashCode()` resolves to the stdlib
+  extension), no JSpecify jar, no mock JDK. A fourth agent, "Runner fidelity and inference misses"
+  (worktree from 68608969), reproduces upstream's test environment (minimal stdlib jar built by a
+  script, CI included), then takes the 26 real inference gaps (@NoInfer, PCLA, common supertype
+  with non-fixed variables, FirEnumEntryInitializationChecker, ...).
 - The agents were stopped twice by the API rate limit (three concurrent agents use up the window
   in about 70 minutes); they commit per cause, and resuming is `t3_thread_send` to the same thread
   (same worktree). Uncommitted work in a worktree survives only by luck.
