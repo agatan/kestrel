@@ -739,6 +739,8 @@ fn scored_factories_are_unique() {
 /// The factories scored in cases with Java sources: the Java-dependent JVM checkers. Other
 /// factories are not scored there (those cases were skipped before the JVM checkers were ported).
 const JAVA_FACTORIES: &[&str] = &[
+    // FirFieldAccessShadowedByInvisibleKotlinProperty
+    "JAVA_FIELD_SHADOWED_BY_KOTLIN_PROPERTY",
     // FirJvmConflictsChecker
     "CLASSIFIER_REDECLARATION",
     // FirPropertyHidesJavaFieldChecker
