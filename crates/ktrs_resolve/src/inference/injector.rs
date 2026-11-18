@@ -419,13 +419,13 @@ pub(crate) fn add_new_incorporated_constraint(state: &mut InjectorState<'_, '_, 
         let mut approximated = false;
         // TypeVariable <: type -> if TypeVariable <: subType => TypeVariable <: type
         if kind == ConstraintKind::Upper {
-            if let Some(sub_type) = approximator.approximate_to_sub_type(t, Conf::SubtypeCapturedTypesApproximation) {
+            if let Some(sub_type) = approximator.approximate_to_sub_type_in_inference(t, Conf::SubtypeCapturedTypesApproximation) {
                 target_type = sub_type;
                 approximated = true;
             }
         }
         if kind == ConstraintKind::Lower {
-            if let Some(super_type) = approximator.approximate_to_super_type(t, Conf::SubtypeCapturedTypesApproximation) {
+            if let Some(super_type) = approximator.approximate_to_super_type_in_inference(t, Conf::SubtypeCapturedTypesApproximation) {
                 // todo rethink error reporting for Any cases
                 target_type = super_type;
                 approximated = true;

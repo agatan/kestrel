@@ -607,7 +607,10 @@ impl JavaClassUseSiteMemberScope {
         let scopes: Vec<ScopeRef> = super_types.into_iter().filter_map(|t| ss.scope_for_supertype(t, class)).collect();
         let super_type_scopes = leak_slice(scopes);
         let override_checker = leak(JavaOverrideChecker::new(ss.env, Some(super_type_scopes), true));
-        let context = TypeIntersectionScopeContext::new(ss, &ss.intersection_override_checker, super_type_scopes, default_type(class), true);
+        // `overrideCheckerForIntersection = null`: the members of the supertypes are grouped by the
+        // class's own `JavaOverrideChecker` (erased signatures), so `Dictionary.get(Object)` and
+        // `Map.get(K)` are one group in `Hashtable`.
+        let context = TypeIntersectionScopeContext::new(ss, override_checker, super_type_scopes, default_type(class), true);
         let mut callable_names: NameSet = members.callables.keys().copied().collect();
         let mut classifier_names: NameSet = members.classifiers.keys().copied().collect();
         for s in super_type_scopes {
@@ -744,13 +747,15 @@ impl JavaClassUseSiteMemberScope {
         Some(super::synthetic::java_overridden_synthetic_property(self.class, property.name(), getter, setter, modality))
     }
 
+    /// `findGetterOverride` (`extra_params == 0`) / `findSetterOverride` (`extra_params == 1`): the
+    /// receiver and the context parameters of the property are leading value parameters of the
+    /// Java accessor (`checkValueParameters`, compared by their JVM descriptors).
     fn find_accessor_override(&self, property: CallableSymbol, name: &str, extra_params: usize, scope: Option<ScopeRef>) -> Option<CallableSymbol> {
+        let env = self.cx.ss.env;
         let sig = property.data().signature.get()?;
-        if sig.receiver.is_some() || !sig.context_parameters.is_empty() {
-            return None;
-        }
+        let receivers: Vec<TypeId> = sig.context_parameters.iter().map(|p| p.ty).chain(sig.receiver).collect();
         let property_type = property.data().return_type.get().copied();
-        let ctx = TypeContext::new(self.cx.ss.env);
+        let ctx = TypeContext::new(env);
         let mut candidates = Vec::new();
         if let Some(scope) = scope {
             scope.process_functions_by_name(Name::new(name), &mut |c| candidates.push(c));
@@ -759,7 +764,15 @@ impl JavaClassUseSiteMemberScope {
         }
         candidates.into_iter().find(|c| {
             let Some(csig) = c.data().signature.get() else { return false };
-            if c.kind() != CallableKind::Function || csig.value_parameters.len() != extra_params {
+            if c.kind() != CallableKind::Function || csig.value_parameters.len() != receivers.len() + extra_params {
+                return false;
+            }
+            let representation = |t: TypeId| super::jvm_signatures::jvm_descriptor_representation(env, t);
+            if receivers.iter().zip(&csig.value_parameters).any(|(r, p)| representation(*r) != representation(p.ty)) {
+                return false;
+            }
+            // `isAcceptableAsAccessorOverride`: no accessors with type parameters from Kotlin (KT-59038).
+            if !(c.data().origin.is_java() || java_member_info(*c).is_some() || enhanced_member_info(*c).is_some() || c.data().type_parameters.is_empty()) {
                 return false;
             }
             let rt = *c.data().return_type.get().expect("Java member return type");
@@ -768,7 +781,7 @@ impl JavaClassUseSiteMemberScope {
                 (0, Some(pt)) => ktrs_sema::typesystem::AbstractTypeChecker::is_subtype_of_ctx(ctx, rt, pt, false),
                 (_, Some(pt)) => {
                     rt.lower_bound_if_flexible().class_id() == Some(standard_class_ids().unit)
-                        && ktrs_sema::typesystem::AbstractTypeChecker::equal_types_ctx(ctx, csig.value_parameters[0].ty, pt, false, false)
+                        && ktrs_sema::typesystem::AbstractTypeChecker::equal_types_ctx(ctx, csig.value_parameters[receivers.len()].ty, pt, false, false)
                 }
                 _ => false,
             }
@@ -938,6 +951,16 @@ impl JavaClassMembersEnhancementScope {
                 None => Vec::new(),
             };
             self.cx.storage.enhanced(original, &overridden)
+        } else if let Some(accessors) = self.own_synthetic_property_accessors(original) {
+            // `FirSyntheticProperty`: its Java accessors are enhanced against the properties it overrides.
+            let overridden = self.use_site.direct_overridden_members(original, OverriddenKind::Property);
+            let getter = accessors.getter.expect("synthetic property getter");
+            let enhanced_getter = self.cx.storage.enhanced(getter, &overridden);
+            let enhanced_setter = accessors.setter.map(|s| self.cx.storage.enhanced(s, &overridden));
+            if enhanced_getter == getter && enhanced_setter == accessors.setter {
+                return original;
+            }
+            super::synthetic::java_overridden_synthetic_property_with_accessors(original, enhanced_getter, enhanced_setter)
         } else if kind == Some(OverriddenKind::Function) && self.is_enhanceable_intersection(original) {
             let overridden = self.use_site.direct_overridden_members(original, OverriddenKind::Function);
             enhanced_intersection_override(&self.cx.storage, original, &overridden)
@@ -948,6 +971,14 @@ impl JavaClassMembersEnhancementScope {
             self.enhanced_to_original.write().insert(enhanced, original);
         }
         enhanced
+    }
+
+    /// The accessors of a `FirJavaOverriddenSyntheticPropertySymbol` of this class.
+    fn own_synthetic_property_accessors(&self, s: CallableSymbol) -> Option<ktrs_sema::symbols::PropertyAccessors> {
+        if s.kind() != CallableKind::SyntheticProperty || s.data().id.class != Some(self.owner.class_id()) {
+            return None;
+        }
+        super::synthetic::synthetic_property_accessors(s)
     }
 
     /// `isEnhanceableIntersection`: an intersection override of this class (not an inherited

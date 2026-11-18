@@ -155,7 +155,11 @@ impl StandardOverrideChecker {
         if cs.value_parameters.len() != bs.value_parameters.len() {
             return false;
         }
-        // `isHiddenToOvercomeSignatureClash` is a Java-only attribute (Java facade).
+        // `isHiddenToOvercomeSignatureClash` (a renamed `charAt` copy next to a declared `get`; fake
+        // overrides copy the attribute of their original).
+        if crate::java::special::is_hidden_to_overcome_signature_clash(super::unwrap_fake_overrides(base_declaration)) {
+            return false;
+        }
         let Some(substitutor) = self.build_type_parameters_substitutor_if_compatible(override_candidate, base_declaration, false) else {
             return false;
         };
@@ -381,6 +385,15 @@ pub fn get_non_subsumed_non_phantom_overridden_symbols(members: &[MemberWithBase
     let flattened: Vec<MemberWithBaseScope> = members.iter().flat_map(|m| flatten_phantom_intersections_recursively(*m)).collect();
     let mut seen: FxHashSet<CallableSymbol> = FxHashSet::default();
     non_subsumed(&flattened).into_iter().filter(|m| seen.insert(unwrap_substitution_overrides(m.member))).collect()
+}
+
+/// `isTrivialIntersection()`: one non-subsumed member among the *direct* overridden members. An
+/// intersection override of a supertype is not unwrapped here: when it subsumes the other members
+/// (a Java class that inherits a class method and an interface default), the intersection is trivial.
+pub fn is_trivial_intersection(m: MemberWithBaseScope) -> bool {
+    let direct = get_direct_overridden_members_with_base_scope(m.base_scope, m.member);
+    let distinct: FxHashSet<CallableSymbol> = non_subsumed(&direct).iter().map(|o| unwrap_substitution_overrides(o.member)).collect();
+    distinct.len() == 1
 }
 
 /// `getNonSubsumedOverriddenSymbols()` of a member with its scope.

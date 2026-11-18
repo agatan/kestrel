@@ -427,6 +427,11 @@ pub trait ResolutionHost {
     /// (`returnExpressionsOfAnonymousFunction`) and the last statement of the body.
     fn analyze_lambda(&mut self, request: completion::LambdaAnalysisRequest) -> completion::LambdaAnalysisResult;
 
+    /// `FirAnonymousFunction.matchingParameterFunctionType` of the anonymous function `function`:
+    /// the expected type its lambda was analyzed with (the type of the parameter it is passed
+    /// for), `None` before its analysis.
+    fn matching_parameter_function_type(&self, function: ktrs_sema::symbols::CallableSymbol) -> Option<TypeId>;
+
     /// `BodyResolveContext.inferenceSession`: the PCLA session of the lambda being analyzed
     /// (`LambdaAnalysisRequest::pcla_session` while its body is resolved) or the delegate
     /// session of the delegated property being resolved; `None` for `FirInferenceSession.DEFAULT`.

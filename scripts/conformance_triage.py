@@ -7,9 +7,11 @@ Usage:
   scripts/conformance_triage.py REPORT [--top N] [--class stable] [--factory F] [--valid]
       [--lines FP|FN|all]
   scripts/conformance_triage.py --diff OLD NEW [--class stable]
+  scripts/conformance_triage.py REPORT --verdicts [--class stable]
 
 Classes (first match wins):
-  optin:<Feature>   a `LANGUAGE: +F` directive for a feature that is not stable in 2.4
+  optin:<Feature>   a `LANGUAGE: +F` or `LANGUAGE_FEATURE_TOGGLED: F` directive for a feature
+                    that is not stable in 2.4
                     (`sinceVersion` null or later than 2.4)
   optout:<Feature>  a `LANGUAGE: -F` directive for a feature stable by 2.4 (legacy behaviour)
   optinApi:<Ann>    the test opts into an experimental API that gates a language feature
@@ -21,6 +23,8 @@ Classes (first match wins):
   extraCheckers     WITH_EXTRA_CHECKERS / WITH_EXPERIMENTAL_CHECKERS (`-Wextra`)
   stable            everything else
 `--diff` compares two reports per factory and per class (lines that appeared / disappeared).
+`--verdicts` counts the `VERDICT false-error|missed-error` lines (checker suite) per class and
+lists the tests of the selected class.
 """
 
 import argparse
@@ -56,6 +60,7 @@ EXPERIMENTAL_DIRS = [
 ]
 
 RECORD = re.compile(r"^(FP|FN) (\S+) (\S+?):(\d+) `")
+VERDICT = re.compile(r"^VERDICT (false-error|missed-error|unmarked-error) (\S+)$")
 
 
 def feature_versions():
@@ -116,7 +121,9 @@ class Classifier:
             text = open(path, encoding="utf-8").read()
         except OSError as e:
             sys.exit(f"{path}: {e}")
-        for directive in re.findall(r"^// ?LANGUAGE:(.*)$", text, re.M):
+        # `LANGUAGE_FEATURE_TOGGLED: F` runs the base file with `F` enabled.
+        toggled = ["+" + f.strip() for f in re.findall(r"^// ?LANGUAGE_FEATURE_TOGGLED:(.*)$", text, re.M)]
+        for directive in re.findall(r"^// ?LANGUAGE:(.*)$", text, re.M) + toggled:
             for token in re.split(r"[\s,]+", directive.strip()):
                 if len(token) < 2 or token[0] not in "+-":
                     continue
@@ -203,6 +210,30 @@ def report(args):
                 print(f"{r[0]} {r[1]} {r[2]}:{r[3]} `{r[4][:80]}`")
 
 
+def verdicts(args):
+    cls = Classifier()
+    per = collections.defaultdict(lambda: collections.Counter())
+    sel = []
+    with open(args.report, encoding="utf-8") as f:
+        for line in f:
+            m = VERDICT.match(line.rstrip("\n"))
+            if not m:
+                continue
+            kind, test = m.groups()
+            rel = os.path.relpath(os.path.normpath(test), DIAG)
+            c = cls.classify(rel)
+            per[group(c)][kind] += 1
+            if not args.cls or group(c) == args.cls or c == args.cls:
+                sel.append((kind, rel, c))
+    print(f"| {'class':<14} | {'false-error':>11} | {'missed-error':>12} |")
+    print(f"|{'-' * 16}|{'-' * 13}|{'-' * 14}|")
+    for k in sorted(per, key=lambda k: -sum(per[k].values())):
+        print(f"| {k:<14} | {per[k]['false-error']:>11} | {per[k]['missed-error']:>12} |")
+    print()
+    for kind, rel, c in sorted(sel):
+        print(f"{kind} {c} {rel}")
+
+
 def records_by_cls(records, cls):
     return [(r, cls.classify(r[2])) for r in records]
 
@@ -241,6 +272,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("report", nargs="?")
     p.add_argument("--diff", nargs=2, metavar=("OLD", "NEW"))
+    p.add_argument("--verdicts", action="store_true", help="count and list the VERDICT lines")
     p.add_argument("--class", dest="cls", help="restrict the tables to one class (e.g. stable)")
     p.add_argument("--factory")
     p.add_argument("--valid", action="store_true",
@@ -251,6 +283,8 @@ def main():
     args = p.parse_args()
     if args.diff:
         diff(args)
+    elif args.verdicts and args.report:
+        verdicts(args)
     elif args.report:
         report(args)
     else:

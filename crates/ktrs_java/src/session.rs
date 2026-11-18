@@ -128,6 +128,8 @@ pub struct JavaModelSession {
     classpath: Classpath,
     external: Option<Box<dyn ExternalClassProvider>>,
     sources: Vec<SourceSlot>,
+    /// See [`JavaModelSession::finding_source_classes_by_file_name`].
+    source_classes_by_file_name: bool,
     index: OnceLock<std::result::Result<SourceIndex, String>>,
     binary_entries: RwLock<FxHashMap<ClassId, Option<BinaryEntry>>>,
     classes: RwLock<FxHashMap<ClassId, Arc<JavaClass>>>,
@@ -159,6 +161,7 @@ impl JavaModelSession {
                     parsed: OnceLock::new(),
                 })
                 .collect(),
+            source_classes_by_file_name: false,
             index: OnceLock::new(),
             binary_entries: RwLock::default(),
             classes: RwLock::default(),
@@ -166,6 +169,16 @@ impl JavaModelSession {
             direct_supertype_ids: RwLock::default(),
             type_use: RwLock::default(),
         }
+    }
+
+    /// Finds a top-level source class through the file named after it only, as kotlinc finds the
+    /// classes of a Java source root (KotlinCliJavaFileManager looks for `<Name>.java` in the
+    /// package directory): a class declared in a file of another name then does not exist, for
+    /// Kotlin code and for the Java signatures it reads (KT-4455). Without it every declared
+    /// class is found, as by javac.
+    pub fn finding_source_classes_by_file_name(mut self) -> Self {
+        self.source_classes_by_file_name = true;
+        self
     }
 
     pub fn classpath(&self) -> &Classpath {
@@ -338,9 +351,12 @@ impl JavaModelSession {
                         }
                         p = q.parent();
                     }
+                    let file_stem = self.sources[i].file.path.file_stem().and_then(|s| s.to_str());
                     let by_name = index.classes.entry(package).or_default();
                     for n in names {
-                        by_name.entry(n).or_default().push(i as u32);
+                        if !self.source_classes_by_file_name || file_stem == Some(n.as_str()) {
+                            by_name.entry(n).or_default().push(i as u32);
+                        }
                     }
                 }
                 Ok(index)

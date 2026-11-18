@@ -1,0 +1,2 @@
+error: usage.kt:7:23 [OVERLOAD_RESOLUTION_AMBIGUITY] Overload resolution ambiguity between candidates:
+error: usage.kt:7:32 [UNRESOLVED_REFERENCE] Unresolved reference 'load'.

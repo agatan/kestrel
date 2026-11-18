@@ -208,6 +208,9 @@ pub struct TypeRefNode<'a> {
     pub ty: Option<ktrs_sema::types::TypeId>,
     /// The type ref is nested in another one (a type argument or a function type part).
     pub nested: bool,
+    /// The type ref is a type argument written on an expression (a call, a qualifier): its
+    /// container is a `FirTypeProjectionWithVariance`.
+    pub expression_type_argument: bool,
 }
 
 /// An element of `containingDeclarations`.
@@ -241,8 +244,11 @@ pub struct CheckerContext<'a> {
     pub containing_exprs: Vec<ExprId>,
     /// `isContractBody`.
     pub is_contract_body: bool,
-    /// Enclosing inline function (`inlineFunctionBodyContext` is non-null), if any.
+    /// Enclosing inline function (`inlinableParameterContext` is non-null), if any.
     pub inline_function: Option<CallableSymbol>,
+    /// `inlineFunctionBodyContext` is null inside [`Self::inline_function`]
+    /// (`suppressInlineFunctionBodyContext`: the default value of a `noinline` parameter).
+    pub inline_body_suppressed: bool,
     /// Experimentalities of the callables the file references (opt-in checker).
     pub opt_in: crate::checkers::expression::opt_in::Memo,
     /// RestrictsSuspension receiver types, shared by accesses of this file.

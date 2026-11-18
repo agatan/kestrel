@@ -122,8 +122,8 @@ fn synchronized(ctx: &CheckerContext<'_>, arena: Arena<'_>, t: Target, reporter:
     let class_status = ctx.r.class_status(class);
     match ctx.r.class_kind(class) {
         Some(ClassKind::Interface) => reporter.report(source, "SYNCHRONIZED_IN_INTERFACE", vec![]),
-        Some(ClassKind::AnnotationClass) => reporter.report(source, "SYNCHRONIZED_IN_ANNOTATION", vec![]),
-        _ if class_status.has(sf::VALUE_CLASS) || class_status.has(sf::INLINE) => reporter.report(source, "SYNCHRONIZED_ON_VALUE_CLASS", vec![]),
+        Some(ClassKind::AnnotationClass) => reporter.report_deprecation(source, "SYNCHRONIZED_IN_ANNOTATION", vec![], ctx.language()),
+        _ if class_status.has(sf::VALUE_CLASS) || class_status.has(sf::INLINE) => reporter.report_deprecation(source, "SYNCHRONIZED_ON_VALUE_CLASS", vec![], ctx.language()),
         _ if status.modality == Modality::Abstract => reporter.report(source, "SYNCHRONIZED_ON_ABSTRACT", vec![]),
         _ => {}
     }

@@ -126,9 +126,11 @@ impl<'c, 'a> Collector<'c, 'a> {
         self.ctx.containing_declarations.push(Containing { arena, id, decl, symbol });
         let callable = node.callable();
         let saved_inline = self.ctx.inline_function;
+        let saved_body_suppressed = self.ctx.inline_body_suppressed;
         if let Some(c) = callable {
             if is_inline(c, &self.ctx) {
                 self.ctx.inline_function = Some(c);
+                self.ctx.inline_body_suppressed = false;
             }
         }
         for &a in &decl.annotations {
@@ -230,7 +232,14 @@ impl<'c, 'a> Collector<'c, 'a> {
             DeclKind::Field { initializer, .. } => self.visit_code(arena, *initializer),
             DeclKind::ValueParameter(p) => {
                 if let Some(d) = p.default_value {
+                    // `shouldSuppressInlineContextAt`: a lambda that is the default value of a
+                    // `noinline` parameter is not part of the inline function's body.
+                    let suppress = p.is_noinline
+                        && super::expression::type_mismatch::code_root(&self.ctx, arena, d).is_some_and(|root| matches!(root.expr.kind, ExprKind::AnonymousFunction(_)));
+                    let saved = self.ctx.inline_body_suppressed;
+                    self.ctx.inline_body_suppressed = saved || suppress;
                     self.visit_code(arena, d);
+                    self.ctx.inline_body_suppressed = saved;
                 }
             }
             DeclKind::TypeParameter(tp) => {
@@ -271,6 +280,7 @@ impl<'c, 'a> Collector<'c, 'a> {
             }
         }
         self.ctx.inline_function = saved_inline;
+        self.ctx.inline_body_suppressed = saved_body_suppressed;
         self.ctx.containing_declarations.pop();
     }
 
@@ -325,10 +335,10 @@ impl<'c, 'a> Collector<'c, 'a> {
     // ------------------------------------------------------------------------------ types
 
     fn visit_type_ref(&mut self, arena: Arena<'a>, id: TypeRefId, header_type: Option<TypeId>) {
-        self.visit_type_ref_in(arena, id, header_type, false);
+        self.visit_type_ref_in(arena, id, header_type, false, false);
     }
 
-    fn visit_type_ref_in(&mut self, arena: Arena<'a>, id: TypeRefId, header_type: Option<TypeId>, nested: bool) {
+    fn visit_type_ref_in(&mut self, arena: Arena<'a>, id: TypeRefId, header_type: Option<TypeId>, nested: bool, expression_type_argument: bool) {
         let tr = arena.type_ref(id);
         if matches!(tr.kind, TypeRefKind::Implicit | TypeRefKind::ImplicitBuiltin(_) | TypeRefKind::ImplicitNullableAny) {
             return;
@@ -339,7 +349,7 @@ impl<'c, 'a> Collector<'c, 'a> {
             return;
         }
         let ty = tr.ty.or(header_type);
-        let node = TypeRefNode { arena, id, type_ref: tr, ty, nested };
+        let node = TypeRefNode { arena, id, type_ref: tr, ty, nested, expression_type_argument };
         for c in &self.checkers.types.type_ref {
             c(&self.ctx, &node, &mut self.reporter);
         }
@@ -347,7 +357,7 @@ impl<'c, 'a> Collector<'c, 'a> {
             self.visit_expr(arena, a);
         }
         for (nested, nested_ty) in nested_types(arena, id, ty) {
-            self.visit_type_ref_in(arena, nested, nested_ty, true);
+            self.visit_type_ref_in(arena, nested, nested_ty, true, false);
         }
     }
 
@@ -509,7 +519,7 @@ impl<'c, 'a> Collector<'c, 'a> {
         let type_args = |s: &mut Self, args: &[TypeProjectionRef]| {
             for a in args {
                 match a {
-                    TypeProjectionRef::Invariant(t, _) | TypeProjectionRef::In(t, _) | TypeProjectionRef::Out(t, _) => s.visit_type_ref(arena, *t, None),
+                    TypeProjectionRef::Invariant(t, _) | TypeProjectionRef::In(t, _) | TypeProjectionRef::Out(t, _) => s.visit_type_ref_in(arena, *t, None, false, true),
                     TypeProjectionRef::Star(_) | TypeProjectionRef::Placeholder(_) => {}
                 }
             }

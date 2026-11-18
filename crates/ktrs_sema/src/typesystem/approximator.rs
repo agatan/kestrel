@@ -259,6 +259,23 @@ impl<'a> ConeTypeApproximator<'a> {
         self.approximate_to_sub_type_with_caches(t, conf, None)
     }
 
+    /// `AbstractTypeApproximator.approximateToSuperType(type, conf)` as the inference code of
+    /// `compiler/resolution.common` calls it (ResultTypeResolver, ConstraintInjector,
+    /// NewConstraintSystemImpl): their types are `KotlinTypeMarker`s, so the call binds to the base
+    /// method and never to `ConeTypeApproximator`'s overload with `fastPathSkipApproximation`. The
+    /// difference shows on types without captured types or ILTs that still change, e.g. an
+    /// intersection in a contravariant position (`Comparable<String & Int>` becomes `Comparable<*>`
+    /// when a type variable is fixed).
+    pub fn approximate_to_super_type_in_inference(&self, t: TypeId, conf: Conf) -> Option<TypeId> {
+        self.approximate_to_super_type_with_caches(t, conf, None)
+    }
+
+    /// `AbstractTypeApproximator.approximateToSubType(type, conf)`, see
+    /// [`Self::approximate_to_super_type_in_inference`].
+    pub fn approximate_to_sub_type_in_inference(&self, t: TypeId, conf: Conf) -> Option<TypeId> {
+        self.approximate_to_sub_type_with_caches(t, conf, None)
+    }
+
     /// `AbstractTypeApproximator.approximateToSuperType(type, conf, caches)`.
     pub fn approximate_to_super_type_with_caches(&self, t: TypeId, conf: Conf, caches: Option<&mut TypeApproximatorCachesPerConfiguration>) -> Option<TypeId> {
         let depth = -(self.ctx.type_depth_for_approximation(t) as i64);

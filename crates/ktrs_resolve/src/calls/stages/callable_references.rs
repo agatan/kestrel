@@ -39,11 +39,13 @@ pub fn create_kproperty_type(receiver_type: Option<TypeId>, return_type: TypeId,
 /// `FirCallableReferenceLhsResolver.resolveLhsAsType`: the LHS of `T::foo` as a type when it is
 /// a qualifier of a non-object class (`FirTypeResolverImpl.resolveTypeOnDoubleColonLhs`). The type
 /// is built from the qualifier's own symbol, so a type alias keeps the arguments it fixes
-/// (`typealias P = Pair<String, Int>`; `P::first`); arguments not written are star projections, or
-/// the type parameter itself for a local class capturing a type parameter of its enclosing
-/// function. Not ported: the implicit outer-class arguments of inner classes
-/// (`ProperSupportOfInnerClassesInCallableReferenceLHS`, 2.5: `matchQualifierPartsAndClassesForLhs`,
-/// `addImplicitTypeArguments`).
+/// (`typealias P = Pair<String, Int>`; `P::first`). The arguments are those written on the
+/// qualifier and on its explicit parents, in this order (`FirResolvedQualifier.typeArguments`);
+/// those not written are star projections, or the type parameter itself for a local class
+/// capturing a type parameter of its enclosing function. Not ported: the implicit outer-class
+/// arguments of inner classes (`ProperSupportOfInnerClassesInCallableReferenceLHS`, 2.5:
+/// `matchQualifierPartsAndClassesForLhs`, `addImplicitTypeArguments`). The diagnostics of the
+/// LHS are those of `checkers::expression::type_in_lhs_of_callable_reference`.
 pub fn resolve_lhs_as_type(host: &dyn ResolutionHost, reference: ExprRef) -> Option<CallableReferenceLhsAsType> {
     let ExprKind::CallableReference(info) = host.expr_kind(reference) else { return None };
     let lhs = info.explicit_receiver?;
@@ -58,12 +60,19 @@ pub fn resolve_lhs_as_type(host: &dyn ResolutionHost, reference: ExprRef) -> Opt
     }
     let symbol = q.symbol?;
     let is_local = symbol.class_id().is_local();
+    let mut type_arguments = q.type_arguments.clone();
+    let mut parent = q.explicit_parent;
+    while let Some(p) = parent {
+        let ExprKind::ResolvedQualifier(pq) = host.expr_kind(p) else { break };
+        type_arguments.extend(pq.type_arguments.iter().copied());
+        parent = pq.explicit_parent;
+    }
     let args: Args = symbol
         .data()
         .type_parameters
         .iter()
         .enumerate()
-        .map(|(i, p)| match q.type_arguments.get(i) {
+        .map(|(i, p)| match type_arguments.get(i) {
             Some(t) => Projection::Invariant(*t),
             None if is_local && !matches!(p.data().owner.get(), Some(ktrs_sema::symbols::TypeParamOwner::Class(_) | ktrs_sema::symbols::TypeParamOwner::TypeAlias(_))) => {
                 Projection::Invariant(TypeId::type_parameter(*p, false))

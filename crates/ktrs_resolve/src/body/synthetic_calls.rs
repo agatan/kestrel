@@ -313,7 +313,16 @@ impl BodyResolver {
         let diagnostic = match self.callee_of(fake) {
             Some(Reference::ConeError { diagnostic, .. }) => *diagnostic,
             Some(Reference::ResolvedError(e)) => e.diagnostic,
-            _ => return id,
+            // `resultingCall.arguments[0]`: a SAM-converted lambda is wrapped into the conversion
+            // (`wrapInFunctionTypeConversionExpression`), typed with the SAM type with the
+            // nullability of the lambda (the parameter type has no type variables to substitute).
+            _ => {
+                let sam_type = candidate.and_then(|c| c.sam_conversion_infos_of_arguments.borrow().iter().find(|(e, _)| *e == er).map(|(_, info)| info.sam_type));
+                let Some(sam_type) = sam_type else { return id };
+                let ty = self.ctx.with_nullability(sam_type, false);
+                let source = self.e(id).source;
+                return self.alloc(source, ExprKind::FunctionTypeConversion { expression: id, kind: ktrs_sema::hir::FunctionConversionKind::SamConversion }, Some(ty));
+            }
         };
         // `withAdaptedError`: a type mismatch of the whole lambda is reported by checkers on the
         // lambda with its own type; other errors wrap the lambda into an error expression.

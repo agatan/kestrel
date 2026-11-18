@@ -656,52 +656,79 @@ pub fn resolve_root_part_of_qualifier(host: &dyn ResolutionHost, name: Name, sou
             _ => None,
         })
         .collect();
-    let visible: std::cell::Cell<Option<ClassSymbol>> = std::cell::Cell::new(None);
-    let invisible: std::cell::Cell<Option<ClassSymbol>> = std::cell::Cell::new(None);
-    let offer = |c: ClassSymbol| {
-        if visible.get().is_some() {
-            return;
+    // `scope.getUnambiguousCandidate(name)` for each scope, innermost first: the candidates of a
+    // scope with its best applicability (`FirTypeCandidateCollector`: RESOLVED, else
+    // K2_VISIBILITY_ERROR, else HIDDEN for `@Deprecated(level = HIDDEN)`); several of them are an
+    // ambiguity, and the scope gives no qualifier. The first scope with a single resolved
+    // candidate wins; else the first single unsuccessful one is taken (`firstUnsuccessful`).
+    let api_version = s.resolver.language(s.session).language_version;
+    let unambiguous = |candidates: Vec<ClassSymbol>| -> Option<(ClassSymbol, CandidateApplicability)> {
+        let mut visible: Vec<ClassSymbol> = Vec::new();
+        let mut invisible: Vec<ClassSymbol> = Vec::new();
+        let mut hidden: Vec<ClassSymbol> = Vec::new();
+        for c in candidates {
+            let list = if super::symbol_utils::is_class_deprecated_hidden(c, api_version) {
+                &mut hidden
+            } else if crate::visibility::is_class_visible(s.resolver, s.session, host.file(), &containing, c) {
+                &mut visible
+            } else {
+                &mut invisible
+            };
+            if !list.contains(&c) {
+                list.push(c);
+            }
         }
-        if crate::visibility::is_class_visible(s.resolver, s.session, host.file(), &containing, c) {
-            visible.set(Some(c));
-        } else if invisible.get().is_none() {
-            invisible.set(Some(c));
+        let (mut best, applicability) = if !visible.is_empty() {
+            (visible, CandidateApplicability::Resolved)
+        } else if !invisible.is_empty() {
+            (invisible, CandidateApplicability::K2VisibilityError)
+        } else {
+            (hidden, CandidateApplicability::Hidden)
+        };
+        crate::type_resolver::filter_out_ambiguous_typealiases(&mut best, |c| Some(c.class_id()));
+        match best[..] {
+            [single] => Some((single, applicability)),
+            _ => None,
         }
     };
+    let mut scopes: Vec<Vec<ClassSymbol>> = Vec::new();
     for local in context.local_scopes().iter().rev() {
-        local.process_classifiers_by_name(name, &mut |c| offer(c));
-        if visible.get().is_some() {
-            break;
+        let mut found = Vec::new();
+        local.process_classifiers_by_name(name, &mut |c| found.push(c));
+        scopes.push(found);
+    }
+    for element in context.non_local_tower_data_elements().iter().rev() {
+        let mut found = Vec::new();
+        match &element.scope {
+            Some(TowerScope::Classifier(scope)) => scope.process_classifiers_by_name_with_substitution(s.resolver, s.session, name, &mut |c, _| {
+                if let crate::scopes::ScopeClassifier::Class(c) = c {
+                    found.push(c);
+                }
+            }),
+            Some(TowerScope::Member(m)) => m.process_classifiers_by_name_with_substitution(name, &mut |c, _| {
+                if let crate::member_scopes::ClassifierSymbol::Class(c) = c {
+                    found.push(c);
+                }
+            }),
+            Some(TowerScope::Local(l)) => l.process_classifiers_by_name(name, &mut |c| found.push(c)),
+            None => {}
+        }
+        scopes.push(found);
+    }
+    let mut first_unsuccessful: Option<(ClassSymbol, CandidateApplicability)> = None;
+    for found in scopes {
+        match unambiguous(found) {
+            Some((c, CandidateApplicability::Resolved)) => return Some((build_resolved_qualifier_for_class(host, c, source, None, type_arguments), CandidateApplicability::Resolved)),
+            Some(unsuccessful) => {
+                first_unsuccessful.get_or_insert(unsuccessful);
+            }
+            None => {}
         }
     }
-    if visible.get().is_none() {
-        for element in context.non_local_tower_data_elements().iter().rev() {
-            match &element.scope {
-                Some(TowerScope::Classifier(scope)) => scope.process_classifiers_by_name_with_substitution(s.resolver, s.session, name, &mut |c, _| {
-                    if let crate::scopes::ScopeClassifier::Class(c) = c {
-                        offer(c);
-                    }
-                }),
-                Some(TowerScope::Member(m)) => m.process_classifiers_by_name_with_substitution(name, &mut |c, _| {
-                    if let crate::member_scopes::ClassifierSymbol::Class(c) = c {
-                        offer(c);
-                    }
-                }),
-                Some(TowerScope::Local(l)) => l.process_classifiers_by_name(name, &mut |c| offer(c)),
-                None => {}
-            }
-            if visible.get().is_some() {
-                break;
-            }
-        }
-    }
-    if let Some(c) = visible.get() {
-        return Some((build_resolved_qualifier_for_class(host, c, source, None, type_arguments), CandidateApplicability::Resolved));
-    }
-    if let Some(c) = invisible.get() {
+    if let Some((c, applicability)) = first_unsuccessful {
         let mut qualifier = build_resolved_qualifier_for_class(host, c, source, None, type_arguments);
-        qualifier.visibility_error = true;
-        return Some((qualifier, CandidateApplicability::K2VisibilityError));
+        qualifier.visibility_error = applicability == CandidateApplicability::K2VisibilityError;
+        return Some((qualifier, applicability));
     }
     continue_qualifier_in_package(host, FqName::ROOT, name, source, None).filter(|(q, _)| is_used_as_receiver || q.symbol.is_none())
 }

@@ -96,7 +96,7 @@ impl JavaSourceSymbolProvider {
         sources: Vec<JavaSourceFile>,
         external: Option<Box<dyn ExternalClassProvider>>,
     ) -> JavaSourceSymbolProvider {
-        let model = JavaModelSession::new(same_roots(classpath), sources, external);
+        let model = JavaModelSession::new(same_roots(classpath), sources, external).finding_source_classes_by_file_name();
         JavaSourceSymbolProvider {
             facade: JavaFacade::new(model, FacadeKind::Source(session)),
         }

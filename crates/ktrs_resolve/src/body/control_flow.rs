@@ -373,9 +373,13 @@ impl BodyResolver {
         }
         let result_type = self.resolved_type(id);
         if !matches!(result_type.kind(), ktrs_sema::types::TypeKind::TypeVariable { .. }) && self.ctx.can_be_null(result_type, false) {
-            let rhs_type = self.resolved_type(r);
+            let rhs_type = self.resolved_type(r).refined_type_for_data_flow_or_self();
             if !self.ctx.can_be_null(rhs_type, false) {
                 let t = self.ctx.make_definitely_not_null_or_not_null(result_type, false);
+                self.set_ty(id, t);
+            } else if matches!(rhs_type.kind(), ktrs_sema::types::TypeKind::Flexible { lower, .. } if !self.ctx.can_be_null(*lower, false)) {
+                // `isFlexibleWithNotNullable`: `a ?: javaField` keeps the flexibility of the rhs.
+                let t = self.make_flexible_type_with_not_nullable_lower_bound(result_type);
                 self.set_ty(id, t);
             }
         }
@@ -402,6 +406,23 @@ impl BodyResolver {
             None => session.with_common_system(update),
         };
         self.set_ty(id, updated);
+    }
+
+    /// `makeConeFlexibleTypeWithNotNullableLowerBound` (of a type that can be null).
+    fn make_flexible_type_with_not_nullable_lower_bound(&self, t: TypeId) -> TypeId {
+        use ktrs_sema::types::TypeKind;
+        match t.kind() {
+            TypeKind::DefinitelyNotNull { .. } => panic!("definitely not-null elvis result type {t:?} can be null"),
+            TypeKind::Flexible { lower, upper } => {
+                if !self.ctx.can_be_null(*lower, false) {
+                    t
+                } else {
+                    TypeId::flexible(self.ctx.make_definitely_not_null_or_not_null(*lower, false), *upper)
+                }
+            }
+            TypeKind::Intersection { .. } => ktrs_sema::typesystem::type_utils::intersection_map_types(t, |x| self.make_flexible_type_with_not_nullable_lower_bound(x)),
+            _ => TypeId::flexible(self.ctx.make_definitely_not_null_or_not_null(t, false), t),
+        }
     }
 
     /// `computeResolutionModeForElvisLhs`.

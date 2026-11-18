@@ -10,7 +10,7 @@ use ktrs_sema::hir::{ClassKind, DeclKind, Desugaring, Modality, SrcKind};
 use ktrs_sema::symbols::{status_flags, CallableKind, CallableSymbol, ClassSymbol};
 
 use crate::checkers::context::{CheckerContext, DeclNode, Reporter};
-use crate::member_scopes::override_checker::{get_non_subsumed_overridden_symbols, is_method_of_any};
+use crate::member_scopes::override_checker::{get_non_subsumed_overridden_symbols, is_method_of_any, is_trivial_intersection};
 use crate::member_scopes::{self, is_delegated, is_intersection_override, MemberWithBaseScope, ScopeRef};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -53,8 +53,9 @@ fn subject_to_many_not_implemented(ctx: &CheckerContext<'_>, symbols: &[Callable
 fn implementation_status(ctx: &CheckerContext<'_>, s: CallableSymbol, class: ClassSymbol, scope: ScopeRef, env: &dyn crate::member_scopes::ScopeEnv) -> Status {
     let containing = containing_class(ctx, s);
     if is_intersection_override(s) {
-        let non_subsumed = get_non_subsumed_overridden_symbols(MemberWithBaseScope { member: s, base_scope: scope });
-        let trivial = non_subsumed.len() <= 1;
+        let member = MemberWithBaseScope { member: s, base_scope: scope };
+        let non_subsumed = get_non_subsumed_overridden_symbols(member);
+        let trivial = is_trivial_intersection(member);
         if containing == Some(class) && !trivial && subject_to_many_not_implemented(ctx, &non_subsumed) {
             return Status::AmbiguouslyInherited;
         }

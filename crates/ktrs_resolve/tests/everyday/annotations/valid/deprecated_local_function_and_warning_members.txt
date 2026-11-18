@@ -1,0 +1,1 @@
+warning: 14:44 [DEPRECATION] 'fun old(value: Int): String' is deprecated. Use wide().

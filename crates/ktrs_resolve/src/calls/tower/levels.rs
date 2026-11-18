@@ -3,7 +3,7 @@
 //! (Copyright 2010-2026 JetBrains s.r.o. and Kotlin Programming Language contributors, Apache
 //! License 2.0). Modified: translated to Rust.
 //!
-//! Not supported yet: imported members of objects (`importedFromObjectOrStaticData`), backing
+//! Not supported yet: backing
 //! field candidates of `field`, companion extensions, `FirActualizingScope`, type alias
 //! constructors (the expanded class's constructors are used) and SAM constructors.
 
@@ -249,12 +249,14 @@ fn tower_scope_callables(scope: &TowerScope, name: Name, functions: bool, f: &mu
     }
 }
 
-fn importing_scope_callables(ctx: &TowerContext<'_>, scope: &Scope, name: Name, functions: bool, f: &mut dyn FnMut(CallableSymbol)) {
+/// The callables of an importing scope with the class each member of an object or static was
+/// imported through (`importedFromObjectOrStaticData.objectClassId`).
+fn importing_scope_callables(ctx: &TowerContext<'_>, scope: &Scope, name: Name, functions: bool, f: &mut dyn FnMut(CallableSymbol, Option<ClassSymbol>)) {
     let s = ctx.host.session();
-    scope.process_callables_by_name(s.resolver, s.session, Some(s.scope_session), name, &mut |c| {
+    scope.process_callables_by_name(s.resolver, s.session, Some(s.scope_session), name, &mut |c, imported_from| {
         let ok = if functions { is_function_symbol(c) } else { is_variable_symbol(c) };
         if ok {
-            f(c)
+            f(c, imported_from)
         }
     });
 }
@@ -307,15 +309,15 @@ impl TowerLevel {
             }
             TowerLevel::ScopeBased { scope, given_extension_receiver, with_hide_members_only, constructor_filter, dispatch_receiver_for_statics } => {
                 let scope = names.scope(scope);
-                let mut symbols: Vec<CallableSymbol> = Vec::new();
-                process_constructors_by_name(ctx, scope, info, *constructor_filter, &mut |c| symbols.push(c));
+                let mut symbols: Vec<(CallableSymbol, Option<ClassSymbol>)> = Vec::new();
+                process_constructors_by_name(ctx, scope, info, *constructor_filter, &mut |c| symbols.push((c, None)));
                 match scope {
-                    TowerScope::Classifier(s) => importing_scope_callables(ctx, s, info.name, true, &mut |c| symbols.push(c)),
-                    other => tower_scope_callables(other, info.name, true, &mut |c| symbols.push(c)),
+                    TowerScope::Classifier(s) => importing_scope_callables(ctx, s, info.name, true, &mut |c, from| symbols.push((c, from))),
+                    other => tower_scope_callables(other, info.name, true, &mut |c| symbols.push((c, None))),
                 }
                 let empty = symbols.is_empty();
-                for c in symbols {
-                    consume_callable_candidate(ctx, scope, c, given_extension_receiver.as_ref(), *with_hide_members_only, dispatch_receiver_for_statics.as_ref(), consumer);
+                for (c, imported_from) in symbols {
+                    consume_callable_candidate(ctx, scope, c, imported_from, given_extension_receiver.as_ref(), *with_hide_members_only, dispatch_receiver_for_statics.as_ref(), consumer);
                 }
                 if empty {
                     ProcessResult::ScopeEmpty
@@ -333,14 +335,14 @@ impl TowerLevel {
             }
             TowerLevel::ScopeBased { scope, given_extension_receiver, with_hide_members_only, dispatch_receiver_for_statics, .. } => {
                 let scope = names.scope(scope);
-                let mut symbols: Vec<CallableSymbol> = Vec::new();
+                let mut symbols: Vec<(CallableSymbol, Option<ClassSymbol>)> = Vec::new();
                 match scope {
-                    TowerScope::Classifier(s) => importing_scope_callables(ctx, s, info.name, false, &mut |c| symbols.push(c)),
-                    other => tower_scope_callables(other, info.name, false, &mut |c| symbols.push(c)),
+                    TowerScope::Classifier(s) => importing_scope_callables(ctx, s, info.name, false, &mut |c, from| symbols.push((c, from))),
+                    other => tower_scope_callables(other, info.name, false, &mut |c| symbols.push((c, None))),
                 }
                 let empty = symbols.is_empty();
-                for c in symbols {
-                    consume_callable_candidate(ctx, scope, c, given_extension_receiver.as_ref(), *with_hide_members_only, dispatch_receiver_for_statics.as_ref(), consumer);
+                for (c, imported_from) in symbols {
+                    consume_callable_candidate(ctx, scope, c, imported_from, given_extension_receiver.as_ref(), *with_hide_members_only, dispatch_receiver_for_statics.as_ref(), consumer);
                 }
                 if empty {
                     ProcessResult::ScopeEmpty
@@ -461,6 +463,7 @@ fn consume_callable_candidate(
     ctx: &mut TowerContext<'_>,
     scope: &TowerScope,
     candidate: CallableSymbol,
+    imported_from: Option<ClassSymbol>,
     given_extension_receiver: Option<&ReceiverValue>,
     with_hide_members_only: bool,
     dispatch_receiver_for_statics: Option<&StaticsReceiver>,
@@ -476,16 +479,9 @@ fn consume_callable_candidate(
     if has_extension_receiver(candidate) != receiver_expected {
         return;
     }
-    // `importedFromObjectOrStaticData`: members of objects imported by name are called on the
-    // object (an implicit qualifier).
-    let imported_object = match scope {
-        TowerScope::Classifier(Scope::ExplicitSimpleImporting(_) | Scope::ExplicitStarImporting(_)) if !su::is_static(candidate) => candidate
-            .data()
-            .dispatch_class
-            .and_then(|c| ctx.host.session().resolver.class_like(ctx.host.session().session, c))
-            .filter(|c| su::class_kind(*c) == Some(ClassKind::Object)),
-        _ => None,
-    };
+    // `importedFromObjectOrStaticData`: members of objects and statics imported by name are called
+    // on the class they were imported through (an implicit qualifier).
+    let imported_from = imported_from.filter(|c| matches!(c.data().like, ClassLikeKind::Class(_)));
     // `candidate is FirBackingFieldSymbol`: the dispatch receiver of the property's class.
     let backing_field_receiver = if matches!(scope, TowerScope::Local(_)) && candidate.kind() == CallableKind::Field {
         candidate.data().dispatch_class.and_then(|owner| {
@@ -498,8 +494,8 @@ fn consume_callable_candidate(
     };
     let dispatch_receiver = if let Some(r) = backing_field_receiver {
         Some(AtomExpr::Implicit { ty: r.ty(), value: r })
-    } else if let Some(object) = imported_object {
-        Some(AtomExpr::Expr(ctx.implicit_qualifier(object)))
+    } else if let Some(class) = imported_from {
+        Some(AtomExpr::Expr(ctx.implicit_qualifier(class)))
     } else if candidate.kind() != CallableKind::Constructor && su::is_static(candidate) {
         dispatch_receiver_for_statics.map(|s| match s {
             StaticsReceiver::Explicit(ExplicitReceiver::Expr(e)) => AtomExpr::Expr(*e),
