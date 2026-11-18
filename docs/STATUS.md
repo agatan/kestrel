@@ -60,6 +60,21 @@ blocking.**
   package-private base, `fun interface` lambdas outside calls, flexible elvis smart casts,
   VIRTUAL_MEMBER_HIDDEN on invisible members, hidden renamed `charAt` copies (CharBuffer), Java
   records implementing generic interfaces, narrowed Java getters, `noinline` default lambdas.
+- **Integration merge b4241d23 (2026-11-18 midday; the three agents' commits so far).** Checker
+  suite: kotlinc accepts 4,347, ktrs false errors 82; kotlinc rejects 4,761, ktrs misses 216 (was
+  375; 512 before the metric fix); FP 501 / FN 1,015 / CRASH 5. Body 2,090 / 1,565 / 3; stable
+  960 / 838 / 3. Workspace 6,338 passed; everyday corpus 678/679, 977/981, 0 false alarms on 293
+  valid cases. **Not run on the merged tree: public corpus, mutants.** Blessed with the merge and
+  assigned back: false WRONG_ANNOTATION_TARGET_WITH_USE_SITE_TARGET on `@all:`
+  (`annotationAllUseSiteTargetCompilable.kt`, a false-error test) and on misplaced file
+  annotations, NOT_YET_SUPPORTED_IN_INLINE in `tests/headerMode`, two ARGUMENT_TYPE_MISMATCH in
+  `annotations/suppressInAnnotation.kt` (declaration agent); UPPER_BOUND_VIOLATED_IN_TYPEALIAS_EXPANSION
+  lines in two LANGUAGE-directive tests (resolution agent). `resolve_root_part_of_qualifier` was
+  merged by hand from two branches (per-scope unambiguous candidates + HIDDEN applicability); the
+  resolution agent checks it against `FirTypeCandidateCollector`.
+- The agents were stopped twice by the API rate limit (three concurrent agents use up the window
+  in about 70 minutes); they commit per cause, and resuming is `t3_thread_send` to the same thread
+  (same worktree). Uncommitted work in a worktree survives only by luck.
 - **Running (three worktree agents, merged by the coordinator; re-measure and bless after each):**
   1. `t3/declaration-checker-verdicts`: the 202 tests of `/private/tmp/claude-501/ktrs-plan/declarations.txt`
      (annotations, contracts, redeclarations, type parameter bounds, overrides, inline, JVM
