@@ -1672,7 +1672,5 @@ VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/properties/ba
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/properties/backingField/explicitBackingFieldTypeVarianceProblem.kt x1
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/properties/backingField/explicitBackingFieldWithJvmField.kt x1
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/properties/backingField/explicitFieldsInitializerTypeMismatch.kt x1
-VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/typealias/upperBoundViolated.kt x1
-VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/typealias/upperBoundViolated2.kt x1
 VERDICT unmarked-error compiler/testData/diagnostics/tests/callableReference/function/longQualifiedNameGeneric.kt x1
 VERDICT unmarked-error compiler/testData/diagnostics/tests/generics/capturedParameters/localWithTypeParameter.kt x1

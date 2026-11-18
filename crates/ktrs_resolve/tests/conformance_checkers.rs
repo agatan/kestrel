@@ -901,9 +901,15 @@ fn checkers_conformance() {
                         // `FRONTEND` means rejected only when the markup expects an error (factory
                         // table severities, deprecation factories by their `_ERROR` form, and the
                         // parser's SYNTAX) or `DIAGNOSTICS: -F` hides an error factory from it.
+                        // OTHER_ERROR_WITH_REASON is not an error of the compiler: only the test
+                        // handler reports it (`FirDiagnosticsHandler` runs
+                        // `LossDiagnosticCollectorComponent` over files without errors;
+                        // `collectLostDiagnosticsOnFile` has no other caller). kotlinc 2.4.21 compiles
+                        // `testsWithStdLib/typealias/upperBoundViolated{,2}.kt` with a warning.
                         let is_error = |name: &str| {
                             name == "SYNTAX"
-                                || ktrs_resolve::checkers::factory::find(name).is_some_and(|f| f.severity == ktrs_resolve::checkers::factory::FactorySeverity::Error)
+                                || name != "OTHER_ERROR_WITH_REASON"
+                                    && ktrs_resolve::checkers::factory::find(name).is_some_and(|f| f.severity == ktrs_resolve::checkers::factory::FactorySeverity::Error)
                         };
                         let markup_has_error = case.expected.iter().any(|d| is_error(&d.name)) || disabled.iter().any(|d| is_error(d));
                         if let Some(kotlinc) = ktrs_conformance::shard::kotlinc_verdict(&text, markup_has_error) {
