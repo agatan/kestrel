@@ -1,0 +1,1 @@
+error: 9:5 [ERROR_IN_CONTRACT_DESCRIPTION] Error in contract description: Empty contract block is not allowed.

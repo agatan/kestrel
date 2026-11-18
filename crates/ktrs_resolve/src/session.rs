@@ -63,6 +63,8 @@ pub struct LanguageVersionSettings {
     pub explicit_api_mode: ExplicitApiMode,
     /// `AnalysisFlags.explicitReturnTypes` (`-XXexplicit-return-types`).
     pub explicit_return_types: ExplicitApiMode,
+    /// `AnalysisFlags.returnValueCheckerMode` (`-Xreturn-value-checker`) is not `DISABLED`.
+    pub return_value_checker: bool,
 }
 
 /// `ExplicitApiMode`.
@@ -89,7 +91,7 @@ impl ExplicitApiMode {
 impl Default for LanguageVersionSettings {
     /// `LanguageVersion.LATEST_STABLE` of the ported compiler (as the library deserializer).
     fn default() -> Self {
-        LanguageVersionSettings { language_version: LanguageVersion::LATEST_STABLE, explicit_features: FxHashMap::default(), explicit_api_mode: ExplicitApiMode::Disabled, explicit_return_types: ExplicitApiMode::Disabled }
+        LanguageVersionSettings { language_version: LanguageVersion::LATEST_STABLE, explicit_features: FxHashMap::default(), explicit_api_mode: ExplicitApiMode::Disabled, explicit_return_types: ExplicitApiMode::Disabled, return_value_checker: false }
     }
 }
 
@@ -98,6 +100,13 @@ impl LanguageVersionSettings {
         let mut r = LanguageVersionSettings::default();
         if let Some(v) = &s.explicit_api {
             r.explicit_api_mode = ExplicitApiMode::from_compiler_value(v)?;
+        }
+        if let Some(v) = &s.return_value_checker {
+            r.return_value_checker = match v.as_str() {
+                "check" | "full" => true,
+                "disable" => false,
+                _ => return Err(format!("unsupported return value checker mode {v:?}")),
+            };
         }
         if let Some(v) = &s.language_version {
             r.language_version = parse_language_version(v)?;
@@ -189,6 +198,9 @@ pub struct ResolveSession {
     /// Per file: the resolved types (with the alias as abbreviation) of those annotation calls
     /// whose type ref names a type alias (TYPES phase; read by the semantic model).
     pub(crate) aliased_annotation_types: Vec<OnceLock<FxHashMap<ktrs_sema::hir::ExprId, ktrs_sema::types::TypeId>>>,
+    /// By file: the declared bounds of the type parameters whose bounds are cyclic (their
+    /// symbols have an error bound instead; `ConeCyclicTypeBound.bounds`).
+    pub(crate) cyclic_type_parameter_bounds: Vec<OnceLock<FxHashMap<ktrs_sema::types::TypeParamId, Box<[ktrs_sema::types::TypeId]>>>>,
 }
 
 impl ResolveSession {
@@ -247,6 +259,7 @@ impl ResolveSession {
             default_scopes: OnceLock::new(),
             annotation_classes: (0..n).map(|_| OnceLock::new()).collect(),
             aliased_annotation_types: (0..n).map(|_| OnceLock::new()).collect(),
+            cyclic_type_parameter_bounds: (0..n).map(|_| OnceLock::new()).collect(),
         }
     }
 

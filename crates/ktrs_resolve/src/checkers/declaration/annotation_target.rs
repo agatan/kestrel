@@ -1,12 +1,14 @@
-//! Port of the target check (`checkAnnotationTarget`) of compiler/fir/checkers/checkers.common/
-//! src/org/jetbrains/kotlin/fir/analysis/checkers/declaration/FirAnnotationChecker.kt and
-//! `getAllowedAnnotationTargets` of FirAnnotationHelpers.kt from the Kotlin project (Copyright
-//! 2010-2026 JetBrains s.r.o. and Kotlin Programming Language contributors, Apache License 2.0).
-//! Modified: translated to Rust. Also type/FirTypeAnnotationChecker.kt and the target check of
-//! expression/FirExpressionAnnotationChecker.kt. Only annotations without a use-site target are
-//! checked for their target; of `checkAnnotationUseSiteTarget` only the `CONSTRUCTOR_PARAMETER`
-//! branch is ported, the distribution of use-site targeted annotations to accessors and fields
-//! is not.
+//! Port of compiler/fir/checkers/checkers.common/src/org/jetbrains/kotlin/fir/analysis/checkers/
+//! declaration/FirAnnotationChecker.kt and `getAllowedAnnotationTargets` of
+//! FirAnnotationHelpers.kt from the Kotlin project (Copyright 2010-2026 JetBrains s.r.o. and
+//! Kotlin Programming Language contributors, Apache License 2.0). Modified: translated to Rust.
+//! Also type/FirTypeAnnotationChecker.kt and the target check of
+//! expression/FirExpressionAnnotationChecker.kt.
+//!
+//! Not ported: `moveOrDeleteIrrelevantAnnotations` (an annotation without use-site target of a
+//! `val`/`var` constructor parameter is checked on the parameter only; of the property made
+//! from it only the annotations with a use-site target are checked, and not for repetition),
+//! `checkRepeatedAnnotationsInProperty`.
 
 use ktrs_sema::hir::{DeclKind, ExprKind};
 use ktrs_sema::standard::standard_class_ids;
@@ -16,7 +18,18 @@ use crate::checkers::context::{Arena, CheckerContext, DeclNode, ExprNode, Report
 use crate::checkers::helpers::fully_expanded;
 use crate::checkers::targets::{actual_target_list, DeclPosition, KotlinTarget};
 
-/// `FirAnnotationChecker` (WRONG_ANNOTATION_TARGET for annotations without a use-site target).
+/// The use-site targets and factories of one `checkAnnotationContainer` call.
+struct Container<'a, 'c> {
+    ctx: &'c CheckerContext<'a>,
+    arena: Arena<'c>,
+    /// The annotated declaration; `None` for a receiver parameter.
+    decl: Option<&'c ktrs_sema::hir::Decl>,
+    actual: crate::checkers::targets::AnnotationTargetList,
+    /// `actualTargets === T_MEMBER_PROPERTY_IN_ANNOTATION` of a backing field.
+    backing_field_in_annotation: bool,
+}
+
+/// `FirAnnotationChecker`.
 pub fn annotation_target_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, reporter: &mut Reporter<'_>) {
     if matches!(d.decl.kind, DeclKind::DanglingModifierList { .. }) {
         return;
@@ -31,36 +44,72 @@ pub fn annotation_target_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, rep
     // `val` parameter on exactly one of the parameter, its property and the backing field, and
     // both the parameter and the property have `T_VALUE_PARAMETER_WITH_VAL`: checking it on the
     // parameter reports it once, as upstream.
-    if d.decl.source.kind == ktrs_sema::hir::SrcKind::Desugared(ktrs_sema::hir::Desugaring::PropertyFromParameter) {
-        return;
-    }
-    check_constructor_parameter_targets(ctx, d, reporter);
-    let mut with_correct_target = Vec::with_capacity(d.decl.annotations.len());
-    if !d.decl.annotations.is_empty() {
-        let owner = ctx.containing_declarations.last();
+    let from_parameter = d.decl.source.kind == ktrs_sema::hir::SrcKind::Desugared(ktrs_sema::hir::Desugaring::PropertyFromParameter);
+    let position_of = |owner: Option<&crate::checkers::context::Containing<'_>>| {
         let class_kind = owner.and_then(|c| match &c.decl.kind {
             DeclKind::Class(k) | DeclKind::AnonymousObject(k) => Some(k.class_kind),
             _ => None,
         });
-        let pos = DeclPosition { is_member: class_kind.is_some(), in_annotation_class: class_kind == Some(ktrs_sema::hir::ClassKind::AnnotationClass) };
-        let actual = actual_target_list(ctx.tree, ctx.language(), d.arena, d.decl, &pos);
+        DeclPosition { is_member: class_kind.is_some(), in_annotation_class: class_kind == Some(ktrs_sema::hir::ClassKind::AnnotationClass) }
+    };
+    let mut with_correct_target = Vec::with_capacity(d.decl.annotations.len());
+    if !d.decl.annotations.is_empty() {
+        let owner = ctx.containing_declarations.last();
+        let pos = position_of(owner);
+        // `getActualTargetList`: a backing field that does not exist stands for its property.
+        let property_without_field = match (&d.decl.kind, owner) {
+            (DeclKind::BackingField { .. }, Some(property)) if !crate::checkers::targets::has_backing_field(ctx.tree, property.arena, property.decl) => Some(property),
+            _ => None,
+        };
+        let actual = match property_without_field {
+            Some(property) => {
+                let n = ctx.containing_declarations.len();
+                let property_pos = position_of(n.checked_sub(2).and_then(|i| ctx.containing_declarations.get(i)));
+                actual_target_list(ctx.tree, ctx.language(), property.arena, property.decl, &property_pos)
+            }
+            None => actual_target_list(ctx.tree, ctx.language(), d.arena, d.decl, &pos),
+        };
+        let backing_field_in_annotation = matches!(d.decl.kind, DeclKind::BackingField { .. }) && property_without_field.is_none() && pos.in_annotation_class;
+        let container = Container { ctx, arena: d.arena, decl: Some(d.decl), actual, backing_field_in_annotation };
+        let is_annotation_property_parameter = matches!(&d.decl.kind, DeclKind::ValueParameter(p) if p.val_or_var.is_some())
+            && ctx.containing_declarations.iter().rev().nth(1).is_some_and(|c| matches!(&c.decl.kind, DeclKind::Class(k) if k.class_kind == ktrs_sema::hir::ClassKind::AnnotationClass));
         for &a in &d.decl.annotations {
-            let call = d.arena.expr(a);
-            let ExprKind::AnnotationCall { use_site_target: None, .. } = &call.kind else { continue };
-            let Some(applicable) = allowed_targets_of_call(ctx, d.arena, a) else { continue };
-            let fits = |targets: &[KotlinTarget]| targets.iter().any(|t| applicable.contains(t));
-            if fits(&actual.default_targets) || fits(&actual.can_be_substituted) {
-                with_correct_target.push(a);
+            let ExprKind::AnnotationCall { use_site_target, .. } = &d.arena.expr(a).kind else { continue };
+            if from_parameter && use_site_target.is_none() {
                 continue;
             }
-            let description = actual.default_targets.first().map_or("unidentified target", |t| t.description());
-            report_wrong_target(reporter, call, description, &applicable);
+            // `moveOrDeleteIrrelevantAnnotations` moves an annotation of a `val` parameter that
+            // applies to fields only to the backing field, which in an annotation class is
+            // `T_MEMBER_PROPERTY_IN_ANNOTATION`.
+            if use_site_target.is_none() && is_annotation_property_parameter {
+                let applicable = allowed_targets_of_call(ctx, d.arena, a).unwrap_or_else(|| KotlinTarget::ALL.to_vec());
+                if !applicable.contains(&KotlinTarget::ValueParameter) && applicable.contains(&KotlinTarget::Field) && !applicable.contains(&KotlinTarget::Property) {
+                    let field = Container { ctx, arena: d.arena, decl: None, actual: crate::checkers::targets::lists::member_property(false, false, false), backing_field_in_annotation: true };
+                    field.check_annotation_target(a, reporter);
+                    continue;
+                }
+            }
+            if !container.check_annotation_target(a, reporter) {
+                with_correct_target.push(a);
+            }
         }
+        check_deprecated_since_kotlin(ctx, d.arena, &d.decl.annotations, reporter);
     }
-    // `checkRepeatedAnnotation(annotations - annotationsWithIncorrectTarget)`. Annotations with
-    // a use-site target are left out: their distribution to accessors, fields and parameters
-    // (`moveOrDeleteIrrelevantAnnotations`) is not ported.
-    check_repeated_annotations(ctx, d.arena, &with_correct_target, true, reporter);
+    // `declaration.receiverParameter?.let { checkAnnotationContainer(it) }`.
+    let receiver = match &d.decl.kind {
+        DeclKind::Function(f) => f.receiver.as_ref(),
+        DeclKind::Property(p) => p.receiver.as_ref(),
+        _ => None,
+    };
+    if let Some(receiver) = receiver.filter(|r| !r.annotations.is_empty()) {
+        let container = Container { ctx, arena: d.arena, decl: None, actual: crate::checkers::targets::lists::type_reference(), backing_field_in_annotation: false };
+        let correct: Vec<ktrs_sema::hir::ExprId> = receiver.annotations.iter().copied().filter(|&a| !container.check_annotation_target(a, reporter)).collect();
+        check_repeated_annotations(ctx, d.arena, &correct, true, reporter);
+    }
+    // `checkRepeatedAnnotation(annotations - annotationsWithIncorrectTarget)`.
+    if !from_parameter {
+        check_repeated_annotations(ctx, d.arena, &with_correct_target, true, reporter);
+    }
     if matches!(&d.decl.kind, DeclKind::ValueParameter(p) if p.val_or_var.is_some()) {
         check_possible_migration_to_property_or_field(ctx, d, reporter);
     }
@@ -82,27 +131,228 @@ pub fn annotation_target_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, rep
     }
 }
 
-/// The `CONSTRUCTOR_PARAMETER` branch of `checkAnnotationUseSiteTarget` (`@param:`): redundant
-/// on a primary constructor parameter without `val`/`var`, inapplicable anywhere else but on a
-/// primary constructor parameter. Annotations copied from a use-site target are not checked.
-fn check_constructor_parameter_targets(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, reporter: &mut Reporter<'_>) {
-    use ktrs_sema::hir::AnnotationUseSiteTarget;
-    for &a in &d.decl.annotations {
-        let call = d.arena.expr(a);
-        let ExprKind::AnnotationCall { use_site_target: Some(AnnotationUseSiteTarget::ConstructorParameter), .. } = &call.kind else { continue };
-        if !call.source.is_real() {
-            continue;
+/// `FirAnnotationChecker` on the file (`FirFile` is a declaration): its `@file:` annotations.
+pub fn file_annotation_checker(ctx: &CheckerContext<'_>, reporter: &mut Reporter<'_>) {
+    let annotations = &ctx.file.file_annotations;
+    if annotations.is_empty() {
+        return;
+    }
+    let arena = Arena::File(ctx.file);
+    let container = Container { ctx, arena, decl: None, actual: crate::checkers::targets::lists::file(), backing_field_in_annotation: false };
+    let correct: Vec<ktrs_sema::hir::ExprId> = annotations.iter().copied().filter(|&a| !container.check_file_annotation_target(a, reporter)).collect();
+    check_deprecated_since_kotlin(ctx, arena, annotations, reporter);
+    check_repeated_annotations(ctx, arena, &correct, true, reporter);
+}
+
+impl Container<'_, '_> {
+    /// `checkAnnotationTarget` for an annotation of the file.
+    fn check_file_annotation_target(&self, a: ktrs_sema::hir::ExprId, reporter: &mut Reporter<'_>) -> bool {
+        self.check_target(a, true, reporter)
+    }
+
+    /// `checkAnnotationTarget`: whether the target is incorrect.
+    fn check_annotation_target(&self, a: ktrs_sema::hir::ExprId, reporter: &mut Reporter<'_>) -> bool {
+        self.check_target(a, false, reporter)
+    }
+
+    fn check_target(&self, a: ktrs_sema::hir::ExprId, is_file: bool, reporter: &mut Reporter<'_>) -> bool {
+        use ktrs_sema::hir::AnnotationUseSiteTarget;
+        let call = self.arena.expr(a);
+        let ExprKind::AnnotationCall { use_site_target, .. } = &call.kind else { return false };
+        let use_site_target = *use_site_target;
+        // `getAllowedAnnotationTargets`: every target for an unresolved annotation type.
+        let applicable = allowed_targets_of_call(self.ctx, self.arena, a).unwrap_or_else(|| KotlinTarget::ALL.to_vec());
+        let mut incorrect = false;
+        if let Some(target) = use_site_target {
+            incorrect = self.check_use_site_target(call, target, is_file, &applicable, reporter);
         }
-        match &d.decl.kind {
-            DeclKind::ValueParameter(p) => {
-                let in_primary_constructor = ctx.containing_declarations.last().is_some_and(|c| matches!(&c.decl.kind, DeclKind::Constructor(k) if k.is_primary));
-                if !in_primary_constructor {
-                    reporter.report(call.source, "INAPPLICABLE_PARAM_TARGET", vec![]);
-                } else if p.val_or_var.is_none() {
-                    reporter.report(call.source, "REDUNDANT_ANNOTATION_TARGET", vec!["param".into()]);
+        let mapping = use_site_target.map(KotlinTarget::use_site_mapping);
+        let check = |targets: &[KotlinTarget]| targets.iter().any(|t| applicable.contains(t) && mapping.is_none_or(|m| m == Some(*t)));
+        let with_use_site = mapping.is_some_and(|m| self.actual.only_with_use_site_target.iter().any(|t| applicable.contains(t) && m == Some(*t)));
+        if check(&self.actual.default_targets) || check(&self.actual.can_be_substituted) || with_use_site {
+            return incorrect;
+        }
+        let description = self.actual.default_targets.first().map_or("unidentified target", |t| t.description());
+        let rendered = || applicable.iter().map(|t| t.description()).collect::<Vec<_>>().join(", ");
+        if self.backing_field_in_annotation && !crate::checkers::features::supports(self.ctx.language(), crate::checkers::features::ForbidFieldAnnotationsOnAnnotationParameters) {
+            reporter.report(call.source, "WRONG_ANNOTATION_TARGET_WARNING", vec![description.into(), rendered()]);
+        } else if let Some(target) = use_site_target {
+            // `@all:` has diagnostics of its own.
+            if target != AnnotationUseSiteTarget::All {
+                reporter.report(call.source, "WRONG_ANNOTATION_TARGET_WITH_USE_SITE_TARGET", vec![description.into(), use_site_target_render_name(target).into(), rendered()]);
+                incorrect = true;
+            }
+        } else {
+            report_wrong_target(reporter, call, description, &applicable);
+            incorrect = true;
+        }
+        incorrect
+    }
+
+    /// `checkAnnotationUseSiteTarget`: whether the use-site target is inapplicable.
+    fn check_use_site_target(
+        &self,
+        call: &ktrs_sema::hir::Expr,
+        target: ktrs_sema::hir::AnnotationUseSiteTarget,
+        is_file: bool,
+        applicable: &[KotlinTarget],
+        reporter: &mut Reporter<'_>,
+    ) -> bool {
+        use crate::checkers::features::{supports, AnnotationAllUseSiteTarget, ProhibitUseSiteGetTargetAnnotations};
+        use ktrs_sema::hir::{AnnotationUseSiteTarget as U, Desugaring, Modifiers, SrcKind};
+        if call.source.kind == SrcKind::Desugared(Desugaring::FromUseSiteTarget) {
+            return false;
+        }
+        let ctx = self.ctx;
+        let name = use_site_target_render_name(target);
+        let property = self.decl.and_then(|d| match &d.kind {
+            DeclKind::Property(p) => Some((d, p)),
+            _ => None,
+        });
+        // `annotated.symbol is FirLocalPropertySymbol`.
+        let is_local_property = property.is_some_and(|(d, p)| d.modifiers.has(Modifiers::LOCAL) || p.is_catch_parameter || p.is_for_loop_parameter || p.is_destructuring_container && p.is_local);
+        // `checkPropertyGetter`.
+        let not_a_property = |factory: &'static str, reporter: &mut Reporter<'_>| {
+            let report = property.is_none() || is_local_property;
+            if report {
+                reporter.report(call.source, factory, vec![name.into()]);
+            }
+            report && factory == "INAPPLICABLE_TARGET_ON_PROPERTY"
+        };
+        // The property of a backing field declaration.
+        let field_property = match self.decl.map(|d| &d.kind) {
+            Some(DeclKind::BackingField { .. }) => ctx.containing_declarations.last().and_then(|c| match &c.decl.kind {
+                DeclKind::Property(p) => Some((c, p)),
+                _ => None,
+            }),
+            _ => None,
+        };
+        let rendered = || applicable.iter().map(|t| t.description()).collect::<Vec<_>>().join(", ");
+        match target {
+            U::Property | U::PropertyGetter => {
+                let factory = if supports(ctx.language(), ProhibitUseSiteGetTargetAnnotations) { "INAPPLICABLE_TARGET_ON_PROPERTY" } else { "INAPPLICABLE_TARGET_ON_PROPERTY_WARNING" };
+                not_a_property(factory, reporter)
+            }
+            U::Field => match field_property {
+                Some((c, p)) if p.delegate.is_some() && !crate::checkers::targets::has_backing_field(ctx.tree, c.arena, c.decl) => {
+                    reporter.report(call.source, "INAPPLICABLE_TARGET_PROPERTY_HAS_NO_BACKING_FIELD", vec![]);
+                    true
+                }
+                _ => false,
+            },
+            U::PropertyDelegateField => match field_property {
+                Some((_, p)) if p.delegate.is_none() => {
+                    reporter.report(call.source, "INAPPLICABLE_TARGET_PROPERTY_HAS_NO_DELEGATE", vec![]);
+                    true
+                }
+                _ => false,
+            },
+            U::PropertySetter | U::SetterParameter => {
+                if not_a_property("INAPPLICABLE_TARGET_ON_PROPERTY", reporter) {
+                    true
+                } else if property.is_some_and(|(_, p)| !p.is_var) {
+                    reporter.report(call.source, "INAPPLICABLE_TARGET_PROPERTY_IMMUTABLE", vec![name.into()]);
+                    true
+                } else {
+                    false
                 }
             }
-            _ => reporter.report(call.source, "INAPPLICABLE_PARAM_TARGET", vec![]),
+            U::ConstructorParameter => match self.decl.map(|d| &d.kind) {
+                Some(DeclKind::ValueParameter(p)) => {
+                    let in_primary_constructor = ctx.containing_declarations.last().is_some_and(|c| matches!(&c.decl.kind, DeclKind::Constructor(k) if k.is_primary));
+                    if !in_primary_constructor {
+                        reporter.report(call.source, "INAPPLICABLE_PARAM_TARGET", vec![]);
+                        return true;
+                    }
+                    if p.val_or_var.is_none() {
+                        reporter.report(call.source, "REDUNDANT_ANNOTATION_TARGET", vec![name.into()]);
+                    }
+                    false
+                }
+                _ => {
+                    reporter.report(call.source, "INAPPLICABLE_PARAM_TARGET", vec![]);
+                    true
+                }
+            },
+            U::File => {
+                if !is_file {
+                    reporter.report(call.source, "INAPPLICABLE_FILE_TARGET", vec![]);
+                }
+                !is_file
+            }
+            U::Receiver => {
+                // `@receiver:` belongs to a receiver type ref, not to a declaration.
+                reporter.report(call.source, "WRONG_ANNOTATION_TARGET_WITH_USE_SITE_TARGET", vec!["declaration".into(), name.into(), rendered()]);
+                true
+            }
+            U::All => {
+                let parameter = self.decl.and_then(|d| match &d.kind {
+                    DeclKind::ValueParameter(p) => Some(p),
+                    _ => None,
+                });
+                if !supports(ctx.language(), AnnotationAllUseSiteTarget) {
+                    // Not on a parameter with a property: the property reports it.
+                    if parameter.is_some_and(|p| p.val_or_var.is_some()) {
+                        return false;
+                    }
+                    let message = "The feature \"annotation all use site target\" is only available since language version 2.4";
+                    reporter.report(call.source, "UNSUPPORTED_FEATURE", vec![message.into()]);
+                    return true;
+                }
+                let inapplicable = |reason: &str, reporter: &mut Reporter<'_>| {
+                    reporter.report(call.source, "INAPPLICABLE_ALL_TARGET", vec![reason.into()]);
+                    true
+                };
+                if let Some(p) = parameter {
+                    if p.val_or_var.is_some() {
+                        return false;
+                    }
+                    let in_constructor = ctx.containing_declarations.last().is_some_and(|c| matches!(c.decl.kind, DeclKind::Constructor(_)));
+                    let reason = if in_constructor { "constructor parameters without corresponding property (consider adding val/var)" } else { "value parameters, only properties are allowed" };
+                    inapplicable(reason, reporter)
+                } else if let Some((_, p)) = property {
+                    if is_local_property {
+                        inapplicable("local properties, only member or top-level properties are allowed", reporter)
+                    } else if p.delegate.is_some() {
+                        inapplicable("delegated properties", reporter)
+                    } else if !applicable.contains(&KotlinTarget::Property) {
+                        reporter.report(call.source, "WRONG_ANNOTATION_TARGET_WITH_USE_SITE_TARGET", vec!["property".into(), name.into(), rendered()]);
+                        true
+                    } else {
+                        false
+                    }
+                } else {
+                    inapplicable("elements other than properties", reporter)
+                }
+            }
+        }
+    }
+}
+
+/// `checkDeprecatedCalls` for the `@DeprecatedSinceKotlin` of an annotation container.
+fn check_deprecated_since_kotlin(ctx: &CheckerContext<'_>, arena: Arena<'_>, annotations: &[ktrs_sema::hir::ExprId], reporter: &mut Reporter<'_>) {
+    let ids = standard_class_ids();
+    let of_class = |class: ktrs_sema::name::ClassId| {
+        annotations.iter().copied().filter(|&a| annotation_class(ctx, arena, a).is_some_and(|t| fully_expanded(ctx, t).class_id() == Some(class))).last()
+    };
+    let Some(since_kotlin) = of_class(ids.annotations.deprecated_since_kotlin) else { return };
+    let source = arena.expr(since_kotlin).source;
+    if ctx.file.package.as_string().split('.').next() != Some("kotlin") {
+        reporter.report(source, "DEPRECATED_SINCE_KOTLIN_OUTSIDE_KOTLIN_SUBPACKAGE", vec![]);
+    }
+    match of_class(ids.annotations.deprecated) {
+        None => reporter.report(source, "DEPRECATED_SINCE_KOTLIN_WITHOUT_DEPRECATED", vec![]),
+        Some(deprecated) => {
+            // `argumentMapping.mapping.keys`: `level` is the third parameter of `Deprecated`.
+            let ExprKind::AnnotationCall { arguments, .. } = &arena.expr(deprecated).kind else { return };
+            let has_level = arguments.iter().enumerate().any(|(i, a)| match &a.kind {
+                ktrs_sema::hir::ArgumentKind::Named(n) | ktrs_sema::hir::ArgumentKind::NamedSpread(n) => n.as_str() == "level",
+                ktrs_sema::hir::ArgumentKind::Positional => i == 2 && arguments[..i].iter().all(|x| x.kind == ktrs_sema::hir::ArgumentKind::Positional),
+                _ => false,
+            });
+            if has_level {
+                reporter.report(source, "DEPRECATED_SINCE_KOTLIN_WITH_DEPRECATED_LEVEL", vec![]);
+            }
         }
     }
 }
@@ -232,6 +482,16 @@ pub fn expression_annotation_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>,
             continue;
         }
         let Some(applicable) = allowed_targets_of_call(ctx, e.arena, a) else { continue };
+        // The annotations of an object literal are those of the anonymous object
+        // (`T_OBJECT_LITERAL`).
+        if matches!(e.expr.kind, ExprKind::AnonymousObject(_)) {
+            let actual = crate::checkers::targets::lists::object_literal();
+            let fits = |targets: &[KotlinTarget]| targets.iter().any(|t| applicable.contains(t));
+            if !fits(&actual.default_targets) && !fits(&actual.can_be_substituted) {
+                report_wrong_target(reporter, call, actual.default_targets.first().map_or("unidentified target", |t| t.description()), &applicable);
+            }
+            continue;
+        }
         if !applicable.contains(&KotlinTarget::Expression) {
             report_wrong_target(reporter, call, KotlinTarget::Expression.description(), &applicable);
         }

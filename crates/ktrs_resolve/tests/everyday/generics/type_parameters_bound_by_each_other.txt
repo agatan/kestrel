@@ -1,0 +1,7 @@
+error: 4:17 [CYCLIC_GENERIC_UPPER_BOUND] Type parameter has cyclic upper bounds: N, E.
+error: 4:24 [CYCLIC_GENERIC_UPPER_BOUND] Type parameter has cyclic upper bounds: N, E.
+error: 6:22 [CYCLIC_GENERIC_UPPER_BOUND] Type parameter has cyclic upper bounds: T.
+error: 8:6 [CYCLIC_GENERIC_UPPER_BOUND] Type parameter has cyclic upper bounds: A, B, C.
+error: 8:13 [CYCLIC_GENERIC_UPPER_BOUND] Type parameter has cyclic upper bounds: A, B, C.
+error: 8:20 [CYCLIC_GENERIC_UPPER_BOUND] Type parameter has cyclic upper bounds: A, B, C.
+error: 10:6 [CYCLIC_GENERIC_UPPER_BOUND] Type parameter has cyclic upper bounds: K.

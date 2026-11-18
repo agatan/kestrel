@@ -1,0 +1,2 @@
+error: 13:38 [MULTIPLE_DEFAULTS_INHERITED_FROM_SUPERTYPES] More than one function overridden by 'print' declares a default value for 'copies: Int': 
+error: 16:10 [MULTIPLE_DEFAULTS_INHERITED_FROM_SUPERTYPES_WHEN_NO_EXPLICIT_OVERRIDE] More than one function overridden by 'print' declares a default value for 'copies: Int': 

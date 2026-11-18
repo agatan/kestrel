@@ -19,6 +19,7 @@ pub fn jvm_checkers() -> Checkers {
             file: vec![jvm_names::file_checker, jvm_declarations::jvm_name_file_checker],
             property: vec![jn::property_java_nullability_warning_checker, jvm_annotations::jvm_field_applicability_checker, jvm_declarations::synchronized_annotation_checker, jvm_declarations::overloads_checker],
             regular_class: vec![super::declaration::value_class::jvm_inline_applicability_checker],
+            class_like: vec![super::declaration::conflicts::jvm_conflicts_checker],
             class: vec![super::declaration::property_hides_java_field::property_hides_java_field_checker],
             ..Default::default()
         },

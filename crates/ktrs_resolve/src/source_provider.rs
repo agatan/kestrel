@@ -45,6 +45,9 @@ pub struct SourceProvider {
     pub files: Vec<Arc<HirFile>>,
     pub file_symbols: Vec<FileSymbols>,
     classes: FxHashMap<ClassId, ClassSymbol>,
+    /// `FirNameConflictsTracker.redeclaredClassifiers`: every classifier of a class id that is
+    /// declared more than once (the first one, which `classes` has, included).
+    redeclared_classifiers: FxHashMap<ClassId, SmallVec<[ClassSymbol; 2]>>,
     top_level: FxHashMap<(FqName, Name), SmallVec<[CallableSymbol; 2]>>,
     packages: FxHashSet<FqName>,
 }
@@ -56,6 +59,7 @@ impl SourceProvider {
             file_symbols: Vec::with_capacity(files.len()),
             files: Vec::new(),
             classes: FxHashMap::default(),
+            redeclared_classifiers: FxHashMap::default(),
             top_level: FxHashMap::default(),
             packages: FxHashSet::default(),
         };
@@ -90,6 +94,28 @@ impl SourceProvider {
             }
         }
         syms
+    }
+
+    /// `FirProviderImpl.recordFile`: the first classifier of a class id is the provider's;
+    /// later ones are registered as redeclarations (`registerClassifierRedeclaration`).
+    fn register_class_id(&mut self, id: ClassId, sym: ClassSymbol) {
+        match self.classes.entry(id) {
+            std::collections::hash_map::Entry::Vacant(e) => {
+                e.insert(sym);
+            }
+            std::collections::hash_map::Entry::Occupied(e) => {
+                let all = self.redeclared_classifiers.entry(id).or_default();
+                if all.is_empty() {
+                    all.push(*e.get());
+                }
+                all.push(sym);
+            }
+        }
+    }
+
+    /// `nameConflictsTracker.getClassifierRedeclarations(classId)`.
+    pub fn classifier_redeclarations(&self, id: ClassId) -> &[ClassSymbol] {
+        self.redeclared_classifiers.get(&id).map_or(&[], |v| v.as_slice())
     }
 
     fn origin(&self, file: FileId, decl: DeclId) -> Origin {
@@ -150,7 +176,7 @@ impl SourceProvider {
                 Self::set_owner(&tps, TypeParamOwner::Class(sym));
                 syms.decl_symbols[d.idx()] = Some(DeclSymbol::Class(sym));
                 // `visitClassifier`: the first declaration of a class id wins (redeclarations are reported by checkers).
-                self.classes.entry(c.class_id).or_insert(sym);
+                self.register_class_id(c.class_id, sym);
                 // Members.
                 let mut members = ClassMembers::default();
                 for &m in &c.declarations {
@@ -205,7 +231,7 @@ impl SourceProvider {
         Self::set_owner(&tps, TypeParamOwner::TypeAlias(sym));
         syms.decl_symbols[d.idx()] = Some(DeclSymbol::Class(sym));
         // `visitClassifier`: the first declaration of a class id wins (redeclarations are reported by checkers).
-        self.classes.entry(id).or_insert(sym);
+        self.register_class_id(id, sym);
         sym
     }
 

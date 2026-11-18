@@ -60,9 +60,30 @@ impl BodyResolver {
         if real {
             self.diagnostics.extend(diagnostics);
         }
-        let t = resolved.map(|r| r.ty)?;
-        self.arena.type_refs[id.idx()].ty = Some(t);
-        Some(t)
+        let t = resolved.map(|r| r.ty);
+        if let Some(t) = t {
+            self.arena.type_refs[id.idx()].ty = Some(t);
+        }
+        // `transformTypeRef`: `resolvedTypeRef.transformAnnotations(...)`.
+        // Not those of the copies the raw builder makes of a type ref (the constructed type of a
+        // delegated constructor call is the supertype ref, whose annotations are the class's).
+        if !self.defer_type_annotations && real {
+            let mut annotations = Vec::new();
+            super::declarations::type_ref_annotations(&|t| self.arena.type_ref(t), id, &mut annotations);
+            self.transform_type_annotations(annotations);
+        }
+        t
+    }
+
+    /// Resolves annotation calls of type refs (or receivers, type parameters) of the current arena.
+    pub(super) fn transform_type_annotations(&mut self, annotations: Vec<ktrs_sema::hir::ExprId>) {
+        let old = std::mem::replace(&mut self.defer_type_annotations, false);
+        for a in annotations {
+            if matches!(self.arena.expr(a).kind, ktrs_sema::hir::ExprKind::AnnotationCall { .. }) {
+                self.transform_expr(a, super::mode::ResolutionMode::ContextIndependent);
+            }
+        }
+        self.defer_type_annotations = old;
     }
 
     /// The local class a generated type ref names: the one visible in `scopes` (the innermost

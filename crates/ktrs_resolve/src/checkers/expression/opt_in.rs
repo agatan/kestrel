@@ -3,8 +3,8 @@
 //! type/FirOptInUsageTypeRefChecker.kt and core/compiler.common/src/org/jetbrains/kotlin/resolve/
 //! checkers/{OptInNames,OptInDiagnosticMessageProvider}.kt from the Kotlin project (Copyright
 //! 2010-2026 JetBrains s.r.o. and Kotlin Programming Language contributors, Apache License 2.0).
-//! Modified: translated to Rust. Opt-in inheritance (`SubclassOptInRequired`), override
-//! propagation, `WasExperimental` and companion-specific deprecation warnings are not ported.
+//! Modified: translated to Rust. Override propagation, `WasExperimental`, the experimentalities
+//! of type arguments and companion-specific deprecation warnings are not ported.
 
 use ktrs_sema::hir::{Desugaring, ExprKind, Reference, ResolvedSymbol, SrcKind};
 use ktrs_sema::name::ClassId;
@@ -20,6 +20,8 @@ pub struct Experimentality {
     marker: ClassId,
     is_error: bool,
     message: Option<String>,
+    /// `fromSupertype`: a marker of `@SubclassOptInRequired` of a supertype.
+    from_supertype: bool,
 }
 
 /// `loadExperimentalities` of the callables a file references, by (callable, from setter): a
@@ -61,7 +63,7 @@ fn marker_experimentality(ctx: &CheckerContext<'_>, marker: ClassId) -> Option<E
     let level = r.arguments.iter().find(|(n, _)| n.as_str() == "level").map(|(_, v)| v);
     let is_error = !matches!(level, Some(ConstValue::Enum(_, e)) if e.as_str() == "WARNING");
     let message = r.arguments.iter().find(|(n, _)| n.as_str() == "message").and_then(|(_, v)| if let ConstValue::String(s) = v { Some(s.to_string()) } else { None });
-    Some(Experimentality { marker, is_error, message })
+    Some(Experimentality { marker, is_error, message, from_supertype: false })
 }
 
 fn add_from_annotations(ctx: &CheckerContext<'_>, annotations: &[AnnotationValue], out: &mut Vec<Experimentality>) {
@@ -97,6 +99,52 @@ fn class_experimentalities(ctx: &CheckerContext<'_>, c: ClassSymbol, out: &mut V
         class_experimentalities(ctx, outer, out, visited);
     }
     add_from_annotations(ctx, annotations_of_class(c), out);
+}
+
+fn subclass_opt_in_required() -> ClassId {
+    ClassId::from_string("kotlin/SubclassOptInRequired")
+}
+
+/// The marker classes of the `@SubclassOptInRequired` annotations among `annotations`.
+fn subclass_opt_in_markers(annotations: &[AnnotationValue]) -> Vec<ClassId> {
+    let mut out = Vec::new();
+    for a in annotations.iter().filter(|a| a.class_id == subclass_opt_in_required()) {
+        for (_, v) in &a.arguments {
+            match v {
+                ConstValue::Class(t) => out.extend(t.class_id()),
+                ConstValue::Array(xs) => out.extend(xs.iter().filter_map(|x| if let ConstValue::Class(t) = x { t.class_id() } else { None })),
+                _ => {}
+            }
+        }
+    }
+    out
+}
+
+/// `loadExperimentalitiesFromSupertype`: also the markers a class requires of its subclasses.
+fn class_experimentalities_from_supertype(ctx: &CheckerContext<'_>, c: ClassSymbol, out: &mut Vec<Experimentality>, visited: &mut Vec<Sym>) {
+    let first_visit = !visited.contains(&Sym::Class(c));
+    class_experimentalities(ctx, c, out, visited);
+    if !first_visit {
+        return;
+    }
+    for marker in subclass_opt_in_markers(annotations_of_class(c)) {
+        if let Some(e) = marker_experimentality(ctx, marker) {
+            let e = Experimentality { from_supertype: true, ..e };
+            if !out.contains(&e) {
+                out.push(e);
+            }
+        }
+    }
+}
+
+/// `FirOptInAnnotationCallChecker.getSubclassOptInApplicabilityAndMessage(class).first`.
+fn is_subclass_opt_in_applicable(ctx: &CheckerContext<'_>, class: ClassSymbol) -> bool {
+    use ktrs_sema::hir::{ClassKind, Modality};
+    let status = ctx.r.class_status(class);
+    !matches!(ctx.r.class_kind(class), Some(ClassKind::EnumClass | ClassKind::Object | ClassKind::AnnotationClass) | None)
+        && !matches!(status.modality, Modality::Final | Modality::Sealed)
+        && !status.has(ktrs_sema::symbols::status_flags::FUN_INTERFACE)
+        && !class.class_id().is_local()
 }
 
 /// `loadExperimentalities` of a callable.
@@ -161,7 +209,7 @@ fn is_acceptable(ctx: &CheckerContext<'_>, arena: Option<Arena<'_>>, e: &Experim
             Some(Sym::Class(s)) => annotations_of_class(s),
             _ => &[],
         };
-        if annotations_accept(annotations, e.marker) {
+        if annotations_accept(annotations, e.marker) || e.from_supertype && subclass_opt_in_markers(annotations).contains(&e.marker) {
             return true;
         }
         // Members of local classes and anonymous objects keep their annotations in the body
@@ -221,6 +269,18 @@ fn report(ctx: &CheckerContext<'_>, arena: Option<Arena<'_>>, experimentalities:
         }
         let fq = e.marker.as_fq_name().as_string();
         let verb = if e.is_error { "must" } else { "should" };
+        if e.from_supertype {
+            // `OptInInheritanceDiagnosticMessageProvider`.
+            const PREFIX: &str = "This class or interface requires opt-in to be implemented";
+            let applicable = matches!(ctx.containing_declarations.last().and_then(|c| c.symbol), Some(Sym::Class(k)) if is_subclass_opt_in_applicable(ctx, k));
+            let message = match &e.message {
+                Some(m) if !m.trim().is_empty() => format!("{PREFIX}: {m}"),
+                _ if applicable => format!("{PREFIX}. Its usage {verb} be marked with '@{fq}', '@OptIn({fq}::class)' or '@SubclassOptInRequired({fq}::class)'"),
+                _ => format!("{PREFIX}. Its usage {verb} be marked with '@{fq}' or '@OptIn({fq}::class)'"),
+            };
+            reporter.report(source, if e.is_error { "OPT_IN_TO_INHERITANCE_ERROR" } else { "OPT_IN_TO_INHERITANCE" }, vec![fq, message]);
+            continue;
+        }
         let message = match &e.message {
             Some(m) if !m.trim().is_empty() => m.clone(),
             _ => format!("This declaration needs opt-in. Its usage {verb} be marked with '@{fq}' or '@OptIn({fq}::class)'"),
@@ -281,9 +341,197 @@ pub fn opt_in_usage_type_ref_checker(ctx: &CheckerContext<'_>, t: &TypeRefNode<'
         return;
     }
     let Some(ty) = t.ty else { return };
-    let ty = ty.attrs().abbreviation.unwrap_or(ty).lower_bound_if_flexible();
+    let expanded = crate::checkers::helpers::fully_expanded(ctx, ty).lower_bound_if_flexible();
+    let ty = expanded.attrs().abbreviation.unwrap_or(ty).lower_bound_if_flexible();
     let Some(c) = ty.class_id().and_then(|id| ctx.r.class_like(ctx.session, id)) else { return };
+    // `typeRef in containingClass.resolvedSuperTypeRefs`.
+    let is_supertype_ref = ctx.containing_declarations.last().is_some_and(|k| match &k.decl.kind {
+        ktrs_sema::hir::DeclKind::Class(class) | ktrs_sema::hir::DeclKind::AnonymousObject(class) => k.arena.body_id() == t.arena.body_id() && class.super_types.contains(&t.id),
+        _ => false,
+    });
     let mut out = Vec::new();
-    class_experimentalities(ctx, c, &mut out, &mut Vec::new());
+    if is_supertype_ref {
+        class_experimentalities_from_supertype(ctx, c, &mut out, &mut Vec::new());
+        // `typeAliasExpandedSymbol`.
+        if expanded.attrs().abbreviation.is_some() {
+            if let Some(k) = expanded.class_id().and_then(|id| ctx.r.class_like(ctx.session, id)) {
+                class_experimentalities_from_supertype(ctx, k, &mut out, &mut Vec::new());
+            }
+        }
+    } else {
+        class_experimentalities(ctx, c, &mut out, &mut Vec::new());
+    }
     report(ctx, Some(t.arena), &out, t.type_ref.source, reporter);
+}
+
+/// `FirOptInAnnotationCallChecker`.
+pub fn opt_in_annotation_call_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, reporter: &mut Reporter<'_>) {
+    use ktrs_sema::hir::{ClassKind, Modality};
+    let ExprKind::AnnotationCall { arguments, arguments_body, .. } = &e.expr.kind else { return };
+    let Some(class_id) = crate::checkers::declaration::annotation_target::annotation_class(ctx, e.arena, e.id).and_then(|t| t.class_id()) else { return };
+    let is_opt_in = class_id == opt_in();
+    if !is_opt_in && class_id != subclass_opt_in_required() {
+        return;
+    }
+    if is_opt_in && arguments.is_empty() {
+        reporter.report(e.expr.source, "OPT_IN_WITHOUT_ARGUMENTS", vec![]);
+        return;
+    }
+    if !is_opt_in {
+        // An annotated object literal (a final class) is the containing declaration of its
+        // annotations.
+        let on_object_literal = ctx.containing_exprs.len().checked_sub(2).is_some_and(|i| {
+            let annotated = ctx.containing_exprs[i];
+            matches!(e.arena.expr(annotated).kind, ExprKind::AnonymousObject(_)) && e.arena.expr_annotations(annotated).contains(&e.id)
+        });
+        if on_object_literal {
+            reporter.report(e.expr.source, "SUBCLASS_OPT_IN_INAPPLICABLE", vec!["final class".into()]);
+            return;
+        }
+        let containing_class = match ctx.containing_declarations.last().and_then(|c| c.symbol) {
+            Some(Sym::Class(class)) if matches!(class.data().like, ktrs_sema::symbols::ClassLikeKind::Class(_)) => Some(class),
+            _ => None,
+        };
+        if let Some(class) = containing_class {
+            // `getSubclassOptInApplicabilityAndMessage`.
+            let kind = ctx.r.class_kind(class);
+            let representation = match kind {
+                Some(ClassKind::Interface) => "interface",
+                Some(ClassKind::EnumClass) => "enum class",
+                Some(ClassKind::EnumEntry) => "enum entry",
+                Some(ClassKind::AnnotationClass) => "annotation class",
+                Some(ClassKind::Object) => "object",
+                _ => "class",
+            };
+            let status = ctx.r.class_status(class);
+            let message = if matches!(kind, Some(ClassKind::EnumClass | ClassKind::Object | ClassKind::AnnotationClass)) {
+                Some(representation.to_string())
+            } else if status.modality == Modality::Final {
+                Some(format!("final {representation}"))
+            } else if status.modality == Modality::Sealed {
+                Some(format!("sealed {representation}"))
+            } else if status.has(ktrs_sema::symbols::status_flags::FUN_INTERFACE) {
+                Some("fun interface".to_string())
+            } else if class.class_id().is_local() {
+                Some(format!("local {representation}"))
+            } else {
+                None
+            };
+            if let Some(message) = message {
+                reporter.report(e.expr.source, "SUBCLASS_OPT_IN_INAPPLICABLE", vec![message]);
+                return;
+            }
+        }
+    }
+    let args_arena = match e.arena {
+        Arena::Body(b, a) if b == *arguments_body => Some(Arena::Body(b, a)),
+        _ => ctx.bodies.resolved(*arguments_body).map(|(a, _)| Arena::Body(*arguments_body, a)),
+    };
+    let Some(args_arena) = args_arena else { return };
+    // `extractClassesAndSourcesFromArgument`: the class literals of the argument.
+    let mut literals: Vec<ktrs_sema::hir::ExprId> = Vec::new();
+    let mut stack: Vec<ktrs_sema::hir::ExprId> = arguments.iter().rev().map(|a| a.expr).collect();
+    while let Some(x) = stack.pop() {
+        match &args_arena.expr(x).kind {
+            ExprKind::GetClass { .. } => literals.push(x),
+            ExprKind::CollectionLiteral { elements } => stack.extend(elements.iter().rev().copied()),
+            ExprKind::VarargArguments { arguments, .. } => stack.extend(arguments.iter().rev().copied()),
+            ExprKind::Call { arguments, .. } => stack.extend(arguments.iter().rev().map(|a| a.expr)),
+            _ => {}
+        }
+    }
+    for x in literals {
+        let literal = args_arena.expr(x);
+        // `KClass<X>`: the regular class `X`.
+        let Some(argument) = literal.ty.and_then(|t| t.type_arguments().first().and_then(|p| p.type_or_none())) else { continue };
+        let Some(marker) = crate::checkers::helpers::fully_expanded(ctx, argument).class_id() else { continue };
+        let Some(class) = ctx.r.class_like(ctx.session, marker) else { continue };
+        if !matches!(class.data().like, ktrs_sema::symbols::ClassLikeKind::Class(_)) || marker_experimentality(ctx, marker).is_some() {
+            continue;
+        }
+        let factory = if is_opt_in { "OPT_IN_ARGUMENT_IS_NOT_MARKER" } else { "SUBCLASS_OPT_IN_ARGUMENT_IS_NOT_MARKER" };
+        reporter.report(literal.source, factory, vec![marker.as_fq_name().as_string()]);
+    }
+}
+
+/// `getAnnotationClassForOptInMarker`: the annotation call is an opt-in requirement marker.
+fn is_marker_call(ctx: &CheckerContext<'_>, arena: Arena<'_>, a: ktrs_sema::hir::ExprId) -> bool {
+    crate::checkers::declaration::annotation_target::annotation_class(ctx, arena, a)
+        .and_then(|t| t.class_id())
+        .and_then(|id| ctx.r.class_like(ctx.session, id))
+        .is_some_and(|c| matches!(c.data().like, ktrs_sema::symbols::ClassLikeKind::Class(_)) && annotations_of_class(c).iter().any(|x| x.class_id == requires_opt_in()))
+}
+
+/// `FirOptInMarkedDeclarationChecker`.
+pub fn opt_in_marked_declaration_checker(ctx: &CheckerContext<'_>, d: &crate::checkers::context::DeclNode<'_>, reporter: &mut Reporter<'_>) {
+    use ktrs_sema::hir::{AnnotationUseSiteTarget, DeclKind, Modifiers};
+    let wrong_target = |reporter: &mut Reporter<'_>, a: ktrs_sema::hir::ExprId, target: &str| reporter.report(d.arena.expr(a).source, "OPT_IN_MARKER_ON_WRONG_TARGET", vec![target.into()]);
+    for &a in &d.decl.annotations {
+        if !is_marker_call(ctx, d.arena, a) {
+            continue;
+        }
+        let ExprKind::AnnotationCall { use_site_target, .. } = &d.arena.expr(a).kind else { continue };
+        match &d.decl.kind {
+            DeclKind::PropertyAccessor(accessor) if accessor.is_getter => wrong_target(reporter, a, "getter"),
+            // `moveOrDeleteIrrelevantAnnotations`: an annotation without use-site target of a
+            // `val` parameter stays on the parameter only when it applies to parameters.
+            DeclKind::ValueParameter(p) => {
+                let moved = p.val_or_var.is_some()
+                    && use_site_target.is_none()
+                    && crate::checkers::declaration::annotation_target::allowed_targets_of_call(ctx, d.arena, a)
+                        .is_some_and(|t| !t.contains(&crate::checkers::targets::KotlinTarget::ValueParameter));
+                if !moved {
+                    wrong_target(reporter, a, "parameter");
+                }
+            }
+            // `symbol is FirLocalPropertySymbol`.
+            DeclKind::Property(p) if d.decl.modifiers.has(Modifiers::LOCAL) || p.is_catch_parameter || p.is_for_loop_parameter || p.is_destructuring_container && p.is_local => {
+                wrong_target(reporter, a, "variable")
+            }
+            _ => {}
+        }
+        if matches!(d.decl.kind, DeclKind::BackingField { .. }) || *use_site_target == Some(AnnotationUseSiteTarget::PropertyDelegateField) {
+            wrong_target(reporter, a, "field");
+        }
+    }
+    let receiver = match &d.decl.kind {
+        DeclKind::Function(f) => f.receiver.as_ref(),
+        DeclKind::Property(p) => p.receiver.as_ref(),
+        _ => None,
+    };
+    for &a in receiver.iter().flat_map(|r| r.annotations.iter()) {
+        if is_marker_call(ctx, d.arena, a) {
+            wrong_target(reporter, a, "parameter");
+        }
+    }
+}
+
+/// `FirOptInAnnotationClassChecker`.
+pub fn opt_in_annotation_class_checker(ctx: &CheckerContext<'_>, d: &crate::checkers::context::DeclNode<'_>, reporter: &mut Reporter<'_>) {
+    use crate::checkers::targets::KotlinTarget;
+    let Some(class) = d.class() else { return };
+    if !annotations_of_class(class).iter().any(|a| a.class_id == requires_opt_in()) {
+        return;
+    }
+    let ids = ktrs_sema::standard::standard_class_ids();
+    let call_of = |id: ClassId| {
+        d.decl.annotations.iter().copied().find(|&a| crate::checkers::declaration::annotation_target::annotation_class(ctx, d.arena, a).and_then(|t| t.class_id()) == Some(id))
+    };
+    if crate::checkers::declaration::annotation_class::retention(class) == Some("SOURCE") {
+        if let Some(a) = call_of(ids.annotations.retention) {
+            reporter.report(d.arena.expr(a).source, "OPT_IN_MARKER_WITH_WRONG_RETENTION", vec![]);
+        }
+    }
+    // `OptInDescription.WRONG_TARGETS_FOR_MARKER`.
+    let defaults = || KotlinTarget::ALL.into_iter().filter(|t| t.is_default()).collect();
+    let wrong: Vec<&str> = crate::checkers::declaration::annotation_target::class_allowed_targets(class, defaults)
+        .into_iter()
+        .filter(|t| matches!(t, KotlinTarget::Expression | KotlinTarget::File | KotlinTarget::Type | KotlinTarget::TypeParameter))
+        .map(|t| t.description())
+        .collect();
+    if !wrong.is_empty() {
+        if let Some(a) = call_of(ids.annotations.target) {
+            reporter.report(d.arena.expr(a).source, "OPT_IN_MARKER_WITH_WRONG_TARGET", vec![wrong.join(", ")]);
+        }
+    }
 }

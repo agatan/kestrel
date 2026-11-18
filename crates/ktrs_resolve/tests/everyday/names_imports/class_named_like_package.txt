@@ -1,0 +1,1 @@
+error: Cart.kt:1:9 [PACKAGE_CONFLICTS_WITH_CLASSIFIER] Package conflicts with classifier everyday.shop

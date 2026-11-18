@@ -164,6 +164,8 @@ pub struct LanguageSettings {
     /// as `configureLanguageFeatures`).
     pub language_features: Vec<(String, bool)>,
     pub explicit_api: Option<String>,
+    /// `-Xreturn-value-checker=` (`check`, `full`, `disable`).
+    pub return_value_checker: Option<String>,
     pub jsr305: Vec<String>,
     /// Arguments ktrs does not interpret (reported once by the CLI).
     pub unknown_args: Vec<String>,
@@ -211,6 +213,8 @@ impl LanguageSettings {
                 s.language_features.push((name.to_owned(), on));
             } else if let Some(rest) = arg.strip_prefix("-Xexplicit-api=") {
                 s.explicit_api = Some(rest.to_owned());
+            } else if let Some(rest) = arg.strip_prefix("-Xreturn-value-checker=") {
+                s.return_value_checker = Some(rest.to_owned());
             } else if let Some(rest) = arg.strip_prefix("-Xjsr305=") {
                 s.jsr305.push(rest.to_owned());
             } else if let Some(toggles) = flag_language_features(arg) {

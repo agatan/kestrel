@@ -103,6 +103,10 @@ pub struct BodyResolver {
     pub context: BodyResolveContext,
     /// `implicitTypeOnly`: IMPLICIT_TYPES_BODY_RESOLVE mode.
     pub implicit_type_only: bool,
+    /// Set while the header of a local class or the signature of a local callable is prepared:
+    /// the annotations of the type refs resolved meanwhile are resolved with the declaration's
+    /// own annotations (`transform_declaration_annotations`), when the members are in scope.
+    pub defer_type_annotations: bool,
     /// Set while the accessors of a delegated variable are resolved inside its delegate inference
     /// session: an implicit getter type is only known once the session is completed.
     pub defer_getter_return_type: bool,
@@ -166,6 +170,7 @@ impl BodyResolver {
             dfa: Default::default(),
             context: BodyResolveContext::new(),
             implicit_type_only,
+            defer_type_annotations: false,
             containing_safe_call_expression: None,
             inside_contract_description: false,
             local_class_members: Default::default(),

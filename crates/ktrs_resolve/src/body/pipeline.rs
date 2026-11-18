@@ -81,6 +81,9 @@ impl ScopeEnv for BodyScopeEnv {
     fn transform_status(&self, declaration: crate::plugins::StatusTarget, status: crate::plugins::DeclarationStatus) -> crate::plugins::DeclarationStatus {
         crate::plugins::transform_status(self.env.r, self.env.s, declaration, status)
     }
+    fn body_phase(&self) -> Option<&'static BodyPhase> {
+        self.phase.get().copied()
+    }
     fn resolve_implicit_return_type(&self, symbol: CallableSymbol) -> Option<TypeId> {
         let phase = self.phase.get()?;
         Some(super::implicit::return_type(phase, symbol))

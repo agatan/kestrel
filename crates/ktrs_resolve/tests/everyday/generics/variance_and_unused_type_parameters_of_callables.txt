@@ -1,0 +1,3 @@
+error: 4:6 [VARIANCE_ON_TYPE_PARAMETER_NOT_ALLOWED] Variance annotations are only allowed for type parameters of classes and interfaces.
+error: 6:6 [INCORRECT_TYPE_PARAMETER_OF_PROPERTY] Type parameter of a property must be used in its receiver type or context parameters.
+error: 10:42 [ANONYMOUS_FUNCTION_PARAMETER_WITH_DEFAULT_VALUE] Anonymous functions cannot specify default values for their parameters.

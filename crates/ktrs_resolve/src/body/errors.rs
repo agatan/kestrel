@@ -221,6 +221,17 @@ pub fn body_diagnostics(file: FileId, b: &ResolvedBody, out: &mut Vec<Diagnostic
         }
     };
     walk(&b.arena, b.root, &mut visit);
+    // The arguments of the annotation calls of this arena (annotations of local declarations,
+    // of expressions and of type refs): `walk` stops at an annotation call.
+    for (i, e) in b.arena.exprs.iter().enumerate() {
+        let ExprKind::AnnotationCall { arguments, arguments_body, resolved, .. } = &e.kind else { continue };
+        if *arguments_body != b.body || resolved.is_none() || b.annotation_call == Some(ExprId::new(i as u32)) {
+            continue;
+        }
+        for a in arguments {
+            walk(&b.arena, a.expr, &mut visit);
+        }
+    }
     // The resolved copy of an annotation call and its arguments after the first (the root).
     if let Some(call) = b.annotation_call {
         visit(call);

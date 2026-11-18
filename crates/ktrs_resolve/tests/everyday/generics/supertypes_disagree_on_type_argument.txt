@@ -1,0 +1,2 @@
+error: 12:24 [INCONSISTENT_TYPE_PARAMETER_VALUES] Type parameter 'T' of 'interface Source<T> : Any' has inconsistent values: Int, String.
+error: 14:6 [INCONSISTENT_TYPE_PARAMETER_BOUNDS] Type parameter 'T' of 'interface Source<T> : Any' has inconsistent bounds: Int, String.
