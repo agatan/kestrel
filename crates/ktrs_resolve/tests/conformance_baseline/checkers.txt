@@ -97,8 +97,6 @@ FN DATA_CLASS_INVISIBLE_COPY_USAGE_WARNING compiler/testData/diagnostics/tests/d
 FN DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE compiler/testData/diagnostics/tests/delegatedProperty/inference/genericMethods.kt:123 x1
 FN DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE compiler/testData/diagnostics/tests/delegatedProperty/inference/successfulProvideDelegateLeadsToRedGetValue.kt:89 x1
 FN DEPRECATION compiler/testData/diagnostics/tests/deprecated/genericConstructorUsage.kt:173 x1
-FN DEPRECATION compiler/testData/diagnostics/tests/testWithModifiedMockJdk/notConsideredGetter.kt:284 x1
-FN DEPRECATION compiler/testData/diagnostics/tests/testWithModifiedMockJdk/notConsideredGetter.kt:314 x1
 FN DEPRECATION compiler/testData/diagnostics/tests/testWithModifiedMockJdk/notConsideredMethod.kt:399 x1
 FN DEPRECATION compiler/testData/diagnostics/tests/testsWithJava21/globalExtensionForHiddenInDeclaringMethod.kt:208 x1
 FN DEPRECATION compiler/testData/diagnostics/tests/testsWithJava21/memberExtensionForHiddenInDeclaringMethod.kt:264 x1
@@ -1290,7 +1288,6 @@ FP NOTHING_TO_INLINE compiler/testData/diagnostics/tests/headerMode/privateDecla
 FP NOTHING_TO_INLINE compiler/testData/diagnostics/tests/headerMode/privateDeclaration.kt:2576 x1
 FP NOTHING_TO_INLINE compiler/testData/diagnostics/tests/headerMode/privateDeclaration.kt:831 x1
 FP NOTHING_TO_INLINE compiler/testData/diagnostics/tests/headerMode/privateDeclaration.kt:958 x1
-FP NOTHING_TO_OVERRIDE compiler/testData/diagnostics/tests/testWithModifiedMockJdk/notConsideredMethod.kt:196 x1
 FP NOT_YET_SUPPORTED_IN_INLINE compiler/testData/diagnostics/tests/headerMode/classDeclaration.kt:592 x1
 FP NOT_YET_SUPPORTED_IN_INLINE compiler/testData/diagnostics/tests/headerMode/functionDeclaration.kt:638 x1
 FP NOT_YET_SUPPORTED_IN_INLINE compiler/testData/diagnostics/tests/headerMode/functionDeclaration.kt:772 x1
@@ -1327,7 +1324,6 @@ FP NO_ELSE_IN_WHEN compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/i
 FP NO_ELSE_IN_WHEN compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/withContext/impliesReturnContractExhaustiveness.kt:522 x1
 FP NO_REFLECTION_IN_CLASS_PATH compiler/testData/diagnostics/testsWithStdLib/reflection/noReflectionInClassPath.kt:621 x1
 FP NULL_FOR_NONNULL_TYPE compiler/testData/diagnostics/tests/callResolution/eagerLambdaAnalysis/specifityAfterLambdaAnalysis.kt:312 x1
-FP OVERRIDE_DEPRECATION compiler/testData/diagnostics/tests/TraitOverrideObjectMethods.kt:165 x1
 FP OVERRIDING_FINAL_MEMBER compiler/testData/diagnostics/tests/thisAndSuper/unqualifiedSuper/unqualifiedSuperWithLocalClass.kt:387 x1
 FP PRIVATE_CLASS_MEMBER_FROM_INLINE compiler/testData/diagnostics/tests/inline/exposingPrivateTypeInInternal.kt:1956 x1
 FP REDUNDANT_ELSE_IN_WHEN compiler/testData/diagnostics/tests/exceptions/expectedSomeTypesOnBranchForWhenExpressionOfErroneousType.kt:143 x1

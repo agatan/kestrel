@@ -763,7 +763,6 @@ FN SUPER_IS_NOT_AN_EXPRESSION compiler/testData/diagnostics/tests/thisAndSuper/i
 FN SUPER_IS_NOT_AN_EXPRESSION compiler/testData/diagnostics/tests/thisAndSuper/implicitInvokeOnSuper.kt:212 x1
 FN SUPER_IS_NOT_AN_EXPRESSION compiler/testData/diagnostics/tests/thisAndSuper/implicitInvokeOnSuper.kt:229 x1
 FN SUPER_IS_NOT_AN_EXPRESSION compiler/testData/diagnostics/tests/thisAndSuper/implicitInvokeOnSuper.kt:247 x1
-FN TOO_MANY_ARGUMENTS compiler/testData/diagnostics/tests/annotations/AmbigiousAnnotationConstructor.kt:133 x1
 FN TOO_MANY_ARGUMENTS compiler/testData/diagnostics/tests/annotations/AnnotationForClassTypeParameter.kt:413 x1
 FN TOO_MANY_ARGUMENTS compiler/testData/diagnostics/tests/annotations/AnnotationForClassTypeParameter.kt:653 x1
 FN TOO_MANY_ARGUMENTS compiler/testData/diagnostics/tests/annotations/AnnotationForFunctionTypeParameter.kt:279 x1
@@ -841,8 +840,6 @@ FN TYPE_ARGUMENTS_NOT_ALLOWED compiler/testData/diagnostics/tests/typeArguments/
 FN TYPE_ARGUMENTS_NOT_ALLOWED compiler/testData/diagnostics/tests/typeArguments/inTypeRefsInPackages.kt:934 x1
 FN TYPE_INFERENCE_ONLY_INPUT_TYPES_ERROR compiler/testData/diagnostics/testsWithStdLib/inference/annotationsForResolve/onlyInputTypesWithLambda.kt:1081 x1
 FN TYPE_INFERENCE_ONLY_INPUT_TYPES_ERROR compiler/testData/diagnostics/testsWithStdLib/inference/annotationsForResolve/onlyInputTypesWithLambda.kt:1283 x1
-FN UNRESOLVED_IMPORT compiler/testData/diagnostics/tests/SafeCallUnknownType.kt:38 x1
-FN UNRESOLVED_IMPORT compiler/testData/diagnostics/tests/fakeExpression.kt:48 x1
 FN UNRESOLVED_IMPORT compiler/testData/diagnostics/tests/jvm/modules/unnamedDoesNotReadNotAdded.kt:7 x1
 FN UNRESOLVED_IMPORT compiler/testData/diagnostics/tests/typealias/aliasToNotKnownAnnotation.kt:16 x1
 FN UNRESOLVED_IMPORT compiler/testData/diagnostics/tests/typealias/aliasToNotKnownJavaAnnotation.kt:16 x1
@@ -1211,7 +1208,6 @@ FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/typealias/typeAliase
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/typealias/typeAliasesInQualifiers.kt:562 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/typealias/typeAliasesInQualifiers.kt:736 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/when/withSubjectVariable/unsupportedVariableDeclarationsInWhenSubject.kt:580 x1
-FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/testsWithStdLib/kt9078.kt:434 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/testsWithStdLib/problems/KJKComplexHierarchyNestedLoop.kt:109 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/testsWithStdLib/properties/backingField/explicitBackingFieldDeclarationScope.latestLV.kt:415 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/testsWithStdLib/properties/backingField/explicitBackingFieldDeclarationScope.latestLV.kt:418 x1
@@ -2455,7 +2451,6 @@ FP OUTER_CLASS_ARGUMENTS_REQUIRED compiler/testData/diagnostics/tests/generics/i
 FP TOO_MANY_ARGUMENTS compiler/testData/diagnostics/tests/companionBlocks/implicitInvokeLfEnabled.kt:518 x1
 FP TOO_MANY_ARGUMENTS compiler/testData/diagnostics/tests/companionBlocks/implicitInvokeLfEnabled.kt:698 x1
 FP TOO_MANY_ARGUMENTS compiler/testData/diagnostics/tests/companionExtensions/implicitInvokeLfEnabled.kt:483 x1
-FP UNRESOLVED_IMPORT compiler/testData/diagnostics/tests/SafeCallUnknownType.kt:42 x1
 FP UNRESOLVED_IMPORT compiler/testData/diagnostics/tests/collectionLiterals/formerArrayLiterals/inAnnotationCallsOutsideOfAnnotations.kt:137 x1
 FP UNRESOLVED_IMPORT compiler/testData/diagnostics/tests/illegalCharsInPackageWithDots.kt:26 x1
 FP UNRESOLVED_IMPORT compiler/testData/diagnostics/tests/imports/OptionalAnnotationClasses.kt:146 x1
@@ -3195,9 +3190,6 @@ FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/resolve/redCodeInOve
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/resolve/underscoreInCatchBlockWithEnabledFeature.kt:1101 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/scopes/kotlinAccessorsLikeFunctionsThrowJavaClass.kt:31 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/scopes/kotlinAccessorsLikeFunctionsThrowJavaClass.kt:48 x1
-FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/testWithModifiedMockJdk/notConsideredGetter.kt:284 x1
-FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/testWithModifiedMockJdk/notConsideredGetter.kt:314 x1
-FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/testWithModifiedMockJdk/notConsideredGetter.kt:87 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/thisAndSuper/Super.kt:973 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/typeArguments/inGenericTypealiasToObject.kt:704 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/typeArguments/inGenericTypealiasToObject.kt:779 x1

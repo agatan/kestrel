@@ -1105,13 +1105,6 @@ fn run_case(
     if path.starts_with(root.join("tests/collectionLiterals")) {
         return Err("collection literals");
     }
-    // Upstream compiles a test without `FULL_JDK` against its mock JDK (a reduced JDK 6 `rt.jar`);
-    // the suite always uses the real JDK. This test declares a non-override `getOrDefault` in a
-    // `HashMap` subclass: valid against the mock JDK, VIRTUAL_MEMBER_HIDDEN against a JDK 8+
-    // (kotlinc 2.4.21 on JDK 21 reports it too).
-    if path.ends_with("targetedBuiltIns/backwardCompatibility/hashMapGetOrDefault.kt") {
-        return Err("mock JDK");
-    }
     let Ok(case) = parse_test(&text, &name) else {
         return Err("markup");
     };

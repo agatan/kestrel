@@ -42,7 +42,6 @@ pub enum Runtime {
 }
 
 /// `TestJdkKind` of `JvmEnvironmentConfigurator.extractJdkKind`.
-#[allow(dead_code)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Jdk {
     Mock,
@@ -50,7 +49,7 @@ pub enum Jdk {
     Full,
 }
 
-#[allow(dead_code)] // the JDK kinds and the directive-specific jars are wired in by the next commits
+#[allow(dead_code)] // the directive-specific jars are wired in by the next commit
 pub struct TestEnvironment {
     stdlib: PathBuf,
     minimal_stdlib: PathBuf,
@@ -108,21 +107,24 @@ impl TestEnvironment {
         }
     }
 
-    /// The classpath of `case` (`path` below the test data root `root`).
-    /// So far only the Kotlin runtime follows upstream; the JDK is always the one of `JAVA_HOME`
-    /// and the annotations jar is org.jetbrains:annotations:13.0.
+    /// The classpath of `case` (`path` below the test data root `root`), in upstream's order:
+    /// Kotlin runtime, JDK, test libraries.
     pub fn classpath(&self, path: &Path, root: &Path, case: &TestCase) -> Vec<PathBuf> {
-        let (runtime, _) = kinds(path, root, case);
+        let (runtime, jdk) = kinds(path, root, case);
         let mut classpath = Vec::new();
         match runtime {
             Runtime::Minimal => classpath.extend([self.minimal_stdlib.clone(), self.script_runtime.clone()]),
             Runtime::Stdlib | Runtime::StdlibAndReflect => classpath.extend([self.stdlib.clone(), self.script_runtime.clone()]),
         }
-        classpath.push(self.full_jdk.clone());
+        classpath.push(match jdk {
+            Jdk::Mock => self.mock_jdk.clone(),
+            Jdk::ModifiedMock => self.modified_mock_jdk.clone(),
+            Jdk::Full => self.full_jdk.clone(),
+        });
         if runtime != Runtime::Minimal {
             classpath.push(self.kotlin_test.clone());
         }
-        classpath.push(maven("org.jetbrains", "annotations", "13.0"));
+        classpath.push(self.mock_jdk_annotations.clone());
         classpath
     }
 }
