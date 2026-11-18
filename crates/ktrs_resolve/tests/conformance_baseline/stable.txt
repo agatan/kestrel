@@ -560,7 +560,6 @@ FN WRONG_NUMBER_OF_TYPE_ARGUMENTS compiler/testData/diagnostics/tests/localClass
 FN WRONG_NUMBER_OF_TYPE_ARGUMENTS compiler/testData/diagnostics/tests/typeArguments/inGetClassInTypeAliasToTypeAlias.kt:393 x1
 FN WRONG_NUMBER_OF_TYPE_ARGUMENTS compiler/testData/diagnostics/tests/typealias/innerTypeAliasConstructor.kt:718 x1
 FN WRONG_NUMBER_OF_TYPE_ARGUMENTS compiler/testData/diagnostics/tests/typealias/innerTypeAliasConstructor.kt:750 x1
-FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/callableReference/function/longQualifiedNameGeneric.kt:173 x1
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/collectionLiterals/collectionLiteralsDisabled/arrayLiteralInNestedAnnotationCall.kt:593 x1
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/collectionLiterals/collectionLiteralsDisabled/arrayLiteralsInCallsReturningAnnotations.kt:501 x1
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/collectionLiterals/collectionLiteralsDisabled/outerTypeVariableInExpectedType.kt:1452 x1

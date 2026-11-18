@@ -144,6 +144,10 @@ enum LanguageFeature {
     ReportTypeVarianceConflictsInDnnAndFlexible,
     /// `operator fun of`. Not in [`LanguageFeature::ALL`]: collection literals are not modeled.
     CollectionLiterals,
+    /// `canBePackagePartOfQualifier` (QualifiedNameResolution.kt): a qualifier part with type
+    /// arguments is not a package. Not in [`LanguageFeature::ALL`]: annotated and parenthesized
+    /// package qualifiers and the checkers of this feature are not modeled.
+    ForbidAnnotationsTypeArgumentsAndParenthesesForPackageQualifier,
     /// `FirExpressionEvaluator` intrinsics (unsigned and `String` operations, `Enum.name`).
     /// Not in [`LanguageFeature::ALL`]: only the checkers' evaluator branches on it, and the
     /// intrinsic values are not computed.
@@ -284,7 +288,10 @@ impl LanguageFeature {
             | ExplicitContextArguments => LanguageVersion::KOTLIN_2_5,
             ForbidInferringTypeVariablesIntoEmptyIntersection | EagerLambdaAnalysis | CollectionLiterals | IntrinsicConstEvaluation => return None,
             ForbidGetSetValueWithTooManyParameters => LanguageVersion::KOTLIN_2_4,
-            ForbidOperatorEqualsInEnumEntriesAndAnonymousObjects | ReportTypeVarianceConflictsInDnnAndFlexible | NameBasedDestructuring => {
+            ForbidOperatorEqualsInEnumEntriesAndAnonymousObjects
+            | ReportTypeVarianceConflictsInDnnAndFlexible
+            | NameBasedDestructuring
+            | ForbidAnnotationsTypeArgumentsAndParenthesesForPackageQualifier => {
                 LanguageVersion::KOTLIN_2_5
             }
         })
