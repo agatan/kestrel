@@ -45,7 +45,7 @@ pub(super) fn check(t: &BodyResolver, cfg: &Cfg, class: DeclKey, symbol: ClassSy
     diagnostics
 }
 
-fn enum_super_class(t: &BodyResolver, symbol: ClassSymbol) -> Option<ClassSymbol> {
+pub(super) fn enum_super_class(t: &BodyResolver, symbol: ClassSymbol) -> Option<ClassSymbol> {
     symbol.data().supertypes.get()?.iter().find_map(|s| {
         let c = t.r.class_like(t.session, t.fully_expanded_type(*s).class_id()?)?;
         (t.r.class_kind(c) == Some(ClassKind::EnumClass)).then_some(c)

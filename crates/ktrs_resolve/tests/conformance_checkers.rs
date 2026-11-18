@@ -636,6 +636,8 @@ const FACTORIES: &[&str] = &[
     "TAIL_RECURSION_IN_TRY_IS_NOT_SUPPORTED",
     // FirEnumCompanionInEnumConstructorCallChecker
     "UNINITIALIZED_ENUM_COMPANION",
+    // FirEnumEntryInitializationChecker (not FirUninitializedEnumChecker, its predecessor before 2.1)
+    "UNINITIALIZED_ENUM_ENTRY",
     // FirPropertyHidesJavaFieldChecker
     "PROPERTY_HIDES_JAVA_FIELD",
     // FirSynchronizedAnnotationChecker, FirOverloadsChecker, FirJvmNameChecker, FirUpperBoundsChecker,

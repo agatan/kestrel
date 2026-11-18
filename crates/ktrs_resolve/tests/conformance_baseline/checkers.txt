@@ -702,6 +702,7 @@ FN UNINITIALIZED_ENUM_COMPANION compiler/testData/diagnostics/tests/controlFlowA
 FN UNINITIALIZED_ENUM_COMPANION compiler/testData/diagnostics/tests/controlFlowAnalysis/accessToCompanionInBaseEnumInitSection_property.kt:3163 x1
 FN UNINITIALIZED_ENUM_COMPANION compiler/testData/diagnostics/tests/controlFlowAnalysis/enumCompanionInterdependence.kt:450 x1
 FN UNINITIALIZED_ENUM_COMPANION compiler/testData/diagnostics/tests/enum/referenceToPreviousEnum.kt:345 x1
+FN UNINITIALIZED_ENUM_ENTRY compiler/testData/diagnostics/tests/controlFlowAnalysis/enumEntryAccessInCapturedBlockWithProperAnalysis.kt:1571 x1
 FN UNINITIALIZED_VARIABLE compiler/testData/diagnostics/tests/controlFlowAnalysis/doWhileNotDefined.kt:165 x1
 FN UNINITIALIZED_VARIABLE compiler/testData/diagnostics/tests/controlFlowAnalysis/doWhileNotDefined.kt:451 x1
 FN UNINITIALIZED_VARIABLE compiler/testData/diagnostics/tests/controlFlowAnalysis/doWhileNotDefined.kt:504 x1
@@ -1328,10 +1329,6 @@ FP SYNTAX compiler/testData/diagnostics/tests/problems/invalidCode.kt:330 x2
 FP TYPEALIAS_EXPANSION_DEPRECATION_ERROR compiler/testData/diagnostics/tests/deprecated/kt82555/deprecatedHiddenTypealiasedUsedAsQualifier.kt:274 x1
 FP TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM compiler/testData/diagnostics/tests/annotations/cycleAnnotationOnPropertyFieldInsideLocalClass.kt:147 x1
 FP UNCHECKED_CAST compiler/testData/diagnostics/tests/cast/bare/AsNestedBare.kt:148 x1
-FP UNINITIALIZED_ENUM_COMPANION compiler/testData/diagnostics/tests/enum/referenceToPreviousEnum.kt:160 x1
-FP UNINITIALIZED_ENUM_COMPANION compiler/testData/diagnostics/tests/enum/referenceToPreviousEnum.kt:261 x1
-FP UNINITIALIZED_ENUM_COMPANION compiler/testData/diagnostics/tests/enum/referenceToPreviousEnum.kt:282 x1
-FP UNINITIALIZED_ENUM_COMPANION compiler/testData/diagnostics/tests/enum/referenceToPreviousEnum.kt:309 x1
 FP UNINITIALIZED_VARIABLE compiler/testData/diagnostics/tests/secondaryConstructors/headerCallChecker/primaryVsSecondaryConstructor.kt:264 x1
 FP UNINITIALIZED_VARIABLE compiler/testData/diagnostics/tests/secondaryConstructors/headerCallChecker/primaryVsSecondaryConstructor.kt:280 x1
 FP UPPER_BOUND_VIOLATED compiler/testData/diagnostics/tests/platformTypes/comparingWithWrongNullability.kt:195 x1
@@ -1504,9 +1501,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/contextParameters/diagn
 VERDICT missed-error compiler/testData/diagnostics/tests/contextParameters/diagnostics/multipleContextParameterLists.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/contextParameters/overloads/OverloadingBySubType.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/controlFlowAnalysis/doWhileNotDefined.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/controlFlowAnalysis/enumEntryAccessInCapturedBlockWithProperAnalysis.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/controlFlowAnalysis/enumInterdependence.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/controlFlowAnalysis/uninitializedQualifiedEnumEntry.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/crashOnPlusAssignInBuildList.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/crvDisabled/disabledChecker.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/dataClassNonPublicConstructor/deprecationPhase1_incompatibleAnnotations.kt x1
