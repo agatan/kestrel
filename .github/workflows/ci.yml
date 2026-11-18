@@ -52,6 +52,15 @@ jobs:
           key: test-jars-${{ hashFiles('scripts/ci/test_jars.txt') }}
       - name: Fetch test jars
         run: scripts/ci/fetch_test_jars.sh && scripts/ci/fetch_test_jars.sh --check
+      # The mock JDK of upstream's diagnostic tests (by hash from the Kotlin repository) and the
+      # hash of the committed minimal stdlib; the conformance suites fail without them.
+      - name: Cache the Kotlin test environment
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ktrs/kotlin-test-env
+          key: kotlin-test-env-${{ hashFiles('scripts/ci/fetch_kotlin_test_env.sh', 'third_party/kotlin/COMMIT') }}
+      - name: Fetch the Kotlin test environment
+        run: scripts/ci/fetch_kotlin_test_env.sh && scripts/ci/fetch_kotlin_test_env.sh --check
       - name: Build
         run: cargo build --profile iter --locked --workspace --all-targets
       - name: Tests
