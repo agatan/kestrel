@@ -1,1 +1,0 @@
-error: 6:5 [WRONG_ANNOTATION_TARGET_WITH_USE_SITE_TARGET] This annotation is not applicable to target 'property' and use-site target '@all'. Applicable targets: class

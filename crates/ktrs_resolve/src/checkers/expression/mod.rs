@@ -24,6 +24,7 @@ pub mod exhaustive_when;
 pub mod expression_expected;
 pub mod initialization_before_declaration;
 pub mod java_annotations;
+pub mod java_field_shadowed;
 pub mod java_generic_variance;
 pub mod java_nullability;
 pub mod lateinit_intrinsic;

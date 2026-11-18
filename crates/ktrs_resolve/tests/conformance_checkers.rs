@@ -16,15 +16,18 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+#[path = "common/environment.rs"]
+mod environment;
 #[path = "common/language.rs"]
 mod language;
+use environment::TestEnvironment;
 use language::{case_settings, upstream_features, Configuration, UpstreamFeature};
 
 use ktrs_conformance::shard::Outcome;
 use ktrs_conformance::{parse_test, Diag, TestCase};
 use ktrs_resolve::checkers::check_files;
 use ktrs_resolve::checkers::factory::DiagnosticSettings;
-use ktrs_resolve::harness::{build, stdlib_jar, MemoryModule};
+use ktrs_resolve::harness::{build, MemoryModule};
 use ktrs_resolve::session::LanguageVersionSettings;
 use ktrs_sema::hir::FileId;
 
@@ -608,6 +611,23 @@ const FACTORIES: &[&str] = &[
     "SUPER_CALL_FROM_PUBLIC_INLINE",
     // FirInlineBody{NamedFunction,RegularClass}Checker, inherited default values
     "NOT_YET_SUPPORTED_IN_INLINE",
+    // Function type parameter checkers, FirFunctionTypeParametersSyntaxChecker,
+    // FirMissingConstructorKeywordSyntaxChecker
+    "DUPLICATE_PARAMETER_NAME_IN_FUNCTION_TYPE",
+    "DEPRECATED_TYPE_PARAMETER_SYNTAX",
+    "MISSING_CONSTRUCTOR_KEYWORD",
+    // FirRepeatableAnnotationChecker
+    "REPEATED_ANNOTATION_WITH_CONTAINER",
+    "REPEATABLE_ANNOTATION_HAS_NESTED_CLASS_NAMED_CONTAINER_ERROR",
+    "REPEATABLE_CONTAINER_MUST_HAVE_VALUE_ARRAY_ERROR",
+    "REPEATABLE_CONTAINER_HAS_NON_DEFAULT_PARAMETER_ERROR",
+    "REPEATABLE_CONTAINER_HAS_SHORTER_RETENTION_ERROR",
+    "REPEATABLE_CONTAINER_TARGET_SET_NOT_A_SUBSET_ERROR",
+    // FirDelegateUsesExtensionPropertyTypeParameterChecker
+    "DELEGATE_USES_EXTENSION_PROPERTY_TYPE_PARAMETER_ERROR",
+    // FirJvmDefaultChecker
+    "JVM_DEFAULT_WITHOUT_COMPATIBILITY_NOT_IN_ENABLE_MODE",
+    "JVM_DEFAULT_WITH_COMPATIBILITY_NOT_IN_NO_COMPATIBILITY_MODE",
     // FirCyclicTypeBoundsChecker
     "CYCLIC_GENERIC_UPPER_BOUND",
     // FirPackageConflictsWithClassifierChecker
@@ -719,6 +739,8 @@ const FACTORIES: &[&str] = &[
     "AMBIGUOUS_ANONYMOUS_TYPE_INFERRED",
     // FirJvmPolymorphicSignatureCallChecker
     "SPREAD_ON_SIGNATURE_POLYMORPHIC_CALL_ERROR",
+    // CheckReceiverShadowedByContextParameter (resolution stage)
+    "RECEIVER_SHADOWED_BY_CONTEXT_PARAMETER",
 ];
 
 /// A factory listed twice would be scored twice (its stats and FP/FN lines doubled).
@@ -734,6 +756,15 @@ fn scored_factories_are_unique() {
 /// The factories scored in cases with Java sources: the Java-dependent JVM checkers. Other
 /// factories are not scored there (those cases were skipped before the JVM checkers were ported).
 const JAVA_FACTORIES: &[&str] = &[
+    // FirRepeatableAnnotationChecker
+    "REPEATED_ANNOTATION_WITH_CONTAINER",
+    "REPEATABLE_ANNOTATION_HAS_NESTED_CLASS_NAMED_CONTAINER_ERROR",
+    "REPEATABLE_CONTAINER_MUST_HAVE_VALUE_ARRAY_ERROR",
+    "REPEATABLE_CONTAINER_HAS_NON_DEFAULT_PARAMETER_ERROR",
+    "REPEATABLE_CONTAINER_HAS_SHORTER_RETENTION_ERROR",
+    "REPEATABLE_CONTAINER_TARGET_SET_NOT_A_SUBSET_ERROR",
+    // FirFieldAccessShadowedByInvisibleKotlinProperty
+    "JAVA_FIELD_SHADOWED_BY_KOTLIN_PROPERTY",
     // FirJvmConflictsChecker
     "CLASSIFIER_REDECLARATION",
     // FirPropertyHidesJavaFieldChecker
@@ -827,6 +858,9 @@ fn case_language_settings(path: &Path, root: &Path, case: &TestCase, language: &
     if path.starts_with(root.join("tests/crvFull/contracts")) {
         s.explicit_features.insert("AllowReturnsResultOfContract".into(), true);
     }
+    if let Some(v) = case.directive("JVM_DEFAULT_MODE") {
+        s.jvm_default_mode = ktrs_resolve::session::JvmDefaultMode::from_compiler_value(v.trim()).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    }
     if let Some(v) = case.directive("EXPLICIT_API_MODE") {
         s.explicit_api_mode = ExplicitApiMode::from_compiler_value(&v.trim().to_lowercase()).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     }
@@ -836,24 +870,7 @@ fn case_language_settings(path: &Path, root: &Path, case: &TestCase, language: &
 #[test]
 #[ignore]
 fn checkers_conformance() {
-    let Some(stdlib) = stdlib_jar() else {
-        eprintln!("skip: kotlin-stdlib missing");
-        return;
-    };
-    let mut classpath = vec![stdlib.clone()];
-    if let Some(home) = std::env::var_os("JAVA_HOME") {
-        let modules = PathBuf::from(home).join("lib/modules");
-        if modules.exists() {
-            classpath.push(modules);
-        }
-    }
-    match ktrs_resolve::harness::upstream_test_libraries() {
-        Ok(libraries) => classpath.extend(libraries),
-        Err(jar) => {
-            eprintln!("skip: {jar} missing (scripts/ci/fetch_test_jars.sh)");
-            return;
-        }
-    }
+    let environment = TestEnvironment::locate();
     let root = kotlin_repo().join("compiler/testData/diagnostics");
     let mut files = Vec::new();
     collect(&root.join("tests"), &mut files);
@@ -874,7 +891,7 @@ fn checkers_conformance() {
             .expect("thread pool");
         pool.install(|| {
             for path in &files[range] {
-                let c = match run_case(path, &root, &classpath, &settings, &features) {
+                let c = match run_case(path, &root, &environment, &settings, &features) {
                     Ok(c) => c,
                     Err(reason) => {
                         out.skip(reason);
@@ -1083,7 +1100,7 @@ fn compare_messages(path: &Path, case: &TestCase, actual: &Actual, out: &mut Out
 fn run_case(
     path: &Path,
     root: &Path,
-    classpath: &[PathBuf],
+    environment: &TestEnvironment,
     settings: &DiagnosticSettings,
     features: &BTreeMap<String, UpstreamFeature>,
 ) -> Result<Result<(TestCase, Actual, Vec<String>, Vec<String>), String>, &'static str> {
@@ -1117,25 +1134,11 @@ fn run_case(
     if path.starts_with(root.join("tests/collectionLiterals")) {
         return Err("collection literals");
     }
-    // Upstream compiles a test without `FULL_JDK` against its mock JDK (a reduced JDK 6 `rt.jar`);
-    // the suite always uses the real JDK. This test declares a non-override `getOrDefault` in a
-    // `HashMap` subclass: valid against the mock JDK, VIRTUAL_MEMBER_HIDDEN against a JDK 8+
-    // (kotlinc 2.4.21 on JDK 21 reports it too).
-    if path.ends_with("targetedBuiltIns/backwardCompatibility/hashMapGetOrDefault.kt") {
-        return Err("mock JDK");
-    }
     // `tests/headerMode` runs with `-Xheader-mode` (AbstractFirHeaderModeDiagnosticTest: bodies are
     // dropped before resolution, so e.g. a non-inline function body is never checked). `ktrs check`
     // has no such mode.
     if path.starts_with(root.join("tests/headerMode")) {
         return Err("header mode");
-    }
-    // Upstream compiles a test without `WITH_STDLIB` against a minimal stdlib; the suite always
-    // uses the full kotlin-stdlib, whose `run`/`let`-like extensions make two calls of this test
-    // ambiguous (kotlinc 2.4.21 with kotlin-stdlib reports the same two
-    // OVERLOAD_RESOLUTION_AMBIGUITY errors).
-    if path.ends_with("callableReference/bound/controlFlow.kt") {
-        return Err("full kotlin-stdlib");
     }
     // The expectation of this test holds only when module `lib` is a binary dependency
     // (`DependencyKind.Binary`, as the test's own comment says): annotations of annotation
@@ -1270,7 +1273,7 @@ fn run_case(
         }
         dir
     });
-    let project = build(&modules, classpath);
+    let project = build(&modules, &environment.classpath(path, root, &case));
     // `// OPT_IN: a.B, c.D` or `a.B c.D` (the `-opt-in` compiler argument; values split as
     // `RegisteredDirectivesParser.SPACES_PATTERN`).
     let mut case_settings = settings.clone();

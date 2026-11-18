@@ -89,7 +89,9 @@ pub fn parse_test(source: &str, default_name: &str) -> Result<TestCase, MarkupEr
             seen_file = true;
             continue;
         }
-        if let Some(rest) = trimmed.strip_prefix("// ") {
+        // `RegisteredDirectivesParser.DIRECTIVE_PATTERN`: `^//\s*([A-Z0-9_]+)(:[ \t]*(.*))? *$`
+        // (`//WITH_STDLIB` is a directive too).
+        if let Some(rest) = trimmed.strip_prefix("//").map(str::trim_start) {
             if let Some(colon) = rest.find(':') {
                 let name = &rest[..colon];
                 if !name.is_empty() && name.bytes().all(|b| b.is_ascii_uppercase() || b == b'_' || b.is_ascii_digit()) {
@@ -210,6 +212,19 @@ fn parse_marker_list(inner: &str) -> Vec<(String, Option<String>)> {
             args = Some(raw.strip_prefix('"').and_then(|r| r.strip_suffix('"')).unwrap_or(raw).to_owned());
             i = j + 1;
         }
+        // `{LT}`, `{PSI}`, `{JVM}`, ...: the configurations a diagnostic is reported in. A
+        // released kotlinc parses with the light tree: a diagnostic of the PSI parser only is
+        // not expected. The list goes on after the tag.
+        let mut psi_only = false;
+        if i < b.len() && b[i] == b'{' {
+            let end = inner[i..].find('}').map_or(b.len(), |k| i + k);
+            let mut tags = inner[i + 1..end].split(';').map(str::trim).filter(|t| !t.is_empty()).peekable();
+            psi_only = tags.peek().is_some() && tags.all(|t| t == "PSI");
+            i = (end + 1).min(b.len());
+        }
+        if psi_only {
+            continue;
+        }
         v.push((name, args));
     }
     v
@@ -233,6 +248,14 @@ mod tests {
         assert_eq!(&c.files[0].text[tm.start as usize..tm.end as usize], "\"OK\"");
         let z = c.expected.iter().find(|d| d.name == "UNRESOLVED_REFERENCE").unwrap();
         assert_eq!(z.file, 1);
+    }
+
+    #[test]
+    fn marker_tags() {
+        let list = parse_marker_list("A{PSI}, B{LT}, C, D{PSI;PSI}, E{JVM}, F(\"y\"){LT}");
+        let names: Vec<&str> = list.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(names, ["B", "C", "E", "F"]);
+        assert_eq!(list[3].1.as_deref(), Some("y"));
     }
 
     #[test]

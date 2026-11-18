@@ -65,6 +65,30 @@ pub struct LanguageVersionSettings {
     pub explicit_return_types: ExplicitApiMode,
     /// `AnalysisFlags.returnValueCheckerMode` (`-Xreturn-value-checker`) is not `DISABLED`.
     pub return_value_checker: bool,
+    /// `JvmAnalysisFlags.jvmDefaultMode` (`-jvm-default`).
+    pub jvm_default_mode: JvmDefaultMode,
+}
+
+/// `JvmDefaultMode`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum JvmDefaultMode {
+    Disable,
+    #[default]
+    Enable,
+    NoCompatibility,
+}
+
+impl JvmDefaultMode {
+    /// The value of `-jvm-default=` (`JvmDefaultMode.fromStringOrNull`), or of the older
+    /// `-Xjvm-default=`.
+    pub fn from_compiler_value(v: &str) -> Result<JvmDefaultMode, String> {
+        match v {
+            "disable" => Ok(JvmDefaultMode::Disable),
+            "enable" | "all-compatibility" => Ok(JvmDefaultMode::Enable),
+            "no-compatibility" | "all" => Ok(JvmDefaultMode::NoCompatibility),
+            _ => Err(format!("unsupported JVM default mode {v:?}")),
+        }
+    }
 }
 
 /// `ExplicitApiMode`.
@@ -91,7 +115,7 @@ impl ExplicitApiMode {
 impl Default for LanguageVersionSettings {
     /// `LanguageVersion.LATEST_STABLE` of the ported compiler (as the library deserializer).
     fn default() -> Self {
-        LanguageVersionSettings { language_version: LanguageVersion::LATEST_STABLE, explicit_features: FxHashMap::default(), explicit_api_mode: ExplicitApiMode::Disabled, explicit_return_types: ExplicitApiMode::Disabled, return_value_checker: false }
+        LanguageVersionSettings { language_version: LanguageVersion::LATEST_STABLE, explicit_features: FxHashMap::default(), explicit_api_mode: ExplicitApiMode::Disabled, explicit_return_types: ExplicitApiMode::Disabled, return_value_checker: false, jvm_default_mode: JvmDefaultMode::Enable }
     }
 }
 
@@ -100,6 +124,9 @@ impl LanguageVersionSettings {
         let mut r = LanguageVersionSettings::default();
         if let Some(v) = &s.explicit_api {
             r.explicit_api_mode = ExplicitApiMode::from_compiler_value(v)?;
+        }
+        if let Some(v) = &s.jvm_default {
+            r.jvm_default_mode = JvmDefaultMode::from_compiler_value(v)?;
         }
         if let Some(v) = &s.return_value_checker {
             r.return_value_checker = match v.as_str() {

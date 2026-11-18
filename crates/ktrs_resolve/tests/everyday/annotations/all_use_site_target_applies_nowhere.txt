@@ -1,0 +1,5 @@
+error: 10:15 [WRONG_ANNOTATION_TARGET_WITH_USE_SITE_TARGET] This annotation is not applicable to target 'property' and use-site target '@all'. Applicable targets: class
+error: 10:48 [INAPPLICABLE_ALL_TARGET] '@all:' annotations cannot be applied to constructor parameters without corresponding property (consider adding val/var).
+error: 11:5 [WRONG_ANNOTATION_TARGET] This annotation is not applicable to target 'member property without backing field or delegate'. Applicable targets: field
+error: 14:6 [INAPPLICABLE_ALL_TARGET] '@all:' annotations cannot be applied to delegated properties.
+error: 17:6 [INAPPLICABLE_ALL_TARGET] '@all:' annotations cannot be applied to elements other than properties.

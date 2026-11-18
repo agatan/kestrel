@@ -315,13 +315,23 @@ impl Container<'_, '_> {
                         inapplicable("local properties, only member or top-level properties are allowed", reporter)
                     } else if p.delegate.is_some() {
                         inapplicable("delegated properties", reporter)
+                    } else if applicable.contains(&KotlinTarget::Field)
+                        && p.backing_field.is_some()
+                        && self.decl.is_some_and(|d| !crate::checkers::targets::has_backing_field(ctx.tree, self.arena, d))
+                        && !self.actual.default_targets.iter().chain(&self.actual.can_be_substituted).any(|t| applicable.contains(t))
+                    {
+                        // The copy `multiplexWithAllUseSiteTarget` adds to the backing field, which
+                        // does not exist: checked as the property's, without use-site target.
+                        let description = self.actual.default_targets.first().map_or("unidentified target", |t| t.description());
+                        report_wrong_target(reporter, call, description, applicable);
+                        true
                     } else if !applicable.contains(&KotlinTarget::Property) {
-                        // `multiplexWithAllUseSiteTarget` (FirTypeResolveTransformer): the annotation
-                        // stays on the property only when it was added to none of its other elements
-                        // (backing field, getter, setter parameter, constructor parameter).
+                        // `multiplexWithAllUseSiteTarget` keeps the annotation on the property
+                        // only when it was added nowhere else.
                         let added_somewhere = applicable.contains(&KotlinTarget::Field) && p.backing_field.is_some()
                             || applicable.contains(&KotlinTarget::PropertyGetter) && p.getter.is_some()
-                            || applicable.contains(&KotlinTarget::ValueParameter) && (p.is_var && p.setter.is_some() || p.from_parameter.is_some());
+                            || p.is_var && applicable.contains(&KotlinTarget::ValueParameter) && p.setter.is_some()
+                            || applicable.contains(&KotlinTarget::ValueParameter) && p.from_parameter.is_some();
                         if added_somewhere {
                             return false;
                         }
@@ -390,7 +400,7 @@ fn check_repeated_annotations(ctx: &CheckerContext<'_>, arena: Arena<'_>, annota
 /// `FirAnnotation.isRepeatable` (JVM: `@kotlin.annotation.Repeatable` or
 /// `@java.lang.annotation.Repeatable`; a local annotation class is not repeatable). An
 /// annotation class whose annotations are not loaded counts as repeatable.
-fn is_repeatable(ctx: &CheckerContext<'_>, ty: ktrs_sema::types::TypeId) -> bool {
+pub(crate) fn is_repeatable(ctx: &CheckerContext<'_>, ty: ktrs_sema::types::TypeId) -> bool {
     let Some(class) = fully_expanded(ctx, ty).class_id().and_then(|id| ctx.r.class_like(ctx.session, id)) else { return true };
     if class.class_id().is_local() {
         return false;

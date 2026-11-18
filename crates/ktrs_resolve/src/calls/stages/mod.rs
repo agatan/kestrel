@@ -315,16 +315,50 @@ fn create_fresh_type_variable_substitutor(host: &mut dyn ResolutionHost, candida
             cs.register_variable(*v);
         }
         // `addConstraintsProperly` (ProperlyCheckUpperBoundsViolationsWhenCreatingFreshVariables)
-        // and `addConstraintsTheOldWay` agree for non-type-alias declarations.
-        for (index, p) in params.iter().enumerate() {
-            let argument_type = TypeId::of(TypeKind::TypeVariable { var: fresh[index], nullable: false });
-            for bound in ctx.get_upper_bounds(*p) {
-                let substituted = to_fresh.substitute_or_self(ctx, *bound);
-                let is_redundant = tu::class_id(substituted.lower_bound_if_flexible()) == Some(ktrs_sema::standard::standard_class_ids().any)
-                    && substituted.upper_bound_if_flexible().is_marked_nullable();
-                if !is_redundant {
-                    cs.add_subtype_constraint(argument_type, substituted, ConstraintPosition::DeclaredUpperBound);
+        // and `addConstraintsTheOldWay` agree for non-type-alias declarations. For a type alias
+        // constructor the proper way constrains the arguments of the expanded type by the bounds
+        // of the expanded class (`typealias A<T> = C<List<T>>`: `List<Tv> <: bound of C's
+        // parameter`), so a violating explicit argument makes the candidate inapplicable; the old
+        // way only has the bounds of the alias's own parameters, which have none.
+        let alias_expansion = match candidate.symbol() {
+            CandidateSymbol::Callable(c) if host.session().supports(LanguageFeature::ProperlyCheckUpperBoundsViolationsWhenCreatingFreshVariables) => {
+                super::typealias_constructors::type_alias_of_constructor(c).and_then(|alias| host.session().resolver.alias_expansion(alias)).map(|t| ctx.fully_expanded_type(t))
+            }
+            _ => None,
+        };
+        // (argument, bound) pairs: the bound still in terms of the declaration's parameters.
+        let mut constraints: Vec<(TypeId, TypeId)> = Vec::new();
+        match alias_expansion.and_then(|expanded| Some((expanded, host.session().resolver.class_like(host.session().session, expanded.class_id()?)?))) {
+            Some((expanded, class)) => {
+                // `typeAliasConstructorInfo.substitutor`: the expanded class's parameters by the
+                // arguments of the expansion.
+                let class_parameters: &[TypeParamId] = &class.data().type_parameters;
+                let of_class: smallvec::SmallVec<[(TypeParamId, TypeId); 4]> =
+                    class_parameters.iter().zip(expanded.type_arguments()).filter_map(|(p, a)| a.type_or_none().map(|t| (*p, t))).collect();
+                let class_substitutor = substitutor_by_map(of_class, false);
+                for (index, parameter) in class_parameters.iter().enumerate() {
+                    let Some(argument) = expanded.type_arguments().get(index).and_then(|a| a.type_or_none()) else { continue };
+                    for bound in ctx.get_upper_bounds(*parameter) {
+                        constraints.push((argument, class_substitutor.substitute_or_self(ctx, *bound)));
+                    }
                 }
+            }
+            None => {
+                for (index, p) in params.iter().enumerate() {
+                    let argument_type = TypeId::of(TypeKind::TypeVariable { var: fresh[index], nullable: false });
+                    for bound in ctx.get_upper_bounds(*p) {
+                        constraints.push((argument_type, *bound));
+                    }
+                }
+            }
+        }
+        for (argument, bound) in constraints {
+            let argument_type = to_fresh.substitute_or_self(ctx, argument);
+            let substituted = to_fresh.substitute_or_self(ctx, bound);
+            let is_redundant = tu::class_id(substituted.lower_bound_if_flexible()) == Some(ktrs_sema::standard::standard_class_ids().any)
+                && substituted.upper_bound_if_flexible().is_marked_nullable();
+            if !is_redundant {
+                cs.add_subtype_constraint(argument_type, substituted, ConstraintPosition::DeclaredUpperBound);
             }
         }
     }

@@ -1,20 +1,29 @@
-// Valid: `@all:` puts an annotation on every element of a property it applies to; the property itself need not be one.
-@Target(AnnotationTarget.VALUE_PARAMETER, AnnotationTarget.FIELD)
-annotation class Column(val name: String)
+// `@all:` puts an annotation wherever it applies: parameter, property, field, getter, setter parameter.
+package everyday.annotations
 
-@Target(AnnotationTarget.PROPERTY_GETTER, AnnotationTarget.PROPERTY_SETTER)
-annotation class Traced
+@Target(AnnotationTarget.VALUE_PARAMETER)
+annotation class OnParameter
 
 @Target(AnnotationTarget.FIELD)
-annotation class Stored
+annotation class OnField
+
+@Target(AnnotationTarget.PROPERTY_GETTER, AnnotationTarget.PROPERTY_SETTER)
+annotation class OnAccessors
+
+@Target(AnnotationTarget.PROPERTY, AnnotationTarget.FIELD)
+annotation class OnPropertyAndField
+
+annotation class Everywhere
 
 class Account(
-    @all:Column("owner") val owner: String,
-    @all:Traced var balance: Long,
+    @all:OnParameter @all:OnField @all:OnAccessors @all:OnPropertyAndField @all:Everywhere val owner: String,
+    @all:OnParameter var balance: Int,
 ) {
-    @all:Stored
-    val opened: Long = 0
+    @all:OnField
+    @all:OnAccessors
+    @all:Everywhere
+    var limit: Int = 100
 
-    @all:Traced
-    var note: String = ""
+    @all:OnAccessors
+    val doubled: Int get() = limit * 2
 }

@@ -1,0 +1,1 @@
+error: 4:1 [JVM_DEFAULT_WITH_COMPATIBILITY_NOT_IN_NO_COMPATIBILITY_MODE] Usage of '@JvmDefaultWithCompatibility' is only allowed with '-jvm-default=no-compatibility' option.
