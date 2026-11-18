@@ -1,0 +1,1 @@
+error: 10:9 [RECEIVER_SHADOWED_BY_CONTEXT_PARAMETER] Call to 'fun log(message: String): Unit' defined in 'Logger' uses an implicit receiver shadowed by a context parameter. Make the receiver explicit using 'this' or 'contextOf<Logger>()'.

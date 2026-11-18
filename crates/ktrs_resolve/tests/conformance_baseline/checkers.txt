@@ -1598,14 +1598,9 @@ VERDICT missed-error compiler/testData/diagnostics/tests/contextParameters/deepl
 VERDICT missed-error compiler/testData/diagnostics/tests/contextParameters/diagnostics/contextParameterOnPackage.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/contextParameters/diagnostics/contextParameterSyntaxWithoutLanguageFeature.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/contextParameters/diagnostics/coroutineContextIsReserved.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/contextParameters/diagnostics/dispatchReceiverShadowed.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/contextParameters/diagnostics/inapplicableModifier.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/contextParameters/diagnostics/multipleContextParameterLists.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/contextParameters/diagnostics/receiverShadowed.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/contextParameters/diagnostics/receiverShadowedMemberExtension.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/contextParameters/diagnostics/receiverShadowedSubtype.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/contextParameters/overloads/OverloadingBySubType.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/contextParameters/receiverShadowed2.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/controlFlowAnalysis/doWhileNotDefined.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/controlFlowAnalysis/enumEntryAccessInCapturedBlockWithProperAnalysis.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/controlFlowAnalysis/enumInterdependence.kt x1

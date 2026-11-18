@@ -719,6 +719,8 @@ const FACTORIES: &[&str] = &[
     "AMBIGUOUS_ANONYMOUS_TYPE_INFERRED",
     // FirJvmPolymorphicSignatureCallChecker
     "SPREAD_ON_SIGNATURE_POLYMORPHIC_CALL_ERROR",
+    // CheckReceiverShadowedByContextParameter (resolution stage)
+    "RECEIVER_SHADOWED_BY_CONTEXT_PARAMETER",
 ];
 
 /// A factory listed twice would be scored twice (its stats and FP/FN lines doubled).

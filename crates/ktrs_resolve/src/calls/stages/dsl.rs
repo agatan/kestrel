@@ -3,8 +3,7 @@
 //! 2010-2026 JetBrains s.r.o. and Kotlin Programming Language contributors, Apache License 2.0).
 //! Modified: translated to Rust.
 //!
-//! Not ported: `CheckReceiverShadowedByContextParameter` (context parameters are not enabled by
-//! stable language versions before 2.4).
+//! `CheckReceiverShadowedByContextParameter` included.
 
 use rustc_hash::FxHashSet;
 
@@ -22,17 +21,33 @@ use super::super::{ExprKind, ResolutionHost};
 
 /// `CheckShadowedImplicits`.
 pub fn check_shadowed_implicits(host: &mut dyn ResolutionHost, candidate: &Candidate, sink: &CheckerSink<'_>) -> StageResult {
-    let mut atoms: Vec<AtomRef> = Vec::new();
-    atoms.extend(candidate.dispatch_receiver());
-    atoms.extend(candidate.chosen_extension_receiver());
-    atoms.extend(candidate.context_arguments().unwrap_or_default());
-    if candidate.call_info.is_implicit_invoke() && candidate.argument_mapping_initialized() {
-        atoms.extend(candidate.arguments().iter().cloned());
+    if let Some(a) = candidate.dispatch_receiver() {
+        check_impl(&*host, &a, candidate, ImplicitKind::DispatchReceiver, sink);
     }
-    for a in &atoms {
-        check_impl(&*host, a, candidate, sink);
+    if let Some(a) = candidate.chosen_extension_receiver() {
+        check_impl(&*host, &a, candidate, ImplicitKind::ExtensionReceiver, sink);
+    }
+    for a in candidate.context_arguments().unwrap_or_default() {
+        check_impl(&*host, &a, candidate, ImplicitKind::ContextArgument, sink);
+    }
+    // The extension receiver of a value of a functional type is the first argument of its
+    // `invoke` call, after the context arguments.
+    if candidate.call_info.is_implicit_invoke() && candidate.argument_mapping_initialized() {
+        let context_parameter_count = candidate.expected_context_parameter_count_for_invoke.get().unwrap_or(0);
+        for (index, a) in candidate.arguments().iter().enumerate() {
+            let kind = if index < context_parameter_count { ImplicitKind::ContextArgument } else { ImplicitKind::ExtensionReceiver };
+            check_impl(&*host, a, candidate, kind, sink);
+        }
     }
     Ok(())
+}
+
+/// `ImplicitKind`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ImplicitKind {
+    DispatchReceiver,
+    ExtensionReceiver,
+    ContextArgument,
 }
 
 /// The implicit value an atom denotes (`implicitlyReferencedSymbolOrNull`).
@@ -53,19 +68,59 @@ fn implicit_value_of(host: &dyn ResolutionHost, a: &AtomRef) -> Option<ImplicitV
     }
 }
 
-fn check_impl(host: &dyn ResolutionHost, a: &AtomRef, candidate: &Candidate, sink: &CheckerSink<'_>) {
+fn check_impl(host: &dyn ResolutionHost, a: &AtomRef, candidate: &Candidate, kind: ImplicitKind, sink: &CheckerSink<'_>) {
     let Some(value) = implicit_value_of(host, a) else { return };
     let values: Vec<ImplicitValueRef> =
         host.tower_data_context().implicit_value_storage.implicit_values().iter().filter(|v| !matches!(v.kind, ImplicitValueKind::Inaccessible(_))).cloned().collect();
     let owner = value.bound_symbol.containing_declaration_if_parameter();
     let Some(start) = values.iter().position(|v| v.bound_symbol.containing_declaration_if_parameter() == owner) else { return };
     let closer = &values[start..];
+    // `CheckDslScopeViolation.check`
     let markers = dsl_markers(host, value.bound_symbol, a.resolved_type(host));
-    if markers.is_empty() {
+    if !markers.is_empty() && closer.iter().any(|v| v.bound_symbol != value.bound_symbol && dsl_markers(host, v.bound_symbol, v.ty()).iter().any(|m| markers.contains(m))) {
+        sink.report_diagnostic(ResolutionDiagnostic::DslScopeViolation { callee: candidate.symbol() });
+    }
+    if kind != ImplicitKind::ContextArgument {
+        check_receiver_shadowed_by_context_parameter(host, candidate, closer, kind, sink);
+    }
+}
+
+/// `CheckReceiverShadowedByContextParameter`: the implicit receiver the candidate takes is
+/// shadowed by a context parameter of a closer (or the same) level whose type fits the receiver
+/// too, which would be taken if the callee had a context parameter instead.
+fn check_receiver_shadowed_by_context_parameter(host: &dyn ResolutionHost, candidate: &Candidate, closer: &[ImplicitValueRef], kind: ImplicitKind, sink: &CheckerSink<'_>) {
+    let context_parameters: Vec<&ImplicitValueRef> = closer.iter().filter(|v| matches!(v.kind, ImplicitValueKind::ContextParameter)).collect();
+    if context_parameters.is_empty() {
         return;
     }
-    if closer.iter().any(|v| v.bound_symbol != value.bound_symbol && dsl_markers(host, v.bound_symbol, v.ty()).iter().any(|m| markers.contains(m))) {
-        sink.report_diagnostic(ResolutionDiagnostic::DslScopeViolation { callee: candidate.symbol() });
+    // `starProjectedReceiverType`
+    let super::super::candidate::CandidateSymbol::Callable(symbol) = candidate.symbol() else { return };
+    let original = crate::member_scopes::original_or_self(symbol);
+    let s = host.session();
+    let star_projected = |class: ClassId| {
+        s.resolver.class_like(s.session, class).map(|c| TypeId::class(class, c.data().type_parameters.iter().map(|_| ktrs_sema::types::Projection::Star).collect::<ktrs_sema::types::Args>(), false))
+    };
+    let receiver_type = if kind == ImplicitKind::DispatchReceiver {
+        match original.data().dispatch_receiver_type {
+            Some(t) => Some(t),
+            None => original.data().dispatch_class.and_then(star_projected),
+        }
+    } else {
+        su::signature(original).receiver
+    };
+    let Some(receiver_type) = receiver_type else { return };
+    let potential_receiver_type = s.ctx.fully_expanded_type(receiver_type.upper_bound_if_flexible()).class_id().and_then(star_projected).unwrap_or(receiver_type);
+    let compatible: Vec<ktrs_sema::symbols::CallableSymbol> = context_parameters
+        .into_iter()
+        .filter(|v| candidate.system().is_subtype_constraint_compatible(v.ty(), potential_receiver_type))
+        .filter_map(|v| match v.bound_symbol {
+            ImplicitBoundSymbol::ContextParameter { parameter, .. } => Some(parameter),
+            _ => None,
+        })
+        .collect();
+    if !compatible.is_empty() {
+        let is_dispatch_of_member_extension = kind == ImplicitKind::DispatchReceiver && su::signature(symbol).receiver.is_some();
+        sink.report_diagnostic(ResolutionDiagnostic::ReceiverShadowedByContextParameter { callee: candidate.symbol(), is_dispatch_of_member_extension, compatible_context_parameters: compatible });
     }
 }
 

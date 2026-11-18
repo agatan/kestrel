@@ -428,6 +428,35 @@ fn map_inapplicable_candidate_error(host: &dyn ResolutionHost, candidate: &Candi
                 ))
             }
             ResolutionDiagnostic::DslScopeViolation { callee } => Some(d("DSL_SCOPE_VIOLATION", source, vec![render_symbol(host, *callee)]).of(*callee)),
+            ResolutionDiagnostic::ReceiverShadowedByContextParameter { callee, is_dispatch_of_member_extension, compatible_context_parameters } => {
+                // The renderer of the second argument: how to name the receiver or the context
+                // parameters explicitly (an unnamed one as `contextOf<Type>()`).
+                let mut names: Vec<String> = Vec::new();
+                for p in compatible_context_parameters {
+                    // An unnamed context parameter (`_`, or the one a lambda gets) has a special name upstream.
+                    let name = if p.name().is_special() || p.name().as_str() == "_" {
+                        let t = p.data().return_type.get().copied();
+                        format!("contextOf<{}>()", t.map(|t| crate::checkers::renderers::TypeRenderer::new(&[t]).render(t)).unwrap_or_default())
+                    } else {
+                        p.name().as_str().to_string()
+                    };
+                    if !names.contains(&name) {
+                        names.push(name);
+                    }
+                }
+                let hint = if *is_dispatch_of_member_extension {
+                    let options: Vec<String> = names.iter().map(|n| format!("'with({n}) {{ ... }}'")).collect();
+                    format!("Disambiguate the receiver by wrapping the call in 'with(this) {{ ... }}' or {}.", options.join(" / "))
+                } else {
+                    let options: Vec<String> = names.iter().map(|n| format!("'{n}'")).collect();
+                    format!("Make the receiver explicit using 'this' or {}.", options.join(" / "))
+                };
+                let rendered = match callee {
+                    CandidateSymbol::Callable(c) => crate::checkers::symbol_renderer::symbol_with_containing_declaration(host.session().resolver, host.session().session, crate::checkers::context::Sym::Callable(*c)),
+                    other => render_symbol(host, *other),
+                };
+                Some(d("RECEIVER_SHADOWED_BY_CONTEXT_PARAMETER", source, vec![rendered, hint, String::new()]).of(*callee))
+            }
             ResolutionDiagnostic::InferenceError(e) => {
                 diagnostics.extend(map_constraint_system_error(host, e, candidate.call_info.call_site.expr(), source, qualified_access_source, &substitute));
                 continue;
