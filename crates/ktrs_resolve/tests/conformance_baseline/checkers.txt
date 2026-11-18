@@ -1072,8 +1072,6 @@ FP DELEGATE_SPECIAL_FUNCTION_AMBIGUITY compiler/testData/diagnostics/tests/decla
 FP DELEGATE_SPECIAL_FUNCTION_AMBIGUITY compiler/testData/diagnostics/tests/declarationChecks/kt2096.kt:297 x1
 FP DELEGATE_SPECIAL_FUNCTION_AMBIGUITY compiler/testData/diagnostics/tests/delegatedProperty/inference/provideDelegateReturningOuterTypeVariable.kt:193 x1
 FP DELEGATE_SPECIAL_FUNCTION_AMBIGUITY compiler/testData/diagnostics/tests/delegatedProperty/inference/provideDelegateReturningOuterTypeVariable.kt:331 x1
-FP DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE compiler/testData/diagnostics/tests/delegatedProperty/inference/notNullAssertionInLocalDelegated.kt:345 x1
-FP DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE compiler/testData/diagnostics/tests/delegatedProperty/provideDelegate/notNullAssertionInLocalDelegated.kt:502 x1
 FP DELEGATE_SPECIAL_FUNCTION_RETURN_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/pcla/oneParameter/oneTypeVariable/oneTypeInfoOrigin/sourceSinkFeedContexts/ThroughDelegatedLocalVariableMaterializeCase.kt:619 x1
 FP DEPRECATION compiler/testData/diagnostics/tests/deprecated/genericConstructorUsage.kt:173 x1
 FP DEPRECATION compiler/testData/diagnostics/tests/j+k/specialBuiltIns/securityProvider.kt:90 x1
@@ -1083,7 +1081,6 @@ FP DEPRECATION compiler/testData/diagnostics/tests/testsWithJava17/newListMethod
 FP DEPRECATION compiler/testData/diagnostics/tests/testsWithJava17/newListMethods.kt:160 x1
 FP DEPRECATION compiler/testData/diagnostics/tests/testsWithJava17/newListMethods.kt:456 x1
 FP DEPRECATION compiler/testData/diagnostics/tests/testsWithJava17/newListMethods.kt:498 x1
-FP DEPRECATION_ERROR compiler/testData/diagnostics/tests/annotations/LoadAnnotationsOnAnnotationProperties_before.kt:27 x1
 FP DEPRECATION_ERROR compiler/testData/diagnostics/tests/deprecated/kt82555/propertyInCompanionVsDeprecatedClassWithHiddenCompanion.kt:537 x1
 FP DEPRECATION_ERROR compiler/testData/diagnostics/tests/deprecated/kt82555/propertyInCompanionVsDeprecatedClassWithHiddenCompanion.kt:554 x1
 FP DEPRECATION_ERROR compiler/testData/diagnostics/tests/deprecated/kt82555/starImportedSealedVsImportedWithHiddenCompanion.kt:122 x1
@@ -1452,7 +1449,6 @@ FP WRONG_MODIFIER_TARGET compiler/testData/diagnostics/tests/companionExtensions
 FP WRONG_MODIFIER_TARGET compiler/testData/diagnostics/tests/companionExtensions/implicitInvokeLfDisabled.kt:49 x1
 FP WRONG_MODIFIER_TARGET compiler/testData/diagnostics/tests/companionExtensions/implicitInvokeLfDisabled.kt:94 x1
 FP WRONG_MODIFIER_TARGET compiler/testData/diagnostics/testsWithStdLib/properties/backingField/randomWeirdBackingFields.kt:94 x1
-VERDICT false-error compiler/testData/diagnostics/tests/annotations/LoadAnnotationsOnAnnotationProperties_before.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/callResolution/eagerLambdaAnalysis/complexFixationOrderFeatureEnabled.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/callResolution/eagerLambdaAnalysis/complexFixationOrderNoReturnTypeInVariableFeatureEnabled.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/callResolution/eagerLambdaAnalysis/dataFrameCase.kt x1
@@ -1487,8 +1483,6 @@ VERDICT false-error compiler/testData/diagnostics/tests/contextSensitiveResoluti
 VERDICT false-error compiler/testData/diagnostics/tests/contextSensitiveResolutionUsingExpectedType/typePosition/either.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/contextSensitiveResolutionUsingExpectedType/typePosition/eitherInDifferentPositions.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/contextSensitiveResolutionUsingExpectedType/typePosition/simple.kt x1
-VERDICT false-error compiler/testData/diagnostics/tests/delegatedProperty/inference/notNullAssertionInLocalDelegated.kt x1
-VERDICT false-error compiler/testData/diagnostics/tests/delegatedProperty/provideDelegate/notNullAssertionInLocalDelegated.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/exhaustiveness/negative/exhaustiveWithNegativeContextParameters.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/headerMode/anonymousObjects.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/headerMode/classDeclaration.kt x1
