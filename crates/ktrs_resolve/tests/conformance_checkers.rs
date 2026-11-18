@@ -741,6 +741,10 @@ const FACTORIES: &[&str] = &[
     "SPREAD_ON_SIGNATURE_POLYMORPHIC_CALL_ERROR",
     // CheckReceiverShadowedByContextParameter (resolution stage)
     "RECEIVER_SHADOWED_BY_CONTEXT_PARAMETER",
+    // FirCoroutineContextAsContextParameterDeclarationChecker (and its type ref checker),
+    // FirContextualPropertyWithBackingFieldChecker
+    "COROUTINE_CONTEXT_AS_CONTEXT_PARAMETER_IS_RESERVED",
+    "CONTEXT_PARAMETERS_WITH_BACKING_FIELD",
 ];
 
 /// A factory listed twice would be scored twice (its stats and FP/FN lines doubled).
