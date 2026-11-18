@@ -87,9 +87,6 @@ FN ASSIGNMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/subtyping/nested
 FN ASSIGNMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/varargs/varargInSetter.kt:107 x1
 FN CANNOT_CHECK_FOR_ERASED compiler/testData/diagnostics/tests/contextSensitiveResolutionUsingExpectedType/typePosition/typeParametersComplex.kt:1277 x1
 FN CANNOT_CHECK_FOR_ERASED compiler/testData/diagnostics/tests/contextSensitiveResolutionUsingExpectedType/typePosition/typeParametersComplex.kt:381 x1
-FN CANNOT_CHECK_FOR_ERASED compiler/testData/diagnostics/tests/generics/capturedParameters/uncheckedCast.kt:110 x1
-FN CANNOT_CHECK_FOR_ERASED compiler/testData/diagnostics/tests/generics/capturedParameters/uncheckedCast.kt:350 x1
-FN CANNOT_CHECK_FOR_ERASED compiler/testData/diagnostics/tests/generics/capturedParameters/uncheckedCast.kt:451 x1
 FN CAPTURED_MEMBER_VAL_INITIALIZATION compiler/testData/diagnostics/tests/backingField/TopLevelPropertyInitialization.kt:1207 x1
 FN CAPTURED_VAL_INITIALIZATION compiler/testData/diagnostics/tests/backingField/TopLevelPropertyInitialization.kt:2583 x1
 FN CAST_NEVER_SUCCEEDS compiler/testData/diagnostics/tests/contextSensitiveResolutionUsingExpectedType/typePosition/typeCast.kt:1059 x1
@@ -845,9 +842,6 @@ FN TYPE_MISMATCH compiler/testData/diagnostics/tests/unsignedTypes/conversions/i
 FN TYPE_MISMATCH compiler/testData/diagnostics/testsWithStdLib/inference/annotationsForResolve/noInferAndLowPriority.kt:465 x1
 FN TYPE_MISMATCH_BASED_ON_JAVA_ANNOTATIONS compiler/testData/diagnostics/testsWithStdLib/streams/wrongNullability.kt:452 x1
 FN UNCHECKED_CAST compiler/testData/diagnostics/tests/contextSensitiveResolutionUsingExpectedType/typePosition/typeParametersComplex.kt:1243 x1
-FN UNCHECKED_CAST compiler/testData/diagnostics/tests/generics/capturedParameters/uncheckedCast.kt:167 x1
-FN UNCHECKED_CAST compiler/testData/diagnostics/tests/generics/capturedParameters/uncheckedCast.kt:207 x1
-FN UNCHECKED_CAST compiler/testData/diagnostics/tests/generics/capturedParameters/uncheckedCast.kt:499 x1
 FN UNDERSCORE_IS_RESERVED compiler/testData/diagnostics/tests/inference/underscoredTypeInForbiddenPositions.kt:313 x1
 FN UNDERSCORE_IS_RESERVED compiler/testData/diagnostics/tests/inference/underscoredTypeInForbiddenPositions.kt:330 x1
 FN UNDERSCORE_IS_RESERVED compiler/testData/diagnostics/tests/inference/underscoredTypeInForbiddenPositions.kt:351 x1
@@ -1218,6 +1212,9 @@ FP ASSIGNING_SINGLE_ELEMENT_TO_VARARG_IN_NAMED_FORM_FUNCTION_ERROR compiler/test
 FP ASSIGNING_SINGLE_ELEMENT_TO_VARARG_IN_NAMED_FORM_FUNCTION_ERROR compiler/testData/diagnostics/tests/contextParameters/specificity/baseSpecificity.kt:1902 x1
 FP ASSIGNMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/Properties.kt:137 x1
 FP ASSIGNMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/dataFlow/desugaredAssignment.kt:301 x1
+FP ASSIGNMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/generics/capturedParameters/innerLocalClass.kt:735 x1
+FP ASSIGNMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/generics/capturedParameters/localClass.kt:303 x1
+FP ASSIGNMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/generics/capturedParameters/objectLiteral.kt:278 x1
 FP ASSIGNMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/generics/innerClasses/iterator.kt:776 x1
 FP ASSIGNMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/generics/innerClasses/qualifiedOuter.kt:462 x1
 FP ASSIGNMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/generics/nullability/smartCastsValueArgument.kt:410 x1
@@ -1278,8 +1275,6 @@ FP DELEGATE_SPECIAL_FUNCTION_AMBIGUITY compiler/testData/diagnostics/tests/deleg
 FP DELEGATE_SPECIAL_FUNCTION_AMBIGUITY compiler/testData/diagnostics/tests/delegatedProperty/inference/provideDelegateReturningOuterTypeVariable.kt:331 x1
 FP DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE compiler/testData/diagnostics/tests/delegatedProperty/inference/notNullAssertionInLocalDelegated.kt:345 x1
 FP DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE compiler/testData/diagnostics/tests/delegatedProperty/provideDelegate/notNullAssertionInLocalDelegated.kt:502 x1
-FP DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE compiler/testData/diagnostics/testsWithStdLib/inference/delegates/kt32249.kt:415 x1
-FP DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE compiler/testData/diagnostics/testsWithStdLib/inference/delegates/kt32249.kt:460 x1
 FP DELEGATE_SPECIAL_FUNCTION_RETURN_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/pcla/oneParameter/oneTypeVariable/oneTypeInfoOrigin/sourceSinkFeedContexts/ThroughDelegatedLocalVariableMaterializeCase.kt:619 x1
 FP DEPRECATION compiler/testData/diagnostics/tests/deprecated/genericConstructorUsage.kt:173 x1
 FP DEPRECATION compiler/testData/diagnostics/tests/j+k/specialBuiltIns/securityProvider.kt:90 x1
@@ -1727,7 +1722,6 @@ VERDICT false-error compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/
 VERDICT false-error compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/impliesReturn/withDataFlowBasedExhaustivenes.kt x1
 VERDICT false-error compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/impliesReturn/withDestructuringDeclarationOld.kt x1
 VERDICT false-error compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/withContext/impliesReturnContractExhaustiveness.kt x1
-VERDICT false-error compiler/testData/diagnostics/testsWithStdLib/inference/delegates/kt32249.kt x1
 VERDICT false-error compiler/testData/diagnostics/testsWithStdLib/restrictSuspension/smartcastReceiver.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/DefaultValueForParameterInFunctionType.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/GenericArgumentConsistency.kt x1
@@ -1921,7 +1915,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/jvm/modules/unnamedDepe
 VERDICT missed-error compiler/testData/diagnostics/tests/jvm/modules/unnamedDoesNotReadNotAdded.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/kt46483.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/kt56877.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/localClasses/inCallableReferenceLHS/insideGenericClass.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/localClasses/inCallableReferenceLHS/outerNestedFuncLocalInner.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/localClassesInInlineFunctions.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/missingMultipleDefaultsOnTransitiveInheritance2.kt x1
@@ -2112,4 +2105,3 @@ VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/resolve/ambig
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/typealias/upperBoundViolated.kt x1
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/typealias/upperBoundViolated2.kt x1
 VERDICT unmarked-error compiler/testData/diagnostics/tests/callableReference/function/longQualifiedNameGeneric.kt x1
-VERDICT unmarked-error compiler/testData/diagnostics/tests/generics/capturedParameters/localWithTypeParameter.kt x1

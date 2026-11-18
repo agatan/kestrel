@@ -387,8 +387,6 @@ FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/library/Collection
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/library/Collections.kt:1653 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/library/Collections.kt:1973 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/library/Collections.kt:477 x1
-FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/localClasses/inCallableReferenceLHS/insideGenericClass.latestLV.kt:293 x1
-FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/localClasses/inCallableReferenceLHS/insideGenericClass.latestLV.kt:308 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/nullableTypes/nullableArgumentForIn.kt:56 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/operatorsOverloading/operatorCalledByOtherOperatorSyntax.kt:286 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/operatorsOverloading/operatorCalledByOtherOperatorSyntax.kt:289 x1
@@ -401,8 +399,6 @@ FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/problems/kt53910.k
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/regressions/crashWithStarProjection.kt:88 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/regressions/kt30245_legacy.kt:1755 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/regressions/kt30245_legacy.kt:1798 x1
-FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/renderingOfGenericInnerTypes.kt:1076 x1
-FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/renderingOfGenericInnerTypes.kt:993 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/resolve/lambdaAgainstTypeVariableWithConstraint.kt:857 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/samConversions/samConversionToGenericWrongNullabilityForbidden.kt:1151 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/samConversions/samConversionToGenericWrongNullabilityForbidden.kt:151 x1
@@ -2311,7 +2307,6 @@ FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/evaluate/numberBin
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/pcla/fixationOnDemand/scopeNavigation/compositeTypes/IntersectedTypeVariable.kt:984 x1
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/pcla/stubTypes/memberScope.kt:1852 x1
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/pcla/stubTypes/memberScope.kt:2493 x1
-FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/substitutions/substitutionIntoAnonymousClass.kt:421 x1
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/j+k/typeFromGenericFunWithAnnotation.kt:1062 x1
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/j+k/typeFromGenericFunWithAnnotationWithoutWrtHack.kt:1062 x1
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/labels/multipleLabels.kt:563 x1
@@ -2732,7 +2727,6 @@ FP NONE_APPLICABLE compiler/testData/diagnostics/tests/inference/pcla/fixationOn
 FP NONE_APPLICABLE compiler/testData/diagnostics/tests/inference/pcla/fixationOnDemand/syntaxForms/PrefixIncrementOperatorCall.kt:1030 x1
 FP NONE_APPLICABLE compiler/testData/diagnostics/tests/inference/pcla/fixationOnDemand/syntaxForms/PrefixIncrementOperatorCall.kt:301 x1
 FP NONE_APPLICABLE compiler/testData/diagnostics/tests/inference/pcla/regresssions/exponentialErrorsInCSInitial.kt:1670 x1
-FP NONE_APPLICABLE compiler/testData/diagnostics/tests/inference/substitutions/substitutionIntoAnonymousClass.kt:198 x1
 FP NONE_APPLICABLE compiler/testData/diagnostics/tests/problems/kt53910.kt:545 x1
 FP NONE_APPLICABLE compiler/testData/diagnostics/tests/problems/kt53910.kt:603 x1
 FP NONE_APPLICABLE compiler/testData/diagnostics/tests/problems/kt53910.kt:669 x1
@@ -2757,7 +2751,6 @@ FP NO_VALUE_FOR_PARAMETER compiler/testData/diagnostics/tests/noValueForParamete
 FP NO_VALUE_FOR_PARAMETER compiler/testData/diagnostics/tests/problems/invalidCode.kt:95 x1
 FP NO_VALUE_FOR_PARAMETER compiler/testData/diagnostics/tests/qualifiedExpression/calleeExpressionAsCallExpression.kt:52 x1
 FP NO_VALUE_FOR_PARAMETER compiler/testData/diagnostics/tests/regressions/kt13685.kt:120 x1
-FP OUTER_CLASS_ARGUMENTS_REQUIRED compiler/testData/diagnostics/tests/generics/innerClasses/outerArgumentsRequired.kt:664 x1
 FP TOO_MANY_ARGUMENTS compiler/testData/diagnostics/tests/companionBlocks/implicitInvokeLfEnabled.kt:518 x1
 FP TOO_MANY_ARGUMENTS compiler/testData/diagnostics/tests/companionBlocks/implicitInvokeLfEnabled.kt:698 x1
 FP TOO_MANY_ARGUMENTS compiler/testData/diagnostics/tests/companionExtensions/implicitInvokeLfEnabled.kt:483 x1

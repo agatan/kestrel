@@ -211,12 +211,27 @@ impl BodyResolver {
                 status.flags |= sf::IS_VAR;
             }
         }
-        let _ = data.status.set(status);
+        // An overriding member function gets its status with the member headers
+        // (`resolve_local_override_status`): `operator` and `infix` come from the members it
+        // overrides, which are known once the supertypes of the class are resolved.
+        let status_from_overridden = is_member
+            && kind == CallableKind::Function
+            && d.modifiers.has(Modifiers::OVERRIDE)
+            && !(d.modifiers.has(Modifiers::OPERATOR) && d.modifiers.has(Modifiers::INFIX));
+        if !status_from_overridden {
+            let _ = data.status.set(status);
+        }
         let _ = data.annotations.set(Box::new([]));
         let tp_ids = data.type_parameters.clone();
         let sym = CallableSymbol::alloc(data);
         for p in tp_ids.iter() {
             let _ = p.data().owner.set(TypeParamOwner::Callable(sym));
+        }
+        if status_from_overridden {
+            crate::member_scopes::register_local_raw_status(
+                sym,
+                crate::member_scopes::RawStatus { visibility: Some(status.visibility), modality: Some(status.modality), is_static: false, is_expect: false },
+            );
         }
         if let DeclKind::Property(p) = &d.kind {
             let mut accessors = PropertyAccessors::default();
