@@ -663,7 +663,6 @@ FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/testsWithStdLib/contract
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/impliesReturn/impliesReturnsInArgumentPosition.kt:781 x1
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/impliesReturn/impliesReturnsInArgumentPosition.kt:939 x1
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/impliesReturn/impliesReturnsInArgumentPosition.kt:979 x1
-FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/testsWithStdLib/intellij/PersistentStateComponent.kt:204 x1
 FP CANNOT_INFER_IT_PARAMETER_TYPE compiler/testData/diagnostics/tests/callResolution/eagerLambdaAnalysis/multipleLambdaArgumentsSkipGroups.kt:1100 x1
 FP CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/callResolution/eagerLambdaAnalysis/dataFrameCase.kt:869 x1
 FP CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/callResolution/eagerLambdaAnalysis/typeParameterReturnTypeVsList.kt:261 x1
