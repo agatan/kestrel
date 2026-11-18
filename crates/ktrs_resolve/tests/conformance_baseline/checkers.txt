@@ -1371,9 +1371,7 @@ FP INITIALIZER_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/typeI
 FP INITIALIZER_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/typeInferenceExpectedTypeMismatch.kt:661 x1
 FP INITIALIZER_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/upperBounds/useBoundsIfUnknownParameters.kt:235 x1
 FP INITIALIZER_TYPE_MISMATCH compiler/testData/diagnostics/tests/innerClasses/inCallableReferenceLHS/adaptedReference.kt:248 x1
-FP INITIALIZER_TYPE_MISMATCH compiler/testData/diagnostics/tests/innerClasses/inCallableReferenceLHS/adaptedReference.kt:369 x1
-FP INITIALIZER_TYPE_MISMATCH compiler/testData/diagnostics/tests/innerClasses/inCallableReferenceLHS/adaptedReference.kt:487 x1
-FP INITIALIZER_TYPE_MISMATCH compiler/testData/diagnostics/tests/innerClasses/inCallableReferenceLHS/adaptedReference.kt:605 x1
+FP INITIALIZER_TYPE_MISMATCH compiler/testData/diagnostics/tests/innerClasses/inCallableReferenceLHS/genericFunction.kt:715 x1
 FP INITIALIZER_TYPE_MISMATCH compiler/testData/diagnostics/tests/innerClasses/inCallableReferenceLHS/simple.kt:288 x1
 FP INITIALIZER_TYPE_MISMATCH compiler/testData/diagnostics/tests/innerClasses/inCallableReferenceLHS/simple.kt:486 x1
 FP INITIALIZER_TYPE_MISMATCH compiler/testData/diagnostics/tests/innerClasses/inCallableReferenceLHS/withProjections.kt:276 x1
@@ -1715,7 +1713,6 @@ VERDICT false-error compiler/testData/diagnostics/tests/inference/pcla/issues/kt
 VERDICT false-error compiler/testData/diagnostics/tests/inference/pcla/issues/kt74819h.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/inference/pcla/lambdaParameterForBareTypeAs.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/inference/pcla/oneParameter/oneTypeVariable/oneTypeInfoOrigin/sourceSinkFeedContexts/ThroughDelegatedLocalVariableMaterializeCase.kt x1
-VERDICT false-error compiler/testData/diagnostics/tests/innerClasses/inCallableReferenceLHS/misplacedArgumentsInChain.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/j+k/types/upperBoundsCheckAgainstSelfTypeInJava.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/platformTypes/comparingWithWrongNullability.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/unqualifiedEnum/correctJava.kt x1
@@ -1883,9 +1880,9 @@ VERDICT missed-error compiler/testData/diagnostics/tests/inlineClasses/jvmExpose
 VERDICT missed-error compiler/testData/diagnostics/tests/inlineClasses/unsignedLiteralsWithoutArtifactOnClasspath.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/inlineFunctionContextBug.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/innerClasses/inCallableReferenceLHS/fromSuperclass.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/innerClasses/inCallableReferenceLHS/genericFunction.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/innerClasses/inCallableReferenceLHS/innerLocalClasses.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/innerClasses/inCallableReferenceLHS/javaInner.kt x1
+VERDICT missed-error compiler/testData/diagnostics/tests/innerClasses/inCallableReferenceLHS/misplacedArgumentsInChainWithNested.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/innerClasses/inCallableReferenceLHS/upperBoundViolated.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/innerClasses/inCallableReferenceLHS/withTypealias.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/j+k/brokenCode/classDuplicates.kt x1
@@ -1941,7 +1938,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/multipleDefaultsAnonymo
 VERDICT missed-error compiler/testData/diagnostics/tests/multipleDefaultsIncorrectlyAllowed1.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/multipleDefaultsNoSource.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/namedArguments/disallowForDelegationToJavaMethods.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/nestedObjectWithTypeArgumentsInCallableReferenceLHS.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/nestedTypeAliases/localTypeAliasesDisabled.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/nestedTypeAliases/typeAliasExpansionCapturesOuterTypeParametersErrorMessage.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/nullableTypes/nullableArgumentForIn.kt x1
