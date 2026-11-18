@@ -316,6 +316,15 @@ impl Container<'_, '_> {
                     } else if p.delegate.is_some() {
                         inapplicable("delegated properties", reporter)
                     } else if !applicable.contains(&KotlinTarget::Property) {
+                        // `multiplexWithAllUseSiteTarget` (FirTypeResolveTransformer): the annotation
+                        // stays on the property only when it was added to none of its other elements
+                        // (backing field, getter, setter parameter, constructor parameter).
+                        let added_somewhere = applicable.contains(&KotlinTarget::Field) && p.backing_field.is_some()
+                            || applicable.contains(&KotlinTarget::PropertyGetter) && p.getter.is_some()
+                            || applicable.contains(&KotlinTarget::ValueParameter) && (p.is_var && p.setter.is_some() || p.from_parameter.is_some());
+                        if added_somewhere {
+                            return false;
+                        }
                         reporter.report(call.source, "WRONG_ANNOTATION_TARGET_WITH_USE_SITE_TARGET", vec!["property".into(), name.into(), rendered()]);
                         true
                     } else {
