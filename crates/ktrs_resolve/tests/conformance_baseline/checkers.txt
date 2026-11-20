@@ -1094,7 +1094,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/diagnostics/javaInherit
 VERDICT missed-error compiler/testData/diagnostics/tests/funInterface/funInterfaceConstructorReferences_after.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/funInterface/functionDelegateClashOnJvm.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/generics/innerClasses/implicitArguments/inStaticScope.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/inference/coercionToUnit/coercionWithoutExpectedType.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/inference/pcla/assignmentOperatorAmbiguity.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/inference/pcla/bothReceiverAndValueParameterNotFixed.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/inference/pcla/issues/kt59426.kt x1

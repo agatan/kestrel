@@ -516,7 +516,9 @@ fn map_inapplicable_candidate_error(host: &dyn ResolutionHost, candidate: &Candi
             _ => false,
         };
         // Not for a call inside a PCLA lambda (`usedOuterCs`): its system is the outer call's,
-        // whose errors belong to other calls (as for ARGUMENT_TYPE_MISMATCH above).
+        // whose errors belong to other calls (as for ARGUMENT_TYPE_MISMATCH above). Without this
+        // `add(4)` of inference/nothingType/returnAsLastStatementInLambda.kt gets a TYPE_MISMATCH
+        // where kotlinc reports ARGUMENT_TYPE_MISMATCH on the argument.
         if diagnostics.is_empty() && !candidate.used_outer_cs() && !all_errors.iter().any(|e| has_own_diagnostic(e)) {
             let is_fix_variable = |e: &ConstraintSystemError| matches!(e, ConstraintSystemError::NewConstraintError { position, .. } if matches!(position.from(), ConstraintPosition::FixVariable { .. }));
             let more_precise_exists = all_errors.iter().any(|e| matches!(**e, ConstraintSystemError::NewConstraintError { .. }) && !is_fix_variable(e));

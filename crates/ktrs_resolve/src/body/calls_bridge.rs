@@ -1783,7 +1783,18 @@ impl ResolutionHost for BodyResolver {
                 },
                 _ => None,
             };
-            if let Some(l) = last {
+            // `ControlFlowGraphBuilder.returnExpressionsOfAnonymousFunction`, `BlockExitNode`: the
+            // last statement of a lambda is no result when it is an explicit `return` to the
+            // lambda itself (it would add a Nothing constraint on the return type, and its
+            // argument is a result already); the block of an expression-bodied anonymous function
+            // is none either (its implicit `return` gives the result).
+            let last_is_result = match last.map(|l| (self.kind(l), self.e(l).source.is_real())) {
+                Some((ExprKind::Return { target: ktrs_sema::hir::ReturnTarget::AnonymousFunction(ktrs_sema::hir::DeclRef::Local(t)), .. }, real)) if *t == d => {
+                    if f.is_lambda { !real } else { !f.has_expression_body }
+                }
+                _ => true,
+            };
+            if let Some(l) = last.filter(|_| last_is_result) {
                 returns.push(l);
             }
             last_expression = last.map(|l| self.xref(l));

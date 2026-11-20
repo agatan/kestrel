@@ -572,8 +572,6 @@ FN CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/functionLiter
 FN CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/functionLiterals/destructuringInLambdas/complexInference.kt:1113 x1
 FN CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/cannotCompleteResolveNoInfoForParameter.kt:396 x1
 FN CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/cannotCompleteResolveNoInfoForParameter.kt:418 x1
-FN CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/coercionToUnit/coercionWithoutExpectedType.kt:390 x1
-FN CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/coercionToUnit/coersionWithAnonymousFunctionsAndUnresolved.kt:2383 x1
 FN CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/pcla/invalidateKeys.kt:214 x1
 FN CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/pcla/issues/kt49263.kt:165 x1
 FN CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/pcla/issues/kt56949.kt:161 x1
@@ -2104,7 +2102,6 @@ FP CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/destructuring
 FP CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/functionLiterals/underscopeParameters.kt:624 x1
 FP CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/functionLiterals/underscopeParameters.kt:684 x1
 FP CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/functionLiterals/underscopeParameters.kt:749 x1
-FP CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/nothingType/returnAsLastStatementInLambda.kt:262 x1
 FP CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/pcla/fixationOnDemand/scopeNavigation/concreteScopeOwner/GenericCallableReference.kt:226 x1
 FP CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/pcla/fixationOnDemand/scopeNavigation/concreteScopeOwner/GenericCallableReference.kt:587 x1
 FP CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/pcla/fixationOnDemand/scopeNavigation/concreteScopeOwner/GenericCallableReference.kt:951 x1
