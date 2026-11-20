@@ -317,7 +317,11 @@ impl BodyResolver {
         };
         let diagnostic = diagnostic.map(|d| self.cone(d));
         self.set_callee(id, Reference::BoundThis(Box::new(ktrs_sema::hir::BoundThis { label, bound, is_implicit: false, diagnostic, source })));
-        let _ = mode;
+        // `buildList { val myList: MutableList<String> = this }`: the constraint
+        // `MutableList<Ev> <: MutableList<String>` for the lambda's inference session.
+        if let (Some(expected), Some(crate::calls::completion::InferenceSession::Pcla(pcla))) = (mode.expected_type(), &self.inference_session) {
+            pcla.add_subtype_constraint_if_compatible(result_type, expected);
+        }
         self.set_ty(id, result_type);
         id
     }

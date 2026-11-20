@@ -26,6 +26,8 @@ pub mod modifier;
 pub mod not_implemented;
 pub mod open_member;
 pub mod published_api;
+pub mod repeatable_annotations;
+pub mod context_parameters;
 pub mod small_checkers;
 pub mod operator_modifier;
 pub mod overrides;

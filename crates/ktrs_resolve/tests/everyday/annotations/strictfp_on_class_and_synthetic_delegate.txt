@@ -1,0 +1,2 @@
+error: 4:1 [STRICTFP_ON_CLASS] '@Strictfp' annotation on classes is not yet supported.
+error: 10:5 [JVM_SYNTHETIC_ON_DELEGATE] '@JvmSynthetic' annotation cannot be used on delegated properties.

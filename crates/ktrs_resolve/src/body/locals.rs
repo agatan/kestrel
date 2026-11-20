@@ -13,7 +13,7 @@ use std::sync::LazyLock;
 use rustc_hash::FxHashMap;
 use smallvec::SmallVec;
 
-use ktrs_sema::hir::{ClassKind, DeclId, DeclKind, Modality, Modifiers, Visibility};
+use ktrs_sema::hir::{ClassKind, DeclId, DeclKind, DeclRef, Modality, Modifiers, Visibility};
 use ktrs_sema::name::{CallableId, ClassId, FqName, Name};
 use ktrs_sema::symbols::{
     status_flags as sf, CallableData, CallableKind, CallableSymbol, ClassData, ClassLikeKind, ClassMembers, ClassSymbol, Origin, PropertyAccessors, Status,
@@ -211,12 +211,27 @@ impl BodyResolver {
                 status.flags |= sf::IS_VAR;
             }
         }
-        let _ = data.status.set(status);
+        // An overriding member function gets its status with the member headers
+        // (`resolve_local_override_status`): `operator` and `infix` come from the members it
+        // overrides, which are known once the supertypes of the class are resolved.
+        let status_from_overridden = is_member
+            && kind == CallableKind::Function
+            && d.modifiers.has(Modifiers::OVERRIDE)
+            && !(d.modifiers.has(Modifiers::OPERATOR) && d.modifiers.has(Modifiers::INFIX));
+        if !status_from_overridden {
+            let _ = data.status.set(status);
+        }
         let _ = data.annotations.set(Box::new([]));
         let tp_ids = data.type_parameters.clone();
         let sym = CallableSymbol::alloc(data);
         for p in tp_ids.iter() {
             let _ = p.data().owner.set(TypeParamOwner::Callable(sym));
+        }
+        if status_from_overridden {
+            crate::member_scopes::register_local_raw_status(
+                sym,
+                crate::member_scopes::RawStatus { visibility: Some(status.visibility), modality: Some(status.modality), is_static: false, is_expect: false },
+            );
         }
         if let DeclKind::Property(p) = &d.kind {
             let mut accessors = PropertyAccessors::default();
@@ -269,7 +284,24 @@ impl BodyResolver {
             None => ClassId::new_local_unique(self.file.package, FqName::ROOT.child(if d.name.as_str().is_empty() { Name::new("<anonymous>") } else { d.name })),
         };
         let mut data = ClassData::new(class_id, self.local_origin(decl), like);
-        data.type_parameters = self.create_local_type_parameters(&c.type_parameters);
+        // FIR: own type parameters followed by the `FirOuterClassTypeParameterRef`s of the enclosing
+        // functions and classes (`appendOuterTypeParameters`), so that `object : Base<T> {}` in
+        // `fun <T> f()` has the type `<anonymous><T>` and a call `f<Int>()` substitutes it.
+        let own_type_parameters = self.create_local_type_parameters(&c.type_parameters);
+        let mut type_parameters = own_type_parameters.to_vec();
+        for r in &c.outer_type_parameters {
+            let p = match *r {
+                DeclRef::Local(tp) => self.create_local_type_parameters(&[tp])[0],
+                DeclRef::File(tp) => match self.file_decl_symbol(tp) {
+                    Some(crate::source_provider::DeclSymbol::TypeParameter(id)) => id,
+                    other => panic!("outer type parameter {tp:?} resolved to {other:?}"),
+                },
+            };
+            if !type_parameters.contains(&p) {
+                type_parameters.push(p);
+            }
+        }
+        data.type_parameters = type_parameters.into_boxed_slice();
         let mut status = local_status(d.modifiers, outer.is_some(), Some(c.class_kind));
         if outer.is_none() {
             status.visibility = Visibility::Local;
@@ -277,9 +309,8 @@ impl BodyResolver {
         let _ = data.status.set(status);
         let _ = data.annotations.set(Box::new([]));
         data.companion = c.companion.map(|cd| self.arena.decls[cd.idx()].name);
-        let tps = data.type_parameters.clone();
         let sym = ClassSymbol::alloc(data);
-        for p in tps.iter() {
+        for p in own_type_parameters.iter() {
             let _ = p.data().owner.set(TypeParamOwner::Class(sym));
         }
         self.local_symbols[decl.idx()] = Some(LocalSymbol::Class(sym));

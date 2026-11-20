@@ -173,7 +173,15 @@ impl BodyResolver {
             DeclKind::AnonymousObject(_) => {
                 let _ = self.transform_anonymous_object_decl(r);
             }
-            DeclKind::TypeAlias { .. } => self.transform_declaration_annotations(r),
+            // A nested type alias is static: its annotations do not see the instance members of
+            // the containing class (as those of a nested class), unless it is `inner`.
+            DeclKind::TypeAlias { .. } => match r {
+                DeclRef::File(_) if !self.decl(r).modifiers.has(ktrs_sema::hir::Modifiers::INNER) => {
+                    let sym = self.class_symbol_of(r);
+                    self.with_switched_tower_data_mode_for_static_nested_class(sym, |this| this.transform_declaration_annotations(r))
+                }
+                _ => self.transform_declaration_annotations(r),
+            },
             DeclKind::Function(_) => self.transform_named_function(r),
             DeclKind::Constructor(_) => self.transform_constructor(r),
             DeclKind::Property(_) => self.transform_property(r),
@@ -472,6 +480,47 @@ impl BodyResolver {
                 self.store_property_type_in_accessors(DeclRef::Local(d), p.getter, p.setter, t);
             }
         }
+        if let Some(class) = owner_class {
+            self.resolve_local_override_status(d, sym, class);
+        }
+    }
+
+    /// `FirStatusResolver.resolveStatus` for an overriding member function of a local class or
+    /// anonymous object: the declared status plus `MODIFIERS_FROM_OVERRIDDEN` (`operator`, `infix`)
+    /// of the supertype members it overrides, so that `object : ReadOnlyProperty<..> { override fun
+    /// getValue(..) }` is a delegate and `object : Comparable<T> { override fun compareTo(..) }`
+    /// supports `<`. The symbol's status is unset until here; the override check runs on a copy
+    /// with the declared status.
+    fn resolve_local_override_status(&mut self, d: DeclId, sym: CallableSymbol, class: ClassSymbol) {
+        use ktrs_sema::symbols::status_flags as sf;
+        if sym.data().status.get().is_some() {
+            return;
+        }
+        let modifiers = self.arena.decls[d.idx()].modifiers;
+        let mut status = super::locals::local_status(modifiers, true, None);
+        let data = sym.data();
+        let mut probe_data = ktrs_sema::symbols::CallableData::new(CallableKind::Function, data.id, data.origin);
+        probe_data.dispatch_class = data.dispatch_class;
+        probe_data.type_parameters = data.type_parameters.clone();
+        let _ = probe_data.status.set(status);
+        let _ = probe_data.signature.set(data.signature.get().expect("signature of a local member").clone());
+        if let Some(t) = data.return_type.get() {
+            let _ = probe_data.return_type.set(*t);
+        }
+        let _ = probe_data.annotations.set(Box::new([]));
+        let probe = CallableSymbol::alloc(probe_data);
+        let ss = self.phase.call_session(self.session).scope_session;
+        let name = data.id.name;
+        for supertype in ss.lookup_super_types(class, true) {
+            let Some(scope) = ss.scope_for_supertype(supertype, class) else { continue };
+            scope.process_functions_by_name(name, &mut |base| {
+                use crate::member_scopes::override_checker::OverrideChecker;
+                if ss.intersection_override_checker.is_overridden_function(probe, base) {
+                    status.flags |= crate::member_scopes::status(base).flags & (sf::OPERATOR | sf::INFIX);
+                }
+            });
+        }
+        let _ = sym.data().status.set(status);
     }
 
     /// A value parameter of a local function: symbol, resolved type (array type for varargs).

@@ -611,6 +611,29 @@ const FACTORIES: &[&str] = &[
     "SUPER_CALL_FROM_PUBLIC_INLINE",
     // FirInlineBody{NamedFunction,RegularClass}Checker, inherited default values
     "NOT_YET_SUPPORTED_IN_INLINE",
+    // Function type parameter checkers, FirFunctionTypeParametersSyntaxChecker,
+    // FirMissingConstructorKeywordSyntaxChecker
+    "DUPLICATE_PARAMETER_NAME_IN_FUNCTION_TYPE",
+    "DEPRECATED_TYPE_PARAMETER_SYNTAX",
+    "MISSING_CONSTRUCTOR_KEYWORD",
+    // FirRepeatableAnnotationChecker
+    "REPEATED_ANNOTATION_WITH_CONTAINER",
+    "REPEATABLE_ANNOTATION_HAS_NESTED_CLASS_NAMED_CONTAINER_ERROR",
+    "REPEATABLE_CONTAINER_MUST_HAVE_VALUE_ARRAY_ERROR",
+    "REPEATABLE_CONTAINER_HAS_NON_DEFAULT_PARAMETER_ERROR",
+    "REPEATABLE_CONTAINER_HAS_SHORTER_RETENTION_ERROR",
+    "REPEATABLE_CONTAINER_TARGET_SET_NOT_A_SUBSET_ERROR",
+    // FirDelegateUsesExtensionPropertyTypeParameterChecker
+    "DELEGATE_USES_EXTENSION_PROPERTY_TYPE_PARAMETER_ERROR",
+    // FirJvmDefaultChecker
+    "JVM_DEFAULT_WITHOUT_COMPATIBILITY_NOT_IN_ENABLE_MODE",
+    "JVM_DEFAULT_WITH_COMPATIBILITY_NOT_IN_NO_COMPATIBILITY_MODE",
+    // FirStrictfpApplicabilityChecker, FirJvmSyntheticApplicabilityChecker
+    "STRICTFP_ON_CLASS",
+    "JVM_SYNTHETIC_ON_DELEGATE",
+    // FirOverrideChecker (checkDataClassMembers)
+    "DATA_CLASS_OVERRIDE_CONFLICT",
+    "DATA_CLASS_OVERRIDE_DEFAULT_VALUES",
     // FirCyclicTypeBoundsChecker
     "CYCLIC_GENERIC_UPPER_BOUND",
     // FirPackageConflictsWithClassifierChecker
@@ -726,6 +749,10 @@ const FACTORIES: &[&str] = &[
     "SPREAD_ON_SIGNATURE_POLYMORPHIC_CALL_ERROR",
     // CheckReceiverShadowedByContextParameter (resolution stage)
     "RECEIVER_SHADOWED_BY_CONTEXT_PARAMETER",
+    // FirCoroutineContextAsContextParameterDeclarationChecker (and its type ref checker),
+    // FirContextualPropertyWithBackingFieldChecker
+    "COROUTINE_CONTEXT_AS_CONTEXT_PARAMETER_IS_RESERVED",
+    "CONTEXT_PARAMETERS_WITH_BACKING_FIELD",
 ];
 
 /// A factory listed twice would be scored twice (its stats and FP/FN lines doubled).
@@ -741,6 +768,15 @@ fn scored_factories_are_unique() {
 /// The factories scored in cases with Java sources: the Java-dependent JVM checkers. Other
 /// factories are not scored there (those cases were skipped before the JVM checkers were ported).
 const JAVA_FACTORIES: &[&str] = &[
+    // FirRepeatableAnnotationChecker
+    "REPEATED_ANNOTATION_WITH_CONTAINER",
+    "REPEATABLE_ANNOTATION_HAS_NESTED_CLASS_NAMED_CONTAINER_ERROR",
+    "REPEATABLE_CONTAINER_MUST_HAVE_VALUE_ARRAY_ERROR",
+    "REPEATABLE_CONTAINER_HAS_NON_DEFAULT_PARAMETER_ERROR",
+    "REPEATABLE_CONTAINER_HAS_SHORTER_RETENTION_ERROR",
+    "REPEATABLE_CONTAINER_TARGET_SET_NOT_A_SUBSET_ERROR",
+    // FirFieldAccessShadowedByInvisibleKotlinProperty
+    "JAVA_FIELD_SHADOWED_BY_KOTLIN_PROPERTY",
     // FirJvmConflictsChecker
     "CLASSIFIER_REDECLARATION",
     // FirPropertyHidesJavaFieldChecker
@@ -835,6 +871,9 @@ fn case_language_settings(path: &Path, root: &Path, case: &TestCase, language: &
     s.return_value_checker = path.starts_with(root.join("tests/crv")) || path.starts_with(root.join("tests/crvFull"));
     if path.starts_with(root.join("tests/crvFull/contracts")) {
         s.explicit_features.insert("AllowReturnsResultOfContract".into(), true);
+    }
+    if let Some(v) = case.directive("JVM_DEFAULT_MODE") {
+        s.jvm_default_mode = ktrs_resolve::session::JvmDefaultMode::from_compiler_value(v.trim()).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     }
     if let Some(v) = case.directive("EXPLICIT_API_MODE") {
         s.explicit_api_mode = ExplicitApiMode::from_compiler_value(&v.trim().to_lowercase()).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
@@ -1115,6 +1154,19 @@ fn run_case(
     if path.starts_with(root.join("tests/collectionLiterals")) {
         return Err("collection literals");
     }
+    // `tests/headerMode` runs with `-Xheader-mode` (AbstractFirHeaderModeDiagnosticTest: bodies are
+    // dropped before resolution, so e.g. a non-inline function body is never checked). `ktrs check`
+    // has no such mode.
+    if path.starts_with(root.join("tests/headerMode")) {
+        return Err("header mode");
+    }
+    // The expectation of this test holds only when module `lib` is a binary dependency
+    // (`DependencyKind.Binary`, as the test's own comment says): annotations of annotation
+    // properties are then not loaded and `@Deprecated(ERROR)` is not seen. The suite resolves the
+    // modules of a test from source, where kotlinc 2.4.21 reports the same DEPRECATION_ERROR.
+    if path.ends_with("annotations/LoadAnnotationsOnAnnotationProperties_before.kt") {
+        return Err("binary module dependency");
+    }
     let Ok(mut case) = parse_test(&text, &name) else {
         return Err("markup");
     };
@@ -1287,7 +1339,14 @@ fn run_case(
         (actual, internal_errors)
     }));
     Ok(match result {
-        Ok((actual, internal_errors)) => Ok((case, actual, disabled, internal_errors)),
+        Ok((mut actual, internal_errors)) => {
+            // `FirDiagnosticsHandler` drops UNDERSCORE_USAGE_WITHOUT_BACKTICKS from the
+            // diagnostics of a CHECK_TYPE test (the helper's `_<T>()`).
+            if case.has_directive("CHECK_TYPE") {
+                actual.retain(|d| d.3 != "UNDERSCORE_USAGE_WITHOUT_BACKTICKS");
+            }
+            Ok((case, actual, disabled, internal_errors))
+        }
         Err(e) => Err(e
             .downcast_ref::<String>()
             .cloned()

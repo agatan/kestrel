@@ -166,6 +166,8 @@ pub struct LanguageSettings {
     pub explicit_api: Option<String>,
     /// `-Xreturn-value-checker=` (`check`, `full`, `disable`).
     pub return_value_checker: Option<String>,
+    /// `-jvm-default=` (`disable`, `enable`, `no-compatibility`) or the older `-Xjvm-default=`.
+    pub jvm_default: Option<String>,
     pub jsr305: Vec<String>,
     /// Arguments ktrs does not interpret (reported once by the CLI).
     pub unknown_args: Vec<String>,
@@ -213,6 +215,8 @@ impl LanguageSettings {
                 s.language_features.push((name.to_owned(), on));
             } else if let Some(rest) = arg.strip_prefix("-Xexplicit-api=") {
                 s.explicit_api = Some(rest.to_owned());
+            } else if let Some(rest) = arg.strip_prefix("-jvm-default=").or_else(|| arg.strip_prefix("-Xjvm-default=")) {
+                s.jvm_default = Some(rest.to_owned());
             } else if let Some(rest) = arg.strip_prefix("-Xreturn-value-checker=") {
                 s.return_value_checker = Some(rest.to_owned());
             } else if let Some(rest) = arg.strip_prefix("-Xjsr305=") {

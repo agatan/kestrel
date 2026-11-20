@@ -16,7 +16,7 @@
 //!    [`JavaClassFinder`]), then [`BuiltinsProvider`] (`FirJvmBuiltinsSymbolProvider`:
 //!    `.kotlin_builtins` found on the classpath, then the compiler's bundled fallback);
 //! 3. the shared library session: `FirBuiltinSyntheticFunctionInterfaceProvider` (`kotlin.FunctionN`
-//!    & co.), `FirCloneableSymbolProvider`, `OptionalAnnotationClassesProvider` (not ported here).
+//!    & co.), `FirCloneableSymbolProvider` (not ported here), [`OptionalAnnotationClassesProvider`].
 //!
 //! So `kotlin.Unit` (which has a class file in kotlin-stdlib) comes from its class file while
 //! `kotlin.Any`, `kotlin.String` or `kotlin.collections.List` (no class files) come from the
@@ -53,12 +53,14 @@ mod jvm_annotations;
 pub(crate) mod jvm_names;
 mod jvm_provider;
 mod members;
+mod optional_annotations;
 pub mod render;
 mod types;
 
 use std::fmt;
 
 pub use builtins::BuiltinsProvider;
+pub use optional_annotations::OptionalAnnotationClassesProvider;
 pub use jvm_provider::{JavaClassFinder, JvmLibraryProvider};
 
 /// Language settings that change what is deserialized (part of every cache key).

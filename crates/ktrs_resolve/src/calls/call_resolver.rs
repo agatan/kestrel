@@ -215,7 +215,7 @@ pub fn resolve_variable_access_and_select_candidate(host: &mut dyn ResolutionHos
     };
     if is_used_as_receiver || !basic_result.applicability.is_success() {
         if let Some((e, q)) = &explicit_qualifier {
-            if let Some((qualifier, applicability)) = continue_qualifier(&*host, q, *e, name, callee_source) {
+            if let Some((qualifier, applicability)) = continue_qualifier(&*host, q, *e, name, callee_source, qualifier_type_arguments(&init.type_arguments)) {
                 if applicability == CandidateApplicability::Resolved || !basic_result.applicability.is_success() {
                     host.mark_qualifier_not_used_as_expression(unwrap_smart_cast(&*host, *e));
                     return VariableAccessResult::Qualifier(qualifier);
@@ -739,23 +739,40 @@ pub fn resolve_root_part_of_qualifier(host: &dyn ResolutionHost, name: Name, sou
         qualifier.visibility_error = applicability == CandidateApplicability::K2VisibilityError;
         return Some((qualifier, applicability));
     }
-    continue_qualifier_in_package(host, FqName::ROOT, name, source, None).filter(|(q, _)| is_used_as_receiver || q.symbol.is_none())
+    continue_qualifier_in_package(host, FqName::ROOT, name, source, None, type_arguments).filter(|(q, _)| is_used_as_receiver || q.symbol.is_none())
 }
 
 /// `continueQualifierInPackage(parentFqName, name, ...)`: the package `parent.name`, else the
-/// top-level class `parent.name`.
-fn continue_qualifier_in_package(host: &dyn ResolutionHost, parent: FqName, name: Name, source: Source, explicit_parent: Option<ExprRef>) -> Option<(ResolvedQualifier, CandidateApplicability)> {
+/// top-level class `parent.name` with the type arguments written on this part
+/// (`buildResolvedQualifierResult(qualifiedAccess, ...)` reads `qualifiedAccess.typeArguments`).
+fn continue_qualifier_in_package(
+    host: &dyn ResolutionHost,
+    parent: FqName,
+    name: Name,
+    source: Source,
+    explicit_parent: Option<ExprRef>,
+    type_arguments: Vec<TypeId>,
+) -> Option<(ResolvedQualifier, CandidateApplicability)> {
     let s = host.session();
     let package = parent.child(name);
-    if s.resolver.has_package(s.session, package) {
+    // `qualifiedAccess.canBePackagePartOfQualifier()`; the annotations of the access are not read.
+    let can_be_package = type_arguments.is_empty() || !s.supports(ktrs_sema::typesystem::LanguageFeature::ForbidAnnotationsTypeArgumentsAndParenthesesForPackageQualifier);
+    if can_be_package && s.resolver.has_package(s.session, package) {
         return Some((package_qualifier(package, source, explicit_parent), CandidateApplicability::Resolved));
     }
     let c = s.resolver.class_like(s.session, ktrs_sema::name::ClassId::top_level(parent, name))?;
-    Some((build_resolved_qualifier_for_class(host, c, source, explicit_parent, Vec::new()), CandidateApplicability::Resolved))
+    Some((build_resolved_qualifier_for_class(host, c, source, explicit_parent, type_arguments), CandidateApplicability::Resolved))
 }
 
 /// `FirResolvedQualifier.continueQualifier(...)`: `a.b` where `a` is a qualifier.
-pub fn continue_qualifier(host: &dyn ResolutionHost, receiver: &ResolvedQualifier, receiver_expr: ExprRef, name: Name, source: Source) -> Option<(ResolvedQualifier, CandidateApplicability)> {
+pub fn continue_qualifier(
+    host: &dyn ResolutionHost,
+    receiver: &ResolvedQualifier,
+    receiver_expr: ExprRef,
+    name: Name,
+    source: Source,
+    type_arguments: Vec<TypeId>,
+) -> Option<(ResolvedQualifier, CandidateApplicability)> {
     let s = host.session();
     match receiver.expanded_class.or(receiver.symbol) {
         Some(class) => {
@@ -765,12 +782,15 @@ pub fn continue_qualifier(host: &dyn ResolutionHost, receiver: &ResolvedQualifie
             // next to a hidden `object A`) wins over it.
             let api = s.resolver.language(s.session).language_version;
             let applicability = if super::symbol_utils::is_class_deprecated_hidden(nested, api) { CandidateApplicability::Hidden } else { CandidateApplicability::Resolved };
-            // `extraTypeArguments = this@continueQualifier.typeArguments`, and
+            // `typeArgumentsForQualifier = qualifiedAccess.typeArguments + extraTypeArguments`: the
+            // arguments of this part, then those of the outer parts (`Outer<Int>.Inner<Char>`);
             // `ConeTypeArgumentsForOuterClass` when the continued qualifier has type arguments.
-            let mut qualifier = build_resolved_qualifier_for_class(host, nested, source, Some(receiver_expr), receiver.type_arguments.clone());
+            let mut type_arguments = type_arguments;
+            type_arguments.extend(receiver.type_arguments.iter().copied());
+            let mut qualifier = build_resolved_qualifier_for_class(host, nested, source, Some(receiver_expr), type_arguments);
             qualifier.type_arguments_for_outer_class = !receiver.type_arguments.is_empty();
             Some((qualifier, applicability))
         }
-        None => continue_qualifier_in_package(host, receiver.package, name, source, Some(receiver_expr)),
+        None => continue_qualifier_in_package(host, receiver.package, name, source, Some(receiver_expr), type_arguments),
     }
 }

@@ -72,8 +72,80 @@ blocking.**
   lines in two LANGUAGE-directive tests (resolution agent). `resolve_root_part_of_qualifier` was
   merged by hand from two branches (per-scope unambiguous candidates + HIDDEN applicability); the
   resolution agent checks it against `FirTypeCandidateCollector`.
-- The agents were stopped twice by the API rate limit (three concurrent agents use up the window
-  in about 70 minutes); they commit per cause, and resuming is `t3_thread_send` to the same thread
+- **Resolution branch finished and merged (68608969).** Misses 211 of 4,761, false errors 82 of
+  4,347; checkers FP 500 / FN 1,006; body 2,086 / 1,557; stable 956 / 830; 6,338 tests passed;
+  public corpus as projects.tsv (release build at 68608969). Ported: upper bounds through type
+  alias expansions, FirTypeInLhsOfCallableReferenceChecker, FirJavaGenericVarianceViolationTypeChecker,
+  FirProjectionsOnNonClassTypeArgumentChecker, INVISIBLE_SETTER by FirVisibilityChecker,
+  FirAmbiguousAnonymousTypeChecker, FirPackageOnLhsQualifierChecker, DSL markers on function types,
+  FirJvmPolymorphicSignatureCallChecker, ConeCannotInferValueParameterType, Java source classes
+  only through `<Name>.java`, type alias constructor visibility, deprecations of local class
+  members, ambiguous classifiers of a scope, CheckReceiverShadowedByContextParameter. The merged
+  `resolve_root_part_of_qualifier` was checked against FirTypeCandidateCollector (type parameters
+  are still not candidates). **Finding: 31 of its remaining misses are the runner's environment,
+  not ktrs:** the suites always use the full stdlib where upstream uses
+  `kotlin-stdlib-jvm-minimal-for-test` (23 smart-cast tests: `x.hashCode()` resolves to the stdlib
+  extension), no JSpecify jar, no mock JDK. A fourth agent, "Runner fidelity and inference misses"
+  (worktree from 68608969), reproduces upstream's test environment (minimal stdlib jar built by a
+  script, CI included), then takes the 26 real inference gaps (@NoInfer, PCLA, common supertype
+  with non-fixed variables, FirEnumEntryInitializationChecker, ...).
+- **Integration merge 19a48acd (2026-11-18 night): the headline now.** The suites run each test in
+  upstream's environment (`tests/common/environment.rs`: minimal stdlib jar built by
+  `scripts/build_minimal_stdlib.sh` and vendored in `third_party/kotlin_test_env/`, mock JDK
+  fetched by `scripts/ci/fetch_kotlin_test_env.sh`, directive jars). Checker suite, 9,191 tests
+  run: kotlinc accepts 4,292, **ktrs false errors 20 (0.47%)**; kotlinc rejects 4,661, **ktrs misses
+  147 (3.15%)**; agreement 98.13%. FP 326 / FN 829 / CRASH 5; body 1,942 / 1,356 / 3; stable
+  218 / 575 / 3 (was 956 / 830: mostly the environment). Workspace 6,339 passed; everyday corpus 0
+  false alarms. **Not run on this tree: public corpus, mutants.** The 20 false errors: PCLA 9
+  (`inference/pcla`), extended contracts 9 (`contracts/dsl/holdsIn`, `impliesReturn`,
+  `withContext`: experimental API), `OptionalAnnotationClasses`,
+  `platformTypes/comparingWithWrongNullability`. Blessed with the merge, open: 3 FP
+  ASSIGNMENT_TYPE_MISMATCH in `generics/capturedParameters`, 1 FP INITIALIZER_TYPE_MISMATCH in
+  `innerClasses/inCallableReferenceLHS/genericFunction.kt`. Top missed factories now: TYPE_MISMATCH
+  8, UNSUPPORTED 6, JAVA_MODULE_DOES_NOT_EXPORT_PACKAGE 6 (`scripts/verdict_misses.py --by-factory`).
+- **False-error branch finished and merged (7b6a1a02).** False errors 20, misses 145, unmarked 1;
+  ratchet totals as above; public corpus as projects.tsv (release build of the branch head, models
+  and kotlinc logs reused). Fixed: Java use-site scopes group supertype members with
+  JavaOverrideChecker (every `class X : Hashtable<..>()`), `initialSignatureAttr` through
+  enhancement, Java accessors overriding extension/context properties, `isTrivialIntersection`,
+  `dnnTypesEqualToFlexible` in the override checkers, the approximation fast path in inference
+  (`mutableListOf(a, b, c)` became an out-projected list), suspend conversion of receivers, local
+  classes carrying outer function type parameters, `operator`/`infix` inherited by overrides in
+  local classes and anonymous objects, delegate inference through `call()!!`, `this` with an
+  expected type in builder lambdas (10 PCLA tests), reserved CoroutineContext checkers.
+  `IGNORE_FIR_DIAGNOSTICS` tests count as rejected. **About 45 of the 74 false errors removed are
+  runner skips, not fixes** (tests enabling ContextSensitiveResolutionUsingExpectedType,
+  EagerLambdaAnalysis or ExplicitContextArguments, `tests/headerMode`): 146 fewer tests scored.
+  Successor running: "Last 20 false errors: PCLA, contracts" (worktree from 7b6a1a02): 9 PCLA tests
+  (default 2.4 behaviour; six `kt74819*` need semi-fixation by lambda return type), 9 extended
+  contract tests (`holdsIn`, `implies returns`), OptionalAnnotationClasses, one legacy-mode test,
+  and the FP lines blessed in 19a48acd. Left of the Java/LANGUAGE misses: 43 tests (context
+  parameter declaration checks 7, IMPLEMENTATION_BY_DELEGATION_WITH_DIFFERENT_GENERIC_SIGNATURE 3,
+  JAVA_CLASS_INHERITS_KT_PRIVATE_CLASS 2, UNSUPPORTED_FEATURE 4, singles), not assigned yet beyond
+  the declaration agent's regenerated list.
+- **Declaration branch finished and merged (30e73a81): current headline.** Checker suite, measured
+  on the merged tree: kotlinc accepts 4,292, ktrs false errors 20 (0.47%); kotlinc rejects 4,661,
+  ktrs misses 132 (2.83%); agreement 98.30%. FP 326 / FN 798 / CRASH 5; body 1,942 / 1,356 / 3;
+  stable 218 / 575 / 3; workspace 6,339 passed; public corpus as projects.tsv on the branch head.
+  Ported (21 commits): annotation arguments on type refs/receivers/type parameters,
+  FirContractChecker errors, use-site targets and `@all:`, FirMultipleDefaultsInheritedFromSupertypesChecker,
+  classifier redeclarations across files/Java/packages, FirCyclicTypeBoundsChecker, inconsistent
+  type parameter values, opt-in to inheritance and marker declarations, eleven small declaration
+  checkers, inline bodies (super calls, local declarations, inherited defaults), function type
+  parameter syntax, FirFieldAccessShadowedByInvisibleKotlinProperty, FirRepeatableAnnotationChecker,
+  FirDelegateUsesExtensionPropertyTypeParameterChecker, FirJvmDefaultChecker (`-jvm-default`),
+  underscore names (reported, not scored: positions `_ + 1`, `_::toString` missing), `@Strictfp`,
+  `@JvmSynthetic`, several delegates implementing one member, generated data class members.
+  The runner's marker parser stopped at `{LT}`/`{PSI}` tags (fixed). Still blessed: 5 FP + 1
+  false-error... none in headerMode now (skipped); two ARGUMENT_TYPE_MISMATCH in
+  `annotations/suppressInAnnotation.kt` (latest-LV body suite; the test silences them with
+  CollectionLiteralsBasedAnnotationResolution, not implemented).
+- **Running now (three agents):** "Runner fidelity and inference misses"
+  (`t3/conformance-test-environment`: inference/PCLA/@NoInfer/enum-entry-initialization misses),
+  "Last 20 false errors: PCLA, contracts" (from 7b6a1a02), "Remaining missed errors, declaration
+  side" (from 30e73a81: everything else of `scripts/verdict_misses.py`, 132 tests in total).
+- The agents were stopped three times by the API rate limit (three concurrent agents use up the
+  window in 50-70 minutes, then nothing runs for hours until someone resumes them); they commit per cause, and resuming is `t3_thread_send` to the same thread
   (same worktree). Uncommitted work in a worktree survives only by luck.
 - **Running (three worktree agents, merged by the coordinator; re-measure and bless after each):**
   1. `t3/declaration-checker-verdicts`: the 202 tests of `/private/tmp/claude-501/ktrs-plan/declarations.txt`

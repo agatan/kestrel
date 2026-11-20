@@ -1,0 +1,1 @@
+error: 12:33 [DELEGATE_USES_EXTENSION_PROPERTY_TYPE_PARAMETER_ERROR] Extension property type parameter 'T' cannot be used in delegates. See https://youtrack.jetbrains.com/issue/KT-24643
