@@ -606,7 +606,9 @@ impl BodyResolver {
             }
             self.with_dfa(|d, h| d.exit_function_call(h, fr, true, full));
         }
-        final_expr
+        // `result.addSmartcastIfNeeded(data)`: a call whose contract tells something about its
+        // result (`condition implies returnsNotNull()`) is a smart cast expression.
+        self.add_smartcast_if_needed(final_expr, &mode)
     }
 
     /// Lambda arguments that completion did not analyze (unresolved or error calls): their

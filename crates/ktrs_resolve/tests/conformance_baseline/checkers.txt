@@ -1010,8 +1010,6 @@ FP INITIALIZER_TYPE_MISMATCH compiler/testData/diagnostics/testsWithStdLib/purel
 FP INVISIBLE_REFERENCE compiler/testData/diagnostics/tests/exhaustiveness/negative/inheritorNameClashesWithBase.kt:405 x1
 FP MANY_IMPL_MEMBER_NOT_IMPLEMENTED compiler/testData/diagnostics/testsWithStdLib/purelyImplementedCollection/intersectionOfPrimitiveBasedFunctions.kt:229 x1
 FP MISSING_DEPENDENCY_CLASS compiler/testData/diagnostics/tests/tooLargeFunctionNThroughACallableReference.kt:3294 x1
-FP NO_ELSE_IN_WHEN compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/impliesReturn/withDataFlowBasedExhaustivenes.kt:542 x1
-FP NO_ELSE_IN_WHEN compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/withContext/impliesReturnContractExhaustiveness.kt:522 x1
 FP NO_REFLECTION_IN_CLASS_PATH compiler/testData/diagnostics/testsWithStdLib/reflection/noReflectionInClassPath.kt:621 x1
 FP OVERRIDING_FINAL_MEMBER compiler/testData/diagnostics/tests/thisAndSuper/unqualifiedSuper/unqualifiedSuperWithLocalClass.kt:387 x1
 FP REDUNDANT_ELSE_IN_WHEN compiler/testData/diagnostics/tests/exceptions/expectedSomeTypesOnBranchForWhenExpressionOfErroneousType.kt:143 x1
@@ -1050,10 +1048,7 @@ VERDICT false-error compiler/testData/diagnostics/tests/inference/pcla/issues/kt
 VERDICT false-error compiler/testData/diagnostics/tests/inference/pcla/lambdaParameterForBareTypeAs.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/inference/pcla/oneParameter/oneTypeVariable/oneTypeInfoOrigin/sourceSinkFeedContexts/ThroughDelegatedLocalVariableMaterializeCase.kt x1
 VERDICT false-error compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/holdsIn/withErasedType.kt x1
-VERDICT false-error compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/impliesReturn/impliesReturnsWithIncrement.kt x1
-VERDICT false-error compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/impliesReturn/withDataFlowBasedExhaustivenes.kt x1
 VERDICT false-error compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/impliesReturn/withDestructuringDeclarationOld.kt x1
-VERDICT false-error compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/withContext/impliesReturnContractExhaustiveness.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/annotations/JvmSerializableLambdaAnnotation.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/annotations/companionObjectUnderRequiresOptIn.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/annotations/typeParameterAsAnnotation.kt x1
