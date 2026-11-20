@@ -486,8 +486,10 @@ impl DfaHost for BodyResolver {
         }
     }
 
-    fn lambda_argument_parent(&self, _f: DeclKey) -> Option<ExprRef> {
-        None
+    fn lambda_argument_parent(&self, f: DeclKey) -> Option<ExprRef> {
+        let arena = if f.body == self.body_id { &self.arena } else { self.saved_arena(f.body)? };
+        let DeclKind::AnonymousFunction(af) = &arena.decls[f.decl.idx()].kind else { return None };
+        Some(self.xref_in(f.body, af.resolved.as_ref()?.lambda_argument_parent?))
     }
 
     fn implicit_values(&self) -> Vec<(DfaSymbol, TypeId)> {

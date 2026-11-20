@@ -703,6 +703,9 @@ pub struct ResolvedAnonymousFunction {
     /// `invocationKind` (from the callee's contract).
     pub invocation_kind: Option<InvocationKind>,
     pub inline_status: InlineStatus,
+    /// `lambdaArgumentParent`: the call (same arena) this lambda is an argument of, when the
+    /// callee's contract has a `holdsIn` effect on the lambda's parameter.
+    pub lambda_argument_parent: Option<ExprId>,
     /// `typeRef`: the function type of the anonymous function.
     pub function_type: TypeId,
     /// `it` created by resolution (`hasExplicitParameterList == false` with one parameter):

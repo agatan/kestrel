@@ -1615,6 +1615,7 @@ impl BodyResolver {
             af.value_parameters = value_parameters;
             af.resolved = Some(Box::new(ResolvedAnonymousFunction {
                 invocation_kind: None,
+                lambda_argument_parent: None,
                 inline_status: InlineStatus::Unknown,
                 function_type: fn_type,
                 implicit_it: None,

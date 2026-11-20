@@ -438,7 +438,7 @@ impl BodyResolver {
             return id;
         }
         if matches!(self.kind(id), ExprKind::Call { .. }) {
-            self.replace_lambda_argument_effects(&candidate);
+            self.replace_lambda_argument_effects(id, &candidate);
         }
         let result = completion::complete_call(self, &candidate, mode);
         if result.writes.is_empty() {
@@ -500,6 +500,7 @@ impl BodyResolver {
                         let resolved = af.resolved.get_or_insert_with(|| {
                             Box::new(ktrs_sema::hir::ResolvedAnonymousFunction {
                                 invocation_kind: None,
+                                lambda_argument_parent: None,
                                 inline_status: ktrs_sema::hir::InlineStatus::Unknown,
                                 function_type: l.function_type,
                                 implicit_it: None,

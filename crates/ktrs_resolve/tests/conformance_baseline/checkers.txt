@@ -133,7 +133,6 @@ FN ILLEGAL_RESTRICTED_SUSPENDING_FUNCTION_CALL compiler/testData/diagnostics/tes
 FN ILLEGAL_RESTRICTED_SUSPENDING_FUNCTION_CALL compiler/testData/diagnostics/testsWithStdLib/restrictSuspension/invoke.kt:453 x1
 FN ILLEGAL_RESTRICTED_SUSPENDING_FUNCTION_CALL compiler/testData/diagnostics/testsWithStdLib/restrictSuspension/invoke.kt:684 x1
 FN ILLEGAL_SUSPEND_FUNCTION_CALL compiler/testData/diagnostics/tests/suspendConversion/overloadResolutionBySuspendModifier.kt:404 x1
-FN IMPOSSIBLE_IS_CHECK_WARNING compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/holdsIn/withReturnsImplies.kt:600 x1
 FN INAPPLICABLE_JVM_FIELD compiler/testData/diagnostics/testsWithStdLib/annotations/jvmField/jvmFieldApplicability_1_6.kt:1292 x1
 FN INAPPLICABLE_JVM_FIELD compiler/testData/diagnostics/testsWithStdLib/properties/backingField/explicitBackingFieldWithJvmField.kt:32 x1
 FN INAPPLICABLE_OPERATOR_MODIFIER compiler/testData/diagnostics/tests/operatorsOverloading/equalsInAnonymousObject.kt:188 x1
@@ -601,12 +600,8 @@ FN RETURN_TYPE_MISMATCH compiler/testData/diagnostics/testsWithStdLib/coroutines
 FN RETURN_TYPE_MISMATCH compiler/testData/diagnostics/testsWithStdLib/functionLiterals/nullableUnitLiteral.kt:180 x1
 FN RETURN_TYPE_MISMATCH compiler/testData/diagnostics/testsWithStdLib/inference/subAtomAlreadyInitialized.kt:107 x1
 FN RETURN_TYPE_MISMATCH compiler/testData/diagnostics/testsWithStdLib/problems/npeInDelegatingConstructorCall.kt:119 x1
-FN SENSELESS_COMPARISON compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/holdsIn/differentConditionsOnCallSite.kt:706 x1
 FN SETTER_PROJECTED_OUT compiler/testData/diagnostics/tests/generics/varProjection/setterProjectedOutNoPlusAssign.kt:279 x1
 FN SMARTCAST_IMPOSSIBLE compiler/testData/diagnostics/tests/smartCasts/varnotnull/classDelegationError.kt:263 x1
-FN SMARTCAST_IMPOSSIBLE compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/holdsIn/combinedContractWithCallInPlace.kt:2128 x1
-FN SMARTCAST_IMPOSSIBLE compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/holdsIn/holdsInBaseCases.kt:2502 x1
-FN SMARTCAST_IMPOSSIBLE compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/holdsIn/holdsInBaseCases.kt:2854 x1
 FN SYNCHRONIZED_ON_SUSPEND_ERROR compiler/testData/diagnostics/testsWithStdLib/coroutines/synchronizedOnSuspendAfter.kt:246 x1
 FN SYNCHRONIZED_ON_SUSPEND_ERROR compiler/testData/diagnostics/testsWithStdLib/coroutines/synchronizedOnSuspendAfter.kt:291 x1
 FN SYNCHRONIZED_ON_SUSPEND_ERROR compiler/testData/diagnostics/testsWithStdLib/coroutines/synchronizedOnSuspendAfter.kt:325 x1
@@ -1154,11 +1149,7 @@ VERDICT false-error compiler/testData/diagnostics/tests/inference/pcla/issues/kt
 VERDICT false-error compiler/testData/diagnostics/tests/inference/pcla/issues/kt74819h.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/inference/pcla/lambdaParameterForBareTypeAs.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/inference/pcla/oneParameter/oneTypeVariable/oneTypeInfoOrigin/sourceSinkFeedContexts/ThroughDelegatedLocalVariableMaterializeCase.kt x1
-VERDICT false-error compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/holdsIn/combinedContractWithReturnImplies.kt x1
 VERDICT false-error compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/holdsIn/withErasedType.kt x1
-VERDICT false-error compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/holdsIn/withInfixFunction.kt x1
-VERDICT false-error compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/holdsIn/withOperatorFunction.kt x1
-VERDICT false-error compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/holdsIn/withReturnsImplies.kt x1
 VERDICT false-error compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/impliesReturn/impliesReturnsWithIncrement.kt x1
 VERDICT false-error compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/impliesReturn/withDataFlowBasedExhaustivenes.kt x1
 VERDICT false-error compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/impliesReturn/withDestructuringDeclarationOld.kt x1

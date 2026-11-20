@@ -32,6 +32,18 @@ fn main() {
             minor: minor.try_into().expect("compiler minor version fits u8"),
         };
     }
+    // `KTRS_PROBE_LANGUAGE="+A -B"`: language features switched on or off, as a `// LANGUAGE:`
+    // directive of the upstream tests (kotlinc: `-XXLanguage:+A`).
+    if let Ok(features) = std::env::var("KTRS_PROBE_LANGUAGE") {
+        for token in features.split(|c: char| c.is_whitespace() || c == ',').filter(|t| !t.is_empty()) {
+            let on = match &token[..1] {
+                "+" => true,
+                "-" => false,
+                _ => panic!("KTRS_PROBE_LANGUAGE: {token:?} must start with + or -"),
+            };
+            language.explicit_features.insert(token[1..].to_string(), on);
+        }
+    }
     let paths: Vec<String> = std::env::args().skip(1).collect();
     if paths.is_empty() {
         eprintln!("usage: probe <files...>");
