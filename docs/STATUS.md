@@ -140,10 +140,26 @@ blocking.**
   false-error... none in headerMode now (skipped); two ARGUMENT_TYPE_MISMATCH in
   `annotations/suppressInAnnotation.kt` (latest-LV body suite; the test silences them with
   CollectionLiteralsBasedAnnotationResolution, not implemented).
-- **Running now (three agents):** "Runner fidelity and inference misses"
-  (`t3/conformance-test-environment`: inference/PCLA/@NoInfer/enum-entry-initialization misses),
-  "Last 20 false errors: PCLA, contracts" (from 7b6a1a02), "Remaining missed errors, declaration
-  side" (from 30e73a81: everything else of `scripts/verdict_misses.py`, 132 tests in total).
+- **Integration merge 1dd7cc55 (2026-11-21): current headline.** Checker suite, 9,157 tests run,
+  measured on the merged tree: kotlinc accepts 4,262, ktrs false errors 18 (0.42%); kotlinc rejects
+  4,655, ktrs misses 106 (2.28%); agreement 98.61%; FRONTEND tests without error markup 220, ktrs
+  errors 0. Workspace 6,340 passed, everyday corpus 0 false alarms. **Not run on this tree: public
+  corpus, mutants.** Merged since 30e73a81: directory default directives and IDE_MODE skips,
+  OTHER_ERROR_WITH_REASON not a rejection, UNSIGNED_LITERAL_WITHOUT_DECLARATIONS_ON_CLASSPATH,
+  TYPE_MISMATCH for a contradiction no position reports, raw upper bounds keeping star arguments,
+  static members' implicit receiver, FirEnumEntryInitializationChecker; type arguments of a class
+  continued in a package, explicit type arguments written from the final substitutor,
+  OptionalAnnotationClassesProvider; repeated type annotations through type aliases, modifiers of
+  type refs / projections / the package directive.
+- **Running (three agents, same threads as before, each resumed on 2026-11-21 with uncommitted
+  work in its worktree):** `t3/conformance-test-environment` (inference misses),
+  `t3/fix-conformance-false-errors` (the last 18 false errors: PCLA, extended contracts),
+  `t3/checker-missed-errors` (declaration-side misses). A scheduled task in the coordinator thread
+  ("ktrs: resume rate-limited agents", every 2 hours) resumes agents stopped by the rate limit and
+  merges finished branches; before it the work stood still from 2026-11-18 23:05 to 2026-11-21.
+- The checker registries in `checkers/common.rs` are one `vec![...]` per line of several thousand
+  characters: every two branches that add a checker conflict there. One entry per line would end
+  that (do it when no branch is open).
 - The agents were stopped three times by the API rate limit (three concurrent agents use up the
   window in 50-70 minutes, then nothing runs for hours until someone resumes them); they commit per cause, and resuming is `t3_thread_send` to the same thread
   (same worktree). Uncommitted work in a worktree survives only by luck.
