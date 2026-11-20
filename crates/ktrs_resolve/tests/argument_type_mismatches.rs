@@ -57,3 +57,44 @@ fun use(ml: MutableList<String>) {
     // "Return type mismatch: expected 'String', actual 'Int'."
     assert_eq!(errors.last().map(|x| x.3.as_str()), Some("String"));
 }
+
+/// `mapSystemHasContradictionError`, the `ifEmpty` part: a constraint error whose position has no
+/// diagnostic of its own (here the constraint of a `@NoInfer` argument, violated when the variable
+/// is fixed) is a TYPE_MISMATCH on the call. kotlinc 2.4.21:
+/// `12:22 Type mismatch: inferred type is 'String', but 'Int' was expected.`
+#[test]
+fn violated_no_infer_constraint_is_a_type_mismatch_on_the_call() {
+    let source = r#"@Suppress("INVISIBLE_MEMBER", "INVISIBLE_REFERENCE")
+@kotlin.jvm.JvmName("containsAny")
+@kotlin.internal.LowPriorityInOverloadResolution
+public fun <T> Iterable<T>.contains1(element: T): Int = null!!
+
+@Suppress("INVISIBLE_MEMBER", "INVISIBLE_REFERENCE")
+public fun <T> Iterable<T>.contains1(element: @kotlin.internal.NoInfer T): Boolean = null!!
+
+fun test() {
+    val ok: Boolean = listOf(1).contains1(1)
+
+    val a: Boolean = listOf(1).contains1("")
+}
+"#;
+    let project = build(
+        &[MemoryModule { name: "sample".into(), files: vec![("sample.kt".into(), source.into())], dependencies: vec![], friends: vec![], language: LanguageVersionSettings::default() }],
+        &[stdlib_jar().expect("kotlin-stdlib required")],
+    )
+    .resolve_all();
+    assert!(project.internal_errors.is_empty(), "{:?}", project.internal_errors);
+    let settings = DiagnosticSettings::default();
+    let diagnostics = check_files(project.phase, &|f| &project.trees[f.idx()], &[FileId::new(0)], &|_| &settings, project.diagnostics.into_iter().map(|(d, _)| d).collect());
+    let errors: Vec<(usize, usize, String, Vec<String>)> = diagnostics
+        .iter()
+        .filter(|d| d.severity == Severity::Error)
+        .map(|d| {
+            let (start, _) = d.range(&project.trees[0]).expect("diagnostic position");
+            let line_start = source[..start as usize].rfind('\n').map_or(0, |i| i + 1);
+            let line = source[..start as usize].matches('\n').count() + 1;
+            (line, start as usize - line_start + 1, d.factory.to_string(), d.args.iter().take(2).cloned().collect())
+        })
+        .collect();
+    assert_eq!(errors, vec![(12, 22, "TYPE_MISMATCH".to_string(), vec!["Int".to_string(), "String".to_string()])]);
+}

@@ -131,10 +131,7 @@ FN CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/can
 FN CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/coercionToUnit/coercionWithoutExpectedType.kt:390 x1
 FN CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/coercionToUnit/coersionWithAnonymousFunctionsAndUnresolved.kt:2383 x1
 FN CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/pcla/invalidateKeys.kt:214 x1
-FN CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/pcla/issues/kt47989a.kt:426 x1
-FN CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/pcla/issues/kt47989b.kt:426 x1
 FN CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/pcla/issues/kt49263.kt:165 x1
-FN CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/pcla/issues/kt55281.kt:393 x1
 FN CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/pcla/issues/kt56949.kt:161 x1
 FN CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/pcla/regresssions/exponentialErrorsInCSInitial.kt:969 x1
 FN CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/pcla/stubTypes/stubTypeReceiverRestriction.kt:218 x1
@@ -559,7 +556,6 @@ FN WRONG_NUMBER_OF_TYPE_ARGUMENTS compiler/testData/diagnostics/tests/localClass
 FN WRONG_NUMBER_OF_TYPE_ARGUMENTS compiler/testData/diagnostics/tests/typeArguments/inGetClassInTypeAliasToTypeAlias.kt:393 x1
 FN WRONG_NUMBER_OF_TYPE_ARGUMENTS compiler/testData/diagnostics/tests/typealias/innerTypeAliasConstructor.kt:718 x1
 FN WRONG_NUMBER_OF_TYPE_ARGUMENTS compiler/testData/diagnostics/tests/typealias/innerTypeAliasConstructor.kt:750 x1
-FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/callableReference/function/longQualifiedNameGeneric.kt:173 x1
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/collectionLiterals/collectionLiteralsDisabled/arrayLiteralInNestedAnnotationCall.kt:593 x1
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/collectionLiterals/collectionLiteralsDisabled/arrayLiteralsInCallsReturningAnnotations.kt:501 x1
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/collectionLiterals/collectionLiteralsDisabled/outerTypeVariableInExpectedType.kt:1452 x1
@@ -673,7 +669,6 @@ FP NO_VALUE_FOR_PARAMETER compiler/testData/diagnostics/tests/enum/constructorWi
 FP NO_VALUE_FOR_PARAMETER compiler/testData/diagnostics/tests/noValueForParameterOfLambda.kt:329 x1
 FP NO_VALUE_FOR_PARAMETER compiler/testData/diagnostics/tests/noValueForParameterOfLambda.kt:452 x1
 FP UNRESOLVED_IMPORT compiler/testData/diagnostics/tests/illegalCharsInPackageWithDots.kt:26 x1
-FP UNRESOLVED_IMPORT compiler/testData/diagnostics/tests/imports/OptionalAnnotationClasses.kt:146 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/UnderscoreUsageInCall.kt:563 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/UnderscoreUsageInCall.kt:616 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/UnderscoreUsageInCall.kt:86 x1
@@ -690,7 +685,6 @@ FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/generics/wildcardInV
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/generics/wildcardInValueParameter.kt:82 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/headerMode/anonymousObjects.kt:171 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/illegalCharsInPackageWithDots.kt:60 x1
-FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/imports/OptionalAnnotationClasses.kt:168 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/flexibleConstraints.kt:1105 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/flexibleConstraints.kt:143 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/flexibleConstraints.kt:245 x1
@@ -772,5 +766,4 @@ FP UNSAFE_CALL compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/impli
 FP UNSAFE_IMPLICIT_INVOKE_CALL compiler/testData/diagnostics/testsWithStdLib/smartcasts/unsoundSmartcast.kt:792 x1
 FP WRONG_NUMBER_OF_TYPE_ARGUMENTS compiler/testData/diagnostics/tests/generics/RawTypeInIsExpression.kt:158 x1
 FP WRONG_NUMBER_OF_TYPE_ARGUMENTS compiler/testData/diagnostics/tests/generics/RawTypeInIsPattern.kt:204 x1
-FP WRONG_NUMBER_OF_TYPE_ARGUMENTS compiler/testData/diagnostics/tests/imports/OptionalAnnotationClasses.kt:202 x1
 FP WRONG_NUMBER_OF_TYPE_ARGUMENTS compiler/testData/diagnostics/testsWithStdLib/regression/ea65206.kt:67 x1

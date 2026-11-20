@@ -194,6 +194,8 @@ struct ForLoop<'a> {
     iterator_call: ExprNode<'a>,
     /// `iteratorCall.explicitReceiver?.source ?: iteratorCall.source`: the loop range.
     range_source: Source,
+    /// The `in` expression (the explicit receiver of the `iterator()` call).
+    range: Option<ExprNode<'a>>,
     has_next_call: ExprNode<'a>,
     body: ExprNode<'a>,
 }
@@ -217,7 +219,8 @@ fn for_loop<'a>(e: &ExprNode<'a>) -> Option<ForLoop<'a>> {
     if !matches!(has_next_call.expr.kind, ExprKind::Call { .. }) {
         return None;
     }
-    Some(ForLoop { iterator_call, range_source, has_next_call, body: e.at(*block) })
+    let range = explicit_receiver.map(|r| e.at(r));
+    Some(ForLoop { iterator_call, range_source, range, has_next_call, body: e.at(*block) })
 }
 
 /// `FirForLoopChecker`.
@@ -391,31 +394,46 @@ fn check_full_form_language_feature(ctx: &CheckerContext<'_>, entry: NodeId, con
 
 /// `isMissingInitializer`: no initializer, or the error expression of a syntax error.
 fn is_missing_initializer(block: &ExprNode<'_>, p: &ktrs_sema::hir::PropertyDecl) -> bool {
-    match p.initializer.map(|c| block.at(c.root)) {
-        None => true,
-        Some(i) => matches!(&i.expr.kind, ExprKind::Error { diagnostic, .. } if diagnostic.kind == ktrs_sema::hir::DiagnosticKind::Syntax),
-    }
+    p.initializer.map(|c| block.at(c.root)).is_none_or(|i| is_syntax_error(&i))
+}
+
+fn is_syntax_error(e: &ExprNode<'_>) -> bool {
+    matches!(&e.expr.kind, ExprKind::Error { diagnostic, .. } if diagnostic.kind == ktrs_sema::hir::DiagnosticKind::Syntax)
 }
 
 /// What the variable `id` holding a destructured value destructures (`val (a, b) = initializer`
 /// or the parameter of a `for` loop): `None` when its initializer is missing.
 fn container_variable(ctx: &CheckerContext<'_>, block: &ExprNode<'_>, id: DeclId, symbol: CallableSymbol) -> Option<Destructured> {
     let DeclKind::Property(p) = &block.arena.decl(id).kind else { return None };
+    let ty = symbol.data().return_type.get().copied();
+    if p.is_for_loop_parameter {
+        // `for ((entry, ...) in range)`: the range (the explicit receiver of the `iterator()`
+        // call) is what upstream reports on and tests with `isMissingInitializer`
+        // (`for ((a, b)) {}` gets no component diagnostics); the type is the loop variable's
+        // (kotlinc 2.4.21: "destructuring of type 'String'" for a `List<String>` range).
+        let range = enclosing_for_loop_range(ctx, block)?;
+        if is_syntax_error(&range) {
+            return None;
+        }
+        let source = Some(range.expr.source).filter(|s| !s.node.is_none()).or_else(|| Some(block.at(p.initializer?.root).expr.source))?;
+        return Some(Destructured { source, ty: ty?, is_value_parameter: false });
+    }
     if is_missing_initializer(block, p) {
         return None;
     }
-    let ty = symbol.data().return_type.get().copied()?;
-    let source = if p.is_for_loop_parameter { enclosing_for_loop_range(ctx, block)? } else { block.at(p.initializer?.root).expr.source };
-    Some(Destructured { source, ty, is_value_parameter: false })
+    Some(Destructured { source: block.at(p.initializer?.root).expr.source, ty: ty?, is_value_parameter: false })
 }
 
 /// The range of the `for` loop whose body block is `block` (the block of the loop's `while`).
-fn enclosing_for_loop_range(ctx: &CheckerContext<'_>, block: &ExprNode<'_>) -> Option<Source> {
+fn enclosing_for_loop_range<'a>(ctx: &CheckerContext<'_>, block: &ExprNode<'a>) -> Option<ExprNode<'a>> {
     // `containing_exprs`: ..., the desugared `for` block, its `while` loop, `block`.
     let n = ctx.containing_exprs.len();
     let for_block = *ctx.containing_exprs.get(n.checked_sub(3)?)?;
     let for_loop = for_loop(&block.at(for_block))?;
-    (for_loop.body.id == block.id).then_some(for_loop.range_source)
+    if for_loop.body.id != block.id {
+        return None;
+    }
+    for_loop.range
 }
 
 /// The destructured parameter `parameter` of the lambda whose body is being checked.

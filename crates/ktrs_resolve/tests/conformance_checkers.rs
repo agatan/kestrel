@@ -659,6 +659,8 @@ const FACTORIES: &[&str] = &[
     "TAIL_RECURSION_IN_TRY_IS_NOT_SUPPORTED",
     // FirEnumCompanionInEnumConstructorCallChecker
     "UNINITIALIZED_ENUM_COMPANION",
+    // FirEnumEntryInitializationChecker (not FirUninitializedEnumChecker, its predecessor before 2.1)
+    "UNINITIALIZED_ENUM_ENTRY",
     // FirPropertyHidesJavaFieldChecker
     "PROPERTY_HIDES_JAVA_FIELD",
     // FirSynchronizedAnnotationChecker, FirOverloadsChecker, FirJvmNameChecker, FirUpperBoundsChecker,
@@ -834,6 +836,8 @@ fn skip(case: &TestCase) -> Option<&'static str> {
             | "IGNORE_K2"
             | "ALLOW_KOTLIN_PACKAGE"
             | "STDLIB_COMPILATION" => return Some("special mode"),
+            // `AnalysisFlags.ideMode`: set by the IDE only, no compiler option reaches it.
+            "IDE_MODE" => return Some("IDE mode"),
             "MODULE" => {}
             _ => {}
         }
@@ -938,9 +942,15 @@ fn checkers_conformance() {
                         // `FRONTEND` means rejected only when the markup expects an error (factory
                         // table severities, deprecation factories by their `_ERROR` form, and the
                         // parser's SYNTAX) or `DIAGNOSTICS: -F` hides an error factory from it.
+                        // OTHER_ERROR_WITH_REASON is not an error of the compiler: only the test
+                        // handler reports it (`FirDiagnosticsHandler` runs
+                        // `LossDiagnosticCollectorComponent` over files without errors;
+                        // `collectLostDiagnosticsOnFile` has no other caller). kotlinc 2.4.21 compiles
+                        // `testsWithStdLib/typealias/upperBoundViolated{,2}.kt` with a warning.
                         let is_error = |name: &str| {
                             name == "SYNTAX"
-                                || ktrs_resolve::checkers::factory::find(name).is_some_and(|f| f.severity == ktrs_resolve::checkers::factory::FactorySeverity::Error)
+                                || name != "OTHER_ERROR_WITH_REASON"
+                                    && ktrs_resolve::checkers::factory::find(name).is_some_and(|f| f.severity == ktrs_resolve::checkers::factory::FactorySeverity::Error)
                         };
                         let markup_has_error = case.expected.iter().any(|d| is_error(&d.name)) || disabled.iter().any(|d| is_error(d));
                         if let Some(kotlinc) = ktrs_conformance::shard::kotlinc_verdict(&text, markup_has_error) {
@@ -1157,9 +1167,10 @@ fn run_case(
     if path.ends_with("annotations/LoadAnnotationsOnAnnotationProperties_before.kt") {
         return Err("binary module dependency");
     }
-    let Ok(case) = parse_test(&text, &name) else {
+    let Ok(mut case) = parse_test(&text, &name) else {
         return Err("markup");
     };
+    case.directives.splice(0..0, environment::default_directives(path, root));
     if let Some(reason) = skip(&case) {
         return Err(reason);
     }

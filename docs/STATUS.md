@@ -123,6 +123,27 @@ blocking.**
   parameter declaration checks 7, IMPLEMENTATION_BY_DELEGATION_WITH_DIFFERENT_GENERIC_SIGNATURE 3,
   JAVA_CLASS_INHERITS_KT_PRIVATE_CLASS 2, UNSUPPORTED_FEATURE 4, singles), not assigned yet beyond
   the declaration agent's regenerated list.
+- **Declaration branch finished and merged (30e73a81): current headline.** Checker suite, measured
+  on the merged tree: kotlinc accepts 4,292, ktrs false errors 20 (0.47%); kotlinc rejects 4,661,
+  ktrs misses 132 (2.83%); agreement 98.30%. FP 326 / FN 798 / CRASH 5; body 1,942 / 1,356 / 3;
+  stable 218 / 575 / 3; workspace 6,339 passed; public corpus as projects.tsv on the branch head.
+  Ported (21 commits): annotation arguments on type refs/receivers/type parameters,
+  FirContractChecker errors, use-site targets and `@all:`, FirMultipleDefaultsInheritedFromSupertypesChecker,
+  classifier redeclarations across files/Java/packages, FirCyclicTypeBoundsChecker, inconsistent
+  type parameter values, opt-in to inheritance and marker declarations, eleven small declaration
+  checkers, inline bodies (super calls, local declarations, inherited defaults), function type
+  parameter syntax, FirFieldAccessShadowedByInvisibleKotlinProperty, FirRepeatableAnnotationChecker,
+  FirDelegateUsesExtensionPropertyTypeParameterChecker, FirJvmDefaultChecker (`-jvm-default`),
+  underscore names (reported, not scored: positions `_ + 1`, `_::toString` missing), `@Strictfp`,
+  `@JvmSynthetic`, several delegates implementing one member, generated data class members.
+  The runner's marker parser stopped at `{LT}`/`{PSI}` tags (fixed). Still blessed: 5 FP + 1
+  false-error... none in headerMode now (skipped); two ARGUMENT_TYPE_MISMATCH in
+  `annotations/suppressInAnnotation.kt` (latest-LV body suite; the test silences them with
+  CollectionLiteralsBasedAnnotationResolution, not implemented).
+- **Running now (three agents):** "Runner fidelity and inference misses"
+  (`t3/conformance-test-environment`: inference/PCLA/@NoInfer/enum-entry-initialization misses),
+  "Last 20 false errors: PCLA, contracts" (from 7b6a1a02), "Remaining missed errors, declaration
+  side" (from 30e73a81: everything else of `scripts/verdict_misses.py`, 132 tests in total).
 - The agents were stopped three times by the API rate limit (three concurrent agents use up the
   window in 50-70 minutes, then nothing runs for hours until someone resumes them); they commit per cause, and resuming is `t3_thread_send` to the same thread
   (same worktree). Uncommitted work in a worktree survives only by luck.

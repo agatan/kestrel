@@ -1055,7 +1055,6 @@ FP UNINITIALIZED_ENUM_COMPANION compiler/testData/diagnostics/tests/enum/referen
 FP UNINITIALIZED_ENUM_COMPANION compiler/testData/diagnostics/tests/enum/referenceToPreviousEnum.kt:309 x1
 FP UNINITIALIZED_VARIABLE compiler/testData/diagnostics/tests/secondaryConstructors/headerCallChecker/primaryVsSecondaryConstructor.kt:264 x1
 FP UNINITIALIZED_VARIABLE compiler/testData/diagnostics/tests/secondaryConstructors/headerCallChecker/primaryVsSecondaryConstructor.kt:280 x1
-FP UPPER_BOUND_VIOLATED compiler/testData/diagnostics/tests/platformTypes/comparingWithWrongNullability.kt:195 x1
 FP VIRTUAL_MEMBER_HIDDEN compiler/testData/diagnostics/tests/testsWithJava17/newListMethods.kt:139 x1
 FP VIRTUAL_MEMBER_HIDDEN compiler/testData/diagnostics/tests/testsWithJava17/newListMethods.kt:98 x1
 FP WRONG_MODIFIER_TARGET compiler/testData/diagnostics/tests/companionExtensions/companionExtensionsWithoutLf.kt:104 x1
@@ -1067,7 +1066,6 @@ FP WRONG_MODIFIER_TARGET compiler/testData/diagnostics/tests/companionExtensions
 FP WRONG_MODIFIER_TARGET compiler/testData/diagnostics/tests/companionExtensions/implicitInvokeLfDisabled.kt:49 x1
 FP WRONG_MODIFIER_TARGET compiler/testData/diagnostics/tests/companionExtensions/implicitInvokeLfDisabled.kt:94 x1
 FP WRONG_MODIFIER_TARGET compiler/testData/diagnostics/testsWithStdLib/properties/backingField/randomWeirdBackingFields.kt:94 x1
-VERDICT false-error compiler/testData/diagnostics/tests/imports/OptionalAnnotationClasses.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/inference/pcla/issues/kt67875.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/inference/pcla/issues/kt74819.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/inference/pcla/issues/kt74819a.kt x1
@@ -1077,7 +1075,6 @@ VERDICT false-error compiler/testData/diagnostics/tests/inference/pcla/issues/kt
 VERDICT false-error compiler/testData/diagnostics/tests/inference/pcla/issues/kt74819h.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/inference/pcla/lambdaParameterForBareTypeAs.kt x1
 VERDICT false-error compiler/testData/diagnostics/tests/inference/pcla/oneParameter/oneTypeVariable/oneTypeInfoOrigin/sourceSinkFeedContexts/ThroughDelegatedLocalVariableMaterializeCase.kt x1
-VERDICT false-error compiler/testData/diagnostics/tests/platformTypes/comparingWithWrongNullability.kt x1
 VERDICT false-error compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/holdsIn/combinedContractWithReturnImplies.kt x1
 VERDICT false-error compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/holdsIn/withErasedType.kt x1
 VERDICT false-error compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/holdsIn/withInfixFunction.kt x1
@@ -1207,4 +1204,3 @@ VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/properties/ba
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/properties/backingField/explicitFieldsInitializerTypeMismatch.kt x1
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/typealias/upperBoundViolated.kt x1
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/typealias/upperBoundViolated2.kt x1
-VERDICT unmarked-error compiler/testData/diagnostics/tests/callableReference/function/longQualifiedNameGeneric.kt x1

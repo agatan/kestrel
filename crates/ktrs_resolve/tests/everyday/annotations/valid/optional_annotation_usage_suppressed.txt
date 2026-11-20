@@ -1,0 +1,1 @@
+warning: 2:16 [ERROR_SUPPRESSION] Suppression of error 'OPTIONAL_DECLARATION_USAGE_IN_NON_COMMON_SOURCE' might compile and work, but the compiler behavior is UNSPECIFIED and WILL NOT BE PRESERVED. Please report your use case to the Kotlin issue tracker instead: https://kotl.in/issue
