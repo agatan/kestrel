@@ -49,6 +49,7 @@ features! {
     AllowCheckForErasedTypesInContracts = V2_3,
     ReportErrorsForComparisonOperators = None,
     ProhibitInlineModifierOnPrimaryConstructorParameters = V2_1,
+    ProperUninitializedEnumEntryAccessAnalysis = V2_1,
     LocalVariableTargetedAnnotationOnDestructuring = V2_4,
     ForbidInlineEnumEntries = V2_4,
     ForbidExternalEnumEntriesAndPrimaryConstructorProperties = V2_5,

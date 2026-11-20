@@ -114,7 +114,13 @@ impl BodyResolver {
             // `buildErrorExpression { expression = literalExpression; diagnostic = ... }`: the
             // diagnostic of an integer literal out of range is reported by the raw builder.
             let source = self.e(id).source;
-            let d = ktrs_sema::hir::Diagnostic::new(ktrs_sema::hir::DiagnosticKind::Other, "literal type");
+            // `diagnostic = resolvedType.diagnostic`: of the integer literal types only
+            // "Unsigned integers need stdlib" (`ConeIntegerLiteralConstantTypeImpl.create`) is an error.
+            let diagnostic_kind = match kind {
+                LiteralKind::UnsignedIntegerLiteral => ktrs_sema::hir::DiagnosticKind::UnsignedNumbersAreNotPresent,
+                _ => ktrs_sema::hir::DiagnosticKind::Other,
+            };
+            let d = ktrs_sema::hir::Diagnostic::new(diagnostic_kind, "literal type");
             return self.alloc(source, ExprKind::Error { diagnostic: d, expression: Some(id), non_expression: None }, Some(ty));
         }
         id

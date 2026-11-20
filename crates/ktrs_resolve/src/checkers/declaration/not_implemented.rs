@@ -2,9 +2,10 @@
 //! declaration/FirNotImplementedOverrideChecker.kt and `getImplementationStatus` of
 //! checkers/FirHelpers.kt from the Kotlin project (Copyright 2010-2026 JetBrains s.r.o. and
 //! Kotlin Programming Language contributors, Apache License 2.0). Modified: translated to Rust.
-//! Delegation diagnostics (`*_BY_DELEGATION`, `DELEGATED_MEMBER_HIDES_SUPERTYPE_OVERRIDE`,
-//! `ABSTRACT_MEMBER_INCORRECTLY_DELEGATED`), `VAR_IMPLEMENTED_BY_INHERITED_VAL` and invisible
-//! abstract members are not ported.
+//! Of the delegation diagnostics only MANY_IMPL_MEMBER_NOT_IMPLEMENTED for several delegates
+//! with the same signature is ported (not `*_BY_DELEGATION`,
+//! `DELEGATED_MEMBER_HIDES_SUPERTYPE_OVERRIDE`, `ABSTRACT_MEMBER_INCORRECTLY_DELEGATED`);
+//! `VAR_IMPLEMENTED_BY_INHERITED_VAL` and invisible abstract members are not ported.
 
 use ktrs_sema::hir::{ClassKind, DeclKind, Desugaring, Modality, SrcKind};
 use ktrs_sema::symbols::{status_flags, CallableKind, CallableSymbol, ClassSymbol};
@@ -52,6 +53,9 @@ fn subject_to_many_not_implemented(ctx: &CheckerContext<'_>, symbols: &[Callable
 /// `getImplementationStatus`.
 fn implementation_status(ctx: &CheckerContext<'_>, s: CallableSymbol, class: ClassSymbol, scope: ScopeRef, env: &dyn crate::member_scopes::ScopeEnv) -> Status {
     let containing = containing_class(ctx, s);
+    if member_scopes::delegated::multiple_delegates_with_the_same_signature(s) && containing == Some(class) {
+        return Status::AmbiguouslyInherited;
+    }
     if is_intersection_override(s) {
         let member = MemberWithBaseScope { member: s, base_scope: scope };
         let non_subsumed = get_non_subsumed_overridden_symbols(member);
@@ -111,9 +115,14 @@ pub fn not_implemented_override_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'
     names.sort_by_key(|n| n.as_str());
     let mut not_implemented = Vec::new();
     let mut ambiguous = Vec::new();
+    // `manyImplementationsDelegationSymbols`.
+    let mut many_delegates = Vec::new();
     for name in names {
         let mut collect = |s: CallableSymbol| {
             if is_delegated(s) && !is_intersection_override(s) {
+                if member_scopes::delegated::multiple_delegates_with_the_same_signature(s) {
+                    many_delegates.push(s);
+                }
                 return;
             }
             match implementation_status(ctx, s, class, scope, ss.env) {
@@ -157,6 +166,12 @@ pub fn not_implemented_override_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'
         if !other.is_empty() {
             reporter.report(source, "ABSTRACT_CLASS_MEMBER_NOT_IMPLEMENTED", vec![class_name.clone(), names(&other)]);
         }
+    }
+    for s in &many_delegates {
+        reporter.report(source, "MANY_IMPL_MEMBER_NOT_IMPLEMENTED", vec![class_name.clone(), s.name().as_str().into()]);
+    }
+    if !many_delegates.is_empty() {
+        return;
     }
     for s in ambiguous {
         let intersections = get_non_subsumed_overridden_symbols(MemberWithBaseScope { member: s, base_scope: scope });

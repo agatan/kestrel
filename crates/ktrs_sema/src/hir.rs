@@ -243,6 +243,9 @@ pub enum DiagnosticKind {
     IllegalUnderscore,
     IntLiteralOutOfRange,
     WrongLongSuffix,
+    /// `ConeIntegerLiteralConstantTypeImpl.create`: an unsigned literal without `kotlin.UInt`,
+    /// `ULong`, ... on the classpath.
+    UnsignedNumbersAreNotPresent,
     IntLiteralWithLeadingZeros,
     FloatLiteralOutOfRange,
     IllegalConstExpression,

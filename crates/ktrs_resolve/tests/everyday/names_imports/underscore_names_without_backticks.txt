@@ -1,0 +1,5 @@
+error: 10:12 [UNDERSCORE_IS_RESERVED] Names _, __, ___, ... are reserved in Kotlin.
+error: 12:7 [UNDERSCORE_IS_RESERVED] Names _, __, ___, ... are reserved in Kotlin.
+error: 14:18 [UNDERSCORE_USAGE_WITHOUT_BACKTICKS] Names _, __, ___, ... can only be used in back-ticks (`_`, `__`, `___`, ...).
+error: 14:25 [UNDERSCORE_USAGE_WITHOUT_BACKTICKS] Names _, __, ___, ... can only be used in back-ticks (`_`, `__`, `___`, ...).
+error: 14:31 [UNDERSCORE_USAGE_WITHOUT_BACKTICKS] Names _, __, ___, ... can only be used in back-ticks (`_`, `__`, `___`, ...).

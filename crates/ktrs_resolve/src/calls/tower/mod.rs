@@ -58,7 +58,14 @@ impl<'h> TowerContext<'h> {
         if let Some((_, e)) = self.implicit_qualifiers.iter().find(|(k, _)| *k == c) {
             return *e;
         }
-        let q = super::call_resolver::build_resolved_qualifier_for_class(&*self.host, c, Source::NONE, None, Vec::new());
+        let mut q = super::call_resolver::build_resolved_qualifier_for_class(&*self.host, c, Source::NONE, None, Vec::new());
+        // `markNotUsedAsExpressionIf(definitelyNotCompanion && resolvedToCompanionObject)`: the
+        // implicit receiver of a static member (an enum entry, a Java static) names the class,
+        // never its companion object.
+        if q.resolved_to_companion_object {
+            q.resolved_to_companion_object = false;
+            q.accessed_object_symbol = None;
+        }
         let e = self.host.build_resolved_qualifier(q);
         self.implicit_qualifiers.push((c, e));
         e

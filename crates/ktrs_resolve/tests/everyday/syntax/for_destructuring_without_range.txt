@@ -1,0 +1,2 @@
+error: 5:5 [ITERATOR_AMBIGUITY] Method 'iterator()' is ambiguous for this expression. Applicable candidates:
+error: 5:20 [SYNTAX] Syntax error: Expecting 'in'.

@@ -277,31 +277,79 @@ pub fn modifier_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, reporter: &m
     }
     let tree = ctx.tree;
     let Some(list) = tree.first_child_of_kind(NodeId(source.node.0), MODIFIER_LIST) else { return };
-    let modifiers: Vec<Modifier> = tree
-        .children(list)
+    let modifiers = modifiers_of(tree, list);
+    if modifiers.is_empty() {
+        return;
+    }
+    let pos = position(ctx);
+    let actual_targets = actual_target_list(tree, ctx.language(), d.arena, d.decl, &pos).default_targets;
+    let owner = match d.decl.kind {
+        DeclKind::Class(_) => Owner::RegularClass,
+        DeclKind::AnonymousObject(_) => Owner::AnonymousObject,
+        _ => Owner::Other,
+    };
+    check_modifiers(ctx, &modifiers, &actual_targets, owner, closest_parent(ctx), reporter);
+}
+
+/// `FirModifierChecker` on the file (`FirFile` is a declaration): the modifiers of its package
+/// directive.
+pub fn package_modifier_checker(ctx: &CheckerContext<'_>, reporter: &mut Reporter<'_>) {
+    let source = ctx.file.package_source;
+    if source.node.is_none() || !source.is_real() {
+        return;
+    }
+    let Some(list) = ctx.tree.first_child_of_kind(NodeId(source.node.0), MODIFIER_LIST) else { return };
+    let modifiers = modifiers_of(ctx.tree, list);
+    check_modifiers(ctx, &modifiers, targets::FILE_LIST, Owner::Other, None, reporter);
+}
+
+/// What `checkModifiers` asks of its owner.
+#[derive(Clone, Copy, PartialEq)]
+enum Owner {
+    RegularClass,
+    AnonymousObject,
+    Other,
+}
+
+/// `source.getModifierList().modifiers`.
+fn modifiers_of(tree: &ktrs_syntax::SyntaxTree, list: NodeId) -> Vec<Modifier> {
+    tree.children(list)
         .filter(|c| {
             let k = tree.kind(*c);
             k.is_soft_keyword() || k == IN_KEYWORD || k == FUN_KEYWORD
         })
         .map(|node| Modifier { token: tree.kind(node), node, text: tree.node_text(node).to_string() })
-        .collect();
-    if modifiers.is_empty() {
-        return;
-    }
+        .collect()
+}
+
+/// `checkModifiers`.
+fn check_modifiers(ctx: &CheckerContext<'_>, modifiers: &[Modifier], actual_targets: &[KotlinTarget], owner: Owner, parent: Option<Containing<'_>>, reporter: &mut Reporter<'_>) {
     let mut reported: Vec<NodeId> = Vec::new();
     let lv = ctx.language();
-    let pos = position(ctx);
-    let actual_targets = actual_target_list(tree, lv, d.arena, d.decl, &pos).default_targets;
-    let parent = closest_parent(ctx);
     let actual_parents = parent_targets(parent);
     for (second_index, second) in modifiers.iter().enumerate() {
         for first in &modifiers[..second_index] {
-            check_compatibility_type(first, second, &mut reported, d, reporter);
+            check_compatibility_type(first, second, &mut reported, owner != Owner::Other, reporter);
         }
         if !reported.contains(&second.node) {
-            if !check_target(lv, second, &actual_targets, parent, reporter) || !check_parent(lv, second, actual_parents, d, parent, reporter) {
+            if !check_target(lv, second, actual_targets, parent, reporter) || !check_parent(lv, second, actual_parents, owner == Owner::RegularClass, parent, reporter) {
                 reported.push(second.node);
             }
+        }
+    }
+}
+
+/// `checkModifiersCompatibility(typeArgument)`: the modifier list of a type projection.
+pub(crate) fn check_projection_modifiers_compatibility(ctx: &CheckerContext<'_>, projection: Source, reporter: &mut Reporter<'_>) {
+    if projection.node.is_none() || !projection.is_real() {
+        return;
+    }
+    let Some(list) = ctx.tree.first_child_of_kind(NodeId(projection.node.0), MODIFIER_LIST) else { return };
+    let modifiers = modifiers_of(ctx.tree, list);
+    let mut reported: Vec<NodeId> = Vec::new();
+    for (second_index, second) in modifiers.iter().enumerate() {
+        for first in &modifiers[..second_index] {
+            check_compatibility_type(first, second, &mut reported, false, reporter);
         }
     }
 }
@@ -358,7 +406,7 @@ fn check_compatibility_type(
     first: &Modifier,
     second: &Modifier,
     reported: &mut Vec<NodeId>,
-    owner: &DeclNode<'_>,
+    owner_is_class: bool,
     reporter: &mut Reporter<'_>,
 ) {
     let (ft, st) = (first.text.clone(), second.text.clone());
@@ -380,7 +428,6 @@ fn check_compatibility_type(
         Compatibility::Redundant => reporter.report(second.source(), "REDUNDANT_MODIFIER", vec![st, ft]),
         Compatibility::ReverseRedundant => reporter.report(first.source(), "REDUNDANT_MODIFIER", vec![ft, st]),
         c @ (Compatibility::Incompatible | Compatibility::CompatibleForClassesOnly) => {
-            let owner_is_class = matches!(owner.decl.kind, DeclKind::Class(_) | DeclKind::AnonymousObject(_));
             if c == Compatibility::CompatibleForClassesOnly && owner_is_class {
                 return;
             }
@@ -420,12 +467,12 @@ fn check_parent(
     lv: &LanguageVersionSettings,
     m: &Modifier,
     actual_parents: &[KotlinTarget],
-    owner: &DeclNode<'_>,
+    owner_is_regular_class: bool,
     parent: Option<Containing<'_>>,
     reporter: &mut Reporter<'_>,
 ) -> bool {
     let text = m.text.clone();
-    if m.token == COMPANION_KEYWORD && matches!(owner.decl.kind, DeclKind::Class(_)) && actual_parents.contains(&T::File) {
+    if m.token == COMPANION_KEYWORD && owner_is_regular_class && actual_parents.contains(&T::File) {
         reporter.report(m.source(), "WRONG_MODIFIER_CONTAINING_DECLARATION", vec![text, first_or_this(actual_parents)]);
         return true;
     }

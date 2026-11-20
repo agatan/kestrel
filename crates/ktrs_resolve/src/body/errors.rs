@@ -67,6 +67,7 @@ fn error_expression_factory(kind: ktrs_sema::hir::DiagnosticKind) -> Option<&'st
         K::IntLiteralWithLeadingZeros => "INT_LITERAL_WITH_LEADING_ZEROS",
         K::FloatLiteralOutOfRange => "FLOAT_LITERAL_OUT_OF_RANGE",
         K::WrongLongSuffix => "WRONG_LONG_SUFFIX",
+        K::UnsignedNumbersAreNotPresent => "UNSIGNED_LITERAL_WITHOUT_DECLARATIONS_ON_CLASSPATH",
         K::IllegalConstExpression => "ILLEGAL_CONST_EXPRESSION",
         K::IllegalUnderscore => "ILLEGAL_UNDERSCORE",
         K::IncorrectCharacterLiteral => "INCORRECT_CHARACTER_LITERAL",

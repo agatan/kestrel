@@ -348,3 +348,38 @@ pub fn jvm_default_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, reporter:
         reporter.report(d.arena.expr(a).source, "JVM_DEFAULT_WITH_COMPATIBILITY_NOT_IN_NO_COMPATIBILITY_MODE", vec![]);
     }
 }
+
+/// `FirStrictfpApplicabilityChecker`.
+pub fn strictfp_applicability_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, reporter: &mut Reporter<'_>) {
+    if !matches!(d.decl.kind, DeclKind::Class(_) | DeclKind::AnonymousObject(_)) {
+        return;
+    }
+    let any_target = |a: ExprId| crate::checkers::declaration::annotation_target::annotation_class(ctx, d.arena, a).is_some_and(|t| fully_expanded(ctx, t).class_id().is_some_and(|c| c.as_string() == "kotlin/jvm/Strictfp"));
+    if let Some(a) = d.decl.annotations.iter().copied().find(|&a| any_target(a)) {
+        reporter.report(d.arena.expr(a).source, "STRICTFP_ON_CLASS", vec![]);
+    }
+}
+
+/// `FirJvmSyntheticApplicabilityChecker`.
+pub fn jvm_synthetic_applicability_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, reporter: &mut Reporter<'_>) {
+    let DeclKind::Property(p) = &d.decl.kind else { return };
+    let Some(field) = p.backing_field else { return };
+    if let Some(a) = find_annotation(ctx, d.arena, &d.arena.decl(field).annotations, "kotlin/jvm/JvmSynthetic", &[Some(U::PropertyDelegateField)]) {
+        reporter.report(d.arena.expr(a).source, "JVM_SYNTHETIC_ON_DELEGATE", vec![]);
+    }
+}
+
+/// `FirStrictfpApplicabilityChecker` for an object literal, whose annotations are those of the
+/// expression.
+pub fn strictfp_object_literal_checker(ctx: &CheckerContext<'_>, e: &crate::checkers::context::ExprNode<'_>, reporter: &mut Reporter<'_>) {
+    if !matches!(e.expr.kind, ExprKind::AnonymousObject(_)) {
+        return;
+    }
+    let annotations = e.arena.expr_annotations(e.id);
+    let strictfp = annotations.iter().copied().find(|&a| {
+        crate::checkers::declaration::annotation_target::annotation_class(ctx, e.arena, a).is_some_and(|t| fully_expanded(ctx, t).class_id().is_some_and(|c| c.as_string() == "kotlin/jvm/Strictfp"))
+    });
+    if let Some(a) = strictfp {
+        reporter.report(e.arena.expr(a).source, "STRICTFP_ON_CLASS", vec![]);
+    }
+}

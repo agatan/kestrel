@@ -112,7 +112,7 @@ pub fn override_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, reporter: &m
         if !checked {
             continue;
         }
-        check_member(ctx, d.arena, member, decl, scope, scope_session, reporter);
+        check_member(ctx, d.arena, member, decl, d.decl.source, scope, scope_session, reporter);
     }
 }
 
@@ -137,6 +137,7 @@ fn check_member(
     arena: crate::checkers::context::Arena<'_>,
     member: CallableSymbol,
     decl: &ktrs_sema::hir::Decl,
+    class_source: ktrs_sema::hir::Source,
     scope: ScopeRef,
     scope_session: &'static member_scopes::ScopeSession,
     reporter: &mut Reporter<'_>,
@@ -157,8 +158,22 @@ fn check_member(
             reporter.report(source, name, vec![member.name().as_str().into(), sr::symbol_with_containing_declaration(ctx.r, ctx.session, Sym::Callable(mismatch))]);
         }
     }
-    // Data class generated members are checked by `DATA_CLASS_OVERRIDE_*` (not ported).
+    // `checkDataClassMembers`: the generated members of a data class, reported on the class.
     if matches!(decl.source.kind, SrcKind::Desugared(Desugaring::DataClassComponentFunction | Desugaring::DataClassCopyFunction)) {
+        let conflicting = overridden.iter().copied().find(|o| status(*o).modality == Modality::Final).or_else(|| return_type_conflict(ctx, member, &overridden));
+        if let Some(conflicting) = conflicting {
+            reporter.report(
+                class_source,
+                "DATA_CLASS_OVERRIDE_CONFLICT",
+                vec![sr::callable(ctx.r, ctx.session, member), sr::symbol_with_containing_declaration(ctx.r, ctx.session, Sym::Callable(conflicting))],
+            );
+        }
+        // `checkDataClassCopy`.
+        if member.name().as_str() == "copy" {
+            if let Some(owner) = overridden.first().and_then(|o| member_scopes::containing_class_lookup_tag(*o)) {
+                reporter.report(class_source, "DATA_CLASS_OVERRIDE_DEFAULT_VALUES", vec![member.name().as_str().into(), owner.short_name().as_str().into()]);
+            }
+        }
         return;
     }
     if !st.has(status_flags::OVERRIDE) {
@@ -239,6 +254,26 @@ fn check_member(
             return;
         }
     }
+}
+
+/// `OverrideCheckerUtils.checkReturnType`: the first overridden member whose return type the
+/// member's is not compatible with.
+fn return_type_conflict(ctx: &CheckerContext<'_>, member: CallableSymbol, overridden: &[CallableSymbol]) -> Option<CallableSymbol> {
+    let own_return = member.data().return_type.get().copied().filter(|t| !t.is_error())?;
+    overridden.iter().copied().find(|o| {
+        let Some(base_return) = o.data().return_type.get().copied() else { return false };
+        let base_return = substitute_all_type_parameters(ctx, base_return, member, *o);
+        let is_var = o.kind() == CallableKind::Property && status(*o).has(status_flags::IS_VAR);
+        let dnn_equal_to_flexible = member_scopes::ScopeLanguageFeature::AllowDnnTypeOverridingFlexibleType.is_enabled(ctx.language().language_version);
+        !ctx.with_types(|c| {
+            let mut state = TypeCheckerState::new(c, false, false, dnn_equal_to_flexible, NoHooks);
+            if is_var {
+                AbstractTypeChecker::equal_types(&mut state, own_return, base_return)
+            } else {
+                AbstractTypeChecker::is_subtype_of(&mut state, own_return, base_return)
+            }
+        })
+    })
 }
 
 /// `checkMember` of the intersection overrides the class's own scope creates
