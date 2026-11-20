@@ -498,6 +498,40 @@ fn map_inapplicable_candidate_error(host: &dyn ResolutionHost, candidate: &Candi
                 }
             }
         }
+        // The `ifEmpty` part of `mapSystemHasContradictionError`: when no error of the candidate
+        // maps to a diagnostic of its own (`mapConstraintSystemError`: argument, lambda,
+        // receiver and expected type positions do), the first constraint error is a
+        // TYPE_MISMATCH on the call, unless an error type or an uninferred type parameter is
+        // reported elsewhere. E.g. the constraint of a `@NoInfer` argument that the fixed
+        // variable violates (`Incorporate ... from Fix variable T`).
+        let all_errors = candidate.errors();
+        let has_own_diagnostic = |e: &ConstraintSystemError| match e {
+            ConstraintSystemError::NewConstraintError { position, .. } => {
+                matches!(position.from(), ConstraintPosition::RegularArgument { .. } | ConstraintPosition::LambdaArgument { .. } | ConstraintPosition::Receiver { .. } | ConstraintPosition::ExpectedType)
+            }
+            // `NotEnoughInformationForTypeParameter` is reported by other paths here (upstream:
+            // on the error type, for type-parameter-based variables and lambdas with error types).
+            ConstraintSystemError::ConstrainingTypeIsError { .. } | ConstraintSystemError::NotEnoughInformationForTypeParameter { .. } => true,
+            ConstraintSystemError::OnlyInputTypesDiagnostic { .. } | ConstraintSystemError::InferredEmptyIntersection { .. } => true,
+            _ => false,
+        };
+        // Not for a call inside a PCLA lambda (`usedOuterCs`): its system is the outer call's,
+        // whose errors belong to other calls (as for ARGUMENT_TYPE_MISMATCH above).
+        if diagnostics.is_empty() && !candidate.used_outer_cs() && !all_errors.iter().any(|e| has_own_diagnostic(e)) {
+            let is_fix_variable = |e: &ConstraintSystemError| matches!(e, ConstraintSystemError::NewConstraintError { position, .. } if matches!(position.from(), ConstraintPosition::FixVariable { .. }));
+            let more_precise_exists = all_errors.iter().any(|e| matches!(**e, ConstraintSystemError::NewConstraintError { .. }) && !is_fix_variable(e));
+            // `firstNotNullOfOrNull`: a non-constraint error first would be NEW_INFERENCE_ERROR
+            // ("probably dead" upstream), which is not reported here.
+            for e in all_errors.iter() {
+                let ConstraintSystemError::NewConstraintError { lower_type, upper_type, .. } = &**e else { break };
+                if is_fix_variable(e) && more_precise_exists {
+                    continue;
+                }
+                let [expected, actual] = render_types([substitute(*upper_type), substitute(*lower_type)]);
+                diagnostics.push(d("TYPE_MISMATCH", qs, vec![expected, actual, false.to_string()]));
+                break;
+            }
+        }
     }
     if diagnostics.len() > 1 {
         // More specific diagnostics replace the generic one.

@@ -172,3 +172,22 @@ pub fn kinds(path: &Path, root: &Path, case: &TestCase) -> (Runtime, Jdk) {
     };
     (runtime, jdk)
 }
+
+/// The default directives of a test's directory that the suites interpret as directives
+/// (`configureCommonDiagnosticTestPaths`), to be put before the test's own. The other defaults
+/// are either the 2.4 defaults (`+EnableDfaWarningsInK2`, `+NestedTypeAliases`,
+/// `+ExplicitBackingFields`), handled by the runners by path (explicit API modes, the return
+/// value checker, `UNUSED_*` diagnostics, `WITH_STDLIB` and the JDK in [`kinds`]) or dumps.
+/// Not applied: `+UnnamedLocalVariables` of `tests/crv*` (ktrs accepts `val _` in every mode).
+pub fn default_directives(path: &Path, root: &Path) -> Vec<(String, String)> {
+    let below = |dir: &str| path.starts_with(root.join(dir));
+    let mut directives = Vec::new();
+    if below("tests/withAllowedKotlinPackage") {
+        directives.push(("ALLOW_KOTLIN_PACKAGE".to_string(), String::new()));
+    }
+    if below("tests/strictEquals/enabled") {
+        directives.push(("LANGUAGE".to_string(), "+StrictEquals".to_string()));
+        directives.push(("API_VERSION".to_string(), "2.5".to_string()));
+    }
+    directives
+}

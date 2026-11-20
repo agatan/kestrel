@@ -55,9 +55,10 @@
 //!
 //! Not ported: `conditionallyInitializedProperties` (a variable declared in a `do`-`while` body
 //! and read in its condition after a `continue`), the static graph analysis of
-//! FirMemberPropertiesChecker (UNINITIALIZED_ENUM_ENTRY) and FirCallsEffectAnalyzer.
+//! FirMemberPropertiesChecker and FirCallsEffectAnalyzer.
 
 mod enum_companion;
+mod enum_entries;
 mod function_return;
 mod tailrec;
 pub(crate) mod info;
@@ -89,6 +90,8 @@ pub enum CfaAnalysis {
     Tailrec,
     /// `FirEnumCompanionInEnumConstructorCallChecker` of one class.
     EnumCompanion,
+    /// `FirEnumEntryInitializationChecker` of an enum class or of the object of one entry.
+    EnumEntries,
     /// Initialization of the member properties of a class, or of the top-level properties of a
     /// file (`FirMemberPropertiesChecker` / `FirTopLevelPropertiesChecker`).
     Properties,
@@ -590,6 +593,7 @@ impl BodyResolver {
         if !self.cfa.replaying {
             initialization::analyze_member_properties(self, cfg, Some(class), Some(symbol), result.member_graph);
             self.cfa_record(self.cfa_unit(Some(class), CfaAnalysis::EnumCompanion), enum_companion::check(self, cfg, class, symbol, result.member_graph));
+            self.cfa_record(self.cfa_unit(Some(class), CfaAnalysis::EnumEntries), enum_entries::check(self, cfg, class, symbol, result.member_graph));
             if class.body.is_none() {
                 let graphs: Vec<GraphId> = std::iter::once(result.member_graph).chain(result.static_graph).collect();
                 self.cfa_analyze_root(cfg, Some(class), &graphs, mark);
@@ -649,6 +653,12 @@ impl BodyResolver {
             None => &self.file.declarations,
         };
         let position = |d: DeclId| members.iter().position(|m| *m == d);
+        // The initializers of an enum class and of the objects of its entries are checked for
+        // reads of entries that do not exist yet (`enum_entries`).
+        let owner_is_enum = owner_key.is_some_and(|class| match &self.file.decl(class.decl).kind {
+            DeclKind::Class(c) | DeclKind::AnonymousObject(c) => matches!(c.class_kind, ktrs_sema::hir::ClassKind::EnumClass | ktrs_sema::hir::ClassKind::EnumEntry),
+            _ => false,
+        });
         let mut own_position = None;
         let mut effect = OpaqueEffect::None;
         // A body that refers to its own property was resolved while the type of the property
@@ -690,6 +700,10 @@ impl BodyResolver {
                     }
                 }
                 ExprKind::QualifiedAccess { callee, .. } => {
+                    if owner_is_enum && resolved_callable(callee).is_some_and(|s| s.kind() == CallableKind::EnumEntry) {
+                        effect = effect.max(OpaqueEffect::Reads);
+                        continue;
+                    }
                     let Some(read) = resolved_callable(callee).and_then(|s| self.cfa_initialized_by(s, owner)) else { continue };
                     // A property declared before this one with an initializer or delegate is
                     // initialized here.

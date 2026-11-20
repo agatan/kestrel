@@ -288,7 +288,13 @@ impl<'a> JavaTypeConverter<'a> {
         let mut result = 0;
         let mut current = Some(id);
         while let Some(c) = current {
-            let Some(model) = self.facade.model_class(c) else { break };
+            let Some(model) = self.facade.model_class(c) else {
+                // A class that is not Java (a Kotlin class named by a Java source) is a
+                // `JavaClass` upstream too, with the type parameters of the Kotlin class, its
+                // outer classes' included for an inner class: raw `C` is `C<X>..C<*>?`.
+                result += self.regular_class(c).map_or(0, |class| class.data().type_parameters.len());
+                break;
+            };
             result += model.type_parameters.len();
             current = if model.modifiers.is_static { None } else { c.outer() };
         }
