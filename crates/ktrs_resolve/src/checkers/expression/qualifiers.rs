@@ -66,7 +66,7 @@ pub fn package_on_lhs_qualifier_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'
 /// `FirStandaloneQualifierChecker`.
 pub fn standalone_qualifier_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, reporter: &mut Reporter<'_>) {
     let ExprKind::ResolvedQualifier(q) = &e.expr.kind else { return };
-    if q.error.is_some() || !is_standalone(ctx, e) {
+    if !is_standalone(ctx, e) {
         return;
     }
     let Some(symbol) = q.symbol else {

@@ -268,7 +268,12 @@ pub fn resolve_variable_access_and_select_candidate(host: &mut dyn ResolutionHos
         Some(CandidateSymbol::Class(c)) => {
             let explicit_parent = explicit_qualifier.map(|(e, _)| e);
             // `typeArgumentsForQualifier = qualifiedAccess.typeArguments` (`A<Int>::foo`).
-            return VariableAccessResult::Qualifier(build_resolved_qualifier_for_class(&*host, c, callee_source, explicit_parent, qualifier_type_arguments(&init.type_arguments)));
+            let mut qualifier = build_resolved_qualifier_for_class(&*host, c, callee_source, explicit_parent, qualifier_type_arguments(&init.type_arguments));
+            // `diagnostic ?: extractNestedClassAccessDiagnostic(source, explicitReceiver, symbol)`.
+            if reference.diagnostic().is_none() && qualifier_receiver(&*host, init.explicit_receiver).is_some_and(|(_, receiver)| !receiver.type_arguments.is_empty()) {
+                qualifier.nested_class_accessed_via_instance_reference = Some(callee_source);
+            }
+            return VariableAccessResult::Qualifier(qualifier);
         }
         Some(CandidateSymbol::TypeParameter(p)) if p.data().is_reified && reference.diagnostic().is_none() => return VariableAccessResult::ReifiedTypeParameter(p),
         _ => {}
@@ -619,6 +624,8 @@ pub fn build_resolved_qualifier_for_class(host: &dyn ResolutionHost, symbol: Cla
         is_fully_qualified: explicit_parent.is_some(),
         can_be_value,
         visibility_error: false,
+        nested_class_accessed_via_instance_reference: None,
+        type_arguments_for_outer_class: false,
     }
 }
 
@@ -637,6 +644,8 @@ fn package_qualifier(package: FqName, source: Source, explicit_parent: Option<Ex
         is_fully_qualified: explicit_parent.is_some(),
         can_be_value: false,
         visibility_error: false,
+        nested_class_accessed_via_instance_reference: None,
+        type_arguments_for_outer_class: false,
     }
 }
 
@@ -756,7 +765,11 @@ pub fn continue_qualifier(host: &dyn ResolutionHost, receiver: &ResolvedQualifie
             // next to a hidden `object A`) wins over it.
             let api = s.resolver.language(s.session).language_version;
             let applicability = if super::symbol_utils::is_class_deprecated_hidden(nested, api) { CandidateApplicability::Hidden } else { CandidateApplicability::Resolved };
-            Some((build_resolved_qualifier_for_class(host, nested, source, Some(receiver_expr), Vec::new()), applicability))
+            // `extraTypeArguments = this@continueQualifier.typeArguments`, and
+            // `ConeTypeArgumentsForOuterClass` when the continued qualifier has type arguments.
+            let mut qualifier = build_resolved_qualifier_for_class(host, nested, source, Some(receiver_expr), receiver.type_arguments.clone());
+            qualifier.type_arguments_for_outer_class = !receiver.type_arguments.is_empty();
+            Some((qualifier, applicability))
         }
         None => continue_qualifier_in_package(host, receiver.package, name, source, Some(receiver_expr)),
     }

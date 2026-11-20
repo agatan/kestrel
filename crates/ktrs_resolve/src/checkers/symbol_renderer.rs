@@ -120,6 +120,23 @@ pub fn class_or_object_quoted(c: ClassSymbol) -> String {
     format!("{kind} '{}'", c.class_id().relative().as_string())
 }
 
+/// `FirDiagnosticRenderers.RENDER_CLASS_OR_OBJECT_NAME_QUOTED`: the kind word of
+/// `RENDER_CLASS_OR_OBJECT` and the short name.
+pub fn class_or_object_name_quoted(c: ClassSymbol) -> String {
+    let is_companion = c.data().status.get().is_some_and(|s| s.has(ktrs_sema::symbols::status_flags::COMPANION));
+    let prefix = match c.data().like {
+        ClassLikeKind::Class(_) if is_companion => "companion object",
+        ClassLikeKind::Class(ClassKind::Interface) => "interface",
+        ClassLikeKind::Class(ClassKind::EnumClass) => "enum class",
+        ClassLikeKind::Class(ClassKind::EnumEntry) => "enum entry",
+        ClassLikeKind::Class(_) if c.class_id().is_local() => "object",
+        ClassLikeKind::Class(_) => "class",
+        ClassLikeKind::AnonymousObject => "object",
+        ClassLikeKind::TypeAlias => "typealias",
+    };
+    format!("{prefix} '{}'", c.class_id().short_name().as_str())
+}
+
 impl SymbolRenderer<'_> {
     fn r(&self) -> &Resolver {
         self.r.expect("symbol rendering with modifiers needs the resolver")

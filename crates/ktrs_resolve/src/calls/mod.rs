@@ -272,6 +272,13 @@ pub struct ResolvedQualifier {
     pub can_be_value: bool,
     /// `FirErrorResolvedQualifier` with `ConeVisibilityError(symbol)`: the class is invisible.
     pub visibility_error: bool,
+    /// `FirErrorResolvedQualifier` with `ConeNestedClassAccessedViaInstanceReference(symbol)`:
+    /// a nested classifier selected on a qualifier with type arguments (`Outer<Int>.Nested`),
+    /// with the source of its name.
+    pub nested_class_accessed_via_instance_reference: Option<Source>,
+    /// `ConeTypeArgumentsForOuterClass` among the non-fatal diagnostics: the qualifier continues
+    /// one with type arguments (FirQualifierWithTypeArgumentsChecker).
+    pub type_arguments_for_outer_class: bool,
 }
 
 /// The kind of an expression as far as call resolution is concerned (the `is` checks the

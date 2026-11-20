@@ -71,7 +71,6 @@ FN CAST_NEVER_SUCCEEDS compiler/testData/diagnostics/tests/contextSensitiveResol
 FN CAST_NEVER_SUCCEEDS compiler/testData/diagnostics/tests/contextSensitiveResolutionUsingExpectedType/typePosition/unsupportedTypePosition.kt:958 x1
 FN CAST_NEVER_SUCCEEDS compiler/testData/diagnostics/testsWithStdLib/coroutines/suspendFunctions.kt:1081 x1
 FN COMMA_IN_WHEN_CONDITION_WITHOUT_ARGUMENT compiler/testData/diagnostics/tests/when/CommaInWhenConditionWithoutArgument.kt:316 x1
-FN COMPONENT_FUNCTION_MISSING compiler/testData/diagnostics/tests/inference/reportingImprovements/typeInferenceFailedOnComponentNOld.kt:280 x1
 FN CONFLICTING_INHERITED_MEMBERS compiler/testData/diagnostics/tests/overrides/suspendMismatchOnOverride.kt:264 x1
 FN CONFLICTING_INHERITED_MEMBERS compiler/testData/diagnostics/tests/overrides/suspendMismatchOnOverride.kt:408 x1
 FN CONFLICTING_INHERITED_MEMBERS compiler/testData/diagnostics/testsWithStdLib/coroutines/mixingSuspendability.kt:129 x1
@@ -1082,7 +1081,6 @@ FP INITIALIZER_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/typeI
 FP INITIALIZER_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/typeInferenceExpectedTypeMismatch.kt:661 x1
 FP INITIALIZER_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/upperBounds/useBoundsIfUnknownParameters.kt:235 x1
 FP INITIALIZER_TYPE_MISMATCH compiler/testData/diagnostics/tests/innerClasses/inCallableReferenceLHS/adaptedReference.kt:248 x1
-FP INITIALIZER_TYPE_MISMATCH compiler/testData/diagnostics/tests/innerClasses/inCallableReferenceLHS/adaptedReference.kt:369 x1
 FP INITIALIZER_TYPE_MISMATCH compiler/testData/diagnostics/tests/innerClasses/inCallableReferenceLHS/adaptedReference.kt:605 x1
 FP INITIALIZER_TYPE_MISMATCH compiler/testData/diagnostics/tests/innerClasses/inCallableReferenceLHS/simple.kt:288 x1
 FP INITIALIZER_TYPE_MISMATCH compiler/testData/diagnostics/tests/innerClasses/inCallableReferenceLHS/simple.kt:486 x1
@@ -1530,8 +1528,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/inference/pcla/bothRece
 VERDICT missed-error compiler/testData/diagnostics/tests/inference/pcla/issues/kt59426.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/inference/pcla/issues/kt63648.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/inference/pcla/multiLambdaRestriction.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/inference/regressions/kt34029.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/inference/reportingImprovements/typeInferenceFailedOnComponentNOld.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/inline/accessingPublicValThroughAnonymousObject.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/inline/exposingPackagePrivateTypeInInternal.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/inlineClasses/jvmExposeBoxed/jvmName.kt x1
@@ -1569,7 +1565,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/modifiers/multipleSuspe
 VERDICT missed-error compiler/testData/diagnostics/tests/modifiers/primaryConstructorMissingKeyword.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/multimodule/inaccessibleAnnotationInInferredReturnType.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/namedArguments/disallowForDelegationToJavaMethods.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/nestedObjectWithTypeArgumentsInCallableReferenceLHS.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/nestedTypeAliases/localTypeAliasesDisabled.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/nestedTypeAliases/typeAliasExpansionCapturesOuterTypeParametersErrorMessage.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/operatorsOverloading/destructuringDeclarationWithInvokeOld.kt x1

@@ -1588,9 +1588,40 @@ impl ResolutionHost for BodyResolver {
                 default_diagnostics: Vec::new(),
                 extra_diagnostics: Vec::new(),
             }))),
+            Some(symbol) if q.nested_class_accessed_via_instance_reference.is_some() => Some(self.cone(ConeDiagnostic::Call(CallDiagnostic {
+                factory: "NESTED_CLASS_ACCESSED_VIA_INSTANCE_REFERENCE",
+                args: vec![crate::checkers::symbol_renderer::class_or_object_name_quoted(symbol)],
+                positioning: crate::diagnostics::Positioning::Default,
+                source: q.nested_class_accessed_via_instance_reference,
+                severity: crate::diagnostics::Severity::Error,
+                is_unresolved_name: false,
+                delegate: None,
+                convention: None,
+                default_diagnostics: Vec::new(),
+                extra_diagnostics: Vec::new(),
+            }))),
             _ => None,
         };
         let class_id = q.relative_class_name.map(|rel| q.symbol.map(|s| s.class_id()).unwrap_or_else(|| ktrs_sema::name::ClassId::new(q.package, rel, false)));
+        // FirQualifierWithTypeArgumentsChecker: `ConeTypeArgumentsForOuterClass` of a qualifier
+        // whose class is not inner.
+        let is_inner = q.symbol.is_some_and(|s| s.data().status.get().is_some_and(|status| status.has(ktrs_sema::symbols::status_flags::INNER)));
+        let non_fatal_diagnostics = if q.type_arguments_for_outer_class && !is_inner {
+            vec![self.cone(ConeDiagnostic::Call(CallDiagnostic {
+                factory: "TYPE_ARGUMENTS_FOR_OUTER_CLASS_WHEN_NESTED_REFERENCED",
+                args: Vec::new(),
+                positioning: crate::diagnostics::Positioning::Default,
+                source: None,
+                severity: crate::diagnostics::Severity::Error,
+                is_unresolved_name: false,
+                delegate: None,
+                convention: None,
+                default_diagnostics: Vec::new(),
+                extra_diagnostics: Vec::new(),
+            }))]
+        } else {
+            Vec::new()
+        };
         let node = ktrs_sema::hir::ResolvedQualifier {
             package: q.package,
             class_id,
@@ -1602,7 +1633,7 @@ impl ResolutionHost for BodyResolver {
             resolved_to_companion_object: q.resolved_to_companion_object,
             type_arguments: q.type_arguments.iter().map(|t| Projection::Invariant(*t)).collect(),
             type_argument_refs: Default::default(),
-            non_fatal_diagnostics: Vec::new(),
+            non_fatal_diagnostics,
             error,
         };
         let e = self.alloc(q.source, ExprKind::ResolvedQualifier(Box::new(node)), Some(q.resolved_type));
