@@ -1,0 +1,6 @@
+error: 3:21 [REPEATED_MODIFIER] Repeated 'suspend'.
+error: 5:24 [WRONG_MODIFIER_TARGET] Modifier 'suspend' is not applicable to 'non-functional type'.
+error: 7:22 [WRONG_MODIFIER_TARGET] Modifier 'suspend' is not applicable to 'non-functional type'.
+error: 9:25 [WRONG_MODIFIER_TARGET] Modifier 'in' is not applicable to 'star projection'.
+error: 9:43 [WRONG_MODIFIER_TARGET] Modifier 'out' is not applicable to 'star projection'.
+error: 11:34 [REPEATED_MODIFIER] Repeated 'out'.
