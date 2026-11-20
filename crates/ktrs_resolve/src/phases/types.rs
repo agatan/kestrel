@@ -149,9 +149,12 @@ impl Walker<'_> {
         let decl = self.file.decl(d);
         match &decl.kind {
             DeclKind::Class(c) => self.regular_class(d, c),
-            DeclKind::TypeAlias { type_parameters, .. } => {
+            DeclKind::TypeAlias { type_parameters, expanded, .. } => {
                 let tps = self.type_param_ids(type_parameters);
-                let annotations = decl.annotations.clone();
+                // The annotation types of the expanded type ref (resolved with the expansion in
+                // SUPERTYPES) are recorded for the checkers, like those of other type refs.
+                let mut annotations = decl.annotations.clone();
+                annotations.extend(self.file.type_ref(*expanded).annotations.iter().copied());
                 let type_parameters = type_parameters.clone();
                 self.with_scope_cleanup(|w| {
                     w.add_type_parameters_scope(&tps);
