@@ -119,7 +119,7 @@ impl BodyResolver {
                         _ => {}
                     }
                 }
-                E::InapplicableCandidate { candidate: render(&mut std::iter::once(candidate.symbol())), problems }
+                E::InapplicableCandidate { candidate: render(&mut std::iter::once(candidate.symbol())), problems, system_has_contradiction: applicability.is_success() }
             }
             C::Visibility { candidate } => match candidate.symbol() {
                 crate::calls::candidate::CandidateSymbol::Callable(c) => E::Visibility { args: crate::calls::diagnostics::invisible_reference_args(self.r, self.session, crate::checkers::context::Sym::Callable(c)) },

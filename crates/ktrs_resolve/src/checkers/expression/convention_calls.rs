@@ -282,7 +282,7 @@ fn check_special_function_call(ctx: &CheckerContext<'_>, call: &ExprNode<'_>, so
             // Only `iterator()` has no NONE_APPLICABLE factory.
             None => reporter.report(source, factories.missing, vec![]),
         },
-        ConventionCallError::InapplicableCandidate { candidate, problems } => {
+        ConventionCallError::InapplicableCandidate { candidate, problems, .. } => {
             for problem in problems {
                 match problem {
                     InapplicableCandidateProblem::UnsafeReceiver(actual_type) => {
@@ -463,6 +463,13 @@ fn check_entry(ctx: &CheckerContext<'_>, block: &ExprNode<'_>, entry: DeclId, co
                 reporter.report(destructured.source, "COMPONENT_FUNCTION_AMBIGUITY", vec![name.clone(), candidates.clone(), render_type(destructured.ty)]);
             }
             Some(ConventionCallError::Ambiguity { is_success: false, .. }) => missing(reporter),
+            // `is ConeConstraintSystemHasContradiction`: COMPONENT_FUNCTION_MISSING when the
+            // component has an error type (`operator fun <T> X.component1(): T`), else nothing.
+            Some(ConventionCallError::InapplicableCandidate { system_has_contradiction: true, .. }) => {
+                if component_call.ty().is_some_and(|t| t.is_error()) {
+                    missing(reporter);
+                }
+            }
             Some(ConventionCallError::InapplicableCandidate { .. }) if fully_expanded(ctx, destructured.ty).is_marked_nullable() => {
                 reporter.report(destructured.source, "COMPONENT_FUNCTION_ON_NULLABLE", vec![name.clone(), render_type(destructured.ty)]);
             }
