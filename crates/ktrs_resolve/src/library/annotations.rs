@@ -254,10 +254,23 @@ pub(crate) fn to_const_value(v: &proto::AnnotationValue, names: &Names) -> DResu
 
 /// `FirBuiltinAnnotationDeserializer` (`AnnotationDeserializerWithProtocol` over
 /// `BuiltInSerializerProtocol`): annotations come from the `.kotlin_builtins` protocol extensions.
-pub(crate) struct BuiltinAnnotationDeserializer;
+pub(crate) struct BuiltinAnnotationDeserializer {
+    /// The `annotationDeserializer` of `OptionalAnnotationClassesProvider`: since 2.2 the
+    /// annotations of an optional annotation class are in `ProtoBuf.Class.annotation`, before in
+    /// the `BuiltInsProtoBuf.classAnnotation` extension, so both places are read.
+    class_annotations_in_metadata: bool,
+}
+
+impl BuiltinAnnotationDeserializer {
+    pub(crate) const BUILTINS: BuiltinAnnotationDeserializer = BuiltinAnnotationDeserializer { class_annotations_in_metadata: false };
+    pub(crate) const OPTIONAL_ANNOTATION_CLASSES: BuiltinAnnotationDeserializer = BuiltinAnnotationDeserializer { class_annotations_in_metadata: true };
+}
 
 impl AnnotationDeserializer for BuiltinAnnotationDeserializer {
     fn load_class_annotations(&self, class: &proto::Class, names: &Names) -> DResult<Annotations> {
+        if self.class_annotations_in_metadata && !class.annotation.is_empty() {
+            return load_annotations_from_metadata(&class.annotation, names);
+        }
         load_annotations_from_metadata(&class.builtins_class_annotation, names)
     }
     fn load_type_alias_annotations(

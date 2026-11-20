@@ -14,7 +14,7 @@ use ktrs_sema::types::TypeId;
 use super::external::{KotlinClassSource, KotlinClassesForJava};
 use super::facade::{FacadeKind, JavaFacade};
 use super::session::{JavaLanguageSettings, LibraryJavaSession};
-use crate::library::{BuiltinsProvider, JavaClassFinder, JvmLibraryProvider, LibraryOptions};
+use crate::library::{BuiltinsProvider, JavaClassFinder, JvmLibraryProvider, LibraryOptions, OptionalAnnotationClassesProvider};
 use crate::providers::{Callables, SymbolProvider};
 
 /// A copy of a classpath over the same (shared) roots.
@@ -46,6 +46,8 @@ impl JavaClassFinder for BinaryJavaClassFinder {
 pub struct LibrarySession {
     pub library: Arc<JvmLibraryProvider>,
     pub builtins: Arc<BuiltinsProvider>,
+    /// `OptionalAnnotationClassesProvider` (shared library session: after every other provider).
+    pub optional_annotations: Arc<OptionalAnnotationClassesProvider>,
     pub facade: &'static JavaFacade,
     pub session: &'static LibraryJavaSession,
 }
@@ -71,11 +73,14 @@ impl LibrarySession {
         let session: &'static LibraryJavaSession = Box::leak(Box::new(LibraryJavaSession::new(settings)));
         let mut providers: Vec<Arc<dyn SymbolProvider>> = vec![library.clone(), builtins.clone()];
         providers.extend(extra);
+        let optional_annotations = Arc::new(OptionalAnnotationClassesProvider::new(library.clone()));
+        providers.push(optional_annotations.clone());
         session.bind(providers);
         facade.bind(session);
         LibrarySession {
             library,
             builtins,
+            optional_annotations,
             facade,
             session,
         }

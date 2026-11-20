@@ -1,0 +1,1 @@
+error: 7:6 [OPTIONAL_DECLARATION_USAGE_IN_NON_COMMON_SOURCE] Declaration annotated with '@OptionalExpectation' can only be used in common module sources.
