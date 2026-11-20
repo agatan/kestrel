@@ -1,0 +1,2 @@
+error: 6:41 [UNSUPPORTED] Suspend function call in default parameter value is unsupported.
+error: 8:23 [UNSUPPORTED] Callable reference to suspend property is unsupported.

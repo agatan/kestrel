@@ -1,8 +1,7 @@
 //! Port of compiler/fir/checkers/checkers.common/src/org/jetbrains/kotlin/fir/analysis/checkers/
 //! expression/FirSuspendCallChecker.kt from the Kotlin project (Copyright 2010-2026 JetBrains
 //! s.r.o. and Kotlin Programming Language contributors, Apache License 2.0).
-//! Modified: translated to Rust. Default-value restrictions are not checked here; receiver
-//! identity is checked by restricted_suspension.rs.
+//! Modified: translated to Rust. Receiver identity is checked by restricted_suspension.rs.
 
 use ktrs_sema::hir::{DeclKind, ExprKind, InlineStatus, Modifiers};
 use ktrs_sema::standard::{standard_class_ids, FunctionTypeKind};
@@ -14,16 +13,23 @@ use crate::checkers::symbol_renderer;
 
 pub fn suspend_call_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, reporter: &mut Reporter<'_>) {
     check_suspend_modifier_form(ctx, e, reporter);
-    // Taking a reference does not invoke the suspend function.
-    if matches!(e.expr.kind, ExprKind::CallableReference { .. }) {
+    let is_coroutine_context = |symbol: ktrs_sema::symbols::CallableSymbol| {
+        symbol.kind() == CallableKind::Property && symbol.data().id.class.is_none() && symbol.data().id.package == standard_class_ids().base_coroutines_package && symbol.name().as_str() == "coroutineContext"
+    };
+    // `checkCallableReference`: taking a reference does not invoke the suspend function.
+    if let ExprKind::CallableReference { callee, .. } = &e.expr.kind {
+        use ktrs_sema::hir::{Reference, ResolvedSymbol};
+        if let Reference::ResolvedNamed { symbol: ResolvedSymbol::Callable(symbol), source, .. } = callee {
+            if is_coroutine_context(*symbol) {
+                reporter.report(*source, "UNSUPPORTED", vec!["Callable reference to suspend property is unsupported.".into()]);
+            }
+        }
         return;
     }
     let Some(symbol) = resolved_callable(e) else { return };
     let factory = match symbol.kind() {
         CallableKind::Function if symbol.data().status.get().is_some_and(|s| s.has(status_flags::SUSPEND)) => "ILLEGAL_SUSPEND_FUNCTION_CALL",
-        CallableKind::Property if symbol.data().id.class.is_none()
-            && symbol.data().id.package == standard_class_ids().base_coroutines_package
-            && symbol.name().as_str() == "coroutineContext" => "ILLEGAL_SUSPEND_PROPERTY_ACCESS",
+        CallableKind::Property if is_coroutine_context(symbol) => "ILLEGAL_SUSPEND_PROPERTY_ACCESS",
         _ => return,
     };
     let mut enclosing = None;
@@ -58,6 +64,18 @@ pub fn suspend_call_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, reporter
                 reporter.report(e.expr.source, "NON_LOCAL_SUSPENSION_POINT", vec![]);
                 break;
             }
+        }
+    }
+    // `isInScopeForDefaultParameterValues`.
+    for (i, d) in ctx.containing_declarations.iter().enumerate().skip(enclosing + 1).rev() {
+        match &d.decl.kind {
+            DeclKind::ValueParameter(p) if i == enclosing + 1 && p.default_value.is_some() => {
+                reporter.report(e.expr.source, "UNSUPPORTED", vec!["Suspend function call in default parameter value is unsupported.".into()]);
+                break;
+            }
+            DeclKind::AnonymousFunction(f) if f.resolved.as_ref().is_some_and(|r| r.inline_status == InlineStatus::Inline) => {}
+            DeclKind::AnonymousFunction(_) | DeclKind::Function(_) | DeclKind::PropertyAccessor(_) | DeclKind::Constructor(_) if !d.decl.modifiers.has(Modifiers::INLINE) => break,
+            _ => {}
         }
     }
     if super::restricted_suspension::allowed(ctx, e, &ctx.containing_declarations[enclosing], symbol) == Some(false) {

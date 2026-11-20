@@ -119,7 +119,8 @@ impl CandidateFactory {
             if let CandidateSymbol::Callable(s) = symbol {
                 match s.kind() {
                     CallableKind::ValueParameter | CallableKind::LocalVariable | CallableKind::Field
-                        if s.kind() != CallableKind::Field || s.name().as_str() == "field" =>
+                        // A field that is not Java's is a backing field (`FirBackingFieldSymbol`).
+                        if s.kind() != CallableKind::Field || !s.data().origin.is_java() =>
                     {
                         result.add_diagnostic(ResolutionDiagnostic::Unsupported { message: "References to variables aren't supported yet".into() });
                     }

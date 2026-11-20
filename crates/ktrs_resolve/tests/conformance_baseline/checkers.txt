@@ -619,7 +619,6 @@ FN UNINITIALIZED_VARIABLE compiler/testData/diagnostics/tests/delegatedProperty/
 FN UNNECESSARY_SAFE_CALL compiler/testData/diagnostics/tests/inference/pcla/stubTypes/memberScope.kt:1197 x1
 FN UNNECESSARY_SAFE_CALL compiler/testData/diagnostics/tests/inference/pcla/stubTypes/memberScope.kt:1223 x1
 FN UNNECESSARY_SAFE_CALL compiler/testData/diagnostics/tests/inference/pcla/stubTypes/memberScope.kt:1344 x1
-FN UNSUPPORTED compiler/testData/diagnostics/tests/callableReference/property/backingField.kt:105 x1
 FN UNSUPPORTED compiler/testData/diagnostics/tests/classLiteral/typealiases.kt:327 x1
 FN UNSUPPORTED compiler/testData/diagnostics/tests/classLiteral/typealiases.kt:347 x1
 FN UNSUPPORTED compiler/testData/diagnostics/tests/contextParameters/contextParameterUsage.kt:64 x1
@@ -663,7 +662,6 @@ FN UNSUPPORTED compiler/testData/diagnostics/tests/inference/annotatedUnderscore
 FN UNSUPPORTED compiler/testData/diagnostics/tests/inference/annotatedUnderscoredTypeArgument.kt:642 x1
 FN UNSUPPORTED compiler/testData/diagnostics/tests/inference/annotatedUnderscoredTypeArgument.kt:668 x1
 FN UNSUPPORTED compiler/testData/diagnostics/tests/inference/annotatedUnderscoredTypeArgument.kt:681 x1
-FN UNSUPPORTED compiler/testData/diagnostics/tests/references/referenceToField.kt:90 x1
 FN UNSUPPORTED compiler/testData/diagnostics/tests/strictEquals/enabled/wrongElementsAnnotated.kt:193 x1
 FN UNSUPPORTED compiler/testData/diagnostics/tests/strictEquals/enabled/wrongElementsAnnotated.kt:258 x1
 FN UNSUPPORTED compiler/testData/diagnostics/tests/strictEquals/enabled/wrongElementsAnnotated.kt:51 x1
@@ -703,9 +701,6 @@ FN UNSUPPORTED compiler/testData/diagnostics/testsWithStdLib/ArrayOfNothing.kt:8
 FN UNSUPPORTED compiler/testData/diagnostics/testsWithStdLib/ArrayOfNothing.kt:919 x1
 FN UNSUPPORTED compiler/testData/diagnostics/testsWithStdLib/ArrayOfNothing.kt:946 x1
 FN UNSUPPORTED compiler/testData/diagnostics/testsWithStdLib/ArrayOfNothing.kt:974 x1
-FN UNSUPPORTED compiler/testData/diagnostics/testsWithStdLib/coroutines/callableReference/property.kt:84 x1
-FN UNSUPPORTED compiler/testData/diagnostics/testsWithStdLib/coroutines/suspesionInDefaultValue.kt:127 x1
-FN UNSUPPORTED compiler/testData/diagnostics/testsWithStdLib/coroutines/suspesionInDefaultValue.kt:238 x1
 FN UNSUPPORTED compiler/testData/diagnostics/testsWithStdLib/problems/dynamicVsNothingInIf.kt:334 x1
 FN UNSUPPORTED compiler/testData/diagnostics/testsWithStdLib/reified/reifiedNothingSubstitution.kt:324 x1
 FN UNSUPPORTED compiler/testData/diagnostics/testsWithStdLib/reified/reifiedNothingSubstitution.kt:352 x1
@@ -1096,7 +1091,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/annotations/JvmSerializ
 VERDICT missed-error compiler/testData/diagnostics/tests/annotations/companionObjectUnderRequiresOptIn.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/annotations/typeParameterAsAnnotation.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/annotations/typeUse/kt46173.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/callableReference/property/backingField.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/callableReference/unsupported/syntheticProperties.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/checkers/delegationToItselfEnabled.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/classObjects/selfCallsInCompanionSuperConstructor_error.kt x1
@@ -1187,7 +1181,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/problems/kt12610.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/prohibitInheritingAnnotaitonsIndirectly.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/properties/inferenceFromGetters/blockBodyGetter.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/receiverResolutionInDelegatedConstructor.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/references/referenceToField.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/regressions/crashWithStarProjection.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/regressions/kt9633.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/resolve/implicitPropertyTypeThatMakesBehaviorOrderDependantIdeMode.kt x1
@@ -1203,7 +1196,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/typealias/illegalTypeIn
 VERDICT missed-error compiler/testData/diagnostics/tests/typealias/kt14612.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/valueClasses/unsignedLiteralsWithoutArtifactOnClasspath.kt x1
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/annotations/useSiteTargetOnExpressionForbidden.kt x1
-VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/coroutines/callableReference/property.kt x1
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/experimental/diffrentModules.kt x1
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/experimental/enumConstructorStrictCheck.kt x1
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/experimental/overrideErrorOnPrimaryConstructorProperty.kt x1
