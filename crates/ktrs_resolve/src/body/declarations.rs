@@ -694,7 +694,7 @@ impl BodyResolver {
             this.context.add_local_scope(FirLocalScope::new());
             for (pr, name, s) in contexts.iter().chain(&params) {
                 let legacy = matches!(&this.decl(*pr).kind, DeclKind::ValueParameter(v) if v.kind == ValueParameterKind::LegacyContextReceiver);
-                if !legacy && name.as_str() != "_" {
+                if !legacy {
                     this.context.store_variable(*name, *s);
                 }
             }
@@ -1727,9 +1727,7 @@ impl BodyResolver {
                     for p in params {
                         let n = this.arena.decls[p.idx()].name;
                         if let Some(LocalSymbol::Callable(s)) = this.local_symbol(p) {
-                            if n.as_str() != "_" {
-                                this.context.store_variable(n, s);
-                            }
+                            this.context.store_variable(n, s);
                         }
                     }
                     if let Some(body) = f.body {
