@@ -998,11 +998,9 @@ VERDICT false-error compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/
 VERDICT false-error compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/impliesReturn/withDestructuringDeclarationOld.kt x1
 VERDICT false-error compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/withContext/impliesReturnContractExhaustiveness.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/annotations/JvmSerializableLambdaAnnotation.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/annotations/typeParameterAsAnnotation.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/annotations/typeUse/kt46173.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/callableReference/unsupported/syntheticProperties.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/checkers/delegationToItselfEnabled.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/classObjects/selfCallsInCompanionSuperConstructor_error.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/contextParameters/contextParameterUsage.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/contextParameters/declarationAndUsages/parameterWithDefault.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/contextParameters/diagnostics/contextParameterOnPackage.kt x1
@@ -1016,7 +1014,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/crvDisabled/disabledChe
 VERDICT missed-error compiler/testData/diagnostics/tests/dataClassNonPublicConstructor/deprecationPhase1_incompatibleAnnotations.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/dataClassNonPublicConstructor/deprecationPhase1_wrongAnnotationTarget.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/dataClasses/missingDependencyInSupertype.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/declarationChecks/nonExpansiveInheritanceRestriction/JavaWithKotlin.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/delegatedProperty/inference/successfulProvideDelegateLeadsToRedGetValue.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/delegation/Delegation_DifferentGenerics_Intersection_After.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/delegation/Delegation_DifferentGenerics_MultipleDelegation_After.kt x1
@@ -1063,7 +1060,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/jvm/modules/sourcelessS
 VERDICT missed-error compiler/testData/diagnostics/tests/jvm/modules/unnamedDependsOnNamed.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/jvm/modules/unnamedDependsOnNamed_allModulePath.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/jvm/modules/unnamedDoesNotReadNotAdded.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/kt46483.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/modifiers/const/fromJavaWithNonConstInitializer.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/modifiers/const/kotlinJavaCycle.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/modifiers/const/kt57802.kt x1
@@ -1077,7 +1073,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/prohibitInheritingAnnot
 VERDICT missed-error compiler/testData/diagnostics/tests/properties/inferenceFromGetters/blockBodyGetter.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/receiverResolutionInDelegatedConstructor.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/regressions/crashWithStarProjection.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/regressions/kt9633.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/restrictsSuspensionDifference.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/smartCasts/varnotnull/classDelegationError.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/suppressExposedPropertyTypeInPrivateConstructor.kt x1
@@ -1086,7 +1081,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/testsWithJava17/nullSou
 VERDICT missed-error compiler/testData/diagnostics/tests/thisAndSuper/implicitInvokeOnSuper.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/typealias/aliasToNotKnownAnnotation.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/typealias/aliasToNotKnownJavaAnnotation.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/typealias/kt14612.kt x1
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/annotations/useSiteTargetOnExpressionForbidden.kt x1
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/java/inheritedFunctionN.kt x1
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/properties/backingField/explicitBackingFieldTypeVarianceProblem.kt x1

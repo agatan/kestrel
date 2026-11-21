@@ -1,0 +1,3 @@
+error: 2:17 [FINITE_BOUNDS_VIOLATION] This type parameter violates the Finite Bound Restriction.
+error: 4:12 [FINITE_BOUNDS_VIOLATION] This type parameter violates the Finite Bound Restriction.
+error: 8:19 [EXPANSIVE_INHERITANCE] This type parameter violates the Non-Expansive Inheritance Restriction.
