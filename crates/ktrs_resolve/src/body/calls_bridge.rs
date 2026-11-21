@@ -1243,7 +1243,14 @@ impl BodyResolver {
         let Some(original_with_aliases) = self.ty(id) else { return id };
         let original = self.fully_expanded_type(original_with_aliases);
         if st.upper_types_stability == ktrs_sema::hir::SmartcastStability::PropertyWithGetter {
-            if let Some(c) = self.resolved_callable(id) {
+            // `expression.calleeReference.symbol`: the candidate's symbol while the access is not
+            // completed (a generic property passed as an argument).
+            let symbol = match self.callee_of(id) {
+                Some(Reference::ResolvedNamed { symbol: ResolvedSymbol::Callable(c), .. }) => Some(*c),
+                Some(Reference::WithCandidate { candidate, .. }) => self.calls.candidates.get(candidate.0 as usize).and_then(|c| c.symbol().callable()),
+                _ => None,
+            };
+            if let Some(c) = symbol {
                 if c.kind() == CallableKind::Property && !c.data().type_parameters.is_empty() {
                     return id;
                 }

@@ -716,8 +716,6 @@ FN NONE_APPLICABLE compiler/testData/diagnostics/tests/contextSensitiveResolutio
 FN NONE_APPLICABLE compiler/testData/diagnostics/tests/dynamicTypes/withInvisibleSynthesized.kt:81 x1
 FN NONE_APPLICABLE compiler/testData/diagnostics/tests/enum/multipleConstructorsNoneApplicable.kt:82 x1
 FN NONE_APPLICABLE compiler/testData/diagnostics/tests/enum/multipleConstructorsNoneApplicable.kt:93 x1
-FN NONE_APPLICABLE compiler/testData/diagnostics/tests/inference/pcla/stubTypes/memberScope.kt:1843 x1
-FN NONE_APPLICABLE compiler/testData/diagnostics/tests/inference/pcla/stubTypes/memberScope.kt:2484 x1
 FN NONE_APPLICABLE compiler/testData/diagnostics/tests/multimodule/hiddenClass/deprecatedHiddenMultipleClasses.kt:49 x2
 FN NONE_APPLICABLE compiler/testData/diagnostics/tests/smartCasts/objectLiterals/captured.kt:427 x1
 FN NONE_APPLICABLE compiler/testData/diagnostics/tests/smartCasts/smartcastToNothingAfterCheckingForNull.kt:195 x1
@@ -1039,7 +1037,6 @@ FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/annotatedU
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/annotatedUnderscoredTypeArgument.kt:798 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/annotatedUnderscoredTypeArgument.kt:850 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/illegalUnderscoredTypeArgument.kt:149 x1
-FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/pcla/fixationOnDemand/scopeNavigation/compositeTypes/IntersectedTypeVariable.kt:889 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/reportingImprovements/cannotInferParameterTypeWithInference.kt:243 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/underscoredTypeInForbiddenPositions.latestLV.kt:1008 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/underscoredTypeInForbiddenPositions.latestLV.kt:1063 x1
@@ -1119,8 +1116,6 @@ FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/testsWithStdLib/problems/K
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/testsWithStdLib/properties/backingField/explicitBackingFieldDeclarationScope.latestLV.kt:415 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/testsWithStdLib/properties/backingField/explicitBackingFieldDeclarationScope.latestLV.kt:418 x1
 FN UNSAFE_CALL compiler/testData/diagnostics/tests/collectionLiterals/cfg/varIsMutatedInLambdaInCL.latestLV.kt:1283 x1
-FN UNSAFE_CALL compiler/testData/diagnostics/tests/inference/pcla/stubTypes/memberScope.kt:1843 x1
-FN UNSAFE_CALL compiler/testData/diagnostics/tests/inference/pcla/stubTypes/memberScope.kt:2484 x1
 FN UNSAFE_IMPLICIT_INVOKE_CALL compiler/testData/diagnostics/testsWithStdLib/smartcasts/invokeRecieverUnsafe.kt:117 x1
 FN WRONG_NUMBER_OF_TYPE_ARGUMENTS compiler/testData/diagnostics/tests/callableReference/companionBlockInInnerClass.kt:486 x1
 FN WRONG_NUMBER_OF_TYPE_ARGUMENTS compiler/testData/diagnostics/tests/callableReference/generic/innerConstructors.kt:464 x1
@@ -1948,9 +1943,6 @@ FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/evaluate/numberBin
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/evaluate/numberBinaryOperationsInfixCall.kt:291 x1
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/evaluate/numberBinaryOperationsInfixCall.kt:380 x1
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/evaluate/numberBinaryOperationsInfixCall.kt:465 x1
-FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/pcla/fixationOnDemand/scopeNavigation/compositeTypes/IntersectedTypeVariable.kt:984 x1
-FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/pcla/stubTypes/memberScope.kt:1852 x1
-FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/pcla/stubTypes/memberScope.kt:2493 x1
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/j+k/typeFromGenericFunWithAnnotation.kt:1062 x1
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/j+k/typeFromGenericFunWithAnnotationWithoutWrtHack.kt:1062 x1
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/labels/multipleLabels.kt:563 x1
@@ -3041,7 +3033,6 @@ FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/pcla/fixat
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/pcla/issues/kt67993.kt:13813 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/pcla/issues/kt67993.kt:14174 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/pcla/issues/kt74819d.kt:242 x1
-FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/pcla/lambdaParameterForBareTypeAs.kt:444 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/pcla/nestedLambdasWithOverloadResolutionByReturnType.kt:337 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/pcla/regresssions/exponentialErrorsInCSInitial.kt:479 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/j+k/kt62118.kt:756 x1
@@ -3110,15 +3101,6 @@ FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/testsWithStdLib/when/noTyp
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/testsWithStdLib/when/noTypeArgumentsInConstructor.kt:798 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/testsWithStdLib/when/noTypeArgumentsInConstructor.kt:929 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/testsWithStdLib/when/noTypeArgumentsInConstructor.kt:945 x1
-FP UNSAFE_CALL compiler/testData/diagnostics/tests/inference/pcla/stubTypes/memberScope.kt:1248 x1
-FP UNSAFE_CALL compiler/testData/diagnostics/tests/inference/pcla/stubTypes/memberScope.kt:1323 x1
-FP UNSAFE_CALL compiler/testData/diagnostics/tests/inference/pcla/stubTypes/memberScope.kt:1682 x1
-FP UNSAFE_CALL compiler/testData/diagnostics/tests/inference/pcla/stubTypes/memberScope.kt:1842 x1
-FP UNSAFE_CALL compiler/testData/diagnostics/tests/inference/pcla/stubTypes/memberScope.kt:2322 x1
-FP UNSAFE_CALL compiler/testData/diagnostics/tests/inference/pcla/stubTypes/memberScope.kt:2483 x1
-FP UNSAFE_CALL compiler/testData/diagnostics/tests/inference/pcla/stubTypes/memberScope.kt:3723 x1
-FP UNSAFE_CALL compiler/testData/diagnostics/tests/inference/pcla/stubTypes/memberScope.kt:4357 x1
-FP UNSAFE_CALL compiler/testData/diagnostics/tests/resolve/varInsideLambdaThatPassedToExtensionFunctionWithTypeParametersThatDefinedInsideThisLambda.kt:290 x1
 FP UNSAFE_CALLABLE_REFERENCE compiler/testData/diagnostics/tests/callableReference/nullableMarkAndStatics/companionExtensions.kt:173 x1
 FP UNSAFE_CALLABLE_REFERENCE compiler/testData/diagnostics/tests/callableReference/nullableMarkAndStatics/companionExtensions.kt:189 x1
 FP UNSAFE_CALLABLE_REFERENCE compiler/testData/diagnostics/tests/callableReference/nullableMarkAndStatics/companionExtensions.kt:205 x1
