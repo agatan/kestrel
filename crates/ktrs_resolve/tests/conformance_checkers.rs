@@ -1301,6 +1301,10 @@ fn run_case(
     if let Some(v) = case.directive("OPT_IN") {
         case_settings.opt_in.extend(v.split(|c: char| c == ',' || c.is_whitespace()).filter(|m| !m.is_empty()).map(str::to_string));
     }
+    // `AnalysisFlags.dontWarnOnErrorSuppression`.
+    if case.has_directive("DONT_WARN_ON_ERROR_SUPPRESSION") {
+        case_settings.dont_warn_on_error_suppression = true;
+    }
     let settings = &case_settings;
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let resolved = project.resolve_all();
