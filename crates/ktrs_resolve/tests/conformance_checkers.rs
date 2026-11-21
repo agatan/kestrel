@@ -1332,7 +1332,9 @@ fn run_case(
                     _ => "info",
                 };
                 let message = format!("{severity}: {}", ktrs_resolve::checkers::messages::render_or_raw(d.factory, &d.args));
-                d.range(&trees[d.file.idx()])
+                // The vendored test data is the ported release's: its positioning strategies.
+                settings
+                    .range_in(&d, &trees[d.file.idx()], ktrs_resolve::diagnostics::TreeView::Psi)
                     .map(|(s, e)| (file_order[d.file.idx()], s, e, d.factory, message))
             })
             .collect::<Actual>();
