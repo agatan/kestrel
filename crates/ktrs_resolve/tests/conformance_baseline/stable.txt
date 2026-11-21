@@ -55,9 +55,7 @@ FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/kt28654.
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/nothingType/returnAsLastStatementInLambda.kt:802 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/pcla/issues/kt59426.kt:164 x2
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/pcla/issues/kt63648.kt:161 x1
-FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/pcla/issues/kt74819f.kt:140 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/pcla/multiLambdaRestriction.kt:518 x2
-FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/pcla/noCompilerAssertionInAttemptToSemifixLowerVariablesOnlyConstraints.kt:3157 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/pcla/regresssions/exponentialErrorsInCSInitial.kt:1099 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/pcla/regresssions/exponentialErrorsInCSInitial.kt:1110 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/pcla/regresssions/exponentialErrorsInCSInitial.kt:1474 x1
@@ -685,7 +683,6 @@ FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/pcla/fixat
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/pcla/fixationOnDemand/scopeNavigation/genericScopeOwner/GenericCallableReference.kt:694 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/pcla/issues/kt67993.kt:13813 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/pcla/issues/kt67993.kt:14174 x1
-FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/pcla/issues/kt74819d.kt:242 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/pcla/lambdaParameterForBareTypeAs.kt:444 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/pcla/regresssions/exponentialErrorsInCSInitial.kt:479 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/j+k/kt62118.kt:756 x1

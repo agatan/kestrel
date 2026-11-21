@@ -78,6 +78,18 @@ impl PclaSession {
         r
     }
 
+    /// `runLambdaCompletion(candidate, forOverloadByLambdaReturnType = true, block)`: the lambda
+    /// shared by several candidates is analyzed against a constraint accumulator based on the
+    /// current common system; its storage is merged into every candidate afterwards.
+    pub fn run_with_constraint_accumulator<R>(&self, block: impl FnOnce() -> R) -> (R, NewConstraintSystemImpl<'static>) {
+        let mut accumulator = self.outer_candidate.session.inference.create_constraint_system();
+        self.with_common_system(|c| accumulator.set_base_system(c.current_storage()));
+        self.common.borrow_mut().push(CommonSystem::Own(accumulator));
+        let r = block();
+        let Some(CommonSystem::Own(accumulator)) = self.common.borrow_mut().pop() else { unreachable!("the constraint accumulator is the current common system") };
+        (r, accumulator)
+    }
+
     /// `applyResultsToMainCandidate()`.
     pub fn apply_results_to_main_candidate(&self) {
         let mut outer = self.outer_candidate.system();

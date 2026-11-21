@@ -673,10 +673,10 @@ pub(crate) fn run_completion_for_call(host: &mut dyn ResolutionHost, candidate: 
 /// is installed in `candidate`).
 fn analyze_postponed(host: &mut dyn ResolutionHost, candidate: &CandidateRef, atom: &Rc<PostponedAtom>, with_pcla_session: bool) {
     if atom.as_lambda().is_some() {
-        analyze_lambda_with(host, candidate, atom, with_pcla_session);
+        analyze_lambda_with(host, candidate, atom, LambdaAnalysisMode::Regular { with_pcla_session });
     } else if atom.as_lambda_with_tv().is_some() {
         let resolved = transform_to_resolved_lambda(&*host, candidate, atom, None, None);
-        analyze_lambda_with(host, candidate, &resolved, with_pcla_session);
+        analyze_lambda_with(host, candidate, &resolved, LambdaAnalysisMode::Regular { with_pcla_session });
     } else if atom.as_callable_reference().is_some() {
         process_callable_reference(host, candidate, atom);
     }
@@ -724,25 +724,43 @@ fn transform_to_resolved_lambda(host: &dyn ResolutionHost, candidate: &Candidate
     resolved
 }
 
-/// `PostponedArgumentsAnalyzer.analyzeLambda`: returns the return atoms, their expressions
-/// and the last statement.
-pub(crate) fn analyze_lambda(host: &mut dyn ResolutionHost, candidate: &CandidateRef, atom: &Rc<PostponedAtom>) -> (Vec<AtomRef>, Vec<ExprRef>, Option<ExprRef>) {
-    analyze_lambda_with(host, candidate, atom, false)
+/// `ReturnArgumentsAnalysisResult`, with the expressions of the return atoms and the last
+/// statement of the lambda.
+pub(crate) struct ReturnArgumentsAnalysisResult {
+    pub return_atoms: Vec<AtomRef>,
+    pub return_expressions: Vec<ExprRef>,
+    pub last_expression: Option<ExprRef>,
+    /// `additionalConstraints`: what the calls of the lambda added to the common system of a
+    /// PCLA session while it was analyzed for overload resolution by lambda return type.
+    pub additional_constraints: Option<crate::inference::model::system::NewConstraintSystemImpl<'static>>,
 }
 
-fn analyze_lambda_with(host: &mut dyn ResolutionHost, candidate: &CandidateRef, atom: &Rc<PostponedAtom>, with_pcla_session: bool) -> (Vec<AtomRef>, Vec<ExprRef>, Option<ExprRef>) {
+/// The flags of `PostponedArgumentsAnalyzer.analyzeLambda`.
+#[derive(Clone, Copy)]
+pub(crate) enum LambdaAnalysisMode {
+    Regular { with_pcla_session: bool },
+    /// `forOverloadByLambdaReturnType = true, withPCLASession = false`.
+    OverloadByLambdaReturnType { allow_fixation_to_other_type_variables: bool },
+}
+
+/// `PostponedArgumentsAnalyzer.analyzeLambda`.
+pub(crate) fn analyze_lambda_with(host: &mut dyn ResolutionHost, candidate: &CandidateRef, atom: &Rc<PostponedAtom>, mode: LambdaAnalysisMode) -> ReturnArgumentsAnalysisResult {
     if atom.analyzed.get() {
         let l = atom.as_lambda().expect("resolved lambda");
-        let atoms = l.return_statements.borrow().clone();
-        let exprs = atoms.iter().filter_map(|a| a.expr.expr()).collect();
-        return (atoms, exprs, None);
+        let return_atoms = l.return_statements.borrow().clone();
+        let return_expressions = return_atoms.iter().filter_map(|a| a.expr.expr()).collect();
+        return ReturnArgumentsAnalysisResult { return_atoms, return_expressions, last_expression: None, additional_constraints: None };
     }
+    let (with_pcla_session, for_overload_by_lambda_return_type, allow_fixation_to_other_type_variables) = match mode {
+        LambdaAnalysisMode::Regular { with_pcla_session } => (with_pcla_session, false, false),
+        LambdaAnalysisMode::OverloadByLambdaReturnType { allow_fixation_to_other_type_variables } => (false, true, allow_fixation_to_other_type_variables),
+    };
     let l = atom.as_lambda().expect("resolved lambda");
     let ctx = host.session().ctx;
     let outer_session = host.inference_session().and_then(|s| s.as_pcla().cloned());
     if let (Some(session), Some(r)) = (&outer_session, l.receiver_type) {
         let mut cs = candidate.system();
-        session.semi_fix_current_result_if_type_variable_and_return_binding(r, &mut cs, false);
+        session.semi_fix_current_result_if_type_variable_and_return_binding(r, &mut cs, allow_fixation_to_other_type_variables);
     }
     let semi_fixed = outer_session.as_ref().map(|s| s.semi_fixed()).unwrap_or_default();
     let substitutor = candidate.system_ref().build_current_substitutor_with(&semi_fixed);
@@ -817,19 +835,26 @@ fn analyze_lambda_with(host: &mut dyn ResolutionHost, candidate: &CandidateRef, 
     if pcla_session.is_some() {
         candidate.lambdas_analyzed_with_pcla.borrow_mut().push(f.expr);
     }
+    let mut additional_constraints = None;
     let result = match (&pcla_session, &outer_session) {
         (Some(session), _) => {
             let r = host.analyze_lambda(request);
             session.apply_results_to_main_candidate();
             r
         }
-        // `inferenceSession.runLambdaCompletion(candidate)`
+        // `inferenceSession.runLambdaCompletion(candidate, forOverloadByLambdaReturnType)`
+        (None, Some(outer)) if for_overload_by_lambda_return_type => {
+            let (r, storage) = outer.run_with_constraint_accumulator(|| host.analyze_lambda(request));
+            additional_constraints = Some(storage);
+            r
+        }
         (None, Some(outer)) => outer.run_with_candidate_system(candidate, || host.analyze_lambda(request)),
         (None, None) => host.analyze_lambda(request),
     };
     let return_atoms: Vec<AtomRef> = result.return_expressions.iter().map(|e| super::atoms::create_raw_atom_for_expr(&*host, *e)).collect();
-    apply_results_of_analyzed_lambda_to_candidate_system(host, candidate, atom, &return_atoms, &result.return_expressions, result.last_expression);
-    (return_atoms, result.return_expressions, result.last_expression)
+    let result = ReturnArgumentsAnalysisResult { return_atoms, return_expressions: result.return_expressions, last_expression: result.last_expression, additional_constraints };
+    apply_results_of_analyzed_lambda_to_candidate_system(host, candidate, atom, &result.return_atoms, &result, &semi_fixed);
+    result
 }
 
 /// `FirCallCompleter.prepareLambdaAtomForFactoryPattern(atom, candidate)`.
@@ -854,13 +879,21 @@ pub(crate) fn apply_results_of_analyzed_lambda_to_candidate_system(
     host: &mut dyn ResolutionHost,
     candidate: &CandidateRef,
     atom: &Rc<PostponedAtom>,
+    // The return atoms to resolve (fresh copies of `results.return_atoms` for the candidates
+    // after the first one of an overload resolution by lambda return type).
     return_atoms: &[AtomRef],
-    return_expressions: &[ExprRef],
-    last_expression: Option<ExprRef>,
+    results: &ReturnArgumentsAnalysisResult,
+    // `substituteAlreadyFixedVariables`: the semi-fixed variables of the PCLA session are
+    // substituted as fixed ones.
+    semi_fixed: &[(TypeVarId, TypeId)],
 ) {
+    let (return_expressions, last_expression) = (&results.return_expressions[..], results.last_expression);
+    if let Some(accumulator) = &results.additional_constraints {
+        candidate.system().merge_other_system(accumulator.current_storage());
+    }
     let l = atom.as_lambda().expect("resolved lambda");
     let ctx = host.session().ctx;
-    let substitute = |t: TypeId| candidate.system_ref().build_current_substitutor().substitute_or_self(ctx, t);
+    let substitute = |t: TypeId| candidate.system_ref().build_current_substitutor_with(semi_fixed).substitute_or_self(ctx, t);
     let f = &l.anonymous_function;
     let mut has_expression_in_return_arguments = false;
     let return_type = f.return_type.unwrap_or_else(|| substitute(l.return_type()));
