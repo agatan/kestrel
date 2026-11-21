@@ -151,6 +151,22 @@ blocking.**
   continued in a package, explicit type arguments written from the final substitutor,
   OptionalAnnotationClassesProvider; repeated type annotations through type aliases, modifiers of
   type refs / projections / the package directive.
+- **Test-environment branch finished and merged (7083df5f): current headline.** Kotlinc accepts
+  4,262, ktrs false errors 18; kotlinc rejects 4,655, ktrs misses 103; checkers FP 317 / FN 734 /
+  CRASH 5; body 1,935 / 1,250 / 3; stable 212 / 542 / 3; workspace 6,340 passed; everyday corpus
+  700/701, 1,032/1,036, 0 false alarms on 318 valid cases; public corpus as projects.tsv (release
+  build at 7083df5f, kotlinc logs reused). Added since 1dd7cc55: nested-class access through outer
+  type arguments (`continueQualifier`), COMPONENT_FUNCTION_MISSING for uninferable components,
+  trailing `return@label x` not counted as a lambda result (a false alarm on
+  `run { return@run buildList { add(1) } }`). Environment table and the directives still ignored
+  (JVM_TARGET, JDK_RELEASE, PROGRESSIVE_MODE, WITH_EXTRA_CHECKERS, Java module directives, ...):
+  `tests/common/environment.rs`. Open from it: `conditionallyInitializedProperties`, PCLA misses
+  (kt59426, kt63648, multiLambdaRestriction, ...), GENERIC_QUALIFIER_ON_CONSTRUCTOR_CALL_ERROR,
+  bound checks of implicit call type arguments, the header suite still on the old classpath, the
+  CI step for the test environment never ran on a hosted runner.
+- **Next level started: "Diagnostic-level parity, checker suite"** (worktree from 7083df5f): the
+  317 FP / 734 FN lines; INITIALIZER_TYPE_MISMATCH (202 FP / 193 FN) and ASSIGNMENT_TYPE_MISMATCH
+  (34 / 33) are one positioning cause to be established with kotlinc itself.
 - **Running (three agents, same threads as before, each resumed on 2026-11-21 with uncommitted
   work in its worktree):** `t3/conformance-test-environment` (inference misses),
   `t3/fix-conformance-false-errors` (the last 18 false errors: PCLA, extended contracts),
