@@ -5,7 +5,7 @@
 //! contributors, Apache License 2.0). Modified: translated to Rust; the dangling constraints are
 //! read from the syntax tree instead of a raw FIR attribute.
 
-use ktrs_sema::hir::{DeclKind, Source, Src};
+use ktrs_sema::hir::{DeclKind, DiagnosticKind, ExprKind, Source, Src};
 use ktrs_syntax::{NodeId, SyntaxKind as K};
 
 use crate::checkers::context::{CheckerContext, DeclNode, Reporter};
@@ -43,4 +43,16 @@ pub fn type_constraints_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, repo
 /// `nameAsName`: an identifier without its backticks.
 fn unquote(name: &str) -> &str {
     name.strip_prefix('`').and_then(|n| n.strip_suffix('`')).unwrap_or(name)
+}
+
+/// `ErrorNodeDiagnosticCollectorComponent` on the error annotation calls the raw builder makes of
+/// the annotations of a `where` constraint (`DiagnosticKind.AnnotationInWhereClause`).
+pub fn annotation_in_where_clause_checker(_ctx: &CheckerContext<'_>, d: &DeclNode<'_>, reporter: &mut Reporter<'_>) {
+    let DeclKind::TypeParameter(p) = &d.decl.kind else { return };
+    for &a in &p.constraint_annotations {
+        let call = d.arena.expr(a);
+        if matches!(&call.kind, ExprKind::AnnotationCall { error: Some(e), .. } if e.kind == DiagnosticKind::AnnotationInWhereClause) {
+            reporter.report(call.source, "ANNOTATION_IN_WHERE_CLAUSE_ERROR", vec![]);
+        }
+    }
 }
