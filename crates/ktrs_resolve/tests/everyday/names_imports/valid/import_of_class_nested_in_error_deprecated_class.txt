@@ -1,0 +1,1 @@
+warning: Use.kt:3:8 [DEPRECATION_ERROR_MIGRATION_PERIOD_WARNING] 'class LegacyApi : Any' is deprecated. Use the new api. This will become an error in language version 2.5. See https://youtrack.jetbrains.com/issue/KTLC-397.
