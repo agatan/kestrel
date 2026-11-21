@@ -1332,7 +1332,11 @@ fn run_case(
                     _ => "info",
                 };
                 let message = format!("{severity}: {}", ktrs_resolve::checkers::messages::render_or_raw(d.factory, &d.args));
-                d.range(&trees[d.file.idx()])
+                // The vendored test data is that of the release ktrs ports (`PORTED_COMPILER`):
+                // positions are that release's (`positioning_override`: ASSIGNMENT_TYPE_MISMATCH
+                // and INITIALIZER_TYPE_MISMATCH mark the `=` before 2.5), on the PSI tree.
+                settings
+                    .range_in(&d, &trees[d.file.idx()], ktrs_resolve::diagnostics::TreeView::Psi)
                     .map(|(s, e)| (file_order[d.file.idx()], s, e, d.factory, message))
             })
             .collect::<Actual>();

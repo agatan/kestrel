@@ -184,7 +184,6 @@ impl DiagnosticSettings {
             "ASSIGNMENT_TYPE_MISMATCH" if self.compiler_before(2, 5) => P::Strategy(S::Operator),
             // The strategy itself changed: `VARIABLE_INITIALIZER` marks the `=` before 2.5.
             "INITIALIZER_TYPE_MISMATCH" | "FIELD_INITIALIZER_TYPE_MISMATCH" if self.compiler_before(2, 5) => P::EqOrLastChild,
-            "VALUE_CLASS_WITHOUT_JVM_INLINE_ANNOTATION" if self.compiler_before(2, 5) => P::Strategy(S::Default),
             _ => return None,
         })
     }
@@ -193,7 +192,14 @@ impl DiagnosticSettings {
     /// on the light tree kotlinc's CLI reports on); `None` when its positioning strategy finds no
     /// valid range.
     pub fn range(&self, d: &crate::diagnostics::Diagnostic, tree: &ktrs_syntax::SyntaxTree) -> Option<(u32, u32)> {
-        let view = crate::diagnostics::TreeView::LightTree;
+        self.range_in(d, tree, crate::diagnostics::TreeView::LightTree)
+    }
+
+    /// [`DiagnosticSettings::range`] on the given view of the tree ([`TreeView::Psi`]: as the
+    /// diagnostic tests of that compiler release see it).
+    ///
+    /// [`TreeView::Psi`]: crate::diagnostics::TreeView::Psi
+    pub fn range_in(&self, d: &crate::diagnostics::Diagnostic, tree: &ktrs_syntax::SyntaxTree, view: crate::diagnostics::TreeView) -> Option<(u32, u32)> {
         match self.positioning_override(d.factory) {
             Some(positioning) => crate::diagnostics::Diagnostic { positioning, ..d.clone() }.range_in(tree, view),
             None => d.range_in(tree, view),

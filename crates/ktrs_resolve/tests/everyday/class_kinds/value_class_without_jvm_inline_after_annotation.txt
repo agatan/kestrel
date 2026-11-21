@@ -1,0 +1,1 @@
+error: 6:17 [VALUE_CLASS_WITHOUT_JVM_INLINE_ANNOTATION] Value classes without '@JvmInline' annotation are not yet supported.
