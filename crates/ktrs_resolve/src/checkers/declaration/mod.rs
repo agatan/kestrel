@@ -44,6 +44,7 @@ pub mod unused_expression;
 pub mod constructor_delegation;
 pub mod supertypes;
 pub mod tailrec;
+pub mod type_alias;
 
 pub mod class_kinds;
 pub mod value_class;

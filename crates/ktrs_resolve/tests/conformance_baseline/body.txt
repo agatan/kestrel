@@ -2121,9 +2121,6 @@ FP CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/destructuring
 FP CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/destructuring/nameBasedDestructuringDeclarationFromReceiversShortForm.kt:2523 x1
 FP CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/destructuring/nameBasedDestructuringDeclarationFromReceiversShortForm.kt:2919 x1
 FP CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/destructuring/nameBasedDestructuringJavaInteropShortForm.kt:1531 x1
-FP CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/functionLiterals/underscopeParameters.kt:624 x1
-FP CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/functionLiterals/underscopeParameters.kt:684 x1
-FP CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/functionLiterals/underscopeParameters.kt:749 x1
 FP CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/nothingType/returnAsLastStatementInLambda.kt:262 x1
 FP CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/pcla/fixationOnDemand/scopeNavigation/concreteScopeOwner/GenericCallableReference.kt:226 x1
 FP CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/pcla/fixationOnDemand/scopeNavigation/concreteScopeOwner/GenericCallableReference.kt:587 x1
@@ -2326,10 +2323,6 @@ FP TOO_MANY_ARGUMENTS compiler/testData/diagnostics/tests/companionBlocks/implic
 FP TOO_MANY_ARGUMENTS compiler/testData/diagnostics/tests/companionBlocks/implicitInvokeLfEnabled.kt:698 x1
 FP TOO_MANY_ARGUMENTS compiler/testData/diagnostics/tests/companionExtensions/implicitInvokeLfEnabled.kt:483 x1
 FP UNRESOLVED_IMPORT compiler/testData/diagnostics/tests/illegalCharsInPackageWithDots.kt:26 x1
-FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/UnderscoreUsageInCall.kt:563 x1
-FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/UnderscoreUsageInCall.kt:616 x1
-FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/UnderscoreUsageInCall.kt:86 x1
-FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/UnderscoreUsageInCall.kt:96 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/callResolution/eagerLambdaAnalysis/kt73197.kt:278 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/callResolution/eagerLambdaAnalysis/kt73197.kt:304 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/callResolution/eagerLambdaAnalysis/kt7882.kt:272 x1
@@ -3019,9 +3012,6 @@ FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/exhaustiveness/negat
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/exhaustiveness/negative/exhaustiveWithNegativeContextSensitiveResolution.kt:723 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/exhaustiveness/negative/exhaustiveWithNegativeContextSensitiveResolution.kt:766 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/exhaustiveness/negative/exhaustiveWithNegativeContextSensitiveResolution.kt:786 x1
-FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/functionLiterals/underscopeParameters.kt:622 x1
-FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/functionLiterals/underscopeParameters.kt:682 x1
-FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/functionLiterals/underscopeParameters.kt:747 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/generics/wildcardInValueParameter.kt:28 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/generics/wildcardInValueParameter.kt:55 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/generics/wildcardInValueParameter.kt:82 x1
@@ -3055,7 +3045,6 @@ FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/j+k/kt62118.kt:756 x
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/overloadResolution/discriminateSuspendFunctionTypeBefore.latestLV.kt:950 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/properties/kt56707.kt:194 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/resolve/redCodeInOverloadByLambdaReturnTypeLambda.latestLV.kt:169 x1
-FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/resolve/underscoreInCatchBlockWithEnabledFeature.kt:1101 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/scopes/kotlinAccessorsLikeFunctionsThrowJavaClass.kt:31 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/scopes/kotlinAccessorsLikeFunctionsThrowJavaClass.kt:48 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/thisAndSuper/Super.kt:973 x1
@@ -3072,7 +3061,6 @@ FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/typealias/innerTypeA
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/typealias/innerTypeAliasConstructor.kt:748 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/typealias/innerTypeAliasConstructor.kt:780 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/typealias/innerTypeAliasConstructor.kt:804 x1
-FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/unnamedLocalVariables/unnamedLocalVariableVsNamedUnderscore.kt:233 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/unqualifiedEnum/correctJava.kt:53 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/unqualifiedEnum/correctJava.kt:68 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/unqualifiedEnum/incorrectJava.kt:70 x1
