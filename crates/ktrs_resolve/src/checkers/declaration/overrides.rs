@@ -112,7 +112,7 @@ pub fn override_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, reporter: &m
         if !checked {
             continue;
         }
-        check_member(ctx, d.arena, member, decl, d.decl.source, scope, scope_session, reporter);
+        check_member(ctx, d.arena, member, decl, d.decl, class_symbol, scope, scope_session, reporter);
     }
 }
 
@@ -137,13 +137,15 @@ fn check_member(
     arena: crate::checkers::context::Arena<'_>,
     member: CallableSymbol,
     decl: &ktrs_sema::hir::Decl,
-    class_source: ktrs_sema::hir::Source,
+    class_decl: &ktrs_sema::hir::Decl,
+    class_symbol: ktrs_sema::symbols::ClassSymbol,
     scope: ScopeRef,
     scope_session: &'static member_scopes::ScopeSession,
     reporter: &mut Reporter<'_>,
 ) {
     let overridden = get_direct_overridden_safe(scope, member);
     let source = decl.source;
+    let class_source = class_decl.source;
     let st = status(member);
     // `checkSuspend`.
     let is_suspend = |c: CallableSymbol| status(c).has(status_flags::SUSPEND);
@@ -189,6 +191,7 @@ fn check_member(
         reporter.report(source, "NOTHING_TO_OVERRIDE", vec![member.name().as_str().into(), nothing_to_override_candidates(ctx, member, scope)]);
         return;
     }
+    crate::checkers::expression::opt_in::check_overridden_experimentalities(ctx, arena, member, decl, class_decl, class_symbol, &overridden, reporter);
     if let Some(f) = overridden.iter().find(|o| status(**o).modality == Modality::Final) {
         if let Some(owner) = member_scopes::containing_class_lookup_tag(*f) {
             reporter.report(source, "OVERRIDING_FINAL_MEMBER", vec![f.name().as_str().into(), owner.short_name().as_str().into()]);

@@ -55,6 +55,8 @@ features! {
     ForbidExternalEnumEntriesAndPrimaryConstructorProperties = V2_5,
     NoDeprecationOnImportStatements = V2_4,
     ReportDeprecatedCompanionInDelegation = V2_5,
+    ReportOptInUsageOnCompanionObjectAccesses = V2_4,
+    CheckOptInOnPureEnumEntries = V2_4,
     MultiPlatformProjects = None,
     CompanionBlocksAndExtensions = None,
     FullValueClasses = None,

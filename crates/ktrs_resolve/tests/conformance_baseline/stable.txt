@@ -238,8 +238,6 @@ FN INSTANCE_ACCESS_BEFORE_SUPER_CALL compiler/testData/diagnostics/tests/seconda
 FN INSTANCE_ACCESS_BEFORE_SUPER_CALL compiler/testData/diagnostics/tests/secondaryConstructors/headerCallChecker/primaryVsSecondaryConstructor.kt:264 x1
 FN INSTANCE_ACCESS_BEFORE_SUPER_CALL compiler/testData/diagnostics/tests/secondaryConstructors/headerCallChecker/primaryVsSecondaryConstructor.kt:280 x1
 FN NONE_APPLICABLE compiler/testData/diagnostics/tests/dynamicTypes/withInvisibleSynthesized.kt:81 x1
-FN NONE_APPLICABLE compiler/testData/diagnostics/tests/enum/multipleConstructorsNoneApplicable.kt:82 x1
-FN NONE_APPLICABLE compiler/testData/diagnostics/tests/enum/multipleConstructorsNoneApplicable.kt:93 x1
 FN NONE_APPLICABLE compiler/testData/diagnostics/tests/inference/pcla/stubTypes/memberScope.kt:1843 x1
 FN NONE_APPLICABLE compiler/testData/diagnostics/tests/inference/pcla/stubTypes/memberScope.kt:2484 x1
 FN NONE_APPLICABLE compiler/testData/diagnostics/tests/multimodule/hiddenClass/deprecatedHiddenMultipleClasses.kt:49 x2
@@ -255,8 +253,6 @@ FN NO_VALUE_FOR_PARAMETER compiler/testData/diagnostics/tests/annotations/typeAn
 FN NO_VALUE_FOR_PARAMETER compiler/testData/diagnostics/tests/annotations/typeAnnotations.kt:924 x1
 FN NO_VALUE_FOR_PARAMETER compiler/testData/diagnostics/tests/annotations/typeAnnotations.kt:946 x1
 FN NO_VALUE_FOR_PARAMETER compiler/testData/diagnostics/tests/declarationChecks/MultiDeclarationErrorsOld.kt:358 x1
-FN NO_VALUE_FOR_PARAMETER compiler/testData/diagnostics/tests/enum/constructorWithDefaultParametersOnly.kt:162 x1
-FN NO_VALUE_FOR_PARAMETER compiler/testData/diagnostics/tests/enum/constructorWithDefaultParametersOnly.kt:173 x1
 FN OUTER_CLASS_ARGUMENTS_REQUIRED compiler/testData/diagnostics/tests/generics/innerClasses/implicitArguments/inStaticScope.kt:111 x1
 FN OUTER_CLASS_ARGUMENTS_REQUIRED compiler/testData/diagnostics/tests/generics/innerClasses/implicitArguments/inStaticScope.kt:187 x1
 FN RECURSION_IN_IMPLICIT_TYPES compiler/testData/diagnostics/tests/delegatedProperty/recursiveType.kt:108 x1
@@ -648,8 +644,6 @@ FP NAMED_PARAMETER_NOT_FOUND compiler/testData/diagnostics/tests/dynamicTypes/wi
 FP NAMED_PARAMETER_NOT_FOUND compiler/testData/diagnostics/tests/noValueForParameterOfLambda.kt:339 x1
 FP NAMED_PARAMETER_NOT_FOUND compiler/testData/diagnostics/tests/noValueForParameterOfLambda.kt:462 x1
 FP NONE_APPLICABLE compiler/testData/diagnostics/tests/callableReference/function/extensionToSupertype.kt:274 x1
-FP NONE_APPLICABLE compiler/testData/diagnostics/tests/enum/multipleConstructorsNoneApplicable.kt:82 x1
-FP NONE_APPLICABLE compiler/testData/diagnostics/tests/enum/multipleConstructorsNoneApplicable.kt:93 x1
 FP NONE_APPLICABLE compiler/testData/diagnostics/tests/inference/cannotCompleteResolveNoInfoForParameter.kt:413 x1
 FP NONE_APPLICABLE compiler/testData/diagnostics/tests/inference/pcla/regresssions/exponentialErrorsInCSInitial.kt:1670 x1
 FP NONE_APPLICABLE compiler/testData/diagnostics/tests/problems/kt53910.kt:545 x1
@@ -663,8 +657,6 @@ FP NOT_A_SUPERTYPE compiler/testData/diagnostics/tests/typealias/typeAliasAsSupe
 FP NOT_A_SUPERTYPE compiler/testData/diagnostics/tests/typealias/typeAliasAsSuperQualifier.kt:518 x1
 FP NOT_A_SUPERTYPE compiler/testData/diagnostics/tests/typealias/typeAliasAsSuperQualifier.kt:814 x1
 FP NO_VALUE_FOR_PARAMETER compiler/testData/diagnostics/tests/dynamicTypes/withInvisibleSynthesized.kt:81 x1
-FP NO_VALUE_FOR_PARAMETER compiler/testData/diagnostics/tests/enum/constructorWithDefaultParametersOnly.kt:162 x1
-FP NO_VALUE_FOR_PARAMETER compiler/testData/diagnostics/tests/enum/constructorWithDefaultParametersOnly.kt:173 x1
 FP NO_VALUE_FOR_PARAMETER compiler/testData/diagnostics/tests/noValueForParameterOfLambda.kt:329 x1
 FP NO_VALUE_FOR_PARAMETER compiler/testData/diagnostics/tests/noValueForParameterOfLambda.kt:452 x1
 FP UNRESOLVED_IMPORT compiler/testData/diagnostics/tests/illegalCharsInPackageWithDots.kt:26 x1
