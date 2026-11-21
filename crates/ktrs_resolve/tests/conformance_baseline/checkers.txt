@@ -1,9 +1,5 @@
 # FP/FN/CRASH lines of the conformance suite (scripts/ci/conformance_ratchet.py); `key xCOUNT`.
-CRASH compiler/testData/diagnostics/tests/inference/pcla/issues/kt47989a.kt x1
-CRASH compiler/testData/diagnostics/tests/inference/pcla/issues/kt47989b.kt x1
-CRASH compiler/testData/diagnostics/tests/inference/pcla/issues/kt67993.kt x1
 CRASH compiler/testData/diagnostics/tests/lambdaInCallInAnnotation.kt x1
-CRASH compiler/testData/diagnostics/testsWithStdLib/pcla/buildListToUpperBoundInLazyForbidden.kt x1
 FN ANNOTATION_ARGUMENT_MUST_BE_CONST compiler/testData/diagnostics/tests/annotations/cycleAnnotationOnProperty.kt:169 x1
 FN ANNOTATION_ARGUMENT_MUST_BE_CONST compiler/testData/diagnostics/tests/annotations/cycleAnnotationOnPropertyField.kt:127 x1
 FN ANNOTATION_ARGUMENT_MUST_BE_CONST compiler/testData/diagnostics/tests/annotations/cycleAnnotationOnPropertyField.kt:276 x1
@@ -774,7 +770,6 @@ FP CONFLICTING_OVERLOADS compiler/testData/diagnostics/tests/redeclarations/Type
 FP CONFLICTING_OVERLOADS compiler/testData/diagnostics/tests/redeclarations/TypeAliasVsClass.kt:250 x1
 FP CONST_VAL_WITHOUT_INITIALIZER compiler/testData/diagnostics/testsWithStdLib/properties/backingField/explicitBackingFieldInConstProperty.kt:68 x1
 FP DATA_CLASS_INVISIBLE_COPY_USAGE_WARNING compiler/testData/diagnostics/tests/jvm/dataClassNonPublicConstructor/dataClassInternalConstructorUsageWillBecomeInaccessible.kt:47 x1
-FP DELEGATE_SPECIAL_FUNCTION_RETURN_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/pcla/oneParameter/oneTypeVariable/oneTypeInfoOrigin/sourceSinkFeedContexts/ThroughDelegatedLocalVariableMaterializeCase.kt:619 x1
 FP DEPRECATION compiler/testData/diagnostics/tests/deprecated/genericConstructorUsage.kt:173 x1
 FP DEPRECATION compiler/testData/diagnostics/tests/j+k/specialBuiltIns/securityProvider.kt:90 x1
 FP DEPRECATION compiler/testData/diagnostics/tests/suppressNamedArg.kt:307 x1
@@ -1036,7 +1031,6 @@ FP WRONG_MODIFIER_TARGET compiler/testData/diagnostics/tests/companionExtensions
 FP WRONG_MODIFIER_TARGET compiler/testData/diagnostics/tests/companionExtensions/implicitInvokeLfDisabled.kt:94 x1
 FP WRONG_MODIFIER_TARGET compiler/testData/diagnostics/testsWithStdLib/properties/backingField/randomWeirdBackingFields.kt:94 x1
 VERDICT false-error compiler/testData/diagnostics/tests/inference/pcla/issues/kt67875.kt x1
-VERDICT false-error compiler/testData/diagnostics/tests/inference/pcla/oneParameter/oneTypeVariable/oneTypeInfoOrigin/sourceSinkFeedContexts/ThroughDelegatedLocalVariableMaterializeCase.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/annotations/JvmSerializableLambdaAnnotation.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/annotations/companionObjectUnderRequiresOptIn.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/annotations/typeParameterAsAnnotation.kt x1

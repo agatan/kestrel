@@ -405,7 +405,7 @@ pub struct CallableData {
     pub status: OnceLock<Status>,
     pub signature: OnceLock<Signature>,
     /// Return type / property type. For implicit types this is computed on demand.
-    pub return_type: OnceLock<TypeId>,
+    pub return_type: ReturnTypeSlot,
     pub annotations: OnceLock<Box<[AnnotationValue]>>,
     /// For properties: getter/setter/backing field symbols.
     pub accessors: OnceLock<PropertyAccessors>,
@@ -426,6 +426,40 @@ pub struct PropertyAccessors {
     pub getter: Option<CallableSymbol>,
     pub setter: Option<CallableSymbol>,
     pub backing_field: Option<CallableSymbol>,
+}
+
+/// The return type of a callable: set once, like a `OnceLock`, and replaced at most once more
+/// when the declaration is local to a lambda analyzed with PCLA: its type may then contain type
+/// variables of the builder call until that call is completed, and
+/// `FirTypeVariablesAfterPCLATransformer` substitutes them (`transformResolvedTypeRef`).
+#[derive(Default)]
+pub struct ReturnTypeSlot {
+    resolved: OnceLock<TypeId>,
+    after_pcla: OnceLock<TypeId>,
+}
+
+impl ReturnTypeSlot {
+    #[inline]
+    pub fn get(&self) -> Option<&TypeId> {
+        self.after_pcla.get().or_else(|| self.resolved.get())
+    }
+
+    pub fn set(&self, t: TypeId) -> Result<(), TypeId> {
+        self.resolved.set(t)
+    }
+
+    pub fn get_or_init(&self, f: impl FnOnce() -> TypeId) -> &TypeId {
+        let resolved = self.resolved.get_or_init(f);
+        self.after_pcla.get().unwrap_or(resolved)
+    }
+
+    /// The type with the type variables of a completed PCLA call substituted. A lambda is
+    /// written once, with the final substitutor of the outermost call it was postponed to, so a
+    /// second replacement can only repeat the first one.
+    pub fn replace_after_pcla(&self, t: TypeId) {
+        let stored = *self.after_pcla.get_or_init(|| t);
+        assert!(stored == t, "return type substituted after PCLA twice: {stored:?}, then {t:?}");
+    }
 }
 
 static CALLABLES: LazyLock<Arena<CallableData>> = LazyLock::new(Arena::new);
@@ -458,7 +492,7 @@ impl CallableData {
             type_parameters: Box::new([]),
             status: OnceLock::new(),
             signature: OnceLock::new(),
-            return_type: OnceLock::new(),
+            return_type: ReturnTypeSlot::default(),
             annotations: OnceLock::new(),
             accessors: OnceLock::new(),
             constant: OnceLock::new(),

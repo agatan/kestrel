@@ -694,6 +694,14 @@ fn process_callable_reference(host: &mut dyn ResolutionHost, candidate: &Candida
         }
     }
     atom.analyzed.set(true);
+    // `callableReferenceAccess.replaceConeTypeOrNull(resolvedType)`: the type is known as soon as
+    // the reference is resolved, before the results of its call are written (inside a PCLA lambda
+    // that is when the builder call is completed, and `(::f)()` needs the receiver type before).
+    let resolved_type = match r.resulting_type_for_callable_reference.get() {
+        Some(t) => t,
+        None => host.session().ctx.create_error_type("Unresolved callable reference", None),
+    };
+    host.callable_reference_analyzed(atom.expr, resolved_type);
 }
 
 /// `ConeLambdaWithTypeVariableAsExpectedTypeAtom.transformToResolvedLambda(csBuilder, context, expectedType, returnTypeVariable)`.
