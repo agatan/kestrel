@@ -3089,7 +3089,6 @@ FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/unqualifiedEnum/unqu
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/unqualifiedEnum/unqualifiedEnum.kt:338 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/unqualifiedEnum/unqualifiedEnum.kt:362 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/unqualifiedEnum/unqualifiedEnum.kt:387 x1
-FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/holdsIn/withErasedType.kt:400 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/testsWithStdLib/contracts/genericsInContractTypeAssertions/withGenericListTypeArg.kt:503 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/testsWithStdLib/coroutines/kt41430.kt:139 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/testsWithStdLib/coroutines/kt41430.kt:239 x1
@@ -3120,7 +3119,6 @@ FP UNSAFE_CALL compiler/testData/diagnostics/tests/inference/pcla/stubTypes/memb
 FP UNSAFE_CALL compiler/testData/diagnostics/tests/inference/pcla/stubTypes/memberScope.kt:3723 x1
 FP UNSAFE_CALL compiler/testData/diagnostics/tests/inference/pcla/stubTypes/memberScope.kt:4357 x1
 FP UNSAFE_CALL compiler/testData/diagnostics/tests/resolve/varInsideLambdaThatPassedToExtensionFunctionWithTypeParametersThatDefinedInsideThisLambda.kt:290 x1
-FP UNSAFE_CALL compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/impliesReturn/withDestructuringDeclaration.kt:804 x1
 FP UNSAFE_CALLABLE_REFERENCE compiler/testData/diagnostics/tests/callableReference/nullableMarkAndStatics/companionExtensions.kt:173 x1
 FP UNSAFE_CALLABLE_REFERENCE compiler/testData/diagnostics/tests/callableReference/nullableMarkAndStatics/companionExtensions.kt:189 x1
 FP UNSAFE_CALLABLE_REFERENCE compiler/testData/diagnostics/tests/callableReference/nullableMarkAndStatics/companionExtensions.kt:205 x1

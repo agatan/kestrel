@@ -839,7 +839,7 @@ impl BodyResolver {
         let fr = self.xref(completed);
         let full = mode.force_full_completion();
         self.with_dfa(|d, h| d.exit_function_call(h, fr, true, full));
-        completed
+        self.add_smartcast_if_needed(completed, &mode)
     }
 
     // ------------------------------------------------------------------ blocks

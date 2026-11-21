@@ -699,7 +699,6 @@ FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/typealias/innerTypeA
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/typealias/innerTypeAliasConstructor.kt:780 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/typealias/innerTypeAliasConstructor.kt:804 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/unnamedLocalVariables/unnamedLocalVariableVsNamedUnderscore_Disabled.kt:233 x1
-FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/holdsIn/withErasedType.kt:400 x1
 FP UNSAFE_CALL compiler/testData/diagnostics/tests/inference/pcla/stubTypes/memberScope.kt:1248 x1
 FP UNSAFE_CALL compiler/testData/diagnostics/tests/inference/pcla/stubTypes/memberScope.kt:1323 x1
 FP UNSAFE_CALL compiler/testData/diagnostics/tests/inference/pcla/stubTypes/memberScope.kt:1682 x1
@@ -709,7 +708,6 @@ FP UNSAFE_CALL compiler/testData/diagnostics/tests/inference/pcla/stubTypes/memb
 FP UNSAFE_CALL compiler/testData/diagnostics/tests/inference/pcla/stubTypes/memberScope.kt:3723 x1
 FP UNSAFE_CALL compiler/testData/diagnostics/tests/inference/pcla/stubTypes/memberScope.kt:4357 x1
 FP UNSAFE_CALL compiler/testData/diagnostics/tests/resolve/varInsideLambdaThatPassedToExtensionFunctionWithTypeParametersThatDefinedInsideThisLambda.kt:290 x1
-FP UNSAFE_CALL compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/impliesReturn/withDestructuringDeclarationOld.kt:804 x1
 FP UNSAFE_IMPLICIT_INVOKE_CALL compiler/testData/diagnostics/testsWithStdLib/smartcasts/unsoundSmartcast.kt:792 x1
 FP WRONG_NUMBER_OF_TYPE_ARGUMENTS compiler/testData/diagnostics/tests/generics/RawTypeInIsExpression.kt:158 x1
 FP WRONG_NUMBER_OF_TYPE_ARGUMENTS compiler/testData/diagnostics/tests/generics/RawTypeInIsPattern.kt:204 x1

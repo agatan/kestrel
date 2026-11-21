@@ -248,12 +248,23 @@ impl BodyResolver {
         });
         let dispatch_receiver = c.dispatch_receiver().as_ref().and_then(atom_expr);
         let owner = contract_owner(callee);
+        // `qualifiedAccess.typeArguments` before completion: the written ones.
+        let type_arguments = match &*c.type_argument_mapping.borrow() {
+            crate::calls::candidate::TypeArgumentMapping::Mapped(arguments) => arguments
+                .iter()
+                .map(|a| match a {
+                    crate::calls::call_info::TypeArgument::Type { ty, .. } => Some(*ty),
+                    _ => None,
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
         CallShape {
             callee,
             owner,
             owner_type_parameters: owner.data().type_parameters.to_vec(),
             type_parameters,
-            type_arguments: Vec::new(),
+            type_arguments,
             receiver: c.chosen_extension_receiver().as_ref().and_then(atom_expr).or(dispatch_receiver),
             dispatch_receiver,
             value_arguments,

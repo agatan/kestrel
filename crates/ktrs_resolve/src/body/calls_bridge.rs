@@ -1225,7 +1225,8 @@ impl BodyResolver {
             _ => id,
         };
         match self.kind(unwrapped) {
-            ExprKind::Call { .. } => {}
+            // `FirFunctionCall` (a `FirComponentCall` is one).
+            ExprKind::Call { .. } | ExprKind::ComponentCall { .. } => {}
             ExprKind::QualifiedAccess { .. } => {
                 let r = self.xref(unwrapped);
                 self.with_dfa(|d, h| d.exit_qualified_access_expression(h, r));
