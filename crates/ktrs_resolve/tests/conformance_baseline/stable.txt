@@ -584,9 +584,6 @@ FP CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/functionLiter
 FP CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/functionLiterals/underscopeParameters.kt:684 x1
 FP CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/functionLiterals/underscopeParameters.kt:749 x1
 FP CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/nothingType/returnAsLastStatementInLambda.kt:262 x1
-FP CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/pcla/issues/kt67875.kt:158 x1
-FP CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/pcla/overloadResolutionWithTypeVariables.kt:616 x1
-FP CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/pcla/overloadResolutionWithTypeVariables.kt:656 x1
 FP CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/pcla/regresssions/exponentialErrorsInCSInitial.kt:352 x1
 FP CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/pcla/regresssions/exponentialErrorsInCSInitial.kt:358 x1
 FP CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/pcla/stubTypes/stubTypeReceiverRestriction.kt:1094 x1
