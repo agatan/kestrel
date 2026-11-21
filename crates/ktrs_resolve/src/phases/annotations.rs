@@ -404,6 +404,8 @@ impl<'a> Evaluator<'a> {
                     self.resolve_qualified(rt, *name)
                 }
             },
+            // A resolved body (`string_constant`).
+            ExprKind::QualifiedAccess { callee: Reference::ResolvedNamed { symbol: ktrs_sema::hir::ResolvedSymbol::Callable(c), .. }, .. } => Some(Target::Callable(*c)),
             _ => None,
         }
     }
@@ -949,6 +951,15 @@ pub(crate) fn header_constant_value(r: &Resolver, symbol: CallableSymbol, code: 
     let (_, file_idx) = r.file_loc(file);
     let classes = header_containing_classes(r, session, file_idx, decl);
     Evaluator::new(r, session, file_idx, classes).eval(r.hir_file(file).body(code.body), code.root, Some(expected))
+}
+
+/// The string value of a constant expression of a file (an element of `@Suppress(names)`), as the
+/// constant evaluation phase leaves it in an annotation argument.
+pub(crate) fn string_constant(r: &Resolver, session: SessionId, file_idx: u32, body: &Body, e: ExprId) -> Option<String> {
+    match Evaluator::new(r, session, file_idx, Vec::new()).eval(body, e, None)? {
+        ConstValue::String(s) => Some(s.to_string()),
+        _ => None,
+    }
 }
 
 fn header_containing_classes(r: &Resolver, session: SessionId, file_idx: u32, decl: DeclId) -> Vec<ClassSymbol> {

@@ -94,6 +94,8 @@ impl Suppressions {
         let mut resolve_by_name = |qualifier: Vec<Name>| -> bool {
             *is_suppress_by_name.entry(qualifier.clone()).or_insert_with(|| resolves_to(r, session, file_idx, &qualifier, suppress))
         };
+        // Arguments are constants after the constant evaluation phase (`"A" + "B"`).
+        let evaluate = |arena: &Body, e: ExprId| crate::phases::annotations::string_constant(r, session, file_idx, arena, e);
         // Annotation calls of non-local declarations live in the file arena, their arguments in
         // the `arguments_body` arenas.
         for e in &file.exprs {
@@ -107,7 +109,7 @@ impl Suppressions {
                 };
                 if is_suppress {
                     let arena = bodies.resolved(*arguments_body).map(|(a, _)| a).unwrap_or_else(|| file.body(*arguments_body));
-                    calls.push(SuppressCall { source: e.source, names: literal_arguments(arena, e) });
+                    calls.push(SuppressCall { source: e.source, names: literal_arguments(&evaluate, arena, e) });
                 }
             }
         }
@@ -127,7 +129,7 @@ impl Suppressions {
                         },
                     };
                     if is_suppress {
-                        calls.push(SuppressCall { source: e.source, names: literal_arguments(arena, e) });
+                        calls.push(SuppressCall { source: e.source, names: literal_arguments(&evaluate, arena, e) });
                     }
                 }
             }
@@ -230,14 +232,14 @@ fn resolves_to(r: &crate::session::Resolver, session: ktrs_sema::symbols::Sessio
 }
 
 /// String literal arguments of a `@Suppress(names)` call (`unwrapVarargValue`), with sources.
-fn literal_arguments(arena: &Body, call: &Expr) -> Vec<(String, Source)> {
+fn literal_arguments(evaluate: &dyn Fn(&Body, ExprId) -> Option<String>, arena: &Body, call: &Expr) -> Vec<(String, Source)> {
     let ExprKind::AnnotationCall { arguments, resolved, .. } = &call.kind else { return Vec::new() };
     let mut out = Vec::new();
     match resolved {
         Some(a) => {
             for (name, e) in &a.argument_mapping {
                 if name.as_str() == "names" {
-                    collect_literals(arena, *e, &mut out);
+                    collect_literals(evaluate, arena, *e, &mut out);
                 }
             }
         }
@@ -245,7 +247,7 @@ fn literal_arguments(arena: &Body, call: &Expr) -> Vec<(String, Source)> {
             for a in arguments {
                 match &a.kind {
                     ArgumentKind::Named(n) | ArgumentKind::NamedSpread(n) if n.as_str() != "names" => {}
-                    _ => collect_literals(arena, a.expr, &mut out),
+                    _ => collect_literals(evaluate, arena, a.expr, &mut out),
                 }
             }
         }
@@ -253,23 +255,27 @@ fn literal_arguments(arena: &Body, call: &Expr) -> Vec<(String, Source)> {
     out
 }
 
-fn collect_literals(arena: &Body, e: ExprId, out: &mut Vec<(String, Source)>) {
+fn collect_literals(evaluate: &dyn Fn(&Body, ExprId) -> Option<String>, arena: &Body, e: ExprId, out: &mut Vec<(String, Source)>) {
     let expr = arena.expr(e);
     match &expr.kind {
         ExprKind::Literal { value: LiteralValue::String(s), .. } => out.push((s.to_string(), expr.source)),
         ExprKind::VarargArguments { arguments, .. } | ExprKind::CollectionLiteral { elements: arguments } => {
             for a in arguments {
-                collect_literals(arena, *a, out);
+                collect_literals(evaluate, arena, *a, out);
             }
         }
         // `arrayOf("A", "B")` (raw or resolved).
         ExprKind::Call { callee, arguments, resolved, .. } if callee_name(callee).is_some_and(|n| n == "arrayOf") => {
             match resolved.as_deref().and_then(|r| r.argument_mapping.as_ref()) {
-                Some(m) => m.iter().for_each(|a| collect_literals(arena, a.expr, out)),
-                None => arguments.iter().for_each(|a| collect_literals(arena, a.expr, out)),
+                Some(m) => m.iter().for_each(|a| collect_literals(evaluate, arena, a.expr, out)),
+                None => arguments.iter().for_each(|a| collect_literals(evaluate, arena, a.expr, out)),
             }
         }
-        _ => {}
+        _ => {
+            if let Some(s) = evaluate(arena, e) {
+                out.push((s, expr.source));
+            }
+        }
     }
 }
 
