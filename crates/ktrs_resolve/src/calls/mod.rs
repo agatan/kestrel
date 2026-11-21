@@ -376,6 +376,8 @@ pub trait ResolutionHost {
     /// `it is FirUnitExpression && it.source?.kind == KtFakeSourceElementKind.ImplicitUnit.Return`:
     /// the result of a `return` without value.
     fn is_implicit_unit_of_bare_return(&self, e: ExprRef) -> bool;
+    /// `FirExpression.isImplicitUnitForEmptyLambda`.
+    fn is_implicit_unit_for_empty_lambda(&self, e: ExprRef) -> bool;
 
     /// `returnTypeCalculator.tryCalculateReturnType(symbol)`: the (possibly implicit) return type
     /// of a declaration, computing implicit types on demand.

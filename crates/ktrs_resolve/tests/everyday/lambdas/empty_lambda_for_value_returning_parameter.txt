@@ -1,0 +1,2 @@
+error: 11:30 [ARGUMENT_TYPE_MISMATCH] Argument type mismatch: actual type is '(Row) -> Unit', but '(Row) -> String' was expected.
+error: 12:37 [ARGUMENT_TYPE_MISMATCH] Argument type mismatch: actual type is '(Row) -> Unit', but '(Row) -> String' was expected.

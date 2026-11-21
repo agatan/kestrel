@@ -376,8 +376,8 @@ fn map_inapplicable_candidate_error(host: &dyn ResolutionHost, candidate: &Candi
                     _ => Some(argument_type_mismatch(source, expected, actual, *is_mismatch_due_to_nullability, true)),
                 }
             }
-            ResolutionDiagnostic::UnitReturnTypeLambdaContradictsExpectedType { lambda, whole_lambda_expected_type } => {
-                let [a, e] = render_types([substitute(host.resolved_type(*lambda)), substitute(*whole_lambda_expected_type)]);
+            ResolutionDiagnostic::UnitReturnTypeLambdaContradictsExpectedType { lambda, lambda_type, whole_lambda_expected_type } => {
+                let [a, e] = render_types([substitute(*lambda_type), substitute(*whole_lambda_expected_type)]);
                 Some(d("ARGUMENT_TYPE_MISMATCH", host.expr_source(*lambda), vec![a, e, "false".into()]))
             }
             ResolutionDiagnostic::ErrorTypeInArguments | ResolutionDiagnostic::UnsuccessfulCallableReferenceArgument => None,

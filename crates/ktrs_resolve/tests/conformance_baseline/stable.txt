@@ -2,7 +2,6 @@
 CRASH compiler/testData/diagnostics/tests/collectionLiterals/kt81777/inAnnotationDefaults.kt x1
 CRASH compiler/testData/diagnostics/tests/collectionLiterals/kt81777/withDisabledCL.kt x1
 CRASH compiler/testData/diagnostics/tests/lambdaInCallInAnnotation.kt x1
-FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/AutoCreatedIt.kt:280 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/annotations/AnnotationForClassTypeParameter.kt:421 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/annotations/AnnotationForClassTypeParameter.kt:662 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/annotations/AnnotationForFunctionTypeParameter.kt:287 x1
@@ -38,10 +37,6 @@ FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/collectionLiterals
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/collectionLiterals/kt82964.kt:434 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/exceptions/illegalSelectorWithLambdaInReceiverAndSelector.kt:154 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/exceptions/unresolvedTypeWithIllegalSelector.kt:122 x1
-FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/functionLiterals/emptyLambdaTypeMismatchDiagnostic.kt:101 x1
-FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/functionLiterals/missedTypeMismatch.kt:1448 x1
-FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/generics/kt34729.kt:276 x1
-FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/generics/kt34729.kt:294 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/generics/wildcardInValueParameter.kt:59 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/ComplexGenericTypeMismatchInGenericLambdaReturnPosition.kt:324 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/completion/postponedArgumentsAnalysis/basic.kt:7141 x2
@@ -51,7 +46,6 @@ FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/constrai
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/constraints/wrongExpectedTypeForWhen.kt:70 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/flexibleConstraints.kt:245 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/flexibleConstraints.kt:460 x1
-FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/kt28654.kt:118 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/nothingType/returnAsLastStatementInLambda.kt:802 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/pcla/issues/kt59426.kt:164 x2
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/pcla/issues/kt63648.kt:161 x1
@@ -66,7 +60,6 @@ FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/pcla/reg
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/pcla/regresssions/exponentialErrorsInCSInitial.kt:477 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/pcla/regresssions/exponentialErrorsInCSInitial.kt:667 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/pcla/regresssions/exponentialErrorsInCSInitial.kt:975 x1
-FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/problems/kt37498.kt:182 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/problems/kt53910.kt:564 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/problems/kt53910.kt:567 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/problems/kt53910.kt:688 x1
@@ -101,7 +94,6 @@ FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/testsWithStdLib/inferenc
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/testsWithStdLib/inference/completion/postponedArgumentsAnalysis/suspendFunctionsAfter.kt:882 x2
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/testsWithStdLib/inference/completion/postponedArgumentsAnalysis/suspendFunctionsAfter.kt:890 x2
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/testsWithStdLib/problems/TypeVariablesInWrappedSamCall.kt:138 x2
-FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/testsWithStdLib/regression/kt9820_javaFunctionTypeInheritor.kt:51 x1
 FN CANNOT_INFER_IT_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/pcla/forceLambdaCompletionFromReturnStatement/earlyReturn.kt:217 x1
 FN CANNOT_INFER_IT_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/underscoredTypeInForbiddenPositions.kt:1080 x1
 FN CANNOT_INFER_IT_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/underscoredTypeInForbiddenPositions.kt:1213 x1
@@ -278,8 +270,6 @@ FN TYPE_ARGUMENTS_NOT_ALLOWED compiler/testData/diagnostics/tests/expresssions/p
 FN TYPE_ARGUMENTS_NOT_ALLOWED compiler/testData/diagnostics/tests/expresssions/propertyAccessWithExplicitTypeArguments.kt:1395 x1
 FN TYPE_ARGUMENTS_NOT_ALLOWED compiler/testData/diagnostics/tests/generics/innerClasses/qualifiedTypesResolution.kt:792 x1
 FN TYPE_ARGUMENTS_NOT_ALLOWED compiler/testData/diagnostics/tests/inference/kt40396.kt:231 x1
-FN TYPE_INFERENCE_ONLY_INPUT_TYPES_ERROR compiler/testData/diagnostics/testsWithStdLib/inference/annotationsForResolve/onlyInputTypesWithLambda.kt:1081 x1
-FN TYPE_INFERENCE_ONLY_INPUT_TYPES_ERROR compiler/testData/diagnostics/testsWithStdLib/inference/annotationsForResolve/onlyInputTypesWithLambda.kt:1283 x1
 FN UNRESOLVED_IMPORT compiler/testData/diagnostics/tests/jvm/modules/unnamedDoesNotReadNotAdded.kt:7 x1
 FN UNRESOLVED_IMPORT compiler/testData/diagnostics/tests/typealias/aliasToNotKnownAnnotation.kt:16 x1
 FN UNRESOLVED_IMPORT compiler/testData/diagnostics/tests/typealias/aliasToNotKnownJavaAnnotation.kt:16 x1

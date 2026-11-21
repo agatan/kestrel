@@ -871,6 +871,9 @@ pub(crate) fn apply_results_of_analyzed_lambda_to_candidate_system(
     let is_last_expression_coerced_to_unit = is_unit_or_flexible_unit || will_become_unit || has_explicit_empty_return;
     let sink = super::candidate::CheckerSink { candidate, stop_on_first_error: false };
     for (atom_r, e) in return_atoms.iter().zip(return_expressions) {
+        if host.is_implicit_unit_for_empty_lambda(*e) {
+            continue;
+        }
         let is_last_expression = Some(*e) == last_expression;
         let have_subsystem = {
             let mut cs = candidate.system();
@@ -913,7 +916,11 @@ pub(crate) fn apply_results_of_analyzed_lambda_to_candidate_system(
             let unit = tu::standard_types().unit;
             if !candidate.system().add_subtype_constraint_if_compatible(unit, lambda_return_type, position.clone()) {
                 match l.expected_type().map(substitute) {
-                    Some(whole) => sink.report_diagnostic(ResolutionDiagnostic::UnitReturnTypeLambdaContradictsExpectedType { lambda: f.expr, whole_lambda_expected_type: whole }),
+                    Some(whole) => {
+                        let kind = l.expected_function_type_kind.unwrap_or(ktrs_sema::standard::FunctionTypeKind::Function);
+                        let lambda_type = super::stages::function_types::create_function_type(kind, &l.parameter_types, l.receiver_type, unit, &l.context_parameter_types, false);
+                        sink.report_diagnostic(ResolutionDiagnostic::UnitReturnTypeLambdaContradictsExpectedType { lambda: f.expr, lambda_type, whole_lambda_expected_type: whole })
+                    }
                     None => candidate.system().add_subtype_constraint(unit, lambda_return_type, position),
                 }
             }

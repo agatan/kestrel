@@ -384,6 +384,9 @@ impl ResolutionHost for TestHost<'_> {
     fn is_implicit_unit_of_bare_return(&self, _e: ExprRef) -> bool {
         false
     }
+    fn is_implicit_unit_for_empty_lambda(&self, _e: ExprRef) -> bool {
+        false
+    }
     fn return_type(&self, symbol: CallableSymbol) -> TypeId {
         match symbol.data().return_type.get() {
             Some(t) => *t,
