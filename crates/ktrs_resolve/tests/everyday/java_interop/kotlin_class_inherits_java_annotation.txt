@@ -1,0 +1,2 @@
+error: usage.kt:2:7 [EXTENDING_AN_ANNOTATION_CLASS_ERROR] Inheriting an annotation class is prohibited.
+error: usage.kt:4:22 [EXTENDING_AN_ANNOTATION_CLASS_ERROR] Inheriting an annotation class is prohibited.

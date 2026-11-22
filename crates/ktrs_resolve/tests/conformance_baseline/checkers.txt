@@ -1020,7 +1020,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/operatorsOverloading/de
 VERDICT missed-error compiler/testData/diagnostics/tests/operatorsOverloading/equalsInAnonymousObject.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/operatorsOverloading/equalsInEnumEntry.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/problems/kt12610.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/prohibitInheritingAnnotaitonsIndirectly.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/properties/inferenceFromGetters/blockBodyGetter.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/receiverResolutionInDelegatedConstructor.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/regressions/crashWithStarProjection.kt x1
