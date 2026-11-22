@@ -1,0 +1,3 @@
+error: 3:19 [UNDERSCORE_USAGE_WITHOUT_BACKTICKS] Names _, __, ___, ... can only be used in back-ticks (`_`, `__`, `___`, ...).
+error: 4:22 [UNDERSCORE_USAGE_WITHOUT_BACKTICKS] Names _, __, ___, ... can only be used in back-ticks (`_`, `__`, `___`, ...).
+error: 7:40 [UNDERSCORE_USAGE_WITHOUT_BACKTICKS] Names _, __, ___, ... can only be used in back-ticks (`_`, `__`, `___`, ...).

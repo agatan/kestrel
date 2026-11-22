@@ -21,6 +21,7 @@ use crate::checkers::evaluator::{evaluate_expression, is_array_of_function, reso
 
 /// `FirAnnotationExpressionChecker` (argument constness).
 pub fn annotation_expression_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, reporter: &mut Reporter<'_>) {
+    check_not_a_class(ctx, e, reporter);
     let ExprKind::AnnotationCall { arguments, arguments_body, error, resolved, .. } = &e.expr.kind else { return };
     if is_copied_annotation(ctx) {
         return;
@@ -225,4 +226,18 @@ fn check_elements(ctx: &CheckerContext<'_>, elements: &[ExprNode<'_>], reporter:
         reporter.report(source, factory, vec![]);
     }
     used_non_const.then_some("NON_CONST_VAL_USED_IN_CONSTANT_EXPRESSION")
+}
+
+/// `checkNotAClass`: the annotation type ref resolved to a type that is not a class (a type
+/// parameter), so the constructor call has an error reference.
+fn check_not_a_class(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, reporter: &mut Reporter<'_>) {
+    let ktrs_sema::hir::ExprKind::AnnotationCall { type_ref, resolved, .. } = &e.expr.kind else { return };
+    let ty = match resolved {
+        Some(r) => Some(r.ty),
+        None if e.arena.is_file() => ctx.r.session(ctx.session).aliased_annotation_types[ctx.file_idx as usize].get().and_then(|m| m.get(&e.id)).copied(),
+        None => e.expr.ty,
+    };
+    if ty.is_some_and(|t| matches!(t.kind(), ktrs_sema::types::TypeKind::TypeParameter { .. })) {
+        reporter.report(e.arena.type_ref(*type_ref).source, "NOT_A_CLASS", vec![]);
+    }
 }

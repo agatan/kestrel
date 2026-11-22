@@ -1,0 +1,2 @@
+error: 5:28 [UNSUPPORTED] References to variables aren't supported yet
+error: 10:24 [UNSUPPORTED] References to variables aren't supported yet

@@ -1,0 +1,6 @@
+error: 13:18 [OPT_IN_OVERRIDE_ERROR] Base declaration of supertype 'Storage' needs opt-in. The declaration override must be annotated with '@ExperimentalStorage' or '@OptIn(ExperimentalStorage::class)'
+error: 18:20 [OPT_IN_USAGE_ERROR] This declaration needs opt-in. Its usage must be marked with '@ExperimentalStorage' or '@OptIn(ExperimentalStorage::class)'
+error: 21:5 [OPT_IN_USAGE_ERROR] This declaration needs opt-in. Its usage must be marked with '@ExperimentalStorage' or '@OptIn(ExperimentalStorage::class)'
+error: 39:5 [OPT_IN_USAGE_ERROR] This declaration needs opt-in. Its usage must be marked with '@ExperimentalStorage' or '@OptIn(ExperimentalStorage::class)'
+error: 40:20 [OPT_IN_USAGE_ERROR] This declaration needs opt-in. Its usage must be marked with '@ExperimentalStorage' or '@OptIn(ExperimentalStorage::class)'
+error: 41:10 [OPT_IN_USAGE_ERROR] This declaration needs opt-in. Its usage must be marked with '@ExperimentalStorage' or '@OptIn(ExperimentalStorage::class)'

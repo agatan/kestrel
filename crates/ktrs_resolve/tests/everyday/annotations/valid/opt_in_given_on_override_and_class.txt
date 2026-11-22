@@ -1,0 +1,3 @@
+warning: 20:18 [OPT_IN_OVERRIDE] Base declaration of supertype 'Storage' needs opt-in. The declaration override should be annotated with '@UnstableStorage' or '@OptIn(UnstableStorage::class)'
+warning: 52:20 [OPT_IN_USAGE] This declaration needs opt-in. Its usage should be marked with '@UnstableStorage' or '@OptIn(UnstableStorage::class)'
+warning: 54:33 [OPT_IN_USAGE] This declaration needs opt-in. Its usage should be marked with '@UnstableStorage' or '@OptIn(UnstableStorage::class)'

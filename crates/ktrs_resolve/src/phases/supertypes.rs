@@ -43,6 +43,9 @@ pub struct SupertypeRef {
     pub is_implicit_builtin: bool,
     /// Diagnostics of this ref's error type refs (itself and nested).
     pub diagnostics: Vec<Diagnostic>,
+    /// The classes (unexpanded) of the annotations written on the ref, for the loop check of
+    /// `typealias S = @S SomeAnnotation`.
+    pub annotation_classes: Vec<ktrs_sema::name::ClassId>,
 }
 
 /// `SupertypeComputationStatus.Computed`.
@@ -120,7 +123,8 @@ fn compute_raw_supertypes(r: &Resolver, session: SessionId, file_idx: u32, decl:
         } else {
             (resolved.ty, resolved.diagnostic)
         };
-        out.push(SupertypeRef { source: type_ref.source, ty, diagnostic, is_implicit_builtin, diagnostics });
+        let annotation_classes = tr.type_annotation_classes.iter().filter(|(a, _)| type_ref.annotations.contains(a)).map(|(_, c)| *c).collect();
+        out.push(SupertypeRef { source: type_ref.source, ty, diagnostic, is_implicit_builtin, diagnostics, annotation_classes });
     }
     if is_type_alias {
         // `resolveTypeAliasSupertype(resolveRecursively = true)`: visit aliases nested in the
@@ -278,6 +282,8 @@ fn alias_expansion_for_scopes(r: &Resolver, alias: ClassSymbol) -> Option<TypeId
 struct Node {
     is_type_alias: bool,
     supertypes: Vec<TypeId>,
+    /// The annotation classes of the expanded type ref of a source type alias.
+    annotations: Vec<ktrs_sema::name::ClassId>,
 }
 
 fn node_of(r: &Resolver, sym: ClassSymbol) -> Node {
@@ -285,8 +291,12 @@ fn node_of(r: &Resolver, sym: ClassSymbol) -> Node {
     if r.source_class(sym).is_some() {
         // Source declarations: the raw supertypes (published ones may have loops broken).
         return match raw_supertypes(r, sym) {
-            Some(raw) => Node { is_type_alias, supertypes: raw.refs.iter().map(|x| x.ty).collect() },
-            None => Node { is_type_alias, supertypes: Vec::new() },
+            Some(raw) => Node {
+                is_type_alias,
+                supertypes: raw.refs.iter().map(|x| x.ty).collect(),
+                annotations: if is_type_alias { raw.refs.iter().flat_map(|x| x.annotation_classes.iter().copied()).collect() } else { Vec::new() },
+            },
+            None => Node { is_type_alias, supertypes: Vec::new(), annotations: Vec::new() },
         };
     }
     let supertypes = if is_type_alias {
@@ -294,7 +304,7 @@ fn node_of(r: &Resolver, sym: ClassSymbol) -> Node {
     } else {
         sym.data().supertypes.get().map(|s| s.to_vec()).unwrap_or_default()
     };
-    Node { is_type_alias, supertypes }
+    Node { is_type_alias, supertypes, annotations: Vec::new() }
 }
 
 /// `SupertypeComputationSession.breakLoopFor` from `root`: whether `root` is in a loop.
@@ -333,6 +343,10 @@ fn is_in_loop(r: &Resolver, root: ClassSymbol) -> bool {
             return;
         }
         let is_subtyping_involved = was_subtyping_involved || is_subtyping_currently_involved;
+        // `typealias S = @S SomeAnnotation`.
+        for a in &node.annotations {
+            check(r, session, st, r.class_like(session, *a), was_subtyping_involved, were_type_arguments_involved);
+        }
         for t in &node.supertypes {
             // `firClassLike(session) ?: firClassLike(declaration's session)`: a supertype of a
             // dependency's class resolves in the root's session first, so a source class that

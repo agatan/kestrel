@@ -1,0 +1,3 @@
+error: 3:30 [SELF_CALL_IN_NESTED_OBJECT_CONSTRUCTOR_ERROR] Self references to members of containing class are prohibited in constructor of nested object.
+error: 3:35 [SELF_CALL_IN_NESTED_OBJECT_CONSTRUCTOR_ERROR] Self references to members of containing class are prohibited in constructor of nested object.
+error: 5:30 [SELF_CALL_IN_NESTED_OBJECT_CONSTRUCTOR_ERROR] Self references to members of containing class are prohibited in constructor of nested object.

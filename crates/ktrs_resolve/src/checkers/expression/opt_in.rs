@@ -3,8 +3,10 @@
 //! type/FirOptInUsageTypeRefChecker.kt and core/compiler.common/src/org/jetbrains/kotlin/resolve/
 //! checkers/{OptInNames,OptInDiagnosticMessageProvider}.kt from the Kotlin project (Copyright
 //! 2010-2026 JetBrains s.r.o. and Kotlin Programming Language contributors, Apache License 2.0).
-//! Modified: translated to Rust. Override propagation, `WasExperimental`, the experimentalities
-//! of type arguments and companion-specific deprecation warnings are not ported.
+//! expression/FirOptInUsageQualifierChecker.kt, declaration/FirOptInEnumEntryChecker.kt and
+//! FirOverrideChecker.checkOverriddenExperimentalities.
+//! Modified: translated to Rust. `WasExperimental` and the experimentalities of type arguments
+//! are not ported; the property of a `componentN` function is found for source classes only.
 
 use ktrs_sema::hir::{Desugaring, ExprKind, Reference, ResolvedSymbol, SrcKind};
 use ktrs_sema::name::ClassId;
@@ -15,13 +17,22 @@ use ktrs_syntax::NodeId;
 use crate::checkers::context::{Arena, CheckerContext, ExprNode, Reporter, Sym, TypeRefNode};
 
 /// `Experimentality`.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub struct Experimentality {
     marker: ClassId,
     is_error: bool,
     message: Option<String>,
     /// `fromSupertype`: a marker of `@SubclassOptInRequired` of a supertype.
     from_supertype: bool,
+    /// `supertypeName`: the class of the annotated member (not part of equality upstream; only
+    /// the override message reads it, from the first experimentality of a marker).
+    supertype_name: Option<ktrs_sema::name::Name>,
+}
+
+impl PartialEq for Experimentality {
+    fn eq(&self, other: &Self) -> bool {
+        self.marker == other.marker && self.is_error == other.is_error && self.message == other.message && self.from_supertype == other.from_supertype
+    }
 }
 
 /// `loadExperimentalities` of the callables a file references, by (callable, from setter): a
@@ -63,7 +74,7 @@ fn marker_experimentality(ctx: &CheckerContext<'_>, marker: ClassId) -> Option<E
     let level = r.arguments.iter().find(|(n, _)| n.as_str() == "level").map(|(_, v)| v);
     let is_error = !matches!(level, Some(ConstValue::Enum(_, e)) if e.as_str() == "WARNING");
     let message = r.arguments.iter().find(|(n, _)| n.as_str() == "message").and_then(|(_, v)| if let ConstValue::String(s) = v { Some(s.to_string()) } else { None });
-    Some(Experimentality { marker, is_error, message, from_supertype: false })
+    Some(Experimentality { marker, is_error, message, from_supertype: false, supertype_name: None })
 }
 
 fn add_from_annotations(ctx: &CheckerContext<'_>, annotations: &[AnnotationValue], out: &mut Vec<Experimentality>) {
@@ -174,12 +185,37 @@ fn callable_experimentalities(ctx: &CheckerContext<'_>, c: CallableSymbol, from_
             }
         }
     }
+    // The property of a data class `componentN` function.
+    if c.kind() == CallableKind::Function {
+        if let Some(property) = component_property(ctx, c) {
+            callable_experimentalities(ctx, property, false, out, visited);
+        }
+    }
     if from_setter {
         if let Some(s) = d.accessors.get().and_then(|a| a.setter) {
             callable_experimentalities(ctx, s, false, out, visited);
         }
     }
     add_from_annotations(ctx, annotations_of_callable(c), out);
+}
+
+/// `DataClassResolver.isComponentLike` / `getComponentIndex` and the declared property named
+/// like the primary constructor parameter of that index.
+fn component_property(ctx: &CheckerContext<'_>, c: CallableSymbol) -> Option<CallableSymbol> {
+    use ktrs_sema::hir::{ClassKind, DeclKind};
+    use ktrs_sema::symbols::Origin;
+    let index: usize = c.name().as_str().strip_prefix("component")?.parse().ok()?;
+    let class = c.data().dispatch_class.and_then(|id| ctx.r.class_like(ctx.session, id))?;
+    if !ctx.r.class_status(class).has(ktrs_sema::symbols::status_flags::DATA) || ctx.r.class_kind(class) != Some(ClassKind::Class) {
+        return None;
+    }
+    let members = class.data().members.get()?;
+    let primary = members.constructors.iter().copied().find(|k| match k.data().origin {
+        Origin::Source { file, decl, .. } => matches!(&ctx.r.hir_file(file).decl(decl).kind, DeclKind::Constructor(k) if k.is_primary),
+        _ => false,
+    })?;
+    let name = primary.data().signature.get()?.value_parameters.get(index.checked_sub(1)?)?.name;
+    members.callables.get(&name)?.iter().copied().find(|m| m.kind() == CallableKind::Property && m.data().dispatch_class == Some(class.class_id()))
 }
 
 /// Whether `annotations` opt in to `marker` (`@Marker` or `@OptIn(Marker::class)`).
@@ -217,8 +253,10 @@ fn is_acceptable(ctx: &CheckerContext<'_>, arena: Option<Arena<'_>>, e: &Experim
         if c.decl.annotations.iter().any(|a| annotation_call_accepts(ctx, a, c.arena.expr(*a), e.marker)) {
             return true;
         }
-        // Generated declarations do not need opt-in (`isImplicitDeclaration`).
-        if !c.decl.source.is_real() && !matches!(c.decl.source.kind, SrcKind::Desugared(Desugaring::PropertyFromParameter)) {
+        // Generated declarations do not need opt-in (`isImplicitDeclaration`: an origin other
+        // than `Source`; implicit constructors, default accessors and enum initializers are
+        // source declarations).
+        if matches!(c.decl.source.kind, SrcKind::Desugared(Desugaring::DataClassComponentFunction | Desugaring::DataClassCopyFunction | Desugaring::ClassDelegationField)) {
             return true;
         }
     }
@@ -263,6 +301,11 @@ fn annotation_call_accepts(ctx: &CheckerContext<'_>, _id: &ktrs_sema::hir::ExprI
 }
 
 fn report(ctx: &CheckerContext<'_>, arena: Option<Arena<'_>>, experimentalities: &[Experimentality], source: ktrs_sema::hir::Source, reporter: &mut Reporter<'_>) {
+    report_not_accepted(ctx, arena, experimentalities, source, false, reporter)
+}
+
+/// `reportNotAcceptedExperimentalities`.
+fn report_not_accepted(ctx: &CheckerContext<'_>, arena: Option<Arena<'_>>, experimentalities: &[Experimentality], source: ktrs_sema::hir::Source, errors_as_deprecation_warnings: bool, reporter: &mut Reporter<'_>) {
     for e in experimentalities {
         if is_acceptable(ctx, arena, e) {
             continue;
@@ -281,11 +324,15 @@ fn report(ctx: &CheckerContext<'_>, arena: Option<Arena<'_>>, experimentalities:
             reporter.report(source, if e.is_error { "OPT_IN_TO_INHERITANCE_ERROR" } else { "OPT_IN_TO_INHERITANCE" }, vec![fq, message]);
             continue;
         }
+        // `OptInUsagesDiagnosticMessageProviderForDeprecation` for an error reported as a warning.
+        let deprecation = e.is_error && errors_as_deprecation_warnings;
         let message = match &e.message {
             Some(m) if !m.trim().is_empty() => m.clone(),
+            _ if deprecation => format!("This declaration needs opt-in. Its usage {verb} be marked with '@{fq}' or '@OptIn({fq}::class)'. This will become an error in future releases"),
             _ => format!("This declaration needs opt-in. Its usage {verb} be marked with '@{fq}' or '@OptIn({fq}::class)'"),
         };
-        reporter.report(source, if e.is_error { "OPT_IN_USAGE_ERROR" } else { "OPT_IN_USAGE" }, vec![fq, message]);
+        let factory = if e.is_error && !deprecation { "OPT_IN_USAGE_ERROR" } else { "OPT_IN_USAGE" };
+        reporter.report(source, factory, vec![fq, message]);
     }
 }
 
@@ -300,7 +347,7 @@ pub fn opt_in_usage_access_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, r
         }
     }
     let callee = match &e.expr.kind {
-        ExprKind::QualifiedAccess { callee, .. } | ExprKind::Call { callee, .. } | ExprKind::CallableReference { callee, .. } => callee,
+        ExprKind::QualifiedAccess { callee, .. } | ExprKind::Call { callee, .. } | ExprKind::CallableReference { callee, .. } | ExprKind::ComponentCall { callee, .. } => callee,
         ExprKind::Assignment { lvalue, .. } => match &e.at(*lvalue).expr.kind {
             ExprKind::QualifiedAccess { callee, .. } => {
                 let Reference::ResolvedNamed { symbol: ResolvedSymbol::Callable(c), .. } = callee else { return };
@@ -310,12 +357,18 @@ pub fn opt_in_usage_access_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, r
             }
             _ => return,
         },
-        ExprKind::DelegatedConstructorCall { callee, .. } => {
+        ExprKind::DelegatedConstructorCall { callee, callee_source, .. } => {
             // Class experimentalities are reported on the constructed type ref.
-            let Reference::ResolvedNamed { symbol: ResolvedSymbol::Callable(c), source, .. } = callee else { return };
+            let Reference::ResolvedNamed { symbol: ResolvedSymbol::Callable(c), .. } = callee else { return };
             let mut out = Vec::new();
-            add_from_annotations(ctx, annotations_of_callable(*c), &mut out);
-            report(ctx, Some(e.arena), &out, *source, reporter);
+            let from_enum = c.data().dispatch_class.and_then(|id| ctx.r.class_like(ctx.session, id)).is_some_and(|k| ctx.r.class_kind(k) == Some(ktrs_sema::hir::ClassKind::EnumClass));
+            if from_enum {
+                // `isFromEnumClass`: no type ref reports the class.
+                callable_experimentalities(ctx, *c, false, &mut out, &mut Vec::new());
+            } else {
+                add_from_annotations(ctx, annotations_of_callable(*c), &mut out);
+            }
+            report(ctx, Some(e.arena), &out, *callee_source, reporter);
             return;
         }
         _ => return,
@@ -332,6 +385,120 @@ pub fn opt_in_usage_access_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, r
             report(ctx, Some(e.arena), &out, e.expr.source, reporter);
         }
         ResolvedSymbol::TypeParameter(_) => {}
+    }
+}
+
+/// `FirOptInUsageQualifierChecker.checkNotAcceptedExperimentalities`: the experimentalities
+/// found only through the companion object the qualifier stands for are errors since
+/// `ReportOptInUsageOnCompanionObjectAccesses`, warnings before.
+pub fn opt_in_usage_qualifier_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, reporter: &mut Reporter<'_>) {
+    use crate::checkers::features::{supports, ReportDeprecatedCompanionInDelegation, ReportOptInUsageOnCompanionObjectAccesses};
+    let ExprKind::ResolvedQualifier(q) = &e.expr.kind else { return };
+    let Some(symbol) = q.symbol else { return };
+    let mut visited = Vec::new();
+    let mut all = Vec::new();
+    class_experimentalities(ctx, symbol, &mut all, &mut visited);
+    let hard = all.len();
+    if let Some(companion) = q.accessed_object.filter(|_| q.resolved_to_companion_object) {
+        class_experimentalities(ctx, companion, &mut all, &mut visited);
+    }
+    // An implicit qualifier (the object of a statically imported member) has the source of
+    // the access it is the receiver of.
+    let source = if e.expr.source.node.is_none() {
+        let Some(parent) = ctx.containing_exprs.len().checked_sub(2).map(|i| e.at(ctx.containing_exprs[i])) else { return };
+        parent.expr.source
+    } else {
+        e.expr.source
+    };
+    report(ctx, Some(e.arena), &all[..hard], source, reporter);
+    if all.len() > hard {
+        let recently_fixed = || {
+            e.arena.body_id().is_some_and(|body| {
+                q.non_fatal_diagnostics.iter().any(|x| matches!(ctx.bodies.cone(body, *x), Some(crate::body::cone::ConeDiagnostic::ResolvedToCompanionObjectWasRecentlyFixed)))
+            })
+        };
+        let as_warnings = !supports(ctx.language(), ReportOptInUsageOnCompanionObjectAccesses) || !supports(ctx.language(), ReportDeprecatedCompanionInDelegation) && recently_fixed();
+        report_not_accepted(ctx, Some(e.arena), &all[hard..], source, as_warnings, reporter);
+    }
+}
+
+/// `FirOptInEnumEntryChecker`: an entry without initializer calls the primary constructor.
+pub fn opt_in_enum_entry_checker(ctx: &CheckerContext<'_>, d: &crate::checkers::context::DeclNode<'_>, reporter: &mut Reporter<'_>) {
+    use ktrs_sema::hir::DeclKind;
+    use ktrs_sema::symbols::Origin;
+    let DeclKind::EnumEntry { initializer: None, .. } = &d.decl.kind else { return };
+    let Some(class) = d.callable().and_then(|c| c.data().dispatch_class).and_then(|id| ctx.r.class_like(ctx.session, id)) else { return };
+    let Some(members) = class.data().members.get() else { return };
+    let primary = members.constructors.iter().copied().find(|k| match k.data().origin {
+        Origin::Source { file, decl, .. } => matches!(&ctx.r.hir_file(file).decl(decl).kind, DeclKind::Constructor(k) if k.is_primary),
+        _ => false,
+    });
+    let Some(primary) = primary else { return };
+    let mut out = Vec::new();
+    add_from_annotations(ctx, annotations_of_callable(primary), &mut out);
+    if !crate::checkers::features::supports(ctx.language(), crate::checkers::features::CheckOptInOnPureEnumEntries) {
+        out.iter_mut().for_each(|e| e.is_error = false);
+    }
+    report(ctx, Some(d.arena), &out, d.decl.source, reporter);
+}
+
+/// `FirOverrideChecker.checkOverriddenExperimentalities` and
+/// `reportNotAcceptedOverrideExperimentalities`: the markers on the overridden members that
+/// the override neither carries nor opts in to.
+pub(crate) fn check_overridden_experimentalities(
+    ctx: &CheckerContext<'_>,
+    arena: Arena<'_>,
+    member: CallableSymbol,
+    decl: &ktrs_sema::hir::Decl,
+    class_decl: &ktrs_sema::hir::Decl,
+    class: ClassSymbol,
+    overridden: &[CallableSymbol],
+    reporter: &mut Reporter<'_>,
+) {
+    let mut out: Vec<Experimentality> = Vec::new();
+    for &o in overridden {
+        let unwrapped: &[CallableSymbol] = if crate::member_scopes::is_intersection_override(o) { &o.data().intersections } else { std::slice::from_ref(&o) };
+        for &o in unwrapped {
+            let class_name = o.data().id.class.map(|c| c.short_name());
+            for a in annotations_of_callable(o) {
+                if let Some(e) = marker_experimentality(ctx, a.class_id) {
+                    if !out.contains(&e) {
+                        out.push(Experimentality { supertype_name: class_name, ..e });
+                    }
+                }
+            }
+        }
+    }
+    if out.is_empty() {
+        return;
+    }
+    // `symbol.isExperimentalityAcceptable`: the override's own annotations, those of its
+    // primary constructor parameter, or a generated declaration.
+    let parameter = match &decl.kind {
+        ktrs_sema::hir::DeclKind::Property(p) => p.from_parameter.map(|id| arena.decl(id)),
+        _ => None,
+    };
+    for e in &out {
+        let own = annotations_accept(annotations_of_callable(member), e.marker)
+            || decl.annotations.iter().any(|a| annotation_call_accepts(ctx, a, arena.expr(*a), e.marker))
+            || parameter.is_some_and(|p| p.annotations.iter().any(|a| annotation_call_accepts(ctx, a, arena.expr(*a), e.marker)))
+            || matches!(decl.source.kind, SrcKind::Desugared(Desugaring::DataClassComponentFunction | Desugaring::DataClassCopyFunction));
+        // The containing class is the innermost annotation container of the override.
+        let in_class = annotations_accept(annotations_of_class(class), e.marker) || class_decl.annotations.iter().any(|a| annotation_call_accepts(ctx, a, arena.expr(*a), e.marker));
+        if own || in_class || is_acceptable(ctx, Some(arena), e) {
+            continue;
+        }
+        let fq = e.marker.as_fq_name().as_string();
+        let verb = if e.is_error { "must" } else { "should" };
+        // `OptInNames.buildOverrideMessage`.
+        let supertype = e.supertype_name.map(|n| n.as_str().to_string()).unwrap_or_else(|| "???".into());
+        let marker_message = match e.message.as_deref().filter(|m| !m.trim().is_empty()) {
+            Some(m) if m.ends_with('.') => format!("{m} "),
+            Some(m) => format!("{m}. "),
+            None => String::new(),
+        };
+        let message = format!("Base declaration of supertype '{supertype}' needs opt-in. {marker_message}The declaration override {verb} be annotated with '@{fq}' or '@OptIn({fq}::class)'");
+        reporter.report(decl.source, if e.is_error { "OPT_IN_OVERRIDE_ERROR" } else { "OPT_IN_OVERRIDE" }, vec![fq, message]);
     }
 }
 

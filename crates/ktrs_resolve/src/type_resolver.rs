@@ -474,7 +474,8 @@ impl<'a> TypeResolver<'a> {
         if t.ty.is_error() {
             return None;
         }
-        if t.ty.attrs().abbreviation.is_some() {
+        // Also an annotation type that is not a class (a type parameter), for NOT_A_CLASS.
+        if t.ty.attrs().abbreviation.is_some() || t.ty.class_id().is_none() {
             self.aliased_annotation_types.push((annotation, t.ty));
         }
         t.ty.class_id()

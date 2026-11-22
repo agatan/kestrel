@@ -24,6 +24,7 @@ pub mod mixed_functional_types;
 pub mod multiple_defaults;
 pub mod modifier;
 pub mod not_implemented;
+pub mod object_constructor;
 pub mod open_member;
 pub mod published_api;
 pub mod repeatable_annotations;
@@ -38,12 +39,14 @@ pub mod property_hides_java_field;
 pub mod property_initialization;
 pub mod type_constraints;
 pub mod type_parameter_bounds;
+pub mod type_parameter_graphs;
 
 pub mod unused_expression;
 
 pub mod constructor_delegation;
 pub mod supertypes;
 pub mod tailrec;
+pub mod type_alias;
 
 pub mod class_kinds;
 pub mod value_class;

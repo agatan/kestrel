@@ -47,7 +47,7 @@ fn check_underscore(ctx: &CheckerContext<'_>, source: Source, is_expression: boo
 
 /// `checkTypeRefForUnderscore`; `ty`: the resolved type of the ref (an unresolved ref is a
 /// `FirErrorTypeRef`, which is not checked).
-fn check_type_ref(ctx: &CheckerContext<'_>, arena: Arena<'_>, type_ref: TypeRefId, ty: Option<ktrs_sema::types::TypeId>, reporter: &mut Reporter<'_>) {
+pub(crate) fn check_type_ref(ctx: &CheckerContext<'_>, arena: Arena<'_>, type_ref: TypeRefId, ty: Option<ktrs_sema::types::TypeId>, reporter: &mut Reporter<'_>) {
     let tr = arena.type_ref(type_ref);
     let Some(ty) = tr.ty.or(ty).filter(|t| !t.is_error()) else { return };
     let TypeRefKind::User { qualifier, .. } = &tr.kind else { return };

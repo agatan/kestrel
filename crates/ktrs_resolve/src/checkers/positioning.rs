@@ -888,6 +888,12 @@ impl P<'_> {
                     return self.range(self.declaration_name_start(n), id);
                 }
             }
+            // The reference of an enum entry (its constructor call) is its name.
+            ENUM_ENTRY => {
+                if let Some(id) = self.name_identifier(n) {
+                    return self.el(id);
+                }
+            }
             _ => {}
         }
         let mut result = match self.kind(n) {

@@ -1,0 +1,7 @@
+error: 2:19 [TYPEALIAS_EXPANDS_TO_ARRAY_OF_NOTHINGS] Type alias expanded to malformed type 'Array<Nothing>'.
+error: 5:16 [UNSUPPORTED] 'Array<Nothing>' is an invalid array type.
+error: 6:16 [UNSUPPORTED] 'Array<Nothing?>' is not supported on the JVM.
+error: 8:25 [UNSUPPORTED] 'Array<Nothing>' is an invalid array type.
+error: 14:19 [UNSUPPORTED] Expression cannot have a type of 'Array<Nothing>'.
+error: 15:17 [UNSUPPORTED] 'Array<Nothing?>' is not supported on the JVM.
+error: 15:30 [REIFIED_TYPE_FORBIDDEN_SUBSTITUTION] Cannot use 'Nothing' as reified type parameter.

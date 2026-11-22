@@ -1,5 +1,6 @@
 //! Type checkers (`FirResolvedTypeRefChecker`s).
 
+pub mod array_of_nothing;
 pub mod definitely_not_nullable;
 pub mod function_type_parameters;
 pub mod modifiers;
