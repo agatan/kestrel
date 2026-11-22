@@ -967,7 +967,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/delegation/Delegation_D
 VERDICT missed-error compiler/testData/diagnostics/tests/destructuring/parensShortFormWithInitializerWithoutLf.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/diagnostics/javaInheritsPrivateKtClass2.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/diagnostics/javaInheritsPrivateKtClassEnabled.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/generics/innerClasses/implicitArguments/inStaticScope.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/inference/pcla/assignmentOperatorAmbiguity.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/inference/pcla/bothReceiverAndValueParameterNotFixed.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/inference/pcla/issues/kt59426.kt x1

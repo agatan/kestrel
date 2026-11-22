@@ -32,6 +32,7 @@ pub mod repeatable_annotations;
 pub mod context_parameters;
 pub mod small_checkers;
 pub mod operator_modifier;
+pub mod outer_class_arguments;
 pub mod overrides;
 pub mod property_accessors;
 pub mod property_field_type;

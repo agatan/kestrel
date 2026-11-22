@@ -132,7 +132,7 @@ pub fn cone_diag_to_diagnostic(r: &Resolver, session: SessionId, file: FileId, s
 }
 
 /// `RENDER_CLASS_OR_OBJECT_NAME_QUOTED`: `class 'Inner'` (short name).
-fn outer_class_arguments_required(c: ktrs_sema::symbols::ClassSymbol) -> String {
+pub(crate) fn outer_class_arguments_required(c: ktrs_sema::symbols::ClassSymbol) -> String {
     use ktrs_sema::hir::ClassKind;
     let st = c.data().status.get().copied();
     let prefix = match c.data().like {
