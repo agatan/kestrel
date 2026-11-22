@@ -182,6 +182,16 @@ blocking.**
   FirNonExpansiveInheritanceRestrictionChecker, FirAnyTypeAliasChecker, `_` parameters in the local
   scope, `@Suppress` names as constants, DONT_WARN_ON_ERROR_SUPPRESSION. Blessed, open: two FN
   TYPEALIAS_SHOULD_EXPAND_TO_CLASS in `classLiteral/typealiases.kt`.
+- **False-error branch finished and merged (d652a05c).** All 20 false-error tests fixed at their
+  cause, none skipped; public corpus as projects.tsv (release build of the branch head, models and
+  kotlinc logs reused). Also from it: `a.b.c.D<String, Int>::foo` kept its type arguments (a real
+  false error behind the `unmarked-error` label), VALUE_CLASS_WITHOUT_JVM_INLINE_ANNOTATION at the
+  `value` keyword. Not measured: `ReturnTypeSlot` adds 8 bytes per callable symbol (RSS on a large
+  project). Open: parameter types of anonymous function signatures are not substituted after PCLA.
+- **Running (three agents):** `t3/checker-missed-errors` (the 86 misses except inference),
+  `t3/conformance-diagnostic-positions` (checkers.txt FP 58 / FN 422), "Stable body FP, crashes,
+  inference misses" (from d652a05c: stable.txt FP 109, the CRASH lines, 11 PCLA / inference /
+  control-flow misses).
 - The rate limit is account-wide and long: runs of about an hour on 2026-11-18 (four), 11-21 (one)
   and 11-23; the coordinator thread is limited too, so the scheduled resume (now every 6 hours)
   only helps when the limit has reset. Two agents doing the same fix is the cost of overlapping
