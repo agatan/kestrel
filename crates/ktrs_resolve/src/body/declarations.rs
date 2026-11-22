@@ -498,6 +498,9 @@ impl BodyResolver {
         }
         let modifiers = self.arena.decls[d.idx()].modifiers;
         let mut status = super::locals::local_status(modifiers, true, None);
+        if let Some(modality) = self.local_member_default_modality(&self.arena.decls[d.idx()].clone(), Some(class)) {
+            status.modality = modality;
+        }
         let data = sym.data();
         let mut probe_data = ktrs_sema::symbols::CallableData::new(CallableKind::Function, data.id, data.origin);
         probe_data.dispatch_class = data.dispatch_class;

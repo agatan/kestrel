@@ -84,6 +84,35 @@ pub fn local_status(m: Modifiers, is_member_of_local_class: bool, class_kind: Op
 }
 
 impl BodyResolver {
+    /// `FirStatusResolver.resolveModality` of a member of a local class without a modality
+    /// modifier: a member of an interface is open with a body and abstract without one (final
+    /// when private), an `override` member is open. `None`: the modality of `local_status`.
+    pub(super) fn local_member_default_modality(&self, d: &ktrs_sema::hir::Decl, container: Option<ClassSymbol>) -> Option<Modality> {
+        let m = d.modifiers;
+        if !matches!(d.kind, DeclKind::Function(_) | DeclKind::Property(_)) || m.has(Modifiers::STATIC) {
+            return None;
+        }
+        if m.has(Modifiers::SEALED) || m.has(Modifiers::ABSTRACT) || m.has(Modifiers::OPEN) || m.has(Modifiers::FINAL) {
+            return None;
+        }
+        let in_interface = container.is_some_and(|c| c.data().like == ktrs_sema::symbols::ClassLikeKind::Class(ClassKind::Interface));
+        if in_interface {
+            if m.has(Modifiers::PRIVATE) {
+                return Some(Modality::Final);
+            }
+            let has_body = match &d.kind {
+                DeclKind::Function(f) => f.body.is_some(),
+                DeclKind::Property(p) => {
+                    let accessor_body = |a: Option<DeclId>| a.is_some_and(|a| matches!(&self.arena.decls[a.idx()].kind, DeclKind::PropertyAccessor(x) if x.body.is_some()));
+                    p.initializer.is_some() || accessor_body(p.getter) || accessor_body(p.setter)
+                }
+                _ => true,
+            };
+            return Some(if has_body { Modality::Open } else { Modality::Abstract });
+        }
+        m.has(Modifiers::OVERRIDE).then_some(Modality::Open)
+    }
+
     fn local_origin(&self, decl: DeclId) -> Origin {
         Origin::Local { session: self.session, file: self.file.id, body: self.body_id.expect("local declaration outside a body"), decl }
     }
@@ -206,6 +235,9 @@ impl BodyResolver {
         data.dispatch_class = dispatch_class;
         data.type_parameters = self.create_local_type_parameters(&tps);
         let mut status = local_status(d.modifiers, is_member, None);
+        if let Some(modality) = self.local_member_default_modality(&d, dispatch_class.filter(|_| is_member).and_then(local_class)) {
+            status.modality = modality;
+        }
         if let DeclKind::Property(p) = &d.kind {
             if p.is_var {
                 status.flags |= sf::IS_VAR;
