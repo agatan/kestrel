@@ -167,6 +167,25 @@ blocking.**
 - **Next level started: "Diagnostic-level parity, checker suite"** (worktree from 7083df5f): the
   317 FP / 734 FN lines; INITIALIZER_TYPE_MISMATCH (202 FP / 193 FN) and ASSIGNMENT_TYPE_MISMATCH
   (34 / 33) are one positioning cause to be established with kotlinc itself.
+- **Integration merge 2026-11-23 (baseline commit after 575e2745's merge): current headline. No
+  false-error test is left.** Checker suite, 9,161 tests run, 0 panicked, measured on the merged
+  tree: kotlinc accepts 4,264, **ktrs false errors 0**; kotlinc rejects 4,657, **ktrs misses 86
+  (1.85%)**; agreement 99.04%. FP 58 / FN 422 / CRASH 1 (was 317 / 734 / 5); body 1,834 / 1,230 / 3;
+  stable 109 / 520 / 3. Workspace 6,340 passed, everyday corpus 0 false alarms. **Not run on this
+  tree: public corpus, mutants.** What did it: the suites score positions with the strategies of
+  the test data's release (ASSIGNMENT_TYPE_MISMATCH / INITIALIZER_TYPE_MISMATCH mark `=` before
+  2.5: about 460 lines; found independently by two agents, same fix); PCLA semi-fixation for
+  overload resolution by lambda return type, PCLA declarations substituted after completion,
+  `holdsIn` contract effects, smart casts on every call result (`addSmartcastIfNeeded`), stub and
+  error types in overload specificity; opt-in on qualifiers / enum entries / overrides / componentN,
+  FirObjectConstructorChecker, FirFiniteBoundRestrictionChecker,
+  FirNonExpansiveInheritanceRestrictionChecker, FirAnyTypeAliasChecker, `_` parameters in the local
+  scope, `@Suppress` names as constants, DONT_WARN_ON_ERROR_SUPPRESSION. Blessed, open: two FN
+  TYPEALIAS_SHOULD_EXPAND_TO_CLASS in `classLiteral/typealiases.kt`.
+- The rate limit is account-wide and long: runs of about an hour on 2026-11-18 (four), 11-21 (one)
+  and 11-23; the coordinator thread is limited too, so the scheduled resume (now every 6 hours)
+  only helps when the limit has reset. Two agents doing the same fix is the cost of overlapping
+  briefs: keep the areas disjoint.
 - **Running (three agents, same threads as before, each resumed on 2026-11-21 with uncommitted
   work in its worktree):** `t3/conformance-test-environment` (inference misses),
   `t3/fix-conformance-false-errors` (the last 18 false errors: PCLA, extended contracts),
