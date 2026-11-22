@@ -317,9 +317,26 @@ pub struct ClassMembers {
 
 static CLASSES: LazyLock<Arena<ClassData>> = LazyLock::new(Arena::new);
 
+/// Nested and local classes with type parameters, by class id: what a renderer needs to print a
+/// type of an inner class with its outer type arguments on the outer classes. The last symbol
+/// allocated for an id wins; declarations of one id in several sessions have the same shape in
+/// practice.
+static GENERIC_NESTED_CLASSES: LazyLock<parking_lot::RwLock<FxHashMap<ClassId, ClassSymbol>>> = LazyLock::new(Default::default);
+
 impl ClassSymbol {
     pub fn alloc(data: ClassData) -> ClassSymbol {
-        ClassSymbol::new(CLASSES.alloc(data))
+        let id = data.class_id;
+        let register = !data.type_parameters.is_empty() && (id.is_nested() || id.is_local());
+        let symbol = ClassSymbol::new(CLASSES.alloc(data));
+        if register {
+            GENERIC_NESTED_CLASSES.write().insert(id, symbol);
+        }
+        symbol
+    }
+
+    /// A nested or local class with type parameters that has this id.
+    pub fn generic_nested(id: ClassId) -> Option<ClassSymbol> {
+        GENERIC_NESTED_CLASSES.read().get(&id).copied()
     }
     #[inline]
     pub fn data(self) -> &'static ClassData {
