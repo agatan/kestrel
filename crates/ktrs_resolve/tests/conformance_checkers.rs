@@ -518,6 +518,7 @@ const FACTORIES: &[&str] = &[
     "UNSUPPORTED",
     // FirPrivateToThisAccessChecker; visibility errors of resolution
     "INVISIBLE_REFERENCE",
+    "INVISIBLE_ABSTRACT_MEMBER_FROM_SUPER_ERROR",
     "INVISIBLE_REFERENCE_WARNING",
     // FirFunctionReturnTypeMismatchChecker and others; unstable smart casts of resolution
     "SMARTCAST_IMPOSSIBLE",

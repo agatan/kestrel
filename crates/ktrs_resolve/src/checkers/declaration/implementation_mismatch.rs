@@ -241,12 +241,15 @@ fn check_different_names_for_the_same_parameter(ctx: &CheckerContext<'_>, _class
 }
 
 /// `isVisibleInClass`: not private, package-private only in the class's package, internal only
-/// in the class's module.
-fn is_visible_in_class(class: ClassSymbol, c: CallableSymbol) -> bool {
+/// where the class's module sees the internals of the member's (`canSeeInternalsOf`).
+pub(crate) fn is_visible_in_class(ctx: &CheckerContext<'_>, class: ClassSymbol, c: CallableSymbol) -> bool {
     match status(c).visibility {
         Visibility::Private | Visibility::PrivateToThis => false,
         Visibility::PackagePrivate | Visibility::ProtectedAndPackage => member_scopes::containing_class_lookup_tag(c).is_some_and(|o| o.package() == class.class_id().package()),
-        Visibility::Internal => c.data().origin.session().is_some_and(|s| Some(s) == class.data().origin.session()),
+        Visibility::Internal => match (c.data().origin.session(), class.data().origin.session()) {
+            (Some(member), Some(user)) => member == user || ctx.r.session(user).friends.contains(&member),
+            _ => false,
+        },
         _ => true,
     }
 }
@@ -269,7 +272,7 @@ fn check_conflicting_members(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, class: 
             all.push(*p);
         }
     }
-    all.retain(|c| is_visible_in_class(class, *c));
+    all.retain(|c| is_visible_in_class(ctx, class, *c));
     // Group by (context parameter types, receiver type, value parameter types of functions).
     type Key = (Vec<TypeId>, Option<TypeId>, Option<Vec<TypeId>>);
     let key = |c: CallableSymbol| -> Option<Key> {

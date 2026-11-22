@@ -1,0 +1,2 @@
+error: 24:36 [INVISIBLE_REFERENCE] Cannot access 'companion object Companion : Any': it is private in 'everyday.visibility.Registry'.
+error: 24:65 [INVISIBLE_REFERENCE] Cannot access 'object Defaults : Any': it is private in 'everyday.visibility.Settings.Companion'.

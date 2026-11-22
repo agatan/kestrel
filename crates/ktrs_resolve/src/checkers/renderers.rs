@@ -250,7 +250,72 @@ impl TypeRenderer {
         }
     }
 
+    /// `FirAdaptiveTypeRenderingKey.appendClassLikeTemplate`: the type arguments of an inner
+    /// class of generic classes go to the classes that declare the parameters
+    /// (`Baz<E, F, C, D, A, B>` is `Foo<A, B>.Bar<C, D>.Baz<E, F>`). `None` when the class has
+    /// no outer type parameters to place.
+    fn render_inner_class(&self, class: ClassId, args: &[Projection], out: &mut String) -> Option<()> {
+        if !self.adaptive || args.is_empty() || !(class.is_nested() || class.is_local()) {
+            return None;
+        }
+        let symbol = ktrs_sema::symbols::ClassSymbol::generic_nested(class)?;
+        let parameters = &symbol.data().type_parameters;
+        if parameters.len() != args.len() {
+            return None;
+        }
+        // Innermost first: the class, then its containing classes.
+        let mut chain = vec![class];
+        while let Some(outer) = chain.last().and_then(|c| c.outer()) {
+            chain.push(outer);
+        }
+        if chain.len() < 2 {
+            return None;
+        }
+        let owned_by = |id: ClassId| {
+            parameters.iter().filter(|p| matches!(p.data().owner.get(), Some(ktrs_sema::symbols::TypeParamOwner::Class(c)) if c.class_id() == id)).count()
+        };
+        // (first placeholder, number of own type arguments), innermost first.
+        let mut ranges = Vec::with_capacity(chain.len());
+        let mut next = 0;
+        for (i, id) in chain.iter().enumerate() {
+            // The outermost class of a local class also takes the type parameters captured
+            // from the containing function.
+            let count = if i + 1 == chain.len() && id.is_local() { args.len() - next } else { owned_by(*id) };
+            ranges.push((next, count));
+            next += count;
+        }
+        if next != args.len() || ranges[0].1 == args.len() {
+            return None;
+        }
+        if self.ambiguous.contains(&class) {
+            let pkg = class.package();
+            out.push_str(&if pkg.is_root() { "<root>".to_string() } else { pkg.as_string() });
+            out.push('.');
+        }
+        for (i, id) in chain.iter().enumerate().rev() {
+            out.push_str(id.short_name().as_str());
+            let (start, count) = ranges[i];
+            if count != 0 {
+                out.push('<');
+                for (n, a) in args[start..start + count].iter().enumerate() {
+                    if n > 0 {
+                        out.push_str(", ");
+                    }
+                    self.render_projection(*a, out);
+                }
+                out.push('>');
+            }
+            if i != 0 {
+                out.push('.');
+            }
+        }
+        Some(())
+    }
+
     fn render_class(&self, class: ClassId, args: &[Projection], out: &mut String) {
+        if self.render_inner_class(class, args, out).is_some() {
+            return;
+        }
         out.push_str(&self.class_name(class));
         if !args.is_empty() {
             out.push('<');

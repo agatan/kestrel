@@ -1,0 +1,1 @@
+error: Use.kt:6:1 [INVISIBLE_ABSTRACT_MEMBER_FROM_SUPER_ERROR] 'UpperCaseHandler' inherits invisible abstract member:

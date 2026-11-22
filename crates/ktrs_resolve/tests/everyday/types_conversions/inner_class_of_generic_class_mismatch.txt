@@ -1,0 +1,3 @@
+error: 14:21 [INITIALIZER_TYPE_MISMATCH] Initializer type mismatch: expected 'Int', actual 'Holder<T (of fun <T> describe), T (of fun <T> describe)>'.
+error: 19:20 [INITIALIZER_TYPE_MISMATCH] Initializer type mismatch: expected 'Int', actual 'Table<Int>.Row<String>'.
+error: 20:52 [INITIALIZER_TYPE_MISMATCH] Initializer type mismatch: expected 'Table<Int>.Row<String>.Cell<Boolean>', actual 'Table<Int>.Row<String>'.

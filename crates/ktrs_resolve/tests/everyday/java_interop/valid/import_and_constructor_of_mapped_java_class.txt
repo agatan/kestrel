@@ -1,0 +1,6 @@
+warning: 4:8 [PLATFORM_CLASS_MAPPED_TO_KOTLIN] This class is not recommended for use in Kotlin. Use 'kotlin.collections.List' instead.
+warning: 5:8 [PLATFORM_CLASS_MAPPED_TO_KOTLIN] This class is not recommended for use in Kotlin. Use 'kotlin.collections.Iterable' instead.
+warning: 8:19 [PLATFORM_CLASS_MAPPED_TO_KOTLIN] This class is not recommended for use in Kotlin. Use 'kotlin.collections.List' instead.
+warning: 8:40 [PLATFORM_CLASS_MAPPED_TO_KOTLIN] This class is not recommended for use in Kotlin. Use 'kotlin.collections.Iterable' instead.
+warning: 14:26 [PLATFORM_CLASS_MAPPED_TO_KOTLIN] This class is not recommended for use in Kotlin. Use 'kotlin.String' instead.
+warning: 14:55 [PLATFORM_CLASS_MAPPED_TO_KOTLIN] This class is not recommended for use in Kotlin. Use 'kotlin.String' instead.
