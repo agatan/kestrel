@@ -256,6 +256,7 @@ impl BodyResolver {
                 }
             }
         };
+        self.cfa_access_in_do_while_condition(result);
         self.add_smartcast_if_needed(result, &mode)
     }
 
