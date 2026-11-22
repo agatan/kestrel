@@ -1417,25 +1417,36 @@ impl BodyResolver {
             Some(e) => ResolutionMode::with_expected_type(e),
             None => ResolutionMode::CONTEXT_DEPENDENT,
         };
-        // Like the arguments of a call (`enterCallArguments(collectionLiteral)`), completed with
-        // the collection literal (it is not resolved as an `arrayOf` call).
-        let lambdas: Vec<crate::dfa::host::DeclKey> = elements
-            .iter()
-            .filter_map(|e| match self.kind(*e) {
-                ExprKind::AnonymousFunction(d) => Some(self.dkey(*d)),
-                _ => None,
-            })
-            .collect();
+        // With an expected element type (`transformCollectionLiteralInAnnotation`:
+        // `transformChildren(withExpectedType(elementType))`) the elements are resolved on their
+        // own, lambdas included: no call-arguments bracket, nothing is postponed. In dependent
+        // mode they are resolved like the arguments of a call
+        // (`enterCallArguments(collectionLiteral)`) and completed with the collection literal (it
+        // is not resolved as an `arrayOf` call).
+        let dependent = matches!(element_mode, ResolutionMode::ContextDependent { .. });
         let cr = self.xref(id);
-        self.with_dfa(|d, h| d.enter_call_arguments(h, cr, true, &lambdas));
+        if dependent {
+            let lambdas: Vec<crate::dfa::host::DeclKey> = elements
+                .iter()
+                .filter_map(|e| match self.kind(*e) {
+                    ExprKind::AnonymousFunction(d) => Some(self.dkey(*d)),
+                    _ => None,
+                })
+                .collect();
+            self.with_dfa(|d, h| d.enter_call_arguments(h, cr, true, &lambdas));
+        }
         let out: Vec<ExprId> = elements.iter().map(|e| self.transform_expr(*e, element_mode.clone())).collect();
-        self.with_dfa(|d, h| d.exit_call_arguments(h));
-        self.with_dfa(|d, h| d.enter_function_call(h, cr));
+        if dependent {
+            self.with_dfa(|d, h| d.exit_call_arguments(h));
+            self.with_dfa(|d, h| d.enter_function_call(h, cr));
+        }
         for &e in &out {
             let e = self.complete_call(e, &ResolutionMode::ContextIndependent, false);
             self.analyze_remaining_lambda_arguments(e);
         }
-        self.with_dfa(|d, h| d.exit_function_call(h, cr, true, true));
+        if dependent {
+            self.with_dfa(|d, h| d.exit_function_call(h, cr, true, true));
+        }
         if let ExprKind::CollectionLiteral { elements } = &mut self.e_mut(id).kind {
             *elements = out.clone().into();
         }
