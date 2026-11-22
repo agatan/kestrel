@@ -490,6 +490,15 @@ fn map_inapplicable_candidate_error(host: &dyn ResolutionHost, candidate: &Candi
         for e in errors.iter().filter(|e| matches!(***e, ConstraintSystemError::OnlyInputTypesDiagnostic { .. })) {
             diagnostics.extend(map_constraint_system_error(host, e, candidate.call_info.call_site.expr(), source, qualified_access_source, &substitute));
         }
+        // An argument the completion found incompatible (a lambda whose parameters do not fit the
+        // function type a type variable was fixed to): ARGUMENT_TYPE_MISMATCH on the argument.
+        for e in errors.iter().filter(|e| matches!(&***e, ConstraintSystemError::NewConstraintError { position, .. } if matches!(position.from(), ConstraintPosition::RegularArgument { .. }))) {
+            for p in map_constraint_system_error(host, e, candidate.call_info.call_site.expr(), source, qualified_access_source, &substitute) {
+                if !diagnostics.iter().any(|x| x.factory == p.factory && x.source == p.source && x.args == p.args) {
+                    diagnostics.push(p);
+                }
+            }
+        }
         // `candidate.errors`: those of the system and of a delegate inference session.
         for e in candidate.errors().iter().filter(|e| e.is_inferred_empty_intersection()) {
             for p in map_constraint_system_error(host, e, candidate.call_info.call_site.expr(), source, qualified_access_source, &substitute) {
