@@ -114,6 +114,7 @@ pub fn not_implemented_override_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'
     let mut names: Vec<_> = scope.callable_names().iter().copied().collect();
     names.sort_by_key(|n| n.as_str());
     let mut not_implemented = Vec::new();
+    let mut invisible = Vec::new();
     let mut ambiguous = Vec::new();
     // `manyImplementationsDelegationSymbols`.
     let mut many_delegates = Vec::new();
@@ -126,7 +127,8 @@ pub fn not_implemented_override_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'
                 return;
             }
             match implementation_status(ctx, s, class, scope, ss.env) {
-                Status::NotImplemented => not_implemented.push(s),
+                Status::NotImplemented if super::implementation_mismatch::is_visible_in_class(ctx, class, s) => not_implemented.push(s),
+                Status::NotImplemented => invisible.push(s),
                 Status::AmbiguouslyInherited => ambiguous.push(s),
                 Status::Other => {}
             }
@@ -166,6 +168,11 @@ pub fn not_implemented_override_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'
         if !other.is_empty() {
             reporter.report(source, "ABSTRACT_CLASS_MEMBER_NOT_IMPLEMENTED", vec![class_name.clone(), names(&other)]);
         }
+    }
+    if !can_have_abstract && !invisible.is_empty() {
+        let prefix = if invisible.len() == 1 { "member:" } else { "members:" };
+        let symbols: String = invisible.iter().map(|s| format!("\n{}", crate::checkers::symbol_renderer::callable(ctx.r, ctx.session, *s))).collect();
+        reporter.report(source, "INVISIBLE_ABSTRACT_MEMBER_FROM_SUPER_ERROR", vec![class.class_id().short_name().as_str().to_string(), format!("{prefix}{symbols}")]);
     }
     for s in &many_delegates {
         reporter.report(source, "MANY_IMPL_MEMBER_NOT_IMPLEMENTED", vec![class_name.clone(), s.name().as_str().into()]);

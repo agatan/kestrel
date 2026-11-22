@@ -406,10 +406,6 @@ FN WRONG_MODIFIER_TARGET compiler/testData/diagnostics/tests/contextParameters/d
 FN WRONG_MODIFIER_TARGET compiler/testData/diagnostics/tests/contextParameters/declarationAndUsages/parameterModifiersOnContextParameter.kt:72 x1
 FN WRONG_MODIFIER_TARGET compiler/testData/diagnostics/tests/contextParameters/diagnostics/inapplicableModifier.kt:90 x1
 FN WRONG_MODIFIER_TARGET compiler/testData/diagnostics/tests/invalidAnnotation.kt:248 x1
-FP ABSTRACT_CLASS_MEMBER_NOT_IMPLEMENTED compiler/testData/diagnostics/tests/visibility/abstractInvisibleMemberFromKotlin.kt:277 x1
-FP ABSTRACT_CLASS_MEMBER_NOT_IMPLEMENTED compiler/testData/diagnostics/tests/visibility/abstractInvisibleMemberFromKotlin.kt:50 x1
-FP ABSTRACT_CLASS_MEMBER_NOT_IMPLEMENTED compiler/testData/diagnostics/tests/visibility/abstractInvisibleMemberFromKotlin.kt:85 x1
-FP ABSTRACT_CLASS_MEMBER_NOT_IMPLEMENTED compiler/testData/diagnostics/testsWithStdLib/annotations/annotationApplicability/jvmName.kt:1884 x1
 FP ASSIGNMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/generics/varProjection/setterProjectedOutNoPlusAssign.kt:281 x1
 FP CANNOT_CHANGE_ACCESS_PRIVILEGE_WARNING compiler/testData/diagnostics/tests/intersectedVisibilitiesPropertyAccessorsAdditionalWarnigns.kt:487 x1
 FP CLASSIFIER_REDECLARATION compiler/testData/diagnostics/tests/sourceCompatibility/noMultiplatformProjects.kt:351 x1
