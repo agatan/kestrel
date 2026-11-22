@@ -1,5 +1,4 @@
 # FP/FN/CRASH lines of the conformance suite (scripts/ci/conformance_ratchet.py); `key xCOUNT`.
-CRASH compiler/testData/diagnostics/tests/lambdaInCallInAnnotation.kt x1
 FN ANNOTATION_ARGUMENT_MUST_BE_CONST compiler/testData/diagnostics/tests/annotations/cycleAnnotationOnProperty.kt:169 x1
 FN ANNOTATION_ARGUMENT_MUST_BE_CONST compiler/testData/diagnostics/tests/annotations/cycleAnnotationOnPropertyField.kt:127 x1
 FN ANNOTATION_ARGUMENT_MUST_BE_CONST compiler/testData/diagnostics/tests/annotations/cycleAnnotationOnPropertyField.kt:276 x1
@@ -471,6 +470,7 @@ FP WRONG_MODIFIER_TARGET compiler/testData/diagnostics/tests/companionExtensions
 FP WRONG_MODIFIER_TARGET compiler/testData/diagnostics/tests/companionExtensions/implicitInvokeLfDisabled.kt:49 x1
 FP WRONG_MODIFIER_TARGET compiler/testData/diagnostics/tests/companionExtensions/implicitInvokeLfDisabled.kt:94 x1
 FP WRONG_MODIFIER_TARGET compiler/testData/diagnostics/testsWithStdLib/properties/backingField/randomWeirdBackingFields.kt:94 x1
+KOTLINC-CRASH compiler/testData/diagnostics/tests/lambdaInCallInAnnotation.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/annotations/JvmSerializableLambdaAnnotation.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/annotations/typeUse/kt46173.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/callableReference/unsupported/syntheticProperties.kt x1

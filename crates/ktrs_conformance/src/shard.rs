@@ -5,7 +5,8 @@
 //! single process over thousands of cases grows to tens of GB. Each child handles
 //! `KTRS_CONFORMANCE_CHUNK` cases (default 100) and exits; at most `KTRS_CONFORMANCE_JOBS`
 //! children (default 2) run at once. A chunk whose child crashes (stack overflow, abort) is
-//! bisected until only the crashing cases are lost; each is reported as a `CRASH` line.
+//! bisected until only the crashing cases are lost; each is reported as a `CRASH` line
+//! (`KOTLINC-CRASH` when released kotlinc stops on the test with the same internal error).
 
 use std::collections::BTreeMap;
 use std::ops::Range;
@@ -221,12 +222,29 @@ pub fn verdict_line(out: &mut Outcome, path: &std::path::Path, kotlinc: KotlincV
     }
 }
 
+/// Upstream tests on which released kotlinc 2.4.21 itself stops with an internal error (exit
+/// code 2, `FileAnalysisException`), with the message of the exception it throws. Each entry was
+/// observed with `scripts/kotlinc.sh 2.4.21 <test file>`. When ktrs stops on such a test with the
+/// same message, the outcomes agree: the case is reported as `KOTLINC-CRASH`, not as a ktrs
+/// `CRASH`. Any other failure of ktrs on these tests is still a `CRASH`.
+const KOTLINC_INTERNAL_ERRORS: &[(&str, &str)] = &[
+    // `@Anno(x = listOf({ it }))`: java.lang.IllegalArgumentException thrown by
+    // `ControlFlowGraphBuilder.exitAnonymousFunctionExpression`'s postponed-lambda exit.
+    ("compiler/testData/diagnostics/tests/lambdaInCallInAnnotation.kt", "control flow graph for anonymous function must be present"),
+];
+
 /// The report line of a case that crashed (a panic, an internal error of one of its files, or a
 /// child process that died on it): one line per case, keyed by its path in
 /// `scripts/ci/conformance_ratchet.py`. Only the first line of `reason` is kept, so that the
 /// report stays one record per line.
 pub fn crash_line(path: &std::path::Path, reason: &str) -> String {
-    format!("CRASH {}: {}\n", path.display(), reason.lines().next().unwrap_or_default())
+    let reason = reason.lines().next().unwrap_or_default();
+    // `x.latestLV.kt` is the same test at the latest language version.
+    let shown = path.display().to_string();
+    let test = shown.replace(".latestLV.kt", ".kt");
+    let kotlinc_too = KOTLINC_INTERNAL_ERRORS.iter().any(|(suffix, message)| test.ends_with(suffix) && reason.ends_with(message));
+    let kind = if kotlinc_too { "KOTLINC-CRASH" } else { "CRASH" };
+    format!("{kind} {shown}: {reason}\n")
 }
 
 impl Outcome {

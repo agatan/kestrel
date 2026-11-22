@@ -1,7 +1,4 @@
 # FP/FN/CRASH lines of the conformance suite (scripts/ci/conformance_ratchet.py); `key xCOUNT`.
-CRASH compiler/testData/diagnostics/tests/collectionLiterals/kt81777/inAnnotationDefaults.latestLV.kt x1
-CRASH compiler/testData/diagnostics/tests/collectionLiterals/stdlibTypes/incorrectCollections.kt x1
-CRASH compiler/testData/diagnostics/tests/lambdaInCallInAnnotation.latestLV.kt x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/annotations/AnnotationForClassTypeParameter.kt:421 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/annotations/AnnotationForClassTypeParameter.kt:662 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/annotations/AnnotationForFunctionTypeParameter.kt:287 x1
@@ -3009,3 +3006,4 @@ FP WRONG_NUMBER_OF_TYPE_ARGUMENTS compiler/testData/diagnostics/tests/collection
 FP WRONG_NUMBER_OF_TYPE_ARGUMENTS compiler/testData/diagnostics/tests/generics/RawTypeInIsExpression.kt:158 x1
 FP WRONG_NUMBER_OF_TYPE_ARGUMENTS compiler/testData/diagnostics/tests/generics/RawTypeInIsPattern.kt:204 x1
 FP WRONG_NUMBER_OF_TYPE_ARGUMENTS compiler/testData/diagnostics/testsWithStdLib/regression/ea65206.kt:67 x1
+KOTLINC-CRASH compiler/testData/diagnostics/tests/lambdaInCallInAnnotation.latestLV.kt x1
