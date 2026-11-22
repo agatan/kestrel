@@ -119,7 +119,7 @@ impl BodyResolver {
                         _ => {}
                     }
                 }
-                E::InapplicableCandidate { candidate: render(&mut std::iter::once(candidate.symbol())), problems }
+                E::InapplicableCandidate { candidate: render(&mut std::iter::once(candidate.symbol())), problems, system_has_contradiction: applicability.is_success() }
             }
             C::Visibility { candidate } => match candidate.symbol() {
                 crate::calls::candidate::CandidateSymbol::Callable(c) => E::Visibility { args: crate::calls::diagnostics::invisible_reference_args(self.r, self.session, crate::checkers::context::Sym::Callable(c)) },
@@ -1588,9 +1588,40 @@ impl ResolutionHost for BodyResolver {
                 default_diagnostics: Vec::new(),
                 extra_diagnostics: Vec::new(),
             }))),
+            Some(symbol) if q.nested_class_accessed_via_instance_reference.is_some() => Some(self.cone(ConeDiagnostic::Call(CallDiagnostic {
+                factory: "NESTED_CLASS_ACCESSED_VIA_INSTANCE_REFERENCE",
+                args: vec![crate::checkers::symbol_renderer::class_or_object_name_quoted(symbol)],
+                positioning: crate::diagnostics::Positioning::Default,
+                source: q.nested_class_accessed_via_instance_reference,
+                severity: crate::diagnostics::Severity::Error,
+                is_unresolved_name: false,
+                delegate: None,
+                convention: None,
+                default_diagnostics: Vec::new(),
+                extra_diagnostics: Vec::new(),
+            }))),
             _ => None,
         };
         let class_id = q.relative_class_name.map(|rel| q.symbol.map(|s| s.class_id()).unwrap_or_else(|| ktrs_sema::name::ClassId::new(q.package, rel, false)));
+        // FirQualifierWithTypeArgumentsChecker: `ConeTypeArgumentsForOuterClass` of a qualifier
+        // whose class is not inner.
+        let is_inner = q.symbol.is_some_and(|s| s.data().status.get().is_some_and(|status| status.has(ktrs_sema::symbols::status_flags::INNER)));
+        let non_fatal_diagnostics = if q.type_arguments_for_outer_class && !is_inner {
+            vec![self.cone(ConeDiagnostic::Call(CallDiagnostic {
+                factory: "TYPE_ARGUMENTS_FOR_OUTER_CLASS_WHEN_NESTED_REFERENCED",
+                args: Vec::new(),
+                positioning: crate::diagnostics::Positioning::Default,
+                source: None,
+                severity: crate::diagnostics::Severity::Error,
+                is_unresolved_name: false,
+                delegate: None,
+                convention: None,
+                default_diagnostics: Vec::new(),
+                extra_diagnostics: Vec::new(),
+            }))]
+        } else {
+            Vec::new()
+        };
         let node = ktrs_sema::hir::ResolvedQualifier {
             package: q.package,
             class_id,
@@ -1602,7 +1633,7 @@ impl ResolutionHost for BodyResolver {
             resolved_to_companion_object: q.resolved_to_companion_object,
             type_arguments: q.type_arguments.iter().map(|t| Projection::Invariant(*t)).collect(),
             type_argument_refs: Default::default(),
-            non_fatal_diagnostics: Vec::new(),
+            non_fatal_diagnostics,
             error,
         };
         let e = self.alloc(q.source, ExprKind::ResolvedQualifier(Box::new(node)), Some(q.resolved_type));
@@ -1752,7 +1783,18 @@ impl ResolutionHost for BodyResolver {
                 },
                 _ => None,
             };
-            if let Some(l) = last {
+            // `ControlFlowGraphBuilder.returnExpressionsOfAnonymousFunction`, `BlockExitNode`: the
+            // last statement of a lambda is no result when it is an explicit `return` to the
+            // lambda itself (it would add a Nothing constraint on the return type, and its
+            // argument is a result already); the block of an expression-bodied anonymous function
+            // is none either (its implicit `return` gives the result).
+            let last_is_result = match last.map(|l| (self.kind(l), self.e(l).source.is_real())) {
+                Some((ExprKind::Return { target: ktrs_sema::hir::ReturnTarget::AnonymousFunction(ktrs_sema::hir::DeclRef::Local(t)), .. }, real)) if *t == d => {
+                    if f.is_lambda { !real } else { !f.has_expression_body }
+                }
+                _ => true,
+            };
+            if let Some(l) = last.filter(|_| last_is_result) {
                 returns.push(l);
             }
             last_expression = last.map(|l| self.xref(l));

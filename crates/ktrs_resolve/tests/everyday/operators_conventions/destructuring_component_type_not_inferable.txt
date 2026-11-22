@@ -1,0 +1,1 @@
+error: 8:19 [COMPONENT_FUNCTION_MISSING] Destructuring of type 'Row' requires operator function 'component1()'.

@@ -60,7 +60,6 @@ FN CAPTURED_MEMBER_VAL_INITIALIZATION compiler/testData/diagnostics/tests/backin
 FN CAPTURED_VAL_INITIALIZATION compiler/testData/diagnostics/tests/backingField/TopLevelPropertyInitialization.kt:2583 x1
 FN CAST_NEVER_SUCCEEDS compiler/testData/diagnostics/testsWithStdLib/coroutines/suspendFunctions.kt:1081 x1
 FN COMMA_IN_WHEN_CONDITION_WITHOUT_ARGUMENT compiler/testData/diagnostics/tests/when/CommaInWhenConditionWithoutArgument.kt:316 x1
-FN COMPONENT_FUNCTION_MISSING compiler/testData/diagnostics/tests/inference/reportingImprovements/typeInferenceFailedOnComponentNOld.kt:280 x1
 FN CONFLICTING_INHERITED_MEMBERS compiler/testData/diagnostics/tests/overrides/suspendMismatchOnOverride.kt:264 x1
 FN CONFLICTING_INHERITED_MEMBERS compiler/testData/diagnostics/tests/overrides/suspendMismatchOnOverride.kt:408 x1
 FN CONFLICTING_INHERITED_MEMBERS compiler/testData/diagnostics/testsWithStdLib/coroutines/mixingSuspendability.kt:129 x1
@@ -1024,14 +1023,11 @@ VERDICT missed-error compiler/testData/diagnostics/tests/diagnostics/javaInherit
 VERDICT missed-error compiler/testData/diagnostics/tests/funInterface/funInterfaceConstructorReferences_after.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/funInterface/functionDelegateClashOnJvm.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/generics/innerClasses/implicitArguments/inStaticScope.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/inference/coercionToUnit/coercionWithoutExpectedType.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/inference/pcla/assignmentOperatorAmbiguity.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/inference/pcla/bothReceiverAndValueParameterNotFixed.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/inference/pcla/issues/kt59426.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/inference/pcla/issues/kt63648.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/inference/pcla/multiLambdaRestriction.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/inference/regressions/kt34029.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/inference/reportingImprovements/typeInferenceFailedOnComponentNOld.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/inline/accessingPublicValThroughAnonymousObject.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/inline/exposingPackagePrivateTypeInInternal.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/inlineClasses/jvmExposeBoxed/jvmName.kt x1

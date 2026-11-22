@@ -154,7 +154,9 @@ pub enum ConventionCallError {
     /// `ConeInapplicableCandidateError`: the candidate symbol (`SYMBOLS_ON_NEXT_LINES`) and the
     /// diagnostics of the candidate at the error's applicability that FirForLoopChecker
     /// dispatches on, in order.
-    InapplicableCandidate { candidate: String, problems: Vec<InapplicableCandidateProblem> },
+    /// `system_has_contradiction`: upstream's `ConeConstraintSystemHasContradiction`, the error of
+    /// a candidate that is applicable but whose constraint system failed in completion.
+    InapplicableCandidate { candidate: String, problems: Vec<InapplicableCandidateProblem>, system_has_contradiction: bool },
     /// `ConeVisibilityError` with the arguments of INVISIBLE_REFERENCE.
     Visibility { args: Vec<String> },
     /// Any other diagnostic.
