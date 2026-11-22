@@ -401,12 +401,6 @@ FN NON_PUBLIC_CALL_FROM_PUBLIC_INLINE compiler/testData/diagnostics/tests/inline
 FN NON_PUBLIC_CALL_FROM_PUBLIC_INLINE compiler/testData/diagnostics/tests/inline/exposingPrivateTypeInPublic.kt:1833 x1
 FN NOT_A_FUNCTION_LABEL compiler/testData/diagnostics/tests/controlStructures/nestedLoopsWithMultipleLabels.kt:119 x1
 FN NOT_FUNCTION_AS_OPERATOR compiler/testData/diagnostics/tests/delegatedProperty/withInvokes.kt:396 x1
-FN NOT_FUNCTION_AS_OPERATOR compiler/testData/diagnostics/tests/delegatedProperty/withInvokes.kt:434 x1
-FN NOT_FUNCTION_AS_OPERATOR compiler/testData/diagnostics/tests/operatorsOverloading/destructuringDeclarationWithInvokeOld.kt:417 x1
-FN NOT_FUNCTION_AS_OPERATOR compiler/testData/diagnostics/tests/operatorsOverloading/destructuringDeclarationWithInvokeOld.kt:451 x1
-FN NOT_FUNCTION_AS_OPERATOR compiler/testData/diagnostics/tests/operatorsOverloading/destructuringDeclarationWithInvokeOld.kt:503 x1
-FN NOT_FUNCTION_AS_OPERATOR compiler/testData/diagnostics/tests/operatorsOverloading/destructuringDeclarationWithInvokeOld.kt:537 x1
-FN NOT_FUNCTION_AS_OPERATOR compiler/testData/diagnostics/tests/problems/kt12610.kt:330 x1
 FN NOT_YET_SUPPORTED_LOCAL_INLINE_FUNCTION compiler/testData/diagnostics/tests/contextParameters/diagnostics/anonymousFunctionsWithModifiers.kt:94 x1
 FN NOT_YET_SUPPORTED_LOCAL_INLINE_FUNCTION compiler/testData/diagnostics/tests/modifiers/anonymousFunctionWithModifiersInStatementPosition.kt:48 x1
 FN NO_COMPANION_OBJECT compiler/testData/diagnostics/tests/annotations/nestedClassAsIsAsAnnotationParameter.kt:243 x1
@@ -1004,10 +998,8 @@ VERDICT missed-error compiler/testData/diagnostics/tests/modifiers/const/fromJav
 VERDICT missed-error compiler/testData/diagnostics/tests/modifiers/const/kotlinJavaCycle.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/modifiers/const/kt57802.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/multimodule/inaccessibleAnnotationInInferredReturnType.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/operatorsOverloading/destructuringDeclarationWithInvokeOld.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/operatorsOverloading/equalsInAnonymousObject.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/operatorsOverloading/equalsInEnumEntry.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/problems/kt12610.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/receiverResolutionInDelegatedConstructor.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/regressions/crashWithStarProjection.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/restrictsSuspensionDifference.kt x1

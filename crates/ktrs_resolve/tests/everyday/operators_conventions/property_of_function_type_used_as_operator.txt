@@ -1,0 +1,2 @@
+error: 15:23 [NOT_FUNCTION_AS_OPERATOR] Property 'val getValue: (Any?, KProperty<*>) -> Int' cannot be used as operator.
+error: 19:10 [NOT_FUNCTION_AS_OPERATOR] Property 'val component1: () -> Int' cannot be used as operator.
