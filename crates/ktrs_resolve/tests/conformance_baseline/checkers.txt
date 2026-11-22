@@ -1004,7 +1004,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/modifiers/const/fromJav
 VERDICT missed-error compiler/testData/diagnostics/tests/modifiers/const/kotlinJavaCycle.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/modifiers/const/kt57802.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/multimodule/inaccessibleAnnotationInInferredReturnType.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/namedArguments/disallowForDelegationToJavaMethods.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/operatorsOverloading/destructuringDeclarationWithInvokeOld.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/operatorsOverloading/equalsInAnonymousObject.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/operatorsOverloading/equalsInEnumEntry.kt x1

@@ -508,7 +508,13 @@ fn are_named_arguments_forbidden_ignoring_overridden(f: CallableSymbol) -> bool 
 fn forbidden_named_arguments_target_ignoring_overridden(f: CallableSymbol) -> Option<ForbiddenNamedArgumentsTarget> {
     // A substitution override (`Function1<String, Boolean>.invoke`, `ArrayList<String>.add`) has
     // the parameter names of its original.
-    let f = member_scopes::unwrap_substitution_overrides(f);
+    let mut f = member_scopes::unwrap_substitution_overrides(f);
+    // `unwrapFakeOverridesOrDelegated()`: a member implemented by delegation (`class K : J by j`)
+    // has the parameter names of the member it delegates to.
+    while member_scopes::is_delegated(f) {
+        let Some(original) = f.data().original else { break };
+        f = member_scopes::unwrap_substitution_overrides(original);
+    }
     let d = f.data();
     // `if (hasStableParameterNames) return null`: the constructor of a Java annotation class
     // (`buildConstructorForAnnotationClass`) has stable names, other Java members do not.
