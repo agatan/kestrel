@@ -380,7 +380,9 @@ impl BodyResolver {
                 let t = self.fully_expanded_type(t);
                 let class_id = t.class_id()?;
                 let corresponding = super_types.iter().map(|s| self.fully_expanded_type(*s)).find(|s| s.class_id() == Some(class_id))?;
-                ((t.type_arguments().is_empty() && !corresponding.type_arguments().is_empty()) || t == corresponding).then_some(corresponding)
+                // `superType == correspondingDeclaredSuperType`: `ConeClassLikeType.equals`, which does
+                // not read attributes (the abbreviation of `class C : Alias()`).
+                ((t.type_arguments().is_empty() && !corresponding.type_arguments().is_empty()) || ktrs_sema::typesystem::type_utils::cone_equals(t, corresponding)).then_some(corresponding)
             });
             match actual {
                 Some(t) => t,
@@ -762,7 +764,16 @@ impl BodyResolver {
         if !self.is_integer_literal_or_operator_call(receiver) {
             return id;
         }
-        let Some(symbol) = self.resolved_callable(id) else { return id };
+        // `calleeReference.toResolvedNamedFunctionSymbol()`: also the symbol of a
+        // `FirResolvedErrorReference` (`1 plus 1`: INFIX_MODIFIER_REQUIRED).
+        let symbol = match self.callee_of(id) {
+            Some(Reference::ResolvedNamed { symbol: ResolvedSymbol::Callable(c), .. }) => *c,
+            Some(Reference::ResolvedError(e)) => match e.symbol {
+                ResolvedSymbol::Callable(c) => c,
+                _ => return id,
+            },
+            _ => return id,
+        };
         let Some(is_unsigned) = crate::body::implicit::wrapped_integer_operator(symbol) else { return id };
         let args = self.raw_arguments_of(id).unwrap_or_default();
         if args.len() > 1 {

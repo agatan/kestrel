@@ -1,0 +1,4 @@
+error: 6:19 [INFIX_MODIFIER_REQUIRED] 'infix' modifier is required on 'fun plus(other: Int): Int'.
+error: 7:25 [INFIX_MODIFIER_REQUIRED] 'infix' modifier is required on 'fun times(other: Int): Int'.
+error: 8:21 [INITIALIZER_TYPE_MISMATCH] Initializer type mismatch: expected 'Byte', actual 'Int'.
+error: 8:25 [INFIX_MODIFIER_REQUIRED] 'infix' modifier is required on 'fun plus(other: Int): Int'.

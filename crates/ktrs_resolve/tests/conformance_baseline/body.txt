@@ -308,8 +308,6 @@ FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/completi
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/constraints/wrongExpectedTypeForWhen.kt:168 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/constraints/wrongExpectedTypeForWhen.kt:182 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/constraints/wrongExpectedTypeForWhen.kt:70 x1
-FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/flexibleConstraints.kt:245 x1
-FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/flexibleConstraints.kt:460 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/nothingType/returnAsLastStatementInLambda.kt:802 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/pcla/issues/kt59426.kt:164 x2
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/pcla/issues/kt63648.kt:161 x1
@@ -1899,10 +1897,6 @@ FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/collectionLiterals
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/compilerCrashInRedCode.kt:87 x1
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/contextSensitiveResolutionUsingExpectedType/callArgumentPosition/invisibleImported.kt:112 x1
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/diagnostics/instanceAccessBeforeSuperCallErrorOnRed.kt:95 x1
-FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/evaluate/numberBinaryOperationsInfixCall.kt:200 x1
-FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/evaluate/numberBinaryOperationsInfixCall.kt:291 x1
-FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/evaluate/numberBinaryOperationsInfixCall.kt:380 x1
-FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/evaluate/numberBinaryOperationsInfixCall.kt:465 x1
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/j+k/typeFromGenericFunWithAnnotation.kt:1062 x1
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/j+k/typeFromGenericFunWithAnnotationWithoutWrtHack.kt:1062 x1
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/labels/multipleLabels.kt:563 x1
@@ -2232,9 +2226,6 @@ FP NONE_APPLICABLE compiler/testData/diagnostics/tests/problems/kt53910.kt:731 x
 FP NONE_APPLICABLE compiler/testData/diagnostics/tests/resolve/nestedCalls/completeTypeInferenceForNestedInNoneApplicable.kt:103 x1
 FP NONE_APPLICABLE compiler/testData/diagnostics/tests/samConversions/arrayAsVarargAfterSamArgumentProhibited.kt:428 x1
 FP NONE_APPLICABLE compiler/testData/diagnostics/tests/samConversions/arrayAsVarargAfterSamArgumentProhibited.kt:596 x1
-FP NOT_A_SUPERTYPE compiler/testData/diagnostics/tests/typealias/typeAliasAsSuperQualifier.kt:469 x1
-FP NOT_A_SUPERTYPE compiler/testData/diagnostics/tests/typealias/typeAliasAsSuperQualifier.kt:518 x1
-FP NOT_A_SUPERTYPE compiler/testData/diagnostics/tests/typealias/typeAliasAsSuperQualifier.kt:814 x1
 FP NO_VALUE_FOR_PARAMETER compiler/testData/diagnostics/tests/dynamicTypes/withInvisibleSynthesized.kt:81 x1
 FP NO_VALUE_FOR_PARAMETER compiler/testData/diagnostics/tests/noValueForParameterOfLambda.kt:452 x1
 FP TOO_MANY_ARGUMENTS compiler/testData/diagnostics/tests/companionBlocks/implicitInvokeLfEnabled.kt:518 x1
@@ -2935,14 +2926,6 @@ FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/generics/wildcardInV
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/generics/wildcardInValueParameter.kt:82 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/headerMode/anonymousObjects.kt:171 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/illegalCharsInPackageWithDots.kt:60 x1
-FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/flexibleConstraints.kt:1105 x1
-FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/flexibleConstraints.kt:143 x1
-FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/flexibleConstraints.kt:245 x1
-FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/flexibleConstraints.kt:423 x1
-FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/flexibleConstraints.kt:54 x1
-FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/flexibleConstraints.kt:629 x1
-FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/flexibleConstraints.kt:756 x1
-FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/flexibleConstraints.kt:982 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/kt49658.kt:156 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/kt49658.kt:377 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/kt49658Strict.kt:156 x1
