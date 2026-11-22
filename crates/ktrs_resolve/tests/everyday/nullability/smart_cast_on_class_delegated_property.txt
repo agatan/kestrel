@@ -1,0 +1,1 @@
+error: 10:16 [SMARTCAST_IMPOSSIBLE] Smart cast to 'Int' is impossible, because 'limit' is a delegated property.

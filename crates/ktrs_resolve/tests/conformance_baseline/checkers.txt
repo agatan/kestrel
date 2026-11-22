@@ -535,7 +535,6 @@ FN RETURN_TYPE_MISMATCH compiler/testData/diagnostics/testsWithStdLib/inference/
 FN RETURN_TYPE_MISMATCH compiler/testData/diagnostics/testsWithStdLib/problems/npeInDelegatingConstructorCall.kt:119 x1
 FN SENSELESS_COMPARISON compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/holdsIn/differentConditionsOnCallSite.kt:706 x1
 FN SETTER_PROJECTED_OUT compiler/testData/diagnostics/tests/generics/varProjection/setterProjectedOutNoPlusAssign.kt:279 x1
-FN SMARTCAST_IMPOSSIBLE compiler/testData/diagnostics/tests/smartCasts/varnotnull/classDelegationError.kt:263 x1
 FN SMARTCAST_IMPOSSIBLE compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/holdsIn/combinedContractWithCallInPlace.kt:2128 x1
 FN SMARTCAST_IMPOSSIBLE compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/holdsIn/holdsInBaseCases.kt:2502 x1
 FN SMARTCAST_IMPOSSIBLE compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/holdsIn/holdsInBaseCases.kt:2854 x1
@@ -1024,7 +1023,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/properties/inferenceFro
 VERDICT missed-error compiler/testData/diagnostics/tests/receiverResolutionInDelegatedConstructor.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/regressions/crashWithStarProjection.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/restrictsSuspensionDifference.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/smartCasts/varnotnull/classDelegationError.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/suppressExposedPropertyTypeInPrivateConstructor.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/syntheticExtensions/javaProperties/SyntheticJavaPropertyReference.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/testsWithJava17/nullSourceInJvmModuleChecker.kt x1
