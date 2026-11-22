@@ -976,7 +976,10 @@ impl BodyResolver {
     /// `transformTypeOperatorCall`.
     pub fn transform_type_operator_call(&mut self, id: ExprId, _mode: ResolutionMode) -> ExprId {
         let ExprKind::TypeOperator { op, argument, type_ref } = self.kind(id).clone() else { unreachable!() };
-        let conversion = self.resolve_type_ref_in_body_with_bare_types(type_ref);
+        let conversion = match op {
+            TypeOperator::Is | TypeOperator::NotIs => self.resolve_type_ref_of_is_operator(type_ref),
+            _ => self.resolve_type_ref_in_body_with_bare_types(type_ref),
+        };
         // `transformTypeOperatorCallChildren`.
         let arg_mode = match op {
             TypeOperator::As | TypeOperator::SafeAs => {

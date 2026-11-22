@@ -2099,15 +2099,6 @@ FP CANNOT_INFER_VALUE_PARAMETER_TYPE compiler/testData/diagnostics/testsWithStdL
 FP CANNOT_INFER_VALUE_PARAMETER_TYPE compiler/testData/diagnostics/testsWithStdLib/inference/subAtomAlreadyInitialized.kt:102 x1
 FP CANNOT_INFER_VALUE_PARAMETER_TYPE compiler/testData/diagnostics/testsWithStdLib/inference/subAtomAlreadyInitialized2.latestLV.kt:362 x1
 FP CYCLIC_INHERITANCE_HIERARCHY compiler/testData/diagnostics/tests/cyclicHierarchy/cyclicHierarchy.kt:78 x1
-FP ENUM_ENTRY_AS_TYPE compiler/testData/diagnostics/tests/EnumEntryAsType.kt:533 x1
-FP ENUM_ENTRY_AS_TYPE compiler/testData/diagnostics/tests/EnumEntryAsType.kt:644 x1
-FP ENUM_ENTRY_AS_TYPE compiler/testData/diagnostics/tests/enum/ifEnumEntry.kt:124 x1
-FP ENUM_ENTRY_AS_TYPE compiler/testData/diagnostics/tests/enum/isEnumEntry.kt:120 x1
-FP ENUM_ENTRY_AS_TYPE compiler/testData/diagnostics/tests/when/ExhaustiveEnumIs.kt:438 x1
-FP ENUM_ENTRY_AS_TYPE compiler/testData/diagnostics/tests/when/ExhaustiveEnumIs.kt:463 x1
-FP ENUM_ENTRY_AS_TYPE compiler/testData/diagnostics/tests/when/ExhaustiveEnumIs.kt:488 x1
-FP ENUM_ENTRY_AS_TYPE compiler/testData/diagnostics/tests/when/ExhaustiveEnumMixed.kt:521 x1
-FP ENUM_ENTRY_AS_TYPE compiler/testData/diagnostics/tests/when/ExhaustiveEnumMixed.kt:546 x1
 FP EXPECTED_PARAMETER_TYPE_MISMATCH compiler/testData/diagnostics/tests/collectionLiterals/stdlibTypes/trickyCases/twoUpperBounds.kt:262 x1
 FP EXPECTED_PARAMETER_TYPE_MISMATCH compiler/testData/diagnostics/tests/collectionLiterals/stdlibTypes/trickyCases/twoUpperBounds.kt:282 x1
 FP EXPECTED_PARAMETER_TYPE_MISMATCH compiler/testData/diagnostics/tests/collectionLiterals/stdlibTypes/trickyCases/twoUpperBounds.kt:329 x1
@@ -2144,7 +2135,6 @@ FP INFERRED_TYPE_VARIABLE_INTO_POSSIBLE_EMPTY_INTERSECTION compiler/testData/dia
 FP INFERRED_TYPE_VARIABLE_INTO_POSSIBLE_EMPTY_INTERSECTION compiler/testData/diagnostics/tests/delegatedProperty/inference/successfulProvideDelegateLeadsToRedGetValue.latestLV.kt:92 x2
 FP NAMED_PARAMETER_NOT_FOUND compiler/testData/diagnostics/tests/dynamicTypes/withInvisibleSynthesized.kt:123 x1
 FP NAMED_PARAMETER_NOT_FOUND compiler/testData/diagnostics/tests/dynamicTypes/withInvisibleSynthesized.kt:98 x1
-FP NAMED_PARAMETER_NOT_FOUND compiler/testData/diagnostics/tests/noValueForParameterOfLambda.kt:339 x1
 FP NAMED_PARAMETER_NOT_FOUND compiler/testData/diagnostics/tests/noValueForParameterOfLambda.kt:462 x1
 FP NONE_APPLICABLE compiler/testData/diagnostics/tests/callableReference/function/extensionToSupertype.kt:274 x1
 FP NONE_APPLICABLE compiler/testData/diagnostics/tests/collectionLiterals/cfg/clArgumentInfluencesOverload.kt:326 x1
@@ -2246,7 +2236,6 @@ FP NOT_A_SUPERTYPE compiler/testData/diagnostics/tests/typealias/typeAliasAsSupe
 FP NOT_A_SUPERTYPE compiler/testData/diagnostics/tests/typealias/typeAliasAsSuperQualifier.kt:518 x1
 FP NOT_A_SUPERTYPE compiler/testData/diagnostics/tests/typealias/typeAliasAsSuperQualifier.kt:814 x1
 FP NO_VALUE_FOR_PARAMETER compiler/testData/diagnostics/tests/dynamicTypes/withInvisibleSynthesized.kt:81 x1
-FP NO_VALUE_FOR_PARAMETER compiler/testData/diagnostics/tests/noValueForParameterOfLambda.kt:329 x1
 FP NO_VALUE_FOR_PARAMETER compiler/testData/diagnostics/tests/noValueForParameterOfLambda.kt:452 x1
 FP TOO_MANY_ARGUMENTS compiler/testData/diagnostics/tests/companionBlocks/implicitInvokeLfEnabled.kt:518 x1
 FP TOO_MANY_ARGUMENTS compiler/testData/diagnostics/tests/companionBlocks/implicitInvokeLfEnabled.kt:698 x1

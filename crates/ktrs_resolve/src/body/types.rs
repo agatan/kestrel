@@ -12,15 +12,20 @@ use super::transformer::BodyResolver;
 impl BodyResolver {
     /// Resolves a type ref of the current arena; `None` for implicit type refs.
     pub fn resolve_type_ref_in_body(&mut self, id: TypeRefId) -> Option<TypeId> {
-        self.resolve_type_ref_impl(id, false)
+        self.resolve_type_ref_impl(id, false, false)
     }
 
     /// `withBareTypes { transformTypeRef }` (`is`/`as` right-hand sides).
     pub fn resolve_type_ref_in_body_with_bare_types(&mut self, id: TypeRefId) -> Option<TypeId> {
-        self.resolve_type_ref_impl(id, true)
+        self.resolve_type_ref_impl(id, true, false)
     }
 
-    fn resolve_type_ref_impl(&mut self, id: TypeRefId, bare: bool) -> Option<TypeId> {
+    /// `withBareTypes { withIsOperandOfIsOperator { transformTypeRef } }` (the type of `is`/`!is`).
+    pub fn resolve_type_ref_of_is_operator(&mut self, id: TypeRefId) -> Option<TypeId> {
+        self.resolve_type_ref_impl(id, true, true)
+    }
+
+    fn resolve_type_ref_impl(&mut self, id: TypeRefId, bare: bool, is_operand: bool) -> Option<TypeId> {
         if self.body_id.is_none() {
             panic!("type ref {id:?} of the file arena resolved by body resolution");
         }
@@ -35,7 +40,7 @@ impl BodyResolver {
         if let TypeRefKind::Generated { class, args } = &tr.kind {
             if let Some(local) = self.local_class_of_generated_type(*class, &scopes) {
                 let args = args.clone();
-                let args: Option<ktrs_sema::types::Args> = args.into_iter().map(|a| self.resolve_type_ref_impl(a, bare).map(ktrs_sema::types::Projection::Invariant)).collect();
+                let args: Option<ktrs_sema::types::Args> = args.into_iter().map(|a| self.resolve_type_ref_impl(a, bare, is_operand).map(ktrs_sema::types::Projection::Invariant)).collect();
                 let t = TypeId::class(local.class_id(), args?, false);
                 self.arena.type_refs[id.idx()].ty = Some(t);
                 return Some(t);
@@ -45,6 +50,7 @@ impl BodyResolver {
         let (resolved, diagnostics, annotation_classes) = {
             let mut resolver = TypeResolver::for_body(self.r, self.session, self.file_idx, &self.arena, &self.local_symbols);
             resolver.bare_types_allowed = bare;
+            resolver.is_operand_of_is_operator = is_operand;
             let cfg = TypeResolutionConfiguration { scopes: &scopes, containing_classes: &classes };
             let r = resolver.resolve_type_ref(cfg, id);
             (r, std::mem::take(&mut resolver.diagnostics), std::mem::take(&mut resolver.type_annotation_classes))
