@@ -1,9 +1,5 @@
 # FP/FN/CRASH lines of the conformance suite (scripts/ci/conformance_ratchet.py); `key xCOUNT`.
-CRASH compiler/testData/diagnostics/tests/inference/pcla/issues/kt47989a.kt x1
-CRASH compiler/testData/diagnostics/tests/inference/pcla/issues/kt47989b.kt x1
-CRASH compiler/testData/diagnostics/tests/inference/pcla/issues/kt67993.kt x1
 CRASH compiler/testData/diagnostics/tests/lambdaInCallInAnnotation.kt x1
-CRASH compiler/testData/diagnostics/testsWithStdLib/pcla/buildListToUpperBoundInLazyForbidden.kt x1
 FN ANNOTATION_ARGUMENT_MUST_BE_CONST compiler/testData/diagnostics/tests/annotations/cycleAnnotationOnProperty.kt:169 x1
 FN ANNOTATION_ARGUMENT_MUST_BE_CONST compiler/testData/diagnostics/tests/annotations/cycleAnnotationOnPropertyField.kt:127 x1
 FN ANNOTATION_ARGUMENT_MUST_BE_CONST compiler/testData/diagnostics/tests/annotations/cycleAnnotationOnPropertyField.kt:276 x1
@@ -88,7 +84,6 @@ FN ILLEGAL_RESTRICTED_SUSPENDING_FUNCTION_CALL compiler/testData/diagnostics/tes
 FN ILLEGAL_RESTRICTED_SUSPENDING_FUNCTION_CALL compiler/testData/diagnostics/testsWithStdLib/restrictSuspension/invoke.kt:453 x1
 FN ILLEGAL_RESTRICTED_SUSPENDING_FUNCTION_CALL compiler/testData/diagnostics/testsWithStdLib/restrictSuspension/invoke.kt:684 x1
 FN ILLEGAL_SUSPEND_FUNCTION_CALL compiler/testData/diagnostics/tests/suspendConversion/overloadResolutionBySuspendModifier.kt:404 x1
-FN IMPOSSIBLE_IS_CHECK_WARNING compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/holdsIn/withReturnsImplies.kt:600 x1
 FN INAPPLICABLE_JVM_FIELD compiler/testData/diagnostics/testsWithStdLib/annotations/jvmField/jvmFieldApplicability_1_6.kt:1292 x1
 FN INAPPLICABLE_JVM_FIELD compiler/testData/diagnostics/testsWithStdLib/properties/backingField/explicitBackingFieldWithJvmField.kt:32 x1
 FN INAPPLICABLE_OPERATOR_MODIFIER compiler/testData/diagnostics/tests/operatorsOverloading/equalsInAnonymousObject.kt:188 x1
@@ -322,12 +317,8 @@ FN RETURN_TYPE_MISMATCH compiler/testData/diagnostics/testsWithStdLib/coroutines
 FN RETURN_TYPE_MISMATCH compiler/testData/diagnostics/testsWithStdLib/functionLiterals/nullableUnitLiteral.kt:180 x1
 FN RETURN_TYPE_MISMATCH compiler/testData/diagnostics/testsWithStdLib/inference/subAtomAlreadyInitialized.kt:107 x1
 FN RETURN_TYPE_MISMATCH compiler/testData/diagnostics/testsWithStdLib/problems/npeInDelegatingConstructorCall.kt:119 x1
-FN SENSELESS_COMPARISON compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/holdsIn/differentConditionsOnCallSite.kt:706 x1
 FN SETTER_PROJECTED_OUT compiler/testData/diagnostics/tests/generics/varProjection/setterProjectedOutNoPlusAssign.kt:279 x1
 FN SMARTCAST_IMPOSSIBLE compiler/testData/diagnostics/tests/smartCasts/varnotnull/classDelegationError.kt:263 x1
-FN SMARTCAST_IMPOSSIBLE compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/holdsIn/combinedContractWithCallInPlace.kt:2128 x1
-FN SMARTCAST_IMPOSSIBLE compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/holdsIn/holdsInBaseCases.kt:2502 x1
-FN SMARTCAST_IMPOSSIBLE compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/holdsIn/holdsInBaseCases.kt:2854 x1
 FN SYNCHRONIZED_ON_SUSPEND_ERROR compiler/testData/diagnostics/testsWithStdLib/coroutines/synchronizedOnSuspendAfter.kt:246 x1
 FN SYNCHRONIZED_ON_SUSPEND_ERROR compiler/testData/diagnostics/testsWithStdLib/coroutines/synchronizedOnSuspendAfter.kt:291 x1
 FN SYNCHRONIZED_ON_SUSPEND_ERROR compiler/testData/diagnostics/testsWithStdLib/coroutines/synchronizedOnSuspendAfter.kt:325 x1
@@ -362,9 +353,6 @@ FN UNINITIALIZED_VARIABLE compiler/testData/diagnostics/tests/controlFlowAnalysi
 FN UNINITIALIZED_VARIABLE compiler/testData/diagnostics/tests/controlFlowAnalysis/doWhileNotDefined.kt:805 x1
 FN UNINITIALIZED_VARIABLE compiler/testData/diagnostics/tests/controlFlowAnalysis/doWhileNotDefined.kt:814 x1
 FN UNINITIALIZED_VARIABLE compiler/testData/diagnostics/tests/delegatedProperty/recursiveType.kt:142 x1
-FN UNNECESSARY_SAFE_CALL compiler/testData/diagnostics/tests/inference/pcla/stubTypes/memberScope.kt:1197 x1
-FN UNNECESSARY_SAFE_CALL compiler/testData/diagnostics/tests/inference/pcla/stubTypes/memberScope.kt:1223 x1
-FN UNNECESSARY_SAFE_CALL compiler/testData/diagnostics/tests/inference/pcla/stubTypes/memberScope.kt:1344 x1
 FN UNSUPPORTED compiler/testData/diagnostics/tests/callableReference/property/backingField.kt:105 x1
 FN UNSUPPORTED compiler/testData/diagnostics/tests/classLiteral/typealiases.kt:327 x1
 FN UNSUPPORTED compiler/testData/diagnostics/tests/classLiteral/typealiases.kt:347 x1
@@ -502,7 +490,6 @@ FP CLASSIFIER_REDECLARATION compiler/testData/diagnostics/tests/sourceCompatibil
 FP CLASSIFIER_REDECLARATION compiler/testData/diagnostics/tests/sourceCompatibility/noMultiplatformProjects.kt:83 x1
 FP CONST_VAL_WITHOUT_INITIALIZER compiler/testData/diagnostics/testsWithStdLib/properties/backingField/explicitBackingFieldInConstProperty.kt:68 x1
 FP DATA_CLASS_INVISIBLE_COPY_USAGE_WARNING compiler/testData/diagnostics/tests/jvm/dataClassNonPublicConstructor/dataClassInternalConstructorUsageWillBecomeInaccessible.kt:47 x1
-FP DELEGATE_SPECIAL_FUNCTION_RETURN_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/pcla/oneParameter/oneTypeVariable/oneTypeInfoOrigin/sourceSinkFeedContexts/ThroughDelegatedLocalVariableMaterializeCase.kt:619 x1
 FP DEPRECATION compiler/testData/diagnostics/tests/deprecated/genericConstructorUsage.kt:173 x1
 FP DEPRECATION compiler/testData/diagnostics/tests/j+k/specialBuiltIns/securityProvider.kt:90 x1
 FP DEPRECATION compiler/testData/diagnostics/tests/testsWithJava17/newListMethods.kt:120 x1
@@ -529,8 +516,6 @@ FP INITIALIZER_TYPE_MISMATCH compiler/testData/diagnostics/tests/when/whenAndLam
 FP INVISIBLE_REFERENCE compiler/testData/diagnostics/tests/exhaustiveness/negative/inheritorNameClashesWithBase.kt:405 x1
 FP MANY_IMPL_MEMBER_NOT_IMPLEMENTED compiler/testData/diagnostics/testsWithStdLib/purelyImplementedCollection/intersectionOfPrimitiveBasedFunctions.kt:229 x1
 FP MISSING_DEPENDENCY_CLASS compiler/testData/diagnostics/tests/tooLargeFunctionNThroughACallableReference.kt:3294 x1
-FP NO_ELSE_IN_WHEN compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/impliesReturn/withDataFlowBasedExhaustivenes.kt:542 x1
-FP NO_ELSE_IN_WHEN compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/withContext/impliesReturnContractExhaustiveness.kt:522 x1
 FP NO_REFLECTION_IN_CLASS_PATH compiler/testData/diagnostics/testsWithStdLib/reflection/noReflectionInClassPath.kt:621 x1
 FP OVERRIDING_FINAL_MEMBER compiler/testData/diagnostics/tests/thisAndSuper/unqualifiedSuper/unqualifiedSuperWithLocalClass.kt:387 x1
 FP REDUNDANT_ELSE_IN_WHEN compiler/testData/diagnostics/tests/exceptions/expectedSomeTypesOnBranchForWhenExpressionOfErroneousType.kt:143 x1
@@ -552,24 +537,6 @@ FP WRONG_MODIFIER_TARGET compiler/testData/diagnostics/tests/companionExtensions
 FP WRONG_MODIFIER_TARGET compiler/testData/diagnostics/tests/companionExtensions/implicitInvokeLfDisabled.kt:49 x1
 FP WRONG_MODIFIER_TARGET compiler/testData/diagnostics/tests/companionExtensions/implicitInvokeLfDisabled.kt:94 x1
 FP WRONG_MODIFIER_TARGET compiler/testData/diagnostics/testsWithStdLib/properties/backingField/randomWeirdBackingFields.kt:94 x1
-VERDICT false-error compiler/testData/diagnostics/tests/inference/pcla/issues/kt67875.kt x1
-VERDICT false-error compiler/testData/diagnostics/tests/inference/pcla/issues/kt74819.kt x1
-VERDICT false-error compiler/testData/diagnostics/tests/inference/pcla/issues/kt74819a.kt x1
-VERDICT false-error compiler/testData/diagnostics/tests/inference/pcla/issues/kt74819c.kt x1
-VERDICT false-error compiler/testData/diagnostics/tests/inference/pcla/issues/kt74819d.kt x1
-VERDICT false-error compiler/testData/diagnostics/tests/inference/pcla/issues/kt74819g.kt x1
-VERDICT false-error compiler/testData/diagnostics/tests/inference/pcla/issues/kt74819h.kt x1
-VERDICT false-error compiler/testData/diagnostics/tests/inference/pcla/lambdaParameterForBareTypeAs.kt x1
-VERDICT false-error compiler/testData/diagnostics/tests/inference/pcla/oneParameter/oneTypeVariable/oneTypeInfoOrigin/sourceSinkFeedContexts/ThroughDelegatedLocalVariableMaterializeCase.kt x1
-VERDICT false-error compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/holdsIn/combinedContractWithReturnImplies.kt x1
-VERDICT false-error compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/holdsIn/withErasedType.kt x1
-VERDICT false-error compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/holdsIn/withInfixFunction.kt x1
-VERDICT false-error compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/holdsIn/withOperatorFunction.kt x1
-VERDICT false-error compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/holdsIn/withReturnsImplies.kt x1
-VERDICT false-error compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/impliesReturn/impliesReturnsWithIncrement.kt x1
-VERDICT false-error compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/impliesReturn/withDataFlowBasedExhaustivenes.kt x1
-VERDICT false-error compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/impliesReturn/withDestructuringDeclarationOld.kt x1
-VERDICT false-error compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/withContext/impliesReturnContractExhaustiveness.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/annotations/JvmSerializableLambdaAnnotation.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/annotations/companionObjectUnderRequiresOptIn.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/annotations/typeParameterAsAnnotation.kt x1

@@ -436,6 +436,10 @@ pub trait ResolutionHost {
     /// (`returnExpressionsOfAnonymousFunction`) and the last statement of the body.
     fn analyze_lambda(&mut self, request: completion::LambdaAnalysisRequest) -> completion::LambdaAnalysisResult;
 
+    /// `PostponedArgumentsAnalyzer.processCallableReference`: the callable reference `reference`
+    /// was analyzed and has the type `resolved_type` (final types are written with its call).
+    fn callable_reference_analyzed(&mut self, _reference: ExprRef, _resolved_type: TypeId) {}
+
     /// `FirAnonymousFunction.matchingParameterFunctionType` of the anonymous function `function`:
     /// the expected type its lambda was analyzed with (the type of the parameter it is passed
     /// for), `None` before its analysis.

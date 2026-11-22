@@ -5,7 +5,9 @@
 //!
 //! `@OverloadResolutionByLambdaReturnType`: when several candidates take the same lambda, the
 //! lambda is analyzed once (with the first candidate) and its return arguments are checked
-//! against every candidate. Semi-fixation of the inference session is a no-op (no PCLA).
+//! against every candidate. Inside a PCLA lambda the input types of the lambda are semi-fixed
+//! first (`T` of `Iterable<T>.flatMap` to the builder's type variable), so that the candidates
+//! agree on them.
 
 use std::rc::Rc;
 
@@ -84,14 +86,21 @@ fn analyze_lambda_and_reduce(host: &mut dyn ResolutionHost, candidates: &[Candid
     if !lambdas.iter().all(|(_, a)| a.expected_type_of().is_some_and(|t| ctx.is_some_function_type(t))) {
         return None;
     }
-    for (candidate, _) in &lambdas {
+    let inference_session = host.inference_session().and_then(|s| s.as_pcla().cloned());
+    for (candidate, atom) in &lambdas {
         let initial = completion::initial_type_of_candidate(&*host, candidate);
         completion::run_completion_for_call(host, candidate, ConstraintSystemCompletionMode::UntilFirstLambda, initial);
+        if let Some(session) = &inference_session {
+            for input_type in atom.as_lambda().expect("lambda").input_types() {
+                session.semi_fix_type_variables_allowing_fixation_to_other_ones(input_type, &mut candidate.system());
+            }
+        }
     }
+    let semi_fixed = inference_session.as_ref().map(|s| s.semi_fixed()).unwrap_or_default();
     let input_types: Vec<Vec<ktrs_sema::types::TypeId>> = lambdas
         .iter()
         .map(|(c, a)| {
-            let s = c.system_ref().build_current_substitutor();
+            let s = c.system_ref().build_current_substitutor_with(&semi_fixed);
             a.as_lambda().expect("lambda").input_types().iter().map(|t| s.substitute_or_self(ctx, *t)).collect()
         })
         .collect();
@@ -102,10 +111,12 @@ fn analyze_lambda_and_reduce(host: &mut dyn ResolutionHost, candidates: &[Candid
         completion::prepare_lambda_atom_for_factory_pattern(&*host, atom, candidate);
     }
     let (first_candidate, first_atom) = lambdas[0].clone();
-    let results = completion::analyze_lambda(host, &first_candidate, &first_atom);
+    // PCLA is not used for this lambda (the case did not work in K1 either).
+    let mode = completion::LambdaAnalysisMode::OverloadByLambdaReturnType { allow_fixation_to_other_type_variables: !semi_fixed.is_empty() };
+    let results = completion::analyze_lambda_with(host, &first_candidate, &first_atom, mode);
     for (candidate, atom) in &lambdas[1..] {
-        let fresh: Vec<_> = results.0.iter().map(|a| a.make_fresh_copy()).collect();
-        completion::apply_results_of_analyzed_lambda_to_candidate_system(host, candidate, atom, &fresh, &results.1, results.2);
+        let fresh: Vec<_> = results.return_atoms.iter().map(|a| a.make_fresh_copy()).collect();
+        completion::apply_results_of_analyzed_lambda_to_candidate_system(host, candidate, atom, &fresh, &results, &semi_fixed);
     }
     let successful: Vec<CandidateRef> = candidates.iter().filter(|c| c.is_successful()).cloned().collect();
     Some(if successful.is_empty() { candidates.to_vec() } else { successful })

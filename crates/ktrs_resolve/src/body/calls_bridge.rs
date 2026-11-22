@@ -438,7 +438,7 @@ impl BodyResolver {
             return id;
         }
         if matches!(self.kind(id), ExprKind::Call { .. }) {
-            self.replace_lambda_argument_effects(&candidate);
+            self.replace_lambda_argument_effects(id, &candidate);
         }
         let result = completion::complete_call(self, &candidate, mode);
         if result.writes.is_empty() {
@@ -500,6 +500,7 @@ impl BodyResolver {
                         let resolved = af.resolved.get_or_insert_with(|| {
                             Box::new(ktrs_sema::hir::ResolvedAnonymousFunction {
                                 invocation_kind: None,
+                                lambda_argument_parent: None,
                                 inline_status: ktrs_sema::hir::InlineStatus::Unknown,
                                 function_type: l.function_type,
                                 implicit_it: None,
@@ -537,14 +538,39 @@ impl BodyResolver {
                 }
             }
             CompletionWrite::SubstituteAfterPcla { lambda, substitutor } => {
-                // `FirTypeVariablesAfterPCLATransformer`: final types of the lambda's expressions.
+                // `FirTypeVariablesAfterPCLATransformer`: final types of the lambda's expressions
+                // and of the declarations local to it (`transformResolvedTypeRef`: the return type
+                // of a local variable, function, accessor or parameter may be a type variable of
+                // the builder call).
                 let root = self.expr_of_ref(lambda);
                 let mut nodes = Vec::new();
-                super::model::walk(&self.arena, root, &mut |x| nodes.push(x));
+                let mut declarations = Vec::new();
+                super::model::walk_with_declarations(&self.arena, root, &mut |x| nodes.push(x), &mut |d| declarations.push(d));
                 for x in nodes {
                     if let Some(t) = self.ty(x) {
                         let n = substitutor.0.substitute_or_self(self.ctx, t);
                         self.set_ty(x, n);
+                    }
+                }
+                for d in declarations {
+                    let type_ref = match &self.arena.decls[d.idx()].kind {
+                        DeclKind::Property(p) => Some(p.return_type),
+                        DeclKind::Function(f) => Some(f.return_type),
+                        DeclKind::AnonymousFunction(f) => Some(f.return_type),
+                        DeclKind::PropertyAccessor(a) => Some(a.return_type),
+                        DeclKind::ValueParameter(p) => Some(p.type_ref),
+                        _ => None,
+                    };
+                    if let Some(t) = type_ref.and_then(|r| self.arena.type_refs[r.idx()].ty) {
+                        self.arena.type_refs[type_ref.expect("type ref").idx()].ty = Some(substitutor.0.substitute_or_self(self.ctx, t));
+                    }
+                    if let Some(LocalSymbol::Callable(symbol)) = self.local_symbol(d) {
+                        if let Some(t) = symbol.data().return_type.get().copied() {
+                            let n = substitutor.0.substitute_or_self(self.ctx, t);
+                            if n != t {
+                                symbol.data().return_type.replace_after_pcla(n);
+                            }
+                        }
                     }
                 }
             }
@@ -1224,7 +1250,8 @@ impl BodyResolver {
             _ => id,
         };
         match self.kind(unwrapped) {
-            ExprKind::Call { .. } => {}
+            // `FirFunctionCall` (a `FirComponentCall` is one).
+            ExprKind::Call { .. } | ExprKind::ComponentCall { .. } => {}
             ExprKind::QualifiedAccess { .. } => {
                 let r = self.xref(unwrapped);
                 self.with_dfa(|d, h| d.exit_qualified_access_expression(h, r));
@@ -1241,7 +1268,14 @@ impl BodyResolver {
         let Some(original_with_aliases) = self.ty(id) else { return id };
         let original = self.fully_expanded_type(original_with_aliases);
         if st.upper_types_stability == ktrs_sema::hir::SmartcastStability::PropertyWithGetter {
-            if let Some(c) = self.resolved_callable(id) {
+            // `expression.calleeReference.symbol`: the candidate's symbol while the access is not
+            // completed (a generic property passed as an argument).
+            let symbol = match self.callee_of(id) {
+                Some(Reference::ResolvedNamed { symbol: ResolvedSymbol::Callable(c), .. }) => Some(*c),
+                Some(Reference::WithCandidate { candidate, .. }) => self.calls.candidates.get(candidate.0 as usize).and_then(|c| c.symbol().callable()),
+                _ => None,
+            };
+            if let Some(c) = symbol {
                 if c.kind() == CallableKind::Property && !c.data().type_parameters.is_empty() {
                     return id;
                 }
@@ -1709,6 +1743,13 @@ impl ResolutionHost for BodyResolver {
 
     fn matching_parameter_function_type(&self, function: CallableSymbol) -> Option<TypeId> {
         self.matching_parameter_function_types.get(&function).copied()
+    }
+
+    fn callable_reference_analyzed(&mut self, reference: ExprRef, resolved_type: TypeId) {
+        let (body, e) = self.deref_xref(reference);
+        if body == self.body_id {
+            self.set_ty(e, resolved_type);
+        }
     }
 
     fn analyze_lambda(&mut self, request: completion::LambdaAnalysisRequest) -> completion::LambdaAnalysisResult {

@@ -248,12 +248,23 @@ impl BodyResolver {
         });
         let dispatch_receiver = c.dispatch_receiver().as_ref().and_then(atom_expr);
         let owner = contract_owner(callee);
+        // `qualifiedAccess.typeArguments` before completion: the written ones.
+        let type_arguments = match &*c.type_argument_mapping.borrow() {
+            crate::calls::candidate::TypeArgumentMapping::Mapped(arguments) => arguments
+                .iter()
+                .map(|a| match a {
+                    crate::calls::call_info::TypeArgument::Type { ty, .. } => Some(*ty),
+                    _ => None,
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
         CallShape {
             callee,
             owner,
             owner_type_parameters: owner.data().type_parameters.to_vec(),
             type_parameters,
-            type_arguments: Vec::new(),
+            type_arguments,
             receiver: c.chosen_extension_receiver().as_ref().and_then(atom_expr).or(dispatch_receiver),
             dispatch_receiver,
             value_arguments,
@@ -265,7 +276,7 @@ impl BodyResolver {
     /// `FirCallCompleter.replaceLambdaArgumentEffects(call)`: the invocation kind (from
     /// `callsInPlace` effects, or `UNKNOWN` for inline functional parameters) and the inline
     /// status of the lambda arguments of a call about to be completed.
-    pub(crate) fn replace_lambda_argument_effects(&mut self, candidate: &CandidateRef) {
+    pub(crate) fn replace_lambda_argument_effects(&mut self, call: ktrs_sema::hir::ExprId, candidate: &CandidateRef) {
         let Some(symbol) = candidate.symbol().callable() else { return };
         if !matches!(symbol.kind(), CallableKind::Function | CallableKind::Constructor) {
             return;
@@ -275,15 +286,20 @@ impl BodyResolver {
         // Recursive contracts are prohibited: no contract is applied during contract resolution.
         let contract = if self.inside_contract_description { None } else { resolved_contract(self.phase, contract_owner(symbol)) };
         let mut kinds: Vec<(u32, EventOccurrencesRange)> = Vec::new();
+        let mut parameters_with_holds_in_effect: Vec<u32> = Vec::new();
         for effect in contract.iter().flat_map(|c| c.effects.iter()) {
             // TODO upstream: callsInPlace contracts on receivers (KT-59681).
-            if let EffectDeclaration::CallsInPlace { parameter_index, kind } = effect {
-                if *parameter_index >= 0 && (*parameter_index as usize) < signature.value_parameters.len() {
+            match effect {
+                EffectDeclaration::CallsInPlace { parameter_index, kind } if *parameter_index >= 0 && (*parameter_index as usize) < signature.value_parameters.len() => {
                     match kinds.iter_mut().find(|(i, _)| *i == *parameter_index as u32) {
                         Some(k) => k.1 = *kind,
                         None => kinds.push((*parameter_index as u32, *kind)),
                     }
                 }
+                EffectDeclaration::HoldsIn { parameter_index, .. } if *parameter_index >= 0 && (*parameter_index as usize) < signature.value_parameters.len() => {
+                    parameters_with_holds_in_effect.push(*parameter_index as u32);
+                }
+                _ => {}
             }
         }
         if kinds.is_empty() && !is_inline {
@@ -312,6 +328,7 @@ impl BodyResolver {
             let resolved = af.resolved.get_or_insert_with(|| {
                 Box::new(ResolvedAnonymousFunction {
                     invocation_kind: None,
+                    lambda_argument_parent: None,
                     inline_status: InlineStatus::Unknown,
                     // Written by completion.
                     function_type: TypeId::error(ktrs_sema::types::ErrorKind::Other("lambda is not completed".into())),
@@ -321,6 +338,9 @@ impl BodyResolver {
             resolved.inline_status = inline_status;
             if let Some(k) = kind {
                 resolved.invocation_kind = Some(to_invocation_kind(k));
+            }
+            if parameters_with_holds_in_effect.contains(&index) {
+                resolved.lambda_argument_parent = Some(call);
             }
         }
     }

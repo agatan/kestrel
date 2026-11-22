@@ -606,7 +606,9 @@ impl BodyResolver {
             }
             self.with_dfa(|d, h| d.exit_function_call(h, fr, true, full));
         }
-        final_expr
+        // `result.addSmartcastIfNeeded(data)`: a call whose contract tells something about its
+        // result (`condition implies returnsNotNull()`) is a smart cast expression.
+        self.add_smartcast_if_needed(final_expr, &mode)
     }
 
     /// Lambda arguments that completion did not analyze (unresolved or error calls): their
@@ -837,7 +839,7 @@ impl BodyResolver {
         let fr = self.xref(completed);
         let full = mode.force_full_completion();
         self.with_dfa(|d, h| d.exit_function_call(h, fr, true, full));
-        completed
+        self.add_smartcast_if_needed(completed, &mode)
     }
 
     // ------------------------------------------------------------------ blocks
@@ -1303,9 +1305,9 @@ impl BodyResolver {
             ExprKind::ResolvedQualifier(q) => {
                 let r = self.xref(lhs);
                 crate::calls::ResolutionHost::mark_qualifier_not_used_as_expression(self, r);
-                // `lhs.typeArguments`: the arguments written on the qualifier, which resolution copies
-                // into it on every path; the resolved ones only exist on some
-                // (`kotlin.Array<Int>::class` continues a package qualifier without them).
+                // `lhs.typeArguments`: the arguments written on the qualifier. The qualifier carries
+                // the resolved ones unless one of them is a star or placeholder projection
+                // (`qualifier_type_arguments`); then the written ones are read.
                 let written_type = |t: ktrs_sema::hir::TypeRefId| self.arena.type_ref(t).ty.unwrap_or_else(|| TypeId::error(ErrorKind::Other("type argument".into())));
                 let written = || -> Args {
                     q.type_argument_refs
