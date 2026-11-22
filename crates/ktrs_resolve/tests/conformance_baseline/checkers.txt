@@ -292,7 +292,6 @@ FN RETURN_TYPE_MISMATCH compiler/testData/diagnostics/testsWithStdLib/coroutines
 FN RETURN_TYPE_MISMATCH compiler/testData/diagnostics/testsWithStdLib/functionLiterals/nullableUnitLiteral.kt:180 x1
 FN RETURN_TYPE_MISMATCH compiler/testData/diagnostics/testsWithStdLib/inference/subAtomAlreadyInitialized.kt:107 x1
 FN RETURN_TYPE_MISMATCH compiler/testData/diagnostics/testsWithStdLib/problems/npeInDelegatingConstructorCall.kt:119 x1
-FN SETTER_PROJECTED_OUT compiler/testData/diagnostics/tests/generics/varProjection/setterProjectedOutNoPlusAssign.kt:279 x1
 FN SMARTCAST_IMPOSSIBLE compiler/testData/diagnostics/tests/smartCasts/varnotnull/classDelegationError.kt:263 x1
 FN SYNCHRONIZED_ON_SUSPEND_ERROR compiler/testData/diagnostics/testsWithStdLib/coroutines/synchronizedOnSuspendAfter.kt:246 x1
 FN SYNCHRONIZED_ON_SUSPEND_ERROR compiler/testData/diagnostics/testsWithStdLib/coroutines/synchronizedOnSuspendAfter.kt:291 x1
@@ -406,7 +405,6 @@ FN WRONG_MODIFIER_TARGET compiler/testData/diagnostics/tests/contextParameters/d
 FN WRONG_MODIFIER_TARGET compiler/testData/diagnostics/tests/contextParameters/declarationAndUsages/parameterModifiersOnContextParameter.kt:72 x1
 FN WRONG_MODIFIER_TARGET compiler/testData/diagnostics/tests/contextParameters/diagnostics/inapplicableModifier.kt:90 x1
 FN WRONG_MODIFIER_TARGET compiler/testData/diagnostics/tests/invalidAnnotation.kt:248 x1
-FP ASSIGNMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/generics/varProjection/setterProjectedOutNoPlusAssign.kt:281 x1
 FP CANNOT_CHANGE_ACCESS_PRIVILEGE_WARNING compiler/testData/diagnostics/tests/intersectedVisibilitiesPropertyAccessorsAdditionalWarnigns.kt:487 x1
 FP CLASSIFIER_REDECLARATION compiler/testData/diagnostics/tests/sourceCompatibility/noMultiplatformProjects.kt:351 x1
 FP CLASSIFIER_REDECLARATION compiler/testData/diagnostics/tests/sourceCompatibility/noMultiplatformProjects.kt:83 x1
@@ -437,7 +435,6 @@ FP INVISIBLE_REFERENCE compiler/testData/diagnostics/tests/exhaustiveness/negati
 FP MANY_IMPL_MEMBER_NOT_IMPLEMENTED compiler/testData/diagnostics/testsWithStdLib/purelyImplementedCollection/intersectionOfPrimitiveBasedFunctions.kt:229 x1
 FP MISSING_DEPENDENCY_CLASS compiler/testData/diagnostics/tests/tooLargeFunctionNThroughACallableReference.kt:3294 x1
 FP NO_REFLECTION_IN_CLASS_PATH compiler/testData/diagnostics/testsWithStdLib/reflection/noReflectionInClassPath.kt:621 x1
-FP OVERRIDING_FINAL_MEMBER compiler/testData/diagnostics/tests/thisAndSuper/unqualifiedSuper/unqualifiedSuperWithLocalClass.kt:387 x1
 FP REDUNDANT_ELSE_IN_WHEN compiler/testData/diagnostics/tests/exceptions/expectedSomeTypesOnBranchForWhenExpressionOfErroneousType.kt:143 x1
 FP REDUNDANT_ELSE_IN_WHEN compiler/testData/diagnostics/tests/generics/RawTypeInIsPattern.kt:291 x1
 FP SYNTAX compiler/testData/diagnostics/tests/problems/invalidCode.kt:330 x2
