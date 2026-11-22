@@ -1230,7 +1230,10 @@ impl BodyResolver {
     }
 
     fn implicit_return_type_from_accessor_body(&self, accessor: DeclRef, sym: CallableSymbol, body: Code) -> TypeId {
-        match self.accessor_body_result_type(accessor, body) {
+        // Only an expression body gives the type: `get() { return 1 }` has the same shape as the
+        // desugared `get() = 1`.
+        let expression_body = matches!(&self.decl(accessor).kind, DeclKind::PropertyAccessor(a) if a.has_expression_body);
+        match self.accessor_body_result_type(accessor, body).filter(|_| expression_body) {
             Some(t) => super::implicit::approximate_declaration_type(self, sym, t, false),
             None => TypeId::error(ErrorKind::Other("getter without expression body".into())),
         }

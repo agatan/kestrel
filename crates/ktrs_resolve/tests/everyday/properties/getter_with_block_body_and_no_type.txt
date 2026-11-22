@@ -1,0 +1,1 @@
+error: 3:5 [PROPERTY_WITH_NO_TYPE_NO_INITIALIZER] This property must have an explicit type, be initialized, or be delegated.
