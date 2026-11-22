@@ -1538,6 +1538,11 @@ impl ResolutionHost for BodyResolver {
         matches!(e.kind, ExprKind::Unit) && matches!(e.source.kind, ktrs_sema::hir::SrcKind::Desugared(ktrs_sema::hir::Desugaring::ImplicitUnitReturn))
     }
 
+    fn is_implicit_unit_for_empty_lambda(&self, r: ExprRef) -> bool {
+        let e = self.expr_of(r).expect("live expression");
+        matches!(e.source.kind, ktrs_sema::hir::SrcKind::Desugared(ktrs_sema::hir::Desugaring::ImplicitUnitForEmptyLambda))
+    }
+
     fn return_type(&self, symbol: CallableSymbol) -> TypeId {
         super::implicit::return_type(self.phase, symbol)
     }
@@ -1768,8 +1773,20 @@ impl ResolutionHost for BodyResolver {
             // `returnExpressionsOfAnonymousFunction` includes the last statement, also when it is a
             // jump: the exit node's previous nodes include the dead block exit after it.
             // `lastStatement as? FirExpression ?: buildUnitExpression { source = last statement }`.
+            // `FirAnonymousFunction.lastStatement()`: the last statement, through nested blocks
+            // (the block around destructured parameters).
+            let mut last_statement = match self.kind(body.root) {
+                ExprKind::Block { statements } => statements.last().copied(),
+                _ => None,
+            };
+            while let Some(Stmt::Expr(e)) = last_statement {
+                match self.kind(e) {
+                    ExprKind::Block { statements } if !statements.is_empty() => last_statement = statements.last().copied(),
+                    _ => break,
+                }
+            }
             let last = match self.kind(body.root) {
-                ExprKind::Block { statements } => match statements.last().copied() {
+                ExprKind::Block { .. } => match last_statement {
                     Some(Stmt::Expr(e)) if self.is_fir_expression(e) => Some(e),
                     Some(st) => {
                         let source = match st {
@@ -1788,9 +1805,12 @@ impl ResolutionHost for BodyResolver {
             // lambda itself (it would add a Nothing constraint on the return type, and its
             // argument is a result already); the block of an expression-bodied anonymous function
             // is none either (its implicit `return` gives the result).
-            let last_is_result = match last.map(|l| (self.kind(l), self.e(l).source.is_real())) {
-                Some((ExprKind::Return { target: ktrs_sema::hir::ReturnTarget::AnonymousFunction(ktrs_sema::hir::DeclRef::Local(t)), .. }, real)) if *t == d => {
-                    if f.is_lambda { !real } else { !f.has_expression_body }
+            // The HIR has no `ImplicitReturn.FromLastStatement` returns: a lambda's last statement
+            // that is a return is explicit or the `ImplicitReturn.FromExpressionBody` of an empty
+            // lambda, and neither is a result.
+            let last_is_result = match last.map(|l| self.kind(l)) {
+                Some(ExprKind::Return { target: ktrs_sema::hir::ReturnTarget::AnonymousFunction(ktrs_sema::hir::DeclRef::Local(t)), .. }) if *t == d => {
+                    !f.is_lambda && !f.has_expression_body
                 }
                 _ => true,
             };

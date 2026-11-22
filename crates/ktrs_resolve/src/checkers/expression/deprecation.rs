@@ -480,16 +480,19 @@ pub fn deprecated_import_checker(ctx: &CheckerContext<'_>, reporter: &mut Report
             Some(p) => Some(p),
             None => import.imported_fq_name.parent().map(|p| ClassId::top_level(p, import.imported_fq_name.short_name())),
         };
+        let mut is_previously_ignored_outer_class = false;
         if parent.is_none() && no_deprecation_on_imports {
             class_id = class_id.and_then(|c| c.outer());
+            is_previously_ignored_outer_class = true;
         }
         while let Some(id) = class_id {
             if let Some(symbol) = ctx.r.class_like(ctx.session, id) {
-                if let Some(d) = class_deprecation(ctx, symbol) {
-                    report(import.source, &symbol_renderer::class(ctx.r, ctx.session, symbol), &d, reporter);
-                }
+                let migration = is_previously_ignored_outer_class
+                    .then_some(Migration { feature: crate::checkers::features::ReportDeprecationsOfOuterImportedClasses, issue: "KTLC-397" });
+                report_class_like(ctx, import.source, symbol, migration, reporter);
             }
             class_id = id.outer();
+            is_previously_ignored_outer_class = true;
         }
     }
 }

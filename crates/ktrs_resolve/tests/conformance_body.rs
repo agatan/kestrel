@@ -376,7 +376,8 @@ impl Runner {
         let actual: Vec<(ktrs_resolve::diagnostics::Diagnostic, Option<(u32, u32)>)> = finished
             .into_iter()
             .map(|d| {
-                let range = d.range(&trees[d.file.idx()]);
+                // The vendored test data is the ported release's: its positioning strategies.
+                let range = settings.range_in(&d, &trees[d.file.idx()], ktrs_resolve::diagnostics::TreeView::Psi);
                 (d, range)
             })
             .collect();
