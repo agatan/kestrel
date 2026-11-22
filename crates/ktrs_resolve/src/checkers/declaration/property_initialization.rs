@@ -221,7 +221,7 @@ fn check_property_initializer(ctx: &CheckerContext<'_>, containing: Option<&Decl
             reporter.report(source, "EXPECTED_PROPERTY_INITIALIZER", Vec::new());
         } else if !backing_field_required {
             reporter.report(source, "PROPERTY_INITIALIZER_NO_BACKING_FIELD", Vec::new());
-        } else if p.receiver.is_some() {
+        } else if p.receiver.is_some() && !super::companion_extension::is_companion_extension(property.decl) {
             reporter.report(source, "EXTENSION_PROPERTY_WITH_BACKING_FIELD", Vec::new());
         }
         return;

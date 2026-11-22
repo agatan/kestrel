@@ -34,7 +34,7 @@ fn declaration_checkers() -> DeclarationCheckers {
         anonymous_function: vec![anonymous_function_type_parameters::anonymous_function_type_parameters_checker, super::declaration::small_checkers::anonymous_function_checker],
         value_parameter: vec![type_mismatch::value_parameter_default_value_type_mismatch_checker, annotation_class::annotation_parameter_default_value_checker],
         backing_field: vec![super::declaration::small_checkers::explicit_backing_field_forbidden_checker],
-        callable: vec![super::declaration::extension_shadowed::extension_shadowed_by_member_checker],
+        callable: vec![super::declaration::extension_shadowed::extension_shadowed_by_member_checker, super::declaration::companion_extension::companion_extension_checker],
         ..Default::default()
     }
 }
