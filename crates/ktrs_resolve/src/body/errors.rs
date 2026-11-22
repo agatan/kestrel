@@ -185,6 +185,11 @@ pub fn body_diagnostics(file: FileId, b: &ResolvedBody, out: &mut Vec<Diagnostic
                     report(out, s, r.diagnostic);
                 }
             }
+            // `visitErrorNamedReference` on the raw builder's error callee of `super()`.
+            Some(Reference::Error { diagnostic, source, .. }) if diagnostic.kind == ktrs_sema::hir::DiagnosticKind::SuperNotAllowed => {
+                let s = if source.node.is_none() { expr.source } else { *source };
+                out.push(with_factory_positioning(Diagnostic { file, source: s, positioning: Positioning::Default, factory: "SUPER_IS_NOT_AN_EXPRESSION", args: Vec::new(), severity: Severity::Error }));
+            }
             Some(Reference::BoundThis(t)) if t.diagnostic.is_some() => {
                 let s = if t.source.node.is_none() { expr.source } else { t.source };
                 report(out, s, t.diagnostic.expect("checked"));

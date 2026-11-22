@@ -961,7 +961,6 @@ VERDICT false-error compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/
 VERDICT missed-error compiler/testData/diagnostics/tests/annotations/JvmSerializableLambdaAnnotation.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/annotations/typeUse/kt46173.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/callableReference/unsupported/syntheticProperties.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/checkers/delegationToItselfEnabled.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/contextParameters/overloads/OverloadingBySubType.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/controlFlowAnalysis/doWhileNotDefined.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/crashOnPlusAssignInBuildList.kt x1
@@ -1030,10 +1029,8 @@ VERDICT missed-error compiler/testData/diagnostics/tests/smartCasts/varnotnull/c
 VERDICT missed-error compiler/testData/diagnostics/tests/suppressExposedPropertyTypeInPrivateConstructor.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/syntheticExtensions/javaProperties/SyntheticJavaPropertyReference.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/testsWithJava17/nullSourceInJvmModuleChecker.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/thisAndSuper/implicitInvokeOnSuper.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/typealias/aliasToNotKnownAnnotation.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/typealias/aliasToNotKnownJavaAnnotation.kt x1
-VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/annotations/useSiteTargetOnExpressionForbidden.kt x1
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/java/inheritedFunctionN.kt x1
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/properties/backingField/explicitBackingFieldTypeVarianceProblem.kt x1
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/properties/backingField/explicitBackingFieldWithJvmField.kt x1

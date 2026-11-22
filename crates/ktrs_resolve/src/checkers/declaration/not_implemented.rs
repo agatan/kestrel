@@ -3,8 +3,8 @@
 //! checkers/FirHelpers.kt from the Kotlin project (Copyright 2010-2026 JetBrains s.r.o. and
 //! Kotlin Programming Language contributors, Apache License 2.0). Modified: translated to Rust.
 //! Of the delegation diagnostics only MANY_IMPL_MEMBER_NOT_IMPLEMENTED for several delegates
-//! with the same signature is ported (not `*_BY_DELEGATION`,
-//! `DELEGATED_MEMBER_HIDES_SUPERTYPE_OVERRIDE`, `ABSTRACT_MEMBER_INCORRECTLY_DELEGATED`);
+//! with the same signature and ABSTRACT_MEMBER_INCORRECTLY_DELEGATED are ported (not
+//! `*_BY_DELEGATION`, `DELEGATED_MEMBER_HIDES_SUPERTYPE_OVERRIDE`);
 //! `VAR_IMPLEMENTED_BY_INHERITED_VAL` and invisible abstract members are not ported.
 
 use ktrs_sema::hir::{ClassKind, DeclKind, Desugaring, Modality, SrcKind};
@@ -117,11 +117,37 @@ pub fn not_implemented_override_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'
     let mut ambiguous = Vec::new();
     // `manyImplementationsDelegationSymbols`.
     let mut many_delegates = Vec::new();
+    // `isIncorrectlyDelegated`: an object whose delegate is the object itself (`object B : A by B`).
+    // The supertypes delegated to the object itself; a delegated member belongs to such a
+    // delegate when every delegate is one, or when it is declared by that supertype.
+    let mut self_delegated_supertypes: Vec<ktrs_sema::name::ClassId> = Vec::new();
+    let mut all_delegates_are_self = false;
+    if k.class_kind == ClassKind::Object && !k.delegate_fields.is_empty() {
+        let supertypes = class.data().supertypes.get();
+        for &(index, field) in &k.delegate_fields {
+            let DeclKind::Field { initializer, .. } = &d.arena.decl(field).kind else { continue };
+            let ty = crate::checkers::expression::type_mismatch::code_root(ctx, d.arena, *initializer).and_then(|root| root.ty());
+            if ty.map(|t| crate::checkers::helpers::fully_expanded(ctx, t)).and_then(|t| t.class_id()) == Some(class.class_id()) {
+                if let Some(id) = supertypes.and_then(|s| s.get(index as usize)).and_then(|t| crate::checkers::helpers::fully_expanded(ctx, *t).class_id()) {
+                    self_delegated_supertypes.push(id);
+                }
+            }
+        }
+        all_delegates_are_self = self_delegated_supertypes.len() == k.delegate_fields.len();
+    }
+    let mut incorrectly_delegated: Vec<CallableSymbol> = Vec::new();
     for name in names {
         let mut collect = |s: CallableSymbol| {
             if is_delegated(s) && !is_intersection_override(s) {
                 if member_scopes::delegated::multiple_delegates_with_the_same_signature(s) {
                     many_delegates.push(s);
+                }
+                // `isIncorrectlyDelegated`.
+                // `delegatedWrapperData.wrapped`: the member of the delegated supertype's scope.
+                let wrapped = s.data().original;
+                let owners = [wrapped.and_then(|w| w.data().dispatch_class), Some(member_scopes::original_or_self(s)).and_then(|o| o.data().dispatch_class)];
+                if all_delegates_are_self || owners.iter().flatten().any(|o| self_delegated_supertypes.contains(o)) {
+                    incorrectly_delegated.push(s);
                 }
                 return;
             }
@@ -165,6 +191,9 @@ pub fn not_implemented_override_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'
         }
         if !other.is_empty() {
             reporter.report(source, "ABSTRACT_CLASS_MEMBER_NOT_IMPLEMENTED", vec![class_name.clone(), names(&other)]);
+        }
+        if !incorrectly_delegated.is_empty() {
+            reporter.report_deprecation(source, "ABSTRACT_MEMBER_INCORRECTLY_DELEGATED", vec![class_name.clone(), names(&incorrectly_delegated)], ctx.language());
         }
     }
     for s in &many_delegates {

@@ -1,0 +1,2 @@
+error: 8:5 [ANNOTATION_WITH_USE_SITE_TARGET_ON_EXPRESSION_ERROR] Use-site targets are forbidden in annotations on expressions.
+error: 12:18 [ANNOTATION_WITH_USE_SITE_TARGET_ON_EXPRESSION_ERROR] Use-site targets are forbidden in annotations on expressions.
