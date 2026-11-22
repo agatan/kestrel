@@ -140,8 +140,6 @@ FN INAPPLICABLE_OPERATOR_MODIFIER compiler/testData/diagnostics/tests/operatorsO
 FN INAPPLICABLE_OPERATOR_MODIFIER compiler/testData/diagnostics/tests/operatorsOverloading/equalsInEnumEntry.kt:145 x1
 FN INAPPLICABLE_OPERATOR_MODIFIER compiler/testData/diagnostics/tests/operatorsOverloading/equalsInEnumEntry.kt:214 x1
 FN INAPPLICABLE_OPERATOR_MODIFIER compiler/testData/diagnostics/tests/operatorsOverloading/equalsInEnumEntry.kt:308 x1
-FN INCONSISTENT_BACKING_FIELD_TYPE compiler/testData/diagnostics/testsWithStdLib/properties/backingField/untypedPropertyWithBackingFieldUsage.kt:717 x1
-FN INCONSISTENT_BACKING_FIELD_TYPE compiler/testData/diagnostics/testsWithStdLib/properties/backingField/untypedPropertyWithBackingFieldUsage.kt:764 x1
 FN INCORRECT_CHARACTER_LITERAL compiler/testData/diagnostics/tests/CharacterLiterals.kt:116 x1
 FN INCORRECT_LEFT_COMPONENT_OF_INTERSECTION compiler/testData/diagnostics/tests/explicitDefinitelyNotNullableViaIntersection/notApplicable.kt:422 x1
 FN INCORRECT_LEFT_COMPONENT_OF_INTERSECTION compiler/testData/diagnostics/tests/explicitDefinitelyNotNullableViaIntersection/notApplicable.kt:465 x1
@@ -477,11 +475,6 @@ FN PLATFORM_CLASS_MAPPED_TO_KOTLIN compiler/testData/diagnostics/testsWithStdLib
 FN POSITIONED_VALUE_ARGUMENT_FOR_JAVA_ANNOTATION compiler/testData/diagnostics/testsWithStdLib/annotations/annotationParameters/valueArrayAndOtherDefault.kt:398 x1
 FN PRIVATE_CLASS_MEMBER_FROM_INLINE compiler/testData/diagnostics/tests/inline/nonPublicMember/kt55179.kt:325 x1
 FN PRIVATE_CLASS_MEMBER_FROM_INLINE compiler/testData/diagnostics/tests/inline/nonPublicMember/kt55179.kt:339 x1
-FN PROPERTY_WITH_NO_TYPE_NO_INITIALIZER compiler/testData/diagnostics/tests/declarationChecks/memberPropertyInitialized.kt:83 x1
-FN PROPERTY_WITH_NO_TYPE_NO_INITIALIZER compiler/testData/diagnostics/tests/properties/inferenceFromGetters/blockBodyGetter.kt:32 x1
-FN PROPERTY_WITH_NO_TYPE_NO_INITIALIZER compiler/testData/diagnostics/tests/properties/inferenceFromGetters/primaryConstructorParameter.kt:426 x1
-FN PROPERTY_WITH_NO_TYPE_NO_INITIALIZER compiler/testData/diagnostics/tests/properties/inferenceFromGetters/primaryConstructorParameter.kt:460 x1
-FN PROPERTY_WITH_NO_TYPE_NO_INITIALIZER compiler/testData/diagnostics/testsWithStdLib/properties/backingField/untypedPropertyWithBackingFieldUsage.kt:31 x1
 FN REDECLARATION compiler/testData/diagnostics/tests/contextParameters/declarationAndUsages/nameClashes.kt:273 x1
 FN REDECLARATION compiler/testData/diagnostics/tests/contextParameters/declarationAndUsages/nameClashes.kt:284 x1
 FN REDECLARATION compiler/testData/diagnostics/tests/contextParameters/overloads/OverloadingBySubType.kt:4714 x1
@@ -974,8 +967,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/delegation/Delegation_D
 VERDICT missed-error compiler/testData/diagnostics/tests/destructuring/parensShortFormWithInitializerWithoutLf.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/diagnostics/javaInheritsPrivateKtClass2.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/diagnostics/javaInheritsPrivateKtClassEnabled.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/funInterface/funInterfaceConstructorReferences_after.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/funInterface/functionDelegateClashOnJvm.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/generics/innerClasses/implicitArguments/inStaticScope.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/inference/pcla/assignmentOperatorAmbiguity.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/inference/pcla/bothReceiverAndValueParameterNotFixed.kt x1
@@ -1019,7 +1010,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/operatorsOverloading/de
 VERDICT missed-error compiler/testData/diagnostics/tests/operatorsOverloading/equalsInAnonymousObject.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/operatorsOverloading/equalsInEnumEntry.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/problems/kt12610.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/properties/inferenceFromGetters/blockBodyGetter.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/receiverResolutionInDelegatedConstructor.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/regressions/crashWithStarProjection.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/restrictsSuspensionDifference.kt x1
