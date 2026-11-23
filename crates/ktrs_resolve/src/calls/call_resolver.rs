@@ -404,6 +404,13 @@ pub fn resolve_delegating_constructor_call(host: &mut dyn ResolutionHost, init: 
     reference
 }
 
+/// `FirCallResolver.resolveAnnotationCall` for an annotation type that is a class type without a
+/// class symbol: `ConeIllegalAnnotationError`.
+pub fn illegal_annotation_reference(host: &mut dyn ResolutionHost, init: CallInfoInit, callee_source: Source) -> NamedReference {
+    let info = CallInfo::new(&*host, init);
+    build_reference_with_error_candidate(&*host, &info, ConeCallDiagnostic::IllegalAnnotation { name: info.name }, callee_source)
+}
+
 /// `FirCallResolver.resolveAnnotationCall`: resolution against the primary constructor of the
 /// annotation class (`runResolutionForGivenSymbol`).
 pub fn resolve_annotation_call(host: &mut dyn ResolutionHost, init: CallInfoInit, annotation_class: Option<ClassSymbol>, callee_source: Source) -> NamedReference {

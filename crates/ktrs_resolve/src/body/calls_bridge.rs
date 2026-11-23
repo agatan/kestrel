@@ -1002,6 +1002,18 @@ impl BodyResolver {
             let transformed = self.transform_annotation_call_arguments(&exprs);
             let out = arguments.into_iter().zip(transformed).map(|(a, e)| ktrs_sema::hir::Argument { expr: e, ..a }).collect();
             self.set_raw_arguments(id, out);
+            // A class type whose class the session cannot see (a type alias to a class of a
+            // missing dependency): `ConeIllegalAnnotationError`. An error type keeps its error on
+            // the type (`ConeUnreportedDuplicateDiagnostic`).
+            let missing_class = !ty.is_error() && matches!(ty.kind(), ktrs_sema::types::TypeKind::Class { class, .. } if self.r.class_like(self.session, *class).is_none());
+            if missing_class {
+                if let ExprKind::AnnotationCall { resolved, .. } = &mut self.e_mut(id).kind {
+                    *resolved = Some(Box::new(ktrs_sema::hir::ResolvedAnnotation { callee: Reference::Named { name: callee, source: callee_source }, argument_mapping: Vec::new(), ty }));
+                }
+                let init = self.annotation_call_info(id, callee, &type_arguments);
+                let reference = call_resolver::illegal_annotation_reference(self, init, callee_source);
+                self.store_named_reference(id, reference, Some(self.e(id).source));
+            }
             return id;
         };
         if let ExprKind::AnnotationCall { resolved, .. } = &mut self.e_mut(id).kind {

@@ -118,8 +118,6 @@ FN NON_PUBLIC_CALL_FROM_PUBLIC_INLINE compiler/testData/diagnostics/tests/inline
 FN NON_PUBLIC_CALL_FROM_PUBLIC_INLINE compiler/testData/diagnostics/tests/inline/exposingPrivateTypeInPublic.kt:1833 x1
 FN NOT_AN_ANNOTATION_CLASS compiler/testData/diagnostics/tests/annotations/AmbigiousAnnotationConstructor.kt:60 x1
 FN NOT_AN_ANNOTATION_CLASS compiler/testData/diagnostics/tests/annotations/RecursivelyIncorrectlyAnnotatedParameter.kt:119 x1
-FN NOT_AN_ANNOTATION_CLASS compiler/testData/diagnostics/tests/typealias/aliasToNotKnownAnnotation.kt:23 x1
-FN NOT_AN_ANNOTATION_CLASS compiler/testData/diagnostics/tests/typealias/aliasToNotKnownJavaAnnotation.kt:23 x1
 FN NOT_A_FUNCTION_LABEL compiler/testData/diagnostics/tests/controlStructures/nestedLoopsWithMultipleLabels.kt:119 x1
 FN NOT_FUNCTION_AS_OPERATOR compiler/testData/diagnostics/tests/delegatedProperty/withInvokes.kt:396 x1
 FN NOT_YET_SUPPORTED_LOCAL_INLINE_FUNCTION compiler/testData/diagnostics/tests/contextParameters/diagnostics/anonymousFunctionsWithModifiers.kt:94 x1
@@ -388,6 +386,4 @@ VERDICT missed-error compiler/testData/diagnostics/tests/jvm/modules/unnamedDepe
 VERDICT missed-error compiler/testData/diagnostics/tests/jvm/modules/unnamedDoesNotReadNotAdded.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/multimodule/inaccessibleAnnotationInInferredReturnType.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/receiverResolutionInDelegatedConstructor.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/typealias/aliasToNotKnownAnnotation.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/typealias/aliasToNotKnownJavaAnnotation.kt x1
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/properties/backingField/explicitBackingFieldTypeVarianceProblem.kt x1
