@@ -97,3 +97,50 @@ fn primary_constructor(ctx: &CheckerContext<'_>, class: ClassSymbol) -> Option<C
         _ => false,
     })
 }
+
+/// `FirDataClassConsistentDataCopyAnnotationChecker`: `@ConsistentCopyVisibility` and
+/// `@ExposedCopyVisibility` on something that is not a data class, together, or redundant.
+pub fn data_class_consistent_copy_annotation_checker(ctx: &CheckerContext<'_>, d: &crate::checkers::context::DeclNode<'_>, reporter: &mut Reporter<'_>) {
+    use crate::checkers::features::{supports, DataClassCopyRespectsConstructorVisibility};
+    if !matches!(d.decl.kind, DeclKind::Class(_) | DeclKind::AnonymousObject(_)) || d.decl.annotations.is_empty() {
+        return;
+    }
+    let find = |name: &str| {
+        d.decl.annotations.iter().copied().find(|&a| {
+            crate::checkers::declaration::annotation_target::annotation_class(ctx, d.arena, a)
+                .and_then(|t| crate::checkers::helpers::fully_expanded(ctx, t).class_id())
+                .is_some_and(|c| c.as_string() == name)
+        })
+    };
+    let consistent = find("kotlin/ConsistentCopyVisibility");
+    let exposed = find("kotlin/ExposedCopyVisibility");
+    if consistent.is_none() && exposed.is_none() {
+        return;
+    }
+    let source = |a: ktrs_sema::hir::ExprId| d.arena.expr(a).source;
+    let class = d.class();
+    let is_data = matches!(d.decl.kind, DeclKind::Class(_)) && class.is_some_and(|c| ctx.r.class_status(c).has(ktrs_sema::symbols::status_flags::DATA));
+    if !is_data {
+        // `when`: the first of the two that is present.
+        if let Some(a) = consistent.or(exposed) {
+            reporter.report(source(a), "DATA_CLASS_CONSISTENT_COPY_WRONG_ANNOTATION_TARGET", vec![]);
+        }
+        return;
+    }
+    if let (Some(c), Some(e)) = (consistent, exposed) {
+        reporter.report(source(e), "DATA_CLASS_CONSISTENT_COPY_AND_EXPOSED_COPY_ARE_INCOMPATIBLE_ANNOTATIONS", vec![]);
+        reporter.report(source(c), "DATA_CLASS_CONSISTENT_COPY_AND_EXPOSED_COPY_ARE_INCOMPATIBLE_ANNOTATIONS", vec![]);
+    }
+    // JS export exclusions do not exist on the JVM.
+    let primary_is_public = class.and_then(|c| primary_constructor(ctx, c)).is_some_and(|c| crate::visibility::callable_visibility(ctx.r, c) == ktrs_sema::hir::Visibility::Public);
+    if let Some(c) = consistent {
+        if primary_is_public || supports(ctx.language(), DataClassCopyRespectsConstructorVisibility) {
+            reporter.report(source(c), "REDUNDANT_ANNOTATION", vec!["kotlin.ConsistentCopyVisibility".into()]);
+        }
+    }
+    if let Some(e) = exposed {
+        if primary_is_public {
+            reporter.report(source(e), "REDUNDANT_ANNOTATION", vec!["kotlin.ExposedCopyVisibility".into()]);
+        }
+    }
+}
