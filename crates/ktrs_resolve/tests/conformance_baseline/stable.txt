@@ -272,7 +272,6 @@ FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/contextParameters/di
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/contextParameters/diagnostics/danglingContextParameterAndAnnotations.kt:468 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/contextParameters/diagnostics/danglingContextParameterAndAnnotations.kt:556 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/contextParameters/diagnostics/danglingContextParameterAndAnnotations.kt:598 x1
-FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/crashOnPlusAssignWithUnresolvedInBuildList.kt:158 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/declarationChecks/localVariablesWithTypeParameters_1_4.kt:143 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/deprecated/javaDeprecatedHidden.kt:128 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/deprecated/javaDeprecatedHidden.kt:23 x1

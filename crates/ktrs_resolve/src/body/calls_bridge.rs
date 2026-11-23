@@ -599,8 +599,13 @@ impl BodyResolver {
             Some(Reference::WithCandidate { error, .. }) => *error,
             _ => None,
         };
+        // `calleeReference as? FirNamedReferenceWithCandidate ?: return`: an error reference
+        // without candidate is not written (the ConeOperatorAmbiguityError that
+        // `reportAmbiguity` puts on the chosen call of `a += b` before the builder call that
+        // contains it is completed).
+        let is_error_without_candidate = matches!(self.callee_of(e), Some(Reference::ConeError { .. }));
         let callee = self.resolved_callee_of_write(e, name, source, previous_error, &c.candidate, c.callee.clone());
-        if self.callee_of(e).is_some() {
+        if self.callee_of(e).is_some() && !is_error_without_candidate {
             self.set_callee(e, callee);
         }
         self.write_call_results(e, c);

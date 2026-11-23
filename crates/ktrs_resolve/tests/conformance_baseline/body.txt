@@ -916,7 +916,6 @@ FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/contextParameters/di
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/contextParameters/diagnostics/unsupportedContextParameters.kt:1973 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/contextParameters/diagnostics/unsupportedContextParameters.kt:2085 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/contextParameters/explicit/operators.kt:278 x1
-FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/crashOnPlusAssignWithUnresolvedInBuildList.kt:158 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/declarationChecks/localVariablesWithTypeParameters_1_4.kt:143 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/deprecated/javaDeprecatedHidden.kt:128 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/deprecated/javaDeprecatedHidden.kt:23 x1
