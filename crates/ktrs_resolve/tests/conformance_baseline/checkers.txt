@@ -96,11 +96,6 @@ FN ILLEGAL_JVM_NAME compiler/testData/diagnostics/tests/inlineClasses/jvmExposeB
 FN ILLEGAL_JVM_NAME compiler/testData/diagnostics/tests/inlineClasses/jvmExposeBoxed/simple.kt:1256 x1
 FN ILLEGAL_SUSPEND_FUNCTION_CALL compiler/testData/diagnostics/tests/suspendConversion/overloadResolutionBySuspendModifier.kt:404 x1
 FN INAPPLICABLE_JVM_FIELD compiler/testData/diagnostics/testsWithStdLib/annotations/jvmField/jvmFieldApplicability_1_6.kt:1292 x1
-FN INAPPLICABLE_OPERATOR_MODIFIER compiler/testData/diagnostics/tests/operatorsOverloading/equalsInAnonymousObject.kt:188 x1
-FN INAPPLICABLE_OPERATOR_MODIFIER compiler/testData/diagnostics/tests/operatorsOverloading/equalsInAnonymousObject.kt:276 x1
-FN INAPPLICABLE_OPERATOR_MODIFIER compiler/testData/diagnostics/tests/operatorsOverloading/equalsInEnumEntry.kt:145 x1
-FN INAPPLICABLE_OPERATOR_MODIFIER compiler/testData/diagnostics/tests/operatorsOverloading/equalsInEnumEntry.kt:214 x1
-FN INAPPLICABLE_OPERATOR_MODIFIER compiler/testData/diagnostics/tests/operatorsOverloading/equalsInEnumEntry.kt:308 x1
 FN INCORRECT_CHARACTER_LITERAL compiler/testData/diagnostics/tests/CharacterLiterals.kt:116 x1
 FN INCORRECT_LEFT_COMPONENT_OF_INTERSECTION compiler/testData/diagnostics/tests/explicitDefinitelyNotNullableViaIntersection/notApplicable.kt:422 x1
 FN INCORRECT_LEFT_COMPONENT_OF_INTERSECTION compiler/testData/diagnostics/tests/explicitDefinitelyNotNullableViaIntersection/notApplicable.kt:465 x1
@@ -603,8 +598,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/jvm/modules/unnamedDepe
 VERDICT missed-error compiler/testData/diagnostics/tests/jvm/modules/unnamedDependsOnNamed_allModulePath.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/jvm/modules/unnamedDoesNotReadNotAdded.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/multimodule/inaccessibleAnnotationInInferredReturnType.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/operatorsOverloading/equalsInAnonymousObject.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/operatorsOverloading/equalsInEnumEntry.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/receiverResolutionInDelegatedConstructor.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/suppressExposedPropertyTypeInPrivateConstructor.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/typealias/aliasToNotKnownAnnotation.kt x1

@@ -848,21 +848,19 @@ impl SymbolProvider for JvmLibraryProvider {
     }
 
     fn class_like(&self, id: ClassId) -> Option<ClassSymbol> {
-        self.classes.get_or_compute(id, || {
-            let class = self.get_class(id);
-            // Classes win over type aliases, except an `expect class` (KT-65840).
-            if let Some(c) = class {
-                if !c
-                    .data()
-                    .status
-                    .get()
-                    .is_some_and(|s| s.has(ktrs_sema::symbols::status_flags::EXPECT))
-                {
-                    return Some(c);
-                }
+        let found = self.class_like_cached(id);
+        // The cache holds identities, and a recursive request made while a Java header is being
+        // completed publishes the class before its header is: every lookup asks the finder again,
+        // so the header is complete or in progress on this thread, never on another one.
+        if let (Some(c), Some(java)) = (found, self.java.as_ref()) {
+            if matches!(c.data().origin, ktrs_sema::symbols::Origin::Java { .. })
+                && c.data().supertypes.get().is_none()
+            {
+                let completed = java.find_java_class(&self.classpath, id);
+                assert_eq!(completed, found, "Java class {} changed identity", id.as_string());
             }
-            self.get_type_alias(id).or(class)
-        })
+        }
+        found
     }
 
     fn top_level_callables(&self, package: FqName, name: Name, out: &mut Callables) {
@@ -893,5 +891,25 @@ impl SymbolProvider for JvmLibraryProvider {
         self.classpath
             .has_package(&package.as_string().replace('.', "/"))
             || !self.find_package_parts(package).is_empty()
+    }
+}
+
+impl JvmLibraryProvider {
+    fn class_like_cached(&self, id: ClassId) -> Option<ClassSymbol> {
+        self.classes.get_or_compute(id, || {
+            let class = self.get_class(id);
+            // Classes win over type aliases, except an `expect class` (KT-65840).
+            if let Some(c) = class {
+                if !c
+                    .data()
+                    .status
+                    .get()
+                    .is_some_and(|s| s.has(ktrs_sema::symbols::status_flags::EXPECT))
+                {
+                    return Some(c);
+                }
+            }
+            self.get_type_alias(id).or(class)
+        })
     }
 }

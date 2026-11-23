@@ -1,0 +1,1 @@
+error: 3:5 [INAPPLICABLE_OPERATOR_MODIFIER] 'operator' modifier is not applicable to function: must override 'equals()' in Any.
