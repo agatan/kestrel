@@ -47,6 +47,13 @@ pub fn library_providers(cache: &RootCache, classpath: &[PathBuf], language: &La
     LibraryProviders { library: Some(lib.library), builtins: Some(Arc::new(shared)), java_sources: None, friend_roots: Vec::new(), named_java_module: false }
 }
 
+/// The classpath of a JVM compilation for tests: kotlin-stdlib and the JDK image (always on a
+/// JVM compilation's classpath; without it the JVM supertypes of built-ins, `java.io.Serializable`
+/// of `kotlin.String`, are missing dependencies). Panics without either.
+pub fn jvm_classpath() -> Vec<PathBuf> {
+    vec![stdlib_jar().expect("kotlin-stdlib required"), jdk_image().expect("a JDK (JAVA_HOME) required")]
+}
+
 /// The JDK runtime image (`$JAVA_HOME/lib/modules`, or the default JDK of `/usr/libexec/java_home`):
 /// the platform classes kotlinc puts on every JVM classpath (`-jdk-home`).
 pub fn jdk_image() -> Option<PathBuf> {

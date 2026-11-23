@@ -5,7 +5,7 @@
 //! -constants` of the compiled file class).
 
 use ktrs_resolve::checkers::{check_files, factory::DiagnosticSettings};
-use ktrs_resolve::harness::{build, stdlib_jar, MemoryModule};
+use ktrs_resolve::harness::{build, jvm_classpath, MemoryModule};
 use ktrs_resolve::phases::annotations::const_value;
 use ktrs_resolve::session::LanguageVersionSettings;
 use ktrs_sema::name::{FqName, Name};
@@ -45,7 +45,7 @@ const val viaWhen = when (flag) { true -> 1; false -> 2 }
 fn builtin_operations_on_constants_are_constant() {
     let project = build(
         &[MemoryModule { name: "sample".into(), files: vec![("sample.kt".into(), SOURCE.into())], dependencies: vec![], friends: vec![], language: LanguageVersionSettings::default() }],
-        &[stdlib_jar().expect("kotlin-stdlib required")],
+        &jvm_classpath(),
     )
     .resolve_all();
     assert!(project.internal_errors.is_empty(), "{:?}", project.internal_errors);
@@ -108,7 +108,7 @@ fn shadowed_stdlib_extensions_are_not_constant() {
     let source = "fun Int.mod(other: Int) = 10\nconst val a = (-5).mod(2)\nconst val b = 5.floorDiv(3)\n";
     let project = build(
         &[MemoryModule { name: "sample".into(), files: vec![("sample.kt".into(), source.into())], dependencies: vec![], friends: vec![], language: LanguageVersionSettings::default() }],
-        &[stdlib_jar().expect("kotlin-stdlib required")],
+        &jvm_classpath(),
     )
     .resolve_all();
     assert!(project.internal_errors.is_empty(), "{:?}", project.internal_errors);

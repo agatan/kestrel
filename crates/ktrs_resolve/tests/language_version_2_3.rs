@@ -2,14 +2,14 @@
 //! the 2.4.21 baseline of the everyday corpus cannot show. Expectations are kotlinc 2.3.20's.
 
 use ktrs_resolve::checkers::{check_files, factory::DiagnosticSettings};
-use ktrs_resolve::harness::{build, stdlib_jar, MemoryModule};
+use ktrs_resolve::harness::{build, jvm_classpath, MemoryModule};
 use ktrs_resolve::session::LanguageVersionSettings;
 use ktrs_sema::hir::FileId;
 use ktrs_sema::typesystem::LanguageVersion;
 
 /// `factory line:col` of the diagnostics of `sample.kt` under `language`.
 fn diagnostics(source: &str, language: LanguageVersionSettings) -> Vec<String> {
-    let classpath = vec![stdlib_jar().expect("kotlin-stdlib is required")];
+    let classpath = jvm_classpath();
     let project = build(
         &[MemoryModule { name: "sample".into(), files: vec![("sample.kt".into(), source.into())], dependencies: vec![], friends: vec![], language }],
         &classpath,

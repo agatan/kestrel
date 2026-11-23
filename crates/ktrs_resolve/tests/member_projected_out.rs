@@ -5,7 +5,7 @@
 
 use ktrs_resolve::checkers::{check_files, factory::DiagnosticSettings};
 use ktrs_resolve::diagnostics::Severity;
-use ktrs_resolve::harness::{build, stdlib_jar, MemoryModule};
+use ktrs_resolve::harness::{build, jvm_classpath, MemoryModule};
 use ktrs_resolve::session::LanguageVersionSettings;
 use ktrs_sema::hir::FileId;
 
@@ -26,7 +26,7 @@ fun proj(a: A<out CharSequence>, s: A<*>) { a.foo("", ""); a.bar(""); s.bar("") 
 "#;
     let project = build(
         &[MemoryModule { name: "sample".into(), files: vec![("sample.kt".into(), source.into())], dependencies: vec![], friends: vec![], language: LanguageVersionSettings::default() }],
-        &[stdlib_jar().expect("kotlin-stdlib required")],
+        &jvm_classpath(),
     )
     .resolve_all();
     assert!(project.internal_errors.is_empty(), "{:?}", project.internal_errors);

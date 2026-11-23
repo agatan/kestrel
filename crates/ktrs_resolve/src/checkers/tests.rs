@@ -28,7 +28,10 @@ fn project(text: &str) -> MemoryProject {
 
 /// `test.kt` (file 0) and `extra` source files (e.g. Java) of one module.
 fn project_with(text: &str, extra: &[(&str, &str)]) -> MemoryProject {
-    let classpath: Vec<_> = stdlib_jar().into_iter().collect();
+    // The JDK is always on a JVM compilation's classpath: without it, `kotlin.String` misses its
+    // supertype `java.io.Serializable` (MISSING_DEPENDENCY_SUPERCLASS, as kotlinc `-no-jdk`).
+    let mut classpath: Vec<_> = stdlib_jar().into_iter().collect();
+    classpath.extend(crate::harness::jdk_image());
     let mut files = vec![("test.kt".to_string(), text.to_string())];
     files.extend(extra.iter().map(|(n, t)| (n.to_string(), t.to_string())));
     build(
