@@ -218,10 +218,24 @@ blocking.**
   reference" on valid code (`run { try { return@run build { value = ... } } catch ... }`: the
   leftover-lambda pass entered a `return@l call { }` of an enclosing lambda). Its list of the 78
   stable FP lines left is in its final report (thread "Stable body FP, crashes, inference misses").
-- **Running (three agents):** `t3/checker-missed-errors` (the 60 misses except inference; active,
-  JAVA_MODULE_DOES_NOT_EXPORT_PACKAGE and JAVA_CLASS_INHERITS_KT_PRIVATE_CLASS done on its branch);
+- **Declaration branch finished and merged (f167ad38): current headline.** Kotlinc accepts 4,264,
+  ktrs false errors 0; kotlinc rejects 4,657, **ktrs misses 32 (0.69%)**; agreement 99.64%.
+  Checkers FP 42 / FN 317; body 1,807 / 1,198; stable 78 / 488; no CRASH line. Workspace 6,340
+  passed; public corpus as projects.tsv (release build at f167ad38 by the agent; main is that
+  commit). About 50 factories newly scored. Ported since 5bd3fbb1: FirReturnValueAnnotationsChecker,
+  FirBadInheritedJavaSignaturesChecker, FirJvmModuleAccessibility* (unnamed module against the JDK
+  image), FirDataClassConsistentDataCopyAnnotationChecker, non-constant Java source fields,
+  FirUnsupportedSyntheticCallableReferenceChecker, FirJavaClassInheritsKtPrivateClass*,
+  FirImplementationByDelegationWithDifferentGenericSignatureChecker, FirInlineExposedLessVisibleType*,
+  UNDERSCORE_USAGE_WITHOUT_BACKTICKS complete and scored; the runner honours
+  RETURN_VALUE_CHECKER_MODE. The 32 left: named Java modules 7, ACCIDENTAL_OVERRIDE_CLASH_BY_JVM_SIGNATURE
+  4, FirJvmExposeBoxedChecker 2, 2 where kotlinc 2.4.21 accepts the code (a 2.5 feature toggled),
+  3 inference, 14 singles (list in the final report of the thread "Remaining missed errors,
+  declaration side"). **Seen once: `java_meta_annotations::parallel_meta_annotation_headers`
+  failed in a workspace run and passed reruns: a race until shown otherwise.**
+- **Running (three agents):** "Last 32 missed errors, flaky test" (from f167ad38: the race first),
   "Score every reported factory" (from c4ae8c1d: an inventory test of factories ktrs reports but
-  no suite scores, then scoring them and fixing the false warnings this shows); "Stable body suite:
+  no suite scores, then scoring them and fixing the false warnings this shows), "Stable body suite:
   remaining lines" (from c4ae8c1d: stable.txt FP 78 / FN 488, the synthetic `arrayOf` call of
   annotation array literals, two inference misses). `checkers/common.rs` registry conflicts are
   merged with `/private/tmp/claude-501/ktrs-plan/union_registry.py` (union per `vec![...]` field;
