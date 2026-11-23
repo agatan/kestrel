@@ -43,7 +43,6 @@ FN CONFLICTING_OVERLOADS compiler/testData/diagnostics/tests/overload/Conflictin
 FN CONFLICTING_OVERLOADS compiler/testData/diagnostics/tests/resolve/overloadConflicts/withVariance.kt:64 x1
 FN CONFLICTING_OVERLOADS compiler/testData/diagnostics/tests/resolve/overloadConflicts/withVariance.kt:90 x1
 FN DATA_CLASS_COPY_VISIBILITY_WILL_BE_CHANGED_WARNING compiler/testData/diagnostics/tests/dataClassNonPublicConstructor/deprecationPhase1_warning.kt:767 x1
-FN DATA_CLASS_INVISIBLE_COPY_USAGE_ERROR compiler/testData/diagnostics/tests/jvm/dataClassNonPublicConstructor/dataClassInternalConstructorUsageWillBecomeInaccessible.kt:47 x1
 FN DATA_CLASS_INVISIBLE_COPY_USAGE_WARNING compiler/testData/diagnostics/tests/dataClassNonPublicConstructor/deprecationPhase1_warning.kt:830 x1
 FN DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE compiler/testData/diagnostics/tests/delegatedProperty/inference/genericMethods.kt:123 x1
 FN DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE compiler/testData/diagnostics/tests/delegatedProperty/inference/successfulProvideDelegateLeadsToRedGetValue.kt:89 x1
@@ -373,7 +372,6 @@ FP CANNOT_CHANGE_ACCESS_PRIVILEGE_WARNING compiler/testData/diagnostics/tests/in
 FP CLASSIFIER_REDECLARATION compiler/testData/diagnostics/tests/sourceCompatibility/noMultiplatformProjects.kt:351 x1
 FP CLASSIFIER_REDECLARATION compiler/testData/diagnostics/tests/sourceCompatibility/noMultiplatformProjects.kt:83 x1
 FP CONST_VAL_WITHOUT_INITIALIZER compiler/testData/diagnostics/testsWithStdLib/properties/backingField/explicitBackingFieldInConstProperty.kt:68 x1
-FP DATA_CLASS_INVISIBLE_COPY_USAGE_WARNING compiler/testData/diagnostics/tests/jvm/dataClassNonPublicConstructor/dataClassInternalConstructorUsageWillBecomeInaccessible.kt:47 x1
 FP DEPRECATION compiler/testData/diagnostics/tests/deprecated/genericConstructorUsage.kt:173 x1
 FP DEPRECATION compiler/testData/diagnostics/tests/j+k/specialBuiltIns/securityProvider.kt:90 x1
 FP DEPRECATION compiler/testData/diagnostics/tests/testsWithJava17/newListMethods.kt:120 x1
@@ -419,7 +417,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/delegatedProperty/infer
 VERDICT missed-error compiler/testData/diagnostics/tests/j+k/kt79138_javaClassAnnotatedWithMetadata/differentModulesWithKind.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/j+k/missingTypeOfParameterInFakeOverride_2.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/j+k/samByProjectedType/javaSamTypeWithRecursionInBounds.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/jvm/dataClassNonPublicConstructor/dataClassInternalConstructorUsageWillBecomeInaccessible.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/jvm/inline/wrongInlineTarget.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/jvm/modules/jdkModulesFromNamed.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/jvm/modules/jdkReleaseFlag/jdk11.kt x1

@@ -152,7 +152,7 @@ pub fn apply_language_directive(
     Ok(())
 }
 
-/// The settings of a test: [`base_settings`] with every `LANGUAGE` directive applied, and the
+/// The settings of a test: [`base_settings`] with every `LANGUAGE` directive and `PROGRESSIVE_MODE` applied, and the
 /// feature of `LANGUAGE_FEATURE_TOGGLED: F` enabled (`LanguageVersionSettingsBuilder`: the base
 /// file runs with `F` on; its `.disabled.kt` variant, not scored, holds the expectations with `F`
 /// off).
@@ -166,6 +166,12 @@ pub fn case_settings(
         match d.as_str() {
             "LANGUAGE" => apply_language_directive(&mut settings, v, features, config)?,
             "LANGUAGE_FEATURE_TOGGLED" => apply_language_directive(&mut settings, &format!("+{}", v.trim()), features, config)?,
+            // `-progressive`: the features kotlinc 2.4.21 toggles for it, as `ktrs check` applies
+            // them from the compiler arguments (features ktrs does not model are recorded too).
+            "PROGRESSIVE_MODE" => {
+                let toggles = ktrs_project::flag_language_features("-progressive").expect("the kotlinc feature dump has a -progressive row");
+                settings.explicit_features.extend(toggles);
+            }
             _ => {}
         }
     }
