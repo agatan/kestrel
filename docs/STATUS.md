@@ -188,10 +188,31 @@ blocking.**
   false error behind the `unmarked-error` label), VALUE_CLASS_WITHOUT_JVM_INLINE_ANNOTATION at the
   `value` keyword. Not measured: `ReturnTypeSlot` adds 8 bytes per callable symbol (RSS on a large
   project). Open: parameter types of anonymous function signatures are not substituted after PCLA.
-- **Running (three agents):** `t3/checker-missed-errors` (the 86 misses except inference),
-  `t3/conformance-diagnostic-positions` (checkers.txt FP 58 / FN 422), "Stable body FP, crashes,
-  inference misses" (from d652a05c: stable.txt FP 109, the CRASH lines, 11 PCLA / inference /
-  control-flow misses).
+- **Integration merge 5bd3fbb1 (2026-11-23 midday): current headline.** Checker suite, 9,161 tests
+  run, measured on the merged tree: kotlinc accepts 4,264, ktrs false errors 0; kotlinc rejects
+  4,657, **ktrs misses 66 (1.42%)**; agreement 99.26%. FP 42 / FN 322 / CRASH 0; body 1,808 / 1,205
+  / 0; stable 79 / 495 / 0 (one KOTLINC-CRASH line per suite: `lambdaInCallInAnnotation.kt`, where
+  kotlinc 2.4.21 throws the same internal error). Workspace 6,340 passed, everyday corpus 0 false
+  alarms. **Public corpus on this tree** (release build at 5bd3fbb1, `STEPS="ktrs diff"`, kotlinc
+  logs of earlier runs reused): detekt, moshi, spring-petclinic-kotlin, komga, ktor-openapi-tools
+  identical, Exposed "same diagnostics, other messages": as projects.tsv. Not run: mutants, the
+  private reference project.
+  Merged: the diagnostic-positions branch (finished: FirConflictsDeclarationChecker positions,
+  FirImportsChecker API status, `@Suppress` constants, FirCompanionExtensionChecker,
+  INVISIBLE_ABSTRACT_MEMBER_FROM_SUPER_ERROR, modality of local class members,
+  FirVisibilityQualifierChecker, PLATFORM_CLASS_MAPPED_TO_KOTLIN on imports and constructor calls,
+  inner class types rendered `Outer<String>.Inner<Int>`; its list of the 42 FP left and the FN
+  factories left is in its final report in the thread "Diagnostic-level parity, checker suite");
+  from the running branches: context parameter declaration checkers, annotation class inheritance,
+  FirOuterClassArgumentsRequiredChecker, JVM delegate name clash, SAM interface constructor
+  references, block-body getters, named arguments of members delegated to Java; UNSUPPORTED_FEATURE
+  for named context arguments, IS_ENUM_ENTRY, `@ParameterName`, Java imports without `;`, integer
+  literal operators through error references, conditionally initialized do-while variables.
+- **Running (two agents):** `t3/checker-missed-errors` (the 66 misses except inference; then the
+  FN lines of checkers.txt), `t3/body-conformance-false-diagnostics` (stable.txt FP 79, PCLA /
+  delegate-inference / SAM misses, stable FN). `checkers/common.rs` registry conflicts are merged
+  with `/private/tmp/claude-501/ktrs-plan/union_registry.py` (union per `vec![...]` field; not in
+  the tree).
 - The rate limit is account-wide and long: runs of about an hour on 2026-11-18 (four), 11-21 (one)
   and 11-23; the coordinator thread is limited too, so the scheduled resume (now every 6 hours)
   only helps when the limit has reset. Two agents doing the same fix is the cost of overlapping
