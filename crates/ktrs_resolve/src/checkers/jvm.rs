@@ -31,7 +31,7 @@ pub fn jvm_checkers() -> Checkers {
             resolved_qualifier: vec![super::expression::jvm_module_accessibility::jvm_module_accessibility_resolved_qualifier_checker],
             annotation_call: vec![super::expression::java_annotations::java_annotations_checker],
             property_access_expression: vec![super::expression::java_field_shadowed::field_access_shadowed_by_invisible_kotlin_property_checker],
-            callable_reference_access: vec![jvm_declarations::java_sam_interface_constructor_reference_checker, super::expression::java_field_shadowed::field_access_shadowed_by_invisible_kotlin_property_checker],
+            callable_reference_access: vec![jvm_declarations::java_sam_interface_constructor_reference_checker, jvm_declarations::unsupported_synthetic_callable_reference_checker, super::expression::java_field_shadowed::field_access_shadowed_by_invisible_kotlin_property_checker],
             equality_operator_call: vec![super::expression::value_based_identity::identity_equals_on_java_value_based_class_checker],
             function_call: vec![jn::qualified_access_java_nullability_warning_checker, super::expression::java_generic_variance::java_generic_variance_violation_type_checker, super::expression::polymorphic_signature::polymorphic_signature_call_checker, super::expression::critical_section::suspension_point_inside_mutex_lock_checker, super::expression::jvm_operators::inconsistent_operator_from_java_call_checker, super::expression::value_based_identity::identity_sensitive_call_with_value_type_object_checker],
             throw_expression: vec![jn::throw_java_nullability_warning_checker],

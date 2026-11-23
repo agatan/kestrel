@@ -414,3 +414,23 @@ pub fn java_sam_interface_constructor_reference_checker(ctx: &CheckerContext<'_>
         reporter.report(*source, "JAVA_SAM_INTERFACE_CONSTRUCTOR_REFERENCE", vec![]);
     }
 }
+
+/// `FirUnsupportedSyntheticCallableReferenceChecker`: `Customer::name` for a Java getter.
+pub fn unsupported_synthetic_callable_reference_checker(ctx: &CheckerContext<'_>, e: &crate::checkers::context::ExprNode<'_>, reporter: &mut Reporter<'_>) {
+    use ktrs_sema::hir::{Reference, ResolvedSymbol};
+    let ExprKind::CallableReference { callee: Reference::ResolvedNamed { symbol: ResolvedSymbol::Callable(property), source, .. }, .. } = &e.expr.kind else { return };
+    if !crate::java::synthetic::is_simple_synthetic_property(*property) {
+        return;
+    }
+    // References to synthetic Java properties are resolved in the delegate position (KT-47299).
+    // The delegate expression may be wrapped (`WrappedDelegate`): it has the reference's source.
+    if let Some(DeclKind::Property(p)) = ctx.containing_declarations.last().map(|c| &c.decl.kind) {
+        if p.delegate.is_some_and(|code| crate::checkers::expression::type_mismatch::code_root(ctx, e.arena, code).is_some_and(|root| root.id == e.id || root.expr.source.node == e.expr.source.node)) {
+            return;
+        }
+    }
+    if !crate::checkers::features::supports(ctx.language(), crate::checkers::features::ReferencesToSyntheticJavaProperties) {
+        // `LanguageFeatureMessageRenderer` of a test-only feature.
+        reporter.report(*source, "UNSUPPORTED_FEATURE", vec!["The feature \"references to synthetic java properties\" is unsupported.".into()]);
+    }
+}
