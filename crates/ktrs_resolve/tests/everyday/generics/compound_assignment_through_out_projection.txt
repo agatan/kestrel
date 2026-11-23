@@ -1,0 +1,1 @@
+error: 9:10 [SETTER_PROJECTED_OUT] Receiver type 'Slot<out String>' contains out projection which prohibits calling the setter of 'content'.

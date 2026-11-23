@@ -119,3 +119,72 @@ pub fn property_access_type_arguments_checker(_ctx: &CheckerContext<'_>, e: &Exp
         reporter.report(e.expr.source, "EXPLICIT_TYPE_ARGUMENTS_IN_PROPERTY_ACCESS", vec!["Property".into()]);
     }
 }
+
+/// `FirVisibilityQualifierChecker`: a qualifier naming a class the use site cannot see, a
+/// standalone qualifier whose companion object it cannot see, and the same for the classes a type
+/// alias expands to and the outer classes.
+pub fn visibility_qualifier_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, reporter: &mut Reporter<'_>) {
+    let ExprKind::ResolvedQualifier(q) = &e.expr.kind else { return };
+    let Some(symbol) = q.symbol else { return };
+    // `expression is FirErrorResolvedQualifier && expression.diagnostic is ConeVisibilityError`:
+    // reported with the error of the qualifier.
+    let has_visibility_error = q.error.is_some_and(|d| {
+        e.arena.body_id().is_some_and(|body| matches!(ctx.bodies.cone(body, d), Some(crate::body::cone::ConeDiagnostic::Call(c)) if c.factory == "INVISIBLE_REFERENCE"))
+    });
+    // Errors on implicit receivers are reported with the call.
+    let is_implicit_receiver = e.expr.source.node.is_none() || e.expr.source.kind == ktrs_sema::hir::SrcKind::Implicit;
+    let containing: Vec<ktrs_sema::symbols::ClassSymbol> = ctx
+        .containing_declarations
+        .iter()
+        .filter_map(|c| match c.symbol {
+            Some(Sym::Class(k)) => Some(k),
+            _ => None,
+        })
+        .collect();
+    let is_visible = |c: ktrs_sema::symbols::ClassSymbol| crate::visibility::is_class_visible(ctx.r, ctx.session, ctx.file.id, &containing, c);
+    // A qualifier continued from an invisible one keeps that one's `ConeVisibilityError`
+    // (`A.Companion.B` after a private `Companion`): reported once, on the first of them.
+    let mut parent_is_invisible = false;
+    let mut parent = q.explicit_parent;
+    while let Some(p) = parent {
+        let ExprKind::ResolvedQualifier(pq) = &e.at(p).expr.kind else { break };
+        if pq.symbol.is_some_and(|s| !is_visible(s)) {
+            parent_is_invisible = true;
+            break;
+        }
+        parent = pq.explicit_parent;
+    }
+    let report = |c: ktrs_sema::symbols::ClassSymbol, reporter: &mut Reporter<'_>| {
+        if !has_visibility_error && !parent_is_invisible {
+            reporter.report(e.expr.source, "INVISIBLE_REFERENCE", crate::calls::diagnostics::invisible_reference_args(ctx.r, ctx.session, Sym::Class(c)));
+        }
+    };
+    let mut current = Some((symbol, is_standalone(ctx, e)));
+    while let Some((class, standalone)) = current.take() {
+        if !is_implicit_receiver && !is_visible(class) {
+            report(class, reporter);
+            return;
+        }
+        let is_alias = class.data().like == ktrs_sema::symbols::ClassLikeKind::TypeAlias;
+        let expansion = if is_alias { ctx.r.alias_expansion(class).and_then(|t| crate::checkers::helpers::class_symbol(ctx, t)) } else { None };
+        if standalone {
+            // `qualifierSymbol?.fullyExpandedClass()?.toInvisibleCompanion()`
+            let expanded = match symbol.data().like {
+                ktrs_sema::symbols::ClassLikeKind::TypeAlias => ctx.r.alias_expansion(symbol).and_then(|t| crate::checkers::helpers::class_symbol(ctx, crate::checkers::helpers::fully_expanded(ctx, t))),
+                _ => Some(symbol),
+            };
+            let companion = expanded.and_then(|x| x.data().companion_name().and_then(|n| ctx.r.class_like(ctx.session, x.class_id().nested(n))));
+            if let Some(companion) = companion.filter(|c| !is_visible(*c)) {
+                report(companion, reporter);
+                return;
+            }
+        }
+        // The expansion of a type alias, else the owner (`getOwnerLookupTag`), not standalone.
+        // Upstream checks both; the owner of an alias is its containing class.
+        if let Some(x) = expansion {
+            current = Some((x, standalone));
+        } else {
+            current = class.class_id().outer().and_then(|o| ctx.r.class_like(ctx.session, o)).map(|o| (o, false));
+        }
+    }
+}

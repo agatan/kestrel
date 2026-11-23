@@ -89,6 +89,7 @@ features! {
     ContextReceivers = None,
     CallableReferencesToContextual = None,
     ReportDeprecationsOfClassifiersInImplicitInvokes = V2_5,
+    ReportDeprecationsOfOuterImportedClasses = V2_5,
     AllowAnnotationsOnArgumentsOfAnnotations = V2_5,
     FixedUninitializedEnumCompanionCheck = V2_4,
     AllowAnyAsAnActualTypeForExpectInterface = None,

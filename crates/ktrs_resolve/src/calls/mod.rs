@@ -376,6 +376,8 @@ pub trait ResolutionHost {
     /// `it is FirUnitExpression && it.source?.kind == KtFakeSourceElementKind.ImplicitUnit.Return`:
     /// the result of a `return` without value.
     fn is_implicit_unit_of_bare_return(&self, e: ExprRef) -> bool;
+    /// `FirExpression.isImplicitUnitForEmptyLambda`.
+    fn is_implicit_unit_for_empty_lambda(&self, e: ExprRef) -> bool;
 
     /// `returnTypeCalculator.tryCalculateReturnType(symbol)`: the (possibly implicit) return type
     /// of a declaration, computing implicit types on demand.
@@ -433,6 +435,10 @@ pub trait ResolutionHost {
     /// expected return type and returns its return expressions
     /// (`returnExpressionsOfAnonymousFunction`) and the last statement of the body.
     fn analyze_lambda(&mut self, request: completion::LambdaAnalysisRequest) -> completion::LambdaAnalysisResult;
+
+    /// `PostponedArgumentsAnalyzer.processCallableReference`: the callable reference `reference`
+    /// was analyzed and has the type `resolved_type` (final types are written with its call).
+    fn callable_reference_analyzed(&mut self, _reference: ExprRef, _resolved_type: TypeId) {}
 
     /// `FirAnonymousFunction.matchingParameterFunctionType` of the anonymous function `function`:
     /// the expected type its lambda was analyzed with (the type of the parameter it is passed

@@ -146,6 +146,12 @@ pub fn for_each_child(kind: &ExprKind, f: &mut dyn FnMut(ExprId)) {
 /// Visits every expression reachable from `root` in a resolved arena, including local
 /// declarations (their initializers, bodies, members) and lambda/object bodies.
 pub fn walk(arena: &Body, root: ExprId, f: &mut dyn FnMut(ExprId)) {
+    walk_with_declarations(arena, root, f, &mut |_| {});
+}
+
+/// [`walk`], also calling `on_declaration` for every local declaration below `root` (members,
+/// parameters and accessors included).
+pub fn walk_with_declarations(arena: &Body, root: ExprId, f: &mut dyn FnMut(ExprId), on_declaration: &mut dyn FnMut(ktrs_sema::hir::DeclId)) {
     let mut stack = vec![root];
     let mut decls: Vec<ktrs_sema::hir::DeclId> = Vec::new();
     while let Some(e) = stack.pop() {
@@ -173,6 +179,7 @@ pub fn walk(arena: &Body, root: ExprId, f: &mut dyn FnMut(ExprId)) {
             k => for_each_child(k, &mut |c| stack.push(c)),
         }
         while let Some(d) = decls.pop() {
+            on_declaration(d);
             decl_codes(arena.decl(d), &mut |code| stack.push(code), &mut |nested| decls.push(nested));
         }
     }

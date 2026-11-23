@@ -197,15 +197,28 @@ impl DfaHost for BodyResolver {
             ExprKind::QualifiedAccess { callee, resolved, .. } | ExprKind::Call { callee, resolved, .. } | ExprKind::ComponentCall { callee, resolved, .. } => {
                 // `FirReference.symbol`: a `FirResolvedErrorReference` is a resolved named
                 // reference too (an invisible member keeps its smart casts).
+                // A `FirNamedReferenceWithCandidate` gives its `candidateSymbol` (a call that is
+                // not completed yet: every access to a value of a type variable's type inside a
+                // PCLA lambda); the receivers of such an access are its candidate's.
+                let candidate = match callee {
+                    Reference::WithCandidate { candidate, .. } => self.calls.candidates.get(candidate.0 as usize).cloned(),
+                    _ => None,
+                };
                 let callee = match callee {
                     Reference::ResolvedNamed { symbol, .. } => self.callee_info(*symbol),
                     Reference::ResolvedError(e) => self.callee_info(e.symbol),
+                    Reference::WithCandidate { .. } => candidate.as_ref().and_then(|c| c.symbol().callable()).and_then(|c| self.callee_info(ResolvedSymbol::Callable(c))),
                     _ => None,
+                };
+                let candidate_receiver = |a: Option<crate::calls::atoms::AtomRef>| a.and_then(|a| a.expr.expr());
+                let (dispatch_receiver, extension_receiver) = match &candidate {
+                    Some(c) => (candidate_receiver(c.dispatch_receiver()), candidate_receiver(c.chosen_extension_receiver())),
+                    None => (resolved.as_ref().and_then(|a| a.dispatch_receiver).map(x), resolved.as_ref().and_then(|a| a.extension_receiver).map(x)),
                 };
                 ExprShape::Resolvable {
                     callee,
-                    dispatch_receiver: resolved.as_ref().and_then(|a| a.dispatch_receiver).map(x),
-                    extension_receiver: resolved.as_ref().and_then(|a| a.extension_receiver).map(x),
+                    dispatch_receiver,
+                    extension_receiver,
                     is_property_access: matches!(e.kind, ExprKind::QualifiedAccess { .. }),
                 }
             }
@@ -487,8 +500,10 @@ impl DfaHost for BodyResolver {
         }
     }
 
-    fn lambda_argument_parent(&self, _f: DeclKey) -> Option<ExprRef> {
-        None
+    fn lambda_argument_parent(&self, f: DeclKey) -> Option<ExprRef> {
+        let arena = if f.body == self.body_id { &self.arena } else { self.saved_arena(f.body)? };
+        let DeclKind::AnonymousFunction(af) = &arena.decls[f.decl.idx()].kind else { return None };
+        Some(self.xref_in(f.body, af.resolved.as_ref()?.lambda_argument_parent?))
     }
 
     fn implicit_values(&self) -> Vec<(DfaSymbol, TypeId)> {

@@ -515,7 +515,11 @@ fn is_less_specific(host: &dyn ResolutionHost, cs: &mut NewConstraintSystemImpl<
     }
     let depends = !type_parameters.is_empty() && ctx.contains(general, &mut |t| matches!(t.kind(), TypeKind::TypeParameter { param, .. } if type_parameters.contains(param)));
     if !depends {
-        if !ctx.is_subtype_of_types(specific, general, false) && !is_non_subtype_equally_or_more_specific(host, specific, general) {
+        // `AbstractTypeChecker.isSubtypeOf(cs.context, specificType, generalType)`: error types
+        // and stub types are equal to anything (the stub types are the not fixed variables of a
+        // candidate inside a PCLA lambda, `prepareType`).
+        let is_subtype = ktrs_sema::typesystem::checker::AbstractTypeChecker::is_subtype_of_ctx(ctx, specific, general, true);
+        if !is_subtype && !is_non_subtype_equally_or_more_specific(host, specific, general) {
             return true;
         }
     } else {

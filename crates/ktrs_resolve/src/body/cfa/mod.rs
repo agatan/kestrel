@@ -53,9 +53,14 @@
 //!   the first has an opaque body in the second, where only its default values are new; like
 //!   kotlinc, which keeps the graph of the first resolution, they are not analyzed.
 //!
-//! Not ported: `conditionallyInitializedProperties` (a variable declared in a `do`-`while` body
-//! and read in its condition after a `continue`), the static graph analysis of
-//! FirMemberPropertiesChecker and FirCallsEffectAnalyzer.
+//! - **Conditionally initialized variables** (`LocalPropertyCollector.
+//!   conditionallyInitializedProperties`): a variable declared in the body of a `do`-`while`
+//!   loop and accessed in the condition of that loop is analyzed even with an initializer, as a
+//!   `continue` can reach the condition before the declaration. They are found while the
+//!   condition is resolved ([`BodyResolver::cfa_access_in_do_while_condition`]).
+//!
+//! Not ported: the static graph analysis of FirMemberPropertiesChecker and
+//! FirCallsEffectAnalyzer.
 
 mod enum_companion;
 mod enum_entries;
@@ -167,6 +172,16 @@ pub(crate) enum Repeatable {
     Lambda(DeclKey),
 }
 
+/// A `do`-`while` loop being resolved.
+#[derive(Default)]
+struct DoWhileLoop {
+    /// The local variables declared in the loop so far, each with the repeatables it was
+    /// declared in (`declaredVariablesInLoop`, should it become a candidate).
+    properties: Vec<(CallableSymbol, Vec<Repeatable>)>,
+    /// The condition of the loop is being resolved.
+    in_condition: bool,
+}
+
 /// Positions in the per-root state of [`CfaState`], taken when a possible root is entered.
 #[derive(Clone, Copy, Debug)]
 pub struct CfaMark {
@@ -186,6 +201,9 @@ pub struct CfaState {
     repeatables: Vec<Repeatable>,
     /// `declaredVariablesInLoop` restricted to [`Self::candidates`].
     declared_in_repeatable: Vec<(Repeatable, CallableSymbol)>,
+    /// `doWhileLoopProperties` and `insideDoWhileConditions` of `LocalPropertyCollector`: the
+    /// `do`-`while` loops being resolved, outermost first.
+    do_while_loops: Vec<DoWhileLoop>,
     /// Published bodies resolved again to rebuild their graph nodes, until the graph of their
     /// owner is analyzed.
     replayed: Vec<ResolvedBody>,
@@ -507,6 +525,58 @@ impl BodyResolver {
 
     pub(crate) fn cfa_exit_repeatable(&mut self) {
         self.cfa.repeatables.pop();
+    }
+
+    /// A `do`-`while` loop is entered (`visitDoWhileLoop`).
+    pub(crate) fn cfa_enter_do_while_loop(&mut self) {
+        self.cfa.do_while_loops.push(DoWhileLoop::default());
+    }
+
+    /// The block of the innermost `do`-`while` loop is resolved; its condition follows.
+    pub(crate) fn cfa_enter_do_while_condition(&mut self) {
+        self.cfa.do_while_loops.last_mut().expect("do-while loop").in_condition = true;
+    }
+
+    pub(crate) fn cfa_exit_do_while_loop(&mut self) {
+        self.cfa.do_while_loops.pop().expect("do-while loop");
+    }
+
+    /// A local variable was declared (`visitProperty`): it belongs to the innermost `do`-`while`
+    /// loop being resolved.
+    pub(crate) fn cfa_declare_local(&mut self, symbol: CallableSymbol) {
+        if self.cfa.replaying {
+            return;
+        }
+        let repeatables = &self.cfa.repeatables;
+        if let Some(l) = self.cfa.do_while_loops.last_mut() {
+            l.properties.push((symbol, repeatables.clone()));
+        }
+    }
+
+    /// `visitQualifiedAccessExpression`: an access, inside the condition of a `do`-`while` loop,
+    /// to a variable declared in that loop makes the variable conditionally initialized: it is
+    /// analyzed like a variable without initializer.
+    pub(crate) fn cfa_access_in_do_while_condition(&mut self, access: ExprId) {
+        if self.cfa.replaying || !self.cfa.do_while_loops.iter().any(|l| l.in_condition) {
+            return;
+        }
+        let Some(symbol) = self.resolved_callable(access) else { return };
+        let Some(repeatables) = self
+            .cfa
+            .do_while_loops
+            .iter()
+            .filter(|l| l.in_condition)
+            .find_map(|l| l.properties.iter().find(|(s, _)| *s == symbol).map(|(_, r)| r.clone()))
+        else {
+            return;
+        };
+        if self.cfa.candidates.contains(&symbol) {
+            return;
+        }
+        self.cfa.candidates.push(symbol);
+        for r in repeatables {
+            self.cfa.declared_in_repeatable.push((r, symbol));
+        }
     }
 
     /// A local variable without initializer and delegate was declared.

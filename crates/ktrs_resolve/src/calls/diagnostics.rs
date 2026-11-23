@@ -376,8 +376,8 @@ fn map_inapplicable_candidate_error(host: &dyn ResolutionHost, candidate: &Candi
                     _ => Some(argument_type_mismatch(source, expected, actual, *is_mismatch_due_to_nullability, true)),
                 }
             }
-            ResolutionDiagnostic::UnitReturnTypeLambdaContradictsExpectedType { lambda, whole_lambda_expected_type } => {
-                let [a, e] = render_types([substitute(host.resolved_type(*lambda)), substitute(*whole_lambda_expected_type)]);
+            ResolutionDiagnostic::UnitReturnTypeLambdaContradictsExpectedType { lambda, lambda_type, whole_lambda_expected_type } => {
+                let [a, e] = render_types([substitute(*lambda_type), substitute(*whole_lambda_expected_type)]);
                 Some(d("ARGUMENT_TYPE_MISMATCH", host.expr_source(*lambda), vec![a, e, "false".into()]))
             }
             ResolutionDiagnostic::ErrorTypeInArguments | ResolutionDiagnostic::UnsuccessfulCallableReferenceArgument => None,
@@ -404,9 +404,19 @@ fn map_inapplicable_candidate_error(host: &dyn ResolutionHost, candidate: &Candi
                 let name = p.ty.attrs().parameter_name.unwrap_or(p.name);
                 Some(d("NO_VALUE_FOR_PARAMETER", qs, vec![name.as_str().to_string()]))
             }
-            ResolutionDiagnostic::NameNotFound { argument, .. } => {
-                let name = argument.wrapper.as_ref().and_then(|w| w.name).map(|n| n.as_str().to_string()).unwrap_or_default();
-                Some(d("NAMED_PARAMETER_NOT_FOUND", atom_source(host, argument, source), vec![name]))
+            ResolutionDiagnostic::NameNotFound { argument, function } => {
+                let argument_name = argument.wrapper.as_ref().and_then(|w| w.name);
+                // The name of a context parameter while explicit context arguments are off.
+                let feature = ktrs_sema::typesystem::LanguageFeature::ExplicitContextArguments;
+                if !host.session().supports(feature)
+                    && argument_name.is_some_and(|n| super::symbol_utils::signature(*function).context_parameters.iter().any(|p| p.name == n))
+                {
+                    let message = crate::checkers::declaration::operator_modifier::unsupported_feature_message(feature);
+                    Some(d("UNSUPPORTED_FEATURE", atom_source(host, argument, source), vec![message]))
+                } else {
+                    let name = argument_name.map(|n| n.as_str().to_string()).unwrap_or_default();
+                    Some(d("NAMED_PARAMETER_NOT_FOUND", atom_source(host, argument, source), vec![name]))
+                }
             }
             ResolutionDiagnostic::NameForAmbiguousParameter { argument } => Some(d("NAME_FOR_AMBIGUOUS_PARAMETER", atom_source(host, argument, source), vec![])),
             ResolutionDiagnostic::InapplicableUnsafeReceiver { actual_type } => Some(inapplicable_nullable_receiver(candidate, *actual_type, source, qs)),
@@ -489,6 +499,15 @@ fn map_inapplicable_candidate_error(host: &dyn ResolutionHost, candidate: &Candi
         let errors = candidate.system_ref().errors().to_vec();
         for e in errors.iter().filter(|e| matches!(***e, ConstraintSystemError::OnlyInputTypesDiagnostic { .. })) {
             diagnostics.extend(map_constraint_system_error(host, e, candidate.call_info.call_site.expr(), source, qualified_access_source, &substitute));
+        }
+        // An argument the completion found incompatible (a lambda whose parameters do not fit the
+        // function type a type variable was fixed to): ARGUMENT_TYPE_MISMATCH on the argument.
+        for e in errors.iter().filter(|e| matches!(&***e, ConstraintSystemError::NewConstraintError { position, .. } if matches!(position.from(), ConstraintPosition::RegularArgument { .. }))) {
+            for p in map_constraint_system_error(host, e, candidate.call_info.call_site.expr(), source, qualified_access_source, &substitute) {
+                if !diagnostics.iter().any(|x| x.factory == p.factory && x.source == p.source && x.args == p.args) {
+                    diagnostics.push(p);
+                }
+            }
         }
         // `candidate.errors`: those of the system and of a delegate inference session.
         for e in candidate.errors().iter().filter(|e| e.is_inferred_empty_intersection()) {

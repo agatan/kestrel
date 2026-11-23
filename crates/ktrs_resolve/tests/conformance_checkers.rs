@@ -534,6 +534,7 @@ const FACTORIES: &[&str] = &[
     "UNSUPPORTED",
     // FirPrivateToThisAccessChecker; visibility errors of resolution
     "INVISIBLE_REFERENCE",
+    "INVISIBLE_ABSTRACT_MEMBER_FROM_SUPER_ERROR",
     "INVISIBLE_REFERENCE_WARNING",
     // FirFunctionReturnTypeMismatchChecker and others; unstable smart casts of resolution
     "SMARTCAST_IMPOSSIBLE",
@@ -1337,6 +1338,10 @@ fn run_case(
     if let Some(v) = case.directive("OPT_IN") {
         case_settings.opt_in.extend(v.split(|c: char| c == ',' || c.is_whitespace()).filter(|m| !m.is_empty()).map(str::to_string));
     }
+    // `AnalysisFlags.dontWarnOnErrorSuppression`.
+    if case.has_directive("DONT_WARN_ON_ERROR_SUPPRESSION") {
+        case_settings.dont_warn_on_error_suppression = true;
+    }
     let settings = &case_settings;
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let resolved = project.resolve_all();
@@ -1368,7 +1373,9 @@ fn run_case(
                     _ => "info",
                 };
                 let message = format!("{severity}: {}", ktrs_resolve::checkers::messages::render_or_raw(d.factory, &d.args));
-                d.range(&trees[d.file.idx()])
+                // The vendored test data is the ported release's: its positioning strategies.
+                settings
+                    .range_in(&d, &trees[d.file.idx()], ktrs_resolve::diagnostics::TreeView::Psi)
                     .map(|(s, e)| (file_order[d.file.idx()], s, e, d.factory, message))
             })
             .collect::<Actual>();

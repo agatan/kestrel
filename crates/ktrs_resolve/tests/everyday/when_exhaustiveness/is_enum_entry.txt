@@ -1,0 +1,3 @@
+error: 4:45 [IS_ENUM_ENTRY] 'is' over enum entry is prohibited. Use comparison instead.
+error: 7:8 [IS_ENUM_ENTRY] 'is' over enum entry is prohibited. Use comparison instead.
+error: 8:9 [IS_ENUM_ENTRY] 'is' over enum entry is prohibited. Use comparison instead.

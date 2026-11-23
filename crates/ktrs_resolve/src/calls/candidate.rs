@@ -197,7 +197,8 @@ pub enum ResolutionDiagnostic {
         anonymous_function_if_return_expression: Option<ExprRef>,
         system_had_contradiction: bool,
     },
-    UnitReturnTypeLambdaContradictsExpectedType { lambda: ExprRef, whole_lambda_expected_type: TypeId },
+    /// `lambda_type`: the lambda's `typeRef` after completion (its function type returning Unit).
+    UnitReturnTypeLambdaContradictsExpectedType { lambda: ExprRef, lambda_type: TypeId, whole_lambda_expected_type: TypeId },
     NullForNotNullType { argument: AtomRef, expected_type: TypeId },
     ManyLambdaExpressionArguments { argument: AtomRef },
     InfixCallOfNonInfixFunction { function: CallableSymbol },

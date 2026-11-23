@@ -326,6 +326,9 @@ pub mod lists {
     pub fn companion_member_function() -> L {
         L::of(&[T::CompanionMemberFunction, T::Function]).only_with_use_site(&[T::ValueParameter])
     }
+    pub fn companion_extension_function() -> L {
+        L::of(&[T::CompanionExtensionFunction, T::Function]).only_with_use_site(&[T::ValueParameter])
+    }
     pub fn top_level_function() -> L {
         L::of(&[T::TopLevelFunction, T::Function]).only_with_use_site(&[T::ValueParameter])
     }
@@ -406,7 +409,8 @@ pub fn actual_target_list(
                     lists::member_property(has_annotatable_backing_field(tree, arena, d), p.delegate.is_some(), false)
                 }
             } else {
-                lists::top_level_property(has_annotatable_backing_field(tree, arena, d), p.delegate.is_some(), false)
+                let is_companion_extension = p.receiver.is_some() && d.modifiers.has(Modifiers::COMPANION);
+                lists::top_level_property(has_annotatable_backing_field(tree, arena, d), p.delegate.is_some(), is_companion_extension)
             }
         }
         DeclKind::ValueParameter(v) => {
@@ -418,12 +422,14 @@ pub fn actual_target_list(
         }
         DeclKind::Constructor(_) => lists::constructor(),
         DeclKind::AnonymousFunction(_) => lists::function_expression(),
-        DeclKind::Function(_) => {
+        DeclKind::Function(f) => {
             // `status.visibility == Visibilities.Local`.
             if d.modifiers.has(Modifiers::LOCAL) {
                 lists::local_function()
             } else if pos.is_member {
                 lists::member_function()
+            } else if f.receiver.is_some() && d.modifiers.has(Modifiers::COMPANION) {
+                lists::companion_extension_function()
             } else {
                 lists::top_level_function()
             }

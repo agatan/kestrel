@@ -135,7 +135,12 @@ fn check_type_mismatch(
     // `SETTER_PROJECTED_OUT`: assignment to a property through a captured `out`/`*` receiver.
     if let Some(a) = assignment {
         if let ExprKind::Assignment { lvalue, .. } = &a.expr.kind {
-            let lv = a.at(*lvalue);
+            // `FirVariableAssignment.unwrapLValue()`: `a.b += c` reads `a.b` through a
+            // desugared reference.
+            let lv = match &a.at(*lvalue).expr.kind {
+                ExprKind::DesugaredAssignmentValueReference { expression } => a.at(*expression),
+                _ => a.at(*lvalue),
+            };
             let property = resolved_callable(&lv).filter(|c| c.kind() == ktrs_sema::symbols::CallableKind::Property);
             let receiver = match &lv.expr.kind {
                 ExprKind::QualifiedAccess { resolved: Some(res), .. } => res.extension_receiver.or(res.dispatch_receiver).and_then(|r| lv.at(r).ty()),

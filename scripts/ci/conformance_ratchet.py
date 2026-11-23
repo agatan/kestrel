@@ -12,6 +12,8 @@ factory and `path:offset` relative to the Kotlin checkout (the snippet after it 
 are counted, as the suites score positions as multisets. A CRASH line (`CRASH path: reason`, one
 per case that panicked, had a file with an internal error, or killed its child process) is keyed by
 its kind and path only: the reason (panic message) may change without the case being fixed. A
+KOTLINC-CRASH line is such a case on which released kotlinc stops with the same internal error
+(`KOTLINC_INTERNAL_ERRORS` in crates/ktrs_conformance/src/shard.rs): the outcomes agree. A
 VERDICT line (`VERDICT false-error|missed-error|unmarked-error path`, checker suite: ktrs's verdict on the whole
 test, any error of any factory, differs from kotlinc's) is keyed by kind and path.
 """
@@ -24,7 +26,7 @@ import sys
 ROOT = os.path.normpath(os.path.join(os.path.dirname(__file__), "../.."))
 BASELINES = os.path.join(ROOT, "crates/ktrs_resolve/tests/conformance_baseline")
 LINE = re.compile(r"^(FP|FN) (\S+) (\S+)")
-CRASH = re.compile(r"^CRASH (\S+): ")
+CRASH = re.compile(r"^(CRASH|KOTLINC-CRASH) (\S+): ")
 VERDICT = re.compile(r"^VERDICT (false-error|missed-error|unmarked-error) (\S+)$")
 # Test paths start at the upstream `compiler/testData/` directory wherever the checkout lives.
 UPSTREAM = re.compile(r"^.*?(?=compiler/testData/)")
@@ -35,7 +37,7 @@ def keys(lines):
     for line in lines:
         m = CRASH.match(line)
         if m:
-            counts[f"CRASH {UPSTREAM.sub('', m.group(1), count=1)}"] += 1
+            counts[f"{m.group(1)} {UPSTREAM.sub('', m.group(2), count=1)}"] += 1
             continue
         m = VERDICT.match(line.rstrip("\n"))
         if m:
@@ -98,6 +100,7 @@ def main():
     fp = lambda c: sum(n for k, n in c.items() if k.startswith("FP "))
     fn = lambda c: sum(n for k, n in c.items() if k.startswith("FN "))
     crash = lambda c: sum(n for k, n in c.items() if k.startswith("CRASH "))
+    kotlinc_crash = lambda c: sum(n for k, n in c.items() if k.startswith("KOTLINC-CRASH "))
     false_error = lambda c: sum(n for k, n in c.items() if k.startswith("VERDICT false-error "))
     missed_error = lambda c: sum(n for k, n in c.items() if k.startswith("VERDICT missed-error "))
     unmarked_error = lambda c: sum(n for k, n in c.items() if k.startswith("VERDICT unmarked-error "))
@@ -107,7 +110,8 @@ def main():
                     f"missed-error tests {missed_error(baseline)} -> {missed_error(current)}, "
                     f"unmarked-error tests {unmarked_error(baseline)} -> {unmarked_error(current)}")
     print(f"{suite}: FP {fp(baseline)} -> {fp(current)}, FN {fn(baseline)} -> {fn(current)}, "
-          f"CRASH {crash(baseline)} -> {crash(current)}{verdicts}; "
+          f"CRASH {crash(baseline)} -> {crash(current)}, "
+          f"KOTLINC-CRASH {kotlinc_crash(baseline)} -> {kotlinc_crash(current)}{verdicts}; "
           f"{sum(new.values())} new, {sum(gone.values())} gone")
     if new:
         print(f"{suite}: regressions; fix them, or bless a deliberate trade with --bless", file=sys.stderr)

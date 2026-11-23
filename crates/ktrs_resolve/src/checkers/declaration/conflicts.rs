@@ -29,11 +29,37 @@ use crate::providers::SymbolProvider;
 enum Conflicting {
     Callable(CallableSymbol),
     Class(ClassSymbol),
+    /// A constructor seen through a type alias (`FirDeclarationOrigin.Synthetic.TypeAliasConstructor`):
+    /// the alias, then the constructor of its expansion.
+    AliasConstructor(ClassSymbol, CallableSymbol),
 }
 
 impl Conflicting {
     fn is_function_like(self) -> bool {
-        matches!(self, Conflicting::Callable(c) if matches!(c.kind(), CallableKind::Function | CallableKind::Constructor))
+        match self {
+            Conflicting::Callable(c) => matches!(c.kind(), CallableKind::Function | CallableKind::Constructor),
+            Conflicting::AliasConstructor(..) => true,
+            Conflicting::Class(_) => false,
+        }
+    }
+
+    fn callable(self) -> Option<CallableSymbol> {
+        match self {
+            Conflicting::Callable(c) | Conflicting::AliasConstructor(_, c) => Some(c),
+            Conflicting::Class(_) => None,
+        }
+    }
+
+    fn is_constructor(self) -> bool {
+        self.callable().is_some_and(|c| c.kind() == CallableKind::Constructor)
+    }
+
+    /// The origin of the declaration the conflict is reported on.
+    fn origin(self) -> Origin {
+        match self {
+            Conflicting::Callable(c) => c.data().origin,
+            Conflicting::Class(k) | Conflicting::AliasConstructor(k, _) => k.data().origin,
+        }
     }
 }
 
@@ -203,7 +229,7 @@ fn is_conflict(ctx: &CheckerContext<'_>, a: Conflicting, b: Conflicting) -> bool
     if low(a) != low(b) {
         return false;
     }
-    let (Conflicting::Callable(a), Conflicting::Callable(b)) = (a, b) else { return true };
+    let (Some(a), Some(b)) = (a.callable(), b.callable()) else { return true };
     if are_compatible_main_functions(ctx, a, b) {
         return false;
     }
@@ -370,48 +396,58 @@ fn collect_declaration(ctx: &CheckerContext<'_>, c: &mut Collector, arena: Arena
 
 /// Constructors of a class (not of objects), keyed like functions named after the class.
 fn collect_constructors(ctx: &CheckerContext<'_>, c: &mut Collector, k: ClassSymbol) {
-    let class = match k.data().like {
-        ktrs_sema::symbols::ClassLikeKind::TypeAlias => match ctx.r.alias_expansion(k).and_then(|t| t.class_id()).and_then(|id| ctx.r.class_like(ctx.session, id)) {
-            Some(e) => e,
-            None => return,
-        },
-        _ => k,
-    };
-    if matches!(ctx.r.class_kind(class), Some(ClassKind::Object | ClassKind::EnumEntry)) {
-        return;
+    for (ctor, rep) in constructors_of(ctx, k) {
+        c.collect(ctx, ctor, rep);
     }
-    let Some(members) = class.data().members.get() else { return };
-    for ctor in &members.constructors {
-        if !has_error_types(*ctor) {
-            c.collect(ctx, Conflicting::Callable(*ctor), presenter::constructor(*ctor, k.class_id()));
-        }
-    }
+}
+
+/// `expandedClassWithConstructorsScope().processDeclaredConstructors` with their representations:
+/// the constructors of a class, or of the class a type alias expands to (none for objects).
+fn constructors_of(ctx: &CheckerContext<'_>, k: ClassSymbol) -> Vec<(Conflicting, String)> {
+    let is_alias = k.data().like == ktrs_sema::symbols::ClassLikeKind::TypeAlias;
+    let class = if is_alias { ctx.r.alias_expansion(k).and_then(|t| t.class_id()).and_then(|id| ctx.r.class_like(ctx.session, id)) } else { Some(k) };
+    let Some(class) = class.filter(|x| !matches!(ctx.r.class_kind(*x), Some(ClassKind::Object | ClassKind::EnumEntry))) else { return Vec::new() };
+    let Some(members) = class.data().members.get() else { return Vec::new() };
+    members
+        .constructors
+        .iter()
+        .filter(|ctor| !has_error_types(**ctor))
+        .map(|ctor| {
+            let conflicting = if is_alias { Conflicting::AliasConstructor(k, *ctor) } else { Conflicting::Callable(*ctor) };
+            (conflicting, presenter::constructor(*ctor, k.class_id()))
+        })
+        .collect()
 }
 
 /// The source of a declaration of this file (top-level, member or, in `arena`, local).
 fn source_of(ctx: &CheckerContext<'_>, arena: Arena<'_>, d: Conflicting) -> Option<ktrs_sema::hir::Source> {
-    let origin = match d {
-        Conflicting::Class(k) => k.data().origin,
-        Conflicting::Callable(f) => f.data().origin,
-    };
-    match origin {
+    match d.origin() {
         Origin::Source { file, decl, .. } if file == ctx.file.id => Some(ctx.file.decl(decl).source),
         Origin::Local { file, body, decl, .. } if file == ctx.file.id && arena.body_id() == Some(body) => Some(arena.decl(decl).source),
         _ => None,
     }
 }
 
-fn report(ctx: &CheckerContext<'_>, arena: Arena<'_>, c: Collector, container_is_file: bool, reporter: &mut Reporter<'_>) {
+/// `reportConflicts`. `container`: the source of the class whose members are checked.
+fn report(ctx: &CheckerContext<'_>, arena: Arena<'_>, c: Collector, container_is_file: bool, container: Option<ktrs_sema::hir::Source>, reporter: &mut Reporter<'_>) {
     for (d, symbols) in c.conflicts {
         if symbols.is_empty() {
             continue;
         }
         let source = match d {
             Conflicting::Class(k) => source_of_class(ctx, k),
-            Conflicting::Callable(_) => source_of(ctx, arena, d),
+            // `Synthetic.TypeAliasConstructor`: the type alias.
+            Conflicting::Callable(_) | Conflicting::AliasConstructor(..) => source_of(ctx, arena, d),
         };
         let Some(source) = source else { continue };
-        let is_primary = |x: Conflicting| matches!(x, Conflicting::Callable(f) if is_primary_constructor(ctx, f));
+        // Generated members of a data class (`Synthetic.DataClassMember`): the container.
+        let generated = matches!(source.kind, SrcKind::Desugared(Desugaring::DataClassComponentFunction | Desugaring::DataClassCopyFunction));
+        let Some(source) = (if generated { container } else { Some(source) }) else { continue };
+        let is_primary = |x: Conflicting| match x {
+            Conflicting::Callable(f) => is_primary_constructor(ctx, f),
+            Conflicting::AliasConstructor(..) => true,
+            Conflicting::Class(_) => false,
+        };
         if is_primary(d) && symbols.iter().all(|s| is_primary(*s)) {
             continue;
         }
@@ -448,7 +484,7 @@ fn source_of_class(ctx: &CheckerContext<'_>, k: ClassSymbol) -> Option<ktrs_sema
 /// `FirDiagnosticRenderers.SYMBOL`.
 fn render(ctx: &CheckerContext<'_>, s: Conflicting) -> String {
     let sym = match s {
-        Conflicting::Callable(c) => crate::checkers::context::Sym::Callable(c),
+        Conflicting::Callable(c) | Conflicting::AliasConstructor(_, c) => crate::checkers::context::Sym::Callable(c),
         Conflicting::Class(k) => crate::checkers::context::Sym::Class(k),
     };
     crate::checkers::symbol_renderer::symbol(ctx.r, ctx.session, sym)
@@ -505,34 +541,31 @@ pub fn conflicts_file_checker(ctx: &CheckerContext<'_>, reporter: &mut Reporter<
                 c.collect(ctx, Conflicting::Class(k), rep);
             }
             // Its constructors against the named functions of this file.
-            let class = match k.data().like {
-                ktrs_sema::symbols::ClassLikeKind::TypeAlias => ctx.r.alias_expansion(k).and_then(|t| t.class_id()).and_then(|id| ctx.r.class_like(ctx.session, id)),
-                _ => Some(k),
-            };
-            let Some(class) = class.filter(|x| !matches!(ctx.r.class_kind(*x), Some(ClassKind::Object | ClassKind::EnumEntry))) else { continue };
-            let Some(members) = class.data().members.get() else { continue };
-            for ctor in &members.constructors {
-                let rep = presenter::constructor(*ctor, class_id);
-                if !has_error_types(*ctor) && c.by_representation.contains_key(&rep) {
-                    c.collect(ctx, Conflicting::Callable(*ctor), rep);
+            for (ctor, rep) in constructors_of(ctx, k) {
+                if c.by_representation.contains_key(&rep) {
+                    c.collect(ctx, ctor, rep);
                 }
             }
         }
     }
     // Keep the conflicts of this file's declarations.
-    c.conflicts.retain(|(d, _)| match d {
-        Conflicting::Callable(f) => matches!(f.data().origin, Origin::Source { file: x, .. } if x == file.id),
-        Conflicting::Class(k) => matches!(k.data().origin, Origin::Source { file: x, .. } if x == file.id),
-    });
+    c.conflicts.retain(|(d, _)| matches!(d.origin(), Origin::Source { file: x, .. } if x == file.id));
     // `collectTopLevel` collects constructors against named functions only; constructors of one
     // top-level class conflict with each other in `collectClassMembers` (`context.isTopLevel`).
-    let is_constructor = |x: &Conflicting| matches!(x, Conflicting::Callable(f) if f.kind() == CallableKind::Constructor);
     for (d, symbols) in &mut c.conflicts {
-        if is_constructor(d) {
-            symbols.retain(|s| !is_constructor(s));
+        if d.is_constructor() {
+            symbols.retain(|s| !s.is_constructor());
         }
+        // `collectTopLevelConflict`: a callable that is not visible from the file (outside of
+        // every class) is no conflict: a private or protected constructor.
+        symbols.retain(|s| !(s.is_constructor() && s.callable().is_some_and(is_visible_in_its_class_only)));
     }
-    report(ctx, arena, c, true, reporter);
+    report(ctx, arena, c, true, None, reporter);
+}
+
+fn is_visible_in_its_class_only(c: CallableSymbol) -> bool {
+    use ktrs_sema::hir::Visibility as V;
+    c.data().status.get().is_some_and(|s| matches!(s.visibility, V::Private | V::PrivateToThis | V::Protected))
 }
 
 /// Private top-level callables of other files are not visible (`visibilityChecker.isVisible`).
@@ -552,7 +585,7 @@ pub fn conflicts_class_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, repor
     for &m in &class.declarations {
         collect_declaration(ctx, &mut c, d.arena, m);
     }
-    report(ctx, d.arena, c, false, reporter);
+    report(ctx, d.arena, c, false, Some(d.decl.source), reporter);
 }
 
 /// `FirConflictsExpressionChecker`: `checkForLocalRedeclarations` over the variables and
@@ -587,7 +620,7 @@ pub fn conflicts_block_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, repor
         }
     }
     c.conflicts.retain(|(d, _)| d.is_function_like());
-    report(ctx, arena, c, false, reporter);
+    report(ctx, arena, c, false, None, reporter);
 }
 
 /// The block the raw builder puts around a lambda body with destructured parameters: the
@@ -675,7 +708,7 @@ fn report_local_redeclarations(ctx: &CheckerContext<'_>, arena: Arena<'_>, decla
 
 fn annotations_of(x: Conflicting) -> &'static [ktrs_sema::symbols::AnnotationValue] {
     let a = match x {
-        Conflicting::Callable(c) => c.data().annotations.get(),
+        Conflicting::Callable(c) | Conflicting::AliasConstructor(_, c) => c.data().annotations.get(),
         Conflicting::Class(k) => k.data().annotations.get(),
     };
     a.map(|a| &a[..]).unwrap_or(&[])

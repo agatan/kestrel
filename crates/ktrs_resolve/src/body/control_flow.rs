@@ -48,12 +48,15 @@ impl BodyResolver {
         self.for_block(|this| {
             let cr0 = this.xref(condition);
             this.cfa_enter_loop(lp.expr);
+            this.cfa_enter_do_while_loop();
             this.with_dfa(|d, h| d.enter_do_while_loop(h, lp, key, cr0));
             this.transform_block_in_current_scope(block, ResolutionMode::ContextIndependent);
             this.with_dfa(|d, h| d.enter_do_while_loop_condition(h, lp));
+            this.cfa_enter_do_while_condition();
             let c = this.transform_expr(condition, this.boolean_mode());
             let (cr, cv) = (this.xref(c), this.boolean_literal_value(c));
             this.with_dfa(|d, h| d.exit_do_while_loop(h, lp, cr, cv));
+            this.cfa_exit_do_while_loop();
             this.cfa_exit_repeatable();
             if let ExprKind::DoWhile { condition, .. } = &mut this.e_mut(id).kind {
                 *condition = c;

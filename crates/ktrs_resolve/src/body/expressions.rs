@@ -256,6 +256,7 @@ impl BodyResolver {
                 }
             }
         };
+        self.cfa_access_in_do_while_condition(result);
         self.add_smartcast_if_needed(result, &mode)
     }
 
@@ -380,7 +381,9 @@ impl BodyResolver {
                 let t = self.fully_expanded_type(t);
                 let class_id = t.class_id()?;
                 let corresponding = super_types.iter().map(|s| self.fully_expanded_type(*s)).find(|s| s.class_id() == Some(class_id))?;
-                ((t.type_arguments().is_empty() && !corresponding.type_arguments().is_empty()) || t == corresponding).then_some(corresponding)
+                // `superType == correspondingDeclaredSuperType`: `ConeClassLikeType.equals`, which does
+                // not read attributes (the abbreviation of `class C : Alias()`).
+                ((t.type_arguments().is_empty() && !corresponding.type_arguments().is_empty()) || ktrs_sema::typesystem::type_utils::cone_equals(t, corresponding)).then_some(corresponding)
             });
             match actual {
                 Some(t) => t,
@@ -606,7 +609,9 @@ impl BodyResolver {
             }
             self.with_dfa(|d, h| d.exit_function_call(h, fr, true, full));
         }
-        final_expr
+        // `result.addSmartcastIfNeeded(data)`: a call whose contract tells something about its
+        // result (`condition implies returnsNotNull()`) is a smart cast expression.
+        self.add_smartcast_if_needed(final_expr, &mode)
     }
 
     /// Lambda arguments that completion did not analyze (unresolved or error calls): their
@@ -760,7 +765,16 @@ impl BodyResolver {
         if !self.is_integer_literal_or_operator_call(receiver) {
             return id;
         }
-        let Some(symbol) = self.resolved_callable(id) else { return id };
+        // `calleeReference.toResolvedNamedFunctionSymbol()`: also the symbol of a
+        // `FirResolvedErrorReference` (`1 plus 1`: INFIX_MODIFIER_REQUIRED).
+        let symbol = match self.callee_of(id) {
+            Some(Reference::ResolvedNamed { symbol: ResolvedSymbol::Callable(c), .. }) => *c,
+            Some(Reference::ResolvedError(e)) => match e.symbol {
+                ResolvedSymbol::Callable(c) => c,
+                _ => return id,
+            },
+            _ => return id,
+        };
         let Some(is_unsigned) = crate::body::implicit::wrapped_integer_operator(symbol) else { return id };
         let args = self.raw_arguments_of(id).unwrap_or_default();
         if args.len() > 1 {
@@ -837,7 +851,7 @@ impl BodyResolver {
         let fr = self.xref(completed);
         let full = mode.force_full_completion();
         self.with_dfa(|d, h| d.exit_function_call(h, fr, true, full));
-        completed
+        self.add_smartcast_if_needed(completed, &mode)
     }
 
     // ------------------------------------------------------------------ blocks
@@ -974,7 +988,10 @@ impl BodyResolver {
     /// `transformTypeOperatorCall`.
     pub fn transform_type_operator_call(&mut self, id: ExprId, _mode: ResolutionMode) -> ExprId {
         let ExprKind::TypeOperator { op, argument, type_ref } = self.kind(id).clone() else { unreachable!() };
-        let conversion = self.resolve_type_ref_in_body_with_bare_types(type_ref);
+        let conversion = match op {
+            TypeOperator::Is | TypeOperator::NotIs => self.resolve_type_ref_of_is_operator(type_ref),
+            _ => self.resolve_type_ref_in_body_with_bare_types(type_ref),
+        };
         // `transformTypeOperatorCallChildren`.
         let arg_mode = match op {
             TypeOperator::As | TypeOperator::SafeAs => {
@@ -1303,9 +1320,9 @@ impl BodyResolver {
             ExprKind::ResolvedQualifier(q) => {
                 let r = self.xref(lhs);
                 crate::calls::ResolutionHost::mark_qualifier_not_used_as_expression(self, r);
-                // `lhs.typeArguments`: the arguments written on the qualifier, which resolution copies
-                // into it on every path; the resolved ones only exist on some
-                // (`kotlin.Array<Int>::class` continues a package qualifier without them).
+                // `lhs.typeArguments`: the arguments written on the qualifier. The qualifier carries
+                // the resolved ones unless one of them is a star or placeholder projection
+                // (`qualifier_type_arguments`); then the written ones are read.
                 let written_type = |t: ktrs_sema::hir::TypeRefId| self.arena.type_ref(t).ty.unwrap_or_else(|| TypeId::error(ErrorKind::Other("type argument".into())));
                 let written = || -> Args {
                     q.type_argument_refs
@@ -1401,25 +1418,36 @@ impl BodyResolver {
             Some(e) => ResolutionMode::with_expected_type(e),
             None => ResolutionMode::CONTEXT_DEPENDENT,
         };
-        // Like the arguments of a call (`enterCallArguments(collectionLiteral)`), completed with
-        // the collection literal (it is not resolved as an `arrayOf` call).
-        let lambdas: Vec<crate::dfa::host::DeclKey> = elements
-            .iter()
-            .filter_map(|e| match self.kind(*e) {
-                ExprKind::AnonymousFunction(d) => Some(self.dkey(*d)),
-                _ => None,
-            })
-            .collect();
+        // With an expected element type (`transformCollectionLiteralInAnnotation`:
+        // `transformChildren(withExpectedType(elementType))`) the elements are resolved on their
+        // own, lambdas included: no call-arguments bracket, nothing is postponed. In dependent
+        // mode they are resolved like the arguments of a call
+        // (`enterCallArguments(collectionLiteral)`) and completed with the collection literal (it
+        // is not resolved as an `arrayOf` call).
+        let dependent = matches!(element_mode, ResolutionMode::ContextDependent { .. });
         let cr = self.xref(id);
-        self.with_dfa(|d, h| d.enter_call_arguments(h, cr, true, &lambdas));
+        if dependent {
+            let lambdas: Vec<crate::dfa::host::DeclKey> = elements
+                .iter()
+                .filter_map(|e| match self.kind(*e) {
+                    ExprKind::AnonymousFunction(d) => Some(self.dkey(*d)),
+                    _ => None,
+                })
+                .collect();
+            self.with_dfa(|d, h| d.enter_call_arguments(h, cr, true, &lambdas));
+        }
         let out: Vec<ExprId> = elements.iter().map(|e| self.transform_expr(*e, element_mode.clone())).collect();
-        self.with_dfa(|d, h| d.exit_call_arguments(h));
-        self.with_dfa(|d, h| d.enter_function_call(h, cr));
+        if dependent {
+            self.with_dfa(|d, h| d.exit_call_arguments(h));
+            self.with_dfa(|d, h| d.enter_function_call(h, cr));
+        }
         for &e in &out {
             let e = self.complete_call(e, &ResolutionMode::ContextIndependent, false);
             self.analyze_remaining_lambda_arguments(e);
         }
-        self.with_dfa(|d, h| d.exit_function_call(h, cr, true, true));
+        if dependent {
+            self.with_dfa(|d, h| d.exit_function_call(h, cr, true, true));
+        }
         if let ExprKind::CollectionLiteral { elements } = &mut self.e_mut(id).kind {
             *elements = out.clone().into();
         }

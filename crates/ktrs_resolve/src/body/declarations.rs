@@ -498,6 +498,9 @@ impl BodyResolver {
         }
         let modifiers = self.arena.decls[d.idx()].modifiers;
         let mut status = super::locals::local_status(modifiers, true, None);
+        if let Some(modality) = self.local_member_default_modality(&self.arena.decls[d.idx()].clone(), Some(class)) {
+            status.modality = modality;
+        }
         let data = sym.data();
         let mut probe_data = ktrs_sema::symbols::CallableData::new(CallableKind::Function, data.id, data.origin);
         probe_data.dispatch_class = data.dispatch_class;
@@ -1476,6 +1479,7 @@ impl BodyResolver {
         };
         let had_explicit_type = declared.is_some();
         self.with_dfa(|dfa, h| dfa.exit_local_variable_declaration(h, key, sym, initializer, had_explicit_type));
+        self.cfa_declare_local(sym);
         // `requiresInitialization(isForInitialization = false)`
         if p.initializer.is_none() && p.delegate.is_none() && !p.is_catch_parameter {
             self.cfa_declare_uninitialized_local(sym);
@@ -1618,6 +1622,7 @@ impl BodyResolver {
             af.value_parameters = value_parameters;
             af.resolved = Some(Box::new(ResolvedAnonymousFunction {
                 invocation_kind: None,
+                lambda_argument_parent: None,
                 inline_status: InlineStatus::Unknown,
                 function_type: fn_type,
                 implicit_it: None,
