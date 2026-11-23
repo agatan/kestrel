@@ -1,9 +1,8 @@
 //! Receiver-identity part of FirSuspendCallChecker.kt and isRestrictSuspensionReceiver of
 //! compiler/fir/semantics.api/.../declarations/FirAnnotationUtils.kt from the Kotlin project
 //! (Copyright 2010-2026 JetBrains s.r.o. and Kotlin Programming Language contributors,
-//! Apache License 2.0). Modified: translated to Rust. An incomplete receiver type, or an
-//! extension/context suspend invoke whose argument receivers have not been validated, is
-//! left unchecked.
+//! Apache License 2.0). Modified: translated to Rust. An incomplete receiver type is left
+//! unchecked.
 
 use ktrs_sema::hir::{DeclKind, ExprId, ExprKind, Reference, ThisOwner};
 use ktrs_sema::standard::standard_class_ids;
@@ -112,16 +111,59 @@ pub fn allowed(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, enclosing: &Containin
     let mut context_receivers: Vec<(ExprId, TypeId)> = Vec::new();
     let called_signature = called.data().signature.get()?;
     let mut extension_type = called_signature.receiver;
-    if let ExprKind::Call { is_implicit_invoke: true, .. } = &e.expr.kind {
-        let ty = fully_expanded(ctx, e.at(dispatch?).ty()?);
-        if ty.attrs().context_function_type_params != 0 || ty.attrs().flags & attr_flags::EXTENSION_FUNCTION_TYPE != 0 {
-            // FIR's KT-65272 compatibility exception depends on the visual argument list.
-            // Do not reject these calls until the implicit-invoke mapping is validated.
-            return None;
+    // `this is FirImplicitInvokeCall && dispatchReceiver.resolvedType.isSuspendOrKSuspendFunctionType`.
+    let invoked_function_type = match &e.expr.kind {
+        ExprKind::Call { is_implicit_invoke: true, .. } => dispatch.and_then(|d| e.at(d).ty()).map(|t| fully_expanded(ctx, t)).filter(|t| {
+            matches!(
+                t.class_id().and_then(ktrs_sema::standard::FunctionTypeKind::of_class_id),
+                Some(ktrs_sema::standard::FunctionTypeKind::SuspendFunction | ktrs_sema::standard::FunctionTypeKind::KSuspendFunction)
+            )
+        }),
+        _ => None,
+    };
+    if let (Some(ty), ExprKind::Call { arguments, explicit_receiver, .. }) = (invoked_function_type, &e.expr.kind) {
+        // `computeReceiversInfo` for an implicit invoke of a suspend function type: the context
+        // and receiver arguments are the first value arguments (`a.foo()` is `foo.invoke(a)`).
+        let contexts = ty.attrs().context_function_type_params as usize;
+        let is_extension = ty.attrs().flags & attr_flags::EXTENSION_FUNCTION_TYPE != 0;
+        let mapped: Vec<ExprId> = match resolved.argument_mapping.as_ref() {
+            Some(m) => m.iter().map(|a| a.expr).collect(),
+            None => arguments.iter().map(|a| a.expr).collect(),
+        };
+        // The receiver is kept apart from the value arguments when it was written as one.
+        let receiver_apart = resolved.extension_receiver.filter(|r| Some(*r) != dispatch);
+        // Likewise the context arguments of a contextual function type.
+        let contexts_apart: &[ExprId] = if contexts != 0 && mapped.len() + usize::from(receiver_apart.is_some()) + contexts == ty.type_arguments().len().saturating_sub(1) { &resolved.context_arguments } else { &[] };
+        let all: Vec<ExprId> = contexts_apart.iter().copied().chain(receiver_apart).chain(mapped.iter().copied()).collect();
+        // `isCaseMissedByK1` (KT-65272): `testLambda(TestScope)` passes the receiver as a
+        // value argument and is not checked.
+        let explicit_is_extension = explicit_receiver.and_then(|r| e.at(r).ty()).is_some_and(|t| fully_expanded(ctx, t).attrs().flags & attr_flags::EXTENSION_FUNCTION_TYPE != 0);
+        if explicit_is_extension && !e.expr.source.node.is_none() {
+            let node = ktrs_syntax::NodeId(e.expr.source.node.0);
+            if let Some(list) = ctx.tree.first_child_of_kind(node, ktrs_syntax::SyntaxKind::VALUE_ARGUMENT_LIST) {
+                let visual = ctx.tree.children(list).filter(|c| ctx.tree.kind(*c) == ktrs_syntax::SyntaxKind::VALUE_ARGUMENT).count();
+                if visual + 1 != all.len() - contexts_apart.len() {
+                    return Some(true);
+                }
+            }
         }
         dispatch = None;
         extension_receiver = None;
         extension_type = None;
+        if contexts != 0 || is_extension {
+            let type_arguments = ty.type_arguments();
+            // The context arguments of this invoke are not all recorded: left unchecked.
+            if all.len() < contexts + usize::from(is_extension) {
+                return None;
+            }
+            for (i, &argument) in all.iter().take(contexts).enumerate() {
+                context_receivers.push((argument, type_arguments.get(i)?.type_or_none()?));
+            }
+            if is_extension {
+                extension_receiver = all.get(contexts).copied();
+                extension_type = type_arguments.get(contexts).and_then(|p| p.type_or_none());
+            }
+        }
     } else {
         if resolved.context_arguments.len() != called_signature.context_parameters.len() { return None; }
         context_receivers.extend(resolved.context_arguments.iter().copied().zip(called_signature.context_parameters.iter().map(|p| p.ty)));

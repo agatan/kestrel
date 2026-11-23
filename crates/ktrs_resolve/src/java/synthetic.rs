@@ -211,6 +211,14 @@ static SYNTHETIC: LazyLock<RwLock<FxHashMap<SyntheticKey, CallableSymbol>>> = La
 /// Synthetic properties whose getter overrides a JDK member hidden in its declaring class
 /// (`FirSyntheticProperty.deprecatedOverrideOfHidden`).
 static DEPRECATED_OVERRIDE_OF_HIDDEN: LazyLock<RwLock<FxHashSet<CallableSymbol>>> = LazyLock::new(Default::default);
+/// The properties `FirSyntheticPropertiesScope` builds from a getter/setter pair
+/// (`FirSimpleSyntheticPropertySymbol`), as opposed to `FirJavaOverriddenSyntheticPropertySymbol`.
+static SIMPLE_SYNTHETIC: LazyLock<RwLock<FxHashSet<CallableSymbol>>> = LazyLock::new(Default::default);
+
+/// `symbol is FirSyntheticPropertySymbol && symbol !is FirJavaOverriddenSyntheticPropertySymbol`.
+pub fn is_simple_synthetic_property(symbol: CallableSymbol) -> bool {
+    SIMPLE_SYNTHETIC.read().contains(&symbol)
+}
 
 /// `FirSimpleSyntheticPropertySymbol.deprecatedOverrideOfHidden`.
 pub fn is_deprecated_override_of_hidden(p: CallableSymbol) -> bool {
@@ -452,15 +460,11 @@ impl SyntheticPropertiesScope {
             Some(c) => CallableId::member(c, property),
             None => CallableId { name: property, ..g.id },
         };
-        processor(build_synthetic_property(
-            self.env.session_id(),
-            id,
-            property,
-            getter,
-            matching_setter,
-            None,
-            deprecated_override_of_hidden,
-        ));
+        let symbol = build_synthetic_property(self.env.session_id(), id, property, getter, matching_setter, None, deprecated_override_of_hidden);
+        if !SIMPLE_SYNTHETIC.read().contains(&symbol) {
+            SIMPLE_SYNTHETIC.write().insert(symbol);
+        }
+        processor(symbol);
     }
 
     /// `setterTypeIsConsistentWithGetterType`: equal types, or a setter parameter that is a

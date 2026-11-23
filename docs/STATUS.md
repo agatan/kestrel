@@ -208,11 +208,38 @@ blocking.**
   references, block-body getters, named arguments of members delegated to Java; UNSUPPORTED_FEATURE
   for named context arguments, IS_ENUM_ENTRY, `@ParameterName`, Java imports without `;`, integer
   literal operators through error references, conditionally initialized do-while variables.
-- **Running (two agents):** `t3/checker-missed-errors` (the 66 misses except inference; then the
-  FN lines of checkers.txt), `t3/body-conformance-false-diagnostics` (stable.txt FP 79, PCLA /
-  delegate-inference / SAM misses, stable FN). `checkers/common.rs` registry conflicts are merged
-  with `/private/tmp/claude-501/ktrs-plan/union_registry.py` (union per `vec![...]` field; not in
-  the tree).
+- **Body branch finished and merged (c4ae8c1d): current headline.** Kotlinc accepts 4,264, ktrs
+  false errors 0; kotlinc rejects 4,657, ktrs misses 60 (1.29%); agreement 99.33%. Checkers FP 42 /
+  FN 322; body 1,807 / 1,198; stable 78 / 488; no CRASH line. Workspace 6,340 passed; public corpus
+  as projects.tsv (release build at c4ae8c1d by the agent; main is that commit). From it:
+  `conditionallyInitializedProperties`, CANNOT_INFER_RECEIVER_PARAMETER_TYPE, error references
+  rewritten at builder completion keep their source (3 PCLA misses), indexed augmented assignment
+  resolved context-independently, receiver positions of contradictions, and a false "Unresolved
+  reference" on valid code (`run { try { return@run build { value = ... } } catch ... }`: the
+  leftover-lambda pass entered a `return@l call { }` of an enclosing lambda). Its list of the 78
+  stable FP lines left is in its final report (thread "Stable body FP, crashes, inference misses").
+- **Declaration branch finished and merged (f167ad38): current headline.** Kotlinc accepts 4,264,
+  ktrs false errors 0; kotlinc rejects 4,657, **ktrs misses 32 (0.69%)**; agreement 99.64%.
+  Checkers FP 42 / FN 317; body 1,807 / 1,198; stable 78 / 488; no CRASH line. Workspace 6,340
+  passed; public corpus as projects.tsv (release build at f167ad38 by the agent; main is that
+  commit). About 50 factories newly scored. Ported since 5bd3fbb1: FirReturnValueAnnotationsChecker,
+  FirBadInheritedJavaSignaturesChecker, FirJvmModuleAccessibility* (unnamed module against the JDK
+  image), FirDataClassConsistentDataCopyAnnotationChecker, non-constant Java source fields,
+  FirUnsupportedSyntheticCallableReferenceChecker, FirJavaClassInheritsKtPrivateClass*,
+  FirImplementationByDelegationWithDifferentGenericSignatureChecker, FirInlineExposedLessVisibleType*,
+  UNDERSCORE_USAGE_WITHOUT_BACKTICKS complete and scored; the runner honours
+  RETURN_VALUE_CHECKER_MODE. The 32 left: named Java modules 7, ACCIDENTAL_OVERRIDE_CLASH_BY_JVM_SIGNATURE
+  4, FirJvmExposeBoxedChecker 2, 2 where kotlinc 2.4.21 accepts the code (a 2.5 feature toggled),
+  3 inference, 14 singles (list in the final report of the thread "Remaining missed errors,
+  declaration side"). **Seen once: `java_meta_annotations::parallel_meta_annotation_headers`
+  failed in a workspace run and passed reruns: a race until shown otherwise.**
+- **Running (three agents):** "Last 32 missed errors, flaky test" (from f167ad38: the race first),
+  "Score every reported factory" (from c4ae8c1d: an inventory test of factories ktrs reports but
+  no suite scores, then scoring them and fixing the false warnings this shows), "Stable body suite:
+  remaining lines" (from c4ae8c1d: stable.txt FP 78 / FN 488, the synthetic `arrayOf` call of
+  annotation array literals, two inference misses). `checkers/common.rs` registry conflicts are
+  merged with `/private/tmp/claude-501/ktrs-plan/union_registry.py` (union per `vec![...]` field;
+  not in the tree).
 - The rate limit is account-wide and long: runs of about an hour on 2026-11-18 (four), 11-21 (one)
   and 11-23; the coordinator thread is limited too, so the scheduled resume (now every 6 hours)
   only helps when the limit has reset. Two agents doing the same fix is the cost of overlapping

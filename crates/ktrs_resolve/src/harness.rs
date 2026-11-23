@@ -44,7 +44,7 @@ pub fn library_providers(cache: &RootCache, classpath: &[PathBuf], language: &La
     // The built-ins, then the optional annotation classes (`createPlatformSpecificSharedProviders`;
     // the synthetic function interfaces between them share no class id with either).
     let shared = crate::providers::ChainProvider(vec![lib.builtins, lib.optional_annotations]);
-    LibraryProviders { library: Some(lib.library), builtins: Some(Arc::new(shared)), java_sources: None, friend_roots: Vec::new() }
+    LibraryProviders { library: Some(lib.library), builtins: Some(Arc::new(shared)), java_sources: None, friend_roots: Vec::new(), named_java_module: false }
 }
 
 /// The JDK runtime image (`$JAVA_HOME/lib/modules`, or the default JDK of `/usr/libexec/java_home`):

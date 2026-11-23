@@ -1,0 +1,2 @@
+error: usage.kt:2:24 [CONST_VAL_WITH_NON_CONST_INITIALIZER] Const 'val' initializer must be a constant value.
+error: usage.kt:4:19 [CONST_VAL_WITH_NON_CONST_INITIALIZER] Const 'val' initializer must be a constant value.

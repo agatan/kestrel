@@ -185,6 +185,9 @@ pub struct LibraryProviders {
     /// produced by a source session, e.g. another compilation's class or header directory):
     /// their `internal` declarations are visible.
     pub friend_roots: Vec<u32>,
+    /// The module's Java sources have a `module-info.java`: the compilation is a named Java
+    /// module (its `requires`/`exports` are not modeled).
+    pub named_java_module: bool,
 }
 
 /// Location of a source class-like declaration and its SUPERTYPES side table.
@@ -924,6 +927,7 @@ pub fn resolver_with_binary_classpaths(analysis: &crate::driver::Analysis) -> Re
             .filter(|p| st.session.binary_classpath.contains(p))
             .map(|p| cache.get(p.clone()).key().0)
             .collect();
+        providers.named_java_module = st.session.java_sources.iter().any(|p| p.file_name().is_some_and(|n| n == "module-info.java"));
         if !st.session.java_sources.is_empty() {
             // `JavaSymbolProvider` over the module's Java sources; they see the module's and its
             // dependencies' Kotlin sources.

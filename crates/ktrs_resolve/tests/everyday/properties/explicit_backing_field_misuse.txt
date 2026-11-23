@@ -1,0 +1,2 @@
+error: 4:36 [FIELD_INITIALIZER_TYPE_MISMATCH] Initializer type mismatch: expected 'MutableList<String>', actual 'String'.
+error: 6:5 [INAPPLICABLE_JVM_FIELD] @JvmField cannot be applied to a property with an explicit backing fields.

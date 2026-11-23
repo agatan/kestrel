@@ -891,3 +891,211 @@ fn symbol_kind(c: CallableSymbol) -> &'static str {
         _ => "declaration",
     }
 }
+
+// ---------------------------------------------- FirInlineExposedLessVisibleType*Checker
+
+/// `InlineFunctionBodyContext.lessVisibleVisibilityOrNull` with `isLessVisibleThanInlineFunction`:
+/// the effective visibility of a class-like symbol when it is less visible than the inline
+/// function (`inline_ev`).
+fn less_visible_visibility(ctx: &CheckerContext<'_>, class: ktrs_sema::symbols::ClassSymbol, ignore_local: bool, inline_ev: EV) -> Option<EV> {
+    if class.class_id().is_local() && ignore_local {
+        return None;
+    }
+    // `publishedApiEffectiveVisibility ?: effectiveVisibility`.
+    let vis = Visibilities::new(ctx);
+    let published_id = ktrs_sema::standard::standard_class_ids().annotations.published_api;
+    let published = |c: ktrs_sema::symbols::ClassSymbol| {
+        c.data().annotations.get().is_some_and(|a| a.iter().any(|x| x.class_id == published_id)) && c.data().status.get().is_some_and(|s| s.visibility == Visibility::Internal)
+    };
+    let mut chain = Vec::new();
+    let mut next = Some(class);
+    while let Some(c) = next {
+        if c.class_id().is_local() {
+            chain.clear();
+            break;
+        }
+        chain.push(c);
+        next = c.class_id().outer().and_then(|o| ctx.r.class_like(ctx.session, o));
+    }
+    let ev = if chain.iter().any(|c| published(*c)) {
+        let mut ev = EV::Public;
+        for c in chain.iter().rev() {
+            let own = if published(*c) { EV::Public } else { to_effective_visibility(c.data().status.get()?.visibility, c.class_id().outer(), true) };
+            ev = lower_bound(&vis, ev, own);
+        }
+        ev
+    } else {
+        vis.of_class(class)?
+    };
+    if ev == EV::Local && private_api(inline_ev) {
+        return None;
+    }
+    matches!(vis.relation(ev, inline_ev), Permissiveness::Less | Permissiveness::Unknown).then_some(ev)
+}
+
+/// `context.callsOrAssignments.any { it is FirAnnotation }`.
+fn inside_annotation(ctx: &CheckerContext<'_>, current: Arena<'_>) -> bool {
+    ctx.calls_or_assignments.iter().any(|(body, e)| arena_of(ctx, current, *body).is_some_and(|a| matches!(a.expr(*e).kind, ExprKind::AnnotationCall { .. })))
+}
+
+/// The class-like symbol of a type as written (`toClassLikeSymbol`: a type alias is one).
+fn class_like_of(ctx: &CheckerContext<'_>, t: TypeId) -> Option<ktrs_sema::symbols::ClassSymbol> {
+    t.lower_bound_if_flexible().class_id().and_then(|id| ctx.r.class_like(ctx.session, id))
+}
+
+/// `FirInlineExposedLessVisibleTypeChecker`: a type ref in an inline declaration names a class
+/// less visible than the declaration.
+pub fn inline_exposed_less_visible_type_checker(ctx: &CheckerContext<'_>, t: &crate::checkers::context::TypeRefNode<'_>, reporter: &mut Reporter<'_>) {
+    let Some(inline_function) = ctx.inline_function.filter(|_| !ctx.inline_body_suppressed) else { return };
+    let Some(ty) = t.ty else { return };
+    if inside_annotation(ctx, t.arena) {
+        return;
+    }
+    let Some(inline_ev) = (InlineBody { ctx, inline_function }).published_effective_visibility(inline_function, None) else { return };
+    let expanded = fully_expanded(ctx, ty);
+    let Some(class) = class_like_of(ctx, expanded) else { return };
+    let Some(ev) = less_visible_visibility(ctx, class, true, inline_ev) else { return };
+    reporter.report_deprecation(t.type_ref.source, "LESS_VISIBLE_TYPE_ACCESS_IN_INLINE", vec![ev.render(), crate::checkers::renderers::render_type(expanded), inline_ev.render()], ctx.language());
+}
+
+/// `FirInlineExposedLessVisibleTypeQualifiedAccessChecker`: the signature of a declaration
+/// accessed from a non-public inline declaration has a type less visible than it.
+pub fn inline_exposed_less_visible_type_qualified_access_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, reporter: &mut Reporter<'_>) {
+    let Some(inline_function) = ctx.inline_function.filter(|_| !ctx.inline_body_suppressed) else { return };
+    let resolved = match &e.expr.kind {
+        ExprKind::QualifiedAccess { resolved, .. } | ExprKind::Call { resolved, .. } | ExprKind::CallableReference { resolved, .. } | ExprKind::ComponentCall { resolved, .. } => resolved.as_deref(),
+        _ => return,
+    };
+    let Some(symbol) = resolved_callable(e) else { return };
+    let Some(inline_ev) = (InlineBody { ctx, inline_function }).published_effective_visibility(inline_function, None) else { return };
+    // Public functions get other diagnostics.
+    if inline_ev == EV::Public || inside_annotation(ctx, e.arena) {
+        return;
+    }
+    let vis = Visibilities::new(ctx);
+    // A value parameter is not a local declaration (its signature type is checked).
+    if symbol.kind() != CallableKind::ValueParameter && vis.of_callable(symbol) == Some(EV::Local) {
+        return;
+    }
+    let report_if_less_visible = |t: TypeId, ignore_local: bool, reporter: &mut Reporter<'_>| {
+        let mut types = Vec::new();
+        for_each_type(fully_expanded(ctx, t), &mut types);
+        for ty in types {
+            let Some(class) = class_like_of(ctx, ty) else { continue };
+            let Some(ev) = less_visible_visibility(ctx, class, ignore_local, inline_ev) else { continue };
+            reporter.report_deprecation(
+                e.expr.source,
+                "LESS_VISIBLE_TYPE_IN_INLINE_ACCESSED_SIGNATURE",
+                vec![symbol_renderer::symbol(ctx.r, ctx.session, Sym::Callable(symbol)), ev.render(), crate::checkers::renderers::render_type(ty), inline_ev.render()],
+                ctx.language(),
+            );
+        }
+    };
+    let data = symbol.data();
+    if let Some(s) = data.signature.get() {
+        for p in s.context_parameters.iter() {
+            report_if_less_visible(p.ty, false, reporter);
+        }
+        if let Some(r) = s.receiver {
+            report_if_less_visible(r, false, reporter);
+        }
+        if matches!(symbol.kind(), CallableKind::Function | CallableKind::Constructor | CallableKind::AnonymousFunction | CallableKind::PropertyAccessor) {
+            for p in s.value_parameters.iter() {
+                report_if_less_visible(p.ty, false, reporter);
+            }
+        }
+    }
+    for p in data.type_parameters.iter() {
+        if let Some(bounds) = p.data().bounds.get() {
+            for b in bounds.iter() {
+                report_if_less_visible(*b, false, reporter);
+            }
+        }
+    }
+    if let Some(t) = data.return_type.get() {
+        report_if_less_visible(*t, false, reporter);
+    }
+    if let Some(receiver) = resolved.and_then(|r| r.dispatch_receiver).filter(|r| !is_unbound_reference_qualifier(e, *r)) {
+        let receiver = e.at(receiver);
+        let ty = match &receiver.expr.kind {
+            // `resolvedSymbolOrCompanionSymbol()?.defaultType()`.
+            ExprKind::ResolvedQualifier(q) => q.accessed_object.or(q.symbol).filter(|c| matches!(c.data().like, ktrs_sema::symbols::ClassLikeKind::Class(_))).map(crate::member_scopes::default_type),
+            _ => receiver.ty(),
+        };
+        if let Some(ty) = ty {
+            report_if_less_visible(ty, true, reporter);
+        }
+    }
+}
+
+/// `ConeKotlinType.forEachType`.
+fn for_each_type(t: TypeId, out: &mut Vec<TypeId>) {
+    use ktrs_sema::types::TypeKind;
+    out.push(t);
+    match t.kind() {
+        TypeKind::Flexible { lower, upper } => {
+            for_each_type(*lower, out);
+            for_each_type(*upper, out);
+        }
+        TypeKind::DefinitelyNotNull { original } => for_each_type(*original, out),
+        TypeKind::Intersection { types, .. } => types.iter().for_each(|x| for_each_type(*x, out)),
+        TypeKind::Class { args, .. } => args.iter().filter_map(|a| a.type_or_none()).for_each(|x| for_each_type(x, out)),
+        _ => {}
+    }
+}
+
+/// The class qualifier of an unbound callable reference (`C::member`) is not its dispatch
+/// receiver (`FirCallableReferenceAccess.dispatchReceiver` is null).
+fn is_unbound_reference_qualifier(access: &ExprNode<'_>, _receiver: ExprId) -> bool {
+    let ExprKind::CallableReference { explicit_receiver: Some(explicit), .. } = &access.expr.kind else { return false };
+    matches!(&crate::checkers::helpers::unwrap_smartcast(access.at(*explicit)).expr.kind, ExprKind::ResolvedQualifier(q) if q.accessed_object.is_none())
+}
+
+/// `FirExpression.isDispatchReceiver()`: the dispatch receiver of the enclosing access.
+fn is_dispatch_receiver(ctx: &CheckerContext<'_>, e: &ExprNode<'_>) -> bool {
+    let Some(parent) = ctx.containing_exprs.len().checked_sub(2).map(|i| e.at(ctx.containing_exprs[i])) else { return false };
+    let resolved = match &parent.expr.kind {
+        ExprKind::QualifiedAccess { resolved, .. } | ExprKind::Call { resolved, .. } | ExprKind::CallableReference { resolved, .. } | ExprKind::ComponentCall { resolved, .. } => resolved.as_deref(),
+        _ => None,
+    };
+    resolved.and_then(|r| r.dispatch_receiver) == Some(e.id) && !is_unbound_reference_qualifier(&parent, e.id)
+}
+
+/// `FirInlineExposedLessVisibleTypeChecker.check(accessedClass.defaultType(), source)`.
+fn check_accessed_class(ctx: &CheckerContext<'_>, class: ktrs_sema::symbols::ClassSymbol, source: Source, reporter: &mut Reporter<'_>) {
+    let Some(inline_function) = ctx.inline_function.filter(|_| !ctx.inline_body_suppressed) else { return };
+    let Some(inline_ev) = (InlineBody { ctx, inline_function }).published_effective_visibility(inline_function, None) else { return };
+    let Some(ev) = less_visible_visibility(ctx, class, true, inline_ev) else { return };
+    let ty = crate::member_scopes::default_type(class);
+    reporter.report_deprecation(source, "LESS_VISIBLE_TYPE_ACCESS_IN_INLINE", vec![ev.render(), crate::checkers::renderers::render_type(ty), inline_ev.render()], ctx.language());
+}
+
+/// The less-visible type part of `FirInlineBodyResolvedQualifierChecker` and
+/// `FirInlineExposedLessVisibleThisReceiverChecker`.
+pub fn inline_exposed_less_visible_receiver_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, reporter: &mut Reporter<'_>) {
+    if ctx.inline_function.is_none() || e.expr.source.node.is_none() {
+        return;
+    }
+    match &e.expr.kind {
+        ExprKind::ResolvedQualifier(q) => {
+            // `isExplicitParentOfResolvedQualifier`: the qualifier of a longer qualifier.
+            let parent = ctx.containing_exprs.len().checked_sub(2).map(|i| e.at(ctx.containing_exprs[i]));
+            if parent.is_some_and(|p| matches!(&p.expr.kind, ExprKind::ResolvedQualifier(outer) if outer.explicit_parent == Some(e.id))) {
+                return;
+            }
+            let Some(class) = q.accessed_object.or(q.symbol).filter(|c| matches!(c.data().like, ktrs_sema::symbols::ClassLikeKind::Class(_))) else { return };
+            if inside_annotation(ctx, e.arena) || is_dispatch_receiver(ctx, e) {
+                return;
+            }
+            check_accessed_class(ctx, class, e.expr.source, reporter);
+        }
+        ExprKind::QualifiedAccess { callee: ktrs_sema::hir::Reference::BoundThis(this), .. } => {
+            let Some(ktrs_sema::hir::ThisOwner::Class(class)) = this.bound else { return };
+            if !ctx.r.is_companion(class) || inside_annotation(ctx, e.arena) || is_dispatch_receiver(ctx, e) {
+                return;
+            }
+            check_accessed_class(ctx, class, e.expr.source, reporter);
+        }
+        _ => {}
+    }
+}

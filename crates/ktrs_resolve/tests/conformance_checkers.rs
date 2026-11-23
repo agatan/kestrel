@@ -386,6 +386,20 @@ const FACTORIES: &[&str] = &[
     "OPT_IN_USAGE",
     "OPT_IN_USAGE_ERROR",
     "OPT_IN_OVERRIDE",
+    "LESS_VISIBLE_TYPE_ACCESS_IN_INLINE_ERROR",
+    "LESS_VISIBLE_TYPE_ACCESS_IN_INLINE_WARNING",
+    "LESS_VISIBLE_TYPE_IN_INLINE_ACCESSED_SIGNATURE_ERROR",
+    "LESS_VISIBLE_TYPE_IN_INLINE_ACCESSED_SIGNATURE_WARNING",
+    "IMPLEMENTATION_BY_DELEGATION_WITH_DIFFERENT_GENERIC_SIGNATURE_ERROR",
+    "IMPLEMENTATION_BY_DELEGATION_WITH_DIFFERENT_GENERIC_SIGNATURE_WARNING",
+    "JAVA_CLASS_INHERITS_KT_PRIVATE_CLASS",
+    "DATA_CLASS_CONSISTENT_COPY_WRONG_ANNOTATION_TARGET",
+    "DATA_CLASS_CONSISTENT_COPY_AND_EXPOSED_COPY_ARE_INCOMPATIBLE_ANNOTATIONS",
+    "REDUNDANT_ANNOTATION",
+    "JAVA_MODULE_DOES_NOT_EXPORT_PACKAGE",
+    "IGNORABILITY_ANNOTATIONS_WITH_CHECKER_DISABLED",
+    "UNSUPPORTED_INHERITANCE_FROM_JAVA_MEMBER_REFERENCING_KOTLIN_FUNCTION",
+    "FIELD_INITIALIZER_TYPE_MISMATCH",
     "FUNCTION_DELEGATE_MEMBER_NAME_CLASH",
     "JAVA_SAM_INTERFACE_CONSTRUCTOR_REFERENCE",
     "EXTENDING_AN_ANNOTATION_CLASS_ERROR",
@@ -794,6 +808,10 @@ fn scored_factories_are_unique() {
 /// The factories scored in cases with Java sources: the Java-dependent JVM checkers. Other
 /// factories are not scored there (those cases were skipped before the JVM checkers were ported).
 const JAVA_FACTORIES: &[&str] = &[
+    "IMPLEMENTATION_BY_DELEGATION_WITH_DIFFERENT_GENERIC_SIGNATURE_ERROR",
+    "IMPLEMENTATION_BY_DELEGATION_WITH_DIFFERENT_GENERIC_SIGNATURE_WARNING",
+    // FirJavaClassInheritsKtPrivateClass{Expression,Declaration}Checker
+    "JAVA_CLASS_INHERITS_KT_PRIVATE_CLASS",
     // FirRepeatableAnnotationChecker
     "REPEATED_ANNOTATION_WITH_CONTAINER",
     "REPEATABLE_ANNOTATION_HAS_NESTED_CLASS_NAMED_CONTAINER_ERROR",
@@ -997,7 +1015,10 @@ fn case_language_settings(path: &Path, root: &Path, case: &TestCase, language: &
     }
     // `RETURN_VALUE_CHECKER_MODE` of the `crv` (CHECKER) and `crvFull` (FULL) suites, and
     // `+AllowReturnsResultOfContract` of `crvFull/contracts`.
-    s.return_value_checker = path.starts_with(root.join("tests/crv")) || path.starts_with(root.join("tests/crvFull"));
+    // The directive of a test itself (`crvDifferent`: per module; the suite has one setting per
+    // test, so a test with a CHECKER or FULL module runs with the checker enabled).
+    let enabled_by_directive = std::fs::read_to_string(path).is_ok_and(|t| t.contains("RETURN_VALUE_CHECKER_MODE: CHECKER") || t.contains("RETURN_VALUE_CHECKER_MODE: FULL"));
+    s.return_value_checker = path.starts_with(root.join("tests/crv")) || path.starts_with(root.join("tests/crvFull")) || enabled_by_directive;
     if path.starts_with(root.join("tests/crvFull/contracts")) {
         s.explicit_features.insert("AllowReturnsResultOfContract".into(), true);
     }

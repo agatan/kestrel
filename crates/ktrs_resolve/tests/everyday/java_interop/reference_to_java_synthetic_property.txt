@@ -1,0 +1,2 @@
+error: usage.kt:2:24 [UNSUPPORTED_FEATURE] The feature "references to synthetic java properties" is unsupported.
+error: usage.kt:4:78 [UNSUPPORTED_FEATURE] The feature "references to synthetic java properties" is unsupported.

@@ -59,6 +59,8 @@ features! {
     ForbidArrayOfNothingInLhsOfClassLiteral = V2_5,
     NestedTypeAliases = V2_3,
     LocalTypeAliases = None,
+    ProhibitJavaClassInheritingPrivateKotlinClass = V2_1,
+    ReferencesToSyntheticJavaProperties = None,
     CheckOptInOnPureEnumEntries = V2_4,
     MultiPlatformProjects = None,
     CompanionBlocksAndExtensions = None,

@@ -1,0 +1,2 @@
+error: usage.kt:7:18 [JAVA_CLASS_INHERITS_KT_PRIVATE_CLASS] Java class '/Worker' declaring this member directly or indirectly extends the private Kotlin class 'Base'.
+error: usage.kt:8:5 [JAVA_CLASS_INHERITS_KT_PRIVATE_CLASS] Java class '/Worker' declaring this member directly or indirectly extends the private Kotlin class 'Base'.

@@ -818,6 +818,19 @@ impl JvmLibraryProvider {
 }
 
 impl SymbolProvider for JvmLibraryProvider {
+    fn jdk_module_of_package(&self, root: u32, package: &str) -> Option<(String, bool)> {
+        let (id, image, module) = self.classpath.package_module(package)?;
+        // `root` is the key of the root (`Origin::Java { root }`), not its index in this classpath.
+        if self.classpath.root_key(id).0 != root {
+            return None;
+        }
+        let exported = image
+            .is_package_exported(package, None)
+            .unwrap_or_else(|e| panic!("module descriptor of {module} in the JDK image: {e}"))
+            .unwrap_or(true);
+        Some((module.to_string(), exported))
+    }
+
     fn class_annotations(
         &self,
         id: ClassId,

@@ -32,6 +32,13 @@ pub trait SymbolProvider: Sync + Send {
 
     /// `hasPackage` (used for qualifier resolution).
     fn has_package(&self, package: FqName) -> bool;
+
+    /// For a package (internal form, `sun/awt/image`) that the classpath root `root` provides
+    /// from a JDK image: the Java module owning it and whether that module exports the package
+    /// to every module (`JavaModuleInfo.exports`). `None` for any other root.
+    fn jdk_module_of_package(&self, _root: u32, _package: &str) -> Option<(String, bool)> {
+        None
+    }
 }
 
 /// `FirCompositeSymbolProvider`.
@@ -60,6 +67,10 @@ impl SymbolProvider for CompositeProvider<'_> {
     fn has_package(&self, package: FqName) -> bool {
         self.providers.iter().any(|p| p.has_package(package))
     }
+
+    fn jdk_module_of_package(&self, root: u32, package: &str) -> Option<(String, bool)> {
+        self.providers.iter().find_map(|p| p.jdk_module_of_package(root, package))
+    }
 }
 
 /// `FirCompositeSymbolProvider` owning its providers.
@@ -82,5 +93,9 @@ impl SymbolProvider for ChainProvider {
 
     fn has_package(&self, package: FqName) -> bool {
         self.0.iter().any(|p| p.has_package(package))
+    }
+
+    fn jdk_module_of_package(&self, root: u32, package: &str) -> Option<(String, bool)> {
+        self.0.iter().find_map(|p| p.jdk_module_of_package(root, package))
     }
 }

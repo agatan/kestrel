@@ -1,0 +1,2 @@
+error: 4:37 [JAVA_MODULE_DOES_NOT_EXPORT_PACKAGE] Symbol is declared in module 'java.base' which does not export package 'sun.security.x509'.
+error: 4:52 [JAVA_MODULE_DOES_NOT_EXPORT_PACKAGE] Symbol is declared in module 'java.base' which does not export package 'sun.security.x509'.
