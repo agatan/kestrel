@@ -26,9 +26,10 @@ pub fn operator_modifier_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, rep
             let class_scope = class.and_then(|c| {
                 let Some(Sym::Class(s)) = c.symbol else { return None };
                 let is_regular_class = matches!(c.decl.kind, DeclKind::Class(_));
-                // kotlinc 2.4 does not check `equals` of anonymous objects and enum entries
-                // (ForbidOperatorEqualsInEnumEntriesAndAnonymousObjects is new in 2.5).
-                if !is_regular_class && ctx.settings.compiler_before(2, 5) {
+                // kotlinc 2.4.0 and 2.4.10 do not check `equals` of anonymous objects and enum
+                // entries; 2.4.21 does (a warning until ForbidOperatorEqualsInEnumEntriesAndAnonymousObjects,
+                // 2.5). Both probed; 2.4.20 was not available, the boundary is assumed there.
+                if !is_regular_class && ctx.settings.compiler_before_release(2, 4, 20) {
                     return None;
                 }
                 let phase = ctx.bodies.phase()?;
@@ -122,7 +123,8 @@ fn deprecation_warning_suffix(feature: LanguageFeature) -> String {
         Some(v) => format!("in language version {v}"),
         None => "in a future release".into(),
     };
-    format!("This will become an error {version}. See: https://youtrack.jetbrains.com/issue/{issue}")
+    // The text released kotlinc 2.4.21 prints (INAPPLICABLE_OPERATOR_MODIFIER_WARNING, KT-86143).
+    format!("This will become an error {version}. See https://youtrack.jetbrains.com/issue/{issue}.")
 }
 
 /// `LanguageFeatureMessageRenderer(UNSUPPORTED)` of a feature that is not enabled by default
