@@ -1,0 +1,1 @@
+error: 9:20 [SMARTCAST_IMPOSSIBLE_ON_IMPLICIT_INVOKE_RECEIVER] Smart cast to '() -> Unit' is impossible, because 'onClick' is a mutable property that could be mutated concurrently. Use explicit '?.invoke' to make a function-like call instead.

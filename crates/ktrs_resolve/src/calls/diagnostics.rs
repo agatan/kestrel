@@ -393,7 +393,11 @@ fn map_inapplicable_candidate_error(host: &dyn ResolutionHost, candidate: &Candi
             }
             ResolutionDiagnostic::TypeVariableAsExplicitReceiver { explicit_receiver, type_parameter } => Some(d("BUILDER_INFERENCE_STUB_RECEIVER", host.expr_source(*explicit_receiver), vec![type_parameter.name().as_str().to_string(), type_parameter_owner_name(*type_parameter)])),
             ResolutionDiagnostic::NullForNotNullType { argument, expected_type } => Some(d("NULL_FOR_NONNULL_TYPE", atom_source(host, argument, source), vec![render_type(substitute(*expected_type))])),
-            ResolutionDiagnostic::NonVarargSpread { argument } => Some(d("NON_VARARG_SPREAD", atom_source(host, argument, source), vec![])),
+            // `argument.source.getChild(KtTokens.MUL, depth = 1)`: the `*` of the value argument.
+            ResolutionDiagnostic::NonVarargSpread { argument } => Some(CallFirDiagnostic {
+                positioning: Positioning::Strategy(crate::checkers::positioning::Strategy::SpreadOperator),
+                ..d("NON_VARARG_SPREAD", atom_source(host, argument, source), vec![])
+            }),
             ResolutionDiagnostic::ArgumentPassedTwice { argument } => Some(d("ARGUMENT_PASSED_TWICE", atom_source(host, argument, source), vec![])),
             ResolutionDiagnostic::TooManyArguments { argument, .. } | ResolutionDiagnostic::ManyLambdaExpressionArguments { argument } if is_trailing_lambda_on_new_line(host, argument) => {
                 Some(d("UNEXPECTED_TRAILING_LAMBDA_ON_A_NEW_LINE", atom_source(host, argument, source), vec![]))
@@ -431,11 +435,18 @@ fn map_inapplicable_candidate_error(host: &dyn ResolutionHost, candidate: &Candi
                     other => panic!("unstable smart cast argument is not a smart cast: {other:?}"),
                 };
                 let factory = if *is_implicit_invoke_receiver { "SMARTCAST_IMPOSSIBLE_ON_IMPLICIT_INVOKE_RECEIVER" } else { "SMARTCAST_IMPOSSIBLE" };
-                Some(d(
-                    factory,
-                    host.expr_source(*argument),
-                    vec![crate::checkers::renderers::TypeRenderer::new(&[*target_type]).render(*target_type), name.to_string(), crate::checkers::expression::type_mismatch::stability_description(stability).to_string(), is_cast_to_not_null.to_string()],
-                ))
+                // `argument.source`: the receiver of an implicit invoke call is the callee reference
+                // of the call (`f` of `f()`, `b` of `a.b()`), whose expression here carries the
+                // source of the whole call.
+                let positioning = if *is_implicit_invoke_receiver { Positioning::ReferencedNameByQualified } else { Positioning::Default };
+                Some(CallFirDiagnostic {
+                    positioning,
+                    ..d(
+                        factory,
+                        host.expr_source(*argument),
+                        vec![crate::checkers::renderers::TypeRenderer::new(&[*target_type]).render(*target_type), name.to_string(), crate::checkers::expression::type_mismatch::stability_description(stability).to_string(), is_cast_to_not_null.to_string()],
+                    )
+                })
             }
             ResolutionDiagnostic::DslScopeViolation { callee } => Some(d("DSL_SCOPE_VIOLATION", source, vec![render_symbol(host, *callee)]).of(*callee)),
             ResolutionDiagnostic::ReceiverShadowedByContextParameter { callee, is_dispatch_of_member_extension, compatible_context_parameters } => {
@@ -474,7 +485,7 @@ fn map_inapplicable_candidate_error(host: &dyn ResolutionHost, candidate: &Candi
             ResolutionDiagnostic::InferredEmptyIntersection { incompatible_types, causing_types, type_variable, kind, is_error, .. } => {
                 Some(inferred_into_empty_intersection(source, *type_variable, incompatible_types, causing_types, *kind, *is_error))
             }
-            ResolutionDiagnostic::AdaptedCallableReferenceIsUsedWithReflection => Some(d("ADAPTED_CALLABLE_REFERENCE_AGAINST_REFLECTION_TYPE", source, vec![])),
+            ResolutionDiagnostic::AdaptedCallableReferenceIsUsedWithReflection => Some(d("ADAPTED_CALLABLE_REFERENCE_AGAINST_REFLECTION_TYPE", qs, vec![])),
             ResolutionDiagnostic::WrongNumberOfTypeArguments { desired_count, symbol } => {
                 Some(d("WRONG_NUMBER_OF_TYPE_ARGUMENTS", qs, vec![desired_count.to_string(), render_symbol(host, *symbol)]).of(*symbol))
             }

@@ -90,9 +90,6 @@ pub fn cone_diag_to_diagnostic(r: &Resolver, session: SessionId, file: FileId, s
         ConeDiag::UnresolvedTypeQualifier(parts) => {
             let (name, last_source) = *parts.last()?;
             if source.is_real() {
-                if name.as_str() == "_" && parts.len() == 1 {
-                    return e(last_source, Positioning::Default, "PLACEHOLDER_PROJECTION_IN_TYPEREF", vec![]);
-                }
                 e(last_source, Positioning::ReferencedNameByQualified, "UNRESOLVED_REFERENCE", unresolved_reference_args(name.as_str(), None, None))
             } else {
                 let q = parts.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>().join(".");

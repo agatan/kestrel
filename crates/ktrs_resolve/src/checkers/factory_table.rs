@@ -783,7 +783,6 @@ pub static FACTORIES: &[Factory] = &[
     Factory { name: "PARENTHESIZED_PACKAGE_QUALIFIER_ERROR", severity: Error, positioning: Strategy::Default, arity: 0, deprecation: Some(DeprecationFeature { name: "ForbidAnnotationsTypeArgumentsAndParenthesesForPackageQualifier", since: Some(LanguageVersion { major: 2, minor: 5 }) }) },
     Factory { name: "PARENTHESIZED_PACKAGE_QUALIFIER_WARNING", severity: Warning, positioning: Strategy::Default, arity: 0, deprecation: Some(DeprecationFeature { name: "ForbidAnnotationsTypeArgumentsAndParenthesesForPackageQualifier", since: Some(LanguageVersion { major: 2, minor: 5 }) }) },
     Factory { name: "PLACEHOLDER_PROJECTION_IN_QUALIFIER", severity: Error, positioning: Strategy::Default, arity: 0, deprecation: None },
-    Factory { name: "PLACEHOLDER_PROJECTION_IN_TYPEREF", severity: Error, positioning: Strategy::Default, arity: 0, deprecation: None },
     Factory { name: "PLATFORM_CLASS_MAPPED_TO_KOTLIN", severity: Warning, positioning: Strategy::ReferencedNameByQualified, arity: 1, deprecation: None },
     Factory { name: "PLUGIN_AMBIGUOUS_INTERCEPTED_SYMBOL", severity: Error, positioning: Strategy::Default, arity: 1, deprecation: None },
     Factory { name: "POSITIONED_VALUE_ARGUMENT_FOR_JAVA_ANNOTATION", severity: Error, positioning: Strategy::Default, arity: 0, deprecation: None },

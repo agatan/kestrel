@@ -1,0 +1,2 @@
+error: 7:37 [NON_VARARG_SPREAD] The spread operator (*foo) can only be applied in a vararg position.
+error: 7:38 [ARGUMENT_TYPE_MISMATCH] Argument type mismatch: actual type is 'Array<String>', but 'String' was expected.

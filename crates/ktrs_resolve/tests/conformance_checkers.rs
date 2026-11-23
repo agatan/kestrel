@@ -141,9 +141,7 @@ const FACTORIES: &[&str] = &[
     "DECLARATION_CANT_BE_INLINED",
     "OVERRIDE_BY_INLINE",
     "INLINE_PROPERTY_WITH_BACKING_FIELD",
-    "INLINE_PROPERTY_WITH_BACKING_FIELD_DEPRECATION",
     "REIFIED_TYPE_PARAMETER_NO_INLINE",
-    "REIFIED_TYPE_PARAMETER_ON_ALIAS",
     "NON_PUBLIC_CALL_FROM_PUBLIC_INLINE",
     "NON_PUBLIC_INLINE_CALL_FROM_PUBLIC_INLINE",
     "PRIVATE_CLASS_MEMBER_FROM_INLINE",
@@ -202,7 +200,6 @@ const FACTORIES: &[&str] = &[
     // FirAbstractSuperCallChecker, FirSuperCallWithDefaultsChecker
     "CREATING_AN_INSTANCE_OF_ABSTRACT_CLASS",
     "ENUM_CLASS_CONSTRUCTOR_CALL",
-    "CONSTRUCTOR_OR_SUPERTYPE_ON_TYPEALIAS_WITH_TYPE_PROJECTION",
     "SEALED_CLASS_CONSTRUCTOR_CALL",
     "PROTECTED_CONSTRUCTOR_NOT_IN_SUPER_CALL",
     "ABSTRACT_SUPER_CALL",
@@ -699,8 +696,6 @@ const FACTORIES: &[&str] = &[
     "SYNCHRONIZED_ON_INLINE",
     "SYNCHRONIZED_ON_SUSPEND_ERROR",
     "SYNCHRONIZED_IN_INTERFACE",
-    "SYNCHRONIZED_IN_ANNOTATION",
-    "SYNCHRONIZED_ON_VALUE_CLASS",
     "SYNCHRONIZED_ON_ABSTRACT",
     "OVERLOADS_INTERFACE",
     "OVERLOADS_ABSTRACT",
@@ -789,7 +784,7 @@ const FACTORIES: &[&str] = &[
 /// A factory listed twice would be scored twice (its stats and FP/FN lines doubled).
 #[test]
 fn scored_factories_are_unique() {
-    for list in [FACTORIES, JAVA_FACTORIES] {
+    for list in [[FACTORIES, ALL_CASES_FACTORIES].concat(), JAVA_FACTORIES.to_vec()] {
         let mut seen = std::collections::BTreeSet::new();
         let duplicates: Vec<&str> = list.iter().copied().filter(|f| !seen.insert(*f)).collect();
         assert!(duplicates.is_empty(), "listed more than once: {duplicates:?}");
@@ -806,8 +801,8 @@ const JAVA_FACTORIES: &[&str] = &[
     "REPEATABLE_CONTAINER_HAS_NON_DEFAULT_PARAMETER_ERROR",
     "REPEATABLE_CONTAINER_HAS_SHORTER_RETENTION_ERROR",
     "REPEATABLE_CONTAINER_TARGET_SET_NOT_A_SUBSET_ERROR",
-    // FirFieldAccessShadowedByInvisibleKotlinProperty
-    "JAVA_FIELD_SHADOWED_BY_KOTLIN_PROPERTY",
+    // FirFieldAccessShadowedByInvisibleKotlinProperty: JAVA_FIELD_SHADOWED_BY_KOTLIN_PROPERTY was
+    // listed here only, so never scored; `UNSCORED` of factory_inventory.rs has it now.
     // FirJvmConflictsChecker
     "CLASSIFIER_REDECLARATION",
     // FirPropertyHidesJavaFieldChecker
@@ -817,9 +812,111 @@ const JAVA_FACTORIES: &[&str] = &[
     // FirJavaAnnotationsChecker
     "DEPRECATED_JAVA_ANNOTATION",
     "POSITIONED_VALUE_ARGUMENT_FOR_JAVA_ANNOTATION",
-    // FirJavaGenericVarianceViolationTypeChecker
-    "JAVA_TYPE_MISMATCH",
 ];
+
+/// Factories scored in every case, with Java sources or without: those the inventory
+/// (`factory_inventory.rs`) found reported in the sources and scored by no suite (2026-11-23),
+/// measured at 0 false positives with `KTRS_CONFORMANCE_EXTRA_FACTORIES`. Resolution and
+/// type-resolution factories mostly; the `_WARNING` / `_ERROR` halves of deprecation pairs whose
+/// base name `FACTORIES` had listed (a base name matches nothing).
+const ALL_CASES_FACTORIES: &[&str] = &[
+    "AMBIGUOUS_CONTEXT_ARGUMENT",
+    "AMBIGUOUS_SUPER",
+    "ARGUMENT_PASSED_TWICE",
+    "ASSIGN_OPERATOR_AMBIGUITY",
+    "BUILDER_INFERENCE_STUB_RECEIVER",
+    "CANNOT_INFER_RECEIVER_PARAMETER_TYPE",
+    "COMPANION_EXTENSION_NULLABLE_RECEIVER",
+    "COMPANION_EXTENSION_RECEIVER_ANNOTATED",
+    "COMPANION_EXTENSION_RECEIVER_IS_OBJECT",
+    "COMPANION_EXTENSION_RECEIVER_IS_TYPE_PARAMETER",
+    "COMPANION_EXTENSION_RECEIVER_WITH_TYPE_ARGUMENTS",
+    "DATA_CLASS_COPY_VISIBILITY_WILL_BE_CHANGED_ERROR",
+    "DATA_CLASS_COPY_VISIBILITY_WILL_BE_CHANGED_WARNING",
+    "DESERIALIZATION_ERROR",
+    "DSL_SCOPE_VIOLATION",
+    "DYNAMIC_NOT_ALLOWED",
+    "ERROR_FROM_JAVA_RESOLUTION",
+    "EXPECT_CLASS_AS_FUNCTION",
+    "FIELD_INITIALIZER_TYPE_MISMATCH",
+    "FUNCTION_CALL_EXPECTED",
+    "ILLEGAL_PROJECTION_USAGE",
+    "IMPOSSIBLE_IS_CHECK_RELYING_ON_NULL_ERROR",
+    "IMPOSSIBLE_IS_CHECK_RELYING_ON_NULL_WARNING",
+    "INC_DEC_SHOULD_NOT_RETURN_UNIT",
+    "INFERENCE_ERROR",
+    "INFIX_MODIFIER_REQUIRED",
+    "INLINE_PROPERTY_WITH_BACKING_FIELD_DEPRECATION_ERROR",
+    "INLINE_PROPERTY_WITH_BACKING_FIELD_DEPRECATION_WARNING",
+    "INTERFACE_AS_FUNCTION",
+    "IS_ENUM_ENTRY",
+    "JAVA_TYPE_MISMATCH",
+    "LATEINIT_VAL_OVERRIDDEN_BY_VAL",
+    "MANY_LAMBDA_EXPRESSION_ARGUMENTS",
+    "MEMBER_PROJECTED_OUT",
+    "MISSING_STDLIB_CLASS",
+    "MIXING_NAMED_AND_POSITIONAL_ARGUMENTS",
+    "NAME_FOR_AMBIGUOUS_PARAMETER",
+    "NAME_IN_CONSTRAINT_IS_NOT_A_TYPE_PARAMETER",
+    "NESTED_CLASS_ACCESSED_VIA_INSTANCE_REFERENCE",
+    "NON_VARARG_SPREAD",
+    "NOT_AN_ANNOTATION_CLASS",
+    "NO_CONSTRUCTOR",
+    "NO_CONTEXT_ARGUMENT",
+    "NO_RECEIVER_ALLOWED",
+    "NULLABLE_RETURN_TYPE_OF_OPERATOR_OF",
+    "OPERATOR_CALL_ON_CONSTRUCTOR",
+    "OPTIONAL_DECLARATION_OUTSIDE_OF_ANNOTATION_ENTRY",
+    "OPTIONAL_DECLARATION_USAGE_IN_NON_COMMON_SOURCE",
+    "OPT_IN_CAN_ONLY_BE_USED_AS_ANNOTATION",
+    "OTHER_ERROR",
+    "POTENTIALLY_NULLABLE_RETURN_TYPE_OF_OPERATOR_OF",
+    "REIFIED_TYPE_PARAMETER_ON_ALIAS_ERROR",
+    "REIFIED_TYPE_PARAMETER_ON_ALIAS_WARNING",
+    "RESOLUTION_TO_CLASSIFIER",
+    "RETURN_TYPE_MISMATCH_OF_OPERATOR_OF",
+    "SMARTCAST_IMPOSSIBLE_ON_IMPLICIT_INVOKE_RECEIVER",
+    "SUPERTYPE_NOT_A_CLASS_OR_INTERFACE",
+    "SYNCHRONIZED_IN_ANNOTATION_ERROR",
+    "SYNCHRONIZED_IN_ANNOTATION_WARNING",
+    "SYNCHRONIZED_ON_VALUE_CLASS_ERROR",
+    "SYNCHRONIZED_ON_VALUE_CLASS_WARNING",
+    "TRIM_MARGIN_BLANK_PREFIX",
+    "TYPEALIAS_AS_CALLABLE_QUALIFIER_IN_IMPORT_ERROR",
+    "TYPEALIAS_AS_CALLABLE_QUALIFIER_IN_IMPORT_WARNING",
+    "TYPE_INTERSECTION_AS_REIFIED_DEPRECATION_WARNING",
+    "TYPE_PARAMETERS_NOT_ALLOWED",
+    "TYPE_PARAMETER_AS_REIFIED_DEPRECATION_WARNING",
+    "UNEXPECTED_TRAILING_LAMBDA_ON_A_NEW_LINE",
+    "UNREACHABLE_CODE",
+    "UNSIGNED_LITERAL_WITHOUT_DECLARATIONS_ON_CLASSPATH",
+    "UNSUPPORTED_ARRAY_LITERAL_OUTSIDE_OF_ANNOTATION_ERROR",
+    "UNSUPPORTED_ARRAY_LITERAL_OUTSIDE_OF_ANNOTATION_WARNING",
+    "UNSUPPORTED_CONTEXTUAL_DECLARATION_CALL",
+    "UPPER_BOUND_VIOLATED_DEPRECATION_WARNING",
+    "VARARG_OUTSIDE_PARENTHESES",
+];
+
+/// The factories this run scores, in all cases and in cases with Java sources: [`FACTORIES`] and
+/// [`ALL_CASES_FACTORIES`], plus the comma-separated names of
+/// `KTRS_CONFORMANCE_EXTRA_FACTORIES` (to measure a factory before it is listed; in cases with
+/// Java sources too).
+fn scored_factories() -> (Vec<&'static str>, Vec<&'static str>) {
+    let mut scored = [FACTORIES, ALL_CASES_FACTORIES].concat();
+    let mut java = [JAVA_FACTORIES, ALL_CASES_FACTORIES].concat();
+    if let Ok(extra) = std::env::var("KTRS_CONFORMANCE_EXTRA_FACTORIES") {
+        for name in extra.split(',').map(str::trim).filter(|n| !n.is_empty()) {
+            let factory = ktrs_resolve::checkers::factory::find(name).unwrap_or_else(|| panic!("KTRS_CONFORMANCE_EXTRA_FACTORIES: unknown factory {name}"));
+            if !scored.contains(&factory.name) {
+                scored.push(factory.name);
+            }
+            if !java.contains(&factory.name) {
+                java.push(factory.name);
+            }
+        }
+    }
+    (scored, java)
+}
 
 fn kotlin_repo() -> PathBuf {
     std::env::var_os("KOTLIN_REPO")
@@ -926,6 +1023,8 @@ fn checkers_conformance() {
     let settings = DiagnosticSettings::default();
     // The default runners: `LanguageVersion.LATEST_STABLE` plus the test's `LANGUAGE` directives.
     let features = upstream_features(&kotlin_repo());
+    let (scored, java_scored) = scored_factories();
+    let (scored, java_scored) = (&scored, &java_scored);
     let total = ktrs_conformance::shard::drive("checkers_conformance", &files, |range| {
         let mut out = Outcome::default();
         // The checkers recurse over deep expressions like body resolution does.
@@ -956,8 +1055,8 @@ fn checkers_conformance() {
                         }
                         let has_java = case.files.iter().any(|f| f.name.ends_with(".java"));
                         let relevant = |n: &str| {
-                            FACTORIES.contains(&n)
-                                && (!has_java || JAVA_FACTORIES.contains(&n))
+                            scored.contains(&n)
+                                && (!has_java || java_scored.contains(&n))
                                 && !disabled.iter().any(|d| d == n)
                         };
                         let expected: Vec<&Diag> = case
@@ -996,7 +1095,7 @@ fn checkers_conformance() {
                                 out.report.push_str(&line);
                             }
                         }
-                        for f in FACTORIES {
+                        for f in scored {
                             let e: Vec<_> = expected
                                 .iter()
                                 .filter(|d| d.name == *f)
