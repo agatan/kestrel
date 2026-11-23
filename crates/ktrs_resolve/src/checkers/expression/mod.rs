@@ -27,6 +27,7 @@ pub mod java_annotations;
 pub mod java_field_shadowed;
 pub mod java_generic_variance;
 pub mod java_inherits_kt_private_class;
+pub mod jvm_serializable_lambda;
 pub mod java_nullability;
 pub mod lateinit_intrinsic;
 pub mod missing_dependency;
