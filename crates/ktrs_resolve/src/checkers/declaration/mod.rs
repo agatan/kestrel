@@ -1,5 +1,6 @@
 //! Declaration checkers.
 
+pub mod accidental_override_clash;
 pub mod ambiguous_anonymous_type;
 pub mod annotation_class;
 pub mod annotation_class_inheritance;

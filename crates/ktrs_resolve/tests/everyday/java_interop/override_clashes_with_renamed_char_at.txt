@@ -1,0 +1,1 @@
+error: UpperBuffer.kt:4:18 [ACCIDENTAL_OVERRIDE_CLASH_BY_JVM_SIGNATURE] This function accidentally overrides both 'fun get(index: Int): Char' defined in 'TextBuffer' and a renamed function 'fun charAt(index: Int): Char' defined in 'TextBuffer' from JVM point of view because of mixed Java/Kotlin hierarchy.

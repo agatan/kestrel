@@ -14,7 +14,7 @@ pub fn jvm_checkers() -> Checkers {
     Checkers {
         declarations: DeclarationCheckers {
             basic: vec![jvm_names::declaration_checker, jvm_annotations::jvm_static_checker, jvm_declarations::jvm_external_declaration_checker, jvm_declarations::jvm_name_checker, super::declaration::repeatable_annotations::repeatable_annotation_checker, jvm_declarations::jvm_default_checker],
-            function: vec![jvm_declarations::synchronized_annotation_checker, jvm_declarations::overloads_checker],
+            function: vec![jvm_declarations::synchronized_annotation_checker, jvm_declarations::overloads_checker, super::declaration::accidental_override_clash::accidental_override_clash_checker],
             type_parameter: vec![jvm_declarations::upper_bounds_checker],
             file: vec![jvm_names::file_checker, jvm_declarations::jvm_name_file_checker],
             callable: vec![jvm_declarations::function_delegate_member_name_clash_checker],

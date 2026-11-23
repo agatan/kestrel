@@ -428,10 +428,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/j+k/kt79138_javaClassAn
 VERDICT missed-error compiler/testData/diagnostics/tests/j+k/missingTypeOfParameterInFakeOverride_2.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/j+k/samByProjectedType/javaSamTypeWithRecursionInBounds.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/jvm/dataClassNonPublicConstructor/dataClassInternalConstructorUsageWillBecomeInaccessible.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/jvm/duplicateJvmSignature/javaInterop/charAtAndOverload.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/jvm/duplicateJvmSignature/javaInterop/charAtAndOverloadWithAbstractGetOpenCharAt.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/jvm/duplicateJvmSignature/javaInterop/inheritFromJavaCollectionSubclassWithContainsOverload.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/jvm/duplicateJvmSignature/javaInterop/overridesBuiltinNoMagic.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/jvm/inline/wrongInlineTarget.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/jvm/modules/jdkModulesFromNamed.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/jvm/modules/jdkReleaseFlag/jdk11.kt x1
