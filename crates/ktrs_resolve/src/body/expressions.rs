@@ -484,11 +484,14 @@ impl BodyResolver {
 
     /// `transformExpression` for `FirErrorExpression`: children are transformed, the type is an
     /// error type.
-    pub fn transform_error_expression(&mut self, id: ExprId, _mode: ResolutionMode) -> ExprId {
+    pub fn transform_error_expression(&mut self, id: ExprId, mode: ResolutionMode) -> ExprId {
         self.transform_annotations_of(id);
         let ExprKind::Error { expression, non_expression, .. } = self.kind(id).clone() else { unreachable!() };
         if let Some(e) = expression {
-            let e2 = self.transform_expr(e, ResolutionMode::ContextIndependent);
+            // `transformElement`: `FirErrorExpressionImpl.transformChildren(transformer, data)`,
+            // the wrapped expression is resolved in the mode of the error expression (a lambda
+            // argument with a forbidden label is still the lambda of its call).
+            let e2 = self.transform_expr(e, mode);
             if let ExprKind::Error { expression, .. } = &mut self.e_mut(id).kind {
                 *expression = Some(e2);
             }

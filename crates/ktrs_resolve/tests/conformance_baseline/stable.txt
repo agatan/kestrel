@@ -419,8 +419,6 @@ FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/compilerCrashInRed
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/diagnostics/instanceAccessBeforeSuperCallErrorOnRed.kt:95 x1
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/j+k/typeFromGenericFunWithAnnotation.kt:1062 x1
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/j+k/typeFromGenericFunWithAnnotationWithoutWrtHack.kt:1062 x1
-FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/labels/multipleLabels.kt:563 x1
-FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/labels/multipleLabels.kt:579 x1
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/samConversions/arrayAsVarargAfterSamArgumentProhibited.kt:609 x1
 FP CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/collectionLiterals/collectionLiteralsDisabled/outerTypeVariableInExpectedType.kt:1434 x1
 FP CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/collectionLiterals/collectionLiteralsDisabled/outerTypeVariableInExpectedType.kt:617 x1
