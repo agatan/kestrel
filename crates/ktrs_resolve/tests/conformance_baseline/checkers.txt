@@ -578,7 +578,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/annotations/typeUse/kt4
 VERDICT missed-error compiler/testData/diagnostics/tests/contextParameters/overloads/OverloadingBySubType.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/dataClasses/missingDependencyInSupertype.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/delegatedProperty/inference/successfulProvideDelegateLeadsToRedGetValue.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/destructuring/parensShortFormWithInitializerWithoutLf.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/inlineClasses/jvmExposeBoxed/jvmName.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/inlineClasses/jvmExposeBoxed/kt85086.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/j+k/kt79138_javaClassAnnotatedWithMetadata/differentModulesWithKind.kt x1

@@ -366,6 +366,18 @@ pub fn destructuring_declaration_checker(ctx: &CheckerContext<'_>, e: &ExprNode<
         if decl.source.node.is_none() || ctx.tree.kind(NodeId(decl.source.node.0)) != SyntaxKind::DESTRUCTURING_DECLARATION_ENTRY {
             continue;
         }
+        // The initializer is a component call, so the destructuring is positional: `(a = b)` is
+        // the name-based short form (EnableNameBasedDestructuringShortForm, `sinceVersion = null`,
+        // `-Xname-based-destructuring=complete`).
+        let entry_node = NodeId(decl.source.node.0);
+        if let Some(eq) = ctx.tree.children(entry_node).find(|c| ctx.tree.kind(*c) == SyntaxKind::EQ) {
+            let message = crate::checkers::declaration::operator_modifier::unsupported_feature_message_of(
+                "EnableNameBasedDestructuringShortForm",
+                None,
+                Some("-Xname-based-destructuring=complete"),
+            );
+            reporter.report(ktrs_sema::hir::Source::real(ktrs_sema::hir::Src(eq.0)), "UNSUPPORTED_FEATURE", vec![message]);
+        }
         let Some(destructured_variable) = crate::checkers::helpers::resolved_callable(&e.at(*receiver)) else { continue };
         if container.as_ref().is_none_or(|(id, _, _)| Some(*id) != last_variable) {
             container = last_variable.and_then(|id| match ctx.symbol_of(e.arena, id) {

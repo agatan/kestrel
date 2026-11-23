@@ -131,6 +131,12 @@ fn deprecation_warning_suffix(feature: LanguageFeature) -> String {
 /// (`presentableName`: the name split at capitals, lowercased).
 pub(crate) fn unsupported_feature_message(feature: LanguageFeature) -> String {
     let (name, since, _) = feature_info(feature);
+    unsupported_feature_message_of(name, since, enabling_argument(feature))
+}
+
+/// [`unsupported_feature_message`] of an upstream feature by its name, `sinceVersion` and its own
+/// compiler argument, for features the checkers only name in this message.
+pub(crate) fn unsupported_feature_message_of(name: &str, since: Option<&str>, enabling_argument: Option<&str>) -> String {
     let mut presentable = String::new();
     for c in name.chars() {
         if c.is_ascii_uppercase() && !presentable.is_empty() {
@@ -140,7 +146,7 @@ pub(crate) fn unsupported_feature_message(feature: LanguageFeature) -> String {
     }
     match since {
         None => {
-            let argument = enabling_argument(feature).map_or_else(|| format!("-XXLanguage:+{name}"), str::to_string);
+            let argument = enabling_argument.map_or_else(|| format!("-XXLanguage:+{name}"), str::to_string);
             format!(
                 "The feature \"{presentable}\" is experimental and should be enabled explicitly. This can be done by supplying the compiler argument '{argument}', but note that no stability guarantees are provided."
             )
