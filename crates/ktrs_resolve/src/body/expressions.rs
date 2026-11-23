@@ -1785,7 +1785,11 @@ impl BodyResolver {
         self.set_explicit_receiver(lhs_get_call, Some(receiver));
         self.transform_call_arguments(lhs_get_call, ResolutionMode::CONTEXT_DEPENDENT);
         let get_call = self.transform_function_call_internal(lhs_get_call, ResolutionMode::CONTEXT_DEPENDENT, CallResolutionMode::OptionForAugmentedAssignment);
-        let get_call = self.complete_call(get_call, &ResolutionMode::RECEIVER_RESOLUTION, false);
+        // `lhsGetCall.transformSingle(transformer, ContextIndependent)`: not the mode of a
+        // receiver, so inside a PCLA lambda a type variable it returns is not semi-fixed and the
+        // operator calls on it are BUILDER_INFERENCE_STUB_RECEIVER (`this[0] += "K"` in
+        // `buildList`).
+        let get_call = self.complete_call(get_call, &ResolutionMode::ContextIndependent, false);
         let right = self.transform_expr(rhs, ResolutionMode::CONTEXT_DEPENDENT);
         self.with_dfa(|d, h| d.exit_call_arguments(h));
         // a.get(b).plusAssign(c)

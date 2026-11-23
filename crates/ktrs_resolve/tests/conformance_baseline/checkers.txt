@@ -418,7 +418,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/contextParameters/diagn
 VERDICT missed-error compiler/testData/diagnostics/tests/contextParameters/diagnostics/inapplicableModifier.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/contextParameters/diagnostics/multipleContextParameterLists.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/contextParameters/overloads/OverloadingBySubType.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/crashOnPlusAssignInBuildList.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/crvDisabled/disabledChecker.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/dataClassNonPublicConstructor/deprecationPhase1_incompatibleAnnotations.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/dataClassNonPublicConstructor/deprecationPhase1_wrongAnnotationTarget.kt x1
