@@ -389,6 +389,9 @@ const FACTORIES: &[&str] = &[
     "OPT_IN_USAGE",
     "OPT_IN_USAGE_ERROR",
     "OPT_IN_OVERRIDE",
+    "IGNORABILITY_ANNOTATIONS_WITH_CHECKER_DISABLED",
+    "UNSUPPORTED_INHERITANCE_FROM_JAVA_MEMBER_REFERENCING_KOTLIN_FUNCTION",
+    "FIELD_INITIALIZER_TYPE_MISMATCH",
     "FUNCTION_DELEGATE_MEMBER_NAME_CLASH",
     "JAVA_SAM_INTERFACE_CONSTRUCTOR_REFERENCE",
     "EXTENDING_AN_ANNOTATION_CLASS_ERROR",
@@ -898,7 +901,10 @@ fn case_language_settings(path: &Path, root: &Path, case: &TestCase, language: &
     }
     // `RETURN_VALUE_CHECKER_MODE` of the `crv` (CHECKER) and `crvFull` (FULL) suites, and
     // `+AllowReturnsResultOfContract` of `crvFull/contracts`.
-    s.return_value_checker = path.starts_with(root.join("tests/crv")) || path.starts_with(root.join("tests/crvFull"));
+    // The directive of a test itself (`crvDifferent`: per module; the suite has one setting per
+    // test, so a test with a CHECKER or FULL module runs with the checker enabled).
+    let enabled_by_directive = std::fs::read_to_string(path).is_ok_and(|t| t.contains("RETURN_VALUE_CHECKER_MODE: CHECKER") || t.contains("RETURN_VALUE_CHECKER_MODE: FULL"));
+    s.return_value_checker = path.starts_with(root.join("tests/crv")) || path.starts_with(root.join("tests/crvFull")) || enabled_by_directive;
     if path.starts_with(root.join("tests/crvFull/contracts")) {
         s.explicit_features.insert("AllowReturnsResultOfContract".into(), true);
     }

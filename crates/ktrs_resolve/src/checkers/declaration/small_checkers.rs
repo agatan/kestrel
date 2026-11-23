@@ -370,3 +370,72 @@ pub fn delegate_uses_extension_property_type_parameter_checker(ctx: &CheckerCont
         reporter.report(d.decl.source, "DELEGATE_USES_EXTENSION_PROPERTY_TYPE_PARAMETER_ERROR", vec![crate::checkers::symbol_renderer::symbol(ctx.r, ctx.session, Sym::TypeParameter(used))]);
     }
 }
+
+/// The ignorability annotations of `FirReturnValueAnnotationsChecker`.
+fn is_ignorability_annotation(class: ktrs_sema::name::ClassId) -> bool {
+    matches!(class.as_string().as_str(), "kotlin/MustUseReturnValues" | "kotlin/IgnorableReturnValue" | "kotlin/MustUseReturnValue")
+}
+
+fn report_ignorability_annotations(ctx: &CheckerContext<'_>, arena: crate::checkers::context::Arena<'_>, annotations: &[ktrs_sema::hir::ExprId], reporter: &mut Reporter<'_>) {
+    // `returnValueCheckerMode != DISABLED`.
+    if ctx.language().return_value_checker {
+        return;
+    }
+    for &a in annotations {
+        let class = crate::checkers::declaration::annotation_target::annotation_class(ctx, arena, a).and_then(|t| crate::checkers::helpers::fully_expanded(ctx, t).class_id());
+        if class.is_some_and(is_ignorability_annotation) {
+            reporter.report(arena.expr(a).source, "IGNORABILITY_ANNOTATIONS_WITH_CHECKER_DISABLED", vec![]);
+        }
+    }
+}
+
+/// `FirReturnValueAnnotationsChecker`: `@MustUseReturnValues` / `@IgnorableReturnValue` without
+/// `-Xreturn-value-checker`.
+pub fn return_value_annotations_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, reporter: &mut Reporter<'_>) {
+    if !d.decl.annotations.is_empty() {
+        report_ignorability_annotations(ctx, d.arena, &d.decl.annotations, reporter);
+    }
+}
+
+/// `FirReturnValueAnnotationsChecker` on the file (`@file:MustUseReturnValues`).
+pub fn return_value_file_annotations_checker(ctx: &CheckerContext<'_>, reporter: &mut Reporter<'_>) {
+    report_ignorability_annotations(ctx, crate::checkers::context::Arena::File(ctx.file), &ctx.file.file_annotations, reporter);
+}
+
+/// `FirBadInheritedJavaSignaturesChecker`: a class inherits a Java member whose signature
+/// mentions `kotlin.jvm.functions.FunctionN`.
+pub fn bad_inherited_java_signatures_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, reporter: &mut Reporter<'_>) {
+    if !matches!(d.decl.kind, DeclKind::Class(_) | DeclKind::AnonymousObject(_)) {
+        return;
+    }
+    let Some(class) = d.class() else { return };
+    let Some(phase) = ctx.bodies.phase() else { return };
+    // Only classes with a Java class among their supertypes can inherit such a member.
+    let Some(supertypes) = class.data().supertypes.get() else { return };
+    if !supertypes.iter().any(|t| crate::checkers::helpers::class_symbol(ctx, *t).is_some_and(|c| c.data().origin.is_java())) {
+        return;
+    }
+    if crate::checkers::declaration::overrides::reaches_itself(ctx, class) {
+        return;
+    }
+    let scope = phase.scope_session(ctx.session).unsubstituted_scope(class);
+    let function_n = |t: ktrs_sema::types::TypeId| ktrs_sema::typesystem::type_utils::contains(t, &mut |x| x.class_id().is_some_and(|c| c.as_string() == "kotlin/jvm/functions/FunctionN"));
+    let mut names: Vec<_> = scope.callable_names().iter().copied().collect();
+    names.sort_by_key(|n| n.as_str());
+    for name in names {
+        scope.process_callables_by_name_once(name, &mut |symbol: ktrs_sema::symbols::CallableSymbol| {
+            let original = crate::member_scopes::unwrap_fake_overrides(symbol);
+            if !original.data().origin.is_java() {
+                return;
+            }
+            let data = symbol.data();
+            let signature = data.signature.get();
+            let bad = data.return_type.get().is_some_and(|t| function_n(*t))
+                || signature.is_some_and(|s| s.receiver.is_some_and(function_n) || s.value_parameters.iter().any(|p| function_n(p.ty)) || s.context_parameters.iter().any(|p| function_n(p.ty)));
+            if bad {
+                let rendered = crate::checkers::symbol_renderer::symbol(ctx.r, ctx.session, crate::checkers::context::Sym::Callable(symbol));
+                reporter.report(d.decl.source, "UNSUPPORTED_INHERITANCE_FROM_JAVA_MEMBER_REFERENCING_KOTLIN_FUNCTION", vec![rendered]);
+            }
+        });
+    }
+}

@@ -127,14 +127,9 @@ FN ILLEGAL_JVM_NAME compiler/testData/diagnostics/tests/inlineClasses/jvmExposeB
 FN ILLEGAL_JVM_NAME compiler/testData/diagnostics/tests/inlineClasses/jvmExposeBoxed/jvmName.kt:535 x1
 FN ILLEGAL_JVM_NAME compiler/testData/diagnostics/tests/inlineClasses/jvmExposeBoxed/jvmName.kt:602 x1
 FN ILLEGAL_JVM_NAME compiler/testData/diagnostics/tests/inlineClasses/jvmExposeBoxed/simple.kt:1256 x1
-FN ILLEGAL_RESTRICTED_SUSPENDING_FUNCTION_CALL compiler/testData/diagnostics/tests/restrictsSuspensionDifference.kt:226 x1
-FN ILLEGAL_RESTRICTED_SUSPENDING_FUNCTION_CALL compiler/testData/diagnostics/testsWithStdLib/coroutines/restrictSuspension/invokeExtension.kt:279 x1
-FN ILLEGAL_RESTRICTED_SUSPENDING_FUNCTION_CALL compiler/testData/diagnostics/testsWithStdLib/restrictSuspension/invoke.kt:453 x1
-FN ILLEGAL_RESTRICTED_SUSPENDING_FUNCTION_CALL compiler/testData/diagnostics/testsWithStdLib/restrictSuspension/invoke.kt:684 x1
 FN ILLEGAL_SUSPEND_FUNCTION_CALL compiler/testData/diagnostics/tests/suspendConversion/overloadResolutionBySuspendModifier.kt:404 x1
 FN IMPOSSIBLE_IS_CHECK_WARNING compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/holdsIn/withReturnsImplies.kt:600 x1
 FN INAPPLICABLE_JVM_FIELD compiler/testData/diagnostics/testsWithStdLib/annotations/jvmField/jvmFieldApplicability_1_6.kt:1292 x1
-FN INAPPLICABLE_JVM_FIELD compiler/testData/diagnostics/testsWithStdLib/properties/backingField/explicitBackingFieldWithJvmField.kt:32 x1
 FN INAPPLICABLE_OPERATOR_MODIFIER compiler/testData/diagnostics/tests/operatorsOverloading/equalsInAnonymousObject.kt:188 x1
 FN INAPPLICABLE_OPERATOR_MODIFIER compiler/testData/diagnostics/tests/operatorsOverloading/equalsInAnonymousObject.kt:276 x1
 FN INAPPLICABLE_OPERATOR_MODIFIER compiler/testData/diagnostics/tests/operatorsOverloading/equalsInEnumEntry.kt:145 x1
@@ -950,7 +945,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/callableReference/unsup
 VERDICT missed-error compiler/testData/diagnostics/tests/contextParameters/overloads/OverloadingBySubType.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/controlFlowAnalysis/doWhileNotDefined.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/crashOnPlusAssignInBuildList.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/crvDisabled/disabledChecker.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/dataClassNonPublicConstructor/deprecationPhase1_incompatibleAnnotations.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/dataClassNonPublicConstructor/deprecationPhase1_wrongAnnotationTarget.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/dataClasses/missingDependencyInSupertype.kt x1
@@ -1002,13 +996,9 @@ VERDICT missed-error compiler/testData/diagnostics/tests/operatorsOverloading/eq
 VERDICT missed-error compiler/testData/diagnostics/tests/operatorsOverloading/equalsInEnumEntry.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/receiverResolutionInDelegatedConstructor.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/regressions/crashWithStarProjection.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/restrictsSuspensionDifference.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/suppressExposedPropertyTypeInPrivateConstructor.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/syntheticExtensions/javaProperties/SyntheticJavaPropertyReference.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/testsWithJava17/nullSourceInJvmModuleChecker.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/typealias/aliasToNotKnownAnnotation.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/typealias/aliasToNotKnownJavaAnnotation.kt x1
-VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/java/inheritedFunctionN.kt x1
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/properties/backingField/explicitBackingFieldTypeVarianceProblem.kt x1
-VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/properties/backingField/explicitBackingFieldWithJvmField.kt x1
-VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/properties/backingField/explicitFieldsInitializerTypeMismatch.kt x1

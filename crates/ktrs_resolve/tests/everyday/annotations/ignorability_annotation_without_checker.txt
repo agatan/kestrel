@@ -1,0 +1,2 @@
+error: 2:1 [IGNORABILITY_ANNOTATIONS_WITH_CHECKER_DISABLED] Ignorability-related annotations are experimental and cannot be used with -Xreturn-value-checker in disabled state.
+error: 4:5 [IGNORABILITY_ANNOTATIONS_WITH_CHECKER_DISABLED] Ignorability-related annotations are experimental and cannot be used with -Xreturn-value-checker in disabled state.
