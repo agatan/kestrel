@@ -1,0 +1,2 @@
+error: 6:1 [CONFLICTING_OVERLOADS] Conflicting overloads:
+error: 9:1 [CONFLICTING_OVERLOADS] Conflicting overloads:

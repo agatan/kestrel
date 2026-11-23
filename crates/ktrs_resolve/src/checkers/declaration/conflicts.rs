@@ -138,13 +138,13 @@ mod presenter {
 }
 
 /// The flat signature of a declaration (`createSignature`).
-pub(crate) struct FlatSig {
+struct FlatSig {
     type_parameters: Vec<TypeParamId>,
     value_parameter_types: Vec<TypeId>,
     has_extension_receiver: bool,
 }
 
-pub(crate) fn flat_signature(c: CallableSymbol, ignore_context_parameters: bool) -> FlatSig {
+fn flat_signature(c: CallableSymbol, ignore_context_parameters: bool) -> FlatSig {
     let d = c.data();
     let sig = d.signature.get();
     let mut types = Vec::new();
@@ -164,7 +164,7 @@ pub(crate) fn flat_signature(c: CallableSymbol, ignore_context_parameters: bool)
 
 /// `createSignatureForPossiblyShadowedExtension`: the value parameters of an extension, without
 /// its receiver.
-pub(crate) fn flat_signature_for_possibly_shadowed_extension(c: CallableSymbol) -> FlatSig {
+fn flat_signature_for_possibly_shadowed_extension(c: CallableSymbol) -> FlatSig {
     let d = c.data();
     let types = match (d.kind, d.signature.get()) {
         (CallableKind::Function, Some(sig)) => sig.value_parameters.iter().map(|p| p.ty).collect(),
@@ -173,20 +173,32 @@ pub(crate) fn flat_signature_for_possibly_shadowed_extension(c: CallableSymbol) 
     FlatSig { type_parameters: d.type_parameters.to_vec(), value_parameter_types: types, has_extension_receiver: false }
 }
 
-/// `isEquallyOrMoreSpecific` with `OverloadabilitySpecificityCallbacks`.
-pub(crate) fn is_equally_or_more_specific(ctx: &CheckerContext<'_>, specific: &FlatSig, general: &FlatSig) -> bool {
+/// `signatureComparisonStateIfEquallyOrMoreSpecific` with `OverloadabilitySpecificityCallbacks`: `None` when `specific` is not equally or
+/// more specific than `general`; otherwise `then` runs with the comparison state, given as
+/// `FlatSignatureComparisonState.isLessSpecific` inside `runTransaction` (the constraints of the
+/// comparison stay, those of each call are rolled back).
+fn with_comparison_state<R>(
+    ctx: &CheckerContext<'_>,
+    specific: &FlatSig,
+    general: &FlatSig,
+    then: impl FnOnce(&mut dyn FnMut(TypeId, TypeId) -> bool) -> R,
+) -> Option<R> {
     if specific.has_extension_receiver != general.has_extension_receiver {
-        return false;
+        return None;
     }
     if specific.value_parameter_types.len() != general.value_parameter_types.len() {
-        return false;
+        return None;
     }
     let Some(phase) = ctx.bodies.phase() else {
         // Without the inference components only non-generic signatures can be compared.
         if !general.type_parameters.is_empty() {
-            return false;
+            return None;
         }
-        return specific.value_parameter_types.iter().zip(&general.value_parameter_types).all(|(s, g)| crate::checkers::helpers::is_subtype_of(ctx, *s, *g));
+        let less = |s: TypeId, g: TypeId| !crate::checkers::helpers::is_subtype_of(ctx, s, g);
+        if specific.value_parameter_types.iter().zip(&general.value_parameter_types).any(|(s, g)| less(*s, *g)) {
+            return None;
+        }
+        return Some(then(&mut |s, g| less(s, g)));
     };
     let session = phase.call_session(ctx.session);
     let c = session.ctx;
@@ -203,23 +215,72 @@ pub(crate) fn is_equally_or_more_specific(ctx: &CheckerContext<'_>, specific: &F
             cs.add_subtype_constraint(*v, substitutor.substitute_or_self(c, *bound), ConstraintPosition::SimpleConstraintSystem);
         }
     }
-    for (s, g) in specific.value_parameter_types.iter().zip(&general.value_parameter_types) {
+    // `isLessSpecific`.
+    let is_less_specific = |cs: &mut crate::inference::model::system::NewConstraintSystemImpl<'_>, s: TypeId, g: TypeId| {
         let depends = !general.type_parameters.is_empty()
-            && c.contains(*g, &mut |t| matches!(t.kind(), TypeKind::TypeParameter { param, .. } if general.type_parameters.contains(&param)));
+            && c.contains(g, &mut |t| matches!(t.kind(), TypeKind::TypeParameter { param, .. } if general.type_parameters.contains(&param)));
         if !depends {
-            if !c.is_subtype_of_types(*s, *g, true) {
-                return false;
-            }
-        } else {
-            let substituted = substitutor.substitute_or_self(c, *g);
-            let prepared = ktrs_sema::typesystem::checker::AbstractTypeChecker::prepare_type(c, *s);
-            cs.add_subtype_constraint(prepared, substituted, ConstraintPosition::SimpleConstraintSystem);
-            if cs.has_contradiction() {
-                return false;
-            }
+            return !c.is_subtype_of_types(s, g, true);
+        }
+        let substituted = substitutor.substitute_or_self(c, g);
+        let prepared = ktrs_sema::typesystem::checker::AbstractTypeChecker::prepare_type(c, s);
+        cs.add_subtype_constraint(prepared, substituted, ConstraintPosition::SimpleConstraintSystem);
+        cs.has_contradiction()
+    };
+    for (s, g) in specific.value_parameter_types.iter().zip(&general.value_parameter_types) {
+        if is_less_specific(&mut cs, *s, *g) {
+            return None;
         }
     }
-    true
+    Some(then(&mut |s, g| {
+        let mut less = false;
+        cs.run_transaction(|cs| {
+            less = is_less_specific(cs, s, g);
+            !less
+        });
+        less
+    }))
+}
+
+/// `isShadowingContextParameters(a, b)`: every context parameter type of `a` has an equally or
+/// more specific counterpart in `b`, compared in the state of the signature comparison.
+fn is_shadowing_context_parameters(a: CallableSymbol, b: CallableSymbol, is_less_specific: &mut dyn FnMut(TypeId, TypeId) -> bool) -> bool {
+    let contexts = |c: CallableSymbol| c.data().signature.get().map(|s| s.context_parameters.iter().map(|p| p.ty).collect::<Vec<_>>()).unwrap_or_default();
+    let (ca, cb) = (contexts(a), contexts(b));
+    ca.iter().all(|ta| cb.iter().any(|tb| !is_less_specific(*tb, *ta)))
+}
+
+/// `MAX_COMPLEXITY_FOR_CONTEXT_PARAMETERS`.
+const MAX_COMPLEXITY_FOR_CONTEXT_PARAMETERS: usize = 16;
+
+fn context_parameter_count(c: CallableSymbol) -> usize {
+    c.data().signature.get().map_or(0, |s| s.context_parameters.len())
+}
+
+/// `getContextParameterShadowing(a, b) == BothWays`.
+fn context_parameters_shadow_both_ways(ctx: &CheckerContext<'_>, a: CallableSymbol, b: CallableSymbol) -> bool {
+    let (sa, sb) = (flat_signature(a, true), flat_signature(b, true));
+    if context_parameter_count(a) * context_parameter_count(b) > MAX_COMPLEXITY_FOR_CONTEXT_PARAMETERS {
+        // `None`.
+        return false;
+    }
+    let b_shadows_a = with_comparison_state(ctx, &sa, &sb, |less| is_shadowing_context_parameters(b, a, less));
+    if b_shadows_a != Some(true) {
+        return false;
+    }
+    with_comparison_state(ctx, &sb, &sa, |less| is_shadowing_context_parameters(a, b, less)) == Some(true)
+}
+
+/// `isExtensionShadowedByMember` after the value parameter checks: the member's signature
+/// without context parameters is as specific as the extension's, and the member's context
+/// parameters shadow the extension's.
+pub(crate) fn is_extension_shadowed_by_member_signature(ctx: &CheckerContext<'_>, extension: CallableSymbol, member: CallableSymbol) -> bool {
+    if context_parameter_count(extension) * context_parameter_count(member) > MAX_COMPLEXITY_FOR_CONTEXT_PARAMETERS {
+        return false;
+    }
+    with_comparison_state(ctx, &flat_signature_for_possibly_shadowed_extension(extension), &flat_signature(member, true), |less| {
+        is_shadowing_context_parameters(member, extension, less)
+    }) == Some(true)
 }
 
 /// `getConflictState` (low-priority annotations and hidden deprecations of source declarations
@@ -243,16 +304,7 @@ fn is_conflict(ctx: &CheckerContext<'_>, a: Conflicting, b: Conflicting) -> bool
     if a.kind() != CallableKind::EnumEntry && b.kind() != CallableKind::EnumEntry && is_static(a) != is_static(b) {
         return false;
     }
-    let (sa, sb) = (flat_signature(a, true), flat_signature(b, true));
-    if !is_equally_or_more_specific(ctx, &sa, &sb) || !is_equally_or_more_specific(ctx, &sb, &sa) {
-        return false;
-    }
-    // `getContextParameterShadowing`: both declarations shadow each other when every context
-    // parameter type of one has an equally or more specific counterpart in the other.
-    let contexts = |c: CallableSymbol| c.data().signature.get().map(|s| s.context_parameters.iter().map(|p| p.ty).collect::<Vec<_>>()).unwrap_or_default();
-    let (ca, cb) = (contexts(a), contexts(b));
-    let shadows = |x: &[TypeId], y: &[TypeId]| x.iter().all(|tx| y.iter().any(|ty| crate::checkers::helpers::is_subtype_of(ctx, *ty, *tx)));
-    shadows(&cb, &ca) && shadows(&ca, &cb)
+    context_parameters_shadow_both_ways(ctx, a, b)
 }
 
 /// `areCompatibleMainFunctions`: `main` functions of different files do not conflict.

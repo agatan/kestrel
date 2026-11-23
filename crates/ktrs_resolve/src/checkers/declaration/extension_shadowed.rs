@@ -18,7 +18,7 @@ use ktrs_sema::symbols::{status_flags as sf, CallableSymbol};
 
 use crate::checkers::context::{CheckerContext, DeclNode, Reporter, Sym};
 use crate::checkers::declaration::annotation_target::annotation_class;
-use crate::checkers::declaration::conflicts::{flat_signature, flat_signature_for_possibly_shadowed_extension, is_equally_or_more_specific};
+use crate::checkers::declaration::conflicts::is_extension_shadowed_by_member_signature;
 use crate::checkers::expression::deprecation::{callable_deprecation, Level};
 use crate::checkers::helpers::class_symbol;
 use crate::checkers::symbol_renderer::{callable_status, symbol_with_containing_declaration};
@@ -162,8 +162,5 @@ fn shadows(ctx: &CheckerContext<'_>, member: CallableSymbol, extension: Callable
         }
     }
     // `isExtensionShadowedByMember`.
-    if !is_equally_or_more_specific(ctx, &flat_signature_for_possibly_shadowed_extension(extension), &flat_signature(member, true)) {
-        return false;
-    }
-    m.context_parameters.is_empty()
+    is_extension_shadowed_by_member_signature(ctx, extension, member)
 }
