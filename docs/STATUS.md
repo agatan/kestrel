@@ -233,13 +233,28 @@ blocking.**
   3 inference, 14 singles (list in the final report of the thread "Remaining missed errors,
   declaration side"). **Seen once: `java_meta_annotations::parallel_meta_annotation_headers`
   failed in a workspace run and passed reruns: a race until shown otherwise.**
+- **Scoring branch finished and merged (117cf611).** `tests/factory_inventory.rs` (normal test)
+  fails when a factory named in `crates/ktrs_resolve/src` is scored by no suite and is not in its
+  `UNSCORED` allow-list: 751 factories named, 746 scored (657 before), 5 allow-listed
+  (OVERLOAD_RESOLUTION_AMBIGUITY 5 FP / 10 FN, UNRESOLVED_REFERENCE_WRONG_RECEIVER 7 / 75,
+  UNSUPPORTED_FEATURE 5 / 47, INNER_CLASS_CONSTRUCTOR_NO_RECEIVER 1 FP,
+  JAVA_FIELD_SHADOWED_BY_KOTLIN_PROPERTY 1 / 1). Four false diagnostics it showed, fixed:
+  `PLACEHOLDER_PROJECTION_IN_TYPEREF` (not a FirErrors factory; `_` in a declared type is an
+  unresolved reference), positions of NON_VARARG_SPREAD (the `*`),
+  SMARTCAST_IMPOSSIBLE_ON_IMPLICIT_INVOKE_RECEIVER (the callee),
+  ADAPTED_CALLABLE_REFERENCE_AGAINST_REFLECTION_TYPE (the whole `::f`). Totals: checkers FP 42 / FN
+  547 (FN up by the newly scored factories: UNREACHABLE_CODE alone 158, never reported by
+  `ktrs check`); body 1,807 / 1,147; stable 78 / 437. Verdicts unchanged (0 / 32). Workspace 6,343
+  passed; public corpus as projects.tsv. **Still a measurement gap: tests with Java sources score
+  only `JAVA_FACTORIES` + `ALL_CASES_FACTORIES`; scoring everything there adds 38 FP / 47 FN.**
 - **Running (three agents):** "Last 32 missed errors, flaky test" (from f167ad38: the race first),
-  "Score every reported factory" (from c4ae8c1d: an inventory test of factories ktrs reports but
-  no suite scores, then scoring them and fixing the false warnings this shows), "Stable body suite:
-  remaining lines" (from c4ae8c1d: stable.txt FP 78 / FN 488, the synthetic `arrayOf` call of
-  annotation array literals, two inference misses). `checkers/common.rs` registry conflicts are
-  merged with `/private/tmp/claude-501/ktrs-plan/union_registry.py` (union per `vec![...]` field;
-  not in the tree).
+  "Stable body suite: remaining lines" (from c4ae8c1d: stable.txt FP / FN, the synthetic `arrayOf`
+  call of annotation array literals, two inference misses), "Java-case scoring, unreachable code,
+  unported" (from 117cf611: the 38 FP of Java cases and one scoring scope, whether kotlinc prints
+  UNREACHABLE_CODE by default and then FirUnreachableCodeChecker, the allow-list,
+  `scripts/checker_coverage.py` ports). `checkers/common.rs` registry conflicts are merged with
+  `/private/tmp/claude-501/ktrs-plan/union_registry.py` (union per `vec![...]` field; not in the
+  tree).
 - The rate limit is account-wide and long: runs of about an hour on 2026-11-18 (four), 11-21 (one)
   and 11-23; the coordinator thread is limited too, so the scheduled resume (now every 6 hours)
   only helps when the limit has reset. Two agents doing the same fix is the cost of overlapping
