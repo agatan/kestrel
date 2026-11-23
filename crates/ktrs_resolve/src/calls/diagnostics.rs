@@ -195,8 +195,18 @@ pub fn to_fir_diagnostics(host: &dyn ResolutionHost, diagnostic: &ConeCallDiagno
             } else if applicability.is_success() {
                 vec![d("OVERLOAD_RESOLUTION_AMBIGUITY", source, vec![render_symbols_on_next_lines(host, candidates.iter().map(|(c, _)| c.symbol()))])]
             } else if *applicability == CandidateApplicability::UnsafeCall {
-                let first = &candidates[0].0;
-                map_inapplicable_candidate_error(host, first, source, call_or_assignment_source)
+                // The unsafe call of the first candidate with a nullable receiver; candidates that
+                // only differ from applicable ones by the nullability of an argument are listed.
+                let nullable_receiver = candidates.iter().find_map(|(c, _)| {
+                    c.diagnostics().iter().find_map(|x| match x {
+                        ResolutionDiagnostic::InapplicableUnsafeReceiver { actual_type } => Some((c.clone(), *actual_type)),
+                        _ => None,
+                    })
+                });
+                match nullable_receiver {
+                    Some((c, actual_type)) => vec![inapplicable_nullable_receiver(&c, actual_type, source, call_or_assignment_source.unwrap_or(source))],
+                    None => none_applicable(host, candidates, source),
+                }
             } else {
                 let _ = name;
                 none_applicable(host, candidates, source)

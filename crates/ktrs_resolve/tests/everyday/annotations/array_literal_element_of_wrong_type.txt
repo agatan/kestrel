@@ -1,0 +1,4 @@
+error: 2:106 [ARGUMENT_TYPE_MISMATCH] Argument type mismatch: actual type is 'Double', but 'Float' was expected.
+error: 6:23 [ARGUMENT_TYPE_MISMATCH] Argument type mismatch: actual type is 'String', but 'Int' was expected.
+error: 9:21 [ARGUMENT_TYPE_MISMATCH] Argument type mismatch: actual type is 'Array<Int>', but 'Array<String>' was expected.
+error: 12:25 [ARGUMENT_TYPE_MISMATCH] Argument type mismatch: actual type is 'Long', but 'Int' was expected.

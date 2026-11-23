@@ -199,6 +199,30 @@ impl BodyResolver {
         self.store_synthetic_reference(id, reference);
     }
 
+    /// `generateSyntheticArrayOfCall`: the callee of an array literal, the `arrayOf` function of
+    /// the expected type (`calculateArrayOfSymbol`: `toArrayOfFactoryName` with
+    /// `eagerlyReturnNonPrimitive`, so `arrayOf` for an expected type that is no array). Without
+    /// that function in the session the literal gets an error type (`ConeUnresolvedNameError`).
+    pub fn generate_synthetic_array_of_call(&mut self, id: ExprId, arguments: &[ExprId], expected: TypeId, mode: &ResolutionMode) {
+        let ids = ktrs_sema::standard::standard_class_ids();
+        let class = self.fully_expanded_type(expected).lower_bound_if_flexible().class_id();
+        let element = class.and_then(|class| ids.primitive_array_type_by_element_type.iter().chain(&ids.unsigned_array_type_by_element_type).find(|(_, a)| **a == class).map(|(e, _)| *e));
+        let name = match element {
+            // `intArrayOf`, ..., `ubyteArrayOf`, ...
+            Some(e) => Name::new(&format!("{}ArrayOf", e.short_name().as_str().to_lowercase())),
+            None => Name::new("arrayOf"),
+        };
+        let mut found = crate::providers::Callables::new();
+        self.r.top_level_callables(self.session, FqName::parse("kotlin"), name, &mut found);
+        match found.into_iter().find(|c| c.kind() == CallableKind::Function) {
+            Some(function) => {
+                let reference = self.generate_callee_reference_with_candidate(id, function, arguments, CallKind::Function, mode.clone());
+                self.store_synthetic_reference(id, reference);
+            }
+            None => self.set_ty(id, TypeId::error(ktrs_sema::types::ErrorKind::Other("unresolved arrayOf".into()))),
+        }
+    }
+
     /// `generateCalleeForWhenExpression`.
     pub fn generate_callee_for_when_expression(&mut self, id: ExprId, mode: &ResolutionMode) {
         let ExprKind::When { branches, .. } = self.kind(id) else { unreachable!() };

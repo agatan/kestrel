@@ -684,9 +684,6 @@ FN NONE_APPLICABLE compiler/testData/diagnostics/tests/collectionLiterals/collec
 FN NONE_APPLICABLE compiler/testData/diagnostics/tests/contextSensitiveResolutionUsingExpectedType/typePosition/ambiguouslyImportedInvisible.kt:259 x1
 FN NONE_APPLICABLE compiler/testData/diagnostics/tests/dynamicTypes/withInvisibleSynthesized.kt:81 x1
 FN NONE_APPLICABLE compiler/testData/diagnostics/tests/multimodule/hiddenClass/deprecatedHiddenMultipleClasses.kt:49 x2
-FN NONE_APPLICABLE compiler/testData/diagnostics/tests/smartCasts/objectLiterals/captured.kt:427 x1
-FN NONE_APPLICABLE compiler/testData/diagnostics/tests/smartCasts/smartcastToNothingAfterCheckingForNull.kt:195 x1
-FN NONE_APPLICABLE compiler/testData/diagnostics/tests/smartCasts/smartcastToNothingAfterCheckingForNull.kt:253 x1
 FN NO_VALUE_FOR_PARAMETER compiler/testData/diagnostics/tests/annotatedPackageQualifiers.kt:359 x1
 FN NO_VALUE_FOR_PARAMETER compiler/testData/diagnostics/tests/annotatedPackageQualifiers.kt:392 x1
 FN NO_VALUE_FOR_PARAMETER compiler/testData/diagnostics/tests/annotatedPackageQualifiers.kt:669 x1
@@ -1827,9 +1824,6 @@ FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/j+k/typeFromGeneri
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/labels/multipleLabels.kt:563 x1
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/labels/multipleLabels.kt:579 x1
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/samConversions/arrayAsVarargAfterSamArgumentProhibited.kt:609 x1
-FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/smartCasts/objectLiterals/captured.kt:429 x1
-FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/smartCasts/smartcastToNothingAfterCheckingForNull.kt:197 x1
-FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/smartCasts/smartcastToNothingAfterCheckingForNull.kt:255 x1
 FP CANNOT_INFER_IT_PARAMETER_TYPE compiler/testData/diagnostics/tests/callResolution/eagerLambdaAnalysis/multipleLambdaArgumentsSkipGroups.kt:1100 x1
 FP CANNOT_INFER_IT_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/inferenceForkRegression.kt:1136 x1
 FP CANNOT_INFER_IT_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/inferenceForkRegressionSimple.kt:821 x1
@@ -2857,12 +2851,9 @@ FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/kt49658Str
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/pcla/issues/kt74819d.kt:242 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/pcla/nestedLambdasWithOverloadResolutionByReturnType.kt:337 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/pcla/regresssions/exponentialErrorsInCSInitial.kt:479 x1
-FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/j+k/kt62118.kt:756 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/overloadResolution/discriminateSuspendFunctionTypeBefore.latestLV.kt:950 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/properties/kt56707.kt:194 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/resolve/redCodeInOverloadByLambdaReturnTypeLambda.latestLV.kt:169 x1
-FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/scopes/kotlinAccessorsLikeFunctionsThrowJavaClass.kt:31 x1
-FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/scopes/kotlinAccessorsLikeFunctionsThrowJavaClass.kt:48 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/thisAndSuper/Super.kt:973 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/typeArguments/inGenericTypealiasToObject.kt:704 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/typeArguments/inGenericTypealiasToObject.kt:779 x1
