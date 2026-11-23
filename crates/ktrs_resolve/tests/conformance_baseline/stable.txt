@@ -222,12 +222,6 @@ FN OUTER_CLASS_ARGUMENTS_REQUIRED compiler/testData/diagnostics/tests/generics/i
 FN OUTER_CLASS_ARGUMENTS_REQUIRED compiler/testData/diagnostics/tests/generics/innerClasses/implicitArguments/inStaticScope.kt:187 x1
 FN RECURSION_IN_IMPLICIT_TYPES compiler/testData/diagnostics/tests/delegatedProperty/recursiveType.kt:108 x1
 FN RECURSION_IN_IMPLICIT_TYPES compiler/testData/diagnostics/tests/delegatedProperty/recursiveType.kt:153 x1
-FN SUPER_IS_NOT_AN_EXPRESSION compiler/testData/diagnostics/tests/diagnostics/superIsNotAnExpression.kt:119 x1
-FN SUPER_IS_NOT_AN_EXPRESSION compiler/testData/diagnostics/tests/diagnostics/superIsNotAnExpression.kt:84 x1
-FN SUPER_IS_NOT_AN_EXPRESSION compiler/testData/diagnostics/tests/thisAndSuper/implicitInvokeOnSuper.kt:195 x1
-FN SUPER_IS_NOT_AN_EXPRESSION compiler/testData/diagnostics/tests/thisAndSuper/implicitInvokeOnSuper.kt:212 x1
-FN SUPER_IS_NOT_AN_EXPRESSION compiler/testData/diagnostics/tests/thisAndSuper/implicitInvokeOnSuper.kt:229 x1
-FN SUPER_IS_NOT_AN_EXPRESSION compiler/testData/diagnostics/tests/thisAndSuper/implicitInvokeOnSuper.kt:247 x1
 FN TOO_MANY_ARGUMENTS compiler/testData/diagnostics/tests/annotations/AnnotationForClassTypeParameter.kt:413 x1
 FN TOO_MANY_ARGUMENTS compiler/testData/diagnostics/tests/annotations/AnnotationForClassTypeParameter.kt:653 x1
 FN TOO_MANY_ARGUMENTS compiler/testData/diagnostics/tests/annotations/AnnotationForFunctionTypeParameter.kt:279 x1

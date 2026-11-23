@@ -81,8 +81,22 @@ fn resolved_named_function(callee: &Reference) -> Option<CallableSymbol> {
 /// `FirConventionFunctionCallChecker`: NOT_FUNCTION_AS_OPERATOR, NO_GET_METHOD / NO_SET_METHOD
 /// and COMPARE_TO_TYPE_MISMATCH.
 pub fn convention_function_call_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, reporter: &mut Reporter<'_>) {
-    let ExprKind::Call { callee, origin, resolved, .. } = &e.expr.kind else { return };
+    // A component call is a function call (`FirComponentCall`).
+    let (callee, origin, resolved) = match &e.expr.kind {
+        ExprKind::Call { callee, origin, resolved, .. } => (callee, origin, resolved),
+        ExprKind::ComponentCall { callee, resolved, .. } => (callee, &ktrs_sema::hir::CallOrigin::Regular, resolved),
+        _ => return,
+    };
     let receivers = resolved.as_deref().map(|r| (r.dispatch_receiver, r.extension_receiver)).unwrap_or((None, None));
+    // A delegate operator found as a property with `invoke`: body resolution keeps the call of the
+    // property itself (no separate receiver access carries `ConeNotFunctionAsOperator`).
+    if let (Reference::ResolvedNamed { symbol: ResolvedSymbol::Callable(property), source, .. }, SrcKind::Desugared(Desugaring::DelegatedPropertyGetter | Desugaring::DelegatedPropertySetter)) = (callee, e.expr.source.kind) {
+        if property.kind() == CallableKind::Property {
+            let rendered = crate::checkers::symbol_renderer::symbol(ctx.r, ctx.session, crate::checkers::context::Sym::Callable(*property));
+            reporter.report(*source, "NOT_FUNCTION_AS_OPERATOR", vec!["Property".into(), rendered]);
+            return;
+        }
+    }
     let on_dispatch = check_not_function_as_operator(ctx, e, callee, receivers.0, receivers.0, reporter);
     let on_extension = check_not_function_as_operator(ctx, e, callee, receivers.0, receivers.1, reporter);
     // `checkCompareToTypeMismatch`

@@ -125,8 +125,11 @@ pub enum VariableDeclInfo {
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct PropertyInfo {
     pub is_expect: bool,
-    /// `delegate != null` / `isDelegated`.
+    /// `delegate != null`.
     pub is_delegated: bool,
+    /// `FirProperty.isDelegated` (`origin == Delegated`): a member implemented by class
+    /// delegation (`class C(d: I) : I by d`).
+    pub is_delegated_member: bool,
     /// `symbol is FirLocalPropertySymbol`.
     pub is_local: bool,
     pub is_var: bool,

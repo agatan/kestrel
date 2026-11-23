@@ -66,7 +66,7 @@ pub fn delegated_property_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, re
                         DelegateCallError::NoneApplicable(candidates) => reporter.report(source, "DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE", vec![signature, candidates]),
                     }
                 }
-                // A `getValue` property with an `invoke` (NOT_FUNCTION_AS_OPERATOR, not ported)
+                // A `getValue` property with an `invoke` (NOT_FUNCTION_AS_OPERATOR, FirConventionFunctionCallChecker)
                 // is a call of the property in ktrs, typed by the property, not by `invoke`.
                 None if is_get && !resolves_to_variable(callee) => {
                     let Some(return_type) = call.ty() else { continue };

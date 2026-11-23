@@ -13,7 +13,7 @@ use crate::checkers::helpers::fully_expanded;
 use crate::checkers::renderers::render_type;
 
 /// `LanguageFeatureMessageRenderer(UNSUPPORTED)` (`presentableName`: the name split at capitals).
-fn unsupported_feature_message(feature: Feature) -> String {
+pub(crate) fn unsupported_feature_message(feature: Feature) -> String {
     let mut presentable = String::new();
     for c in feature.name.chars() {
         if c.is_ascii_uppercase() && !presentable.is_empty() {

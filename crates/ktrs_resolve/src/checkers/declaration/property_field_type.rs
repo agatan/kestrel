@@ -47,7 +47,13 @@ pub fn property_field_type_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, r
     let (Some(field_type), Some(property_type)) = (field_type, d.callable().and_then(|c| c.data().return_type.get().copied())) else { return };
     // An error type is reported where it arises. (The explicit field type of a member of a
     // local class is not resolved here: its symbol's type is an error.)
-    if field_type.is_error() || property_type.is_error() {
+    if field_type.is_error() {
+        return;
+    }
+    // A property whose type could not be determined (no type, no expression-bodied getter): the
+    // field type is not a subtype of the error type.
+    if property_type.is_error() {
+        reporter.report(d.decl.source, "INCONSISTENT_BACKING_FIELD_TYPE", vec![]);
         return;
     }
     if field_type == property_type {

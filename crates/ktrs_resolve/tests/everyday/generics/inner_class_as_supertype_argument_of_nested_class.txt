@@ -1,0 +1,2 @@
+error: 7:29 [OUTER_CLASS_ARGUMENTS_REQUIRED] Type arguments must be specified for outer class 'Table'. Use the full class name to specify them.
+error: 9:35 [OUTER_CLASS_ARGUMENTS_REQUIRED] Type arguments must be specified for outer class 'Table'. Use the full class name to specify them.

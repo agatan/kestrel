@@ -89,7 +89,7 @@ impl RealVariable {
             let features = host.features();
             if features.unstable_smartcast_on_delegated_properties {
                 if let VariableDeclInfo::Property(p) = decl {
-                    if p.is_delegated {
+                    if p.is_delegated_member {
                         return SmartcastStability::DelegatedProperty;
                     }
                 }

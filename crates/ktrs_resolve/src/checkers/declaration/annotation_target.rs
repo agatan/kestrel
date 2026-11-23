@@ -560,10 +560,20 @@ pub fn expression_annotation_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>,
         if use_site_target.is_none() {
             checked.push(a);
         }
+        // `else if (useSiteTarget != null)`: when the target check passes or is skipped.
+        let use_site_on_expression = |reporter: &mut Reporter<'_>| {
+            if use_site_target.is_some() {
+                reporter.report_deprecation(call.source, "ANNOTATION_WITH_USE_SITE_TARGET_ON_EXPRESSION", vec![], ctx.language());
+            }
+        };
         if in_real_block {
+            use_site_on_expression(reporter);
             continue;
         }
-        let Some(applicable) = allowed_targets_of_call(ctx, e.arena, a) else { continue };
+        let Some(applicable) = allowed_targets_of_call(ctx, e.arena, a) else {
+            use_site_on_expression(reporter);
+            continue;
+        };
         // The annotations of an object literal are those of the anonymous object
         // (`T_OBJECT_LITERAL`).
         if matches!(e.expr.kind, ExprKind::AnonymousObject(_)) {
@@ -576,6 +586,8 @@ pub fn expression_annotation_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>,
         }
         if !applicable.contains(&KotlinTarget::Expression) {
             report_wrong_target(reporter, call, KotlinTarget::Expression.description(), &applicable);
+        } else {
+            use_site_on_expression(reporter);
         }
     }
     // `ForbidAliasedRepeatedAnnotationsOnExpressionsInMultiplatform` only matters where type refs
