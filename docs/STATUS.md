@@ -40,34 +40,37 @@ blocking.**
 | C4 | Core fast; end to end depends on Gradle. | 8-clone detekt workload (`scripts/perf/`, 552 sessions, 8,008 files), 2026-11-17: cold 2.16 -> 2.04 s, CPU 23.1 -> 21.9 s, 3.01 GB; unchanged 0.06 s; body edit 0.11 s. Reference project (older): `ktrs check` cold 8.2-9.0 s, ~6 GB; unchanged 0.3 s; body edit 0.7 s; widely used signature change ~8 s. Through Gradle: warm no-op 5.5 s (configuration); from a clean checkout without build cache **4 min 34 s** (386 tasks: KSP needs the compiled classes of upstream modules), of which ktrs is 9 s. The reference project's PR lint job runs the plain (untyped) detekt task with auto-correct, which needs neither KSP nor compilation: ktrs does that workload in 0.7 s. |
 | C5 | Partly. | Internal errors are reported per file and exit 2; output is deterministic and byte-identical with and without the incremental cache. CI (`.github/workflows/ci.yml`, 2026-11-17): workspace tests incl. the everyday ratchet, the three conformance suites against per-line baselines (`scripts/ci/conformance_ratchet.py`), nightly public corpus. First runs on GitHub (ubuntu-24.04) green: 6,308 tests passed, conformance numbers identical to macOS line by line; public corpus 6/6 as expected (run 44056058681). |
 
-**Handover (2026-11-24, main 3be0aa1a; numbers updated on 25d59471 the same day): read this first when taking over.** Nothing is running.
+**Handover (2026-11-24, main 3be0aa1a; numbers updated on 95f300d0 the same day): read this first when taking over.** Nothing is running.
 The week's log (what each merged branch did, in order) is in docs/HISTORY.md, last section.
 
 Owner's direction: kotlinc compatibility first, edge cases included; kotlinc's warnings count;
 detekt parity is low priority.
 
 *Headline, measured on main 3be0aa1a (iter profile; release build for the corpus); suite rows and
-everyday re-measured on 25d59471 after the follow-up commits (see "What is left", items 1 and 2):*
+everyday re-measured on 95f300d0 after the follow-up commits (see "What is left", items 1 and 2):*
 
 | Measure | Result |
 |---|---|
-| Verdict per upstream test, checker suite (full pipeline, 9,161 tests run, 1,647 skipped with a reason) | kotlinc accepts 4,264: **ktrs false errors 0**; kotlinc rejects 4,657: **ktrs misses 19 (0.41%)**; agreement 99.79%; 220 FRONTEND tests without error markup: ktrs errors 0 |
-| Lines of the scored factories (746 of the 751 factories named in the sources) | checkers FP 41 / FN 341 (542 at the start of the day, 158 of them UNREACHABLE_CODE, now unscored); body latest-LV 1,799 / 1,144; body stable 2.4 68 / 420; no CRASH line (one KOTLINC-CRASH: `lambdaInCallInAnnotation.kt`, kotlinc 2.4.21 throws the same internal error) |
+| Verdict per upstream test, checker suite (full pipeline, 9,161 tests run, 1,647 skipped with a reason) | kotlinc accepts 4,264: **ktrs false errors 0**; kotlinc rejects 4,657: **ktrs misses 16 (0.34%)**; agreement 99.80%; 220 FRONTEND tests without error markup: ktrs errors 0 |
+| Lines of the scored factories (746 of the 751 factories named in the sources) | checkers FP 41 / FN 339 (542 at the start of the day, 158 of them UNREACHABLE_CODE, now unscored); body latest-LV 1,799 / 1,144; body stable 2.4 68 / 420; no CRASH line (one KOTLINC-CRASH: `lambdaInCallInAnnotation.kt`, kotlinc 2.4.21 throws the same internal error) |
 | Workspace tests | 6,343 passed, 0 failed |
 | Everyday corpus (kotlinc 2.4.21 expectations) | verdict recall 765/766, diagnostic recall 1,171/1,175, 0 false alarms on 372 valid cases, warnings in valid cases 78/78 |
-| Public corpus, six projects (`STEPS="ktrs diff"`, kotlinc logs of 2026-11-17 reused, outputs in `/private/tmp/claude-501/ktrs-plan/pc-3be0aa1a/`) | detekt, moshi, spring-petclinic-kotlin, komga, ktor-openapi-tools identical; Exposed same diagnostics, other messages (2.3 texts): as `projects.tsv` |
+| Public corpus, six projects (`STEPS="ktrs diff"`, kotlinc logs of 2026-11-17 reused; re-run on 500cb385, release build, same results) | detekt, moshi, spring-petclinic-kotlin, komga, ktor-openapi-tools identical; Exposed same diagnostics, other messages (2.3 texts): as `projects.tsv` |
 
 Start of the week for comparison (main 324a7114, before Java and LANGUAGE-directive tests were
 measured and before the metric fix): false errors 66 of 4,042, misses 512 of 4,335.
 
 *Not verified, say so before relying on it:*
-- **Not pushed: main is about 230 commits ahead of origin/main**, so CI has not run on any of this;
-  the new CI step (`scripts/ci/fetch_kotlin_test_env.sh`, mock JDK jars by SHA-256) has never run
-  on a hosted runner.
+- Pushed 2026-11-24 (eef1dd79): CI run 45288052726 green on a hosted runner, including the new
+  step `scripts/ci/fetch_kotlin_test_env.sh`.
 - Mutants (`scripts/mutants.sh`) not run since a93015be. The private reference project not
   checked since before 2026-11-16 (not on the machine). Fresh Gradle model / kotlinc / detekt steps
   of the public corpus not run this week (only `ktrs diff` against the logs of 2026-11-17).
-- Performance not measured this week (perf workload, instruction budget, RSS): a week of checker
+- Performance, 2026-11-24 (`scripts/perf/bench.sh` w8 cold, 5 interleaved runs, load 2-4):
+  eef1dd79 2.14 s / CPU 23.21 s / 3.25 GB, 500cb385 (MISSING_DEPENDENCY_SUPERCLASS on every
+  qualified access) 2.15 s / 23.39 s / 3.16 GB; against 2026-11-17 (2.04 s / 21.9 s) the week of
+  ports costs about 5%. Instruction budget (`scripts/ci/instruction_count.sh`) not run.
+- Before that, performance was not measured this week (perf workload, instruction budget, RSS): a week of checker
   and resolution ports, `ReturnTypeSlot` (+8 bytes per callable symbol), the approximation fast
   path removed from inference. Run `scripts/perf/bench.sh` and `scripts/ci/instruction_count.sh`
   before a release.
@@ -109,10 +112,9 @@ The other `t3/*` worktrees are fully merged and can be removed with their `targe
 (disk). The scheduled task "ktrs: resume rate-limited agents" in the coordinator thread is disabled.
 
 *What is left, in the order to take it:*
-1. **The 19 missed-error tests** (`python3 scripts/verdict_misses.py`): named Java modules 7
+1. **The 16 missed-error tests** (`python3 scripts/verdict_misses.py`): named Java modules 7
    (`jvm/modules/*`: `module-info.java` requires/exports, modules of jars, the root module set; the
-   unnamed module against the JDK image is done), missing-dependency tests 5 (`dataClasses/missingDependencyInSupertype`,
-   `typealias/aliasToNotKnown*`, `multimodule/inaccessibleAnnotationInInferredReturnType`,
+   unnamed module against the JDK image is done), missing-dependency tests 2 (`multimodule/inaccessibleAnnotationInInferredReturnType`,
    `j+k/kt79138.../differentModulesWithKind`), inference 3 (`annotations/typeUse/kt46173`,
    `successfulProvideDelegateLeadsToRedGetValue`, `javaSamTypeWithRecursionInBounds`), singles 4
    (`missingTypeOfParameterInFakeOverride_2`, `wrongInlineTarget` (needs the JVM target of a
@@ -126,7 +128,10 @@ The other `t3/*` worktrees are fully merged and can be removed with their `targe
    `dataClassInternalConstructorUsageWillBecomeInaccessible` (b7281da0: the suite applies
    `// PROGRESSIVE_MODE`), `JvmSerializableLambdaAnnotation` (ef3c41df), `OverloadingBySubType` (99bfa38d:
    context parameters compared in the state of the signature comparison; 25d59471 adds
-   CONTEXTUAL_OVERLOAD_SHADOWED, a warning ktrs never reported).
+   CONTEXTUAL_OVERLOAD_SHADOWED, a warning ktrs never reported), `missingDependencyInSupertype`
+   (500cb385, MISSING_DEPENDENCY_SUPERCLASS; unit tests now get the JDK, c8de5737),
+   `typealias/aliasToNotKnown*` (95f300d0, NOT_AN_ANNOTATION_CLASS; the MISSING_DEPENDENCY_CLASS
+   of the Kotlin variant is still missed: the annotation's type has no type alias abbreviation).
 2. Done 2026-11-24 (05a38a95): **UNREACHABLE_CODE** is not printed by kotlinc 2.4.21 (its checker is in
    `ExtraDeclarationCheckers`; 0 of the 29 test files with the markup print it), so it is in
    `UNSCORED` of `factory_inventory.rs` with that reason. No other extra-checker factory is scored
