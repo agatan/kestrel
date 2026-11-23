@@ -1784,6 +1784,20 @@ impl ResolutionHost for BodyResolver {
                 let _ = s.data().return_type.set(*t);
             }
         }
+        // `ConeCannotInferReceiverParameterType`: the receiver type was still a type variable
+        // when the lambda was analyzed (`approximateLambdaInputType`); the error type ref of the
+        // receiver parameter has the lambda's source.
+        let receiver_not_inferred = request.receiver_type.is_some_and(|t| match t.kind() {
+            ktrs_sema::types::TypeKind::Error { kind, .. } => matches!(kind.as_ref(), ktrs_sema::types::ErrorKind::Other(reason) if **reason == *completion::CANNOT_INFER_RECEIVER_PARAMETER_TYPE),
+            _ => false,
+        });
+        if receiver_not_inferred {
+            let source = self.arena.decl(d).source;
+            let diagnostic = crate::diagnostics::Diagnostic::error(self.file.id, source, crate::diagnostics::Positioning::Default, "CANNOT_INFER_RECEIVER_PARAMETER_TYPE", Vec::new());
+            if !self.diagnostics.iter().any(|x| x.factory == diagnostic.factory && x.source == diagnostic.source) {
+                self.diagnostics.push(diagnostic);
+            }
+        }
         let key = crate::dfa::host::DeclKey { body: self.body_id, decl: d };
         let dependent = request.expected_return_type.is_none();
         if dependent {

@@ -1,0 +1,1 @@
+error: 9:30 [CANNOT_INFER_RECEIVER_PARAMETER_TYPE] Cannot infer type for receiver parameter. Specify it explicitly.
