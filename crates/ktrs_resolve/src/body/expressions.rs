@@ -589,7 +589,12 @@ impl BodyResolver {
                 self.transform_explicit_receiver_of(id);
             }
             self.dfa.exit_call_explicit_receiver();
-            self.transform_call_arguments(id, ResolutionMode::CONTEXT_DEPENDENT);
+            match &mode {
+                ResolutionMode::WithExpected(w) if self.context.is_inside_annotation_context && self.use_array_literal_resolution() => {
+                    self.transform_call_arguments_inside_annotation_context(id, w)
+                }
+                _ => self.transform_call_arguments(id, ResolutionMode::CONTEXT_DEPENDENT),
+            }
             self.with_dfa(|d, h| d.exit_call_arguments(h));
         }
         let result = self.resolve_call_and_select_candidate(id, &mode);
@@ -1417,11 +1422,43 @@ impl BodyResolver {
         id
     }
 
+    /// `useArrayLiteralResolution()`.
+    pub fn use_array_literal_resolution(&self) -> bool {
+        let language = self.r.language(self.session);
+        !language.supports(ktrs_sema::typesystem::LanguageFeature::CollectionLiterals)
+            && !crate::checkers::features::supports(language, crate::checkers::features::CollectionLiteralsBasedAnnotationResolution)
+    }
+
+    /// `transformCollectionLiteralInAnnotation`, `forCollectionLiteralInAnnotationResolution`
+    /// branch (the default value of an annotation constructor parameter or an argument of an
+    /// annotation call): the elements are resolved with the element type of the expected array
+    /// type, then the literal as a call of the `arrayOf` function of the expected type whose
+    /// arguments they are.
+    fn transform_collection_literal_in_annotation(&mut self, id: ExprId, elements: &[ExprId], expected: TypeId, mode: ResolutionMode) -> ExprId {
+        let element_mode = match crate::body::implicit::array_element_type(self, expected) {
+            Some(e) => ResolutionMode::with_expected_type(e),
+            None => ResolutionMode::CONTEXT_DEPENDENT,
+        };
+        let out: Vec<ExprId> = elements.iter().map(|e| self.transform_expr(*e, element_mode.clone())).collect();
+        if let ExprKind::CollectionLiteral { elements } = &mut self.e_mut(id).kind {
+            *elements = out.clone().into();
+        }
+        self.generate_synthetic_array_of_call(id, &out, expected, &mode);
+        self.complete_call(id, &mode, false)
+    }
+
     /// `transformCollectionLiteral` (collection literals are only allowed in annotations: the
     /// array literal is resolved as `arrayOf(...)` of the expected array type).
     pub fn transform_collection_literal(&mut self, id: ExprId, mode: ResolutionMode) -> ExprId {
         let ExprKind::CollectionLiteral { elements } = self.kind(id).clone() else { unreachable!() };
         let expected = mode.expected_type();
+        if let (ResolutionMode::WithExpected(w), Some(expected)) = (&mode, expected) {
+            // `useArrayLiteralResolution()`; the collection literal resolution of the two features
+            // is not ported (approximated below).
+            if w.array_literal_position.is_some() && self.use_array_literal_resolution() {
+                return self.transform_collection_literal_in_annotation(id, &elements, expected, mode);
+            }
+        }
         let element_mode = match expected.and_then(|t| crate::body::implicit::array_element_type(self, t)) {
             Some(e) => ResolutionMode::with_expected_type(e),
             None => ResolutionMode::CONTEXT_DEPENDENT,

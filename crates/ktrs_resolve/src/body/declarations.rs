@@ -740,6 +740,11 @@ impl BodyResolver {
         if self.implicit_type_only {
             return;
         }
+        // `insideAnnotationConstructorDeclaration`.
+        let inside_annotation_constructor_declaration = match self.context.containers.last() {
+            Some(Container::Callable { symbol, kind: CallableContainerKind::Constructor, .. }) => self.is_annotation_class_constructor(*symbol),
+            _ => false,
+        };
         for &p in params {
             let pr = self.same_arena(owner, p);
             let DeclKind::ValueParameter(vp) = self.decl(pr).kind.clone() else { continue };
@@ -749,6 +754,14 @@ impl BodyResolver {
             let Some(default) = vp.default_value else { continue };
             let expected = self.value_parameter_symbol(pr).and_then(|s| s.data().return_type.get().copied());
             let mode = match expected {
+                // `arrayLiteralPosition = AnnotationParameter` (`transformValueParameter`).
+                Some(t) if inside_annotation_constructor_declaration => ResolutionMode::WithExpected(crate::calls::WithExpectedType {
+                    array_literal_position: Some(crate::calls::ArrayLiteralPosition::AnnotationParameter),
+                    ..match ResolutionMode::with_expected_type(t) {
+                        ResolutionMode::WithExpected(w) => w,
+                        _ => unreachable!(),
+                    }
+                }),
                 Some(t) => ResolutionMode::with_expected_type(t),
                 None => ResolutionMode::ContextIndependent,
             };
@@ -764,6 +777,17 @@ impl BodyResolver {
         }
     }
 
+    /// Whether `constructor` is a constructor of an annotation class.
+    fn is_annotation_class_constructor(&self, constructor: CallableSymbol) -> bool {
+        constructor
+            .data()
+            .return_type
+            .get()
+            .and_then(|t| t.class_id())
+            .and_then(|c| self.r.class_like(self.session, c))
+            .is_some_and(|c| matches!(c.data().like, ktrs_sema::symbols::ClassLikeKind::Class(ktrs_sema::hir::ClassKind::AnnotationClass)))
+    }
+
     /// `transformConstructor`.
     pub fn transform_constructor(&mut self, r: DeclRef) {
         if self.implicit_type_only {
@@ -774,6 +798,13 @@ impl BodyResolver {
         let owning_class = self.context.containing_class_declarations.last().copied();
         let key = self.decl_ref_key(r);
         let cfa_mark = self.cfa_mark();
+        // `withAnnotationContext` around the primary constructor of an annotation class
+        // (`useArrayLiteralResolution()`): its default values are annotation arguments.
+        let annotation_context = c.is_primary && self.use_array_literal_resolution() && self.is_annotation_class_constructor(sym);
+        let old_annotation_context = self.context.is_inside_annotation_context;
+        if annotation_context {
+            self.context.is_inside_annotation_context = true;
+        }
         // `forConstructor`
         self.with_dfa(|d, h| d.enter_function(h, key));
         self.with_tower_data_mode(TowerDataMode::ConstructorHeader, |this| {
@@ -817,6 +848,7 @@ impl BodyResolver {
                 }
             })
         });
+        self.context.is_inside_annotation_context = old_annotation_context;
         self.with_dfa(|d, h| {
             let g = d.exit_function(h, key);
             h.record_unreachable_code(&d.graph_builder.cfg, Some(key), g);

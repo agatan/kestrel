@@ -1012,7 +1012,25 @@ impl BodyResolver {
         let constructor = annotation_class.and_then(|c| call_resolver::annotation_constructor(&*self, c));
         // `transformAnnotationCallArgumentsPreCollectionLiterals` (or `transformCallArguments` in
         // dependent mode).
-        let modes: Vec<ResolutionMode> = match constructor {
+        let modes = self.annotation_call_argument_modes(id, constructor);
+        let out: Vec<ktrs_sema::hir::Argument> = arguments.iter().zip(modes).map(|(a, mode)| ktrs_sema::hir::Argument { expr: self.transform_expr(a.expr, mode), ..a.clone() }).collect();
+        self.set_raw_arguments(id, out);
+        let init = self.annotation_call_info(id, callee, &type_arguments);
+        let reference = call_resolver::resolve_annotation_call(self, init, Some(class), callee_source);
+        self.with_dfa(|d, h| d.exit_annotation(h));
+        self.store_named_reference(id, reference, Some(self.e(id).source));
+        let completed = self.complete_call(id, &ResolutionMode::ContextIndependent, false);
+        self.set_ty(completed, ty);
+        completed
+    }
+
+    /// The modes of `transformAnnotationCallArgumentsPreCollectionLiterals`: an argument of a call
+    /// of an annotation constructor (the annotation call or a nested call like `@Foo(Bar())`) is
+    /// resolved with the type of the parameter it maps to, so that array literals get their
+    /// expected type.
+    fn annotation_call_argument_modes(&mut self, id: ExprId, constructor: Option<CallableSymbol>) -> Vec<ResolutionMode> {
+        let arguments = self.raw_arguments_of(id).unwrap_or_default();
+        match constructor {
             Some(constructor) if !arguments.is_empty() => {
                 let atoms: Vec<crate::calls::atoms::AtomRef> = self.call_arguments(id).iter().map(|a| crate::calls::atoms::create_raw_atom(&*self, a)).collect();
                 let mapping = crate::calls::stages::arguments_mapper::map_arguments(&*self, &atoms, constructor, None, false, false);
@@ -1049,16 +1067,36 @@ impl BodyResolver {
                     .collect()
             }
             _ => vec![ResolutionMode::CONTEXT_DEPENDENT; arguments.len()],
+        }
+    }
+
+    /// `transformCallArgumentsInsideAnnotationContext`: a nested call of an annotation
+    /// constructor is treated like an annotation call; another call (`arrayOf`) hands the element
+    /// type of the expected array type to its arguments (`@Foo(arrayOf(Bar([1])))`).
+    pub fn transform_call_arguments_inside_annotation_context(&mut self, id: ExprId, w: &crate::calls::WithExpectedType) {
+        let expected = self.fully_expanded_type(w.expected_type);
+        let class = expected.class_id().filter(|_| !expected.is_error()).and_then(|c| self.r.class_like(self.session, c));
+        let annotation_class = class.and_then(|c| call_resolver::annotation_class_of(&*self, c));
+        let Some(annotation_class) = annotation_class else {
+            let mode = match crate::body::implicit::array_element_type(self, w.expected_type) {
+                Some(element) => ResolutionMode::WithExpected(crate::calls::WithExpectedType { expected_type: element, ..w.clone() }),
+                None => ResolutionMode::CONTEXT_DEPENDENT,
+            };
+            self.transform_call_arguments(id, mode);
+            return;
         };
-        let out: Vec<ktrs_sema::hir::Argument> = arguments.iter().zip(modes).map(|(a, mode)| ktrs_sema::hir::Argument { expr: self.transform_expr(a.expr, mode), ..a.clone() }).collect();
+        let constructor = call_resolver::annotation_constructor(&*self, annotation_class);
+        let modes = self.annotation_call_argument_modes(id, constructor);
+        let arguments = self.raw_arguments_of(id).unwrap_or_default();
+        let mut out = Vec::with_capacity(arguments.len());
+        for (a, mode) in arguments.into_iter().zip(modes) {
+            if a.kind == ArgumentKind::TrailingLambda {
+                self.trailing_lambdas.insert((self.body_id, a.expr));
+            }
+            let e = self.transform_expr(a.expr, mode);
+            out.push(ktrs_sema::hir::Argument { expr: e, ..a });
+        }
         self.set_raw_arguments(id, out);
-        let init = self.annotation_call_info(id, callee, &type_arguments);
-        let reference = call_resolver::resolve_annotation_call(self, init, Some(class), callee_source);
-        self.with_dfa(|d, h| d.exit_annotation(h));
-        self.store_named_reference(id, reference, Some(self.e(id).source));
-        let completed = self.complete_call(id, &ResolutionMode::ContextIndependent, false);
-        self.set_ty(completed, ty);
-        completed
     }
 
     /// `toCallInfo(annotation, reference)` of `FirCallResolver`.
@@ -1493,7 +1531,12 @@ impl ResolutionHost for BodyResolver {
             }
             ExprKind::Error { expression, .. } => K::ErrorExpression { expression: expression.map(|x| xref(x)) },
             ExprKind::QualifiedErrorAccess { selector, .. } => K::QualifiedErrorAccess { selector: xref(*selector) },
-            ExprKind::CollectionLiteral { .. } => K::CollectionLiteral,
+            // An array literal of an annotation is its `arrayOf` call (`generateSyntheticArrayOfCall`),
+            // completed with the annotation call it is an argument of.
+            ExprKind::CollectionLiteral { .. } => match self.calls.candidate_of.get(&r) {
+                Some(candidate) => K::Other { candidate: Some(candidate.clone()) },
+                None => K::CollectionLiteral,
+            },
             ExprKind::SmartCast { original, smartcast_type, smartcast_type_without_nullable_nothing, stability, .. } => {
                 let mut unwrapped = *original;
                 while let ExprKind::SmartCast { original, .. } = &arena.expr(unwrapped).kind {
