@@ -1,0 +1,1 @@
+error: 9:22 [ADAPTED_CALLABLE_REFERENCE_AGAINST_REFLECTION_TYPE] Adapted callable reference cannot be resolved against reflective types.

@@ -820,6 +820,7 @@ const JAVA_FACTORIES: &[&str] = &[
 /// type-resolution factories mostly; the `_WARNING` / `_ERROR` halves of deprecation pairs whose
 /// base name `FACTORIES` had listed (a base name matches nothing).
 const ALL_CASES_FACTORIES: &[&str] = &[
+    "ADAPTED_CALLABLE_REFERENCE_AGAINST_REFLECTION_TYPE",
     "AMBIGUOUS_CONTEXT_ARGUMENT",
     "AMBIGUOUS_SUPER",
     "ARGUMENT_PASSED_TWICE",

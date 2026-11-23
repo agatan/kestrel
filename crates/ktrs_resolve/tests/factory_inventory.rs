@@ -18,12 +18,11 @@ use std::path::Path;
 /// Reported and scored by no suite: (factory, reason). An entry that is scored, or no longer
 /// named in the sources, fails the test: the list only shrinks.
 const UNSCORED: &[(&str, &str)] = &[
-    ("ADAPTED_CALLABLE_REFERENCE_AGAINST_REFLECTION_TYPE", "7 FP / 7 FN on the checker suite: reported on the callee name, kotlinc on the whole `::f` (qualifiedAccessSource)"),
     ("INNER_CLASS_CONSTRUCTOR_NO_RECEIVER", "1 FP (tests/generics/kt5508.kt: supertype call of an inner class through implicit outer arguments of supertypes; resolution)"),
     ("JAVA_FIELD_SHADOWED_BY_KOTLIN_PROPERTY", "1 FP / 1 FN on the checker suite, not analysed yet"),
     ("OVERLOAD_RESOLUTION_AMBIGUITY", "201 TP, 5 FP / 10 FN on the checker suite (resolution and inference; 3 FP in inference/pcla and error types, 2 in multimodule/hiddenClass)"),
     ("UNRESOLVED_REFERENCE_WRONG_RECEIVER", "7 FP / 75 FN on the checker suite (resolution; companionExtensions, illegal selectors, `_` type arguments)"),
-    ("UNSUPPORTED_FEATURE", "5 FP / 47 FN on the checker suite (classLiteral/typealiases.kt, destructuring/newDestructuringSyntax*.kt)"),
+    ("UNSUPPORTED_FEATURE", "5 FP / 47 FN on the checker suite: 2 FP in classLiteral/typealiases.kt are the suite (the markup has UNSUPPORTED on a local typealias, kotlinc 2.4.21 prints the UNSUPPORTED_FEATURE message ktrs prints), 3 FP in destructuring/newDestructuringSyntax*.kt (`for ([val a, val b] in x)`: reported on `val`, kotlinc on `[`; 16 FN there on `[` forms)"),
 ];
 
 /// Names of the lists that are not in the factory table: (name, reason).

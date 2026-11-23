@@ -485,7 +485,10 @@ fn map_inapplicable_candidate_error(host: &dyn ResolutionHost, candidate: &Candi
             ResolutionDiagnostic::InferredEmptyIntersection { incompatible_types, causing_types, type_variable, kind, is_error, .. } => {
                 Some(inferred_into_empty_intersection(source, *type_variable, incompatible_types, causing_types, *kind, *is_error))
             }
-            ResolutionDiagnostic::AdaptedCallableReferenceIsUsedWithReflection => Some(d("ADAPTED_CALLABLE_REFERENCE_AGAINST_REFLECTION_TYPE", qs, vec![])),
+            ResolutionDiagnostic::AdaptedCallableReferenceIsUsedWithReflection => {
+                // `qualifiedAccessSource`: the whole callable reference (`::f`, `a::f`).
+                Some(d("ADAPTED_CALLABLE_REFERENCE_AGAINST_REFLECTION_TYPE", host.expr_source(candidate.call_info.call_site.expr()), vec![]))
+            }
             ResolutionDiagnostic::WrongNumberOfTypeArguments { desired_count, symbol } => {
                 Some(d("WRONG_NUMBER_OF_TYPE_ARGUMENTS", qs, vec![desired_count.to_string(), render_symbol(host, *symbol)]).of(*symbol))
             }
