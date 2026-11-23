@@ -362,8 +362,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/inference/pcla/bothRece
 VERDICT missed-error compiler/testData/diagnostics/tests/inference/pcla/issues/kt59426.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/inference/pcla/issues/kt63648.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/inference/pcla/multiLambdaRestriction.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/inline/accessingPublicValThroughAnonymousObject.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/inline/exposingPackagePrivateTypeInInternal.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/inlineClasses/jvmExposeBoxed/jvmName.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/inlineClasses/jvmExposeBoxed/kt85086.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/j+k/kt79138_javaClassAnnotatedWithMetadata/differentModulesWithKind.kt x1
@@ -374,10 +372,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/jvm/duplicateJvmSignatu
 VERDICT missed-error compiler/testData/diagnostics/tests/jvm/duplicateJvmSignature/javaInterop/charAtAndOverloadWithAbstractGetOpenCharAt.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/jvm/duplicateJvmSignature/javaInterop/inheritFromJavaCollectionSubclassWithContainsOverload.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/jvm/duplicateJvmSignature/javaInterop/overridesBuiltinNoMagic.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/jvm/exposedPrivate/anonymousObjects.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/jvm/exposedPrivate/differentInstructions.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/jvm/exposedPrivate/protectedInInternalClass.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/jvm/exposedPrivate/publicInInternalClass.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/jvm/inline/wrongInlineTarget.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/jvm/modules/jdkModulesFromNamed.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/jvm/modules/jdkReleaseFlag/jdk11.kt x1

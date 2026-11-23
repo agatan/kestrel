@@ -1,0 +1,2 @@
+error: 9:16 [LESS_VISIBLE_TYPE_ACCESS_IN_INLINE_ERROR] 'private-in-file' type 'Cache?' is accessed from 'internal' inline declaration.
+error: 10:5 [LESS_VISIBLE_TYPE_IN_INLINE_ACCESSED_SIGNATURE_ERROR] The signature of 'fun newCache(): Cache' contains 'private-in-file' type 'Cache', but is accessed from 'internal' inline declaration.
