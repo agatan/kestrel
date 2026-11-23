@@ -31,6 +31,7 @@ pub mod jvm_serializable_lambda;
 pub mod java_nullability;
 pub mod lateinit_intrinsic;
 pub mod missing_dependency;
+pub mod missing_dependency_supertype;
 pub mod jvm_module_accessibility;
 pub mod jvm_operators;
 pub mod nullability;

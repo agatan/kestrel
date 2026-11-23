@@ -87,6 +87,7 @@ features! {
     ForbidUselessTypeArgumentsIn25 = V2_5,
     ForbidUsingExpressionTypesWithInaccessibleContent = V2_2,
     ForbidTypeAliasWithMissingDependencyType = V2_4,
+    AllowEagerSupertypeAccessibilityChecks = V2_5,
     ContextParameters = V2_4,
     ContextReceivers = None,
     CallableReferencesToContextual = None,
