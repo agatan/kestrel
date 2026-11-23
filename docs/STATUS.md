@@ -60,7 +60,7 @@ Start of the week for comparison (main 324a7114, before Java and LANGUAGE-direct
 measured and before the metric fix): false errors 66 of 4,042, misses 512 of 4,335.
 
 *Not verified, say so before relying on it:*
-- **Not pushed: main is 210+ commits ahead of origin/main**, so CI has not run on any of this;
+- **Not pushed: main is about 220 commits ahead of origin/main**, so CI has not run on any of this;
   the new CI step (`scripts/ci/fetch_kotlin_test_env.sh`, mock JDK jars by SHA-256) has never run
   on a hosted runner.
 - Mutants (`scripts/mutants.sh`) not run since a93015be. The private reference project not
