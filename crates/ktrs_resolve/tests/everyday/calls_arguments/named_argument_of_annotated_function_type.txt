@@ -1,0 +1,2 @@
+error: 6:12 [NO_VALUE_FOR_PARAMETER] No value passed for parameter 'clicks'.
+error: 7:28 [NAMED_ARGUMENTS_NOT_ALLOWED] Named arguments are prohibited for function types.

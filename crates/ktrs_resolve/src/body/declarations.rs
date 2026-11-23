@@ -1476,6 +1476,7 @@ impl BodyResolver {
         };
         let had_explicit_type = declared.is_some();
         self.with_dfa(|dfa, h| dfa.exit_local_variable_declaration(h, key, sym, initializer, had_explicit_type));
+        self.cfa_declare_local(sym);
         // `requiresInitialization(isForInitialization = false)`
         if p.initializer.is_none() && p.delegate.is_none() && !p.is_catch_parameter {
             self.cfa_declare_uninitialized_local(sym);

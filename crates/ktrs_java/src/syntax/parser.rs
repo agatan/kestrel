@@ -384,7 +384,11 @@ impl<'a> Parser<'a> {
             }
             name.push(self.ident()?);
         }
-        self.expect(TokenKind::Semicolon, "';'")?;
+        // `JavaParserUtil.semicolon` of PSI's import statement parser: a missing `;` is an error
+        // on the statement, which is kept; parsing goes on at the next token.
+        if !self.eat(TokenKind::Semicolon) {
+            self.error_here("expected ';'");
+        }
         Ok(ImportDecl {
             kind,
             name,

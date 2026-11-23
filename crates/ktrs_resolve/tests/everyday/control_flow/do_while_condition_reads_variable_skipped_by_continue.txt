@@ -1,0 +1,1 @@
+error: 9:15 [UNINITIALIZED_VARIABLE] Variable 'done' must be initialized.

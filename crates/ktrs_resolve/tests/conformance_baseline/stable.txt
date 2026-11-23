@@ -1,7 +1,4 @@
 # FP/FN/CRASH lines of the conformance suite (scripts/ci/conformance_ratchet.py); `key xCOUNT`.
-CRASH compiler/testData/diagnostics/tests/collectionLiterals/kt81777/inAnnotationDefaults.kt x1
-CRASH compiler/testData/diagnostics/tests/collectionLiterals/kt81777/withDisabledCL.kt x1
-CRASH compiler/testData/diagnostics/tests/lambdaInCallInAnnotation.kt x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/annotations/AnnotationForClassTypeParameter.kt:421 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/annotations/AnnotationForClassTypeParameter.kt:662 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/annotations/AnnotationForFunctionTypeParameter.kt:287 x1
@@ -42,8 +39,6 @@ FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/ComplexG
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/constraints/wrongExpectedTypeForWhen.kt:168 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/constraints/wrongExpectedTypeForWhen.kt:182 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/constraints/wrongExpectedTypeForWhen.kt:70 x1
-FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/flexibleConstraints.kt:245 x1
-FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/flexibleConstraints.kt:460 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/nothingType/returnAsLastStatementInLambda.kt:802 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/pcla/issues/kt59426.kt:164 x2
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/pcla/issues/kt63648.kt:161 x1
@@ -502,10 +497,6 @@ FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/collectionLiterals
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/collectionLiterals/collectionLiteralsDisabled/outerTypeVariableInExpectedType.kt:673 x1
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/compilerCrashInRedCode.kt:87 x1
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/diagnostics/instanceAccessBeforeSuperCallErrorOnRed.kt:95 x1
-FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/evaluate/numberBinaryOperationsInfixCall.kt:200 x1
-FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/evaluate/numberBinaryOperationsInfixCall.kt:291 x1
-FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/evaluate/numberBinaryOperationsInfixCall.kt:380 x1
-FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/evaluate/numberBinaryOperationsInfixCall.kt:465 x1
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/j+k/typeFromGenericFunWithAnnotation.kt:1062 x1
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/j+k/typeFromGenericFunWithAnnotationWithoutWrtHack.kt:1062 x1
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/labels/multipleLabels.kt:563 x1
@@ -531,27 +522,13 @@ FP CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/pcl
 FP CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/pcla/stubTypes/stubTypeReceiverRestriction.kt:1094 x1
 FP CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/pcla/stubTypes/stubTypeReceiverRestriction.kt:1258 x1
 FP CYCLIC_INHERITANCE_HIERARCHY compiler/testData/diagnostics/tests/cyclicHierarchy/cyclicHierarchy.kt:78 x1
-FP ENUM_ENTRY_AS_TYPE compiler/testData/diagnostics/tests/EnumEntryAsType.kt:533 x1
-FP ENUM_ENTRY_AS_TYPE compiler/testData/diagnostics/tests/EnumEntryAsType.kt:644 x1
-FP ENUM_ENTRY_AS_TYPE compiler/testData/diagnostics/tests/enum/ifEnumEntry.kt:124 x1
-FP ENUM_ENTRY_AS_TYPE compiler/testData/diagnostics/tests/enum/isEnumEntry.kt:120 x1
-FP ENUM_ENTRY_AS_TYPE compiler/testData/diagnostics/tests/when/ExhaustiveEnumIs.kt:438 x1
-FP ENUM_ENTRY_AS_TYPE compiler/testData/diagnostics/tests/when/ExhaustiveEnumIs.kt:463 x1
-FP ENUM_ENTRY_AS_TYPE compiler/testData/diagnostics/tests/when/ExhaustiveEnumIs.kt:488 x1
-FP ENUM_ENTRY_AS_TYPE compiler/testData/diagnostics/tests/when/ExhaustiveEnumMixed.kt:521 x1
-FP ENUM_ENTRY_AS_TYPE compiler/testData/diagnostics/tests/when/ExhaustiveEnumMixed.kt:546 x1
 FP FUNCTION_EXPECTED compiler/testData/diagnostics/tests/companionExtensions/implicitInvokeLfDisabled.kt:626 x1
 FP FUNCTION_EXPECTED compiler/testData/diagnostics/tests/delegatedProperty/withInvokes.kt:396 x1
 FP INACCESSIBLE_OUTER_CLASS_RECEIVER compiler/testData/diagnostics/testsWithStdLib/problems/KJKComplexHierarchyNestedLoop.kt:62 x1
 FP INFERRED_TYPE_VARIABLE_INTO_EMPTY_INTERSECTION_WARNING compiler/testData/diagnostics/tests/inference/cannotCompleteResolveNoInfoForParameter.kt:413 x1
 FP INFERRED_TYPE_VARIABLE_INTO_POSSIBLE_EMPTY_INTERSECTION compiler/testData/diagnostics/tests/delegatedProperty/inference/successfulProvideDelegateLeadsToRedGetValue.kt:92 x2
-FP NAMED_PARAMETER_NOT_FOUND compiler/testData/diagnostics/tests/contextParameters/explicit/disabled.kt:238 x1
-FP NAMED_PARAMETER_NOT_FOUND compiler/testData/diagnostics/tests/contextParameters/explicit/disabled.kt:258 x1
-FP NAMED_PARAMETER_NOT_FOUND compiler/testData/diagnostics/tests/contextParameters/explicit/disabled.kt:281 x1
-FP NAMED_PARAMETER_NOT_FOUND compiler/testData/diagnostics/tests/contextParameters/explicit/disabled.kt:290 x1
 FP NAMED_PARAMETER_NOT_FOUND compiler/testData/diagnostics/tests/dynamicTypes/withInvisibleSynthesized.kt:123 x1
 FP NAMED_PARAMETER_NOT_FOUND compiler/testData/diagnostics/tests/dynamicTypes/withInvisibleSynthesized.kt:98 x1
-FP NAMED_PARAMETER_NOT_FOUND compiler/testData/diagnostics/tests/noValueForParameterOfLambda.kt:339 x1
 FP NAMED_PARAMETER_NOT_FOUND compiler/testData/diagnostics/tests/noValueForParameterOfLambda.kt:462 x1
 FP NONE_APPLICABLE compiler/testData/diagnostics/tests/callableReference/function/extensionToSupertype.kt:274 x1
 FP NONE_APPLICABLE compiler/testData/diagnostics/tests/inference/cannotCompleteResolveNoInfoForParameter.kt:413 x1
@@ -563,11 +540,7 @@ FP NONE_APPLICABLE compiler/testData/diagnostics/tests/problems/kt53910.kt:731 x
 FP NONE_APPLICABLE compiler/testData/diagnostics/tests/resolve/nestedCalls/completeTypeInferenceForNestedInNoneApplicable.kt:103 x1
 FP NONE_APPLICABLE compiler/testData/diagnostics/tests/samConversions/arrayAsVarargAfterSamArgumentProhibited.kt:428 x1
 FP NONE_APPLICABLE compiler/testData/diagnostics/tests/samConversions/arrayAsVarargAfterSamArgumentProhibited.kt:596 x1
-FP NOT_A_SUPERTYPE compiler/testData/diagnostics/tests/typealias/typeAliasAsSuperQualifier.kt:469 x1
-FP NOT_A_SUPERTYPE compiler/testData/diagnostics/tests/typealias/typeAliasAsSuperQualifier.kt:518 x1
-FP NOT_A_SUPERTYPE compiler/testData/diagnostics/tests/typealias/typeAliasAsSuperQualifier.kt:814 x1
 FP NO_VALUE_FOR_PARAMETER compiler/testData/diagnostics/tests/dynamicTypes/withInvisibleSynthesized.kt:81 x1
-FP NO_VALUE_FOR_PARAMETER compiler/testData/diagnostics/tests/noValueForParameterOfLambda.kt:329 x1
 FP NO_VALUE_FOR_PARAMETER compiler/testData/diagnostics/tests/noValueForParameterOfLambda.kt:452 x1
 FP UNRESOLVED_IMPORT compiler/testData/diagnostics/tests/illegalCharsInPackageWithDots.kt:26 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/cfg/postponedLambdaInReturn.kt:704 x1
@@ -579,14 +552,6 @@ FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/generics/wildcardInV
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/generics/wildcardInValueParameter.kt:82 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/headerMode/anonymousObjects.kt:171 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/illegalCharsInPackageWithDots.kt:60 x1
-FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/flexibleConstraints.kt:1105 x1
-FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/flexibleConstraints.kt:143 x1
-FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/flexibleConstraints.kt:245 x1
-FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/flexibleConstraints.kt:423 x1
-FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/flexibleConstraints.kt:54 x1
-FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/flexibleConstraints.kt:629 x1
-FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/flexibleConstraints.kt:756 x1
-FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/flexibleConstraints.kt:982 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/pcla/regresssions/exponentialErrorsInCSInitial.kt:479 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/j+k/kt62118.kt:756 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/scopes/kotlinAccessorsLikeFunctionsThrowJavaClass.kt:31 x1
@@ -601,3 +566,4 @@ FP UNSAFE_IMPLICIT_INVOKE_CALL compiler/testData/diagnostics/testsWithStdLib/sma
 FP WRONG_NUMBER_OF_TYPE_ARGUMENTS compiler/testData/diagnostics/tests/generics/RawTypeInIsExpression.kt:158 x1
 FP WRONG_NUMBER_OF_TYPE_ARGUMENTS compiler/testData/diagnostics/tests/generics/RawTypeInIsPattern.kt:204 x1
 FP WRONG_NUMBER_OF_TYPE_ARGUMENTS compiler/testData/diagnostics/testsWithStdLib/regression/ea65206.kt:67 x1
+KOTLINC-CRASH compiler/testData/diagnostics/tests/lambdaInCallInAnnotation.kt x1

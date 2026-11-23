@@ -404,9 +404,19 @@ fn map_inapplicable_candidate_error(host: &dyn ResolutionHost, candidate: &Candi
                 let name = p.ty.attrs().parameter_name.unwrap_or(p.name);
                 Some(d("NO_VALUE_FOR_PARAMETER", qs, vec![name.as_str().to_string()]))
             }
-            ResolutionDiagnostic::NameNotFound { argument, .. } => {
-                let name = argument.wrapper.as_ref().and_then(|w| w.name).map(|n| n.as_str().to_string()).unwrap_or_default();
-                Some(d("NAMED_PARAMETER_NOT_FOUND", atom_source(host, argument, source), vec![name]))
+            ResolutionDiagnostic::NameNotFound { argument, function } => {
+                let argument_name = argument.wrapper.as_ref().and_then(|w| w.name);
+                // The name of a context parameter while explicit context arguments are off.
+                let feature = ktrs_sema::typesystem::LanguageFeature::ExplicitContextArguments;
+                if !host.session().supports(feature)
+                    && argument_name.is_some_and(|n| super::symbol_utils::signature(*function).context_parameters.iter().any(|p| p.name == n))
+                {
+                    let message = crate::checkers::declaration::operator_modifier::unsupported_feature_message(feature);
+                    Some(d("UNSUPPORTED_FEATURE", atom_source(host, argument, source), vec![message]))
+                } else {
+                    let name = argument_name.map(|n| n.as_str().to_string()).unwrap_or_default();
+                    Some(d("NAMED_PARAMETER_NOT_FOUND", atom_source(host, argument, source), vec![name]))
+                }
             }
             ResolutionDiagnostic::NameForAmbiguousParameter { argument } => Some(d("NAME_FOR_AMBIGUOUS_PARAMETER", atom_source(host, argument, source), vec![])),
             ResolutionDiagnostic::InapplicableUnsafeReceiver { actual_type } => Some(inapplicable_nullable_receiver(candidate, *actual_type, source, qs)),

@@ -1,5 +1,4 @@
 # FP/FN/CRASH lines of the conformance suite (scripts/ci/conformance_ratchet.py); `key xCOUNT`.
-CRASH compiler/testData/diagnostics/tests/lambdaInCallInAnnotation.kt x1
 FN ANNOTATION_ARGUMENT_MUST_BE_CONST compiler/testData/diagnostics/tests/annotations/cycleAnnotationOnProperty.kt:169 x1
 FN ANNOTATION_ARGUMENT_MUST_BE_CONST compiler/testData/diagnostics/tests/annotations/cycleAnnotationOnPropertyField.kt:127 x1
 FN ANNOTATION_ARGUMENT_MUST_BE_CONST compiler/testData/diagnostics/tests/annotations/cycleAnnotationOnPropertyField.kt:276 x1
@@ -289,11 +288,6 @@ FN UNINITIALIZED_ENUM_COMPANION compiler/testData/diagnostics/tests/controlFlowA
 FN UNINITIALIZED_ENUM_COMPANION compiler/testData/diagnostics/tests/controlFlowAnalysis/enumCompanionInterdependence.kt:450 x1
 FN UNINITIALIZED_ENUM_COMPANION compiler/testData/diagnostics/tests/enum/referenceToPreviousEnum.kt:345 x1
 FN UNINITIALIZED_ENUM_ENTRY compiler/testData/diagnostics/tests/controlFlowAnalysis/enumEntryAccessInCapturedBlockWithProperAnalysis.kt:1571 x1
-FN UNINITIALIZED_VARIABLE compiler/testData/diagnostics/tests/controlFlowAnalysis/doWhileNotDefined.kt:165 x1
-FN UNINITIALIZED_VARIABLE compiler/testData/diagnostics/tests/controlFlowAnalysis/doWhileNotDefined.kt:451 x1
-FN UNINITIALIZED_VARIABLE compiler/testData/diagnostics/tests/controlFlowAnalysis/doWhileNotDefined.kt:504 x1
-FN UNINITIALIZED_VARIABLE compiler/testData/diagnostics/tests/controlFlowAnalysis/doWhileNotDefined.kt:805 x1
-FN UNINITIALIZED_VARIABLE compiler/testData/diagnostics/tests/controlFlowAnalysis/doWhileNotDefined.kt:814 x1
 FN UNINITIALIZED_VARIABLE compiler/testData/diagnostics/tests/delegatedProperty/recursiveType.kt:142 x1
 FN UNSUPPORTED compiler/testData/diagnostics/tests/classLiteral/typealiases.kt:327 x1
 FN UNSUPPORTED compiler/testData/diagnostics/tests/classLiteral/typealiases.kt:347 x1
@@ -412,6 +406,7 @@ FP UNINITIALIZED_VARIABLE compiler/testData/diagnostics/tests/secondaryConstruct
 FP VIRTUAL_MEMBER_HIDDEN compiler/testData/diagnostics/tests/testsWithJava17/newListMethods.kt:139 x1
 FP VIRTUAL_MEMBER_HIDDEN compiler/testData/diagnostics/tests/testsWithJava17/newListMethods.kt:98 x1
 FP WRONG_MODIFIER_TARGET compiler/testData/diagnostics/testsWithStdLib/properties/backingField/randomWeirdBackingFields.kt:94 x1
+KOTLINC-CRASH compiler/testData/diagnostics/tests/lambdaInCallInAnnotation.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/annotations/JvmSerializableLambdaAnnotation.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/annotations/typeUse/kt46173.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/callableReference/unsupported/syntheticProperties.kt x1
@@ -423,7 +418,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/contextParameters/diagn
 VERDICT missed-error compiler/testData/diagnostics/tests/contextParameters/diagnostics/inapplicableModifier.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/contextParameters/diagnostics/multipleContextParameterLists.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/contextParameters/overloads/OverloadingBySubType.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/controlFlowAnalysis/doWhileNotDefined.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/crashOnPlusAssignInBuildList.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/crvDisabled/disabledChecker.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/dataClassNonPublicConstructor/deprecationPhase1_incompatibleAnnotations.kt x1

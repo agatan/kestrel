@@ -60,6 +60,8 @@ pub enum ConeDiag {
     UnexpectedTypeArguments { part_source: Source },
     /// `ConeSimpleDiagnostic(EnumEntryAsType)`.
     EnumEntryAsType,
+    /// `ConeSimpleDiagnostic(IsEnumEntry)`: an enum entry named in the type of `is`.
+    IsEnumEntry,
     /// `ConeAmbiguityError` with successful candidates.
     Ambiguity(Vec<crate::checkers::context::Sym>),
     /// `ConeSimpleDiagnostic(LoopInSupertype)`.
@@ -117,6 +119,7 @@ pub fn cone_diag_to_diagnostic(r: &Resolver, session: SessionId, file: FileId, s
             e(*part_source, Positioning::TypeArgumentListOfQualifierPart, "TYPE_ARGUMENTS_NOT_ALLOWED", vec!["for type parameters".into()])
         }
         ConeDiag::EnumEntryAsType => e(source, Positioning::SelectorByQualified, "ENUM_ENTRY_AS_TYPE", vec![]),
+        ConeDiag::IsEnumEntry => e(source, Positioning::Default, "IS_ENUM_ENTRY", vec![]),
         // `SYMBOLS_ON_NEXT_LINES`.
         ConeDiag::Ambiguity(candidates) => {
             let rendered = candidates.iter().map(|s| format!("\n{}", crate::checkers::symbol_renderer::symbol(r, session, *s))).collect();
@@ -216,6 +219,9 @@ pub struct TypeResolver<'a> {
     pub expand_type_aliases: bool,
     /// `withBareTypes`: the next user type may omit its type arguments (`x is List`).
     pub bare_types_allowed: bool,
+    /// `withIsOperandOfIsOperator`: the type ref is the right-hand side of `is`/`!is` (not reset
+    /// for its type arguments, as in `FirSpecificTypeResolverTransformer`).
+    pub is_operand_of_is_operator: bool,
     /// Diagnostics of error type refs met so far.
     pub diagnostics: Vec<Diagnostic>,
     /// Resolved classes of the type annotations met so far (`annotationTypeRef` of the
@@ -241,6 +247,7 @@ impl<'a> TypeResolver<'a> {
             body: None,
             expand_type_aliases,
             bare_types_allowed: false,
+            is_operand_of_is_operator: false,
             diagnostics: Vec::new(),
             type_annotation_classes: Vec::new(),
             aliased_annotation_types: Vec::new(),
@@ -457,11 +464,41 @@ impl<'a> TypeResolver<'a> {
                 attrs.flags |= attr_flags::EXACT;
             } else if class_id == ids.annotations.no_infer {
                 attrs.flags |= attr_flags::NO_INFER;
+            } else if class_id == ids.annotations.parameter_name {
+                // `ParameterNameTypeAttribute`: the first annotation wins; its name is read by
+                // `valueParameterName` (`getStringArgument(NAME)`). Only a string literal is read
+                // here: an argument naming a constant has no name until it is evaluated.
+                if attrs.flags & attr_flags::PARAMETER_NAME == 0 {
+                    attrs.flags |= attr_flags::PARAMETER_NAME;
+                    attrs.parameter_name = self.parameter_name_argument(a);
+                }
+                // `ParameterNameTypeAttribute.annotations` keeps every annotation for the
+                // REPEATED_ANNOTATION check, which reads this list.
+                attrs.annotations.push(class_id);
             } else {
                 attrs.annotations.push(class_id);
             }
         }
         attrs
+    }
+
+    /// The string literal passed as `name` to a `@ParameterName` annotation of a type ref.
+    fn parameter_name_argument(&self, annotation: ktrs_sema::hir::ExprId) -> Option<Name> {
+        use ktrs_sema::hir::{ArgumentKind, LiteralValue};
+        let ExprKind::AnnotationCall { arguments, arguments_body, .. } = &self.arena_expr(annotation).kind else { return None };
+        let argument = match arguments.as_slice() {
+            [a] if matches!(a.kind, ArgumentKind::Positional) => a,
+            [a] if matches!(&a.kind, ArgumentKind::Named(n) if n.as_str() == "name") => a,
+            _ => return None,
+        };
+        let expr = match self.body {
+            Some((b, _)) => b.expr(argument.expr),
+            None => self.file.body(*arguments_body).expr(argument.expr),
+        };
+        match &expr.kind {
+            ExprKind::Literal { value: LiteralValue::String(s), .. } => Some(Name::new(s)),
+            _ => None,
+        }
     }
 
     /// Resolves the type of an annotation call (`transformAnnotationCall` of the TYPES phase);
@@ -758,7 +795,9 @@ impl<'a> TypeResolver<'a> {
         // `mapResultToDiagnosticOrNull`.
         let classifier = match symbol {
             Some(CandidateSymbol::Classifier(c)) => c,
-            Some(CandidateSymbol::EnumEntry(_)) => return error(ConeDiag::EnumEntryAsType),
+            Some(CandidateSymbol::EnumEntry(_)) => {
+                return error(if self.is_operand_of_is_operator { ConeDiag::IsEnumEntry } else { ConeDiag::EnumEntryAsType });
+            }
             None => {
                 return match result {
                     TypeResolutionResult::Ambiguity(candidates) => error(ConeDiag::Ambiguity(

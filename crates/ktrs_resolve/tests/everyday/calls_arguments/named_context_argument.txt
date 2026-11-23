@@ -1,0 +1,2 @@
+error: 12:5 [NO_CONTEXT_ARGUMENT] No context argument for 'logger: Logger' found.
+error: 12:20 [UNSUPPORTED_FEATURE] The feature "explicit context arguments" is only available since language version 2.5
