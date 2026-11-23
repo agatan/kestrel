@@ -2219,7 +2219,6 @@ FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/callResolution/eager
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/callResolution/eagerLambdaAnalysis/sumOfCase.kt:413 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/callResolution/eagerLambdaAnalysis/typeVariableInvariantReturnTypeFeatureEnabled.kt:431 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/callableReference/resolve/resolveTwoReferencesAgainstGenerics.kt:136 x1
-FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/cfg/postponedLambdaInReturn.kt:704 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/collectionLiterals/collectionLiteralAsReceiver.kt:148 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/collectionLiterals/collectionLiteralsWithCsrInAnnotaions.kt:1000 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/collectionLiterals/collectionLiteralsWithCsrInAnnotaions.kt:1005 x1

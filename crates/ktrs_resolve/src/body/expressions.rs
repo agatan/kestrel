@@ -628,6 +628,8 @@ impl BodyResolver {
         let mut lambdas = Vec::new();
         let mut stack = vec![call];
         let mut visited = rustc_hash::FxHashSet::default();
+        // The anonymous functions of the tree met so far (a `return` is met after its target).
+        let mut inside: rustc_hash::FxHashSet<ktrs_sema::hir::DeclId> = rustc_hash::FxHashSet::default();
         // The call of which a lambda is an argument.
         let mut owners: rustc_hash::FxHashMap<ExprId, ExprId> = rustc_hash::FxHashMap::default();
         while let Some(e) = stack.pop() {
@@ -635,7 +637,13 @@ impl BodyResolver {
                 continue;
             }
             match self.kind(e) {
+                // `return@l call { }` out of this tree: the returned expression is a return
+                // argument of the lambda `l`, which is still being analyzed. It is resolved in
+                // dependent mode when the return type of `l` is not known yet and completed with
+                // the call `l` is an argument of, which analyzes its lambdas.
+                ExprKind::Return { target: ktrs_sema::hir::ReturnTarget::AnonymousFunction(ktrs_sema::hir::DeclRef::Local(target)), .. } if !inside.contains(target) => {}
                 ExprKind::AnonymousFunction(d) => {
+                    inside.insert(*d);
                     lambdas.push(e);
                     // Calls in the body of an analyzed lambda may hold lambdas of their own.
                     if self.analyzed_lambdas.contains(&(self.body_id, *d)) {

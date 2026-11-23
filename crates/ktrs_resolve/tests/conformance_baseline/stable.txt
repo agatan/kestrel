@@ -537,7 +537,6 @@ FP NONE_APPLICABLE compiler/testData/diagnostics/tests/samConversions/arrayAsVar
 FP NO_VALUE_FOR_PARAMETER compiler/testData/diagnostics/tests/dynamicTypes/withInvisibleSynthesized.kt:81 x1
 FP NO_VALUE_FOR_PARAMETER compiler/testData/diagnostics/tests/noValueForParameterOfLambda.kt:452 x1
 FP UNRESOLVED_IMPORT compiler/testData/diagnostics/tests/illegalCharsInPackageWithDots.kt:26 x1
-FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/cfg/postponedLambdaInReturn.kt:704 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/cyclicHierarchy/cyclicHierarchy.kt:382 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/delegatedProperty/withInvokes.kt:412 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/diagnostics/recursiveProblemWithSyntaxError.kt:55 x1
