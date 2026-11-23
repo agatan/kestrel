@@ -394,9 +394,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/jvm/modules/simpleUseNo
 VERDICT missed-error compiler/testData/diagnostics/tests/jvm/modules/unnamedDependsOnNamed.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/jvm/modules/unnamedDependsOnNamed_allModulePath.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/jvm/modules/unnamedDoesNotReadNotAdded.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/modifiers/const/fromJavaWithNonConstInitializer.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/modifiers/const/kotlinJavaCycle.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/modifiers/const/kt57802.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/multimodule/inaccessibleAnnotationInInferredReturnType.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/operatorsOverloading/equalsInAnonymousObject.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/operatorsOverloading/equalsInEnumEntry.kt x1

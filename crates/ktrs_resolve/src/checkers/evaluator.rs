@@ -393,8 +393,8 @@ impl<'a> Evaluator<'_, 'a> {
                 }
                 match constant(c) {
                     Some(v) => Evaluated(Value::Literal(Some(consts::convert(v, self.type_class(&e))))),
-                    // A Java source constant the Java evaluator did not compute.
-                    None if is_java_source(c) => UNKNOWN,
+                    // A static final field without a constant initializer (JLS 15.29, evaluated
+                    // by the Java model for sources, `ConstantValue` for binaries).
                     None => NotEvaluated(Failure::NotConst, source),
                 }
             }
@@ -679,18 +679,6 @@ fn constant(c: CallableSymbol) -> Option<ConstValue> {
     }
 }
 
-fn is_java_source(c: CallableSymbol) -> bool {
-    let mut c = c;
-    loop {
-        if matches!(c.data().origin, Origin::JavaSource { .. }) {
-            return true;
-        }
-        match c.data().original {
-            Some(o) => c = o,
-            None => return false,
-        }
-    }
-}
 
 fn is_const(ctx: &CheckerContext<'_>, c: CallableSymbol) -> bool {
     crate::checkers::symbol_renderer::callable_status(ctx.r, c).has(sf::CONST)

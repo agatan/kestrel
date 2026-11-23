@@ -93,7 +93,9 @@ pub fn const_property_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, report
 
 /// `canBeUsedForConstVal`: non-null primitives, unsigned types and `String`.
 fn can_be_used_for_const_val(t: ktrs_sema::types::TypeId) -> bool {
-    if t.is_marked_nullable() || t.is_flexible() {
+    // `with(lowerBoundIfFlexible())`: a Java field of type `String!` is a `String`.
+    let t = t.lower_bound_if_flexible();
+    if t.is_marked_nullable() {
         return false;
     }
     let ids = standard_class_ids();
