@@ -299,15 +299,12 @@ FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/contextSensitiveRe
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/exceptions/illegalSelectorWithLambdaInReceiverAndSelector.kt:154 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/exceptions/unresolvedTypeWithIllegalSelector.kt:122 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/generics/wildcardInValueParameter.kt:59 x1
-FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/ComplexGenericTypeMismatchInGenericLambdaReturnPosition.kt:324 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/constraints/wrongExpectedTypeForWhen.kt:168 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/constraints/wrongExpectedTypeForWhen.kt:182 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/constraints/wrongExpectedTypeForWhen.kt:70 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/nothingType/returnAsLastStatementInLambda.kt:802 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/pcla/issues/kt59426.kt:164 x2
-FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/pcla/issues/kt63648.kt:161 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/pcla/issues/kt74819f.kt:140 x1
-FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/pcla/multiLambdaRestriction.kt:518 x2
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/pcla/noCompilerAssertionInAttemptToSemifixLowerVariablesOnlyConstraints.kt:3157 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/pcla/regresssions/exponentialErrorsInCSInitial.kt:1099 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/pcla/regresssions/exponentialErrorsInCSInitial.kt:1110 x1
