@@ -434,9 +434,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/funInterface/funInterfa
 VERDICT missed-error compiler/testData/diagnostics/tests/funInterface/functionDelegateClashOnJvm.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/generics/innerClasses/implicitArguments/inStaticScope.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/inference/pcla/assignmentOperatorAmbiguity.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/inference/pcla/issues/kt59426.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/inference/pcla/issues/kt63648.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/inference/pcla/multiLambdaRestriction.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/inline/accessingPublicValThroughAnonymousObject.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/inline/exposingPackagePrivateTypeInInternal.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/inlineClasses/jvmExposeBoxed/jvmName.kt x1

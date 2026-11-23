@@ -9,6 +9,7 @@ annotations/lambda_in_array_default_of_annotation: missed error: 2:48 [ARGUMENT_
 class_kinds/object_called_like_constructor: message error: 8:34 [UNRESOLVED_REFERENCE]
 classes_inheritance/extending_object: message error: 8:22 [UNRESOLVED_REFERENCE]
 generics/inferred_type_violates_bound: message error: 8:16 [ARGUMENT_TYPE_MISMATCH]
+lambdas/extension_on_builder_element_of_other_type: missed error: 19:9 [ARGUMENT_TYPE_MISMATCH]
 operators_conventions/comparison_without_compare_to: message error: 6:50 [UNRESOLVED_REFERENCE]
 overrides_modifiers/getter_clashes_with_property: missed error: 4:14 [CONFLICTING_JVM_DECLARATIONS]
 overrides_modifiers/getter_clashes_with_property: missed error: 5:5 [CONFLICTING_JVM_DECLARATIONS]

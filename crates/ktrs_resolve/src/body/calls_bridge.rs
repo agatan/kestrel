@@ -582,12 +582,17 @@ impl BodyResolver {
         if self.is_synthetic_call(e) {
             return self.apply_synthetic_call_write(e, c);
         }
+        // A call inside a PCLA lambda is written again when the builder call is completed: its
+        // callee may already be the error reference of the first writing, which has the same
+        // name and source.
         let name = match self.callee_of(e) {
-            Some(Reference::WithCandidate { name, .. }) | Some(Reference::Named { name, .. }) | Some(Reference::ResolvedNamed { name, .. }) => *name,
+            Some(Reference::WithCandidate { name, .. }) | Some(Reference::Named { name, .. }) | Some(Reference::ResolvedNamed { name, .. }) | Some(Reference::ConeError { name, .. }) => *name,
+            Some(Reference::ResolvedError(r)) => r.name,
             _ => c.candidate.call_info.name,
         };
         let source = match self.callee_of(e) {
-            Some(Reference::WithCandidate { source, .. }) | Some(Reference::Named { source, .. }) | Some(Reference::ResolvedNamed { source, .. }) => *source,
+            Some(Reference::WithCandidate { source, .. }) | Some(Reference::Named { source, .. }) | Some(Reference::ResolvedNamed { source, .. }) | Some(Reference::ConeError { source, .. }) => *source,
+            Some(Reference::ResolvedError(r)) => r.source,
             _ => Source::NONE,
         };
         let previous_error = match self.callee_of(e) {

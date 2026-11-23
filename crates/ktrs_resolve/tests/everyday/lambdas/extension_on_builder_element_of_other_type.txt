@@ -1,0 +1,2 @@
+error: 19:9 [ARGUMENT_TYPE_MISMATCH] Argument type mismatch: actual type is 'Invoice', but 'Receipt' was expected.
+error: 19:16 [UNRESOLVED_REFERENCE_WRONG_RECEIVER] Candidate 'fun Receipt.print(): Unit' is inapplicable because of a receiver type mismatch.
