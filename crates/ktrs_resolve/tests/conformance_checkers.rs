@@ -389,6 +389,7 @@ const FACTORIES: &[&str] = &[
     "OPT_IN_USAGE",
     "OPT_IN_USAGE_ERROR",
     "OPT_IN_OVERRIDE",
+    "JAVA_CLASS_INHERITS_KT_PRIVATE_CLASS",
     "DATA_CLASS_CONSISTENT_COPY_WRONG_ANNOTATION_TARGET",
     "DATA_CLASS_CONSISTENT_COPY_AND_EXPOSED_COPY_ARE_INCOMPATIBLE_ANNOTATIONS",
     "REDUNDANT_ANNOTATION",
@@ -806,6 +807,8 @@ fn scored_factories_are_unique() {
 /// The factories scored in cases with Java sources: the Java-dependent JVM checkers. Other
 /// factories are not scored there (those cases were skipped before the JVM checkers were ported).
 const JAVA_FACTORIES: &[&str] = &[
+    // FirJavaClassInheritsKtPrivateClass{Expression,Declaration}Checker
+    "JAVA_CLASS_INHERITS_KT_PRIVATE_CLASS",
     // FirRepeatableAnnotationChecker
     "REPEATED_ANNOTATION_WITH_CONTAINER",
     "REPEATABLE_ANNOTATION_HAS_NESTED_CLASS_NAMED_CONTAINER_ERROR",

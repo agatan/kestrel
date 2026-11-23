@@ -360,8 +360,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/delegation/Delegation_D
 VERDICT missed-error compiler/testData/diagnostics/tests/delegation/Delegation_DifferentGenerics_MultipleDelegation_After.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/delegation/Delegation_DifferentGenerics_RawType_After.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/destructuring/parensShortFormWithInitializerWithoutLf.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/diagnostics/javaInheritsPrivateKtClass2.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/diagnostics/javaInheritsPrivateKtClassEnabled.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/inference/pcla/assignmentOperatorAmbiguity.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/inference/pcla/bothReceiverAndValueParameterNotFixed.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/inference/pcla/issues/kt59426.kt x1
@@ -371,8 +369,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/inline/accessingPublicV
 VERDICT missed-error compiler/testData/diagnostics/tests/inline/exposingPackagePrivateTypeInInternal.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/inlineClasses/jvmExposeBoxed/jvmName.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/inlineClasses/jvmExposeBoxed/kt85086.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/j+k/invisibleFake.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/j+k/invisibleFake2.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/j+k/kt79138_javaClassAnnotatedWithMetadata/differentModulesWithKind.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/j+k/missingTypeOfParameterInFakeOverride_2.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/j+k/samByProjectedType/javaSamTypeWithRecursionInBounds.kt x1

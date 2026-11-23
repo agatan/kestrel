@@ -26,7 +26,7 @@ pub fn jvm_checkers() -> Checkers {
         },
         types: TypeCheckers { type_ref: vec![jvm_names::functional_type_parameter_checker, super::expression::jvm_module_accessibility::jvm_module_accessibility_type_checker] },
         expressions: ExpressionCheckers {
-            basic: vec![jvm_declarations::strictfp_object_literal_checker, super::expression::reflection_api::reflection_api_call_checker, super::expression::protected_companion::protected_in_super_class_companion_call_checker],
+            basic: vec![super::expression::java_inherits_kt_private_class::java_class_inherits_kt_private_class_checker, jvm_declarations::strictfp_object_literal_checker, super::expression::reflection_api::reflection_api_call_checker, super::expression::protected_companion::protected_in_super_class_companion_call_checker],
             qualified_access_expression: vec![super::expression::jvm_module_accessibility::jvm_module_accessibility_qualified_access_checker],
             resolved_qualifier: vec![super::expression::jvm_module_accessibility::jvm_module_accessibility_resolved_qualifier_checker],
             annotation_call: vec![super::expression::java_annotations::java_annotations_checker],
