@@ -684,9 +684,6 @@ FN NONE_APPLICABLE compiler/testData/diagnostics/tests/collectionLiterals/collec
 FN NONE_APPLICABLE compiler/testData/diagnostics/tests/contextSensitiveResolutionUsingExpectedType/typePosition/ambiguouslyImportedInvisible.kt:259 x1
 FN NONE_APPLICABLE compiler/testData/diagnostics/tests/dynamicTypes/withInvisibleSynthesized.kt:81 x1
 FN NONE_APPLICABLE compiler/testData/diagnostics/tests/multimodule/hiddenClass/deprecatedHiddenMultipleClasses.kt:49 x2
-FN NONE_APPLICABLE compiler/testData/diagnostics/tests/smartCasts/objectLiterals/captured.kt:427 x1
-FN NONE_APPLICABLE compiler/testData/diagnostics/tests/smartCasts/smartcastToNothingAfterCheckingForNull.kt:195 x1
-FN NONE_APPLICABLE compiler/testData/diagnostics/tests/smartCasts/smartcastToNothingAfterCheckingForNull.kt:253 x1
 FN NO_VALUE_FOR_PARAMETER compiler/testData/diagnostics/tests/annotatedPackageQualifiers.kt:359 x1
 FN NO_VALUE_FOR_PARAMETER compiler/testData/diagnostics/tests/annotatedPackageQualifiers.kt:392 x1
 FN NO_VALUE_FOR_PARAMETER compiler/testData/diagnostics/tests/annotatedPackageQualifiers.kt:669 x1
@@ -1876,9 +1873,6 @@ FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/j+k/typeFromGeneri
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/labels/multipleLabels.kt:563 x1
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/labels/multipleLabels.kt:579 x1
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/samConversions/arrayAsVarargAfterSamArgumentProhibited.kt:609 x1
-FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/smartCasts/objectLiterals/captured.kt:429 x1
-FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/smartCasts/smartcastToNothingAfterCheckingForNull.kt:197 x1
-FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/smartCasts/smartcastToNothingAfterCheckingForNull.kt:255 x1
 FP CANNOT_INFER_IT_PARAMETER_TYPE compiler/testData/diagnostics/tests/callResolution/eagerLambdaAnalysis/multipleLambdaArgumentsSkipGroups.kt:1100 x1
 FP CANNOT_INFER_IT_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/inferenceForkRegression.kt:1136 x1
 FP CANNOT_INFER_IT_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/inferenceForkRegressionSimple.kt:821 x1
