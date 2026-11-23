@@ -356,9 +356,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/contextParameters/overl
 VERDICT missed-error compiler/testData/diagnostics/tests/crashOnPlusAssignInBuildList.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/dataClasses/missingDependencyInSupertype.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/delegatedProperty/inference/successfulProvideDelegateLeadsToRedGetValue.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/delegation/Delegation_DifferentGenerics_Intersection_After.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/delegation/Delegation_DifferentGenerics_MultipleDelegation_After.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/delegation/Delegation_DifferentGenerics_RawType_After.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/destructuring/parensShortFormWithInitializerWithoutLf.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/inference/pcla/assignmentOperatorAmbiguity.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/inference/pcla/bothReceiverAndValueParameterNotFixed.kt x1

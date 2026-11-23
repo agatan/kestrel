@@ -389,6 +389,8 @@ const FACTORIES: &[&str] = &[
     "OPT_IN_USAGE",
     "OPT_IN_USAGE_ERROR",
     "OPT_IN_OVERRIDE",
+    "IMPLEMENTATION_BY_DELEGATION_WITH_DIFFERENT_GENERIC_SIGNATURE_ERROR",
+    "IMPLEMENTATION_BY_DELEGATION_WITH_DIFFERENT_GENERIC_SIGNATURE_WARNING",
     "JAVA_CLASS_INHERITS_KT_PRIVATE_CLASS",
     "DATA_CLASS_CONSISTENT_COPY_WRONG_ANNOTATION_TARGET",
     "DATA_CLASS_CONSISTENT_COPY_AND_EXPOSED_COPY_ARE_INCOMPATIBLE_ANNOTATIONS",
@@ -807,6 +809,8 @@ fn scored_factories_are_unique() {
 /// The factories scored in cases with Java sources: the Java-dependent JVM checkers. Other
 /// factories are not scored there (those cases were skipped before the JVM checkers were ported).
 const JAVA_FACTORIES: &[&str] = &[
+    "IMPLEMENTATION_BY_DELEGATION_WITH_DIFFERENT_GENERIC_SIGNATURE_ERROR",
+    "IMPLEMENTATION_BY_DELEGATION_WITH_DIFFERENT_GENERIC_SIGNATURE_WARNING",
     // FirJavaClassInheritsKtPrivateClass{Expression,Declaration}Checker
     "JAVA_CLASS_INHERITS_KT_PRIVATE_CLASS",
     // FirRepeatableAnnotationChecker

@@ -21,7 +21,7 @@ pub fn jvm_checkers() -> Checkers {
             property: vec![jn::property_java_nullability_warning_checker, jvm_annotations::jvm_field_applicability_checker, jvm_declarations::synchronized_annotation_checker, jvm_declarations::overloads_checker, jvm_declarations::jvm_synthetic_applicability_checker],
             regular_class: vec![super::declaration::value_class::jvm_inline_applicability_checker],
             class_like: vec![super::declaration::conflicts::jvm_conflicts_checker],
-            class: vec![super::declaration::property_hides_java_field::property_hides_java_field_checker, jvm_declarations::strictfp_applicability_checker],
+            class: vec![super::declaration::property_hides_java_field::property_hides_java_field_checker, jvm_declarations::implementation_by_delegation_with_different_generic_signature_checker, jvm_declarations::strictfp_applicability_checker],
             ..Default::default()
         },
         types: TypeCheckers { type_ref: vec![jvm_names::functional_type_parameter_checker, super::expression::jvm_module_accessibility::jvm_module_accessibility_type_checker] },

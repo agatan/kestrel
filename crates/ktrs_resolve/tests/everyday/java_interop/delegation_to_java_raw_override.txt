@@ -1,0 +1,1 @@
+error: usage.kt:2:22 [IMPLEMENTATION_BY_DELEGATION_WITH_DIFFERENT_GENERIC_SIGNATURE_ERROR] The function 'fun <T : Any!> load(): (Mutable)List<T!>!' defined in 'Source' from an interface is generic, but the function 'fun load(): (MutableList<Any?>..List<*>?)' defined in 'RawSource' from a delegate is not.

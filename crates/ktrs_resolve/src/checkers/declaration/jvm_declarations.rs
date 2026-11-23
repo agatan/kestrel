@@ -434,3 +434,81 @@ pub fn unsupported_synthetic_callable_reference_checker(ctx: &CheckerContext<'_>
         reporter.report(*source, "UNSUPPORTED_FEATURE", vec!["The feature \"references to synthetic java properties\" is unsupported.".into()]);
     }
 }
+
+/// `FirImplementationByDelegationWithDifferentGenericSignatureChecker`: a generic interface
+/// function implemented by delegation to an object whose function overriding it is not generic
+/// (a Java raw override).
+pub fn implementation_by_delegation_with_different_generic_signature_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, reporter: &mut Reporter<'_>) {
+    use crate::member_scopes::{self, OverriddenKind, ProcessorAction};
+    let (DeclKind::Class(k) | DeclKind::AnonymousObject(k)) = &d.decl.kind else { return };
+    if k.delegate_fields.is_empty() {
+        return;
+    }
+    let Some(class) = d.class() else { return };
+    let Some(phase) = ctx.bodies.phase() else { return };
+    if crate::checkers::declaration::overrides::reaches_itself(ctx, class) {
+        return;
+    }
+    let ss = phase.scope_session(ctx.session);
+    let scope = ss.unsubstituted_scope(class);
+    // The scopes of the delegate expressions' types, with the supertype ref they implement.
+    let fields: Vec<(member_scopes::ScopeRef, ktrs_sema::hir::Source)> = k
+        .delegate_fields
+        .iter()
+        .filter_map(|&(index, field)| {
+            let DeclKind::Field { initializer, .. } = &d.arena.decl(field).kind else { return None };
+            let ty = crate::checkers::expression::type_mismatch::code_root(ctx, d.arena, *initializer)?.ty()?;
+            let delegate_class = crate::checkers::helpers::class_symbol(ctx, ty)?;
+            let source = d.arena.type_ref(*k.super_types.get(index as usize)?).source;
+            Some((ss.unsubstituted_scope(delegate_class), source))
+        })
+        .collect();
+    let mut names: Vec<_> = scope.callable_names().iter().copied().collect();
+    names.sort_by_key(|n| n.as_str());
+    for name in names {
+        let mut delegated: Vec<CallableSymbol> = Vec::new();
+        scope.process_callables_by_name_once(name, &mut |s: CallableSymbol| {
+            if s.kind() == ktrs_sema::symbols::CallableKind::Function && member_scopes::is_delegated(s) && !member_scopes::is_intersection_override(s) {
+                delegated.push(s);
+            }
+        });
+        for symbol in delegated {
+            // `delegatedWrapperData.wrapped`.
+            let Some(wrapped) = symbol.data().original else { continue };
+            if wrapped.data().type_parameters.is_empty() {
+                continue;
+            }
+            let generic = member_scopes::unwrap_fake_overrides(wrapped);
+            let mut reported = false;
+            for (field_scope, source) in &fields {
+                if reported {
+                    break;
+                }
+                let mut candidates: Vec<CallableSymbol> = Vec::new();
+                field_scope.process_callables_by_name_once(name, &mut |c: CallableSymbol| {
+                    if c.kind() == ktrs_sema::symbols::CallableKind::Function && c.data().type_parameters.is_empty() {
+                        candidates.push(c);
+                    }
+                });
+                for clashed in candidates {
+                    if reported {
+                        break;
+                    }
+                    member_scopes::prewarm(*field_scope, OverriddenKind::Function, name);
+                    member_scopes::process_all_overridden(*field_scope, OverriddenKind::Function, clashed, &mut |overridden| {
+                        if member_scopes::unwrap_fake_overrides(overridden) == generic {
+                            reported = true;
+                            ProcessorAction::Stop
+                        } else {
+                            ProcessorAction::Next
+                        }
+                    });
+                    if reported {
+                        let render = |c: CallableSymbol| crate::checkers::symbol_renderer::symbol_with_containing_declaration(ctx.r, ctx.session, Sym::Callable(c));
+                        reporter.report_deprecation(*source, "IMPLEMENTATION_BY_DELEGATION_WITH_DIFFERENT_GENERIC_SIGNATURE", vec![render(wrapped), render(clashed)], ctx.language());
+                    }
+                }
+            }
+        }
+    }
+}
