@@ -34,7 +34,7 @@ use super::jvm_signatures::{
     is_builtin_special_property_short_name, is_same_as_builtin_method_with_erased_value_parameters, is_same_as_renamed_in_jvm_builtin,
     jvm_descriptor_without_return, jvm_name_of_renamed_built_in, ERASED_COLLECTION_PARAMETER_NAMES,
 };
-use super::scopes::{JavaClassUseSiteMemberScope, JavaOverrideChecker, MembersEntry, Results};
+use super::scopes::{AccessorScope, JavaClassUseSiteMemberScope, JavaOverrideChecker, MembersEntry, Results};
 use super::synthetic::{possible_get_method_names, property_names_candidates_by_accessor_name, set_method_name};
 use crate::member_scopes::concurrent::{leak, leak_slice};
 use crate::member_scopes::intersection::{MembersByScope, ResultOfIntersection};
@@ -375,10 +375,18 @@ impl JavaClassUseSiteMemberScope {
         if getter_matches && !is_var {
             return true;
         }
-        if !is_var {
+        if !accessor_descriptors.iter().any(|(_, s)| s.as_deref() == Some(current.as_str())) {
             return false;
         }
-        accessor_descriptors.iter().any(|(_, s)| s.as_deref() == Some(current.as_str())) || getter_matches
+        // The function is one accessor of a `var`: it is the property's override only together
+        // with the other accessor of this scope, of the same modality.
+        let (getter_override, setter_override) = if getter_matches {
+            (Some(f), self.find_setter_override(property, AccessorScope::UseSite))
+        } else {
+            (self.find_getter_override(property, AccessorScope::UseSite), Some(f))
+        };
+        let modality = |c: Option<CallableSymbol>| c.map(|c| crate::member_scopes::status(c).modality);
+        modality(getter_override) == modality(setter_override)
     }
 
     /// `getJvmMethodNameIfSpecial` for properties (`ClassicBuiltinSpecialProperties`): `size` for

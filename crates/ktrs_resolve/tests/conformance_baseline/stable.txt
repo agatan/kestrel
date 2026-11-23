@@ -540,9 +540,6 @@ FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/generics/wildcardInV
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/headerMode/anonymousObjects.kt:171 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/illegalCharsInPackageWithDots.kt:60 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/pcla/regresssions/exponentialErrorsInCSInitial.kt:479 x1
-FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/j+k/kt62118.kt:756 x1
-FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/scopes/kotlinAccessorsLikeFunctionsThrowJavaClass.kt:31 x1
-FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/scopes/kotlinAccessorsLikeFunctionsThrowJavaClass.kt:48 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/thisAndSuper/Super.kt:973 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/typealias/innerTypeAliasConstructor.kt:329 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/typealias/innerTypeAliasConstructor.kt:716 x1

@@ -1,0 +1,2 @@
+error: Settings.kt:7:11 [UNRESOLVED_REFERENCE] Unresolved reference 'setTitle' on receiver of type 'TrimmedSettings'.
+error: Settings.kt:8:18 [UNRESOLVED_REFERENCE] Unresolved reference 'getTitle' on receiver of type 'TrimmedSettings'.

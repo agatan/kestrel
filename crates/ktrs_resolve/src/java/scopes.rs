@@ -577,6 +577,17 @@ pub(super) struct MembersEntry {
     pub(super) from_supertypes: Results,
 }
 
+/// The scope `findGetterOverride` / `findSetterOverride` read the accessor candidates from.
+#[derive(Clone, Copy)]
+pub(super) enum AccessorScope {
+    /// `declaredMemberScope`.
+    Declared,
+    /// One of `superTypeScopes`.
+    Super(ScopeRef),
+    /// The use-site scope itself (`this@JavaClassUseSiteMemberScope`).
+    UseSite,
+}
+
 /// `JavaClassUseSiteMemberScope` (fast path only, see the module docs).
 pub struct JavaClassUseSiteMemberScope {
     pub class: ClassSymbol,
@@ -722,15 +733,26 @@ impl JavaClassUseSiteMemberScope {
         !has_kotlin_super(self, self.class, &mut FxHashSet::default())
     }
 
-    fn create_override_property(&self, property: CallableSymbol, scope: Option<ScopeRef>) -> Option<CallableSymbol> {
+    /// `FirPropertySymbol.findGetterOverride(scope)`.
+    pub(super) fn find_getter_override(&self, property: CallableSymbol, scope: AccessorScope) -> Option<CallableSymbol> {
         let getter_name = if self.can_use_special_getters() {
             self.builtin_special_property_getter_name(property).map(|name| name.as_str().to_owned())
         } else {
             None
         }.unwrap_or_else(|| getter_name(property.name()));
-        let getter = self.find_accessor_override(property, &getter_name, 0, scope)?;
+        self.find_accessor_override(property, &getter_name, 0, scope)
+    }
+
+    /// `FirPropertySymbol.findSetterOverride(scope)`.
+    pub(super) fn find_setter_override(&self, property: CallableSymbol, scope: AccessorScope) -> Option<CallableSymbol> {
+        self.find_accessor_override(property, &setter_name(property.name()), 1, scope)
+    }
+
+    fn create_override_property(&self, property: CallableSymbol, scope: Option<ScopeRef>) -> Option<CallableSymbol> {
+        let accessor_scope = scope.map_or(AccessorScope::Declared, AccessorScope::Super);
+        let getter = self.find_getter_override(property, accessor_scope)?;
         let setter = if property.data().status.get().is_some_and(|s| s.has(sf::IS_VAR)) {
-            let setter = self.find_accessor_override(property, &setter_name(property.name()), 1, scope)?;
+            let setter = self.find_setter_override(property, accessor_scope)?;
             if crate::member_scopes::status(setter).modality != crate::member_scopes::status(getter).modality {
                 return None;
             }
@@ -750,17 +772,17 @@ impl JavaClassUseSiteMemberScope {
     /// `findGetterOverride` (`extra_params == 0`) / `findSetterOverride` (`extra_params == 1`): the
     /// receiver and the context parameters of the property are leading value parameters of the
     /// Java accessor (`checkValueParameters`, compared by their JVM descriptors).
-    fn find_accessor_override(&self, property: CallableSymbol, name: &str, extra_params: usize, scope: Option<ScopeRef>) -> Option<CallableSymbol> {
+    fn find_accessor_override(&self, property: CallableSymbol, name: &str, extra_params: usize, scope: AccessorScope) -> Option<CallableSymbol> {
         let env = self.cx.ss.env;
         let sig = property.data().signature.get()?;
         let receivers: Vec<TypeId> = sig.context_parameters.iter().map(|p| p.ty).chain(sig.receiver).collect();
         let property_type = property.data().return_type.get().copied();
         let ctx = TypeContext::new(env);
         let mut candidates = Vec::new();
-        if let Some(scope) = scope {
-            scope.process_functions_by_name(Name::new(name), &mut |c| candidates.push(c));
-        } else {
-            candidates.extend_from_slice(self.declared(Name::new(name)));
+        match scope {
+            AccessorScope::Super(scope) => scope.process_functions_by_name(Name::new(name), &mut |c| candidates.push(c)),
+            AccessorScope::Declared => candidates.extend_from_slice(self.declared(Name::new(name))),
+            AccessorScope::UseSite => candidates.extend_from_slice(self.entry(Name::new(name), OverriddenKind::Function).members),
         }
         candidates.into_iter().find(|c| {
             let Some(csig) = c.data().signature.get() else { return false };

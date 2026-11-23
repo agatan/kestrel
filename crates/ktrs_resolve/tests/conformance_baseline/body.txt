@@ -2906,12 +2906,9 @@ FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/kt49658Str
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/pcla/issues/kt74819d.kt:242 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/pcla/nestedLambdasWithOverloadResolutionByReturnType.kt:337 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/pcla/regresssions/exponentialErrorsInCSInitial.kt:479 x1
-FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/j+k/kt62118.kt:756 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/overloadResolution/discriminateSuspendFunctionTypeBefore.latestLV.kt:950 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/properties/kt56707.kt:194 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/resolve/redCodeInOverloadByLambdaReturnTypeLambda.latestLV.kt:169 x1
-FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/scopes/kotlinAccessorsLikeFunctionsThrowJavaClass.kt:31 x1
-FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/scopes/kotlinAccessorsLikeFunctionsThrowJavaClass.kt:48 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/thisAndSuper/Super.kt:973 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/typeArguments/inGenericTypealiasToObject.kt:704 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/typeArguments/inGenericTypealiasToObject.kt:779 x1
