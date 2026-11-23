@@ -46,6 +46,22 @@ pub fn code_root<'a>(ctx: &CheckerContext<'a>, arena: Arena<'a>, code: ktrs_sema
 /// `FirInitializerTypeMismatchChecker`.
 pub fn initializer_type_mismatch_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, reporter: &mut Reporter<'_>) {
     let DeclKind::Property(p) = &d.decl.kind else { return };
+    // `declaration.backingField?.let { checkInitializerOf(it) }`: an explicit field with a type.
+    if let Some(field_id) = p.backing_field {
+        let field = d.arena.decl(field_id);
+        if let DeclKind::BackingField { is_default: false, type_ref, initializer: Some(code), .. } = &field.kind {
+            let field_type = d.arena.type_ref(*type_ref).ty.or_else(|| match ctx.symbol_of(d.arena, field_id) {
+                Some(Sym::Callable(f)) => f.data().return_type.get().copied(),
+                _ => None,
+            });
+            let declared = !matches!(d.arena.type_ref(*type_ref).kind, ktrs_sema::hir::TypeRefKind::Implicit);
+            if let (true, Some(field_type), Some(initializer)) = (declared, field_type, code_root(ctx, d.arena, *code)) {
+                if !matches!(initializer.expr.kind, ExprKind::Error { .. } | ExprKind::ComponentCall { .. }) && !field.source.node.is_none() {
+                    check_type_mismatch(ctx, field_type, None, initializer, field.source, true, reporter);
+                }
+            }
+        }
+    }
     if !d.arena.type_ref(p.return_type).source.is_real() {
         return;
     }

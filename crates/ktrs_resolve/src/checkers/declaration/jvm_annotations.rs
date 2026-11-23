@@ -101,6 +101,9 @@ pub fn jvm_field_applicability_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_
             return;
         }
         message
+    } else if p.backing_field.is_some_and(|f| matches!(d.arena.decl(f).kind, DeclKind::BackingField { is_default: false, .. })) {
+        // `hasExplicitBackingField` (the message as kotlinc 2.4.21 prints it).
+        "@JvmField cannot be applied to a property with an explicit backing fields"
     } else {
         return;
     };
