@@ -35,14 +35,11 @@ FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/collectionLiterals
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/exceptions/illegalSelectorWithLambdaInReceiverAndSelector.kt:154 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/exceptions/unresolvedTypeWithIllegalSelector.kt:122 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/generics/wildcardInValueParameter.kt:59 x1
-FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/ComplexGenericTypeMismatchInGenericLambdaReturnPosition.kt:324 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/constraints/wrongExpectedTypeForWhen.kt:168 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/constraints/wrongExpectedTypeForWhen.kt:182 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/constraints/wrongExpectedTypeForWhen.kt:70 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/nothingType/returnAsLastStatementInLambda.kt:802 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/pcla/issues/kt59426.kt:164 x2
-FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/pcla/issues/kt63648.kt:161 x1
-FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/pcla/multiLambdaRestriction.kt:518 x2
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/pcla/regresssions/exponentialErrorsInCSInitial.kt:1099 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/pcla/regresssions/exponentialErrorsInCSInitial.kt:1110 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/pcla/regresssions/exponentialErrorsInCSInitial.kt:1474 x1
@@ -104,7 +101,6 @@ FN CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/can
 FN CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/cannotCompleteResolveNoInfoForParameter.kt:418 x1
 FN CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/pcla/invalidateKeys.kt:214 x1
 FN CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/pcla/issues/kt49263.kt:165 x1
-FN CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/pcla/issues/kt56949.kt:161 x1
 FN CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/pcla/regresssions/exponentialErrorsInCSInitial.kt:969 x1
 FN CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/pcla/stubTypes/stubTypeReceiverRestriction.kt:218 x1
 FN CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/pcla/stubTypes/stubTypeReceiverRestriction.kt:345 x1
@@ -133,7 +129,6 @@ FN CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/typealias/typ
 FN CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/typealias/typeAliasConstructorCrazyProjections.kt:447 x1
 FN CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/typealias/typeAliasConstructorCrazyProjections.kt:453 x1
 FN CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/testsWithStdLib/pcla/typeVariableShouldNotBeFixed.kt:302 x1
-FN CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/testsWithStdLib/pcla/upperBoundViolation.kt:257 x1
 FN CANNOT_INFER_VALUE_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/lambdasWithExplicitParametersViaReceiversFeatureDisabled.kt:328 x1
 FN CANNOT_INFER_VALUE_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/lambdasWithExplicitParametersViaReceiversFeatureDisabled.kt:619 x1
 FN CANNOT_INFER_VALUE_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/lambdasWithExplicitParametersViaReceiversFeatureDisabled.kt:670 x1
@@ -268,7 +263,6 @@ FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/contextParameters/di
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/contextParameters/diagnostics/danglingContextParameterAndAnnotations.kt:468 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/contextParameters/diagnostics/danglingContextParameterAndAnnotations.kt:556 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/contextParameters/diagnostics/danglingContextParameterAndAnnotations.kt:598 x1
-FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/crashOnPlusAssignWithUnresolvedInBuildList.kt:158 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/declarationChecks/localVariablesWithTypeParameters_1_4.kt:143 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/deprecated/javaDeprecatedHidden.kt:128 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/deprecated/javaDeprecatedHidden.kt:23 x1
@@ -537,7 +531,6 @@ FP NONE_APPLICABLE compiler/testData/diagnostics/tests/samConversions/arrayAsVar
 FP NO_VALUE_FOR_PARAMETER compiler/testData/diagnostics/tests/dynamicTypes/withInvisibleSynthesized.kt:81 x1
 FP NO_VALUE_FOR_PARAMETER compiler/testData/diagnostics/tests/noValueForParameterOfLambda.kt:452 x1
 FP UNRESOLVED_IMPORT compiler/testData/diagnostics/tests/illegalCharsInPackageWithDots.kt:26 x1
-FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/cfg/postponedLambdaInReturn.kt:704 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/cyclicHierarchy/cyclicHierarchy.kt:382 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/delegatedProperty/withInvokes.kt:412 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/diagnostics/recursiveProblemWithSyntaxError.kt:55 x1

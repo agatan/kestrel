@@ -1,0 +1,1 @@
+error: 6:9 [BUILDER_INFERENCE_STUB_RECEIVER] The type of a receiver hasn't been inferred yet. Specify type argument for generic parameter 'E' of 'buildList' explicitly.

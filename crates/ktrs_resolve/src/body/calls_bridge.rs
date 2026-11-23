@@ -582,20 +582,30 @@ impl BodyResolver {
         if self.is_synthetic_call(e) {
             return self.apply_synthetic_call_write(e, c);
         }
+        // A call inside a PCLA lambda is written again when the builder call is completed: its
+        // callee may already be the error reference of the first writing, which has the same
+        // name and source.
         let name = match self.callee_of(e) {
-            Some(Reference::WithCandidate { name, .. }) | Some(Reference::Named { name, .. }) | Some(Reference::ResolvedNamed { name, .. }) => *name,
+            Some(Reference::WithCandidate { name, .. }) | Some(Reference::Named { name, .. }) | Some(Reference::ResolvedNamed { name, .. }) | Some(Reference::ConeError { name, .. }) => *name,
+            Some(Reference::ResolvedError(r)) => r.name,
             _ => c.candidate.call_info.name,
         };
         let source = match self.callee_of(e) {
-            Some(Reference::WithCandidate { source, .. }) | Some(Reference::Named { source, .. }) | Some(Reference::ResolvedNamed { source, .. }) => *source,
+            Some(Reference::WithCandidate { source, .. }) | Some(Reference::Named { source, .. }) | Some(Reference::ResolvedNamed { source, .. }) | Some(Reference::ConeError { source, .. }) => *source,
+            Some(Reference::ResolvedError(r)) => r.source,
             _ => Source::NONE,
         };
         let previous_error = match self.callee_of(e) {
             Some(Reference::WithCandidate { error, .. }) => *error,
             _ => None,
         };
+        // `calleeReference as? FirNamedReferenceWithCandidate ?: return`: an error reference
+        // without candidate is not written (the ConeOperatorAmbiguityError that
+        // `reportAmbiguity` puts on the chosen call of `a += b` before the builder call that
+        // contains it is completed).
+        let is_error_without_candidate = matches!(self.callee_of(e), Some(Reference::ConeError { .. }));
         let callee = self.resolved_callee_of_write(e, name, source, previous_error, &c.candidate, c.callee.clone());
-        if self.callee_of(e).is_some() {
+        if self.callee_of(e).is_some() && !is_error_without_candidate {
             self.set_callee(e, callee);
         }
         self.write_call_results(e, c);
@@ -1782,6 +1792,20 @@ impl ResolutionHost for BodyResolver {
         for (p, t) in f.context_parameters.iter().zip(&request.context_parameters) {
             if let Some(LocalSymbol::Callable(s)) = self.local_symbol(*p) {
                 let _ = s.data().return_type.set(*t);
+            }
+        }
+        // `ConeCannotInferReceiverParameterType`: the receiver type was still a type variable
+        // when the lambda was analyzed (`approximateLambdaInputType`); the error type ref of the
+        // receiver parameter has the lambda's source.
+        let receiver_not_inferred = request.receiver_type.is_some_and(|t| match t.kind() {
+            ktrs_sema::types::TypeKind::Error { kind, .. } => matches!(kind.as_ref(), ktrs_sema::types::ErrorKind::Other(reason) if **reason == *completion::CANNOT_INFER_RECEIVER_PARAMETER_TYPE),
+            _ => false,
+        });
+        if receiver_not_inferred {
+            let source = self.arena.decl(d).source;
+            let diagnostic = crate::diagnostics::Diagnostic::error(self.file.id, source, crate::diagnostics::Positioning::Default, "CANNOT_INFER_RECEIVER_PARAMETER_TYPE", Vec::new());
+            if !self.diagnostics.iter().any(|x| x.factory == diagnostic.factory && x.source == diagnostic.source) {
+                self.diagnostics.push(diagnostic);
             }
         }
         let key = crate::dfa::host::DeclKey { body: self.body_id, decl: d };

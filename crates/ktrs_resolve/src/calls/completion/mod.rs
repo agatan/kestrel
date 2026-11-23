@@ -114,6 +114,10 @@ pub struct CompletionResult {
 
 /// `typeFromCallee` / `initialTypeOfCandidate`: the return type of the candidate with fresh
 /// type variables substituted.
+/// The reason of the error type of a lambda receiver that was still a type variable when the
+/// lambda was analyzed (`ConeCannotInferReceiverParameterType`).
+pub(crate) const CANNOT_INFER_RECEIVER_PARAMETER_TYPE: &str = "Cannot infer receiver parameter type";
+
 pub fn initial_type_of_candidate(host: &dyn ResolutionHost, candidate: &CandidateRef) -> TypeId {
     let ctx = host.session().ctx;
     let t = match candidate.symbol() {
@@ -817,7 +821,7 @@ pub(crate) fn analyze_lambda_with(host: &mut dyn ResolutionHost, candidate: &Can
                     top_level_lambda,
                 }),
                 Some(_) => ctx.create_error_type("Cannot infer lambda parameter type", None),
-                None => ctx.create_error_type("Cannot infer receiver parameter type", None),
+                None => ctx.create_error_type(CANNOT_INFER_RECEIVER_PARAMETER_TYPE, None),
             };
         }
         host.session().approximator.approximate_to_super_type(t, TypeApproximatorConfiguration::IntermediateApproximationToSupertypeAfterCompletionInK2).unwrap_or(t)
