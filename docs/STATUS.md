@@ -208,11 +208,24 @@ blocking.**
   references, block-body getters, named arguments of members delegated to Java; UNSUPPORTED_FEATURE
   for named context arguments, IS_ENUM_ENTRY, `@ParameterName`, Java imports without `;`, integer
   literal operators through error references, conditionally initialized do-while variables.
-- **Running (two agents):** `t3/checker-missed-errors` (the 66 misses except inference; then the
-  FN lines of checkers.txt), `t3/body-conformance-false-diagnostics` (stable.txt FP 79, PCLA /
-  delegate-inference / SAM misses, stable FN). `checkers/common.rs` registry conflicts are merged
-  with `/private/tmp/claude-501/ktrs-plan/union_registry.py` (union per `vec![...]` field; not in
-  the tree).
+- **Body branch finished and merged (c4ae8c1d): current headline.** Kotlinc accepts 4,264, ktrs
+  false errors 0; kotlinc rejects 4,657, ktrs misses 60 (1.29%); agreement 99.33%. Checkers FP 42 /
+  FN 322; body 1,807 / 1,198; stable 78 / 488; no CRASH line. Workspace 6,340 passed; public corpus
+  as projects.tsv (release build at c4ae8c1d by the agent; main is that commit). From it:
+  `conditionallyInitializedProperties`, CANNOT_INFER_RECEIVER_PARAMETER_TYPE, error references
+  rewritten at builder completion keep their source (3 PCLA misses), indexed augmented assignment
+  resolved context-independently, receiver positions of contradictions, and a false "Unresolved
+  reference" on valid code (`run { try { return@run build { value = ... } } catch ... }`: the
+  leftover-lambda pass entered a `return@l call { }` of an enclosing lambda). Its list of the 78
+  stable FP lines left is in its final report (thread "Stable body FP, crashes, inference misses").
+- **Running (three agents):** `t3/checker-missed-errors` (the 60 misses except inference; active,
+  JAVA_MODULE_DOES_NOT_EXPORT_PACKAGE and JAVA_CLASS_INHERITS_KT_PRIVATE_CLASS done on its branch);
+  "Score every reported factory" (from c4ae8c1d: an inventory test of factories ktrs reports but
+  no suite scores, then scoring them and fixing the false warnings this shows); "Stable body suite:
+  remaining lines" (from c4ae8c1d: stable.txt FP 78 / FN 488, the synthetic `arrayOf` call of
+  annotation array literals, two inference misses). `checkers/common.rs` registry conflicts are
+  merged with `/private/tmp/claude-501/ktrs-plan/union_registry.py` (union per `vec![...]` field;
+  not in the tree).
 - The rate limit is account-wide and long: runs of about an hour on 2026-11-18 (four), 11-21 (one)
   and 11-23; the coordinator thread is limited too, so the scheduled resume (now every 6 hours)
   only helps when the limit has reset. Two agents doing the same fix is the cost of overlapping
