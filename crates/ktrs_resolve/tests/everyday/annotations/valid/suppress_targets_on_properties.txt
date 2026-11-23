@@ -1,0 +1,3 @@
+warning: 9:58 [DEPRECATION] 'class LegacyCustomer : Any' is deprecated. Use Customer.
+warning: 12:17 [DEPRECATION] 'class LegacyCustomer : Any' is deprecated. Use Customer.
+warning: 15:18 [DEPRECATION] 'class LegacyCustomer : Any' is deprecated. Use Customer.

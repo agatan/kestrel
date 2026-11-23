@@ -58,7 +58,6 @@ FN EMPTY_CHARACTER_LITERAL compiler/testData/diagnostics/tests/CharacterLiterals
 FN EMPTY_CHARACTER_LITERAL compiler/testData/diagnostics/tests/CharacterLiterals.kt:153 x1
 FN ERROR_SUPPRESSION compiler/testData/diagnostics/tests/suppressExposedPropertyTypeInConstructor.kt:121 x1
 FN ERROR_SUPPRESSION compiler/testData/diagnostics/tests/suppressExposedPropertyTypeInPrivateConstructor.kt:129 x1
-FN EXPOSED_PROPERTY_TYPE_IN_CONSTRUCTOR_ERROR compiler/testData/diagnostics/tests/suppressExposedPropertyTypeInPrivateConstructor.kt:304 x1
 FN EXPRESSION_EXPECTED_PACKAGE_FOUND compiler/testData/diagnostics/testsWithStdLib/annotations/jvmPackageName/incorrectJvmPackageName.kt:21 x1
 FN EXTENSION_SHADOWED_BY_MEMBER compiler/testData/diagnostics/tests/contextParameters/diagnostics/extensionShadowedWithContextParameters.kt:175 x1
 FN EXTENSION_SHADOWED_BY_MEMBER compiler/testData/diagnostics/tests/contextParameters/diagnostics/extensionShadowedWithContextParameters.kt:218 x1
@@ -431,7 +430,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/jvm/modules/unnamedDepe
 VERDICT missed-error compiler/testData/diagnostics/tests/jvm/modules/unnamedDoesNotReadNotAdded.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/multimodule/inaccessibleAnnotationInInferredReturnType.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/receiverResolutionInDelegatedConstructor.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/suppressExposedPropertyTypeInPrivateConstructor.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/typealias/aliasToNotKnownAnnotation.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/typealias/aliasToNotKnownJavaAnnotation.kt x1
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/properties/backingField/explicitBackingFieldTypeVarianceProblem.kt x1

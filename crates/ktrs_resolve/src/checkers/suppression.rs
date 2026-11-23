@@ -18,7 +18,7 @@
 
 use rustc_hash::FxHashMap;
 
-use ktrs_sema::hir::{ArgumentKind, Body, Expr, ExprId, ExprKind, LiteralValue, Source, TypeRefKind};
+use ktrs_sema::hir::{AnnotationUseSiteTarget, ArgumentKind, Body, Expr, ExprId, ExprKind, LiteralValue, Source, TypeRefKind};
 use ktrs_sema::name::{ClassId, Name};
 use ktrs_sema::standard::standard_class_ids;
 use ktrs_syntax::kind::SyntaxKind::*;
@@ -66,6 +66,8 @@ impl Suppressed {
 struct SuppressCall {
     /// The annotation entry.
     source: Source,
+    /// Its use-site target (`@get:Suppress(...)`).
+    target: Option<AnnotationUseSiteTarget>,
     /// The string literal arguments with their sources.
     names: Vec<(String, Source)>,
 }
@@ -99,7 +101,7 @@ impl Suppressions {
         // Annotation calls of non-local declarations live in the file arena, their arguments in
         // the `arguments_body` arenas.
         for e in &file.exprs {
-            if let ExprKind::AnnotationCall { type_ref, arguments_body, resolved, .. } = &e.kind {
+            if let ExprKind::AnnotationCall { type_ref, arguments_body, resolved, use_site_target, .. } = &e.kind {
                 let is_suppress = match resolved {
                     Some(a) => a.ty.class_id() == Some(suppress),
                     None => match user_qualifier(&file.type_ref(*type_ref).kind) {
@@ -109,7 +111,7 @@ impl Suppressions {
                 };
                 if is_suppress {
                     let arena = bodies.resolved(*arguments_body).map(|(a, _)| a).unwrap_or_else(|| file.body(*arguments_body));
-                    calls.push(SuppressCall { source: e.source, names: literal_arguments(&evaluate, arena, e) });
+                    calls.push(SuppressCall { source: e.source, target: *use_site_target, names: literal_arguments(&evaluate, arena, e) });
                 }
             }
         }
@@ -117,7 +119,7 @@ impl Suppressions {
             let body = ktrs_sema::hir::BodyId::new(i as u32);
             let arena = bodies.resolved(body).map(|(a, _)| a).unwrap_or_else(|| file.body(body));
             for e in &arena.exprs {
-                if let ExprKind::AnnotationCall { type_ref, arguments_body, resolved, .. } = &e.kind {
+                if let ExprKind::AnnotationCall { type_ref, arguments_body, resolved, use_site_target, .. } = &e.kind {
                     if *arguments_body != body {
                         continue;
                     }
@@ -129,7 +131,7 @@ impl Suppressions {
                         },
                     };
                     if is_suppress {
-                        calls.push(SuppressCall { source: e.source, names: literal_arguments(&evaluate, arena, e) });
+                        calls.push(SuppressCall { source: e.source, target: *use_site_target, names: literal_arguments(&evaluate, arena, e) });
                     }
                 }
             }
@@ -144,7 +146,8 @@ impl Suppressions {
                 continue;
             }
             let Some(container) = annotation_container(tree, NodeId(call.source.node.0)) else { continue };
-            let entry = s.by_container.entry(container).or_default();
+            let container = target_container(tree, container, call.target);
+            let mut entry = container.map(|c| s.by_container.entry(c).or_default());
             for (name, source) in call.names {
                 if !reporter.settings.dont_warn_on_error_suppression {
                     let parameter = if FIR_NON_SUPPRESSIBLE_ERROR_NAMES.binary_search(&name.as_str()).is_ok() {
@@ -162,7 +165,9 @@ impl Suppressions {
                     SUPPRESS_ALL_INFOS | SUPPRESS_ALL_WARNINGS | SUPPRESS_ALL_ERRORS => name,
                     _ => name.to_uppercase(),
                 };
-                entry.names.push(name);
+                if let Some(entry) = entry.as_mut() {
+                    entry.names.push(name);
+                }
             }
         }
         s
@@ -285,6 +290,33 @@ fn callee_name(r: &ktrs_sema::hir::Reference) -> Option<&'static str> {
         Named { name, .. } | Resolved { name, .. } | WithCandidate { name, .. } | ResolvedNamed { name, .. } => Some(name.as_str()),
         ResolvedError(e) => Some(e.name.as_str()),
         _ => None,
+    }
+}
+
+/// The element a `@Suppress` with use-site target applies to, as FIR attaches the annotation:
+/// on a property, `@get:`/`@set:`/`@setparam:` belong to the explicit accessor (its parameter),
+/// `@field:`/`@delegate:` to the backing or delegate field, which contain nothing checked; on a
+/// constructor parameter, every target but `@param:` belongs to the generated property, its
+/// field or accessors, not to the parameter whose diagnostics are checked. `None`: it
+/// suppresses nothing. Measured against kotlinc 2.4.21 (deprecation warnings and
+/// EXPOSED_PROPERTY_TYPE_IN_CONSTRUCTOR_ERROR under each target). Other combinations are not
+/// applicable to `@Suppress` and keep the container.
+fn target_container(tree: &SyntaxTree, container: NodeId, target: Option<AnnotationUseSiteTarget>) -> Option<NodeId> {
+    use AnnotationUseSiteTarget as U;
+    let accessor = |keyword| {
+        tree.children(container)
+            .find(|&c| tree.kind(c) == PROPERTY_ACCESSOR && tree.children(c).any(|t| tree.kind(t) == keyword))
+    };
+    match (tree.kind(container), target) {
+        (_, None | Some(U::All)) => Some(container),
+        (PROPERTY, Some(U::PropertyGetter)) => accessor(GET_KEYWORD),
+        (PROPERTY, Some(U::PropertySetter)) => accessor(SET_KEYWORD),
+        (PROPERTY, Some(U::SetterParameter)) => accessor(SET_KEYWORD).and_then(|setter| {
+            tree.children(setter).filter(|&c| tree.kind(c) == VALUE_PARAMETER_LIST).flat_map(|l| tree.children(l)).find(|&p| tree.kind(p) == VALUE_PARAMETER)
+        }),
+        (PROPERTY, Some(U::Field | U::PropertyDelegateField)) => None,
+        (VALUE_PARAMETER, Some(U::Property | U::Field | U::PropertyGetter | U::PropertySetter | U::SetterParameter | U::PropertyDelegateField)) => None,
+        _ => Some(container),
     }
 }
 

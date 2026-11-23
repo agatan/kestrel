@@ -1,0 +1,1 @@
+error: 7:9 [EXPOSED_PROPERTY_TYPE_IN_CONSTRUCTOR_ERROR] 'public' property exposes its 'private-in-file' type 'Tier'.
