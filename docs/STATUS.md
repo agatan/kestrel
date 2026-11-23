@@ -1,6 +1,7 @@
 # ktrs status (handoff document)
 
-Last updated: 2026-11-18, after merging checkers batches A and B; **work in progress, see "In flight (2026-11-18)" right below the evidence table** (plan of 2026-11-10, replanned from zero that day; keep this file current at every
+Last updated: 2026-11-24 (handover: see "Handover" right below the evidence table, which is older
+and superseded by it where they differ; plan of 2026-11-10, replanned from zero that day; keep this file current at every
 milestone). This file holds the contract, the evidence, the gaps and the plan. Dated logs of
 past passes (what changed, why, numbers) are in docs/HISTORY.md; design in docs/ARCHITECTURE.md;
 rules in docs/CUSTOM_RULES.md and docs/EXTENSIBILITY.md; unfinished patches in `docs/wip/`.
@@ -39,295 +40,131 @@ blocking.**
 | C4 | Core fast; end to end depends on Gradle. | 8-clone detekt workload (`scripts/perf/`, 552 sessions, 8,008 files), 2026-11-17: cold 2.16 -> 2.04 s, CPU 23.1 -> 21.9 s, 3.01 GB; unchanged 0.06 s; body edit 0.11 s. Reference project (older): `ktrs check` cold 8.2-9.0 s, ~6 GB; unchanged 0.3 s; body edit 0.7 s; widely used signature change ~8 s. Through Gradle: warm no-op 5.5 s (configuration); from a clean checkout without build cache **4 min 34 s** (386 tasks: KSP needs the compiled classes of upstream modules), of which ktrs is 9 s. The reference project's PR lint job runs the plain (untyped) detekt task with auto-correct, which needs neither KSP nor compilation: ktrs does that workload in 0.7 s. |
 | C5 | Partly. | Internal errors are reported per file and exit 2; output is deterministic and byte-identical with and without the incremental cache. CI (`.github/workflows/ci.yml`, 2026-11-17): workspace tests incl. the everyday ratchet, the three conformance suites against per-line baselines (`scripts/ci/conformance_ratchet.py`), nightly public corpus. First runs on GitHub (ubuntu-24.04) green: 6,308 tests passed, conformance numbers identical to macOS line by line; public corpus 6/6 as expected (run 44056058681). |
 
-**In flight (2026-11-18): read this first when taking over.**
-- Owner's direction: kotlinc compatibility first, edge cases included; the per-test verdict on the
-  upstream test data is the headline (below). Target: 0 false-error tests of stable 2.4 behaviour,
-  every remaining missed-error test explained.
-- **Plan revised 2026-11-18 (coordinator: thread "STATUS.md基準の互換性完全対応").** The missed errors
-  are a long tail (at most 20 tests per expected factory, nearly every factory already reported
-  somewhere by ktrs), so the work is per root cause, not per unported checker
-  (`scripts/verdict_misses.py` lists the tests with the errors kotlinc expects).
-- **Verdict parity merged (83527550).** The checker suite runs Java files and LANGUAGE directives
-  (9,347 tests run, 1,457 skipped: unmodeled language feature 592, multiplatform 513, collection
-  literals 215, ...). A FRONTEND test counts as rejected by kotlinc only when its markup has an
-  error-severity factory or a `DIAGNOSTICS: -F` directive hides one; the 218 FRONTEND tests without
-  error markup (CHECK_TYPE helper, backend failures; 3 confirmed with kotlinc 2.4.21) are their own
-  class (`VERDICT unmarked-error` when ktrs reports an error there: 2). Runner bug fixed in both
-  suites: `LANGUAGE_FEATURE_TOGGLED: F` runs with F enabled. Verdicts on main now: kotlinc accepts
-  4,357, ktrs false errors 94 (21 stable); kotlinc rejects 4,752, ktrs misses 375. Ratchet totals:
-  checkers FP 460 / FN 1,226 / CRASH 5; body 2,092 / 1,655 / 3; stable 964 / 923 / 3. 6,334 tests
-  passed; public corpus as projects.tsv. False errors fixed: imported Java statics of a
-  package-private base, `fun interface` lambdas outside calls, flexible elvis smart casts,
-  VIRTUAL_MEMBER_HIDDEN on invisible members, hidden renamed `charAt` copies (CharBuffer), Java
-  records implementing generic interfaces, narrowed Java getters, `noinline` default lambdas.
-- **Integration merge b4241d23 (2026-11-18 midday; the three agents' commits so far).** Checker
-  suite: kotlinc accepts 4,347, ktrs false errors 82; kotlinc rejects 4,761, ktrs misses 216 (was
-  375; 512 before the metric fix); FP 501 / FN 1,015 / CRASH 5. Body 2,090 / 1,565 / 3; stable
-  960 / 838 / 3. Workspace 6,338 passed; everyday corpus 678/679, 977/981, 0 false alarms on 293
-  valid cases. **Not run on the merged tree: public corpus, mutants.** Blessed with the merge and
-  assigned back: false WRONG_ANNOTATION_TARGET_WITH_USE_SITE_TARGET on `@all:`
-  (`annotationAllUseSiteTargetCompilable.kt`, a false-error test) and on misplaced file
-  annotations, NOT_YET_SUPPORTED_IN_INLINE in `tests/headerMode`, two ARGUMENT_TYPE_MISMATCH in
-  `annotations/suppressInAnnotation.kt` (declaration agent); UPPER_BOUND_VIOLATED_IN_TYPEALIAS_EXPANSION
-  lines in two LANGUAGE-directive tests (resolution agent). `resolve_root_part_of_qualifier` was
-  merged by hand from two branches (per-scope unambiguous candidates + HIDDEN applicability); the
-  resolution agent checks it against `FirTypeCandidateCollector`.
-- **Resolution branch finished and merged (68608969).** Misses 211 of 4,761, false errors 82 of
-  4,347; checkers FP 500 / FN 1,006; body 2,086 / 1,557; stable 956 / 830; 6,338 tests passed;
-  public corpus as projects.tsv (release build at 68608969). Ported: upper bounds through type
-  alias expansions, FirTypeInLhsOfCallableReferenceChecker, FirJavaGenericVarianceViolationTypeChecker,
-  FirProjectionsOnNonClassTypeArgumentChecker, INVISIBLE_SETTER by FirVisibilityChecker,
-  FirAmbiguousAnonymousTypeChecker, FirPackageOnLhsQualifierChecker, DSL markers on function types,
-  FirJvmPolymorphicSignatureCallChecker, ConeCannotInferValueParameterType, Java source classes
-  only through `<Name>.java`, type alias constructor visibility, deprecations of local class
-  members, ambiguous classifiers of a scope, CheckReceiverShadowedByContextParameter. The merged
-  `resolve_root_part_of_qualifier` was checked against FirTypeCandidateCollector (type parameters
-  are still not candidates). **Finding: 31 of its remaining misses are the runner's environment,
-  not ktrs:** the suites always use the full stdlib where upstream uses
-  `kotlin-stdlib-jvm-minimal-for-test` (23 smart-cast tests: `x.hashCode()` resolves to the stdlib
-  extension), no JSpecify jar, no mock JDK. A fourth agent, "Runner fidelity and inference misses"
-  (worktree from 68608969), reproduces upstream's test environment (minimal stdlib jar built by a
-  script, CI included), then takes the 26 real inference gaps (@NoInfer, PCLA, common supertype
-  with non-fixed variables, FirEnumEntryInitializationChecker, ...).
-- **Integration merge 19a48acd (2026-11-18 night): the headline now.** The suites run each test in
-  upstream's environment (`tests/common/environment.rs`: minimal stdlib jar built by
-  `scripts/build_minimal_stdlib.sh` and vendored in `third_party/kotlin_test_env/`, mock JDK
-  fetched by `scripts/ci/fetch_kotlin_test_env.sh`, directive jars). Checker suite, 9,191 tests
-  run: kotlinc accepts 4,292, **ktrs false errors 20 (0.47%)**; kotlinc rejects 4,661, **ktrs misses
-  147 (3.15%)**; agreement 98.13%. FP 326 / FN 829 / CRASH 5; body 1,942 / 1,356 / 3; stable
-  218 / 575 / 3 (was 956 / 830: mostly the environment). Workspace 6,339 passed; everyday corpus 0
-  false alarms. **Not run on this tree: public corpus, mutants.** The 20 false errors: PCLA 9
-  (`inference/pcla`), extended contracts 9 (`contracts/dsl/holdsIn`, `impliesReturn`,
-  `withContext`: experimental API), `OptionalAnnotationClasses`,
-  `platformTypes/comparingWithWrongNullability`. Blessed with the merge, open: 3 FP
-  ASSIGNMENT_TYPE_MISMATCH in `generics/capturedParameters`, 1 FP INITIALIZER_TYPE_MISMATCH in
-  `innerClasses/inCallableReferenceLHS/genericFunction.kt`. Top missed factories now: TYPE_MISMATCH
-  8, UNSUPPORTED 6, JAVA_MODULE_DOES_NOT_EXPORT_PACKAGE 6 (`scripts/verdict_misses.py --by-factory`).
-- **False-error branch finished and merged (7b6a1a02).** False errors 20, misses 145, unmarked 1;
-  ratchet totals as above; public corpus as projects.tsv (release build of the branch head, models
-  and kotlinc logs reused). Fixed: Java use-site scopes group supertype members with
-  JavaOverrideChecker (every `class X : Hashtable<..>()`), `initialSignatureAttr` through
-  enhancement, Java accessors overriding extension/context properties, `isTrivialIntersection`,
-  `dnnTypesEqualToFlexible` in the override checkers, the approximation fast path in inference
-  (`mutableListOf(a, b, c)` became an out-projected list), suspend conversion of receivers, local
-  classes carrying outer function type parameters, `operator`/`infix` inherited by overrides in
-  local classes and anonymous objects, delegate inference through `call()!!`, `this` with an
-  expected type in builder lambdas (10 PCLA tests), reserved CoroutineContext checkers.
-  `IGNORE_FIR_DIAGNOSTICS` tests count as rejected. **About 45 of the 74 false errors removed are
-  runner skips, not fixes** (tests enabling ContextSensitiveResolutionUsingExpectedType,
-  EagerLambdaAnalysis or ExplicitContextArguments, `tests/headerMode`): 146 fewer tests scored.
-  Successor running: "Last 20 false errors: PCLA, contracts" (worktree from 7b6a1a02): 9 PCLA tests
-  (default 2.4 behaviour; six `kt74819*` need semi-fixation by lambda return type), 9 extended
-  contract tests (`holdsIn`, `implies returns`), OptionalAnnotationClasses, one legacy-mode test,
-  and the FP lines blessed in 19a48acd. Left of the Java/LANGUAGE misses: 43 tests (context
-  parameter declaration checks 7, IMPLEMENTATION_BY_DELEGATION_WITH_DIFFERENT_GENERIC_SIGNATURE 3,
-  JAVA_CLASS_INHERITS_KT_PRIVATE_CLASS 2, UNSUPPORTED_FEATURE 4, singles), not assigned yet beyond
-  the declaration agent's regenerated list.
-- **Declaration branch finished and merged (30e73a81): current headline.** Checker suite, measured
-  on the merged tree: kotlinc accepts 4,292, ktrs false errors 20 (0.47%); kotlinc rejects 4,661,
-  ktrs misses 132 (2.83%); agreement 98.30%. FP 326 / FN 798 / CRASH 5; body 1,942 / 1,356 / 3;
-  stable 218 / 575 / 3; workspace 6,339 passed; public corpus as projects.tsv on the branch head.
-  Ported (21 commits): annotation arguments on type refs/receivers/type parameters,
-  FirContractChecker errors, use-site targets and `@all:`, FirMultipleDefaultsInheritedFromSupertypesChecker,
-  classifier redeclarations across files/Java/packages, FirCyclicTypeBoundsChecker, inconsistent
-  type parameter values, opt-in to inheritance and marker declarations, eleven small declaration
-  checkers, inline bodies (super calls, local declarations, inherited defaults), function type
-  parameter syntax, FirFieldAccessShadowedByInvisibleKotlinProperty, FirRepeatableAnnotationChecker,
-  FirDelegateUsesExtensionPropertyTypeParameterChecker, FirJvmDefaultChecker (`-jvm-default`),
-  underscore names (reported, not scored: positions `_ + 1`, `_::toString` missing), `@Strictfp`,
-  `@JvmSynthetic`, several delegates implementing one member, generated data class members.
-  The runner's marker parser stopped at `{LT}`/`{PSI}` tags (fixed). Still blessed: 5 FP + 1
-  false-error... none in headerMode now (skipped); two ARGUMENT_TYPE_MISMATCH in
-  `annotations/suppressInAnnotation.kt` (latest-LV body suite; the test silences them with
-  CollectionLiteralsBasedAnnotationResolution, not implemented).
-- **Integration merge 1dd7cc55 (2026-11-21): current headline.** Checker suite, 9,157 tests run,
-  measured on the merged tree: kotlinc accepts 4,262, ktrs false errors 18 (0.42%); kotlinc rejects
-  4,655, ktrs misses 106 (2.28%); agreement 98.61%; FRONTEND tests without error markup 220, ktrs
-  errors 0. Workspace 6,340 passed, everyday corpus 0 false alarms. **Not run on this tree: public
-  corpus, mutants.** Merged since 30e73a81: directory default directives and IDE_MODE skips,
-  OTHER_ERROR_WITH_REASON not a rejection, UNSIGNED_LITERAL_WITHOUT_DECLARATIONS_ON_CLASSPATH,
-  TYPE_MISMATCH for a contradiction no position reports, raw upper bounds keeping star arguments,
-  static members' implicit receiver, FirEnumEntryInitializationChecker; type arguments of a class
-  continued in a package, explicit type arguments written from the final substitutor,
-  OptionalAnnotationClassesProvider; repeated type annotations through type aliases, modifiers of
-  type refs / projections / the package directive.
-- **Test-environment branch finished and merged (7083df5f): current headline.** Kotlinc accepts
-  4,262, ktrs false errors 18; kotlinc rejects 4,655, ktrs misses 103; checkers FP 317 / FN 734 /
-  CRASH 5; body 1,935 / 1,250 / 3; stable 212 / 542 / 3; workspace 6,340 passed; everyday corpus
-  700/701, 1,032/1,036, 0 false alarms on 318 valid cases; public corpus as projects.tsv (release
-  build at 7083df5f, kotlinc logs reused). Added since 1dd7cc55: nested-class access through outer
-  type arguments (`continueQualifier`), COMPONENT_FUNCTION_MISSING for uninferable components,
-  trailing `return@label x` not counted as a lambda result (a false alarm on
-  `run { return@run buildList { add(1) } }`). Environment table and the directives still ignored
-  (JVM_TARGET, JDK_RELEASE, PROGRESSIVE_MODE, WITH_EXTRA_CHECKERS, Java module directives, ...):
-  `tests/common/environment.rs`. Open from it: `conditionallyInitializedProperties`, PCLA misses
-  (kt59426, kt63648, multiLambdaRestriction, ...), GENERIC_QUALIFIER_ON_CONSTRUCTOR_CALL_ERROR,
-  bound checks of implicit call type arguments, the header suite still on the old classpath, the
-  CI step for the test environment never ran on a hosted runner.
-- **Next level started: "Diagnostic-level parity, checker suite"** (worktree from 7083df5f): the
-  317 FP / 734 FN lines; INITIALIZER_TYPE_MISMATCH (202 FP / 193 FN) and ASSIGNMENT_TYPE_MISMATCH
-  (34 / 33) are one positioning cause to be established with kotlinc itself.
-- **Integration merge 2026-11-23 (baseline commit after 575e2745's merge): current headline. No
-  false-error test is left.** Checker suite, 9,161 tests run, 0 panicked, measured on the merged
-  tree: kotlinc accepts 4,264, **ktrs false errors 0**; kotlinc rejects 4,657, **ktrs misses 86
-  (1.85%)**; agreement 99.04%. FP 58 / FN 422 / CRASH 1 (was 317 / 734 / 5); body 1,834 / 1,230 / 3;
-  stable 109 / 520 / 3. Workspace 6,340 passed, everyday corpus 0 false alarms. **Not run on this
-  tree: public corpus, mutants.** What did it: the suites score positions with the strategies of
-  the test data's release (ASSIGNMENT_TYPE_MISMATCH / INITIALIZER_TYPE_MISMATCH mark `=` before
-  2.5: about 460 lines; found independently by two agents, same fix); PCLA semi-fixation for
-  overload resolution by lambda return type, PCLA declarations substituted after completion,
-  `holdsIn` contract effects, smart casts on every call result (`addSmartcastIfNeeded`), stub and
-  error types in overload specificity; opt-in on qualifiers / enum entries / overrides / componentN,
-  FirObjectConstructorChecker, FirFiniteBoundRestrictionChecker,
-  FirNonExpansiveInheritanceRestrictionChecker, FirAnyTypeAliasChecker, `_` parameters in the local
-  scope, `@Suppress` names as constants, DONT_WARN_ON_ERROR_SUPPRESSION. Blessed, open: two FN
-  TYPEALIAS_SHOULD_EXPAND_TO_CLASS in `classLiteral/typealiases.kt`.
-- **False-error branch finished and merged (d652a05c).** All 20 false-error tests fixed at their
-  cause, none skipped; public corpus as projects.tsv (release build of the branch head, models and
-  kotlinc logs reused). Also from it: `a.b.c.D<String, Int>::foo` kept its type arguments (a real
-  false error behind the `unmarked-error` label), VALUE_CLASS_WITHOUT_JVM_INLINE_ANNOTATION at the
-  `value` keyword. Not measured: `ReturnTypeSlot` adds 8 bytes per callable symbol (RSS on a large
-  project). Open: parameter types of anonymous function signatures are not substituted after PCLA.
-- **Integration merge 5bd3fbb1 (2026-11-23 midday): current headline.** Checker suite, 9,161 tests
-  run, measured on the merged tree: kotlinc accepts 4,264, ktrs false errors 0; kotlinc rejects
-  4,657, **ktrs misses 66 (1.42%)**; agreement 99.26%. FP 42 / FN 322 / CRASH 0; body 1,808 / 1,205
-  / 0; stable 79 / 495 / 0 (one KOTLINC-CRASH line per suite: `lambdaInCallInAnnotation.kt`, where
-  kotlinc 2.4.21 throws the same internal error). Workspace 6,340 passed, everyday corpus 0 false
-  alarms. **Public corpus on this tree** (release build at 5bd3fbb1, `STEPS="ktrs diff"`, kotlinc
-  logs of earlier runs reused): detekt, moshi, spring-petclinic-kotlin, komga, ktor-openapi-tools
-  identical, Exposed "same diagnostics, other messages": as projects.tsv. Not run: mutants, the
-  private reference project.
-  Merged: the diagnostic-positions branch (finished: FirConflictsDeclarationChecker positions,
-  FirImportsChecker API status, `@Suppress` constants, FirCompanionExtensionChecker,
-  INVISIBLE_ABSTRACT_MEMBER_FROM_SUPER_ERROR, modality of local class members,
-  FirVisibilityQualifierChecker, PLATFORM_CLASS_MAPPED_TO_KOTLIN on imports and constructor calls,
-  inner class types rendered `Outer<String>.Inner<Int>`; its list of the 42 FP left and the FN
-  factories left is in its final report in the thread "Diagnostic-level parity, checker suite");
-  from the running branches: context parameter declaration checkers, annotation class inheritance,
-  FirOuterClassArgumentsRequiredChecker, JVM delegate name clash, SAM interface constructor
-  references, block-body getters, named arguments of members delegated to Java; UNSUPPORTED_FEATURE
-  for named context arguments, IS_ENUM_ENTRY, `@ParameterName`, Java imports without `;`, integer
-  literal operators through error references, conditionally initialized do-while variables.
-- **Body branch finished and merged (c4ae8c1d): current headline.** Kotlinc accepts 4,264, ktrs
-  false errors 0; kotlinc rejects 4,657, ktrs misses 60 (1.29%); agreement 99.33%. Checkers FP 42 /
-  FN 322; body 1,807 / 1,198; stable 78 / 488; no CRASH line. Workspace 6,340 passed; public corpus
-  as projects.tsv (release build at c4ae8c1d by the agent; main is that commit). From it:
-  `conditionallyInitializedProperties`, CANNOT_INFER_RECEIVER_PARAMETER_TYPE, error references
-  rewritten at builder completion keep their source (3 PCLA misses), indexed augmented assignment
-  resolved context-independently, receiver positions of contradictions, and a false "Unresolved
-  reference" on valid code (`run { try { return@run build { value = ... } } catch ... }`: the
-  leftover-lambda pass entered a `return@l call { }` of an enclosing lambda). Its list of the 78
-  stable FP lines left is in its final report (thread "Stable body FP, crashes, inference misses").
-- **Declaration branch finished and merged (f167ad38): current headline.** Kotlinc accepts 4,264,
-  ktrs false errors 0; kotlinc rejects 4,657, **ktrs misses 32 (0.69%)**; agreement 99.64%.
-  Checkers FP 42 / FN 317; body 1,807 / 1,198; stable 78 / 488; no CRASH line. Workspace 6,340
-  passed; public corpus as projects.tsv (release build at f167ad38 by the agent; main is that
-  commit). About 50 factories newly scored. Ported since 5bd3fbb1: FirReturnValueAnnotationsChecker,
-  FirBadInheritedJavaSignaturesChecker, FirJvmModuleAccessibility* (unnamed module against the JDK
-  image), FirDataClassConsistentDataCopyAnnotationChecker, non-constant Java source fields,
-  FirUnsupportedSyntheticCallableReferenceChecker, FirJavaClassInheritsKtPrivateClass*,
-  FirImplementationByDelegationWithDifferentGenericSignatureChecker, FirInlineExposedLessVisibleType*,
-  UNDERSCORE_USAGE_WITHOUT_BACKTICKS complete and scored; the runner honours
-  RETURN_VALUE_CHECKER_MODE. The 32 left: named Java modules 7, ACCIDENTAL_OVERRIDE_CLASH_BY_JVM_SIGNATURE
-  4, FirJvmExposeBoxedChecker 2, 2 where kotlinc 2.4.21 accepts the code (a 2.5 feature toggled),
-  3 inference, 14 singles (list in the final report of the thread "Remaining missed errors,
-  declaration side"). **Seen once: `java_meta_annotations::parallel_meta_annotation_headers`
-  failed in a workspace run and passed reruns: a race until shown otherwise.**
-- **Scoring branch finished and merged (117cf611).** `tests/factory_inventory.rs` (normal test)
-  fails when a factory named in `crates/ktrs_resolve/src` is scored by no suite and is not in its
-  `UNSCORED` allow-list: 751 factories named, 746 scored (657 before), 5 allow-listed
-  (OVERLOAD_RESOLUTION_AMBIGUITY 5 FP / 10 FN, UNRESOLVED_REFERENCE_WRONG_RECEIVER 7 / 75,
-  UNSUPPORTED_FEATURE 5 / 47, INNER_CLASS_CONSTRUCTOR_NO_RECEIVER 1 FP,
-  JAVA_FIELD_SHADOWED_BY_KOTLIN_PROPERTY 1 / 1). Four false diagnostics it showed, fixed:
-  `PLACEHOLDER_PROJECTION_IN_TYPEREF` (not a FirErrors factory; `_` in a declared type is an
-  unresolved reference), positions of NON_VARARG_SPREAD (the `*`),
-  SMARTCAST_IMPOSSIBLE_ON_IMPLICIT_INVOKE_RECEIVER (the callee),
-  ADAPTED_CALLABLE_REFERENCE_AGAINST_REFLECTION_TYPE (the whole `::f`). Totals: checkers FP 42 / FN
-  547 (FN up by the newly scored factories: UNREACHABLE_CODE alone 158, never reported by
-  `ktrs check`); body 1,807 / 1,147; stable 78 / 437. Verdicts unchanged (0 / 32). Workspace 6,343
-  passed; public corpus as projects.tsv. **Still a measurement gap: tests with Java sources score
-  only `JAVA_FACTORIES` + `ALL_CASES_FACTORIES`; scoring everything there adds 38 FP / 47 FN.**
-- **Running (three agents):** "Last 32 missed errors, flaky test" (from f167ad38: the race first),
-  "Stable body suite: remaining lines" (from c4ae8c1d: stable.txt FP / FN, the synthetic `arrayOf`
-  call of annotation array literals, two inference misses), "Java-case scoring, unreachable code,
-  unported" (from 117cf611: the 38 FP of Java cases and one scoring scope, whether kotlinc prints
-  UNREACHABLE_CODE by default and then FirUnreachableCodeChecker, the allow-list,
-  `scripts/checker_coverage.py` ports). `checkers/common.rs` registry conflicts are merged with
-  `/private/tmp/claude-501/ktrs-plan/union_registry.py` (union per `vec![...]` field; not in the
-  tree).
-- The rate limit is account-wide and long: runs of about an hour on 2026-11-18 (four), 11-21 (one)
-  and 11-23; the coordinator thread is limited too, so the scheduled resume (now every 6 hours)
-  only helps when the limit has reset. Two agents doing the same fix is the cost of overlapping
-  briefs: keep the areas disjoint.
-- **Running (three agents, same threads as before, each resumed on 2026-11-21 with uncommitted
-  work in its worktree):** `t3/conformance-test-environment` (inference misses),
-  `t3/fix-conformance-false-errors` (the last 18 false errors: PCLA, extended contracts),
-  `t3/checker-missed-errors` (declaration-side misses). A scheduled task in the coordinator thread
-  ("ktrs: resume rate-limited agents", every 2 hours) resumes agents stopped by the rate limit and
-  merges finished branches; before it the work stood still from 2026-11-18 23:05 to 2026-11-21.
-- The checker registries in `checkers/common.rs` are one `vec![...]` per line of several thousand
-  characters: every two branches that add a checker conflict there. One entry per line would end
-  that (do it when no branch is open).
-- The agents were stopped three times by the API rate limit (three concurrent agents use up the
-  window in 50-70 minutes, then nothing runs for hours until someone resumes them); they commit per cause, and resuming is `t3_thread_send` to the same thread
-  (same worktree). Uncommitted work in a worktree survives only by luck.
-- **Running (three worktree agents, merged by the coordinator; re-measure and bless after each):**
-  1. `t3/declaration-checker-verdicts`: the 202 tests of `/private/tmp/claude-501/ktrs-plan/declarations.txt`
-     (annotations, contracts, redeclarations, type parameter bounds, overrides, inline, JVM
-     declaration checks). Interrupted once by an API rate limit, resumed.
-  2. `t3/resolution-verdict-missed-errors`: the 101 tests of `.../resolution.txt` (smart casts and
-     UNSAFE_CALL, unresolved references, type arguments, JAVA_TYPE_MISMATCH, typealias bounds).
-     Interrupted once, resumed.
-  3. "False errors left and Java/LANGUAGE misses" (from 83527550): the 21 stable false errors (Java
-     override/not-implemented group 8, delegate inference 3, receiver resolution 2, singles), a
-     decision per non-stable false-error class (73 lines), then the 72 misses the newly run tests
-     added (`.../java_language_misses.txt`; JAVA_FIELD_SHADOWED_BY_KOTLIN_PROPERTY 13).
-  After these: re-rank on the merged tree, then diagnostic-level parity (FN/FP lines of the checker
-  suite, stable body FP), then unscored factories.
-- State on main 324a7114 (batches A and B merged): checker suite runs 8,384 tests (skipped 2,421:
-  language directives 1,445... see the suite's `skip reasons`); verdicts: kotlinc accepts 4,042, ktrs
-  false errors 66 (1.63%); kotlinc rejects 4,335, ktrs misses 512 (11.8%). The Java tests that
-  batch B started running added 27 false-error tests, mostly Java interop: collection overrides
-  (`charAt`/CharSequence, CharBuffer, Map methods implemented in Java), raw types in overrides,
-  package-private visibility, static imports via inheritance, Java records with generics. These are
-  the next C1 work. Checker suite TP 11,444 / expected 12,314 (97.1% precision, 92.9% recall);
-  body and stable suites unchanged; everyday corpus 640/641, 883/887, 0 false alarms on 254 valid
-  cases; 6,334 tests passed; public corpus unchanged.
-- Batch B (declarations/JVM, merged): explicit API mode (LanguageVersionSettings carries the
-  explicit API / explicit return types modes), tailrec, fun interface, enum companion, type
-  parameter bounds, mixed functional supertypes, implementation mismatch, contract placement,
-  property field type, PROPERTY_HIDES_JAVA_FIELD, @Synchronized, @JvmOverloads, @JvmName, array
-  upper bounds, external, ConcurrentHashMap `in`, reflection API, Java annotations, protected
-  companion calls, identity on value-based classes; OVERRIDE_DEPRECATION and access-privilege
-  warnings scored. Not reached: FirOverrideJavaNullabilityWarningChecker,
-  FirAccidentalOverrideClashChecker, FirJavaGenericVarianceViolationTypeChecker,
-  FirRepeatableAnnotationChecker, stable parts of FirAnnotationChecker, ERROR_IN_CONTRACT_DESCRIPTION,
-  DATA_CLASS_OVERRIDE_*, FirJvmRecordChecker, FirFieldAccessShadowedByInvisibleKotlinProperty,
-  FirJavaClassInheritsKtPrivateClass*. Merge fixes: FirContractNotFirstStatementChecker was ported by
-  both batches (batch A's copy removed); four factories were listed twice in the checker suite's
-  FACTORIES since before (scores doubled), now a test (`scored_factories_are_unique`) forbids it.
-- Next after verdict parity: the remaining unported checkers above (`scripts/checker_coverage.py`),
-  the factories ktrs reports but no suite scores (OVERLOAD_RESOLUTION_AMBIGUITY,
-  CONFLICTING_JVM_DECLARATIONS, UNRESOLVED_REFERENCE_WRONG_RECEIVER, ...), API_NOT_AVAILABLE
-  (the model's `apiVersion` is ignored), the 3 open CRASH causes.
+**Handover (2026-11-24, main 3be0aa1a): read this first when taking over.** Nothing is running.
+The week's log (what each merged branch did, in order) is in docs/HISTORY.md, last section.
 
-**Verdict on the Kotlin compiler's test data (headline since 2026-11-17, main 5834bd2e):** the
-checker suite (full pipeline, Kotlin 2.4 defaults) compares per test kotlinc's verdict
-(`RUN_PIPELINE_TILL`) with ktrs's (any error, every factory): of 3,338 tests kotlinc accepts ktrs
-rejects 39 (1.17%; 16 stable 2.4 behaviour, 22 in experimental directories); of 3,800 tests kotlinc
-rejects ktrs accepts 520 (13.7%; 510 stable). Not yet measured at this level: 1,423 tests with Java
-files and 1,445 with language directives (skipped by that suite). Factory-level scores below cover
-66% of the test data's expected diagnostics (429 of 984 factories scored; 197 of 336 registered
-checkers have unported factories, `scripts/checker_coverage.py`, which skipped the common
-registries before 2026-11-17).
+Owner's direction: kotlinc compatibility first, edge cases included; kotlinc's warnings count;
+detekt parity is low priority.
 
-Conformance on the Kotlin compiler's test data, main a93015be (2026-11-17): checkers TP 9,750 / FP
-368 over 10,485 (96.4% / 93.0% precision / recall); body, latest-LV mode TP 7,072 / FP 2,307 (75.4%
-precision; most FP are tests opting into CollectionLiterals / ContextSensitiveResolution, see
-`scripts/conformance_triage.py`), stable 2.4 mode (`KTRS_CONFORMANCE_LV=stable`) TP 6,789 / FP 1,240;
-header 97.9% / 94.3% and messages 93.6% identical (older). It is a porting aid, not a
-headline: recall counts only the 138 factories of already ported checkers, and the test data is
-dominated by experimental language features and corner cases, not by the mistakes people make.
+*Headline, all measured on main 3be0aa1a (iter profile; release build for the corpus):*
+
+| Measure | Result |
+|---|---|
+| Verdict per upstream test, checker suite (full pipeline, 9,161 tests run, 1,647 skipped with a reason) | kotlinc accepts 4,264: **ktrs false errors 0**; kotlinc rejects 4,657: **ktrs misses 30 (0.64%)**; agreement 99.66%; 220 FRONTEND tests without error markup: ktrs errors 0 |
+| Lines of the scored factories (746 of the 751 factories named in the sources) | checkers FP 42 / FN 542; body latest-LV 1,801 / 1,144; body stable 2.4 70 / 420; no CRASH line (one KOTLINC-CRASH: `lambdaInCallInAnnotation.kt`, kotlinc 2.4.21 throws the same internal error) |
+| Workspace tests | 6,343 passed, 0 failed |
+| Everyday corpus (kotlinc 2.4.21 expectations) | verdict recall 759/760, diagnostic recall 1,159/1,163, 0 false alarms on 365 valid cases |
+| Public corpus, six projects (`STEPS="ktrs diff"`, kotlinc logs of 2026-11-17 reused, outputs in `/private/tmp/claude-501/ktrs-plan/pc-3be0aa1a/`) | detekt, moshi, spring-petclinic-kotlin, komga, ktor-openapi-tools identical; Exposed same diagnostics, other messages (2.3 texts): as `projects.tsv` |
+
+Start of the week for comparison (main 324a7114, before Java and LANGUAGE-directive tests were
+measured and before the metric fix): false errors 66 of 4,042, misses 512 of 4,335.
+
+*Not verified, say so before relying on it:*
+- **Not pushed: main is 210+ commits ahead of origin/main**, so CI has not run on any of this;
+  the new CI step (`scripts/ci/fetch_kotlin_test_env.sh`, mock JDK jars by SHA-256) has never run
+  on a hosted runner.
+- Mutants (`scripts/mutants.sh`) not run since a93015be. The private reference project not
+  checked since before 2026-11-16 (not on the machine). Fresh Gradle model / kotlinc / detekt steps
+  of the public corpus not run this week (only `ktrs diff` against the logs of 2026-11-17).
+- Performance not measured this week (perf workload, instruction budget, RSS): a week of checker
+  and resolution ports, `ReturnTypeSlot` (+8 bytes per callable symbol), the approximation fast
+  path removed from inference. Run `scripts/perf/bench.sh` and `scripts/ci/instruction_count.sh`
+  before a release.
+- The race behind `java_meta_annotations::parallel_meta_annotation_headers` (failed once in a
+  workspace run): c5831e57 "a cached Java class is never returned with its header in progress on
+  another thread" is merged, but its agent was cut off before reporting how it knows the race is
+  gone. Loop the test before believing it.
+- About 190 upstream tests are skipped by runner changes of this week instead of being scored
+  (tests enabling ContextSensitiveResolutionUsingExpectedType, EagerLambdaAnalysis or
+  ExplicitContextArguments; `tests/headerMode`; IDE_MODE; one binary-module test). The suite prints
+  its skip reasons; they are modes ktrs does not model, not fixes.
+
+*How the suites measure now (changed this week):* `tests/common/environment.rs` gives each test
+upstream's classpath (minimal stdlib jar vendored in `third_party/kotlin_test_env/`, built by
+`scripts/build_minimal_stdlib.sh`; mock JDK fetched by `scripts/ci/fetch_kotlin_test_env.sh`, run
+it once per checkout); Java files and LANGUAGE directives are honoured; positions are scored with
+the strategies of the test data's release (2.4.21); kotlinc "rejects" a test only when its markup
+has an error-severity factory; `tests/factory_inventory.rs` (normal test) fails when a factory
+named in the sources is scored nowhere and not allow-listed. Levers: `scripts/verdict_misses.py`
+(missed-error tests with the errors kotlinc expects), `scripts/conformance_triage.py REPORT`,
+`scripts/ci/conformance_ratchet.py`, `KTRS_CONFORMANCE_EXTRA_FACTORIES=A,B`.
+
+*Interrupted work (three agents cut off by the API rate limit on 2026-11-23 about 14:05; their
+commits are merged, their uncommitted files are still in the worktrees; resume by sending a
+message to the same thread, or discard):*
+1. Thread "Last 32 missed errors, flaky test", branch `t3/fix-checker-missed-errors`
+   (`~/.t3/worktrees/ktrs/t3-a1955208-15d26a90886b949c`): merged c5831e57 (the race) and 20497ce0
+   (operator `equals` in enum entries / anonymous objects). Staged, uncommitted: a destructuring
+   check (`checkers/declaration/operator_modifier.rs`, `expression/convention_calls.rs`, everyday
+   cases `syntax/destructuring_entry_renamed_with_equals`, `syntax/valid/destructuring_positional_entries`).
+2. Thread "Stable body suite: remaining lines", branch `t3/body-conformance-resolution-fixes`
+   (`.../t3-65f9ade3-a9d5a3601306ee9b`): merged 4223f96e (Java override of one accessor of a Kotlin
+   var), 012b1ef3 (annotation array literals resolved as `arrayOf` calls), 154e1802 (several
+   candidates failing by nullability are NONE_APPLICABLE). Uncommitted: `body/expressions.rs`.
+3. Thread "Java-case scoring, unreachable code, unported", branch `t3/java-cases-score-all-factories`
+   (`.../t3-b3606808-63bb304f48b7b268`): no commit. Uncommitted: `tests/conformance_checkers.rs`,
+   `tests/factory_inventory.rs` (the start of scoring every factory in Java cases).
+The other `t3/*` worktrees are fully merged and can be removed with their `target` directories
+(disk). The scheduled task "ktrs: resume rate-limited agents" in the coordinator thread is disabled.
+
+*What is left, in the order to take it:*
+1. **The 30 missed-error tests** (`python3 scripts/verdict_misses.py`): named Java modules 7
+   (`jvm/modules/*`: `module-info.java` requires/exports, modules of jars, the root module set; the
+   unnamed module against the JDK image is done), ACCIDENTAL_OVERRIDE_CLASH_BY_JVM_SIGNATURE 4
+   (needs JVM signatures in checking: reuse the mapper of `headers_signature.rs`),
+   FirJvmExposeBoxedChecker 2, missing-dependency tests 5 (`dataClasses/missingDependencyInSupertype`,
+   `typealias/aliasToNotKnown*`, `multimodule/inaccessibleAnnotationInInferredReturnType`,
+   `j+k/kt79138.../differentModulesWithKind`), inference 3 (`annotations/typeUse/kt46173`,
+   `successfulProvideDelegateLeadsToRedGetValue`, `javaSamTypeWithRecursionInBounds`), singles 9
+   (`JvmSerializableLambdaAnnotation`, `OverloadingBySubType`, `parensShortFormWithInitializerWithoutLf`,
+   `missingTypeOfParameterInFakeOverride_2`, `dataClassInternalConstructorUsageWillBecomeInaccessible`,
+   `wrongInlineTarget`, `receiverResolutionInDelegatedConstructor` (legacy mode),
+   `suppressExposedPropertyTypeInPrivateConstructor`, `explicitBackingFieldTypeVarianceProblem`).
+2. **UNREACHABLE_CODE**: the test data expects it 158 times and `ktrs check` never reports it (only
+   `semantic.rs`, for lint). First establish with kotlinc 2.4.21 whether the released compiler
+   prints it by default; if so it is a warning every user sees and ktrs omits (port
+   FirUnreachableCodeChecker; the public corpus is the gate), else allow-list it with that reason.
+3. **Java cases score only part of the factories** (`JAVA_FACTORIES` + `ALL_CASES_FACTORIES` in
+   `conformance_checkers.rs`): scoring everything there adds 38 FP / 47 FN (INVISIBLE_REFERENCE 20
+   FP, 14 of them in `properties/protectedGetterWithPublicSetter.kt`; CANNOT_CHANGE_ACCESS_PRIVILEGE
+   6; RETURN_TYPE_MISMATCH 4). Each FP is a false diagnostic in Kotlin code using Java classes. End
+   state: one scoring scope.
+4. **False diagnostics still in the baselines**: checkers.txt FP 42 (9 are the suite running on
+   JDK 21 where the test wants 17; 5 hidden companion objects in `deprecated/kt82555`; 10
+   INITIALIZER_TYPE_MISMATCH; the rest listed in the final report of the thread "Diagnostic-level
+   parity, checker suite"), stable.txt FP 70 (list in the final report of "Stable body FP, crashes,
+   inference misses": recovery of invalid code 12, `kt53910` 4, labels, delegates with invoke, ...),
+   and the allow-list of `factory_inventory.rs` (OVERLOAD_RESOLUTION_AMBIGUITY 5 FP / 10 FN,
+   UNRESOLVED_REFERENCE_WRONG_RECEIVER 7 / 75, UNSUPPORTED_FEATURE 5 / 47,
+   INNER_CLASS_CONSTRUCTOR_NO_RECEIVER 1, JAVA_FIELD_SHADOWED_BY_KOTLIN_PROPERTY 1 / 1).
+5. **Missed diagnostics**: checkers.txt FN 542 (UNREACHABLE_CODE 158, UNSUPPORTED about 44,
+   RETURN_TYPE_MISMATCH 25, ANNOTATION_ARGUMENT_MUST_BE_CONST 19, REDECLARATION 18,
+   MISSING_DEPENDENCY_CLASS 16, EXTENSION_SHADOWED_BY_MEMBER 14, UPPER_BOUND_VIOLATED_DEPRECATION_WARNING
+   14, OPT_IN_USAGE*, ...), stable.txt FN 420, then factories ktrs never reports
+   (`scripts/checker_coverage.py`). UNINITIALIZED_ENUM_COMPANION is diagnosed, not fixed: the graph
+   of an initializer resolved in the implicit-types phase is empty when the class is checked.
+6. Known small gaps: local type aliases have no symbols; repeated type annotations of generic
+   annotation classes; parameter types of anonymous function signatures not substituted after
+   PCLA; GENERIC_QUALIFIER_ON_CONSTRUCTOR_CALL_ERROR; bound checks of implicit call type
+   arguments; contract error messages print `<element>`; the header suite still uses the old
+   classpath; kotlinc ignores `@NotNull`/`@Nullable` of Java sources when the annotations jar is
+   absent, ktrs honours them by name.
+
+*Operating notes learned this week:*
+- The API rate limit is account-wide (coordinator included): three concurrent agents ran about
+  an hour, then everything stood still for hours to days. Agents must commit per cause; resuming
+  is a message to the same thread (same worktree). A scheduled resume only helps once the limit
+  has reset.
+- Give agents disjoint areas by file, and make them read `git log main..<other branches>` before
+  each cause: three fixes were made twice (suite positions, JAVA_FIELD_SHADOWED_BY_KOTLIN_PROPERTY,
+  `@all:`).
+- `checkers/common.rs` holds one `vec![...]` of several thousand characters per registry: every
+  two branches adding a checker conflict there. One entry per line would end it (do it while no
+  branch is open). Until then the union merge script used this week is
+  `/private/tmp/claude-501/ktrs-plan/union_registry.py` (scratch, not in the tree).
+- After merging several branches, re-run the three suites on the merged tree before blessing:
+  twice a merge produced false diagnostics neither branch had (`@all:` targets; a hand-merged
+  `resolve_root_part_of_qualifier`).
 
 ## Plan (zero-based, 2026-11-10)
 
