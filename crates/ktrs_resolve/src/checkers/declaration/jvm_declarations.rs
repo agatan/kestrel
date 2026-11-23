@@ -175,12 +175,13 @@ fn callable_status(d: &DeclNode<'_>) -> Option<Status> {
 
 /// `Name.isValidIdentifier` (checked against kotlin-compiler-embeddable 2.4.21: `.`, `;`, `[`
 /// and `/` are rejected, a backslash is not).
-fn is_valid_identifier(name: &str) -> bool {
+pub(crate) fn is_valid_identifier(name: &str) -> bool {
     !name.is_empty() && !name.starts_with('<') && !name.contains(['.', ';', '[', '/'])
 }
 
-/// The string literal of the `name` argument of an annotation call.
-fn name_argument(ctx: &CheckerContext<'_>, arena: Arena<'_>, call: ExprId) -> Option<String> {
+/// `findArgumentByName(name)` of an annotation call: the argument expression mapped to the
+/// `name` parameter (the first argument of an unresolved call).
+pub(crate) fn name_argument_expr<'a>(ctx: &CheckerContext<'a>, arena: Arena<'a>, call: ExprId) -> Option<crate::checkers::context::ExprNode<'a>> {
     let ExprKind::AnnotationCall { arguments, arguments_body, resolved, .. } = &arena.expr(call).kind else { return None };
     let args = match arena {
         Arena::Body(b, a) if b == *arguments_body => a,
@@ -193,7 +194,13 @@ fn name_argument(ctx: &CheckerContext<'_>, arena: Arena<'_>, call: ExprId) -> Op
         Some(r) => r.argument_mapping.iter().find(|(n, _)| n.as_str() == "name").map(|(_, e)| *e)?,
         None => arguments.first()?.expr,
     };
-    let e = args.exprs.get(e.idx())?;
+    args.exprs.get(e.idx())?;
+    Some(crate::checkers::context::ExprNode::new(Arena::Body(*arguments_body, args), e))
+}
+
+/// The string literal of the `name` argument of an annotation call.
+fn name_argument(ctx: &CheckerContext<'_>, arena: Arena<'_>, call: ExprId) -> Option<String> {
+    let e = name_argument_expr(ctx, arena, call)?.expr;
     // `name.resolvedType == stringType`.
     if e.ty.is_some_and(|t| t.class_id() != Some(ktrs_sema::standard::standard_class_ids().string) || t.is_marked_nullable()) {
         return None;

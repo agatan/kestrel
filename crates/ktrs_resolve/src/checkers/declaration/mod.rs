@@ -21,6 +21,7 @@ pub mod inconsistent_type_parameters;
 pub mod inline_functions;
 pub mod jvm_annotations;
 pub mod jvm_declarations;
+pub mod jvm_expose_boxed;
 pub mod jvm_names;
 pub mod lateinit;
 pub mod mixed_functional_types;

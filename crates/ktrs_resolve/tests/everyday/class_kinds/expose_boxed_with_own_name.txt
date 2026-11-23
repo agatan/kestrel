@@ -1,0 +1,2 @@
+error: 8:21 [JVM_EXPOSE_BOXED_CANNOT_BE_THE_SAME] The name in '@JvmExposeBoxed' cannot coincide with that of the declaration.
+error: 11:21 [JVM_EXPOSE_BOXED_CANNOT_BE_THE_SAME_AS_JVM_NAME] The name in '@JvmExposeBoxed' cannot coincide with the one in '@JvmName'.

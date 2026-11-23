@@ -89,11 +89,6 @@ FN FUNCTION_CALL_EXPECTED compiler/testData/diagnostics/tests/testsWithJava17/ne
 FN FUNCTION_CALL_EXPECTED compiler/testData/diagnostics/testsWithStdLib/incorrectDeprecation.kt:137 x1
 FN ILLEGAL_DECLARATION_IN_WHEN_SUBJECT compiler/testData/diagnostics/tests/destructuring/destructuringInWhenSubject.kt:114 x1
 FN ILLEGAL_DECLARATION_IN_WHEN_SUBJECT compiler/testData/diagnostics/tests/destructuring/destructuringInWhenSubject.kt:276 x1
-FN ILLEGAL_JVM_NAME compiler/testData/diagnostics/tests/inlineClasses/jvmExposeBoxed/jvmName.kt:409 x1
-FN ILLEGAL_JVM_NAME compiler/testData/diagnostics/tests/inlineClasses/jvmExposeBoxed/jvmName.kt:470 x1
-FN ILLEGAL_JVM_NAME compiler/testData/diagnostics/tests/inlineClasses/jvmExposeBoxed/jvmName.kt:535 x1
-FN ILLEGAL_JVM_NAME compiler/testData/diagnostics/tests/inlineClasses/jvmExposeBoxed/jvmName.kt:602 x1
-FN ILLEGAL_JVM_NAME compiler/testData/diagnostics/tests/inlineClasses/jvmExposeBoxed/simple.kt:1256 x1
 FN ILLEGAL_SUSPEND_FUNCTION_CALL compiler/testData/diagnostics/tests/suspendConversion/overloadResolutionBySuspendModifier.kt:404 x1
 FN INAPPLICABLE_JVM_FIELD compiler/testData/diagnostics/testsWithStdLib/annotations/jvmField/jvmFieldApplicability_1_6.kt:1292 x1
 FN INCORRECT_CHARACTER_LITERAL compiler/testData/diagnostics/tests/CharacterLiterals.kt:116 x1
@@ -422,8 +417,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/annotations/typeUse/kt4
 VERDICT missed-error compiler/testData/diagnostics/tests/contextParameters/overloads/OverloadingBySubType.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/dataClasses/missingDependencyInSupertype.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/delegatedProperty/inference/successfulProvideDelegateLeadsToRedGetValue.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/inlineClasses/jvmExposeBoxed/jvmName.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/inlineClasses/jvmExposeBoxed/kt85086.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/j+k/kt79138_javaClassAnnotatedWithMetadata/differentModulesWithKind.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/j+k/missingTypeOfParameterInFakeOverride_2.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/j+k/samByProjectedType/javaSamTypeWithRecursionInBounds.kt x1
