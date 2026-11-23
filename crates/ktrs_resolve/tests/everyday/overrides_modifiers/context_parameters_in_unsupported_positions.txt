@@ -1,0 +1,7 @@
+error: 4:1 [UNSUPPORTED] Context parameters on classes are unsupported.
+error: 8:5 [UNSUPPORTED] Context parameters on constructors are unsupported.
+error: 12:9 [CONTEXT_PARAMETER_WITH_DEFAULT] Context parameters cannot have default values.
+error: 15:1 [MULTIPLE_CONTEXT_LISTS] Multiple context parameter lists are forbidden. Put all context parameters in one list.
+error: 18:9 [CONTEXT_PARAMETER_WITHOUT_NAME] Context parameters must be named. Use '_' to declare an anonymous context parameter.
+error: 21:9 [WRONG_MODIFIER_TARGET] Modifier 'private' is not applicable to 'context parameter'.
+error: 24:28 [NAMED_CONTEXT_PARAMETER_IN_FUNCTION_TYPE] Named context parameters in function types are unsupported. Use syntax 'context(Type)' instead.

@@ -279,6 +279,7 @@ impl DfaHost for BodyResolver {
                 VariableDeclInfo::Property(PropertyInfo {
                     is_expect: status.is_some_and(|s| s.has(sf::EXPECT)),
                     is_delegated,
+                    is_delegated_member: crate::member_scopes::is_delegated(c),
                     is_local,
                     is_var,
                     is_lateinit,

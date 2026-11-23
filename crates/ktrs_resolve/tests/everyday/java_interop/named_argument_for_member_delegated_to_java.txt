@@ -1,0 +1,1 @@
+error: usage.kt:5:16 [NAMED_ARGUMENTS_NOT_ALLOWED] Named arguments are prohibited for non-Kotlin functions.

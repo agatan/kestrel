@@ -2,6 +2,7 @@
 
 pub mod ambiguous_anonymous_type;
 pub mod annotation_class;
+pub mod annotation_class_inheritance;
 pub mod annotation_target;
 pub mod anonymous_function_type_parameters;
 pub mod class_variance;
@@ -32,6 +33,7 @@ pub mod repeatable_annotations;
 pub mod context_parameters;
 pub mod small_checkers;
 pub mod operator_modifier;
+pub mod outer_class_arguments;
 pub mod overrides;
 pub mod property_accessors;
 pub mod property_field_type;

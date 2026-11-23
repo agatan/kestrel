@@ -383,3 +383,34 @@ pub fn strictfp_object_literal_checker(ctx: &CheckerContext<'_>, e: &crate::chec
         reporter.report(e.arena.expr(a).source, "STRICTFP_ON_CLASS", vec![]);
     }
 }
+
+/// `FirJvmFunctionDelegateMemberNameClashChecker`: a member of a `fun interface` that would clash
+/// with the `getFunctionDelegate` method of the JVM class of a SAM-converted lambda.
+pub fn function_delegate_member_name_clash_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, reporter: &mut Reporter<'_>) {
+    let clashes = match &d.decl.kind {
+        DeclKind::Function(f) => d.decl.name.as_str() == "getFunctionDelegate" && f.value_parameters.is_empty() && f.receiver.is_none(),
+        DeclKind::Property(p) => d.decl.name.as_str() == "functionDelegate" && p.receiver.is_none(),
+        _ => false,
+    };
+    if !clashes {
+        return;
+    }
+    let Some(Sym::Class(class)) = ctx.containing_declarations.last().and_then(|c| c.symbol) else { return };
+    if matches!(class.data().like, ktrs_sema::symbols::ClassLikeKind::Class(_)) && ctx.r.class_status(class).has(sf::FUN_INTERFACE) {
+        reporter.report(d.decl.source, "FUNCTION_DELEGATE_MEMBER_NAME_CLASH", vec![]);
+    }
+}
+
+/// `FirJavaSamInterfaceConstructorReferenceChecker`: `::Runnable`.
+pub fn java_sam_interface_constructor_reference_checker(ctx: &CheckerContext<'_>, e: &crate::checkers::context::ExprNode<'_>, reporter: &mut Reporter<'_>) {
+    use ktrs_sema::hir::{Reference, ResolvedSymbol};
+    use ktrs_sema::symbols::{Origin, SyntheticKind};
+    let ExprKind::CallableReference { callee: Reference::ResolvedNamed { symbol: ResolvedSymbol::Callable(function), source, .. }, .. } = &e.expr.kind else { return };
+    if !matches!(function.data().origin, Origin::Synthetic { kind: SyntheticKind::SamConstructor, .. }) {
+        return;
+    }
+    let Some(class) = function.data().return_type.get().and_then(|t| crate::checkers::helpers::class_symbol(ctx, *t)) else { return };
+    if ctx.r.class_status(class).has(sf::FUN_INTERFACE) && class.data().origin.is_java() {
+        reporter.report(*source, "JAVA_SAM_INTERFACE_CONSTRUCTOR_REFERENCE", vec![]);
+    }
+}
