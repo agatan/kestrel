@@ -29,6 +29,7 @@ pub mod java_generic_variance;
 pub mod java_nullability;
 pub mod lateinit_intrinsic;
 pub mod missing_dependency;
+pub mod jvm_module_accessibility;
 pub mod jvm_operators;
 pub mod nullability;
 pub mod opt_in;

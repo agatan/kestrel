@@ -24,9 +24,11 @@ pub fn jvm_checkers() -> Checkers {
             class: vec![super::declaration::property_hides_java_field::property_hides_java_field_checker, jvm_declarations::strictfp_applicability_checker],
             ..Default::default()
         },
-        types: TypeCheckers { type_ref: vec![jvm_names::functional_type_parameter_checker] },
+        types: TypeCheckers { type_ref: vec![jvm_names::functional_type_parameter_checker, super::expression::jvm_module_accessibility::jvm_module_accessibility_type_checker] },
         expressions: ExpressionCheckers {
             basic: vec![jvm_declarations::strictfp_object_literal_checker, super::expression::reflection_api::reflection_api_call_checker, super::expression::protected_companion::protected_in_super_class_companion_call_checker],
+            qualified_access_expression: vec![super::expression::jvm_module_accessibility::jvm_module_accessibility_qualified_access_checker],
+            resolved_qualifier: vec![super::expression::jvm_module_accessibility::jvm_module_accessibility_resolved_qualifier_checker],
             annotation_call: vec![super::expression::java_annotations::java_annotations_checker],
             property_access_expression: vec![super::expression::java_field_shadowed::field_access_shadowed_by_invisible_kotlin_property_checker],
             callable_reference_access: vec![jvm_declarations::java_sam_interface_constructor_reference_checker, super::expression::java_field_shadowed::field_access_shadowed_by_invisible_kotlin_property_checker],

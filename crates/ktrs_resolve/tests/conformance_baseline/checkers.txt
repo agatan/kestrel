@@ -389,12 +389,10 @@ VERDICT missed-error compiler/testData/diagnostics/tests/jvm/exposedPrivate/diff
 VERDICT missed-error compiler/testData/diagnostics/tests/jvm/exposedPrivate/protectedInInternalClass.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/jvm/exposedPrivate/publicInInternalClass.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/jvm/inline/wrongInlineTarget.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/jvm/modules/internalJdkPackageUsage.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/jvm/modules/jdkModulesFromNamed.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/jvm/modules/jdkReleaseFlag/jdk11.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/jvm/modules/jdkReleaseFlag/jdk17.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/jvm/modules/simpleUseNonExportedPackage.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/jvm/modules/sourcelessSmartcastSourcefulOriginalExpression.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/jvm/modules/unnamedDependsOnNamed.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/jvm/modules/unnamedDependsOnNamed_allModulePath.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/jvm/modules/unnamedDoesNotReadNotAdded.kt x1
@@ -407,7 +405,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/operatorsOverloading/eq
 VERDICT missed-error compiler/testData/diagnostics/tests/receiverResolutionInDelegatedConstructor.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/suppressExposedPropertyTypeInPrivateConstructor.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/syntheticExtensions/javaProperties/SyntheticJavaPropertyReference.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/testsWithJava17/nullSourceInJvmModuleChecker.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/typealias/aliasToNotKnownAnnotation.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/typealias/aliasToNotKnownJavaAnnotation.kt x1
 VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/properties/backingField/explicitBackingFieldTypeVarianceProblem.kt x1
