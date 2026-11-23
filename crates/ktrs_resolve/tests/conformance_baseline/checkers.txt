@@ -359,7 +359,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/annotations/JvmSerializ
 VERDICT missed-error compiler/testData/diagnostics/tests/annotations/typeUse/kt46173.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/callableReference/unsupported/syntheticProperties.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/contextParameters/overloads/OverloadingBySubType.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/crashOnPlusAssignInBuildList.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/crvDisabled/disabledChecker.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/dataClassNonPublicConstructor/deprecationPhase1_incompatibleAnnotations.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/dataClassNonPublicConstructor/deprecationPhase1_wrongAnnotationTarget.kt x1
@@ -371,11 +370,6 @@ VERDICT missed-error compiler/testData/diagnostics/tests/delegation/Delegation_D
 VERDICT missed-error compiler/testData/diagnostics/tests/destructuring/parensShortFormWithInitializerWithoutLf.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/diagnostics/javaInheritsPrivateKtClass2.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/diagnostics/javaInheritsPrivateKtClassEnabled.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/inference/pcla/assignmentOperatorAmbiguity.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/inference/pcla/bothReceiverAndValueParameterNotFixed.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/inference/pcla/issues/kt59426.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/inference/pcla/issues/kt63648.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/inference/pcla/multiLambdaRestriction.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/inline/accessingPublicValThroughAnonymousObject.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/inline/exposingPackagePrivateTypeInInternal.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/inlineClasses/jvmExposeBoxed/jvmName.kt x1
