@@ -257,18 +257,35 @@ fn context_parameter_count(c: CallableSymbol) -> usize {
     c.data().signature.get().map_or(0, |s| s.context_parameters.len())
 }
 
-/// `getContextParameterShadowing(a, b) == BothWays`.
-fn context_parameters_shadow_both_ways(ctx: &CheckerContext<'_>, a: CallableSymbol, b: CallableSymbol) -> bool {
+/// `ConflictState`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ConflictState {
+    Conflict,
+    /// `b` shadows `a` through context parameters, not the other way.
+    ContextParameterShadowing,
+    NoConflict,
+}
+
+/// `getConflictStateWithContextParameters` (`getContextParameterShadowing(a, b)`: `BothWays`
+/// is a conflict, `Shadowing` a shadowing).
+fn context_parameter_conflict_state(ctx: &CheckerContext<'_>, a: CallableSymbol, b: CallableSymbol) -> ConflictState {
     let (sa, sb) = (flat_signature(a, true), flat_signature(b, true));
+    // Both comparisons are made before the complexity limit, as upstream.
+    let (Some(()), Some(())) = (with_comparison_state(ctx, &sa, &sb, |_| ()), with_comparison_state(ctx, &sb, &sa, |_| ())) else {
+        return ConflictState::NoConflict;
+    };
     if context_parameter_count(a) * context_parameter_count(b) > MAX_COMPLEXITY_FOR_CONTEXT_PARAMETERS {
-        // `None`.
-        return false;
+        return ConflictState::NoConflict;
     }
     let b_shadows_a = with_comparison_state(ctx, &sa, &sb, |less| is_shadowing_context_parameters(b, a, less));
     if b_shadows_a != Some(true) {
-        return false;
+        return ConflictState::NoConflict;
     }
-    with_comparison_state(ctx, &sb, &sa, |less| is_shadowing_context_parameters(a, b, less)) == Some(true)
+    if with_comparison_state(ctx, &sb, &sa, |less| is_shadowing_context_parameters(a, b, less)) == Some(true) {
+        ConflictState::Conflict
+    } else {
+        ConflictState::ContextParameterShadowing
+    }
 }
 
 /// `isExtensionShadowedByMember` after the value parameter checks: the member's signature
@@ -285,26 +302,26 @@ pub(crate) fn is_extension_shadowed_by_member_signature(ctx: &CheckerContext<'_>
 
 /// `getConflictState` (low-priority annotations and hidden deprecations of source declarations
 /// are not known before annotation resolution and are not considered).
-fn is_conflict(ctx: &CheckerContext<'_>, a: Conflicting, b: Conflicting) -> bool {
+fn conflict_state(ctx: &CheckerContext<'_>, a: Conflicting, b: Conflicting) -> ConflictState {
     let low = |x: Conflicting| has_annotation(x, "kotlin/internal/LowPriorityInOverloadResolution");
     if low(a) != low(b) {
-        return false;
+        return ConflictState::NoConflict;
     }
-    let (Some(a), Some(b)) = (a.callable(), b.callable()) else { return true };
+    let (Some(a), Some(b)) = (a.callable(), b.callable()) else { return ConflictState::Conflict };
     if are_compatible_main_functions(ctx, a, b) {
-        return false;
+        return ConflictState::NoConflict;
     }
     let is_final = |c: CallableSymbol| {
         c.data().status.get().is_some_and(|s| s.modality == ktrs_sema::hir::Modality::Final)
     };
     if is_final(a) && is_final(b) && (is_deprecation_hidden(a) || is_deprecation_hidden(b)) {
-        return false;
+        return ConflictState::NoConflict;
     }
     let is_static = |c: CallableSymbol| c.data().status.get().is_some_and(|s| s.has(status_flags::STATIC));
     if a.kind() != CallableKind::EnumEntry && b.kind() != CallableKind::EnumEntry && is_static(a) != is_static(b) {
-        return false;
+        return ConflictState::NoConflict;
     }
-    context_parameters_shadow_both_ways(ctx, a, b)
+    context_parameter_conflict_state(ctx, a, b)
 }
 
 /// `areCompatibleMainFunctions`: `main` functions of different files do not conflict.
@@ -364,6 +381,12 @@ fn represents_main_function_allowing_conflicting_overloads(ctx: &CheckerContext<
 struct Collector {
     by_representation: FxHashMap<String, Vec<Conflicting>>,
     conflicts: Vec<(Conflicting, Vec<Conflicting>)>,
+    /// `declarationShadowedViaContextParameters`.
+    shadowed: Vec<(Conflicting, Vec<Conflicting>)>,
+    /// `collectTopLevelConflict` compares each declaration with every other one; class members
+    /// are only compared with the ones collected before them (`collectMemberConflict`), and
+    /// shadowing is one-way.
+    top_level: bool,
 }
 
 impl Collector {
@@ -385,14 +408,29 @@ impl Collector {
         group.push(d);
         let others: Vec<Conflicting> = group.iter().copied().filter(|o| *o != d).collect();
         self.conflicts_of(d);
+        let mut shadowing = Vec::new();
         for o in others {
-            if is_conflict(ctx, d, o) {
-                self.conflicts_of(d).push(o);
-                let oc = self.conflicts_of(o);
-                if !oc.contains(&d) {
-                    oc.push(d);
+            match conflict_state(ctx, d, o) {
+                ConflictState::Conflict => {
+                    self.conflicts_of(d).push(o);
+                    let oc = self.conflicts_of(o);
+                    if !oc.contains(&d) {
+                        oc.push(d);
+                    }
+                }
+                ConflictState::ContextParameterShadowing => shadowing.push(o),
+                ConflictState::NoConflict => {}
+            }
+            if self.top_level && conflict_state(ctx, o, d) == ConflictState::ContextParameterShadowing {
+                match self.shadowed.iter_mut().find(|(k, _)| *k == o) {
+                    Some((_, list)) => list.push(d),
+                    None => self.shadowed.push((o, vec![d])),
                 }
             }
+        }
+        match self.shadowed.iter_mut().find(|(k, _)| *k == d) {
+            Some((_, list)) => list.extend(shadowing),
+            None => self.shadowed.push((d, shadowing)),
         }
     }
 }
@@ -514,6 +552,14 @@ fn report(ctx: &CheckerContext<'_>, arena: Arena<'_>, c: Collector, container_is
         let rendered: String = symbols.iter().map(|s| format!("\n{}", render(ctx, *s))).collect();
         reporter.report(source, factory, vec![rendered]);
     }
+    for (d, symbols) in c.shadowed {
+        if symbols.is_empty() {
+            continue;
+        }
+        let Some(source) = source_of(ctx, arena, d) else { continue };
+        let rendered: String = symbols.iter().map(|s| format!("\n{}", render(ctx, *s))).collect();
+        reporter.report(source, "CONTEXTUAL_OVERLOAD_SHADOWED", vec![rendered]);
+    }
 }
 
 fn is_primary_constructor(ctx: &CheckerContext<'_>, f: CallableSymbol) -> bool {
@@ -547,7 +593,7 @@ fn render(ctx: &CheckerContext<'_>, s: Conflicting) -> String {
 pub fn conflicts_file_checker(ctx: &CheckerContext<'_>, reporter: &mut Reporter<'_>) {
     let file = ctx.file;
     let arena = Arena::File(file);
-    let mut c = Collector::default();
+    let mut c = Collector { top_level: true, ..Collector::default() };
     let mut names: Vec<Name> = Vec::new();
     for &d in &file.declarations {
         collect_declaration(ctx, &mut c, arena, d);
@@ -602,6 +648,7 @@ pub fn conflicts_file_checker(ctx: &CheckerContext<'_>, reporter: &mut Reporter<
     }
     // Keep the conflicts of this file's declarations.
     c.conflicts.retain(|(d, _)| matches!(d.origin(), Origin::Source { file: x, .. } if x == file.id));
+    c.shadowed.retain(|(d, _)| matches!(d.origin(), Origin::Source { file: x, .. } if x == file.id));
     // `collectTopLevel` collects constructors against named functions only; constructors of one
     // top-level class conflict with each other in `collectClassMembers` (`context.isTopLevel`).
     for (d, symbols) in &mut c.conflicts {

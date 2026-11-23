@@ -1,0 +1,2 @@
+warning: 8:1 [CONTEXTUAL_OVERLOAD_SHADOWED] The following overloads conflict with this contextual declaration. Calls will be ambiguous because context arguments are not used for overload resolution.
+warning: 15:5 [CONTEXTUAL_OVERLOAD_SHADOWED] The following overloads conflict with this contextual declaration. Calls will be ambiguous because context arguments are not used for overload resolution.
