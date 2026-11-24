@@ -262,11 +262,9 @@ FN VARIABLE_EXPECTED compiler/testData/diagnostics/tests/kt54775.kt:122 x1
 FN VARIABLE_EXPECTED compiler/testData/diagnostics/tests/kt54775.kt:91 x1
 FN VARIABLE_EXPECTED compiler/testData/diagnostics/tests/resolve/noCandidates/resolvedToClassifier.kt:376 x1
 FN WRONG_ANNOTATION_TARGET compiler/testData/diagnostics/tests/annotations/annotationOnParameterInFunctionType.kt:348 x1
-FN WRONG_ANNOTATION_TARGET compiler/testData/diagnostics/tests/annotations/options/targets/field.kt:496 x1
 FN WRONG_ANNOTATION_TARGET compiler/testData/diagnostics/tests/annotations/typeUse/nonTypeUseAnnotationOnType.kt:136 x1
 FN WRONG_ANNOTATION_TARGET compiler/testData/diagnostics/tests/incompleteCode/classesAndPropertiesAsExpressions.kt:155 x1
 FN WRONG_ANNOTATION_TARGET compiler/testData/diagnostics/tests/multifile/Annotations.kt:278 x1
-FN WRONG_ANNOTATION_TARGET compiler/testData/diagnostics/testsWithStdLib/annotations/jvmField/jvmFieldApplicability_1_6.kt:1160 x1
 FN WRONG_MODIFIER_CONTAINING_DECLARATION compiler/testData/diagnostics/tests/annotatedClassWithFactoryFunctionAsGenericFunctionBody.kt:129 x1
 FN WRONG_MODIFIER_CONTAINING_DECLARATION compiler/testData/diagnostics/tests/annotations/danglingFileModifierWithNestedDeclarations.kt:207 x1
 FN WRONG_MODIFIER_CONTAINING_DECLARATION compiler/testData/diagnostics/tests/annotations/deprecatedDanglingFileModifierWithNestedDeclarations.kt:213 x1

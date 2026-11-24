@@ -1825,6 +1825,7 @@ impl Emitter<'_> {
                             self.tree,
                             crate::checkers::context::Arena::File(self.file),
                             self.file.decl(decl),
+                            status.modality == Modality::Abstract,
                         )
                     }
                     _ => false,

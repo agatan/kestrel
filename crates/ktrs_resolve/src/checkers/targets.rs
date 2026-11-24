@@ -367,6 +367,25 @@ pub struct DeclPosition {
     pub is_member: bool,
     /// The containing class is an annotation class.
     pub in_annotation_class: bool,
+    /// The resolved modality of the declaration is ABSTRACT (`isAbstract`: a member of an
+    /// interface without a body is abstract without the modifier).
+    pub is_abstract: bool,
+}
+
+impl DeclPosition {
+    /// The position of a declaration in `owner` (the last containing declaration), with the
+    /// resolved status of `symbol`.
+    pub fn of(r: &crate::session::Resolver, owner: Option<&Decl>, symbol: Option<crate::checkers::context::Sym>) -> DeclPosition {
+        let class_kind = owner.and_then(|c| match &c.kind {
+            DeclKind::Class(k) | DeclKind::AnonymousObject(k) => Some(k.class_kind),
+            _ => None,
+        });
+        let is_abstract = match symbol {
+            Some(crate::checkers::context::Sym::Callable(c)) => crate::checkers::symbol_renderer::callable_status(r, c).modality == ktrs_sema::hir::Modality::Abstract,
+            _ => false,
+        };
+        DeclPosition { is_member: class_kind.is_some(), in_annotation_class: class_kind == Some(ktrs_sema::hir::ClassKind::AnnotationClass), is_abstract }
+    }
 }
 
 /// `getActualTargetList(container)` for a declaration.
@@ -406,11 +425,11 @@ pub fn actual_target_list(
                 if d.source.kind == SrcKind::Desugared(Desugaring::PropertyFromParameter) {
                     lists::value_parameter_with_val()
                 } else {
-                    lists::member_property(has_annotatable_backing_field(tree, arena, d), p.delegate.is_some(), false)
+                    lists::member_property(has_annotatable_backing_field(tree, arena, d, pos.is_abstract), p.delegate.is_some(), false)
                 }
             } else {
                 let is_companion_extension = p.receiver.is_some() && d.modifiers.has(Modifiers::COMPANION);
-                lists::top_level_property(has_annotatable_backing_field(tree, arena, d), p.delegate.is_some(), is_companion_extension)
+                lists::top_level_property(has_annotatable_backing_field(tree, arena, d, pos.is_abstract), p.delegate.is_some(), is_companion_extension)
             }
         }
         DeclKind::ValueParameter(v) => {
@@ -463,16 +482,17 @@ pub fn actual_target_list(
 }
 
 /// `FirProperty.hasAnnotatableBackingField`: `hasBackingField && !(isVal && isLateInit)`.
-pub fn has_annotatable_backing_field(tree: &SyntaxTree, arena: Arena<'_>, d: &Decl) -> bool {
+pub fn has_annotatable_backing_field(tree: &SyntaxTree, arena: Arena<'_>, d: &Decl, is_abstract: bool) -> bool {
     let DeclKind::Property(p) = &d.kind else { return false };
-    has_backing_field(tree, arena, d) && !(!p.is_var && d.modifiers.has(Modifiers::LATEINIT))
+    has_backing_field(tree, arena, d, is_abstract) && !(!p.is_var && d.modifiers.has(Modifiers::LATEINIT))
 }
 
 /// `FirProperty.hasBackingField` for a source property. `isReferredViaField` (computed by
 /// body resolution upstream) is recovered from the accessor bodies: a `field` reference.
-pub fn has_backing_field(tree: &SyntaxTree, arena: Arena<'_>, d: &Decl) -> bool {
+/// `is_abstract`: the resolved modality is ABSTRACT.
+pub fn has_backing_field(tree: &SyntaxTree, arena: Arena<'_>, d: &Decl, is_abstract: bool) -> bool {
     let DeclKind::Property(p) = &d.kind else { return false };
-    if d.modifiers.has(Modifiers::ABSTRACT) || d.modifiers.has(Modifiers::EXPECT) {
+    if is_abstract || d.modifiers.has(Modifiers::ABSTRACT) || d.modifiers.has(Modifiers::EXPECT) {
         return false;
     }
     if p.delegate.is_some() {

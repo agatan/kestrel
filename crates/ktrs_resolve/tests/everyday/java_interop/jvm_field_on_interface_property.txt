@@ -1,0 +1,1 @@
+error: 5:5 [WRONG_ANNOTATION_TARGET] This annotation is not applicable to target 'member property without backing field or delegate'. Applicable targets: field

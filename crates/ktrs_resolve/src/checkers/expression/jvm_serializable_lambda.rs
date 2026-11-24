@@ -4,7 +4,7 @@
 //! translated to Rust; checked on the annotations of expressions and of lambdas (on other
 //! declarations the generic target checker reports the same WRONG_ANNOTATION_TARGET).
 
-use ktrs_sema::hir::{ClassKind, DeclKind, ExprKind, InlineStatus};
+use ktrs_sema::hir::{DeclKind, ExprKind, InlineStatus};
 
 use crate::checkers::context::{CheckerContext, ExprNode, Reporter};
 use crate::checkers::declaration::annotation_target::annotation_class;
@@ -39,11 +39,8 @@ pub fn jvm_serializable_lambda_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_
                 // `getActualTargetList(containingDeclarations.last())`.
                 let n = ctx.containing_declarations.len();
                 let target = n.checked_sub(1).and_then(|i| ctx.containing_declarations.get(i)).and_then(|container| {
-                    let owner_kind = n.checked_sub(2).and_then(|i| ctx.containing_declarations.get(i)).and_then(|c| match &c.decl.kind {
-                        DeclKind::Class(k) | DeclKind::AnonymousObject(k) => Some(k.class_kind),
-                        _ => None,
-                    });
-                    let pos = DeclPosition { is_member: owner_kind.is_some(), in_annotation_class: owner_kind == Some(ClassKind::AnnotationClass) };
+                    let owner = n.checked_sub(2).and_then(|i| ctx.containing_declarations.get(i)).map(|c| c.decl);
+                    let pos = DeclPosition::of(ctx.r, owner, container.symbol);
                     actual_target_list(ctx.tree, ctx.language(), container.arena, container.decl, &pos).default_targets.first().map(|t| t.description())
                 });
                 reporter.report(source, "WRONG_ANNOTATION_TARGET", vec![target.unwrap_or("unidentified target").to_owned(), KotlinTarget::LambdaExpression.description().to_owned()]);

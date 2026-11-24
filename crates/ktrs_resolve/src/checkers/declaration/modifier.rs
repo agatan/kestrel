@@ -4,7 +4,7 @@
 //! the Kotlin project (Copyright 2010-2026 JetBrains s.r.o. and Kotlin Programming Language
 //! contributors, Apache License 2.0). Modified: translated to Rust.
 
-use ktrs_sema::hir::{ClassKind, DeclKind, Modifiers, Source, Src, ValueParameterKind};
+use ktrs_sema::hir::{DeclKind, Modifiers, Source, Src, ValueParameterKind};
 use ktrs_syntax::kind::SyntaxKind::{self, *};
 use ktrs_syntax::NodeId;
 
@@ -281,7 +281,7 @@ pub fn modifier_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, reporter: &m
     if modifiers.is_empty() {
         return;
     }
-    let pos = position(ctx);
+    let pos = DeclPosition::of(ctx.r, ctx.containing_declarations.last().map(|c| c.decl), d.symbol);
     let actual_targets = actual_target_list(tree, ctx.language(), d.arena, d.decl, &pos).default_targets;
     let owner = match d.decl.kind {
         DeclKind::Class(_) => Owner::RegularClass,
@@ -354,15 +354,6 @@ pub(crate) fn check_projection_modifiers_compatibility(ctx: &CheckerContext<'_>,
     }
 }
 
-/// Position facts of the declaration being checked.
-fn position(ctx: &CheckerContext<'_>) -> DeclPosition {
-    let owner = ctx.containing_declarations.last();
-    let class_kind = owner.and_then(|c| match &c.decl.kind {
-        DeclKind::Class(k) | DeclKind::AnonymousObject(k) => Some(k.class_kind),
-        _ => None,
-    });
-    DeclPosition { is_member: class_kind.is_some(), in_annotation_class: class_kind == Some(ClassKind::AnnotationClass) }
-}
 
 /// `context.findClosest { !(primary constructor) && it !is FirPropertySymbol && real source }`.
 fn closest_parent<'a>(ctx: &CheckerContext<'a>) -> Option<Containing<'a>> {
