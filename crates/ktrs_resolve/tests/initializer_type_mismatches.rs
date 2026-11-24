@@ -105,3 +105,28 @@ fun <T> generic(x: T? = null, y: List<T> = emptyList(), z: Comparator<T>? = null
         (30, 22, "Initializer type mismatch: expected 'Int', actual 'String'."),
     ]));
 }
+
+/// An `inner` type alias captures the type parameters of its outer classes
+/// (`appendOuterTypeParameters`): `C<String>.P2` and `P2` in a subclass of `C<Int>` expand with
+/// the outer arguments substituted.
+#[test]
+fn inner_type_alias_expands_with_outer_arguments() {
+    let source = r#"package inner1
+
+class Pair<T1, T2>(val x1: T1, val x2: T2)
+open class C<T> {
+    inner typealias P2 = Pair<T, Int>
+}
+val good: C<String>.P2 = Pair("", 1)
+val bad: C<String>.P2 = Pair(1, 1)
+class D : C<Int>() {
+    val inherited: P2 = Pair(1, 1)
+    val wrong: P2 = Pair("", 1)
+}
+"#;
+    assert_eq!(errors(source), expected(&[
+        (5, 5, "Modifier 'inner' is not applicable to 'typealias'."),
+        (8, 23, "Initializer type mismatch: expected 'Pair<String, Int>', actual 'Pair<Int, Int>'."),
+        (11, 19, "Initializer type mismatch: expected 'Pair<Int, Int>', actual 'Pair<String, Int>'."),
+    ]));
+}

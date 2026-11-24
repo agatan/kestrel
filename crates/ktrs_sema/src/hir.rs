@@ -513,7 +513,9 @@ pub enum DeclKind {
     Class(Box<ClassDecl>),
     /// `FirAnonymousObject` (object literal or enum entry body).
     AnonymousObject(Box<ClassDecl>),
-    TypeAlias { type_parameters: Vec<DeclId>, expanded: TypeRefId, is_local: bool },
+    /// `FirTypeAlias`; `outer_type_parameters` are the `FirOuterClassTypeParameterRef`s that
+    /// `appendOuterTypeParameters` adds to an `inner` or local type alias.
+    TypeAlias { type_parameters: Vec<DeclId>, outer_type_parameters: Vec<DeclRef>, expanded: TypeRefId, is_local: bool },
     /// `FirSimpleFunction`.
     Function(FunctionDecl),
     /// `FirConstructor` / `FirPrimaryConstructor` / `FirErrorPrimaryConstructor`.
