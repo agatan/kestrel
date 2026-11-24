@@ -115,10 +115,11 @@ fn is_subclass_or_unknown(r: &Resolver, session: SessionId, c: ClassSymbol, owne
 pub fn is_class_visible_in_import(r: &Resolver, use_session: SessionId, use_file: FileId, target: ClassSymbol) -> bool {
     let d = target.data();
     match r.class_status(target).visibility {
-        Visibility::Public | Visibility::Protected | Visibility::Unknown => true,
+        // `!visibility.mustCheckInImports()`: public, protected and Java protected.
+        Visibility::Public | Visibility::Protected | Visibility::ProtectedAndPackage | Visibility::Unknown => true,
         Visibility::Private | Visibility::PrivateToThis | Visibility::Local => declaration_file(d.origin) == Some(use_file),
         Visibility::Internal => internal_visible(r, use_session, d.origin),
-        Visibility::PackagePrivate | Visibility::ProtectedAndPackage => d.class_id.package() == r.hir_file(use_file).package,
+        Visibility::PackagePrivate => d.class_id.package() == r.hir_file(use_file).package,
     }
 }
 
@@ -126,9 +127,10 @@ pub fn is_class_visible_in_import(r: &Resolver, use_session: SessionId, use_file
 pub fn is_callable_visible_in_import(r: &Resolver, use_session: SessionId, use_file: FileId, target: CallableSymbol) -> bool {
     let d = target.data();
     match callable_visibility(r, target) {
-        Visibility::Public | Visibility::Protected | Visibility::Unknown => true,
+        // `!visibility.mustCheckInImports()`: public, protected and Java protected.
+        Visibility::Public | Visibility::Protected | Visibility::ProtectedAndPackage | Visibility::Unknown => true,
         Visibility::Private | Visibility::PrivateToThis | Visibility::Local => declaration_file(d.origin) == Some(use_file),
         Visibility::Internal => internal_visible(r, use_session, d.origin),
-        Visibility::PackagePrivate | Visibility::ProtectedAndPackage => d.id.package == r.hir_file(use_file).package,
+        Visibility::PackagePrivate => d.id.package == r.hir_file(use_file).package,
     }
 }
