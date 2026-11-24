@@ -11,6 +11,7 @@ mod abi;
 mod cache;
 mod baseline;
 mod check;
+mod check_output;
 mod headers;
 #[cfg(feature = "heap-profile")]
 pub mod heap_profile;
@@ -21,14 +22,20 @@ mod typed;
 fn usage() -> ExitCode {
     eprintln!(
         "usage:
-  ktrs check [project-dir] [--fix] [--checkstyle]
+  ktrs --version
+
+  ktrs check [project-dir] [--fix] [--types-only] [--format text|json|checkstyle]
       Type-check (kotlinc's diagnostics) and lint (detekt + ktlint, with type resolution) a
       Gradle project from its model (build/ktrs/model.json). `./gradlew ktrsCheck` (Gradle
       plugin `dev.ktrs` on the root project) runs the source generators (KSP, ...), exports
       the model and runs this; run ktrs check directly to re-check after edits. Custom rules:
       ktrs-rules.yml next to detekt.yml.
       --fix            write detekt/ktlint auto-corrections to the files
-      --checkstyle     lint report in checkstyle XML
+      --types-only     kotlinc's diagnostics only: skip the lint (alias --no-lint); the exit code
+                       is kotlinc's verdict
+      --format json    one JSON document on stdout (diagnostics and lint issues with file, line,
+                       column, severity, factory/rule, message); progress stays on stderr
+      --checkstyle     lint report in checkstyle XML (same as --format checkstyle)
 
   ktrs headers --compilation <model.json|compilation.json|compiler.args> [--task :module:compileKotlin] --out <dir>
       Experimental: emit JVM declaration headers from explicit compilation inputs.
@@ -289,16 +296,33 @@ pub(crate) fn jdk_image() -> Option<std::path::PathBuf> {
 /// `ktrs check`: type check and lint of the project model exported by the `dev.ktrs` Gradle plugin.
 fn cmd_check(args: &[String], extra: &[ExtraRules]) -> ExitCode {
     let mut dir: Option<PathBuf> = None;
-    let mut fix = false;
-    let mut format = "text".to_owned();
-    for a in args {
+    let mut options = check::Options { format: check_output::Format::Text, fix: false, types_only: false };
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
         match a.as_str() {
-            "--fix" => fix = true,
-            "--checkstyle" => format = "checkstyle".to_owned(),
+            "--fix" => options.fix = true,
+            "--types-only" | "--no-lint" => options.types_only = true,
+            "--checkstyle" => options.format = check_output::Format::Checkstyle,
+            "--format" => match it.next().and_then(|f| check_output::Format::parse(f)) {
+                Some(f) => options.format = f,
+                None => return usage(),
+            },
+            a if a.starts_with("--format=") => match check_output::Format::parse(&a["--format=".len()..]) {
+                Some(f) => options.format = f,
+                None => return usage(),
+            },
             a if a.starts_with('-') => return usage(),
             a if dir.is_none() => dir = Some(PathBuf::from(a)),
             _ => return usage(),
         }
+    }
+    if options.types_only && options.fix {
+        eprintln!("error: --fix needs the lint: it cannot be combined with --types-only");
+        return ExitCode::from(2);
+    }
+    if options.types_only && options.format == check_output::Format::Checkstyle {
+        eprintln!("error: the checkstyle format reports lint issues only: it cannot be combined with --types-only");
+        return ExitCode::from(2);
     }
     let dir = dir.unwrap_or_else(|| PathBuf::from("."));
     let model = dir.join("build/ktrs/model.json");
@@ -310,7 +334,7 @@ fn cmd_check(args: &[String], extra: &[ExtraRules]) -> ExitCode {
         );
         return ExitCode::from(2);
     }
-    check::run(&dir, &format, fix, extra)
+    check::run(&dir, &options, extra)
 }
 
 /// A function returning additional rule providers (custom rule sets).
@@ -336,6 +360,10 @@ pub fn run(args: Vec<String>, extra: &[ExtraRules]) -> ExitCode {
     // real-world code needs far more than the default 2 MiB thread stack.
     rayon::ThreadPoolBuilder::new().stack_size(64 << 20).build_global().expect("thread pool");
     match args.first().map(|s| s.as_str()) {
+        Some("--version" | "-V" | "version") if args.len() == 1 => {
+            println!("ktrs {}", env!("CARGO_PKG_VERSION"));
+            ExitCode::SUCCESS
+        }
         Some("lint") => cmd_lint(&args[1..], extra),
         Some("check") => cmd_check(&args[1..], extra),
         Some("headers") => headers::run(&args[1..]),

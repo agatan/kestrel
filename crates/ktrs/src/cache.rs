@@ -30,7 +30,7 @@ use ktrs_project::Project;
 pub type Key = u128;
 
 /// Bumped when the meaning of cached values changes without a change of the executable.
-const FORMAT: &str = "ktrs-check-cache-4";
+const FORMAT: &str = "ktrs-check-cache-5";
 
 pub struct KeyHasher(SipHasher13);
 
@@ -275,6 +275,12 @@ pub struct ReportedDiagnostic {
     /// Counts as a compilation error (exit code).
     pub fails: bool,
     pub factory: String,
+    /// 1-based line and column as printed (the column counts UTF-16 code units).
+    pub position: (u32, u32),
+    /// kotlinc's severity of the diagnostic (`fails` is the effect of `-Werror`, not this).
+    pub error: bool,
+    /// The rendered message without the location prefix.
+    pub message: String,
 }
 
 /// The lint result of one file in one task group.
@@ -591,7 +597,7 @@ mod tests {
         let store = Store::load(&d);
         assert!(store.sessions.is_empty() && store.lint.is_empty() && store.files.is_empty());
         let report = SessionReport {
-            diagnostics: vec![ReportedDiagnostic { path: d.join("a.kt"), range: (1, 2), line: "w: x".into(), fails: false, factory: "X".into() }],
+            diagnostics: vec![ReportedDiagnostic { path: d.join("a.kt"), range: (1, 2), line: "w: x".into(), fails: false, factory: "X".into(), position: (1, 1), error: false, message: "x".into() }],
             skipped: 3,
             failures: vec!["e: y".into()],
             incomplete: false,

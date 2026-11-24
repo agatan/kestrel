@@ -67,6 +67,24 @@ class KtrsPluginTest {
         assertTrue(fix.output, fix.output.contains('fake ktrs: check ') && fix.output.contains(' --fix'))
     }
 
+    /** `-Pktrs.typesOnly` reaches `ktrs check` as `--types-only`, also for a reused configuration cache entry. */
+    @Test void typesOnlyPropertyPassesTheFlag() {
+        def binary = temporary.newFile('fake-ktrs')
+        binary.text = '#!/bin/sh\necho "fake ktrs: $*"\n'
+        assertTrue(binary.setExecutable(true))
+        new File(temporary.root, 'settings.gradle').text = "rootProject.name = 'consumer'\n"
+        new File(temporary.root, 'build.gradle').text = """
+            plugins { id 'dev.ktrs' }
+            ktrs { binary = '${binary.path}' }
+        """
+        def plain = runner('ktrsCheck', '--configuration-cache').build()
+        assertTrue(plain.output, plain.output.contains('fake ktrs: check ') && !plain.output.contains('--types-only'))
+        def typesOnly = runner('ktrsCheck', '--configuration-cache', '-Pktrs.typesOnly').build()
+        assertTrue(typesOnly.output, typesOnly.output.contains('fake ktrs: check ') && typesOnly.output.contains(' --types-only'))
+        def both = runner('ktrsCheck', '-Pktrs.typesOnly', '-Pktrs.fix').build()
+        assertTrue(both.output, both.output.contains(' --fix') && both.output.contains(' --types-only'))
+    }
+
     /**
      * detekt 2 replaced the detekt task's `classpath` (deprecated, ignored by its plugin) by
      * `libraries`: the model's classpath of a detekt 2 task is its `libraries`, of a detekt 1

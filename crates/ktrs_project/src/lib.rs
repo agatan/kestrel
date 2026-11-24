@@ -169,11 +169,26 @@ pub struct LanguageSettings {
     /// `-jvm-default=` (`disable`, `enable`, `no-compatibility`) or the older `-Xjvm-default=`.
     pub jvm_default: Option<String>,
     pub jsr305: Vec<String>,
-    /// Arguments ktrs does not interpret (reported once by the CLI).
+    /// Arguments ktrs does not interpret (`ktrs check` warns once about the ones that can
+    /// change diagnostics, see [`LanguageSettings::ignored_args`]).
     pub unknown_args: Vec<String>,
 }
 
+/// Compiler arguments that only change code generation: ignoring them cannot change a
+/// diagnostic, so they are not worth a warning.
+pub fn is_codegen_only_arg(arg: &str) -> bool {
+    matches!(
+        arg,
+        "-Xheader-mode" | "-Xjvm-default=enable" | "-Xno-param-assertions" | "-Xno-call-assertions" | "-Xno-receiver-assertions" | "-Xno-source-debug-extension"
+    ) || arg.starts_with("-Xbackend-threads=")
+}
+
 impl LanguageSettings {
+    /// The arguments ktrs ignores although they may change kotlinc's diagnostics.
+    pub fn ignored_args(&self) -> impl Iterator<Item = &str> {
+        self.unknown_args.iter().map(String::as_str).filter(|a| !is_codegen_only_arg(a))
+    }
+
     pub fn from_compilation(c: &Compilation) -> LanguageSettings {
         let compiler_version = detect_compiler_version(c);
         let default_lv = compiler_version.as_deref().and_then(|v| {
@@ -284,6 +299,30 @@ pub enum KnownPlugin {
     Lombok,
     AssignmentPlugin,
     SamWithReceiver,
+}
+
+impl KnownPlugin {
+    /// The plugin's name as kotlinc's Gradle plugin ids spell it.
+    pub fn name(self) -> &'static str {
+        match self {
+            KnownPlugin::KotlinxSerialization => "kotlinx-serialization",
+            KnownPlugin::AllOpen => "all-open",
+            KnownPlugin::NoArg => "no-arg",
+            KnownPlugin::Parcelize => "parcelize",
+            KnownPlugin::Compose => "compose",
+            KnownPlugin::PowerAssert => "power-assert",
+            KnownPlugin::Lombok => "lombok",
+            KnownPlugin::AssignmentPlugin => "assignment",
+            KnownPlugin::SamWithReceiver => "sam-with-receiver",
+        }
+    }
+
+    /// Whether ktrs emulates the plugin's effect on declarations (`ktrs_resolve::plugins`).
+    /// The others are detected but not implemented: code that depends on what they generate or
+    /// rewrite is checked as if the plugin were absent.
+    pub fn is_emulated(self) -> bool {
+        matches!(self, KnownPlugin::KotlinxSerialization | KnownPlugin::AllOpen | KnownPlugin::NoArg)
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -483,6 +522,19 @@ mod tests {
         assert_eq!(s.warning_levels.get("USELESS_CAST"), Some(&WarningLevel::Error));
         assert_eq!(s.flag_features, vec![("PropertyParamAnnotationDefaultTargetMode".to_owned(), true)]);
         assert!(s.unknown_args.is_empty());
+    }
+
+    #[test]
+    fn ignored_args_skip_codegen_only_options_and_plugins_know_whether_they_are_emulated() {
+        let s = LanguageSettings {
+            unknown_args: vec!["-Xno-param-assertions".into(), "-Xbackend-threads=4".into(), "-Xsome-future-flag".into()],
+            ..Default::default()
+        };
+        assert_eq!(s.ignored_args().collect::<Vec<_>>(), vec!["-Xsome-future-flag"]);
+        assert!(KnownPlugin::AllOpen.is_emulated() && KnownPlugin::NoArg.is_emulated() && KnownPlugin::KotlinxSerialization.is_emulated());
+        for p in [KnownPlugin::Parcelize, KnownPlugin::Compose, KnownPlugin::PowerAssert, KnownPlugin::Lombok, KnownPlugin::AssignmentPlugin, KnownPlugin::SamWithReceiver] {
+            assert!(!p.is_emulated(), "{p:?}");
+        }
     }
 
     #[test]

@@ -22,6 +22,8 @@ abstract class KtrsCheckTask extends DefaultTask {
     @Internal abstract Property<String> getRootDir()
     @Internal abstract Property<String> getGradleUserHome()
     @Internal abstract Property<Boolean> getFix()
+    /** `-Pktrs.typesOnly`: kotlinc's diagnostics only, the lint is skipped (`--types-only`). */
+    @Internal abstract Property<Boolean> getTypesOnly()
     /** Download credentials in precedence order (see [KtrsInstaller#token]). */
     @Internal abstract Property<String> getGithubToken()
     @Internal abstract Property<String> getGprKey()
@@ -37,6 +39,7 @@ abstract class KtrsCheckTask extends DefaultTask {
         }
         def args = [bin.toString(), 'check', rootDir.get()]
         if (fix.get()) args << '--fix'
+        if (typesOnly.get()) args << '--types-only'
         execOperations.exec { it.commandLine(args) }
     }
 }

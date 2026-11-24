@@ -16,7 +16,8 @@ import org.gradle.api.provider.Property
  * ktrs { version = "0.1.1"; repository = "agatan/ktrs" } // optional overrides
  * // ktrs { binary = "/path/to/ktrs" } or -Pktrs.bin=... bypasses downloading.
  * </pre>
- * Tasks: `ktrsCheck` (type check + lint, `-Pktrs.fix` applies auto-corrections) and `ktrsModel`
+ * Tasks: `ktrsCheck` (type check + lint, `-Pktrs.fix` applies auto-corrections, `-Pktrs.typesOnly`
+ * skips the lint: the exit code is then kotlinc's verdict alone) and `ktrsModel`
  * (writes build/ktrs/model.json, `-Pktrs.out=` for another path).
  * Download credentials: Gradle property `ktrs.githubToken`, then `gpr.key`, then environment
  * `GITHUB_TOKEN`. Private releases require a PAT with repo read access. Verified binaries are
@@ -159,6 +160,7 @@ class KtrsPlugin implements Plugin<Project> {
             task.rootDir.set(root.projectDir.absolutePath)
             task.gradleUserHome.set(root.gradle.gradleUserHomeDir.absolutePath)
             task.fix.set(providers.gradleProperty('ktrs.fix').map { true }.orElse(false))
+            task.typesOnly.set(providers.gradleProperty('ktrs.typesOnly').map { true }.orElse(false))
             task.githubToken.set(providers.gradleProperty('ktrs.githubToken'))
             task.gprKey.set(providers.gradleProperty('gpr.key'))
             task.environmentToken.set(providers.environmentVariable('GITHUB_TOKEN'))
