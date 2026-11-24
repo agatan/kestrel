@@ -124,12 +124,3 @@ fn scored_names_are_factories() {
         assert!(unknown.is_empty(), "{suite}: not in the factory table (scores nothing): {unknown:?}");
     }
 }
-
-/// The checker suite scores a case with Java sources by `JAVA_FACTORIES` and `ALL_CASES_FACTORIES`
-/// only, and only names that `FACTORIES` or `ALL_CASES_FACTORIES` has.
-#[test]
-fn java_factories_are_scored() {
-    let scored = &scored()["checkers"];
-    let dead: Vec<String> = list("conformance_checkers.rs", "JAVA_FACTORIES").into_iter().filter(|n| !scored.contains(n)).collect();
-    assert!(dead.is_empty(), "in JAVA_FACTORIES but not in FACTORIES (never scored): {dead:?}");
-}

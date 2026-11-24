@@ -798,41 +798,12 @@ const FACTORIES: &[&str] = &[
 /// A factory listed twice would be scored twice (its stats and FP/FN lines doubled).
 #[test]
 fn scored_factories_are_unique() {
-    for list in [[FACTORIES, ALL_CASES_FACTORIES].concat(), JAVA_FACTORIES.to_vec()] {
-        let mut seen = std::collections::BTreeSet::new();
-        let duplicates: Vec<&str> = list.iter().copied().filter(|f| !seen.insert(*f)).collect();
-        assert!(duplicates.is_empty(), "listed more than once: {duplicates:?}");
-    }
+    let mut seen = std::collections::BTreeSet::new();
+    let duplicates: Vec<&str> = [FACTORIES, ALL_CASES_FACTORIES].concat().into_iter().filter(|f| !seen.insert(*f)).collect();
+    assert!(duplicates.is_empty(), "listed more than once: {duplicates:?}");
 }
 
-/// The factories scored in cases with Java sources: the Java-dependent JVM checkers. Other
-/// factories are not scored there (those cases were skipped before the JVM checkers were ported).
-const JAVA_FACTORIES: &[&str] = &[
-    "IMPLEMENTATION_BY_DELEGATION_WITH_DIFFERENT_GENERIC_SIGNATURE_ERROR",
-    "IMPLEMENTATION_BY_DELEGATION_WITH_DIFFERENT_GENERIC_SIGNATURE_WARNING",
-    // FirJavaClassInheritsKtPrivateClass{Expression,Declaration}Checker
-    "JAVA_CLASS_INHERITS_KT_PRIVATE_CLASS",
-    // FirRepeatableAnnotationChecker
-    "REPEATED_ANNOTATION_WITH_CONTAINER",
-    "REPEATABLE_ANNOTATION_HAS_NESTED_CLASS_NAMED_CONTAINER_ERROR",
-    "REPEATABLE_CONTAINER_MUST_HAVE_VALUE_ARRAY_ERROR",
-    "REPEATABLE_CONTAINER_HAS_NON_DEFAULT_PARAMETER_ERROR",
-    "REPEATABLE_CONTAINER_HAS_SHORTER_RETENTION_ERROR",
-    "REPEATABLE_CONTAINER_TARGET_SET_NOT_A_SUBSET_ERROR",
-    // FirFieldAccessShadowedByInvisibleKotlinProperty: JAVA_FIELD_SHADOWED_BY_KOTLIN_PROPERTY was
-    // listed here only, so never scored; `UNSCORED` of factory_inventory.rs has it now.
-    // FirJvmConflictsChecker
-    "CLASSIFIER_REDECLARATION",
-    // FirPropertyHidesJavaFieldChecker
-    "PROPERTY_HIDES_JAVA_FIELD",
-    // FirJvmInconsistentOperatorFromJavaCallChecker
-    "CONCURRENT_HASH_MAP_CONTAINS_OPERATOR_ERROR",
-    // FirJavaAnnotationsChecker
-    "DEPRECATED_JAVA_ANNOTATION",
-    "POSITIONED_VALUE_ARGUMENT_FOR_JAVA_ANNOTATION",
-];
-
-/// Factories scored in every case, with Java sources or without: those the inventory
+/// Factories the inventory
 /// (`factory_inventory.rs`) found reported in the sources and scored by no suite (2026-11-23),
 /// measured at 0 false positives with `KTRS_CONFORMANCE_EXTRA_FACTORIES`. Resolution and
 /// type-resolution factories mostly; the `_WARNING` / `_ERROR` halves of deprecation pairs whose
@@ -933,25 +904,20 @@ const ALL_CASES_FACTORIES: &[&str] = &[
     "VARARG_OUTSIDE_PARENTHESES",
 ];
 
-/// The factories this run scores, in all cases and in cases with Java sources: [`FACTORIES`] and
+/// The factories this run scores, in every case (with Java sources or without): [`FACTORIES`] and
 /// [`ALL_CASES_FACTORIES`], plus the comma-separated names of
-/// `KTRS_CONFORMANCE_EXTRA_FACTORIES` (to measure a factory before it is listed; in cases with
-/// Java sources too).
-fn scored_factories() -> (Vec<&'static str>, Vec<&'static str>) {
+/// `KTRS_CONFORMANCE_EXTRA_FACTORIES` (to measure a factory before it is listed).
+fn scored_factories() -> Vec<&'static str> {
     let mut scored = [FACTORIES, ALL_CASES_FACTORIES].concat();
-    let mut java = [JAVA_FACTORIES, ALL_CASES_FACTORIES].concat();
     if let Ok(extra) = std::env::var("KTRS_CONFORMANCE_EXTRA_FACTORIES") {
         for name in extra.split(',').map(str::trim).filter(|n| !n.is_empty()) {
             let factory = ktrs_resolve::checkers::factory::find(name).unwrap_or_else(|| panic!("KTRS_CONFORMANCE_EXTRA_FACTORIES: unknown factory {name}"));
             if !scored.contains(&factory.name) {
                 scored.push(factory.name);
             }
-            if !java.contains(&factory.name) {
-                java.push(factory.name);
-            }
         }
     }
-    (scored, java)
+    scored
 }
 
 fn kotlin_repo() -> PathBuf {
@@ -1062,8 +1028,7 @@ fn checkers_conformance() {
     let settings = DiagnosticSettings::default();
     // The default runners: `LanguageVersion.LATEST_STABLE` plus the test's `LANGUAGE` directives.
     let features = upstream_features(&kotlin_repo());
-    let (scored, java_scored) = scored_factories();
-    let (scored, java_scored) = (&scored, &java_scored);
+    let scored = &scored_factories();
     let total = ktrs_conformance::shard::drive("checkers_conformance", &files, |range| {
         let mut out = Outcome::default();
         // The checkers recurse over deep expressions like body resolution does.
@@ -1093,11 +1058,7 @@ fn checkers_conformance() {
                             out.report.push_str(&ktrs_conformance::shard::crash_line(path, &format!("internal error: {msg}")));
                         }
                         let has_java = case.files.iter().any(|f| f.name.ends_with(".java"));
-                        let relevant = |n: &str| {
-                            scored.contains(&n)
-                                && (!has_java || java_scored.contains(&n))
-                                && !disabled.iter().any(|d| d == n)
-                        };
+                        let relevant = |n: &str| scored.contains(&n) && !disabled.iter().any(|d| d == n);
                         let expected: Vec<&Diag> = case
                             .expected
                             .iter()
