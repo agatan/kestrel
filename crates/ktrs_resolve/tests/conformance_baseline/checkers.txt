@@ -186,13 +186,6 @@ FN RETURN_TYPE_MISMATCH compiler/testData/diagnostics/testsWithStdLib/coroutines
 FN RETURN_TYPE_MISMATCH compiler/testData/diagnostics/testsWithStdLib/functionLiterals/nullableUnitLiteral.kt:180 x1
 FN RETURN_TYPE_MISMATCH_ON_OVERRIDE compiler/testData/diagnostics/tests/j+k/kjkImplicitReturnType.kt:214 x1
 FN SEALED_CLASS_CONSTRUCTOR_CALL compiler/testData/diagnostics/tests/sealed/sealedJavaClassEnabled.kt:795 x1
-FN SYNCHRONIZED_ON_SUSPEND_ERROR compiler/testData/diagnostics/testsWithStdLib/coroutines/synchronizedOnSuspendAfter.kt:246 x1
-FN SYNCHRONIZED_ON_SUSPEND_ERROR compiler/testData/diagnostics/testsWithStdLib/coroutines/synchronizedOnSuspendAfter.kt:291 x1
-FN SYNCHRONIZED_ON_SUSPEND_ERROR compiler/testData/diagnostics/testsWithStdLib/coroutines/synchronizedOnSuspendAfter.kt:325 x1
-FN SYNCHRONIZED_ON_SUSPEND_ERROR compiler/testData/diagnostics/testsWithStdLib/coroutines/synchronizedOnSuspendAfter.kt:359 x1
-FN SYNCHRONIZED_ON_SUSPEND_ERROR compiler/testData/diagnostics/testsWithStdLib/coroutines/synchronizedOnSuspendAfter.kt:384 x1
-FN SYNCHRONIZED_ON_SUSPEND_ERROR compiler/testData/diagnostics/testsWithStdLib/coroutines/synchronizedOnSuspendAfter.kt:521 x1
-FN SYNCHRONIZED_ON_SUSPEND_ERROR compiler/testData/diagnostics/testsWithStdLib/coroutines/synchronizedOnSuspendAfter.kt:559 x1
 FN SYNTAX compiler/testData/diagnostics/tests/diagnostics/recursiveProblemWithSyntaxError.kt:59 x1
 FN SYNTAX compiler/testData/diagnostics/tests/diagnostics/upperBoundViolated.kt:304 x1
 FN SYNTAX compiler/testData/diagnostics/tests/incompleteCode/kt59041.kt:112 x1
