@@ -52,16 +52,18 @@ fn is_restricted(ctx: &CheckerContext<'_>, ty: TypeId) -> Option<bool> {
     value
 }
 
+/// `sameInstanceOfReceiver`. A context parameter (`owner` is the function and its index) is
+/// the implicit receiver bound to the parameter's own symbol, or an access of the parameter.
 fn same_receiver(e: ExprNode<'_>, owner: ThisOwner) -> bool {
     let e = unwrap_smartcast(e);
+    let parameter = match owner {
+        ThisOwner::ContextReceiver(function, index) => function.data().signature.get().and_then(|s| s.context_parameters.get(index as usize)).and_then(|p| p.symbol),
+        _ => None,
+    };
     if let ExprKind::QualifiedAccess { callee: Reference::BoundThis(t), .. } = &e.expr.kind {
-        return t.bound == Some(owner);
+        return t.bound == Some(owner) || matches!((t.bound, parameter), (Some(ThisOwner::ContextReceiver(bound, _)), Some(p)) if bound == p);
     }
-    if let ThisOwner::ContextReceiver(function, index) = owner {
-        let parameter = function.data().signature.get().and_then(|s| s.context_parameters.get(index as usize)).and_then(|p| p.symbol);
-        return parameter.is_some_and(|p| resolved_callable(&e) == Some(p));
-    }
-    false
+    parameter.is_some_and(|p| resolved_callable(&e) == Some(p))
 }
 
 pub fn allowed(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, enclosing: &Containing<'_>, called: CallableSymbol) -> Option<bool> {
