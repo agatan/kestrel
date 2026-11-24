@@ -307,8 +307,6 @@ FP EXPOSED_SUPER_CLASS compiler/testData/diagnostics/tests/cyclicHierarchy/kotli
 FP EXPOSED_SUPER_INTERFACE compiler/testData/diagnostics/tests/cyclicHierarchy/javaKotlinJavaCycle.kt:15 x1
 FP INITIALIZER_TYPE_MISMATCH compiler/testData/diagnostics/tests/when/whenAndLambdaWithExpectedType.kt:928 x1
 FP INVISIBLE_REFERENCE compiler/testData/diagnostics/tests/dynamicTypes/withInvisibleSynthesized.kt:63 x1
-FP INVISIBLE_REFERENCE compiler/testData/diagnostics/tests/protectedWithGenericsInDifferentPackage.kt:77 x1
-FP INVISIBLE_REFERENCE compiler/testData/diagnostics/tests/protectedWithGenericsInDifferentPackage.kt:89 x1
 FP LESS_VISIBLE_TYPE_ACCESS_IN_INLINE_ERROR compiler/testData/diagnostics/tests/inline/exposingPackagePrivateTypeInInternal.kt:225 x1
 FP NAMED_ARGUMENTS_NOT_ALLOWED compiler/testData/diagnostics/tests/dynamicTypes/withInvisibleSynthesized.kt:123 x1
 FP NAMED_ARGUMENTS_NOT_ALLOWED compiler/testData/diagnostics/tests/dynamicTypes/withInvisibleSynthesized.kt:98 x1

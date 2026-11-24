@@ -455,7 +455,10 @@ impl SyntheticPropertiesScope {
                 }
             });
         }
-        let class = g.dispatch_class.or_else(|| crate::member_scopes::containing_class_lookup_tag(getter));
+        // `getter.symbol.originalOrSelf().dispatchReceiverClassLookupTagOrNull()`: the class of
+        // the original getter, not of its substitution override (whose package can differ).
+        let original = crate::member_scopes::original_or_self(getter);
+        let class = original.data().dispatch_class.or_else(|| crate::member_scopes::containing_class_lookup_tag(original));
         let id = match class {
             Some(c) => CallableId::member(c, property),
             None => CallableId { name: property, ..g.id },

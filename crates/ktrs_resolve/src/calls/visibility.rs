@@ -358,6 +358,9 @@ fn owner_class(decl: Decl) -> Option<ClassId> {
 
 fn package_of(decl: Decl) -> FqName {
     match decl {
+        // The setter of a synthetic property (`FirSyntheticPropertyAccessor`) has the package
+        // of its property, which is that of the original accessors' class.
+        Decl::Setter { member: s, is_synthetic: true, .. } => member_scopes::original_or_self(s).data().id.package,
         Decl::Callable(s) | Decl::Setter { member: s, .. } => s.data().id.package,
         Decl::Class(c) => c.class_id().package(),
     }
