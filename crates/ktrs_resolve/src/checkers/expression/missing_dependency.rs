@@ -6,14 +6,14 @@
 //!
 //! A class a used declaration's signature or an expression type names, which the use-site
 //! session cannot see (a dependency of a dependency that is not on the classpath): `MISSING_
-//! DEPENDENCY_CLASS`. Not ported: the lambda parameter and receiver origins of the proxy
-//! (`FirMissingDependencyClassForLambdaParametersChecker` reports them).
+//! DEPENDENCY_CLASS`, also for implicitly typed lambda parameters and lambda receivers
+//! (FirMissingDependencyClassForParameterChecker, FirMissingDependencyClassForLambdaReceiverChecker).
 
 use ktrs_sema::hir::{ExprKind, Reference, ResolvedSymbol};
 use ktrs_sema::types::{Args, TypeId, TypeKind};
 
 use crate::checkers::context::{CheckerContext, ExprNode, Reporter, TypeRefNode};
-use crate::checkers::features::{supports, ForbidTypeAliasWithMissingDependencyType, ForbidUsingExpressionTypesWithInaccessibleContent};
+use crate::checkers::features::{supports, ForbidLambdaParameterWithMissingDependencyType, ForbidTypeAliasWithMissingDependencyType, ForbidUsingExpressionTypesWithInaccessibleContent};
 use crate::checkers::renderers::TypeRenderer;
 
 /// `FirMissingDependencyClassChecker`.
@@ -232,4 +232,55 @@ fn single_result_source(ctx: &CheckerContext<'_>, arena: crate::checkers::contex
         ExprKind::Return { result, .. } => Some(root.at(*result).expr.source),
         _ => Some(root.at(*statement).expr.source),
     }
+}
+
+/// `reportMissingTypes` for the origins `LambdaParameter(name)` and `LambdaReceiver`: an error
+/// since ForbidLambdaParameterWithMissingDependencyType (2.1), else a warning for a type
+/// without arguments.
+fn report_lambda_missing_types(ctx: &CheckerContext<'_>, source: ktrs_sema::hir::Source, missing: Vec<TypeId>, parameter_name: Option<&str>, reporter: &mut Reporter<'_>) {
+    let forbidden = supports(ctx.language(), ForbidLambdaParameterWithMissingDependencyType);
+    for t in missing {
+        let rendered = TypeRenderer::new(&[t]).render(t);
+        if !forbidden && t.type_arguments().is_empty() {
+            match parameter_name {
+                Some(name) => reporter.report(source, "MISSING_DEPENDENCY_CLASS_IN_LAMBDA_PARAMETER", vec![rendered, name.to_owned()]),
+                None => reporter.report(source, "MISSING_DEPENDENCY_CLASS_IN_LAMBDA_RECEIVER", vec![rendered]),
+            }
+        } else {
+            reporter.report(source, "MISSING_DEPENDENCY_CLASS", vec![rendered]);
+        }
+    }
+}
+
+/// `FirMissingDependencyClassForParameterChecker.checkLambdaParameter`: an implicitly typed
+/// parameter of a lambda whose type names a class the use-site session cannot see.
+pub fn missing_dependency_class_for_lambda_parameter_checker(ctx: &CheckerContext<'_>, d: &crate::checkers::context::DeclNode<'_>, reporter: &mut Reporter<'_>) {
+    let ktrs_sema::hir::DeclKind::ValueParameter(vp) = &d.decl.kind else { return };
+    if !ctx.containing_declarations.last().is_some_and(|c| matches!(c.decl.kind, ktrs_sema::hir::DeclKind::AnonymousFunction(_))) {
+        return;
+    }
+    // `returnTypeRef.source?.kind is KtRealSourceElementKind`: a written type.
+    if d.arena.type_ref(vp.type_ref).source.is_real() {
+        return;
+    }
+    let Some(t) = d.callable().and_then(|c| c.data().return_type.get().copied()) else { return };
+    let mut missing = Vec::new();
+    consider_type(ctx, t, &mut missing);
+    let name = d.decl.name.as_str();
+    let name = if name.starts_with('<') { "_" } else { name };
+    report_lambda_missing_types(ctx, d.decl.source, missing, Some(name), reporter);
+}
+
+/// `FirMissingDependencyClassForLambdaReceiverChecker`.
+pub fn missing_dependency_class_for_lambda_receiver_checker(ctx: &CheckerContext<'_>, d: &crate::checkers::context::DeclNode<'_>, reporter: &mut Reporter<'_>) {
+    let ktrs_sema::hir::DeclKind::AnonymousFunction(f) = &d.decl.kind else { return };
+    if !f.is_lambda {
+        return;
+    }
+    // `receiverType`: of the symbol, or the receiver of the lambda's extension function type.
+    let from_function_type = f.resolved.as_ref().map(|r| r.function_type).filter(|t| t.attrs().flags & ktrs_sema::types::attr_flags::EXTENSION_FUNCTION_TYPE != 0).and_then(|t| t.type_arguments().first().and_then(|a| a.type_or_none()));
+    let Some(receiver) = d.callable().and_then(|c| c.data().signature.get()).and_then(|s| s.receiver).or(from_function_type) else { return };
+    let mut missing = Vec::new();
+    consider_type(ctx, receiver, &mut missing);
+    report_lambda_missing_types(ctx, d.decl.source, missing, None, reporter);
 }
