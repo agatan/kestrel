@@ -186,3 +186,50 @@ fn is_array_type_or_nullable_array_type(t: TypeId) -> bool {
     let ids = ktrs_sema::standard::standard_class_ids();
     matches!(t.kind(), TypeKind::Class { class, .. } if *class == ids.array || ids.primitive_array_type_by_element_type.values().any(|a| a == class))
 }
+
+/// `FirImplicitReturnTypeAnnotationMissingDependencyChecker` (with the lambda parameter part of
+/// `FirMissingDependencyClassForParameterChecker`): a type annotation of an inferred type whose
+/// class the use-site session cannot see. The implicit type ref has the source of the
+/// expression it was inferred from (the single expression of a body, an initializer), or of the
+/// lambda parameter.
+pub fn implicit_return_type_annotation_missing_dependency_checker(ctx: &CheckerContext<'_>, d: &crate::checkers::context::DeclNode<'_>, reporter: &mut Reporter<'_>) {
+    use ktrs_sema::hir::{DeclKind, TypeRefKind};
+    let Some(callable) = d.callable() else { return };
+    let (source, ty) = match &d.decl.kind {
+        DeclKind::ValueParameter(vp) => {
+            // An implicitly typed parameter of a lambda.
+            let in_lambda = ctx.containing_declarations.last().is_some_and(|c| matches!(c.decl.kind, DeclKind::AnonymousFunction(_)));
+            // `returnTypeRef.source?.kind is KtRealSourceElementKind`: a written type.
+            if !in_lambda || d.arena.type_ref(vp.type_ref).source.is_real() {
+                return;
+            }
+            (d.decl.source, callable.data().return_type.get().copied())
+        }
+        DeclKind::Function(f) if !f.is_local && f.has_expression_body && matches!(d.arena.type_ref(f.return_type).kind, TypeRefKind::Implicit) => {
+            (f.body.and_then(|code| single_result_source(ctx, d.arena, code)).unwrap_or(d.decl.source), callable.data().return_type.get().copied())
+        }
+        DeclKind::Property(p) if !p.is_local && matches!(d.arena.type_ref(p.return_type).kind, TypeRefKind::Implicit) => {
+            let Some(initializer) = p.initializer.and_then(|code| crate::checkers::expression::type_mismatch::code_root(ctx, d.arena, code)) else { return };
+            (initializer.expr.source, callable.data().return_type.get().copied())
+        }
+        _ => return,
+    };
+    let Some(ty) = ty else { return };
+    for &annotation in &ty.attrs().annotations {
+        if ctx.r.class_like(ctx.session, annotation).is_none() {
+            let annotation_type = TypeId::class(annotation, Args::new(), false);
+            reporter.report_deprecation(source, "MISSING_DEPENDENCY_IN_INFERRED_TYPE_ANNOTATION", vec![TypeRenderer::new(&[annotation_type]).render(annotation_type)], ctx.language());
+        }
+    }
+}
+
+/// The source of the result of the single `return` of an expression body.
+fn single_result_source(ctx: &CheckerContext<'_>, arena: crate::checkers::context::Arena<'_>, code: ktrs_sema::hir::Code) -> Option<ktrs_sema::hir::Source> {
+    let root = crate::checkers::expression::type_mismatch::code_root(ctx, arena, code)?;
+    let ExprKind::Block { statements } = &root.expr.kind else { return Some(root.expr.source) };
+    let [ktrs_sema::hir::Stmt::Expr(statement)] = &statements[..] else { return None };
+    match &root.at(*statement).expr.kind {
+        ExprKind::Return { result, .. } => Some(root.at(*result).expr.source),
+        _ => Some(root.at(*statement).expr.source),
+    }
+}
