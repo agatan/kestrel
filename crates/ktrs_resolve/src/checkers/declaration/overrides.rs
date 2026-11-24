@@ -311,8 +311,12 @@ fn check_intersection_overrides(class_symbol: ktrs_sema::symbols::ClassSymbol, s
         });
     }
     for member in members {
+        // `ensureKnownVisibility` before `checkVisibility`'s other checks.
+        if !ensure_known_visibility(status(member).visibility, member.name().as_str(), source, false, reporter) {
+            continue;
+        }
         let overridden = get_direct_overridden_safe(scope, member);
-        if overridden.is_empty() || status(member).visibility == Visibility::Unknown {
+        if overridden.is_empty() {
             continue;
         }
         let accessors = (member.kind() == CallableKind::Property).then(|| member.data().accessors.get().copied()).flatten();
@@ -327,11 +331,15 @@ fn check_intersection_overrides(class_symbol: ktrs_sema::symbols::ClassSymbol, s
         let differs = |a: CallableSymbol| status(a).visibility != status(member).visibility;
         if let Some(getter) = accessors.getter {
             let pairs: Vec<_> = overridden.iter().map(|o| (overridden_accessors(o).and_then(|a| a.getter).unwrap_or(*o), *o)).collect();
-            check_visibility(status(getter).visibility, &pairs, source, differs(getter), reporter);
+            if ensure_known_visibility(status(getter).visibility, "accessor", source, differs(getter), reporter) {
+                check_visibility(status(getter).visibility, &pairs, source, differs(getter), reporter);
+            }
         }
         if let Some(setter) = accessors.setter {
             let pairs: Vec<_> = overridden.iter().filter_map(|o| overridden_accessors(o).and_then(|a| a.setter).map(|s| (s, *o))).collect();
-            check_visibility(status(setter).visibility, &pairs, source, differs(setter), reporter);
+            if ensure_known_visibility(status(setter).visibility, "accessor", source, differs(setter), reporter) {
+                check_visibility(status(setter).visibility, &pairs, source, differs(setter), reporter);
+            }
         }
     }
 }
@@ -397,6 +405,18 @@ fn check_visibility_of_member(
         let overridden_setters: Vec<_> = overridden.iter().filter_map(|o| overridden_accessors(o).and_then(|a| a.setter).map(|s| (s, *o))).collect();
         check_visibility(status(setter).visibility, &overridden_setters, accessor_source(p.setter), false, reporter);
     }
+}
+
+/// `ensureKnownVisibility`: `false` (after CANNOT_INFER_VISIBILITY, the `_WARNING` one for
+/// `warning`, `wouldMissDiagnosticInK1`) when the visibility of an intersection is unknown.
+/// `name`: `DECLARATION_NAME` of the callable (`accessor` for a property accessor).
+fn ensure_known_visibility(visibility: Visibility, name: &str, source: ktrs_sema::hir::Source, warning: bool, reporter: &mut Reporter<'_>) -> bool {
+    if visibility != Visibility::Unknown {
+        return true;
+    }
+    let factory = if warning { "CANNOT_INFER_VISIBILITY_WARNING" } else { "CANNOT_INFER_VISIBILITY" };
+    reporter.report(source, factory, vec![name.to_string()]);
+    false
 }
 
 /// `checkVisibility` of a callable of `visibility` against its overridden ones (without the

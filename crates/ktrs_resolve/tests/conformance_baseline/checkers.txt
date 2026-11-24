@@ -293,7 +293,6 @@ FN WRONG_MODIFIER_CONTAINING_DECLARATION compiler/testData/diagnostics/tests/ann
 FN WRONG_MODIFIER_CONTAINING_DECLARATION compiler/testData/diagnostics/tests/annotations/danglingFileModifierWithNestedDeclarations.kt:207 x1
 FN WRONG_MODIFIER_CONTAINING_DECLARATION compiler/testData/diagnostics/tests/annotations/deprecatedDanglingFileModifierWithNestedDeclarations.kt:213 x1
 FN WRONG_MODIFIER_TARGET compiler/testData/diagnostics/tests/invalidAnnotation.kt:248 x1
-FP CANNOT_CHANGE_ACCESS_PRIVILEGE_WARNING compiler/testData/diagnostics/tests/intersectedVisibilitiesPropertyAccessorsAdditionalWarnigns.kt:487 x1
 FP CONST_VAL_WITH_NON_CONST_INITIALIZER compiler/testData/diagnostics/tests/modifiers/const/kt57802.kt:153 x1
 FP DEPRECATION compiler/testData/diagnostics/tests/deprecated/javaDeprecatedHidden.kt:23 x1
 FP DEPRECATION compiler/testData/diagnostics/tests/deprecated/javaDeprecatedHidden.kt:94 x1
