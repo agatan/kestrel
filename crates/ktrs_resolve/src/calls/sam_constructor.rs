@@ -56,7 +56,7 @@ fn build_sam_constructor_for_type_alias(host: &dyn ResolutionHost, alias: ClassS
         .map(|(p, a)| {
             let t = a.type_or_none().unwrap_or_else(|| match p.data().bounds.get().and_then(|b| b.first().copied()) {
                 Some(bound) if ctx.contains(bound, &mut |x| matches!(x.kind(), ktrs_sema::types::TypeKind::TypeParameter { param, .. } if own.contains(param))) => {
-                    TypeId::error(ktrs_sema::types::ErrorKind::Other(format!("Parameter {} has a cycle in its upper bounds", p.name()).into()))
+                    TypeId::error(ktrs_sema::types::ErrorKind::CannotInferTypeParameterType { parameter: *p, reason: format!("Parameter {} has a cycle in its upper bounds", p.name()).into() })
                 }
                 Some(bound) => bound,
                 None => ktrs_sema::typesystem::type_utils::standard_types().nullable_any,

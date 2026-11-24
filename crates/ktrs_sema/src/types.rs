@@ -87,6 +87,11 @@ pub enum ErrorKind {
     /// `ConeCannotInferTypeParameterType` (`isUninferredParameter`): a variable of the type
     /// parameter fixed without information.
     Uninferred(Option<TypeParamId>),
+    /// `ConeCannotInferTypeParameterType` on a type that is not an uninferred parameter
+    /// (`isUninferredParameter = false`): the non-projection parametrization of a SAM type whose
+    /// star-projected type parameter has a cycle in its upper bounds
+    /// (`buildSubstitutorWithUpperBounds`). `reason` is the type ref's text in FIR dumps.
+    CannotInferTypeParameterType { parameter: TypeParamId, reason: Box<str> },
     RecursionInImplicitTypes,
     /// `ConeCannotInferValueParameterType`: the type of a lambda's value parameter (`parameter`:
     /// its name, `None` for an implicit `it`) neither declared nor known before the lambda was

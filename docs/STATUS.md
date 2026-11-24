@@ -1,6 +1,6 @@
 # ktrs status (handoff document)
 
-Last updated: 2026-11-24 (handover: see "Handover" right below the evidence table, which is older
+Last updated: 2026-11-25 (handover: see "Handover" right below the evidence table, which is older
 and superseded by it where they differ; plan of 2026-11-10, replanned from zero that day; keep this file current at every
 milestone). This file holds the contract, the evidence, the gaps and the plan. Dated logs of
 past passes (what changed, why, numbers) are in docs/HISTORY.md; design in docs/ARCHITECTURE.md;
@@ -52,8 +52,8 @@ workspace tests, everyday and public corpus re-measured on c0229c27 (the merged 
 
 | Measure | Result |
 |---|---|
-| Verdict per upstream test, checker suite (full pipeline, 9,161 tests run, 1,647 skipped with a reason) | kotlinc accepts 4,264: **ktrs false errors 0**; kotlinc rejects 4,657: **ktrs misses 5 (0.11%)**; 220 FRONTEND tests without error markup: ktrs errors 0 |
-| Lines of the scored factories (746 of the 751 factories named in the sources) | checkers FP 29 / FN 211 (58 / 309 before the evening merges; 542 FN at the start of the day, 158 of them UNREACHABLE_CODE, now unscored), Java cases scored by every factory; body latest-LV 1,778 / 1,084 (1,799 / 1,127); body stable 2.4 47 / 366 (68 / 406); no CRASH line (one KOTLINC-CRASH: `lambdaInCallInAnnotation.kt`, kotlinc 2.4.21 throws the same internal error) |
+| Verdict per upstream test, checker suite (full pipeline, 9,161 tests run, 1,647 skipped with a reason) | kotlinc accepts 4,264: **ktrs false errors 0**; kotlinc rejects 4,657: **ktrs misses 4 (0.09%)**; 220 FRONTEND tests without error markup: ktrs errors 0 |
+| Lines of the scored factories (746 of the 751 factories named in the sources) | checkers FP 29 / FN 211 (58 / 309 before the evening merges; 542 FN at the start of the day, 158 of them UNREACHABLE_CODE, now unscored), Java cases scored by every factory; body latest-LV 1,778 / 1,074 (1,799 / 1,127); body stable 2.4 47 / 358 (68 / 406); no CRASH line (one KOTLINC-CRASH: `lambdaInCallInAnnotation.kt`, kotlinc 2.4.21 throws the same internal error) |
 | Workspace tests | 6,346 passed, 0 failed |
 | Everyday corpus (kotlinc 2.4.21 expectations) | verdict recall 778/779, diagnostic recall 1,198/1,202, 0 false alarms on 384 valid cases, warnings in valid cases 86/86, 0 extra |
 | Public corpus, six projects (`STEPS="ktrs diff"`, kotlinc logs of 2026-11-17 reused; re-run on every commit that adds diagnostics, last on c0229c27, release build, same results) | detekt, moshi, spring-petclinic-kotlin, komga, ktor-openapi-tools identical; Exposed same diagnostics, other messages (2.3 texts): as `projects.tsv` |
@@ -62,8 +62,13 @@ Start of the week for comparison (main 324a7114, before Java and LANGUAGE-direct
 measured and before the metric fix): false errors 66 of 4,042, misses 512 of 4,335.
 
 *Not verified, say so before relying on it:*
-- c0229c27 (the evening merges) not pushed, so no CI run; performance not re-measured after
-  them (c1e85561 adds one cache entry per captured substitution scope).
+- c0229c27 (the evening merges) is pushed; performance not re-measured after them (c1e85561
+  adds one cache entry per captured substitution scope).
+- **CI on main is red since 2026-11-24 05:15 (runs 45332019039 onwards) for a non-test reason**:
+  "Upload conformance reports" fails with "Artifact storage quota has been hit". Build, tests and
+  the three suites pass in those runs. The stored artifacts are about 1.3 GB: release binaries
+  (`release.yml`, ~1.05 GB) and `ktrs-iter-linux` per push (~250 MB), both kept 90 days. Open:
+  a shorter `retention-days` and deleting old artifacts (owner's call).
 - Pushed 2026-11-24 (eef1dd79): CI run 45288052726 green on a hosted runner, including the new
   step `scripts/ci/fetch_kotlin_test_env.sh`.
 - Mutants (`scripts/mutants.sh`) not run since a93015be. The private reference project not
@@ -115,13 +120,17 @@ were removed on 2026-11-24 (the branch names below no longer exist):*
 The scheduled task "ktrs: resume rate-limited agents" in the coordinator thread is disabled.
 
 *What is left, in the order to take it:*
-1. **The 5 missed-error tests** (`python3 scripts/verdict_misses.py`). Three need binary
+1. **The 4 missed-error tests** (`python3 scripts/verdict_misses.py`). Three need binary
    dependencies (`LATEST_LV_DIFFERENCE`: ktrs reads dependencies from source like upstream's
    latest-LV run, whose expectations it matches): `j+k/missingTypeOfParameterInFakeOverride_2`,
    `j+k/kt79138.../differentModulesWithKind`, `delegatedProperty/inference/successfulProvideDelegateLeadsToRedGetValue`.
-   Then `j+k/samByProjectedType/javaSamTypeWithRecursionInBounds` (CANNOT_INFER_PARAMETER_TYPE),
-   `jvm/inline/wrongInlineTarget` (INLINE_FROM_HIGHER_PLATFORM: the JVM target of a dependency's
-   class files per module).
+   Then `jvm/inline/wrongInlineTarget` (INLINE_FROM_HIGHER_PLATFORM: the JVM target of a
+   dependency's class files per module).
+   Done 2026-11-25: `j+k/samByProjectedType/javaSamTypeWithRecursionInBounds` (a star-projected
+   SAM type parameter with a cycle in its upper bounds is `ErrorKind::CannotInferTypeParameterType`,
+   upstream's `ConeCannotInferTypeParameterType` without `isUninferredParameter`, reported as
+   CANNOT_INFER_PARAMETER_TYPE on lambda parameters; lambda parameter types are error type refs by
+   their lower bound, as `toFirResolvedTypeRef`): body FN -10, stable FN -8, no new line.
    Done 2026-11-24: `receiverResolutionInDelegatedConstructor` (73da8271, FirReceiverAccessBeforeSuperCallChecker;
    its INSTANCE_ACCESS_BEFORE_SUPER_CALL is not scored yet: scoring adds one FN line,
    `instanceAccessBeforeSuperCallErrorOnRed.kt:95`, 125 of 126 matched, 0 false), ACCIDENTAL_OVERRIDE_CLASH_BY_JVM_SIGNATURE 4 (6fc22846, FirAccidentalOverrideClashChecker
@@ -187,7 +196,7 @@ The scheduled task "ktrs: resume rate-limited agents" in the coordinator thread 
    Also the allow-list of `factory_inventory.rs` (OVERLOAD_RESOLUTION_AMBIGUITY 5 FP / 10 FN,
    UNRESOLVED_REFERENCE_WRONG_RECEIVER 7 / 75, UNSUPPORTED_FEATURE 5 / 47,
    INNER_CLASS_CONSTRUCTOR_NO_RECEIVER 1, JAVA_FIELD_SHADOWED_BY_KOTLIN_PROPERTY 1 / 1).
-5. **Missed diagnostics**: checkers.txt FN 211 (309 before the evening merges), stable.txt FN 366.
+5. **Missed diagnostics**: checkers.txt FN 211 (309 before the evening merges), stable.txt FN 358.
    Fixed the evening of 2026-11-24 (see HISTORY): TYPEALIAS_AS_CALLABLE_QUALIFIER_IN_IMPORT through
    its deprecation factory, upper bounds of inferred call type arguments
    (UPPER_BOUND_VIOLATED_DEPRECATION_WARNING), annotations on qualifiers, augmented assignments,
@@ -214,6 +223,9 @@ The scheduled task "ktrs: resume rate-limited agents" in the coordinator thread 
    absent, ktrs honours them by name.
 
 *Operating notes learned this week:*
+- On this machine cargo runs through the kache shim (`~/.cargo/config.toml`); the shim finds
+  cargo only with `/opt/homebrew/opt/rustup/bin` on `PATH`. The probe and the suites need
+  `JAVA_HOME` (e.g. `/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home`).
 - `scripts/probe.sh` runs whatever `target/iter/examples/probe` is on disk: rebuild it
   (`cargo build --profile iter -p ktrs_resolve --example probe`) after a change, or the diff
   against kotlinc compares the old code.
