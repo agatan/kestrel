@@ -241,7 +241,7 @@ checksum = "8f42a60cbdf9a97f5d2305f08a87dc4e09308d1276d28c869c684d7777685682"
 
 [[package]]
 name = "ktrs"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bincode",
  "ignore",
@@ -261,7 +261,7 @@ dependencies = [
 
 [[package]]
 name = "ktrs-custom-rules-example"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ktrs",
  "ktrs_lint",
@@ -272,11 +272,11 @@ dependencies = [
 
 [[package]]
 name = "ktrs_conformance"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "ktrs_hir_builder"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ktrs_sema",
  "ktrs_syntax",
@@ -286,7 +286,7 @@ dependencies = [
 
 [[package]]
 name = "ktrs_java"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ktrs_conformance",
  "ktrs_jvm",
@@ -299,7 +299,7 @@ dependencies = [
 
 [[package]]
 name = "ktrs_jvm"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "flate2",
  "memmap2",
@@ -309,7 +309,7 @@ dependencies = [
 
 [[package]]
 name = "ktrs_lint"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "fancy-regex",
  "ktrs_resolve",
@@ -326,7 +326,7 @@ dependencies = [
 
 [[package]]
 name = "ktrs_project"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rustc-hash",
  "serde",
@@ -335,7 +335,7 @@ dependencies = [
 
 [[package]]
 name = "ktrs_resolve"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "indexmap",
  "ktrs_conformance",
@@ -354,7 +354,7 @@ dependencies = [
 
 [[package]]
 name = "ktrs_sema"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "boxcar",
  "hashbrown",
@@ -366,14 +366,14 @@ dependencies = [
 
 [[package]]
 name = "ktrs_semantic"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ktrs_syntax",
 ]
 
 [[package]]
 name = "ktrs_syntax"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "libc"

@@ -10,6 +10,8 @@ on:
   pull_request:
   schedule:
     - cron: '17 3 * * *'
+  # Called by release.yml: a tag is released only after the whole suite above passes on it.
+  workflow_call:
   workflow_dispatch:
     inputs:
       public_corpus:
@@ -65,6 +67,21 @@ jobs:
         run: cargo build --profile iter --locked --workspace --all-targets
       - name: Tests
         run: cargo test --profile iter --locked --workspace
+      # The plugin's TestKit builds run the ktrs binary built above (docs/STATUS.md C5); they need
+      # network access for the Gradle plugin classpath and Maven Central.
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14.3'
+      - name: Gradle plugin tests
+        run: gradle -p gradle-plugin test --no-daemon "-Pktrs.testBinary=$GITHUB_WORKSPACE/target/iter/ktrs"
+      - name: Upload Gradle plugin test report
+        if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: gradle-plugin-test-report
+          path: gradle-plugin/build/reports/tests/test/
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Checker conformance
         run: |
           KTRS_CONFORMANCE_OUT=$RUNNER_TEMP/checkers.txt cargo test --profile iter --locked -p ktrs_resolve --test conformance_checkers -- --ignored --nocapture
