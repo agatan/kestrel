@@ -370,7 +370,6 @@ FP VIRTUAL_MEMBER_HIDDEN compiler/testData/diagnostics/tests/testsWithJava17/new
 FP VIRTUAL_MEMBER_HIDDEN compiler/testData/diagnostics/tests/testsWithJava17/newListMethods.kt:98 x1
 FP WRONG_MODIFIER_TARGET compiler/testData/diagnostics/testsWithStdLib/properties/backingField/randomWeirdBackingFields.kt:94 x1
 KOTLINC-CRASH compiler/testData/diagnostics/tests/lambdaInCallInAnnotation.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/annotations/typeUse/kt46173.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/delegatedProperty/inference/successfulProvideDelegateLeadsToRedGetValue.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/j+k/kt79138_javaClassAnnotatedWithMetadata/differentModulesWithKind.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/j+k/missingTypeOfParameterInFakeOverride_2.kt x1
