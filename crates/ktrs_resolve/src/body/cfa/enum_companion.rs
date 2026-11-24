@@ -113,9 +113,10 @@ fn class_symbol_of(t: &BodyResolver, e: &Expr, is_static_callee: &dyn Fn() -> bo
     match &e.kind {
         ExprKind::ResolvedQualifier(q) => {
             if crate::checkers::features::supports(t.r.language(t.session), crate::checkers::features::FixedUninitializedEnumCompanionCheck) {
-                // `resolvedSymbolOrCompanionSymbol()`.
+                // `resolvedSymbolOrCompanionSymbol()`: the accessed object, which is the
+                // companion of the expansion of a type alias.
                 if q.resolved_to_companion_object {
-                    q.symbol.and_then(|s| t.companion_object_symbol(s))
+                    q.accessed_object
                 } else {
                     q.symbol
                 }

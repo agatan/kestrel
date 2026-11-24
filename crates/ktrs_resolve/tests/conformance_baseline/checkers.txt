@@ -219,7 +219,6 @@ FN UNINITIALIZED_ENUM_COMPANION compiler/testData/diagnostics/tests/controlFlowA
 FN UNINITIALIZED_ENUM_COMPANION compiler/testData/diagnostics/tests/controlFlowAnalysis/accessToCompanionInBaseEnumInitSection_property.kt:3126 x1
 FN UNINITIALIZED_ENUM_COMPANION compiler/testData/diagnostics/tests/controlFlowAnalysis/accessToCompanionInBaseEnumInitSection_property.kt:3163 x1
 FN UNINITIALIZED_ENUM_COMPANION compiler/testData/diagnostics/tests/controlFlowAnalysis/enumCompanionInterdependence.kt:450 x1
-FN UNINITIALIZED_ENUM_COMPANION compiler/testData/diagnostics/tests/enum/referenceToPreviousEnum.kt:345 x1
 FN UNINITIALIZED_ENUM_ENTRY compiler/testData/diagnostics/tests/controlFlowAnalysis/enumEntryAccessInCapturedBlockWithProperAnalysis.kt:1571 x1
 FN UNINITIALIZED_VARIABLE compiler/testData/diagnostics/tests/delegatedProperty/recursiveType.kt:142 x1
 FN UNSUPPORTED compiler/testData/diagnostics/tests/classLiteral/typealiases.kt:327 x1
