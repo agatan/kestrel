@@ -80,10 +80,6 @@ pub fn const_property_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, report
             reporter.report(source, "DIVISION_BY_ZERO", vec![]);
             "CONST_VAL_WITH_NON_CONST_INITIALIZER"
         }
-        Failure::TrimMarginBlankPrefix => {
-            reporter.report(source, "TRIM_MARGIN_BLANK_PREFIX", vec![]);
-            "CONST_VAL_WITH_NON_CONST_INITIALIZER"
-        }
         Failure::NotConstValInConstExpression => "NON_CONST_VAL_USED_IN_CONSTANT_EXPRESSION",
         Failure::ControlFlowNotSupported => "CONST_VAL_WITH_CONTROL_FLOW_IN_INITIALIZER",
         _ => "CONST_VAL_WITH_NON_CONST_INITIALIZER",

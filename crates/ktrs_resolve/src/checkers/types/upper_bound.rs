@@ -3,9 +3,8 @@
 //! FirUpperBoundViolatedHelpers}.kt from the Kotlin
 //! project (Copyright 2010-2026 JetBrains s.r.o. and Kotlin Programming Language contributors,
 //! Apache License 2.0). Modified: translated to Rust (FE10LikeConeSubstitutor.kt is ported as
-//! `Fe10LikeSubstitutor`). Not ported: platform upper bounds, the inferred type arguments of
-//! calls (UPPER_BOUND_VIOLATED_DEPRECATION_WARNING on implicit arguments) and the relaxed
-//! `ReportUpperBoundViolatedInCallArgumentInteractions` re-check, which only concerns them.
+//! `Fe10LikeSubstitutor`). Not ported: platform upper bounds and the relaxed
+//! re-check without `ReportUpperBoundViolatedInCallArgumentInteractions` (enabled since 2.4).
 
 use smallvec::SmallVec;
 
@@ -47,19 +46,17 @@ pub fn upper_bound_violated_type_checker(ctx: &CheckerContext<'_>, t: &TypeRefNo
     check_type(ctx, t.arena, Some(t.id), ty, Some(t.type_ref.source), options, reporter);
 }
 
-/// `FirUpperBoundViolatedQualifiedAccessExpressionChecker`: explicit type arguments of a call or
-/// property access against the bounds of the callee's type parameters.
+/// `FirUpperBoundViolatedQualifiedAccessExpressionChecker`: the type arguments of a call or
+/// property access (written, or inferred by the completion) against the bounds of the callee's
+/// type parameters.
 pub fn upper_bound_violated_qualified_access_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, reporter: &mut Reporter<'_>) {
     let (ExprKind::QualifiedAccess { callee, type_arguments, resolved, .. } | ExprKind::Call { callee, type_arguments, resolved, .. }) = &e.expr.kind else { return };
-    if type_arguments.is_empty() {
-        return;
-    }
-    let symbol = match callee {
-        Reference::ResolvedNamed { symbol: ResolvedSymbol::Callable(c), .. } => *c,
+    let (symbol, callee_source) = match callee {
+        Reference::ResolvedNamed { symbol: ResolvedSymbol::Callable(c), source, .. } => (*c, *source),
         Reference::ResolvedError(err) => {
             let wrong_receiver = e.arena.body_id().and_then(|b| ctx.bodies.cone(b, err.diagnostic)).is_some_and(|d| matches!(d, ConeDiagnostic::Call(c) if c.factory == "UNRESOLVED_REFERENCE_WRONG_RECEIVER"));
             match err.symbol.callable() {
-                Some(c) if !wrong_receiver => c,
+                Some(c) if !wrong_receiver => (c, err.source),
                 _ => return,
             }
         }
@@ -69,6 +66,15 @@ pub fn upper_bound_violated_qualified_access_checker(ctx: &CheckerContext<'_>, e
     let params: &[TypeParamId] = crate::calls::symbol_utils::type_parameters(symbol, |c| ctx.r.class_like(ctx.session, c));
     // Projections are reported elsewhere; the counts must match.
     let mut args: SmallVec<[Projection; 4]> = SmallVec::new();
+    if type_arguments.is_empty() {
+        // `computeTypeArguments` writes the inferred arguments with the callee's source of kind
+        // `ImplicitTypeArgument`.
+        let implicit = TypeArgumentSource { type_ref: None, source: callee_source, implicit: true };
+        for p in resolved.as_ref().map_or(&[][..], |r| &r.type_arguments[..]) {
+            let Some(t) = p.type_or_none() else { return };
+            args.push(with_source(Projection::Invariant(t), implicit));
+        }
+    }
     for (index, a) in type_arguments.iter().enumerate() {
         match a {
             // `computeTypeArguments` (FirCallCompletionResultsWriterTransformer) replaces the type of
@@ -81,7 +87,7 @@ pub fn upper_bound_violated_qualified_access_checker(ctx: &CheckerContext<'_>, e
                     Some(t) if !ctx.with_types(|c| c.fully_expanded_type(written)).is_error() => t,
                     _ => written,
                 };
-                args.push(with_source(Projection::Invariant(t), TypeArgumentSource { type_ref: Some(*r), source: *source }));
+                args.push(with_source(Projection::Invariant(t), TypeArgumentSource { type_ref: Some(*r), source: *source, implicit: false }));
             }
             // `_`: the inferred argument the completion wrote, an implicit one (no source).
             TypeProjectionRef::Placeholder(_) => {
@@ -131,7 +137,7 @@ pub fn with_source(projection: Projection, source: TypeArgumentSource) -> Projec
 /// the last qualifier part first (the order of the type's arguments), or the parts of a function
 /// type.
 fn extract_arguments_type_ref_and_source(arena: Arena<'_>, id: TypeRefId) -> Option<Vec<TypeArgumentSource>> {
-    let of = |r: TypeRefId| TypeArgumentSource { type_ref: Some(r), source: arena.type_ref(r).source };
+    let of = |r: TypeRefId| TypeArgumentSource { type_ref: Some(r), source: arena.type_ref(r).source, implicit: false };
     match &arena.type_ref(id).kind {
         TypeRefKind::User { qualifier, .. } => Some(
             qualifier
@@ -139,8 +145,8 @@ fn extract_arguments_type_ref_and_source(arena: Arena<'_>, id: TypeRefId) -> Opt
                 .rev()
                 .flat_map(|part| &part.type_arguments)
                 .map(|a| match a {
-                    TypeProjectionRef::Invariant(r, s) | TypeProjectionRef::In(r, s) | TypeProjectionRef::Out(r, s) => TypeArgumentSource { type_ref: Some(*r), source: *s },
-                    TypeProjectionRef::Star(s) | TypeProjectionRef::Placeholder(s) => TypeArgumentSource { type_ref: None, source: *s },
+                    TypeProjectionRef::Invariant(r, s) | TypeProjectionRef::In(r, s) | TypeProjectionRef::Out(r, s) => TypeArgumentSource { type_ref: Some(*r), source: *s, implicit: false },
+                    TypeProjectionRef::Star(s) | TypeProjectionRef::Placeholder(s) => TypeArgumentSource { type_ref: None, source: *s, implicit: false },
                 })
                 .collect(),
         ),
@@ -162,7 +168,7 @@ fn check_type(ctx: &CheckerContext<'_>, arena: Arena<'_>, type_ref: Option<TypeR
             // Inner types have the arguments of their outer types at the end, without source.
             let args: SmallVec<[Projection; 4]> = abbreviated.type_arguments().iter().enumerate().map(|(i, p)| sources.get(i).map_or(*p, |s| with_source(*p, *s))).collect();
             let expanded = fully_expanded(ctx, tu::with_arguments(abbreviated, &args));
-            let whole = TypeArgumentSource { type_ref: None, source: arena.type_ref(id).source };
+            let whole = TypeArgumentSource { type_ref: None, source: arena.type_ref(id).source, implicit: false };
             let args: SmallVec<[Projection; 4]> = expanded.type_arguments().iter().map(|p| with_source(*p, whole)).collect();
             tu::with_arguments(expanded, &args)
         }
@@ -206,19 +212,26 @@ pub fn check_arguments(
         let source_attribute = arg_type.attrs().source;
         let arg_ref = source_attribute.and_then(|s| s.type_ref);
         let arg_source = source_attribute.map(|s| s.source);
-        // `isExplicitTypeArgumentSource`: implicit type arguments have no type ref here.
-        let must_relax = arg_source.is_none() && !supports(ctx.language(), DontIgnoreUpperBoundViolatedOnImplicitArguments);
+        // An inferred argument has a type ref upstream, without a written type.
+        let implicit = source_attribute.is_some_and(|s| s.implicit);
+        // `isExplicitTypeArgumentSource`.
+        let must_relax = (arg_source.is_none() || implicit) && !supports(ctx.language(), DontIgnoreUpperBoundViolatedOnImplicitArguments);
         if !options.ignore_type_parameters || (arg_type.type_arguments().is_empty() && !matches!(arg_type.kind(), TypeKind::TypeParameter { .. })) {
             let bounds = ctx.with_types(|c| c.get_upper_bounds(*param));
             let intersection = ctx.with_types(|c| c.intersect_types(bounds));
             let upper = ctx.with_types(|c| substitute(c, intersection));
-            if !ctx.with_types(|c| AbstractTypeChecker::is_subtype_of_ctx(c, arg_type, upper, true)) {
+            // The bounds of a member called on a receiver whose type still had type variables
+            // (a PCLA call) keep them: `updateSubstitutedMemberIfReceiverContainsTypeVariable` of
+            // the completion writer, which substitutes the member with the final receiver type,
+            // is not ported. Upstream never compares against such a bound.
+            let stale = tu::contains(upper, &mut |t| matches!(t.kind(), TypeKind::TypeVariable { .. }));
+            if !stale && !ctx.with_types(|c| AbstractTypeChecker::is_subtype_of_ctx(c, arg_type, upper, true)) {
                 let Some(source) = arg_source.or(fallback) else { continue };
                 let (upper, actual) = ctx.with_types(|c| (without_sources(c, upper), without_sources(c, arg_type)));
                 let parameter = TypeId::type_parameter(*param, false);
                 let r = TypeRenderer::new(&[upper, actual, parameter]);
                 let mut rendered = vec![r.render(upper), r.render(actual), r.render(parameter)];
-                if options.report_expansion_error && (arg_ref.is_none() || options.type_alias_expansion) {
+                if options.report_expansion_error && ((arg_ref.is_none() && !implicit) || options.type_alias_expansion) {
                     let factory = if must_relax { "UPPER_BOUND_VIOLATED_IN_TYPEALIAS_EXPANSION_DEPRECATION_WARNING" } else { "UPPER_BOUND_VIOLATED_IN_TYPEALIAS_EXPANSION" };
                     reporter.report(source, factory, rendered);
                 } else {
@@ -234,7 +247,9 @@ pub fn check_arguments(
                 }
             }
         }
-        if matches!(arg_type.kind(), TypeKind::Class { .. }) {
+        // The type ref of an inferred argument has no written arguments to extract
+        // (`fullyExpandedTypeWithSource` is null).
+        if matches!(arg_type.kind(), TypeKind::Class { .. }) && !implicit {
             check_type(ctx, arena, arg_ref, arg_type, fallback, Options { ignore_type_parameters: options.ignore_type_parameters, ..Options::default() }, reporter);
         }
     }

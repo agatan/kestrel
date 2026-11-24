@@ -109,8 +109,8 @@ fn projection_in_lhs(node: &ExprNode<'_>, argument: &TypeProjectionRef) -> Optio
 
 fn argument_source(argument: &TypeProjectionRef) -> TypeArgumentSource {
     match argument {
-        TypeProjectionRef::Invariant(r, s) | TypeProjectionRef::In(r, s) | TypeProjectionRef::Out(r, s) => TypeArgumentSource { type_ref: Some(*r), source: *s },
-        TypeProjectionRef::Star(s) | TypeProjectionRef::Placeholder(s) => TypeArgumentSource { type_ref: None, source: *s },
+        TypeProjectionRef::Invariant(r, s) | TypeProjectionRef::In(r, s) | TypeProjectionRef::Out(r, s) => TypeArgumentSource { type_ref: Some(*r), source: *s, implicit: false },
+        TypeProjectionRef::Star(s) | TypeProjectionRef::Placeholder(s) => TypeArgumentSource { type_ref: None, source: *s, implicit: false },
     }
 }
 

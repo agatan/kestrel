@@ -1,0 +1,1 @@
+error: 6:20 [SYNCHRONIZED_ON_SUSPEND_ERROR] '@Synchronized' annotation is not applicable to 'suspend' functions and lambdas.

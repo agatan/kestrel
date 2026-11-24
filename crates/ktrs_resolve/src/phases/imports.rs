@@ -246,6 +246,17 @@ pub fn check_imports(r: &Resolver, session: SessionId, file_idx: u32) -> Vec<Dia
                 }
             }
         }
+        // FirOptInImportsChecker: `import Marker` is fine, not `import Marker.Nested`.
+        if let Some(parent) = ri.and_then(|i| i.resolved_parent_class_id()).and_then(|id| r.class_like(session, id)).and_then(|c| fully_expanded_class(r, session, c)) {
+            let mut class = Some(parent);
+            while let Some(c) = class {
+                let marker = matches!(c.data().like, ClassLikeKind::Class(_)) && c.data().annotations.get().is_some_and(|a| a.iter().any(|a| a.class_id == ktrs_sema::class_id!("kotlin/RequiresOptIn")));
+                if marker {
+                    out.push(Diagnostic::error(fid, import.source, Positioning::Default, "OPT_IN_MARKER_CAN_ONLY_BE_USED_AS_ANNOTATION_OR_ARGUMENT_IN_OPT_IN", vec![]));
+                }
+                class = c.class_id().outer().and_then(|o| r.class_like(session, o));
+            }
+        }
         // FirImportsChecker
         if import.is_all_under {
             match ri {
@@ -319,13 +330,15 @@ fn check_can_be_imported(r: &Resolver, session: SessionId, fid: FileId, import: 
         match import_status_of_callable_members(r, session, fid, parent_class, imported_name) {
             ImportStatus::Ok => {
                 if parent_like.data().like == ClassLikeKind::TypeAlias {
-                    out.push(Diagnostic::error(
-                        fid,
-                        import.source,
-                        Positioning::Default,
-                        "TYPEALIAS_AS_CALLABLE_QUALIFIER_IN_IMPORT",
-                        vec![parent_like.class_id().short_name().to_string(), parent_class.class_id().short_name().to_string()],
-                    ));
+                    let f = crate::checkers::factory::choose_deprecation_factory("TYPEALIAS_AS_CALLABLE_QUALIFIER_IN_IMPORT", r.language(session));
+                    out.push(Diagnostic {
+                        file: fid,
+                        source: import.source,
+                        positioning: Positioning::Strategy(f.positioning),
+                        factory: f.name,
+                        args: vec![parent_like.class_id().short_name().to_string(), parent_class.class_id().short_name().to_string()],
+                        severity: f.default_severity(),
+                    });
                 }
             }
             ImportStatus::Invisible(c) => {

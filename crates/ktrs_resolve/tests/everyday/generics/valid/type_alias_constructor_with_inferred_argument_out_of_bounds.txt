@@ -1,0 +1,1 @@
+warning: 9:14 [UPPER_BOUND_VIOLATED_DEPRECATION_WARNING] Type argument is not within its bounds: type parameter 'T (of class Tagged<T : CharSequence>)' must be subtype of 'CharSequence', but actual: 'Int'. This will become an error in future releases.

@@ -196,6 +196,10 @@ impl Walker<'_> {
         let remove_outer = !self.file.decl(d).modifiers.has(Modifiers::INNER) && !c.is_local;
         let own: Vec<TypeParamId> = self.type_param_ids(&c.type_parameters);
         let annotations = self.file.decl(d).annotations.clone();
+        // The annotations of the supertype refs, resolved in SUPERTYPES.
+        if let Some(raw) = crate::phases::supertypes::published_raw(self.r, sym) {
+            self.annotation_classes.extend(raw.type_annotation_classes.iter().copied());
+        }
         self.class_stack.push(sym);
         // `transformClassTypeParameters`.
         self.with_scope_cleanup(|w| {

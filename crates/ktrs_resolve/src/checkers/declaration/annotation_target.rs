@@ -24,6 +24,8 @@ struct Container<'a, 'c> {
     arena: Arena<'c>,
     /// The annotated declaration; `None` for a receiver parameter.
     decl: Option<&'c ktrs_sema::hir::Decl>,
+    /// The resolved modality of `decl` is ABSTRACT.
+    is_abstract: bool,
     actual: crate::checkers::targets::AnnotationTargetList,
     /// `actualTargets === T_MEMBER_PROPERTY_IN_ANNOTATION` of a backing field.
     backing_field_in_annotation: bool,
@@ -45,32 +47,27 @@ pub fn annotation_target_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, rep
     // both the parameter and the property have `T_VALUE_PARAMETER_WITH_VAL`: checking it on the
     // parameter reports it once, as upstream.
     let from_parameter = d.decl.source.kind == ktrs_sema::hir::SrcKind::Desugared(ktrs_sema::hir::Desugaring::PropertyFromParameter);
-    let position_of = |owner: Option<&crate::checkers::context::Containing<'_>>| {
-        let class_kind = owner.and_then(|c| match &c.decl.kind {
-            DeclKind::Class(k) | DeclKind::AnonymousObject(k) => Some(k.class_kind),
-            _ => None,
-        });
-        DeclPosition { is_member: class_kind.is_some(), in_annotation_class: class_kind == Some(ktrs_sema::hir::ClassKind::AnnotationClass) }
-    };
+    let position_of = |owner: Option<&crate::checkers::context::Containing<'_>>, symbol| DeclPosition::of(ctx.r, owner.map(|c| c.decl), symbol);
     let mut with_correct_target = Vec::with_capacity(d.decl.annotations.len());
     if !d.decl.annotations.is_empty() {
         let owner = ctx.containing_declarations.last();
-        let pos = position_of(owner);
+        let pos = position_of(owner, d.symbol);
         // `getActualTargetList`: a backing field that does not exist stands for its property.
+        let n = ctx.containing_declarations.len();
+        let property_pos = |property: &crate::checkers::context::Containing<'_>| position_of(n.checked_sub(2).and_then(|i| ctx.containing_declarations.get(i)), property.symbol);
         let property_without_field = match (&d.decl.kind, owner) {
-            (DeclKind::BackingField { .. }, Some(property)) if !crate::checkers::targets::has_backing_field(ctx.tree, property.arena, property.decl) => Some(property),
+            (DeclKind::BackingField { .. }, Some(property)) if !crate::checkers::targets::has_backing_field(ctx.tree, property.arena, property.decl, property_pos(property).is_abstract) => Some(property),
             _ => None,
         };
         let actual = match property_without_field {
             Some(property) => {
-                let n = ctx.containing_declarations.len();
-                let property_pos = position_of(n.checked_sub(2).and_then(|i| ctx.containing_declarations.get(i)));
+                let property_pos = property_pos(property);
                 actual_target_list(ctx.tree, ctx.language(), property.arena, property.decl, &property_pos)
             }
             None => actual_target_list(ctx.tree, ctx.language(), d.arena, d.decl, &pos),
         };
         let backing_field_in_annotation = matches!(d.decl.kind, DeclKind::BackingField { .. }) && property_without_field.is_none() && pos.in_annotation_class;
-        let container = Container { ctx, arena: d.arena, decl: Some(d.decl), actual, backing_field_in_annotation };
+        let container = Container { ctx, arena: d.arena, decl: Some(d.decl), is_abstract: pos.is_abstract, actual, backing_field_in_annotation };
         let is_annotation_property_parameter = matches!(&d.decl.kind, DeclKind::ValueParameter(p) if p.val_or_var.is_some())
             && ctx.containing_declarations.iter().rev().nth(1).is_some_and(|c| matches!(&c.decl.kind, DeclKind::Class(k) if k.class_kind == ktrs_sema::hir::ClassKind::AnnotationClass));
         for &a in &d.decl.annotations {
@@ -84,7 +81,7 @@ pub fn annotation_target_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, rep
             if use_site_target.is_none() && is_annotation_property_parameter {
                 let applicable = allowed_targets_of_call(ctx, d.arena, a).unwrap_or_else(|| KotlinTarget::ALL.to_vec());
                 if !applicable.contains(&KotlinTarget::ValueParameter) && applicable.contains(&KotlinTarget::Field) && !applicable.contains(&KotlinTarget::Property) {
-                    let field = Container { ctx, arena: d.arena, decl: None, actual: crate::checkers::targets::lists::member_property(false, false, false), backing_field_in_annotation: true };
+                    let field = Container { ctx, arena: d.arena, decl: None, is_abstract: false, actual: crate::checkers::targets::lists::member_property(false, false, false), backing_field_in_annotation: true };
                     field.check_annotation_target(a, reporter);
                     continue;
                 }
@@ -102,7 +99,7 @@ pub fn annotation_target_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, rep
         _ => None,
     };
     if let Some(receiver) = receiver.filter(|r| !r.annotations.is_empty()) {
-        let container = Container { ctx, arena: d.arena, decl: None, actual: crate::checkers::targets::lists::type_reference(), backing_field_in_annotation: false };
+        let container = Container { ctx, arena: d.arena, decl: None, is_abstract: false, actual: crate::checkers::targets::lists::type_reference(), backing_field_in_annotation: false };
         let correct: Vec<ktrs_sema::hir::ExprId> = receiver.annotations.iter().copied().filter(|&a| !container.check_annotation_target(a, reporter)).collect();
         check_repeated_annotations(ctx, d.arena, &correct, true, reporter);
     }
@@ -195,7 +192,7 @@ pub fn file_annotation_checker(ctx: &CheckerContext<'_>, reporter: &mut Reporter
         return;
     }
     let arena = Arena::File(ctx.file);
-    let container = Container { ctx, arena, decl: None, actual: crate::checkers::targets::lists::file(), backing_field_in_annotation: false };
+    let container = Container { ctx, arena, decl: None, is_abstract: false, actual: crate::checkers::targets::lists::file(), backing_field_in_annotation: false };
     let correct: Vec<ktrs_sema::hir::ExprId> = annotations.iter().copied().filter(|&a| !container.check_file_annotation_target(a, reporter)).collect();
     check_deprecated_since_kotlin(ctx, arena, annotations, reporter);
     check_repeated_annotations(ctx, arena, &correct, true, reporter);
@@ -291,7 +288,7 @@ impl Container<'_, '_> {
                 not_a_property(factory, reporter)
             }
             U::Field => match field_property {
-                Some((c, p)) if p.delegate.is_some() && !crate::checkers::targets::has_backing_field(ctx.tree, c.arena, c.decl) => {
+                Some((c, p)) if p.delegate.is_some() && !crate::checkers::targets::has_backing_field(ctx.tree, c.arena, c.decl, crate::checkers::targets::DeclPosition::of(ctx.r, None, c.symbol).is_abstract) => {
                     reporter.report(call.source, "INAPPLICABLE_TARGET_PROPERTY_HAS_NO_BACKING_FIELD", vec![]);
                     true
                 }
@@ -374,7 +371,7 @@ impl Container<'_, '_> {
                         inapplicable("delegated properties", reporter)
                     } else if applicable.contains(&KotlinTarget::Field)
                         && p.backing_field.is_some()
-                        && self.decl.is_some_and(|d| !crate::checkers::targets::has_backing_field(ctx.tree, self.arena, d))
+                        && self.decl.is_some_and(|d| !crate::checkers::targets::has_backing_field(ctx.tree, self.arena, d, self.is_abstract))
                         && !self.actual.default_targets.iter().chain(&self.actual.can_be_substituted).any(|t| applicable.contains(t))
                     {
                         // The copy `multiplexWithAllUseSiteTarget` adds to the backing field, which
@@ -550,6 +547,12 @@ pub fn expression_annotation_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>,
     let annotations = e.arena.expr_annotations(e.id);
     if annotations.is_empty() || matches!(e.expr.kind, ExprKind::Error { .. }) {
         return;
+    }
+    // The desugared assignment of `x += y` shares the annotations of its operator call.
+    if let ExprKind::Assignment { lvalue, .. } = e.expr.kind {
+        if matches!(e.arena.expr(lvalue).kind, ExprKind::DesugaredAssignmentValueReference { .. }) {
+            return;
+        }
     }
     // No WRONG_ANNOTATION_TARGET on a block (KT-52175).
     let in_real_block = matches!(e.expr.kind, ExprKind::Block { .. }) && e.expr.source.is_real();

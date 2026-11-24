@@ -488,7 +488,12 @@ impl<'c, 'a> Collector<'c, 'a> {
                 _ => self.ctx.bodies.resolved(*arguments_body).map(|(a, _)| Arena::Body(*arguments_body, a)),
             };
             if let Some(args_arena) = args_arena {
-                for a in annotation_arguments(args_arena, expr) {
+                // A call of the file arena is resolved as a copy in the argument arena: its
+                // argument mapping names the resolved arguments (a qualifier replaces the raw
+                // access).
+                let resolved_copy = (args_arena.body_id() != arena.body_id()).then(|| self.ctx.bodies.annotation_call(*arguments_body)).flatten();
+                let call = resolved_copy.map_or(expr, |c| args_arena.expr(c));
+                for a in annotation_arguments(args_arena, call) {
                     if args_arena.body_id() == arena.body_id() {
                         self.visit_expr(args_arena, a);
                     } else {

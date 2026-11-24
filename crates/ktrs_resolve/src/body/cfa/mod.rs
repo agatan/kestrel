@@ -36,7 +36,8 @@
 //!   then, so its local variables and functions are analyzed there, as a root. In BODY_RESOLVE
 //!   such a body is already published and contributes no nodes to the graph of its class
 //!   ("opaque"). A property initializer that could matter for the initialization of its owner
-//!   (it assigns a member, reads one that may be uninitialized, or may not complete) is
+//!   (it assigns a member, reads one that may be uninitialized, may not complete, or, in an
+//!   enum class, reads an entry or uses the companion object) is
 //!   resolved again, privately, to rebuild its nodes ([`BodyResolver::cfa_replay`]); any other
 //!   opaque initializer just initializes its property. Not resolved again: an initializer that
 //!   refers to its own property (it was resolved while the type of the property was being
@@ -729,6 +730,24 @@ impl BodyResolver {
             DeclKind::Class(c) | DeclKind::AnonymousObject(c) => matches!(c.class_kind, ktrs_sema::hir::ClassKind::EnumClass | ktrs_sema::hir::ClassKind::EnumEntry),
             _ => false,
         });
+        // ... and for accesses to the companion of the enum class (`enum_companion`).
+        let enum_companion = if owner_is_enum {
+            let enum_class = owner.and_then(|o| if self.r.class_kind(o) == Some(ktrs_sema::hir::ClassKind::EnumEntry) { enum_companion::enum_super_class(self, o) } else { Some(o) });
+            enum_class.and_then(|e| self.companion_object_symbol(e))
+        } else {
+            None
+        };
+        let uses_companion = |e: &ktrs_sema::hir::Expr| {
+            let Some(companion) = enum_companion else { return false };
+            match &e.kind {
+                ExprKind::ResolvedQualifier(q) => q.symbol == Some(companion) || q.accessed_object == Some(companion),
+                ExprKind::QualifiedAccess { callee, .. } | ExprKind::Call { callee, .. } => match callee {
+                    Reference::BoundThis(b) => b.bound == Some(ThisOwner::Class(companion)),
+                    _ => resolved_callable(callee).is_some_and(|s| s.data().dispatch_class == Some(companion.class_id())),
+                },
+                _ => false,
+            }
+        };
         let mut own_position = None;
         let mut effect = OpaqueEffect::None;
         // A body that refers to its own property was resolved while the type of the property
@@ -752,6 +771,9 @@ impl BodyResolver {
         for e in &arena.exprs {
             // The initializer may not complete: the members after it may be unreachable.
             if e.ty.is_some_and(ktrs_sema::typesystem::type_utils::is_nothing) {
+                effect = effect.max(OpaqueEffect::Reads);
+            }
+            if uses_companion(e) {
                 effect = effect.max(OpaqueEffect::Reads);
             }
             match &e.kind {

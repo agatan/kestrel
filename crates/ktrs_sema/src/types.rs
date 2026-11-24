@@ -129,6 +129,10 @@ pub struct Attrs {
 pub struct TypeArgumentSource {
     pub type_ref: Option<crate::hir::TypeRefId>,
     pub source: crate::hir::Source,
+    /// An inferred type argument of a call (`computeTypeArguments`): `source` is the callee's
+    /// (`KtFakeSourceElementKind.ImplicitTypeArgument`) and upstream's type ref is a resolved
+    /// one without a written type (`type_ref` is `None`).
+    pub implicit: bool,
 }
 
 pub mod attr_flags {

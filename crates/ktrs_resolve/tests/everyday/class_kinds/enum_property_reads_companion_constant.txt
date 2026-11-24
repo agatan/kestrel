@@ -1,0 +1,1 @@
+error: 9:25 [UNINITIALIZED_ENUM_COMPANION] Companion object of enum class 'Level' is uninitialized here.

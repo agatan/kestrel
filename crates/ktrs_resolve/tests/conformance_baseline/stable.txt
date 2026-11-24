@@ -1,9 +1,5 @@
 # FP/FN/CRASH lines of the conformance suite (scripts/ci/conformance_ratchet.py); `key xCOUNT`.
-FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/annotations/annotationArgumentScopeForNestedClass.kt:511 x1
-FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/annotations/annotationArgumentScopeForNestedClass.kt:973 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/annotations/annotationOnParameterInFunctionType.kt:1268 x1
-FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/annotations/nestedClassAsIsAsAnnotationParameter.kt:299 x1
-FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/annotations/qualifiedNestedClassAsIsAsAnnotationParameter.kt:311 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/annotations/typeAnnotations.kt:1046 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/arguments/argumentsOfAnnotations.kt:237 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/collectionLiterals/kt81777/inAnnotationDefaults.kt:1039 x2

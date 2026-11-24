@@ -103,7 +103,7 @@ fn is_anonymous_function(e: &ExprNode<'_>, argument: ktrs_sema::hir::ExprId, lam
 }
 
 /// `isSuspendOrKSuspendFunctionType`.
-fn is_suspend_function_type(ctx: &CheckerContext<'_>, t: ktrs_sema::types::TypeId) -> bool {
+pub(crate) fn is_suspend_function_type(ctx: &CheckerContext<'_>, t: ktrs_sema::types::TypeId) -> bool {
     let t = fully_expanded(ctx, t);
     matches!(t.lower_bound_if_flexible().class_id().and_then(FunctionTypeKind::of_class_id), Some(FunctionTypeKind::SuspendFunction | FunctionTypeKind::KSuspendFunction))
 }

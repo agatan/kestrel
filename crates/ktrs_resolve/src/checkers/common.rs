@@ -207,6 +207,7 @@ fn expression_checkers() -> ExpressionCheckers {
             super::expression::convention_calls::convention_function_call_checker,
             super::expression::spread_of_nullable::spread_of_nullable_checker,
             super::expression::division_by_zero::division_by_zero_checker,
+            super::expression::trim_margin::trim_margin_blank_prefix_checker,
             conversion::redundant_call_of_conversion_method_checker,
             super::expression::convention_calls::assignment_operator_call_checker,
             super::expression::instantiation::constructor_call_checker,

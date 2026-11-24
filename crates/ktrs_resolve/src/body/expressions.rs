@@ -249,6 +249,12 @@ impl BodyResolver {
             Reference::Named { .. } => {
                 self.transform_type_arguments_of(id);
                 let transformed = self.resolve_variable_access_and_select_candidate(id, is_used_as_receiver, is_used_as_get_class_receiver, &mode);
+                // `buildResolvedQualifierForClass(..., annotations = qualifiedAccess.annotations)`.
+                if transformed != id && matches!(self.kind(transformed), ExprKind::ResolvedQualifier(_)) {
+                    if let Some(a) = self.arena.expr_annotations.get(&id).cloned() {
+                        self.arena.expr_annotations.insert(transformed, a);
+                    }
+                }
                 if self.has_candidate(transformed) {
                     self.complete_call(transformed, &mode, false)
                 } else {
@@ -1635,11 +1641,13 @@ impl BodyResolver {
         // x.plusAssign(y)
         let assign_name = assign_operator_name(op);
         let assign_call = self.build_operator_call(assign_name, fake, reference_source, left, vec![right]);
+        self.copy_expr_annotations(id, assign_call);
         let resolved_assign = self.transform_function_call_internal(assign_call, ResolutionMode::CONTEXT_DEPENDENT, CallResolutionMode::OptionForAugmentedAssignment);
         let assign_ok = self.candidate_is_successful(resolved_assign);
         // x = x + y
         let simple_name = simple_operator_name(op);
         let simple_call = self.build_operator_call(simple_name, fake, reference_source, left, vec![right]);
+        self.copy_expr_annotations(id, simple_call);
         let resolved_operator = self.transform_function_call_internal(simple_call, ResolutionMode::CONTEXT_DEPENDENT, CallResolutionMode::OptionForAugmentedAssignment);
         let operator_ok = self.candidate_is_successful(resolved_operator);
         let operator_return_type_matches = operator_ok == Some(true) && self.candidate_return_type_is_subtype_of(resolved_operator, self.resolved_type(left));
@@ -1664,13 +1672,13 @@ impl BodyResolver {
             return if assign_resolved {
                 choose_assign(self)
             } else if operator_resolved {
-                self.choose_operator(resolved_operator, left, lhs_variable, source, op)
+                self.choose_operator(id, resolved_operator, left, lhs_variable, source, op)
             } else {
                 choose_assign(self)
             };
         }
         if !assign_ok && operator_ok {
-            return self.choose_operator(resolved_operator, left, lhs_variable, source, op);
+            return self.choose_operator(id, resolved_operator, left, lhs_variable, source, op);
         }
         if assign_ok && !operator_ok {
             return choose_assign(self);
@@ -1685,7 +1693,7 @@ impl BodyResolver {
     }
 
     /// `chooseOperator` of `transformAugmentedAssignment`.
-    fn choose_operator(&mut self, resolved_operator: ExprId, left: ExprId, lhs_variable: Option<CallableSymbol>, source: Source, op: AugmentedOperator) -> ExprId {
+    fn choose_operator(&mut self, id: ExprId, resolved_operator: ExprId, left: ExprId, lhs_variable: Option<CallableSymbol>, source: Source, op: AugmentedOperator) -> ExprId {
         let mode = match lhs_variable {
             Some(v) => ResolutionMode::with_expected_type(self.return_type_of(v)),
             None => ResolutionMode::ContextIndependent,
@@ -1701,17 +1709,26 @@ impl BodyResolver {
         let lv_source = if left_source.node.is_none() { source.with_kind(Desugaring::DesugaredAssignmentLValueSourceIsNull) } else { left_source.with_kind(kind) };
         let lvalue = self.alloc(lv_source, ExprKind::DesugaredAssignmentValueReference { expression: unwrapped_left }, None);
         let assignment = self.alloc(source.with_kind(kind), ExprKind::Assignment { lvalue, rvalue: completed }, None);
-        if let Some(a) = self.arena.expr_annotations.get(&left).cloned() {
-            self.arena.expr_annotations.insert(assignment, a);
-        }
+        self.copy_expr_annotations(id, assignment);
         let stmt = match self.generate_explicit_receiver_temporary_variable(unwrapped_left, left_source.with_kind(kind)) {
-            Some(tmp) => self.alloc(source.with_kind(kind), ExprKind::Block { statements: vec![Stmt::Decl(tmp), Stmt::Expr(assignment)].into() }, None),
+            Some(tmp) => {
+                let block = self.alloc(source.with_kind(kind), ExprKind::Block { statements: vec![Stmt::Decl(tmp), Stmt::Expr(assignment)].into() }, None);
+                self.copy_expr_annotations(id, block);
+                block
+            }
             None => assignment,
         };
         self.transform_expr(stmt, ResolutionMode::ContextIndependent)
     }
 
-    /// `GeneratorOfPlusAssignCalls.createFunctionCall`.
+    /// `annotations += from.annotations` on a node built from `from`.
+    fn copy_expr_annotations(&mut self, from: ExprId, to: ExprId) {
+        if let Some(a) = self.arena.expr_annotations.get(&from).cloned() {
+            self.arena.expr_annotations.insert(to, a);
+        }
+    }
+
+    /// `GeneratorOfPlusAssignCalls.createFunctionCall` (the caller copies the annotations).
     fn build_operator_call(&mut self, name: Name, source: Source, reference_source: Source, receiver: ExprId, arguments: Vec<ExprId>) -> ExprId {
         let callee = Reference::Named { name, source: if reference_source.node.is_none() { source } else { reference_source } };
         let arguments = arguments.into_iter().map(|e| Argument { source: self.e(e).source, kind: ArgumentKind::Positional, expr: e }).collect();
@@ -1849,6 +1866,7 @@ impl BodyResolver {
         self.with_dfa(|d, h| d.exit_call_arguments(h));
         // a.get(b).plusAssign(c)
         let assign_call = self.build_operator_call(assign_operator_name(op), fake, Source::NONE, get_call, vec![right]);
+        self.copy_expr_annotations(id, assign_call);
         let resolved_assign = self.transform_function_call_internal(assign_call, ResolutionMode::CONTEXT_DEPENDENT, CallResolutionMode::OptionForAugmentedAssignment);
         let assign_ok = self.candidate_is_successful(resolved_assign) == Some(true);
         let choose_assign = |this: &mut Self| {
@@ -1861,6 +1879,7 @@ impl BodyResolver {
         };
         // a.set(b, a.get(b).plus(c))
         let operator_call = self.build_operator_call(simple_operator_name(op), fake, Source::NONE, get_call, vec![right]);
+        self.copy_expr_annotations(id, operator_call);
         let operator_call = self.transform_function_call_internal(operator_call, ResolutionMode::CONTEXT_DEPENDENT, CallResolutionMode::OptionForAugmentedAssignment);
         let operator_ok = self.candidate_is_successful(operator_call) == Some(true);
         // If `plus` is already inapplicable, `set` is not tried.
@@ -1871,6 +1890,7 @@ impl BodyResolver {
         let mut set_args: Vec<ExprId> = index_args.iter().map(|a| a.expr).collect();
         set_args.push(operator_call);
         let set_call = self.build_operator_call(Name::identifier("set"), array_access_source, Source::NONE, receiver, set_args);
+        self.copy_expr_annotations(id, set_call);
         // `resolveCandidateForAssignmentOperatorCall`: context-dependent like the other options, so
         // an unchosen `set` is not completed (and reports nothing).
         let set_call = self.transform_function_call_internal(set_call, ResolutionMode::CONTEXT_DEPENDENT, CallResolutionMode::OptionForAugmentedAssignment);

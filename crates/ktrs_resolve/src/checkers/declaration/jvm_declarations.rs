@@ -6,7 +6,7 @@
 //! FirUpperBoundsChecker,FirJvmExternalDeclarationChecker}.kt from the Kotlin project (Copyright
 //! 2010-2026 JetBrains s.r.o. and Kotlin Programming Language contributors, Apache License 2.0).
 //! Modified: translated to Rust. FIR moves `@get:`/`@set:` annotations to the accessors; here they
-//! are checked on the accessor symbols when the property is visited. Not ported: `@Synchronized` on suspend anonymous functions (by their type), multiplatform
+//! are checked on the accessor symbols when the property is visited. Not ported: multiplatform
 //! `actual` functions of `@JvmOverloads`.
 
 use ktrs_sema::hir::{AnnotationUseSiteTarget as U, ClassKind, DeclKind, ExprId, ExprKind, LiteralValue, Modality, SrcKind, Visibility};
@@ -100,21 +100,26 @@ fn containing_class(ctx: &CheckerContext<'_>, c: CallableSymbol) -> Option<Class
 
 /// `FirSynchronizedAnnotationChecker`.
 pub fn synchronized_annotation_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, reporter: &mut Reporter<'_>) {
+    // `(declaration as? FirAnonymousFunction)?.typeRef?.coneType?.isSuspendOrKSuspendFunctionType()`.
+    let suspend_type = match &d.decl.kind {
+        DeclKind::AnonymousFunction(f) => f.resolved.as_ref().is_some_and(|r| crate::checkers::expression::critical_section::is_suspend_function_type(ctx, r.function_type)),
+        _ => false,
+    };
     for t in targets(ctx, d, "kotlin/jvm/Synchronized") {
         if is_function(t.kind) {
-            synchronized(ctx, d.arena, t, reporter);
+            synchronized(ctx, d.arena, t, suspend_type, reporter);
         }
     }
 }
 
-fn synchronized(ctx: &CheckerContext<'_>, arena: Arena<'_>, t: Target, reporter: &mut Reporter<'_>) {
+fn synchronized(ctx: &CheckerContext<'_>, arena: Arena<'_>, t: Target, suspend_type: bool, reporter: &mut Reporter<'_>) {
     let Some(status) = t.status() else { return };
     let source = arena.expr(t.annotation).source;
     if status.has(sf::INLINE) {
         reporter.report(source, "SYNCHRONIZED_ON_INLINE", vec![]);
         return;
     }
-    if status.has(sf::SUSPEND) {
+    if status.has(sf::SUSPEND) || suspend_type {
         reporter.report(source, "SYNCHRONIZED_ON_SUSPEND_ERROR", vec![]);
         return;
     }

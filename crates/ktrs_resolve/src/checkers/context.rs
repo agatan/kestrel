@@ -58,6 +58,11 @@ pub trait BodyResults: Sync {
     fn property_initialization(&self, _owner: crate::body::cfa::InitializationOwner) -> Option<crate::body::cfa::PropertyInitialization> {
         None
     }
+    /// The resolved copy of the annotation call of the file arena whose argument arena is
+    /// `body` (`ResolvedBody::annotation_call`).
+    fn annotation_call(&self, _body: BodyId) -> Option<ExprId> {
+        None
+    }
 }
 
 /// No resolved bodies: only declarations and header type refs are checked.
@@ -104,6 +109,9 @@ impl BodyResults for PhaseBodies<'_> {
     }
     fn property_initialization(&self, owner: crate::body::cfa::InitializationOwner) -> Option<crate::body::cfa::PropertyInitialization> {
         self.phase.property_initialization(self.file, owner)
+    }
+    fn annotation_call(&self, body: BodyId) -> Option<ExprId> {
+        self.phase.resolved(self.file, body)?.annotation_call
     }
 }
 

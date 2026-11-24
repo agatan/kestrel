@@ -136,25 +136,29 @@ impl BodyResolver {
                     self.transform_file_annotations(&in_header);
                 }
             }
-            DeclRef::Local(d) => {
-                self.transform_local_annotations(d);
-                // `transformTypeParameter`: the annotations of the type parameters of a local
-                // class or callable.
-                let type_parameters: Vec<DeclId> = match &self.arena.decls[d.idx()].kind {
-                    DeclKind::Class(c) => c.type_parameters.to_vec(),
-                    DeclKind::Function(f) => f.type_parameters.to_vec(),
-                    DeclKind::Property(p) => p.type_parameters.to_vec(),
-                    _ => Vec::new(),
-                };
-                for p in type_parameters {
-                    self.transform_local_annotations(p);
-                }
-                // The annotations of the receiver and of the header type refs (those resolved
-                // while the signature was prepared were deferred to here).
-                let in_header = header_type_annotations(self.arena.decl(d), &|d| self.arena.decl(d), &|t| self.arena.type_ref(t));
-                self.transform_type_annotations(in_header);
-            }
+            DeclRef::Local(d) => self.transform_local_declaration_annotations(d),
         }
+    }
+
+    /// The annotations of a local declaration, of its type parameters, receiver and header type
+    /// refs.
+    fn transform_local_declaration_annotations(&mut self, d: DeclId) {
+        self.transform_local_annotations(d);
+        // `transformTypeParameter`: the annotations of the type parameters of a local
+        // class or callable.
+        let type_parameters: Vec<DeclId> = match &self.arena.decls[d.idx()].kind {
+            DeclKind::Class(c) => c.type_parameters.to_vec(),
+            DeclKind::Function(f) => f.type_parameters.to_vec(),
+            DeclKind::Property(p) => p.type_parameters.to_vec(),
+            _ => Vec::new(),
+        };
+        for p in type_parameters {
+            self.transform_local_annotations(p);
+        }
+        // The annotations of the receiver and of the header type refs (those resolved
+        // while the signature was prepared were deferred to here).
+        let in_header = header_type_annotations(self.arena.decl(d), &|d| self.arena.decl(d), &|t| self.arena.type_ref(t));
+        self.transform_type_annotations(in_header);
     }
 
     fn transform_local_annotations(&mut self, d: DeclId) {
@@ -1552,8 +1556,9 @@ impl BodyResolver {
         // TYPE_PARAMETERS_NOT_ALLOWED) resolves `T`.
         self.with_type_parameters_of(&tps, |this| {
             this.resolve_local_type_parameter_bounds(&f.type_parameters);
-            // `anonymousFunction.transformAnnotations` (e.g. `list.map @Suppress("x") { .. }`).
-            this.transform_declaration_annotations(DeclRef::Local(d));
+            // `anonymousFunction.transformAnnotations` (e.g. `list.map @Suppress("x") { .. }`),
+            // in the IMPLICIT_TYPES phase too.
+            this.transform_local_declaration_annotations(d);
             let _ = this.resolve_type_ref_in_body(f.return_type);
             if let Some(r) = &f.receiver {
                 let _ = this.resolve_type_ref_in_body(r.type_ref);
