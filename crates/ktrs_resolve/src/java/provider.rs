@@ -19,7 +19,7 @@ use crate::providers::{Callables, SymbolProvider};
 
 /// A copy of a classpath over the same (shared) roots.
 fn same_roots(classpath: &Classpath) -> Classpath {
-    Classpath::from_shared((0..classpath.len() as u32).map(|i| classpath.root_handle(i).clone()).collect())
+    classpath.same_view()
 }
 
 /// The binary Java half of `JvmClassFileBasedSymbolProvider` (`FirJavaFacade` over class files).

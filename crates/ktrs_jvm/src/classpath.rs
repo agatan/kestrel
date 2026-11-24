@@ -305,6 +305,10 @@ pub struct Classpath {
     roots: Vec<Arc<RootHandle>>,
     /// Package (internal form) -> roots containing it, in classpath order.
     packages: OnceLock<HashMap<Box<str>, Vec<RootId>>>,
+    /// The `requires` of the compilation's named Java module (`module-info.java`): JDK image
+    /// roots then contribute only the packages of the modules in its module graph
+    /// (`ClasspathRootsResolver.addModularRoots`). `None`: the unnamed module, every module.
+    named_module_requires: Option<Vec<String>>,
 }
 
 impl std::fmt::Debug for Classpath {
@@ -339,7 +343,20 @@ impl Classpath {
         Classpath {
             roots,
             packages: OnceLock::new(),
+            named_module_requires: None,
         }
+    }
+
+    /// Another classpath over the same roots and the same module view (its own package index).
+    pub fn same_view(&self) -> Classpath {
+        Classpath { roots: self.roots.clone(), packages: OnceLock::new(), named_module_requires: self.named_module_requires.clone() }
+    }
+
+    /// This classpath as seen from a named Java module requiring `requires`.
+    pub fn for_named_module(mut self, requires: Vec<String>) -> Classpath {
+        self.named_module_requires = Some(requires);
+        self.packages = OnceLock::new();
+        self
     }
 
     pub fn len(&self) -> usize {
@@ -397,7 +414,31 @@ impl Classpath {
             let mut map: HashMap<Box<str>, Vec<RootId>> = HashMap::new();
             for id in 0..self.roots.len() as RootId {
                 if let Ok(root) = self.root(id) {
+                    // From a named module, a JDK image contributes the packages of the modules
+                    // in its module graph and their parent packages.
+                    let visible: Option<HashSet<&str>> = match (root, &self.named_module_requires) {
+                        (Root::JImage(image), Some(requires)) => {
+                            let modules = image.module_graph_of_source_module(requires).unwrap_or_else(|e| {
+                                panic!("{}: module descriptors of the JDK image: {e}", self.root_path(id).display())
+                            });
+                            let mut visible = HashSet::new();
+                            for pkg in root.packages().filter(|p| image.package_module(p).is_some_and(|m| modules.contains(m))) {
+                                let mut p = pkg;
+                                while visible.insert(p) {
+                                    match p.rfind('/') {
+                                        Some(i) => p = &p[..i],
+                                        None => break,
+                                    }
+                                }
+                            }
+                            Some(visible)
+                        }
+                        _ => None,
+                    };
                     for pkg in root.packages() {
+                        if visible.as_ref().is_some_and(|v| !v.contains(pkg)) {
+                            continue;
+                        }
                         match map.get_mut(pkg) {
                             Some(v) => v.push(id),
                             None => {

@@ -330,13 +330,21 @@ impl<'a> Parser<'a> {
             if (self.is_ident_text(0, "open") && self.is_ident_text(1, "module"))
                 || self.is_ident_text(0, "module")
             {
-                unit.is_module_info = true;
-                // `module` declarations are not modeled; skip to the end of the body.
-                while !self.at_eof() && !self.at(TokenKind::LBrace) {
+                let is_open = self.is_ident_text(0, "open");
+                if is_open {
                     self.bump();
                 }
-                if self.at(TokenKind::LBrace) {
-                    let _ = self.skip_balanced();
+                self.bump();
+                match self.module_decl_rest(is_open) {
+                    Ok(m) => unit.module = Some(m),
+                    Err(Bail) => {
+                        while !self.at_eof() && !self.at(TokenKind::LBrace) {
+                            self.bump();
+                        }
+                        if self.at(TokenKind::LBrace) {
+                            let _ = self.skip_balanced();
+                        }
+                    }
                 }
                 continue;
             }
@@ -394,6 +402,60 @@ impl<'a> Parser<'a> {
             name,
             on_demand,
         })
+    }
+
+    /// `name { directive* }` after `[open] module`.
+    fn module_decl_rest(&mut self, is_open: bool) -> PResult<ModuleDecl> {
+        let dotted = |name: Vec<Ident>| name.iter().map(|i| i.name.as_str()).collect::<Vec<_>>().join(".");
+        let name = dotted(self.qualified_name()?);
+        self.expect(TokenKind::LBrace, "`{`")?;
+        let mut module = ModuleDecl { name, is_open, ..ModuleDecl::default() };
+        while !self.at_eof() && !self.at(TokenKind::RBrace) {
+            let directive = if self.is_ident_text(0, "requires") {
+                self.bump();
+                let (mut is_transitive, mut is_static) = (false, false);
+                // `transitive` is a modifier unless it is the module name (`requires transitive;`).
+                loop {
+                    if self.is_ident_text(0, "transitive") && !matches!(self.tok(1).kind, TokenKind::Semicolon | TokenKind::Dot) {
+                        self.bump();
+                        is_transitive = true;
+                    } else if self.eat_kw(Keyword::Static) {
+                        is_static = true;
+                    } else {
+                        break;
+                    }
+                }
+                self.qualified_name().map(|n| module.requires.push(ModuleRequires { module: dotted(n), is_transitive, is_static }))
+            } else if self.is_ident_text(0, "exports") {
+                self.bump();
+                self.qualified_name().and_then(|n| {
+                    let mut to = Vec::new();
+                    if self.is_ident_text(0, "to") {
+                        self.bump();
+                        to.push(dotted(self.qualified_name()?));
+                        while self.eat(TokenKind::Comma) {
+                            to.push(dotted(self.qualified_name()?));
+                        }
+                    }
+                    module.exports.push(ModuleExports { package: dotted(n), to });
+                    Ok(())
+                })
+            } else {
+                // `opens`, `uses`, `provides`: not modeled.
+                while !self.at_eof() && !self.at(TokenKind::Semicolon) && !self.at(TokenKind::RBrace) {
+                    self.bump();
+                }
+                Ok(())
+            };
+            if directive.is_err() {
+                while !self.at_eof() && !self.at(TokenKind::Semicolon) && !self.at(TokenKind::RBrace) {
+                    self.bump();
+                }
+            }
+            self.eat(TokenKind::Semicolon);
+        }
+        self.expect(TokenKind::RBrace, "`}`")?;
+        Ok(module)
     }
 
     fn qualified_name(&mut self) -> PResult<Vec<Ident>> {
@@ -1635,6 +1697,21 @@ mod tests {
         let u = parse_compilation_unit(src);
         assert!(u.errors.is_empty(), "{:?}", u.errors);
         u
+    }
+
+    #[test]
+    fn module_declaration() {
+        let u = parse_ok(
+            "@Deprecated open module com.example.app {\n  requires transitive java.naming;\n  requires static transitive;\n  requires kotlin.stdlib;\n  exports com.example.api;\n  exports com.example.impl to com.example.test, other;\n  opens com.example.impl;\n  uses com.example.Spi;\n  provides com.example.Spi with com.example.impl.SpiImpl;\n}\n",
+        );
+        let m = u.module.expect("module declaration");
+        assert_eq!(m.name, "com.example.app");
+        assert!(m.is_open);
+        let requires: Vec<_> = m.requires.iter().map(|r| (r.module.as_str(), r.is_transitive, r.is_static)).collect();
+        assert_eq!(requires, [("java.naming", true, false), ("transitive", false, true), ("kotlin.stdlib", false, false)]);
+        let exports: Vec<_> = m.exports.iter().map(|e| (e.package.as_str(), e.to.clone())).collect();
+        assert_eq!(exports, [("com.example.api", vec![]), ("com.example.impl", vec!["com.example.test".to_string(), "other".to_string()])]);
+        assert!(u.types.is_empty());
     }
 
     #[test]

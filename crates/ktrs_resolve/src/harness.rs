@@ -34,17 +34,33 @@ pub struct MemoryProject {
     pub resolver: Resolver,
 }
 
+/// The `requires` of a `module-info.java` (`None` when it declares no module).
+pub fn module_info_requires(text: &str) -> Option<Vec<String>> {
+    let unit = ktrs_java::syntax::parse_compilation_unit(text);
+    unit.module.map(|m| m.requires.into_iter().map(|r| r.module).collect())
+}
+
+/// `classpath` as the compilation sees it: from a named Java module requiring
+/// `named_module_requires`, only the JDK modules of its module graph.
+pub fn compilation_classpath(cache: &RootCache, classpath: &[PathBuf], named_module_requires: Option<&[String]>) -> ktrs_jvm::Classpath {
+    let cp = cache.classpath(classpath.iter().cloned());
+    match named_module_requires {
+        Some(requires) => cp.for_named_module(requires.to_vec()),
+        None => cp,
+    }
+}
+
 /// Library providers over `classpath` (jars or class directories), sharing `cache`.
-pub fn library_providers(cache: &RootCache, classpath: &[PathBuf], language: &LanguageVersionSettings) -> LibraryProviders {
+pub fn library_providers(cache: &RootCache, classpath: &[PathBuf], language: &LanguageVersionSettings, named_module_requires: Option<&[String]>) -> LibraryProviders {
     let options = LibraryOptions { language_version: (language.language_version.major, language.language_version.minor) };
-    let cp = Arc::new(cache.classpath(classpath.iter().cloned()));
+    let cp = Arc::new(compilation_classpath(cache, classpath, named_module_requires));
     // `FirJvmSessionFactory.createLibrarySession`: Kotlin and Java class files.
     let java = crate::java::session::JavaLanguageSettings::new(language.language_version);
     let lib = crate::java::provider::LibrarySession::new(cp, None, options, java, Vec::new());
     // The built-ins, then the optional annotation classes (`createPlatformSpecificSharedProviders`;
     // the synthetic function interfaces between them share no class id with either).
     let shared = crate::providers::ChainProvider(vec![lib.builtins, lib.optional_annotations]);
-    LibraryProviders { library: Some(lib.library), builtins: Some(Arc::new(shared)), java_sources: None, friend_roots: Vec::new(), named_java_module: false }
+    LibraryProviders { library: Some(lib.library), builtins: Some(Arc::new(shared)), java_sources: None, friend_roots: Vec::new(), named_java_module: named_module_requires.is_some() }
 }
 
 /// The classpath of a JVM compilation for tests: kotlin-stdlib and the JDK image (always on a
@@ -99,12 +115,12 @@ static ROOT_CACHE: LazyLock<RootCache> = LazyLock::new(|| RootCache::new(Classpa
 /// Library providers shared by all in-memory projects of the process, by classpath and language
 /// version (the only inputs of [`library_providers`]): library symbols are deserialized once
 /// (they live for the whole process) instead of once per project.
-fn shared_library_providers(classpath: &[PathBuf], language: &LanguageVersionSettings) -> LibraryProviders {
-    type Key = (Vec<PathBuf>, ktrs_sema::typesystem::LanguageVersion);
+fn shared_library_providers(classpath: &[PathBuf], language: &LanguageVersionSettings, named_module_requires: Option<&[String]>) -> LibraryProviders {
+    type Key = (Vec<PathBuf>, ktrs_sema::typesystem::LanguageVersion, Option<Vec<String>>);
     static PROVIDERS: LazyLock<Mutex<FxHashMap<Key, LibraryProviders>>> = LazyLock::new(Default::default);
-    let key = (classpath.to_vec(), language.language_version);
+    let key = (classpath.to_vec(), language.language_version, named_module_requires.map(<[String]>::to_vec));
     let mut providers = PROVIDERS.lock().expect("library providers lock");
-    providers.entry(key).or_insert_with(|| library_providers(&ROOT_CACHE, classpath, language)).clone()
+    providers.entry(key).or_insert_with(|| library_providers(&ROOT_CACHE, classpath, language, named_module_requires)).clone()
 }
 
 pub fn build(modules: &[MemoryModule], classpath: &[PathBuf]) -> MemoryProject {
@@ -128,14 +144,15 @@ pub fn build(modules: &[MemoryModule], classpath: &[PathBuf]) -> MemoryProject {
         }
         let id = SessionId(mi as u32);
         let sources = Arc::new(SourceProvider::new(id, hirs));
-        let mut providers = shared_library_providers(classpath, &m.language);
+        let named_module_requires = m.files.iter().find(|(name, _)| name.rsplit('/').next() == Some("module-info.java")).and_then(|(_, text)| module_info_requires(text));
+        let mut providers = shared_library_providers(classpath, &m.language, named_module_requires.as_deref());
         if !java.is_empty() {
             // `JavaSymbolProvider` over the module's Java sources; they see the module's and its
             // dependencies' Kotlin sources (as `resolver_with_binary_classpaths`).
             let mut kotlin: Vec<Arc<dyn SymbolProvider>> = vec![sources.clone()];
             kotlin.extend(m.dependencies.iter().map(|d| module_sources[*d].clone() as Arc<dyn SymbolProvider>));
             let library: Vec<Arc<dyn SymbolProvider>> = providers.library.iter().chain(providers.builtins.iter()).cloned().collect();
-            let cp = ROOT_CACHE.classpath(classpath.iter().cloned());
+            let cp = compilation_classpath(&ROOT_CACHE, classpath, named_module_requires.as_deref());
             let settings = crate::java::session::JavaLanguageSettings::new(m.language.language_version);
             providers.java_sources = Some(crate::java::provider::java_source_provider(id, &cp, java, kotlin, library, settings));
         }

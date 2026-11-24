@@ -259,9 +259,6 @@ FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/underscore
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/j+k/kt79138_javaClassAnnotatedWithMetadata/differentModulesWithKind.kt:20 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/j+k/purelyImplementedSupertype.kt:1219 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/j+k/purelyImplementedSupertype.kt:973 x1
-FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/jvm/modules/jdkModulesFromNamed.kt:261 x1
-FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/jvm/modules/jdkReleaseFlag/jdk11.kt:71 x1
-FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/jvm/modules/jdkReleaseFlag/jdk17.kt:71 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/jvm/modules/unnamedDoesNotReadNotAdded.kt:34 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/namedArguments/namedArgumentsAndDefaultValues.kt:409 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/noneApplicableMessage.kt:124 x1

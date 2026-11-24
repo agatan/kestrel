@@ -17,9 +17,35 @@ pub struct CompilationUnit {
     pub package: Option<PackageDecl>,
     pub imports: Vec<ImportDecl>,
     pub types: Vec<TypeDecl>,
-    /// The file is a `module-info.java` (its declaration is not modeled).
-    pub is_module_info: bool,
+    /// The module declaration of a `module-info.java`.
+    pub module: Option<ModuleDecl>,
     pub errors: Vec<ParseError>,
+}
+
+/// A module declaration (JLS 7.7): its name, `requires` and `exports` directives (`opens`,
+/// `uses` and `provides` are not modeled).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ModuleDecl {
+    /// Dotted name (`kotlin.stdlib`).
+    pub name: String,
+    pub is_open: bool,
+    pub requires: Vec<ModuleRequires>,
+    pub exports: Vec<ModuleExports>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModuleRequires {
+    pub module: String,
+    pub is_transitive: bool,
+    pub is_static: bool,
+}
+
+/// `exports p;` (`to` empty) or `exports p to m1, m2;`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModuleExports {
+    /// Dotted package name.
+    pub package: String,
+    pub to: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

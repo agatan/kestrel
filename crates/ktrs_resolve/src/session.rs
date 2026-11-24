@@ -880,7 +880,7 @@ pub fn provisional_callable_status(file: &HirFile, decl: DeclId) -> Status {
 /// each compilation); `providers` creates the binary dependency providers of a session.
 pub fn resolver_from_analysis(
     analysis: &crate::driver::Analysis,
-    providers: impl Fn(&crate::driver::SessionState) -> LibraryProviders,
+    providers: impl Fn(&crate::driver::SessionState) -> Result<LibraryProviders, String>,
 ) -> Result<Resolver, String> {
     let mut sessions = Vec::with_capacity(analysis.sessions.len());
     for st in &analysis.sessions {
@@ -892,7 +892,7 @@ pub fn resolver_from_analysis(
             st.session.source_dependencies.iter().map(|d| SessionId(d.0)).collect(),
             st.session.friends.iter().map(|d| SessionId(d.0)).collect(),
             language,
-            providers(st),
+            providers(st)?,
         );
         let config = crate::plugins::PluginConfig::from_project(&st.session.plugins, &st.session.compilation.plugin_options)
             .map_err(|e| format!("{}: {e}", st.session.name))?;
@@ -910,14 +910,23 @@ pub fn resolver_with_binary_classpaths(analysis: &crate::driver::Analysis) -> Re
     let cache = ktrs_jvm::RootCache::new(ktrs_jvm::ClasspathOptions::default());
     // The JDK classes follow the module's classpath (kotlinc's `-jdk-home`).
     let jdk = crate::harness::jdk_image();
-    let shared: Mutex<FxHashMap<(Vec<std::path::PathBuf>, LanguageVersion), LibraryProviders>> = Mutex::default();
+    type Key = (Vec<std::path::PathBuf>, LanguageVersion, Option<Vec<String>>);
+    let shared: Mutex<FxHashMap<Key, LibraryProviders>> = Mutex::default();
     resolver_from_analysis(analysis, |st| {
         let language = LanguageVersionSettings::from_project(&st.session.settings).unwrap_or_default();
         let binary_classpath: Vec<std::path::PathBuf> = st.session.binary_classpath.iter().cloned().chain(jdk.clone()).collect();
+        // A `module-info.java` among the Java sources makes the compilation a named Java module.
+        let named_module_requires = match st.session.java_sources.iter().find(|p| p.file_name().is_some_and(|n| n == "module-info.java")) {
+            Some(path) => {
+                let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {}: {e}", st.session.name, path.display()))?;
+                crate::harness::module_info_requires(&text)
+            }
+            None => None,
+        };
         let mut providers = shared
             .lock()
-            .entry((binary_classpath.clone(), language.language_version))
-            .or_insert_with(|| crate::harness::library_providers(&cache, &binary_classpath, &language))
+            .entry((binary_classpath.clone(), language.language_version, named_module_requires.clone()))
+            .or_insert_with(|| crate::harness::library_providers(&cache, &binary_classpath, &language, named_module_requires.as_deref()))
             .clone();
         providers.friend_roots = st
             .session
@@ -936,7 +945,7 @@ pub fn resolver_with_binary_classpaths(analysis: &crate::driver::Analysis) -> Re
                 kotlin.push(analysis.sessions[d.0 as usize].sources.clone());
             }
             let library: Vec<Arc<dyn SymbolProvider>> = providers.library.iter().chain(providers.builtins.iter()).cloned().collect();
-            let classpath = cache.classpath(binary_classpath.iter().cloned());
+            let classpath = crate::harness::compilation_classpath(&cache, &binary_classpath, named_module_requires.as_deref());
             let settings = crate::java::session::JavaLanguageSettings::new(language.language_version);
             let java = crate::java::provider::java_source_provider(
                 st.id,
@@ -948,7 +957,7 @@ pub fn resolver_with_binary_classpaths(analysis: &crate::driver::Analysis) -> Re
             );
             providers.java_sources = Some(java);
         }
-        providers
+        Ok(providers)
     })
 }
 

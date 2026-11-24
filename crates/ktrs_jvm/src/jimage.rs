@@ -427,6 +427,25 @@ impl JImage {
         }
     }
 
+    /// `JavaModuleGraph.getAllDependencies` for a named source module (not in this image) that
+    /// requires `requires`: `java.base`, every required module, and transitively the modules
+    /// those require with `requires transitive`. Names that are not modules of this image are
+    /// kept (other modules of the module path) and not followed.
+    pub fn module_graph_of_source_module(&self, requires: &[String]) -> Result<std::collections::HashSet<String>> {
+        let mut visited: std::collections::HashSet<String> = requires.iter().cloned().collect();
+        visited.insert("java.base".to_string());
+        let mut stack: Vec<String> = requires.to_vec();
+        while let Some(module) = stack.pop() {
+            let Some(descriptor) = self.module_descriptor(&module)? else { continue };
+            for r in &descriptor.requires {
+                if r.flags & crate::classfile::module_flags::TRANSITIVE != 0 && visited.insert(r.module.to_string()) {
+                    stack.push(r.module.to_string());
+                }
+            }
+        }
+        Ok(visited)
+    }
+
     /// Parses the `Module` attribute of `module`'s descriptor (exports/opens/requires...).
     pub fn module_descriptor(&self, module: &str) -> Result<Option<ModuleAttribute<'static>>> {
         let Some(bytes) = self.module_info_bytes(module)? else {

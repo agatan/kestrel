@@ -963,9 +963,6 @@ FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/reportingI
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/underscoredTypeInForbiddenPositions.latestLV.kt:1125 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/j+k/purelyImplementedSupertype.kt:1219 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/j+k/purelyImplementedSupertype.kt:973 x1
-FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/jvm/modules/jdkModulesFromNamed.kt:261 x1
-FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/jvm/modules/jdkReleaseFlag/jdk11.kt:71 x1
-FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/jvm/modules/jdkReleaseFlag/jdk17.kt:71 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/jvm/modules/unnamedDoesNotReadNotAdded.kt:34 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/lambdaInCallInAnnotation.latestLV.kt:128 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/modifiers/const/compareArrayLiteralInAnnotation.latestLV.kt:101 x1
