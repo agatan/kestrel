@@ -133,7 +133,6 @@ FN OPT_IN_CAN_ONLY_BE_USED_AS_ANNOTATION compiler/testData/diagnostics/testsWith
 FN OPT_IN_CAN_ONLY_BE_USED_AS_ANNOTATION compiler/testData/diagnostics/testsWithStdLib/experimental/usageNotAsAnnotation.kt:598 x1
 FN OPT_IN_CAN_ONLY_BE_USED_AS_ANNOTATION compiler/testData/diagnostics/testsWithStdLib/experimental/usageNotAsAnnotation.kt:637 x1
 FN OPT_IN_USAGE compiler/testData/diagnostics/tests/unsignedTypes/conversions/signedToUnsignedConversionWithExpectedType.kt:702 x1
-FN OPT_IN_USAGE compiler/testData/diagnostics/testsWithStdLib/experimental/annotation.kt:424 x1
 FN OPT_IN_USAGE_ERROR compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/errors/missingArgumentsInEffectDeclarations.kt:198 x1
 FN OPT_IN_USAGE_ERROR compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/errors/nestedConditionalEffects.kt:245 x1
 FN OPT_IN_USAGE_ERROR compiler/testData/diagnostics/testsWithStdLib/contracts/fromSource/bad/noOptIn.kt:118 x1
