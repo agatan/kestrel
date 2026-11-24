@@ -261,8 +261,6 @@ FN VARIABLE_EXPECTED compiler/testData/diagnostics/tests/j+k/deprecations/javaWi
 FN VARIABLE_EXPECTED compiler/testData/diagnostics/tests/kt54775.kt:122 x1
 FN VARIABLE_EXPECTED compiler/testData/diagnostics/tests/kt54775.kt:91 x1
 FN VARIABLE_EXPECTED compiler/testData/diagnostics/tests/resolve/noCandidates/resolvedToClassifier.kt:376 x1
-FN WRONG_ANNOTATION_TARGET compiler/testData/diagnostics/tests/annotations/AnnotatedStatement.kt:450 x1
-FN WRONG_ANNOTATION_TARGET compiler/testData/diagnostics/tests/annotations/AnnotatedStatement.kt:505 x1
 FN WRONG_ANNOTATION_TARGET compiler/testData/diagnostics/tests/annotations/annotationOnParameterInFunctionType.kt:348 x1
 FN WRONG_ANNOTATION_TARGET compiler/testData/diagnostics/tests/annotations/options/targets/field.kt:496 x1
 FN WRONG_ANNOTATION_TARGET compiler/testData/diagnostics/tests/annotations/typeUse/nonTypeUseAnnotationOnType.kt:136 x1

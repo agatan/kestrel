@@ -551,6 +551,12 @@ pub fn expression_annotation_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>,
     if annotations.is_empty() || matches!(e.expr.kind, ExprKind::Error { .. }) {
         return;
     }
+    // The desugared assignment of `x += y` shares the annotations of its operator call.
+    if let ExprKind::Assignment { lvalue, .. } = e.expr.kind {
+        if matches!(e.arena.expr(lvalue).kind, ExprKind::DesugaredAssignmentValueReference { .. }) {
+            return;
+        }
+    }
     // No WRONG_ANNOTATION_TARGET on a block (KT-52175).
     let in_real_block = matches!(e.expr.kind, ExprKind::Block { .. }) && e.expr.source.is_real();
     let mut checked = Vec::with_capacity(annotations.len());

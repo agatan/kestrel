@@ -1,0 +1,1 @@
+error: 9:9 [WRONG_ANNOTATION_TARGET] This annotation is not applicable to target 'expression'. Applicable targets: class, annotation class, property, field, local variable, value parameter, constructor, function, getter, setter, backing field
