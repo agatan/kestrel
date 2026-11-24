@@ -529,7 +529,26 @@ fn map_inapplicable_candidate_error(host: &dyn ResolutionHost, candidate: &Candi
         // Likewise a receiver (`ConeReceiverConstraintPosition`): the receiver of a call inside
         // a PCLA lambda that contradicts what the builder's variable already is, reported on the
         // receiver expression with the builder call.
-        for e in errors.iter().filter(|e| matches!(&***e, ConstraintSystemError::NewConstraintError { position, .. } if matches!(position.from(), ConstraintPosition::RegularArgument { .. } | ConstraintPosition::Receiver { .. }))) {
+        // A lambda's return expression likewise (`ConeLambdaArgumentConstraintPosition`), but only
+        // a lambda that was never analyzed (its type keeps an uninferred return or parameter type)
+        // against a type that is not a SAM type: `run { { } }` where a String is expected,
+        // RETURN_TYPE_MISMATCH (KT-78942). Other contradictions at this position are not reported:
+        // ktrs does not analyze a lambda returned from a lambda against a SAM type the outer type
+        // variable is fixed to (`add(x?.let { { s: String -> } })` with a Java SAM parameter), and
+        // records a contradiction kotlinc does not have.
+        let sam = crate::java::sam::SamResolver { ss: host.session().scope_session };
+        let unanalyzed_lambda_result = |lower: TypeId, upper: TypeId| {
+            let lower = substitute(lower);
+            ktrs_sema::typesystem::type_utils::has_error(lower) && host.session().ctx.is_some_function_type(lower) && sam.sam_info_for_possible_sam_type(substitute(upper)).is_none()
+        };
+        for e in errors.iter().filter(|e| match &***e {
+            ConstraintSystemError::NewConstraintError { position, lower_type, upper_type } => match position.from() {
+                ConstraintPosition::RegularArgument { .. } | ConstraintPosition::Receiver { .. } => true,
+                ConstraintPosition::LambdaArgument { .. } => unanalyzed_lambda_result(*lower_type, *upper_type),
+                _ => false,
+            },
+            _ => false,
+        }) {
             for p in map_constraint_system_error(host, e, candidate.call_info.call_site.expr(), source, qualified_access_source, &substitute) {
                 if !diagnostics.iter().any(|x| x.factory == p.factory && x.source == p.source && x.args == p.args) {
                     diagnostics.push(p);

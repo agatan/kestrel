@@ -8,6 +8,8 @@ annotations/lambda_in_array_default_of_annotation: extra error: 2:47 [ANNOTATION
 class_kinds/object_called_like_constructor: message error: 8:34 [UNRESOLVED_REFERENCE]
 classes_inheritance/extending_object: message error: 8:22 [UNRESOLVED_REFERENCE]
 generics/inferred_type_violates_bound: message error: 8:16 [ARGUMENT_TYPE_MISMATCH]
+lambdas/lambda_returned_where_value_expected: message error: 4:5 [RETURN_TYPE_MISMATCH]
+lambdas/lambda_returned_where_value_expected: message error: 8:5 [RETURN_TYPE_MISMATCH]
 operators_conventions/comparison_without_compare_to: message error: 6:50 [UNRESOLVED_REFERENCE]
 overrides_modifiers/getter_clashes_with_property: missed error: 4:14 [CONFLICTING_JVM_DECLARATIONS]
 overrides_modifiers/getter_clashes_with_property: missed error: 5:5 [CONFLICTING_JVM_DECLARATIONS]

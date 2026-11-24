@@ -1,0 +1,2 @@
+error: 4:5 [RETURN_TYPE_MISMATCH] Return type mismatch: expected 'String', actual '() -> ??? (Unknown lambda return type)'.
+error: 8:5 [RETURN_TYPE_MISMATCH] Return type mismatch: expected 'Int', actual '() -> ??? (Unknown lambda return type)'.
