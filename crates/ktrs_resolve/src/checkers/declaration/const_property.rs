@@ -57,7 +57,10 @@ pub fn const_property_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, report
         return;
     }
     let Some(init) = p.initializer else {
-        reporter.report(d.decl.source, "CONST_VAL_WITHOUT_INITIALIZER", vec![]);
+        // `hasExplicitBackingField`: a backing field that is not the default one.
+        let has_explicit_backing_field = p.backing_field.is_some_and(|f| matches!(d.arena.decl(f).kind, DeclKind::BackingField { is_default: false, .. }));
+        let factory = if has_explicit_backing_field { "CONST_VAL_WITH_EBF" } else { "CONST_VAL_WITHOUT_INITIALIZER" };
+        reporter.report(d.decl.source, factory, vec![]);
         return;
     };
     let Some(symbol) = d.callable() else { return };
