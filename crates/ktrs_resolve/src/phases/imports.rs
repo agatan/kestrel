@@ -319,13 +319,15 @@ fn check_can_be_imported(r: &Resolver, session: SessionId, fid: FileId, import: 
         match import_status_of_callable_members(r, session, fid, parent_class, imported_name) {
             ImportStatus::Ok => {
                 if parent_like.data().like == ClassLikeKind::TypeAlias {
-                    out.push(Diagnostic::error(
-                        fid,
-                        import.source,
-                        Positioning::Default,
-                        "TYPEALIAS_AS_CALLABLE_QUALIFIER_IN_IMPORT",
-                        vec![parent_like.class_id().short_name().to_string(), parent_class.class_id().short_name().to_string()],
-                    ));
+                    let f = crate::checkers::factory::choose_deprecation_factory("TYPEALIAS_AS_CALLABLE_QUALIFIER_IN_IMPORT", r.language(session));
+                    out.push(Diagnostic {
+                        file: fid,
+                        source: import.source,
+                        positioning: Positioning::Strategy(f.positioning),
+                        factory: f.name,
+                        args: vec![parent_like.class_id().short_name().to_string(), parent_class.class_id().short_name().to_string()],
+                        severity: f.default_severity(),
+                    });
                 }
             }
             ImportStatus::Invisible(c) => {
