@@ -65,16 +65,7 @@ fn execute(args: &[String]) -> Result<(), String> {
     let settings = ktrs_project::LanguageSettings::from_compilation(&compilation);
     ktrs_resolve::session::LanguageVersionSettings::from_project(&settings)?;
     for arg in &settings.unknown_args {
-        if !matches!(
-            arg.as_str(),
-            "-Xheader-mode"
-                | "-Xjvm-default=enable"
-                | "-Xno-param-assertions"
-                | "-Xno-call-assertions"
-                | "-Xno-receiver-assertions"
-                | "-Xno-source-debug-extension"
-        ) && !arg.starts_with("-Xbackend-threads=")
-        {
+        if !ktrs_project::is_codegen_only_arg(arg) {
             return Err(format!(
                 "experimental headers do not support compiler option {arg}"
             ));
@@ -86,6 +77,7 @@ fn execute(args: &[String]) -> Result<(), String> {
         gradle_version: String::new(),
         compilations: vec![CompilationEntry::Ok(compilation)],
         detekt: vec![],
+        detekt_omitted: false,
     })
     .map_err(|e| e.to_string())?;
     // all-open (incl. the spring preset) and no-arg (incl. jpa) are emulated; kotlinx-serialization
