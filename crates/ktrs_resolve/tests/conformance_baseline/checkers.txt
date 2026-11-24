@@ -88,11 +88,6 @@ FN MISSING_DEPENDENCY_CLASS compiler/testData/diagnostics/tests/typealias/aliasT
 FN MISSING_DEPENDENCY_CLASS compiler/testData/diagnostics/tests/typealias/aliasToNotKnownJavaAnnotation.kt:23 x1
 FN MUST_BE_INITIALIZED compiler/testData/diagnostics/tests/unnamedLocalVariables/unnamedLocalVariables_DisabledOld.kt:603 x1
 FN MUST_BE_INITIALIZED compiler/testData/diagnostics/tests/unnamedLocalVariables/unnamedLocalVariables_DisabledOld.kt:613 x1
-FN NON_PUBLIC_CALL_FROM_PUBLIC_INLINE compiler/testData/diagnostics/tests/inline/exposingObjects.kt:268 x1
-FN NON_PUBLIC_CALL_FROM_PUBLIC_INLINE compiler/testData/diagnostics/tests/inline/exposingPrivateTypeInPublic.kt:1261 x1
-FN NON_PUBLIC_CALL_FROM_PUBLIC_INLINE compiler/testData/diagnostics/tests/inline/exposingPrivateTypeInPublic.kt:1643 x1
-FN NON_PUBLIC_CALL_FROM_PUBLIC_INLINE compiler/testData/diagnostics/tests/inline/exposingPrivateTypeInPublic.kt:1661 x1
-FN NON_PUBLIC_CALL_FROM_PUBLIC_INLINE compiler/testData/diagnostics/tests/inline/exposingPrivateTypeInPublic.kt:1672 x1
 FN NON_PUBLIC_CALL_FROM_PUBLIC_INLINE compiler/testData/diagnostics/tests/inline/exposingPrivateTypeInPublic.kt:1833 x1
 FN NOT_AN_ANNOTATION_CLASS compiler/testData/diagnostics/tests/annotations/AmbigiousAnnotationConstructor.kt:60 x1
 FN NOT_AN_ANNOTATION_CLASS compiler/testData/diagnostics/tests/annotations/RecursivelyIncorrectlyAnnotatedParameter.kt:119 x1
@@ -136,8 +131,6 @@ FN OVERRIDE_CANNOT_BE_STATIC compiler/testData/diagnostics/testsWithStdLib/annot
 FN PLATFORM_CLASS_MAPPED_TO_KOTLIN compiler/testData/diagnostics/tests/contextParameters/declarationAndUsages/parameterType.kt:966 x1
 FN PLATFORM_CLASS_MAPPED_TO_KOTLIN compiler/testData/diagnostics/tests/delegation/DelegationToJavaIface.kt:136 x2
 FN POSITIONED_VALUE_ARGUMENT_FOR_JAVA_ANNOTATION compiler/testData/diagnostics/testsWithStdLib/annotations/annotationParameters/valueArrayAndOtherDefault.kt:398 x1
-FN PRIVATE_CLASS_MEMBER_FROM_INLINE compiler/testData/diagnostics/tests/inline/nonPublicMember/kt55179.kt:325 x1
-FN PRIVATE_CLASS_MEMBER_FROM_INLINE compiler/testData/diagnostics/tests/inline/nonPublicMember/kt55179.kt:339 x1
 FN PROPERTY_TYPE_MISMATCH_ON_OVERRIDE compiler/testData/diagnostics/tests/j+k/kjkImplicitReturnType.kt:254 x1
 FN REDECLARATION compiler/testData/diagnostics/tests/contextParameters/declarationAndUsages/nameClashes.kt:273 x1
 FN REDECLARATION compiler/testData/diagnostics/tests/contextParameters/declarationAndUsages/nameClashes.kt:284 x1

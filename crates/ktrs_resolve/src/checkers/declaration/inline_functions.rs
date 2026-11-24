@@ -519,12 +519,37 @@ impl InlineBody<'_, '_> {
             let id = ktrs_sema::standard::standard_class_ids().annotations.published_api;
             annotations.is_some_and(|a| a.iter().any(|x| x.class_id == id))
         };
-        let owner = c;
-        let status = owner.data().status.get()?;
-        let self_published = published(owner.data().annotations.get().map(|a| &a[..])) && status.visibility == Visibility::Internal;
+        let status = c.data().status.get()?;
+        self.with_published_api(normal, status.visibility, published(c.data().annotations.get().map(|a| &a[..])), c.data().dispatch_class)
+    }
+
+    /// `publishedApiEffectiveVisibility ?: effectiveVisibility` of a class (a companion object
+    /// accessed through its qualifier).
+    fn class_published_effective_visibility(&self, class: ktrs_sema::symbols::ClassSymbol) -> Option<EV> {
+        let normal = Visibilities::new(self.ctx).of_class(class)?;
+        if class.class_id().is_local() {
+            return Some(normal);
+        }
+        let id = ktrs_sema::standard::standard_class_ids().annotations.published_api;
+        let published = class.data().annotations.get().is_some_and(|a| a.iter().any(|x| x.class_id == id));
+        let status = class.data().status.get()?;
+        self.with_published_api(normal, status.visibility, published, class.class_id().outer())
+    }
+
+    /// The effective visibility of a declaration of visibility `visibility` in `container`
+    /// (`normal` without `@PublishedApi`), with `@PublishedApi` of the declaration
+    /// (`annotated`) and its containing classes taken into account.
+    fn with_published_api(&self, normal: EV, visibility: Visibility, annotated: bool, container: Option<ktrs_sema::name::ClassId>) -> Option<EV> {
+        let ctx = self.ctx;
+        let vis = Visibilities::new(ctx);
+        let published = |annotations: Option<&[ktrs_sema::symbols::AnnotationValue]>| {
+            let id = ktrs_sema::standard::standard_class_ids().annotations.published_api;
+            annotations.is_some_and(|a| a.iter().any(|x| x.class_id == id))
+        };
+        let self_published = annotated && visibility == Visibility::Internal;
         // Containing classes, outermost first, with their published flags.
         let mut chain = Vec::new();
-        let mut next = owner.data().dispatch_class;
+        let mut next = container;
         while let Some(id) = next {
             if id.is_local() {
                 return Some(normal);
@@ -543,7 +568,7 @@ impl InlineBody<'_, '_> {
             let own = if *p { EV::Public } else { to_effective_visibility(*v, id.outer(), true) };
             ev = lower_bound(&vis, ev, own);
         }
-        let own = if self_published { EV::Public } else { to_effective_visibility(status.visibility, owner.data().dispatch_class, false) };
+        let own = if self_published { EV::Public } else { to_effective_visibility(visibility, container, false) };
         Some(lower_bound(&vis, ev, own))
     }
 
@@ -598,6 +623,28 @@ impl InlineBody<'_, '_> {
         {
             let factory = if is_constructor_call { "PROTECTED_CONSTRUCTOR_CALL_FROM_PUBLIC_INLINE" } else { "PROTECTED_CALL_FROM_PUBLIC_INLINE_ERROR" };
             reporter.report(source, factory, vec![symbol_kind(self.inline_function).into(), symbol_renderer::callable(ctx.r, ctx.session, called)]);
+        }
+    }
+
+    /// `checkAccessedDeclaration` of a class (a companion object accessed through its
+    /// qualifier, which has no dispatch receiver).
+    fn check_accessed_class_declaration(&self, class: ktrs_sema::symbols::ClassSymbol, source: Source, reporter: &mut Reporter<'_>) {
+        let ctx = self.ctx;
+        let Some(inline_ev) = self.published_effective_visibility(self.inline_function, None) else { return };
+        let Some(recorded) = self.class_published_effective_visibility(class) else { return };
+        let accessed = if recorded == EV::Local { EV::Public } else { recorded };
+        if public_api(inline_ev) && !public_api(accessed) && accessed != EV::Local {
+            reporter.report(source, "NON_PUBLIC_CALL_FROM_PUBLIC_INLINE", vec!["object".into(), symbol_kind(self.inline_function).into()]);
+            return;
+        }
+        // `isInsidePrivateClass`: the containing class is private.
+        let in_private_class = class.class_id().outer().and_then(|o| ctx.r.class_like(ctx.session, o)).and_then(|o| o.data().status.get()).is_some_and(|s| matches!(s.visibility, Visibility::Private | Visibility::PrivateToThis));
+        if !private_api(inline_ev) && in_private_class {
+            reporter.report(
+                source,
+                "PRIVATE_CLASS_MEMBER_FROM_INLINE",
+                vec![symbol_renderer::symbol(ctx.r, ctx.session, Sym::Class(class)), symbol_renderer::callable(ctx.r, ctx.session, self.inline_function)],
+            );
         }
     }
 
@@ -1084,7 +1131,18 @@ pub fn inline_exposed_less_visible_receiver_checker(ctx: &CheckerContext<'_>, e:
                 return;
             }
             let Some(class) = q.accessed_object.or(q.symbol).filter(|c| matches!(c.data().like, ktrs_sema::symbols::ClassLikeKind::Class(_))) else { return };
-            if inside_annotation(ctx, e.arena) || is_dispatch_receiver(ctx, e) {
+            if inside_annotation(ctx, e.arena) {
+                return;
+            }
+            // `checkAccessedDeclaration` of a companion object (`resolvedSymbolOrCompanionSymbol`:
+            // a type alias of the companion stays the alias).
+            let resolved = if q.resolved_to_companion_object { q.accessed_object } else { q.symbol };
+            if resolved == Some(class) && ctx.r.is_companion(class) && !ctx.inline_body_suppressed {
+                if let Some(inline_function) = ctx.inline_function {
+                    InlineBody { ctx, inline_function }.check_accessed_class_declaration(class, e.expr.source, reporter);
+                }
+            }
+            if is_dispatch_receiver(ctx, e) {
                 return;
             }
             check_accessed_class(ctx, class, e.expr.source, reporter);
