@@ -167,7 +167,9 @@ fn callable_experimentalities(ctx: &CheckerContext<'_>, c: CallableSymbol, from_
     visited.push(Sym::Callable(c));
     let d = c.data();
     if c.kind() == CallableKind::Constructor {
-        if let Some(owner) = d.dispatch_class.and_then(|id| ctx.r.class_like(ctx.session, id)) {
+        // `typeAliasConstructorInfo?.typeAliasSymbol ?: parentClassSymbol`.
+        let owner = crate::calls::typealias_constructors::type_alias_of_constructor(c).or_else(|| d.dispatch_class.and_then(|id| ctx.r.class_like(ctx.session, id)));
+        if let Some(owner) = owner {
             class_experimentalities(ctx, owner, out, visited);
         }
     } else {
@@ -377,8 +379,27 @@ pub fn opt_in_usage_access_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, r
         Reference::ResolvedNamed { symbol, .. } => *symbol,
         _ => return,
     };
+    // `loadExperimentalitiesFromTypeArguments(expression.typeArguments)` (explicit or inferred).
+    let type_arguments = match &e.expr.kind {
+        ExprKind::QualifiedAccess { resolved, .. } | ExprKind::Call { resolved, .. } | ExprKind::CallableReference { resolved, .. } | ExprKind::ComponentCall { resolved, .. } => {
+            resolved.as_deref().map(|r| r.type_arguments.to_vec()).unwrap_or_default()
+        }
+        _ => Vec::new(),
+    };
+    let mut from_type_arguments = Vec::new();
+    for t in type_arguments.iter().filter_map(|a| a.type_or_none()) {
+        add_from_type(ctx, t, &mut from_type_arguments, &mut Vec::new());
+    }
     match symbol {
-        ResolvedSymbol::Callable(c) => report(ctx, Some(e.arena), &referenced_callable_experimentalities(ctx, c, false), e.expr.source, reporter),
+        ResolvedSymbol::Callable(c) => {
+            let mut out = referenced_callable_experimentalities(ctx, c, false).to_vec();
+            for x in from_type_arguments {
+                if !out.contains(&x) {
+                    out.push(x);
+                }
+            }
+            report(ctx, Some(e.arena), &out, e.expr.source, reporter)
+        }
         ResolvedSymbol::Class(c) => {
             let mut out = Vec::new();
             class_experimentalities(ctx, c, &mut out, &mut Vec::new());
@@ -527,6 +548,18 @@ pub fn opt_in_usage_type_ref_checker(ctx: &CheckerContext<'_>, t: &TypeRefNode<'
         }
     } else {
         class_experimentalities(ctx, c, &mut out, &mut Vec::new());
+        // `typeAliasExpandedSymbol`.
+        if expanded.attrs().abbreviation.is_some() {
+            if let Some(k) = expanded.class_id().and_then(|id| ctx.r.class_like(ctx.session, id)) {
+                class_experimentalities(ctx, k, &mut out, &mut Vec::new());
+            }
+        }
+    }
+    // `loadExperimentalitiesFromConeArguments(coneType.typeArguments)`.
+    for a in ty.type_arguments() {
+        if let Some(x) = a.type_or_none() {
+            add_from_type(ctx, x, &mut out, &mut Vec::new());
+        }
     }
     report(ctx, Some(t.arena), &out, t.type_ref.source, reporter);
 }

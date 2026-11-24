@@ -1,0 +1,5 @@
+error: 10:19 [OPT_IN_USAGE_ERROR] This declaration needs opt-in. Its usage must be marked with '@ExperimentalCache' or '@OptIn(ExperimentalCache::class)'
+error: 12:21 [OPT_IN_USAGE_ERROR] This declaration needs opt-in. Its usage must be marked with '@ExperimentalCache' or '@OptIn(ExperimentalCache::class)'
+error: 17:17 [OPT_IN_USAGE_ERROR] This declaration needs opt-in. Its usage must be marked with '@ExperimentalCache' or '@OptIn(ExperimentalCache::class)'
+error: 17:24 [OPT_IN_USAGE_ERROR] This declaration needs opt-in. Its usage must be marked with '@ExperimentalCache' or '@OptIn(ExperimentalCache::class)'
+error: 17:39 [OPT_IN_USAGE_ERROR] This declaration needs opt-in. Its usage must be marked with '@ExperimentalCache' or '@OptIn(ExperimentalCache::class)'

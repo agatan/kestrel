@@ -182,14 +182,8 @@ FN OPT_IN_USAGE_ERROR compiler/testData/diagnostics/testsWithStdLib/contracts/ds
 FN OPT_IN_USAGE_ERROR compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/errors/nestedConditionalEffects.kt:245 x1
 FN OPT_IN_USAGE_ERROR compiler/testData/diagnostics/testsWithStdLib/contracts/fromSource/bad/noOptIn.kt:118 x1
 FN OPT_IN_USAGE_ERROR compiler/testData/diagnostics/testsWithStdLib/contracts/fromSource/bad/noOptIn.kt:162 x1
-FN OPT_IN_USAGE_ERROR compiler/testData/diagnostics/testsWithStdLib/experimental/implicitThisReceiver.kt:118 x1
 FN OPT_IN_USAGE_ERROR compiler/testData/diagnostics/testsWithStdLib/experimental/implicitThisReceiver.kt:168 x1
-FN OPT_IN_USAGE_ERROR compiler/testData/diagnostics/testsWithStdLib/experimental/implicitUsages.kt:1299 x1
-FN OPT_IN_USAGE_ERROR compiler/testData/diagnostics/testsWithStdLib/experimental/implicitUsages.kt:1349 x1
-FN OPT_IN_USAGE_ERROR compiler/testData/diagnostics/testsWithStdLib/experimental/implicitUsages.kt:1369 x1
-FN OPT_IN_USAGE_ERROR compiler/testData/diagnostics/testsWithStdLib/experimental/implicitUsages.kt:1384 x1
 FN OPT_IN_USAGE_ERROR compiler/testData/diagnostics/testsWithStdLib/experimental/implicitUsages.kt:2465 x1
-FN OPT_IN_USAGE_ERROR compiler/testData/diagnostics/testsWithStdLib/experimental/implicitUsages.kt:706 x1
 FN OPT_IN_USAGE_ERROR compiler/testData/diagnostics/testsWithStdLib/properties/backingField/explicitBackingFieldOptIns.kt:400 x1
 FN OTHER_ERROR compiler/testData/diagnostics/tests/inference/underscoredTypeArgumentInErroneousCall.kt:113 x1
 FN OTHER_ERROR compiler/testData/diagnostics/tests/inference/underscoredTypeArgumentInErroneousCall.kt:129 x1
