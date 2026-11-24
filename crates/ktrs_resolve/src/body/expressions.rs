@@ -376,6 +376,7 @@ impl BodyResolver {
         let result = if explicit {
             // `typeResolverTransformer.withBareTypes { transformTypeRef }`: `super<Generic>` names
             // the supertype without its arguments.
+            let (type_ref_errors, diagnostics) = (self.body_type_ref_errors.len(), self.diagnostics.len());
             let declared = self.resolve_type_ref_in_body_with_bare_types(super_type).filter(|t| !t.is_error());
             let actual = declared.and_then(|t| {
                 let t = self.fully_expanded_type(t);
@@ -388,6 +389,10 @@ impl BodyResolver {
             match actual {
                 Some(t) => t,
                 None => {
+                    // `superReference.replaceSuperTypeRef(errorTypeRef)`: the written type ref and
+                    // its errors (an unresolved type argument) are gone.
+                    self.body_type_ref_errors.truncate(type_ref_errors);
+                    self.diagnostics.truncate(diagnostics);
                     let t = TypeId::error(ErrorKind::Other("Not a super type".into()));
                     let d = self.cone(ConeDiagnostic::simple("Not a super type", DiagnosticKind::NotASupertype));
                     self.body_type_ref_errors.push((super_type, d));

@@ -937,7 +937,6 @@ FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/smartCasts/smartcast
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/smartCasts/smartcastToInvisibleType_kotlin.kt:121 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/testsWithJava17/newListMethods.kt:120 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/testsWithJava17/newListMethods.kt:160 x1
-FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/thisAndSuper/Super.kt:1133 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/thisAndSuper/Super.kt:396 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/typealias/typeAliasAsQualifier.kt:376 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/typealias/typeAliasAsQualifier.kt:401 x1
@@ -2791,7 +2790,6 @@ FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/pcla/regre
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/overloadResolution/discriminateSuspendFunctionTypeBefore.latestLV.kt:950 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/properties/kt56707.kt:194 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/resolve/redCodeInOverloadByLambdaReturnTypeLambda.latestLV.kt:169 x1
-FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/thisAndSuper/Super.kt:973 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/typeArguments/inGenericTypealiasToObject.kt:704 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/typeArguments/inGenericTypealiasToObject.kt:779 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/typeArguments/inNestedObject.kt:1182 x1

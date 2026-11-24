@@ -1214,7 +1214,24 @@ impl BodyResolver {
         match types.as_slice() {
             // Errors on the callee are reported (`ConeUnreportedDuplicateDiagnostic`).
             [] => TypeId::error(ErrorKind::Other("Unresolved super method".into())),
-            [single] => *single,
+            [single] => {
+                // `toFirResolvedTypeRef(super source)`: an unresolved supertype becomes an error
+                // type ref on `super`, reported there (`class C : Unresolved { super.f() }`).
+                if let ktrs_sema::types::TypeKind::Error { kind, .. } = single.kind() {
+                    if let ErrorKind::UnresolvedType(q) = kind.as_ref() {
+                        let unresolved = crate::calls::diagnostics::ConeCallDiagnostic::UnresolvedName { name: ktrs_sema::name::Name::new(q), operator_token: None, receiver_type: None };
+                        let id = self.call_cone(&unresolved, super_source, None);
+                        // A `ConeUnresolvedTypeQualifierError`, not a `ConeUnresolvedNameError`:
+                        // the call on `super` is still reported (`cannotBeResolved`).
+                        if let ConeDiagnostic::Call(c) = &mut self.cone_diagnostics[id.idx()] {
+                            c.is_unresolved_name = false;
+                        }
+                        self.arena.type_refs[super_type_ref.idx()].source = super_source;
+                        self.body_type_ref_errors.push((super_type_ref, id));
+                    }
+                }
+                *single
+            }
             _ => {
                 let d = ConeDiagnostic::AmbiguousSuper(types);
                 let t = self.error_type(&d);

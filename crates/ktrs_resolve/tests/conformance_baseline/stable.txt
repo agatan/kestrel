@@ -232,7 +232,6 @@ FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/smartCasts/smartcast
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/smartCasts/smartcastToInvisibleType_kotlin.kt:121 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/testsWithJava17/newListMethods.kt:120 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/testsWithJava17/newListMethods.kt:160 x1
-FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/thisAndSuper/Super.kt:1133 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/thisAndSuper/Super.kt:396 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/typealias/typeAliasAsQualifier.kt:376 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/typealias/typeAliasAsQualifier.kt:401 x1
@@ -409,7 +408,6 @@ FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/diagnostics/recursiv
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/headerMode/anonymousObjects.kt:171 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/illegalCharsInPackageWithDots.kt:60 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/pcla/regresssions/exponentialErrorsInCSInitial.kt:479 x1
-FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/thisAndSuper/Super.kt:973 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/typealias/innerTypeAliasConstructor.kt:329 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/typealias/innerTypeAliasConstructor.kt:716 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/typealias/innerTypeAliasConstructor.kt:748 x1
