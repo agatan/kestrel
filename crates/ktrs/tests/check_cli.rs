@@ -256,3 +256,86 @@ fn ignored_compiler_arguments_and_unimplemented_plugins_are_warned_once() {
     let err = stderr(&quiet.check(&["--types-only"]));
     assert!(!err.contains("compiler arguments") && !err.contains("compiler plugins"), "{err}");
 }
+
+/// The JSON document of a run whose stdout must be one.
+fn document(o: &Output) -> Value {
+    serde_json::from_str(&stdout(o)).unwrap_or_else(|e| panic!("stdout is not one JSON document: {e}\nstdout: {}\nstderr: {}", stdout(o), stderr(o)))
+}
+
+#[test]
+fn format_json_writes_a_document_when_ktrs_cannot_start_the_check() {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("check_cli").join("no_model");
+    std::fs::create_dir_all(&dir).unwrap();
+    let dir = dir.to_str().unwrap();
+    let p = project("json_conflict", &one("A.kt", VALID), vec![], &[]);
+    let conflict = p.dir.to_str().unwrap();
+    for args in [
+        vec!["check", dir, "--format", "json"],
+        vec!["check", conflict, "--format=json", "--types-only", "--fix"],
+        vec!["check", conflict, "--format", "json", "--no-such-flag"],
+        vec!["check", conflict, "--no-such-flag", "--format", "json"],
+    ] {
+        let o = ktrs(&args);
+        assert_eq!(code(&o), 2, "{args:?}");
+        let doc = document(&o);
+        assert_eq!((&doc["exitCode"], &doc["diagnostics"], &doc["lint"]), (&json!(2), &json!([]), &json!([])), "{args:?}");
+        assert!(!stderr(&o).is_empty(), "{args:?}");
+    }
+    // Without the format, stdout stays empty.
+    assert_eq!(stdout(&ktrs(&["check", dir])), "");
+}
+
+#[test]
+fn a_model_exported_without_detekt_is_only_accepted_for_a_type_check() {
+    // `-Pktrs.typesOnly` exports no detekt tasks: a later full check must not pass as if linted.
+    let p = project("detekt_omitted", &one("A.kt", VALID), vec![], &[]);
+    let model = p.dir.join("build/ktrs/model.json");
+    let mut json: Value = serde_json::from_str(&std::fs::read_to_string(&model).unwrap()).unwrap();
+    json["detektOmitted"] = json!(true);
+    std::fs::write(&model, json.to_string()).unwrap();
+    let o = p.check(&["--types-only"]);
+    assert_eq!(code(&o), 0, "{}", stderr(&o));
+    let o = p.check(&[]);
+    assert_eq!(code(&o), 2, "{}", stderr(&o));
+    assert!(stderr(&o).contains("ktrs.typesOnly"), "{}", stderr(&o));
+}
+
+#[test]
+fn a_classpath_gradle_could_not_resolve_does_not_hide_the_plain_detekt_task() {
+    // detektMain's classpath failed and it does not cover B.kt: the plain task still lints it.
+    let sources: &'static [(&str, &str)] = &[("A.kt", VALID), ("B.kt", "fun g(n: Int): Int {\n    return n\n}\nfun h(): Int {\n    return g(42)\n}\n")];
+    let compilations = [Compilation { name: "a", sources, free_compiler_args: &[], plugin_classpath: &[] }];
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("check_cli").join("failed_classpath");
+    let file = |name: &str| dir.join("a/src").join(name);
+    let detekt = vec![
+        json!({"task": "detekt", "config": ["detekt.yml"], "buildUponDefaultConfig": false, "sources": [file("B.kt")]}),
+        json!({"task": "detektMain", "config": ["detekt.yml"], "buildUponDefaultConfig": false, "sources": [file("A.kt")], "classpath": {"error": "could not resolve"}}),
+    ];
+    let p = project("failed_classpath", &compilations, detekt, &[("detekt.yml", DETEKT_YML)]);
+    let o = p.check(&[]);
+    assert_eq!(code(&o), 1, "stdout: {}\nstderr: {}", stdout(&o), stderr(&o));
+    assert!(stdout(&o).contains("B.kt:5") && stdout(&o).contains("MagicNumber"), "{}", stdout(&o));
+    assert!(stderr(&o).contains("could not resolve"), "{}", stderr(&o));
+}
+
+#[test]
+fn format_json_sorts_lint_issues_over_all_detekt_task_groups() {
+    // Two tasks with different configurations are linted as two groups, the later file first.
+    let a: &'static [(&str, &str)] = &[("A.kt", "fun a(n: Int): Int {\n    return n\n}\nfun b(): Int {\n    return a(42)\n}\n")];
+    let b: &'static [(&str, &str)] = &[("B.kt", "fun g(n: Int): Int {\n    return n\n}\nfun h(): Int {\n    return g(42)\n}\n")];
+    let compilations = [
+        Compilation { name: "a", sources: a, free_compiler_args: &[], plugin_classpath: &[] },
+        Compilation { name: "b", sources: b, free_compiler_args: &[], plugin_classpath: &[] },
+    ];
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("check_cli").join("json_order");
+    let detekt = vec![
+        json!({"task": "detekt", "config": ["b.yml"], "buildUponDefaultConfig": false, "sources": [dir.join("b/src/B.kt")]}),
+        json!({"task": "detekt", "project": ":b", "config": ["a.yml"], "buildUponDefaultConfig": false, "sources": [dir.join("a/src/A.kt")]}),
+    ];
+    let p = project("json_order", &compilations, detekt, &[("a.yml", DETEKT_YML), ("b.yml", DETEKT_YML)]);
+    let o = p.check(&["--format", "json"]);
+    assert_eq!(code(&o), 1, "{}", stderr(&o));
+    let doc = document(&o);
+    let files: Vec<&str> = doc["lint"].as_array().unwrap().iter().map(|l| l["file"].as_str().unwrap().rsplit('/').next().unwrap()).collect();
+    assert_eq!(files, ["A.kt", "B.kt"], "{doc}");
+}

@@ -86,6 +86,52 @@ class KtrsPluginTest {
     }
 
     /**
+     * A detekt setup whose inputs cannot be resolved fails the export, but not with
+     * `-Pktrs.typesOnly`: the detekt tasks are left out and the model says so.
+     */
+    @Test void typesOnlyDoesNotResolveTheDetektInputs() {
+        def binary = temporary.newFile('fake-ktrs')
+        binary.text = '#!/bin/sh\necho "fake ktrs: $*"\n'
+        assertTrue(binary.setExecutable(true))
+        new File(temporary.root, 'settings.gradle').text = "rootProject.name = 'consumer'\n"
+        def detektTask = new File(temporary.root, 'buildSrc/src/main/groovy/dev/detekt/gradle/Detekt.groovy')
+        detektTask.parentFile.mkdirs()
+        detektTask.text = """
+            package dev.detekt.gradle
+            import org.gradle.api.file.ConfigurableFileCollection
+            import org.gradle.api.tasks.*
+            abstract class Detekt extends SourceTask {
+                @InputFiles abstract ConfigurableFileCollection getConfig()
+                @TaskAction void run() {}
+            }
+        """
+        def build = { String broken ->
+            new File(temporary.root, 'build.gradle').text = """
+                plugins { id 'dev.ktrs' }
+                ktrs { binary = '${binary.path}' }
+                tasks.register('detekt', dev.detekt.gradle.Detekt) {
+                    ${broken}(project.files(project.provider { throw new GradleException('broken detekt setup') }))
+                }
+            """
+        }
+        def model = { new groovy.json.JsonSlurper().parse(new File(temporary.root, 'build/ktrs/model.json')) }
+        for (String broken : ['config.from', 'source']) {
+            build(broken)
+            def failure = runner('ktrsCheck').buildAndFail()
+            assertTrue(failure.output, failure.output.contains('broken detekt setup'))
+            def typesOnly = runner('ktrsCheck', '-Pktrs.typesOnly', '--configuration-cache').build()
+            assertTrue(typesOnly.output, typesOnly.output.contains('fake ktrs: check ') && typesOnly.output.contains(' --types-only'))
+            assertEquals([], model().detekt)
+            assertEquals(true, model().detektOmitted)
+        }
+        // Without the property the export looks at detekt again and records nothing as omitted.
+        new File(temporary.root, 'build.gradle').text = "plugins { id 'dev.ktrs' }\ntasks.register('detekt', dev.detekt.gradle.Detekt) {}\n"
+        runner('ktrsModel').build()
+        assertEquals(['detekt'], model().detekt*.task)
+        assertNull(model().detektOmitted)
+    }
+
+    /**
      * detekt 2 replaced the detekt task's `classpath` (deprecated, ignored by its plugin) by
      * `libraries`: the model's classpath of a detekt 2 task is its `libraries`, of a detekt 1
      * task its `classpath`.

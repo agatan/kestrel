@@ -2,6 +2,8 @@
 //! as checkstyle XML (lint only) or as one JSON document for tools and coding agents. Progress,
 //! warnings and errors of ktrs itself always go to stderr.
 
+use std::path::Path;
+
 use serde::Serialize;
 
 use crate::cache::ReportedDiagnostic;
@@ -83,6 +85,13 @@ struct LintIssue {
     rule_set: String,
     message: String,
     auto_corrected: bool,
+}
+
+impl LintIssue {
+    /// By file and position, then by what tells two findings at one position apart.
+    fn sort_key(&self) -> (&Path, u32, u32, u32, u32, &str, &str, &str) {
+        (Path::new(&self.file), self.line, self.column, self.end_line, self.end_column, &self.rule_set, &self.rule, &self.message)
+    }
 }
 
 /// Collects (JSON) or prints (text, checkstyle) what the check reports.
@@ -172,6 +181,9 @@ impl Output {
         if self.format != Format::Json {
             return;
         }
+        // detekt task groups are linted one after another: order the whole list like
+        // `diagnostics`.
+        self.doc.lint.sort_by(|a, b| a.sort_key().cmp(&b.sort_key()));
         self.doc.exit_code = exit_code;
         match serde_json::to_string_pretty(&self.doc) {
             Ok(text) => println!("{text}"),

@@ -289,6 +289,8 @@ abstract class KtrsModelTask extends DefaultTask {
     @Internal abstract Property<String> getRootDir()
     @Internal abstract Property<String> getGradleVersion()
     @Internal abstract Property<String> getOutputPath()
+    /** `-Pktrs.typesOnly`: the parts hold no detekt tasks. */
+    @Internal abstract Property<Boolean> getDetektOmitted()
 
     @TaskAction void write() {
         def compilations = []
@@ -310,7 +312,9 @@ abstract class KtrsModelTask extends DefaultTask {
             w << '{"rootDir":' << JsonOutput.toJson(rootDir.get())
             w << ',"gradleVersion":' << JsonOutput.toJson(gradleVersion.get())
             w << ',"compilations":[' << compilations.join(',') << ']'
-            w << ',"detekt":[' << detekt.join(',') << ']}\n'
+            w << ',"detekt":[' << detekt.join(',') << ']'
+            if (detektOmitted.get()) w << ',"detektOmitted":true'
+            w << '}\n'
         }
         logger.lifecycle("ktrs: wrote ${count} compilations to ${f}")
     }

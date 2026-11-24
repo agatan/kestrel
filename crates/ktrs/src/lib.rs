@@ -297,6 +297,8 @@ pub(crate) fn jdk_image() -> Option<std::path::PathBuf> {
 fn cmd_check(args: &[String], extra: &[ExtraRules]) -> ExitCode {
     let mut dir: Option<PathBuf> = None;
     let mut options = check::Options { format: check_output::Format::Text, fix: false, types_only: false };
+    // A bad argument does not end the parsing: `--format json` may follow it.
+    let mut bad_argument = false;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -305,24 +307,32 @@ fn cmd_check(args: &[String], extra: &[ExtraRules]) -> ExitCode {
             "--checkstyle" => options.format = check_output::Format::Checkstyle,
             "--format" => match it.next().and_then(|f| check_output::Format::parse(f)) {
                 Some(f) => options.format = f,
-                None => return usage(),
+                None => bad_argument = true,
             },
             a if a.starts_with("--format=") => match check_output::Format::parse(&a["--format=".len()..]) {
                 Some(f) => options.format = f,
-                None => return usage(),
+                None => bad_argument = true,
             },
-            a if a.starts_with('-') => return usage(),
+            a if a.starts_with('-') => bad_argument = true,
             a if dir.is_none() => dir = Some(PathBuf::from(a)),
-            _ => return usage(),
+            _ => bad_argument = true,
         }
+    }
+    // Every exit 2 of `--format json` still writes the document (nothing in the other formats).
+    let not_checked = |code: ExitCode| {
+        check_output::Output::new(options.format).finish(2);
+        code
+    };
+    if bad_argument {
+        return not_checked(usage());
     }
     if options.types_only && options.fix {
         eprintln!("error: --fix needs the lint: it cannot be combined with --types-only");
-        return ExitCode::from(2);
+        return not_checked(ExitCode::from(2));
     }
     if options.types_only && options.format == check_output::Format::Checkstyle {
         eprintln!("error: the checkstyle format reports lint issues only: it cannot be combined with --types-only");
-        return ExitCode::from(2);
+        return not_checked(ExitCode::from(2));
     }
     let dir = dir.unwrap_or_else(|| PathBuf::from("."));
     let model = dir.join("build/ktrs/model.json");
@@ -332,7 +342,7 @@ fn cmd_check(args: &[String], extra: &[ExtraRules]) -> ExitCode {
              (runs the source generators, writes the model and runs ktrs check)",
             model.display()
         );
-        return ExitCode::from(2);
+        return not_checked(ExitCode::from(2));
     }
     check::run(&dir, &options, extra)
 }

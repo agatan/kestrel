@@ -20,6 +20,10 @@ pub struct GradleModel {
     pub compilations: Vec<CompilationEntry>,
     #[serde(default)]
     pub detekt: Vec<DetektTask>,
+    /// The export left the detekt tasks out (`-Pktrs.typesOnly`): `detekt` being empty does not
+    /// mean the project has no detekt.
+    #[serde(default)]
+    pub detekt_omitted: bool,
 }
 
 /// A detekt Gradle task (`dev.detekt.gradle.Detekt`) and its inputs.
@@ -399,7 +403,7 @@ impl Project {
                 }
             })
             .collect();
-        let model = GradleModel { root_dir: model.root_dir, gradle_version: model.gradle_version, compilations: Vec::new(), detekt: model.detekt };
+        let model = GradleModel { root_dir: model.root_dir, gradle_version: model.gradle_version, compilations: Vec::new(), detekt: model.detekt, detekt_omitted: model.detekt_omitted };
         // Which compilation a classpath entry stands for. Only the model says so: a jar in a
         // project's `build/libs` may as well be a repackaged one that has to be read as it is.
         let mut by_output: FxHashMap<&Path, SessionIdx> = FxHashMap::default();

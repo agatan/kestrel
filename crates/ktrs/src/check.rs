@@ -113,6 +113,7 @@ fn run_checks(dir: &Path, options: &Options, extra: &[crate::ExtraRules], out: &
         }
     };
     let detekt = gradle.detekt.clone();
+    let detekt_omitted = gradle.detekt_omitted;
     let root_dir = gradle.root_dir.clone();
     let project = ktrs_project::Project::from_model(gradle).map_err(|e| e.to_string());
     // A compilation that is not checked is never a pass.
@@ -135,6 +136,10 @@ fn run_checks(dir: &Path, options: &Options, extra: &[crate::ExtraRules], out: &
     let groups = if options.types_only {
         eprintln!("lint skipped (--types-only)");
         Ok(Vec::new())
+    } else if detekt_omitted {
+        // Never a pass: whether the project has detekt tasks is unknown.
+        eprintln!("error: the model was exported without the detekt tasks (-Pktrs.typesOnly), so the project cannot be linted: pass --types-only or export the model again without it");
+        Err(ExitCode::from(2))
     } else {
         prepare_lint(&detekt, &root_dir, if fix { Some(true) } else { None }, extra)
     };
@@ -485,19 +490,25 @@ fn print_type_report(reports: &[&SessionReport], out: &mut Output) -> ExitCode {
     }
 }
 
-/// The detekt tasks `ktrs check` runs: those with a classpath.
+/// Whether Gradle resolved a classpath for the task: what makes it a type-resolution task.
+fn has_classpath(t: &ktrs_project::DetektTask) -> bool {
+    matches!(&t.classpath, ktrs_project::Resolved::Ok(cp) if !cp.is_empty())
+}
+
+/// The detekt tasks `ktrs check` runs next to a task with a classpath: all but those without one.
+/// A task whose classpath Gradle could not resolve is linted without type resolution.
 fn linted_task(t: &ktrs_project::DetektTask) -> bool {
     !matches!(&t.classpath, ktrs_project::Resolved::Ok(cp) if cp.is_empty())
 }
 
-/// The detekt tasks `ktrs check` lints: those with a classpath (`detektMain`, ...), or, when the
-/// project has none, all of them (the plain `detekt` task: no type resolution).
+/// The detekt tasks `ktrs check` lints: those with a classpath (`detektMain`, ...: they cover
+/// the plain task's files), or, when Gradle resolved none, all of them (the plain `detekt` task
+/// is then what covers the files: no type resolution).
 fn lint_tasks(detekt: &[ktrs_project::DetektTask]) -> Vec<&ktrs_project::DetektTask> {
-    let with_classpath: Vec<_> = detekt.iter().filter(|t| linted_task(t)).collect();
-    if with_classpath.is_empty() {
-        detekt.iter().collect()
+    if detekt.iter().any(has_classpath) {
+        detekt.iter().filter(|t| linted_task(t)).collect()
     } else {
-        with_classpath
+        detekt.iter().collect()
     }
 }
 
@@ -566,9 +577,9 @@ fn prepare_lint(detekt: &[ktrs_project::DetektTask], root_dir: &Path, auto_corre
         eprintln!("no detekt tasks in the model: lint skipped");
         return Ok(Vec::new());
     }
-    if !tasks.iter().any(|t| linted_task(t)) {
-        // The project applies detekt but no task with a classpath was exported (a plain `detekt`
-        // task only, or none of the source sets' tasks): lint what the plain task lints.
+    if !tasks.iter().any(|t| has_classpath(t)) {
+        // The project applies detekt but no task has a classpath (a plain `detekt` task only, or
+        // Gradle could not resolve the source sets' classpaths): lint every task's inputs.
         let names = tasks.iter().map(|t| format!("{}:{}", t.project, t.task)).collect::<Vec<_>>().join(", ");
         eprintln!("warning: no detekt task with a classpath (detektMain, ...) in the model: linting the inputs of {names} without type resolution, rules requiring types are skipped");
     }

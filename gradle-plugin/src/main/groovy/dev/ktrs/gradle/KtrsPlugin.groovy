@@ -17,7 +17,8 @@ import org.gradle.api.provider.Property
  * // ktrs { binary = "/path/to/ktrs" } or -Pktrs.bin=... bypasses downloading.
  * </pre>
  * Tasks: `ktrsCheck` (type check + lint, `-Pktrs.fix` applies auto-corrections, `-Pktrs.typesOnly`
- * skips the lint: the exit code is then kotlinc's verdict alone) and `ktrsModel`
+ * skips the lint and leaves the detekt tasks out of the model: the exit code is then kotlinc's
+ * verdict alone) and `ktrsModel`
  * (writes build/ktrs/model.json, `-Pktrs.out=` for another path).
  * Download credentials: Gradle property `ktrs.githubToken`, then `gpr.key`, then environment
  * `GITHUB_TOKEN`. Private releases require a PAT with repo read access. Verified binaries are
@@ -124,10 +125,14 @@ class KtrsPlugin implements Plugin<Project> {
      */
     static void registerModelPart(Project p) {
         def skipGenerators = p.providers.gradleProperty('ktrs.skipGenerators')
+        def typesOnly = p.providers.gradleProperty('ktrs.typesOnly')
         p.tasks.register('ktrsModelPart', KtrsModelPartTask) { KtrsModelPartTask task ->
             task.compilations.set(p.provider { p.tasks.matching { isKotlinJvmCompile(it) }.collect { CompilationInput.of(it) } })
             task.compilations.finalizeValueOnRead()
-            task.detekt.set(p.provider { p.tasks.matching { isDetektTask(it) }.collect { DetektInput.of(it) } })
+            // With -Pktrs.typesOnly the detekt tasks are not looked at: a detekt setup whose
+            // inputs cannot be resolved does not fail the type check. The model says so
+            // (`detektOmitted`).
+            task.detekt.set(p.provider { typesOnly.isPresent() ? [] : p.tasks.matching { isDetektTask(it) }.collect { DetektInput.of(it) } })
             task.detekt.finalizeValueOnRead()
             task.skipGenerators.set(skipGenerators.map { true }.orElse(false))
             task.dependsOn { skipGenerators.isPresent() ? [] : ClasspathArtifacts.prerequisites(p) }
@@ -143,6 +148,7 @@ class KtrsPlugin implements Plugin<Project> {
             task.parts.set(root.provider { root.allprojects.collect { partFile(it) } })
             task.rootDir.set(root.projectDir.absolutePath)
             task.gradleVersion.set(root.gradle.gradleVersion)
+            task.detektOmitted.set(root.providers.gradleProperty('ktrs.typesOnly').map { true }.orElse(false))
             task.outputPath.set(root.providers.gradleProperty('ktrs.out')
                 .orElse(root.layout.buildDirectory.file('ktrs/model.json').map { it.asFile.path }))
         }

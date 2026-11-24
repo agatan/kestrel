@@ -77,6 +77,7 @@ fn execute(args: &[String]) -> Result<(), String> {
         gradle_version: String::new(),
         compilations: vec![CompilationEntry::Ok(compilation)],
         detekt: vec![],
+        detekt_omitted: false,
     })
     .map_err(|e| e.to_string())?;
     // all-open (incl. the spring preset) and no-arg (incl. jpa) are emulated; kotlinx-serialization
