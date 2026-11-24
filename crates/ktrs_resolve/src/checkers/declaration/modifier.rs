@@ -281,8 +281,31 @@ pub fn modifier_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, reporter: &m
     if modifiers.is_empty() {
         return;
     }
-    let pos = position(ctx);
-    let actual_targets = actual_target_list(tree, ctx.language(), d.arena, d.decl, &pos).default_targets;
+    // `getActualTargetList`: the backing field of a property without one (an abstract or
+    // interface property) stands for its property.
+    let property_without_field = match (&d.decl.kind, ctx.containing_declarations.last()) {
+        (DeclKind::BackingField { .. }, Some(property)) => match (&property.decl.kind, property.symbol) {
+            (DeclKind::Property(p), Some(crate::checkers::context::Sym::Callable(symbol))) => match symbol.data().status.get() {
+                Some(status) if !crate::checkers::helpers::has_backing_field(ctx, property.arena, p, symbol, status) => Some(*property),
+                _ => None,
+            },
+            _ => None,
+        },
+        _ => None,
+    };
+    let actual_targets = match property_without_field {
+        Some(property) => {
+            let n = ctx.containing_declarations.len();
+            let owner = n.checked_sub(2).and_then(|i| ctx.containing_declarations.get(i));
+            let class_kind = owner.and_then(|c| match &c.decl.kind {
+                DeclKind::Class(k) | DeclKind::AnonymousObject(k) => Some(k.class_kind),
+                _ => None,
+            });
+            let property_pos = DeclPosition { is_member: class_kind.is_some(), in_annotation_class: class_kind == Some(ClassKind::AnnotationClass) };
+            actual_target_list(tree, ctx.language(), property.arena, property.decl, &property_pos).default_targets
+        }
+        None => actual_target_list(tree, ctx.language(), d.arena, d.decl, &position(ctx)).default_targets,
+    };
     let owner = match d.decl.kind {
         DeclKind::Class(_) => Owner::RegularClass,
         DeclKind::AnonymousObject(_) => Owner::AnonymousObject,

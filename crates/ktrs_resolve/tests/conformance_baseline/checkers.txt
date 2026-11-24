@@ -298,7 +298,6 @@ FN WRONG_MODIFIER_CONTAINING_DECLARATION compiler/testData/diagnostics/tests/ann
 FN WRONG_MODIFIER_CONTAINING_DECLARATION compiler/testData/diagnostics/tests/annotations/deprecatedDanglingFileModifierWithNestedDeclarations.kt:213 x1
 FN WRONG_MODIFIER_TARGET compiler/testData/diagnostics/tests/invalidAnnotation.kt:248 x1
 FP CANNOT_CHANGE_ACCESS_PRIVILEGE_WARNING compiler/testData/diagnostics/tests/intersectedVisibilitiesPropertyAccessorsAdditionalWarnigns.kt:487 x1
-FP CONST_VAL_WITHOUT_INITIALIZER compiler/testData/diagnostics/testsWithStdLib/properties/backingField/explicitBackingFieldInConstProperty.kt:68 x1
 FP CONST_VAL_WITH_NON_CONST_INITIALIZER compiler/testData/diagnostics/tests/modifiers/const/kt57802.kt:153 x1
 FP DEPRECATION compiler/testData/diagnostics/tests/deprecated/genericConstructorUsage.kt:173 x1
 FP DEPRECATION compiler/testData/diagnostics/tests/deprecated/javaDeprecatedHidden.kt:23 x1
@@ -342,7 +341,6 @@ FP UNINITIALIZED_VARIABLE compiler/testData/diagnostics/tests/secondaryConstruct
 FP UNINITIALIZED_VARIABLE compiler/testData/diagnostics/tests/secondaryConstructors/headerCallChecker/primaryVsSecondaryConstructor.kt:280 x1
 FP VIRTUAL_MEMBER_HIDDEN compiler/testData/diagnostics/tests/testsWithJava17/newListMethods.kt:139 x1
 FP VIRTUAL_MEMBER_HIDDEN compiler/testData/diagnostics/tests/testsWithJava17/newListMethods.kt:98 x1
-FP WRONG_MODIFIER_TARGET compiler/testData/diagnostics/testsWithStdLib/properties/backingField/randomWeirdBackingFields.kt:94 x1
 KOTLINC-CRASH compiler/testData/diagnostics/tests/lambdaInCallInAnnotation.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/delegatedProperty/inference/successfulProvideDelegateLeadsToRedGetValue.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/j+k/kt79138_javaClassAnnotatedWithMetadata/differentModulesWithKind.kt x1
