@@ -36,8 +36,50 @@ pub struct MemoryProject {
 
 /// The `requires` of a `module-info.java` (`None` when it declares no module).
 pub fn module_info_requires(text: &str) -> Option<Vec<String>> {
-    let unit = ktrs_java::syntax::parse_compilation_unit(text);
-    unit.module.map(|m| m.requires.into_iter().map(|r| r.module).collect())
+    module_info(text).map(|m| m.requires.into_iter().map(|r| r.module).collect())
+}
+
+/// The module declaration of a `module-info.java`.
+pub fn module_info(text: &str) -> Option<ktrs_java::syntax::ast::ModuleDecl> {
+    ktrs_java::syntax::parse_compilation_unit(text).module
+}
+
+/// How a test module is compiled as a Java module (`JvmEnvironmentConfigurator`): a module with
+/// a `module-info.java`, or with `force_module_path` (`FORCE_COMPILE_AS_JAVA_MODULE`), gets its
+/// dependencies on the module path; unless forced, also on the classpath.
+#[derive(Clone, Debug, Default)]
+pub struct JavaModuleOptions {
+    pub force_module_path: bool,
+    /// `-Xadd-modules` (`ADDITIONAL_JAVA_MODULES`), `ALL-MODULE-PATH` included.
+    pub additional_modules: Vec<String>,
+}
+
+/// `JavaModuleGraph.getAllDependencies(roots)` over the explicit modules `modules`.
+fn module_graph(roots: &[String], modules: &FxHashMap<String, ktrs_java::syntax::ast::ModuleDecl>) -> Vec<String> {
+    let mut visited: Vec<String> = roots.to_vec();
+    if !visited.iter().any(|m| m == "java.base") {
+        visited.push("java.base".to_string());
+    }
+    let mut stack: Vec<String> = Vec::new();
+    for root in roots {
+        let Some(m) = modules.get(root) else { continue };
+        for r in &m.requires {
+            if !visited.contains(&r.module) {
+                visited.push(r.module.clone());
+                stack.push(r.module.clone());
+            }
+        }
+    }
+    while let Some(name) = stack.pop() {
+        let Some(m) = modules.get(&name) else { continue };
+        for r in m.requires.iter().filter(|r| r.is_transitive) {
+            if !visited.contains(&r.module) {
+                visited.push(r.module.clone());
+                stack.push(r.module.clone());
+            }
+        }
+    }
+    visited
 }
 
 /// `classpath` as the compilation sees it: from a named Java module requiring
@@ -60,7 +102,7 @@ pub fn library_providers(cache: &RootCache, classpath: &[PathBuf], language: &La
     // The built-ins, then the optional annotation classes (`createPlatformSpecificSharedProviders`;
     // the synthetic function interfaces between them share no class id with either).
     let shared = crate::providers::ChainProvider(vec![lib.builtins, lib.optional_annotations]);
-    LibraryProviders { library: Some(lib.library), builtins: Some(Arc::new(shared)), java_sources: None, friend_roots: Vec::new() }
+    LibraryProviders { library: Some(lib.library), builtins: Some(Arc::new(shared)), java_sources: None, friend_roots: Vec::new(), java_module_path: Vec::new() }
 }
 
 /// The classpath of a JVM compilation for tests: kotlin-stdlib and the JDK image (always on a
@@ -124,6 +166,15 @@ fn shared_library_providers(classpath: &[PathBuf], language: &LanguageVersionSet
 }
 
 pub fn build(modules: &[MemoryModule], classpath: &[PathBuf]) -> MemoryProject {
+    build_with_java_modules(modules, classpath, &[])
+}
+
+/// [`build`] with the Java module options of each module (missing entries: the defaults).
+pub fn build_with_java_modules(modules: &[MemoryModule], classpath: &[PathBuf], java_modules: &[JavaModuleOptions]) -> MemoryProject {
+    let module_infos: Vec<Option<ktrs_java::syntax::ast::ModuleDecl>> = modules
+        .iter()
+        .map(|m| m.files.iter().find(|(name, _)| name.rsplit('/').next() == Some("module-info.java")).and_then(|(_, text)| module_info(text)))
+        .collect();
     let mut trees = Vec::new();
     let mut file_names = Vec::new();
     let mut sessions = Vec::new();
@@ -144,13 +195,50 @@ pub fn build(modules: &[MemoryModule], classpath: &[PathBuf]) -> MemoryProject {
         }
         let id = SessionId(mi as u32);
         let sources = Arc::new(SourceProvider::new(id, hirs));
-        let named_module_requires = m.files.iter().find(|(name, _)| name.rsplit('/').next() == Some("module-info.java")).and_then(|(_, text)| module_info_requires(text));
+        let options = java_modules.get(mi).cloned().unwrap_or_default();
+        let own = module_infos[mi].as_ref();
+        let on_module_path = own.is_some() || options.force_module_path;
+        let on_classpath = !options.force_module_path;
+        // `ClasspathRootsResolver`: the dependencies on the module path that are explicit
+        // modules (a class directory without `module-info` is no module), and the module graph.
+        let module_path: Vec<(usize, &ktrs_java::syntax::ast::ModuleDecl)> = if on_module_path {
+            m.dependencies.iter().filter_map(|d| module_infos[*d].as_ref().map(|i| (*d, i))).collect()
+        } else {
+            Vec::new()
+        };
+        let mut explicit: FxHashMap<String, ktrs_java::syntax::ast::ModuleDecl> = module_path.iter().map(|(_, i)| (i.name.clone(), (*i).clone())).collect();
+        if let Some(own) = own {
+            explicit.insert(own.name.clone(), own.clone());
+        }
+        let roots: Vec<String> = match own {
+            Some(own) => std::iter::once(own.name.clone()).chain(options.additional_modules.iter().cloned()).collect(),
+            None if options.additional_modules.iter().any(|m| m == "ALL-MODULE-PATH") => module_path.iter().map(|(_, i)| i.name.clone()).collect(),
+            None => options.additional_modules.clone(),
+        };
+        let graph = if module_path.is_empty() && own.is_none() { Vec::new() } else { module_graph(&roots, &explicit) };
+        let dependencies: Vec<usize> = m
+            .dependencies
+            .iter()
+            .copied()
+            .filter(|d| on_classpath || module_path.iter().any(|(p, i)| p == d && graph.contains(&i.name)))
+            .collect();
+        // The JDK modules a named module reads: its module graph (`requires transitive` of the
+        // JDK modules is followed by the classpath view).
+        let named_module_requires: Option<Vec<String>> = own.map(|_| graph.clone());
         let mut providers = shared_library_providers(classpath, &m.language, named_module_requires.as_deref());
+        providers.java_module_path = module_path
+            .iter()
+            .map(|(d, i)| crate::session::ModulePathModule {
+                session: SessionId(*d as u32),
+                name: i.name.clone(),
+                exported_packages: i.exports.iter().filter(|e| e.to.is_empty()).map(|e| e.package.clone()).collect(),
+            })
+            .collect();
         if !java.is_empty() {
             // `JavaSymbolProvider` over the module's Java sources; they see the module's and its
             // dependencies' Kotlin sources (as `resolver_with_binary_classpaths`).
             let mut kotlin: Vec<Arc<dyn SymbolProvider>> = vec![sources.clone()];
-            kotlin.extend(m.dependencies.iter().map(|d| module_sources[*d].clone() as Arc<dyn SymbolProvider>));
+            kotlin.extend(dependencies.iter().map(|d| module_sources[*d].clone() as Arc<dyn SymbolProvider>));
             let library: Vec<Arc<dyn SymbolProvider>> = providers.library.iter().chain(providers.builtins.iter()).cloned().collect();
             let cp = compilation_classpath(&ROOT_CACHE, classpath, named_module_requires.as_deref());
             let settings = crate::java::session::JavaLanguageSettings::new(m.language.language_version);
@@ -161,7 +249,7 @@ pub fn build(modules: &[MemoryModule], classpath: &[PathBuf]) -> MemoryProject {
             id,
             m.name.clone(),
             sources,
-            m.dependencies.iter().map(|d| SessionId(*d as u32)).collect(),
+            dependencies.iter().map(|d| SessionId(*d as u32)).collect(),
             m.friends.iter().map(|d| SessionId(*d as u32)).collect(),
             m.language.clone(),
             providers,

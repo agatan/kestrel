@@ -185,6 +185,20 @@ pub struct LibraryProviders {
     /// produced by a source session, e.g. another compilation's class or header directory):
     /// their `internal` declarations are visible.
     pub friend_roots: Vec<u32>,
+    /// The explicit Java modules of the dependencies on the module path (`-Xmodule-path`;
+    /// `CliJavaModuleResolver.userModules`): access to their packages is checked against their
+    /// `exports`. Empty for `ktrs check` (the Kotlin Gradle plugin passes the classpath only).
+    pub java_module_path: Vec<ModulePathModule>,
+}
+
+/// A dependency session on the module path with its `module-info.java`.
+#[derive(Clone, Debug)]
+pub struct ModulePathModule {
+    pub session: SessionId,
+    pub name: String,
+    /// Packages exported to every module (dotted names); qualified exports never apply, as the
+    /// CLI does not know the module of the using file.
+    pub exported_packages: Vec<String>,
 }
 
 /// Location of a source class-like declaration and its SUPERTYPES side table.

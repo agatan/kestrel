@@ -27,7 +27,7 @@ use ktrs_conformance::shard::Outcome;
 use ktrs_conformance::{parse_test, Diag, TestCase};
 use ktrs_resolve::checkers::check_files;
 use ktrs_resolve::checkers::factory::DiagnosticSettings;
-use ktrs_resolve::harness::{build, MemoryModule};
+use ktrs_resolve::harness::{build_with_java_modules, JavaModuleOptions, MemoryModule};
 use ktrs_resolve::session::LanguageVersionSettings;
 use ktrs_sema::hir::FileId;
 
@@ -1405,6 +1405,30 @@ fn run_case(
             }
         }
     }
+    // `FORCE_COMPILE_AS_JAVA_MODULE` / `ADDITIONAL_JAVA_MODULES`: before the first module they
+    // apply to every module, in a module section to that module.
+    let mut java_modules: Vec<JavaModuleOptions> = vec![JavaModuleOptions::default(); modules.len()];
+    let mut section: Option<usize> = None;
+    for line in text.lines() {
+        if let Some(spec) = line.strip_prefix("// MODULE:") {
+            let name = spec.trim().split(|c: char| c == '(' || c.is_whitespace()).next().unwrap_or("");
+            section = module_names.iter().position(|n| n == name);
+            continue;
+        }
+        let targets: Vec<usize> = match section {
+            Some(i) => vec![i],
+            None => (0..modules.len()).collect(),
+        };
+        if line.trim_end() == "// FORCE_COMPILE_AS_JAVA_MODULE" {
+            for i in &targets {
+                java_modules[*i].force_module_path = true;
+            }
+        } else if let Some(value) = line.strip_prefix("// ADDITIONAL_JAVA_MODULES:") {
+            for i in &targets {
+                java_modules[*i].additional_modules.extend(value.split(',').map(|m| m.trim().to_string()).filter(|m| !m.is_empty()));
+            }
+        }
+    }
     // File indices in the test map to FileIds in module order.
     let mut file_order: Vec<usize> = Vec::new();
     for (mi, mn) in module_names.iter().enumerate() {
@@ -1461,7 +1485,7 @@ fn run_case(
         }
         dir
     });
-    let project = build(&modules, &environment.classpath(path, root, &case));
+    let project = build_with_java_modules(&modules, &environment.classpath(path, root, &case), &java_modules);
     // `// OPT_IN: a.B, c.D` or `a.B c.D` (the `-opt-in` compiler argument; values split as
     // `RegisteredDirectivesParser.SPACES_PATTERN`).
     let mut case_settings = settings.clone();

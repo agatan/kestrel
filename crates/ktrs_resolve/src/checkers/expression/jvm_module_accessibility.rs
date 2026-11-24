@@ -7,15 +7,38 @@
 //! class of a JDK image module is ported: JAVA_MODULE_DOES_NOT_EXPORT_PACKAGE. The CLI analyses
 //! light trees, whose files are no virtual files, so "our" module is always unknown: a named
 //! source module is checked like the unnamed one (no `reads` check, qualified exports do not
-//! apply; measured with kotlinc 2.4.21). Modules of jars on the module path are not modeled.
+//! apply; measured with kotlinc 2.4.21). Explicit modules of dependencies on the module path
+//! (`LibraryProviders::java_module_path`) are checked against their `exports`; automatic modules
+//! (jars without `module-info.class`) are not modeled.
 
 use ktrs_sema::hir::{ExprKind, Reference, ResolvedSymbol, Source};
 use ktrs_sema::symbols::{ClassLikeKind, ClassSymbol, Origin};
 
 use crate::checkers::context::{CheckerContext, ExprNode, Reporter, TypeRefNode};
 
+/// The module on the module path of the dependency session a declaration comes from.
+fn module_path_module<'a>(ctx: &CheckerContext<'a>, origin: Origin) -> Option<&'a crate::session::ModulePathModule> {
+    let session = match origin {
+        Origin::Source { session, .. } | Origin::JavaSource { session } | Origin::Synthetic { session, .. } | Origin::Plugin { session, .. } => session,
+        _ => return None,
+    };
+    ctx.r.session(ctx.session).providers.java_module_path.iter().find(|m| m.session == session)
+}
+
+/// `checkPackageAccess` for a package of a module on the module path.
+fn check_module_path_package(module: &crate::session::ModulePathModule, package: ktrs_sema::name::FqName, source: Source, reporter: &mut Reporter<'_>) {
+    let package = package.as_string();
+    if !module.exported_packages.iter().any(|p| *p == package) {
+        reporter.report(source, "JAVA_MODULE_DOES_NOT_EXPORT_PACKAGE", vec![module.name.clone(), package]);
+    }
+}
+
 /// `checkClassAccess` + `checkPackageAccess`.
 fn check_class_access(ctx: &CheckerContext<'_>, class: ClassSymbol, source: Source, reporter: &mut Reporter<'_>) {
+    if let Some(module) = module_path_module(ctx, class.data().origin) {
+        check_module_path_package(module, class.class_id().package(), source, reporter);
+        return;
+    }
     let (Origin::Java { root } | Origin::Library { root }) = class.data().origin else { return };
     let session = ctx.r.session(ctx.session);
     let Some(library) = &session.providers.library else { return };
@@ -40,14 +63,22 @@ pub fn jvm_module_accessibility_qualified_access_checker(ctx: &CheckerContext<'_
         _ => return,
     };
     let Reference::ResolvedNamed { symbol: ResolvedSymbol::Callable(callable), source, .. } = callee else { return };
-    if callable.data().origin.is_source() {
+    let source = if source.node.is_none() { e.expr.source } else { *source };
+    let module = module_path_module(ctx, callable.data().origin);
+    if callable.data().origin.is_source() && module.is_none() {
         return;
     }
-    let Some(class) = crate::member_scopes::containing_class_lookup_tag(*callable).and_then(|id| ctx.r.class_like(ctx.session, id)) else { return };
+    let Some(class) = crate::member_scopes::containing_class_lookup_tag(*callable).and_then(|id| ctx.r.class_like(ctx.session, id)) else {
+        // A top-level callable: the package of its file facade.
+        if let Some(module) = module {
+            check_module_path_package(module, callable.data().id.package, source, reporter);
+        }
+        return;
+    };
     if !matches!(class.data().like, ClassLikeKind::Class(_)) {
         return;
     }
-    check_class_access(ctx, class, if source.node.is_none() { e.expr.source } else { *source }, reporter);
+    check_class_access(ctx, class, source, reporter);
 }
 
 /// `FirJvmModuleAccessibilityResolvedQualifierChecker`.
