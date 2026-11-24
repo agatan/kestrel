@@ -11,8 +11,7 @@
 //! smart cast) and `findClassRepresentation` of compiler/fir/semantics.api/src/org/jetbrains/
 //! kotlin/fir/resolve/LookupTagUtils.kt.
 //!
-//! Not modeled: the FE1.0 rule for public
-//! setters of protected synthetic Java properties (`isCallToPropertySetter`), and the
+//! Not modeled: the
 //! replacement of a smart-cast dispatch receiver by a rebuilt not-null smart cast (the receiver
 //! is only replaced when the original expression itself can be used).
 
@@ -52,10 +51,12 @@ struct Receiver {
     is_explicit: bool,
     /// The class of a `FirResolvedQualifier` receiver (`qualifierSymbol`, expanded).
     qualifier_class: Option<ClassSymbol>,
+    /// `isCallToPropertySetter`: the candidate is the lhs of an assignment.
+    is_call_to_property_setter: bool,
 }
 
 fn receiver_of(host: &dyn ResolutionHost, expr: &AtomExpr, ty: TypeId) -> Receiver {
-    let mut r = Receiver { ty, super_this_type: None, this_bound: None, is_explicit: false, qualifier_class: None };
+    let mut r = Receiver { ty, super_this_type: None, this_bound: None, is_explicit: false, qualifier_class: None, is_call_to_property_setter: false };
     let bound_class = |b: &ImplicitBoundSymbol| match b {
         ImplicitBoundSymbol::Class(c) => Some(c.class_id()),
         _ => None,
@@ -197,7 +198,8 @@ fn is_visible_declaration(host: &dyn ResolutionHost, symbol: CallableSymbol, can
         return is_visible_with(host, symbol, None, false);
     }
     let Some(dispatch) = candidate.dispatch_receiver() else { return is_visible_with(host, symbol, None, false) };
-    let receiver = receiver_of(host, &dispatch.expr, dispatch.resolved_type(host));
+    let mut receiver = receiver_of(host, &dispatch.expr, dispatch.resolved_type(host));
+    receiver.is_call_to_property_setter = matches!(candidate.call_info.call_site, super::call_info::CallSite::VariableAssignment { .. });
     if is_visible_with(host, symbol, Some(receiver), false) {
         return true;
     }
@@ -406,9 +408,29 @@ fn is_specific_declaration_visible(host: &dyn ResolutionHost, decl: Decl, receiv
         },
         Visibility::PackagePrivate => package_of(decl) == use_site_package(host),
         Visibility::ProtectedAndPackage => {
-            package_of(decl) == use_site_package(host) || owner_class(decl).is_some_and(|owner| can_see_protected_member_of(host, decl, owner, receiver))
+            package_of(decl) == use_site_package(host)
+                || owner_class(decl).is_some_and(|owner| can_see_protected_member_of(host, decl, owner, receiver))
+                || is_public_setter_of_protected_synthetic_property_called_from_subclass(host, decl, receiver)
         }
     }
+}
+
+/// FirJavaVisibilityChecker: "FE1.0 allows calling public setters with property assignment syntax
+/// if the getter is protected", from a subclass of the property's class.
+fn is_public_setter_of_protected_synthetic_property_called_from_subclass(host: &dyn ResolutionHost, decl: Decl, receiver: Option<&Receiver>) -> bool {
+    if !receiver.is_some_and(|r| r.is_call_to_property_setter) {
+        return false;
+    }
+    let Decl::Callable(property) = decl else { return false };
+    if property.kind() != CallableKind::SyntheticProperty {
+        return false;
+    }
+    let Some(setter) = property.data().accessors.get().and_then(|a| a.setter) else { return false };
+    if crate::visibility::callable_visibility(host.session().resolver, setter) != Visibility::Public {
+        return false;
+    }
+    let Some(owner) = member_scopes::containing_class_lookup_tag(property) else { return false };
+    containing_classes(host).into_iter().any(|class| is_subclass_of(host, class, owner))
 }
 
 fn use_site_package(host: &dyn ResolutionHost) -> FqName {
