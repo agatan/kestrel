@@ -84,12 +84,16 @@ jobs:
           name: conformance-reports
           path: ${{ runner.temp }}/*.txt
           if-no-files-found: ignore
+          retention-days: 7
+      # Only the public-corpus job downloads the binary, so upload it only when that job runs.
       - name: Upload ktrs binary
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.public_corpus)
         uses: actions/upload-artifact@v5
         with:
           name: ktrs-iter-linux
           path: target/iter/ktrs
           if-no-files-found: error
+          retention-days: 7
 
   public-corpus:
     needs: test
@@ -137,3 +141,4 @@ jobs:
           name: public-corpus-${{ matrix.project }}
           path: ${{ runner.temp }}/corpus/${{ matrix.project }}/build/ktrs-public-corpus/
           if-no-files-found: ignore
+          retention-days: 7

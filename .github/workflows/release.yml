@@ -46,6 +46,8 @@ jobs:
           name: ktrs-${{ matrix.target }}
           path: dist/*
           if-no-files-found: error
+          # The release job attaches these to the GitHub Release, which keeps them for good.
+          retention-days: 7
 
   release:
     needs: build
