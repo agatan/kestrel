@@ -341,14 +341,14 @@ pub fn resolve_callable_reference(host: &mut dyn ResolutionHost, containing_call
         } else {
             ConeCallDiagnostic::UnresolvedName { name: info.name, operator_token: None, receiver_type: None }
         };
-        let error = build_reference_with_error_candidate(&*host, &info, diagnostic, reference.callee_source);
+        let error = build_reference_with_error_candidate(host, &info, diagnostic, reference.callee_source);
         initialize_resulting_reference(r, error);
         return (applicability, false);
     }
     if reduced.len() > 1 {
         if r.is_postponed_because_of_ambiguity() {
             let diagnostic = ConeCallDiagnostic::Ambiguity { name: info.name, applicability, candidates: reduced.iter().map(|c| (c.clone(), None)).collect() };
-            let error = build_reference_with_error_candidate(&*host, &info, diagnostic, reference.callee_source);
+            let error = build_reference_with_error_candidate(host, &info, diagnostic, reference.callee_source);
             initialize_resulting_reference(r, error);
             return (applicability, false);
         }
@@ -382,7 +382,7 @@ fn initialize_resulting_reference(r: &super::atoms::ConeResolvedCallableReferenc
 pub fn resolve_delegating_constructor_call(host: &mut dyn ResolutionHost, init: CallInfoInit, constructed_type: Option<TypeId>, outer_type: Option<TypeId>, callee_source: Source, is_super: bool) -> NamedReference {
     let info = CallInfo::new(&*host, init);
     let Some(constructed_type) = constructed_type else {
-        return build_reference_with_error_candidate(&*host, &info, ConeCallDiagnostic::ErroneousDelegatedConstructorCall, callee_source);
+        return build_reference_with_error_candidate(host, &info, ConeCallDiagnostic::ErroneousDelegatedConstructorCall, callee_source);
     };
     let collector: CollectorRef = Rc::new(RefCell::new(CandidateCollector::new()));
     tower::run_resolver_for_delegating_constructor(host, &info, constructed_type, outer_type, collector.clone());
@@ -394,7 +394,7 @@ pub fn resolve_delegating_constructor_call(host: &mut dyn ResolutionHost, init: 
     if reduced.is_empty() && is_super {
         let class = constructed_type.class_id().and_then(|c| host.session().resolver.class_like(host.session().session, c));
         if class.and_then(|c| fully_expanded_class(&*host, c)).is_some_and(|c| super::symbol_utils::class_kind(c) == Some(ClassKind::Interface)) {
-            return build_reference_with_error_candidate(&*host, &info, ConeCallDiagnostic::NoConstructor, callee_source);
+            return build_reference_with_error_candidate(host, &info, ConeCallDiagnostic::NoConstructor, callee_source);
         }
     }
     let reference = create_resolved_named_reference(host, callee_source, info.name, &info, &reduced, applicability, None, true, None, None);
@@ -408,7 +408,7 @@ pub fn resolve_delegating_constructor_call(host: &mut dyn ResolutionHost, init: 
 /// class symbol: `ConeIllegalAnnotationError`.
 pub fn illegal_annotation_reference(host: &mut dyn ResolutionHost, init: CallInfoInit, callee_source: Source) -> NamedReference {
     let info = CallInfo::new(&*host, init);
-    build_reference_with_error_candidate(&*host, &info, ConeCallDiagnostic::IllegalAnnotation { name: info.name }, callee_source)
+    build_reference_with_error_candidate(host, &info, ConeCallDiagnostic::IllegalAnnotation { name: info.name }, callee_source)
 }
 
 /// `FirCallResolver.resolveAnnotationCall`: resolution against the primary constructor of the
@@ -416,13 +416,13 @@ pub fn illegal_annotation_reference(host: &mut dyn ResolutionHost, init: CallInf
 pub fn resolve_annotation_call(host: &mut dyn ResolutionHost, init: CallInfoInit, annotation_class: Option<ClassSymbol>, callee_source: Source) -> NamedReference {
     let info = CallInfo::new(&*host, init);
     let Some(class) = annotation_class else {
-        return build_reference_with_error_candidate(&*host, &info, ConeCallDiagnostic::UnresolvedName { name: info.name, operator_token: None, receiver_type: None }, callee_source);
+        return build_reference_with_error_candidate(host, &info, ConeCallDiagnostic::UnresolvedName { name: info.name, operator_token: None, receiver_type: None }, callee_source);
     };
     let Some(expanded) = annotation_class_of(&*host, class) else {
-        return build_reference_with_error_candidate(&*host, &info, ConeCallDiagnostic::IllegalAnnotation { name: info.name }, callee_source);
+        return build_reference_with_error_candidate(host, &info, ConeCallDiagnostic::IllegalAnnotation { name: info.name }, callee_source);
     };
     let Some(constructor) = annotation_constructor(&*host, expanded) else {
-        return build_reference_with_error_candidate(&*host, &info, ConeCallDiagnostic::NoConstructor, callee_source);
+        return build_reference_with_error_candidate(host, &info, ConeCallDiagnostic::NoConstructor, callee_source);
     };
     let factory = CandidateFactory::new(&*host, &info);
     let candidate = factory.create_candidate(&*host, &std::rc::Rc::new(info.clone()), CandidateSymbol::Callable(constructor), ExplicitReceiverKind::NoExplicitReceiver, None, None, None, false, false);
@@ -531,7 +531,7 @@ fn create_resolved_named_reference(
     if let Some(diagnostic) = diagnostic {
         return match candidates {
             [single] if !diagnostic.is_unresolved_or_hidden() => NamedReference::Error { name, diagnostic, candidate: single.clone(), source },
-            _ => build_reference_with_error_candidate(&*host, call_info, diagnostic, source),
+            _ => build_reference_with_error_candidate(host, call_info, diagnostic, source),
         };
     }
     let candidate = candidates[0].clone();
@@ -558,10 +558,25 @@ fn create_resolved_named_reference(
 }
 
 /// `buildReferenceWithErrorCandidate` / `createErrorReferenceWithErrorCandidate`: an error
-/// candidate fully processed (its arguments still get resolved during completion).
-fn build_reference_with_error_candidate(host: &dyn ResolutionHost, call_info: &CallInfo, diagnostic: ConeCallDiagnostic, source: Source) -> NamedReference {
-    let factory = CandidateFactory::new(host, call_info);
-    let candidate = factory.create_error_candidate(host, call_info, &diagnostic);
+/// candidate processed without stopping on errors (`ResolutionStageRunner.createErrorCandidate`),
+/// so that its arguments become atoms (callable references are resolved by
+/// `EagerResolveOfCallableReferences`, lambdas are analyzed during completion).
+fn build_reference_with_error_candidate(host: &mut dyn ResolutionHost, call_info: &CallInfo, diagnostic: ConeCallDiagnostic, source: Source) -> NamedReference {
+    let factory = CandidateFactory::new(&*host, call_info);
+    let candidate = factory.create_error_candidate(&*host, call_info, &diagnostic);
+    // Not processed (its lambdas are then analyzed by `analyze_remaining_lambda_arguments`):
+    // - inside a PCLA lambda: the variables of the error candidate's lambdas would join the
+    //   common system, which does not write error candidates back yet;
+    // - for an ambiguity between successful candidates under EagerLambdaAnalysis, which is not
+    //   ported (`runEagerLambdaAnalysisAndFilterOutInapplicableCandidates` would mostly have
+    //   chosen one): the arguments completed without expected types would add errors to a
+    //   false OVERLOAD_RESOLUTION_AMBIGUITY.
+    let in_pcla = matches!(host.inference_session(), Some(super::completion::InferenceSession::Pcla(_)));
+    let unported_eager_lambda_ambiguity = matches!(&diagnostic, ConeCallDiagnostic::Ambiguity { applicability, .. } if applicability.is_success())
+        && host.session().supports(ktrs_sema::typesystem::LanguageFeature::EagerLambdaAnalysis);
+    if !in_pcla && !unported_eager_lambda_ambiguity {
+        process_candidate(host, &candidate, false, false);
+    }
     NamedReference::Error { name: call_info.name, diagnostic, candidate, source }
 }
 

@@ -150,9 +150,14 @@ fn render_symbols_on_next_lines(host: &dyn ResolutionHost, symbols: impl Iterato
 }
 
 /// `AbstractConeResolutionAtom.containsErrorTypeForSuppressingAmbiguityError`.
+/// The expression of a named or spread argument is its `FirWrappedArgumentExpression`, never one
+/// of the excluded kinds: the type of the wrapped expression counts.
 fn contains_error_type_for_suppressing_ambiguity_error(host: &dyn ResolutionHost, a: &super::atoms::AtomRef) -> bool {
-    if let AtomExpr::Expr(e) = &a.expr {
-        if matches!(host.expr_kind(*e), ExprKind::CollectionLiteral { .. } | ExprKind::CallableReference { .. } | ExprKind::AnonymousFunction(_)) {
+    if let (AtomExpr::Expr(e), None) = (&a.expr, &a.wrapper) {
+        // An analyzed lambda is no `ExprKind::AnonymousFunction` for call resolution any more.
+        if matches!(host.expr_kind(*e), ExprKind::CollectionLiteral { .. } | ExprKind::CallableReference { .. } | ExprKind::AnonymousFunction(_))
+            || host.anonymous_function_value_parameters(*e).is_some()
+        {
             return false;
         }
     }

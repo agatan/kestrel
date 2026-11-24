@@ -246,6 +246,7 @@ impl BodyResolver {
         };
         self.saved_arenas.push(saved);
         let r = f(self);
+        self.rerender_error_reference_diagnostics();
         let saved = self.saved_arenas.pop().expect("arena stack");
         rb.arena = std::mem::replace(&mut self.arena, saved.arena);
         rb.decl_symbols = std::mem::replace(&mut self.local_symbols, saved.local_symbols);
