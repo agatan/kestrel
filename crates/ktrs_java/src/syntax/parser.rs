@@ -951,7 +951,9 @@ impl<'a> Parser<'a> {
         loop {
             let start = self.cur().start;
             let modifiers = self.modifiers();
-            let mut ty = self.type_required()?;
+            // The PSI parser also takes a wildcard as the type of a parameter (`void foo(? extends
+            // String x)`, not valid Java); the Java model converts it to its bound.
+            let mut ty = self.type_or_wildcard()?;
             let mut is_varargs = false;
             // `Type @A ... name`: annotations before the ellipsis annotate the vararg level.
             let save = self.pos;
@@ -1078,6 +1080,29 @@ impl<'a> Parser<'a> {
         }
     }
 
+    /// A type, or a wildcard `Annotation* ? [extends | super Type]`.
+    fn type_or_wildcard(&mut self) -> PResult<TypeAst> {
+        let start = self.cur().start;
+        let save = self.pos;
+        let annotations = self.annotations()?;
+        if !self.eat(TokenKind::Question) {
+            self.pos = save;
+            return self.type_required();
+        }
+        let bound = if self.eat_kw(Keyword::Extends) {
+            Some((true, Box::new(self.type_required()?)))
+        } else if self.eat_kw(Keyword::Super) {
+            Some((false, Box::new(self.type_required()?)))
+        } else {
+            None
+        };
+        Ok(TypeAst::Wildcard {
+            annotations,
+            bound,
+            span: self.span_from(start),
+        })
+    }
+
     fn type_arguments(&mut self) -> PResult<Vec<TypeAst>> {
         self.expect(TokenKind::Lt, "'<'")?;
         let mut out = Vec::new();
@@ -1085,26 +1110,7 @@ impl<'a> Parser<'a> {
             return Ok(out);
         }
         loop {
-            let start = self.cur().start;
-            let save = self.pos;
-            let annotations = self.annotations()?;
-            if self.eat(TokenKind::Question) {
-                let bound = if self.eat_kw(Keyword::Extends) {
-                    Some((true, Box::new(self.type_required()?)))
-                } else if self.eat_kw(Keyword::Super) {
-                    Some((false, Box::new(self.type_required()?)))
-                } else {
-                    None
-                };
-                out.push(TypeAst::Wildcard {
-                    annotations,
-                    bound,
-                    span: self.span_from(start),
-                });
-            } else {
-                self.pos = save;
-                out.push(self.type_required()?);
-            }
+            out.push(self.type_or_wildcard()?);
             if !self.eat(TokenKind::Comma) {
                 break;
             }

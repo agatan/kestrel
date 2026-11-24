@@ -14,7 +14,6 @@ FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/collectionLiterals
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/collectionLiterals/kt82964.kt:434 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/exceptions/illegalSelectorWithLambdaInReceiverAndSelector.kt:154 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/exceptions/unresolvedTypeWithIllegalSelector.kt:122 x1
-FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/generics/wildcardInValueParameter.kt:59 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/constraints/wrongExpectedTypeForWhen.kt:168 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/constraints/wrongExpectedTypeForWhen.kt:182 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/constraints/wrongExpectedTypeForWhen.kt:70 x1
@@ -410,9 +409,6 @@ FP UNRESOLVED_IMPORT compiler/testData/diagnostics/tests/illegalCharsInPackageWi
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/cyclicHierarchy/cyclicHierarchy.kt:382 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/delegatedProperty/withInvokes.kt:412 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/diagnostics/recursiveProblemWithSyntaxError.kt:55 x1
-FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/generics/wildcardInValueParameter.kt:28 x1
-FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/generics/wildcardInValueParameter.kt:55 x1
-FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/generics/wildcardInValueParameter.kt:82 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/headerMode/anonymousObjects.kt:171 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/illegalCharsInPackageWithDots.kt:60 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/pcla/regresssions/exponentialErrorsInCSInitial.kt:479 x1
