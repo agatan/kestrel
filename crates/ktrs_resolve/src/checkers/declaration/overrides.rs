@@ -219,7 +219,7 @@ fn check_member(
         }
     }
     check_visibility_of_member(arena, member, decl, st.visibility, &overridden, reporter);
-    check_deprecation(ctx, member, &overridden, source, reporter);
+    check_deprecation(ctx, scope, member, &overridden, source, reporter);
     // `checkDefaultValues`.
     if member.kind() == CallableKind::Function {
         if let DeclKind::Function(f) = &decl.kind {
@@ -336,8 +336,8 @@ fn check_intersection_overrides(class_symbol: ktrs_sema::symbols::ClassSymbol, s
     }
 }
 
-/// `checkDeprecation`: an override of only deprecated members must be deprecated itself (the
-/// hidden-replacement overrides of `DeprecatedOverrideOfHiddenReplacements` are not checked).
+/// `checkDeprecation`: an override of only deprecated members must be deprecated itself, and so
+/// must an override of a JDK member Kotlin hides in its declaring class (KT-65440).
 /// `getDeprecation(...)` of a callable as `all ?: bySpecificSite.values.firstOrNull()`: a property
 /// without its own deprecation takes that of its getter, then of its setter
 /// (`@Deprecated("") get`).
@@ -352,15 +352,42 @@ fn deprecation_with_accessors(ctx: &CheckerContext<'_>, c: CallableSymbol) -> Op
     })
 }
 
-fn check_deprecation(ctx: &CheckerContext<'_>, member: CallableSymbol, overridden: &[CallableSymbol], source: ktrs_sema::hir::Source, reporter: &mut Reporter<'_>) {
-    if deprecation_with_accessors(ctx, member).is_some() || overridden.is_empty() {
+fn check_deprecation(ctx: &CheckerContext<'_>, scope: ScopeRef, member: CallableSymbol, overridden: &[CallableSymbol], source: ktrs_sema::hir::Source, reporter: &mut Reporter<'_>) {
+    if deprecation_with_accessors(ctx, member).is_some() {
         return;
     }
-    if !overridden.iter().all(|o| deprecation_with_accessors(ctx, *o).is_some()) {
+    if !overridden.is_empty() && overridden.iter().all(|o| deprecation_with_accessors(ctx, *o).is_some()) {
+        let o = overridden[0];
+        let message = deprecation_with_accessors(ctx, o).and_then(|d| d.message).unwrap_or_default();
+        reporter.report(source, "OVERRIDE_DEPRECATION", vec![o.name().as_str().into(), message]);
         return;
     }
-    let o = overridden[0];
-    let message = deprecation_with_accessors(ctx, o).and_then(|d| d.message).unwrap_or_default();
+    // `FirDeprecationChecker.DeprecatedOverrideOfHiddenReplacements`.
+    let replacement = match member.name().as_str() {
+        "getFirst" => Some("first()"),
+        "getLast" => Some("last()"),
+        "toArray" => None,
+        _ => return,
+    };
+    if member.kind() != CallableKind::Function {
+        return;
+    }
+    use crate::java::mapped::{hidden_status_of_call, CallToPotentiallyHiddenSymbolResult as R};
+    let mut hidden_overridden = None;
+    member_scopes::process_all_overridden(scope, member_scopes::OverriddenKind::Function, member, &mut |o| {
+        if hidden_status_of_call(o, false, true) == R::VisibleWithDeprecation {
+            hidden_overridden = Some(o);
+            member_scopes::ProcessorAction::Stop
+        } else {
+            member_scopes::ProcessorAction::Next
+        }
+    });
+    let Some(o) = hidden_overridden else { return };
+    // `getDeprecatedOverrideOfHiddenMessage`.
+    let message = match replacement {
+        Some(r) => format!("This declaration will be renamed in a future version of Kotlin. Please consider using the '{r}' stdlib extension if the collection supports fast random access."),
+        None => "This declaration is redundant in Kotlin and might be removed soon.".to_owned(),
+    };
     reporter.report(source, "OVERRIDE_DEPRECATION", vec![o.name().as_str().into(), message]);
 }
 
