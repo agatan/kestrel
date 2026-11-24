@@ -47,6 +47,7 @@ pub mod type_mismatch;
 pub mod when_subject;
 pub mod suspend_call;
 pub mod throw_catch;
+pub mod trim_margin;
 pub mod type_parameter_access;
 pub mod underscore;
 pub mod value_based_identity;

@@ -181,10 +181,6 @@ FN SYNTAX compiler/testData/diagnostics/tests/mappingWithEmptyParameter.kt:260 x
 FN SYNTAX compiler/testData/diagnostics/tests/mappingWithEmptyParameter.kt:325 x1
 FN SYNTAX compiler/testData/diagnostics/tests/problems/invalidCode.kt:329 x2
 FN SYNTAX compiler/testData/diagnostics/tests/qualifiedExpression/nullCalleeExpression.kt:58 x1
-FN TRIM_MARGIN_BLANK_PREFIX compiler/testData/diagnostics/tests/evaluate/trimMarginBlankPrefix.kt:112 x1
-FN TRIM_MARGIN_BLANK_PREFIX compiler/testData/diagnostics/tests/evaluate/trimMarginBlankPrefix.kt:170 x1
-FN TRIM_MARGIN_BLANK_PREFIX compiler/testData/diagnostics/tests/evaluate/trimMarginBlankPrefix.kt:209 x1
-FN TRIM_MARGIN_BLANK_PREFIX compiler/testData/diagnostics/tests/evaluate/trimMarginBlankPrefix.kt:283 x1
 FN TYPEALIAS_SHOULD_EXPAND_TO_CLASS compiler/testData/diagnostics/tests/classLiteral/typealiases.kt:341 x1
 FN TYPEALIAS_SHOULD_EXPAND_TO_CLASS compiler/testData/diagnostics/tests/classLiteral/typealiases.kt:361 x1
 FN TYPE_ARGUMENTS_NOT_ALLOWED_WARNING compiler/testData/diagnostics/tests/typeArguments/inTypeRefsInPackagesInternalError.kt:187 x1
