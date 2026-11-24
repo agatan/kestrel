@@ -198,10 +198,6 @@ FN UNSUPPORTED_CONTEXTUAL_DECLARATION_CALL compiler/testData/diagnostics/tests/c
 FN UNSUPPORTED_CONTEXTUAL_DECLARATION_CALL compiler/testData/diagnostics/tests/contextParameters/invokeWithReceiverAgainstContextFunctionTypeContextDisabled.kt:145 x1
 FN UNSUPPORTED_CONTEXTUAL_DECLARATION_CALL compiler/testData/diagnostics/tests/contextParameters/invokeWithReceiverAgainstContextFunctionTypeContextDisabled.kt:201 x1
 FN UNSUPPORTED_CONTEXTUAL_DECLARATION_CALL compiler/testData/diagnostics/tests/contextParameters/invokeWithReceiverAgainstContextFunctionTypeContextDisabled.kt:229 x1
-FN UNUSED_EXPRESSION compiler/testData/diagnostics/tests/callableReference/unused.kt:215 x1
-FN UNUSED_EXPRESSION compiler/testData/diagnostics/tests/callableReference/unused.kt:226 x1
-FN UNUSED_EXPRESSION compiler/testData/diagnostics/tests/expressions/UnusedExpressionByType.kt:4571 x1
-FN UNUSED_EXPRESSION compiler/testData/diagnostics/tests/expressions/UnusedExpressionByType.kt:4593 x1
 FN UPPER_BOUND_VIOLATED_DEPRECATION_WARNING compiler/testData/diagnostics/tests/delegatedProperty/inference/successfulProvideDelegateLeadsToRedGetValue.kt:92 x1
 FN UPPER_BOUND_VIOLATED_DEPRECATION_WARNING compiler/testData/diagnostics/tests/inference/pcla/issues/kt51148.kt:86 x1
 FN USAGE_IS_NOT_INLINABLE compiler/testData/diagnostics/tests/contracts/pos/14UserDefined.kt:1277 x1

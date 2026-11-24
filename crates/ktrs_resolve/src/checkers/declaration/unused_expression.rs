@@ -160,6 +160,9 @@ fn has_side_effect(ctx: &CheckerContext<'_>, arena: Arena<'_>, id: ExprId) -> bo
                     .chain(&r.extension_receiver)
                     .copied()
             }))
+            // The stub receiver of an unbound reference (`A::foo`) is no receiver upstream
+            // (`dispatchReceiverExpression` drops `FirExpressionStub`).
+            .filter(|receiver| !matches!(arena.expr(*receiver).kind, ExprKind::Stub))
             .any(|receiver| has_side_effect(ctx, arena, receiver)),
         ExprKind::StringConcatenation { .. } | ExprKind::GetClass { .. } => {
             let mut effects = false;
