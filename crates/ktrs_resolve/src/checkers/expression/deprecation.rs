@@ -344,7 +344,18 @@ pub fn deprecation_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, reporter:
     }
     // `FirVariableAssignment.toReference`: the assigned variable.
     let (target, call_site) = match e.expr.kind {
-        ExprKind::Assignment { lvalue, .. } => (e.at(lvalue), CallSite::Write),
+        // `toReference` sees through smart casts and the desugared lvalue of `x++` / `x += 1`.
+        ExprKind::Assignment { lvalue, .. } => {
+            let mut lvalue = lvalue;
+            loop {
+                match e.at(lvalue).expr.kind {
+                    ExprKind::SmartCast { original, .. } => lvalue = original,
+                    ExprKind::DesugaredAssignmentValueReference { expression } => lvalue = expression,
+                    _ => break,
+                }
+            }
+            (e.at(lvalue), CallSite::Write)
+        }
         ExprKind::QualifiedAccess { .. } => (*e, CallSite::Read),
         _ => (*e, CallSite::Other),
     };

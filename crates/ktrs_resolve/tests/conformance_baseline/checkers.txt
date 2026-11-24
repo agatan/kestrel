@@ -26,9 +26,6 @@ FN DATA_CLASS_INVISIBLE_COPY_USAGE_WARNING compiler/testData/diagnostics/tests/d
 FN DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE compiler/testData/diagnostics/tests/delegatedProperty/inference/genericMethods.kt:123 x1
 FN DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE compiler/testData/diagnostics/tests/delegatedProperty/inference/successfulProvideDelegateLeadsToRedGetValue.kt:89 x1
 FN DEPRECATION compiler/testData/diagnostics/tests/deprecated/genericConstructorUsage.kt:173 x1
-FN DEPRECATION compiler/testData/diagnostics/tests/syntheticExtensions/javaProperties/Deprecated.kt:238 x1
-FN DEPRECATION compiler/testData/diagnostics/tests/syntheticExtensions/javaProperties/Deprecated.kt:320 x1
-FN DEPRECATION compiler/testData/diagnostics/tests/syntheticExtensions/javaProperties/Deprecated.kt:402 x1
 FN DEPRECATION compiler/testData/diagnostics/tests/testWithModifiedMockJdk/notConsideredMethod.kt:399 x1
 FN DEPRECATION compiler/testData/diagnostics/tests/testsWithJava21/globalExtensionForHiddenInDeclaringMethod.kt:208 x1
 FN DEPRECATION compiler/testData/diagnostics/tests/testsWithJava21/memberExtensionForHiddenInDeclaringMethod.kt:264 x1
