@@ -60,7 +60,7 @@ pub fn library_providers(cache: &RootCache, classpath: &[PathBuf], language: &La
     // The built-ins, then the optional annotation classes (`createPlatformSpecificSharedProviders`;
     // the synthetic function interfaces between them share no class id with either).
     let shared = crate::providers::ChainProvider(vec![lib.builtins, lib.optional_annotations]);
-    LibraryProviders { library: Some(lib.library), builtins: Some(Arc::new(shared)), java_sources: None, friend_roots: Vec::new(), named_java_module: named_module_requires.is_some() }
+    LibraryProviders { library: Some(lib.library), builtins: Some(Arc::new(shared)), java_sources: None, friend_roots: Vec::new() }
 }
 
 /// The classpath of a JVM compilation for tests: kotlin-stdlib and the JDK image (always on a

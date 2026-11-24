@@ -3,11 +3,11 @@
 //! expression/FirJvmModuleAccessibilityResolvedQualifierChecker,
 //! type/FirJvmModuleAccessibilityTypeChecker}.kt from the Kotlin project (Copyright 2010-2026
 //! JetBrains s.r.o. and Kotlin Programming Language contributors, Apache License 2.0).
-//! Modified: translated to Rust. Of `JavaModuleResolver.checkAccessibility` only the access of
-//! the unnamed module (a compilation without `module-info.java`) to a class of a JDK image
-//! module is ported: JAVA_MODULE_DOES_NOT_EXPORT_PACKAGE. Named source modules (their
-//! `requires` / `exports`), modules of jars on the module path and the set of root modules
-//! (`--add-modules`) are not modeled.
+//! Modified: translated to Rust. Of `CliJavaModuleResolver.checkAccessibility` the access to a
+//! class of a JDK image module is ported: JAVA_MODULE_DOES_NOT_EXPORT_PACKAGE. The CLI analyses
+//! light trees, whose files are no virtual files, so "our" module is always unknown: a named
+//! source module is checked like the unnamed one (no `reads` check, qualified exports do not
+//! apply; measured with kotlinc 2.4.21). Modules of jars on the module path are not modeled.
 
 use ktrs_sema::hir::{ExprKind, Reference, ResolvedSymbol, Source};
 use ktrs_sema::symbols::{ClassLikeKind, ClassSymbol, Origin};
@@ -18,9 +18,6 @@ use crate::checkers::context::{CheckerContext, ExprNode, Reporter, TypeRefNode};
 fn check_class_access(ctx: &CheckerContext<'_>, class: ClassSymbol, source: Source, reporter: &mut Reporter<'_>) {
     let (Origin::Java { root } | Origin::Library { root }) = class.data().origin else { return };
     let session = ctx.r.session(ctx.session);
-    if session.providers.named_java_module {
-        return;
-    }
     let Some(library) = &session.providers.library else { return };
     let package = class.class_id().package();
     let internal = package.as_string().replace('.', "/");
