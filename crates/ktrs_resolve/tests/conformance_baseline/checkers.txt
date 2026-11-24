@@ -319,15 +319,6 @@ FP EXPOSED_SUPER_CLASS compiler/testData/diagnostics/tests/cyclicHierarchy/kotli
 FP EXPOSED_SUPER_CLASS compiler/testData/diagnostics/tests/cyclicHierarchy/kotlinJavaKotlinCycle.kt:16 x1
 FP EXPOSED_SUPER_INTERFACE compiler/testData/diagnostics/tests/cyclicHierarchy/javaKotlinJavaCycle.kt:15 x1
 FP ILLEGAL_RESTRICTED_SUSPENDING_FUNCTION_CALL compiler/testData/diagnostics/testsWithStdLib/restrictSuspension/contextParameters.kt:642 x1
-FP INITIALIZER_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/lambdasWithExplicitParametersViaReceiversFeatureDisabled.kt:232 x1
-FP INITIALIZER_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/lambdasWithExplicitParametersViaReceiversFeatureDisabled.kt:425 x1
-FP INITIALIZER_TYPE_MISMATCH compiler/testData/diagnostics/tests/innerClasses/inCallableReferenceLHS/adaptedReference.kt:235 x1
-FP INITIALIZER_TYPE_MISMATCH compiler/testData/diagnostics/tests/innerClasses/inCallableReferenceLHS/withProjections.kt:353 x1
-FP INITIALIZER_TYPE_MISMATCH compiler/testData/diagnostics/tests/innerClasses/inCallableReferenceLHS/withProjections.kt:454 x1
-FP INITIALIZER_TYPE_MISMATCH compiler/testData/diagnostics/tests/placeholderProjectionInCallables.kt:176 x1
-FP INITIALIZER_TYPE_MISMATCH compiler/testData/diagnostics/tests/typealias/inheritedNestedTypeAlias.kt:459 x1
-FP INITIALIZER_TYPE_MISMATCH compiler/testData/diagnostics/tests/typealias/inheritedNestedTypeAlias.kt:498 x1
-FP INITIALIZER_TYPE_MISMATCH compiler/testData/diagnostics/tests/typealias/nestedSubstituted.kt:250 x1
 FP INITIALIZER_TYPE_MISMATCH compiler/testData/diagnostics/tests/when/whenAndLambdaWithExpectedType.kt:928 x1
 FP INVISIBLE_REFERENCE compiler/testData/diagnostics/tests/dynamicTypes/withInvisibleSynthesized.kt:63 x1
 FP INVISIBLE_REFERENCE compiler/testData/diagnostics/tests/exhaustiveness/negative/inheritorNameClashesWithBase.kt:405 x1
