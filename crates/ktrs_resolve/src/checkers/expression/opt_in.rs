@@ -441,6 +441,21 @@ pub fn opt_in_usage_qualifier_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>
         let as_warnings = !supports(ctx.language(), ReportOptInUsageOnCompanionObjectAccesses) || !supports(ctx.language(), ReportDeprecatedCompanionInDelegation) && recently_fixed();
         report_not_accepted(ctx, Some(e.arena), &all[hard..], source, as_warnings, reporter);
     }
+    // `checkMarkerUsedAsQualifier`: on the access the qualifier is the dispatch receiver of, a
+    // marker among the qualifier's class and its containing classes, outside of the marker.
+    let parent = ctx.containing_exprs.iter().rev().skip(1).map(|&p| e.at(p)).find(|p| match &p.expr.kind {
+        ExprKind::QualifiedAccess { resolved: Some(r), .. } | ExprKind::Call { resolved: Some(r), .. } => r.dispatch_receiver == Some(e.id),
+        _ => false,
+    });
+    let Some(parent) = parent else { return };
+    let mut class = Some(symbol);
+    while let Some(c) = class {
+        let inside = ctx.containing_declarations.iter().any(|d| d.symbol == Some(Sym::Class(c)));
+        if is_experimental_marker(c) && !inside {
+            reporter.report(parent.expr.source, "OPT_IN_MARKER_CAN_ONLY_BE_USED_AS_ANNOTATION_OR_ARGUMENT_IN_OPT_IN", vec![]);
+        }
+        class = c.class_id().outer().and_then(|id| ctx.r.class_like(ctx.session, id));
+    }
 }
 
 /// `FirOptInEnumEntryChecker`: an entry without initializer calls the primary constructor.
@@ -539,6 +554,29 @@ pub fn opt_in_usage_type_ref_checker(ctx: &CheckerContext<'_>, t: &TypeRefNode<'
     let expanded = crate::checkers::helpers::fully_expanded(ctx, ty).lower_bound_if_flexible();
     let ty = expanded.attrs().abbreviation.unwrap_or(ty).lower_bound_if_flexible();
     let Some(c) = ty.class_id().and_then(|id| ctx.r.class_like(ctx.session, id)) else { return };
+    // `typeAliasExpandedSymbol ?: symbol`.
+    let processed = if expanded.attrs().abbreviation.is_some() { expanded.class_id().and_then(|id| ctx.r.class_like(ctx.session, id)).unwrap_or(c) } else { c };
+    // Not the type ref of the annotation call being visited (`@RequiresOptIn`, `@Marker`).
+    let is_annotation_type = ctx.calls_or_assignments.last().is_some_and(|&(body, call)| {
+        body == t.arena.body_id() && matches!(t.arena.expr(call).kind, ExprKind::AnnotationCall { type_ref, .. } if type_ref == t.id)
+    });
+    if !is_annotation_type {
+        let class_id = processed.class_id();
+        if class_id == requires_opt_in() || class_id == opt_in() {
+            reporter.report(t.type_ref.source, "OPT_IN_CAN_ONLY_BE_USED_AS_ANNOTATION", vec![]);
+        } else if is_experimental_marker(processed) {
+            reporter.report(t.type_ref.source, "OPT_IN_MARKER_CAN_ONLY_BE_USED_AS_ANNOTATION_OR_ARGUMENT_IN_OPT_IN", vec![]);
+        } else if let ktrs_sema::hir::TypeRefKind::User { qualifier, .. } = &t.type_ref.kind {
+            // `checkContainingClasses(source, qualifier)`: a marker named in the qualifier.
+            let mut outer = processed.class_id().outer();
+            while let Some(o) = outer.and_then(|id| ctx.r.class_like(ctx.session, id)) {
+                if qualifier.iter().any(|p| p.name == o.class_id().short_name()) && is_experimental_marker(o) {
+                    reporter.report(t.type_ref.source, "OPT_IN_MARKER_CAN_ONLY_BE_USED_AS_ANNOTATION_OR_ARGUMENT_IN_OPT_IN", vec![]);
+                }
+                outer = o.class_id().outer();
+            }
+        }
+    }
     // `typeRef in containingClass.resolvedSuperTypeRefs`.
     let is_supertype_ref = ctx.containing_declarations.last().is_some_and(|k| match &k.decl.kind {
         ktrs_sema::hir::DeclKind::Class(class) | ktrs_sema::hir::DeclKind::AnonymousObject(class) => k.arena.body_id() == t.arena.body_id() && class.super_types.contains(&t.id),
@@ -666,7 +704,12 @@ fn is_marker_call(ctx: &CheckerContext<'_>, arena: Arena<'_>, a: ktrs_sema::hir:
     crate::checkers::declaration::annotation_target::annotation_class(ctx, arena, a)
         .and_then(|t| t.class_id())
         .and_then(|id| ctx.r.class_like(ctx.session, id))
-        .is_some_and(|c| matches!(c.data().like, ktrs_sema::symbols::ClassLikeKind::Class(_)) && annotations_of_class(c).iter().any(|x| x.class_id == requires_opt_in()))
+        .is_some_and(is_experimental_marker)
+}
+
+/// `isExperimentalMarker`: a regular class annotated with `@RequiresOptIn`.
+fn is_experimental_marker(c: ClassSymbol) -> bool {
+    matches!(c.data().like, ktrs_sema::symbols::ClassLikeKind::Class(_)) && annotations_of_class(c).iter().any(|x| x.class_id == requires_opt_in())
 }
 
 /// `FirOptInMarkedDeclarationChecker`.

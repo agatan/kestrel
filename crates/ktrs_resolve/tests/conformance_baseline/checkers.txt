@@ -126,12 +126,6 @@ FN NULL_FOR_NONNULL_TYPE compiler/testData/diagnostics/tests/functionLiterals/re
 FN NULL_FOR_NONNULL_TYPE compiler/testData/diagnostics/tests/j+k/jSpecifyWithVarargs.kt:40 x1
 FN NULL_FOR_NONNULL_TYPE compiler/testData/diagnostics/tests/j+k/typeFromGenericFunWithAnnotation.kt:1062 x1
 FN NULL_FOR_NONNULL_TYPE compiler/testData/diagnostics/tests/j+k/typeFromGenericFunWithAnnotationWithoutWrtHack.kt:1062 x1
-FN OPT_IN_CAN_ONLY_BE_USED_AS_ANNOTATION compiler/testData/diagnostics/testsWithStdLib/experimental/usageNotAsAnnotation.kt:483 x1
-FN OPT_IN_CAN_ONLY_BE_USED_AS_ANNOTATION compiler/testData/diagnostics/testsWithStdLib/experimental/usageNotAsAnnotation.kt:511 x1
-FN OPT_IN_CAN_ONLY_BE_USED_AS_ANNOTATION compiler/testData/diagnostics/testsWithStdLib/experimental/usageNotAsAnnotation.kt:549 x1
-FN OPT_IN_CAN_ONLY_BE_USED_AS_ANNOTATION compiler/testData/diagnostics/testsWithStdLib/experimental/usageNotAsAnnotation.kt:582 x1
-FN OPT_IN_CAN_ONLY_BE_USED_AS_ANNOTATION compiler/testData/diagnostics/testsWithStdLib/experimental/usageNotAsAnnotation.kt:598 x1
-FN OPT_IN_CAN_ONLY_BE_USED_AS_ANNOTATION compiler/testData/diagnostics/testsWithStdLib/experimental/usageNotAsAnnotation.kt:637 x1
 FN OPT_IN_USAGE compiler/testData/diagnostics/tests/unsignedTypes/conversions/signedToUnsignedConversionWithExpectedType.kt:702 x1
 FN OPT_IN_USAGE_ERROR compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/errors/missingArgumentsInEffectDeclarations.kt:198 x1
 FN OPT_IN_USAGE_ERROR compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/errors/nestedConditionalEffects.kt:245 x1

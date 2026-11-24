@@ -246,6 +246,17 @@ pub fn check_imports(r: &Resolver, session: SessionId, file_idx: u32) -> Vec<Dia
                 }
             }
         }
+        // FirOptInImportsChecker: `import Marker` is fine, not `import Marker.Nested`.
+        if let Some(parent) = ri.and_then(|i| i.resolved_parent_class_id()).and_then(|id| r.class_like(session, id)).and_then(|c| fully_expanded_class(r, session, c)) {
+            let mut class = Some(parent);
+            while let Some(c) = class {
+                let marker = matches!(c.data().like, ClassLikeKind::Class(_)) && c.data().annotations.get().is_some_and(|a| a.iter().any(|a| a.class_id == ktrs_sema::class_id!("kotlin/RequiresOptIn")));
+                if marker {
+                    out.push(Diagnostic::error(fid, import.source, Positioning::Default, "OPT_IN_MARKER_CAN_ONLY_BE_USED_AS_ANNOTATION_OR_ARGUMENT_IN_OPT_IN", vec![]));
+                }
+                class = c.class_id().outer().and_then(|o| r.class_like(session, o));
+            }
+        }
         // FirImportsChecker
         if import.is_all_under {
             match ri {
