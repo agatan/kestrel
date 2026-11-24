@@ -88,7 +88,6 @@ FN MISSING_DEPENDENCY_CLASS compiler/testData/diagnostics/tests/typealias/aliasT
 FN MISSING_DEPENDENCY_CLASS compiler/testData/diagnostics/tests/typealias/aliasToNotKnownJavaAnnotation.kt:23 x1
 FN MUST_BE_INITIALIZED compiler/testData/diagnostics/tests/unnamedLocalVariables/unnamedLocalVariables_DisabledOld.kt:603 x1
 FN MUST_BE_INITIALIZED compiler/testData/diagnostics/tests/unnamedLocalVariables/unnamedLocalVariables_DisabledOld.kt:613 x1
-FN NON_PUBLIC_CALL_FROM_PUBLIC_INLINE compiler/testData/diagnostics/tests/inline/exposingPrivateTypeInPublic.kt:1833 x1
 FN NOT_AN_ANNOTATION_CLASS compiler/testData/diagnostics/tests/annotations/AmbigiousAnnotationConstructor.kt:60 x1
 FN NOT_AN_ANNOTATION_CLASS compiler/testData/diagnostics/tests/annotations/RecursivelyIncorrectlyAnnotatedParameter.kt:119 x1
 FN NOT_A_FUNCTION_LABEL compiler/testData/diagnostics/tests/controlStructures/nestedLoopsWithMultipleLabels.kt:119 x1

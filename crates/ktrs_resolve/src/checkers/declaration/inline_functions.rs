@@ -494,7 +494,8 @@ impl InlineBody<'_, '_> {
     /// `publishedApiEffectiveVisibility ?: effectiveVisibility` of a callable; an accessor takes
     /// the published visibility of its property (`property`, or the containing property).
     /// `None` (not checked) for declarations whose recorded visibility is not modelled here:
-    /// SAM and type alias constructors, intersection and delegated members, plugin members.
+    /// SAM constructors through type aliases, type alias constructors, intersection and
+    /// delegated members, plugin members.
     fn published_effective_visibility(&self, c: CallableSymbol, property: Option<CallableSymbol>) -> Option<EV> {
         use ktrs_sema::symbols::{Origin, SyntheticKind as K};
         let ctx = self.ctx;
@@ -502,6 +503,12 @@ impl InlineBody<'_, '_> {
         loop {
             match c.data().origin {
                 Origin::Synthetic { kind: K::FakeOverride | K::SubstitutionOverrideCallSite, .. } => c = c.data().original?,
+                // The SAM constructor of a fun interface has the interface's status
+                // (`buildSamConstructorForRegularClass`).
+                Origin::Synthetic { kind: K::SamConstructor, .. } if c.data().original.is_none() => {
+                    let class = c.data().return_type.get()?.class_id().and_then(|id| self.ctx.r.class_like(self.ctx.session, id))?;
+                    return self.class_published_effective_visibility(class);
+                }
                 Origin::Synthetic { kind: K::SamConstructor | K::TypeAliasConstructor | K::IntersectionOverride | K::Delegated, .. } | Origin::Plugin { .. } => return None,
                 _ => break,
             }
