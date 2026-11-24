@@ -317,7 +317,6 @@ FP INVISIBLE_REFERENCE compiler/testData/diagnostics/tests/protectedWithGenerics
 FP INVISIBLE_REFERENCE compiler/testData/diagnostics/tests/protectedWithGenericsInDifferentPackage.kt:89 x1
 FP LESS_VISIBLE_TYPE_ACCESS_IN_INLINE_ERROR compiler/testData/diagnostics/tests/inline/exposingPackagePrivateTypeInInternal.kt:225 x1
 FP MANY_IMPL_MEMBER_NOT_IMPLEMENTED compiler/testData/diagnostics/testsWithStdLib/purelyImplementedCollection/intersectionOfPrimitiveBasedFunctions.kt:229 x1
-FP MISSING_DEPENDENCY_CLASS compiler/testData/diagnostics/tests/tooLargeFunctionNThroughACallableReference.kt:3294 x1
 FP NAMED_ARGUMENTS_NOT_ALLOWED compiler/testData/diagnostics/tests/dynamicTypes/withInvisibleSynthesized.kt:123 x1
 FP NAMED_ARGUMENTS_NOT_ALLOWED compiler/testData/diagnostics/tests/dynamicTypes/withInvisibleSynthesized.kt:98 x1
 FP RETURN_TYPE_MISMATCH compiler/testData/diagnostics/tests/functionLiterals/return/kt66534.kt:1100 x1

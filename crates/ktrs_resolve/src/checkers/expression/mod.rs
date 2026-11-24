@@ -40,6 +40,7 @@ pub mod optional_expectation;
 pub mod polymorphic_signature;
 pub mod prefix_and_suffix;
 pub mod private_to_this;
+pub mod large_arity;
 pub mod reassignment;
 pub mod receiver_access_before_super_call;
 pub mod recursive_problem;

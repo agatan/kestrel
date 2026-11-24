@@ -361,6 +361,9 @@ const FACTORIES: &[&str] = &[
     "REDECLARATION",
     "CLASSIFIER_REDECLARATION",
     "EXPECT_AND_ACTUAL_IN_THE_SAME_MODULE",
+    // FirTooLargeFunctionImportChecker, FirLargeArityFunctionCallableReferenceChecker
+    "FUNCTION_TYPE_OF_TOO_LARGE_ARITY",
+    "K_SUSPEND_FUNCTION_TYPE_OF_DANGEROUSLY_LARGE_ARITY",
     // FirOverrideChecker
     "NOTHING_TO_OVERRIDE",
     "OVERRIDING_FINAL_MEMBER",

@@ -1073,9 +1073,9 @@ fn synthetic_function_package(package: FqName) -> bool {
 pub fn synthetic_function_interface(class_id: ClassId) -> Option<ClassSymbol> {
     let kind = FunctionTypeKind::of_class_id(class_id)?;
     let arity: usize = class_id.short_name().as_str()[kind.class_name_prefix().len()..].parse().ok()?;
-    if arity > kind.max_arity() {
-        return None;
-    }
+    // `getArityIfAllowedOrNull(kind) ?: 0`: a too large arity still has a class, with the type
+    // parameters of arity 0 (FUNCTION_TYPE_OF_TOO_LARGE_ARITY is reported on its uses).
+    let arity = if arity > kind.max_arity() { 0 } else { arity };
     let mut map = SYNTHETIC_FUNCTIONS.lock();
     if let Some(s) = map.get(&class_id) {
         return Some(*s);
