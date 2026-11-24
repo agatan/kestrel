@@ -338,16 +338,29 @@ fn check_intersection_overrides(class_symbol: ktrs_sema::symbols::ClassSymbol, s
 
 /// `checkDeprecation`: an override of only deprecated members must be deprecated itself (the
 /// hidden-replacement overrides of `DeprecatedOverrideOfHiddenReplacements` are not checked).
-fn check_deprecation(ctx: &CheckerContext<'_>, member: CallableSymbol, overridden: &[CallableSymbol], source: ktrs_sema::hir::Source, reporter: &mut Reporter<'_>) {
+/// `getDeprecation(...)` of a callable as `all ?: bySpecificSite.values.firstOrNull()`: a property
+/// without its own deprecation takes that of its getter, then of its setter
+/// (`@Deprecated("") get`).
+fn deprecation_with_accessors(ctx: &CheckerContext<'_>, c: CallableSymbol) -> Option<crate::checkers::expression::deprecation::Deprecation> {
     use crate::checkers::expression::deprecation::callable_deprecation;
-    if callable_deprecation(ctx, member).is_some() || overridden.is_empty() {
+    callable_deprecation(ctx, c).or_else(|| {
+        if !matches!(c.kind(), CallableKind::Property | CallableKind::SyntheticProperty) {
+            return None;
+        }
+        let accessors = member_scopes::unwrap_fake_overrides(c).data().accessors.get().copied()?;
+        accessors.getter.and_then(|g| callable_deprecation(ctx, g)).or_else(|| accessors.setter.and_then(|s| callable_deprecation(ctx, s)))
+    })
+}
+
+fn check_deprecation(ctx: &CheckerContext<'_>, member: CallableSymbol, overridden: &[CallableSymbol], source: ktrs_sema::hir::Source, reporter: &mut Reporter<'_>) {
+    if deprecation_with_accessors(ctx, member).is_some() || overridden.is_empty() {
         return;
     }
-    if !overridden.iter().all(|o| callable_deprecation(ctx, *o).is_some()) {
+    if !overridden.iter().all(|o| deprecation_with_accessors(ctx, *o).is_some()) {
         return;
     }
     let o = overridden[0];
-    let message = callable_deprecation(ctx, o).and_then(|d| d.message).unwrap_or_default();
+    let message = deprecation_with_accessors(ctx, o).and_then(|d| d.message).unwrap_or_default();
     reporter.report(source, "OVERRIDE_DEPRECATION", vec![o.name().as_str().into(), message]);
 }
 

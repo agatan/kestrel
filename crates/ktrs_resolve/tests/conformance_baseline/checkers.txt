@@ -146,9 +146,6 @@ FN OTHER_ERROR compiler/testData/diagnostics/tests/inference/underscoredTypeArgu
 FN OTHER_ERROR compiler/testData/diagnostics/tests/inference/underscoredTypeArgumentInErroneousCall.kt:149 x1
 FN OTHER_ERROR compiler/testData/diagnostics/tests/innerClasses/inCallableReferenceLHS/genericWithUnderscoreArgument.kt:435 x1
 FN OVERRIDE_CANNOT_BE_STATIC compiler/testData/diagnostics/testsWithStdLib/annotations/jvmStatic/property.kt:721 x1
-FN OVERRIDE_DEPRECATION compiler/testData/diagnostics/tests/deprecated/deprecatedPropertyInheritance.kt:1065 x1
-FN OVERRIDE_DEPRECATION compiler/testData/diagnostics/tests/deprecated/deprecatedPropertyInheritance.kt:832 x1
-FN OVERRIDE_DEPRECATION compiler/testData/diagnostics/tests/deprecated/deprecatedPropertyInheritance.kt:939 x1
 FN OVERRIDE_DEPRECATION compiler/testData/diagnostics/tests/testsWithJava21/globalExtensionForHiddenInDeclaringMethod.kt:79 x1
 FN OVERRIDE_DEPRECATION compiler/testData/diagnostics/tests/testsWithJava21/memberExtensionForHiddenInDeclaringMethod.kt:79 x1
 FN OVERRIDE_DEPRECATION compiler/testData/diagnostics/tests/testsWithJava21/newListMethods.kt:407 x1
