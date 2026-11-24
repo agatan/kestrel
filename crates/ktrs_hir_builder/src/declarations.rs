@@ -102,7 +102,9 @@ impl Builder<'_> {
         };
         let package_directive = file.package_directive(t);
         let package = match package_directive {
-            Some(p) => FqName::from_segments(p.package_names(t).iter().map(|n| Name::identifier(n.referenced_name(t)))),
+            // `KtPackageDirective.fqName` = `FqName(qualifiedName)`: the names joined with dots and
+            // split again, so a quoted name with a dot is two segments (`a.`b.c`` is `a.b.c`).
+            Some(p) => FqName::parse(&p.package_names(t).iter().map(|n| n.referenced_name(t)).collect::<Vec<_>>().join(".")),
             None => FqName::ROOT,
         };
         self.ctx.package_fq_name = package;

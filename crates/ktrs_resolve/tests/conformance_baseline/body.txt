@@ -2088,7 +2088,6 @@ FP NO_VALUE_FOR_PARAMETER compiler/testData/diagnostics/tests/noValueForParamete
 FP TOO_MANY_ARGUMENTS compiler/testData/diagnostics/tests/companionBlocks/implicitInvokeLfEnabled.kt:518 x1
 FP TOO_MANY_ARGUMENTS compiler/testData/diagnostics/tests/companionBlocks/implicitInvokeLfEnabled.kt:698 x1
 FP TOO_MANY_ARGUMENTS compiler/testData/diagnostics/tests/companionExtensions/implicitInvokeLfEnabled.kt:483 x1
-FP UNRESOLVED_IMPORT compiler/testData/diagnostics/tests/illegalCharsInPackageWithDots.kt:26 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/callResolution/eagerLambdaAnalysis/kt73197.kt:278 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/callResolution/eagerLambdaAnalysis/kt73197.kt:304 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/callResolution/eagerLambdaAnalysis/kt7882.kt:272 x1
@@ -2778,7 +2777,6 @@ FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/exhaustiveness/negat
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/exhaustiveness/negative/exhaustiveWithNegativeContextSensitiveResolution.kt:766 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/exhaustiveness/negative/exhaustiveWithNegativeContextSensitiveResolution.kt:786 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/headerMode/anonymousObjects.kt:171 x1
-FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/illegalCharsInPackageWithDots.kt:60 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/kt49658.kt:156 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/kt49658.kt:377 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/inference/kt49658Strict.kt:156 x1
