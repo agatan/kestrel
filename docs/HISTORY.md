@@ -1096,3 +1096,14 @@ dominated by experimental language features and corner cases, not by the mistake
   `modifier.rs`; baselines merged three-way (removals only). On the merged tree: checkers 29 / 211,
   body 1,778 / 1,084, stable 47 / 366, 0 new lines; workspace 6,346 passed; everyday 778/779,
   1,198/1,202, 0 false alarms; public corpus six projects as `projects.tsv`.
+
+**2026-11-25: SAM types with a cycle in their upper bounds.** `buildSubstitutorWithUpperBounds`
+gives a star-projected type parameter whose first bound refers to the class's own type
+parameters a `ConeCannotInferTypeParameterType` error type; ktrs made it `ErrorKind::Other`, so
+the lambda parameters of `A.foo { a -> }` (`foo(Function1<?, ?>)`, `Function1<A extends B, B
+extends A>`) were never CANNOT_INFER_PARAMETER_TYPE. New `ErrorKind::CannotInferTypeParameterType`
+(not an uninferred parameter, rendered `uninferred ??? (Unknown type for type parameter A)`),
+used by the Java SAM resolver and the type-alias SAM constructor; the lambda-parameter error
+collector reads a type's lower bound, as `toFirResolvedTypeRef` does (these types are flexible).
+Missed-error tests 5 -> 4; body FN 1,084 -> 1,074, stable FN 366 -> 358, 0 new lines; workspace
+6,346 passed; `scripts/probe.sh` identical to kotlinc 2.4.21 on the test.

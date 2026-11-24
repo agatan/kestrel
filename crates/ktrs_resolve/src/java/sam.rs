@@ -266,9 +266,10 @@ fn substitutor_with_upper_bounds(
                         &mut |x| matches!(x.kind(), TypeKind::TypeParameter { param, .. } if params.contains(param)),
                     );
                     if refers {
-                        TypeId::error(ktrs_sema::types::ErrorKind::Other(
-                            format!("Parameter {} has a cycle in its upper bounds", p.name().as_str()).into(),
-                        ))
+                        TypeId::error(ktrs_sema::types::ErrorKind::CannotInferTypeParameterType {
+                            parameter: *p,
+                            reason: format!("Parameter {} has a cycle in its upper bounds", p.name().as_str()).into(),
+                        })
                     } else {
                         *b
                     }

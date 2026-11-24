@@ -210,6 +210,12 @@ impl TypeRenderer {
                     let description = match kind.as_ref() {
                         ErrorKind::UnresolvedType(q) | ErrorKind::UnresolvedQualifier(q) => format!("Unresolved qualified name: {q}"),
                         ErrorKind::Uninferred(_) => "Cannot infer type".to_string(),
+                        // `readableDescriptionAsTypeConstructor`, after the "uninferred " of
+                        // `FirAdaptiveTypeRenderingKey` for every `ConeCannotInferTypeParameterType`.
+                        ErrorKind::CannotInferTypeParameterType { parameter, .. } => {
+                            out.push_str("uninferred ");
+                            format!("Unknown type for type parameter {}", parameter.name())
+                        }
                         ErrorKind::RecursionInImplicitTypes => "Recursive implicit type".to_string(),
                         // `ConeCannotInferValueParameterType.readableDescriptionAsTypeConstructor`.
                         ErrorKind::CannotInferValueParameterType { parameter, .. } => {

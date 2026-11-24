@@ -259,9 +259,10 @@ fn lambda_parameter_types(file: FileId, b: &ResolvedBody, lambda: ktrs_sema::hir
     use ktrs_sema::types::{ErrorKind, TypeKind};
     let decl = b.arena.decl(lambda);
     let DeclKind::AnonymousFunction(f) = &decl.kind else { return };
-    let uninferred = |t: ktrs_sema::types::TypeId| match t.kind() {
+    // `toFirResolvedTypeRef`: a type is an error type ref by its lower bound.
+    let uninferred = |t: ktrs_sema::types::TypeId| match t.lower_bound_if_flexible().kind() {
         TypeKind::Error { kind, .. } => match kind.as_ref() {
-            ErrorKind::Uninferred(Some(p)) => Some(p.name().as_str().to_string()),
+            ErrorKind::Uninferred(Some(p)) | ErrorKind::CannotInferTypeParameterType { parameter: p, .. } => Some(p.name().as_str().to_string()),
             _ => None,
         },
         _ => None,
@@ -289,7 +290,7 @@ fn lambda_parameter_types(file: FileId, b: &ResolvedBody, lambda: ktrs_sema::hir
             out.push(with_factory_positioning(Diagnostic { file, source: parameter.source, positioning: Positioning::Default, factory: "CANNOT_INFER_PARAMETER_TYPE", args: vec![name], severity: Severity::Error }));
             continue;
         }
-        let TypeKind::Error { kind, .. } = t.kind() else { continue };
+        let TypeKind::Error { kind, .. } = t.lower_bound_if_flexible().kind() else { continue };
         let ErrorKind::CannotInferValueParameterType { parameter: name, top_level_lambda } = kind.as_ref() else { continue };
         let (factory, args) = if *top_level_lambda {
             ("VALUE_PARAMETER_WITHOUT_EXPLICIT_TYPE", Vec::new())
