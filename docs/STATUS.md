@@ -40,22 +40,22 @@ blocking.**
 | C4 | Core fast; end to end depends on Gradle. | 8-clone detekt workload (`scripts/perf/`, 552 sessions, 8,008 files), 2026-11-17: cold 2.16 -> 2.04 s, CPU 23.1 -> 21.9 s, 3.01 GB; unchanged 0.06 s; body edit 0.11 s. Reference project (older): `ktrs check` cold 8.2-9.0 s, ~6 GB; unchanged 0.3 s; body edit 0.7 s; widely used signature change ~8 s. Through Gradle: warm no-op 5.5 s (configuration); from a clean checkout without build cache **4 min 34 s** (386 tasks: KSP needs the compiled classes of upstream modules), of which ktrs is 9 s. The reference project's PR lint job runs the plain (untyped) detekt task with auto-correct, which needs neither KSP nor compilation: ktrs does that workload in 0.7 s. |
 | C5 | Partly. | Internal errors are reported per file and exit 2; output is deterministic and byte-identical with and without the incremental cache. CI (`.github/workflows/ci.yml`, 2026-11-17): workspace tests incl. the everyday ratchet, the three conformance suites against per-line baselines (`scripts/ci/conformance_ratchet.py`), nightly public corpus. First runs on GitHub (ubuntu-24.04) green: 6,308 tests passed, conformance numbers identical to macOS line by line; public corpus 6/6 as expected (run 44056058681). |
 
-**Handover (2026-11-24, main 3be0aa1a; numbers updated on cb67c66b the same day): read this first when taking over.** Nothing is running.
+**Handover (2026-11-24, main 3be0aa1a; numbers updated on 66109476 the same day): read this first when taking over.** Nothing is running.
 The week's log (what each merged branch did, in order) is in docs/HISTORY.md, last section.
 
 Owner's direction: kotlinc compatibility first, edge cases included; kotlinc's warnings count;
 detekt parity is low priority.
 
 *Headline, measured on main 3be0aa1a (iter profile; release build for the corpus); suite rows and
-everyday re-measured on cb67c66b after the follow-up commits (see "What is left", items 1 and 2):*
+everyday re-measured on 66109476 after the follow-up commits (see "What is left", items 1 and 2):*
 
 | Measure | Result |
 |---|---|
 | Verdict per upstream test, checker suite (full pipeline, 9,161 tests run, 1,647 skipped with a reason) | kotlinc accepts 4,264: **ktrs false errors 0**; kotlinc rejects 4,657: **ktrs misses 6 (0.13%)**; 220 FRONTEND tests without error markup: ktrs errors 0 |
-| Lines of the scored factories (746 of the 751 factories named in the sources) | checkers FP 41 / FN 338 (542 at the start of the day, 158 of them UNREACHABLE_CODE, now unscored); body latest-LV 1,799 / 1,127; body stable 2.4 68 / 406; no CRASH line (one KOTLINC-CRASH: `lambdaInCallInAnnotation.kt`, kotlinc 2.4.21 throws the same internal error) |
+| Lines of the scored factories (746 of the 751 factories named in the sources) | checkers FP 58 / FN 359, Java cases now scored by every factory (542 at the start of the day, 158 of them UNREACHABLE_CODE, now unscored); body latest-LV 1,799 / 1,127; body stable 2.4 68 / 406; no CRASH line (one KOTLINC-CRASH: `lambdaInCallInAnnotation.kt`, kotlinc 2.4.21 throws the same internal error) |
 | Workspace tests | 6,343 passed, 0 failed |
 | Everyday corpus (kotlinc 2.4.21 expectations) | verdict recall 765/766, diagnostic recall 1,171/1,175, 0 false alarms on 372 valid cases, warnings in valid cases 78/78 |
-| Public corpus, six projects (`STEPS="ktrs diff"`, kotlinc logs of 2026-11-17 reused; re-run on 500cb385, 5fc8e4ec, 5e6e9168 and cb67c66b, release build, same results) | detekt, moshi, spring-petclinic-kotlin, komga, ktor-openapi-tools identical; Exposed same diagnostics, other messages (2.3 texts): as `projects.tsv` |
+| Public corpus, six projects (`STEPS="ktrs diff"`, kotlinc logs of 2026-11-17 reused; re-run on 500cb385, 5fc8e4ec, 5e6e9168, cb67c66b, 83ea69d0 and 66109476, release build, same results) | detekt, moshi, spring-petclinic-kotlin, komga, ktor-openapi-tools identical; Exposed same diagnostics, other messages (2.3 texts): as `projects.tsv` |
 
 Start of the week for comparison (main 324a7114, before Java and LANGUAGE-directive tests were
 measured and before the metric fix): false errors 66 of 4,042, misses 512 of 4,335.
@@ -145,11 +145,16 @@ The other `t3/*` worktrees are fully merged and can be removed with their `targe
    `ExtraDeclarationCheckers`; 0 of the 29 test files with the markup print it), so it is in
    `UNSCORED` of `factory_inventory.rs` with that reason. No other extra-checker factory is scored
    except REDUNDANT_OPEN_IN_INTERFACE, which the default member checkers report too.
-3. **Java cases score only part of the factories** (`JAVA_FACTORIES` + `ALL_CASES_FACTORIES` in
-   `conformance_checkers.rs`): scoring everything there adds 38 FP / 47 FN (INVISIBLE_REFERENCE 20
-   FP, 14 of them in `properties/protectedGetterWithPublicSetter.kt`; CANNOT_CHANGE_ACCESS_PRIVILEGE
-   6; RETURN_TYPE_MISMATCH 4). Each FP is a false diagnostic in Kotlin code using Java classes. End
-   state: one scoring scope.
+3. Done 2026-11-24 (dc798a34): **Java cases are scored by every factory** (one scoring scope;
+   their messages are still not compared). It exposed FP 41 -> 81, then fixed: a public setter of
+   a Java property with a protected getter is assignable from a subclass (1931d1a2, 14 lines),
+   `Visibilities.compare` with the Java visibilities' `compareTo` (f2a3c095: every override of a
+   package-private Java method was CANNOT_CHANGE_ACCESS_PRIVILEGE, a false error on real code),
+   Java protected members importable from any package (75fa53bb). Open from that set:
+   `modifiers/const/kt57802` (a Java constant `MainKt.FOO + 1` referring to a Kotlin top-level const:
+   the Java model does not find file facades), `inline/exposingPackagePrivateTypeInInternal`
+   (another factory and position), cycles through Java supertypes (`cyclicHierarchy/*`: EXPOSED_*
+   instead of the cycle error), `dynamicTypes/withInvisibleSynthesized`, `functionLiterals/return/kt66534`.
 4. **False diagnostics still in the baselines**: checkers.txt FP 42 (9 are the suite running on
    JDK 21 where the test wants 17; 5 hidden companion objects in `deprecated/kt82555`; 10
    INITIALIZER_TYPE_MISMATCH; the rest listed in the final report of the thread "Diagnostic-level
@@ -158,7 +163,10 @@ The other `t3/*` worktrees are fully merged and can be removed with their `targe
    and the allow-list of `factory_inventory.rs` (OVERLOAD_RESOLUTION_AMBIGUITY 5 FP / 10 FN,
    UNRESOLVED_REFERENCE_WRONG_RECEIVER 7 / 75, UNSUPPORTED_FEATURE 5 / 47,
    INNER_CLASS_CONSTRUCTOR_NO_RECEIVER 1, JAVA_FIELD_SHADOWED_BY_KOTLIN_PROPERTY 1 / 1).
-5. **Missed diagnostics**: checkers.txt FN 338 (UNSUPPORTED about 44,
+5. **Missed diagnostics**: checkers.txt FN 359 after the Java scoring (opt-in fixed 2026-11-24:
+   type alias expansions, type alias constructors and inferred type arguments, 83ea69d0; vararg
+   type refs as arrays, 66109476; top FN now RETURN_TYPE_MISMATCH 29, ANNOTATION_ARGUMENT_MUST_BE_CONST
+   19, MISSING_DEPENDENCY_CLASS 17; earlier list: UNSUPPORTED about 44,
    RETURN_TYPE_MISMATCH 25, ANNOTATION_ARGUMENT_MUST_BE_CONST 19, REDECLARATION 18,
    MISSING_DEPENDENCY_CLASS 16, EXTENSION_SHADOWED_BY_MEMBER 14, UPPER_BOUND_VIOLATED_DEPRECATION_WARNING
    14, OPT_IN_USAGE*, ...), stable.txt FN 420, then factories ktrs never reports
