@@ -128,13 +128,28 @@ impl DataFlowAnalyzer {
 
     /// `getTypeUsingSmartcastInfo(expression)`.
     pub fn get_type_using_smartcast_info<H: DfaHost + ?Sized>(&self, host: &H, expression: ExprRef) -> Option<SmartCastStatement> {
+        self.get_type_using_smartcast_info_with_upper_type(host, expression, None)
+    }
+
+    /// `getTypeUsingSmartcastInfo(expression, augmentTypeStatement)` with an augmentation adding
+    /// `extra_upper` to the upper types of the statement (the type of an explicit backing field
+    /// for the receiver of an implicit invoke, which gets no CFG node).
+    pub fn get_type_using_smartcast_info_with_upper_type<H: DfaHost + ?Sized>(&self, host: &H, expression: ExprRef, extra_upper: Option<TypeId>) -> Option<SmartCastStatement> {
         let flow = self.current_smart_cast_position.as_ref()?;
+        let augment = |variable: &DataFlowVariable, statement: Option<TypeStatement>| -> Option<TypeStatement> {
+            let Some(t) = extra_upper else { return statement };
+            let mut s = statement.unwrap_or_else(|| TypeStatement::new(variable.clone()));
+            let mut upper = s.upper_types.to_vec();
+            upper.push(t);
+            s.upper_types = super::pmap::PVec::from_vec(upper);
+            Some(s)
+        };
         let mut variable = DataFlowVariable::Synthetic(expression);
-        let mut statement = flow.get_type_statement_with_one_way_data(&variable).filter(|s| s.is_not_empty());
+        let mut statement = augment(&variable, flow.get_type_statement_with_one_way_data(&variable)).filter(|s| s.is_not_empty());
         if statement.is_none() {
             // Can have an unstable alias to a stable variable, so don't resolve aliases here.
             variable = self.get_known_variable_without_unwrapping_alias(host, flow, expression)?;
-            statement = flow.get_type_statement_with_one_way_data(&variable).filter(|s| s.is_not_empty());
+            statement = augment(&variable, flow.get_type_statement_with_one_way_data(&variable)).filter(|s| s.is_not_empty());
         }
         self.build_smart_cast_statement(host, flow, &variable, statement.as_ref())
     }

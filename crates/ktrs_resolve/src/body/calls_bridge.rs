@@ -1372,8 +1372,15 @@ impl BodyResolver {
             ExprKind::WhenSubject { .. } => {}
             _ => return id,
         }
+        self.apply_smartcast_info(id, None)
+    }
+
+    /// `components.transformExpressionUsingSmartcastInfo` (ResolveUtils.kt): the smart cast
+    /// type of `id` at the current smart cast position, without a CFG node for it; `extra_upper`
+    /// is added to the upper types of its statement.
+    fn apply_smartcast_info(&mut self, id: ExprId, extra_upper: Option<TypeId>) -> ExprId {
         let r = self.xref(id);
-        let Some(st) = self.dfa.get_type_using_smartcast_info(&*self, r) else { return id };
+        let Some(st) = self.dfa.get_type_using_smartcast_info_with_upper_type(&*self, r, extra_upper) else { return id };
         let Some(original_with_aliases) = self.ty(id) else { return id };
         let original = self.fully_expanded_type(original_with_aliases);
         if st.upper_types_stability == ktrs_sema::hir::SmartcastStability::PropertyWithGetter {
@@ -1851,7 +1858,13 @@ impl ResolutionHost for BodyResolver {
         let _ = symbol;
         self.store_named_reference(access, NamedReference::WithCandidate(c), None);
         let completed = self.complete_call(access, &ResolutionMode::RECEIVER_RESOLUTION, false);
-        let r = self.transform_expression_using_smartcast_info(completed);
+        // No CFG node for the receiver (`dataFlowAnalyzer.getTypeUsingSmartcastInfo` without
+        // `exitQualifiedAccessExpression`): the invoke may not be chosen, and the smart cast is
+        // the one before the call's arguments (`x(run { x = null }, x)` with `x!!` before).
+        // The type of an accessible explicit backing field is added to the statement, as
+        // `processBackingFieldAccess` would for the CFG node.
+        let field_type = crate::dfa::host::DfaHost::explicit_backing_field_type(&*self, self.xref(completed));
+        let r = self.apply_smartcast_info(completed, field_type);
         Some(self.xref(r))
     }
 

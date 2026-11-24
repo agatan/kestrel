@@ -240,7 +240,6 @@ FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/typealias/typeAliase
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/typealias/typeAliasesInQualifiers.kt:736 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/when/withSubjectVariable/unsupportedVariableDeclarationsInWhenSubject.kt:580 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/testsWithStdLib/problems/KJKComplexHierarchyNestedLoop.kt:109 x1
-FN UNSAFE_IMPLICIT_INVOKE_CALL compiler/testData/diagnostics/testsWithStdLib/smartcasts/invokeRecieverUnsafe.kt:117 x1
 FN WRONG_NUMBER_OF_TYPE_ARGUMENTS compiler/testData/diagnostics/tests/callableReference/bareType.kt:302 x1
 FN WRONG_NUMBER_OF_TYPE_ARGUMENTS compiler/testData/diagnostics/tests/callableReference/bareType.kt:327 x1
 FN WRONG_NUMBER_OF_TYPE_ARGUMENTS compiler/testData/diagnostics/tests/callableReference/bareType.kt:420 x1
@@ -413,7 +412,6 @@ FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/typealias/innerTypeA
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/typealias/innerTypeAliasConstructor.kt:748 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/typealias/innerTypeAliasConstructor.kt:780 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/typealias/innerTypeAliasConstructor.kt:804 x1
-FP UNSAFE_IMPLICIT_INVOKE_CALL compiler/testData/diagnostics/testsWithStdLib/smartcasts/unsoundSmartcast.kt:792 x1
 FP WRONG_NUMBER_OF_TYPE_ARGUMENTS compiler/testData/diagnostics/tests/generics/RawTypeInIsExpression.kt:158 x1
 FP WRONG_NUMBER_OF_TYPE_ARGUMENTS compiler/testData/diagnostics/tests/generics/RawTypeInIsPattern.kt:204 x1
 FP WRONG_NUMBER_OF_TYPE_ARGUMENTS compiler/testData/diagnostics/testsWithStdLib/regression/ea65206.kt:67 x1

@@ -948,7 +948,6 @@ FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/testsWithStdLib/problems/K
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/testsWithStdLib/properties/backingField/explicitBackingFieldDeclarationScope.latestLV.kt:415 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/testsWithStdLib/properties/backingField/explicitBackingFieldDeclarationScope.latestLV.kt:418 x1
 FN UNSAFE_CALL compiler/testData/diagnostics/tests/collectionLiterals/cfg/varIsMutatedInLambdaInCL.latestLV.kt:1283 x1
-FN UNSAFE_IMPLICIT_INVOKE_CALL compiler/testData/diagnostics/testsWithStdLib/smartcasts/invokeRecieverUnsafe.kt:117 x1
 FN WRONG_NUMBER_OF_TYPE_ARGUMENTS compiler/testData/diagnostics/tests/callableReference/companionBlockInInnerClass.kt:486 x1
 FN WRONG_NUMBER_OF_TYPE_ARGUMENTS compiler/testData/diagnostics/tests/callableReference/generic/innerConstructors.kt:464 x1
 FN WRONG_NUMBER_OF_TYPE_ARGUMENTS compiler/testData/diagnostics/tests/callableReference/generic/innerConstructors.kt:477 x1
@@ -2851,7 +2850,6 @@ FP UNSAFE_CALLABLE_REFERENCE compiler/testData/diagnostics/tests/callableReferen
 FP UNSAFE_CALLABLE_REFERENCE compiler/testData/diagnostics/tests/callableReference/nullableMarkAndStatics/companionExtensions.kt:189 x1
 FP UNSAFE_CALLABLE_REFERENCE compiler/testData/diagnostics/tests/callableReference/nullableMarkAndStatics/companionExtensions.kt:205 x1
 FP UNSAFE_CALLABLE_REFERENCE compiler/testData/diagnostics/tests/callableReference/nullableMarkAndStatics/companionExtensions.kt:222 x1
-FP UNSAFE_IMPLICIT_INVOKE_CALL compiler/testData/diagnostics/testsWithStdLib/smartcasts/unsoundSmartcast.kt:792 x1
 FP WRONG_NUMBER_OF_TYPE_ARGUMENTS compiler/testData/diagnostics/tests/callableReference/generic/staticsAndCompanionMembers/companionExtensions.kt:277 x1
 FP WRONG_NUMBER_OF_TYPE_ARGUMENTS compiler/testData/diagnostics/tests/callableReference/generic/staticsAndCompanionMembers/companionExtensions.kt:303 x1
 FP WRONG_NUMBER_OF_TYPE_ARGUMENTS compiler/testData/diagnostics/tests/callableReference/generic/staticsAndCompanionMembers/companionExtensions.kt:403 x1
