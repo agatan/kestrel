@@ -362,7 +362,11 @@ impl<'a> Evaluator<'_, 'a> {
             return NotEvaluated(Failure::KClassLiteralOfTypeParameterError, e.expr.source);
         }
         let mut t = argument.ty().map(|t| self.expanded(t));
-        let is_error = t.is_none_or(|t| t.is_error());
+        // `coneType is ConeErrorType -> NotConst` (an unresolved class or a type alias to one).
+        if t.is_some_and(|t| t.is_error()) {
+            return NotEvaluated(Failure::NotConst, e.expr.source);
+        }
+        let is_error = t.is_none();
         if !is_error {
             while let Some(x) = t.filter(|x| x.class_id() == Some(standard_class_ids().array)) {
                 match x.type_arguments().first().and_then(|p| p.type_or_none()) {

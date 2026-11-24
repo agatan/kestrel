@@ -1,0 +1,2 @@
+error: 6:10 [ANNOTATION_ARGUMENT_MUST_BE_CONST] Annotation argument must be a compile-time constant.
+error: 6:10 [UNRESOLVED_REFERENCE] Unresolved reference 'MissingEvent'.
