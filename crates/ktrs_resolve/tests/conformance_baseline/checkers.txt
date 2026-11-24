@@ -111,8 +111,6 @@ FN NO_CONSTRUCTOR compiler/testData/diagnostics/tests/diagnostics/supertypeIniti
 FN NO_CONSTRUCTOR compiler/testData/diagnostics/tests/traitWithRequired/traitSupertypeList.kt:159 x1
 FN NO_ELSE_IN_WHEN compiler/testData/diagnostics/tests/sealed/sealedJavaClassEnabled.kt:123 x1
 FN NO_ELSE_IN_WHEN compiler/testData/diagnostics/tests/sealed/sealedJavaClassEnabled.kt:44 x1
-FN NO_ELSE_IN_WHEN compiler/testData/diagnostics/tests/when/ExhaustiveEnumIs.kt:409 x1
-FN NO_ELSE_IN_WHEN compiler/testData/diagnostics/tests/when/ExhaustiveEnumMixed.kt:470 x1
 FN NO_REFLECTION_IN_CLASS_PATH compiler/testData/diagnostics/testsWithStdLib/reflection/noReflectionInClassPath.kt:631 x1
 FN NO_SET_METHOD compiler/testData/diagnostics/tests/assigningAssignments.kt:208 x1
 FN NO_SET_METHOD compiler/testData/diagnostics/tests/inference/pcla/regresssions/exponentialErrorsInCSInitial.kt:650 x1
@@ -315,7 +313,6 @@ FP DEPRECATION_ERROR compiler/testData/diagnostics/tests/deprecated/kt82555/star
 FP EXPOSED_SUPER_CLASS compiler/testData/diagnostics/tests/cyclicHierarchy/kotlinJavaCycle.kt:11 x1
 FP EXPOSED_SUPER_CLASS compiler/testData/diagnostics/tests/cyclicHierarchy/kotlinJavaKotlinCycle.kt:16 x1
 FP EXPOSED_SUPER_INTERFACE compiler/testData/diagnostics/tests/cyclicHierarchy/javaKotlinJavaCycle.kt:15 x1
-FP ILLEGAL_RESTRICTED_SUSPENDING_FUNCTION_CALL compiler/testData/diagnostics/testsWithStdLib/restrictSuspension/contextParameters.kt:642 x1
 FP INITIALIZER_TYPE_MISMATCH compiler/testData/diagnostics/tests/when/whenAndLambdaWithExpectedType.kt:928 x1
 FP INVISIBLE_REFERENCE compiler/testData/diagnostics/tests/dynamicTypes/withInvisibleSynthesized.kt:63 x1
 FP INVISIBLE_REFERENCE compiler/testData/diagnostics/tests/exhaustiveness/negative/inheritorNameClashesWithBase.kt:405 x1
@@ -327,8 +324,6 @@ FP MISSING_DEPENDENCY_CLASS compiler/testData/diagnostics/tests/tooLargeFunction
 FP NAMED_ARGUMENTS_NOT_ALLOWED compiler/testData/diagnostics/tests/dynamicTypes/withInvisibleSynthesized.kt:123 x1
 FP NAMED_ARGUMENTS_NOT_ALLOWED compiler/testData/diagnostics/tests/dynamicTypes/withInvisibleSynthesized.kt:98 x1
 FP NO_REFLECTION_IN_CLASS_PATH compiler/testData/diagnostics/testsWithStdLib/reflection/noReflectionInClassPath.kt:621 x1
-FP REDUNDANT_ELSE_IN_WHEN compiler/testData/diagnostics/tests/exceptions/expectedSomeTypesOnBranchForWhenExpressionOfErroneousType.kt:143 x1
-FP REDUNDANT_ELSE_IN_WHEN compiler/testData/diagnostics/tests/generics/RawTypeInIsPattern.kt:291 x1
 FP RETURN_TYPE_MISMATCH compiler/testData/diagnostics/tests/functionLiterals/return/kt66534.kt:1100 x1
 FP RETURN_TYPE_MISMATCH compiler/testData/diagnostics/tests/functionLiterals/return/kt66534.kt:2138 x1
 FP RETURN_TYPE_MISMATCH compiler/testData/diagnostics/tests/functionLiterals/return/kt66534.kt:2219 x1

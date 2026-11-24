@@ -13,7 +13,6 @@ use ktrs_sema::name::ClassId;
 use ktrs_sema::standard::standard_class_ids;
 use ktrs_sema::symbols::{CallableKind, ClassLikeKind, ClassSymbol};
 use ktrs_sema::types::{TypeId, TypeKind};
-use ktrs_sema::typesystem::checker::AbstractTypeChecker;
 use ktrs_sema::typesystem::type_utils as tu;
 use ktrs_sema::typesystem::LanguageFeature;
 
@@ -394,7 +393,8 @@ impl BodyResolver {
                 _ => {}
             }
         }
-        checked.into_iter().any(|ct| AbstractTypeChecker::is_subtype_of_ctx(self.ctx, converted, ct, false))
+        // `isSubtypeOf(it, session)`: error types are not equal to anything.
+        checked.into_iter().any(|ct| self.ctx.is_subtype_of_types(converted, ct, false))
     }
 
     /// `collectAllSubclassesIfSealed`: the non-sealed leaves of a sealed hierarchy.
