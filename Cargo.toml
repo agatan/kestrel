@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/*", "examples/*"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 license = "Apache-2.0"
 
@@ -12,12 +12,13 @@ debug = 1
 lto = "fat"
 codegen-units = 1
 
-# Fully optimized distribution build: `cargo build --profile dist`.
+# Fully optimized distribution build: `cargo build --profile dist`. Keeps unwinding (no
+# `panic = "abort"`): `ktrs check` isolates a panic to the file that caused it
+# (`catch_unwind` per file), which an aborting profile would turn into a process abort.
 [profile.dist]
 inherits = "release"
 lto = "fat"
 codegen-units = 1
-panic = "abort"
 debug = 0
 
 [profile.bench]

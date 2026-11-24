@@ -9,7 +9,26 @@ permissions:
   contents: read
 
 jobs:
+  # The tag must name the version the workspace (Cargo.toml) declares.
+  verify-version:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Tag matches the workspace version
+        run: |
+          version=$(python3 -I -c "import tomllib; print(tomllib.load(open('Cargo.toml', 'rb'))['workspace']['package']['version'])")
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "tag $GITHUB_REF_NAME does not match [workspace.package] version $version in Cargo.toml" >&2
+            exit 1
+          fi
+
+  # The same gate as a pull request: unit and integration tests, the conformance ratchets and the
+  # Gradle plugin tests. Nothing is built for release, let alone published, before it passes.
+  test:
+    uses: ./.github/workflows/ci.yml
+
   build:
+    needs: [verify-version, test]
     strategy:
       fail-fast: false
       matrix:
