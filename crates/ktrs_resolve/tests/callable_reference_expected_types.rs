@@ -116,6 +116,22 @@ fun use() {
     assert_eq!(errors(source), Vec::<(String, String)>::new());
 }
 
+/// A member of a star-projected LHS is a copy in the scope of the captured type; its default
+/// values are found through the overridden original in that same scope (the scope of its
+/// dispatch receiver type `B<Captured(*)>`).
+#[test]
+fn references_with_defaults_on_star_projected_receivers_are_adapted() {
+    let source = r#"class B<T> {
+    fun foo(x: Int, y: String = ""): String = "$x$y"
+}
+fun <T> use() {
+    val a: B<T>.(Int) -> String = B<*>::foo
+    val b: (B<String>, Int) -> String = B<*>::foo
+}
+"#;
+    assert_eq!(errors(source), Vec::<(String, String)>::new());
+}
+
 #[test]
 fn reference_resolution_errors_are_reported() {
     let source = r#"class Host
