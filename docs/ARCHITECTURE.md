@@ -64,7 +64,8 @@ across the projects of a process, so binary dependencies are deserialized once p
 - `ktrs_lint` — lint engine (detekt config/suppression/reporting semantics) and rule ports of
   detekt rule sets and the ktlint wrapper.
 - `ktrs_conformance` — reader for upstream diagnostic test data; sharded conformance runs.
-- `ktrs` — CLI: `parse`, `lint` (`--model` lints the inputs of detekt tasks), `check --model`.
+- `ktrs` — CLI: `check [project-dir]` (type check + lint of the exported model), `lint <paths>`
+  (no project), `headers` (experimental). The model comes from the Gradle task `ktrsCheck`/`ktrsModel`.
 
 ## Lint configuration (detekt 2 and detekt 1.x)
 
@@ -183,10 +184,14 @@ reads them from disk. KSP adds `build/generated/ksp/<sourceSet>/{kotlin,java}` t
 task's sources, but the task's file list contains them only after `ksp<SourceSet>Kotlin` ran.
 The model export therefore records these directories (`kspOutputDirs`) for projects applying
 `com.google.devtools.ksp`, and ktrs lists their files every time it loads the model.
-`ktrs check` runs a compilation's `ksp<SourceSet>Kotlin` task through Gradle when a file it had
-generated (listed in the model) is missing, and all KSP tasks with `--generate` (after edits that
-change what KSP generates); without them references to generated declarations are reported as
-unresolved, as kotlinc would without KSP.
+
+The `ktrs` CLI never starts Gradle or KSP itself, and `ktrs check` has no option to generate
+sources. Generation is the job of the Gradle task: `./gradlew ktrsCheck` runs the source
+generators (the build dependencies of the compile tasks' sources, KSP included) before it exports
+the model and calls `ktrs check`; `-Pktrs.skipGenerators` skips them. After an edit that changes
+what KSP generates, re-run `ktrsCheck` (or the `ksp<SourceSet>Kotlin` task); `ktrs check` alone
+reads whatever generated files are on disk, and references to declarations that were never
+generated are reported as unresolved, as kotlinc would without KSP.
 
 ## Experimental JVM declaration headers
 
@@ -218,4 +223,4 @@ Output is staged and replaces the directory only on success; `.ktrs-headers.json
 ownership so stale classes are removed and unrelated files are never overwritten.
 
 `crates/ktrs/tests/headers_conformance.rs` is the ignored oracle against Kotlin 2.4.21
-`-Xheader-mode` (see STATUS for numbers and gaps).
+`-Xheader-mode` (numbers and gaps: the headers sections of [HISTORY.md](HISTORY.md)).
