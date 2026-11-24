@@ -73,7 +73,7 @@ pub fn resolve_lhs_as_type(host: &dyn ResolutionHost, reference: ExprRef) -> Opt
         .iter()
         .enumerate()
         .map(|(i, p)| match type_arguments.get(i) {
-            Some(t) => Projection::Invariant(*t),
+            Some(t) => *t,
             None if is_local && !matches!(p.data().owner.get(), Some(ktrs_sema::symbols::TypeParamOwner::Class(_) | ktrs_sema::symbols::TypeParamOwner::TypeAlias(_))) => {
                 Projection::Invariant(TypeId::type_parameter(*p, false))
             }

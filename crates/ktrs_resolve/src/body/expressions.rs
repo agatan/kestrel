@@ -1336,9 +1336,8 @@ impl BodyResolver {
             ExprKind::ResolvedQualifier(q) => {
                 let r = self.xref(lhs);
                 crate::calls::ResolutionHost::mark_qualifier_not_used_as_expression(self, r);
-                // `lhs.typeArguments`: the arguments written on the qualifier. The qualifier carries
-                // the resolved ones unless one of them is a star or placeholder projection
-                // (`qualifier_type_arguments`); then the written ones are read.
+                // `lhs.typeArguments`: the arguments written on the qualifier (the resolved ones
+                // the qualifier carries, else the written type refs).
                 let written_type = |t: ktrs_sema::hir::TypeRefId| self.arena.type_ref(t).ty.unwrap_or_else(|| TypeId::error(ErrorKind::Other("type argument".into())));
                 let written = || -> Args {
                     q.type_argument_refs

@@ -255,8 +255,9 @@ pub struct ResolvedQualifier {
     pub symbol: Option<ClassSymbol>,
     /// The expanded class when `symbol` is a type alias, otherwise `symbol`.
     pub expanded_class: Option<ClassSymbol>,
-    /// Explicit type arguments of the qualifier (`A<Int>::foo`).
-    pub type_arguments: Vec<TypeId>,
+    /// Explicit type arguments of the qualifier (`A<Int>::foo`, `A<in T>::foo`, `A<*>::foo`); a
+    /// placeholder `_` is an invariant error type (`ConePlaceholderProjectionInQualifierResolution`).
+    pub type_arguments: Vec<ktrs_sema::types::Projection>,
     /// The resolved type: the object type, the companion type, `Unit` for packages and
     /// classes without companion (with `isUsedAsExpression` semantics left to body resolution).
     pub resolved_type: TypeId,

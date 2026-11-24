@@ -280,7 +280,7 @@ fn map_type_arguments(host: &mut dyn ResolutionHost, candidate: &Candidate, sink
         *candidate.type_argument_mapping.borrow_mut() = if raw_member {
             let ctx = host.session().ctx;
             TypeArgumentMapping::Mapped(
-                params.iter().map(|p| TypeArgument::Type { ty: ctx.intersect_types(ctx.get_upper_bounds(*p)), source: ktrs_sema::hir::Source::NONE }).collect(),
+                params.iter().map(|p| TypeArgument::Type { ty: ctx.intersect_types(ctx.get_upper_bounds(*p)), variance: ktrs_sema::types::Variance::Invariant, source: ktrs_sema::hir::Source::NONE }).collect(),
             )
         } else {
             TypeArgumentMapping::NoExplicitArguments
@@ -371,7 +371,7 @@ fn create_fresh_type_variable_substitutor(host: &mut dyn ResolutionHost, candida
     for (index, p) in params.iter().enumerate() {
         let v = TypeId::of(TypeKind::TypeVariable { var: fresh[index], nullable: false });
         match arguments.get(index) {
-            Some(TypeArgument::Type { ty, source: _ }) => {
+            Some(TypeArgument::Type { ty, .. }) => {
                 let t = ctx.fully_expanded_type(type_preserving_flexibility_wrt_type_variable(host, *ty, *p));
                 let element = super::atoms::element_of(super::ExprRef(u32::MAX - 1 - index as u32));
                 candidate.system().add_equality_constraint(v, t, ConstraintPosition::ExplicitTypeParameter { type_argument: element });

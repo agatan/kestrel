@@ -188,6 +188,7 @@ impl BodyResolver {
                 TypeProjectionRef::Placeholder(s) => TypeArgument::Placeholder { source: s },
                 TypeProjectionRef::Invariant(t, s) | TypeProjectionRef::In(t, s) | TypeProjectionRef::Out(t, s) => TypeArgument::Type {
                     ty: self.arena.type_ref(t).ty.unwrap_or_else(|| TypeId::error(ErrorKind::Other("type argument".into()))),
+                    variance: projection_ref_variance(&a),
                     source: s,
                 },
             })
@@ -844,7 +845,7 @@ impl BodyResolver {
                     .iter()
                     .take(own)
                     .map(|a| match a.type_or_none() {
-                        Some(ty) => crate::calls::call_info::TypeArgument::Type { ty, source: Source::NONE },
+                        Some(ty) => crate::calls::call_info::TypeArgument::Type { ty, variance: ktrs_sema::types::Variance::Invariant, source: Source::NONE },
                         None => crate::calls::call_info::TypeArgument::Star { source: Source::NONE },
                     })
                     .collect()
@@ -1121,6 +1122,7 @@ impl BodyResolver {
                 TypeProjectionRef::Placeholder(s) => TypeArgument::Placeholder { source: s },
                 TypeProjectionRef::Invariant(t, s) | TypeProjectionRef::In(t, s) | TypeProjectionRef::Out(t, s) => TypeArgument::Type {
                     ty: self.arena.type_ref(t).ty.unwrap_or_else(|| TypeId::error(ErrorKind::Other("type argument".into()))),
+                    variance: projection_ref_variance(&a),
                     source: s,
                 },
             })
@@ -1735,7 +1737,7 @@ impl ResolutionHost for BodyResolver {
             is_nullable_lhs_for_callable_reference: false,
             resolved_lhs_type_for_callable_reference: None,
             resolved_to_companion_object: q.resolved_to_companion_object,
-            type_arguments: q.type_arguments.iter().map(|t| Projection::Invariant(*t)).collect(),
+            type_arguments: q.type_arguments.clone(),
             type_argument_refs: Default::default(),
             non_fatal_diagnostics,
             error,
@@ -1980,4 +1982,13 @@ impl BodyResolver {
     /// Callable kinds of local variables (for the `ArgumentKind` import).
     #[allow(unused)]
     fn _kinds(_: ArgumentKind, _: CallableKind) {}
+}
+
+/// The variance of a written type projection (`FirTypeProjectionWithVariance.variance`).
+fn projection_ref_variance(a: &TypeProjectionRef) -> ktrs_sema::types::Variance {
+    match a {
+        TypeProjectionRef::In(..) => ktrs_sema::types::Variance::In,
+        TypeProjectionRef::Out(..) => ktrs_sema::types::Variance::Out,
+        _ => ktrs_sema::types::Variance::Invariant,
+    }
 }

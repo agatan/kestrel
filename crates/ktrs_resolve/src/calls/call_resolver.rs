@@ -15,7 +15,7 @@ use ktrs_sema::hir::{ClassKind, Source};
 use ktrs_sema::name::{FqName, Name};
 use ktrs_sema::symbols::{CallableKind, ClassLikeKind, ClassSymbol};
 use ktrs_sema::typesystem::type_utils as tu;
-use ktrs_sema::types::{TypeId, TypeKind};
+use ktrs_sema::types::{Projection, TypeId, TypeKind};
 
 use crate::inference::model::position::CandidateApplicability;
 use crate::tower_data::TowerScope;
@@ -599,22 +599,26 @@ pub(crate) fn qualifier_receiver(host: &dyn ResolutionHost, receiver: Option<Exp
     }
 }
 
-/// `qualifiedAccess.typeArguments` as qualifier type arguments. Star and placeholder projections
-/// are not representable in `ResolvedQualifier.type_arguments`: such a qualifier keeps no
-/// arguments (star projections when used as the type LHS of a callable reference).
-fn qualifier_type_arguments(type_arguments: &[super::call_info::TypeArgument]) -> Vec<TypeId> {
-    let args: Option<Vec<TypeId>> = type_arguments
+/// `qualifiedAccess.typeArguments` as qualifier type arguments (`buildResolvedQualifier`): a
+/// placeholder projection becomes an invariant error type.
+fn qualifier_type_arguments(type_arguments: &[super::call_info::TypeArgument]) -> Vec<Projection> {
+    use super::call_info::TypeArgument;
+    use ktrs_sema::types::Variance;
+    type_arguments
         .iter()
-        .map(|a| match a {
-            super::call_info::TypeArgument::Type { ty, .. } => Some(*ty),
-            _ => None,
+        .map(|a| match *a {
+            TypeArgument::Type { ty, variance: Variance::Invariant, .. } => Projection::Invariant(ty),
+            TypeArgument::Type { ty, variance: Variance::In, .. } => Projection::In(ty),
+            TypeArgument::Type { ty, variance: Variance::Out, .. } => Projection::Out(ty),
+            TypeArgument::Star { .. } => Projection::Star,
+            // `ConePlaceholderProjectionInQualifierResolution`
+            TypeArgument::Placeholder { .. } => Projection::Invariant(TypeId::error(ktrs_sema::types::ErrorKind::Other("Type argument inference is not supported for qualifier resolution".into()))),
         })
-        .collect();
-    args.unwrap_or_default()
+        .collect()
 }
 
 /// `buildResolvedQualifierForClass(symbol, source, explicitParent, typeArguments)`.
-pub fn build_resolved_qualifier_for_class(host: &dyn ResolutionHost, symbol: ClassSymbol, source: Source, explicit_parent: Option<ExprRef>, type_arguments: Vec<TypeId>) -> ResolvedQualifier {
+pub fn build_resolved_qualifier_for_class(host: &dyn ResolutionHost, symbol: ClassSymbol, source: Source, explicit_parent: Option<ExprRef>, type_arguments: Vec<Projection>) -> ResolvedQualifier {
     let class_id = symbol.class_id();
     let (resolved_type, accessed_object_symbol, resolved_to_companion_object, can_be_value) = type_for_qualifier(host, Some(symbol));
     ResolvedQualifier {
@@ -661,7 +665,7 @@ fn package_qualifier(package: FqName, source: Source, explicit_parent: Option<Ex
 /// qualifier carry `ConeVisibilityError`), else `continueQualifierInPackage(ROOT, name)`: a
 /// top-level package, or (KT-72173, as K1) a class of the root package without import when the
 /// access is a receiver (`Root.f()`).
-pub fn resolve_root_part_of_qualifier(host: &dyn ResolutionHost, name: Name, source: Source, type_arguments: Vec<TypeId>, is_used_as_receiver: bool) -> Option<(ResolvedQualifier, CandidateApplicability)> {
+pub fn resolve_root_part_of_qualifier(host: &dyn ResolutionHost, name: Name, source: Source, type_arguments: Vec<Projection>, is_used_as_receiver: bool) -> Option<(ResolvedQualifier, CandidateApplicability)> {
     let s = host.session();
     let context = host.tower_data_context();
     let containing: Vec<ClassSymbol> = host
@@ -758,7 +762,7 @@ fn continue_qualifier_in_package(
     name: Name,
     source: Source,
     explicit_parent: Option<ExprRef>,
-    type_arguments: Vec<TypeId>,
+    type_arguments: Vec<Projection>,
 ) -> Option<(ResolvedQualifier, CandidateApplicability)> {
     let s = host.session();
     let package = parent.child(name);
@@ -778,7 +782,7 @@ pub fn continue_qualifier(
     receiver_expr: ExprRef,
     name: Name,
     source: Source,
-    type_arguments: Vec<TypeId>,
+    type_arguments: Vec<Projection>,
 ) -> Option<(ResolvedQualifier, CandidateApplicability)> {
     let s = host.session();
     match receiver.expanded_class.or(receiver.symbol) {
