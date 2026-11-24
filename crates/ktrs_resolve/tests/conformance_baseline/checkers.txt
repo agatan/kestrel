@@ -25,7 +25,6 @@ FN DATA_CLASS_COPY_VISIBILITY_WILL_BE_CHANGED_WARNING compiler/testData/diagnost
 FN DATA_CLASS_INVISIBLE_COPY_USAGE_WARNING compiler/testData/diagnostics/tests/dataClassNonPublicConstructor/deprecationPhase1_warning.kt:830 x1
 FN DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE compiler/testData/diagnostics/tests/delegatedProperty/inference/genericMethods.kt:123 x1
 FN DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE compiler/testData/diagnostics/tests/delegatedProperty/inference/successfulProvideDelegateLeadsToRedGetValue.kt:89 x1
-FN DEPRECATION compiler/testData/diagnostics/tests/deprecated/genericConstructorUsage.kt:173 x1
 FN DEPRECATION compiler/testData/diagnostics/tests/syntheticExtensions/javaProperties/Deprecated.kt:238 x1
 FN DEPRECATION compiler/testData/diagnostics/tests/syntheticExtensions/javaProperties/Deprecated.kt:320 x1
 FN DEPRECATION compiler/testData/diagnostics/tests/syntheticExtensions/javaProperties/Deprecated.kt:402 x1
@@ -297,7 +296,6 @@ FN WRONG_MODIFIER_CONTAINING_DECLARATION compiler/testData/diagnostics/tests/ann
 FN WRONG_MODIFIER_TARGET compiler/testData/diagnostics/tests/invalidAnnotation.kt:248 x1
 FP CANNOT_CHANGE_ACCESS_PRIVILEGE_WARNING compiler/testData/diagnostics/tests/intersectedVisibilitiesPropertyAccessorsAdditionalWarnigns.kt:487 x1
 FP CONST_VAL_WITH_NON_CONST_INITIALIZER compiler/testData/diagnostics/tests/modifiers/const/kt57802.kt:153 x1
-FP DEPRECATION compiler/testData/diagnostics/tests/deprecated/genericConstructorUsage.kt:173 x1
 FP DEPRECATION compiler/testData/diagnostics/tests/deprecated/javaDeprecatedHidden.kt:23 x1
 FP DEPRECATION compiler/testData/diagnostics/tests/deprecated/javaDeprecatedHidden.kt:94 x1
 FP DEPRECATION compiler/testData/diagnostics/tests/j+k/specialBuiltIns/securityProvider.kt:90 x1

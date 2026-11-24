@@ -230,7 +230,12 @@ impl BodyResolver {
             },
             NamedReference::WithCandidate(c) => {
                 let name = c.call_info.name;
-                let source = self.callee_name_source(id).map(|(_, s)| s).unwrap_or(Source::NONE);
+                // `reference.source`: the callee's (a delegated constructor call's super or this
+                // reference has the source of its callee expression).
+                let source = match self.callee_of(id) {
+                    Some(Reference::Super { source, .. } | Reference::This { source, .. }) if matches!(self.kind(id), ExprKind::DelegatedConstructorCall { .. }) => *source,
+                    _ => self.callee_name_source(id).map(|(_, s)| s).unwrap_or(Source::NONE),
+                };
                 let cid = ktrs_sema::hir::CandidateId(self.calls.candidates.len() as u32);
                 self.calls.candidates.push(c.clone());
                 self.calls.candidate_of.insert(r, c.clone());
