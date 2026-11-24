@@ -880,6 +880,31 @@ pub enum ResolvedReferenceKind {
     Callable,
 }
 
+/// `InaccessibleReceiverKind`.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum InaccessibleReceiverKind {
+    /// `SecondaryConstructor`: `this` in secondary constructor parameter defaults and delegated
+    /// calls while ImprovedResolutionInSecondaryConstructors is disabled. It produces applicable
+    /// candidates (kotlinc reports INSTANCE_ACCESS_BEFORE_SUPER_CALL in a checker).
+    SecondaryConstructor,
+    /// `OuterClassOfNonInner`.
+    OuterClassOfNonInner,
+    /// `ClassHeader`: `this` in a class header (supertype calls, primary constructor defaults).
+    /// Unlabeled `this` skips it, so in an anonymous object's supertype call it is the
+    /// enclosing receiver.
+    ClassHeader,
+}
+
+impl InaccessibleReceiverKind {
+    /// `producesApplicableCandidate`.
+    pub fn produces_applicable_candidate(self) -> bool {
+        match self {
+            InaccessibleReceiverKind::SecondaryConstructor => true,
+            InaccessibleReceiverKind::OuterClassOfNonInner | InaccessibleReceiverKind::ClassHeader => false,
+        }
+    }
+}
+
 /// `FirThisOwnerSymbol`: what `this` is bound to.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum ThisOwner {
@@ -1322,8 +1347,9 @@ pub enum ExprKind {
     FunctionTypeConversion { expression: ExprId, kind: FunctionConversionKind },
     /// `FirResolvedReifiedParameterReference` (`T` in `T::class`).
     ResolvedReifiedParameterReference { param: TypeParamId },
-    /// `FirInaccessibleReceiverExpression`.
-    InaccessibleReceiver { bound: ThisOwner },
+    /// `FirInaccessibleReceiverExpression`: the expression of an inaccessible implicit receiver
+    /// (`InaccessibleImplicitReceiverValue.computeExpression`).
+    InaccessibleReceiver { bound: ThisOwner, kind: InaccessibleReceiverKind },
     /// `FirIntegerLiteralOperatorCall` marker: `call` is the `Call` node of an operator on
     /// integer literals (`1 + 2`), whose type is an integer literal operator type until
     /// approximation.

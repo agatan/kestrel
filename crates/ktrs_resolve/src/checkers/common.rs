@@ -65,6 +65,7 @@ fn expression_checkers() -> ExpressionCheckers {
         annotation_call: vec![annotation_arguments::annotation_expression_checker, opt_in::opt_in_annotation_call_checker],
         call: vec![super::expression::named_vararg::named_vararg_checker],
         collection_literal: vec![super::expression::collection_literal::unsupported_collection_literal_checker],
+        inaccessible_receiver: vec![super::expression::receiver_access_before_super_call::receiver_access_before_super_call_checker],
         ..Default::default()
     }
 }

@@ -681,7 +681,7 @@ impl<'a> Dumper<'a> {
             }
             ExprKind::FunctionTypeConversion { expression, kind } => format!("<{kind:?}>({})", self.expr(a, *expression)),
             ExprKind::ResolvedReifiedParameterReference { param } => format!("R|{}|", param.name()),
-            ExprKind::InaccessibleReceiver { bound } => format!("<inaccessible {bound:?}>"),
+            ExprKind::InaccessibleReceiver { bound, kind } => format!("<inaccessible {bound:?} {kind:?}>"),
             ExprKind::IntegerLiteralOperatorCall { call } => self.expr(a, *call),
             ExprKind::CollectionLiteral { elements } => {
                 let el: Vec<String> = elements.iter().map(|x| self.expr(a, *x)).collect();

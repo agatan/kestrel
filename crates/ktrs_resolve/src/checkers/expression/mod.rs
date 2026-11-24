@@ -41,6 +41,7 @@ pub mod polymorphic_signature;
 pub mod prefix_and_suffix;
 pub mod private_to_this;
 pub mod reassignment;
+pub mod receiver_access_before_super_call;
 pub mod recursive_problem;
 pub mod type_in_lhs_of_callable_reference;
 pub mod type_mismatch;
