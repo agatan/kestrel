@@ -389,7 +389,6 @@ FP CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/pcl
 FP CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/pcla/regresssions/exponentialErrorsInCSInitial.kt:358 x1
 FP CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/pcla/stubTypes/stubTypeReceiverRestriction.kt:1094 x1
 FP CANNOT_INFER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/pcla/stubTypes/stubTypeReceiverRestriction.kt:1258 x1
-FP CYCLIC_INHERITANCE_HIERARCHY compiler/testData/diagnostics/tests/cyclicHierarchy/cyclicHierarchy.kt:78 x1
 FP FUNCTION_EXPECTED compiler/testData/diagnostics/tests/companionExtensions/implicitInvokeLfDisabled.kt:626 x1
 FP FUNCTION_EXPECTED compiler/testData/diagnostics/tests/delegatedProperty/withInvokes.kt:396 x1
 FP INACCESSIBLE_OUTER_CLASS_RECEIVER compiler/testData/diagnostics/testsWithStdLib/problems/KJKComplexHierarchyNestedLoop.kt:62 x1
@@ -400,7 +399,6 @@ FP NAMED_PARAMETER_NOT_FOUND compiler/testData/diagnostics/tests/noValueForParam
 FP NONE_APPLICABLE compiler/testData/diagnostics/tests/inference/pcla/regresssions/exponentialErrorsInCSInitial.kt:1670 x1
 FP NO_VALUE_FOR_PARAMETER compiler/testData/diagnostics/tests/dynamicTypes/withInvisibleSynthesized.kt:81 x1
 FP NO_VALUE_FOR_PARAMETER compiler/testData/diagnostics/tests/noValueForParameterOfLambda.kt:452 x1
-FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/cyclicHierarchy/cyclicHierarchy.kt:382 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/delegatedProperty/withInvokes.kt:412 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/diagnostics/recursiveProblemWithSyntaxError.kt:55 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/headerMode/anonymousObjects.kt:171 x1

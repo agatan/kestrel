@@ -1959,7 +1959,6 @@ FP CANNOT_INFER_VALUE_PARAMETER_TYPE compiler/testData/diagnostics/testsWithStdL
 FP CANNOT_INFER_VALUE_PARAMETER_TYPE compiler/testData/diagnostics/testsWithStdLib/flatMapWithReverseOrderLegacy.kt:220 x1
 FP CANNOT_INFER_VALUE_PARAMETER_TYPE compiler/testData/diagnostics/testsWithStdLib/inference/subAtomAlreadyInitialized.kt:102 x1
 FP CANNOT_INFER_VALUE_PARAMETER_TYPE compiler/testData/diagnostics/testsWithStdLib/inference/subAtomAlreadyInitialized2.latestLV.kt:362 x1
-FP CYCLIC_INHERITANCE_HIERARCHY compiler/testData/diagnostics/tests/cyclicHierarchy/cyclicHierarchy.kt:78 x1
 FP EXPECTED_PARAMETER_TYPE_MISMATCH compiler/testData/diagnostics/tests/collectionLiterals/stdlibTypes/trickyCases/twoUpperBounds.kt:262 x1
 FP EXPECTED_PARAMETER_TYPE_MISMATCH compiler/testData/diagnostics/tests/collectionLiterals/stdlibTypes/trickyCases/twoUpperBounds.kt:282 x1
 FP EXPECTED_PARAMETER_TYPE_MISMATCH compiler/testData/diagnostics/tests/collectionLiterals/stdlibTypes/trickyCases/twoUpperBounds.kt:329 x1
@@ -2749,7 +2748,6 @@ FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/contextSensitiveReso
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/contextSensitiveResolutionUsingExpectedType/typePosition/typeParametersComplex.kt:973 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/contextSensitiveResolutionUsingExpectedType/typePosition/unsupportedTypePosition.kt:905 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/contextSensitiveResolutionUsingExpectedType/typePosition/unsupportedTypePosition.kt:961 x1
-FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/cyclicHierarchy/cyclicHierarchy.kt:382 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/delegatedProperty/withInvokes.kt:412 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/destructuring/nameBasedDestructuringJavaInteropShortForm.kt:1466 x1
 FP UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/destructuring/nameBasedDestructuringJavaInteropShortForm.kt:1515 x1
