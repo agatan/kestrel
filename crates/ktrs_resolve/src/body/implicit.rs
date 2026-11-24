@@ -469,28 +469,64 @@ pub fn array_element_type(t: &BodyResolver, ty: TypeId) -> Option<TypeId> {
 /// of `extractLambdaInfoFromFunctionType`).
 pub struct LambdaInfo {
     pub receiver: Option<TypeId>,
+    /// The types of the declared value parameters (the coerced first one excluded), or the
+    /// expected parameter types when the lambda declares none (`it`).
     pub parameters: Vec<TypeId>,
     pub return_type: TypeId,
     pub kind: FunctionTypeKind,
+    /// `coerceFirstParameterToExtensionReceiver`: `{ x: T -> }` is the `T.() -> V` expected.
+    pub coerce_first_parameter_to_extension_receiver: bool,
 }
 
-/// `extractLambdaInfoFromFunctionType` (without call position, `allowCoercionToExtensionReceiver`).
+/// `extractLambdaInfoFromFunctionType` without a call position
+/// (`allowCoercionToExtensionReceiver = true`, `returnTypeVariable = null`).
 pub fn extract_lambda_info_from_function_type(t: &BodyResolver, expected: TypeId, f: &AnonymousFunctionDecl) -> Option<LambdaInfo> {
+    use crate::calls::stages::function_types as ft;
+    let ctx = t.ctx;
     let ty = t.fully_expanded_type(expected).lower_bound_if_flexible();
     let class = ty.class_id()?;
     let kind = FunctionTypeKind::of_class_id(class)?;
     let kind = if kind.is_reflect_type() { kind.non_reflect_kind() } else { kind };
-    let args: Vec<TypeId> = ty.type_arguments().iter().map(|a| a.type_or_none().unwrap_or(t.builtin_types().nullable_any)).collect();
-    let (ret, inputs) = args.split_last()?;
-    let context_count = ty.attrs().context_function_type_params as usize;
-    let inputs = &inputs[context_count.min(inputs.len())..];
-    let is_extension = ty.attrs().flags & attr_flags::EXTENSION_FUNCTION_TYPE != 0;
-    let (mut receiver, mut parameters) = if is_extension && !inputs.is_empty() { (Some(inputs[0]), inputs[1..].to_vec()) } else { (None, inputs.to_vec()) };
-    // Coercion of the first parameter to the extension receiver and back.
-    if f.receiver.is_none() && f.has_explicit_parameter_list && receiver.is_some() && f.value_parameters.len() == parameters.len() + 1 {
-        parameters.insert(0, receiver.take().expect("receiver"));
-    }
-    Some(LambdaInfo { receiver, parameters, return_type: *ret, kind })
+    let declared_receiver = f.receiver.as_ref().and_then(|r| t.arena.type_ref(r.type_ref).ty);
+    let receiver = if f.is_lambda { ft::receiver_type(ctx, ty) } else { declared_receiver };
+    let context_count = if f.is_lambda { ft::context_parameter_number(ty) } else { f.context_parameters.len() };
+    let including_receiver = ft::value_parameter_types_including_receiver(ctx, ty);
+    let is_extension = ctx.is_extension_function_type(ty);
+    let to_drop = usize::from(receiver.is_some() && is_extension) + context_count;
+    let expected_parameters: Vec<TypeId> = including_receiver.iter().skip(to_drop).map(|t| ft::remove_parameter_name_annotation(*t)).collect();
+    let declared: Vec<(ktrs_sema::name::Name, Option<TypeId>)> = f
+        .value_parameters
+        .iter()
+        .map(|p| {
+            let d = t.arena.decl(*p);
+            let ty = match &d.kind {
+                DeclKind::ValueParameter(vp) => t.arena.type_ref(vp.type_ref).ty,
+                _ => None,
+            };
+            (d.name, ty)
+        })
+        .collect();
+    let mut coerce = false;
+    let parameters = if f.is_lambda && !f.has_explicit_parameter_list && expected_parameters.len() < 2 {
+        expected_parameters
+    } else {
+        if f.is_lambda && is_extension && including_receiver.len() == declared.len() {
+            // Before 2.4 only when the first declared parameter type is the extension receiver type.
+            if t.supports(LanguageFeature::LexicographicVariableReadinessCalculation) || declared.first().and_then(|d| d.1) == including_receiver.first().copied() {
+                coerce = true;
+            }
+        }
+        declared[usize::from(coerce)..]
+            .iter()
+            .enumerate()
+            .map(|(i, (name, declared))| {
+                declared
+                    .or_else(|| expected_parameters.get(i).copied())
+                    .unwrap_or_else(|| TypeId::error(ErrorKind::CannotInferValueParameterType { parameter: Some(*name), top_level_lambda: false }))
+            })
+            .collect()
+    };
+    Some(LambdaInfo { receiver, parameters, return_type: ft::return_type(ctx, ty), kind, coerce_first_parameter_to_extension_receiver: coerce })
 }
 
 /// `RECURSIVE` / `TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM` cone diagnostic for an error type

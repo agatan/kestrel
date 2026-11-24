@@ -201,6 +201,7 @@ impl BodyResolver {
                 TypeProjectionRef::Placeholder(s) => TypeArgument::Placeholder { source: s },
                 TypeProjectionRef::Invariant(t, s) | TypeProjectionRef::In(t, s) | TypeProjectionRef::Out(t, s) => TypeArgument::Type {
                     ty: self.arena.type_ref(t).ty.unwrap_or_else(|| TypeId::error(ErrorKind::Other("type argument".into()))),
+                    variance: projection_ref_variance(&a),
                     source: s,
                 },
             })
@@ -257,7 +258,12 @@ impl BodyResolver {
             },
             NamedReference::WithCandidate(c) => {
                 let name = c.call_info.name;
-                let source = self.callee_name_source(id).map(|(_, s)| s).unwrap_or(Source::NONE);
+                // `reference.source`: the callee's (a delegated constructor call's super or this
+                // reference has the source of its callee expression).
+                let source = match self.callee_of(id) {
+                    Some(Reference::Super { source, .. } | Reference::This { source, .. }) if matches!(self.kind(id), ExprKind::DelegatedConstructorCall { .. }) => *source,
+                    _ => self.callee_name_source(id).map(|(_, s)| s).unwrap_or(Source::NONE),
+                };
                 let cid = ktrs_sema::hir::CandidateId(self.calls.candidates.len() as u32);
                 self.calls.candidates.push(c.clone());
                 self.calls.candidate_of.insert(r, c.clone());
@@ -876,7 +882,7 @@ impl BodyResolver {
                     .iter()
                     .take(own)
                     .map(|a| match a.type_or_none() {
-                        Some(ty) => crate::calls::call_info::TypeArgument::Type { ty, source: Source::NONE },
+                        Some(ty) => crate::calls::call_info::TypeArgument::Type { ty, variance: ktrs_sema::types::Variance::Invariant, source: Source::NONE },
                         None => crate::calls::call_info::TypeArgument::Star { source: Source::NONE },
                     })
                     .collect()
@@ -1153,6 +1159,7 @@ impl BodyResolver {
                 TypeProjectionRef::Placeholder(s) => TypeArgument::Placeholder { source: s },
                 TypeProjectionRef::Invariant(t, s) | TypeProjectionRef::In(t, s) | TypeProjectionRef::Out(t, s) => TypeArgument::Type {
                     ty: self.arena.type_ref(t).ty.unwrap_or_else(|| TypeId::error(ErrorKind::Other("type argument".into()))),
+                    variance: projection_ref_variance(&a),
                     source: s,
                 },
             })
@@ -1342,8 +1349,15 @@ impl BodyResolver {
 
 
 
-    /// `ImplicitValue.computeExpression()`: an implicit `this` receiver expression.
+    /// `ImplicitValue.computeExpression()`: an implicit `this` receiver expression, or an
+    /// inaccessible receiver expression for an inaccessible receiver.
     pub fn implicit_receiver_expression_of(&mut self, v: &ImplicitValueRef) -> ExprId {
+        if let crate::tower_data::ImplicitValueKind::Inaccessible(kind) = v.kind {
+            let bound = super::expressions::this_owner(v.bound_symbol);
+            let e = self.alloc(Source::NONE, ExprKind::InaccessibleReceiver { bound, kind }, Some(v.ty()));
+            self.implicit_values_of.insert(self.xref(e), v.clone());
+            return e;
+        }
         let bound = Some(super::expressions::this_owner(v.bound_symbol));
         let callee = Reference::BoundThis(Box::new(ktrs_sema::hir::BoundThis { label: None, bound, is_implicit: true, diagnostic: None, source: v.source }));
         let e = self.alloc(Source::NONE, ExprKind::QualifiedAccess { callee, explicit_receiver: None, type_arguments: Vec::new().into(), resolved: None }, Some(v.ty()));
@@ -1634,6 +1648,7 @@ impl ResolutionHost for BodyResolver {
                 K::ThisReceiver { implicit_value: self.implicit_values_of.get(&r).cloned(), is_implicit: t.is_implicit, bound: t.bound }
             }
             ExprKind::QualifiedAccess { callee: Reference::This { .. }, .. } => K::ThisReceiver { implicit_value: None, is_implicit: false, bound: None },
+            ExprKind::InaccessibleReceiver { bound, .. } => K::ThisReceiver { implicit_value: self.implicit_values_of.get(&r).cloned(), is_implicit: true, bound: Some(*bound) },
             ExprKind::QualifiedAccess { callee: Reference::Super { .. }, .. } => K::SuperReceiver,
             ExprKind::Literal { value, .. } => K::Literal {
                 rendered_value: match value {
@@ -1791,7 +1806,7 @@ impl ResolutionHost for BodyResolver {
             is_nullable_lhs_for_callable_reference: false,
             resolved_lhs_type_for_callable_reference: None,
             resolved_to_companion_object: q.resolved_to_companion_object,
-            type_arguments: q.type_arguments.iter().map(|t| Projection::Invariant(*t)).collect(),
+            type_arguments: q.type_arguments.clone(),
             type_argument_refs: Default::default(),
             non_fatal_diagnostics,
             error,
@@ -1849,9 +1864,17 @@ impl ResolutionHost for BodyResolver {
             Some(ExplicitReceiver::Expr(e)) => Some(self.expr_of_ref(e)),
             _ => None,
         };
-        let source = self.e(self.expr_of_ref(request.call_site.expr())).source;
+        // `fakeSourceForImplicitInvokeCallReceiver`: the source of the call's callee reference
+        // (`f` of `f()`), for the access and its reference.
+        let call = self.expr_of_ref(request.call_site.expr());
+        let callee_source = match self.callee_of(call) {
+            Some(Reference::Named { source, .. } | Reference::WithCandidate { source, .. } | Reference::ResolvedNamed { source, .. } | Reference::ConeError { source, .. }) => *source,
+            Some(Reference::ResolvedError(e)) => e.source,
+            _ => self.e(call).source,
+        };
+        let source = callee_source.with_kind(ktrs_sema::hir::Desugaring::ImplicitInvokeCall);
         let access = self.alloc(
-            source.with_kind(ktrs_sema::hir::Desugaring::ImplicitInvokeCall),
+            source,
             ExprKind::QualifiedAccess { callee: Reference::Named { name, source }, explicit_receiver: explicit, type_arguments: Vec::new().into(), resolved: None },
             None,
         );
@@ -2042,4 +2065,13 @@ impl BodyResolver {
     /// Callable kinds of local variables (for the `ArgumentKind` import).
     #[allow(unused)]
     fn _kinds(_: ArgumentKind, _: CallableKind) {}
+}
+
+/// The variance of a written type projection (`FirTypeProjectionWithVariance.variance`).
+fn projection_ref_variance(a: &TypeProjectionRef) -> ktrs_sema::types::Variance {
+    match a {
+        TypeProjectionRef::In(..) => ktrs_sema::types::Variance::In,
+        TypeProjectionRef::Out(..) => ktrs_sema::types::Variance::Out,
+        _ => ktrs_sema::types::Variance::Invariant,
+    }
 }

@@ -195,10 +195,10 @@ impl ScopeSession {
             let origin = if class_fir_dispatch_receiver != class { SyntheticKind::FakeOverride } else { SyntheticKind::SubstitutionOverrideCallSite };
             ClassSubstitutionScope::new(self, basic_scope, substitutor, dispatch_receiver_type, skip_private_members, is_from_expect_class, member_owner, origin)
         };
-        if substitutor.has_captured_types() {
-            // Every capture is a fresh type: such keys never repeat (see `ScopeSubstitutor`).
-            return build(substitutor);
-        }
+        // Substitutors with captured types are cached too: a capture is fresh, but the dispatch
+        // receiver type of a member of such a scope (`B<Captured(*)>`) is scoped again with the
+        // same captured types, and gets the same scope with the same member copies
+        // (`ConeSubstitutionScopeKey`).
         let key = SubstitutionScopeKey {
             class,
             dispatch_receiver_class: class_fir_dispatch_receiver.class_id(),

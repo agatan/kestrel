@@ -221,12 +221,21 @@ impl SourceProvider {
 
     fn register_classifier_with_id(&mut self, file: &HirFile, d: DeclId, id: ClassId, syms: &mut FileSymbols) -> ClassSymbol {
         let decl = file.decl(d);
-        let DeclKind::TypeAlias { type_parameters, .. } = &decl.kind else {
+        let DeclKind::TypeAlias { type_parameters, outer_type_parameters, .. } = &decl.kind else {
             return self.register_classifier(file, d, syms);
         };
         let mut data = ClassData::new(id, self.origin(file.id, d), ClassLikeKind::TypeAlias);
-        data.type_parameters = self.alloc_type_params(file, type_parameters, syms);
-        let tps = data.type_parameters.clone();
+        let mut all = self.alloc_type_params(file, type_parameters, syms).into_vec();
+        let own = all.len();
+        for r in outer_type_parameters {
+            let (DeclRef::File(tp) | DeclRef::Local(tp)) = *r;
+            match syms.get(tp) {
+                Some(DeclSymbol::TypeParameter(id)) => all.push(id),
+                other => unreachable!("outer type parameter {tp:?} resolved to {other:?}"),
+            }
+        }
+        data.type_parameters = all.into_boxed_slice();
+        let tps = data.type_parameters[..own].to_vec();
         let sym = ClassSymbol::alloc(data);
         Self::set_owner(&tps, TypeParamOwner::TypeAlias(sym));
         syms.decl_symbols[d.idx()] = Some(DeclSymbol::Class(sym));

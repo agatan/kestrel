@@ -589,6 +589,13 @@ fn report(ctx: &CheckerContext<'_>, arena: Arena<'_>, c: Collector, container_is
         if is_primary(d) && symbols.iter().all(|s| is_primary(*s)) {
             continue;
         }
+        // `isExpectAndNonExpect`: an `expect` declaration and its `actual` in one module.
+        if let [single] = symbols[..] {
+            if is_expect(ctx, d) != is_expect(ctx, single) {
+                reporter.report(source, "EXPECT_AND_ACTUAL_IN_THE_SAME_MODULE", vec![declaration_name(d)]);
+                continue;
+            }
+        }
         let factory = if d.is_function_like() {
             "CONFLICTING_OVERLOADS"
         } else if matches!(d, Conflicting::Class(_)) && container_is_file && symbols.iter().any(|s| matches!(s, Conflicting::Class(_))) {
@@ -628,6 +635,22 @@ fn source_of_class(ctx: &CheckerContext<'_>, k: ClassSymbol) -> Option<ktrs_sema
 }
 
 /// `FirDiagnosticRenderers.SYMBOL`.
+/// `resolvedStatus?.isExpect == true`.
+fn is_expect(ctx: &CheckerContext<'_>, s: Conflicting) -> bool {
+    match s {
+        Conflicting::Class(k) => ctx.r.class_status(k).has(status_flags::EXPECT),
+        Conflicting::Callable(c) | Conflicting::AliasConstructor(_, c) => c.data().status.get().is_some_and(|st| st.has(status_flags::EXPECT)),
+    }
+}
+
+/// `DECLARATION_NAME` of a conflicting declaration.
+fn declaration_name(s: Conflicting) -> String {
+    match s {
+        Conflicting::Class(k) => k.class_id().short_name().as_str().to_string(),
+        Conflicting::Callable(c) | Conflicting::AliasConstructor(_, c) => c.name().as_str().to_string(),
+    }
+}
+
 fn render(ctx: &CheckerContext<'_>, s: Conflicting) -> String {
     let sym = match s {
         Conflicting::Callable(c) | Conflicting::AliasConstructor(_, c) => crate::checkers::context::Sym::Callable(c),

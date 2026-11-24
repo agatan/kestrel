@@ -45,6 +45,7 @@ fn declaration_checkers() -> DeclarationCheckers {
             conflicts::conflicts_file_checker,
             conflicts::package_conflicts_with_classifier_checker,
             deprecation::deprecated_import_checker,
+            super::expression::large_arity::too_large_function_import_checker,
             property_initialization::top_level_properties_checker,
             super::types::platform_class_mapped::platform_class_mapped_to_kotlin_imports_checker,
         ],
@@ -183,6 +184,7 @@ fn expression_checkers() -> ExpressionCheckers {
         callable_reference_access: vec![
             super::expression::callable_reference::callable_reference_checker,
             super::expression::type_in_lhs_of_callable_reference::type_in_lhs_of_callable_reference_checker,
+            super::expression::large_arity::large_arity_function_callable_reference_checker,
         ],
         property_access_expression: vec![super::expression::qualifiers::property_access_type_arguments_checker],
         qualified_access_expression: vec![
@@ -258,6 +260,7 @@ fn expression_checkers() -> ExpressionCheckers {
             opt_in::opt_in_annotation_call_checker,
         ],
         call: vec![super::expression::named_vararg::named_vararg_checker],
+        inaccessible_receiver: vec![super::expression::receiver_access_before_super_call::receiver_access_before_super_call_checker],
         collection_literal: vec![super::expression::collection_literal::unsupported_collection_literal_checker],
         ..Default::default()
     }

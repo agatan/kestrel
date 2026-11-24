@@ -264,7 +264,7 @@ impl<'e> TestHost<'e> {
                     arguments.push(CallArgument { expr: ae, kind: if is_trailing { ArgumentKind::TrailingLambda } else { ArgumentKind::Positional }, source: Source::NONE });
                 }
                 let e = self.alloc(ExprKind::Other { candidate: None }, None);
-                let type_arguments: Rc<[TypeArgument]> = type_args.iter().map(|t| TypeArgument::Type { ty: self.parse_type(t), source: Source::NONE }).collect();
+                let type_arguments: Rc<[TypeArgument]> = type_args.iter().map(|t| TypeArgument::Type { ty: self.parse_type(t), variance: ktrs_sema::types::Variance::Invariant, source: Source::NONE }).collect();
                 let origin = if matches!(*name, "getValue" | "setValue" | "provideDelegate") { CallOrigin::Operator } else { CallOrigin::Regular };
                 let init = CallInfoInit {
                     call_site: CallSite::FunctionCall { expr: e, origin, is_implicit_invoke: false, is_call_with_explicit_receiver: recv.is_some() },

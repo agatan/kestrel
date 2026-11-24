@@ -358,6 +358,9 @@ fn owner_class(decl: Decl) -> Option<ClassId> {
 
 fn package_of(decl: Decl) -> FqName {
     match decl {
+        // The setter of a synthetic property (`FirSyntheticPropertyAccessor`) has the package
+        // of its property, which is that of the original accessors' class.
+        Decl::Setter { member: s, is_synthetic: true, .. } => member_scopes::original_or_self(s).data().id.package,
         Decl::Callable(s) | Decl::Setter { member: s, .. } => s.data().id.package,
         Decl::Class(c) => c.class_id().package(),
     }
@@ -490,14 +493,20 @@ fn star_projected(host: &dyn ResolutionHost, class: ClassId, nullable: bool) -> 
 }
 
 /// `isSubclassOf(ownerLookupTag, isStrict = false)`.
+/// `class` is a containing class of the use site: its own supertypes are looked up
+/// (`lookupSuperTypes` of the symbol), not those of the class its id resolves to, which for a
+/// redeclared class is the first declaration.
 fn is_subclass_of(host: &dyn ResolutionHost, class: ClassSymbol, owner: ClassId) -> bool {
     if class.class_id() == owner {
         return true;
     }
-    let ctx = host.session().ctx;
+    let s = host.session();
+    let ctx = s.ctx;
     let Some(owner_star) = star_projected(host, owner, false) else { return false };
-    let Some(class_star) = star_projected(host, class.class_id(), false) else { return false };
-    ctx.is_subtype_of_types(class_star, owner_star, false)
+    s.resolver.supertypes(class).iter().any(|t| {
+        let expanded = ctx.fully_expanded_type(*t).lower_bound_if_flexible();
+        expanded.class_id().is_some_and(|id| id == owner || star_projected(host, id, false).is_some_and(|sup| ctx.is_subtype_of_types(sup, owner_star, false)))
+    })
 }
 
 /// `canSeeProtectedMemberOf(usedSymbol, containingDeclarationOfUseSite, dispatchReceiver, ...)`.

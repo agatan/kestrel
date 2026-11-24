@@ -540,9 +540,12 @@ impl JavaOverridabilityRules {
         }
     }
 
-    /// `isOriginallyFromJava`: the unwrapped declaration is an enhanced Java member.
+    /// `isOriginallyFromJava`: the unwrapped declaration is an enhanced Java member (every Java
+    /// member seen in a scope is one upstream, `FirDeclarationOrigin.Enhancement`; here the
+    /// members of JDK classes reached through mapped Kotlin classes have the Java origin only).
     fn is_originally_from_java(s: CallableSymbol) -> bool {
-        enhanced_member_info(unwrap_fake_overrides(s)).is_some()
+        let unwrapped = unwrap_fake_overrides(s);
+        enhanced_member_info(unwrapped).is_some() || unwrapped.data().origin.is_java()
     }
 }
 

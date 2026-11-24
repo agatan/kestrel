@@ -312,7 +312,7 @@ pub enum ExplicitReceiver {
 pub enum TypeArgument {
     /// `FirTypeProjectionWithVariance` (variance is meaningless for call type arguments and
     /// reported by checkers).
-    Type { ty: TypeId, source: Source },
+    Type { ty: TypeId, variance: ktrs_sema::types::Variance, source: Source },
     /// `FirPlaceholderProjection` (`_`).
     Placeholder { source: Source },
     /// `FirStarProjection`.

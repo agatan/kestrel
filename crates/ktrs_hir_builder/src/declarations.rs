@@ -1023,13 +1023,14 @@ impl Builder<'_> {
                 let expanded = b.to_fir_or_error_type(type_alias.type_reference(t));
                 let annotations = b.extract_annotations(type_alias);
                 let type_parameters = b.convert_type_parameters(type_alias);
+                let outer_type_parameters = if modifiers.has(Modifiers::INNER) || is_local { b.append_outer_type_parameters(false) } else { Vec::new() };
                 b.decl(Decl {
                     source,
                     name,
                     origin: DeclOrigin::Source,
                     modifiers,
                     annotations: annotations.into(),
-                    kind: DeclKind::TypeAlias { type_parameters, expanded, is_local },
+                    kind: DeclKind::TypeAlias { type_parameters, outer_type_parameters, expanded, is_local },
                 })
             })
         })
