@@ -1,15 +1,7 @@
 # FP/FN/CRASH lines of the conformance suite (scripts/ci/conformance_ratchet.py); `key xCOUNT`.
 FN ABSTRACT_CLASS_MEMBER_NOT_IMPLEMENTED compiler/testData/diagnostics/tests/j+k/missingTypeOfParameterInFakeOverride_2.kt:64 x1
-FN ANNOTATION_ARGUMENT_MUST_BE_CONST compiler/testData/diagnostics/tests/annotations/cycleAnnotationOnProperty.kt:169 x1
-FN ANNOTATION_ARGUMENT_MUST_BE_CONST compiler/testData/diagnostics/tests/annotations/cycleAnnotationOnPropertyField.kt:127 x1
-FN ANNOTATION_ARGUMENT_MUST_BE_CONST compiler/testData/diagnostics/tests/annotations/cycleAnnotationOnPropertyField.kt:276 x1
-FN ANNOTATION_ARGUMENT_MUST_BE_CONST compiler/testData/diagnostics/tests/annotations/cycleAnnotationOnPropertyFieldInsideLocalClass.kt:186 x1
 FN ANNOTATION_ARGUMENT_MUST_BE_CONST compiler/testData/diagnostics/tests/annotations/cycleAnnotationOnPropertyFieldInsideLocalClass.kt:375 x1
 FN ANNOTATION_ARGUMENT_MUST_BE_CONST compiler/testData/diagnostics/tests/annotations/cycleAnnotationOnPropertyInsideLocalClass.kt:257 x1
-FN ANNOTATION_ARGUMENT_MUST_BE_CONST compiler/testData/diagnostics/tests/delegatedProperty/delegateWithAnnotationOnAccessorWithExplicitType.kt:143 x1
-FN ANNOTATION_ARGUMENT_MUST_BE_CONST compiler/testData/diagnostics/tests/delegatedProperty/delegateWithAnnotationOnAccessorWithExplicitType.kt:163 x1
-FN ANNOTATION_ARGUMENT_MUST_BE_CONST compiler/testData/diagnostics/tests/delegatedProperty/delegateWithAnnotationOnAccessorWithImplicitType.kt:143 x1
-FN ANNOTATION_ARGUMENT_MUST_BE_CONST compiler/testData/diagnostics/tests/delegatedProperty/delegateWithAnnotationOnAccessorWithImplicitType.kt:163 x1
 FN ARGUMENT_PASSED_TWICE compiler/testData/diagnostics/tests/dynamicTypes/withInvisibleSynthesized.kt:123 x1
 FN ARGUMENT_PASSED_TWICE compiler/testData/diagnostics/tests/problems/kt53910.kt:570 x1
 FN ARGUMENT_PASSED_TWICE compiler/testData/diagnostics/tests/problems/kt53910.kt:698 x1

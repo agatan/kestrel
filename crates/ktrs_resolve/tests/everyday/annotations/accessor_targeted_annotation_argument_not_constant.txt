@@ -1,0 +1,3 @@
+error: 8:17 [ANNOTATION_ARGUMENT_MUST_BE_CONST] Annotation argument must be a compile-time constant.
+error: 11:19 [ANNOTATION_ARGUMENT_MUST_BE_CONST] Annotation argument must be a compile-time constant.
+error: 15:21 [ANNOTATION_ARGUMENT_MUST_BE_CONST] Annotation argument must be a compile-time constant.

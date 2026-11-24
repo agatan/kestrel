@@ -1217,10 +1217,21 @@ impl BodyResolver {
                 }
             }
             this.with_container(Container::Callable { symbol: sym, decl: key, kind: CallableContainerKind::PropertyAccessor }, |this| {
+                // The annotations of an accessor without a body too (`@get:A(x) val p = 0`: the
+                // raw builder moves them to the default accessor), and of the setter's parameter
+                // (`set(@A(x) value)`, `@setparam:A(x)`), as for the parameters of a function.
+                if !this.implicit_type_only {
+                    this.transform_declaration_annotations(accessor);
+                    if matches!(accessor, DeclRef::File(_)) {
+                        for &vp in &a.value_parameters {
+                            let pr = this.same_arena(accessor, vp);
+                            this.transform_declaration_annotations(pr);
+                        }
+                    }
+                }
                 if !has_body {
                     return;
                 }
-                this.transform_declaration_annotations(accessor);
                 let params = this.parameters_of(accessor, &a.value_parameters);
                 // `withLabelAndReceiverType(property.name, property, ...)`: the property's context
                 // parameters are implicit values of its accessors.
@@ -1305,6 +1316,10 @@ impl BodyResolver {
     /// the property type; an explicit field without a type gets the initializer's type.
     fn transform_backing_field(&mut self, property: DeclRef, r: DeclRef, field: Option<CallableSymbol>, property_type: Option<TypeId>) {
         let DeclKind::BackingField { initializer, is_default, .. } = self.decl(r).kind.clone() else { return };
+        // `@field:A(x)` and `@delegate:A(x)` (the raw builder moves them to the field).
+        if !self.implicit_type_only {
+            self.transform_declaration_annotations(r);
+        }
         let field_type = field.and_then(|f| f.data().return_type.get().copied());
         let initializer_type = initializer.map(|init| {
             let mode = ResolutionMode::with_expected_type_or_independent(field_type.or(property_type));
