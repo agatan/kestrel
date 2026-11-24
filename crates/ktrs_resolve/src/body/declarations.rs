@@ -1601,17 +1601,23 @@ impl BodyResolver {
         self.with_dfa(|dfa, h| dfa.enter_anonymous_function_expression(h, er, dk));
         let info = expected.and_then(|t| super::implicit::extract_lambda_info_from_function_type(self, t, &f));
         // `receiverParameter?.takeIf { it.typeRef !is FirImplicitTypeRef } ?: atom.receiverType`
+        // (not when the first parameter is coerced to the receiver).
         let declared_receiver = f.receiver.as_ref().and_then(|r| self.arena.type_ref(r.type_ref).ty);
-        let receiver = declared_receiver.or_else(|| info.as_ref().and_then(|i| i.receiver));
+        let receiver = declared_receiver.or_else(|| info.as_ref().filter(|i| !i.coerce_first_parameter_to_extension_receiver).and_then(|i| i.receiver));
         let mut params: Vec<TypeId> = Vec::new();
         let mut value_parameters = f.value_parameters.clone();
-        if f.value_parameters.is_empty() && !f.has_explicit_parameter_list && f.is_lambda {
-            if let Some(i) = &info {
-                if i.parameters.len() == 1 {
-                    let it = self.create_it_parameter(d, i.parameters[0]);
-                    value_parameters.push(it);
-                }
+        // `obtainValueParametersFromResolvedLambdaAtom`: `it`, or the atom's parameter types
+        // (with the coerced receiver first).
+        let mut expected_parameters: Vec<TypeId> = Vec::new();
+        if let Some(i) = &info {
+            if f.value_parameters.is_empty() && i.parameters.len() == 1 {
+                let it = self.create_it_parameter(d, i.parameters[0]);
+                value_parameters.push(it);
             }
+            if i.coerce_first_parameter_to_extension_receiver {
+                expected_parameters.push(i.receiver.expect("coercion to an extension function type, but no receiver found"));
+            }
+            expected_parameters.extend(i.parameters.iter().copied());
         }
         for (i, p) in value_parameters.iter().enumerate() {
             let declared = match &self.arena.decls[p.idx()].kind {
@@ -1619,7 +1625,7 @@ impl BodyResolver {
                 _ => None,
             };
             let t = declared
-                .or_else(|| info.as_ref().and_then(|inf| inf.parameters.get(i).copied()))
+                .or_else(|| expected_parameters.get(i).copied())
                 // `ConeCannotInferValueParameterType.readableDescriptionAsTypeConstructor`.
                 .unwrap_or_else(|| TypeId::error(ErrorKind::Other(format!("Unknown type for value parameter {}", self.arena.decls[p.idx()].name.as_str()).into())));
             if let Some(LocalSymbol::Callable(s)) = self.local_symbol(*p) {
