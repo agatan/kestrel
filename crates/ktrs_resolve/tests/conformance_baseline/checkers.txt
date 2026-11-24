@@ -77,7 +77,6 @@ FN INFERENCE_ERROR compiler/testData/diagnostics/tests/kt56877.kt:1039 x1
 FN INFERENCE_ERROR compiler/testData/diagnostics/tests/kt56877.kt:573 x1
 FN INFERENCE_ERROR compiler/testData/diagnostics/testsWithStdLib/contracts/fromSource/bad/callsInPlace/contractAndImplicitTypeInterdependency1.kt:202 x1
 FN INFERENCE_ERROR compiler/testData/diagnostics/testsWithStdLib/contracts/fromSource/bad/callsInPlace/contractAndImplicitTypeInterdependency2.kt:280 x1
-FN INITIALIZER_TYPE_MISMATCH compiler/testData/diagnostics/testsWithStdLib/properties/backingField/explicitBackingFieldTypeVarianceProblem.kt:211 x1
 FN INVISIBLE_REFERENCE compiler/testData/diagnostics/tests/typealias/privateInFile.kt:48 x1
 FN INVISIBLE_REFERENCE compiler/testData/diagnostics/tests/visibility/exposedSupertype.kt:461 x1
 FN INVISIBLE_REFERENCE compiler/testData/diagnostics/tests/visibility/privateDeclarationInAnotherFile.kt:46 x1
@@ -379,4 +378,3 @@ VERDICT missed-error compiler/testData/diagnostics/tests/j+k/samByProjectedType/
 VERDICT missed-error compiler/testData/diagnostics/tests/jvm/inline/wrongInlineTarget.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/multimodule/inaccessibleAnnotationInInferredReturnType.kt x1
 VERDICT missed-error compiler/testData/diagnostics/tests/receiverResolutionInDelegatedConstructor.kt x1
-VERDICT missed-error compiler/testData/diagnostics/testsWithStdLib/properties/backingField/explicitBackingFieldTypeVarianceProblem.kt x1

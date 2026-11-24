@@ -75,16 +75,23 @@ fn symbol_if_invisible_access(ctx: &CheckerContext<'_>, e: &ExprNode<'_>) -> Opt
 
 /// `isPrivateToThis`.
 fn is_private_to_this(ctx: &CheckerContext<'_>, symbol: CallableSymbol, class: ClassSymbol) -> bool {
+    // KT-68636: the generated `copy` of a data class is never private to this.
+    if crate::checkers::expression::data_class_copy::is_data_class_copy_of(ctx, symbol, class) {
+        return false;
+    }
+    is_private_to_this_by_signature(ctx.r, ctx.session, symbol, class)
+}
+
+/// `isPrivateToThis` of a symbol that is no data class `copy`: a member of a class with variant
+/// type parameters whose signature uses them against their variance.
+pub(crate) fn is_private_to_this_by_signature(r: &crate::session::Resolver, session: ktrs_sema::symbols::SessionId, symbol: CallableSymbol, class: ClassSymbol) -> bool {
     if symbol.kind() == CallableKind::Constructor {
         return false;
     }
     if class.data().type_parameters.iter().all(|p| p.variance() == Variance::Invariant) {
         return false;
     }
-    // KT-68636: the generated `copy` of a data class is never private to this.
-    if crate::checkers::expression::data_class_copy::is_data_class_copy_of(ctx, symbol, class) {
-        return false;
-    }
+    let ctx = (r, session);
     let signature = crate::calls::symbol_utils::signature(symbol);
     if signature.receiver.is_some_and(|t| contradicts_with(ctx, t, Variance::In)) {
         return true;
@@ -118,11 +125,11 @@ fn opposite(v: Variance) -> Variance {
 }
 
 /// `ConeKotlinType.contradictsWith(requiredVariance)`.
-fn contradicts_with(ctx: &CheckerContext<'_>, t: TypeId, required: Variance) -> bool {
+fn contradicts_with(ctx: (&crate::session::Resolver, ktrs_sema::symbols::SessionId), t: TypeId, required: Variance) -> bool {
     match t.kind() {
         TypeKind::TypeParameter { param, .. } => !allows_position(param.variance(), required),
         TypeKind::Class { class, args, .. } => {
-            let Some(class_like) = ctx.r.class_like(ctx.session, *class) else { return false };
+            let Some(class_like) = ctx.0.class_like(ctx.1, *class) else { return false };
             let params = &class_like.data().type_parameters;
             for (idx, argument) in args.iter().enumerate() {
                 let Some(param) = params.get(idx) else { continue };

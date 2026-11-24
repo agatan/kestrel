@@ -48,6 +48,26 @@ impl ExprRefTable {
 pub type ExprRefs = RefCell<ExprRefTable>;
 
 impl BodyResolver {
+    /// `isPrivateToThisInvisibleAccess(access, symbolFromSmartCast = field)`: a private field
+    /// that is private to `this` (its type uses a variant type parameter of its class against
+    /// the variance), accessed on a dispatch receiver other than that class' `this`.
+    fn is_private_to_this_invisible_access(&self, body: Option<BodyId>, dispatch_receiver: Option<ExprId>, field: CallableSymbol) -> bool {
+        let Some(receiver) = dispatch_receiver else { return false };
+        if crate::visibility::callable_visibility(self.r, field) != ktrs_sema::hir::Visibility::Private {
+            return false;
+        }
+        let Some(class) = crate::member_scopes::containing_class_lookup_tag(field).and_then(|id| self.r.class_like(self.session, id)) else { return false };
+        if !crate::checkers::expression::private_to_this::is_private_to_this_by_signature(self.r, self.session, crate::member_scopes::unwrap_fake_overrides(field), class) {
+            return false;
+        }
+        let Some(arena) = self.arena_of(body) else { return false };
+        let mut receiver = receiver;
+        while let Some(ExprKind::SmartCast { original, .. }) = arena.exprs.get(receiver.idx()).map(|e| &e.kind) {
+            receiver = *original;
+        }
+        !matches!(arena.exprs.get(receiver.idx()).map(|e| &e.kind), Some(ExprKind::QualifiedAccess { callee: Reference::BoundThis(this), .. }) if this.bound == Some(ktrs_sema::hir::ThisOwner::Class(class)))
+    }
+
     /// The identity of an expression of the current arena.
     pub fn xref(&self, e: ExprId) -> ExprRef {
         self.expr_refs.borrow_mut().get(self.body_id, e)
@@ -394,9 +414,11 @@ impl DfaHost for BodyResolver {
     /// `processBackingFieldAccess` / `tryAccessExplicitFieldSymbol`: the type of the visible
     /// explicit backing field of an effectively final property, outside public-API inline
     /// functions; for a substitution or intersection override, its copy of the field (with the
-    /// substituted type). Not modeled: `isPrivateToThisInvisibleAccess`.
+    /// substituted type), unless the field is private to `this` and accessed on another
+    /// receiver (`isPrivateToThisInvisibleAccess`).
     fn explicit_backing_field_type(&self, access: ExprRef) -> Option<TypeId> {
-        let ExprKind::QualifiedAccess { callee, .. } = &self.expr_of(access)?.kind else { return None };
+        let (body, _) = self.deref_xref(access);
+        let ExprKind::QualifiedAccess { callee, resolved, .. } = &self.expr_of(access)?.kind else { return None };
         let Reference::ResolvedNamed { symbol: ResolvedSymbol::Callable(property), kind: ResolvedReferenceKind::PropertyWithExplicitBackingField { has_visible_backing_field: true }, .. } = callee else {
             return None;
         };
@@ -411,6 +433,9 @@ impl DfaHost for BodyResolver {
             return None;
         }
         let field = crate::member_scopes::explicit_backing_field_of(self.call_session().scope_session.env, *property)?;
+        if self.is_private_to_this_invisible_access(body, resolved.as_ref().and_then(|r| r.dispatch_receiver), field) {
+            return None;
+        }
         Some(super::implicit::return_type(self.phase, field))
     }
 
