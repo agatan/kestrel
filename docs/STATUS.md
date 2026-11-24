@@ -201,10 +201,8 @@ The other `t3/*` worktrees are fully merged and can be removed with their `targe
 - Give agents disjoint areas by file, and make them read `git log main..<other branches>` before
   each cause: three fixes were made twice (suite positions, JAVA_FIELD_SHADOWED_BY_KOTLIN_PROPERTY,
   `@all:`).
-- `checkers/common.rs` holds one `vec![...]` of several thousand characters per registry: every
-  two branches adding a checker conflict there. One entry per line would end it (do it while no
-  branch is open). Until then the union merge script used this week is
-  `/private/tmp/claude-501/ktrs-plan/union_registry.py` (scratch, not in the tree).
+- The checker registries (`checkers/common.rs`, `checkers/jvm.rs`) list one checker per line
+  since 2026-11-24, so branches adding checkers no longer conflict there.
 - After merging several branches, re-run the three suites on the merged tree before blessing:
   twice a merge produced false diagnostics neither branch had (`@all:` targets; a hand-merged
   `resolve_root_part_of_qualifier`).
