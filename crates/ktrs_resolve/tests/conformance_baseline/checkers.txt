@@ -3,8 +3,6 @@ FN ABSTRACT_CLASS_MEMBER_NOT_IMPLEMENTED compiler/testData/diagnostics/tests/j+k
 FN ANNOTATION_ARGUMENT_MUST_BE_CONST compiler/testData/diagnostics/tests/annotations/cycleAnnotationOnPropertyFieldInsideLocalClass.kt:375 x1
 FN ANNOTATION_ARGUMENT_MUST_BE_CONST compiler/testData/diagnostics/tests/annotations/cycleAnnotationOnPropertyInsideLocalClass.kt:257 x1
 FN ARGUMENT_PASSED_TWICE compiler/testData/diagnostics/tests/dynamicTypes/withInvisibleSynthesized.kt:123 x1
-FN ARGUMENT_PASSED_TWICE compiler/testData/diagnostics/tests/problems/kt53910.kt:570 x1
-FN ARGUMENT_PASSED_TWICE compiler/testData/diagnostics/tests/problems/kt53910.kt:698 x1
 FN CANNOT_INFER_RECEIVER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/pcla/regresssions/exponentialErrorsInCSInitial.kt:372 x1
 FN CANNOT_INFER_RECEIVER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/pcla/regresssions/exponentialErrorsInCSInitial.kt:414 x1
 FN CANNOT_INFER_RECEIVER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/pcla/stubTypes/stubTypeReceiverRestriction.kt:1124 x1
@@ -36,8 +34,6 @@ FN DEPRECATION compiler/testData/diagnostics/testsWithStdLib/incorrectDeprecatio
 FN DEPRECATION_ERROR compiler/testData/diagnostics/tests/deprecated/javaDeprecatedHidden.kt:94 x1
 FN DEPRECATION_ERROR compiler/testData/diagnostics/testsWithStdLib/targetedBuiltIns/blackListed.kt:327 x1
 FN DEPRECATION_ERROR compiler/testData/diagnostics/testsWithStdLib/targetedBuiltIns/blackListed.kt:503 x1
-FN EMPTY_CHARACTER_LITERAL compiler/testData/diagnostics/tests/CharacterLiterals.kt:151 x1
-FN EMPTY_CHARACTER_LITERAL compiler/testData/diagnostics/tests/CharacterLiterals.kt:153 x1
 FN ERROR_SUPPRESSION compiler/testData/diagnostics/tests/suppressExposedPropertyTypeInConstructor.kt:121 x1
 FN ERROR_SUPPRESSION compiler/testData/diagnostics/tests/suppressExposedPropertyTypeInPrivateConstructor.kt:129 x1
 FN EXPRESSION_EXPECTED_PACKAGE_FOUND compiler/testData/diagnostics/testsWithStdLib/annotations/jvmPackageName/incorrectJvmPackageName.kt:21 x1
@@ -56,9 +52,7 @@ FN FUNCTION_CALL_EXPECTED compiler/testData/diagnostics/tests/testsWithJava17/ne
 FN FUNCTION_CALL_EXPECTED compiler/testData/diagnostics/testsWithStdLib/incorrectDeprecation.kt:137 x1
 FN ILLEGAL_DECLARATION_IN_WHEN_SUBJECT compiler/testData/diagnostics/tests/destructuring/destructuringInWhenSubject.kt:114 x1
 FN ILLEGAL_DECLARATION_IN_WHEN_SUBJECT compiler/testData/diagnostics/tests/destructuring/destructuringInWhenSubject.kt:276 x1
-FN ILLEGAL_SUSPEND_FUNCTION_CALL compiler/testData/diagnostics/tests/suspendConversion/overloadResolutionBySuspendModifier.kt:404 x1
 FN INAPPLICABLE_JVM_FIELD compiler/testData/diagnostics/testsWithStdLib/annotations/jvmField/jvmFieldApplicability_1_6.kt:1292 x1
-FN INCORRECT_CHARACTER_LITERAL compiler/testData/diagnostics/tests/CharacterLiterals.kt:116 x1
 FN INCORRECT_LEFT_COMPONENT_OF_INTERSECTION compiler/testData/diagnostics/tests/explicitDefinitelyNotNullableViaIntersection/notApplicable.kt:422 x1
 FN INCORRECT_LEFT_COMPONENT_OF_INTERSECTION compiler/testData/diagnostics/tests/explicitDefinitelyNotNullableViaIntersection/notApplicable.kt:465 x1
 FN INCORRECT_LEFT_COMPONENT_OF_INTERSECTION compiler/testData/diagnostics/tests/explicitDefinitelyNotNullableViaIntersection/notApplicable.kt:70 x1

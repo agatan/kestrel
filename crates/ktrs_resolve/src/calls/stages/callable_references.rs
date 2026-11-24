@@ -106,7 +106,12 @@ pub fn eager_resolve_of_callable_references(host: &mut dyn ResolutionHost, candi
 pub fn check_callable_reference_expected_type(host: &mut dyn ResolutionHost, candidate: &CandidateRef, sink: &CheckerSink<'_>) -> StageResult {
     let data = candidate.call_info.callable_reference.clone().expect("CallableReferenceInfo");
     let expected_type = data.expected_type;
-    let CandidateSymbol::Callable(symbol) = candidate.symbol() else { return Ok(()) };
+    // `candidate.symbol !is FirCallableSymbol`: the `FirErrorFunction` of an error candidate is one.
+    let symbol = match candidate.symbol() {
+        CandidateSymbol::Callable(symbol) => Some(symbol),
+        CandidateSymbol::ErrorFunction => None,
+        _ => return Ok(()),
+    };
     let explicit_is_qualifier = match candidate.call_info.explicit_receiver {
         Some(ExplicitReceiver::Expr(e)) => {
             let e = match host.expr_kind(e) {
@@ -120,7 +125,10 @@ pub fn check_callable_reference_expected_type(host: &mut dyn ResolutionHost, can
     let resulting_receiver_type = data.lhs_as_type.map(|l| l.ty).filter(|_| !explicit_is_qualifier);
     let ctx = host.session().ctx;
     let is_expected_type_reflection_type = expected_type.and_then(|t| ctx.function_type_kind(t)).is_some_and(|k| k.is_reflect_type());
-    let (raw_resulting_type, adaptation) = build_resulting_type_and_adaptation(host, symbol, resulting_receiver_type, candidate, is_expected_type_reflection_type);
+    let (raw_resulting_type, adaptation) = match symbol {
+        Some(symbol) => build_resulting_type_and_adaptation(host, symbol, resulting_receiver_type, candidate, is_expected_type_reflection_type),
+        None => error_function_resulting_type_and_adaptation(host, resulting_receiver_type, candidate, is_expected_type_reflection_type),
+    };
     if adaptation.is_some() {
         if !host.session().supports(ktrs_sema::typesystem::LanguageFeature::DisableCompatibilityModeForNewInference) {
             sink.report_diagnostic(ResolutionDiagnostic::LowerPriorityToPreserveCompatibility);
@@ -131,7 +139,9 @@ pub fn check_callable_reference_expected_type(host: &mut dyn ResolutionHost, can
     }
     let resulting_type = candidate.substitutor().substitute_or_self(ctx, raw_resulting_type);
     candidate.initialize_callable_reference_adaptation(adaptation, resulting_type);
-    if let Some(expected) = expected_type {
+    // An error candidate has no proper system (without the containing call's variables): no
+    // constraint is added for it.
+    if let (Some(expected), Some(_)) = (expected_type, symbol) {
         let position = ConstraintPosition::RegularArgument { argument: element_of(candidate.call_info.call_site.expr()) };
         candidate.system().add_subtype_constraint(resulting_type, expected, position);
     }
@@ -139,6 +149,47 @@ pub fn check_callable_reference_expected_type(host: &mut dyn ResolutionHost, can
         return sink.yield_diagnostic(ResolutionDiagnostic::InapplicableCandidate);
     }
     Ok(())
+}
+
+/// `buildResultingTypeAndAdaptation` of the `FirErrorFunction` of an error candidate: no value
+/// parameters, no receiver, an error return type. Its only possible adaptation is the coercion
+/// of that return type to `Unit` (with a suspend conversion) against an expected function type
+/// without parameters, which makes the containing call's candidate lose against those without
+/// adaptation (`hasPostponedAtomWithAdaptation`).
+fn error_function_resulting_type_and_adaptation(
+    host: &dyn ResolutionHost,
+    receiver_type: Option<TypeId>,
+    candidate: &Candidate,
+    force_reflection_type: bool,
+) -> (TypeId, Option<CallableReferenceAdaptation>) {
+    let ctx = host.session().ctx;
+    let return_type = candidate.error_symbol_type.get().expect("error candidate return type");
+    let expected = candidate.call_info.callable_reference.as_ref().and_then(|d| d.expected_type).map(|t| t.lower_bound_if_flexible());
+    let unbound = usize::from(receiver_type.is_some());
+    let adaptation = expected.and_then(|expected_type| {
+        if tu::class_id(expected_type).is_some_and(|c| c.as_string() == "kotlin/reflect/KCallable") {
+            return None;
+        }
+        let (input_types, return_expected_type) = super::super::atoms::extract_input_output_types_from_callable_reference_expected_type(host.session(), Some(expected_type))?;
+        // Any argument is too many for a function without parameters.
+        if input_types.len().checked_sub(unbound)? != 0 {
+            return None;
+        }
+        let coerce_to_unit = tu::is_unit(return_expected_type.lower_bound_if_flexible()) && !tu::is_unit(ctx.fully_expanded_type(return_type));
+        let suspend_conversion = ctx.function_type_kind(expected_type).filter(|k| !matches!(k, FunctionTypeKind::Function | FunctionTypeKind::KFunction));
+        if !coerce_to_unit && suspend_conversion.is_none() {
+            return None;
+        }
+        Some(CallableReferenceAdaptation { argument_types: Vec::new(), coercion_strategy_is_coerce_to_unit: coerce_to_unit, defaults: 0, mapped_arguments: Vec::new(), suspend_conversion })
+    });
+    let parameters: Vec<TypeId> = receiver_type.into_iter().collect();
+    let rt = match &adaptation {
+        Some(a) if a.coercion_strategy_is_coerce_to_unit => tu::standard_types().unit,
+        _ => return_type,
+    };
+    let base_kind = adaptation.as_ref().and_then(|a| a.suspend_conversion).unwrap_or(FunctionTypeKind::Function);
+    let kind = if adaptation.is_none() || force_reflection_type { base_kind.reflect_kind() } else { base_kind.non_reflect_kind() };
+    (ft::create_function_type(kind, &parameters, None, rt, &[], false), adaptation)
 }
 
 /// `buildResultingTypeAndAdaptation`.

@@ -58,9 +58,19 @@ impl ArgumentMapping {
 
 /// `MapArguments` stage.
 pub fn map_arguments_stage(host: &mut dyn ResolutionHost, candidate: &Candidate, sink: &CheckerSink<'_>) -> StageResult {
-    let CandidateSymbol::Callable(function) = candidate.symbol() else {
-        sink.report_diagnostic(ResolutionDiagnostic::HiddenCandidate);
-        return Ok(());
+    let function = match candidate.symbol() {
+        CandidateSymbol::Callable(function) => function,
+        // A `FirErrorFunction` has no value parameters: every argument is too many (and is still
+        // resolved by CheckArguments, without an expected type).
+        CandidateSymbol::ErrorFunction => {
+            let arguments: Vec<AtomRef> = candidate.call_info.arguments.iter().map(|a| create_raw_atom(host, a)).collect();
+            candidate.initialize_argument_mapping(arguments, Vec::new());
+            return Ok(());
+        }
+        _ => {
+            sink.report_diagnostic(ResolutionDiagnostic::HiddenCandidate);
+            return Ok(());
+        }
     };
     if !matches!(function.kind(), CallableKind::Function | CallableKind::Constructor | CallableKind::PropertyAccessor | CallableKind::AnonymousFunction) {
         sink.report_diagnostic(ResolutionDiagnostic::HiddenCandidate);

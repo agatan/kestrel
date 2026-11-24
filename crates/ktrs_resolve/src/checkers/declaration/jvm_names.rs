@@ -65,9 +65,14 @@ pub fn declaration_checker(
     }
 }
 
+/// `packageFqName.pathSegments()`: the names as written (`FqName.child` keeps a quoted name with
+/// a dot as one segment, while lookups compare the dotted string, which the HIR package splits).
 pub fn file_checker(ctx: &CheckerContext<'_>, reporter: &mut Reporter<'_>) {
-    for name in ctx.file.package.segments() {
-        check_name(name, ctx.file.package_source, reporter);
+    use ktrs_syntax::ast::KtFile;
+    let t = ctx.tree;
+    let Some(directive) = KtFile::root(t).and_then(|f| f.package_directive(t)) else { return };
+    for name in directive.package_names(t) {
+        check_name(Name::identifier(name.referenced_name(t)), ctx.file.package_source, reporter);
     }
 }
 

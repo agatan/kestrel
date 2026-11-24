@@ -41,6 +41,19 @@ pub struct CallState {
     pub qualifiers: FxHashMap<ExprRef, Rc<crate::calls::ResolvedQualifier>>,
     /// `containingDeclarations` for call resolution.
     pub containing_declarations: Vec<ContainingDeclaration>,
+    /// The diagnostics of the `FirErrorReferenceWithCandidate`s of error candidates (unresolved,
+    /// hidden or ambiguous calls), rendered again when their body is resolved
+    /// (`rerender_error_reference_diagnostics`).
+    pub error_reference_diagnostics: Vec<PendingErrorReferenceDiagnostic>,
+}
+
+/// A call diagnostic rendered before the arguments of its error candidate were completed.
+pub struct PendingErrorReferenceDiagnostic {
+    body: Option<ktrs_sema::hir::BodyId>,
+    id: ktrs_sema::hir::ConeDiagnosticId,
+    diagnostic: crate::calls::diagnostics::ConeCallDiagnostic,
+    source: Source,
+    call_source: Option<Source>,
 }
 
 fn candidate_symbol_to_resolved(s: CandidateSymbol) -> Option<ResolvedSymbol> {
@@ -201,6 +214,21 @@ impl BodyResolver {
         }
     }
 
+    /// Renders the ambiguity diagnostics of the error references of the current body again, in
+    /// place, once the body is resolved: kotlinc renders a `FirErrorReferenceWithCandidate`'s
+    /// diagnostic in the checkers, after the arguments of its error candidate are completed (a
+    /// named callable reference argument resolved to an error type suppresses NONE_APPLICABLE,
+    /// `containsErrorTypeForSuppressingAmbiguityError`).
+    pub(super) fn rerender_error_reference_diagnostics(&mut self) {
+        let body = self.body_id;
+        let (pending, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut self.calls.error_reference_diagnostics).into_iter().partition(|p| p.body == body);
+        self.calls.error_reference_diagnostics = rest;
+        for p in pending {
+            let rendered = self.call_cone(&p.diagnostic, p.source, p.call_source);
+            self.cone_diagnostics[p.id.idx()] = self.cone_diagnostics[rendered.idx()].clone();
+        }
+    }
+
     /// Writes a `NamedReference` into the callee of `id` (and its type).
     pub(super) fn store_named_reference(&mut self, id: ExprId, reference: NamedReference, call_source: Option<Source>) {
         self.store_named_reference_impl(id, reference, call_source, false)
@@ -240,6 +268,9 @@ impl BodyResolver {
             }
             NamedReference::Error { name, diagnostic, candidate, source } => {
                 let d = self.call_cone(&diagnostic, source, call_source);
+                if candidate_symbol_to_resolved(candidate.symbol()).is_none() && matches!(diagnostic, crate::calls::diagnostics::ConeCallDiagnostic::Ambiguity { .. }) {
+                    self.calls.error_reference_diagnostics.push(PendingErrorReferenceDiagnostic { body: self.body_id, id: d, diagnostic: diagnostic.clone(), source, call_source });
+                }
                 let cid = ktrs_sema::hir::CandidateId(self.calls.candidates.len() as u32);
                 self.calls.candidates.push(candidate.clone());
                 self.calls.candidate_of.insert(r, candidate.clone());
@@ -642,11 +673,12 @@ impl BodyResolver {
                 }
             },
             completion::results::CalleeWrite::Error { symbol, diagnostic } => {
-                // The reference to the error candidate of an unresolved name keeps its diagnostic
-                // (an unresolved `setValue` completed with the delegate session's errors stays
-                // unresolved).
-                let unresolved_name = |d: &ktrs_sema::hir::ConeDiagnosticId| matches!(&self.cone_diagnostics[d.idx()], ConeDiagnostic::Call(c) if c.is_unresolved_name);
-                let d = match previous_error.filter(|d| candidate_symbol_to_resolved(symbol).is_none() && unresolved_name(d)) {
+                // The reference to an error candidate keeps its diagnostic
+                // (`FirErrorReferenceWithCandidate.toResolvedReference()`): an unresolved
+                // `setValue` completed with the delegate session's errors stays unresolved, an
+                // ambiguous call whose error candidate has an unresolved callable reference
+                // argument stays ambiguous.
+                let d = match previous_error.filter(|_| candidate_symbol_to_resolved(symbol).is_none()) {
                     Some(d) => d,
                     None => {
                         let call_source = Some(self.e(e).source);
@@ -1182,7 +1214,24 @@ impl BodyResolver {
         match types.as_slice() {
             // Errors on the callee are reported (`ConeUnreportedDuplicateDiagnostic`).
             [] => TypeId::error(ErrorKind::Other("Unresolved super method".into())),
-            [single] => *single,
+            [single] => {
+                // `toFirResolvedTypeRef(super source)`: an unresolved supertype becomes an error
+                // type ref on `super`, reported there (`class C : Unresolved { super.f() }`).
+                if let ktrs_sema::types::TypeKind::Error { kind, .. } = single.kind() {
+                    if let ErrorKind::UnresolvedType(q) = kind.as_ref() {
+                        let unresolved = crate::calls::diagnostics::ConeCallDiagnostic::UnresolvedName { name: ktrs_sema::name::Name::new(q), operator_token: None, receiver_type: None };
+                        let id = self.call_cone(&unresolved, super_source, None);
+                        // A `ConeUnresolvedTypeQualifierError`, not a `ConeUnresolvedNameError`:
+                        // the call on `super` is still reported (`cannotBeResolved`).
+                        if let ConeDiagnostic::Call(c) = &mut self.cone_diagnostics[id.idx()] {
+                            c.is_unresolved_name = false;
+                        }
+                        self.arena.type_refs[super_type_ref.idx()].source = super_source;
+                        self.body_type_ref_errors.push((super_type_ref, id));
+                    }
+                }
+                *single
+            }
             _ => {
                 let d = ConeDiagnostic::AmbiguousSuper(types);
                 let t = self.error_type(&d);
@@ -1323,8 +1372,15 @@ impl BodyResolver {
             ExprKind::WhenSubject { .. } => {}
             _ => return id,
         }
+        self.apply_smartcast_info(id, None)
+    }
+
+    /// `components.transformExpressionUsingSmartcastInfo` (ResolveUtils.kt): the smart cast
+    /// type of `id` at the current smart cast position, without a CFG node for it; `extra_upper`
+    /// is added to the upper types of its statement.
+    fn apply_smartcast_info(&mut self, id: ExprId, extra_upper: Option<TypeId>) -> ExprId {
         let r = self.xref(id);
-        let Some(st) = self.dfa.get_type_using_smartcast_info(&*self, r) else { return id };
+        let Some(st) = self.dfa.get_type_using_smartcast_info_with_upper_type(&*self, r, extra_upper) else { return id };
         let Some(original_with_aliases) = self.ty(id) else { return id };
         let original = self.fully_expanded_type(original_with_aliases);
         if st.upper_types_stability == ktrs_sema::hir::SmartcastStability::PropertyWithGetter {
@@ -1802,7 +1858,13 @@ impl ResolutionHost for BodyResolver {
         let _ = symbol;
         self.store_named_reference(access, NamedReference::WithCandidate(c), None);
         let completed = self.complete_call(access, &ResolutionMode::RECEIVER_RESOLUTION, false);
-        let r = self.transform_expression_using_smartcast_info(completed);
+        // No CFG node for the receiver (`dataFlowAnalyzer.getTypeUsingSmartcastInfo` without
+        // `exitQualifiedAccessExpression`): the invoke may not be chosen, and the smart cast is
+        // the one before the call's arguments (`x(run { x = null }, x)` with `x!!` before).
+        // The type of an accessible explicit backing field is added to the statement, as
+        // `processBackingFieldAccess` would for the CFG node.
+        let field_type = crate::dfa::host::DfaHost::explicit_backing_field_type(&*self, self.xref(completed));
+        let r = self.apply_smartcast_info(completed, field_type);
         Some(self.xref(r))
     }
 

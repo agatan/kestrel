@@ -166,3 +166,17 @@ public interface M {
     assert!(r.contains("constructor ()"), "{r}");
     assert!(render(&s, "m/M.D").contains("deprecated-doc"));
 }
+
+/// The PSI parser takes a wildcard as the type of a parameter (not valid Java): the methods stay
+/// in the model with wildcard parameter types.
+#[test]
+fn wildcard_parameter_types() {
+    let s = session(&[(
+        "w/W.java",
+        "package w; public class W { public void foo(? x) {} public void bar(? extends String y) {} }",
+    )]);
+    let w = render(&s, "w/W");
+    assert!(w.contains("foo"), "{w}");
+    assert!(w.contains("bar"), "{w}");
+    assert!(w.contains("? extends"), "{w}");
+}

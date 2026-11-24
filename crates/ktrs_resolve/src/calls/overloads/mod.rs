@@ -388,7 +388,8 @@ fn choose_by_flags(host: &dyn ResolutionHost, candidates: Vec<CandidateRef>, fla
 fn has_postponed_atom_with_adaptation(c: &Candidate) -> bool {
     c.postponed_atoms.borrow().iter().any(|a| {
         a.as_callable_reference().is_some_and(|r| {
-            matches!(&*r.resulting_reference.borrow(), Some(super::call_resolver::NamedReference::WithCandidate(rc)) if rc.callable_reference_adaptation.borrow().is_some())
+            // `FirNamedReferenceWithCandidate`, a `FirErrorReferenceWithCandidate` included.
+            matches!(&*r.resulting_reference.borrow(), Some(super::call_resolver::NamedReference::WithCandidate(rc) | super::call_resolver::NamedReference::Error { candidate: rc, .. }) if rc.callable_reference_adaptation.borrow().is_some())
         })
     })
 }

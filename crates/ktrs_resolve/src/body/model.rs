@@ -40,12 +40,19 @@ pub fn for_each_child(kind: &ExprKind, f: &mut dyn FnMut(ExprId)) {
                 }
             }
         }
-        ExprKind::Call { explicit_receiver, arguments, resolved, .. } => {
+        ExprKind::Call { explicit_receiver, arguments, resolved, callee, .. } => {
             if let Some(r) = explicit_receiver {
                 f(*r);
             }
             match resolved.as_deref().and_then(|a| a.argument_mapping.as_ref()) {
-                Some(m) => m.iter().for_each(|a| f(a.expr)),
+                Some(m) => {
+                    m.iter().for_each(|a| f(a.expr));
+                    // `buildArgumentListForErrorCall`: the argument list of an error call keeps
+                    // the arguments mapped to no parameter (passed twice, too many).
+                    if matches!(callee, ktrs_sema::hir::Reference::ResolvedError(_) | ktrs_sema::hir::Reference::ConeError { .. } | ktrs_sema::hir::Reference::WithCandidate { error: Some(_), .. }) {
+                        arguments.iter().filter(|x| !m.iter().any(|a| a.expr == x.expr)).for_each(|x| f(x.expr));
+                    }
+                }
                 None => args(arguments, f),
             }
         }

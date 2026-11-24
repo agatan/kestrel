@@ -307,12 +307,18 @@ fn node_of(r: &Resolver, sym: ClassSymbol) -> Node {
     Node { is_type_alias, supertypes, annotations: Vec::new() }
 }
 
-/// `SupertypeComputationSession.breakLoopFor` from `root`: whether `root` is in a loop.
-fn is_in_loop(r: &Resolver, root: ClassSymbol) -> bool {
+/// `SupertypeComputationSession.breakLoopFor` from `root`: the index of the first supertype ref
+/// of `root` replaced by a loop error, `None` when `root` is in no loop. The refs are replaced
+/// while they are iterated (`classLikeDeclaration in looped` after each one's check): those
+/// checked before the loop through `root` was found are kept (`interface B : A, E` with `E`
+/// leading back to `B` keeps `A`).
+fn first_looped_supertype(r: &Resolver, root: ClassSymbol) -> Option<usize> {
     struct State {
         visited: FxHashSet<ClassSymbol>,
         looped: FxHashSet<ClassSymbol>,
         path: Vec<ClassSymbol>,
+        root: ClassSymbol,
+        root_looped_at: Option<usize>,
     }
     fn check(r: &Resolver, session: SessionId, st: &mut State, decl: Option<ClassSymbol>, was_subtyping_involved: bool, were_type_arguments_involved: bool) {
         let Some(decl) = decl else { return };
@@ -347,7 +353,11 @@ fn is_in_loop(r: &Resolver, root: ClassSymbol) -> bool {
         for a in &node.annotations {
             check(r, session, st, r.class_like(session, *a), was_subtyping_involved, were_type_arguments_involved);
         }
-        for t in &node.supertypes {
+        let is_root = st.path.len() == 1 && decl == st.root;
+        if is_root && st.looped.contains(&decl) {
+            st.root_looped_at.get_or_insert(0);
+        }
+        for (i, t) in node.supertypes.iter().enumerate() {
             // `firClassLike(session) ?: firClassLike(declaration's session)`: a supertype of a
             // dependency's class resolves in the root's session first, so a source class that
             // substitutes the dependency's class closes a loop through it
@@ -357,6 +367,9 @@ fn is_in_loop(r: &Resolver, root: ClassSymbol) -> bool {
             if !is_subtyping_involved {
                 let mut visited_types: Vec<TypeId> = Vec::new();
                 check_type_arguments(r, session, st, *t, was_subtyping_involved, &mut visited_types);
+            }
+            if is_root && st.looped.contains(&decl) {
+                st.root_looped_at.get_or_insert(i);
             }
         }
         st.path.pop();
@@ -379,9 +392,9 @@ fn is_in_loop(r: &Resolver, root: ClassSymbol) -> bool {
         }
     }
     let session = root.data().origin.session().expect("source");
-    let mut st = State { visited: FxHashSet::default(), looped: FxHashSet::default(), path: Vec::new() };
+    let mut st = State { visited: FxHashSet::default(), looped: FxHashSet::default(), path: Vec::new(), root, root_looped_at: None };
     check(r, session, &mut st, Some(root), false, false);
-    st.looped.contains(&root)
+    st.root_looped_at
 }
 
 // ----------------------------------------------------------------------------- publication
@@ -417,11 +430,11 @@ fn finalize(r: &Resolver, sym: ClassSymbol, is_alias: bool) -> Option<(Vec<TypeI
     let raw = raw_supertypes(r, sym)?;
     let session = sym.data().origin.session().expect("source");
     let file = r.source_class_decl(sym).expect("source").0.id;
-    let looped = is_in_loop(r, sym);
+    let looped_from = first_looped_supertype(r, sym);
     let mut types = Vec::with_capacity(raw.refs.len());
     let mut diagnostics = Vec::new();
-    for x in &raw.refs {
-        if looped && !x.is_implicit_builtin {
+    for (i, x) in raw.refs.iter().enumerate() {
+        if looped_from.is_some_and(|from| i >= from) && !x.is_implicit_builtin {
             let d = if is_alias { ConeDiag::RecursiveTypealiasExpansion } else { ConeDiag::LoopInSupertype };
             diagnostics.extend(cone_diag_to_diagnostic(r, session, file, x.source, &d));
             types.push(TypeId::error(ErrorKind::Other("loop in supertypes".into())));

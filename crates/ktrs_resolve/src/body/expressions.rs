@@ -376,6 +376,7 @@ impl BodyResolver {
         let result = if explicit {
             // `typeResolverTransformer.withBareTypes { transformTypeRef }`: `super<Generic>` names
             // the supertype without its arguments.
+            let (type_ref_errors, diagnostics) = (self.body_type_ref_errors.len(), self.diagnostics.len());
             let declared = self.resolve_type_ref_in_body_with_bare_types(super_type).filter(|t| !t.is_error());
             let actual = declared.and_then(|t| {
                 let t = self.fully_expanded_type(t);
@@ -388,6 +389,10 @@ impl BodyResolver {
             match actual {
                 Some(t) => t,
                 None => {
+                    // `superReference.replaceSuperTypeRef(errorTypeRef)`: the written type ref and
+                    // its errors (an unresolved type argument) are gone.
+                    self.body_type_ref_errors.truncate(type_ref_errors);
+                    self.diagnostics.truncate(diagnostics);
                     let t = TypeId::error(ErrorKind::Other("Not a super type".into()));
                     let d = self.cone(ConeDiagnostic::simple("Not a super type", DiagnosticKind::NotASupertype));
                     self.body_type_ref_errors.push((super_type, d));
@@ -468,10 +473,12 @@ impl BodyResolver {
     }
 
     /// `transformQualifiedErrorAccessExpression`.
-    pub fn transform_qualified_error_access_expression(&mut self, id: ExprId, _mode: ResolutionMode) -> ExprId {
+    /// The selector is resolved in the mode of the access (`transformSelector(this, data)`): a
+    /// lambda selector of an argument (`foo(Int.{})`) is analyzed against its parameter type.
+    pub fn transform_qualified_error_access_expression(&mut self, id: ExprId, mode: ResolutionMode) -> ExprId {
         self.transform_annotations_of(id);
         let ExprKind::QualifiedErrorAccess { receiver, selector, .. } = self.kind(id).clone() else { unreachable!() };
-        let selector = self.transform_expr(selector, ResolutionMode::ContextIndependent);
+        let selector = self.transform_expr(selector, mode);
         let receiver = self.transform_as_explicit_receiver(receiver, ResolutionMode::RECEIVER_RESOLUTION, false);
         if let ExprKind::QualifiedErrorAccess { receiver: r, selector: s, .. } = &mut self.e_mut(id).kind {
             *r = receiver;
