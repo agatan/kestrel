@@ -249,6 +249,12 @@ impl BodyResolver {
             Reference::Named { .. } => {
                 self.transform_type_arguments_of(id);
                 let transformed = self.resolve_variable_access_and_select_candidate(id, is_used_as_receiver, is_used_as_get_class_receiver, &mode);
+                // `buildResolvedQualifierForClass(..., annotations = qualifiedAccess.annotations)`.
+                if transformed != id && matches!(self.kind(transformed), ExprKind::ResolvedQualifier(_)) {
+                    if let Some(a) = self.arena.expr_annotations.get(&id).cloned() {
+                        self.arena.expr_annotations.insert(transformed, a);
+                    }
+                }
                 if self.has_candidate(transformed) {
                     self.complete_call(transformed, &mode, false)
                 } else {
