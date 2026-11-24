@@ -100,8 +100,6 @@ FN NOT_A_FUNCTION_LABEL compiler/testData/diagnostics/tests/controlStructures/ne
 FN NOT_FUNCTION_AS_OPERATOR compiler/testData/diagnostics/tests/delegatedProperty/withInvokes.kt:396 x1
 FN NOT_YET_SUPPORTED_LOCAL_INLINE_FUNCTION compiler/testData/diagnostics/tests/contextParameters/diagnostics/anonymousFunctionsWithModifiers.kt:94 x1
 FN NOT_YET_SUPPORTED_LOCAL_INLINE_FUNCTION compiler/testData/diagnostics/tests/modifiers/anonymousFunctionWithModifiersInStatementPosition.kt:48 x1
-FN NO_COMPANION_OBJECT compiler/testData/diagnostics/tests/annotations/nestedClassAsIsAsAnnotationParameter.kt:299 x1
-FN NO_COMPANION_OBJECT compiler/testData/diagnostics/tests/annotations/qualifiedNestedClassAsIsAsAnnotationParameter.kt:317 x1
 FN NO_CONSTRUCTOR compiler/testData/diagnostics/tests/diagnostics/supertypeInitializedInInterface.kt:135 x1
 FN NO_CONSTRUCTOR compiler/testData/diagnostics/tests/diagnostics/supertypeInitializedInInterface.kt:143 x1
 FN NO_CONSTRUCTOR compiler/testData/diagnostics/tests/traitWithRequired/traitSupertypeList.kt:159 x1
@@ -230,10 +228,7 @@ FN VARIABLE_EXPECTED compiler/testData/diagnostics/tests/j+k/deprecations/javaWi
 FN VARIABLE_EXPECTED compiler/testData/diagnostics/tests/kt54775.kt:122 x1
 FN VARIABLE_EXPECTED compiler/testData/diagnostics/tests/kt54775.kt:91 x1
 FN VARIABLE_EXPECTED compiler/testData/diagnostics/tests/resolve/noCandidates/resolvedToClassifier.kt:376 x1
-FN WRONG_ANNOTATION_TARGET compiler/testData/diagnostics/tests/annotations/annotationOnParameterInFunctionType.kt:348 x1
-FN WRONG_ANNOTATION_TARGET compiler/testData/diagnostics/tests/annotations/typeUse/nonTypeUseAnnotationOnType.kt:136 x1
 FN WRONG_ANNOTATION_TARGET compiler/testData/diagnostics/tests/incompleteCode/classesAndPropertiesAsExpressions.kt:155 x1
-FN WRONG_ANNOTATION_TARGET compiler/testData/diagnostics/tests/multifile/Annotations.kt:278 x1
 FN WRONG_MODIFIER_CONTAINING_DECLARATION compiler/testData/diagnostics/tests/annotatedClassWithFactoryFunctionAsGenericFunctionBody.kt:129 x1
 FN WRONG_MODIFIER_CONTAINING_DECLARATION compiler/testData/diagnostics/tests/annotations/danglingFileModifierWithNestedDeclarations.kt:207 x1
 FN WRONG_MODIFIER_CONTAINING_DECLARATION compiler/testData/diagnostics/tests/annotations/deprecatedDanglingFileModifierWithNestedDeclarations.kt:213 x1

@@ -53,6 +53,9 @@ pub struct SupertypeRef {
 pub struct RawSupertypes {
     pub is_type_alias: bool,
     pub refs: Vec<SupertypeRef>,
+    /// The classes of all annotation calls in the refs (nested ones included), for the
+    /// resolution of their arguments (`ResolveSession::annotation_classes`).
+    pub type_annotation_classes: Vec<(ktrs_sema::hir::ExprId, ktrs_sema::name::ClassId)>,
 }
 
 thread_local! {
@@ -67,7 +70,7 @@ fn is_computing(sym: ClassSymbol) -> bool {
 }
 
 /// Published raw supertypes of a source class-like, if computed.
-fn published_raw(r: &Resolver, sym: ClassSymbol) -> Option<Arc<RawSupertypes>> {
+pub(crate) fn published_raw(r: &Resolver, sym: ClassSymbol) -> Option<Arc<RawSupertypes>> {
     r.source_class(sym)?.1.raw_supertypes.get().cloned()
 }
 
@@ -131,7 +134,7 @@ fn compute_raw_supertypes(r: &Resolver, session: SessionId, file_idx: u32, decl:
         // expansion's type arguments.
         visit_nested_type_aliases(r, session, out[0].ty);
     }
-    RawSupertypes { is_type_alias, refs: out }
+    RawSupertypes { is_type_alias, refs: out, type_annotation_classes: tr.type_annotation_classes }
 }
 
 /// `visitTypeAlias`.
