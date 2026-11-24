@@ -24,30 +24,38 @@ fn status(c: CallableSymbol) -> Status {
     member_scopes::status(c)
 }
 
-/// `Visibilities.compare`: `None` when incomparable (`internal` vs `protected`).
+/// `Visibilities.compare`: `first.compareTo(second)`, else `-second.compareTo(first)`; `None`
+/// when incomparable (`internal` vs `protected`).
 fn compare_visibility(a: Visibility, b: Visibility) -> Option<i32> {
-    fn rank(v: Visibility) -> Option<i32> {
-        Some(match v {
-            Visibility::Private | Visibility::PrivateToThis | Visibility::Local => 0,
-            Visibility::Internal | Visibility::Protected | Visibility::PackagePrivate | Visibility::ProtectedAndPackage => 1,
-            Visibility::Public => 2,
-            Visibility::Unknown => return None,
-        })
+    compare_to(a, b).or_else(|| compare_to(b, a).map(|r| -r))
+}
+
+/// `Visibility.compareTo`: `Visibilities.compareLocal` over `ORDERED_VISIBILITIES` for Kotlin
+/// visibilities; Java `PackageVisibility` and `ProtectedAndPackage` are below every visibility
+/// but private (and `ProtectedAndPackage` incomparable to `internal`).
+fn compare_to(a: Visibility, b: Visibility) -> Option<i32> {
+    let is_private = |v: Visibility| matches!(v, Visibility::Private | Visibility::PrivateToThis);
+    match a {
+        Visibility::PackagePrivate => Some(if a == b { 0 } else if is_private(b) { 1 } else { -1 }),
+        Visibility::ProtectedAndPackage => match b {
+            _ if a == b => Some(0),
+            Visibility::Internal => None,
+            _ => Some(if is_private(b) { 1 } else { -1 }),
+        },
+        _ => {
+            if a == b {
+                return Some(0);
+            }
+            let ordered = |v: Visibility| match v {
+                Visibility::PrivateToThis | Visibility::Private => Some(0),
+                Visibility::Internal | Visibility::Protected => Some(1),
+                Visibility::Public => Some(2),
+                _ => None,
+            };
+            let (x, y) = (ordered(a)?, ordered(b)?);
+            (x != y).then_some(x - y)
+        }
     }
-    if a == b {
-        return Some(0);
-    }
-    let (ra, rb) = (rank(a)?, rank(b)?);
-    if ra == 1 && rb == 1 {
-        // `internal`, `protected` and Java package visibilities are pairwise incomparable, except
-        // `protected` vs Java `protected and package` (more permissive).
-        return match (a, b) {
-            (Visibility::Protected, Visibility::ProtectedAndPackage) | (Visibility::ProtectedAndPackage, Visibility::PackagePrivate) => Some(1),
-            (Visibility::ProtectedAndPackage, Visibility::Protected) | (Visibility::PackagePrivate, Visibility::ProtectedAndPackage) => Some(-1),
-            _ => None,
-        };
-    }
-    Some(ra - rb)
 }
 
 /// `KtDiagnosticRenderers.VISIBILITY`.
