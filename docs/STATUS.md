@@ -40,27 +40,30 @@ blocking.**
 | C4 | Core fast; end to end depends on Gradle. | 8-clone detekt workload (`scripts/perf/`, 552 sessions, 8,008 files), 2026-11-17: cold 2.16 -> 2.04 s, CPU 23.1 -> 21.9 s, 3.01 GB; unchanged 0.06 s; body edit 0.11 s. Reference project (older): `ktrs check` cold 8.2-9.0 s, ~6 GB; unchanged 0.3 s; body edit 0.7 s; widely used signature change ~8 s. Through Gradle: warm no-op 5.5 s (configuration); from a clean checkout without build cache **4 min 34 s** (386 tasks: KSP needs the compiled classes of upstream modules), of which ktrs is 9 s. The reference project's PR lint job runs the plain (untyped) detekt task with auto-correct, which needs neither KSP nor compilation: ktrs does that workload in 0.7 s. |
 | C5 | Partly. | Internal errors are reported per file and exit 2; output is deterministic and byte-identical with and without the incremental cache. CI (`.github/workflows/ci.yml`, 2026-11-17): workspace tests incl. the everyday ratchet, the three conformance suites against per-line baselines (`scripts/ci/conformance_ratchet.py`), nightly public corpus. First runs on GitHub (ubuntu-24.04) green: 6,308 tests passed, conformance numbers identical to macOS line by line; public corpus 6/6 as expected (run 44056058681). |
 
-**Handover (2026-11-24, main 3be0aa1a; numbers updated on 9d6e8ea6 the same day): read this first when taking over.** Nothing is running.
+**Handover (2026-11-24, main 3be0aa1a; numbers updated on c0229c27 the same evening, after three
+parallel branches on checker FP, checker FN and stable-body FP were merged): read this first when taking over.** Nothing is running.
 The week's log (what each merged branch did, in order) is in docs/HISTORY.md, last section.
 
 Owner's direction: kotlinc compatibility first, edge cases included; kotlinc's warnings count;
 detekt parity is low priority.
 
-*Headline, measured on main 3be0aa1a (iter profile; release build for the corpus); suite rows and
-everyday re-measured on 9d6e8ea6 after the follow-up commits (see "What is left", items 1 and 2):*
+*Headline, measured on main 3be0aa1a (iter profile; release build for the corpus); suite rows,
+workspace tests, everyday and public corpus re-measured on c0229c27 (the merged tree):*
 
 | Measure | Result |
 |---|---|
-| Verdict per upstream test, checker suite (full pipeline, 9,161 tests run, 1,647 skipped with a reason) | kotlinc accepts 4,264: **ktrs false errors 0**; kotlinc rejects 4,657: **ktrs misses 6 (0.13%)**; 220 FRONTEND tests without error markup: ktrs errors 0 |
-| Lines of the scored factories (746 of the 751 factories named in the sources) | checkers FP 58 / FN 312, Java cases now scored by every factory (542 at the start of the day, 158 of them UNREACHABLE_CODE, now unscored); body latest-LV 1,799 / 1,127; body stable 2.4 68 / 406; no CRASH line (one KOTLINC-CRASH: `lambdaInCallInAnnotation.kt`, kotlinc 2.4.21 throws the same internal error) |
-| Workspace tests | 6,343 passed, 0 failed |
-| Everyday corpus (kotlinc 2.4.21 expectations) | verdict recall 765/766, diagnostic recall 1,171/1,175, 0 false alarms on 372 valid cases, warnings in valid cases 78/78 |
-| Public corpus, six projects (`STEPS="ktrs diff"`, kotlinc logs of 2026-11-17 reused; re-run on every commit that adds diagnostics, last on 9d6e8ea6, release build, same results) | detekt, moshi, spring-petclinic-kotlin, komga, ktor-openapi-tools identical; Exposed same diagnostics, other messages (2.3 texts): as `projects.tsv` |
+| Verdict per upstream test, checker suite (full pipeline, 9,161 tests run, 1,647 skipped with a reason) | kotlinc accepts 4,264: **ktrs false errors 0**; kotlinc rejects 4,657: **ktrs misses 5 (0.11%)**; 220 FRONTEND tests without error markup: ktrs errors 0 |
+| Lines of the scored factories (746 of the 751 factories named in the sources) | checkers FP 29 / FN 211 (58 / 309 before the evening merges; 542 FN at the start of the day, 158 of them UNREACHABLE_CODE, now unscored), Java cases scored by every factory; body latest-LV 1,778 / 1,084 (1,799 / 1,127); body stable 2.4 47 / 366 (68 / 406); no CRASH line (one KOTLINC-CRASH: `lambdaInCallInAnnotation.kt`, kotlinc 2.4.21 throws the same internal error) |
+| Workspace tests | 6,346 passed, 0 failed |
+| Everyday corpus (kotlinc 2.4.21 expectations) | verdict recall 778/779, diagnostic recall 1,198/1,202, 0 false alarms on 384 valid cases, warnings in valid cases 86/86, 0 extra |
+| Public corpus, six projects (`STEPS="ktrs diff"`, kotlinc logs of 2026-11-17 reused; re-run on every commit that adds diagnostics, last on c0229c27, release build, same results) | detekt, moshi, spring-petclinic-kotlin, komga, ktor-openapi-tools identical; Exposed same diagnostics, other messages (2.3 texts): as `projects.tsv` |
 
 Start of the week for comparison (main 324a7114, before Java and LANGUAGE-directive tests were
 measured and before the metric fix): false errors 66 of 4,042, misses 512 of 4,335.
 
 *Not verified, say so before relying on it:*
+- c0229c27 (the evening merges) not pushed, so no CI run; performance not re-measured after
+  them (c1e85561 adds one cache entry per captured substitution scope).
 - Pushed 2026-11-24 (eef1dd79): CI run 45288052726 green on a hosted runner, including the new
   step `scripts/ci/fetch_kotlin_test_env.sh`.
 - Mutants (`scripts/mutants.sh`) not run since a93015be. The private reference project not
@@ -112,14 +115,16 @@ The other `t3/*` worktrees are fully merged and can be removed with their `targe
 (disk). The scheduled task "ktrs: resume rate-limited agents" in the coordinator thread is disabled.
 
 *What is left, in the order to take it:*
-1. **The 6 missed-error tests** (`python3 scripts/verdict_misses.py`). Three need binary
+1. **The 5 missed-error tests** (`python3 scripts/verdict_misses.py`). Three need binary
    dependencies (`LATEST_LV_DIFFERENCE`: ktrs reads dependencies from source like upstream's
    latest-LV run, whose expectations it matches): `j+k/missingTypeOfParameterInFakeOverride_2`,
    `j+k/kt79138.../differentModulesWithKind`, `delegatedProperty/inference/successfulProvideDelegateLeadsToRedGetValue`.
    Then `j+k/samByProjectedType/javaSamTypeWithRecursionInBounds` (CANNOT_INFER_PARAMETER_TYPE),
    `jvm/inline/wrongInlineTarget` (INLINE_FROM_HIGHER_PLATFORM: the JVM target of a dependency's
-   class files per module), `receiverResolutionInDelegatedConstructor` (legacy mode).
-   Done 2026-11-24: ACCIDENTAL_OVERRIDE_CLASH_BY_JVM_SIGNATURE 4 (6fc22846, FirAccidentalOverrideClashChecker
+   class files per module).
+   Done 2026-11-24: `receiverResolutionInDelegatedConstructor` (73da8271, FirReceiverAccessBeforeSuperCallChecker;
+   its INSTANCE_ACCESS_BEFORE_SUPER_CALL is not scored yet: scoring adds one FN line,
+   `instanceAccessBeforeSuperCallErrorOnRed.kt:95`, 125 of 126 matched, 0 false), ACCIDENTAL_OVERRIDE_CLASH_BY_JVM_SIGNATURE 4 (6fc22846, FirAccidentalOverrideClashChecker
    on the existing hidden-copy side tables of `java/special.rs`), `parensShortFormWithInitializerWithoutLf` (647d3c0b),
    FirJvmExposeBoxedChecker 2 (ae5b930a), `suppressExposedPropertyTypeInPrivateConstructor` (2f0a23bd:
    a `@Suppress` with use-site target applies to the element FIR attaches it to; ktrs had also dropped
@@ -155,34 +160,52 @@ The other `t3/*` worktrees are fully merged and can be removed with their `targe
    the Java model does not find file facades), `inline/exposingPackagePrivateTypeInInternal`
    (another factory and position), cycles through Java supertypes (`cyclicHierarchy/*`: EXPOSED_*
    instead of the cycle error), `dynamicTypes/withInvisibleSynthesized`, `functionLiterals/return/kt66534`.
-4. **False diagnostics still in the baselines**: checkers.txt FP 42 (9 are the suite running on
-   JDK 21 where the test wants 17; 5 hidden companion objects in `deprecated/kt82555`; 10
-   INITIALIZER_TYPE_MISMATCH; the rest listed in the final report of the thread "Diagnostic-level
-   parity, checker suite"), stable.txt FP 70 (list in the final report of "Stable body FP, crashes,
-   inference misses": recovery of invalid code 12, `kt53910` 4, labels, delegates with invoke, ...),
-   and the allow-list of `factory_inventory.rs` (OVERLOAD_RESOLUTION_AMBIGUITY 5 FP / 10 FN,
+4. **False diagnostics still in the baselines**: checkers.txt FP 29 (58 before the evening of
+   2026-11-24; fixed: inner type aliases capture outer type parameters, obsolete-way lambda
+   coercion, captured-type substitution scopes cached by substitutor (also a false error on
+   valid code), qualifier type-argument projections, EXPECT_AND_ACTUAL_IN_THE_SAME_MODULE,
+   CONST_VAL_WITH_EBF, deprecation of several `@Deprecated`, Java visibility/package fixes; see
+   HISTORY). Open: 7 the suite on JDK 21 where tests want 17/8 (`testsWithJava17/newListMethods`,
+   `securityProvider`); 5 `deprecated/kt82555` (kotlinc prints no companion deprecation for a
+   qualifier that receives an unresolved call; where upstream marks it unused is not found);
+   4 `functionLiterals/return/kt66534` RETURN_TYPE_MISMATCH; 3 `cyclicHierarchy/*` (cycles through
+   Java supertypes); 3 `dynamicTypes/withInvisibleSynthesized`; `when/whenAndLambdaWithExpectedType`
+   (upstream re-postpones an analyzed lambda); `problems/invalidCode` SYNTAX; `cast/bare/AsNestedBare`;
+   `cycleAnnotationOnPropertyFieldInsideLocalClass`, `modifiers/const/kt57802`,
+   `inline/exposingPackagePrivateTypeInInternal`.
+   stable.txt FP 47 (68 before; fixed: error candidates processed so their arguments resolve
+   (`kt53910`, callable references to renamed overloads), qualified error access selectors,
+   `super` type refs as `transformSuperReceiver`, implicit-invoke receiver smart casts, quoted
+   packages with dots, supertype loops). Two deliberate deviations, commented in
+   `build_reference_with_error_candidate`: error candidates inside PCLA lambdas are not processed,
+   and ambiguities between successful candidates under EagerLambdaAnalysis are not (26 collateral
+   CANNOT_INFER FP otherwise). Open: `arrayOf` in annotation contexts 12 (FirArrayOfCallTransformer),
+   inner type alias constructors 5, PCLA and delegate inference (~11), `delegatedProperty/withInvokes`
+   2, recovery of invalid code, `RawTypeInIs*`/`ea65206` 3 (kotlinc's CLI does report them; the
+   test data omits it), `headerMode/anonymousObjects` (runner should skip it), `@ParameterName(CONST)`
+   2, dynamic types 3, Java supertype cycles, `implicitInvokeLfDisabled`.
+   Also the allow-list of `factory_inventory.rs` (OVERLOAD_RESOLUTION_AMBIGUITY 5 FP / 10 FN,
    UNRESOLVED_REFERENCE_WRONG_RECEIVER 7 / 75, UNSUPPORTED_FEATURE 5 / 47,
    INNER_CLASS_CONSTRUCTOR_NO_RECEIVER 1, JAVA_FIELD_SHADOWED_BY_KOTLIN_PROPERTY 1 / 1).
-5. **Missed diagnostics**: checkers.txt FN 312 (359 after the Java scoring). Fixed 2026-11-24:
-   opt-in through type alias expansions, type alias constructors and inferred type arguments
-   (83ea69d0) and vararg type refs as arrays (66109476); a lambda returned by a lambda that
-   cannot be the expected value, RETURN_TYPE_MISMATCH (2fd33158: `fun f(): String = run { { } }`
-   compiled; reported only for a never-analyzed lambda against a non-SAM type, because ktrs does
-   not analyze such a lambda against a SAM type the outer variable is fixed to and would report
-   a false contradiction; the message says 'Cannot infer type variable _R' where kotlinc says
-   'Unknown lambda return type', an everyday KNOWN_GAP); a class literal of an error type is
-   not constant (0fe962a4); annotations of default accessors, setter parameters and backing
-   fields resolved (14f9b90a: none of their argument errors was reported; open: constness of
-   `@property:A(x)` on a constructor parameter); missing dependency classes in lambda
-   parameters and receivers (9d6e8ea6). Top FN now RETURN_TYPE_MISMATCH 15,
-   UPPER_BOUND_VIOLATED_DEPRECATION_WARNING 14, UNSUPPORTED 13, WRONG_ANNOTATION_TARGET 10,
-   UNINITIALIZED_ENUM_COMPANION 10, TYPEALIAS_AS_CALLABLE_QUALIFIER_IN_IMPORT_ERROR 10,
-   OVERRIDE_DEPRECATION 10. Earlier list: UNSUPPORTED about 44,
-   RETURN_TYPE_MISMATCH 25, ANNOTATION_ARGUMENT_MUST_BE_CONST 19, REDECLARATION 18,
-   MISSING_DEPENDENCY_CLASS 16, EXTENSION_SHADOWED_BY_MEMBER 14, UPPER_BOUND_VIOLATED_DEPRECATION_WARNING
-   14, OPT_IN_USAGE*, ...), stable.txt FN 420, then factories ktrs never reports
-   (`scripts/checker_coverage.py`). UNINITIALIZED_ENUM_COMPANION is diagnosed, not fixed: the graph
-   of an initializer resolved in the implicit-types phase is empty when the class is checked.
+5. **Missed diagnostics**: checkers.txt FN 211 (309 before the evening merges), stable.txt FN 366.
+   Fixed the evening of 2026-11-24 (see HISTORY): TYPEALIAS_AS_CALLABLE_QUALIFIER_IN_IMPORT through
+   its deprecation factory, upper bounds of inferred call type arguments
+   (UPPER_BOUND_VIOLATED_DEPRECATION_WARNING), annotations on qualifiers, augmented assignments,
+   anonymous functions and supertype refs, interface properties without a body as abstract for
+   targets, OVERRIDE_DEPRECATION of hidden JDK members, UNINITIALIZED_ENUM_COMPANION root cause
+   (initializers using the companion re-resolved after IMPLICIT_TYPES), SYNCHRONIZED_ON_SUSPEND
+   on suspend lambdas, OPT_IN_MARKER_CAN_ONLY_BE_USED_AS_ANNOTATION_OR_ARGUMENT_IN_OPT_IN (new
+   factory, scored), FirTrimMarginBlankPrefixChecker, member conflicts against the class scope,
+   inline-visibility of companions and SAM constructors, deprecated Java setters in `x++`/`x += 1`,
+   UNUSED_EXPRESSION of unbound callable references, FUNCTION_TYPE_OF_TOO_LARGE_ARITY,
+   CANNOT_INFER_VISIBILITY. Open: RETURN_TYPE_MISMATCH 15 (anonymous function returned from a SAM
+   lambda, `kt66534`: the lambda-return analysis gap of 2fd33158), REPEATED_ANNOTATION 9
+   (`annotationAllRepeatable`: how `@all:` copies spread), UNSUPPORTED_CONTEXTUAL_DECLARATION_CALL 7
+   (`-ContextParameters`), UNINITIALIZED_ENUM_COMPANION 4 (delegated properties of an enum:
+   delegates are never re-resolved), INCORRECT_LEFT_COMPONENT_OF_INTERSECTION 3 (nested intersection
+   type refs carry no type), UPPER_BOUND_VIOLATED_DEPRECATION_WARNING 2 (binary dependencies;
+   `pcla/kt51148` needs `updateSubstitutedMemberIfReceiverContainsTypeVariable` in the completion
+   writer), then factories ktrs never reports (`scripts/checker_coverage.py`).
 6. Known small gaps: local type aliases have no symbols; repeated type annotations of generic
    annotation classes; parameter types of anonymous function signatures not substituted after
    PCLA; GENERIC_QUALIFIER_ON_CONSTRUCTOR_CALL_ERROR; bound checks of implicit call type

@@ -1081,3 +1081,18 @@ precision; most FP are tests opting into CollectionLiterals / ContextSensitiveRe
 header 97.9% / 94.3% and messages 93.6% identical (older). It is a porting aid, not a
 headline: recall counts only the 138 factories of already ported checkers, and the test data is
 dominated by experimental language features and corner cases, not by the mistakes people make.
+
+**2026-11-24 evening: three parallel branches merged (c0229c27).** Started from main 403017bf.
+- Stable body FP (7 commits, 7b11af9e..de4374ba): error candidates are processed so their
+  arguments resolve; wildcard parameter types in invalid Java; qualified error access selectors;
+  `super` type refs; implicit-invoke receiver smart casts; quoted packages with dots; supertype
+  loops. Stable FP 68 -> 47, FN 406 -> 375.
+- Checker FN (19 commits, 7079bdcb..01772ec7): see STATUS "What is left" 5. Checkers FN 309 -> 222.
+- Checker FP (20 commits, a917671c..abeea414): see STATUS "What is left" 4. Checkers FP 58 -> 29,
+  missed-error tests 6 -> 5.
+- Merge: 6212d1b5 first split the checker registries to one entry per line; the backing-field
+  annotation-target fixes of two branches (bf79a0ac's resolved modality in `DeclPosition` and
+  77074992's property targets for a backing field without a field) were combined in
+  `modifier.rs`; baselines merged three-way (removals only). On the merged tree: checkers 29 / 211,
+  body 1,778 / 1,084, stable 47 / 366, 0 new lines; workspace 6,346 passed; everyday 778/779,
+  1,198/1,202, 0 false alarms; public corpus six projects as `projects.tsv`.
