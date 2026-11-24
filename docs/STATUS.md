@@ -98,7 +98,8 @@ named in the sources is scored nowhere and not allow-listed. Levers: `scripts/ve
 
 *Interrupted work (three agents cut off by the API rate limit on 2026-11-23 about 14:05).
 Taken over on 2026-11-24: 1 and 2 verified (workspace tests, three suites, probe against kotlinc)
-and committed on main as 647d3c0b and 8a5ee275, their worktrees can be discarded; 3 is still open:*
+and committed on main as 647d3c0b and 8a5ee275; 3 was done as dc798a34. All `t3/*` and agent worktrees
+were removed on 2026-11-24 (the branch names below no longer exist):*
 1. Thread "Last 32 missed errors, flaky test", branch `t3/fix-checker-missed-errors`
    (`~/.t3/worktrees/ktrs/t3-a1955208-15d26a90886b949c`): merged c5831e57 (the race) and 20497ce0
    (operator `equals` in enum entries / anonymous objects). Staged, uncommitted: a destructuring
@@ -111,8 +112,7 @@ and committed on main as 647d3c0b and 8a5ee275, their worktrees can be discarded
 3. Thread "Java-case scoring, unreachable code, unported", branch `t3/java-cases-score-all-factories`
    (`.../t3-b3606808-63bb304f48b7b268`): no commit. Uncommitted: `tests/conformance_checkers.rs`,
    `tests/factory_inventory.rs` (the start of scoring every factory in Java cases).
-The other `t3/*` worktrees are fully merged and can be removed with their `target` directories
-(disk). The scheduled task "ktrs: resume rate-limited agents" in the coordinator thread is disabled.
+The scheduled task "ktrs: resume rate-limited agents" in the coordinator thread is disabled.
 
 *What is left, in the order to take it:*
 1. **The 5 missed-error tests** (`python3 scripts/verdict_misses.py`). Three need binary
