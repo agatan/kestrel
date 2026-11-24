@@ -32,7 +32,6 @@ FN DEPRECATION compiler/testData/diagnostics/tests/testWithModifiedMockJdk/notCo
 FN DEPRECATION compiler/testData/diagnostics/tests/testsWithJava21/globalExtensionForHiddenInDeclaringMethod.kt:208 x1
 FN DEPRECATION compiler/testData/diagnostics/tests/testsWithJava21/memberExtensionForHiddenInDeclaringMethod.kt:264 x1
 FN DEPRECATION compiler/testData/diagnostics/testsWithStdLib/incorrectDeprecation.kt:137 x1
-FN DEPRECATION_ERROR compiler/testData/diagnostics/tests/deprecated/javaDeprecatedHidden.kt:94 x1
 FN DEPRECATION_ERROR compiler/testData/diagnostics/testsWithStdLib/targetedBuiltIns/blackListed.kt:327 x1
 FN DEPRECATION_ERROR compiler/testData/diagnostics/testsWithStdLib/targetedBuiltIns/blackListed.kt:503 x1
 FN EMPTY_CHARACTER_LITERAL compiler/testData/diagnostics/tests/CharacterLiterals.kt:151 x1
@@ -294,14 +293,11 @@ FN WRONG_MODIFIER_CONTAINING_DECLARATION compiler/testData/diagnostics/tests/ann
 FN WRONG_MODIFIER_CONTAINING_DECLARATION compiler/testData/diagnostics/tests/annotations/deprecatedDanglingFileModifierWithNestedDeclarations.kt:213 x1
 FN WRONG_MODIFIER_TARGET compiler/testData/diagnostics/tests/invalidAnnotation.kt:248 x1
 FP CONST_VAL_WITH_NON_CONST_INITIALIZER compiler/testData/diagnostics/tests/modifiers/const/kt57802.kt:153 x1
-FP DEPRECATION compiler/testData/diagnostics/tests/deprecated/javaDeprecatedHidden.kt:23 x1
-FP DEPRECATION compiler/testData/diagnostics/tests/deprecated/javaDeprecatedHidden.kt:94 x1
 FP DEPRECATION compiler/testData/diagnostics/tests/j+k/specialBuiltIns/securityProvider.kt:90 x1
 FP DEPRECATION compiler/testData/diagnostics/tests/testsWithJava17/newListMethods.kt:120 x1
 FP DEPRECATION compiler/testData/diagnostics/tests/testsWithJava17/newListMethods.kt:160 x1
 FP DEPRECATION compiler/testData/diagnostics/tests/testsWithJava17/newListMethods.kt:456 x1
 FP DEPRECATION compiler/testData/diagnostics/tests/testsWithJava17/newListMethods.kt:498 x1
-FP DEPRECATION_ERROR compiler/testData/diagnostics/tests/deprecated/javaDeprecatedHidden.kt:128 x1
 FP DEPRECATION_ERROR compiler/testData/diagnostics/tests/deprecated/kt82555/propertyInCompanionVsDeprecatedClassWithHiddenCompanion.kt:537 x1
 FP DEPRECATION_ERROR compiler/testData/diagnostics/tests/deprecated/kt82555/propertyInCompanionVsDeprecatedClassWithHiddenCompanion.kt:554 x1
 FP DEPRECATION_ERROR compiler/testData/diagnostics/tests/deprecated/kt82555/starImportedSealedVsImportedWithHiddenCompanion.kt:122 x1

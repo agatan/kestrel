@@ -580,9 +580,17 @@ fn enum_value(
         Some(id) => Some(id),
         // A static import that does not resolve gives no class (PSI: no qualifier).
         None if parts.len() == 1 => None,
-        None => Some(top_level_class_id(
-            &FqName::from_segments(class_parts.iter().copied()).as_string(),
-        )),
+        // An unresolved class named by a single-type import has the imported name (`import
+        // kotlin.DeprecationLevel; ... DeprecationLevel.HIDDEN` with the Kotlin built-ins and no
+        // class file), as an unresolved classifier's qualified name; else the written one.
+        None => {
+            let imported = scope.file.imports.simple.get(&class_parts[0]).map(|fq| {
+                FqName::from_segments(fq.segments().into_iter().chain(class_parts[1..].iter().copied()))
+            });
+            Some(top_level_class_id(
+                &imported.unwrap_or_else(|| FqName::from_segments(class_parts.iter().copied())).as_string(),
+            ))
+        }
     };
     Ok(JavaAnnotationArgumentValue::EnumValue {
         enum_class_id,

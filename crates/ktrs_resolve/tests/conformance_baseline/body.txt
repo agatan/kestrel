@@ -885,8 +885,6 @@ FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/contextParameters/di
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/contextParameters/diagnostics/unsupportedContextParameters.kt:2085 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/contextParameters/explicit/operators.kt:278 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/declarationChecks/localVariablesWithTypeParameters_1_4.kt:143 x1
-FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/deprecated/javaDeprecatedHidden.kt:128 x1
-FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/deprecated/javaDeprecatedHidden.kt:23 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/destructuring/nameBasedDestructuringIllegalSyntaxShortForm.kt:1180 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/destructuring/nameBasedDestructuringIllegalSyntaxShortForm.kt:1565 x1
 FN UNRESOLVED_REFERENCE compiler/testData/diagnostics/tests/destructuring/nameBasedDestructuringIllegalSyntaxShortForm.kt:1652 x1
