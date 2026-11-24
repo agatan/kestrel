@@ -1808,9 +1808,17 @@ impl ResolutionHost for BodyResolver {
             Some(ExplicitReceiver::Expr(e)) => Some(self.expr_of_ref(e)),
             _ => None,
         };
-        let source = self.e(self.expr_of_ref(request.call_site.expr())).source;
+        // `fakeSourceForImplicitInvokeCallReceiver`: the source of the call's callee reference
+        // (`f` of `f()`), for the access and its reference.
+        let call = self.expr_of_ref(request.call_site.expr());
+        let callee_source = match self.callee_of(call) {
+            Some(Reference::Named { source, .. } | Reference::WithCandidate { source, .. } | Reference::ResolvedNamed { source, .. } | Reference::ConeError { source, .. }) => *source,
+            Some(Reference::ResolvedError(e)) => e.source,
+            _ => self.e(call).source,
+        };
+        let source = callee_source.with_kind(ktrs_sema::hir::Desugaring::ImplicitInvokeCall);
         let access = self.alloc(
-            source.with_kind(ktrs_sema::hir::Desugaring::ImplicitInvokeCall),
+            source,
             ExprKind::QualifiedAccess { callee: Reference::Named { name, source }, explicit_receiver: explicit, type_arguments: Vec::new().into(), resolved: None },
             None,
         );

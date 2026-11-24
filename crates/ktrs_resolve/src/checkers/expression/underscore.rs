@@ -73,10 +73,26 @@ pub fn underscore_checker(ctx: &CheckerContext<'_>, e: &ExprNode<'_>, reporter: 
     let callee = match &e.expr.kind {
         ExprKind::QualifiedAccess { callee, .. } | ExprKind::CallableReference { callee, .. } => callee,
         // A call: only when the name of the resolved function (the class, for a constructor)
-        // is an underscore name; never for an implicit `invoke`.
-        ExprKind::Call { callee, is_implicit_invoke, .. } => {
+        // is an underscore name. An implicit `invoke`: when the name of its reference is one;
+        // upstream that reference keeps the written name (`____` of `____()`), here it is the
+        // name of the invoked variable, the receiver access built for it (whose own fake source
+        // is not checked).
+        ExprKind::Call { callee, is_implicit_invoke, explicit_receiver, .. } => {
             if *is_implicit_invoke {
-                return;
+                let receiver_name = explicit_receiver.map(|r| e.at(r)).and_then(|r| match &r.expr.kind {
+                    ExprKind::QualifiedAccess { callee: Reference::ResolvedNamed { name, .. }, .. } if r.expr.source.kind == SrcKind::Desugared(Desugaring::ImplicitInvokeCall) => Some(*name),
+                    ExprKind::QualifiedAccess { callee: Reference::ResolvedError(x), .. } if r.expr.source.kind == SrcKind::Desugared(Desugaring::ImplicitInvokeCall) => Some(x.name),
+                    _ => None,
+                });
+                if !receiver_name.is_some_and(|n| is_underscore(n.as_str())) {
+                    return;
+                }
+                let source = match callee {
+                    Reference::ResolvedNamed { source, .. } => *source,
+                    Reference::ResolvedError(r) => r.source,
+                    _ => return,
+                };
+                return check_underscore(ctx, source, true, reporter);
             }
             let function = match callee {
                 Reference::ResolvedNamed { symbol: ResolvedSymbol::Callable(c), .. } => *c,
