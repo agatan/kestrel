@@ -48,31 +48,42 @@ fn parse_version(s: &str) -> Option<LanguageVersion> {
     Some(LanguageVersion { major: it.next()?.parse().ok()?, minor: it.next()?.parse().ok()? })
 }
 
-/// The deprecation declared by a symbol's annotations.
+/// The deprecation declared by a symbol's annotations: the worst of its `@Deprecated`
+/// annotations (`computeDeprecationInfoOrNull`: `maxByOrNull { deprecationLevel }`, the first on
+/// ties), e.g. a Java member's `@java.lang.Deprecated` (mapped to `kotlin.Deprecated`,
+/// "Deprecated in Java") next to its `@kotlin.Deprecated(level = ERROR)`.
 pub fn deprecation_of_annotations(annotations: &[AnnotationValue], api: LanguageVersion) -> Option<Deprecation> {
     let ids = standard_class_ids();
     let java_deprecated = ktrs_sema::class_id!("java/lang/Deprecated");
-    let kotlin = annotations.iter().find(|a| a.class_id == ids.annotations.deprecated);
-    if let Some(a) = kotlin {
-        let mut level = match a.arguments.iter().find(|(n, _)| n.as_str() == "level").map(|(_, v)| v) {
-            Some(ConstValue::Enum(_, e)) if e.as_str() == "ERROR" => Level::Error,
-            Some(ConstValue::Enum(_, e)) if e.as_str() == "HIDDEN" => Level::Hidden,
-            _ => Level::Warning,
-        };
-        // `@DeprecatedSinceKotlin` overrides the level by the API version.
-        if let Some(since) = annotations.iter().find(|a| a.class_id == ids.annotations.deprecated_since_kotlin) {
-            let reached = |name: &str| string_arg(since, name).and_then(|v| parse_version(&v)).is_some_and(|v| v <= api);
-            level = if reached("hiddenSince") {
-                Level::Hidden
-            } else if reached("errorSince") {
-                Level::Error
-            } else if reached("warningSince") {
-                Level::Warning
-            } else {
-                return None;
+    let deprecated: Vec<&AnnotationValue> = annotations.iter().filter(|a| a.class_id == ids.annotations.deprecated).collect();
+    if !deprecated.is_empty() {
+        // `deprecatedSinceKotlin = firstOrNull { DeprecatedSinceKotlin }`, for each of them.
+        let since = annotations.iter().find(|a| a.class_id == ids.annotations.deprecated_since_kotlin);
+        let mut worst: Option<Deprecation> = None;
+        for a in deprecated {
+            let mut level = match a.arguments.iter().find(|(n, _)| n.as_str() == "level").map(|(_, v)| v) {
+                Some(ConstValue::Enum(_, e)) if e.as_str() == "ERROR" => Level::Error,
+                Some(ConstValue::Enum(_, e)) if e.as_str() == "HIDDEN" => Level::Hidden,
+                _ => Level::Warning,
             };
+            // `@DeprecatedSinceKotlin` overrides the level by the API version.
+            if let Some(since) = since {
+                let reached = |name: &str| string_arg(since, name).and_then(|v| parse_version(&v)).is_some_and(|v| v <= api);
+                level = if reached("hiddenSince") {
+                    Level::Hidden
+                } else if reached("errorSince") {
+                    Level::Error
+                } else if reached("warningSince") {
+                    Level::Warning
+                } else {
+                    continue;
+                };
+            }
+            if worst.as_ref().is_none_or(|w| level > w.level) {
+                worst = Some(Deprecation { level, message: string_arg(a, "message") });
+            }
         }
-        return Some(Deprecation { level, message: string_arg(a, "message") });
+        return worst;
     }
     if annotations.iter().any(|a| a.class_id == java_deprecated) {
         return Some(Deprecation { level: Level::Warning, message: None });
