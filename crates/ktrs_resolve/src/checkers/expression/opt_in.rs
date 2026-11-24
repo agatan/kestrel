@@ -529,6 +529,13 @@ pub fn opt_in_usage_type_ref_checker(ctx: &CheckerContext<'_>, t: &TypeRefNode<'
         return;
     }
     let Some(ty) = t.ty else { return };
+    // The type ref of a `vararg` parameter is resolved to the array type (`vararg a: UInt` is
+    // `UIntArray`); the collector passes the element type.
+    let vararg_array = ctx.containing_declarations.last().and_then(|c| match (&c.decl.kind, c.symbol) {
+        (ktrs_sema::hir::DeclKind::ValueParameter(vp), Some(Sym::Callable(p))) if vp.is_vararg && vp.type_ref == t.id && !t.nested => p.data().return_type.get().copied(),
+        _ => None,
+    });
+    let ty = vararg_array.unwrap_or(ty);
     let expanded = crate::checkers::helpers::fully_expanded(ctx, ty).lower_bound_if_flexible();
     let ty = expanded.attrs().abbreviation.unwrap_or(ty).lower_bound_if_flexible();
     let Some(c) = ty.class_id().and_then(|id| ctx.r.class_like(ctx.session, id)) else { return };
