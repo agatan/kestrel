@@ -290,8 +290,6 @@ FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/contextSensitiveRe
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/contextSensitiveResolutionUsingExpectedType/otherExpectedTypePositions/tryCatchStatements.kt:1361 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/contextSensitiveResolutionUsingExpectedType/otherExpectedTypePositions/tryCatchStatements.kt:1752 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/contextSensitiveResolutionUsingExpectedType/otherExpectedTypePositions/tryCatchStatements.kt:963 x1
-FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/exceptions/illegalSelectorWithLambdaInReceiverAndSelector.kt:154 x1
-FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/exceptions/unresolvedTypeWithIllegalSelector.kt:122 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/constraints/wrongExpectedTypeForWhen.kt:168 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/constraints/wrongExpectedTypeForWhen.kt:182 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/constraints/wrongExpectedTypeForWhen.kt:70 x1
@@ -1772,7 +1770,6 @@ FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/collectionLiterals
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/collectionLiterals/withPcla/buildBoxWithSomeCollection.kt:819 x1
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/collectionLiterals/withPcla/buildBoxWithSomeCollection.kt:899 x1
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/collectionLiterals/withPcla/buildBoxWithSomeCollection.kt:938 x1
-FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/compilerCrashInRedCode.kt:87 x1
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/contextSensitiveResolutionUsingExpectedType/callArgumentPosition/invisibleImported.kt:112 x1
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/diagnostics/instanceAccessBeforeSuperCallErrorOnRed.kt:95 x1
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/j+k/typeFromGenericFunWithAnnotation.kt:1062 x1

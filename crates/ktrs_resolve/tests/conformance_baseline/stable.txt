@@ -12,8 +12,6 @@ FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/collectionLiterals
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/collectionLiterals/kt81777/inAnnotationDefaults.kt:940 x2
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/collectionLiterals/kt82964.kt:200 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/collectionLiterals/kt82964.kt:434 x1
-FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/exceptions/illegalSelectorWithLambdaInReceiverAndSelector.kt:154 x1
-FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/exceptions/unresolvedTypeWithIllegalSelector.kt:122 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/constraints/wrongExpectedTypeForWhen.kt:168 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/constraints/wrongExpectedTypeForWhen.kt:182 x1
 FN ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/inference/constraints/wrongExpectedTypeForWhen.kt:70 x1
@@ -374,7 +372,6 @@ FN WRONG_NUMBER_OF_TYPE_ARGUMENTS compiler/testData/diagnostics/tests/typealias/
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/collectionLiterals/collectionLiteralsDisabled/outerTypeVariableInExpectedType.kt:1452 x1
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/collectionLiterals/collectionLiteralsDisabled/outerTypeVariableInExpectedType.kt:634 x1
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/collectionLiterals/collectionLiteralsDisabled/outerTypeVariableInExpectedType.kt:673 x1
-FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/compilerCrashInRedCode.kt:87 x1
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/diagnostics/instanceAccessBeforeSuperCallErrorOnRed.kt:95 x1
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/j+k/typeFromGenericFunWithAnnotation.kt:1062 x1
 FP ARGUMENT_TYPE_MISMATCH compiler/testData/diagnostics/tests/j+k/typeFromGenericFunWithAnnotationWithoutWrtHack.kt:1062 x1

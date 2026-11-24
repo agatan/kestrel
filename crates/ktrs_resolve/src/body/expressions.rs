@@ -468,10 +468,12 @@ impl BodyResolver {
     }
 
     /// `transformQualifiedErrorAccessExpression`.
-    pub fn transform_qualified_error_access_expression(&mut self, id: ExprId, _mode: ResolutionMode) -> ExprId {
+    /// The selector is resolved in the mode of the access (`transformSelector(this, data)`): a
+    /// lambda selector of an argument (`foo(Int.{})`) is analyzed against its parameter type.
+    pub fn transform_qualified_error_access_expression(&mut self, id: ExprId, mode: ResolutionMode) -> ExprId {
         self.transform_annotations_of(id);
         let ExprKind::QualifiedErrorAccess { receiver, selector, .. } = self.kind(id).clone() else { unreachable!() };
-        let selector = self.transform_expr(selector, ResolutionMode::ContextIndependent);
+        let selector = self.transform_expr(selector, mode);
         let receiver = self.transform_as_explicit_receiver(receiver, ResolutionMode::RECEIVER_RESOLUTION, false);
         if let ExprKind::QualifiedErrorAccess { receiver: r, selector: s, .. } = &mut self.e_mut(id).kind {
             *r = receiver;
