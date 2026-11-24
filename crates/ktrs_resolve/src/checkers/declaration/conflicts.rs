@@ -484,6 +484,52 @@ fn collect_declaration(ctx: &CheckerContext<'_>, c: &mut Collector, arena: Arena
     }
 }
 
+/// `collectClassMembers`: the other functions or properties of the class's use-site scope named
+/// like the declared `declared` (an enum entry `name` meets `Enum.name`), when collectable and
+/// visible in the class. Not ported: the classifiers of the scope.
+fn collect_inherited(ctx: &CheckerContext<'_>, c: &mut Collector, class: ClassSymbol, scope: crate::member_scopes::ScopeRef, declared: CallableSymbol) {
+    let is_function = match declared.kind() {
+        CallableKind::Function => true,
+        CallableKind::Property | CallableKind::EnumEntry => false,
+        _ => return,
+    };
+    let mut others: Vec<CallableSymbol> = Vec::new();
+    if is_function {
+        scope.process_functions_by_name(declared.name(), &mut |o| others.push(o));
+    } else {
+        scope.process_properties_by_name(declared.name(), &mut |o| others.push(o));
+    }
+    for o in others {
+        if o == declared || has_error_types(o) || !is_collectable_inherited(ctx, o) {
+            continue;
+        }
+        if !crate::checkers::declaration::implementation_mismatch::is_visible_in_class(ctx, class, o) {
+            continue;
+        }
+        let representation = if is_function { presenter::function(o) } else { presenter::variable(o) };
+        c.collect(ctx, Conflicting::Callable(o), representation);
+    }
+}
+
+/// `isCollectable` of a member found in the scope: not hidden to overcome a signature clash,
+/// a function not generated with a fake source (data class members aside), a property not
+/// generated for an enum class.
+fn is_collectable_inherited(ctx: &CheckerContext<'_>, o: CallableSymbol) -> bool {
+    let original = crate::member_scopes::unwrap_fake_overrides(o);
+    if crate::java::special::is_hidden_to_overcome_signature_clash(original) {
+        return false;
+    }
+    if !matches!(o.kind(), CallableKind::Function | CallableKind::Property | CallableKind::EnumEntry) {
+        return false;
+    }
+    let Origin::Source { file, decl, .. } = original.data().origin else { return true };
+    let kind = ctx.r.hir_file(file).decl(decl).source.kind;
+    match o.kind() {
+        CallableKind::Function => matches!(kind, SrcKind::Real) || matches!(kind, SrcKind::Desugared(Desugaring::DataClassComponentFunction | Desugaring::DataClassCopyFunction)),
+        _ => !matches!(kind, SrcKind::Desugared(Desugaring::EnumEntriesProperty)),
+    }
+}
+
 /// Constructors of a class (not of objects), keyed like functions named after the class.
 fn collect_constructors(ctx: &CheckerContext<'_>, c: &mut Collector, k: ClassSymbol) {
     for (ctor, rep) in constructors_of(ctx, k) {
@@ -526,6 +572,8 @@ fn report(ctx: &CheckerContext<'_>, arena: Arena<'_>, c: Collector, container_is
         }
         let source = match d {
             Conflicting::Class(k) => source_of_class(ctx, k),
+            // A substitution or intersection override of the class's scope: the container.
+            Conflicting::Callable(f) if crate::member_scopes::unwrap_fake_overrides(f) != f => container,
             // `Synthetic.TypeAliasConstructor`: the type alias.
             Conflicting::Callable(_) | Conflicting::AliasConstructor(..) => source_of(ctx, arena, d),
         };
@@ -681,8 +729,14 @@ pub fn conflicts_class_checker(ctx: &CheckerContext<'_>, d: &DeclNode<'_>, repor
             collect_constructors(ctx, &mut c, k);
         }
     }
+    let scope = d.class().and_then(|k| ctx.bodies.phase().map(|p| (k, p.scope_session(ctx.session).unsubstituted_scope(k))));
     for &m in &class.declarations {
         collect_declaration(ctx, &mut c, d.arena, m);
+        if let (Some((k, scope)), Some(Sym::Callable(declared))) = (scope, ctx.symbol_of(d.arena, m)) {
+            if is_collectable_decl(d.arena, m) {
+                collect_inherited(ctx, &mut c, k, scope, declared);
+            }
+        }
     }
     report(ctx, d.arena, c, false, Some(d.decl.source), reporter);
 }

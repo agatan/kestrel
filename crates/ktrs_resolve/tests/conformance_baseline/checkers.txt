@@ -141,9 +141,6 @@ FN PRIVATE_CLASS_MEMBER_FROM_INLINE compiler/testData/diagnostics/tests/inline/n
 FN PROPERTY_TYPE_MISMATCH_ON_OVERRIDE compiler/testData/diagnostics/tests/j+k/kjkImplicitReturnType.kt:254 x1
 FN REDECLARATION compiler/testData/diagnostics/tests/contextParameters/declarationAndUsages/nameClashes.kt:273 x1
 FN REDECLARATION compiler/testData/diagnostics/tests/contextParameters/declarationAndUsages/nameClashes.kt:284 x1
-FN REDECLARATION compiler/testData/diagnostics/tests/redeclarations/EnumName.kt:42 x2
-FN REDECLARATION compiler/testData/diagnostics/tests/redeclarations/EnumName.kt:50 x1
-FN REDECLARATION compiler/testData/diagnostics/tests/redeclarations/EnumName.kt:60 x1
 FN REDUNDANT_EXPLICIT_BACKING_FIELD compiler/testData/diagnostics/testsWithStdLib/properties/backingField/explicitFieldWithFunctionTypeWithReceiver.kt:128 x1
 FN REDUNDANT_EXPLICIT_BACKING_FIELD compiler/testData/diagnostics/testsWithStdLib/properties/backingField/explicitFieldWithFunctionTypeWithReceiver.kt:218 x1
 FN REDUNDANT_EXPLICIT_BACKING_FIELD compiler/testData/diagnostics/testsWithStdLib/properties/backingField/explicitFieldWithFunctionTypeWithReceiver.kt:307 x1
