@@ -1,15 +1,19 @@
 name: CI
 
 # Regression gate of docs/STATUS.md P3: unit and integration tests (everyday-error corpus ratchet,
-# language feature table), the conformance suites against their per-line baselines, and, nightly
-# or on demand, the public corpus against kotlinc.
+# language feature table), the conformance suites against their per-line baselines, and, on demand,
+# the public corpus against kotlinc.
+#
+# The push, pull_request and schedule triggers are paused to save Actions budget: this runs by hand
+# (workflow_dispatch) and as the release gate (workflow_call). When restoring them, keep it cheap:
+#   - paths-ignore docs/** and **.md.
+#   - Pull requests: only `cargo test --workspace`, plus the Gradle plugin tests when gradle-plugin/
+#     changed; no conformance suites. Skip them on github.event_name == 'pull_request' only, so the
+#     release gate stays complete.
+#   - No push: main run (it repeats the pull request's) and no daily public corpus: weekly or by
+#     hand.
 
 on:
-  push:
-    branches: [main]
-  pull_request:
-  schedule:
-    - cron: '17 3 * * *'
   # Called by release.yml: a tag is released only after the whole suite above passes on it.
   workflow_call:
   workflow_dispatch:
@@ -96,6 +100,8 @@ jobs:
           scripts/ci/conformance_ratchet.py stable "$RUNNER_TEMP/stable.txt"
       - name: Upload conformance reports
         if: always()
+        # A full artifact storage quota must not fail the tests or block a release.
+        continue-on-error: true
         uses: actions/upload-artifact@v5
         with:
           name: conformance-reports
