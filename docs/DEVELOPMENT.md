@@ -80,7 +80,8 @@ agents) are the short form of "Rules" below.
 | Language feature / message tables vs the released compiler | `scripts/language_features/dump.sh`, `scripts/gen_message_table.sh 2.4.21`, `scripts/messages/compare_conformance.sh` |
 
 CI (`.github/workflows/ci.yml`): iter-profile workspace tests, the three suites against the
-baselines, and nightly the public corpus and the instruction budget. After merging several
+baselines, and optionally the public corpus and the instruction budget. Its automatic triggers are
+paused (see the file's header): run it by hand with `gh workflow run ci.yml`. After merging several
 branches, re-run the three suites on the merged tree before blessing: twice a merge produced
 false diagnostics neither branch had.
 

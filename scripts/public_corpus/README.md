@@ -33,7 +33,7 @@ clones it fresh at that revision, runs `run.sh` and fails unless the report ends
 result (compiler diagnostics: the gate). The lint differences (`lint_report.txt`, last line
 `LINT: detekt <n> ktrs <n> matched <n> extra <n> missed <n>`) are only reported against the budget
 (above it, below it: lower it); `KTRS_LINT_GATE=1` makes them blocking. The `public-corpus` job of
-`.github/workflows/ci.yml` runs it nightly and on manual dispatch for every project. A new
+`.github/workflows/ci.yml` runs it on manual dispatch for every project. A new
 project needs a row there and in the job's matrix.
 
 ## Projects
