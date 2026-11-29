@@ -81,10 +81,16 @@ func GoLexBench(files []string, iters int, mode LexMode) (BenchResult, error) {
 		n := 0
 		for _, s := range srcs {
 			if mode == LexReuse {
-				t := lx.Tokenize(s)
+				t, err := lx.Tokenize(s)
+				if err != nil {
+					panic(err) // the corpus was read from files, far below MaxSourceLen
+				}
 				n += t.Len()
 			} else {
-				t := syntax.Tokenize(s)
+				t, err := syntax.Tokenize(s)
+				if err != nil {
+					panic(err)
+				}
 				n += t.Len()
 			}
 		}
@@ -125,17 +131,14 @@ func GoParseBench(files []string, iters int, reuse bool) (BenchResult, error) {
 	pass := func() int {
 		n := 0
 		for i, s := range srcs {
-			entry := syntax.EntryFile
-			if strings.HasSuffix(files[i], ".kts") {
-				entry = syntax.EntryScript
-			}
+			entry := syntax.EntryFor(files[i])
 			if reuse {
-				p.ParseInto(&t, s, entry)
+				must(p.ParseInto(&t, s, entry))
 				n += t.Len()
 			} else {
 				var fp syntax.Parser
 				ft := new(syntax.Tree)
-				fp.ParseInto(ft, s, entry)
+				must(fp.ParseInto(ft, s, entry))
 				n += ft.Len()
 			}
 		}
@@ -186,11 +189,8 @@ func GoParseParallelBench(files []string, iters int) (BenchResult, int, error) {
 					if i >= len(srcs) {
 						return
 					}
-					entry := syntax.EntryFile
-					if strings.HasSuffix(files[i], ".kts") {
-						entry = syntax.EntryScript
-					}
-					ws[w].p.ParseInto(&ws[w].t, srcs[i], entry)
+					entry := syntax.EntryFor(files[i])
+					must(ws[w].p.ParseInto(&ws[w].t, srcs[i], entry))
 				}
 			})
 		}
@@ -210,4 +210,11 @@ func GoParseParallelBench(files []string, iters int) (BenchResult, int, error) {
 	r.BytesPerIter = (m1.TotalAlloc - m0.TotalAlloc) / uint64(iters)
 	r.AllocsPerIter = (m1.Mallocs - m0.Mallocs) / uint64(iters)
 	return r, workers, nil
+}
+
+// must fails a benchmark on a parse error: the corpus parses (TestParserMatchesRust).
+func must(err error) {
+	if err != nil {
+		panic(err)
+	}
 }

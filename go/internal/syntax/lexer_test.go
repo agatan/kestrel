@@ -3,6 +3,7 @@ package syntax
 import (
 	"bytes"
 	"testing"
+	"time"
 )
 
 type tok struct {
@@ -11,7 +12,10 @@ type tok struct {
 }
 
 func lex(s string) []tok {
-	t := Tokenize([]byte(s))
+	t, err := Tokenize([]byte(s))
+	if err != nil {
+		panic(err)
+	}
 	out := make([]tok, t.Len())
 	for i := range out {
 		a, b := t.Range(i)
@@ -94,7 +98,10 @@ func TestReuseAllocatesNothing(t *testing.T) {
 
 // checkInvariants: tokens cover the text without gaps, in order.
 func checkInvariants(t *testing.T, src []byte) {
-	tk := Tokenize(src)
+	tk, err := Tokenize(src)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(tk.Starts) != tk.Len()+1 || tk.Starts[tk.Len()] != uint32(len(src)) {
 		t.Fatalf("%q: bad sentinel", src)
 	}
@@ -116,4 +123,22 @@ func FuzzTokenize(f *testing.F) {
 		f.Add([]byte(s))
 	}
 	f.Fuzz(func(t *testing.T, src []byte) { checkInvariants(t, src) })
+}
+
+// Long `$` runs outside strings lex in linear time (each `$` is a BAD_CHARACTER token).
+func TestDollarRunsAreLinear(t *testing.T) {
+	src := bytes.Repeat([]byte{'$'}, 4<<20)
+	start := time.Now()
+	tk, err := Tokenize(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tk.Len() != len(src) {
+		t.Fatalf("%d tokens", tk.Len())
+	}
+	if d := time.Since(start); d > 2*time.Second {
+		t.Fatalf("4 MiB of '$' took %v", d)
+	}
+	expectTokens(t, "$$x$\"a\"", tok{BAD_CHARACTER, "$"}, tok{FIELD_IDENTIFIER, "$x"}, tok{INTERPOLATION_PREFIX, "$"},
+		tok{OPEN_QUOTE, "\""}, tok{REGULAR_STRING_PART, "a"}, tok{CLOSING_QUOTE, "\""})
 }

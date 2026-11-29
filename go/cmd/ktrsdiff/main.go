@@ -15,7 +15,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/agatan/ktrs/go/internal/oracle"
 	"github.com/agatan/ktrs/go/internal/syntax"
@@ -64,13 +63,11 @@ func run(args []string) (int, error) {
 		if err != nil {
 			return 2, err
 		}
-		entry := syntax.EntryFile
-		if strings.HasSuffix(args[1], ".kts") {
-			entry = syntax.EntryScript
-		}
 		var p syntax.Parser
 		var t syntax.Tree
-		p.ParseInto(&t, src, entry)
+		if err := p.ParseInto(&t, src, syntax.EntryFor(args[1])); err != nil {
+			return 2, fmt.Errorf("%s: %w", args[1], err)
+		}
 		_, err = os.Stdout.Write(t.AppendDebugDump(nil, filepath.Base(args[1])))
 		return 0, err
 	}
@@ -120,7 +117,9 @@ func run(args []string) (int, error) {
 			if err != nil {
 				return 2, err
 			}
-			p.ParseInto(&t, src, syntax.EntryFile)
+			if err := p.ParseInto(&t, src, syntax.EntryFor(f)); err != nil {
+				return 2, fmt.Errorf("%s: %w", f, err)
+			}
 			if t.ErrorCount() > 0 {
 				withErrors++
 			}

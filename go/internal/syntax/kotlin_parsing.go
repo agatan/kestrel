@@ -878,7 +878,15 @@ func (p *Parser) parseMembers() {
 // memberDeclaration' : companionObject | secondaryConstructor | function | property | class
 //
 //	| extension | typeAlias | anonymousInitializer | object
+//
+// parseMemberDeclaration is guarded against nesting deeper than MaxNesting.
 func (p *Parser) parseMemberDeclaration() {
+	p.enterNesting()
+	p.parseMemberDeclarationUnguarded()
+	p.leaveNesting()
+}
+
+func (p *Parser) parseMemberDeclarationUnguarded() {
 	if p.at(SEMICOLON) {
 		p.advance()
 		return
@@ -1573,7 +1581,15 @@ func (p *Parser) parseTypeRefFull(extraRecoverySet TokenSet, allowSimpleIntersec
 
 // extraRecoverySet is needed for the foo(bar<x, 1, y>(z)) case, to tell whether to stop on
 // expression-indicating symbols.
+// parseTypeRefContents is guarded against nesting deeper than MaxNesting.
 func (p *Parser) parseTypeRefContents(extraRecoverySet TokenSet, allowSimpleIntersectionTypes, allowUnionTypes bool) Marker {
+	p.enterNesting()
+	m := p.parseTypeRefContentsUnguarded(extraRecoverySet, allowSimpleIntersectionTypes, allowUnionTypes)
+	p.leaveNesting()
+	return m
+}
+
+func (p *Parser) parseTypeRefContentsUnguarded(extraRecoverySet TokenSet, allowSimpleIntersectionTypes, allowUnionTypes bool) Marker {
 	typeRefMarker := p.mark()
 	p.parseTypeModifierList()
 	la := p.lookahead(1)

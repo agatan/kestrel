@@ -155,11 +155,10 @@ func check(env Env, args []string) int {
 		dir = "."
 	}
 	model := joinPath(dir, "build/ktrs/model.json")
+	// Rust's `Path::exists()` is false on any metadata error (ENOTDIR for `check /dev/null`,
+	// EACCES, ...), and the Rust ktrs then reports the model as missing; the same message here
+	// keeps the two CLIs byte-identical. The reason is still visible: the path is printed.
 	if _, err := os.Stat(model); err != nil {
-		if !os.IsNotExist(err) {
-			fmt.Fprintf(env.Stderr, "error: %s: %v\n", model, err)
-			return notChecked(2)
-		}
 		fmt.Fprintf(env.Stderr, "error: %s does not exist: export it with `./gradlew ktrsCheck` (Gradle plugin `dev.ktrs`) "+
 			"(runs the source generators, writes the model and runs ktrs check)\n", model)
 		return notChecked(2)

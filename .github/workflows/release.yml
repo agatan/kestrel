@@ -15,6 +15,13 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
+      # A branch named like the tag would otherwise pass the name check below.
+      - name: Ref is a tag
+        run: |
+          if [ "$GITHUB_REF_TYPE" != "tag" ]; then
+            echo "release.yml must run on a tag (Use workflow from: vX.Y.Z), not on $GITHUB_REF_TYPE $GITHUB_REF_NAME" >&2
+            exit 1
+          fi
       - name: Tag matches the workspace version
         run: |
           version=$(python3 -I -c "import tomllib; print(tomllib.load(open('Cargo.toml', 'rb'))['workspace']['package']['version'])")

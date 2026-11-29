@@ -69,6 +69,28 @@ contract, and the owner has not decided on it.
   (Alphabetic = L + Nl + Other_Alphabetic; alphanumeric adds N). Go's and Rust's Unicode versions
   can differ: the corpus diff is the check.
 
+## Limits and robustness
+
+The Go port fails with an error where the Rust ktrs would overflow or crash. It never produces
+a different tree for an input that Rust parses.
+
+- `syntax.MaxSourceLen` (2 GiB - 1): `Tokenize` and `ParseInto` return `ErrSourceTooLarge` for a
+  longer source. Token offsets are uint32, and so are token and node indices. The builder also
+  checks its production, marker and node arenas before an index could wrap.
+- `syntax.MaxNesting` (50,000): each recursion choke point of the grammar counts one level.
+  The choke points are prefix expressions (every expression passes through them), type
+  references, statement lists, member declarations and annotated block-level expressions.
+  Beyond the limit, `ParseInto` returns `ErrNestingTooDeep`. The Rust ktrs parses on 64 MiB
+  stacks, about 32,000 levels. `TestNestingLimit` checks each recursive shape at the limit.
+- Linear time where Rust is quadratic, with identical output:
+  - `$` runs outside strings: the lexer remembers the end of the run.
+  - Nested unclosed blocks and lambdas: `skipBalancedBlock` jumps to EOF once brace matching
+    proves the block cannot close.
+  - The PSI dump: it is iterative and walks the error messages in order.
+  - `TestParserMatchesRustOnPathologicalInputs` compares these shapes with Rust.
+- CLI: `check` treats a model path whose metadata cannot be read (for example
+  `check /dev/null`) as missing, like Rust's `Path::exists()`.
+
 ## Differential testing
 
 `go test ./...` runs the differential tests when the Rust binaries are built. Without them the

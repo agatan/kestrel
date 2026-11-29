@@ -227,14 +227,17 @@ func FirstDifference(file string, rust, gotDump []byte) (Mismatch, bool) {
 }
 
 // Dumper produces the Go dump of one file into buf and its count (tokens, or dump lines).
-type Dumper func(path string, src, buf []byte) ([]byte, int)
+type Dumper func(path string, src, buf []byte) ([]byte, int, error)
 
 // TokenDumper is the Go side of `ktrs-oracle tokens`.
 func TokenDumper() Dumper {
 	var lx syntax.Lexer
-	return func(_ string, src, buf []byte) ([]byte, int) {
-		t := lx.Tokenize(src)
-		return TokenDump(buf, t), t.Len()
+	return func(_ string, src, buf []byte) ([]byte, int, error) {
+		t, err := lx.Tokenize(src)
+		if err != nil {
+			return buf, 0, err
+		}
+		return TokenDump(buf, t), t.Len(), nil
 	}
 }
 
@@ -242,14 +245,12 @@ func TokenDumper() Dumper {
 func TreeDumper() Dumper {
 	var p syntax.Parser
 	var t syntax.Tree
-	return func(path string, src, buf []byte) ([]byte, int) {
-		entry := syntax.EntryFile
-		if strings.HasSuffix(path, ".kts") {
-			entry = syntax.EntryScript
+	return func(path string, src, buf []byte) ([]byte, int, error) {
+		if err := p.ParseInto(&t, src, syntax.EntryFor(path)); err != nil {
+			return buf, 0, err
 		}
-		p.ParseInto(&t, src, entry)
 		buf = t.AppendDebugDump(buf[:0], filepath.Base(path))
-		return buf, bytes.Count(buf, []byte{'\n'})
+		return buf, bytes.Count(buf, []byte{'\n'}), nil
 	}
 }
 
@@ -268,7 +269,10 @@ func Compare(oracle, what string, files []string, dump Dumper) ([]Mismatch, erro
 			return nil, err
 		}
 		var n int
-		buf, n = dump(f, src, buf[:0])
+		buf, n, err = dump(f, src, buf[:0])
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", f, err)
+		}
 		if d := rust[f]; d.Count == n && d.Hash == FNV64(buf) {
 			continue
 		}

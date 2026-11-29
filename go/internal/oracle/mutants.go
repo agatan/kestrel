@@ -34,7 +34,10 @@ func WriteMutants(dir string, files []string, n int, seed uint64) ([]string, err
 		}
 		text := string(src)
 		for range 1 + rng.IntN(3) {
-			t := lx.Tokenize([]byte(text))
+			t, err := lx.Tokenize([]byte(text))
+			if err != nil {
+				return nil, err
+			}
 			if t.Len() == 0 {
 				text = mutantInserts[rng.IntN(len(mutantInserts))]
 				continue

@@ -2,9 +2,12 @@ package syntax
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
+	"time"
+	"unsafe"
 )
 
 // checkTree: every non-root node lies inside its parent and is one of its children, and the
@@ -35,7 +38,10 @@ func checkTree(t *testing.T, src []byte, tr *Tree) {
 
 func parseAndCheck(t *testing.T, src string) *Tree {
 	t.Helper()
-	tr := ParseFile([]byte(src))
+	tr, err := ParseFile([]byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
 	checkTree(t, []byte(src), tr)
 	return tr
 }
@@ -85,8 +91,10 @@ func TestParseIntoReuse(t *testing.T) {
 	src := []byte("package a\nimport b.c\nclass C(val x: Int) : B() {\n  fun f(y: List<String>) = y.map { it + \"$x\" }.filter { e -> e.isNotEmpty() }\n  val z get() = x?.let { 1 } ?: 2\n}\n")
 	var p Parser
 	var tr Tree
-	p.ParseInto(&tr, src, EntryFile)
-	if n := testing.AllocsPerRun(50, func() { p.ParseInto(&tr, src, EntryFile) }); n > 2 {
+	if err := p.ParseInto(&tr, src, EntryFile); err != nil {
+		t.Fatal(err)
+	}
+	if n := testing.AllocsPerRun(50, func() { _ = p.ParseInto(&tr, src, EntryFile) }); n > 2 {
 		t.Fatalf("ParseInto allocates %v times per run", n)
 	}
 }
@@ -100,7 +108,83 @@ func FuzzParse(f *testing.F) {
 		if !utf8Valid(src) {
 			return // the CLI rejects non-UTF-8 sources before parsing
 		}
-		checkTree(t, src, ParseFile(src))
-		checkTree(t, src, ParseScript(src))
+		for _, parse := range []func([]byte) (*Tree, error){ParseFile, ParseScript} {
+			tr, err := parse(src)
+			if errors.Is(err, ErrNestingTooDeep) {
+				continue
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			checkTree(t, src, tr)
+		}
 	})
+}
+
+// Inputs nested beyond MaxNesting return ErrNestingTooDeep instead of exhausting the stack, for
+// every recursive shape of the grammar; inputs within the limit parse.
+func TestNestingLimit(t *testing.T) {
+	over := MaxNesting + 10
+	shapes := map[string]string{
+		"parentheses":     "val x = " + strings.Repeat("(", over) + "1" + strings.Repeat(")", over),
+		"prefix":          "val x = " + strings.Repeat("- ", over) + "1",
+		"lambdas and ifs": "fun f() = " + strings.Repeat("foo(a, { x -> if (x) {\n", over) + "1" + strings.Repeat("} })\n", over),
+		"templates":       "val s = " + strings.Repeat("\"${", over) + "1" + strings.Repeat("}\"", over),
+		"type arguments":  "val x: " + strings.Repeat("A<", over) + "B" + strings.Repeat(">", over) + " = 1",
+		"classes":         strings.Repeat("class A {\n", over) + strings.Repeat("}\n", over),
+		"local functions": "fun f() {\n" + strings.Repeat("fun g() {\n", over) + strings.Repeat("}\n", over) + "}\n",
+		"unclosed":        "fun f() {\n" + strings.Repeat("foo({ x ->\n", over),
+	}
+	for name, src := range shapes {
+		start := time.Now()
+		if _, err := ParseFile([]byte(src)); !errors.Is(err, ErrNestingTooDeep) {
+			t.Errorf("%s: got %v, want ErrNestingTooDeep", name, err)
+		}
+		t.Logf("%s: %v", name, time.Since(start))
+	}
+	// Within the limit (the deepest shape of deep_nesting.rs, ten times deeper).
+	parseAndCheck(t, "val x = "+strings.Repeat("(", 20_000)+"1"+strings.Repeat(")", 20_000))
+	parseAndCheck(t, "fun f() = "+strings.Repeat("foo(a, { x -> if (x) {\n", 5_000)+"1"+strings.Repeat("} })\n", 5_000))
+	// A parser that hit the limit parses the next file normally.
+	var p Parser
+	var tr Tree
+	if err := p.ParseInto(&tr, []byte(shapes["prefix"]), EntryFile); !errors.Is(err, ErrNestingTooDeep) {
+		t.Fatal(err)
+	}
+	if err := p.ParseInto(&tr, []byte("val x = -1"), EntryFile); err != nil || tr.ErrorCount() != 0 {
+		t.Fatalf("after the limit: %v, %d errors", err, tr.ErrorCount())
+	}
+}
+
+// Sources longer than MaxSourceLen are rejected before anything reads them.
+func TestSourceTooLarge(t *testing.T) {
+	var b [1]byte
+	huge := unsafe.Slice(&b[0], MaxSourceLen+1) // never read: only its length is checked
+	if _, err := Tokenize(huge); !errors.Is(err, ErrSourceTooLarge) {
+		t.Fatalf("Tokenize: %v", err)
+	}
+	var p Parser
+	var tr Tree
+	if err := p.ParseInto(&tr, huge, EntryFile); !errors.Is(err, ErrSourceTooLarge) {
+		t.Fatalf("ParseInto: %v", err)
+	}
+}
+
+// Trees parsed into different Tree values by one Parser are independent of each other.
+func TestTreesOutliveTheirParser(t *testing.T) {
+	var p Parser
+	var t1, t2 Tree
+	a, b := []byte("fun a() = 1\n"), []byte("class B { val x = \"$y\" }\n")
+	if err := p.ParseInto(&t1, a, EntryFile); err != nil {
+		t.Fatal(err)
+	}
+	want := t1.DebugDump("a.kt")
+	if err := p.ParseInto(&t2, b, EntryFile); err != nil {
+		t.Fatal(err)
+	}
+	if got := t1.DebugDump("a.kt"); got != want {
+		t.Fatalf("parsing b changed the tree of a:\n%s", got)
+	}
+	checkTree(t, a, &t1)
+	checkTree(t, b, &t2)
 }

@@ -12,9 +12,26 @@ package syntax
 // calls, so a lexer kept per worker lexes with zero allocations in steady state.
 
 import (
+	"errors"
+	"fmt"
 	"unicode"
 	"unicode/utf8"
 )
+
+// MaxSourceLen is the largest source the lexer and parser accept: token offsets are uint32, and
+// with at most 1.5 tokens per byte (a quote, a dangling newline and the newline) plus the
+// productions of the parser, token and node indices stay below 2^32 too.
+const MaxSourceLen = 1<<31 - 1
+
+// ErrSourceTooLarge is returned for sources longer than MaxSourceLen.
+var ErrSourceTooLarge = errors.New("source too large")
+
+func checkSourceLen(src []byte) error {
+	if len(src) > MaxSourceLen {
+		return fmt.Errorf("%w: %d bytes (at most %d)", ErrSourceTooLarge, len(src), MaxSourceLen)
+	}
+	return nil
+}
 
 // Tokens holds a lexed file as parallel arrays plus a sentinel end offset:
 // Starts[i] is the start of token i, Starts[len(Kinds)] is the text length.
@@ -55,10 +72,17 @@ type Lexer struct {
 	lbraceCount    uint32
 	requiredPrefix int32
 	out            Tokens
+	// dollarRunEnd is the end of the last `$` run measured in lexMain: inside a run that is not
+	// followed by a quote, each `$` is one token, and re-measuring the rest of the run for every
+	// one of them would make `$$$...$` quadratic.
+	dollarRunEnd int
 }
 
 // Tokenize lexes src into a fresh Tokens value.
-func Tokenize(src []byte) Tokens {
+func Tokenize(src []byte) (Tokens, error) {
+	if err := checkSourceLen(src); err != nil {
+		return Tokens{}, err
+	}
 	var lx Lexer
 	lx.out.Kinds = make([]Kind, 0, len(src)/3)
 	lx.out.Starts = make([]uint32, 0, len(src)/3+1)
@@ -66,9 +90,14 @@ func Tokenize(src []byte) Tokens {
 }
 
 // Tokenize lexes src, reusing the buffers of the previous call. The returned Tokens alias the
-// lexer's buffers and are valid until the next call.
-func (lx *Lexer) Tokenize(src []byte) Tokens {
+// lexer's buffers: they are valid until the next call, and one Lexer must not be used by two
+// goroutines at once.
+func (lx *Lexer) Tokenize(src []byte) (Tokens, error) {
+	if err := checkSourceLen(src); err != nil {
+		return Tokens{}, err
+	}
 	lx.src = src
+	lx.dollarRunEnd = 0
 	lx.pos = 0
 	lx.state = stInitial
 	lx.stack = lx.stack[:0]
@@ -90,7 +119,7 @@ func (lx *Lexer) Tokenize(src []byte) Tokens {
 	}
 	lx.out.Starts = append(lx.out.Starts, uint32(len(src)))
 	lx.src = nil
-	return lx.out
+	return lx.out, nil
 }
 
 // asciiClass: bit 0 letter (`_` or alphabetic), bit 1 identifier part.
@@ -723,10 +752,14 @@ func (lx *Lexer) lexMain() {
 		lx.pushInterpolationPrefix(1)
 		return // no token: continue in STRING_PREFIX
 	case clDollar:
-		d := 0
-		for lx.peek(d) == '$' {
-			d++
+		if start >= lx.dollarRunEnd {
+			e := start + 1
+			for e < len(s) && s[e] == '$' {
+				e++
+			}
+			lx.dollarRunEnd = e
 		}
+		d := lx.dollarRunEnd - start
 		if lx.peek(d) == '"' {
 			lx.pos += d
 			lx.pushInterpolationPrefix(int32(d))

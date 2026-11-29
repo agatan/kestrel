@@ -1,5 +1,10 @@
 package syntax
 
+import (
+	"errors"
+	"strings"
+)
+
 // Port of crates/ktrs_syntax/src/parsing (itself a port of the Kotlin compiler parser,
 // `KotlinParsing.java` / `KotlinExpressionParsing.java` and helpers in
 // compiler/psi/parser/src/org/jetbrains/kotlin/parsing/, Copyright 2010-2026 JetBrains s.r.o.
@@ -19,40 +24,95 @@ const (
 	EntryScript
 )
 
-// Parser is reusable: its lexer and builder keep their buffers between files.
+// EntryFor is the entry of a file by its name: .kts files are scripts, everything else a file.
+func EntryFor(path string) Entry {
+	if strings.HasSuffix(path, ".kts") {
+		return EntryScript
+	}
+	return EntryFile
+}
+
+// Parser is reusable: its lexer and builder keep their buffers between files. One Parser must
+// not be used by two goroutines at once (keep one per worker).
 type Parser struct {
 	lx Lexer
 	b  Builder
+	// depth counts the active guarded recursion levels (see enterNesting).
+	depth int
 	// byClause >= 0 while parsing through a KotlinParsing created by createForByClause:
 	// SemanticWhitespaceAwarePsiBuilderForByClause.getStackSize() is newlinesStackLen() - byClause.
 	byClause int
 }
 
 // ParseFile parses a .kt file into a new tree.
-func ParseFile(src []byte) *Tree { return parseNew(src, EntryFile) }
+func ParseFile(src []byte) (*Tree, error) { return parseNew(src, EntryFile) }
 
 // ParseScript parses a .kts file into a new tree.
-func ParseScript(src []byte) *Tree { return parseNew(src, EntryScript) }
+func ParseScript(src []byte) (*Tree, error) { return parseNew(src, EntryScript) }
 
-func parseNew(src []byte, entry Entry) *Tree {
+func parseNew(src []byte, entry Entry) (*Tree, error) {
 	var p Parser
 	t := new(Tree)
-	p.ParseInto(t, src, entry)
-	return t
+	if err := p.ParseInto(t, src, entry); err != nil {
+		return nil, err
+	}
+	return t, nil
 }
 
-// ParseInto parses src into t, reusing the buffers of the parser and of t. t references src.
-func (p *Parser) ParseInto(t *Tree, src []byte, entry Entry) {
-	tokens := p.lx.Tokenize(src)
+// MaxNesting bounds the guarded recursion levels (expressions, types, statement lists, member
+// declarations, annotated block-level expressions). The Rust ktrs parses on 64 MiB stacks,
+// which hold about 32,000 such levels (docs of parsing::parse); Go stacks grow to 1 GiB, and
+// TestNestingLimit checks that the deepest shapes at this limit fit.
+const MaxNesting = 50_000
+
+// ErrNestingTooDeep is returned when the input nests deeper than MaxNesting.
+var ErrNestingTooDeep = errors.New("syntax nested too deeply")
+
+// errArenaFull is panicked by the builder when a production or marker index would not fit in
+// uint32; ParseInto turns it into an error.
+var errArenaFull = errors.New("parser arena exceeds 2^32 entries")
+
+// ParseInto parses src into t, reusing the buffers of the parser and of t. t references src and
+// is overwritten: a Tree must not be reused while it is still read. On error t is left empty.
+func (p *Parser) ParseInto(t *Tree, src []byte, entry Entry) (err error) {
+	tokens, err := p.lx.Tokenize(src)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			e, ok := r.(error)
+			if !ok || (e != ErrNestingTooDeep && e != errArenaFull) {
+				panic(r)
+			}
+			p.depth = 0
+			t.reset(nil, 0)
+			t.finish(0)
+			err = e
+		}
+	}()
 	p.b.reset(src, tokens)
 	p.byClause = -1
+	p.depth = 0
 	if entry == EntryFile {
 		p.parseFile()
 	} else {
 		p.parseScript()
 	}
 	p.b.finish(t)
+	return nil
 }
+
+// enterNesting and leaveNesting bracket every guarded recursive call. On the panic path the
+// counter is reset by ParseInto.
+func (p *Parser) enterNesting() {
+	p.depth++
+	if p.depth > MaxNesting {
+		panic(ErrNestingTooDeep)
+	}
+}
+
+func (p *Parser) leaveNesting() { p.depth-- }
 
 // reparseLazily emulates marker.collapse(...) of a lazily parsed element followed by IntelliJ's
 // reparse of that element: m must have been opened at the element's `{` and the builder must be

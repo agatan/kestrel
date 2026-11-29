@@ -43,10 +43,16 @@ func benchLex(b *testing.B, reuse bool) {
 		tokens = 0
 		for _, s := range srcs {
 			if reuse {
-				t := lx.Tokenize(s)
+				t, err := lx.Tokenize(s)
+				if err != nil {
+					b.Fatal(err)
+				}
 				tokens += t.Len()
 			} else {
-				t := syntax.Tokenize(s)
+				t, err := syntax.Tokenize(s)
+				if err != nil {
+					b.Fatal(err)
+				}
 				tokens += t.Len()
 			}
 		}
@@ -73,10 +79,16 @@ func benchParse(b *testing.B, reuse bool) {
 		nodes = 0
 		for _, s := range srcs {
 			if reuse {
-				p.ParseInto(&t, s, syntax.EntryFile)
+				if err := p.ParseInto(&t, s, syntax.EntryFile); err != nil {
+					b.Fatal(err)
+				}
 				nodes += t.Len()
 			} else {
-				nodes += syntax.ParseFile(s).Len()
+				ft, err := syntax.ParseFile(s)
+				if err != nil {
+					b.Fatal(err)
+				}
+				nodes += ft.Len()
 			}
 		}
 	}

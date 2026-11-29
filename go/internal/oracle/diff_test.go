@@ -125,6 +125,8 @@ func TestCLIMatchesRust(t *testing.T) {
 		{"check", "--types-only", "--checkstyle"},
 		{"check", "--no-lint", "--format", "checkstyle"},
 		{"check", "missing-dir", "--format", "json"},
+		{"check", "/dev/null", "--format", "json"},
+		{"check", "/dev/null/x"},
 	}
 	for _, args := range cases {
 		r, g := runCLI(t, rust, dir, args...), runCLI(t, goBin, dir, args...)
@@ -243,4 +245,48 @@ func decodeFuzzInput(b []byte) ([]byte, error) {
 	}
 	v, err := strconv.Unquote(s[:len(s)-1])
 	return []byte(v), err
+}
+
+// Pathological shapes (deep nesting, unclosed blocks, long `$` runs) parse as in Rust. Depths
+// stay within what ktrs-oracle's 8 MiB main-thread stack holds (about 2,000 levels per 4 MiB).
+func TestParserMatchesRustOnPathologicalInputs(t *testing.T) {
+	oracle := requireBinary(t, "KTRS_ORACLE", "ktrs-oracle")
+	const n = 1500
+	inputs := []string{
+		"fun f() = " + strings.Repeat("foo(a, { x -> if (x) {\n", n) + "1" + strings.Repeat("} })\n", n),
+		"fun f() {\n" + strings.Repeat("foo({ x ->\n", n),
+		"fun f() {\n" + strings.Repeat("foo({ x -> {", n) + strings.Repeat("}", n/2),
+		"val x = " + strings.Repeat("(", n) + "1" + strings.Repeat(")", n),
+		"val s = " + strings.Repeat("\"${", n) + "1" + strings.Repeat("}\"", n),
+		"val s = " + strings.Repeat("\"${", n),
+		"val x: " + strings.Repeat("A<", n) + "B" + strings.Repeat(">", n) + " = 1",
+		strings.Repeat("class A {\n", n),
+		strings.Repeat("$", 20_000),
+		"val s = \"" + strings.Repeat("$", 20_000) + "\"",
+		"val s = $$\"" + strings.Repeat("$", 20_000) + "{x}\"",
+		strings.Repeat("- ", 20_000) + "1",
+		strings.Repeat("@A\n", 20_000) + "fun f() = 1",
+		strings.Repeat("a.", 20_000) + "b",
+	}
+	dir := t.TempDir()
+	var files []string
+	for i, src := range inputs {
+		p := filepath.Join(dir, fmt.Sprintf("p%02d.kt", i))
+		if err := os.WriteFile(p, []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		files = append(files, p)
+	}
+	for _, cmp := range []struct {
+		what string
+		f    func(string, []string) ([]Mismatch, error)
+	}{{"tokens", CompareTokens}, {"trees", CompareTrees}} {
+		ms, err := cmp.f(oracle, files)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range ms {
+			t.Error(m)
+		}
+	}
 }

@@ -119,7 +119,14 @@ func (p *Parser) parseLabeledExpression() {
 }
 
 // operation? prefixExpression
+// parsePrefixExpression is guarded against nesting deeper than MaxNesting.
 func (p *Parser) parsePrefixExpression() {
+	p.enterNesting()
+	p.parsePrefixExpressionUnguarded()
+	p.leaveNesting()
+}
+
+func (p *Parser) parsePrefixExpressionUnguarded() {
 	if p.at(AT) {
 		if !p.parseLocalDeclaration(false, false) {
 			expression := p.mark()
@@ -843,7 +850,14 @@ func (p *Parser) parseFunctionLiteralParameterList() {
 }
 
 // expressions : SEMI* statement{SEMI+} SEMI*
+// parseStatements is guarded against nesting deeper than MaxNesting.
 func (p *Parser) parseStatements(isScriptTopLevel bool) {
+	p.enterNesting()
+	p.parseStatementsUnguarded(isScriptTopLevel)
+	p.leaveNesting()
+}
+
+func (p *Parser) parseStatementsUnguarded(isScriptTopLevel bool) {
 	for p.at(SEMICOLON) {
 		p.advance()
 	}
@@ -889,7 +903,14 @@ func (p *Parser) parseStatement(isScriptTopLevel bool) {
 }
 
 // blockLevelExpression : annotations + ("\n")+ expression
+// parseBlockLevelExpression is guarded against nesting deeper than MaxNesting.
 func (p *Parser) parseBlockLevelExpression() {
+	p.enterNesting()
+	p.parseBlockLevelExpressionUnguarded()
+	p.leaveNesting()
+}
+
+func (p *Parser) parseBlockLevelExpressionUnguarded() {
 	if p.at(AT) {
 		expression := p.mark()
 		p.parseAnnotations(annDefault)

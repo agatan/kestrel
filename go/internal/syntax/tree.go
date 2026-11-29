@@ -9,7 +9,10 @@ package syntax
 // scans them. A node's end offset is not stored: tokens cover the text contiguously in preorder,
 // so a node ends where the first node after its subtree starts.
 
-import "slices"
+import (
+	"slices"
+	"strings"
+)
 
 // NodeID indexes a node of a Tree; the root is 0.
 type NodeID uint32
@@ -24,7 +27,10 @@ type treeError struct {
 	msg  string
 }
 
-// Tree is reusable: Parser.ParseInto resets it and keeps the capacity of its slices.
+// Tree is reusable: Parser.ParseInto resets it and keeps the capacity of its slices. A Tree
+// references its source text (never copied) and owns its columns: trees parsed into different
+// Tree values are independent of each other and of the Parser, while parsing into the same Tree
+// again overwrites it, so a Tree must not be reused while anything still reads it.
 type Tree struct {
 	text       []byte
 	kinds      []Kind
@@ -77,64 +83,86 @@ func (t *Tree) ErrorMessage(id NodeID) (string, bool) {
 }
 
 // AppendDebugDump appends the dump in the format of Kotlin's `DebugUtil.psiToString` (the PSI
-// test data), identical to the Rust `SyntaxTree::debug_dump`.
+// test data), identical to the Rust `SyntaxTree::debug_dump`. It walks the tree iteratively (no
+// recursion, so any depth fits) and visits the error messages in node order: the work is
+// linear in the size of the output, which itself includes two spaces per level of each line.
 func (t *Tree) AppendDebugDump(out []byte, fileName string) []byte {
 	out = append(out, "KtFile: "...)
 	out = append(out, fileName...)
 	out = append(out, '\n')
-	end := t.subtreeEnd[0]
-	for c := uint32(1); c < end; c = t.subtreeEnd[c] {
-		out = t.dumpNode(out, c, 1)
+	if len(t.kinds) == 0 {
+		return out
+	}
+	nextError := 0
+	// Each entry is a node whose children are being dumped: the next child and the end.
+	type frame struct{ next, end uint32 }
+	stack := []frame{{1, t.subtreeEnd[0]}}
+	for len(stack) > 0 {
+		top := &stack[len(stack)-1]
+		if top.next >= top.end {
+			stack = stack[:len(stack)-1]
+			continue
+		}
+		id := top.next
+		top.next = t.subtreeEnd[id]
+		depth := len(stack)
+		out = indent(out, depth)
+		kind := t.kinds[id]
+		if kind.IsToken() {
+			out = t.appendToken(out, id, kind)
+			continue
+		}
+		if kind == ERROR_ELEMENT {
+			for nextError < len(t.errors) && t.errors[nextError].node < id {
+				nextError++
+			}
+			out = append(out, "PsiErrorElement:"...)
+			if nextError < len(t.errors) && t.errors[nextError].node == id {
+				out = append(out, t.errors[nextError].msg...)
+			}
+		} else {
+			out = append(out, kind.DebugName()...)
+		}
+		out = append(out, '\n')
+		if end := t.subtreeEnd[id]; end == id+1 {
+			out = indent(out, depth+1)
+			out = append(out, "<empty list>\n"...)
+		} else {
+			stack = append(stack, frame{id + 1, end})
+		}
 	}
 	return out
 }
+
+var spaces = []byte(strings.Repeat(" ", 256))
 
 func indent(out []byte, depth int) []byte {
-	for range depth {
-		out = append(out, "  "...)
+	for n := 2 * depth; n > 0; {
+		k := min(n, len(spaces))
+		out = append(out, spaces[:k]...)
+		n -= k
 	}
 	return out
 }
 
-func (t *Tree) dumpNode(out []byte, id uint32, depth int) []byte {
-	out = indent(out, depth)
-	kind := t.kinds[id]
-	if kind.IsToken() {
-		text := t.text[t.starts[id]:t.endOf(t.subtreeEnd[id])]
-		switch kind {
-		case WHITE_SPACE:
-			out = append(out, "PsiWhiteSpace('"...)
-		case EOL_COMMENT, BLOCK_COMMENT, SHEBANG_COMMENT:
-			out = append(out, "PsiComment("...)
-			out = append(out, kind.DebugName()...)
-			out = append(out, ")('"...)
-		case DOC_COMMENT:
-			out = append(out, "KDoc('"...)
-		default:
-			out = append(out, "PsiElement("...)
-			out = append(out, kind.DebugName()...)
-			out = append(out, ")('"...)
-		}
-		out = appendEscaped(out, text)
-		return append(out, "')\n"...)
-	}
-	if kind == ERROR_ELEMENT {
-		msg, _ := t.ErrorMessage(NodeID(id))
-		out = append(out, "PsiErrorElement:"...)
-		out = append(out, msg...)
-	} else {
+func (t *Tree) appendToken(out []byte, id uint32, kind Kind) []byte {
+	text := t.text[t.starts[id]:t.endOf(t.subtreeEnd[id])]
+	switch kind {
+	case WHITE_SPACE:
+		out = append(out, "PsiWhiteSpace('"...)
+	case EOL_COMMENT, BLOCK_COMMENT, SHEBANG_COMMENT:
+		out = append(out, "PsiComment("...)
 		out = append(out, kind.DebugName()...)
+		out = append(out, ")('"...)
+	case DOC_COMMENT:
+		out = append(out, "KDoc('"...)
+	default:
+		out = append(out, "PsiElement("...)
+		out = append(out, kind.DebugName()...)
+		out = append(out, ")('"...)
 	}
-	out = append(out, '\n')
-	end := t.subtreeEnd[id]
-	if end == id+1 {
-		out = indent(out, depth+1)
-		return append(out, "<empty list>\n"...)
-	}
-	for c := id + 1; c < end; c = t.subtreeEnd[c] {
-		out = t.dumpNode(out, c, depth+1)
-	}
-	return out
+	out = appendEscaped(out, text)
+	return append(out, "')\n"...)
 }
 
 func appendEscaped(out, s []byte) []byte {

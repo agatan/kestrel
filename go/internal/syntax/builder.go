@@ -549,8 +549,11 @@ func (b *Builder) exitLazy() {
 }
 
 // skipBalancedBlock is the fast path of `KotlinParsing.advanceBalancedBlock` (brace count 1 at
-// the current position): moves past the `}` closing the current block. It returns false
-// without moving when the block is not closed before EOF.
+// the current position): it moves past the `}` closing the current block. A block that is not
+// closed before EOF (no brace left, or an inner `{` without a match: brace matching is a stack,
+// so the outer block cannot close either) moves to EOF, where the token-by-token loop would end
+// too; that keeps nested unclosed lambdas linear instead of quadratic. It returns false without
+// moving under a truncated builder, where the caller runs the token-by-token loop.
 func (b *Builder) skipBalancedBlock() bool {
 	if len(b.eofLimits) != 0 {
 		return false
@@ -559,7 +562,7 @@ func (b *Builder) skipBalancedBlock() bool {
 	for {
 		nb := int(b.nextBrace[min(i, b.end)])
 		if nb >= b.end {
-			return false
+			break
 		}
 		if b.kinds[nb] == RBRACE {
 			b.cur = nb + 1
@@ -568,10 +571,13 @@ func (b *Builder) skipBalancedBlock() bool {
 		}
 		m := b.braceMatch[nb]
 		if m == nilIdx || int(m) >= b.end {
-			return false
+			break
 		}
 		i = int(m) + 1
 	}
+	b.cur = b.end
+	b.refreshTT()
+	return true
 }
 
 // lastConsumedEnd is the raw lexeme index just past the last non-trivia token before the
@@ -595,6 +601,9 @@ func (b *Builder) popEOFLimit() {
 }
 
 func (b *Builder) pushBack(kind prodKind, id, lexeme uint32) uint32 {
+	if len(b.prods) >= int(nilIdx) {
+		panic(errArenaFull)
+	}
 	idx := uint32(len(b.prods))
 	b.prods = append(b.prods, prod{kind, id, lexeme, b.tail, nilIdx})
 	if b.tail == nilIdx {
@@ -607,6 +616,9 @@ func (b *Builder) pushBack(kind prodKind, id, lexeme uint32) uint32 {
 }
 
 func (b *Builder) insertBefore(node uint32, kind prodKind, id, lexeme uint32) uint32 {
+	if len(b.prods) >= int(nilIdx) {
+		panic(errArenaFull)
+	}
 	idx := uint32(len(b.prods))
 	prev := b.prods[node].prev
 	b.prods = append(b.prods, prod{kind, id, lexeme, prev, node})
@@ -620,6 +632,9 @@ func (b *Builder) insertBefore(node uint32, kind prodKind, id, lexeme uint32) ui
 }
 
 func (b *Builder) newMarker(lexeme uint32) Marker {
+	if len(b.markers) >= int(noMarker) {
+		panic(errArenaFull)
+	}
 	id := uint32(len(b.markers))
 	b.markers = append(b.markers, markerData{kind: ERROR_ELEMENT, left: BinderDefaultLeft, right: BinderDefaultRight, message: -1, lexeme: lexeme, start: nilIdx})
 	return Marker(id)
@@ -700,6 +715,9 @@ func (b *Builder) doneBefore(m Marker, kind Kind, before Marker) {
 }
 
 func (b *Builder) internMessage(msg string) int32 {
+	if len(b.messages) >= 1<<31-1 {
+		panic(errArenaFull)
+	}
 	b.messages = append(b.messages, msg)
 	return int32(len(b.messages) - 1)
 }
@@ -791,6 +809,10 @@ func (b *Builder) balanced(item *prod, prevLex int) int {
 
 func (b *Builder) buildTree(t *Tree) {
 	nLex := len(b.kinds)
+	// Node indices are uint32 and nilIdx marks the root's parent.
+	if len(b.prods)+nLex >= int(nilIdx) {
+		panic(errArenaFull)
+	}
 	t.reset(b.text, len(b.prods)+nLex)
 	kinds, nstarts, parents, ends := t.kinds, t.starts, t.parents, t.subtreeEnd
 	n := uint32(0) // nodes built
