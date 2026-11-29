@@ -9,6 +9,9 @@
 //! ktrs-oracle bench lex|parse <list> <iterations>
 //!                                        single-threaded in-process timing over the files:
 //!                                        files bytes tokens iterations ns_per_iter bytes_alloc_per_iter allocs_per_iter
+//! ktrs-oracle bench parse-par <list> <iterations>
+//!                                        the same with one worker thread per core (files taken
+//!                                        from a shared counter); the last column is the threads
 //! ```
 //!
 //! Files are read as UTF-8 and lexed/parsed as is (no trimming, no CRLF normalization), `.kts`
@@ -130,7 +133,39 @@ fn run(args: &[String]) -> Result<(), String> {
             let (a1, b1) = (ALLOCS.load(Relaxed), BYTES.load(Relaxed));
             w(&mut out, &format!("{} {bytes} {tokens} {iters} {ns} {} {}\n", files.len(), (b1 - b0) / iters, (a1 - a0) / iters))?;
         }
-        _ => return Err("usage: ktrs-oracle tokens|tree <file> | digest tokens|tree <list> | bench lex|parse <list> <iterations>".into()),
+        ["bench", "parse-par", l, iters] => {
+            let iters: u64 = iters.parse().map_err(|e| format!("iterations: {e}"))?;
+            let files: Vec<(String, String)> = list(l)?.into_iter().map(|f| read(&f).map(|t| (f, t))).collect::<Result<_, _>>()?;
+            let bytes: usize = files.iter().map(|(_, t)| t.len()).sum();
+            let tokens: usize = files.iter().map(|(_, t)| ktrs_syntax::lexer::tokenize(t).len()).sum();
+            let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+            let pass = |files: &[(String, String)]| {
+                let next = std::sync::atomic::AtomicUsize::new(0);
+                std::thread::scope(|s| {
+                    for _ in 0..threads {
+                        s.spawn(|| {
+                            let mut sink = 0usize;
+                            loop {
+                                let i = next.fetch_add(1, Relaxed);
+                                let Some((f, t)) = files.get(i) else { break };
+                                sink += parse(f, t).node_text(ktrs_syntax::NodeId::ROOT).len();
+                            }
+                            std::hint::black_box(sink);
+                        });
+                    }
+                });
+            };
+            pass(&files); // warm-up
+            let (a0, b0) = (ALLOCS.load(Relaxed), BYTES.load(Relaxed));
+            let t = Instant::now();
+            for _ in 0..iters {
+                pass(&files);
+            }
+            let ns = t.elapsed().as_nanos() as u64 / iters;
+            let (a1, b1) = (ALLOCS.load(Relaxed), BYTES.load(Relaxed));
+            w(&mut out, &format!("{} {bytes} {tokens} {iters} {ns} {} {} {threads}\n", files.len(), (b1 - b0) / iters, (a1 - a0) / iters))?;
+        }
+        _ => return Err("usage: ktrs-oracle tokens|tree <file> | digest tokens|tree <list> | bench lex|parse|parse-par <list> <iterations>".into()),
     }
     out.flush().map_err(|e| e.to_string())
 }

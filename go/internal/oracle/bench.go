@@ -6,6 +6,8 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/agatan/ktrs/go/internal/syntax"
@@ -102,4 +104,110 @@ func GoLexBench(files []string, iters int, mode LexMode) (BenchResult, error) {
 	r.BytesPerIter = (m1.TotalAlloc - m0.TotalAlloc) / uint64(iters)
 	r.AllocsPerIter = (m1.Mallocs - m0.Mallocs) / uint64(iters)
 	return r, nil
+}
+
+// GoParseBench mirrors `ktrs-oracle bench parse`. With reuse, one Parser and one Tree serve all
+// files (the intended use: one per worker); without, every file gets a new Parser and Tree,
+// like the Rust parse_file.
+func GoParseBench(files []string, iters int, reuse bool) (BenchResult, error) {
+	srcs := make([][]byte, len(files))
+	r := BenchResult{Files: len(files), Iterations: iters}
+	for i, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			return BenchResult{}, err
+		}
+		srcs[i] = b
+		r.Bytes += len(b)
+	}
+	var p syntax.Parser
+	var t syntax.Tree
+	pass := func() int {
+		n := 0
+		for i, s := range srcs {
+			entry := syntax.EntryFile
+			if strings.HasSuffix(files[i], ".kts") {
+				entry = syntax.EntryScript
+			}
+			if reuse {
+				p.ParseInto(&t, s, entry)
+				n += t.Len()
+			} else {
+				var fp syntax.Parser
+				ft := new(syntax.Tree)
+				fp.ParseInto(ft, s, entry)
+				n += ft.Len()
+			}
+		}
+		return n
+	}
+	pass() // warm-up
+	runtime.GC()
+	var m0, m1 runtime.MemStats
+	runtime.ReadMemStats(&m0)
+	start := time.Now()
+	for range iters {
+		pass()
+	}
+	elapsed := time.Since(start)
+	runtime.ReadMemStats(&m1)
+	r.NsPerIter = elapsed.Nanoseconds() / int64(iters)
+	r.BytesPerIter = (m1.TotalAlloc - m0.TotalAlloc) / uint64(iters)
+	r.AllocsPerIter = (m1.Mallocs - m0.Mallocs) / uint64(iters)
+	return r, nil
+}
+
+// GoParseParallelBench mirrors `ktrs-oracle bench parse-par`: GOMAXPROCS workers take files from
+// a shared counter; each worker keeps one Parser and one Tree for all its files.
+func GoParseParallelBench(files []string, iters int) (BenchResult, int, error) {
+	srcs := make([][]byte, len(files))
+	r := BenchResult{Files: len(files), Iterations: iters}
+	for i, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			return BenchResult{}, 0, err
+		}
+		srcs[i] = b
+		r.Bytes += len(b)
+	}
+	workers := runtime.GOMAXPROCS(0)
+	type worker struct {
+		p syntax.Parser
+		t syntax.Tree
+	}
+	ws := make([]worker, workers)
+	pass := func() {
+		var next atomic.Int64
+		var wg sync.WaitGroup
+		for w := range ws {
+			wg.Go(func() {
+				for {
+					i := int(next.Add(1) - 1)
+					if i >= len(srcs) {
+						return
+					}
+					entry := syntax.EntryFile
+					if strings.HasSuffix(files[i], ".kts") {
+						entry = syntax.EntryScript
+					}
+					ws[w].p.ParseInto(&ws[w].t, srcs[i], entry)
+				}
+			})
+		}
+		wg.Wait()
+	}
+	pass() // warm-up
+	runtime.GC()
+	var m0, m1 runtime.MemStats
+	runtime.ReadMemStats(&m0)
+	start := time.Now()
+	for range iters {
+		pass()
+	}
+	elapsed := time.Since(start)
+	runtime.ReadMemStats(&m1)
+	r.NsPerIter = elapsed.Nanoseconds() / int64(iters)
+	r.BytesPerIter = (m1.TotalAlloc - m0.TotalAlloc) / uint64(iters)
+	r.AllocsPerIter = (m1.Mallocs - m0.Mallocs) / uint64(iters)
+	return r, workers, nil
 }

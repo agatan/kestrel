@@ -226,35 +226,71 @@ func FirstDifference(file string, rust, gotDump []byte) (Mismatch, bool) {
 	return Mismatch{}, false
 }
 
-// CompareTokens lexes every file with the Go lexer and compares it with the Rust digests;
-// differing files are reported with their first differing token line.
-func CompareTokens(oracle string, files []string) ([]Mismatch, error) {
-	rust, err := RustDigests(oracle, "tokens", files)
+// Dumper produces the Go dump of one file into buf and its count (tokens, or dump lines).
+type Dumper func(path string, src, buf []byte) ([]byte, int)
+
+// TokenDumper is the Go side of `ktrs-oracle tokens`.
+func TokenDumper() Dumper {
+	var lx syntax.Lexer
+	return func(_ string, src, buf []byte) ([]byte, int) {
+		t := lx.Tokenize(src)
+		return TokenDump(buf, t), t.Len()
+	}
+}
+
+// TreeDumper is the Go side of `ktrs-oracle tree`: .kts files parse as scripts.
+func TreeDumper() Dumper {
+	var p syntax.Parser
+	var t syntax.Tree
+	return func(path string, src, buf []byte) ([]byte, int) {
+		entry := syntax.EntryFile
+		if strings.HasSuffix(path, ".kts") {
+			entry = syntax.EntryScript
+		}
+		p.ParseInto(&t, src, entry)
+		buf = t.AppendDebugDump(buf[:0], filepath.Base(path))
+		return buf, bytes.Count(buf, []byte{'\n'})
+	}
+}
+
+// Compare dumps every file with the Go implementation and compares it with the Rust digests of
+// `ktrs-oracle digest <what>`; differing files are reported with their first differing line.
+func Compare(oracle, what string, files []string, dump Dumper) ([]Mismatch, error) {
+	rust, err := RustDigests(oracle, what, files)
 	if err != nil {
 		return nil, err
 	}
-	var lx syntax.Lexer
-	var dump []byte
+	var buf []byte
 	var mismatches []Mismatch
 	for _, f := range files {
 		src, err := os.ReadFile(f)
 		if err != nil {
 			return nil, err
 		}
-		t := lx.Tokenize(src)
-		dump = TokenDump(dump, t)
-		if d := rust[f]; d.Count == t.Len() && d.Hash == FNV64(dump) {
+		var n int
+		buf, n = dump(f, src, buf[:0])
+		if d := rust[f]; d.Count == n && d.Hash == FNV64(buf) {
 			continue
 		}
-		full, err := RustTokens(oracle, f)
+		full, err := run(oracle, what, f)
 		if err != nil {
 			return nil, err
 		}
-		m, ok := FirstDifference(f, full, dump)
+		m, ok := FirstDifference(f, full, buf)
 		if !ok {
 			return nil, fmt.Errorf("%s: digests differ but dumps are equal (digest bug)", f)
 		}
 		mismatches = append(mismatches, m)
 	}
 	return mismatches, nil
+}
+
+// CompareTokens compares the token streams.
+func CompareTokens(oracle string, files []string) ([]Mismatch, error) {
+	return Compare(oracle, "tokens", files, TokenDumper())
+}
+
+// CompareTrees compares the PSI-style tree dumps.
+func CompareTrees(oracle string, files []string) ([]Mismatch, error) {
+	return Compare(oracle, "tree", files, TreeDumper())
 }

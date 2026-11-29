@@ -1,7 +1,10 @@
 // Command ktrsdiff compares the Go port with the Rust ktrs (the oracle) on a Kotlin corpus.
 //
-//	ktrsdiff tokens [dir...]                      token streams, file by file
-//	ktrsdiff bench [-iters N] [dir...]            single-threaded lexer timing, Rust vs Go
+//	ktrsdiff tokens [dir...]                     token streams, file by file
+//	ktrsdiff trees [dir...]                      PSI-style tree dumps, file by file
+//	ktrsdiff mutants [-n N] [-seed S] [dir...]   tokens and trees of N token-level mutants
+//	ktrsdiff bench [-iters N] [dir...]           single-threaded lexer and parser timing, Rust vs Go
+//	ktrsdiff dump <file>                         the Go tree dump of one file
 //
 // Without directories it uses the corpora vendored in the repository. The Rust binaries come
 // from target/release (KTRS_ORACLE overrides the path of ktrs-oracle).
@@ -11,15 +14,20 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
+	"strings"
 
 	"github.com/agatan/ktrs/go/internal/oracle"
+	"github.com/agatan/ktrs/go/internal/syntax"
 )
 
 func main() {
-	if err := run(os.Args[1:]); err != nil {
+	code, err := run(os.Args[1:])
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
-		os.Exit(2)
+		code = 2
 	}
+	os.Exit(code)
 }
 
 func corpus(dirs []string) (oracle.Corpus, error) {
@@ -33,69 +41,153 @@ func corpus(dirs []string) (oracle.Corpus, error) {
 	return oracle.Collect(dirs...)
 }
 
-func run(args []string) error {
+func report(what string, ms []oracle.Mismatch, files int) int {
+	for _, m := range ms {
+		fmt.Println(m)
+	}
+	fmt.Printf("%s identical on %d/%d files\n", what, files-len(ms), files)
+	if len(ms) > 0 {
+		return 1
+	}
+	return 0
+}
+
+func run(args []string) (int, error) {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: ktrsdiff tokens|bench [-iters N] [dir...]")
+		return 2, fmt.Errorf("usage: ktrsdiff tokens|trees|mutants|bench|dump ...")
+	}
+	if args[0] == "dump" {
+		if len(args) != 2 {
+			return 2, fmt.Errorf("usage: ktrsdiff dump <file>")
+		}
+		src, err := os.ReadFile(args[1])
+		if err != nil {
+			return 2, err
+		}
+		entry := syntax.EntryFile
+		if strings.HasSuffix(args[1], ".kts") {
+			entry = syntax.EntryScript
+		}
+		var p syntax.Parser
+		var t syntax.Tree
+		p.ParseInto(&t, src, entry)
+		_, err = os.Stdout.Write(t.AppendDebugDump(nil, filepath.Base(args[1])))
+		return 0, err
 	}
 	bin, err := oracle.Binary("KTRS_ORACLE", "ktrs-oracle")
 	if err != nil {
-		return err
+		return 2, err
+	}
+	fs := flag.NewFlagSet(args[0], flag.ContinueOnError)
+	iters := fs.Int("iters", 10, "bench: timed passes over the corpus")
+	n := fs.Int("n", 10000, "mutants: number of mutants")
+	seed := fs.Uint64("seed", 1, "mutants: random seed")
+	if err := fs.Parse(args[1:]); err != nil {
+		return 2, err
+	}
+	c, err := corpus(fs.Args())
+	if err != nil {
+		return 2, err
 	}
 	switch args[0] {
 	case "tokens":
-		c, err := corpus(args[1:])
-		if err != nil {
-			return err
-		}
 		ms, err := oracle.CompareTokens(bin, c.Files)
 		if err != nil {
-			return err
+			return 2, err
 		}
-		for _, m := range ms {
-			fmt.Println(m)
+		return report("tokens", ms, len(c.Files)), nil
+	case "trees":
+		ms, err := oracle.CompareTrees(bin, c.Files)
+		if err != nil {
+			return 2, err
 		}
-		fmt.Printf("tokens identical on %d/%d files (%d bytes), %d non-UTF-8 files skipped\n",
-			len(c.Files)-len(ms), len(c.Files), c.Bytes, len(c.Skipped))
-		if len(ms) > 0 {
-			os.Exit(1)
+		return report("trees", ms, len(c.Files)), nil
+	case "mutants":
+		dir, err := os.MkdirTemp("", "ktrs-mutants-*")
+		if err != nil {
+			return 2, err
 		}
-		return nil
+		defer os.RemoveAll(dir)
+		files, err := oracle.WriteMutants(dir, c.Files, *n, *seed)
+		if err != nil {
+			return 2, err
+		}
+		withErrors := 0
+		var p syntax.Parser
+		var t syntax.Tree
+		for _, f := range files {
+			src, err := os.ReadFile(f)
+			if err != nil {
+				return 2, err
+			}
+			p.ParseInto(&t, src, syntax.EntryFile)
+			if t.ErrorCount() > 0 {
+				withErrors++
+			}
+		}
+		fmt.Printf("%d mutants (seed %d), %d with syntax errors\n", len(files), *seed, withErrors)
+		code := 0
+		for _, cmp := range []struct {
+			what string
+			f    func(string, []string) ([]oracle.Mismatch, error)
+		}{{"tokens", oracle.CompareTokens}, {"trees", oracle.CompareTrees}} {
+			ms, err := cmp.f(bin, files)
+			if err != nil {
+				return 2, err
+			}
+			code = max(code, report(cmp.what, ms, len(files)))
+		}
+		return code, nil
 	case "bench":
-		fs := flag.NewFlagSet("bench", flag.ContinueOnError)
-		iters := fs.Int("iters", 10, "timed passes over the corpus")
-		if err := fs.Parse(args[1:]); err != nil {
-			return err
-		}
-		c, err := corpus(fs.Args())
-		if err != nil {
-			return err
-		}
-		rust, err := oracle.RustBench(bin, "lex", c.Files, *iters)
-		if err != nil {
-			return err
-		}
-		fresh, err := oracle.GoLexBench(c.Files, *iters, oracle.LexFresh)
-		if err != nil {
-			return err
-		}
-		reuse, err := oracle.GoLexBench(c.Files, *iters, oracle.LexReuse)
-		if err != nil {
-			return err
-		}
-		if rust.Tokens != fresh.Tokens {
-			return fmt.Errorf("token counts differ: rust %d, go %d", rust.Tokens, fresh.Tokens)
-		}
-		fmt.Printf("corpus: %d files, %d bytes, %d tokens; %d timed passes, single thread\n", rust.Files, rust.Bytes, rust.Tokens, *iters)
-		fmt.Printf("%-22s %12s %9s %10s %14s %12s\n", "lexer", "ns/pass", "MB/s", "ns/token", "B/pass", "allocs/pass")
-		for _, row := range []struct {
+		type row struct {
 			name string
 			r    oracle.BenchResult
-		}{{"rust tokenize", rust}, {"go Tokenize (fresh)", fresh}, {"go Lexer.Tokenize", reuse}} {
-			fmt.Printf("%-22s %12d %9.1f %10.2f %14d %12d\n", row.name, row.r.NsPerIter, row.r.MBPerSec(),
-				float64(row.r.NsPerIter)/float64(row.r.Tokens), row.r.BytesPerIter, row.r.AllocsPerIter)
 		}
-		fmt.Printf("go/rust time: fresh %.2fx, reuse %.2fx\n", float64(fresh.NsPerIter)/float64(rust.NsPerIter), float64(reuse.NsPerIter)/float64(rust.NsPerIter))
-		return nil
+		var rows []row
+		for _, what := range []string{"lex", "parse"} {
+			r, err := oracle.RustBench(bin, what, c.Files, *iters)
+			if err != nil {
+				return 2, err
+			}
+			rows = append(rows, row{"rust " + what, r})
+		}
+		for _, mode := range []struct {
+			name string
+			m    oracle.LexMode
+		}{{"go lex (fresh)", oracle.LexFresh}, {"go lex (reuse)", oracle.LexReuse}} {
+			r, err := oracle.GoLexBench(c.Files, *iters, mode.m)
+			if err != nil {
+				return 2, err
+			}
+			rows = append(rows, row{mode.name, r})
+		}
+		for _, reuse := range []bool{false, true} {
+			r, err := oracle.GoParseBench(c.Files, *iters, reuse)
+			if err != nil {
+				return 2, err
+			}
+			name := "go parse (fresh)"
+			if reuse {
+				name = "go parse (reuse)"
+			}
+			rows = append(rows, row{name, r})
+		}
+		if r, err := oracle.RustBench(bin, "parse-par", c.Files, *iters); err != nil {
+			return 2, err
+		} else {
+			rows = append(rows, row{"rust parse (par)", r})
+		}
+		r, workers, err := oracle.GoParseParallelBench(c.Files, *iters)
+		if err != nil {
+			return 2, err
+		}
+		rows = append(rows, row{fmt.Sprintf("go parse (par %d)", workers), r})
+		fmt.Printf("corpus: %d files, %d bytes, %d tokens; %d timed passes, single thread except (par)\n", len(c.Files), rows[0].r.Bytes, rows[0].r.Tokens, *iters)
+		fmt.Printf("%-20s %12s %9s %16s %12s\n", "", "ns/pass", "MB/s", "B/pass", "allocs/pass")
+		for _, x := range rows {
+			fmt.Printf("%-20s %12d %9.1f %16d %12d\n", x.name, x.r.NsPerIter, x.r.MBPerSec(), x.r.BytesPerIter, x.r.AllocsPerIter)
+		}
+		return 0, nil
 	}
-	return fmt.Errorf("unknown command %q", args[0])
+	return 2, fmt.Errorf("unknown command %q", args[0])
 }

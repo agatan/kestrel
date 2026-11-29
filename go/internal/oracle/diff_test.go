@@ -3,11 +3,14 @@ package oracle
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 // requireBinary skips when the Rust binary is not built: the differential tests need the oracle,
@@ -36,7 +39,7 @@ func corpusRoots(t *testing.T) []string {
 	return DefaultRoots(repo)
 }
 
-func TestLexerMatchesRust(t *testing.T) {
+func testMatchesRust(t *testing.T, what string, compare func(string, []string) ([]Mismatch, error)) {
 	oracle := requireBinary(t, "KTRS_ORACLE", "ktrs-oracle")
 	c, err := Collect(corpusRoots(t)...)
 	if err != nil {
@@ -45,7 +48,7 @@ func TestLexerMatchesRust(t *testing.T) {
 	if len(c.Files) == 0 {
 		t.Fatal("empty corpus")
 	}
-	mismatches, err := CompareTokens(oracle, c.Files)
+	mismatches, err := compare(oracle, c.Files)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,9 +59,13 @@ func TestLexerMatchesRust(t *testing.T) {
 		}
 		t.Error(m)
 	}
-	t.Logf("tokens identical on %d/%d files (%d bytes); %d non-UTF-8 files skipped",
-		len(c.Files)-len(mismatches), len(c.Files), c.Bytes, len(c.Skipped))
+	t.Logf("%s identical on %d/%d files (%d bytes); %d non-UTF-8 files skipped",
+		what, len(c.Files)-len(mismatches), len(c.Files), c.Bytes, len(c.Skipped))
 }
+
+func TestLexerMatchesRust(t *testing.T) { testMatchesRust(t, "tokens", CompareTokens) }
+
+func TestParserMatchesRust(t *testing.T) { testMatchesRust(t, "trees", CompareTrees) }
 
 // buildGoKtrs builds cmd/ktrs into a temporary directory.
 func buildGoKtrs(t *testing.T) string {
@@ -125,4 +132,115 @@ func TestCLIMatchesRust(t *testing.T) {
 			t.Errorf("ktrs %q:\nrust: %+v\ngo:   %+v", args, r, g)
 		}
 	}
+}
+
+// Error recovery: token-level mutants of the corpus parse to the same trees as in Rust.
+// KTRS_MUTANTS sets the count (default 3000), KTRS_MUTANT_SEED the seed (default 1).
+func TestParserMatchesRustOnMutants(t *testing.T) {
+	oracle := requireBinary(t, "KTRS_ORACLE", "ktrs-oracle")
+	c, err := Collect(corpusRoots(t)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, seed := 3000, uint64(1)
+	if v := os.Getenv("KTRS_MUTANTS"); v != "" {
+		if n, err = strconv.Atoi(v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if v := os.Getenv("KTRS_MUTANT_SEED"); v != "" {
+		if seed, err = strconv.ParseUint(v, 10, 64); err != nil {
+			t.Fatal(err)
+		}
+	}
+	files, err := WriteMutants(t.TempDir(), c.Files, n, seed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, cmp := range []struct {
+		what string
+		f    func(string, []string) ([]Mismatch, error)
+	}{{"tokens", CompareTokens}, {"trees", CompareTrees}} {
+		ms, err := cmp.f(oracle, files)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, m := range ms {
+			if i == 10 {
+				t.Errorf("... %d more", len(ms)-10)
+				break
+			}
+			src, _ := os.ReadFile(m.File)
+			t.Errorf("%v\nsource: %q", m, src)
+		}
+		t.Logf("%s identical on %d/%d mutants (seed %d)", cmp.what, len(files)-len(ms), len(files), seed)
+	}
+}
+
+// The inputs `go test -fuzz FuzzParse` / FuzzTokenize found (Go's fuzz cache), as files, parse
+// to the same tokens and trees as in Rust. Skipped when there is no fuzz cache yet.
+func TestParserMatchesRustOnFuzzCorpus(t *testing.T) {
+	oracle := requireBinary(t, "KTRS_ORACLE", "ktrs-oracle")
+	out, err := exec.Command("go", "env", "GOCACHE").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var files []string
+	dir := t.TempDir()
+	for _, target := range []string{"FuzzParse", "FuzzTokenize"} {
+		src := filepath.Join(strings.TrimSpace(string(out)), "fuzz", "github.com", "agatan", "ktrs", "go", "internal", "syntax", target)
+		entries, err := os.ReadDir(src)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range entries {
+			b, err := os.ReadFile(filepath.Join(src, e.Name()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			input, err := decodeFuzzInput(b)
+			if err != nil {
+				t.Fatalf("%s: %v", e.Name(), err)
+			}
+			if !utf8.Valid(input) {
+				continue // the Rust ktrs reads sources as UTF-8 strings
+			}
+			p := filepath.Join(dir, fmt.Sprintf("%s-%s.kt", target, e.Name()))
+			if err := os.WriteFile(p, input, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			files = append(files, p)
+		}
+	}
+	if len(files) == 0 {
+		t.Skip("no fuzz cache: run go test ./internal/syntax -fuzz FuzzParse first")
+	}
+	for _, cmp := range []struct {
+		what string
+		f    func(string, []string) ([]Mismatch, error)
+	}{{"tokens", CompareTokens}, {"trees", CompareTrees}} {
+		ms, err := cmp.f(oracle, files)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range ms {
+			src, _ := os.ReadFile(m.File)
+			t.Errorf("%v\nsource: %q", m, src)
+		}
+		t.Logf("%s identical on %d/%d fuzz inputs", cmp.what, len(files)-len(ms), len(files))
+	}
+}
+
+// decodeFuzzInput reads a `go test fuzz v1` file with one []byte argument.
+func decodeFuzzInput(b []byte) ([]byte, error) {
+	s := strings.TrimSpace(string(b))
+	s, ok := strings.CutPrefix(s, "go test fuzz v1\n[]byte(")
+	if !ok || !strings.HasSuffix(s, ")") {
+		return nil, fmt.Errorf("not a go test fuzz v1 []byte input")
+	}
+	v, err := strconv.Unquote(s[:len(s)-1])
+	return []byte(v), err
 }
