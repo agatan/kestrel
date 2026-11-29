@@ -1,0 +1,105 @@
+package oracle
+
+import (
+	"fmt"
+	"os"
+	"runtime"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/agatan/ktrs/go/internal/syntax"
+)
+
+// BenchResult is one single-threaded timing of a pass over a corpus, in the units of
+// `ktrs-oracle bench`: per iteration (one pass over every file).
+type BenchResult struct {
+	Files, Bytes, Tokens int
+	Iterations           int
+	NsPerIter            int64
+	BytesPerIter         uint64
+	AllocsPerIter        uint64
+}
+
+// MBPerSec is the throughput in source megabytes (10^6 bytes) per second.
+func (r BenchResult) MBPerSec() float64 {
+	return float64(r.Bytes) / (float64(r.NsPerIter) / 1e9) / 1e6
+}
+
+// RustBench runs `ktrs-oracle bench <what>`.
+func RustBench(oracle, what string, files []string, iters int) (BenchResult, error) {
+	list, err := os.CreateTemp("", "ktrs-oracle-bench-*.txt")
+	if err != nil {
+		return BenchResult{}, err
+	}
+	defer os.Remove(list.Name())
+	if _, err := list.WriteString(strings.Join(files, "\n") + "\n"); err != nil {
+		list.Close()
+		return BenchResult{}, err
+	}
+	if err := list.Close(); err != nil {
+		return BenchResult{}, err
+	}
+	out, err := run(oracle, "bench", what, list.Name(), strconv.Itoa(iters))
+	if err != nil {
+		return BenchResult{}, err
+	}
+	var r BenchResult
+	if _, err := fmt.Sscan(string(out), &r.Files, &r.Bytes, &r.Tokens, &r.Iterations, &r.NsPerIter, &r.BytesPerIter, &r.AllocsPerIter); err != nil {
+		return BenchResult{}, fmt.Errorf("ktrs-oracle bench output %q: %w", out, err)
+	}
+	return r, nil
+}
+
+// LexMode selects how the Go lexer is driven.
+type LexMode int
+
+const (
+	// LexFresh allocates new token arrays per file, like the Rust `tokenize`.
+	LexFresh LexMode = iota
+	// LexReuse keeps one Lexer and its buffers for all files (the Go port's intended use).
+	LexReuse
+)
+
+// GoLexBench mirrors `ktrs-oracle bench lex`: sources in memory, one warm-up pass, then iters
+// timed passes; allocations are counted with runtime.MemStats around the timed passes.
+func GoLexBench(files []string, iters int, mode LexMode) (BenchResult, error) {
+	srcs := make([][]byte, len(files))
+	r := BenchResult{Files: len(files), Iterations: iters}
+	for i, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			return BenchResult{}, err
+		}
+		srcs[i] = b
+		r.Bytes += len(b)
+	}
+	var lx syntax.Lexer
+	pass := func() int {
+		n := 0
+		for _, s := range srcs {
+			if mode == LexReuse {
+				t := lx.Tokenize(s)
+				n += t.Len()
+			} else {
+				t := syntax.Tokenize(s)
+				n += t.Len()
+			}
+		}
+		return n
+	}
+	r.Tokens = pass() // warm-up
+	runtime.GC()
+	var m0, m1 runtime.MemStats
+	runtime.ReadMemStats(&m0)
+	start := time.Now()
+	for range iters {
+		pass()
+	}
+	elapsed := time.Since(start)
+	runtime.ReadMemStats(&m1)
+	r.NsPerIter = elapsed.Nanoseconds() / int64(iters)
+	r.BytesPerIter = (m1.TotalAlloc - m0.TotalAlloc) / uint64(iters)
+	r.AllocsPerIter = (m1.Mallocs - m0.Mallocs) / uint64(iters)
+	return r, nil
+}

@@ -325,6 +325,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ktrs_oracle"
+version = "0.2.0"
+dependencies = [
+ "ktrs_syntax",
+ "mimalloc",
+]
+
+[[package]]
 name = "ktrs_project"
 version = "0.2.0"
 dependencies = [

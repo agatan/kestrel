@@ -1,9 +1,10 @@
 name: Release
 
+# The tag-push trigger is paused (2026-11-30, Go rewrite): nothing in this repository starts a
+# workflow on its own. Run it by hand on the tag: Actions > Release > Run workflow, "Use workflow
+# from" = the tag (verify-version rejects a branch ref, since GITHUB_REF_NAME must be vX.Y.Z).
 on:
-  push:
-    tags:
-      - 'v*'
+  workflow_dispatch:
 
 permissions:
   contents: read

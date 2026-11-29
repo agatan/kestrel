@@ -1,6 +1,6 @@
 # ktrs status (single snapshot)
 
-Last updated: 2026-11-25, main 0dc9e733. This file is the one current picture: contract,
+Last updated: 2026-11-30 (Go rewrite phase 1; numbers otherwise as of main 0dc9e733). This file is the one current picture: contract,
 strategy, measured health, plan, known gaps. At most 200 lines (see "Maintenance Rules").
 Dated logs, old number tables and the 2026-11-24 handover are in [HISTORY.md](HISTORY.md)
 (last section: the previous 1,240-line STATUS.md, verbatim). Usage: [../README.md](../README.md).
@@ -69,7 +69,8 @@ conformance baseline rows were recounted on 0dc9e733 from `crates/ktrs_resolve/t
 | C3 lint (private project, typed, vs Gradle `detektMain`) | 3,069/3,069 findings, 2 extra; detekt 1.x configs read as 1.23.8; public projects differ in rule behaviour (e.g. Exposed: detekt 594, ktrs 2,048, 410 matched; most differences are detekt 1.23's K1 failing on Kotlin 2.2+ code) | 2026-11-10 / 2026-11-17 | `scripts/public_corpus/` lint step |
 | C4 speed, core (8-clone detekt workload, 552 sessions, 8,008 files, release) | cold 2.14 s, CPU 23.2 s, 3.25 GB; unchanged 0.06 s; body edit 0.11 s (2026-11-17) | eef1dd79, 2026-11-24 | `scripts/perf/bench.sh` |
 | C4 speed, end to end (private project through Gradle) | `ktrs check` cold 8-9 s; unchanged 0.3 s; body edit 0.7 s. `ktrsCheck`: warm no-op 5.5 s, **clean checkout without build cache 4 min 34 s** (386 tasks, KSP needs compiled upstream classes), of which ktrs is 9 s. Plain-detekt PR lint job: 0.7 s | 2026-11-10 | by hand |
-| CI (`.github/workflows/ci.yml`) | CI 自動トリガーは Actions 予算節約のため一時停止中（workflow_dispatch / release のみ）。復活時は低コスト構成に切替予定 | d7258c19, 2026-11-25 | the workflow's `on:` |
+| CI (`.github/workflows/`) | No automatic trigger: `ci.yml` runs by hand (workflow_dispatch) or as the release gate; `release.yml` runs by hand on a tag (its tag-push trigger was removed for the Go rewrite). Takes effect on GitHub once pushed to main | 2026-11-30 | the workflows' `on:` |
+| Go rewrite (`go/`, [GO_REWRITE.md](GO_REWRITE.md)) | Phase 1 done: CLI skeleton + lexer. Tokens identical to Rust on 14,832/14,832 corpus files; CLI identical on 17 argument lists; lexer 1.05-1.10x Rust time, 0 allocs per pass | 2026-11-30 | `go test ./...` with `ktrs-oracle` built |
 | Latest release | **v0.1.17 (2026-11-10)**. Tag v0.2.0 is pushed but has no release: its run did not start ("an Actions budget is preventing further use") | d7258c19, 2026-11-25 | `gh release list`, `gh run view` |
 
 **Unverified / Drift Warnings (say so before relying on any row above):**
@@ -95,6 +96,12 @@ conformance baseline rows were recounted on 0dc9e733 from `crates/ktrs_resolve/t
   three baseline recounts. Re-measure the whole table before a release and replace it.
 
 ## 4. Active Plan & Next Tasks
+
+**Go rewrite (owner, 2026-11-30: compatibility and performance first).** The Go port in `go/`
+replaces the Rust crates phase by phase. The Rust ktrs is the oracle and the speed baseline.
+Plan, design rules and numbers: [GO_REWRITE.md](GO_REWRITE.md). Next: phase 2, the parser,
+with tree dumps identical to `ktrs-oracle tree` on the corpus. The M1-M3 items below are on
+hold unless the owner says otherwise.
 
 **M1: soundness and v0.2.0 (now).** Exit: a release a stranger can install and trust.
 1. Re-check the numbers that drifted: private reference project (C1), public corpus with fresh

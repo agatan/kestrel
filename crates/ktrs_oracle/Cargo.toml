@@ -1,0 +1,15 @@
+[package]
+name = "ktrs_oracle"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Reference outputs and in-process timings of the Rust ktrs, for the Go rewrite's differential tests (go/)"
+publish = false
+
+[[bin]]
+name = "ktrs-oracle"
+path = "src/main.rs"
+
+[dependencies]
+ktrs_syntax = { path = "../ktrs_syntax" }
+mimalloc = { version = "0.1", default-features = false }

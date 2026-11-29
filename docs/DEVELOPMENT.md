@@ -81,7 +81,9 @@ agents) are the short form of "Rules" below.
 
 CI (`.github/workflows/ci.yml`): iter-profile workspace tests, the three suites against the
 baselines, and optionally the public corpus and the instruction budget. Its automatic triggers are
-paused (see the file's header): run it by hand with `gh workflow run ci.yml`. After merging several
+paused (see the file's header): run it by hand with `gh workflow run ci.yml`. `release.yml` has no
+trigger either: push the tag, then `gh workflow run release.yml --ref vX.Y.Z`.
+Go port (`go/`): `cd go && go test ./... && go vet ./...`, see [GO_REWRITE.md](GO_REWRITE.md). After merging several
 branches, re-run the three suites on the merged tree before blessing: twice a merge produced
 false diagnostics neither branch had.
 

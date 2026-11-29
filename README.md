@@ -56,7 +56,7 @@ cd /path/to/your/project
 
 ### 2. Add the Gradle plugin to a project
 
-Releases (tags `v*`, built by `.github/workflows/release.yml`) contain `ktrs-<target>.tar.gz`
+Releases (tags `v*`, built by `.github/workflows/release.yml`, run by hand on the tag) contain `ktrs-<target>.tar.gz`
 (the `ktrs` executable only) and its `.sha256`, and publish the Gradle plugin to GitHub Packages
 with the tag's version without `v`. Latest release: **v0.1.17**.
 
