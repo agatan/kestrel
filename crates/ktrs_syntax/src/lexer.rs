@@ -51,41 +51,39 @@ enum State {
 }
 
 #[derive(Clone, Copy)]
-struct Saved {
+pub(crate) struct Saved {
     state: State,
     lbrace_count: u32,
     required_prefix: i32,
 }
 
-struct Lexer<'a> {
+struct Lexer<'a, 'o> {
     src: &'a [u8],
     text: &'a str,
     pos: usize,
     state: State,
-    stack: Vec<Saved>,
+    stack: &'o mut Vec<Saved>,
     lbrace_count: u32,
     required_prefix: i32,
-    out: Tokens,
+    out: &'o mut Tokens,
 }
 
 pub fn tokenize(text: &str) -> Tokens {
-    let mut lx = Lexer {
-        src: text.as_bytes(),
-        text,
-        pos: 0,
-        state: State::Initial,
-        stack: Vec::new(),
-        lbrace_count: 0,
-        required_prefix: -1,
-        out: Tokens {
-            kinds: Vec::with_capacity(text.len() / 3),
-            starts: Vec::with_capacity(text.len() / 3 + 1),
-        },
-    };
-    lx.run();
-    let mut out = lx.out;
-    out.starts.push(text.len() as u32);
+    let mut out = Tokens::default();
+    tokenize_into(text, &mut out, &mut Vec::new());
     out
+}
+
+/// [`tokenize`] into `out` (cleared first), reusing its buffers and the state stack `stack`.
+pub(crate) fn tokenize_into(text: &str, out: &mut Tokens, stack: &mut Vec<Saved>) {
+    out.kinds.clear();
+    out.starts.clear();
+    stack.clear();
+    out.kinds.reserve(text.len() / 3);
+    out.starts.reserve(text.len() / 3 + 1);
+    let mut lx = Lexer { src: text.as_bytes(), text, pos: 0, state: State::Initial, stack, lbrace_count: 0, required_prefix: -1, out };
+    lx.run();
+    lx.out.starts.push(text.len() as u32);
 }
 
 #[inline]
@@ -135,7 +133,7 @@ fn hard_keyword(s: &[u8]) -> Option<SyntaxKind> {
     })
 }
 
-impl<'a> Lexer<'a> {
+impl Lexer<'_, '_> {
     #[inline]
     fn peek(&self, off: usize) -> u8 {
         *self.src.get(self.pos + off).unwrap_or(&0)

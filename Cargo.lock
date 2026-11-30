@@ -374,6 +374,10 @@ dependencies = [
 [[package]]
 name = "ktrs_syntax"
 version = "0.2.0"
+dependencies = [
+ "mimalloc",
+ "rayon",
+]
 
 [[package]]
 name = "libc"

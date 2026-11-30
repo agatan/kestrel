@@ -956,7 +956,9 @@ fn lint_file(engine: &ktrs_lint::Engine, typed_group: bool, typed: Option<&typed
     let plain = |reason| {
         let text = ktrs_lint::engine::normalize_line_separators(text);
         let tree = if path.ends_with(".kts") { ktrs_syntax::parse_script(&text) } else { ktrs_syntax::parse_file(&text) };
-        (engine.lint(path, &tree), reason)
+        let issues = engine.lint(path, &tree);
+        ktrs_syntax::recycle(tree);
+        (issues, reason)
     };
     if !typed_group {
         return plain(None);

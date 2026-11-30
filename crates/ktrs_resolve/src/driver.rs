@@ -74,7 +74,7 @@ impl Analysis {
                     Some(t) => t,
                     None => {
                         let text = std::fs::read_to_string(&path).map_err(|e| LoadError(format!("{}: {e}", path.display())))?;
-                        if path.extension().is_some_and(|e| e == "kts") { ktrs_syntax::parse_script(&text) } else { ktrs_syntax::parse_file(&text) }
+                        if path.extension().is_some_and(|e| e == "kts") { ktrs_syntax::parse_script_owned(text) } else { ktrs_syntax::parse_file_owned(text) }
                     }
                 };
                 let hir = Arc::new(ktrs_hir_builder::build_file(&tree, id));

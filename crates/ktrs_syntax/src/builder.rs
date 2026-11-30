@@ -10,8 +10,8 @@ use std::borrow::Cow;
 
 use crate::kind::SyntaxKind::{self, *};
 use crate::kind::TokenSet;
-use crate::lexer::Tokens;
-use crate::tree::{Node, SyntaxTree};
+use crate::lexer::{Saved, Tokens};
+use crate::tree::{Columns, SyntaxTree};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Marker(u32);
@@ -194,8 +194,10 @@ pub struct Builder<'t> {
     joining: bool,
     /// Cached top of `eof_limits` (`u32::MAX` when not truncated).
     trunc_limit: u32,
-    /// Offsets beyond which the truncated builder reports EOF (stack; innermost last).
+    /// Offsets beyond which the truncated builder reports EOF (stack; innermost last). Only the
+    /// entries from `eof_base` on belong to the current lazy-reparse region.
     eof_limits: Vec<u32>,
+    eof_base: usize,
     /// Effective lexeme count: the end of the current lazy-reparse region (see `enter_lazy`).
     end: usize,
     /// Token kinds as produced by the lexer (before any soft keyword remapping).
@@ -212,20 +214,73 @@ pub struct Builder<'t> {
 
 struct LazyFrame {
     end: usize,
-    eof_limits: Vec<u32>,
+    eof_base: usize,
     /// Last production before the region (its root marker start follows it).
     tail_before: u32,
 }
 
 const COMPLEX_TOKENS: TokenSet = TokenSet::new(&[SAFE_ACCESS, ERROR_SAFE_ACCESS, ELVIS, EXCLEXCL]);
 
+/// The buffers of one parse, kept by a [`crate::SyntaxParser`] so that the next parse reuses
+/// their capacity. A parse takes them out and gives them back when it is done, so a parse that
+/// panics leaves empty buffers behind.
+#[derive(Default)]
+pub(crate) struct Scratch {
+    pub(crate) tokens: Tokens,
+    pub(crate) lex_stack: Vec<Saved>,
+    pub(crate) columns: Columns,
+    orig_kinds: Vec<SyntaxKind>,
+    prods: Vec<Prod>,
+    markers: Vec<MarkerData>,
+    messages: Vec<Cow<'static, str>>,
+    newlines_enabled: Vec<bool>,
+    join_complex: Vec<bool>,
+    eof_limits: Vec<u32>,
+    lazy_frames: Vec<LazyFrame>,
+    soft_keywords: Vec<SyntaxKind>,
+    brace_match: Vec<u32>,
+    next_brace: Vec<u32>,
+    open: Vec<usize>,
+    stack: Vec<u32>,
+    lazy_error_index_stack: Vec<(u32, usize)>,
+}
+
+impl Scratch {
+    /// Tokens of the largest file whose buffers are kept: a thread that once parsed a huge
+    /// (generated) file does not hold its memory for good.
+    const MAX_KEPT_TOKENS: usize = 1 << 20;
+
+    pub(crate) fn trim(&mut self) {
+        if self.tokens.kinds.capacity() > Self::MAX_KEPT_TOKENS || self.prods.capacity() > 2 * Self::MAX_KEPT_TOKENS {
+            *self = Scratch::default();
+        }
+    }
+}
+
+/// `v` cleared, with the capacity it had in the scratch buffers.
+fn reuse<T>(v: &mut Vec<T>) -> Vec<T> {
+    let mut v = std::mem::take(v);
+    v.clear();
+    v
+}
+
 impl<'t> Builder<'t> {
     pub fn new(text: &'t str, tokens: Tokens) -> Self {
-        let end = tokens.kinds.len();
-        let orig_kinds = tokens.kinds.clone();
-        let mut brace_match = vec![NIL; end];
-        let mut next_brace = vec![end as u32; end + 1];
-        let mut open = Vec::new();
+        Builder::with_scratch(text, &mut Scratch { tokens, ..Scratch::default() })
+    }
+
+    /// A builder over the tokens in `s.tokens`, with the buffers of `s`.
+    pub(crate) fn with_scratch(text: &'t str, s: &mut Scratch) -> Self {
+        let kinds = std::mem::take(&mut s.tokens.kinds);
+        let starts = std::mem::take(&mut s.tokens.starts);
+        let end = kinds.len();
+        let mut orig_kinds = reuse(&mut s.orig_kinds);
+        orig_kinds.extend_from_slice(&kinds);
+        let mut brace_match = reuse(&mut s.brace_match);
+        brace_match.resize(end, NIL);
+        let mut next_brace = reuse(&mut s.next_brace);
+        next_brace.resize(end + 1, end as u32);
+        let mut open = reuse(&mut s.open);
         for (i, &k) in orig_kinds.iter().enumerate() {
             match k {
                 LBRACE => open.push(i),
@@ -237,35 +292,52 @@ impl<'t> Builder<'t> {
                 _ => {}
             }
         }
-        let soft_keywords = vec![BAD_CHARACTER; end];
+        s.open = open;
+        let mut soft_keywords = reuse(&mut s.soft_keywords);
+        soft_keywords.resize(end, BAD_CHARACTER);
         for i in (0..end).rev() {
             next_brace[i] = if matches!(orig_kinds[i], LBRACE | RBRACE) { i as u32 } else { next_brace[i + 1] };
         }
+        let mut newlines_enabled = reuse(&mut s.newlines_enabled);
+        newlines_enabled.push(true);
+        let mut join_complex = reuse(&mut s.join_complex);
+        join_complex.push(true);
         let mut b = Builder {
             text,
-            kinds: tokens.kinds,
-            starts: tokens.starts,
+            kinds,
+            starts,
             cur: 0,
-            prods: Vec::with_capacity(1024),
+            prods: reuse(&mut s.prods),
             head: NIL,
             tail: NIL,
-            markers: Vec::with_capacity(1024),
-            messages: Vec::new(),
-            newlines_enabled: vec![true],
-            join_complex: vec![true],
+            markers: reuse(&mut s.markers),
+            messages: reuse(&mut s.messages),
+            newlines_enabled,
+            join_complex,
             joining: true,
             cur_tt: EOF,
             trunc_limit: u32::MAX,
-            eof_limits: Vec::new(),
+            eof_limits: reuse(&mut s.eof_limits),
+            eof_base: 0,
             end,
             orig_kinds,
-            lazy_frames: Vec::new(),
+            lazy_frames: reuse(&mut s.lazy_frames),
             soft_keywords,
             brace_match,
             next_brace,
         };
         b.skip_ws();
         b
+    }
+
+    /// The innermost EOF limit of the current lazy-reparse region.
+    #[inline]
+    fn eof_top(&self) -> Option<u32> {
+        if self.eof_limits.len() > self.eof_base {
+            self.eof_limits.last().copied()
+        } else {
+            None
+        }
     }
 
     #[inline]
@@ -317,7 +389,7 @@ impl<'t> Builder<'t> {
 
     fn sync_state_cache(&mut self) {
         self.joining = *self.join_complex.last().unwrap();
-        self.trunc_limit = self.eof_limits.last().copied().unwrap_or(u32::MAX);
+        self.trunc_limit = self.eof_top().unwrap_or(u32::MAX);
         self.refresh_tt();
     }
 
@@ -403,13 +475,13 @@ impl<'t> Builder<'t> {
 
     /// `lookAhead(steps)`: non-trivia token `steps` ahead (with joining).
     pub fn lookahead(&self, steps: usize) -> SyntaxKind {
-        if self.eof_limits.last().is_some() {
+        if let Some(limit) = self.eof_top() {
             // Truncated builder semantics.
             if self.eof() {
                 return EOF;
             }
             let raw = self.raw_lookahead_steps(steps);
-            if self.raw_token_type_start(raw as isize) >= *self.eof_limits.last().unwrap() {
+            if self.raw_token_type_start(raw as isize) >= limit {
                 return EOF;
             }
             return self.raw_lookup(raw as isize);
@@ -554,8 +626,8 @@ impl<'t> Builder<'t> {
     pub fn enter_lazy(&mut self, end: usize) {
         debug_assert!(end <= self.end && self.cur <= end);
         self.kinds[self.cur..end].copy_from_slice(&self.orig_kinds[self.cur..end]);
-        let eof_limits = std::mem::take(&mut self.eof_limits);
-        self.lazy_frames.push(LazyFrame { end: self.end, eof_limits, tail_before: self.tail });
+        self.lazy_frames.push(LazyFrame { end: self.end, eof_base: self.eof_base, tail_before: self.tail });
+        self.eof_base = self.eof_limits.len();
         self.end = end;
         self.join_complex.push(true);
         self.newlines_enabled.push(true);
@@ -577,7 +649,8 @@ impl<'t> Builder<'t> {
         debug_assert_eq!(root.kind, ProdKind::Start);
         self.markers[root.id as usize].lazy_root = true;
         self.end = frame.end;
-        self.eof_limits = frame.eof_limits;
+        self.eof_limits.truncate(self.eof_base);
+        self.eof_base = frame.eof_base;
         self.join_complex.pop();
         self.newlines_enabled.pop();
         self.sync_state_cache();
@@ -588,7 +661,7 @@ impl<'t> Builder<'t> {
     /// moves past the `}` closing the current block. Returns `false` without moving when the
     /// block is not closed before EOF (the caller then runs the token-by-token loop).
     pub fn skip_balanced_block(&mut self) -> bool {
-        if !self.eof_limits.is_empty() {
+        if self.eof_top().is_some() {
             return false;
         }
         let mut i = self.cur;
@@ -624,7 +697,10 @@ impl<'t> Builder<'t> {
         self.sync_state_cache();
     }
     pub fn pop_eof_limit(&mut self) {
-        self.eof_limits.pop();
+        // The limits below `eof_base` belong to the builders enclosing a lazy-reparse region.
+        if self.eof_limits.len() > self.eof_base {
+            self.eof_limits.pop();
+        }
         self.sync_state_cache();
     }
 
@@ -786,14 +862,27 @@ impl<'t> Builder<'t> {
     // ---------------------------------------------------------------- tree construction
 
     /// Build the tree. The parser must have opened a root marker first and closed it last.
-    pub fn finish(mut self) -> SyntaxTree {
+    pub fn finish(self) -> SyntaxTree {
+        let text = self.text;
+        let mut s = Scratch::default();
+        self.finish_into(&mut s);
+        SyntaxTree::from_columns(text.to_owned(), &mut s.columns)
+    }
+
+    /// [`Builder::finish`] into `s.columns`, giving the builder's buffers back to `s`.
+    pub(crate) fn finish_into(mut self, s: &mut Scratch) {
         assert!(self.head != NIL && self.head != self.tail, "root marker missing");
         let n_lex = self.kinds.len() as u32;
         // Root covers everything.
         self.prods[self.head as usize].lexeme = 0;
         self.prods[self.tail as usize].lexeme = n_lex;
         self.balance_white_spaces();
-        self.build_tree()
+        self.build_tree(s);
+        let b = self;
+        s.tokens = Tokens { kinds: b.kinds, starts: b.starts };
+        (s.orig_kinds, s.prods, s.markers, s.messages) = (b.orig_kinds, b.prods, b.markers, b.messages);
+        (s.newlines_enabled, s.join_complex, s.eof_limits, s.lazy_frames) = (b.newlines_enabled, b.join_complex, b.eof_limits, b.lazy_frames);
+        (s.soft_keywords, s.brace_match, s.next_brace) = (b.soft_keywords, b.brace_match, b.next_brace);
     }
 
     fn binder_of(&self, p: &Prod) -> Binder {
@@ -840,34 +929,37 @@ impl<'t> Builder<'t> {
         }
     }
 
-    fn build_tree(self) -> SyntaxTree {
+    /// Writes the nodes into `s.columns` in preorder.
+    fn build_tree(&self, s: &mut Scratch) {
         let n_lex = self.kinds.len();
-        let mut nodes: Vec<Node> = Vec::with_capacity(self.prods.len() + n_lex);
-        let mut errors: Vec<(u32, Cow<'static, str>)> = Vec::new();
-        let mut stack: Vec<u32> = Vec::with_capacity(64);
+        let cols = &mut s.columns;
+        cols.clear();
+        cols.reserve(self.prods.len() + n_lex);
+        let stack = &mut s.stack;
+        stack.clear();
         let mut lex = 0usize;
         let starts = &self.starts;
+        let parent = |stack: &Vec<u32>| *stack.last().unwrap_or(&u32::MAX);
 
         // `PsiBuilderImpl.insertLeaves` skips zero-length tokens (e.g. `DANGLING_NEWLINE`).
-        let push_token = |nodes: &mut Vec<Node>, stack: &Vec<u32>, kind: SyntaxKind, a: u32, b: u32| {
-            if a == b {
-                return;
+        let push_token = |cols: &mut Columns, stack: &Vec<u32>, kind: SyntaxKind, a: u32, b: u32| {
+            if a != b {
+                cols.open(kind, a, parent(stack));
             }
-            let idx = nodes.len() as u32;
-            nodes.push(Node { kind, start: a, end: b, parent: *stack.last().unwrap_or(&u32::MAX), subtree_end: idx + 1 });
         };
 
         // `prepareLightTree` drops an error item at the same (balanced) lexeme as the previous one.
         let mut last_error_index = usize::MAX;
         // Saved `last_error_index` of enclosing builders while inside lazily reparsed elements.
-        let mut lazy_error_index_stack: Vec<(u32, usize)> = Vec::new();
+        let lazy_error_index_stack = &mut s.lazy_error_index_stack;
+        lazy_error_index_stack.clear();
         let mut i = self.head;
         let prods = &self.prods;
         while i != NIL {
             let p = prods[i as usize];
             let target = p.lexeme as usize;
             while lex < target {
-                push_token(&mut nodes, &stack, self.kinds[lex], starts[lex], starts[lex + 1]);
+                push_token(cols, stack, self.kinds[lex], starts[lex], starts[lex + 1]);
                 lex += 1;
             }
             match p.kind {
@@ -880,16 +972,14 @@ impl<'t> Builder<'t> {
                             j = prods[j as usize].next;
                         }
                         let end_lex = (prods[j as usize].lexeme as usize).max(lex);
-                        push_token(&mut nodes, &stack, md.kind, starts[lex], starts[end_lex]);
+                        push_token(cols, stack, md.kind, starts[lex], starts[end_lex]);
                         lex = end_lex;
                         i = prods[j as usize].next;
                         continue;
                     }
-                    let idx = nodes.len() as u32;
-                    let a = starts[lex.min(n_lex)];
-                    nodes.push(Node { kind: md.kind, start: a, end: a, parent: *stack.last().unwrap_or(&u32::MAX), subtree_end: 0 });
+                    let idx = cols.open(md.kind, starts[lex.min(n_lex)], parent(stack));
                     if let Some(m) = md.message {
-                        errors.push((idx, self.messages[m as usize].clone()));
+                        cols.error(idx, self.messages[m as usize].clone());
                     }
                     if md.lazy_root {
                         lazy_error_index_stack.push((p.id, last_error_index));
@@ -901,24 +991,43 @@ impl<'t> Builder<'t> {
                     if lazy_error_index_stack.last().is_some_and(|&(id, _)| id == p.id) {
                         last_error_index = lazy_error_index_stack.pop().unwrap().1;
                     }
-                    let idx = stack.pop().expect("unbalanced done");
-                    let end = nodes.len() as u32;
-                    let node = &mut nodes[idx as usize];
-                    node.subtree_end = end;
-                    node.end = starts[lex.min(n_lex)];
+                    cols.close(stack.pop().expect("unbalanced done"));
                 }
                 ProdKind::ErrorItem if target == last_error_index => {}
                 ProdKind::ErrorItem => {
                     last_error_index = target;
-                    let idx = nodes.len() as u32;
-                    let a = starts[lex.min(n_lex)];
-                    nodes.push(Node { kind: ERROR_ELEMENT, start: a, end: a, parent: *stack.last().unwrap_or(&u32::MAX), subtree_end: idx + 1 });
-                    errors.push((idx, self.messages[p.id as usize].clone()));
+                    let idx = cols.open(ERROR_ELEMENT, starts[lex.min(n_lex)], parent(stack));
+                    cols.error(idx, self.messages[p.id as usize].clone());
                 }
             }
             i = p.next;
         }
         debug_assert!(stack.is_empty());
-        SyntaxTree::new(self.text.to_owned(), nodes, errors)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Builder;
+    use crate::kind::SyntaxKind::BLOCK;
+    use crate::lexer::tokenize;
+
+    /// A pop inside a lazy-reparse region without a limit of its own leaves the limits of the
+    /// enclosing builder alone (the region's builder has an empty stack of its own).
+    #[test]
+    fn pop_in_lazy_region_keeps_enclosing_eof_limit() {
+        let text = "a b";
+        let mut b = Builder::new(text, tokenize(text));
+        b.push_eof_limit(0);
+        assert!(b.eof());
+        let here = b.current_lexeme();
+        b.enter_lazy(here);
+        let m = b.mark();
+        b.pop_eof_limit();
+        b.done(m, BLOCK);
+        b.exit_lazy();
+        assert!(b.eof(), "the enclosing limit still truncates the builder");
+        b.pop_eof_limit();
+        assert!(!b.eof());
     }
 }

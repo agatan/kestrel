@@ -45,56 +45,130 @@ impl NodeId {
 
 pub struct SyntaxTree {
     text: String,
-    kinds: Box<[SyntaxKind]>,
-    starts: Box<[u32]>,
+    c: Columns,
+}
+
+/// The node columns of a [`SyntaxTree`], filled in preorder by [`Columns::open`] and
+/// [`Columns::close`].
+#[derive(Default, Clone)]
+pub(crate) struct Columns {
+    kinds: Vec<SyntaxKind>,
+    starts: Vec<u32>,
     /// `index - parent`, [`NO_PARENT`], [`PARENT_ROOT`] or [`FAR`] (`far_parents`).
-    parents: Box<[u16]>,
+    parents: Vec<u16>,
     /// `subtree_end - index` (at least 1) or [`FAR`] (`far_ends`).
-    sizes: Box<[u16]>,
+    sizes: Vec<u16>,
     /// (node, parent) of the nodes whose relative parent does not fit, by node.
-    far_parents: Box<[(u32, u32)]>,
+    far_parents: Vec<(u32, u32)>,
     /// (node, subtree end) of the nodes whose subtree size does not fit, by node.
-    far_ends: Box<[(u32, u32)]>,
+    far_ends: Vec<(u32, u32)>,
     /// Error elements with messages, sorted by node id.
     errors: Vec<(u32, Cow<'static, str>)>,
 }
 
+impl Columns {
+    pub(crate) fn clear(&mut self) {
+        self.kinds.clear();
+        self.starts.clear();
+        self.parents.clear();
+        self.sizes.clear();
+        self.far_parents.clear();
+        self.far_ends.clear();
+        self.errors.clear();
+    }
+
+    pub(crate) fn reserve(&mut self, nodes: usize) {
+        self.kinds.reserve(nodes);
+        self.starts.reserve(nodes);
+        self.parents.reserve(nodes);
+        self.sizes.reserve(nodes);
+    }
+
+    #[inline]
+    pub(crate) fn len(&self) -> u32 {
+        self.kinds.len() as u32
+    }
+
+    /// Appends a node with a subtree of its own only (a leaf until [`Columns::close`]);
+    /// `parent` is `u32::MAX` for the root. Returns its index.
+    #[inline]
+    pub(crate) fn open(&mut self, kind: SyntaxKind, start: u32, parent: u32) -> u32 {
+        let i = self.kinds.len() as u32;
+        self.kinds.push(kind);
+        self.starts.push(start);
+        self.parents.push(match parent {
+            u32::MAX => NO_PARENT,
+            p if i - p < PARENT_ROOT as u32 => (i - p) as u16,
+            0 => PARENT_ROOT,
+            p => {
+                self.far_parents.push((i, p));
+                FAR
+            }
+        });
+        self.sizes.push(1);
+        i
+    }
+
+    /// Ends the subtree of node `i` before the next node.
+    #[inline]
+    pub(crate) fn close(&mut self, i: u32) {
+        let d = self.len() - i;
+        self.sizes[i as usize] = if d < FAR as u32 {
+            d as u16
+        } else {
+            self.far_ends.push((i, i + d));
+            FAR
+        };
+    }
+
+    pub(crate) fn error(&mut self, node: u32, message: Cow<'static, str>) {
+        self.errors.push((node, message));
+    }
+
+    /// Restores the orders the lookups rely on (subtrees close in postorder).
+    fn sort(&mut self) {
+        self.far_ends.sort_unstable_by_key(|e| e.0);
+        self.errors.sort_by_key(|e| e.0);
+    }
+
+    /// Copies of the columns with exact capacities; the error messages are moved, not cloned.
+    fn take_exact(&mut self) -> Columns {
+        Columns {
+            kinds: self.kinds.as_slice().into(),
+            starts: self.starts.as_slice().into(),
+            parents: self.parents.as_slice().into(),
+            sizes: self.sizes.as_slice().into(),
+            far_parents: self.far_parents.as_slice().into(),
+            far_ends: self.far_ends.as_slice().into(),
+            errors: self.errors.drain(..).collect(),
+        }
+    }
+}
+
 impl SyntaxTree {
-    pub(crate) fn new(text: String, nodes: Vec<Node>, mut errors: Vec<(u32, Cow<'static, str>)>) -> Self {
-        errors.sort_by_key(|e| e.0);
-        debug_assert!(nodes.iter().all(|n| n.end == nodes.get(n.subtree_end as usize).map_or(text.len() as u32, |m| m.start)), "node ends are derivable");
-        let (mut far_parents, mut far_ends) = (Vec::new(), Vec::new());
-        let mut parents = Vec::with_capacity(nodes.len());
-        let mut sizes = Vec::with_capacity(nodes.len());
-        for (i, n) in nodes.iter().enumerate() {
-            let i = i as u32;
-            parents.push(match n.parent {
-                u32::MAX => NO_PARENT,
-                p if i - p < PARENT_ROOT as u32 => (i - p) as u16,
-                0 => PARENT_ROOT,
-                p => {
-                    far_parents.push((i, p));
-                    FAR
-                }
-            });
-            sizes.push(match n.subtree_end - i {
-                d if d < FAR as u32 => d as u16,
-                _ => {
-                    far_ends.push((i, n.subtree_end));
-                    FAR
-                }
-            });
+    /// A tree over `text` with exact-capacity copies of `columns`.
+    pub(crate) fn from_columns(text: String, columns: &mut Columns) -> Self {
+        columns.sort();
+        SyntaxTree { text, c: columns.take_exact() }
+    }
+
+    /// Makes `self` the tree of `text` with `columns` (`self`'s previous columns are returned
+    /// in `columns`, so both keep their capacity).
+    pub(crate) fn replace(&mut self, text: Cow<'_, str>, columns: &mut Columns) {
+        columns.sort();
+        match text {
+            Cow::Borrowed(t) => {
+                self.text.clear();
+                self.text.push_str(t);
+            }
+            Cow::Owned(t) => self.text = t,
         }
-        SyntaxTree {
-            text,
-            kinds: nodes.iter().map(|n| n.kind).collect(),
-            starts: nodes.iter().map(|n| n.start).collect(),
-            parents: parents.into(),
-            sizes: sizes.into(),
-            far_parents: far_parents.into(),
-            far_ends: far_ends.into(),
-            errors,
-        }
+        std::mem::swap(&mut self.c, columns);
+    }
+
+    /// Whether the buffers of this tree are too large to keep for reuse.
+    pub(crate) fn is_huge(&self) -> bool {
+        self.c.kinds.capacity() > 1 << 21 || self.text.capacity() > 1 << 23
     }
 
     #[inline]
@@ -104,25 +178,25 @@ impl SyntaxTree {
     /// Start offset of node `id`.
     #[inline]
     pub fn start(&self, id: NodeId) -> u32 {
-        self.starts[id.0 as usize]
+        self.c.starts[id.0 as usize]
     }
     /// Index one past the last descendant of node `id`.
     #[inline]
     pub fn subtree_end(&self, id: NodeId) -> u32 {
-        let d = self.sizes[id.0 as usize];
+        let d = self.c.sizes[id.0 as usize];
         if d != FAR {
             id.0 + d as u32
         } else {
-            far(&self.far_ends, id.0)
+            far(&self.c.far_ends, id.0)
         }
     }
     #[inline]
     pub fn len(&self) -> usize {
-        self.kinds.len()
+        self.c.kinds.len()
     }
     #[inline]
     pub fn is_empty(&self) -> bool {
-        self.kinds.is_empty()
+        self.c.kinds.is_empty()
     }
     #[inline]
     pub fn node(&self, id: NodeId) -> Node {
@@ -143,7 +217,7 @@ impl SyntaxTree {
     /// End offset of a node whose subtree ends at `subtree_end`.
     #[inline]
     fn end_of(&self, subtree_end: u32) -> u32 {
-        if (subtree_end as usize) < self.kinds.len() {
+        if (subtree_end as usize) < self.c.kinds.len() {
             self.start(NodeId(subtree_end))
         } else {
             self.text.len() as u32
@@ -151,7 +225,7 @@ impl SyntaxTree {
     }
     #[inline]
     pub fn kind(&self, id: NodeId) -> SyntaxKind {
-        self.kinds[id.0 as usize]
+        self.c.kinds[id.0 as usize]
     }
     #[inline]
     pub fn node_text(&self, id: NodeId) -> &str {
@@ -159,14 +233,14 @@ impl SyntaxTree {
     }
     #[inline]
     pub fn parent(&self, id: NodeId) -> Option<NodeId> {
-        let d = self.parents[id.0 as usize];
+        let d = self.c.parents[id.0 as usize];
         if d.wrapping_sub(1) < PARENT_ROOT - 1 {
             Some(NodeId(id.0 - d as u32))
         } else {
             match d {
                 NO_PARENT => None,
                 PARENT_ROOT => Some(NodeId::ROOT),
-                _ => Some(NodeId(far(&self.far_parents, id.0))),
+                _ => Some(NodeId(far(&self.c.far_parents, id.0))),
             }
         }
     }
@@ -182,7 +256,7 @@ impl SyntaxTree {
     /// The last node whose start is `<= offset`, if any (node starts are non-decreasing in
     /// preorder).
     pub fn last_node_starting_at_or_before(&self, offset: u32) -> Option<NodeId> {
-        let (mut lo, mut hi) = (0usize, self.kinds.len());
+        let (mut lo, mut hi) = (0usize, self.c.kinds.len());
         while lo < hi {
             let mid = (lo + hi) / 2;
             if self.start(NodeId(mid as u32)) <= offset {
@@ -194,11 +268,11 @@ impl SyntaxTree {
         lo.checked_sub(1).map(|i| NodeId(i as u32))
     }
     pub fn error_message(&self, id: NodeId) -> Option<&str> {
-        self.errors.binary_search_by_key(&id.0, |e| e.0).ok().map(|i| &*self.errors[i].1)
+        self.c.errors.binary_search_by_key(&id.0, |e| e.0).ok().map(|i| &*self.c.errors[i].1)
     }
     /// All syntax errors (node, message).
     pub fn errors(&self) -> impl Iterator<Item = (NodeId, &str)> {
-        self.errors.iter().map(|(n, m)| (NodeId(*n), &**m))
+        self.c.errors.iter().map(|(n, m)| (NodeId(*n), &**m))
     }
     /// Child nodes that are not trivia.
     pub fn child_nodes(&self, id: NodeId) -> impl Iterator<Item = NodeId> + '_ {
@@ -316,8 +390,8 @@ mod tests {
         }
         text.push_str("  }\n}\nfun h() = 1\n");
         let t = crate::parse_file(&text);
-        assert!(!t.far_parents.is_empty() && !t.far_ends.is_empty());
-        assert!(t.parents.contains(&FAR) && t.sizes.contains(&FAR));
+        assert!(!t.c.far_parents.is_empty() && !t.c.far_ends.is_empty());
+        assert!(t.c.parents.contains(&FAR) && t.c.sizes.contains(&FAR));
         let mut leaves = String::new();
         for i in 1..t.len() as u32 {
             let id = NodeId(i);
