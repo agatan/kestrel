@@ -107,7 +107,13 @@ type Session struct {
 	binaryEntries map[sema.ClassId]*binaryEntry // nil value: absent
 	classes       map[sema.ClassId]*Class
 	supertypeIds  map[sema.ClassId][]sema.ClassId
-	typeUse       map[sema.ClassId]bool
+	// sourceRefs memoizes sourceClass (nil value: not a source class).
+	sourceRefs map[sema.ClassId]*sourceClassRef
+	// located memoizes where the classpath finds top-level classes (locatedRoot).
+	located map[sema.ClassId]locatedClass
+	// sourceSupertypes are the computed supertypes of source classes (complete answers only).
+	sourceSupertypes map[sema.ClassId][]ClassifierType
+	typeUse          map[sema.ClassId]bool
 }
 
 var buffers = sync.Pool{New: func() any { return new(zip.Buffer) }}
@@ -116,13 +122,16 @@ var buffers = sync.Pool{New: func() any { return new(zip.Buffer) }}
 // Kotlin sources (external may be nil).
 func NewSession(cp *classpath.Classpath, sources []SourceFile, external ExternalClassProvider) *Session {
 	return &Session{
-		classpath:     cp,
-		external:      external,
-		src:           newSourceSet(sources),
-		binaryEntries: map[sema.ClassId]*binaryEntry{},
-		classes:       map[sema.ClassId]*Class{},
-		supertypeIds:  map[sema.ClassId][]sema.ClassId{},
-		typeUse:       map[sema.ClassId]bool{},
+		classpath:        cp,
+		external:         external,
+		src:              newSourceSet(sources),
+		binaryEntries:    map[sema.ClassId]*binaryEntry{},
+		classes:          map[sema.ClassId]*Class{},
+		supertypeIds:     map[sema.ClassId][]sema.ClassId{},
+		sourceSupertypes: map[sema.ClassId][]ClassifierType{},
+		located:          map[sema.ClassId]locatedClass{},
+		sourceRefs:       map[sema.ClassId]*sourceClassRef{},
+		typeUse:          map[sema.ClassId]bool{},
 	}
 }
 
@@ -131,44 +140,7 @@ func (s *Session) Classpath() *classpath.Classpath { return s.classpath }
 // FindClass is JavaClassFinder.findClass: the model of a Java class (source or binary), built
 // on first request; nil when there is no such Java class (Kotlin source classes are not Java
 // classes, only visible through Env queries).
-func (s *Session) FindClass(id sema.ClassId) (*Class, error) {
-	s.mu.RLock()
-	c, ok := s.classes[id]
-	s.mu.RUnlock()
-	if ok {
-		return c, nil
-	}
-	r, err := s.sourceClass(id)
-	if err != nil {
-		return nil, err
-	}
-	var built *Class
-	if r != nil {
-		if built, err = buildSourceClass(s, r); err != nil {
-			return nil, err
-		}
-	} else {
-		e, err := s.binaryEntry(id)
-		if err != nil || e == nil {
-			return nil, err
-		}
-		if s.isBinaryOnly() {
-			built, err = s.binaryModel(id, e)
-		} else {
-			built, err = s.buildBinary(s, e)
-		}
-		if err != nil {
-			return nil, err
-		}
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if c, ok := s.classes[id]; ok {
-		return c, nil
-	}
-	s.classes[id] = built
-	return built, nil
-}
+func (s *Session) FindClass(id sema.ClassId) (*Class, error) { return (&resolver{s: s}).findClass(id) }
 
 // readRoot reads path of a root into buf.
 func (s *Session) readRoot(root int, path string, buf *zip.Buffer) ([]byte, bool, error) {
@@ -454,17 +426,30 @@ func (s *Session) sharedEntry(root int, id sema.ClassId, read func() (*sharedEnt
 // class here), as ClassExists probes it.
 func (s *Session) locatedRoot(id sema.ClassId) (classpath.RootKey, bool, error) {
 	if _, nested := id.Outer(); !nested && strings.IndexByte(id.ShortName().String(), '$') < 0 {
-		r, ok := s.classpath.Locate(topLevelClassPath(id))
+		s.mu.RLock()
+		l, ok := s.located[id]
+		s.mu.RUnlock()
 		if !ok {
-			return 0, false, nil
+			r, found := s.classpath.Locate(topLevelClassPath(id))
+			if found {
+				l = locatedClass{s.classpath.RootKey(r), true}
+			}
+			s.mu.Lock()
+			s.located[id] = l
+			s.mu.Unlock()
 		}
-		return s.classpath.RootKey(r), true, nil
+		return l.root, l.found, nil
 	}
 	e, err := s.binaryEntry(id)
 	if err != nil || e == nil {
 		return 0, false, err
 	}
 	return s.classpath.RootKey(e.root), true, nil
+}
+
+type locatedClass struct {
+	root  classpath.RootKey
+	found bool
 }
 
 // topLevelClassPath is pkg/Name.class of a top-level class.
@@ -496,7 +481,19 @@ func (s *Session) ClassShape(id sema.ClassId) (*ClassShape, error) {
 		return nil, err
 	}
 	if r != nil {
-		return sourceClassShape(r), nil
+		s.mu.RLock()
+		sh := r.shape
+		s.mu.RUnlock()
+		if sh == nil {
+			sh = sourceClassShape(r)
+			s.mu.Lock()
+			if r.shape == nil {
+				r.shape = sh
+			}
+			sh = r.shape
+			s.mu.Unlock()
+		}
+		return sh, nil
 	}
 	if s.external != nil {
 		if sh := s.external.ClassShape(id); sh != nil {
@@ -519,81 +516,15 @@ func (s *Session) BinaryClassMapsInternalName(id sema.ClassId, internalName stri
 }
 
 func (s *Session) Supertypes(id sema.ClassId) ([]ClassifierType, bool, error) {
-	r, err := s.sourceClassIfIndexed(id)
-	if err != nil {
-		return nil, false, err
-	}
-	if r != nil {
-		return s.sourceSupertypes(id, r)
-	}
-	if s.external != nil && s.external.ClassExists(id) {
-		st, ok := s.external.Supertypes(id)
-		return st, ok, nil
-	}
-	c, err := s.FindClass(id)
-	if err != nil || c == nil {
-		return nil, false, err
-	}
-	return c.Supertypes, true, nil
+	return (&resolver{s: s}).supertypes(id)
 }
 
 func (s *Session) IsTypeUseAnnotation(id sema.ClassId) (bool, error) {
-	s.mu.RLock()
-	b, ok := s.typeUse[id]
-	s.mu.RUnlock()
-	if ok {
-		return b, nil
-	}
-	// Only the class's own annotations are needed: building the whole model could recurse
-	// (an annotation interface whose elements are annotated with itself).
-	var result bool
-	r, err := s.sourceClass(id)
-	if err != nil {
-		return false, err
-	}
-	switch {
-	case r != nil:
-		as, err := sourceClassAnnotations(s, r)
-		if err != nil {
-			return false, err
-		}
-		result = hasTypeUseTarget(as)
-	case s.external != nil && s.external.ClassExists(id):
-		result = s.external.IsTypeUseAnnotation(id)
-	default:
-		c, err := s.FindClass(id)
-		if err != nil {
-			return false, err
-		}
-		result = c != nil && hasTypeUseTarget(c.Annotations)
-	}
-	s.mu.Lock()
-	s.typeUse[id] = result
-	s.mu.Unlock()
-	return result, nil
+	return (&resolver{s: s}).isTypeUseAnnotation(id)
 }
 
 func (s *Session) ConstantValue(id sema.ClassId, name sema.Name) (*Constant, error) {
-	r, err := s.sourceClassIfIndexed(id)
-	if err != nil {
-		return nil, err
-	}
-	if r != nil {
-		return s.guardedConstant(id, name, r)
-	}
-	if s.external != nil && s.external.ClassExists(id) {
-		return s.external.ConstantValue(id, name), nil
-	}
-	c, err := s.FindClass(id)
-	if err != nil || c == nil {
-		return nil, err
-	}
-	for i := range c.Fields {
-		if c.Fields[i].Name == name {
-			return c.Fields[i].InitializerValue, nil
-		}
-	}
-	return nil, nil
+	return (&resolver{s: s}).constantValue(id, name)
 }
 
 func (s *Session) DeclaresField(id sema.ClassId, name sema.Name) (bool, error) {
@@ -626,57 +557,9 @@ func (s *Session) ModulePackages(module string) []sema.FqName {
 	return s.external.ModulePackages(module)
 }
 
-// DirectSupertypeIds is directSupertypeClassIds, memoized (only complete answers are cached).
+// DirectSupertypeIds is directSupertypeClassIds, memoized.
 func (s *Session) DirectSupertypeIds(id sema.ClassId) ([]sema.ClassId, error) {
-	s.mu.RLock()
-	ids, ok := s.supertypeIds[id]
-	s.mu.RUnlock()
-	if ok {
-		return ids, nil
-	}
-	classIds := func(sts []ClassifierType) ([]sema.ClassId, bool) {
-		out := make([]sema.ClassId, 0, len(sts))
-		for i := range sts {
-			if sts[i].Classifier.Kind != ClassifierClass {
-				return nil, false
-			}
-			out = append(out, sts[i].Classifier.Class)
-		}
-		return out, true
-	}
-	r, err := s.sourceClassIfIndexed(id)
-	if err != nil {
-		return nil, err
-	}
-	switch {
-	case r != nil:
-		sts, known, err := s.Supertypes(id)
-		if err != nil {
-			return nil, err
-		}
-		if known {
-			ids, ok = classIds(sts)
-		}
-	case s.external != nil && s.external.ClassExists(id):
-		if sts, known := s.external.Supertypes(id); known {
-			ids, ok = classIds(sts)
-		}
-	default:
-		e, err := s.binaryEntry(id)
-		if err != nil {
-			return nil, err
-		}
-		if e != nil {
-			ids, ok = e.shared.header.directSupertypeIds, true
-		}
-	}
-	if !ok {
-		return nil, nil
-	}
-	s.mu.Lock()
-	s.supertypeIds[id] = ids
-	s.mu.Unlock()
-	return ids, nil
+	return (&resolver{s: s}).directSupertypeIds(id)
 }
 
 var targetClassId = sema.ParseClassId("java/lang/annotation/Target")

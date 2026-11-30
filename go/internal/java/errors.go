@@ -20,3 +20,12 @@ type InconsistentClassFileError struct {
 func (e *InconsistentClassFileError) Error() string {
 	return fmt.Sprintf("inconsistent class file %s: %s", e.Class, e.Reason)
 }
+
+// IoError is a source file that cannot be read (or is not UTF-8).
+type IoError struct {
+	Path string
+	Err  error
+}
+
+func (e *IoError) Error() string { return e.Path + ": " + e.Err.Error() }
+func (e *IoError) Unwrap() error { return e.Err }

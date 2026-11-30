@@ -8,7 +8,7 @@
 //	ktrsdiff bench [-iters N] [dir...]           single-threaded lexer and parser timing, Rust vs Go
 //	ktrsdiff jvm-bench [-iters N] [-only rust|go] <root>...  full decode of every class of jars/jimages, Rust vs Go
 //	ktrsdiff sema-bench [-iters N] [-n scripts]  the type system on random scripts, Rust vs Go
-//	ktrsdiff java-bench [-iters N] [-sources list] <root>...  Java models of every class of the roots, Rust vs Go
+//	ktrsdiff java-bench [-iters N] [-sources list] <root>...  Java models of every class of the roots (or of the sources), Rust vs Go
 //	ktrsdiff dump <file>                         the Go tree dump of one file
 //
 // Without directories it uses the corpora vendored in the repository. The Rust binaries come
@@ -366,11 +366,16 @@ func javaBench(args []string) (int, error) {
 		return 2, err
 	}
 	defer os.RemoveAll(dir)
-	ids, err := oracle.JavaClassIds(roots)
+	// With sources, their classes (the roots are the classpath); else every class of the roots.
+	ids, err := oracle.JavaSourceClassIds(sources)
 	if err != nil {
 		return 2, err
 	}
-	ids = append(ids, oracle.JavaSourceClassIds(sources)...)
+	if len(sources) == 0 {
+		if ids, err = oracle.JavaClassIds(roots); err != nil {
+			return 2, err
+		}
+	}
 	_, ids = oracle.JavaDumpAll(oracle.JavaSession(roots, sources), ids) // with nested classes
 	rust, err := oracle.RustJavaBench(bin, dir, roots, sources, ids, *iters)
 	if err != nil {

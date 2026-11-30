@@ -126,7 +126,16 @@ func SplitJavaDump(out string) map[string]string {
 // (Go, Rust) by id.
 func CompareJava(oracle, dir string, roots, sources, ids []string) ([]string, map[string][2]string, error) {
 	s := JavaSession(roots, sources)
-	goBlocks, order := JavaDumpAll(s, ids)
+	goBlocks, classIds := JavaDumpAll(s, ids)
+	order := classIds
+	if len(sources) > 0 {
+		goBlocks["<sources>"] = javaSourcesBlock(s)
+		errBlocks, errOrder := javaErrorBlocks(s)
+		for k, v := range errBlocks {
+			goBlocks[k] = v
+		}
+		order = append(append([]string{"<sources>"}, errOrder...), classIds...)
+	}
 	write := func(name string, lines []string) (string, error) {
 		p := filepath.Join(dir, name)
 		return p, os.WriteFile(p, []byte(strings.Join(lines, "\n")+"\n"), 0o644)
@@ -135,7 +144,7 @@ func CompareJava(oracle, dir string, roots, sources, ids []string) ([]string, ma
 	if err != nil {
 		return nil, nil, err
 	}
-	idf, err := write("ids.txt", order)
+	idf, err := write("ids.txt", classIds)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -156,13 +165,71 @@ func CompareJava(oracle, dir string, roots, sources, ids []string) ([]string, ma
 		return nil, nil, fmt.Errorf("oracle dumped %d classes, expected %d", len(rust), len(order))
 	}
 	bad := map[string][2]string{}
+	failed := 0
 	for _, id := range order {
+		if strings.HasSuffix(goBlocks[id], "\nerror\n") {
+			failed++
+		}
 		if goBlocks[id] != rust[id] {
 			bad[id] = [2]string{goBlocks[id], rust[id]}
 		}
 	}
+	if failed > 0 {
+		return order, bad, fmt.Errorf("%d classes failed to build (both sides agree)", failed)
+	}
 	return order, bad, nil
 }
 
-// JavaSourceClassIds is filled in with the source model (no source classes yet).
-func JavaSourceClassIds(sources []string) []string { return nil }
+// JavaSourceClassIds are the top-level classes of Java sources (a session's index).
+func JavaSourceClassIds(sources []string) ([]string, error) {
+	if len(sources) == 0 {
+		return nil, nil
+	}
+	ids, err := JavaSession(nil, sources).SourceTopLevelClasses()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, len(ids))
+	for i, id := range ids {
+		out[i] = id.String()
+	}
+	return out, nil
+}
+
+// javaSourcesBlock is the `== <sources>` block of a dump with sources.
+func javaSourcesBlock(s *java.Session) string {
+	var b strings.Builder
+	b.WriteString("== <sources>\n")
+	ids, err := s.SourceTopLevelClasses()
+	if err != nil {
+		b.WriteString("error\n")
+		return b.String()
+	}
+	for _, id := range ids {
+		b.WriteString(id.String())
+		b.WriteByte('\n')
+	}
+	return b.String()
+}
+
+// javaErrorBlocks are the `== <errors i>` blocks: the parse errors of every source file.
+func javaErrorBlocks(s *java.Session) (map[string]string, []string) {
+	blocks := map[string]string{}
+	var order []string
+	for i := range s.SourceFileCount() {
+		key := fmt.Sprintf("<errors %d>", i)
+		var b strings.Builder
+		b.WriteString("== " + key + "\n")
+		f, err := s.ParsedSourceFile(java.SourceFileId(i))
+		if err != nil {
+			b.WriteString("error\n")
+		} else {
+			for _, e := range f.Unit.Errors {
+				fmt.Fprintf(&b, "%d %s\n", e.Offset, e.Message)
+			}
+		}
+		blocks[key] = b.String()
+		order = append(order, key)
+	}
+	return blocks, order
+}

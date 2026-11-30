@@ -204,6 +204,20 @@ func (f FqName) ShortName() Name {
 	return fqNames.Get(uint32(f)).last
 }
 
+// FirstSegment is the first segment; it panics on the root.
+func (f FqName) FirstSegment() Name {
+	if f.IsRoot() {
+		panic("sema: root FqName has no segments")
+	}
+	for {
+		d := fqNames.Get(uint32(f))
+		if d.parent.IsRoot() {
+			return d.last
+		}
+		f = d.parent
+	}
+}
+
 func (f FqName) Segments() []Name {
 	var v []Name
 	for cur := f; !cur.IsRoot(); cur = fqNames.Get(uint32(cur)).parent {
