@@ -310,7 +310,9 @@ func (l *towerLevel) handle(names *towerDataElementsForName, t *towerContext, in
 	case KindVariableAccess:
 		r := l.processCallablesByName(names, t, info, false, consumer)
 		if !shouldStopResolve() && l.Kind == levelScopeBased && l.GivenExtensionReceiver == nil {
-			r = r || l.processObjectsByName(names, t, info, consumer)
+			// ProcessResult.plus: objects are processed even when properties were found.
+			objects := l.processObjectsByName(names, t, info, consumer)
+			r = r || objects
 		}
 		return r
 	case KindFunction, KindCollectionLiteral:

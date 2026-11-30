@@ -112,7 +112,9 @@ func (b *Transformer) ResolveDelegatedConstructorCall(id sema.ExprId) sema.ExprI
 		if t == 0 {
 			t, _ = b.ResolveTypeRefInBody(constructedTypeRef)
 		}
-		if t != 0 && !t.IsError() {
+		// superTypeRef.coneTypeSafe<ConeClassLikeType>()?.takeIf { it !is ConeErrorType }: a
+		// dynamic (flexible) super type has no constructor to call (R21 of docs/GO_REWRITE.md).
+		if t != 0 && !t.IsError() && t.Kind() == sema.KClass {
 			constructed = b.FullyExpandedType(t)
 		}
 	}

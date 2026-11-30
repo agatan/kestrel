@@ -234,3 +234,35 @@ val shared%d = shared0.hashCode() + %d
 		}
 	}
 }
+
+// The delegated constructor call of a class whose supertype is `dynamic` is erroneous without a
+// diagnostic, like kotlinc (R21 of docs/GO_REWRITE.md): no constructor of the dynamic type is
+// looked up.
+func TestDynamicSupertypeConstructorCall(t *testing.T) {
+	p, phase := resolveSource(t, `
+class C(x: Int) : dynamic
+`)
+	for _, f := range diagnosticFactories(p, phase) {
+		if f == "UNRESOLVED_REFERENCE" || f == "INVISIBLE_REFERENCE" {
+			t.Errorf("unexpected %s for the super call of a dynamic supertype", f)
+		}
+	}
+}
+
+// A top-level property with @LowPriorityInOverloadResolution does not hide an object of the same
+// name (TowerLevelHandler: objects are looked up on the same level unless the best candidate
+// stops the resolution).
+func TestLowPriorityPropertyAndObject(t *testing.T) {
+	p, phase := resolveSource(t, `
+@file:Suppress("INVISIBLE_MEMBER", "INVISIBLE_REFERENCE")
+@kotlin.internal.LowPriorityInOverloadResolution
+val baz get() = ""
+object baz { val qux = 1 }
+fun test(): Int = baz.qux
+`)
+	for _, f := range diagnosticFactories(p, phase) {
+		if f == "UNRESOLVED_REFERENCE" || f == "RETURN_TYPE_MISMATCH" {
+			t.Errorf("%s: baz.qux did not resolve through object baz", f)
+		}
+	}
+}
