@@ -64,8 +64,8 @@ func findRemainingNotAnalyzedPostponedArgument[A PostponedAtom](args []A) (A, bo
 	return zero, false
 }
 
-// extractUpperTypesToCheckIntersectionEmptiness is extractUpperTypesToCheckIntersectionEmptiness.
-func (s *System) extractUpperTypesToCheckIntersectionEmptiness(constraints []*Constraint) []sema.TypeId {
+// ExtractUpperTypesToCheckIntersectionEmptiness is ExtractUpperTypesToCheckIntersectionEmptiness.
+func (s *System) ExtractUpperTypesToCheckIntersectionEmptiness(constraints []*Constraint) []sema.TypeId {
 	c := s.Ctx()
 	var out []sema.TypeId
 	for _, x := range constraints {

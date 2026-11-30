@@ -2,6 +2,7 @@ package inference
 
 import (
 	"strconv"
+	"sync"
 
 	"github.com/agatan/ktrs/go/internal/sema"
 	ts "github.com/agatan/ktrs/go/internal/sema/typesystem"
@@ -142,3 +143,20 @@ func NewComponents(c ts.Context, approximator *ts.Approximator) *Components {
 
 // NewSystem is createConstraintSystem().
 func (c *Components) NewSystem() *System { return newSystem(c) }
+
+// comparisonVariables are the variables of ComparisonTypeVariable by type parameter.
+var comparisonVariables sync.Map // sema.TypeParamId → sema.TypeVarId
+
+// ComparisonTypeVariable is the ConeTypeParameterBasedTypeVariable registered for a type
+// parameter by the throwaway systems of signature specificity comparisons
+// (ConeSimpleConstraintSystemImpl.registerTypeVariables). Upstream creates a fresh variable for
+// each comparison; those systems never outlive the comparison and only answer whether a
+// contradiction occurred, so one variable per type parameter is equivalent, and the types
+// substituted with it are interned once instead of for every comparison.
+func ComparisonTypeVariable(p sema.TypeParamId) sema.TypeVarId {
+	if v, ok := comparisonVariables.Load(p); ok {
+		return v.(sema.TypeVarId)
+	}
+	v, _ := comparisonVariables.LoadOrStore(p, NewTypeParameterBasedTypeVariable(p))
+	return v.(sema.TypeVarId)
+}

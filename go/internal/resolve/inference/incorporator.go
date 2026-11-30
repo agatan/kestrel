@@ -224,6 +224,9 @@ func (h *injector) approximateCapturedTypes(t sema.TypeId, toSuper bool) sema.Ty
 	conf := ts.Conf{Kind: ts.ConfIncorporation}
 	var r sema.TypeId
 	var ok bool
+	if h.c.storage.ApproximatorCaches == nil {
+		h.c.storage.ApproximatorCaches = ts.ApproximatorCaches{}
+	}
 	if toSuper {
 		r, ok = a.ApproximateToSuperTypeWithCaches(t, conf, h.c.storage.ApproximatorCaches)
 	} else {

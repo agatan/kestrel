@@ -780,10 +780,22 @@ func (c Context) IsExtensionFunctionTypeCone(t TypeId) bool {
 
 // IsSubtypeOfTypes is ConeKotlinType.isSubtypeOf(superType, session, errorTypesEqualToAnything).
 func (c Context) IsSubtypeOfTypes(sub, sup TypeId, errorTypesEqualToAnything bool) bool {
-	return IsSubtypeOf(c.NewTypeCheckerState(errorTypesEqualToAnything, false), sub, sup)
+	if sub == sup {
+		return true
+	}
+	s := acquireState(c, errorTypesEqualToAnything, false, false)
+	r := IsSubtypeOf(s, sub, sup)
+	releaseState(s)
+	return r
 }
 
 // EqualTypesWith is ConeKotlinType.equalTypes(otherType, session, errorTypesEqualToAnything).
 func (c Context) EqualTypesWith(a, b TypeId, errorTypesEqualToAnything bool) bool {
-	return EqualTypes(c.NewTypeCheckerState(errorTypesEqualToAnything, false), a, b)
+	if a == b {
+		return true
+	}
+	s := acquireState(c, errorTypesEqualToAnything, false, false)
+	r := EqualTypes(s, a, b)
+	releaseState(s)
+	return r
 }

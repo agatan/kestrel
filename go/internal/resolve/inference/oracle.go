@@ -40,3 +40,8 @@ func (o trivialOracle) isGeneratedConstraintTrivial(base, other *Constraint, gen
 		return (c.IsNothingMarker(it) || c.IsFlexibleNothing(it)) && !(c.IsRigidType(it) && c.IsNothingConstructor(c.TypeConstructor(it)) && c.IsMarkedNullable(it))
 	})
 }
+
+// IsSuitableResultedType is TrivialConstraintTypeInferenceOracle.isSuitableResultedType.
+func IsSuitableResultedType(x ts.Context, t sema.TypeId) bool {
+	return trivialOracle{x}.isSuitableResultedType(t)
+}

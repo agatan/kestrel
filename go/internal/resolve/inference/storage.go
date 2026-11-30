@@ -316,7 +316,8 @@ type Storage struct {
 	// outer constraint system (PCLA, delegates).
 	OuterSystemVariablesPrefixSize int
 	UsesOuterCS                    bool
-	ApproximatorCaches             ts.ApproximatorCaches
+	// ApproximatorCaches are created on first use (nil: none yet).
+	ApproximatorCaches ts.ApproximatorCaches
 }
 
 type builtFunctionalType struct {
@@ -325,7 +326,7 @@ type builtFunctionalType struct {
 }
 
 func newStorage() *Storage {
-	return &Storage{MaxTypeDepthFromInitialConstraints: 1, ApproximatorCaches: ts.ApproximatorCaches{}}
+	return &Storage{MaxTypeDepthFromInitialConstraints: 1}
 }
 
 // HasContradiction is hasContradiction.

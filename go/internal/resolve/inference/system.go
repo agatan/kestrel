@@ -66,8 +66,8 @@ type Transaction struct {
 }
 
 func newSystem(c *Components) *System {
-	return &System{Components: c, storage: newStorage(), properTypesCache: map[sema.TypeId]struct{}{},
-		notProperTypesCache: map[sema.TypeId]struct{}{}, hasContradictionInForks: -1}
+	// The proper type caches are created on first use (most systems never ask).
+	return &System{Components: c, storage: newStorage(), hasContradictionInForks: -1}
 }
 
 func (s *System) Ctx() ts.Context { return s.Components.Ctx }
@@ -387,6 +387,9 @@ func (s *System) doAddOtherSystem(other *Storage, merge bool) {
 		}
 		clear(s.notProperTypesCache)
 	}
+	if len(other.ApproximatorCaches) != 0 && s.storage.ApproximatorCaches == nil {
+		s.storage.ApproximatorCaches = ts.ApproximatorCaches{}
+	}
 	for k, v := range other.ApproximatorCaches {
 		cache, ok := s.storage.ApproximatorCaches[k]
 		if !ok {
@@ -448,8 +451,14 @@ func (s *System) IsProperType(t sema.TypeId) bool {
 	}
 	r := s.isProperTypeImpl(t)
 	if r {
+		if s.properTypesCache == nil {
+			s.properTypesCache = map[sema.TypeId]struct{}{}
+		}
 		s.properTypesCache[t] = struct{}{}
 	} else {
+		if s.notProperTypesCache == nil {
+			s.notProperTypesCache = map[sema.TypeId]struct{}{}
+		}
 		s.notProperTypesCache[t] = struct{}{}
 	}
 	return r
@@ -748,7 +757,7 @@ func (s *System) BuildCurrentSubstitutor() *ts.ConeTypeSubstitutorByTypeConstruc
 }
 
 // BuildCurrentSubstitutorWith is buildCurrentSubstitutor(additionalBindings).
-func (s *System) BuildCurrentSubstitutorWith(additional []varType) *ts.ConeTypeSubstitutorByTypeConstructor {
+func (s *System) BuildCurrentSubstitutorWith(additional []VarType) *ts.ConeTypeSubstitutorByTypeConstructor {
 	return buildCurrentSubstitutor(s.storage, additional)
 }
 
@@ -798,3 +807,6 @@ func (s *System) RemovePostponedTypeVariablesFromConstraints(postponed map[sema.
 		})
 	}
 }
+
+// OuterTypeVariables is outerTypeVariables (nil: none).
+func (s *System) OuterTypeVariables() map[sema.TypeVarId]struct{} { return s.outerTypeVariables() }

@@ -1,0 +1,72 @@
+0 type=kotlin.String callee=test.foo(kotlin.Int) errors=[]
+1 type=kotlin.Int callee=test.foo(kotlin.Any) errors=[]
+2 type=kotlin.collections.List<kotlin.Int> callee=kotlin.collections.listOf(kotlin.Array<out T>) errors=[]
+3 type=kotlin.collections.List<kotlin.String> callee=kotlin.collections.listOf(T) errors=[]
+4 type=kotlin.collections.List<kotlin.collections.List<kotlin.Int>> callee=kotlin.collections.listOf(T) errors=[]
+4.1 type=kotlin.collections.List<kotlin.Int> callee=kotlin.collections.listOf(T)
+5 type=kotlin.String callee=test.id(T) errors=[]
+6 type=test.Box<kotlin.Int> callee=test.Box.<init>(T) errors=[]
+7 type=kotlin.Int callee=test.Base.member() errors=[]
+7.0 type=test.Derived callee=test.Derived.<init>()
+8 type=kotlin.Long callee=test.test.Base.ext() errors=[]
+8.0 type=test.Derived callee=test.Derived.<init>()
+9 type=kotlin.Unit callee=kotlin.io.println(kotlin.Any?) errors=[]
+10 type=kotlin.Unit callee=kotlin.io.println(kotlin.Int) errors=[]
+11 type=kotlin.Unit callee=kotlin.io.println(kotlin.Any?) errors=[]
+12 type=kotlin.Int callee=kotlin.comparisons.maxOf(kotlin.Int, kotlin.Int) errors=[]
+13 type=kotlin.Int callee=kotlin.T.let(kotlin.Function1<T, R>) errors=[]
+14 type=kotlin.Int callee=kotlin.T.run(kotlin.Function1<T, R>) errors=[]
+14.3 type=kotlin.Int callee=kotlin.String.length()
+15 type=kotlin.collections.List<kotlin.String> callee=kotlin.collections.kotlin.collections.Iterable<T>.map(kotlin.Function1<T, R>) errors=[]
+15.1 type=kotlin.collections.List<kotlin.Int> callee=kotlin.collections.listOf(T)
+16 type=kotlin.String callee=kotlin.Function1.invoke(kotlin.Int) errors=[]
+16.2 type=kotlin.Function1<kotlin.Int, kotlin.String> callee=test.fn()
+17 type=kotlin.collections.List<kotlin.Int> callee=kotlin.collections.kotlin.collections.Iterable<T>.map(kotlin.Function1<T, R>) errors=[]
+17.1 type=kotlin.collections.List<kotlin.String> callee=kotlin.collections.listOf(T)
+17.3 type=kotlin.reflect.KProperty1<kotlin.String, kotlin.Int> callee=kotlin.String.length()
+18 type=kotlin.collections.List<kotlin.String> callee=kotlin.collections.kotlin.collections.Iterable<T>.map(kotlin.Function1<T, R>) errors=[]
+18.1 type=kotlin.collections.List<kotlin.Int> callee=kotlin.collections.listOf(T)
+18.2 type=kotlin.reflect.KFunction1<kotlin.Int, kotlin.String> callee=test.foo(kotlin.Int)
+19 type=ERROR CLASS: Other("call error") callee=Some(ErrorFunction) errors=[UnresolvedName]
+20 type=kotlin.collections.List<kotlin.Int> callee=kotlin.collections.kotlin.collections.Collection<T>.plus(kotlin.collections.Iterable<T>) errors=[]
+20.1 type=kotlin.collections.List<kotlin.Int> callee=kotlin.collections.listOf(T)
+20.3 type=kotlin.collections.List<kotlin.Int> callee=kotlin.collections.listOf(T)
+21 type=kotlin.String callee=kotlin.T.apply(kotlin.Function1<T, kotlin.Unit>) errors=[]
+21.3 type=kotlin.Int callee=kotlin.String.length()
+22 type=kotlin.Any callee=test.id(T) errors=[]
+23 type=kotlin.Int callee=test.named(kotlin.Int, kotlin.String, kotlin.LongArray) errors=[]
+24 type=kotlin.Int callee=test.named(kotlin.Int, kotlin.String, kotlin.LongArray) errors=[]
+25 type=kotlin.Unit callee=kotlin.collections.kotlin.collections.Iterable<T>.forEach(kotlin.Function1<T, kotlin.Unit>) errors=[]
+25.1 type=kotlin.collections.List<kotlin.String> callee=kotlin.collections.listOf(T)
+25.4 type=kotlin.String callee=.s()
+25.5 type=kotlin.Int callee=kotlin.String.length()
+26 type=ERROR CLASS: Other("call error") callee=test.bar(kotlin.Int) errors=[InapplicableCandidate(ArgumentTypeMismatch)]
+27 type=kotlin.collections.List<kotlin.String> callee=kotlin.collections.kotlin.collections.Iterable<T>.flatMap(kotlin.Function1<T, kotlin.collections.Iterable<R>>) errors=[]
+27.1 type=kotlin.collections.List<kotlin.Int> callee=kotlin.collections.listOf(T)
+27.5 type=kotlin.collections.List<kotlin.String> callee=kotlin.collections.listOf(T)
+28 type=kotlin.collections.List<kotlin.Int> callee=kotlin.collections.buildList(kotlin.Function1<kotlin.collections.MutableList<E>, kotlin.Unit>) errors=[]
+28.3 type=kotlin.Boolean callee=kotlin.collections.MutableList.add(TypeVariable(_))
+29 type=kotlin.collections.Map<kotlin.String, kotlin.Int> callee=kotlin.collections.buildMap(kotlin.Function1<kotlin.collections.MutableMap<K, V>, kotlin.Unit>) errors=[]
+29.4 type=kotlin.Int? callee=kotlin.collections.MutableMap.put(TypeVariable(_), TypeVariable(_))
+30 type=kotlin.sequences.Sequence<kotlin.String> callee=kotlin.sequences.sequence(kotlin.coroutines.SuspendFunction1<kotlin.sequences.SequenceScope<T>, kotlin.Unit>) errors=[]
+30.3 type=kotlin.Unit callee=kotlin.sequences.SequenceScope.yield(TypeVariable(_))
+31 type=java.lang.Thread callee=java.lang.Thread.Thread(ft<java.lang.Runnable, java.lang.Runnable?>) errors=[]
+32 type=kotlin.Int callee=test.takesRunnable(java.lang.Runnable) errors=[]
+33 type=java.lang.Runnable callee=java.lang.Runnable(kotlin.Function0<kotlin.Unit>) errors=[]
+34 type=ft<java.time.LocalDate, java.time.LocalDate?> callee=java.time.LocalDate.now() errors=[]
+35 type=kotlin.Long callee=kotlin.Int.plus(kotlin.Long) errors=[]
+36 type=kotlin.Byte callee=kotlin.Int.toByte() errors=[]
+37 type=kotlin.Unit callee=test.table(kotlin.Function1<test.Table, kotlin.Unit>) errors=[]
+37.3 type=kotlin.Unit callee=test.Table.tr(kotlin.Function1<test.Tr, kotlin.Unit>)
+37.4 type=kotlin.Unit callee=test.Tr.td()
+38 type=kotlin.Unit callee=test.table(kotlin.Function1<test.Table, kotlin.Unit>) errors=[InapplicableCandidate(DslScopeViolation)]
+38.3 type=kotlin.Unit callee=test.Table.tr(kotlin.Function1<test.Tr, kotlin.Unit>)
+38.5 type=ERROR CLASS: Other("call error") callee=test.Table.tr(kotlin.Function1<test.Tr, kotlin.Unit>)
+39 type=kotlin.Int callee=test.hidden(kotlin.Any) errors=[]
+40 type=kotlin.Int callee=test.Outer.PBase.inherited() errors=[]
+40.0 type=test.Outer.Pub callee=test.pub()
+41 type=ERROR CLASS: Other("call error") callee=test.ProtBase.prot() errors=[Visibility]
+41.0 type=test.ProtSub callee=test.ProtSub.<init>()
+42 type=kotlin.Int callee=test.Registry.lookup(kotlin.String) errors=[]
+43 type=test.Box<kotlin.Int> callee=test.Box.<init>(kotlin.Int) errors=[]
+44 type=kotlin.Pair<kotlin.Int, kotlin.String> callee=kotlin.Pair.Pair(X, kotlin.String) errors=[]

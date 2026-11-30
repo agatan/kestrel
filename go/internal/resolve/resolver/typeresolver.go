@@ -1111,3 +1111,9 @@ func (c *ClassCandidateCollector[T]) Single() (sema.ClassSymbol, T, bool) {
 	var zero T
 	return 0, zero, false
 }
+
+// FilterOutAmbiguousTypealiases is FirTypeCandidateCollector.filterOutAmbiguousTypealiases over
+// classifier symbols.
+func FilterOutAmbiguousTypealiases(candidates []sema.ClassSymbol) []sema.ClassSymbol {
+	return filterOutAmbiguousTypealiases(candidates, func(c sema.ClassSymbol) (sema.ClassId, bool) { return c.ClassId(), true })
+}

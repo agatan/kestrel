@@ -6,7 +6,11 @@ package typesystem
 // methods (overridden by the constraint system) are the Hooks interface; its methods receive
 // the whole state, so an implementation can recurse with its overrides active.
 
-import . "github.com/agatan/ktrs/go/internal/sema"
+import (
+	"sync"
+
+	. "github.com/agatan/ktrs/go/internal/sema"
+)
 
 // LowerCapturedTypePolicy is TypeCheckerState.LowerCapturedTypePolicy.
 type LowerCapturedTypePolicy uint8
@@ -257,13 +261,42 @@ func dropProjection(c Context, p Projection) Projection {
 // IsSubtypeOfCtx is AbstractTypeChecker.isSubtypeOf(context, subType, superType,
 // stubTypesEqualToAnything): a fresh state with error types equal to anything.
 func IsSubtypeOfCtx(c Context, sub, sup TypeId, stubTypesEqualToAnything bool) bool {
-	return IsSubtypeOf(NewTypeCheckerState(c, true, stubTypesEqualToAnything, false, NoHooks{}), sub, sup)
+	if sub == sup {
+		return true
+	}
+	s := acquireState(c, true, stubTypesEqualToAnything, false)
+	r := IsSubtypeOf(s, sub, sup)
+	releaseState(s)
+	return r
 }
 
 // EqualTypesCtx is AbstractTypeChecker.equalTypes(context, a, b, stubTypesEqualToAnything,
 // dnnTypesEqualToFlexible).
 func EqualTypesCtx(c Context, a, b TypeId, stubTypesEqualToAnything, dnnTypesEqualToFlexible bool) bool {
-	return EqualTypes(NewTypeCheckerState(c, false, stubTypesEqualToAnything, dnnTypesEqualToFlexible, NoHooks{}), a, b)
+	if a == b {
+		return true
+	}
+	s := acquireState(c, false, stubTypesEqualToAnything, dnnTypesEqualToFlexible)
+	r := EqualTypes(s, a, b)
+	releaseState(s)
+	return r
+}
+
+// statePool holds the TypeCheckerStates of the context-level checks (a state does not outlive
+// the check it is made for; its supertype buffers are reused).
+var statePool = sync.Pool{New: func() any { return new(TypeCheckerState) }}
+
+func acquireState(c Context, errorTypesEqualToAnything, stubTypesEqualToAnything, dnnTypesEqualToFlexible bool) *TypeCheckerState {
+	s := statePool.Get().(*TypeCheckerState)
+	deque, set := s.supertypesDeque, s.supertypesSet
+	*s = TypeCheckerState{Ctx: c, IsErrorTypeEqualsToAnything: errorTypesEqualToAnything, IsStubTypeEqualsToAnything: stubTypesEqualToAnything,
+		IsDnnTypesEqualToFlexible: dnnTypesEqualToFlexible, AllowedTypeVariable: true, Hooks: NoHooks{}, supertypesDeque: deque[:0], supertypesSet: set}
+	return s
+}
+
+func releaseState(s *TypeCheckerState) {
+	s.Ctx, s.Hooks = Context{}, nil
+	statePool.Put(s)
 }
 
 // IsSubtypeOfClass is isSubtypeOfClass(typeConstructor, superConstructor): class types
@@ -797,7 +830,10 @@ func IsPossibleSubtype(s *TypeCheckerState, sub, sup TypeId) bool {
 
 // IsSubtypeOfAnyCtx is AbstractNullabilityChecker.isSubtypeOfAny(context, type).
 func IsSubtypeOfAnyCtx(c Context, t TypeId) bool {
-	return IsSubtypeOfAny(c.NewTypeCheckerState(false, true), t)
+	s := acquireState(c, false, true, false)
+	r := IsSubtypeOfAny(s, t)
+	releaseState(s)
+	return r
 }
 
 // IsSubtypeOfAny is AbstractNullabilityChecker.isSubtypeOfAny(state, type).

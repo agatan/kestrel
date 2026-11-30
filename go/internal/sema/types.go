@@ -248,6 +248,8 @@ type TypeVarData struct {
 	// ContainedInInvariantOrContravariantPositions is mutable upstream.
 	ContainedInInvariantOrContravariantPositions atomic.Bool
 	Kind                                         TypeVarKind
+	// notNullType caches TypeVariableType(v, false) (0: not interned yet).
+	notNullType atomic.Uint32
 }
 
 var typeVars = NewArena[TypeVarData]()
@@ -595,7 +597,18 @@ func IntersectionType(types []TypeId, upperBoundForApproximation TypeId) TypeId 
 }
 
 func TypeVariableType(v TypeVarId, nullable bool) TypeId {
-	return Intern(TypeSpec{Kind: KTypeVariable, Var: v, Nullable: nullable})
+	if nullable {
+		return Intern(TypeSpec{Kind: KTypeVariable, Var: v, Nullable: true})
+	}
+	// The not-null type of a variable is asked for over and over (substitutors, constraints):
+	// it is interned once and kept on the variable.
+	d := v.Data()
+	if t := d.notNullType.Load(); t != 0 {
+		return TypeId(t)
+	}
+	t := Intern(TypeSpec{Kind: KTypeVariable, Var: v})
+	d.notNullType.Store(uint32(t))
+	return t
 }
 
 func StubType(v TypeVarId, nullable, forSubtyping bool) TypeId {
@@ -729,3 +742,6 @@ func (t TypeId) WithMarkedNullable(nullable bool) TypeId {
 }
 
 func (t TypeId) String() string { return RenderType(t) }
+
+// TypeCount is the number of interned types (for measurements).
+func TypeCount() uint32 { return typeTable.next.Load() }

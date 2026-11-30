@@ -1,0 +1,76 @@
+language 2.3
+package test
+
+import test.Registry.lookup
+
+fun foo(x: Int): String = ""
+fun foo(x: Any): Int = 0
+open class Base { fun member(): Int = 1 }
+class Derived : Base()
+fun Base.member(): String = ""
+fun Base.ext(): Long = 1L
+fun <T> id(x: T): T = x
+class Box<T>(val value: T)
+val fn: (Int) -> String = { "" }
+@DslMarker annotation class Html
+@Html class Table { fun tr(block: Tr.() -> Unit) {} }
+@Html class Tr { fun td() {} }
+fun table(block: Table.() -> Unit) {}
+typealias IntBox = Box<Int>
+typealias Pair2<X> = Pair<X, String>
+object Registry { fun lookup(key: String): Int = 0 }
+fun takesRunnable(r: java.lang.Runnable): Int = 0
+fun named(a: Int, b: String = "", vararg rest: Long): Int = a
+fun bar(x: Int) = 1
+@Deprecated("gone", level = DeprecationLevel.HIDDEN) fun hidden(x: Int): String = ""
+fun hidden(x: Any): Int = 0
+class Outer { private open class PBase { fun inherited(): Int = 0 }; class Pub : PBase() }
+val pub: Outer.Pub = Outer.Pub()
+open class ProtBase { protected fun prot(): Int = 1 }
+class ProtSub : ProtBase()
+%%
+(c foo 1)
+(c foo "s")
+(c listOf 1 2)
+(c listOf "s")
+(c listOf (c listOf 1))
+(c id "s")
+(c Box 1)
+(m (c Derived) member)
+(m (c Derived) ext)
+(c println "s")
+(c println 1)
+(c println null)
+(c maxOf 1 2)
+(m! "s" let (fn () 1))
+(m! "s" run (fn () length))
+(m! (c listOf 1) map (fn () "s"))
+(c fn 1)
+(m (c listOf "s") map (ref String length))
+(m (c listOf 1) map (ref _ foo))
+(c doesNotExist)
+(m (c listOf 1) plus (c listOf 2))
+(m! "s" apply (fn () length))
+(ct Any id 1)
+(c named 1)
+(c named 1 "s" 2 3)
+(m! (c listOf "s") forEach (fn (s) (. s length)))
+(c bar "s")
+(m! (c listOf 1) flatMap (fn () (c listOf "s")))
+(c! buildList (fn () (c add 1)))
+(c! buildMap (fn () (c put "s" 1)))
+(c! sequence (fn () (c yield "s")))
+(c! Thread (fn () 1))
+(c takesRunnable (fn () 1))
+(c! Runnable (fn () 1))
+(m (. (. java time) LocalDate) now)
+(m 1 plus 2L)
+(m 255 toByte)
+(c! table (fn () (c! tr (fn () (c td)))))
+(c! table (fn () (c! tr (fn () (c! tr (fn ()))))))
+(c hidden 1)
+(m pub inherited)
+(m (c ProtSub) prot)
+(c lookup "s")
+(c IntBox 1)
+(c Pair2 1 "s")

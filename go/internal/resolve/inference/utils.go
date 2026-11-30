@@ -28,7 +28,7 @@ func putSubstitution(m []ts.ConstructorSubstitution, k ts.TypeConstructor, t sem
 }
 
 // buildCurrentSubstitutor is ConstraintStorage.buildCurrentSubstitutor(context, additionalBindings).
-func buildCurrentSubstitutor(s *Storage, additional []varType) *ts.ConeTypeSubstitutorByTypeConstructor {
+func buildCurrentSubstitutor(s *Storage, additional []VarType) *ts.ConeTypeSubstitutorByTypeConstructor {
 	m := make([]ts.ConstructorSubstitution, 0, s.Fixed.Len()+len(additional))
 	for i, v := range s.Fixed.Keys() {
 		m = append(m, ts.ConstructorSubstitution{Constructor: tvConstructor(v), Type: s.Fixed.Values()[i]})
@@ -39,7 +39,7 @@ func buildCurrentSubstitutor(s *Storage, additional []varType) *ts.ConeTypeSubst
 	return ts.NewConeTypeSubstitutorByTypeConstructor(m, false)
 }
 
-type varType struct {
+type VarType struct {
 	Var  sema.TypeVarId
 	Type sema.TypeId
 }
@@ -210,4 +210,10 @@ func containsTypeVariable(c ts.Context, t sema.TypeId, v sema.TypeVarId) bool {
 		}
 	}
 	return false
+}
+
+// BuildAbstractResultingSubstitutor is buildAbstractResultingSubstitutor(typeContext,
+// transformTypeVariablesToErrorTypes) of a storage (nil: no type variables).
+func BuildAbstractResultingSubstitutor(c ts.Context, s *Storage, transformTypeVariablesToErrorTypes bool) *ts.ConeTypeSubstitutorByTypeConstructor {
+	return buildAbstractResultingSubstitutor(c, s, transformTypeVariablesToErrorTypes)
 }
