@@ -6,6 +6,36 @@ real-project goal is met": it meant no false errors, see STATUS.md C2). Nothing 
 the current state is docs/STATUS.md. The last section archives the old 1,240-line STATUS.md
 (evidence, plans, merge logs of 2026-11-10 to 2026-11-24).
 
+## Parser buffer reuse (2026-11-30)
+
+The parser now keeps its buffers from one parse to the next. These are the lexer tokens and state
+stack, the builder's productions, markers, brace tables and soft-keyword cache, and the tree
+columns. `parse_file`/`parse_script` use one `SyntaxParser` per thread. `SyntaxParser::recycle`
+and `ktrs_syntax::recycle` let the next tree reuse the buffers of a tree that is no longer needed
+(the lint paths use this). `parse_*_owned` hands the text to the tree without a copy (analysis
+load, cache). The tree builder writes the flat columns (kinds, starts, relative parents and
+sizes) directly, with no intermediate `Vec<Node>`. Inside lazily reparsed regions the EOF limits
+are a base index into one stack, no longer a fresh vector. Huge files (over 1M tokens) do not
+keep their buffers.
+
+The measurements were interleaved, release build, same binaries and inputs. The 8x corpus is 8
+copies of the pilot's sources.
+
+| Measure | Before | After |
+|---|---|---|
+| Parse, pilot (1,168 files, 4.8 MB): 1 thread / 12 threads, ms per pass | 29.8 / 5.1 | **26.0 / 3.9** |
+| Parse, pilot: bytes / allocations per pass | 320.8 MB / 30,031 | **19.3 MB / 5,836** |
+| Parse, 8x corpus (9,344 files): 1 thread / 12 threads, ms | 241.9 / 38.1 | **209.1 / 29.3** |
+| `ktrs lint` pilot: wall / peak RSS (median of 21) | 47 ms / 70 MiB | 46 ms / **58 MiB** |
+| `ktrs lint` 8x corpus: wall / peak RSS (median of 15) | 279 ms / 166 MiB | 276 ms / **150 MiB** |
+
+Identical outputs:
+- Tree digests (PSI dump plus errors) on the pilot and on 13,646 files of `third_party/kotlin`.
+- `ktrs lint` text and checkstyle output, plus its exit codes.
+- `ktrs check` text and `--format json` output on the perf workload `w8`.
+
+The lint wall time is dominated by rule execution: the parse is about 30 ms of the 276 ms.
+
 ## Diagnostic messages: kotlinc 2.4.21 texts (2026-11-10)
 
 Branch `wip/messages`. `ktrs check` printed `FACTORY: args`; it now prints the kotlinc message

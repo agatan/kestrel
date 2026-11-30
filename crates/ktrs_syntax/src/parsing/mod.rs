@@ -15,8 +15,8 @@ mod abstract_parsing;
 mod expression_parsing;
 mod kotlin_parsing;
 
-use crate::builder::{Builder, Marker};
-use crate::lexer::tokenize;
+use crate::builder::{Builder, Marker, Scratch};
+use crate::lexer::tokenize_into;
 use crate::tree::SyntaxTree;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -33,13 +33,20 @@ pub enum Entry {
 /// should run this on a thread with a generous stack (`std::thread::Builder::stack_size`, e.g.
 /// 64 MiB) rather than on a default 2 MiB thread.
 pub fn parse(text: &str, entry: Entry) -> SyntaxTree {
-    let tokens = tokenize(text);
-    let mut p = Parser { b: Builder::new(text, tokens), by_clause: None };
+    let mut s = Scratch::default();
+    parse_into(&mut s, text, entry);
+    SyntaxTree::from_columns(text.to_owned(), &mut s.columns)
+}
+
+/// Parses `text` into `s.columns`, with the buffers of `s`.
+pub(crate) fn parse_into(s: &mut Scratch, text: &str, entry: Entry) {
+    tokenize_into(text, &mut s.tokens, &mut s.lex_stack);
+    let mut p = Parser { b: Builder::with_scratch(text, s), by_clause: None };
     match entry {
         Entry::File => p.parse_file(),
         Entry::Script => p.parse_script(),
     }
-    p.b.finish()
+    p.b.finish_into(s);
 }
 
 pub(crate) struct Parser<'t> {

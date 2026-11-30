@@ -165,12 +165,16 @@ pub fn content_keys(paths: &[&Path], known: &FxHashMap<PathBuf, (Key, Key)>, sum
             }
             let text = std::fs::read_to_string(p).map_err(err)?;
             let settled = mtime.max(ctime) < now - SETTLE_NANOS;
-            let tree = is_kotlin_file(p).then(|| ktrs_syntax::parse_file(&text));
-            let summary = match &tree {
-                Some(t) => crate::abi::summarize_kotlin(t, &text),
-                None => crate::abi::summarize_whole(&text),
+            let (tree, summary, content) = if is_kotlin_file(p) {
+                // The tree takes the text over.
+                let t = ktrs_syntax::parse_file_owned(text);
+                let summary = crate::abi::summarize_kotlin(&t, t.text());
+                let content = KeyHasher::new("content").str(t.text()).finish();
+                (Some(t), summary, content)
+            } else {
+                (None, crate::abi::summarize_whole(&text), KeyHasher::new("content").str(&text).finish())
             };
-            Ok((p.to_path_buf(), KeyHasher::new("content").str(&text).finish(), Arc::new(summary), settled.then_some(stat), Some(tree)))
+            Ok((p.to_path_buf(), content, Arc::new(summary), settled.then_some(stat), Some(tree)))
         })
         .collect::<Result<_, String>>()?;
     let read = results.iter().filter(|r| r.4.is_some()).count();

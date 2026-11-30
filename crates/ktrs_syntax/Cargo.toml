@@ -5,3 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+
+[dev-dependencies]
+rayon = "1"
+mimalloc = { version = "0.1", default-features = false }

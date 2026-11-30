@@ -363,7 +363,9 @@ impl Engine {
             .flat_map_iter(|(path, text)| {
                 let text = normalize_line_separators(text);
                 let tree = if path.ends_with(".kts") { ktrs_syntax::parse_script(&text) } else { ktrs_syntax::parse_file(&text) };
-                self.lint(path, &tree)
+                let issues = self.lint(path, &tree);
+                ktrs_syntax::recycle(tree);
+                issues
             })
             .collect();
         issues.sort_by(|a, b| (&a.path, a.finding.start, a.finding.rule).cmp(&(&b.path, b.finding.start, b.finding.rule)));
