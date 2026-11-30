@@ -169,6 +169,7 @@ func CollectDiagnostics(p *Phase, files []sema.FileId) []resolver.Diagnostic {
 			out = BodyDiagnostics(f, b, out)
 		}
 	}
+	resolver.ExpandDeferredArgs(p.R, out)
 	slices.SortStableFunc(out, func(a, b resolver.Diagnostic) int { return compareDiagnostics(&a, &b) })
 	return slices.CompactFunc(out, func(a, b resolver.Diagnostic) bool { return compareDiagnostics(&a, &b) == 0 })
 }

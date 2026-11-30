@@ -56,7 +56,7 @@ expression/reified.rs
 expression/value_based_identity.rs
 expression/critical_section.rs
 declaration/unused_expression.rs
-expression/restricted_suspension.rs
+expression/restricted_suspension.rs  # helper: the restricted suspension check of suspend_call
 expression/suspend_call.rs
 types/projection_relation.rs
 expression/instantiation.rs
@@ -93,7 +93,7 @@ declaration/jvm_annotations.rs
 declaration/jvm_declarations.rs
 declaration/jvm_expose_boxed.rs
 declaration/supertypes.rs
-declaration/inconsistent_type_parameters.rs
+declaration/inconsistent_type_parameters.rs  # helper: INCONSISTENT_TYPE_PARAMETER_VALUES of supertypes
 declaration/overrides.rs
 expression/opt_in.rs
 declaration/multiple_defaults.rs

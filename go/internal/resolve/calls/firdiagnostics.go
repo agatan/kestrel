@@ -89,6 +89,10 @@ func RenderSymbol(h Host, s CandidateSymbol) string {
 	var sym resolver.Sym
 	switch s.Kind {
 	case SymbolCallable:
+		if _, ok := s.Callable.Data().ReturnType.Get(); !ok {
+			// Rendered when the diagnostics are collected, with the final return type (R24).
+			return resolver.DeferredCallableRendering(session.SessionId, s.Callable)
+		}
 		sym = resolver.CallableSym(s.Callable)
 	case SymbolClass:
 		sym = resolver.ClassSym(s.Class)

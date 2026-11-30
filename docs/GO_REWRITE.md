@@ -44,7 +44,10 @@ byte for byte. Without the flag, the Go port behaves like kotlinc.
 | R20 | The type annotations of a local variable are transformed twice (with the type ref and with the declaration's annotations); the arguments of an unresolved one are resolved again, and an anonymous object among them (`var x: (@Foo(object {}) () -> Unit) = {}`) joins the flows of two fake graphs: "no common ancestor of flows" (kotlinc compiles the file) | Once, with the declaration's annotations (`psi/annotation/functionalTypes/withParentheses/withParameter.kt`) | `TestAnonymousObjectInUnresolvedLocalTypeAnnotation`, `TestLambdasInUnresolvedTypeAnnotations` |
 | R21 | The delegated constructor call of a class with a `dynamic` supertype looks up the constructors of the dynamic type and reports INVISIBLE_REFERENCE (of `Nothing`'s constructor) | `superTypeRef.coneTypeSafe<ConeClassLikeType>()` is null for `dynamic`, so the call is erroneous without a diagnostic (`transformDelegatedConstructorCall`; kotlinc 2.4.0 CLI on `psi/DynamicSoftKeyword.kt` reports nothing for the super call) | `TestDynamicSupertypeConstructorCall` |
 | R22 | Bare types (`x as G` for `G<*>`) are allowed for the first user type nested in a function type of a cast: in `tr as G.(G) -> G` the receiver `G` is a bare type, so WRONG_NUMBER_OF_TYPE_ARGUMENTS is missing on it and UNCHECKED_CAST is reported (the statically known `Function2<P1, P2, R>` is not a subtype of `Function2<G, ?, ?>`) | Bare types only for the cast type itself: the types of a function type resolve without the flag; all three `G` are errors and the cast is not erased, as kotlinc's expectations (`cast/bare/AsNestedBare.kt`; Rust's conformance baseline lists the FN and the FP) | `TestNoBareTypesInFunctionTypeOfCast` (fails without the fix) |
-| R23 | The checkers skip the non-expression element of an error expression: the assignment of `val a = m["k"] = v` (ASSIGNMENT_IN_EXPRESSION_CONTEXT) is resolved but never checked, so NO_SET_METHOD and the other diagnostics of that assignment are missing | `FirErrorExpression.acceptChildren` visits `nonExpressionElement`: the checkers visit the wrapped assignment (`assigningAssignments.kt`: NO_SET_METHOD at 208, an FN of Rust's baseline). 26 corpus files differ from Rust (`r23BodyDiffs`): MISSING_DEPENDENCY_* of the JDK-less test classpath, and range-less NO_ELSE_IN_WHEN / VARIABLE_EXPECTED in Java text read as Kotlin (`@Nonnull(when = When.MAYBE)`) and PSI recovery tests | `TestChecksVisitAssignmentInExpressionContext` (fails without the fix) |
+| R23 | The checkers skip the non-expression element of an error expression: the assignment of `val a = m["k"] = v` (ASSIGNMENT_IN_EXPRESSION_CONTEXT) and a declaration with forbidden labels (`a@ b@ fun f() {}`) are resolved but never checked, so NO_SET_METHOD and the other diagnostics inside them are missing | `FirErrorExpression.acceptChildren` visits `nonExpressionElement`: the checkers visit the wrapped assignment or declaration (`assigningAssignments.kt`: NO_SET_METHOD at 208, an FN of Rust's baseline). The differing lines are pinned (`oracle/testdata/pinned_check_diffs.txt`): MISSING_DEPENDENCY_* of the JDK-less test classpath, range-less NO_ELSE_IN_WHEN / VARIABLE_EXPECTED in Java text read as Kotlin (`@Nonnull(when = When.MAYBE)`), and the checks of declarations in PSI recovery tests | `TestChecksVisitAssignmentInExpressionContext`, `TestChecksVisitDeclarationInErrorExpression` (each fails without the fix) |
+| R24 | Call resolution renders its candidates when the diagnostic is made: a candidate callable whose implicit return type is not computed yet renders without it (`val a:`, `fun foo():`), and which candidates have their type depends on the resolution order (in a parallel run, on the goroutines) | kotlinc renders arguments when the diagnostic is reported, after every phase: a candidate without a published return type is rendered as a token (`resolver.DeferredCallableRendering`), expanded with the final type when the diagnostics are collected (`body.CollectDiagnostics`, `checkers.FinishFile`). Found by the parallel/sequential test on the everyday corpus as one module (`val MAX_FILE_SIZE:` vs `val MAX_FILE_SIZE: ??? (error expression)`); 11 test data/corpus files differ from Rust, pinned in `pinned_body_diffs.txt` / `pinned_check_diffs.txt` | `TestCheckFilesParallelMatchesSequential` (with `-race`) |
+| R25 | `-Xwarning-level=NAME:disabled` (or `warning`) changes the severity of an error factory too: `UNSAFE_CALL:disabled` hides UNSAFE_CALL | ERROR_SEVERITY_CHANGED is reported and the error keeps its severity (`getEffectiveSeverity` only applies to warnings) | `TestWarningLevels` |
+| R26 | `@Suppress` on a non-local declaration is recognized by resolving the annotation name in the file scopes only: an `annotation class Suppress` nested in an enclosing class is taken for `kotlin.Suppress` and suppresses diagnostics | The annotation class resolved by the TYPES phase (with the containing classes' scopes, `Resolver.AnnotationClassOf`) decides; the file-scope lookup remains for calls that phase did not resolve | `TestNestedSuppressAnnotationIsNotKotlinSuppress` (fails without the fix) |
 
 Upstream check: `TestPSITestData` compares the Go tree with kotlinc's dumps for every file of
 `compiler/psi/psi-impl/testData/psi`. Go matches **680/680** (R3 normalized). The Rust ktrs
@@ -1027,6 +1030,26 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
 - **Left (Phase 8).** `ktrs check` end to end in Go: the Gradle model and compilation loading of
   `ktrs_project`, the sessions of a project, the text/JSON output with messages, the check cache;
   the kotlinc backlog of the conformance baseline.
+
+## Phase 8 review fixes (Codex review of the checker port)
+
+- **R25** error factories keep their severity under `-Xwarning-level`; **R26** `@Suppress` is
+  recognized from the annotation class the TYPES phase resolved (a nested `Suppress` class is not
+  `kotlin.Suppress`); **R23** extended to declarations wrapped by an error expression.
+- **Pinned deviations.** The oracle tests no longer drop whole files for R22 and later: the
+  differing lines of each file are pinned (`oracle/testdata/pinned_check_diffs.txt`, 41 files;
+  `pinned_body_diffs.txt`, 11 files; generated by `scripts/pin_check_diffs.py` and reviewed). A
+  block is accepted only with exactly its pinned Go-only and Rust-only lines, and a pin of a
+  compared file that matches Rust again fails as stale. R18 and R21 still exclude their block.
+- **Parallel = sequential.** `TestCheckFilesParallelMatchesSequential` runs the everyday corpus
+  (1,186 files, one module) through header phases, bodies and checkers on one goroutine and on
+  GOMAXPROCS, also under `-race`, and requires the same 5,712 diagnostics. It found R24 (the
+  rendering of candidates depended on the order implicit types were computed in).
+  `checkers.CheckFiles` documents its concurrency contract (the tree and settings callbacks are
+  called concurrently, their results only read).
+- **Registry generator.** `ported_rust_files.txt` marks helper-only files (`# helper: ...`); a
+  listed file with no checker registered in `common.rs`/`jvm.rs` (a registration removed in Rust)
+  or a helper that gained one fails the generation, and the output is gofmt-clean as generated.
 
 ## Phase 5 (next): name resolution, type checker, and R3
 

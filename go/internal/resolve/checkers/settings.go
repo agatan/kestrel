@@ -140,9 +140,12 @@ func (s *DiagnosticSettings) Range(d resolver.Diagnostic, tree *syntax.Tree, vie
 	return d.RangeIn(tree, view)
 }
 
-// EffectiveSeverity is AbstractKtDiagnosticFactory.getEffectiveSeverity (false: disabled).
+// EffectiveSeverity is AbstractKtDiagnosticFactory.getEffectiveSeverity (false: disabled). The
+// level of an error factory is ignored: changing the severity of errors is prohibited
+// (ERROR_SEVERITY_CHANGED, CheckSettings), so `-Xwarning-level=UNSAFE_CALL:disabled` keeps
+// UNSAFE_CALL an error.
 func (s *DiagnosticSettings) EffectiveSeverity(f *resolver.Factory) (resolver.Severity, bool) {
-	if l, ok := s.WarningLevels[f.Name]; ok {
+	if l, ok := s.WarningLevels[f.Name]; ok && f.Severity != resolver.FactoryError {
 		switch l {
 		case WarningLevelError:
 			return resolver.SeverityError, true

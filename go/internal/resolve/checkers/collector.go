@@ -687,7 +687,12 @@ func (c *collector) visitChildren(a Arena, id sema.ExprId) {
 		forEachChild(k, visit)
 		// FirErrorExpression.acceptChildren visits nonExpressionElement too (R23: the Rust ktrs
 		// skips it, so `val a = m["k"] = v` misses NO_SET_METHOD).
-		if k.HasNonExpression && !k.NonExpression.IsDecl {
+		switch {
+		case !k.HasNonExpression:
+		case k.NonExpression.IsDecl:
+			// A labeled declaration with forbidden labels (`a@ b@ fun f() {}`).
+			c.visitDecl(a, k.NonExpression.Decl)
+		default:
 			c.visitExpr(a, k.NonExpression.Expr)
 		}
 	default:

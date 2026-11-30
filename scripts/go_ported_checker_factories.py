@@ -6,7 +6,7 @@ import os, re, sys
 root, listfile = sys.argv[1], sys.argv[2]
 table = set(re.findall(r'name: "([A-Z0-9_]+)"', open(os.path.join(root, 'factory_table.rs')).read()))
 skip = {'factory_table.rs', 'message_table.rs', 'non_suppressible.rs', 'tests.rs', 'messages.rs', 'factory.rs', 'mod.rs'}
-ported = {l.strip() for l in open(listfile) if l.strip()}
+ported = {l.partition('#')[0].strip() for l in open(listfile)} - {''}
 by_file = {}
 for dp, _, fs in os.walk(root):
     for f in fs:

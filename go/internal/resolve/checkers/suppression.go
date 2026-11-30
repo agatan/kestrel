@@ -92,10 +92,18 @@ func CollectSuppressions(r *resolver.Resolver, session sema.SessionId, fileIdx u
 	evaluate := func(arena *hir.Body, e sema.ExprId) (string, bool) {
 		return resolver.StringConstant(r, session, fileIdx, arena, e)
 	}
-	isSuppress := func(arena *hir.Body, call *hir.AnnotationCall) bool {
+	isSuppress := func(arena *hir.Body, id sema.ExprId, call *hir.AnnotationCall) bool {
 		if call.Resolved != nil {
 			t := call.Resolved.Ty
 			return t != 0 && t.Kind() == sema.KClass && t.ClassId() == suppress
+		}
+		// The TYPES phase resolved the annotations of non-local declarations with the scopes of
+		// their containing classes: an `annotation class Suppress` nested in one of them is not
+		// kotlin.Suppress.
+		if arena == &file.Arena {
+			if c, ok := r.AnnotationClassOf(session, fileIdx, id); ok {
+				return c == suppress
+			}
 		}
 		if u, ok := arena.TypeRef(call.TypeRef).Kind.(*hir.UserTypeRef); ok {
 			q := make([]sema.Name, len(u.Qualifier))
@@ -112,7 +120,7 @@ func CollectSuppressions(r *resolver.Resolver, session sema.SessionId, fileIdx u
 	for i := range file.Arena.Exprs {
 		e := &file.Arena.Exprs[i]
 		call, ok := e.Kind.(*hir.AnnotationCall)
-		if !ok || !isSuppress(&file.Arena, call) {
+		if !ok || !isSuppress(&file.Arena, sema.ExprId(i+1), call) {
 			continue
 		}
 		arena := file.Body(call.ArgumentsBody)
@@ -130,7 +138,7 @@ func CollectSuppressions(r *resolver.Resolver, session sema.SessionId, fileIdx u
 		for j := range arena.Exprs {
 			e := &arena.Exprs[j]
 			call, ok := e.Kind.(*hir.AnnotationCall)
-			if !ok || call.ArgumentsBody != id || !isSuppress(arena, call) {
+			if !ok || call.ArgumentsBody != id || !isSuppress(arena, sema.ExprId(j+1), call) {
 				continue
 			}
 			calls = append(calls, suppressCall{e.Source, call.UseSiteTarget, literalArguments(evaluate, arena, e)})
@@ -211,9 +219,8 @@ func (s *Suppressions) Retain(tree *syntax.Tree, ds []resolver.Diagnostic) []res
 }
 
 // resolvesTo: the annotation type qualifier resolves to target in the file scopes (imports,
-// package members, default imports). The containing classes' nested classifiers are not
-// consulted: an annotation class named like kotlin.Suppress nested in an enclosing class is not
-// supported.
+// package members, default imports). Only for annotation calls the TYPES phase did not resolve
+// (AnnotationClassOf, which also sees the nested classifiers of the containing classes).
 func resolvesTo(r *resolver.Resolver, session sema.SessionId, fileIdx uint32, q []sema.Name, target sema.ClassId) bool {
 	if len(q) == 0 {
 		return false

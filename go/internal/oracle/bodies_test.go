@@ -55,54 +55,14 @@ func TestBodiesCorpusMatchRust(t *testing.T) {
 // docs/GO_REWRITE.md, Phase 7 part 3b), by path suffix.
 var openBodyDiffs = map[string]string{}
 
-// deviationBodyDiffs are differences from the Rust port where Go follows kotlinc (R18, R21 and
-// R22 of docs/GO_REWRITE.md), by path suffix. These files keep their diagnostics markup in
-// the corpus, which turns the code inside the lambdas into other code.
+// deviationBodyDiffs are differences from the Rust port where Go follows kotlinc (R18 and R21
+// of docs/GO_REWRITE.md), by path suffix: the whole block. The checker differences of later
+// deviations are pinned line by line (testdata/pinned_check_diffs.txt). The R18 files keep their
+// diagnostics markup in the corpus, which turns the code inside the lambdas into other code.
 var deviationBodyDiffs = map[string]string{
 	"annotations/typeUse/kt45905.kt":                             "R18: the lambda of the (Java-as-Kotlin) @Target argument is analyzed",
 	"exceptions/annotationWithWrongArgInDanglingModifierList.kt": "R18: the body of an anonymous function in an annotation argument is resolved",
 	"psi/DynamicSoftKeyword.kt":                                  "R21: the super call of a class with a dynamic supertype is erroneous (Rust: INVISIBLE_REFERENCE of Nothing's constructor)",
-	"cast/bare/AsNestedBare.kt":                                  "R22: the receiver of a function type in a cast is not a bare type (WRONG_NUMBER_OF_TYPE_ARGUMENTS, no UNCHECKED_CAST)",
-}
-
-// r23BodyDiffs are the corpus and test data files where the checkers see more than the Rust port
-// because they visit the non-expression element of an error expression (R23 of
-// docs/GO_REWRITE.md): an assignment used as an expression. The extra lines are
-// MISSING_DEPENDENCY_* of the test classpath (no JDK), NO_ELSE_IN_WHEN / VARIABLE_EXPECTED in
-// Java text read as Kotlin (`@Nonnull(when = When.MAYBE)`) and in PSI recovery tests.
-var r23BodyDiffs = []string{
-	"compiler/psi/psi-impl/testData/psi/propertyDelegate/PropertyWithInitializer.kt",
-	"compiler/testData/diagnostics/foreignAnnotationsTests/java8Tests/jsr305/defaultAnnotationAppliedToType.kt",
-	"compiler/testData/diagnostics/foreignAnnotationsTests/java8Tests/jsr305/defaultAnnotationAppliedToTypeForCompiledJava.kt",
-	"compiler/testData/diagnostics/foreignAnnotationsTests/java8Tests/jsr305/overrideWithTypeUseInClasspath.kt",
-	"compiler/testData/diagnostics/foreignAnnotationsTests/java8Tests/jsr305/overrideWithTypeUseInClasspathWithArray.kt",
-	"compiler/testData/diagnostics/foreignAnnotationsTests/java8Tests/jsr305/springNullableWithTypeUse.kt",
-	"compiler/testData/diagnostics/foreignAnnotationsTests/java8Tests/jsr305/typeArguments.kt",
-	"compiler/testData/diagnostics/foreignAnnotationsTests/java8Tests/jsr305/typeUseVsMethodConflict.kt",
-	"compiler/testData/diagnostics/foreignAnnotationsTests/java8Tests/overrideOfMethodWithParametricNullness.kt",
-	"compiler/testData/diagnostics/foreignAnnotationsTests/tests/jsr305/nonNullNever.kt",
-	"compiler/testData/diagnostics/foreignAnnotationsTests/tests/jsr305/nullabilityNicknames.kt",
-	"compiler/testData/diagnostics/foreignAnnotationsTests/tests/jsr305/nullabilityWarnings/nullabilityNicknames.kt",
-	"compiler/testData/diagnostics/foreignAnnotationsTests/tests/jsr305/nullabilityWarnings/strange.kt",
-	"compiler/testData/diagnostics/foreignAnnotationsTests/tests/jsr305/nullabilityWarnings/typeQualifierDefault/springNullable.kt",
-	"compiler/testData/diagnostics/foreignAnnotationsTests/tests/jsr305/nullabilityWarnings/typeQualifierDefault/springNullablePackage.kt",
-	"compiler/testData/diagnostics/foreignAnnotationsTests/tests/jsr305/strange.kt",
-	"compiler/testData/diagnostics/foreignAnnotationsTests/tests/jsr305/typeQualifierDefault/forceFlexibility.kt",
-	"compiler/testData/diagnostics/foreignAnnotationsTests/tests/jsr305/typeQualifierDefault/forceFlexibleOverOverrides.kt",
-	"compiler/testData/diagnostics/foreignAnnotationsTests/tests/jsr305/typeQualifierDefault/springNullable.kt",
-	"compiler/testData/diagnostics/foreignAnnotationsTests/tests/jsr305/typeQualifierDefault/springNullablePackage.kt",
-	"compiler/testData/diagnostics/foreignAnnotationsTests/tests/jsr305NullabilityWarnings/migration/customMigration.kt",
-	"compiler/testData/diagnostics/foreignAnnotationsTests/tests/jsr305NullabilityWarnings/migration/migrationError.kt",
-	"compiler/testData/diagnostics/tests/smartCasts/varnotnull/nestedLoops.kt",
-	"compiler/testData/diagnostics/testsWithStdLib/contracts/smartcasts/throwsEffect.kt",
-	"compiler/testData/diagnostics/testsWithStdLib/incorrectDeprecation.kt",
-	"everyday/control_flow/compound_assignment_as_value.kt",
-}
-
-func init() {
-	for _, p := range r23BodyDiffs {
-		deviationBodyDiffs[p] = "R23: the checkers visit the assignment wrapped by an error expression"
-	}
 }
 
 func compareBodies(t *testing.T, files []string) {
@@ -135,6 +95,7 @@ func compareBodies(t *testing.T, files []string) {
 			}
 		}
 	}
+	applyPinnedDiffs(t, loadPinnedDiffs(t, "pinned_body_diffs.txt"), files, bad)
 	t.Logf("%d/%d blocks identical (%d files, %d Go panics); go %v, rust %v", n-len(bad), n, len(files), len(panics), times[0], times[1])
 	reportBlocks(t, bad, "KTRS_BODIES_DIFF")
 }

@@ -28,6 +28,8 @@ func FinishFile(in FileInput, ds []resolver.Diagnostic) []resolver.Diagnostic {
 	reporter := &Reporter{File: file}
 	suppressions := CollectSuppressions(in.R, in.Session, in.FileIdx, in.Tree, in.Bodies, settings, reporter)
 	ds = append(ds, reporter.Diagnostics...)
+	// Checker arguments carry renderings of call resolution (ConventionCallError, ...).
+	resolver.ExpandDeferredArgs(in.R, ds)
 	// Diagnostics of other phases carry their factory's default severity.
 	ds = slices.DeleteFunc(ds, func(d resolver.Diagnostic) bool {
 		f, ok := resolver.FindFactory(d.Factory)
@@ -73,6 +75,11 @@ func CompareDiagnostics(a, b resolver.Diagnostic) int {
 // CheckFiles is the checker stage of an analysis resolved through BODY_RESOLVE: it runs the JVM
 // checkers on every file of files (in parallel) and finishes all diagnostics of each file (ds
 // holds those of the previous phases). Diagnostics of other files are returned unchanged.
+//
+// Concurrency contract: tree and settings are called from up to GOMAXPROCS goroutines at once,
+// so they must be safe for concurrent use; the trees and settings they return are only read
+// and must not change until CheckFiles returns. The result does not depend on the number of
+// goroutines (TestCheckFilesParallelMatchesSequential).
 func CheckFiles(phase *body.Phase, tree func(sema.FileId) *syntax.Tree, files []sema.FileId, settings func(sema.SessionId) *DiagnosticSettings, ds []resolver.Diagnostic) []resolver.Diagnostic {
 	return finishFiles(phase, tree, files, settings, ds, true)
 }
