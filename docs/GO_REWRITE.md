@@ -47,7 +47,7 @@ differences, and is at least as fast.
 | Path | Role |
 |---|---|
 | `crates/`, `Cargo.toml` | the Rust ktrs. Not modified by the port, except for the oracle crate |
-| `crates/ktrs_oracle` | `ktrs-oracle`: Rust reference dumps (tokens, PSI tree, AST, navigation, `jvm`/`digest-jvm` for classpath roots, `sema` scripts, `java` models of listed classes) and in-process timings (`bench jvm`, `bench sema`, `bench java`) |
+| `crates/ktrs_oracle` | `ktrs-oracle`: Rust reference dumps (tokens, PSI tree, AST, navigation, raw HIR, `jvm`/`digest-jvm` for classpath roots, `sema` scripts, `java` models of listed classes) and in-process timings (`bench lex/parse/ast/hir`, `bench jvm`, `bench sema`, `bench java`) |
 | `go/go.mod` | module `github.com/agatan/ktrs/go`, Go 1.27 (`go/mise.toml`) |
 | `go/cmd/ktrs` | the Go `ktrs` binary |
 | `go/cmd/ktrsdiff` | compares Go with Rust: `tokens`, `trees`, `ast`, `nav`, `mutants [-n N] [-seed S]`, `bench [-iters N]` (optional dirs), `jvm-bench [-iters N] [-only rust\|go] <root>...`, `sema-bench`, `java-bench [-iters N] [-sources list] <root>...`, `dump <file>` |
@@ -67,7 +67,9 @@ differences, and is at least as fast.
 | `go/internal/sema/typesystem` | the cone type system: type context, subtype checker with hooks, strict equality, substitution, capturing, intersector, integer literal types, corresponding supertypes cache, common supertype, approximator, empty intersections, inference helpers; `MapEnv` for tests and scripts |
 | `go/internal/java` | the port of `ktrs_java`: the Java structure model (`model.go`), its class file producer (`signature.go`, `context.go`, `binary.go`: upstream `impl/classFiles`), the source producer (`source.go`, `resolve.go`, `srctypes.go`, `constant.go`: java-direct over our own syntax tree), the session (lazy lookup, process-wide headers and binary models shared per resolution), the stable render and the binary/source parity comparison |
 | `go/internal/java/syntax` | the Java 21 lexer and declaration-level parser (bodies skipped, constant expressions kept) |
-| `go/internal/rsdebug` | prints Go values like Rust's `{:?}`, for the JVM oracle dumps |
+| `go/internal/hir` | the HIR data model (`ktrs_sema::hir`): flat arenas per executable body with id references; node payloads are typed structs behind `ExprKind` / `DeclKind` / `TypeRefKind` interfaces (raw and resolved kinds) |
+| `go/internal/hir/rawbuilder` | the raw builder (`ktrs_hir_builder`, port of `PsiRawFirBuilder`) and the HIR dump; payloads of the frequent kinds come from per-builder slabs, bodies are built in a reused scratch arena and copied out at their exact size |
+| `go/internal/rsdebug` | prints Go values like Rust's `{:?}` (and floats like `{}`), for the oracle dumps |
 | `go/internal/oracle` | the differential harness: corpus listing, Rust digests, per-file comparison, benchmarks |
 
 ## Roadmap
@@ -81,7 +83,7 @@ against Rust is recorded below. Line counts are of the Rust source.
 | 2 Parser | `internal/syntax` | `builder.rs`, `tree.rs`, `parsing/` (~6.2k) | `ktrs-oracle tree` dumps on the corpus, on mutants and on fuzz inputs (**done**) |
 | 3 AST and navigation | `internal/syntax/ast`, `internal/syntax` | `ast/`, `nav*.rs` (~3.8k) | every no-argument accessor and the navigation helpers on every node (**done**) |
 | 4 Binary dependencies | `internal/jvm` | `ktrs_jvm` (~11k) | every file of real jars, the JDK image and the fixture directories: class structure, signatures, Kotlin metadata with all names resolved, module and builtins files (**done**; `metadata/flags.rs` and the writers wait for their users) |
-| 5 Java model, name resolution, type checker | `internal/java`, `internal/hir`, `internal/sema`, `internal/resolve` | `ktrs_java` (it builds on `ktrs_sema` types), `ktrs_hir_builder`, `ktrs_sema`, `ktrs_resolve`, `ktrs_semantic` (~145k) | diagnostics: everyday corpus, conformance baselines, public corpus (part 1 **done**: `ktrs_sema`'s model and type system, checked on random type system scripts; part 2 **done**: `ktrs_java`, checked on the JDK image and the JDK sources; the HIR data model comes with the raw builder) |
+| 5 Java model, name resolution, type checker | `internal/java`, `internal/hir`, `internal/sema`, `internal/resolve` | `ktrs_java` (it builds on `ktrs_sema` types), `ktrs_hir_builder`, `ktrs_sema`, `ktrs_resolve`, `ktrs_semantic` (~145k) | diagnostics: everyday corpus, conformance baselines, public corpus (part 1 **done**: `ktrs_sema`'s model and type system, checked on random type system scripts; part 2 **done**: `ktrs_java`, checked on the JDK image and the JDK sources, and the HIR with the raw builder, checked on the corpus and the mutants) |
 | 6 IR / lowering: JVM declaration headers | `internal/headers` | `ktrs headers` (experimental) | header class files byte for byte |
 | 7 Lint | `internal/lint` | `ktrs_lint` (~122k) | lint findings on the corpora |
 | 8 CLI and Gradle plugin | `internal/cli`, `internal/project` | `ktrs` (~4.2k), `ktrs_project` | `ktrs check` JSON on real projects; the plugin calls the Go binary |
@@ -273,6 +275,15 @@ building its environment and types from scratch):
 | Interning (Go only) | | lookup 23-25 ns, 0 allocs; insert ~200 ns, 0 allocs (its own data aside) | |
 | Results identical | | 10,000 scripts, 338,091 queries (seeds 1 and 7), 0 differences | |
 
+Raw HIR (`ktrsdiff bench`, the same pre-parsed corpus; each pass builds the raw HIR of every
+file):
+
+| Measure | Rust | Go | Go/Rust |
+|---|---|---|---|
+| Time per pass | 95.3 ms (158 MB/s) | 138-141 ms | 1.47x |
+| Allocated per pass | 605 MB, 2.03M allocs | 443 MB, 2.22M allocs | 0.73x the bytes |
+| Dumps identical (with the CST source of every node) | | 14,832/14,832 corpus files; 3,000/3,000 parser mutants | |
+
 The scripts allocate fresh type parameters, so almost every type they build is new: the
 measure is dominated by inserts, which the resolver's workload (mostly hits) is not.
 
@@ -420,9 +431,30 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
 - **Not done.** The HIR data model and the raw builder (next). Go is 1.11x Rust on both
   benchmarks; most of the binary pass is class file parsing of headers and models.
 
-## Phase 5 (next): HIR, name resolution, type checker, and R3
+## Phase 5, part 2 result: HIR and raw builder
 
-1. Port the HIR with `ktrs_hir_builder`, then `ktrs_resolve` and `ktrs_semantic`. The oracle
+- **Scope.** The HIR data model (all raw and resolved node kinds of `hir.rs`, the full
+  `KtFakeSourceElementKind` set, arenas per executable body) and the whole raw builder
+  (`ktrs_hir_builder`: declarations, expressions, types, literals, the desugarings, data class
+  and enum members, delegated accessors, contracts, labels and jump targets) with its dump.
+- **Baseline.** The Rust builder is a function-by-function port of `PsiRawFirBuilder` and
+  raw-fir.common; the Go code keeps the upstream names. No deviation found. Open question
+  (not changed): the accessors `generateAccessorsByDelegate` builds read the property's
+  modifiers before they are set, so they never inherit `inline`; upstream reads the property
+  status. The vendored Kotlin subset has no raw-fir sources to check it against; no corpus
+  file has an `inline` delegated property.
+- **Checks.** `TestHIRMatchesRust` (every corpus file, the dump with the CST source of every
+  node), the HIR row of `TestParserMatchesRustOnMutants`, the Rust shape tests
+  (`rawbuilder_test.go`). Rust prints a float that lies exactly between two shortest
+  candidates with the larger digit; `rsdebug` now does the same.
+- **Not done.** Go is 1.47x Rust. The remaining cost is allocation: the node payloads and the
+  slices of lists (statements, arguments, qualifier parts), and closure-based context
+  helpers. The next lever is a pointer-free payload layout (kind-indexed side tables of ids)
+  for the frequent kinds, which would also make HIR arenas noscan for the collector.
+
+## Phase 5 (next): name resolution, type checker, and R3
+
+1. Port `ktrs_resolve` and `ktrs_semantic` on the HIR. The oracle
    compares diagnostics on the everyday corpus and the conformance baselines; the upstream
    check is kotlinc's diagnostics test data. `metadata/flags.rs` comes with the deserializer.
 2. R3: lex KDoc like kotlinc (KDocLexer subtree), then drop the KDoc normalization from
