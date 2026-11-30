@@ -55,6 +55,11 @@ func publishedRaw(r *Resolver, sym sema.ClassSymbol) (*RawSupertypes, bool) {
 // false while the class is being computed on this goroutine (Computing: upstream returns a
 // loop error type ref that callers ignore).
 func RawSupertypesOf(r *Resolver, sym sema.ClassSymbol) (*RawSupertypes, bool) {
+	return rawSupertypesOn(r, sym, 0)
+}
+
+// rawSupertypesOn is RawSupertypesOf for the goroutine g (0: read it when needed).
+func rawSupertypesOn(r *Resolver, sym sema.ClassSymbol, g uint64) (*RawSupertypes, bool) {
 	s, info, ok := r.SourceClass(sym)
 	if !ok {
 		panic("resolver: raw supertypes of a non-source class")
@@ -62,7 +67,10 @@ func RawSupertypesOf(r *Resolver, sym sema.ClassSymbol) (*RawSupertypes, bool) {
 	if v, ok := info.RawSupertypes.Get(); ok {
 		return v, true
 	}
-	if !computing.guarded(sym, func() {
+	if g == 0 {
+		g = goid()
+	}
+	if !computing.guardedOn(g, sym, func() {
 		info.RawSupertypes.Set(computeRawSupertypes(r, s.Id, info.FileIdx, info.Decl, sym))
 	}) {
 		return nil, false
@@ -349,9 +357,11 @@ func nodeOf(r *Resolver, sym sema.ClassSymbol) node {
 }
 
 type loopState struct {
-	visited      map[sema.ClassSymbol]bool
-	looped       map[sema.ClassSymbol]bool
-	path         []sema.ClassSymbol
+	visited map[sema.ClassSymbol]bool
+	looped  map[sema.ClassSymbol]bool
+	path    []sema.ClassSymbol
+	// onPath are the positions of the classes on path.
+	onPath       map[sema.ClassSymbol]int
 	root         sema.ClassSymbol
 	rootLoopedAt int
 	hasRootLoop  bool
@@ -368,16 +378,14 @@ func (st *loopState) check(r *Resolver, session sema.SessionId, decl sema.ClassS
 		return
 	}
 	if st.visited[decl] {
-		for pos, d := range st.path {
-			if d == decl {
-				for _, x := range st.path[pos:] {
-					st.looped[x] = true
-				}
-				break
+		if pos, ok := st.onPath[decl]; ok {
+			for _, x := range st.path[pos:] {
+				st.looped[x] = true
 			}
 		}
 		return
 	}
+	st.onPath[decl] = len(st.path)
 	st.path = append(st.path, decl)
 	st.visited[decl] = true
 	declSession := session
@@ -392,6 +400,7 @@ func (st *loopState) check(r *Resolver, session sema.SessionId, decl sema.ClassS
 	isSubtypingCurrentlyInvolved := !n.isTypeAlias
 	if wereTypeArgumentsInvolved && isSubtypingCurrentlyInvolved {
 		st.path = st.path[:len(st.path)-1]
+		delete(st.onPath, decl)
 		delete(st.visited, decl)
 		return
 	}
@@ -415,23 +424,21 @@ func (st *loopState) check(r *Resolver, session sema.SessionId, decl sema.ClassS
 		}
 		st.check(r, session, superDecl, found, isSubtypingInvolved, wereTypeArgumentsInvolved)
 		if !isSubtypingInvolved {
-			var visitedTypes []sema.TypeId
-			st.checkTypeArguments(r, session, t, wasSubtypingInvolved, &visitedTypes)
+			st.checkTypeArguments(r, session, t, wasSubtypingInvolved, map[sema.TypeId]bool{})
 		}
 		if isRoot && st.looped[decl] {
 			st.markRootLooped(i)
 		}
 	}
 	st.path = st.path[:len(st.path)-1]
+	delete(st.onPath, decl)
 }
 
-func (st *loopState) checkTypeArguments(r *Resolver, session sema.SessionId, t sema.TypeId, wasSubtypingInvolved bool, visitedTypes *[]sema.TypeId) {
-	for _, v := range *visitedTypes {
-		if v == t {
-			return
-		}
+func (st *loopState) checkTypeArguments(r *Resolver, session sema.SessionId, t sema.TypeId, wasSubtypingInvolved bool, visitedTypes map[sema.TypeId]bool) {
+	if visitedTypes[t] {
+		return
 	}
-	*visitedTypes = append(*visitedTypes, t)
+	visitedTypes[t] = true
 	for _, a := range t.TypeArguments() {
 		if a.Kind == sema.ProjStar {
 			continue
@@ -451,7 +458,7 @@ func (st *loopState) checkTypeArguments(r *Resolver, session sema.SessionId, t s
 // are replaced while they are iterated: those checked before the loop through root was found
 // are kept.
 func firstLoopedSupertype(r *Resolver, root sema.ClassSymbol) (int, bool) {
-	st := &loopState{visited: map[sema.ClassSymbol]bool{}, looped: map[sema.ClassSymbol]bool{}, root: root}
+	st := &loopState{visited: map[sema.ClassSymbol]bool{}, looped: map[sema.ClassSymbol]bool{}, onPath: map[sema.ClassSymbol]int{}, root: root}
 	st.check(r, root.Data().Origin.Session, root, true, false, false)
 	return st.rootLoopedAt, st.hasRootLoop
 }
@@ -468,7 +475,8 @@ func ensureSupertypes(r *Resolver, sym sema.ClassSymbol) {
 	var types []sema.TypeId
 	var diagnostics []Diagnostic
 	var done bool
-	if !finalizing.guarded(sym, func() { types, diagnostics, done = finalize(r, sym, isAlias) }) || !done {
+	g := goid()
+	if !finalizing.guardedOn(g, sym, func() { types, diagnostics, done = finalize(r, sym, isAlias, g) }) || !done {
 		return
 	}
 	if isAlias {
@@ -493,8 +501,8 @@ func ensureSupertypes(r *Resolver, sym sema.ClassSymbol) {
 // EnsureSupertypes is ensureSupertypes for callers outside the phase.
 func EnsureSupertypes(r *Resolver, sym sema.ClassSymbol) { ensureSupertypes(r, sym) }
 
-func finalize(r *Resolver, sym sema.ClassSymbol, isAlias bool) ([]sema.TypeId, []Diagnostic, bool) {
-	raw, ok := RawSupertypesOf(r, sym)
+func finalize(r *Resolver, sym sema.ClassSymbol, isAlias bool, g uint64) ([]sema.TypeId, []Diagnostic, bool) {
+	raw, ok := rawSupertypesOn(r, sym, g)
 	if !ok {
 		return nil, nil, false
 	}

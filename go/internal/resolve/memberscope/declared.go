@@ -141,7 +141,15 @@ type NestedClassifierScope struct {
 func newNestedClassifierScope(env Env, c sema.ClassSymbol) *NestedClassifierScope {
 	m := classMembers(c)
 	var cs []namedClassifier
-	for name, id := range m.Classifiers {
+	// Loaded in name order: loading allocates the symbols of binary classes, whose order must
+	// not depend on map iteration.
+	declaredNames := make([]sema.Name, 0, len(m.Classifiers))
+	for name := range m.Classifiers {
+		declaredNames = append(declaredNames, name)
+	}
+	slices.SortFunc(declaredNames, func(a, b sema.Name) int { return strings.Compare(a.String(), b.String()) })
+	for _, name := range declaredNames {
+		id := m.Classifiers[name]
 		s, ok := env.ClassSymbol(id)
 		if !ok {
 			panic(fmt.Sprintf("memberscope: nested classifier %v of %v has no symbol", id, c.ClassId()))

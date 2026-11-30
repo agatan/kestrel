@@ -141,6 +141,9 @@ type Constructor struct {
 	TypeParameters        []TypeParameter
 	ValueParameters       []ValueParameter
 	Source                *SourceSpan
+	// IsCompact: a compact canonical record constructor (sources; no parameter list, as in
+	// java-direct; kotlinc's PSI gives it the record components as parameters).
+	IsCompact bool
 }
 
 // Field is JavaField.

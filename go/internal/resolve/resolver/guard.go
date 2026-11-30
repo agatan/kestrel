@@ -43,8 +43,11 @@ func (p *progressSet[T]) inProgress(s T) bool {
 }
 
 // guarded runs f with s marked in progress on this goroutine; false when it already is.
-func (p *progressSet[T]) guarded(s T, f func()) bool {
-	g := goid()
+func (p *progressSet[T]) guarded(s T, f func()) bool { return p.guardedOn(goid(), s, f) }
+
+// guardedOn is guarded for the goroutine g (callers that already know their goroutine id
+// avoid reading it again: goid walks the stack).
+func (p *progressSet[T]) guardedOn(g uint64, s T, f func()) bool {
 	p.mu.Lock()
 	for _, x := range p.m[g] {
 		if x == s {

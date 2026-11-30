@@ -32,7 +32,7 @@ const (
 type Positioning struct {
 	Kind PositioningKind
 	// N is the segment index of PositionImportSegmentFromLast.
-	N uint8
+	N uint32
 	// Strategy of PositionStrategy.
 	Strategy Strategy
 }

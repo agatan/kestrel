@@ -810,16 +810,13 @@ func buildMembers(s sema.ClassSymbol, info *ClassInfo) *sema.ClassMembers {
 		k := &jc.Constructors[i]
 		stack, own := memberTypeParameters(info, java.TypeParameterOwner{Kind: java.OwnerConstructor, Class: classID, Index: uint32(i)}, k.TypeParameters)
 		c := f.converter(stack)
-		isPrimary := jc.IsRecord && len(k.ValueParameters) == len(jc.RecordComponents)
-		if isPrimary {
-			for p := range k.ValueParameters {
-				if k.ValueParameters[p].Name != jc.RecordComponents[p].Name {
-					isPrimary = false
-				}
-			}
+		params := javaValueParameters(c, k.ValueParameters)
+		if jc.IsRecord && k.IsCompact {
+			// PSI's LightCompactConstructorParameters: the record components.
+			params = recordComponentParameters(c, jc)
 		}
-		allocCtor(MemberKind{MemberConstructor, i}, stack, own, visibility(k.Modifiers.Visibility), ctorFlags, javaValueParameters(c, k.ValueParameters),
-			f.convertAnnotations(k.Annotations, k.IsDeprecatedInJavadoc), isPrimary)
+		allocCtor(MemberKind{MemberConstructor, i}, stack, own, visibility(k.Modifiers.Visibility), ctorFlags, params,
+			f.convertAnnotations(k.Annotations, k.IsDeprecatedInJavadoc), jc.IsRecord && isCanonicalConstructor(jc, k))
 	}
 
 	if jc.IsEnum {
@@ -869,17 +866,7 @@ func buildMembers(s sema.ClassSymbol, info *ClassInfo) *sema.ClassMembers {
 			}
 		}
 		if !hasPrimary {
-			params := make([]sema.ValueParam, len(jc.RecordComponents))
-			for i := range jc.RecordComponents {
-				rc := &jc.RecordComponents[i]
-				ty := classConverter.toResolvedType(&rc.Type, modeDefault)
-				var element sema.TypeId
-				if rc.IsVararg {
-					element = ArrayElementType(ty)
-				}
-				params[i] = sema.ValueParam{Name: rc.Name, Type: ty, VarargElement: element}
-			}
-			allocCtor(MemberKind{Tag: MemberRecordConstructor}, info.stack, nil, sema.Public, 0, params, nil, true)
+			allocCtor(MemberKind{Tag: MemberRecordConstructor}, info.stack, nil, sema.Public, 0, recordComponentParameters(classConverter, jc), nil, true)
 		}
 	}
 	// Nested classifiers (existingNestedClassifierNames).
@@ -890,6 +877,38 @@ func buildMembers(s sema.ClassSymbol, info *ClassInfo) *sema.ClassMembers {
 		b.members.Classifiers[n] = classID.Nested(n)
 	}
 	return &b.members
+}
+
+// recordComponentParameters are the record components as constructor parameters.
+func recordComponentParameters(c typeConverter, jc *java.Class) []sema.ValueParam {
+	params := make([]sema.ValueParam, len(jc.RecordComponents))
+	for i := range jc.RecordComponents {
+		rc := &jc.RecordComponents[i]
+		ty := c.toResolvedType(&rc.Type, modeDefault)
+		var element sema.TypeId
+		if rc.IsVararg {
+			element = ArrayElementType(ty)
+		}
+		params[i] = sema.ValueParam{Name: rc.Name, Type: ty, VarargElement: element}
+	}
+	return params
+}
+
+// isCanonicalConstructor is JavaPsiRecordUtil.isCanonicalConstructor: the compact constructor,
+// or one whose parameter types erase to the record component types (names do not matter).
+func isCanonicalConstructor(jc *java.Class, k *java.Constructor) bool {
+	if k.IsCompact {
+		return true
+	}
+	if len(k.ValueParameters) != len(jc.RecordComponents) {
+		return false
+	}
+	for i := range k.ValueParameters {
+		if descriptor(jc, &k.ValueParameters[i].Type, k.TypeParameters, nil) != descriptor(jc, &jc.RecordComponents[i].Type, nil, nil) {
+			return false
+		}
+	}
+	return true
 }
 
 func javaValueParameters(c typeConverter, params []java.ValueParameter) []sema.ValueParam {

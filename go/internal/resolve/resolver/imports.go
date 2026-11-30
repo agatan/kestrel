@@ -181,7 +181,7 @@ func invisible(r *Resolver, session sema.SessionId, file sema.FileId, source sem
 
 var requiresOptInId = sema.ParseClassId("kotlin/RequiresOptIn")
 
-func segment(n uint8) Positioning { return Positioning{Kind: PositionImportSegmentFromLast, N: n} }
+func segment(n uint32) Positioning { return Positioning{Kind: PositionImportSegmentFromLast, N: n} }
 
 // CheckImports is FirImportsChecker + FirUnresolvedInMiddleOfImportChecker for one file.
 func CheckImports(r *Resolver, session sema.SessionId, fileIdx uint32) []Diagnostic {
@@ -208,7 +208,7 @@ func CheckImports(r *Resolver, session sema.SessionId, fileIdx uint32) []Diagnos
 					if ri.IsAllUnder && isEnumEntryClassId(r, session, parentClassId) {
 						out = append(out, ErrorDiagnostic(fid, imp.Source, Position(PositionImportLastName), "CANNOT_ALL_UNDER_IMPORT_FROM_SINGLETON", parentClassId.ShortName().String()))
 					} else {
-						index := uint8(1)
+						index := uint32(1)
 						if ri.IsAllUnder {
 							index = 0
 						}
@@ -357,7 +357,7 @@ func checkCanBeImported(r *Resolver, session sema.SessionId, fid sema.FileId, im
 			if parentLike.Data().Like.Tag == sema.LikeTypeAlias && !IsClassVisibleInImport(r, session, fid, parentLike) {
 				out = append(out, invisible(r, session, fid, imp.Source, ClassSym(parentLike), segment(1)))
 			}
-			depth := uint8(1)
+			depth := uint32(1)
 			for cur, ok := parentClass, true; ok; depth++ {
 				if !IsClassVisibleInImport(r, session, fid, cur) {
 					out = append(out, invisible(r, session, fid, imp.Source, ClassSym(cur), segment(depth)))

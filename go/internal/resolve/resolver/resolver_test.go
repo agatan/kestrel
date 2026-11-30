@@ -1,8 +1,11 @@
 package resolver
 
 import (
+	"fmt"
+	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/agatan/ktrs/go/internal/sema"
 )
@@ -76,4 +79,41 @@ func TestMutualLibraryAliases(t *testing.T) {
 	if c, ok := extractClass(p.Resolver, 0, sema.ClassType(ids[0], nil, false)); ok {
 		t.Fatalf("extracted %v", c.ClassId())
 	}
+}
+
+// UNRESOLVED_IMPORT of a long unresolved class chain is on its outermost class, also past 255
+// segments.
+func TestUnresolvedImportOfLongChain(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("package a\nimport a.Missing")
+	for i := range 300 {
+		fmt.Fprintf(&b, ".C%d", i)
+	}
+	b.WriteString(".x\n")
+	text := b.String()
+	p := project(t, MemoryFile{"a.kt", text})
+	diags := p.RunHeaderPhases()
+	if len(diags) != 1 || diags[0].Factory != "UNRESOLVED_IMPORT" || !diags[0].HasRange {
+		t.Fatalf("diagnostics %+v", diags)
+	}
+	if got := text[diags[0].Start:diags[0].End]; got != "Missing" {
+		t.Fatalf("on %q", got)
+	}
+}
+
+// A deep inheritance chain resolves without diagnostics.
+func TestDeepInheritanceChain(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("package p\n")
+	const n = 2000
+	for i := range n {
+		fmt.Fprintf(&b, "open class C%d : C%d()\n", i, i+1)
+	}
+	fmt.Fprintf(&b, "open class C%d\n", n)
+	p := project(t, MemoryFile{"a.kt", b.String()})
+	start := time.Now()
+	if diags := p.RunHeaderPhases(); len(diags) != 0 {
+		t.Fatalf("diagnostics %+v", diags[0])
+	}
+	t.Logf("%d classes in %v", n, time.Since(start))
 }

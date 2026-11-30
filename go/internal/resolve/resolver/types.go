@@ -36,7 +36,7 @@ func ResolveTypesOfFile(r *Resolver, session sema.SessionId, fileIdx uint32) {
 	file := s.File(fileIdx)
 	fileScopes := FileScopesOf(r, session, fileIdx).Scopes
 	w := &typesWalker{r: r, session: session, file: file, syms: &s.Sources.FileSymbols[fileIdx], tr: NewTypeResolver(r, session, fileIdx, true),
-		scopes: append([]Scope(nil), fileScopes...), staticScopes: append([]Scope(nil), fileScopes...),
+		scopes: fileScopes, staticScopes: fileScopes,
 		annotationClasses: map[sema.ExprId]sema.ClassId{}, cyclicBounds: map[sema.TypeParamId][]sema.TypeId{}}
 	for _, a := range file.FileAnnotations {
 		w.annotation(a)
@@ -106,9 +106,10 @@ func (w *typesWalker) callable(d sema.DeclId) sema.CallableSymbol {
 	return s.Callable
 }
 
-// withScopeCleanup is withScopeCleanup.
+// withScopeCleanup is withScopeCleanup. Scope lists are never modified in place (scopes are
+// prepended into new slices), so restoring the slice headers restores the lists.
 func (w *typesWalker) withScopeCleanup(f func()) {
-	scopes, static := append([]Scope(nil), w.scopes...), append([]Scope(nil), w.staticScopes...)
+	scopes, static := w.scopes, w.staticScopes
 	f()
 	w.scopes, w.staticScopes = scopes, static
 }
@@ -122,10 +123,20 @@ func (w *typesWalker) addTypeParametersScope(params []sema.TypeParamId) {
 
 // addScopes is addScopes (list from outer to inner).
 func (w *typesWalker) addScopes(list []Scope) {
-	for _, s := range list {
-		w.scopes = append([]Scope{s}, w.scopes...)
-		w.staticScopes = append([]Scope{s}, w.staticScopes...)
+	w.scopes = prependReversed(list, w.scopes)
+	w.staticScopes = prependReversed(list, w.staticScopes)
+}
+
+// prependReversed is list reversed, then rest, in a new slice (rest is never modified).
+func prependReversed(list, rest []Scope) []Scope {
+	if len(list) == 0 {
+		return rest
 	}
+	out := make([]Scope, 0, len(list)+len(rest))
+	for i := len(list) - 1; i >= 0; i-- {
+		out = append(out, list[i])
+	}
+	return append(out, rest...)
 }
 
 func mustSet[T any](o *sema.Once[T], v T, what string) {
@@ -181,14 +192,14 @@ func (w *typesWalker) regularClass(d sema.DeclId, c *hir.ClassDecl) {
 	w.classStack = append(w.classStack, class)
 	w.withScopeCleanup(func() {
 		if removeOuter {
-			w.scopes = append([]Scope(nil), w.staticScopes...)
+			w.scopes = w.staticScopes
 		}
 		w.addTypeParametersScope(own)
 		w.resolveTypeParameterBounds(c.TypeParameters)
 	})
 	w.withScopeCleanup(func() {
 		if removeOuter {
-			w.scopes = append([]Scope(nil), w.staticScopes...)
+			w.scopes = w.staticScopes
 		}
 		w.withScopeCleanup(func() { w.annotations(annotations) })
 		r, session := w.r, w.session

@@ -498,6 +498,9 @@ func parameterAnnotations(info *ClassInfo, kind MemberKind, index int) []sema.An
 	case MemberMethod:
 		params = jc.Methods[kind.Index].ValueParameters
 	case MemberConstructor:
+		if k := &jc.Constructors[kind.Index]; k.IsCompact && jc.IsRecord {
+			return info.Facade.convertAnnotations(jc.RecordComponents[index].Annotations, false)
+		}
 		params = jc.Constructors[kind.Index].ValueParameters
 	case MemberRecordConstructor:
 		return info.Facade.convertAnnotations(jc.RecordComponents[index].Annotations, false)

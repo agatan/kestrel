@@ -1079,7 +1079,7 @@ func (rs *resolver) buildSourceClass(r *sourceClassRef) (*Class, error) {
 				c.Constructors = append(c.Constructors, Constructor{
 					Modifiers: Modifiers{Visibility: vis, IsFinal: true}, Annotations: as,
 					IsDeprecatedInJavadoc: m.Modifiers.DeprecatedDoc, TypeParameters: tps, ValueParameters: params,
-					Source: spanPtr(m.Span),
+					Source: spanPtr(m.Span), IsCompact: m.IsCompactConstructor,
 				})
 			}
 		}

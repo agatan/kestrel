@@ -35,6 +35,8 @@ byte for byte. Without the flag, the Go port behaves like kotlinc.
 | R11 | A `\` produced by a Unicode escape resets the backslash count, so `\u005c\\u0041` reads as `\\\u0041` (javac: `\\A`); malformed escapes (`\uZZZZ`, also in comments) are silently kept | javac's `UnicodeReader` state machine (the escaped backslash counts in the run but does not end it; `\u005c\u005a` stays `\Z`); a malformed escape is a parse error | `TestUnicodeEscapes` (cases checked by compiling each with javac 21) |
 | R12 | Floating-point literals out of range fold to infinity or zero (`1e100f`, `1e-400`) | Not constants: javac rejects them ("floating-point number too large/small", JLS 3.10.2); a literal whose digits are all zero stays `0` | `TestConstantFolding`; checked with javac 21 |
 | R13 | The error type of a type reference with the wrong number of type arguments (and the outer-class argument errors) renders as `??? (WrongNumberOfTypeArguments { desired: 0, symbol: ClassSymbol(15295), source: ... }: B)` in diagnostic arguments: a Debug dump of the internal diagnostic with symbol and node ids | `??? (Wrong number of type arguments)`, `ConeDiagnostic.readableDescriptionAsTypeConstructor` (the reason) as kotlinc renders it | upstream `ConeDiagnostics.kt`, `ConeTypeRendererForReadability.renderDiagnostic` |
+| R14 | A compact canonical record constructor (`R { ... }`) of a Java source has no parameters, is not primary, and an implicit public canonical constructor is generated next to it; an explicit canonical constructor is recognized by parameter names | kotlinc's PSI model: the compact constructor has the record components as parameters (`LightCompactConstructorParameter`), keeps its declared visibility and is the primary constructor; canonical constructors are recognized by erased parameter types (`JavaPsiRecordUtil.isCanonicalConstructor`) | upstream `FirJavaFacade.convertJavaConstructorToFir`, IntelliJ `JavaPsiRecordUtil` |
+| R15 | The import segment index of `UNRESOLVED_IMPORT` / `INVISIBLE_REFERENCE` positions is a `u8`: imports with more than 255 unresolved outer classes point at a wrong segment | an unbounded index (`getSourceForImportSegment(Int)`) | upstream `FirImportsChecker` |
 
 Upstream check: `TestPSITestData` compares the Go tree with kotlinc's dumps for every file of
 `compiler/psi/psi-impl/testData/psi`. Go matches **680/680** (R3 normalized). The Rust ktrs
@@ -563,9 +565,12 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
   re-entrance guards are goroutine-local (`progressSet[T]`, keyed by goroutine id, as the
   thread-local stacks of Rust); scopes are values with a kind (no interface dispatch).
 - **Speed** (`ktrsdiff header-bench`, 12,289 test data files, one process each, parse + HIR +
-  header phases): Go 1.17-1.23 s vs Rust 0.57-0.59 s (2.05x). Not GC-bound (GOGC 100/400/off:
-  same). The profile: parsing and the raw builder, symbol allocation (first touch of the callable
-  arena), the phases themselves; not tuned yet.
+  header phases): Go 0.95-0.96 s vs Rust 0.58-0.59 s (1.63x; 2.05x before the review fixes:
+  pooled parsers, one goroutine-id read per supertypes computation instead of two, no scope-list
+  copies in TYPES). Not GC-bound (GOGC 100/400/off: same). Left: symbol allocation (first touch
+  of the callable arena, 12%), the default importing scopes rebuilt per session (one session per
+  file here), parsing. A 2,000-class inheritance chain takes 0.7 s (quadratic as upstream: each
+  class's tower holds its superclasses' nested classifier scopes; it was cubic).
 
 ## Phase 5 (next): name resolution, type checker, and R3
 

@@ -314,7 +314,7 @@ type SupertypeWithSubstitution struct {
 // expanded).
 func LookupSuperClasses(r *Resolver, session sema.SessionId, klass sema.ClassSymbol, supertypesOf func(sema.ClassSymbol) []sema.TypeId) []SupertypeWithSubstitution {
 	var result []SupertypeWithSubstitution
-	var visited []sema.ClassSymbol
+	visited := map[sema.ClassSymbol]bool{}
 	type item struct {
 		c   sema.ClassSymbol
 		sub ScopeSubstitution
@@ -324,17 +324,10 @@ func LookupSuperClasses(r *Resolver, session sema.SessionId, klass sema.ClassSym
 	for len(stack) > 0 {
 		it := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
-		seen := false
-		for _, v := range visited {
-			if v == it.c {
-				seen = true
-				break
-			}
-		}
-		if seen {
+		if visited[it.c] {
 			continue
 		}
-		visited = append(visited, it.c)
+		visited[it.c] = true
 		if it.c.Data().Like.Tag == sema.LikeTypeAlias {
 			continue
 		}

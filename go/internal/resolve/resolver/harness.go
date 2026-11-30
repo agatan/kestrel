@@ -52,6 +52,9 @@ type HarnessOptions struct {
 
 var rootCache = classpath.NewRootCache(classpath.DefaultOptions())
 
+// parsers keep their buffers between files.
+var parsers = sync.Pool{New: func() any { return new(syntax.Parser) }}
+
 type libraryKey struct {
 	classpath string
 	version   [2]int32
@@ -92,13 +95,14 @@ func BuildMemoryProject(modules []MemoryModule, cp []string, o HarnessOptions) (
 				continue
 			}
 			id := sema.FileIdOf(len(p.Trees))
-			var tree *syntax.Tree
-			var err error
+			entry := syntax.EntryFile
 			if strings.HasSuffix(f.Name, ".kts") {
-				tree, err = syntax.ParseScript([]byte(f.Text))
-			} else {
-				tree, err = syntax.ParseFile([]byte(f.Text))
+				entry = syntax.EntryScript
 			}
+			tree := new(syntax.Tree)
+			parser := parsers.Get().(*syntax.Parser)
+			err := parser.ParseInto(tree, []byte(f.Text), entry)
+			parsers.Put(parser)
 			if err != nil {
 				return nil, fmt.Errorf("%s: %w", f.Name, err)
 			}
