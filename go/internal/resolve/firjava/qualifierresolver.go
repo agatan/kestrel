@@ -59,6 +59,13 @@ func (r qualifierResolver) findMeta(a *sema.AnnotationValue, fq sema.FqName) *se
 
 // resolveTypeQualifierAnnotation is resolveTypeQualifierAnnotation.
 func (r qualifierResolver) resolveTypeQualifierAnnotation(a *sema.AnnotationValue) *sema.AnnotationValue {
+	return r.resolveTypeQualifierAnnotationVisiting(a, nil)
+}
+
+// resolveTypeQualifierAnnotationVisiting: nicknames that annotate each other (directly or
+// through others) resolve to nothing instead of recursing without end; visited are the
+// nickname classes on the current path.
+func (r qualifierResolver) resolveTypeQualifierAnnotationVisiting(a *sema.AnnotationValue, visited []sema.ClassId) *sema.AnnotationValue {
 	n := JvmAnnotationNames()
 	if r.state().Jsr305.IsDisabled() {
 		return nil
@@ -67,12 +74,13 @@ func (r qualifierResolver) resolveTypeQualifierAnnotation(a *sema.AnnotationValu
 	if fq == n.BuiltInTypeQualifierAnnotations[0] || fq == n.BuiltInTypeQualifierAnnotations[1] || r.findMeta(a, n.JavaxTypeQualifier) != nil {
 		return a
 	}
-	if r.findMeta(a, n.JavaxTypeQualifierNickname) == nil {
+	if r.findMeta(a, n.JavaxTypeQualifierNickname) == nil || contains(visited, a.ClassId) {
 		return nil
 	}
+	visited = append(visited, a.ClassId)
 	ms := r.metaAnnotations(a)
 	for i := range ms {
-		if q := r.resolveTypeQualifierAnnotation(&ms[i]); q != nil {
+		if q := r.resolveTypeQualifierAnnotationVisiting(&ms[i], visited); q != nil {
 			return q
 		}
 	}

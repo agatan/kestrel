@@ -42,7 +42,9 @@ func (info innerClassesInfo) resolveNameByInternalName(name string) sema.ClassId
 	}
 	var classes []string
 	local := false
-	for {
+	// A malformed InnerClasses attribute can chain outer classes in a cycle; every entry is
+	// visited at most once (upstream loops without end).
+	for steps := 0; steps <= len(info); steps++ {
 		e, ok := info[name]
 		if !ok {
 			break

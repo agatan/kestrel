@@ -114,8 +114,16 @@ func (ss *ScopeSession) buildUseSiteMemberScope(c sema.ClassSymbol) TypeScope {
 			withSynthesized = NewClassAnySynthesizedMemberScope(ss, possiblyDelegated, c, sema.SynInlineClassMember)
 		}
 	}
+	superTypes := ss.LookupSuperTypes(c, true)
+	// Binaries can declare supertype cycles (A : B, B : A in malformed or mismatched jars);
+	// SUPERTYPES breaks the cycles of sources. Such a class sees Any only, as
+	// JavaClassUseSiteMemberScope does (isThereLoopInSupertypes), instead of building its
+	// scopes recursively without end.
+	if isLibrary && isThereLoopInSupertypes(env, c) {
+		superTypes = []sema.TypeId{anyType(env)}
+	}
 	var scopes []TypeScope
-	for _, t := range ss.LookupSuperTypes(c, true) {
+	for _, t := range superTypes {
 		if s := ss.ScopeForSupertype(t, c); s != nil {
 			scopes = append(scopes, s)
 		}
@@ -421,3 +429,12 @@ func (s *ScopeWithCallableCopyReturnTypeUpdater) ProcessDirectOverriddenProperti
 	return s.delegate.ProcessDirectOverriddenPropertiesWithBaseScope(f, func(c sema.CallableSymbol, sc TypeScope) ProcessorAction { s.update(c); return p(c, sc) })
 }
 func (s *ScopeWithCallableCopyReturnTypeUpdater) Describe() string { return s.delegate.Describe() }
+
+// anyType is the default type of kotlin.Any.
+func anyType(env Env) sema.TypeId {
+	any := sema.StandardClassIDs().Any
+	if a, ok := env.ClassSymbol(any); ok {
+		return DefaultType(a)
+	}
+	return sema.ClassType(any, nil, false)
+}

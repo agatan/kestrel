@@ -471,13 +471,23 @@ func ensureSupertypes(r *Resolver, sym sema.ClassSymbol) {
 	if !finalizing.guarded(sym, func() { types, diagnostics, done = finalize(r, sym, isAlias) }) || !done {
 		return
 	}
-	if !d.Supertypes.Set(types) {
+	if isAlias {
+		// The expansion is published first: a reader that sees the supertypes of an alias also
+		// sees its expansion (AliasExpansion reads the expansion after ensureSupertypes). A
+		// goroutine that lost the race publishes the winner's expansion as the supertypes.
+		won := d.AliasExpansion.Set(types[0])
+		if !won {
+			e, _ := d.AliasExpansion.Get()
+			types = []sema.TypeId{e}
+		}
+		if d.Supertypes.Set(types) && won {
+			r.Sink.ReportAll(diagnostics)
+		}
 		return
 	}
-	if isAlias && !d.AliasExpansion.Set(types[0]) {
-		panic("resolver: alias expansion published apart from its supertypes")
+	if d.Supertypes.Set(types) {
+		r.Sink.ReportAll(diagnostics)
 	}
-	r.Sink.ReportAll(diagnostics)
 }
 
 // EnsureSupertypes is ensureSupertypes for callers outside the phase.

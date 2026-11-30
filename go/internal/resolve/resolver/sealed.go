@@ -74,24 +74,35 @@ func inheritorsEntry(m inheritorsMap, c sema.ClassSymbol) *inheritors {
 	return x
 }
 
-// extractClass is extractClassFromTypeRef.
+// extractClass is extractClassFromTypeRef. Aliases expanding to each other (binaries; the
+// SUPERTYPES phase breaks the loops of sources) extract no class.
 func extractClass(r *Resolver, session sema.SessionId, t sema.TypeId) (sema.ClassSymbol, bool) {
-	if t.Kind() != sema.KClass {
-		return 0, false
-	}
-	sym, ok := r.ClassLike(session, t.ClassId())
-	if !ok {
-		return 0, false
-	}
-	switch sym.Data().Like.Tag {
-	case sema.LikeClass:
-		return sym, true
-	case sema.LikeTypeAlias:
-		x, ok := r.AliasExpansion(sym)
+	var aliases []sema.ClassSymbol
+	for {
+		if t.Kind() != sema.KClass {
+			return 0, false
+		}
+		sym, ok := r.ClassLike(session, t.ClassId())
 		if !ok {
 			return 0, false
 		}
-		return extractClass(r, session, x)
+		switch sym.Data().Like.Tag {
+		case sema.LikeClass:
+			return sym, true
+		case sema.LikeTypeAlias:
+			for _, a := range aliases {
+				if a == sym {
+					return 0, false
+				}
+			}
+			aliases = append(aliases, sym)
+			x, ok := r.AliasExpansion(sym)
+			if !ok {
+				return 0, false
+			}
+			t = x
+			continue
+		}
+		return 0, false
 	}
-	return 0, false
 }

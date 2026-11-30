@@ -605,12 +605,7 @@ func newJavaClassUseSiteMemberScope(ss *ScopeSession, c sema.ClassSymbol) *JavaC
 	members := javaMembers(c)
 	var superTypes []sema.TypeId
 	if isThereLoopInSupertypes(ss.Env, c) {
-		any := sema.StandardClassIDs().Any
-		if a, ok := ss.Env.ClassSymbol(any); ok {
-			superTypes = []sema.TypeId{DefaultType(a)}
-		} else {
-			superTypes = []sema.TypeId{sema.ClassType(any, nil, false)}
-		}
+		superTypes = []sema.TypeId{anyType(ss.Env)}
 	} else {
 		superTypes = ss.LookupSuperTypes(c, true)
 	}

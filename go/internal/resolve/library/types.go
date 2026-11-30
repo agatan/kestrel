@@ -46,6 +46,10 @@ type typeDeserializer struct {
 	// ownNames is typeParameterNames (own only).
 	ownNames []namedTypeParam
 	parent   *typeDeserializer
+	// active are the proto types being deserialized: a type table whose ids form a cycle
+	// (through outer types, abbreviations, arguments or flexible bounds) is malformed, and
+	// would otherwise recurse without end.
+	active []*proto.Type
 }
 
 func convertVariance(v proto.Variance) sema.Variance {
@@ -288,7 +292,14 @@ func (d *typeDeserializer) createFlexibleType(p *proto.Type, lower, upper sema.T
 }
 
 func (d *typeDeserializer) collectAllArguments(p *proto.Type, out []*proto.TypeArgument) ([]*proto.TypeArgument, error) {
+	var visited []*proto.Type
 	for p != nil {
+		for _, v := range visited {
+			if v == p {
+				return nil, fail("cyclic outer type in the type table")
+			}
+		}
+		visited = append(visited, p)
 		for i := range p.Argument {
 			out = append(out, &p.Argument[i])
 		}
@@ -302,6 +313,13 @@ func (d *typeDeserializer) collectAllArguments(p *proto.Type, out []*proto.TypeA
 }
 
 func (d *typeDeserializer) rigidTypeWithAttributes(p *proto.Type, attrs *sema.Attrs) (sema.TypeId, bool, error) {
+	for _, a := range d.active {
+		if a == p {
+			return 0, false, fail("cyclic type reference in the type table")
+		}
+	}
+	d.active = append(d.active, p)
+	defer func() { d.active = d.active[:len(d.active)-1] }()
 	c, ok, err := d.typeSymbol(p)
 	if err != nil || !ok {
 		return 0, false, err
