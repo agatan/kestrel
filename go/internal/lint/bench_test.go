@@ -8,7 +8,7 @@ import (
 )
 
 // BenchmarkLintProject lints the files under KTRS_LINT_BENCH_DIR (one op: all files) with the
-// ported rules of the default config.
+// default config (detekt and ktlint); KTRS_LINT_BENCH_CONFIG is an optional user config.
 func BenchmarkLintProject(b *testing.B) {
 	dir := os.Getenv("KTRS_LINT_BENCH_DIR")
 	if dir == "" {
@@ -22,7 +22,15 @@ func BenchmarkLintProject(b *testing.B) {
 		}
 		sources = append(sources, Source{Path: f, Text: text})
 	}
-	user, err := ParseConfig("ktlint:\n  active: false\n")
+	userText := ""
+	if p := os.Getenv("KTRS_LINT_BENCH_CONFIG"); p != "" {
+		t, err := os.ReadFile(p)
+		if err != nil {
+			b.Fatal(err)
+		}
+		userText = string(t)
+	}
+	user, err := ParseConfig(userText)
 	if err != nil {
 		b.Fatal(err)
 	}

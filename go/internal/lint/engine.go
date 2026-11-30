@@ -215,7 +215,7 @@ func (e *Engine) lint(s *scratch, path string, tree *syntax.Tree) []Issue {
 	kinds := &s.kinds
 	suppressions := BuildSuppressions(tree, kinds)
 	ctx := &s.ctx
-	*ctx = FileContext{Path: path, RelPath: rel, Tree: tree, kinds: kinds, findings: ctx.findings[:0], kdocs: ctx.kdocs, lineBuf: ctx.lineBuf, kdocArena: ctx.kdocArena[:0]}
+	*ctx = FileContext{Path: path, RelPath: rel, Tree: tree, kinds: kinds, findings: ctx.findings[:0], kdocs: ctx.kdocs, lineBuf: ctx.lineBuf, kdocArena: ctx.kdocArena[:0], leafBuf: ctx.leafBuf[:0], longestLine: -1}
 	clear(ctx.kdocs)
 	ignored := s.ignored[:0]
 	for i := range e.filters.filters {

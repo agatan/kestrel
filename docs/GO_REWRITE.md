@@ -112,7 +112,7 @@ against Rust is recorded below. Line counts are of the Rust source.
 | 4 Binary dependencies | `internal/jvm` | `ktrs_jvm` (~11k) | every file of real jars, the JDK image and the fixture directories: class structure, signatures, Kotlin metadata with all names resolved, module and builtins files (**done**; `metadata/flags.rs` and the writers wait for their users) |
 | 5 Java model, name resolution, type checker | `internal/java`, `internal/hir`, `internal/sema`, `internal/resolve` | `ktrs_java` (it builds on `ktrs_sema` types), `ktrs_hir_builder`, `ktrs_sema`, `ktrs_resolve`, `ktrs_semantic` (~145k) | diagnostics: everyday corpus, conformance baselines, public corpus (part 1 **done**: `ktrs_sema`'s model and type system, checked on random type system scripts; part 2 **done**: `ktrs_java`, checked on the JDK image and the JDK sources, and the HIR with the raw builder, checked on the corpus and the mutants; `ktrs_resolve` part 1 **done**: the library symbols, checked on kotlin-stdlib and 12 Kotlin library jars) |
 | 6 IR / lowering: JVM declaration headers | `internal/headers` | `ktrs headers` (experimental) | header class files byte for byte |
-| 7 Lint | `internal/lint` | `ktrs_lint` (~122k) | lint findings on the corpora (Phase 10 part 1 **done**: configuration, engine, suppression, reports, `ktrs lint`, the empty-blocks rule set; part 2a **done**: every detekt rule without type resolution, 134 rules) |
+| 7 Lint | `internal/lint` | `ktrs_lint` (~122k) | lint findings on the corpora (Phase 10 part 1 **done**: configuration, engine, suppression, reports, `ktrs lint`, the empty-blocks rule set; part 2a **done**: every detekt rule without type resolution, 134 rules; part 2b **done**: the 100 ktlint rules) |
 | 8 CLI and Gradle plugin | `internal/cli`, `internal/project`, `internal/check` | `ktrs` (~4.2k), `ktrs_project` | `ktrs check` JSON on real projects; the plugin calls the Go binary |
 
 ktrs generates no bytecode: kotlinc builds the artifacts (docs/STATUS.md section 1). The only
@@ -1224,7 +1224,7 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
 - **Rules.** The detekt rule sets comments, complexity, coroutines (`GlobalCoroutineUsage`),
   exceptions, naming, performance, potential-bugs and style: the 119 rules of the catalog that
   need no type resolution (`rules_*.go`; with empty-blocks all 134 untyped detekt rules; plain
-  `ktrs lint` runs these and the 100 ktlint rules). `TestUntypedDetektRulesArePorted`
+  `ktrs lint` runs these and the 100 ktlint rules). `TestUntypedRulesArePorted`
   keeps the set complete. Supporting ports: the rest of `psi.rs` (`psi.go`, with `none` = 0 as
   "absent": the root is never a helper's answer; the parent of a top-level node is the root, so
   code asking for the file parent uses `ParentOK`), the KDoc lexer and parser (`kdoc.go`, from
@@ -1265,6 +1265,58 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
 - **Left.** Part 2b: the 100 ktlint rules. Part 2c: the 73 typed detekt rules with the semantic
   model, `ignoreAnnotated`/`ignoreFunction`, baselines and signatures, detekt 1.x, custom rules
   (`ktrs-rules.yml`), and the lint stage of `ktrs check`.
+
+## Phase 10, part 2b result: the 100 ktlint rules
+
+- **Rules.** All 100 rules of the ktlint wrapper (`ktlint_*.go`, ported from
+  `crates/ktrs_lint/src/rules/ktlint`): spacing, wrapping, blank lines, comments, naming
+  (`ClassName`, `FunctionName`, `PropertyName`, `BackingPropertyNaming`, `PackageName`,
+  `Filename`), imports (`ImportOrdering` with its layout parser, `NoUnusedImports` with the
+  KDoc link lexer, `NoWildcardImports`), the signature rules (`ClassSignature`,
+  `FunctionSignature` with their dry runs), `Wrapping`, `ChainMethodContinuation`,
+  `StringTemplateIndent` and `Indentation` (ktlint's indent contexts on a stack, their indents
+  in one byte arena). Shared helpers (`ktlint_common.go`): ktlint's `IndentConfig`, code styles
+  with the Android variants, `max_line_length`, and the AST edits of autocorrection as text
+  edits (`upsertWhitespaceBefore/After`, ...). `TestUntypedRulesArePorted` now requires every
+  untyped rule of the catalog, ktlint included; plain `ktrs lint` runs 161 rules with the default
+  config.
+- **Oracle.** `TestLintMatchesRust` lints the corpus with the default config (ktlint on) and with
+  every rule switched on, `TestLintSnippetsMatchRust` the 6,818 snippets (ktlint's own spec cases
+  among them), and the new `TestLintAutoCorrectMatchesRust` runs `--auto-correct` on copies of
+  the snippets: identical reports, exit codes and corrected files. Beyond the tests, `ktrs lint`
+  is identical to the Rust ktrs on 6/6 public projects (detekt pilot, moshi, Exposed, komga,
+  spring-petclinic-kotlin, ktor-openapi-tools: 95,283 findings), and `--auto-correct` writes the
+  same 1,230 files on moshi, komga and the pilot.
+- **Upstream.** The Kdoc rule prints the element type as ktlint does (`'fun'`, from the PSI
+  debug name `FUN`); the Rust ktrs prints `'function'` (its node name, R1), which the oracle maps.
+  The Rust port's documented choices are kept: a rule that ktlint limits to its official code
+  style runs whenever detekt activates it (`NoConsecutiveComments`), and settings ktlint rejects
+  (a negative or non-numeric `forceMultilineWhen...`) count as unset instead of failing. Open, as
+  in Rust: ktlint reports the first content line of a misindented raw string after `return`
+  twice in `StringTemplateIndent` (the Rust test is ignored); the port reports it once.
+- **Speed** (detekt pilot, 1,168 files, default config: 76 detekt and 85 ktlint rules active).
+  The ktlint rules first allocated 28 MB per run: `strings.Split` per whitespace and per file,
+  a slice per `leavesOnLine`, the full reference set of `NoUnusedImports`, a fresh indent stack
+  per file. Now: a reusable leaf buffer on the file context (`lineLeaves`), the longest line
+  computed once per file, `NoUnusedImports` recording only references an import can match, a
+  pooled `Indentation` state with its own traversal, import paths as source substrings, and
+  file sorting without splitting paths. 55 MB to 25.7 MB and 758 k to 287 k allocations per run.
+
+  | | Rust | Go |
+  |---|---|---|
+  | `ktrs lint`, 12 threads (process wall / CPU / RSS) | 0.03-0.04 s / 0.35-0.36 s / 72-75 MB | 0.04 s / 0.42 s / 79-86 MB |
+  | lint phase, 12 threads | 19.4-20.7 ms | 22.4-22.9 ms |
+  | one thread, whole lint | 137.1-137.4 ms | 142.0-143.0 ms (161 ms before the allocation work) |
+  | one thread, parse only | 26.5 ms | 34 ms |
+
+  Without the parser the rules take about 108 ms in Go and 111 ms in Rust on one thread; the
+  remaining gap is the Go parser (a Phase 2 item) and, on 12 threads, GC (`GOGC=400` gives
+  20.5-22.0 ms but is not adopted: the garbage is the parser's per-worker buffers, which grow
+  from empty on every run).
+- **Left.** Part 2c: the 73 typed detekt rules with the semantic model,
+  `ignoreAnnotated`/`ignoreFunction`, baselines and signatures, detekt 1.x (the ktlint 0.50
+  variants of `SpacingAroundColon` and `SpacingAroundParens` are ported and switch on with the
+  1.x config marker), custom rules (`ktrs-rules.yml`), and the lint stage of `ktrs check`.
 
 ## Phase 5 (next): name resolution, type checker, and R3
 

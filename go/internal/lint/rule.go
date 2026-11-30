@@ -100,6 +100,38 @@ type FileContext struct {
 	lineOfNode, lineBuf []uint32
 	// kdocArena holds the tokens of the file's parsed KDocs.
 	kdocArena []kdocToken
+	// leafBuf is the scratch slice of lineLeaves.
+	leafBuf []syntax.NodeID
+	// longestLine is the UTF-16 length of the longest line of the file, -1 until computed.
+	longestLine int
+}
+
+// lineLeaves is leavesOnLine20.dropTrailingEolComment() of n, valid until the next call.
+func (c *FileContext) lineLeaves(n syntax.NodeID) []syntax.NodeID {
+	c.leafBuf = c.Tree.LeavesOnLine(n, c.leafBuf[:0])
+	return c.Tree.DropTrailingEolComment(c.leafBuf)
+}
+
+// hasLineLongerThan: some line of the file is longer than max UTF-16 code units.
+func (c *FileContext) hasLineLongerThan(limit int) bool {
+	if c.longestLine < 0 {
+		longest := 0
+		text := c.Tree.Str(syntax.RootNode)
+		for len(text) > 0 {
+			line := text
+			if i := strings.IndexByte(text, '\n'); i >= 0 {
+				line, text = text[:i], text[i+1:]
+			} else {
+				text = ""
+			}
+			// A UTF-8 line has at least as many bytes as UTF-16 code units.
+			if len(line) > longest {
+				longest = max(longest, syntax.UTF16Len(line))
+			}
+		}
+		c.longestLine = longest
+	}
+	return c.longestLine > limit
 }
 
 // kdoc is the parsed KDoc of the DOC_COMMENT doc (parsed once per file).

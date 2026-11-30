@@ -215,6 +215,9 @@ func (t *Tree) ErrorCount() int {
 // (the tree references it anyway).
 func (t *Tree) Str(id NodeID) string { return t.str[t.Start(id):t.End(id)] }
 
+// StrRange is the text between two offsets, without a copy.
+func (t *Tree) StrRange(start, end uint32) string { return t.str[start:end] }
+
 // ParentOK is Parent with an explicit "has a parent" result (false for the root).
 func (t *Tree) ParentOK(id NodeID) (NodeID, bool) {
 	p := t.parents[id]

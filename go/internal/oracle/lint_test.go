@@ -263,6 +263,11 @@ var checkstyleMessage = regexp.MustCompile(` message="[^"]*"`)
 // Rust ktrs reports the findings of one rule at one element in hash map order where detekt
 // (and the Go port) use insertion order (MethodOverloading, deviation L1 of GO_REWRITE.md).
 func normalizeLintReport(report string) string {
+	// The Rust ktrs names FUN nodes FUNCTION (deviation R1), which ktlint's Kdoc rule prints.
+	report = strings.ReplaceAll(report, "of 'function' [ktlint:Kdoc]", "of 'fun' [ktlint:Kdoc]")
+	report = strings.ReplaceAll(report, "inside 'function' [ktlint:Kdoc]", "inside 'fun' [ktlint:Kdoc]")
+	report = strings.ReplaceAll(report, "of &apos;function&apos;\" source=\"detekt.Kdoc\"", "of &apos;fun&apos;\" source=\"detekt.Kdoc\"")
+	report = strings.ReplaceAll(report, "inside &apos;function&apos;\" source=\"detekt.Kdoc\"", "inside &apos;fun&apos;\" source=\"detekt.Kdoc\"")
 	lines := strings.Split(report, "\n")
 	key := func(l string) string {
 		if strings.HasPrefix(l, "\t<error ") {
@@ -291,4 +296,58 @@ func runLintCLI(t *testing.T, bin, dir string, args ...string) result {
 	t.Helper()
 	t.Setenv("KTRS_PARSER_RUST_ORACLE_COMPAT", "1")
 	return runCLI(t, bin, dir, args...)
+}
+
+// --auto-correct on the snippets of the Rust rule tests: the same reports and the same corrected
+// files.
+func TestLintAutoCorrectMatchesRust(t *testing.T) {
+	rust := requireBinary(t, "KTRS_RUST_BIN", "ktrs")
+	goBin := buildGoKtrs(t)
+	repo, err := RepoRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dirs := map[string]string{}
+	for _, side := range []string{"rust", "go"} {
+		dir := t.TempDir()
+		if err := os.Mkdir(filepath.Join(dir, "src"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		writeLintSnippets(t, repo, filepath.Join(dir, "src"))
+		if err := os.WriteFile(filepath.Join(dir, "all.yml"), []byte(lintActivation(true)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		dirs[side] = dir
+	}
+	args := func(dir string) []string {
+		return []string{"lint", "--base", dir, "--config", filepath.Join(dir, "all.yml"), "--auto-correct", "src"}
+	}
+	r := runCLI(t, rust, dirs["rust"], args(dirs["rust"])...)
+	g := runLintCLI(t, goBin, dirs["go"], args(dirs["go"])...)
+	if r.code != g.code {
+		t.Errorf("exit %d (rust) vs %d (go); go stderr: %s", r.code, g.code, g.stderr)
+	}
+	compareLines(t, "report", normalizeLintReport(r.stdout), normalizeLintReport(g.stdout))
+	entries, err := os.ReadDir(filepath.Join(dirs["rust"], "src"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixed, differ := 0, 0
+	for _, e := range entries {
+		rb, err1 := os.ReadFile(filepath.Join(dirs["rust"], "src", e.Name()))
+		gb, err2 := os.ReadFile(filepath.Join(dirs["go"], "src", e.Name()))
+		if err1 != nil || err2 != nil {
+			t.Fatal(err1, err2)
+		}
+		orig, _ := os.ReadFile(filepath.Join(dirs["rust"], "src", e.Name()))
+		_ = orig
+		if string(rb) != string(gb) {
+			differ++
+			if differ <= 10 {
+				t.Errorf("%s corrected differently:\nrust: %q\ngo:   %q", e.Name(), rb, gb)
+			}
+		}
+		fixed++
+	}
+	t.Logf("%d files compared after --auto-correct, %d differ", fixed, differ)
 }

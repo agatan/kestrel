@@ -44,26 +44,44 @@ func CollectFiles(paths []string, warn func(string)) []string {
 	return out
 }
 
-// comparePaths orders like Rust's PathBuf: component-wise.
+// comparePaths orders like Rust's PathBuf: component-wise (components as pathComponents splits
+// them, compared without allocating).
 func comparePaths(a, b string) int {
-	ca, cb := pathComponents(a), pathComponents(b)
-	for i := 0; i < len(ca) && i < len(cb); i++ {
-		if c := strings.Compare(ca[i], cb[i]); c != 0 {
+	ia, ib := 0, 0
+	for first := true; ; first = false {
+		ca, oka := nextPathComponent(a, &ia, first)
+		cb, okb := nextPathComponent(b, &ib, first)
+		switch {
+		case !oka && !okb:
+			return 0
+		case !oka:
+			return -1
+		case !okb:
+			return 1
+		}
+		if c := strings.Compare(ca, cb); c != 0 {
 			return c
 		}
 	}
-	return len(ca) - len(cb)
 }
 
-func pathComponents(p string) []string {
-	var out []string
-	for i, c := range strings.Split(p, "/") {
-		if c == "" && i > 0 || c == "." && i > 0 {
-			continue
+// nextPathComponent returns the component of p at *i and advances *i: "/"-separated, empty and
+// "." components skipped except the first.
+func nextPathComponent(p string, i *int, first bool) (string, bool) {
+	for *i <= len(p) {
+		rest := p[*i:]
+		c := rest
+		if j := strings.IndexByte(rest, '/'); j >= 0 {
+			c = rest[:j]
+			*i += j + 1
+		} else {
+			*i = len(p) + 1
 		}
-		out = append(out, c)
+		if first || (c != "" && c != ".") {
+			return c, true
+		}
 	}
-	return out
+	return "", false
 }
 
 // ignoreFile is the patterns of one ignore file, relative to dir.
