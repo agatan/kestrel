@@ -112,6 +112,7 @@ type Phase struct {
 	superTypeStaticScopes sync.Map
 	callSessions          []lazySession
 	syntheticFunctions    []lazySynthetic
+	implicit              implicitState
 }
 
 type lazySession struct {

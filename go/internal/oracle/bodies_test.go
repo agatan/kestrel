@@ -58,6 +58,15 @@ var openBodyDiffs = map[string]string{
 	"annotationsForResolve/lowPriorityTopLevelValAndObject.kt": "`baz.qux` with low-priority properties `baz` and an object `baz`: Rust resolves the object, Go the member property",
 }
 
+// deviationBodyDiffs are differences from the Rust port where Go follows kotlinc (R18 of
+// docs/GO_REWRITE.md: annotation arguments are completed before their graph ends, so lambdas of
+// their nested calls are analyzed), by path suffix. These files keep their diagnostics markup in
+// the corpus, which turns the code inside the lambdas into other code.
+var deviationBodyDiffs = map[string]string{
+	"annotations/typeUse/kt45905.kt": "R18: the lambda of the (Java-as-Kotlin) @Target argument is analyzed",
+	"exceptions/annotationWithWrongArgInDanglingModifierList.kt": "R18: the body of an anonymous function in an annotation argument is resolved",
+}
+
 func compareBodies(t *testing.T, files []string) {
 	oracle := requireBinary(t, "KTRS_ORACLE", "ktrs-oracle")
 	cp := callClasspath(t)
@@ -75,6 +84,12 @@ func compareBodies(t *testing.T, files []string) {
 		t.Logf("%v", p)
 	}
 	for k := range bad {
+		for suffix, why := range deviationBodyDiffs {
+			if strings.HasSuffix(k, suffix) {
+				t.Logf("difference from Rust %s: %s", suffix, why)
+				delete(bad, k)
+			}
+		}
 		for suffix, why := range openBodyDiffs {
 			if strings.HasSuffix(k, suffix) {
 				t.Logf("open difference %s: %s", suffix, why)

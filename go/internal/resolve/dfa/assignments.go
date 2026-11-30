@@ -5,9 +5,11 @@ package dfa
 // over the HIR of the root declaration, built on the first query).
 
 import (
+	"cmp"
 	"github.com/agatan/ktrs/go/internal/hir"
 	"github.com/agatan/ktrs/go/internal/sema"
 	ts "github.com/agatan/ktrs/go/internal/sema/typesystem"
+	"slices"
 )
 
 // forkKey is FirBasedSymbol<*> | FirLoop.
@@ -26,15 +28,48 @@ type assignment struct {
 
 // idSet is a shared insertion ordered set of assignments (shared between copies as upstream's
 // mutable sets).
-type idSet struct{ ids []assignmentId }
+type idSet struct {
+	ids []assignmentId
+	// seen is a bitmap of ids once the set is large (membership in O(1); ids keeps the order).
+	seen []uint64
+}
 
-func (s *idSet) add(a assignmentId) bool {
+const idSetLinear = 16
+
+func (s *idSet) contains(a assignmentId) bool {
+	if s.seen != nil {
+		w := int(a >> 6)
+		return w < len(s.seen) && s.seen[w]&(1<<(a&63)) != 0
+	}
 	for _, x := range s.ids {
 		if x == a {
-			return false
+			return true
 		}
 	}
+	return false
+}
+
+func (s *idSet) mark(a assignmentId) {
+	w := int(a >> 6)
+	if w >= len(s.seen) {
+		s.seen = append(s.seen, make([]uint64, w+1-len(s.seen))...)
+	}
+	s.seen[w] |= 1 << (a & 63)
+}
+
+func (s *idSet) add(a assignmentId) bool {
+	if s.contains(a) {
+		return false
+	}
 	s.ids = append(s.ids, a)
+	switch {
+	case s.seen != nil:
+		s.mark(a)
+	case len(s.ids) > idSetLinear:
+		for _, x := range s.ids {
+			s.mark(x)
+		}
+	}
 	return true
 }
 
@@ -90,7 +125,7 @@ func (v *variableAssignments) merge(o *variableAssignments) bool {
 		if set == e.set {
 			continue
 		}
-		for _, a := range append([]assignmentId(nil), e.set.ids...) {
+		for _, a := range e.set.ids {
 			if set.add(a) {
 				modified = true
 			}
@@ -125,20 +160,15 @@ func (v *variableAssignments) assignedProperties(arena []assignment) []DeclKey {
 	return out
 }
 
-// deepCopy is a copy without sharing (freezes mini-flow state).
-func (v *variableAssignments) deepCopy() variableAssignments {
-	out := variableAssignments{make([]propertyAssignments, len(v.entries))}
-	for i, e := range v.entries {
-		out.entries[i] = propertyAssignments{e.property, &idSet{append([]assignmentId(nil), e.set.ids...)}}
-	}
-	return out
-}
-
 // fork is Fork.
 type fork struct {
-	assignedLater  variableAssignments
+	// flow of the fork in builder (assignedLater is computed on use).
+	flow           int
+	builder        *miniCfgBuilder
 	assignedInside variableAssignments
 }
+
+func (f *fork) assignedLater() variableAssignments { return f.builder.assignedLater(f.flow) }
 
 type assignmentScope struct {
 	info     *fork // nil: none
@@ -224,7 +254,7 @@ func (a *LocalVariableAssignmentAnalyzer) buildInfoForRoot(file *hir.File, root 
 	b.visitDeclChildren(root)
 	a.assignedByDecl = make(map[forkKey]*fork, len(b.forks))
 	for k, f := range b.forks {
-		a.assignedByDecl[k] = &fork{assignedLater: b.flows[f.flow].assignedLater.deepCopy(), assignedInside: f.inside}
+		a.assignedByDecl[k] = &fork{flow: f.flow, builder: b, assignedInside: f.inside}
 	}
 	a.variableAssignments = b.assignments
 	a.built = true
@@ -245,14 +275,16 @@ func (a *LocalVariableAssignmentAnalyzer) enterScope(file *hir.File, key forkKey
 	if !evaluatedInPlace {
 		var inside, later *variableAssignments
 		if current != nil {
-			inside, later = &current.assignedInside, &current.assignedLater
+			l := current.assignedLater()
+			inside, later = &current.assignedInside, &l
 		}
 		for i := len(a.scopes) - 1; i >= 0; i-- {
 			// The callable may be stored and called later: accesses of variables it touches are
 			// no longer smartcastable, and writes outside invalidate smart casts inside it.
 			a.scopes[i].prohibit.merge(inside)
 			if outer := a.scopes[i].info; outer != nil {
-				prohibit.merge(&outer.assignedLater)
+				l := outer.assignedLater()
+				prohibit.merge(&l)
 			}
 		}
 		// The new scope is pushed after iterating; upstream pushes first and scopes.all()
@@ -441,10 +473,26 @@ func hirBody(file *hir.File, b sema.BodyId) *hir.Body {
 
 // ------------------------------------------------------------- MiniCfgBuilder
 
+// miniFlow is MiniFlow. Upstream records an assignment in a flow and all its ancestors
+// (assignedLater); here a flow keeps the records made in it, with a global sequence number, and
+// assignedLater is computed when needed as the records of the flow and its descendants in
+// sequence order, the same map in the same order. Eager propagation stores every assignment
+// once per ancestor flow: quadratic in the number of loops before a run of assignments.
 type miniFlow struct {
-	parents       []int
-	assignedLater variableAssignments
+	parents  []int
+	children []int
+	own      []laterRecord
 }
+
+// laterRecord is an assignment recorded in a flow (id noAssignment: the property only, an empty
+// set of a merged map).
+type laterRecord struct {
+	seq      uint32
+	property DeclKey
+	id       assignmentId
+}
+
+const noAssignment = ^assignmentId(0)
 
 type miniFork struct {
 	flow   int
@@ -459,6 +507,7 @@ type miniCfgBuilder struct {
 	variableDeclarations []map[sema.Name]DeclKey
 	assignments          map[DeclKey][]assignmentId
 	forks                map[forkKey]miniFork
+	seq                  uint32
 	// rawFrom is the node whose resolution triggered the build: increments from it on are
 	// still raw.
 	rawFrom sema.Src
@@ -471,7 +520,38 @@ func newMiniCfgBuilder(file *hir.File, arena *[]assignment, rawFrom sema.Src) *m
 
 func (b *miniCfgBuilder) newFlow(parents []int) int {
 	b.flows = append(b.flows, miniFlow{parents: parents})
-	return len(b.flows) - 1
+	id := len(b.flows) - 1
+	for _, p := range parents {
+		b.flows[p].children = append(b.flows[p].children, id)
+	}
+	return id
+}
+
+// assignedLater is MiniFlow.assignedLater of flow: the records of flow and its descendants.
+func (b *miniCfgBuilder) assignedLater(flow int) variableAssignments {
+	var records []laterRecord
+	visited := map[int]struct{}{flow: {}}
+	stack := []int{flow}
+	for len(stack) > 0 {
+		f := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		records = append(records, b.flows[f].own...)
+		for _, c := range b.flows[f].children {
+			if _, ok := visited[c]; !ok {
+				visited[c] = struct{}{}
+				stack = append(stack, c)
+			}
+		}
+	}
+	slices.SortFunc(records, func(x, y laterRecord) int { return cmp.Compare(x.seq, y.seq) })
+	var out variableAssignments
+	for _, r := range records {
+		set := out.entry(r.property)
+		if r.id != noAssignment {
+			set.add(r.id)
+		}
+	}
+	return out
 }
 
 // visitWithLexicalScope is visitElementWithLexicalScope: detach the flow so that variables
@@ -486,7 +566,7 @@ func (b *miniCfgBuilder) visitWithLexicalScope(f func()) variableAssignments {
 	}
 	b.flow = flow
 	f()
-	a := b.flows[flow].assignedLater.copy()
+	a := b.assignedLater(flow)
 	a.retain(free)
 	return a
 }
@@ -520,21 +600,23 @@ func (b *miniCfgBuilder) join(flows []int) int {
 	return b.newFlow(unique)
 }
 
+func (b *miniCfgBuilder) record(flow int, property DeclKey, a assignmentId) {
+	b.seq++
+	b.flows[flow].own = append(b.flows[flow].own, laterRecord{b.seq, property, a})
+}
+
 func (b *miniCfgBuilder) recordAssignment(flow int, property DeclKey, a assignmentId) {
-	if !b.flows[flow].assignedLater.add(property, a) {
-		return
-	}
-	for _, p := range append([]int(nil), b.flows[flow].parents...) {
-		b.recordAssignment(p, property, a)
-	}
+	b.record(flow, property, a)
 }
 
 func (b *miniCfgBuilder) recordAssignments(flow int, properties *variableAssignments) {
-	if !b.flows[flow].assignedLater.merge(properties) {
-		return
-	}
-	for _, p := range append([]int(nil), b.flows[flow].parents...) {
-		b.recordAssignments(p, properties)
+	for _, e := range properties.entries {
+		if len(e.set.ids) == 0 {
+			b.record(flow, e.property, noAssignment)
+		}
+		for _, a := range e.set.ids {
+			b.record(flow, e.property, a)
+		}
 	}
 }
 

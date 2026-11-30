@@ -544,3 +544,25 @@ func CreateArrayType(p sema.Projection) sema.TypeId {
 	}
 	return sema.ClassType(ids.Array, []sema.Projection{p}, false)
 }
+
+// UnboundCyclicTypeParameterBounds is unboundCyclesInTypeParametersSupertypes for type parameters
+// declared together (local declarations): the bounds of a parameter with a supertype path back to
+// itself become an error type, as for non-local declarations. bounds[i] are the declared bounds of
+// params[i]; the result has the bounds to publish and whether each was cyclic.
+func UnboundCyclicTypeParameterBounds(params []sema.TypeParamId, bounds [][]sema.TypeId) ([][]sema.TypeId, []bool) {
+	all := make([]paramBounds, len(params))
+	for i, p := range params {
+		all[i] = paramBounds{p, bounds[i]}
+	}
+	out := make([][]sema.TypeId, len(params))
+	cyclic := make([]bool, len(params))
+	for i, pb := range all {
+		var visited []sema.TypeParamId
+		out[i] = pb.bounds
+		if hasSupertypePathToParameter(all, pb.param, pb.param, &visited) {
+			out[i] = []sema.TypeId{errorOther("Type parameter " + pb.param.Name().String() + " has cyclic bounds")}
+			cyclic[i] = true
+		}
+	}
+	return out, cyclic
+}

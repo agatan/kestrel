@@ -9,6 +9,7 @@ package body
 // bound types.
 
 import (
+	"fmt"
 	"github.com/agatan/ktrs/go/internal/hir"
 	"github.com/agatan/ktrs/go/internal/resolve/calls"
 	"github.com/agatan/ktrs/go/internal/resolve/contract"
@@ -19,6 +20,7 @@ import (
 	"github.com/agatan/ktrs/go/internal/resolve/towerdata"
 	"github.com/agatan/ktrs/go/internal/sema"
 	ts "github.com/agatan/ktrs/go/internal/sema/typesystem"
+	"slices"
 )
 
 // ExprRefTable maps ExprRef <-> (arena, expression); refs are indices plus one (0: none).
@@ -51,16 +53,22 @@ func (b *Transformer) XrefIn(body sema.BodyId, e sema.ExprId) dfa.ExprRef {
 
 // DerefXref is the (arena, expression) of an ExprRef.
 func (b *Transformer) DerefXref(r dfa.ExprRef) (sema.BodyId, sema.ExprId) {
+	if r == 0 || int(r) > len(b.ExprRefs.refs) {
+		panic(fmt.Sprintf("body: expression ref %d out of range (%d refs)", r, len(b.ExprRefs.refs)))
+	}
 	k := b.ExprRefs.refs[r-1]
 	return k.body, k.expr
 }
 
 // ExprOf is the expression of an ExprRef (current arena, an arena being resolved further out,
-// or a published body; nil: none).
+// or a published body; nil: none, the ref of a missing expression included).
 func (b *Transformer) ExprOf(r dfa.ExprRef) *hir.Expr {
+	if r == 0 || int(r) > len(b.ExprRefs.refs) {
+		return nil
+	}
 	body, e := b.DerefXref(r)
 	a := b.ArenaOf(body)
-	if a == nil || e.Idx() >= len(a.Exprs) {
+	if a == nil || e == 0 || e.Idx() >= len(a.Exprs) {
 		return nil
 	}
 	return a.Expr(e)
@@ -841,11 +849,18 @@ func (h dfaHost) ImplicitUpdated(symbol dfa.DfaSymbol, t sema.TypeId) {
 // components, type parameter bounds, supertypes of captured types; flexible types by their
 // lower bound).
 func (b *Transformer) collectSymbolsForType(t sema.TypeId, out *[]sema.ClassSymbol) {
+	var visited []sema.TypeParamId
+	b.collectSymbolsForTypeVisiting(t, out, &visited)
+}
+
+// collectSymbolsForTypeVisiting walks each type parameter's bounds once (a bound cycle that
+// reaches here, e.g. through a captured type, must not recurse forever).
+func (b *Transformer) collectSymbolsForTypeVisiting(t sema.TypeId, out *[]sema.ClassSymbol, visited *[]sema.TypeParamId) {
 	t = b.TC.FullyExpandedType(t.LowerBoundIfFlexible())
 	d := t.Data()
 	switch d.Kind {
 	case sema.KDefinitelyNotNull:
-		b.collectSymbolsForType(d.Original(), out)
+		b.collectSymbolsForTypeVisiting(d.Original(), out, visited)
 	case sema.KClass:
 		if c, ok := b.R.ClassLike(b.Session, d.Class); ok && c.Data().Like.Tag == sema.LikeClass {
 			for _, x := range *out {
@@ -857,17 +872,21 @@ func (b *Transformer) collectSymbolsForType(t sema.TypeId, out *[]sema.ClassSymb
 		}
 	case sema.KIntersection:
 		for _, x := range d.Types() {
-			b.collectSymbolsForType(x, out)
+			b.collectSymbolsForTypeVisiting(x, out, visited)
 		}
 	case sema.KTypeParameter:
+		if slices.Contains(*visited, d.Param) {
+			return
+		}
+		*visited = append(*visited, d.Param)
 		if bounds, ok := d.Param.Data().Bounds.Get(); ok {
 			for _, x := range bounds {
-				b.collectSymbolsForType(x, out)
+				b.collectSymbolsForTypeVisiting(x, out, visited)
 			}
 		}
 	case sema.KCaptured:
 		for _, x := range d.Constructor.Supertypes() {
-			b.collectSymbolsForType(x, out)
+			b.collectSymbolsForTypeVisiting(x, out, visited)
 		}
 	}
 }

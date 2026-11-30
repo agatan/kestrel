@@ -206,6 +206,10 @@ func (b *Transformer) createLocalTypeParameters(params []sema.DeclId) []sema.Typ
 // resolveLocalTypeParameterBounds resolves the bounds of local type parameters (Any? when none
 // is declared).
 func (b *Transformer) resolveLocalTypeParameterBounds(params []sema.DeclId) {
+	// Both rounds of resolveTypeParameterBounds: all declared bounds first, then the cycles
+	// (fun <T : U, U : T> f() in a body) unbound, so that nothing walks a bound cycle.
+	var ids []sema.TypeParamId
+	var declared [][]sema.TypeId
 	for _, p := range params {
 		s := b.LocalSymbol(p)
 		if s.Kind != LocalTypeParameter {
@@ -229,7 +233,12 @@ func (b *Transformer) resolveLocalTypeParameterBounds(params []sema.DeclId) {
 		if len(bounds) == 0 {
 			bounds = []sema.TypeId{b.Builtin().NullableAny}
 		}
-		s.TypeParam.Data().Bounds.Set(bounds)
+		ids = append(ids, s.TypeParam)
+		declared = append(declared, bounds)
+	}
+	bounds, _ := resolver.UnboundCyclicTypeParameterBounds(ids, declared)
+	for i, id := range ids {
+		id.Data().Bounds.Set(bounds[i])
 	}
 }
 

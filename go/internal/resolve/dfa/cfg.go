@@ -407,6 +407,10 @@ type CfgNode struct {
 	PreviousNodes  []NodeId
 	FollowingNodes []NodeId
 	incomingEdges  []incomingEdge
+	// incomingIndex maps a previous node to its position in incomingEdges once the node has
+	// many labeled incoming edges (nil: scan; a finally block entered by many jumps would make
+	// every edge lookup linear).
+	incomingIndex map[NodeId]int32
 	// hasIncomingMap is _incomingEdges != null.
 	hasIncomingMap bool
 	isDead         bool
@@ -480,16 +484,43 @@ func (c *Cfg) addEdgeRaw(from, to NodeId, kind EdgeKind, propagateDeadness bool,
 	}
 }
 
+const incomingIndexThreshold = 16
+
+// incomingEdgeIndex is the position of the labeled edge from from in to's incoming edges (-1:
+// none).
+func (c *Cfg) incomingEdgeIndex(to, from NodeId) int {
+	node := &c.Nodes[to]
+	if node.incomingIndex != nil {
+		if i, ok := node.incomingIndex[from]; ok {
+			return int(i)
+		}
+		return -1
+	}
+	for i := range node.incomingEdges {
+		if node.incomingEdges[i].from == from {
+			return i
+		}
+	}
+	return -1
+}
+
 func (c *Cfg) insertIncomingEdge(to, from NodeId, e Edge) {
 	node := &c.Nodes[to]
 	node.hasIncomingMap = true
-	for i := range node.incomingEdges {
-		if node.incomingEdges[i].from == from {
-			node.incomingEdges[i].edge = e
-			return
-		}
+	if i := c.incomingEdgeIndex(to, from); i >= 0 {
+		node.incomingEdges[i].edge = e
+		return
 	}
 	node.incomingEdges = append(node.incomingEdges, incomingEdge{from, e})
+	switch {
+	case node.incomingIndex != nil:
+		node.incomingIndex[from] = int32(len(node.incomingEdges) - 1)
+	case len(node.incomingEdges) > incomingIndexThreshold:
+		node.incomingIndex = make(map[NodeId]int32, 2*len(node.incomingEdges))
+		for i, x := range node.incomingEdges {
+			node.incomingIndex[x.from] = int32(i)
+		}
+	}
 }
 
 // killEdge is CFGNode.killEdge.
@@ -528,6 +559,7 @@ func (c *Cfg) removeAllOutgoingEdges(from NodeId) {
 			}
 		}
 		t.incomingEdges = out
+		t.incomingIndex = nil
 	}
 }
 
@@ -539,14 +571,13 @@ func (c *Cfg) removeAllIncomingEdges(to NodeId) {
 		c.Nodes[from].FollowingNodes = removeFirst(c.Nodes[from].FollowingNodes, to)
 	}
 	c.Nodes[to].incomingEdges = c.Nodes[to].incomingEdges[:0]
+	c.Nodes[to].incomingIndex = nil
 }
 
 // EdgeFrom is to.edgeFrom(from).
 func (c *Cfg) EdgeFrom(to, from NodeId) Edge {
-	for _, e := range c.Nodes[to].incomingEdges {
-		if e.from == from {
-			return e.edge
-		}
+	if i := c.incomingEdgeIndex(to, from); i >= 0 {
+		return c.Nodes[to].incomingEdges[i].edge
 	}
 	return normalForward
 }

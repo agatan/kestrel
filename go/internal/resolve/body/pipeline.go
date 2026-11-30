@@ -37,7 +37,9 @@ type FileFailure struct {
 	Stack string
 }
 
-func (f FileFailure) Error() string { return fmt.Sprintf("file %d: panic: %v\n%s", f.File, f.Value, f.Stack) }
+func (f FileFailure) Error() string {
+	return fmt.Sprintf("file %d: panic: %v\n%s", f.File, f.Value, f.Stack)
+}
 
 // Timings are the durations of the phases of Run.
 type Timings struct {

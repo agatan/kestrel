@@ -241,7 +241,11 @@ func (b *Transformer) callShape(call dfa.ExprRef) (callShape, bool) {
 	case *hir.QualifiedAccess:
 		return accessorShape(&k.Callee, k.Resolved, true, 0)
 	case *hir.Assignment:
+		// An assignment without (resolved) left-hand side has no setter contract.
 		lv := b.ExprOf(x(k.LValue))
+		if lv == nil {
+			return callShape{}, false
+		}
 		q, ok := lv.Kind.(*hir.QualifiedAccess)
 		if !ok {
 			return callShape{}, false

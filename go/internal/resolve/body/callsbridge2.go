@@ -342,24 +342,41 @@ func (b *Transformer) ResolveAndCompleteAnnotationCall(id sema.ExprId, ty sema.T
 	}
 	setResolved()
 	annotationClass, hasAnnotationClass := calls.AnnotationClassOf(b.callHost(), class)
-	b.DFA.EnterAnnotation(b.DfaHost())
+	// The graph of transformAnnotationCall (enterAnnotationCall, enterCallArguments, completion,
+	// exitAnnotationCall), not that of transformAnnotationCallPreCollectionLiterals, which kotlinc
+	// 2.4.21 uses with these arguments: there a lambda of an incomplete nested call
+	// (@Anno(listOf({ it }))) has no call level to wait in and is exited before completion
+	// analyzes it, and kotlinc crashes (lambdaInCallInAnnotation.fail; R18 of
+	// docs/GO_REWRITE.md).
+	b.DFA.EnterAnnotationCall(b.DfaHost())
 	var constructor sema.CallableSymbol
 	if hasAnnotationClass {
 		constructor, _ = calls.AnnotationConstructor(b.callHost(), annotationClass)
 	}
 	// transformAnnotationCallArgumentsPreCollectionLiterals.
 	modes := b.annotationCallArgumentModes(id, constructor)
+	// The lambdas that wait for the call: those resolved in dependent mode (one with an expected
+	// type is resolved on its own, with a synthetic outer call).
+	var lambdas []dfa.DeclKey
+	for i, a := range arguments {
+		if f, ok := b.Kind(a.Expr).(*hir.AnonymousFunctionExpr); ok && modes[i].Kind == calls.ModeContextDependent {
+			lambdas = append(lambdas, b.Dkey(f.Decl))
+		}
+	}
+	b.DFA.EnterCallArguments(b.DfaHost(), b.Xref(id), false, lambdas)
 	out := make([]hir.Argument, len(arguments))
 	for i, a := range arguments {
 		a.Expr = b.TransformExpr(a.Expr, modes[i])
 		out[i] = a
 	}
 	b.SetRawArguments(id, out)
+	b.DFA.ExitCallArguments(b.DfaHost())
 	in := b.annotationCallInfo(id, callee, typeArguments)
 	ref := calls.ResolveAnnotationCall(b.callHost(), in, class, calleeSource)
-	b.DFA.ExitAnnotation(b.DfaHost())
 	b.storeNamedReference(id, ref, b.E(id).Source, true)
 	completed := b.CompleteCall(id, calls.ContextIndependent, false)
+	b.analyzeRemainingLambdaArguments(completed)
+	b.DFA.ExitAnnotationCall(b.DfaHost())
 	b.SetTy(completed, ty)
 	return completed
 }

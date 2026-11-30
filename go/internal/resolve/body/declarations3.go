@@ -66,10 +66,10 @@ func (b *Transformer) transformProperty(r hir.DeclRef) {
 	run := func() { b.transformPropertyContent(r, &p, sym, hasImplicitType) }
 	if field := backingFieldOf(sym); field != 0 && fieldHasImplicitType && r.IsFile {
 		inner := run
-		run = func() { withComputing(field, inner) }
+		run = func() { b.Phase.withComputing(field, inner) }
 	}
 	if hasImplicitType && (r.IsFile || b.isLocalClassMember(r)) {
-		withComputing(sym, run)
+		b.Phase.withComputing(sym, run)
 	} else {
 		run()
 	}
@@ -652,7 +652,14 @@ func (b *Transformer) transformLocalVariable(r hir.DeclRef) {
 	sym := b.createLocalVariableSymbol(d, name, sema.CallableLocalVariable)
 	key := b.Dkey(d)
 	b.DFA.EnterLocalVariableDeclaration(b.DfaHost(), key)
+	// The annotations of the type ref are transformed once, with the other annotations of the
+	// variable (transformDeclarationAnnotations): transformed here too, the arguments of an
+	// unresolved one were resolved twice, and an anonymous object among them joined the flows of
+	// two fake graphs (the Rust port panics: "no common ancestor of flows").
+	deferred := b.DeferTypeAnnotations
+	b.DeferTypeAnnotations = true
 	declared, ok := b.ResolveTypeRefInBody(p.ReturnType)
+	b.DeferTypeAnnotations = deferred
 	if !ok {
 		declared = 0
 	}

@@ -21,47 +21,116 @@ import (
 	ts "github.com/agatan/ktrs/go/internal/sema/typesystem"
 )
 
-// computing are the declarations whose implicit type is being computed, per goroutine
-// (ImplicitBodyResolveComputationStatus.Computing).
-var computing struct {
-	mu sync.Mutex
-	m  map[uint64]map[sema.CallableSymbol]struct{}
+// implicitState is the state of implicit type computations of a Phase
+// (ImplicitBodyResolveComputationSession). The status Computing is per goroutine (a set only its
+// goroutine reads and writes, so no lock is held across it); declarations resolved on demand are
+// in flight until published, and a goroutine asking for one that another resolves waits for it
+// rather than resolving it again, unless the wait would close a cycle of waiting goroutines.
+type implicitState struct {
+	// computing: goroutine key -> map[sema.CallableSymbol]struct{} (owned by that goroutine).
+	computing sync.Map
+	mu        sync.Mutex
+	inFlight  map[designated]*inFlight
+	// waitsFor: goroutine -> the goroutine whose resolution it waits for.
+	waitsFor map[uint64]uint64
+}
+
+// designated is a declaration resolved along its designation: the member owning a symbol.
+type designated struct {
+	file sema.FileId
+	decl sema.DeclId
+}
+
+type inFlight struct {
+	owner uint64
+	done  chan struct{}
+}
+
+func (s *implicitState) set(g uint64) map[sema.CallableSymbol]struct{} {
+	if v, ok := s.computing.Load(g); ok {
+		return v.(map[sema.CallableSymbol]struct{})
+	}
+	m := map[sema.CallableSymbol]struct{}{}
+	s.computing.Store(g, m)
+	return m
 }
 
 // withComputing runs f with symbol marked Computing on this goroutine.
-func withComputing(symbol sema.CallableSymbol, f func()) {
+func (p *Phase) withComputing(symbol sema.CallableSymbol, f func()) {
 	g := goroutine.Key()
-	computing.mu.Lock()
-	if computing.m == nil {
-		computing.m = map[uint64]map[sema.CallableSymbol]struct{}{}
-	}
-	set := computing.m[g]
-	if set == nil {
-		set = map[sema.CallableSymbol]struct{}{}
-		computing.m[g] = set
-	}
-	_, already := set[symbol]
-	set[symbol] = struct{}{}
-	computing.mu.Unlock()
-	if !already {
+	set := p.implicit.set(g)
+	if _, already := set[symbol]; !already {
+		set[symbol] = struct{}{}
 		defer func() {
-			computing.mu.Lock()
 			delete(set, symbol)
 			if len(set) == 0 {
-				delete(computing.m, g)
+				p.implicit.computing.Delete(g)
 			}
-			computing.mu.Unlock()
 		}()
 	}
 	f()
 }
 
-func isComputing(symbol sema.CallableSymbol) bool {
-	g := goroutine.Key()
-	computing.mu.Lock()
-	defer computing.mu.Unlock()
-	_, ok := computing.m[g][symbol]
+func (p *Phase) isComputing(symbol sema.CallableSymbol) bool {
+	v, ok := p.implicit.computing.Load(goroutine.Key())
+	if !ok {
+		return false
+	}
+	_, ok = v.(map[sema.CallableSymbol]struct{})[symbol]
 	return ok
+}
+
+// resolveOnce resolves d with resolve unless another goroutine does: then it waits for that one,
+// or resolves d too when waiting would deadlock (the first publication wins).
+func (p *Phase) resolveOnce(d designated, resolve func()) {
+	g := goroutine.Key()
+	s := &p.implicit
+	s.mu.Lock()
+	if s.inFlight == nil {
+		s.inFlight, s.waitsFor = map[designated]*inFlight{}, map[uint64]uint64{}
+	}
+	if f, ok := s.inFlight[d]; ok && f.owner != g {
+		cycle := false
+		for o, seen := f.owner, 0; ; seen++ {
+			if o == g {
+				cycle = true
+				break
+			}
+			next, waits := s.waitsFor[o]
+			if !waits || seen > len(s.waitsFor) {
+				break
+			}
+			o = next
+		}
+		if !cycle {
+			s.waitsFor[g] = f.owner
+			s.mu.Unlock()
+			<-f.done
+			s.mu.Lock()
+			delete(s.waitsFor, g)
+			s.mu.Unlock()
+			return
+		}
+		s.mu.Unlock()
+		resolve()
+		return
+	}
+	if _, ok := s.inFlight[d]; ok {
+		// Re-entered on the owning goroutine.
+		s.mu.Unlock()
+		resolve()
+		return
+	}
+	f := &inFlight{owner: g, done: make(chan struct{})}
+	s.inFlight[d] = f
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		delete(s.inFlight, d)
+		s.mu.Unlock()
+		close(f.done)
+	}()
+	resolve()
 }
 
 // RecursionErrorType is recursionInImplicitTypeRef.
@@ -91,7 +160,7 @@ func ReturnType(p *Phase, symbol sema.CallableSymbol) sema.TypeId {
 	}
 	switch o.Kind {
 	case sema.OriginSource:
-		if isComputing(symbol) {
+		if p.isComputing(symbol) {
 			return RecursionErrorType()
 		}
 		ResolveDesignated(p, o.Session, o.File, o.Decl)
@@ -100,7 +169,7 @@ func ReturnType(p *Phase, symbol sema.CallableSymbol) sema.TypeId {
 		}
 		return sema.ErrorType(sema.ErrorKind{Tag: sema.ErrOther, Text: "Cannot calculate return type of " + symbol.Name().String()})
 	case sema.OriginLocal:
-		if isComputing(symbol) {
+		if p.isComputing(symbol) {
 			return RecursionErrorType()
 		}
 		return sema.ErrorType(sema.ErrorKind{Tag: sema.ErrOther, Text: "Local declaration " + symbol.Name().String() + " is not resolved yet"})
@@ -127,9 +196,11 @@ func ResolveDesignated(p *Phase, session sema.SessionId, file sema.FileId, decl 
 	for i, j := 0, len(path)-1; i < j; i, j = i+1, j-1 {
 		path[i], path[j] = path[j], path[i]
 	}
-	t := NewTransformer(p, session, fileIdx, true)
-	t.enterFile()
-	t.ResolveAlongDesignation(path, target)
+	p.resolveOnce(designated{file, target}, func() {
+		t := NewTransformer(p, session, fileIdx, true)
+		t.enterFile()
+		t.ResolveAlongDesignation(path, target)
+	})
 }
 
 // ownerMember is the member declaration that owns decl (a property for its accessors, backing
@@ -302,7 +373,7 @@ func (b *Transformer) jumpToLocalClassMember(symbol sema.CallableSymbol) {
 // jumpToLocalClassMemberOwning is jumpToLocalClassMember for symbol declared by the local class
 // member member (an explicit backing field is resolved with its property).
 func (b *Transformer) jumpToLocalClassMemberOwning(symbol, member sema.CallableSymbol) {
-	if _, ok := symbol.Data().ReturnType.Get(); ok || isComputing(symbol) {
+	if _, ok := symbol.Data().ReturnType.Get(); ok || b.Phase.isComputing(symbol) {
 		return
 	}
 	o := member.Data().Origin
@@ -314,7 +385,7 @@ func (b *Transformer) jumpToLocalClassMemberOwning(symbol, member sema.CallableS
 		return
 	}
 	m, class := entry.member, entry.class
-	if s := b.LocalSymbol(m); s.Kind == LocalCallable && isComputing(s.Callable) {
+	if s := b.LocalSymbol(m); s.Kind == LocalCallable && b.Phase.isComputing(s.Callable) {
 		return
 	}
 	key := declInBody{b.BodyId, m}

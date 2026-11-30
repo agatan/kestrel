@@ -103,7 +103,7 @@ func (b *Transformer) transformNamedFunction(r hir.DeclRef) {
 	// A local function calling itself while its return type is inferred sees the recursion error
 	// type too (fun f() = f(): TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM).
 	if hasImplicitType {
-		withComputing(sym, run)
+		b.Phase.withComputing(sym, run)
 	} else {
 		run()
 	}
