@@ -269,3 +269,9 @@ func (r *Reporter) ReportDeprecation(source sema.Source, base string, language *
 	f := resolver.ChooseDeprecationFactory(base, language)
 	r.ReportPositioned(source, f, f.Positioning, args...)
 }
+
+// ReportStrategy is reportOn(source, FACTORY, args..., positioningStrategy) with one of the
+// SourceElementPositioningStrategies.
+func (r *Reporter) ReportStrategy(source sema.Source, name string, s resolver.Strategy, args ...string) {
+	r.ReportPositioned(source, resolver.FactoryNamed(name), resolver.Positioning{Kind: resolver.PositionStrategy, Strategy: s}, args...)
+}

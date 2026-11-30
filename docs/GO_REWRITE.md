@@ -898,6 +898,37 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
   end to end: the Gradle model and compilation loading of `ktrs_project`, the sessions of a
   project, the text/JSON output with messages, the check cache.
 
+## Phase 8, part 2a result: the small checkers, a generated registry
+
+- **Scope.** 36 more Rust checker files (46 of 119 in all, 62 registered Go checkers, 134
+  compared factories): the small declaration, expression and type checkers (published API,
+  type constraints and `where` annotations, annotation class inheritance, accidental override
+  clashes by JVM signature, fun interfaces, object constructors, explicit backing fields,
+  delegated properties, outer class arguments, callable references, named varargs, redundant
+  conversions, safe calls, `!!`, elvis, `when` subjects and confusing branches, `lateinit`
+  intrinsics, literal prefixes and suffixes, optional expectations, redundant nullability,
+  definitely-not-null types, function type parameters, type parameters in qualified accesses,
+  initialization before declaration, receiver access before the super call, large arities, ...).
+- **Generated registry.** `scripts/gen_go_checker_registry.py` writes `checkers/registry_gen.go`:
+  the checker lists in the order of `checkers/{common,jvm}.rs`, restricted to the checkers
+  defined in Go, and `PortedFactories`, the factories reported only by the Rust files listed in
+  `checkers/ported_rust_files.txt` (`scripts/go_ported_checker_factories.py`; a factory that an
+  unported checker also reports, like TYPE_MISMATCH, stays out). A listed file whose registered
+  checker is missing in Go fails the generation, so the oracle never compares a factory half of
+  whose reporters are absent.
+- **Oracle.** Test data 470/470, the everyday corpus with the 80 control-flow files 1,266/1,266,
+  the corpus 14,832/14,832 identical (R18 logged), 0 Go panics. No deviation of the Rust port
+  from kotlinc was found in these checkers.
+- **Speed** (`TestChecksBench`, everyday corpus, 10 iterations): the checker stage with the 62
+  ported checkers 3.5 ms (2.7 ms with the 26 of part 1); Rust with all of its checkers 12.9 ms;
+  finishing alone Go 0.73-0.77 ms vs Rust 0.45-0.46 ms.
+- **Left (part 2b).** 73 Rust checker files (17.9k lines), the large ones being
+  `inline_functions`, `conflicts`, `opt_in`, `annotation_target` (with `targets`), `overrides`,
+  `modifier`, `jvm_declarations`, `convention_calls`, `deprecation`, `supertypes`,
+  `exposed_visibility`, `value_class`, `class_kinds`, `functions`, `contracts`, `upper_bound`,
+  plus the constant evaluator for `const_property`; then the fair checker-stage benchmark against
+  Rust's 12.9 ms with every checker in place.
+
 ## Phase 5 (next): name resolution, type checker, and R3
 
 1. Port the rest of `ktrs_resolve` and `ktrs_semantic` on the HIR: part 2 is the Java facade
