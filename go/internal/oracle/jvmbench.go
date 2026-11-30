@@ -12,6 +12,7 @@ import (
 	"github.com/agatan/ktrs/go/internal/jvm/classpath"
 	"github.com/agatan/ktrs/go/internal/jvm/metadata"
 	"github.com/agatan/ktrs/go/internal/jvm/scan"
+	"github.com/agatan/ktrs/go/internal/jvm/zip"
 )
 
 // JVMBenchResult is one timing of `bench jvm`: every pass opens each root, reads every .class
@@ -58,7 +59,7 @@ func GoJVMBench(roots []string, iters int, parallel bool) (JVMBenchResult, error
 			if parallel {
 				s, err = classesParallel(root)
 			} else {
-				s, _, err = classes(root, allFiles(root), nil)
+				s, err = classes(root, allFiles(root), nil)
 			}
 			if err != nil {
 				return total, fmt.Errorf("%s: %w", path, err)
@@ -104,27 +105,24 @@ func allFiles(root *classpath.Root) []string {
 	return paths
 }
 
-func classes(root *classpath.Root, paths []string, buf []byte) (scan.Stats, []byte, error) {
+func classes(root *classpath.Root, paths []string, buf *zip.Buffer) (scan.Stats, error) {
 	var s scan.Stats
 	var sc scan.Scanner
 	for _, p := range paths {
 		data, ok, err := root.Read(p, buf)
 		if err != nil {
-			return s, buf, fmt.Errorf("%s: %w", p, err)
+			return s, fmt.Errorf("%s: %w", p, err)
 		}
 		if !ok {
-			return s, buf, fmt.Errorf("%s: listed file is not readable", p)
-		}
-		if root.Kind == classpath.JarRoot && cap(data) > cap(buf) {
-			buf = data[:0]
+			return s, fmt.Errorf("%s: listed file is not readable", p)
 		}
 		s.ClassFiles++
 		s.ClassBytes += uint64(len(data))
 		if err := sc.Class(data, &s, metadata.RustOracle); err != nil {
-			return s, buf, fmt.Errorf("%s: %w", p, err)
+			return s, fmt.Errorf("%s: %w", p, err)
 		}
 	}
-	return s, buf, nil
+	return s, nil
 }
 
 func classesParallel(root *classpath.Root) (scan.Stats, error) {
@@ -140,14 +138,13 @@ func classesParallel(root *classpath.Root) (scan.Stats, error) {
 	for range runtime.GOMAXPROCS(0) {
 		wg.Go(func() {
 			var local scan.Stats
-			var buf []byte
+			var buf zip.Buffer
 			for {
 				i := int(next.Add(chunk) - chunk)
 				if i >= len(paths) {
 					break
 				}
-				s, b, err := classes(root, paths[i:min(i+chunk, len(paths))], buf)
-				buf = b
+				s, err := classes(root, paths[i:min(i+chunk, len(paths))], &buf)
 				local.Add(s)
 				if err != nil {
 					mu.Lock()

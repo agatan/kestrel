@@ -28,7 +28,8 @@ byte for byte. Without the flag, the Go port behaves like kotlinc.
 | R4 | The metadata proto decodes fields and one enum value that are not in the 2.4.21 schema: Function/Property `companion_extension_receiver_type(_id)`, Type `rich_error(_id)` and `union_type_annotation`, ValueParameter `equality_bound_type(_id)`, EffectType `RETURNS_PARAMETER` | Decodes exactly the vendored schema (`protogen.py` generates the Go messages from it and fails on any other difference). The oracle dump prints those fields empty | `metadata.proto` at the pinned commit; `RUST_ONLY` in `protogen.py` |
 | R5 | `MetadataVersion::INSTANCE` is 2.5.0 | 2.4.0, as kotlinc 2.4.21 (`metadata.Kotlinc2421`, the default); `metadata.RustOracle` (2.5.0) exists for the differential tests only | upstream `MetadataVersion.kt` |
 | R6 | `.kotlin_module` files always load | `loadModuleMapping`: an incompatible version yields an empty mapping unless `SkipMetadataVersionCheck`; `IsJvmPackageNameSupported` as upstream | upstream `ModuleMapping.kt` |
-| R7 | A singular message field that occurs twice is replaced, and required fields are checked at each message's end | Merged (protobuf semantics), and required fields are checked on the final message after the whole parse, like protobuf-java's `isInitialized`; a malformed stream is reported before a missing field | `TestMergeAndRequired` |
+| R7 | A singular message field that occurs twice is replaced, and required fields are checked at each message's end | Merged (protobuf semantics, at any depth: presence bits live in the message), and required fields are checked on the final message after the whole parse, like protobuf-java's `isInitialized`; a malformed stream is reported before a missing field | `TestMergeAndRequired`, `TestNestedMergeKeepsPresence` |
+| R8 | The jimage lookup hash runs over the UTF-8 bytes of the name | Over the modified UTF-8 of each UTF-16 char (NUL as C0 80, supplementary characters as two surrogates), as `ImageStringsReader.unmaskedHash` | `TestHashModifiedUTF8` |
 
 Upstream check: `TestPSITestData` compares the Go tree with kotlinc's dumps for every file of
 `compiler/psi/psi-impl/testData/psi`. Go matches **680/680** (R3 normalized). The Rust ktrs
@@ -146,6 +147,14 @@ a different tree for an input that Rust parses.
   refuses a declared size above 1100 times the compressed size plus 1 KiB (deflate cannot
   exceed about 1032:1). Error texts for corrupt class files follow the Rust port where that is
   free, but they are not compared.
+- Resource limits on binary input: an entry or jimage resource larger than `zip.MaxEntrySize`
+  (2 GiB - 1, kotlinc's `ByteArray` limit) is an error before any allocation; a name index
+  holds at most 4 GiB of names; jimage strings are decoded once per offset and a name is at most
+  64 KiB; list capacities in class files are bounded by the bytes left; one metadata walk
+  expands at most 2^22 types (shared type-table entries could otherwise be exponential).
+- The end of central directory is searched like `ZipFile.findEND`: a record whose comment does
+  not end the file counts only if its directory and first local header are where it says.
+  CRCs are not checked, as neither `ZipFile`'s inflater stream nor kotlinc's jar reader does.
 - CLI: `check` treats a model path whose metadata cannot be read (for example
   `check /dev/null`) as missing, like Rust's `Path::exists()`.
 

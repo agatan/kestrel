@@ -7,7 +7,9 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 )
 
 type testEntry struct {
@@ -265,5 +267,46 @@ func TestNameIndexDuplicatesResolveByRankThenLastInsertion(t *testing.T) {
 	}
 	if x.Len() != 2 {
 		t.Errorf("len %d", x.Len())
+	}
+}
+
+// A declared size above MaxEntrySize is refused before anything is allocated.
+func TestEntrySizeLimit(t *testing.T) {
+	a := &Archive{path: "big.jar"}
+	if _, err := a.inflate(make([]byte, 4<<20), 1<<32, "e", nil); err == nil || !strings.Contains(err.Error(), "limit") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+// An end-of-central-directory signature inside the archive comment does not hide the real
+// record (java.util.zip.ZipFile keeps searching backwards).
+func TestFakeEOCDInComment(t *testing.T) {
+	data := buildZip(t, []testEntry{{"a.txt", []byte("abc"), true}}, nil)
+	comment := append([]byte("note PK\x05\x06"), make([]byte, 30)...)
+	binary.LittleEndian.PutUint16(data[len(data)-2:], uint16(len(comment)))
+	data = append(data, comment...)
+	a, err := FromBytes("comment.jar", data, 21)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := mustRead(t, a, "a.txt"); string(got) != "abc" {
+		t.Fatalf("%q", got)
+	}
+}
+
+// Continuation lines are joined in linear time.
+func TestManifestLongContinuation(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("Class-Path: a\r\n")
+	for range 200_000 {
+		b.WriteString(" more-path-segments.jar\r\n")
+	}
+	b.WriteString("Multi-Release: true\r\n")
+	start := time.Now()
+	if !manifestIsMultiRelease([]byte(b.String())) {
+		t.Fatal("Multi-Release not found")
+	}
+	if d := time.Since(start); d > 2*time.Second {
+		t.Fatalf("took %v", d)
 	}
 }

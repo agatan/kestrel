@@ -34,6 +34,15 @@ func TestVarintsAndZigzag(t *testing.T) {
 	}
 }
 
+// Like protobuf-java's readRawVarint64, the upper bits of a tenth byte are dropped, not
+// rejected (only an eleventh byte is malformed).
+func TestTenthVarintByteLikeProtobufJava(t *testing.T) {
+	r := reader{data: []byte{0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x7F}}
+	if v, err := r.varint(); err != nil || v != 1<<64-1 {
+		t.Fatalf("%x %v", v, err)
+	}
+}
+
 func TestPackedAndUnpacked(t *testing.T) {
 	var out []int32
 	r := reader{data: []byte{0x03, 0x01, 0x02, 0x03, 0x07}}
@@ -88,6 +97,27 @@ func TestMergeAndRequired(t *testing.T) {
 	// A malformed stream is reported as such even after a missing required field.
 	if _, err := Parse[AnnotationValue]([]byte{0x42, 0x00, 0x08}, true); err == nil || strings.Contains(err.Error(), "required") {
 		t.Fatalf("truncated: %v", err)
+	}
+}
+
+// Merging two levels deep: AnnotationArgument.value occurs twice, and only its second
+// occurrence carries value.annotation.id. protobuf-java checks the merged tree, so the parse
+// succeeds; a never-supplied id is still reported.
+func TestNestedMergeKeepsPresence(t *testing.T) {
+	data := []byte{
+		0x08, 0x01, // name_id = 1
+		0x12, 0x02, 0x42, 0x00, // value { annotation {} }
+		0x12, 0x04, 0x42, 0x02, 0x08, 0x05, // value { annotation { id: 5 } }
+	}
+	a, err := Parse[AnnotationArgument](data, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Value.Annotation == nil || a.Value.Annotation.Id != 5 {
+		t.Fatalf("%+v", a.Value.Annotation)
+	}
+	if _, err := Parse[AnnotationArgument](data[:6], true); err == nil || !strings.Contains(err.Error(), "Annotation.id") {
+		t.Fatalf("missing id: %v", err)
 	}
 }
 

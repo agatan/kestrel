@@ -10,6 +10,7 @@ import (
 	"github.com/agatan/ktrs/go/internal/jvm/classpath"
 	"github.com/agatan/ktrs/go/internal/jvm/metadata"
 	"github.com/agatan/ktrs/go/internal/jvm/scan"
+	"github.com/agatan/ktrs/go/internal/jvm/zip"
 	"github.com/agatan/ktrs/go/internal/rsdebug"
 )
 
@@ -61,22 +62,19 @@ func strip(attrs []classfile.RawAttribute, sizes []sizePair, owner string) []siz
 }
 
 // dumpJVMFile is jvm_dump::dump_file.
-func dumpJVMFile(root *classpath.Root, path string, o *jvmOut, buf []byte) []byte {
+func dumpJVMFile(root *classpath.Root, path string, o *jvmOut, buf *zip.Buffer) {
 	o.p.Str("== " + path + "\n")
 	if !(strings.HasSuffix(path, ".class") || strings.HasSuffix(path, ".kotlin_module") || strings.HasSuffix(path, ".kotlin_builtins")) {
-		return buf
+		return
 	}
 	data, ok, err := root.Read(path, buf)
 	if err != nil {
 		o.err("read", err)
-		return buf
+		return
 	}
 	if !ok {
 		o.line("read", "missing")
-		return buf
-	}
-	if root.Kind == classpath.JarRoot && cap(data) > cap(buf) {
-		buf = data[:0]
+		return
 	}
 	c := metadata.RustOracle
 	switch {
@@ -86,7 +84,7 @@ func dumpJVMFile(root *classpath.Root, path string, o *jvmOut, buf []byte) []byt
 		m, err := metadata.LoadModuleMapping(data, metadata.ModuleMappingOptions{SkipMetadataVersionCheck: true, IsJvmPackageNameSupported: true, Compiler: c})
 		if err != nil {
 			o.err("module", err)
-			return buf
+			return
 		}
 		o.line("version", m.Version)
 		o.line("module", *m.Module)
@@ -112,7 +110,7 @@ func dumpJVMFile(root *classpath.Root, path string, o *jvmOut, buf []byte) []byt
 		b, err := metadata.ParseBuiltIns(data)
 		if err != nil {
 			o.err("builtins", err)
-			return buf
+			return
 		}
 		var p rsdebug.Printer
 		p.Variant("BuiltInsBinaryVersion", b.Version)
@@ -131,7 +129,6 @@ func dumpJVMFile(root *classpath.Root, path string, o *jvmOut, buf []byte) []byt
 			finishWalk(o, &names, w.Class(cl))
 		}
 	}
-	return buf
 }
 
 // orEmpty prints nil annotations as Rust's empty Annotations value.
@@ -322,11 +319,11 @@ func CompareJVM(oracle, rootPath string) (files int, mismatches []Mismatch, err 
 	if strings.Join(goPaths, "\n") != strings.Join(order, "\n") {
 		return 0, nil, fmt.Errorf("%s: file lists differ (Go %d, Rust %d files)", rootPath, len(goPaths), len(order))
 	}
-	var buf []byte
+	var buf zip.Buffer
 	var o jvmOut
 	for _, p := range goPaths {
 		o.p.B = o.p.B[:0]
-		buf = dumpJVMFile(root, p, &o, buf)
+		dumpJVMFile(root, p, &o, &buf)
 		d := rust[p]
 		if d.n == bytes.Count(o.p.B, []byte{'\n'}) && d.h == FNV64(o.p.B) {
 			continue

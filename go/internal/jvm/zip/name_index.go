@@ -6,6 +6,8 @@ package zip
 // binary search.
 
 import (
+	"errors"
+	"math"
 	"slices"
 	"sort"
 	"strings"
@@ -36,7 +38,14 @@ type rankedSlot struct {
 	seq  int
 }
 
-func (b *NameIndexBuilder) AddFile(name string, payload, rank uint32) {
+// MaxNameBytes bounds the total length of the names of one index (offsets are uint32).
+const MaxNameBytes = math.MaxUint32
+
+// AddFile adds a file; it fails when the names would exceed MaxNameBytes.
+func (b *NameIndexBuilder) AddFile(name string, payload, rank uint32) error {
+	if uint64(b.names.Len())+uint64(len(name)) > MaxNameBytes {
+		return errors.New("name index: names exceed 4 GiB")
+	}
 	start := uint32(b.names.Len())
 	b.names.WriteString(name)
 	dirLen := uint32(0)
@@ -44,6 +53,7 @@ func (b *NameIndexBuilder) AddFile(name string, payload, rank uint32) {
 		dirLen = uint32(i)
 	}
 	b.slots = append(b.slots, rankedSlot{slot{start, uint32(len(name)), dirLen, payload}, rank, len(b.slots)})
+	return nil
 }
 
 func (b *NameIndexBuilder) AddDir(dir string) {

@@ -251,6 +251,9 @@ func Parse(data []byte) (*ClassFile, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := r.fits(int(n), 8); err != nil {
+		return nil, err
+	}
 	c.Fields = make([]FieldInfo, n)
 	for i := range c.Fields {
 		if err := parseField(&r, &cp, &c.Fields[i]); err != nil {
@@ -262,6 +265,9 @@ func Parse(data []byte) (*ClassFile, error) {
 	}
 	// Nearly every method keeps one raw attribute (Code): reserve the arena for them.
 	cp.st.attrs = slices.Grow(cp.st.attrs, int(n)+2)
+	if err := r.fits(int(n), 8); err != nil {
+		return nil, err
+	}
 	c.Methods = make([]MethodInfo, n)
 	for i := range c.Methods {
 		if err := parseMethod(&r, &cp, &c.Methods[i]); err != nil {
@@ -280,7 +286,7 @@ func Parse(data []byte) (*ClassFile, error) {
 			if err != nil {
 				return true, err
 			}
-			c.InnerClasses = make([]InnerClass, 0, n)
+			c.InnerClasses = make([]InnerClass, 0, a.capFor(int(n), 8))
 			for range n {
 				var ic InnerClass
 				i, err := a.u2()
@@ -345,7 +351,7 @@ func Parse(data []byte) (*ClassFile, error) {
 			if err != nil {
 				return true, err
 			}
-			c.ModulePackages = make([]string, 0, n)
+			c.ModulePackages = make([]string, 0, a.capFor(int(n), 2))
 			for range n {
 				i, err := a.u2()
 				if err != nil {
@@ -365,6 +371,9 @@ func Parse(data []byte) (*ClassFile, error) {
 		case "Record":
 			n, err := a.u2()
 			if err != nil {
+				return true, err
+			}
+			if err := a.fits(int(n), 6); err != nil {
 				return true, err
 			}
 			comps := make([]RecordComponent, n)
@@ -494,7 +503,7 @@ func parseModule(a *reader, cp *ConstantPool) (ModuleAttribute, error) {
 	if err != nil {
 		return m, err
 	}
-	m.Requires = make([]ModuleRequires, 0, n)
+	m.Requires = make([]ModuleRequires, 0, a.capFor(int(n), 6))
 	for range n {
 		var rq ModuleRequires
 		i, err := a.u2()
@@ -519,7 +528,7 @@ func parseModule(a *reader, cp *ConstantPool) (ModuleAttribute, error) {
 		if err != nil {
 			return nil, err
 		}
-		out := make([]ModuleExports, 0, n)
+		out := make([]ModuleExports, 0, a.capFor(int(n), 6))
 		for range n {
 			var e ModuleExports
 			i, err := a.u2()
@@ -536,7 +545,7 @@ func parseModule(a *reader, cp *ConstantPool) (ModuleAttribute, error) {
 			if err != nil {
 				return nil, err
 			}
-			e.To = make([]string, 0, k)
+			e.To = make([]string, 0, a.capFor(int(k), 2))
 			for range k {
 				i, err := a.u2()
 				if err != nil {
@@ -564,7 +573,7 @@ func parseModule(a *reader, cp *ConstantPool) (ModuleAttribute, error) {
 	if n, err = a.u2(); err != nil {
 		return m, err
 	}
-	m.Provides = make([]ModuleProvides, 0, n)
+	m.Provides = make([]ModuleProvides, 0, a.capFor(int(n), 4))
 	for range n {
 		service, err := classAt(a, cp)
 		if err != nil {
@@ -584,7 +593,7 @@ func classList(a *reader, cp *ConstantPool) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := make([]string, 0, n)
+	out := make([]string, 0, a.capFor(int(n), 2))
 	for range n {
 		s, err := classAt(a, cp)
 		if err != nil {
@@ -663,7 +672,7 @@ func parseMethod(r *reader, cp *ConstantPool, m *MethodInfo) error {
 			if err != nil {
 				return true, err
 			}
-			ps := make([]MethodParameter, 0, n)
+			ps := make([]MethodParameter, 0, a.capFor(int(n), 4))
 			for range n {
 				var mp MethodParameter
 				i, err := a.u2()

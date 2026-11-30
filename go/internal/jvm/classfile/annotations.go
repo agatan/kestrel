@@ -225,7 +225,7 @@ func parseAnnotations(r *reader, cp *ConstantPool) ([]Annotation, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := make([]Annotation, 0, n)
+	out := make([]Annotation, 0, r.capFor(int(n), 4))
 	for range n {
 		a, err := parseAnnotation(r, cp, 0)
 		if err != nil {
@@ -241,7 +241,7 @@ func parseParameterAnnotations(r *reader, cp *ConstantPool) ([][]Annotation, err
 	if err != nil {
 		return nil, err
 	}
-	out := make([][]Annotation, 0, n)
+	out := make([][]Annotation, 0, r.capFor(int(n), 2))
 	for range n {
 		a, err := parseAnnotations(r, cp)
 		if err != nil {
@@ -257,7 +257,7 @@ func parseTypeAnnotations(r *reader, cp *ConstantPool) ([]TypeAnnotation, error)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]TypeAnnotation, 0, n)
+	out := make([]TypeAnnotation, 0, r.capFor(int(n), 6))
 	for range n {
 		a, err := parseTypeAnnotation(r, cp)
 		if err != nil {
@@ -284,7 +284,7 @@ func parseAnnotation(r *reader, cp *ConstantPool, depth int) (Annotation, error)
 	if err != nil {
 		return Annotation{}, err
 	}
-	a := Annotation{TypeDescriptor: desc, Elements: make([]Element, 0, n)}
+	a := Annotation{TypeDescriptor: desc, Elements: make([]Element, 0, r.capFor(int(n), 5))}
 	for range n {
 		idx, err := r.u2()
 		if err != nil {
@@ -383,7 +383,7 @@ func parseElementValue(r *reader, cp *ConstantPool, depth int) (ElementValue, er
 		if err != nil {
 			return ElementValue{}, err
 		}
-		vs := make([]ElementValue, 0, n)
+		vs := make([]ElementValue, 0, r.capFor(int(n), 3))
 		for range n {
 			v, err := parseElementValue(r, cp, depth+1)
 			if err != nil {
@@ -437,7 +437,7 @@ func parseTypeAnnotation(r *reader, cp *ConstantPool) (TypeAnnotation, error) {
 	case tt == 0x40 || tt == 0x41:
 		t.Variant = "LocalVar"
 		n := u2()
-		t.Table = make([]LocalVarTargetEntry, 0, n)
+		t.Table = make([]LocalVarTargetEntry, 0, r.capFor(int(n), 6))
 		for range n {
 			e := LocalVarTargetEntry{StartPc: u2()}
 			e.Length = u2()
@@ -462,7 +462,7 @@ func parseTypeAnnotation(r *reader, cp *ConstantPool) (TypeAnnotation, error) {
 	if err != nil {
 		return ta, err
 	}
-	path := make([]TypePathStep, 0, pathLen)
+	path := make([]TypePathStep, 0, r.capFor(int(pathLen), 2))
 	for range pathLen {
 		kind, err := r.u1()
 		if err != nil {

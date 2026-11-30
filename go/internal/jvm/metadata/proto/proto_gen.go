@@ -603,9 +603,11 @@ func (e Visibility) String() string {
 type Annotation struct {
 	Id       int32                `rs:"id"`
 	Argument []AnnotationArgument `rs:"argument"`
+	// present has a bit per required field seen, across merged occurrences.
+	present uint32
 }
 
-func (m *Annotation) decode(r *reader, has *uint32) error {
+func (m *Annotation) decode(r *reader) error {
 	for {
 		f, wt, ok, err := r.nextField()
 		if err != nil {
@@ -621,7 +623,7 @@ func (m *Annotation) decode(r *reader, has *uint32) error {
 				return err
 			}
 			m.Id = v
-			*has |= 1
+			m.present |= 1
 		case f == 2 && wt == LEN:
 			sub, err := r.enter()
 			if err != nil {
@@ -629,11 +631,10 @@ func (m *Annotation) decode(r *reader, has *uint32) error {
 			}
 			m.Argument = append(m.Argument, AnnotationArgument{})
 			v := &m.Argument[len(m.Argument)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		default:
 			if err := r.skip(wt, f); err != nil {
 				return err
@@ -643,8 +644,8 @@ func (m *Annotation) decode(r *reader, has *uint32) error {
 	return nil
 }
 
-func (m *Annotation) required(r *reader, has uint32) {
-	if has&1 == 0 {
+func (m *Annotation) required(r *reader) {
+	if m.present&1 == 0 {
 		r.missing("Annotation.id")
 	}
 }
@@ -653,10 +654,11 @@ func (m *Annotation) required(r *reader, has uint32) {
 type AnnotationArgument struct {
 	NameId int32           `rs:"name_id"`
 	Value  AnnotationValue `rs:"value"`
+	// present has a bit per required field seen, across merged occurrences.
+	present uint32
 }
 
-func (m *AnnotationArgument) decode(r *reader, has *uint32) error {
-	var hValue uint32
+func (m *AnnotationArgument) decode(r *reader) error {
 	for {
 		f, wt, ok, err := r.nextField()
 		if err != nil {
@@ -672,33 +674,33 @@ func (m *AnnotationArgument) decode(r *reader, has *uint32) error {
 				return err
 			}
 			m.NameId = v
-			*has |= 1
+			m.present |= 1
 		case f == 2 && wt == LEN:
 			sub, err := r.enter()
 			if err != nil {
 				return err
 			}
-			if err := m.Value.decode(&sub, &hValue); err != nil {
+			if err := m.Value.decode(&sub); err != nil {
 				return err
 			}
-			*has |= 2
+			m.present |= 2
 		default:
 			if err := r.skip(wt, f); err != nil {
 				return err
 			}
 		}
 	}
-	m.Value.required(r, hValue)
 	return nil
 }
 
-func (m *AnnotationArgument) required(r *reader, has uint32) {
-	if has&1 == 0 {
+func (m *AnnotationArgument) required(r *reader) {
+	if m.present&1 == 0 {
 		r.missing("AnnotationArgument.name_id")
 	}
-	if has&2 == 0 {
+	if m.present&2 == 0 {
 		r.missing("AnnotationArgument.value")
 	}
+	m.Value.required(r)
 }
 
 // AnnotationValue is the message Annotation.Argument.Value of the schema.
@@ -716,8 +718,7 @@ type AnnotationValue struct {
 	Flags               Opt[int32]               `rs:"flags"`
 }
 
-func (m *AnnotationValue) decode(r *reader, has *uint32) error {
-	var hAnnotation uint32
+func (m *AnnotationValue) decode(r *reader) error {
 	for {
 		f, wt, ok, err := r.nextField()
 		if err != nil {
@@ -779,7 +780,7 @@ func (m *AnnotationValue) decode(r *reader, has *uint32) error {
 			if m.Annotation == nil {
 				m.Annotation = new(Annotation)
 			}
-			if err := m.Annotation.decode(&sub, &hAnnotation); err != nil {
+			if err := m.Annotation.decode(&sub); err != nil {
 				return err
 			}
 		case f == 9 && wt == LEN:
@@ -789,11 +790,10 @@ func (m *AnnotationValue) decode(r *reader, has *uint32) error {
 			}
 			m.ArrayElement = append(m.ArrayElement, AnnotationValue{})
 			v := &m.ArrayElement[len(m.ArrayElement)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		case f == 10 && wt == VARINT:
 			v, err := r.int32()
 			if err != nil {
@@ -812,13 +812,13 @@ func (m *AnnotationValue) decode(r *reader, has *uint32) error {
 			}
 		}
 	}
-	if m.Annotation != nil {
-		m.Annotation.required(r, hAnnotation)
-	}
 	return nil
 }
 
-func (m *AnnotationValue) required(r *reader, has uint32) {
+func (m *AnnotationValue) required(r *reader) {
+	if m.Annotation != nil {
+		m.Annotation.required(r)
+	}
 }
 
 // ArrayDimensionCountOrDefault is array_dimension_count with the schema default (0).
@@ -867,12 +867,11 @@ type Class struct {
 	JvmAnonymousObjectOriginName      Opt[int32]               `rs:"jvm_anonymous_object_origin_name"`
 	JvmClassFlags                     Opt[int32]               `rs:"jvm_class_flags"`
 	BuiltinsClassAnnotation           []Annotation             `rs:"builtins_class_annotation"`
+	// present has a bit per required field seen, across merged occurrences.
+	present uint32
 }
 
-func (m *Class) decode(r *reader, has *uint32) error {
-	var hInlineClassUnderlyingType uint32
-	var hTypeTable uint32
-	var hVersionRequirementTable uint32
+func (m *Class) decode(r *reader) error {
 	for {
 		f, wt, ok, err := r.nextField()
 		if err != nil {
@@ -898,7 +897,7 @@ func (m *Class) decode(r *reader, has *uint32) error {
 				return err
 			}
 			m.FqName = v
-			*has |= 1
+			m.present |= 1
 		case f == 4 && wt == VARINT:
 			v, err := r.int32()
 			if err != nil {
@@ -912,11 +911,10 @@ func (m *Class) decode(r *reader, has *uint32) error {
 			}
 			m.TypeParameter = append(m.TypeParameter, TypeParameter{})
 			v := &m.TypeParameter[len(m.TypeParameter)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		case f == 6 && wt == LEN:
 			sub, err := r.enter()
 			if err != nil {
@@ -924,11 +922,10 @@ func (m *Class) decode(r *reader, has *uint32) error {
 			}
 			m.Supertype = append(m.Supertype, Type{})
 			v := &m.Supertype[len(m.Supertype)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		case f == 7 && (wt == VARINT || wt == LEN):
 			if err := r.repeatedInt32(wt, &m.NestedClassName); err != nil {
 				return err
@@ -940,11 +937,10 @@ func (m *Class) decode(r *reader, has *uint32) error {
 			}
 			m.Constructor = append(m.Constructor, Constructor{})
 			v := &m.Constructor[len(m.Constructor)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		case f == 9 && wt == LEN:
 			sub, err := r.enter()
 			if err != nil {
@@ -952,11 +948,10 @@ func (m *Class) decode(r *reader, has *uint32) error {
 			}
 			m.Function = append(m.Function, Function{})
 			v := &m.Function[len(m.Function)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		case f == 10 && wt == LEN:
 			sub, err := r.enter()
 			if err != nil {
@@ -964,11 +959,10 @@ func (m *Class) decode(r *reader, has *uint32) error {
 			}
 			m.Property = append(m.Property, Property{})
 			v := &m.Property[len(m.Property)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		case f == 11 && wt == LEN:
 			sub, err := r.enter()
 			if err != nil {
@@ -976,11 +970,10 @@ func (m *Class) decode(r *reader, has *uint32) error {
 			}
 			m.TypeAlias = append(m.TypeAlias, TypeAlias{})
 			v := &m.TypeAlias[len(m.TypeAlias)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		case f == 13 && wt == LEN:
 			sub, err := r.enter()
 			if err != nil {
@@ -988,11 +981,10 @@ func (m *Class) decode(r *reader, has *uint32) error {
 			}
 			m.EnumEntry = append(m.EnumEntry, EnumEntry{})
 			v := &m.EnumEntry[len(m.EnumEntry)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		case f == 16 && (wt == VARINT || wt == LEN):
 			if err := r.repeatedInt32(wt, &m.SealedSubclassFqName); err != nil {
 				return err
@@ -1011,7 +1003,7 @@ func (m *Class) decode(r *reader, has *uint32) error {
 			if m.InlineClassUnderlyingType == nil {
 				m.InlineClassUnderlyingType = r.newType()
 			}
-			if err := m.InlineClassUnderlyingType.decode(&sub, &hInlineClassUnderlyingType); err != nil {
+			if err := m.InlineClassUnderlyingType.decode(&sub); err != nil {
 				return err
 			}
 		case f == 19 && wt == VARINT:
@@ -1027,11 +1019,10 @@ func (m *Class) decode(r *reader, has *uint32) error {
 			}
 			m.ContextReceiverType = append(m.ContextReceiverType, Type{})
 			v := &m.ContextReceiverType[len(m.ContextReceiverType)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		case f == 21 && (wt == VARINT || wt == LEN):
 			if err := r.repeatedInt32(wt, &m.ContextReceiverTypeId); err != nil {
 				return err
@@ -1043,11 +1034,10 @@ func (m *Class) decode(r *reader, has *uint32) error {
 			}
 			m.Annotation = append(m.Annotation, Annotation{})
 			v := &m.Annotation[len(m.Annotation)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		case f == 30 && wt == LEN:
 			sub, err := r.enter()
 			if err != nil {
@@ -1056,7 +1046,7 @@ func (m *Class) decode(r *reader, has *uint32) error {
 			if m.TypeTable == nil {
 				m.TypeTable = new(TypeTable)
 			}
-			if err := m.TypeTable.decode(&sub, &hTypeTable); err != nil {
+			if err := m.TypeTable.decode(&sub); err != nil {
 				return err
 			}
 		case f == 31 && (wt == VARINT || wt == LEN):
@@ -1071,7 +1061,7 @@ func (m *Class) decode(r *reader, has *uint32) error {
 			if m.VersionRequirementTable == nil {
 				m.VersionRequirementTable = new(VersionRequirementTable)
 			}
-			if err := m.VersionRequirementTable.decode(&sub, &hVersionRequirementTable); err != nil {
+			if err := m.VersionRequirementTable.decode(&sub); err != nil {
 				return err
 			}
 		case f == 33 && wt == LEN:
@@ -1081,11 +1071,10 @@ func (m *Class) decode(r *reader, has *uint32) error {
 			}
 			m.CompilerPluginData = append(m.CompilerPluginData, CompilerPluginData{})
 			v := &m.CompilerPluginData[len(m.CompilerPluginData)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		case f == 101 && wt == VARINT:
 			v, err := r.int32()
 			if err != nil {
@@ -1099,11 +1088,10 @@ func (m *Class) decode(r *reader, has *uint32) error {
 			}
 			m.JvmClassLocalVariable = append(m.JvmClassLocalVariable, Property{})
 			v := &m.JvmClassLocalVariable[len(m.JvmClassLocalVariable)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		case f == 103 && wt == VARINT:
 			v, err := r.int32()
 			if err != nil {
@@ -1123,32 +1111,31 @@ func (m *Class) decode(r *reader, has *uint32) error {
 			}
 			m.BuiltinsClassAnnotation = append(m.BuiltinsClassAnnotation, Annotation{})
 			v := &m.BuiltinsClassAnnotation[len(m.BuiltinsClassAnnotation)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		default:
 			if err := r.skip(wt, f); err != nil {
 				return err
 			}
 		}
 	}
-	if m.InlineClassUnderlyingType != nil {
-		m.InlineClassUnderlyingType.required(r, hInlineClassUnderlyingType)
-	}
-	if m.TypeTable != nil {
-		m.TypeTable.required(r, hTypeTable)
-	}
-	if m.VersionRequirementTable != nil {
-		m.VersionRequirementTable.required(r, hVersionRequirementTable)
-	}
 	return nil
 }
 
-func (m *Class) required(r *reader, has uint32) {
-	if has&1 == 0 {
+func (m *Class) required(r *reader) {
+	if m.present&1 == 0 {
 		r.missing("Class.fq_name")
+	}
+	if m.InlineClassUnderlyingType != nil {
+		m.InlineClassUnderlyingType.required(r)
+	}
+	if m.TypeTable != nil {
+		m.TypeTable.required(r)
+	}
+	if m.VersionRequirementTable != nil {
+		m.VersionRequirementTable.required(r)
 	}
 }
 
@@ -1172,9 +1159,11 @@ func (m *Class) JvmClassFlagsOrDefault() int32 {
 type CompilerPluginData struct {
 	PluginId int32  `rs:"plugin_id"`
 	Data     []byte `rs:"data"`
+	// present has a bit per required field seen, across merged occurrences.
+	present uint32
 }
 
-func (m *CompilerPluginData) decode(r *reader, has *uint32) error {
+func (m *CompilerPluginData) decode(r *reader) error {
 	for {
 		f, wt, ok, err := r.nextField()
 		if err != nil {
@@ -1190,14 +1179,14 @@ func (m *CompilerPluginData) decode(r *reader, has *uint32) error {
 				return err
 			}
 			m.PluginId = v
-			*has |= 1
+			m.present |= 1
 		case f == 2 && wt == LEN:
 			v, err := r.bytesCopy()
 			if err != nil {
 				return err
 			}
 			m.Data = v
-			*has |= 2
+			m.present |= 2
 		default:
 			if err := r.skip(wt, f); err != nil {
 				return err
@@ -1207,11 +1196,11 @@ func (m *CompilerPluginData) decode(r *reader, has *uint32) error {
 	return nil
 }
 
-func (m *CompilerPluginData) required(r *reader, has uint32) {
-	if has&1 == 0 {
+func (m *CompilerPluginData) required(r *reader) {
+	if m.present&1 == 0 {
 		r.missing("CompilerPluginData.plugin_id")
 	}
-	if has&2 == 0 {
+	if m.present&2 == 0 {
 		r.missing("CompilerPluginData.data")
 	}
 }
@@ -1227,8 +1216,7 @@ type Constructor struct {
 	BuiltinsConstructorAnnotation []Annotation         `rs:"builtins_constructor_annotation"`
 }
 
-func (m *Constructor) decode(r *reader, has *uint32) error {
-	var hJvmConstructorSignature uint32
+func (m *Constructor) decode(r *reader) error {
 	for {
 		f, wt, ok, err := r.nextField()
 		if err != nil {
@@ -1251,11 +1239,10 @@ func (m *Constructor) decode(r *reader, has *uint32) error {
 			}
 			m.ValueParameter = append(m.ValueParameter, ValueParameter{})
 			v := &m.ValueParameter[len(m.ValueParameter)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		case f == 3 && wt == LEN:
 			sub, err := r.enter()
 			if err != nil {
@@ -1263,11 +1250,10 @@ func (m *Constructor) decode(r *reader, has *uint32) error {
 			}
 			m.Annotation = append(m.Annotation, Annotation{})
 			v := &m.Annotation[len(m.Annotation)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		case f == 31 && (wt == VARINT || wt == LEN):
 			if err := r.repeatedInt32(wt, &m.VersionRequirement); err != nil {
 				return err
@@ -1279,11 +1265,10 @@ func (m *Constructor) decode(r *reader, has *uint32) error {
 			}
 			m.CompilerPluginData = append(m.CompilerPluginData, CompilerPluginData{})
 			v := &m.CompilerPluginData[len(m.CompilerPluginData)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		case f == 100 && wt == LEN:
 			sub, err := r.enter()
 			if err != nil {
@@ -1292,7 +1277,7 @@ func (m *Constructor) decode(r *reader, has *uint32) error {
 			if m.JvmConstructorSignature == nil {
 				m.JvmConstructorSignature = new(JvmMethodSignature)
 			}
-			if err := m.JvmConstructorSignature.decode(&sub, &hJvmConstructorSignature); err != nil {
+			if err := m.JvmConstructorSignature.decode(&sub); err != nil {
 				return err
 			}
 		case f == 150 && wt == LEN:
@@ -1302,24 +1287,23 @@ func (m *Constructor) decode(r *reader, has *uint32) error {
 			}
 			m.BuiltinsConstructorAnnotation = append(m.BuiltinsConstructorAnnotation, Annotation{})
 			v := &m.BuiltinsConstructorAnnotation[len(m.BuiltinsConstructorAnnotation)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		default:
 			if err := r.skip(wt, f); err != nil {
 				return err
 			}
 		}
 	}
-	if m.JvmConstructorSignature != nil {
-		m.JvmConstructorSignature.required(r, hJvmConstructorSignature)
-	}
 	return nil
 }
 
-func (m *Constructor) required(r *reader, has uint32) {
+func (m *Constructor) required(r *reader) {
+	if m.JvmConstructorSignature != nil {
+		m.JvmConstructorSignature.required(r)
+	}
 }
 
 // FlagsOrDefault is flags with the schema default (6).
@@ -1335,7 +1319,7 @@ type Contract struct {
 	Effect []Effect `rs:"effect"`
 }
 
-func (m *Contract) decode(r *reader, has *uint32) error {
+func (m *Contract) decode(r *reader) error {
 	for {
 		f, wt, ok, err := r.nextField()
 		if err != nil {
@@ -1352,11 +1336,10 @@ func (m *Contract) decode(r *reader, has *uint32) error {
 			}
 			m.Effect = append(m.Effect, Effect{})
 			v := &m.Effect[len(m.Effect)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		default:
 			if err := r.skip(wt, f); err != nil {
 				return err
@@ -1366,7 +1349,7 @@ func (m *Contract) decode(r *reader, has *uint32) error {
 	return nil
 }
 
-func (m *Contract) required(r *reader, has uint32) {
+func (m *Contract) required(r *reader) {
 }
 
 // Effect is the message Effect of the schema.
@@ -1378,8 +1361,7 @@ type Effect struct {
 	ConditionKind                 Opt[EffectConditionKind] `rs:"condition_kind"`
 }
 
-func (m *Effect) decode(r *reader, has *uint32) error {
-	var hConclusionOfConditionalEffect uint32
+func (m *Effect) decode(r *reader) error {
 	for {
 		f, wt, ok, err := r.nextField()
 		if err != nil {
@@ -1404,11 +1386,10 @@ func (m *Effect) decode(r *reader, has *uint32) error {
 			}
 			m.EffectConstructorArgument = append(m.EffectConstructorArgument, Expression{})
 			v := &m.EffectConstructorArgument[len(m.EffectConstructorArgument)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		case f == 3 && wt == LEN:
 			sub, err := r.enter()
 			if err != nil {
@@ -1417,7 +1398,7 @@ func (m *Effect) decode(r *reader, has *uint32) error {
 			if m.ConclusionOfConditionalEffect == nil {
 				m.ConclusionOfConditionalEffect = new(Expression)
 			}
-			if err := m.ConclusionOfConditionalEffect.decode(&sub, &hConclusionOfConditionalEffect); err != nil {
+			if err := m.ConclusionOfConditionalEffect.decode(&sub); err != nil {
 				return err
 			}
 		case f == 4 && wt == VARINT:
@@ -1442,13 +1423,13 @@ func (m *Effect) decode(r *reader, has *uint32) error {
 			}
 		}
 	}
-	if m.ConclusionOfConditionalEffect != nil {
-		m.ConclusionOfConditionalEffect.required(r, hConclusionOfConditionalEffect)
-	}
 	return nil
 }
 
-func (m *Effect) required(r *reader, has uint32) {
+func (m *Effect) required(r *reader) {
+	if m.ConclusionOfConditionalEffect != nil {
+		m.ConclusionOfConditionalEffect.required(r)
+	}
 }
 
 // EnumEntry is the message EnumEntry of the schema.
@@ -1458,7 +1439,7 @@ type EnumEntry struct {
 	BuiltinsEnumEntryAnnotation []Annotation `rs:"builtins_enum_entry_annotation"`
 }
 
-func (m *EnumEntry) decode(r *reader, has *uint32) error {
+func (m *EnumEntry) decode(r *reader) error {
 	for {
 		f, wt, ok, err := r.nextField()
 		if err != nil {
@@ -1481,11 +1462,10 @@ func (m *EnumEntry) decode(r *reader, has *uint32) error {
 			}
 			m.Annotation = append(m.Annotation, Annotation{})
 			v := &m.Annotation[len(m.Annotation)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		case f == 150 && wt == LEN:
 			sub, err := r.enter()
 			if err != nil {
@@ -1493,11 +1473,10 @@ func (m *EnumEntry) decode(r *reader, has *uint32) error {
 			}
 			m.BuiltinsEnumEntryAnnotation = append(m.BuiltinsEnumEntryAnnotation, Annotation{})
 			v := &m.BuiltinsEnumEntryAnnotation[len(m.BuiltinsEnumEntryAnnotation)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		default:
 			if err := r.skip(wt, f); err != nil {
 				return err
@@ -1507,7 +1486,7 @@ func (m *EnumEntry) decode(r *reader, has *uint32) error {
 	return nil
 }
 
-func (m *EnumEntry) required(r *reader, has uint32) {
+func (m *EnumEntry) required(r *reader) {
 }
 
 // Expression is the message Expression of the schema.
@@ -1521,8 +1500,7 @@ type Expression struct {
 	OrArgument              []Expression                 `rs:"or_argument"`
 }
 
-func (m *Expression) decode(r *reader, has *uint32) error {
-	var hIsInstanceType uint32
+func (m *Expression) decode(r *reader) error {
 	for {
 		f, wt, ok, err := r.nextField()
 		if err != nil {
@@ -1560,7 +1538,7 @@ func (m *Expression) decode(r *reader, has *uint32) error {
 			if m.IsInstanceType == nil {
 				m.IsInstanceType = r.newType()
 			}
-			if err := m.IsInstanceType.decode(&sub, &hIsInstanceType); err != nil {
+			if err := m.IsInstanceType.decode(&sub); err != nil {
 				return err
 			}
 		case f == 5 && wt == VARINT:
@@ -1576,11 +1554,10 @@ func (m *Expression) decode(r *reader, has *uint32) error {
 			}
 			m.AndArgument = append(m.AndArgument, Expression{})
 			v := &m.AndArgument[len(m.AndArgument)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		case f == 7 && wt == LEN:
 			sub, err := r.enter()
 			if err != nil {
@@ -1588,24 +1565,23 @@ func (m *Expression) decode(r *reader, has *uint32) error {
 			}
 			m.OrArgument = append(m.OrArgument, Expression{})
 			v := &m.OrArgument[len(m.OrArgument)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		default:
 			if err := r.skip(wt, f); err != nil {
 				return err
 			}
 		}
 	}
-	if m.IsInstanceType != nil {
-		m.IsInstanceType.required(r, hIsInstanceType)
-	}
 	return nil
 }
 
-func (m *Expression) required(r *reader, has uint32) {
+func (m *Expression) required(r *reader) {
+	if m.IsInstanceType != nil {
+		m.IsInstanceType.required(r)
+	}
 }
 
 // FlagsOrDefault is flags with the schema default (0).
@@ -1639,14 +1615,11 @@ type Function struct {
 	JvmMethodSignature          *JvmMethodSignature  `rs:"jvm_method_signature"`
 	JvmLambdaClassOriginName    Opt[int32]           `rs:"jvm_lambda_class_origin_name"`
 	BuiltinsFunctionAnnotation  []Annotation         `rs:"builtins_function_annotation"`
+	// present has a bit per required field seen, across merged occurrences.
+	present uint32
 }
 
-func (m *Function) decode(r *reader, has *uint32) error {
-	var hReturnType uint32
-	var hReceiverType uint32
-	var hTypeTable uint32
-	var hContract uint32
-	var hJvmMethodSignature uint32
+func (m *Function) decode(r *reader) error {
 	for {
 		f, wt, ok, err := r.nextField()
 		if err != nil {
@@ -1668,7 +1641,7 @@ func (m *Function) decode(r *reader, has *uint32) error {
 				return err
 			}
 			m.Name = v
-			*has |= 1
+			m.present |= 1
 		case f == 3 && wt == LEN:
 			sub, err := r.enter()
 			if err != nil {
@@ -1677,7 +1650,7 @@ func (m *Function) decode(r *reader, has *uint32) error {
 			if m.ReturnType == nil {
 				m.ReturnType = r.newType()
 			}
-			if err := m.ReturnType.decode(&sub, &hReturnType); err != nil {
+			if err := m.ReturnType.decode(&sub); err != nil {
 				return err
 			}
 		case f == 4 && wt == LEN:
@@ -1687,11 +1660,10 @@ func (m *Function) decode(r *reader, has *uint32) error {
 			}
 			m.TypeParameter = append(m.TypeParameter, TypeParameter{})
 			v := &m.TypeParameter[len(m.TypeParameter)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		case f == 5 && wt == LEN:
 			sub, err := r.enter()
 			if err != nil {
@@ -1700,7 +1672,7 @@ func (m *Function) decode(r *reader, has *uint32) error {
 			if m.ReceiverType == nil {
 				m.ReceiverType = r.newType()
 			}
-			if err := m.ReceiverType.decode(&sub, &hReceiverType); err != nil {
+			if err := m.ReceiverType.decode(&sub); err != nil {
 				return err
 			}
 		case f == 6 && wt == LEN:
@@ -1710,11 +1682,10 @@ func (m *Function) decode(r *reader, has *uint32) error {
 			}
 			m.ValueParameter = append(m.ValueParameter, ValueParameter{})
 			v := &m.ValueParameter[len(m.ValueParameter)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		case f == 7 && wt == VARINT:
 			v, err := r.int32()
 			if err != nil {
@@ -1740,11 +1711,10 @@ func (m *Function) decode(r *reader, has *uint32) error {
 			}
 			m.ContextReceiverType = append(m.ContextReceiverType, Type{})
 			v := &m.ContextReceiverType[len(m.ContextReceiverType)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		case f == 11 && (wt == VARINT || wt == LEN):
 			if err := r.repeatedInt32(wt, &m.ContextReceiverTypeId); err != nil {
 				return err
@@ -1756,11 +1726,10 @@ func (m *Function) decode(r *reader, has *uint32) error {
 			}
 			m.Annotation = append(m.Annotation, Annotation{})
 			v := &m.Annotation[len(m.Annotation)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		case f == 13 && wt == LEN:
 			sub, err := r.enter()
 			if err != nil {
@@ -1768,11 +1737,10 @@ func (m *Function) decode(r *reader, has *uint32) error {
 			}
 			m.ContextParameter = append(m.ContextParameter, ValueParameter{})
 			v := &m.ContextParameter[len(m.ContextParameter)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		case f == 30 && wt == LEN:
 			sub, err := r.enter()
 			if err != nil {
@@ -1781,7 +1749,7 @@ func (m *Function) decode(r *reader, has *uint32) error {
 			if m.TypeTable == nil {
 				m.TypeTable = new(TypeTable)
 			}
-			if err := m.TypeTable.decode(&sub, &hTypeTable); err != nil {
+			if err := m.TypeTable.decode(&sub); err != nil {
 				return err
 			}
 		case f == 31 && (wt == VARINT || wt == LEN):
@@ -1796,7 +1764,7 @@ func (m *Function) decode(r *reader, has *uint32) error {
 			if m.Contract == nil {
 				m.Contract = new(Contract)
 			}
-			if err := m.Contract.decode(&sub, &hContract); err != nil {
+			if err := m.Contract.decode(&sub); err != nil {
 				return err
 			}
 		case f == 33 && wt == LEN:
@@ -1806,11 +1774,10 @@ func (m *Function) decode(r *reader, has *uint32) error {
 			}
 			m.CompilerPluginData = append(m.CompilerPluginData, CompilerPluginData{})
 			v := &m.CompilerPluginData[len(m.CompilerPluginData)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		case f == 34 && wt == LEN:
 			sub, err := r.enter()
 			if err != nil {
@@ -1818,11 +1785,10 @@ func (m *Function) decode(r *reader, has *uint32) error {
 			}
 			m.ExtensionReceiverAnnotation = append(m.ExtensionReceiverAnnotation, Annotation{})
 			v := &m.ExtensionReceiverAnnotation[len(m.ExtensionReceiverAnnotation)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		case f == 100 && wt == LEN:
 			sub, err := r.enter()
 			if err != nil {
@@ -1831,7 +1797,7 @@ func (m *Function) decode(r *reader, has *uint32) error {
 			if m.JvmMethodSignature == nil {
 				m.JvmMethodSignature = new(JvmMethodSignature)
 			}
-			if err := m.JvmMethodSignature.decode(&sub, &hJvmMethodSignature); err != nil {
+			if err := m.JvmMethodSignature.decode(&sub); err != nil {
 				return err
 			}
 		case f == 101 && wt == VARINT:
@@ -1847,38 +1813,37 @@ func (m *Function) decode(r *reader, has *uint32) error {
 			}
 			m.BuiltinsFunctionAnnotation = append(m.BuiltinsFunctionAnnotation, Annotation{})
 			v := &m.BuiltinsFunctionAnnotation[len(m.BuiltinsFunctionAnnotation)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		default:
 			if err := r.skip(wt, f); err != nil {
 				return err
 			}
 		}
 	}
-	if m.ReturnType != nil {
-		m.ReturnType.required(r, hReturnType)
-	}
-	if m.ReceiverType != nil {
-		m.ReceiverType.required(r, hReceiverType)
-	}
-	if m.TypeTable != nil {
-		m.TypeTable.required(r, hTypeTable)
-	}
-	if m.Contract != nil {
-		m.Contract.required(r, hContract)
-	}
-	if m.JvmMethodSignature != nil {
-		m.JvmMethodSignature.required(r, hJvmMethodSignature)
-	}
 	return nil
 }
 
-func (m *Function) required(r *reader, has uint32) {
-	if has&1 == 0 {
+func (m *Function) required(r *reader) {
+	if m.present&1 == 0 {
 		r.missing("Function.name")
+	}
+	if m.ReturnType != nil {
+		m.ReturnType.required(r)
+	}
+	if m.ReceiverType != nil {
+		m.ReceiverType.required(r)
+	}
+	if m.TypeTable != nil {
+		m.TypeTable.required(r)
+	}
+	if m.Contract != nil {
+		m.Contract.required(r)
+	}
+	if m.JvmMethodSignature != nil {
+		m.JvmMethodSignature.required(r)
 	}
 }
 
@@ -1904,7 +1869,7 @@ type JvmFieldSignature struct {
 	Desc Opt[int32] `rs:"desc"`
 }
 
-func (m *JvmFieldSignature) decode(r *reader, has *uint32) error {
+func (m *JvmFieldSignature) decode(r *reader) error {
 	for {
 		f, wt, ok, err := r.nextField()
 		if err != nil {
@@ -1935,7 +1900,7 @@ func (m *JvmFieldSignature) decode(r *reader, has *uint32) error {
 	return nil
 }
 
-func (m *JvmFieldSignature) required(r *reader, has uint32) {
+func (m *JvmFieldSignature) required(r *reader) {
 }
 
 // JvmMethodSignature is the message JvmMethodSignature of the schema.
@@ -1944,7 +1909,7 @@ type JvmMethodSignature struct {
 	Desc Opt[int32] `rs:"desc"`
 }
 
-func (m *JvmMethodSignature) decode(r *reader, has *uint32) error {
+func (m *JvmMethodSignature) decode(r *reader) error {
 	for {
 		f, wt, ok, err := r.nextField()
 		if err != nil {
@@ -1975,7 +1940,7 @@ func (m *JvmMethodSignature) decode(r *reader, has *uint32) error {
 	return nil
 }
 
-func (m *JvmMethodSignature) required(r *reader, has uint32) {
+func (m *JvmMethodSignature) required(r *reader) {
 }
 
 // JvmPropertySignature is the message JvmPropertySignature of the schema.
@@ -1987,12 +1952,7 @@ type JvmPropertySignature struct {
 	DelegateMethod  *JvmMethodSignature `rs:"delegate_method"`
 }
 
-func (m *JvmPropertySignature) decode(r *reader, has *uint32) error {
-	var hField uint32
-	var hSyntheticMethod uint32
-	var hGetter uint32
-	var hSetter uint32
-	var hDelegateMethod uint32
+func (m *JvmPropertySignature) decode(r *reader) error {
 	for {
 		f, wt, ok, err := r.nextField()
 		if err != nil {
@@ -2010,7 +1970,7 @@ func (m *JvmPropertySignature) decode(r *reader, has *uint32) error {
 			if m.Field == nil {
 				m.Field = new(JvmFieldSignature)
 			}
-			if err := m.Field.decode(&sub, &hField); err != nil {
+			if err := m.Field.decode(&sub); err != nil {
 				return err
 			}
 		case f == 2 && wt == LEN:
@@ -2021,7 +1981,7 @@ func (m *JvmPropertySignature) decode(r *reader, has *uint32) error {
 			if m.SyntheticMethod == nil {
 				m.SyntheticMethod = new(JvmMethodSignature)
 			}
-			if err := m.SyntheticMethod.decode(&sub, &hSyntheticMethod); err != nil {
+			if err := m.SyntheticMethod.decode(&sub); err != nil {
 				return err
 			}
 		case f == 3 && wt == LEN:
@@ -2032,7 +1992,7 @@ func (m *JvmPropertySignature) decode(r *reader, has *uint32) error {
 			if m.Getter == nil {
 				m.Getter = new(JvmMethodSignature)
 			}
-			if err := m.Getter.decode(&sub, &hGetter); err != nil {
+			if err := m.Getter.decode(&sub); err != nil {
 				return err
 			}
 		case f == 4 && wt == LEN:
@@ -2043,7 +2003,7 @@ func (m *JvmPropertySignature) decode(r *reader, has *uint32) error {
 			if m.Setter == nil {
 				m.Setter = new(JvmMethodSignature)
 			}
-			if err := m.Setter.decode(&sub, &hSetter); err != nil {
+			if err := m.Setter.decode(&sub); err != nil {
 				return err
 			}
 		case f == 5 && wt == LEN:
@@ -2054,7 +2014,7 @@ func (m *JvmPropertySignature) decode(r *reader, has *uint32) error {
 			if m.DelegateMethod == nil {
 				m.DelegateMethod = new(JvmMethodSignature)
 			}
-			if err := m.DelegateMethod.decode(&sub, &hDelegateMethod); err != nil {
+			if err := m.DelegateMethod.decode(&sub); err != nil {
 				return err
 			}
 		default:
@@ -2063,25 +2023,25 @@ func (m *JvmPropertySignature) decode(r *reader, has *uint32) error {
 			}
 		}
 	}
-	if m.Field != nil {
-		m.Field.required(r, hField)
-	}
-	if m.SyntheticMethod != nil {
-		m.SyntheticMethod.required(r, hSyntheticMethod)
-	}
-	if m.Getter != nil {
-		m.Getter.required(r, hGetter)
-	}
-	if m.Setter != nil {
-		m.Setter.required(r, hSetter)
-	}
-	if m.DelegateMethod != nil {
-		m.DelegateMethod.required(r, hDelegateMethod)
-	}
 	return nil
 }
 
-func (m *JvmPropertySignature) required(r *reader, has uint32) {
+func (m *JvmPropertySignature) required(r *reader) {
+	if m.Field != nil {
+		m.Field.required(r)
+	}
+	if m.SyntheticMethod != nil {
+		m.SyntheticMethod.required(r)
+	}
+	if m.Getter != nil {
+		m.Getter.required(r)
+	}
+	if m.Setter != nil {
+		m.Setter.required(r)
+	}
+	if m.DelegateMethod != nil {
+		m.DelegateMethod.required(r)
+	}
 }
 
 // Module is the message Module of the schema.
@@ -2095,9 +2055,7 @@ type Module struct {
 	OptionalAnnotationClass []Class             `rs:"optional_annotation_class"`
 }
 
-func (m *Module) decode(r *reader, has *uint32) error {
-	var hStringTable uint32
-	var hQualifiedNameTable uint32
+func (m *Module) decode(r *reader) error {
 	for {
 		f, wt, ok, err := r.nextField()
 		if err != nil {
@@ -2114,11 +2072,10 @@ func (m *Module) decode(r *reader, has *uint32) error {
 			}
 			m.PackageParts = append(m.PackageParts, PackagePartsProto{})
 			v := &m.PackageParts[len(m.PackageParts)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		case f == 2 && wt == LEN:
 			sub, err := r.enter()
 			if err != nil {
@@ -2126,11 +2083,10 @@ func (m *Module) decode(r *reader, has *uint32) error {
 			}
 			m.MetadataParts = append(m.MetadataParts, PackagePartsProto{})
 			v := &m.MetadataParts[len(m.MetadataParts)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		case f == 3 && wt == LEN:
 			v, err := r.string()
 			if err != nil {
@@ -2145,7 +2101,7 @@ func (m *Module) decode(r *reader, has *uint32) error {
 			if m.StringTable == nil {
 				m.StringTable = new(StringTable)
 			}
-			if err := m.StringTable.decode(&sub, &hStringTable); err != nil {
+			if err := m.StringTable.decode(&sub); err != nil {
 				return err
 			}
 		case f == 5 && wt == LEN:
@@ -2156,7 +2112,7 @@ func (m *Module) decode(r *reader, has *uint32) error {
 			if m.QualifiedNameTable == nil {
 				m.QualifiedNameTable = new(QualifiedNameTable)
 			}
-			if err := m.QualifiedNameTable.decode(&sub, &hQualifiedNameTable); err != nil {
+			if err := m.QualifiedNameTable.decode(&sub); err != nil {
 				return err
 			}
 		case f == 6 && wt == LEN:
@@ -2166,11 +2122,10 @@ func (m *Module) decode(r *reader, has *uint32) error {
 			}
 			m.Annotation = append(m.Annotation, Annotation{})
 			v := &m.Annotation[len(m.Annotation)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		case f == 16 && wt == LEN:
 			sub, err := r.enter()
 			if err != nil {
@@ -2178,27 +2133,26 @@ func (m *Module) decode(r *reader, has *uint32) error {
 			}
 			m.OptionalAnnotationClass = append(m.OptionalAnnotationClass, Class{})
 			v := &m.OptionalAnnotationClass[len(m.OptionalAnnotationClass)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		default:
 			if err := r.skip(wt, f); err != nil {
 				return err
 			}
 		}
 	}
-	if m.StringTable != nil {
-		m.StringTable.required(r, hStringTable)
-	}
-	if m.QualifiedNameTable != nil {
-		m.QualifiedNameTable.required(r, hQualifiedNameTable)
-	}
 	return nil
 }
 
-func (m *Module) required(r *reader, has uint32) {
+func (m *Module) required(r *reader) {
+	if m.StringTable != nil {
+		m.StringTable.required(r)
+	}
+	if m.QualifiedNameTable != nil {
+		m.QualifiedNameTable.required(r)
+	}
 }
 
 // Package is the message Package of the schema.
@@ -2213,9 +2167,7 @@ type Package struct {
 	BuiltinsPackageFqName   Opt[int32]               `rs:"builtins_package_fq_name"`
 }
 
-func (m *Package) decode(r *reader, has *uint32) error {
-	var hTypeTable uint32
-	var hVersionRequirementTable uint32
+func (m *Package) decode(r *reader) error {
 	for {
 		f, wt, ok, err := r.nextField()
 		if err != nil {
@@ -2232,11 +2184,10 @@ func (m *Package) decode(r *reader, has *uint32) error {
 			}
 			m.Function = append(m.Function, Function{})
 			v := &m.Function[len(m.Function)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		case f == 4 && wt == LEN:
 			sub, err := r.enter()
 			if err != nil {
@@ -2244,11 +2195,10 @@ func (m *Package) decode(r *reader, has *uint32) error {
 			}
 			m.Property = append(m.Property, Property{})
 			v := &m.Property[len(m.Property)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		case f == 5 && wt == LEN:
 			sub, err := r.enter()
 			if err != nil {
@@ -2256,11 +2206,10 @@ func (m *Package) decode(r *reader, has *uint32) error {
 			}
 			m.TypeAlias = append(m.TypeAlias, TypeAlias{})
 			v := &m.TypeAlias[len(m.TypeAlias)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		case f == 30 && wt == LEN:
 			sub, err := r.enter()
 			if err != nil {
@@ -2269,7 +2218,7 @@ func (m *Package) decode(r *reader, has *uint32) error {
 			if m.TypeTable == nil {
 				m.TypeTable = new(TypeTable)
 			}
-			if err := m.TypeTable.decode(&sub, &hTypeTable); err != nil {
+			if err := m.TypeTable.decode(&sub); err != nil {
 				return err
 			}
 		case f == 32 && wt == LEN:
@@ -2280,7 +2229,7 @@ func (m *Package) decode(r *reader, has *uint32) error {
 			if m.VersionRequirementTable == nil {
 				m.VersionRequirementTable = new(VersionRequirementTable)
 			}
-			if err := m.VersionRequirementTable.decode(&sub, &hVersionRequirementTable); err != nil {
+			if err := m.VersionRequirementTable.decode(&sub); err != nil {
 				return err
 			}
 		case f == 101 && wt == VARINT:
@@ -2296,11 +2245,10 @@ func (m *Package) decode(r *reader, has *uint32) error {
 			}
 			m.JvmPackageLocalVariable = append(m.JvmPackageLocalVariable, Property{})
 			v := &m.JvmPackageLocalVariable[len(m.JvmPackageLocalVariable)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		case f == 151 && wt == VARINT:
 			v, err := r.int32()
 			if err != nil {
@@ -2313,16 +2261,16 @@ func (m *Package) decode(r *reader, has *uint32) error {
 			}
 		}
 	}
-	if m.TypeTable != nil {
-		m.TypeTable.required(r, hTypeTable)
-	}
-	if m.VersionRequirementTable != nil {
-		m.VersionRequirementTable.required(r, hVersionRequirementTable)
-	}
 	return nil
 }
 
-func (m *Package) required(r *reader, has uint32) {
+func (m *Package) required(r *reader) {
+	if m.TypeTable != nil {
+		m.TypeTable.required(r)
+	}
+	if m.VersionRequirementTable != nil {
+		m.VersionRequirementTable.required(r)
+	}
 }
 
 // PackageFragment is the message PackageFragment of the schema.
@@ -2334,10 +2282,7 @@ type PackageFragment struct {
 	FileAnnotation []Annotation        `rs:"file_annotation"`
 }
 
-func (m *PackageFragment) decode(r *reader, has *uint32) error {
-	var hStrings uint32
-	var hQualifiedNames uint32
-	var hPackage uint32
+func (m *PackageFragment) decode(r *reader) error {
 	for {
 		f, wt, ok, err := r.nextField()
 		if err != nil {
@@ -2355,7 +2300,7 @@ func (m *PackageFragment) decode(r *reader, has *uint32) error {
 			if m.Strings == nil {
 				m.Strings = new(StringTable)
 			}
-			if err := m.Strings.decode(&sub, &hStrings); err != nil {
+			if err := m.Strings.decode(&sub); err != nil {
 				return err
 			}
 		case f == 2 && wt == LEN:
@@ -2366,7 +2311,7 @@ func (m *PackageFragment) decode(r *reader, has *uint32) error {
 			if m.QualifiedNames == nil {
 				m.QualifiedNames = new(QualifiedNameTable)
 			}
-			if err := m.QualifiedNames.decode(&sub, &hQualifiedNames); err != nil {
+			if err := m.QualifiedNames.decode(&sub); err != nil {
 				return err
 			}
 		case f == 3 && wt == LEN:
@@ -2377,7 +2322,7 @@ func (m *PackageFragment) decode(r *reader, has *uint32) error {
 			if m.Package == nil {
 				m.Package = new(Package)
 			}
-			if err := m.Package.decode(&sub, &hPackage); err != nil {
+			if err := m.Package.decode(&sub); err != nil {
 				return err
 			}
 		case f == 4 && wt == LEN:
@@ -2387,11 +2332,10 @@ func (m *PackageFragment) decode(r *reader, has *uint32) error {
 			}
 			m.Class = append(m.Class, Class{})
 			v := &m.Class[len(m.Class)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		case f == 5 && wt == LEN:
 			sub, err := r.enter()
 			if err != nil {
@@ -2399,30 +2343,29 @@ func (m *PackageFragment) decode(r *reader, has *uint32) error {
 			}
 			m.FileAnnotation = append(m.FileAnnotation, Annotation{})
 			v := &m.FileAnnotation[len(m.FileAnnotation)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		default:
 			if err := r.skip(wt, f); err != nil {
 				return err
 			}
 		}
 	}
-	if m.Strings != nil {
-		m.Strings.required(r, hStrings)
-	}
-	if m.QualifiedNames != nil {
-		m.QualifiedNames.required(r, hQualifiedNames)
-	}
-	if m.Package != nil {
-		m.Package.required(r, hPackage)
-	}
 	return nil
 }
 
-func (m *PackageFragment) required(r *reader, has uint32) {
+func (m *PackageFragment) required(r *reader) {
+	if m.Strings != nil {
+		m.Strings.required(r)
+	}
+	if m.QualifiedNames != nil {
+		m.QualifiedNames.required(r)
+	}
+	if m.Package != nil {
+		m.Package.required(r)
+	}
 }
 
 // PackagePartsProto is the message PackageParts of the schema.
@@ -2434,9 +2377,11 @@ type PackagePartsProto struct {
 	ClassWithJvmPackageNameShortName                  []string `rs:"class_with_jvm_package_name_short_name"`
 	ClassWithJvmPackageNameMultifileFacadeShortNameId []int32  `rs:"class_with_jvm_package_name_multifile_facade_short_name_id"`
 	ClassWithJvmPackageNamePackageId                  []int32  `rs:"class_with_jvm_package_name_package_id"`
+	// present has a bit per required field seen, across merged occurrences.
+	present uint32
 }
 
-func (m *PackagePartsProto) decode(r *reader, has *uint32) error {
+func (m *PackagePartsProto) decode(r *reader) error {
 	for {
 		f, wt, ok, err := r.nextField()
 		if err != nil {
@@ -2452,7 +2397,7 @@ func (m *PackagePartsProto) decode(r *reader, has *uint32) error {
 				return err
 			}
 			m.PackageFqName = v
-			*has |= 1
+			m.present |= 1
 		case f == 2 && wt == LEN:
 			v, err := r.string()
 			if err != nil {
@@ -2492,8 +2437,8 @@ func (m *PackagePartsProto) decode(r *reader, has *uint32) error {
 	return nil
 }
 
-func (m *PackagePartsProto) required(r *reader, has uint32) {
-	if has&1 == 0 {
+func (m *PackagePartsProto) required(r *reader) {
+	if m.present&1 == 0 {
 		r.missing("PackagePartsProto.package_fq_name")
 	}
 }
@@ -2530,16 +2475,11 @@ type Property struct {
 	BuiltinsCompileTimeValue         *AnnotationValue      `rs:"builtins_compile_time_value"`
 	BuiltinsPropertyGetterAnnotation []Annotation          `rs:"builtins_property_getter_annotation"`
 	BuiltinsPropertySetterAnnotation []Annotation          `rs:"builtins_property_setter_annotation"`
+	// present has a bit per required field seen, across merged occurrences.
+	present uint32
 }
 
-func (m *Property) decode(r *reader, has *uint32) error {
-	var hReturnType uint32
-	var hReceiverType uint32
-	var hSetterValueParameter uint32
-	var hGetterContract uint32
-	var hSetterContract uint32
-	var hJvmPropertySignature uint32
-	var hBuiltinsCompileTimeValue uint32
+func (m *Property) decode(r *reader) error {
 	for {
 		f, wt, ok, err := r.nextField()
 		if err != nil {
@@ -2561,7 +2501,7 @@ func (m *Property) decode(r *reader, has *uint32) error {
 				return err
 			}
 			m.Name = v
-			*has |= 1
+			m.present |= 1
 		case f == 3 && wt == LEN:
 			sub, err := r.enter()
 			if err != nil {
@@ -2570,7 +2510,7 @@ func (m *Property) decode(r *reader, has *uint32) error {
 			if m.ReturnType == nil {
 				m.ReturnType = r.newType()
 			}
-			if err := m.ReturnType.decode(&sub, &hReturnType); err != nil {
+			if err := m.ReturnType.decode(&sub); err != nil {
 				return err
 			}
 		case f == 4 && wt == LEN:
@@ -2580,11 +2520,10 @@ func (m *Property) decode(r *reader, has *uint32) error {
 			}
 			m.TypeParameter = append(m.TypeParameter, TypeParameter{})
 			v := &m.TypeParameter[len(m.TypeParameter)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		case f == 5 && wt == LEN:
 			sub, err := r.enter()
 			if err != nil {
@@ -2593,7 +2532,7 @@ func (m *Property) decode(r *reader, has *uint32) error {
 			if m.ReceiverType == nil {
 				m.ReceiverType = r.newType()
 			}
-			if err := m.ReceiverType.decode(&sub, &hReceiverType); err != nil {
+			if err := m.ReceiverType.decode(&sub); err != nil {
 				return err
 			}
 		case f == 6 && wt == LEN:
@@ -2604,7 +2543,7 @@ func (m *Property) decode(r *reader, has *uint32) error {
 			if m.SetterValueParameter == nil {
 				m.SetterValueParameter = new(ValueParameter)
 			}
-			if err := m.SetterValueParameter.decode(&sub, &hSetterValueParameter); err != nil {
+			if err := m.SetterValueParameter.decode(&sub); err != nil {
 				return err
 			}
 		case f == 7 && wt == VARINT:
@@ -2644,11 +2583,10 @@ func (m *Property) decode(r *reader, has *uint32) error {
 			}
 			m.ContextReceiverType = append(m.ContextReceiverType, Type{})
 			v := &m.ContextReceiverType[len(m.ContextReceiverType)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		case f == 13 && (wt == VARINT || wt == LEN):
 			if err := r.repeatedInt32(wt, &m.ContextReceiverTypeId); err != nil {
 				return err
@@ -2660,11 +2598,10 @@ func (m *Property) decode(r *reader, has *uint32) error {
 			}
 			m.Annotation = append(m.Annotation, Annotation{})
 			v := &m.Annotation[len(m.Annotation)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		case f == 15 && wt == LEN:
 			sub, err := r.enter()
 			if err != nil {
@@ -2672,11 +2609,10 @@ func (m *Property) decode(r *reader, has *uint32) error {
 			}
 			m.GetterAnnotation = append(m.GetterAnnotation, Annotation{})
 			v := &m.GetterAnnotation[len(m.GetterAnnotation)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		case f == 16 && wt == LEN:
 			sub, err := r.enter()
 			if err != nil {
@@ -2684,11 +2620,10 @@ func (m *Property) decode(r *reader, has *uint32) error {
 			}
 			m.SetterAnnotation = append(m.SetterAnnotation, Annotation{})
 			v := &m.SetterAnnotation[len(m.SetterAnnotation)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		case f == 17 && wt == LEN:
 			sub, err := r.enter()
 			if err != nil {
@@ -2696,11 +2631,10 @@ func (m *Property) decode(r *reader, has *uint32) error {
 			}
 			m.ContextParameter = append(m.ContextParameter, ValueParameter{})
 			v := &m.ContextParameter[len(m.ContextParameter)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		case f == 31 && (wt == VARINT || wt == LEN):
 			if err := r.repeatedInt32(wt, &m.VersionRequirement); err != nil {
 				return err
@@ -2712,11 +2646,10 @@ func (m *Property) decode(r *reader, has *uint32) error {
 			}
 			m.CompilerPluginData = append(m.CompilerPluginData, CompilerPluginData{})
 			v := &m.CompilerPluginData[len(m.CompilerPluginData)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		case f == 33 && wt == LEN:
 			sub, err := r.enter()
 			if err != nil {
@@ -2724,11 +2657,10 @@ func (m *Property) decode(r *reader, has *uint32) error {
 			}
 			m.ExtensionReceiverAnnotation = append(m.ExtensionReceiverAnnotation, Annotation{})
 			v := &m.ExtensionReceiverAnnotation[len(m.ExtensionReceiverAnnotation)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		case f == 34 && wt == LEN:
 			sub, err := r.enter()
 			if err != nil {
@@ -2736,11 +2668,10 @@ func (m *Property) decode(r *reader, has *uint32) error {
 			}
 			m.BackingFieldAnnotation = append(m.BackingFieldAnnotation, Annotation{})
 			v := &m.BackingFieldAnnotation[len(m.BackingFieldAnnotation)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		case f == 35 && wt == LEN:
 			sub, err := r.enter()
 			if err != nil {
@@ -2748,11 +2679,10 @@ func (m *Property) decode(r *reader, has *uint32) error {
 			}
 			m.DelegateFieldAnnotation = append(m.DelegateFieldAnnotation, Annotation{})
 			v := &m.DelegateFieldAnnotation[len(m.DelegateFieldAnnotation)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		case f == 40 && wt == LEN:
 			sub, err := r.enter()
 			if err != nil {
@@ -2761,7 +2691,7 @@ func (m *Property) decode(r *reader, has *uint32) error {
 			if m.GetterContract == nil {
 				m.GetterContract = new(Contract)
 			}
-			if err := m.GetterContract.decode(&sub, &hGetterContract); err != nil {
+			if err := m.GetterContract.decode(&sub); err != nil {
 				return err
 			}
 		case f == 41 && wt == LEN:
@@ -2772,7 +2702,7 @@ func (m *Property) decode(r *reader, has *uint32) error {
 			if m.SetterContract == nil {
 				m.SetterContract = new(Contract)
 			}
-			if err := m.SetterContract.decode(&sub, &hSetterContract); err != nil {
+			if err := m.SetterContract.decode(&sub); err != nil {
 				return err
 			}
 		case f == 100 && wt == LEN:
@@ -2783,7 +2713,7 @@ func (m *Property) decode(r *reader, has *uint32) error {
 			if m.JvmPropertySignature == nil {
 				m.JvmPropertySignature = new(JvmPropertySignature)
 			}
-			if err := m.JvmPropertySignature.decode(&sub, &hJvmPropertySignature); err != nil {
+			if err := m.JvmPropertySignature.decode(&sub); err != nil {
 				return err
 			}
 		case f == 101 && wt == VARINT:
@@ -2799,11 +2729,10 @@ func (m *Property) decode(r *reader, has *uint32) error {
 			}
 			m.BuiltinsPropertyAnnotation = append(m.BuiltinsPropertyAnnotation, Annotation{})
 			v := &m.BuiltinsPropertyAnnotation[len(m.BuiltinsPropertyAnnotation)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		case f == 151 && wt == LEN:
 			sub, err := r.enter()
 			if err != nil {
@@ -2812,7 +2741,7 @@ func (m *Property) decode(r *reader, has *uint32) error {
 			if m.BuiltinsCompileTimeValue == nil {
 				m.BuiltinsCompileTimeValue = new(AnnotationValue)
 			}
-			if err := m.BuiltinsCompileTimeValue.decode(&sub, &hBuiltinsCompileTimeValue); err != nil {
+			if err := m.BuiltinsCompileTimeValue.decode(&sub); err != nil {
 				return err
 			}
 		case f == 152 && wt == LEN:
@@ -2822,11 +2751,10 @@ func (m *Property) decode(r *reader, has *uint32) error {
 			}
 			m.BuiltinsPropertyGetterAnnotation = append(m.BuiltinsPropertyGetterAnnotation, Annotation{})
 			v := &m.BuiltinsPropertyGetterAnnotation[len(m.BuiltinsPropertyGetterAnnotation)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		case f == 153 && wt == LEN:
 			sub, err := r.enter()
 			if err != nil {
@@ -2834,44 +2762,43 @@ func (m *Property) decode(r *reader, has *uint32) error {
 			}
 			m.BuiltinsPropertySetterAnnotation = append(m.BuiltinsPropertySetterAnnotation, Annotation{})
 			v := &m.BuiltinsPropertySetterAnnotation[len(m.BuiltinsPropertySetterAnnotation)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		default:
 			if err := r.skip(wt, f); err != nil {
 				return err
 			}
 		}
 	}
-	if m.ReturnType != nil {
-		m.ReturnType.required(r, hReturnType)
-	}
-	if m.ReceiverType != nil {
-		m.ReceiverType.required(r, hReceiverType)
-	}
-	if m.SetterValueParameter != nil {
-		m.SetterValueParameter.required(r, hSetterValueParameter)
-	}
-	if m.GetterContract != nil {
-		m.GetterContract.required(r, hGetterContract)
-	}
-	if m.SetterContract != nil {
-		m.SetterContract.required(r, hSetterContract)
-	}
-	if m.JvmPropertySignature != nil {
-		m.JvmPropertySignature.required(r, hJvmPropertySignature)
-	}
-	if m.BuiltinsCompileTimeValue != nil {
-		m.BuiltinsCompileTimeValue.required(r, hBuiltinsCompileTimeValue)
-	}
 	return nil
 }
 
-func (m *Property) required(r *reader, has uint32) {
-	if has&1 == 0 {
+func (m *Property) required(r *reader) {
+	if m.present&1 == 0 {
 		r.missing("Property.name")
+	}
+	if m.ReturnType != nil {
+		m.ReturnType.required(r)
+	}
+	if m.ReceiverType != nil {
+		m.ReceiverType.required(r)
+	}
+	if m.SetterValueParameter != nil {
+		m.SetterValueParameter.required(r)
+	}
+	if m.GetterContract != nil {
+		m.GetterContract.required(r)
+	}
+	if m.SetterContract != nil {
+		m.SetterContract.required(r)
+	}
+	if m.JvmPropertySignature != nil {
+		m.JvmPropertySignature.required(r)
+	}
+	if m.BuiltinsCompileTimeValue != nil {
+		m.BuiltinsCompileTimeValue.required(r)
 	}
 }
 
@@ -2904,9 +2831,11 @@ type QualifiedName struct {
 	ParentQualifiedName Opt[int32]             `rs:"parent_qualified_name"`
 	ShortName           int32                  `rs:"short_name"`
 	Kind                Opt[QualifiedNameKind] `rs:"kind"`
+	// present has a bit per required field seen, across merged occurrences.
+	present uint32
 }
 
-func (m *QualifiedName) decode(r *reader, has *uint32) error {
+func (m *QualifiedName) decode(r *reader) error {
 	for {
 		f, wt, ok, err := r.nextField()
 		if err != nil {
@@ -2928,7 +2857,7 @@ func (m *QualifiedName) decode(r *reader, has *uint32) error {
 				return err
 			}
 			m.ShortName = v
-			*has |= 1
+			m.present |= 1
 		case f == 3 && wt == VARINT:
 			v, err := r.int32()
 			if err != nil {
@@ -2946,8 +2875,8 @@ func (m *QualifiedName) decode(r *reader, has *uint32) error {
 	return nil
 }
 
-func (m *QualifiedName) required(r *reader, has uint32) {
-	if has&1 == 0 {
+func (m *QualifiedName) required(r *reader) {
+	if m.present&1 == 0 {
 		r.missing("QualifiedName.short_name")
 	}
 }
@@ -2973,7 +2902,7 @@ type QualifiedNameTable struct {
 	QualifiedName []QualifiedName `rs:"qualified_name"`
 }
 
-func (m *QualifiedNameTable) decode(r *reader, has *uint32) error {
+func (m *QualifiedNameTable) decode(r *reader) error {
 	for {
 		f, wt, ok, err := r.nextField()
 		if err != nil {
@@ -2990,11 +2919,10 @@ func (m *QualifiedNameTable) decode(r *reader, has *uint32) error {
 			}
 			m.QualifiedName = append(m.QualifiedName, QualifiedName{})
 			v := &m.QualifiedName[len(m.QualifiedName)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		default:
 			if err := r.skip(wt, f); err != nil {
 				return err
@@ -3004,7 +2932,7 @@ func (m *QualifiedNameTable) decode(r *reader, has *uint32) error {
 	return nil
 }
 
-func (m *QualifiedNameTable) required(r *reader, has uint32) {
+func (m *QualifiedNameTable) required(r *reader) {
 }
 
 // StringTable is the message StringTable of the schema.
@@ -3012,7 +2940,7 @@ type StringTable struct {
 	String []string `rs:"string"`
 }
 
-func (m *StringTable) decode(r *reader, has *uint32) error {
+func (m *StringTable) decode(r *reader) error {
 	for {
 		f, wt, ok, err := r.nextField()
 		if err != nil {
@@ -3037,7 +2965,7 @@ func (m *StringTable) decode(r *reader, has *uint32) error {
 	return nil
 }
 
-func (m *StringTable) required(r *reader, has uint32) {
+func (m *StringTable) required(r *reader) {
 }
 
 // StringTableRecord is the message StringTableTypes.Record of the schema.
@@ -3050,7 +2978,7 @@ type StringTableRecord struct {
 	ReplaceChar     []int32                   `rs:"replace_char"`
 }
 
-func (m *StringTableRecord) decode(r *reader, has *uint32) error {
+func (m *StringTableRecord) decode(r *reader) error {
 	for {
 		f, wt, ok, err := r.nextField()
 		if err != nil {
@@ -3103,7 +3031,7 @@ func (m *StringTableRecord) decode(r *reader, has *uint32) error {
 	return nil
 }
 
-func (m *StringTableRecord) required(r *reader, has uint32) {
+func (m *StringTableRecord) required(r *reader) {
 }
 
 // RangeOrDefault is range with the schema default (1).
@@ -3128,7 +3056,7 @@ type StringTableTypes struct {
 	LocalName []int32             `rs:"local_name"`
 }
 
-func (m *StringTableTypes) decode(r *reader, has *uint32) error {
+func (m *StringTableTypes) decode(r *reader) error {
 	for {
 		f, wt, ok, err := r.nextField()
 		if err != nil {
@@ -3145,11 +3073,10 @@ func (m *StringTableTypes) decode(r *reader, has *uint32) error {
 			}
 			m.Record = append(m.Record, StringTableRecord{})
 			v := &m.Record[len(m.Record)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		case f == 5 && (wt == VARINT || wt == LEN):
 			if err := r.repeatedInt32(wt, &m.LocalName); err != nil {
 				return err
@@ -3163,7 +3090,7 @@ func (m *StringTableTypes) decode(r *reader, has *uint32) error {
 	return nil
 }
 
-func (m *StringTableTypes) required(r *reader, has uint32) {
+func (m *StringTableTypes) required(r *reader) {
 }
 
 // Type is the message Type of the schema.
@@ -3187,10 +3114,7 @@ type Type struct {
 	BuiltinsTypeAnnotation     []Annotation   `rs:"builtins_type_annotation"`
 }
 
-func (m *Type) decode(r *reader, has *uint32) error {
-	var hFlexibleUpperBound uint32
-	var hOuterType uint32
-	var hAbbreviatedType uint32
+func (m *Type) decode(r *reader) error {
 	for {
 		f, wt, ok, err := r.nextField()
 		if err != nil {
@@ -3213,11 +3137,10 @@ func (m *Type) decode(r *reader, has *uint32) error {
 			}
 			m.Argument = append(m.Argument, TypeArgument{})
 			v := &m.Argument[len(m.Argument)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		case f == 3 && wt == VARINT:
 			v, err := r.bool()
 			if err != nil {
@@ -3238,7 +3161,7 @@ func (m *Type) decode(r *reader, has *uint32) error {
 			if m.FlexibleUpperBound == nil {
 				m.FlexibleUpperBound = r.newType()
 			}
-			if err := m.FlexibleUpperBound.decode(&sub, &hFlexibleUpperBound); err != nil {
+			if err := m.FlexibleUpperBound.decode(&sub); err != nil {
 				return err
 			}
 		case f == 6 && wt == VARINT:
@@ -3273,7 +3196,7 @@ func (m *Type) decode(r *reader, has *uint32) error {
 			if m.OuterType == nil {
 				m.OuterType = r.newType()
 			}
-			if err := m.OuterType.decode(&sub, &hOuterType); err != nil {
+			if err := m.OuterType.decode(&sub); err != nil {
 				return err
 			}
 		case f == 11 && wt == VARINT:
@@ -3296,7 +3219,7 @@ func (m *Type) decode(r *reader, has *uint32) error {
 			if m.AbbreviatedType == nil {
 				m.AbbreviatedType = r.newType()
 			}
-			if err := m.AbbreviatedType.decode(&sub, &hAbbreviatedType); err != nil {
+			if err := m.AbbreviatedType.decode(&sub); err != nil {
 				return err
 			}
 		case f == 14 && wt == VARINT:
@@ -3312,11 +3235,10 @@ func (m *Type) decode(r *reader, has *uint32) error {
 			}
 			m.Annotation = append(m.Annotation, Annotation{})
 			v := &m.Annotation[len(m.Annotation)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		case f == 101 && wt == VARINT:
 			v, err := r.bool()
 			if err != nil {
@@ -3330,30 +3252,29 @@ func (m *Type) decode(r *reader, has *uint32) error {
 			}
 			m.BuiltinsTypeAnnotation = append(m.BuiltinsTypeAnnotation, Annotation{})
 			v := &m.BuiltinsTypeAnnotation[len(m.BuiltinsTypeAnnotation)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		default:
 			if err := r.skip(wt, f); err != nil {
 				return err
 			}
 		}
 	}
-	if m.FlexibleUpperBound != nil {
-		m.FlexibleUpperBound.required(r, hFlexibleUpperBound)
-	}
-	if m.OuterType != nil {
-		m.OuterType.required(r, hOuterType)
-	}
-	if m.AbbreviatedType != nil {
-		m.AbbreviatedType.required(r, hAbbreviatedType)
-	}
 	return nil
 }
 
-func (m *Type) required(r *reader, has uint32) {
+func (m *Type) required(r *reader) {
+	if m.FlexibleUpperBound != nil {
+		m.FlexibleUpperBound.required(r)
+	}
+	if m.OuterType != nil {
+		m.OuterType.required(r)
+	}
+	if m.AbbreviatedType != nil {
+		m.AbbreviatedType.required(r)
+	}
 }
 
 // NullableOrDefault is nullable with the schema default (false).
@@ -3376,11 +3297,11 @@ type TypeAlias struct {
 	Annotation         []Annotation         `rs:"annotation"`
 	VersionRequirement []int32              `rs:"version_requirement"`
 	CompilerPluginData []CompilerPluginData `rs:"compiler_plugin_data"`
+	// present has a bit per required field seen, across merged occurrences.
+	present uint32
 }
 
-func (m *TypeAlias) decode(r *reader, has *uint32) error {
-	var hUnderlyingType uint32
-	var hExpandedType uint32
+func (m *TypeAlias) decode(r *reader) error {
 	for {
 		f, wt, ok, err := r.nextField()
 		if err != nil {
@@ -3402,7 +3323,7 @@ func (m *TypeAlias) decode(r *reader, has *uint32) error {
 				return err
 			}
 			m.Name = v
-			*has |= 1
+			m.present |= 1
 		case f == 3 && wt == LEN:
 			sub, err := r.enter()
 			if err != nil {
@@ -3410,11 +3331,10 @@ func (m *TypeAlias) decode(r *reader, has *uint32) error {
 			}
 			m.TypeParameter = append(m.TypeParameter, TypeParameter{})
 			v := &m.TypeParameter[len(m.TypeParameter)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		case f == 4 && wt == LEN:
 			sub, err := r.enter()
 			if err != nil {
@@ -3423,7 +3343,7 @@ func (m *TypeAlias) decode(r *reader, has *uint32) error {
 			if m.UnderlyingType == nil {
 				m.UnderlyingType = r.newType()
 			}
-			if err := m.UnderlyingType.decode(&sub, &hUnderlyingType); err != nil {
+			if err := m.UnderlyingType.decode(&sub); err != nil {
 				return err
 			}
 		case f == 5 && wt == VARINT:
@@ -3440,7 +3360,7 @@ func (m *TypeAlias) decode(r *reader, has *uint32) error {
 			if m.ExpandedType == nil {
 				m.ExpandedType = r.newType()
 			}
-			if err := m.ExpandedType.decode(&sub, &hExpandedType); err != nil {
+			if err := m.ExpandedType.decode(&sub); err != nil {
 				return err
 			}
 		case f == 7 && wt == VARINT:
@@ -3456,11 +3376,10 @@ func (m *TypeAlias) decode(r *reader, has *uint32) error {
 			}
 			m.Annotation = append(m.Annotation, Annotation{})
 			v := &m.Annotation[len(m.Annotation)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		case f == 31 && (wt == VARINT || wt == LEN):
 			if err := r.repeatedInt32(wt, &m.VersionRequirement); err != nil {
 				return err
@@ -3472,29 +3391,28 @@ func (m *TypeAlias) decode(r *reader, has *uint32) error {
 			}
 			m.CompilerPluginData = append(m.CompilerPluginData, CompilerPluginData{})
 			v := &m.CompilerPluginData[len(m.CompilerPluginData)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		default:
 			if err := r.skip(wt, f); err != nil {
 				return err
 			}
 		}
 	}
-	if m.UnderlyingType != nil {
-		m.UnderlyingType.required(r, hUnderlyingType)
-	}
-	if m.ExpandedType != nil {
-		m.ExpandedType.required(r, hExpandedType)
-	}
 	return nil
 }
 
-func (m *TypeAlias) required(r *reader, has uint32) {
-	if has&1 == 0 {
+func (m *TypeAlias) required(r *reader) {
+	if m.present&1 == 0 {
 		r.missing("TypeAlias.name")
+	}
+	if m.UnderlyingType != nil {
+		m.UnderlyingType.required(r)
+	}
+	if m.ExpandedType != nil {
+		m.ExpandedType.required(r)
 	}
 }
 
@@ -3513,8 +3431,7 @@ type TypeArgument struct {
 	TypeId     Opt[int32]      `rs:"type_id"`
 }
 
-func (m *TypeArgument) decode(r *reader, has *uint32) error {
-	var hType uint32
+func (m *TypeArgument) decode(r *reader) error {
 	for {
 		f, wt, ok, err := r.nextField()
 		if err != nil {
@@ -3540,7 +3457,7 @@ func (m *TypeArgument) decode(r *reader, has *uint32) error {
 			if m.Type == nil {
 				m.Type = r.newType()
 			}
-			if err := m.Type.decode(&sub, &hType); err != nil {
+			if err := m.Type.decode(&sub); err != nil {
 				return err
 			}
 		case f == 3 && wt == VARINT:
@@ -3555,13 +3472,13 @@ func (m *TypeArgument) decode(r *reader, has *uint32) error {
 			}
 		}
 	}
-	if m.Type != nil {
-		m.Type.required(r, hType)
-	}
 	return nil
 }
 
-func (m *TypeArgument) required(r *reader, has uint32) {
+func (m *TypeArgument) required(r *reader) {
+	if m.Type != nil {
+		m.Type.required(r)
+	}
 }
 
 // ProjectionOrDefault is projection with the schema default (INV).
@@ -3582,9 +3499,11 @@ type TypeParameter struct {
 	UpperBoundId                    []int32       `rs:"upper_bound_id"`
 	Annotation                      []Annotation  `rs:"annotation"`
 	BuiltinsTypeParameterAnnotation []Annotation  `rs:"builtins_type_parameter_annotation"`
+	// present has a bit per required field seen, across merged occurrences.
+	present uint32
 }
 
-func (m *TypeParameter) decode(r *reader, has *uint32) error {
+func (m *TypeParameter) decode(r *reader) error {
 	for {
 		f, wt, ok, err := r.nextField()
 		if err != nil {
@@ -3600,14 +3519,14 @@ func (m *TypeParameter) decode(r *reader, has *uint32) error {
 				return err
 			}
 			m.Id = v
-			*has |= 1
+			m.present |= 1
 		case f == 2 && wt == VARINT:
 			v, err := r.int32()
 			if err != nil {
 				return err
 			}
 			m.Name = v
-			*has |= 2
+			m.present |= 2
 		case f == 3 && wt == VARINT:
 			v, err := r.bool()
 			if err != nil {
@@ -3629,11 +3548,10 @@ func (m *TypeParameter) decode(r *reader, has *uint32) error {
 			}
 			m.UpperBound = append(m.UpperBound, Type{})
 			v := &m.UpperBound[len(m.UpperBound)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		case f == 6 && (wt == VARINT || wt == LEN):
 			if err := r.repeatedInt32(wt, &m.UpperBoundId); err != nil {
 				return err
@@ -3645,11 +3563,10 @@ func (m *TypeParameter) decode(r *reader, has *uint32) error {
 			}
 			m.Annotation = append(m.Annotation, Annotation{})
 			v := &m.Annotation[len(m.Annotation)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		case f == 150 && wt == LEN:
 			sub, err := r.enter()
 			if err != nil {
@@ -3657,11 +3574,10 @@ func (m *TypeParameter) decode(r *reader, has *uint32) error {
 			}
 			m.BuiltinsTypeParameterAnnotation = append(m.BuiltinsTypeParameterAnnotation, Annotation{})
 			v := &m.BuiltinsTypeParameterAnnotation[len(m.BuiltinsTypeParameterAnnotation)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		default:
 			if err := r.skip(wt, f); err != nil {
 				return err
@@ -3671,11 +3587,11 @@ func (m *TypeParameter) decode(r *reader, has *uint32) error {
 	return nil
 }
 
-func (m *TypeParameter) required(r *reader, has uint32) {
-	if has&1 == 0 {
+func (m *TypeParameter) required(r *reader) {
+	if m.present&1 == 0 {
 		r.missing("TypeParameter.id")
 	}
-	if has&2 == 0 {
+	if m.present&2 == 0 {
 		r.missing("TypeParameter.name")
 	}
 }
@@ -3702,7 +3618,7 @@ type TypeTable struct {
 	FirstNullable Opt[int32] `rs:"first_nullable"`
 }
 
-func (m *TypeTable) decode(r *reader, has *uint32) error {
+func (m *TypeTable) decode(r *reader) error {
 	for {
 		f, wt, ok, err := r.nextField()
 		if err != nil {
@@ -3719,11 +3635,10 @@ func (m *TypeTable) decode(r *reader, has *uint32) error {
 			}
 			m.Type = append(m.Type, Type{})
 			v := &m.Type[len(m.Type)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		case f == 2 && wt == VARINT:
 			v, err := r.int32()
 			if err != nil {
@@ -3739,7 +3654,7 @@ func (m *TypeTable) decode(r *reader, has *uint32) error {
 	return nil
 }
 
-func (m *TypeTable) required(r *reader, has uint32) {
+func (m *TypeTable) required(r *reader) {
 }
 
 // FirstNullableOrDefault is first_nullable with the schema default (-1).
@@ -3761,12 +3676,11 @@ type ValueParameter struct {
 	Annotation                      []Annotation     `rs:"annotation"`
 	AnnotationParameterDefaultValue *AnnotationValue `rs:"annotation_parameter_default_value"`
 	BuiltinsParameterAnnotation     []Annotation     `rs:"builtins_parameter_annotation"`
+	// present has a bit per required field seen, across merged occurrences.
+	present uint32
 }
 
-func (m *ValueParameter) decode(r *reader, has *uint32) error {
-	var hType uint32
-	var hVarargElementType uint32
-	var hAnnotationParameterDefaultValue uint32
+func (m *ValueParameter) decode(r *reader) error {
 	for {
 		f, wt, ok, err := r.nextField()
 		if err != nil {
@@ -3788,7 +3702,7 @@ func (m *ValueParameter) decode(r *reader, has *uint32) error {
 				return err
 			}
 			m.Name = v
-			*has |= 1
+			m.present |= 1
 		case f == 3 && wt == LEN:
 			sub, err := r.enter()
 			if err != nil {
@@ -3797,7 +3711,7 @@ func (m *ValueParameter) decode(r *reader, has *uint32) error {
 			if m.Type == nil {
 				m.Type = r.newType()
 			}
-			if err := m.Type.decode(&sub, &hType); err != nil {
+			if err := m.Type.decode(&sub); err != nil {
 				return err
 			}
 		case f == 4 && wt == LEN:
@@ -3808,7 +3722,7 @@ func (m *ValueParameter) decode(r *reader, has *uint32) error {
 			if m.VarargElementType == nil {
 				m.VarargElementType = r.newType()
 			}
-			if err := m.VarargElementType.decode(&sub, &hVarargElementType); err != nil {
+			if err := m.VarargElementType.decode(&sub); err != nil {
 				return err
 			}
 		case f == 5 && wt == VARINT:
@@ -3830,11 +3744,10 @@ func (m *ValueParameter) decode(r *reader, has *uint32) error {
 			}
 			m.Annotation = append(m.Annotation, Annotation{})
 			v := &m.Annotation[len(m.Annotation)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		case f == 8 && wt == LEN:
 			sub, err := r.enter()
 			if err != nil {
@@ -3843,7 +3756,7 @@ func (m *ValueParameter) decode(r *reader, has *uint32) error {
 			if m.AnnotationParameterDefaultValue == nil {
 				m.AnnotationParameterDefaultValue = new(AnnotationValue)
 			}
-			if err := m.AnnotationParameterDefaultValue.decode(&sub, &hAnnotationParameterDefaultValue); err != nil {
+			if err := m.AnnotationParameterDefaultValue.decode(&sub); err != nil {
 				return err
 			}
 		case f == 150 && wt == LEN:
@@ -3853,32 +3766,31 @@ func (m *ValueParameter) decode(r *reader, has *uint32) error {
 			}
 			m.BuiltinsParameterAnnotation = append(m.BuiltinsParameterAnnotation, Annotation{})
 			v := &m.BuiltinsParameterAnnotation[len(m.BuiltinsParameterAnnotation)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		default:
 			if err := r.skip(wt, f); err != nil {
 				return err
 			}
 		}
 	}
-	if m.Type != nil {
-		m.Type.required(r, hType)
-	}
-	if m.VarargElementType != nil {
-		m.VarargElementType.required(r, hVarargElementType)
-	}
-	if m.AnnotationParameterDefaultValue != nil {
-		m.AnnotationParameterDefaultValue.required(r, hAnnotationParameterDefaultValue)
-	}
 	return nil
 }
 
-func (m *ValueParameter) required(r *reader, has uint32) {
-	if has&1 == 0 {
+func (m *ValueParameter) required(r *reader) {
+	if m.present&1 == 0 {
 		r.missing("ValueParameter.name")
+	}
+	if m.Type != nil {
+		m.Type.required(r)
+	}
+	if m.VarargElementType != nil {
+		m.VarargElementType.required(r)
+	}
+	if m.AnnotationParameterDefaultValue != nil {
+		m.AnnotationParameterDefaultValue.required(r)
 	}
 }
 
@@ -3900,7 +3812,7 @@ type VersionRequirement struct {
 	VersionKind Opt[VersionKind]             `rs:"version_kind"`
 }
 
-func (m *VersionRequirement) decode(r *reader, has *uint32) error {
+func (m *VersionRequirement) decode(r *reader) error {
 	for {
 		f, wt, ok, err := r.nextField()
 		if err != nil {
@@ -3959,7 +3871,7 @@ func (m *VersionRequirement) decode(r *reader, has *uint32) error {
 	return nil
 }
 
-func (m *VersionRequirement) required(r *reader, has uint32) {
+func (m *VersionRequirement) required(r *reader) {
 }
 
 // LevelOrDefault is level with the schema default (ERROR).
@@ -3983,7 +3895,7 @@ type VersionRequirementTable struct {
 	Requirement []VersionRequirement `rs:"requirement"`
 }
 
-func (m *VersionRequirementTable) decode(r *reader, has *uint32) error {
+func (m *VersionRequirementTable) decode(r *reader) error {
 	for {
 		f, wt, ok, err := r.nextField()
 		if err != nil {
@@ -4000,11 +3912,10 @@ func (m *VersionRequirementTable) decode(r *reader, has *uint32) error {
 			}
 			m.Requirement = append(m.Requirement, VersionRequirement{})
 			v := &m.Requirement[len(m.Requirement)-1]
-			var h uint32
-			if err := v.decode(&sub, &h); err != nil {
+			if err := v.decode(&sub); err != nil {
 				return err
 			}
-			v.required(r, h)
+			v.required(r)
 		default:
 			if err := r.skip(wt, f); err != nil {
 				return err
@@ -4014,7 +3925,7 @@ func (m *VersionRequirementTable) decode(r *reader, has *uint32) error {
 	return nil
 }
 
-func (m *VersionRequirementTable) required(r *reader, has uint32) {
+func (m *VersionRequirementTable) required(r *reader) {
 }
 
 // rustLayout is the field order of the Rust structs (crates/ktrs_jvm/src/metadata/proto.rs),

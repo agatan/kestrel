@@ -262,8 +262,8 @@ func maximalSubpart(b []byte) int {
 }
 
 type decoder interface {
-	decode(r *reader, has *uint32) error
-	required(r *reader, has uint32)
+	decode(r *reader) error
+	required(r *reader)
 }
 
 // enter is the reader of an embedded message.
@@ -357,11 +357,10 @@ func Parse[M any, PM interface {
 	m := new(M)
 	var st parseState
 	r := reader{data: data, stable: stable, st: &st}
-	var has uint32
-	if err := PM(m).decode(&r, &has); err != nil {
+	if err := PM(m).decode(&r); err != nil {
 		return nil, err
 	}
-	PM(m).required(&r, has)
+	PM(m).required(&r)
 	if st.missing != nil {
 		return nil, st.missing
 	}
@@ -381,11 +380,10 @@ func ParseDelimited[M any, PM interface {
 		return nil, nil, err
 	}
 	m := new(M)
-	var has uint32
-	if err := PM(m).decode(&sub, &has); err != nil {
+	if err := PM(m).decode(&sub); err != nil {
 		return nil, nil, err
 	}
-	PM(m).required(&sub, has)
+	PM(m).required(&sub)
 	if st.missing != nil {
 		return nil, nil, st.missing
 	}

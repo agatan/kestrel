@@ -82,3 +82,16 @@ func (r *reader) u8() (uint64, error) {
 }
 
 func (r *reader) remaining() []byte { return r.data[r.pos:] }
+
+// capFor is the capacity to reserve for n declared items of at least minSize bytes each: no
+// more than the remaining data can hold, so a forged count cannot allocate megabytes from a
+// few input bytes (a short read then fails as usual).
+func (r *reader) capFor(n, minSize int) int { return min(n, (len(r.data)-r.pos)/minSize) }
+
+// fits fails when n items of at least minSize bytes cannot fit in the remaining data.
+func (r *reader) fits(n, minSize int) error {
+	if n*minSize > len(r.data)-r.pos {
+		return r.error("unexpected end of data: " + uitoa(uint64(n)) + " entries declared")
+	}
+	return nil
+}

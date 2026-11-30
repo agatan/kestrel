@@ -33,6 +33,27 @@ func TestHashIsFNVLike(t *testing.T) {
 	}
 }
 
+// The hash is over modified UTF-8 per UTF-16 char, like ImageStringsReader.unmaskedHash.
+func TestHashModifiedUTF8(t *testing.T) {
+	ref := func(bs ...byte) uint32 {
+		h := uint32(hashMultiplier)
+		for _, b := range bs {
+			h = h*hashMultiplier ^ uint32(b)
+		}
+		return h & 0x7FFFFFFF
+	}
+	if got, want := hash("a\x00", hashMultiplier), ref('a', 0xC0, 0x80); got != want {
+		t.Errorf("NUL: %x, want %x", got, want)
+	}
+	// U+1F600 is D83D DE00 in UTF-16: two 3-byte sequences, not the 4-byte UTF-8 form.
+	if got, want := hash("\U0001F600", hashMultiplier), ref(0xED, 0xA0, 0xBD, 0xED, 0xB8, 0x80); got != want {
+		t.Errorf("supplementary: %x, want %x", got, want)
+	}
+	if got, want := hash("é", hashMultiplier), ref(0xC3, 0xA9); got != want {
+		t.Errorf("BMP: %x, want %x", got, want)
+	}
+}
+
 func TestReadsLocalJDK(t *testing.T) {
 	im, err := Open(localJDKModules(t))
 	if err != nil {

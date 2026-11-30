@@ -15,6 +15,7 @@ import (
 	"github.com/agatan/ktrs/go/internal/jvm/classpath"
 	"github.com/agatan/ktrs/go/internal/jvm/metadata"
 	"github.com/agatan/ktrs/go/internal/jvm/metadata/proto"
+	"github.com/agatan/ktrs/go/internal/jvm/zip"
 )
 
 type Stats struct {
@@ -81,7 +82,7 @@ func Root(root *classpath.Root, c metadata.Compiler) (Stats, error) {
 // Scanner decodes files one after another, reusing its inflate buffer and the slabs of its
 // signature parser. A Scanner must not be used concurrently.
 type Scanner struct {
-	buf []byte
+	buf zip.Buffer
 	sig classfile.SignatureParser
 }
 
@@ -91,15 +92,12 @@ func (sc *Scanner) File(root *classpath.Root, path string, c metadata.Compiler) 
 	if !relevant(path) {
 		return s, nil
 	}
-	data, ok, err := root.Read(path, sc.buf)
+	data, ok, err := root.Read(path, &sc.buf)
 	if err != nil {
 		return s, err
 	}
 	if !ok {
 		return s, fmt.Errorf("listed file is not readable")
-	}
-	if root.Kind == classpath.JarRoot && cap(data) > cap(sc.buf) {
-		sc.buf = data[:0]
 	}
 	switch {
 	case strings.HasSuffix(path, ".class"):
@@ -264,6 +262,11 @@ func walkMetadata(m *metadata.KotlinMetadata, record func(string), sig *classfil
 
 const maxTypeDepth = 64
 
+// maxTypeVisits bounds the types one walk expands. Type-table entries are shared (a type id
+// can be referenced many times), so a crafted table could make a depth-limited walk
+// exponential; real classes stay far below (kotlin-compiler-embeddable's largest: ~10^4).
+const maxTypeVisits = 1 << 22
+
 // Walk resolves every name and type reachable from a declaration, the way a deserializer would.
 type Walk struct {
 	nr       metadata.NameResolver
@@ -272,6 +275,8 @@ type Walk struct {
 	record   func(string)
 	// sig parses the JVM descriptors of the metadata when set (else one-off parses).
 	sig *classfile.SignatureParser
+	// visits counts the types expanded (maxTypeVisits).
+	visits int
 }
 
 func (w *Walk) methodDescriptor(desc string) error {
@@ -382,6 +387,9 @@ func (w *Walk) value(v *proto.AnnotationValue, depth int) error {
 func (w *Walk) ty(t *proto.Type, depth int) error {
 	if depth > maxTypeDepth {
 		return &metadata.MetadataError{Reason: "type nesting too deep"}
+	}
+	if w.visits++; w.visits > maxTypeVisits {
+		return &metadata.MetadataError{Reason: "type table expands to too many types"}
 	}
 	for _, id := range [2]proto.Opt[int32]{t.ClassName, t.TypeAliasName} {
 		if id.Set {

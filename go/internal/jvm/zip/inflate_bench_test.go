@@ -24,7 +24,7 @@ func benchJar(b *testing.B) string {
 	return jars[0]
 }
 
-func inflateAll(b *testing.B, a *Archive, buf []byte) ([]byte, int64) {
+func inflateAll(b *testing.B, a *Archive, buf *Buffer) int64 {
 	var n int64
 	for i := range a.entries {
 		raw, e, err := a.compressed(uint32(i), "")
@@ -38,10 +38,9 @@ func inflateAll(b *testing.B, a *Archive, buf []byte) ([]byte, int64) {
 		if err != nil {
 			b.Fatal(err)
 		}
-		buf = out[:0]
 		n += int64(len(out))
 	}
-	return buf, n
+	return n
 }
 
 // BenchmarkInflateJar inflates every deflated entry of a jar kept open (mapped and paged in).
@@ -51,11 +50,12 @@ func BenchmarkInflateJar(b *testing.B) {
 		b.Fatal(err)
 	}
 	defer a.Close()
-	buf, n := inflateAll(b, a, nil)
+	var buf Buffer
+	n := inflateAll(b, a, &buf)
 	b.SetBytes(n)
 	b.ReportAllocs()
 	for b.Loop() {
-		buf, _ = inflateAll(b, a, buf)
+		inflateAll(b, a, &buf)
 	}
 }
 
@@ -63,14 +63,14 @@ func BenchmarkInflateJar(b *testing.B) {
 func BenchmarkInflateJarReopen(b *testing.B) {
 	path := benchJar(b)
 	b.ReportAllocs()
-	var buf []byte
+	var buf Buffer
 	for b.Loop() {
 		a, err := Open(path, DefaultRelease)
 		if err != nil {
 			b.Fatal(err)
 		}
 		var n int64
-		buf, n = inflateAll(b, a, buf)
+		n = inflateAll(b, a, &buf)
 		b.SetBytes(n)
 		if err := a.Close(); err != nil {
 			b.Fatal(err)

@@ -2,6 +2,7 @@ package classfile
 
 import (
 	"math/rand/v2"
+	"runtime"
 	"testing"
 	"unicode/utf16"
 )
@@ -87,5 +88,21 @@ func TestSignatures(t *testing.T) {
 		if _, err := ParseMethodSignature(bad); err == nil {
 			t.Errorf("%q accepted", bad)
 		}
+	}
+}
+
+// A forged element count allocates no more than the data could hold.
+func TestForgedCountsDoNotAllocate(t *testing.T) {
+	var cp ConstantPool
+	var m0, m1 runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&m0)
+	r := reader{data: []byte{'[', 0xFF, 0xFF}}
+	if _, err := parseElementValue(&r, &cp, 0); err == nil {
+		t.Fatal("truncated array accepted")
+	}
+	runtime.ReadMemStats(&m1)
+	if d := m1.TotalAlloc - m0.TotalAlloc; d > 64<<10 {
+		t.Fatalf("allocated %d bytes for a 3-byte input", d)
 	}
 }

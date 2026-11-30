@@ -110,7 +110,9 @@ func walk(dir, rel string, depth int, b *zip.NameIndexBuilder) error {
 				return err
 			}
 		} else {
-			b.AddFile(childRel, 0, 0)
+			if err := b.AddFile(childRel, 0, 0); err != nil {
+				return fmt.Errorf("I/O error on %s: %w", path, err)
+			}
 		}
 	}
 	return nil
@@ -130,7 +132,7 @@ func (r *Root) Close() error {
 	return nil
 }
 
-func (r *Root) readPayload(payload uint32, path string, buf []byte) ([]byte, error) {
+func (r *Root) readPayload(payload uint32, path string, buf *zip.Buffer) ([]byte, error) {
 	switch r.Kind {
 	case JarRoot:
 		return r.Jar.ReadEntry(payload, path, buf)
@@ -141,7 +143,7 @@ func (r *Root) readPayload(payload uint32, path string, buf []byte) ([]byte, err
 }
 
 // Read is the content of path (deflated jar entries are inflated into buf; see zip.Read).
-func (r *Root) Read(path string, buf []byte) (data []byte, ok bool, err error) {
+func (r *Root) Read(path string, buf *zip.Buffer) (data []byte, ok bool, err error) {
 	p, found := r.index.Find(path)
 	if !found {
 		return nil, false, nil
@@ -352,7 +354,7 @@ func (cp *Classpath) findInRoots(path string) (int, *Root, uint32, bool) {
 }
 
 // FindResource is the first root's copy of path.
-func (cp *Classpath) FindResource(path string, buf []byte) (*Resource, error) {
+func (cp *Classpath) FindResource(path string, buf *zip.Buffer) (*Resource, error) {
 	id, root, p, ok := cp.findInRoots(path)
 	if !ok {
 		return nil, nil
@@ -370,7 +372,7 @@ func (cp *Classpath) Locate(path string) (int, bool) {
 	return id, ok
 }
 
-func (cp *Classpath) FindClass(internalName string, buf []byte) (*Resource, error) {
+func (cp *Classpath) FindClass(internalName string, buf *zip.Buffer) (*Resource, error) {
 	return cp.FindResource(internalName+".class", buf)
 }
 
@@ -439,7 +441,7 @@ type ModuleFile struct {
 	payload uint32
 }
 
-func (m *ModuleFile) Read(buf []byte) ([]byte, error) {
+func (m *ModuleFile) Read(buf *zip.Buffer) ([]byte, error) {
 	return m.root.readPayload(m.payload, m.Path, buf)
 }
 
@@ -463,7 +465,7 @@ func (cp *Classpath) KotlinModules() []ModuleFile {
 
 // FindKotlinBuiltins is the .kotlin_builtins file of a package (kotlin/collections ->
 // kotlin/collections/collections.kotlin_builtins).
-func (cp *Classpath) FindKotlinBuiltins(pkg string, buf []byte) (*Resource, error) {
+func (cp *Classpath) FindKotlinBuiltins(pkg string, buf *zip.Buffer) (*Resource, error) {
 	short := pkg
 	if i := strings.LastIndexByte(pkg, '/'); i >= 0 {
 		short = pkg[i+1:]

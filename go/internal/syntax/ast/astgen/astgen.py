@@ -226,6 +226,13 @@ def go_params(params):
 
 MISSING_FNS = []
 
+# Associated (self-less) Rust functions and their hand-written Go functions.
+ASSOCIATED = {
+    ('KtWhenCondition', 'cast'): 'AsKtWhenCondition',
+    ('KtTypeElement', 'cast'): 'AsKtTypeElement',
+    ('KtFile', 'root'): 'RootFile',
+}
+
 
 def main():
     nodes, impls, fns = rsparse.parse(AST_RS)
@@ -258,7 +265,17 @@ def main():
         ret = go_ret(f['ret'], f['owner'], f['name'])
         params, args = go_params(f['params']) if f['params'].startswith('self') else (None, None)
         if params is None:
-            continue  # associated functions are hand-written
+            # Associated functions and parameter types go_params cannot translate are written
+            # by hand; one that is not is missing, never silently dropped.
+            gname = pascal(f['name'])
+            go_fn = ASSOCIATED.get((f['owner'], f['name']))
+            if go_fn is not None:
+                if not any(re.search(rf'^func {go_fn}\(', open(p).read(), re.M)
+                           for p in glob.glob(os.path.join(GO_AST, '*.go')) if not p.endswith('_gen.go')):
+                    missing.append(f'{f["owner"]}::{f["name"]}: hand-written {go_fn} not found')
+            elif not any((o, gname) in have for o in owners):
+                missing.append(f'{f["owner"]}.{gname}({f["params"]}): no generated form and no hand-written method')
+            continue
         for owner in owners:
             gname = pascal(f['name'])
             if ret is not None and params == 't *syntax.Tree' and f['pub']:

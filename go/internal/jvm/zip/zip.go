@@ -42,6 +42,9 @@ const (
 	maxComment      = 0xFFFF
 	methodStored    = 0
 	methodDeflated  = 8
+	// MaxEntrySize is the largest entry read: kotlinc reads entries into a ByteArray, whose
+	// length is an int. A larger declared size is an error, not an allocation.
+	MaxEntrySize    = 1<<31 - 1
 	maxDeflateRatio = 1100
 	versionsPrefix  = "META-INF/versions/"
 )
@@ -175,10 +178,14 @@ func FromBytes(path string, data []byte, release uint32) (*Archive, error) {
 			b.AddDir(name)
 			continue
 		}
-		b.AddFile(name, uint32(i), 0)
+		if err := b.AddFile(name, uint32(i), 0); err != nil {
+			return nil, a.malformed(err.Error())
+		}
 		if a.multiRelease {
 			if v, rest, ok := splitVersioned(name); ok && v >= 9 && v <= release && rest != "" {
-				b.AddFile(rest, uint32(i), v)
+				if err := b.AddFile(rest, uint32(i), v); err != nil {
+					return nil, a.malformed(err.Error())
+				}
 			}
 		}
 	}
@@ -191,10 +198,15 @@ func (a *Archive) IsMultiRelease() bool { return a.multiRelease }
 func (a *Archive) Len() int             { return a.index.Len() }
 func (a *Archive) Index() *NameIndex    { return a.index }
 
+// Buffer is a reader's inflate buffer. Deflated entries are inflated into it (it grows as
+// needed and keeps its capacity across reads); stored entries are returned as slices of the
+// read-only mapping and never become part of it. Data inflated into a Buffer is valid until
+// the next read into the same Buffer. A nil *Buffer inflates into a new allocation.
+type Buffer struct{ b []byte }
+
 // Read returns the content of name: stored entries share the mapping, deflated ones are
-// inflated into buf (grown as needed; pass the previous result to reuse it). ok is false when
-// the archive has no such file.
-func (a *Archive) Read(name string, buf []byte) (data []byte, ok bool, err error) {
+// inflated into buf. ok is false when the archive has no such file.
+func (a *Archive) Read(name string, buf *Buffer) (data []byte, ok bool, err error) {
 	e, found := a.index.Find(name)
 	if !found {
 		return nil, false, nil
@@ -204,11 +216,11 @@ func (a *Archive) Read(name string, buf []byte) (data []byte, ok bool, err error
 }
 
 // ReadEntry reads the entry with the given payload (from the index).
-func (a *Archive) ReadEntry(entry uint32, name string, buf []byte) ([]byte, error) {
+func (a *Archive) ReadEntry(entry uint32, name string, buf *Buffer) ([]byte, error) {
 	return a.readRaw(entry, name, buf)
 }
 
-func (a *Archive) readRaw(entry uint32, name string, buf []byte) ([]byte, error) {
+func (a *Archive) readRaw(entry uint32, name string, buf *Buffer) ([]byte, error) {
 	raw, e, err := a.compressed(entry, name)
 	if err != nil {
 		return nil, err
@@ -249,16 +261,26 @@ func (a *Archive) compressed(entry uint32, name string) ([]byte, rawEntry, error
 	return a.data[start : start+int(e.compressedSize)], e, nil
 }
 
-func (a *Archive) inflate(raw []byte, size uint64, name string, buf []byte) ([]byte, error) {
+func (a *Archive) inflate(raw []byte, size uint64, name string, into *Buffer) ([]byte, error) {
 	fail := func(reason string) error {
 		return &Error{Path: a.path, Entry: name, Reason: "inflate failed: " + reason}
+	}
+	if size > MaxEntrySize {
+		return nil, fail(fmt.Sprintf("declared size %d exceeds the %d-byte limit", size, MaxEntrySize))
 	}
 	if size > uint64(len(raw))*maxDeflateRatio+1024 {
 		return nil, fail(fmt.Sprintf("declared size %d impossible for %d compressed bytes", size, len(raw)))
 	}
 	n := int(size)
+	var buf []byte
+	if into != nil {
+		buf = into.b
+	}
 	if cap(buf) < n {
 		buf = make([]byte, n)
+		if into != nil {
+			into.b = buf
+		}
 	}
 	buf = buf[:n]
 	got, err := inflate(buf, raw)
@@ -295,24 +317,30 @@ func splitVersioned(name string) (uint32, string, bool) {
 
 func manifestIsMultiRelease(manifest []byte) bool {
 	text := strings.ToValidUTF8(string(manifest), "�")
-	var headers []string
-	for _, line := range strings.Split(text, "\n") {
+	// Continuation lines are joined into the header in a builder: linear in the manifest.
+	var header strings.Builder
+	have := false
+	check := func() bool {
+		k, v, ok := strings.Cut(header.String(), ":")
+		return have && ok && strings.EqualFold(k, "Multi-Release") && strings.EqualFold(strings.TrimSpace(v), "true")
+	}
+	for line := range strings.SplitSeq(text, "\n") {
 		line = strings.TrimSuffix(line, "\r")
 		if line == "" {
 			break // end of the main section
 		}
-		if cont, ok := strings.CutPrefix(line, " "); ok && len(headers) > 0 {
-			headers[len(headers)-1] += cont
-		} else {
-			headers = append(headers, line)
+		if cont, ok := strings.CutPrefix(line, " "); ok && have {
+			header.WriteString(cont)
+			continue
 		}
-	}
-	for _, h := range headers {
-		if k, v, ok := strings.Cut(h, ":"); ok && strings.EqualFold(k, "Multi-Release") && strings.EqualFold(strings.TrimSpace(v), "true") {
+		if check() {
 			return true
 		}
+		header.Reset()
+		header.WriteString(line)
+		have = true
 	}
-	return false
+	return check()
 }
 
 type centralDirectory struct {
@@ -324,30 +352,23 @@ func (a *Archive) locateCentralDirectory() (centralDirectory, error) {
 	d := a.data
 	n := len(d)
 	lowest := max(n-(eocdLen+maxComment), 0)
-	var fallback *centralDirectory
-	for pos := n - eocdLen; ; pos-- {
-		if le32(d, pos) == eocdSig {
-			commentLen := int(le16(d, pos+20))
-			c, err := a.resolveEOCD(pos)
-			if err != nil {
-				return centralDirectory{}, err
-			}
-			if pos+eocdLen+commentLen == n {
-				return c, nil
-			}
-			// Trailing garbage after the comment: accept if the directory is where it says.
-			if fallback == nil && (c.size == 0 || (c.start+4 <= n && le32(d, c.start) == cenSig)) {
-				fallback = &c
-			}
+	// Like java.util.zip.ZipFile's findEND: the last record whose comment ends the file wins.
+	// A record that does not (trailing bytes, or a signature inside a comment) counts only if
+	// its central directory and first local header are where it says; else the search goes on.
+	for pos := n - eocdLen; pos >= lowest; pos-- {
+		if le32(d, pos) != eocdSig {
+			continue
 		}
-		if pos == lowest {
-			break
+		if pos+eocdLen+int(le16(d, pos+20)) == n {
+			return a.resolveEOCD(pos)
 		}
+		c, err := a.resolveEOCD(pos)
+		if err != nil || c.start+4 > n || le32(d, c.start) != cenSig || c.base+4 > uint64(n) || le32(d, int(c.base)) != locSig {
+			continue
+		}
+		return c, nil
 	}
-	if fallback == nil {
-		return centralDirectory{}, a.malformed("end of central directory record not found")
-	}
-	return *fallback, nil
+	return centralDirectory{}, a.malformed("end of central directory record not found")
 }
 
 func (a *Archive) resolveEOCD(eocd int) (centralDirectory, error) {

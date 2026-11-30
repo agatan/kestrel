@@ -310,19 +310,22 @@ def main():
                 gt = base
             gtypes[fname] = (gt, tname, kind)
             out.append(f'\t{pascal(sn)} {gt} `rs:"{rs}"`')
+        if any(byname[fn]['label'] == 'required' for fn in order):
+            out.append('\t// present has a bit per required field seen, across merged occurrences.')
+            out.append('\tpresent uint32')
         out.append('}')
         out.append('')
         # decoder
         # Required fields are checked like protobuf-java's isInitialized: on the final message,
         # after every occurrence of a singular message field is merged, and reported only when
-        # the whole parse succeeded (reader.missing). Presence bits live in a word the caller
-        # owns, so merges into the same message accumulate them.
+        # the whole parse succeeded (reader.missing). Presence bits live in the message, so
+        # merges accumulate them. Only repeated elements are never merged: a subtree is final
+        # when its nearest enclosing repeated element (or the root) is decoded, and required()
+        # runs there, descending through singular message fields only.
         req = [f for f in fields if f['label'] == 'required']
         bit = {f['name']: 1 << i for i, f in enumerate(req)}
         singular = [f for f in sorted(fields, key=lambda f: f['num']) if f['label'] != 'repeated' and gtypes[f['name']][2] == 'message']
-        out.append(f'func (m *{name}) decode(r *reader, has *uint32) error {{')
-        for f in singular:
-            out.append(f'\tvar h{pascal(snake(f["name"]))} uint32')
+        out.append(f'func (m *{name}) decode(r *reader) error {{')
         out.append('\tfor {')
         out.append('\t\tf, wt, ok, err := r.nextField()')
         out.append('\t\tif err != nil {')
@@ -365,17 +368,17 @@ def main():
                 out.append(f'\t\tcase f == {num} && wt == LEN:')
                 lines = ['sub, err := r.enter()', 'if err != nil {', '\treturn err', '}']
                 if f['label'] == 'repeated':
-                    lines += [f'{fld} = append({fld}, {tname}{{}})', f'v := &{fld}[len({fld})-1]', 'var h uint32',
-                              'if err := v.decode(&sub, &h); err != nil {', '\treturn err', '}', 'v.required(r, h)']
+                    lines += [f'{fld} = append({fld}, {tname}{{}})', f'v := &{fld}[len({fld})-1]',
+                              'if err := v.decode(&sub); err != nil {', '\treturn err', '}', 'v.required(r)']
                 elif f['label'] == 'optional':
                     # A repeated occurrence merges into the message (protobuf semantics).
                     alloc = 'r.newType()' if tname == 'Type' else f'new({tname})'
                     lines += [f'if {fld} == nil {{', f'\t{fld} = {alloc}', '}',
-                              f'if err := {fld}.decode(&sub, &h{pascal(snake(f["name"]))}); err != nil {{', '\treturn err', '}']
+                              f'if err := {fld}.decode(&sub); err != nil {{', '\treturn err', '}']
                 else:
-                    lines += [f'if err := {fld}.decode(&sub, &h{pascal(snake(f["name"]))}); err != nil {{', '\treturn err', '}']
+                    lines += [f'if err := {fld}.decode(&sub); err != nil {{', '\treturn err', '}']
             if f['label'] == 'required':
-                lines.append(f'*has |= {bit[f["name"]]}')
+                lines.append(f'm.present |= {bit[f["name"]]}')
             out += ['\t\t\t' + l for l in lines]
         out.append('\t\tdefault:')
         out.append('\t\t\tif err := r.skip(wt, f); err != nil {')
@@ -383,23 +386,22 @@ def main():
         out.append('\t\t\t}')
         out.append('\t\t}')
         out.append('\t}')
-        for f in singular:
-            fld = 'm.' + pascal(snake(f['name']))
-            h = 'h' + pascal(snake(f['name']))
-            if f['label'] == 'optional':
-                out.append(f'\tif {fld} != nil {{')
-                out.append(f'\t\t{fld}.required(r, {h})')
-                out.append('\t}')
-            else:
-                out.append(f'\t{fld}.required(r, {h})')
         out.append('\treturn nil')
         out.append('}')
         out.append('')
-        out.append(f'func (m *{name}) required(r *reader, has uint32) {{')
+        out.append(f'func (m *{name}) required(r *reader) {{')
         for f in req:
-            out.append(f'\tif has&{bit[f["name"]]} == 0 {{')
+            out.append(f'\tif m.present&{bit[f["name"]]} == 0 {{')
             out.append(f'\t\tr.missing("{name}.{snake(f["name"])}")')
             out.append('\t}')
+        for f in singular:
+            fld = 'm.' + pascal(snake(f['name']))
+            if f['label'] == 'optional':
+                out.append(f'\tif {fld} != nil {{')
+                out.append(f'\t\t{fld}.required(r)')
+                out.append('\t}')
+            else:
+                out.append(f'\t{fld}.required(r)')
         out.append('}')
         out.append('')
         # defaults as accessors

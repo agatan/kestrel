@@ -26,6 +26,7 @@ import (
 	"io"
 	"os"
 	"syscall"
+	"unicode/utf8"
 
 	"github.com/agatan/ktrs/go/internal/jvm/classfile"
 	"github.com/agatan/ktrs/go/internal/jvm/zip"
@@ -151,31 +152,51 @@ func (im *Image) init(data []byte) error {
 
 func (im *Image) u4(at int) uint32 { return im.order.Uint32(im.data[at:]) }
 
+// maxNameLen bounds one resource name (module, parent, base, extension together).
+const maxNameLen = 1 << 16
+
 func (im *Image) buildIndex() error {
 	var b zip.NameIndexBuilder
 	im.moduleByName = map[string]int{}
 	im.packageModule = map[string]int{}
+	// Locations share their strings (every class of a package has the same module and parent
+	// string): each offset is decoded once, so a crafted table cannot repeat a long decode.
+	strs := map[uint64]string{}
+	str := func(off uint64) (string, error) {
+		if s, ok := strs[off]; ok {
+			return s, nil
+		}
+		s, err := im.string(off)
+		if err != nil {
+			return "", err
+		}
+		if len(s) > maxNameLen {
+			return "", im.bad(fmt.Sprintf("string at %d longer than %d bytes", off, maxNameLen))
+		}
+		strs[off] = s
+		return s, nil
+	}
 	for i := uint32(0); i < im.tableLength; i++ {
 		loc, err := im.location(i)
 		if err != nil {
 			return err
 		}
-		mod, err := im.string(loc.attrs[attrModule])
+		mod, err := str(loc.attrs[attrModule])
 		if err != nil {
 			return err
 		}
 		if mod == "" || mod == "packages" || mod == "modules" {
 			continue
 		}
-		parent, err := im.string(loc.attrs[attrParent])
+		parent, err := str(loc.attrs[attrParent])
 		if err != nil {
 			return err
 		}
-		base, err := im.string(loc.attrs[attrBase])
+		base, err := str(loc.attrs[attrBase])
 		if err != nil {
 			return err
 		}
-		ext, err := im.string(loc.attrs[attrExtension])
+		ext, err := str(loc.attrs[attrExtension])
 		if err != nil {
 			return err
 		}
@@ -195,7 +216,9 @@ func (im *Image) buildIndex() error {
 				im.packageModule[parent] = m
 			}
 		}
-		b.AddFile(rel, i, 0)
+		if err := b.AddFile(rel, i, 0); err != nil {
+			return im.bad(err.Error())
+		}
 	}
 	im.index = b.Build()
 	return nil
@@ -315,7 +338,8 @@ func (im *Image) ReadLocation(index uint32) ([]byte, error) {
 	if compressed == 0 {
 		return content, nil
 	}
-	current := append([]byte(nil), content...)
+	// Decompression only reads its input: the first round reads the mapping directly.
+	current := content
 	for len(current) >= compressedHeaderSize && im.order.Uint32(current) == compressedMagic {
 		if current, err = im.decompressOne(current); err != nil {
 			return nil, err
@@ -338,7 +362,7 @@ func (im *Image) decompressOne(content []byte) ([]byte, error) {
 	if decompressor != "zip" {
 		return nil, &zip.Error{Path: im.path, Entry: fmt.Sprintf("jimage resource compressed with %q", decompressor), Reason: "unsupported compression method 0"}
 	}
-	if size > uint64(len(payload))*1100+1024 {
+	if size > zip.MaxEntrySize || size > uint64(len(payload))*1100+1024 {
 		return nil, im.bad(fmt.Sprintf("impossible uncompressed size %d", size))
 	}
 	zr, err := zlib.NewReader(bytes.NewReader(payload))
@@ -352,6 +376,14 @@ func (im *Image) decompressOne(content []byte) ([]byte, error) {
 	}
 	if uint64(n) != size {
 		return nil, im.bad(fmt.Sprintf("zip resource inflated to %d bytes, expected %d", n, size))
+	}
+	// The stream must end here (which also checks its Adler-32).
+	var probe [1]byte
+	if k, err := zr.Read(probe[:]); k != 0 || err != io.EOF {
+		if err != nil && err != io.EOF {
+			return nil, im.bad("zip resource: " + err.Error())
+		}
+		return nil, im.bad(fmt.Sprintf("zip resource longer than %d bytes", size))
 	}
 	return out, nil
 }
@@ -456,11 +488,49 @@ func relativeName(parent, base, ext string) string {
 	return s
 }
 
-// hash is ImageStringsReader.hashCode over the bytes of name.
+// hash is ImageStringsReader.hashCode: over the modified UTF-8 of each UTF-16 char of name
+// (NUL as C0 80, a supplementary character as two 3-byte surrogates), the bytes the image's
+// strings table holds. Invalid UTF-8 bytes hash as themselves.
 func hash(name string, seed uint32) uint32 {
 	h := seed
-	for i := 0; i < len(name); i++ {
-		h = h*hashMultiplier ^ uint32(name[i])
+	mix := func(b byte) { h = h*hashMultiplier ^ uint32(b) }
+	unit := func(u rune) {
+		switch {
+		case u == 0:
+			mix(0xC0)
+			mix(0x80)
+		case u < 0x80:
+			mix(byte(u))
+		case u < 0x800:
+			mix(byte(0xC0 | u>>6))
+			mix(byte(0x80 | u&0x3F))
+		default:
+			mix(byte(0xE0 | u>>12))
+			mix(byte(0x80 | u>>6&0x3F))
+			mix(byte(0x80 | u&0x3F))
+		}
+	}
+	for i := 0; i < len(name); {
+		c := name[i]
+		if c != 0 && c < utf8.RuneSelf {
+			mix(c)
+			i++
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(name[i:])
+		if r == utf8.RuneError && size == 1 {
+			mix(c)
+			i++
+			continue
+		}
+		i += size
+		if r >= 0x10000 {
+			r -= 0x10000
+			unit(0xD800 + r>>10)
+			unit(0xDC00 + r&0x3FF)
+			continue
+		}
+		unit(r)
 	}
 	return h & 0x7FFFFFFF
 }
