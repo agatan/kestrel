@@ -55,6 +55,23 @@ func sourceContractDescription(ctx *Context, arena Arena, symbol sema.CallableSy
 	return body.SourceContractDescriptionOf(phase, symbol)
 }
 
+// contractCallBlock is the legacy description whose first statement is still a
+// FirContractCallBlock after the CONTRACTS phase (nil: none). A call that does not resolve to
+// kotlin.contracts.contract (a user-defined `contract`), or an error contract, is restored to a
+// normal call of the body (FirAbstractContractResolveTransformerDispatcher).
+func contractCallBlock(ctx *Context, a Arena, symbol Sym, contract *hir.ContractDescription) *hir.ContractDescription {
+	if contract == nil || !contract.IsLegacy {
+		return nil
+	}
+	if symbol.Kind != resolver.DeclCallable || !a.IsFile() {
+		return contract
+	}
+	if d := sourceContractDescription(ctx, a, symbol.Callable); d == nil || d.Kind != body.ContractResolved {
+		return nil
+	}
+	return contract
+}
+
 // contractChecker is FirContractChecker.
 func contractChecker(ctx *Context, d *DeclNode, r *Reporter) {
 	description, code := contractParts(d.Decl)

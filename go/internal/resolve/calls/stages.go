@@ -210,7 +210,8 @@ func isHiddenForThisCallSite(h Host, c *Candidate, s sema.CallableSymbol, sink *
 	if s.Kind() == sema.CallableSyntheticProperty && memberscope.IsDeprecatedOverrideOfHidden(s) {
 		sink.ReportDiagnostic(Diagnostic(DCallToDeprecatedOverrideOfHidden))
 	}
-	if s.Kind() != sema.CallableFunction || s.Data().DispatchReceiverType == 0 {
+	// fir.dispatchReceiverType == null: not a member (DispatchReceiverType is set on copies only).
+	if s.Kind() != sema.CallableFunction || (s.Data().DispatchClass == 0 && s.Data().DispatchReceiverType == 0) {
 		return false
 	}
 	superCall := isSuperCall(h, c)

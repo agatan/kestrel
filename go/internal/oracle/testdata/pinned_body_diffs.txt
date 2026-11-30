@@ -52,3 +52,62 @@
 === R24 compiler/testData/diagnostics/tests/imports/importFunctionWithAllUnderImportAfterNamedImport.kt
 +OVERLOAD_RESOLUTION_AMBIGUITY 46:r Strategy(ReferenceByQualified) Error [\nconstructor(): TestFun\nfun TestFun(): Int] @237-244
 -OVERLOAD_RESOLUTION_AMBIGUITY 46:r Strategy(ReferenceByQualified) Error [\nconstructor(): TestFun\nfun TestFun():] @237-244
+=== R47 compiler/testData/diagnostics/tests/generics/innerClasses/outerArgumentsRequired.kt
++FUNCTION_CALL_EXPECTED 353:ReferenceInAtomicQualifiedAccess Strategy(ReferencedNameByQualified) Error [listOf|] @845-851
++e QualifiedAccess 353:r kotlin.collections.List<ERROR CLASS: Uninferred(Some(TypeParamId(_)))> err:Function:kotlin/collections/listOf:FUNCTION_CALL_EXPECTED
+-e QualifiedAccess 353:r kotlin.collections.List<ERROR CLASS: Uninferred(Some(TypeParamId(_)))> err:Function:kotlin/collections/listOf:Unsupported
+=== R47 compiler/testData/diagnostics/tests/generics/tpAsReified/InFunction.kt
++FUNCTION_CALL_EXPECTED 182:ReferenceInAtomicQualifiedAccess Strategy(ReferencedNameByQualified) Error [f|] @388-389
++e QualifiedAccess 182:r ERROR CLASS: Uninferred(Some(TypeParamId(_))) err:Function:/f:FUNCTION_CALL_EXPECTED
+-e QualifiedAccess 182:r ERROR CLASS: Uninferred(Some(TypeParamId(_))) err:Function:/f:Unsupported
+=== R47 compiler/testData/diagnostics/tests/inference/underscoredTypeInForbiddenPositions.latestLV.kt
++FUNCTION_CALL_EXPECTED 1864:r Strategy(ReferencedNameByQualified) Error [foo|...] @2675-2678
++FUNCTION_CALL_EXPECTED 1953:r Strategy(ReferencedNameByQualified) Error [foo|...] @2790-2793
++FUNCTION_CALL_EXPECTED 2044:ReferenceInAtomicQualifiedAccess Strategy(ReferencedNameByQualified) Error [foo|...] @2910-2913
++FUNCTION_CALL_EXPECTED 2113:ReferenceInAtomicQualifiedAccess Strategy(ReferencedNameByQualified) Error [foo|...] @3009-3012
++FUNCTION_CALL_EXPECTED 2288:ReferenceInAtomicQualifiedAccess Strategy(ReferencedNameByQualified) Error [foo|...] @3408-3411
++FUNCTION_CALL_EXPECTED 2360:ReferenceInAtomicQualifiedAccess Strategy(ReferencedNameByQualified) Error [foo|...] @3514-3517
++FUNCTION_CALL_EXPECTED 2440:ReferenceInAtomicQualifiedAccess Strategy(ReferencedNameByQualified) Error [foo|...] @3643-3646
++NO_VALUE_FOR_PARAMETER 1864:r Strategy(ReferencedNameByQualified) Error [x] @2675-2678
++NO_VALUE_FOR_PARAMETER 1953:r Strategy(ReferencedNameByQualified) Error [x] @2790-2793
++NO_VALUE_FOR_PARAMETER 2044:ReferenceInAtomicQualifiedAccess Strategy(ReferencedNameByQualified) Error [x] @2910-2913
++NO_VALUE_FOR_PARAMETER 2113:ReferenceInAtomicQualifiedAccess Strategy(ReferencedNameByQualified) Error [x] @3009-3012
++NO_VALUE_FOR_PARAMETER 2288:ReferenceInAtomicQualifiedAccess Strategy(ReferencedNameByQualified) Error [x] @3408-3411
++NO_VALUE_FOR_PARAMETER 2360:ReferenceInAtomicQualifiedAccess Strategy(ReferencedNameByQualified) Error [x] @3514-3517
++NO_VALUE_FOR_PARAMETER 2440:ReferenceInAtomicQualifiedAccess Strategy(ReferencedNameByQualified) Error [x] @3643-3646
++e QualifiedAccess 1863:r kotlin.Pair<kotlin.Int, kotlin.Function1<ERROR CLASS: Other(_), ERROR CLASS: UnresolvedType("UNRESOLVED_REFERENCE")>> err:Function:/foo:FUNCTION_CALL_EXPECTED
++e QualifiedAccess 1952:r kotlin.Pair<kotlin.Int, ERROR CLASS: Uninferred(Some(TypeParamId(_)))> err:Function:/foo:FUNCTION_CALL_EXPECTED
++e QualifiedAccess 2044:r kotlin.Pair<ERROR CLASS: Uninferred(Some(TypeParamId(_))), ERROR CLASS: Uninferred(Some(TypeParamId(_)))> err:Function:/foo:FUNCTION_CALL_EXPECTED
++e QualifiedAccess 2113:r kotlin.Pair<ERROR CLASS: Uninferred(Some(TypeParamId(_))), ERROR CLASS: Uninferred(Some(TypeParamId(_)))> err:Function:/foo:FUNCTION_CALL_EXPECTED
++e QualifiedAccess 2288:r kotlin.Pair<ERROR CLASS: Uninferred(Some(TypeParamId(_))), ERROR CLASS: Uninferred(Some(TypeParamId(_)))> err:Function:/foo:FUNCTION_CALL_EXPECTED
++e QualifiedAccess 2360:r kotlin.Pair<ERROR CLASS: Uninferred(Some(TypeParamId(_))), ERROR CLASS: Uninferred(Some(TypeParamId(_)))> err:Function:/foo:FUNCTION_CALL_EXPECTED
++e QualifiedAccess 2440:r kotlin.Pair<ERROR CLASS: Uninferred(Some(TypeParamId(_))), ERROR CLASS: Uninferred(Some(TypeParamId(_)))> err:Function:/foo:FUNCTION_CALL_EXPECTED
+-NO_VALUE_FOR_PARAMETER 1863:r Strategy(ReferencedNameByQualified) Error [x] @-
+-NO_VALUE_FOR_PARAMETER 1952:r Strategy(ReferencedNameByQualified) Error [x] @-
+-NO_VALUE_FOR_PARAMETER 2044:r Strategy(ReferencedNameByQualified) Error [x] @2910-2913
+-NO_VALUE_FOR_PARAMETER 2113:r Strategy(ReferencedNameByQualified) Error [x] @3009-3012
+-NO_VALUE_FOR_PARAMETER 2288:r Strategy(ReferencedNameByQualified) Error [x] @3408-3411
+-NO_VALUE_FOR_PARAMETER 2360:r Strategy(ReferencedNameByQualified) Error [x] @3514-3517
+-NO_VALUE_FOR_PARAMETER 2440:r Strategy(ReferencedNameByQualified) Error [x] @3643-3646
+-e QualifiedAccess 1863:r kotlin.Pair<kotlin.Int, kotlin.Function1<ERROR CLASS: Other(_), ERROR CLASS: UnresolvedType("UNRESOLVED_REFERENCE")>> err:Function:/foo:NO_VALUE_FOR_PARAMETER
+-e QualifiedAccess 1952:r kotlin.Pair<kotlin.Int, ERROR CLASS: Uninferred(Some(TypeParamId(_)))> err:Function:/foo:NO_VALUE_FOR_PARAMETER
+-e QualifiedAccess 2044:r kotlin.Pair<ERROR CLASS: Uninferred(Some(TypeParamId(_))), ERROR CLASS: Uninferred(Some(TypeParamId(_)))> err:Function:/foo:NO_VALUE_FOR_PARAMETER
+-e QualifiedAccess 2113:r kotlin.Pair<ERROR CLASS: Uninferred(Some(TypeParamId(_))), ERROR CLASS: Uninferred(Some(TypeParamId(_)))> err:Function:/foo:NO_VALUE_FOR_PARAMETER
+-e QualifiedAccess 2288:r kotlin.Pair<ERROR CLASS: Uninferred(Some(TypeParamId(_))), ERROR CLASS: Uninferred(Some(TypeParamId(_)))> err:Function:/foo:NO_VALUE_FOR_PARAMETER
+-e QualifiedAccess 2360:r kotlin.Pair<ERROR CLASS: Uninferred(Some(TypeParamId(_))), ERROR CLASS: Uninferred(Some(TypeParamId(_)))> err:Function:/foo:NO_VALUE_FOR_PARAMETER
+-e QualifiedAccess 2440:r kotlin.Pair<ERROR CLASS: Uninferred(Some(TypeParamId(_))), ERROR CLASS: Uninferred(Some(TypeParamId(_)))> err:Function:/foo:NO_VALUE_FOR_PARAMETER
+=== R47 compiler/testData/diagnostics/tests/inline/exposingPackagePrivateTypeInInternal.disabled.kt
++FUNCTION_CALL_EXPECTED 135:ReferenceInAtomicQualifiedAccess Strategy(ReferencedNameByQualified) Error [ignore|] @442-448
++e QualifiedAccess 135:r kotlin.Unit err:Function:/ignore:FUNCTION_CALL_EXPECTED
+-e QualifiedAccess 135:r kotlin.Unit err:Function:/ignore:Unsupported
+=== R47 compiler/testData/diagnostics/testsWithJsStdLib/module/wrongCallToModule.kt
++FUNCTION_CALL_EXPECTED 461:ReferenceInAtomicQualifiedAccess Strategy(ReferencedNameByQualified) Error [boo|...] @1098-1101
++FUNCTION_CALL_EXPECTED 506:ReferenceInAtomicQualifiedAccess Strategy(ReferencedNameByQualified) Error [boo|...] @1228-1231
++NO_VALUE_FOR_PARAMETER 461:ReferenceInAtomicQualifiedAccess Strategy(ReferencedNameByQualified) Error [x] @1098-1101
++NO_VALUE_FOR_PARAMETER 506:ReferenceInAtomicQualifiedAccess Strategy(ReferencedNameByQualified) Error [x] @1228-1231
++e QualifiedAccess 461:r kotlin.Unit err:Function:foo/boo:FUNCTION_CALL_EXPECTED
++e QualifiedAccess 506:r kotlin.Unit err:Function:foo/boo:FUNCTION_CALL_EXPECTED
+-NO_VALUE_FOR_PARAMETER 461:r Strategy(ReferencedNameByQualified) Error [x] @1098-1101
+-NO_VALUE_FOR_PARAMETER 506:r Strategy(ReferencedNameByQualified) Error [x] @1228-1231
+-e QualifiedAccess 461:r kotlin.Unit err:Function:foo/boo:NO_VALUE_FOR_PARAMETER
+-e QualifiedAccess 506:r kotlin.Unit err:Function:foo/boo:NO_VALUE_FOR_PARAMETER

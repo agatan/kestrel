@@ -201,12 +201,29 @@ func jvmStaticChecker(ctx *Context, d *DeclNode, r *Reporter) {
 		targets = append(targets, hir.TargetProperty)
 	}
 	if a, ok := findAnnotation(ctx, d.Arena, d.Decl.Annotations, jvmStatic, targets...); ok {
-		checkJvmStaticAnnotated(ctx, d, d.Arena.Expr(a).Source, false, r)
+		checkJvmStaticAnnotated(ctx, d, d.Arena.Expr(a).Source, false, 0, r)
 	}
-	if isProperty && d.Decl.Source.Kind == sema.SrcReal {
-		for _, target := range [2]hir.AnnotationUseSiteTarget{hir.TargetPropertyGetter, hir.TargetPropertySetter} {
+	if p, ok := d.Decl.Kind.(*hir.PropertyDecl); ok {
+		// checkIfAnnotated(getter / setter): the accessors' own annotations (`@JvmStatic get`, and
+		// `@get:JvmStatic` the raw builder moves there), else those still on the property.
+		reported := map[sema.Src]bool{}
+		for i, accessor := range [2]sema.DeclId{p.Getter, p.Setter} {
+			target := [2]hir.AnnotationUseSiteTarget{hir.TargetPropertyGetter, hir.TargetPropertySetter}[i]
+			if accessor != 0 {
+				if a, ok := findAnnotation(ctx, d.Arena, d.Arena.Decl(accessor).Annotations, jvmStatic, hir.TargetNone, target); ok {
+					s := d.Arena.Expr(a).Source
+					if !reported[s.Src] {
+						reported[s.Src] = true
+						checkJvmStaticAnnotated(ctx, d, s, true, accessor, r)
+					}
+				}
+			}
 			if a, ok := findAnnotation(ctx, d.Arena, d.Decl.Annotations, jvmStatic, target); ok {
-				checkJvmStaticAnnotated(ctx, d, d.Arena.Expr(a).Source, true, r)
+				s := d.Arena.Expr(a).Source
+				if !reported[s.Src] {
+					reported[s.Src] = true
+					checkJvmStaticAnnotated(ctx, d, s, true, accessor, r)
+				}
 			}
 		}
 	}
@@ -228,7 +245,9 @@ func containerAt(ctx *Context, outerLevel int) (*Containing, bool) {
 	return &ctx.ContainingDeclarations[i], true
 }
 
-func checkJvmStaticAnnotated(ctx *Context, d *DeclNode, source hir.Source, accessor bool, r *Reporter) {
+// checkJvmStaticAnnotated is checkAnnotated; accessorDecl is the annotated accessor of the
+// property d (0: d itself, or an accessor without a declaration).
+func checkJvmStaticAnnotated(ctx *Context, d *DeclNode, source hir.Source, accessor bool, accessorDecl sema.DeclId, r *Reporter) {
 	switch k := d.Decl.Kind.(type) {
 	case *hir.FunctionDecl, *hir.PropertyDecl, *hir.TypeAliasDecl, *hir.EnumEntryDecl:
 	case *hir.ClassDecl:
@@ -249,7 +268,7 @@ func checkJvmStaticAnnotated(ctx *Context, d *DeclNode, source hir.Source, acces
 	} else if isCompanionContaining(container) {
 		if outer, ok := containerAt(ctx, 1); ok {
 			if ok2, isInterface := isRegularClassDecl(outer.Decl); isInterface && ok2.ClassKind == sema.KindInterface {
-				checkJvmStaticForInterface(ctx, d, source, r)
+				checkJvmStaticForInterface(ctx, d, source, accessorDecl, r)
 			}
 		}
 	}
@@ -271,7 +290,18 @@ func checkJvmStaticAnnotated(ctx *Context, d *DeclNode, source hir.Source, acces
 	}
 }
 
-func checkJvmStaticForInterface(ctx *Context, d *DeclNode, source hir.Source, r *Reporter) {
+func checkJvmStaticForInterface(ctx *Context, d *DeclNode, source hir.Source, accessorDecl sema.DeclId, r *Reporter) {
+	// An annotated accessor: its own visibility and external modifier.
+	if accessorDecl != 0 {
+		if s, ok := declStatusOf(ctx, d.Arena, accessorDecl); ok {
+			if s.Visibility != sema.Public {
+				r.Report(source, "JVM_STATIC_ON_NON_PUBLIC_MEMBER")
+			} else if s.Has(sema.StatusExternal) {
+				r.Report(source, "JVM_STATIC_ON_EXTERNAL_IN_INTERFACE")
+			}
+		}
+		return
+	}
 	c, ok := d.Callable()
 	if !ok {
 		return

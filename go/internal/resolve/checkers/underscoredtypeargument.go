@@ -12,6 +12,8 @@ import (
 func init() {
 	JVM.Expressions.FunctionCall = append(JVM.Expressions.FunctionCall, underscoredTypeArgumentSyntaxChecker)
 	JVM.Expressions.QualifiedAccessExpression = append(JVM.Expressions.QualifiedAccessExpression, contextParameterInCalledSignatureChecker)
+	JVM.Types.TypeRef = append(JVM.Types.TypeRef, typeArgumentsInPackagesTypeRefChecker)
+	JVM.Declarations.Property = append(JVM.Declarations.Property, unnamedPropertyChecker)
 }
 
 // underscoredTypeArgumentSyntaxChecker is FirUnderscoredTypeArgumentSyntaxChecker: the annotations

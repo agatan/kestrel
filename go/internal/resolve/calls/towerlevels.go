@@ -412,7 +412,7 @@ func processConstructorsByName(t *towerContext, scope *towerdata.Scope, info *Ca
 			}
 		}
 	} else {
-		scopeForConstructors(t.h, class, sub).ProcessDeclaredConstructors(f)
+		processConstructorsOf(t.h, class, sub, f)
 	}
 	// processSyntheticConstructors
 	if sam, ok := samConstructor(t.h, matched); ok {
@@ -420,10 +420,15 @@ func processConstructorsByName(t *towerContext, scope *towerdata.Scope, info *Ca
 	}
 }
 
-// scopeForConstructors is FirClass.scopeForConstructors(substitutor, memberOwnerClass = null):
-// the constructors of class as the scope that found the class sees them.
-func scopeForConstructors(h Host, class sema.ClassSymbol, sub *memberscope.Substitutor) memberscope.TypeScope {
-	return h.Session().Scopes.ScopeForClass(class, sub, class.ClassId())
+// processConstructorsOf processes the declared constructors of FirClass.scopeForConstructors
+// (substitutor, memberOwnerClass = null): the constructors of class as the scope that found the
+// class sees them. An interface has no such scope (the error constructor of an interface with a
+// supertype call, `interface D : C()`, is not callable).
+func processConstructorsOf(h Host, class sema.ClassSymbol, sub *memberscope.Substitutor, f func(sema.CallableSymbol)) {
+	if k, ok := classKindOf(class); ok && k == sema.KindInterface {
+		return
+	}
+	h.Session().Scopes.ScopeForClass(class, sub, class.ClassId()).ProcessDeclaredConstructors(f)
 }
 
 // consumeCallableCandidate is ScopeBasedTowerLevel.consumeCallableCandidate.

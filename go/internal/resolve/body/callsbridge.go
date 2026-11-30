@@ -33,6 +33,9 @@ type CallState struct {
 	// errorReferenceDiagnostics are the diagnostics of error candidates rendered again when
 	// their body is resolved (rerenderErrorReferenceDiagnostics).
 	errorReferenceDiagnostics []pendingErrorReferenceDiagnostic
+	// errorReferenceOriginals are the call diagnostics of the error references with a candidate
+	// (FirErrorReferenceWithCandidate), by their rendered diagnostic: completion keeps them.
+	errorReferenceOriginals map[hir.ConeDiagnosticId]pendingErrorReferenceDiagnostic
 }
 
 func (s *CallState) candidate(id hir.CandidateId) *calls.Candidate {
@@ -337,6 +340,10 @@ func (b *Transformer) storeNamedReferenceImpl(id sema.ExprId, ref calls.NamedRef
 		if _, ok := candidateSymbolToResolved(ref.Candidate.Symbol()); !ok && ref.Diagnostic.Kind == calls.ConeAmbiguity {
 			b.Calls.errorReferenceDiagnostics = append(b.Calls.errorReferenceDiagnostics, pendingErrorReferenceDiagnostic{b.BodyId, d, ref.Diagnostic, ref.Source, callSource, hasCallSource})
 		}
+		if b.Calls.errorReferenceOriginals == nil {
+			b.Calls.errorReferenceOriginals = map[hir.ConeDiagnosticId]pendingErrorReferenceDiagnostic{}
+		}
+		b.Calls.errorReferenceOriginals[d] = pendingErrorReferenceDiagnostic{b.BodyId, d, ref.Diagnostic, ref.Source, callSource, hasCallSource}
 		cid := b.Calls.addCandidate(ref.Candidate)
 		b.Calls.setCandidateOf(r, ref.Candidate)
 		b.SetCallee(id, hir.Reference{Kind: hir.RefWithCandidate, Name: ref.Name, HasName: true, Candidate: cid, ConeDiagnostic: d, Source: ref.Source})
@@ -793,9 +800,16 @@ func (b *Transformer) resolvedCalleeOfWrite(e sema.ExprId, name sema.Name, sourc
 		d := b.Cone(ConeDiagnostic{Kind: ConeUnsupportedKind, Reason: "error symbol"})
 		return hir.Reference{Kind: hir.RefConeError, Name: name, HasName: true, ConeDiagnostic: d, Source: source}
 	}
-	// The reference to an error candidate keeps its diagnostic.
+	// The reference to an error candidate keeps its diagnostic (toResolvedReference of a
+	// FirErrorReferenceWithCandidate). kotlinc renders it from the candidate as completion left
+	// it, which the diagnostic of the write is; a ConeFunctionCallExpectedError keeps its kind
+	// around it (FUNCTION_CALL_EXPECTED, then the candidate's own diagnostics).
 	d := previousError
-	if d == 0 || ok {
+	if orig, found := b.Calls.errorReferenceOriginals[previousError]; found && ok && orig.diagnostic.Kind == calls.ConeFunctionCallExpected {
+		wrapped := *orig.diagnostic
+		wrapped.Original = callee.Diagnostic
+		d = b.callCone(&wrapped, orig.source, orig.callSource, orig.hasCallSource)
+	} else if d == 0 || ok {
 		d = b.callCone(callee.Diagnostic, source, b.E(e).Source, true)
 	}
 	if ok {

@@ -98,7 +98,7 @@ func overrideChecker(ctx *Context, d *DeclNode, r *Reporter) {
 	ss := phase.ScopeSession(ctx.Session)
 	scope := ss.UnsubstitutedScope(class)
 	if mayHaveIntersections {
-		checkIntersectionOverrides(class, d.Decl.Source, scope, r)
+		checkIntersectionOverrides(ctx, class, d.Decl.Source, scope, r)
 	}
 	for _, m := range k.Declarations {
 		decl := d.Arena.Decl(m)
@@ -151,10 +151,8 @@ func returnTypeCompatible(ctx *Context, member, o sema.CallableSymbol, own sema.
 	return ts.IsSubtypeOf(state, own, base), true
 }
 
-func checkOverrideMember(ctx *Context, a Arena, member sema.CallableSymbol, decl, classDecl *hir.Decl, class sema.ClassSymbol, scope memberscope.TypeScope, ss *memberscope.ScopeSession, r *Reporter) {
-	overridden := memberscope.GetDirectOverriddenSafe(scope, member)
-	source, classSource := decl.Source, classDecl.Source
-	st := ovStatus(member)
+// checkSuspendOverride is checkSuspend: a suspend mismatch with the overridden members.
+func checkSuspendOverride(ctx *Context, member sema.CallableSymbol, overridden []sema.CallableSymbol, source hir.Source, r *Reporter) {
 	isSuspend := func(c sema.CallableSymbol) bool { return ovStatus(c).Has(sema.StatusSuspend) }
 	for _, mismatch := range overridden {
 		if isSuspend(mismatch) == isSuspend(member) {
@@ -183,6 +181,13 @@ func checkOverrideMember(ctx *Context, a Arena, member sema.CallableSymbol, decl
 		}
 		break
 	}
+}
+
+func checkOverrideMember(ctx *Context, a Arena, member sema.CallableSymbol, decl, classDecl *hir.Decl, class sema.ClassSymbol, scope memberscope.TypeScope, ss *memberscope.ScopeSession, r *Reporter) {
+	overridden := memberscope.GetDirectOverriddenSafe(scope, member)
+	source, classSource := decl.Source, classDecl.Source
+	st := ovStatus(member)
+	checkSuspendOverride(ctx, member, overridden, source, r)
 	if decl.Source.IsDesugared(sema.DDataClassComponentFunction) || decl.Source.IsDesugared(sema.DDataClassCopyFunction) {
 		var conflicting sema.CallableSymbol
 		for _, o := range overridden {
@@ -296,7 +301,7 @@ type overriddenPair struct {
 }
 
 // checkIntersectionOverrides is checkMember of the intersection overrides the class's scope creates.
-func checkIntersectionOverrides(class sema.ClassSymbol, source hir.Source, scope memberscope.TypeScope, r *Reporter) {
+func checkIntersectionOverrides(ctx *Context, class sema.ClassSymbol, source hir.Source, scope memberscope.TypeScope, r *Reporter) {
 	classId := class.ClassId()
 	isOwn := func(c sema.CallableSymbol) bool {
 		o := c.Data().Origin
@@ -323,6 +328,8 @@ func checkIntersectionOverrides(class sema.ClassSymbol, source hir.Source, scope
 		if len(overridden) == 0 {
 			continue
 		}
+		// checkMember of an intersection override of this class: checkSuspend, on the class.
+		checkSuspendOverride(ctx, member, overridden, source, r)
 		var acc sema.PropertyAccessors
 		if member.Kind() == sema.CallableProperty {
 			acc, _ = member.Data().Accessors.Get()

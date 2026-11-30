@@ -160,6 +160,17 @@ func CollectSuppressions(r *resolver.Resolver, session sema.SessionId, fileIdx u
 		if !ok {
 			continue
 		}
+		// FirAnnotationExpressionChecker checks every annotation of every container: an
+		// untargeted annotation of a val/var primary constructor parameter is on the parameter
+		// and, in the param-property mode, on its property too (Suppress allows both targets).
+		copies := 1
+		if call.target == hir.TargetNone && isPrimaryConstructorProperty(tree, container) {
+			l := r.Language(session)
+			on, explicit := l.ExplicitFeatures[FeaturePropertyParamAnnotationDefaultTargetMode.Name]
+			if (explicit && on) || (!explicit && FeaturePropertyParamAnnotationDefaultTargetMode.Since.AtMost(l.LanguageVersion)) {
+				copies = 2
+			}
+		}
 		container, ok = targetContainer(tree, container, call.target)
 		var entry *suppressed
 		if ok {
@@ -178,7 +189,9 @@ func CollectSuppressions(r *resolver.Resolver, session sema.SessionId, fileIdx u
 					parameter = "all errors"
 				}
 				if parameter != "" {
-					reporter.Report(n.source, "ERROR_SUPPRESSION", parameter)
+					for range copies {
+						reporter.Report(n.source, "ERROR_SUPPRESSION", parameter)
+					}
 				}
 			}
 			name := n.name
@@ -393,4 +406,22 @@ func annotationContainer(tree *syntax.Tree, entry syntax.NodeID) (syntax.NodeID,
 			return cur, true
 		}
 	}
+}
+
+// isPrimaryConstructorProperty: node is a val/var parameter of a primary constructor.
+func isPrimaryConstructorProperty(tree *syntax.Tree, node syntax.NodeID) bool {
+	if tree.Kind(node) != syntax.VALUE_PARAMETER {
+		return false
+	}
+	if _, ok := tree.FindChild(node, syntax.VAL_KEYWORD); !ok {
+		if _, ok := tree.FindChild(node, syntax.VAR_KEYWORD); !ok {
+			return false
+		}
+	}
+	list, ok := tree.ParentOK(node)
+	if !ok || tree.Kind(list) != syntax.VALUE_PARAMETER_LIST {
+		return false
+	}
+	ctor, ok := tree.ParentOK(list)
+	return ok && tree.Kind(ctor) == syntax.PRIMARY_CONSTRUCTOR
 }

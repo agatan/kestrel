@@ -115,6 +115,12 @@ func LanguageVersionSettingsOf(s *project.LanguageSettings) (resolver.LanguageVe
 		switch *s.ReturnValueChecker {
 		case "check", "full":
 			r.ReturnValueChecker = true
+			// CommonCompilerArgumentsConfigurator: a return value checker that is not disabled
+			// enables UnnamedLocalVariables (`val _ = f()`), before the -XXLanguage arguments.
+			if r.ExplicitFeatures == nil {
+				r.ExplicitFeatures = map[string]bool{}
+			}
+			r.ExplicitFeatures["UnnamedLocalVariables"] = true
 		case "disable":
 			r.ReturnValueChecker = false
 		default:

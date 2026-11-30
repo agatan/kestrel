@@ -985,7 +985,7 @@ func RunResolverForDelegatingConstructor(h Host, info *CallInfo, constructedType
 		sub = ss.Scopes.SubstitutorForScope(outerClass.Data().TypeParameters, outerType)
 	}
 	var constructors []sema.CallableSymbol
-	scopeForConstructors(h, class, sub).ProcessDeclaredConstructors(func(c sema.CallableSymbol) { constructors = append(constructors, c) })
+	processConstructorsOf(h, class, sub, func(c sema.CallableSymbol) { constructors = append(constructors, c) })
 	for _, c := range constructors {
 		var d *AtomExpr
 		if dispatch != nil {

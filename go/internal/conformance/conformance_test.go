@@ -349,6 +349,83 @@ public class J {
 // FILE: main.kt
 const val Z = J.Y
 `,
+		// R45: @JvmStatic on an accessor, and on the getter of a constructor property.
+		"jvmStaticAccessor.kt": `// WITH_STDLIB
+class A(<!JVM_STATIC_NOT_IN_OBJECT_OR_COMPANION!>@get:JvmStatic<!> val x: Int) {
+    var p: Int = 1
+        <!JVM_STATIC_NOT_IN_OBJECT_OR_COMPANION!>@JvmStatic<!> set(v) {}
+}
+`,
+		// R46: an untargeted @Suppress of a val parameter is also on its property.
+		"suppressParameter.kt": `class Bar(
+    @Suppress(<!ERROR_SUPPRESSION, ERROR_SUPPRESSION!>"UNRESOLVED_REFERENCE"<!>) val foo: Int,
+)
+`,
+		// R47: a function referenced without a call, with a missing argument.
+		"functionCallExpected.kt": `class F { fun bar(x: Int) = x }
+fun test(f: F) {
+    f.<!FUNCTION_CALL_EXPECTED, NO_VALUE_FOR_PARAMETER!>bar<!>
+}
+`,
+		// R48: an interface with a supertype call has no callable constructor.
+		"interfaceConstructor.kt": `open class C
+interface D : <!INTERFACE_WITH_SUPERCLASS, SUPERTYPE_INITIALIZED_IN_INTERFACE!>C<!>()
+interface F : <!SUPERTYPE_INITIALIZED_IN_INTERFACE!>D<!><!NO_CONSTRUCTOR!>()<!>
+`,
+		// R49: a destructuring declaration as a when subject.
+		"whenSubject.kt": `data class Foo(val name: String)
+fun main(foo: Foo) {
+    when (<!ILLEGAL_DECLARATION_IN_WHEN_SUBJECT!>val (name) = foo<!>) {
+        else -> {}
+    }
+}
+`,
+		// R50: type arguments on a package part.
+		"packagePart.kt": `// LANGUAGE: -ForbidUselessTypeArgumentsIn25
+// FILE: a/b/c/test.kt
+package a.b.c
+class C
+fun test() {
+    val c: a<!TYPE_ARGUMENTS_NOT_ALLOWED_WARNING!><Int><!>.b.c.C = C()
+}
+`,
+		// R51: an unnamed local variable without the feature; R52: a property context clash.
+		"unnamed.kt": `// LANGUAGE: -UnnamedLocalVariables, +ContextParameters
+fun test() {
+    <!MUST_BE_INITIALIZED!>val <!UNSUPPORTED_FEATURE!>_<!>: Int<!>
+}
+context(<!REDECLARATION!>x<!>: String, <!REDECLARATION!>x<!>: Int)
+val clash: String get() = ""
+`,
+		// R53: a user-defined contract() is an ordinary call.
+		"userContract.kt": `// WITH_STDLIB
+// OPT_IN: kotlin.contracts.ExperimentalContracts
+import kotlin.contracts.*
+inline fun contract(builder: ContractBuilder.() -> Unit) {}
+inline fun case(block: () -> Unit) {
+    contract {
+        callsInPlace(<!USAGE_IS_NOT_INLINABLE!>block<!>, InvocationKind.EXACTLY_ONCE)
+    }
+    return block()
+}
+`,
+		// R54: an override of a hidden JDK member is hidden too (the stdlib extension is called).
+		"hiddenOverride.kt": `// WITH_STDLIB
+// FULL_JDK
+abstract class A : MutableList<String> {
+    override fun sort(p0: java.util.Comparator<in String>) {
+        super.sort(p0)
+    }
+}
+fun foo(z: A, p: java.util.Comparator<in String>) {
+    z.<!DEPRECATION_ERROR!>sort<!>(p)
+}
+`,
+		// R55: suspend and non-suspend members inherited together.
+		"mixedSuspend.kt": `interface AsyncVal { suspend fun getVal(): Int = 1 }
+interface SyncVal { fun getVal(): Int = 1 }
+<!CONFLICTING_INHERITED_MEMBERS, MANY_INTERFACES_MEMBER_NOT_IMPLEMENTED!>class MixSuspend<!> : AsyncVal, SyncVal
+`,
 	}
 	dir := t.TempDir()
 	var files []string

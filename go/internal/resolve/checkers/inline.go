@@ -582,7 +582,8 @@ func isInsideContractCall(ctx *Context) bool {
 		default:
 			continue
 		}
-		if code == nil || contract == nil || !contract.IsLegacy {
+		contract = contractCallBlock(ctx, ctx.ContainingDeclarations[i].Arena, ctx.ContainingDeclarations[i].Symbol, contract)
+		if code == nil || contract == nil {
 			return false
 		}
 		for _, c := range ctx.callsOrAssignments {

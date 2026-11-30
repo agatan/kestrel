@@ -157,6 +157,13 @@ func caseLanguageSettings(path, root, text string, c *TestCase, s resolver.Langu
 	}
 	byDirective := strings.Contains(text, "RETURN_VALUE_CHECKER_MODE: CHECKER") || strings.Contains(text, "RETURN_VALUE_CHECKER_MODE: FULL")
 	s.ReturnValueChecker = below(path, root, "tests/crv") || below(path, root, "tests/crvFull") || byDirective
+	// BaseDiagnosticConfiguration: the crv suites run with LANGUAGE +UnnamedLocalVariables.
+	if below(path, root, "tests/crv") || below(path, root, "tests/crvFull") {
+		if s.ExplicitFeatures == nil {
+			s.ExplicitFeatures = map[string]bool{}
+		}
+		s.ExplicitFeatures["UnnamedLocalVariables"] = true
+	}
 	if below(path, root, "tests/crvFull/contracts") {
 		if s.ExplicitFeatures == nil {
 			s.ExplicitFeatures = map[string]bool{}

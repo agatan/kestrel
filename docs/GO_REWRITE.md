@@ -66,6 +66,17 @@ byte for byte. Without the flag, the Go port behaves like kotlinc.
 | R42 | Assigning a property with a protected setter through an unsafe call (`x?` receiver, UNSAFE_CALL) does not report INVISIBLE_SETTER | Only a reference with a visibility error is skipped; the invisible setter recorded for an inapplicable candidate survives completion | `TestConformanceFixCases`, `TestFixedConformanceLines` |
 | R43 | A backing field whose type differs from the property's only in attributes (`(Int) -> Unit` vs `Int.() -> Unit`) is not redundant | REDUNDANT_EXPLICIT_BACKING_FIELD compares types as `ConeKotlinType.equals` (class, nullability and arguments, not attributes) | `TestConformanceFixCases`, `TestFixedConformanceLines` |
 | R44 | A sealed Java class that is not abstract is exhaustively covered by its permitted subclasses, and constructing an abstract sealed Java class is accepted | The class itself is a case of its own (NO_ELSE_IN_WHEN; MISSING_BRANCH_FOR_NON_ABSTRACT_SEALED_CLASS without ProperExhaustivenessCheckForJavaOpenSealedClass); SEALED_CLASS_CONSTRUCTOR_CALL for Java sealed classes except non-abstract ones under AllowCallingJavaOpenSealedClassConstructor | `TestConformanceFixCases`, `TestFixedConformanceLines` (`sealedJavaClass*.kt`) |
+| R45 | `@JvmStatic` on an accessor (`@JvmStatic get`, `@get:JvmStatic` moved to the getter, a constructor property's getter) is not checked | FirJvmStaticChecker checks the getter's and setter's own annotations (with the accessor's visibility and external modifier in interface companions) and properties from constructor parameters | `TestConformanceFixCases`, `TestFixedConformanceLines` |
+| R46 | ERROR_SUPPRESSION of an untargeted `@Suppress` on a val/var constructor parameter is reported once | The annotation is on the parameter and, in the param-property mode, on the property: FirAnnotationExpressionChecker reports it for both | `TestConformanceFixCases` |
+| R47 | A function referenced without a call whose candidate is also inapplicable (`f.bar` for `fun bar(x: Int)`) loses FUNCTION_CALL_EXPECTED | A FirErrorReferenceWithCandidate keeps its ConeFunctionCallExpectedError through completion, around the completed candidate's diagnostic | `TestConformanceFixCases`; pinned in `pinned_check_diffs.txt` / `pinned_body_diffs.txt` |
+| R48 | `F : D()` with `interface D : C()` resolves to D's error constructor | FirClass.scopeForConstructors is null for interfaces: NO_CONSTRUCTOR | `TestConformanceFixCases`, `TestFixedConformanceLines` (fails without the fix) |
+| R49 | `when (val (a) = x)` is not reported | FirWhenSubjectChecker has no PROPERTY-only guard: ILLEGAL_DECLARATION_IN_WHEN_SUBJECT on a destructuring subject | `TestConformanceFixCases` |
+| R50 | `part1<Int>.part2.C` is accepted | TypeArgumentsInPackagesTypeRefChecker (registered by hand; warning until ForbidUselessTypeArgumentsIn25, error on the last package part) | `TestConformanceFixCases` |
+| R51 | `val _` is accepted without UnnamedLocalVariables, and `val _: Int` needs no initializer | FirUnnamedPropertyChecker (UNSUPPORTED_FEATURE, MUST_BE_INITIALIZED, UNNAMED_VAR/DELEGATED_PROPERTY, UNNAMED_PROPERTY_WITH_IMPLICIT_IGNORABLE_TYPE). As in kotlinc 2.4.21's CommonCompilerArgumentsConfigurator, `-Xreturn-value-checker=check|full` enables UnnamedLocalVariables (detekt uses `val _ =` with it), and the crv suites run with it | `TestConformanceFixCases`, `TestReturnValueCheckerEnablesUnnamedLocalVariables` |
+| R52 | Clashing context parameters of a property without a setter are not REDECLARATION | getDestructuredParameters: a property's context parameters always, plus a non-default setter's parameter | `TestConformanceFixCases` |
+| R53 | The first-statement `contract {}` call of a user-defined `contract` function is skipped by the inline checks | Only a call resolved to kotlin.contracts.contract stays a FirContractCallBlock; a dropped or error contract is an ordinary statement | `TestConformanceFixCases`, `TestFixedConformanceLines` |
+| R54 | A Kotlin class's override of a hidden JDK member (`override fun sort` of `MutableList`) is callable | isHiddenForThisCallSite applies to members of source classes (the check read DispatchReceiverType, which only callable copies have): the stdlib extension is chosen, with its DEPRECATION_ERROR | `TestConformanceFixCases` (fails without the fix) |
+| R55 | An intersection override of suspend and non-suspend members is not reported | checkMember (checkSuspend) runs on the class's own intersection overrides: CONFLICTING_INHERITED_MEMBERS on the class | `TestConformanceFixCases`; pinned (`mixedFunctionalTypesInSupertypes.kt`) |
 
 Upstream check: `TestPSITestData` compares the Go tree with kotlinc's dumps for every file of
 `compiler/psi/psi-impl/testData/psi`. Go matches **680/680** (R3 normalized). The Rust ktrs
@@ -1576,6 +1587,39 @@ still identical to the Rust ktrs on 6/6 public projects.
   when a module has Java sources.
 - **Numbers after the fixes:** FP 7, FN 126, missed-error tests 4, false errors 0 (unchanged);
   full `ktrs check` identical to the Rust ktrs on 6/6 public projects.
+
+## Phase 11, part 3 result: FN 126 -> 92
+
+| | FP | FN | Missed-error tests |
+|---|---|---|---|
+| Part 2 (+ review fixes) | 7 | 126 | 4 |
+| After | 7 | 92 | 4 |
+
+Eleven kotlinc-following fixes (R45-R55, all with cases in `TestConformanceFixCases`; the 122
+lines removed in Phase 11 are in `testdata/fixed.txt`): `@JvmStatic` on accessors (6),
+ERROR_SUPPRESSION on val parameters (2), FUNCTION_CALL_EXPECTED around inapplicable candidates
+(5), no constructors for interfaces (3), destructuring when subjects (2), type arguments on
+package parts (2), FirUnnamedPropertyChecker (2), property context parameter clashes (2),
+user-defined `contract` calls (2 + 2 OPT_IN), overrides of hidden JDK members (5), suspend
+mismatches of intersection overrides (3). The crv suites now run with `+UnnamedLocalVariables`
+like upstream's BaseDiagnosticConfiguration, and `-Xreturn-value-checker` enables the feature in
+`ktrs check` as kotlinc does (without it, the detekt pilot got false errors on `val _ =`).
+
+Remaining FP (7): unchanged (JDK 8, `dynamic` x3 out of scope; SYNTAX x2 in `invalidCode.kt`;
+the `when`-lambda case, see part 2). The SYNTAX pair: e.kt ends with an unfinished supertype
+list, a blank line and a block comment; kotlinc places the two EOF errors after the comment and
+before the final newline, Go after the newline (and b.kt, without a trailing comment, matches).
+The difference is in PsiBuilder's trailing-trivia balancing of error elements at EOF.
+
+Remaining FN (92) by factory: SYNTAX 8, OPT_IN_USAGE_ERROR 7, INVISIBLE_REFERENCE 7,
+CONFLICTING_OVERLOADS 5, UNINITIALIZED_ENUM_COMPANION 4, INFERENCE_ERROR 4,
+CANNOT_INFER_RECEIVER_PARAMETER_TYPE 4, UNSUPPORTED 3, PLATFORM_CLASS_MAPPED_TO_KOTLIN 3,
+NULL_FOR_NONNULL_TYPE 3, then 1-2 per factory. Leads: delegate replay for the enum companion
+check (4), `PackagePrivateAndPublicNested.kt` Java imports (3), PCLA `exponentialErrorsInCSInitial.kt`
+(4), `classLiteral/typealiases.kt` (4, an upstream `.fail` test).
+
+Speed: cold `ktrs check`, 5 interleaved runs, part 2 vs part 3: pilot 0.87 / 0.80 s, Exposed
+1.06 / 1.06 s. Full `ktrs check` identical to the Rust ktrs on 6/6 public projects.
 
 ## Phase 5 (next): name resolution, type checker, and R3
 

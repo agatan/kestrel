@@ -913,12 +913,15 @@ func localRedeclarationsChecker(ctx *Context, d *DeclNode, r *Reporter) {
 	case *hir.FunctionDecl:
 		groups = append(groups, k.TypeParameters, concat(k.ContextParameters, k.ValueParameters))
 	case *hir.PropertyDecl:
-		groups = append(groups, k.TypeParameters)
+		// getDestructuredParameters: the context parameters, and the parameter of a setter that
+		// is not the default one.
+		parameters := k.ContextParameters
 		if k.Setter != 0 && d.Arena.Decl(k.Setter).Source.IsReal() {
 			if acc, ok := d.Arena.Decl(k.Setter).Kind.(*hir.AccessorDecl); ok {
-				groups = append(groups, concat(k.ContextParameters, acc.ValueParameters))
+				parameters = concat(k.ContextParameters, acc.ValueParameters)
 			}
 		}
+		groups = append(groups, k.TypeParameters, parameters)
 	case *hir.ConstructorDecl:
 		groups = append(groups, concat(k.ContextParameters, k.ValueParameters))
 	case *hir.AnonymousFunctionDecl:

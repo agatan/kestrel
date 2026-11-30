@@ -184,3 +184,26 @@
 === R41 compiler/psi/psi-impl/testData/psi/SimpleIntersections.kt
 +INCORRECT_LEFT_COMPONENT_OF_INTERSECTION 203 206 Error []
 +INCORRECT_LEFT_COMPONENT_OF_INTERSECTION 238 241 Error []
+=== R47 compiler/testData/diagnostics/tests/generics/innerClasses/outerArgumentsRequired.kt
++FUNCTION_CALL_EXPECTED 845 851 Error [listOf|]
+=== R47 compiler/testData/diagnostics/tests/generics/tpAsReified/InFunction.kt
++FUNCTION_CALL_EXPECTED 388 389 Error [f|]
+=== R47 compiler/testData/diagnostics/tests/inference/underscoredTypeInForbiddenPositions.latestLV.kt
++FUNCTION_CALL_EXPECTED 2675 2678 Error [foo|...]
++FUNCTION_CALL_EXPECTED 2790 2793 Error [foo|...]
++FUNCTION_CALL_EXPECTED 2910 2913 Error [foo|...]
++FUNCTION_CALL_EXPECTED 3009 3012 Error [foo|...]
++FUNCTION_CALL_EXPECTED 3408 3411 Error [foo|...]
++FUNCTION_CALL_EXPECTED 3514 3517 Error [foo|...]
++FUNCTION_CALL_EXPECTED 3643 3646 Error [foo|...]
++NO_VALUE_FOR_PARAMETER 2675 2678 Error [x]
++NO_VALUE_FOR_PARAMETER 2790 2793 Error [x]
+-NO_VALUE_FOR_PARAMETER - - Error [x]
+-NO_VALUE_FOR_PARAMETER - - Error [x]
+=== R47 compiler/testData/diagnostics/tests/inline/exposingPackagePrivateTypeInInternal.disabled.kt
++FUNCTION_CALL_EXPECTED 442 448 Error [ignore|]
+=== R55 compiler/testData/diagnostics/tests/multiplatform/scopes/mixedFunctionalTypesInSupertypes.kt
++CONFLICTING_INHERITED_MEMBERS 274 306 Error [ExpectInterface|'expect fun invoke(): Int' defined in 'ExpectInterface', 'expect suspend fun invoke(): Int' defined in 'ExpectInterface']
+=== R47 compiler/testData/diagnostics/testsWithJsStdLib/module/wrongCallToModule.kt
++FUNCTION_CALL_EXPECTED 1098 1101 Error [boo|...]
++FUNCTION_CALL_EXPECTED 1228 1231 Error [boo|...]

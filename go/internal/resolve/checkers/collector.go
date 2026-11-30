@@ -253,7 +253,7 @@ func (c *collector) visitDecl(a Arena, id sema.DeclId) {
 		c.visitParameters(a, k.ValueParameters, valueParameters(), signature != nil)
 		c.visitTypeRef(a, k.ReturnType, returnType)
 		if k.Body != nil {
-			c.visitBody(a, *k.Body, k.Contract)
+			c.visitBody(a, *k.Body, contractCallBlock(c.ctx, a, symbol, k.Contract))
 		}
 	case *hir.ConstructorDecl:
 		c.visitParameters(a, k.ContextParameters, contextParameters(), signature != nil)
@@ -262,7 +262,7 @@ func (c *collector) visitDecl(a Arena, id sema.DeclId) {
 			c.visitCode(a, *k.DelegatedCall)
 		}
 		if k.Body != nil {
-			c.visitBody(a, *k.Body, k.Contract)
+			c.visitBody(a, *k.Body, contractCallBlock(c.ctx, a, symbol, k.Contract))
 		}
 	case *hir.PropertyDecl:
 		for _, p := range k.TypeParameters {
@@ -297,7 +297,7 @@ func (c *collector) visitDecl(a Arena, id sema.DeclId) {
 			c.visitTypeRef(a, k.ReturnType, returnType)
 		}
 		if k.Body != nil {
-			c.visitBody(a, *k.Body, k.Contract)
+			c.visitBody(a, *k.Body, contractCallBlock(c.ctx, a, symbol, k.Contract))
 		}
 	case *hir.BackingFieldDecl:
 		if k.Initializer != nil {
@@ -400,7 +400,7 @@ func codeRoot(ctx *Context, a Arena, code hir.Code) (ExprNode, bool) {
 func (c *collector) visitBody(a Arena, code hir.Code, contract *hir.ContractDescription) {
 	saved, savedHas := c.contractCall, c.hasContractCall
 	c.hasContractCall = false
-	if contract != nil && contract.IsLegacy {
+	if contract != nil {
 		if root, ok := codeRoot(c.ctx, a, code); ok {
 			if b, ok := root.Expr.Kind.(*hir.Block); ok && len(b.Statements) > 0 && !b.Statements[0].IsDecl {
 				c.contractCall, c.hasContractCall = callOrAssignment{root.Arena.Body, b.Statements[0].Expr}, true

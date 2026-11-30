@@ -133,10 +133,8 @@ func whenSubjectChecker(ctx *Context, e *ExprNode, r *Reporter) {
 		return
 	}
 	tree := ctx.Tree
+	// The variable's source: a PROPERTY, or the DESTRUCTURING_DECLARATION of `val (a) = x`.
 	node := syntax.NodeID(variable.Source.Src)
-	if tree.Kind(node) != syntax.PROPERTY {
-		return
-	}
 	hasChild := func(k syntax.Kind) bool { _, ok := tree.FindChild(node, k); return ok }
 	isDestructuring := false
 	if p.Initializer != nil {
