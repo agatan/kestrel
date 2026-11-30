@@ -242,15 +242,32 @@ func floatLiteral(text string, bits int) (float64, bool) {
 		}
 	}
 	v, err := strconv.ParseFloat(t, bits)
-	if err != nil && !isRangeError(err) {
+	if err != nil {
+		// Out of range: javac rejects the literal ("floating-point number too large").
+		return 0, false
+	}
+	// A nonzero literal that rounds to zero is "floating-point number too small" (JLS 3.10.2).
+	if v == 0 && !mantissaIsZero(t) {
 		return 0, false
 	}
 	return v, true
 }
 
-func isRangeError(err error) bool {
-	ne, ok := err.(*strconv.NumError)
-	return ok && ne.Err == strconv.ErrRange
+// mantissaIsZero: the digits before the exponent are all zero (javac's isZero).
+func mantissaIsZero(t string) bool {
+	exp := "eE"
+	if strings.HasPrefix(t, "0x") || strings.HasPrefix(t, "0X") {
+		t, exp = t[2:], "pP"
+	}
+	if i := strings.IndexAny(t, exp); i >= 0 {
+		t = t[:i]
+	}
+	for i := 0; i < len(t); i++ {
+		if c := t[i]; c != '0' && c != '.' {
+			return false
+		}
+	}
+	return true
 }
 
 // unescapeJava interprets escape sequences (JLS 3.10.7) into UTF-16 code units.

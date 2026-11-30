@@ -1135,6 +1135,9 @@ func (b *builder) visitForExpression(expression ast.KtLoopExpression) sema.ExprI
 
 func (b *builder) visitBinaryExpression(expression ast.KtBinaryExpression) sema.ExprId {
 	t := b.t
+	if _, known := b.notConcat[syntax.NodeID(expression)]; known {
+		return b.visitBinaryExpressionFallback(expression)
+	}
 	if arguments, ok := expression.TryFlattenStringConcatenationArguments(t); ok {
 		source := b.src(expression.Node())
 		args := make([]sema.ExprId, len(arguments))
@@ -1143,7 +1146,62 @@ func (b *builder) visitBinaryExpression(expression ast.KtBinaryExpression) sema.
 		}
 		return b.expr(source, alloc(&b.slabs.StringConcatenation, hir.StringConcatenation{Arguments: args, IsFoldedStrings: true}))
 	}
+	b.markNotConcat(syntax.NodeID(expression))
 	return b.visitBinaryExpressionFallback(expression)
+}
+
+// markNotConcat records every `+` expression under root (root included) that does not flatten
+// into string templates. Without it each operand of `x + "a" + "b" + ...` would walk the whole
+// chain below it again: one post-order pass keeps a chain of n operands linear.
+func (b *builder) markNotConcat(root syntax.NodeID) {
+	t := b.t
+	if b.notConcat == nil {
+		b.notConcat = map[syntax.NodeID]struct{}{}
+	}
+	isPlus := func(n syntax.NodeID) bool {
+		if t.Kind(n) != syntax.BINARY_EXPRESSION {
+			return false
+		}
+		op, ok := ast.KtBinaryExpression(n).OperationToken(t)
+		return ok && op == syntax.PLUS
+	}
+	// flattens holds the answers of the finished subtrees of the frames on the stack.
+	type frame struct {
+		node     syntax.NodeID
+		expanded bool
+	}
+	stack := []frame{{node: root}}
+	var flattens []bool
+	for len(stack) > 0 {
+		f := &stack[len(stack)-1]
+		n := f.node
+		if !isPlus(n) {
+			stack = stack[:len(stack)-1]
+			flattens = append(flattens, t.Kind(n) == syntax.STRING_TEMPLATE)
+			continue
+		}
+		e := ast.KtBinaryExpression(n)
+		l, okL := e.Left(t)
+		r, okR := e.Right(t)
+		if !okL || !okR {
+			stack = stack[:len(stack)-1]
+			b.notConcat[n] = struct{}{}
+			flattens = append(flattens, false)
+			continue
+		}
+		if !f.expanded {
+			f.expanded = true
+			stack = append(stack, frame{node: l.Node()}, frame{node: r.Node()})
+			continue
+		}
+		stack = stack[:len(stack)-1]
+		ok := flattens[len(flattens)-1] && flattens[len(flattens)-2]
+		flattens = flattens[:len(flattens)-2]
+		if !ok {
+			b.notConcat[n] = struct{}{}
+		}
+		flattens = append(flattens, ok)
+	}
 }
 
 var augmentedOps = map[syntax.Kind]hir.AugmentedOperator{

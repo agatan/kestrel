@@ -4,6 +4,7 @@ package java
 // counterpart (invalid code, java-direct specifics), checked on the rendered model.
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -129,4 +130,21 @@ public interface M {
 func TestSourceWildcardParameterTypes(t *testing.T) {
 	s := sourceSession([2]string{"w/W.java", "package w; public class W { public void foo(? x) {} public void bar(? extends String y) {} }"})
 	assertContains(t, renderSource(t, s, "w/W"), "foo", "bar", "? extends")
+}
+
+// Each constant reads its predecessor twice: unmemoized folding took 2^n steps.
+func TestSourceConstantDagIsFoldedOncePerNode(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("package c;\nclass D {\n  static final int C0 = 1;\n")
+	const n = 400
+	for i := 1; i < n; i++ {
+		fmt.Fprintf(&b, "  static final int C%d = C%d + C%d;\n", i, i-1, i-1)
+	}
+	b.WriteString("}\n")
+	s := sourceSession([2]string{"c/D.java", b.String()})
+	v, err := s.ConstantValue(sema.ParseClassId("c/D"), sema.NewName(fmt.Sprintf("C%d", n-1)))
+	if err != nil || v == nil {
+		t.Fatalf("C%d: %v %v", n-1, v, err)
+	}
+	assertContains(t, renderSource(t, s, "c/D"), "field C1: int = 2\n")
 }

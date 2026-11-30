@@ -3,7 +3,10 @@ package sema
 // The part of the HIR (crates/ktrs_sema/src/hir.rs) that names, types and symbols use: source
 // positions, node ids and declaration enums. The data model of the HIR is package hir.
 
-import "fmt"
+import (
+	"fmt"
+	"math"
+)
 
 // Src is a CST node id; SrcNone for synthetic nodes without source.
 type Src uint32
@@ -187,16 +190,24 @@ type (
 )
 
 // Index helpers: X(i) is the id of arena slot i, id.Idx() its slot.
-func DeclIdOf(i int) DeclId       { return DeclId(i + 1) }
-func ExprIdOf(i int) ExprId       { return ExprId(i + 1) }
-func TypeRefIdOf(i int) TypeRefId { return TypeRefId(i + 1) }
-func BodyIdOf(i int) BodyId       { return BodyId(i + 1) }
-func FileIdOf(i int) FileId       { return FileId(i + 1) }
-func (id DeclId) Idx() int        { return int(id) - 1 }
-func (id ExprId) Idx() int        { return int(id) - 1 }
-func (id TypeRefId) Idx() int     { return int(id) - 1 }
-func (id BodyId) Idx() int        { return int(id) - 1 }
-func (id FileId) Idx() int        { return int(id) - 1 }
+// An arena slot past MaxUint32-1 would wrap to the reserved id 0: arenaId panics instead.
+func DeclIdOf(i int) DeclId       { return DeclId(arenaId(i)) }
+func ExprIdOf(i int) ExprId       { return ExprId(arenaId(i)) }
+func TypeRefIdOf(i int) TypeRefId { return TypeRefId(arenaId(i)) }
+func BodyIdOf(i int) BodyId       { return BodyId(arenaId(i)) }
+func FileIdOf(i int) FileId       { return FileId(arenaId(i)) }
+
+func arenaId(i int) uint32 {
+	if i < 0 || uint64(i) >= math.MaxUint32 {
+		panic(fmt.Sprintf("sema: HIR arena slot %d out of the uint32 id range", i))
+	}
+	return uint32(i) + 1
+}
+func (id DeclId) Idx() int    { return int(id) - 1 }
+func (id ExprId) Idx() int    { return int(id) - 1 }
+func (id TypeRefId) Idx() int { return int(id) - 1 }
+func (id BodyId) Idx() int    { return int(id) - 1 }
+func (id FileId) Idx() int    { return int(id) - 1 }
 
 type Visibility uint8
 

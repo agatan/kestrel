@@ -1,6 +1,10 @@
 package syntax
 
-import "testing"
+import (
+	"strings"
+	"testing"
+	"time"
+)
 
 func kinds(s string) []TokenKind {
 	var out []TokenKind
@@ -42,11 +46,28 @@ func TestTextBlocksAndComments(t *testing.T) {
 
 func TestUnicodeEscapes(t *testing.T) {
 	for in, want := range map[string]string{"a\\u0041b": "aAb", "\\\\u0041": "\\\\u0041", "\\uuuu0041": "A", "\\uD83D\\uDE00": "\U0001F600", "\\uD83D": "\\ud83d"} {
-		if got, ok := TranslateUnicodeEscapes(in); !ok || got != want {
-			t.Errorf("%q: %q %v", in, got, ok)
+		if got, errs, ok := TranslateUnicodeEscapes(in); !ok || got != want || len(errs) > 0 {
+			t.Errorf("%q: %q %v %v", in, got, errs, ok)
 		}
 	}
-	if _, ok := TranslateUnicodeEscapes("plain"); ok {
+	// What javac 21 reads (checked by compiling each): an escaped backslash counts in the
+	// run of backslashes but does not stop the next `\u` from being an escape.
+	for in, want := range map[string]string{
+		`\u005c\u005a`:   `\Z`,
+		`\u005c\\u0041`:  `\\A`,
+		`\\\u005c\u0041`: `\\\A`,
+		`\u005c\u005c`:   `\\`,
+	} {
+		if got, errs, ok := TranslateUnicodeEscapes(in); !ok || got != want || len(errs) > 0 {
+			t.Errorf("%s: %s %v %v", in, got, errs, ok)
+		}
+	}
+	for _, in := range []string{"// \\uZZZZ\n", "/* \\u12 */", "\\u"} {
+		if _, errs, _ := TranslateUnicodeEscapes(in); len(errs) != 1 {
+			t.Errorf("%q: malformed escape not reported: %v", in, errs)
+		}
+	}
+	if _, _, ok := TranslateUnicodeEscapes("plain"); ok {
 		t.Error("plain text translated")
 	}
 }
@@ -178,5 +199,27 @@ func TestRecoversFromErrors(t *testing.T) {
 	}
 	if u := ParseCompilationUnit(deep + "; }"); len(u.Errors) == 0 {
 		t.Error("deep nesting accepted")
+	}
+}
+
+func TestDeepTypesAndClassesAreBounded(t *testing.T) {
+	const n = 100000
+	types := "class A { " + strings.Repeat("List<", n) + "X" + strings.Repeat(">", n) + " f; }"
+	classes := strings.Repeat("class A { ", n) + strings.Repeat("}", n)
+	for name, src := range map[string]string{"types": types, "classes": classes} {
+		u := ParseCompilationUnit(src)
+		if len(u.Errors) == 0 || !strings.Contains(u.Errors[0].Message, "nesting too deep") {
+			t.Errorf("%s: %d levels accepted: %v", name, n, u.Errors)
+		}
+	}
+}
+
+// Every `(` scanned for a lambda arrow walked the stack of openers at each stray closer.
+func TestStrayClosersAreLinear(t *testing.T) {
+	src := "class A { int x = (" + strings.Repeat("[", 200000) + strings.Repeat("}", 200000)
+	start := time.Now()
+	ParseCompilationUnit(src)
+	if d := time.Since(start); d > time.Second {
+		t.Errorf("stray closers took %v", d)
 	}
 }

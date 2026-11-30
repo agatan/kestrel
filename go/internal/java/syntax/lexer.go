@@ -172,63 +172,70 @@ type LexError struct {
 	Message string
 }
 
-// TranslateUnicodeEscapes is JLS 3.3: replaces `\uXXXX` escapes (a `\` preceded by an even
-// number of `\`). ok is false when the text has none, the common case. Malformed escapes are
-// left as written; lone surrogates stay written as `\uxxxx` (only valid inside literals, whose
-// unescaping understands them).
-func TranslateUnicodeEscapes(text string) (string, bool) {
+// TranslateUnicodeEscapes is JLS 3.3 as javac's UnicodeReader reads it: replaces `\uXXXX`
+// escapes. A `\` starts an escape unless it follows an odd run of backslashes; a backslash
+// produced by an escape counts in that run but does not end it (`\u005c\u005a` is `\Z`,
+// `\u005c\\u0041` is `\\A`). ok is false when the text has no `\u`, the common case.
+// Malformed escapes (also inside comments) are errors and left as written; lone surrogates
+// stay written as `\uxxxx` (only valid inside literals, whose unescaping understands them).
+func TranslateUnicodeEscapes(text string) (out string, errs []LexError, ok bool) {
 	if !strings.Contains(text, `\u`) {
-		return "", false
+		return "", nil, false
 	}
-	var out strings.Builder
-	out.Grow(len(text))
+	var b strings.Builder
+	b.Grow(len(text))
 	var units []uint16
 	flush := func() {
 		for i := 0; i < len(units); i++ {
 			u := units[i]
 			switch {
 			case utf16.IsSurrogate(rune(u)) && u < 0xDC00 && i+1 < len(units) && units[i+1] >= 0xDC00 && units[i+1] <= 0xDFFF:
-				out.WriteRune(utf16.DecodeRune(rune(u), rune(units[i+1])))
+				b.WriteRune(utf16.DecodeRune(rune(u), rune(units[i+1])))
 				i++
 			case utf16.IsSurrogate(rune(u)):
-				fmt.Fprintf(&out, `\u%04x`, u)
+				fmt.Fprintf(&b, `\u%04x`, u)
 			default:
-				out.WriteRune(rune(u))
+				b.WriteRune(rune(u))
 			}
 		}
 		units = units[:0]
 	}
-	backslashes := 0
+	wasBackslash, wasEscape := false, false
 	for i := 0; i < len(text); {
-		b := text[i]
-		if b == '\\' && backslashes%2 == 0 && i+1 < len(text) && text[i+1] == 'u' {
+		c := text[i]
+		if c == '\\' && (!wasBackslash || wasEscape) && i+1 < len(text) && text[i+1] == 'u' {
 			j := i + 1
 			for j < len(text) && text[j] == 'u' {
 				j++
 			}
-			if j+4 <= len(text) {
-				if v, err := strconv.ParseUint(text[j:j+4], 16, 16); err == nil && isHex4(text[j:j+4]) {
-					units = append(units, uint16(v))
-					i = j + 4
-					backslashes = 0
-					continue
-				}
+			if j+4 <= len(text) && isHex4(text[j:j+4]) {
+				v, _ := strconv.ParseUint(text[j:j+4], 16, 16)
+				units = append(units, uint16(v))
+				wasBackslash, wasEscape = v == '\\' && !wasBackslash, true
+				i = j + 4
+				continue
 			}
-			// Not an escape: fall through and copy the backslash.
+			errs = append(errs, LexError{Offset: uint32(i), Message: "illegal unicode escape"})
+			flush()
+			b.WriteString(text[i:j])
+			wasBackslash, wasEscape = false, false
+			i = j
+			continue
 		}
 		flush()
-		if b == '\\' {
-			backslashes++
+		if c == '\\' && (!wasBackslash || wasEscape) {
+			wasBackslash = !wasBackslash
 		} else {
-			backslashes = 0
+			wasBackslash = false
 		}
-		n := utf8LenOf(b)
+		wasEscape = false
+		n := utf8LenOf(c)
 		end := min(i+n, len(text))
-		out.WriteString(text[i:end])
+		b.WriteString(text[i:end])
 		i = end
 	}
 	flush()
-	return out.String(), true
+	return b.String(), errs, true
 }
 
 // isHex4: four hex digits exactly (JLS 3.3; the Rust lexer's from_str_radix also took a

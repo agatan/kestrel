@@ -62,10 +62,14 @@ func namesFq(ns []sema.Name) sema.FqName {
 
 // ParseFile parses a Java source text.
 func ParseFile(file SourceFileId, text string) *ParsedFile {
-	if t, ok := syntax.TranslateUnicodeEscapes(text); ok {
+	t, escapeErrors, translated := syntax.TranslateUnicodeEscapes(text)
+	if translated {
 		text = t
 	}
 	u := syntax.ParseCompilationUnit(text)
+	for _, e := range escapeErrors {
+		u.Errors = append(u.Errors, syntax.ParseError{Offset: e.Offset, Message: e.Message})
+	}
 	p := &ParsedFile{File: file, Text: text, Unit: u, Package: sema.FqRoot,
 		imports: imports{simple: map[sema.Name]sema.FqName{}, staticSingle: map[sema.Name]sema.FqName{}}}
 	if u.Package != nil {
@@ -246,7 +250,8 @@ func (s *sourceSet) index() (*sourceIndex, error) {
 // lightweightFileInfo is java-direct's extractFileInfoLightweight: package and top-level type
 // names from tokens only. buf is a token buffer to reuse (returned grown).
 func lightweightFileInfo(text string, buf []syntax.Token) (sema.FqName, []sema.Name, []syntax.Token) {
-	if t, ok := syntax.TranslateUnicodeEscapes(text); ok {
+	// Malformed escapes are reported by ParseFile; only the names matter here.
+	if t, _, ok := syntax.TranslateUnicodeEscapes(text); ok {
 		text = t
 	}
 	toks := syntax.LexAppend(buf, text).Tokens
@@ -517,7 +522,10 @@ type constantKey struct {
 type resolver struct {
 	s                 *Session
 	supertypesPending []sema.ClassId
-	constantsPending  []constantKey
+	constantsPending  map[constantKey]struct{}
+	// cycleHits counts constant lookups cut by constantsPending: a value computed while it
+	// grew depends on where the cycle was entered and is not memoized.
+	cycleHits int
 }
 
 func (rs *resolver) findClass(id sema.ClassId) (*Class, error) {
@@ -647,13 +655,33 @@ func (rs *resolver) constantValue(id sema.ClassId, name sema.Name) (*Constant, e
 	}
 	if r != nil {
 		k := constantKey{id, name}
-		if slices.Contains(rs.constantsPending, k) {
+		s.mu.RLock()
+		v, ok := s.sourceConstants[k]
+		s.mu.RUnlock()
+		if ok {
+			return v, nil
+		}
+		if _, ok := rs.constantsPending[k]; ok {
+			rs.cycleHits++
 			return nil, nil
 		}
-		rs.constantsPending = append(rs.constantsPending, k)
+		if rs.constantsPending == nil {
+			rs.constantsPending = map[constantKey]struct{}{}
+		}
+		rs.constantsPending[k] = struct{}{}
+		hits := rs.cycleHits
 		v, err := rs.fieldConstantValue(r, name)
-		rs.constantsPending = slices.DeleteFunc(rs.constantsPending, func(x constantKey) bool { return x == k })
-		return v, err
+		delete(rs.constantsPending, k)
+		if err != nil {
+			return nil, err
+		}
+		// Memoized, a DAG of constants (`B = A + A; C = B + B; ...`) is folded once per node.
+		if rs.cycleHits == hits {
+			s.mu.Lock()
+			s.sourceConstants[k] = v
+			s.mu.Unlock()
+		}
+		return v, nil
 	}
 	if s.external != nil && s.external.ClassExists(id) {
 		return s.external.ConstantValue(id, name), nil

@@ -14,6 +14,9 @@ import (
 
 const maxSignatureDepth = 256
 
+// maxArrayDimensions is the limit of JVMS §4.3.2.
+const maxArrayDimensions = 255
+
 // SignatureError is a malformed signature or descriptor.
 type SignatureError struct {
 	Signature string
@@ -497,9 +500,18 @@ func (p *sigParser) javaType(depth int) (JavaType, error) {
 		}
 		return JavaType{Kind: JTTypeVariable, Name: name}, p.expect(';')
 	case '[':
-		p.pos++
-		elem, err := p.javaType(depth + 1)
-		return JavaType{Kind: JTArray, Elem: p.types.one(elem)}, err
+		dims := 0
+		for p.pos < len(p.s) && p.s[p.pos] == '[' {
+			if dims++; dims > maxArrayDimensions {
+				return JavaType{}, p.error("more than 255 array dimensions")
+			}
+			p.pos++
+		}
+		t, err := p.javaType(depth + 1)
+		for range dims {
+			t = JavaType{Kind: JTArray, Elem: p.types.one(t)}
+		}
+		return t, err
 	}
 	return JavaType{}, p.error("expected a type")
 }

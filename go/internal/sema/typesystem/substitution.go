@@ -191,8 +191,14 @@ func SubstituteCaptured(t TypeId, f func(TypeId) (TypeId, bool)) (TypeId, bool) 
 	if d.Constructor.HasSupertypes() {
 		old := d.Constructor.Supertypes()
 		sup := make([]TypeId, len(old))
+		self := d.Constructor
 		for i, x := range old {
 			sup[i] = x
+			// A supertype that refers back to this captured type (`CAP <: F<CAP>`) would
+			// substitute this type again without end: it is kept as written.
+			if Contains(x, func(y TypeId) bool { return y.Kind() == KCaptured && y.Data().Constructor == self }) {
+				continue
+			}
 			if n, ok := f(x); ok {
 				sup[i] = n
 			}

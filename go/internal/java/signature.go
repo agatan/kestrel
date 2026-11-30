@@ -44,6 +44,9 @@ type sigReader struct {
 
 const maxSignatureDepth = 256
 
+// maxArrayDimensions is the limit of JVMS §4.3.2 (and of javac).
+const maxArrayDimensions = 255
+
 // current is CharacterIterator.current(); 0 is DONE (signatures never contain NUL as a
 // meaningful character: a NUL ends parsing like DONE would mis-handle it, so it is an error
 // where DONE is).
@@ -212,7 +215,9 @@ func (r *sigReader) parseTypeString(depth int) (rawType, error) {
 	}
 	dims := 0
 	for r.is('[') {
-		dims++
+		if dims++; dims > maxArrayDimensions {
+			return rawType{}, r.error("more than 255 array dimensions")
+		}
 		r.next()
 	}
 	t, ok, err := r.parseTypeWithoutVarianceAndArray(depth)

@@ -427,3 +427,21 @@ func TestAttributeCombination(t *testing.T) {
 	check(t, IntersectAttrs(exact, exact).Flags == 0, "intersect exact")
 	check(t, AddAttrs(exact, ext).Flags == AttrExact|AttrExtensionFunctionType, "add")
 }
+
+// A captured type whose supertype refers back to it (`CAP(out T) <: Inv<CAP>`, as captured
+// recursive bounds produce) used to substitute itself without end.
+func TestSubstitutionOfSelfReferentialCapturedType(t *testing.T) {
+	f := fixture()
+	c := f.ctx
+	tt, str := tpt(f.t), ty("kotlin/String")
+	cc := AllocCapturedConstructor(out(tt), 0, CaptureForSubtyping, 0)
+	capT := CapturedType(cc, false)
+	cc.InitSupertypes([]TypeId{gen("test/Inv", inv(capT)), list(tt)})
+	s := CreateSubstitutorByMap([]ParamSubstitution{{f.t, str}}, false)
+	r, ok := s.SubstituteOrNull(c, capT)
+	check(t, ok && r.Kind() == KCaptured, "captured type substituted")
+	d := r.Data()
+	check(t, d.Constructor.Data().Projection == out(str), "projection substituted")
+	sup := d.Constructor.Supertypes()
+	check(t, len(sup) == 2 && sup[0] == gen("test/Inv", inv(capT)) && sup[1] == list(str), "self-referential supertype kept, others substituted")
+}

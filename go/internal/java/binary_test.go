@@ -65,6 +65,12 @@ func TestMalformedSignatureIsError(t *testing.T) {
 	if _, err := parseFieldType(strings.Repeat("[", 10) + strings.Repeat("Lx<", 1000)); err == nil {
 		t.Error("deep nesting parsed")
 	}
+	if _, err := parseFieldType(strings.Repeat("[", 255) + "I"); err != nil {
+		t.Errorf("255 dimensions: %v", err)
+	}
+	if _, err := parseFieldType(strings.Repeat("[", 256) + "I"); err == nil {
+		t.Error("256 array dimensions parsed")
+	}
 }
 
 func TestHeuristicSplit(t *testing.T) {
@@ -180,5 +186,26 @@ func TestBinaryModelsAreSharedPerResolution(t *testing.T) {
 	}
 	if ct.Classifier.Kind != ClassifierUnresolved || ct.Classifier.Unresolved != bID.FqName() || ct.IsRaw {
 		t.Errorf("without lib: %s", RenderType(&missing.Methods[0].ReturnType))
+	}
+}
+
+// Root keys of dropped classpaths are never asked again: a shard stays bounded instead of
+// keeping their entries forever.
+func TestRootClassMapShardsAreBounded(t *testing.T) {
+	var m rootClassMap[int]
+	k := func(i int) rootClass { return rootClass{classpath.RootKey(i), 1} }
+	sh := 0
+	n := 0
+	for i := 0; n <= maxShardEntries; i++ {
+		if m.shard(k(i)) == sh {
+			m.insert(k(i), i)
+			n++
+		}
+	}
+	if got := len(m.shards[sh].m); got > maxShardEntries {
+		t.Fatalf("shard holds %d entries", got)
+	}
+	if v, ok := m.get(k(0)); ok {
+		t.Fatalf("oldest entry survived: %d", v)
 	}
 }

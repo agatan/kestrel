@@ -68,3 +68,39 @@ func TestStandardClassIds(t *testing.T) {
 		}
 	}
 }
+
+func TestAttrsInternKeyHasDesugaring(t *testing.T) {
+	any := ParseClassId("kotlin/Any")
+	src := func(d Desugaring) *Attrs {
+		return &Attrs{Source: &TypeArgumentSource{Source: FakeSource(Src(3), d)}}
+	}
+	a := ClassTypeWithAttrs(any, nil, false, src(1))
+	b := ClassTypeWithAttrs(any, nil, false, src(2))
+	if a == b || a.Attrs().Source.Source.D != 1 || b.Attrs().Source.Source.D != 2 {
+		t.Fatal("attributes differing only in the desugaring kind of their source were merged")
+	}
+}
+
+func TestArenaIdRange(t *testing.T) {
+	if ExprIdOf(0) != 1 || ExprIdOf(0).Idx() != 0 {
+		t.Fatal("slot 0")
+	}
+	defer func() {
+		if recover() == nil {
+			t.Fatal("slot MaxUint32-1 wrapped to the reserved id 0 instead of panicking")
+		}
+	}()
+	ExprIdOf(1<<32 - 1)
+}
+
+func TestCapturedSupertypesAreCopied(t *testing.T) {
+	any := ClassType(ParseClassId("kotlin/Any"), nil, false)
+	str := ClassType(ParseClassId("kotlin/String"), nil, false)
+	ts := []TypeId{any}
+	c := AllocCapturedConstructor(StarProjection, 0, CaptureForSubtyping, 0)
+	c.InitSupertypes(ts)
+	ts[0] = str
+	if got := c.Supertypes(); len(got) != 1 || got[0] != any || cap(got) != 1 {
+		t.Fatal("captured supertypes alias the caller's slice")
+	}
+}

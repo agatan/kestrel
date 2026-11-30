@@ -249,6 +249,9 @@ type builder struct {
 	builtins builtins
 	slabs    slabs
 	settings LanguageSettings
+	// notConcat are the `+` expressions known not to flatten into a string concatenation
+	// (see visitBinaryExpression); nil until the first failed attempt.
+	notConcat map[syntax.NodeID]struct{}
 }
 
 // scratchPool recycles the scratch arenas of finished builders.

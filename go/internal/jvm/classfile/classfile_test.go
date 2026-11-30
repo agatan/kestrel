@@ -3,6 +3,7 @@ package classfile
 import (
 	"math/rand/v2"
 	"runtime"
+	"strings"
 	"testing"
 	"unicode/utf16"
 )
@@ -83,6 +84,16 @@ func TestSignatures(t *testing.T) {
 	cs, err := ParseClassSignature("<K:Ljava/lang/Object;V::Ljava/lang/Comparable<TV;>;>Ljava/lang/Object;Ljava/util/Map<TK;TV;>;")
 	if err != nil || len(cs.TypeParameters) != 2 {
 		t.Fatalf("%+v %v", cs, err)
+	}
+	at, err := ParseFieldSignature("[[I")
+	if err != nil || at.Kind != JTArray || at.Elem.Kind != JTArray || at.Elem.Elem.Kind != JTBase {
+		t.Fatalf("[[I: %+v %v", at, err)
+	}
+	if _, err := ParseFieldSignature(strings.Repeat("[", 255) + "I"); err != nil {
+		t.Errorf("255 dimensions: %v", err)
+	}
+	if _, err := ParseFieldSignature(strings.Repeat("[", 256) + "I"); err == nil {
+		t.Error("256 array dimensions parsed")
 	}
 	for _, bad := range []string{"", "(", "(I", "()", "(Q)V", "()Ljava/lang/Object", "<>()V", "()V^"} {
 		if _, err := ParseMethodSignature(bad); err == nil {

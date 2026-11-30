@@ -65,6 +65,17 @@ func TestConstantFolding(t *testing.T) {
 		// Rounded once to float, like javac (R9): through double this literal would round to
 		// 1.00000012f.
 		{"1.00000005960464477550f", &Constant{Kind: ConstFloat, F: float64(float32(1.0000001))}},
+		// Out of range literals are javac errors (JLS 3.10.2), not infinities or zeros.
+		{"1e100f", nil},
+		{"1e-100f", nil},
+		{"1e400", nil},
+		{"1e-400", nil},
+		{"0x1p-150f", nil},
+		{"0x1p-149f", &Constant{Kind: ConstFloat, F: float64(math.SmallestNonzeroFloat32)}},
+		{"1.4e-45f", &Constant{Kind: ConstFloat, F: float64(math.SmallestNonzeroFloat32)}},
+		{"0e100f", &Constant{Kind: ConstFloat, F: 0}},
+		{"0.0e-999", &Constant{Kind: ConstDouble, F: 0}},
+		{"0x0p-9999", &Constant{Kind: ConstDouble, F: 0}},
 	} {
 		got := evalSrc(t, c.src)
 		if (got == nil) != (c.want == nil) || (got != nil && *got != *c.want) {

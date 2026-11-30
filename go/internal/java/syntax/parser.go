@@ -181,25 +181,29 @@ func (p *parser) spanFrom(start uint32) Span {
 // matchingClose is the index of the token closing the bracket opened at pos+n, if balanced.
 func (p *parser) matchingClose(n int) (int, bool) {
 	var stack []TokenKind
+	// open counts the openers of each kind on the stack, so a stray closer is checked in O(1).
+	var open [3]int
 	for i := p.pos + n; i < len(p.tokens); i++ {
 		k := p.tokens[i].Kind
 		switch k {
 		case TLParen, TLBracket, TLBrace:
 			stack = append(stack, k)
+			open[bracketIndex(k)]++
 		case TRParen, TRBracket, TRBrace:
-			open := TLBrace
+			opener := TLBrace
 			switch k {
 			case TRParen:
-				open = TLParen
+				opener = TLParen
 			case TRBracket:
-				open = TLBracket
+				opener = TLBracket
 			}
 			// Tolerate stray closers of other kinds: unwind to the matching opener.
-			if containsKind(stack, open) {
+			if open[bracketIndex(opener)] > 0 {
 				for len(stack) > 0 {
 					top := stack[len(stack)-1]
 					stack = stack[:len(stack)-1]
-					if top == open {
+					open[bracketIndex(top)]--
+					if top == opener {
 						break
 					}
 				}
@@ -216,13 +220,14 @@ func (p *parser) matchingClose(n int) (int, bool) {
 	return 0, false
 }
 
-func containsKind(s []TokenKind, k TokenKind) bool {
-	for _, x := range s {
-		if x == k {
-			return true
-		}
+func bracketIndex(opener TokenKind) int {
+	switch opener {
+	case TLParen:
+		return 0
+	case TLBracket:
+		return 1
 	}
-	return false
+	return 2
 }
 
 // skipBalanced skips the bracketed group starting at the current token (an opener).
@@ -626,6 +631,16 @@ func (p *parser) atTypeDeclStart() (TypeDeclKind, bool) {
 }
 
 func (p *parser) typeDecl(mods Modifiers, kind TypeDeclKind) (*TypeDecl, bool) {
+	if !p.enterNested("type declaration") {
+		p.depth--
+		return nil, false
+	}
+	d, ok := p.typeDeclInner(mods, kind)
+	p.depth--
+	return d, ok
+}
+
+func (p *parser) typeDeclInner(mods Modifiers, kind TypeDeclKind) (*TypeDecl, bool) {
 	start := p.cur().Start
 	if kind == DeclAnnotation {
 		p.bump()
@@ -1028,6 +1043,16 @@ func (p *parser) typeRequired() (TypeAst, bool) {
 // ty is `Annotation* (PrimitiveType | ClassType) Dims?`: found false (position restored) when
 // not at a type; ok false after a partial type (error recorded).
 func (p *parser) ty() (t TypeAst, found, ok bool) {
+	if !p.enterNested("type") {
+		p.depth--
+		return TypeAst{}, false, false
+	}
+	t, found, ok = p.tyInner()
+	p.depth--
+	return t, found, ok
+}
+
+func (p *parser) tyInner() (t TypeAst, found, ok bool) {
 	save := p.pos
 	as, ok := p.annotations()
 	if !ok {
@@ -1152,10 +1177,14 @@ func (p *parser) typeArguments() ([]TypeAst, bool) {
 
 // ---------------------------------------------------------------------------- expressions
 
-func (p *parser) enter() bool {
+func (p *parser) enter() bool { return p.enterNested("expression") }
+
+// enterNested counts one level of recursion (expressions, types and type declarations share
+// the budget); past maxDepth it records an error. Callers decrement depth in both cases.
+func (p *parser) enterNested(what string) bool {
 	p.depth++
 	if p.depth > maxDepth {
-		p.errorHere("expression nesting too deep")
+		p.errorHere(what + " nesting too deep")
 		return false
 	}
 	return true

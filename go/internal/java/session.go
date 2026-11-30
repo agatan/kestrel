@@ -56,12 +56,31 @@ type rootClass struct {
 
 const shards = 64
 
+// maxShardEntries bounds a shard of a rootClassMap. Root keys are never reused, so the entries
+// of classpaths that are gone would otherwise stay for the life of the process; a full shard
+// is dropped (its values are caches: sessions memoize what they got, and anything else is
+// read again on demand). 64 shards of 16Ki entries hold a large classpath several times over.
+const maxShardEntries = 1 << 14
+
 // rootClassMap is a process-wide map from located classes, sharded by key.
 type rootClassMap[V any] struct {
-	shards [shards]struct {
-		sync.RWMutex
-		m map[rootClass]V
+	shards [shards]rootClassShard[V]
+}
+
+type rootClassShard[V any] struct {
+	sync.RWMutex
+	m map[rootClass]V
+}
+
+// put stores v at k; the caller holds the lock.
+func (s *rootClassShard[V]) put(k rootClass, v V) {
+	if _, ok := s.m[k]; !ok && len(s.m) >= maxShardEntries {
+		s.m = nil
 	}
+	if s.m == nil {
+		s.m = map[rootClass]V{}
+	}
+	s.m[k] = v
 }
 
 func (m *rootClassMap[V]) shard(k rootClass) int {
@@ -85,10 +104,7 @@ func (m *rootClassMap[V]) insert(k rootClass, v V) V {
 	if old, ok := s.m[k]; ok {
 		return old
 	}
-	if s.m == nil {
-		s.m = map[rootClass]V{}
-	}
-	s.m[k] = v
+	s.put(k, v)
 	return v
 }
 
@@ -114,6 +130,8 @@ type Session struct {
 	// sourceSupertypes are the computed supertypes of source classes (complete answers only).
 	sourceSupertypes map[sema.ClassId][]ClassifierType
 	typeUse          map[sema.ClassId]bool
+	// sourceConstants are the folded values of source fields (nil value: not a constant).
+	sourceConstants map[constantKey]*Constant
 }
 
 var buffers = sync.Pool{New: func() any { return new(zip.Buffer) }}
@@ -132,6 +150,7 @@ func NewSession(cp *classpath.Classpath, sources []SourceFile, external External
 		located:          map[sema.ClassId]locatedClass{},
 		sourceRefs:       map[sema.ClassId]*sourceClassRef{},
 		typeUse:          map[sema.ClassId]bool{},
+		sourceConstants:  map[constantKey]*Constant{},
 	}
 }
 
@@ -173,6 +192,9 @@ type sharedModel struct {
 // classes they refer to (usually one).
 var models rootClassMap[[]*sharedModel]
 
+// maxModelsPerClass bounds the models kept for one located class.
+const maxModelsPerClass = 8
+
 // binaryModel is the model of binary class id of a binary-only session, shared with every
 // other such session that resolves the classes the model refers to the same way. A binary
 // build asks its environment only ClassExists, ClassShape and BinaryClassMapsInternalName
@@ -210,11 +232,12 @@ func (s *Session) binaryModel(id sema.ClassId, e *binaryEntry) (*Class, error) {
 			return c, nil
 		}
 	}
-	if sh.m == nil {
-		sh.m = map[rootClass][]*sharedModel{}
+	// A new slice: readers may hold the old one. Past maxModelsPerClass resolutions (classpaths
+	// that keep changing around the class) the oldest is forgotten.
+	if len(list) >= maxModelsPerClass {
+		list = list[len(list)-maxModelsPerClass+1:]
 	}
-	// A new slice: readers may hold the old one.
-	sh.m[k] = append(list[:len(list):len(list)], model)
+	sh.put(k, append(list[:len(list):len(list)], model))
 	return c, nil
 }
 

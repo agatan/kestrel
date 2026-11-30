@@ -210,10 +210,11 @@ func (c CapturedConstructorId) Data() *CapturedConstructorData {
 	return capturedConstructors.Get(uint32(c))
 }
 
-// Supertypes are empty when never initialized (supertypes.orEmpty()).
+// Supertypes are empty when never initialized (supertypes.orEmpty()). The slice is shared:
+// callers must not write to it (appending reallocates, its capacity is clipped).
 func (c CapturedConstructorId) Supertypes() []TypeId {
 	if p := c.Data().supertypes.Load(); p != nil {
-		return *p
+		return (*p)[:len(*p):len(*p)]
 	}
 	return nil
 }
@@ -221,8 +222,10 @@ func (c CapturedConstructorId) Supertypes() []TypeId {
 // HasSupertypes reports whether the supertypes were assigned (else they are null).
 func (c CapturedConstructorId) HasSupertypes() bool { return c.Data().supertypes.Load() != nil }
 
-// InitSupertypes assigns the supertypes; upstream does it exactly once.
+// InitSupertypes assigns the supertypes; upstream does it exactly once. It keeps a copy, so
+// the caller may reuse ts.
 func (c CapturedConstructorId) InitSupertypes(ts []TypeId) {
+	ts = append([]TypeId(nil), ts...)
 	if !c.Data().supertypes.CompareAndSwap(nil, &ts) {
 		panic("sema: supertypes of a captured type constructor initialized twice")
 	}
@@ -454,7 +457,7 @@ func (a *Attrs) key(b []byte) []byte {
 		b = append(b, 1)
 		u32(uint32(s.TypeRef))
 		u32(uint32(s.Source.Src))
-		b = append(b, byte(s.Source.Kind))
+		b = append(b, byte(s.Source.Kind), byte(s.Source.D), byte(s.Source.D>>8))
 		if s.Implicit {
 			b = append(b, 1)
 		} else {

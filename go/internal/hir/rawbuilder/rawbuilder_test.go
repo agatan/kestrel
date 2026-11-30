@@ -6,6 +6,7 @@ package rawbuilder
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/agatan/ktrs/go/internal/hir"
 	"github.com/agatan/ktrs/go/internal/sema"
@@ -311,5 +312,16 @@ func TestNumbersAndCharacters(t *testing.T) {
 		if _, d, ok := parseCharacter(text); ok || d != want {
 			t.Errorf("%s: %v", text, d)
 		}
+	}
+}
+
+// A `+` chain that does not fold is checked once per chain, not once per operand.
+func TestLongNonConcatenationChainIsLinear(t *testing.T) {
+	check(t, `val v = "a" + "b" + x + "c"`, `<strcat folded>("a", "b").plus!op(x).plus!op("c")`)
+	src := "val v = x" + strings.Repeat(` + "s"`, 20000)
+	start := time.Now()
+	dumpOf(t, src)
+	if e := time.Since(start); e > 2*time.Second {
+		t.Errorf("a chain of 20000 operands took %v", e)
 	}
 }
