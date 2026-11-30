@@ -265,6 +265,9 @@ fn run(args: &[String]) -> Result<(), String> {
             };
             w(&mut out, &library_dump::java_dump(&p, &list(queries)?))?;
         }
+        ["header-diagnostics", cp, files] => {
+            w(&mut out, &scope_dump::header_diagnostics(&list(cp)?, &list(files)?)?)?;
+        }
         ["member-scopes", cp, queries] => {
             let p = scope_dump::scopes(&list(cp)?);
             w(&mut out, &scope_dump::dump(&p, &list(queries)?))?;

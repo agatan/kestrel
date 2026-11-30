@@ -1,0 +1,116 @@
+package oracle
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+// headerTestFiles are the diagnostics test data of the Kotlin checkout (KOTLIN_REPO, default
+// third_party/kotlin): base tests (or their .fir.kt variants), every step-th unless
+// KTRS_HEADER_FULL=1 (KTRS_HEADER_STEP, default 25); KTRS_HEADER_FILTER keeps the paths
+// containing it.
+func headerTestFiles(t *testing.T) []string {
+	repo := os.Getenv("KOTLIN_REPO")
+	if repo == "" {
+		repo = "../../../third_party/kotlin"
+	}
+	root := filepath.Join(repo, "compiler/testData/diagnostics")
+	var files []string
+	err := filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		name := d.Name()
+		if d.IsDir() || !strings.HasSuffix(name, ".kt") {
+			return nil
+		}
+		stem := strings.TrimSuffix(name, ".kt")
+		if strings.Contains(stem, ".") {
+			return nil
+		}
+		fir := filepath.Join(filepath.Dir(p), stem+".fir.kt")
+		if _, err := os.Stat(fir); err == nil {
+			p = fir
+		}
+		files = append(files, p)
+		return nil
+	})
+	if err != nil {
+		t.Skipf("no diagnostics test data: %v", err)
+	}
+	slices.Sort(files)
+	if f := os.Getenv("KTRS_HEADER_FILTER"); f != "" {
+		files = slices.DeleteFunc(files, func(p string) bool { return !strings.Contains(p, f) })
+	}
+	if os.Getenv("KTRS_HEADER_FULL") != "1" {
+		step := 25
+		if s, err := strconv.Atoi(os.Getenv("KTRS_HEADER_STEP")); err == nil && s > 0 {
+			step = s
+		}
+		var sampled []string
+		for i := 0; i < len(files); i += step {
+			sampled = append(sampled, files[i])
+		}
+		files = sampled
+	}
+	return files
+}
+
+// The header-phase diagnostics (IMPORTS, SUPERTYPES, SEALED_CLASS_INHERITORS, TYPES,
+// annotations, import checks) of the diagnostics test data, each file a single-file module over
+// kotlin-stdlib and the JDK image, match the Rust ktrs_resolve.
+func TestHeaderDiagnosticsMatchRust(t *testing.T) {
+	compareHeaders(t, headerTestFiles(t))
+}
+
+// The same on the everyday corpus (every KTRS_HEADER_STEP-th file, all with KTRS_HEADER_FULL=1).
+func TestHeaderDiagnosticsCorpusMatchRust(t *testing.T) {
+	c, err := Collect(corpusRoots(t)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := c.Files
+	if os.Getenv("KTRS_HEADER_FULL") != "1" {
+		step := 25
+		if s, err := strconv.Atoi(os.Getenv("KTRS_HEADER_STEP")); err == nil && s > 0 {
+			step = s
+		}
+		var sampled []string
+		for i := 0; i < len(files); i += step {
+			sampled = append(sampled, files[i])
+		}
+		files = sampled
+	}
+	compareHeaders(t, files)
+}
+
+func compareHeaders(t *testing.T, files []string) {
+	bin := requireBinary(t, "KTRS_ORACLE", "ktrs-oracle")
+	jars := KotlinLibraryJars()
+	if len(jars) == 0 {
+		t.Skip("no kotlin-stdlib jar")
+	}
+	jdk := os.Getenv("KTRS_JDK_IMAGE")
+	if jdk == "" {
+		jdk = "/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home/lib/modules"
+	}
+	if _, err := os.Stat(jdk); err != nil {
+		t.Skipf("no JDK image: %v", err)
+	}
+	n, bad, panics, err := CompareHeaderDiagnostics(bin, t.TempDir(), []string{jars[0], jdk}, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, p := range panics {
+		if i == 5 {
+			break
+		}
+		t.Logf("%v", p)
+	}
+	t.Logf("%d/%d blocks identical (%d files, %d Go panics)", n-len(bad), n, len(files), len(panics))
+	reportBlocks(t, bad, "KTRS_HEADER_DIFF")
+}

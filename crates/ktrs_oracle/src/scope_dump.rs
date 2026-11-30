@@ -188,3 +188,37 @@ pub fn load_all(roots: &[String], queries: &[String]) -> usize {
     }
     n
 }
+
+// ----------------------------------------------------------------------------- header diagnostics
+
+/// Header-phase diagnostics (`ktrs_resolve::harness`, `run_header_phases`) of each listed Kotlin
+/// file as a single-file module over the classpath: `== <file>` then one line per diagnostic
+/// (`factory start end severity [arg|arg]`, ranges on the PSI view, `-` without source; `\\` and
+/// newlines of arguments escaped).
+pub fn header_diagnostics(classpath: &[String], files: &[String]) -> Result<String, String> {
+    use ktrs_resolve::harness::{build, MemoryModule};
+    use ktrs_resolve::session::LanguageVersionSettings;
+    let cp: Vec<std::path::PathBuf> = classpath.iter().map(std::path::PathBuf::from).collect();
+    let mut out = String::new();
+    for f in files {
+        let text = std::fs::read_to_string(f).map_err(|e| format!("{f}: {e}"))?;
+        out.push_str(&format!("== {f}\n"));
+        let module = MemoryModule { name: "m".into(), files: vec![(f.clone(), text)], dependencies: Vec::new(), friends: Vec::new(), language: LanguageVersionSettings::default() };
+        let p = build(&[module], &cp);
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| p.run_header_phases()));
+        match result {
+            Ok(diags) => {
+                for (d, range) in diags {
+                    let range = match range {
+                        Some((s, e)) => format!("{s} {e}"),
+                        None => "- -".into(),
+                    };
+                    let args: Vec<String> = d.args.iter().map(|a| a.replace('\\', "\\\\").replace('\n', "\\n")).collect();
+                    out.push_str(&format!("{} {range} {:?} [{}]\n", d.factory, d.severity, args.join("|")));
+                }
+            }
+            Err(_) => out.push_str("panic\n"),
+        }
+    }
+    Ok(out)
+}
