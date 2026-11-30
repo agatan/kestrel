@@ -268,6 +268,9 @@ fn run(args: &[String]) -> Result<(), String> {
         ["header-diagnostics", cp, files] => {
             w(&mut out, &scope_dump::header_diagnostics(&list(cp)?, &list(files)?)?)?;
         }
+        ["header-checkers", cp, files] => {
+            w(&mut out, &scope_dump::header_checkers(&list(cp)?, &list(files)?)?)?;
+        }
         ["statuses", cp, files] => {
             w(&mut out, &scope_dump::statuses(&list(cp)?, &list(files)?)?)?;
         }

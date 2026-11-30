@@ -114,6 +114,10 @@ func markStrategy(tree *syntax.Tree, node syntax.NodeID, s Strategy, view TreeVi
 		a, b := MarkElement(tree, target)
 		return a, b, true
 	}
+	if tokens, ok := modifierStrategyTokens[s]; ok {
+		a, b := markModifierSet(tree, node, tokens)
+		return a, b, true
+	}
 	panic(fmt.Sprintf("resolver: positioning strategy %v is not ported yet (checkers/positioning.rs)", s))
 }
 

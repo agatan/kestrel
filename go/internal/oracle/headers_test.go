@@ -91,7 +91,11 @@ func TestHeaderDiagnosticsCorpusMatchRust(t *testing.T) {
 // The statuses after STATUS of the diagnostics test data and of the corpus match the Rust
 // ktrs_resolve (StatusPhase).
 func TestStatusesMatchRust(t *testing.T) {
-	compareWith(t, headerTestFiles(t), CompareStatuses, "KTRS_STATUS_DIFF")
+	files, err := strippedCopies(t.TempDir(), headerTestFiles(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	compareWith(t, files, CompareStatuses, "KTRS_STATUS_DIFF")
 }
 
 func TestStatusesCorpusMatchRust(t *testing.T) {
@@ -108,6 +112,34 @@ func TestStatusesCorpusMatchRust(t *testing.T) {
 		files = sampled
 	}
 	compareWith(t, files, CompareStatuses, "KTRS_STATUS_DIFF")
+}
+
+// The diagnostics of the ported header checkers (no resolved bodies) of the diagnostics test
+// data and of the corpus match the Rust ktrs_resolve checkers.
+func TestHeaderCheckersMatchRust(t *testing.T) {
+	files, err := strippedCopies(t.TempDir(), headerTestFiles(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	compareWith(t, files, CompareHeaderCheckers, "KTRS_CHECKER_DIFF")
+	t.Logf("%d files skipped: the Rust header-only checkers panicked", RustCheckerPanics)
+}
+
+func TestHeaderCheckersCorpusMatchRust(t *testing.T) {
+	c, err := Collect(corpusRoots(t)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := c.Files
+	if os.Getenv("KTRS_HEADER_FULL") != "1" {
+		var sampled []string
+		for i := 0; i < len(files); i += 25 {
+			sampled = append(sampled, files[i])
+		}
+		files = sampled
+	}
+	compareWith(t, files, CompareHeaderCheckers, "KTRS_CHECKER_DIFF")
+	t.Logf("%d files skipped: the Rust header-only checkers panicked", RustCheckerPanics)
 }
 
 func compareHeaders(t *testing.T, files []string) {

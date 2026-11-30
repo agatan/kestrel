@@ -1361,3 +1361,14 @@ func headerContainingClasses(r *Resolver, session sema.SessionId, fileIdx uint32
 	}
 	return classes
 }
+
+// AnnotationClassOf is the class an annotation call of a file arena resolves to (after the
+// annotation phase).
+func (r *Resolver) AnnotationClassOf(session sema.SessionId, fileIdx uint32, a sema.ExprId) (sema.ClassId, bool) {
+	m, ok := r.Session(session).annotationClasses[fileIdx].Get()
+	if !ok {
+		return 0, false
+	}
+	c, ok := m[a]
+	return c, ok
+}

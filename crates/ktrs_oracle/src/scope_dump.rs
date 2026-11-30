@@ -298,3 +298,53 @@ pub fn statuses(classpath: &[String], files: &[String]) -> Result<String, String
     }
     Ok(out)
 }
+
+// ----------------------------------------------------------------------------- header checkers
+
+/// The JVM checkers' raw output (`checkers::check_file` without resolved bodies, before
+/// severities and `@Suppress`) after the header phases and STATUS, of each listed Kotlin file
+/// as a single-file module: `== <file>` then the diagnostics as in `header-diagnostics`, sorted;
+/// `panic` when a phase or checker panicked.
+pub fn header_checkers(classpath: &[String], files: &[String]) -> Result<String, String> {
+    use ktrs_resolve::checkers::context::NoBodies;
+    use ktrs_resolve::checkers::factory::DiagnosticSettings;
+    use ktrs_resolve::checkers::registry::Checkers;
+    use ktrs_resolve::checkers::{check_file, FileInput};
+    use ktrs_resolve::harness::{build, MemoryModule};
+    use ktrs_resolve::member_scopes::resolver_env::{run_status, scope_sessions};
+    use ktrs_resolve::session::LanguageVersionSettings;
+    let cp: Vec<std::path::PathBuf> = classpath.iter().map(std::path::PathBuf::from).collect();
+    let settings = DiagnosticSettings::default();
+    let mut out = String::new();
+    for f in files {
+        let text = std::fs::read_to_string(f).map_err(|e| format!("{f}: {e}"))?;
+        out.push_str(&format!("== {f}\n"));
+        let module = MemoryModule { name: "m".into(), files: vec![(f.clone(), text)], dependencies: Vec::new(), friends: Vec::new(), language: LanguageVersionSettings::default() };
+        let p: &'static ktrs_resolve::harness::MemoryProject = Box::leak(Box::new(build(&[module], &cp)));
+        let r = &p.resolver;
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            ktrs_resolve::phases::run_header_phases_sequential(r);
+            run_status(r, &scope_sessions(r));
+            let input = FileInput { r, session: ktrs_sema::symbols::SessionId(0), file_idx: 0, tree: &p.trees[0], bodies: &NoBodies, settings: &settings };
+            check_file(&input, Checkers::jvm())
+        }));
+        let Ok(diags) = result else {
+            out.push_str("panic\n");
+            continue;
+        };
+        let mut lines: Vec<String> = diags
+            .iter()
+            .map(|d| {
+                let range = match d.range(&p.trees[d.file.idx()]) {
+                    Some((s, e)) => format!("{s} {e}"),
+                    None => "- -".into(),
+                };
+                let args: Vec<String> = d.args.iter().map(|a| a.replace('\\', "\\\\").replace('\n', "\\n")).collect();
+                format!("{} {range} {:?} [{}]\n", d.factory, d.severity, args.join("|"))
+            })
+            .collect();
+        lines.sort();
+        out.extend(lines);
+    }
+    Ok(out)
+}
