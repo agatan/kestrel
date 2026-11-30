@@ -84,6 +84,7 @@ differences, and is at least as fast.
 | `go/internal/resolve/inference` | the constraint system and its completion (`ktrs_resolve/src/inference`) |
 | `go/internal/resolve/towerdata` | tower data (`ktrs_resolve/src/tower_data`): implicit values, local scopes, tower data elements and contexts |
 | `go/internal/resolve/calls` | call resolution (`ktrs_resolve/src/calls`): call infos, atoms, candidates and their factory, the resolution stages (argument mapping and checking, callable references, DSL markers, type variable usages), the tower resolver and its levels, overload conflict resolution (by lambda return type included), the call resolver and qualifiers, completion (PCLA and delegate sessions, the results writer), SAM constructors |
+| `go/internal/resolve/dfa` | data flow analysis (`ktrs_resolve/src/dfa`): persistent flows (HAMT maps), variables and stability, statements, the logic system, contracts, the local variable assignment analyzer, the control flow graph, its builder and `.dot` renderer, `FirDataFlowAnalyzer` behind the `Host` interface of body resolution |
 | `go/internal/rsdebug` | prints Go values like Rust's `{:?}` (and floats like `{}`), for the oracle dumps |
 | `go/internal/oracle` | the differential harness: corpus listing, Rust digests, per-file comparison, benchmarks |
 
@@ -715,6 +716,48 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
   spread over the constraint system, subtyping and type interning (10%).
 - **Left (Phase 7).** Body resolution and IMPLICIT_TYPES (`body/`, 15k), with the FirErrors of
   call diagnostics; DFA (10k); then the body checkers.
+
+## Phase 7, part 3a result: data flow analysis
+
+- **Scope.** `resolve/dfa` ports `ktrs_resolve/src/dfa` (8.5k Rust lines and 1.5k of tests;
+  9.2k Go lines and 1.4k of tests): `PersistentFlow` / `MutableFlow` over persistent hash array mapped
+  tries, real and synthetic variables with their stability, type and operation statements
+  and implications, the logic system (joins visit only what differs from the common
+  ancestor), conditional contracts, `FirLocalVariableAssignmentAnalyzer` with its mini CFG over
+  the HIR, the control flow graph (`CFGNode` kinds, edges, dead code propagation), the graph
+  builder (`ControlFlowGraphBuilder`), the `.dot` renderer of `DUMP_CFG` tests and
+  `FirDataFlowAnalyzer` (smart cast queries, all enter/exit hooks of the transformers). Body
+  resolution reaches it through `dfa.Host`, the same interface the Rust port has; no Go body
+  resolver calls it yet (part 3b).
+- **Checks.** `dfa_test.go` ports the hand-driven Rust tests (they emulate the transformer
+  calls for a snippet; 24 tests). Four of them render the graph of a kotlinc diagnostics test
+  (`elvisReturnSimple`, `cfg/postponedLambdas`, `cfg/tryCatch`,
+  `cfg/variableInitializedInTryBlock`) and compare it with kotlinc's own `.dot` file: identical.
+  Against Rust, the flows of every node of 23 of the scenarios (type statements, aliases,
+  implications; per node in sorted order, so the hash order of the maps does not matter) are
+  identical to the dumps the Rust tests write with `KTRS_DFA_FLOW_DUMP_DIR`
+  (`testdata/flows`; regenerate with
+  `KTRS_DFA_FLOW_DUMP_DIR=$PWD/go/internal/resolve/dfa/testdata/flows cargo test --release -p ktrs_resolve --lib dfa::tests`).
+  The full test data runs come with body resolution.
+- **Deviations from upstream.** None found: the four CFG dumps match kotlinc exactly, as they
+  do in Rust.
+- **Design.** Maps are immutable HAMTs; a join is an edit batch (an edit token marks the nodes
+  the join copied, later updates of the same join change them in place, the counterpart of the
+  Rust port's `Arc::make_mut`), so merging N flows copies each node once. Diffs of maps forked
+  from a common ancestor skip shared subtrees and visit leaves without collecting them. The
+  key hash is our own (FxHash order is not reproduced; nothing depends on it, the renderers
+  sort). Rust enums with data are flat structs with a kind (`Node`, `ExprShape`,
+  `JumpTarget`, `FlowPath`); flows are pointers (identity as upstream).
+- **Speed** (`BenchmarkLongFunction` / `bench_long_function`: a function with 2,000 nullable
+  parameters, each smart cast in an `if`/`else` and by an early `return`, the function exit
+  joining the 2,000 return flows): Go 196 ms vs Rust 233 ms per function (0.84x), 323 MB and
+  689 k allocations. Before the work: 790 ms (3.4x) and 5.4 GB. The steps: a hash set instead
+  of a linear dedupe of changed variables (13 s to 0.8 s in the test), edit batches in joins
+  (470 ms), no leaf lists in diffs (370 ms), and the common ancestor of many flows remembering
+  the flows already walked (196 ms; the Rust port walks every flow up to the ancestor, which
+  is where it spends its time on this function).
+- **Left (Phase 7).** Part 3b: body resolution and IMPLICIT_TYPES (`body/`, 15k), with the
+  FirErrors of call diagnostics, as the `dfa.Host`; then the body checkers.
 
 ## Phase 5 (next): name resolution, type checker, and R3
 
