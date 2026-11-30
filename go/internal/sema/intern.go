@@ -94,6 +94,15 @@ func (in *Interner[K, V]) Intern(key K, mk func() V) uint32 {
 	return id
 }
 
+// Lookup is the id of key, if interned.
+func (in *Interner[K, V]) Lookup(key K) (uint32, bool) {
+	sh := &in.shards[maphash.Comparable(in.seed, key)&shardMask]
+	sh.mu.RLock()
+	id, ok := sh.m[key]
+	sh.mu.RUnlock()
+	return id, ok
+}
+
 func (in *Interner[K, V]) Get(id uint32) *V { return in.vals.get(id) }
 
 // BytesInterner hash-conses values by a byte encoding. Each shard is an open-addressing

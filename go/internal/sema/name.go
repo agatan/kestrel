@@ -23,7 +23,15 @@ var names = func() *Interner[string, string] {
 	return in
 }()
 
-func NewName(s string) Name { return Name(names.Intern(s, func() string { return strings.Clone(s) })) }
+// NewName interns s. The interner keeps its own copy as the key: s may alias a buffer that is
+// reused afterwards (zero-copy class file strings).
+func NewName(s string) Name {
+	if id, ok := names.Lookup(s); ok {
+		return Name(id)
+	}
+	c := strings.Clone(s)
+	return Name(names.Intern(c, func() string { return c }))
+}
 
 // Identifier is Name.identifier: strips the backticks of an escaped identifier.
 func Identifier(s string) Name {

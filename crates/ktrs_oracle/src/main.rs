@@ -30,6 +30,7 @@
 
 mod ast_dump;
 mod dv;
+mod java_dump;
 mod jvm_dump;
 mod sema_script;
 mod nav_dump;
@@ -211,6 +212,35 @@ fn run(args: &[String]) -> Result<(), String> {
             let ns = t.elapsed().as_nanos() as u64 / iters;
             let (a1, b1) = (ALLOCS.load(Relaxed), BYTES.load(Relaxed));
             w(&mut out, &format!("{} {bytes} {tokens} {iters} {ns} {} {}\n", files.len(), (b1 - b0) / iters, (a1 - a0) / iters))?;
+        }
+        ["java", cp, ids, rest @ ..] => {
+            let sources = match rest {
+                [] => Vec::new(),
+                [s] => list(s)?,
+                _ => return Err("usage: java <classpath-list> <ids-list> [<sources-list>]".into()),
+            };
+            let session = java_dump::session(&list(cp)?, &sources);
+            w(&mut out, &java_dump::dump(&session, &list(ids)?))?;
+        }
+        ["bench", "java", iters, cp, ids, rest @ ..] => {
+            let iters: u64 = iters.parse().map_err(|e| format!("iterations: {e}"))?;
+            let sources = match rest {
+                [] => Vec::new(),
+                [s] => list(s)?,
+                _ => return Err("usage: bench java <iters> <classpath-list> <ids-list> [<sources-list>]".into()),
+            };
+            let (roots, ids) = (list(cp)?, list(ids)?);
+            let cold = Instant::now();
+            let found = java_dump::build_all(&roots, &sources, &ids); // warm-up: fills the process-wide caches
+            let cold = cold.elapsed().as_nanos() as u64;
+            let (a0, b0) = (ALLOCS.load(Relaxed), BYTES.load(Relaxed));
+            let t = Instant::now();
+            for _ in 0..iters {
+                std::hint::black_box(java_dump::build_all(&roots, &sources, &ids));
+            }
+            let ns = t.elapsed().as_nanos() as u64 / iters;
+            let (a1, b1) = (ALLOCS.load(Relaxed), BYTES.load(Relaxed));
+            w(&mut out, &format!("{} {found} {iters} {ns} {} {} {cold}\n", ids.len(), (b1 - b0) / iters, (a1 - a0) / iters))?;
         }
         ["jvm", root] => {
             let r = open_root(root)?;
