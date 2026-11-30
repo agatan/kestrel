@@ -88,7 +88,33 @@ func TestHeaderDiagnosticsCorpusMatchRust(t *testing.T) {
 	compareHeaders(t, files)
 }
 
+// The statuses after STATUS of the diagnostics test data and of the corpus match the Rust
+// ktrs_resolve (StatusPhase).
+func TestStatusesMatchRust(t *testing.T) {
+	compareWith(t, headerTestFiles(t), CompareStatuses, "KTRS_STATUS_DIFF")
+}
+
+func TestStatusesCorpusMatchRust(t *testing.T) {
+	c, err := Collect(corpusRoots(t)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := c.Files
+	if os.Getenv("KTRS_HEADER_FULL") != "1" {
+		var sampled []string
+		for i := 0; i < len(files); i += 25 {
+			sampled = append(sampled, files[i])
+		}
+		files = sampled
+	}
+	compareWith(t, files, CompareStatuses, "KTRS_STATUS_DIFF")
+}
+
 func compareHeaders(t *testing.T, files []string) {
+	compareWith(t, files, CompareHeaderDiagnostics, "KTRS_HEADER_DIFF")
+}
+
+func compareWith(t *testing.T, files []string, compare func(oracle, dir string, classpath, files []string) (int, map[string][2]string, []*HeaderPanic, error), diffEnv string) {
 	bin := requireBinary(t, "KTRS_ORACLE", "ktrs-oracle")
 	jars := KotlinLibraryJars()
 	if len(jars) == 0 {
@@ -101,7 +127,7 @@ func compareHeaders(t *testing.T, files []string) {
 	if _, err := os.Stat(jdk); err != nil {
 		t.Skipf("no JDK image: %v", err)
 	}
-	n, bad, panics, err := CompareHeaderDiagnostics(bin, t.TempDir(), []string{jars[0], jdk}, files)
+	n, bad, panics, err := compare(bin, t.TempDir(), []string{jars[0], jdk}, files)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +138,7 @@ func compareHeaders(t *testing.T, files []string) {
 		t.Logf("%v", p)
 	}
 	t.Logf("%d/%d blocks identical (%d files, %d Go panics)", n-len(bad), n, len(files), len(panics))
-	reportBlocks(t, bad, "KTRS_HEADER_DIFF")
+	reportBlocks(t, bad, diffEnv)
 }
 
 // BenchmarkHeaderDiagnostics dumps the header diagnostics of every KTRS_HEADER_STEP-th test
@@ -137,6 +163,36 @@ func BenchmarkHeaderDiagnostics(b *testing.B) {
 	for range b.N {
 		for i, f := range files {
 			if _, err := headerDiagnosticsOfText(cp, f, texts[i]); err != nil {
+				if _, ok := err.(*HeaderPanic); !ok {
+					b.Fatal(err)
+				}
+			}
+		}
+	}
+}
+
+// BenchmarkStatuses dumps the statuses (header phases and STATUS) of every KTRS_HEADER_STEP-th
+// test data file, for profiling.
+func BenchmarkStatuses(b *testing.B) {
+	t := &testing.T{}
+	files := headerTestFiles(t)
+	jars := KotlinLibraryJars()
+	if len(jars) == 0 {
+		b.Skip("no kotlin-stdlib jar")
+	}
+	cp := []string{jars[0], "/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home/lib/modules"}
+	texts := make([][]byte, len(files))
+	for i, f := range files {
+		t, err := os.ReadFile(f)
+		if err != nil {
+			b.Fatal(err)
+		}
+		texts[i] = t
+	}
+	b.ResetTimer()
+	for range b.N {
+		for i, f := range files {
+			if _, err := statusesOfText(cp, f, texts[i]); err != nil {
 				if _, ok := err.(*HeaderPanic); !ok {
 					b.Fatal(err)
 				}

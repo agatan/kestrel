@@ -145,6 +145,27 @@ func CompareHeaderDiagnostics(oracle, dir string, classpath, files []string) (in
 // HeaderBench times the header diagnostics dump of the files in the Rust oracle (one process)
 // and in Go (this process, cold caches for the files; the library is loaded once in both).
 func HeaderBench(oracle string, classpath, files []string) (rust, goTime time.Duration, err error) {
+	return benchDump(oracle, "header-diagnostics", classpath, files, func() error {
+		_, _, err := HeaderDiagnosticsDump(classpath, files)
+		return err
+	})
+}
+
+// StatusBench times the statuses dump (header phases and STATUS) like HeaderBench.
+func StatusBench(oracle string, classpath, files []string) (rust, goTime time.Duration, err error) {
+	return benchDump(oracle, "statuses", classpath, files, func() error {
+		for _, f := range files {
+			if _, err := StatusesOf(classpath, f); err != nil {
+				if _, ok := err.(*HeaderPanic); !ok {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+}
+
+func benchDump(oracle, subcommand string, classpath, files []string, goDump func() error) (rust, goTime time.Duration, err error) {
 	dir, err := os.MkdirTemp("", "ktrs-header-bench-*")
 	if err != nil {
 		return 0, 0, err
@@ -159,12 +180,12 @@ func HeaderBench(oracle string, classpath, files []string) (rust, goTime time.Du
 		return 0, 0, err
 	}
 	start := time.Now()
-	if _, err := run(oracle, "header-diagnostics", cp, fl); err != nil {
+	if _, err := run(oracle, subcommand, cp, fl); err != nil {
 		return 0, 0, err
 	}
 	rust = time.Since(start)
 	start = time.Now()
-	if _, _, err := HeaderDiagnosticsDump(classpath, files); err != nil {
+	if err := goDump(); err != nil {
 		return 0, 0, err
 	}
 	return rust, time.Since(start), nil

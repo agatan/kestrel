@@ -260,6 +260,7 @@ type Resolver struct {
 	// fileLocs are FileId -> (session, index in the session's files).
 	fileLocs []fileLoc
 	Sink     *DiagnosticSink
+	scopes   scopeSessions
 }
 
 func NewResolver(sessions []*ResolveSession) *Resolver {

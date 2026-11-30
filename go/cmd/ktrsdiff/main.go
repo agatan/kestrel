@@ -11,7 +11,7 @@
 //	ktrsdiff java-bench [-iters N] [-sources list] <root>...  Java models of every class of the roots (or of the sources), Rust vs Go
 //	ktrsdiff library-bench [-iters N] [<jar>...]  deserialized Kotlin library symbols (default jars: oracle.KotlinLibraryJars), Rust vs Go
 //	ktrsdiff scope-bench [-iters N] [<root>...]   Java facade symbols and member scopes of every class of the roots, Rust vs Go
-//	ktrsdiff header-bench [-step N] <stdlib> <jdk-image> <dir>...  header-phase diagnostics of every .kt file, Rust vs Go (wall time, one process each)
+//	ktrsdiff header-bench [-step N] [-status] <stdlib> <jdk-image> <dir>...  header-phase diagnostics of every .kt file, Rust vs Go (wall time, one process each)
 //	ktrsdiff dump <file>                         the Go tree dump of one file
 //
 // Without directories it uses the corpora vendored in the repository. The Rust binaries come
@@ -521,11 +521,12 @@ func scopeBench(args []string) (int, error) {
 func headerBench(args []string) (int, error) {
 	fs := flag.NewFlagSet("header-bench", flag.ContinueOnError)
 	step := fs.Int("step", 1, "take every step-th file")
+	status := fs.Bool("status", false, "also run the STATUS phase (statuses dump)")
 	if err := fs.Parse(args); err != nil {
 		return 2, err
 	}
 	if fs.NArg() < 3 {
-		return 2, fmt.Errorf("usage: ktrsdiff header-bench [-step N] <stdlib> <jdk-image> <dir>...")
+		return 2, fmt.Errorf("usage: ktrsdiff header-bench [-step N] [-status] <stdlib> <jdk-image> <dir>...")
 	}
 	cp := fs.Args()[:2]
 	c, err := oracle.Collect(fs.Args()[2:]...)
@@ -540,7 +541,11 @@ func headerBench(args []string) (int, error) {
 	if err != nil {
 		return 2, err
 	}
-	rust, gr, err := oracle.HeaderBench(bin, cp, files)
+	bench := oracle.HeaderBench
+	if *status {
+		bench = oracle.StatusBench
+	}
+	rust, gr, err := bench(bin, cp, files)
 	if err != nil {
 		return 2, err
 	}

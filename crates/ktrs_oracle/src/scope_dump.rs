@@ -222,3 +222,62 @@ pub fn header_diagnostics(classpath: &[String], files: &[String]) -> Result<Stri
     }
     Ok(out)
 }
+
+// ----------------------------------------------------------------------------- statuses
+
+/// Statuses after the header phases and STATUS (`member_scopes::resolver_env::run_status`) of
+/// each listed Kotlin file as a single-file module: `== <file>` then one line per non-local
+/// declaration with a class or callable symbol, in declaration order:
+/// `<decl> <visibility> <modality> <flags>` (enum indices, flags in hex, `-` when unresolved),
+/// followed by `<decl>.get` / `.set` / `.field` lines for property accessors; `panic` when a
+/// phase panicked.
+pub fn statuses(classpath: &[String], files: &[String]) -> Result<String, String> {
+    use ktrs_resolve::harness::{build, MemoryModule};
+    use ktrs_resolve::member_scopes::resolver_env::{run_status, scope_sessions};
+    use ktrs_resolve::session::LanguageVersionSettings;
+    use ktrs_resolve::source_provider::DeclSymbol;
+    use ktrs_sema::symbols::Status;
+    fn st(s: Option<&Status>) -> String {
+        match s {
+            Some(s) => format!("{} {} {:x}", s.visibility as u8, s.modality as u8, s.flags),
+            None => "-".into(),
+        }
+    }
+    let cp: Vec<std::path::PathBuf> = classpath.iter().map(std::path::PathBuf::from).collect();
+    let mut out = String::new();
+    for f in files {
+        let text = std::fs::read_to_string(f).map_err(|e| format!("{f}: {e}"))?;
+        out.push_str(&format!("== {f}\n"));
+        let module = MemoryModule { name: "m".into(), files: vec![(f.clone(), text)], dependencies: Vec::new(), friends: Vec::new(), language: LanguageVersionSettings::default() };
+        let r: &'static ktrs_resolve::session::Resolver = Box::leak(Box::new(build(&[module], &cp).resolver));
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            ktrs_resolve::phases::run_header_phases_sequential(r);
+            run_status(r, &scope_sessions(r));
+        }));
+        if result.is_err() {
+            out.push_str("panic\n");
+            continue;
+        }
+        for s in &r.sessions {
+            for syms in &s.sources.file_symbols {
+                for (i, d) in syms.decl_symbols.iter().enumerate() {
+                    match d {
+                        Some(DeclSymbol::Class(c)) => out.push_str(&format!("{i} {}\n", st(c.data().status.get()))),
+                        Some(DeclSymbol::Callable(c)) => {
+                            out.push_str(&format!("{i} {}\n", st(c.data().status.get())));
+                            if let Some(a) = c.data().accessors.get() {
+                                for (tag, x) in [("get", a.getter), ("set", a.setter), ("field", a.backing_field)] {
+                                    if let Some(x) = x {
+                                        out.push_str(&format!("{i}.{tag} {}\n", st(x.data().status.get())));
+                                    }
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+    Ok(out)
+}
