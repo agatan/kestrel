@@ -566,3 +566,10 @@ func UnboundCyclicTypeParameterBounds(params []sema.TypeParamId, bounds [][]sema
 	}
 	return out, cyclic
 }
+
+// CyclicTypeParameterBounds are the declared bounds of the type parameters of a file whose
+// bounds had cycles (before they were unbound), for the cyclic bounds checker.
+func (r *Resolver) CyclicTypeParameterBounds(session sema.SessionId, fileIdx uint32) map[sema.TypeParamId][]sema.TypeId {
+	m, _ := r.Session(session).cyclicTypeParameterBounds[fileIdx].Get()
+	return m
+}

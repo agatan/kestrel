@@ -929,6 +929,24 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
   plus the constant evaluator for `const_property`; then the fair checker-stage benchmark against
   Rust's 12.9 ms with every checker in place.
 
+## Phase 8, part 2b-1 result: jumps, conditions, constructors, reification, unused expressions
+
+- **Scope.** 12 more Rust checker files (58 of 119, 85 Go checkers, 175 compared factories):
+  JVM name characters, reflection API calls, cyclic type bounds (the resolver now exposes the
+  recorded declared bounds), loop jumps and return syntax with implicit `Nothing` types,
+  ambiguous anonymous types, constructor delegation cycles, loop/logic/`when` conditions with
+  duplicate branches, `Array<Nothing>`, reified type arguments, identity-sensitive value types,
+  suspension points in critical sections, unused expressions and lambdas.
+- **Oracle.** Test data 470/470, everyday + control-flow files 1,266/1,266, corpus
+  14,832/14,832 identical (R18 logged), 0 Go panics; no Rust deviation from kotlinc found.
+- **Speed.** Checker stage with the 85 ported checkers 4.1 ms (Rust, all checkers: 13.1 ms);
+  finishing Go 0.77 ms vs Rust 0.45 ms.
+- **Left (part 2b-2).** 61 files (16.3k lines): inline functions, conflicts, opt-in, annotation
+  targets (`targets`), overrides, modifiers, JVM declarations and annotations, convention calls,
+  deprecation, supertypes, exposed visibility, value classes, class kinds, functions, contracts,
+  upper bounds, the constant evaluator and the remaining Java interop checkers; then the fair
+  all-checker benchmark.
+
 ## Phase 5 (next): name resolution, type checker, and R3
 
 1. Port the rest of `ktrs_resolve` and `ktrs_semantic` on the HIR: part 2 is the Java facade

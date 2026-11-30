@@ -44,3 +44,15 @@ expression/when_subject.rs
 types/definitely_not_nullable.rs
 types/function_type_parameters.rs
 types/redundant_nullable.rs
+declaration/jvm_names.rs
+expression/reflection_api.rs
+declaration/cyclic_type_bounds.rs
+expression/jumps.rs
+declaration/ambiguous_anonymous_type.rs
+declaration/constructor_delegation.rs
+expression/conditions.rs
+types/array_of_nothing.rs
+expression/reified.rs
+expression/value_based_identity.rs
+expression/critical_section.rs
+declaration/unused_expression.rs
