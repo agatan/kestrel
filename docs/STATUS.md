@@ -1,6 +1,6 @@
 # ktrs status (single snapshot)
 
-Last updated: 2026-11-30 (Go rewrite phase 4; numbers otherwise as of main 0dc9e733). This file is the one current picture: contract,
+Last updated: 2026-11-30 (Go rewrite phase 5 part 1; numbers otherwise as of main 0dc9e733). This file is the one current picture: contract,
 strategy, measured health, plan, known gaps. At most 200 lines (see "Maintenance Rules").
 Dated logs, old number tables and the 2026-11-24 handover are in [HISTORY.md](HISTORY.md)
 (last section: the previous 1,240-line STATUS.md, verbatim). Usage: [../README.md](../README.md).
@@ -70,7 +70,7 @@ conformance baseline rows were recounted on 0dc9e733 from `crates/ktrs_resolve/t
 | C4 speed, core (8-clone detekt workload, 552 sessions, 8,008 files, release) | cold 2.14 s, CPU 23.2 s, 3.25 GB; unchanged 0.06 s; body edit 0.11 s (2026-11-17) | eef1dd79, 2026-11-24 | `scripts/perf/bench.sh` |
 | C4 speed, end to end (private project through Gradle) | `ktrs check` cold 8-9 s; unchanged 0.3 s; body edit 0.7 s. `ktrsCheck`: warm no-op 5.5 s, **clean checkout without build cache 4 min 34 s** (386 tasks, KSP needs compiled upstream classes), of which ktrs is 9 s. Plain-detekt PR lint job: 0.7 s | 2026-11-10 | by hand |
 | CI (`.github/workflows/`) | No automatic trigger: `ci.yml` runs by hand (workflow_dispatch) or as the release gate; `release.yml` runs by hand on a tag (its tag-push trigger was removed for the Go rewrite). Takes effect on GitHub once pushed to main | 2026-11-30 | the workflows' `on:` |
-| Go rewrite (`go/`, [GO_REWRITE.md](GO_REWRITE.md)) | Phases 1-4 done: CLI skeleton, lexer, parser, AST and navigation, binary dependencies (`ktrs_jvm`). **Baseline is upstream** (kotlinc 2.4.21, the metadata schema, zlib): PSI test data 680/680 (the Rust ktrs: 229/680), inflater identical to libz on 200,050 streams, deviations R1-R7 listed. Against the Rust oracle, apart from them: tokens, trees, all 544 AST accessors and the navigation helpers on 14,832 corpus files and the mutants; every file of 10 jars, the JDK 21 image and the fixtures. Parser 1.22x Rust single thread, 1.02-1.10x on 12 threads; AST walk 1.07-1.11x with 0 allocations; full JVM decode 1.00x (JDK) to 1.06-1.10x (jars) with 1/3-1/5 of the bytes | 2026-11-30 | `go test ./...` with `ktrs-oracle` built; `ktrsdiff bench`, `ktrsdiff jvm-bench` |
+| Go rewrite (`go/`, [GO_REWRITE.md](GO_REWRITE.md)) | Phases 1-4 done (CLI skeleton, lexer, parser, AST and navigation, binary dependencies `ktrs_jvm`), phase 5 part 1 done (`ktrs_sema` model and type system: identical to Rust on 338,091 random type system queries, 1.21-1.31x Rust). **Baseline is upstream** (kotlinc 2.4.21, the metadata schema, zlib): PSI test data 680/680 (the Rust ktrs: 229/680), inflater identical to libz on 200,050 streams, deviations R1-R7 listed. Against the Rust oracle, apart from them: tokens, trees, all 544 AST accessors and the navigation helpers on 14,832 corpus files and the mutants; every file of 10 jars, the JDK 21 image and the fixtures. Parser 1.22x Rust single thread, 1.02-1.10x on 12 threads; AST walk 1.07-1.11x with 0 allocations; full JVM decode 1.00x (JDK) to 1.06-1.10x (jars) with 1/3-1/5 of the bytes | 2026-11-30 | `go test ./...` with `ktrs-oracle` built; `ktrsdiff bench`, `ktrsdiff jvm-bench` |
 | Latest release | **v0.1.17 (2026-11-10)**. Tag v0.2.0 is pushed but has no release: its run did not start ("an Actions budget is preventing further use") | d7258c19, 2026-11-25 | `gh release list`, `gh run view` |
 
 **Unverified / Drift Warnings (say so before relying on any row above):**
@@ -100,7 +100,7 @@ conformance baseline rows were recounted on 0dc9e733 from `crates/ktrs_resolve/t
 **Go rewrite (owner, 2026-11-30: compatibility and performance first).** The Go port in `go/`
 replaces the Rust crates phase by phase. The Rust ktrs is the oracle and the speed baseline.
 The compatibility baseline is upstream (kotlinc, detekt, ktlint), not the Rust ktrs. Plan,
-design rules and numbers: [GO_REWRITE.md](GO_REWRITE.md). Next: phase 5, the Java model with name resolution and the type checker. The M1-M3 items below are on
+design rules and numbers: [GO_REWRITE.md](GO_REWRITE.md). Next: phase 5 part 2, the Java model (`ktrs_java`), then the HIR and its builder. The M1-M3 items below are on
 hold unless the owner says otherwise.
 
 **M1: soundness and v0.2.0 (now).** Exit: a release a stranger can install and trust.

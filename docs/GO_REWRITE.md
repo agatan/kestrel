@@ -61,6 +61,8 @@ differences, and is at least as fast.
 | `go/internal/jvm/metadata/proto` | the metadata protobuf runtime (`protobuf.go`) and the messages generated from the vendored schema (`proto_gen.go`, by `protogen/protogen.py`; `TestGeneratedCodeIsCurrent`) |
 | `go/internal/jvm/classpath` | classpath roots (jar, directory, jimage), shared root cache, package index, lookups |
 | `go/internal/jvm/scan` | decodes every file of a root completely: the conformance and throughput check of the layer |
+| `go/internal/sema` | the port of `ktrs_sema`'s semantic model: interners (sharded open-addressing tables over key arenas), names, FQ names, class ids, types (pointer-free `TypeData` with noscan argument slabs; `TypeSpec` to build), symbols, standard class ids, rendering, the HIR enums the model uses |
+| `go/internal/sema/typesystem` | the cone type system: type context, subtype checker with hooks, strict equality, substitution, capturing, intersector, integer literal types, corresponding supertypes cache, common supertype, approximator, empty intersections, inference helpers; `MapEnv` for tests and scripts |
 | `go/internal/rsdebug` | prints Go values like Rust's `{:?}`, for the JVM oracle dumps |
 | `go/internal/oracle` | the differential harness: corpus listing, Rust digests, per-file comparison, benchmarks |
 
@@ -75,7 +77,7 @@ against Rust is recorded below. Line counts are of the Rust source.
 | 2 Parser | `internal/syntax` | `builder.rs`, `tree.rs`, `parsing/` (~6.2k) | `ktrs-oracle tree` dumps on the corpus, on mutants and on fuzz inputs (**done**) |
 | 3 AST and navigation | `internal/syntax/ast`, `internal/syntax` | `ast/`, `nav*.rs` (~3.8k) | every no-argument accessor and the navigation helpers on every node (**done**) |
 | 4 Binary dependencies | `internal/jvm` | `ktrs_jvm` (~11k) | every file of real jars, the JDK image and the fixture directories: class structure, signatures, Kotlin metadata with all names resolved, module and builtins files (**done**; `metadata/flags.rs` and the writers wait for their users) |
-| 5 Java model, name resolution, type checker | `internal/java`, `internal/hir`, `internal/sema`, `internal/resolve` | `ktrs_java` (it builds on `ktrs_sema` types), `ktrs_hir_builder`, `ktrs_sema`, `ktrs_resolve`, `ktrs_semantic` (~145k) | diagnostics: everyday corpus, conformance baselines, public corpus |
+| 5 Java model, name resolution, type checker | `internal/java`, `internal/hir`, `internal/sema`, `internal/resolve` | `ktrs_java` (it builds on `ktrs_sema` types), `ktrs_hir_builder`, `ktrs_sema`, `ktrs_resolve`, `ktrs_semantic` (~145k) | diagnostics: everyday corpus, conformance baselines, public corpus (part 1 **done**: `ktrs_sema`'s model and type system, checked on random type system scripts; the HIR data model comes with the raw builder) |
 | 6 IR / lowering: JVM declaration headers | `internal/headers` | `ktrs headers` (experimental) | header class files byte for byte |
 | 7 Lint | `internal/lint` | `ktrs_lint` (~122k) | lint findings on the corpora |
 | 8 CLI and Gradle plugin | `internal/cli`, `internal/project` | `ktrs` (~4.2k), `ktrs_project` | `ktrs check` JSON on real projects; the plugin calls the Go binary |
@@ -178,6 +180,8 @@ go test ./internal/syntax -fuzz FuzzParse -fuzztime 60s   # then go test ./inter
 go test ./internal/oracle -run '^$' -bench . -benchmem
 KTRS_JVM_ROOTS=a.jar:dir:lib/modules go test ./internal/oracle -run JVMMatchesRust -v  # the JVM layer on any roots
 go run ./cmd/ktrsdiff jvm-bench -iters 10 <root>...   # Rust vs Go: full decode of every class file
+KTRS_SEMA_SCRIPTS=5000 go test ./internal/oracle -run SemaMatchesRust -v   # the type system on random scripts
+go run ./cmd/ktrsdiff sema-bench -iters 5 -n 500      # Rust vs Go: the type system scripts
 go test ./internal/jvm/zip -run MatchesZlib -v        # the inflater against the system libz
 go test ./internal/jvm/scan -fuzz FuzzClass -fuzztime 60s   # also FuzzInflate (zip), FuzzImage (jimage)
 ```
@@ -201,6 +205,15 @@ go test ./internal/jvm/scan -fuzz FuzzClass -fuzztime 60s   # also FuzzInflate (
   inside its parent. The leaves rebuild the text.
 - `TestParserMatchesRustOnFuzzCorpus` replays the inputs these fuzzers found (Go's fuzz cache)
   through the Rust oracle, so the fuzzing is differential too.
+- `TestSemaMatchesRust` runs random type system scripts on both sides (`ktrs-oracle sema`,
+  `semascript.go`; generator `semagen.go`): the fixture hierarchy of the Rust type system tests
+  plus random classes (variance, bounds including self types, generic supertypes), free type
+  parameters, and random queries (subtyping, equality, strict equality, common supertypes,
+  intersection, capturing from expressions and for subtyping, approximation to super- and
+  subtypes under all 12 configurations, nullability, definitely-not-null). 200 scripts by
+  default (`KTRS_SEMA_SCRIPTS`, `KTRS_SEMA_SEED`). Only well-formed declarations are generated
+  (no projections or non-denotable types in supertypes, as kotlinc requires): the Rust port
+  overflows its stack on such hierarchies.
 - `TestJVMMatchesRust` dumps every file of each classpath root on both sides
   (`ktrs-oracle digest-jvm`, `jvmdump.go`): the class structure with attribute sizes, every
   signature and descriptor, the decoded `@kotlin.Metadata` with every name and type the
@@ -245,6 +258,19 @@ worker; both sides use metadata version 2.5.0 here (R5), so the counts match.
 | Peak RSS, 3 timed passes | stdlib 26.0 MB, JDK 147.7 MB | stdlib 25.3 MB, JDK 159.8 MB (both Go runs in one process) | |
 | Inflate only (stdlib jar, 1,059 entries, 4.66 MB) | system libz via Python: 6.4 ms with call overhead | 7.9 ms (580 MB/s), 0 allocs; `compress/flate` took 11.6 ms | |
 | Files identical | | stdlib 2.4.21 and 1.9.21, kotlin-reflect, kotlin-compiler-embeddable (26,243 files), coroutines, serialization, ktor, jackson, guava, JDK 21 (28,737 files), the fixture directories: every file | |
+
+Type system (`ktrsdiff sema-bench`, 500 generated scripts, 16,888 queries per pass, each pass
+building its environment and types from scratch):
+
+| Measure | Rust | Go | Go/Rust |
+|---|---|---|---|
+| Time per pass | 24.3-26.5 ms (1.44-1.57 µs/query) | 31.9-32.2 ms (1.89 µs/query) | 1.21-1.31x |
+| Allocated per pass | 16.5 MB, 276,063 allocs | 24.8 MB, 338,305 allocs | |
+| Interning (Go only) | | lookup 23-25 ns, 0 allocs; insert ~200 ns, 0 allocs (its own data aside) | |
+| Results identical | | 10,000 scripts, 338,091 queries (seeds 1 and 7), 0 differences | |
+
+The scripts allocate fresh type parameters, so almost every type they build is new: the
+measure is dominated by inserts, which the resolver's workload (mostly hits) is not.
 
 The end-to-end `ktrs check` baseline is the C4 row of docs/STATUS.md (8-clone detekt workload:
 cold 2.14 s, 3.25 GB). That workload is not on this machine. Measure it again before phase 5 ends.
@@ -328,12 +354,37 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
   C zlib per byte. Its loop is bound by literal/match branch mispredictions. libdeflate-style
   multi-symbol tables would be the next step.
 
+## Phase 5, part 1 result: semantic model and type system
+
+- **Scope.** `ktrs_sema` except the HIR: names, FQ names and class ids, types, symbols (all
+  arenas and set-once slots), standard class ids and function type kinds, rendering, and the
+  whole type system (`typesystem/`: context, checker with the constraint-system hooks, strict
+  equality, substitution, capturing, intersection, integer literal types, corresponding
+  supertypes cache, common supertype, approximator with all FIR configurations, empty
+  intersection, inference helpers). The HIR data model (`hir.rs`) comes with the raw builder,
+  which is its only producer; only the enums the model uses are ported.
+- **Baseline.** The Rust type system is a line-by-line port of the upstream files it names
+  (ConeTypeContext.kt, AbstractTypeChecker.kt, NewCommonSuperTypeCalculator.kt,
+  AbstractTypeApproximator.kt, ...); the Go code follows the same upstream structure and names.
+  No deviation from upstream was found while porting; the upstream check is kotlinc's
+  diagnostics test data once the resolver exists.
+- **Checks.** The Rust type system tests are ported (13 groups, every assertion), and the
+  random script differential agrees on 10,000 scripts (338,091 queries) with 0 differences; a
+  deliberately broken variance rule makes it fail (23 differences on 200 scripts).
+- **Design.** Interning is sharded (64 shards, RWMutex) with one hash per lookup, open
+  addressing over 20-byte slots and an append-only, chunked key arena: nothing is allocated per
+  lookup or insert. Stored types hold no pointers (arguments and intersection components in
+  noscan slabs, attributes in their own interner, error causes in an arena), so the garbage
+  collector never scans the type table. Ids start at 1: 0 is "none" for every handle.
+- **Not done.** Go is 1.21-1.31x Rust on the insert-heavy script workload; the next lever is
+  the per-insert cost of the value store. `ktrs_java`, the HIR and the raw builder are next.
+
 ## Phase 5 (next): Java model, name resolution, type checker, and R3
 
-1. Port `ktrs_java` with the `ktrs_sema` type model it builds on, then `ktrs_hir_builder`,
-   `ktrs_sema`, `ktrs_resolve` and `ktrs_semantic`. The oracle compares diagnostics on the
-   everyday corpus and the conformance baselines; the upstream check is kotlinc's diagnostics
-   test data. `metadata/flags.rs` comes with the deserializer that uses it.
+1. Port `ktrs_java` (Java syntax, source and binary models, session) on the `sema` types, then
+   the HIR with `ktrs_hir_builder`, then `ktrs_resolve` and `ktrs_semantic`. The oracle
+   compares diagnostics on the everyday corpus and the conformance baselines; the upstream
+   check is kotlinc's diagnostics test data. `metadata/flags.rs` comes with the deserializer.
 2. R3: lex KDoc like kotlinc (KDocLexer subtree), then drop the KDoc normalization from
    `TestPSITestData`.
 3. The single-thread parse gap (1.22x). Candidates: a contiguous copy of the production list

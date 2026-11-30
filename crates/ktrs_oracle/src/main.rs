@@ -31,6 +31,7 @@
 mod ast_dump;
 mod dv;
 mod jvm_dump;
+mod sema_script;
 mod nav_dump;
 
 use std::alloc::{GlobalAlloc, Layout};
@@ -173,6 +174,7 @@ fn run(args: &[String]) -> Result<(), String> {
     let w = |out: &mut std::io::BufWriter<_>, s: &str| out.write_all(s.as_bytes()).map_err(|e| e.to_string());
     match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
         ["tokens", f] => w(&mut out, &token_dump(&read(f)?).1)?,
+        ["sema", f] => w(&mut out, &sema_script::run(&read(f)?)?)?,
         ["tree", f] => w(&mut out, &tree_dump(f, &read(f)?).1)?,
         ["ast", f] => w(&mut out, &ast_dump(f, &read(f)?).1)?,
         ["nav", f] => w(&mut out, &nav_dump(f, &read(f)?).1)?,
@@ -233,6 +235,24 @@ fn run(args: &[String]) -> Result<(), String> {
                 jvm_dump::dump_file(&r, p, &mut o);
                 w(&mut out, &format!("{p}\t{}\t{:016x}\n", o.0.lines().count(), fnv64(&o.0)))?;
             }
+        }
+        ["bench", "sema", iters, files @ ..] => {
+            let iters: u64 = iters.parse().map_err(|e| format!("iterations: {e}"))?;
+            let scripts: Vec<String> = files.iter().map(|f| read(f)).collect::<Result<_, _>>()?;
+            let mut lines = 0usize;
+            for s in &scripts {
+                lines += sema_script::run(s)?.lines().count(); // warm-up
+            }
+            let (a0, b0) = (ALLOCS.load(Relaxed), BYTES.load(Relaxed));
+            let t = Instant::now();
+            for _ in 0..iters {
+                for s in &scripts {
+                    std::hint::black_box(sema_script::run(s)?);
+                }
+            }
+            let ns = t.elapsed().as_nanos() as u64 / iters;
+            let (a1, b1) = (ALLOCS.load(Relaxed), BYTES.load(Relaxed));
+            w(&mut out, &format!("{} {} {iters} {ns} {} {}\n", scripts.len(), lines, (b1 - b0) / iters, (a1 - a0) / iters))?;
         }
         ["bench", "jvm", iters, roots @ ..] => {
             let iters: u64 = iters.parse().map_err(|e| format!("iterations: {e}"))?;

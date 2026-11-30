@@ -7,6 +7,7 @@
 //	ktrsdiff mutants [-n N] [-seed S] [dir...]   tokens, trees, AST and navigation of N token-level mutants
 //	ktrsdiff bench [-iters N] [dir...]           single-threaded lexer and parser timing, Rust vs Go
 //	ktrsdiff jvm-bench [-iters N] [-only rust|go] <root>...  full decode of every class of jars/jimages, Rust vs Go
+//	ktrsdiff sema-bench [-iters N] [-n scripts]  the type system on random scripts, Rust vs Go
 //	ktrsdiff dump <file>                         the Go tree dump of one file
 //
 // Without directories it uses the corpora vendored in the repository. The Rust binaries come
@@ -77,6 +78,9 @@ func run(args []string) (int, error) {
 	}
 	if args[0] == "jvm-bench" {
 		return jvmBench(args[1:])
+	}
+	if args[0] == "sema-bench" {
+		return semaBench(args[1:])
 	}
 	bin, err := oracle.Binary("KTRS_ORACLE", "ktrs-oracle")
 	if err != nil {
@@ -276,6 +280,54 @@ func jvmBench(args []string) (int, error) {
 	fmt.Printf("%-12s %14s %9s %16s %12s\n", "", "ns/pass", "MB/s", "B/pass", "allocs/pass")
 	for _, x := range rows {
 		fmt.Printf("%-12s %14d %9.1f %16d %12d\n", x.name, x.r.NsPerIter, x.r.MBPerSec(), x.r.BytesPerIter, x.r.AllocsPerIter)
+	}
+	return 0, nil
+}
+
+// semaBench times the type system scripts of TestSemaMatchesRust (generated, seed 1).
+func semaBench(args []string) (int, error) {
+	fs := flag.NewFlagSet("sema-bench", flag.ContinueOnError)
+	iters := fs.Int("iters", 5, "timed passes over the scripts")
+	n := fs.Int("n", 500, "number of scripts")
+	if err := fs.Parse(args); err != nil {
+		return 2, err
+	}
+	bin, err := oracle.Binary("KTRS_ORACLE", "ktrs-oracle")
+	if err != nil {
+		return 2, err
+	}
+	dir, err := os.MkdirTemp("", "ktrs-sema-bench-*")
+	if err != nil {
+		return 2, err
+	}
+	defer os.RemoveAll(dir)
+	var files, scripts []string
+	for i := range *n {
+		s := oracle.GenerateSemaScript(1_000_003+uint64(i), 6, 40)
+		f := filepath.Join(dir, fmt.Sprintf("s%d.sema", i))
+		if err := os.WriteFile(f, []byte(s), 0o644); err != nil {
+			return 2, err
+		}
+		files, scripts = append(files, f), append(scripts, s)
+	}
+	rust, err := oracle.RustSemaBench(bin, files, *iters)
+	if err != nil {
+		return 2, err
+	}
+	goR, err := oracle.GoSemaBench(scripts, *iters)
+	if err != nil {
+		return 2, err
+	}
+	if rust.Queries != goR.Queries {
+		return 2, fmt.Errorf("query counts differ: rust %d, go %d", rust.Queries, goR.Queries)
+	}
+	fmt.Printf("%d scripts, %d queries; %d timed passes\n", rust.Scripts, rust.Queries, *iters)
+	fmt.Printf("%-6s %14s %12s %16s %12s\n", "", "ns/pass", "ns/query", "B/pass", "allocs/pass")
+	for _, x := range []struct {
+		name string
+		r    oracle.SemaBenchResult
+	}{{"rust", rust}, {"go", goR}} {
+		fmt.Printf("%-6s %14d %12d %16d %12d\n", x.name, x.r.NsPerIter, x.r.NsPerIter/int64(x.r.Queries), x.r.BytesPerIter, x.r.AllocsPerIter)
 	}
 	return 0, nil
 }

@@ -329,6 +329,7 @@ name = "ktrs_oracle"
 version = "0.2.0"
 dependencies = [
  "ktrs_jvm",
+ "ktrs_sema",
  "ktrs_syntax",
  "mimalloc",
 ]
