@@ -701,3 +701,28 @@ func processDefaultStarCallables(r *Resolver, session sema.SessionId, scope *Sta
 		}
 	}
 }
+
+// LocalClassifier is a classifier of a FirLocalScope (body resolution builds the classifier
+// scopes of its tower positions).
+type LocalClassifier struct {
+	Name  sema.Name
+	Class sema.ClassSymbol
+}
+
+// LocalClassifiersScope is a ScopeLocalClassifiers scope over classes (last declared first).
+func LocalClassifiersScope(classes []LocalClassifier) Scope {
+	locals := make([]localClassifier, len(classes))
+	for i, c := range classes {
+		locals[i] = localClassifier{c.Name, c.Class}
+	}
+	return Scope{Kind: ScopeLocalClassifiers, Locals: locals}
+}
+
+// LocalClassifierClasses are the classes of a ScopeLocalClassifiers scope, in scope order.
+func LocalClassifierClasses(s *Scope) []sema.ClassSymbol {
+	out := make([]sema.ClassSymbol, len(s.Locals))
+	for i, l := range s.Locals {
+		out[i] = l.class
+	}
+	return out
+}

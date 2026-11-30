@@ -25,6 +25,8 @@ func localClass(id sema.ClassId) (sema.ClassSymbol, bool) {
 	return v.(sema.ClassSymbol), true
 }
 
-// isResolvingLocalSupertypes is body::locals::is_resolving_local_supertypes (the supertypes of
-// local classes are resolved by body resolution).
-func isResolvingLocalSupertypes(sema.ClassSymbol) bool { return false }
+// IsResolvingLocalSupertypesHook is body::locals::is_resolving_local_supertypes (the supertypes
+// of local classes are resolved by body resolution, which installs the hook).
+var IsResolvingLocalSupertypesHook = func(sema.ClassSymbol) bool { return false }
+
+func isResolvingLocalSupertypes(c sema.ClassSymbol) bool { return IsResolvingLocalSupertypesHook(c) }

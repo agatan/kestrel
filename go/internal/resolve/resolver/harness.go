@@ -48,6 +48,9 @@ type HarnessOptions struct {
 	// Compiler gives the metadata reading rules (metadata.Kotlinc2421; metadata.RustOracle for
 	// the differential tests, R5).
 	Compiler metadata.Compiler
+	// ParserRustOracleCompat parses with syntax.Parser.RustOracleCompat (the differential tests
+	// of phases whose dumps carry node ids, R2).
+	ParserRustOracleCompat bool
 }
 
 var rootCache = classpath.NewRootCache(classpath.DefaultOptions())
@@ -101,7 +104,9 @@ func BuildMemoryProject(modules []MemoryModule, cp []string, o HarnessOptions) (
 			}
 			tree := new(syntax.Tree)
 			parser := parsers.Get().(*syntax.Parser)
+			parser.RustOracleCompat = o.ParserRustOracleCompat
 			err := parser.ParseInto(tree, []byte(f.Text), entry)
+			parser.RustOracleCompat = false
 			parsers.Put(parser)
 			if err != nil {
 				return nil, fmt.Errorf("%s: %w", f.Name, err)

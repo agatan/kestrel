@@ -38,6 +38,7 @@ byte for byte. Without the flag, the Go port behaves like kotlinc.
 | R14 | A compact canonical record constructor (`R { ... }`) of a Java source has no parameters, is not primary, and an implicit public canonical constructor is generated next to it; an explicit canonical constructor is recognized by parameter names | kotlinc's PSI model: the compact constructor has the record components as parameters (`LightCompactConstructorParameter`), keeps its declared visibility and is the primary constructor; canonical constructors are recognized by erased parameter types (`JavaPsiRecordUtil.isCanonicalConstructor`) | upstream `FirJavaFacade.convertJavaConstructorToFir`, IntelliJ `JavaPsiRecordUtil` |
 | R15 | The import segment index of `UNRESOLVED_IMPORT` / `INVISIBLE_REFERENCE` positions is a `u8`: imports with more than 255 unresolved outer classes point at a wrong segment | an unbounded index (`getSourceForImportSegment(Int)`) | upstream `FirImportsChecker` |
 | R16 | Constraint system fork points are resolved one by one with the first successful branch of each (`(T = Int \| T = String)` with `(T = String \| T = Boolean)` takes Int, then contradicts); forks found while incorporating a fork branch are dropped; registering or rolling back a type variable leaves the proper-type caches stale; a committed inner transaction forgets its registered variables, so an outer rollback keeps them | The branches of all forks are searched together (T = String), branch forks join the system and are resolved with it, the caches are cleared on registration and rollback, an outer rollback removes the variables of committed inner transactions (`NewConstraintSystemImpl` fork resolution and transactions, as found by the Phase 7 review; upstream source not vendored) | `inference/review_test.go` (each test fails without the fix); the 360,000-query inference oracle has no case that tells them apart |
+| R17 | `TYPE_PARAMETER_OWNER_SYMBOL` of a type parameter of an anonymous object (`object<T> { }`, e.g. in `UNRESOLVED_REFERENCE ... on receiver of type`) panics ("symbol rendering with modifiers needs the resolver"), so body resolution of the file fails | Renders `object : <supertypes>` from the resolved supertypes of the object, as `FirRenderer.visitAnonymousObject` | `classObjects/typeParametersInAnnonymousObject.kt` (Rust: internal error); `TestRenderTypeParameterOwnerOfAnonymousObject` |
 
 Upstream check: `TestPSITestData` compares the Go tree with kotlinc's dumps for every file of
 `compiler/psi/psi-impl/testData/psi`. Go matches **680/680** (R3 normalized). The Rust ktrs
@@ -85,6 +86,7 @@ differences, and is at least as fast.
 | `go/internal/resolve/towerdata` | tower data (`ktrs_resolve/src/tower_data`): implicit values, local scopes, tower data elements and contexts |
 | `go/internal/resolve/calls` | call resolution (`ktrs_resolve/src/calls`): call infos, atoms, candidates and their factory, the resolution stages (argument mapping and checking, callable references, DSL markers, type variable usages), the tower resolver and its levels, overload conflict resolution (by lambda return type included), the call resolver and qualifiers, completion (PCLA and delegate sessions, the results writer), SAM constructors |
 | `go/internal/resolve/dfa` | data flow analysis (`ktrs_resolve/src/dfa`): persistent flows (HAMT maps), variables and stability, statements, the logic system, contracts, the local variable assignment analyzer, the control flow graph, its builder and `.dot` renderer, `FirDataFlowAnalyzer` behind the `Host` interface of body resolution |
+| `go/internal/resolve/body` | body resolution (`ktrs_resolve/src/body` and `src/contracts`): the expressions, declarations and control flow transformers, IMPLICIT_TYPES on demand (shared with member scopes through `Resolver.InstallImplicitReturnTypes`), local declarations and classes, synthetic calls, the calls bridge (`calls.Host`) and the DFA host (`dfa.Host`), exhaustiveness, source and library contracts, the FirErrors of resolved bodies, the pipeline (STATUS, IMPLICIT_TYPES, BODY_RESOLVE in parallel per file); the control-flow analyses of `body/cfa` are hooks only (part 3c) |
 | `go/internal/rsdebug` | prints Go values like Rust's `{:?}` (and floats like `{}`), for the oracle dumps |
 | `go/internal/oracle` | the differential harness: corpus listing, Rust digests, per-file comparison, benchmarks |
 
@@ -756,8 +758,64 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
   (470 ms), no leaf lists in diffs (370 ms), and the common ancestor of many flows remembering
   the flows already walked (196 ms; the Rust port walks every flow up to the ancestor, which
   is where it spends its time on this function).
-- **Left (Phase 7).** Part 3b: body resolution and IMPLICIT_TYPES (`body/`, 15k), with the
-  FirErrors of call diagnostics, as the `dfa.Host`; then the body checkers.
+- **Left (Phase 7).** Part 3b (done, below): body resolution and IMPLICIT_TYPES as the
+  `dfa.Host`; then the body checkers.
+
+## Phase 7, part 3b result: body resolution
+
+- **Scope.** `resolve/body` ports `ktrs_resolve/src/body` without the analyses of `body/cfa`
+  (12.6k Rust lines) and `src/contracts` (1.0k): 16.0k Go lines. With it: the FirErrors
+  conversion of call diagnostics (`calls/firdiagnostics.go`, 1.0k), the message table of the
+  checkers (`resolver/messages.go` and the generated `message_table_gen.go`, from
+  `scripts/gen_go_message_table.py`), a generated deep copy of HIR body arenas
+  (`hir/clonegen`, `Body.Clone`), the implicit return type hook of the scope sessions, and the
+  `bodies` oracle (`crates/ktrs_oracle/src/body_dump.rs`, `go/internal/oracle/bodies.go`).
+- **Oracle.** `ktrs-oracle bodies` dumps, per file as a single-file module after STATUS,
+  IMPLICIT_TYPES and BODY_RESOLVE: the return types of the file's callables (implicit types
+  included), every expression reachable from the root of every resolved body arena (kind,
+  source node, type, callee with its error), the types of the local declarations, and the body
+  diagnostics (`collect_diagnostics`: factory, source node, positioning, severity, arguments;
+  not ranges, which need the checkers' positioning strategies, not ported to Go yet). The Go
+  dump is the same; the comparison parses with `RustOracleCompat` (R2), rewrites R13 in Rust
+  arguments, and masks the free texts of `ErrorKind::Other` error types (debug aids with arena
+  ids, never reported). `TestBodiesMatchRust` (the diagnostics test data, 470 files) and
+  `TestBodiesCorpusMatchRust` (the everyday corpus, 14,832 files with `KTRS_BODIES_FULL=1`;
+  sampled every 25th by default): 470/470 and 14,830/14,832 identical.
+- **Open.** Two differences (`openBodyDiffs` in `bodies_test.go`, logged): a delegating
+  constructor call to a `dynamic` supertype (`psi/DynamicSoftKeyword.kt`: Rust
+  INVISIBLE_REFERENCE of `Nothing`'s constructor, Go UNRESOLVED_REFERENCE `<init>`), and
+  `baz.qux` with low-priority properties `baz` and an object `baz` in the same package
+  (`lowPriorityTopLevelValAndObject.kt` as one file: Rust resolves the object as kotlinc does
+  for the multi-file test, Go the member property). Two inputs of the test data crash both
+  ports alike in the graph builder (lambdas in annotation arguments:
+  `psi/annotation/functionalTypes/withParentheses/withParameter.kt` "no common ancestor of
+  flows", `lambdaInCallInAnnotation.kt` "control flow graph for anonymous function must be
+  present"); each is an internal error of its file. The control-flow analyses (variable
+  initialization, function return, tailrec, enum initialization, property initialization)
+  are hooks without analyses: `CfaDiagnostics` and `PropertyInitialization` report nothing,
+  which the checkers read as unknown.
+- **Deviations from upstream.** R17 (a Rust panic). Found while comparing: the local variable
+  scope cache (`CacheLocalVariableScopes`, KT-68606) keys captured receiver scopes by data flow
+  variable; Rust compares real variables by structure, the Go key compared pointers, so the
+  captured type of a stable receiver was not found again (`a.set(0, a.get(0))` on `Array<*>`
+  reported MEMBER_PROJECTED_OUT): the calls host now interns real variables.
+- **Design.** `Transformer` (the Rust `BodyResolver`) with two adapters, `callHost`
+  (`calls.Host`) and `dfaHost` (`dfa.Host`), whose methods share names with different
+  signatures. Body arenas are cloned per resolution (`Body.Clone`, generated: payloads are
+  pointers) and published with an atomic compare-and-swap (the first resolution wins, as the
+  Rust `OnceLock`). Goroutine-local state (implicit types being computed, contracts being
+  resolved, local supertypes being resolved) lives in maps keyed by `goroutine.Key()`. Ids that
+  Rust keeps as `Option` are 0-based-plus-one (`ConeDiagnosticId`, `CandidateId`, `ExprRef`).
+- **Speed** (`TestBodiesBench`: the everyday corpus, 1,186 files and 25,885 expressions, as one
+  module; STATUS, IMPLICIT_TYPES and BODY_RESOLVE, header phases not timed; 5 iterations):
+  sequential Go 177 ms vs Rust 105 ms (1.69x), parallel Go 114 ms vs Rust 51 ms (2.2x). The
+  corpus oracle runs at the same speed on both sides (79 s vs 77 s for 14,832 single-file
+  projects: building the projects dominates). In the profile the body transformers themselves are
+  thin; the tower resolver of part 2 (`collectCandidates`, scope lookups through the resolver's
+  memo) and the garbage collector take most of the time. Sharing the backing arrays of tower data
+  stacks was tried and reverted (scope cleanup makes every next push copy anyway).
+- **Left (Phase 7).** Part 3c: the analyses of `body/cfa` and the body checkers with the
+  positioning strategies; the two open differences and the two crashes above.
 
 ## Phase 5 (next): name resolution, type checker, and R3
 

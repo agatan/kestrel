@@ -258,7 +258,14 @@ func (s *symbolRenderer) class(c sema.ClassSymbol, out *strings.Builder) {
 	d := c.Data()
 	if d.Like.Tag == sema.LikeAnonymousObject {
 		out.WriteString("object : ")
-		s.separatedTypes(s.mustResolver().Supertypes(c), out)
+		// TYPE_PARAMETER_OWNER_SYMBOL renders without a resolver: the supertypes of an anonymous
+		// object are resolved with it (FirRenderer reads its superTypeRefs). The Rust port panics
+		// here (R17 of docs/GO_REWRITE.md).
+		supertypes, ok := c.Data().Supertypes.Get()
+		if !ok && s.r != nil {
+			supertypes = s.r.Supertypes(c)
+		}
+		s.separatedTypes(supertypes, out)
 		return
 	}
 	if s.modifiers != modsNone {

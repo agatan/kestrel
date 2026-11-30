@@ -29,6 +29,7 @@
 //! debug names).
 
 mod ast_dump;
+mod body_dump;
 mod dv;
 mod java_dump;
 mod scope_dump;
@@ -280,6 +281,13 @@ fn run(args: &[String]) -> Result<(), String> {
         }
         ["header-checkers", cp, files] => {
             w(&mut out, &scope_dump::header_checkers(&list(cp)?, &list(files)?)?)?;
+        }
+        ["bench", "bodies", iters, cp, files, mode] => {
+            let iters: u64 = iters.parse().map_err(|e| format!("iterations: {e}"))?;
+            w(&mut out, &body_dump::bench(&list(cp)?, &list(files)?, iters, *mode == "par")?)?;
+        }
+        ["bodies", cp, files] => {
+            w(&mut out, &body_dump::bodies(&list(cp)?, &list(files)?)?)?;
         }
         ["statuses", cp, files] => {
             w(&mut out, &scope_dump::statuses(&list(cp)?, &list(files)?)?)?;

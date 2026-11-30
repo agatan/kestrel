@@ -48,9 +48,23 @@ func (e ScopeEnv) IsFriendModule(other memberscope.ModuleKey) bool {
 	return false
 }
 
-// ResolveImplicitReturnType: implicit return types are computed by body resolution (not ported
-// yet); none before.
-func (e ScopeEnv) ResolveImplicitReturnType(sema.CallableSymbol) (sema.TypeId, bool) { return 0, false }
+// ResolveImplicitReturnType: implicit return types are computed by the body phase installed on
+// the resolver (InstallImplicitReturnTypes); none before.
+func (e ScopeEnv) ResolveImplicitReturnType(s sema.CallableSymbol) (sema.TypeId, bool) {
+	f := e.R.implicitReturnTypes.Load()
+	if f == nil {
+		return 0, false
+	}
+	return (*f)(s), true
+}
+
+// InstallImplicitReturnTypes makes scope sessions compute implicit return types with f (the body
+// phase). It is installed once, before the scope sessions are used for bodies.
+func (r *Resolver) InstallImplicitReturnTypes(f func(sema.CallableSymbol) sema.TypeId) {
+	if !r.implicitReturnTypes.CompareAndSwap(nil, &f) {
+		panic("resolver: implicit return types installed twice")
+	}
+}
 
 type scopeSessions struct {
 	once     sync.Once

@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"strconv"
 	"sync"
+	"sync/atomic"
 
 	"github.com/agatan/ktrs/go/internal/hir"
 	"github.com/agatan/ktrs/go/internal/resolve/memberscope"
@@ -261,6 +262,8 @@ type Resolver struct {
 	fileLocs []fileLoc
 	Sink     *DiagnosticSink
 	scopes   scopeSessions
+	// implicitReturnTypes is the body phase's implicit return type computation (nil: none).
+	implicitReturnTypes atomic.Pointer[func(sema.CallableSymbol) sema.TypeId]
 }
 
 func NewResolver(sessions []*ResolveSession) *Resolver {
@@ -1068,4 +1071,9 @@ func createSyntheticFunctionInterface(id sema.ClassId, kind sema.FunctionTypeKin
 		p.Data().Owner.Set(sema.TypeParamOwner{Kind: sema.OwnerClass, Class: sym})
 	}
 	return sym
+}
+
+// Parent is the containing class declaration of a non-local declaration of a file (0: none).
+func (s *ResolveSession) Parent(fileIdx uint32, d sema.DeclId) sema.DeclId {
+	return s.parents[fileIdx][d.Idx()]
 }
