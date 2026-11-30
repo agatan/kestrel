@@ -300,7 +300,7 @@ func CompareBodies(oracle, dir string, classpath, files []string) (int, map[stri
 		return 0, nil, nil, times, fmt.Errorf("bodies: %w", err)
 	}
 	times[1] = time.Since(t1)
-		goBlocks, rust := splitLibraryDump(normalizeBodies(sb.String())), splitLibraryDump(normalizeBodies(normalizeRustHeaderDump(string(out))))
+	goBlocks, rust := splitLibraryDump(normalizeBodies(sb.String())), splitLibraryDump(normalizeBodies(normalizeRustHeaderDump(string(out))))
 	bad := map[string][2]string{}
 	for k, g := range goBlocks {
 		// The Rust port panics on a few inputs that Go resolves (R17 of docs/GO_REWRITE.md): no

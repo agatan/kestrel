@@ -53,17 +53,16 @@ func TestBodiesCorpusMatchRust(t *testing.T) {
 
 // openBodyDiffs are the known differences from the Rust port not resolved yet (listed in
 // docs/GO_REWRITE.md, Phase 7 part 3b), by path suffix.
-var openBodyDiffs = map[string]string{
-}
+var openBodyDiffs = map[string]string{}
 
 // deviationBodyDiffs are differences from the Rust port where Go follows kotlinc (R18 of
 // docs/GO_REWRITE.md: annotation arguments are completed before their graph ends, so lambdas of
 // their nested calls are analyzed), by path suffix. These files keep their diagnostics markup in
 // the corpus, which turns the code inside the lambdas into other code.
 var deviationBodyDiffs = map[string]string{
-	"annotations/typeUse/kt45905.kt": "R18: the lambda of the (Java-as-Kotlin) @Target argument is analyzed",
+	"annotations/typeUse/kt45905.kt":                             "R18: the lambda of the (Java-as-Kotlin) @Target argument is analyzed",
 	"exceptions/annotationWithWrongArgInDanglingModifierList.kt": "R18: the body of an anonymous function in an annotation argument is resolved",
-	"psi/DynamicSoftKeyword.kt": "R21: the super call of a class with a dynamic supertype is erroneous (Rust: INVISIBLE_REFERENCE of Nothing's constructor)",
+	"psi/DynamicSoftKeyword.kt":                                  "R21: the super call of a class with a dynamic supertype is erroneous (Rust: INVISIBLE_REFERENCE of Nothing's constructor)",
 }
 
 func compareBodies(t *testing.T, files []string) {

@@ -186,8 +186,8 @@ type ResolveSession struct {
 	Plugins SessionPlugins
 
 	supertypesCache *ts.CorrespondingSupertypesCache
-	classMemo       memo[sema.ClassId, sema.ClassSymbol]
-	packageMemo     memo[sema.FqName, bool]
+	classMemo       idMemo[sema.ClassId, sema.ClassSymbol]
+	packageMemo     idMemo[sema.FqName, uint32]
 	// callableMemo are the top-level callables by (package, name): the session's sources, Java
 	// sources, source dependencies, libraries and built-ins (cleared with classMemo).
 	callableMemo memo[packageAndName, []sema.CallableSymbol]
@@ -427,19 +427,26 @@ func (r *Resolver) TopLevelCallables(dst []sema.CallableSymbol, session sema.Ses
 // HasPackage is hasPackage.
 func (r *Resolver) HasPackage(session sema.SessionId, pkg sema.FqName) bool {
 	s := r.Session(session)
-	return s.packageMemo.getOrCompute(pkg, func() bool {
-		if s.Sources.HasPackage(pkg) || (s.Providers.JavaSources != nil && s.Providers.JavaSources.HasPackage(pkg)) {
+	return s.packageMemo.getOrCompute(pkg, func() uint32 {
+		if r.hasPackageUncached(s, pkg) {
+			return 1
+		}
+		return 0
+	}) == 1
+}
+
+func (r *Resolver) hasPackageUncached(s *ResolveSession, pkg sema.FqName) bool {
+	if s.Sources.HasPackage(pkg) || (s.Providers.JavaSources != nil && s.Providers.JavaSources.HasPackage(pkg)) {
+		return true
+	}
+	for _, d := range s.Dependencies {
+		dep := r.Session(d)
+		if dep.Sources.HasPackage(pkg) || (dep.Providers.JavaSources != nil && dep.Providers.JavaSources.HasPackage(pkg)) {
 			return true
 		}
-		for _, d := range s.Dependencies {
-			dep := r.Session(d)
-			if dep.Sources.HasPackage(pkg) || (dep.Providers.JavaSources != nil && dep.Providers.JavaSources.HasPackage(pkg)) {
-				return true
-			}
-		}
-		return (s.Providers.Library != nil && s.Providers.Library.HasPackage(pkg)) || (s.Providers.Builtins != nil && s.Providers.Builtins.HasPackage(pkg)) ||
-			syntheticFunctionPackage(pkg)
-	})
+	}
+	return (s.Providers.Library != nil && s.Providers.Library.HasPackage(pkg)) || (s.Providers.Builtins != nil && s.Providers.Builtins.HasPackage(pkg)) ||
+		syntheticFunctionPackage(pkg)
 }
 
 // ---------------------------------------------------------------- source declarations
@@ -934,41 +941,6 @@ func (e SessionEnv) SupportsFeature(f ts.LanguageFeature) bool {
 
 func (e SessionEnv) CorrespondingSupertypesCache() *ts.CorrespondingSupertypesCache {
 	return e.R.Session(e.S).supertypesCache
-}
-
-// ----------------------------------------------------------------------------- memo
-
-// memo is a concurrent memo of a cheap, deterministic lookup (racing computations yield equal
-// values).
-type memo[K comparable, V any] struct {
-	mu sync.RWMutex
-	m  map[K]V
-}
-
-func (m *memo[K, V]) clear() {
-	m.mu.Lock()
-	m.m = nil
-	m.mu.Unlock()
-}
-
-func (m *memo[K, V]) getOrCompute(k K, f func() V) V {
-	m.mu.RLock()
-	v, ok := m.m[k]
-	m.mu.RUnlock()
-	if ok {
-		return v
-	}
-	v = f()
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if old, ok := m.m[k]; ok {
-		return old
-	}
-	if m.m == nil {
-		m.m = map[K]V{}
-	}
-	m.m[k] = v
-	return v
 }
 
 // ----------------------------------------------------------------------------- FunctionN
