@@ -256,6 +256,29 @@ fn run(args: &[String]) -> Result<(), String> {
             let p = library_dump::providers(&list(cp)?);
             w(&mut out, &library_dump::dump(&p, &list(queries)?))?;
         }
+        ["java-symbols", cp, queries, rest @ ..] => {
+            let p = match rest {
+                [] => library_dump::java_providers(&list(cp)?),
+                [sources] => library_dump::java_source_providers(&list(cp)?, &list(sources)?),
+                _ => return Err("usage: java-symbols <classpath-list> <queries-list> [<sources-list>]".into()),
+            };
+            w(&mut out, &library_dump::java_dump(&p, &list(queries)?))?;
+        }
+        ["bench", "java-symbols", iters, cp, queries] => {
+            let iters: u64 = iters.parse().map_err(|e| format!("iterations: {e}"))?;
+            let (roots, queries) = (list(cp)?, list(queries)?);
+            let cold = Instant::now();
+            let found = library_dump::java_load_all(&roots, &queries);
+            let cold = cold.elapsed().as_nanos() as u64;
+            let (a0, b0) = (ALLOCS.load(Relaxed), BYTES.load(Relaxed));
+            let t = Instant::now();
+            for _ in 0..iters {
+                std::hint::black_box(library_dump::java_load_all(&roots, &queries));
+            }
+            let ns = t.elapsed().as_nanos() as u64 / iters;
+            let (a1, b1) = (ALLOCS.load(Relaxed), BYTES.load(Relaxed));
+            w(&mut out, &format!("{} {found} {iters} {ns} {} {} {cold}\n", queries.len(), (b1 - b0) / iters, (a1 - a0) / iters))?;
+        }
         ["bench", what @ ("library" | "library-par"), iters, cp, queries] => {
             let iters: u64 = iters.parse().map_err(|e| format!("iterations: {e}"))?;
             let (roots, queries) = (list(cp)?, list(queries)?);

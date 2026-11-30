@@ -335,3 +335,123 @@ fn callable_extras_into(s: CallableSymbol, indent: usize, out: &mut String) {
         }
     }
 }
+
+// ----------------------------------------------------------------------------- Java symbols
+
+/// Java class symbols of a classpath (`ktrs_resolve::java`): the library session with the Java
+/// facade, `class <id>` queries only. A Java class is dumped with its declared members built,
+/// its static callables, and every member enhanced without overridden members.
+pub struct JavaProviders {
+    session: ktrs_resolve::java::provider::LibrarySession,
+    storage: ktrs_resolve::java::enhancement::signature::EnhancedSymbolsStorage,
+    /// With Java sources: the source session's Java provider (queries go to it).
+    source: Option<Arc<ktrs_resolve::java::provider::JavaSourceSymbolProvider>>,
+}
+
+/// `java_providers` with Java sources: their provider over the library session.
+pub fn java_source_providers(roots: &[String], sources: &[String]) -> JavaProviders {
+    let mut p = java_providers(roots);
+    let classpath = p.session.library.classpath().clone();
+    let library: Vec<Arc<dyn SymbolProvider>> = vec![p.session.library.clone(), p.session.builtins.clone(), p.session.optional_annotations.clone()];
+    let files = sources.iter().map(|s| ktrs_java::JavaSourceFile { path: s.into(), text: None }).collect();
+    let provider = ktrs_resolve::java::provider::java_source_provider(
+        ktrs_sema::symbols::SessionId(1),
+        &classpath,
+        files,
+        Vec::new(),
+        library,
+        ktrs_resolve::java::session::JavaLanguageSettings::default(),
+    );
+    p.storage = ktrs_resolve::java::enhancement::signature::EnhancedSymbolsStorage::new(provider.facade.session());
+    p.source = Some(provider);
+    p
+}
+
+pub fn java_providers(roots: &[String]) -> JavaProviders {
+    let classpath = Arc::new(Classpath::new(roots.iter().map(std::path::PathBuf::from), ClasspathOptions::default()));
+    let session = ktrs_resolve::java::provider::LibrarySession::new(
+        classpath,
+        None,
+        LibraryOptions::default(),
+        ktrs_resolve::java::session::JavaLanguageSettings::default(),
+        Vec::new(),
+    );
+    let storage = ktrs_resolve::java::enhancement::signature::EnhancedSymbolsStorage::new(session.session);
+    JavaProviders { session, storage, source: None }
+}
+
+fn java_class_like(p: &JavaProviders, id: ClassId) -> Option<ClassSymbol> {
+    use ktrs_resolve::java::session::JavaSession;
+    match &p.source {
+        Some(s) => s.class_like(id),
+        None => p.session.session.class_symbol(id),
+    }
+}
+
+pub fn java_dump(p: &JavaProviders, queries: &[String]) -> String {
+    use ktrs_resolve::java::facade::{ensure_members, java_class_info};
+    let mut out = String::new();
+    for q in queries {
+        let Some(id) = q.strip_prefix("class ") else {
+            out.push_str(&format!("== bad query {q}\n"));
+            continue;
+        };
+        out.push_str(&format!("== class {id}\n"));
+        let Some(c) = java_class_like(p, ClassId::from_string(id)) else {
+            out.push_str("absent\n");
+            continue;
+        };
+        if java_class_info(c).is_none() {
+            out.push_str("kotlin\n");
+            continue;
+        }
+        ensure_members(c);
+        out.push_str(&render_class(c));
+        let Some(m) = c.data().members.get() else { continue };
+        for n in sorted_names(&m.static_callables) {
+            for s in &m.static_callables[&n] {
+                out.push_str("static ");
+                out.push_str(&render_callable(*s));
+            }
+        }
+        let mut all: Vec<CallableSymbol> = m.constructors.to_vec();
+        for n in sorted_names(&m.callables) {
+            all.extend(m.callables[&n].iter().copied());
+        }
+        for n in sorted_names(&m.static_callables) {
+            all.extend(m.static_callables[&n].iter().copied());
+        }
+        for s in all {
+            let e = p.storage.enhanced(s, &[]);
+            if e == s {
+                out.push_str(&format!("enhanced {}: same\n", s.name()));
+            } else {
+                out.push_str("enhanced ");
+                out.push_str(&render_callable(e));
+            }
+        }
+    }
+    out
+}
+
+/// Loads every queried Java class with its members enhanced; the number of classes found.
+pub fn java_load_all(roots: &[String], queries: &[String]) -> usize {
+    use ktrs_resolve::java::facade::{ensure_members, java_class_info};
+    let p = java_providers(roots);
+    let mut found = 0;
+    for q in queries {
+        let Some(id) = q.strip_prefix("class ") else { continue };
+        let Some(c) = java_class_like(&p, ClassId::from_string(id)) else { continue };
+        found += 1;
+        if java_class_info(c).is_none() {
+            continue;
+        }
+        ensure_members(c);
+        if let Some(m) = c.data().members.get() {
+            for s in m.constructors.iter().chain(m.callables.values().flatten()).chain(m.static_callables.values().flatten()) {
+                std::hint::black_box(p.storage.enhanced(*s, &[]));
+            }
+        }
+    }
+    found
+}
