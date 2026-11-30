@@ -21,6 +21,8 @@ type BenchResult struct {
 	NsPerIter            int64
 	BytesPerIter         uint64
 	AllocsPerIter        uint64
+	// Check is the checksum some benchmarks print after the measures (0 when absent).
+	Check int
 }
 
 // MBPerSec is the throughput in source megabytes (10^6 bytes) per second.
@@ -47,7 +49,11 @@ func RustBench(oracle, what string, files []string, iters int) (BenchResult, err
 		return BenchResult{}, err
 	}
 	var r BenchResult
-	if _, err := fmt.Sscan(string(out), &r.Files, &r.Bytes, &r.Tokens, &r.Iterations, &r.NsPerIter, &r.BytesPerIter, &r.AllocsPerIter); err != nil {
+	dst := []any{&r.Files, &r.Bytes, &r.Tokens, &r.Iterations, &r.NsPerIter, &r.BytesPerIter, &r.AllocsPerIter}
+	if len(strings.Fields(string(out))) > len(dst) {
+		dst = append(dst, &r.Check)
+	}
+	if _, err := fmt.Sscan(string(out), dst...); err != nil {
 		return BenchResult{}, fmt.Errorf("ktrs-oracle bench output %q: %w", out, err)
 	}
 	return r, nil

@@ -218,6 +218,18 @@ func run(args []string) (int, error) {
 			return 2, fmt.Errorf("AST walk checksums differ: rust %d, go %d", rustCheck, check)
 		}
 		rows = append(rows, row{"rust ast walk", rustAST}, row{"go ast walk", goAST})
+		rustHIR, err := oracle.RustBench(bin, "hir", c.Files, *iters)
+		if err != nil {
+			return 2, err
+		}
+		goHIR, hirCheck, err := oracle.GoHIRBench(c.Files, *iters)
+		if err != nil {
+			return 2, err
+		}
+		if rustHIR.Check != hirCheck {
+			return 2, fmt.Errorf("raw HIR node counts differ: rust %d, go %d", rustHIR.Check, hirCheck)
+		}
+		rows = append(rows, row{"rust raw HIR", rustHIR}, row{"go raw HIR", goHIR})
 		r, workers, err := oracle.GoParseParallelBench(c.Files, *iters)
 		if err != nil {
 			return 2, err

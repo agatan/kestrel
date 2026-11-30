@@ -328,6 +328,7 @@ dependencies = [
 name = "ktrs_oracle"
 version = "0.2.0"
 dependencies = [
+ "ktrs_hir_builder",
  "ktrs_java",
  "ktrs_jvm",
  "ktrs_sema",

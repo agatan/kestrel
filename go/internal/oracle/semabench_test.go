@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/agatan/ktrs/go/internal/hir/rawbuilder"
 	"github.com/agatan/ktrs/go/internal/sema"
 )
 
@@ -55,6 +56,28 @@ func BenchmarkJavaSources(b *testing.B) {
 	for b.Loop() {
 		if found, failed := javaBuildAll(modules, sources, cids); failed > 0 || found == 0 {
 			b.Fatalf("found %d, failed %d", found, failed)
+		}
+	}
+}
+
+// BenchmarkRawHIR builds the raw HIR of every pre-parsed corpus file per iteration.
+func BenchmarkRawHIR(b *testing.B) {
+	repo, err := RepoRoot()
+	if err != nil {
+		b.Fatal(err)
+	}
+	c, err := Collect(DefaultRoots(repo)...)
+	if err != nil {
+		b.Fatal(err)
+	}
+	trees, _, _, err := ParsedCorpus(c.Files, true)
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		for _, t := range trees {
+			rawbuilder.BuildFile(t, sema.FileIdOf(0))
 		}
 	}
 }

@@ -15,4 +15,5 @@ ktrs_syntax = { path = "../ktrs_syntax" }
 ktrs_jvm = { path = "../ktrs_jvm" }
 ktrs_sema = { path = "../ktrs_sema" }
 ktrs_java = { path = "../ktrs_java" }
+ktrs_hir_builder = { path = "../ktrs_hir_builder" }
 mimalloc = { version = "0.1", default-features = false }

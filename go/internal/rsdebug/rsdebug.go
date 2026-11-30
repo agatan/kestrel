@@ -12,6 +12,7 @@ package rsdebug
 
 import (
 	"math"
+	"math/big"
 	"reflect"
 	"strconv"
 	"strings"
@@ -288,28 +289,101 @@ func AppendFloat(b []byte, f float64, bits int) []byte {
 	case math.IsInf(f, -1):
 		return append(b, "-inf"...)
 	}
+	neg, digits, exp := shortest(f, bits)
+	if neg {
+		b = append(b, '-')
+	}
 	a := math.Abs(f)
 	if a != 0 && (a < 1e-4 || a >= 1e16) {
-		s := strconv.FormatFloat(f, 'e', -1, bits) // 1.5e-07
-		mant, exp, _ := strings.Cut(s, "e")
-		neg := exp[0] == '-'
-		exp = strings.TrimLeft(exp[1:], "0")
-		if exp == "" {
-			exp = "0"
+		b = append(b, digits[0])
+		if len(digits) > 1 {
+			b = append(b, '.')
+			b = append(b, digits[1:]...)
 		}
-		b = append(b, mant...)
 		b = append(b, 'e')
-		if neg {
-			b = append(b, '-')
-		}
-		return append(b, exp...)
+		return strconv.AppendInt(b, int64(exp), 10)
 	}
-	s := strconv.FormatFloat(f, 'f', -1, bits)
-	b = append(b, s...)
-	if !strings.ContainsRune(s, '.') {
+	b = appendPlain(b, digits, exp)
+	if exp >= len(digits)-1 {
 		b = append(b, ".0"...)
 	}
 	return b
+}
+
+// AppendDisplayFloat appends Rust's `{}` of a float: the shortest round-trip digits, never in
+// exponential form, without a fractional part for integral values.
+func AppendDisplayFloat(b []byte, f float64, bits int) []byte {
+	switch {
+	case math.IsNaN(f):
+		return append(b, "NaN"...)
+	case math.IsInf(f, 1):
+		return append(b, "inf"...)
+	case math.IsInf(f, -1):
+		return append(b, "-inf"...)
+	}
+	neg, digits, exp := shortest(f, bits)
+	if neg {
+		b = append(b, '-')
+	}
+	return appendPlain(b, digits, exp)
+}
+
+// appendPlain writes digits d.ddd x 10^exp in positional notation.
+func appendPlain(b []byte, digits string, exp int) []byte {
+	switch {
+	case exp < 0:
+		b = append(b, "0."...)
+		b = append(b, strings.Repeat("0", -exp-1)...)
+		return append(b, digits...)
+	case exp >= len(digits)-1:
+		b = append(b, digits...)
+		return append(b, strings.Repeat("0", exp-len(digits)+1)...)
+	}
+	b = append(b, digits[:exp+1]...)
+	b = append(b, '.')
+	return append(b, digits[exp+1:]...)
+}
+
+// shortest are the shortest round-trip decimal digits of f (d.ddd x 10^exp) as Rust's
+// flt2dec chooses them: of two shortest candidates exactly as far from f, the one of larger
+// magnitude (Go's strconv rounds that tie to even).
+func shortest(f float64, bits int) (neg bool, digits string, exp int) {
+	s := strconv.FormatFloat(f, 'e', -1, bits) // -1.2345e+06
+	if s[0] == '-' {
+		neg, s = true, s[1:]
+	}
+	mant, e, _ := strings.Cut(s, "e")
+	exp, _ = strconv.Atoi(e)
+	digits = strings.Replace(mant, ".", "", 1)
+	if f == 0 || len(digits) == 0 {
+		return neg, digits, exp
+	}
+	up := []byte(digits)
+	i := len(up) - 1
+	for ; i >= 0 && up[i] == '9'; i-- {
+		up[i] = '0'
+	}
+	if i < 0 {
+		return neg, digits, exp // carrying into a new digit: not a same-length candidate
+	}
+	up[i]++
+	alt := string(up)
+	altText := alt[:1] + "." + alt[1:] + "e" + strconv.Itoa(exp)
+	if v, err := strconv.ParseFloat(altText, bits); err != nil || v != math.Abs(f) {
+		return neg, digits, exp
+	}
+	exact := new(big.Rat).SetFloat64(math.Abs(f))
+	cand, ok1 := new(big.Rat).SetString(digits[:1] + "." + digits[1:] + "e" + strconv.Itoa(exp))
+	other, ok2 := new(big.Rat).SetString(altText)
+	if !ok1 || !ok2 {
+		return neg, digits, exp
+	}
+	d1 := new(big.Rat).Sub(exact, cand)
+	d2 := new(big.Rat).Sub(other, exact)
+	if d1.Cmp(d2) == 0 {
+		return neg, alt, exp
+	}
+	return neg, digits, exp
 }
 
 // AppendQuoted quotes s like Rust's Debug for str (char::escape_debug).
@@ -360,4 +434,16 @@ func printable(r rune) bool {
 	}
 	// Grapheme_Extend = Mn + Me + Other_Grapheme_Extend (e.g. U+09BE, a spacing mark).
 	return unicode.IsGraphic(r) && !unicode.In(r, unicode.Zs, unicode.Mn, unicode.Me, unicode.Other_Grapheme_Extend)
+}
+
+// AppendEscapedChar appends char::escape_debug of r (both quotes escaped).
+func AppendEscapedChar(b []byte, r rune) []byte {
+	switch r {
+	case '\'':
+		return append(b, `\'`...)
+	case '"':
+		return append(b, `\"`...)
+	}
+	q := AppendQuoted(nil, string(r))
+	return append(b, q[1:len(q)-1]...)
 }

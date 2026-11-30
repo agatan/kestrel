@@ -117,6 +117,13 @@ fn ast_dump(path: &str, text: &str) -> (usize, String) {
     (o.0.lines().count(), o.0)
 }
 
+fn hir_dump(path: &str, text: &str) -> (usize, String) {
+    let tree = parse(path, text);
+    let file = ktrs_hir_builder::build_file(&tree, ktrs_sema::hir::FileId::new(0));
+    let dump = ktrs_hir_builder::hir_dump_with_sources(&file, &tree);
+    (dump.lines().count(), dump)
+}
+
 fn nav_dump(path: &str, text: &str) -> (usize, String) {
     let tree = parse(path, text);
     let mut o = dv::Out(String::with_capacity(text.len() * 32));
@@ -179,13 +186,15 @@ fn run(args: &[String]) -> Result<(), String> {
         ["tree", f] => w(&mut out, &tree_dump(f, &read(f)?).1)?,
         ["ast", f] => w(&mut out, &ast_dump(f, &read(f)?).1)?,
         ["nav", f] => w(&mut out, &nav_dump(f, &read(f)?).1)?,
-        ["digest", what @ ("tokens" | "tree" | "ast" | "nav"), l] => {
+        ["hir", f] => w(&mut out, &hir_dump(f, &read(f)?).1)?,
+        ["digest", what @ ("tokens" | "tree" | "ast" | "nav" | "hir"), l] => {
             for f in list(l)? {
                 let text = read(&f)?;
                 let (n, dump) = match *what {
                     "tokens" => token_dump(&text),
                     "tree" => tree_dump(&f, &text),
                     "ast" => ast_dump(&f, &text),
+                    "hir" => hir_dump(&f, &text),
                     _ => nav_dump(&f, &text),
                 };
                 w(&mut out, &format!("{f}\t{n}\t{:016x}\n", fnv64(&dump)))?;
@@ -324,6 +333,34 @@ fn run(args: &[String]) -> Result<(), String> {
                 let mut sink = 0usize;
                 for t in trees {
                     sink += ast_walk(t);
+                }
+                sink
+            };
+            let check = pass(&trees); // warm-up
+            let (a0, b0) = (ALLOCS.load(Relaxed), BYTES.load(Relaxed));
+            let t = Instant::now();
+            for _ in 0..iters {
+                std::hint::black_box(pass(&trees));
+            }
+            let ns = t.elapsed().as_nanos() as u64 / iters;
+            let (a1, b1) = (ALLOCS.load(Relaxed), BYTES.load(Relaxed));
+            w(&mut out, &format!("{} {bytes} {nodes} {iters} {ns} {} {} {check}\n", files.len(), (b1 - b0) / iters, (a1 - a0) / iters))?;
+        }
+        ["bench", "hir", l, iters] => {
+            let iters: u64 = iters.parse().map_err(|e| format!("iterations: {e}"))?;
+            let files: Vec<(String, String)> = list(l)?.into_iter().map(|f| read(&f).map(|t| (f, t))).collect::<Result<_, _>>()?;
+            let bytes: usize = files.iter().map(|(_, t)| t.len()).sum();
+            let trees: Vec<ktrs_syntax::SyntaxTree> = files.iter().map(|(f, t)| parse(f, t)).collect();
+            let nodes: usize = trees.iter().map(|t| t.len()).sum();
+            // Builds the raw HIR of every file; the checksum counts the HIR nodes.
+            let pass = |trees: &[ktrs_syntax::SyntaxTree]| {
+                let mut sink = 0usize;
+                for t in trees {
+                    let f = ktrs_hir_builder::build_file(t, ktrs_sema::hir::FileId::new(0));
+                    sink += f.exprs.len() + f.decls.len() + f.type_refs.len();
+                    for b in f.bodies.iter() {
+                        sink += b.exprs.len() + b.decls.len() + b.type_refs.len();
+                    }
                 }
                 sink
             };

@@ -183,7 +183,7 @@ func TestParserMatchesRustOnMutants(t *testing.T) {
 	for _, cmp := range []struct {
 		what string
 		f    func(string, []string) ([]Mismatch, error)
-	}{{"tokens", CompareTokens}, {"trees", CompareTrees}, {"AST accessors", CompareAST}, {"navigation", CompareNav}} {
+	}{{"tokens", CompareTokens}, {"trees", CompareTrees}, {"AST accessors", CompareAST}, {"navigation", CompareNav}, {"raw HIR", CompareHIR}} {
 		ms, err := cmp.f(oracle, files)
 		if err != nil {
 			t.Fatal(err)
@@ -366,3 +366,6 @@ func TestJVMMatchesRust(t *testing.T) {
 		t.Logf("%s: %d/%d files identical", root, n-len(ms), n)
 	}
 }
+
+// The raw HIR (with the source of every node) is the Rust raw builder's on the corpus.
+func TestHIRMatchesRust(t *testing.T) { testMatchesRust(t, "raw HIR", CompareHIR) }

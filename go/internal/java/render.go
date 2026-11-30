@@ -6,11 +6,12 @@ package java
 
 import (
 	"fmt"
-	"math"
 	"slices"
 	"strconv"
 	"strings"
 	"unicode"
+
+	"github.com/agatan/ktrs/go/internal/rsdebug"
 )
 
 // RenderClass renders a class, one line per element.
@@ -378,31 +379,8 @@ func constant(b *strings.Builder, c *Constant) {
 	}
 }
 
-// RustFloatDebug is Rust's `{:?}` of an f32 (bits 32) or f64: the shortest round-trip digits,
-// in exponential form below 1e-4 and from 1e16 on, otherwise decimal with at least one
-// fractional digit.
-func RustFloatDebug(v float64, bits int) string {
-	switch {
-	case math.IsNaN(v):
-		return "NaN"
-	case math.IsInf(v, 1):
-		return "inf"
-	case math.IsInf(v, -1):
-		return "-inf"
-	}
-	a := math.Abs(v)
-	if v != 0 && (a < 1e-4 || a >= 1e16) {
-		s := strconv.FormatFloat(v, 'e', -1, bits) // 1.5e-05
-		mant, exp, _ := strings.Cut(s, "e")
-		e, _ := strconv.Atoi(exp)
-		return mant + "e" + strconv.Itoa(e)
-	}
-	s := strconv.FormatFloat(v, 'f', -1, bits)
-	if !strings.ContainsRune(s, '.') {
-		s += ".0"
-	}
-	return s
-}
+// RustFloatDebug is Rust's `{:?}` of an f32 (bits 32) or f64.
+func RustFloatDebug(v float64, bits int) string { return string(rsdebug.AppendFloat(nil, v, bits)) }
 
 // RustStrDebug writes Rust's `{:?}` of a string: quoted, with \0 \t \r \n \\ \" escaped,
 // grapheme extenders and non-printable characters as \u{hex}.
