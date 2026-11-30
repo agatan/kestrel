@@ -77,6 +77,7 @@ differences, and is at least as fast.
 | `go/internal/resolve/library` | the symbols of binary libraries (`ktrs_resolve/src/library`: fir-deserialization and the JVM parts of fir-jvm): type, member and class deserializers, contracts, JVM binary annotations and constants, the class-file provider with package parts and `.kotlin_module`s, the built-ins and optional annotation classes providers, process-wide caches per classpath root, the render and extras dump |
 | `go/internal/resolve/firjava` | the Java facade (`ktrs_resolve/src/java` minus scopes): `JavaClassFinder`, Java class and member symbols (`facade.go`), type conversion, the JSR-305/JSpecify/Android/... annotation qualifiers and signature enhancement (`FirSignatureEnhancement`), predefined JDK enhancements, the library and Java source sessions and providers, the raw-type scope substitutor, JVM descriptors and the `JvmBuiltInsSignatures` tables |
 | `go/internal/resolve/memberscope` | member scopes (`ktrs_resolve/src/scopes/member` and the scope half of `ktrs_resolve/src/java`): declared, use-site, substitution, intersection, delegated and synthesized-`Any` scopes, fake/intersection override copies, the override checkers, the scope provider (`scope(type)`), the Java use-site scope with renamed/erased built-ins, enhancement, annotation and static scopes, JVM-mapped scopes and synthetic properties |
+| `go/internal/resolve/resolver` | the session runtime and header phases (`ktrs_resolve`: `session.rs`, `source_provider.rs`, `type_resolver.rs`, `scopes/{mod,importing}.rs`, `visibility.rs`, `diagnostics.rs`, `phases/{imports,supertypes,sealed,types,annotations}.rs`, `harness.rs`, and of the checkers the factory table, symbol and type renderers): composite providers, `typesystem.Env` over symbols, importing/nested/type-parameter scopes, the type resolver, SUPERTYPES with loop breaking, the constant evaluator, import checks, diagnostics with positioning |
 | `go/internal/rsdebug` | prints Go values like Rust's `{:?}` (and floats like `{}`), for the oracle dumps |
 | `go/internal/oracle` | the differential harness: corpus listing, Rust digests, per-file comparison, benchmarks |
 
@@ -536,6 +537,35 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
   Neither GC (GOGC 100 vs 400: same) nor allocation count (one storage per callable: -27% Java
   allocations, same time) limits it; the profile shows class-file reading, first-touch of the
   symbol arenas and the runtime's `madvise` on heap growth. Not tuned further yet.
+
+## ktrs_resolve, part 2c result: sessions, type resolver, header phases
+
+- **Scope.** `session.rs` (composite provider in kotlinc's order, `TypeEnv`, alias expansion,
+  provisional statuses, synthetic `FunctionN`), `source_provider.rs`, `type_resolver.rs`,
+  `scopes/mod.rs` and `scopes/importing.rs`, `visibility.rs`, `diagnostics.rs` (positioning
+  strategies of the header factories; `ImportLastButOneName` of the checker strategies), the
+  generated factory table (`scripts/gen_go_factory_table.py`), the symbol and type renderers of
+  the checkers, `phases/{imports,supertypes,sealed,types,annotations}.rs` (with the constant
+  evaluator and early `@Deprecated`) and `harness.rs` without Java module paths. Not yet: the
+  STATUS phase (`status_phase`), the compiler plugin emulations (`plugins/`; a session with
+  plugins panics with a "not ported" message), the header checkers (`headers*.rs`), the other
+  checker positioning strategies (they panic as not ported), `resolver_env.rs`.
+- **Baseline.** kotlinc 2.4.21 (`FirTypeResolverImpl`, `FirSupertypeResolverTransformer`,
+  `SupertypeComputationSession`, `FirImportResolveTransformer`, `FirImportsChecker`,
+  `FirExpressionEvaluator`). One deviation found and fixed: R13 (error types render kotlinc's
+  reason, not a Debug dump of the internal diagnostic).
+- **Checks.** `TestHeaderDiagnosticsMatchRust` (`ktrs-oracle header-diagnostics`: the header
+  diagnostics with ranges, severities and arguments of each file as a single-file module over
+  kotlin-stdlib and the JDK image): 11,737/11,737 files of the compiler's diagnostics test data
+  (`KTRS_HEADER_FULL=1`; every 25th by default), `TestHeaderDiagnosticsCorpusMatchRust`
+  14,832/14,832 corpus files.
+- **Design.** Lazily computed declarations publish through `Once`s (first publication wins);
+  re-entrance guards are goroutine-local (`progressSet[T]`, keyed by goroutine id, as the
+  thread-local stacks of Rust); scopes are values with a kind (no interface dispatch).
+- **Speed** (`ktrsdiff header-bench`, 12,289 test data files, one process each, parse + HIR +
+  header phases): Go 1.17-1.23 s vs Rust 0.57-0.59 s (2.05x). Not GC-bound (GOGC 100/400/off:
+  same). The profile: parsing and the raw builder, symbol allocation (first touch of the callable
+  arena), the phases themselves; not tuned yet.
 
 ## Phase 5 (next): name resolution, type checker, and R3
 

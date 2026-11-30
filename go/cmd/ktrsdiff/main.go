@@ -11,6 +11,7 @@
 //	ktrsdiff java-bench [-iters N] [-sources list] <root>...  Java models of every class of the roots (or of the sources), Rust vs Go
 //	ktrsdiff library-bench [-iters N] [<jar>...]  deserialized Kotlin library symbols (default jars: oracle.KotlinLibraryJars), Rust vs Go
 //	ktrsdiff scope-bench [-iters N] [<root>...]   Java facade symbols and member scopes of every class of the roots, Rust vs Go
+//	ktrsdiff header-bench [-step N] <stdlib> <jdk-image> <dir>...  header-phase diagnostics of every .kt file, Rust vs Go (wall time, one process each)
 //	ktrsdiff dump <file>                         the Go tree dump of one file
 //
 // Without directories it uses the corpora vendored in the repository. The Rust binaries come
@@ -82,6 +83,9 @@ func run(args []string) (int, error) {
 	}
 	if args[0] == "jvm-bench" {
 		return jvmBench(args[1:])
+	}
+	if args[0] == "header-bench" {
+		return headerBench(args[1:])
 	}
 	if args[0] == "scope-bench" {
 		return scopeBench(args[1:])
@@ -511,5 +515,35 @@ func scopeBench(args []string) (int, error) {
 			fmt.Printf("%-20s %10d %14d %14d %16d %12d\n", x.name, x.r.Found, x.r.ColdNs, x.r.NsPerIter, x.r.BytesPerIter, x.r.AllocsPerIter)
 		}
 	}
+	return 0, nil
+}
+
+func headerBench(args []string) (int, error) {
+	fs := flag.NewFlagSet("header-bench", flag.ContinueOnError)
+	step := fs.Int("step", 1, "take every step-th file")
+	if err := fs.Parse(args); err != nil {
+		return 2, err
+	}
+	if fs.NArg() < 3 {
+		return 2, fmt.Errorf("usage: ktrsdiff header-bench [-step N] <stdlib> <jdk-image> <dir>...")
+	}
+	cp := fs.Args()[:2]
+	c, err := oracle.Collect(fs.Args()[2:]...)
+	if err != nil {
+		return 2, err
+	}
+	var files []string
+	for i := 0; i < len(c.Files); i += *step {
+		files = append(files, c.Files[i])
+	}
+	bin, err := oracle.Binary("KTRS_ORACLE", "ktrs-oracle")
+	if err != nil {
+		return 2, err
+	}
+	rust, gr, err := oracle.HeaderBench(bin, cp, files)
+	if err != nil {
+		return 2, err
+	}
+	fmt.Printf("%d files: rust %v, go %v (%.2fx)\n", len(files), rust, gr, float64(gr)/float64(rust))
 	return 0, nil
 }

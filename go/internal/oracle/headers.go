@@ -8,6 +8,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/agatan/ktrs/go/internal/jvm/metadata"
 	"github.com/agatan/ktrs/go/internal/resolve/resolver"
@@ -44,6 +45,10 @@ func HeaderDiagnosticsOf(classpath []string, file string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return headerDiagnosticsOfText(classpath, file, text)
+}
+
+func headerDiagnosticsOfText(classpath []string, file string, text []byte) (string, error) {
 	var b strings.Builder
 	b.WriteString("== " + file + "\n")
 	m := resolver.MemoryModule{Name: "m", Files: []resolver.MemoryFile{{Name: file, Text: string(text)}}, Language: resolver.DefaultLanguageVersionSettings()}
@@ -135,4 +140,32 @@ func CompareHeaderDiagnostics(oracle, dir string, classpath, files []string) (in
 		}
 	}
 	return len(goBlocks), bad, panics, nil
+}
+
+// HeaderBench times the header diagnostics dump of the files in the Rust oracle (one process)
+// and in Go (this process, cold caches for the files; the library is loaded once in both).
+func HeaderBench(oracle string, classpath, files []string) (rust, goTime time.Duration, err error) {
+	dir, err := os.MkdirTemp("", "ktrs-header-bench-*")
+	if err != nil {
+		return 0, 0, err
+	}
+	defer os.RemoveAll(dir)
+	cp, err := writeLines(dir, "classpath.txt", classpath)
+	if err != nil {
+		return 0, 0, err
+	}
+	fl, err := writeLines(dir, "files.txt", files)
+	if err != nil {
+		return 0, 0, err
+	}
+	start := time.Now()
+	if _, err := run(oracle, "header-diagnostics", cp, fl); err != nil {
+		return 0, 0, err
+	}
+	rust = time.Since(start)
+	start = time.Now()
+	if _, _, err := HeaderDiagnosticsDump(classpath, files); err != nil {
+		return 0, 0, err
+	}
+	return rust, time.Since(start), nil
 }

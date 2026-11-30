@@ -114,3 +114,33 @@ func compareHeaders(t *testing.T, files []string) {
 	t.Logf("%d/%d blocks identical (%d files, %d Go panics)", n-len(bad), n, len(files), len(panics))
 	reportBlocks(t, bad, "KTRS_HEADER_DIFF")
 }
+
+// BenchmarkHeaderDiagnostics dumps the header diagnostics of every KTRS_HEADER_STEP-th test
+// data file, for profiling.
+func BenchmarkHeaderDiagnostics(b *testing.B) {
+	t := &testing.T{}
+	files := headerTestFiles(t)
+	jars := KotlinLibraryJars()
+	if len(jars) == 0 {
+		b.Skip("no kotlin-stdlib jar")
+	}
+	cp := []string{jars[0], "/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home/lib/modules"}
+	texts := make([][]byte, len(files))
+	for i, f := range files {
+		t, err := os.ReadFile(f)
+		if err != nil {
+			b.Fatal(err)
+		}
+		texts[i] = t
+	}
+	b.ResetTimer()
+	for range b.N {
+		for i, f := range files {
+			if _, err := headerDiagnosticsOfText(cp, f, texts[i]); err != nil {
+				if _, ok := err.(*HeaderPanic); !ok {
+					b.Fatal(err)
+				}
+			}
+		}
+	}
+}
