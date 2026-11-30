@@ -113,7 +113,7 @@ against Rust is recorded below. Line counts are of the Rust source.
 | 5 Java model, name resolution, type checker | `internal/java`, `internal/hir`, `internal/sema`, `internal/resolve` | `ktrs_java` (it builds on `ktrs_sema` types), `ktrs_hir_builder`, `ktrs_sema`, `ktrs_resolve`, `ktrs_semantic` (~145k) | diagnostics: everyday corpus, conformance baselines, public corpus (part 1 **done**: `ktrs_sema`'s model and type system, checked on random type system scripts; part 2 **done**: `ktrs_java`, checked on the JDK image and the JDK sources, and the HIR with the raw builder, checked on the corpus and the mutants; `ktrs_resolve` part 1 **done**: the library symbols, checked on kotlin-stdlib and 12 Kotlin library jars) |
 | 6 IR / lowering: JVM declaration headers | `internal/headers` | `ktrs headers` (experimental) | header class files byte for byte |
 | 7 Lint | `internal/lint` | `ktrs_lint` (~122k) | lint findings on the corpora |
-| 8 CLI and Gradle plugin | `internal/cli`, `internal/project` | `ktrs` (~4.2k), `ktrs_project` | `ktrs check` JSON on real projects; the plugin calls the Go binary |
+| 8 CLI and Gradle plugin | `internal/cli`, `internal/project`, `internal/check` | `ktrs` (~4.2k), `ktrs_project` | `ktrs check` JSON on real projects; the plugin calls the Go binary |
 
 ktrs generates no bytecode: kotlinc builds the artifacts (docs/STATUS.md section 1). The only
 JVM output is the experimental declaration headers (phase 6). Bytecode generation would be a new
@@ -1050,6 +1050,61 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
 - **Registry generator.** `ported_rust_files.txt` marks helper-only files (`# helper: ...`); a
   listed file with no checker registered in `common.rs`/`jvm.rs` (a registration removed in Rust)
   or a helper that gained one fails the generation, and the output is gofmt-clean as generated.
+
+## Phase 9, part 1 result: `ktrs project` and `ktrs check` end to end
+
+- **Scope.** `internal/project` is `ktrs_project`: `build/ktrs/model.json` (complete and failed
+  compilations, the detekt entries kept unparsed), the compiler settings of a compilation
+  (`-Xwarning-level`, `-opt-in`, `-XXLanguage`, the boolean `-X` flags of kotlinc's feature dump,
+  explicit API, jvm-default, return value checker, `-Werror`/`-nowarn`/`-Xreport-all-warnings`,
+  the compiler version from the stdlib jar), plugin detection, sessions with source dependencies
+  and friends from the compilations' outputs, KSP output directories, the incomplete sessions and
+  missing build outputs. `internal/check` is the type-check part of `ktrs check`: loading
+  (parallel parse and HIR, library providers per binary classpath and language version, friend
+  roots, the JDK image, Java sources), header phases, bodies of the sessions to analyze, checkers,
+  per-compilation reports like kotlinc's message collector (`-nowarn`, `-Werror`, errors only
+  when a compilation has errors, UTF-16 columns, messages), the text and `--format json` output
+  (same document as the Rust ktrs), exit codes, the warnings about ignored arguments and
+  unsupported plugins, and the cache.
+- **Not ported yet.** The lint (detekt, ktlint): without `--types-only` the Go `ktrs check`
+  type-checks and then exits 2 with an error (C5: never a pass); `--fix` and checkstyle need the
+  lint. The compiler plugin emulations (kotlinx.serialization, all-open, no-arg): every plugin
+  is checked as if absent, with the warning the Rust ktrs prints for the plugins it does not
+  emulate. Java modules (`module-info.java`) fail the check (exit 2).
+- **Cache** (`build/ktrs/go-cache`, separate from the Rust one). A session's report is reused
+  when its fingerprint is unchanged: executable, JDK, settings, its sources' contents, its
+  classpath metadata, and the declaration-level key of every source it can see transitively
+  (the bodies of `abi.rs`'s `drop_nodes` removed, code tokens only). Coarser than the Rust ABI
+  summaries (no split by member and name): a body edit re-checks the edited session only (as
+  Rust), a signature edit re-checks every dependent (58/69 sessions on the detekt pilot for
+  `Rule.report`). `TestCheckProjectEndToEnd` covers cold, unchanged, body and signature edits.
+- **Compatibility** (`scripts/go_check_compat.sh`, Rust vs Go `ktrs check --types-only`, text and
+  JSON stdout): detekt (pilot, 69 compilations), moshi and ktor-openapi-tools byte-identical;
+  Exposed (kotlinx.serialization), komga (all-open) and spring-petclinic-kotlin (all-open,
+  no-arg) differ only through the plugins: unresolved `serializer()`, FINAL_SUPERTYPE /
+  OVERRIDING_FINAL_MEMBER on classes all-open makes open, and the warnings kotlinc drops from a
+  compilation that has errors. Body and signature edits of the detekt pilot give Rust's output.
+- **Speed** (detekt pilot, 69 compilations / 1,001 files, `--types-only`,
+  `KTRS_CHECK_ARGS=--types-only scripts/perf/bench.sh`, interleaved, Apple M6, 12 cores):
+
+  | Scenario | Rust wall / CPU / RSS | Go wall / CPU / RSS |
+  |---|---|---|
+  | cold (5 rounds) | 0.31-0.32 s / 3.04-3.09 s / 637-660 MB | 0.73-0.88 s / 6.68-7.14 s / 1,039-1,143 MB |
+  | unchanged (5) | 0.00 s / 0.02 s / 22 MB | 0.00 s / 0.01 s / 33-34 MB |
+  | body edit of `Rule.kt` (6) | 0.05 s / 0.13-0.14 s / 175-186 MB | 0.06 s / 0.16-0.17 s / 118-128 MB |
+  | signature edit (6) | 0.29-0.32 s / 2.83-2.94 s / 618-635 MB | 0.71-0.72 s / 6.59-6.76 s / 1,009-1,094 MB |
+
+  The cold gap is new: on one module with warm library providers (`TestPipelineBench`) Go is
+  0.75x Rust in parallel. Here body resolution takes 390-420 ms (Rust 154 ms) and the checkers
+  ~100 ms (Rust 36 ms). The CPU profile (`KTRS_CPUPROFILE`) is 36% idle Ps spinning in
+  `runqgrab` and 15% `madvise` of a cold heap; with `GOGC=off` the body phase still takes
+  323 ms, so the collector is not the main cause. The mutex profile (`KTRS_MUTEXPROFILE`) shows
+  library class loading on 64 sessions' classpaths: `sync.Once` waits of library classes, the
+  byte interner, the `firjava` side tables (sharding them changed nothing: not the critical
+  path). Next: find the critical path of cold library loading across sessions (a shared
+  decoded-class layer across classpaths, as the Rust root cache).
+- **Left (Phase 9).** The cold multi-session speed above; the plugin emulations (all-open first:
+  Spring and JPA projects get false FINAL errors without it); the lint; the finer ABI cache.
 
 ## Phase 5 (next): name resolution, type checker, and R3
 

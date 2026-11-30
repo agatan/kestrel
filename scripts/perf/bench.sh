@@ -10,6 +10,8 @@
 #   sig        signature edit of Rule.kt.report (2 measured runs per round: edit, revert)
 # The cache key includes the executable, so warm scenarios start each round with an unmeasured
 # cold run of that binary. Fails on exit codes other than 0/1 (findings).
+# KTRS_CHECK_ARGS adds arguments to every `ktrs check` (e.g. --types-only to compare with the Go
+# ktrs, which has no lint yet); the Go ktrs keeps its cache in build/ktrs/go-cache.
 # Usage: bench.sh <workload> <scenario> <rounds> <label>=<binary>... (summarize with stats.py)
 set -u
 w=$1; sc=$2; rounds=$3; shift 3
@@ -19,7 +21,7 @@ trap 'rm -rf "$tmp"' EXIT
 
 measure() { # label binary
   load=$(sysctl -n vm.loadavg | awk '{print $2}')
-  /usr/bin/time -l "$2" check "$w" > "$tmp/out" 2> "$tmp/err"
+  /usr/bin/time -l "$2" check "$w" ${KTRS_CHECK_ARGS:-} > "$tmp/out" 2> "$tmp/err"
   rc=$?
   if [ $rc -gt 1 ]; then
     echo "$1: exit $rc" >&2; tail -20 "$tmp/err" >&2; exit 1
@@ -39,14 +41,14 @@ r=0
 while [ $r -lt "$rounds" ]; do
   for lb in "$@"; do
     label=${lb%%=*}; bin=${lb#*=}
-    rm -rf "$w/build/ktrs/cache"
+    rm -rf "$w/build/ktrs/cache" "$w/build/ktrs/go-cache"
     case $sc in
       cold) measure "$label" "$bin" ;;
       unchanged)
-        "$bin" check "$w" > /dev/null 2>&1
+        "$bin" check "$w" ${KTRS_CHECK_ARGS:-} > /dev/null 2>&1
         measure "$label" "$bin" ;;
       body|sig)
-        "$bin" check "$w" > /dev/null 2>&1
+        "$bin" check "$w" ${KTRS_CHECK_ARGS:-} > /dev/null 2>&1
         python3 -I "$here/edit.py" "$w" "$sc" || exit 1
         measure "$label" "$bin"
         python3 -I "$here/edit.py" "$w" "$sc" || exit 1

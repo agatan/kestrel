@@ -1,14 +1,16 @@
 // Package cli is the Go port of the ktrs command line (crates/ktrs/src/lib.rs): the same
 // commands, flags, exit codes and output contracts. Commands whose pipeline is not ported yet
-// exit 2 with a reason on stderr (C5: a ktrs failure is never a silent pass).
+// exit 2 with a reason on stderr (C5: a ktrs failure is never a silent pass); `ktrs check`
+// type-checks (internal/check) and reports the lint as not ported unless --types-only.
 package cli
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"os"
 	"strings"
+
+	"github.com/agatan/ktrs/go/internal/check"
 )
 
 // Version is the ktrs version (`[workspace.package] version` of Cargo.toml; a test keeps them equal).
@@ -59,7 +61,7 @@ func Run(env Env) int {
 			return 0
 		}
 	case "check":
-		return check(env, args[1:])
+		return checkCommand(env, args[1:])
 	case "lint", "headers":
 		fmt.Fprintf(env.Stderr, "error: ktrs %s is not ported to Go yet (docs/GO_REWRITE.md); use the Rust ktrs\n", args[0])
 		return 2
@@ -98,7 +100,7 @@ type checkOptions struct {
 	typesOnly bool
 }
 
-func check(env Env, args []string) int {
+func checkCommand(env Env, args []string) int {
 	var opts checkOptions
 	dir := ""
 	// A bad argument does not end the parsing: `--format json` may follow it.
@@ -133,11 +135,10 @@ func check(env Env, args []string) int {
 			bad = true
 		}
 	}
+	checkFormat := map[format]check.Format{formatText: check.FormatText, formatCheckstyle: check.FormatCheckstyle, formatJSON: check.FormatJSON}[opts.format]
 	// Every exit 2 of `--format json` still writes the document.
 	notChecked := func(code int) int {
-		if err := writeDocument(env.Stdout, opts.format, code); err != nil {
-			fmt.Fprintf(env.Stderr, "error: the JSON report could not be written: %v\n", err)
-		}
+		check.NewOutput(checkFormat, Version, env.Stdout).Finish(code, env.Stderr)
 		return code
 	}
 	if bad {
@@ -163,8 +164,7 @@ func check(env Env, args []string) int {
 			"(runs the source generators, writes the model and runs ktrs check)\n", model)
 		return notChecked(2)
 	}
-	fmt.Fprintln(env.Stderr, "error: ktrs check is not ported to Go yet (docs/GO_REWRITE.md); use the Rust ktrs")
-	return notChecked(2)
+	return check.Run(dir, check.Options{Format: checkFormat, Fix: opts.fix, TypesOnly: opts.typesOnly, Version: Version}, env.Stdout, env.Stderr)
 }
 
 // joinPath is Rust's `Path::join` for a relative tail: unlike filepath.Join it does not clean,
@@ -183,60 +183,4 @@ func formatType(args []string, i *int) (format, bool) {
 	}
 	*i++
 	return parseFormat(args[*i])
-}
-
-// document is the `--format json` contract of crates/ktrs/src/check_output.rs: field names and
-// order are fixed; fields are only added.
-type document struct {
-	Version        string       `json:"version"`
-	ExitCode       int          `json:"exitCode"`
-	Summary        summary      `json:"summary"`
-	Diagnostics    []diagnostic `json:"diagnostics"`
-	Lint           []lintIssue  `json:"lint"`
-	InternalErrors []string     `json:"internalErrors"`
-}
-
-type summary struct {
-	Errors     int `json:"errors"`
-	Warnings   int `json:"warnings"`
-	LintIssues int `json:"lintIssues"`
-	LintErrors int `json:"lintErrors"`
-}
-
-type diagnostic struct {
-	Source           string `json:"source"`
-	File             string `json:"file"`
-	Line             uint32 `json:"line"`
-	Column           uint32 `json:"column"`
-	Severity         string `json:"severity"`
-	Factory          string `json:"factory"`
-	Message          string `json:"message"`
-	FailsCompilation bool   `json:"failsCompilation"`
-}
-
-type lintIssue struct {
-	Source        string `json:"source"`
-	File          string `json:"file"`
-	Line          uint32 `json:"line"`
-	Column        uint32 `json:"column"`
-	EndLine       uint32 `json:"endLine"`
-	EndColumn     uint32 `json:"endColumn"`
-	Severity      string `json:"severity"`
-	Rule          string `json:"rule"`
-	RuleSet       string `json:"ruleSet"`
-	Message       string `json:"message"`
-	AutoCorrected bool   `json:"autoCorrected"`
-}
-
-// writeDocument writes the JSON document in serde_json's pretty format (nothing in the other
-// formats).
-func writeDocument(w io.Writer, f format, exitCode int) error {
-	if f != formatJSON {
-		return nil
-	}
-	doc := document{Version: Version, ExitCode: exitCode, Diagnostics: []diagnostic{}, Lint: []lintIssue{}, InternalErrors: []string{}}
-	enc := json.NewEncoder(w)
-	enc.SetEscapeHTML(false)
-	enc.SetIndent("", "  ")
-	return enc.Encode(doc)
 }

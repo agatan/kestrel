@@ -1,0 +1,272 @@
+// Package check is `ktrs check` (crates/ktrs/src/check.rs): the type check of an exported Gradle
+// model with kotlinc's diagnostics, per-compilation reports, the text and JSON output and the
+// check cache. The lint of the Rust ktrs (detekt and ktlint) is not ported to Go yet.
+package check
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/agatan/ktrs/go/internal/hir"
+	"github.com/agatan/ktrs/go/internal/hir/rawbuilder"
+	"github.com/agatan/ktrs/go/internal/java"
+	"github.com/agatan/ktrs/go/internal/jvm/classpath"
+	"github.com/agatan/ktrs/go/internal/jvm/metadata"
+	"github.com/agatan/ktrs/go/internal/project"
+	"github.com/agatan/ktrs/go/internal/resolve/firjava"
+	"github.com/agatan/ktrs/go/internal/resolve/library"
+	"github.com/agatan/ktrs/go/internal/resolve/providers"
+	"github.com/agatan/ktrs/go/internal/resolve/resolver"
+	"github.com/agatan/ktrs/go/internal/sema"
+	"github.com/agatan/ktrs/go/internal/syntax"
+)
+
+// JdkImage is the JDK runtime image ($JAVA_HOME/lib/modules, or the default JDK of
+// /usr/libexec/java_home on macOS, of `java -XshowSettings:properties` elsewhere): the platform
+// classes kotlinc puts on every JVM classpath. "" when there is none.
+func JdkImage() string {
+	home := os.Getenv("JAVA_HOME")
+	if home == "" {
+		if runtime.GOOS == "darwin" {
+			out, err := exec.Command("/usr/libexec/java_home").Output()
+			if err != nil {
+				return ""
+			}
+			home = strings.TrimSpace(string(out))
+		} else {
+			out, err := exec.Command("java", "-XshowSettings:properties", "-version").CombinedOutput()
+			if err != nil {
+				return ""
+			}
+			for _, line := range strings.Split(string(out), "\n") {
+				if h, ok := strings.CutPrefix(strings.TrimSpace(line), "java.home = "); ok {
+					home = h
+				}
+			}
+		}
+	}
+	if home == "" {
+		return ""
+	}
+	modules := filepath.Join(home, "lib", "modules")
+	if _, err := os.Stat(modules); err != nil {
+		return ""
+	}
+	return modules
+}
+
+// SourceFile is a Kotlin source of an analysis.
+type SourceFile struct {
+	Id      sema.FileId
+	Session int
+	Path    string
+	Tree    *syntax.Tree
+	Hir     *hir.File
+}
+
+// Analysis is the loaded project: its files and the resolver over its sessions.
+type Analysis struct {
+	Project  *project.Project
+	Files    []*SourceFile
+	Resolver *resolver.Resolver
+	// ParseAndBuild and Index are the load timings.
+	ParseAndBuild, Index time.Duration
+}
+
+var parsers = sync.Pool{New: func() any { return new(syntax.Parser) }}
+
+func parse(path string, text []byte) (*syntax.Tree, error) {
+	entry := syntax.EntryFile
+	if strings.HasSuffix(path, ".kts") {
+		entry = syntax.EntryScript
+	}
+	tree := new(syntax.Tree)
+	p := parsers.Get().(*syntax.Parser)
+	err := p.ParseInto(tree, text, entry)
+	parsers.Put(p)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return tree, nil
+}
+
+// LanguageVersionSettingsOf is LanguageVersionSettings::from_project.
+func LanguageVersionSettingsOf(s *project.LanguageSettings) (resolver.LanguageVersionSettings, error) {
+	r := resolver.DefaultLanguageVersionSettings()
+	var err error
+	if s.ExplicitApi != nil {
+		if r.ExplicitApiMode, err = resolver.ExplicitApiModeFromCompilerValue(*s.ExplicitApi); err != nil {
+			return r, err
+		}
+	}
+	if s.JvmDefault != nil {
+		if r.JvmDefaultMode, err = resolver.JvmDefaultModeFromCompilerValue(*s.JvmDefault); err != nil {
+			return r, err
+		}
+	}
+	if s.ReturnValueChecker != nil {
+		switch *s.ReturnValueChecker {
+		case "check", "full":
+			r.ReturnValueChecker = true
+		case "disable":
+			r.ReturnValueChecker = false
+		default:
+			return r, fmt.Errorf("unsupported return value checker mode %q", *s.ReturnValueChecker)
+		}
+	}
+	if s.LanguageVersion != nil {
+		if r.LanguageVersion, err = resolver.ParseLanguageVersion(*s.LanguageVersion); err != nil {
+			return r, err
+		}
+	}
+	for _, f := range append(append([]project.FeatureToggle(nil), s.FlagFeatures...), s.LanguageFeatures...) {
+		if r.ExplicitFeatures == nil {
+			r.ExplicitFeatures = map[string]bool{}
+		}
+		r.ExplicitFeatures[f.Name] = f.On
+	}
+	return r, nil
+}
+
+type providersKey struct {
+	classpath string
+	version   [2]uint8
+}
+
+// Load reads, parses and builds the HIR of the Kotlin sources of every session (taking the
+// trees of parsed by path instead of parsing those files again), indexes them and builds the
+// resolver with the binary classpath of every session plus the JDK image (jdk "": none).
+func Load(p *project.Project, parsed map[string]*syntax.Tree, jdk string) (*Analysis, error) {
+	t0 := time.Now()
+	a := &Analysis{Project: p}
+	for si, s := range p.Sessions {
+		for _, path := range s.KotlinSources {
+			a.Files = append(a.Files, &SourceFile{Id: sema.FileIdOf(len(a.Files)), Session: si, Path: path, Tree: parsed[path]})
+		}
+	}
+	errs := make([]error, len(a.Files))
+	parallelFor(len(a.Files), func(i int) {
+		f := a.Files[i]
+		if f.Tree == nil {
+			text, err := os.ReadFile(f.Path)
+			if err != nil {
+				errs[i] = err
+				return
+			}
+			if f.Tree, err = parse(f.Path, text); err != nil {
+				errs[i] = err
+				return
+			}
+		}
+		f.Hir = rawbuilder.BuildFile(f.Tree, f.Id)
+	})
+	for _, err := range errs {
+		if err != nil {
+			return nil, err
+		}
+	}
+	t1 := time.Now()
+	perSession := make([][]*hir.File, len(p.Sessions))
+	for _, f := range a.Files {
+		perSession[f.Session] = append(perSession[f.Session], f.Hir)
+	}
+	sources := make([]*resolver.SourceProvider, len(p.Sessions))
+	parallelFor(len(p.Sessions), func(i int) { sources[i] = resolver.NewSourceProvider(sema.SessionId(i), perSession[i]) })
+	a.Index = time.Since(t1)
+	a.ParseAndBuild = t1.Sub(t0)
+
+	cache := classpath.NewRootCache(classpath.DefaultOptions())
+	shared := map[providersKey]resolver.LibraryProviders{}
+	var sessions []*resolver.ResolveSession
+	for i, s := range p.Sessions {
+		language, err := LanguageVersionSettingsOf(&s.Settings)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", s.Name, err)
+		}
+		cp := append([]string(nil), s.BinaryClasspath...)
+		if jdk != "" {
+			cp = append(cp, jdk)
+		}
+		for _, j := range s.JavaSources {
+			if filepath.Base(j) == "module-info.java" {
+				// C5: never a silent difference from kotlinc.
+				return nil, fmt.Errorf("%s: %s: Java modules (module-info.java) are not ported to Go yet", s.Name, j)
+			}
+		}
+		key := providersKey{strings.Join(cp, "\x00"), [2]uint8{language.LanguageVersion.Major, language.LanguageVersion.Minor}}
+		lp, ok := shared[key]
+		if !ok {
+			lib := firjava.NewLibraryProviders(cache.Classpath(cp), nil,
+				library.Options{LanguageVersion: [2]int32{int32(language.LanguageVersion.Major), int32(language.LanguageVersion.Minor)}, Compiler: metadata.Kotlinc2421},
+				firjava.NewLanguageSettings(language.LanguageVersion))
+			lp = resolver.LibraryProviders{Library: lib.Library, Builtins: providers.Composite{lib.Builtins, lib.OptionalAnnotations}}
+			shared[key] = lp
+		}
+		lp.FriendRoots = nil
+		for _, f := range s.Compilation.FriendPaths {
+			for _, b := range s.BinaryClasspath {
+				if b == f {
+					lp.FriendRoots = append(lp.FriendRoots, uint32(cache.Get(f).Key))
+					break
+				}
+			}
+		}
+		if len(s.JavaSources) > 0 {
+			// JavaSymbolProvider over the module's Java sources; they see the module's and its
+			// dependencies' Kotlin sources.
+			kotlin := providers.Composite{sources[i]}
+			for _, d := range s.SourceDependencies {
+				kotlin = append(kotlin, sources[d])
+			}
+			var lib providers.Composite
+			if lp.Library != nil {
+				lib = append(lib, lp.Library)
+			}
+			if lp.Builtins != nil {
+				lib = append(lib, lp.Builtins)
+			}
+			files := make([]java.SourceFile, len(s.JavaSources))
+			for j, path := range s.JavaSources {
+				files[j] = java.SourceFile{Path: path}
+			}
+			lp.JavaSources = firjava.NewJavaSourceProvider(sema.SessionId(i), cache.Classpath(cp), files, kotlin, lib, firjava.NewLanguageSettings(language.LanguageVersion))
+		}
+		deps := make([]sema.SessionId, len(s.SourceDependencies))
+		for j, d := range s.SourceDependencies {
+			deps[j] = sema.SessionId(d)
+		}
+		friends := make([]sema.SessionId, len(s.Friends))
+		for j, d := range s.Friends {
+			friends[j] = sema.SessionId(d)
+		}
+		sessions = append(sessions, resolver.NewResolveSession(sema.SessionId(i), s.Name, sources[i], deps, friends, language, lp))
+	}
+	a.Resolver = resolver.NewResolver(sessions)
+	return a, nil
+}
+
+// parallelFor runs f(0..n-1) on GOMAXPROCS goroutines.
+func parallelFor(n int, f func(int)) {
+	var wg sync.WaitGroup
+	next := make(chan int, n)
+	for i := range n {
+		next <- i
+	}
+	close(next)
+	for range min(runtime.GOMAXPROCS(0), max(n, 1)) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range next {
+				f(i)
+			}
+		}()
+	}
+	wg.Wait()
+}
