@@ -47,5 +47,19 @@ func run() int {
 			}
 		}()
 	}
+	// KTRS_MEMPROFILE=<file> writes the heap profile at the end of the run (alloc_space shows
+	// what the run allocated, inuse_space what it retains).
+	if path := os.Getenv("KTRS_MEMPROFILE"); path != "" {
+		runtime.MemProfileRate = 64 << 10
+		defer func() {
+			f, err := os.Create(path)
+			if err == nil {
+				err = errors.Join(pprof.Lookup("heap").WriteTo(f, 0), f.Close())
+			}
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "error: KTRS_MEMPROFILE: %v\n", err)
+			}
+		}()
+	}
 	return cli.Run(cli.Env{Args: os.Args[1:], Stdout: os.Stdout, Stderr: os.Stderr})
 }

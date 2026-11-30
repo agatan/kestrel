@@ -1068,9 +1068,8 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
   unsupported plugins, and the cache.
 - **Not ported yet.** The lint (detekt, ktlint): without `--types-only` the Go `ktrs check`
   type-checks and then exits 2 with an error (C5: never a pass); `--fix` and checkstyle need the
-  lint. The compiler plugin emulations (kotlinx.serialization, all-open, no-arg): every plugin
-  is checked as if absent, with the warning the Rust ktrs prints for the plugins it does not
-  emulate. Java modules (`module-info.java`) fail the check (exit 2).
+  lint. The compiler plugin emulations followed in part 2. Java modules (`module-info.java`)
+  fail the check (exit 2).
 - **Cache** (`build/ktrs/go-cache`, separate from the Rust one). A session's report is reused
   when its fingerprint is unchanged: executable, JDK, settings, its sources' contents, its
   classpath metadata, and the declaration-level key of every source it can see transitively
@@ -1105,6 +1104,49 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
   decoded-class layer across classpaths, as the Rust root cache).
 - **Left (Phase 9).** The cold multi-session speed above; the plugin emulations (all-open first:
   Spring and JPA projects get false FINAL errors without it); the lint; the finer ABI cache.
+
+## Phase 9, part 2 result: compiler plugin emulations, the cold profile
+
+- **Plugins** (`resolver/plugins.go`, `plugins_generation.go`, `plugins_serialization.go`; port of
+  `ktrs_resolve::plugins`). The configuration from the plugin classpath and the
+  `plugin:<id>:<option>=<value>` options (all-open and no-arg annotations and the
+  spring/jpa/quarkus/micronaut presets); declaration predicates (`annotated`, `metaAnnotated`) over
+  the annotation classes resolved as at COMPILER_REQUIRED_ANNOTATIONS; the all-open status
+  transformer in the STATUS phase (classes, through superclasses and meta-annotations, and their
+  members open unless declared otherwise; value classes and `@JvmRecord` excluded); no-arg's
+  predicate (its constructor is hidden from Kotlin code); the generation phase between IMPORTS and
+  SUPERTYPES with the plugin.api builders; kotlinx.serialization's companions, `serializer()` /
+  `generatedSerializer()` and the `$serializer` classes with the members copied from
+  `KSerializer`/`GeneratedSerializer`. `ktrs check` no longer warns about these three plugins.
+- **Compatibility.** `scripts/go_check_compat.sh` on the six public projects: detekt, moshi,
+  ktor-openapi-tools, Exposed (kotlinx.serialization), komga (all-open) and
+  spring-petclinic-kotlin (all-open, no-arg) are now all byte-identical to the Rust ktrs, text
+  and JSON (the Rust ktrs matches kotlinc 2.4.21 on them: STATUS.md, public corpus).
+  `TestAllOpen`, `TestPluginOptionsAndPresets` and `TestSerialization` check each plugin with
+  and without it.
+- **Cold speed.** Single-threaded, the detekt pilot takes Go 2.9 s against Rust 1.46 s; parallel
+  speedups are alike (4.1x and 4.7x on 12 cores), so the gap is the work of one thread. A
+  `KTRS_MEMPROFILE` (new, with `KTRS_CPUPROFILE`/`KTRS_MUTEXPROFILE`) heap profile showed 3.07 GB
+  allocated per run, and a third of the CPU in `madvise` of fresh spans and zeroing (macOS
+  `sysUsedOS` per span of a growing heap). The tower resolver rebuilt its step stacks for every
+  call; they are now pooled (`calls/tower.go`: `stepStacks`, the scratch of
+  `implicitReceiverBlockSteps`): 3.07 GB to 2.15 GB allocated (-30%), cold CPU -7%. The
+  library-loading contention of part 1 is waiting, not the critical path (sharding the `firjava`
+  side tables changed nothing). The next allocation sites are structural: the persistent copies
+  of the tower data context (`towerdata.appended`, 0.14 GB), a 432-byte constraint `Storage` per
+  candidate (0.15 GB), the CFG node slices (0.19 GB) and candidates (0.14 GB). `GOGC` moves the
+  cold time by ~10% at the price of RSS (200: 0.64 s / 1.4 GB; 50: 0.79 s / 0.85 GB); kept at 100.
+
+  | detekt pilot, `--types-only` | Rust wall / CPU / RSS | Go before | Go now |
+  |---|---|---|---|
+  | cold (3) | 0.31 s / 3.05-3.07 s / 641-647 MB | 0.73-0.88 s / 6.68-7.14 s / 1,039-1,143 MB | 0.68-0.84 s / 6.28-6.55 s / 1,075-1,100 MB |
+  | unchanged (3) | 0.00 s / 0.02 s / 22 MB | 0.00 s / 0.01 s / 33-34 MB | 0.00 s / 0.01-0.02 s / 34-35 MB |
+  | body edit (4) | 0.05 s / 0.13-0.14 s / 176-186 MB | 0.06 s / 0.16-0.17 s / 118-128 MB | 0.06 s / 0.17 s / 122-123 MB |
+  | signature edit (4) | 0.28-0.30 s / 2.82-2.86 s / 601-633 MB | 0.71-0.72 s / 6.59-6.76 s | 0.66-0.67 s / 6.11-6.22 s / 1,007-1,111 MB |
+
+- **Left (Phase 9).** The cold gap (2.2x): allocation volume of body resolution (the persistent
+  tower data context, constraint systems per candidate, CFG nodes) and the macOS cost of heap
+  growth; the finer ABI cache.
 
 ## Phase 5 (next): name resolution, type checker, and R3
 

@@ -424,7 +424,19 @@ func (p *statusWalker) resolveStatusWith(session sema.SessionId, file *hir.File,
 	if hasRawModality && rawModality == sema.Sealed && kind != statusRegularClass {
 		hasRawModality = false
 	}
-	p.checkNoStatusTransformers(session)
+	target := statusTarget{kind: kind, isStatic: m.Has(hir.ModStatic)}
+	switch kind {
+	case statusRegularClass, statusTypeAlias:
+		target.class = thisClass
+	default:
+		if class != nil {
+			target.containingClass = class.symbol
+		}
+		if kind == statusPropertyAccessor && property != nil {
+			target.accessorPropertyModality = property.status.Modality
+		}
+	}
+	rawModality, hasRawModality = p.r.transformRawModality(session, target, rawModality, hasRawModality)
 	var modality sema.Modality
 	switch {
 	case hasRawModality && rawModality == sema.Open && class != nil && class.isInterface() && !(hasOwnBodyOrAccessorBody(file, decl) || m.Has(hir.ModExpect)):
@@ -454,14 +466,6 @@ func (p *statusWalker) resolveStatusWith(session sema.SessionId, file *hir.File,
 		flags |= overridden[0].Flags & (sema.StatusReturnValueMustUse | sema.StatusReturnValueIgnorable)
 	}
 	return sema.Status{Visibility: visibility, Modality: modality, Flags: flags}
-}
-
-// checkNoStatusTransformers: the status transformers of compiler plugins
-// (applyExtensionTransformers) are not ported yet; without plugins the raw modality is kept.
-func (p *statusWalker) checkNoStatusTransformers(session sema.SessionId) {
-	if p.r.Session(session).Plugins.Enabled() {
-		panic("resolver: compiler plugin status transformers are not ported yet (plugins/)")
-	}
 }
 
 // resolveVisibility is resolveVisibility.

@@ -344,10 +344,12 @@ const (
 	PluginSamWithReceiver      KnownPlugin = "sam-with-receiver"
 )
 
-// IsEmulated: the Go port emulates the plugin's effect on declarations. The Rust port emulates
-// kotlinx-serialization, all-open and no-arg; their Go port is not done yet (docs/GO_REWRITE.md),
-// so every plugin is checked as if absent, and `ktrs check` warns about it.
-func (p KnownPlugin) IsEmulated() bool { return false }
+// IsEmulated: ktrs emulates the plugin's effect on declarations (resolver/plugins*.go). The
+// others are detected but not implemented: code that depends on what they generate or rewrite is
+// checked as if the plugin were absent, and `ktrs check` warns about it.
+func (p KnownPlugin) IsEmulated() bool {
+	return p == PluginKotlinxSerialization || p == PluginAllOpen || p == PluginNoArg
+}
 
 var pluginJarPrefixes = []struct {
 	prefix string

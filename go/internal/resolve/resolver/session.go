@@ -183,7 +183,7 @@ type ResolveSession struct {
 	Providers LibraryProviders
 	// Plugins are the compiler plugin extensions registered for this compilation
 	// (FirExtensionService).
-	Plugins SessionPlugins
+	Plugins *SessionPlugins
 
 	supertypesCache *ts.CorrespondingSupertypesCache
 	classMemo       idMemo[sema.ClassId, sema.ClassSymbol]
@@ -211,7 +211,7 @@ type ResolveSession struct {
 
 func NewResolveSession(id sema.SessionId, name string, sources *SourceProvider, dependencies, friends []sema.SessionId, language LanguageVersionSettings,
 	providers LibraryProviders) *ResolveSession {
-	s := &ResolveSession{Id: id, Name: name, Sources: sources, Dependencies: dependencies, Friends: friends, Language: language, Providers: providers,
+	s := &ResolveSession{Id: id, Name: name, Sources: sources, Dependencies: dependencies, Friends: friends, Language: language, Providers: providers, Plugins: NewSessionPlugins(PluginConfig{}),
 		supertypesCache: ts.NewCorrespondingSupertypesCache(), classes: map[sema.ClassSymbol]*SourceClassInfo{}}
 	for fi, file := range sources.Files {
 		p := make([]sema.DeclId, len(file.Arena.Decls))

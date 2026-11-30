@@ -17,6 +17,7 @@ package calls
 import (
 	"fmt"
 	"slices"
+	"sync"
 
 	"github.com/agatan/ktrs/go/internal/resolve/inference"
 	"github.com/agatan/ktrs/go/internal/resolve/memberscope"
@@ -317,6 +318,32 @@ type towerResolver struct {
 	// collector is the main collector (shouldStopAtTheLevel of the manager).
 	collector *CandidateCollector
 	queue     taskQueue
+	// tasks are the tasks of this resolution: their step stacks go back to stepStacks when it
+	// ends (call resolution builds them for every call: allocating them anew was a fifth of
+	// the bytes a `ktrs check` allocates).
+	tasks []*towerTask
+	// scratch is the buffer of implicitReceiverBlockSteps.
+	scratch []step
+}
+
+// stepStacks are reusable step stacks of tower tasks (empty, with capacity).
+var stepStacks = sync.Pool{New: func() any { return new([]step) }}
+
+// release returns the step stacks of the resolution's tasks (cleared: steps hold pointers).
+func (r *towerResolver) release() {
+	for _, t := range r.tasks {
+		steps := t.steps[:cap(t.steps)]
+		clear(steps)
+		buf := steps[:0]
+		t.steps = nil
+		stepStacks.Put(&buf)
+	}
+	r.tasks = nil
+	if r.scratch != nil {
+		buf := r.scratch[:0]
+		r.scratch = nil
+		stepStacks.Put(&buf)
+	}
 }
 
 func (r *towerResolver) shouldStopAt(g TowerGroup) bool { return r.collector.ShouldStopAtTheGroup(g) }
@@ -361,7 +388,9 @@ func (r *towerResolver) resume(t *towerTask, resumed bool) {
 				t.pushFront(next, rest)
 			}
 		case stepImplicitReceiverBlock:
-			t.pushFront(implicitReceiverBlockSteps(r.ctx.h, t.names, s.receiver, s.depth, s.group, s.info, s.skipSynthetics)...)
+			r.scratch = implicitReceiverBlockSteps(r.scratch[:0], r.ctx.h, t.names, s.receiver, s.depth, s.group, s.info, s.skipSynthetics)
+			t.pushFront(r.scratch...)
+			clear(r.scratch)
 		case stepLevel:
 			pass := true
 			switch s.guard {
@@ -446,7 +475,10 @@ func (r *towerResolver) onSuccessfulLevel(t *towerTask, group TowerGroup) {
 // ------------------------------------------------------------------ task builders
 
 func (r *towerResolver) newTask(collector *CandidateCollector, factory *CandidateFactory, name sema.Name) *towerTask {
-	return &towerTask{collector: collector, factory: factory, names: newTowerDataElementsForName(name, r.ctx.h.TowerDataContext())}
+	t := &towerTask{collector: collector, factory: factory, names: newTowerDataElementsForName(name, r.ctx.h.TowerDataContext())}
+	t.steps = (*stepStacks.Get().(*[]step))[:0]
+	r.tasks = append(r.tasks, t)
+	return t
 }
 
 // enqueueResolutionTasks is enqueueResolutionTasks.
@@ -783,8 +815,9 @@ func noReceiverStep(n *towerDataElementsForName, from int, info *CallInfo, skipS
 }
 
 // implicitReceiverBlockSteps is processCandidatesWithGivenImplicitReceiverAsValue.
-func implicitReceiverBlockSteps(h Host, n *towerDataElementsForName, receiver *towerdata.ImplicitValue, depth int, parent TowerGroup, info *CallInfo, skipSynthetics bool) []step {
-	var steps []step
+// The steps are appended to buf.
+func implicitReceiverBlockSteps(buf []step, h Host, n *towerDataElementsForName, receiver *towerdata.ImplicitValue, depth int, parent TowerGroup, info *CallInfo, skipSynthetics bool) []step {
+	steps := buf
 	value := implicitReceiver(receiver)
 	if info.CallKind == KindFunction && isHidesMembersName(info.Name) {
 		for i, scope := range h.FileImportsScope() {
@@ -906,9 +939,10 @@ func RunResolver(h Host, info *CallInfo, collector *CandidateCollector, factory 
 	if factory == nil {
 		factory = NewCandidateFactory(h, info)
 	}
-	r := towerResolver{ctx: &towerContext{h: h}, collector: collector}
+	r := towerResolver{ctx: &towerContext{h: h}, collector: collector, scratch: (*stepStacks.Get().(*[]step))[:0]}
 	r.enqueueResolutionTasks(info, factory)
 	r.runTasks()
+	r.release()
 	return collector
 }
 

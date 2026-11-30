@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -245,7 +246,14 @@ func Load(p *project.Project, parsed map[string]*syntax.Tree, jdk string) (*Anal
 		for j, d := range s.Friends {
 			friends[j] = sema.SessionId(d)
 		}
-		sessions = append(sessions, resolver.NewResolveSession(sema.SessionId(i), s.Name, sources[i], deps, friends, language, lp))
+		session := resolver.NewResolveSession(sema.SessionId(i), s.Name, sources[i], deps, friends, language, lp)
+		config, err := resolver.PluginConfigOf(slices.Contains(s.Plugins, project.PluginKotlinxSerialization),
+			slices.Contains(s.Plugins, project.PluginAllOpen), slices.Contains(s.Plugins, project.PluginNoArg), s.Compilation.PluginOptions)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", s.Name, err)
+		}
+		session.Plugins = resolver.NewSessionPlugins(config)
+		sessions = append(sessions, session)
 	}
 	a.Resolver = resolver.NewResolver(sessions)
 	return a, nil

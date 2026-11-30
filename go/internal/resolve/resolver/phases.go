@@ -64,17 +64,6 @@ func parallel[T any](items []T, f func(T)) {
 	wg.Wait()
 }
 
-// runGenerationPhase is COMPILER_REQUIRED_ANNOTATIONS + COMPANION_GENERATION (compiler plugin
-// declarations), then the class memos are cleared so generated classes become visible.
-func runGenerationPhase(r *Resolver) {
-	for _, s := range r.Sessions {
-		if s.Plugins.Enabled() {
-			panic("resolver: compiler plugin emulations are not ported yet (plugins/generation.rs)")
-		}
-	}
-	r.ClearClassMemos()
-}
-
 // RunHeaderPhases runs the header phases for every file of every session.
 func RunHeaderPhases(r *Resolver) HeaderTimings {
 	files := allFiles(r)
@@ -102,7 +91,7 @@ func RunHeaderPhasesSequential(r *Resolver) {
 	for _, f := range files {
 		FileImportsOf(r, f.session, f.idx)
 	}
-	runGenerationPhase(r)
+	runGenerationPhaseSequential(r)
 	for _, f := range files {
 		ResolveSupertypesOfFile(r, f.session, f.idx)
 	}
