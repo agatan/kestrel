@@ -113,6 +113,9 @@ func lintCommand(env Env, args []string) int {
 		return 2
 	}
 	engine.Autocorrect = autoCorrect
+	// Test-only: the differential lint tests compare with the Rust ktrs, whose parser deviates
+	// from kotlinc in error recovery (docs/GO_REWRITE.md, deviations R1-R3).
+	engine.ParserRustOracleCompat = os.Getenv("KTRS_PARSER_RUST_ORACLE_COMPAT") == "1"
 	start := time.Now()
 	issues, err := engine.LintFiles(sources)
 	if err != nil {

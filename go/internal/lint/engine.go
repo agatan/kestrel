@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/agatan/ktrs/go/internal/syntax"
 )
@@ -126,6 +127,9 @@ type Engine struct {
 	base    string
 	// Autocorrect: produce the edits of correctable findings (--auto-correct).
 	Autocorrect bool
+	// ParserRustOracleCompat parses with syntax.Parser.RustOracleCompat: the Rust ktrs's known
+	// parser deviations from kotlinc (error recovery), for the differential lint tests only.
+	ParserRustOracleCompat bool
 	// Unsupported lists the active rules and configuration features of the Rust port that the
 	// Go port does not implement yet: their findings are missing from the results.
 	Unsupported []string
@@ -189,18 +193,36 @@ func (e *Engine) relative(path string) string {
 	return "./" + rel
 }
 
+// scratch is the reusable per-worker state of linting files one after the other.
+type scratch struct {
+	parser  syntax.Parser
+	tree    syntax.Tree
+	kinds   KindIndex
+	lines   LineIndex
+	ignored []bool
+	ctx     FileContext
+}
+
 // Lint lints one parsed file.
 func (e *Engine) Lint(path string, tree *syntax.Tree) []Issue {
+	return e.lint(new(scratch), path, tree)
+}
+
+func (e *Engine) lint(s *scratch, path string, tree *syntax.Tree) []Issue {
 	rel := e.relative(path)
 	text := tree.Text()
-	lines := NewLineIndex(text)
-	kinds := BuildKindIndex(tree)
+	s.kinds.build(tree)
+	kinds := &s.kinds
 	suppressions := BuildSuppressions(tree, kinds)
-	ctx := &FileContext{Path: path, RelPath: rel, Tree: tree, kinds: kinds}
-	ignored := make([]bool, len(e.filters.filters))
+	ctx := &s.ctx
+	*ctx = FileContext{Path: path, RelPath: rel, Tree: tree, kinds: kinds, findings: ctx.findings[:0], kdocs: ctx.kdocs, lineBuf: ctx.lineBuf, kdocArena: ctx.kdocArena[:0]}
+	clear(ctx.kdocs)
+	ignored := s.ignored[:0]
 	for i := range e.filters.filters {
-		ignored[i] = e.filters.filters[i].ignored(rel)
+		ignored = append(ignored, e.filters.filters[i].ignored(rel))
 	}
+	s.ignored = ignored
+	linesBuilt := false
 	var issues []Issue
 	for i := range e.rules {
 		r := &e.rules[i]
@@ -219,8 +241,12 @@ func (e *Engine) Lint(path string, tree *syntax.Tree) []Issue {
 			if suppressions.IsSuppressed(tree, f.Element, r.meta.ID, r.meta.RuleSet, r.aliases) {
 				continue
 			}
-			line, col := lines.LineCol(text, f.Start)
-			endLine, endCol := lines.LineCol(text, f.End)
+			if !linesBuilt {
+				s.lines.build(text)
+				linesBuilt = true
+			}
+			line, col := s.lines.LineCol(text, f.Start)
+			endLine, endCol := s.lines.LineCol(text, f.End)
 			issues = append(issues, Issue{
 				Rule: r.meta.ID, RuleSet: r.meta.RuleSet, Path: path, Start: f.Start,
 				Line: line, Column: col, EndLine: endLine, EndColumn: endCol,
@@ -244,29 +270,27 @@ type Source struct {
 func (e *Engine) LintFiles(files []Source) ([]Issue, error) {
 	results := make([][]Issue, len(files))
 	errs := make([]error, len(files))
-	var next sync.Mutex
-	i := 0
+	var next atomic.Int64
 	var wg sync.WaitGroup
 	for range min(runtime.GOMAXPROCS(0), max(len(files), 1)) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			var parser syntax.Parser
+			s := new(scratch)
+			s.parser.RustOracleCompat = e.ParserRustOracleCompat
 			for {
-				next.Lock()
-				n := i
-				i++
-				next.Unlock()
+				n := int(next.Add(1) - 1)
 				if n >= len(files) {
 					return
 				}
 				f := files[n]
-				tree := new(syntax.Tree)
-				if err := parser.ParseInto(tree, NormalizeLineSeparators(f.Text), syntax.EntryFor(f.Path)); err != nil {
+				// The tree is reused: issues keep no reference to it (messages are copies or
+				// slices of the source text).
+				if err := s.parser.ParseInto(&s.tree, NormalizeLineSeparators(f.Text), syntax.EntryFor(f.Path)); err != nil {
 					errs[n] = fmt.Errorf("%s: %w", f.Path, err)
 					continue
 				}
-				results[n] = e.Lint(f.Path, tree)
+				results[n] = e.lint(s, f.Path, &s.tree)
 			}
 		}()
 	}

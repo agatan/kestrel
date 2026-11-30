@@ -439,3 +439,24 @@ func TestCollectFilesHonorsIgnoreFiles(t *testing.T) {
 		t.Errorf("files %q (warnings %q)", rel, warnings)
 	}
 }
+
+// The fast glob matcher agrees with the regexp translation.
+func TestFastGlobMatchesRegexp(t *testing.T) {
+	patterns := []string{"**/test/**", "**/*.kts", "*.kt", "**/{test,androidTest}/**", "a?c/**", "**/*Test.kt", "**", "*", "**/x/*/y.kt", "{a,b}{c,d}"}
+	paths := []string{"./a/test/b.kt", "./build.gradle.kts", "a.kt", "./x/androidTest/y.kt", "abc/d", "./src/FooTest.kt", "", "x", "./x/q/y.kt", "./x/q/r/y.kt", "ac", "bd", "a/c", "äbc/x"}
+	for _, p := range patterns {
+		g, err := NewGlob(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if g.fast == nil {
+			t.Errorf("%s: no fast matcher", p)
+			continue
+		}
+		for _, s := range paths {
+			if got, want := g.Matches(s), g.re.MatchString(s); got != want {
+				t.Errorf("%s ~ %q: fast %v, regexp %v", p, s, got, want)
+			}
+		}
+	}
+}

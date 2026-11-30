@@ -5,8 +5,6 @@ package lint
 // detekt contributors, Apache License 2.0). Modified: translated to Rust, then to Go.
 
 import (
-	"fmt"
-	"regexp"
 	"strings"
 	"unicode"
 
@@ -52,8 +50,8 @@ func isEmptyBlock(t *Tree, expr NodeID) bool {
 }
 
 // reportIfEmptyBlock is addFindingIfBlockExprIsEmpty().
-func reportIfEmptyBlock(ctx *FileContext, expr NodeID, ok bool, message string) {
-	if ok && isEmptyBlock(ctx.Tree, expr) {
+func reportIfEmptyBlock(ctx *FileContext, expr NodeID, message string) {
+	if expr != none && isEmptyBlock(ctx.Tree, expr) {
 		ctx.Report(expr, message)
 	}
 }
@@ -65,20 +63,9 @@ func followedByLoneSemicolon(t *Tree, n NodeID) bool {
 	return ok && t.Kind(s) == SEMICOLON
 }
 
-// javaRegex compiles the regex setting key: Kotlin's toRegex(), for patterns in the syntax
-// shared by Java and RE2.
-func javaRegex(meta *RuleMeta, cfg *Config, key, def string) (*regexp.Regexp, error) {
-	pattern := cfg.String(key, def)
-	re, err := regexp.Compile(`\A(?:` + pattern + `)\z`)
-	if err != nil {
-		return nil, invalidConfig(meta, key, fmt.Sprintf("invalid regex %q: %v", pattern, err))
-	}
-	return re, nil
-}
-
 func init() {
 	register("EmptyCatchBlock", func(meta *RuleMeta, cfg *Config) (Rule, error) {
-		allowed, err := javaRegex(meta, cfg, "allowedExceptionNameRegex", "_|(ignore|expected).*")
+		allowed, err := configRegex(meta, cfg, "allowedExceptionNameRegex", "_|(ignore|expected).*")
 		if err != nil {
 			return nil, err
 		}
@@ -87,12 +74,11 @@ func init() {
 			for _, catch := range ctx.Nodes(CATCH) {
 				// KtCatchClause.isAllowedExceptionName: the parameter's name fully matches.
 				if ps := valueParameters(t, catch); len(ps) > 0 {
-					if n, ok := name(t, ps[0]); ok && allowed.MatchString(n) {
+					if n, ok := name(t, ps[0]); ok && allowed.Matches(n) {
 						continue
 					}
 				}
-				body, ok := firstExpressionChild(t, catch)
-				reportIfEmptyBlock(ctx, body, ok, emptyCatchMessage)
+				reportIfEmptyBlock(ctx, firstExpressionChild(t, catch), emptyCatchMessage)
 			}
 		}), nil
 	})
@@ -106,8 +92,8 @@ func init() {
 				if isObjectLiteral(t, class) {
 					continue
 				}
-				body, ok := classBody(t, class)
-				if !ok || hasCommentInside(t, body) {
+				body := classBody(t, class)
+				if body == none || hasCommentInside(t, body) {
 					continue
 				}
 				for c := range children(t, body) {
@@ -135,11 +121,11 @@ func init() {
 		for _, constructor := range ctx.Nodes(PRIMARY_CONSTRUCTOR) {
 			// visitPrimaryConstructor does not call super: nested primary constructors (classes
 			// inside default values) are never visited.
-			if _, nested := strictParentOfKinds(t, constructor, PRIMARY_CONSTRUCTOR); nested {
+			if strictParentOfKinds(t, constructor, PRIMARY_CONSTRUCTOR) != none {
 				continue
 			}
-			class, ok := t.ParentOK(constructor)
-			if !ok {
+			class := parent(t, constructor)
+			if class == none {
 				continue
 			}
 			suitable := isPublic(t, constructor) && len(annotationEntries(t, constructor)) == 0 && len(valueParameters(t, constructor)) == 0
@@ -153,16 +139,16 @@ func init() {
 
 	simple("EmptyDoWhileBlock", func(ctx *FileContext) {
 		for _, n := range ctx.Nodes(DO_WHILE) {
-			body, ok := loopBody(ctx.Tree, n)
-			reportIfEmptyBlock(ctx, body, ok, emptyDefaultMessage)
+			body := loopBody(ctx.Tree, n)
+			reportIfEmptyBlock(ctx, body, emptyDefaultMessage)
 		}
 	})
 
 	simple("EmptyElseBlock", func(ctx *FileContext) {
 		t := ctx.Tree
 		for _, n := range ctx.Nodes(IF) {
-			if e, ok := ifElse(t, n); ok {
-				reportIfEmptyBlock(ctx, e, true, emptyDefaultMessage)
+			if e := ifElse(t, n); e != none {
+				reportIfEmptyBlock(ctx, e, emptyDefaultMessage)
 			} else if followedByLoneSemicolon(t, n) {
 				// Like detekt, this also fires for an if without else followed by `;`.
 				ctx.Report(n, "This else block is empty and can be removed.")
@@ -172,15 +158,15 @@ func init() {
 
 	simple("EmptyFinallyBlock", func(ctx *FileContext) {
 		for _, n := range ctx.Nodes(FINALLY) {
-			body, ok := ctx.Tree.FindChild(n, BLOCK)
-			reportIfEmptyBlock(ctx, body, ok, emptyDefaultMessage)
+			body := child(ctx.Tree, n, BLOCK)
+			reportIfEmptyBlock(ctx, body, emptyDefaultMessage)
 		}
 	})
 
 	simple("EmptyForBlock", func(ctx *FileContext) {
 		for _, n := range ctx.Nodes(FOR) {
-			body, ok := loopBody(ctx.Tree, n)
-			reportIfEmptyBlock(ctx, body, ok, emptyDefaultMessage)
+			body := loopBody(ctx.Tree, n)
+			reportIfEmptyBlock(ctx, body, emptyDefaultMessage)
 		}
 	})
 
@@ -192,15 +178,15 @@ func init() {
 				if hasModifier(t, function, OPEN_KEYWORD) {
 					continue
 				}
-				body, hasBody := bodyExpression(t, function)
+				body := bodyExpression(t, function)
 				// isDefaultFunction: the nearest enclosing KtClass is an interface.
-				if c, ok := strictParentOfKinds(t, function, CLASS, ENUM_ENTRY); ok && isInterface(t, c) && hasBody {
+				if c := strictParentOfKinds(t, function, CLASS, ENUM_ENTRY); c != none && isInterface(t, c) && body != none {
 					continue
 				}
 				if ignoreOverridden && hasModifier(t, function, OVERRIDE_KEYWORD) {
 					continue
 				}
-				reportIfEmptyBlock(ctx, body, hasBody, emptyDefaultMessage)
+				reportIfEmptyBlock(ctx, body, emptyDefaultMessage)
 			}
 		}), nil
 	})
@@ -208,8 +194,8 @@ func init() {
 	simple("EmptyIfBlock", func(ctx *FileContext) {
 		t := ctx.Tree
 		for _, n := range ctx.Nodes(IF) {
-			if then, ok := ifThen(t, n); ok {
-				reportIfEmptyBlock(ctx, then, true, emptyDefaultMessage)
+			if then := ifThen(t, n); then != none {
+				reportIfEmptyBlock(ctx, then, emptyDefaultMessage)
 			} else if followedByLoneSemicolon(t, n) {
 				ctx.Report(n, "This if block is empty and can be removed.")
 			}
@@ -218,18 +204,19 @@ func init() {
 
 	simple("EmptyInitBlock", func(ctx *FileContext) {
 		for _, n := range ctx.Nodes(CLASS_INITIALIZER) {
-			if _, nested := strictParentOfKinds(ctx.Tree, n, CLASS_INITIALIZER); nested {
+			if strictParentOfKinds(ctx.Tree, n, CLASS_INITIALIZER) != none {
 				continue
 			}
-			body, ok := bodyExpression(ctx.Tree, n)
-			reportIfEmptyBlock(ctx, body, ok, emptyDefaultMessage)
+			body := bodyExpression(ctx.Tree, n)
+			reportIfEmptyBlock(ctx, body, emptyDefaultMessage)
 		}
 	})
 
 	simple("EmptyKotlinFile", func(ctx *FileContext) {
 		t := ctx.Tree
 		text := t.Str(RootNode)
-		pkg, hasPkg := t.FindChild(RootNode, PACKAGE_DIRECTIVE)
+		pkg := child(t, RootNode, PACKAGE_DIRECTIVE)
+		hasPkg := pkg != none
 		before, after := text, ""
 		if hasPkg {
 			before, after = text[:t.Start(pkg)], text[t.End(pkg):]
@@ -239,12 +226,11 @@ func init() {
 			return
 		}
 		// Entity.atPackageOrFirstDecl(file).
-		element, ok := pkg, hasPkg
-		if !ok {
-			element, ok = t.FirstChild(RootNode)
-		}
-		if !ok {
-			return
+		element := pkg
+		if element == none {
+			if element = firstChild(t, RootNode); element == none {
+				return
+			}
 		}
 		fileName := ctx.Path[strings.LastIndexAny(ctx.Path, `/\`)+1:]
 		ctx.Report(element, "The empty Kotlin file "+fileName+" can be removed.")
@@ -252,24 +238,24 @@ func init() {
 
 	simple("EmptySecondaryConstructor", func(ctx *FileContext) {
 		for _, n := range ctx.Nodes(SECONDARY_CONSTRUCTOR) {
-			if _, nested := strictParentOfKinds(ctx.Tree, n, SECONDARY_CONSTRUCTOR); nested {
+			if strictParentOfKinds(ctx.Tree, n, SECONDARY_CONSTRUCTOR) != none {
 				continue
 			}
-			body, ok := bodyExpression(ctx.Tree, n)
-			reportIfEmptyBlock(ctx, body, ok, emptyDefaultMessage)
+			body := bodyExpression(ctx.Tree, n)
+			reportIfEmptyBlock(ctx, body, emptyDefaultMessage)
 		}
 	})
 
 	simple("EmptyTryBlock", func(ctx *FileContext) {
 		for _, n := range ctx.Nodes(TRY) {
-			body, ok := ctx.Tree.FindChild(n, BLOCK)
-			reportIfEmptyBlock(ctx, body, ok, emptyDefaultMessage)
+			body := child(ctx.Tree, n, BLOCK)
+			reportIfEmptyBlock(ctx, body, emptyDefaultMessage)
 		}
 	})
 
 	simple("EmptyWhenBlock", func(ctx *FileContext) {
 		for _, n := range ctx.Nodes(WHEN) {
-			if _, ok := ctx.Tree.FindChild(n, WHEN_ENTRY); !ok {
+			if child(ctx.Tree, n, WHEN_ENTRY) == none {
 				ctx.Report(n, "This when block is empty.")
 			}
 		}
@@ -277,8 +263,8 @@ func init() {
 
 	simple("EmptyWhileBlock", func(ctx *FileContext) {
 		for _, n := range ctx.Nodes(WHILE) {
-			body, ok := loopBody(ctx.Tree, n)
-			reportIfEmptyBlock(ctx, body, ok, emptyDefaultMessage)
+			body := loopBody(ctx.Tree, n)
+			reportIfEmptyBlock(ctx, body, emptyDefaultMessage)
 		}
 	})
 }
@@ -286,16 +272,16 @@ func init() {
 // calledByThis: a secondary constructor delegates to this() without arguments.
 func calledByThis(t *Tree, class NodeID) bool {
 	for _, sc := range secondaryConstructors(t, class) {
-		call, ok := t.FindChild(sc, CONSTRUCTOR_DELEGATION_CALL)
-		if !ok {
+		call := child(t, sc, CONSTRUCTOR_DELEGATION_CALL)
+		if call == none {
 			continue
 		}
 		// isCallToThis: the reference is the this keyword (an implicit call's is empty).
-		ref, ok := t.FindChild(call, CONSTRUCTOR_DELEGATION_REFERENCE)
-		if !ok {
+		ref := child(t, call, CONSTRUCTOR_DELEGATION_REFERENCE)
+		if ref == none {
 			continue
 		}
-		if k, ok := t.FirstChild(ref); ok && t.Kind(k) == THIS_KEYWORD && len(valueArguments(t, call)) == 0 {
+		if k := firstChild(t, ref); k != none && t.Kind(k) == THIS_KEYWORD && len(valueArguments(t, call)) == 0 {
 			return true
 		}
 	}

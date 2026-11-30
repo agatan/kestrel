@@ -112,7 +112,7 @@ against Rust is recorded below. Line counts are of the Rust source.
 | 4 Binary dependencies | `internal/jvm` | `ktrs_jvm` (~11k) | every file of real jars, the JDK image and the fixture directories: class structure, signatures, Kotlin metadata with all names resolved, module and builtins files (**done**; `metadata/flags.rs` and the writers wait for their users) |
 | 5 Java model, name resolution, type checker | `internal/java`, `internal/hir`, `internal/sema`, `internal/resolve` | `ktrs_java` (it builds on `ktrs_sema` types), `ktrs_hir_builder`, `ktrs_sema`, `ktrs_resolve`, `ktrs_semantic` (~145k) | diagnostics: everyday corpus, conformance baselines, public corpus (part 1 **done**: `ktrs_sema`'s model and type system, checked on random type system scripts; part 2 **done**: `ktrs_java`, checked on the JDK image and the JDK sources, and the HIR with the raw builder, checked on the corpus and the mutants; `ktrs_resolve` part 1 **done**: the library symbols, checked on kotlin-stdlib and 12 Kotlin library jars) |
 | 6 IR / lowering: JVM declaration headers | `internal/headers` | `ktrs headers` (experimental) | header class files byte for byte |
-| 7 Lint | `internal/lint` | `ktrs_lint` (~122k) | lint findings on the corpora (Phase 10 part 1 **done**: configuration, engine, suppression, reports, `ktrs lint`, the empty-blocks rule set) |
+| 7 Lint | `internal/lint` | `ktrs_lint` (~122k) | lint findings on the corpora (Phase 10 part 1 **done**: configuration, engine, suppression, reports, `ktrs lint`, the empty-blocks rule set; part 2a **done**: every detekt rule without type resolution, 134 rules) |
 | 8 CLI and Gradle plugin | `internal/cli`, `internal/project`, `internal/check` | `ktrs` (~4.2k), `ktrs_project` | `ktrs check` JSON on real projects; the plugin calls the Go binary |
 
 ktrs generates no bytecode: kotlinc builds the artifacts (docs/STATUS.md section 1). The only
@@ -1218,6 +1218,53 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
   baselines and signatures, detekt 1.x, custom rules (`ktrs-rules.yml`, scripts), and the lint
   stage of `ktrs check` (detekt tasks of the model, groups, type resolution, the lint cache,
   `--fix`, checkstyle/JSON): until then `ktrs check` without `--types-only` exits 2.
+
+## Phase 10, part 2a result: every detekt rule without type resolution
+
+- **Rules.** The detekt rule sets comments, complexity, coroutines (`GlobalCoroutineUsage`),
+  exceptions, naming, performance, potential-bugs and style: the 119 rules of the catalog that
+  need no type resolution (`rules_*.go`; with empty-blocks all 134 untyped detekt rules; plain
+  `ktrs lint` runs these and the 100 ktlint rules). `TestUntypedDetektRulesArePorted`
+  keeps the set complete. Supporting ports: the rest of `psi.rs` (`psi.go`, with `none` = 0 as
+  "absent": the root is never a helper's answer; the parent of a top-level node is the root, so
+  code asking for the file parent uses `ParentOK`), the KDoc lexer and parser (`kdoc.go`, from
+  Kotlin's KDoc.flex / KDocParser), detekt-metrics' cyclomatic and cognitive complexity and lines
+  of code, `KtPsiUtil.areParenthesesNecessary`, and the style helpers (`style_util.go`).
+- **Oracle.** `TestLintMatchesRust` now lints the corpus with every ported rule (its configs
+  only switch off the unported ktlint rules; one config switches on every ported rule, inactive
+  by default ones included: 188,753 report lines), and `TestLintSnippetsMatchRust` lints the
+  6,818 Kotlin snippets of the Rust rule tests (detekt's and ktlint's own spec cases, extracted
+  from the raw string literals of `crates/ktrs_lint/src/rules`) with every ported rule active:
+  identical text and checkstyle reports and exit codes. The Go CLI parses with the Rust ktrs's
+  parser deviations (error recovery, R1-R3) only when the test-only
+  `KTRS_PARSER_RUST_ORACLE_COMPAT=1` is set; otherwise it follows kotlinc.
+- **Deviations of the Rust port fixed (L1).** `MethodOverloading` reports the overloaded names
+  of one class in detekt's order (Kotlin's `mutableMapOf` is insertion-ordered); the Rust ktrs
+  iterates a hash map, so the order of those findings (same position, same rule) varies from run
+  to run. The oracle compares runs of findings that differ only in their message as sets.
+- **Regexes without a backtracking engine.** detekt's patterns that need lookaround or
+  backreferences are emulated exactly where they are fixed: `fullyQualifiedNameGlobToRegex`
+  (`.*(?=\.)` before `\.` is `.*`, elsewhere it never matches), the camel case split of
+  `DoubleNegativeLambda`, and `MaxLineLength`'s markdown URL pattern (decided from the final
+  `)`: the url is the leading non-space run, the quoted or parenthesized title runs to the end).
+  User-configured patterns still compile with RE2 (a Java-only construct is a configuration
+  error).
+- **Speed** (detekt pilot, 1,168 files, the 76 detekt rules of the default config, ktlint off).
+  Per-worker reuse of the tree, the kind index, the line index and the KDoc tokens (allocation
+  136 MB to 15 MB per run), a glob matcher without the regexp engine for the usual excludes, and
+  lines of code from one prefix sum per file instead of a scan per function:
+
+  | | Rust | Go before | Go now |
+  |---|---|---|---|
+  | `ktrs lint`, 12 threads (wall / lint phase) | 0.02-0.03 s / 8.6-9.1 ms | 0.04 s / 15.3-15.7 ms | 0.03 s / 11.4-12.5 ms |
+  | one thread, whole lint | 57 ms | 72 ms | 64 ms |
+  | one thread, parse only | 26.5 ms | 34 ms | 34 ms |
+
+  Without the parser the rules take ~30 ms on one thread in both; the remaining gap is the Go
+  parser (1.29x Rust here), a Phase 2 item.
+- **Left.** Part 2b: the 100 ktlint rules. Part 2c: the 73 typed detekt rules with the semantic
+  model, `ignoreAnnotated`/`ignoreFunction`, baselines and signatures, detekt 1.x, custom rules
+  (`ktrs-rules.yml`), and the lint stage of `ktrs check`.
 
 ## Phase 5 (next): name resolution, type checker, and R3
 

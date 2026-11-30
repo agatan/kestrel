@@ -1,33 +1,48 @@
 package oracle
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"sort"
 	"strings"
 	"testing"
+
+	"github.com/agatan/ktrs/go/internal/lint"
 )
 
-// Rule sets without a Go implementation yet: the configs below turn them off, so that the
-// comparison covers the ported rules (and `ktrs lint` does not exit 2 for unported ones).
-const lintUnportedSetsOff = `comments:
-  active: false
-complexity:
-  active: false
-coroutines:
-  active: false
-exceptions:
-  active: false
-naming:
-  active: false
-performance:
-  active: false
-potential-bugs:
-  active: false
-style:
-  active: false
-ktlint:
-  active: false
-`
+// lintUnportedOff is a detekt config that turns off the rules without a Go implementation
+// yet, so that the comparison covers every ported rule (and `ktrs lint` does not exit 2).
+func lintUnportedOff() string { return lintActivation(false) }
+
+// lintActivation turns off the unported rules; allPorted also turns on every ported rule
+// (detekt's inactive-by-default ones too).
+func lintActivation(allPorted bool) string {
+	type entry struct {
+		id     string
+		active bool
+	}
+	bySet := map[string][]entry{}
+	var sets []string
+	for _, p := range lint.Providers() {
+		if p.Meta.RequiresTypes || (p.Create != nil && !allPorted) {
+			continue
+		}
+		if _, ok := bySet[p.Meta.RuleSet]; !ok {
+			sets = append(sets, p.Meta.RuleSet)
+		}
+		bySet[p.Meta.RuleSet] = append(bySet[p.Meta.RuleSet], entry{p.Meta.ID, p.Create != nil})
+	}
+	var b strings.Builder
+	for _, s := range sets {
+		b.WriteString(s + ":\n")
+		for _, e := range bySet[s] {
+			fmt.Fprintf(&b, "  %s:\n    active: %v\n", e.id, e.active)
+		}
+	}
+	return b.String()
+}
 
 // `ktrs lint` of the corpus: the reports (text and checkstyle) and exit codes of the Go and
 // the Rust CLI are identical, with the default settings and with rule settings, severities,
@@ -48,8 +63,8 @@ func TestLintMatchesRust(t *testing.T) {
 		}
 		return p
 	}
-	defaults := write("defaults.yml", lintUnportedSetsOff)
-	settings := write("settings.yml", lintUnportedSetsOff+`empty-blocks:
+	defaults := write("defaults.yml", lintUnportedOff())
+	settings := write("settings.yml", lintUnportedOff()+`empty-blocks:
   excludes: ['**/kotlin/compiler/**', '**/*.kts']
   EmptyFunctionBlock:
     severity: warning
@@ -63,6 +78,7 @@ func TestLintMatchesRust(t *testing.T) {
   EmptyKotlinFile:
     severity: info
 `)
+	all := write("all.yml", lintActivation(true))
 	only := write("only.yml", `empty-blocks:
   EmptyIfBlock:
     active: true
@@ -77,29 +93,202 @@ func TestLintMatchesRust(t *testing.T) {
 		{"--config", settings},
 		{"--config", settings, "--format", "checkstyle"},
 		{"--config", only, "--build-upon-default-config=false"},
+		{"--config", all},
 	}
 	for _, c := range cases {
 		args := append(append([]string{"lint", "--base", repo}, c...), roots...)
-		r, g := runCLI(t, rust, repo, args...), runCLI(t, goBin, repo, args...)
+		r, g := runCLI(t, rust, repo, args...), runLintCLI(t, goBin, repo, args...)
 		if r.code != g.code {
 			t.Errorf("ktrs %q: exit %d (rust) vs %d (go); go stderr: %s", c, r.code, g.code, g.stderr)
 		}
-		if r.stdout != g.stdout {
-			rl, gl := strings.Split(r.stdout, "\n"), strings.Split(g.stdout, "\n")
-			for i := 0; i < len(rl) || i < len(gl); i++ {
-				var a, b string
-				if i < len(rl) {
-					a = rl[i]
-				}
-				if i < len(gl) {
-					b = gl[i]
-				}
-				if a != b {
-					t.Errorf("ktrs %q: first difference at line %d:\nrust: %s\ngo:   %s", c, i+1, a, b)
-					break
-				}
-			}
-		}
+		compareLines(t, fmt.Sprintf("ktrs %q", c), normalizeLintReport(r.stdout), normalizeLintReport(g.stdout))
 		t.Logf("ktrs %q: %d report lines, exit %d", c, strings.Count(r.stdout, "\n"), r.code)
 	}
+}
+
+// writeLintSnippets writes the Kotlin snippets of the Rust rule tests (the raw string literals
+// of crates/ktrs_lint/src/rules, trimIndent-ed) as files of dir: the cases detekt's and ktlint's
+// own specs chose, far beyond what the corpus exercises.
+func writeLintSnippets(t *testing.T, repo, dir string) int {
+	t.Helper()
+	n := 0
+	root := filepath.Join(repo, "crates", "ktrs_lint", "src", "rules")
+	err := filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".rs") {
+			return err
+		}
+		src, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		base := strings.TrimSuffix(filepath.Base(p), ".rs")
+		for i, s := range rawStrings(string(src)) {
+			name := filepath.Join(dir, fmt.Sprintf("%s_%s_%d.kt", filepath.Base(filepath.Dir(p)), base, i))
+			if err := os.WriteFile(name, []byte(trimIndent(s)), 0o644); err != nil {
+				return err
+			}
+			n++
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// rawStrings are the contents of the raw string literals (r"...", r#"..."#, ...) of Rust source.
+func rawStrings(src string) []string {
+	var out []string
+	for i := 0; i < len(src); i++ {
+		if src[i] != 'r' || (i > 0 && (isIdent(src[i-1]) || src[i-1] == '\'')) {
+			continue
+		}
+		j := i + 1
+		for j < len(src) && src[j] == '#' {
+			j++
+		}
+		if j >= len(src) || src[j] != '"' {
+			continue
+		}
+		closing := "\"" + strings.Repeat("#", j-i-1)
+		end := strings.Index(src[j+1:], closing)
+		if end < 0 {
+			break
+		}
+		out = append(out, src[j+1:j+1+end])
+		i = j + end + len(closing)
+	}
+	return out
+}
+
+func isIdent(c byte) bool {
+	return c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
+}
+
+// trimIndent is Kotlin's String.trimIndent.
+func trimIndent(s string) string {
+	lines := strings.Split(s, "\n")
+	if len(lines) > 0 && strings.TrimSpace(lines[0]) == "" {
+		lines = lines[1:]
+	}
+	if len(lines) > 0 && strings.TrimSpace(lines[len(lines)-1]) == "" {
+		lines = lines[:len(lines)-1]
+	}
+	indent := -1
+	for _, l := range lines {
+		if strings.TrimSpace(l) == "" {
+			continue
+		}
+		n := len(l) - len(strings.TrimLeft(l, " \t"))
+		if indent < 0 || n < indent {
+			indent = n
+		}
+	}
+	for i, l := range lines {
+		if len(l) >= indent && indent > 0 {
+			lines[i] = l[indent:]
+		} else if strings.TrimSpace(l) == "" {
+			lines[i] = ""
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+// The ported rules on the snippets of the Rust rule tests: identical reports, all ported rules
+// active.
+func TestLintSnippetsMatchRust(t *testing.T) {
+	rust := requireBinary(t, "KTRS_RUST_BIN", "ktrs")
+	goBin := buildGoKtrs(t)
+	repo, err := RepoRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	src := filepath.Join(dir, "src")
+	if err := os.Mkdir(src, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	n := writeLintSnippets(t, repo, src)
+	cfg := filepath.Join(dir, "all.yml")
+	if err := os.WriteFile(cfg, []byte(lintActivation(true)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, format := range []string{"text", "checkstyle"} {
+		args := []string{"lint", "--base", dir, "--config", cfg, "--format", format, "src"}
+		r, g := runCLI(t, rust, dir, args...), runLintCLI(t, goBin, dir, args...)
+		if r.code != g.code {
+			t.Errorf("%s: exit %d (rust) vs %d (go); go stderr: %s", format, r.code, g.code, g.stderr)
+		}
+		compareLines(t, format, normalizeLintReport(r.stdout), normalizeLintReport(g.stdout))
+		t.Logf("%s: %d snippets, %d report lines", format, n, strings.Count(r.stdout, "\n"))
+	}
+}
+
+// compareLines reports the first differences of two reports.
+func compareLines(t *testing.T, what, rust, goOut string) {
+	t.Helper()
+	if rust == goOut {
+		return
+	}
+	rl, gl := strings.Split(rust, "\n"), strings.Split(goOut, "\n")
+	rs, gs := map[string]bool{}, map[string]bool{}
+	for _, l := range rl {
+		rs[l] = true
+	}
+	for _, l := range gl {
+		gs[l] = true
+	}
+	shown := 0
+	for _, l := range rl {
+		if !gs[l] && shown < 20 {
+			t.Errorf("%s: only rust: %s", what, l)
+			shown++
+		}
+	}
+	for _, l := range gl {
+		if !rs[l] && shown < 40 {
+			t.Errorf("%s: only go:   %s", what, l)
+			shown++
+		}
+	}
+	if shown == 0 {
+		t.Errorf("%s: same lines in a different order", what)
+	}
+}
+
+var checkstyleMessage = regexp.MustCompile(` message="[^"]*"`)
+
+// normalizeLintReport sorts the runs of report lines that differ only in their message: the
+// Rust ktrs reports the findings of one rule at one element in hash map order where detekt
+// (and the Go port) use insertion order (MethodOverloading, deviation L1 of GO_REWRITE.md).
+func normalizeLintReport(report string) string {
+	lines := strings.Split(report, "\n")
+	key := func(l string) string {
+		if strings.HasPrefix(l, "\t<error ") {
+			return checkstyleMessage.ReplaceAllString(l, "")
+		}
+		i, j := strings.Index(l, ": "), strings.LastIndex(l, " [")
+		if i < 0 || j < i {
+			return l
+		}
+		return l[:i] + l[j:]
+	}
+	for i := 0; i < len(lines); {
+		j := i + 1
+		for j < len(lines) && key(lines[j]) == key(lines[i]) {
+			j++
+		}
+		sort.Strings(lines[i:j])
+		i = j
+	}
+	return strings.Join(lines, "\n")
+}
+
+// runLintCLI runs the Go ktrs with the Rust ktrs's parser deviations (error recovery), so that
+// the lint comparison is not about the parser.
+func runLintCLI(t *testing.T, bin, dir string, args ...string) result {
+	t.Helper()
+	t.Setenv("KTRS_PARSER_RUST_ORACLE_COMPAT", "1")
+	return runCLI(t, bin, dir, args...)
 }

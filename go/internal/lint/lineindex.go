@@ -10,13 +10,20 @@ import (
 type LineIndex struct{ starts []uint32 }
 
 func NewLineIndex(text []byte) *LineIndex {
-	starts := []uint32{0}
+	x := &LineIndex{}
+	x.build(text)
+	return x
+}
+
+// build indexes text, reusing x's buffer.
+func (x *LineIndex) build(text []byte) {
+	starts := append(x.starts[:0], 0)
 	for i, b := range text {
 		if b == '\n' {
 			starts = append(starts, uint32(i)+1)
 		}
 	}
-	return &LineIndex{starts: starts}
+	x.starts = starts
 }
 
 func (x *LineIndex) LineCol(text []byte, offset uint32) (line, col uint32) {

@@ -94,6 +94,25 @@ type FileContext struct {
 	findings    []Finding
 	current     *RuleMeta
 	Autocorrect bool
+	// kdocs memoizes the parsed KDoc of DOC_COMMENT nodes for the rules of a file.
+	kdocs map[syntax.NodeID]*KDoc
+	// lineOfNode is nodeLines() of the file (nil: not built); lineBuf keeps its capacity.
+	lineOfNode, lineBuf []uint32
+	// kdocArena holds the tokens of the file's parsed KDocs.
+	kdocArena []kdocToken
+}
+
+// kdoc is the parsed KDoc of the DOC_COMMENT doc (parsed once per file).
+func (c *FileContext) kdoc(doc syntax.NodeID) *KDoc {
+	if d, ok := c.kdocs[doc]; ok {
+		return d
+	}
+	if c.kdocs == nil {
+		c.kdocs = map[syntax.NodeID]*KDoc{}
+	}
+	d := parseKDocInto(c.Tree.Str(doc), c.Tree.Start(doc), &c.kdocArena)
+	c.kdocs[doc] = d
+	return d
 }
 
 // Nodes are all nodes of kind in preorder.
@@ -121,12 +140,24 @@ func (c *FileContext) ReportWithFix(element syntax.NodeID, start, end uint32, me
 
 // KindIndex groups node ids by kind (a counting sort over the preorder array).
 type KindIndex struct {
-	offsets []uint32
-	ids     []syntax.NodeID
+	offsets, fill []uint32
+	ids           []syntax.NodeID
 }
 
 func BuildKindIndex(t *syntax.Tree) *KindIndex {
-	counts := make([]uint32, int(syntax.LAST)+1)
+	x := &KindIndex{}
+	x.build(t)
+	return x
+}
+
+// build indexes t, reusing x's buffers.
+func (x *KindIndex) build(t *syntax.Tree) {
+	if x.offsets == nil {
+		x.offsets = make([]uint32, int(syntax.LAST)+1)
+		x.fill = make([]uint32, int(syntax.LAST)+1)
+	}
+	counts := x.offsets
+	clear(counts)
 	n := t.Len()
 	for i := 0; i < n; i++ {
 		counts[t.Kind(syntax.NodeID(i))+1]++
@@ -134,14 +165,18 @@ func BuildKindIndex(t *syntax.Tree) *KindIndex {
 	for i := 1; i < len(counts); i++ {
 		counts[i] += counts[i-1]
 	}
-	fill := append([]uint32(nil), counts...)
-	ids := make([]syntax.NodeID, n)
+	fill := x.fill
+	copy(fill, counts)
+	if cap(x.ids) < n {
+		x.ids = make([]syntax.NodeID, n, n+n/4)
+	}
+	ids := x.ids[:n]
 	for i := 0; i < n; i++ {
 		k := t.Kind(syntax.NodeID(i))
 		ids[fill[k]] = syntax.NodeID(i)
 		fill[k]++
 	}
-	return &KindIndex{offsets: counts, ids: ids}
+	x.ids = ids
 }
 
 func (x *KindIndex) Get(kind syntax.Kind) []syntax.NodeID {
