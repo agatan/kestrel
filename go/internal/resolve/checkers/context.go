@@ -9,15 +9,17 @@
 //   - DeclarationCheckers / CommonDeclarationCheckers / JvmDeclarationCheckers → registry.go
 //   - declaration checkers → decl_*.go
 //
-// Only header analysis runs in Go so far (no resolved bodies, NoBodies): checkers that need
-// the body resolution phase skip, as in the Rust header-only mode.
+// Header-only analysis (NoBodies) skips the checkers that need the body resolution phase, as
+// in the Rust header-only mode; PhaseBodies gives the BODY_RESOLVE results.
 package checkers
 
 import (
 	"github.com/agatan/ktrs/go/internal/hir"
+	"github.com/agatan/ktrs/go/internal/resolve/body"
 	"github.com/agatan/ktrs/go/internal/resolve/resolver"
 	"github.com/agatan/ktrs/go/internal/sema"
 	ts "github.com/agatan/ktrs/go/internal/sema/typesystem"
+	"github.com/agatan/ktrs/go/internal/syntax"
 )
 
 // Sym is a FirBasedSymbol of a declaration: a source declaration of the file or a local
@@ -31,8 +33,15 @@ type BodyResults interface {
 	Resolved(body sema.BodyId) (*hir.Body, sema.ExprId, bool)
 	// LocalSymbol is the symbol body resolution created for a local declaration of body.
 	LocalSymbol(body sema.BodyId, decl sema.DeclId) Sym
-	// HasPhase: the bodies were resolved (inference components, scope sessions).
-	HasPhase() bool
+	// Phase is the body resolution phase (inference components, scope sessions; nil: bodies
+	// were not resolved).
+	Phase() *body.Phase
+	// Cone is a cone diagnostic of body (e.g. the nonFatalDiagnostics of a resolved access; nil:
+	// none).
+	Cone(body sema.BodyId, id hir.ConeDiagnosticId) *body.ConeDiagnostic
+	// PropertyInitialization is what the initialization graph of a class of the file, or of the
+	// file's top-level properties, says about its properties (false: not analyzed).
+	PropertyInitialization(owner body.InitializationOwner) (body.PropertyInitialization, bool)
 	// AnnotationCall is the resolved copy of the annotation call of the file arena whose
 	// argument arena is body.
 	AnnotationCall(body sema.BodyId) (sema.ExprId, bool)
@@ -43,8 +52,66 @@ type NoBodies struct{}
 
 func (NoBodies) Resolved(sema.BodyId) (*hir.Body, sema.ExprId, bool) { return nil, 0, false }
 func (NoBodies) LocalSymbol(sema.BodyId, sema.DeclId) Sym            { return Sym{} }
-func (NoBodies) HasPhase() bool                                      { return false }
-func (NoBodies) AnnotationCall(sema.BodyId) (sema.ExprId, bool)      { return 0, false }
+func (NoBodies) Phase() *body.Phase                                  { return nil }
+func (NoBodies) Cone(sema.BodyId, hir.ConeDiagnosticId) *body.ConeDiagnostic {
+	return nil
+}
+func (NoBodies) PropertyInitialization(body.InitializationOwner) (body.PropertyInitialization, bool) {
+	return body.PropertyInitialization{}, false
+}
+func (NoBodies) AnnotationCall(sema.BodyId) (sema.ExprId, bool) { return 0, false }
+
+// PhaseBodies are the resolved bodies of a file in the BODY_RESOLVE store.
+type PhaseBodies struct {
+	P    *body.Phase
+	File sema.FileId
+}
+
+func (b PhaseBodies) Resolved(id sema.BodyId) (*hir.Body, sema.ExprId, bool) {
+	r := b.P.Resolved(b.File, id)
+	if r == nil {
+		return nil, 0, false
+	}
+	return &r.Arena, r.Root, true
+}
+
+func (b PhaseBodies) LocalSymbol(id sema.BodyId, decl sema.DeclId) Sym {
+	r := b.P.Resolved(b.File, id)
+	if r == nil || decl == 0 || int(decl.Idx()) >= len(r.DeclSymbols) {
+		return Sym{}
+	}
+	switch s := r.DeclSymbols[decl.Idx()]; s.Kind {
+	case body.LocalCallable:
+		return Sym{Kind: resolver.DeclCallable, Callable: s.Callable}
+	case body.LocalClass:
+		return Sym{Kind: resolver.DeclClass, Class: s.Class}
+	case body.LocalTypeParameter:
+		return Sym{Kind: resolver.DeclTypeParameter, Param: s.TypeParam}
+	}
+	return Sym{}
+}
+
+func (b PhaseBodies) Phase() *body.Phase { return b.P }
+
+func (b PhaseBodies) Cone(id sema.BodyId, c hir.ConeDiagnosticId) *body.ConeDiagnostic {
+	r := b.P.Resolved(b.File, id)
+	if r == nil || c == 0 {
+		return nil
+	}
+	return r.Cone(c)
+}
+
+func (b PhaseBodies) PropertyInitialization(owner body.InitializationOwner) (body.PropertyInitialization, bool) {
+	return b.P.PropertyInitialization(b.File, owner)
+}
+
+func (b PhaseBodies) AnnotationCall(id sema.BodyId) (sema.ExprId, bool) {
+	r := b.P.Resolved(b.File, id)
+	if r == nil || r.AnnotationCall == 0 {
+		return 0, false
+	}
+	return r.AnnotationCall, true
+}
 
 // Arena is the arena a node lives in: the file arena (Body 0: non-local declarations, header
 // type refs and annotations) or a resolved body arena.
@@ -122,6 +189,9 @@ type Context struct {
 	FileIdx     uint32
 	FileSymbols *resolver.FileSymbols
 	Bodies      BodyResults
+	// Tree is the file's syntax tree (nil in header-only runs without one).
+	Tree     *syntax.Tree
+	Settings *DiagnosticSettings
 	// ContainingDeclarations are containingDeclarations (outermost first).
 	ContainingDeclarations []Containing
 	// callsOrAssignments are the enclosing qualified accesses, calls, annotation calls,
@@ -191,4 +261,11 @@ func (r *Reporter) ReportPositioned(source sema.Source, f *resolver.Factory, p r
 		panic("checkers: " + f.Name + " takes fewer arguments")
 	}
 	r.Diagnostics = append(r.Diagnostics, resolver.Diagnostic{File: r.File, Source: source, Positioning: p, Factory: f.Name, Args: args, Severity: f.DefaultSeverity()})
+}
+
+// ReportDeprecation is reportOn(source, FACTORY.chooseFactory(context), args...) for a
+// KtDiagnosticFactoryForDeprecation named base.
+func (r *Reporter) ReportDeprecation(source sema.Source, base string, language *resolver.LanguageVersionSettings, args ...string) {
+	f := resolver.ChooseDeprecationFactory(base, language)
+	r.ReportPositioned(source, f, f.Positioning, args...)
 }

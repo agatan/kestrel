@@ -306,12 +306,12 @@ type accessFacts struct {
 	ty      sema.TypeId
 }
 
-// unwrapReceiverOnlySubstitutionOverride: a substitution override that only changes the dispatch
+// UnwrapReceiverOnlySubstitutionOverride: a substitution override that only changes the dispatch
 // receiver type of its original (`Base<T>.x: Any?` seen through `Derived : Base<String>`) stands
 // for the same property. In the scope of an intersection type (`this` smart-cast to a subclass)
 // the member scopes pick either the original or such a copy; the analyses, which compare symbols
 // with the declared members of a class, work on the original.
-func unwrapReceiverOnlySubstitutionOverride(symbol sema.CallableSymbol) sema.CallableSymbol {
+func UnwrapReceiverOnlySubstitutionOverride(symbol sema.CallableSymbol) sema.CallableSymbol {
 	for {
 		original, ok := memberscope.OriginalForSubstitutionOverride(symbol)
 		if !ok {
@@ -350,7 +350,7 @@ func resolvedCallableOf(r *hir.Reference) sema.CallableSymbol {
 	default:
 		return 0
 	}
-	return unwrapReceiverOnlySubstitutionOverride(symbol)
+	return UnwrapReceiverOnlySubstitutionOverride(symbol)
 }
 
 // exprAt is the expression id of arena, nil when it does not exist: a racing resolution of the
@@ -421,11 +421,11 @@ func accessFactsOf(arena *hir.Body, id sema.ExprId) (accessFacts, bool) {
 	}, true
 }
 
-// hasBackingField is FirProperty.hasBackingField of a source property with resolved status:
+// HasBackingField is FirProperty.hasBackingField of a source property with resolved status:
 // member gives the declarations of its accessors and backing field, refersToField whether the
 // resolved body of an accessor refers to the backing field (isReferredViaField, which upstream
 // sets while it resolves the body).
-func hasBackingField(p *hir.PropertyDecl, status sema.Status, member func(sema.DeclId) *hir.Decl, refersToField func(hir.Code) bool) bool {
+func HasBackingField(p *hir.PropertyDecl, status sema.Status, member func(sema.DeclId) *hir.Decl, refersToField func(hir.Code) bool) bool {
 	if status.Modality == sema.Abstract || status.Has(sema.StatusExpect) || p.Delegate != nil {
 		return false
 	}
@@ -471,8 +471,8 @@ func hasBackingField(p *hir.PropertyDecl, status sema.Status, member func(sema.D
 	return false
 }
 
-// arenaRefersTo: an expression of the resolved arena refers to symbol.
-func arenaRefersTo(arena *hir.Body, symbol sema.CallableSymbol) bool {
+// ArenaRefersTo: an expression of the resolved arena refers to symbol.
+func ArenaRefersTo(arena *hir.Body, symbol sema.CallableSymbol) bool {
 	for i := range arena.Exprs {
 		if q, ok := arena.Exprs[i].Kind.(*hir.QualifiedAccess); ok && resolvedCallableOf(&q.Callee) == symbol {
 			return true
@@ -649,12 +649,12 @@ func (b *Transformer) cfaHasBackingField(property dfa.DeclKey, symbol sema.Calla
 	}
 	accessors, _ := symbol.Data().Accessors.Get()
 	field := accessors.BackingField
-	return hasBackingField(p, status, func(d sema.DeclId) *hir.Decl { return b.cfaDecl(dfa.DeclKey{Body: property.Body, Decl: d}) }, func(code hir.Code) bool {
+	return HasBackingField(p, status, func(d sema.DeclId) *hir.Decl { return b.cfaDecl(dfa.DeclKey{Body: property.Body, Decl: d}) }, func(code hir.Code) bool {
 		if field == 0 {
 			return false
 		}
 		a := b.cfaArena(code.Body)
-		return a != nil && arenaRefersTo(a, field)
+		return a != nil && ArenaRefersTo(a, field)
 	})
 }
 

@@ -30,7 +30,7 @@ func checkRecovering(p *resolver.MemoryProject) (diags []resolver.Diagnostic, pa
 	defer func() { panicked = recover() }()
 	resolver.RunHeaderPhasesSequential(p.Resolver)
 	resolver.RunStatusPhaseSequential(p.Resolver)
-	return checkers.CheckFile(checkers.FileInput{R: p.Resolver, Session: 0, FileIdx: 0, Bodies: checkers.NoBodies{}}, checkers.JVM), nil
+	return checkers.CheckFileCheckersOnly(checkers.FileInput{R: p.Resolver, Session: 0, FileIdx: 0, Bodies: checkers.NoBodies{}}, checkers.JVM), nil
 }
 
 // HeaderCheckersOf renders the header checker diagnostics of one file as a single-file module.

@@ -6,20 +6,24 @@ package checkers
 // refs come from the file arena (their resolved types from the symbols, see headertypes.go);
 // executable code from the resolved body arenas.
 //
-// Bodies are not resolved in Go yet: visiting code requires BodyResults.Resolved, and the
-// expressions of body arenas (expression traversal, contract calls) are not ported. A resolved
-// body panics instead of being skipped silently.
 
 import (
 	"github.com/agatan/ktrs/go/internal/hir"
+	"github.com/agatan/ktrs/go/internal/resolve/body"
 	"github.com/agatan/ktrs/go/internal/resolve/resolver"
 	"github.com/agatan/ktrs/go/internal/sema"
+	"github.com/agatan/ktrs/go/internal/syntax"
 )
 
 type collector struct {
 	ctx      *Context
 	checkers *Checkers
 	reporter *Reporter
+	// contractCall is the leading `contract { }` call of the body being visited
+	// (FirContractCallBlock), by arena and expression: visited with isContractBody
+	// (insideContractBody).
+	contractCall    callOrAssignment
+	hasContractCall bool
 }
 
 // FileInput is one file to check.
@@ -27,19 +31,51 @@ type FileInput struct {
 	R       *resolver.Resolver
 	Session sema.SessionId
 	// FileIdx is the index of the file in its session.
-	FileIdx uint32
-	Bodies  BodyResults
+	FileIdx  uint32
+	Tree     *syntax.Tree
+	Bodies   BodyResults
+	Settings *DiagnosticSettings
 }
 
-// CheckFile runs checkers over a file (CheckerRunningDiagnosticCollectorVisitor over FirFile).
-// The result is unfiltered: effective severities and @Suppress are not applied.
+// CheckFile runs checkers over a file (CheckerRunningDiagnosticCollectorVisitor over FirFile),
+// then adds the diagnostics of the control-flow analyses (they ran while the bodies were
+// resolved) and the syntax errors (reported by kotlinc while it parses the file). The result
+// is unfiltered: see FinishFile.
 func CheckFile(in FileInput, checkers *Checkers) []resolver.Diagnostic {
+	out := CheckFileCheckersOnly(in, checkers)
+	if p := in.Bodies.Phase(); p != nil {
+		out = append(out, p.CfaDiagnostics(in.R.Session(in.Session).File(in.FileIdx).Id)...)
+	}
+	if in.Tree != nil {
+		out = append(out, SyntaxErrors(in.R.Session(in.Session).File(in.FileIdx).Id, in.Tree)...)
+	}
+	return out
+}
+
+// CheckFileCheckersOnly is the output of the checkers alone.
+func CheckFileCheckersOnly(in FileInput, checkers *Checkers) []resolver.Diagnostic {
 	s := in.R.Session(in.Session)
 	file := s.File(in.FileIdx)
-	ctx := &Context{R: in.R, Session: in.Session, File: file, FileIdx: in.FileIdx, FileSymbols: &s.Sources.FileSymbols[in.FileIdx], Bodies: in.Bodies}
-	c := &collector{ctx, checkers, &Reporter{File: file.Id}}
+	ctx := &Context{R: in.R, Session: in.Session, File: file, FileIdx: in.FileIdx, FileSymbols: &s.Sources.FileSymbols[in.FileIdx], Bodies: in.Bodies, Tree: in.Tree, Settings: in.Settings}
+	if ctx.Settings == nil {
+		ctx.Settings = DefaultDiagnosticSettings
+	}
+	c := &collector{ctx: ctx, checkers: checkers, reporter: &Reporter{File: file.Id}}
 	c.visitFile()
 	return c.reporter.Diagnostics
+}
+
+// SyntaxErrors are the SYNTAX diagnostics of a tree.
+func SyntaxErrors(file sema.FileId, tree *syntax.Tree) []resolver.Diagnostic {
+	var out []resolver.Diagnostic
+	tree.Errors(func(n syntax.NodeID, msg string) {
+		arg := ""
+		if msg != "" {
+			arg = ": " + msg
+		}
+		out = append(out, resolver.ErrorDiagnostic(file, sema.RealSource(sema.Src(n)), resolver.Position(resolver.PositionSyntaxError), "SYNTAX", arg))
+	})
+	return out
 }
 
 func runDecl(list []DeclarationChecker, ctx *Context, d *DeclNode, r *Reporter) {
@@ -217,7 +253,7 @@ func (c *collector) visitDecl(a Arena, id sema.DeclId) {
 		c.visitParameters(a, k.ValueParameters, valueParameters(), signature != nil)
 		c.visitTypeRef(a, k.ReturnType, returnType)
 		if k.Body != nil {
-			c.visitCode(a, *k.Body)
+			c.visitBody(a, *k.Body, k.Contract)
 		}
 	case *hir.ConstructorDecl:
 		c.visitParameters(a, k.ContextParameters, contextParameters(), signature != nil)
@@ -226,7 +262,7 @@ func (c *collector) visitDecl(a Arena, id sema.DeclId) {
 			c.visitCode(a, *k.DelegatedCall)
 		}
 		if k.Body != nil {
-			c.visitCode(a, *k.Body)
+			c.visitBody(a, *k.Body, k.Contract)
 		}
 	case *hir.PropertyDecl:
 		for _, p := range k.TypeParameters {
@@ -261,7 +297,7 @@ func (c *collector) visitDecl(a Arena, id sema.DeclId) {
 			c.visitTypeRef(a, k.ReturnType, returnType)
 		}
 		if k.Body != nil {
-			c.visitCode(a, *k.Body)
+			c.visitBody(a, *k.Body, k.Contract)
 		}
 	case *hir.BackingFieldDecl:
 		if k.Initializer != nil {
@@ -271,7 +307,18 @@ func (c *collector) visitDecl(a Arena, id sema.DeclId) {
 		c.visitCode(a, k.Initializer)
 	case *hir.ValueParameterDecl:
 		if k.DefaultValue != nil {
+			// shouldSuppressInlineContextAt: a lambda that is the default value of a noinline
+			// parameter is not part of the inline function's body.
+			suppress := false
+			if k.IsNoinline {
+				if root, ok := codeRoot(c.ctx, a, *k.DefaultValue); ok {
+					_, suppress = root.Expr.Kind.(*hir.AnonymousFunctionExpr)
+				}
+			}
+			saved := c.ctx.InlineBodySuppressed
+			c.ctx.InlineBodySuppressed = saved || suppress
 			c.visitCode(a, *k.DefaultValue)
+			c.ctx.InlineBodySuppressed = saved
 		}
 	case *hir.TypeParameterDecl:
 		var bounds []sema.TypeId
@@ -335,13 +382,44 @@ func (c *collector) visitParameters(a Arena, params []sema.DeclId, signature []s
 	}
 }
 
-// visitCode visits executable code: the resolved arena of a non-local body.
+// codeRoot is the root expression of code: in the resolved arena of a non-local body, or in the
+// arena being visited.
+func codeRoot(ctx *Context, a Arena, code hir.Code) (ExprNode, bool) {
+	if !a.IsFile() {
+		return newExprNode(a, code.Root), true
+	}
+	b, root, ok := ctx.Bodies.Resolved(code.Body)
+	if !ok {
+		return ExprNode{}, false
+	}
+	return newExprNode(Arena{A: b, Body: code.Body}, root), true
+}
+
+// visitBody is visitCode for the body of a function, constructor or accessor: a legacy
+// `contract { }` call is its first statement (the FirContractCallBlock of raw FIR).
+func (c *collector) visitBody(a Arena, code hir.Code, contract *hir.ContractDescription) {
+	saved, savedHas := c.contractCall, c.hasContractCall
+	c.hasContractCall = false
+	if contract != nil && contract.IsLegacy {
+		if root, ok := codeRoot(c.ctx, a, code); ok {
+			if b, ok := root.Expr.Kind.(*hir.Block); ok && len(b.Statements) > 0 && !b.Statements[0].IsDecl {
+				c.contractCall, c.hasContractCall = callOrAssignment{root.Arena.Body, b.Statements[0].Expr}, true
+			}
+		}
+	}
+	c.visitCode(a, code)
+	c.contractCall, c.hasContractCall = saved, savedHas
+}
+
+// visitCode visits executable code: the resolved arena of a non-local body, or code of a local
+// declaration inside the arena being visited.
 func (c *collector) visitCode(a Arena, code hir.Code) {
 	if !a.IsFile() {
-		panic("checkers: code of resolved bodies is not visited yet (body checkers are not ported)")
+		c.visitExpr(a, code.Root)
+		return
 	}
-	if _, _, ok := c.ctx.Bodies.Resolved(code.Body); ok {
-		panic("checkers: code of resolved bodies is not visited yet (body checkers are not ported)")
+	if b, root, ok := c.ctx.Bodies.Resolved(code.Body); ok {
+		c.visitRoot(Arena{A: b, Body: code.Body}, root)
 	}
 }
 
@@ -382,40 +460,295 @@ func (c *collector) visitTypeRefIn(a Arena, id sema.TypeRefId, headerType sema.T
 
 func (c *collector) checkExpression(e *ExprNode) {
 	ec := &c.checkers.Expressions
-	runExpr(ec.Basic, c.ctx, e, c.reporter)
-	switch e.Expr.Kind.(type) {
+	ctx, r := c.ctx, c.reporter
+	runExpr(ec.Basic, ctx, e, r)
+	switch k := e.Expr.Kind.(type) {
+	case *hir.QualifiedAccess:
+		switch k.Callee.Kind {
+		case hir.RefThis, hir.RefBoundThis, hir.RefImplicitThis:
+			runExpr(ec.ThisReceiverExpression, ctx, e, r)
+		}
+		runExpr(ec.QualifiedAccessExpression, ctx, e, r)
+		runExpr(ec.PropertyAccessExpression, ctx, e, r)
+	case *hir.Call:
+		runExpr(ec.QualifiedAccessExpression, ctx, e, r)
+		runExpr(ec.Call, ctx, e, r)
+		runExpr(ec.FunctionCall, ctx, e, r)
+	case *hir.ComponentCall:
+		runExpr(ec.QualifiedAccessExpression, ctx, e, r)
+		runExpr(ec.Call, ctx, e, r)
+		runExpr(ec.FunctionCall, ctx, e, r)
+		runExpr(ec.ComponentCall, ctx, e, r)
+	case *hir.IntegerLiteralOperatorCall:
+		runExpr(ec.IntegerLiteralOperatorCall, ctx, e, r)
+	case *hir.CallableReference:
+		runExpr(ec.QualifiedAccessExpression, ctx, e, r)
+		runExpr(ec.CallableReferenceAccess, ctx, e, r)
+	case *hir.Assignment:
+		runExpr(ec.VariableAssignment, ctx, e, r)
+	case *hir.Try:
+		runExpr(ec.TryExpression, ctx, e, r)
+	case *hir.When:
+		runExpr(ec.WhenExpression, ctx, e, r)
+	case *hir.While, *hir.DoWhile:
+		runExpr(ec.LoopExpression, ctx, e, r)
+	case *hir.Break, *hir.Continue:
+		runExpr(ec.LoopJump, ctx, e, r)
+	case *hir.BooleanOperator:
+		runExpr(ec.BooleanOperatorExpression, ctx, e, r)
+	case *hir.Return:
+		runExpr(ec.ReturnExpression, ctx, e, r)
+	case *hir.Block:
+		runExpr(ec.Block, ctx, e, r)
 	case *hir.AnnotationCall:
-		runExpr(ec.Call, c.ctx, e, c.reporter)
-		runExpr(ec.AnnotationCall, c.ctx, e, c.reporter)
-	default:
-		panic("checkers: expressions of resolved bodies are not checked yet")
+		runExpr(ec.Call, ctx, e, r)
+		runExpr(ec.AnnotationCall, ctx, e, r)
+	case *hir.CheckNotNull:
+		runExpr(ec.Call, ctx, e, r)
+		runExpr(ec.CheckNotNullCall, ctx, e, r)
+	case *hir.Elvis:
+		runExpr(ec.ElvisExpression, ctx, e, r)
+	case *hir.GetClass:
+		runExpr(ec.Call, ctx, e, r)
+		runExpr(ec.GetClassCall, ctx, e, r)
+	case *hir.SafeCall:
+		runExpr(ec.SafeCallExpression, ctx, e, r)
+	case *hir.SmartCast:
+		runExpr(ec.SmartCastExpression, ctx, e, r)
+	case *hir.TypeOperatorCall:
+		runExpr(ec.Call, ctx, e, r)
+		runExpr(ec.TypeOperatorCall, ctx, e, r)
+	case *hir.ResolvedQualifierExpr:
+		runExpr(ec.ResolvedQualifier, ctx, e, r)
+	case *hir.Equality:
+		runExpr(ec.Call, ctx, e, r)
+		runExpr(ec.EqualityOperatorCall, ctx, e, r)
+	case *hir.StringConcatenation:
+		runExpr(ec.Call, ctx, e, r)
+		runExpr(ec.StringConcatenationCall, ctx, e, r)
+	case *hir.Throw:
+		runExpr(ec.ThrowExpression, ctx, e, r)
+	case *hir.Literal:
+		runExpr(ec.LiteralExpression, ctx, e, r)
+	case *hir.AnonymousFunctionExpr:
+		runExpr(ec.AnonymousFunctionAsExpression, ctx, e, r)
+	case *hir.DelegatedConstructorCall:
+		runExpr(ec.Call, ctx, e, r)
+		runExpr(ec.DelegatedConstructorCall, ctx, e, r)
+	case *hir.CollectionLiteral:
+		runExpr(ec.CollectionLiteral, ctx, e, r)
+	case *hir.InaccessibleReceiver:
+		runExpr(ec.InaccessibleReceiver, ctx, e, r)
 	}
 }
 
 func (c *collector) visitExpr(a Arena, id sema.ExprId) {
+	isContractCall := c.hasContractCall && !a.IsFile() && c.contractCall == callOrAssignment{a.Body, id}
+	if isContractCall {
+		if c.ctx.IsContractBody {
+			panic("checkers: nested contract body")
+		}
+		c.ctx.IsContractBody = true
+	}
 	c.ctx.containingExprs = append(c.ctx.containingExprs, id)
 	c.visitExprInner(a, id)
 	c.ctx.containingExprs = c.ctx.containingExprs[:len(c.ctx.containingExprs)-1]
+	if isContractCall {
+		c.ctx.IsContractBody = false
+	}
+}
+
+// visitRoot visits the root of another arena (a body or annotation arguments): the enclosing
+// expressions of the current arena are not its containing elements.
+func (c *collector) visitRoot(a Arena, id sema.ExprId) {
+	saved := c.ctx.containingExprs
+	c.ctx.containingExprs = nil
+	c.visitExpr(a, id)
+	c.ctx.containingExprs = saved
+}
+
+func isCallOrAssignment(k hir.ExprKind) bool {
+	switch k.(type) {
+	case *hir.QualifiedAccess, *hir.Call, *hir.ComponentCall, *hir.AnnotationCall, *hir.Assignment, *hir.DelegatedConstructorCall, *hir.CallableReference:
+		return true
+	}
+	return false
 }
 
 func (c *collector) visitExprInner(a Arena, id sema.ExprId) {
 	node := newExprNode(a, id)
-	call, ok := node.Expr.Kind.(*hir.AnnotationCall)
-	if !ok {
-		panic("checkers: expressions of resolved bodies are not visited yet")
-	}
 	// Annotation call arguments live in their own arena (ArgumentsBody).
-	c.checkExpression(&node)
-	savedInline := c.ctx.InlineFunction
-	c.ctx.InlineFunction = 0
-	c.ctx.callsOrAssignments = append(c.ctx.callsOrAssignments, callOrAssignment{a.Body, id})
-	// annotationTypeRef (opt-in and deprecation of the annotation class).
-	c.visitTypeRef(a, call.TypeRef, AnnotationClass(c.ctx, a, id))
-	if _, _, ok := c.ctx.Bodies.Resolved(call.ArgumentsBody); ok || (!a.IsFile() && a.Body == call.ArgumentsBody) {
-		panic("checkers: annotation arguments of resolved bodies are not visited yet")
+	if call, ok := node.Expr.Kind.(*hir.AnnotationCall); ok {
+		c.checkExpression(&node)
+		savedInline := c.ctx.InlineFunction
+		c.ctx.InlineFunction = 0
+		c.ctx.callsOrAssignments = append(c.ctx.callsOrAssignments, callOrAssignment{a.Body, id})
+		// annotationTypeRef (opt-in and deprecation of the annotation class).
+		c.visitTypeRef(a, call.TypeRef, AnnotationClass(c.ctx, a, id))
+		var args Arena
+		hasArgs := false
+		if !a.IsFile() && a.Body == call.ArgumentsBody {
+			args, hasArgs = a, true
+		} else if b, _, ok := c.ctx.Bodies.Resolved(call.ArgumentsBody); ok {
+			args, hasArgs = Arena{A: b, Body: call.ArgumentsBody}, true
+		}
+		if hasArgs {
+			// A call of the file arena is resolved as a copy in the argument arena: its argument
+			// mapping names the resolved arguments (a qualifier replaces the raw access).
+			resolved := node.Expr
+			if args.Body != a.Body {
+				if x, ok := c.ctx.Bodies.AnnotationCall(call.ArgumentsBody); ok {
+					resolved = args.Expr(x)
+				}
+			}
+			for _, x := range annotationArguments(resolved) {
+				if args.Body == a.Body {
+					c.visitExpr(args, x)
+				} else {
+					c.visitRoot(args, x)
+				}
+			}
+		}
+		c.ctx.callsOrAssignments = c.ctx.callsOrAssignments[:len(c.ctx.callsOrAssignments)-1]
+		c.ctx.InlineFunction = savedInline
+		return
 	}
-	c.ctx.callsOrAssignments = c.ctx.callsOrAssignments[:len(c.ctx.callsOrAssignments)-1]
-	c.ctx.InlineFunction = savedInline
+	c.checkExpression(&node)
+	callOrAssign := isCallOrAssignment(node.Expr.Kind)
+	if callOrAssign {
+		c.ctx.callsOrAssignments = append(c.ctx.callsOrAssignments, callOrAssignment{a.Body, id})
+	}
+	for _, x := range a.ExprAnnotations(id) {
+		c.visitExpr(a, x)
+	}
+	c.visitChildren(a, id)
+	if callOrAssign {
+		c.ctx.callsOrAssignments = c.ctx.callsOrAssignments[:len(c.ctx.callsOrAssignments)-1]
+	}
+}
+
+// visitChildren is acceptChildren of an expression.
+func (c *collector) visitChildren(a Arena, id sema.ExprId) {
+	typeArgs := func(args []hir.TypeProjectionRef) {
+		for _, x := range args {
+			switch x.Kind {
+			case hir.ProjInvariant, hir.ProjIn, hir.ProjOut:
+				c.visitTypeRefIn(a, x.TypeRef, 0, false, true)
+			}
+		}
+	}
+	visit := func(x sema.ExprId) { c.visitExpr(a, x) }
+	switch k := a.Expr(id).Kind.(type) {
+	case *hir.Block:
+		for _, s := range k.Statements {
+			if s.IsDecl {
+				c.visitDecl(a, s.Decl)
+			} else {
+				c.visitExpr(a, s.Expr)
+			}
+		}
+	case *hir.AnonymousFunctionExpr:
+		c.visitDecl(a, k.Decl)
+	case *hir.AnonymousObjectExpr:
+		c.visitDecl(a, k.Decl)
+	case *hir.When:
+		if k.SubjectVariable != 0 {
+			c.visitDecl(a, k.SubjectVariable)
+		}
+		for _, br := range k.Branches {
+			c.visitExpr(a, br.Condition)
+			c.visitExpr(a, br.Result)
+		}
+	case *hir.Try:
+		c.visitExpr(a, k.Block)
+		for _, ct := range k.Catches {
+			c.visitDecl(a, ct.Parameter)
+			c.visitExpr(a, ct.Block)
+		}
+		if k.Finally != 0 {
+			c.visitExpr(a, k.Finally)
+		}
+	case *hir.TypeOperatorCall:
+		c.visitExpr(a, k.Argument)
+		c.visitTypeRef(a, k.TypeRef, 0)
+	case *hir.QualifiedAccess:
+		forEachChild(k, visit)
+		typeArgs(k.TypeArguments)
+	case *hir.CallableReference:
+		forEachChild(k, visit)
+		typeArgs(k.TypeArguments)
+	case *hir.Call:
+		forEachChild(k, visit)
+		typeArgs(k.TypeArguments)
+	case *hir.ResolvedQualifierExpr:
+		forEachChild(k, visit)
+		typeArgs(k.Q.TypeArgumentRefs)
+	default:
+		forEachChild(k, visit)
+	}
+}
+
+// forEachChild is the acceptChildren order of the checkers: body.ForEachChild with the resolved
+// receivers of calls, the `do`-`while` block before its condition and no non-expression element
+// of an error expression.
+func forEachChild(kind hir.ExprKind, f func(sema.ExprId)) {
+	switch k := kind.(type) {
+	case *hir.Call:
+		if k.ExplicitReceiver != 0 {
+			f(k.ExplicitReceiver)
+		}
+		if a := k.Resolved; a != nil {
+			for _, r := range []sema.ExprId{a.DispatchReceiver, a.ExtensionReceiver} {
+				if r != 0 && r != k.ExplicitReceiver {
+					f(r)
+				}
+			}
+			for _, r := range a.ContextArguments {
+				if r != k.ExplicitReceiver {
+					f(r)
+				}
+			}
+		}
+		if a := k.Resolved; a != nil && a.HasArgumentMapping {
+			for _, m := range a.ArgumentMapping {
+				f(m.Expr)
+			}
+		} else {
+			for _, x := range k.Arguments {
+				f(x.Expr)
+			}
+		}
+	case *hir.DoWhile:
+		f(k.Block)
+		f(k.Condition)
+	case *hir.ErrorExpr:
+		if k.Expression != 0 {
+			f(k.Expression)
+		}
+	case *hir.AnnotationCall, *hir.DesugaredAssignmentValueReference:
+	default:
+		body.ForEachChild(kind, f)
+	}
+}
+
+// annotationArguments are the argument expressions of an annotation call (resolved mapping or
+// raw arguments).
+func annotationArguments(call *hir.Expr) []sema.ExprId {
+	k, ok := call.Kind.(*hir.AnnotationCall)
+	if !ok {
+		return nil
+	}
+	var out []sema.ExprId
+	if k.Resolved != nil {
+		for _, m := range k.Resolved.ArgumentMapping {
+			out = append(out, m.Expr)
+		}
+		return out
+	}
+	for _, x := range k.Arguments {
+		out = append(out, x.Expr)
+	}
+	return out
 }
 
 // AnnotationClass is the resolved annotation class type of an annotation call of arena.

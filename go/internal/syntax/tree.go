@@ -78,6 +78,13 @@ func (t *Tree) endOf(subtreeEnd uint32) uint32 {
 }
 
 // ErrorMessage is the message of an error element.
+// Errors calls f for every syntax error (error node and message), by node.
+func (t *Tree) Errors(f func(NodeID, string)) {
+	for _, e := range t.errors {
+		f(NodeID(e.node), e.msg)
+	}
+}
+
 func (t *Tree) ErrorMessage(id NodeID) (string, bool) {
 	i, ok := slices.BinarySearchFunc(t.errors, uint32(id), func(e treeError, n uint32) int { return int(e.node) - int(n) })
 	if !ok {

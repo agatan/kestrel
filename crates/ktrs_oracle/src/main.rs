@@ -282,9 +282,16 @@ fn run(args: &[String]) -> Result<(), String> {
         ["header-checkers", cp, files] => {
             w(&mut out, &scope_dump::header_checkers(&list(cp)?, &list(files)?)?)?;
         }
+        ["bench", "checks", iters, cp, files] => {
+            let iters: u64 = iters.parse().map_err(|e| format!("iterations: {e}"))?;
+            w(&mut out, &body_dump::bench_checks(&list(cp)?, &list(files)?, iters)?)?;
+        }
         ["bench", "bodies", iters, cp, files, mode] => {
             let iters: u64 = iters.parse().map_err(|e| format!("iterations: {e}"))?;
             w(&mut out, &body_dump::bench(&list(cp)?, &list(files)?, iters, *mode == "par")?)?;
+        }
+        ["checks", cp, files] => {
+            w(&mut out, &body_dump::checks(&list(cp)?, &list(files)?)?)?;
         }
         ["bodies", cp, files] => {
             w(&mut out, &body_dump::bodies(&list(cp)?, &list(files)?)?)?;

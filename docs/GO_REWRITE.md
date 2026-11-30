@@ -863,6 +863,41 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
 - **Left (Phase 7).** The body checkers that read these results (MUST_BE_INITIALIZED and the
   expression/declaration checkers of `checkers/`), and the sequential speed.
 
+## Phase 8, part 1 result: the checker stage over resolved bodies, @Suppress, -Xwarning-level
+
+- **Scope.** The checker infrastructure of `checkers/` now runs over the BODY_RESOLVE results:
+  `PhaseBodies` (resolved arenas, local symbols, cone diagnostics, initialization facts), the
+  collector over body arenas (all expression checker lists of the registry, legacy contract
+  calls, annotation argument arenas, the checker `acceptChildren` order), `DiagnosticSettings`
+  (`-Xwarning-level`, `-Werror`, `-nowarn`, the compiler-release positioning overrides,
+  `CheckSettings`), `@Suppress` with use-site targets and ERROR_SUPPRESSION
+  (`suppression.go`, the generated FIR_NON_SUPPRESSIBLE_ERROR_NAMES), `FinishFile` and the
+  parallel `CheckFiles`/`FinishFiles` of `ktrs check`, and the checker feature table
+  (`features_gen.go`, generated from `checkers/features.rs`). Checkers ported in this part (60
+  factories): the missing-dependency checkers (class, supertypes, type alias, lambda parameter
+  and receiver, inferred type annotations), the type mismatch checkers (initializer, field
+  initializer, default value, return, assignment, SETTER_PROJECTED_OUT, SMARTCAST_IMPOSSIBLE),
+  throw/catch, the member and top-level property initialization checks on the part 3c facts
+  (MUST_BE_INITIALIZED and its variants, initializer/delegate/backing field placement),
+  exhaustive `when` and `if` (NO_ELSE_IN_WHEN, INVALID_IF_AS_EXPRESSION, ...), reassignment and
+  invisible setters, besides the header checkers of Phase 5.
+- **Oracle.** `ktrs-oracle checks` runs the whole pipeline of `ktrs check` on a file (header
+  phases, bodies, the JVM checkers, finishing) and tags each final diagnostic with its origin
+  (`c` checker, `p` other phases); the Go dump is the same. The comparison keeps every `p` line
+  (header, body, control-flow and syntax diagnostics after `@Suppress` and severities) and the
+  `c` lines of the ported factories (`checkers.PortedFactories`; TYPE_MISMATCH stays out until
+  the supertypes checker that also reports it is ported). Test data 470/470, the everyday corpus
+  with 80 control-flow test files 1,266/1,266, the corpus 14,832/14,832 identical (R18 logged),
+  0 Go panics.
+- **Speed** (`TestChecksBench`, everyday corpus as one module, 10 iterations, GC run before each
+  timed section): finishing all files (`@Suppress`, severities, sorting) Go 0.75-0.77 ms vs Rust
+  0.44-0.46 ms; the checker stage with the ported checkers 2.7 ms (Rust with all of its checkers:
+  12.9 ms, not comparable yet).
+- **Left (Phase 8 part 2).** The other checkers of `checkers/` (deprecation, opt-in, modifiers,
+  conflicts, overrides, exposed visibility, annotations, inline functions, ...), and `ktrs check`
+  end to end: the Gradle model and compilation loading of `ktrs_project`, the sessions of a
+  project, the text/JSON output with messages, the check cache.
+
 ## Phase 5 (next): name resolution, type checker, and R3
 
 1. Port the rest of `ktrs_resolve` and `ktrs_semantic` on the HIR: part 2 is the Java facade
