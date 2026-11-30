@@ -572,6 +572,37 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
   file here), parsing. A 2,000-class inheritance chain takes 0.7 s (quadratic as upstream: each
   class's tower holds its superclasses' nested classifier scopes; it was cubic).
 
+## ktrs_resolve, part 3 result: STATUS, SAM and synthetic properties, checker framework
+
+- **Scope.** `resolver/status.go` (STATUS phase, `phases/status.rs`: raw flags, visibility and
+  modality resolution with overridden members through a `memberscope.ScopeSession` per
+  session, `resolver/scopeenv.go`); `memberscope/sam.go` (FirSamResolver, `java/sam.rs`);
+  `memberscope/syntheticscope.go` (FirSyntheticPropertiesScope, `java/synthetic.rs`);
+  `resolve/checkers` (checker framework of `checkers/`: context, reporter, registries,
+  collector over declarations, header type refs and file-arena annotation calls, BodyResults
+  with NoBodies) with the first declaration checkers (tailrec, open member, lateinit) and the
+  modifier positioning strategies. Compiler plugin status transformers are not ported (STATUS
+  panics when plugins are enabled, like the generation phase).
+- **Oracle.** `ktrs-oracle statuses` (every non-local declaration's status after STATUS):
+  `TestStatusesMatchRust` 11,737/11,737 test data files (markup stripped) and
+  `TestStatusesCorpusMatchRust` 14,832/14,832 corpus files identical. The member-scopes dump
+  adds each class's SAM info and synthetic properties: 4,134/4,134 classes identical.
+  `ktrs-oracle header-checkers` (raw checker output, no resolved bodies, after STATUS):
+  `TestHeaderCheckersMatchRust` 11,500/11,500 and `TestHeaderCheckersCorpusMatchRust`
+  14,581/14,581 files identical on the ported factories (81 diagnostics in the test data);
+  237 / 251 files are skipped because the Rust header-only checkers panic there (checkers that
+  need IMPLICIT_TYPES, e.g. operator checks). No new upstream deviation was found in part 3.
+- **Design.** The STATUS Computing guard is a per-file walker set, not a goroutine-id keyed
+  set: the recursion of a file's resolution never leaves its goroutine, and `goid()`
+  (`runtime.Stack`) was half of the phase's time.
+- **Speed** (`ktrsdiff header-bench [-status]`, 12,289 test data files): header phases Go
+  0.95 s vs Rust 0.57 s (1.63-1.68x); header + STATUS Go 1.02 s vs Rust 0.66-0.68 s
+  (1.50-1.54x; 1.94-1.98x with the goroutine-id guard). STATUS alone adds 70 ms in Go and
+  85-90 ms in Rust.
+- **Left.** The other ~120 declaration, expression and type checkers of `checkers/` (32k Rust
+  lines; most need resolved bodies), the remaining positioning strategies, `@Suppress` and
+  `-Xwarning-level` (finish_file), compiler plugin status transformers.
+
 ## Phase 5 (next): name resolution, type checker, and R3
 
 1. Port the rest of `ktrs_resolve` and `ktrs_semantic` on the HIR: part 2 is the Java facade
