@@ -6,6 +6,7 @@ package check
 // crates/ktrs/src/check.rs.
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"os"
@@ -96,8 +97,10 @@ type lintGroup struct {
 	typed bool
 	// key is the settings' part of the files' cache keys.
 	key Key
-	// baselines are the detekt baseline of each linted file's task, if it exists.
-	baselines map[string]map[string]bool
+	// baselines are, by linted file, the baselines of the group's tasks that lint it (nil: a
+	// task without a baseline). detekt runs every task: an issue is gone only if each of them
+	// has it in its baseline.
+	baselines map[string][]map[string]bool
 	// detekt1: the build fails on detekt 1.x's maxIssues (per task) instead of severity error.
 	detekt1 bool
 	policy  lint.FailurePolicy
@@ -172,7 +175,8 @@ func prepareLint(detekt []project.DetektTask, rootDir string, fix bool, stderr i
 	}
 	// detekt ignores a configured baseline file that does not exist.
 	loaded := map[string]map[string]bool{}
-	baselines := map[string]map[string]bool{}
+	taskBaseline := map[*project.DetektTask]map[string]bool{}
+	anyBaseline := false
 	for _, t := range tasks {
 		if t.Baseline == nil || !isFile(*t.Baseline) {
 			continue
@@ -185,9 +189,8 @@ func prepareLint(detekt []project.DetektTask, rootDir string, fix bool, stderr i
 			}
 			loaded[*t.Baseline] = ids
 		}
-		for _, f := range t.Sources {
-			baselines[f] = ids
-		}
+		taskBaseline[t] = ids
+		anyBaseline = true
 	}
 	providers := lint.Providers()
 	var plugins []*pluginRules
@@ -219,6 +222,7 @@ func prepareLint(detekt []project.DetektTask, rootDir string, fix bool, stderr i
 		configs []string
 		files   []string
 		perTask [][]string
+		tasks   []*project.DetektTask
 	}
 	var groups []*keyed
 	for _, t := range tasks {
@@ -235,9 +239,10 @@ func prepareLint(detekt []project.DetektTask, rootDir string, fix bool, stderr i
 		if i := slices.IndexFunc(groups, func(g *keyed) bool { return g.key == k }); i >= 0 {
 			groups[i].files = append(groups[i].files, t.Sources...)
 			groups[i].perTask = append(groups[i].perTask, t.Sources)
+			groups[i].tasks = append(groups[i].tasks, t)
 			continue
 		}
-		groups = append(groups, &keyed{k, t.Config, slices.Clone(t.Sources), [][]string{t.Sources}})
+		groups = append(groups, &keyed{k, t.Config, slices.Clone(t.Sources), [][]string{t.Sources}, []*project.DetektTask{t}})
 	}
 	// The type-resolution lint resolves the compilations of all files linted in full mode.
 	anyFull := slices.ContainsFunc(groups, func(g *keyed) bool { return g.key.full && len(g.files) > 0 })
@@ -309,6 +314,15 @@ func prepareLint(detekt []project.DetektTask, rootDir string, fix bool, stderr i
 		// detekt 1.x: its rules (1.x ids and defaults) on the ported rules, its config dialect.
 		groupProviders := providers
 		var config *lint.Config
+		// The baselines of the tasks of each file (nil: a task without one).
+		baselines := map[string][]map[string]bool{}
+		if anyBaseline {
+			for _, t := range kg.tasks {
+				for _, f := range t.Sources {
+					baselines[f] = append(baselines[f], taskBaseline[t])
+				}
+			}
+		}
 		g := &lintGroup{taskFiles: kg.files, files: files, autoCorrect: k.autoCorrect, full: k.full, baselines: baselines}
 		if k.dialect != dialectDetekt2 {
 			formatting := k.dialect == dialectDetekt1Formatting
@@ -363,7 +377,7 @@ func prepareLint(detekt []project.DetektTask, rootDir string, fix bool, stderr i
 		}
 		g.engine.Autocorrect = k.autoCorrect
 		// Baseline ids need the issues' signatures (part of the cached results).
-		g.engine.Signatures = len(baselines) > 0
+		g.engine.Signatures = slices.ContainsFunc(kg.tasks, func(t *project.DetektTask) bool { return taskBaseline[t] != nil })
 		// The custom rules' files (customRules loads the ktrs-rules.yml next to each config).
 		for _, c := range kg.configs {
 			rules := filepath.Join(filepath.Dir(c), lint.CustomRulesFileName)
@@ -476,6 +490,9 @@ func runLint(groups []*lintGroup, cached [][]*fileLint, res resolution, modelPat
 	// before it rewrote, as the Rust ktrs: one group at a time.
 	sourcesOf := make([][]source, len(groups))
 	freshOf := make([][]*fileLint, len(groups))
+	// rewritten are the files --fix rewrote so far: later groups lint their new text (without
+	// the resolved tree, which is of the old text).
+	rewritten := map[string]bool{}
 	readGroup := func(gi int) error {
 		g := groups[gi]
 		var dirty []string
@@ -490,7 +507,7 @@ func runLint(groups []*lintGroup, cached [][]*fileLint, res resolution, modelPat
 			groupTyped = typed
 		}
 		var err error
-		sourcesOf[gi], err = groupSources(dirty, groupTyped)
+		sourcesOf[gi], err = groupSources(dirty, groupTyped, rewritten)
 		return err
 	}
 	for gi, g := range groups {
@@ -549,17 +566,29 @@ func runLint(groups []*lintGroup, cached [][]*fileLint, res resolution, modelPat
 		lint.SortIssues(issues)
 		if g.autoCorrect && write {
 			// Only uncached files are in sources: --fix uses no cached results.
-			n, err := writeFixes(sources, issues)
+			written, err := writeFixes(sources, issues)
 			if err != nil {
 				fmt.Fprintf(stderr, "error: %v\n", err)
 				return 2, nil
 			}
-			fixedFiles += n
+			fixedFiles += len(written)
+			for _, p := range written {
+				rewritten[p] = true
+			}
 		}
 		// BaselineResultMapping.filterByBaseline: after the rules ran (auto-corrections apply).
 		issues = slices.DeleteFunc(issues, func(i lint.Issue) bool {
-			ids := g.baselines[i.Path]
-			return ids != nil && ids[i.BaselineID()]
+			lists := g.baselines[i.Path]
+			if len(lists) == 0 {
+				return false
+			}
+			id := i.BaselineID()
+			for _, ids := range lists {
+				if !ids[id] {
+					return false
+				}
+			}
+			return true
 		})
 		failed = failed || g.fails(issues)
 		allIssues = append(allIssues, issues...)
@@ -597,12 +626,12 @@ type source struct {
 	text []byte
 }
 
-func groupSources(files []string, typed *typedAnalysis) ([]source, error) {
+func groupSources(files []string, typed *typedAnalysis, rewritten map[string]bool) ([]source, error) {
 	out := make([]source, len(files))
 	errs := make([]error, len(files))
 	parallelFor(len(files), func(i int) {
 		p := files[i]
-		if typed != nil {
+		if typed != nil && !rewritten[p] {
 			if f, why := typed.file(p); why == "" {
 				out[i] = source{p, typed.tree(f).Text()}
 				return
@@ -697,7 +726,15 @@ func lintFile(w *lint.Worker, typedGroup bool, typed *typedAnalysis, s source) (
 	if slices.Contains(s.text, '\r') {
 		return plain("CR line separators")
 	}
-	return &fileLint{Issues: nonNil(w.LintTree(s.path, typed.tree(f), typed.semantic(f)))}, nil
+	// --fix of an earlier task rewrote the file: the resolution is of the old text.
+	if !bytes.Equal(s.text, typed.tree(f).Text()) {
+		return plain("rewritten by --fix of an earlier detekt task")
+	}
+	issues, err := w.LintTree(s.path, typed.tree(f), typed.semantic(f))
+	if err != nil {
+		return nil, err
+	}
+	return &fileLint{Issues: nonNil(issues)}, nil
 }
 
 // nonNil keeps an empty result an empty list in the cache JSON (the issue slices are fresh per
@@ -710,15 +747,15 @@ func nonNil(issues []lint.Issue) []lint.Issue {
 }
 
 // writeFixes applies the autocorrect edits of issues to the files and writes them back: the
-// number of files written.
-func writeFixes(sources []source, issues []lint.Issue) (int, error) {
+// files written.
+func writeFixes(sources []source, issues []lint.Issue) ([]string, error) {
 	byPath := map[string][]*lint.Issue{}
 	for i := range issues {
 		if len(issues[i].Edits) > 0 {
 			byPath[issues[i].Path] = append(byPath[issues[i].Path], &issues[i])
 		}
 	}
-	written := 0
+	var written []string
 	for _, s := range sources {
 		fileIssues := byPath[s.path]
 		if len(fileIssues) == 0 {
@@ -728,14 +765,10 @@ func writeFixes(sources []source, issues []lint.Issue) (int, error) {
 		if fixed == nil {
 			continue
 		}
-		info, err := os.Stat(s.path)
-		if err != nil {
+		if err := lint.WriteCorrected(s.path, lint.RestoreLineSeparators(s.text, fixed)); err != nil {
 			return written, err
 		}
-		if err := os.WriteFile(s.path, lint.RestoreLineSeparators(s.text, fixed), info.Mode().Perm()); err != nil {
-			return written, fmt.Errorf("%s: %w", s.path, err)
-		}
-		written++
+		written = append(written, s.path)
 	}
 	return written, nil
 }

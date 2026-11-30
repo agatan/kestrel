@@ -24,6 +24,8 @@ type typedAnalysis struct {
 	a      *Analysis
 	phase  *body.Phase
 	byPath map[string]sema.FileId
+	// analyzed are the paths of every file of the analysis (also those that failed).
+	analyzed map[string]bool
 	// header are the header-phase diagnostics by file (part of the files' compiler
 	// diagnostics).
 	header map[sema.FileId][]resolver.Diagnostic
@@ -46,8 +48,10 @@ func newTypedAnalysis(a *Analysis, phase *body.Phase, header []resolver.Diagnost
 	for _, d := range header {
 		t.header[d.File] = append(t.header[d.File], d)
 	}
+	t.analyzed = make(map[string]bool, len(a.Files))
 	for _, f := range a.Files {
 		t.byPath[f.Path] = f.Id
+		t.analyzed[f.Path] = true
 	}
 	for _, f := range failures {
 		delete(t.byPath, a.Files[f.File.Idx()].Path)
@@ -104,10 +108,8 @@ func resolveTyped(modelPath string, files map[string]bool, stderr io.Writer) (*t
 func (t *typedAnalysis) file(path string) (sema.FileId, unavailable) {
 	f, ok := t.byPath[path]
 	if !ok {
-		for _, x := range t.a.Files {
-			if x.Path == path {
-				return 0, internalError
-			}
+		if t.analyzed[path] {
+			return 0, internalError
 		}
 		return 0, notInCompilation
 	}

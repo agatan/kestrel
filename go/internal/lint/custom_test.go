@@ -42,7 +42,29 @@ func lintWithCustom(t *testing.T, rules []CustomRule, config, path, code string)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return e.Lint(path, tree)
+	issues, err := e.Lint(path, tree)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return issues
+}
+
+func lintWithCustomErr(t *testing.T, rules []CustomRule, code string) error {
+	t.Helper()
+	cfg, _ := ParseConfig("")
+	e, err := NewEngine(nil, cfg, "/project")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.AddCustomRules(rules, cfg); err != nil {
+		t.Fatal(err)
+	}
+	tree, err := syntax.ParseFile([]byte(code))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = e.Lint("/project/src/Test.kt", tree)
+	return err
 }
 
 func customSyntax(t *testing.T, rulesYAML, config, code string) []string {
@@ -276,12 +298,43 @@ func TestScriptLoadErrors(t *testing.T) {
 	if _, err := loadScriptRules(paths, "custom"); err == nil {
 		t.Error("syntax error accepted")
 	}
-	defer func() {
-		if r := recover(); r == nil || !strings.Contains(fmt.Sprint(r), "script rule Throws") {
-			t.Errorf("panic %v", r)
+}
+
+// A script that throws, loops forever or passes forged handles fails the run with an error; the
+// process does not panic or hang.
+func TestScriptFailuresAreErrors(t *testing.T) {
+	t.Setenv("KTRS_SCRIPT_TIMEOUT", "300ms")
+	for name, body := range map[string]string{
+		"throws": `throw new Error("boom");`,
+		"loops":  `for (;;) {}`,
+		"forged": `__k.name(1e9);`,
+	} {
+		_, paths := writeScripts(t, [2]string{name + ".js", "export default { id: \"Bad\", requiresTypes: false, visit: { CALL_EXPRESSION(node, ctx) { " + body + " } } };"})
+		rules, err := loadScriptRules(paths, "custom")
+		if err != nil {
+			t.Fatal(err)
 		}
-	}()
-	scriptSyntax(t, "", "fun f() = g()", [2]string{"throws.js", "export default { id: \"Throws\", visit: { CALL_EXPRESSION(node, ctx) { throw new Error(\"boom\"); } } };"})
+		err = lintWithCustomErr(t, rules, "fun f() = g()")
+		if err == nil || !strings.Contains(err.Error(), "script rule Bad") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	_, paths := writeScripts(t, [2]string{"top.js", "for (;;) {}\nexport default { id: \"Top\", visit: { FUN() {} } };"})
+	if _, err := loadScriptRules(paths, "custom"); err == nil || !strings.Contains(err.Error(), "timed out") {
+		t.Errorf("endless module code: %v", err)
+	}
+}
+
+// Module state does not leak from one file to the next: every file sees a fresh engine.
+func TestScriptStateIsPerFile(t *testing.T) {
+	_, paths := writeScripts(t, [2]string{"count.js", "let n = 0;\nexport default { id: \"Count\", visit: { CALL_EXPRESSION(node, ctx) { n++; ctx.report(node, String(n)); } } };"})
+	rules, err := loadScriptRules(paths, "custom")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		eq(t, renderIssues(lintWithCustom(t, rules, "", "/project/src/Test.kt", "fun f() = g()")), "1:11 Count 1")
+	}
 }
 
 func TestScriptsListedInTheRulesFile(t *testing.T) {
@@ -340,10 +393,15 @@ func TestScriptNodeStructureOfNonASCIIFiles(t *testing.T) {
 	}
 	first, _ := syntax.ParseFile([]byte(code))
 	second, _ := syntax.ParseFile([]byte("fun g() {\n    println(\"é\")\n}\n"))
-	if n := len(e.Lint("/project/A.kt", first)); n != 3 {
-		t.Errorf("first file: %d", n)
+	firstIssues, err := e.Lint("/project/A.kt", first)
+	if err != nil || len(firstIssues) != 3 {
+		t.Errorf("first file: %d %v", len(firstIssues), err)
 	}
-	eq(t, renderIssues(e.Lint("/project/B.kt", second)),
+	secondIssues, err := e.Lint("/project/B.kt", second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	eq(t, renderIssues(secondIssues),
 		"1:1 Walk FUN 0,29 [fun g() {\n    println(\"é\")\n}] FUN_KEYWORD,IDENTIFIER,VALUE_PARAMETER_LIST,BLOCK KT_FILE",
 		"2:5 NoPrintln no println: \"é\"",
 		"2:13 Walk STRING_TEMPLATE 22,26 [\"é\"] OPEN_QUOTE,LITERAL_STRING_TEMPLATE_ENTRY,CLOSING_QUOTE VALUE_ARGUMENT")
@@ -410,5 +468,36 @@ func TestScriptPreludeMatchesRustPort(t *testing.T) {
 	}
 	if scriptPrelude != string(theirs) {
 		t.Error("script/prelude.js differs from crates/ktrs_lint/src/script/prelude.js")
+	}
+}
+
+func TestWriteCorrectedKeepsLinksAndModes(t *testing.T) {
+	dir := t.TempDir()
+	real := filepath.Join(dir, "Real.kt")
+	if err := os.WriteFile(real, []byte("old"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "Link.kt")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteCorrected(link, []byte("new")); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(real); string(b) != "new" {
+		t.Errorf("target %q", b)
+	}
+	if fi, err := os.Lstat(link); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("link replaced: %v", err)
+	}
+	if fi, _ := os.Stat(real); fi.Mode().Perm() != 0o640 {
+		t.Errorf("mode %v", fi.Mode())
+	}
+	entries, _ := os.ReadDir(dir)
+	if len(entries) != 2 {
+		t.Errorf("leftover files: %v", entries)
+	}
+	if err := WriteCorrected(dir, []byte("x")); err == nil {
+		t.Error("a directory was rewritten")
 	}
 }

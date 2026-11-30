@@ -261,11 +261,7 @@ func writeFixes(sources []lint.Source, issues []lint.Issue) error {
 		if fixed == nil {
 			continue
 		}
-		info, err := os.Stat(s.Path)
-		if err != nil {
-			return err
-		}
-		if err := os.WriteFile(s.Path, lint.RestoreLineSeparators(s.Text, fixed), info.Mode().Perm()); err != nil {
+		if err := lint.WriteCorrected(s.Path, lint.RestoreLineSeparators(s.Text, fixed)); err != nil {
 			return err
 		}
 	}

@@ -14,3 +14,23 @@ func TestBaselineReadsBothIssueListsAndUnescapes(t *testing.T) {
 		t.Error("accepted a non-baseline")
 	}
 }
+
+func TestBaselineIgnoresCommentsAndRejectsMalformedXML(t *testing.T) {
+	ids, err := parseBaseline("<SmellBaseline>\n  <!-- <ID>Hidden:F.kt:x</ID> -->\n  <CurrentIssues>\n    <ID>A:F.kt:x</ID>\n  </CurrentIssues>\n  <Other><ID>B:F.kt:y</ID></Other>\n</SmellBaseline>\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ids) != 1 || !ids["A:F.kt:x"] {
+		t.Errorf("%v", ids)
+	}
+	for _, bad := range []string{
+		"<SmellBaseline><CurrentIssues><ID>A</ID></CurrentIssues>",
+		"<SmellBaseline><CurrentIssues><ID>A&bogus;</ID></CurrentIssues></SmellBaseline>",
+		"<SmellBaseline></SmellBaseline><Extra/>",
+		"<checkstyle/>",
+	} {
+		if _, err := parseBaseline(bad); err == nil {
+			t.Errorf("accepted %q", bad)
+		}
+	}
+}

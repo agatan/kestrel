@@ -6,10 +6,11 @@ package check
 // modified: translated to Rust, then to Go). Creating or updating baselines is not supported.
 
 import (
+	"encoding/xml"
 	"errors"
 	"fmt"
+	"io"
 	"os"
-	"strconv"
 	"strings"
 )
 
@@ -27,75 +28,47 @@ func loadBaseline(path string) (map[string]bool, error) {
 	return ids, nil
 }
 
-func parseBaseline(text string) (map[string]bool, error) {
-	if !strings.Contains(text, "<SmellBaseline") {
-		return nil, errors.New("not a detekt baseline (no <SmellBaseline> element)")
-	}
-	ids := map[string]bool{}
-	rest := text
-	for {
-		open := strings.Index(rest, "<ID>")
-		if open < 0 {
-			return ids, nil
-		}
-		after := rest[open+4:]
-		end := strings.Index(after, "</ID>")
-		if end < 0 {
-			return nil, errors.New("unterminated <ID>")
-		}
-		id, err := unescapeXML(after[:end])
-		if err != nil {
-			return nil, err
-		}
-		ids[id] = true
-		rest = after[end+5:]
-	}
+// smellBaseline is detekt's BaselineFormat document.
+type smellBaseline struct {
+	XMLName xml.Name `xml:"SmellBaseline"`
+	Manual  []string `xml:"ManuallySuppressedIssues>ID"`
+	Current []string `xml:"CurrentIssues>ID"`
 }
 
-// unescapeXML decodes XML character data: predefined entities and character references.
-func unescapeXML(s string) (string, error) {
-	var out strings.Builder
-	rest := s
-	for {
-		amp := strings.IndexByte(rest, '&')
-		if amp < 0 {
-			out.WriteString(rest)
-			return out.String(), nil
+// parseBaseline reads a baseline with an XML parser: IDs in comments or outside the two lists
+// do not count, and a malformed document is an error (it never hides findings by accident).
+func parseBaseline(text string) (map[string]bool, error) {
+	var doc smellBaseline
+	d := xml.NewDecoder(strings.NewReader(text))
+	if err := d.Decode(&doc); err != nil {
+		var se *xml.UnmarshalError
+		if errors.As(err, &se) || strings.Contains(err.Error(), "expected element type <SmellBaseline>") {
+			return nil, errors.New("not a detekt baseline (no <SmellBaseline> element)")
 		}
-		out.WriteString(rest[:amp])
-		after := rest[amp+1:]
-		semi := strings.IndexByte(after, ';')
-		if semi < 0 {
-			return "", fmt.Errorf("unterminated entity in `%s`", s)
-		}
-		entity := after[:semi]
-		switch entity {
-		case "lt":
-			out.WriteByte('<')
-		case "gt":
-			out.WriteByte('>')
-		case "amp":
-			out.WriteByte('&')
-		case "quot":
-			out.WriteByte('"')
-		case "apos":
-			out.WriteByte('\'')
-		default:
-			var code uint64
-			var err error
-			switch {
-			case strings.HasPrefix(entity, "#x"), strings.HasPrefix(entity, "#X"):
-				code, err = strconv.ParseUint(entity[2:], 16, 32)
-			case strings.HasPrefix(entity, "#"):
-				code, err = strconv.ParseUint(entity[1:], 10, 32)
-			default:
-				return "", fmt.Errorf("unknown entity &%s;", entity)
-			}
-			if err != nil || code > 0x10FFFF || (code >= 0xD800 && code <= 0xDFFF) {
-				return "", fmt.Errorf("invalid character reference &%s;", entity)
-			}
-			out.WriteRune(rune(code))
-		}
-		rest = after[semi+1:]
+		return nil, fmt.Errorf("malformed baseline: %w", err)
 	}
+	// Nothing but whitespace, comments and processing instructions may follow the root.
+	for {
+		tok, err := d.Token()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return nil, fmt.Errorf("malformed baseline: %w", err)
+		}
+		switch t := tok.(type) {
+		case xml.CharData:
+			if len(strings.TrimSpace(string(t))) > 0 {
+				return nil, errors.New("malformed baseline: text after the root element")
+			}
+		case xml.Comment, xml.ProcInst:
+		default:
+			return nil, errors.New("malformed baseline: content after the root element")
+		}
+	}
+	ids := map[string]bool{}
+	for _, id := range append(doc.Manual, doc.Current...) {
+		ids[id] = true
+	}
+	return ids, nil
 }

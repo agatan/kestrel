@@ -108,8 +108,20 @@ type FileContext struct {
 	// semantic is the file's semantic model (hasSemantic false without type resolution).
 	semantic    semantic.Semantic
 	hasSemantic bool
-	// serial identifies the linted file (script rules cache per-file state by it).
+	// serial identifies the linted file.
 	serial uint64
+	// scriptEngines are the script engines of this file, by script set (fresh per file).
+	scriptEngines map[*scriptSet]*scriptEngine
+	// err is the first failure of a rule on this file (a script error): the run fails.
+	err error
+}
+
+// Fail records that a rule could not check the file: the lint of the file fails with err
+// (never a silent pass).
+func (c *FileContext) Fail(err error) {
+	if c.err == nil {
+		c.err = err
+	}
 }
 
 // Semantic is the file's semantic model (false: no type resolution).

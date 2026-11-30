@@ -2,6 +2,7 @@ package lint
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"path/filepath"
 	"runtime"
@@ -289,17 +290,17 @@ type scratch struct {
 }
 
 // Lint lints one parsed file.
-func (e *Engine) Lint(path string, tree *syntax.Tree) []Issue {
+func (e *Engine) Lint(path string, tree *syntax.Tree) ([]Issue, error) {
 	return e.lint(new(scratch), path, tree, nil)
 }
 
 // LintWithSemantic lints one parsed file with its semantic model (tree must be the tree the
 // model was built on; nil: rules requiring types are skipped for this file).
-func (e *Engine) LintWithSemantic(path string, tree *syntax.Tree, backend semantic.Backend) []Issue {
+func (e *Engine) LintWithSemantic(path string, tree *syntax.Tree, backend semantic.Backend) ([]Issue, error) {
 	return e.lint(new(scratch), path, tree, backend)
 }
 
-func (e *Engine) lint(s *scratch, path string, tree *syntax.Tree, backend semantic.Backend) []Issue {
+func (e *Engine) lint(s *scratch, path string, tree *syntax.Tree, backend semantic.Backend) ([]Issue, error) {
 	rel := e.relative(path)
 	text := tree.Text()
 	s.kinds.build(tree)
@@ -307,7 +308,8 @@ func (e *Engine) lint(s *scratch, path string, tree *syntax.Tree, backend semant
 	suppressions := BuildSuppressions(tree, kinds)
 	ctx := &s.ctx
 	*ctx = FileContext{Path: path, RelPath: rel, Tree: tree, kinds: kinds, findings: ctx.findings[:0], kdocs: ctx.kdocs, lineBuf: ctx.lineBuf, kdocArena: ctx.kdocArena[:0], leafBuf: ctx.leafBuf[:0], longestLine: -1,
-		serial: fileSerials.Add(1)}
+		serial: fileSerials.Add(1), scriptEngines: ctx.scriptEngines}
+	clear(ctx.scriptEngines)
 	if backend != nil {
 		ctx.semantic, ctx.hasSemantic = semantic.Semantic{B: backend}, true
 	}
@@ -391,7 +393,26 @@ func (e *Engine) lint(s *scratch, path string, tree *syntax.Tree, backend semant
 			}
 		}
 	}
-	return issues
+	if ctx.err != nil {
+		return nil, fmt.Errorf("%s: %w", path, ctx.err)
+	}
+	if ctx.Autocorrect || e.Autocorrect {
+		// In the order the file's issues are reported and corrected (SortIssues is stable).
+		ordered := make([]*Issue, 0, len(issues))
+		for i := range issues {
+			if len(issues[i].Edits) > 0 {
+				ordered = append(ordered, &issues[i])
+			}
+		}
+		slices.SortStableFunc(ordered, func(a, b *Issue) int {
+			if a.Start != b.Start {
+				return cmp.Compare(a.Start, b.Start)
+			}
+			return strings.Compare(a.Rule, b.Rule)
+		})
+		unmarkDiscardedCorrections(ordered)
+	}
+	return issues, nil
 }
 
 // fileSerials numbers the linted files (FileContext.serial).
@@ -427,7 +448,7 @@ func (e *Engine) LintFiles(files []Source) ([]Issue, error) {
 					errs[n] = fmt.Errorf("%s: %w", f.Path, err)
 					continue
 				}
-				results[n] = e.lint(s, f.Path, &s.tree, nil)
+				results[n], errs[n] = e.lint(s, f.Path, &s.tree, nil)
 			}
 		}()
 	}
@@ -455,19 +476,10 @@ func NormalizeLineSeparators(text []byte) []byte {
 // ApplyEdits applies the autocorrect edits of one file's issues to its normalized text in
 // offset order, skipping an edit that overlaps an applied one (nil: nothing changes).
 func ApplyEdits(normalized []byte, issues []*Issue) []byte {
-	var edits []Edit
-	for _, i := range issues {
-		edits = append(edits, i.Edits...)
-	}
+	edits := orderedEdits(issues)
 	if len(edits) == 0 {
 		return nil
 	}
-	slices.SortStableFunc(edits, func(a, b Edit) int {
-		if a.Start != b.Start {
-			return int(a.Start) - int(b.Start)
-		}
-		return int(a.End) - int(b.End)
-	})
 	var out []byte
 	pos := uint32(0)
 	for _, e := range edits {
@@ -483,6 +495,43 @@ func ApplyEdits(normalized []byte, issues []*Issue) []byte {
 		return nil
 	}
 	return out
+}
+
+type ownedEdit struct {
+	Edit
+	issue int
+}
+
+// orderedEdits are the edits of issues in the order ApplyEdits applies them (stable by start
+// and end).
+func orderedEdits(issues []*Issue) []ownedEdit {
+	var edits []ownedEdit
+	for i, is := range issues {
+		for _, e := range is.Edits {
+			edits = append(edits, ownedEdit{e, i})
+		}
+	}
+	slices.SortStableFunc(edits, func(a, b ownedEdit) int {
+		if a.Start != b.Start {
+			return int(a.Start) - int(b.Start)
+		}
+		return int(a.End) - int(b.End)
+	})
+	return edits
+}
+
+// unmarkDiscardedCorrections clears AutoCorrected of the issues (of one file, in report order)
+// whose edits ApplyEdits would not all apply (an overlapping edit came first): their fix is not
+// made, so they are not auto-corrected.
+func unmarkDiscardedCorrections(issues []*Issue) {
+	pos := uint32(0)
+	for _, e := range orderedEdits(issues) {
+		if e.Start < pos {
+			issues[e.issue].AutoCorrected = false
+			continue
+		}
+		pos = e.End
+	}
 }
 
 // RestoreLineSeparators writes corrected text with the file's original \r\n separators.
@@ -526,11 +575,11 @@ func (w *Worker) LintText(path string, text []byte) ([]Issue, error) {
 	if err := w.s.parser.ParseInto(&w.s.tree, NormalizeLineSeparators(text), syntax.EntryFor(path)); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	return w.e.lint(&w.s, path, &w.s.tree, nil), nil
+	return w.e.lint(&w.s, path, &w.s.tree, nil)
 }
 
 // LintTree lints a parsed file with its semantic model (nil: rules requiring types are skipped).
-func (w *Worker) LintTree(path string, tree *syntax.Tree, backend semantic.Backend) []Issue {
+func (w *Worker) LintTree(path string, tree *syntax.Tree, backend semantic.Backend) ([]Issue, error) {
 	return w.e.lint(&w.s, path, tree, backend)
 }
 

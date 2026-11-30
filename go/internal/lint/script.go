@@ -36,6 +36,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 	"unsafe"
 
@@ -62,9 +63,43 @@ globalThis.__setTreeBuffers = function (kinds, parents, subtreeEnds, starts, sta
 // scriptSet are the loaded scripts of one rules file (or --rules argument), shared by all their
 // rules.
 type scriptSet struct {
-	// paths and js (rewritten to scripts) of the rule modules.
-	paths, js []string
-	engines   sync.Pool
+	// paths of the rule modules and their programs (rewritten to scripts, compiled once).
+	paths    []string
+	programs []*goja.Program
+	// timeout bounds each evaluation and dispatch (vm.Interrupt): a script that does not end
+	// is an error, not a hung run.
+	timeout time.Duration
+}
+
+// defaultScriptTimeout bounds one evaluation or dispatch of a script (KTRS_SCRIPT_TIMEOUT, a Go
+// duration, overrides it).
+const defaultScriptTimeout = 30 * time.Second
+
+func scriptTimeout() (time.Duration, error) {
+	v := os.Getenv("KTRS_SCRIPT_TIMEOUT")
+	if v == "" {
+		return defaultScriptTimeout, nil
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil || d <= 0 {
+		return 0, fmt.Errorf("KTRS_SCRIPT_TIMEOUT=%q: not a positive duration", v)
+	}
+	return d, nil
+}
+
+// scriptPreludeProgram is the prelude, compiled once.
+var scriptPreludeProgram = sync.OnceValues(func() (*goja.Program, error) {
+	return goja.Compile("prelude.js", scriptPrelude+scriptPreludeGo, true)
+})
+
+// guarded runs f with the set's timeout on vm: an endless script is interrupted.
+func (set *scriptSet) guarded(vm *goja.Runtime, f func() error) error {
+	t := time.AfterFunc(set.timeout, func() { vm.Interrupt(fmt.Sprintf("timed out after %v (KTRS_SCRIPT_TIMEOUT)", set.timeout)) })
+	defer func() {
+		t.Stop()
+		vm.ClearInterrupt()
+	}()
+	return f()
 }
 
 type scriptMeta struct {
@@ -74,7 +109,11 @@ type scriptMeta struct {
 
 // loadScriptRules loads paths (.js, or .ts stripped of type syntax) and returns their rules.
 func loadScriptRules(paths []string, ruleSet string) ([]CustomRule, error) {
-	set := &scriptSet{}
+	timeout, err := scriptTimeout()
+	if err != nil {
+		return nil, err
+	}
+	set := &scriptSet{timeout: timeout}
 	for _, p := range paths {
 		text, err := os.ReadFile(p)
 		if err != nil {
@@ -90,14 +129,22 @@ func loadScriptRules(paths []string, ruleSet string) ([]CustomRule, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", p, err)
 		}
-		set.paths, set.js = append(set.paths, p), append(set.js, js)
+		prog, err := goja.Compile(p, js, true)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %s", p, scriptError(err))
+		}
+		set.paths, set.programs = append(set.paths, p), append(set.programs, prog)
 	}
-	set.engines.New = func() any { return nil }
 	// Read the rules' metadata in a throwaway engine.
 	vm := goja.New()
 	var rules []CustomRule
 	for i, path := range set.paths {
-		export, err := evaluateScript(vm, path, set.js[i])
+		var export *goja.Object
+		err := set.guarded(vm, func() error {
+			var err error
+			export, err = evaluateScript(vm, path, set.programs[i])
+			return err
+		})
 		if err != nil {
 			return nil, err
 		}
@@ -175,8 +222,8 @@ func loadScriptRules(paths []string, ruleSet string) ([]CustomRule, error) {
 }
 
 // evaluateScript evaluates a rewritten rule module: its default export.
-func evaluateScript(vm *goja.Runtime, path, js string) (*goja.Object, error) {
-	v, err := vm.RunScript(path, js)
+func evaluateScript(vm *goja.Runtime, path string, prog *goja.Program) (*goja.Object, error) {
+	v, err := vm.RunProgram(prog)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %s", path, scriptError(err))
 	}
@@ -296,17 +343,16 @@ type scriptReport struct {
 	msg  string
 }
 
-// scriptEngine is a goja runtime with all scripts of a set evaluated, used by one goroutine at
-// a time.
+// scriptEngine is a goja runtime with all scripts of a set evaluated on one file's tree. Each
+// file gets a fresh engine (FileContext.scriptEngines): what a script keeps in module state
+// never depends on which files an engine saw before, so the results are deterministic.
 type scriptEngine struct {
 	vm *goja.Runtime
 	// handlers per script: (kind, handler).
-	handlers                   [][]scriptHandler
-	dispatch, makeCtx, setTree goja.Callable
-	jsonParse                  goja.Callable
-	// file is the serial of the file whose arrays are installed (0: none).
-	file uint64
-	// What the natives see while a handler runs.
+	handlers          [][]scriptHandler
+	dispatch, makeCtx goja.Callable
+	jsonParse         goja.Callable
+	// What the natives see.
 	tree    *Tree
 	sem     semantic.Semantic
 	hasSem  bool
@@ -335,14 +381,29 @@ func boolByte(b bool) byte {
 	return 0
 }
 
-func newScriptEngine(set *scriptSet) (*scriptEngine, error) {
-	e := &scriptEngine{vm: goja.New()}
+// newScriptEngine evaluates the prelude and the scripts of set on the tree of ctx (guarded by
+// the set's timeout: module code runs here).
+func newScriptEngine(set *scriptSet, ctx *FileContext) (*scriptEngine, error) {
+	e := &scriptEngine{vm: goja.New(), tree: ctx.Tree}
+	e.sem, e.hasSem = ctx.Semantic()
+	var err error
+	if gerr := set.guarded(e.vm, func() error { err = e.init(set); return nil }); gerr != nil {
+		return nil, gerr
+	}
+	return e, err
+}
+
+func (e *scriptEngine) init(set *scriptSet) error {
 	vm := e.vm
 	if err := vm.Set("__k", e.natives()); err != nil {
-		return nil, err
+		return err
 	}
-	if _, err := vm.RunScript("prelude.js", scriptPrelude+scriptPreludeGo); err != nil {
-		return nil, fmt.Errorf("prelude: %s", scriptError(err))
+	prelude, err := scriptPreludeProgram()
+	if err != nil {
+		return fmt.Errorf("prelude: %s", scriptError(err))
+	}
+	if _, err := vm.RunProgram(prelude); err != nil {
+		return fmt.Errorf("prelude: %s", scriptError(err))
 	}
 	fn := func(name string) (goja.Callable, error) {
 		f, ok := goja.AssertFunction(vm.Get(name))
@@ -351,47 +412,50 @@ func newScriptEngine(set *scriptSet) (*scriptEngine, error) {
 		}
 		return f, nil
 	}
-	var err error
 	if e.dispatch, err = fn("__dispatch"); err != nil {
-		return nil, err
+		return err
 	}
 	if e.makeCtx, err = fn("__makeCtx"); err != nil {
-		return nil, err
+		return err
 	}
-	if e.setTree, err = fn("__setTreeBuffers"); err != nil {
-		return nil, err
+	setTree, err := fn("__setTreeBuffers")
+	if err != nil {
+		return err
 	}
 	init, err := fn("__initKinds")
 	if err != nil {
-		return nil, err
+		return err
 	}
 	parse, ok := goja.AssertFunction(vm.Get("JSON").ToObject(vm).Get("parse"))
 	if !ok {
-		return nil, errors.New("JSON.parse is not a function")
+		return errors.New("JSON.parse is not a function")
 	}
 	e.jsonParse = parse
 	// node.kind is the kind's Rust name (as visit keys and is(kind) use it).
 	names, trivia := scriptKindNames()
 	tv, err := vm.RunString("(function (b) { return new Uint8Array(b); })")
 	if err != nil {
-		return nil, err
+		return err
 	}
 	toU8, _ := goja.AssertFunction(tv)
 	trivia8, err := toU8(goja.Undefined(), vm.ToValue(vm.NewArrayBuffer(slices.Clone(trivia))))
 	if err != nil {
-		return nil, fmt.Errorf("prelude: %s", scriptError(err))
+		return fmt.Errorf("prelude: %s", scriptError(err))
 	}
 	if _, err := init(goja.Undefined(), vm.NewArray(names...), trivia8); err != nil {
-		return nil, fmt.Errorf("prelude: %s", scriptError(err))
+		return fmt.Errorf("prelude: %s", scriptError(err))
+	}
+	if err := e.installTree(setTree, e.tree); err != nil {
+		return fmt.Errorf("prelude: %s", scriptError(err))
 	}
 	for i, path := range set.paths {
-		export, err := evaluateScript(vm, path, set.js[i])
+		export, err := evaluateScript(vm, path, set.programs[i])
 		if err != nil {
-			return nil, err
+			return err
 		}
 		visit, ok := export.Get("visit").(*goja.Object)
 		if !ok {
-			return nil, fmt.Errorf("%s: the default export needs a `visit` object", path)
+			return fmt.Errorf("%s: the default export needs a `visit` object", path)
 		}
 		var per []scriptHandler
 		for _, key := range visit.Keys() {
@@ -403,7 +467,7 @@ func newScriptEngine(set *scriptSet) (*scriptEngine, error) {
 		}
 		e.handlers = append(e.handlers, per)
 	}
-	return e, nil
+	return nil
 }
 
 func (r *scriptRule) Check(ctx *FileContext) {
@@ -426,24 +490,21 @@ func (r *scriptRule) Check(ctx *FileContext) {
 	if len(kinds) == 0 {
 		return
 	}
-	e, _ := r.set.engines.Get().(*scriptEngine)
+	e := ctx.scriptEngines[r.set]
 	if e == nil {
 		var err error
-		if e, err = newScriptEngine(r.set); err != nil {
-			panic(fmt.Sprintf("script rules: %v", err))
+		if e, err = newScriptEngine(r.set, ctx); err != nil {
+			ctx.Fail(fmt.Errorf("script rules: %w", err))
+			return
 		}
+		if ctx.scriptEngines == nil {
+			ctx.scriptEngines = map[*scriptSet]*scriptEngine{}
+		}
+		ctx.scriptEngines[r.set] = e
 	}
-	e.tree = ctx.Tree
-	e.sem, e.hasSem = ctx.Semantic()
 	e.reports = e.reports[:0]
-	err := func() error {
-		vm := e.vm
-		if e.file != ctx.serial {
-			if err := e.installTree(ctx.Tree); err != nil {
-				return err
-			}
-			e.file = ctx.serial
-		}
+	vm := e.vm
+	err := r.set.guarded(vm, func() error {
 		options, err := e.jsonParse(goja.Undefined(), vm.ToValue(r.options))
 		if err != nil {
 			return err
@@ -462,14 +523,12 @@ func (r *scriptRule) Check(ctx *FileContext) {
 			}
 		}
 		return nil
-	}()
+	})
 	if err != nil {
-		panic(fmt.Sprintf("script rule %s: %s", r.id, scriptError(err)))
+		ctx.Fail(fmt.Errorf("script rule %s: %s", r.id, scriptError(err)))
+		return
 	}
-	reports := e.reports
-	e.reports, e.tree, e.sem, e.hasSem = nil, nil, semantic.Semantic{}, false
-	r.set.engines.Put(e)
-	for _, rep := range reports {
+	for _, rep := range e.reports {
 		ctx.Report(rep.node, rep.msg)
 	}
 }
@@ -485,7 +544,7 @@ func bytesOf[T uint16 | int32 | uint32](s []T) []byte {
 // the properties scripts read on every visited node (kind, parent, children, range, text) are
 // plain array reads in JS. Ranges are in bytes (as range reports them) and in UTF-16 units (to
 // slice the file's JS string for text).
-func (e *scriptEngine) installTree(t *Tree) error {
+func (e *scriptEngine) installTree(setTree goja.Callable, t *Tree) error {
 	n := t.Len()
 	kinds, parents := make([]uint16, n), make([]int32, n)
 	subtreeEnds, starts, starts16 := make([]uint32, n), make([]uint32, n), make([]uint32, n)
@@ -507,7 +566,7 @@ func (e *scriptEngine) installTree(t *Tree) error {
 	}
 	len16 := pos16 + utf16Len(text[pos:])
 	vm := e.vm
-	_, err := e.setTree(goja.Undefined(),
+	_, err := setTree(goja.Undefined(),
 		vm.ToValue(vm.NewArrayBuffer(bytesOf(kinds))), vm.ToValue(vm.NewArrayBuffer(bytesOf(parents))),
 		vm.ToValue(vm.NewArrayBuffer(bytesOf(subtreeEnds))), vm.ToValue(vm.NewArrayBuffer(bytesOf(starts))),
 		vm.ToValue(vm.NewArrayBuffer(bytesOf(starts16))), vm.ToValue(len(text)), vm.ToValue(len16))
@@ -569,12 +628,34 @@ func symFrom(h int64) semantic.SymbolHandle {
 func (e *scriptEngine) natives() *goja.Object {
 	vm := e.vm
 	k := vm.NewObject()
+	// Every native validates what scripts pass and never takes the process down: a Go panic of
+	// a query on a forged handle becomes a JavaScript exception (which fails the rule run).
 	set := func(name string, f func(goja.FunctionCall) goja.Value) {
-		if err := k.Set(name, f); err != nil {
+		safe := func(c goja.FunctionCall) (v goja.Value) {
+			defer func() {
+				r := recover()
+				if r == nil {
+					return
+				}
+				switch r.(type) {
+				case goja.Value, *goja.Exception, *goja.InterruptedError:
+					panic(r)
+				}
+				panic(vm.NewGoError(fmt.Errorf("__k.%s: %v", name, r)))
+			}()
+			return f(c)
+		}
+		if err := k.Set(name, safe); err != nil {
 			panic(err)
 		}
 	}
-	node := func(c goja.FunctionCall, i int) NodeID { return NodeID(c.Argument(i).ToInteger()) }
+	node := func(c goja.FunctionCall, i int) NodeID {
+		v := c.Argument(i).ToInteger()
+		if v < 0 || v >= int64(e.tree.Len()) {
+			panic(vm.NewTypeError("invalid node %d", v))
+		}
+		return NodeID(v)
+	}
 	num := func(n int64) goja.Value { return vm.ToValue(n) }
 	str := func(s string) goja.Value { return vm.ToValue(s) }
 	// Kinds, ranges, text, parents and children are read in JS from the file's arrays; only

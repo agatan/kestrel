@@ -1,11 +1,13 @@
 package lint
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestYAMLScalarsResolveLikeYamlRust2(t *testing.T) {
@@ -458,5 +460,40 @@ func TestFastGlobMatchesRegexp(t *testing.T) {
 				t.Errorf("%s ~ %q: fast %v, regexp %v", p, s, got, want)
 			}
 		}
+	}
+}
+
+// Deep nesting is an error (no stack overflow); a long multi-line flow collection parses in
+// linear time.
+func TestYAMLDepthLimitAndLongFlowCollections(t *testing.T) {
+	for _, doc := range []string{
+		strings.Repeat("[", 100000) + strings.Repeat("]", 100000),
+		strings.Repeat("- ", 100000) + "x\n",
+		"a: " + strings.Repeat("{b: ", 5000) + "1" + strings.Repeat("}", 5000) + "\n",
+	} {
+		if _, err := ParseYAML(doc); err == nil || !strings.Contains(err.Error(), "nesting deeper") {
+			t.Errorf("deep document: %v", err)
+		}
+	}
+	var b strings.Builder
+	b.WriteString("list: [\n")
+	for i := range 200000 {
+		fmt.Fprintf(&b, "  'item %d',\n", i)
+	}
+	b.WriteString("]\n")
+	start := time.Now()
+	y, err := ParseYAML(b.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := len(y.Get("list").Seq); n != 200000 {
+		t.Errorf("%d items", n)
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Errorf("long flow sequence took %v", d)
+	}
+	nested, err := ParseYAML("a: [1, [2, {b: '[', c: \"]\\\"\"}],\n  3]\nd: 4\n")
+	if err != nil || len(nested.Get("a").Seq) != 3 || nested.Get("d") == nil {
+		t.Errorf("multi-line flow: %v %+v", err, nested)
 	}
 }

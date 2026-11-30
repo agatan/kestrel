@@ -48,6 +48,7 @@ byte for byte. Without the flag, the Go port behaves like kotlinc.
 | R24 | Call resolution renders its candidates when the diagnostic is made: a candidate callable whose implicit return type is not computed yet renders without it (`val a:`, `fun foo():`), and which candidates have their type depends on the resolution order (in a parallel run, on the goroutines) | kotlinc renders arguments when the diagnostic is reported, after every phase: a candidate without a published return type is rendered as a token (`resolver.DeferredCallableRendering`), expanded with the final type when the diagnostics are collected (`body.CollectDiagnostics`, `checkers.FinishFile`). Found by the parallel/sequential test on the everyday corpus as one module (`val MAX_FILE_SIZE:` vs `val MAX_FILE_SIZE: ??? (error expression)`); 11 test data/corpus files differ from Rust, pinned in `pinned_body_diffs.txt` / `pinned_check_diffs.txt` | `TestCheckFilesParallelMatchesSequential` (with `-race`) |
 | R25 | `-Xwarning-level=NAME:disabled` (or `warning`) changes the severity of an error factory too: `UNSAFE_CALL:disabled` hides UNSAFE_CALL | ERROR_SEVERITY_CHANGED is reported and the error keeps its severity (`getEffectiveSeverity` only applies to warnings) | `TestWarningLevels` |
 | R26 | `@Suppress` on a non-local declaration is recognized by resolving the annotation name in the file scopes only: an `annotation class Suppress` nested in an enclosing class is taken for `kotlin.Suppress` and suppresses diagnostics | The annotation class resolved by the TYPES phase (with the containing classes' scopes, `Resolver.AnnotationClassOf`) decides; the file-scope lookup remains for calls that phase did not resolve | `TestNestedSuppressAnnotationIsNotKotlinSuppress` (fails without the fix) |
+| R27 | A correction that `--fix`/`--auto-correct` does not apply (its edit overlaps one applied before it in the same pass) is still reported as auto-corrected, so it neither fails the build nor shows as a finding to fix | detekt marks a finding auto-corrected only when its correction was made; Go clears the mark of every finding with a discarded edit (`unmarkDiscardedCorrections`, same edit order as `ApplyEdits`), the files written are the same | `TestDiscardedCorrectionsAreNotAutoCorrected`; `TestCheckLintMatchesRust` compares `--fix` reports without the marker |
 
 Upstream check: `TestPSITestData` compares the Go tree with kotlinc's dumps for every file of
 `compiler/psi/psi-impl/testData/psi`. Go matches **680/680** (R3 normalized). The Rust ktrs
@@ -1398,6 +1399,37 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
 - **Left.** The cold speed of the type check (shared with Phase 9); reusing the type check's
   checker output in the semantic model where the settings agree (`WithCheckerDiagnostics`,
   unused: Rust runs the checkers with default settings there); the `headers` command.
+
+## Phase 10 review fixes
+
+- **Script rules.** Every module evaluation and dispatch runs under a timeout (`vm.Interrupt`,
+  30 s, `KTRS_SCRIPT_TIMEOUT`): an endless script fails the run instead of hanging it. A script
+  error, a timeout or a forged handle (`__k.name(1e9)`; Go panics of the natives become
+  JavaScript exceptions) fails the file's lint with an error (exit 2), not a process panic. Each
+  file gets a fresh engine (compiled programs, evaluated per file): module state no longer
+  depends on which files a pooled engine saw, so results are deterministic
+  (`TestScriptFailuresAreErrors`, `TestScriptStateIsPerFile`).
+- **Writing corrections** (`--fix`, `--auto-correct`, `lint.WriteCorrected`): a symbolic link is
+  resolved and its target rewritten (the link stays), only regular files, through a temporary
+  file in the target's directory renamed over it, with the file's mode.
+- **`--fix` over several task groups.** A group lints the text the groups before it wrote; a
+  rewritten file is linted without its resolved tree (which is of the old text), so earlier
+  corrections are kept (`TestFixOfTwoGroupsKeepsBothCorrections`, fails without the fix).
+- **Baselines.** Read with an XML parser: IDs in comments or outside the two lists do not count,
+  malformed XML is an error. A file in several tasks of a group drops an issue only if every
+  one of them has a baseline listing it (detekt runs each task), independent of task order.
+- **YAML.** Nesting is bounded (256 levels, an error beyond); multi-line flow collections are
+  scanned incrementally (they were joined and rescanned per line).
+- **Auto-corrected counts (R27).** A finding whose correction is discarded because it overlaps
+  an earlier one is not reported as auto-corrected (it fails the build like any finding). On the
+  6,818 snippets with `--auto-correct`: 20,740 findings auto-corrected (Rust 23,529), corrected
+  files still identical.
+- **Typed lint indexes.** The models of other files reached through declarations are built once
+  per file and shared (they were rebuilt per reference); unknown paths are looked up in a set.
+  Exposed, typed lint phase, 8 runs each: median 151 ms (before 157 ms; range 119-160 vs
+  117-164 ms, within noise: neither path is hot there).
+- **Compatibility after the fixes.** Full `ktrs check` and `ktrs lint` still identical to the
+  Rust ktrs on 6/6 public projects.
 
 ## Phase 5 (next): name resolution, type checker, and R3
 

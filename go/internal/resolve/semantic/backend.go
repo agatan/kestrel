@@ -1089,9 +1089,7 @@ func (s *FileSemantic) InspectDeclaration(h api.SymbolHandle, visitor func(t *Tr
 	if tree == nil {
 		return false
 	}
-	other := New(s.phase, o.File, tree, nil)
-	other.sourceTrees = s.sourceTrees
-	other.checkerDiagnostics = s.checkerDiagnostics
+	other := s.otherFile(o.File, tree)
 	n, ok := other.DeclarationNode(h)
 	if !ok {
 		return false
@@ -1152,4 +1150,24 @@ func (s *FileSemantic) MemberScopeCallables(h api.SymbolHandle) []api.SymbolHand
 		scope.ProcessPropertiesByName(n, func(p sema.CallableSymbol) { out = append(out, api.CallableHandle(uint32(p))) })
 	}
 	return out
+}
+
+// otherFile is the semantic model of another source file (declarations visited through
+// InspectDeclaration), indexed once per file for this model and the ones it leads to.
+func (s *FileSemantic) otherFile(file sema.FileId, tree *Tree) *FileSemantic {
+	if file == s.file {
+		return s
+	}
+	if s.others == nil {
+		s.others = map[sema.FileId]*FileSemantic{s.file: s}
+	}
+	if o, ok := s.others[file]; ok {
+		return o
+	}
+	o := New(s.phase, file, tree, nil)
+	o.sourceTrees = s.sourceTrees
+	o.checkerDiagnostics = s.checkerDiagnostics
+	o.others = s.others
+	s.others[file] = o
+	return o
 }

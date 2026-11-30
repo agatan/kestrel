@@ -161,3 +161,18 @@ func TestDetekt1MaxIssuesAndWeights(t *testing.T) {
 		t.Errorf("weighted count %d", got)
 	}
 }
+
+// An issue whose correction overlaps an earlier one is not applied, so it is not counted as
+// auto-corrected.
+func TestDiscardedCorrectionsAreNotAutoCorrected(t *testing.T) {
+	a := &Issue{Rule: "A", Start: 0, AutoCorrected: true, Edits: []Edit{{Start: 0, End: 4, Replacement: "x"}}}
+	b := &Issue{Rule: "B", Start: 2, AutoCorrected: true, Edits: []Edit{{Start: 2, End: 6, Replacement: "y"}}}
+	c := &Issue{Rule: "C", Start: 7, AutoCorrected: true, Edits: []Edit{{Start: 7, End: 8, Replacement: "z"}}}
+	unmarkDiscardedCorrections([]*Issue{a, b, c})
+	if !a.AutoCorrected || b.AutoCorrected || !c.AutoCorrected {
+		t.Errorf("%v %v %v", a.AutoCorrected, b.AutoCorrected, c.AutoCorrected)
+	}
+	if got := string(ApplyEdits([]byte("0123456789"), []*Issue{a, b, c})); got != "x456z89" {
+		t.Errorf("applied %q", got)
+	}
+}

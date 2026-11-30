@@ -83,6 +83,9 @@ type FileSemantic struct {
 	headerDiagnostics []resolver.Diagnostic
 	diagnosticsOnce   sync.Once
 	diagnostics       []api.CompilerDiagnostic
+	// others are the models of other files reached through declarations (shared along the
+	// chain; a model is used by one goroutine).
+	others map[sema.FileId]*FileSemantic
 }
 
 func symHandle(s hir.ResolvedSymbol) api.SymbolHandle {

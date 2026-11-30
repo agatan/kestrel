@@ -144,6 +144,20 @@ type yamlLine struct {
 type yamlParser struct {
 	lines []yamlLine
 	pos   int
+	// depth is the nesting of the node being parsed (block and flow), bounded by maxYAMLDepth.
+	depth int
+}
+
+// maxYAMLDepth bounds the nesting of a document: deeper input is an error, not a stack
+// overflow.
+const maxYAMLDepth = 256
+
+func (p *yamlParser) enter() error {
+	p.depth++
+	if p.depth > maxYAMLDepth {
+		return p.errorf("nesting deeper than %d levels", maxYAMLDepth)
+	}
+	return nil
 }
 
 func (p *yamlParser) skipBlank() {
@@ -244,6 +258,10 @@ func isSeqEntry(content string) bool { return content == "-" || strings.HasPrefi
 
 // block parses the node whose lines start at the current line, indented by indent.
 func (p *yamlParser) block(indent int) (*YAML, error) {
+	if err := p.enter(); err != nil {
+		return nil, err
+	}
+	defer func() { p.depth-- }()
 	p.skipBlank()
 	if p.pos >= len(p.lines) {
 		return &YAML{Kind: YNull}, nil
@@ -311,9 +329,13 @@ func (p *yamlParser) value(rest string, indent int) (*YAML, error) {
 		// A multi-line flow collection continues on deeper lines.
 		if (rest[0] == '[' || rest[0] == '{') && !balanced(rest) {
 			parts := []string{rest}
-			for p.pos < len(p.lines) && !balanced(strings.Join(parts, " ")) {
-				if !p.lines[p.pos].blank {
-					parts = append(parts, p.lines[p.pos].content)
+			var b flowBalance
+			b.feed(rest)
+			for p.pos < len(p.lines) && !b.closed() {
+				if l := p.lines[p.pos]; !l.blank {
+					b.feed(" ")
+					b.feed(l.content)
+					parts = append(parts, l.content)
 				}
 				p.pos++
 			}
@@ -337,31 +359,46 @@ func (p *yamlParser) value(rest string, indent int) (*YAML, error) {
 }
 
 func balanced(s string) bool {
-	depth, inSingle, inDouble := 0, false, false
+	var b flowBalance
+	b.feed(s)
+	return b.closed()
+}
+
+// flowBalance scans a flow collection line by line: brackets outside quotes, the quote state
+// and a pending escape carry over from one fed piece to the next.
+type flowBalance struct {
+	depth                      int
+	inSingle, inDouble, escape bool
+}
+
+func (b *flowBalance) closed() bool { return b.depth <= 0 }
+
+func (b *flowBalance) feed(s string) {
 	for i := 0; i < len(s); i++ {
 		c := s[i]
 		switch {
-		case inDouble:
+		case b.escape:
+			b.escape = false
+		case b.inDouble:
 			if c == '\\' {
-				i++
+				b.escape = true
 			} else if c == '"' {
-				inDouble = false
+				b.inDouble = false
 			}
-		case inSingle:
+		case b.inSingle:
 			if c == '\'' {
-				inSingle = false
+				b.inSingle = false
 			}
 		case c == '"':
-			inDouble = true
+			b.inDouble = true
 		case c == '\'':
-			inSingle = true
+			b.inSingle = true
 		case c == '[' || c == '{':
-			depth++
+			b.depth++
 		case c == ']' || c == '}':
-			depth--
+			b.depth--
 		}
 	}
-	return depth <= 0
 }
 
 func (p *yamlParser) sequence(indent int) (*YAML, error) {
@@ -489,6 +526,10 @@ func (f *flowParser) space() {
 // node parses a node; inFlow: inside a flow collection, where `,`, `]` and `}` end a plain
 // scalar.
 func (f *flowParser) node(inFlow bool) (*YAML, error) {
+	if err := f.p.enter(); err != nil {
+		return nil, err
+	}
+	defer func() { f.p.depth-- }()
 	f.space()
 	if f.i >= len(f.s) {
 		return &YAML{Kind: YNull}, nil

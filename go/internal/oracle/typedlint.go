@@ -57,7 +57,11 @@ func typedLintFile(engine *lint.Engine, classpath []string, f, text string) (out
 	if err != nil {
 		return "error: " + err.Error() + "\n"
 	}
-	issues := engine.LintWithSemantic(f, tree, s)
+	issues, err := engine.LintWithSemantic(f, tree, s)
+	if err != nil {
+		// A rule failure (a script error): the Rust ktrs panics there.
+		return "panic\n"
+	}
 	slices.SortStableFunc(issues, func(a, b lint.Issue) int {
 		return cmp.Or(cmp.Compare(a.Start, b.Start), cmp.Compare(a.Rule, b.Rule), cmp.Compare(a.Message, b.Message))
 	})
