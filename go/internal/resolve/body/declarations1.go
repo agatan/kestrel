@@ -24,7 +24,9 @@ import (
 
 // ResolveFile resolves the bodies of a file: IMPLICIT_TYPES (implicitTypeOnly) or BODY_RESOLVE.
 func ResolveFile(p *Phase, session sema.SessionId, fileIdx uint32, implicitTypeOnly bool) {
-	NewTransformer(p, session, fileIdx, implicitTypeOnly).transformFile()
+	t := NewTransformer(p, session, fileIdx, implicitTypeOnly)
+	t.transformFile()
+	t.DFA.GraphBuilder.Release()
 }
 
 // enterFile is withFile: the importing scopes of the file.

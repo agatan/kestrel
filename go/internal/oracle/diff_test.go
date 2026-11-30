@@ -148,6 +148,8 @@ func TestCLIMatchesRust(t *testing.T) {
 		{"check", "missing-dir", "--format", "json"},
 		{"check", "/dev/null", "--format", "json"},
 		{"check", "/dev/null/x"},
+		{"lint", "--rules"},
+		{"lint", "--detekt-version"},
 	}
 	for _, args := range cases {
 		r, g := runCLI(t, rust, dir, args...), runCLI(t, goBin, dir, args...)

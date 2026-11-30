@@ -190,6 +190,7 @@ func resolveFunctionContract(p *Phase, session sema.SessionId, file sema.FileId,
 			result = t.resolveContractOfFunction(decl, symbol, body, contractCall)
 		}
 	})
+	t.DFA.GraphBuilder.Release()
 	if result == nil {
 		return &SourceContractDescription{Kind: ContractDropped}
 	}

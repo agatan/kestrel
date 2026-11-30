@@ -62,7 +62,9 @@ func Run(env Env) int {
 		}
 	case "check":
 		return checkCommand(env, args[1:])
-	case "lint", "headers":
+	case "lint":
+		return lintCommand(env, args[1:])
+	case "headers":
 		fmt.Fprintf(env.Stderr, "error: ktrs %s is not ported to Go yet (docs/GO_REWRITE.md); use the Rust ktrs\n", args[0])
 		return 2
 	}

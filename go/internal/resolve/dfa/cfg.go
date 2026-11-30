@@ -10,6 +10,7 @@ package dfa
 
 import (
 	"fmt"
+	"sync"
 
 	"github.com/agatan/ktrs/go/internal/sema"
 )
@@ -465,9 +466,46 @@ func (c *Cfg) newNode(owner GraphId, kind Node, level uint32) NodeId {
 	id := graph.NodeCount
 	graph.NodeCount++
 	n := NodeId(len(c.Nodes))
-	c.Nodes = append(c.Nodes, CfgNode{Node: kind, Owner: owner, Id: id, Level: level,
-		isDead: kind.Kind == NStub || kind.Kind == NFakeExpressionTerminal, ExplicitReceiverExitNode: unsetNode})
+	node := CfgNode{Node: kind, Owner: owner, Id: id, Level: level,
+		isDead: kind.Kind == NStub || kind.Kind == NFakeExpressionTerminal, ExplicitReceiverExitNode: unsetNode}
+	if len(c.Nodes) < cap(c.Nodes) {
+		// A slot of a recycled array: keep the capacity of its edge lists (see releaseNodes).
+		c.Nodes = c.Nodes[:n+1]
+		slot := &c.Nodes[n]
+		node.PreviousNodes, node.FollowingNodes, node.incomingEdges = slot.PreviousNodes[:0], slot.FollowingNodes[:0], slot.incomingEdges[:0]
+		*slot = node
+	} else {
+		c.Nodes = append(c.Nodes, node)
+	}
 	return n
+}
+
+// nodeArrays recycles the node arrays of finished graphs: a cold check builds a graph per
+// file and per on-demand declaration, and growing each node array (and each node's edge lists)
+// from nothing was the largest allocation site of the body phase.
+var nodeArrays sync.Pool // *[]CfgNode
+
+// takeNodes is an empty node array, recycled when one is available.
+func takeNodes() []CfgNode {
+	if p, ok := nodeArrays.Get().(*[]CfgNode); ok {
+		return (*p)[:0]
+	}
+	return nil
+}
+
+// releaseNodes recycles nodes: the edge lists (pointer-free) keep their capacity, everything
+// that references other memory is dropped so that the pool retains no flows or lambdas.
+func releaseNodes(nodes []CfgNode) {
+	if cap(nodes) == 0 {
+		return
+	}
+	nodes = nodes[:cap(nodes)]
+	for i := range nodes {
+		n := &nodes[i]
+		*n = CfgNode{PreviousNodes: n.PreviousNodes[:0], FollowingNodes: n.FollowingNodes[:0], incomingEdges: n.incomingEdges[:0]}
+	}
+	nodes = nodes[:0]
+	nodeArrays.Put(&nodes)
 }
 
 // ------------------------------------------------------------------ edges

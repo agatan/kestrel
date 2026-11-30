@@ -200,6 +200,7 @@ func ResolveDesignated(p *Phase, session sema.SessionId, file sema.FileId, decl 
 		t := NewTransformer(p, session, fileIdx, true)
 		t.enterFile()
 		t.ResolveAlongDesignation(path, target)
+		t.DFA.GraphBuilder.Release()
 	})
 }
 

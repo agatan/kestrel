@@ -167,7 +167,7 @@ type ControlFlowGraphBuilder struct {
 
 func NewControlFlowGraphBuilder() *ControlFlowGraphBuilder {
 	return &ControlFlowGraphBuilder{
-		Cfg:                             Cfg{GraphRefs: map[DeclKey]GraphId{}},
+		Cfg:                             Cfg{Nodes: takeNodes(), GraphRefs: map[DeclKey]GraphId{}},
 		enterToLocalClassesMembers:      map[DeclKey]edgeSource{},
 		nonDirectJumps:                  map[NodeId][]NodeId{},
 		postponedAnonymousFunctionNodes: map[DeclKey]postponedFunctionNodes{},
@@ -1845,6 +1845,12 @@ func (b *ControlFlowGraphBuilder) ExitElvis(h Host, lhsIsNotNull, callCompleted 
 }
 
 // -------------------------------------------------------------------------------------------
+
+// Release recycles the graph's nodes: b and every NodeId of its graph are unusable afterwards.
+func (b *ControlFlowGraphBuilder) Release() {
+	releaseNodes(b.Cfg.Nodes)
+	b.Cfg.Nodes = nil
+}
 
 func (b *ControlFlowGraphBuilder) Reset() {
 	clear(b.enterToLocalClassesMembers)
