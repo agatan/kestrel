@@ -29,6 +29,9 @@ var r13 = []struct {
 	{regexp.MustCompile(`\?\?\? \(WrongNumberOfTypeArguments \{ desired: \d+, symbol: ClassSymbol\(\d+\), source: Source \{[^}]*\}, on_list: \w+ \}: [^)]*\)`), "??? (Wrong number of type arguments)"},
 	{regexp.MustCompile(`\?\?\? \(TypeArgumentsForOuterClassWhenNestedReferenced \{ part_source: Source \{[^}]*\} \}: [^)]*\)`),
 		"??? (Type arguments for outer class are redundant when nested class is referenced)"},
+	// Without a constant reason Go keeps the diagnostic kind and the qualifier, without the node ids.
+	{regexp.MustCompile(`\?\?\? \(UnexpectedTypeArguments \{ part_source: Source \{[^}]*\} \}: ([^)]*)\)`), "??? (UnexpectedTypeArguments: $1)"},
+	{regexp.MustCompile(`\?\?\? \(Ambiguity\(\[[^\]]*\]\): ([^)]*)\)`), "??? (Ambiguity: $1)"},
 	{regexp.MustCompile(`\?\?\? \(OuterClassArgumentsRequired\(ClassSymbol\(\d+\)\): [^)]*\)`), "??? (Type arguments should be specified for an outer class)"},
 }
 

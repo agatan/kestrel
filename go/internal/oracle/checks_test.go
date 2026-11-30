@@ -2,6 +2,9 @@ package oracle
 
 import (
 	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -92,4 +95,73 @@ func TestChecksBench(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Logf("%d files: go check %v, finish %v (%d diagnostics); rust (files iters check-ns finish-ns diagnostics): %s", len(files), check, finish, n, strings.TrimSpace(string(out)))
+}
+
+// R23: the checkers visit the assignment wrapped by the error expression of an assignment used
+// as an expression (FirErrorExpression.nonExpressionElement), as kotlinc does
+// (assigningAssignments.kt: NO_SET_METHOD on both indexed assignments).
+func TestChecksVisitAssignmentInExpressionContext(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "a.kt")
+	src := `class M { operator fun get(k: String): String = k }
+fun f(m: M) {
+    val a = m["4"] = ""
+    m["4"] = ""
+}
+`
+	if err := os.WriteFile(file, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := ChecksOf(callClasspath(t)[:1], file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(out, " NO_SET_METHOD "); n != 2 {
+		t.Errorf("NO_SET_METHOD reported %d times, want 2:\n%s", n, out)
+	}
+}
+
+// TestPipelineBench times the analysis of `ktrs check` (header phases, bodies, checkers) on
+// KTRS_CHECKS_BENCH in Go and in the Rust oracle, sequentially (one thread: GOMAXPROCS=1,
+// RAYON_NUM_THREADS=1) and in parallel.
+func TestPipelineBench(t *testing.T) {
+	list := os.Getenv("KTRS_CHECKS_BENCH")
+	if list == "" {
+		t.Skip("KTRS_CHECKS_BENCH not set")
+	}
+	oracle := requireBinary(t, "KTRS_ORACLE", "ktrs-oracle")
+	cp := callClasspath(t)[:1]
+	text, err := os.ReadFile(list)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := strings.Fields(string(text))
+	iters := 3
+	if s, err := strconv.Atoi(os.Getenv("KTRS_BODIES_BENCH_ITERS")); err == nil && s > 0 {
+		iters = s
+	}
+	cpFile, err := writeLines(t.TempDir(), "cp.txt", cp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []string{"seq", "par"} {
+		procs := runtime.GOMAXPROCS(0)
+		if mode == "seq" {
+			runtime.GOMAXPROCS(1)
+		}
+		d, n, err := PipelineBench(cp, files, iters, mode == "par")
+		runtime.GOMAXPROCS(procs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(oracle, "bench", "pipeline", strconv.Itoa(iters), cpFile, list, mode)
+		cmd.Env = os.Environ()
+		if mode == "seq" {
+			cmd.Env = append(cmd.Env, "RAYON_NUM_THREADS=1")
+		}
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("%s: %d files: go %v (%d diagnostics); rust (files iters ns diagnostics): %s", mode, len(files), d, n, strings.TrimSpace(string(out)))
+	}
 }

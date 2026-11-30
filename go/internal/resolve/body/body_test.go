@@ -250,6 +250,25 @@ class C(x: Int) : dynamic
 	}
 }
 
+// R22: bare types are allowed for a cast type, not for the types of a function type: the
+// receiver `G` of `G.(G) -> G` misses its type argument like the other two
+// (cast/bare/AsNestedBare.kt).
+func TestNoBareTypesInFunctionTypeOfCast(t *testing.T) {
+	p, phase := resolveSource(t, `
+interface G<T>
+fun test(x: Any): Any = x as G.(G) -> G
+`)
+	n := 0
+	for _, f := range diagnosticFactories(p, phase) {
+		if f == "WRONG_NUMBER_OF_TYPE_ARGUMENTS" {
+			n++
+		}
+	}
+	if n != 3 {
+		t.Errorf("WRONG_NUMBER_OF_TYPE_ARGUMENTS reported %d times, want 3 (receiver, parameter, return type)", n)
+	}
+}
+
 // A top-level property with @LowPriorityInOverloadResolution does not hide an object of the same
 // name (TowerLevelHandler: objects are looked up on the same level unless the best candidate
 // stops the resolution).

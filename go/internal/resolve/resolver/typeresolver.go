@@ -369,6 +369,10 @@ func (t *TypeResolver) resolveType(cfg *TypeResolutionConfiguration, id sema.Typ
 		}
 		return ResolvedType{Type: errorOther("union types"), Diagnostic: ConeDiag{Kind: ConeUnsupported}}
 	case *hir.FunctionTypeRef:
+		// Bare types are allowed for the cast type itself, not for the types of a function
+		// type (R22: the Rust ktrs lets the first nested user type, `G` of `x as G.(G) -> G`,
+		// take the flag).
+		t.BareTypesAllowed = false
 		return t.createFunctionType(cfg, k, annotations)
 	case *hir.UserTypeRef:
 		bare := t.BareTypesAllowed

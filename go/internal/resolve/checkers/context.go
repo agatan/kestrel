@@ -213,6 +213,8 @@ type Context struct {
 	evalVisited map[sema.CallableSymbol]struct{}
 	// approximator is the ConeTypeApproximator of the checkers of this file (created on first use).
 	approximator *ts.Approximator
+	// optIn memoizes the experimentalities of the callables the file references.
+	optIn map[optInKey][]experimentality
 }
 
 func (c *Context) FileId() sema.FileId { return c.File.Id }

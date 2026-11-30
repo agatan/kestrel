@@ -573,3 +573,14 @@ func (r *Resolver) CyclicTypeParameterBounds(session sema.SessionId, fileIdx uin
 	m, _ := r.Session(session).cyclicTypeParameterBounds[fileIdx].Get()
 	return m
 }
+
+// AliasedAnnotationType is the resolved type (with the alias as abbreviation) of an annotation
+// of a file whose type ref names a type alias (false: none or not resolved yet).
+func (r *Resolver) AliasedAnnotationType(session sema.SessionId, fileIdx uint32, x sema.ExprId) (sema.TypeId, bool) {
+	m, ok := r.Session(session).aliasedAnnotationTypes[fileIdx].Get()
+	if !ok {
+		return 0, false
+	}
+	t, ok := m[x]
+	return t, ok
+}

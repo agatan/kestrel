@@ -53,3 +53,7 @@ func IsJavaOrEnhancement(s sema.CallableSymbol) bool { return isJavaOrEnhancemen
 func TypeParametersOf(s sema.CallableSymbol, classOf func(sema.ClassId) (sema.ClassSymbol, bool)) []sema.TypeParamId {
 	return typeParametersOf(s, classOf)
 }
+func IsStatic(s sema.CallableSymbol) bool { return isStatic(s) }
+func IsInnerConstructor(s sema.CallableSymbol, classOf func(sema.ClassId) (sema.ClassSymbol, bool)) bool {
+	return isInnerConstructor(s, classOf)
+}

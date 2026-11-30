@@ -297,6 +297,46 @@ pub fn bench_checks(classpath: &[String], files: &[String], iters: u64) -> Resul
     Ok(format!("{} {iters} {} {} {count}\n", files.len(), per(totals[0]), per(totals[1])))
 }
 
+/// `bench pipeline <iters> <classpath-list> <files-list> <seq|par>`: the files as one module; per
+/// iteration a fresh project (built untimed), then the analysis of `ktrs check` timed as a whole:
+/// the header phases, STATUS / IMPLICIT_TYPES / BODY_RESOLVE, the diagnostics of the phases and the
+/// checker stage (`run_checkers`: the JVM checkers, `@Suppress`, severities). `seq` runs the
+/// sequential header phases and bodies (run it with `RAYON_NUM_THREADS=1` for a single thread).
+/// Prints `<files> <iters> <ns per iteration> <diagnostics>`.
+pub fn bench_pipeline(classpath: &[String], files: &[String], iters: u64, parallel: bool) -> Result<String, String> {
+    use ktrs_resolve::checkers::factory::DiagnosticSettings;
+    let cp: Vec<std::path::PathBuf> = classpath.iter().map(std::path::PathBuf::from).collect();
+    let texts: Vec<(String, String)> = files.iter().map(|f| std::fs::read_to_string(f).map(|t| (f.clone(), t)).map_err(|e| format!("{f}: {e}"))).collect::<Result<_, _>>()?;
+    let settings = DiagnosticSettings::default();
+    let mut total = std::time::Duration::ZERO;
+    let mut count = 0usize;
+    for _ in 0..iters {
+        let module = MemoryModule { name: "m".into(), files: texts.clone(), dependencies: Vec::new(), friends: Vec::new(), language: LanguageVersionSettings::default() };
+        let p: &'static ktrs_resolve::harness::MemoryProject = Box::leak(Box::new(build(&[module], &cp)));
+        let r = &p.resolver;
+        let tree = |f: ktrs_sema::hir::FileId| &p.trees[f.idx()];
+        let settings_of = |_| &settings;
+        let t = std::time::Instant::now();
+        if parallel {
+            ktrs_resolve::phases::run_header_phases(r);
+        } else {
+            ktrs_resolve::phases::run_header_phases_sequential(r);
+        }
+        let phase = ktrs_resolve::body::pipeline::create_phase(r);
+        let timings = ktrs_resolve::body::pipeline::with_big_stacks(|| ktrs_resolve::body::pipeline::run(phase, parallel));
+        if !timings.failures.is_empty() {
+            return Err(format!("{:?}", timings.failures));
+        }
+        let ids: Vec<ktrs_sema::hir::FileId> = r.sessions[0].sources.files.iter().map(|f| f.id).collect();
+        let mut diagnostics = r.sink.take_sorted();
+        diagnostics.extend(ktrs_resolve::body::pipeline::collect_diagnostics(phase, &ids));
+        let out = ktrs_resolve::body::pipeline::run_checkers(phase, &tree, &ids, &settings_of, diagnostics);
+        total += t.elapsed();
+        count = out.len();
+    }
+    Ok(format!("{} {iters} {} {count}\n", files.len(), total.as_nanos() as u64 / iters.max(1)))
+}
+
 type DiagnosticKey = (Option<u32>, &'static str, Vec<String>, String);
 
 fn diagnostic_key(d: &ktrs_resolve::diagnostics::Diagnostic) -> DiagnosticKey {

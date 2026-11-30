@@ -43,6 +43,8 @@ byte for byte. Without the flag, the Go port behaves like kotlinc.
 | R19 | Local type parameters with cyclic bounds (`fun <T : U, U : T> g(x: T)` in a body) keep the cycle; a smart cast on `x` recurses until the stack overflows (kotlinc 2.4.0: StackOverflowError too) | The bounds are unbound like those of non-local declarations (`unboundCyclesInTypeParametersSupertypes`: an error type), and `collectSymbolsForType` visits each type parameter once | `TestCyclicLocalTypeParameterBounds` (fails with a stack overflow without the fix) |
 | R20 | The type annotations of a local variable are transformed twice (with the type ref and with the declaration's annotations); the arguments of an unresolved one are resolved again, and an anonymous object among them (`var x: (@Foo(object {}) () -> Unit) = {}`) joins the flows of two fake graphs: "no common ancestor of flows" (kotlinc compiles the file) | Once, with the declaration's annotations (`psi/annotation/functionalTypes/withParentheses/withParameter.kt`) | `TestAnonymousObjectInUnresolvedLocalTypeAnnotation`, `TestLambdasInUnresolvedTypeAnnotations` |
 | R21 | The delegated constructor call of a class with a `dynamic` supertype looks up the constructors of the dynamic type and reports INVISIBLE_REFERENCE (of `Nothing`'s constructor) | `superTypeRef.coneTypeSafe<ConeClassLikeType>()` is null for `dynamic`, so the call is erroneous without a diagnostic (`transformDelegatedConstructorCall`; kotlinc 2.4.0 CLI on `psi/DynamicSoftKeyword.kt` reports nothing for the super call) | `TestDynamicSupertypeConstructorCall` |
+| R22 | Bare types (`x as G` for `G<*>`) are allowed for the first user type nested in a function type of a cast: in `tr as G.(G) -> G` the receiver `G` is a bare type, so WRONG_NUMBER_OF_TYPE_ARGUMENTS is missing on it and UNCHECKED_CAST is reported (the statically known `Function2<P1, P2, R>` is not a subtype of `Function2<G, ?, ?>`) | Bare types only for the cast type itself: the types of a function type resolve without the flag; all three `G` are errors and the cast is not erased, as kotlinc's expectations (`cast/bare/AsNestedBare.kt`; Rust's conformance baseline lists the FN and the FP) | `TestNoBareTypesInFunctionTypeOfCast` (fails without the fix) |
+| R23 | The checkers skip the non-expression element of an error expression: the assignment of `val a = m["k"] = v` (ASSIGNMENT_IN_EXPRESSION_CONTEXT) is resolved but never checked, so NO_SET_METHOD and the other diagnostics of that assignment are missing | `FirErrorExpression.acceptChildren` visits `nonExpressionElement`: the checkers visit the wrapped assignment (`assigningAssignments.kt`: NO_SET_METHOD at 208, an FN of Rust's baseline). 26 corpus files differ from Rust (`r23BodyDiffs`): MISSING_DEPENDENCY_* of the JDK-less test classpath, and range-less NO_ELSE_IN_WHEN / VARIABLE_EXPECTED in Java text read as Kotlin (`@Nonnull(when = When.MAYBE)`) and PSI recovery tests | `TestChecksVisitAssignmentInExpressionContext` (fails without the fix) |
 
 Upstream check: `TestPSITestData` compares the Go tree with kotlinc's dumps for every file of
 `compiler/psi/psi-impl/testData/psi`. Go matches **680/680** (R3 normalized). The Rust ktrs
@@ -975,6 +977,56 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
   `not_implemented`, `context_parameters`, `property_accessors`, `repeatable_annotations`,
   `extension_shadowed`, `multiple_defaults`, `jvm_serializable_lambda`; then the fair
   all-checker benchmark.
+
+## Phase 8, part 2b-3 result: every checker, the fair benchmark, R22 and R23
+
+- **Scope.** The last 33 Rust checker files: `inline_functions` (inline declarations and
+  properties, reified type parameters, the inline body checks with `@PublishedApi` effective
+  visibility, less visible types in inline signatures), `conflicts`, `opt_in`,
+  `annotation_target` with `targets`, `overrides`, `implementation_mismatch`, `modifier`,
+  `jvm_declarations`, `jvm_annotations`, `jvm_expose_boxed`, `convention_calls` (NO_GET/SET_METHOD,
+  `for` loop conventions, destructuring, ASSIGNMENT_OPERATOR_SHOULD_RETURN_UNIT), `supertypes`,
+  `exposed_visibility`, `value_class`, `class_kinds`, `functions`, `contracts` (on the CONTRACTS
+  phase description), `upper_bound`, `small_checkers`, `type_parameter_graphs`, `class_variance`,
+  `annotation_class`, `annotation_arguments`, `type_in_lhs_of_callable_reference`,
+  `not_implemented`, `context_parameters`, `property_accessors`, `repeatable_annotations`,
+  `extension_shadowed`, `multiple_defaults`, `jvm_serializable_lambda`. **119/119 files, all 254
+  checkers of the Rust registry (`common.rs` + `jvm.rs`) in Go, 679 compared factories.**
+- **Oracle.** Test data 470/470, everyday + control-flow files 1,266/1,266, 283 test data files of
+  `contracts/`, `inline/`, `destructuringDeclarations/`, `controlStructures/`,
+  `operatorsOverloading/`, `reified/`, `publishedApi/`, `resolve/invoke/` 283/283, corpus
+  14,832/14,832 identical apart from the logged deviations (R18, R21, and R23 on 26 corpus and 2
+  test data files), 0 Go panics. The R13
+  normalization of the oracle also covers `UnexpectedTypeArguments { part_source: ... }` and
+  `Ambiguity([...])` error types (Go prints the kind and the qualifier without node ids; kotlinc's
+  readable text for these two is not matched yet).
+- **kotlinc deviations of the Rust checkers.** The Rust conformance baseline
+  (`conformance_baseline/checkers.txt`) lists 201 FN, 28 FP and 4 verdict lines against kotlinc's
+  test data markup. Fixed in Go: R22 (the UNCHECKED_CAST FP and the WRONG_NUMBER_OF_TYPE_ARGUMENTS
+  FN of `cast/bare/AsNestedBare.kt`) and R23 (the NO_SET_METHOD FN of `assigningAssignments.kt`).
+  Looked at and left: the LESS_VISIBLE_TYPE_ACCESS_IN_INLINE FP of
+  `inline/exposingPackagePrivateTypeInInternal.kt` (the qualifier of a Java static member; the
+  rule is not inferable from the test data without the upstream checker source, which is not
+  vendored) and the verdict of `jvm/inline/wrongInlineTarget.kt` (INLINE_FROM_HIGHER_PLATFORM
+  needs per-module JVM targets). The rest of the baseline is the backlog of the Go port.
+- **Speed** (everyday corpus, 1,186 files as one module, 10 iterations, 2 runs, Apple M6 12
+  cores; `TestChecksBench`, `TestPipelineBench` against `ktrs-oracle bench checks` / `bench
+  pipeline`, both with every checker):
+
+  | Measure | Go | Rust | Go/Rust |
+  |---|---|---|---|
+  | Checker stage (JVM checkers, `@Suppress`, severities; parallel) | 10.4-10.6 ms | 12.96-12.97 ms | 0.81x |
+  | Finishing only | 0.74-0.78 ms | 0.44-0.45 ms | 1.7x |
+  | Pipeline after parsing (header phases, bodies, checkers), one thread (`GOMAXPROCS=1`, `RAYON_NUM_THREADS=1`) | 222-227 ms | 147-151 ms | 1.5x |
+  | Same pipeline, parallel (12 threads) | 51.5-51.6 ms | 69.2 ms | 0.75x |
+  | For reference: bodies only (`TestBodiesBench`), sequential / parallel | 176 / 45 ms | 107 / 51 ms | 1.64x / 0.89x |
+
+  The sequential gap is body resolution (tower resolver, garbage collector; Phase 7 part 3b),
+  not the checkers. Go reports 5,712 diagnostics, Rust 5,711: the extra one is R23's
+  `compound_assignment_as_value.kt` (MISSING_DEPENDENCY_SUPERCLASS of the JDK-less classpath).
+- **Left (Phase 8).** `ktrs check` end to end in Go: the Gradle model and compilation loading of
+  `ktrs_project`, the sessions of a project, the text/JSON output with messages, the check cache;
+  the kotlinc backlog of the conformance baseline.
 
 ## Phase 5 (next): name resolution, type checker, and R3
 

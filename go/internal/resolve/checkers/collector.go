@@ -683,6 +683,13 @@ func (c *collector) visitChildren(a Arena, id sema.ExprId) {
 	case *hir.ResolvedQualifierExpr:
 		forEachChild(k, visit)
 		typeArgs(k.Q.TypeArgumentRefs)
+	case *hir.ErrorExpr:
+		forEachChild(k, visit)
+		// FirErrorExpression.acceptChildren visits nonExpressionElement too (R23: the Rust ktrs
+		// skips it, so `val a = m["k"] = v` misses NO_SET_METHOD).
+		if k.HasNonExpression && !k.NonExpression.IsDecl {
+			c.visitExpr(a, k.NonExpression.Expr)
+		}
 	default:
 		forEachChild(k, visit)
 	}
@@ -690,7 +697,7 @@ func (c *collector) visitChildren(a Arena, id sema.ExprId) {
 
 // forEachChild is the acceptChildren order of the checkers: body.ForEachChild with the resolved
 // receivers of calls, the `do`-`while` block before its condition and no non-expression element
-// of an error expression.
+// of an error expression (visitExprInner visits it after the other children).
 func forEachChild(kind hir.ExprKind, f func(sema.ExprId)) {
 	switch k := kind.(type) {
 	case *hir.Call:

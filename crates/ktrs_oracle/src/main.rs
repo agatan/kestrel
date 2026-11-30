@@ -286,6 +286,10 @@ fn run(args: &[String]) -> Result<(), String> {
             let iters: u64 = iters.parse().map_err(|e| format!("iterations: {e}"))?;
             w(&mut out, &body_dump::bench_checks(&list(cp)?, &list(files)?, iters)?)?;
         }
+        ["bench", "pipeline", iters, cp, files, mode] => {
+            let iters: u64 = iters.parse().map_err(|e| format!("iterations: {e}"))?;
+            w(&mut out, &body_dump::bench_pipeline(&list(cp)?, &list(files)?, iters, *mode == "par")?)?;
+        }
         ["bench", "bodies", iters, cp, files, mode] => {
             let iters: u64 = iters.parse().map_err(|e| format!("iterations: {e}"))?;
             w(&mut out, &body_dump::bench(&list(cp)?, &list(files)?, iters, *mode == "par")?)?;

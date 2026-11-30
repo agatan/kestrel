@@ -222,3 +222,51 @@ func ChecksBench(classpath, files []string, iters int) (check, finish time.Durat
 	n := time.Duration(max(iters, 1))
 	return totals[0] / n, totals[1] / n, count, nil
 }
+
+// PipelineBench times the analysis of `ktrs check` on the files as one module, like
+// `ktrs-oracle bench pipeline`: per iteration a fresh project (built untimed), then the header
+// phases, STATUS / IMPLICIT_TYPES / BODY_RESOLVE, the diagnostics of the phases and the checker
+// stage (CheckFiles). parallel false runs the sequential header phases and bodies; the caller
+// sets GOMAXPROCS to 1 for a single thread.
+func PipelineBench(classpath, files []string, iters int, parallel bool) (time.Duration, int, error) {
+	var mf []resolver.MemoryFile
+	for _, f := range files {
+		text, err := os.ReadFile(f)
+		if err != nil {
+			return 0, 0, err
+		}
+		mf = append(mf, resolver.MemoryFile{Name: f, Text: string(text)})
+	}
+	var total time.Duration
+	count := 0
+	settings := func(sema.SessionId) *checkers.DiagnosticSettings { return checkers.DefaultDiagnosticSettings }
+	for i := 0; i < iters; i++ {
+		m := resolver.MemoryModule{Name: "m", Files: mf, Language: resolver.DefaultLanguageVersionSettings()}
+		p, err := resolver.BuildMemoryProject([]resolver.MemoryModule{m}, classpath, resolver.HarnessOptions{Compiler: metadata.RustOracle, ParserRustOracleCompat: true})
+		if err != nil {
+			return 0, 0, err
+		}
+		tree := func(f sema.FileId) *syntax.Tree { return p.Trees[f.Idx()] }
+		// The garbage of the setup is not the pipeline's.
+		runtime.GC()
+		t := time.Now()
+		if parallel {
+			resolver.RunHeaderPhases(p.Resolver)
+		} else {
+			resolver.RunHeaderPhasesSequential(p.Resolver)
+		}
+		phase := body.CreatePhase(p.Resolver)
+		if r := body.Run(phase, parallel); len(r.Failures) > 0 {
+			return 0, 0, fmt.Errorf("body resolution: %v", r.Failures[0].Value)
+		}
+		var ids []sema.FileId
+		for _, f := range p.Resolver.Sessions[0].Sources.Files {
+			ids = append(ids, f.Id)
+		}
+		ds := p.Resolver.Sink.TakeSorted()
+		ds = append(ds, body.CollectDiagnostics(phase, ids)...)
+		count = len(checkers.CheckFiles(phase, tree, ids, settings, ds))
+		total += time.Since(t)
+	}
+	return total / time.Duration(max(iters, 1)), count, nil
+}
