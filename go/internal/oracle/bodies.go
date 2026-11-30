@@ -15,8 +15,10 @@ import (
 	"github.com/agatan/ktrs/go/internal/hir"
 	"github.com/agatan/ktrs/go/internal/jvm/metadata"
 	"github.com/agatan/ktrs/go/internal/resolve/body"
+	"github.com/agatan/ktrs/go/internal/resolve/dfa"
 	"github.com/agatan/ktrs/go/internal/resolve/resolver"
 	"github.com/agatan/ktrs/go/internal/sema"
+	"github.com/agatan/ktrs/go/internal/syntax"
 )
 
 // bodyIds are the arena ids printed in the texts of error types.
@@ -257,16 +259,69 @@ func BodiesOf(classpath []string, file string) (string, error) {
 		dumpBody(&sb, b)
 	}
 	sb.WriteString("diagnostics\n")
+	tree := p.Trees[fileId.Idx()]
 	for _, d := range body.CollectDiagnostics(phase, []sema.FileId{fileId}) {
-		// Ranges need the positioning strategies of the checkers (not compared here): the source
-		// node and the positioning are.
-		args := make([]string, len(d.Args))
-		for i, a := range d.Args {
-			args[i] = escapeArg(a)
-		}
-		fmt.Fprintf(&sb, "%s %s %s %s [%s]\n", d.Factory, dumpSource(d.Source), dumpPositioning(d.Positioning), severityNames[d.Severity], strings.Join(args, "|"))
+		sb.WriteString(diagnosticLine(d, tree))
 	}
+	dumpCfa(&sb, phase, fileId, s.Sources.Files[0], tree)
 	return sb.String(), nil
+}
+
+// diagnosticLine is `<factory> <source> <positioning> <severity> [args] @<range>` (`@-`: not
+// shown, the element ends in a syntax error or has no source).
+func diagnosticLine(d resolver.Diagnostic, tree *syntax.Tree) string {
+	args := make([]string, len(d.Args))
+	for i, a := range d.Args {
+		args[i] = escapeArg(a)
+	}
+	r := "-"
+	if a, b, ok := d.Range(tree); ok {
+		r = fmt.Sprintf("%d-%d", a, b)
+	}
+	return fmt.Sprintf("%s %s %s %s [%s] @%s\n", d.Factory, dumpSource(d.Source), dumpPositioning(d.Positioning), severityNames[d.Severity], strings.Join(args, "|"), r)
+}
+
+// dumpCfa is the cfa section: the diagnostics of the control-flow analyses (sorted, without
+// duplicates), then the initialization facts of the file's top-level properties and of its
+// non-local classes: `init <owner> [<definitely assigned>] <dead end>`.
+func dumpCfa(sb *strings.Builder, phase *body.Phase, fileId sema.FileId, file *hir.File, tree *syntax.Tree) {
+	sb.WriteString("cfa\n")
+	var lines []string
+	for _, d := range phase.CfaDiagnostics(fileId) {
+		lines = append(lines, diagnosticLine(d, tree))
+	}
+	slices.Sort(lines)
+	for _, l := range slices.Compact(lines) {
+		sb.WriteString(l)
+	}
+	type owner struct {
+		name  string
+		owner body.InitializationOwner
+	}
+	owners := []owner{{"file", body.InitializationOwner{IsFile: true}}}
+	for i := range file.Arena.Decls {
+		if _, ok := file.Arena.Decls[i].Kind.(*hir.ClassDecl); ok {
+			owners = append(owners, owner{fmt.Sprintf("class %d", i), body.InitializationOwner{Class: dfa.DeclKey{Decl: sema.DeclId(i + 1)}}})
+		}
+	}
+	for _, o := range owners {
+		facts, ok := phase.PropertyInitialization(fileId, o.owner)
+		if !ok {
+			continue
+		}
+		assigned := make([]string, len(facts.DefinitelyAssigned))
+		for i, d := range facts.DefinitelyAssigned {
+			assigned[i] = fmt.Sprint(d.Idx())
+		}
+		deadEnd := "-"
+		switch facts.DeadEnd {
+		case body.DeadEndEnter:
+			deadEnd = "enter"
+		case body.DeadEndAfter:
+			deadEnd = fmt.Sprintf("after %d", facts.After.Idx())
+		}
+		fmt.Fprintf(sb, "init %s [%s] %s\n", o.name, strings.Join(assigned, ","), deadEnd)
+	}
 }
 
 // CompareBodies dumps the files in Go and in the Rust oracle: the number of blocks, the

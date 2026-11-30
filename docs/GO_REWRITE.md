@@ -821,6 +821,48 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
 - **Left (Phase 7).** Part 3c: the analyses of `body/cfa` and the body checkers with the
   positioning strategies; the two open differences and the two crashes above.
 
+## Phase 7, part 3c result: control-flow analyses, positioning strategies, parallel speed
+
+- **Scope.** The analyses of `body/cfa` (`body/cfa.go`, `cfainfo.go`, `cfainitialization.go`,
+  `cfachecks.go`: local variable and member/top-level property initialization with the
+  initialization facts for MUST_BE_INITIALIZED, function return, tailrec, enum companion and
+  enum entry initialization, opaque initializers replayed for their owner's graph) replace the
+  part 3b hooks; the language features `ProperUninitializedEnumEntryAccessAnalysis` (2.1) and
+  `FixedUninitializedEnumCompanionCheck` (2.4) join `LanguageFeature`. The positioning
+  strategies of `checkers/positioning.rs` are ported in full (`resolver/positioning.go`, every
+  `SourceElementPositioningStrategies` entry of the factory table): diagnostics of every factory
+  now have a range.
+- **Oracle.** The `bodies` dump gains the range of every diagnostic (`@start-end`, `@-` when the
+  strategy hides it) and a `cfa` section: the control-flow diagnostics with their ranges, sorted,
+  and the initialization facts of the file and of its non-local classes. Test data 470/470 and
+  corpus 14,832/14,832 identical (the three deviations below logged), 0 Go panics; 80 test data
+  files chosen for their control-flow diagnostics (UNINITIALIZED_VARIABLE, VAL_REASSIGNMENT,
+  NO_RETURN_IN_FUNCTION_WITH_BLOCK_BODY, tailrec, enum entries) identical too.
+  `TestCfaDiagnostics` covers each analysis, `TestEveryStrategyMarksEveryNode` every strategy on
+  every node kind of a sample file.
+- **The two open differences.** `baz.qux` with a `@LowPriorityInOverloadResolution` property
+  `baz` and an object `baz` (`lowPriorityTopLevelValAndObject.kt`): `TowerLevelHandler` looks up
+  the objects of a level unless the best candidate stops the resolution; the Go port wrote
+  `ProcessResult.plus` as `r = r || processObjectsByName(...)`, which skipped the objects once a
+  property was found. A Go bug: Rust and kotlinc resolve the object. `psi/DynamicSoftKeyword.kt`
+  (a class with a `dynamic` supertype): kotlinc's `transformDelegatedConstructorCall` takes the
+  constructed type only from a class-like, non-error super type ref, so the super call is
+  erroneous without a diagnostic (the kotlinc 2.4.0 CLI reports nothing for it); Go follows
+  kotlinc (R21; Rust reports INVISIBLE_REFERENCE of `Nothing`'s constructor). `openBodyDiffs` is
+  empty; `deviationBodyDiffs` lists R18 (two files) and R21.
+- **Speed.** The mutex profile of the parallel `TestBodiesBench` showed 14 s of waiting over 21
+  runs on one lock: the class lookup memo of a session (`Resolver.ClassLike`, ~900k calls per body
+  phase, behind an `RWMutex`). Class and package lookups now probe a lock-free open-addressing
+  table (`resolver/memo.go`: packed `(key+1)<<32 | value` slots, inserts under a mutex that
+  replaces the table when half full; `TestIdMemo` with `-race`), the callable memo is a
+  `sync.Map` (a `sync.Map` for the class memo too cost 5% sequentially). Waiting fell to 0.49 s;
+  the rest is the interners and member scope caches. Everyday corpus, 10 iterations, with the
+  control-flow analyses: parallel Go 55 ms vs Rust 51 ms (1.08x; before: 111-114 ms, 2.2x),
+  sequential Go 179-181 ms vs Rust 107 ms (1.68x; the analyses add ~5 ms). The sequential gap is
+  the tower resolver and the garbage collector (part 3b).
+- **Left (Phase 7).** The body checkers that read these results (MUST_BE_INITIALIZED and the
+  expression/declaration checkers of `checkers/`), and the sequential speed.
+
 ## Phase 5 (next): name resolution, type checker, and R3
 
 1. Port the rest of `ktrs_resolve` and `ktrs_semantic` on the HIR: part 2 is the Java facade

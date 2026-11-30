@@ -81,6 +81,8 @@ const (
 	ForbidAnnotationsTypeArgumentsAndParenthesesForPackageQualifier
 	IntrinsicConstEvaluation
 	NameBasedDestructuring
+	ProperUninitializedEnumEntryAccessAnalysis
+	FixedUninitializedEnumCompanionCheck
 	featureCount
 )
 
@@ -113,7 +115,8 @@ func (f LanguageFeature) SinceVersion() (LanguageVersion, bool) {
 	case ElvisInferenceImprovementsIn21, ImprovedExhaustivenessChecksIn21, CheckLambdaAgainstTypeVariableContradictionInResolution,
 		CorrectSpecificityCheckForSignedAndUnsigned, ImprovedVarianceInCst, AvoidApproximationOfRecursiveCapturedTypesWithNoReason,
 		InferenceEnhancementsIn21, StricterConstraintIncorporationRecursionDetector, ForkIsNotSuccessfulWhenNoBranchIsSuccessful,
-		ConsiderForkPointsWhenCheckingContradictions, ImprovedCapturedTypeApproximationInInference, PCLAEnhancementsIn21:
+		ConsiderForkPointsWhenCheckingContradictions, ImprovedCapturedTypeApproximationInInference, PCLAEnhancementsIn21,
+		ProperUninitializedEnumEntryAccessAnalysis:
 		return Kotlin21, true
 	case CallableReferenceOverloadResolutionInLambda, DoNotRunSuspendConversionForLambdaReturnStatements, ForbidEnumEntryNamedEntries,
 		CapturedTypeApproximationReworked, FixationEnhancementsIn22:
@@ -126,7 +129,8 @@ func (f LanguageFeature) SinceVersion() (LanguageVersion, bool) {
 		ProperlyCheckUpperBoundsViolationsWhenCreatingFreshVariables, RefinedVarargConversionRulesForCallableReferences,
 		ChangedIntersectionWithRecursiveCapturedType, LexicographicVariableReadinessCalculation, DisableMaxTypeDepthFromInitialConstraints,
 		DiscriminateNothingAsNullabilityConstraintInInference, ReportUpperBoundViolatedInCallArgumentInteractions,
-		OverloadResolutionSpecificityForEnhancedJvmPrimitiveWrappers, ForbidGetSetValueWithTooManyParameters:
+		OverloadResolutionSpecificityForEnhancedJvmPrimitiveWrappers, ForbidGetSetValueWithTooManyParameters,
+		FixedUninitializedEnumCompanionCheck:
 		return Kotlin24, true
 	case FixesForIntersectionTypesIn25, EnhancementsOfSecondIncorporationKind25, CallCompletionRefinementsFor25, ExplicitContextArguments,
 		ForbidOperatorEqualsInEnumEntriesAndAnonymousObjects, ReportTypeVarianceConflictsInDnnAndFlexible, NameBasedDestructuring,

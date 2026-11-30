@@ -10,8 +10,10 @@
 //!   `e <kind> <source> <type> <callee>`, and `d <name> <type>` for every local declaration with
 //!   a callable symbol met on the way;
 //! - `diagnostics`, then the body diagnostics (`collect_diagnostics`):
-//!   `<factory> <source> <positioning> <severity> [args]` (ranges need the checkers'
-//!   positioning strategies, which the Go port does not have yet).
+//!   `<factory> <source> <positioning> <severity> [args] @<range>` (`@-`: not shown);
+//! - `cfa`, then the diagnostics of the control-flow analyses (sorted lines of the same form)
+//!   and the initialization facts `init <owner> [<definitely assigned>] <dead end>` of the
+//!   file (`file`) and of its non-local classes (`class <decl index>`).
 //!
 //! `<source>` is `<node>:<kind>` (`-` for none; kind `r` real, `i` implicit, else the desugaring
 //! as its Debug form); `<type>` the rendered type or `-`; `<callee>` the callee reference
@@ -139,6 +141,47 @@ fn return_type(c: CallableSymbol) -> String {
     ty(c.data().return_type.get().copied())
 }
 
+/// `<factory> <source> <positioning> <severity> [args] @<range>` (`@-`: not shown, the element
+/// ends in a syntax error or has no source).
+fn diagnostic_line(d: &ktrs_resolve::diagnostics::Diagnostic, tree: &ktrs_syntax::SyntaxTree) -> String {
+    let args: Vec<String> = d.args.iter().map(|a| a.replace('\\', "\\\\").replace('\n', "\\n")).collect();
+    let positioning = format!("{:?}", d.positioning).replace(' ', "");
+    let range = match d.range(tree) {
+        Some((a, b)) => format!("{a}-{b}"),
+        None => "-".into(),
+    };
+    format!("{} {} {positioning} {:?} [{}] @{range}\n", d.factory, source(d.source), d.severity, args.join("|"))
+}
+
+/// The `cfa` section: the diagnostics of the control-flow analyses (sorted, without duplicates),
+/// then the initialization facts of the file's top-level properties and of its non-local
+/// classes: `init <owner> [<definitely assigned>] <dead end>`.
+fn dump_cfa(out: &mut String, phase: &BodyPhase, file: ktrs_sema::hir::FileId, hir: &ktrs_sema::hir::HirFile, tree: &ktrs_syntax::SyntaxTree) {
+    use ktrs_resolve::body::cfa::DeadEnd;
+    out.push_str("cfa\n");
+    let mut lines: Vec<String> = phase.cfa_diagnostics(file).iter().map(|d| diagnostic_line(d, tree)).collect();
+    lines.sort();
+    lines.dedup();
+    out.extend(lines);
+    let mut owners: Vec<(String, ktrs_resolve::body::cfa::InitializationOwner)> = vec![("file".into(), None)];
+    for (i, d) in hir.decls.iter().enumerate() {
+        if matches!(d.kind, ktrs_sema::hir::DeclKind::Class(_) | ktrs_sema::hir::DeclKind::AnonymousObject(_)) {
+            let decl = ktrs_sema::hir::DeclId::new(i as u32);
+            owners.push((format!("class {}", decl.idx()), Some(ktrs_resolve::dfa::host::DeclKey { body: None, decl })));
+        }
+    }
+    for (name, owner) in owners {
+        let Some(facts) = phase.property_initialization(file, owner) else { continue };
+        let assigned: Vec<String> = facts.definitely_assigned.iter().map(|d| d.idx().to_string()).collect();
+        let dead_end = match facts.dead_end {
+            None => "-".to_string(),
+            Some(DeadEnd::Enter) => "enter".to_string(),
+            Some(DeadEnd::After(d)) => format!("after {}", d.idx()),
+        };
+        out.push_str(&format!("init {name} [{}] {dead_end}\n", assigned.join(",")));
+    }
+}
+
 /// See the module documentation.
 pub fn bodies(classpath: &[String], files: &[String]) -> Result<String, String> {
     let cp: Vec<std::path::PathBuf> = classpath.iter().map(std::path::PathBuf::from).collect();
@@ -177,13 +220,11 @@ pub fn bodies(classpath: &[String], files: &[String]) -> Result<String, String> 
             dump_body(&mut out, b);
         }
         out.push_str("diagnostics\n");
+        let tree = &p.trees[file.idx()];
         for d in ktrs_resolve::body::pipeline::collect_diagnostics(phase, &[file]) {
-            // Ranges need the positioning strategies of the checkers (not compared here): the
-            // source node and the positioning are.
-            let args: Vec<String> = d.args.iter().map(|a| a.replace('\\', "\\\\").replace('\n', "\\n")).collect();
-            let positioning = format!("{:?}", d.positioning).replace(' ', "");
-            out.push_str(&format!("{} {} {positioning} {:?} [{}]\n", d.factory, source(d.source), d.severity, args.join("|")));
+            out.push_str(&diagnostic_line(&d, tree));
         }
+        dump_cfa(&mut out, phase, file, &session.sources.files[0], tree);
     }
     Ok(out)
 }

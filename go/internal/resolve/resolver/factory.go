@@ -1,8 +1,7 @@
 package resolver
 
-// Port of checkers/factory.rs (the factory table is generated: factory_table_gen.go) and of the
-// positioning strategies of checkers/positioning.rs the ported phases use
-// (SourceElementPositioningStrategies over the ktrs CST).
+// Port of checkers/factory.rs (the factory table is generated: factory_table_gen.go); the
+// positioning strategies are in positioning.go.
 
 import (
 	"fmt"
@@ -87,39 +86,6 @@ func FindFactory(name string) (*Factory, bool) {
 
 // AllFactories are all factories, sorted by name.
 func AllFactories() []Factory { return factories }
-
-// markStrategy is checkers::positioning::mark: the range of a strategy, false when the element
-// is invalid (it ends in a syntax error).
-func markStrategy(tree *syntax.Tree, node syntax.NodeID, s Strategy, view TreeView) (uint32, uint32, bool) {
-	switch s {
-	case StrategyCommas:
-	default:
-		if HasSyntaxErrors(tree, node, view) {
-			return 0, 0, false
-		}
-	}
-	switch s {
-	case StrategyWholeElement:
-		a, b := MarkElement(tree, node)
-		return a, b, true
-	case StrategyImportLastButOneName:
-		target := node
-		if r, ok := importedReference(tree, node); ok && tree.Kind(r) == syntax.DOT_QUALIFIED_EXPRESSION {
-			if rcv := childNodes(tree, r); len(rcv) > 0 && tree.Kind(rcv[0]) == syntax.DOT_QUALIFIED_EXPRESSION {
-				if sel, ok := strategySelector(tree, rcv[0]); ok {
-					target = sel
-				}
-			}
-		}
-		a, b := MarkElement(tree, target)
-		return a, b, true
-	}
-	if tokens, ok := modifierStrategyTokens[s]; ok {
-		a, b := markModifierSet(tree, node, tokens)
-		return a, b, true
-	}
-	panic(fmt.Sprintf("resolver: positioning strategy %v is not ported yet (checkers/positioning.rs)", s))
-}
 
 // strategySelector is P.selector: the child after the dot of a qualified expression.
 func strategySelector(tree *syntax.Tree, n syntax.NodeID) (syntax.NodeID, bool) {

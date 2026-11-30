@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -264,5 +265,39 @@ fun test(): Int = baz.qux
 		if f == "UNRESOLVED_REFERENCE" || f == "RETURN_TYPE_MISMATCH" {
 			t.Errorf("%s: baz.qux did not resolve through object baz", f)
 		}
+	}
+}
+
+// The control-flow analyses run when their graphs are completed (body/cfa): one case per
+// analysis, with the factories kotlinc reports.
+func TestCfaDiagnostics(t *testing.T) {
+	for _, c := range []struct {
+		name, source string
+		want         []string
+	}{
+		{"uninitialized local", `fun f(): Int { val x: Int; return x }`, []string{"UNINITIALIZED_VARIABLE"}},
+		{"val reassignment", `fun f() { val x: Int; x = 1; x = 2 }`, []string{"VAL_REASSIGNMENT"}},
+		{"captured initialization", `fun f() { val x: Int; run2 { x = 1 } }
+fun run2(g: () -> Unit) = g()`, []string{"CAPTURED_VAL_INITIALIZATION"}},
+		{"no return", `fun f(b: Boolean): Int { if (b) return 1 }`, []string{"NO_RETURN_IN_FUNCTION_WITH_BLOCK_BODY"}},
+		{"tailrec", `tailrec fun f(n: Int): Int = if (n == 0) 0 else 1 + f(n - 1)`, []string{"NON_TAIL_RECURSIVE_CALL", "NO_TAIL_CALLS_FOUND"}},
+		{"member property", `class C { val x: Int; val y = x + 1; init { x = 1 } }`, []string{"UNINITIALIZED_VARIABLE"}},
+		{"enum entry", `enum class E(val v: Int) { A(B.v), B(1) }`, []string{"UNINITIALIZED_ENUM_ENTRY"}},
+		{"enum companion", `enum class E { A; val x = foo; companion object { val foo = 1 } }`, []string{"UNINITIALIZED_ENUM_COMPANION"}},
+		{"fine", `fun f(b: Boolean): Int { val x: Int; if (b) x = 1 else x = 2; return x }`, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			p, phase := resolveSource(t, c.source)
+			var got []string
+			for _, d := range phase.CfaDiagnostics(p.Resolver.Sessions[0].Sources.Files[0].Id) {
+				got = append(got, d.Factory)
+			}
+			slices.Sort(got)
+			want := slices.Clone(c.want)
+			slices.Sort(want)
+			if !slices.Equal(got, want) {
+				t.Errorf("got %v, want %v", got, want)
+			}
+		})
 	}
 }
