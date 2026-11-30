@@ -100,18 +100,19 @@ func lineCol(text []byte, offset int) (int, int) {
 }
 
 // typeCheck resolves the sessions selected by analyze (over their dependencies): their reports
-// by session index (nil for the others). An error is a failure of the analysis (reported).
-func typeCheck(p *project.Project, jdk string, analyze []bool, parsed map[string]*syntax.Tree, stderr io.Writer) ([]*SessionReport, error) {
+// by session index (nil for the others) and the resolution for the type-resolution lint (nil
+// when no session is analyzed). An error is a failure of the analysis (reported).
+func typeCheck(p *project.Project, jdk string, analyze []bool, parsed map[string]*syntax.Tree, stderr io.Writer) ([]*SessionReport, *typedAnalysis, error) {
 	n := len(p.Sessions)
 	fresh := make([]*SessionReport, n)
 	if !slices.Contains(analyze, true) {
-		return fresh, nil
+		return fresh, nil, nil
 	}
 	t0 := time.Now()
 	restricted, original := project.RestrictSessions(p, analyze)
 	a, err := Load(restricted, parsed, jdk)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	classes := 0
 	for _, s := range a.Resolver.Sessions {
@@ -131,7 +132,8 @@ func typeCheck(p *project.Project, jdk string, analyze []bool, parsed map[string
 	t2 := time.Now()
 	sessionOf := func(f sema.FileId) int { return a.Files[f.Idx()].Session }
 	var ds []resolver.Diagnostic
-	for _, d := range r.Sink.TakeSorted() {
+	header := r.Sink.TakeSorted()
+	for _, d := range header {
 		if analyzed[sessionOf(d.File)] {
 			ds = append(ds, d)
 		}
@@ -163,7 +165,7 @@ func typeCheck(p *project.Project, jdk string, analyze []bool, parsed map[string
 			fresh[original[i]] = rep
 		}
 	}
-	return fresh, nil
+	return fresh, newTypedAnalysis(a, phase, header, b.Failures), nil
 }
 
 // sessionReports is what every session of a contributes to the report, like kotlinc's message

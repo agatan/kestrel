@@ -1,7 +1,7 @@
 // Package cli is the Go port of the ktrs command line (crates/ktrs/src/lib.rs): the same
 // commands, flags, exit codes and output contracts. Commands whose pipeline is not ported yet
 // exit 2 with a reason on stderr (C5: a ktrs failure is never a silent pass); `ktrs check`
-// type-checks (internal/check) and reports the lint as not ported unless --types-only.
+// type-checks and lints (internal/check), `ktrs lint` lints without type resolution.
 package cli
 
 import (

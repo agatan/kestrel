@@ -10,8 +10,8 @@
 #   sig        signature edit of Rule.kt.report (2 measured runs per round: edit, revert)
 # The cache key includes the executable, so warm scenarios start each round with an unmeasured
 # cold run of that binary. Fails on exit codes other than 0/1 (findings).
-# KTRS_CHECK_ARGS adds arguments to every `ktrs check` (e.g. --types-only to compare with the Go
-# ktrs, which has no lint yet); the Go ktrs keeps its cache in build/ktrs/go-cache.
+# KTRS_CHECK_ARGS adds arguments to every `ktrs check` (e.g. --types-only for the type check
+# alone); the Go ktrs keeps its cache in build/ktrs/go-cache.
 # Usage: bench.sh <workload> <scenario> <rounds> <label>=<binary>... (summarize with stats.py)
 set -u
 w=$1; sc=$2; rounds=$3; shift 3

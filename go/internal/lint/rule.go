@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/agatan/ktrs/go/internal/semantic"
 	"github.com/agatan/ktrs/go/internal/syntax"
 )
 
@@ -104,7 +105,15 @@ type FileContext struct {
 	leafBuf []syntax.NodeID
 	// longestLine is the UTF-16 length of the longest line of the file, -1 until computed.
 	longestLine int
+	// semantic is the file's semantic model (hasSemantic false without type resolution).
+	semantic    semantic.Semantic
+	hasSemantic bool
+	// serial identifies the linted file (script rules cache per-file state by it).
+	serial uint64
 }
+
+// Semantic is the file's semantic model (false: no type resolution).
+func (c *FileContext) Semantic() (semantic.Semantic, bool) { return c.semantic, c.hasSemantic }
 
 // lineLeaves is leavesOnLine20.dropTrailingEolComment() of n, valid until the next call.
 func (c *FileContext) lineLeaves(n syntax.NodeID) []syntax.NodeID {

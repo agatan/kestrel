@@ -3,12 +3,14 @@ package lint
 import (
 	"bytes"
 	"fmt"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 
+	"github.com/agatan/ktrs/go/internal/semantic"
 	"github.com/agatan/ktrs/go/internal/syntax"
 )
 
@@ -53,6 +55,13 @@ type Issue struct {
 	Severity                         Severity
 	// AutoCorrected: suppressed with reason "Auto correct" (does not fail the build).
 	AutoCorrected bool
+	// Signature is detekt's Entity.signature of the finding's element (baseline ids).
+	Signature string
+}
+
+// BaselineID is detekt's Issue.baselineId: <rule>:<file name>:<signature>.
+func (i *Issue) BaselineID() string {
+	return i.Rule + ":" + filepath.Base(i.Path) + ":" + i.Signature
 }
 
 type pathFilter struct{ includes, excludes []*Glob }
@@ -118,6 +127,13 @@ type configuredRule struct {
 	aliases           []string
 	// autocorrect: the rule's autoCorrect (default false), not disabled by its rule set.
 	autocorrect bool
+	// ignoreAnnotated is detekt's AnnotationSuppressor: the rule's `ignoreAnnotated`
+	// (annotation names or fully qualified name globs); findings under code annotated with one
+	// are dropped.
+	ignoreAnnotated []*JavaRegex
+	// ignoreFunction is detekt's FunctionSuppressor: findings under the definition of a
+	// matching function are dropped.
+	ignoreFunction []functionMatcher
 }
 
 // Engine runs the configured rules over files (detekt's Analyzer).
@@ -127,60 +143,129 @@ type Engine struct {
 	base    string
 	// Autocorrect: produce the edits of correctable findings (--auto-correct).
 	Autocorrect bool
+	// Signatures: compute the issues' Signature (detekt baselines; off: empty).
+	Signatures bool
 	// ParserRustOracleCompat parses with syntax.Parser.RustOracleCompat: the Rust ktrs's known
 	// parser deviations from kotlinc (error recovery), for the differential lint tests only.
 	ParserRustOracleCompat bool
-	// Unsupported lists the active rules and configuration features of the Rust port that the
-	// Go port does not implement yet: their findings are missing from the results.
+	// Unsupported lists the active rules of the Rust port that the Go port does not implement:
+	// their findings are missing from the results.
 	Unsupported []string
+	// typeResolution is detekt's --analysis-mode full: rules requiring types are instantiated.
+	typeResolution bool
 }
 
 // NewEngine instantiates the active rules of providers (detekt RuleDescriptor.getRules: a
 // rule runs if its rule set is active and the rule's `active` is true). Rules that need types
 // do not run (detekt's --analysis-mode light).
 func NewEngine(providers []Provider, config *Config, base string) (*Engine, error) {
-	e := &Engine{base: base}
+	return newEngine(providers, config, base, false)
+}
+
+// NewEngineWithTypes is NewEngine in detekt's --analysis-mode full (Gradle tasks with a
+// classpath, e.g. detektMain): rules requiring types run too, on files linted with
+// LintWithSemantic.
+func NewEngineWithTypes(providers []Provider, config *Config, base string) (*Engine, error) {
+	return newEngine(providers, config, base, true)
+}
+
+// TypeResolution: the engine runs the rules requiring types.
+func (e *Engine) TypeResolution() bool { return e.typeResolution }
+
+// TypeAwareRuleCount is the number of active rules that need type resolution.
+func (e *Engine) TypeAwareRuleCount() int {
+	n := 0
+	for i := range e.rules {
+		if e.rules[i].meta.RequiresTypes {
+			n++
+		}
+	}
+	return n
+}
+
+func newEngine(providers []Provider, config *Config, base string, typeResolution bool) (*Engine, error) {
+	e := &Engine{base: base, typeResolution: typeResolution}
 	for i := range providers {
 		p := &providers[i]
-		if p.Meta.RequiresTypes {
-			continue
-		}
-		setCfg := config.Sub(p.Meta.RuleSet)
-		if !setCfg.Bool("active", true) {
-			continue
-		}
-		cfg := setCfg.Sub(p.Meta.ID)
-		if !cfg.Bool("active", p.Meta.ActiveByDefault) {
+		if p.Meta.RequiresTypes && !typeResolution {
 			continue
 		}
 		if p.Create == nil {
-			e.Unsupported = append(e.Unsupported, p.Meta.RuleSet+">"+p.Meta.ID)
+			// Reported only when the rule is active.
+			setCfg := config.Sub(p.Meta.RuleSet)
+			if setCfg.Bool("active", true) && setCfg.Sub(p.Meta.ID).Bool("active", p.Meta.ActiveByDefault) {
+				e.Unsupported = append(e.Unsupported, p.Meta.RuleSet+">"+p.Meta.ID)
+			}
 			continue
 		}
-		meta := &p.Meta
-		rule, err := p.Create(meta, cfg)
-		if err != nil {
+		if err := e.configure(&p.Meta, config, nil, func(cfg *Config) (Rule, error) { return p.Create(&p.Meta, cfg) }); err != nil {
 			return nil, err
 		}
-		r := configuredRule{meta: meta, rule: rule}
-		if r.filter, err = e.filters.of(cfg); err != nil {
-			return nil, err
-		}
-		if r.setFilter, err = e.filters.of(setCfg); err != nil {
-			return nil, err
-		}
-		r.severity = parseSeverity(cfg.String("severity", setCfg.String("severity", "error")))
-		r.aliases = cfg.StringList("aliases", nil)
-		r.autocorrect = cfg.Bool("autoCorrect", false) && setCfg.Bool("autoCorrect", true)
-		// detekt's AnnotationSuppressor and FunctionSuppressor are not ported yet.
-		for _, key := range []string{"ignoreAnnotated", "ignoreFunction"} {
-			if len(cfg.StringList(key, nil)) > 0 {
-				e.Unsupported = append(e.Unsupported, p.Meta.RuleSet+">"+p.Meta.ID+">"+key)
-			}
-		}
-		e.rules = append(e.rules, r)
 	}
 	return e, nil
+}
+
+// AddCustomRules adds custom rules (ktrs-rules.yml, scripts), configured like the others: the
+// detekt configuration of the rule over the rule's own settings. Rules that need types are
+// skipped without type resolution.
+func (e *Engine) AddCustomRules(custom []CustomRule, config *Config) error {
+	for i := range custom {
+		c := &custom[i]
+		if c.Meta.RequiresTypes && !e.typeResolution {
+			continue
+		}
+		if err := e.configure(&c.Meta, config, c.Defaults, c.Create); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// configure instantiates the rule of meta if its rule set is active and the rule's `active`
+// is true (detekt RuleDescriptor.getRules).
+func (e *Engine) configure(meta *RuleMeta, config, defaults *Config, create func(cfg *Config) (Rule, error)) error {
+	setCfg := config.Sub(meta.RuleSet)
+	if !setCfg.Bool("active", true) {
+		return nil
+	}
+	cfg := setCfg.Sub(meta.ID)
+	if defaults != nil {
+		cfg = &Config{layers: append(slices.Clone(cfg.layers), defaults.layers...), parent: setCfg}
+	}
+	if !cfg.Bool("active", meta.ActiveByDefault) {
+		return nil
+	}
+	rule, err := create(cfg)
+	if err != nil {
+		return err
+	}
+	r := configuredRule{meta: meta, rule: rule}
+	if r.filter, err = e.filters.of(cfg); err != nil {
+		return err
+	}
+	if r.setFilter, err = e.filters.of(setCfg); err != nil {
+		return err
+	}
+	// detekt computeSeverity: rule, then rule set, then error.
+	r.severity = parseSeverity(cfg.String("severity", setCfg.String("severity", "error")))
+	r.aliases = cfg.StringList("aliases", nil)
+	r.autocorrect = cfg.Bool("autoCorrect", false) && setCfg.Bool("autoCorrect", true)
+	for _, g := range cfg.StringList("ignoreAnnotated", nil) {
+		re, err := fullyQualifiedNameGlobRegex(meta, "ignoreAnnotated", g)
+		if err != nil {
+			return err
+		}
+		r.ignoreAnnotated = append(r.ignoreAnnotated, re)
+	}
+	for _, g := range cfg.StringList("ignoreFunction", nil) {
+		m, ok := functionMatcherFromSignature(g)
+		if !ok {
+			return invalidConfig(meta, "ignoreFunction", fmt.Sprintf("malformed function signature %q", g))
+		}
+		r.ignoreFunction = append(r.ignoreFunction, m)
+	}
+	e.rules = append(e.rules, r)
+	return nil
 }
 
 func (e *Engine) RuleCount() int { return len(e.rules) }
@@ -205,17 +290,27 @@ type scratch struct {
 
 // Lint lints one parsed file.
 func (e *Engine) Lint(path string, tree *syntax.Tree) []Issue {
-	return e.lint(new(scratch), path, tree)
+	return e.lint(new(scratch), path, tree, nil)
 }
 
-func (e *Engine) lint(s *scratch, path string, tree *syntax.Tree) []Issue {
+// LintWithSemantic lints one parsed file with its semantic model (tree must be the tree the
+// model was built on; nil: rules requiring types are skipped for this file).
+func (e *Engine) LintWithSemantic(path string, tree *syntax.Tree, backend semantic.Backend) []Issue {
+	return e.lint(new(scratch), path, tree, backend)
+}
+
+func (e *Engine) lint(s *scratch, path string, tree *syntax.Tree, backend semantic.Backend) []Issue {
 	rel := e.relative(path)
 	text := tree.Text()
 	s.kinds.build(tree)
 	kinds := &s.kinds
 	suppressions := BuildSuppressions(tree, kinds)
 	ctx := &s.ctx
-	*ctx = FileContext{Path: path, RelPath: rel, Tree: tree, kinds: kinds, findings: ctx.findings[:0], kdocs: ctx.kdocs, lineBuf: ctx.lineBuf, kdocArena: ctx.kdocArena[:0], leafBuf: ctx.leafBuf[:0], longestLine: -1}
+	*ctx = FileContext{Path: path, RelPath: rel, Tree: tree, kinds: kinds, findings: ctx.findings[:0], kdocs: ctx.kdocs, lineBuf: ctx.lineBuf, kdocArena: ctx.kdocArena[:0], leafBuf: ctx.leafBuf[:0], longestLine: -1,
+		serial: fileSerials.Add(1)}
+	if backend != nil {
+		ctx.semantic, ctx.hasSemantic = semantic.Semantic{B: backend}, true
+	}
 	clear(ctx.kdocs)
 	ignored := s.ignored[:0]
 	for i := range e.filters.filters {
@@ -229,9 +324,14 @@ func (e *Engine) lint(s *scratch, path string, tree *syntax.Tree) []Issue {
 		if (r.setFilter >= 0 && ignored[r.setFilter]) || (r.filter >= 0 && ignored[r.filter]) {
 			continue
 		}
+		if r.meta.RequiresTypes && backend == nil {
+			continue
+		}
 		if suppressions.IsSuppressed(tree, syntax.RootNode, r.meta.ID, r.meta.RuleSet, r.aliases) {
 			continue
 		}
+		// Built on the first finding of a rule with ignoreAnnotated (it reads the imports).
+		var excluder *annotationExcluder
 		ctx.current = r.meta
 		// --auto-correct off wraps the config in detekt's DisabledAutoCorrectConfig.
 		ctx.Autocorrect = e.Autocorrect && r.autocorrect
@@ -239,6 +339,37 @@ func (e *Engine) lint(s *scratch, path string, tree *syntax.Tree) []Issue {
 		r.rule.Check(ctx)
 		for _, f := range ctx.findings {
 			if suppressions.IsSuppressed(tree, f.Element, r.meta.ID, r.meta.RuleSet, r.aliases) {
+				continue
+			}
+			// detekt buildSuppressors: the finding's element or an element around it is annotated
+			// with an ignoreAnnotated annotation, or lies in the definition of an ignoreFunction
+			// function.
+			if len(r.ignoreAnnotated) > 0 {
+				if excluder == nil {
+					excluder = newAnnotationExcluder(tree, func(name string) bool {
+						for _, x := range r.ignoreAnnotated {
+							if x.Matches(name) {
+								return true
+							}
+						}
+						return false
+					})
+				}
+				if aroundElement(tree, f.Element, func(n syntax.NodeID) bool { return excluder.shouldExclude(tree, ctx.semantic, ctx.hasSemantic, n) }) {
+					continue
+				}
+			}
+			if len(r.ignoreFunction) > 0 && aroundElement(tree, f.Element, func(n syntax.NodeID) bool {
+				if tree.Kind(n) != syntax.FUN {
+					return false
+				}
+				for i := range r.ignoreFunction {
+					if r.ignoreFunction[i].matchesDeclaration(tree, ctx.semantic, ctx.hasSemantic, n) {
+						return true
+					}
+				}
+				return false
+			}) {
 				continue
 			}
 			if !linesBuilt {
@@ -255,10 +386,16 @@ func (e *Engine) lint(s *scratch, path string, tree *syntax.Tree) []Issue {
 				// the suppress reason "Auto correct".
 				AutoCorrected: f.Correctable && ctx.Autocorrect,
 			})
+			if e.Signatures {
+				issues[len(issues)-1].Signature = fullSignature(tree, f.Element, filepath.Base(path))
+			}
 		}
 	}
 	return issues
 }
+
+// fileSerials numbers the linted files (FileContext.serial).
+var fileSerials atomic.Uint64
 
 // Source is a file to lint.
 type Source struct {
@@ -290,7 +427,7 @@ func (e *Engine) LintFiles(files []Source) ([]Issue, error) {
 					errs[n] = fmt.Errorf("%s: %w", f.Path, err)
 					continue
 				}
-				results[n] = e.lint(s, f.Path, &s.tree)
+				results[n] = e.lint(s, f.Path, &s.tree, nil)
 			}
 		}()
 	}
@@ -302,18 +439,7 @@ func (e *Engine) LintFiles(files []Source) ([]Issue, error) {
 		}
 		issues = append(issues, results[n]...)
 	}
-	slices.SortStableFunc(issues, func(a, b Issue) int {
-		if c := strings.Compare(a.Path, b.Path); c != 0 {
-			return c
-		}
-		if a.Start != b.Start {
-			if a.Start < b.Start {
-				return -1
-			}
-			return 1
-		}
-		return strings.Compare(a.Rule, b.Rule)
-	})
+	SortIssues(issues)
 	return issues, nil
 }
 
@@ -365,4 +491,61 @@ func RestoreLineSeparators(original, normalized []byte) []byte {
 		return bytes.ReplaceAll(normalized, []byte("\n"), []byte("\r\n"))
 	}
 	return normalized
+}
+
+// aroundElement: pred holds for n or one of its ancestors.
+func aroundElement(t *syntax.Tree, n syntax.NodeID, pred func(syntax.NodeID) bool) bool {
+	if pred(n) {
+		return true
+	}
+	for a, ok := t.ParentOK(n); ok; a, ok = t.ParentOK(a) {
+		if pred(a) {
+			return true
+		}
+	}
+	return false
+}
+
+// Worker lints files one after another on one goroutine, reusing its buffers (an engine has one
+// worker per goroutine).
+type Worker struct {
+	e *Engine
+	s scratch
+}
+
+// NewWorker is a worker of e.
+func (e *Engine) NewWorker() *Worker {
+	w := &Worker{e: e}
+	w.s.parser.RustOracleCompat = e.ParserRustOracleCompat
+	return w
+}
+
+// LintText parses text (line separators normalized, a script for .kts) and lints it without a
+// semantic model.
+func (w *Worker) LintText(path string, text []byte) ([]Issue, error) {
+	if err := w.s.parser.ParseInto(&w.s.tree, NormalizeLineSeparators(text), syntax.EntryFor(path)); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return w.e.lint(&w.s, path, &w.s.tree, nil), nil
+}
+
+// LintTree lints a parsed file with its semantic model (nil: rules requiring types are skipped).
+func (w *Worker) LintTree(path string, tree *syntax.Tree, backend semantic.Backend) []Issue {
+	return w.e.lint(&w.s, path, tree, backend)
+}
+
+// SortIssues sorts issues like a lint run reports them: by path, offset and rule.
+func SortIssues(issues []Issue) {
+	slices.SortStableFunc(issues, func(a, b Issue) int {
+		if c := strings.Compare(a.Path, b.Path); c != 0 {
+			return c
+		}
+		if a.Start != b.Start {
+			if a.Start < b.Start {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(a.Rule, b.Rule)
+	})
 }

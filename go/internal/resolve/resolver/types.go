@@ -584,3 +584,9 @@ func (r *Resolver) AliasedAnnotationType(session sema.SessionId, fileIdx uint32,
 	t, ok := m[x]
 	return t, ok
 }
+
+// AnnotationClasses are the classes of the annotation calls of the non-local declarations of a
+// file, by annotation call (false: not resolved yet). Shared: never modify.
+func (r *Resolver) AnnotationClasses(session sema.SessionId, fileIdx uint32) (map[sema.ExprId]sema.ClassId, bool) {
+	return r.Session(session).annotationClasses[fileIdx].Get()
+}

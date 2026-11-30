@@ -17,5 +17,7 @@ ktrs_sema = { path = "../ktrs_sema" }
 ktrs_java = { path = "../ktrs_java" }
 ktrs_hir_builder = { path = "../ktrs_hir_builder" }
 ktrs_resolve = { path = "../ktrs_resolve" }
+ktrs_semantic = { path = "../ktrs_semantic" }
+ktrs_lint = { path = "../ktrs_lint" }
 rustc-hash = "2"
 mimalloc = { version = "0.1", default-features = false }

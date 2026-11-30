@@ -283,7 +283,7 @@ corpus files from memory.
 | AST accessors identical | | all 544 accessors: 14,832/14,832 corpus files, 63,000 mutants; navigation: 14,832 files (full run), 63,000 mutants | |
 | PSI test data identical to kotlinc | 229/680 | **680/680** | |
 | `ktrs-oracle bench parse` (one pass + load), whole process | 0.44 s, 51 MB max RSS | | |
-| `ktrs lint` on the corpus, end to end (161 default rules, all cores) | 0.27-0.30 s wall, 1.3 s user, 370-394 MB max RSS | not ported yet | |
+| `ktrs lint` on the corpus, end to end (161 default rules, all cores) | 0.27-0.30 s wall, 1.3 s user, 370-394 MB max RSS | ported (Phase 10; numbers in its sections) | |
 
 JVM layer (`ktrsdiff jvm-bench`): each pass opens the roots, reads every `.class` file
 (inflating jar entries) and decodes it completely: structure, every signature and descriptor,
@@ -1317,6 +1317,87 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
   `ignoreAnnotated`/`ignoreFunction`, baselines and signatures, detekt 1.x (the ktlint 0.50
   variants of `SpacingAroundColon` and `SpacingAroundParens` are ported and switch on with the
   1.x config marker), custom rules (`ktrs-rules.yml`), and the lint stage of `ktrs check`.
+
+## Phase 10, part 2c result: typed rules, detekt 1.x, baselines, custom rules, the lint of `ktrs check`
+
+- **Semantic model.** `internal/semantic` is `ktrs_semantic` (handles, symbol/type/call
+  information, the `Backend` interface and the rule-facing helpers); `internal/resolve/semantic`
+  is the resolver's `FileSemantic` (node maps of expressions, callees, declarations and type
+  references, calls with their argument mapping, smart casts, compiler diagnostics of the file).
+  `TestSemanticCorpusMatchRust` dumps every query on the corpus against `ktrs-oracle semantic`:
+  1,484/1,484 sampled files identical (the R24 file pinned).
+- **Typed rules.** All 93 typed detekt rules (`lint/typed*.go`), `ignoreAnnotated` and
+  `ignoreFunction` (detekt's annotation and function suppressors). Oracle
+  (`ktrs-oracle typed-lint`): the 4,522 snippets of the Rust typed rule tests, 4,522/4,522
+  identical (39,925 report lines), and the corpus resolved file by file, 1,484/1,484 identical
+  (48,294 lines; this covers rules without Rust tests).
+- **detekt 1.x** (`lint/detekt1.go`, the 1.23.8 and detekt-formatting default configs embedded):
+  renamed and split rules under their 1.x ids, threshold translation, the 1.x rule classes'
+  default aliases, `maxIssues`/weights/`excludeCorrectable`, the unported 1.x rules listed;
+  `ktrs lint --detekt-version 1.x`. `TestLintMatchesRust` adds four 1.x cases on the corpus
+  (defaults, every rule on, thresholds/formatting/maxIssues, without buildUpon): identical,
+  376,727 lines for the all-rules case, exit codes included.
+- **Baselines.** detekt's entity signatures (`lint/signature.go`, computed only when a group has
+  a baseline: `Engine.Signatures`) and `baseline.xml` reading (`check/baseline.go`).
+- **Custom rules.** Tier 1 (`ktrs-rules.yml`: patterns with metavariables, combinators, call and
+  type predicates) and Tier 2 (JavaScript/TypeScript scripts) with the same prelude as Rust. The
+  Rust ktrs embeds QuickJS; Go embeds goja (pure Go, no cgo; owner's decision). goja has no ES
+  modules, so a rule module is rewritten to a script (`moduleToScript`: `export default` becomes
+  an assignment, `import` is rejected) after the TypeScript stripping of the Rust port. No
+  JavaScript runtime exists unless scripts are configured; engines are pooled per script set
+  (a goja runtime is single-threaded). Oracle: `TestTypedCustomRulesMatchRust` (pattern rules
+  over every matcher, a script reading the whole semantic API, a TypeScript rule reading the
+  syntax API and the compiler diagnostics) 799/799 files identical; `ktrs lint --rules` on the
+  corpus identical (231,695 lines). A difference found on the way: rquickjs turns a Rust `None`
+  into `undefined`, not `null` (`node.name`, `semantic.call`).
+- **`ktrs check` lint stage** (`check/lint.go`, `typed.go`, `plugins.go`): detekt tasks grouped
+  by settings, `ktrs.yml` (overrides and `excludes`), detekt 1.x per task, baselines, plugin jars
+  (rules of detekt plugins that ktrs does not run are warned about), type resolution from the
+  type check's resolution (or its own when the type check failed), `--fix`, text/JSON/checkstyle
+  output, the lint cache (`go-cache/lint.json`, keys over settings, contents and the sessions'
+  fingerprints). The uncached files of all groups are linted in one pool (except with `--fix`,
+  where a group reads what the groups before it wrote, as in Rust). `TestCheckLintMatchesRust`
+  runs a synthetic project with every feature against the Rust binary: text, JSON, checkstyle,
+  cached re-run and `--fix` identical.
+- **End to end, 6 public projects** (detekt pilot, moshi, Exposed, komga,
+  spring-petclinic-kotlin, ktor-openapi-tools; detekt 1.23.8 on Exposed, petclinic and
+  ktor-openapi-tools): full `ktrs check` (type check and lint) identical to the Rust ktrs on 6/6
+  in text, and on the pilot, Exposed and ktor-openapi-tools also in JSON, checkstyle, cached
+  re-runs and `--fix`; `ktrs lint` with each project's config identical on 6/6 (74,847 findings).
+  Stderr differs only in Go's warning about the unknown `poko` compiler plugin (Phase 9 review).
+- **Speed** (interleaved `scripts/perf/bench.sh`, 3 rounds, full check without `--types-only`,
+  Apple M6, 12 cores; wall / CPU / max RSS, medians):
+
+  | `ktrs check` | Rust | Go |
+  |---|---|---|
+  | pilot cold | 0.35 s / 3.37 s / 671 MB | 0.78 s / 7.31 s / 1,214 MB |
+  | pilot unchanged | 0.01 s / 0.02 s / 28 MB | 0.01 s / 0.01 s / 41 MB |
+  | pilot body edit | 0.06 s / 0.15 s / 187 MB | 0.07 s / 0.18 s / 137 MB |
+  | pilot signature edit | 0.32 s / 3.09 s / 636 MB | 0.73 s / 6.86 s / 1,156 MB |
+  | Exposed cold | 0.49 s / 4.99 s / 890 MB | 1.04 s / 10.96 s / 1,924 MB |
+  | komga cold | 0.42 s / 3.73 s / 701 MB | 0.88 s / 8.16 s / 1,174 MB |
+  | moshi cold | 0.12 s / 0.65 s / 345 MB | 0.18 s / 1.23 s / 439 MB |
+  | ktor-openapi-tools cold | 0.07 s / 0.40 s / 248 MB | 0.12 s / 0.69 s / 272 MB |
+  | spring-petclinic-kotlin cold | 0.06 s / 0.33 s / 197 MB | 0.09 s / 0.40 s / 178 MB |
+  | unchanged (the five others) | 0.00-0.01 s | 0.00-0.01 s (RSS 30-47 MB vs 12-38 MB) |
+
+  | `ktrs lint` (5 rounds, lint phase / process wall / RSS) | Rust | Go |
+  |---|---|---|
+  | detekt pilot (1,168 files) | 19.5 ms / 0.04 s / 71 MB | 23.5 ms / 0.04 s / 85 MB |
+  | moshi | 7.6 ms / 0.01 s / 61 MB | 11.6 ms / 0.02 s / 81 MB |
+  | Exposed (1.x) | 26.9 ms / 0.05 s / 103 MB | 30.9 ms / 0.06 s / 110 MB |
+  | komga | 28.3 ms / 0.04 s / 153 MB | 36.9 ms / 0.05 s / 154 MB |
+  | spring-petclinic-kotlin (1.x) | 1.5 ms / 0.00 s | 1.5 ms / 0.00 s |
+  | ktor-openapi-tools (1.x) | 4.4 ms / 0.01 s | 5.5 ms / 0.01 s |
+
+  The cold gap of `ktrs check` is the type check's (Phase 9: body resolution and checker
+  allocation). The typed lint phase itself is 0.28 s CPU on Exposed; its wall time (139 ms vs
+  Rust 53 ms) is the per-file compiler diagnostics that rules read (the checkers run again per
+  file, ~3x Rust's per-file cost, up to 44 ms on `ColumnType.kt`). Unchanged and body-edit runs
+  are at Rust's speed.
+- **Left.** The cold speed of the type check (shared with Phase 9); reusing the type check's
+  checker output in the semantic model where the settings agree (`WithCheckerDiagnostics`,
+  unused: Rust runs the checkers with default settings there); the `headers` command.
 
 ## Phase 5 (next): name resolution, type checker, and R3
 

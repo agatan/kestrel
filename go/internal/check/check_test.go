@@ -170,16 +170,6 @@ func TestCheckProjectEndToEnd(t *testing.T) {
 	}
 }
 
-// Without --types-only the lint is asked for, which the Go port does not have: never a pass.
-func TestCheckWithoutTypesOnlyIsNotAPass(t *testing.T) {
-	requireJdk(t)
-	dir, _ := writeProject(t, "package lib\n\nfun answer(): String = \"\"\n")
-	var out, errOut bytes.Buffer
-	if code := Run(dir, Options{Format: FormatText, Version: "test"}, &out, &errOut); code != 2 || !strings.Contains(errOut.String(), "the lint (detekt and ktlint) is not ported") {
-		t.Fatalf("code %d\n%s", code, errOut.String())
-	}
-}
-
 // editModel rewrites build/ktrs/model.json of dir with f.
 func editModel(t *testing.T, dir string, f func(m map[string]any)) {
 	t.Helper()

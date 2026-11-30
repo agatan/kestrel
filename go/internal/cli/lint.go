@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -69,12 +70,20 @@ func lintCommand(env Env, args []string) int {
 			return 2
 		}
 	}
-	if detektVersion != nil && strings.Split(*detektVersion, ".")[0] == "1" {
-		fmt.Fprintln(env.Stderr, "error: --detekt-version 1.x (the detekt 1.x config dialect) is not ported to Go yet (docs/GO_REWRITE.md); use the Rust ktrs")
-		return 2
-	}
+	// detekt 1.x (--detekt-version 1.x): its config dialect, with the detekt-formatting plugin.
+	detekt1 := detektVersion != nil && lint.IsDetekt1(*detektVersion)
 	providers := lint.Providers()
-	config := lint.EffectiveConfig(user, buildUpon, providers)
+	var config *lint.Config
+	if detekt1 {
+		r := lint.Detekt1RulesOf(providers, true)
+		providers = r.Providers
+		config = lint.Detekt1EffectiveConfig(user, buildUpon, providers, true)
+		if u := lint.UnportedActiveRules(config, r.Unported); len(u) > 0 {
+			fmt.Fprintf(env.Stderr, "warning: detekt 1.x: %d active rules have no ktrs implementation (detekt 2 removed them) and are not checked: %s\n", len(u), strings.Join(u, ", "))
+		}
+	} else {
+		config = lint.EffectiveConfig(user, buildUpon, providers)
+	}
 	baseDir := ""
 	if base != nil {
 		baseDir = *base
@@ -99,11 +108,22 @@ func lintCommand(env Env, args []string) int {
 	if configPath != nil {
 		anchor = *configPath
 	}
-	if f := filepath.Join(filepath.Dir(anchor), "ktrs-rules.yml"); fileExists(f) {
-		rulesFiles = append(rulesFiles, f)
+	custom, err := customRules(rulesFiles, []string{anchor})
+	if err != nil {
+		fmt.Fprintf(env.Stderr, "error: %v\n", err)
+		return 2
 	}
-	if len(rulesFiles) > 0 {
-		fmt.Fprintf(env.Stderr, "error: custom rules (%s) are not ported to Go yet (docs/GO_REWRITE.md); use the Rust ktrs\n", strings.Join(rulesFiles, ", "))
+	skippedTyped := 0
+	for _, r := range custom {
+		if r.Meta.RequiresTypes {
+			skippedTyped++
+		}
+	}
+	if skippedTyped > 0 {
+		fmt.Fprintf(env.Stderr, "warning: %d custom rules need type resolution and are skipped (use `ktrs lint --model ... --task detektMain`)\n", skippedTyped)
+	}
+	if err := engine.AddCustomRules(custom, config); err != nil {
+		fmt.Fprintf(env.Stderr, "error: %v\n", err)
 		return 2
 	}
 	files := lint.CollectFiles(paths, func(w string) { fmt.Fprintf(env.Stderr, "warning: %s\n", w) })
@@ -142,7 +162,39 @@ func lintCommand(env Env, args []string) int {
 			len(engine.Unsupported), strings.Join(engine.Unsupported, ", "))
 		return 2
 	}
+	if detekt1 {
+		policy := lint.FailurePolicyOf(config)
+		if policy.Fails(policy.WeightedCount(issues)) {
+			return 1
+		}
+		return 0
+	}
 	return lintExitCode(issues)
+}
+
+// customRules are the custom rules (ktrs-rules.yml): the --rules files plus the ktrs-rules.yml
+// next to each detekt config file.
+func customRules(explicit, configs []string) ([]lint.CustomRule, error) {
+	files := slices.Clone(explicit)
+	for _, c := range configs {
+		if f := filepath.Join(filepath.Dir(c), lint.CustomRulesFileName); fileExists(f) && !slices.Contains(files, f) {
+			files = append(files, f)
+		}
+	}
+	var rules []lint.CustomRule
+	for _, f := range files {
+		loaded, err := lint.LoadCustomRules(f)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range loaded {
+			if slices.ContainsFunc(rules, func(x lint.CustomRule) bool { return x.Meta.RuleSet == r.Meta.RuleSet && x.Meta.ID == r.Meta.ID }) {
+				return nil, fmt.Errorf("%s: rule `%s` is already defined by another rules file", f, r.Meta.ID)
+			}
+			rules = append(rules, r)
+		}
+	}
+	return rules, nil
 }
 
 // lintExitCode is detekt's build failure: an error-severity issue that was not auto-corrected.

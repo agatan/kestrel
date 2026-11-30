@@ -332,6 +332,18 @@ type store struct {
 	files    map[string]knownFile
 	// abi keys by content key.
 	abi map[Key]Key
+	// lint results by lint key.
+	lint map[Key]*fileLint
+}
+
+type lintCacheFile struct {
+	Format string          `json:"format"`
+	Files  []lintFileEntry `json:"files"`
+}
+
+type lintFileEntry struct {
+	Key  string    `json:"key"`
+	Lint *fileLint `json:"lint"`
 }
 
 type cachedSession struct {
@@ -360,7 +372,7 @@ type filesFile struct {
 // loadStore loads the cache of a project directory. An unreadable cache file is reported and
 // treated as empty (the results are recomputed).
 func loadStore(projectDir string, warn func(string)) *store {
-	s := &store{dir: filepath.Join(projectDir, "build", "ktrs", "go-cache"), sessions: map[string]cachedSession{}, files: map[string]knownFile{}, abi: map[Key]Key{}}
+	s := &store{dir: filepath.Join(projectDir, "build", "ktrs", "go-cache"), sessions: map[string]cachedSession{}, files: map[string]knownFile{}, abi: map[Key]Key{}, lint: map[Key]*fileLint{}}
 	var types typesFile
 	if ok, err := readJSON(filepath.Join(s.dir, "types.json"), &types); err != nil {
 		warn("ignoring the type-check cache: " + err.Error())
@@ -377,6 +389,24 @@ func loadStore(projectDir string, warn func(string)) *store {
 				continue
 			}
 			s.sessions[e.Name] = cachedSession{k, e.Report}
+		}
+	}
+	var lf lintCacheFile
+	if ok, err := readJSON(filepath.Join(s.dir, "lint.json"), &lf); err != nil {
+		warn("ignoring the lint cache: " + err.Error())
+	} else if ok && lf.Format == cacheFormat {
+		for _, e := range lf.Files {
+			k, err := parseKey(e.Key)
+			if err != nil {
+				warn("ignoring the lint cache: " + err.Error())
+				s.lint = map[Key]*fileLint{}
+				break
+			}
+			if e.Lint == nil {
+				// A damaged entry: the file is linted again.
+				continue
+			}
+			s.lint[k] = e.Lint
 		}
 	}
 	var files filesFile
@@ -472,4 +502,14 @@ func (s *store) saveFiles(c *contents) error {
 
 func (s *store) saveTypes(entries []typesSession) error {
 	return writeJSON(filepath.Join(s.dir, "types.json"), typesFile{Format: cacheFormat, Sessions: entries})
+}
+
+// saveLint replaces the lint cache with entries.
+func (s *store) saveLint(entries map[Key]*fileLint) error {
+	f := lintCacheFile{Format: cacheFormat, Files: make([]lintFileEntry, 0, len(entries))}
+	for k, l := range entries {
+		f.Files = append(f.Files, lintFileEntry{k.String(), l})
+	}
+	slices.SortFunc(f.Files, func(a, b lintFileEntry) int { return strings.Compare(a.Key, b.Key) })
+	return writeJSON(filepath.Join(s.dir, "lint.json"), f)
 }

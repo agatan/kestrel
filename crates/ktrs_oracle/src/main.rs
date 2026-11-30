@@ -37,6 +37,7 @@ mod jvm_dump;
 mod library_dump;
 mod sema_script;
 mod nav_dump;
+mod semantic_dump;
 
 use std::alloc::{GlobalAlloc, Layout};
 use std::io::Write;
@@ -293,6 +294,15 @@ fn run(args: &[String]) -> Result<(), String> {
         ["bench", "bodies", iters, cp, files, mode] => {
             let iters: u64 = iters.parse().map_err(|e| format!("iterations: {e}"))?;
             w(&mut out, &body_dump::bench(&list(cp)?, &list(files)?, iters, *mode == "par")?)?;
+        }
+        ["semantic", cp, files] => {
+            w(&mut out, &semantic_dump::semantic(&list(cp)?, &list(files)?)?)?;
+        }
+        ["typed-lint", config, cp, files] => {
+            w(&mut out, &semantic_dump::typed_lint(config, &list(cp)?, &list(files)?, None)?)?;
+        }
+        ["typed-lint", config, cp, files, rules] => {
+            w(&mut out, &semantic_dump::typed_lint(config, &list(cp)?, &list(files)?, Some(rules))?)?;
         }
         ["checks", cp, files] => {
             w(&mut out, &body_dump::checks(&list(cp)?, &list(files)?)?)?;

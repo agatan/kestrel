@@ -1,6 +1,6 @@
 // Package check is `ktrs check` (crates/ktrs/src/check.rs): the type check of an exported Gradle
 // model with kotlinc's diagnostics, per-compilation reports, the text and JSON output and the
-// check cache. The lint of the Rust ktrs (detekt and ktlint) is not ported to Go yet.
+// check cache, and its lint stage (lint.go).
 package check
 
 import (

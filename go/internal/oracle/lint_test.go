@@ -87,7 +87,144 @@ func TestLintMatchesRust(t *testing.T) {
   EmptyWhenBlock:
     active: 'true'
 `)
+	// detekt 1.x: every untyped 1.x rule on (with 1.x thresholds and formatting settings), and a
+	// 1.x config on the 1.23.8 defaults.
+	var all1 strings.Builder
+	sets1 := map[string][]string{}
+	var order1 []string
+	for _, p := range lint.Detekt1RulesOf(lint.Providers(), true).Providers {
+		if p.Meta.RequiresTypes {
+			continue
+		}
+		if _, ok := sets1[p.Meta.RuleSet]; !ok {
+			order1 = append(order1, p.Meta.RuleSet)
+		}
+		sets1[p.Meta.RuleSet] = append(sets1[p.Meta.RuleSet], p.Meta.ID)
+	}
+	for _, s := range order1 {
+		all1.WriteString(s + ":\n")
+		for _, id := range sets1[s] {
+			fmt.Fprintf(&all1, "  %s:\n    active: true\n", id)
+		}
+	}
+	detekt1All := write("detekt1_all.yml", all1.String())
+	detekt1Settings := write("detekt1_settings.yml", `build:
+  maxIssues: 100000
+  weights:
+    style: 0
+complexity:
+  ComplexCondition:
+    threshold: 3
+  LongParameterList:
+    functionThreshold: 4
+    constructorThreshold: 5
+  TooManyFunctions:
+    thresholdInFiles: 5
+    thresholdInClasses: 5
+  StringLiteralDuplication:
+    active: true
+    threshold: 2
+    excludeStringsWithLessThan5Characters: false
+style:
+  ForbiddenImport:
+    active: true
+    imports: ['java.util.*']
+  MaxLineLength:
+    maxLineLength: 100
+formatting:
+  android: true
+  MaximumLineLength:
+    active: true
+`)
+	// Custom rules: untyped pattern rules and scripts (typed ones are skipped by `ktrs lint`).
+	rulesDir := filepath.Join(dir, "rules")
+	if err := os.Mkdir(rulesDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{
+		"ktrs-rules.yml": `ruleSet: project
+scripts: ['*.js', '*.ts']
+rules:
+  - id: NoThreadSleep
+    message: "Thread.sleep($MS) blocks"
+    severity: warning
+    match: { pattern: Thread.sleep($MS) }
+  - id: RequireMessage
+    message: "require without message: $C"
+    match:
+      pattern: require($C)
+      not: { inside: { kind: CLASS_INITIALIZER } }
+  - id: SuspendSleep
+    message: blocking delay
+    match:
+      any:
+        - pattern: Thread.sleep($$$)
+        - pattern: runBlocking($$$)
+      inside: { kind: FUN, modifier: suspend }
+  - id: LoggerSecrets
+    message: "logging $MSG"
+    match:
+      pattern: $L.$M($MSG)
+      where:
+        $L: { regex: "^(log|logger|LOG)$" }
+        $M: { regex: "^(info|warn|error|debug)$" }
+        $MSG: { has: { kind: REFERENCE_EXPRESSION, regex: "(?i)password|secret|token" } }
+  - id: RepositorySuffix
+    message: repository class
+    includes: ['**/*.kt']
+    match: { kind: CLASS, name: 'Repository$', not: { modifier: abstract } }
+  - id: EqualsSame
+    message: "$X == $X"
+    match: { pattern: $X == $X }
+  - id: TodoCall
+    message: todo
+    active: false
+    match: { pattern: TODO($$$) }
+`,
+		"printlns.js": `export default {
+  id: "NoPrintln",
+  visit: {
+    CALL_EXPRESSION(node, ctx) {
+      const callee = node.callee;
+      if (callee && (callee.text === "println" || callee.text === "print")) {
+        ctx.report(node, ` + "`${callee.text}(${node.arguments.map((a) => a.text).join(\", \")}) in ${enclosing(node)}`" + `);
+      }
+    },
+  },
+};
+function enclosing(node) {
+  for (let p = node.parent; p; p = p.parent) if (p.kind === "FUN" || p.kind === "CLASS") return ` + "`${p.kind}:${p.name}`" + `;
+  return "file";
+}
+`,
+		"structure.ts": `interface Node { kind: string; text: string; children: Node[]; range: number[]; name: string | null; receiver: Node | null; selector: Node | null }
+export default {
+  id: "LongChains",
+  severity: "info",
+  visit: {
+    DOT_QUALIFIED_EXPRESSION(node: Node, ctx: any): void {
+      let depth = 0;
+      for (let n: Node | null = node; n && n.kind === "DOT_QUALIFIED_EXPRESSION"; n = n.receiver) depth++;
+      if (depth >= 5) ctx.report(node, ` + "`chain of ${depth} at ${node.range} ${node.selector?.kind} ${node.children.length}`" + `);
+    },
+    STRING_TEMPLATE(node: Node, ctx: any): void {
+      const t = node.text;
+      if (t.length > 60 && t.includes("http")) ctx.report(node, ` + "`url ${t.length} ${t.slice(0, 20)}`" + `);
+    },
+  },
+};
+`,
+	} {
+		write(filepath.Join("rules", name), text)
+	}
+	rules := filepath.Join(rulesDir, "ktrs-rules.yml")
 	cases := [][]string{
+		{"--config", defaults, "--rules", rules},
+		{"--config", only, "--build-upon-default-config=false", "--rules", rules, "--format", "checkstyle"},
+		{"--detekt-version", "1.23.8"},
+		{"--detekt-version", "1.23.8", "--config", detekt1All},
+		{"--detekt-version", "1.23.8", "--config", detekt1Settings},
+		{"--detekt-version", "1.23.8", "--config", detekt1Settings, "--build-upon-default-config=false"},
 		{"--config", defaults},
 		{"--config", defaults, "--format", "checkstyle"},
 		{"--config", settings},

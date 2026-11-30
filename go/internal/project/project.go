@@ -28,11 +28,76 @@ type GradleModel struct {
 	// Failed are the compilation entries that are the error Gradle raised while computing
 	// their inputs (e.g. an unresolvable classpath).
 	Failed []FailedCompilation
-	// Detekt are the detekt task entries (the lint is not ported to Go: kept unparsed).
-	Detekt []json.RawMessage
+	// Detekt are the detekt Gradle tasks.
+	Detekt []DetektTask
 	// DetektOmitted: the export left the detekt tasks out (-Pktrs.typesOnly), so Detekt being
 	// empty does not mean the project has no detekt.
 	DetektOmitted bool
+}
+
+// DetektTask is a detekt Gradle task (dev.detekt.gradle.Detekt) and its inputs.
+type DetektTask struct {
+	Project                string   `json:"project"`
+	Task                   string   `json:"task"`
+	Sources                []string `json:"sources"`
+	Config                 []string `json:"config"`
+	Baseline               *string  `json:"baseline"`
+	BuildUponDefaultConfig *bool    `json:"buildUponDefaultConfig"`
+	AllRules               *bool    `json:"allRules"`
+	AutoCorrect            *bool    `json:"autoCorrect"`
+	BasePath               *string  `json:"basePath"`
+	Classpath              Resolved[[]string]
+	// PluginClasspath are the detektPlugins jars (third-party rule sets ktrs cannot run).
+	PluginClasspath Resolved[[]string]
+	// DetektVersion is the version of detekt-cli on the task's detekt classpath; nil in models
+	// of older plugins and when the classpath has no detekt-cli jar.
+	DetektVersion *Resolved[string]
+}
+
+// Resolved is a value Gradle may have failed to resolve (recorded as {"error": "..."}).
+type Resolved[T any] struct {
+	Value T
+	// Error is Gradle's error ("" when resolved).
+	Error  string
+	Failed bool
+}
+
+func (r *Resolved[T]) UnmarshalJSON(b []byte) error {
+	var failed struct {
+		Error *string `json:"error"`
+	}
+	if len(b) > 0 && b[0] == '{' && json.Unmarshal(b, &failed) == nil && failed.Error != nil {
+		r.Failed, r.Error = true, *failed.Error
+		return nil
+	}
+	return json.Unmarshal(b, &r.Value)
+}
+
+func (t *DetektTask) UnmarshalJSON(b []byte) error {
+	type plain DetektTask
+	var raw struct {
+		plain
+		Sources         *[]string           `json:"sources"`
+		Classpath       *Resolved[[]string] `json:"classpath"`
+		PluginClasspath *Resolved[[]string] `json:"pluginClasspath"`
+		DetektVersion   *Resolved[string]   `json:"detektVersion"`
+	}
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return err
+	}
+	if raw.Project == "" || raw.Task == "" || raw.Sources == nil {
+		return errors.New("detekt task: missing field `project`, `task` or `sources`")
+	}
+	*t = DetektTask(raw.plain)
+	t.Sources = *raw.Sources
+	if raw.Classpath != nil {
+		t.Classpath = *raw.Classpath
+	}
+	if raw.PluginClasspath != nil {
+		t.PluginClasspath = *raw.PluginClasspath
+	}
+	t.DetektVersion = raw.DetektVersion
+	return nil
 }
 
 // FailedCompilation is a compilation Gradle could not export.
@@ -90,7 +155,7 @@ func ParseModel(text []byte) (*GradleModel, error) {
 		RootDir       *string           `json:"rootDir"`
 		GradleVersion *string           `json:"gradleVersion"`
 		Compilations  []json.RawMessage `json:"compilations"`
-		Detekt        []json.RawMessage `json:"detekt"`
+		Detekt        []DetektTask      `json:"detekt"`
 		DetektOmitted bool              `json:"detektOmitted"`
 	}
 	if err := json.Unmarshal(text, &raw); err != nil {

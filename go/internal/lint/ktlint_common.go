@@ -19,6 +19,9 @@ import (
 	. "github.com/agatan/ktrs/go/internal/syntax"
 )
 
+// ktlintRuleSet is the ktlint wrapper's rule set id (detekt 2.0; 1.x: Detekt1Formatting).
+const ktlintRuleSet = "ktlint"
+
 type codeStyle uint8
 
 const (

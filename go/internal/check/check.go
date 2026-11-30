@@ -97,43 +97,83 @@ func run(dir string, o Options, out *Output, stderr io.Writer) int {
 	if jdk == "" {
 		fmt.Fprintln(stderr, "warning: no JDK found (JAVA_HOME): JDK classes are not on the classpath")
 	}
-	lintResult := 0
+	// Pass/fail follows the project's detekt autoCorrect like Gradle; files are only written
+	// with --fix. Custom rules come from the ktrs-rules.yml next to the detekt config.
+	var groups []*lintGroup
+	groupsOK := true
 	switch {
 	case o.TypesOnly:
 		fmt.Fprintln(stderr, "lint skipped (--types-only)")
 	case model.DetektOmitted:
 		// Never a pass: whether the project has detekt tasks is unknown.
 		fmt.Fprintln(stderr, "error: the model was exported without the detekt tasks (-Pktrs.typesOnly), so the project cannot be linted: pass --types-only or export the model again without it")
-		lintResult = 2
+		groupsOK = false
 	default:
-		// C5: the lint of the Rust ktrs is not ported; a check that skips it is never a pass.
-		fmt.Fprintln(stderr, "error: the lint (detekt and ktlint) is not ported to the Go ktrs yet (docs/GO_REWRITE.md): pass --types-only for the type check alone")
-		lintResult = 2
+		groups, groupsOK = prepareLint(model.Detekt, model.RootDir, o.Fix, stderr)
 	}
 	warn := func(msg string) { fmt.Fprintf(stderr, "warning: %s\n", msg) }
 	st := loadStore(dir, warn)
+	var lintFiles []string
+	for _, g := range groups {
+		lintFiles = append(lintFiles, g.files...)
+	}
 	n := len(p.Sessions)
 	analyze := make([]bool, n)
 	for i := range analyze {
 		analyze[i] = true
 	}
-	var keys []Key
+	fp, err := fingerprints(p, jdk, lintFiles, st)
 	var parsed map[string]*syntax.Tree
-	if k, c, err := fingerprints(p, jdk, st); err != nil {
+	if err != nil {
 		warn("the check cache is not used: " + err.Error())
+		fp = nil
 	} else {
-		keys, parsed = k, c.trees
-		if c.read > 0 || len(c.known) != len(st.files) {
-			if err := st.saveFiles(c); err != nil {
+		parsed = fp.contents.trees
+		if fp.contents.read > 0 || len(fp.contents.known) != len(st.files) {
+			if err := st.saveFiles(fp.contents); err != nil {
 				warn("the file hash cache was not saved: " + err.Error())
 			}
 		}
 		for i, s := range p.Sessions {
 			cached, ok := st.sessions[s.Name]
-			analyze[i] = !ok || cached.key != keys[i]
+			analyze[i] = !ok || cached.key != fp.sessions[i]
 		}
 	}
 	tFingerprints := time.Since(t0)
+	// Lint keys and the sessions the uncached files of type-resolution groups need.
+	containing := map[string][]int{}
+	for i, s := range p.Sessions {
+		for _, f := range s.KotlinSources {
+			containing[f] = append(containing[f], i)
+		}
+	}
+	lintKeys := make([][]*Key, len(groups))
+	for gi, g := range groups {
+		keys := make([]*Key, len(g.files))
+		for i, f := range g.files {
+			if fp == nil || o.Fix {
+				continue
+			}
+			h := newHasher("lint").key(fp.environment).key(g.key).str(f).key(fp.contents.keys[f])
+			if g.typed {
+				for _, s := range containing[f] {
+					h.key(fp.sessions[s])
+				}
+			}
+			k := h.finish()
+			keys[i] = &k
+		}
+		if g.typed {
+			for i, f := range g.files {
+				if keys[i] == nil || st.lint[*keys[i]] == nil {
+					for _, s := range containing[f] {
+						analyze[s] = true
+					}
+				}
+			}
+		}
+		lintKeys[gi] = keys
+	}
 	nAnalyzed := 0
 	for _, a := range analyze {
 		if a {
@@ -141,10 +181,12 @@ func run(dir string, o Options, out *Output, stderr io.Writer) int {
 		}
 	}
 	typesResult := 2
-	fresh, err := typeCheck(p, jdk, analyze, parsed, stderr)
+	res := resolution{failed: true}
+	fresh, typed, err := typeCheck(p, jdk, analyze, parsed, stderr)
 	if err != nil {
 		fmt.Fprintf(stderr, "error: %v\n", err)
 	} else {
+		res = resolution{typed: typed}
 		reports := make([]*SessionReport, n)
 		missing := ""
 		for i, s := range p.Sessions {
@@ -162,18 +204,65 @@ func run(dir string, o Options, out *Output, stderr io.Writer) int {
 			return 2
 		}
 		typesResult = printTypeReport(reports, out, stderr)
-		if keys != nil && (nAnalyzed > 0 || len(st.sessions) != n) {
+		if fp != nil && (nAnalyzed > 0 || len(st.sessions) != n) {
 			// A session that was not checked has no result to reuse: whether it can be checked
 			// depends on files (build outputs of its dependencies) that its fingerprint does not
 			// cover.
 			var entries []typesSession
 			for i, s := range p.Sessions {
 				if !reports[i].Incomplete {
-					entries = append(entries, typesSession{s.Name, keys[i].String(), reports[i]})
+					entries = append(entries, typesSession{s.Name, fp.sessions[i].String(), reports[i]})
 				}
 			}
 			if err := st.saveTypes(entries); err != nil {
 				warn("the type-check cache was not saved: " + err.Error())
+			}
+		}
+	}
+	lintResult := 0
+	switch {
+	case !groupsOK:
+		lintResult = 2
+	case o.TypesOnly:
+	default:
+		useCache := !res.failed
+		cached := make([][]*fileLint, len(groups))
+		nLinted := 0
+		for gi, keys := range lintKeys {
+			cached[gi] = make([]*fileLint, len(keys))
+			for i, k := range keys {
+				if k != nil && useCache {
+					cached[gi][i] = st.lint[*k]
+				}
+				if cached[gi][i] == nil {
+					nLinted++
+				}
+			}
+		}
+		typedFiles := map[string]bool{}
+		for _, g := range groups {
+			if g.full {
+				for _, f := range g.taskFiles {
+					typedFiles[f] = true
+				}
+			}
+		}
+		var results [][]*fileLint
+		lintResult, results = runLint(groups, cached, res, modelPath, typedFiles, out, o.Fix, len(lintTasks(model.Detekt)), stderr)
+		if results != nil && fp != nil && !o.Fix && useCache {
+			entries := map[Key]*fileLint{}
+			for gi, keys := range lintKeys {
+				for i, k := range keys {
+					if k != nil {
+						entries[*k] = results[gi][i]
+					}
+				}
+			}
+			// Unchanged: every entry came from the cache, and no cached entry is stale.
+			if nLinted > 0 || len(entries) != len(st.lint) {
+				if err := st.saveLint(entries); err != nil {
+					warn("the lint cache was not saved: " + err.Error())
+				}
 			}
 		}
 	}
@@ -187,35 +276,44 @@ func run(dir string, o Options, out *Output, stderr io.Writer) int {
 	return 1
 }
 
-// fingerprints are the cache keys of the sessions, and the contents read on the way.
-func fingerprints(p *project.Project, jdk string, st *store) ([]Key, *contents, error) {
+// fingerprintSet are the inputs of the cache keys.
+type fingerprintSet struct {
+	environment Key
+	contents    *contents
+	sessions    []Key
+}
+
+// fingerprints are the cache keys of the sessions and the contents of their sources and of the
+// linted files.
+func fingerprints(p *project.Project, jdk string, lintFiles []string, st *store) (*fingerprintSet, error) {
 	names := map[string]bool{}
 	for _, s := range p.Sessions {
 		if names[s.Name] {
-			return nil, nil, fmt.Errorf("two compilations are named %s", s.Name)
+			return nil, fmt.Errorf("two compilations are named %s", s.Name)
 		}
 		names[s.Name] = true
 	}
 	environment, err := environmentKey(jdk)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	var paths []string
 	for _, s := range p.Sessions {
 		paths = append(paths, s.KotlinSources...)
 		paths = append(paths, s.JavaSources...)
 	}
+	paths = append(paths, lintFiles...)
 	slices.Sort(paths)
 	paths = slices.Compact(paths)
 	c, err := contentKeys(paths, st.files, st.abi)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	keys, err := sessionKeys(p, environment, c)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	return keys, c, nil
+	return &fingerprintSet{environment, c, keys}, nil
 }
 
 // printTypeReport prints the type-check report of all sessions (in session order):

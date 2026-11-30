@@ -42,7 +42,11 @@ var detektDefault = sync.OnceValue(func() *Config {
 
 // DefaultConfig is detekt's defaults plus `active` entries for providers they do not list.
 func DefaultConfig(providers []Provider) *Config {
-	base := detektDefault()
+	return withMissingProviders(detektDefault(), providers)
+}
+
+// withMissingProviders is base plus `active` entries for the providers it does not list.
+func withMissingProviders(base *Config, providers []Provider) *Config {
 	var missing []Provider
 	for _, p := range providers {
 		if !base.Sub(p.Meta.RuleSet).Has(p.Meta.ID) {
