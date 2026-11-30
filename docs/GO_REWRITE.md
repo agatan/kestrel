@@ -37,6 +37,7 @@ byte for byte. Without the flag, the Go port behaves like kotlinc.
 | R13 | The error type of a type reference with the wrong number of type arguments (and the outer-class argument errors) renders as `??? (WrongNumberOfTypeArguments { desired: 0, symbol: ClassSymbol(15295), source: ... }: B)` in diagnostic arguments: a Debug dump of the internal diagnostic with symbol and node ids | `??? (Wrong number of type arguments)`, `ConeDiagnostic.readableDescriptionAsTypeConstructor` (the reason) as kotlinc renders it | upstream `ConeDiagnostics.kt`, `ConeTypeRendererForReadability.renderDiagnostic` |
 | R14 | A compact canonical record constructor (`R { ... }`) of a Java source has no parameters, is not primary, and an implicit public canonical constructor is generated next to it; an explicit canonical constructor is recognized by parameter names | kotlinc's PSI model: the compact constructor has the record components as parameters (`LightCompactConstructorParameter`), keeps its declared visibility and is the primary constructor; canonical constructors are recognized by erased parameter types (`JavaPsiRecordUtil.isCanonicalConstructor`) | upstream `FirJavaFacade.convertJavaConstructorToFir`, IntelliJ `JavaPsiRecordUtil` |
 | R15 | The import segment index of `UNRESOLVED_IMPORT` / `INVISIBLE_REFERENCE` positions is a `u8`: imports with more than 255 unresolved outer classes point at a wrong segment | an unbounded index (`getSourceForImportSegment(Int)`) | upstream `FirImportsChecker` |
+| R16 | Constraint system fork points are resolved one by one with the first successful branch of each (`(T = Int \| T = String)` with `(T = String \| T = Boolean)` takes Int, then contradicts); forks found while incorporating a fork branch are dropped; registering or rolling back a type variable leaves the proper-type caches stale; a committed inner transaction forgets its registered variables, so an outer rollback keeps them | The branches of all forks are searched together (T = String), branch forks join the system and are resolved with it, the caches are cleared on registration and rollback, an outer rollback removes the variables of committed inner transactions (`NewConstraintSystemImpl` fork resolution and transactions, as found by the Phase 7 review; upstream source not vendored) | `inference/review_test.go` (each test fails without the fix); the 360,000-query inference oracle has no case that tells them apart |
 
 Upstream check: `TestPSITestData` compares the Go tree with kotlinc's dumps for every file of
 `compiler/psi/psi-impl/testData/psi`. Go matches **680/680** (R3 normalized). The Rust ktrs
@@ -688,7 +689,11 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
   none of the others. `TestCallScriptExpectations` checks the cases of the Rust calls unit
   tests (`testdata/calls/basic.calls`) without the Rust binary.
 - **Deviations from upstream.** None found in this layer: every disagreement during the port
-  was a porting error on the Go side.
+  was a porting error on the Go side. The review of parts 1 and 2 found R16 in the inference
+  layer (fork resolution and transactions), fixed in Go; also fixed after it: a data race on
+  the local variable scope caches shared by tower data snapshots (now locked), rendering of
+  the zero `ClassId` / `FqName` (recursed without bound), `purego` selects the portable
+  goroutine key.
 - **Design.** Rust enums with data are flat structs with a kind; candidates, atoms and
   postponed atoms are pointers (identity as upstream); the completer sees postponed atoms
   through kind-specific wrappers. Tower steps are generated lazily for expression receivers as

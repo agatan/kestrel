@@ -127,6 +127,12 @@ func processGivenForkPointBranchConstraints(c *System, set ForkPointBranchDescri
 	if c.Components.Features.InferenceEnhancementsIn21 {
 		h.processConstraintsIgnoringForksData()
 	}
+	// The forks found while incorporating the branch join the system: applyForkPointBranch
+	// resolves them right after.
+	for _, d := range h.forkPointsData {
+		c.storage.ConstraintsFromAllForkPoints = append(c.storage.ConstraintsFromAllForkPoints, &ForkPointEntry{h.position, d})
+	}
+	h.forkPointsData = nil
 	h.release()
 }
 

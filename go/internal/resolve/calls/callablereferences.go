@@ -18,7 +18,12 @@ import (
 // AcceptSpecificTypeCallName is SyntheticCallableId.ACCEPT_SPECIFIC_TYPE.
 const AcceptSpecificTypeCallName = "ACCEPT_SPECIFIC_TYPE_CALL"
 
-var kotlinReflect = sema.ParseFqName("kotlin.reflect")
+var (
+	kotlinReflect      = sema.ParseFqName("kotlin.reflect")
+	kCallableId        = sema.ParseClassId("kotlin/reflect/KCallable")
+	kPropertyId        = sema.ParseClassId("kotlin/reflect/KProperty")
+	kMutablePropertyId = sema.ParseClassId("kotlin/reflect/KMutableProperty")
+)
 
 // createKPropertyType is createKPropertyType(receiverType, rawReturnType, isMutable).
 func createKPropertyType(receiver, returnType sema.TypeId, mutable bool) sema.TypeId {
@@ -183,7 +188,7 @@ func lowerExpected(c *Candidate) sema.TypeId {
 }
 
 func isKCallable(t sema.TypeId) bool {
-	return t.Kind() == sema.KClass && t.ClassId().String() == "kotlin/reflect/KCallable"
+	return t.Kind() == sema.KClass && t.ClassId() == kCallableId
 }
 
 func nonPlainFunctionKind(x ts.Context, t sema.TypeId) (sema.FunctionTypeKind, bool) {
@@ -511,8 +516,8 @@ func isBaseTypeForNumberedReferenceTypes(t sema.TypeId) bool {
 	if l.Kind() != sema.KClass {
 		return false
 	}
-	switch l.ClassId().String() {
-	case "kotlin/reflect/KProperty", "kotlin/reflect/KMutableProperty", "kotlin/reflect/KCallable":
+	switch l.ClassId() {
+	case kPropertyId, kMutablePropertyId, kCallableId:
 		return true
 	}
 	return false

@@ -1,4 +1,4 @@
-//go:build arm64 || amd64
+//go:build (arm64 || amd64) && !purego
 
 // Package goroutine gives a key of the current goroutine for goroutine-local recursion guards
 // (Go has no goroutine-local storage; the Rust port keeps thread-local stacks).

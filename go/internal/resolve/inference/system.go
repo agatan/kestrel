@@ -115,7 +115,9 @@ func (s *System) RegisterVariable(v sema.TypeVarId) {
 	if !s.storage.AllTypeVariables.Add(v) {
 		panic("inference: type variable already registered: " + v.Data().DebugName.String())
 	}
+	// A new variable can make a type cached as proper (one already mentioning it) not proper.
 	clear(s.notProperTypesCache)
+	clear(s.properTypesCache)
 	s.storage.NotFixed.Put(v, newVariableWithConstraints(v, nil))
 }
 
@@ -218,15 +220,24 @@ func (s *System) PrepareTransaction() Transaction {
 
 // CloseTransaction is ConstraintSystemTransaction.closeTransaction().
 func (s *System) CloseTransaction(t Transaction) {
-	s.typeVariablesTransaction = s.typeVariablesTransaction[:t.beforeTypeVariablesTransactionSize]
+	// The variables registered by a transaction nested in another one stay in the log: a
+	// rollback of the outer transaction removes them too.
+	if t.beforeState != stateTransaction {
+		s.typeVariablesTransaction = s.typeVariablesTransaction[:t.beforeTypeVariablesTransactionSize]
+	}
 	s.state = t.beforeState
 }
 
 // RollbackTransaction is ConstraintSystemTransaction.rollbackTransaction().
 func (s *System) RollbackTransaction(t Transaction) {
-	for _, added := range s.typeVariablesTransaction[t.beforeTypeVariablesTransactionSize:] {
-		s.storage.AllTypeVariables.Remove(added)
-		s.storage.NotFixed.Remove(added)
+	if added := s.typeVariablesTransaction[t.beforeTypeVariablesTransactionSize:]; len(added) != 0 {
+		for _, v := range added {
+			s.storage.AllTypeVariables.Remove(v)
+			s.storage.NotFixed.Remove(v)
+		}
+		// Types mentioning the removed variables are proper again.
+		clear(s.notProperTypesCache)
+		clear(s.properTypesCache)
 	}
 	s.storage.MaxTypeDepthFromInitialConstraints = t.beforeMaxTypeDepth
 	s.storage.Errors = truncate(s.storage.Errors, t.beforeErrorsCount)
@@ -551,16 +562,40 @@ func (s *System) recordTypeVariableReferenceInConstraint(owner, referenced sema.
 // ------------------------------------------------------------- fork points
 
 // ResolveForkPointsConstraints is resolveForkPointsConstraints(): finds a solution consistent
-// with some branch of each fork and applies it immediately.
+// with some branch of each fork and applies it immediately. The branches of the forks are
+// searched together (`(T = Int | T = String)` and `(T = String | T = Boolean)` give
+// T = String); when no combination is consistent, each fork applies its first successful branch,
+// else its first branch.
 func (s *System) ResolveForkPointsConstraints() {
 	if len(s.storage.ConstraintsFromAllForkPoints) == 0 {
 		return
 	}
 	all := s.storage.ConstraintsFromAllForkPoints
 	s.storage.ConstraintsFromAllForkPoints = nil
+	if s.applyConsistentBranches(all) {
+		return
+	}
 	for _, e := range all {
 		s.applyTheBestBranchFromForkPoint(e.Data, e.Position)
 	}
+}
+
+// applyConsistentBranches applies a branch of each fork such that the system has no
+// contradiction (backtracking over the branches in order); false leaves the system as it was.
+func (s *System) applyConsistentBranches(forks []*ForkPointEntry) bool {
+	if len(forks) == 0 {
+		return !s.storage.HasContradiction()
+	}
+	e := forks[0]
+	for _, branch := range e.Data {
+		if s.RunTransaction(func() bool {
+			s.applyForkPointBranch(branch, e.Position)
+			return !s.storage.HasContradiction() && s.applyConsistentBranches(forks[1:])
+		}) {
+			return true
+		}
+	}
+	return false
 }
 
 // AreThereContradictionsInForks is areThereContradictionsInForks(): pure, leaves the system as
@@ -577,12 +612,7 @@ func (s *System) AreThereContradictionsInForks() bool {
 	s.storage.ConstraintsFromAllForkPoints = nil
 	unsuccessful := false
 	s.RunTransaction(func() bool {
-		for _, e := range all {
-			if !s.applyTheBestBranchFromForkPoint(e.Data, e.Position) {
-				unsuccessful = true
-				break
-			}
-		}
+		unsuccessful = !s.applyConsistentBranches(all)
 		return false
 	})
 	s.storage.ConstraintsFromAllForkPoints = append(s.storage.ConstraintsFromAllForkPoints, all...)

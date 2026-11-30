@@ -11,6 +11,8 @@
 package towerdata
 
 import (
+	"sync"
+
 	"fmt"
 
 	"github.com/agatan/ktrs/go/internal/hir"
@@ -487,7 +489,14 @@ type LocalVariableScopeStorage struct {
 
 type localVariableScopes struct {
 	symbol sema.CallableSymbol
-	scopes map[scopeKey]memberscope.TypeScope
+	scopes *scopeCache
+}
+
+// scopeCache is the cache of one local variable. Derived contexts and snapshots share it, and
+// snapshots may be resolved concurrently (lambdas analyzed in parallel), so it is locked.
+type scopeCache struct {
+	mu sync.Mutex
+	m  map[scopeKey]memberscope.TypeScope
 }
 
 // scopeKey is (data flow variable, type); the variable is an opaque comparable value of DFA.
@@ -497,7 +506,7 @@ type scopeKey struct {
 }
 
 func (s LocalVariableScopeStorage) addLocalVariable(symbol sema.CallableSymbol) LocalVariableScopeStorage {
-	return LocalVariableScopeStorage{appended(s.variables, localVariableScopes{symbol, map[scopeKey]memberscope.TypeScope{}})}
+	return LocalVariableScopeStorage{appended(s.variables, localVariableScopes{symbol, &scopeCache{m: map[scopeKey]memberscope.TypeScope{}}})}
 }
 
 // GetScope is getScope(receiverValue, getDataFlowVariable): compute() unless the receiver is a
@@ -506,7 +515,7 @@ func (s *LocalVariableScopeStorage) GetScope(symbol sema.CallableSymbol, variabl
 	if symbol == 0 {
 		return compute()
 	}
-	var scopes map[scopeKey]memberscope.TypeScope
+	var scopes *scopeCache
 	for i := len(s.variables) - 1; i >= 0; i-- {
 		if s.variables[i].symbol == symbol {
 			scopes = s.variables[i].scopes
@@ -521,11 +530,22 @@ func (s *LocalVariableScopeStorage) GetScope(symbol sema.CallableSymbol, variabl
 		return compute()
 	}
 	key := scopeKey{v, ty}
-	if scope, ok := scopes[key]; ok {
+	scopes.mu.Lock()
+	scope, ok := scopes.m[key]
+	scopes.mu.Unlock()
+	if ok {
 		return scope
 	}
-	scope := compute()
-	scopes[key] = scope
+	// compute runs unlocked (it may resolve other receivers); a concurrent computation of the
+	// same key stores the same scope (scopes of a type are themselves cached).
+	scope = compute()
+	scopes.mu.Lock()
+	if existing, ok := scopes.m[key]; ok {
+		scope = existing
+	} else {
+		scopes.m[key] = scope
+	}
+	scopes.mu.Unlock()
 	return scope
 }
 

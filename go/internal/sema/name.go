@@ -265,6 +265,10 @@ func (f FqName) String() string { return f.text(&fqNames.Get(uint32(f)).text, ".
 func (f FqName) SlashString() string { return f.text(&fqNames.Get(uint32(f)).slashText, "/") }
 
 func (f FqName) text(cache *atomic.Pointer[string], sep string) string {
+	if f == 0 {
+		// The zero name (none) is its own parent: it is not rendered recursively.
+		return "<no name>"
+	}
 	if s := cache.Load(); s != nil {
 		return *s
 	}
@@ -382,6 +386,10 @@ func (c ClassId) FqName() FqName {
 
 // String is the form `a/b/C.D`.
 func (c ClassId) String() string {
+	if c == 0 {
+		// The zero id (none) has no data: it must not be rendered through its (zero) package.
+		return "<no class>"
+	}
 	d := c.Data()
 	if d.Package.IsRoot() {
 		return d.Relative.String()

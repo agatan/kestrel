@@ -1,4 +1,4 @@
-//go:build !arm64 && !amd64
+//go:build (!arm64 && !amd64) || purego
 
 // Package goroutine gives a key of the current goroutine for goroutine-local recursion guards.
 package goroutine
