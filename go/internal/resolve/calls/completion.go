@@ -923,7 +923,9 @@ func applyResultsOfAnalyzedLambdaToCandidateSystem(h Host, c *Candidate, atom *P
 	if returnType == 0 {
 		returnType = substitute(atom.ReturnType())
 	}
-	unitOrFlexibleUnit := ts.IsUnit(returnType.LowerBoundIfFlexible()) && ts.IsUnit(returnType.UpperBoundIfFlexible())
+	// isUnitOrFlexibleUnit: Unit, or a flexible type whose lower bound is Unit (Unit! of a Java
+	// Function0<Unit>, kt66534.kt).
+	unitOrFlexibleUnit := ts.IsUnit(returnType.LowerBoundIfFlexible())
 	willBecomeUnit := !returnType.IsMarkedNullable() && c.System().HasUpperOrEqualUnitConstraint(returnType)
 	// lambdaWithExplicitEmptyReturns: a bare return@label makes the last expression coerced.
 	explicitEmptyReturn := false

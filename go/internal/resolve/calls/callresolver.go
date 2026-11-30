@@ -173,6 +173,11 @@ func ResolveCallAndSelectCandidate(h Host, in CallInfoInit, calleeSource sema.So
 			if candidate.IsSuccessful() && !isUsedAsExpressionReceiverIn(h, receiver, candidate) {
 				h.MarkQualifierNotUsedAsExpression(receiver)
 			}
+		} else if len(result.candidates) == 0 && q.ResolvedToCompanionObject {
+			// An unresolved name: no candidate used the companion object of the qualifier, so
+			// it is not accessed (no deprecation of a hidden companion is reported,
+			// kt82555/propertyInCompanionVsDeprecatedClassWithHiddenCompanion.kt).
+			h.MarkQualifierNotUsedAsExpression(receiver)
 		}
 		// An implicit invoke on an explicit companion (Owner.Companion()): Owner was not
 		// processed yet.
@@ -356,6 +361,10 @@ func ResolveCallableReference(h Host, containing *Candidate, atom *PostponedAtom
 			d = CreateConeDiagnosticForCandidateWithError(applicability, reduced[0])
 		default:
 			d = &ConeCallDiagnostic{Kind: ConeUnresolvedName, Name: info.Name}
+			// An unresolved name: the companion object of a qualifier LHS is not accessed.
+			if receiver, q, ok := qualifierReceiver(h, info.ExplicitReceiver); ok && q.ResolvedToCompanionObject {
+				h.MarkQualifierNotUsedAsExpression(receiver)
+			}
 		}
 		initializeResultingReference(atom, buildReferenceWithErrorCandidate(h, info, d, reference.CalleeSource))
 		return applicability, false
@@ -696,7 +705,7 @@ func resolveRootPartOfQualifier(h Host, name sema.Name, source sema.Source, type
 		for _, c := range candidates {
 			list := &invisible
 			switch {
-			case isClassDeprecatedHidden(c, api):
+			case isClassDeprecatedHidden(c, api) || isAliasOfHiddenObject(h, c, api):
 				list = &hidden
 			case resolver.IsClassVisible(ss.Resolver, ss.SessionId, h.File(), containing, c):
 				list = &visible
@@ -770,6 +779,17 @@ func resolveRootPartOfQualifier(h Host, name sema.Name, source sema.Source, type
 		return q, a, true
 	}
 	return ResolvedQualifier{}, 0, false
+}
+
+// isAliasOfHiddenObject: with SkipHiddenObjectsInResolution, a type alias of a HIDDEN object is
+// skipped like the object (kt82555/deprecatedHiddenTypealiasedUsedAsQualifier.kt: the value
+// `Obj` is the outer object Obj, not the nested alias of a hidden object).
+func isAliasOfHiddenObject(h Host, c sema.ClassSymbol, api ts.LanguageVersion) bool {
+	if _, isClass := classKindOf(c); isClass || !h.Session().Supports(ts.SkipHiddenObjectsInResolution) {
+		return false
+	}
+	e, ok := fullyExpandedClass(h, c)
+	return ok && isSingleton(e) && isClassDeprecatedHidden(e, api)
 }
 
 // continueQualifierInPackage is continueQualifierInPackage(parentFqName, name, ...): the package

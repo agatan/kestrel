@@ -195,7 +195,7 @@ func checkHiddenDeclaration(h Host, c *Candidate, sink *CheckerSink) bool {
 			}
 		}
 	case SymbolClass:
-		if isClassDeprecatedHidden(s.Class, api) && h.Session().Supports(ts.SkipHiddenObjectsInResolution) {
+		if (isClassDeprecatedHidden(s.Class, api) || isAliasOfHiddenObject(h, s.Class, api)) && h.Session().Supports(ts.SkipHiddenObjectsInResolution) {
 			sink.ReportDiagnostic(Diagnostic(DHiddenCandidate))
 		}
 	}

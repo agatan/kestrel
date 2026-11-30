@@ -335,8 +335,9 @@ func returnedExpressions(lambdaExpr ExprNode, lambda sema.DeclId) []ExprNode {
 		return false
 	}
 	// The last statement of a lambda body is returned (FIR wraps it into a return during
-	// resolution).
-	if b, ok := lambdaExpr.Arena.Expr(f.Body.Root).Kind.(*hir.Block); ok && len(b.Statements) > 0 {
+	// resolution), unless the lambda returns Unit or Unit! (coercion to Unit: the statement
+	// stays a statement, kt66534.kt).
+	if b, ok := lambdaExpr.Arena.Expr(f.Body.Root).Kind.(*hir.Block); ok && len(b.Statements) > 0 && !lambdaReturnsUnit(f) {
 		if last := b.Statements[len(b.Statements)-1]; !last.IsDecl {
 			switch lambdaExpr.Arena.Expr(last.Expr).Kind.(type) {
 			case *hir.Return, *hir.Throw, *hir.Break, *hir.Continue:
@@ -357,6 +358,22 @@ func returnedExpressions(lambdaExpr ExprNode, lambda sema.DeclId) []ExprNode {
 	}
 	return out
 }
+
+// lambdaReturnsUnit: the resolved return type of a lambda is Unit or a flexible Unit.
+func lambdaReturnsUnit(f *hir.AnonymousFunctionDecl) bool {
+	if f.Resolved == nil || f.Resolved.FunctionType == 0 {
+		return false
+	}
+	args := f.Resolved.FunctionType.TypeArguments()
+	if len(args) == 0 {
+		return false
+	}
+	t, ok := args[len(args)-1].TypeOrNone()
+	return ok && isUnitOrFlexibleUnit(t)
+}
+
+// isUnitOrFlexibleUnit is ConeKotlinType.isUnitOrFlexibleUnit.
+func isUnitOrFlexibleUnit(t sema.TypeId) bool { return ts.IsUnit(t.LowerBoundIfFlexible()) }
 
 // returnTarget is the function a return targets: its arena, declaration and symbol.
 func returnTarget(ctx *Context, e *ExprNode, target hir.ReturnTarget) (Arena, sema.DeclId, sema.CallableSymbol, bool) {
@@ -434,13 +451,13 @@ func functionReturnTypeMismatchChecker(ctx *Context, e *ExprNode, r *Reporter) {
 	}
 	if f, ok := decl.Kind.(*hir.AnonymousFunctionDecl); ok {
 		// ImplicitReturn.FromLastStatement into a Unit lambda.
-		if !isReal && ts.IsUnit(functionReturnType) {
+		if !isReal && isUnitOrFlexibleUnit(functionReturnType) {
 			return
 		}
 		if f.IsLambda {
 			_, isUnitExpr := result.Expr.Kind.(*hir.Unit)
 			implicitUnit := isUnitExpr && result.Expr.Source.IsDesugared(sema.DImplicitUnitReturn)
-			if !(ts.IsUnit(functionReturnType) || implicitUnit) {
+			if !(isUnitOrFlexibleUnit(functionReturnType) || implicitUnit) {
 				return
 			}
 		}

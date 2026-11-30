@@ -49,6 +49,15 @@ byte for byte. Without the flag, the Go port behaves like kotlinc.
 | R25 | `-Xwarning-level=NAME:disabled` (or `warning`) changes the severity of an error factory too: `UNSAFE_CALL:disabled` hides UNSAFE_CALL | ERROR_SEVERITY_CHANGED is reported and the error keeps its severity (`getEffectiveSeverity` only applies to warnings) | `TestWarningLevels` |
 | R26 | `@Suppress` on a non-local declaration is recognized by resolving the annotation name in the file scopes only: an `annotation class Suppress` nested in an enclosing class is taken for `kotlin.Suppress` and suppresses diagnostics | The annotation class resolved by the TYPES phase (with the containing classes' scopes, `Resolver.AnnotationClassOf`) decides; the file-scope lookup remains for calls that phase did not resolve | `TestNestedSuppressAnnotationIsNotKotlinSuppress` (fails without the fix) |
 | R27 | A correction that `--fix`/`--auto-correct` does not apply (its edit overlaps one applied before it in the same pass) is still reported as auto-corrected, so it neither fails the build nor shows as a finding to fix | detekt marks a finding auto-corrected only when its correction was made; Go clears the mark of every finding with a discarded edit (`unmarkDiscardedCorrections`, same edit order as `ApplyEdits`), the files written are the same | `TestDiscardedCorrectionsAreNotAutoCorrected`; `TestCheckLintMatchesRust` compares `--fix` reports without the marker |
+| R28 | Under JDK 17 a Kotlin `List` implementation that declares `getFirst()`/`getLast()` is reported VIRTUAL_MEMBER_HIDDEN (and its uses DEPRECATION): the JDK's HIDDEN_FAKE members are treated as real overrides | A HIDDEN_FAKE member (`List.getFirst` of a JDK before 21) can be implicitly overridden (`canBeImplicitlyOverridden`); the conformance harness runs `testsWithJava17` on a real JDK 17 (KTRS_JDK17_HOME) | `TestFixedConformanceLines` (`newListMethods.kt`) |
+| R29 | A deprecated-hidden companion object, or a typealias to a hidden object, is still taken as the qualifier: DEPRECATION_ERROR / TYPEALIAS_EXPANSION_DEPRECATION_ERROR where kotlinc resolves the name elsewhere | `SkipHiddenObjectsInResolution`: a typealias whose expansion is a hidden singleton is hidden too (`isAliasOfHiddenObject`), and an unresolved access on a qualifier resolved to a companion marks the qualifier as not used as an expression (KT-82555) | `TestFixedConformanceLines` (`kt82555/`); pinned in `pinned_check_diffs.txt` |
+| R30 | A lambda whose expected return type is a flexible `Unit!` (`Unit..Unit?`) is not coerced to Unit, so its last expression is a RETURN_TYPE_MISMATCH | Coercion to Unit and the return type checks test the lower bound only (`isUnit(lowerBoundIfFlexible)`), so a flexible Unit coerces like Unit (KT-66534) | `TestFixedConformanceLines` (`kt66534.kt`) |
+| R31 | A Kotlin class extending a Java source class that extends it back is not a supertype loop; the cycle is reported as EXPOSED_SUPER_CLASS/INTERFACE instead of CYCLIC_INHERITANCE_HIERARCHY | The loop check follows the unenhanced supertypes of Java source classes (from the root or from Java classes only, not their containing class) | `TestFixedConformanceLines` (`cyclicHierarchy/`) |
+| R32 | A Java constant initialized from a Kotlin top-level `const val` (through its file facade `FooKt`) is not a constant: CONST_VAL_WITH_NON_CONST_INITIALIZER | The Java model sees the Kotlin file facades (`@file:JvmName` or `<File>Kt`) of the session and its dependencies, with their public static members (`FileFacadeClassId`) | `TestFixedConformanceLines` (`kt57802.kt`) |
+| R33 | `Outer::staticMember` of a Java class in an internal inline function is taken for an unbound reference qualifier: LESS_VISIBLE_TYPE_ACCESS_IN_INLINE_ERROR instead of LESS_VISIBLE_TYPE_IN_INLINE_ACCESSED_SIGNATURE_ERROR | A reference to a static callable is not an unbound reference qualifier (`isUnboundReferenceQualifier`) | `TestFixedConformanceLines` (`exposingPackagePrivateTypeInInternal.kt`) |
+| R34 | In a local class, `@A(p) var p = ...` resolves its annotation before the implicit type of `p` (TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM), and the annotations of a local setter's parameter are never resolved | The annotations of a local class member with an implicit type are resolved after its initializer; those of a local setter parameter in the setter's scope (as local functions, KT-78002) | `TestConformanceFixCases`, `TestFixedConformanceLines` |
+| R35 | `@all:` annotations stay where the raw builder put them, and the property of a `val` parameter is not checked for repeated annotations: REPEATED_ANNOTATION is missed on the field, getter, setter parameter and property | The repeated-annotation check sees the annotations where `moveOrDeleteIrrelevantAnnotations` moves them: `@all:` copies on the backing field, getter and setter parameter, and the param-property default target (`annotationall.go`) | `TestConformanceFixCases`, `TestFixedConformanceLines` (`annotationAllRepeatable.kt`) |
+| R36 | `foo<@A _>()` and a `_` type argument past the callee's type parameters are accepted | FirUnderscoredTypeArgumentSyntaxChecker (UNSUPPORTED on each annotation; registered by hand, the Rust registry lacks it) and the "Unmapped placeholder type argument" error type ref (OTHER_ERROR) | `TestConformanceFixCases`, `TestFixedConformanceLines` |
 
 Upstream check: `TestPSITestData` compares the Go tree with kotlinc's dumps for every file of
 `compiler/psi/psi-impl/testData/psi`. Go matches **680/680** (R3 normalized). The Rust ktrs
@@ -1430,6 +1439,65 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
   117-164 ms, within noise: neither path is hot there).
 - **Compatibility after the fixes.** Full `ktrs check` and `ktrs lint` still identical to the
   Rust ktrs on 6/6 public projects.
+
+## Phase 11, part 1 result: conformance against kotlinc 2.4.21 in Go
+
+The Go port now runs kotlinc 2.4.21's diagnostics test data itself (`go/internal/conformance`,
+a port of the Rust `ktrs_conformance` runner and `conformance_checkers.rs`): the same scored
+factories (read from the Rust suite), markup, skips and verdicts. Each test is analyzed in
+process (header phases, bodies, checkers) with the classpath of its directives; the whole suite
+takes about 4.5 s. `KTRS_CONFORMANCE=1 go test ./internal/conformance -run TestCheckersConformance`
+ratchets against `testdata/checkers.txt` (`KTRS_CONFORMANCE_BLESS=1` rewrites it,
+`KTRS_CONFORMANCE_FILTER` keeps a subset, `KTRS_CONFORMANCE_DUMP=1` prints actual and expected
+diagnostics). Harness choices:
+
+- `testsWithJava17`/`FULL_JDK_17` run on a real JDK 17 and `testsWithJava21`/`FULL_JDK_21` on JDK
+  21 (`KTRS_JDK17_HOME`, `KTRS_JDK21_HOME`, else Homebrew's). Plain `FULL_JDK` uses `JAVA_HOME`
+  (21); upstream means JDK 8 there, which is not installed: `securityProvider.kt` keeps an FP.
+- Tests with Java modules (10) are skipped; `lambdaInCallInAnnotation.kt` is skipped as a kotlinc
+  internal error. The language features without a model are the Rust set plus seven 2.5 features.
+
+| | FP | FN | Missed-error tests |
+|---|---|---|---|
+| Before (a0e55ef5) | 28 | 201 | 4 |
+| After | 7 | 170 | 4 |
+
+Fixed clusters (deviations from the Rust port, R28-R36): the JDK's HIDDEN_FAKE `getFirst`/
+`getLast` (6 FP, 2 FN), hidden companions and typealiases to hidden objects (5 FP), flexible
+Unit lambda coercion (4 FP, 2 FN), Kotlin/Java supertype cycles (3 FP), Java constants through
+Kotlin file facades (1 FP), static callable references in inline functions (1 FP, 1 FN), local
+class annotations (1 FP, 2 FN), `@all:` and val-parameter repeated annotations (10 FN),
+underscore type arguments (14 FN). `TestFixedConformanceLines` reruns the 21 tests behind the 50
+removed baseline lines (`testdata/fixed.txt`) and fails if one comes back; `TestConformanceFixCases`
+holds small cases of the same fixes. Both skip without the test environment unless
+`KTRS_REQUIRE_ORACLE=1`.
+
+Remaining FP (7 lines): `securityProvider.kt` (DEPRECATION; needs JDK 8, environmental),
+`withInvisibleSynthesized.kt` x3 (needs FirDynamicScope; `dynamic` is not on the JVM),
+`invalidCode.kt` SYNTAX x2 (an EOF error after a trailing comment is placed before the comment),
+`whenAndLambdaWithExpectedType.kt` (INITIALIZER_TYPE_MISMATCH where kotlinc reports
+ARGUMENT_TYPE_MISMATCH on the lambda of a `when` branch).
+
+Remaining FN (170) by factory: RETURN_TYPE_MISMATCH 17, SYNTAX 8, UNSUPPORTED_CONTEXTUAL_DECLARATION_CALL
+7, OPT_IN_USAGE_ERROR 7, NULL_FOR_NONNULL_TYPE 7, INVISIBLE_REFERENCE 7, FUNCTION_CALL_EXPECTED 6,
+CONFLICTING_OVERLOADS 5, then a tail of 1-4 per factory. Leads for part 2, highest leverage first:
+
+1. An anonymous function returned from a lambda whose expected return type is fixed to a
+   non-function type (`runLike { fun(): String {...} }`, `Supplier { fun() ... }`): kotlinc
+   reports RETURN_TYPE_MISMATCH twice on it (ArgumentTypeMismatch with
+   `anonymousFunctionIfReturnExpression`); Go reports nothing. 8 lines in
+   `returnTypeMismatchOnComplexAnonymousFunctionInReturnOfLambda.kt` and the two
+   `samConversionToGenericWrongNullabilityForbidden*.kt`.
+2. `kt66534.kt` (5): the rest of the flexible-Unit lambda returns.
+3. Context parameters (13 in `tests/contextParameters`): UNSUPPORTED_CONTEXTUAL_DECLARATION_CALL
+   with the feature disabled, contextual function types in signatures.
+4. `exponentialErrorsInCSInitial.kt` (4, PCLA), `classLiteral/typealiases.kt` (4),
+   `explicitFieldWithFunctionTypeWithReceiver.kt` (3), `sealedJavaClassEnabled.kt` (3),
+   `protectedVisibility/withSmartcast.kt` (3), `anonymousFunctionWithModifiers*` (6).
+
+Speed: `ktrs check` cold, 5 interleaved runs, before vs after: pilot 0.83 / 0.77 s (CPU 7.30 /
+7.25 s), Exposed 1.06 / 1.06 s (CPU 11.04 / 10.94 s): no change beyond noise. Full `ktrs check`
+still identical to the Rust ktrs on 6/6 public projects (none of them hits a fixed cluster).
 
 ## Phase 5 (next): name resolution, type checker, and R3
 

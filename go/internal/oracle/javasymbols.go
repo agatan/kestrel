@@ -32,7 +32,7 @@ func NewJavaSourceSymbolProviders(roots, sources []string) *JavaSymbolProviders 
 		files[i] = java.SourceFile{Path: s}
 	}
 	lib := providers.Composite{p.Providers.Library, p.Providers.Builtins, p.Providers.OptionalAnnotations}
-	p.Source = firjava.NewJavaSourceProvider(1, p.Providers.Library.Classpath(), files, nil, lib, firjava.NewLanguageSettings(ts.LatestStable))
+	p.Source = firjava.NewJavaSourceProvider(1, p.Providers.Library.Classpath(), files, nil, lib, firjava.NewLanguageSettings(ts.LatestStable), nil)
 	p.Storage = firjava.NewEnhancedSymbolsStorage(p.Source.Facade.Session())
 	return p
 }

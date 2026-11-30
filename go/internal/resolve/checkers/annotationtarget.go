@@ -112,11 +112,9 @@ func annotationTargetChecker(ctx *Context, d *DeclNode, r *Reporter) {
 				correct = append(correct, a)
 			}
 		}
-		checkRepeatedAnnotations(ctx, d.Arena, correct, true, r)
+		checkRepeatedAnnotations(ctx, d.Arena, correct, r)
 	}
-	if !fromParameter {
-		checkRepeatedAnnotations(ctx, d.Arena, withCorrectTarget, true, r)
-	}
+	checkRepeatedAnnotationRefs(ctx, repeatedAnnotationCandidates(ctx, d, withCorrectTarget, fromParameter), r)
 	if p, ok := d.Decl.Kind.(*hir.ValueParameterDecl); ok && p.HasValOrVar {
 		checkPossibleMigrationToPropertyOrField(ctx, d, r)
 	}
@@ -258,7 +256,7 @@ func fileAnnotationChecker(ctx *Context, r *Reporter) {
 		}
 	}
 	checkDeprecatedSinceKotlin(ctx, arena, annotations, r)
-	checkRepeatedAnnotations(ctx, arena, correct, true, r)
+	checkRepeatedAnnotations(ctx, arena, correct, r)
 }
 
 func renderTargets(ts []kotlinTarget) string {
@@ -537,32 +535,22 @@ func checkDeprecatedSinceKotlin(ctx *Context, a Arena, annotations []sema.ExprId
 }
 
 // checkRepeatedAnnotations is checkRepeatedAnnotation(annotations, sources).
-func checkRepeatedAnnotations(ctx *Context, a Arena, annotations []sema.ExprId, expand bool, r *Reporter) {
-	if len(annotations) <= 1 {
-		return
+func checkRepeatedAnnotations(ctx *Context, a Arena, annotations []sema.ExprId, r *Reporter) {
+	refs := make([]annotationRef, len(annotations))
+	for i, x := range annotations {
+		refs[i] = annotationRef{a, x}
 	}
-	seen := make([]sema.TypeId, 0, len(annotations))
-	for _, x := range annotations {
-		ty := AnnotationClass(ctx, a, x)
-		if ty == 0 || ty.IsError() {
-			continue
-		}
-		if expand {
-			ty = fullyExpanded(ctx, ty)
-			if at := ty.Attrs(); at != nil && at.Abbreviation != 0 {
-				copy := *at
-				copy.Abbreviation = 0
-				ty = ty.WithAttrs(&copy)
-			}
-		}
-		if slices.Contains(seen, ty) {
-			if !isRepeatableAnnotation(ctx, ty) {
-				r.Report(a.Expr(x).Source, "REPEATED_ANNOTATION")
-			}
-		} else {
-			seen = append(seen, ty)
-		}
+	checkRepeatedAnnotationRefs(ctx, refs, r)
+}
+
+// withoutAbbreviation drops the typealias abbreviation of an expanded type.
+func withoutAbbreviation(ty sema.TypeId) sema.TypeId {
+	if at := ty.Attrs(); at != nil && at.Abbreviation != 0 {
+		copy := *at
+		copy.Abbreviation = 0
+		return ty.WithAttrs(&copy)
 	}
+	return ty
 }
 
 var javaRepeatableClassId = sema.ParseClassId("java/lang/annotation/Repeatable")
@@ -747,7 +735,7 @@ func expressionAnnotationChecker(ctx *Context, e *ExprNode, r *Reporter) {
 			useSiteOnExpression()
 		}
 	}
-	checkRepeatedAnnotations(ctx, e.Arena, checked, true, r)
+	checkRepeatedAnnotations(ctx, e.Arena, checked, r)
 }
 
 // allowedAnnotationTargets is FirAnnotation.getAllowedAnnotationTargets (false: unresolved).

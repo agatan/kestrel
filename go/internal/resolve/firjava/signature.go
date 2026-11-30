@@ -777,3 +777,14 @@ func warningsOrNil(any bool, w *EnhancementWarnings) *EnhancementWarnings {
 	}
 	return nil
 }
+
+// UnenhancedJavaSupertypes are the supertypes of a Java class as written, converted without
+// enhancement or loading other classes' headers (false: not a Java class of this facade): what
+// the loop check of the SUPERTYPES phase follows through Java sources.
+func UnenhancedJavaSupertypes(s sema.ClassSymbol) ([]sema.TypeId, bool) {
+	info := JavaClassInfo(s)
+	if info == nil {
+		return nil, false
+	}
+	return unenhancedSuperTypes(info), true
+}

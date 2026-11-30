@@ -236,7 +236,15 @@ func Load(p *project.Project, parsed map[string]*syntax.Tree, jdk string) (*Anal
 			for j, path := range s.JavaSources {
 				files[j] = java.SourceFile{Path: path}
 			}
-			lp.JavaSources = firjava.NewJavaSourceProvider(sema.SessionId(i), cache.Classpath(cp), files, kotlin, lib, firjava.NewLanguageSettings(language.LanguageVersion))
+			// The file facades of those Kotlin sources (their top-level constants for Java).
+			facades := map[sema.ClassId][]sema.FileId{}
+			for _, f := range a.Files {
+				if f.Session == i || slices.Contains(s.SourceDependencies, f.Session) {
+					c := firjava.FileFacadeClassId(f.Tree, f.Hir.Package, f.Path)
+					facades[c] = append(facades[c], f.Id)
+				}
+			}
+			lp.JavaSources = firjava.NewJavaSourceProvider(sema.SessionId(i), cache.Classpath(cp), files, kotlin, lib, firjava.NewLanguageSettings(language.LanguageVersion), facades)
 		}
 		deps := make([]sema.SessionId, len(s.SourceDependencies))
 		for j, d := range s.SourceDependencies {

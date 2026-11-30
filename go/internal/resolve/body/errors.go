@@ -578,6 +578,13 @@ func calleeMakesReceiverUnresolvable(b *ResolvedBody, callee *hir.Reference, mak
 // of type variables fixed without information), on the explicit type argument or the callee (the
 // fake ImplicitTypeArgument source).
 func uninferredTypeArguments(file sema.FileId, callee hir.Reference, explicit []hir.TypeProjectionRef, access *hir.ResolvedAccess, out []resolver.Diagnostic) []resolver.Diagnostic {
+	// computeTypeArguments keeps the explicit type arguments past those of the candidate: a
+	// placeholder among them is an error type ref ("Unmapped placeholder type argument").
+	for i := len(access.TypeArguments); i < len(explicit); i++ {
+		if explicit[i].Kind == hir.ProjPlaceholder && !explicit[i].Source.Src.IsNone() {
+			out = append(out, errorAt(file, explicit[i].Source, "OTHER_ERROR"))
+		}
+	}
 	var calleeSource sema.Source
 	var symbol sema.CallableSymbol
 	switch callee.Kind {

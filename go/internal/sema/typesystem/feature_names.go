@@ -5,3 +5,13 @@ var languageFeatureNames = [...]string{"ImprovedVarianceInCst", "ElvisInferenceI
 
 // String is the upstream name (LanguageFeature.name).
 func (f LanguageFeature) String() string { return languageFeatureNames[f] }
+
+// LanguageFeatureNamed is the feature with the upstream name name (false: ktrs does not model it).
+func LanguageFeatureNamed(name string) (LanguageFeature, bool) {
+	for i, n := range languageFeatureNames {
+		if n == name {
+			return LanguageFeature(i), true
+		}
+	}
+	return 0, false
+}

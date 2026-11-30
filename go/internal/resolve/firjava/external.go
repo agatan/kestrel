@@ -4,8 +4,15 @@ package firjava
 // crates/ktrs_resolve/src/java/external.rs.
 
 import (
+	"path/filepath"
+	"slices"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
 	"github.com/agatan/ktrs/go/internal/java"
 	"github.com/agatan/ktrs/go/internal/sema"
+	"github.com/agatan/ktrs/go/internal/syntax"
 )
 
 // KotlinClassSource is what the source session provides about its Kotlin classes.
@@ -17,10 +24,17 @@ type KotlinClassSource interface {
 	Status(c sema.ClassSymbol) sema.Status
 	// Supertypes after SUPERTYPES (false: not resolved yet).
 	Supertypes(c sema.ClassSymbol) ([]sema.TypeId, bool)
+	// TopLevelCallables are the top-level callables of a package by name.
+	TopLevelCallables(pkg sema.FqName, name sema.Name) []sema.CallableSymbol
 }
 
-// KotlinClassesForJava is java.ExternalClassProvider over Kotlin source classes.
-type KotlinClassesForJava struct{ Source KotlinClassSource }
+// KotlinClassesForJava is java.ExternalClassProvider over Kotlin source classes and the file
+// facades of the Kotlin files (MainKt of Main.kt: its top-level constants are static fields).
+type KotlinClassesForJava struct {
+	Source KotlinClassSource
+	// Facades are the files of each file facade class (FileFacadeClassId).
+	Facades map[sema.ClassId][]sema.FileId
+}
 
 func javaVisibility(v sema.Visibility) java.Visibility {
 	switch v {
@@ -125,13 +139,20 @@ func hasTypeTarget(as []sema.AnnotationValue) bool {
 }
 
 func (k *KotlinClassesForJava) ClassExists(id sema.ClassId) bool {
-	_, ok := k.Source.KotlinClass(id)
+	if _, ok := k.Source.KotlinClass(id); ok {
+		return true
+	}
+	_, ok := k.Facades[id]
 	return ok
 }
 
 func (k *KotlinClassesForJava) ClassShape(id sema.ClassId) *java.ClassShape {
 	c, ok := k.Source.KotlinClass(id)
 	if !ok {
+		if _, facade := k.Facades[id]; facade {
+			// A public final class with static members.
+			return &java.ClassShape{IsStatic: true, Visibility: java.VisPublic}
+		}
 		return nil
 	}
 	st := k.Source.Status(c)
@@ -150,6 +171,9 @@ func (k *KotlinClassesForJava) ClassShape(id sema.ClassId) *java.ClassShape {
 func (k *KotlinClassesForJava) Supertypes(id sema.ClassId) ([]java.ClassifierType, bool) {
 	c, ok := k.Source.KotlinClass(id)
 	if !ok {
+		if _, facade := k.Facades[id]; facade {
+			return nil, true
+		}
 		return nil, false
 	}
 	sts, ok := k.Source.Supertypes(c)
@@ -179,6 +203,19 @@ func (k *KotlinClassesForJava) IsTypeUseAnnotation(id sema.ClassId) bool {
 func (k *KotlinClassesForJava) ConstantValue(id sema.ClassId, name sema.Name) *java.Constant {
 	c, ok := k.Source.KotlinClass(id)
 	if !ok {
+		files, facade := k.Facades[id]
+		if !facade {
+			return nil
+		}
+		// A top-level const val of one of the facade's files.
+		for _, s := range k.Source.TopLevelCallables(id.Package(), name) {
+			if !slices.Contains(files, s.Data().Origin.File) {
+				continue
+			}
+			if v, ok := s.Data().Constant.Get(); ok && v != nil {
+				return javaConstant(v)
+			}
+		}
 		return nil
 	}
 	find := func(c sema.ClassSymbol) *java.Constant {
@@ -208,3 +245,56 @@ func (k *KotlinClassesForJava) ConstantValue(id sema.ClassId, name sema.Name) *j
 }
 
 func (k *KotlinClassesForJava) ModulePackages(string) []sema.FqName { return nil }
+
+// FileFacadeClassId is the JVM file facade class of a Kotlin file (JvmFileClassUtil): the
+// @file:JvmName of the file, else its capitalized file name with a Kt suffix (Main.kt ->
+// MainKt), in the file's package.
+func FileFacadeClassId(tree *syntax.Tree, pkg sema.FqName, fileName string) sema.ClassId {
+	if n, ok := fileJvmName(tree); ok {
+		return sema.TopLevelClassId(pkg, sema.NewName(n))
+	}
+	base := strings.TrimSuffix(filepath.Base(fileName), filepath.Ext(fileName))
+	name := ""
+	if base != "" {
+		r, size := utf8.DecodeRuneInString(base)
+		name = string(unicode.ToUpper(r)) + base[size:]
+	}
+	// Non-identifier characters become underscores (PackagePartClassUtils).
+	name = strings.Map(func(r rune) rune {
+		if r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) {
+			return r
+		}
+		return '_'
+	}, name)
+	return sema.TopLevelClassId(pkg, sema.NewName(name+"Kt"))
+}
+
+// fileJvmName is the argument of a @file:JvmName("...") annotation of the file.
+func fileJvmName(t *syntax.Tree) (string, bool) {
+	for c, e := syntax.NodeID(1), t.SubtreeEnd(syntax.RootNode); c < e; c = t.SubtreeEnd(c) {
+		if t.Kind(c) != syntax.FILE_ANNOTATION_LIST {
+			continue
+		}
+		for a, ae := c+1, t.SubtreeEnd(c); a < ae; a++ {
+			if t.Kind(a) != syntax.ANNOTATION_ENTRY {
+				continue
+			}
+			text := string(t.Str(a))
+			i := strings.Index(text, "JvmName(")
+			if i < 0 {
+				continue
+			}
+			if head := strings.TrimSpace(text[:i]); !strings.HasSuffix(head, "@") && !strings.HasSuffix(head, ":") && !strings.HasSuffix(head, ".") {
+				continue
+			}
+			arg := strings.TrimSpace(text[i+len("JvmName("):])
+			if !strings.HasPrefix(arg, `"`) {
+				continue
+			}
+			if end := strings.IndexByte(arg[1:], '"'); end >= 0 {
+				return arg[1 : 1+end], true
+			}
+		}
+	}
+	return "", false
+}

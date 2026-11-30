@@ -117,12 +117,17 @@ func (k providerKotlinClasses) Supertypes(c sema.ClassSymbol) ([]sema.TypeId, bo
 	return c.Data().Supertypes.Get()
 }
 
+func (k providerKotlinClasses) TopLevelCallables(pkg sema.FqName, name sema.Name) []sema.CallableSymbol {
+	return k.providers.TopLevelCallables(nil, pkg, name)
+}
+
 // NewJavaSourceProvider is JavaSymbolProvider over the Java sources of a JVM source session
 // (FirJvmSessionFactory.createSourceSession): the facade resolves names in the session's Kotlin
 // sources (kotlin, own then dependencies'), the Java sources and the library providers.
+// facades are the file facade classes of the Kotlin files kotlin provides (FileFacadeClassId).
 func NewJavaSourceProvider(session sema.SessionId, cp *classpath.Classpath, files []java.SourceFile, kotlin, lib providers.Composite,
-	settings *LanguageSettings) *SourceSymbolProvider {
-	external := &KotlinClassesForJava{Source: providerKotlinClasses{append(providers.Composite(nil), kotlin...)}}
+	settings *LanguageSettings, facades map[sema.ClassId][]sema.FileId) *SourceSymbolProvider {
+	external := &KotlinClassesForJava{Source: providerKotlinClasses{append(providers.Composite(nil), kotlin...)}, Facades: facades}
 	p := NewSourceSymbolProvider(session, cp, files, external)
 	js := NewLibrarySession(settings)
 	ps := append(providers.Composite(nil), kotlin...)

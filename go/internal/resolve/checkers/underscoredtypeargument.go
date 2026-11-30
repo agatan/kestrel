@@ -1,0 +1,40 @@
+package checkers
+
+import (
+	"github.com/agatan/ktrs/go/internal/hir"
+	"github.com/agatan/ktrs/go/internal/sema"
+	"github.com/agatan/ktrs/go/internal/syntax"
+	"github.com/agatan/ktrs/go/internal/syntax/ast"
+)
+
+// Checkers the Rust port does not have (the registry is generated from its registration lists):
+// appended to their upstream lists.
+func init() {
+	JVM.Expressions.FunctionCall = append(JVM.Expressions.FunctionCall, underscoredTypeArgumentSyntaxChecker)
+}
+
+// underscoredTypeArgumentSyntaxChecker is FirUnderscoredTypeArgumentSyntaxChecker: the annotations
+// of a `_` type argument of a call.
+func underscoredTypeArgumentSyntaxChecker(ctx *Context, e *ExprNode, r *Reporter) {
+	call, ok := e.Expr.Kind.(*hir.Call)
+	if !ok || len(call.TypeArguments) == 0 || ctx.Tree == nil {
+		return
+	}
+	tree := ctx.Tree
+	for _, p := range call.TypeArguments {
+		if p.Source.Src.IsNone() || !p.Source.IsReal() {
+			continue
+		}
+		projection, ok := ast.AsKtTypeProjection(tree, syntax.NodeID(p.Source.Src))
+		if !ok {
+			continue
+		}
+		typeReference, ok := projection.TypeReference(tree)
+		if !ok || !typeReference.IsPlaceholder(tree) {
+			continue
+		}
+		for entry := range typeReference.AnnotationEntries(tree).All() {
+			r.Report(sema.RealSource(sema.Src(entry)), "UNSUPPORTED", "Underscore type arguments cannot be annotated.")
+		}
+	}
+}

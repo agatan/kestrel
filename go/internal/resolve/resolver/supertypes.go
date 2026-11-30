@@ -6,6 +6,7 @@ package resolver
 
 import (
 	"github.com/agatan/ktrs/go/internal/hir"
+	"github.com/agatan/ktrs/go/internal/resolve/firjava"
 	"github.com/agatan/ktrs/go/internal/sema"
 	ts "github.com/agatan/ktrs/go/internal/sema/typesystem"
 )
@@ -333,6 +334,10 @@ type node struct {
 
 func nodeOf(r *Resolver, sym sema.ClassSymbol) node {
 	isTypeAlias := sym.Data().Like.Tag == sema.LikeTypeAlias
+	if sym.Data().Origin.Kind == sema.OriginJavaSource {
+		t, _ := firjava.UnenhancedJavaSupertypes(sym)
+		return node{supertypes: t}
+	}
 	if _, _, ok := r.SourceClass(sym); ok {
 		n := node{isTypeAlias: isTypeAlias}
 		if raw, ok := RawSupertypesOf(r, sym); ok {
@@ -374,7 +379,18 @@ func (st *loopState) markRootLooped(i int) {
 }
 
 func (st *loopState) check(r *Resolver, session sema.SessionId, decl sema.ClassSymbol, ok, wasSubtypingInvolved, wereTypeArgumentsInvolved bool) {
-	if !ok || !decl.Data().Origin.IsSource() {
+	// Java sources are followed from the root and from Java classes: a Kotlin class extending a
+	// Java class of the module that extends it back is in a loop (cyclicHierarchy/
+	// kotlinJavaCycle.kt, javaKotlinJavaCycle.kt), but a loop entered through another Kotlin
+	// class is reported on that class only (kotlinJavaKotlinCycle.kt reports K, not I).
+	if !ok {
+		return
+	}
+	if decl.Data().Origin.Kind == sema.OriginJavaSource {
+		if n := len(st.path); n > 0 && st.path[n-1] != st.root && st.path[n-1].Data().Origin.Kind != sema.OriginJavaSource {
+			return
+		}
+	} else if !decl.Data().Origin.IsSource() {
 		return
 	}
 	if st.visited[decl] {
@@ -392,7 +408,9 @@ func (st *loopState) check(r *Resolver, session sema.SessionId, decl sema.ClassS
 	if s, ok := decl.Data().Origin.HasSession(); ok {
 		declSession = s
 	}
-	if decl.ClassId().IsNested() {
+	// The containing class of a Java class is not followed (kotlinJavaNestedCycle.kt: a Kotlin
+	// interface extending a nested Java interface of a class in the loop is not in it).
+	if decl.ClassId().IsNested() && decl.Data().Origin.Kind != sema.OriginJavaSource {
 		parent, ok := r.ContainingClass(declSession, decl)
 		st.check(r, session, parent, ok, wasSubtypingInvolved, wereTypeArgumentsInvolved)
 	}

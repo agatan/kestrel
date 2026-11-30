@@ -85,6 +85,8 @@ func BuildMemoryProject(modules []MemoryModule, cp []string, o HarnessOptions) (
 	p := &MemoryProject{}
 	var sessions []*ResolveSession
 	var moduleSources []*SourceProvider
+	// The file facade classes of each module's Kotlin files (for its and its dependents' Java).
+	facades := make([]map[sema.ClassId][]sema.FileId, len(modules))
 	for mi, m := range modules {
 		var hirs []*hir.File
 		var javaFiles []java.SourceFile
@@ -111,7 +113,13 @@ func BuildMemoryProject(modules []MemoryModule, cp []string, o HarnessOptions) (
 			if err != nil {
 				return nil, fmt.Errorf("%s: %w", f.Name, err)
 			}
-			hirs = append(hirs, rawbuilder.BuildFile(tree, id))
+			hf := rawbuilder.BuildFile(tree, id)
+			hirs = append(hirs, hf)
+			if facades[mi] == nil {
+				facades[mi] = map[sema.ClassId][]sema.FileId{}
+			}
+			fc := firjava.FileFacadeClassId(tree, hf.Package, f.Name)
+			facades[mi][fc] = append(facades[mi][fc], id)
 			p.Trees = append(p.Trees, tree)
 			p.FileNames = append(p.FileNames, f.Name)
 		}
@@ -130,7 +138,13 @@ func BuildMemoryProject(modules []MemoryModule, cp []string, o HarnessOptions) (
 			if lp.Builtins != nil {
 				lib = append(lib, lp.Builtins)
 			}
-			lp.JavaSources = firjava.NewJavaSourceProvider(id, rootCache.Classpath(cp), javaFiles, kotlin, lib, firjava.NewLanguageSettings(m.Language.LanguageVersion))
+			visible := map[sema.ClassId][]sema.FileId{}
+			for _, x := range append([]int{mi}, m.Dependencies...) {
+				for c, fs := range facades[x] {
+					visible[c] = append(visible[c], fs...)
+				}
+			}
+			lp.JavaSources = firjava.NewJavaSourceProvider(id, rootCache.Classpath(cp), javaFiles, kotlin, lib, firjava.NewLanguageSettings(m.Language.LanguageVersion), visible)
 		}
 		moduleSources = append(moduleSources, sources)
 		deps := make([]sema.SessionId, len(m.Dependencies))

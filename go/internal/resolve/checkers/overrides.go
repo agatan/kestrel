@@ -594,6 +594,12 @@ func canBeImplicitlyOverridden(ctx *Context, symbol sema.CallableSymbol, ss *mem
 	}
 	*visited = append(*visited, symbol)
 	original := memberscope.OriginalOrSelf(symbol)
+	// The HIDDEN_FAKE List.getFirst/getLast of a JDK before 21 (KT-65440) is no member of the
+	// JDK in use: a function of the same name overrides it implicitly (calls of it are deprecated,
+	// testsWithJava17/newListMethods.kt), it hides nothing.
+	if st, ok := memberscope.HiddenEverywhereBesideSuperCallsStatus(original); ok && st == memberscope.JdkHiddenFake {
+		return true
+	}
 	if callableHasAnnotation(original, platformDependentClassId) {
 		return true
 	}

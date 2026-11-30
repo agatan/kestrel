@@ -179,3 +179,5 @@
 +NON_MEMBER_FUNCTION_NO_BODY - - Error [<no name provided>]
 +TYPE_PARAMETERS_NOT_ALLOWED - - Error []
 +VARIABLE_EXPECTED 125 169 Error []
+=== R29 compiler/testData/diagnostics/tests/deprecated/kt82555/propertyInCompanionVsDeprecatedClassWithHiddenCompanion.kt
+-DEPRECATION_ERROR 581 582 Error [companion object Companion : Any|]

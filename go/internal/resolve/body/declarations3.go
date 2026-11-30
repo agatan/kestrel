@@ -78,10 +78,16 @@ func (b *Transformer) transformProperty(r hir.DeclRef) {
 func (b *Transformer) transformPropertyContent(r hir.DeclRef, p *hir.PropertyDecl, sym sema.CallableSymbol, hasImplicitType bool) {
 	key := b.DeclRefKey(r)
 	cfaMark := b.cfaMark()
+	// The annotations of a local class member with an implicit type are resolved after its
+	// initializer, so @A(p) var p = "" sees the inferred type of p (kotlinc reports no
+	// TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM there).
+	annotationsAfterInitializer := hasImplicitType && b.isLocalClassMember(r)
 	b.DFA.EnterProperty(b.DfaHost(), key)
 	b.WithTypeParametersOf(sym.Data().TypeParameters, func() {
 		b.WithContainer(Container{Kind: ContainerCallable, Callable: sym, Decl: key, CallableKind: CcProperty}, func() {
-			b.transformDeclarationAnnotations(r)
+			if !annotationsAfterInitializer {
+				b.transformDeclarationAnnotations(r)
+			}
 			// forPropertyInitializer
 			if p.Initializer != nil {
 				init := *p.Initializer
@@ -111,6 +117,9 @@ func (b *Transformer) transformPropertyContent(r hir.DeclRef, p *hir.PropertyDec
 				if _, known := sym.Data().ReturnType.Get(); hasImplicitType && !known {
 					sym.Data().ReturnType.Set(b.variableTypeFromInitializer(sym, t, !r.IsFile))
 				}
+			}
+			if annotationsAfterInitializer {
+				b.transformDeclarationAnnotations(r)
 			}
 			// canResolveBackingFieldEarly: an explicit backing field is resolved in the
 			// initializer scope (it sees the primary constructor parameters).
@@ -358,6 +367,13 @@ func (b *Transformer) transformAccessor(property hir.DeclRef, propertySym sema.C
 							x.symbol.Data().ReturnType.Set(propertyType)
 						}
 						b.Ctx.StoreVariable(x.name, x.symbol)
+					}
+					// The setter parameter annotations of a local property are resolved in the
+					// accessor's scope, as those of local functions (KT-78002).
+					if !accessor.IsFile && !b.ImplicitTypeOnly {
+						for _, vp := range a.ValueParameters {
+							b.transformDeclarationAnnotations(sameArena(accessor, vp))
+						}
 					}
 					body := *a.Body
 					var root sema.ExprId

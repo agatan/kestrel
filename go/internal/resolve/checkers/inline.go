@@ -1564,7 +1564,17 @@ func isUnboundReferenceQualifier(access ExprNode) bool {
 		return false
 	}
 	q, ok := unwrapSmartcastNode(access.at(k.ExplicitReceiver)).Expr.Kind.(*hir.ResolvedQualifierExpr)
-	return ok && q.Q.AccessedObject == 0
+	if !ok || q.Q.AccessedObject != 0 {
+		return false
+	}
+	// A static member (a Java static field or method): the qualifier is its dispatch receiver,
+	// as in `C.member` (exposingPackagePrivateTypeInInternal.kt: `Private::foo`).
+	if s := resolvedCallable(access); s != 0 {
+		if st, ok := s.Data().Status.Get(); ok && st.Has(sema.StatusStatic) {
+			return false
+		}
+	}
+	return true
 }
 
 // isDispatchReceiver is `FirExpression.isDispatchReceiver()`: the dispatch receiver of the
