@@ -12,7 +12,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -81,11 +80,13 @@ func (h *hasher) finish() Key {
 // entry below them).
 func statKey(path string) (Key, error) {
 	h := newHasher("stat")
-	err := statInto(path, h)
+	err := statInto(path, h, map[[2]uint64]bool{})
 	return h.finish(), err
 }
 
-func statInto(path string, h *hasher) error {
+// statInto hashes the metadata of path; directories reached again through a symbolic link loop
+// (by device and inode) are hashed as such instead of being walked forever.
+func statInto(path string, h *hasher, visiting map[[2]uint64]bool) error {
 	info, err := os.Stat(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		h.str("missing")
@@ -99,6 +100,14 @@ func statInto(path string, h *hasher) error {
 		return nil
 	}
 	h.str("dir")
+	if id, ok := fileIdentity(info); ok {
+		if visiting[id] {
+			h.str("cycle")
+			return nil
+		}
+		visiting[id] = true
+		defer delete(visiting, id)
+	}
 	entries, err := os.ReadDir(path)
 	if err != nil {
 		return err
@@ -106,7 +115,7 @@ func statInto(path string, h *hasher) error {
 	for _, e := range entries { // sorted by name
 		p := filepath.Join(path, e.Name())
 		h.str(p)
-		if err := statInto(p, h); err != nil {
+		if err := statInto(p, h, visiting); err != nil {
 			return err
 		}
 	}
@@ -244,12 +253,17 @@ func sessionKeys(p *project.Project, environment Key, c *contents) ([]Key, error
 		statOf[p] = stats[i]
 	}
 	n := len(p.Sessions)
+	// own: everything of a session; config: its compilation, settings, plugins, dependencies
+	// and classpath, which dependents also see (a dependency's language settings or plugins
+	// change the declarations it exports, its classpath the types they refer to); visible: the
+	// declaration-level keys of its sources.
 	own := make([]Key, n)
+	config := make([]Key, n)
 	visible := make([]Key, n)
 	errs = make([]error, n)
 	parallelFor(n, func(i int) {
 		s := p.Sessions[i]
-		h := newHasher("session")
+		h := newHasher("session config")
 		h.key(environment).str(s.Name)
 		for _, v := range []any{s.Compilation, s.Settings, s.Plugins} {
 			b, err := json.Marshal(v)
@@ -267,17 +281,18 @@ func sessionKeys(p *project.Project, environment Key, c *contents) ([]Key, error
 		for _, d := range s.Friends {
 			h.str(p.Sessions[d].Name)
 		}
-		h.str("sources")
-		v := newHasher("visible")
-		for _, f := range append(slices.Clone(s.KotlinSources), s.JavaSources...) {
-			h.str(f).key(c.keys[f])
-			v.str(f).key(c.abi[f])
-		}
 		h.str("classpath")
 		for _, cp := range s.BinaryClasspath {
 			h.str(cp).key(statOf[cp])
 		}
-		own[i], visible[i] = h.finish(), v.finish()
+		config[i] = h.finish()
+		o := newHasher("session").key(config[i])
+		v := newHasher("visible")
+		for _, f := range append(slices.Clone(s.KotlinSources), s.JavaSources...) {
+			o.str(f).key(c.keys[f])
+			v.str(f).key(c.abi[f])
+		}
+		own[i], visible[i] = o.finish(), v.finish()
 	})
 	for _, err := range errs {
 		if err != nil {
@@ -301,7 +316,7 @@ func sessionKeys(p *project.Project, environment Key, c *contents) ([]Key, error
 		h := newHasher("closure").key(own[i])
 		for j := range n {
 			if seen[j] && j != i {
-				h.str(p.Sessions[j].Name).key(visible[j])
+				h.str(p.Sessions[j].Name).key(config[j]).key(visible[j])
 			}
 		}
 		keys[i] = h.finish()
@@ -356,6 +371,10 @@ func loadStore(projectDir string, warn func(string)) *store {
 				warn("ignoring the type-check cache: " + err.Error())
 				s.sessions = map[string]cachedSession{}
 				break
+			}
+			if e.Report == nil {
+				// A damaged entry (`"report": null`): not a result, the session is analyzed again.
+				continue
 			}
 			s.sessions[e.Name] = cachedSession{k, e.Report}
 		}
@@ -415,11 +434,23 @@ func writeJSON(path string, v any) error {
 	if err != nil {
 		return err
 	}
-	tmp := path + ".tmp" + strconv.Itoa(os.Getpid())
-	if err := os.WriteFile(tmp, b, 0o644); err != nil {
+	// A fresh file of a unique name (O_EXCL): an existing file or symbolic link of a predictable
+	// name is never written through.
+	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".tmp*")
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	tmp := f.Name()
+	if _, err := f.Write(b); err != nil {
+		return errors.Join(err, f.Close(), os.Remove(tmp))
+	}
+	if err := f.Close(); err != nil {
+		return errors.Join(err, os.Remove(tmp))
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		return errors.Join(err, os.Remove(tmp))
+	}
+	return nil
 }
 
 func (s *store) saveFiles(c *contents) error {

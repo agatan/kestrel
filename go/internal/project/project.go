@@ -367,20 +367,37 @@ var pluginJarPrefixes = []struct {
 	{"kotlin-sam-with-receiver-compiler-plugin", PluginSamWithReceiver},
 }
 
-func detectPlugins(c *Compilation) []KnownPlugin {
-	var out []KnownPlugin
+// pluginClasspathInfrastructure are the jars the Kotlin Gradle plugin puts on the compiler
+// plugin classpath besides compiler plugins (the compiler's stdlib and annotations, scripting
+// support, the kapt and KSP front ends): they change no diagnostic.
+var pluginClasspathInfrastructure = []string{"kotlin-stdlib", "annotations-", "kotlin-script-runtime-", "kotlin-scripting-",
+	"kotlin-annotation-processing", "symbol-processing-"}
+
+// detectPlugins are the known compiler plugins on the plugin classpath, and the jars that are
+// neither known plugins nor infrastructure (unknown compiler plugins: `ktrs check` warns that
+// they are checked as if absent).
+func detectPlugins(c *Compilation) (known []KnownPlugin, unknown []string) {
+jars:
 	for _, p := range c.PluginClasspath {
 		name := filepath.Base(p)
 		for _, x := range pluginJarPrefixes {
 			if strings.HasPrefix(name, x.prefix) {
-				if !slices.Contains(out, x.plugin) {
-					out = append(out, x.plugin)
+				if !slices.Contains(known, x.plugin) {
+					known = append(known, x.plugin)
 				}
-				break
+				continue jars
 			}
 		}
+		for _, prefix := range pluginClasspathInfrastructure {
+			if strings.HasPrefix(name, prefix) {
+				continue jars
+			}
+		}
+		if !slices.Contains(unknown, name) {
+			unknown = append(unknown, name)
+		}
 	}
-	return out
+	return known, unknown
 }
 
 // Session is a compilation as an analysis session.
@@ -400,6 +417,8 @@ type Session struct {
 	Friends  []int
 	Settings LanguageSettings
 	Plugins  []KnownPlugin
+	// UnknownPluginJars are the compiler plugin jars ktrs does not know (checked as if absent).
+	UnknownPluginJars []string
 }
 
 // Project are the sessions of a model.
@@ -430,7 +449,8 @@ func FromModel(m *GradleModel) (*Project, error) {
 	p := &Project{RootDir: m.RootDir, Failed: m.Failed}
 	for i := range m.Compilations {
 		c := &m.Compilations[i]
-		s := &Session{Idx: i, Name: strings.TrimRight(c.Project, ":") + ":" + c.Task, Compilation: *c, Settings: SettingsOf(c), Plugins: detectPlugins(c)}
+		s := &Session{Idx: i, Name: strings.TrimRight(c.Project, ":") + ":" + c.Task, Compilation: *c, Settings: SettingsOf(c)}
+		s.Plugins, s.UnknownPluginJars = detectPlugins(c)
 		for _, lib := range c.Libraries {
 			producer, ok := byOutput[lib]
 			switch {

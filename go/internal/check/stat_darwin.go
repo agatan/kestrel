@@ -29,3 +29,12 @@ func latest(a, b time.Time) time.Time {
 	}
 	return b
 }
+
+// fileIdentity is the device and inode of a file.
+func fileIdentity(info os.FileInfo) ([2]uint64, bool) {
+	st, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		return [2]uint64{}, false
+	}
+	return [2]uint64{uint64(st.Dev), st.Ino}, true
+}

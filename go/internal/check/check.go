@@ -29,6 +29,11 @@ func Run(dir string, o Options, stdout, stderr io.Writer) int {
 	out := NewOutput(o.Format, o.Version, stdout)
 	code := run(dir, o, out, stderr)
 	out.Finish(code, stderr)
+	if err := out.Err(); err != nil {
+		// The report did not reach its reader: never a pass.
+		fmt.Fprintf(stderr, "error: the report could not be written: %v\n", err)
+		return 2
+	}
 	return code
 }
 
@@ -44,6 +49,9 @@ func warnUnsupported(p *project.Project, stderr io.Writer) {
 			if !pl.IsEmulated() {
 				plugins[string(pl)]++
 			}
+		}
+		for _, jar := range s.UnknownPluginJars {
+			plugins[jar]++
 		}
 	}
 	list := func(m map[string]int) string {
@@ -138,11 +146,20 @@ func run(dir string, o Options, out *Output, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "error: %v\n", err)
 	} else {
 		reports := make([]*SessionReport, n)
+		missing := ""
 		for i, s := range p.Sessions {
 			reports[i] = fresh[i]
 			if reports[i] == nil {
 				reports[i] = st.sessions[s.Name].report
 			}
+			if reports[i] == nil && missing == "" {
+				missing = s.Name
+			}
+		}
+		if missing != "" {
+			// Not reachable with a consistent cache: never a silent pass.
+			fmt.Fprintf(stderr, "error: no type-check result for %s\n", missing)
+			return 2
 		}
 		typesResult = printTypeReport(reports, out, stderr)
 		if keys != nil && (nAnalyzed > 0 || len(st.sessions) != n) {

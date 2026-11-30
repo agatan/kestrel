@@ -353,6 +353,7 @@ type SessionPlugins struct {
 	Config     PluginConfig
 	generators []declarationGenerator
 	allOpen    *allOpenTransformer
+	noArg      *classPredicateMatcher
 	registered struct{ annotations, metaAnnotations []sema.FqName }
 	// annotations are the compiler-required annotations of this session's source classes.
 	annotations sync.Map // sema.ClassSymbol -> []CompilerRequiredAnnotation
@@ -374,8 +375,9 @@ func NewSessionPlugins(c PluginConfig) *SessionPlugins {
 	}
 	if len(c.NoArgAnnotations) > 0 {
 		// FirNoArgPredicateMatcher: the no-arg constructor is hidden from Kotlin code
-		// (@Deprecated(HIDDEN)), so only the predicate is registered.
-		predicates = append(predicates, annotatedPredicate(c.NoArgAnnotations).or(metaAnnotatedPredicate(c.NoArgAnnotations, true)))
+		// (@Deprecated(HIDDEN)), so only the predicate (and FirNoArgDeclarationChecker) remain.
+		p.noArg = &classPredicateMatcher{predicate: annotatedOrMetaAnnotated(c.NoArgAnnotations)}
+		predicates = append(predicates, p.noArg.predicate)
 	}
 	for _, pr := range predicates {
 		pr.collect(&p.registered.annotations, &p.registered.metaAnnotations)
@@ -420,28 +422,29 @@ func (r *Resolver) transformRawModality(session sema.SessionId, t statusTarget, 
 	return modality, has
 }
 
-// allOpenTransformer is FirAllOpenStatusTransformer with its FirAllOpenPredicateMatcher
-// (AbstractSimpleClassPredicateMatchingService: a class or one of its superclasses matches,
-// cached per class).
-type allOpenTransformer struct {
+// classPredicateMatcher is AbstractSimpleClassPredicateMatchingService: a class or one of its
+// superclasses matches the predicate, cached per class.
+type classPredicateMatcher struct {
 	predicate *DeclarationPredicate
 	cache     sync.Map // sema.ClassSymbol -> bool
 	visiting  progressSet[sema.ClassSymbol]
 }
 
-func newAllOpenTransformer(annotations []sema.FqName) *allOpenTransformer {
-	return &allOpenTransformer{predicate: annotatedPredicate(annotations).or(metaAnnotatedPredicate(annotations, true))}
+// annotatedOrMetaAnnotated is `annotated(annotations) or metaAnnotated(annotations,
+// includeItself = true)`.
+func annotatedOrMetaAnnotated(annotations []sema.FqName) *DeclarationPredicate {
+	return annotatedPredicate(annotations).or(metaAnnotatedPredicate(annotations, true))
 }
 
 // isAnnotated is isAnnotated(symbol); needs the resolved supertypes (STATUS phase and later).
-func (t *allOpenTransformer) isAnnotated(r *Resolver, session sema.SessionId, symbol sema.ClassSymbol) bool {
-	if v, ok := t.cache.Load(symbol); ok {
+func (m *classPredicateMatcher) isAnnotated(r *Resolver, session sema.SessionId, symbol sema.ClassSymbol) bool {
+	if v, ok := m.cache.Load(symbol); ok {
 		return v.(bool)
 	}
 	result := false
 	// A class reaches itself through its supertypes only in erroneous cyclic hierarchies.
-	if !t.visiting.guarded(symbol, func() {
-		result = r.predicateMatches(session, t.predicate, symbol)
+	if !m.visiting.guarded(symbol, func() {
+		result = r.predicateMatches(session, m.predicate, symbol)
 		for _, st := range r.Supertypes(symbol) {
 			if result {
 				break
@@ -450,15 +453,30 @@ func (t *allOpenTransformer) isAnnotated(r *Resolver, session sema.SessionId, sy
 			if st.Kind() != sema.KClass {
 				continue
 			}
-			if s, ok := r.ClassLike(session, st.ClassId()); ok && s.Data().Like.Tag == sema.LikeClass && t.isAnnotated(r, session, s) {
+			if s, ok := r.ClassLike(session, st.ClassId()); ok && s.Data().Like.Tag == sema.LikeClass && m.isAnnotated(r, session, s) {
 				result = true
 			}
 		}
 	}) {
 		return false
 	}
-	v, _ := t.cache.LoadOrStore(symbol, result)
+	v, _ := m.cache.LoadOrStore(symbol, result)
 	return v.(bool)
+}
+
+// allOpenTransformer is FirAllOpenStatusTransformer with its FirAllOpenPredicateMatcher.
+type allOpenTransformer struct {
+	classPredicateMatcher
+}
+
+func newAllOpenTransformer(annotations []sema.FqName) *allOpenTransformer {
+	return &allOpenTransformer{classPredicateMatcher{predicate: annotatedOrMetaAnnotated(annotations)}}
+}
+
+// NoArgAnnotated is session.noArgPredicateMatcher.isAnnotated(class): false without no-arg.
+func (r *Resolver) NoArgAnnotated(session sema.SessionId, class sema.ClassSymbol) bool {
+	p := r.Session(session).Plugins
+	return p != nil && p.noArg != nil && p.noArg.isAnnotated(r, session, class)
 }
 
 var jvmRecord = sema.TopLevelClassId(sema.ParseFqName("kotlin.jvm"), sema.NewName("JvmRecord"))

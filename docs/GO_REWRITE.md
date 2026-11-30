@@ -1148,6 +1148,22 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
   tower data context, constraint systems per candidate, CFG nodes) and the macOS cost of heap
   growth; the finer ABI cache.
 
+## Phase 9 review fixes
+
+- **Cache.** A session's key includes the configuration (compilation, settings, plugins,
+  dependencies, classpath metadata) of every session it depends on, not only their
+  declaration-level texts (`TestCacheKeyCoversDependencySettings`); a damaged entry (`"report":
+  null`) is a miss (`TestDamagedCacheIsAMiss`); cache files are written to an `os.CreateTemp` file
+  and renamed, never through a symbolic link (`TestCacheWritesDoNotFollowSymlinks`); directory
+  stat keys stop at symbolic link loops (by device and inode).
+- **Output.** A report that cannot be written (stdout closed, a full disk) exits 2.
+- **Plugins.** no-arg's `FirNoArgDeclarationChecker` (NO_NOARG_CONSTRUCTOR_IN_SUPERCLASS,
+  NOARG_ON_INNER_CLASS_ERROR; factories and messages added to the generated tables by
+  `resolver/plugin_factories.go`; the no-arg plugin sources are not vendored, so they follow the
+  2.4.21 sources without test data to compare with); jars on the compiler plugin classpath that
+  are neither known plugins nor the Kotlin Gradle plugin's infrastructure (stdlib, scripting,
+  kapt, KSP) are warned about as plugins checked as if absent (e.g. `poko-compiler-plugin`).
+
 ## Phase 5 (next): name resolution, type checker, and R3
 
 1. Port the rest of `ktrs_resolve` and `ktrs_semantic` on the HIR: part 2 is the Java facade

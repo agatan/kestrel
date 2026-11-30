@@ -179,3 +179,121 @@ func TestCheckWithoutTypesOnlyIsNotAPass(t *testing.T) {
 		t.Fatalf("code %d\n%s", code, errOut.String())
 	}
 }
+
+// editModel rewrites build/ktrs/model.json of dir with f.
+func editModel(t *testing.T, dir string, f func(m map[string]any)) {
+	t.Helper()
+	path := filepath.Join(dir, "build/ktrs/model.json")
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		t.Fatal(err)
+	}
+	f(m)
+	if b, err = json.Marshal(m); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The settings, plugins and classpath of a dependency are part of its dependents' keys: a
+// language setting of lib changes what app sees of it.
+func TestCacheKeyCoversDependencySettings(t *testing.T) {
+	requireJdk(t)
+	dir, _ := writeProject(t, "package lib\n\nfun answer(): Int { return 42 }\n")
+	runCheck(t, dir, FormatText)
+	editModel(t, dir, func(m map[string]any) {
+		lib := m["compilations"].([]any)[0].(map[string]any)
+		lib["freeCompilerArgs"] = []string{"-XXLanguage:+ContextParameters"}
+	})
+	_, _, errOut := runCheck(t, dir, FormatText)
+	if got := analyzed(t, errOut); got != "2/2" {
+		t.Fatalf("after a settings change of lib: %s sessions analyzed, want 2/2\n%s", got, errOut)
+	}
+}
+
+// A damaged cache (a null report) is a cache miss, not a crash.
+func TestDamagedCacheIsAMiss(t *testing.T) {
+	requireJdk(t)
+	dir, _ := writeProject(t, "package lib\n\nfun answer(): Int { return 42 }\n")
+	code, out, _ := runCheck(t, dir, FormatText)
+	path := filepath.Join(dir, "build/ktrs/go-cache/types.json")
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var types map[string]any
+	if err := json.Unmarshal(b, &types); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range types["sessions"].([]any) {
+		s.(map[string]any)["report"] = nil
+	}
+	if b, err = json.Marshal(types); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code2, out2, errOut := runCheck(t, dir, FormatText)
+	if code2 != code || out2 != out || analyzed(t, errOut) != "2/2" {
+		t.Fatalf("damaged cache: code %d, stdout %q\n%s", code2, out2, errOut)
+	}
+}
+
+// Cache files are replaced, never written through a symbolic link.
+func TestCacheWritesDoNotFollowSymlinks(t *testing.T) {
+	requireJdk(t)
+	dir, _ := writeProject(t, "package lib\n\nfun answer(): Int { return 42 }\n")
+	victim := filepath.Join(t.TempDir(), "victim")
+	if err := os.WriteFile(victim, []byte("keep"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cache := filepath.Join(dir, "build/ktrs/go-cache")
+	if err := os.MkdirAll(cache, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(victim, filepath.Join(cache, "types.json")); err != nil {
+		t.Fatal(err)
+	}
+	runCheck(t, dir, FormatText)
+	if b, err := os.ReadFile(victim); err != nil || string(b) != "keep" {
+		t.Fatalf("the symlink target was written: %q %v", b, err)
+	}
+	if info, err := os.Lstat(filepath.Join(cache, "types.json")); err != nil || info.Mode()&os.ModeSymlink != 0 {
+		t.Fatalf("types.json is still a symlink: %v", err)
+	}
+}
+
+// A class directory with a symbolic link loop has a finite metadata key.
+func TestStatKeyOfASymlinkLoop(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Symlink(dir, filepath.Join(dir, "loop")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := statKey(dir); err != nil {
+		t.Fatal(err)
+	}
+}
+
+type failingWriter struct{}
+
+func (failingWriter) Write([]byte) (int, error) { return 0, os.ErrClosed }
+
+// A report that cannot be written is never a pass (a diagnostic is printed, so text output
+// writes too).
+func TestOutputWriteErrorIsExit2(t *testing.T) {
+	requireJdk(t)
+	dir, _ := writeProject(t, "package lib\n\nfun answer(): Int = 1\n")
+	var errOut bytes.Buffer
+	for _, f := range []Format{FormatText, FormatJSON} {
+		if code := Run(dir, Options{Format: f, TypesOnly: true, Version: "test"}, failingWriter{}, &errOut); code != 2 {
+			t.Errorf("format %v: exit %d, want 2\n%s", f, code, errOut.String())
+		}
+	}
+}

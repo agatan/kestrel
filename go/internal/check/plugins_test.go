@@ -147,3 +147,40 @@ func TestSerialization(t *testing.T) {
 		t.Errorf("with kotlinx.serialization: diagnostics\n%s", with)
 	}
 }
+
+// FirNoArgDeclarationChecker: an annotated class whose superclass has no zero-argument
+// constructor (and is not annotated itself) is an error (DECLARATION_NAME of a class starts at
+// its `class` keyword).
+func TestNoArgChecker(t *testing.T) {
+	src := `package p
+
+annotation class NoArg
+
+open class Base(val x: Int)
+
+@NoArg
+class A(val y: Int) : Base(y)
+
+@NoArg
+open class C(val z: Int)
+
+@NoArg
+class D(val w: Int) : C(w)
+
+class Outer {
+    @NoArg
+    inner class I(val v: Int)
+}
+`
+	options := []string{"plugin:org.jetbrains.kotlin.noarg:annotation=p.NoArg"}
+	out := checkModule(t, src, nil, []string{"/c/kotlin-noarg-compiler-plugin-embeddable-2.4.21.jar"}, options)
+	if strings.Count(out, "Zero-argument constructor was not found in the superclass.") != 1 || !strings.Contains(out, "A.kt:8:1 ") {
+		t.Errorf("NO_NOARG_CONSTRUCTOR_IN_SUPERCLASS expected on A only:\n%s", out)
+	}
+	if !strings.Contains(out, "Noarg constructor generation is not possible for inner classes.") {
+		t.Errorf("NOARG_ON_INNER_CLASS_ERROR expected:\n%s", out)
+	}
+	if without := checkModule(t, src, nil, nil, nil); without != "" {
+		t.Errorf("without no-arg: diagnostics\n%s", without)
+	}
+}

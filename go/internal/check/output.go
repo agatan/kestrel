@@ -59,6 +59,17 @@ type Output struct {
 	format Format
 	w      io.Writer
 	doc    document
+	// err is the first error writing to w.
+	err error
+}
+
+// Err is the first error writing the report.
+func (o *Output) Err() error { return o.err }
+
+func (o *Output) println(line string) {
+	if o.err == nil {
+		_, o.err = fmt.Fprintln(o.w, line)
+	}
 }
 
 // NewOutput writes to w (stdout).
@@ -69,7 +80,7 @@ func NewOutput(format Format, version string, w io.Writer) *Output {
 // TypeDiagnostic is a type-check diagnostic, in report order.
 func (o *Output) TypeDiagnostic(d *ReportedDiagnostic) {
 	if o.format != FormatJSON {
-		fmt.Fprintln(o.w, d.Line)
+		o.println(d.Line)
 		return
 	}
 	if d.Fails {
@@ -89,7 +100,7 @@ func (o *Output) TypeDiagnostic(d *ReportedDiagnostic) {
 // InternalError is a file whose type check crashed (the rendered line).
 func (o *Output) InternalError(line string) {
 	if o.format != FormatJSON {
-		fmt.Fprintln(o.w, line)
+		o.println(line)
 		return
 	}
 	o.doc.Summary.Errors++
@@ -107,10 +118,10 @@ func (o *Output) Finish(exitCode int, stderr io.Writer) {
 	enc.SetEscapeHTML(false)
 	enc.SetIndent("", "  ")
 	if err := enc.Encode(o.doc); err != nil {
-		fmt.Fprintf(stderr, "error: the JSON report could not be written: %v\n", err)
+		o.err = fmt.Errorf("JSON: %w", err)
 		return
 	}
-	if _, err := o.w.Write(b.Bytes()); err != nil {
-		fmt.Fprintf(stderr, "error: the JSON report could not be written: %v\n", err)
+	if o.err == nil {
+		_, o.err = o.w.Write(b.Bytes())
 	}
 }
