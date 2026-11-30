@@ -722,7 +722,7 @@ var debugNames = [LAST]string{
 	"KtFile",
 	"PsiErrorElement",
 	"CLASS",
-	"FUNCTION",
+	"FUN",
 	"PROPERTY",
 	"DESTRUCTURING_DECLARATION",
 	"DESTRUCTURING_DECLARATION_ENTRY",

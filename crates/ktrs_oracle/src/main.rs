@@ -4,11 +4,15 @@
 //! ```text
 //! ktrs-oracle tokens <file>              one line per token: KIND start end
 //! ktrs-oracle tree <file>                the PSI-style tree dump (`SyntaxTree::debug_dump`)
-//! ktrs-oracle digest tokens|tree <list>  one line per file of <list> (a file of paths):
+//! ktrs-oracle ast <file>                 every no-argument AST accessor of every node (ast_dump.rs)
+//! ktrs-oracle nav <file>                 the navigation helpers for every node (nav_dump.rs)
+//! ktrs-oracle digest tokens|tree|ast|nav <list>  one line per file of <list> (a file of paths):
 //!                                        path \t count \t fnv64 of the dump (hex)
 //! ktrs-oracle bench lex|parse <list> <iterations>
 //!                                        single-threaded in-process timing over the files:
 //!                                        files bytes tokens iterations ns_per_iter bytes_alloc_per_iter allocs_per_iter
+//! ktrs-oracle bench ast <list> <iterations>
+//!                                        the accessor walk of `ast_walk` over pre-parsed trees
 //! ktrs-oracle bench parse-par <list> <iterations>
 //!                                        the same with one worker thread per core (files taken
 //!                                        from a shared counter); the last column is the threads
@@ -17,6 +21,10 @@
 //! Files are read as UTF-8 and lexed/parsed as is (no trimming, no CRLF normalization), `.kts`
 //! as scripts. The token dump uses the Rust variant names of `SyntaxKind` (unique, unlike the PSI
 //! debug names).
+
+mod ast_dump;
+mod dv;
+mod nav_dump;
 
 use std::alloc::{GlobalAlloc, Layout};
 use std::io::Write;
@@ -93,6 +101,57 @@ fn fnv64(s: &str) -> u64 {
     h
 }
 
+fn ast_dump(path: &str, text: &str) -> (usize, String) {
+    let tree = parse(path, text);
+    let mut o = dv::Out(String::with_capacity(text.len() * 16));
+    ast_dump::dump(&tree, &mut o);
+    (o.0.lines().count(), o.0)
+}
+
+fn nav_dump(path: &str, text: &str) -> (usize, String) {
+    let tree = parse(path, text);
+    let mut o = dv::Out(String::with_capacity(text.len() * 32));
+    nav_dump::dump(&tree, &mut o);
+    (o.0.lines().count(), o.0)
+}
+
+/// The accessor mix of `bench ast` (go/internal/oracle/astbench.go does the same): per node,
+/// what a lint rule typically asks. Returns a checksum so both sides can be compared.
+fn ast_walk(t: &ktrs_syntax::SyntaxTree) -> usize {
+    use ktrs_syntax::ast::*;
+    let mut sink = 0usize;
+    for i in 0..t.len() as u32 {
+        let n = ktrs_syntax::NodeId(i);
+        if let Some(f) = KtNamedFunction::cast(t, n) {
+            sink += f.name(t).map_or(0, str::len);
+            sink += f.value_parameters(t).len();
+            sink += f.body_expression(t).map_or(0, |b| b.0 .0 as usize & 7);
+            sink += f.visibility_modifier_type(t).map_or(0, |k| k as usize);
+        } else if let Some(c) = KtCallExpression::cast(t, n) {
+            sink += c.callee_expression(t).map_or(0, |e| e.0 .0 as usize & 7);
+            sink += c.value_arguments(t).len();
+        } else if let Some(c) = KtClassOrObject::cast(t, n) {
+            sink += c.name(t).map_or(0, str::len);
+            sink += c.declarations(t).len();
+            sink += c.super_type_list_entries(t).len();
+        } else if let Some(p) = KtProperty::cast(t, n) {
+            sink += p.name(t).map_or(0, str::len);
+            sink += p.type_reference(t).is_some() as usize + p.initializer(t).is_some() as usize;
+            sink += p.is_local(t) as usize;
+        } else if let Some(b) = KtBinaryExpression::cast(t, n) {
+            sink += b.left(t).is_some() as usize + b.right(t).is_some() as usize;
+            sink += b.operation_token(t).map_or(0, |k| k as usize);
+        } else if let Some(r) = KtSimpleNameExpression::cast(t, n) {
+            sink += r.referenced_name(t).len();
+        }
+        if t.kind(n).is_token() && !t.kind(n).is_trivia() {
+            sink += t.next_code_leaf(n).map_or(0, |l| l.0 as usize & 3);
+            sink += t.next_code_sibling(n).is_some() as usize;
+        }
+    }
+    sink
+}
+
 fn list(path: &str) -> Result<Vec<String>, String> {
     Ok(read(path)?.lines().filter(|l| !l.is_empty()).map(str::to_owned).collect())
 }
@@ -104,10 +163,17 @@ fn run(args: &[String]) -> Result<(), String> {
     match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
         ["tokens", f] => w(&mut out, &token_dump(&read(f)?).1)?,
         ["tree", f] => w(&mut out, &tree_dump(f, &read(f)?).1)?,
-        ["digest", what @ ("tokens" | "tree"), l] => {
+        ["ast", f] => w(&mut out, &ast_dump(f, &read(f)?).1)?,
+        ["nav", f] => w(&mut out, &nav_dump(f, &read(f)?).1)?,
+        ["digest", what @ ("tokens" | "tree" | "ast" | "nav"), l] => {
             for f in list(l)? {
                 let text = read(&f)?;
-                let (n, dump) = if *what == "tokens" { token_dump(&text) } else { tree_dump(&f, &text) };
+                let (n, dump) = match *what {
+                    "tokens" => token_dump(&text),
+                    "tree" => tree_dump(&f, &text),
+                    "ast" => ast_dump(&f, &text),
+                    _ => nav_dump(&f, &text),
+                };
                 w(&mut out, &format!("{f}\t{n}\t{:016x}\n", fnv64(&dump)))?;
             }
         }
@@ -132,6 +198,29 @@ fn run(args: &[String]) -> Result<(), String> {
             let ns = t.elapsed().as_nanos() as u64 / iters;
             let (a1, b1) = (ALLOCS.load(Relaxed), BYTES.load(Relaxed));
             w(&mut out, &format!("{} {bytes} {tokens} {iters} {ns} {} {}\n", files.len(), (b1 - b0) / iters, (a1 - a0) / iters))?;
+        }
+        ["bench", "ast", l, iters] => {
+            let iters: u64 = iters.parse().map_err(|e| format!("iterations: {e}"))?;
+            let files: Vec<(String, String)> = list(l)?.into_iter().map(|f| read(&f).map(|t| (f, t))).collect::<Result<_, _>>()?;
+            let bytes: usize = files.iter().map(|(_, t)| t.len()).sum();
+            let trees: Vec<ktrs_syntax::SyntaxTree> = files.iter().map(|(f, t)| parse(f, t)).collect();
+            let nodes: usize = trees.iter().map(|t| t.len()).sum();
+            let pass = |trees: &[ktrs_syntax::SyntaxTree]| {
+                let mut sink = 0usize;
+                for t in trees {
+                    sink += ast_walk(t);
+                }
+                sink
+            };
+            let check = pass(&trees); // warm-up
+            let (a0, b0) = (ALLOCS.load(Relaxed), BYTES.load(Relaxed));
+            let t = Instant::now();
+            for _ in 0..iters {
+                std::hint::black_box(pass(&trees));
+            }
+            let ns = t.elapsed().as_nanos() as u64 / iters;
+            let (a1, b1) = (ALLOCS.load(Relaxed), BYTES.load(Relaxed));
+            w(&mut out, &format!("{} {bytes} {nodes} {iters} {ns} {} {} {check}\n", files.len(), (b1 - b0) / iters, (a1 - a0) / iters))?;
         }
         ["bench", "parse-par", l, iters] => {
             let iters: u64 = iters.parse().map_err(|e| format!("iterations: {e}"))?;
@@ -165,7 +254,7 @@ fn run(args: &[String]) -> Result<(), String> {
             let (a1, b1) = (ALLOCS.load(Relaxed), BYTES.load(Relaxed));
             w(&mut out, &format!("{} {bytes} {tokens} {iters} {ns} {} {} {threads}\n", files.len(), (b1 - b0) / iters, (a1 - a0) / iters))?;
         }
-        _ => return Err("usage: ktrs-oracle tokens|tree <file> | digest tokens|tree <list> | bench lex|parse|parse-par <list> <iterations>".into()),
+        _ => return Err("usage: ktrs-oracle tokens|tree|ast|nav <file> | digest tokens|tree|ast|nav <list> | bench lex|parse|parse-par <list> <iterations>".into()),
     }
     out.flush().map_err(|e| e.to_string())
 }

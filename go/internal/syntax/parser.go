@@ -39,6 +39,11 @@ type Parser struct {
 	b  Builder
 	// depth counts the active guarded recursion levels (see enterNesting).
 	depth int
+	// RustOracleCompat reproduces the known deviations of the Rust ktrs from kotlinc (listed
+	// in docs/GO_REWRITE.md, "Compatibility baseline") so that the differential tests can
+	// compare everything else byte for byte. Only those tests set it; kotlinc's behavior is the
+	// default.
+	RustOracleCompat bool
 	// byClause >= 0 while parsing through a KotlinParsing created by createForByClause:
 	// SemanticWhitespaceAwarePsiBuilderForByClause.getStackSize() is newlinesStackLen() - byClause.
 	byClause int

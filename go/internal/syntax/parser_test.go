@@ -49,7 +49,7 @@ func parseAndCheck(t *testing.T, src string) *Tree {
 func TestSimpleTree(t *testing.T) {
 	tr := parseAndCheck(t, "package a\n\nfun f(x: Int) = x + 1\n")
 	dump := tr.DebugDump("a.kt")
-	for _, want := range []string{"KtFile: a.kt", "FUNCTION\n", "BINARY_EXPRESSION", "PsiElement(IDENTIFIER)('x')", "INTEGER_CONSTANT"} {
+	for _, want := range []string{"KtFile: a.kt", "  FUN\n", "BINARY_EXPRESSION", "PsiElement(IDENTIFIER)('x')", "INTEGER_CONSTANT"} {
 		if !strings.Contains(dump, want) {
 			t.Fatalf("dump lacks %q:\n%s", want, dump)
 		}

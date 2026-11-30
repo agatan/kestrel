@@ -17,6 +17,11 @@ var entry = regexp.MustCompile(`^\s*([A-Z_][A-Z0-9_]*)\s*=\s*"([^"]*)",`)
 
 type kind struct{ name, debug string }
 
+// upstreamDebugNames corrects PSI debug names where kind.rs differs from kotlinc 2.4.21
+// (KtNodeTypes): the Go port follows kotlinc (deviation R1 of docs/GO_REWRITE.md;
+// testData/psi dumps say FUN, kind.rs says FUNCTION).
+var upstreamDebugNames = map[string]string{"FUN": "FUN"}
+
 func parse(src string) (tokens, nodes []kind, err error) {
 	start := strings.Index(src, "\nkinds! {")
 	if start < 0 {
@@ -40,7 +45,11 @@ func parse(src string) (tokens, nodes []kind, err error) {
 			case m != nil && section == nil:
 				return nil, nil, fmt.Errorf("kind %s outside tokens/nodes", m[1])
 			case m != nil:
-				*section = append(*section, kind{m[1], m[2]})
+				debug := m[2]
+				if d, ok := upstreamDebugNames[m[1]]; ok {
+					debug = d
+				}
+				*section = append(*section, kind{m[1], debug})
 			case section != nil && t != "" && !strings.HasPrefix(t, "//"):
 				// A kind this generator does not understand would silently shift every later
 				// kind's value.

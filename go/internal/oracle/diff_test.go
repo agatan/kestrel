@@ -40,10 +40,22 @@ func corpusRoots(t *testing.T) []string {
 }
 
 func testMatchesRust(t *testing.T, what string, compare func(string, []string) ([]Mismatch, error)) {
+	testMatchesRustEvery(t, what, compare, 1)
+}
+
+// testMatchesRustEvery compares every step-th corpus file (all with KTRS_ORACLE_FULL=1).
+func testMatchesRustEvery(t *testing.T, what string, compare func(string, []string) ([]Mismatch, error), step int) {
 	oracle := requireBinary(t, "KTRS_ORACLE", "ktrs-oracle")
 	c, err := Collect(corpusRoots(t)...)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if step > 1 && os.Getenv("KTRS_ORACLE_FULL") != "1" {
+		var sub []string
+		for i := 0; i < len(c.Files); i += step {
+			sub = append(sub, c.Files[i])
+		}
+		c.Files = sub
 	}
 	if len(c.Files) == 0 {
 		t.Fatal("empty corpus")
@@ -66,6 +78,15 @@ func testMatchesRust(t *testing.T, what string, compare func(string, []string) (
 func TestLexerMatchesRust(t *testing.T) { testMatchesRust(t, "tokens", CompareTokens) }
 
 func TestParserMatchesRust(t *testing.T) { testMatchesRust(t, "trees", CompareTrees) }
+
+// Every no-argument AST accessor of every node (go/internal/syntax/ast) agrees with the Rust
+// accessors.
+func TestASTMatchesRust(t *testing.T) { testMatchesRust(t, "AST accessors", CompareAST) }
+
+// The navigation helpers (syntax/nav.go, nav_ktlint.go) agree with nav.rs / nav_ktlint.rs.
+// The dump is quadratic in line length (columns, lines of every node), so by default every 8th
+// file is compared; KTRS_ORACLE_FULL=1 compares all.
+func TestNavMatchesRust(t *testing.T) { testMatchesRustEvery(t, "navigation", CompareNav, 8) }
 
 // buildGoKtrs builds cmd/ktrs into a temporary directory.
 func buildGoKtrs(t *testing.T) string {
@@ -162,7 +183,7 @@ func TestParserMatchesRustOnMutants(t *testing.T) {
 	for _, cmp := range []struct {
 		what string
 		f    func(string, []string) ([]Mismatch, error)
-	}{{"tokens", CompareTokens}, {"trees", CompareTrees}} {
+	}{{"tokens", CompareTokens}, {"trees", CompareTrees}, {"AST accessors", CompareAST}, {"navigation", CompareNav}} {
 		ms, err := cmp.f(oracle, files)
 		if err != nil {
 			t.Fatal(err)

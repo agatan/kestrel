@@ -2,7 +2,9 @@
 //
 //	ktrsdiff tokens [dir...]                     token streams, file by file
 //	ktrsdiff trees [dir...]                      PSI-style tree dumps, file by file
-//	ktrsdiff mutants [-n N] [-seed S] [dir...]   tokens and trees of N token-level mutants
+//	ktrsdiff ast [dir...]                        every no-argument AST accessor of every node
+//	ktrsdiff nav [dir...]                        the navigation helpers for every node
+//	ktrsdiff mutants [-n N] [-seed S] [dir...]   tokens, trees, AST and navigation of N token-level mutants
 //	ktrsdiff bench [-iters N] [dir...]           single-threaded lexer and parser timing, Rust vs Go
 //	ktrsdiff dump <file>                         the Go tree dump of one file
 //
@@ -99,6 +101,18 @@ func run(args []string) (int, error) {
 			return 2, err
 		}
 		return report("trees", ms, len(c.Files)), nil
+	case "ast":
+		ms, err := oracle.CompareAST(bin, c.Files)
+		if err != nil {
+			return 2, err
+		}
+		return report("AST accessors", ms, len(c.Files)), nil
+	case "nav":
+		ms, err := oracle.CompareNav(bin, c.Files)
+		if err != nil {
+			return 2, err
+		}
+		return report("navigation", ms, len(c.Files)), nil
 	case "mutants":
 		dir, err := os.MkdirTemp("", "ktrs-mutants-*")
 		if err != nil {
@@ -129,7 +143,7 @@ func run(args []string) (int, error) {
 		for _, cmp := range []struct {
 			what string
 			f    func(string, []string) ([]oracle.Mismatch, error)
-		}{{"tokens", oracle.CompareTokens}, {"trees", oracle.CompareTrees}} {
+		}{{"tokens", oracle.CompareTokens}, {"trees", oracle.CompareTrees}, {"AST accessors", oracle.CompareAST}, {"navigation", oracle.CompareNav}} {
 			ms, err := cmp.f(bin, files)
 			if err != nil {
 				return 2, err
@@ -176,6 +190,20 @@ func run(args []string) (int, error) {
 		} else {
 			rows = append(rows, row{"rust parse (par)", r})
 		}
+		rustAST, err := oracle.RustBench(bin, "ast", c.Files, *iters)
+		if err != nil {
+			return 2, err
+		}
+		goAST, check, err := oracle.GoASTBench(c.Files, *iters)
+		if err != nil {
+			return 2, err
+		}
+		if rustCheck, err := oracle.RustBenchChecksum(bin, c.Files); err != nil {
+			return 2, err
+		} else if rustCheck != check {
+			return 2, fmt.Errorf("AST walk checksums differ: rust %d, go %d", rustCheck, check)
+		}
+		rows = append(rows, row{"rust ast walk", rustAST}, row{"go ast walk", goAST})
 		r, workers, err := oracle.GoParseParallelBench(c.Files, *iters)
 		if err != nil {
 			return 2, err

@@ -1065,8 +1065,10 @@ func (p *Parser) parseProperty(mode declarationParsingMode) Kind {
 		return PROPERTY
 	}
 	p.b.drop(beforeName)
-	// Destructuring declarations have no accessors or backing fields.
-	if mode.accessorsAllowed() && !multiDeclaration {
+	// kotlinc 2.4.21 parses accessors after member destructuring declarations too
+	// (testData/psi/destructuring/ktij23263.txt: "Property getter or setter expected"). The
+	// Rust ktrs does not (deviation R2 of docs/GO_REWRITE.md), reproduced only for its oracle.
+	if mode.accessorsAllowed() && !(multiDeclaration && p.RustOracleCompat) {
 		// Only for non-local properties: in local ones "val a = 1; b" must not be an infix call.
 		p.b.enableNewlines()
 		hasNewLineWithSemicolon := p.consumeIf(SEMICOLON) && p.b.newlineBeforeCurrentToken()

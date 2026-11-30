@@ -245,13 +245,33 @@ func TokenDumper() Dumper {
 func TreeDumper() Dumper {
 	var p syntax.Parser
 	var t syntax.Tree
+	p.RustOracleCompat = true
 	return func(path string, src, buf []byte) ([]byte, int, error) {
 		if err := p.ParseInto(&t, src, syntax.EntryFor(path)); err != nil {
 			return buf, 0, err
 		}
 		buf = t.AppendDebugDump(buf[:0], filepath.Base(path))
-		return buf, bytes.Count(buf, []byte{'\n'}), nil
+		return rustDebugNames(buf), bytes.Count(buf, []byte{'\n'}), nil
 	}
+}
+
+// rustDebugNames maps the Go tree dump to the Rust ktrs's debug names (deviation R1 of
+// docs/GO_REWRITE.md): a line that is exactly an indented FUN node is FUNCTION in Rust.
+func rustDebugNames(dump []byte) []byte {
+	if !bytes.Contains(dump, []byte(" FUN\n")) {
+		return dump
+	}
+	lines := bytes.SplitAfter(dump, []byte{'\n'})
+	out := make([]byte, 0, len(dump)+len(dump)/64)
+	for _, l := range lines {
+		if bytes.Equal(bytes.TrimLeft(l, " "), []byte("FUN\n")) {
+			out = append(out, l[:len(l)-4]...)
+			out = append(out, "FUNCTION\n"...)
+			continue
+		}
+		out = append(out, l...)
+	}
+	return out
 }
 
 // Compare dumps every file with the Go implementation and compares it with the Rust digests of

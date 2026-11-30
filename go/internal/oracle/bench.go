@@ -218,3 +218,28 @@ func must(err error) {
 		panic(err)
 	}
 }
+
+// RustBenchChecksum is the checksum of one `ktrs-oracle bench ast` pass (its last column).
+func RustBenchChecksum(oracle string, files []string) (int, error) {
+	list, err := os.CreateTemp("", "ktrs-oracle-bench-*.txt")
+	if err != nil {
+		return 0, err
+	}
+	defer os.Remove(list.Name())
+	if _, err := list.WriteString(strings.Join(files, "\n") + "\n"); err != nil {
+		list.Close()
+		return 0, err
+	}
+	if err := list.Close(); err != nil {
+		return 0, err
+	}
+	out, err := run(oracle, "bench", "ast", list.Name(), "1")
+	if err != nil {
+		return 0, err
+	}
+	f := strings.Fields(string(out))
+	if len(f) != 8 {
+		return 0, fmt.Errorf("ktrs-oracle bench ast output %q", out)
+	}
+	return strconv.Atoi(f[7])
+}

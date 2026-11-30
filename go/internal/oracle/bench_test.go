@@ -98,3 +98,26 @@ func benchParse(b *testing.B, reuse bool) {
 // One op parses the whole corpus (all as .kt files).
 func BenchmarkParseCorpusReuse(b *testing.B) { benchParse(b, true) }
 func BenchmarkParseCorpusFresh(b *testing.B) { benchParse(b, false) }
+
+// One op runs the accessor walk of ASTWalk over the pre-parsed corpus.
+func BenchmarkASTWalk(b *testing.B) {
+	repo, err := RepoRoot()
+	if err != nil {
+		b.Fatal(err)
+	}
+	c, err := Collect(DefaultRoots(repo)...)
+	if err != nil {
+		b.Fatal(err)
+	}
+	trees, bytes, _, err := ParsedCorpus(c.Files, false)
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.SetBytes(int64(bytes))
+	b.ReportAllocs()
+	for b.Loop() {
+		for _, t := range trees {
+			ASTWalk(t)
+		}
+	}
+}

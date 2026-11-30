@@ -12,6 +12,7 @@ package syntax
 import (
 	"slices"
 	"strings"
+	"unsafe"
 )
 
 // NodeID indexes a node of a Tree; the root is 0.
@@ -32,7 +33,9 @@ type treeError struct {
 // Tree values are independent of each other and of the Parser, while parsing into the same Tree
 // again overwrites it, so a Tree must not be reused while anything still reads it.
 type Tree struct {
-	text       []byte
+	text []byte
+	// str is text as a string without a copy (see Str).
+	str        string
 	kinds      []Kind
 	starts     []uint32
 	parents    []uint32
@@ -44,6 +47,7 @@ type Tree struct {
 // reset sizes the columns to maxNodes (an upper bound); finish truncates them to the nodes built.
 func (t *Tree) reset(text []byte, maxNodes int) {
 	t.text = text
+	t.str = unsafe.String(unsafe.SliceData(text), len(text))
 	t.kinds = resize(t.kinds, maxNodes)
 	t.starts = resize(t.starts, maxNodes)
 	t.parents = resize(t.parents, maxNodes)
@@ -197,4 +201,15 @@ func (t *Tree) ErrorCount() int {
 		}
 	}
 	return n
+}
+
+// Str is the text of node id as a string that shares the source's memory: no copy, no
+// allocation. The source passed to ParseInto must not be modified while the tree is in use
+// (the tree references it anyway).
+func (t *Tree) Str(id NodeID) string { return t.str[t.Start(id):t.End(id)] }
+
+// ParentOK is Parent with an explicit "has a parent" result (false for the root).
+func (t *Tree) ParentOK(id NodeID) (NodeID, bool) {
+	p := t.parents[id]
+	return NodeID(p), p != nilIdx
 }
