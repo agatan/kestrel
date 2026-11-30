@@ -6,6 +6,7 @@
 //	ktrsdiff nav [dir...]                        the navigation helpers for every node
 //	ktrsdiff mutants [-n N] [-seed S] [dir...]   tokens, trees, AST and navigation of N token-level mutants
 //	ktrsdiff bench [-iters N] [dir...]           single-threaded lexer and parser timing, Rust vs Go
+//	ktrsdiff jvm-bench [-iters N] [-only rust|go] <root>...  full decode of every class of jars/jimages, Rust vs Go
 //	ktrsdiff dump <file>                         the Go tree dump of one file
 //
 // Without directories it uses the corpora vendored in the repository. The Rust binaries come
@@ -17,6 +18,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 
 	"github.com/agatan/ktrs/go/internal/oracle"
 	"github.com/agatan/ktrs/go/internal/syntax"
@@ -72,6 +74,9 @@ func run(args []string) (int, error) {
 		}
 		_, err = os.Stdout.Write(t.AppendDebugDump(nil, filepath.Base(args[1])))
 		return 0, err
+	}
+	if args[0] == "jvm-bench" {
+		return jvmBench(args[1:])
 	}
 	bin, err := oracle.Binary("KTRS_ORACLE", "ktrs-oracle")
 	if err != nil {
@@ -217,4 +222,60 @@ func run(args []string) (int, error) {
 		return 0, nil
 	}
 	return 2, fmt.Errorf("unknown command %q", args[0])
+}
+
+// jvmBench times `bench jvm` (open each root, read and fully decode every class file) in Rust
+// and in Go; -only runs one side, for measuring its peak RSS with /usr/bin/time.
+func jvmBench(args []string) (int, error) {
+	fs := flag.NewFlagSet("jvm-bench", flag.ContinueOnError)
+	iters := fs.Int("iters", 5, "timed passes over the roots")
+	only := fs.String("only", "", "rust or go: run one side only")
+	if err := fs.Parse(args); err != nil {
+		return 2, err
+	}
+	roots := fs.Args()
+	if len(roots) == 0 {
+		return 2, fmt.Errorf("usage: ktrsdiff jvm-bench [-iters N] [-only rust|go] <root>...")
+	}
+	type row struct {
+		name string
+		r    oracle.JVMBenchResult
+	}
+	var rows []row
+	if *only != "go" {
+		bin, err := oracle.Binary("KTRS_ORACLE", "ktrs-oracle")
+		if err != nil {
+			return 2, err
+		}
+		r, err := oracle.RustJVMBench(bin, roots, *iters)
+		if err != nil {
+			return 2, err
+		}
+		rows = append(rows, row{"rust", r})
+	}
+	if *only != "rust" {
+		for _, par := range []bool{false, true} {
+			r, err := oracle.GoJVMBench(roots, *iters, par)
+			if err != nil {
+				return 2, err
+			}
+			name := "go"
+			if par {
+				name = fmt.Sprintf("go (par %d)", runtime.GOMAXPROCS(0))
+			}
+			rows = append(rows, row{name, r})
+		}
+	}
+	for _, x := range rows[1:] {
+		if x.r.ClassFiles != rows[0].r.ClassFiles || x.r.ClassBytes != rows[0].r.ClassBytes || x.r.KotlinClasses != rows[0].r.KotlinClasses || x.r.ResolvedNames != rows[0].r.ResolvedNames {
+			return 2, fmt.Errorf("checksums differ: %s %+v, %s %+v", rows[0].name, rows[0].r, x.name, x.r)
+		}
+	}
+	r0 := rows[0].r
+	fmt.Printf("roots: %d, %d class files, %d bytes, %d Kotlin classes, %d resolved names; %d timed passes\n", len(roots), r0.ClassFiles, r0.ClassBytes, r0.KotlinClasses, r0.ResolvedNames, *iters)
+	fmt.Printf("%-12s %14s %9s %16s %12s\n", "", "ns/pass", "MB/s", "B/pass", "allocs/pass")
+	for _, x := range rows {
+		fmt.Printf("%-12s %14d %9.1f %16d %12d\n", x.name, x.r.NsPerIter, x.r.MBPerSec(), x.r.BytesPerIter, x.r.AllocsPerIter)
+	}
+	return 0, nil
 }

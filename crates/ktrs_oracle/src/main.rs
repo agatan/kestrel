@@ -11,6 +11,12 @@
 //! ktrs-oracle bench lex|parse <list> <iterations>
 //!                                        single-threaded in-process timing over the files:
 //!                                        files bytes tokens iterations ns_per_iter bytes_alloc_per_iter allocs_per_iter
+//! ktrs-oracle jvm <root>                 jvm_dump.rs for every file of a classpath root
+//! ktrs-oracle jvm-file <root> <path>     the same for one file of the root
+//! ktrs-oracle digest-jvm <root>          path \t lines \t fnv64 per file of the root
+//! ktrs-oracle bench jvm <iterations> <root>...
+//!                                        decode everything (scan_root) of the roots, single
+//!                                        thread per root, roots in sequence
 //! ktrs-oracle bench ast <list> <iterations>
 //!                                        the accessor walk of `ast_walk` over pre-parsed trees
 //! ktrs-oracle bench parse-par <list> <iterations>
@@ -24,6 +30,7 @@
 
 mod ast_dump;
 mod dv;
+mod jvm_dump;
 mod nav_dump;
 
 use std::alloc::{GlobalAlloc, Layout};
@@ -152,6 +159,10 @@ fn ast_walk(t: &ktrs_syntax::SyntaxTree) -> usize {
     sink
 }
 
+fn open_root(path: &str) -> Result<ktrs_jvm::Root, String> {
+    ktrs_jvm::Root::open(std::path::Path::new(path), ktrs_jvm::ClasspathOptions::default()).map_err(|e| format!("{path}: {e}"))
+}
+
 fn list(path: &str) -> Result<Vec<String>, String> {
     Ok(read(path)?.lines().filter(|l| !l.is_empty()).map(str::to_owned).collect())
 }
@@ -198,6 +209,60 @@ fn run(args: &[String]) -> Result<(), String> {
             let ns = t.elapsed().as_nanos() as u64 / iters;
             let (a1, b1) = (ALLOCS.load(Relaxed), BYTES.load(Relaxed));
             w(&mut out, &format!("{} {bytes} {tokens} {iters} {ns} {} {}\n", files.len(), (b1 - b0) / iters, (a1 - a0) / iters))?;
+        }
+        ["jvm", root] => {
+            let r = open_root(root)?;
+            let paths: Vec<&str> = r.files().collect();
+            for p in paths {
+                let mut o = jvm_dump::Out(String::new());
+                jvm_dump::dump_file(&r, p, &mut o);
+                w(&mut out, &o.0)?;
+            }
+        }
+        ["jvm-file", root, path] => {
+            let r = open_root(root)?;
+            let mut o = jvm_dump::Out(String::new());
+            jvm_dump::dump_file(&r, path, &mut o);
+            w(&mut out, &o.0)?;
+        }
+        ["digest-jvm", root] => {
+            let r = open_root(root)?;
+            let paths: Vec<&str> = r.files().collect();
+            for p in paths {
+                let mut o = jvm_dump::Out(String::new());
+                jvm_dump::dump_file(&r, p, &mut o);
+                w(&mut out, &format!("{p}\t{}\t{:016x}\n", o.0.lines().count(), fnv64(&o.0)))?;
+            }
+        }
+        ["bench", "jvm", iters, roots @ ..] => {
+            let iters: u64 = iters.parse().map_err(|e| format!("iterations: {e}"))?;
+            let pass = || -> Result<ktrs_jvm::scan::ScanStats, String> {
+                let mut total = ktrs_jvm::scan::ScanStats::default();
+                for root in roots {
+                    let r = open_root(root)?;
+                    let paths: Vec<&str> = r.files().collect();
+                    for p in paths {
+                        let mut s = ktrs_jvm::scan::ScanStats::default();
+                        if p.ends_with(".class") {
+                            let bytes = r.read(p).map_err(|e| e.to_string())?.ok_or("missing")?;
+                            s.class_files = 1;
+                            s.class_bytes = bytes.len() as u64;
+                            ktrs_jvm::scan::scan_class(&bytes, &mut s).map_err(|e| format!("{p}: {e}"))?;
+                        }
+                        total += s;
+                    }
+                }
+                Ok(total)
+            };
+            let stats = pass()?; // warm-up (page cache)
+            let (a0, b0) = (ALLOCS.load(Relaxed), BYTES.load(Relaxed));
+            let t = Instant::now();
+            for _ in 0..iters {
+                std::hint::black_box(pass()?);
+            }
+            let ns = t.elapsed().as_nanos() as u64 / iters;
+            let (a1, b1) = (ALLOCS.load(Relaxed), BYTES.load(Relaxed));
+            w(&mut out, &format!("{} {} {} {iters} {ns} {} {} {}\n", stats.class_files, stats.class_bytes, stats.kotlin_classes, (b1 - b0) / iters, (a1 - a0) / iters, stats.resolved_names))?;
         }
         ["bench", "ast", l, iters] => {
             let iters: u64 = iters.parse().map_err(|e| format!("iterations: {e}"))?;

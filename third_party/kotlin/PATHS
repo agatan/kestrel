@@ -5,3 +5,9 @@ compiler/tests-spec/testData/diagnostics
 compiler/psi/psi-impl/testData/psi
 compiler/fir/analysis-tests/legacy-fir-tests/testData/enhancement
 core/language.version-settings/src/org/jetbrains/kotlin/config
+# Kotlin metadata schemas (single files, read by go/internal/jvm/metadata/protogen)
+core/metadata/src/metadata.proto
+core/metadata/src/builtins.proto
+core/metadata/src/ext_options.proto
+core/metadata.jvm/src/jvm_metadata.proto
+core/metadata.jvm/src/jvm_module.proto

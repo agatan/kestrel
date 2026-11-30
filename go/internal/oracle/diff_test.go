@@ -311,3 +311,58 @@ func TestParserMatchesRustOnPathologicalInputs(t *testing.T) {
 		}
 	}
 }
+
+// jvmRoots: KTRS_JVM_ROOTS (colon-separated jars, class directories or lib/modules), else the
+// Kotlin stdlib jars of the local Gradle distributions and the JDK image of JAVA_HOME (or the
+// Homebrew JDK 21). Missing ones are skipped.
+func jvmRoots(t testing.TB) []string {
+	if env := os.Getenv("KTRS_JVM_ROOTS"); env != "" {
+		return strings.Split(env, ":")
+	}
+	repo, err := RepoRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The compiled fixtures of crates/ktrs_jvm (directory roots), then a stdlib jar and the JDK.
+	roots := []string{filepath.Join(repo, "crates/ktrs_jvm/tests/fixtures/kotlin"), filepath.Join(repo, "crates/ktrs_jvm/tests/fixtures/java")}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	jars, err := filepath.Glob(filepath.Join(home, ".gradle/wrapper/dists/*/*/*/lib/kotlin-stdlib-2.4.21.jar"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(jars) > 0 {
+		roots = append(roots, jars[0])
+	}
+	for _, c := range []string{os.Getenv("JAVA_HOME"), "/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home"} {
+		if c == "" {
+			continue
+		}
+		if p := filepath.Join(c, "lib/modules"); fileExists(p) {
+			roots = append(roots, p)
+			break
+		}
+	}
+	return roots
+}
+
+// Everything the JVM layer decodes from real jars and the JDK image agrees with the Rust ktrs.
+func TestJVMMatchesRust(t *testing.T) {
+	oracle := requireBinary(t, "KTRS_ORACLE", "ktrs-oracle")
+	for _, root := range jvmRoots(t) {
+		n, ms, err := CompareJVM(oracle, root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, m := range ms {
+			if i == 10 {
+				t.Errorf("... %d more", len(ms)-10)
+				break
+			}
+			t.Error(m)
+		}
+		t.Logf("%s: %d/%d files identical", root, n-len(ms), n)
+	}
+}
