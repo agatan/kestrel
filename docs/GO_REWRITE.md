@@ -603,6 +603,48 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
   lines; most need resolved bodies), the remaining positioning strategies, `@Suppress` and
   `-Xwarning-level` (finish_file), compiler plugin status transformers.
 
+## Phase 7, part 1 result: the inference constraint system and its completion
+
+- **Scope.** `resolve/inference` ports `ktrs_resolve/src/inference` (6.9k Rust lines): the
+  constraint model and storage (ConstraintStorage, MutableConstraintStorage,
+  NewConstraintSystemImpl with transactions, fork points, other systems), the injector as
+  hooks of the type checker state (ConstraintInjector, TypeCheckerStateForConstraintSystem),
+  the incorporator, the trivial oracle, the result type resolver, the dependency provider,
+  the variable fixation finder (legacy and lexicographic readiness), postponed atoms and
+  their input types (PostponedArgumentInputTypesResolver) and the completer
+  (ConstraintSystemCompleter, the host interface for body resolution).
+- **Oracle.** Type system scripts get an `infer` query (fresh type-parameter-based variables
+  with their declared bounds, argument / receiver / equality / expected type constraints,
+  resolved lambdas and lambdas with a type variable as expected type, FULL completion: fixed
+  types, errors, contradiction and the lambda analysis log) and a `language <version>` line.
+  `TestInferenceMatchesRust` runs generated call-like systems (half of them satisfiable by
+  construction) with the default features of 2.4, 2.3 and 2.2 and with all features: 360,000
+  queries over six seeds identical (allocation ids of type variables, stubs and type
+  parameters normalized), lambdas analyzed in 62% of them and expected types revised in 26%.
+  `inference_test.go` ports the Rust inference tests the scripts do not reach (lambda
+  analysis order, fork bookkeeping, DNN forks before/after 2.1, transaction rollback) and adds
+  `id { x -> "" }` with an expected function type (stages 2 and 4).
+- **Found, shared with Rust (type system, not inference; kotlinc not yet checked).** (1) With
+  the pre-2.2 captured type approximation (`language 2.1`), captured types of some star
+  projections approximate without bound (stack overflow; 2.2+ ends in the
+  "Captured types loop" error type). (2) On some hierarchies `IntersectTypes` and the
+  same-constructor-with-intersected-arguments subtyping recurse into each other without bound.
+  The generator avoids variance-invalid supertypes; the remaining overflowing scripts (about 1
+  in 2,000) are skipped and counted. Both are to be checked against kotlinc before an R entry.
+- **Design.** Constraints, initial constraints and errors are pointers (identity as upstream);
+  positions are flat values; insertion ordered maps search linearly up to 8 entries and index
+  past that; dependency graphs are slices; injectors (with their type checker states) are
+  pooled per system. goroutine.Key reads the g pointer instead of parsing runtime.Stack for
+  the recursion guards (resolver and firjava).
+- **Speed** (`ktrsdiff sema-bench -infer`, 500 scripts, 15,000 queries, Kotlin 2.4 features):
+  Go 0.50 s vs Rust 0.41-0.43 s per pass (1.17-1.22x), 360 MB vs 363 MB, 6.34 M vs 5.55 M
+  allocations (before the allocation work: 1.28x, 494 MB, 7.97 M). Most of the remaining time
+  is type interning of the sema package. The guard change also moved the header pipeline from
+  1.63x to 1.21-1.35x Rust (header + STATUS 1.30x) and the scope benches (java-symbols 1.42 s
+  -> 1.12 s, member scopes 2.33 s -> 1.94 s).
+- **Left (Phase 7).** Calls (candidates, towers, overload resolution, `calls/`, 14k lines),
+  body resolution and IMPLICIT_TYPES (`body/`, 15k), DFA (10k), then the body checkers.
+
 ## Phase 5 (next): name resolution, type checker, and R3
 
 1. Port the rest of `ktrs_resolve` and `ktrs_semantic` on the HIR: part 2 is the Java facade
