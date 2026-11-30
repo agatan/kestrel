@@ -32,6 +32,7 @@ mod ast_dump;
 mod dv;
 mod java_dump;
 mod jvm_dump;
+mod library_dump;
 mod sema_script;
 mod nav_dump;
 
@@ -250,6 +251,30 @@ fn run(args: &[String]) -> Result<(), String> {
             let ns = t.elapsed().as_nanos() as u64 / iters;
             let (a1, b1) = (ALLOCS.load(Relaxed), BYTES.load(Relaxed));
             w(&mut out, &format!("{} {found} {iters} {ns} {} {} {cold}\n", ids.len(), (b1 - b0) / iters, (a1 - a0) / iters))?;
+        }
+        ["library", cp, queries] => {
+            let p = library_dump::providers(&list(cp)?);
+            w(&mut out, &library_dump::dump(&p, &list(queries)?))?;
+        }
+        ["bench", what @ ("library" | "library-par"), iters, cp, queries] => {
+            let iters: u64 = iters.parse().map_err(|e| format!("iterations: {e}"))?;
+            let (roots, queries) = (list(cp)?, list(queries)?);
+            let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+            let load = |roots: &[String], queries: &[String]| match *what {
+                "library" => library_dump::load_all(roots, queries),
+                _ => library_dump::load_all_par(roots, queries, threads),
+            };
+            let cold = Instant::now();
+            let found = load(&roots, &queries); // warm-up: opens the roots, sizes the allocator
+            let cold = cold.elapsed().as_nanos() as u64;
+            let (a0, b0) = (ALLOCS.load(Relaxed), BYTES.load(Relaxed));
+            let t = Instant::now();
+            for _ in 0..iters {
+                std::hint::black_box(load(&roots, &queries));
+            }
+            let ns = t.elapsed().as_nanos() as u64 / iters;
+            let (a1, b1) = (ALLOCS.load(Relaxed), BYTES.load(Relaxed));
+            w(&mut out, &format!("{} {found} {iters} {ns} {} {} {cold}\n", queries.len(), (b1 - b0) / iters, (a1 - a0) / iters))?;
         }
         ["jvm", root] => {
             let r = open_root(root)?;

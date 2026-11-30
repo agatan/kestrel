@@ -24,6 +24,25 @@ pub fn render_callable(symbol: CallableSymbol) -> String {
     out
 }
 
+/// The modifiers of a status (`public final inline`), for the Go rewrite's differential dumps.
+pub fn render_modifiers(s: Status) -> String {
+    modifiers(s)
+}
+
+/// An annotation as rendered on declarations (`@R|kotlin.Deprecated|(message = String(x))`).
+pub fn render_annotation(a: &AnnotationValue) -> String {
+    let mut out = String::new();
+    annotation_into(a, &mut out);
+    out
+}
+
+/// A constant value as rendered in defaults and annotation arguments.
+pub fn render_const(v: &ConstValue) -> String {
+    let mut out = String::new();
+    const_into(v, &mut out);
+    out
+}
+
 /// `ConeType` rendering as `FirRenderer` prints resolved type refs (without the `R|..|`).
 pub fn render_type(t: TypeId) -> String {
     let mut s = String::new();

@@ -256,6 +256,10 @@ func (o *Once[T]) Get() (T, bool) {
 // Set stores v; false when a value was already set (which is kept).
 func (o *Once[T]) Set(v T) bool { return o.p.CompareAndSwap(nil, &v) }
 
+// SetPointer is Set with caller-owned storage, so one allocation can back the values of
+// several Onces (symbols filled at creation); *p must not change afterwards.
+func (o *Once[T]) SetPointer(p *T) bool { return o.p.CompareAndSwap(nil, p) }
+
 // GetOrInit is the value, computed by f when unset (f may run more than once concurrently;
 // the first stored value wins).
 func (o *Once[T]) GetOrInit(f func() T) T {

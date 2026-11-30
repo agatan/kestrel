@@ -9,6 +9,7 @@
 //	ktrsdiff jvm-bench [-iters N] [-only rust|go] <root>...  full decode of every class of jars/jimages, Rust vs Go
 //	ktrsdiff sema-bench [-iters N] [-n scripts]  the type system on random scripts, Rust vs Go
 //	ktrsdiff java-bench [-iters N] [-sources list] <root>...  Java models of every class of the roots (or of the sources), Rust vs Go
+//	ktrsdiff library-bench [-iters N] [<jar>...]  deserialized Kotlin library symbols (default jars: oracle.KotlinLibraryJars), Rust vs Go
 //	ktrsdiff dump <file>                         the Go tree dump of one file
 //
 // Without directories it uses the corpora vendored in the repository. The Rust binaries come
@@ -80,6 +81,9 @@ func run(args []string) (int, error) {
 	}
 	if args[0] == "jvm-bench" {
 		return jvmBench(args[1:])
+	}
+	if args[0] == "library-bench" {
+		return libraryBench(args[1:])
 	}
 	if args[0] == "java-bench" {
 		return javaBench(args[1:])
@@ -407,6 +411,54 @@ func javaBench(args []string) (int, error) {
 		r    oracle.JavaBenchResult
 	}{{"rust", rust}, {"go", goR}} {
 		fmt.Printf("%-6s %14d %14d %12d %16d %12d\n", x.name, x.r.ColdNs, x.r.NsPerIter, x.r.NsPerIter/int64(max(x.r.Found, 1)), x.r.BytesPerIter, x.r.AllocsPerIter)
+	}
+	return 0, nil
+}
+
+func libraryBench(args []string) (int, error) {
+	fs := flag.NewFlagSet("library-bench", flag.ContinueOnError)
+	iters := fs.Int("iters", 5, "timed passes (fresh classpaths and providers)")
+	if err := fs.Parse(args); err != nil {
+		return 2, err
+	}
+	jars := fs.Args()
+	if len(jars) == 0 {
+		jars = oracle.KotlinLibraryJars()
+	}
+	bin, err := oracle.Binary("KTRS_ORACLE", "ktrs-oracle")
+	if err != nil {
+		return 2, err
+	}
+	dir, err := os.MkdirTemp("", "ktrs-library-bench-*")
+	if err != nil {
+		return 2, err
+	}
+	defer os.RemoveAll(dir)
+	queries, err := oracle.LibraryQueries(jars)
+	if err != nil {
+		return 2, err
+	}
+	fmt.Printf("%d jars, %d queries; %d timed passes\n", len(jars), len(queries), *iters)
+	fmt.Printf("%-9s %10s %14s %14s %12s %16s %12s\n", "", "symbols", "cold ns", "ns/pass", "ns/symbol", "B/pass", "allocs/pass")
+	for _, parallel := range []bool{false, true} {
+		rust, err := oracle.RustLibraryBench(bin, dir, jars, queries, *iters, parallel)
+		if err != nil {
+			return 2, err
+		}
+		goR := oracle.GoLibraryBench(jars, queries, *iters, parallel)
+		if rust.Found != goR.Found {
+			return 2, fmt.Errorf("symbols found differ: rust %d, go %d", rust.Found, goR.Found)
+		}
+		suffix := ""
+		if parallel {
+			suffix = " par"
+		}
+		for _, x := range []struct {
+			name string
+			r    oracle.LibraryBenchResult
+		}{{"rust" + suffix, rust}, {"go" + suffix, goR}} {
+			fmt.Printf("%-9s %10d %14d %14d %12d %16d %12d\n", x.name, x.r.Found, x.r.ColdNs, x.r.NsPerIter, x.r.NsPerIter/int64(max(x.r.Found, 1)), x.r.BytesPerIter, x.r.AllocsPerIter)
+		}
 	}
 	return 0, nil
 }

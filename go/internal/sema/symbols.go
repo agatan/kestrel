@@ -389,6 +389,9 @@ func (r *ReturnTypeSlot) Get() (TypeId, bool) {
 
 func (r *ReturnTypeSlot) Set(t TypeId) bool { return r.resolved.Set(t) }
 
+// SetPointer is Set with caller-owned storage (see Once.SetPointer).
+func (r *ReturnTypeSlot) SetPointer(t *TypeId) bool { return r.resolved.SetPointer(t) }
+
 func (r *ReturnTypeSlot) GetOrInit(f func() TypeId) TypeId {
 	t := r.resolved.GetOrInit(f)
 	if a, ok := r.afterPCLA.Get(); ok {

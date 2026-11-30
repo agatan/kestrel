@@ -331,9 +331,11 @@ dependencies = [
  "ktrs_hir_builder",
  "ktrs_java",
  "ktrs_jvm",
+ "ktrs_resolve",
  "ktrs_sema",
  "ktrs_syntax",
  "mimalloc",
+ "rustc-hash",
 ]
 
 [[package]]
