@@ -141,6 +141,24 @@ func MemberScopeDump(p *MemberScopes, queries []string) string {
 		scope.ProcessDeclaredConstructors(func(s sema.CallableSymbol) {
 			b.WriteString("ctor " + scopeTag(s) + "\n" + library.RenderCallable(s))
 		})
+		if info, ok := p.SS.ResolveFunctionTypeIfSamInterface(c); ok {
+			b.WriteString("sam " + scopeTag(info.Symbol) + " " + library.RenderType(info.FunctionType) + "\n")
+		}
+		synthetic := memberscope.NewSyntheticPropertiesScope(p.env, scope, firjava.DefaultType(c), false)
+		for _, n := range sortedNames(synthetic.CallableNames()) {
+			synthetic.ProcessPropertiesByName(n, func(s sema.CallableSymbol) {
+				b.WriteString("synthetic " + scopeTag(s) + "\n" + library.RenderCallable(s))
+				if a, ok := s.Data().Accessors.Get(); ok {
+					accessor := func(x sema.CallableSymbol) string {
+						if x == 0 {
+							return "-"
+						}
+						return scopeTag(x)
+					}
+					b.WriteString("  getter " + accessor(a.Getter) + "\n  setter " + accessor(a.Setter) + "\n")
+				}
+			})
+		}
 		if st := p.SS.JavaStaticCallableMemberScope(c); st != nil {
 			for _, n := range sortedNames(st.CallableNames()) {
 				st.ProcessFunctionsByName(n, func(s sema.CallableSymbol) {

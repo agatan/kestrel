@@ -157,6 +157,23 @@ pub fn dump(p: &Scopes, queries: &[String]) -> String {
             out.push_str(&format!("ctor {}\n", tag(s)));
             out.push_str(&render_callable(s));
         });
+        if let Some(info) = ktrs_resolve::java::sam::SamResolver::new(p.ss).resolve_function_type_if_sam_interface(c) {
+            out.push_str(&format!("sam {} {}\n", tag(info.symbol), render_type(info.function_type)));
+        }
+        {
+            use ktrs_resolve::member_scopes::{ContainingNamesAwareScope, FirScope};
+            let synthetic = ktrs_resolve::java::synthetic::SyntheticPropertiesScope::new(p.env, scope, ktrs_resolve::java::facade::default_type(c), false);
+            for n in sorted(synthetic.callable_names()) {
+                synthetic.process_properties_by_name(n, &mut |s| {
+                    out.push_str(&format!("synthetic {}\n", tag(s)));
+                    out.push_str(&render_callable(s));
+                    if let Some(a) = s.data().accessors.get() {
+                        let accessor = |x: Option<CallableSymbol>| x.map_or("-".to_string(), tag);
+                        out.push_str(&format!("  getter {}\n  setter {}\n", accessor(a.getter), accessor(a.setter)));
+                    }
+                });
+            }
+        }
         if let Some(st) = ktrs_resolve::java::scopes::java_static_callable_member_scope(p.ss, c) {
             for n in sorted(st.callable_names()) {
                 st.process_functions_by_name(n, &mut |s| {

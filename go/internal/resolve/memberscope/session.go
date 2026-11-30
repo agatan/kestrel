@@ -60,6 +60,8 @@ type ScopeSession struct {
 	classType shardedMap[sema.TypeId, TypeScope]
 	// updaters are the FirScopeWithCallableCopyReturnTypeUpdater wrappers.
 	updaters shardedMap[scopeAndCalculator, TypeScope]
+	// sams are resolveFunctionTypeIfSamInterface by class.
+	sams shardedMap[sema.ClassSymbol, samResult]
 	// java holds the scopes of the Java facade (JavaScopeProvider).
 	java javaScopeCaches
 }
