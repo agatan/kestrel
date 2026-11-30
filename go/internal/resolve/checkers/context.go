@@ -206,6 +206,13 @@ type Context struct {
 	InlineFunction sema.CallableSymbol
 	// InlineBodySuppressed: inlineFunctionBodyContext is null inside InlineFunction.
 	InlineBodySuppressed bool
+	// restrictedSuspension memoizes the RestrictsSuspension answer of receiver types in this file
+	// (tri-state: see restrictedness).
+	restrictedSuspension map[sema.TypeId]restrictedness
+	// evalVisited are the const vals whose initializer the evaluator is evaluating (visitedCallables).
+	evalVisited map[sema.CallableSymbol]struct{}
+	// approximator is the ConeTypeApproximator of the checkers of this file (created on first use).
+	approximator *ts.Approximator
 }
 
 func (c *Context) FileId() sema.FileId { return c.File.Id }

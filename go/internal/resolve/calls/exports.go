@@ -48,3 +48,8 @@ func CreateRawAtom(h Host, a *CallArgument) *Atom { return createRawAtom(h, a) }
 // TypeAliasOfConstructor is the type alias a constructor copy of TypeAliasConstructorsSubstitutingScope
 // belongs to (0: none).
 func TypeAliasOfConstructor(s sema.CallableSymbol) sema.ClassSymbol { return typeAliasOfConstructor(s) }
+
+func IsJavaOrEnhancement(s sema.CallableSymbol) bool { return isJavaOrEnhancement(s) }
+func TypeParametersOf(s sema.CallableSymbol, classOf func(sema.ClassId) (sema.ClassSymbol, bool)) []sema.TypeParamId {
+	return typeParametersOf(s, classOf)
+}

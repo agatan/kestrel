@@ -947,6 +947,35 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
   upper bounds, the constant evaluator and the remaining Java interop checkers; then the fair
   all-checker benchmark.
 
+## Phase 8, part 2b-2 result: deprecation, the evaluator, visibility, casts, Java interop
+
+- **Scope.** 28 more Rust checker files (86 of 119, 137 Go checkers, 293 compared factories)
+  and the shared modules they need: the checker-stage constant evaluator
+  (`FirExpressionEvaluator`), effective visibility, type compatibility (`toTypeInfo`,
+  `isCastErased`, `canHaveSubtypesAccordingToK1`), deprecation infos (`@Deprecated`,
+  `@DeprecatedSinceKotlin`, Java's, local classes' from their annotation calls); the checkers of
+  deprecations (calls, qualifiers, types, imports), suspend calls, projections, instantiation,
+  Java fields and annotations, JVM module accessibility, platform-mapped classes, operator
+  modifiers, companion extensions, collection literals, `const val`, equality, casts and `is`
+  checks, Java generic variance and nullability warnings, underscores, type aliases, data class
+  `copy`, private-to-this, explicit API, qualifiers, class literals, type parameter bounds.
+- **Oracle.** Test data 470/470, everyday + control-flow files 1,266/1,266, corpus
+  14,832/14,832 identical (R18 and R21 logged), 0 Go panics; no Rust deviation from kotlinc
+  found. `inconsistent_type_parameters` is ported but listed with `supertypes` (its
+  INCONSISTENT_TYPE_PARAMETER_VALUES is reported there).
+- **Speed.** Checker stage with the 137 ported checkers 5.4 ms (Rust, all checkers: 12.9 ms);
+  finishing Go 0.75 ms vs Rust 0.47 ms. One `ConeTypeApproximator` per checked file, not per
+  call.
+- **Left (part 2b-3).** 33 files (12.0k lines, `inconsistent_type_parameters` included): `inline_functions`, `conflicts`, `opt_in`,
+  `annotation_target` with `targets`, `overrides`, `modifier` (and `types/modifiers`),
+  `jvm_declarations`, `jvm_annotations`, `jvm_expose_boxed`, `convention_calls`, `supertypes`,
+  `exposed_visibility`, `value_class`, `class_kinds`, `functions`, `contracts`, `upper_bound`,
+  `small_checkers`, `implementation_mismatch`, `type_parameter_graphs`, `class_variance`,
+  `annotation_class`, `annotation_arguments`, `type_in_lhs_of_callable_reference`,
+  `not_implemented`, `context_parameters`, `property_accessors`, `repeatable_annotations`,
+  `extension_shadowed`, `multiple_defaults`, `jvm_serializable_lambda`; then the fair
+  all-checker benchmark.
+
 ## Phase 5 (next): name resolution, type checker, and R3
 
 1. Port the rest of `ktrs_resolve` and `ktrs_semantic` on the HIR: part 2 is the Java facade

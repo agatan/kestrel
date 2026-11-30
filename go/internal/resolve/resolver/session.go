@@ -1049,3 +1049,27 @@ func createSyntheticFunctionInterface(id sema.ClassId, kind sema.FunctionTypeKin
 func (s *ResolveSession) Parent(fileIdx uint32, d sema.DeclId) sema.DeclId {
 	return s.parents[fileIdx][d.Idx()]
 }
+
+// AliasSubstitution is a type alias parameter substitution (parameter -> written argument).
+type AliasSubstitution struct {
+	Params []sema.TypeParamId
+	Args   []sema.Projection
+}
+
+func (s AliasSubstitution) arguments() []aliasArgument {
+	m := make([]aliasArgument, len(s.Params))
+	for i := range s.Params {
+		m[i] = aliasArgument{s.Params[i], s.Args[i]}
+	}
+	return m
+}
+
+// SubstituteAliasType is SubstituteAliasArguments of an AliasSubstitution.
+func SubstituteAliasType(ctx ts.Context, s AliasSubstitution, t sema.TypeId) (sema.TypeId, bool) {
+	return SubstituteAliasArguments(ctx, s.arguments(), t)
+}
+
+// SubstituteAliasProjection is substituteAliasArgument of an AliasSubstitution.
+func SubstituteAliasProjection(ctx ts.Context, s AliasSubstitution, p sema.Projection) (sema.Projection, bool) {
+	return substituteAliasArgument(ctx, s.arguments(), p)
+}
