@@ -74,6 +74,8 @@ differences, and is at least as fast.
 | `go/internal/resolve/providers` | `FirSymbolProvider` (`ktrs_resolve/src/providers.rs`): class id and top-level callable lookup, the composite provider |
 | `go/internal/resolve/contract` | the resolved contract model (`KtEffectDeclaration` over cone types, `EventOccurrencesRange`), the data half of `dfa/contracts.rs` |
 | `go/internal/resolve/library` | the symbols of binary libraries (`ktrs_resolve/src/library`: fir-deserialization and the JVM parts of fir-jvm): type, member and class deserializers, contracts, JVM binary annotations and constants, the class-file provider with package parts and `.kotlin_module`s, the built-ins and optional annotation classes providers, process-wide caches per classpath root, the render and extras dump |
+| `go/internal/resolve/firjava` | the Java facade (`ktrs_resolve/src/java` minus scopes): `JavaClassFinder`, Java class and member symbols (`facade.go`), type conversion, the JSR-305/JSpecify/Android/... annotation qualifiers and signature enhancement (`FirSignatureEnhancement`), predefined JDK enhancements, the library and Java source sessions and providers, the raw-type scope substitutor, JVM descriptors and the `JvmBuiltInsSignatures` tables |
+| `go/internal/resolve/memberscope` | member scopes (`ktrs_resolve/src/scopes/member` and the scope half of `ktrs_resolve/src/java`): declared, use-site, substitution, intersection, delegated and synthesized-`Any` scopes, fake/intersection override copies, the override checkers, the scope provider (`scope(type)`), the Java use-site scope with renamed/erased built-ins, enhancement, annotation and static scopes, JVM-mapped scopes and synthetic properties |
 | `go/internal/rsdebug` | prints Go values like Rust's `{:?}` (and floats like `{}`), for the oracle dumps |
 | `go/internal/oracle` | the differential harness: corpus listing, Rust digests, per-file comparison, benchmarks |
 
@@ -499,9 +501,40 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
   (everything kept is interned or cloned), package parts keep theirs for the lazy per-name
   deserialization. Caches: `onceMap` (exactly-once per key, sharded) for class files, package
   parts, module mappings and built-in fragments; `memoMap` per provider.
-- **Not done.** The Java facade (`JavaClassFinder`, `ktrs_resolve/src/java`), scopes, the type
-  resolver, sessions and the header phases come next (part 2); the library provider takes the
-  Java finder as an interface.
+- **Not done.** Done in part 2 (below).
+
+## ktrs_resolve, part 2a/2b result: Java facade and member scopes
+
+- **Scope.** `ktrs_resolve/src/java` (facade, type conversion, annotation qualifiers and
+  enhancement, predefined enhancements, sessions and providers, raw scope substitutor, JVM
+  signatures, Java scopes, special and renamed built-ins, JVM-mapped scopes, synthetic property
+  symbols and naming) and `ktrs_resolve/src/scopes/member` (declared, use-site, substitution,
+  intersection, delegated, synthesized scopes, fake overrides, override checkers, scope
+  provider). Not yet: `sam.rs`, the `SyntheticPropertiesScope` of `synthetic.rs` and
+  `unstable_smartcast.rs` (call resolution, with bodies), `resolver_env.rs` (with the sessions).
+- **Baseline.** kotlinc 2.4.21 fir-jvm (`JavaClassUseSiteMemberScope`, `JavaOverrideChecker`,
+  `JvmMappedScope`, `FirSignatureEnhancement`, `JavaScopeUtils`) and semantics.api
+  (`FirClassUseSiteMemberScope`, `FirClassSubstitutionScope`, `FirTypeIntersectionScope`,
+  `FirFakeOverrideGenerator`). No new deviation from upstream found in the Rust port.
+- **Checks.** `TestJavaSymbolsMatchRust` (`ktrs-oracle java-symbols`: Java class headers,
+  declared members, every member enhanced): 4,116/4,116 classes of stdlib, guava, JetBrains
+  annotations, JSpecify, jackson-databind and okhttp, 29,117/29,117 with the JDK 21 image;
+  `TestJavaSourceSymbolsMatchRust` on the fixtures and on `java.base`, `java.sql`,
+  `java.desktop`, `jdk.compiler` of the JDK `src.zip` (13,404 classes, identical).
+  `TestMemberScopesMatchRust` (`ktrs-oracle member-scopes`: every member of the use-site scope
+  by name with origin, dispatch receiver, hidden/JDK status and direct overridden members with
+  their base scopes, constructors, Java static scopes): 4,134/4,134 classes of the jars and
+  built-ins, 29,135/29,135 with the JDK image.
+- **Design.** Scopes are interned per scope session (`shardedMap` insert-if-absent: racing
+  builders drop the loser before anybody sees it); per-name caches per scope (`smallMap`);
+  substitutors are interned chains compared by pointer; Java members and callable copies back
+  their creation-time `Once`s with one `sema.CallableStorage`.
+- **Speed** (`ktrsdiff scope-bench`, stdlib + JDK image, 29,117 classes, fresh sessions,
+  single thread): Java symbols 1.35-1.40 s vs Rust 0.92 s (1.47x) with 0.57 of the bytes;
+  member scopes (801,436 members) 2.24-2.27 s vs 1.35-1.37 s (1.65x) with 0.72 of the bytes.
+  Neither GC (GOGC 100 vs 400: same) nor allocation count (one storage per callable: -27% Java
+  allocations, same time) limits it; the profile shows class-file reading, first-touch of the
+  symbol arenas and the runtime's `madvise` on heap growth. Not tuned further yet.
 
 ## Phase 5 (next): name resolution, type checker, and R3
 
