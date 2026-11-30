@@ -446,3 +446,46 @@ func AllocCallable(kind CallableKind, id CallableId, origin Origin, init func(*C
 func (c CallableSymbol) Data() *CallableData { return callables.Get(uint32(c)) }
 func (c CallableSymbol) Name() Name          { return c.Data().Id.Name }
 func (c CallableSymbol) Kind() CallableKind  { return c.Data().Kind }
+
+// CallableStorage backs the Onces of a callable filled at its creation, so that one
+// allocation holds them all (Once.SetPointer); the fields must not change after Bind.
+type CallableStorage struct {
+	Status      Status
+	Signature   *Signature
+	ReturnType  TypeId
+	Annotations []AnnotationValue
+	Accessors   PropertyAccessors
+	Constant    *ConstValue
+}
+
+// Which fields of a CallableStorage Bind publishes.
+const (
+	StoreStatus uint8 = 1 << iota
+	StoreSignature
+	StoreReturnType
+	StoreAnnotations
+	StoreAccessors
+	StoreConstant
+)
+
+// Bind publishes the fields in which to d.
+func (st *CallableStorage) Bind(d *CallableData, which uint8) {
+	if which&StoreStatus != 0 {
+		d.Status.SetPointer(&st.Status)
+	}
+	if which&StoreSignature != 0 {
+		d.Signature.SetPointer(&st.Signature)
+	}
+	if which&StoreReturnType != 0 {
+		d.ReturnType.SetPointer(&st.ReturnType)
+	}
+	if which&StoreAnnotations != 0 {
+		d.Annotations.SetPointer(&st.Annotations)
+	}
+	if which&StoreAccessors != 0 {
+		d.Accessors.SetPointer(&st.Accessors)
+	}
+	if which&StoreConstant != 0 {
+		d.Constant.SetPointer(&st.Constant)
+	}
+}

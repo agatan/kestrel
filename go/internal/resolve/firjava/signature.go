@@ -515,6 +515,9 @@ const returnValueFlags = sema.StatusReturnValueMustUse | sema.StatusReturnValueI
 // enhanceMember is enhanceMethod / enhance(original, name) of a declared Java member, or of an
 // intersection override in its Java class (info is then the Java declaration it was copied
 // from). ok false when the member is not enhanceable.
+// emptySignature is the shared signature of enhanced fields (never modified).
+var emptySignature = sema.Signature{}
+
 func enhanceMember(session Session, member sema.CallableSymbol, info *MemberInfo, overridden []sema.CallableSymbol, intersection bool) (sema.CallableSymbol, *EnhancementWarnings, bool) {
 	ci := JavaClassInfo(info.Class)
 	if ci == nil {
@@ -553,13 +556,10 @@ func enhanceMember(session Session, member sema.CallableSymbol, info *MemberInfo
 			}
 		}
 		c, _ := d.Constant.Get()
+		storage := &sema.CallableStorage{Status: st, Signature: &emptySignature, ReturnType: t, Annotations: annotations, Constant: c}
 		s := sema.AllocCallable(d.Kind, d.Id, d.Origin, func(nd *sema.CallableData) {
 			nd.DispatchClass = d.DispatchClass
-			nd.Status.Set(st)
-			nd.Signature.Set(&sema.Signature{})
-			nd.ReturnType.Set(t)
-			nd.Annotations.Set(annotations)
-			nd.Constant.Set(c)
+			storage.Bind(nd, sema.StoreStatus|sema.StoreSignature|sema.StoreReturnType|sema.StoreAnnotations|sema.StoreConstant)
 		})
 		var warnings *EnhancementWarnings
 		if w != 0 {
@@ -735,6 +735,7 @@ func enhanceMember(session Session, member sema.CallableSymbol, info *MemberInfo
 	}
 	tps = append(tps, newParams...)
 	finalReturn := subst(newReturn)
+	storage := &sema.CallableStorage{Signature: newSig, ReturnType: finalReturn, Annotations: annotations}
 	s := sema.AllocCallable(d.Kind, d.Id, d.Origin, func(nd *sema.CallableData) {
 		nd.DispatchClass = d.DispatchClass
 		nd.DispatchReceiverType = d.DispatchReceiverType
@@ -744,10 +745,7 @@ func enhanceMember(session Session, member sema.CallableSymbol, info *MemberInfo
 			nd.Intersections = append([]sema.CallableSymbol(nil), overridden...)
 		}
 		nd.TypeParameters = tps
-		nd.Signature.Set(newSig)
-		nd.ReturnType.Set(finalReturn)
-		nd.Annotations.Set(annotations)
-		nd.Constant.Set(nil)
+		storage.Bind(nd, sema.StoreSignature|sema.StoreReturnType|sema.StoreAnnotations|sema.StoreConstant)
 	})
 	for _, p := range newParams {
 		p.Data().Owner.Set(sema.TypeParamOwner{Kind: sema.OwnerCallable, Callable: s})

@@ -616,20 +616,22 @@ func (b *memberBuilder) alloc(m *memberSpec) sema.CallableSymbol {
 		}
 	}
 	tps = append(tps, m.ownTypeParameters...)
-	sig := m.signature
+	// One allocation backs the signature and every Once of the member.
+	st := &struct {
+		sema.CallableStorage
+		sig sema.Signature
+	}{sig: m.signature}
+	st.CallableStorage = sema.CallableStorage{Status: m.status, Signature: &st.sig, ReturnType: m.returnType, Annotations: m.annotations, Constant: m.constant}
+	which := sema.StoreStatus | sema.StoreSignature | sema.StoreReturnType | sema.StoreAnnotations | sema.StoreConstant
+	if m.accessors {
+		which |= sema.StoreAccessors
+	}
 	s := sema.AllocCallable(m.kind, sema.MemberCallableId(classID, m.name), b.origin, func(d *sema.CallableData) {
 		d.TypeParameters = tps
 		if m.kind == sema.CallableConstructor {
 			d.DispatchReceiverType = b.constructorDispatchReceiver
 		}
-		d.Status.Set(m.status)
-		d.Signature.Set(&sig)
-		d.ReturnType.Set(m.returnType)
-		d.Annotations.Set(m.annotations)
-		d.Constant.Set(m.constant)
-		if m.accessors {
-			d.Accessors.Set(sema.PropertyAccessors{})
-		}
+		st.Bind(d, which)
 	})
 	for _, p := range m.ownTypeParameters {
 		p.Data().Owner.Set(sema.TypeParamOwner{Kind: sema.OwnerCallable, Callable: s})

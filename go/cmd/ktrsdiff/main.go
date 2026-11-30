@@ -10,6 +10,7 @@
 //	ktrsdiff sema-bench [-iters N] [-n scripts]  the type system on random scripts, Rust vs Go
 //	ktrsdiff java-bench [-iters N] [-sources list] <root>...  Java models of every class of the roots (or of the sources), Rust vs Go
 //	ktrsdiff library-bench [-iters N] [<jar>...]  deserialized Kotlin library symbols (default jars: oracle.KotlinLibraryJars), Rust vs Go
+//	ktrsdiff scope-bench [-iters N] [<root>...]   Java facade symbols and member scopes of every class of the roots, Rust vs Go
 //	ktrsdiff dump <file>                         the Go tree dump of one file
 //
 // Without directories it uses the corpora vendored in the repository. The Rust binaries come
@@ -81,6 +82,9 @@ func run(args []string) (int, error) {
 	}
 	if args[0] == "jvm-bench" {
 		return jvmBench(args[1:])
+	}
+	if args[0] == "scope-bench" {
+		return scopeBench(args[1:])
 	}
 	if args[0] == "library-bench" {
 		return libraryBench(args[1:])
@@ -458,6 +462,53 @@ func libraryBench(args []string) (int, error) {
 			r    oracle.LibraryBenchResult
 		}{{"rust" + suffix, rust}, {"go" + suffix, goR}} {
 			fmt.Printf("%-9s %10d %14d %14d %12d %16d %12d\n", x.name, x.r.Found, x.r.ColdNs, x.r.NsPerIter, x.r.NsPerIter/int64(max(x.r.Found, 1)), x.r.BytesPerIter, x.r.AllocsPerIter)
+		}
+	}
+	return 0, nil
+}
+
+func scopeBench(args []string) (int, error) {
+	fs := flag.NewFlagSet("scope-bench", flag.ContinueOnError)
+	iters := fs.Int("iters", 3, "timed passes (fresh sessions)")
+	if err := fs.Parse(args); err != nil {
+		return 2, err
+	}
+	roots := fs.Args()
+	if len(roots) == 0 {
+		return 2, fmt.Errorf("usage: ktrsdiff scope-bench [-iters N] <root>...")
+	}
+	bin, err := oracle.Binary("KTRS_ORACLE", "ktrs-oracle")
+	if err != nil {
+		return 2, err
+	}
+	dir, err := os.MkdirTemp("", "ktrs-scope-bench-*")
+	if err != nil {
+		return 2, err
+	}
+	defer os.RemoveAll(dir)
+	queries, err := oracle.JavaSymbolQueries(roots)
+	if err != nil {
+		return 2, err
+	}
+	fmt.Printf("%d roots, %d queries; %d timed passes\n", len(roots), len(queries), *iters)
+	fmt.Printf("%-20s %10s %14s %14s %16s %12s\n", "", "found", "cold ns", "ns/pass", "B/pass", "allocs/pass")
+	for _, b := range []struct {
+		what string
+		load func(roots, queries []string) int
+	}{{"java-symbols", oracle.JavaSymbolLoadAll}, {"member-scopes", oracle.MemberScopeLoadAll}} {
+		rust, err := oracle.RustSessionBench(bin, dir, b.what, roots, queries, *iters)
+		if err != nil {
+			return 2, err
+		}
+		goR := oracle.GoSessionBench(b.load, roots, queries, *iters)
+		if rust.Found != goR.Found {
+			return 2, fmt.Errorf("%s: found differ: rust %d, go %d", b.what, rust.Found, goR.Found)
+		}
+		for _, x := range []struct {
+			name string
+			r    oracle.LibraryBenchResult
+		}{{"rust " + b.what, rust}, {"go " + b.what, goR}} {
+			fmt.Printf("%-20s %10d %14d %14d %16d %12d\n", x.name, x.r.Found, x.r.ColdNs, x.r.NsPerIter, x.r.BytesPerIter, x.r.AllocsPerIter)
 		}
 	}
 	return 0, nil

@@ -31,6 +31,7 @@
 mod ast_dump;
 mod dv;
 mod java_dump;
+mod scope_dump;
 mod jvm_dump;
 mod library_dump;
 mod sema_script;
@@ -263,6 +264,25 @@ fn run(args: &[String]) -> Result<(), String> {
                 _ => return Err("usage: java-symbols <classpath-list> <queries-list> [<sources-list>]".into()),
             };
             w(&mut out, &library_dump::java_dump(&p, &list(queries)?))?;
+        }
+        ["member-scopes", cp, queries] => {
+            let p = scope_dump::scopes(&list(cp)?);
+            w(&mut out, &scope_dump::dump(&p, &list(queries)?))?;
+        }
+        ["bench", "member-scopes", iters, cp, queries] => {
+            let iters: u64 = iters.parse().map_err(|e| format!("iterations: {e}"))?;
+            let (roots, queries) = (list(cp)?, list(queries)?);
+            let cold = Instant::now();
+            let found = scope_dump::load_all(&roots, &queries);
+            let cold = cold.elapsed().as_nanos() as u64;
+            let (a0, b0) = (ALLOCS.load(Relaxed), BYTES.load(Relaxed));
+            let t = Instant::now();
+            for _ in 0..iters {
+                std::hint::black_box(scope_dump::load_all(&roots, &queries));
+            }
+            let ns = t.elapsed().as_nanos() as u64 / iters;
+            let (a1, b1) = (ALLOCS.load(Relaxed), BYTES.load(Relaxed));
+            w(&mut out, &format!("{} {found} {iters} {ns} {} {} {cold}\n", queries.len(), (b1 - b0) / iters, (a1 - a0) / iters))?;
         }
         ["bench", "java-symbols", iters, cp, queries] => {
             let iters: u64 = iters.parse().map_err(|e| format!("iterations: {e}"))?;

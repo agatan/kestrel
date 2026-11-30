@@ -397,6 +397,12 @@ func (s *ConeTypeSubstitutorByTypeConstructor) SubstituteArgument(c Context, p P
 }
 func (s *ConeTypeSubstitutorByTypeConstructor) IsEmpty() bool { return false }
 
+// NewFuncSubstitutor is an AbstractConeSubstitutor whose substituteType is f (self is the
+// substitutor, for recursive substitution).
+func NewFuncSubstitutor(f func(self Substitutor, c Context, t TypeId) (TypeId, bool)) Substitutor {
+	return &funcSubstitutor{f}
+}
+
 // funcSubstitutor is an AbstractConeSubstitutor from a substituteType function.
 type funcSubstitutor struct {
 	f func(self Substitutor, c Context, t TypeId) (TypeId, bool)
