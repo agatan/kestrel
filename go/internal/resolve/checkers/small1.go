@@ -124,6 +124,13 @@ func definitelyNotNullableChecker(ctx *Context, t *TypeRefNode, r *Reporter) {
 		r.Report(t.TypeRef.Source, "NULLABLE_ON_DEFINITELY_NOT_NULLABLE")
 	}
 	valid := true
+	// isLeftValidForDefinitelyNotNullable: a type parameter type that is not marked nullable and
+	// can be null. A nested intersection (`List<String & Any> & Any`, `F & (Any & String)`) has no
+	// resolved type here: its left component is invalid unless it names a type parameter in
+	// scope (whose bounds are then not known: not reported).
+	if t.Ty == 0 {
+		valid = leftMayNameTypeParameter(ctx, t.Arena, k.Left)
+	}
 	if t.Ty != 0 {
 		switch t.Ty.Kind() {
 		case sema.KDefinitelyNotNull:
@@ -204,4 +211,33 @@ func mixedFunctionalTypesInSupertypesChecker(ctx *Context, d *DeclNode, r *Repor
 	if function && suspend {
 		r.Report(d.Decl.Source, "MIXING_SUSPEND_AND_NON_SUSPEND_SUPERTYPES")
 	}
+}
+
+// leftMayNameTypeParameter: the type ref is a plain non-nullable name of a type parameter of a
+// containing declaration.
+func leftMayNameTypeParameter(ctx *Context, a Arena, id sema.TypeRefId) bool {
+	u, ok := a.TypeRef(id).Kind.(*hir.UserTypeRef)
+	if !ok || u.Nullable || len(u.Qualifier) != 1 || len(u.Qualifier[0].TypeArguments) != 0 {
+		return false
+	}
+	name := u.Qualifier[0].Name
+	for _, c := range ctx.ContainingDeclarations {
+		var params []sema.DeclId
+		switch k := c.Decl.Kind.(type) {
+		case *hir.FunctionDecl:
+			params = k.TypeParameters
+		case *hir.ClassDecl:
+			params = k.TypeParameters
+		case *hir.PropertyDecl:
+			params = k.TypeParameters
+		case *hir.TypeAliasDecl:
+			params = k.TypeParameters
+		}
+		for _, p := range params {
+			if c.Arena.Decl(p).Name == name {
+				return true
+			}
+		}
+	}
+	return false
 }

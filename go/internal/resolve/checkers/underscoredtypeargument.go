@@ -11,6 +11,7 @@ import (
 // appended to their upstream lists.
 func init() {
 	JVM.Expressions.FunctionCall = append(JVM.Expressions.FunctionCall, underscoredTypeArgumentSyntaxChecker)
+	JVM.Expressions.QualifiedAccessExpression = append(JVM.Expressions.QualifiedAccessExpression, contextParameterInCalledSignatureChecker)
 }
 
 // underscoredTypeArgumentSyntaxChecker is FirUnderscoredTypeArgumentSyntaxChecker: the annotations

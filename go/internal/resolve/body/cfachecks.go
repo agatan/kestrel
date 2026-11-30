@@ -117,7 +117,13 @@ type exprInArena struct {
 // checker.
 func checkTailrec(b *Transformer, cfg *dfa.Cfg, function dfa.DeclKey, graph dfa.GraphId) []resolver.Diagnostic {
 	decl := b.cfaDecl(function)
-	if _, ok := decl.Kind.(*hir.FunctionDecl); !ok || !decl.Source.IsReal() {
+	// FirTailrecFunctionChecker is a function checker: `tailrec fun() {}` too.
+	switch decl.Kind.(type) {
+	case *hir.FunctionDecl, *hir.AnonymousFunctionDecl:
+	default:
+		return nil
+	}
+	if !decl.Source.IsReal() {
 		return nil
 	}
 	symbol := b.cfaSymbol(function)

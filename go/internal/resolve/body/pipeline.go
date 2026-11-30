@@ -157,7 +157,10 @@ func compareDiagnostics(a, b *resolver.Diagnostic) int {
 	if c := cmp.Compare(a.Factory, b.Factory); c != 0 {
 		return c
 	}
-	return slices.Compare(a.Args, b.Args)
+	if c := slices.Compare(a.Args, b.Args); c != 0 {
+		return c
+	}
+	return cmp.Compare(a.Repeat, b.Repeat)
 }
 
 // CollectDiagnostics are the diagnostics of all resolved bodies of the given files, sorted by

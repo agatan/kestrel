@@ -169,6 +169,9 @@ func compareWith(t *testing.T, files []string, compare func(oracle, dir string, 
 		}
 		t.Logf("%v", p)
 	}
+	// The pinned kotlinc-following deviations of the `checks` dump (header checkers report a part
+	// of them; no stale-pin check, the header dumps do not show every pinned line).
+	applyPinnedDiffs(t, loadPinnedDiffs(t, "pinned_check_diffs.txt"), nil, bad)
 	t.Logf("%d/%d blocks identical (%d files, %d Go panics)", n-len(bad), n, len(files), len(panics))
 	reportBlocks(t, bad, diffEnv)
 }

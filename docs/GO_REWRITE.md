@@ -58,6 +58,14 @@ byte for byte. Without the flag, the Go port behaves like kotlinc.
 | R34 | In a local class, `@A(p) var p = ...` resolves its annotation before the implicit type of `p` (TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM), and the annotations of a local setter's parameter are never resolved | The annotations of a local class member with an implicit type are resolved after its initializer; those of a local setter parameter in the setter's scope (as local functions, KT-78002) | `TestConformanceFixCases`, `TestFixedConformanceLines` |
 | R35 | `@all:` annotations stay where the raw builder put them, and the property of a `val` parameter is not checked for repeated annotations: REPEATED_ANNOTATION is missed on the field, getter, setter parameter and property | The repeated-annotation check sees the annotations where `moveOrDeleteIrrelevantAnnotations` moves them: `@all:` copies on the backing field, getter and setter parameter, and the param-property default target (`annotationall.go`) | `TestConformanceFixCases`, `TestFixedConformanceLines` (`annotationAllRepeatable.kt`) |
 | R36 | `foo<@A _>()` and a `_` type argument past the callee's type parameters are accepted | FirUnderscoredTypeArgumentSyntaxChecker (UNSUPPORTED on each annotation; registered by hand, the Rust registry lacks it) and the "Unmapped placeholder type argument" error type ref (OTHER_ERROR) | `TestConformanceFixCases`, `TestFixedConformanceLines` |
+| R37 | An anonymous function returned from a lambda whose expected return type becomes a non-function type (`runLike { fun(): String {...} }` into a `String`) is accepted: the constraint error of the lambda's return argument is dropped unless its type holds an error | Every constraint error of a lambda's return argument maps to RETURN_TYPE_MISMATCH unless the expected type is a SAM type, once per error (kotlinc reports both copies: `resolver.Diagnostic.Repeat` keeps them through the deduplication) | `TestConformanceFixCases`, `TestFixedConformanceLines` |
+| R38 | A lambda expected to return a flexible `Unit!` (a Java `Function0<Unit>`) keeps `Unit!` as its return type, so `return@l null` and `return@l nullableUnit()` pass | `computeReturnType`: a lambda expected to return Unit or a flexible Unit returns `Unit` (KT-66909), and its return statements are checked against it | `TestConformanceFixCases`, `TestFixedConformanceLines` (`kt66534.kt`) |
+| R39 | `inline fun() {}`, `tailrec fun() {}` and `external fun() {}` in statement position are accepted | The function checkers apply to anonymous functions: NOT_YET_SUPPORTED_LOCAL_INLINE_FUNCTION, NO_TAIL_CALLS_FOUND, EXTERNAL_DECLARATION_CANNOT_HAVE_BODY | `TestConformanceFixCases`, `TestFixedConformanceLines` |
+| R40 | Without context parameters, a call of a declaration with a context function type in its signature is accepted | FirContextParameterInCalledSignatureChecker (registered by hand: the Rust registry lacks it) | `TestConformanceFixCases`, `TestFixedConformanceLines` |
+| R41 | A nested intersection (`List<String & Any> & Any`, `F & Any & String`) is not checked: its INCORRECT_LEFT_COMPONENT_OF_INTERSECTION is missing | The nested intersection type ref is checked: its left component is invalid unless it names a type parameter in scope | `TestConformanceFixCases`; pinned in `pinned_check_diffs.txt` (`SimpleIntersections.kt`) |
+| R42 | Assigning a property with a protected setter through an unsafe call (`x?` receiver, UNSAFE_CALL) does not report INVISIBLE_SETTER | Only a reference with a visibility error is skipped; the invisible setter recorded for an inapplicable candidate survives completion | `TestConformanceFixCases`, `TestFixedConformanceLines` |
+| R43 | A backing field whose type differs from the property's only in attributes (`(Int) -> Unit` vs `Int.() -> Unit`) is not redundant | REDUNDANT_EXPLICIT_BACKING_FIELD compares types as `ConeKotlinType.equals` (class, nullability and arguments, not attributes) | `TestConformanceFixCases`, `TestFixedConformanceLines` |
+| R44 | A sealed Java class that is not abstract is exhaustively covered by its permitted subclasses, and constructing an abstract sealed Java class is accepted | The class itself is a case of its own (NO_ELSE_IN_WHEN; MISSING_BRANCH_FOR_NON_ABSTRACT_SEALED_CLASS without ProperExhaustivenessCheckForJavaOpenSealedClass); SEALED_CLASS_CONSTRUCTOR_CALL for Java sealed classes except non-abstract ones under AllowCallingJavaOpenSealedClassConstructor | `TestConformanceFixCases`, `TestFixedConformanceLines` (`sealedJavaClass*.kt`) |
 
 Upstream check: `TestPSITestData` compares the Go tree with kotlinc's dumps for every file of
 `compiler/psi/psi-impl/testData/psi`. Go matches **680/680** (R3 normalized). The Rust ktrs
@@ -1498,6 +1506,53 @@ CONFLICTING_OVERLOADS 5, then a tail of 1-4 per factory. Leads for part 2, highe
 Speed: `ktrs check` cold, 5 interleaved runs, before vs after: pilot 0.83 / 0.77 s (CPU 7.30 /
 7.25 s), Exposed 1.06 / 1.06 s (CPU 11.04 / 10.94 s): no change beyond noise. Full `ktrs check`
 still identical to the Rust ktrs on 6/6 public projects (none of them hits a fixed cluster).
+
+## Phase 11, part 2 result: the kotlinc backlog, FN 170 -> 126
+
+| | FP | FN | Missed-error tests |
+|---|---|---|---|
+| Part 1 (Phase 11 part 1 commit) | 7 | 170 | 4 |
+| After | 7 | 126 | 4 |
+
+Eight kotlinc-following fixes (R37-R44), by FN removed: anonymous functions returned from lambdas
+(14: the return-argument constraint errors, reported twice like kotlinc), flexible Unit lambdas
+(5), anonymous functions with modifiers (6), context function types in called signatures (7),
+nested intersections (3), invisible setters through unsafe calls (3), backing field type
+equality (3), non-abstract sealed Java classes (3). `testdata/fixed.txt` now lists the 88 lines
+removed in Phase 11 (`TestFixedConformanceLines`); `TestConformanceFixCases` has a case per fix.
+Disabling R37 or R42 brings their lines back (checked).
+
+Remaining FP (7), out of scope or deferred:
+- `securityProvider.kt`: upstream `FULL_JDK` means JDK 8, which is not installed (environmental).
+- `withInvisibleSynthesized.kt` x3: needs FirDynamicScope (`dynamic` is JS-only).
+- `invalidCode.kt` SYNTAX x2: an EOF error after a trailing comment is placed before the comment
+  (`syntax/builder.go` binding of empty error nodes; broken code only).
+- `whenAndLambdaWithExpectedType.kt`: `when { true -> { s1, s2 -> true } else -> null!! }` with
+  expected `(String) -> Boolean`: kotlinc reports ARGUMENT_TYPE_MISMATCH on the lambda and no
+  INITIALIZER_TYPE_MISMATCH. Go resolves the lambda as a top-level lambda (synthetic outer
+  call), keeps its actual type `(String, ???) -> Boolean`, then the WHEN call's equality
+  constraint with the expected type is incompatible and not added, so the `when` gets the lambda
+  type. Upstream's code reads the same; the difference was not found (traced
+  `addConstraintFromExpectedType`, `resolveAnonymousFunctionExpressionWithSyntheticOuterCall`,
+  `adaptForTypeMismatch`).
+
+Remaining FN (126) by factory: SYNTAX 8, OPT_IN_USAGE_ERROR 7, INVISIBLE_REFERENCE 7,
+FUNCTION_CALL_EXPECTED 6, CONFLICTING_OVERLOADS 5, UNINITIALIZED_ENUM_COMPANION 4, INFERENCE_ERROR
+4, DEPRECATION 4, CANNOT_INFER_RECEIVER_PARAMETER_TYPE 4, then 1-3 per factory. Leads:
+1. `accessToCompanionInBaseEnumInitSection_*` (4): a delegated member property of an enum class
+   with an implicit type (`val d by foo()`) is resolved in IMPLICIT_TYPES and stays an opaque node
+   in the class graph (`cfaOpaqueDelegate`); initializers are replayed (`cfaReplay`), delegates
+   are not. Replaying the delegate (with its accessors) would give the enum-companion check its
+   nodes.
+2. `exponentialErrorsInCSInitial.kt` (4, PCLA), `PackagePrivateAndPublicNested.kt` (3, Java
+   imports), `invalidCode.kt` (3, SYNTAX).
+3. `classLiteral/typealiases.kt` (4) has an upstream `.fail` file: its markup is not a kotlinc
+   result; consider skipping `.fail` tests like the Rust runner's other skips.
+4. Missed-error tests (4) need binary dependencies or per-module JVM targets (unchanged).
+
+Speed: cold `ktrs check`, 5 interleaved runs, part 1 vs part 2: pilot 0.88 / 0.77 s (CPU 7.39 /
+7.22 s), Exposed 1.05 / 1.05 s (CPU 10.91 / 10.95 s): no change beyond noise. Full `ktrs check`
+still identical to the Rust ktrs on 6/6 public projects.
 
 ## Phase 5 (next): name resolution, type checker, and R3
 

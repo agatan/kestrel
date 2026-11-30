@@ -194,7 +194,7 @@ func coneToDiagnosticDefaultPositioning(file sema.FileId, source sema.Source, d 
 		if c.HasSource {
 			s = c.Source
 		}
-		return resolver.Diagnostic{File: file, Source: s, Positioning: c.Positioning, Factory: c.Factory, Args: append([]string(nil), c.Args...), Severity: c.Severity}, true
+		return resolver.Diagnostic{File: file, Source: s, Positioning: c.Positioning, Factory: c.Factory, Args: append([]string(nil), c.Args...), Severity: c.Severity, Repeat: c.Repeat}, true
 	case ConeNoTypeArgumentsOnRhs:
 		return mk("NO_TYPE_ARGUMENTS_ON_RHS", []string{itoa(d.Expected), d.Reason}, resolver.SeverityError)
 	}

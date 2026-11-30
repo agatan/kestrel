@@ -230,6 +230,81 @@ fun test() {
     bar<!WRONG_NUMBER_OF_TYPE_ARGUMENTS!><String, <!OTHER_ERROR!>_<!>><!>()
 }
 `,
+		// R37: an anonymous function returned from a lambda whose expected return type is not a
+		// function type (reported twice, as kotlinc does).
+		"anonymousInLambda.kt": `fun <T> runLike(block: () -> T): T = block()
+fun test() {
+    val s: String <!INITIALIZER_TYPE_MISMATCH!>=<!> runLike {
+        <!RETURN_TYPE_MISMATCH, RETURN_TYPE_MISMATCH!>fun(): String {
+            return ""
+        }<!>
+    }
+}
+`,
+		// R38: a lambda expected to return a flexible Unit returns Unit.
+		"flexibleUnit.kt": `// WITH_STDLIB
+// FILE: A.java
+import org.jetbrains.annotations.NotNull;
+import kotlin.jvm.functions.Function0;
+import kotlin.Unit;
+
+public class A {
+    public static void run(@NotNull Function0<Unit> foo) {}
+}
+// FILE: main.kt
+fun test() {
+    A.run l@ {
+        return@l <!NULL_FOR_NONNULL_TYPE!>null<!>
+    }
+}
+`,
+		// R39: the modifiers of an anonymous function in statement position.
+		"anonymousModifiers.kt": `fun test() {
+    <!NOT_YET_SUPPORTED_LOCAL_INLINE_FUNCTION!>inline<!> fun() {}
+    <!NO_TAIL_CALLS_FOUND!>tailrec<!> fun() {}
+    <!EXTERNAL_DECLARATION_CANNOT_HAVE_BODY!>external<!> fun() {}
+}
+`,
+		// R40: a call of a declaration with a context function type in its signature.
+		"contextSignature.kt": `// LANGUAGE: -ContextParameters
+fun foo3(): <!UNSUPPORTED_FEATURE!>context(String)<!> () -> Unit = null!!
+fun bar() {
+    <!UNSUPPORTED_CONTEXTUAL_DECLARATION_CALL!>foo3()<!>
+}
+`,
+		// R41, R43: nested intersections; a backing field type equal up to attributes.
+		"types.kt": `// LANGUAGE: +ExplicitBackingFields
+fun <F> bar(x: F & <!INCORRECT_RIGHT_COMPONENT_OF_INTERSECTION!><!INCORRECT_LEFT_COMPONENT_OF_INTERSECTION!>Any<!> & <!INCORRECT_RIGHT_COMPONENT_OF_INTERSECTION!>String<!><!>) {}
+class Test {
+    val f: (Int) -> Unit
+        <!REDUNDANT_EXPLICIT_BACKING_FIELD!>field<!>: Int.() -> Unit = {}
+}
+`,
+		// R42: the setter of a property accessed through an unsafe call.
+		"invisibleSetter.kt": `open class Base {
+    open var y: Int = 1
+        protected set
+}
+class Derived : Base() {
+    fun baz(x: Base?) {
+        x<!UNSAFE_CALL!>.<!><!INVISIBLE_SETTER!>y<!> = 2
+    }
+}
+`,
+		// R44: a sealed Java class that is not abstract.
+		"javaSealed.kt": `// FILE: Sealed.java
+public sealed class Sealed permits Sealed.Sub {
+    public Sealed() {}
+    public static final class Sub extends Sealed {}
+}
+// FILE: test.kt
+fun test(s: Sealed) {
+    <!NO_ELSE_IN_WHEN!>when<!> (s) {
+        is Sealed.Sub -> {}
+    }
+    Sealed()
+}
+`,
 	}
 	dir := t.TempDir()
 	var files []string

@@ -438,6 +438,8 @@ func checkExternal(ctx *Context, d *DeclNode, reportSource *hir.Source, modality
 		hasBody = k.Body != nil
 	case *hir.AccessorDecl:
 		hasBody = k.Body != nil
+	case *hir.AnonymousFunctionDecl:
+		hasBody = k.Body != nil
 	}
 	if hasBody {
 		r.Report(source, "EXTERNAL_DECLARATION_CANNOT_HAVE_BODY")

@@ -338,7 +338,8 @@ func classInstantiationChecker(ctx *Context, e *ExprNode, r *Reporter) {
 		}
 		r.Report(source, "CREATING_AN_INSTANCE_OF_ABSTRACT_CLASS")
 	}
-	if modality == sema.Sealed && !isJavaOrigin(class.Data().Origin) && resolvedConstructor(callee, true) != 0 {
+	// FirSealedClassConstructorCallChecker: a non-abstract sealed Java class may be instantiated.
+	if modality == sema.Sealed && !isAllowedJavaNonAbstractSealedClass(ctx, class) && resolvedConstructor(callee, true) != 0 {
 		r.Report(e.Expr.Source, "SEALED_CLASS_CONSTRUCTOR_CALL")
 	}
 }

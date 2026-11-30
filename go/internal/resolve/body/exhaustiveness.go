@@ -486,6 +486,10 @@ func (b *Transformer) collectSubclasses(class sema.ClassSymbol, visited map[sema
 		}
 		return
 	}
+	// A sealed Java class that is not abstract is a case of its own.
+	if info := firjava.JavaClassInfo(class); info != nil && info.IsNonAbstractSealed && !slices.Contains(*out, class) {
+		*out = append(*out, class)
+	}
 	inheritors, _ := class.Data().SealedInheritors.Get()
 	for _, id := range inheritors {
 		inheritor, ok := b.R.ClassLike(b.Session, id)

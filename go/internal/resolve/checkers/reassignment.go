@@ -166,9 +166,7 @@ func isVarSymbol(ctx *Context, c sema.CallableSymbol) bool {
 }
 
 func checkInvisibleSetter(ctx *Context, lvalue, access ExprNode, hasAccess bool, ref *hir.Reference, r *Reporter) {
-	if ref != nil && ref.Kind == hir.RefResolvedError {
-		return
-	}
+	// A reference with a visibility error is skipped: the resolution did not mark it.
 	property := resolvedCallableOfRef(ref)
 	if property == 0 || (property.Kind() != sema.CallableProperty && property.Kind() != sema.CallableSyntheticProperty) || !hasAccess {
 		return

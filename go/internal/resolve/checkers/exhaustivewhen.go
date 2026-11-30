@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/agatan/ktrs/go/internal/hir"
+	"github.com/agatan/ktrs/go/internal/resolve/firjava"
 	"github.com/agatan/ktrs/go/internal/sema"
 	"github.com/agatan/ktrs/go/internal/syntax"
 )
@@ -68,6 +69,10 @@ func exhaustiveWhenChecker(ctx *Context, e *ExprNode, r *Reporter) {
 }
 
 func reportNoElseInWhen(ctx *Context, e *ExprNode, missing []hir.WhenMissingCase, subjectClass sema.ClassSymbol, r *Reporter) {
+	if !supports(ctx, FeatureProperExhaustivenessCheckForJavaOpenSealedClass) && allJavaNonAbstractSealed(ctx, missing) {
+		r.Report(e.Expr.Source, "MISSING_BRANCH_FOR_NON_ABSTRACT_SEALED_CLASS", renderMissingCases(missing))
+		return
+	}
 	description := ""
 	if subjectClass != 0 && ctx.R.ClassStatus(subjectClass).Has(sema.StatusExpect) {
 		kind := "sealed"
@@ -126,4 +131,30 @@ func renderMissingCases(cases []hir.WhenMissingCase) string {
 		branches = "branches"
 	}
 	return "the " + strings.Join(parts, ", ") + " " + branches + " or an 'else' branch"
+}
+
+// allJavaNonAbstractSealed: every missing case is an `is` check of a non-abstract sealed Java
+// class (an empty list is not).
+func allJavaNonAbstractSealed(ctx *Context, missing []hir.WhenMissingCase) bool {
+	for _, m := range missing {
+		if m.Kind != hir.MissingIsTypeCheck || !isJavaNonAbstractSealed(ctx, m.ClassId) {
+			return false
+		}
+	}
+	return true
+}
+
+func isJavaNonAbstractSealed(ctx *Context, id sema.ClassId) bool {
+	c, ok := ctx.classLike(id)
+	if !ok {
+		return false
+	}
+	info := firjava.JavaClassInfo(c)
+	return info != nil && info.IsNonAbstractSealed
+}
+
+// isAllowedJavaNonAbstractSealedClass is isAllowedJavaNonAbstractSealedClass.
+func isAllowedJavaNonAbstractSealedClass(ctx *Context, class sema.ClassSymbol) bool {
+	info := firjava.JavaClassInfo(class)
+	return info != nil && info.IsNonAbstractSealed && supports(ctx, FeatureAllowCallingJavaOpenSealedClassConstructor)
 }

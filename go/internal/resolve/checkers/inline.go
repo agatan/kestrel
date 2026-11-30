@@ -124,6 +124,11 @@ func inlineDeclarationChecker(ctx *Context, d *DeclNode, r *Reporter) {
 		}
 		return
 	}
+	if _, ok := d.Decl.Kind.(*hir.AnonymousFunctionDecl); ok {
+		// isLocalDeclaredInBlock: an anonymous function always is (`inline fun() {}`).
+		r.Report(d.Decl.Source, "NOT_YET_SUPPORTED_LOCAL_INLINE_FUNCTION")
+		return
+	}
 	f, ok := d.Decl.Kind.(*hir.FunctionDecl)
 	if !ok {
 		return

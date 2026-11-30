@@ -382,6 +382,11 @@ func (w *resultsWriter) writePostponed(h Host, p *PostponedAtom) {
 				}
 			}
 		}
+		// computeReturnType: a lambda expected to return Unit or a flexible Unit returns Unit, so
+		// its return statements are checked against Unit (KT-66909).
+		if f.IsLambda && ts.IsUnit(x.FullyExpandedType(returnType).LowerBoundIfFlexible()) {
+			returnType = ts.Standard().Unit
+		}
 		kind := sema.FunctionKind
 		switch {
 		case f.IsSuspend:

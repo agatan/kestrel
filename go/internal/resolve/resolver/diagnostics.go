@@ -79,6 +79,9 @@ type Diagnostic struct {
 	// Args are the rendered arguments (in factory parameter order).
 	Args     []string
 	Severity Severity
+	// Repeat numbers the copies of a diagnostic kotlinc reports more than once on the same
+	// element with the same arguments (0: the first); diagnostics are deduplicated otherwise.
+	Repeat uint8
 }
 
 func ErrorDiagnostic(file sema.FileId, source sema.Source, p Positioning, factory string, args ...string) Diagnostic {

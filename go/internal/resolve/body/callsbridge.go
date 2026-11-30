@@ -186,7 +186,7 @@ func (b *Transformer) callCone(d *calls.ConeCallDiagnostic, source sema.Source, 
 	}
 	toCall := func(f calls.CallFirDiagnostic) *CallDiagnostic {
 		return &CallDiagnostic{Factory: f.Factory, Args: f.Args, Positioning: f.Positioning, Source: f.Source, HasSource: f.HasSource, Severity: f.Severity,
-			IsUnresolvedName: isUnresolvedName, Delegate: delegate}
+			Repeat: f.Repeat, IsUnresolvedName: isUnresolvedName, Delegate: delegate}
 	}
 	if IsConventionCallSource(source) {
 		// FirForLoopChecker / FirDestructuringDeclarationChecker report the call's diagnostics
@@ -340,6 +340,11 @@ func (b *Transformer) storeNamedReferenceImpl(id sema.ExprId, ref calls.NamedRef
 		cid := b.Calls.addCandidate(ref.Candidate)
 		b.Calls.setCandidateOf(r, ref.Candidate)
 		b.SetCallee(id, hir.Reference{Kind: hir.RefWithCandidate, Name: ref.Name, HasName: true, Candidate: cid, ConeDiagnostic: d, Source: ref.Source})
+		// An inapplicable candidate (e.g. an unsafe call) is checked for its setter too; an
+		// invisible one is not (isVisibilityError).
+		if ref.Diagnostic.Kind != calls.ConeVisibility {
+			b.recordInvisibleSetter(id, ref.Candidate)
+		}
 		// typeFromCallee: a FirErrorReferenceWithCandidate is a FirNamedReferenceWithCandidate,
 		// typed by its candidate.
 		b.SetTy(id, calls.InitialTypeOfCandidate(b.callHost(), ref.Candidate))
@@ -850,6 +855,14 @@ func (b *Transformer) writeCallResults(e sema.ExprId, c *calls.ResolvedCallWrite
 	if b.accessSlot(e) != nil {
 		// nonFatalDiagnostics of the candidate (FirCallCompletionResultsWriterTransformer).
 		nf := b.nonFatalDiagnosticsOfCandidate(c.Candidate)
+		// The invisible setter recorded when the reference was stored is kept.
+		if prev := *b.accessSlot(e); prev != nil {
+			for _, d := range prev.NonFatalDiagnostics {
+				if b.ConeOf(d).Kind == ConeInvisibleSetter {
+					nf = append(nf, d)
+				}
+			}
+		}
 		typeArguments := make([]sema.Projection, len(c.TypeArguments))
 		for i, t := range c.TypeArguments {
 			typeArguments[i] = sema.InvariantOf(t)

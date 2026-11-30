@@ -275,8 +275,10 @@ func (b *Transformer) transformAnonymousFunctionBody(expr sema.ExprId, d sema.De
 		}
 	}
 	// computeReturnType
+	// A lambda expected to return Unit or a flexible Unit returns Unit (KT-66909: no null from a
+	// flexible Unit lambda).
 	if expectedReturn != 0 && b.isUnitOrFlexibleUnit(expectedReturn) {
-		return expectedReturn
+		return b.Builtin().Unit
 	}
 	var types []sema.TypeId
 	for _, e := range returns {

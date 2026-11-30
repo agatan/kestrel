@@ -130,6 +130,8 @@ type CallDiagnostic struct {
 	Source    sema.Source
 	HasSource bool
 	Severity  resolver.Severity
+	// Repeat is resolver.Diagnostic.Repeat.
+	Repeat uint8
 	// IsUnresolvedName: created from a ConeUnresolvedNameError (receivers with it cannot be
 	// resolved: ErrorNodeDiagnosticCollectorComponent.cannotBeResolved).
 	IsUnresolvedName bool

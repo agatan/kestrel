@@ -60,7 +60,7 @@ func propertyFieldTypeChecker(ctx *Context, d *DeclNode, r *Reporter) {
 		r.Report(d.Decl.Source, "INCONSISTENT_BACKING_FIELD_TYPE")
 		return
 	}
-	if fieldType == propertyType {
+	if coneTypesEqual(fieldType, propertyType) {
 		r.Report(field.Source, "REDUNDANT_EXPLICIT_BACKING_FIELD")
 	} else if !ts.IsSubtypeOf(ts.NewTypeCheckerState(ctx.Types(), false, false, false, ts.NoHooks{}), fieldType, propertyType) {
 		r.Report(d.Decl.Source, "INCONSISTENT_BACKING_FIELD_TYPE")
@@ -431,4 +431,29 @@ func isAnyArrayType(t sema.TypeId) bool {
 		}
 	}
 	return false
+}
+
+// coneTypesEqual is ConeKotlinType.equals for class types: the class, the nullability and the type
+// arguments, not the attributes (`(Int) -> Unit` equals `Int.() -> Unit` and
+// `context(Int) () -> Unit`).
+func coneTypesEqual(a, b sema.TypeId) bool {
+	if a == b {
+		return true
+	}
+	if a.Kind() != sema.KClass || b.Kind() != sema.KClass {
+		return false
+	}
+	if a.ClassId() != b.ClassId() || a.IsMarkedNullable() != b.IsMarkedNullable() {
+		return false
+	}
+	x, y := a.TypeArguments(), b.TypeArguments()
+	if len(x) != len(y) {
+		return false
+	}
+	for i := range x {
+		if x[i].Kind != y[i].Kind || !coneTypesEqual(x[i].Type, y[i].Type) {
+			return false
+		}
+	}
+	return true
 }

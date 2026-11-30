@@ -181,3 +181,6 @@
 +VARIABLE_EXPECTED 125 169 Error []
 === R29 compiler/testData/diagnostics/tests/deprecated/kt82555/propertyInCompanionVsDeprecatedClassWithHiddenCompanion.kt
 -DEPRECATION_ERROR 581 582 Error [companion object Companion : Any|]
+=== R41 compiler/psi/psi-impl/testData/psi/SimpleIntersections.kt
++INCORRECT_LEFT_COMPONENT_OF_INTERSECTION 203 206 Error []
++INCORRECT_LEFT_COMPONENT_OF_INTERSECTION 238 241 Error []

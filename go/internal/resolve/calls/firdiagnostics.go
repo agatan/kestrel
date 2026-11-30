@@ -25,6 +25,8 @@ type CallFirDiagnostic struct {
 	Source    sema.Source
 	HasSource bool
 	Severity  resolver.Severity
+	// Repeat is resolver.Diagnostic.Repeat.
+	Repeat uint8
 	// identity: the symbol and types among the parameters: diagnostics are equal when their
 	// parameters are (noneApplicable groups them), and two symbols or types can render alike.
 	identitySymbol CandidateSymbol
@@ -70,6 +72,16 @@ func equalStrings(a, b []string) bool {
 		}
 	}
 	return true
+}
+
+// pushRepeatedFir appends p, numbering it after the equal diagnostics already in ds.
+func pushRepeatedFir(ds []CallFirDiagnostic, p CallFirDiagnostic) []CallFirDiagnostic {
+	for i := range ds {
+		if ds[i].sameReported(&p) {
+			p.Repeat++
+		}
+	}
+	return append(ds, p)
 }
 
 func pushUniqueFir(ds []CallFirDiagnostic, p CallFirDiagnostic) []CallFirDiagnostic {
@@ -588,16 +600,7 @@ func mapInapplicableCandidateError(h Host, candidate *Candidate, source sema.Sou
 			}
 		}
 		// An argument or receiver the completion found incompatible; a lambda's return expression
-		// only for a lambda that was never analyzed against a type that is not a SAM type
-		// (KT-78942).
-		unanalyzedLambdaResult := func(lower, upper sema.TypeId) bool {
-			l := substitute(lower)
-			if !ts.HasError(l) || !x.IsSomeFunctionType(l) {
-				return false
-			}
-			_, isSam := session.Scopes.SamInfoForPossibleSamType(substitute(upper))
-			return !isSam
-		}
+		// unless its expected type is a SAM type (the conversion reports it; KT-78942).
 		for _, e := range errors {
 			if e.Kind != inference.ErrNewConstraintError {
 				continue
@@ -605,14 +608,20 @@ func mapInapplicableCandidateError(h Host, candidate *Candidate, source sema.Sou
 			switch e.Position.From().Kind {
 			case inference.PosRegularArgument, inference.PosReceiver:
 			case inference.PosLambdaArgument:
-				if !unanalyzedLambdaResult(e.LowerType, e.UpperType) {
+				if _, isSam := session.Scopes.SamInfoForPossibleSamType(substitute(e.UpperType)); isSam {
 					continue
 				}
 			default:
 				continue
 			}
 			for _, p := range mapConstraintSystemError(h, e, candidate.CallInfo.CallSite.Expr, source, qualifiedAccessSource, hasQualified, substitute) {
-				diagnostics = pushUniqueFir(diagnostics, p)
+				if e.Position.From().Kind == inference.PosLambdaArgument {
+					// Each constraint error of a lambda's return argument is its own
+					// RETURN_TYPE_MISMATCH (kotlinc reports both when incorporation repeats one).
+					diagnostics = pushRepeatedFir(diagnostics, p)
+				} else {
+					diagnostics = pushUniqueFir(diagnostics, p)
+				}
 			}
 		}
 		// candidate.errors: those of the system and of a delegate inference session.
