@@ -1,0 +1,83 @@
+0 Enter function f
+1 Exit function f
+  #6 != Null => /y != Null
+  #6 != Null => /y: kotlin.String
+  #8 == False => #6 == Null
+  #8 == True => #6 != Null
+  #8: kotlin.Any
+  /x: kotlin.String & kotlin.Any
+2 Enter block
+3 Access variable R|x|
+4 Type operator: "is"
+  /x: kotlin.String & kotlin.Any
+5 Access variable R|x|
+  /x: kotlin.String & kotlin.Any
+6 Enter when
+  /x: kotlin.String & kotlin.Any
+7 Exit when
+  #6 != Null => /y != Null
+  #6 != Null => /y: kotlin.String
+  #8 == False => #6 == Null
+  #8 == True => #6 != Null
+  #8: kotlin.Any
+  /x: kotlin.String & kotlin.Any
+8 Enter when branch condition 
+  /x: kotlin.String & kotlin.Any
+9 Access variable R|x|
+  /x: kotlin.String & kotlin.Any
+10 Type operator: "is"
+  #6 != Null => /y != Null
+  #6 != Null => /y: kotlin.String
+  /x: kotlin.String & kotlin.Any
+11 Const: Null(null)
+  #6 != Null => /y != Null
+  #6 != Null => /y: kotlin.String
+  /x: kotlin.String & kotlin.Any
+12 Equality operator !=
+  #6 != Null => /y != Null
+  #6 != Null => /y: kotlin.String
+  #8 == False => #6 == Null
+  #8 == True => #6 != Null
+  /x: kotlin.String & kotlin.Any
+13 Exit when branch condition
+  #6 != Null => /y != Null
+  #6 != Null => /y: kotlin.String
+  #8 == False => #6 == Null
+  #8 == True => #6 != Null
+  /x: kotlin.String & kotlin.Any
+14 Enter when branch result
+  #6: kotlin.Any
+  #8: kotlin.Any & ¬(false)
+  /x: kotlin.String & kotlin.Any
+  /y: kotlin.String & kotlin.Any
+15 Enter block
+  #6: kotlin.Any
+  #8: kotlin.Any & ¬(false)
+  /x: kotlin.String & kotlin.Any
+  /y: kotlin.String & kotlin.Any
+16 Access variable R|x|
+  #6: kotlin.Any
+  #8: kotlin.Any & ¬(false)
+  /x: kotlin.String & kotlin.Any
+  /y: kotlin.String & kotlin.Any
+17 Exit block
+  #6: kotlin.Any
+  #8: kotlin.Any & ¬(false)
+  /x: kotlin.String & kotlin.Any
+  /y: kotlin.String & kotlin.Any
+18 Exit when branch result
+  #6: kotlin.Any
+  #8: kotlin.Any & ¬(false)
+  /x: kotlin.String & kotlin.Any
+  /y: kotlin.String & kotlin.Any
+19 Synthetic else branch
+  #6: kotlin.Nothing?
+  #8: kotlin.Any & ¬(true)
+  /x: kotlin.String & kotlin.Any
+20 Exit block
+  #6 != Null => /y != Null
+  #6 != Null => /y: kotlin.String
+  #8 == False => #6 == Null
+  #8 == True => #6 != Null
+  #8: kotlin.Any
+  /x: kotlin.String & kotlin.Any

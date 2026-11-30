@@ -1,0 +1,80 @@
+0 Enter function f
+1 Exit function f
+  #4 == False => /x: ¬(kotlin.String)
+  #4 == True => /x != Null
+  #4 == True => /x: kotlin.String
+  #4: kotlin.Any
+  /s = /x
+2 Enter block
+3 Enter when
+4 Exit when
+  #4 == False => /x: ¬(kotlin.String)
+  #4 == True => /x != Null
+  #4 == True => /x: kotlin.String
+  #4: kotlin.Any
+  /s = /x
+5 Enter variable declaration: lval s: R|kotlin/Nothing|
+6 Access variable R|x|
+7 Exit variable declaration: lval s: R|kotlin/Nothing|
+  /s = /x
+8 Enter when branch condition 
+  /s = /x
+9 Access variable R|x|
+  /s = /x
+10 Type operator: "is"
+  #4 == False => /x: ¬(kotlin.String)
+  #4 == True => /x != Null
+  #4 == True => /x: kotlin.String
+  /s = /x
+11 Exit when branch condition
+  #4 == False => /x: ¬(kotlin.String)
+  #4 == True => /x != Null
+  #4 == True => /x: kotlin.String
+  /s = /x
+12 Enter when branch result
+  #4: kotlin.Any & ¬(false)
+  /s = /x
+  /s: kotlin.String & kotlin.Any
+  /x: kotlin.String & kotlin.Any
+13 Enter block
+  #4: kotlin.Any & ¬(false)
+  /s = /x
+  /s: kotlin.String & kotlin.Any
+  /x: kotlin.String & kotlin.Any
+14 Access variable R|x|
+  #4: kotlin.Any & ¬(false)
+  /s = /x
+  /s: kotlin.String & kotlin.Any
+  /x: kotlin.String & kotlin.Any
+15 Access variable R|x|
+  #4: kotlin.Any & ¬(false)
+  /s = /x
+  /s: kotlin.String & kotlin.Any
+  /x: kotlin.String & kotlin.Any
+16 Exit block
+  #4: kotlin.Any & ¬(false)
+  /s = /x
+  /s: kotlin.String & kotlin.Any
+  /x: kotlin.String & kotlin.Any
+17 Exit when branch result
+  #4: kotlin.Any & ¬(false)
+  /s = /x
+  /s: kotlin.String & kotlin.Any
+  /x: kotlin.String & kotlin.Any
+18 Synthetic else branch
+  #4: kotlin.Any & ¬(true)
+  /s = /x
+  /s: ¬(kotlin.String)
+  /x: ¬(kotlin.String)
+19 Access variable R|x|
+  #4 == False => /x: ¬(kotlin.String)
+  #4 == True => /x != Null
+  #4 == True => /x: kotlin.String
+  #4: kotlin.Any
+  /s = /x
+20 Exit block
+  #4 == False => /x: ¬(kotlin.String)
+  #4 == True => /x != Null
+  #4 == True => /x: kotlin.String
+  #4: kotlin.Any
+  /s = /x

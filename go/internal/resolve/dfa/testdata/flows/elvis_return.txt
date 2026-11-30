@@ -1,0 +1,19 @@
+0 Enter function f
+1 Exit function f
+2 Enter block
+3 Enter rhs of ?:
+  /x: kotlin.Nothing?
+4 Access variable R|x|
+5 Exit ?:
+  /x: kotlin.Any
+6 Exit lhs of ?:
+7 Lhs of ?: is not null
+  /x: kotlin.Any
+8 Jump: return
+  /x: kotlin.Nothing?
+9 Stub (dead)
+  /x: kotlin.Nothing?
+10 Access variable R|x|
+  /x: kotlin.Any
+11 Exit block
+  /x: kotlin.Any

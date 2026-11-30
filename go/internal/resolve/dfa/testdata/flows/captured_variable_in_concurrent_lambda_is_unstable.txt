@@ -1,0 +1,84 @@
+0 Enter function f
+1 Exit function f
+  #5 == False => /x == Null
+  #5 == True => /x != Null
+  #5: kotlin.Any
+2 Enter block
+3 Enter variable declaration: lval x: R|kotlin/Nothing|
+4 Access variable value()
+5 Exit variable declaration: lval x: R|kotlin/Nothing|
+6 Enter when
+7 Exit when
+  #5 == False => /x == Null
+  #5 == True => /x != Null
+  #5: kotlin.Any
+8 Enter when branch condition 
+9 Access variable R|x|
+10 Const: Null(null)
+11 Equality operator !=
+  #5 == False => /x == Null
+  #5 == True => /x != Null
+12 Exit when branch condition
+  #5 == False => /x == Null
+  #5 == True => /x != Null
+13 Enter when branch result
+  #5: kotlin.Any & ¬(false)
+  /x: kotlin.Any
+14 Enter block
+  #5: kotlin.Any & ¬(false)
+  /x: kotlin.Any
+15 Access variable R|x|
+  #5: kotlin.Any & ¬(false)
+  /x: kotlin.Any
+16 Postponed enter to lambda
+  #5: kotlin.Any & ¬(false)
+  /x: kotlin.Any
+17 Function call arguments enter
+  #5: kotlin.Any & ¬(false)
+  /x: kotlin.Any
+18 Function call arguments exit
+  #5: kotlin.Any & ¬(false)
+  /x: kotlin.Any
+19 Anonymous function capture
+  #5: kotlin.Any & ¬(false)
+  /x: kotlin.Any
+20 Postponed exit from lambda
+  #5: kotlin.Any & ¬(false)
+  /x: kotlin.Any
+21 Function call enter: call
+  #5: kotlin.Any & ¬(false)
+  /x: kotlin.Any
+22 Enter function <anonymous>
+  #5: kotlin.Any & ¬(false)
+23 Exit function <anonymous>
+  #5: kotlin.Any & ¬(false)
+  /x: kotlin.Nothing?
+24 Enter block
+  #5: kotlin.Any & ¬(false)
+25 Const: Null(null)
+  #5: kotlin.Any & ¬(false)
+26 Assignment: x = ...
+  #5: kotlin.Any & ¬(false)
+  /x: kotlin.Nothing?
+27 Exit block
+  #5: kotlin.Any & ¬(false)
+  /x: kotlin.Nothing?
+28 Function call exit: call
+  #5: kotlin.Any & ¬(false)
+  /x: kotlin.Any
+29 Access variable R|x|
+  #5: kotlin.Any & ¬(false)
+  /x: kotlin.Any
+30 Exit block
+  #5: kotlin.Any & ¬(false)
+  /x: kotlin.Any
+31 Exit when branch result
+  #5: kotlin.Any & ¬(false)
+  /x: kotlin.Any
+32 Synthetic else branch
+  #5: kotlin.Any & ¬(true)
+  /x: kotlin.Nothing?
+33 Exit block
+  #5 == False => /x == Null
+  #5 == True => /x != Null
+  #5: kotlin.Any

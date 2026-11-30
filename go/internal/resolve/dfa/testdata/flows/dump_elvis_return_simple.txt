@@ -1,0 +1,100 @@
+0 Enter file test.kt
+1 Exit file test.kt
+2 Enter function stringReturnInLeftLen
+3 Exit function stringReturnInLeftLen
+  #5 == False => /s == Null
+  #5 == True => /s != Null
+  #5: kotlin.Any
+4 Enter block
+5 Enter variable declaration: lval s1: R|kotlin/Nothing|
+6 Enter rhs of ?:
+  #5: kotlin.Any & ¬(true)
+  /s: kotlin.Nothing?
+7 Enter when
+8 Exit when
+  #5: kotlin.Any & ¬(true)
+  /s: kotlin.Nothing?
+9 Enter when branch condition 
+10 Access variable R|<local>/s|
+11 Const: Null(null)
+12 Equality operator !=
+  #5 == False => /s == Null
+  #5 == True => /s != Null
+13 Exit when branch condition
+  #5 == False => /s == Null
+  #5 == True => /s != Null
+14 Enter when branch result
+  #5: kotlin.Any & ¬(false)
+  /s: kotlin.Any
+15 Enter block
+  #5: kotlin.Any & ¬(false)
+  /s: kotlin.Any
+16 Access variable R|<local>/s|
+  #5: kotlin.Any & ¬(false)
+  /s: kotlin.Any
+17 Smart cast: "R|<local>/s|"
+  #5: kotlin.Any & ¬(false)
+  /s: kotlin.Any
+18 Access variable R|kotlin/String.length|
+  #5: kotlin.Any & ¬(false)
+  /s: kotlin.Any
+19 Jump: ^stringReturnInLeftLen R|<local>/s|.R|kotlin/String.length|
+  #5: kotlin.Any & ¬(false)
+  /s: kotlin.Any
+20 Stub (dead)
+  #5: kotlin.Any & ¬(false)
+  /s: kotlin.Any
+21 Exit block (dead)
+  #5: kotlin.Any & ¬(false)
+  /s: kotlin.Any
+22 Exit when branch result (dead)
+  #5: kotlin.Any & ¬(false)
+  /s: kotlin.Any
+23 Enter when branch condition "else"
+  #5: kotlin.Any & ¬(true)
+  /s: kotlin.Nothing?
+24 Exit when branch condition
+  #5: kotlin.Any & ¬(true)
+  /s: kotlin.Nothing?
+25 Enter when branch result
+  #5: kotlin.Any & ¬(true)
+  /s: kotlin.Nothing?
+26 Enter block
+  #5: kotlin.Any & ¬(true)
+  /s: kotlin.Nothing?
+27 Const: Null(null)
+  #5: kotlin.Any & ¬(true)
+  /s: kotlin.Nothing?
+28 Exit block
+  #5: kotlin.Any & ¬(true)
+  /s: kotlin.Nothing?
+29 Exit when branch result
+  #5: kotlin.Any & ¬(true)
+  /s: kotlin.Nothing?
+30 Exit ?: (dead)
+  #5: kotlin.Any & ¬(true)
+  /s: kotlin.Nothing?
+31 Exit lhs of ?:
+  #5: kotlin.Any & ¬(true)
+  /s: kotlin.Nothing?
+32 Lhs of ?: is not null (dead)
+  #5: kotlin.Any & ¬(true)
+  /s: kotlin.Nothing?
+33 Const: Int(0)
+  #5: kotlin.Any & ¬(true)
+  /s: kotlin.Nothing?
+34 Jump: ^stringReturnInLeftLen Int(0)
+  #5: kotlin.Any & ¬(true)
+  /s: kotlin.Nothing?
+35 Stub (dead)
+  #5: kotlin.Any & ¬(true)
+  /s: kotlin.Nothing?
+36 Stub (dead)
+  #5: kotlin.Any & ¬(true)
+  /s: kotlin.Nothing?
+37 Exit variable declaration: lval s1: R|kotlin/Nothing| (dead)
+  #5: kotlin.Any & ¬(true)
+  /s: kotlin.Nothing?
+38 Exit block (dead)
+  #5: kotlin.Any & ¬(true)
+  /s: kotlin.Nothing?

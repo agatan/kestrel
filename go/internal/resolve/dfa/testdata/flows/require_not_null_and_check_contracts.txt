@@ -1,0 +1,48 @@
+0 Enter function f
+1 Exit function f
+  #5: kotlin.Any & ¬(false)
+  /x: kotlin.Any
+  /y: kotlin.String & kotlin.Any
+2 Enter block
+3 Access variable R|x|
+4 Function call arguments enter
+5 Function call arguments exit
+6 Function call enter: call
+7 Function call exit: call
+  /x: kotlin.Any
+8 Access variable R|x|
+  /x: kotlin.Any
+9 Access variable R|x|
+  /x: kotlin.Any
+10 Type operator: "is"
+  #5 == False => /y: ¬(kotlin.String)
+  #5 == True => /y != Null
+  #5 == True => /y: kotlin.String
+  /x: kotlin.Any
+11 Function call arguments enter
+  #5 == False => /y: ¬(kotlin.String)
+  #5 == True => /y != Null
+  #5 == True => /y: kotlin.String
+  /x: kotlin.Any
+12 Function call arguments exit
+  #5 == False => /y: ¬(kotlin.String)
+  #5 == True => /y != Null
+  #5 == True => /y: kotlin.String
+  /x: kotlin.Any
+13 Function call enter: call
+  #5 == False => /y: ¬(kotlin.String)
+  #5 == True => /y != Null
+  #5 == True => /y: kotlin.String
+  /x: kotlin.Any
+14 Function call exit: call
+  #5: kotlin.Any & ¬(false)
+  /x: kotlin.Any
+  /y: kotlin.String & kotlin.Any
+15 Access variable R|x|
+  #5: kotlin.Any & ¬(false)
+  /x: kotlin.Any
+  /y: kotlin.String & kotlin.Any
+16 Exit block
+  #5: kotlin.Any & ¬(false)
+  /x: kotlin.Any
+  /y: kotlin.String & kotlin.Any

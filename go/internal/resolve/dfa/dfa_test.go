@@ -217,7 +217,7 @@ func (h *testHost) RenderCallableId(function DeclKey) string {
 // ------------------------------------------------------------------------------ fixture
 
 type fixture struct {
-	t *testing.T
+	t testing.TB
 	h *testHost
 	a *DataFlowAnalyzer
 	// f is the root function, body its body arena.
@@ -233,10 +233,10 @@ func localSymbol(name string, kind sema.CallableKind, t sema.TypeId) sema.Callab
 
 var sharedEnv = newTestEnv()
 
-func newFixture(t *testing.T, src string) *fixture { return fixtureWithFunction(t, src, 0) }
+func newFixture(t testing.TB, src string) *fixture { return fixtureWithFunction(t, src, 0) }
 
 // fixtureWithFunction is the fixture for the index-th top-level declaration (a function).
-func fixtureWithFunction(t *testing.T, src string, index int) *fixture {
+func fixtureWithFunction(t testing.TB, src string, index int) *fixture {
 	tree, err := syntax.ParseFile([]byte(src))
 	if err != nil {
 		t.Fatalf("parse: %v", err)
@@ -247,7 +247,108 @@ func fixtureWithFunction(t *testing.T, src string, index int) *fixture {
 		lambdaParent: map[DeclKey]ExprRef{}, lastStatement: map[DeclKey]LambdaLastStatement{}, declLabels: map[DeclKey]string{}}
 	x := &fixture{t: t, h: h, a: NewDataFlowAnalyzer()}
 	x.switchTo(index)
+	t.Cleanup(x.checkFlows)
 	return x
+}
+
+// snakeTestName is the Rust test name of a Go test (TestIfNotNullSmartCast ->
+// if_not_null_smart_cast).
+func snakeTestName(name string) string {
+	name = strings.TrimPrefix(name, "Test")
+	var b strings.Builder
+	for i, r := range name {
+		if r >= 'A' && r <= 'Z' {
+			if i > 0 {
+				b.WriteByte('_')
+			}
+			r += 'a' - 'A'
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+// flowDump is flow_dump of the Rust tests: the flows of every node, sorted per node (synthetic
+// variables are named by their Rust expression index, ours minus one).
+func flowDump(cfg *Cfg, h *testHost) string {
+	name := func(v DataFlowVariable) string {
+		if v.Real != nil {
+			return v.Real.String()
+		}
+		return fmt.Sprintf("#%d", v.Synthetic-1)
+	}
+	var out strings.Builder
+	for i := range cfg.Nodes {
+		n := NodeId(i)
+		dead := ""
+		if cfg.IsDead(n) {
+			dead = " (dead)"
+		}
+		fmt.Fprintf(&out, "%d %s%s\n", i, RenderNode(cfg, h, n), dead)
+		if !cfg.FlowInitialized(n) {
+			continue
+		}
+		flow := &cfg.Flow(n).Flow
+		var lines []string
+		for _, v := range flow.AllVariablesForDebug() {
+			vn := name(v)
+			if v.Real != nil {
+				if aliased := flow.UnwrapRealVariable(v.Real); !aliased.Equal(v.Real) {
+					lines = append(lines, vn+" = "+aliased.String())
+				}
+			}
+			if s, ok := flow.TypeStatement(v); ok {
+				lines = append(lines, vn+": "+s.RenderType())
+			}
+			if imps, ok := flow.Implications(v); ok {
+				for _, i := range imps.Items() {
+					var effect string
+					if i.Effect.IsType {
+						effect = name(i.Effect.Type.Variable) + ": " + i.Effect.Type.RenderType()
+					} else {
+						effect = name(i.Effect.Operation.Variable) + " " + i.Effect.Operation.Operation.String()
+					}
+					lines = append(lines, vn+" "+i.Condition.Operation.String()+" => "+effect)
+				}
+			}
+		}
+		slices.Sort(lines)
+		lines = slices.Compact(lines)
+		for _, l := range lines {
+			out.WriteString("  " + l + "\n")
+		}
+	}
+	return out.String()
+}
+
+// checkFlows compares the flows of every node with the Rust port's (testdata/flows, written by
+// the Rust tests with KTRS_DFA_FLOW_DUMP_DIR set).
+func (x *fixture) checkFlows() {
+	if x.t.Failed() || len(x.a.Cfg().Nodes) > 20_000 {
+		return
+	}
+	path := filepath.Join("testdata", "flows", snakeTestName(x.t.Name())+".txt")
+	want, err := os.ReadFile(path)
+	if err != nil {
+		x.t.Fatalf("Rust flow dump: %v", err)
+	}
+	got := flowDump(x.a.Cfg(), x.h)
+	if got == string(want) {
+		return
+	}
+	gl, wl := strings.Split(got, "\n"), strings.Split(string(want), "\n")
+	for i := range max(len(gl), len(wl)) {
+		var g, w string
+		if i < len(gl) {
+			g = gl[i]
+		}
+		if i < len(wl) {
+			w = wl[i]
+		}
+		if g != w {
+			x.t.Fatalf("flows differ from Rust (%s) at line %d:\n go:   %q\n rust: %q", path, i+1, g, w)
+		}
+	}
 }
 
 // switchTo switches the fixture to the index-th top-level function.
@@ -950,7 +1051,7 @@ func kotlinRepo() string {
 	return "../../../../third_party/kotlin"
 }
 
-func readKotlin(t *testing.T, rel string) string {
+func readKotlin(t testing.TB, rel string) string {
 	t.Helper()
 	b, err := os.ReadFile(filepath.Join(kotlinRepo(), rel))
 	if err != nil {
@@ -1262,5 +1363,29 @@ func TestLongFunctionScales(t *testing.T) {
 	x.finish()
 	if elapsed > 10*time.Second {
 		t.Fatalf("took %v", elapsed)
+	}
+}
+
+// longFunctionWorkload is the workload of TestLongFunctionScales, the whole function (with its
+// exit join) included.
+func longFunctionWorkload(t testing.TB, n int) {
+	x := newFixture(t, "fun f() {}")
+	vars := make([]sema.CallableSymbol, n)
+	for i := range vars {
+		vars[i] = x.param(fmt.Sprintf("p%d", i), ns())
+	}
+	x.start()
+	for _, v := range vars {
+		x.if_(func() ExprRef { return x.eqNull(v, false) }, func() { x.eqTypes(x.stableTypes(v), st().Any) }, func() {})
+		x.if_(func() ExprRef { return x.eqNull(v, true) }, x.return_, nil)
+	}
+	x.eqTypes(x.stableTypes(vars[n-1]), st().Any)
+	x.finish()
+}
+
+// BenchmarkLongFunction is compared with the Rust port's bench_long_function (dfa/tests.rs).
+func BenchmarkLongFunction(b *testing.B) {
+	for b.Loop() {
+		longFunctionWorkload(b, 2000)
 	}
 }

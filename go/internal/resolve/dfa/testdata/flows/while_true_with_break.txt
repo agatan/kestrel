@@ -1,0 +1,60 @@
+0 Enter function f
+1 Exit function f
+  #7: kotlin.Any & ¬(false)
+  /x: kotlin.Any
+2 Enter block
+3 Enter while loop
+4 Exit while loop
+  #7: kotlin.Any & ¬(false)
+  /x: kotlin.Any
+5 Enter loop condition
+6 Const: Boolean
+7 Exit loop condition
+8 Enter loop block
+9 Enter block
+10 Enter when
+11 Exit when
+  #7: kotlin.Any & ¬(true)
+  /x: kotlin.Nothing?
+12 Enter when branch condition 
+13 Access variable R|x|
+14 Const: Null(null)
+15 Equality operator !=
+  #7 == False => /x == Null
+  #7 == True => /x != Null
+16 Exit when branch condition
+  #7 == False => /x == Null
+  #7 == True => /x != Null
+17 Enter when branch result
+  #7: kotlin.Any & ¬(false)
+  /x: kotlin.Any
+18 Enter block
+  #7: kotlin.Any & ¬(false)
+  /x: kotlin.Any
+19 Jump: break
+  #7: kotlin.Any & ¬(false)
+  /x: kotlin.Any
+20 Stub (dead)
+  #7: kotlin.Any & ¬(false)
+  /x: kotlin.Any
+21 Exit block (dead)
+  #7: kotlin.Any & ¬(false)
+  /x: kotlin.Any
+22 Exit when branch result (dead)
+  #7: kotlin.Any & ¬(false)
+  /x: kotlin.Any
+23 Synthetic else branch
+  #7: kotlin.Any & ¬(true)
+  /x: kotlin.Nothing?
+24 Exit block
+  #7: kotlin.Any & ¬(true)
+  /x: kotlin.Nothing?
+25 Exit loop block
+  #7: kotlin.Any & ¬(true)
+  /x: kotlin.Nothing?
+26 Access variable R|x|
+  #7: kotlin.Any & ¬(false)
+  /x: kotlin.Any
+27 Exit block
+  #7: kotlin.Any & ¬(false)
+  /x: kotlin.Any

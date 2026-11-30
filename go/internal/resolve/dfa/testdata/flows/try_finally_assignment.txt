@@ -1,0 +1,29 @@
+0 Enter function f
+1 Exit function f
+  /x: kotlin.Int
+2 Enter block
+3 Enter variable declaration: lval x: R|kotlin/Nothing|
+4 Access variable value()
+5 Exit variable declaration: lval x: R|kotlin/Nothing|
+6 Access variable R|x|
+7 Try expression enter
+8 Try expression exit
+  /x: kotlin.Int
+9 Try main block enter
+10 Enter finally
+11 Enter block
+12 Access variable value()
+13 Assignment: x = ...
+  /x: kotlin.Int
+14 Exit block
+  /x: kotlin.Int
+15 Try main block exit
+  /x: kotlin.Int
+16 Enter block
+17 Access variable R|x|
+18 Exit block
+19 Exit finally
+20 Access variable R|x|
+  /x: kotlin.Int
+21 Exit block
+  /x: kotlin.Int

@@ -1,0 +1,74 @@
+0 Enter function f
+1 Exit function f
+  #5: kotlin.Any
+2 Enter block
+3 Enter variable declaration: lval x: R|kotlin/Nothing|
+4 Access variable value()
+5 Exit variable declaration: lval x: R|kotlin/Nothing|
+6 Enter when
+7 Exit when
+  #5: kotlin.Any
+8 Enter when branch condition 
+9 Access variable R|x|
+10 Const: Null(null)
+11 Equality operator !=
+  #5 == False => /x == Null
+  #5 == True => /x != Null
+12 Exit when branch condition
+  #5 == False => /x == Null
+  #5 == True => /x != Null
+13 Enter when branch result
+  #5: kotlin.Any & ¬(false)
+  /x: kotlin.Any
+14 Enter block
+  #5: kotlin.Any & ¬(false)
+  /x: kotlin.Any
+15 Postponed enter to lambda
+  #5: kotlin.Any & ¬(false)
+  /x: kotlin.Any
+16 Function call arguments enter
+  #5: kotlin.Any & ¬(false)
+  /x: kotlin.Any
+17 Function call arguments exit
+  #5: kotlin.Any & ¬(false)
+  /x: kotlin.Any
+18 Anonymous function capture
+  #5: kotlin.Any & ¬(false)
+  /x: kotlin.Any
+19 Postponed exit from lambda
+  #5: kotlin.Any & ¬(false)
+  /x: kotlin.Nothing?
+20 Function call enter: call
+  #5: kotlin.Any & ¬(false)
+  /x: kotlin.Any
+21 Enter function <anonymous>
+  #5: kotlin.Any & ¬(false)
+  /x: kotlin.Any
+22 Exit function <anonymous>
+  #5: kotlin.Any & ¬(false)
+  /x: kotlin.Nothing?
+23 Enter block
+  #5: kotlin.Any & ¬(false)
+  /x: kotlin.Any
+24 Const: Null(null)
+  #5: kotlin.Any & ¬(false)
+  /x: kotlin.Any
+25 Assignment: x = ...
+  #5: kotlin.Any & ¬(false)
+  /x: kotlin.Nothing?
+26 Exit block
+  #5: kotlin.Any & ¬(false)
+  /x: kotlin.Nothing?
+27 Function call exit: call
+  #5: kotlin.Any & ¬(false)
+28 Access variable R|x|
+  #5: kotlin.Any & ¬(false)
+29 Exit block
+  #5: kotlin.Any & ¬(false)
+30 Exit when branch result
+  #5: kotlin.Any & ¬(false)
+31 Synthetic else branch
+  #5: kotlin.Any & ¬(true)
+  /x: kotlin.Nothing?
+32 Exit block
+  #5: kotlin.Any

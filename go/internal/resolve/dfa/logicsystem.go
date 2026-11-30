@@ -71,25 +71,56 @@ func JoinFlow(h Host, flows, statementFlows []*PersistentFlow, union bool) *Muta
 	}
 	// If you're debugging this panic, most likely cause is that a node is not marked as dead
 	// when all its input edges are dead.
-	common := flows[0]
-	for _, f := range flows[1:] {
-		c, ok := common.LowestCommonAncestor(f)
-		if !ok {
-			panic("dfa: no common ancestor of flows")
-		}
-		common = c
-	}
+	common := lowestCommonAncestorOf(flows)
 	result := common.Fork()
-	mergeVariables(result, flows)
+	// The maps of result are only updated by this join until it returns: one edit batch lets
+	// them update the nodes they copied in place.
+	edit := new(pedit)
+	mergeVariables(result, flows, edit)
 	mergeAssignments(result, flows)
 	if union {
 		copyNonConflictingAliases(result, flows, common)
 	} else {
 		copyCommonAliases(result, flows)
 	}
-	copyStatements(h, result, statementFlows, common, union)
+	copyStatements(h, result, statementFlows, common, union, edit)
 	copyImplications(result, statementFlows)
 	return result
+}
+
+// lowestCommonAncestorOf is flows.reduce(::lowestCommonAncestor). Joins of many flows (the exit
+// of a function with many returns) remember the flows already walked: every one of them
+// descends from the current ancestor, so a walk that reaches one stops there, and the total
+// walk is linear in the flows passed instead of quadratic.
+func lowestCommonAncestorOf(flows []*PersistentFlow) *PersistentFlow {
+	common := flows[0]
+	if len(flows) == 2 {
+		c, ok := common.LowestCommonAncestor(flows[1])
+		if !ok {
+			panic("dfa: no common ancestor of flows")
+		}
+		return c
+	}
+	visited := map[*PersistentFlow]struct{}{}
+next:
+	for _, f := range flows[1:] {
+		x := f
+		for x.level > common.level {
+			if _, ok := visited[x]; ok {
+				continue next
+			}
+			visited[x] = struct{}{}
+			if x = x.previous; x == nil {
+				panic("dfa: no common ancestor of flows")
+			}
+		}
+		c, ok := common.LowestCommonAncestor(x)
+		if !ok {
+			panic("dfa: no common ancestor of flows")
+		}
+		common = c
+	}
+	return common
 }
 
 // AddLocalVariableAlias is addLocalVariableAlias.
@@ -241,12 +272,14 @@ func IsSameValueIn(a, b *Flow, v *RealVariable) bool {
 	return okx == oky && x == y
 }
 
-func mergeVariables(result *MutableFlow, flows []*PersistentFlow) {
+func mergeVariables(result *MutableFlow, flows []*PersistentFlow, edit *pedit) {
+	keep := func(a, _ *RealVariable) *RealVariable { return a }
+	union := func(a, b realSet) realSet {
+		return a.mergeFromEdit(b, func(struct{}, struct{}) struct{} { return struct{}{} }, edit)
+	}
 	for _, f := range flows {
-		result.realVariables = result.realVariables.MergeFrom(f.realVariables, func(a, _ *RealVariable) *RealVariable { return a })
-		result.memberVariables = result.memberVariables.MergeFrom(f.memberVariables, func(a, b realSet) realSet {
-			return a.MergeFrom(b, func(struct{}, struct{}) struct{} { return struct{}{} })
-		})
+		result.realVariables = result.realVariables.mergeFromEdit(f.realVariables, keep, edit)
+		result.memberVariables = result.memberVariables.mergeFromEdit(f.memberVariables, union, edit)
 	}
 }
 
@@ -361,6 +394,7 @@ func copyNonConflictingAliases(result *MutableFlow, flows []*PersistentFlow, com
 
 func eqStatement(a, b TypeStatement) bool    { return a.Equal(b) }
 func eqRealVariable(a, b *RealVariable) bool { return a.Equal(b) }
+
 // dfvSet is a hash set of data flow variables.
 type dfvSet map[uint64][]DataFlowVariable
 
@@ -401,31 +435,31 @@ func assignmentIndexOf(f *Flow, v DataFlowVariable) (int32, bool) {
 	return f.assignmentIndex.Get(v.Real)
 }
 
-func copyStatements(h Host, result *MutableFlow, flows []*PersistentFlow, common *PersistentFlow, union bool) {
+func copyStatements(h Host, result *MutableFlow, flows []*PersistentFlow, common *PersistentFlow, union bool, edit *pedit) {
 	// Upstream visits flows.flatMap { it.knownVariables }. A variable whose statement and alias
 	// are the same in every flow and in result (forked from common) keeps its statement, so only
 	// variables that differ somewhere are visited: joins are O(changes).
-	var changed []DataFlowVariable
-	for _, f := range flows {
-		f.approvedTypeStatements.ForEachDiff(common.approvedTypeStatements, eqStatement, func(v DataFlowVariable) { changed = append(changed, v) })
-		f.directAliasMap.ForEachDiff(common.directAliasMap, eqRealVariable, func(v *RealVariable) { changed = append(changed, RealDFV(v)) })
-	}
-	result.approvedTypeStatements.ForEachDiff(common.approvedTypeStatements, eqStatement, func(v DataFlowVariable) { changed = append(changed, v) })
-	result.directAliasMap.ForEachDiff(common.directAliasMap, eqRealVariable, func(v *RealVariable) { changed = append(changed, RealDFV(v)) })
 	var variables []DataFlowVariable
-	seen := make(dfvSet, len(changed))
-	for _, v := range changed {
+	seen := dfvSet{}
+	consider := func(v DataFlowVariable) {
 		if seen.has(v) {
-			continue
+			return
 		}
 		for _, f := range flows {
 			if f.approvedTypeStatements.Has(v) || (v.Real != nil && f.directAliasMap.Has(v.Real)) {
 				seen.add(v)
 				variables = append(variables, v)
-				break
+				return
 			}
 		}
 	}
+	considerReal := func(v *RealVariable) { consider(RealDFV(v)) }
+	for _, f := range flows {
+		f.approvedTypeStatements.ForEachDiff(common.approvedTypeStatements, eqStatement, consider)
+		f.directAliasMap.ForEachDiff(common.directAliasMap, eqRealVariable, considerReal)
+	}
+	result.approvedTypeStatements.ForEachDiff(common.approvedTypeStatements, eqStatement, consider)
+	result.directAliasMap.ForEachDiff(common.directAliasMap, eqRealVariable, considerReal)
 vars:
 	for _, v := range variables {
 		var statement TypeStatement
@@ -505,7 +539,7 @@ vars:
 			statement, ok = or(h, ors)
 		}
 		if ok && !statement.IsEmpty() {
-			result.approvedTypeStatements = result.approvedTypeStatements.Put(v, statement)
+			result.approvedTypeStatements = result.approvedTypeStatements.putEdit(v, statement, edit)
 		}
 	}
 }

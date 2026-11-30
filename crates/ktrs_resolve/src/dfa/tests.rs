@@ -261,6 +261,74 @@ struct T {
     blocks: Vec<ExprRef>,
 }
 
+/// The flows of every node of a graph arena, order independent (sorted per node): the Go port
+/// compares its flows with these (`go/internal/resolve/dfa/testdata/flows`, written when
+/// `KTRS_DFA_FLOW_DUMP_DIR` is set).
+fn flow_dump(cfg: &super::cfg::Cfg, h: &Host) -> String {
+    use super::cfg::NodeId;
+    use super::statements::Statement;
+    use super::variables::DataFlowVariable;
+    let name = |v: &DataFlowVariable| match v {
+        DataFlowVariable::Real(r) => format!("{:?}", r),
+        DataFlowVariable::Synthetic(e) => format!("#{}", e.0),
+    };
+    let mut out = String::new();
+    for i in 0..cfg.nodes.len() {
+        let n = NodeId(i as u32);
+        out.push_str(&format!("{} {}{}\n", i, super::cfg::render::render_node(cfg, h, n), if cfg.is_dead(n) { " (dead)" } else { "" }));
+        if !cfg.flow_initialized(n) {
+            continue;
+        }
+        let flow = cfg.flow(n);
+        let mut lines = Vec::new();
+        for v in flow.all_variables_for_debug() {
+            let vn = name(&v);
+            if let DataFlowVariable::Real(r) = &v {
+                let aliased = flow.unwrap_real_variable(r);
+                if &aliased != r {
+                    lines.push(format!("{} = {:?}", vn, aliased));
+                }
+            }
+            if let Some(s) = flow.get_type_statement(&v) {
+                lines.push(format!("{}: {}", vn, s.render_type()));
+            }
+            if let Some(imps) = flow.get_implications(&v) {
+                for i in imps.iter() {
+                    let effect = match &i.effect {
+                        Statement::Operation(o) => format!("{} {}", name(&o.variable), o.operation.render()),
+                        Statement::Type(t) => format!("{}: {}", name(&t.variable), t.render_type()),
+                    };
+                    lines.push(format!("{} {} => {}", vn, i.condition.operation.render(), effect));
+                }
+            }
+        }
+        lines.sort();
+        lines.dedup();
+        for l in lines {
+            out.push_str("  ");
+            out.push_str(&l);
+            out.push('\n');
+        }
+    }
+    out
+}
+
+impl Drop for T {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            return;
+        }
+        let Some(dir) = std::env::var_os("KTRS_DFA_FLOW_DUMP_DIR") else { return };
+        // The scaling test is too large to keep as a golden file.
+        if self.a.cfg().nodes.len() > 20_000 {
+            return;
+        }
+        let test = std::thread::current().name().unwrap_or("unnamed").rsplit("::").next().unwrap_or("unnamed").to_string();
+        let path = std::path::Path::new(&dir).join(format!("{}.txt", test));
+        std::fs::write(&path, flow_dump(self.a.cfg(), &self.h)).unwrap_or_else(|e| panic!("writing {}: {}", path.display(), e));
+    }
+}
+
 fn local_symbol(name: &str, kind: CallableKind, ty: TypeId) -> CallableSymbol {
     let d = CallableData::new(kind, CallableId::top_level(FqName::parse(""), Name::new(name)), Origin::Source { session: SessionId(0), file: FileId::new(0), decl: DeclId::new(0) });
     d.return_type.set(ty).unwrap();
@@ -1360,4 +1428,32 @@ fn long_function_scales() {
     // The function exit joins all `return` flows (quadratic upstream too); only the body is timed.
     t.finish();
     assert!(elapsed < std::time::Duration::from_secs(10), "took {:?}", elapsed);
+}
+
+/// The workload of `long_function_scales`, the whole function (with its exit join) included.
+fn long_function_workload(n: usize) {
+    let mut t = T::new("fun f() {}");
+    let vars: Vec<CallableSymbol> = (0..n).map(|i| t.param(&format!("p{}", i), ns())).collect();
+    t.start();
+    for v in &vars {
+        let v = *v;
+        t.if_(|t| t.eq_null(v, false), |t| assert_eq!(t.stable_types(v), vec![st().any]), Some(Box::new(|_: &mut T| {})));
+        t.if_(|t| t.eq_null(v, true), |t| t.return_(), None);
+    }
+    assert_eq!(t.stable_types(vars[n - 1]), vec![st().any]);
+    t.finish();
+}
+
+/// Benchmark compared with the Go port's `BenchmarkLongFunction`:
+/// `cargo test --release -p ktrs_resolve --lib dfa::tests::bench_long_function -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn bench_long_function() {
+    let iters: u32 = std::env::var("KTRS_DFA_BENCH_ITERS").ok().and_then(|s| s.parse().ok()).unwrap_or(10);
+    long_function_workload(2000);
+    let start = std::time::Instant::now();
+    for _ in 0..iters {
+        long_function_workload(2000);
+    }
+    println!("dfa long_function(2000): {:.3} ms/iter", start.elapsed().as_secs_f64() * 1e3 / iters as f64);
 }

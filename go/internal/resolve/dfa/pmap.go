@@ -49,6 +49,24 @@ type pentry[K pkey[K], V any] struct {
 type pnode[K pkey[K], V any] struct {
 	bitmap  uint32
 	entries []pentry[K, V]
+	// edit is the edit token of the batch of updates that created the node: updates of the same
+	// batch mutate it in place (Arc::make_mut of the Rust port). A token is dropped when its
+	// batch ends, so published nodes are never mutated.
+	edit *pedit
+}
+
+// pedit is an edit token (not zero-sized: tokens need distinct addresses).
+type pedit struct{ _ byte }
+
+// editable is n if the batch owns it, else a copy owned by the batch (with room for extra
+// entries).
+func (n *pnode[K, V]) editable(edit *pedit, extra int) *pnode[K, V] {
+	if edit != nil && n.edit == edit {
+		return n
+	}
+	entries := make([]pentry[K, V], len(n.entries), len(n.entries)+extra)
+	copy(entries, n.entries)
+	return &pnode[K, V]{n.bitmap, entries, edit}
 }
 
 func pslot(hash uint64, shift uint) uint32 { return uint32((hash >> shift) & pmapMask) }
@@ -83,30 +101,32 @@ func (n *pnode[K, V]) get(hash uint64, k K, shift uint) (V, bool) {
 	}
 }
 
-func pairNode[K pkey[K], V any](shift uint, a pentry[K, V], b pentry[K, V]) *pnode[K, V] {
+func pairNode[K pkey[K], V any](shift uint, a pentry[K, V], b pentry[K, V], edit *pedit) *pnode[K, V] {
 	sa, sb := pslot(a.hash, shift), pslot(b.hash, shift)
 	switch {
 	case sa == sb:
-		return &pnode[K, V]{bitmap: 1 << sa, entries: []pentry[K, V]{{kind: pSub, hash: a.hash, sub: pairNode(shift+pmapBits, a, b)}}}
+		return &pnode[K, V]{bitmap: 1 << sa, entries: []pentry[K, V]{{kind: pSub, hash: a.hash, sub: pairNode(shift+pmapBits, a, b, edit)}}, edit: edit}
 	case sa < sb:
-		return &pnode[K, V]{bitmap: 1<<sa | 1<<sb, entries: []pentry[K, V]{a, b}}
+		return &pnode[K, V]{bitmap: 1<<sa | 1<<sb, entries: []pentry[K, V]{a, b}, edit: edit}
 	}
-	return &pnode[K, V]{bitmap: 1<<sa | 1<<sb, entries: []pentry[K, V]{b, a}}
+	return &pnode[K, V]{bitmap: 1<<sa | 1<<sb, entries: []pentry[K, V]{b, a}, edit: edit}
 }
 
-// with is n with k set to v (a copy; n is unchanged); whether k was absent.
-func (n *pnode[K, V]) with(hash uint64, k K, v V, shift uint) (*pnode[K, V], bool) {
+// with is n with k set to v (a copy, or n itself when the batch of edit owns it); whether k was
+// absent.
+func (n *pnode[K, V]) with(hash uint64, k K, v V, shift uint, edit *pedit) (*pnode[K, V], bool) {
 	bit := uint32(1) << pslot(hash, shift)
 	idx := pindex(n.bitmap, bit)
 	if n.bitmap&bit == 0 {
-		entries := make([]pentry[K, V], len(n.entries)+1)
-		copy(entries, n.entries[:idx])
-		entries[idx] = pentry[K, V]{kind: pLeaf, hash: hash, k: k, v: v}
-		copy(entries[idx+1:], n.entries[idx:])
-		return &pnode[K, V]{n.bitmap | bit, entries}, true
+		n = n.editable(edit, 1)
+		n.entries = append(n.entries, pentry[K, V]{})
+		copy(n.entries[idx+1:], n.entries[idx:])
+		n.entries[idx] = pentry[K, V]{kind: pLeaf, hash: hash, k: k, v: v}
+		n.bitmap |= bit
+		return n, true
 	}
-	entries := append([]pentry[K, V](nil), n.entries...)
-	e := &entries[idx]
+	n = n.editable(edit, 0)
+	e := &n.entries[idx]
 	added := false
 	switch e.kind {
 	case pLeaf:
@@ -117,17 +137,18 @@ func (n *pnode[K, V]) with(hash uint64, k K, v V, shift uint) (*pnode[K, V], boo
 			*e = pentry[K, V]{kind: pCollision, hash: hash, coll: []pkv[K, V]{{e.k, e.v}, {k, v}}}
 			added = true
 		default:
-			*e = pentry[K, V]{kind: pSub, hash: e.hash, sub: pairNode(shift+pmapBits, *e, pentry[K, V]{kind: pLeaf, hash: hash, k: k, v: v})}
+			*e = pentry[K, V]{kind: pSub, hash: e.hash, sub: pairNode(shift+pmapBits, *e, pentry[K, V]{kind: pLeaf, hash: hash, k: k, v: v}, edit)}
 			added = true
 		}
 	case pSub:
-		e.sub, added = e.sub.with(hash, k, v, shift+pmapBits)
+		e.sub, added = e.sub.with(hash, k, v, shift+pmapBits, edit)
 	case pCollision:
 		if e.hash != hash {
-			*e = pentry[K, V]{kind: pSub, hash: e.hash, sub: pairNode(shift+pmapBits, *e, pentry[K, V]{kind: pLeaf, hash: hash, k: k, v: v})}
+			*e = pentry[K, V]{kind: pSub, hash: e.hash, sub: pairNode(shift+pmapBits, *e, pentry[K, V]{kind: pLeaf, hash: hash, k: k, v: v}, edit)}
 			added = true
 			break
 		}
+		// Collision lists may be shared with the node this one was copied from.
 		coll := append([]pkv[K, V](nil), e.coll...)
 		found := false
 		for i := range coll {
@@ -142,7 +163,7 @@ func (n *pnode[K, V]) with(hash uint64, k K, v V, shift uint) (*pnode[K, V], boo
 		}
 		e.coll = coll
 	}
-	return &pnode[K, V]{n.bitmap, entries}, added
+	return n, added
 }
 
 // without is n without k (nil when empty); false when k is absent (n is returned).
@@ -164,7 +185,7 @@ func (n *pnode[K, V]) without(hash uint64, k K, shift uint) (*pnode[K, V], V, bo
 		}
 		entries := make([]pentry[K, V], 0, len(n.entries)-1)
 		entries = append(append(entries, n.entries[:idx]...), n.entries[idx+1:]...)
-		return &pnode[K, V]{n.bitmap &^ bit, entries}, e.v, true
+		return &pnode[K, V]{bitmap: n.bitmap &^ bit, entries: entries}, e.v, true
 	case pSub:
 		sub, old, ok := e.sub.without(hash, k, shift+pmapBits)
 		if !ok {
@@ -177,14 +198,14 @@ func (n *pnode[K, V]) without(hash uint64, k K, shift uint) (*pnode[K, V], V, bo
 			if len(entries) == 0 {
 				return nil, old, true
 			}
-			return &pnode[K, V]{n.bitmap &^ bit, entries}, old, true
+			return &pnode[K, V]{bitmap: n.bitmap &^ bit, entries: entries}, old, true
 		case len(sub.entries) == 1 && sub.entries[0].kind != pSub:
 			// Collapse a sub node holding a single leaf.
 			entries[idx] = sub.entries[0]
 		default:
 			entries[idx].sub = sub
 		}
-		return &pnode[K, V]{n.bitmap, entries}, old, true
+		return &pnode[K, V]{bitmap: n.bitmap, entries: entries}, old, true
 	}
 	if e.hash != hash {
 		return n, zero, false
@@ -207,7 +228,7 @@ func (n *pnode[K, V]) without(hash uint64, k K, shift uint) (*pnode[K, V], V, bo
 	} else {
 		entries[idx].coll = coll
 	}
-	return &pnode[K, V]{n.bitmap, entries}, old, true
+	return &pnode[K, V]{bitmap: n.bitmap, entries: entries}, old, true
 }
 
 func (n *pnode[K, V]) each(f func(hash uint64, k K, v V)) {
@@ -224,19 +245,6 @@ func (n *pnode[K, V]) each(f func(hash uint64, k K, v V)) {
 			}
 		}
 	}
-}
-
-func (e *pentry[K, V]) leaves(out []pkv[K, V]) []pkv[K, V] {
-	switch e.kind {
-	case pLeaf:
-		return append(out, pkv[K, V]{e.k, e.v})
-	case pCollision:
-		return append(out, e.coll...)
-	}
-	for i := range e.sub.entries {
-		out = e.sub.entries[i].leaves(out)
-	}
-	return out
 }
 
 // PMap is a persistent hash map (PersistentMap; its value is immutable, updates return a new
@@ -262,11 +270,14 @@ func (m PMap[K, V]) Get(k K) (V, bool) {
 func (m PMap[K, V]) Has(k K) bool { _, ok := m.Get(k); return ok }
 
 // Put is m with k set to v.
-func (m PMap[K, V]) Put(k K, v V) PMap[K, V] {
+func (m PMap[K, V]) Put(k K, v V) PMap[K, V] { return m.putEdit(k, v, nil) }
+
+// putEdit is Put in the batch of edit: nodes the batch created are updated in place.
+func (m PMap[K, V]) putEdit(k K, v V, edit *pedit) PMap[K, V] {
 	if m.root == nil {
-		return PMap[K, V]{&pnode[K, V]{bitmap: 1 << pslot(k.Hash(), 0), entries: []pentry[K, V]{{kind: pLeaf, hash: k.Hash(), k: k, v: v}}}, 1}
+		return PMap[K, V]{&pnode[K, V]{bitmap: 1 << pslot(k.Hash(), 0), entries: []pentry[K, V]{{kind: pLeaf, hash: k.Hash(), k: k, v: v}}, edit: edit}, 1}
 	}
-	root, added := m.root.with(k.Hash(), k, v, 0)
+	root, added := m.root.with(k.Hash(), k, v, 0, edit)
 	if added {
 		return PMap[K, V]{root, m.n + 1}
 	}
@@ -304,6 +315,12 @@ func (m PMap[K, V]) Keys() []K {
 // combine(mine, theirs). Subtrees shared with o are skipped, which is only correct when
 // combine(v, v) == v (putAll and set unions).
 func (m PMap[K, V]) MergeFrom(o PMap[K, V], combine func(V, V) V) PMap[K, V] {
+	return m.mergeFromEdit(o, combine, nil)
+}
+
+// mergeFromEdit is MergeFrom in the batch of edit: nodes the batch created are updated in
+// place, so merging many maps into one copies each node at most once.
+func (m PMap[K, V]) mergeFromEdit(o PMap[K, V], combine func(V, V) V, edit *pedit) PMap[K, V] {
 	if o.root == m.root || o.n == 0 {
 		return m
 	}
@@ -311,11 +328,11 @@ func (m PMap[K, V]) MergeFrom(o PMap[K, V], combine func(V, V) V) PMap[K, V] {
 		return o
 	}
 	added := 0
-	root := mergeNode(m.root, o.root, 0, combine, &added)
+	root := mergeNode(m.root, o.root, 0, combine, &added, edit)
 	return PMap[K, V]{root, m.n + added}
 }
 
-func mergeNode[K pkey[K], V any](mine, theirs *pnode[K, V], shift uint, combine func(V, V) V, added *int) *pnode[K, V] {
+func mergeNode[K pkey[K], V any](mine, theirs *pnode[K, V], shift uint, combine func(V, V) V, added *int, edit *pedit) *pnode[K, V] {
 	if mine == theirs {
 		return mine
 	}
@@ -330,32 +347,34 @@ func mergeNode[K pkey[K], V any](mine, theirs *pnode[K, V], shift uint, combine 
 					if m.sub == e.sub {
 						continue
 					}
-					entries := append([]pentry[K, V](nil), mine.entries...)
-					entries[idx].sub = mergeNode(m.sub, e.sub, shift+pmapBits, combine, added)
-					mine = &pnode[K, V]{mine.bitmap, entries}
+					sub := mergeNode(m.sub, e.sub, shift+pmapBits, combine, added, edit)
+					if sub != m.sub {
+						mine = mine.editable(edit, 0)
+						mine.entries[idx].sub = sub
+					}
 					continue
 				}
 			}
-			e.sub.each(func(h uint64, k K, v V) { mine = mergeOne(mine, h, k, v, shift, combine, added) })
+			e.sub.each(func(h uint64, k K, v V) { mine = mergeOne(mine, h, k, v, shift, combine, added, edit) })
 		case pLeaf:
-			mine = mergeOne(mine, e.hash, e.k, e.v, shift, combine, added)
+			mine = mergeOne(mine, e.hash, e.k, e.v, shift, combine, added, edit)
 		default:
 			for _, x := range e.coll {
-				mine = mergeOne(mine, e.hash, x.k, x.v, shift, combine, added)
+				mine = mergeOne(mine, e.hash, x.k, x.v, shift, combine, added, edit)
 			}
 		}
 	}
 	return mine
 }
 
-func mergeOne[K pkey[K], V any](mine *pnode[K, V], hash uint64, k K, v V, shift uint, combine func(V, V) V, added *int) *pnode[K, V] {
+func mergeOne[K pkey[K], V any](mine *pnode[K, V], hash uint64, k K, v V, shift uint, combine func(V, V) V, added *int, edit *pedit) *pnode[K, V] {
 	nv := v
 	if existing, ok := mine.get(hash, k, shift); ok {
 		nv = combine(existing, v)
 	} else {
 		*added++
 	}
-	n, _ := mine.with(hash, k, nv, shift)
+	n, _ := mine.with(hash, k, nv, shift, edit)
 	return n
 }
 
@@ -394,42 +413,75 @@ func diffNode[K pkey[K], V any](a, b *pnode[K, V], eq func(V, V) bool, f func(K)
 		if b.bitmap&bit != 0 {
 			eb = &b.entries[pindex(b.bitmap, bit)]
 		}
-		if ea != nil && eb != nil && ea.kind == pSub && eb.kind == pSub {
+		switch {
+		case ea != nil && eb != nil && ea.kind == pSub && eb.kind == pSub:
 			diffNode(ea.sub, eb.sub, eq, f)
-			continue
-		}
-		var la, lb []pkv[K, V]
-		if ea != nil {
-			la = ea.leaves(nil)
-		}
-		if eb != nil {
-			lb = eb.leaves(nil)
-		}
-		for _, x := range la {
-			same := false
-			for _, y := range lb {
-				if y.k.Equal(x.k) && eq(x.v, y.v) {
-					same = true
-					break
+		case eb == nil:
+			ea.eachKey(f)
+		case ea == nil:
+			eb.eachKey(f)
+		case ea.kind == pLeaf:
+			// The leaves of a, then those of b with other keys.
+			if v, ok := eb.find(ea.k); !ok || !eq(ea.v, v) {
+				f(ea.k)
+			}
+			eb.eachKey(func(k K) {
+				if !k.Equal(ea.k) {
+					f(k)
 				}
-			}
-			if !same {
-				f(x.k)
-			}
-		}
-		for _, y := range lb {
-			found := false
-			for _, x := range la {
-				if x.k.Equal(y.k) {
-					found = true
-					break
+			})
+		case eb.kind == pLeaf:
+			ea.each(func(k K, v V) {
+				if !k.Equal(eb.k) || !eq(v, eb.v) {
+					f(k)
 				}
+			})
+			if _, ok := ea.find(eb.k); !ok {
+				f(eb.k)
 			}
-			if !found {
-				f(y.k)
-			}
+		default:
+			ea.each(func(k K, v V) {
+				if w, ok := eb.find(k); !ok || !eq(v, w) {
+					f(k)
+				}
+			})
+			eb.eachKey(func(k K) {
+				if _, ok := ea.find(k); !ok {
+					f(k)
+				}
+			})
 		}
 	}
+}
+
+// each calls f with the entries under e.
+func (e *pentry[K, V]) each(f func(K, V)) {
+	switch e.kind {
+	case pLeaf:
+		f(e.k, e.v)
+	case pCollision:
+		for _, x := range e.coll {
+			f(x.k, x.v)
+		}
+	default:
+		for i := range e.sub.entries {
+			e.sub.entries[i].each(f)
+		}
+	}
+}
+
+func (e *pentry[K, V]) eachKey(f func(K)) { e.each(func(k K, _ V) { f(k) }) }
+
+// find is the value of k under e (a linear search: only used for small subtrees of diffs).
+func (e *pentry[K, V]) find(k K) (V, bool) {
+	var out V
+	found := false
+	e.each(func(x K, v V) {
+		if !found && x.Equal(k) {
+			out, found = v, true
+		}
+	})
+	return out, found
 }
 
 // PSet is a persistent hash set.

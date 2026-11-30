@@ -1,0 +1,59 @@
+0 Enter function f
+1 Exit function f
+  #7 == False => /length(/a) == Null
+  #7 == True => /length(/a) != Null
+  #7: kotlin.Any
+  /length(/a) != Null => /a: kotlin.Any
+2 Enter block
+3 Enter when
+4 Exit when
+  #7 == False => /length(/a) == Null
+  #7 == True => /length(/a) != Null
+  #7: kotlin.Any
+  /length(/a) != Null => /a: kotlin.Any
+5 Enter when branch condition 
+6 Access variable R|x|
+7 Enter safe call
+  /a: kotlin.Any
+8 Exit safe call
+  /length(/a) != Null => /a: kotlin.Any
+9 Access variable length
+  /a: kotlin.Any
+10 Const: Null(null)
+  /length(/a) != Null => /a: kotlin.Any
+11 Equality operator !=
+  #7 == False => /length(/a) == Null
+  #7 == True => /length(/a) != Null
+  /length(/a) != Null => /a: kotlin.Any
+12 Exit when branch condition
+  #7 == False => /length(/a) == Null
+  #7 == True => /length(/a) != Null
+  /length(/a) != Null => /a: kotlin.Any
+13 Enter when branch result
+  #7: kotlin.Any & ¬(false)
+  /a: kotlin.Any
+  /length(/a): kotlin.Any
+14 Enter block
+  #7: kotlin.Any & ¬(false)
+  /a: kotlin.Any
+  /length(/a): kotlin.Any
+15 Access variable R|x|
+  #7: kotlin.Any & ¬(false)
+  /a: kotlin.Any
+  /length(/a): kotlin.Any
+16 Exit block
+  #7: kotlin.Any & ¬(false)
+  /a: kotlin.Any
+  /length(/a): kotlin.Any
+17 Exit when branch result
+  #7: kotlin.Any & ¬(false)
+  /a: kotlin.Any
+  /length(/a): kotlin.Any
+18 Synthetic else branch
+  #7: kotlin.Any & ¬(true)
+  /length(/a): kotlin.Nothing?
+19 Exit block
+  #7 == False => /length(/a) == Null
+  #7 == True => /length(/a) != Null
+  #7: kotlin.Any
+  /length(/a) != Null => /a: kotlin.Any

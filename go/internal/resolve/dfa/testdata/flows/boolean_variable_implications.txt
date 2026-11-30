@@ -1,0 +1,61 @@
+0 Enter function f
+1 Exit function f
+  /b == False => /x: ¬(kotlin.String)
+  /b == True => /x != Null
+  /b == True => /x: kotlin.String
+  /b: kotlin.Any
+2 Enter block
+3 Enter variable declaration: lval b: R|kotlin/Nothing|
+4 Access variable R|x|
+5 Type operator: "is"
+  #2 == False => /x: ¬(kotlin.String)
+  #2 == True => /x != Null
+  #2 == True => /x: kotlin.String
+6 Exit variable declaration: lval b: R|kotlin/Nothing|
+  /b == False => /x: ¬(kotlin.String)
+  /b == True => /x != Null
+  /b == True => /x: kotlin.String
+7 Enter when
+  /b == False => /x: ¬(kotlin.String)
+  /b == True => /x != Null
+  /b == True => /x: kotlin.String
+8 Exit when
+  /b == False => /x: ¬(kotlin.String)
+  /b == True => /x != Null
+  /b == True => /x: kotlin.String
+  /b: kotlin.Any
+9 Enter when branch condition 
+  /b == False => /x: ¬(kotlin.String)
+  /b == True => /x != Null
+  /b == True => /x: kotlin.String
+10 Access variable R|x|
+  /b == False => /x: ¬(kotlin.String)
+  /b == True => /x != Null
+  /b == True => /x: kotlin.String
+11 Exit when branch condition
+  /b == False => /x: ¬(kotlin.String)
+  /b == True => /x != Null
+  /b == True => /x: kotlin.String
+12 Enter when branch result
+  /b: kotlin.Any & ¬(false)
+  /x: kotlin.String & kotlin.Any
+13 Enter block
+  /b: kotlin.Any & ¬(false)
+  /x: kotlin.String & kotlin.Any
+14 Access variable R|x|
+  /b: kotlin.Any & ¬(false)
+  /x: kotlin.String & kotlin.Any
+15 Exit block
+  /b: kotlin.Any & ¬(false)
+  /x: kotlin.String & kotlin.Any
+16 Exit when branch result
+  /b: kotlin.Any & ¬(false)
+  /x: kotlin.String & kotlin.Any
+17 Synthetic else branch
+  /b: kotlin.Any & ¬(true)
+  /x: ¬(kotlin.String)
+18 Exit block
+  /b == False => /x: ¬(kotlin.String)
+  /b == True => /x != Null
+  /b == True => /x: kotlin.String
+  /b: kotlin.Any

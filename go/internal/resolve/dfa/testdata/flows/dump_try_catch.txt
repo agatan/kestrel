@@ -1,0 +1,125 @@
+0 Enter file test.kt
+1 Exit file test.kt
+2 Enter function test_1
+3 Exit function test_1
+4 Enter block
+5 Try expression enter
+6 Try expression exit
+7 Try main block enter
+8 Catch enter
+9 Catch enter
+10 Enter block
+11 Enter variable declaration: lval x: R|kotlin/Int|
+12 Const: Int(1)
+13 Exit variable declaration: lval x: R|kotlin/Int|
+14 Exit block
+15 Try main block exit
+16 Enter variable declaration: e: R|{kotlin/RuntimeException=} java/lang/RuntimeException|
+17 Exit variable declaration: e: R|{kotlin/RuntimeException=} java/lang/RuntimeException|
+18 Enter block
+19 Enter variable declaration: lval y: R|kotlin/Int|
+20 Const: Int(2)
+21 Exit variable declaration: lval y: R|kotlin/Int|
+22 Exit block
+23 Catch exit
+24 Enter variable declaration: e: R|{kotlin/Exception=} java/lang/Exception|
+25 Exit variable declaration: e: R|{kotlin/Exception=} java/lang/Exception|
+26 Enter block
+27 Enter variable declaration: lval z: R|kotlin/Int|
+28 Const: Int(3)
+29 Exit variable declaration: lval z: R|kotlin/Int|
+30 Exit block
+31 Catch exit
+32 Exit block
+33 Enter function test_2
+34 Exit function test_2
+35 Enter block
+36 Enter variable declaration: lval x: R|kotlin/Int|
+37 Try expression enter
+38 Try expression exit
+39 Try main block enter
+40 Catch enter
+41 Enter block
+42 Const: Int(1)
+43 Exit block
+44 Try main block exit
+45 Enter variable declaration: e: R|{kotlin/Exception=} java/lang/Exception|
+46 Exit variable declaration: e: R|{kotlin/Exception=} java/lang/Exception|
+47 Enter block
+48 Const: Int(2)
+49 Exit block
+50 Catch exit
+51 Exit variable declaration: lval x: R|kotlin/Int|
+52 Exit block
+53 Enter function test_3
+54 Exit function test_3
+55 Enter block
+56 Enter while loop
+57 Exit while loop
+58 Enter loop condition
+59 Const: Boolean(true)
+60 Exit loop condition
+61 Enter loop block
+62 Enter block
+63 Try expression enter
+64 Try expression exit
+65 Try main block enter
+66 Catch enter
+67 Catch enter
+68 Enter block
+69 Enter when
+70 Exit when
+71 Enter when branch condition 
+72 Access variable R|<local>/b|
+73 Exit when branch condition
+74 Enter when branch result
+75 Enter block
+76 Jump: ^test_3 Unit
+77 Stub (dead)
+78 Exit block (dead)
+79 Exit when branch result (dead)
+80 Synthetic else branch
+81 Enter variable declaration: lval x: R|kotlin/Int|
+82 Const: Int(1)
+83 Exit variable declaration: lval x: R|kotlin/Int|
+84 Enter when
+85 Exit when
+86 Enter when branch condition 
+87 Function call arguments enter
+88 Function call arguments exit
+89 Access variable R|<local>/b|
+90 Function call enter: R|<local>/b|.R|kotlin/Boolean.not|()
+91 Function call exit: R|<local>/b|.R|kotlin/Boolean.not|()
+92 Exit when branch condition
+93 Enter when branch result
+94 Enter block
+95 Jump: break@@@[Boolean(true)] 
+96 Stub (dead)
+97 Exit block (dead)
+98 Exit when branch result (dead)
+99 Synthetic else branch
+100 Exit block
+101 Try main block exit
+102 Enter variable declaration: e: R|{kotlin/Exception=} java/lang/Exception|
+103 Exit variable declaration: e: R|{kotlin/Exception=} java/lang/Exception|
+104 Enter block
+105 Jump: continue@@@[Boolean(true)] 
+106 Stub (dead)
+107 Exit block (dead)
+108 Catch exit (dead)
+109 Enter variable declaration: e: R|{kotlin/RuntimeException=} java/lang/RuntimeException|
+110 Exit variable declaration: e: R|{kotlin/RuntimeException=} java/lang/RuntimeException|
+111 Enter block
+112 Jump: break@@@[Boolean(true)] 
+113 Stub (dead)
+114 Exit block (dead)
+115 Catch exit (dead)
+116 Enter variable declaration: lval y: R|kotlin/Int|
+117 Const: Int(2)
+118 Exit variable declaration: lval y: R|kotlin/Int|
+119 Exit block
+120 Exit loop block
+121 Enter variable declaration: lval z: R|kotlin/Int|
+122 Const: Int(3)
+123 Exit variable declaration: lval z: R|kotlin/Int|
+124 Exit block

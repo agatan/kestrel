@@ -1,0 +1,477 @@
+0 Enter function f
+1 Exit function f
+  #13 == False => #15: kotlin.Any & ¬(true)
+  #13 == False => #18: kotlin.Any & ¬(true)
+  #13 == False => /x: kotlin.String & kotlin.Any
+  #13 == False => /y: kotlin.Any
+  #13: kotlin.Any
+  #15 == False => /x != Null
+  #15 == False => /x: kotlin.String
+  #15 == True => /x: ¬(kotlin.String)
+  #15: kotlin.Any
+  #2 == True => #4: kotlin.Any & ¬(false)
+  #2 == True => #7: kotlin.Any & ¬(false)
+  #2 == True => /x: kotlin.String & kotlin.Any
+  #2 == True => /y: kotlin.Any
+  #2: kotlin.Any
+  #4 == False => /x: ¬(kotlin.String)
+  #4 == True => /x != Null
+  #4 == True => /x: kotlin.String
+  #4: kotlin.Any
+2 Enter block
+3 Enter when
+4 Exit when
+  #2 == True => #4: kotlin.Any & ¬(false)
+  #2 == True => #7: kotlin.Any & ¬(false)
+  #2 == True => /x: kotlin.String & kotlin.Any
+  #2 == True => /y: kotlin.Any
+  #2: kotlin.Any
+  #4 == False => /x: ¬(kotlin.String)
+  #4 == True => /x != Null
+  #4 == True => /x: kotlin.String
+  #4: kotlin.Any
+5 Enter when branch condition 
+6 Enter &&
+7 Access variable R|x|
+8 Type operator: "is"
+  #4 == False => /x: ¬(kotlin.String)
+  #4 == True => /x != Null
+  #4 == True => /x: kotlin.String
+9 Exit left part of &&
+  #4 == False => /x: ¬(kotlin.String)
+  #4 == True => /x != Null
+  #4 == True => /x: kotlin.String
+10 Enter right part of &&
+  #4: kotlin.Any & ¬(false)
+  /x: kotlin.String & kotlin.Any
+11 Access variable R|x|
+  #4: kotlin.Any & ¬(false)
+  /x: kotlin.String & kotlin.Any
+12 Const: Null(null)
+  #4: kotlin.Any & ¬(false)
+  /x: kotlin.String & kotlin.Any
+13 Equality operator !=
+  #4: kotlin.Any & ¬(false)
+  #7 == False => /y == Null
+  #7 == True => /y != Null
+  /x: kotlin.String & kotlin.Any
+14 Exit &&
+  #2 == True => #4: kotlin.Any & ¬(false)
+  #2 == True => #7: kotlin.Any & ¬(false)
+  #2 == True => /x: kotlin.String & kotlin.Any
+  #2 == True => /y: kotlin.Any
+  #4 == False => /x: ¬(kotlin.String)
+  #4 == True => /x != Null
+  #4 == True => /x: kotlin.String
+  #4: kotlin.Any
+15 Exit when branch condition
+  #2 == True => #4: kotlin.Any & ¬(false)
+  #2 == True => #7: kotlin.Any & ¬(false)
+  #2 == True => /x: kotlin.String & kotlin.Any
+  #2 == True => /y: kotlin.Any
+  #4 == False => /x: ¬(kotlin.String)
+  #4 == True => /x != Null
+  #4 == True => /x: kotlin.String
+  #4: kotlin.Any
+16 Enter when branch result
+  #2: kotlin.Any & ¬(false)
+  #4 == False => /x: ¬(kotlin.String)
+  #4 == True => /x != Null
+  #4 == True => /x: kotlin.String
+  #4: kotlin.Any & ¬(false)
+  #7: kotlin.Any & ¬(false)
+  /x: kotlin.String & kotlin.Any
+  /y: kotlin.Any
+17 Enter block
+  #2: kotlin.Any & ¬(false)
+  #4 == False => /x: ¬(kotlin.String)
+  #4 == True => /x != Null
+  #4 == True => /x: kotlin.String
+  #4: kotlin.Any & ¬(false)
+  #7: kotlin.Any & ¬(false)
+  /x: kotlin.String & kotlin.Any
+  /y: kotlin.Any
+18 Access variable R|x|
+  #2: kotlin.Any & ¬(false)
+  #4 == False => /x: ¬(kotlin.String)
+  #4 == True => /x != Null
+  #4 == True => /x: kotlin.String
+  #4: kotlin.Any & ¬(false)
+  #7: kotlin.Any & ¬(false)
+  /x: kotlin.String & kotlin.Any
+  /y: kotlin.Any
+19 Access variable R|x|
+  #2: kotlin.Any & ¬(false)
+  #4 == False => /x: ¬(kotlin.String)
+  #4 == True => /x != Null
+  #4 == True => /x: kotlin.String
+  #4: kotlin.Any & ¬(false)
+  #7: kotlin.Any & ¬(false)
+  /x: kotlin.String & kotlin.Any
+  /y: kotlin.Any
+20 Exit block
+  #2: kotlin.Any & ¬(false)
+  #4 == False => /x: ¬(kotlin.String)
+  #4 == True => /x != Null
+  #4 == True => /x: kotlin.String
+  #4: kotlin.Any & ¬(false)
+  #7: kotlin.Any & ¬(false)
+  /x: kotlin.String & kotlin.Any
+  /y: kotlin.Any
+21 Exit when branch result
+  #2: kotlin.Any & ¬(false)
+  #4 == False => /x: ¬(kotlin.String)
+  #4 == True => /x != Null
+  #4 == True => /x: kotlin.String
+  #4: kotlin.Any & ¬(false)
+  #7: kotlin.Any & ¬(false)
+  /x: kotlin.String & kotlin.Any
+  /y: kotlin.Any
+22 Synthetic else branch
+  #2: kotlin.Any & ¬(true)
+  #4 == False => /x: ¬(kotlin.String)
+  #4 == True => /x != Null
+  #4 == True => /x: kotlin.String
+  #4: kotlin.Any
+23 Access variable R|x|
+  #2 == True => #4: kotlin.Any & ¬(false)
+  #2 == True => #7: kotlin.Any & ¬(false)
+  #2 == True => /x: kotlin.String & kotlin.Any
+  #2 == True => /y: kotlin.Any
+  #2: kotlin.Any
+  #4 == False => /x: ¬(kotlin.String)
+  #4 == True => /x != Null
+  #4 == True => /x: kotlin.String
+  #4: kotlin.Any
+24 Enter when
+  #2 == True => #4: kotlin.Any & ¬(false)
+  #2 == True => #7: kotlin.Any & ¬(false)
+  #2 == True => /x: kotlin.String & kotlin.Any
+  #2 == True => /y: kotlin.Any
+  #2: kotlin.Any
+  #4 == False => /x: ¬(kotlin.String)
+  #4 == True => /x != Null
+  #4 == True => /x: kotlin.String
+  #4: kotlin.Any
+25 Exit when
+  #13: kotlin.Any & ¬(true)
+  #15 == False => /x != Null
+  #15 == False => /x: kotlin.String
+  #15 == True => /x: ¬(kotlin.String)
+  #15: kotlin.Any & ¬(true)
+  #18: kotlin.Any & ¬(true)
+  #2 == True => #4: kotlin.Any & ¬(false)
+  #2 == True => #7: kotlin.Any & ¬(false)
+  #2 == True => /x: kotlin.String & kotlin.Any
+  #2 == True => /y: kotlin.Any
+  #2: kotlin.Any
+  #4 == False => /x: ¬(kotlin.String)
+  #4 == True => /x != Null
+  #4 == True => /x: kotlin.String
+  #4: kotlin.Any
+  /x: kotlin.String & kotlin.Any
+  /y: kotlin.Any
+26 Enter when branch condition 
+  #2 == True => #4: kotlin.Any & ¬(false)
+  #2 == True => #7: kotlin.Any & ¬(false)
+  #2 == True => /x: kotlin.String & kotlin.Any
+  #2 == True => /y: kotlin.Any
+  #2: kotlin.Any
+  #4 == False => /x: ¬(kotlin.String)
+  #4 == True => /x != Null
+  #4 == True => /x: kotlin.String
+  #4: kotlin.Any
+27 Enter ||
+  #2 == True => #4: kotlin.Any & ¬(false)
+  #2 == True => #7: kotlin.Any & ¬(false)
+  #2 == True => /x: kotlin.String & kotlin.Any
+  #2 == True => /y: kotlin.Any
+  #2: kotlin.Any
+  #4 == False => /x: ¬(kotlin.String)
+  #4 == True => /x != Null
+  #4 == True => /x: kotlin.String
+  #4: kotlin.Any
+28 Access variable R|x|
+  #2 == True => #4: kotlin.Any & ¬(false)
+  #2 == True => #7: kotlin.Any & ¬(false)
+  #2 == True => /x: kotlin.String & kotlin.Any
+  #2 == True => /y: kotlin.Any
+  #2: kotlin.Any
+  #4 == False => /x: ¬(kotlin.String)
+  #4 == True => /x != Null
+  #4 == True => /x: kotlin.String
+  #4: kotlin.Any
+29 Type operator: "is"
+  #15 == False => /x != Null
+  #15 == False => /x: kotlin.String
+  #15 == True => /x: ¬(kotlin.String)
+  #2 == True => #4: kotlin.Any & ¬(false)
+  #2 == True => #7: kotlin.Any & ¬(false)
+  #2 == True => /x: kotlin.String & kotlin.Any
+  #2 == True => /y: kotlin.Any
+  #2: kotlin.Any
+  #4 == False => /x: ¬(kotlin.String)
+  #4 == True => /x != Null
+  #4 == True => /x: kotlin.String
+  #4: kotlin.Any
+30 Exit left part of ||
+  #15 == False => /x != Null
+  #15 == False => /x: kotlin.String
+  #15 == True => /x: ¬(kotlin.String)
+  #2 == True => #4: kotlin.Any & ¬(false)
+  #2 == True => #7: kotlin.Any & ¬(false)
+  #2 == True => /x: kotlin.String & kotlin.Any
+  #2 == True => /y: kotlin.Any
+  #2: kotlin.Any
+  #4 == False => /x: ¬(kotlin.String)
+  #4 == True => /x != Null
+  #4 == True => /x: kotlin.String
+  #4: kotlin.Any
+31 Enter right part of ||
+  #15: kotlin.Any & ¬(true)
+  #2 == True => #4: kotlin.Any & ¬(false)
+  #2 == True => #7: kotlin.Any & ¬(false)
+  #2 == True => /x: kotlin.String & kotlin.Any
+  #2 == True => /y: kotlin.Any
+  #2: kotlin.Any
+  #4 == False => /x: ¬(kotlin.String)
+  #4 == True => /x != Null
+  #4 == True => /x: kotlin.String
+  #4: kotlin.Any
+  /x: kotlin.String & kotlin.Any
+32 Access variable R|x|
+  #15: kotlin.Any & ¬(true)
+  #2 == True => #4: kotlin.Any & ¬(false)
+  #2 == True => #7: kotlin.Any & ¬(false)
+  #2 == True => /x: kotlin.String & kotlin.Any
+  #2 == True => /y: kotlin.Any
+  #2: kotlin.Any
+  #4 == False => /x: ¬(kotlin.String)
+  #4 == True => /x != Null
+  #4 == True => /x: kotlin.String
+  #4: kotlin.Any
+  /x: kotlin.String & kotlin.Any
+33 Const: Null(null)
+  #15: kotlin.Any & ¬(true)
+  #2 == True => #4: kotlin.Any & ¬(false)
+  #2 == True => #7: kotlin.Any & ¬(false)
+  #2 == True => /x: kotlin.String & kotlin.Any
+  #2 == True => /y: kotlin.Any
+  #2: kotlin.Any
+  #4 == False => /x: ¬(kotlin.String)
+  #4 == True => /x != Null
+  #4 == True => /x: kotlin.String
+  #4: kotlin.Any
+  /x: kotlin.String & kotlin.Any
+34 Equality operator ==
+  #15: kotlin.Any & ¬(true)
+  #18 == False => /y != Null
+  #18 == True => /y == Null
+  #2 == True => #4: kotlin.Any & ¬(false)
+  #2 == True => #7: kotlin.Any & ¬(false)
+  #2 == True => /x: kotlin.String & kotlin.Any
+  #2 == True => /y: kotlin.Any
+  #2: kotlin.Any
+  #4 == False => /x: ¬(kotlin.String)
+  #4 == True => /x != Null
+  #4 == True => /x: kotlin.String
+  #4: kotlin.Any
+  /x: kotlin.String & kotlin.Any
+35 Exit ||
+  #13 == False => #15: kotlin.Any & ¬(true)
+  #13 == False => #18: kotlin.Any & ¬(true)
+  #13 == False => /x: kotlin.String & kotlin.Any
+  #13 == False => /y: kotlin.Any
+  #15 == False => /x != Null
+  #15 == False => /x: kotlin.String
+  #15 == True => /x: ¬(kotlin.String)
+  #15: kotlin.Any
+  #2 == True => #4: kotlin.Any & ¬(false)
+  #2 == True => #7: kotlin.Any & ¬(false)
+  #2 == True => /x: kotlin.String & kotlin.Any
+  #2 == True => /y: kotlin.Any
+  #2: kotlin.Any
+  #4 == False => /x: ¬(kotlin.String)
+  #4 == True => /x != Null
+  #4 == True => /x: kotlin.String
+  #4: kotlin.Any
+36 Exit when branch condition
+  #13 == False => #15: kotlin.Any & ¬(true)
+  #13 == False => #18: kotlin.Any & ¬(true)
+  #13 == False => /x: kotlin.String & kotlin.Any
+  #13 == False => /y: kotlin.Any
+  #15 == False => /x != Null
+  #15 == False => /x: kotlin.String
+  #15 == True => /x: ¬(kotlin.String)
+  #15: kotlin.Any
+  #2 == True => #4: kotlin.Any & ¬(false)
+  #2 == True => #7: kotlin.Any & ¬(false)
+  #2 == True => /x: kotlin.String & kotlin.Any
+  #2 == True => /y: kotlin.Any
+  #2: kotlin.Any
+  #4 == False => /x: ¬(kotlin.String)
+  #4 == True => /x != Null
+  #4 == True => /x: kotlin.String
+  #4: kotlin.Any
+37 Enter when branch result
+  #13: kotlin.Any & ¬(false)
+  #15 == False => /x != Null
+  #15 == False => /x: kotlin.String
+  #15 == True => /x: ¬(kotlin.String)
+  #15: kotlin.Any
+  #2 == True => #4: kotlin.Any & ¬(false)
+  #2 == True => #7: kotlin.Any & ¬(false)
+  #2 == True => /x: kotlin.String & kotlin.Any
+  #2 == True => /y: kotlin.Any
+  #2: kotlin.Any
+  #4 == False => /x: ¬(kotlin.String)
+  #4 == True => /x != Null
+  #4 == True => /x: kotlin.String
+  #4: kotlin.Any
+38 Enter block
+  #13: kotlin.Any & ¬(false)
+  #15 == False => /x != Null
+  #15 == False => /x: kotlin.String
+  #15 == True => /x: ¬(kotlin.String)
+  #15: kotlin.Any
+  #2 == True => #4: kotlin.Any & ¬(false)
+  #2 == True => #7: kotlin.Any & ¬(false)
+  #2 == True => /x: kotlin.String & kotlin.Any
+  #2 == True => /y: kotlin.Any
+  #2: kotlin.Any
+  #4 == False => /x: ¬(kotlin.String)
+  #4 == True => /x != Null
+  #4 == True => /x: kotlin.String
+  #4: kotlin.Any
+39 Jump: return
+  #13: kotlin.Any & ¬(false)
+  #15 == False => /x != Null
+  #15 == False => /x: kotlin.String
+  #15 == True => /x: ¬(kotlin.String)
+  #15: kotlin.Any
+  #2 == True => #4: kotlin.Any & ¬(false)
+  #2 == True => #7: kotlin.Any & ¬(false)
+  #2 == True => /x: kotlin.String & kotlin.Any
+  #2 == True => /y: kotlin.Any
+  #2: kotlin.Any
+  #4 == False => /x: ¬(kotlin.String)
+  #4 == True => /x != Null
+  #4 == True => /x: kotlin.String
+  #4: kotlin.Any
+40 Stub (dead)
+  #13: kotlin.Any & ¬(false)
+  #15 == False => /x != Null
+  #15 == False => /x: kotlin.String
+  #15 == True => /x: ¬(kotlin.String)
+  #15: kotlin.Any
+  #2 == True => #4: kotlin.Any & ¬(false)
+  #2 == True => #7: kotlin.Any & ¬(false)
+  #2 == True => /x: kotlin.String & kotlin.Any
+  #2 == True => /y: kotlin.Any
+  #2: kotlin.Any
+  #4 == False => /x: ¬(kotlin.String)
+  #4 == True => /x != Null
+  #4 == True => /x: kotlin.String
+  #4: kotlin.Any
+41 Exit block (dead)
+  #13: kotlin.Any & ¬(false)
+  #15 == False => /x != Null
+  #15 == False => /x: kotlin.String
+  #15 == True => /x: ¬(kotlin.String)
+  #15: kotlin.Any
+  #2 == True => #4: kotlin.Any & ¬(false)
+  #2 == True => #7: kotlin.Any & ¬(false)
+  #2 == True => /x: kotlin.String & kotlin.Any
+  #2 == True => /y: kotlin.Any
+  #2: kotlin.Any
+  #4 == False => /x: ¬(kotlin.String)
+  #4 == True => /x != Null
+  #4 == True => /x: kotlin.String
+  #4: kotlin.Any
+42 Exit when branch result (dead)
+  #13: kotlin.Any & ¬(false)
+  #15 == False => /x != Null
+  #15 == False => /x: kotlin.String
+  #15 == True => /x: ¬(kotlin.String)
+  #15: kotlin.Any
+  #2 == True => #4: kotlin.Any & ¬(false)
+  #2 == True => #7: kotlin.Any & ¬(false)
+  #2 == True => /x: kotlin.String & kotlin.Any
+  #2 == True => /y: kotlin.Any
+  #2: kotlin.Any
+  #4 == False => /x: ¬(kotlin.String)
+  #4 == True => /x != Null
+  #4 == True => /x: kotlin.String
+  #4: kotlin.Any
+43 Synthetic else branch
+  #13: kotlin.Any & ¬(true)
+  #15 == False => /x != Null
+  #15 == False => /x: kotlin.String
+  #15 == True => /x: ¬(kotlin.String)
+  #15: kotlin.Any & ¬(true)
+  #18: kotlin.Any & ¬(true)
+  #2 == True => #4: kotlin.Any & ¬(false)
+  #2 == True => #7: kotlin.Any & ¬(false)
+  #2 == True => /x: kotlin.String & kotlin.Any
+  #2 == True => /y: kotlin.Any
+  #2: kotlin.Any
+  #4 == False => /x: ¬(kotlin.String)
+  #4 == True => /x != Null
+  #4 == True => /x: kotlin.String
+  #4: kotlin.Any
+  /x: kotlin.String & kotlin.Any
+  /y: kotlin.Any
+44 Access variable R|x|
+  #13: kotlin.Any & ¬(true)
+  #15 == False => /x != Null
+  #15 == False => /x: kotlin.String
+  #15 == True => /x: ¬(kotlin.String)
+  #15: kotlin.Any & ¬(true)
+  #18: kotlin.Any & ¬(true)
+  #2 == True => #4: kotlin.Any & ¬(false)
+  #2 == True => #7: kotlin.Any & ¬(false)
+  #2 == True => /x: kotlin.String & kotlin.Any
+  #2 == True => /y: kotlin.Any
+  #2: kotlin.Any
+  #4 == False => /x: ¬(kotlin.String)
+  #4 == True => /x != Null
+  #4 == True => /x: kotlin.String
+  #4: kotlin.Any
+  /x: kotlin.String & kotlin.Any
+  /y: kotlin.Any
+45 Access variable R|x|
+  #13: kotlin.Any & ¬(true)
+  #15 == False => /x != Null
+  #15 == False => /x: kotlin.String
+  #15 == True => /x: ¬(kotlin.String)
+  #15: kotlin.Any & ¬(true)
+  #18: kotlin.Any & ¬(true)
+  #2 == True => #4: kotlin.Any & ¬(false)
+  #2 == True => #7: kotlin.Any & ¬(false)
+  #2 == True => /x: kotlin.String & kotlin.Any
+  #2 == True => /y: kotlin.Any
+  #2: kotlin.Any
+  #4 == False => /x: ¬(kotlin.String)
+  #4 == True => /x != Null
+  #4 == True => /x: kotlin.String
+  #4: kotlin.Any
+  /x: kotlin.String & kotlin.Any
+  /y: kotlin.Any
+46 Exit block
+  #13: kotlin.Any & ¬(true)
+  #15 == False => /x != Null
+  #15 == False => /x: kotlin.String
+  #15 == True => /x: ¬(kotlin.String)
+  #15: kotlin.Any & ¬(true)
+  #18: kotlin.Any & ¬(true)
+  #2 == True => #4: kotlin.Any & ¬(false)
+  #2 == True => #7: kotlin.Any & ¬(false)
+  #2 == True => /x: kotlin.String & kotlin.Any
+  #2 == True => /y: kotlin.Any
+  #2: kotlin.Any
+  #4 == False => /x: ¬(kotlin.String)
+  #4 == True => /x != Null
+  #4 == True => /x: kotlin.String
+  #4: kotlin.Any
+  /x: kotlin.String & kotlin.Any
+  /y: kotlin.Any

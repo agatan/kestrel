@@ -1,0 +1,76 @@
+0 Enter file test.kt
+1 Exit file test.kt
+2 Enter function test
+3 Exit function test
+4 Enter block
+5 Enter variable declaration: lval b: R|kotlin/Boolean|
+6 Exit variable declaration: lval b: R|kotlin/Boolean|
+7 Try expression enter
+8 Try expression exit
+  /b == False => /length(/s) != Null
+  /b: kotlin.Boolean
+9 Try main block enter
+10 Enter finally
+11 Enter block
+12 Enter variable declaration: lval s: R|kotlin/String|
+13 Enter rhs of ?:
+14 Function call arguments enter
+15 Function call arguments exit
+16 Function call enter: R|/getStringOrNull|()
+17 Function call exit: R|/getStringOrNull|()
+18 Exit ?:
+19 Exit lhs of ?:
+20 Lhs of ?: is not null
+21 Jump: ^test Unit
+22 Stub (dead)
+23 Exit variable declaration: lval s: R|kotlin/String|
+24 Access variable R|<local>/s|
+25 Access variable R|kotlin/String.length|
+26 Const: Int(0)
+27 Equality operator !=
+  #9 == False => /length(/s) != Null
+28 Assignment: R|<local>/b|
+  /b == False => /length(/s) != Null
+  /b: kotlin.Boolean
+29 Exit block
+  /b == False => /length(/s) != Null
+  /b: kotlin.Boolean
+30 Try main block exit
+  /b == False => /length(/s) != Null
+  /b: kotlin.Boolean
+31 Enter block
+32 Function call arguments enter
+33 Function call arguments exit
+34 Function call enter: R|/test|()
+35 Function call exit: R|/test|()
+36 Exit block
+37 Exit finally
+38 Function call arguments enter
+  /b == False => /length(/s) != Null
+  /b: kotlin.Boolean
+39 Function call arguments exit
+  /b == False => /length(/s) != Null
+  /b: kotlin.Boolean
+40 Access variable R|<local>/b|
+  /b == False => /length(/s) != Null
+  /b: kotlin.Boolean
+41 Function call enter: R|/takeBoolean|(...)
+  /b == False => /length(/s) != Null
+  /b: kotlin.Boolean
+42 Function call exit: R|/takeBoolean|(...)
+  /b == False => /length(/s) != Null
+  /b: kotlin.Boolean
+43 Exit block
+  /b == False => /length(/s) != Null
+  /b: kotlin.Boolean
+44 Enter function takeBoolean
+45 Exit function takeBoolean
+46 Enter block
+47 Exit block
+48 Enter function getStringOrNull
+49 Exit function getStringOrNull
+50 Enter block
+51 Const: String(hello)
+52 Jump: ^getStringOrNull String(hello)
+53 Stub (dead)
+54 Exit block (dead)

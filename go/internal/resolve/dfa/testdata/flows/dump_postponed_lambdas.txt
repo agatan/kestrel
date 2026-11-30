@@ -1,0 +1,24 @@
+0 Enter file test.kt
+1 Exit file test.kt
+2 Enter function foo
+3 Exit function foo
+4 Enter block
+5 Exit block
+6 Enter function test
+7 Exit function test
+8 Enter block
+9 Postponed enter to lambda
+10 Function call arguments enter
+11 Function call arguments exit
+12 Access variable R|<local>/a|
+13 Anonymous function capture
+14 Postponed exit from lambda
+15 Access variable R|<local>/b|
+16 Function call enter: R|/foo|(...)
+17 Enter function <anonymous>
+18 Exit function <anonymous>
+19 Enter block
+20 Const: String()
+21 Exit block
+22 Function call exit: R|/foo|(...)
+23 Exit block
