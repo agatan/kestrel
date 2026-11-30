@@ -185,6 +185,16 @@ fn run(args: &[String]) -> Result<(), String> {
     match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
         ["tokens", f] => w(&mut out, &token_dump(&read(f)?).1)?,
         ["sema", f] => w(&mut out, &sema_script::run(&read(f)?)?)?,
+        ["bench", "calls", iters, f, classpath @ ..] => {
+            let cp: Vec<std::path::PathBuf> = classpath.iter().map(std::path::PathBuf::from).collect();
+            let iters: usize = iters.parse().map_err(|_| "iterations")?;
+            let (d, n) = ktrs_resolve::calls::script::bench_script(&read(f)?, &cp, iters)?;
+            w(&mut out, &format!("{} expressions {:.3} ms/iter\n", n, d.as_secs_f64() * 1e3))?
+        }
+        ["calls", f, classpath @ ..] => {
+            let cp: Vec<std::path::PathBuf> = classpath.iter().map(std::path::PathBuf::from).collect();
+            w(&mut out, &ktrs_resolve::calls::script::run_script(&read(f)?, &cp)?)?
+        }
         ["tree", f] => w(&mut out, &tree_dump(f, &read(f)?).1)?,
         ["ast", f] => w(&mut out, &ast_dump(f, &read(f)?).1)?,
         ["nav", f] => w(&mut out, &nav_dump(f, &read(f)?).1)?,

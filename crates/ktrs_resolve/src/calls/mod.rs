@@ -50,6 +50,7 @@ pub mod visibility;
 
 #[cfg(test)]
 mod tests;
+pub mod script;
 
 use std::rc::Rc;
 
