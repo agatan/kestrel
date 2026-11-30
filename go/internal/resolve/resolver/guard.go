@@ -6,24 +6,10 @@ package resolver
 // some declaration is incomplete.
 
 import (
-	"runtime"
 	"sync"
-)
 
-// goid is the current goroutine's id, parsed from the header of its stack trace.
-func goid() uint64 {
-	var buf [40]byte
-	n := runtime.Stack(buf[:], false)
-	const prefix = "goroutine "
-	var id uint64
-	for _, c := range buf[len(prefix):n] {
-		if c < '0' || c > '9' {
-			break
-		}
-		id = id*10 + uint64(c-'0')
-	}
-	return id
-}
+	"github.com/agatan/ktrs/go/internal/goroutine"
+)
 
 type progressSet[T comparable] struct {
 	mu sync.Mutex
@@ -45,8 +31,7 @@ func (p *progressSet[T]) inProgress(s T) bool {
 // guarded runs f with s marked in progress on this goroutine; false when it already is.
 func (p *progressSet[T]) guarded(s T, f func()) bool { return p.guardedOn(goid(), s, f) }
 
-// guardedOn is guarded for the goroutine g (callers that already know their goroutine id
-// avoid reading it again: goid walks the stack).
+// guardedOn is guarded for the goroutine g (goid()).
 func (p *progressSet[T]) guardedOn(g uint64, s T, f func()) bool {
 	p.mu.Lock()
 	for _, x := range p.m[g] {
@@ -73,3 +58,6 @@ func (p *progressSet[T]) guardedOn(g uint64, s T, f func()) bool {
 	f()
 	return true
 }
+
+// goid is a key of the current goroutine.
+func goid() uint64 { return goroutine.Key() }

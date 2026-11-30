@@ -5,29 +5,18 @@ package firjava
 // same goroutine (such a request gets the class as it is); another goroutine computes it
 // itself, the first publication winning, so goroutines never wait on each other (the Rust port
 // keeps thread-local stacks). Go has no goroutine-local storage: the stacks are keyed by
-// goroutine id, which is read only while some header is incomplete.
+// goroutine (goroutine.Key).
 
 import (
-	"runtime"
 	"sync"
+
+	"github.com/agatan/ktrs/go/internal/goroutine"
 
 	"github.com/agatan/ktrs/go/internal/sema"
 )
 
-// goid is the current goroutine's id, parsed from the header of its stack trace.
-func goid() uint64 {
-	var buf [40]byte
-	n := runtime.Stack(buf[:], false)
-	const prefix = "goroutine "
-	var id uint64
-	for _, c := range buf[len(prefix):n] {
-		if c < '0' || c > '9' {
-			break
-		}
-		id = id*10 + uint64(c-'0')
-	}
-	return id
-}
+// goid is a key of the current goroutine.
+func goid() uint64 { return goroutine.Key() }
 
 type progressSet struct {
 	mu sync.Mutex
