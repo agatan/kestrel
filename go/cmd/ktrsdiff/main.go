@@ -7,7 +7,7 @@
 //	ktrsdiff mutants [-n N] [-seed S] [dir...]   tokens, trees, AST and navigation of N token-level mutants
 //	ktrsdiff bench [-iters N] [dir...]           single-threaded lexer and parser timing, Rust vs Go
 //	ktrsdiff jvm-bench [-iters N] [-only rust|go] <root>...  full decode of every class of jars/jimages, Rust vs Go
-//	ktrsdiff sema-bench [-iters N] [-n scripts]  the type system on random scripts, Rust vs Go
+//	ktrsdiff sema-bench [-iters N] [-n scripts] [-infer]  the type system (or inference) on random scripts, Rust vs Go
 //	ktrsdiff java-bench [-iters N] [-sources list] <root>...  Java models of every class of the roots (or of the sources), Rust vs Go
 //	ktrsdiff library-bench [-iters N] [<jar>...]  deserialized Kotlin library symbols (default jars: oracle.KotlinLibraryJars), Rust vs Go
 //	ktrsdiff scope-bench [-iters N] [<root>...]   Java facade symbols and member scopes of every class of the roots, Rust vs Go
@@ -318,6 +318,7 @@ func semaBench(args []string) (int, error) {
 	fs := flag.NewFlagSet("sema-bench", flag.ContinueOnError)
 	iters := fs.Int("iters", 5, "timed passes over the scripts")
 	n := fs.Int("n", 500, "number of scripts")
+	infer := fs.Bool("infer", false, "inference scripts (TestInferenceMatchesRust, Kotlin 2.4 features) instead of type system scripts")
 	if err := fs.Parse(args); err != nil {
 		return 2, err
 	}
@@ -333,6 +334,9 @@ func semaBench(args []string) (int, error) {
 	var files, scripts []string
 	for i := range *n {
 		s := oracle.GenerateSemaScript(1_000_003+uint64(i), 6, 40)
+		if *infer {
+			s = oracle.GenerateInferenceScript(1_000_003+uint64(i), 5, 30, "2.4")
+		}
 		f := filepath.Join(dir, fmt.Sprintf("s%d.sema", i))
 		if err := os.WriteFile(f, []byte(s), 0o644); err != nil {
 			return 2, err

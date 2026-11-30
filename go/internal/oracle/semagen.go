@@ -7,6 +7,7 @@ package oracle
 import (
 	"fmt"
 	"math/rand/v2"
+	"sort"
 	"strings"
 )
 
@@ -17,6 +18,11 @@ type semaGen struct {
 	params  []string   // free type parameters
 	vars    []string
 	nParams int
+	// invariantSuperArgs: supertype arguments only use invariant class parameters (no
+	// variance conflicts, which kotlinc rejects and which can make subtyping recurse without
+	// bound).
+	invariantSuperArgs bool
+	variances          map[string]string
 }
 
 type genClass struct {
@@ -33,6 +39,10 @@ func (g *semaGen) line(format string, args ...any) {
 func (g *semaGen) param(variance string) string {
 	g.nParams++
 	name := fmt.Sprintf("P%d", g.nParams)
+	if g.variances == nil {
+		g.variances = map[string]string{}
+	}
+	g.variances[name] = variance
 	g.line("param %s %s", name, variance)
 	return name
 }
@@ -134,6 +144,15 @@ func (g *semaGen) userClasses(n int) {
 func (g *semaGen) superInstance(c genClass, params []string) string {
 	if c.arity == 0 {
 		return c.id
+	}
+	if g.invariantSuperArgs {
+		var invariant []string
+		for _, p := range params {
+			if g.variances[p] == "inv" {
+				invariant = append(invariant, p)
+			}
+		}
+		params = invariant
 	}
 	args := make([]string, c.arity)
 	for i := range args {
@@ -313,5 +332,127 @@ func GenerateSemaScript(seed uint64, classes, queries int) string {
 	}
 	g.userClasses(classes)
 	g.queries(queries)
+	return g.b.String()
+}
+
+// inferQueries adds random call-like inference queries: 1-3 fresh type parameters (random
+// bounds, self types included), argument / receiver / equality / expected type constraints
+// between types over them and arbitrary types, and a return type.
+func (g *semaGen) inferQueries(n int) {
+	for range n {
+		var params []string
+		for range 1 + g.r.IntN(3) {
+			p := g.param(g.variance())
+			switch g.r.IntN(5) {
+			case 0:
+				g.line("bounds %s : %s", p, g.denotable(1, params))
+			case 1:
+				g.line("bounds %s : kotlin/Comparable<#%s>", p, p)
+			case 2:
+				g.line("bounds %s : kotlin/Number", p)
+			}
+			params = append(params, p)
+		}
+		// A satisfiable call: arguments are parameter types with the parameters replaced by
+		// one concrete type each (so that a solution usually exists).
+		satisfiable := g.r.IntN(2) == 0
+		assignment := map[string]string{}
+		for _, p := range params {
+			assignment[p] = [...]string{"kotlin/Int", "kotlin/String", "ilt(1)", "ilt(3000000000)", "kotlin/Number", "kotlin/collections/List<kotlin/Int>",
+				"kotlin/Int?", "test/Color", "kotlin/Nothing", "ft(kotlin/String, kotlin/String?)", g.denotable(2, nil)}[g.r.IntN(11)]
+		}
+		substitute := func(t string) string {
+			// Longest names first: P1 is a prefix of P12.
+			names := append([]string(nil), params...)
+			sort.Slice(names, func(i, j int) bool { return len(names[i]) > len(names[j]) })
+			for _, n := range names {
+				a := assignment[n]
+				// T? of a flexible or nullable assignment: its nullable form.
+				nullable := a + "?"
+				switch {
+				case strings.HasPrefix(a, "ft("):
+					nullable = "ft(kotlin/String?, kotlin/String?)"
+				case strings.HasSuffix(a, "?"):
+					nullable = a
+				}
+				// dnn(T) of a concrete assignment: its non-null form (DNN types only wrap type
+				// parameters and variables).
+				notNull := strings.TrimSuffix(a, "?")
+				if strings.HasPrefix(a, "ft(") {
+					notNull = "kotlin/String"
+				}
+				t = strings.ReplaceAll(t, "dnn(#"+n+")", notNull)
+				t = strings.ReplaceAll(t, "#"+n+"?", nullable)
+				t = strings.ReplaceAll(t, "#"+n, a)
+			}
+			return t
+		}
+		var parts []string
+		for range 1 + g.r.IntN(4) {
+			arg := g.typ(1, nil)
+			if g.r.IntN(4) == 0 {
+				arg = g.typ(1, params)
+			}
+			param := g.typ(1, params)
+			if satisfiable {
+				arg = substitute(param)
+			}
+			if g.r.IntN(3) == 0 {
+				param = "#" + params[g.r.IntN(len(params))]
+				if g.r.IntN(4) == 0 {
+					param += "?"
+				}
+			}
+			switch g.r.IntN(8) {
+			case 0:
+				parts = append(parts, "eq "+param+" "+arg)
+			case 1:
+				parts = append(parts, "recv "+arg+" "+param)
+			case 2:
+				parts = append(parts, "expect "+param+" "+arg)
+			default:
+				parts = append(parts, "sub "+arg+" "+param)
+			}
+		}
+		// Lambdas: a resolved lambda for a (A) -> B parameter, or a lambda with a type variable
+		// as expected type (sometimes with a functional expected type for that variable).
+		for range g.r.IntN(3) {
+			a, b := params[g.r.IntN(len(params))], params[g.r.IntN(len(params))]
+			body := g.typ(1, nil)
+			if satisfiable {
+				body = substitute("#" + b)
+			}
+			if g.r.IntN(2) == 0 {
+				parts = append(parts, fmt.Sprintf("lambda kotlin/Function1<#%s, #%s> #%s #%s %s", a, b, a, b, body))
+			} else {
+				parts = append(parts, fmt.Sprintf("tvlambda #%s %d %s", a, g.r.IntN(2), body))
+				if g.r.IntN(2) == 0 {
+					parts = append(parts, fmt.Sprintf("expect #%s kotlin/Function1<%s, %s>", a, g.typ(2, nil), g.typ(2, nil)))
+				}
+			}
+		}
+		ret := "#" + params[0]
+		if g.r.IntN(2) == 0 {
+			ret = g.typ(1, params)
+		}
+		parts = append(parts, "ret "+ret)
+		g.line("q infer %s ; %s", strings.Join(params, " "), strings.Join(parts, " ; "))
+	}
+}
+
+// GenerateInferenceScript is a random inference script (seeded); language is a
+// `language <version>` line or empty (all features).
+func GenerateInferenceScript(seed uint64, classes, queries int, language string) string {
+	g := &semaGen{r: rand.New(rand.NewPCG(seed, 0x1f3e)), invariantSuperArgs: true}
+	if language != "" {
+		g.line("language %s", language)
+	}
+	g.base()
+	fr := g.param("out")
+	g.line("class kotlin/Function interface abstract %s : kotlin/Any", fr)
+	fp, fr1 := g.param("in"), g.param("out")
+	g.line("class kotlin/Function1 interface abstract %s %s : kotlin/Function<#%s>", fp, fr1, fr1)
+	g.userClasses(classes)
+	g.inferQueries(queries)
 	return g.b.String()
 }

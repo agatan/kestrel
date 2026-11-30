@@ -292,15 +292,26 @@ func (s *semaScript) query(p *semaParser) (string, sema.TypeId, error) {
 			return "", 0, err
 		}
 		return r(c.WithNullability(t, p.word() == "true"))
+	case "infer":
+		rest := p.s[p.pos:]
+		p.pos = len(p.s)
+		text, err := s.infer(rest)
+		return text, 0, err
 	default:
 		return "", 0, fmt.Errorf("unknown query %s", q)
 	}
 }
 
+// debugSemaPanics re-raises panics of queries (debugging).
+var debugSemaPanics = false
+
 // catchQuery runs a query, turning a panic into ok false.
 func (s *semaScript) catchQuery(p *semaParser) (text string, t sema.TypeId, err error, panicked bool) {
 	defer func() {
-		if recover() != nil {
+		if r := recover(); r != nil {
+			if debugSemaPanics {
+				panic(r)
+			}
 			panicked = true
 		}
 	}()
@@ -373,6 +384,14 @@ func RunSemaScript(text string) (string, error) {
 			if !pid.Data().Bounds.Set(b) {
 				return "", fmt.Errorf("bounds of %s set twice", n)
 			}
+		case "language":
+			v := p.word()
+			var major, minor int
+			if _, err := fmt.Sscanf(v, "%d.%d", &major, &minor); err != nil {
+				return "", fmt.Errorf("bad language version %s", v)
+			}
+			version := ts.LanguageVersion{Major: uint8(major), Minor: uint8(minor)}
+			s.env.Features = func(f ts.LanguageFeature) bool { return f.IsEnabledByDefault(version) }
 		case "alias":
 			id := sema.ParseClassId(p.word())
 			p.eat('=')
