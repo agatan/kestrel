@@ -51,8 +51,8 @@ differences, and is at least as fast.
 
 | Path | Role |
 |---|---|
-| `crates/`, `Cargo.toml` | the Rust ktrs. Not modified by the port, except for the oracle crate |
-| `crates/ktrs_oracle` | `ktrs-oracle`: Rust reference dumps (tokens, PSI tree, AST, navigation, raw HIR, `jvm`/`digest-jvm` for classpath roots, `sema` scripts, `java` models of listed classes) and in-process timings (`bench lex/parse/ast/hir`, `bench jvm`, `bench sema`, `bench java`) |
+| `crates/`, `Cargo.toml` | the Rust ktrs. Not modified by the port, except for the oracle crate and the oracle drivers it calls (`ktrs_resolve::calls::script`) |
+| `crates/ktrs_oracle` | `ktrs-oracle`: Rust reference dumps (tokens, PSI tree, AST, navigation, raw HIR, `jvm`/`digest-jvm` for classpath roots, `sema` scripts, `calls` scripts (`ktrs_resolve::calls::script`), `java` models of listed classes) and in-process timings (`bench lex/parse/ast/hir`, `bench jvm`, `bench sema`, `bench java`) |
 | `go/go.mod` | module `github.com/agatan/ktrs/go`, Go 1.27 (`go/mise.toml`) |
 | `go/cmd/ktrs` | the Go `ktrs` binary |
 | `go/cmd/ktrsdiff` | compares Go with Rust: `tokens`, `trees`, `ast`, `nav`, `mutants [-n N] [-seed S]`, `bench [-iters N]` (optional dirs), `jvm-bench [-iters N] [-only rust\|go] <root>...`, `sema-bench`, `java-bench [-iters N] [-sources list] <root>...`, `library-bench [-iters N] [<jar>...]`, `dump <file>` |
@@ -80,6 +80,9 @@ differences, and is at least as fast.
 | `go/internal/resolve/firjava` | the Java facade (`ktrs_resolve/src/java` minus scopes): `JavaClassFinder`, Java class and member symbols (`facade.go`), type conversion, the JSR-305/JSpecify/Android/... annotation qualifiers and signature enhancement (`FirSignatureEnhancement`), predefined JDK enhancements, the library and Java source sessions and providers, the raw-type scope substitutor, JVM descriptors and the `JvmBuiltInsSignatures` tables |
 | `go/internal/resolve/memberscope` | member scopes (`ktrs_resolve/src/scopes/member` and the scope half of `ktrs_resolve/src/java`): declared, use-site, substitution, intersection, delegated and synthesized-`Any` scopes, fake/intersection override copies, the override checkers, the scope provider (`scope(type)`), the Java use-site scope with renamed/erased built-ins, enhancement, annotation and static scopes, JVM-mapped scopes and synthetic properties |
 | `go/internal/resolve/resolver` | the session runtime and header phases (`ktrs_resolve`: `session.rs`, `source_provider.rs`, `type_resolver.rs`, `scopes/{mod,importing}.rs`, `visibility.rs`, `diagnostics.rs`, `phases/{imports,supertypes,sealed,types,annotations}.rs`, `harness.rs`, and of the checkers the factory table, symbol and type renderers): composite providers, `typesystem.Env` over symbols, importing/nested/type-parameter scopes, the type resolver, SUPERTYPES with loop breaking, the constant evaluator, import checks, diagnostics with positioning |
+| `go/internal/resolve/inference` | the constraint system and its completion (`ktrs_resolve/src/inference`) |
+| `go/internal/resolve/towerdata` | tower data (`ktrs_resolve/src/tower_data`): implicit values, local scopes, tower data elements and contexts |
+| `go/internal/resolve/calls` | call resolution (`ktrs_resolve/src/calls`): call infos, atoms, candidates and their factory, the resolution stages (argument mapping and checking, callable references, DSL markers, type variable usages), the tower resolver and its levels, overload conflict resolution (by lambda return type included), the call resolver and qualifiers, completion (PCLA and delegate sessions, the results writer), SAM constructors |
 | `go/internal/rsdebug` | prints Go values like Rust's `{:?}` (and floats like `{}`), for the oracle dumps |
 | `go/internal/oracle` | the differential harness: corpus listing, Rust digests, per-file comparison, benchmarks |
 
@@ -199,6 +202,9 @@ KTRS_JVM_ROOTS=a.jar:dir:lib/modules go test ./internal/oracle -run JVMMatchesRu
 go run ./cmd/ktrsdiff jvm-bench -iters 10 <root>...   # Rust vs Go: full decode of every class file
 KTRS_SEMA_SCRIPTS=5000 go test ./internal/oracle -run SemaMatchesRust -v   # the type system on random scripts
 go run ./cmd/ktrsdiff sema-bench -iters 5 -n 500      # Rust vs Go: the type system scripts
+KTRS_CALL_SCRIPTS=60 go test ./internal/oracle -run CallsMatchRust -v   # call resolution on generated expressions
+KTRS_CALL_SCRIPT=f.calls go test ./internal/oracle -run CallScriptFile -v  # one call script, line by line
+go test ./internal/oracle -run '^$' -bench Calls      # Go side; Rust: ktrs-oracle bench calls 200 f.calls <classpath>...
 go test ./internal/jvm/zip -run MatchesZlib -v        # the inflater against the system libz
 go test ./internal/jvm/scan -fuzz FuzzClass -fuzztime 60s   # also FuzzInflate (zip), FuzzImage (jimage)
 ```
@@ -238,6 +244,11 @@ go test ./internal/jvm/scan -fuzz FuzzClass -fuzztime 60s   # also FuzzInflate (
   in Rust's `{:?}` format (`rsdebug`). Default roots: the compiled fixtures of
   `crates/ktrs_jvm/tests/fixtures` (directory roots), the Kotlin stdlib jar of the Gradle
   distribution and the JDK image; `KTRS_JVM_ROOTS` replaces them.
+- `TestCallsMatchRust` runs generated call scripts on both sides (`ktrs-oracle calls`,
+  `callscript.go`; generator `callgen.go`): 3 scripts of 200 expressions per language version
+  by default (`KTRS_CALL_SCRIPTS`, `KTRS_CALL_SEED`); allocation ids of type variables, stubs
+  and type parameters are normalized. Expressions the Rust driver cannot handle (it panics)
+  are skipped and counted.
 
 ## Measured (2026-11-30, Apple M6, 12 cores, 32 GB; single thread unless noted)
 
@@ -642,8 +653,63 @@ the steady state is the `ktrsdiff bench` column (2 KB per pass).
   is type interning of the sema package. The guard change also moved the header pipeline from
   1.63x to 1.21-1.35x Rust (header + STATUS 1.30x) and the scope benches (java-symbols 1.42 s
   -> 1.12 s, member scopes 2.33 s -> 1.94 s).
-- **Left (Phase 7).** Calls (candidates, towers, overload resolution, `calls/`, 14k lines),
-  body resolution and IMPLICIT_TYPES (`body/`, 15k), DFA (10k), then the body checkers.
+- **Left (Phase 7).** Calls (done in part 2), body resolution and IMPLICIT_TYPES (`body/`,
+  15k), DFA (10k), then the body checkers.
+
+## Phase 7, part 2 result: calls and overload resolution
+
+- **Scope.** `resolve/calls` ports `ktrs_resolve/src/calls` (14.3k Rust lines, 12.6k Go):
+  `FirCallResolver`, the tower resolver (tasks as step queues ordered like
+  `TowerResolveManager`'s priority queue), tower levels and constructor processing, the
+  candidate factory and the resolution stages (`ResolutionStages.kt`,
+  `FirArgumentsToParametersMapper`, `ArgumentCheckingProcessor`, callable reference adaptation,
+  DSL scope and shadowed implicits, type variable usages), the conflict resolvers (equivalent
+  calls, JVM fields, integer operators, `ConeOverloadConflictResolver` with flat signatures and
+  `@OverloadResolutionByLambdaReturnType`), qualifiers, `FirCallCompleter` with
+  `PostponedArgumentsAnalyzer`, the PCLA and delegated-property inference sessions and the
+  completion results writer, SAM constructors. `resolve/towerdata` ports the tower data
+  context; `memberscope` gains `FirUnstableSmartcastTypeScope`. The conversion of call
+  diagnostics to FirErrors (`calls/diagnostics.rs`, `coneDiagnosticToFirDiagnostic`) needs the
+  checker renderers and positioning of body resolution and comes with it; the
+  `ConeCallDiagnostic` model is here.
+- **Oracle.** `ktrs-oracle calls <script> <classpath>...` runs call scripts (Kotlin
+  declarations, then expressions in an s-expression syntax) through the driver of the Rust
+  calls tests (`crates/ktrs_resolve/src/calls/script.rs`, a body resolution stand-in); the Go
+  driver is `oracle/callscript.go`. Per expression the root type, callee and error diagnostics
+  and every nested resolved node are compared. `TestCallsMatchRust` generates expressions over
+  kotlin-stdlib 2.4.21 and a fixed set of declarations (overloads, generics, extension and
+  member functions, lambdas with and without parameters, trailing lambdas, callable references,
+  qualifiers, objects and companions, SAM conversions and constructors, type aliases, DSL
+  markers, visibility, builders with PCLA) with Kotlin 2.2, 2.3 and 2.4 defaults: 36,000
+  expressions (62,438 output lines) identical; a third resolve, the others exercise the error
+  paths (unresolved, ambiguity, inapplicable candidates, wrong receivers, visibility). The
+  driver's own limits (an access without a type, constants with implicit types that need body
+  resolution) make 17% of the expressions panic in Rust; those are skipped and Go panics on
+  none of the others. `TestCallScriptExpectations` checks the cases of the Rust calls unit
+  tests (`testdata/calls/basic.calls`) without the Rust binary.
+- **Deviations from upstream.** None found in this layer: every disagreement during the port
+  was a porting error on the Go side.
+- **Design.** Rust enums with data are flat structs with a kind; candidates, atoms and
+  postponed atoms are pointers (identity as upstream); the completer sees postponed atoms
+  through kind-specific wrappers. Tower steps are generated lazily for expression receivers as
+  for no receiver (most calls stop at an early level) and live in a stack. Measured
+  allocation and time savings: the type checker states of context-level checks are pooled
+  (`EqualTypesCtx`, `IsSubtypeOfCtx`, `IsSubtypeOfTypes`; 12.8 M allocations per bench run);
+  candidate fresh-variable substitutors are not interned (Rust does not intern them either);
+  the not-null type of a type variable is interned once; argument order comparison of
+  equivalent calls allocates nothing; signature specificity comparisons create no constraint
+  system without type parameters and reuse one comparison variable per type parameter (their
+  systems are throwaway, so the result is the same and the substituted types hit the
+  interner); the override checks of `areEquivalentTopLevelCallables`, which compare
+  declarations only, are cached per session (19% of the time: overloads of the same id like
+  `listOf` are compared on every call); constraint systems create their caches on first use.
+- **Speed** (`BenchmarkCalls` / `ktrs-oracle bench calls 200`, three generated scripts, the
+  488 expressions the drivers resolve, declarations built once): Go 23.1-23.6 ms vs Rust
+  20.1-20.3 ms per pass (1.15x), 37.7 MB and 422 k allocations per pass (before the allocation
+  work: 37 ms, 1.84x, 60.5 MB, 776 k). GOGC=off changes the Go time by 1 ms: the rest is CPU,
+  spread over the constraint system, subtyping and type interning (10%).
+- **Left (Phase 7).** Body resolution and IMPLICIT_TYPES (`body/`, 15k), with the FirErrors of
+  call diagnostics; DFA (10k); then the body checkers.
 
 ## Phase 5 (next): name resolution, type checker, and R3
 
