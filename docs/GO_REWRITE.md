@@ -1554,6 +1554,29 @@ Speed: cold `ktrs check`, 5 interleaved runs, part 1 vs part 2: pilot 0.88 / 0.7
 7.22 s), Exposed 1.05 / 1.05 s (CPU 10.91 / 10.95 s): no change beyond noise. Full `ktrs check`
 still identical to the Rust ktrs on 6/6 public projects.
 
+## Phase 11 review fixes
+
+- **Strict collection.** `Suite.Files` returns an error for an unreadable directory, a failed
+  stat or a selection without tests. `TestCheckersConformance` fails when no test ran or when
+  run + failed + skipped differs from the collected count; it refuses to bless with failed tests
+  and rejects an empty or malformed baseline.
+- **Markup configurations.** `{PSI}`-only markers are dropped, `{LT}`-only markers
+  (`Diag.LightTreeOnly`) are matched against the light-tree range of a diagnostic, the others
+  against its PSI-view range. An unmatched diagnostic counts as an FP when the PSI view shows it
+  (the light-tree validity of Go's ranges is not kotlinc's on broken code: scoring every
+  light-tree range adds 87 FP on syntax-error tests).
+- **Directives.** Every `// DIAGNOSTICS:` line applies (`TestCase.DirectiveValues`, items split on
+  spaces and commas); the verdict reads the parsed directives (`verdictOf`), not the file again.
+- **Scoring.** Per case, only the scored factories present in the markup or the diagnostics are
+  matched (it looped over every scored factory).
+- **File facades (R32).** `PackagePartClassNamePrefix` is NameUtils.getPackagePartClassNamePrefix:
+  sanitize (every character but a letter or an ASCII digit becomes `_`), then capitalize or
+  prefix `_` (`1foo.kt` -> `_1fooKt`). `TestPackagePartClassNamePrefix`, and a `1foo.kt` case in
+  `TestConformanceFixCases` that fails without it. The in-memory harness computes facades only
+  when a module has Java sources.
+- **Numbers after the fixes:** FP 7, FN 126, missed-error tests 4, false errors 0 (unchanged);
+  full `ktrs check` identical to the Rust ktrs on 6/6 public projects.
+
 ## Phase 5 (next): name resolution, type checker, and R3
 
 1. Port the rest of `ktrs_resolve` and `ktrs_semantic` on the HIR: part 2 is the Java facade

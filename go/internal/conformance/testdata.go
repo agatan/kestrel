@@ -18,6 +18,9 @@ type Diag struct {
 	Name       string
 	Args       string
 	HasArgs    bool
+	// LightTreeOnly: tagged `{LT}`, a diagnostic of the light-tree configuration only, whose
+	// position is the light tree's. An untagged marker holds in both configurations.
+	LightTreeOnly bool
 }
 
 // TestFile is a file section of a test.
@@ -51,6 +54,17 @@ func (c *TestCase) Directive(name string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// DirectiveValues are the values of every `// NAME: value` line of name, in order.
+func (c *TestCase) DirectiveValues(name string) []string {
+	var out []string
+	for _, d := range c.Directives {
+		if d[0] == name {
+			out = append(out, d[1])
+		}
+	}
+	return out
 }
 
 func (c *TestCase) HasDirective(name string) bool {
@@ -179,8 +193,9 @@ func compareDiags(a, b Diag) int {
 }
 
 type marker struct {
-	name, args string
-	hasArgs    bool
+	name, args    string
+	hasArgs       bool
+	lightTreeOnly bool
 }
 
 // StripMarkup removes the `<!...!>` / `<!>` markup: the clean text and the diagnostics.
@@ -203,7 +218,7 @@ func StripMarkup(text string, file int) (string, []Diag, error) {
 				stack = stack[:len(stack)-1]
 				end := uint32(out.Len())
 				for _, m := range o.markers {
-					diags = append(diags, Diag{File: file, Start: o.start, End: end, Name: m.name, Args: m.args, HasArgs: m.hasArgs})
+					diags = append(diags, Diag{File: file, Start: o.start, End: end, Name: m.name, Args: m.args, HasArgs: m.hasArgs, LightTreeOnly: m.lightTreeOnly})
 				}
 				i += 3
 				continue
@@ -287,21 +302,27 @@ func parseMarkerList(inner string) []marker {
 		}
 		// `{LT}`, `{PSI}`, `{JVM}`, ...: the configurations a diagnostic is reported in. A
 		// released kotlinc parses with the light tree: a diagnostic of the PSI parser only is not
-		// expected.
+		// expected; one of the light tree only is positioned on the light tree.
 		psiOnly := false
 		if i < len(b) && b[i] == '{' {
 			end := len(b)
 			if k := strings.IndexByte(inner[i:], '}'); k >= 0 {
 				end = i + k
 			}
-			n, allPSI := 0, true
+			n, psi, lt := 0, 0, 0
 			for _, t := range strings.Split(inner[i+1:end], ";") {
-				if t = strings.TrimSpace(t); t != "" {
-					n++
-					allPSI = allPSI && t == "PSI"
+				switch t = strings.TrimSpace(t); t {
+				case "":
+					continue
+				case "PSI":
+					psi++
+				case "LT":
+					lt++
 				}
+				n++
 			}
-			psiOnly = n > 0 && allPSI
+			psiOnly = n > 0 && psi == n
+			m.lightTreeOnly = lt > 0 && psi == 0
 			i = min(end+1, len(b))
 		}
 		if !psiOnly {

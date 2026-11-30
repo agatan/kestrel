@@ -6,6 +6,7 @@ package resolver
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 
@@ -85,8 +86,12 @@ func BuildMemoryProject(modules []MemoryModule, cp []string, o HarnessOptions) (
 	p := &MemoryProject{}
 	var sessions []*ResolveSession
 	var moduleSources []*SourceProvider
-	// The file facade classes of each module's Kotlin files (for its and its dependents' Java).
+	// The file facade classes of each module's Kotlin files (for its and its dependents' Java),
+	// computed only when some module has Java sources.
 	facades := make([]map[sema.ClassId][]sema.FileId, len(modules))
+	hasJava := slices.ContainsFunc(modules, func(m MemoryModule) bool {
+		return slices.ContainsFunc(m.Files, func(f MemoryFile) bool { return strings.HasSuffix(f.Name, ".java") })
+	})
 	for mi, m := range modules {
 		var hirs []*hir.File
 		var javaFiles []java.SourceFile
@@ -115,11 +120,13 @@ func BuildMemoryProject(modules []MemoryModule, cp []string, o HarnessOptions) (
 			}
 			hf := rawbuilder.BuildFile(tree, id)
 			hirs = append(hirs, hf)
-			if facades[mi] == nil {
-				facades[mi] = map[sema.ClassId][]sema.FileId{}
+			if hasJava {
+				if facades[mi] == nil {
+					facades[mi] = map[sema.ClassId][]sema.FileId{}
+				}
+				fc := firjava.FileFacadeClassId(tree, hf.Package, f.Name)
+				facades[mi][fc] = append(facades[mi][fc], id)
 			}
-			fc := firjava.FileFacadeClassId(tree, hf.Package, f.Name)
-			facades[mi][fc] = append(facades[mi][fc], id)
 			p.Trees = append(p.Trees, tree)
 			p.FileNames = append(p.FileNames, f.Name)
 		}

@@ -1,6 +1,7 @@
 package conformance
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -29,12 +30,21 @@ func TestMarkup(t *testing.T) {
 			t.Errorf("%+v", d)
 		}
 	}
+	// {PSI}-only markers are dropped; {LT}-only ones are positioned on the light tree.
 	var names []string
-	for _, m := range parseMarkerList(`A{PSI}, B{LT}, C, D{PSI;PSI}, E{JVM}, F("y"){LT}`) {
-		names = append(names, m.name)
+	for _, m := range parseMarkerList(`A{PSI}, B{LT}, C, D{PSI;PSI}, E{JVM}, F("y"){LT}, G{LT;PSI}, H{JVM;LT}`) {
+		names = append(names, fmt.Sprintf("%s:%v", m.name, m.lightTreeOnly))
 	}
-	if !slices.Equal(names, []string{"B", "C", "E", "F"}) {
-		t.Errorf("%v", names)
+	if want := []string{"B:true", "C:false", "E:false", "F:true", "G:false", "H:true"}; !slices.Equal(names, want) {
+		t.Errorf("%v, want %v", names, want)
+	}
+	// Every DIAGNOSTICS line counts.
+	c, err = ParseTest("// DIAGNOSTICS: -A\n// DIAGNOSTICS: -B, +C\nfun f() {}\n", "t.kt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := c.DirectiveValues("DIAGNOSTICS"); !slices.Equal(got, []string{"-A", "-B, +C"}) {
+		t.Errorf("DIAGNOSTICS %q", got)
 	}
 }
 
@@ -59,8 +69,11 @@ func readBaseline(t *testing.T, path string) map[string]int {
 			continue
 		}
 		i := strings.LastIndex(l, " x")
+		if i < 0 {
+			t.Fatalf("%s: malformed line %q", path, l)
+		}
 		n, err := strconv.Atoi(l[i+2:])
-		if i < 0 || err != nil {
+		if err != nil || n <= 0 {
 			t.Fatalf("%s: malformed line %q", path, l)
 		}
 		out[l[:i]] = n
@@ -81,9 +94,20 @@ func TestCheckersConformance(t *testing.T) {
 		t.Fatal(err)
 	}
 	filter := os.Getenv("KTRS_CONFORMANCE_FILTER")
-	files := s.Files(filter)
+	files, err := s.Files(filter)
+	if err != nil {
+		t.Fatal(err)
+	}
 	out := s.Run(files, DefaultJobs())
 	t.Log("\n" + out.Summary())
+	// Every collected test is run, skipped with a reason or failed (a CRASH line); none ran is
+	// a broken environment, not a pass.
+	if out.Run == 0 {
+		t.Fatalf("no test of %d ran", len(files))
+	}
+	if total := out.Run + out.Failed + skippedCount(out); total != len(files) {
+		t.Fatalf("%d tests collected, %d accounted for", len(files), total)
+	}
 	if p := os.Getenv("KTRS_CONFORMANCE_OUT"); p != "" {
 		if err := os.WriteFile(p, []byte(strings.Join(out.Details, "\n")+"\n"+strings.Join(out.Lines, "\n")+"\n"), 0o644); err != nil {
 			t.Fatal(err)
@@ -94,12 +118,18 @@ func TestCheckersConformance(t *testing.T) {
 		if filter != "" {
 			t.Fatal("KTRS_CONFORMANCE_BLESS needs the whole suite (no KTRS_CONFORMANCE_FILTER)")
 		}
+		if out.Failed > 0 {
+			t.Fatalf("%d tests failed: not blessed", out.Failed)
+		}
 		if err := os.WriteFile(basePath, []byte(Baseline(out.Lines)), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		return
 	}
 	base := readBaseline(t, basePath)
+	if len(base) == 0 {
+		t.Fatalf("%s is empty", basePath)
+	}
 	got := map[string]int{}
 	for _, l := range out.Lines {
 		got[l]++
@@ -174,7 +204,11 @@ func TestFixedConformanceLines(t *testing.T) {
 		fixed[l], byFile[path] = true, true
 	}
 	var files []string
-	for _, f := range s.Files("") {
+	all, err := s.Files("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range all {
 		if byFile[displayPath(f)] {
 			files = append(files, f)
 		}
@@ -305,6 +339,16 @@ fun test(s: Sealed) {
     Sealed()
 }
 `,
+		// R32: the file facade of 1foo.kt is _1fooKt (NameUtils.getPackagePartClassNamePrefix).
+		"facadeName.kt": `// FILE: 1foo.kt
+const val X = 1
+// FILE: J.java
+public class J {
+    public static final int Y = _1fooKt.X;
+}
+// FILE: main.kt
+const val Z = J.Y
+`,
 	}
 	dir := t.TempDir()
 	var files []string
@@ -324,5 +368,38 @@ fun test(s: Sealed) {
 	}
 	if t.Failed() {
 		t.Log("\n" + out.Summary())
+	}
+}
+
+func skippedCount(o *Outcome) int {
+	n := 0
+	for _, v := range o.Skipped {
+		n += v
+	}
+	return n
+}
+
+// The verdict comes from the parsed directives of any file section.
+func TestVerdictOf(t *testing.T) {
+	for _, tc := range []struct {
+		src      string
+		hasError bool
+		want     kotlincVerdict
+	}{
+		{"// RUN_PIPELINE_TILL: BACKEND\nfun f() {}\n", false, kotlincAccepts},
+		{"// RUN_PIPELINE_TILL: FRONTEND\nfun f() {}\n", true, kotlincRejects},
+		{"// RUN_PIPELINE_TILL: FRONTEND\nfun f() {}\n", false, kotlincUnmarked},
+		{"// RUN_PIPELINE_TILL: BACKEND\n// IGNORE_FIR_DIAGNOSTICS\nfun f() {}\n", false, kotlincRejects},
+		{"// RUN_PIPELINE_TILL: BACKEND\n// IGNORE_ERRORS\nfun f() {}\n", false, 0},
+		{"// FILE: a.kt\nfun f() {}\n// FILE: b.kt\n// RUN_PIPELINE_TILL: BACKEND\n", false, kotlincAccepts},
+		{"fun f() {}\n", true, 0},
+	} {
+		c, err := ParseTest(tc.src, "t.kt")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := verdictOf(c, tc.hasError); got != tc.want {
+			t.Errorf("%q: %v, want %v", tc.src, got, tc.want)
+		}
 	}
 }

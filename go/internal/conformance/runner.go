@@ -7,7 +7,9 @@ package conformance
 // (RUN_PIPELINE_TILL).
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -82,15 +84,17 @@ func scoredFactories(repo string) ([]string, error) {
 
 // collect lists the test files of dir: the `.fir.kt` variant of a test when it exists, never
 // the other variants (`.ll.kt`, `.reversed.kt`, ...).
-func collect(dir string, out *[]string) {
+func collect(dir string, out *[]string) error {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return
+		return err
 	}
 	for _, e := range entries {
 		p := filepath.Join(dir, e.Name())
 		if e.IsDir() {
-			collect(p, out)
+			if err := collect(p, out); err != nil {
+				return err
+			}
 			continue
 		}
 		name := e.Name()
@@ -99,12 +103,16 @@ func collect(dir string, out *[]string) {
 			continue
 		}
 		fir := filepath.Join(dir, stem+".fir.kt")
-		if _, err := os.Stat(fir); err == nil {
+		switch _, err := os.Stat(fir); {
+		case err == nil:
 			*out = append(*out, fir)
-		} else {
+		case errors.Is(err, fs.ErrNotExist):
 			*out = append(*out, p)
+		default:
+			return err
 		}
 	}
+	return nil
 }
 
 func skipCase(c *TestCase) string {
@@ -187,8 +195,11 @@ func cloneFeatures(m map[string]bool) map[string]bool {
 type actualDiag struct {
 	file       int
 	start, end uint32
-	factory    string
-	message    string
+	// psi: the PSI-view range is valid (start, end); the light-tree range (ltStart, ltEnd) is
+	// valid when lt is.
+	psi, lt          bool
+	ltStart, ltEnd   uint32
+	factory, message string
 }
 
 // caseResult is a run case.
@@ -228,15 +239,22 @@ func NewSuite(repo string) (*Suite, error) {
 	return &Suite{Repo: repo, Root: filepath.Join(kotlin, "compiler/testData/diagnostics"), env: env, features: features, scored: scored}, nil
 }
 
-// Files are the tests of the suite (filter: a substring of the paths to keep, "" all).
-func (s *Suite) Files(filter string) []string {
+// Files are the tests of the suite (filter: a substring of the paths to keep, "" all). An
+// unreadable directory is an error, and so is a selection without tests.
+func (s *Suite) Files(filter string) ([]string, error) {
 	var files []string
-	collect(filepath.Join(s.Root, "tests"), &files)
-	collect(filepath.Join(s.Root, "testsWithStdLib"), &files)
+	for _, d := range []string{"tests", "testsWithStdLib"} {
+		if err := collect(filepath.Join(s.Root, d), &files); err != nil {
+			return nil, fmt.Errorf("collecting the tests: %w", err)
+		}
+	}
 	if filter != "" {
 		files = slices.DeleteFunc(files, func(p string) bool { return !strings.Contains(p, filter) })
 	}
-	return files
+	if len(files) == 0 {
+		return nil, fmt.Errorf("no test under %s matches %q", s.Root, filter)
+	}
+	return files, nil
 }
 
 var upstreamPrefix = regexp.MustCompile(`^.*?compiler/testData/`)
@@ -270,42 +288,28 @@ const (
 	kotlincUnmarked
 )
 
-// verdictOf is kotlinc's verdict of a test (0: none): RUN_PIPELINE_TILL, FRONTEND meaning
-// rejected only when the markup expects an error.
-func verdictOf(text string, markupHasError bool) kotlincVerdict {
-	has := func(name string) bool {
-		for _, l := range strings.Split(text, "\n") {
-			if d, ok := strings.CutPrefix(l, "//"); ok && strings.TrimSpace(d) == name {
-				return true
-			}
-		}
-		return false
-	}
-	if has("IGNORE_ERRORS") {
+// verdictOf is kotlinc's verdict of a test (0: none), from its directives: RUN_PIPELINE_TILL,
+// FRONTEND meaning rejected only when the markup expects an error. markupHasError also counts
+// the error factories DIAGNOSTICS disables (the test hides them, kotlinc still reports them).
+func verdictOf(c *TestCase, markupHasError bool) kotlincVerdict {
+	if c.HasDirective("IGNORE_ERRORS") {
 		return 0
 	}
-	firReportsErrors := has("IGNORE_FIR_DIAGNOSTICS")
-	for _, l := range strings.Split(text, "\n") {
-		d, ok := strings.CutPrefix(l, "//")
-		if !ok {
-			continue
+	v, ok := c.Directive("RUN_PIPELINE_TILL")
+	if !ok {
+		return 0
+	}
+	switch strings.TrimSpace(v) {
+	case "BACKEND":
+		if c.HasDirective("IGNORE_FIR_DIAGNOSTICS") {
+			return kotlincRejects
 		}
-		rest, ok := strings.CutPrefix(strings.TrimLeft(d, " \t"), "RUN_PIPELINE_TILL:")
-		if !ok {
-			continue
+		return kotlincAccepts
+	case "FRONTEND":
+		if markupHasError {
+			return kotlincRejects
 		}
-		switch strings.TrimSpace(rest) {
-		case "BACKEND":
-			if firReportsErrors {
-				return kotlincRejects
-			}
-			return kotlincAccepts
-		case "FRONTEND":
-			if markupHasError {
-				return kotlincRejects
-			}
-			return kotlincUnmarked
-		}
+		return kotlincUnmarked
 	}
 	return 0
 }
@@ -381,6 +385,9 @@ func (s *Suite) score(path string, out *Outcome) {
 	if os.Getenv("KTRS_CONFORMANCE_DUMP") != "" {
 		var b strings.Builder
 		for _, d := range r.actual {
+			if !d.psi {
+				continue
+			}
 			t := c.Files[d.file].Text
 			line := strings.Count(t[:d.start], "\n") + 1
 			fmt.Fprintf(&b, "ACTUAL %s %s:%d %s `%s` %s\n", displayPath(path), c.Files[d.file].Name, line, d.factory, strings.ReplaceAll(t[d.start:d.end], "\n", "\\n"), d.message)
@@ -396,12 +403,6 @@ func (s *Suite) score(path string, out *Outcome) {
 		out.Lines = append(out.Lines, crashLine(path, "internal error: "+r.internalErrors[0]))
 	}
 	scored := func(n string) bool { return slices.Contains(s.scored, n) && !slices.Contains(r.disabled, n) }
-	text, err := os.ReadFile(path)
-	if err != nil {
-		out.Failed++
-		out.Lines = append(out.Lines, crashLine(path, err.Error()))
-		return
-	}
 	isError := func(name string) bool {
 		if name == "SYNTAX" {
 			return true
@@ -410,8 +411,8 @@ func (s *Suite) score(path string, out *Outcome) {
 		return name != "OTHER_ERROR_WITH_REASON" && ok && f.Severity == resolver.FactoryError
 	}
 	markupHasError := slices.ContainsFunc(c.Expected, func(d Diag) bool { return isError(d.Name) }) || slices.ContainsFunc(r.disabled, isError)
-	if v := verdictOf(string(text), markupHasError); v != 0 {
-		rejects := slices.ContainsFunc(r.actual, func(d actualDiag) bool { return strings.HasPrefix(d.message, "error:") })
+	if v := verdictOf(c, markupHasError); v != 0 {
+		rejects := slices.ContainsFunc(r.actual, func(d actualDiag) bool { return d.psi && strings.HasPrefix(d.message, "error:") })
 		key := map[kotlincVerdict]string{kotlincAccepts: "accept", kotlincRejects: "reject", kotlincUnmarked: "unmarked"}[v]
 		ktrs := "accept"
 		if rejects {
@@ -431,26 +432,65 @@ func (s *Suite) score(path string, out *Outcome) {
 		file       int
 		start, end uint32
 	}
-	for _, f := range s.scored {
-		var expected, actual []pos
-		for _, d := range c.Expected {
-			if d.Name == f && scored(f) && !strings.HasSuffix(c.Files[d.File].Name, ".java") {
-				expected = append(expected, pos{d.File, d.Start, d.End})
+	type expectedPos struct {
+		pos
+		lightTree bool
+	}
+	// Per scored factory present in the case: the expected markers and the actual diagnostics.
+	expected := map[string][]expectedPos{}
+	actual := map[string][]actualDiag{}
+	for _, d := range c.Expected {
+		if scored(d.Name) && !strings.HasSuffix(c.Files[d.File].Name, ".java") {
+			expected[d.Name] = append(expected[d.Name], expectedPos{pos{d.File, d.Start, d.End}, d.LightTreeOnly})
+		}
+	}
+	for _, d := range r.actual {
+		if scored(d.factory) {
+			actual[d.factory] = append(actual[d.factory], d)
+		}
+	}
+	factories := make([]string, 0, len(expected)+len(actual))
+	for f := range expected {
+		factories = append(factories, f)
+	}
+	for f := range actual {
+		if _, ok := expected[f]; !ok {
+			factories = append(factories, f)
+		}
+	}
+	slices.Sort(factories)
+	for _, f := range factories {
+		// Multiset matching: kotlinc reports a diagnostic once per reportOn. A `{LT}` marker
+		// matches the light-tree range of a diagnostic, the others its PSI-view range; an
+		// unmatched diagnostic is an FP when the PSI view shows it.
+		candidates := slices.Clone(actual[f])
+		used := make([]bool, len(candidates))
+		var unmatched []pos
+		matched := 0
+		for _, e := range expected[f] {
+			found := false
+			for i, a := range candidates {
+				if used[i] || a.file != e.file {
+					continue
+				}
+				if (e.lightTree && a.lt && a.ltStart == e.start && a.ltEnd == e.end) || (!e.lightTree && a.psi && a.start == e.start && a.end == e.end) {
+					used[i], found = true, true
+					matched++
+					break
+				}
+			}
+			if !found {
+				unmatched = append(unmatched, e.pos)
 			}
 		}
-		for _, d := range r.actual {
-			if d.factory == f && scored(f) {
-				actual = append(actual, pos{d.file, d.start, d.end})
-			}
-		}
-		// Multiset matching: kotlinc reports a diagnostic once per reportOn.
-		unmatched := slices.Clone(expected)
 		var extra []pos
-		for _, a := range actual {
-			if i := slices.Index(unmatched, a); i >= 0 {
-				unmatched = slices.Delete(unmatched, i, i+1)
-			} else {
-				extra = append(extra, a)
+		shown := 0
+		for i, a := range candidates {
+			if a.psi || used[i] {
+				shown++
+			}
+			if !used[i] && a.psi {
+				extra = append(extra, pos{a.file, a.start, a.end})
 			}
 		}
 		st := out.Stats[f]
@@ -458,9 +498,9 @@ func (s *Suite) score(path string, out *Outcome) {
 			st = &Stats{}
 			out.Stats[f] = st
 		}
-		st.Expected += len(expected)
-		st.Actual += len(actual)
-		st.Matched += len(actual) - len(extra)
+		st.Expected += len(expected[f])
+		st.Actual += shown
+		st.Matched += matched
 		line := func(kind string, p pos) {
 			t := c.Files[p.file].Text
 			out.Lines = append(out.Lines, fmt.Sprintf("%s %s %s:%d", kind, f, displayPath(path), p.start))
@@ -529,9 +569,9 @@ func (s *Suite) runCase(path string) (res *caseResult, skip string, err error) {
 	if !below(path, s.Root, "tests/crv") && !below(path, s.Root, "tests/crvFull") && !below(path, s.Root, "tests/controlFlowAnalysis") && !below(path, s.Root, "tests/extraCheckers") {
 		disabled = []string{"UNUSED_EXPRESSION", "UNUSED_LAMBDA_EXPRESSION"}
 	}
-	if v, ok := c.Directive("DIAGNOSTICS"); ok {
-		for _, d := range strings.Fields(v) {
-			d = strings.TrimRight(d, ",")
+	// Every `// DIAGNOSTICS:` line applies, in order ("-A -B", "-A, +B").
+	for _, v := range c.DirectiveValues("DIAGNOSTICS") {
+		for _, d := range strings.FieldsFunc(v, func(r rune) bool { return r == ',' || r == ' ' || r == '\t' }) {
 			if n, ok := strings.CutPrefix(d, "-"); ok {
 				disabled = append(disabled, n)
 			} else if n, ok := strings.CutPrefix(d, "+"); ok {
@@ -705,12 +745,16 @@ func analyze(modules []resolver.MemoryModule, cp []string, settings *checkers.Di
 		if d.Severity == resolver.SeverityError {
 			severity = "error"
 		}
-		// The vendored test data is the ported release's: its positioning strategies.
-		start, end, ok := settings.Range(d, p.Trees[d.File.Idx()], resolver.ViewPsi)
-		if !ok {
+		// Untagged markup is positioned as the PSI view of the vendored test data shows it;
+		// `{LT}` markup on the light tree.
+		tree := p.Trees[d.File.Idx()]
+		start, end, psi := settings.Range(d, tree, resolver.ViewPsi)
+		ltStart, ltEnd, lt := settings.Range(d, tree, resolver.ViewLightTree)
+		if !psi && !lt {
 			continue
 		}
-		actual = append(actual, actualDiag{fi, start, end, d.Factory, severity + ": " + resolver.RenderMessageOrRaw(d.Factory, d.Args)})
+		actual = append(actual, actualDiag{file: fi, start: start, end: end, psi: psi, lt: lt, ltStart: ltStart, ltEnd: ltEnd,
+			factory: d.Factory, message: severity + ": " + resolver.RenderMessageOrRaw(d.Factory, d.Args)})
 	}
 	return actual, internalErrors, nil
 }

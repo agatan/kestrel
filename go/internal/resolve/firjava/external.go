@@ -247,26 +247,39 @@ func (k *KotlinClassesForJava) ConstantValue(id sema.ClassId, name sema.Name) *j
 func (k *KotlinClassesForJava) ModulePackages(string) []sema.FqName { return nil }
 
 // FileFacadeClassId is the JVM file facade class of a Kotlin file (JvmFileClassUtil): the
-// @file:JvmName of the file, else its capitalized file name with a Kt suffix (Main.kt ->
-// MainKt), in the file's package.
+// @file:JvmName of the file, else NameUtils.getPackagePartClassNamePrefix of its file name with
+// a Kt suffix (main.kt -> MainKt, 1foo.kt -> _1fooKt, my-file.kt -> My_fileKt), in the file's
+// package.
 func FileFacadeClassId(tree *syntax.Tree, pkg sema.FqName, fileName string) sema.ClassId {
 	if n, ok := fileJvmName(tree); ok {
 		return sema.TopLevelClassId(pkg, sema.NewName(n))
 	}
-	base := strings.TrimSuffix(filepath.Base(fileName), filepath.Ext(fileName))
-	name := ""
-	if base != "" {
-		r, size := utf8.DecodeRuneInString(base)
-		name = string(unicode.ToUpper(r)) + base[size:]
+	base := filepath.Base(fileName)
+	if i := strings.LastIndexByte(base, '.'); i >= 0 {
+		base = base[:i]
 	}
-	// Non-identifier characters become underscores (PackagePartClassUtils).
-	name = strings.Map(func(r rune) rune {
-		if r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) {
+	return sema.TopLevelClassId(pkg, sema.NewName(PackagePartClassNamePrefix(base)+"Kt"))
+}
+
+// PackagePartClassNamePrefix is NameUtils.getPackagePartClassNamePrefix: the file name sanitized
+// as a Java identifier (every character but a letter or an ASCII digit becomes `_`), then
+// capitalized, or prefixed with `_` when it cannot start a Java identifier ("" -> "_").
+func PackagePartClassNamePrefix(shortFileName string) string {
+	if shortFileName == "" {
+		return "_"
+	}
+	sanitized := strings.Map(func(r rune) rune {
+		if unicode.IsLetter(r) || (r >= '0' && r <= '9') {
 			return r
 		}
 		return '_'
-	}, name)
-	return sema.TopLevelClassId(pkg, sema.NewName(name+"Kt"))
+	}, shortFileName)
+	r, size := utf8.DecodeRuneInString(sanitized)
+	// Character.isJavaIdentifierStart: after sanitizing, a letter or `_` (not a digit).
+	if r == '_' || unicode.IsLetter(r) {
+		return strings.ToUpper(string(r)) + sanitized[size:]
+	}
+	return "_" + sanitized
 }
 
 // fileJvmName is the argument of a @file:JvmName("...") annotation of the file.
