@@ -1,10 +1,12 @@
 //! Parser throughput and allocation benchmark over the `.kt`/`.kts` files under the given
 //! directories (`build` directories skipped), with the allocator of the `ktrs` binary (mimalloc):
-//! `cargo run --release -p ktrs_syntax --example parse_bench -- [--passes N] [--threads N] <dir>...`.
+//! `cargo run --release -p ktrs_syntax --example parse_bench -- [--passes N] [--threads N] [--recycle] <dir>...`.
 //!
 //! Prints the median wall time of one single-threaded and one parallel pass (every file parsed
 //! once, trees dropped), the bytes and allocations of one single-threaded pass, and a digest of
-//! every tree's PSI dump and syntax errors (equal digests: equal trees).
+//! every tree's PSI dump and syntax errors (equal digests: equal trees). With `--recycle` the
+//! measured passes hand every tree back to the thread's parser (`ktrs_syntax::recycle`) instead
+//! of dropping it, as the lint paths do.
 use std::alloc::{GlobalAlloc, Layout};
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
@@ -75,12 +77,14 @@ fn median(mut v: Vec<f64>) -> f64 {
 fn main() {
     let mut passes = 10usize;
     let mut threads = 12usize;
+    let mut recycle = false;
     let mut dirs = Vec::new();
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
             "--passes" => passes = args.next().and_then(|v| v.parse().ok()).expect("--passes N"),
             "--threads" => threads = args.next().and_then(|v| v.parse().ok()).expect("--threads N"),
+            "--recycle" => recycle = true,
             _ => dirs.push(a),
         }
     }
@@ -98,6 +102,7 @@ fn main() {
     let main = std::thread::Builder::new()
         .stack_size(512 << 20)
         .spawn(move || {
+            let done = |t: ktrs_syntax::SyntaxTree| if recycle { ktrs_syntax::recycle(t) } else { drop(t) };
             let mut digest = std::collections::hash_map::DefaultHasher::new();
             let mut nodes = 0usize;
             for (path, text) in &texts {
@@ -110,7 +115,7 @@ fn main() {
             }
             COUNTING.store(true, Ordering::SeqCst);
             for (path, text) in &texts {
-                drop(parse(path, text));
+                done(parse(path, text));
             }
             COUNTING.store(false, Ordering::SeqCst);
             let (ab, ac) = (BYTES.load(Ordering::SeqCst), COUNT.load(Ordering::SeqCst));
@@ -118,7 +123,7 @@ fn main() {
                 .map(|_| {
                     let t0 = Instant::now();
                     for (path, text) in &texts {
-                        drop(parse(path, text));
+                        done(parse(path, text));
                     }
                     t0.elapsed().as_secs_f64() * 1e3
                 })
@@ -126,11 +131,12 @@ fn main() {
             let parallel: Vec<f64> = (0..passes)
                 .map(|_| {
                     let t0 = Instant::now();
-                    pool.install(|| texts.par_iter().for_each(|(path, text)| drop(parse(path, text))));
+                    pool.install(|| texts.par_iter().for_each(|(path, text)| done(parse(path, text))));
                     t0.elapsed().as_secs_f64() * 1e3
                 })
                 .collect();
             println!("files {} bytes {} nodes {} digest {:016x}", texts.len(), bytes, nodes, digest.finish());
+            println!("mode {}", if recycle { "recycle" } else { "drop" });
             println!("single_ms {:.1} parallel{}_ms {:.1} alloc_bytes {} alloc_count {}", median(single), threads, median(parallel), ab, ac);
         })
         .expect("spawn");

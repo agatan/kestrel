@@ -697,7 +697,10 @@ impl<'t> Builder<'t> {
         self.sync_state_cache();
     }
     pub fn pop_eof_limit(&mut self) {
-        self.eof_limits.pop();
+        // The limits below `eof_base` belong to the builders enclosing a lazy-reparse region.
+        if self.eof_limits.len() > self.eof_base {
+            self.eof_limits.pop();
+        }
         self.sync_state_cache();
     }
 
@@ -1000,5 +1003,31 @@ impl<'t> Builder<'t> {
             i = p.next;
         }
         debug_assert!(stack.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Builder;
+    use crate::kind::SyntaxKind::BLOCK;
+    use crate::lexer::tokenize;
+
+    /// A pop inside a lazy-reparse region without a limit of its own leaves the limits of the
+    /// enclosing builder alone (the region's builder has an empty stack of its own).
+    #[test]
+    fn pop_in_lazy_region_keeps_enclosing_eof_limit() {
+        let text = "a b";
+        let mut b = Builder::new(text, tokenize(text));
+        b.push_eof_limit(0);
+        assert!(b.eof());
+        let here = b.current_lexeme();
+        b.enter_lazy(here);
+        let m = b.mark();
+        b.pop_eof_limit();
+        b.done(m, BLOCK);
+        b.exit_lazy();
+        assert!(b.eof(), "the enclosing limit still truncates the builder");
+        b.pop_eof_limit();
+        assert!(!b.eof());
     }
 }

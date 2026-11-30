@@ -131,8 +131,8 @@ impl Columns {
         self.errors.sort_by_key(|e| e.0);
     }
 
-    /// Copies of the columns with exact capacities.
-    fn to_exact(&self) -> Columns {
+    /// Copies of the columns with exact capacities; the error messages are moved, not cloned.
+    fn take_exact(&mut self) -> Columns {
         Columns {
             kinds: self.kinds.as_slice().into(),
             starts: self.starts.as_slice().into(),
@@ -140,7 +140,7 @@ impl Columns {
             sizes: self.sizes.as_slice().into(),
             far_parents: self.far_parents.as_slice().into(),
             far_ends: self.far_ends.as_slice().into(),
-            errors: self.errors.as_slice().into(),
+            errors: self.errors.drain(..).collect(),
         }
     }
 }
@@ -149,7 +149,7 @@ impl SyntaxTree {
     /// A tree over `text` with exact-capacity copies of `columns`.
     pub(crate) fn from_columns(text: String, columns: &mut Columns) -> Self {
         columns.sort();
-        SyntaxTree { text, c: columns.to_exact() }
+        SyntaxTree { text, c: columns.take_exact() }
     }
 
     /// Makes `self` the tree of `text` with `columns` (`self`'s previous columns are returned
@@ -168,7 +168,7 @@ impl SyntaxTree {
 
     /// Whether the buffers of this tree are too large to keep for reuse.
     pub(crate) fn is_huge(&self) -> bool {
-        self.c.kinds.capacity() > 1 << 21
+        self.c.kinds.capacity() > 1 << 21 || self.text.capacity() > 1 << 23
     }
 
     #[inline]

@@ -48,12 +48,15 @@ thread_local! {
     static THREAD_PARSER: RefCell<SyntaxParser> = RefCell::new(SyntaxParser::new());
 }
 
-/// Runs `f` with this thread's parser, or with a fresh one while the thread's is in use.
+/// Runs `f` with this thread's parser, or with a fresh one while the thread's is in use or
+/// already destroyed (a parse from another thread-local's destructor).
 fn with_thread_parser<R>(f: impl FnOnce(&mut SyntaxParser) -> R) -> R {
-    THREAD_PARSER.with(|p| match p.try_borrow_mut() {
-        Ok(mut p) => f(&mut p),
-        Err(_) => f(&mut SyntaxParser::new()),
-    })
+    let mut f = Some(f);
+    let done = THREAD_PARSER.try_with(|p| p.try_borrow_mut().ok().map(|mut p| f.take().expect("not run yet")(&mut p)));
+    match done {
+        Ok(Some(r)) => r,
+        Ok(None) | Err(_) => f.take().expect("not run yet")(&mut SyntaxParser::new()),
+    }
 }
 
 /// A parser that keeps its buffers (tokens, markers, productions, node columns) from one parse
@@ -110,5 +113,24 @@ impl SyntaxParser {
         };
         s.trim();
         tree
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SyntaxParser;
+
+    /// A tree whose text has a huge capacity is not kept for reuse.
+    #[test]
+    fn huge_texts_are_not_recycled() {
+        let mut parser = SyntaxParser::new();
+        let mut text = String::with_capacity(64 << 20);
+        text.push_str("fun f() = 1\n");
+        let tree = parser.parse_file(text);
+        parser.recycle(tree);
+        assert!(parser.recycled.is_none());
+        let tree = parser.parse_file(String::from("fun f() = 1\n"));
+        parser.recycle(tree);
+        assert!(parser.recycled.is_some());
     }
 }

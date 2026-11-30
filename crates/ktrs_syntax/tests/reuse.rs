@@ -68,3 +68,29 @@ fn reused_parser_builds_the_trees_of_fresh_parses() {
         .expect("spawn");
     handle.join().expect("reuse test thread");
 }
+
+struct ParsesOnDrop;
+
+impl Drop for ParsesOnDrop {
+    fn drop(&mut self) {
+        let tree = ktrs_syntax::parse_file("fun f() = 1\n");
+        assert_eq!(tree.text(), "fun f() = 1\n");
+        ktrs_syntax::recycle(tree);
+    }
+}
+
+thread_local! {
+    static GUARD: ParsesOnDrop = const { ParsesOnDrop };
+}
+
+/// Parsing from the destructor of a thread-local that outlives the thread's parser (destructors
+/// run in reverse order of registration) uses a fresh parser instead of panicking.
+#[test]
+fn parse_from_thread_local_destructor() {
+    std::thread::spawn(|| {
+        GUARD.with(|_| {});
+        ktrs_syntax::recycle(ktrs_syntax::parse_file("class A\n"));
+    })
+    .join()
+    .expect("thread with a parsing destructor");
+}
