@@ -117,6 +117,8 @@ type Transformer struct {
 	// LambdaContextParameters are the context parameters a lambda takes from its expected
 	// function type (synthetic _ parameters, not part of the lambda's declaration).
 	LambdaContextParameters map[declInBody][]LambdaContextParameter
+	// LambdaAnalyzedReturnTypes are the expected return types lambdas were analyzed with.
+	LambdaAnalyzedReturnTypes map[declInBody]sema.TypeId
 	// MatchingParameterFunctionTypes of the lambdas analyzed so far, by anonymous function.
 	MatchingParameterFunctionTypes map[sema.CallableSymbol]sema.TypeId
 	// TrailingLambdas are the trailing lambda arguments, identified within their body arena.
@@ -170,6 +172,7 @@ func NewTransformer(p *Phase, session sema.SessionId, fileIdx uint32, implicitTy
 		AnalyzedLambdas:                        map[declInBody]struct{}{},
 		TopLevelLambdas:                        map[declInBody]struct{}{},
 		LambdaContextParameters:                map[declInBody][]LambdaContextParameter{},
+		LambdaAnalyzedReturnTypes:              map[declInBody]sema.TypeId{},
 		MatchingParameterFunctionTypes:         map[sema.CallableSymbol]sema.TypeId{},
 		TrailingLambdas:                        map[exprInBody]struct{}{},
 		LocalClassesByHirId:                    map[sema.ClassId][]sema.ClassSymbol{},

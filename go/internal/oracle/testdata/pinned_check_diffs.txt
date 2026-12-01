@@ -211,6 +211,7 @@
 +FUNCTION_CALL_EXPECTED 1098 1101 Error [boo|...]
 +FUNCTION_CALL_EXPECTED 1228 1231 Error [boo|...]
 === R57 compiler/testData/diagnostics/tests/crvFull/contracts/withoutCallsInPlace.kt
++MISSING_DEPENDENCY_CLASS 413 430 Error [StringBuilder]
 +OPT_IN_USAGE_ERROR 201 216 Error [kotlin.contracts.ExperimentalContracts|This declaration needs opt-in. Its usage must be marked with '@kotlin.contracts.ExperimentalContracts' or '@OptIn(kotlin.contracts.ExperimentalContracts::class)']
 === R59 compiler/testData/diagnostics/tests/unsignedTypes/conversions/signedToUnsignedConversionWithExpectedType.kt
 +OPT_IN_USAGE 702 712 Warning [kotlin.ExperimentalUnsignedTypes|This declaration needs opt-in. Its usage should be marked with '@kotlin.ExperimentalUnsignedTypes' or '@OptIn(kotlin.ExperimentalUnsignedTypes::class)']
@@ -332,3 +333,8 @@
 +DEPRECATION_ERROR 232 238 Error [fun <T> MutableList<T>.remove(index: Int): T| Use removeAt(index) instead.]
 === R89 compiler/testData/diagnostics/tests/deprecated/kt82456/deprecatedError.kt
 +DEPRECATION_ERROR 1202 1216 Error [constructor(): CompanionBlock| CompanionBlock.]
+=== R97 compiler/testData/diagnostics/testsWithJsStdLib/dynamicTypes/extensionVars.kt
++UNSUPPORTED - - Error [Dynamic type is only supported in Kotlin JS.]
++UNSUPPORTED - - Error [Dynamic type is only supported in Kotlin JS.]
++UNSUPPORTED 282 285 Error [Dynamic type is only supported in Kotlin JS.]
++UNSUPPORTED 345 348 Error [Dynamic type is only supported in Kotlin JS.]

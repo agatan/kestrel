@@ -370,6 +370,15 @@ func (c *collector) visitDecl(a Arena, id sema.DeclId) {
 		}
 		c.visitParameters(a, k.ValueParameters, valueParameters(), signature != nil, k.IsLambda)
 		c.visitTypeRef(a, k.ReturnType, returnType)
+		// An anonymous function without a declared return type gets a resolved return type ref
+		// with its own source (ImplicitFunctionReturnType).
+		// The type ref of an expected return type the lambda was analyzed with has an
+		// ImplicitTypeRef source, which is not checked; the results writer replaces it when the
+		// final type differs.
+		replaced := k.Resolved == nil || k.Resolved.AnalyzedReturnType == 0 || k.Resolved.AnalyzedReturnType != returnType
+		if _, implicit := a.TypeRef(k.ReturnType).Kind.(*hir.ImplicitTypeRef); implicit && returnType != 0 && replaced {
+			c.visitResolvedTypeRef(a, &hir.TypeRef{Source: decl.Source.WithKind(sema.DImplicitFunctionReturnType), Kind: &hir.ResolvedTypeRef{Type: returnType}, Ty: returnType})
+		}
 		if k.Body != nil {
 			c.visitCode(a, *k.Body)
 		}

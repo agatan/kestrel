@@ -482,6 +482,10 @@ type ResolvedAnonymousFunction struct {
 	FunctionType         sema.TypeId
 	// ImplicitIt: `it` created by resolution (0: none).
 	ImplicitIt DeclId
+	// AnalyzedReturnType is the expected return type the lambda was analyzed with (0: none):
+	// the results writer replaces the return type ref (with the lambda's source) when the final
+	// return type differs from it.
+	AnalyzedReturnType sema.TypeId
 }
 
 // InvocationKind are the EventOccurrencesRange values an invocationKind can take.

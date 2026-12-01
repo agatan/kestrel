@@ -795,6 +795,15 @@ fun f(): <!UNSUPPORTED!>dynamic<!> = <!UNSUPPORTED!>parse<!>()
     else -> 0
 }
 `,
+		// R99: the return type ref the results writer gives a lambda whose return type was not
+		// known at its analysis (`run`'s R), with the lambda's source.
+		"lambdaReturnTypeRef.kt": `// WITH_STDLIB
+fun test(d: <!UNSUPPORTED!>dynamic<!>) {
+    <!UNSUPPORTED!>run<!> <!UNSUPPORTED!>{
+        d!!
+    }<!>
+}
+`,
 	}
 	dir := t.TempDir()
 	var files []string

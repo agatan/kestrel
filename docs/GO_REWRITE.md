@@ -115,6 +115,12 @@ byte for byte. Without the flag, the Go port behaves like kotlinc.
 | R91 | The call upper bound check skips a call with fewer type arguments than type parameters | computeTypeArguments: the parameters past the written arguments get the inferred types (implicit, on the callee) | `TestFixedConformanceLines` (`kt51148.kt`) |
 | R92 | The annotations of a local type alias are not resolved | transformTypeAlias resolves the annotations of a local type alias, its type parameters and expanded type | `TestConformanceFixCases` |
 | R93 | The checkers skip the arguments of an error call that are mapped to no parameter | FirResolvedArgumentListForErrorCall keeps them in `arguments` (CAST_NEVER_SUCCEEDS in a TOO_MANY_ARGUMENTS argument) | `TestConformanceFixCases`; pinned (`nestedStdlibOverloads.kt`) |
+| R94 | The result type of a successful provideDelegate fixes its inner variable allowing semi-fixation to other type variables, so the getValue candidate after it stays applicable (KT-61077) | findResultTypeForInnerVariableIfNeeded uses withTypeVariablesThatAreCountedAsProperTypes with kotlinc's default allowSemiFixationToOtherTypeVariables = false: DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE and UPPER_BOUND_VIOLATED_DEPRECATION_WARNING | `TestConformanceFixCases` (`provideDelegateInnerVariable.kt`), `TestFixedConformanceLines` |
+| R95 | Members of a `dynamic` receiver are resolved in the scope of its upper bound | FirDynamicScope: Any's members first, else a pseudo `name(vararg args: dynamic): dynamic` function (infix, operator) or `var name: dynamic` property; dynamic calls map named arguments positionally (ARGUMENT_PASSED_TWICE), accept any number of type arguments, get lower priority than real members, type untyped lambda parameters as `dynamic`; DYNAMIC_RECEIVER_NOT_ALLOWED and UNSUPPORTED on implicit dynamic type refs | `TestConformanceFixCases` (`dynamicScope.kt`), `TestFixedConformanceLines` |
+| R96 | The `invoke` of a delegate operator found as a property is not completed in the delegate inference session | The completed call expression is passed to the delegate session's processPartiallyResolvedCall and isAnyOfDelegateOperators reads the call's callee name (the getValue property's NOT_FUNCTION_AS_OPERATOR under a provideDelegate) | `TestFixedConformanceLines` (`withInvokes.kt`) |
+| R97 | Implicit type arguments inferred as `dynamic` are not reported | FirDynamicUnsupportedChecker also checks the implicit type arguments of calls (UNSUPPORTED on `if` with a `dynamic` and a Nothing branch) | `TestConformanceFixCases` (`dynamicTypeArgument.kt`); pinned (`extensionVars.kt`) |
+| R98 | COMMA_IN_WHEN_CONDITION_WITHOUT_ARGUMENT has one range | The COMMAS positioning strategy yields every comma after the first one as its own range | `TestConformanceFixCases` (`commaRanges.kt`) |
+| R99 | The implicit return type ref of a lambda is not checked | The checkers visit the resolved return type ref of an anonymous function whose return type was not given by the expected type (ImplicitFunctionReturnType source on the lambda): UNSUPPORTED, MISSING_DEPENDENCY_CLASS | `TestConformanceFixCases` (`lambdaReturnTypeRef.kt`); pinned (`withoutCallsInPlace.kt`, `extensionVars.kt`) |
 
 Upstream check: `TestPSITestData` compares the Go tree with kotlinc's dumps for every file of
 `compiler/psi/psi-impl/testData/psi`. Go matches **680/680** (R3 normalized). The Rust ktrs
@@ -1817,6 +1823,51 @@ candidate fails after a successful provideDelegate for any declared property typ
 
 Speed: cold `ktrs check` of the pilot 0.79 s (unchanged). Full `ktrs check` identical to the Rust
 ktrs on 6/6 public projects.
+
+## Phase 11, part 8 result: FN 16 -> 10
+
+| | FP | FN | Missed-error tests |
+|---|---|---|---|
+| Part 7 | 6 | 16 | 4 |
+| After | 4 | 10 | 3 |
+
+Six kotlinc-following fixes (R94-R99, each with a case that fails without it): the provideDelegate
+result type without semi-fixation (KT-61077, `successfulProvideDelegateLeadsToRedGetValue.kt`
+passes), FirDynamicScope (the 3 FP and the FN of `withInvisibleSynthesized.kt`), the completed
+`invoke` of delegate operators found as properties, UNSUPPORTED on implicit `dynamic` type
+arguments, one range per extra comma, and the implicit return type ref of lambdas.
+
+Remaining, classified:
+
+- Environment or runner limits (kept out of the harness on purpose):
+  - binary module dependencies: 3 missed-error tests and the
+    ABSTRACT_CLASS_MEMBER_NOT_IMPLEMENTED FN of `missingTypeOfParameterInFakeOverride_2.kt`. See
+    part 7: kotlinc's runner compiles every dependency module to class files.
+  - `securityProvider.kt` DEPRECATION FP: FULL_JDK is the JDK 8 that runs the upstream tests; the
+    harness maps it to JDK 21, where the member is deprecated.
+  - `invalidCode.kt` SYNTAX x2 (FN + FP): the error position after a trailing comment at the end
+    of the file is kotlinc's CLI/PSI placement, not a parser gap (part 4).
+- Open, each investigated:
+  - `withInvokes.kt` NOT_FUNCTION_AS_OPERATOR FP. R96 reports the getValue property on `a`;
+    Go also reports the provideDelegate property, which kotlinc never does (also not with a
+    real operator getValue). kotlinc selects the provideDelegate candidate (K2_NOT_FUNCTION_AS_OPERATOR
+    counts as successful) and keeps the original call node; why its receiver carries no
+    ConeNotFunctionAsOperator is not found yet.
+  - `kjkImplicitReturnType.kt` x2: needs deferred return types on enhanced Java members (the
+    member scope's deferred return type is not reachable from the Java facade).
+  - `wrongNullability.kt`: the ExplicitTypeArgumentIfMadeFlexibleSynthetically type attribute.
+  - `RecursivelyIncorrectlyAnnotatedParameter.kt`: the annotation copy of a val/var parameter
+    kept on both parameter and property needs the call diagnostics of the TYPES phase reported
+    twice; Go deduplicates them.
+  - `valueArrayAndOtherDefault.kt` POSITIONED_VALUE_ARGUMENT_FOR_JAVA_ANNOTATION (test10): none
+    of the derived argument mappings explains kotlinc's report.
+  - `returnLabelForBuiltInSuspendAfter.kt`: the CFG of a statement-level `suspend {}` lambda.
+  - `innerInsideNestedSealed.kt` FINAL_SUPERTYPE: kotlinc resolves the redeclared `Node` to the
+    second declaration; Go types carry only a ClassId.
+
+Speed: cold `ktrs check` of the pilot is unchanged (Part 7 and Part 8 binaries side by side,
+1.19-1.23 s each under a machine load of 5-7; 0.79 s on an idle machine in part 7). Full
+`ktrs check` identical to the Rust ktrs on 6/6 public projects.
 
 ## Phase 5 (next): name resolution, type checker, and R3
 

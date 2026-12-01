@@ -787,6 +787,7 @@ func (h callHost) AnalyzeLambda(request calls.LambdaAnalysisRequest) calls.Lambd
 		if request.PCLASession != nil {
 			b.InferenceSession = &calls.InferenceSession{PCLA: request.PCLASession}
 		}
+		b.LambdaAnalyzedReturnTypes[declInBody{b.BodyId, d}] = request.ExpectedReturnType
 		b.resolveAnonymousFunctionBody(e, d, request.ReceiverType, request.ExpectedReturnType)
 		b.InferenceSession = old
 	}

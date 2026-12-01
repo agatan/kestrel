@@ -674,6 +674,7 @@ func (b *Transformer) applyCompletionWrite(w calls.CompletionWrite) {
 					af.Resolved = &hir.ResolvedAnonymousFunction{InlineStatus: hir.InlineStatusUnknown}
 				}
 				af.Resolved.FunctionType = l.FunctionType
+				af.Resolved.AnalyzedReturnType = b.LambdaAnalyzedReturnTypes[declInBody{b.BodyId, k.Decl}]
 			}
 		}
 	case calls.WriteCallableReference:

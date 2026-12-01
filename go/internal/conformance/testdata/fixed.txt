@@ -1,5 +1,6 @@
 FN ANNOTATION_ARGUMENT_MUST_BE_CONST compiler/testData/diagnostics/tests/annotations/cycleAnnotationOnPropertyFieldInsideLocalClass.kt:375
 FN ANNOTATION_ARGUMENT_MUST_BE_CONST compiler/testData/diagnostics/tests/annotations/cycleAnnotationOnPropertyInsideLocalClass.kt:257
+FN ARGUMENT_PASSED_TWICE compiler/testData/diagnostics/tests/dynamicTypes/withInvisibleSynthesized.kt:123
 FN CANNOT_INFER_RECEIVER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/pcla/regresssions/exponentialErrorsInCSInitial.kt:372
 FN CANNOT_INFER_RECEIVER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/pcla/regresssions/exponentialErrorsInCSInitial.kt:414
 FN CANNOT_INFER_RECEIVER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/pcla/stubTypes/stubTypeReceiverRestriction.kt:1124
@@ -7,6 +8,7 @@ FN CANNOT_INFER_RECEIVER_PARAMETER_TYPE compiler/testData/diagnostics/tests/kt49
 FN CAPTURED_MEMBER_VAL_INITIALIZATION compiler/testData/diagnostics/tests/backingField/TopLevelPropertyInitialization.kt:1207
 FN CAPTURED_VAL_INITIALIZATION compiler/testData/diagnostics/tests/backingField/TopLevelPropertyInitialization.kt:2583
 FN CAST_NEVER_SUCCEEDS compiler/testData/diagnostics/testsWithStdLib/coroutines/suspendFunctions.kt:1081
+FN COMMA_IN_WHEN_CONDITION_WITHOUT_ARGUMENT compiler/testData/diagnostics/tests/when/CommaInWhenConditionWithoutArgument.kt:316
 FN CONFLICTING_INHERITED_MEMBERS compiler/testData/diagnostics/tests/overrides/suspendMismatchOnOverride.kt:264
 FN CONFLICTING_INHERITED_MEMBERS compiler/testData/diagnostics/tests/overrides/suspendMismatchOnOverride.kt:408
 FN CONFLICTING_INHERITED_MEMBERS compiler/testData/diagnostics/testsWithStdLib/coroutines/mixingSuspendability.kt:129
@@ -19,6 +21,7 @@ FN CYCLIC_GENERIC_UPPER_BOUND compiler/testData/diagnostics/tests/regressions/it
 FN DATA_CLASS_COPY_VISIBILITY_WILL_BE_CHANGED_WARNING compiler/testData/diagnostics/tests/dataClassNonPublicConstructor/deprecationPhase1_warning.kt:767
 FN DATA_CLASS_INVISIBLE_COPY_USAGE_WARNING compiler/testData/diagnostics/tests/dataClassNonPublicConstructor/deprecationPhase1_warning.kt:830
 FN DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE compiler/testData/diagnostics/tests/delegatedProperty/inference/genericMethods.kt:123
+FN DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE compiler/testData/diagnostics/tests/delegatedProperty/inference/successfulProvideDelegateLeadsToRedGetValue.kt:89
 FN DEPRECATION compiler/testData/diagnostics/tests/testWithModifiedMockJdk/notConsideredMethod.kt:399
 FN DEPRECATION compiler/testData/diagnostics/tests/testsWithJava21/globalExtensionForHiddenInDeclaringMethod.kt:208
 FN DEPRECATION compiler/testData/diagnostics/tests/testsWithJava21/memberExtensionForHiddenInDeclaringMethod.kt:264
@@ -72,6 +75,7 @@ FN MISSING_DEPENDENCY_CLASS compiler/testData/diagnostics/tests/typealias/aliasT
 FN MUST_BE_INITIALIZED compiler/testData/diagnostics/tests/unnamedLocalVariables/unnamedLocalVariables_DisabledOld.kt:603
 FN MUST_BE_INITIALIZED compiler/testData/diagnostics/tests/unnamedLocalVariables/unnamedLocalVariables_DisabledOld.kt:613
 FN NOT_AN_ANNOTATION_CLASS compiler/testData/diagnostics/tests/annotations/AmbigiousAnnotationConstructor.kt:60
+FN NOT_FUNCTION_AS_OPERATOR compiler/testData/diagnostics/tests/delegatedProperty/withInvokes.kt:396
 FN NOT_YET_SUPPORTED_LOCAL_INLINE_FUNCTION compiler/testData/diagnostics/tests/contextParameters/diagnostics/anonymousFunctionsWithModifiers.kt:94
 FN NOT_YET_SUPPORTED_LOCAL_INLINE_FUNCTION compiler/testData/diagnostics/tests/modifiers/anonymousFunctionWithModifiersInStatementPosition.kt:48
 FN NO_CONSTRUCTOR compiler/testData/diagnostics/tests/diagnostics/supertypeInitializedInInterface.kt:135
@@ -157,6 +161,7 @@ FN UNSUPPORTED compiler/testData/diagnostics/tests/inference/annotatedUnderscore
 FN UNSUPPORTED compiler/testData/diagnostics/tests/inference/annotatedUnderscoredTypeArgument.kt:642
 FN UNSUPPORTED compiler/testData/diagnostics/tests/inference/annotatedUnderscoredTypeArgument.kt:668
 FN UNSUPPORTED compiler/testData/diagnostics/tests/inference/annotatedUnderscoredTypeArgument.kt:681
+FN UNSUPPORTED compiler/testData/diagnostics/testsWithStdLib/problems/dynamicVsNothingInIf.kt:334
 FN UNSUPPORTED_CONTEXTUAL_DECLARATION_CALL compiler/testData/diagnostics/tests/contextParameters/contextualFunctionTypeInSignatureWithoutLF.kt:255
 FN UNSUPPORTED_CONTEXTUAL_DECLARATION_CALL compiler/testData/diagnostics/tests/contextParameters/contextualFunctionTypeInSignatureWithoutLF.kt:267
 FN UNSUPPORTED_CONTEXTUAL_DECLARATION_CALL compiler/testData/diagnostics/tests/contextParameters/contextualFunctionTypeInSignatureWithoutLF.kt:283
@@ -164,6 +169,7 @@ FN UNSUPPORTED_CONTEXTUAL_DECLARATION_CALL compiler/testData/diagnostics/tests/c
 FN UNSUPPORTED_CONTEXTUAL_DECLARATION_CALL compiler/testData/diagnostics/tests/contextParameters/invokeWithReceiverAgainstContextFunctionTypeContextDisabled.kt:145
 FN UNSUPPORTED_CONTEXTUAL_DECLARATION_CALL compiler/testData/diagnostics/tests/contextParameters/invokeWithReceiverAgainstContextFunctionTypeContextDisabled.kt:201
 FN UNSUPPORTED_CONTEXTUAL_DECLARATION_CALL compiler/testData/diagnostics/tests/contextParameters/invokeWithReceiverAgainstContextFunctionTypeContextDisabled.kt:229
+FN UPPER_BOUND_VIOLATED_DEPRECATION_WARNING compiler/testData/diagnostics/tests/delegatedProperty/inference/successfulProvideDelegateLeadsToRedGetValue.kt:92
 FN UPPER_BOUND_VIOLATED_DEPRECATION_WARNING compiler/testData/diagnostics/tests/inference/pcla/issues/kt51148.kt:86
 FN USAGE_IS_NOT_INLINABLE compiler/testData/diagnostics/tests/contracts/pos/14UserDefined.kt:1277
 FN USAGE_IS_NOT_INLINABLE compiler/testData/diagnostics/tests/contracts/pos/14UserDefined.kt:1445
@@ -183,7 +189,10 @@ FP EXPOSED_SUPER_CLASS compiler/testData/diagnostics/tests/cyclicHierarchy/kotli
 FP EXPOSED_SUPER_CLASS compiler/testData/diagnostics/tests/cyclicHierarchy/kotlinJavaKotlinCycle.kt:16
 FP EXPOSED_SUPER_INTERFACE compiler/testData/diagnostics/tests/cyclicHierarchy/javaKotlinJavaCycle.kt:15
 FP INITIALIZER_TYPE_MISMATCH compiler/testData/diagnostics/tests/when/whenAndLambdaWithExpectedType.kt:928
+FP INVISIBLE_REFERENCE compiler/testData/diagnostics/tests/dynamicTypes/withInvisibleSynthesized.kt:63
 FP LESS_VISIBLE_TYPE_ACCESS_IN_INLINE_ERROR compiler/testData/diagnostics/tests/inline/exposingPackagePrivateTypeInInternal.kt:225
+FP NAMED_ARGUMENTS_NOT_ALLOWED compiler/testData/diagnostics/tests/dynamicTypes/withInvisibleSynthesized.kt:123
+FP NAMED_ARGUMENTS_NOT_ALLOWED compiler/testData/diagnostics/tests/dynamicTypes/withInvisibleSynthesized.kt:98
 FP RETURN_TYPE_MISMATCH compiler/testData/diagnostics/tests/functionLiterals/return/kt66534.kt:1100
 FP RETURN_TYPE_MISMATCH compiler/testData/diagnostics/tests/functionLiterals/return/kt66534.kt:2138
 FP RETURN_TYPE_MISMATCH compiler/testData/diagnostics/tests/functionLiterals/return/kt66534.kt:2219
@@ -192,3 +201,4 @@ FP TYPEALIAS_EXPANSION_DEPRECATION_ERROR compiler/testData/diagnostics/tests/dep
 FP TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM compiler/testData/diagnostics/tests/annotations/cycleAnnotationOnPropertyFieldInsideLocalClass.kt:147
 FP VIRTUAL_MEMBER_HIDDEN compiler/testData/diagnostics/tests/testsWithJava17/newListMethods.kt:139
 FP VIRTUAL_MEMBER_HIDDEN compiler/testData/diagnostics/tests/testsWithJava17/newListMethods.kt:98
+VERDICT missed-error compiler/testData/diagnostics/tests/delegatedProperty/inference/successfulProvideDelegateLeadsToRedGetValue.kt
