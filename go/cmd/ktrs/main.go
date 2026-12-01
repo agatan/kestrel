@@ -17,6 +17,7 @@ func main() {
 }
 
 func run() int {
+	applyBatchGCPolicy()
 	// KTRS_CPUPROFILE=<file> writes a CPU profile of the run (go tool pprof).
 	if path := os.Getenv("KTRS_CPUPROFILE"); path != "" {
 		f, err := os.Create(path)
