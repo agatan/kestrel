@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"hash"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -47,26 +48,35 @@ func parseKey(s string) (Key, error) {
 	return k, nil
 }
 
-type hasher struct{ h hash.Hash }
+// hasher writes length-prefixed fields; n is the scratch of the prefixes (a local array would
+// escape through the hash.Hash interface on every write).
+type hasher struct {
+	h hash.Hash
+	n [8]byte
+}
 
 func newHasher(domain string) *hasher {
-	h := &hasher{sha256.New()}
+	h := &hasher{h: sha256.New()}
 	h.str(domain)
 	return h
 }
 
 func (h *hasher) bytes(b []byte) *hasher {
-	var n [8]byte
-	binary.LittleEndian.PutUint64(n[:], uint64(len(b)))
-	h.h.Write(n[:])
+	h.u64(uint64(len(b)))
 	h.h.Write(b)
 	return h
 }
-func (h *hasher) str(s string) *hasher { return h.bytes([]byte(s)) }
+
+// str is bytes of s without copying it (the SHA-256 digest is an io.StringWriter).
+func (h *hasher) str(s string) *hasher {
+	h.u64(uint64(len(s)))
+	io.WriteString(h.h, s)
+	return h
+}
+
 func (h *hasher) u64(v uint64) *hasher {
-	var n [8]byte
-	binary.LittleEndian.PutUint64(n[:], v)
-	h.h.Write(n[:])
+	binary.LittleEndian.PutUint64(h.n[:], v)
+	h.h.Write(h.n[:])
 	return h
 }
 func (h *hasher) key(k Key) *hasher { h.h.Write(k[:]); return h }

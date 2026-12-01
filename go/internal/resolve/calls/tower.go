@@ -219,10 +219,12 @@ type towerTask struct {
 	onSuccessfulLevel       *invokeReceiverMode
 	steps                   []step
 	stepsBuf                *[]step // the stepStacks entry steps came from
-	running                 bool
-	names                   *towerDataElementsForName
-	emptyScopes             []scopeKey
-	emptyImplicitReceivers  []uint32
+	// used is the most steps the stack held (popped slots are cleared on release).
+	used                   int
+	running                bool
+	names                  *towerDataElementsForName
+	emptyScopes            []scopeKey
+	emptyImplicitReceivers []uint32
 	// emptyScopesBuf and emptyReceiversBuf back the two lists while they are short.
 	emptyScopesBuf    [4]scopeKey
 	emptyReceiversBuf [4]uint32
@@ -237,6 +239,13 @@ func (t *towerTask) push(s step) {
 		panic("calls: step appended to a running task")
 	}
 	t.steps = append(t.steps, s)
+	t.used = max(t.used, len(t.steps))
+}
+
+// pushNext puts a step in front of the remaining ones of a running task.
+func (t *towerTask) pushNext(s step) {
+	t.steps = append(t.steps, s)
+	t.used = max(t.used, len(t.steps))
 }
 
 // The steps of a running task are a stack (the next step last), so that taking the next step
@@ -350,7 +359,7 @@ func (r *towerResolver) release() {
 	r.ctx.releaseCollectors()
 	for _, t := range r.tasks {
 		steps := t.steps[:cap(t.steps)]
-		clear(steps)
+		clear(steps[:t.used])
 		*t.stepsBuf = steps[:0]
 		t.steps = nil
 		stepStacks.Put(t.stepsBuf)
@@ -394,7 +403,7 @@ func (r *towerResolver) resume(t *towerTask, resumed bool) {
 		case stepNoReceiverRest:
 			if next, after, ok := noReceiverStep(t.names, top.next, top.info, top.skipSynthetics); ok {
 				top.next = after
-				t.steps = append(t.steps, next)
+				t.pushNext(next)
 			} else {
 				t.drop()
 			}
@@ -402,7 +411,7 @@ func (r *towerResolver) resume(t *towerTask, resumed bool) {
 		case stepExpressionReceiverRest:
 			if next, after, ok := expressionReceiverStep(r.ctx.h, t.names, top.next, top.info, top.level.DispatchReceiver, top.group); ok {
 				top.next = after
-				t.steps = append(t.steps, next)
+				t.pushNext(next)
 			} else {
 				t.drop()
 			}
@@ -413,7 +422,7 @@ func (r *towerResolver) resume(t *towerTask, resumed bool) {
 		case stepImplicitReceiverRest:
 			if next, after, ok := implicitReceiverBlockStep(r.ctx.h, t.names, top); ok {
 				top.next = after
-				t.steps = append(t.steps, next)
+				t.pushNext(next)
 			} else {
 				t.drop()
 			}
