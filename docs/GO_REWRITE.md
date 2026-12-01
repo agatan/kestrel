@@ -2438,6 +2438,49 @@ Rust is still 1.34x / 1.47x / 1.17x faster. Allocation cuts at this scale move C
 wall time by 0-4%: the remaining gap is spread over the call resolver's work, with no site above
 4% of objects left.
 
+## "Faster than Rust", part 7 (Phase 13 part 7): contention, GC policy
+
+**Breakdown first** (12 threads, Instruments, the three projects): runtime is about 40% of CPU
+(allocation 18-19%, GC 12-15%, maps 8-10%), the rest is resolution work spread thin. The body
+and checker stage keeps 11-12 cores busy to its end on all three: no straggler file (Exposed
+has one 20 ms dip before the lint), so declaration-level parallelism would buy nothing. The
+largest map group was the comparable-key interners (names, FqNames, ClassIds), whose shards
+took an RWMutex read lock per lookup: a cache line every worker writes.
+
+**Adopted:**
+1. **Lock-free interner lookups.** `sema.Interner` shards are open-addressing (hash, id)
+   tables over the interned keys, read without a lock (ids published after hash, key and
+   value; copy-on-write growth), like the byte-keyed interner. pilot 0.42 -> 0.41 s, Exposed
+   0.68 -> 0.65 s, komga 0.46 -> 0.43 s, RSS down too: lock contention, not hashing, was the
+   cost.
+2. **Lock-free reads** of the alias-constructor and integer-operator tables asked for every
+   candidate (process-wide mutexes before): 1-3%.
+3. **Batch GC policy** (`cmd/ktrs`): unless `GOGC` or `GOMEMLIMIT` is set, GOGC=400 with a soft
+   memory limit of half the physical memory (darwin `hw.memsize`, linux `sysinfo`; elsewhere the
+   defaults). GC cycles 17-20 -> 6; -7-11% wall; peak RSS +40-80% (Exposed 1.8 -> 3.1 GB,
+   komga 1.2 -> 2.1 GB), below the limit. GOGC 800 gains nothing more (pilot 0.42 s, Exposed
+   0.66 s) for much more memory.
+
+**Measured, not adopted:** caching a ClassId's concatenated FqName (no wall change); the
+sync.Map-backed resolver memo is lock-free already (0.4%).
+
+| Cold `ktrs check`, 5 interleaved rounds, medians (machine load 7-8) | Rust | Before (e3e4eb10) | After (9a0a856d) | After, `GOGC=100` (policy off) |
+|---|---|---|---|---|
+| pilot wall / CPU / RSS | 0.35 s / 3.38 s / 668 MB | 0.47 s / 4.75 s / 1,163 MB | **0.41 s / 4.06 s / 1,614 MB** | 0.46 s / 4.67 s / 1,192 MB |
+| pilot allocated / objects / GC cycles | | 2,551 MB / 25.4M / 17 | **2,588 MB / 25.5M / 6** | |
+| Exposed wall / CPU / RSS | 0.49 s / 5.01 s / 903 MB | 0.73 s / 7.81 s / 1,763 MB | **0.65 s / 6.89 s / 3,063 MB** | 0.71 s / 7.65 s / 1,799 MB |
+| Exposed allocated / objects / GC cycles | | 4,268 MB / 46.1M / 19 | **4,239 MB / 46.1M / 6** | |
+| komga wall / CPU / RSS | 0.42 s / 3.77 s / 696 MB | 0.49 s / 5.04 s / 1,173 MB | **0.45 s / 4.33 s / 2,132 MB** | 0.47 s / 4.79 s / 1,184 MB |
+| komga allocated / objects / GC cycles | | 3,287 MB / 27.0M / 20 | **3,267 MB / 27.1M / 6** | |
+
+Rust is still faster: 1.17x (pilot), 1.33x (Exposed), 1.07x (komga; 0.43 s in a quieter run,
+1.02x). **What is left:** body resolution and checkers, CPU-bound on all cores with no
+straggler: allocation (19% of CPU; no site above 4% of objects), GC marking of the larger
+heap (scanObject/scanSpan ~10%), maps spread over member scopes, memo tables and expression
+side tables (0.1-0.5% each), and the call resolver's own work at about 1.5x Rust per thread.
+Reaching Rust needs either per-thread work far below Rust's (new algorithms in call
+resolution) or a memory model without per-object allocation, both larger than this round.
+
 ## Phase 5 (next): name resolution, type checker, and R3
 
 1. Port the rest of `ktrs_resolve` and `ktrs_semantic` on the HIR: part 2 is the Java facade
