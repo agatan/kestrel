@@ -109,6 +109,8 @@ type FileBodies struct {
 	// it reaches stageDone.
 	stage atomic.Uint32
 	done  chan struct{}
+	// body: the pipelined phase resolves the file's bodies (not only its implicit types).
+	body bool
 }
 
 type recordedCheckerDiagnostics struct {

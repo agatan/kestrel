@@ -158,33 +158,44 @@ const (
 
 type pipelineState struct {
 	after func(sema.FileId)
-	mu    sync.Mutex
+	// implicitLeft counts the files whose IMPLICIT_TYPES has not run; implicitDone is closed when
+	// it reaches 0. after (the checkers) reads the implicit types of any file, so it runs only
+	// from then on: files resolved before wait in ready.
+	implicitLeft atomic.Int64
+	implicitDone chan struct{}
+	ready        []sema.FileId
+	mu           sync.Mutex
 	// failures are the files whose resolution panicked.
 	failures []FileFailure
-	// resolvedAhead are the files a consumer resolved ahead of the workers (AwaitFile) whose
-	// after has not run.
-	resolvedAhead []sema.FileId
 }
 
-// RunPipelined is RunFor (parallel) where the worker that resolves the bodies of a file runs
-// after on it right away, while other files are still being resolved: after may read the
-// resolved bodies of other files, through AwaitFile first. beforeBody runs between
-// IMPLICIT_TYPES and BODY_RESOLVE. after runs once for every file of a selected session, also
-// for a file whose resolution failed (see Timings.Failures).
+// RunPipelined is RunFor (parallel) where one worker runs IMPLICIT_TYPES and BODY_RESOLVE of a
+// file and then after on it, while other files are still being resolved: after may read the
+// resolved bodies of other files, through AwaitFile first. beforeBody runs between STATUS and
+// the rest. after runs once for every file of a selected session, also for a file whose
+// resolution failed (see Timings.Failures).
 func RunPipelined(p *Phase, body func(sema.SessionId) bool, beforeBody func(), after func(sema.FileId)) Timings {
-	t := RunFor(p, true, func(sema.SessionId) bool { return false })
+	var t Timings
+	t0 := time.Now()
+	resolver.RunStatusPhase(p.R)
+	t.Status = time.Since(t0)
 	beforeBody()
 	t2 := time.Now()
-	var files []fileRef
-	for _, f := range allFiles(p.R) {
-		if body(f.session) {
-			files = append(files, f)
-			fb := p.fileBodies(p.fileId(f))
-			fb.done = make(chan struct{})
-			fb.stage.Store(stagePending)
-		}
+	// IMPLICIT_TYPES and BODY_RESOLVE run per file on one worker, without a barrier between
+	// them: implicit types of other files are computed on demand (ReturnType), as within the
+	// IMPLICIT_TYPES phase itself.
+	files := allFiles(p.R)
+	for _, f := range files {
+		fb := p.fileBodies(p.fileId(f))
+		fb.done = make(chan struct{})
+		fb.body = body(f.session)
+		fb.stage.Store(stagePending)
 	}
-	pl := &pipelineState{after: after, failures: t.Failures}
+	pl := &pipelineState{after: after, implicitDone: make(chan struct{})}
+	pl.implicitLeft.Store(int64(len(files)))
+	if len(files) == 0 {
+		close(pl.implicitDone)
+	}
 	if !p.pipeline.CompareAndSwap(nil, pl) {
 		panic("body: nested RunPipelined")
 	}
@@ -199,8 +210,11 @@ func RunPipelined(p *Phase, body func(sema.SessionId) bool, beforeBody func(), a
 				}
 				i := next.Add(1) - 1
 				if i >= int64(len(files)) {
-					// A file resolved ahead by this worker's last after is queued before
-					// popAhead runs again: the loop only ends with none left.
+					// Every file is claimed: the implicit types are all done once the claims
+					// finish, then the checkers waiting in ready run. A file resolved ahead by
+					// this worker's last after is queued before popAhead runs again: the loop
+					// only ends with none left.
+					<-pl.implicitDone
 					if f, ok := pl.popAhead(); ok {
 						after(f)
 						continue
@@ -208,11 +222,11 @@ func RunPipelined(p *Phase, body func(sema.SessionId) bool, beforeBody func(), a
 					return
 				}
 				id := p.fileId(files[i])
-				if !p.fileBodies(id).stage.CompareAndSwap(stagePending, stageRunning) {
+				fb := p.fileBodies(id)
+				if !fb.stage.CompareAndSwap(stagePending, stageRunning) {
 					continue // resolved ahead; after runs where it was resolved
 				}
 				p.resolvePipelined(pl, files[i])
-				after(id)
 			}
 		})
 	}
@@ -226,26 +240,43 @@ func RunPipelined(p *Phase, body func(sema.SessionId) bool, beforeBody func(), a
 
 func (p *Phase) fileId(f fileRef) sema.FileId { return p.R.Session(f.session).File(f.idx).Id }
 
+// resolvePipelined runs IMPLICIT_TYPES and, for a file of a selected session, BODY_RESOLVE.
 func (p *Phase) resolvePipelined(pl *pipelineState, f fileRef) {
-	if x := resolveFileGuarded(p, f, false); x != nil {
-		pl.mu.Lock()
-		pl.failures = append(pl.failures, *x)
-		pl.mu.Unlock()
-	}
 	fb := p.fileBodies(p.fileId(f))
+	x := resolveFileGuarded(p, f, true)
+	if pl.implicitLeft.Add(-1) == 0 {
+		close(pl.implicitDone)
+	}
+	if x == nil && fb.body {
+		x = resolveFileGuarded(p, f, false)
+	}
+	pl.mu.Lock()
+	if x != nil {
+		pl.failures = append(pl.failures, *x)
+	}
+	if fb.body {
+		pl.ready = append(pl.ready, p.fileId(f))
+	}
+	pl.mu.Unlock()
 	fb.stage.Store(stageDone)
 	close(fb.done)
 }
 
+// popAhead is a resolved file whose checkers have not run, once every implicit type is done.
 func (pl *pipelineState) popAhead() (sema.FileId, bool) {
+	select {
+	case <-pl.implicitDone:
+	default:
+		return 0, false
+	}
 	pl.mu.Lock()
 	defer pl.mu.Unlock()
-	n := len(pl.resolvedAhead)
+	n := len(pl.ready)
 	if n == 0 {
 		return 0, false
 	}
-	f := pl.resolvedAhead[n-1]
-	pl.resolvedAhead = pl.resolvedAhead[:n-1]
+	f := pl.ready[n-1]
+	pl.ready = pl.ready[:n-1]
 	return f, true
 }
 
@@ -267,9 +298,6 @@ func (p *Phase) AwaitFile(file sema.FileId) {
 		if fb.stage.CompareAndSwap(stagePending, stageRunning) {
 			session, idx := p.R.FileLoc(file)
 			p.resolvePipelined(pl, fileRef{session: session, idx: idx})
-			pl.mu.Lock()
-			pl.resolvedAhead = append(pl.resolvedAhead, file)
-			pl.mu.Unlock()
 			return
 		}
 	}

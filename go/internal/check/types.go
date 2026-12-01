@@ -139,8 +139,9 @@ func typeCheck(p *project.Project, jdk string, analyze []bool, parsed map[string
 	for i, s := range restricted.Sessions {
 		settings[i] = DiagnosticSettingsOf(&s.Settings)
 	}
-	// The checkers of a file run as soon as its bodies are resolved (body.RunPipelined), with
-	// the diagnostics of the phases before BODY_RESOLVE, all reported by then.
+	// The checkers of a file run once its bodies and every file's implicit types are resolved
+	// (body.RunPipelined), with the diagnostics of the header and STATUS phases, all reported by
+	// then (the resolver's sink gets none later).
 	var header []resolver.Diagnostic
 	var pipeline *checkers.FilePipeline
 	b := body.RunPipelined(phase, func(s sema.SessionId) bool { return analyzed[s] }, func() {
