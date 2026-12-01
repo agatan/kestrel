@@ -25,6 +25,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"sync/atomic"
 	"syscall"
 	"unicode/utf8"
 
@@ -86,6 +87,14 @@ type Image struct {
 	modules                                     []module
 	moduleByName                                map[string]int
 	packageModule                               map[string]int
+	// descriptors are the parsed Module attributes by module index (ModuleDescriptor; nil:
+	// not parsed yet).
+	descriptors []atomic.Pointer[moduleDescriptor]
+}
+
+type moduleDescriptor struct {
+	attr *classfile.ModuleAttribute
+	err  error
 }
 
 func (im *Image) bad(reason string) error {
@@ -221,6 +230,7 @@ func (im *Image) buildIndex() error {
 		}
 	}
 	im.index = b.Build()
+	im.descriptors = make([]atomic.Pointer[moduleDescriptor], len(im.modules))
 	return nil
 }
 
@@ -419,8 +429,22 @@ func (im *Image) ModuleInfoBytes(mod string) ([]byte, bool, error) {
 	return b, err == nil, err
 }
 
-// ModuleDescriptor is the Module attribute of a module's module-info.class.
+// ModuleDescriptor is the Module attribute of a module's module-info.class, parsed once per
+// module (every class lookup of the JDK asks whether its package is exported).
 func (im *Image) ModuleDescriptor(mod string) (*classfile.ModuleAttribute, error) {
+	m, ok := im.moduleByName[mod]
+	if !ok {
+		return nil, nil
+	}
+	if d := im.descriptors[m].Load(); d != nil {
+		return d.attr, d.err
+	}
+	attr, err := im.parseModuleDescriptor(mod)
+	im.descriptors[m].Store(&moduleDescriptor{attr, err})
+	return attr, err
+}
+
+func (im *Image) parseModuleDescriptor(mod string) (*classfile.ModuleAttribute, error) {
 	b, ok, err := im.ModuleInfoBytes(mod)
 	if err != nil || !ok {
 		return nil, err
