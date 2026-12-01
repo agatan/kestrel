@@ -3,6 +3,7 @@ package inference
 import (
 	"fmt"
 	"slices"
+	"sync"
 
 	"github.com/agatan/ktrs/go/internal/sema"
 	ts "github.com/agatan/ktrs/go/internal/sema/typesystem"
@@ -40,32 +41,35 @@ type injector struct {
 	currentDerivedFromSet                           DerivedFrom
 }
 
-// newInjector is TypeCheckerStateForConstraintInjector(c, position). Injectors are pooled per
-// system (release returns one): every initial constraint needs one, and they nest (fork point
-// branches).
+// injectors are released injectors of any system: every initial constraint needs one, and
+// they nest (fork point branches); most systems live for one candidate, so a per-system pool
+// would allocate one per system.
+var injectors = sync.Pool{New: func() any {
+	h := &injector{}
+	// TypeCheckerStateForConstraintSystem: errors and stubs equal to anything, no DNN/flexible
+	// equality, type variables are not allowed (they go to the constraint system).
+	h.st = ts.NewTypeCheckerState(ts.Context{}, true, true, false, h)
+	h.st.AllowedTypeVariable = false
+	return h
+}}
+
+// newInjector is TypeCheckerStateForConstraintInjector(c, position) (release returns it).
 func newInjector(c *System, position IncorporationConstraintPosition) *injector {
-	var h *injector
-	if n := len(c.freeInjectors); n > 0 {
-		h = c.freeInjectors[n-1]
-		c.freeInjectors = c.freeInjectors[:n-1]
-		st, stacks, branches := h.st, h.forkPointStack[:0], h.forkPointBranchStack[:0]
-		*h = injector{st: st, forkPointStack: stacks, forkPointBranchStack: branches}
-	} else {
-		h = &injector{}
-		// TypeCheckerStateForConstraintSystem: errors and stubs equal to anything, no
-		// DNN/flexible equality, type variables are not allowed (they go to the constraint
-		// system).
-		h.st = ts.NewTypeCheckerState(c.Ctx(), true, true, false, h)
-		h.st.AllowedTypeVariable = false
-	}
+	h := injectors.Get().(*injector)
+	st, stacks, branches := h.st, h.forkPointStack[:0], h.forkPointBranchStack[:0]
+	*h = injector{st: st, forkPointStack: stacks, forkPointBranchStack: branches}
+	h.st.Ctx = c.Ctx()
 	h.c, h.position, h.baseLowerType, h.baseUpperType = c, position, position.Initial.A, position.Initial.B
 	return h
 }
 
-// release returns an injector to its system's pool.
+// release returns an injector to the pool; it holds no reference to its system afterwards.
 func (h *injector) release() {
 	h.possibleNewConstraints, h.forkPointsData, h.currentDerivedFromSet = nil, nil, nil
-	h.c.freeInjectors = append(h.c.freeInjectors, h)
+	clear(h.forkPointStack[:cap(h.forkPointStack)])
+	clear(h.forkPointBranchStack[:cap(h.forkPointBranchStack)])
+	h.c, h.st.Ctx = nil, ts.Context{}
+	injectors.Put(h)
 }
 
 func (h *injector) ctx() ts.Context { return h.st.Ctx }

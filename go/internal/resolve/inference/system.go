@@ -39,8 +39,9 @@ type System struct {
 	// postponedOnlyInputTypesChecks are postponedComputationsAfterAllVariablesAreFixed (the only
 	// computation is the @OnlyInputTypes check of a fixed variable).
 	postponedOnlyInputTypesChecks []onlyInputTypesCheck
-	// freeInjectors is the injector pool (newInjector, release).
-	freeInjectors []*injector
+	// transactionCounts are the constraint counts of the not fixed variables at each open
+	// transaction (a stack: transactions of a system nest).
+	transactionCounts []variableCount
 }
 
 type intersectionCacheEntry struct {
@@ -60,7 +61,8 @@ type Transaction struct {
 	beforeErrorsCount                  int
 	beforeMaxTypeDepth                 int
 	beforeTypeVariablesTransactionSize int
-	beforeConstraintCountByVariables   map[sema.TypeVarId]int
+	// counts are transactionCounts[countsFrom:countsTo] (the counts of the not fixed variables).
+	countsFrom, countsTo               int
 	beforeConstraintsFromAllForks      int
 	beforeHasContradictionInForksCache int8
 }
@@ -208,12 +210,12 @@ func (s *System) transactionRegisterVariable(v sema.TypeVarId) {
 
 // PrepareTransaction is prepareTransaction().
 func (s *System) PrepareTransaction() Transaction {
-	counts := make(map[sema.TypeVarId]int, s.storage.NotFixed.Len())
+	from := len(s.transactionCounts)
 	for i, k := range s.storage.NotFixed.Keys() {
-		counts[k] = s.storage.NotFixed.Values()[i].RawConstraintsCount()
+		s.transactionCounts = append(s.transactionCounts, variableCount{k, s.storage.NotFixed.Values()[i].RawConstraintsCount()})
 	}
 	t := Transaction{s.state, len(s.storage.InitialConstraints), len(s.storage.Errors), s.storage.MaxTypeDepthFromInitialConstraints,
-		len(s.typeVariablesTransaction), counts, len(s.storage.ConstraintsFromAllForkPoints), s.hasContradictionInForks}
+		len(s.typeVariablesTransaction), from, len(s.transactionCounts), len(s.storage.ConstraintsFromAllForkPoints), s.hasContradictionInForks}
 	s.state = stateTransaction
 	return t
 }
@@ -225,7 +227,22 @@ func (s *System) CloseTransaction(t Transaction) {
 	if t.beforeState != stateTransaction {
 		s.typeVariablesTransaction = s.typeVariablesTransaction[:t.beforeTypeVariablesTransactionSize]
 	}
+	s.popTransactionCounts(t)
 	s.state = t.beforeState
+}
+
+// variableCount is the constraint count of a variable when a transaction was prepared.
+type variableCount struct {
+	v     sema.TypeVarId
+	count int
+}
+
+// popTransactionCounts drops the counts of t, the innermost open transaction.
+func (s *System) popTransactionCounts(t Transaction) {
+	if len(s.transactionCounts) != t.countsTo {
+		panic("inference: transactions of a system closed out of order")
+	}
+	s.transactionCounts = s.transactionCounts[:t.countsFrom]
 }
 
 // RollbackTransaction is ConstraintSystemTransaction.rollbackTransaction().
@@ -242,11 +259,19 @@ func (s *System) RollbackTransaction(t Transaction) {
 	s.storage.MaxTypeDepthFromInitialConstraints = t.beforeMaxTypeDepth
 	s.storage.Errors = truncate(s.storage.Errors, t.beforeErrorsCount)
 	s.storage.ConstraintsFromAllForkPoints = truncate(s.storage.ConstraintsFromAllForkPoints, t.beforeConstraintsFromAllForks)
-	for _, v := range s.storage.NotFixed.Values() {
-		if since, ok := t.beforeConstraintCountByVariables[v.TypeVariable]; ok {
-			v.removeLastConstraints(since)
+	counts := s.transactionCounts[t.countsFrom:t.countsTo]
+	for i, v := range s.storage.NotFixed.Values() {
+		// The variables keep their order (later ones are removed above): the count of a
+		// variable is at its index unless one before it was removed meanwhile.
+		j := i
+		if j >= len(counts) || counts[j].v != v.TypeVariable {
+			j = slices.IndexFunc(counts, func(c variableCount) bool { return c.v == v.TypeVariable })
+		}
+		if j >= 0 {
+			v.removeLastConstraints(counts[j].count)
 		}
 	}
+	s.popTransactionCounts(t)
 	s.storage.InitialConstraints = truncate(s.storage.InitialConstraints, t.beforeInitialConstraintCount)
 	s.hasContradictionInForks = t.beforeHasContradictionInForksCache
 	s.typeVariablesTransaction = s.typeVariablesTransaction[:t.beforeTypeVariablesTransactionSize]
