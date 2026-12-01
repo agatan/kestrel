@@ -173,11 +173,15 @@ func FromBytes(path string, data []byte, release uint32) (*Archive, error) {
 		}
 	}
 	var b NameIndexBuilder
-	nameBytes := 0
+	var nameBytes uint64
 	for _, r := range names {
-		nameBytes += int(r.end - r.start)
+		nameBytes += uint64(r.end - r.start)
 	}
-	b.Grow(nameBytes, len(names))
+	// Reserve only within the index's limit (a malformed archive must not size the buffer).
+	if nameBytes > MaxNameBytes {
+		return nil, a.malformed("name index: names exceed 4 GiB")
+	}
+	b.Grow(int(nameBytes), len(names))
 	for i, r := range names {
 		if r.isDir {
 			b.AddDir(string(data[r.start:r.end])) // kept: a copy
