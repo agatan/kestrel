@@ -2355,6 +2355,44 @@ is left is CPU work, spread: body resolution 1.5x Rust single-threaded, the firs
 construction of member scopes and library classes 1.2-2x, the implicit-types barrier (dips to
 3 cores for about 10 ms on komga), and the lint's re-check of settings-dependent files.
 
+## "Faster than Rust", part 5 (Phase 13 part 5): barriers, double work, repeated inflation
+
+1. **No IMPLICIT_TYPES barrier.** One worker runs a file's implicit types and then its bodies
+   while other files are still in IMPLICIT_TYPES (implicit types a body needs are computed on
+   demand, as they already were inside that phase). The checkers cannot follow suit: they read
+   the implicit types of any declaration directly (132 `ReturnType.Get()` reads; a
+   CONFLICTING_OVERLOADS rendering of another file's function showed `fun entries():` without
+   its type in the parallel run), so they start once every file's implicit types are done;
+   resolved files wait in a queue, not on a worker. komga 0.51 -> 0.48 s.
+2. **The typed lint reruns only settings-dependent checker calls.** Checker calls are numbered
+   in visiting order; the type check's run notes the call of every diagnostic and the calls that
+   took a branch the default settings would not (an `-opt-in` marker, an older compiler). The
+   lint's default-settings output reruns only those calls (a call runs as recorded until such a
+   branch) and splices their diagnostics in call order. Validated against a full default run on
+   every patched file of the six projects (151 on Exposed, 4 on ktor-openapi-tools): identical.
+   Exposed CPU 8.41 -> 8.13 s.
+3. **Library classes inflated once.** A Java class of a jar was inflated three times (the
+   library provider's Kotlin-or-Java check, the Java header, the Java members); jar reads go
+   through a process-wide table of the 1,024 entries read last. About 1-2% wall.
+
+| Cold `ktrs check`, 5 interleaved rounds, medians (machine load 4-6) | Rust | Before (ae051824) | After (aa791f89) | After, `GOGC=200` (reference) |
+|---|---|---|---|---|
+| pilot wall / CPU / RSS | 0.35 s / 3.37 s / 672 MB | 0.50 s / 5.02 s / 1,237 MB | **0.49 s / 4.98 s / 1,210 MB** | 0.45 s / 4.57 s / 1,400 MB |
+| pilot allocated / objects / GC cycles | | 2,693 MB / 27.2M / 17 | **2,709 MB / 27.1M / 16** | |
+| Exposed wall / CPU / RSS | 0.48 s / 5.00 s / 891 MB | 0.79 s / 8.55 s / 1,856 MB | **0.76 s / 8.14 s / 1,838 MB** | 0.71 s / 7.59 s / 2,367 MB |
+| Exposed allocated / objects / GC cycles | | 4,673 MB / 52.5M / 18 | **4,584 MB / 50.2M / 19** | |
+| komga wall / CPU / RSS | 0.42 s / 3.82 s / 702 MB | 0.51 s / 5.25 s / 1,225 MB | **0.49 s / 5.08 s / 1,213 MB** | 0.46 s / 4.67 s / 1,656 MB |
+| komga allocated / objects / GC cycles | | 3,430 MB / 28.4M / 20 | **3,409 MB / 28.4M / 20** | |
+
+Rust is still 1.40x (pilot), 1.58x (Exposed), 1.17x (komga) faster. **Where the gap is now**
+(per phase, Go vs Rust): the header phases are faster than Rust's (pilot imports 1.6 vs 17 ms,
+supertypes 8 vs 15 ms; the background library loads), the typed lint is too on Exposed (40 vs
+55 ms); the gap is the body, implicit and checker work (pilot 320 vs 222 ms, Exposed 575 vs
+334 ms, komga 322 vs 260 ms) and the parse + HIR build (15 vs 4 ms on the pilot, now sharing
+the cores with the library prefetch). Single-threaded, a third of Go's time is allocation and
+GC (16% each) plus maps (9%), spread over many sites; the rest is call resolution at 1.5x
+Rust with no single hot spot left. `GOGC=200` closes 6-10% for 15-35% more RSS (not adopted).
+
 ## Phase 5 (next): name resolution, type checker, and R3
 
 1. Port the rest of `ktrs_resolve` and `ktrs_semantic` on the HIR: part 2 is the Java facade
