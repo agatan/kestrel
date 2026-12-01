@@ -49,15 +49,25 @@ func (s *store[V]) get(id uint32) *V {
 	return &c[id&(chunkSize-1)]
 }
 
-type shard[K comparable] struct {
-	mu sync.RWMutex
-	m  map[K]uint32
+// shard is an open-addressing table of (hash, id) slots over the interner's keys. Lookups take
+// no lock: a slot's id is stored atomically after its hash and after the key and value of the
+// id, and the table grows by copy-on-write; inserts lock the shard.
+type shard struct {
+	mu    sync.Mutex
+	slots atomic.Pointer[[]internSlot]
+	used  int
+}
+
+type internSlot struct {
+	hash uint32
+	id   uint32 // atomic; 0: empty
 }
 
 // Interner hash-conses values by a comparable key: equal keys get the same id.
 type Interner[K comparable, V any] struct {
 	seed   maphash.Seed
-	shards [shards]shard[K]
+	shards [shards]shard
+	keys   store[K]
 	vals   store[V]
 	next   atomic.Uint32
 }
@@ -66,41 +76,73 @@ func NewInterner[K comparable, V any]() *Interner[K, V] {
 	in := &Interner[K, V]{seed: maphash.MakeSeed()}
 	in.next.Store(firstIndex)
 	for i := range in.shards {
-		in.shards[i].m = map[K]uint32{}
+		slots := make([]internSlot, 16)
+		in.shards[i].slots.Store(&slots)
 	}
 	return in
 }
 
+// find looks key (hashed h) up in slots: its id, or 0 and the free slot to use.
+func (in *Interner[K, V]) find(slots []internSlot, h uint32, key K) (uint32, int) {
+	mask := len(slots) - 1
+	for i := int(h) & mask; ; i = (i + 1) & mask {
+		sl := &slots[i]
+		id := atomic.LoadUint32(&sl.id)
+		if id == 0 {
+			return 0, i
+		}
+		if sl.hash == h && *in.keys.get(id) == key {
+			return id, i
+		}
+	}
+}
+
 // Intern returns the id of key, creating its value with mk on a miss.
 func (in *Interner[K, V]) Intern(key K, mk func() V) uint32 {
-	sh := &in.shards[maphash.Comparable(in.seed, key)&shardMask]
-	sh.mu.RLock()
-	id, ok := sh.m[key]
-	sh.mu.RUnlock()
-	if ok {
+	h64 := maphash.Comparable(in.seed, key)
+	sh, h := &in.shards[h64&shardMask], uint32(h64>>32)
+	if id, _ := in.find(*sh.slots.Load(), h, key); id != 0 {
 		return id
 	}
 	sh.mu.Lock()
 	defer sh.mu.Unlock()
-	if id, ok := sh.m[key]; ok {
+	slots := *sh.slots.Load()
+	id, slot := in.find(slots, h, key)
+	if id != 0 {
 		return id
 	}
 	id = in.next.Add(1) - 1
 	if id >= maxChunks*chunkSize {
 		panic("sema: interner id overflow")
 	}
+	*in.keys.slot(id) = key
 	*in.vals.slot(id) = mk()
-	sh.m[key] = id
+	sl := &slots[slot]
+	sl.hash = h
+	atomic.StoreUint32(&sl.id, id)
+	if sh.used++; sh.used*4 >= len(slots)*3 {
+		grown := make([]internSlot, 2*len(slots))
+		mask := len(grown) - 1
+		for _, x := range slots {
+			if x.id == 0 {
+				continue
+			}
+			i := int(x.hash) & mask
+			for grown[i].id != 0 {
+				i = (i + 1) & mask
+			}
+			grown[i] = x
+		}
+		sh.slots.Store(&grown)
+	}
 	return id
 }
 
 // Lookup is the id of key, if interned.
 func (in *Interner[K, V]) Lookup(key K) (uint32, bool) {
-	sh := &in.shards[maphash.Comparable(in.seed, key)&shardMask]
-	sh.mu.RLock()
-	id, ok := sh.m[key]
-	sh.mu.RUnlock()
-	return id, ok
+	h64 := maphash.Comparable(in.seed, key)
+	id, _ := in.find(*in.shards[h64&shardMask].slots.Load(), uint32(h64>>32), key)
+	return id, id != 0
 }
 
 func (in *Interner[K, V]) Get(id uint32) *V { return in.vals.get(id) }
