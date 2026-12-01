@@ -1051,9 +1051,9 @@ func allPlainArguments(info *CallInfo) bool {
 // certainArgumentMismatch: an argument of c certainly does not fit its parameter, so
 // CheckArguments would make c inapplicable (an argument type mismatch). Only the plainest case
 // is decided: a plain argument expression (not a smart cast) of a class type, a non-vararg
-// parameter of a class type that no conversion applies to (no function or SAM type, not Any;
-// the argument not Nothing), and no supertype of the argument (all class types) has the
-// parameter's class (type arguments do not matter then). Anything else is left to
+// parameter of a class type that no conversion applies to (no function or SAM type, not Any or
+// NonError; the argument not Nothing), and no supertype of the argument (all class types) has
+// the parameter's class (type arguments do not matter then). Anything else is left to
 // CheckArguments.
 func certainArgumentMismatch(h Host, c *Candidate) bool {
 	if c.ExpectedContextParameterCountForInvoke > 0 || c.CallInfo.Name == sema.KnownInvoke {
@@ -1080,7 +1080,10 @@ func certainArgumentMismatch(h Host, c *Candidate) bool {
 		if expected.Kind() == sema.KFlexible && !ts.IsRaw(expected) {
 			expected = x.FullyExpandedType(x.UpperBoundIfFlexible(expected))
 		}
-		if expected.Kind() != sema.KClass || x.IsSomeFunctionType(expected) || expected.ClassId() == sema.StandardClassIDs().Any {
+		// Any and NonError accept arguments by a special rule of the subtype checker, not by a
+		// supertype of their class (isSubtypeOfForSingleClassifierType).
+		if expected.Kind() != sema.KClass || x.IsSomeFunctionType(expected) || expected.ClassId() == sema.StandardClassIDs().Any ||
+			expected.ClassId() == sema.StandardClassIDs().NonError {
 			continue
 		}
 		supers, ok := c.CallInfo.fastRejects.supertypeClasses(x, a.ResolvedType(h))
