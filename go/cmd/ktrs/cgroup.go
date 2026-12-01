@@ -65,10 +65,18 @@ func (h cgroupHierarchy) limit(read func(string) ([]byte, error)) (uint64, bool,
 				limit, limited = l, true
 			}
 		}
-		if dir == h.mount || !strings.HasPrefix(dir, h.mount+"/") {
+		if dir == h.mount || !underDir(dir, h.mount) {
 			return limit, limited, nil
 		}
 	}
+}
+
+// underDir: dir is strictly below parent (any directory is below `/`).
+func underDir(dir, parent string) bool {
+	if parent == "/" {
+		return dir != "/" && strings.HasPrefix(dir, "/")
+	}
+	return strings.HasPrefix(dir, parent+"/")
 }
 
 // cgroupMount is a mount of a cgroup hierarchy: the hierarchy directory mounted (root) and
@@ -132,13 +140,18 @@ func cgroupHierarchies(selfCgroup, mountinfo string) (out []cgroupHierarchy, com
 // chooseCgroupMount picks the mount through which the cgroup path p is reached with the most
 // ancestors visible: among the mounts whose root contains p, the one with the shortest root (the
 // hierarchy root `/` when it is mounted). The cgroup's directory is p's part below that root,
-// cleaned first, so `..` cannot leave the mount. false: no mount contains p (the limit is
-// unknown).
+// cleaned first, so `..` cannot leave the mount. A mount whose root lies outside the cgroup
+// namespace (`/..`) is skipped. false: no usable mount contains p (the limit is unknown).
 func chooseCgroupMount(mounts []cgroupMount, p string) (cgroupMount, string, bool) {
 	p = path.Clean("/" + p)
 	var best cgroupMount
 	bestRoot, bestDir, found := "", "", false
 	for _, m := range mounts {
+		if hasDotDot(m.root) {
+			// A root outside the reader's cgroup namespace (`/..`, `/../..`): which ancestor it
+			// is cannot be told, so the mount is not usable.
+			continue
+		}
 		root := path.Clean("/" + m.root)
 		var rel string
 		switch {
@@ -156,6 +169,16 @@ func chooseCgroupMount(mounts []cgroupMount, p string) (cgroupMount, string, boo
 		}
 	}
 	return best, bestDir, found
+}
+
+// hasDotDot: some element of the slash-separated path p is `..`.
+func hasDotDot(p string) bool {
+	for _, e := range strings.Split(p, "/") {
+		if e == ".." {
+			return true
+		}
+	}
+	return false
 }
 
 // unescapeMountinfo decodes the octal escapes (\040 space, \011 tab, \012 newline, \134

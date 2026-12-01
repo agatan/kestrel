@@ -152,6 +152,18 @@ func TestCgroupMemoryLimit(t *testing.T) {
 			ok: false,
 		},
 		{
+			name: "a hierarchy mounted at / is walked to its root", self: "0::/a/b\n",
+			mounts: "30 23 0:26 / / rw - cgroup2 cgroup2 rw\n",
+			files:  map[string]string{"/a/b/memory.max": "max", "/a/memory.max": "1073741824", "/memory.max": "max"},
+			limit:  1 << 30, limited: true, ok: true,
+		},
+		{
+			name: "a root outside the namespace is unknown", self: "0::/\n",
+			mounts: "30 23 0:26 /.. /sys/fs/cgroup rw - cgroup2 cgroup2 rw\n",
+			files:  map[string]string{"/sys/fs/cgroup/memory.max": "1073741824"},
+			ok:     false,
+		},
+		{
 			name: "a path outside every mounted root is unknown", self: "0::/other\n",
 			mounts: "30 23 0:26 /docker/abc /sys/fs/cgroup rw - cgroup2 cgroup2 rw\n",
 			files:  map[string]string{"/sys/fs/cgroup/memory.max": "1073741824"},
