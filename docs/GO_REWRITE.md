@@ -2481,6 +2481,60 @@ side tables (0.1-0.5% each), and the call resolver's own work at about 1.5x Rust
 Reaching Rust needs either per-thread work far below Rust's (new algorithms in call
 resolution) or a memory model without per-object allocation, both larger than this round.
 
+## "Faster than Rust", part 8 (Phase 13 part 8): slabs, hot maps, constraint bypass
+
+**Part 7 review fixes first:** the batch GC policy takes the minimum of physical memory and the
+Linux cgroup limit (v2 `memory.max`, then v1 `memory.limit_in_bytes`; `max`, 0, garbage and
+values from 2^62 mean no limit) and turns itself off for an implausible size (below 512 MiB or
+above 64 TiB); its test no longer assumes 1 GiB of RAM. The write-only reverse maps of the
+alias-constructor and integer-operator tables are gone.
+
+**Adopted** (each kept only with a measured gain):
+1. **DFA flow slab** (pillar A). `JoinFlow` and the fork of a persistent flow took one
+   `MutableFlow` from the heap per call; the analyzer now carves them from 128-flow chunks it
+   owns. Exposed objects 46.1M -> 45.3M, wall 0.65 -> 0.64 s.
+2. **Cache hasher buffer.** `io.WriteString` on the SHA-256 digest fell back to `[]byte(s)`
+   (the digest is no `io.StringWriter`), one allocation per ABI-key token; strings now go
+   through a reused buffer. pilot 25.27M -> 24.97M objects, Exposed 45.34M -> 45.02M.
+
+**Measured or analyzed, not adopted:**
+- **Expression qualifiers as a dense slice** (pillar C; `callHost.ExprKind`, the largest single
+  map site at 0.5% of CPU): identical wall and CPU on all three projects (within noise), so
+  reverted. The remaining hot maps are 0.1-0.4% each; replacing them one by one cannot reach
+  the gap.
+- **Constraint-system bypass for non-generic single candidates** (pillar B): not exact. A
+  candidate's `addInitialSubtypeConstraint` also runs `updateAllowedTypeDepth`, and a nested
+  candidate's storage, with its initial constraints, is merged into the outer system during
+  completion; skipping the system changes what the outer system sees, which a depth check on
+  the candidate alone cannot rule out. (Part 2's skip of certainly inapplicable candidates is
+  the exact subset.)
+- **Worker-local subtype cache** (pillar B): subtyping is about 5% of single-thread CPU, mostly
+  inside inference with fresh type variables that never repeat; a pure (sub, super) cache
+  reaches at most about 1%.
+- **(Receiver type, name) candidate cache / lazy member scopes** (pillar B): member scopes are
+  memoized per class already; their map lookups are 0.2-0.4% of CPU each, the bound of any
+  further cache.
+
+| Cold `ktrs check`, 10 interleaved rounds, medians (machine load 3-6) | Rust | Before (a083f6dd) | After (2fc34d57) |
+|---|---|---|---|
+| pilot wall / CPU / RSS | 0.36 s / 3.38 s / 682 MB | 0.41 s / 4.08 s / 1,664 MB | **0.41 s / 4.04 s / 1,693 MB** |
+| pilot allocated / objects / GC cycles | | 2,593 MB / 25.7M / 6 | **2,605 MB / 25.0M / 6** |
+| Exposed wall / CPU / RSS | 0.49 s / 5.01 s / 898 MB | 0.65 s / 6.86 s / 3,124 MB | **0.64 s / 6.75 s / 2,700 MB** |
+| Exposed allocated / objects / GC cycles | | 4,273 MB / 46.2M / 7 | **4,266 MB / 45.0M / 6** |
+| komga wall / CPU / RSS | 0.42 s / 3.79 s / 688 MB | 0.43 s / 4.29 s / 1,841 MB | **0.42 s / 4.23 s / 1,881 MB** |
+| komga allocated / objects / GC cycles | | 3,279 MB / 27.0M / 7 | **3,297 MB / 26.6M / 6** |
+
+(Peak RSS varies by +-500 MB between runs under the GC policy; the RSS columns are within it.)
+
+**Result:** komga is at Rust parity (0.42 s, 1.00x); pilot 1.14x and Exposed 1.31x are not.
+The targets (pilot < 0.35 s, Exposed < 0.49 s) were not reached. The CPU gap (pilot +0.66 s,
+Exposed +1.74 s of CPU) has no concentrated site left: no allocation site above 4% of objects,
+no map above 0.5% of CPU, GC at 3.5-4% of CPU under the policy. Closing it needs per-thread
+work in call resolution well below Rust's (fewer candidates reaching a constraint system, by an
+exact pre-check that also accounts for the outer system), or a memory model without per-object
+allocation for the resolution structures (candidates, constraint storages, tower levels in
+per-file arenas), both rewrites, not tuning.
+
 ## Phase 5 (next): name resolution, type checker, and R3
 
 1. Port the rest of `ktrs_resolve` and `ktrs_semantic` on the HIR: part 2 is the Java facade
