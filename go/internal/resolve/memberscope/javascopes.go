@@ -23,6 +23,7 @@ import (
 type scopeEnvJavaSession struct {
 	env      Env
 	settings *firjava.LanguageSettings
+	javaCtx  ts.Context // firjava.NewJavaContext(this), built once
 }
 
 func (s *scopeEnvJavaSession) ClassSymbol(id sema.ClassId) (sema.ClassSymbol, bool) {
@@ -40,6 +41,7 @@ func (s *scopeEnvJavaSession) ClassAnnotations(id sema.ClassId) ([]sema.Annotati
 	return as, true
 }
 func (s *scopeEnvJavaSession) TypeEnv() ts.Env                     { return s.env }
+func (s *scopeEnvJavaSession) JavaContext() ts.Context             { return s.javaCtx }
 func (s *scopeEnvJavaSession) Settings() *firjava.LanguageSettings { return s.settings }
 
 // javaScopeCaches are the Java scope caches of one scope session (JAVA_USE_SITE,
@@ -53,7 +55,9 @@ type javaScopeCaches struct {
 
 func (ss *ScopeSession) enhancedStorage() *firjava.EnhancedSymbolsStorage {
 	ss.java.once.Do(func() {
-		ss.java.storage = firjava.NewEnhancedSymbolsStorage(&scopeEnvJavaSession{env: ss.Env, settings: firjava.NewLanguageSettings(ss.Env.LanguageVersion())})
+		js := &scopeEnvJavaSession{env: ss.Env, settings: firjava.NewLanguageSettings(ss.Env.LanguageVersion())}
+		js.javaCtx = firjava.NewJavaContext(js)
+		ss.java.storage = firjava.NewEnhancedSymbolsStorage(js)
 	})
 	return ss.java.storage
 }

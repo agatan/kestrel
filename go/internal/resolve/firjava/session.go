@@ -101,7 +101,20 @@ type Session interface {
 // javaAwareEnv is a session's Env that knows about Java class headers in progress.
 type javaAwareEnv struct{ s Session }
 
-func javaContext(s Session) ts.Context { return ts.NewContext(javaAwareEnv{s}) }
+// javaContext is the type context of Java code in s: the one s keeps (JavaContextHolder), or a
+// new one (boxing the env allocates).
+func javaContext(s Session) ts.Context {
+	if h, ok := s.(JavaContextHolder); ok {
+		return h.JavaContext()
+	}
+	return NewJavaContext(s)
+}
+
+// NewJavaContext is the type context of Java code in s.
+func NewJavaContext(s Session) ts.Context { return ts.NewContext(javaAwareEnv{s}) }
+
+// JavaContextHolder is a session that keeps its Java type context (NewJavaContext, built once).
+type JavaContextHolder interface{ JavaContext() ts.Context }
 
 func (e javaAwareEnv) ClassInfo(c sema.ClassId) (ts.ClassInfo, bool) {
 	return e.s.TypeEnv().ClassInfo(c)
@@ -143,11 +156,16 @@ type LibrarySession struct {
 	providers atomic.Pointer[providers.Composite]
 	settings  *LanguageSettings
 	cache     *ts.CorrespondingSupertypesCache
+	javaCtx   ts.Context
 }
 
 func NewLibrarySession(settings *LanguageSettings) *LibrarySession {
-	return &LibrarySession{settings: settings, cache: ts.NewCorrespondingSupertypesCache()}
+	s := &LibrarySession{settings: settings, cache: ts.NewCorrespondingSupertypesCache()}
+	s.javaCtx = NewJavaContext(s)
+	return s
 }
+
+func (s *LibrarySession) JavaContext() ts.Context { return s.javaCtx }
 
 // Bind binds the providers in lookup order. It panics when called twice.
 func (s *LibrarySession) Bind(ps providers.Composite) {
