@@ -16,9 +16,8 @@ type aliasConstructorKey struct {
 }
 
 var aliasConstructors struct {
-	mu      sync.Mutex
-	cache   map[aliasConstructorKey]sema.CallableSymbol
-	aliasOf map[sema.CallableSymbol]sema.ClassSymbol
+	mu    sync.Mutex
+	cache map[aliasConstructorKey]sema.CallableSymbol
 }
 
 // typeAliasOfConstructor is the type alias of a type alias constructor (0: none).
@@ -30,7 +29,8 @@ func typeAliasOfConstructor(s sema.CallableSymbol) sema.ClassSymbol {
 	return 0
 }
 
-// aliasOfConstructor is aliasConstructors.aliasOf for lock-free reads.
+// aliasOfConstructor is the type alias of each constructor copied by typeAliasConstructor (read
+// lock-free, written under aliasConstructors.mu).
 var aliasOfConstructor sema.DenseTable[sema.CallableSymbol, sema.ClassSymbol]
 
 // typeAliasConstructor is the constructor of alias copied from the constructor of its expanded
@@ -116,13 +116,12 @@ func typeAliasConstructor(h Host, alias sema.ClassSymbol, constructor sema.Calla
 	aliasConstructors.mu.Lock()
 	defer aliasConstructors.mu.Unlock()
 	if aliasConstructors.cache == nil {
-		aliasConstructors.cache, aliasConstructors.aliasOf = map[aliasConstructorKey]sema.CallableSymbol{}, map[sema.CallableSymbol]sema.ClassSymbol{}
+		aliasConstructors.cache = map[aliasConstructorKey]sema.CallableSymbol{}
 	}
 	if existing, ok := aliasConstructors.cache[key]; ok {
 		return existing, true
 	}
 	aliasConstructors.cache[key] = copied
-	aliasConstructors.aliasOf[copied] = alias
 	aliasOfConstructor.Set(copied, &alias)
 	return copied, true
 }

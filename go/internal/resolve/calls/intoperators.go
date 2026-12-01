@@ -29,9 +29,7 @@ type scopeKeyUnsigned struct {
 }
 
 var integerOperators struct {
-	mu sync.Mutex
-	// wrapped: wrapper -> (original, isUnsigned) (originalForWrappedIntegerOperator).
-	wrapped  map[sema.CallableSymbol]wrappedOperator
+	mu       sync.Mutex
 	wrappers map[wrappedOperator]sema.CallableSymbol
 	scopes   map[scopeKeyUnsigned]memberscope.TypeScope
 }
@@ -44,8 +42,8 @@ func originalForWrappedIntegerOperator(s sema.CallableSymbol) sema.CallableSymbo
 	return 0
 }
 
-// wrappedOperators is integerOperators.wrapped for lock-free reads (they happen for every
-// candidate), written under the mutex.
+// wrappedOperators are the wrapper -> (original, isUnsigned) pairs, read lock-free for every
+// candidate and written under integerOperators.mu.
 var wrappedOperators sema.DenseTable[sema.CallableSymbol, wrappedOperator]
 
 // isWrappedIntegerOperator is isWrappedIntegerOperator().
@@ -131,13 +129,12 @@ func (s *integerConstantOperatorScope_) wrapIntOperator(original sema.CallableSy
 	})
 	integerOperators.mu.Lock()
 	defer integerOperators.mu.Unlock()
-	if integerOperators.wrapped == nil {
-		integerOperators.wrapped, integerOperators.wrappers = map[sema.CallableSymbol]wrappedOperator{}, map[wrappedOperator]sema.CallableSymbol{}
+	if integerOperators.wrappers == nil {
+		integerOperators.wrappers = map[wrappedOperator]sema.CallableSymbol{}
 	}
 	if existing, ok := integerOperators.wrappers[key]; ok {
 		return existing
 	}
-	integerOperators.wrapped[w] = key
 	wrappedOperators.Set(w, &key)
 	integerOperators.wrappers[key] = w
 	return w
