@@ -282,29 +282,26 @@ func EnhancedMemberInfoOf(s sema.CallableSymbol) *EnhancedMemberInfo { return en
 // EnhancedSymbolsStorage is FirEnhancedSymbolsStorage of a use-site session.
 type EnhancedSymbolsStorage struct {
 	Session Session
-	mu      sync.RWMutex
-	cache   map[sema.CallableSymbol]sema.CallableSymbol
+	// cache is member -> enhanced member, read without locks; the first stored wins.
+	cache sema.DenseTable[sema.CallableSymbol, sema.CallableSymbol]
 }
 
 func NewEnhancedSymbolsStorage(s Session) *EnhancedSymbolsStorage {
-	return &EnhancedSymbolsStorage{Session: s, cache: map[sema.CallableSymbol]sema.CallableSymbol{}}
+	return &EnhancedSymbolsStorage{Session: s}
 }
 
 func (st *EnhancedSymbolsStorage) cached(m sema.CallableSymbol) (sema.CallableSymbol, bool) {
-	st.mu.RLock()
-	e, ok := st.cache[m]
-	st.mu.RUnlock()
-	return e, ok
+	if e := st.cache.Get(m); e != nil {
+		return *e, true
+	}
+	return 0, false
 }
 
 func (st *EnhancedSymbolsStorage) store(m, e sema.CallableSymbol) sema.CallableSymbol {
-	st.mu.Lock()
-	defer st.mu.Unlock()
-	if old, ok := st.cache[m]; ok {
-		return old
+	if st.cache.CompareAndSwap(m, nil, &e) {
+		return e
 	}
-	st.cache[m] = e
-	return e
+	return *st.cache.Get(m)
 }
 
 // Enhanced is enhancedFunction / enhancedConstructor / enhancedProperty: the enhanced version

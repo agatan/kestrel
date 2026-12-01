@@ -10,6 +10,7 @@
 #   sig        signature edit of Rule.kt.report (2 measured runs per round: edit, revert)
 # The cache key includes the executable, so warm scenarios start each round with an unmeasured
 # cold run of that binary. Fails on exit codes other than 0/1 (findings).
+# KTRS_BENCH_STDERR=<file> keeps the stderr of the last measured run.
 # KTRS_CHECK_ARGS adds arguments to every `ktrs check` (e.g. --types-only for the type check
 # alone); the Go ktrs keeps its cache in build/ktrs/go-cache.
 # Usage: bench.sh <workload> <scenario> <rounds> <label>=<binary>... (summarize with stats.py)
@@ -23,6 +24,8 @@ measure() { # label binary
   load=$(sysctl -n vm.loadavg | awk '{print $2}')
   /usr/bin/time -l "$2" check "$w" ${KTRS_CHECK_ARGS:-} > "$tmp/out" 2> "$tmp/err"
   rc=$?
+  # KTRS_BENCH_STDERR=<file> keeps the stderr of the last measured run (profiles, debug output).
+  if [ -n "${KTRS_BENCH_STDERR:-}" ]; then cp "$tmp/err" "$KTRS_BENCH_STDERR"; fi
   if [ $rc -gt 1 ]; then
     echo "$1: exit $rc" >&2; tail -20 "$tmp/err" >&2; exit 1
   fi

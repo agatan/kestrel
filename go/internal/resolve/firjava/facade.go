@@ -118,27 +118,12 @@ type MemberInfo struct {
 	IsJavaRecordComponent bool
 }
 
-// sideTable is a process-wide symbol -> data table.
-type sideTable[K comparable, V any] struct {
-	mu sync.RWMutex
-	m  map[K]*V
-}
+// sideTable is a process-wide symbol -> data table, read on hot paths from every goroutine:
+// lock-free reads (sema.DenseTable).
+type sideTable[K ~uint32, V any] struct{ t sema.DenseTable[K, V] }
 
-func (t *sideTable[K, V]) get(k K) *V {
-	t.mu.RLock()
-	v := t.m[k]
-	t.mu.RUnlock()
-	return v
-}
-
-func (t *sideTable[K, V]) insert(k K, v *V) {
-	t.mu.Lock()
-	if t.m == nil {
-		t.m = map[K]*V{}
-	}
-	t.m[k] = v
-	t.mu.Unlock()
-}
+func (t *sideTable[K, V]) get(k K) *V       { return t.t.Get(k) }
+func (t *sideTable[K, V]) insert(k K, v *V) { t.t.Set(k, v) }
 
 var (
 	classInfos  sideTable[sema.ClassSymbol, ClassInfo]

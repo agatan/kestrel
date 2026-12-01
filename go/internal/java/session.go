@@ -120,13 +120,14 @@ type Session struct {
 	src       *sourceSet
 
 	mu            sync.RWMutex
-	binaryEntries map[sema.ClassId]*binaryEntry // nil value: absent
+	// binaryEntries and located are read without locks (a nil entry: absent).
+	binaryEntries sema.DenseTable[sema.ClassId, *binaryEntry]
 	classes       map[sema.ClassId]*Class
 	supertypeIds  map[sema.ClassId][]sema.ClassId
 	// sourceRefs memoizes sourceClass (nil value: not a source class).
 	sourceRefs map[sema.ClassId]*sourceClassRef
 	// located memoizes where the classpath finds top-level classes (locatedRoot).
-	located map[sema.ClassId]locatedClass
+	located sema.DenseTable[sema.ClassId, locatedClass]
 	// sourceSupertypes are the computed supertypes of source classes (complete answers only).
 	sourceSupertypes map[sema.ClassId][]ClassifierType
 	typeUse          map[sema.ClassId]bool
@@ -143,11 +144,9 @@ func NewSession(cp *classpath.Classpath, sources []SourceFile, external External
 		classpath:        cp,
 		external:         external,
 		src:              newSourceSet(sources),
-		binaryEntries:    map[sema.ClassId]*binaryEntry{},
 		classes:          map[sema.ClassId]*Class{},
 		supertypeIds:     map[sema.ClassId][]sema.ClassId{},
 		sourceSupertypes: map[sema.ClassId][]ClassifierType{},
-		located:          map[sema.ClassId]locatedClass{},
 		sourceRefs:       map[sema.ClassId]*sourceClassRef{},
 		typeUse:          map[sema.ClassId]bool{},
 		sourceConstants:  map[constantKey]*Constant{},
@@ -336,19 +335,17 @@ func (s *Session) HasPackage(fq sema.FqName) (bool, error) {
 
 // binaryEntry is readBinaryJavaClass up to the header, memoized (nil: no such class).
 func (s *Session) binaryEntry(id sema.ClassId) (*binaryEntry, error) {
-	s.mu.RLock()
-	e, ok := s.binaryEntries[id]
-	s.mu.RUnlock()
-	if ok {
-		return e, nil
+	if p := s.binaryEntries.Get(id); p != nil {
+		return *p, nil
 	}
 	e, err := s.readBinaryEntry(id)
 	if err != nil {
 		return nil, err
 	}
-	s.mu.Lock()
-	s.binaryEntries[id] = e
-	s.mu.Unlock()
+	// A racing read of the same class is equivalent; the first stored is kept.
+	if !s.binaryEntries.CompareAndSwap(id, nil, &e) {
+		return *s.binaryEntries.Get(id), nil
+	}
 	return e, nil
 }
 
@@ -449,18 +446,14 @@ func (s *Session) sharedEntry(root int, id sema.ClassId, read func() (*sharedEnt
 // class here), as ClassExists probes it.
 func (s *Session) locatedRoot(id sema.ClassId) (classpath.RootKey, bool, error) {
 	if _, nested := id.Outer(); !nested && strings.IndexByte(id.ShortName().String(), '$') < 0 {
-		s.mu.RLock()
-		l, ok := s.located[id]
-		s.mu.RUnlock()
-		if !ok {
-			r, found := s.classpath.Locate(topLevelClassPath(id))
-			if found {
-				l = locatedClass{s.classpath.RootKey(r), true}
-			}
-			s.mu.Lock()
-			s.located[id] = l
-			s.mu.Unlock()
+		if p := s.located.Get(id); p != nil {
+			return p.root, p.found, nil
 		}
+		var l locatedClass
+		if r, found := s.classpath.Locate(topLevelClassPath(id)); found {
+			l = locatedClass{s.classpath.RootKey(r), true}
+		}
+		s.located.CompareAndSwap(id, nil, &l)
 		return l.root, l.found, nil
 	}
 	e, err := s.binaryEntry(id)

@@ -107,7 +107,10 @@ func (in *Interner[K, V]) Get(id uint32) *V { return in.vals.get(id) }
 
 // BytesInterner hash-conses values by a byte encoding. Each shard is an open-addressing
 // table of 16-byte slots (hash, id, key offset and length) over an append-only key arena:
-// one hash per lookup, and an insert allocates nothing but its value's own data.
+// one hash per lookup, and an insert allocates nothing but its value's own data. Lookups of
+// interned keys take no lock: a slot's id is stored atomically after its other fields, the
+// table grows by copy-on-write, and key chunks are never resized; a miss is confirmed under
+// the shard lock.
 type BytesInterner[V any] struct {
 	seed   maphash.Seed
 	shards [shards]bytesShard
@@ -116,33 +119,43 @@ type BytesInterner[V any] struct {
 }
 
 type bytesSlot struct {
-	hash, id, chunk, off, n uint32 // id 0: empty
+	hash, id, chunk, off, n uint32 // id 0: empty (read and written atomically)
 }
 
 // keyChunk is the size of the key arena's chunks: a key is written once and never moved.
 const keyChunk = 64 << 10
 
 type bytesShard struct {
-	mu    sync.RWMutex
-	slots []bytesSlot // power-of-two length
+	mu    sync.Mutex
+	slots atomic.Pointer[[]bytesSlot] // power-of-two length
 	used  int
-	keys  [][]byte // chunks; the last one is being filled
+	// keys are the chunks (allocated at their full length, never resized), published with
+	// atomic stores of the list; fill is the used length of the last one (writers only).
+	keys atomic.Pointer[[][]byte]
+	fill int
 }
 
-func (sh *bytesShard) key(sl *bytesSlot) []byte { return sh.keys[sl.chunk][sl.off : sl.off+sl.n] }
+func keyOf(keys [][]byte, sl *bytesSlot) []byte { return keys[sl.chunk][sl.off : sl.off+sl.n] }
 
-// addKey copies key into the arena: (chunk, offset).
+// addKey copies key into the arena: (chunk, offset). Called with the shard lock held.
 func (sh *bytesShard) addKey(key []byte) (uint32, uint32) {
-	last := len(sh.keys) - 1
-	if last < 0 || len(sh.keys[last])+len(key) > cap(sh.keys[last]) {
-		if len(sh.keys) >= 1<<32-1 {
+	var keys [][]byte
+	if p := sh.keys.Load(); p != nil {
+		keys = *p
+	}
+	last := len(keys) - 1
+	if last < 0 || sh.fill+len(key) > len(keys[last]) {
+		if len(keys) >= 1<<32-1 {
 			panic("sema: interner key arena overflow")
 		}
-		sh.keys = append(sh.keys, make([]byte, 0, max(keyChunk, len(key))))
+		keys = append(keys, make([]byte, max(keyChunk, len(key))))
+		sh.keys.Store(&keys)
 		last++
+		sh.fill = 0
 	}
-	off := len(sh.keys[last])
-	sh.keys[last] = append(sh.keys[last], key...)
+	off := sh.fill
+	copy(keys[last][off:], key)
+	sh.fill += len(key)
 	return uint32(last), uint32(off)
 }
 
@@ -150,38 +163,49 @@ func NewBytesInterner[V any]() *BytesInterner[V] {
 	in := &BytesInterner[V]{seed: maphash.MakeSeed()}
 	in.next.Store(firstIndex)
 	for i := range in.shards {
-		in.shards[i].slots = make([]bytesSlot, 64)
+		slots := make([]bytesSlot, 64)
+		in.shards[i].slots.Store(&slots)
 	}
 	return in
 }
 
-func (sh *bytesShard) find(h uint32, key []byte) (uint32, int) {
-	mask := len(sh.slots) - 1
+// find looks key up in slots: its id, or 0 and the free slot to use.
+func (sh *bytesShard) find(slots []bytesSlot, h uint32, key []byte) (uint32, int) {
+	mask := len(slots) - 1
+	var keys [][]byte
 	for i := int(h) & mask; ; i = (i + 1) & mask {
-		sl := &sh.slots[i]
-		if sl.id == 0 {
+		sl := &slots[i]
+		id := atomic.LoadUint32(&sl.id)
+		if id == 0 {
 			return 0, i
 		}
-		if sl.hash == h && int(sl.n) == len(key) && string(sh.key(sl)) == string(key) {
-			return sl.id, i
+		if sl.hash == h && int(sl.n) == len(key) {
+			if keys == nil {
+				keys = *sh.keys.Load()
+			}
+			if string(keyOf(keys, sl)) == string(key) {
+				return id, i
+			}
 		}
 	}
 }
 
+// grow replaces the table by one twice as large. Called with the shard lock held.
 func (sh *bytesShard) grow() {
-	old := sh.slots
-	sh.slots = make([]bytesSlot, 2*len(old))
-	mask := len(sh.slots) - 1
+	old := *sh.slots.Load()
+	slots := make([]bytesSlot, 2*len(old))
+	mask := len(slots) - 1
 	for _, sl := range old {
 		if sl.id == 0 {
 			continue
 		}
 		i := int(sl.hash) & mask
-		for sh.slots[i].id != 0 {
+		for slots[i].id != 0 {
 			i = (i + 1) & mask
 		}
-		sh.slots[i] = sl
+		slots[i] = sl
 	}
+	sh.slots.Store(&slots)
 }
 
 // Intern returns the id of the value encoded by key, creating it with mk on a miss. key is
@@ -190,15 +214,13 @@ func (in *BytesInterner[V]) Intern(key []byte, mk func() V) uint32 {
 	h64 := maphash.Bytes(in.seed, key)
 	sh := &in.shards[h64&shardMask]
 	h := uint32(h64 >> 32)
-	sh.mu.RLock()
-	id, _ := sh.find(h, key)
-	sh.mu.RUnlock()
-	if id != 0 {
+	if id, _ := sh.find(*sh.slots.Load(), h, key); id != 0 {
 		return id
 	}
 	sh.mu.Lock()
 	defer sh.mu.Unlock()
-	id, slot := sh.find(h, key)
+	slots := *sh.slots.Load()
+	id, slot := sh.find(slots, h, key)
 	if id != 0 {
 		return id
 	}
@@ -208,8 +230,10 @@ func (in *BytesInterner[V]) Intern(key []byte, mk func() V) uint32 {
 	}
 	*in.vals.slot(id) = mk()
 	chunk, off := sh.addKey(key)
-	sh.slots[slot] = bytesSlot{h, id, chunk, off, uint32(len(key))}
-	if sh.used++; sh.used*4 >= len(sh.slots)*3 {
+	sl := &slots[slot]
+	sl.hash, sl.chunk, sl.off, sl.n = h, chunk, off, uint32(len(key))
+	atomic.StoreUint32(&sl.id, id)
+	if sh.used++; sh.used*4 >= len(slots)*3 {
 		sh.grow()
 	}
 	return id
