@@ -96,7 +96,7 @@ func CheckFileSettingsIndependent(phase *body.Phase, in FileInput) []resolver.Di
 	}
 	var patch *defaultPatch
 	if dependent && !unattributed && key != def {
-		patch = &defaultPatch{checkers: len(calls.diagnostics), calls: calls.diagnostics, dependent: calls.dependentRuns}
+		patch = &defaultPatch{checkers: len(calls.diagnostics), calls: calls.diagnostics, dependent: calls.dependentRuns, total: calls.seq}
 	}
 	phase.RecordCheckerDiagnostics(file, slices.Clone(ds), patch, validFor...)
 	return ds
@@ -109,6 +109,8 @@ type defaultPatch struct {
 	checkers  int
 	calls     []int32
 	dependent []int32
+	// total is the number of checker calls of the recording run.
+	total int32
 }
 
 // patchedForDefault is the default settings' checker output of a file from a recorded run with
@@ -124,6 +126,11 @@ func patchedForDefault(phase *body.Phase, in FileInput, file sema.FileId) ([]res
 	replay := &callLog{replay: true, only: patch.dependent}
 	in.Settings = DefaultDiagnosticSettings
 	again := checkersOnly(in, JVM, replay)
+	if len(replay.only) != 0 || replay.seq != patch.total {
+		// The replay did not visit the calls of the recording (it cannot, the visit depends on
+		// nothing of the settings; this guards that): the checkers run in full instead.
+		return checkFile(in, JVM, nil), true
+	}
 	rerun := make(map[int32]bool, len(patch.dependent))
 	for _, c := range patch.dependent {
 		rerun[c] = true
