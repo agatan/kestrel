@@ -172,6 +172,16 @@ func NewBytesInterner[V any]() *BytesInterner[V] {
 
 // find looks key up in slots: its id, or 0 and the free slot to use.
 func (sh *bytesShard) find(slots []bytesSlot, h uint32, key []byte) (uint32, int) {
+	return findIn(slots, h, key, sh.loadKeys)
+}
+
+func (sh *bytesShard) loadKeys() [][]byte { return *sh.keys.Load() }
+
+// findIn is find over the key arena directories returned by loadKeys. A slot's key chunk is
+// published before its id, so a directory loaded after the id was read holds the chunk; one
+// loaded for an earlier slot of the probe may not (another goroutine added a chunk and filled
+// a later slot meanwhile): it is reloaded then.
+func findIn(slots []bytesSlot, h uint32, key []byte, loadKeys func() [][]byte) (uint32, int) {
 	mask := len(slots) - 1
 	var keys [][]byte
 	for i := int(h) & mask; ; i = (i + 1) & mask {
@@ -181,8 +191,8 @@ func (sh *bytesShard) find(slots []bytesSlot, h uint32, key []byte) (uint32, int
 			return 0, i
 		}
 		if sl.hash == h && int(sl.n) == len(key) {
-			if keys == nil {
-				keys = *sh.keys.Load()
+			if int(sl.chunk) >= len(keys) {
+				keys = loadKeys()
 			}
 			if string(keyOf(keys, sl)) == string(key) {
 				return id, i
@@ -213,8 +223,11 @@ func (sh *bytesShard) grow() {
 // not retained.
 func (in *BytesInterner[V]) Intern(key []byte, mk func() V) uint32 {
 	h64 := maphash.Bytes(in.seed, key)
-	sh := &in.shards[h64&shardMask]
-	h := uint32(h64 >> 32)
+	return in.internHashed(&in.shards[h64&shardMask], uint32(h64>>32), key, mk)
+}
+
+// internHashed is Intern of key with hash h into shard sh.
+func (in *BytesInterner[V]) internHashed(sh *bytesShard, h uint32, key []byte, mk func() V) uint32 {
 	if id, _ := sh.find(*sh.slots.Load(), h, key); id != 0 {
 		return id
 	}

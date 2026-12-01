@@ -49,3 +49,73 @@ func TestBytesInternerConcurrent(t *testing.T) {
 		t.Fatal("large key")
 	}
 }
+
+// A probe that compared an earlier slot with the key arena directory of that moment reloads
+// the directory for a later slot whose key chunk was added after it (review of Phase 12: the
+// stale directory made keyOf index out of range).
+func TestFindReloadsKeyDirectoryForNewerChunks(t *testing.T) {
+	chunk0, chunk1 := []byte("aaaa"), []byte("bbbb")
+	slots := make([]bytesSlot, 8)
+	const h = 3
+	slots[3] = bytesSlot{hash: h, id: 1, chunk: 0, off: 0, n: 4}
+	slots[4] = bytesSlot{hash: h, id: 2, chunk: 1, off: 0, n: 4}
+	loads := 0
+	load := func() [][]byte {
+		loads++
+		if loads == 1 {
+			return [][]byte{chunk0} // read before chunk 1 was published
+		}
+		return [][]byte{chunk0, chunk1}
+	}
+	if id, _ := findIn(slots, h, []byte("bbbb"), load); id != 2 {
+		t.Fatalf("id = %d, want 2", id)
+	}
+	if loads != 2 {
+		t.Fatalf("directory loaded %d times, want 2", loads)
+	}
+}
+
+// Lookups racing with inserts that add key chunks, every key on one hash (each probe passes
+// every slot) and each key a sixteenth of a chunk: every insert can publish a chunk that a
+// running probe has not seen.
+func TestBytesInternerCollidingKeysAcrossChunks(t *testing.T) {
+	in := NewBytesInterner[int]()
+	sh := &in.shards[0]
+	const h, n, writers = 7, 160, 4
+	key := func(i int) []byte {
+		k := make([]byte, keyChunk/16)
+		copy(k, fmt.Sprintf("key-%d", i))
+		return k
+	}
+	ids := make([]uint32, n)
+	var wg sync.WaitGroup
+	for w := 0; w < writers; w++ {
+		wg.Add(1)
+		go func(w int) {
+			defer wg.Done()
+			for i := w; i < n; i += writers {
+				ids[i] = in.internHashed(sh, h, key(i), func() int { return i })
+			}
+		}(w)
+	}
+	for r := 0; r < 4; r++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for round := 0; round < 20; round++ {
+				for i := 0; i < n; i++ {
+					if id, _ := sh.find(*sh.slots.Load(), h, key(i)); id != 0 && *in.Get(id) != i {
+						t.Errorf("key %d found as %d", i, *in.Get(id))
+						return
+					}
+				}
+			}
+		}()
+	}
+	wg.Wait()
+	for i := 0; i < n; i++ {
+		if *in.Get(ids[i]) != i {
+			t.Fatalf("key %d has the value %d", i, *in.Get(ids[i]))
+		}
+	}
+}
