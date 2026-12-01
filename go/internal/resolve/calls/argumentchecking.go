@@ -1100,6 +1100,14 @@ func certainArgumentMismatch(h Host, c *Candidate) bool {
 
 // fastRejects are the candidates of a resolution rejected by certainArgumentMismatch, with the
 // state to check them in full later.
+//
+// A candidate is rejected before its fresh type variables, constraint system and receiver
+// checks: CheckArguments would make it inapplicable, and the stages before can only stop it with
+// another failure below ResolvedLowPriority (UnsafeCall, a wrong receiver). A resolution that
+// succeeds takes the same decisions without them: the tower and the collector only compare
+// against ResolvedLowPriority and higher thresholds, and drop failing candidates once one
+// succeeds. A resolution that fails needs the exact applicability of every candidate
+// (the diagnostics): checkInFull runs the skipped stages then.
 type fastRejects struct {
 	candidates []rejectedCandidate
 	// done: the tower run is over, no more candidates are rejected.
@@ -1108,6 +1116,12 @@ type fastRejects struct {
 	// see supertypeClasses), computed once per resolution (every candidate checks the same
 	// arguments).
 	supers []argumentSupertypes
+}
+
+// checksArgumentsAfterSubstitutor: the resolution sequence of kind checks the arguments after
+// CreateFreshTypeVariableSubstitutor (where the pre-check runs).
+func checksArgumentsAfterSubstitutor(kind CallKind) bool {
+	return kind == KindFunction || kind == KindDelegatingConstructorCall
 }
 
 type argumentSupertypes struct {
@@ -1155,23 +1169,37 @@ type rejectedCandidate struct {
 	lowest      inference.CandidateApplicability
 }
 
-// reject makes c inapplicable without checking its arguments (its stage StageCheckArguments was
-// just counted as passed).
+// reject makes c inapplicable without running its stages from CreateFreshTypeVariableSubstitutor
+// on (that stage is not counted as passed).
 func (r *fastRejects) reject(c *Candidate, sink *CheckerSink) {
 	r.candidates = append(r.candidates, rejectedCandidate{c, len(c.diagnostics), c.lowestApplicability})
 	sink.YieldDiagnostic(Diagnostic(DInapplicableCandidate))
 }
 
-// checkInFull checks the arguments of the rejected candidates as ProcessCandidate would have:
-// they end inapplicable as when rejected (or the pre-check was wrong: an internal error).
-func (r *fastRejects) checkInFull(h Host) {
+// checkInFull runs the skipped stages of the rejected candidates as ProcessCandidate would have
+// (each fails: inapplicable at CheckArguments, or at a receiver stage before), then sets the collector's
+// applicability to what a full run gives. Only for a resolution without a success: its collector
+// then holds every consumed candidate and the best applicability among them.
+func (r *fastRejects) checkInFull(h Host, collector *CandidateCollector) {
+	changed := false
 	for _, x := range r.candidates {
 		c := x.c
 		clear(c.diagnostics[x.diagnostics:])
 		c.diagnostics, c.lowestApplicability = c.diagnostics[:x.diagnostics], x.lowest
-		c.PassedStages--
-		if a := ProcessCandidate(h, c, true, false); a != inference.Inapplicable {
+		a := ProcessCandidate(h, c, true, false)
+		// CheckArguments makes the candidate inapplicable; a receiver stage before may stop it with
+		// another failure (UnsafeCall, a wrong receiver), never with an applicability the tower
+		// stops at (ResolvedWithError and above).
+		if a >= inference.ResolvedLowPriority {
 			panic(fmt.Sprintf("calls: the argument pre-check rejected a candidate of %v whose arguments check gives %v", c.CallInfo.Name, a))
 		}
+		changed = changed || a != inference.Inapplicable
+	}
+	if changed && collector.CurrentApplicability < inference.ResolvedLowPriority {
+		best := inference.Hidden
+		for _, c := range collector.BestCandidates() {
+			best = max(best, c.LowestApplicability())
+		}
+		collector.CurrentApplicability = best
 	}
 }

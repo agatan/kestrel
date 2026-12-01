@@ -129,10 +129,10 @@ func collectCandidates(h Host, in *CallInfoInit, force CallKind, hasForce bool) 
 	collector := NewCandidateCollector()
 	// Candidates whose arguments certainly do not fit are rejected before their constraint
 	// systems are built (only for calls whose arguments are all plain resolved expressions, so a
-	// candidate's argument check touches nothing but the candidate). A rejected candidate gets
-	// the applicability the check would give it (inapplicable), so the tower and the collector
-	// decide as in a full run. When the resolution fails, the inapplicable candidates make the
-	// diagnostics: the rejected ones are checked in full then.
+	// candidate's argument check touches nothing but the candidate). A rejected candidate cannot
+	// succeed, so a successful resolution decides as a full run (see fastRejects). When the
+	// resolution fails, the failing candidates make the diagnostics: the rejected ones are
+	// checked in full then.
 	var rejects fastRejects
 	if allPlainArguments(info) {
 		info.fastRejects = &rejects
@@ -142,7 +142,7 @@ func collectCandidates(h Host, in *CallInfoInit, force CallKind, hasForce bool) 
 	// share the state.
 	rejects.done = true
 	if len(rejects.candidates) != 0 && !collector.CurrentApplicability.IsSuccess() {
-		rejects.checkInFull(h)
+		rejects.checkInFull(h, collector)
 	}
 	candidates, applicability := reduceCandidates(h, collector)
 	if !h.Session().Supports(ts.EagerLambdaAnalysis) {

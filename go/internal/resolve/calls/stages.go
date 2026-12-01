@@ -60,7 +60,11 @@ func ProcessCandidate(h Host, c *Candidate, stopOnFirstError, runAdditionalStage
 	for c.PassedStages < len(seq) {
 		stage := seq[c.PassedStages]
 		c.PassedStages++
-		if stage == StageCheckArguments && stopOnFirstError && c.CallInfo.fastRejects != nil && !c.CallInfo.fastRejects.done && certainArgumentMismatch(h, c) {
+		// The argument pre-check runs before the constraint system is built: the stages from here
+		// to CheckArguments only decide how the candidate fails (see fastRejects).
+		if stage == StageCreateFreshTypeVariableSubstitutor && stopOnFirstError && c.CallInfo.fastRejects != nil && !c.CallInfo.fastRejects.done &&
+			checksArgumentsAfterSubstitutor(c.CallInfo.CallKind) && certainArgumentMismatch(h, c) {
+			c.PassedStages--
 			c.CallInfo.fastRejects.reject(c, sink)
 			break
 		}
