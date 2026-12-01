@@ -14,6 +14,7 @@ package calls
 
 import (
 	"strconv"
+	"sync"
 
 	"github.com/agatan/ktrs/go/internal/resolve/inference"
 	"github.com/agatan/ktrs/go/internal/sema"
@@ -481,17 +482,24 @@ type traversal struct {
 	visitedPostponed []*PostponedAtom
 	onCandidate      func(*Candidate)
 	onPostponed      func(*PostponedAtom)
-	// atomsBuf backs visitedAtoms for small calls (the traversal stays on the stack).
-	atomsBuf [16]*Atom
 }
 
 // processCandidatesAndPostponedAtoms is processCandidatesAndPostponedAtoms from a top-level
 // candidate.
 func processCandidatesAndPostponedAtoms(c *Candidate, onCandidate func(*Candidate), onPostponed func(*PostponedAtom)) {
-	t := traversal{onCandidate: onCandidate, onPostponed: onPostponed}
-	t.visitedAtoms = t.atomsBuf[:0]
+	t := traversals.Get().(*traversal)
+	t.onCandidate, t.onPostponed = onCandidate, onPostponed
 	t.candidate(c)
+	clear(t.visitedAtoms)
+	clear(t.visitedPostponed)
+	*t = traversal{visitedAtoms: t.visitedAtoms[:0], visitedPostponed: t.visitedPostponed[:0]}
+	traversals.Put(t)
 }
+
+// traversals are released traversals with their visited lists: a traversal runs for every
+// completion step of a call and escaped to the heap each time (its methods store into it); a
+// callback that starts another traversal takes another one.
+var traversals = sync.Pool{New: func() any { return &traversal{} }}
 
 func (t *traversal) candidate(c *Candidate) {
 	if t.onCandidate != nil {
