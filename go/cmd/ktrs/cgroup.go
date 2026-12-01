@@ -15,16 +15,17 @@ import (
 // cgroup binds its children, so the leaf alone is not enough.
 //
 // selfCgroup is /proc/self/cgroup, mountinfo /proc/self/mountinfo (they map the cgroup paths to
-// directories); read reads a file. limited: some finite limit was found. ok=false: no
-// hierarchy could be read (a limit file was unreadable or garbled) and none gave a limit, so
-// the limit is unknown. A broken hierarchy does not stop the other one from being read.
+// directories); read reads a file. limited: some finite limit was found (a valid upper bound
+// even when another level or hierarchy could not be read). ok=false: the limit is unknown and
+// none was found: no memory hierarchy is listed, a listed one is not mounted, or a limit file
+// was unreadable or garbled. A broken hierarchy does not stop the other one from being read.
 func cgroupMemoryLimit(selfCgroup, mountinfo string, read func(string) ([]byte, error)) (limit uint64, limited, ok bool) {
-	ok = true
-	for _, h := range cgroupHierarchies(selfCgroup, mountinfo) {
+	hierarchies, complete := cgroupHierarchies(selfCgroup, mountinfo)
+	ok = complete && len(hierarchies) > 0
+	for _, h := range hierarchies {
 		l, lim, err := h.limit(read)
 		if err != nil {
 			ok = false
-			continue
 		}
 		if lim && (!limited || l < limit) {
 			limit, limited = l, true
@@ -43,7 +44,8 @@ type cgroupHierarchy struct {
 }
 
 // limit walks from the cgroup's directory up to the mount and takes the smallest finite limit.
-// A missing file is no limit at that level (the root cgroup has none).
+// A missing file is no limit at that level (the root cgroup has none). An unreadable or
+// garbled file ends the walk with an error, keeping the limits read below it.
 func (h cgroupHierarchy) limit(read func(string) ([]byte, error)) (uint64, bool, error) {
 	var limit uint64
 	limited := false
@@ -53,25 +55,29 @@ func (h cgroupHierarchy) limit(read func(string) ([]byte, error)) (uint64, bool,
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
 		case err != nil:
-			return 0, false, err
+			return limit, limited, err
 		default:
 			l, lim, err := parseCgroupLimit(string(b))
 			if err != nil {
-				return 0, false, fmt.Errorf("%s: %w", p, err)
+				return limit, limited, fmt.Errorf("%s: %w", p, err)
 			}
 			if lim && (!limited || l < limit) {
 				limit, limited = l, true
 			}
 		}
-		if dir == h.mount || dir == "/" || dir == "." {
+		if dir == h.mount || !strings.HasPrefix(dir, h.mount+"/") {
 			return limit, limited, nil
 		}
 	}
 }
 
-// cgroupHierarchies: the v2 hierarchy and the v1 memory hierarchy the process is in, as far as
-// both /proc/self/cgroup and a mount of the hierarchy exist.
-func cgroupHierarchies(selfCgroup, mountinfo string) []cgroupHierarchy {
+// cgroupMount is a mount of a cgroup hierarchy: the hierarchy directory mounted (root) and
+// where.
+type cgroupMount struct{ root, point string }
+
+// cgroupHierarchies: the v2 hierarchy and the v1 memory hierarchy the process is in, with the
+// mount of each. complete=false: a hierarchy listed in /proc/self/cgroup has no usable mount.
+func cgroupHierarchies(selfCgroup, mountinfo string) (out []cgroupHierarchy, complete bool) {
 	var v2Path, v1Path string
 	hasV2, hasV1 := false, false
 	for _, line := range strings.Split(selfCgroup, "\n") {
@@ -87,7 +93,7 @@ func cgroupHierarchies(selfCgroup, mountinfo string) []cgroupHierarchy {
 			v1Path, hasV1 = p, true
 		}
 	}
-	var out []cgroupHierarchy
+	var v2Mounts, v1Mounts []cgroupMount
 	for _, line := range strings.Split(mountinfo, "\n") {
 		// id parent major:minor root mount-point options [optional...] - fstype source super-options
 		pre, post, ok := strings.Cut(line, " - ")
@@ -98,32 +104,78 @@ func cgroupHierarchies(selfCgroup, mountinfo string) []cgroupHierarchy {
 		if len(f) < 5 || len(g) < 1 {
 			continue
 		}
-		root, mount := f[3], f[4]
+		m := cgroupMount{unescapeMountinfo(f[3]), unescapeMountinfo(f[4])}
 		switch {
-		case hasV2 && g[0] == "cgroup2":
-			out = append(out, cgroupHierarchy{mount, cgroupDir(mount, root, v2Path), "memory.max"})
-			hasV2 = false
-		case hasV1 && g[0] == "cgroup" && len(g) >= 3 && hasOption(g[2], "memory"):
-			out = append(out, cgroupHierarchy{mount, cgroupDir(mount, root, v1Path), "memory.limit_in_bytes"})
-			hasV1 = false
+		case g[0] == "cgroup2":
+			v2Mounts = append(v2Mounts, m)
+		case g[0] == "cgroup" && len(g) >= 3 && hasOption(g[2], "memory"):
+			v1Mounts = append(v1Mounts, m)
 		}
 	}
-	return out
+	complete = true
+	add := func(listed bool, p string, mounts []cgroupMount, file string) {
+		if !listed {
+			return
+		}
+		m, dir, ok := chooseCgroupMount(mounts, p)
+		if !ok {
+			complete = false
+			return
+		}
+		out = append(out, cgroupHierarchy{m.point, dir, file})
+	}
+	add(hasV2, v2Path, v2Mounts, "memory.max")
+	add(hasV1, v1Path, v1Mounts, "memory.limit_in_bytes")
+	return out, complete
 }
 
-// cgroupDir is the directory of cgroup path p in a hierarchy whose root directory root is
-// mounted at mount. A path outside the mounted root (a cgroup namespace boundary) maps to the
-// mount itself.
-func cgroupDir(mount, root, p string) string {
-	switch {
-	case root == "/":
-		return path.Join(mount, p)
-	case p == root:
-		return mount
-	case strings.HasPrefix(p, root+"/"):
-		return path.Join(mount, p[len(root):])
+// chooseCgroupMount picks the mount through which the cgroup path p is reached with the most
+// ancestors visible: among the mounts whose root contains p, the one with the shortest root (the
+// hierarchy root `/` when it is mounted). The cgroup's directory is p's part below that root,
+// cleaned first, so `..` cannot leave the mount. false: no mount contains p (the limit is
+// unknown).
+func chooseCgroupMount(mounts []cgroupMount, p string) (cgroupMount, string, bool) {
+	p = path.Clean("/" + p)
+	var best cgroupMount
+	bestRoot, bestDir, found := "", "", false
+	for _, m := range mounts {
+		root := path.Clean("/" + m.root)
+		var rel string
+		switch {
+		case root == "/":
+			rel = p
+		case p == root:
+			rel = "/"
+		case strings.HasPrefix(p, root+"/"):
+			rel = p[len(root):]
+		default:
+			continue
+		}
+		if !found || len(root) < len(bestRoot) {
+			best, bestRoot, bestDir, found = m, root, path.Join(m.point, rel), true
+		}
 	}
-	return mount
+	return best, bestDir, found
+}
+
+// unescapeMountinfo decodes the octal escapes (\040 space, \011 tab, \012 newline, \134
+// backslash) of a mountinfo path field.
+func unescapeMountinfo(s string) string {
+	if !strings.Contains(s, `\`) {
+		return s
+	}
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		if s[i] == '\\' && i+4 <= len(s) {
+			if v, err := strconv.ParseUint(s[i+1:i+4], 8, 8); err == nil {
+				b.WriteByte(byte(v))
+				i += 3
+				continue
+			}
+		}
+		b.WriteByte(s[i])
+	}
+	return b.String()
 }
 
 func hasOption(list, name string) bool {

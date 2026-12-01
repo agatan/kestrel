@@ -114,6 +114,49 @@ func TestCgroupMemoryLimit(t *testing.T) {
 			name: "no limit files", self: "0::/a\n", mounts: v2Mount,
 			ok: true,
 		},
+		{
+			name: "dot-dot stays inside the mount", self: "0::/../sibling\n", mounts: v2Mount,
+			files: map[string]string{
+				"/sys/fs/sibling/memory.max":        "1073741824", // outside the mount: never read
+				"/sys/fs/cgroup/sibling/memory.max": "2147483648",
+			},
+			limit: 2 << 30, limited: true, ok: true,
+		},
+		{
+			name: "escaped mount point", self: "0::/a\n",
+			mounts: "30 23 0:26 / /mnt/cg\\040root rw - cgroup2 cgroup2 rw\n",
+			files:  map[string]string{"/mnt/cg root/a/memory.max": "1073741824"},
+			limit:  1 << 30, limited: true, ok: true,
+		},
+		{
+			name: "the hierarchy root mount wins over a sub-tree mount", self: "0::/x/y\n",
+			mounts: "30 23 0:26 /x /mnt/sub rw - cgroup2 cgroup2 rw\n" + v2Mount,
+			files: map[string]string{
+				"/sys/fs/cgroup/memory.max":   "max",
+				"/sys/fs/cgroup/x/memory.max": "1073741824", // invisible through /mnt/sub
+				"/mnt/sub/y/memory.max":       "max",
+			},
+			limit: 1 << 30, limited: true, ok: true,
+		},
+		{
+			name: "an unreadable ancestor keeps the limit below it", self: "0::/a/b\n", mounts: v2Mount,
+			files: map[string]string{"/sys/fs/cgroup/a/b/memory.max": "1073741824", "/sys/fs/cgroup/a/memory.max": "garbage"},
+			limit: 1 << 30, limited: true, ok: true,
+		},
+		{
+			name: "listed but not mounted is unknown", self: "0::/a\n", mounts: v1Mount,
+			ok: false,
+		},
+		{
+			name: "no memory hierarchy is unknown", self: "5:cpu,cpuacct:/x\n", mounts: v2Mount + v1Mount,
+			ok: false,
+		},
+		{
+			name: "a path outside every mounted root is unknown", self: "0::/other\n",
+			mounts: "30 23 0:26 /docker/abc /sys/fs/cgroup rw - cgroup2 cgroup2 rw\n",
+			files:  map[string]string{"/sys/fs/cgroup/memory.max": "1073741824"},
+			ok:     false,
+		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			read := func(p string) ([]byte, error) {
@@ -127,5 +170,19 @@ func TestCgroupMemoryLimit(t *testing.T) {
 				t.Errorf("= %d, %v, %v; want %d, %v, %v", limit, limited, ok, c.limit, c.limited, c.ok)
 			}
 		})
+	}
+}
+
+func TestUnescapeMountinfo(t *testing.T) {
+	for in, want := range map[string]string{
+		`/plain`:             "/plain",
+		`/a\040b`:            "/a b",
+		`/t\011ab\012nl\134`: "/t\tab\nnl\\",
+		`/short\04`:          `/short\04`,
+		`/bad\999`:           `/bad\999`,
+	} {
+		if got := unescapeMountinfo(in); got != want {
+			t.Errorf("unescapeMountinfo(%q) = %q, want %q", in, got, want)
+		}
 	}
 }
