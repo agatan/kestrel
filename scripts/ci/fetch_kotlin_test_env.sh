@@ -12,7 +12,7 @@
 # every file has the SHA-256 recorded below. Idempotent. It also verifies the committed minimal
 # stdlib of third_party/kotlin_test_env against its recorded hash.
 #   scripts/ci/fetch_kotlin_test_env.sh            # fetch
-#   scripts/ci/fetch_kotlin_test_env.sh --check    # only verify that every file is present
+#   scripts/ci/fetch_kotlin_test_env.sh --check    # only verify every file (hashes; built jars: one class per source)
 # The conformance suites fail (they do not skip) when a file is missing.
 set -eu
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -76,10 +76,27 @@ FILES
 # a jar (createJsr305Jar), then the default ANNOTATIONS_PATH, third-party/java8-annotations,
 # compiled against it (MockLibraryUtil.compileJavaFilesLibraryToJar). Built from the verified
 # sources above when missing.
+# verify_jar <jar> <source dir>: the jar is a readable zip with a class file for every source.
+verify_jar() {
+    entries=$(unzip -Z1 "$1" 2>/dev/null) || { echo "$1: not a readable jar" >&2; return 1; }
+    for java in $(cd "$2" && find . -name '*.java' | sort); do
+        class=${java#./}
+        class=${class%.java}.class
+        printf '%s\n' "$entries" | grep -qxF "$class" || { echo "$1: no $class" >&2; return 1; }
+    done
+}
 compile_jar() { # <jar> <source dir> [classpath]
     jar=$1 dir=$2 cp=${3:-}
     if [ -f "$jar" ]; then
-        return
+        if verify_jar "$jar" "$dir"; then
+            return
+        fi
+        if [ "$check_only" = --check ]; then
+            echo "corrupt: $jar (scripts/ci/fetch_kotlin_test_env.sh)" >&2
+            exit 1
+        fi
+        echo "rebuilding $jar" >&2
+        rm -f "$jar"
     fi
     if [ "$check_only" = --check ]; then
         echo "missing: $jar (scripts/ci/fetch_kotlin_test_env.sh)" >&2
@@ -91,6 +108,7 @@ compile_jar() { # <jar> <source dir> [classpath]
     "$JAVA_HOME/bin/javac" -nowarn --release 8 ${cp:+-cp "$cp"} -d "$classes" $(find "$dir" -name '*.java' | sort)
     "$JAVA_HOME/bin/jar" cf "$jar.tmp" -C "$classes" .
     rm -r "$classes"
+    verify_jar "$jar.tmp" "$dir" || { rm -f "$jar.tmp"; exit 1; }
     mv "$jar.tmp" "$jar"
     echo "built $jar"
 }
