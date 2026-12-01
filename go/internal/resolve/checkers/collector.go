@@ -22,6 +22,8 @@ type collector struct {
 	ctx      *Context
 	checkers *Checkers
 	reporter *Reporter
+	// calls, when set, numbers the checker calls (see callLog).
+	calls *callLog
 	// contractCall is the leading `contract { }` call of the body being visited
 	// (FirContractCallBlock), by arena and expression: visited with isContractBody
 	// (insideContractBody).
@@ -45,7 +47,11 @@ type FileInput struct {
 // resolved) and the syntax errors (reported by kotlinc while it parses the file). The result
 // is unfiltered: see FinishFile.
 func CheckFile(in FileInput, checkers *Checkers) []resolver.Diagnostic {
-	out := CheckFileCheckersOnly(in, checkers)
+	return checkFile(in, checkers, nil)
+}
+
+func checkFile(in FileInput, checkers *Checkers, calls *callLog) []resolver.Diagnostic {
+	out := checkersOnly(in, checkers, calls)
 	if p := in.Bodies.Phase(); p != nil {
 		out = append(out, p.CfaDiagnostics(in.R.Session(in.Session).File(in.FileIdx).Id)...)
 	}
@@ -59,9 +65,10 @@ func CheckFile(in FileInput, checkers *Checkers) []resolver.Diagnostic {
 // see FinishFile), recorded in the phase and reused by later runs of the file with settings it
 // is valid for: those of the recording run (the checkers read nothing else of them, see
 // checkerKey) and, when that run took no settings-dependent branch, the default settings too
-// (the lint semantic view checks with them after the type check). A run with the default
-// settings first is not reused by a type check with other settings. The result is the
-// caller's to change.
+// (the lint semantic view checks with them after the type check). When some checker calls did
+// take one, a run with the default settings reruns only those calls and splices their output
+// into the recorded one (defaultPatch). A run with the default settings first is not reused by
+// a type check with other settings. The result is the caller's to change.
 func CheckFileSettingsIndependent(phase *body.Phase, in FileInput) []resolver.Diagnostic {
 	file := in.R.Session(in.Session).File(in.FileIdx).Id
 	settings := in.Settings
@@ -72,26 +79,86 @@ func CheckFileSettingsIndependent(phase *body.Phase, in FileInput) []resolver.Di
 	if recorded, ok := phase.CheckerDiagnostics(file, key); ok {
 		return slices.Clone(recorded)
 	}
-	dependent := false
-	in.Settings = settings.observingDependence(&dependent)
-	ds := CheckFile(in, JVM)
+	def := DefaultDiagnosticSettings.checkerKey()
+	if key == def {
+		if ds, ok := patchedForDefault(phase, in, file); ok {
+			return ds
+		}
+	}
+	calls := &callLog{}
+	in.Settings = settings.observingDependence(&calls.dependent)
+	ds := checkFile(in, JVM, calls)
+	unattributed := calls.unattributed || calls.dependent
+	dependent := unattributed || len(calls.dependentRuns) > 0
 	validFor := []string{key}
-	if def := DefaultDiagnosticSettings.checkerKey(); !dependent && key != def {
+	if !dependent && key != def {
 		validFor = append(validFor, def)
 	}
-	phase.RecordCheckerDiagnostics(file, slices.Clone(ds), validFor...)
+	var patch *defaultPatch
+	if dependent && !unattributed && key != def {
+		patch = &defaultPatch{checkers: len(calls.diagnostics), calls: calls.diagnostics, dependent: calls.dependentRuns}
+	}
+	phase.RecordCheckerDiagnostics(file, slices.Clone(ds), patch, validFor...)
 	return ds
+}
+
+// defaultPatch turns a recorded checker output into the default settings' one: the first
+// checkers diagnostics of the record are the checkers', made by the calls of calls; the calls
+// of dependent took a branch the default settings would not have.
+type defaultPatch struct {
+	checkers  int
+	calls     []int32
+	dependent []int32
+}
+
+// patchedForDefault is the default settings' checker output of a file from a recorded run with
+// other settings: the calls that took a settings-dependent branch are run again (a call runs
+// as in the recording until a branch that differs, so the others give the same diagnostics),
+// and their diagnostics replace theirs, in call order.
+func patchedForDefault(phase *body.Phase, in FileInput, file sema.FileId) ([]resolver.Diagnostic, bool) {
+	recorded, extra, ok := phase.CheckerRecord(file)
+	patch, isPatch := extra.(*defaultPatch)
+	if !ok || !isPatch || patch == nil {
+		return nil, false
+	}
+	replay := &callLog{replay: true, only: patch.dependent}
+	in.Settings = DefaultDiagnosticSettings
+	again := checkersOnly(in, JVM, replay)
+	rerun := make(map[int32]bool, len(patch.dependent))
+	for _, c := range patch.dependent {
+		rerun[c] = true
+	}
+	out := make([]resolver.Diagnostic, 0, len(recorded)+len(again))
+	i, j := 0, 0
+	for i < patch.checkers || j < len(again) {
+		if i < patch.checkers && rerun[patch.calls[i]] {
+			i++
+			continue
+		}
+		if j < len(again) && (i >= patch.checkers || replay.diagnostics[j] < patch.calls[i]) {
+			out = append(out, again[j])
+			j++
+		} else {
+			out = append(out, recorded[i])
+			i++
+		}
+	}
+	return append(out, recorded[patch.checkers:]...), true
 }
 
 // CheckFileCheckersOnly is the output of the checkers alone.
 func CheckFileCheckersOnly(in FileInput, checkers *Checkers) []resolver.Diagnostic {
+	return checkersOnly(in, checkers, nil)
+}
+
+func checkersOnly(in FileInput, checkers *Checkers, calls *callLog) []resolver.Diagnostic {
 	s := in.R.Session(in.Session)
 	file := s.File(in.FileIdx)
 	ctx := &Context{R: in.R, Session: in.Session, File: file, FileIdx: in.FileIdx, FileSymbols: &s.Sources.FileSymbols[in.FileIdx], Bodies: in.Bodies, Tree: in.Tree, Settings: in.Settings}
 	if ctx.Settings == nil {
 		ctx.Settings = DefaultDiagnosticSettings
 	}
-	c := &collector{ctx: ctx, checkers: checkers, reporter: &Reporter{File: file.Id}}
+	c := &collector{ctx: ctx, checkers: checkers, reporter: &Reporter{File: file.Id}, calls: calls}
 	c.visitFile()
 	return c.reporter.Diagnostics
 }
@@ -109,15 +176,80 @@ func SyntaxErrors(file sema.FileId, tree *syntax.Tree) []resolver.Diagnostic {
 	return out
 }
 
-func runDecl(list []DeclarationChecker, ctx *Context, d *DeclNode, r *Reporter) {
-	for _, c := range list {
-		c(ctx, d, r)
+func (c *collector) runDecl(list []DeclarationChecker, d *DeclNode) {
+	for _, f := range list {
+		if c.calls == nil {
+			f(c.ctx, d, c.reporter)
+		} else if c.calls.begin() {
+			f(c.ctx, d, c.reporter)
+			c.calls.end(c.reporter)
+		}
 	}
 }
 
-func runExpr(list []ExpressionChecker, ctx *Context, e *ExprNode, r *Reporter) {
-	for _, c := range list {
-		c(ctx, e, r)
+func (c *collector) runExpr(list []ExpressionChecker, e *ExprNode) {
+	for _, f := range list {
+		if c.calls == nil {
+			f(c.ctx, e, c.reporter)
+		} else if c.calls.begin() {
+			f(c.ctx, e, c.reporter)
+			c.calls.end(c.reporter)
+		}
+	}
+}
+
+func (c *collector) runTypeRef(t *TypeRefNode) {
+	for _, f := range c.checkers.Types.TypeRef {
+		if c.calls == nil {
+			f(c.ctx, t, c.reporter)
+		} else if c.calls.begin() {
+			f(c.ctx, t, c.reporter)
+			c.calls.end(c.reporter)
+		}
+	}
+}
+
+// callLog numbers the checker calls of a file run in visiting order. A recording run notes
+// the call of every reported diagnostic and the calls that took a settings-dependent branch
+// (their settings observe dependence into dependent); a replay runs only the calls of only.
+type callLog struct {
+	seq int32
+	// dependent is set by the settings when the current call takes a settings-dependent branch.
+	dependent bool
+	// unattributed: a settings-dependent branch was taken outside a checker call.
+	unattributed bool
+	before       int
+	// diagnostics are the calls of the reported diagnostics, in order.
+	diagnostics   []int32
+	dependentRuns []int32
+	replay        bool
+	only          []int32
+}
+
+func (l *callLog) begin() bool {
+	seq := l.seq
+	l.seq++
+	if l.replay {
+		if len(l.only) == 0 || l.only[0] != seq {
+			return false
+		}
+		l.only = l.only[1:]
+	}
+	if l.dependent {
+		l.unattributed = true
+	}
+	return true
+}
+
+// end follows a call begin let run: r holds the diagnostics so far.
+func (l *callLog) end(r *Reporter) {
+	seq := l.seq - 1
+	for range len(r.Diagnostics) - len(l.diagnostics) {
+		l.diagnostics = append(l.diagnostics, seq)
+	}
+	if l.dependent {
+		l.dependentRuns = append(l.dependentRuns, seq)
+		l.dependent = false
 	}
 }
 
@@ -125,7 +257,12 @@ func runExpr(list []ExpressionChecker, ctx *Context, e *ExprNode, r *Reporter) {
 func (c *collector) visitFile() {
 	file := c.ctx.File
 	for _, f := range c.checkers.Declarations.File {
-		f(c.ctx, c.reporter)
+		if c.calls == nil {
+			f(c.ctx, c.reporter)
+		} else if c.calls.begin() {
+			f(c.ctx, c.reporter)
+			c.calls.end(c.reporter)
+		}
 	}
 	a := Arena{A: &file.Arena}
 	for _, x := range file.FileAnnotations {
@@ -138,54 +275,53 @@ func (c *collector) visitFile() {
 
 func (c *collector) checkDeclaration(d *DeclNode) {
 	dc := &c.checkers.Declarations
-	ctx, r := c.ctx, c.reporter
-	runDecl(dc.Basic, ctx, d, r)
+	c.runDecl(dc.Basic, d)
 	switch k := d.Decl.Kind.(type) {
 	case *hir.ClassDecl:
-		runDecl(dc.ClassLike, ctx, d, r)
-		runDecl(dc.Class, ctx, d, r)
+		c.runDecl(dc.ClassLike, d)
+		c.runDecl(dc.Class, d)
 		if k.IsAnonymousObject {
-			runDecl(dc.AnonymousObject, ctx, d, r)
+			c.runDecl(dc.AnonymousObject, d)
 		} else {
-			runDecl(dc.RegularClass, ctx, d, r)
+			c.runDecl(dc.RegularClass, d)
 		}
 	case *hir.TypeAliasDecl:
-		runDecl(dc.ClassLike, ctx, d, r)
-		runDecl(dc.TypeAlias, ctx, d, r)
+		c.runDecl(dc.ClassLike, d)
+		c.runDecl(dc.TypeAlias, d)
 	case *hir.FunctionDecl:
-		runDecl(dc.Callable, ctx, d, r)
-		runDecl(dc.Function, ctx, d, r)
-		runDecl(dc.SimpleFunction, ctx, d, r)
+		c.runDecl(dc.Callable, d)
+		c.runDecl(dc.Function, d)
+		c.runDecl(dc.SimpleFunction, d)
 	case *hir.ConstructorDecl:
-		runDecl(dc.Callable, ctx, d, r)
-		runDecl(dc.Function, ctx, d, r)
-		runDecl(dc.Constructor, ctx, d, r)
+		c.runDecl(dc.Callable, d)
+		c.runDecl(dc.Function, d)
+		c.runDecl(dc.Constructor, d)
 	case *hir.PropertyDecl:
-		runDecl(dc.Callable, ctx, d, r)
-		runDecl(dc.Property, ctx, d, r)
+		c.runDecl(dc.Callable, d)
+		c.runDecl(dc.Property, d)
 	case *hir.AccessorDecl:
-		runDecl(dc.Callable, ctx, d, r)
-		runDecl(dc.Function, ctx, d, r)
-		runDecl(dc.PropertyAccessor, ctx, d, r)
+		c.runDecl(dc.Callable, d)
+		c.runDecl(dc.Function, d)
+		c.runDecl(dc.PropertyAccessor, d)
 	case *hir.BackingFieldDecl:
-		runDecl(dc.Callable, ctx, d, r)
-		runDecl(dc.BackingField, ctx, d, r)
+		c.runDecl(dc.Callable, d)
+		c.runDecl(dc.BackingField, d)
 	case *hir.FieldDecl:
-		runDecl(dc.Callable, ctx, d, r)
+		c.runDecl(dc.Callable, d)
 	case *hir.ValueParameterDecl:
-		runDecl(dc.Callable, ctx, d, r)
-		runDecl(dc.ValueParameter, ctx, d, r)
+		c.runDecl(dc.Callable, d)
+		c.runDecl(dc.ValueParameter, d)
 	case *hir.TypeParameterDecl:
-		runDecl(dc.TypeParameter, ctx, d, r)
+		c.runDecl(dc.TypeParameter, d)
 	case *hir.EnumEntryDecl:
-		runDecl(dc.Callable, ctx, d, r)
-		runDecl(dc.EnumEntry, ctx, d, r)
+		c.runDecl(dc.Callable, d)
+		c.runDecl(dc.EnumEntry, d)
 	case *hir.AnonymousInitializerDecl:
-		runDecl(dc.AnonymousInitializer, ctx, d, r)
+		c.runDecl(dc.AnonymousInitializer, d)
 	case *hir.AnonymousFunctionDecl:
-		runDecl(dc.Callable, ctx, d, r)
-		runDecl(dc.Function, ctx, d, r)
-		runDecl(dc.AnonymousFunction, ctx, d, r)
+		c.runDecl(dc.Callable, d)
+		c.runDecl(dc.Function, d)
+		c.runDecl(dc.AnonymousFunction, d)
 	case *hir.DanglingModifierListDecl:
 	}
 }
@@ -519,9 +655,7 @@ func (c *collector) visitTypeRefIn(a Arena, id sema.TypeRefId, headerType sema.T
 		ty = headerType
 	}
 	node := &TypeRefNode{a, id, tr, ty, nested, expressionTypeArgument}
-	for _, t := range c.checkers.Types.TypeRef {
-		t(c.ctx, node, c.reporter)
-	}
+	c.runTypeRef(node)
 	for _, x := range tr.Annotations {
 		c.visitExpr(a, x)
 	}
@@ -534,94 +668,91 @@ func (c *collector) visitTypeRefIn(a Arena, id sema.TypeRefId, headerType sema.T
 // annotations, no nested type refs).
 func (c *collector) visitResolvedTypeRef(a Arena, tr *hir.TypeRef) {
 	node := &TypeRefNode{Arena: a, TypeRef: tr, Ty: tr.Ty}
-	for _, t := range c.checkers.Types.TypeRef {
-		t(c.ctx, node, c.reporter)
-	}
+	c.runTypeRef(node)
 }
 
 // ------------------------------------------------------------------------------ expressions
 
 func (c *collector) checkExpression(e *ExprNode) {
 	ec := &c.checkers.Expressions
-	ctx, r := c.ctx, c.reporter
-	runExpr(ec.Basic, ctx, e, r)
+	c.runExpr(ec.Basic, e)
 	switch k := e.Expr.Kind.(type) {
 	case *hir.QualifiedAccess:
 		switch k.Callee.Kind {
 		case hir.RefThis, hir.RefBoundThis, hir.RefImplicitThis:
-			runExpr(ec.ThisReceiverExpression, ctx, e, r)
+			c.runExpr(ec.ThisReceiverExpression, e)
 		}
-		runExpr(ec.QualifiedAccessExpression, ctx, e, r)
-		runExpr(ec.PropertyAccessExpression, ctx, e, r)
+		c.runExpr(ec.QualifiedAccessExpression, e)
+		c.runExpr(ec.PropertyAccessExpression, e)
 	case *hir.Call:
-		runExpr(ec.QualifiedAccessExpression, ctx, e, r)
-		runExpr(ec.Call, ctx, e, r)
-		runExpr(ec.FunctionCall, ctx, e, r)
+		c.runExpr(ec.QualifiedAccessExpression, e)
+		c.runExpr(ec.Call, e)
+		c.runExpr(ec.FunctionCall, e)
 	case *hir.ComponentCall:
-		runExpr(ec.QualifiedAccessExpression, ctx, e, r)
-		runExpr(ec.Call, ctx, e, r)
-		runExpr(ec.FunctionCall, ctx, e, r)
-		runExpr(ec.ComponentCall, ctx, e, r)
+		c.runExpr(ec.QualifiedAccessExpression, e)
+		c.runExpr(ec.Call, e)
+		c.runExpr(ec.FunctionCall, e)
+		c.runExpr(ec.ComponentCall, e)
 	case *hir.IntegerLiteralOperatorCall:
-		runExpr(ec.IntegerLiteralOperatorCall, ctx, e, r)
+		c.runExpr(ec.IntegerLiteralOperatorCall, e)
 	case *hir.CallableReference:
-		runExpr(ec.QualifiedAccessExpression, ctx, e, r)
-		runExpr(ec.CallableReferenceAccess, ctx, e, r)
+		c.runExpr(ec.QualifiedAccessExpression, e)
+		c.runExpr(ec.CallableReferenceAccess, e)
 	case *hir.Assignment:
-		runExpr(ec.VariableAssignment, ctx, e, r)
+		c.runExpr(ec.VariableAssignment, e)
 	case *hir.Try:
-		runExpr(ec.TryExpression, ctx, e, r)
+		c.runExpr(ec.TryExpression, e)
 	case *hir.When:
-		runExpr(ec.WhenExpression, ctx, e, r)
+		c.runExpr(ec.WhenExpression, e)
 	case *hir.While, *hir.DoWhile:
-		runExpr(ec.LoopExpression, ctx, e, r)
+		c.runExpr(ec.LoopExpression, e)
 	case *hir.Break, *hir.Continue:
-		runExpr(ec.LoopJump, ctx, e, r)
+		c.runExpr(ec.LoopJump, e)
 	case *hir.BooleanOperator:
-		runExpr(ec.BooleanOperatorExpression, ctx, e, r)
+		c.runExpr(ec.BooleanOperatorExpression, e)
 	case *hir.Return:
-		runExpr(ec.ReturnExpression, ctx, e, r)
+		c.runExpr(ec.ReturnExpression, e)
 	case *hir.Block:
-		runExpr(ec.Block, ctx, e, r)
+		c.runExpr(ec.Block, e)
 	case *hir.AnnotationCall:
-		runExpr(ec.Call, ctx, e, r)
-		runExpr(ec.AnnotationCall, ctx, e, r)
+		c.runExpr(ec.Call, e)
+		c.runExpr(ec.AnnotationCall, e)
 	case *hir.CheckNotNull:
-		runExpr(ec.Call, ctx, e, r)
-		runExpr(ec.CheckNotNullCall, ctx, e, r)
+		c.runExpr(ec.Call, e)
+		c.runExpr(ec.CheckNotNullCall, e)
 	case *hir.Elvis:
-		runExpr(ec.ElvisExpression, ctx, e, r)
+		c.runExpr(ec.ElvisExpression, e)
 	case *hir.GetClass:
-		runExpr(ec.Call, ctx, e, r)
-		runExpr(ec.GetClassCall, ctx, e, r)
+		c.runExpr(ec.Call, e)
+		c.runExpr(ec.GetClassCall, e)
 	case *hir.SafeCall:
-		runExpr(ec.SafeCallExpression, ctx, e, r)
+		c.runExpr(ec.SafeCallExpression, e)
 	case *hir.SmartCast:
-		runExpr(ec.SmartCastExpression, ctx, e, r)
+		c.runExpr(ec.SmartCastExpression, e)
 	case *hir.TypeOperatorCall:
-		runExpr(ec.Call, ctx, e, r)
-		runExpr(ec.TypeOperatorCall, ctx, e, r)
+		c.runExpr(ec.Call, e)
+		c.runExpr(ec.TypeOperatorCall, e)
 	case *hir.ResolvedQualifierExpr:
-		runExpr(ec.ResolvedQualifier, ctx, e, r)
+		c.runExpr(ec.ResolvedQualifier, e)
 	case *hir.Equality:
-		runExpr(ec.Call, ctx, e, r)
-		runExpr(ec.EqualityOperatorCall, ctx, e, r)
+		c.runExpr(ec.Call, e)
+		c.runExpr(ec.EqualityOperatorCall, e)
 	case *hir.StringConcatenation:
-		runExpr(ec.Call, ctx, e, r)
-		runExpr(ec.StringConcatenationCall, ctx, e, r)
+		c.runExpr(ec.Call, e)
+		c.runExpr(ec.StringConcatenationCall, e)
 	case *hir.Throw:
-		runExpr(ec.ThrowExpression, ctx, e, r)
+		c.runExpr(ec.ThrowExpression, e)
 	case *hir.Literal:
-		runExpr(ec.LiteralExpression, ctx, e, r)
+		c.runExpr(ec.LiteralExpression, e)
 	case *hir.AnonymousFunctionExpr:
-		runExpr(ec.AnonymousFunctionAsExpression, ctx, e, r)
+		c.runExpr(ec.AnonymousFunctionAsExpression, e)
 	case *hir.DelegatedConstructorCall:
-		runExpr(ec.Call, ctx, e, r)
-		runExpr(ec.DelegatedConstructorCall, ctx, e, r)
+		c.runExpr(ec.Call, e)
+		c.runExpr(ec.DelegatedConstructorCall, e)
 	case *hir.CollectionLiteral:
-		runExpr(ec.CollectionLiteral, ctx, e, r)
+		c.runExpr(ec.CollectionLiteral, e)
 	case *hir.InaccessibleReceiver:
-		runExpr(ec.InaccessibleReceiver, ctx, e, r)
+		c.runExpr(ec.InaccessibleReceiver, e)
 	}
 }
 

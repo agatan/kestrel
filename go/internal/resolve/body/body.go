@@ -115,6 +115,7 @@ type FileBodies struct {
 
 type recordedCheckerDiagnostics struct {
 	ds       []resolver.Diagnostic
+	extra    any
 	validFor []string
 }
 
@@ -279,9 +280,18 @@ func (p *Phase) CheckerDiagnostics(file sema.FileId, settings string) ([]resolve
 }
 
 // RecordCheckerDiagnostics records the checker output of a file, valid for the settings keys
-// validFor; the first recording wins.
-func (p *Phase) RecordCheckerDiagnostics(file sema.FileId, ds []resolver.Diagnostic, validFor ...string) {
-	p.fileBodies(file).checkerDiagnostics.CompareAndSwap(nil, &recordedCheckerDiagnostics{ds, validFor})
+// validFor, with data of the recorder (extra); the first recording wins.
+func (p *Phase) RecordCheckerDiagnostics(file sema.FileId, ds []resolver.Diagnostic, extra any, validFor ...string) {
+	p.fileBodies(file).checkerDiagnostics.CompareAndSwap(nil, &recordedCheckerDiagnostics{ds, extra, validFor})
+}
+
+// CheckerRecord is the recorded checker output of a file whatever the settings, with the
+// recorder's extra data (false: none). The slice is shared.
+func (p *Phase) CheckerRecord(file sema.FileId) ([]resolver.Diagnostic, any, bool) {
+	if r := p.fileBodies(file).checkerDiagnostics.Load(); r != nil {
+		return r.ds, r.extra, true
+	}
+	return nil, nil, false
 }
 
 // CfaDiagnostics are the diagnostics of the control-flow analyses of a file.
