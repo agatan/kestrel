@@ -49,7 +49,7 @@ func (b *Transformer) transformFile() {
 	b.enterFile()
 	b.DFA.EnterFile(b.DfaHost(), !b.ImplicitTypeOnly)
 	if !b.ImplicitTypeOnly {
-		b.transformFileAnnotations(b.File.FileAnnotations)
+		b.transformFileAnnotations(b.File.FileAnnotations, nil)
 	}
 	for _, d := range b.File.Declarations {
 		b.transformDeclaration(hir.FileRef(d))
@@ -68,7 +68,9 @@ func isAnnotationClassSymbol(b *Transformer, c sema.ClassSymbol) bool {
 // transformFileAnnotations resolves annotation calls of non-local declarations: a copy of the
 // call is resolved in its argument arena (ResolvedBody.AnnotationCall); the call stays in the
 // file arena.
-func (b *Transformer) transformFileAnnotations(annotations []sema.ExprId) {
+// repeated are the annotations whose arena reports its diagnostics once more
+// (ResolvedBody.DiagnosticRepeat), decided before the arena is published.
+func (b *Transformer) transformFileAnnotations(annotations []sema.ExprId, repeated map[sema.ExprId]bool) {
 	for _, a := range annotations {
 		call := b.File.Arena.Expr(a)
 		k, ok := call.Kind.(*hir.AnnotationCall)
@@ -100,7 +102,11 @@ func (b *Transformer) transformFileAnnotations(annotations []sema.ExprId) {
 		source := call.Source
 		callKind := *k
 		typeRef := *b.File.Arena.TypeRef(k.TypeRef)
-		b.WithAnnotationArgumentsBody(hir.Code{Body: body, Root: root}, func(root sema.ExprId) (sema.ExprId, sema.ExprId) {
+		var repeat uint8
+		if repeated[a] {
+			repeat = 1
+		}
+		b.WithAnnotationArgumentsBody(hir.Code{Body: body, Root: root}, repeat, func(root sema.ExprId) (sema.ExprId, sema.ExprId) {
 			old := b.Ctx.IsInsideAnnotationContext
 			b.Ctx.IsInsideAnnotationContext = true
 			var resolved sema.ExprId
@@ -156,19 +162,20 @@ func (b *Transformer) transformDeclarationAnnotations(r hir.DeclRef) {
 		return
 	}
 	decl := b.Decl(r)
-	b.transformFileAnnotations(decl.Annotations)
+	var repeated map[sema.ExprId]bool
 	if p, ok := decl.Kind.(*hir.PropertyDecl); ok && p.FromParameter != 0 {
-		b.markRepeatedParameterPropertyAnnotations(p, decl.Annotations)
+		repeated = b.repeatedParameterPropertyAnnotations(p, decl.Annotations)
 	}
+	b.transformFileAnnotations(decl.Annotations, repeated)
 	// FirAnnotationArgumentsTransformer also resolves the annotations of the declaration's type
 	// refs, receiver and type parameters.
 	arena := &b.File.Arena
 	if inHeader := headerTypeAnnotations(arena, arena.Decl(r.Id)); len(inHeader) > 0 {
-		b.transformFileAnnotations(inHeader)
+		b.transformFileAnnotations(inHeader, nil)
 	}
 }
 
-// markRepeatedParameterPropertyAnnotations: the raw builder gives the property of a val/var
+// repeatedParameterPropertyAnnotations: the raw builder gives the property of a val/var
 // parameter copies of the parameter's annotations (buildAnnotationCallCopy), resolved and
 // checked on their own. FirTypeResolveTransformer.moveOrDeleteIrrelevantAnnotations keeps the
 // parameter's copy of an annotation without use-site target when it applies to constructor
@@ -176,10 +183,11 @@ func (b *Transformer) transformDeclarationAnnotations(r hir.DeclRef) {
 // property-param mode when it also applies to the property (or the field): then kotlinc reports
 // the diagnostics of the call twice. The diagnostics of the parameter's copy are those of the
 // property's in all other cases.
-func (b *Transformer) markRepeatedParameterPropertyAnnotations(p *hir.PropertyDecl, annotations []sema.ExprId) {
+func (b *Transformer) repeatedParameterPropertyAnnotations(p *hir.PropertyDecl, annotations []sema.ExprId) map[sema.ExprId]bool {
 	if !b.languageFeature("PropertyParamAnnotationDefaultTargetMode", ts.LanguageVersion{Major: 2, Minor: 4}) {
-		return
+		return nil
 	}
+	repeated := map[sema.ExprId]bool{}
 	inAnnotationClass := false
 	if c := b.Ctx.ContainerIfAny(); c != nil && c.Kind == ContainerClass && !c.IsAnonymousObject {
 		inAnnotationClass = isAnnotationClassSymbol(b, c.Class)
@@ -202,10 +210,9 @@ func (b *Transformer) markRepeatedParameterPropertyAnnotations(p *hir.PropertyDe
 		if !targets.Property && !movedToField {
 			continue
 		}
-		if rb := b.Phase.Resolved(b.File.Id, k.ArgumentsBody); rb != nil {
-			rb.DiagnosticRepeat = 1
-		}
+		repeated[a] = true
 	}
+	return repeated
 }
 
 // languageFeature: name is enabled explicitly, or since a language version.

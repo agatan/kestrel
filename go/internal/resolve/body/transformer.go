@@ -203,14 +203,15 @@ func (b *Transformer) WithBody(code hir.Code, f func(root sema.ExprId) sema.Expr
 }
 
 // WithAnnotationArgumentsBody is WithBody for the argument arena of an annotation call of the
-// file arena: f returns the root and the resolved copy of the call.
-func (b *Transformer) WithAnnotationArgumentsBody(code hir.Code, f func(root sema.ExprId) (sema.ExprId, sema.ExprId)) {
+// file arena: f returns the root and the resolved copy of the call; repeat is the arena's
+// DiagnosticRepeat (set before publication, never after).
+func (b *Transformer) WithAnnotationArgumentsBody(code hir.Code, repeat uint8, f func(root sema.ExprId) (sema.ExprId, sema.ExprId)) {
 	if b.Phase.Resolved(b.File.Id, code.Body) != nil {
 		return
 	}
 	var root, call sema.ExprId
 	resolved := b.WithPrivateBody(code, func(r sema.ExprId) { root, call = f(r) })
-	resolved.Root, resolved.AnnotationCall = root, call
+	resolved.Root, resolved.AnnotationCall, resolved.DiagnosticRepeat = root, call, repeat
 	b.Phase.Publish(b.File.Id, resolved)
 }
 
