@@ -249,13 +249,6 @@ func (t *towerTask) start() {
 	}
 }
 
-func (t *towerTask) pushFront(ss ...step) {
-	t.start()
-	for i := len(ss) - 1; i >= 0; i-- {
-		t.steps = append(t.steps, ss[i])
-	}
-}
-
 func (t *towerTask) popFront() (step, bool) {
 	t.start()
 	n := len(t.steps)
@@ -263,10 +256,24 @@ func (t *towerTask) popFront() (step, bool) {
 		return step{}, false
 	}
 	s := t.steps[n-1]
-	t.steps[n-1] = step{}
+	// The slot is not cleared: release clears the whole stack when the resolution ends.
 	t.steps = t.steps[:n-1]
 	return s, true
 }
+
+// top is the next step, changed in place by the steps that continue with a successor (its
+// address is valid until the next push).
+func (t *towerTask) top() (*step, bool) {
+	t.start()
+	n := len(t.steps)
+	if n == 0 {
+		return nil, false
+	}
+	return &t.steps[n-1], true
+}
+
+// drop removes the next step.
+func (t *towerTask) drop() { t.steps = t.steps[:len(t.steps)-1] }
 
 // ----------------------------------------------------------------------------- manager
 
@@ -376,70 +383,84 @@ func (r *towerResolver) runTasks() {
 // before its first step (whose requestGroup already happened).
 func (r *towerResolver) resume(t *towerTask, resumed bool) {
 	for {
-		s, ok := t.popFront()
+		// The "rest" steps produce their next level step and stay below it with an advanced
+		// cursor: they are changed in place (a step is large, copying it in and out of the
+		// stack showed in profiles).
+		top, ok := t.top()
 		if !ok {
 			return
 		}
-		switch s.kind {
+		switch top.kind {
 		case stepNoReceiverRest:
-			if next, after, ok := noReceiverStep(t.names, s.next, s.info, s.skipSynthetics); ok {
-				rest := s
-				rest.next = after
-				t.pushFront(next, rest)
+			if next, after, ok := noReceiverStep(t.names, top.next, top.info, top.skipSynthetics); ok {
+				top.next = after
+				t.steps = append(t.steps, next)
+			} else {
+				t.drop()
 			}
+			continue
 		case stepExpressionReceiverRest:
-			if next, after, ok := expressionReceiverStep(r.ctx.h, t.names, s.next, s.info, s.level.DispatchReceiver, s.group); ok {
-				rest := s
-				rest.next = after
-				t.pushFront(next, rest)
+			if next, after, ok := expressionReceiverStep(r.ctx.h, t.names, top.next, top.info, top.level.DispatchReceiver, top.group); ok {
+				top.next = after
+				t.steps = append(t.steps, next)
+			} else {
+				t.drop()
 			}
+			continue
 		case stepImplicitReceiverBlock:
-			rest := s
-			rest.kind, rest.value, rest.next = stepImplicitReceiverRest, implicitReceiver(s.receiver), 0
-			t.pushFront(rest)
+			top.kind, top.value, top.next = stepImplicitReceiverRest, implicitReceiver(top.receiver), 0
+			continue
 		case stepImplicitReceiverRest:
-			if next, after, ok := implicitReceiverBlockStep(r.ctx.h, t.names, &s); ok {
-				rest := s
-				rest.next = after
-				t.pushFront(next, rest)
+			if next, after, ok := implicitReceiverBlockStep(r.ctx.h, t.names, top); ok {
+				top.next = after
+				t.steps = append(t.steps, next)
+			} else {
+				t.drop()
 			}
-		case stepLevel:
-			pass := true
-			switch s.guard {
-			case guardVariableAccessOrScopeNotEmpty:
-				pass = s.info.CallKind == KindVariableAccess || !slices.Contains(t.emptyScopes, s.guardScope)
-			case guardScopeNotEmpty:
-				pass = !slices.Contains(t.emptyScopes, s.guardScope)
-			case guardImplicitReceiverNotEmpty:
-				pass = !slices.Contains(t.emptyImplicitReceivers, s.guardDepth)
+			continue
+		}
+		if top.kind != stepLevel {
+			panic("calls: unknown tower step")
+		}
+		pass := true
+		switch top.guard {
+		case guardVariableAccessOrScopeNotEmpty:
+			pass = top.info.CallKind == KindVariableAccess || !slices.Contains(t.emptyScopes, top.guardScope)
+		case guardScopeNotEmpty:
+			pass = !slices.Contains(t.emptyScopes, top.guardScope)
+		case guardImplicitReceiverNotEmpty:
+			pass = !slices.Contains(t.emptyImplicitReceivers, top.guardDepth)
+		}
+		if !pass {
+			t.drop()
+			continue
+		}
+		final := top.group
+		if t.interceptInvokeReceiver {
+			final = top.group.WithInvokeResolvePriority(InvokePriorityInvokeReceiver)
+		}
+		if !resumed {
+			// requestGroup(finalGroup).
+			if r.shouldStopAt(final) {
+				t.drop()
+				return
 			}
-			if !pass {
-				continue
+			if p, ok := r.queue.peekGroup(); ok && p.Compare(final) <= 0 {
+				// Suspended before this level: it stays next.
+				top.guard = guardAlways
+				r.queue.push(final, t)
+				return
 			}
-			final := s.group
-			if t.interceptInvokeReceiver {
-				final = s.group.WithInvokeResolvePriority(InvokePriorityInvokeReceiver)
-			}
-			if !resumed {
-				// requestGroup(finalGroup).
-				if r.shouldStopAt(final) {
-					return
-				}
-				if p, ok := r.queue.peekGroup(); ok && p.Compare(final) <= 0 {
-					s.guard = guardAlways
-					t.pushFront(s)
-					r.queue.push(final, t)
-					return
-				}
-			}
-			resumed = false
-			if r.processLevel(t, &s, final) {
-				switch s.onEmpty {
-				case onEmptyAddEmptyScope:
-					t.emptyScopes = append(t.emptyScopes, s.onEmptyScope)
-				case onEmptyAddEmptyImplicitReceiver:
-					t.emptyImplicitReceivers = append(t.emptyImplicitReceivers, s.onEmptyDepth)
-				}
+		}
+		// processLevel may push steps (moving the stack): the level runs from a copy.
+		s, _ := t.popFront()
+		resumed = false
+		if r.processLevel(t, &s, final) {
+			switch s.onEmpty {
+			case onEmptyAddEmptyScope:
+				t.emptyScopes = append(t.emptyScopes, s.onEmptyScope)
+			case onEmptyAddEmptyImplicitReceiver:
+				t.emptyImplicitReceivers = append(t.emptyImplicitReceivers, s.onEmptyDepth)
 			}
 		}
 	}
