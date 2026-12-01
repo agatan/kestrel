@@ -647,3 +647,11 @@ func InvisibleReferenceArgs(r *Resolver, session sema.SessionId, s Sym) []string
 	}
 	return []string{RenderSym(r, session, s), RenderVisibility(visibility), NameOfDeclarationOrFile(containing)}
 }
+
+// deferredInvisibleReferenceArgs is InvisibleReferenceArgs with the symbol rendered at
+// expansion (DeferredSymRendering).
+func deferredInvisibleReferenceArgs(r *Resolver, session sema.SessionId, s Sym) []string {
+	args := InvisibleReferenceArgs(r, session, s)
+	args[0] = DeferredSymRendering(session, s)
+	return args
+}

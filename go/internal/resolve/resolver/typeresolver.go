@@ -104,15 +104,15 @@ func ConeDiagToDiagnostic(r *Resolver, session sema.SessionId, file sema.FileId,
 		}
 		return e(source, Position(PositionReferencedNameByQualified), "UNRESOLVED_REFERENCE", UnresolvedReferenceArgs(strings.Join(names, "."), "", 0)...)
 	case ConeTypeVisibility:
-		return e(d.Source, Position(PositionReferenceByQualified), "INVISIBLE_REFERENCE", InvisibleReferenceArgs(r, session, ClassSym(d.Symbol))...)
+		return e(d.Source, Position(PositionReferenceByQualified), "INVISIBLE_REFERENCE", deferredInvisibleReferenceArgs(r, session, ClassSym(d.Symbol))...)
 	case ConeVisibility:
-		return e(source, Position(PositionReferenceByQualified), "INVISIBLE_REFERENCE", InvisibleReferenceArgs(r, session, ClassSym(d.Symbol))...)
+		return e(source, Position(PositionReferenceByQualified), "INVISIBLE_REFERENCE", deferredInvisibleReferenceArgs(r, session, ClassSym(d.Symbol))...)
 	case ConeWrongNumberOfTypeArguments:
 		p := Position(PositionTypeArgumentListOrSelf)
 		if d.OnList {
 			p = Position(PositionTypeArgumentListOfQualifierPart)
 		}
-		return e(d.Source, p, "WRONG_NUMBER_OF_TYPE_ARGUMENTS", fmt.Sprint(d.Desired), RenderClassSymbol(r, session, d.Symbol))
+		return e(d.Source, p, "WRONG_NUMBER_OF_TYPE_ARGUMENTS", fmt.Sprint(d.Desired), DeferredSymRendering(session, ClassSym(d.Symbol)))
 	case ConeTypeArgumentsForOuterClassWhenNestedReferenced:
 		return e(d.Source, Position(PositionTypeArgumentListOfQualifierPart), "TYPE_ARGUMENTS_FOR_OUTER_CLASS_WHEN_NESTED_REFERENCED")
 	case ConeOuterClassArgumentsRequired:
@@ -126,7 +126,7 @@ func ConeDiagToDiagnostic(r *Resolver, session sema.SessionId, file sema.FileId,
 	case ConeAmbiguity:
 		var b strings.Builder
 		for _, c := range d.Candidates {
-			b.WriteString("\n" + RenderSym(r, session, c))
+			b.WriteString("\n" + DeferredSymRendering(session, c))
 		}
 		return e(source, Position(PositionReferenceByQualified), "OVERLOAD_RESOLUTION_AMBIGUITY", b.String())
 	case ConeLoopInSupertype:

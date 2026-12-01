@@ -12,17 +12,40 @@ import (
 // the diagnostic was made while that type was still being computed. Call resolution renders
 // its candidates when the diagnostic is made (candidates do not outlive it); a callable whose
 // return type is not known yet is rendered as a token, expanded when the diagnostics of the
-// file are collected (body.BodyDiagnostics, checkers.FinishFile). This also makes the text
-// independent of the order and the goroutine in which declarations are resolved.
+// file are collected (body.BodyDiagnostics, checkers.FinishFile) or taken from the resolver's
+// sink. This also makes the text independent of the order and the goroutine in which
+// declarations are resolved.
 
 const deferredPrefix = "\x00R"
 
 // DeferredCallableRendering is the token of RenderSym(r, session, CallableSym(c)) at expansion.
 func DeferredCallableRendering(session sema.SessionId, c sema.CallableSymbol) string {
-	return deferredPrefix + strconv.FormatUint(uint64(session), 10) + ":" + strconv.FormatUint(uint64(c), 10) + "\x00"
+	return deferredToken('c', session, uint32(c))
 }
 
-// ExpandDeferredRenderings replaces the tokens of DeferredCallableRendering in s.
+// DeferredSymRendering is the token of RenderSym(r, session, s) at expansion (a class, a
+// callable or a type parameter). The type resolver renders the symbols of its diagnostics this
+// way: in the parallel TYPES phase, the bounds of another file's type parameters are set by
+// that file's walk, so a rendering at report time would depend on which walk ran first; at
+// expansion every bound is published.
+func DeferredSymRendering(session sema.SessionId, s Sym) string {
+	switch {
+	case s.Callable != 0:
+		return deferredToken('c', session, uint32(s.Callable))
+	case s.Class != 0:
+		return deferredToken('k', session, uint32(s.Class))
+	case s.Param != 0:
+		return deferredToken('p', session, uint32(s.Param))
+	}
+	panic("resolver: deferred rendering of no symbol")
+}
+
+func deferredToken(kind byte, session sema.SessionId, id uint32) string {
+	return deferredPrefix + string(kind) + strconv.FormatUint(uint64(session), 10) + ":" + strconv.FormatUint(uint64(id), 10) + "\x00"
+}
+
+// ExpandDeferredRenderings replaces the tokens of DeferredCallableRendering and
+// DeferredSymRendering in s.
 func ExpandDeferredRenderings(r *Resolver, s string) string {
 	if !strings.Contains(s, deferredPrefix) {
 		return s
@@ -38,15 +61,27 @@ func ExpandDeferredRenderings(r *Resolver, s string) string {
 		rest := s[i+len(deferredPrefix):]
 		end := strings.IndexByte(rest, 0)
 		sep := strings.IndexByte(rest, ':')
-		if end < 0 || sep < 0 || sep > end {
+		if end < 0 || sep < 1 || sep > end {
 			panic("resolver: malformed deferred rendering in " + strconv.Quote(s))
 		}
-		session, err1 := strconv.ParseUint(rest[:sep], 10, 32)
-		c, err2 := strconv.ParseUint(rest[sep+1:end], 10, 32)
+		kind := rest[0]
+		session, err1 := strconv.ParseUint(rest[1:sep], 10, 32)
+		id, err2 := strconv.ParseUint(rest[sep+1:end], 10, 32)
 		if err1 != nil || err2 != nil {
 			panic("resolver: malformed deferred rendering in " + strconv.Quote(s))
 		}
-		b.WriteString(RenderSym(r, sema.SessionId(session), CallableSym(sema.CallableSymbol(c))))
+		var sym Sym
+		switch kind {
+		case 'c':
+			sym = CallableSym(sema.CallableSymbol(id))
+		case 'k':
+			sym = ClassSym(sema.ClassSymbol(id))
+		case 'p':
+			sym = TypeParameterSym(sema.TypeParamId(id))
+		default:
+			panic("resolver: malformed deferred rendering in " + strconv.Quote(s))
+		}
+		b.WriteString(RenderSym(r, sema.SessionId(session), sym))
 		s = rest[end+1:]
 	}
 }

@@ -311,7 +311,9 @@ func NewResolver(sessions []*ResolveSession) *Resolver {
 			locs[f.Id.Idx()] = fileLoc{s.Id, uint32(fi)}
 		}
 	}
-	return &Resolver{Sessions: sessions, fileLocs: locs, Sink: NewDiagnosticSink()}
+	r := &Resolver{Sessions: sessions, fileLocs: locs}
+	r.Sink = &DiagnosticSink{r: r}
+	return r
 }
 
 func (r *Resolver) Session(id sema.SessionId) *ResolveSession { return r.Sessions[id] }

@@ -407,11 +407,11 @@ func ImportSegmentSource(tree *syntax.Tree, imp sema.Src, indexFromLast int) (se
 
 // DiagnosticSink is the shared, goroutine-safe diagnostic collector.
 type DiagnosticSink struct {
+	// r expands the deferred renderings of the diagnostics when they are taken.
+	r           *Resolver
 	mu          sync.Mutex
 	diagnostics []Diagnostic
 }
-
-func NewDiagnosticSink() *DiagnosticSink { return &DiagnosticSink{} }
 
 func (s *DiagnosticSink) Report(d Diagnostic) {
 	s.mu.Lock()
@@ -433,12 +433,14 @@ func (s *DiagnosticSink) Len() int {
 
 func compareArgs(a, b []string) int { return slices.Compare(a, b) }
 
-// TakeSorted is all diagnostics in deterministic order, without duplicates.
+// TakeSorted is all diagnostics in deterministic order, without duplicates, their deferred
+// renderings expanded.
 func (s *DiagnosticSink) TakeSorted() []Diagnostic {
 	s.mu.Lock()
 	v := s.diagnostics
 	s.diagnostics = nil
 	s.mu.Unlock()
+	ExpandDeferredArgs(s.r, v)
 	slices.SortStableFunc(v, func(a, b Diagnostic) int {
 		return cmp.Or(cmp.Compare(a.File, b.File), cmp.Compare(a.Source.Src, b.Source.Src), cmp.Compare(a.Factory, b.Factory), compareArgs(a.Args, b.Args),
 			cmp.Compare(a.Positioning.Kind, b.Positioning.Kind), cmp.Compare(a.Positioning.N, b.Positioning.N),

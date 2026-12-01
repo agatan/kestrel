@@ -86,15 +86,12 @@ func parallel[T any](items []T, f func(T)) {
 
 // RunHeaderPhases runs the header phases for every file of every session.
 func RunHeaderPhases(r *Resolver) HeaderTimings {
-	files := allFiles(r)
-	// The import phases take the largest files first. The type phases keep the source order:
-	// a diagnostic rendered there may show a class of another file with the bounds of its type
-	// parameters, resolved by that file's TYPES walk (the order makes that walk usually come
-	// first, as in the sequential run).
-	bySize := largestFilesFirst(r, files)
+	// Largest files first (see largestFilesFirst). The phases' diagnostics render the symbols of
+	// other files when they are taken (DeferredSymRendering), so the order changes no text.
+	files := largestFilesFirst(r, allFiles(r))
 	var t HeaderTimings
 	t0 := time.Now()
-	parallel(bySize, func(f fileRef) { FileImportsOf(r, f.session, f.idx) })
+	parallel(files, func(f fileRef) { FileImportsOf(r, f.session, f.idx) })
 	runGenerationPhase(r)
 	t1 := time.Now()
 	parallel(files, func(f fileRef) { ResolveSupertypesOfFile(r, f.session, f.idx) })
@@ -104,7 +101,7 @@ func RunHeaderPhases(r *Resolver) HeaderTimings {
 	parallel(files, func(f fileRef) { ResolveTypesOfFile(r, f.session, f.idx) })
 	parallel(files, func(f fileRef) { ResolveAnnotationsOfFile(r, f.session, f.idx) })
 	t4 := time.Now()
-	parallel(bySize, func(f fileRef) { r.Sink.ReportAll(CheckImports(r, f.session, f.idx)) })
+	parallel(files, func(f fileRef) { r.Sink.ReportAll(CheckImports(r, f.session, f.idx)) })
 	t5 := time.Now()
 	t.Imports, t.Supertypes, t.Sealed, t.Types, t.ImportChecks = t1.Sub(t0), t2.Sub(t1), t3.Sub(t2), t4.Sub(t3), t5.Sub(t4)
 	return t
