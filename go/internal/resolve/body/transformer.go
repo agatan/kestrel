@@ -153,6 +153,8 @@ type Transformer struct {
 	Cfa *CfaState
 	// realVariables are the canonical real variables of DataFlowVariable keys, by hash.
 	realVariables map[uint64][]*dfa.RealVariable
+	// callArena allocates the file's calls and constraint systems (one worker per transformer).
+	callArena calls.Arena
 }
 
 // NewTransformer creates the resolver of one file.

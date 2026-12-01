@@ -162,6 +162,7 @@ func (b *Transformer) callHost() calls.Host { return callHost{b} }
 var _ calls.Host = callHost{}
 
 func (h callHost) Session() *calls.Session { return h.b.CallSession }
+func (h callHost) Arena() *calls.Arena     { return &h.b.callArena }
 func (h callHost) File() sema.FileId       { return h.b.File.Id }
 func (h callHost) ContainingDeclarations() []calls.ContainingDeclaration {
 	return h.b.Calls.ContainingDeclarations

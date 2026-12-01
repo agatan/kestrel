@@ -141,8 +141,8 @@ func NewComponents(c ts.Context, approximator *ts.Approximator) *Components {
 	return &Components{Ctx: c, Approximator: approximator, Features: featuresOf(c)}
 }
 
-// NewSystem is createConstraintSystem().
-func (c *Components) NewSystem() *System { return newSystem(c) }
+// NewSystem is createConstraintSystem(), allocated in a (nil: the heap).
+func (c *Components) NewSystem(a *Arena) *System { return newSystem(c, a) }
 
 // comparisonVariables are the variables of ComparisonTypeVariable by type parameter.
 var comparisonVariables sync.Map // sema.TypeParamId → sema.TypeVarId

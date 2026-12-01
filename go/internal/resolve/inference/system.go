@@ -23,7 +23,9 @@ const (
 // components take *System directly. The state checks of upstream are debug assertions in the
 // Rust port and are not repeated here.
 type System struct {
-	Components                                      *Components
+	Components *Components
+	// arena allocates the system's constraints and the systems derived from it (nil: the heap).
+	arena                                           *Arena
 	storage                                         *Storage
 	storageData                                     Storage // storage points here
 	state                                           systemState
@@ -73,16 +75,21 @@ type Transaction struct {
 	beforeHasContradictionInForksCache int8
 }
 
-func newSystem(c *Components) *System {
+func newSystem(c *Components, a *Arena) *System {
 	// The proper type caches are created on first use (most systems never ask).
 	// The storage lives in the system (one allocation per candidate system).
-	s := &System{Components: c, hasContradictionInForks: -1}
+	s := a.system()
+	s.Components, s.arena, s.hasContradictionInForks = c, a, -1
 	s.storageData.MaxTypeDepthFromInitialConstraints = 1
 	s.storage = &s.storageData
 	return s
 }
 
 func (s *System) Ctx() ts.Context { return s.Components.Ctx }
+
+// Arena is the arena the system allocates in (nil: the heap); systems derived from this one
+// should be created in it.
+func (s *System) Arena() *Arena { return s.arena }
 
 // WithTypeVariablesThatAreCountedAsProperTypes is withTypeVariablesThatAreCountedAsProperTypes.
 func (s *System) WithTypeVariablesThatAreCountedAsProperTypes(vars map[sema.TypeVarId]struct{}, allowSemiFixation bool, block func()) {
@@ -130,7 +137,7 @@ func (s *System) RegisterVariable(v sema.TypeVarId) {
 	// A new variable can make a type cached as proper (one already mentioning it) not proper.
 	clear(s.notProperTypesCache)
 	clear(s.properTypesCache)
-	s.storage.NotFixed.Put(v, newVariableWithConstraints(v, nil))
+	s.storage.NotFixed.Put(v, newVariableWithConstraints(s.arena, v, nil))
 }
 
 // RegisterTypeVariableIfNotPresent is registerTypeVariableIfNotPresent(typeVariable).
@@ -464,9 +471,9 @@ func (s *System) doAddOtherSystem(other *Storage, merge bool) {
 		constraints := other.NotFixed.Values()[i]
 		var n *VariableWithConstraints
 		if previous, ok := s.storage.NotFixed.Get(v); merge && ok {
-			n = mergeOf(previous, constraints)
+			n = mergeOf(s.arena, previous, constraints)
 		} else {
-			n = copyOf(constraints)
+			n = copyOf(s.arena, constraints)
 		}
 		s.storage.NotFixed.Put(v, n)
 	}

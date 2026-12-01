@@ -162,7 +162,7 @@ func (s *semaScript) infer(text string) (string, error) {
 	}
 	c := ts.NewContext(s.env)
 	components := inference.NewComponents(c, ts.NewApproximator(c))
-	sys := components.NewSystem()
+	sys := components.NewSystem(&inference.Arena{})
 	vars := make([]sema.TypeVarId, len(params))
 	m := make([]ts.ParamSubstitution, len(params))
 	for i, p := range params {

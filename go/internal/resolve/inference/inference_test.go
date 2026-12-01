@@ -180,7 +180,7 @@ func (h *lambdaHost) IsIDEMode() bool { return false }
 // fun <T, R> T.let(f: (T) -> R): R as "a".let { 1 }: T is fixed before the lambda is analyzed,
 // then R from the lambda's return value.
 func TestLambdaInputTypeIsFixedBeforeAnalysis(t *testing.T) {
-	s := components(ts.Kotlin23).NewSystem()
+	s := components(ts.Kotlin23).NewSystem(nil)
 	tt, r := tp("T"), tp("R")
 	k := newCall(s, tt, r)
 	k.argument(s, cty("kotlin/String"), tpt(tt), 0)
@@ -249,7 +249,7 @@ func (l *revisableLambda) ExtractLambdaParameterTypesFromDeclaration() ([]sema.T
 // (stage 3), the lambda transformed into a resolved one (stage 4) and analyzed; T is inferred
 // as Function1<Int, String>.
 func TestLambdaWithTypeVariableAsExpectedType(t *testing.T) {
-	s := components(ts.Kotlin24).NewSystem()
+	s := components(ts.Kotlin24).NewSystem(nil)
 	tt := tp("T")
 	k := newCall(s, tt)
 	l := &revisableLambda{expected: k.subst(s, tpt(tt))}
@@ -273,7 +273,7 @@ func TestLambdaWithTypeVariableAsExpectedType(t *testing.T) {
 
 // {Inv<Int> & Inv<String>} <: Inv<T> creates a fork point; the first successful branch wins.
 func TestForkPointFromIntersectionSubtype(t *testing.T) {
-	s := components(ts.Kotlin23).NewSystem()
+	s := components(ts.Kotlin23).NewSystem(nil)
 	tt := tp("T")
 	k := newCall(s, tt)
 	x := s.Ctx().IntersectTypes([]sema.TypeId{gen("test/Inv", cty("kotlin/Int")), gen("test/Inv", cty("kotlin/String"))})
@@ -299,7 +299,7 @@ func TestDnnForkForNullableTypeVariable(t *testing.T) {
 		forks   int
 		dnn     bool
 	}{{ts.Kotlin23, 1, false}, {ts.Kotlin20, 0, true}} {
-		s := components(c.version).NewSystem()
+		s := components(c.version).NewSystem(nil)
 		tt, foo := tp("T"), tp("Foo")
 		k := newCall(s, tt)
 		if c.forks == 1 {
@@ -323,7 +323,7 @@ func TestDnnForkForNullableTypeVariable(t *testing.T) {
 
 // A compatibility check leaves the system unchanged (transactions).
 func TestCompatibilityCheckIsRolledBack(t *testing.T) {
-	s := components(ts.Kotlin23).NewSystem()
+	s := components(ts.Kotlin23).NewSystem(nil)
 	tt := tp("T")
 	k := newCall(s, tt)
 	k.argument(s, cty("kotlin/String"), tpt(tt), 0)
@@ -345,7 +345,7 @@ func TestCompatibilityCheckIsRolledBack(t *testing.T) {
 
 // T <: String and String <: T become T == String.
 func TestLowerAndUpperWithSameTypeBecomeEquality(t *testing.T) {
-	s := components(ts.Kotlin23).NewSystem()
+	s := components(ts.Kotlin23).NewSystem(nil)
 	k := newCall(s, tp("T"))
 	tv := s.Ctx().TypeVariableDefaultType(k.vars[0])
 	s.AddSubtypeConstraint(cty("kotlin/String"), tv, ArgumentPosition(0))

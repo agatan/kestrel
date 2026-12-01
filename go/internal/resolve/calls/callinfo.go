@@ -229,9 +229,11 @@ func NewCallInfo(h Host, in CallInfoInit) *CallInfo {
 	for i := range in.Arguments {
 		atoms[i] = createRawAtom(h, &in.Arguments[i])
 	}
-	return &CallInfo{CallSite: in.CallSite, CallKind: in.CallKind, Name: in.Name, ExplicitReceiver: in.ExplicitReceiver, Arguments: in.Arguments,
+	info := h.Arena().callInfo()
+	*info = CallInfo{CallSite: in.CallSite, CallKind: in.CallKind, Name: in.Name, ExplicitReceiver: in.ExplicitReceiver, Arguments: in.Arguments,
 		IsUsedAsGetClassReceiver: in.IsUsedAsGetClassReceiver, TypeArguments: in.TypeArguments, ResolutionMode: in.ResolutionMode, Origin: in.Origin,
 		ImplicitInvokeMode: in.ImplicitInvokeMode, ArgumentAtoms: atoms}
+	return info
 }
 
 // IsNonTrivialCollectionLiteralCall is isNonTrivialCollectionLiteralCall.

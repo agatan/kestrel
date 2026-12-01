@@ -539,7 +539,7 @@ func isSignatureEquallyOrMoreSpecific(h Host, specific, general *flatSignature, 
 	var sub ts.Substitutor
 	var cs *inference.System
 	if len(general.typeParameters) != 0 {
-		cs = h.Session().Inference.NewSystem()
+		cs = h.Session().Inference.NewSystem(h.Arena().inference())
 		m := make([]ts.ParamSubstitution, len(general.typeParameters))
 		for i, p := range general.typeParameters {
 			v := inference.ComparisonTypeVariable(p)

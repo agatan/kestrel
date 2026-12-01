@@ -80,14 +80,14 @@ func NewDelegateSession(h Host, delegateExpression ExprRef, hasDelegateExpressio
 	case d.delegateCandidate != nil:
 		parent = d.delegateCandidate.System()
 	case d.nonTrivialParent != nil:
-		d.parentOwn = inf.NewSystem()
+		d.parentOwn = inf.NewSystem(h.Arena().inference())
 		d.parentOwn.AddOtherSystem(d.nonTrivialParent.CommonSystem().CurrentStorage())
 		parent = d.parentOwn
 	default:
-		d.parentOwn = inf.NewSystem()
+		d.parentOwn = inf.NewSystem(h.Arena().inference())
 		parent = d.parentOwn
 	}
-	d.current = inf.NewSystem()
+	d.current = inf.NewSystem(h.Arena().inference())
 	d.current.AddOuterSystem(parent.CurrentStorage())
 	return d
 }

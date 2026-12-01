@@ -85,10 +85,12 @@ type Constraint struct {
 	InputTypePositionBeforeIncorporation *ConstraintPosition
 }
 
-func newConstraint(kind ConstraintKind, t sema.TypeId, position IncorporationConstraintPosition, derivedFrom DerivedFrom, isNullability, isNoInfer bool,
+func newConstraint(a *Arena, kind ConstraintKind, t sema.TypeId, position IncorporationConstraintPosition, derivedFrom DerivedFrom, isNullability, isNoInfer bool,
 	inputTypePosition *ConstraintPosition) *Constraint {
-	return &Constraint{Kind: kind, Type: t, Position: position, TypeHashCode: typeHashCode(t), DerivedFrom: derivedFrom,
+	c := a.constraint()
+	*c = Constraint{Kind: kind, Type: t, Position: position, TypeHashCode: typeHashCode(t), DerivedFrom: derivedFrom,
 		IsNullabilityConstraint: isNullability, IsNoInfer: isNoInfer, InputTypePositionBeforeIncorporation: inputTypePosition}
+	return c
 }
 
 // upstreamEquals is Constraint.equals (type hash, kind, position, type).

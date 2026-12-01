@@ -621,7 +621,7 @@ func (r *towerResolver) enqueueResolveForExplicitReceiver(original *CallInfo) {
 // invokeReceiverTask is enqueueInvokeReceiverTask (the task is returned for its steps to be
 // filled).
 func (r *towerResolver) invokeReceiverTask(info, invokeReceiverInfo *CallInfo, builtinExtensionMode bool) *towerTask {
-	t := r.newTask(NewCandidateCollector(), NewCandidateFactory(r.ctx.h, invokeReceiverInfo), invokeReceiverInfo.Name)
+	t := r.newTask(NewCandidateCollector(r.ctx.h.Arena()), NewCandidateFactory(r.ctx.h, invokeReceiverInfo), invokeReceiverInfo.Name)
 	t.interceptInvokeReceiver = true
 	t.onSuccessfulLevel = &invokeReceiverMode{builtinExtensionMode, info}
 	return t

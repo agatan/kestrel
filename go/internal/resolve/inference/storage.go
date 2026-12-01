@@ -33,7 +33,9 @@ type varConstraint struct {
 // VariableWithConstraints is MutableVariableWithConstraints.
 type VariableWithConstraints struct {
 	TypeVariable sema.TypeVarId
-	mutable      *ConstraintList
+	// mutable is own (a separate pointer field keeps the simplified == mutable aliasing).
+	mutable *ConstraintList
+	own     ConstraintList
 	// simplified is simplifiedConstraints (nil: recomputed on access); it may be mutable.
 	simplified *ConstraintList
 	// groupedByContainedTypeVariables / groupedByTypeHashCode (nil: not computed).
@@ -41,18 +43,20 @@ type VariableWithConstraints struct {
 	groupedByTypeHashCode           map[sema.TypeId][]*Constraint
 }
 
-func newVariableWithConstraints(v sema.TypeVarId, constraints []*Constraint) *VariableWithConstraints {
-	l := &ConstraintList{constraints}
-	return &VariableWithConstraints{TypeVariable: v, mutable: l, simplified: l}
+func newVariableWithConstraints(a *Arena, v sema.TypeVarId, constraints []*Constraint) *VariableWithConstraints {
+	x := a.variable()
+	x.TypeVariable, x.own.Items = v, constraints
+	x.mutable, x.simplified = &x.own, &x.own
+	return x
 }
 
 // copyOf is MutableVariableWithConstraints(context, other): copies the simplified constraints.
-func copyOf(o *VariableWithConstraints) *VariableWithConstraints {
-	return newVariableWithConstraints(o.TypeVariable, slices.Clone(o.Constraints().Items))
+func copyOf(a *Arena, o *VariableWithConstraints) *VariableWithConstraints {
+	return newVariableWithConstraints(a, o.TypeVariable, slices.Clone(o.Constraints().Items))
 }
 
 // mergeOf is MutableVariableWithConstraints(context, first, second): the identity union.
-func mergeOf(first, second *VariableWithConstraints) *VariableWithConstraints {
+func mergeOf(a *Arena, first, second *VariableWithConstraints) *VariableWithConstraints {
 	if first.TypeVariable != second.TypeVariable {
 		panic("inference: merging constraints of different variables")
 	}
@@ -62,7 +66,7 @@ func mergeOf(first, second *VariableWithConstraints) *VariableWithConstraints {
 			cs = append(cs, c)
 		}
 	}
-	return newVariableWithConstraints(first.TypeVariable, cs)
+	return newVariableWithConstraints(a, first.TypeVariable, cs)
 }
 
 // Constraints are the simplified constraints.

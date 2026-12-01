@@ -188,7 +188,7 @@ func withComparisonState(ctx *Context, specific, general *flatSig, then func(les
 	}
 	session := phase.CallSession(ctx.Session)
 	c := session.Ctx
-	cs := session.Inference.NewSystem()
+	cs := session.Inference.NewSystem(nil)
 	var subst []ts.ParamSubstitution
 	for _, p := range general.typeParameters {
 		v := inference.NewTypeParameterBasedTypeVariable(p)

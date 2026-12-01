@@ -126,7 +126,7 @@ func collectCandidates(h Host, in *CallInfoInit, force CallKind, hasForce bool) 
 		init.Arguments = nil
 	}
 	info := NewCallInfo(h, init)
-	collector := NewCandidateCollector()
+	collector := NewCandidateCollector(h.Arena())
 	// Candidates whose arguments certainly do not fit are rejected before their constraint
 	// systems are built (only for calls whose arguments are all plain resolved expressions, so a
 	// candidate's argument check touches nothing but the candidate). A rejected candidate cannot
@@ -362,7 +362,7 @@ func ResolveCallableReference(h Host, containing *Candidate, atom *PostponedAtom
 	}
 	info := NewCallInfo(h, init)
 	info.CallableReference = &CallableReferenceData{ExpectedType: expected, LhsAsType: atom.LhsAsType, HasSyntheticOuterCall: hasSyntheticOuterCall}
-	collector := NewCandidateCollector()
+	collector := NewCandidateCollector(h.Arena())
 	factory := CandidateFactoryForCallableReferences(h, containing)
 	h.WithCallableReferenceTowerDataContext(atom.Expr, func(h Host) { RunResolver(h, info, collector, factory) })
 	reduced, applicability := reduceCandidates(h, collector)
@@ -424,7 +424,7 @@ func ResolveDelegatingConstructorCall(h Host, in CallInfoInit, constructedType, 
 	if constructedType == 0 {
 		return buildReferenceWithErrorCandidate(h, info, &ConeCallDiagnostic{Kind: ConeErroneousDelegatedConstructorCall}, calleeSource)
 	}
-	collector := NewCandidateCollector()
+	collector := NewCandidateCollector(h.Arena())
 	RunResolverForDelegatingConstructor(h, info, constructedType, outerType, collector)
 	reduced, applicability := reduceCandidates(h, collector)
 	// classLikeBySuperRef?.isInterface: a super call to an interface has no constructor.

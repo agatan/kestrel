@@ -39,12 +39,14 @@ func NewCandidateFactory(h Host, info *CallInfo) *CandidateFactory {
 	if info.ContainingCandidateForCollectionLiteral != nil {
 		return candidateFactoryForContainingCall(h, info.ContainingCandidateForCollectionLiteral, info)
 	}
-	s := h.Session().Inference.NewSystem()
+	s := h.Session().Inference.NewSystem(h.Arena().inference())
 	for _, a := range info.ArgumentAtoms {
 		addSubsystemFromAtom(s, a)
 	}
 	s.AsReadOnlyStorage()
-	return &CandidateFactory{s}
+	f := h.Arena().factory()
+	f.baseSystem = s
+	return f
 }
 
 // CandidateFactoryForCallableReferences is createForCallableReferences(context, containingCall).
@@ -53,7 +55,7 @@ func CandidateFactoryForCallableReferences(h Host, containing *Candidate) *Candi
 }
 
 func candidateFactoryForContainingCall(h Host, containing *Candidate, info *CallInfo) *CandidateFactory {
-	s := h.Session().Inference.NewSystem()
+	s := h.Session().Inference.NewSystem(h.Arena().inference())
 	s.SetBaseSystem(containing.System().CurrentStorage())
 	if info != nil {
 		for _, a := range info.ArgumentAtoms {
@@ -61,7 +63,9 @@ func candidateFactoryForContainingCall(h Host, containing *Candidate, info *Call
 		}
 	}
 	s.AsReadOnlyStorage()
-	return &CandidateFactory{s}
+	f := h.Arena().factory()
+	f.baseSystem = s
+	return f
 }
 
 func atomOfExpr(h Host, e *AtomExpr) *Atom {
@@ -91,7 +95,7 @@ func (f *CandidateFactory) CreateCandidate(h Host, info *CallInfo, symbol Candid
 	case DispatchReceiverKind:
 		fromCompanion = isCandidateFromCompanionObjectTypeScope(h, dispatchReceiver)
 	}
-	result := NewCandidate(CandidateInit{Symbol: symbol, DispatchReceiver: atomOfExpr(h, dispatchReceiver), GivenExtensionReceiver: atomOfExpr(h, givenExtensionReceiver),
+	result := NewCandidate(h.Arena(), CandidateInit{Symbol: symbol, DispatchReceiver: atomOfExpr(h, dispatchReceiver), GivenExtensionReceiver: atomOfExpr(h, givenExtensionReceiver),
 		ExplicitReceiverKind: explicitReceiverKind, BaseSystem: f.baseSystem, CallInfo: info, OriginScope: scope, IsFromCompanionObjectTypeScope: fromCompanion,
 		IsFromOriginalTypeInPresenceOfSmartCast: isFromOriginalTypeInPresenceOfSmartCast, Session: session})
 	if info.CallSite.Kind == SiteCallableReference {
@@ -197,7 +201,7 @@ func (f *CandidateFactory) CreateErrorCandidate(h Host, info *CallInfo, d *ConeC
 		panic("calls: error candidate for an unexpected call kind")
 	}
 	copied := *info
-	c := NewCandidate(CandidateInit{Symbol: symbol, BaseSystem: f.baseSystem, CallInfo: &copied, Session: h.Session()})
+	c := NewCandidate(h.Arena(), CandidateInit{Symbol: symbol, BaseSystem: f.baseSystem, CallInfo: &copied, Session: h.Session()})
 	kind := sema.ErrorKind{Tag: sema.ErrOther, Text: "error candidate"}
 	if d.IsUnresolvedName() {
 		kind.Tag = sema.ErrCannotBeResolved

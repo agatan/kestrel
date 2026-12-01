@@ -483,12 +483,14 @@ type CandidateInit struct {
 	Session                                 *Session
 }
 
-func NewCandidate(in CandidateInit) *Candidate {
-	return &Candidate{symbol: in.Symbol, dispatchReceiver: in.DispatchReceiver, GivenExtensionReceiver: in.GivenExtensionReceiver,
+func NewCandidate(a *Arena, in CandidateInit) *Candidate {
+	c := a.candidate()
+	*c = Candidate{symbol: in.Symbol, dispatchReceiver: in.DispatchReceiver, GivenExtensionReceiver: in.GivenExtensionReceiver,
 		chosenExtensionReceiver: in.GivenExtensionReceiver, ExplicitReceiverKind: in.ExplicitReceiverKind, baseSystem: in.BaseSystem,
 		CallInfo: in.CallInfo, OriginScope: in.OriginScope, IsFromCompanionObjectTypeScope: in.IsFromCompanionObjectTypeScope,
 		IsFromOriginalTypeInPresenceOfSmartCast: in.IsFromOriginalTypeInPresenceOfSmartCast, Session: in.Session,
 		lowestApplicability: inference.Resolved, ExpectedContextParameterCountForInvoke: -1}
+	return c
 }
 
 // Symbol is symbol.
@@ -504,7 +506,11 @@ func (c *Candidate) System() *inference.System {
 		// is asked for its base storage then.
 		base := c.sessionBase()
 		c.sessionHost = nil
-		s := c.Session.Inference.NewSystem()
+		var arena *inference.Arena
+		if c.baseSystem != nil {
+			arena = c.baseSystem.Arena()
+		}
+		s := c.Session.Inference.NewSystem(arena)
 		if base != nil {
 			s.SetBaseSystem(base)
 			s.AddOtherSystem(c.baseSystem.CurrentStorage())
@@ -861,8 +867,10 @@ type CandidateCollector struct {
 	ForwardedDiagnostics     []*ResolutionDiagnostic
 }
 
-func NewCandidateCollector() *CandidateCollector {
-	return &CandidateCollector{CurrentApplicability: inference.Hidden, bestGroup: LastTowerGroup()}
+func NewCandidateCollector(a *Arena) *CandidateCollector {
+	c := a.collector()
+	c.CurrentApplicability, c.bestGroup = inference.Hidden, LastTowerGroup()
+	return c
 }
 
 func (c *CandidateCollector) AddForwardedDiagnostic(d *ResolutionDiagnostic) {

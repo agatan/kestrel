@@ -83,6 +83,7 @@ func buildCallEnv(source string, version ts.LanguageVersion, classpath []string)
 
 // callHost is the test driver (body resolution stand-in).
 type callHost struct {
+	arena    calls.Arena
 	env      *callEnv
 	nodes    []callNode
 	tower    towerdata.Context
@@ -326,6 +327,7 @@ func diagName(d *calls.ConeCallDiagnostic) string {
 
 func (h *callHost) WithCallableReferenceTowerDataContext(_ calls.ExprRef, f func(calls.Host)) { f(h) }
 func (h *callHost) Session() *calls.Session                                                   { return h.env.session }
+func (h *callHost) Arena() *calls.Arena                                                       { return &h.arena }
 func (h *callHost) File() sema.FileId                                                         { return h.env.file }
 func (h *callHost) ContainingDeclarations() []calls.ContainingDeclaration                     { return nil }
 func (h *callHost) TowerDataContext() *towerdata.Context                                      { return &h.tower }

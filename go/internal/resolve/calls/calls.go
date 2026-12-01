@@ -277,6 +277,8 @@ type ContainingDeclaration struct {
 // that call resolution reads or calls back into; implemented by body resolution.
 type Host interface {
 	Session() *Session
+	// Arena allocates the host's calls and constraint systems (nil: the heap).
+	Arena() *Arena
 	// File is components.file.
 	File() sema.FileId
 	// ContainingDeclarations are containingDeclarations (innermost last).

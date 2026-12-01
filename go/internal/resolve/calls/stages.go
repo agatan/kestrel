@@ -52,7 +52,8 @@ const (
 // ProcessCandidate is ResolutionStageRunner.processCandidate(candidate, context,
 // stopOnFirstError, runAdditionalStages).
 func ProcessCandidate(h Host, c *Candidate, stopOnFirstError, runAdditionalStages bool) inference.CandidateApplicability {
-	sink := &CheckerSink{Candidate: c, StopOnFirstError: stopOnFirstError}
+	sink := h.Arena().sink()
+	sink.Candidate, sink.StopOnFirstError = c, stopOnFirstError
 	seq := c.CallInfo.CallKind.ResolutionSequence()
 	if runAdditionalStages {
 		seq = c.CallInfo.CallKind.ResolutionSequenceWithAdditionalStages()

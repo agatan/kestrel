@@ -78,7 +78,8 @@ func (h *injector) ctx() ts.Context { return h.st.Ctx }
 
 // addInitialSubtypeConstraint is addInitialSubtypeConstraint(lowerType, upperType, position).
 func addInitialSubtypeConstraint(c *System, lower, upper sema.TypeId, position ConstraintPosition) {
-	initial := &InitialConstraint{A: lower, B: upper, ConstraintKind: Upper, Position: position}
+	initial := c.arena.initial()
+	*initial = InitialConstraint{A: lower, B: upper, ConstraintKind: Upper, Position: position}
 	c.addInitialConstraint(initial)
 	updateAllowedTypeDepth(c, lower)
 	updateAllowedTypeDepth(c, upper)
@@ -99,7 +100,8 @@ func addInitialEqualityConstraint(c *System, a, b sema.TypeId, position Constrai
 	default:
 		return
 	}
-	initial := &InitialConstraint{A: typeVariable, B: equalType, ConstraintKind: Equality, Position: position}
+	initial := c.arena.initial()
+	*initial = InitialConstraint{A: typeVariable, B: equalType, ConstraintKind: Equality, Position: position}
 	c.addInitialConstraint(initial)
 	h := newInjector(c, IncorporationConstraintPosition{Initial: initial})
 	// Constraints like `T? == Foo!` are added in the old way.
@@ -365,7 +367,7 @@ func (h *injector) addNewIncorporatedConstraint(v sema.TypeVarId, t sema.TypeId,
 	if h.isIncorporatingConstraintFromDeclaredUpperBound {
 		position = IncorporationConstraintPosition{Initial: h.position.Initial, FromDeclaredUpperBound: true}
 	}
-	h.addPossibleNewConstraint(v, newConstraint(cc.kind, target, position, cc.derivedFrom, cc.isNullabilityConstraint,
+	h.addPossibleNewConstraint(v, newConstraint(h.c.arena, cc.kind, target, position, cc.derivedFrom, cc.isNullabilityConstraint,
 		cc.isNoInfer || h.isIncorporatingConstraintFromNoInfer, cc.inputTypePositionBeforeIncorporation))
 }
 

@@ -33,7 +33,7 @@ type PclaSession struct {
 // NewPclaSession is FirPCLAInferenceSession(outerCandidate):
 // prepareSharedBaseSystem(outerCandidate.system).
 func NewPclaSession(outer *Candidate) *PclaSession {
-	s := outer.Session.Inference.NewSystem()
+	s := outer.Session.Inference.NewSystem(outer.System().Arena())
 	s.AddOuterSystem(outer.System().CurrentStorage())
 	return &PclaSession{OuterCandidate: outer, common: []commonSystem{{own: s}}}
 }
@@ -60,7 +60,7 @@ func (p *PclaSession) RunWithCandidateSystem(c *Candidate, block func()) {
 // accumulator based on the current common system; its storage is merged into every candidate
 // afterwards.
 func (p *PclaSession) RunWithConstraintAccumulator(block func()) *inference.System {
-	accumulator := p.OuterCandidate.Session.Inference.NewSystem()
+	accumulator := p.OuterCandidate.Session.Inference.NewSystem(p.CommonSystem().Arena())
 	accumulator.SetBaseSystem(p.CommonSystem().CurrentStorage())
 	p.common = append(p.common, commonSystem{own: accumulator})
 	block()
