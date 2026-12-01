@@ -779,16 +779,11 @@ func enhanceMember(session Session, member sema.CallableSymbol, info *MemberInfo
 		storage.Bind(nd, stored)
 	})
 	if deferred {
-		var once sync.Once
-		var result sema.TypeId
-		deferredEnhancements.Store(s, DeferredEnhancedReturnType(func(get func(sema.CallableSymbol) (sema.TypeId, bool)) sema.TypeId {
-			// The return type enhanced for warnings is not recorded: the warnings are read
-			// without synchronization once the member is created.
-			once.Do(func() {
-				t, _ := enhanceReturnType(get)
-				result = subst(t)
-			})
-			return result
+		// The return type enhanced for warnings is not recorded: the warnings are read without
+		// synchronization once the member is created.
+		deferredEnhancements.Store(s, newDeferredEnhancedReturnType(overridden, func(get func(sema.CallableSymbol) (sema.TypeId, bool)) sema.TypeId {
+			t, _ := enhanceReturnType(get)
+			return subst(t)
 		}))
 	}
 	for _, p := range newParams {
@@ -819,8 +814,24 @@ func enhanceMember(session Session, member sema.CallableSymbol, info *MemberInfo
 }
 
 // DeferredEnhancedReturnType computes the deferred return type of an enhanced Java member from
-// the return types get computes for the members it overrides (forcing their implicit types).
-type DeferredEnhancedReturnType func(get func(sema.CallableSymbol) (sema.TypeId, bool)) sema.TypeId
+// the return types get computes for the members it overrides (forcing their implicit types);
+// false while one of them cannot be computed (the caller publishes the first computed type).
+type DeferredEnhancedReturnType func(get func(sema.CallableSymbol) (sema.TypeId, bool)) (sema.TypeId, bool)
+
+// newDeferredEnhancedReturnType: enhance runs only once every overridden return type is known,
+// so a type enhanced without one of them is never published. It holds no lock: a computation
+// re-entered through implicit type resolution computes again (the implicit type resolution
+// breaks a cycle with a recursion error type), and concurrent ones compute the same type.
+func newDeferredEnhancedReturnType(overridden []sema.CallableSymbol, enhance func(get func(sema.CallableSymbol) (sema.TypeId, bool)) sema.TypeId) DeferredEnhancedReturnType {
+	return func(get func(sema.CallableSymbol) (sema.TypeId, bool)) (sema.TypeId, bool) {
+		for _, o := range overridden {
+			if _, ok := get(o); !ok {
+				return 0, false
+			}
+		}
+		return enhance(get), true
+	}
+}
 
 var deferredEnhancements sync.Map // sema.CallableSymbol -> DeferredEnhancedReturnType
 

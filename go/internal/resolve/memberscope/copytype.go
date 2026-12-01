@@ -27,9 +27,9 @@ type DeferredReturnType struct {
 
 func (d *DeferredReturnType) compute(env Env, calc CallableCopyTypeCalculator) (sema.TypeId, bool) {
 	if d.JavaEnhancement != nil {
-		// calc.computeReturnType(member) of each overridden member (an error type when it cannot
-		// be computed: then it is not consulted).
-		return d.JavaEnhancement(func(o sema.CallableSymbol) (sema.TypeId, bool) { return calc.ComputeReturnType(env, o) }), true
+		// calc.computeReturnType(member) of each overridden member; not computed (nor published)
+		// while one of them is not known.
+		return d.JavaEnhancement(func(o sema.CallableSymbol) (sema.TypeId, bool) { return calc.ComputeReturnType(env, o) })
 	}
 	if d.MostSpecific != nil {
 		return IntersectReturnTypes(env, d.MostSpecific, func(s sema.CallableSymbol) (sema.TypeId, bool) { return calc.ComputeReturnType(env, s) })
