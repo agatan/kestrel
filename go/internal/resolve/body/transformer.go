@@ -110,6 +110,10 @@ type Transformer struct {
 	PendingLambdas map[declInBody]struct{}
 	// AnalyzedLambdas are anonymous functions whose body was analyzed.
 	AnalyzedLambdas map[declInBody]struct{}
+	// TopLevelLambdas are the lambdas resolved as the argument of an ACCEPT_SPECIFIC_TYPE call
+	// (resolveAnonymousFunctionExpressionWithSyntheticOuterCall): an enclosing synthetic call
+	// takes them as lambda arguments again.
+	TopLevelLambdas map[declInBody]struct{}
 	// LambdaContextParameters are the context parameters a lambda takes from its expected
 	// function type (synthetic _ parameters, not part of the lambda's declaration).
 	LambdaContextParameters map[declInBody][]LambdaContextParameter
@@ -164,6 +168,7 @@ func NewTransformer(p *Phase, session sema.SessionId, fileIdx uint32, implicitTy
 		ImplicitValuesOf:                       map[dfa.ExprRef]*towerdata.ImplicitValue{},
 		PendingLambdas:                         map[declInBody]struct{}{},
 		AnalyzedLambdas:                        map[declInBody]struct{}{},
+		TopLevelLambdas:                        map[declInBody]struct{}{},
 		LambdaContextParameters:                map[declInBody][]LambdaContextParameter{},
 		MatchingParameterFunctionTypes:         map[sema.CallableSymbol]sema.TypeId{},
 		TrailingLambdas:                        map[exprInBody]struct{}{},

@@ -202,6 +202,11 @@ func checkUnresolvedEffects(ctx *Context, d *DeclNode, symbol sema.CallableSymbo
 		if effect.HasReason {
 			r.Report(effect.Source, "ERROR_IN_CONTRACT_DESCRIPTION", effect.Reason)
 		}
+		// FirExpressionWithErrorTypeChecker on the expressions of the unresolved effect (the
+		// visitor walks unresolvedEffects of the description).
+		for _, s := range effect.InferenceErrors {
+			r.Report(s, "INFERENCE_ERROR")
+		}
 	}
 	if supports(ctx, FeatureAllowCheckForErasedTypesInContracts) {
 		return

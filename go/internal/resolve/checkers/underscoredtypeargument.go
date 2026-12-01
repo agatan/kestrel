@@ -14,6 +14,24 @@ func init() {
 	JVM.Expressions.QualifiedAccessExpression = append(JVM.Expressions.QualifiedAccessExpression, contextParameterInCalledSignatureChecker)
 	JVM.Types.TypeRef = append(JVM.Types.TypeRef, typeArgumentsInPackagesTypeRefChecker)
 	JVM.Declarations.Property = append(JVM.Declarations.Property, unnamedPropertyChecker)
+	JVM.Expressions.QualifiedAccessExpression = append(JVM.Expressions.QualifiedAccessExpression, incompatibleProjectionsOnTypeArgumentChecker)
+}
+
+// incompatibleProjectionsOnTypeArgumentChecker is FirIncompatibleProjectionsOnTypeArgumentChecker:
+// the modifiers of the type arguments of a qualified access (checkModifiersCompatibility).
+func incompatibleProjectionsOnTypeArgumentChecker(ctx *Context, e *ExprNode, r *Reporter) {
+	var arguments []hir.TypeProjectionRef
+	switch k := e.Expr.Kind.(type) {
+	case *hir.QualifiedAccess:
+		arguments = k.TypeArguments
+	case *hir.Call:
+		arguments = k.TypeArguments
+	case *hir.CallableReference:
+		arguments = k.TypeArguments
+	}
+	for _, a := range arguments {
+		checkProjectionModifiersCompatibility(ctx, a.Source, r)
+	}
 }
 
 // underscoredTypeArgumentSyntaxChecker is FirUnderscoredTypeArgumentSyntaxChecker: the annotations

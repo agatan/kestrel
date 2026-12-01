@@ -1,5 +1,7 @@
 FN ANNOTATION_ARGUMENT_MUST_BE_CONST compiler/testData/diagnostics/tests/annotations/cycleAnnotationOnPropertyFieldInsideLocalClass.kt:375
 FN ANNOTATION_ARGUMENT_MUST_BE_CONST compiler/testData/diagnostics/tests/annotations/cycleAnnotationOnPropertyInsideLocalClass.kt:257
+FN CAPTURED_MEMBER_VAL_INITIALIZATION compiler/testData/diagnostics/tests/backingField/TopLevelPropertyInitialization.kt:1207
+FN CAPTURED_VAL_INITIALIZATION compiler/testData/diagnostics/tests/backingField/TopLevelPropertyInitialization.kt:2583
 FN CONFLICTING_INHERITED_MEMBERS compiler/testData/diagnostics/tests/overrides/suspendMismatchOnOverride.kt:264
 FN CONFLICTING_INHERITED_MEMBERS compiler/testData/diagnostics/tests/overrides/suspendMismatchOnOverride.kt:408
 FN CONFLICTING_INHERITED_MEMBERS compiler/testData/diagnostics/testsWithStdLib/coroutines/mixingSuspendability.kt:129
@@ -8,6 +10,8 @@ FN CONFLICTING_OVERLOADS compiler/testData/diagnostics/tests/overload/Conflictin
 FN CONFLICTING_OVERLOADS compiler/testData/diagnostics/tests/overload/ConstructorVsFunOverload.kt:293
 FN CONFLICTING_OVERLOADS compiler/testData/diagnostics/tests/resolve/overloadConflicts/withVariance.kt:64
 FN CONFLICTING_OVERLOADS compiler/testData/diagnostics/tests/resolve/overloadConflicts/withVariance.kt:90
+FN CYCLIC_GENERIC_UPPER_BOUND compiler/testData/diagnostics/tests/regressions/itselfAsUpperBoundLocal.kt:52
+FN DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE compiler/testData/diagnostics/tests/delegatedProperty/inference/genericMethods.kt:123
 FN DEPRECATION compiler/testData/diagnostics/tests/testWithModifiedMockJdk/notConsideredMethod.kt:399
 FN DEPRECATION compiler/testData/diagnostics/tests/testsWithJava21/globalExtensionForHiddenInDeclaringMethod.kt:208
 FN DEPRECATION compiler/testData/diagnostics/tests/testsWithJava21/memberExtensionForHiddenInDeclaringMethod.kt:264
@@ -17,6 +21,8 @@ FN ERROR_SUPPRESSION compiler/testData/diagnostics/tests/suppressExposedProperty
 FN ERROR_SUPPRESSION compiler/testData/diagnostics/tests/suppressExposedPropertyTypeInPrivateConstructor.kt:129
 FN EXTERNAL_DECLARATION_CANNOT_HAVE_BODY compiler/testData/diagnostics/tests/contextParameters/diagnostics/anonymousFunctionsWithModifiers.kt:285
 FN EXTERNAL_DECLARATION_CANNOT_HAVE_BODY compiler/testData/diagnostics/tests/modifiers/anonymousFunctionWithModifiersInStatementPosition.kt:111
+FN FINAL_UPPER_BOUND compiler/testData/diagnostics/tests/declarationChecks/localVariablesWithTypeParameters_1_4.kt:180
+FN FORBIDDEN_VARARG_PARAMETER_TYPE compiler/testData/diagnostics/tests/inlineClasses/varargsOnParametersOfInlineClassType.kt:352
 FN FUNCTION_CALL_EXPECTED compiler/testData/diagnostics/tests/ResolveToJava.kt:447
 FN FUNCTION_CALL_EXPECTED compiler/testData/diagnostics/tests/incompleteCode/kt2014.kt:239
 FN FUNCTION_CALL_EXPECTED compiler/testData/diagnostics/tests/inference/underscoredTypeInForbiddenPositions.kt:1192
@@ -29,6 +35,10 @@ FN ILLEGAL_DECLARATION_IN_WHEN_SUBJECT compiler/testData/diagnostics/tests/destr
 FN INCORRECT_LEFT_COMPONENT_OF_INTERSECTION compiler/testData/diagnostics/tests/explicitDefinitelyNotNullableViaIntersection/notApplicable.kt:422
 FN INCORRECT_LEFT_COMPONENT_OF_INTERSECTION compiler/testData/diagnostics/tests/explicitDefinitelyNotNullableViaIntersection/notApplicable.kt:465
 FN INCORRECT_LEFT_COMPONENT_OF_INTERSECTION compiler/testData/diagnostics/tests/explicitDefinitelyNotNullableViaIntersection/notApplicable.kt:70
+FN INFERENCE_ERROR compiler/testData/diagnostics/tests/kt56877.kt:1039
+FN INFERENCE_ERROR compiler/testData/diagnostics/tests/kt56877.kt:573
+FN INFERENCE_ERROR compiler/testData/diagnostics/testsWithStdLib/contracts/fromSource/bad/callsInPlace/contractAndImplicitTypeInterdependency1.kt:202
+FN INFERENCE_ERROR compiler/testData/diagnostics/testsWithStdLib/contracts/fromSource/bad/callsInPlace/contractAndImplicitTypeInterdependency2.kt:280
 FN INVISIBLE_REFERENCE compiler/testData/diagnostics/tests/javac/imports/PackagePrivateAndPublicNested.kt:127
 FN INVISIBLE_REFERENCE compiler/testData/diagnostics/tests/javac/imports/PackagePrivateAndPublicNested.kt:163
 FN INVISIBLE_REFERENCE compiler/testData/diagnostics/tests/javac/imports/PackagePrivateAndPublicNested.kt:90
@@ -46,6 +56,7 @@ FN JVM_STATIC_ON_NON_PUBLIC_MEMBER compiler/testData/diagnostics/testsWithStdLib
 FN LESS_VISIBLE_TYPE_IN_INLINE_ACCESSED_SIGNATURE_ERROR compiler/testData/diagnostics/tests/inline/exposingPackagePrivateTypeInInternal.kt:234
 FN MUST_BE_INITIALIZED compiler/testData/diagnostics/tests/unnamedLocalVariables/unnamedLocalVariables_DisabledOld.kt:603
 FN MUST_BE_INITIALIZED compiler/testData/diagnostics/tests/unnamedLocalVariables/unnamedLocalVariables_DisabledOld.kt:613
+FN NOT_AN_ANNOTATION_CLASS compiler/testData/diagnostics/tests/annotations/AmbigiousAnnotationConstructor.kt:60
 FN NOT_YET_SUPPORTED_LOCAL_INLINE_FUNCTION compiler/testData/diagnostics/tests/contextParameters/diagnostics/anonymousFunctionsWithModifiers.kt:94
 FN NOT_YET_SUPPORTED_LOCAL_INLINE_FUNCTION compiler/testData/diagnostics/tests/modifiers/anonymousFunctionWithModifiersInStatementPosition.kt:48
 FN NO_CONSTRUCTOR compiler/testData/diagnostics/tests/diagnostics/supertypeInitializedInInterface.kt:135
@@ -85,6 +96,7 @@ FN REPEATED_ANNOTATION compiler/testData/diagnostics/testsWithStdLib/annotations
 FN REPEATED_ANNOTATION compiler/testData/diagnostics/testsWithStdLib/annotations/annotationAllRepeatable.kt:474
 FN REPEATED_ANNOTATION compiler/testData/diagnostics/testsWithStdLib/annotations/annotationAllRepeatable.kt:518
 FN REPEATED_ANNOTATION compiler/testData/diagnostics/testsWithStdLib/annotations/annotationAllRepeatable.kt:612
+FN REPEATED_MODIFIER compiler/testData/diagnostics/tests/modifiers/incompatibleVarianceModifiers.kt:350
 FN RETURN_TYPE_MISMATCH compiler/testData/diagnostics/tests/functionLiterals/return/kt66534.kt:1279
 FN RETURN_TYPE_MISMATCH compiler/testData/diagnostics/tests/functionLiterals/return/kt66534.kt:1585
 FN RETURN_TYPE_MISMATCH compiler/testData/diagnostics/tests/functionLiterals/return/kt66534.kt:2308
@@ -96,6 +108,7 @@ FN RETURN_TYPE_MISMATCH compiler/testData/diagnostics/tests/samConversions/samCo
 FN RETURN_TYPE_MISMATCH compiler/testData/diagnostics/tests/samConversions/samConversionToGenericWrongNullabilityForbiddenAndNoFlexible.kt:1370
 FN RETURN_TYPE_MISMATCH compiler/testData/diagnostics/tests/samConversions/samConversionToGenericWrongNullabilityForbiddenAndNoFlexible.kt:1667
 FN RETURN_TYPE_MISMATCH compiler/testData/diagnostics/tests/suspendConversion/suspendAnonymousAsNonSuspend.kt:128
+FN RETURN_TYPE_MISMATCH compiler/testData/diagnostics/testsWithStdLib/functionLiterals/nullableUnitLiteral.kt:180
 FN SEALED_CLASS_CONSTRUCTOR_CALL compiler/testData/diagnostics/tests/sealed/sealedJavaClassEnabled.kt:795
 FN SYNTAX compiler/testData/diagnostics/tests/diagnostics/recursiveProblemWithSyntaxError.kt:59
 FN SYNTAX compiler/testData/diagnostics/tests/diagnostics/upperBoundViolated.kt:304
@@ -105,6 +118,12 @@ FN SYNTAX compiler/testData/diagnostics/tests/mappingWithEmptyParameter.kt:325
 FN SYNTAX compiler/testData/diagnostics/tests/qualifiedExpression/nullCalleeExpression.kt:58
 FN TYPE_ARGUMENTS_NOT_ALLOWED_WARNING compiler/testData/diagnostics/tests/typeArguments/inTypeRefsInPackagesInternalError.kt:187
 FN TYPE_ARGUMENTS_NOT_ALLOWED_WARNING compiler/testData/diagnostics/tests/typeArguments/inTypeRefsInPackagesInternalError.kt:225
+FN UNINITIALIZED_ENUM_COMPANION compiler/testData/diagnostics/tests/controlFlowAnalysis/accessToCompanionInBaseEnumInitSection_function.kt:3126
+FN UNINITIALIZED_ENUM_COMPANION compiler/testData/diagnostics/tests/controlFlowAnalysis/accessToCompanionInBaseEnumInitSection_function.kt:3163
+FN UNINITIALIZED_ENUM_COMPANION compiler/testData/diagnostics/tests/controlFlowAnalysis/accessToCompanionInBaseEnumInitSection_property.kt:3126
+FN UNINITIALIZED_ENUM_COMPANION compiler/testData/diagnostics/tests/controlFlowAnalysis/accessToCompanionInBaseEnumInitSection_property.kt:3163
+FN UNINITIALIZED_ENUM_ENTRY compiler/testData/diagnostics/tests/controlFlowAnalysis/enumEntryAccessInCapturedBlockWithProperAnalysis.kt:1571
+FN UNINITIALIZED_VARIABLE compiler/testData/diagnostics/tests/delegatedProperty/recursiveType.kt:142
 FN UNSUPPORTED compiler/testData/diagnostics/tests/inference/annotatedUnderscoredTypeArgument.kt:406
 FN UNSUPPORTED compiler/testData/diagnostics/tests/inference/annotatedUnderscoredTypeArgument.kt:468
 FN UNSUPPORTED compiler/testData/diagnostics/tests/inference/annotatedUnderscoredTypeArgument.kt:473
@@ -124,6 +143,8 @@ FN UNSUPPORTED_CONTEXTUAL_DECLARATION_CALL compiler/testData/diagnostics/tests/c
 FN UNSUPPORTED_CONTEXTUAL_DECLARATION_CALL compiler/testData/diagnostics/tests/contextParameters/invokeWithReceiverAgainstContextFunctionTypeContextDisabled.kt:229
 FN USAGE_IS_NOT_INLINABLE compiler/testData/diagnostics/tests/contracts/pos/14UserDefined.kt:1277
 FN USAGE_IS_NOT_INLINABLE compiler/testData/diagnostics/tests/contracts/pos/14UserDefined.kt:1445
+FN VARIABLE_EXPECTED compiler/testData/diagnostics/tests/j+k/deprecations/javaWithHiddenDeprecation.kt:96
+FN VARIABLE_EXPECTED compiler/testData/diagnostics/tests/resolve/noCandidates/resolvedToClassifier.kt:376
 FP CONST_VAL_WITH_NON_CONST_INITIALIZER compiler/testData/diagnostics/tests/modifiers/const/kt57802.kt:153
 FP DEPRECATION compiler/testData/diagnostics/tests/testsWithJava17/newListMethods.kt:120
 FP DEPRECATION compiler/testData/diagnostics/tests/testsWithJava17/newListMethods.kt:160
@@ -136,6 +157,7 @@ FP DEPRECATION_ERROR compiler/testData/diagnostics/tests/deprecated/kt82555/star
 FP EXPOSED_SUPER_CLASS compiler/testData/diagnostics/tests/cyclicHierarchy/kotlinJavaCycle.kt:11
 FP EXPOSED_SUPER_CLASS compiler/testData/diagnostics/tests/cyclicHierarchy/kotlinJavaKotlinCycle.kt:16
 FP EXPOSED_SUPER_INTERFACE compiler/testData/diagnostics/tests/cyclicHierarchy/javaKotlinJavaCycle.kt:15
+FP INITIALIZER_TYPE_MISMATCH compiler/testData/diagnostics/tests/when/whenAndLambdaWithExpectedType.kt:928
 FP LESS_VISIBLE_TYPE_ACCESS_IN_INLINE_ERROR compiler/testData/diagnostics/tests/inline/exposingPackagePrivateTypeInInternal.kt:225
 FP RETURN_TYPE_MISMATCH compiler/testData/diagnostics/tests/functionLiterals/return/kt66534.kt:1100
 FP RETURN_TYPE_MISMATCH compiler/testData/diagnostics/tests/functionLiterals/return/kt66534.kt:2138

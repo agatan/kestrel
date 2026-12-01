@@ -450,8 +450,10 @@ func functionReturnTypeMismatchChecker(ctx *Context, e *ExprNode, r *Reporter) {
 		functionReturnType = fullyExpanded(ctx, t)
 	}
 	if f, ok := decl.Kind.(*hir.AnonymousFunctionDecl); ok {
-		// ImplicitReturn.FromLastStatement into a Unit lambda.
-		if !isReal && isUnitOrFlexibleUnit(functionReturnType) {
+		// ImplicitReturn.FromLastStatement into a Unit lambda (an expression body's implicit
+		// return is ImplicitReturn.FromExpressionBody).
+		fromLastStatement := !isReal && !e.Expr.Source.IsDesugared(sema.DImplicitReturnFromExpressionBody)
+		if fromLastStatement && isUnitOrFlexibleUnit(functionReturnType) {
 			return
 		}
 		if f.IsLambda {

@@ -236,6 +236,11 @@ func cyclicTypeBoundsChecker(ctx *Context, d *DeclNode, r *Reporter) {
 		if b, ok := recorded[p]; ok {
 			return b
 		}
+		if phase := ctx.Bodies.Phase(); phase != nil {
+			if b, ok := phase.LocalCyclicTypeParameterBounds(p); ok {
+				return b
+			}
+		}
 		b, _ := p.Data().Bounds.Get()
 		return b
 	}

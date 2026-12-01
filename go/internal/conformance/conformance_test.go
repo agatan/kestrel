@@ -498,6 +498,76 @@ fun main() {
 val functionalType: (<!SYNTAX!><!>,) -> Unit = <!SYNTAX!>{ }<!>
 val contextual: context(<!SYNTAX!><!>, String) () -> Unit = <!SYNTAX!>{ }<!>
 `,
+		// R65: a lambda resolved as a top-level lambda is a lambda argument of the enclosing when.
+		"whenLambda.kt": `val test4: (String) -> Boolean =
+    when {
+        true -> <!ARGUMENT_TYPE_MISMATCH!>{ s1, <!CANNOT_INFER_VALUE_PARAMETER_TYPE!>s2<!> -> true }<!>
+        else -> null!!
+    }
+`,
+		// R66: an inapplicable setValue is reported even when its own diagnostics are not.
+		"setValueDelegate.kt": `// DIAGNOSTICS: -UNUSED_PARAMETER
+import kotlin.reflect.KProperty
+var a1 <!DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE, DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE!>by<!> <!CANNOT_INFER_PARAMETER_TYPE, CANNOT_INFER_PARAMETER_TYPE!>A()<!>
+class A {
+  operator fun <T> getValue(t: Any?, p: KProperty<*>): T = null!!
+  operator fun <T> setValue(t: Any?, p: KProperty<*>, x: T) = Unit
+}
+`,
+		// R67: the delegate of a member of an enum class is part of the class graph.
+		"enumDelegate.kt": `// WITH_STDLIB
+import kotlin.properties.ReadOnlyProperty
+import kotlin.reflect.KProperty
+enum class Enum {
+    A;
+    val d by <!UNINITIALIZED_ENUM_COMPANION!>foo<!>()
+    companion object {
+        fun foo(): String = "foo()"
+    }
+}
+operator fun <T> T.provideDelegate(thisRef: Any?, prop: KProperty<*>): ReadOnlyProperty<Any?, T> = ReadOnlyProperty { _, _ -> this }
+`,
+		// R68: an implicitly typed member read in a contract (CONTRACTS runs before implicit types).
+		"contractImplicitType.kt": `// WITH_STDLIB
+// OPT_IN: kotlin.contracts.ExperimentalContracts
+import kotlin.contracts.*
+inline fun case_4(block: () -> Unit) {
+    contract { <!ERROR_IN_CONTRACT_DESCRIPTION!>callsInPlace(block, <!INFERENCE_ERROR!>SampleObject.invocationKind<!>)<!> }
+    return block()
+}
+object SampleObject {
+    val invocationKind = InvocationKind.EXACTLY_ONCE
+}
+`,
+		// R69: modifiers of call type arguments; R70: assignment to a type parameter; R71: a
+		// class with type arguments as an annotation.
+		"modifiersAndTargets.kt": `import java.util.ArrayList
+class A {
+    fun <T> bar() {}
+}
+fun test4(a: A) {
+    a.bar<<!PROJECTION_ON_NON_CLASS_TYPE_ARGUMENT!>out<!> <!REPEATED_MODIFIER!>out<!> Int>()
+}
+fun <T> assign() {
+    <!TYPE_PARAMETER_IS_NOT_AN_EXPRESSION, VARIABLE_EXPECTED!>T<!> = ""
+}
+@<!NOT_AN_ANNOTATION_CLASS!>ArrayList<!><Int>(1, 1) fun b() {}
+`,
+		// R72: cyclic bounds of a local function; R73: bounds of local variable type parameters;
+		// R74: a vararg of an anonymous function; R75: an expression body returned into Unit.
+		"localDeclarations.kt": `// WITH_STDLIB
+// DIAGNOSTICS: -UNUSED_VARIABLE
+// FULL_JDK
+@JvmInline
+value class Foo(val x: Int)
+fun bar() {
+    fun <<!CYCLIC_GENERIC_UPPER_BOUND!>T: T?<!>> foo() {}
+    val <!LOCAL_VARIABLE_WITH_TYPE_PARAMETERS!><T : <!FINAL_UPPER_BOUND!>String<!>><!> a2 = 0
+    val g = fun (<!USELESS_VARARG_ON_PARAMETER!><!FORBIDDEN_VARARG_PARAMETER_TYPE!>vararg<!> v: Foo<!>) {}
+    val closeable: java.io.Closeable? = null
+    val closeFB = fun(): Unit = <!RETURN_TYPE_MISMATCH, RETURN_TYPE_MISMATCH!>closeable?.close()<!>
+}
+`,
 	}
 	dir := t.TempDir()
 	var files []string

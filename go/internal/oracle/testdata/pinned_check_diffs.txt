@@ -314,3 +314,5 @@
 +OPT_IN_USAGE_ERROR 473 477 Error [kotlin.ExperimentalStdlibApi|This declaration needs opt-in. Its usage must be marked with '@kotlin.ExperimentalStdlibApi' or '@OptIn(kotlin.ExperimentalStdlibApi::class)']
 +OPT_IN_USAGE_ERROR 518 522 Error [kotlin.ExperimentalStdlibApi|This declaration needs opt-in. Its usage must be marked with '@kotlin.ExperimentalStdlibApi' or '@OptIn(kotlin.ExperimentalStdlibApi::class)']
 +OPT_IN_USAGE_ERROR 682 686 Error [kotlin.ExperimentalStdlibApi|This declaration needs opt-in. Its usage must be marked with '@kotlin.ExperimentalStdlibApi' or '@OptIn(kotlin.ExperimentalStdlibApi::class)']
+=== R65 compiler/testData/diagnostics/tests/when/kt4434.kt
++ARGUMENT_TYPE_MISMATCH - - Error [() -> String|Int|false]

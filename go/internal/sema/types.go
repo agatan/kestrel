@@ -93,6 +93,8 @@ const (
 	ErrOther
 	// ErrSyntax is ConeSyntaxDiagnostic (Text: the reason) of a raw builder error type ref.
 	ErrSyntax
+	// ErrInferenceError is ConeSimpleDiagnostic(Text, DiagnosticKind.InferenceError).
+	ErrInferenceError
 )
 
 type ErrorKind struct {

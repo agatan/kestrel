@@ -930,6 +930,12 @@ const (
 // cfaScanOpaque is what an already published initializer or delegate of the non-local property
 // does to the initialization of its owner, as far as a scan of its resolved arena can tell.
 func (b *Transformer) cfaScanOpaque(property sema.DeclId, code hir.Code, ownerKey InitializationOwner, owner sema.ClassSymbol) opaqueEffect {
+	return b.cfaScanOpaqueBody(property, code, ownerKey, owner, false)
+}
+
+// cfaScanOpaqueBody is cfaScanOpaque; for a delegate, the generated references to its property
+// (the KProperty arguments of provideDelegate) are no recursion.
+func (b *Transformer) cfaScanOpaqueBody(property sema.DeclId, code hir.Code, ownerKey InitializationOwner, owner sema.ClassSymbol, isDelegate bool) opaqueEffect {
 	published := b.Phase.Resolved(b.File.Id, code.Body)
 	if published == nil {
 		return opaqueNone
@@ -986,6 +992,9 @@ func (b *Transformer) cfaScanOpaque(property sema.DeclId, code hir.Code, ownerKe
 	}
 	if hasImplicitType {
 		for i := range arena.Exprs {
+			if isDelegate && arena.Exprs[i].Source.Kind == sema.SrcDesugared {
+				continue
+			}
 			switch arena.Exprs[i].Kind.(type) {
 			case *hir.QualifiedAccess, *hir.Call, *hir.CallableReference:
 				callee, _ := calleeAndResolved(arena.Exprs[i].Kind)
@@ -1064,6 +1073,18 @@ func (b *Transformer) cfaInitializerNeedsReplay(property hir.DeclRef, init hir.C
 		return false
 	}
 	return b.cfaScanOpaque(property.Id, init, ownerKey, owner) != opaqueNone
+}
+
+// cfaDelegateNeedsReplay is cfaInitializerNeedsReplay for the delegate of the non-local property.
+func (b *Transformer) cfaDelegateNeedsReplay(property hir.DeclRef, delegate hir.Code) bool {
+	if !property.IsFile || b.Cfa.implicitPhase || b.Cfa.replaying {
+		return false
+	}
+	ownerKey, owner, ok := b.cfaInitializationOwner()
+	if !ok {
+		return false
+	}
+	return b.cfaScanOpaqueBody(property.Id, delegate, ownerKey, owner, true) != opaqueNone
 }
 
 // cfaReplay resolves the published body code again with f, to rebuild its graph nodes, and keeps

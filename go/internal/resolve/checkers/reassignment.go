@@ -23,7 +23,7 @@ func reassignmentAndInvisibleSetterChecker(ctx *Context, e *ExprNode, r *Reporte
 	checkInvisibleSetter(ctx, lvalue, access, hasAccess, reference, r)
 	checkValReassignmentViaBackingField(ctx, lvalue, reference, r)
 	checkValReassignmentOnValueParameterOrEnumEntry(lvalue, reference, r)
-	checkVariableExpected(lvalue, access, hasAccess, reference, r)
+	checkVariableExpected(ctx, lvalue, access, hasAccess, reference, r)
 	checkValReassignment(ctx, lvalue, access, hasAccess, reference, r)
 }
 
@@ -248,7 +248,7 @@ func checkValReassignmentOnValueParameterOrEnumEntry(lvalue ExprNode, ref *hir.R
 	}
 }
 
-func checkVariableExpected(lvalue, access ExprNode, hasAccess bool, ref *hir.Reference, r *Reporter) {
+func checkVariableExpected(ctx *Context, lvalue, access ExprNode, hasAccess bool, ref *hir.Reference, r *Reporter) {
 	isPropertyAccess := false
 	if hasAccess {
 		if q, ok := access.Expr.Kind.(*hir.QualifiedAccess); ok {
@@ -260,7 +260,6 @@ func checkVariableExpected(lvalue, access ExprNode, hasAccess bool, ref *hir.Ref
 		}
 	}
 	if isPropertyAccess {
-		isError := ref == nil || ref.Kind == hir.RefError || ref.Kind == hir.RefConeError || ref.Kind == hir.RefResolvedError
 		isVariable := false
 		if c := resolvedCallableOfRef(ref); c != 0 {
 			switch c.Kind() {
@@ -269,11 +268,49 @@ func checkVariableExpected(lvalue, access ExprNode, hasAccess bool, ref *hir.Ref
 				isVariable = true
 			}
 		}
-		if isError || isVariable {
+		if isVariable || isConflictingError(ctx, access, ref) {
 			return
 		}
 	}
 	r.Report(lvalue.Expr.Source, "VARIABLE_EXPECTED")
+}
+
+// isConflictingError is FirReference.isConflictingError: an error reference whose diagnostic
+// already tells that a variable is expected, is an unresolved name, or has a property candidate.
+func isConflictingError(ctx *Context, access ExprNode, ref *hir.Reference) bool {
+	if ref == nil {
+		return false
+	}
+	var id hir.ConeDiagnosticId
+	switch ref.Kind {
+	case hir.RefConeError:
+		id = ref.ConeDiagnostic
+	case hir.RefWithCandidate:
+		id = ref.ConeDiagnostic
+	case hir.RefResolvedError:
+		if ref.ResolvedError == nil {
+			return false
+		}
+		id = ref.ResolvedError.Diagnostic
+	default:
+		return false
+	}
+	if id == 0 {
+		return false
+	}
+	cd := ctx.Bodies.Cone(access.Arena.Body, id)
+	if cd == nil {
+		return false
+	}
+	switch cd.Kind {
+	case body.ConeSimple:
+		return cd.Simple == body.DkVariableExpected
+	case body.ConeUnresolvedNameKind:
+		return true
+	case body.ConeCall:
+		return cd.Call != nil && (cd.Call.IsUnresolvedName || cd.Call.HasPropertyCandidate)
+	}
+	return false
 }
 
 func checkValReassignment(ctx *Context, lvalue, access ExprNode, hasAccess bool, ref *hir.Reference, r *Reporter) {

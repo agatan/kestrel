@@ -187,9 +187,20 @@ func (b *Transformer) callCone(d *calls.ConeCallDiagnostic, source sema.Source, 
 	if IsDelegatedPropertyAccessor(source) {
 		delegate = b.delegateCallError(d)
 	}
+	hasPropertyCandidate := false
+	for _, c := range append([]*calls.Candidate{d.Candidate}, d.Candidates...) {
+		if c == nil {
+			continue
+		}
+		if sym := c.Symbol(); sym.Kind == calls.SymbolCallable {
+			if k := sym.Callable.Kind(); k == sema.CallableProperty || k == sema.CallableSyntheticProperty {
+				hasPropertyCandidate = true
+			}
+		}
+	}
 	toCall := func(f calls.CallFirDiagnostic) *CallDiagnostic {
 		return &CallDiagnostic{Factory: f.Factory, Args: f.Args, Positioning: f.Positioning, Source: f.Source, HasSource: f.HasSource, Severity: f.Severity,
-			Repeat: f.Repeat, IsUnresolvedName: isUnresolvedName, Delegate: delegate}
+			Repeat: f.Repeat, IsUnresolvedName: isUnresolvedName, HasPropertyCandidate: hasPropertyCandidate, Delegate: delegate}
 	}
 	if IsConventionCallSource(source) {
 		// FirForLoopChecker / FirDestructuringDeclarationChecker report the call's diagnostics
@@ -212,6 +223,11 @@ func (b *Transformer) callCone(d *calls.ConeCallDiagnostic, source sema.Source, 
 		return b.Cone(ConeDiagnostic{Kind: ConeCall, Call: first})
 	}
 	if len(fir) == 0 {
+		// FirDelegatedPropertyChecker reads the reference's diagnostic itself (e.g. an
+		// inapplicable setValue whose own diagnostics are not reported).
+		if delegate != nil {
+			return b.Cone(ConeDiagnostic{Kind: ConeCall, Call: &CallDiagnostic{Args: []string{}, Severity: resolver.SeverityError, IsUnresolvedName: isUnresolvedName, HasPropertyCandidate: hasPropertyCandidate, Delegate: delegate}})
+		}
 		return b.Cone(ConeDiagnostic{Kind: ConeUnsupportedKind, Reason: "unreported call diagnostic"})
 	}
 	first := toCall(fir[0])

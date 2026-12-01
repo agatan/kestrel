@@ -257,6 +257,9 @@ func ownerMember(h *hir.File, parent func(uint32, sema.DeclId) sema.DeclId, file
 
 // ReturnTypeOf is returnTypeCalculator.tryCalculateReturnType(symbol).
 func (b *Transformer) ReturnTypeOf(symbol sema.CallableSymbol) sema.TypeId {
+	if t, ok := b.contractPhaseReturnType(symbol); ok {
+		return t
+	}
 	if t, ok := symbol.Data().ReturnType.Get(); ok {
 		return t
 	}

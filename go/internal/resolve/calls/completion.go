@@ -877,7 +877,14 @@ func analyzeLambdaWith(h Host, c *Candidate, atom *PostponedAtom, mode lambdaAna
 	}
 	returnAtoms := make([]*Atom, len(result.ReturnExpressions))
 	for i, e := range result.ReturnExpressions {
-		returnAtoms[i] = createRawAtomForExpr(h, e)
+		raw := createRawAtomForExpr(h, e)
+		// The return arguments of a lambda analyzed with an expected return type are complete:
+		// leaf atoms (but atoms with candidates), so no postponed atom of a nested lambda
+		// affects the fixation order.
+		if expectedReturn != 0 && ss.Supports(ts.PCLAEnhancementsIn21) && raw.Kind != AtomWithCandidate {
+			raw = leafAtom(bodyExpr(e))
+		}
+		returnAtoms[i] = raw
 	}
 	r := returnArgumentsAnalysisResult{returnAtoms: returnAtoms, returnExpressions: result.ReturnExpressions, lastExpression: result.LastExpression,
 		hasLastExpression: result.HasLastExpression, additionalConstraints: additional}

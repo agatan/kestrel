@@ -200,14 +200,24 @@ func checkVarargParameters(ctx *Context, d *DeclNode, f *checkedFunction, r *Rep
 		sig, _ = c.Data().Signature.Get()
 	}
 	ids := sema.StandardClassIDs()
+	_, anonymous := d.Decl.Kind.(*hir.AnonymousFunctionDecl)
 	for _, v := range varargs {
-		if sig == nil || v.index >= len(sig.ValueParameters) {
-			continue
+		var element sema.TypeId
+		switch {
+		case anonymous:
+			// The type of the parameter itself (no array type for an anonymous function).
+			if s := ctx.SymbolOf(d.Arena, v.id); s.Kind == resolver.DeclCallable {
+				element, _ = s.Callable.Data().ReturnType.Get()
+			}
+		case sig != nil && v.index < len(sig.ValueParameters):
+			p := sig.ValueParameters[v.index]
+			element = p.VarargElement
+			if element == 0 {
+				element = p.Type
+			}
 		}
-		p := sig.ValueParameters[v.index]
-		element := p.VarargElement
 		if element == 0 {
-			element = p.Type
+			continue
 		}
 		if element.IsError() {
 			continue

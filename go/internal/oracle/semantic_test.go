@@ -104,6 +104,8 @@ func compareSemantic(t *testing.T, files []string) {
 			}
 		}
 	}
+	// Differences of the model itself where Go follows kotlinc (docs/GO_REWRITE.md).
+	applyPinnedDiffs(t, loadPinnedDiffs(t, "pinned_semantic_diffs.txt"), files, bad)
 	t.Logf("%d/%d blocks identical", n-len(bad), n)
 	reportBlocks(t, bad, "KTRS_SEMANTIC_DIFF")
 }

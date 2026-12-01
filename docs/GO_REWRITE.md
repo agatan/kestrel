@@ -86,6 +86,17 @@ byte for byte. Without the flag, the Go port behaves like kotlinc.
 | R62 | A top-level function does not conflict with the constructor of a Java class of the module | The package member scope sees the module's Java sources; their constructors come from the Java member scope (an alias to a type parameter expands to no class) | `TestConformanceFixCases` |
 | R63 | A call without a callee (`1 op >(1) {}`) has no SYNTAX on the call | visitErrorNamedReference reports a ConeSyntaxDiagnostic of an error reference on its call (only error expressions skip them) | `TestConformanceFixCases`; pinned |
 | R64 | A lambda typed by a broken function type (`(,) -> Unit = { }`) has no SYNTAX | The raw builder's syntax error survives into the error type (ErrSyntax); the implicit type refs of the lambda's value and context parameters report it (visitErrorTypeRef) | `TestConformanceFixCases`; pinned |
+| R65 | A lambda in a `when`/`if` branch with an expected type is a typed argument of the branch call | The lambda resolved through ACCEPT_SPECIFIC_TYPE is a postponed lambda argument of the enclosing synthetic call again (createRawAtom), with its resolved return type (FirAnonymousFunction.returnType); a lambda analyzed with an expected return type gives leaf return atoms (PCLAEnhancementsIn21). ARGUMENT_TYPE_MISMATCH on the lambda instead of INITIALIZER_TYPE_MISMATCH | `TestConformanceFixCases`; pinned (`kt4434.kt`) |
+| R66 | `setValue` of `var x by A()` is not reported when its call diagnostics are unreported | FirDelegatedPropertyChecker reads the reference's diagnostic itself: the delegate error is kept on a call cone without diagnostics of its own | `TestConformanceFixCases`; pinned (body dumps) |
+| R67 | The delegate of a member property published by IMPLICIT_TYPES has no nodes in the class graph | Replayed like initializers (the delegate expression only; the KProperty references of provideDelegate are no recursion): UNINITIALIZED_ENUM_COMPANION, UNINITIALIZED_ENUM_ENTRY, CAPTURED_(MEMBER_)VAL_INITIALIZATION, UNINITIALIZED_VARIABLE through delegates | `TestConformanceFixCases` |
+| R68 | Implicitly typed members read in a contract get their computed types | ReturnTypeCalculatorForFullBodyResolve.Contract: an InferenceError type (CONTRACTS runs before implicit types); INFERENCE_ERROR from FirExpressionWithErrorTypeChecker on the unresolved effect | `TestConformanceFixCases` |
+| R69 | Modifiers of call type arguments are not checked | FirIncompatibleProjectionsOnTypeArgumentChecker (registered by hand) | `TestConformanceFixCases` |
+| R70 | `T = ""` with an error callee has no VARIABLE_EXPECTED | isConflictingError: only VariableExpected, unresolved names and errors with property candidates suppress it | `TestConformanceFixCases` |
+| R71 | `@ArrayList<Int>(1)` on a declaration is not resolved | File annotation calls with type arguments are resolved (ConeIllegalAnnotationError for non-annotation classes) | `TestConformanceFixCases` |
+| R72 | Cyclic bounds of local type parameters are not reported | The declared bounds of unbound cyclic local type parameters are recorded for FirCyclicTypeBoundsChecker | `TestConformanceFixCases` |
+| R73 | Type parameters of local variables are not resolved | transformOtherChildren: symbols and bounds (enclosing scope) | `TestConformanceFixCases`; pinned (semantic dumps) |
+| R74 | A `vararg` of an anonymous function is not checked | checkVarargParameters with the parameter's own type for anonymous functions | `TestConformanceFixCases` |
+| R75 | An anonymous function's expression body returned into Unit is skipped | Only ImplicitReturn.FromLastStatement is skipped by FirFunctionReturnTypeMismatchChecker | `TestConformanceFixCases` |
 
 Upstream check: `TestPSITestData` compares the Go tree with kotlinc's dumps for every file of
 `compiler/psi/psi-impl/testData/psi`. Go matches **680/680** (R3 normalized). The Rust ktrs
@@ -1660,6 +1671,43 @@ interdependency of `contractAndImplicitTypeInterdependency*.kt`, `classLiteral/t
 
 Speed: cold `ktrs check` of the pilot, 5 interleaved runs, part 3 vs part 4: 0.78 / 0.79 s.
 Full `ktrs check` identical to the Rust ktrs on 6/6 public projects.
+
+## Phase 11, part 5 result: FN 67 -> 46, the last real FP
+
+| | FP | FN | Missed-error tests |
+|---|---|---|---|
+| Part 4 | 7 | 67 | 4 |
+| After | 6 | 46 | 4 |
+
+Eleven kotlinc-following fixes (R65-R75, all with cases in `TestConformanceFixCases` that fail
+without them; 169 lines removed in Phase 11 are in `testdata/fixed.txt`): lambdas of `when`
+branches (the last FP on JVM code, `whenAndLambdaWithExpectedType.kt`), unreported `setValue`
+errors, delegates in the class graph (9), contract-phase implicit types (4 INFERENCE_ERROR),
+call type argument modifiers, VARIABLE_EXPECTED, annotations with type arguments, local cyclic
+bounds, local variable type parameters, anonymous function varargs and expression bodies. The
+semantic oracle has a pin file now (`pinned_semantic_diffs.txt`).
+
+Remaining FP (6): JDK 8 `securityProvider.kt`, `dynamic` x3 (out of scope), and the
+`invalidCode.kt` SYNTAX pair (kotlinc's CLI places the EOF errors as Go does).
+
+Missed-error tests (4), investigated: three need binary module dependencies the runner models as
+source modules (`wrongInlineTarget.kt` runs through a CLI multi-module test with a `.out` file
+and needs `INLINE_FROM_HIGHER_PLATFORM` from class file versions; `kt79138` needs the Java class
+compiled; `missingTypeOfParameterInFakeOverride_2.kt` says it needs deserialized modules). The
+fourth, `successfulProvideDelegateLeadsToRedGetValue.kt`, is delegate inference: kotlinc's
+getValue is inapplicable where Go infers `Int & CharSequence` with a warning.
+
+Remaining FN (46): CANNOT_INFER_RECEIVER_PARAMETER_TYPE 4 (an explicit type argument with an
+unresolved extension receiver: kotlinc creates postponed variables for receiver and `it`; PCLA
+x3), UNSUPPORTED 3, PLATFORM_CLASS_MAPPED_TO_KOTLIN 3, NULL_FOR_NONNULL_TYPE 3, then 1-2 per
+factory. Known causes outside the checkers: COMMA_IN_WHEN (one diagnostic with a range per comma;
+Go keeps one range, as the CLI renders), FINAL_SUPERTYPE in `innerInsideNestedSealed.kt` (a
+redeclared nested class: the type keeps only the ClassId, which names the first declaration),
+NOT_AN_ANNOTATION_CLASS twice on a val parameter (the parameter and property copies of the
+annotation).
+
+Speed: cold `ktrs check` of the pilot, part 4 vs part 5: 0.79 / 0.79 s. Full `ktrs check`
+identical to the Rust ktrs on 6/6 public projects.
 
 ## Phase 5 (next): name resolution, type checker, and R3
 

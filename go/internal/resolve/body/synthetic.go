@@ -277,6 +277,7 @@ func (b *Transformer) ResolveAnonymousFunctionExpressionWithSyntheticOuterCall(i
 	key := b.Dkey(d)
 	// storeContextForAnonymousFunction: the lambda is analyzed by completion.
 	b.PendingLambdas[declInBody{b.BodyId, d}] = struct{}{}
+	b.TopLevelLambdas[declInBody{b.BodyId, d}] = struct{}{}
 	b.Ctx.AnonymousFunctionContexts[key] = b.Ctx.TowerDataContext().CreateSnapshot(true)
 	if expected != 0 {
 		expected = b.adaptExpectedTypeForLambdaIfNeeded(expected, d)

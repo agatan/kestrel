@@ -59,6 +59,11 @@ func (b *Transformer) transformFile() {
 	b.cfaFileCompleted(cfg, g, ok)
 }
 
+func isAnnotationClassSymbol(b *Transformer, c sema.ClassSymbol) bool {
+	k, ok := b.R.ClassKind(c)
+	return ok && k == sema.KindAnnotationClass
+}
+
 // transformFileAnnotations resolves annotation calls of non-local declarations: a copy of the
 // call is resolved in its argument arena (ResolvedBody.AnnotationCall); the call stays in the
 // file arena.
@@ -70,10 +75,16 @@ func (b *Transformer) transformFileAnnotations(annotations []sema.ExprId) {
 			continue
 		}
 		// An unresolved annotation type is reported on the type (ConeUnreportedDuplicateDiagnostic):
-		// only its arguments are resolved. So are those of a call with type arguments (their type
-		// refs are header type refs of the file arena, not resolved here).
+		// only its arguments are resolved.
 		class, hasClass := b.R.AnnotationClassOf(b.Session, b.FileIdx, a)
-		hasClass = hasClass && k.Error == nil && len(k.TypeArguments) == 0
+		hasClass = hasClass && k.Error == nil
+		// A call with type arguments: an annotation class has no type parameters, so the type is
+		// an error reported on the type ref; any other class is ConeIllegalAnnotationError.
+		if hasClass && len(k.TypeArguments) > 0 {
+			if c, ok := b.R.ClassLike(b.Session, class); !ok || isAnnotationClassSymbol(b, c) {
+				hasClass = false
+			}
+		}
 		if !hasClass && len(k.Arguments) == 0 {
 			continue
 		}
@@ -98,6 +109,9 @@ func (b *Transformer) transformFileAnnotations(annotations []sema.ExprId) {
 				tr.Ty = ty
 				kind := callKind
 				kind.TypeRef = b.AllocTypeRef(tr)
+				// The type arguments are header type refs of the file arena; the call of a
+				// class that is no annotation class gets an error candidate without them.
+				kind.TypeArguments = nil
 				copy := b.Alloc(source, &kind, ty)
 				resolved = b.ResolveAndCompleteAnnotationCall(copy, ty)
 			} else {

@@ -135,6 +135,9 @@ type CallDiagnostic struct {
 	// IsUnresolvedName: created from a ConeUnresolvedNameError (receivers with it cannot be
 	// resolved: ErrorNodeDiagnosticCollectorComponent.cannotBeResolved).
 	IsUnresolvedName bool
+	// HasPropertyCandidate: a ConeDiagnosticWithCandidates with a property among its candidates
+	// (FirReassignmentAndInvisibleSetterChecker.isConflictingError).
+	HasPropertyCandidate bool
 	// Delegate is what FirDelegatedPropertyChecker reports instead (nil: other calls).
 	Delegate *DelegateCallError
 	// Convention is the kind for the checkers of desugared convention calls (nil: other calls).

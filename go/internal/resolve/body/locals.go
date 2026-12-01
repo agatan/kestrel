@@ -236,9 +236,14 @@ func (b *Transformer) resolveLocalTypeParameterBounds(params []sema.DeclId) {
 		ids = append(ids, s.TypeParam)
 		declared = append(declared, bounds)
 	}
-	bounds, _ := resolver.UnboundCyclicTypeParameterBounds(ids, declared)
+	bounds, cyclic := resolver.UnboundCyclicTypeParameterBounds(ids, declared)
 	for i, id := range ids {
 		id.Data().Bounds.Set(bounds[i])
+		if cyclic[i] {
+			// The declared bounds, for the cyclic bounds checker (like the header phase's
+			// CyclicTypeParameterBounds).
+			b.Phase.localCyclicBounds.Store(id, declared[i])
+		}
 	}
 }
 

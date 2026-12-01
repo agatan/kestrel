@@ -40,6 +40,9 @@ type UnresolvedEffect struct {
 	// with HasReason false: none, nothing is reported then).
 	Reason    string
 	HasReason bool
+	// InferenceErrors are the expressions of the element FirExpressionWithErrorTypeChecker
+	// reports INFERENCE_ERROR on (their types are errors of the CONTRACTS phase).
+	InferenceErrors []sema.Source
 }
 
 // SourceContractKind is the outcome of the CONTRACTS phase for a source description.
@@ -327,13 +330,47 @@ func (b *Transformer) extractLegacyContract(call sema.ExprId, owner, contextOwne
 		case elIgnoredEffect:
 			result.IgnoredEffects++
 		case elErroneous:
-			result.Unresolved = append(result.Unresolved, UnresolvedEffect{Source: source, Reason: e.reason, HasReason: e.hasReason})
+			result.Unresolved = append(result.Unresolved, UnresolvedEffect{Source: source, Reason: e.reason, HasReason: e.hasReason, InferenceErrors: b.inferenceErrorsIn(s)})
 		default:
 			// Not an effect: DiagnosticExtractor finds no diagnostic in a valid element.
-			result.Unresolved = append(result.Unresolved, UnresolvedEffect{Source: source})
+			result.Unresolved = append(result.Unresolved, UnresolvedEffect{Source: source, InferenceErrors: b.inferenceErrorsIn(s)})
 		}
 	}
 	return result
+}
+
+// inferenceErrorsIn are the sources of the expressions of statement s that
+// FirExpressionWithErrorTypeChecker reports INFERENCE_ERROR on: typed with an InferenceError
+// error type, with no diagnostic of their own or of their callee.
+func (b *Transformer) inferenceErrorsIn(s hir.Stmt) []sema.Source {
+	if s.IsDecl {
+		return nil
+	}
+	var out []sema.Source
+	var visit func(e sema.ExprId)
+	visit = func(e sema.ExprId) {
+		x := b.E(e)
+		ForEachChild(x.Kind, visit)
+		t := x.Ty
+		if t == 0 || t.Kind() != sema.KError || t.Data().Error().Tag != sema.ErrInferenceError || x.Source.Src.IsNone() {
+			return
+		}
+		switch k := x.Kind.(type) {
+		case *hir.Block, *hir.SafeCall, *hir.SmartCast, *hir.ErrorExpr:
+			return
+		case *hir.QualifiedAccess:
+			if k.Callee.Kind == hir.RefError || k.Callee.Kind == hir.RefConeError || k.Callee.Kind == hir.RefResolvedError {
+				return
+			}
+		case *hir.Call:
+			if k.Callee.Kind == hir.RefError || k.Callee.Kind == hir.RefConeError || k.Callee.Kind == hir.RefResolvedError {
+				return
+			}
+		}
+		out = append(out, x.Source)
+	}
+	visit(s.Expr)
+	return out
 }
 
 var contractsPackage = sema.ParseFqName("kotlin.contracts")

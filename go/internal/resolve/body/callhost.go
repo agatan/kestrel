@@ -274,9 +274,11 @@ func (h callHost) ExprKind(r dfa.ExprRef) calls.ExprKind {
 	expr := arena.Expr(e)
 	switch k := expr.Kind.(type) {
 	case *hir.AnonymousFunctionExpr:
-		// A lambda resolved as a top-level lambda (resolveAnonymousFunctionExpressionWithSyntheticOuterCall,
-		// e.g. a when branch) is an argument with its type.
-		if _, ok := b.AnalyzedLambdas[declInBody{body, k.Decl}]; ok {
+		// An analyzed lambda is an argument with its type, apart from a lambda resolved as a
+		// top-level lambda (e.g. a when branch with an expected type): the enclosing synthetic
+		// call creates a postponed atom for it again (createRawAtom).
+		_, analyzed := b.AnalyzedLambdas[declInBody{body, k.Decl}]
+		if _, topLevel := b.TopLevelLambdas[declInBody{body, k.Decl}]; analyzed && !topLevel {
 			return calls.ExprKind{Tag: calls.ExprOther}
 		}
 		decl := arena.Decl(k.Decl)
@@ -303,7 +305,9 @@ func (h callHost) ExprKind(r dfa.ExprRef) calls.ExprKind {
 				}
 			}
 		}
-		if !f.IsLambda {
+		// FirAnonymousFunction.returnType: the return type ref once resolved (an anonymous
+		// function's declared one, a lambda's after its analysis).
+		if !f.IsLambda || analyzed {
 			info.ReturnType = ty(f.ReturnType)
 		}
 		if f.Label != nil {
@@ -488,8 +492,48 @@ func (h callHost) IsImplicitUnitForEmptyLambda(r dfa.ExprRef) bool {
 	return h.b.ExprOf(r).Source.IsDesugared(sema.DImplicitUnitForEmptyLambda)
 }
 
-func (h callHost) ReturnType(s sema.CallableSymbol) sema.TypeId { return ReturnType(h.b.Phase, s) }
-func (h callHost) PrepareReturnType(s sema.CallableSymbol)      { h.b.jumpToLocalClassMember(s) }
+func (h callHost) ReturnType(s sema.CallableSymbol) sema.TypeId {
+	// ReturnTypeCalculatorForFullBodyResolve.Contract: the CONTRACTS phase runs before implicit
+	// types are computed.
+	if t, ok := h.b.contractPhaseReturnType(s); ok {
+		return t
+	}
+	return ReturnType(h.b.Phase, s)
+}
+
+// contractPhaseReturnType is ReturnTypeCalculatorForFullBodyResolve.Contract inside a contract
+// description: the CONTRACTS phase runs before implicit types are computed.
+func (b *Transformer) contractPhaseReturnType(s sema.CallableSymbol) (sema.TypeId, bool) {
+	if !b.InsideContractDescription || !hasImplicitDeclaredReturnType(b, s) {
+		return 0, false
+	}
+	return sema.ErrorType(sema.ErrorKind{Tag: sema.ErrInferenceError, Text: "Cannot calculate return type during full-body resolution (local class/object?)"}), true
+}
+
+// hasImplicitDeclaredReturnType: s is a non-local source function or property declared without
+// a return type (its return type ref is unresolved before IMPLICIT_TYPES_BODY_RESOLVE).
+func hasImplicitDeclaredReturnType(b *Transformer, s sema.CallableSymbol) bool {
+	o := s.Data().Origin
+	if o.Kind != sema.OriginSource {
+		return false
+	}
+	var typeRef sema.TypeRefId
+	arena := &b.R.HirFile(o.File).Arena
+	switch k := arena.Decl(o.Decl).Kind.(type) {
+	case *hir.PropertyDecl:
+		typeRef = k.ReturnType
+	case *hir.FunctionDecl:
+		typeRef = k.ReturnType
+	default:
+		return false
+	}
+	if typeRef == 0 {
+		return false
+	}
+	_, implicit := arena.TypeRef(typeRef).Kind.(*hir.ImplicitTypeRef)
+	return implicit
+}
+func (h callHost) PrepareReturnType(s sema.CallableSymbol) { h.b.jumpToLocalClassMember(s) }
 
 func (h callHost) WithCallableReferenceTowerDataContext(e dfa.ExprRef, f func(calls.Host)) {
 	if ctx, ok := h.b.Ctx.CallableReferenceContexts[e]; ok {
@@ -696,7 +740,12 @@ func (h callHost) AnalyzeLambda(request calls.LambdaAnalysisRequest) calls.Lambd
 			s.Callable.Data().ReturnType.Set(request.Parameters[i])
 		}
 	}
-	if len(f.ContextParameters) == 0 && len(request.ContextParameters) > 0 {
+	// A lambda already resolved as a top-level lambda (resolveAnonymousFunctionExpressionWithSyntheticOuterCall,
+	// e.g. a when branch with an expected type) is a lambda argument of the enclosing synthetic
+	// call again; transforming its resolved body again changes nothing, so only its return
+	// expressions are collected.
+	_, reanalysis := b.AnalyzedLambdas[declInBody{b.BodyId, d}]
+	if _, has := b.LambdaContextParameters[declInBody{b.BodyId, d}]; !has && len(f.ContextParameters) == 0 && len(request.ContextParameters) > 0 {
 		contexts := make([]LambdaContextParameter, len(request.ContextParameters))
 		for i, t := range request.ContextParameters {
 			contexts[i] = LambdaContextParameter{Symbol: b.createLambdaContextParameter(d, t), Type: t}
@@ -746,9 +795,11 @@ func (h callHost) AnalyzeLambda(request calls.LambdaAnalysisRequest) calls.Lambd
 		b.resolveAnonymousFunctionBody(e, d, request.ReceiverType, request.ExpectedReturnType)
 		b.InferenceSession = old
 	}
-	if saved, ok := b.Ctx.AnonymousFunctionContexts[key]; ok {
+	switch saved, ok := b.Ctx.AnonymousFunctionContexts[key]; {
+	case reanalysis:
+	case ok:
 		b.WithTowerDataContext(saved, run)
-	} else {
+	default:
 		run()
 	}
 	if dependent {

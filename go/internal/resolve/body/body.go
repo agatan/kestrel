@@ -99,6 +99,16 @@ type FileBodies struct {
 	cfa             CfaResults
 }
 
+// LocalCyclicTypeParameterBounds are the declared bounds of a local type parameter whose bounds
+// had cycles (false: none).
+func (p *Phase) LocalCyclicTypeParameterBounds(t sema.TypeParamId) ([]sema.TypeId, bool) {
+	v, ok := p.localCyclicBounds.Load(t)
+	if !ok {
+		return nil, false
+	}
+	return v.([]sema.TypeId), true
+}
+
 // Phase is the body resolution phases over all sessions of a resolver: scope sessions and the
 // store of resolved bodies (BodyPhase).
 type Phase struct {
@@ -107,6 +117,9 @@ type Phase struct {
 	files         []*FileBodies // by FileId index
 	// staticScopes is FirClass.staticScope per use-site session (staticScopeKey -> *staticScopeEntry).
 	staticScopes sync.Map
+	// localCyclicBounds are the declared bounds of local type parameters whose bounds had cycles
+	// (sema.TypeParamId -> []sema.TypeId).
+	localCyclicBounds sync.Map
 	// superTypeStaticScopes are FirNestedClassifierScopeWithSubstitution of the static scope of
 	// a generic super class, per session and supertype.
 	superTypeStaticScopes sync.Map

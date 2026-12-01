@@ -133,3 +133,28 @@
 +SYNTAX 5321:r SyntaxError Error [: Call has no callee] @8977-8980
 +SYNTAX 5438:r SyntaxError Error [: Call has no callee] @9181-9184
 +SYNTAX 5555:r SyntaxError Error [: Call has no callee] @9385-9388
+=== R66 compiler/psi/psi-impl/testData/psi/recovery/SameLineStatementRecovery.kt
++e Call 633:DelegatedPropertyGetter ERROR CLASS: Other(_) cone:getValue:
+-e Call 633:DelegatedPropertyGetter ERROR CLASS: Other(_) cone:getValue:Unsupported
+=== R66 compiler/testData/diagnostics/tests/delegatedProperty/inference/differentDelegatedExpressions.kt
++e Call 317:DelegatedPropertyGetter ERROR CLASS: Other(_) cone:getValue:
++e Call 317:DelegatedPropertySetter ERROR CLASS: Other(_) cone:setValue:
+-e Call 317:DelegatedPropertyGetter ERROR CLASS: Other(_) cone:getValue:Unsupported
+-e Call 317:DelegatedPropertySetter ERROR CLASS: Other(_) cone:setValue:Unsupported
+=== R66 compiler/testData/diagnostics/tests/inlineClasses/delegatedPropertyInInlineClass.kt
++e Call 325:DelegatedPropertyGetter ERROR CLASS: Other(_) cone:getValue:
++e Call 347:DelegatedPropertyGetter ERROR CLASS: Other(_) cone:getValue:
++e Call 347:DelegatedPropertySetter ERROR CLASS: Other(_) cone:setValue:
++e Call 369:DelegatedPropertyGetter ERROR CLASS: Other(_) cone:getValue:
++e Call 389:DelegatedPropertyGetter ERROR CLASS: Other(_) cone:getValue:
++e Call 389:DelegatedPropertySetter ERROR CLASS: Other(_) cone:setValue:
+-e Call 325:DelegatedPropertyGetter ERROR CLASS: Other(_) cone:getValue:Unsupported
+-e Call 347:DelegatedPropertyGetter ERROR CLASS: Other(_) cone:getValue:Unsupported
+-e Call 347:DelegatedPropertySetter ERROR CLASS: Other(_) cone:setValue:Unsupported
+-e Call 369:DelegatedPropertyGetter ERROR CLASS: Other(_) cone:getValue:Unsupported
+-e Call 389:DelegatedPropertyGetter ERROR CLASS: Other(_) cone:getValue:Unsupported
+-e Call 389:DelegatedPropertySetter ERROR CLASS: Other(_) cone:setValue:Unsupported
+=== R65 compiler/testData/diagnostics/tests/when/kt4434.kt
++ARGUMENT_TYPE_MISMATCH 90:r Strategy(Default) Error [() -> String|Int|false] @-
++e When 47:r kotlin.Any err:Function:_synthetic/WHEN_CALL:ARGUMENT_TYPE_MISMATCH
+-e When 47:r kotlin.Any Function:_synthetic/WHEN_CALL
