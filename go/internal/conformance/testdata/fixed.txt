@@ -109,6 +109,7 @@ FN OTHER_ERROR compiler/testData/diagnostics/tests/innerClasses/inCallableRefere
 FN OVERRIDE_CANNOT_BE_STATIC compiler/testData/diagnostics/testsWithStdLib/annotations/jvmStatic/property.kt:721
 FN PLATFORM_CLASS_MAPPED_TO_KOTLIN compiler/testData/diagnostics/tests/contextParameters/declarationAndUsages/parameterType.kt:966
 FN PLATFORM_CLASS_MAPPED_TO_KOTLIN compiler/testData/diagnostics/tests/delegation/DelegationToJavaIface.kt:136
+FN POSITIONED_VALUE_ARGUMENT_FOR_JAVA_ANNOTATION compiler/testData/diagnostics/testsWithStdLib/annotations/annotationParameters/valueArrayAndOtherDefault.kt:398
 FN REDECLARATION compiler/testData/diagnostics/tests/contextParameters/declarationAndUsages/nameClashes.kt:273
 FN REDECLARATION compiler/testData/diagnostics/tests/contextParameters/declarationAndUsages/nameClashes.kt:284
 FN REDUNDANT_EXPLICIT_BACKING_FIELD compiler/testData/diagnostics/testsWithStdLib/properties/backingField/explicitFieldWithFunctionTypeWithReceiver.kt:128

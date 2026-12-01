@@ -804,6 +804,22 @@ fun test(d: <!UNSUPPORTED!>dynamic<!>) {
     }<!>
 }
 `,
+		// R104: transformAnnotationCallPreCollectionLiterals keys the candidate's argument mapping
+		// by position, so a positional argument after named ones takes a later parameter.
+		"javaAnnotationPositionalAfterNamed.kt": `// FILE: A.java
+public @interface A {
+    String[] value();
+    Class<?> x() default Integer.class;
+    int y() default 1;
+}
+
+// FILE: b.kt
+@A(x = Any::class, value = ["5", "6"], <!MIXING_NAMED_AND_POSITIONAL_ARGUMENTS, POSITIONED_VALUE_ARGUMENT_FOR_JAVA_ANNOTATION!>"7"<!>, y = 3) fun test10() {}
+@A(x = Any::class, <!MIXING_NAMED_AND_POSITIONAL_ARGUMENTS!>*arrayOf("5", "6")<!>, <!MIXING_NAMED_AND_POSITIONAL_ARGUMENTS!>"7"<!>, y = 3) fun test9() {}
+fun local() {
+    @A(x = Any::class, value = ["5"], <!MIXING_NAMED_AND_POSITIONAL_ARGUMENTS, POSITIONED_VALUE_ARGUMENT_FOR_JAVA_ANNOTATION!>"7"<!>, y = 3) val v = 1
+}
+`,
 		// R103: before 2.4 a nullable explicit type argument of a Java call is made flexible and
 		// kept in ExplicitTypeArgumentIfMadeFlexibleSyntheticallyTypeAttribute for the warnings.
 		"explicitTypeArgumentMadeFlexible.kt": `// FULL_JDK

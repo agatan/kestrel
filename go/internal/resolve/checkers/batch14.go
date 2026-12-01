@@ -363,14 +363,6 @@ func javaAnnotationsChecker(ctx *Context, e *ExprNode, r *Reporter) {
 	if class.Data().Origin.Kind != sema.OriginJavaSource {
 		return
 	}
-	members, ok := class.Data().Members.Get()
-	if !ok || members == nil || len(members.Constructors) == 0 {
-		return
-	}
-	sig, ok := members.Constructors[0].Data().Signature.Get()
-	if !ok || sig == nil {
-		return
-	}
 	var args *hir.Body
 	if e.Arena.Body != 0 && e.Arena.Body == k.ArgumentsBody {
 		args = e.Arena.A
@@ -379,42 +371,33 @@ func javaAnnotationsChecker(ctx *Context, e *ExprNode, r *Reporter) {
 	} else {
 		return
 	}
-	var named []sema.Name
-	for _, a := range k.Arguments {
-		if a.Kind == hir.ArgNamed || a.Kind == hir.ArgNamedSpread {
-			named = append(named, a.Name)
+	// An annotation of the file arena is resolved as a copy in its argument arena.
+	if k.Resolved == nil {
+		copy, ok := ctx.Bodies.AnnotationCall(k.ArgumentsBody)
+		if !ok {
+			return
+		}
+		if k, ok = args.Exprs[copy.Idx()].Kind.(*hir.AnnotationCall); !ok || k.Resolved == nil {
+			return
 		}
 	}
-	isNamed := func(n sema.Name) bool {
-		for _, x := range named {
-			if x == n {
-				return true
-			}
-		}
-		return false
-	}
-	index := 0
-	for _, a := range k.Arguments {
-		if a.Kind != hir.ArgPositional && a.Kind != hir.ArgSpread {
-			continue
-		}
-		for index < len(sig.ValueParameters) && isNamed(sig.ValueParameters[index].Name) {
-			index++
-		}
-		if index >= len(sig.ValueParameters) {
+	// transformAnnotationCallPreCollectionLiterals keys the candidate's argument mapping (in the
+	// order the mapper filled it) by position in the argument list: the i-th argument gets the
+	// parameter of the i-th mapping entry, also when an earlier argument was not mapped (a
+	// positional argument after named ones).
+	mapping := k.Resolved.ArgumentMapping
+	for i, a := range k.Arguments {
+		if i >= len(mapping) {
 			break
 		}
-		parameter := sig.ValueParameters[index]
-		if parameter.VarargElement == 0 {
-			index++
-		}
+		// Named and spread arguments are FirWrappedArgumentExpressions.
 		if a.Kind != hir.ArgPositional || a.Expr == 0 || a.Expr.Idx() >= len(args.Exprs) {
 			continue
 		}
 		if _, isError := args.Expr(a.Expr).Kind.(*hir.ErrorExpr); isError {
 			continue
 		}
-		if parameter.Name.String() != "value" {
+		if mapping[i].Name.String() != "value" {
 			r.Report(args.Expr(a.Expr).Source, "POSITIONED_VALUE_ARGUMENT_FOR_JAVA_ANNOTATION")
 		}
 	}
