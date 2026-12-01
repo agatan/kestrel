@@ -855,7 +855,8 @@ func (h callHost) AnalyzeLambda(request calls.LambdaAnalysisRequest) calls.Lambd
 }
 
 // collectLambdaReturns collects the returns to lambda in its body (through local variable
-// initializers and nested lambdas), in body order.
+// initializers and the nested lambdas analyzed so far), in body order: the return jumps in the
+// lambda's graph (ControlFlowGraphBuilder.returnExpressionsOfAnonymousFunction).
 func (b *Transformer) collectLambdaReturns(root sema.ExprId, lambda sema.DeclId, out *[]sema.ExprId) {
 	start := len(*out)
 	stack := []sema.ExprId{root}
@@ -877,8 +878,13 @@ func (b *Transformer) collectLambdaReturns(root sema.ExprId, lambda sema.DeclId,
 				}
 			}
 		case *hir.AnonymousFunctionExpr:
-			if f, ok := b.Arena.Decl(k.Decl).Kind.(*hir.AnonymousFunctionDecl); ok && f.Body != nil {
-				stack = append(stack, f.Body.Root)
+			// The graph of a nested lambda holds its jumps only once it is analyzed: a lambda
+			// still postponed (e.g. the last statement, resolved in dependent mode) contributes
+			// no return to the outer one.
+			if _, analyzed := b.AnalyzedLambdas[declInBody{b.BodyId, k.Decl}]; analyzed {
+				if f, ok := b.Arena.Decl(k.Decl).Kind.(*hir.AnonymousFunctionDecl); ok && f.Body != nil {
+					stack = append(stack, f.Body.Root)
+				}
 			}
 		}
 		ForEachChild(kind, func(c sema.ExprId) { stack = append(stack, c) })

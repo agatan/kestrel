@@ -135,6 +135,7 @@ FN RETURN_TYPE_MISMATCH compiler/testData/diagnostics/tests/samConversions/samCo
 FN RETURN_TYPE_MISMATCH compiler/testData/diagnostics/tests/samConversions/samConversionToGenericWrongNullabilityForbiddenAndNoFlexible.kt:1370
 FN RETURN_TYPE_MISMATCH compiler/testData/diagnostics/tests/samConversions/samConversionToGenericWrongNullabilityForbiddenAndNoFlexible.kt:1667
 FN RETURN_TYPE_MISMATCH compiler/testData/diagnostics/tests/suspendConversion/suspendAnonymousAsNonSuspend.kt:128
+FN RETURN_TYPE_MISMATCH compiler/testData/diagnostics/testsWithStdLib/coroutines/returnLabelForBuiltInSuspendAfter.kt:600
 FN RETURN_TYPE_MISMATCH compiler/testData/diagnostics/testsWithStdLib/functionLiterals/nullableUnitLiteral.kt:180
 FN SEALED_CLASS_CONSTRUCTOR_CALL compiler/testData/diagnostics/tests/sealed/sealedJavaClassEnabled.kt:795
 FN SYNTAX compiler/testData/diagnostics/tests/diagnostics/recursiveProblemWithSyntaxError.kt:59

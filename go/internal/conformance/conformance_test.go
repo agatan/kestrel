@@ -804,6 +804,13 @@ fun test(d: <!UNSUPPORTED!>dynamic<!>) {
     }<!>
 }
 `,
+		// R102: a lambda still postponed when the outer lambda's returns are collected (the last
+		// statement) contributes no return@outer to its return type.
+		"postponedNestedLambdaReturn.kt": `fun bar() {
+    val x = l@{ { <!RETURN_NOT_ALLOWED, RETURN_TYPE_MISMATCH!>return@l<!> } }
+    val x2 = l@{ run { return@l }; 2 }
+}
+`,
 		// R101: a provideDelegate resolved to `receiver.invoke` is completed as a copy; the
 		// original call kept as the delegate has no receivers (no NOT_FUNCTION_AS_OPERATOR).
 		"provideDelegateInvoke.kt": `import kotlin.reflect.KProperty

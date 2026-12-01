@@ -4,7 +4,6 @@ FN FINAL_SUPERTYPE compiler/testData/diagnostics/tests/innerClasses/innerInsideN
 FN NOT_AN_ANNOTATION_CLASS compiler/testData/diagnostics/tests/annotations/RecursivelyIncorrectlyAnnotatedParameter.kt:119 x1
 FN POSITIONED_VALUE_ARGUMENT_FOR_JAVA_ANNOTATION compiler/testData/diagnostics/testsWithStdLib/annotations/annotationParameters/valueArrayAndOtherDefault.kt:398 x1
 FN PROPERTY_TYPE_MISMATCH_ON_OVERRIDE compiler/testData/diagnostics/tests/j+k/kjkImplicitReturnType.kt:254 x1
-FN RETURN_TYPE_MISMATCH compiler/testData/diagnostics/testsWithStdLib/coroutines/returnLabelForBuiltInSuspendAfter.kt:600 x1
 FN RETURN_TYPE_MISMATCH_ON_OVERRIDE compiler/testData/diagnostics/tests/j+k/kjkImplicitReturnType.kt:214 x1
 FN SYNTAX compiler/testData/diagnostics/tests/problems/invalidCode.kt:329 x2
 FN TYPE_MISMATCH_BASED_ON_JAVA_ANNOTATIONS compiler/testData/diagnostics/testsWithStdLib/streams/wrongNullability.kt:452 x1
