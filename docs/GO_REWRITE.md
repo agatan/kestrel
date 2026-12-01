@@ -2393,6 +2393,51 @@ the cores with the library prefetch). Single-threaded, a third of Go's time is a
 GC (16% each) plus maps (9%), spread over many sites; the rest is call resolution at 1.5x
 Rust with no single hot spot left. `GOGC=200` closes 6-10% for 15-35% more RSS (not adopted).
 
+## "Faster than Rust", part 6 (Phase 13 part 6): call resolution's allocations
+
+Single-threaded on Exposed, call resolution (tower, candidates, completion) is a third of the
+run and a third of Go's time is allocation and GC, so the object profile chose the targets
+(Exposed 50.2M objects before).
+
+**Adopted** (each verified as below):
+1. One receiver value and one receiver atom per implicit value (the atom per value and type):
+   every resolution made new ones for every implicit receiver in scope, the largest allocation
+   site (1.1M + 0.5M objects on Exposed). Both never change.
+2. The DFA keeps one implicit real variable per symbol and type (variables compare by value;
+   `updateImplicits` built 670k), and `Freeze` reuses the mutable flow, never used afterwards,
+   as the persistent one (750k copies).
+3. Tower tasks are pooled with their step stacks and per-name tower data (1M objects);
+   candidates keep no pointer into them.
+4. `addConstraint` scans up to 16 constraints for those with the new one's type hash code
+   instead of building a grouping map (the map is that filter; 590k objects).
+
+Objects: pilot 27.2M -> 25.6M, Exposed 50.2M -> 46.2M, komga 28.0M -> 27.1M.
+
+**Measured, not adopted:**
+- A shared buffer and sink for `processObjectsByName` (one closure and slice per tower level):
+  objects -1-2%, wall time unchanged or worse within noise.
+- Skipping the constraint system for candidates without type variables: not exact. Adding even
+  a variable-free initial constraint updates the system's allowed type depth, which steers the
+  type approximation of the completion.
+- A `default.pgo` regenerated from the current code (6 cold profiles of the three projects):
+  komga 0.48 -> 0.49 s, pilot and Exposed unchanged (the third time; the old profile stays).
+- GC tuning, measured separately with a 4 GiB memory limit as a safety cap: `GOGC=150` pilot
+  0.46 -> 0.45 s, Exposed 0.73 -> 0.70 s, komga 0.48 -> 0.46 s for +15-20% RSS; `GOGC=200`
+  0.45 / 0.69 / 0.46 s for +25-35% RSS. Left to the owner (speed vs memory).
+
+| Cold `ktrs check`, 5 interleaved rounds, medians (machine load 4-7) | Rust | Before (0b07e74c) | After (60b5bef2) |
+|---|---|---|---|
+| pilot wall / CPU / RSS | 0.35 s / 3.33 s / 666 MB | 0.48 s / 4.96 s / 1,202 MB | **0.47 s / 4.82 s / 1,168 MB** |
+| pilot allocated / objects / GC cycles | | 2,728 MB / 27.2M / 17 | **2,583 MB / 25.6M / 17** |
+| Exposed wall / CPU / RSS | 0.49 s / 4.97 s / 910 MB | 0.75 s / 8.11 s / 1,715 MB | **0.72 s / 7.81 s / 1,694 MB** |
+| Exposed allocated / objects / GC cycles | | 4,590 MB / 50.2M / 19 | **4,283 MB / 46.2M / 19** |
+| komga wall / CPU / RSS | 0.42 s / 3.69 s / 692 MB | 0.49 s / 5.12 s / 1,216 MB | **0.49 s / 5.01 s / 1,208 MB** |
+| komga allocated / objects / GC cycles | | 3,351 MB / 28.0M / 20 | **3,281 MB / 27.1M / 20** |
+
+Rust is still 1.34x / 1.47x / 1.17x faster. Allocation cuts at this scale move CPU by 2-4% and
+wall time by 0-4%: the remaining gap is spread over the call resolver's work, with no site above
+4% of objects left.
+
 ## Phase 5 (next): name resolution, type checker, and R3
 
 1. Port the rest of `ktrs_resolve` and `ktrs_semantic` on the HIR: part 2 is the Java facade
