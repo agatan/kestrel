@@ -7,7 +7,9 @@ package resolver
 // (SUPERTYPES).
 
 import (
+	"cmp"
 	"runtime"
+	"slices"
 	"sync"
 	"time"
 
@@ -31,6 +33,24 @@ func allFiles(r *Resolver) []fileRef {
 			out = append(out, fileRef{s.Id, uint32(i)})
 		}
 	}
+	return out
+}
+
+// largestFilesFirst orders files by size (imports, declarations and expressions), largest first:
+// the parallel phases take one file per task, and a big file started last would leave the other
+// workers idle at the end of a phase. Files are resolved independently, so the order changes no
+// result.
+func largestFilesFirst(r *Resolver, files []fileRef) []fileRef {
+	size := func(f fileRef) int {
+		file := r.Sessions[f.session].Sources.Files[f.idx]
+		n := 8*len(file.Imports) + len(file.Arena.Decls) + len(file.Arena.TypeRefs)
+		for i := range file.Bodies {
+			n += len(file.Bodies[i].Decls) + len(file.Bodies[i].TypeRefs)
+		}
+		return n
+	}
+	out := slices.Clone(files)
+	slices.SortStableFunc(out, func(a, b fileRef) int { return cmp.Compare(size(b), size(a)) })
 	return out
 }
 
@@ -67,9 +87,14 @@ func parallel[T any](items []T, f func(T)) {
 // RunHeaderPhases runs the header phases for every file of every session.
 func RunHeaderPhases(r *Resolver) HeaderTimings {
 	files := allFiles(r)
+	// The import phases take the largest files first. The type phases keep the source order:
+	// a diagnostic rendered there may show a class of another file with the bounds of its type
+	// parameters, resolved by that file's TYPES walk (the order makes that walk usually come
+	// first, as in the sequential run).
+	bySize := largestFilesFirst(r, files)
 	var t HeaderTimings
 	t0 := time.Now()
-	parallel(files, func(f fileRef) { FileImportsOf(r, f.session, f.idx) })
+	parallel(bySize, func(f fileRef) { FileImportsOf(r, f.session, f.idx) })
 	runGenerationPhase(r)
 	t1 := time.Now()
 	parallel(files, func(f fileRef) { ResolveSupertypesOfFile(r, f.session, f.idx) })
@@ -79,7 +104,7 @@ func RunHeaderPhases(r *Resolver) HeaderTimings {
 	parallel(files, func(f fileRef) { ResolveTypesOfFile(r, f.session, f.idx) })
 	parallel(files, func(f fileRef) { ResolveAnnotationsOfFile(r, f.session, f.idx) })
 	t4 := time.Now()
-	parallel(files, func(f fileRef) { r.Sink.ReportAll(CheckImports(r, f.session, f.idx)) })
+	parallel(bySize, func(f fileRef) { r.Sink.ReportAll(CheckImports(r, f.session, f.idx)) })
 	t5 := time.Now()
 	t.Imports, t.Supertypes, t.Sealed, t.Types, t.ImportChecks = t1.Sub(t0), t2.Sub(t1), t3.Sub(t2), t4.Sub(t3), t5.Sub(t4)
 	return t

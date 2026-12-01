@@ -138,7 +138,19 @@ func finishFiles(phase *body.Phase, tree func(sema.FileId) *syntax.Tree, files [
 			}
 		}()
 	}
-	for i := range files {
+	// Largest files first (as the body phase schedules them): a big file started last would
+	// leave the other workers idle at the end of the phase; the order changes no result.
+	order := make([]int, len(files))
+	size := make([]int, len(files))
+	for i, f := range files {
+		order[i] = i
+		session, fileIdx := phase.R.FileLoc(f)
+		for _, b := range phase.R.Session(session).Sources.Files[fileIdx].Bodies {
+			size[i] += len(b.Exprs)
+		}
+	}
+	slices.SortStableFunc(order, func(a, b int) int { return cmp.Compare(size[b], size[a]) })
+	for _, i := range order {
 		next <- i
 	}
 	close(next)

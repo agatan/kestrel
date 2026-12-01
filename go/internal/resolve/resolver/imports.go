@@ -112,18 +112,27 @@ const (
 	importUnresolved
 )
 
-// collectMembers are the declared members named name of sym followed by the members of its
-// supertypes (an approximation of unsubstitutedScope without overrides).
-func collectMembers(r *Resolver, session sema.SessionId, sym sema.ClassSymbol, name sema.Name, out []sema.CallableSymbol, visited *[]sema.ClassSymbol) []sema.CallableSymbol {
+// walkMembers calls f on the declared members named name of sym, then on the members of its
+// supertypes (an approximation of unsubstitutedScope without overrides), until f returns true;
+// it reports whether f did. Supertypes are only loaded when the walk gets to them.
+func walkMembers(r *Resolver, session sema.SessionId, sym sema.ClassSymbol, name sema.Name, visited *[]sema.ClassSymbol, f func(sema.CallableSymbol) bool) bool {
 	for _, v := range *visited {
 		if v == sym {
-			return out
+			return false
 		}
 	}
 	*visited = append(*visited, sym)
 	if m, ok := firjava.ClassMembers(sym); ok {
-		out = append(out, m.Callables[name]...)
-		out = append(out, m.StaticCallables[name]...)
+		for _, c := range m.Callables[name] {
+			if f(c) {
+				return true
+			}
+		}
+		for _, c := range m.StaticCallables[name] {
+			if f(c) {
+				return true
+			}
+		}
 	}
 	for _, st := range r.Supertypes(sym) {
 		if st.Kind() != sema.KClass {
@@ -131,11 +140,13 @@ func collectMembers(r *Resolver, session sema.SessionId, sym sema.ClassSymbol, n
 		}
 		if c, ok := r.ClassLike(session, st.ClassId()); ok {
 			if c, ok := fullyExpandedClass(r, session, c); ok {
-				out = collectMembers(r, session, c, name, out, visited)
+				if walkMembers(r, session, c, name, visited, f) {
+					return true
+				}
 			}
 		}
 	}
-	return out
+	return false
 }
 
 func isStaticCallable(r *Resolver, c sema.CallableSymbol) bool {
@@ -155,15 +166,18 @@ func isStaticCallable(r *Resolver, c sema.CallableSymbol) bool {
 // importStatusOfCallableMembers is getImportStatusOfCallableMembers.
 func importStatusOfCallableMembers(r *Resolver, session sema.SessionId, file sema.FileId, sym sema.ClassSymbol, name sema.Name) (importStatus, sema.CallableSymbol) {
 	singleton := isSingleton(r, sym)
-	var visited []sema.ClassSymbol
-	members := collectMembers(r, session, sym, name, nil, &visited)
 	applicable := func(c sema.CallableSymbol) bool { return singleton || isStaticCallable(r, c) }
+	var visited []sema.ClassSymbol
 	var last sema.CallableSymbol
-	for _, c := range members {
+	ok := walkMembers(r, session, sym, name, &visited, func(c sema.CallableSymbol) bool {
 		if IsCallableVisibleInImport(r, session, file, c) && applicable(c) {
-			return importOk, 0
+			return true
 		}
 		last = c
+		return false
+	})
+	if ok {
+		return importOk, 0
 	}
 	switch {
 	case last == 0:
