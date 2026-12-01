@@ -142,31 +142,36 @@ func (f *CandidateFactory) CreateCandidate(h Host, info *CallInfo, symbol Candid
 			result.AddDiagnostic(OfInaccessibleReceiver(r.Value))
 		}
 	}
-	// baseConstraintStorageForCandidate of the inference session, asked when the candidate's
-	// system is created.
-	if !f.baseSystem.CurrentStorage().UsesOuterCS {
-		if is := h.InferenceSession(); is != nil {
-			switch {
-			case is.PCLA != nil:
-				pcla := is.PCLA
-				result.SetSessionBase(func() *inference.Storage {
-					if pcla.MightBeAnalyzedAndCompletedIndependently(h, result) {
-						return nil
-					}
-					return pcla.CommonSystem().CurrentStorage()
-				})
-			case is.Delegate != nil:
-				delegate := is.Delegate
-				result.SetSessionBase(func() *inference.Storage {
-					if !delegate.BaseForCandidate(result) {
-						return nil
-					}
-					return delegate.CurrentStorage()
-				})
-			}
-		}
-	}
+	setSessionBase(h, f, result, true)
 	return result
+}
+
+// setSessionBase: unless the base system uses an outer system, the candidate's system asks
+// baseConstraintStorageForCandidate of the inference session current when the system is created
+// (the lazy Candidate.system reads bodyResolveContext.inferenceSession then).
+func setSessionBase(h Host, f *CandidateFactory, c *Candidate, withPCLA bool) {
+	if f.baseSystem.CurrentStorage().UsesOuterCS {
+		return
+	}
+	c.SetSessionBase(func() *inference.Storage {
+		is := h.InferenceSession()
+		if is == nil {
+			return nil
+		}
+		switch {
+		case is.PCLA != nil:
+			if !withPCLA || is.PCLA.MightBeAnalyzedAndCompletedIndependently(h, c) {
+				return nil
+			}
+			return is.PCLA.CommonSystem().CurrentStorage()
+		case is.Delegate != nil:
+			if !is.Delegate.BaseForCandidate(c) {
+				return nil
+			}
+			return is.Delegate.CurrentStorage()
+		}
+		return nil
+	})
 }
 
 // CreateErrorCandidate is createErrorCandidate(callInfo, diagnostic).
@@ -189,17 +194,7 @@ func (f *CandidateFactory) CreateErrorCandidate(h Host, info *CallInfo, d *ConeC
 	c.ErrorSymbolType = sema.ErrorType(kind)
 	// Only the delegate session's base: error candidates joining the PCLA common system are not
 	// written back by the PCLA completion yet.
-	if is := h.InferenceSession(); is != nil && is.Delegate != nil {
-		if !f.baseSystem.CurrentStorage().UsesOuterCS {
-			delegate := is.Delegate
-			c.SetSessionBase(func() *inference.Storage {
-				if !delegate.BaseForCandidate(c) {
-					return nil
-				}
-				return delegate.CurrentStorage()
-			})
-		}
-	}
+	setSessionBase(h, f, c, false)
 	return c
 }
 
