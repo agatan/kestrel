@@ -2188,6 +2188,38 @@ the first non-empty level, no type variables): measured share of such calls firs
 implemented behind the full resolver as oracle; (3) checkers pipelined per file once the
 cross-file reads above resolve their bodies on demand.
 
+## "Faster than Rust", part 2 (Phase 13 part 2): candidate fast path
+
+**Hit rates** (single-threaded, every `collectCandidates`, inclusive times): pilot 78.6k call
+and name resolutions walk 932k tower levels and process 337k candidates; Exposed 192k
+resolutions, 1.95M levels, 357k candidates. Local variable reads are cheap already (12.8k on
+the pilot in 15 ms, 1.2 us each): no gain in a fast path there. The cost is in calls (non-generic
+calls with arguments ~27 us each on the pilot, generic ones up to ~100 us), and mostly in
+candidates that lose: on the pilot 212k candidates, in resolutions that succeed, first fail at
+CheckArguments (377 ms, 14% of the single-threaded check; overloaded assertion methods); on
+Exposed 68k (312 ms, 7%), plus 17k at the extension receiver (74 ms).
+
+**The fast path.** Before a candidate's arguments are checked (its constraint system built), a
+pre-check rejects it when a plain argument certainly cannot fit: the classes of the argument's
+supertypes (computed once per call) do not contain the class of the parameter (non-vararg, not a
+function or SAM type, not Any; flexible types by their bounds; no smart cast). The rejected
+candidate gets the applicability the full check gives (inapplicable), so the tower and the
+collector take the same decisions; only calls whose arguments are all plain expressions use it
+(checking a candidate touches nothing else). A call that fails checks its rejected candidates in
+full (they make the diagnostics) and asserts the same applicability. The pilot rejects 191k of
+the 212k.
+
+| Cold `ktrs check` (wall / CPU / RSS, 4 rounds, medians) | Rust | Before (522ee12f) | After |
+|---|---|---|---|
+| pilot | 0.35 s / 3.37 s / 673 MB | 0.61 s / 5.92 s / 1,204 MB | **0.57 s / 5.54 s / 1,162 MB** |
+| Exposed | 0.49 s / 5.01 s / 894 MB | 0.89 s / 9.23 s / 1,811 MB | **0.88 s / 9.14 s / 1,794 MB** |
+| komga | 0.42 s / 3.81 s / 688 MB | 0.68 s / 6.79 s / 1,257 MB | **0.64 s / 6.44 s / 1,318 MB** |
+
+The rest of a losing candidate (creating it, visibility, argument mapping, fresh type variables,
+receiver checks: about two thirds of its cost) still runs: the receiver stages can make a
+candidate worse than inapplicable, which would change the collector's choice among failing
+candidates, so the check cannot move earlier without them.
+
 ## Phase 5 (next): name resolution, type checker, and R3
 
 1. Port the rest of `ktrs_resolve` and `ktrs_semantic` on the HIR: part 2 is the Java facade
