@@ -103,7 +103,7 @@ func sourcePropertyHasBackingField(ctx *Context, property sema.CallableSymbol) b
 		if field == 0 || phase == nil {
 			return false
 		}
-		b := phase.Resolved(o.File, code.Body)
+		b := phase.ResolvedAwait(o.File, code.Body)
 		return b != nil && body.ArenaRefersTo(&b.Arena, field)
 	})
 }

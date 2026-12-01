@@ -128,29 +128,46 @@ func typeCheck(p *project.Project, jdk string, analyze []bool, parsed map[string
 	t1 := time.Now()
 	h := resolver.RunHeaderPhases(r)
 	phase := body.CreatePhase(r)
-	b := body.RunFor(phase, true, func(s sema.SessionId) bool { return analyzed[s] })
-	t2 := time.Now()
 	sessionOf := func(f sema.FileId) int { return a.Files[f.Idx()].Session }
-	var ds []resolver.Diagnostic
-	header := r.Sink.TakeSorted()
-	for _, d := range header {
-		if analyzed[sessionOf(d.File)] {
-			ds = append(ds, d)
-		}
-	}
 	var files []sema.FileId
 	for _, f := range a.Files {
 		if analyzed[f.Session] {
 			files = append(files, f.Id)
 		}
 	}
-	ds = append(ds, body.CollectDiagnostics(phase, files)...)
 	settings := make([]*checkers.DiagnosticSettings, len(restricted.Sessions))
 	for i, s := range restricted.Sessions {
 		settings[i] = DiagnosticSettingsOf(&s.Settings)
 	}
-	ds = checkers.CheckFiles(phase, func(f sema.FileId) *syntax.Tree { return a.Files[f.Idx()].Tree }, files,
-		func(s sema.SessionId) *checkers.DiagnosticSettings { return settings[s] }, ds)
+	// The checkers of a file run as soon as its bodies are resolved (body.RunPipelined), with
+	// the diagnostics of the phases before BODY_RESOLVE, all reported by then.
+	var header []resolver.Diagnostic
+	var pipeline *checkers.FilePipeline
+	b := body.RunPipelined(phase, func(s sema.SessionId) bool { return analyzed[s] }, func() {
+		header = r.Sink.TakeSorted()
+		var ds []resolver.Diagnostic
+		for _, d := range header {
+			if analyzed[sessionOf(d.File)] {
+				ds = append(ds, d)
+			}
+		}
+		pipeline = checkers.NewFilePipeline(phase, func(f sema.FileId) *syntax.Tree { return a.Files[f.Idx()].Tree }, files,
+			func(s sema.SessionId) *checkers.DiagnosticSettings { return settings[s] }, ds)
+	}, func(f sema.FileId) { pipeline.Check(f) })
+	t2 := time.Now()
+	// Body resolution reports its diagnostics with the bodies: a diagnostic on the shared sink
+	// would have missed the pipeline.
+	if late := r.Sink.TakeSorted(); len(late) != 0 {
+		for _, d := range late {
+			if analyzed[sessionOf(d.File)] {
+				panic(fmt.Sprintf("check: %s reported on the resolver's sink during body resolution", d.Factory))
+			}
+		}
+		r.Sink.ReportAll(header)
+		r.Sink.ReportAll(late)
+		header = r.Sink.TakeSorted()
+	}
+	ds := pipeline.Result()
 	t3 := time.Now()
 	fmt.Fprintf(stderr, "phases: imports %v, supertypes %v, sealed %v, types %v, import checks %v, status %v, implicit types %v, body %v, diagnostics %v; total %v\n",
 		h.Imports, h.Supertypes, h.Sealed, h.Types, h.ImportChecks, b.Status, b.ImplicitTypes, b.BodyResolve, t3.Sub(t2), time.Since(t0))

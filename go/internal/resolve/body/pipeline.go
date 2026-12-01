@@ -15,6 +15,7 @@ import (
 	"runtime/debug"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/agatan/ktrs/go/internal/resolve/resolver"
@@ -145,6 +146,134 @@ func RunFor(p *Phase, parallel bool, body func(sema.SessionId) bool) Timings {
 	t.Status, t.ImplicitTypes, t.BodyResolve = t1.Sub(t0), t2.Sub(t1), t3.Sub(t2)
 	slices.SortFunc(t.Failures, func(a, b FileFailure) int { return cmp.Compare(a.File, b.File) })
 	return t
+}
+
+// File stages of a pipelined body phase (FileBodies.stage).
+const (
+	stageUntracked uint32 = iota // not a file of the pipelined body phase
+	stagePending
+	stageRunning
+	stageDone
+)
+
+type pipelineState struct {
+	after func(sema.FileId)
+	mu    sync.Mutex
+	// failures are the files whose resolution panicked.
+	failures []FileFailure
+	// resolvedAhead are the files a consumer resolved ahead of the workers (AwaitFile) whose
+	// after has not run.
+	resolvedAhead []sema.FileId
+}
+
+// RunPipelined is RunFor (parallel) where the worker that resolves the bodies of a file runs
+// after on it right away, while other files are still being resolved: after may read the
+// resolved bodies of other files, through AwaitFile first. beforeBody runs between
+// IMPLICIT_TYPES and BODY_RESOLVE. after runs once for every file of a selected session, also
+// for a file whose resolution failed (see Timings.Failures).
+func RunPipelined(p *Phase, body func(sema.SessionId) bool, beforeBody func(), after func(sema.FileId)) Timings {
+	t := RunFor(p, true, func(sema.SessionId) bool { return false })
+	beforeBody()
+	t2 := time.Now()
+	var files []fileRef
+	for _, f := range allFiles(p.R) {
+		if body(f.session) {
+			files = append(files, f)
+			fb := p.fileBodies(p.fileId(f))
+			fb.done = make(chan struct{})
+			fb.stage.Store(stagePending)
+		}
+	}
+	pl := &pipelineState{after: after, failures: t.Failures}
+	if !p.pipeline.CompareAndSwap(nil, pl) {
+		panic("body: nested RunPipelined")
+	}
+	var next atomic.Int64
+	var wg sync.WaitGroup
+	for range min(runtime.GOMAXPROCS(0), max(len(files), 1)) {
+		wg.Go(func() {
+			for {
+				if f, ok := pl.popAhead(); ok {
+					after(f)
+					continue
+				}
+				i := next.Add(1) - 1
+				if i >= int64(len(files)) {
+					// A file resolved ahead by this worker's last after is queued before
+					// popAhead runs again: the loop only ends with none left.
+					if f, ok := pl.popAhead(); ok {
+						after(f)
+						continue
+					}
+					return
+				}
+				id := p.fileId(files[i])
+				if !p.fileBodies(id).stage.CompareAndSwap(stagePending, stageRunning) {
+					continue // resolved ahead; after runs where it was resolved
+				}
+				p.resolvePipelined(pl, files[i])
+				after(id)
+			}
+		})
+	}
+	wg.Wait()
+	p.pipeline.Store(nil)
+	t.Failures = pl.failures
+	slices.SortFunc(t.Failures, func(a, b FileFailure) int { return cmp.Compare(a.File, b.File) })
+	t.BodyResolve = time.Since(t2)
+	return t
+}
+
+func (p *Phase) fileId(f fileRef) sema.FileId { return p.R.Session(f.session).File(f.idx).Id }
+
+func (p *Phase) resolvePipelined(pl *pipelineState, f fileRef) {
+	if x := resolveFileGuarded(p, f, false); x != nil {
+		pl.mu.Lock()
+		pl.failures = append(pl.failures, *x)
+		pl.mu.Unlock()
+	}
+	fb := p.fileBodies(p.fileId(f))
+	fb.stage.Store(stageDone)
+	close(fb.done)
+}
+
+func (pl *pipelineState) popAhead() (sema.FileId, bool) {
+	pl.mu.Lock()
+	defer pl.mu.Unlock()
+	n := len(pl.resolvedAhead)
+	if n == 0 {
+		return 0, false
+	}
+	f := pl.resolvedAhead[n-1]
+	pl.resolvedAhead = pl.resolvedAhead[:n-1]
+	return f, true
+}
+
+// AwaitFile makes sure the bodies of file are resolved before they are read by a consumer of a
+// pipelined body phase (RunPipelined's after): a file not started yet is resolved on the
+// caller's goroutine, one being resolved is waited for. Body resolution never waits for a
+// consumer, so this cannot deadlock. Outside RunPipelined, or for a file the phase does not
+// resolve, it does nothing.
+func (p *Phase) AwaitFile(file sema.FileId) {
+	pl := p.pipeline.Load()
+	if pl == nil {
+		return
+	}
+	fb := p.fileBodies(file)
+	switch fb.stage.Load() {
+	case stageUntracked, stageDone:
+		return
+	case stagePending:
+		if fb.stage.CompareAndSwap(stagePending, stageRunning) {
+			session, idx := p.R.FileLoc(file)
+			p.resolvePipelined(pl, fileRef{session: session, idx: idx})
+			pl.mu.Lock()
+			pl.resolvedAhead = append(pl.resolvedAhead, file)
+			pl.mu.Unlock()
+			return
+		}
+	}
+	<-fb.done
 }
 
 func compareDiagnostics(a, b *resolver.Diagnostic) int {

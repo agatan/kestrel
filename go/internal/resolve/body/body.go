@@ -105,6 +105,10 @@ type FileBodies struct {
 	// checkerDiagnostics is the recorded output of the JVM checkers with the settings it is
 	// valid for (checkers.CheckFileSettingsIndependent), shared by the consumers of the file.
 	checkerDiagnostics atomic.Pointer[recordedCheckerDiagnostics]
+	// stage is the file's progress in a pipelined body phase (RunPipelined); done is closed when
+	// it reaches stageDone.
+	stage atomic.Uint32
+	done  chan struct{}
 }
 
 type recordedCheckerDiagnostics struct {
@@ -139,6 +143,8 @@ type Phase struct {
 	callSessions          []lazySession
 	syntheticFunctions    []lazySynthetic
 	implicit              implicitState
+	// pipeline is the state of RunPipelined while it runs (nil otherwise).
+	pipeline atomic.Pointer[pipelineState]
 }
 
 type lazySession struct {
@@ -198,6 +204,13 @@ func (p *Phase) fileBodies(file sema.FileId) *FileBodies {
 // Resolved is the published resolution of a body (nil: none).
 func (p *Phase) Resolved(file sema.FileId, body sema.BodyId) *ResolvedBody {
 	return p.fileBodies(file).bodies[body.Idx()].Load()
+}
+
+// ResolvedAwait is Resolved for a reader of another file's bodies in a pipelined body phase
+// (AwaitFile first).
+func (p *Phase) ResolvedAwait(file sema.FileId, body sema.BodyId) *ResolvedBody {
+	p.AwaitFile(file)
+	return p.Resolved(file, body)
 }
 
 // Publish publishes a resolved body; returns the published one (a racing computation may have

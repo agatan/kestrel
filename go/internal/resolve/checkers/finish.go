@@ -93,50 +93,15 @@ func FinishFiles(phase *body.Phase, tree func(sema.FileId) *syntax.Tree, files [
 }
 
 func finishFiles(phase *body.Phase, tree func(sema.FileId) *syntax.Tree, files []sema.FileId, settings func(sema.SessionId) *DiagnosticSettings, ds []resolver.Diagnostic, runCheckers bool) []resolver.Diagnostic {
-	index := make(map[sema.FileId]int, len(files))
-	for i, f := range files {
-		index[f] = i
-	}
-	perFile := make([][]resolver.Diagnostic, len(files))
-	var others []resolver.Diagnostic
-	for _, d := range ds {
-		if i, ok := index[d.File]; ok {
-			perFile[i] = append(perFile[i], d)
-		} else {
-			others = append(others, d)
-		}
-	}
+	c := newFileChecks(phase, tree, files, settings, ds, runCheckers)
 	var wg sync.WaitGroup
 	next := make(chan int)
-	var mu sync.Mutex
-	var failure any
 	for w := 0; w < runtime.GOMAXPROCS(0); w++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for i := range next {
-				func() {
-					defer func() {
-						if v := recover(); v != nil {
-							mu.Lock()
-							if failure == nil {
-								// The goroutine's stack is kept with the value (the re-raise
-								// happens on another stack).
-								failure = fmt.Sprintf("%v\n%s", v, debug.Stack())
-							}
-							mu.Unlock()
-						}
-					}()
-					f := files[i]
-					session, fileIdx := phase.R.FileLoc(f)
-					in := FileInput{R: phase.R, Session: session, FileIdx: fileIdx, Tree: tree(f), Bodies: PhaseBodies{phase, f}, Settings: settings(session)}
-					if runCheckers {
-						perFile[i] = append(perFile[i], CheckFileSettingsIndependent(phase, in)...)
-					}
-					perFile[i] = FinishFile(in, perFile[i])
-				}()
+				c.check(i, false)
 			}
-		}()
+		})
 	}
 	// Largest files first (as the body phase schedules them): a big file started last would
 	// leave the other workers idle at the end of the phase; the order changes no result.
@@ -155,12 +120,96 @@ func finishFiles(phase *body.Phase, tree func(sema.FileId) *syntax.Tree, files [
 	}
 	close(next)
 	wg.Wait()
-	if failure != nil {
+	return c.result()
+}
+
+// FilePipeline is CheckFiles one file at a time, for a pipelined body phase
+// (body.RunPipelined): Check(f) runs as soon as the bodies of f are resolved.
+type FilePipeline struct{ c *fileChecks }
+
+// NewFilePipeline prepares the checks of files with the diagnostics ds reported before the body
+// phase (the header phases): Check adds those of the file's resolved bodies.
+func NewFilePipeline(phase *body.Phase, tree func(sema.FileId) *syntax.Tree, files []sema.FileId, settings func(sema.SessionId) *DiagnosticSettings, ds []resolver.Diagnostic) *FilePipeline {
+	return &FilePipeline{newFileChecks(phase, tree, files, settings, ds, true)}
+}
+
+// Check checks file f (one of the pipeline's files, once); safe for concurrent use with other
+// files.
+func (fp *FilePipeline) Check(f sema.FileId) {
+	i, ok := fp.c.index[f]
+	if !ok {
+		panic(fmt.Sprintf("checkers: file %v is not part of the pipeline", f))
+	}
+	fp.c.check(i, true)
+}
+
+// Result is what CheckFiles returns, once every file was checked; a checker crash is re-raised.
+func (fp *FilePipeline) Result() []resolver.Diagnostic { return fp.c.result() }
+
+// fileChecks are the per-file diagnostics of finishFiles and FilePipeline.
+type fileChecks struct {
+	phase       *body.Phase
+	tree        func(sema.FileId) *syntax.Tree
+	settings    func(sema.SessionId) *DiagnosticSettings
+	files       []sema.FileId
+	index       map[sema.FileId]int
+	runCheckers bool
+	perFile     [][]resolver.Diagnostic
+	others      []resolver.Diagnostic
+	mu          sync.Mutex
+	failure     any
+}
+
+func newFileChecks(phase *body.Phase, tree func(sema.FileId) *syntax.Tree, files []sema.FileId, settings func(sema.SessionId) *DiagnosticSettings, ds []resolver.Diagnostic, runCheckers bool) *fileChecks {
+	c := &fileChecks{phase: phase, tree: tree, settings: settings, files: files, index: make(map[sema.FileId]int, len(files)),
+		runCheckers: runCheckers, perFile: make([][]resolver.Diagnostic, len(files))}
+	for i, f := range files {
+		c.index[f] = i
+	}
+	for _, d := range ds {
+		if i, ok := c.index[d.File]; ok {
+			c.perFile[i] = append(c.perFile[i], d)
+		} else {
+			c.others = append(c.others, d)
+		}
+	}
+	return c
+}
+
+// check finishes file i; withBodies first adds the diagnostics of its resolved bodies (they
+// follow the file's other diagnostics, as in the sorted list of CheckFiles' callers).
+func (c *fileChecks) check(i int, withBodies bool) {
+	defer func() {
+		if v := recover(); v != nil {
+			c.mu.Lock()
+			if c.failure == nil {
+				// The goroutine's stack is kept with the value (the re-raise happens on another
+				// stack).
+				c.failure = fmt.Sprintf("%v\n%s", v, debug.Stack())
+			}
+			c.mu.Unlock()
+		}
+	}()
+	f := c.files[i]
+	if withBodies {
+		c.perFile[i] = append(c.perFile[i], body.CollectDiagnostics(c.phase, []sema.FileId{f})...)
+	}
+	session, fileIdx := c.phase.R.FileLoc(f)
+	in := FileInput{R: c.phase.R, Session: session, FileIdx: fileIdx, Tree: c.tree(f), Bodies: PhaseBodies{c.phase, f}, Settings: c.settings(session)}
+	if c.runCheckers {
+		c.perFile[i] = append(c.perFile[i], CheckFileSettingsIndependent(c.phase, in)...)
+	}
+	c.perFile[i] = FinishFile(in, c.perFile[i])
+}
+
+func (c *fileChecks) result() []resolver.Diagnostic {
+	if c.failure != nil {
 		// A checker crash is an internal error of the analysis: re-raised, never dropped.
-		panic(failure)
+		panic(c.failure)
 	}
-	for _, p := range perFile {
-		others = append(others, p...)
+	out := c.others
+	for _, p := range c.perFile {
+		out = append(out, p...)
 	}
-	return others
+	return out
 }

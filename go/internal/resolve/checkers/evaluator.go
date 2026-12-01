@@ -489,7 +489,7 @@ func (v *exprEvaluator) constInitializer(c sema.CallableSymbol, source hir.Sourc
 	if phase == nil {
 		return evalUnknown
 	}
-	b := phase.Resolved(o.File, p.Initializer.Body)
+	b := phase.ResolvedAwait(o.File, p.Initializer.Body)
 	if b == nil {
 		return evalUnknown
 	}
@@ -866,7 +866,7 @@ func initializerKindOf(ctx *Context, c sema.CallableSymbol) (initializerKind, bo
 			return 0, false
 		}
 		if phase != nil {
-			if b := phase.Resolved(o.File, p.Initializer.Body); b != nil {
+			if b := phase.ResolvedAwait(o.File, p.Initializer.Body); b != nil {
 				return kind(b.Arena.Expr(b.Root).Kind), true
 			}
 		}
@@ -875,7 +875,7 @@ func initializerKindOf(ctx *Context, c sema.CallableSymbol) (initializerKind, bo
 		if phase == nil {
 			return 0, false
 		}
-		b := phase.Resolved(o.File, o.Body)
+		b := phase.ResolvedAwait(o.File, o.Body)
 		if b == nil {
 			return 0, false
 		}

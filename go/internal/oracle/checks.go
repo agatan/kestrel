@@ -235,12 +235,26 @@ func analyzeModule(p *resolver.MemoryProject, parallel bool) ([]resolver.Diagnos
 		resolver.RunHeaderPhasesSequential(p.Resolver)
 	}
 	phase := body.CreatePhase(p.Resolver)
-	if r := body.Run(phase, parallel); len(r.Failures) > 0 {
-		return nil, fmt.Errorf("body resolution: %v", r.Failures[0].Value)
-	}
 	var ids []sema.FileId
 	for _, f := range p.Resolver.Sessions[0].Sources.Files {
 		ids = append(ids, f.Id)
+	}
+	if parallel {
+		// As `ktrs check`: the checkers of a file run as soon as its bodies are resolved.
+		var pipeline *checkers.FilePipeline
+		r := body.RunPipelined(phase, func(sema.SessionId) bool { return true }, func() {
+			pipeline = checkers.NewFilePipeline(phase, tree, ids, settings, p.Resolver.Sink.TakeSorted())
+		}, func(f sema.FileId) { pipeline.Check(f) })
+		if len(r.Failures) > 0 {
+			return nil, fmt.Errorf("body resolution: %v", r.Failures[0].Value)
+		}
+		if late := p.Resolver.Sink.TakeSorted(); len(late) > 0 {
+			return nil, fmt.Errorf("%s reported on the resolver's sink during body resolution", late[0].Factory)
+		}
+		return pipeline.Result(), nil
+	}
+	if r := body.Run(phase, parallel); len(r.Failures) > 0 {
+		return nil, fmt.Errorf("body resolution: %v", r.Failures[0].Value)
 	}
 	ds := p.Resolver.Sink.TakeSorted()
 	ds = append(ds, body.CollectDiagnostics(phase, ids)...)
