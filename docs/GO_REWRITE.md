@@ -2220,6 +2220,90 @@ receiver checks: about two thirds of its cost) still runs: the receiver stages c
 candidate worse than inapplicable, which would change the collector's choice among failing
 candidates, so the check cannot move earlier without them.
 
+## "Faster than Rust", part 3 (Phase 13 part 3): measured ceilings, then the profile's targets
+
+**The arena premise, measured first.** The plan was per-body pointer-free index arenas and a flat
+HIR, to cut GC scanning and allocation. Their ceiling, measured before writing them: with the GC
+switched off entirely (`GOGC=off`), the cold pilot check goes 0.56 -> 0.53 s on 12 threads
+(single thread 2.48 -> 2.04 s). On 12 threads the GC mostly runs on cores the phases leave idle,
+so even no GC at all buys 5% of the wall time; removing 5-7% of the objects (below) bought 1-2%.
+A rewrite of the call, inference and DFA memory model for at most a few percent was not done;
+the time went to what the profiles pointed at instead. The GC trade-off is measured for a
+decision: `GOGC=200` gives -4% (pilot), -6% (Exposed), -4% (komga) wall time for +23% / +17% /
++30% RSS; `GOGC=off` with a 1.1 GB memory limit thrashes on Exposed (1.40 s, 15 s CPU), its
+live heap is near the limit. Neither is adopted (the owner's call: speed vs memory).
+
+**Where Go is still slower** (Exposed, one thread, samples Go / Rust): leaf work is at parity
+(plain argument types 222 / 209, constraint addition 184 / 159, header phases 123 / 124, the
+lint 356 / 339, the most specific candidate 14 / 14); the aggregates are 1.5x (body 2354 / 1550,
+completion 1505 / 992, tower 1421 / 942). The excess sits in the glue between those leaves: the
+tower without candidate processing is 1.78x (789 / 444 samples: level walking, step copies, map
+lookups). Rust single-thread on the pilot is 1.65 s, Go 2.50 s before this part; both scale about
+4.5x on 12 threads, so the gap is per-thread work.
+
+**What changed (each verified: vet, all packages with the oracle, `-race`, conformance FP 3 /
+FN 2 / CRASH 0 / VERDICT 0, 12/12 identical):**
+
+1. JVM names are parsed to class ids once per process (`java.topLevelClassIds`, a lock-free
+   byte interner): `mapInternalNameToClassId` was 9.8% of komga's CPU (every class file names
+   the same classes; parsing interned every segment). komga types 43 -> 25 ms (Rust 25), import
+   checks 120 -> 72 ms (Rust 69), cold 0.62 -> 0.55 s.
+2. Largest files first in the checker phase and the import phases, as the body phase does
+   (pilot checkers 90 -> 65-80 ms, import checks 59 -> 49 ms). The type phases keep the source
+   order: a diagnostic rendered there can show a class of another file with type parameter
+   bounds that file's TYPES walk sets. **This is a latent race that predates this part**
+   (`Table<K : Any>` vs `Table<K>` in WRONG_NUMBER_OF_TYPE_ARGUMENTS on the everyday corpus,
+   exposed when the type phases took another order): the source order makes it as unlikely as
+   before, the fix is rendering those bounds on demand. Member imports stop walking supertypes
+   at the first importable member.
+3. Tower steps (184 bytes, nine pointers) change in place instead of being popped, cleared
+   under write barriers and pushed back; released stacks are cleared up to the slots used.
+   Exposed body 428 -> 405 ms.
+4. The argument pre-check of part 2 moved before CreateFreshTypeVariableSubstitutor: the fresh
+   type variables, system and receiver checks of a rejected candidate are skipped too. Those
+   stages stop a candidate only with failures below ResolvedLowPriority (UnsafeCall, a wrong
+   receiver), which a successful resolution never compares; a failing one runs them in
+   `checkInFull` and recomputes the collector's applicability (about 1%).
+5. The checkers of a file run on the worker that resolved its bodies, while the other files are
+   still resolved (`body.RunPipelined`, `checkers.FilePipeline`): no barrier between the body and
+   checker stages. The four reads of another file's resolved bodies (constant evaluation,
+   backing fields) go through `AwaitFile`: a file not started is resolved on the spot, one in
+   progress is waited for (body resolution never waits for a checker, so no deadlock). Header
+   diagnostics are taken before the bodies; one reported on the shared sink during the bodies is
+   an internal error. The oracle's parallel analysis uses the pipeline, so
+   `TestCheckFilesParallelMatchesSequential` covers it (`-race -count=3`). Body + checkers: pilot
+   297 -> 288 ms, Exposed 562 -> 547 ms (the stages were already at 11-12 cores; the barrier
+   was what it saved).
+6. Fewer allocations: one shared diagnostic per parameterless kind (200-byte objects, never
+   changed once made), two inline diagnostic slots per candidate, the call's leaf atoms shared
+   by its candidates (as makeFreshCopy assumes), a cached type context per session (boxing the
+   session environment allocated on every checker `Types()`, `FullyExpandedType` and scope
+   walk), the DFA's implicit values in a reused buffer, allocation-free fingerprint hashing.
+   Objects -12% (pilot 30.8M -> 27.1M).
+
+**Timeline now (pilot, 12 threads, samples per 10 ms):** body + checkers run at 11-12 cores
+from the first body file to the last checker, the lint at 11-12; the idle windows left are the
+imports and supertypes phases (about 40 ms at 2-5 cores: workers wait on lazy classpath indexes
+and on the guarded supertypes of shared base classes) and startup. Moving the index work
+earlier only moves it (part 1); filling those windows needs independent work there, e.g. the
+untyped lint rules (44% of the lint CPU on Exposed), which need only syntax trees.
+
+| Cold `ktrs check`, 5 interleaved rounds, medians | Rust | Before (7b16db10) | After (2df7dc14) |
+|---|---|---|---|
+| pilot wall / CPU / RSS | 0.35 s / 3.36 s / 681 MB | 0.57 s / 5.54 s / 1,131 MB | **0.50 s / 5.00 s / 1,234 MB** |
+| pilot allocated / objects / GC cycles (`KTRS_MEMSTATS=1`) | | 2,928 MB / 30.8M / 18 | **2,682 MB / 27.1M / 16** |
+| Exposed wall / CPU / RSS | 0.49 s / 5.00 s / 890 MB | 0.88 s / 9.12 s / 1,738 MB | **0.81 s / 8.54 s / 1,833 MB** |
+| Exposed allocated / objects / GC cycles | | 4,833 MB / 57.8M / 20 | **4,639 MB / 52.5M / 18** |
+| komga wall / CPU / RSS | 0.42 s / 3.76 s / 687 MB | 0.65 s / 6.45 s / 1,271 MB | **0.54 s / 5.31 s / 1,286 MB** |
+| komga allocated / objects / GC cycles | | 3,674 MB / 32.5M / 21 | **3,362 MB / 28.5M / 20** |
+
+Wall time -12% (pilot), -8% (Exposed), -17% (komga); Rust is still 1.4x / 1.65x / 1.3x faster.
+RSS is up 1-9%: the checkers now run while bodies are resolved, so both stages' data are live
+at once. Next, in order of measured room: the tower glue (1.78x Rust; step size, level walking),
+the idle header windows (overlap the untyped lint rules), the typed lint's re-check of
+settings-dependent files (3% of Exposed CPU, at the end of the run: rerun only the checkers that
+read a setting), and the TYPES-phase rendering race of item 2.
+
 ## Phase 5 (next): name resolution, type checker, and R3
 
 1. Port the rest of `ktrs_resolve` and `ktrs_semantic` on the HIR: part 2 is the Java facade
