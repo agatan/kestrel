@@ -2140,6 +2140,54 @@ ownership gives for free), freed or reused when the body is published, with HIR 
 bodies stored as flat arrays. That rewrite spans calls, inference, body and DFA (about 51,000
 lines) and is a project of its own.
 
+## "Faster than Rust", part 1: where the wall time goes (measurements and negative results)
+
+Goal set by the owner (2026-12-01): cold `ktrs check` below the Rust ktrs (pilot < 0.35 s,
+Exposed < 0.49 s, komga < 0.42 s; now 0.60 / 0.89 / 0.68 s), internal structure free, external
+compatibility fixed. This part measured the timeline before changing anything.
+
+**Timeline (pilot, wall / CPU / effective cores per stage, instrumented build):** model and lint
+configuration 26 ms / 1.4 cores; fingerprints (read and parse) 21 ms / 10.1; sessions 16 ms /
+9.8; imports 23 ms / 3.1; supertypes 22 ms / 4.4; types 10 ms / 8.8; import checks 55 ms / 8.4;
+status 8 ms / 10.0; implicit types 34 ms / 9.2; **body 292 ms / 3.41 s CPU / 11.7 cores**;
+checkers 83 ms / 7.7; lint 35 ms / 10.4. Exposed: body 457 ms / 5.35 s CPU, checkers 163 ms.
+Every stage is about 2x the Rust ktrs's (imports 22 vs 17 ms, import checks 61 vs 30, implicit
+42 vs 21, body 294 vs 164, checkers 80 vs 36): a uniform constant factor, not a stage Rust skips.
+
+**The body phase is CPU-bound, and its parallel cost is the hardware.** Body CPU by
+GOMAXPROCS: 1.56 s (1), 1.69 s (2), 1.95 s (4), 2.29 s (6), 2.73 s (8), 3.39 s (12): the M6 has
+three core tiers (2 + 4 + 6), and work spread over the efficiency cores costs more CPU; the
+Rust ktrs inflates the same way. Scheduling is already 95% efficient (largest files first).
+So wall time follows single-thread CPU (Go 1.56 s vs Rust 0.92 s for the bodies), and beating
+Rust needs about half of the per-thread work removed.
+
+**Tried and measured, no gain (not committed):**
+
+- Single-flight member scope caches. On 12 threads, racing goroutines built the same scopes:
+  ~0.8 s of inclusive build time was discarded (first insert wins; none single-threaded).
+  Making the others wait for the first builder (a goroutine waits-for graph shared with
+  `resolveOnce`) made cold checks slower (pilot 0.60 -> 0.64 s, Exposed 0.90 -> 0.92 s):
+  waiting serializes the workers on hot scopes, and the inclusive times overstated the waste.
+- Opening the binary roots in the background from the start and building each classpath's
+  package index before the header phases: the imports phase drops from 22 to 5.5 ms (its
+  workers waited on the lazy index), but the index work only moves, the totals stay equal
+  (530 vs 534 ms), and unchanged runs pay for roots they never read (0.02 -> 0.05 s CPU).
+  Sharing one `Classpath` per distinct root list alone: within noise.
+- Pipelining checkers into the body workers (checkers at 7.7 cores, a barrier): not safe as
+  is: the constant evaluator and a backing-field check read the resolved property initializers
+  of other files, which may not be resolved yet.
+- Memoizing tower lookups in the file's importing scopes: those lookups are 2-5% of the body
+  phase (`towerLevel.handle` is 27.5%, mostly candidate processing).
+
+**What can reach the goal (each a project of its own):** cutting the per-thread cost by about
+half. In order of expected effect: (1) a memory model for body resolution without per-object
+heap allocation (atoms, candidates, constraint systems, flows and resolved bodies in per-body
+index arenas): GC, allocation and maps are ~42% of single-thread time; (2) a fast path for the
+calls whose resolution is decided before overload resolution (a single applicable candidate at
+the first non-empty level, no type variables): measured share of such calls first, then
+implemented behind the full resolver as oracle; (3) checkers pipelined per file once the
+cross-file reads above resolve their bodies on demand.
+
 ## Phase 5 (next): name resolution, type checker, and R3
 
 1. Port the rest of `ktrs_resolve` and `ktrs_semantic` on the HIR: part 2 is the Java facade
