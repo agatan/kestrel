@@ -7,6 +7,7 @@ package resolver
 
 import (
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf16"
@@ -1378,4 +1379,48 @@ func (r *Resolver) AnnotationClassOf(session sema.SessionId, fileIdx uint32, a s
 	}
 	c, ok := m[a]
 	return c, ok
+}
+
+// UseSiteTargets are the use-site targets of FirAnnotation.useSiteTargetsFromMetaAnnotation the
+// declaration multiplexing reads.
+type UseSiteTargets struct {
+	ConstructorParameter, SetterParameter, Field, Property, Getter bool
+}
+
+// AllUseSiteTargets is DEFAULT_USE_SITE_TARGETS (every use-site target but FILE).
+var AllUseSiteTargets = UseSiteTargets{true, true, true, true, true}
+
+// UseSiteTargetsOfAnnotationClass is useSiteTargetsFromMetaAnnotation for an annotation of class
+// (any class: one without @Target has the default use-site targets).
+func UseSiteTargetsOfAnnotationClass(class sema.ClassSymbol) UseSiteTargets {
+	target := sema.StandardClassIDs().Annotations.Target
+	as, _ := class.Data().Annotations.Get()
+	i := slices.IndexFunc(as, func(v sema.AnnotationValue) bool { return v.ClassId == target })
+	if i < 0 {
+		return AllUseSiteTargets
+	}
+	var names []string
+	var collect func(v sema.ConstValue)
+	collect = func(v sema.ConstValue) {
+		switch v.Kind {
+		case sema.ConstArray:
+			for _, x := range v.Array {
+				collect(x)
+			}
+		case sema.ConstEnum:
+			names = append(names, v.Name.String())
+		}
+	}
+	for _, arg := range as[i].Arguments {
+		collect(arg.Value)
+	}
+	// USE_SITE_TARGET_NAME_MAP.
+	has := func(n string) bool { return slices.Contains(names, n) }
+	return UseSiteTargets{
+		ConstructorParameter: has("VALUE_PARAMETER"),
+		SetterParameter:      has("VALUE_PARAMETER"),
+		Field:                has("FIELD"),
+		Property:             has("PROPERTY"),
+		Getter:               has("PROPERTY_GETTER"),
+	}
 }

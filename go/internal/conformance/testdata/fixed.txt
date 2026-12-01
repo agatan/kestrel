@@ -75,6 +75,7 @@ FN MISSING_DEPENDENCY_CLASS compiler/testData/diagnostics/tests/typealias/aliasT
 FN MUST_BE_INITIALIZED compiler/testData/diagnostics/tests/unnamedLocalVariables/unnamedLocalVariables_DisabledOld.kt:603
 FN MUST_BE_INITIALIZED compiler/testData/diagnostics/tests/unnamedLocalVariables/unnamedLocalVariables_DisabledOld.kt:613
 FN NOT_AN_ANNOTATION_CLASS compiler/testData/diagnostics/tests/annotations/AmbigiousAnnotationConstructor.kt:60
+FN NOT_AN_ANNOTATION_CLASS compiler/testData/diagnostics/tests/annotations/RecursivelyIncorrectlyAnnotatedParameter.kt:119
 FN NOT_FUNCTION_AS_OPERATOR compiler/testData/diagnostics/tests/delegatedProperty/withInvokes.kt:396
 FN NOT_YET_SUPPORTED_LOCAL_INLINE_FUNCTION compiler/testData/diagnostics/tests/contextParameters/diagnostics/anonymousFunctionsWithModifiers.kt:94
 FN NOT_YET_SUPPORTED_LOCAL_INLINE_FUNCTION compiler/testData/diagnostics/tests/modifiers/anonymousFunctionWithModifiersInStatementPosition.kt:48

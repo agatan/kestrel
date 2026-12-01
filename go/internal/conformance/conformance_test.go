@@ -804,6 +804,13 @@ fun test(d: <!UNSUPPORTED!>dynamic<!>) {
     }<!>
 }
 `,
+		// R105: the property copy of a val parameter annotation is resolved again when kept on
+		// the property (default targets), not when it applies to the parameter only.
+		"parameterPropertyAnnotationCopy.kt": `@Target(AnnotationTarget.VALUE_PARAMETER)
+annotation class P(val i: Int)
+
+class C(@<!NOT_AN_ANNOTATION_CLASS, NOT_AN_ANNOTATION_CLASS!>C<!>(1) val x: Int, @P(<!ARGUMENT_TYPE_MISMATCH!>""<!>) val y: Int)
+`,
 		// R104: transformAnnotationCallPreCollectionLiterals keys the candidate's argument mapping
 		// by position, so a positional argument after named ones takes a later parameter.
 		"javaAnnotationPositionalAfterNamed.kt": `// FILE: A.java

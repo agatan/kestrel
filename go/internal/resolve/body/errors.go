@@ -246,6 +246,14 @@ func srcOr(s sema.Source, fallback sema.Source) sema.Source {
 // BodyDiagnostics appends the diagnostics of one resolved body (error nodes reachable from its
 // root).
 func BodyDiagnostics(file sema.FileId, b *ResolvedBody, out []resolver.Diagnostic) []resolver.Diagnostic {
+	start := len(out)
+	defer func() {
+		if b.DiagnosticRepeat != 0 {
+			for i := start; i < len(out); i++ {
+				out[i].Repeat += b.DiagnosticRepeat
+			}
+		}
+	}()
 	out = append(out, b.Diagnostics...)
 	report := func(source sema.Source, id hir.ConeDiagnosticId) {
 		out = ConeToDiagnostics(file, source, b.Cone(id), out)

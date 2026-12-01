@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	"github.com/agatan/ktrs/go/internal/hir"
+	"github.com/agatan/ktrs/go/internal/resolve/resolver"
 	"github.com/agatan/ktrs/go/internal/sema"
 )
 
@@ -20,38 +21,15 @@ type useSiteTargets struct {
 }
 
 func useSiteTargetsOf(ctx *Context, a Arena, x sema.ExprId) useSiteTargets {
-	all := useSiteTargets{true, true, true, true, true}
-	ty := AnnotationClass(ctx, a, x)
-	if ty == 0 || ty.IsError() {
-		return all
+	t := resolver.AllUseSiteTargets
+	if ty := AnnotationClass(ctx, a, x); ty != 0 && !ty.IsError() {
+		if id := fullyExpanded(ctx, ty).ClassId(); id != 0 {
+			if class, ok := ctx.classLike(id); ok {
+				t = resolver.UseSiteTargetsOfAnnotationClass(class)
+			}
+		}
 	}
-	id := fullyExpanded(ctx, ty).ClassId()
-	if id == 0 {
-		return all
-	}
-	class, ok := ctx.classLike(id)
-	if !ok {
-		return all
-	}
-	target := sema.StandardClassIDs().Annotations.Target
-	as, _ := class.Data().Annotations.Get()
-	i := slices.IndexFunc(as, func(v sema.AnnotationValue) bool { return v.ClassId == target })
-	if i < 0 {
-		// DEFAULT_USE_SITE_TARGETS: every use-site target but FILE.
-		return all
-	}
-	var kotlin []kotlinTarget
-	for _, arg := range as[i].Arguments {
-		collectEnumTargets(arg.Value, &kotlin)
-	}
-	has := func(t kotlinTarget) bool { return slices.Contains(kotlin, t) }
-	return useSiteTargets{
-		constructorParameter: has(tValueParameter),
-		setterParameter:      has(tValueParameter),
-		field:                has(tField),
-		property:             has(tProperty),
-		getter:               has(tPropertyGetter),
-	}
+	return useSiteTargets{constructorParameter: t.ConstructorParameter, setterParameter: t.SetterParameter, field: t.Field, property: t.Property, getter: t.Getter}
 }
 
 // annotationRef is an annotation with the arena it lives in.

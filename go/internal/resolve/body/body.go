@@ -64,6 +64,10 @@ type TypeRefError struct {
 // ResolvedBody is a resolved body arena.
 type ResolvedBody struct {
 	Body sema.BodyId
+	// DiagnosticRepeat is added to the Repeat of the arena's diagnostics: the argument arena of a
+	// copy of an annotation call kotlinc resolves and reports again (the property copy of a
+	// val/var parameter annotation).
+	DiagnosticRepeat uint8
 	// Arena is the resolved arena (raw nodes, replaced nodes and nodes created by resolution).
 	Arena hir.Body
 	// Root is the root expression after resolution (Code.Root or its replacement).

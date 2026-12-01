@@ -20,6 +20,7 @@ import (
 	"github.com/agatan/ktrs/go/internal/resolve/resolver"
 	"github.com/agatan/ktrs/go/internal/resolve/towerdata"
 	"github.com/agatan/ktrs/go/internal/sema"
+	ts "github.com/agatan/ktrs/go/internal/sema/typesystem"
 )
 
 // ResolveFile resolves the bodies of a file: IMPLICIT_TYPES (implicitTypeOnly) or BODY_RESOLVE.
@@ -154,13 +155,66 @@ func (b *Transformer) transformDeclarationAnnotations(r hir.DeclRef) {
 		b.transformLocalDeclarationAnnotations(r.Id)
 		return
 	}
-	b.transformFileAnnotations(b.Decl(r).Annotations)
+	decl := b.Decl(r)
+	b.transformFileAnnotations(decl.Annotations)
+	if p, ok := decl.Kind.(*hir.PropertyDecl); ok && p.FromParameter != 0 {
+		b.markRepeatedParameterPropertyAnnotations(p, decl.Annotations)
+	}
 	// FirAnnotationArgumentsTransformer also resolves the annotations of the declaration's type
 	// refs, receiver and type parameters.
 	arena := &b.File.Arena
 	if inHeader := headerTypeAnnotations(arena, arena.Decl(r.Id)); len(inHeader) > 0 {
 		b.transformFileAnnotations(inHeader)
 	}
+}
+
+// markRepeatedParameterPropertyAnnotations: the raw builder gives the property of a val/var
+// parameter copies of the parameter's annotations (buildAnnotationCallCopy), resolved and
+// checked on their own. FirTypeResolveTransformer.moveOrDeleteIrrelevantAnnotations keeps the
+// parameter's copy of an annotation without use-site target when it applies to constructor
+// parameters, and the property's copy (or moves it to the backing field) in the
+// property-param mode when it also applies to the property (or the field): then kotlinc reports
+// the diagnostics of the call twice. The diagnostics of the parameter's copy are those of the
+// property's in all other cases.
+func (b *Transformer) markRepeatedParameterPropertyAnnotations(p *hir.PropertyDecl, annotations []sema.ExprId) {
+	if !b.languageFeature("PropertyParamAnnotationDefaultTargetMode", ts.LanguageVersion{Major: 2, Minor: 4}) {
+		return
+	}
+	inAnnotationClass := false
+	if c := b.Ctx.ContainerIfAny(); c != nil && c.Kind == ContainerClass && !c.IsAnonymousObject {
+		inAnnotationClass = isAnnotationClassSymbol(b, c.Class)
+	}
+	for _, a := range annotations {
+		k, ok := b.File.Arena.Expr(a).Kind.(*hir.AnnotationCall)
+		if !ok || k.UseSiteTarget != hir.TargetNone {
+			continue
+		}
+		targets := resolver.AllUseSiteTargets
+		if class, ok := b.R.AnnotationClassOf(b.Session, b.FileIdx, a); ok {
+			if c, ok := b.R.ClassLike(b.Session, class); ok {
+				targets = resolver.UseSiteTargetsOfAnnotationClass(c)
+			}
+		}
+		if !targets.ConstructorParameter {
+			continue
+		}
+		movedToField := p.BackingField != 0 && targets.Field && !targets.Property && !inAnnotationClass
+		if !targets.Property && !movedToField {
+			continue
+		}
+		if rb := b.Phase.Resolved(b.File.Id, k.ArgumentsBody); rb != nil {
+			rb.DiagnosticRepeat = 1
+		}
+	}
+}
+
+// languageFeature: name is enabled explicitly, or since a language version.
+func (b *Transformer) languageFeature(name string, since ts.LanguageVersion) bool {
+	l := b.R.Language(b.Session)
+	if on, ok := l.ExplicitFeatures[name]; ok {
+		return on
+	}
+	return since.AtMost(l.LanguageVersion)
 }
 
 // transformLocalDeclarationAnnotations: the annotations of a local declaration, of its type
