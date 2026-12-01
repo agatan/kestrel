@@ -106,7 +106,7 @@ func (in *Interner[K, V]) Lookup(key K) (uint32, bool) {
 func (in *Interner[K, V]) Get(id uint32) *V { return in.vals.get(id) }
 
 // BytesInterner hash-conses values by a byte encoding. Each shard is an open-addressing
-// table of 16-byte slots (hash, id, key offset and length) over an append-only key arena:
+// table of 20-byte slots (hash, id, key chunk, offset and length) over an append-only key arena:
 // one hash per lookup, and an insert allocates nothing but its value's own data. Lookups of
 // interned keys take no lock: a slot's id is stored atomically after its other fields, the
 // table grows by copy-on-write, and key chunks are never resized; a miss is confirmed under
