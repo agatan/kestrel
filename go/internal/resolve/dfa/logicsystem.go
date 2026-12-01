@@ -62,17 +62,18 @@ func isAcceptableForSmartcast(h Host, t sema.TypeId) bool {
 }
 
 // JoinFlow is joinFlow(flows, statementFlows, union).
-func JoinFlow(h Host, flows, statementFlows []*PersistentFlow, union bool) *MutableFlow {
+// The new flow comes from slab (nil: allocated on its own).
+func JoinFlow(h Host, slab *FlowSlab, flows, statementFlows []*PersistentFlow, union bool) *MutableFlow {
 	switch len(flows) {
 	case 0:
-		return NewMutableFlow()
+		return slab.flow()
 	case 1:
-		return flows[0].Fork()
+		return slab.fork(flows[0])
 	}
 	// If you're debugging this panic, most likely cause is that a node is not marked as dead
 	// when all its input edges are dead.
 	common := lowestCommonAncestorOf(flows)
-	result := common.Fork()
+	result := slab.fork(common)
 	// The maps of result are only updated by this join until it returns: one edit batch lets
 	// them update the nodes they copied in place.
 	edit := new(pedit)

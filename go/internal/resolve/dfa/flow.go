@@ -35,6 +35,33 @@ type MutableFlow struct{ Flow }
 
 func NewMutableFlow() *MutableFlow { return &MutableFlow{} }
 
+// FlowSlab hands out flows from chunks: a graph makes one flow per node, all as long-lived as
+// the graph (frozen flows reuse their object, see Freeze). Used by one goroutine at a time.
+type FlowSlab struct{ chunk []MutableFlow }
+
+const flowSlabChunk = 128
+
+// flow is an empty mutable flow (s may be nil).
+func (s *FlowSlab) flow() *MutableFlow {
+	if s == nil {
+		return &MutableFlow{}
+	}
+	if len(s.chunk) == 0 {
+		s.chunk = make([]MutableFlow, flowSlabChunk)
+	}
+	f := &s.chunk[0]
+	s.chunk = s.chunk[1:]
+	return f
+}
+
+// fork is p.Fork() from the slab.
+func (s *FlowSlab) fork(p *PersistentFlow) *MutableFlow {
+	f := s.flow()
+	f.Flow = p.Flow
+	f.previous = p
+	return f
+}
+
 // KnownVariables is knownVariables.
 func (f *Flow) KnownVariables() []DataFlowVariable {
 	out := f.approvedTypeStatements.Keys()

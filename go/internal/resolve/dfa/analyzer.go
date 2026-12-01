@@ -40,6 +40,8 @@ type DataFlowAnalyzer struct {
 	assignmentCounter          int32
 	// currentSmartCastPosition: the flow type statements are taken from during resolution.
 	currentSmartCastPosition *PersistentFlow
+	// flows is the slab of the analyzer's flows.
+	flows FlowSlab
 	// implicitValues is the buffer of updateImplicits (nil while in use).
 	implicitValues []ImplicitValueInfo
 	// implicitVariables are the variables of the implicit values updateImplicits looked up
@@ -252,7 +254,7 @@ func (a *DataFlowAnalyzer) buildDefaultFlow(h Host, node NodeId, builder flowBui
 		}
 		previousFlows = append(previousFlows, flow)
 	}
-	result := JoinFlow(h, previousFlows, statementFlows, cfg.IsUnion(node))
+	result := JoinFlow(h, &a.flows, previousFlows, statementFlows, cfg.IsUnion(node))
 	if last, ok := a.GraphBuilder.LastNodeOrNull(); ok && last == node {
 		unchanged := len(previousFlows) == 1 && a.currentSmartCastPosition == previousFlows[0]
 		if !unchanged {
@@ -298,7 +300,7 @@ func (a *DataFlowAnalyzer) buildAlternateFlow(h Host, node NodeId, path FlowPath
 		}
 		previousFlows = append(previousFlows, flow)
 	}
-	result := JoinFlow(h, previousFlows, statementFlows, cfg.IsUnion(node))
+	result := JoinFlow(h, &a.flows, previousFlows, statementFlows, cfg.IsUnion(node))
 	wasBuilding := a.positionIsBuilding
 	a.positionIsBuilding = false
 	if builder != nil {
