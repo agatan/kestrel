@@ -169,3 +169,57 @@ func TestClasspathFindsJDKClasses(t *testing.T) {
 		t.Fatal(errs, err)
 	}
 }
+
+// The table of recently read jar entries keeps no entry over its per-entry bound and stays
+// within its total bound, whatever is read.
+func TestRecentEntriesBounded(t *testing.T) {
+	maxEntry, maxTotal := recentEntryMaxBytes, recentMaxBytes
+	recentEntryMaxBytes, recentMaxBytes = 1000, 4000+recentBytes.Load()
+	t.Cleanup(func() { recentEntryMaxBytes, recentMaxBytes = maxEntry, maxTotal })
+
+	path := filepath.Join(t.TempDir(), "a.jar")
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := zip.NewWriter(f)
+	contents := map[string][]byte{"big.class": make([]byte, 5000)}
+	for i := range 20 {
+		contents["c"+string(rune('a'+i))+".class"] = slices.Repeat([]byte{byte(i)}, 900)
+	}
+	for name, b := range contents {
+		e, err := w.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.Write(b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	root, err := OpenRoot(path, DefaultOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for round := range 2 {
+		for name, want := range contents {
+			got, ok, err := root.Read(name, nil)
+			if err != nil || !ok || !slices.Equal(got, want) {
+				t.Fatalf("round %d: %s: ok %v err %v, %d bytes, want %d", round, name, ok, err, len(got), len(want))
+			}
+		}
+		if n := recentBytes.Load(); n > recentMaxBytes {
+			t.Fatalf("round %d: %d bytes kept, bound %d", round, n, recentMaxBytes)
+		}
+	}
+	for i := range recentEntries {
+		if e := recentEntries[i].Load(); e != nil && e.root == root && len(e.data) > recentEntryMaxBytes {
+			t.Fatalf("an entry of %d bytes is kept (bound %d)", len(e.data), recentEntryMaxBytes)
+		}
+	}
+}

@@ -163,15 +163,34 @@ func (r *Root) Read(path string, buf *zip.Buffer) (data []byte, ok bool, err err
 	if err != nil {
 		return nil, true, err
 	}
+	if len(data) > recentEntryMaxBytes {
+		return data, true, nil // not kept: the caller's buffer (or the mapping) as without the table
+	}
 	data = slices.Clone(data)
-	slot.Store(&recentEntry{root: r, payload: p, data: data})
+	e := &recentEntry{root: r, payload: p, data: data}
+	if recentBytes.Add(int64(len(data))) > recentMaxBytes {
+		// Over the total bound (only reachable with many entries near the per-entry bound):
+		// not kept.
+		recentBytes.Add(-int64(len(data)))
+		return data, true, nil
+	}
+	if old := slot.Swap(e); old != nil {
+		recentBytes.Add(-int64(len(old.data)))
+	}
 	return data, true, nil
 }
 
 // recentEntries are the jar entries read last, by root and entry (a class file is read by
 // the library provider to tell Kotlin from Java, then by the Java model for its header and its
-// members: inflated once).
-var recentEntries [recentSlots]atomic.Pointer[recentEntry]
+// members: inflated once). Entries over recentEntryMaxBytes are not kept, and the kept ones
+// total at most recentMaxBytes (recentBytes).
+var (
+	recentEntries [recentSlots]atomic.Pointer[recentEntry]
+	recentBytes   atomic.Int64
+	// The bounds are variables for the tests.
+	recentEntryMaxBytes = 256 << 10
+	recentMaxBytes      = int64(32 << 20)
+)
 
 const recentSlots = 1024
 
