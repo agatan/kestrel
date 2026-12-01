@@ -3,6 +3,8 @@ package dfa
 // Port of Flow.kt via crates/ktrs_resolve/src/dfa/flow.rs. A Flow is a value of persistent
 // maps: forking copies the handles, and a PersistentFlow is a frozen flow (identity by pointer).
 
+import "github.com/agatan/ktrs/go/internal/slab"
+
 type (
 	statementMap   = PMap[DataFlowVariable, TypeStatement]
 	implicationMap = PMap[DataFlowVariable, implicationVec]
@@ -37,21 +39,14 @@ func NewMutableFlow() *MutableFlow { return &MutableFlow{} }
 
 // FlowSlab hands out flows from chunks: a graph makes one flow per node, all as long-lived as
 // the graph (frozen flows reuse their object, see Freeze). Used by one goroutine at a time.
-type FlowSlab struct{ chunk []MutableFlow }
-
-const flowSlabChunk = 128
+type FlowSlab struct{ slab.Slab[MutableFlow] }
 
 // flow is an empty mutable flow (s may be nil).
 func (s *FlowSlab) flow() *MutableFlow {
 	if s == nil {
 		return &MutableFlow{}
 	}
-	if len(s.chunk) == 0 {
-		s.chunk = make([]MutableFlow, flowSlabChunk)
-	}
-	f := &s.chunk[0]
-	s.chunk = s.chunk[1:]
-	return f
+	return s.New()
 }
 
 // fork is p.Fork() from the slab.

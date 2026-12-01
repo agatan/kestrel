@@ -216,6 +216,8 @@ type Context struct {
 	approximator *ts.Approximator
 	// optIn memoizes the experimentalities of the callables the file references.
 	optIn map[optInKey][]experimentality
+	// freeVisited is the visited list of opt-in walks (takeVisited).
+	freeVisited *[]resolver.Sym
 	// sortedNames memoizes sortedCallableNames per member scope.
 	sortedNames map[memberscope.TypeScope][]sema.Name
 }

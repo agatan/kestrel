@@ -70,7 +70,9 @@ func referencedCallableExperimentalities(ctx *Context, c sema.CallableSymbol, fr
 		return r
 	}
 	var out []experimentality
-	callableExperimentalities(ctx, c, fromSetter, &out, &[]resolver.Sym{})
+	visited := ctx.takeVisited()
+	callableExperimentalities(ctx, c, fromSetter, &out, visited)
+	ctx.putVisited(visited)
 	if ctx.optIn == nil {
 		ctx.optIn = map[optInKey][]experimentality{}
 	}
@@ -507,7 +509,9 @@ func optInUsageAccessChecker(ctx *Context, e *ExprNode, r *Reporter) {
 			}
 		}
 		if fromEnum {
-			callableExperimentalities(ctx, c, false, &out, &[]resolver.Sym{})
+			visited := ctx.takeVisited()
+			callableExperimentalities(ctx, c, false, &out, visited)
+			ctx.putVisited(visited)
 		} else {
 			addFromAnnotations(ctx, callableAnnotations(c), &out)
 		}
@@ -530,7 +534,9 @@ func optInUsageAccessChecker(ctx *Context, e *ExprNode, r *Reporter) {
 	if resolved != nil {
 		for _, a := range resolved.TypeArguments {
 			if t, ok := a.TypeOrNone(); ok {
-				addFromType(ctx, t, &fromTypeArguments, &[]resolver.Sym{})
+				visited := ctx.takeVisited()
+				addFromType(ctx, t, &fromTypeArguments, visited)
+				ctx.putVisited(visited)
 			}
 		}
 	}
@@ -542,13 +548,17 @@ func optInUsageAccessChecker(ctx *Context, e *ExprNode, r *Reporter) {
 		}
 		if _, ok := e.Expr.Kind.(*hir.QualifiedAccess); ok {
 			if field := accessedExplicitField(ctx, callee); field != 0 {
-				callableExperimentalities(ctx, field, false, &out, &[]resolver.Sym{})
+				visited := ctx.takeVisited()
+				callableExperimentalities(ctx, field, false, &out, visited)
+				ctx.putVisited(visited)
 			}
 		}
 		reportExperimentalities(ctx, arena, out, e.Expr.Source, r)
 	case hir.SymClass:
 		var out []experimentality
-		classExperimentalities(ctx, s.Class, &out, &[]resolver.Sym{})
+		visited := ctx.takeVisited()
+		classExperimentalities(ctx, s.Class, &out, visited)
+		ctx.putVisited(visited)
 		reportExperimentalities(ctx, arena, out, e.Expr.Source, r)
 	}
 }
@@ -578,13 +588,14 @@ func optInUsageQualifierChecker(ctx *Context, e *ExprNode, r *Reporter) {
 	}
 	q := k.Q
 	symbol := q.Symbol
-	visited := []resolver.Sym{}
+	visited := ctx.takeVisited()
 	var all []experimentality
-	classExperimentalities(ctx, symbol, &all, &visited)
+	classExperimentalities(ctx, symbol, &all, visited)
 	hard := len(all)
 	if q.AccessedObject != 0 && q.ResolvedToCompanionObject {
-		classExperimentalities(ctx, q.AccessedObject, &all, &visited)
+		classExperimentalities(ctx, q.AccessedObject, &all, visited)
 	}
+	ctx.putVisited(visited)
 	source := e.Expr.Source
 	if source.Src.IsNone() {
 		n := len(ctx.containingExprs)
@@ -821,17 +832,23 @@ func optInUsageTypeRefChecker(ctx *Context, t *TypeRefNode, r *Reporter) {
 	if isSupertypeRef {
 		load = classExperimentalitiesFromSupertype
 	}
-	load(ctx, c, &out, &[]resolver.Sym{})
+	visited := ctx.takeVisited()
+	load(ctx, c, &out, visited)
+	ctx.putVisited(visited)
 	if expandedAbbreviated {
 		if eid := expanded.ClassId(); eid != 0 {
 			if k, ok := ctx.classLike(eid); ok {
-				load(ctx, k, &out, &[]resolver.Sym{})
+				visited := ctx.takeVisited()
+				load(ctx, k, &out, visited)
+				ctx.putVisited(visited)
 			}
 		}
 	}
 	for _, a := range ty.TypeArguments() {
 		if x, ok := a.TypeOrNone(); ok {
-			addFromType(ctx, x, &out, &[]resolver.Sym{})
+			visited := ctx.takeVisited()
+			addFromType(ctx, x, &out, visited)
+			ctx.putVisited(visited)
 		}
 	}
 	reportExperimentalities(ctx, &t.Arena, out, t.TypeRef.Source, r)
@@ -1099,7 +1116,9 @@ func reportThisReceiverExperimentalities(ctx *Context, e *ExprNode, callee *hir.
 		return
 	}
 	var out []experimentality
-	classExperimentalities(ctx, class, &out, &[]resolver.Sym{})
+	visited := ctx.takeVisited()
+	classExperimentalities(ctx, class, &out, visited)
+	ctx.putVisited(visited)
 	if len(out) == 0 {
 		return
 	}
@@ -1113,3 +1132,17 @@ func reportThisReceiverExperimentalities(ctx *Context, e *ExprNode, callee *hir.
 	}
 	reportExperimentalities(ctx, &e.Arena, out, source, r)
 }
+
+// takeVisited is an empty visited list for an opt-in walk, reusing the one the last walk put
+// back; a walk started inside another one gets its own. Pair with putVisited.
+func (ctx *Context) takeVisited() *[]resolver.Sym {
+	v := ctx.freeVisited
+	if v == nil {
+		return &[]resolver.Sym{}
+	}
+	ctx.freeVisited = nil
+	*v = (*v)[:0]
+	return v
+}
+
+func (ctx *Context) putVisited(v *[]resolver.Sym) { ctx.freeVisited = v }

@@ -15,6 +15,7 @@ import (
 	"github.com/agatan/ktrs/go/internal/resolve/calls"
 	"github.com/agatan/ktrs/go/internal/resolve/resolver"
 	"github.com/agatan/ktrs/go/internal/sema"
+	"github.com/agatan/ktrs/go/internal/slab"
 	"github.com/agatan/ktrs/go/internal/syntax"
 )
 
@@ -29,6 +30,8 @@ type collector struct {
 	// (insideContractBody).
 	contractCall    callOrAssignment
 	hasContractCall bool
+	// exprNodes backs the node of every visited expression (checkers take its address).
+	exprNodes slab.Slab[ExprNode]
 }
 
 // FileInput is one file to check.
@@ -796,10 +799,11 @@ func isCallOrAssignment(k hir.ExprKind) bool {
 }
 
 func (c *collector) visitExprInner(a Arena, id sema.ExprId) {
-	node := newExprNode(a, id)
+	node := c.exprNodes.New()
+	*node = newExprNode(a, id)
 	// Annotation call arguments live in their own arena (ArgumentsBody).
 	if call, ok := node.Expr.Kind.(*hir.AnnotationCall); ok {
-		c.checkExpression(&node)
+		c.checkExpression(node)
 		savedInline := c.ctx.InlineFunction
 		c.ctx.InlineFunction = 0
 		c.ctx.callsOrAssignments = append(c.ctx.callsOrAssignments, callOrAssignment{a.Body, id})
@@ -840,7 +844,7 @@ func (c *collector) visitExprInner(a Arena, id sema.ExprId) {
 		c.ctx.InlineFunction = savedInline
 		return
 	}
-	c.checkExpression(&node)
+	c.checkExpression(node)
 	callOrAssign := isCallOrAssignment(node.Expr.Kind)
 	if callOrAssign {
 		c.ctx.callsOrAssignments = append(c.ctx.callsOrAssignments, callOrAssignment{a.Body, id})
