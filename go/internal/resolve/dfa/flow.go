@@ -196,14 +196,14 @@ func (p *PersistentFlow) Fork() *MutableFlow {
 }
 
 // Freeze is freeze() (m must not be used afterwards).
+// The flow is reused in place (MutableFlow and PersistentFlow are the same Flow): no copy.
 func (m *MutableFlow) Freeze() *PersistentFlow {
-	f := m.Flow
-	if f.previous != nil {
-		f.level = f.previous.level + 1
+	if m.previous != nil {
+		m.level = m.previous.level + 1
 	} else {
-		f.level = 0
+		m.level = 0
 	}
-	return &PersistentFlow{f}
+	return (*PersistentFlow)(m)
 }
 
 // Remember is remember(fir, unwrapAlias, unwrapAliasInReceivers): unknown real variables are

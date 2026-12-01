@@ -42,6 +42,9 @@ type DataFlowAnalyzer struct {
 	currentSmartCastPosition *PersistentFlow
 	// implicitValues is the buffer of updateImplicits (nil while in use).
 	implicitValues []ImplicitValueInfo
+	// implicitVariables are the variables of the implicit values updateImplicits looked up
+	// (variables are compared by value: one per symbol and type is shared).
+	implicitVariables []implicitVariable
 	// positionIsBuilding: the current position is the flow being built by buildDefaultFlow
 	// (currentSmartCastPosition === mutableFlow).
 	positionIsBuilding bool
@@ -405,7 +408,7 @@ func (a *DataFlowAnalyzer) updateImplicits(h Host, previous, flow *Flow) {
 	values := h.ImplicitValues(buf[:0])
 	defer func() { a.implicitValues = values }()
 	for _, iv := range values {
-		variable := RealDFV(ImplicitRealVariable(iv.Symbol, iv.Type))
+		variable := RealDFV(a.implicitVariable(iv.Symbol, iv.Type))
 		s, has := statementOf(flow, variable)
 		old, hadOld := statementOf(previous, variable)
 		if !sameStatement(s, has, old, hadOld) {
@@ -415,6 +418,27 @@ func (a *DataFlowAnalyzer) updateImplicits(h Host, previous, flow *Flow) {
 			h.ImplicitUpdated(iv.Symbol, s.SmartCastedType(h.Ctx(), iv.Type))
 		}
 	}
+}
+
+type implicitVariable struct {
+	symbol DfaSymbol
+	t      sema.TypeId
+	v      *RealVariable
+}
+
+// implicitVariable is ImplicitRealVariable(symbol, t), made once per analyzer (a body has a few
+// implicit values; updateImplicits looks them up at every change of the smart cast position).
+func (a *DataFlowAnalyzer) implicitVariable(symbol DfaSymbol, t sema.TypeId) *RealVariable {
+	for _, x := range a.implicitVariables {
+		if x.symbol == symbol && x.t == t {
+			return x.v
+		}
+	}
+	v := ImplicitRealVariable(symbol, t)
+	if len(a.implicitVariables) < 32 {
+		a.implicitVariables = append(a.implicitVariables, implicitVariable{symbol, t, v})
+	}
+	return v
 }
 
 func persistentFlowPart(p *PersistentFlow) *Flow {
