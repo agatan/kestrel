@@ -427,21 +427,35 @@ func (p *argumentsMapper) completeVarargPositionArguments() {
 }
 
 // paramAt is the index-th of valueAndContextParameters.
-func (p *argumentsMapper) paramAt(i int) (ParamRef, bool) {
-	if n := p.valueParameterCount(); i < n {
+func (p *argumentsMapper) paramAt(i int) (ParamRef, bool) { return p.shape().at(i) }
+
+func (p *argumentsMapper) paramCount() int { return p.shape().count() }
+
+// paramShape are the parameter counts the mapper indexes (a value: the overridden-member
+// callbacks capture it instead of the mapper, which then stays on the stack).
+type paramShape struct {
+	values, contexts int
+	look             bool
+}
+
+func (p *argumentsMapper) shape() paramShape {
+	return paramShape{len(p.signature.ValueParameters), len(p.signature.ContextParameters), p.lookInContextParameters}
+}
+
+func (s paramShape) at(i int) (ParamRef, bool) {
+	if i < s.values {
 		return ParamRef{Index: uint32(i)}, true
-	} else if p.lookInContextParameters && i-n < len(p.signature.ContextParameters) {
-		return ParamRef{IsContext: true, Index: uint32(i - n)}, true
+	} else if s.look && i-s.values < s.contexts {
+		return ParamRef{IsContext: true, Index: uint32(i - s.values)}, true
 	}
 	return ParamRef{}, false
 }
 
-func (p *argumentsMapper) paramCount() int {
-	n := p.valueParameterCount()
-	if p.lookInContextParameters {
-		n += len(p.signature.ContextParameters)
+func (s paramShape) count() int {
+	if s.look {
+		return s.values + s.contexts
 	}
-	return n
+	return s.values
 }
 
 func (p *argumentsMapper) parameterByName(name sema.Name) (ParamRef, bool) {
@@ -450,18 +464,21 @@ func (p *argumentsMapper) parameterByName(name sema.Name) (ParamRef, bool) {
 		_, forbidden := p.forbiddenTarget()
 		if areNamedArgumentsForbiddenIgnoringOverridden(p.function) && !forbidden {
 			if p.originScope.Kind == OriginTypeScope {
+				shape := p.shape()
+				var named []namedParam
 				memberscope.ProcessAllOverridden(p.originScope.Type, memberscope.OverriddenFunction, p.function, func(o sema.CallableSymbol) memberscope.ProcessorAction {
 					if areNamedArgumentsForbiddenIgnoringOverridden(o) {
 						return memberscope.Next
 					}
-					for i := range p.paramCount() {
-						if n, ok := parameterNameAt(o, i, p.lookInContextParameters); ok && !n.IsSpecial() {
-							r, _ := p.paramAt(i)
-							p.nameToParameter = append(p.nameToParameter, namedParam{n, r})
+					for i := range shape.count() {
+						if n, ok := parameterNameAt(o, i, shape.look); ok && !n.IsSpecial() {
+							r, _ := shape.at(i)
+							named = append(named, namedParam{n, r})
 						}
 					}
 					return memberscope.Stop
 				})
+				p.nameToParameter = append(p.nameToParameter, named...)
 			}
 		} else {
 			for i := range p.paramCount() {
@@ -493,6 +510,7 @@ func (p *argumentsMapper) findParameterByName(a *Atom, name sema.Name) (ParamRef
 	ambiguous := false
 	if !found {
 		if overrideOrJava && p.originScope.Kind == OriginTypeScope {
+			shape := p.shape()
 			matched := -1
 			var allowed sema.CallableSymbol // the last overridden member without a match
 			memberscope.ProcessAllOverridden(p.originScope.Type, memberscope.OverriddenFunction, f, func(o sema.CallableSymbol) memberscope.ProcessorAction {
@@ -512,7 +530,7 @@ func (p *argumentsMapper) findParameterByName(a *Atom, name sema.Name) (ParamRef
 						continue
 					}
 					matched = i
-					parameter, found = p.paramAt(i)
+					parameter, found = shape.at(i)
 					if allowed != 0 {
 						if _, ok := parameterNameAt(allowed, i, look); ok {
 							ambiguous = true
