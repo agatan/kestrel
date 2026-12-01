@@ -367,6 +367,15 @@ fun test(f: F) {
     f.<!FUNCTION_CALL_EXPECTED, NO_VALUE_FOR_PARAMETER!>bar<!>
 }
 `,
+		// R47 (review): the diagnostic ids of different bodies do not mix.
+		"functionCallExpectedBodies.kt": `class F { fun bar(x: Int) = x }
+fun test1(f: F) {
+    f.<!FUNCTION_CALL_EXPECTED, NO_VALUE_FOR_PARAMETER!>bar<!>
+}
+fun test2(f: F) {
+    f.bar(<!ARGUMENT_TYPE_MISMATCH!>""<!>)
+}
+`,
 		// R48: an interface with a supertype call has no callable constructor.
 		"interfaceConstructor.kt": `open class C
 interface D : <!INTERFACE_WITH_SUPERCLASS, SUPERTYPE_INITIALIZED_IN_INTERFACE!>C<!>()
@@ -505,6 +514,16 @@ val contextual: context(<!SYNTAX!><!>, String) () -> Unit = <!SYNTAX!>{ }<!>
         else -> null!!
     }
 `,
+		// R65 (review): return expressions of lambdas analyzed with an expected return type are
+		// leaf atoms unless they are calls with candidates (blocks and safe calls are leaves too,
+		// as in FirCallCompleter); they are complete then.
+		"lambdaReturnLeafAtoms.kt": `// WITH_STDLIB
+fun <T> build(block: () -> T): T = block()
+val g: (String?) -> List<Int>? = { s -> s?.let { emptyList() } }
+val h: (Boolean) -> List<Int> = { c -> if (c) { emptyList() } else { listOf() } }
+val k: List<Int> = build { run { emptyList() } }
+val m = build<(String?) -> List<Int>?> { { s -> s?.let { emptyList() } } }
+`,
 		// R66: an inapplicable setValue is reported even when its own diagnostics are not.
 		"setValueDelegate.kt": `// DIAGNOSTICS: -UNUSED_PARAMETER
 import kotlin.reflect.KProperty
@@ -512,6 +531,18 @@ var a1 <!DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE, DELEGATE_SPECIAL_FUNCTION_NO
 class A {
   operator fun <T> getValue(t: Any?, p: KProperty<*>): T = null!!
   operator fun <T> setValue(t: Any?, p: KProperty<*>, x: T) = Unit
+}
+`,
+		// R67 (review): the replayed delegate is resolved as the first time, provideDelegate included.
+		"enumProvideDelegate.kt": `// WITH_STDLIB
+import kotlin.properties.ReadOnlyProperty
+import kotlin.reflect.KProperty
+enum class E {
+    A;
+    val d by <!UNINITIALIZED_ENUM_COMPANION!>1<!>
+    companion object {
+        operator fun Int.provideDelegate(thisRef: Any?, p: KProperty<*>): ReadOnlyProperty<Any?, Int> = ReadOnlyProperty { _, _ -> this }
+    }
 }
 `,
 		// R67: the delegate of a member of an enum class is part of the class graph.
@@ -537,6 +568,18 @@ inline fun case_4(block: () -> Unit) {
 }
 object SampleObject {
     val invocationKind = InvocationKind.EXACTLY_ONCE
+}
+`,
+		// R68 (review): a substitution override of an implicitly typed member is not computed in a
+		// contract either (kotlinc 2.4.21 fails with an internal error there).
+		"contractFakeOverride.kt": `// WITH_STDLIB
+// OPT_IN: kotlin.contracts.ExperimentalContracts
+import kotlin.contracts.*
+open class Gen<T> { val p = run { 10 } }
+class Sub : Gen<String>()
+fun Sub.f(): Boolean {
+    contract { <!ERROR_IN_CONTRACT_DESCRIPTION!>returns(true) implies (<!INFERENCE_ERROR!>this@f.p<!> == 10)<!> }
+    return this.p == 10
 }
 `,
 		// R69: modifiers of call type arguments; R70: assignment to a type parameter; R71: a

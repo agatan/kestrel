@@ -3,6 +3,7 @@ package body
 // calls_bridge.rs, end: smart cast application and the calls.Host implementation.
 
 import (
+	"github.com/agatan/ktrs/go/internal/resolve/memberscope"
 	"slices"
 	"strconv"
 
@@ -510,9 +511,13 @@ func (b *Transformer) contractPhaseReturnType(s sema.CallableSymbol) (sema.TypeI
 	return sema.ErrorType(sema.ErrorKind{Tag: sema.ErrInferenceError, Text: "Cannot calculate return type during full-body resolution (local class/object?)"}), true
 }
 
-// hasImplicitDeclaredReturnType: s is a non-local source function or property declared without
-// a return type (its return type ref is unresolved before IMPLICIT_TYPES_BODY_RESOLVE).
+// hasImplicitDeclaredReturnType: s (or the original of a fake override) is a non-local source
+// function or property declared without a return type (its return type ref is unresolved before IMPLICIT_TYPES_BODY_RESOLVE).
 func hasImplicitDeclaredReturnType(b *Transformer, s sema.CallableSymbol) bool {
+	// A substitution or intersection override computes its type from the original's
+	// (CallableCopyTypeCalculator), which is not resolved before IMPLICIT_TYPES_BODY_RESOLVE
+	// either (kotlinc 2.4.21 fails there with an internal error): never computed here.
+	s = memberscope.UnwrapFakeOverrides(s)
 	o := s.Data().Origin
 	if o.Kind != sema.OriginSource {
 		return false

@@ -1709,6 +1709,20 @@ annotation).
 Speed: cold `ktrs check` of the pilot, part 4 vs part 5: 0.79 / 0.79 s. Full `ktrs check`
 identical to the Rust ktrs on 6/6 public projects.
 
+## Phase 11, parts 3-5 review fixes
+
+- R67: the delegate replay resolves the delegate as the first resolution did (delegate session,
+  provideDelegate, getValue/setValue of the accessors), not as a context-independent expression;
+  the accessor bodies of a replay are dropped instead of published. A provideDelegate of the
+  enum companion is now in the class graph (UNINITIALIZED_ENUM_COMPANION).
+- R68: substitution and intersection overrides of an implicitly typed member are not computed in
+  a contract either (kotlinc 2.4.21 fails with an internal error there; Go reports
+  INFERENCE_ERROR).
+- R47: the original diagnostic of an error reference is kept on its cone diagnostic (ids are
+  local to an arena), not in a map shared by all bodies.
+- R65: cases for blocks and safe calls returned from lambdas analyzed with an expected return
+  type (leaf atoms, as FirCallCompleter makes them).
+
 ## Phase 5 (next): name resolution, type checker, and R3
 
 1. Port the rest of `ktrs_resolve` and `ktrs_semantic` on the HIR: part 2 is the Java facade

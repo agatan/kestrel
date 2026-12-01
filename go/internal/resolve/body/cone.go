@@ -113,6 +113,9 @@ type ConeDiagnostic struct {
 	Expected         int
 	Types            []sema.TypeId
 	Call             *CallDiagnostic
+	// errorReferenceOriginal is the call diagnostic of an error reference with a candidate
+	// (FirErrorReferenceWithCandidate) this one was rendered from: completion keeps it.
+	errorReferenceOriginal *pendingErrorReferenceDiagnostic
 }
 
 func simpleCone(reason string, kind DiagnosticKind) ConeDiagnostic {

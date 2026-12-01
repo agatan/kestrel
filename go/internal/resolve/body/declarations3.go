@@ -141,10 +141,17 @@ func (b *Transformer) transformPropertyContent(r hir.DeclRef, p *hir.PropertyDec
 				case r.IsFile && b.Phase.Resolved(b.File.Id, delegate.Body) == nil:
 					getterDone, setterDone = b.transformFileDelegatedProperty(r, sym, delegate, p.Getter, p.Setter, hasImplicitType)
 				case r.IsFile && b.cfaDelegateNeedsReplay(r, delegate):
-					// Like an initializer: the delegate expression published by the IMPLICIT_TYPES
-					// phase is resolved again, privately, to rebuild its nodes in the graph of
-					// its owner (the accessors keep their own graphs).
-					b.cfaReplay(delegate, b.replayDelegateExpression)
+					// Like an initializer: the delegate published by the IMPLICIT_TYPES phase is
+					// resolved again, privately, as it was first (with provideDelegate and the
+					// getValue/setValue of the accessors in one inference session), to rebuild its
+					// nodes in the graph of its owner; the accessor bodies are not published again.
+					var declared sema.TypeId
+					if !hasImplicitType {
+						declared = returnTypeOrZero(sym)
+					}
+					b.cfaReplay(delegate, func(sema.ExprId) sema.ExprId {
+						return b.transformDelegatedPropertyAccessors(r, sym, delegate, p.Getter, p.Setter, declared, false)
+					})
 				case r.IsFile:
 					b.cfaOpaqueDelegate(r, delegate)
 				default:
@@ -535,31 +542,6 @@ func (b *Transformer) transformFileDelegatedProperty(r hir.DeclRef, sym sema.Cal
 	return getter != 0, setter != 0
 }
 
-// replayDelegateExpression rebuilds the nodes of a published delegate expression
-// (enterDelegateExpression, the delegate and provideDelegate, exitDelegateExpression) for the
-// initialization analysis of its owner: resolved completely, so that its lambdas called in place
-// have their graphs.
-func (b *Transformer) replayDelegateExpression(root sema.ExprId) sema.ExprId {
-	b.DFA.EnterDelegateExpression()
-	expression := root
-	w, wrapped := b.Kind(root).(*hir.WrappedDelegate)
-	if wrapped {
-		expression = w.Expression
-	}
-	var e sema.ExprId
-	b.ForPropertyInitializer(func() { e = b.TransformExpr(expression, calls.ContextIndependent) })
-	if wrapped {
-		w.Expression = e
-	} else {
-		root = e
-	}
-	if t := b.Ty(e); t != 0 {
-		b.SetTy(root, t)
-	}
-	b.DFA.ExitDelegateExpression(b.DfaHost(), b.Xref(root))
-	return root
-}
-
 // transformDelegatedPropertyAccessors is transformPropertyAccessorsWithDelegate: resolve the
 // delegate in dependent mode, then provideDelegate/getValue (and setValue only for explicitly
 // typed properties) in one inference session. Publish property/accessor types only after
@@ -684,8 +666,12 @@ func (b *Transformer) transformDelegatedPropertyAccessors(r hir.DeclRef, sym sem
 	if isFile {
 		bodies := *b.DeferredPublication
 		b.DeferredPublication = previousBodies
-		for _, rb := range bodies {
-			b.Phase.Publish(b.File.Id, rb)
+		// A replay (cfaReplay) only rebuilds the graph nodes: the accessor bodies are published
+		// already.
+		if !b.cfaIsReplaying() {
+			for _, rb := range bodies {
+				b.Phase.Publish(b.File.Id, rb)
+			}
 		}
 	}
 	return root

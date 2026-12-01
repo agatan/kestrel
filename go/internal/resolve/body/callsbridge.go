@@ -33,9 +33,6 @@ type CallState struct {
 	// errorReferenceDiagnostics are the diagnostics of error candidates rendered again when
 	// their body is resolved (rerenderErrorReferenceDiagnostics).
 	errorReferenceDiagnostics []pendingErrorReferenceDiagnostic
-	// errorReferenceOriginals are the call diagnostics of the error references with a candidate
-	// (FirErrorReferenceWithCandidate), by their rendered diagnostic: completion keeps them.
-	errorReferenceOriginals map[hir.ConeDiagnosticId]pendingErrorReferenceDiagnostic
 }
 
 func (s *CallState) candidate(id hir.CandidateId) *calls.Candidate {
@@ -356,10 +353,8 @@ func (b *Transformer) storeNamedReferenceImpl(id sema.ExprId, ref calls.NamedRef
 		if _, ok := candidateSymbolToResolved(ref.Candidate.Symbol()); !ok && ref.Diagnostic.Kind == calls.ConeAmbiguity {
 			b.Calls.errorReferenceDiagnostics = append(b.Calls.errorReferenceDiagnostics, pendingErrorReferenceDiagnostic{b.BodyId, d, ref.Diagnostic, ref.Source, callSource, hasCallSource})
 		}
-		if b.Calls.errorReferenceOriginals == nil {
-			b.Calls.errorReferenceOriginals = map[hir.ConeDiagnosticId]pendingErrorReferenceDiagnostic{}
-		}
-		b.Calls.errorReferenceOriginals[d] = pendingErrorReferenceDiagnostic{b.BodyId, d, ref.Diagnostic, ref.Source, callSource, hasCallSource}
+		// Kept on the diagnostic itself: ids are local to the arena.
+		b.ConeOf(d).errorReferenceOriginal = &pendingErrorReferenceDiagnostic{b.BodyId, d, ref.Diagnostic, ref.Source, callSource, hasCallSource}
 		cid := b.Calls.addCandidate(ref.Candidate)
 		b.Calls.setCandidateOf(r, ref.Candidate)
 		b.SetCallee(id, hir.Reference{Kind: hir.RefWithCandidate, Name: ref.Name, HasName: true, Candidate: cid, ConeDiagnostic: d, Source: ref.Source})
@@ -821,7 +816,11 @@ func (b *Transformer) resolvedCalleeOfWrite(e sema.ExprId, name sema.Name, sourc
 	// it, which the diagnostic of the write is; a ConeFunctionCallExpectedError keeps its kind
 	// around it (FUNCTION_CALL_EXPECTED, then the candidate's own diagnostics).
 	d := previousError
-	if orig, found := b.Calls.errorReferenceOriginals[previousError]; found && ok && orig.diagnostic.Kind == calls.ConeFunctionCallExpected {
+	var orig *pendingErrorReferenceDiagnostic
+	if previousError != 0 {
+		orig = b.ConeOf(previousError).errorReferenceOriginal
+	}
+	if orig != nil && ok && orig.diagnostic.Kind == calls.ConeFunctionCallExpected {
 		wrapped := *orig.diagnostic
 		wrapped.Original = callee.Diagnostic
 		d = b.callCone(&wrapped, orig.source, orig.callSource, orig.hasCallSource)
