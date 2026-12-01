@@ -114,3 +114,17 @@ func TestNestedTransactionRegistrationRollsBack(t *testing.T) {
 	}
 	s.RegisterVariable(v)
 }
+
+// Closing an outer transaction before an inner one that recorded no constraint counts (no not
+// fixed variables) is detected (review of Phase 12 part 3).
+func TestEmptyNestedTransactionsCloseInOrder(t *testing.T) {
+	s := components(ts.Kotlin23).NewSystem()
+	outer := s.PrepareTransaction()
+	_ = s.PrepareTransaction()
+	defer func() {
+		if recover() == nil {
+			t.Fatal("closing the outer transaction first did not panic")
+		}
+	}()
+	s.CloseTransaction(outer)
+}

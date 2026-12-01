@@ -43,6 +43,8 @@ type System struct {
 	// transactionCounts are the constraint counts of the not fixed variables at each open
 	// transaction (a stack: transactions of a system nest).
 	transactionCounts []variableCount
+	// transactionDepth is the number of open transactions.
+	transactionDepth int
 }
 
 type intersectionCacheEntry struct {
@@ -63,7 +65,10 @@ type Transaction struct {
 	beforeMaxTypeDepth                 int
 	beforeTypeVariablesTransactionSize int
 	// counts are transactionCounts[countsFrom:countsTo] (the counts of the not fixed variables).
-	countsFrom, countsTo               int
+	countsFrom, countsTo int
+	// depth is the nesting depth of the transaction (its token: closing checks it is the
+	// innermost open one, also when it recorded no counts).
+	depth                              int
 	beforeConstraintsFromAllForks      int
 	beforeHasContradictionInForksCache int8
 }
@@ -226,8 +231,9 @@ func (s *System) PrepareTransaction() Transaction {
 	for i, k := range s.storage.NotFixed.Keys() {
 		s.transactionCounts = append(s.transactionCounts, variableCount{k, s.storage.NotFixed.Values()[i].RawConstraintsCount()})
 	}
+	s.transactionDepth++
 	t := Transaction{s.state, len(s.storage.InitialConstraints), len(s.storage.Errors), s.storage.MaxTypeDepthFromInitialConstraints,
-		len(s.typeVariablesTransaction), from, len(s.transactionCounts), len(s.storage.ConstraintsFromAllForkPoints), s.hasContradictionInForks}
+		len(s.typeVariablesTransaction), from, len(s.transactionCounts), s.transactionDepth, len(s.storage.ConstraintsFromAllForkPoints), s.hasContradictionInForks}
 	s.state = stateTransaction
 	return t
 }
@@ -253,7 +259,7 @@ type variableCount struct {
 // checkInnermostTransaction panics unless t is the innermost open transaction (before closing or
 // rolling back changes anything).
 func (s *System) checkInnermostTransaction(t Transaction) {
-	if len(s.transactionCounts) != t.countsTo {
+	if s.transactionDepth != t.depth || len(s.transactionCounts) != t.countsTo {
 		panic("inference: transactions of a system closed out of order")
 	}
 }
@@ -261,6 +267,7 @@ func (s *System) checkInnermostTransaction(t Transaction) {
 // popTransactionCounts drops the counts of t, the innermost open transaction.
 func (s *System) popTransactionCounts(t Transaction) {
 	s.transactionCounts = s.transactionCounts[:t.countsFrom]
+	s.transactionDepth--
 }
 
 // RollbackTransaction is ConstraintSystemTransaction.rollbackTransaction().

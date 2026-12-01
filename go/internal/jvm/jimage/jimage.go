@@ -329,7 +329,8 @@ func (im *Image) FindLocation(name string) (uint32, bool, error) {
 	return index, full == name, nil
 }
 
-// ReadLocation is the content of a resource: uncompressed resources share the mapping.
+// ReadLocation is the content of a resource: uncompressed resources share the image mapping,
+// so the bytes are read-only.
 func (im *Image) ReadLocation(index uint32) ([]byte, error) {
 	loc, err := im.location(index)
 	if err != nil {
@@ -419,7 +420,8 @@ func (im *Image) PackageModule(pkg string) (string, bool) {
 	return im.modules[m].name, true
 }
 
-// ModuleInfoBytes is the module-info.class of a module.
+// ModuleInfoBytes is the module-info.class of a module (read-only: it may share the image
+// mapping).
 func (im *Image) ModuleInfoBytes(mod string) ([]byte, bool, error) {
 	m, ok := im.moduleByName[mod]
 	if !ok || im.modules[m].moduleInfo < 0 {
