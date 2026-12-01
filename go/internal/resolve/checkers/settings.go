@@ -5,6 +5,7 @@ package checkers
 // FirSuppressedDiagnosticsCheckers and the reporting rules of kotlinc's CLI).
 
 import (
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -95,6 +96,22 @@ func (s *DiagnosticSettings) markDependent() {
 	if s.dependent != nil {
 		*s.dependent = true
 	}
+}
+
+// checkerKey identifies everything a checker run reads of the settings: the compiler release
+// (CompilerBefore) and the -opt-in markers as a set (OptedIn). Runs with equal keys report the
+// same diagnostics.
+func (s *DiagnosticSettings) checkerKey() string {
+	v := s.compiler()
+	var b strings.Builder
+	fmt.Fprintf(&b, "%d.%d.%d", v.Major, v.Minor, v.Patch)
+	optIn := slices.Clone(s.OptIn)
+	slices.Sort(optIn)
+	for _, m := range slices.Compact(optIn) {
+		b.WriteByte(0)
+		b.WriteString(m)
+	}
+	return b.String()
 }
 
 // OptedIn: -opt-in names marker (the default settings opt in to nothing).

@@ -72,3 +72,24 @@ func TestSettingsDependence(t *testing.T) {
 		}
 	}
 }
+
+// The key of recorded checker output tells settings apart by everything the checkers read: the
+// compiler release and the -opt-in markers as a set.
+func TestCheckerKey(t *testing.T) {
+	older := &DiagnosticSettings{CompilerVersion: CompilerVersion{2, 3, 0}, HasCompilerVersion: true}
+	ported := &DiagnosticSettings{CompilerVersion: PortedCompiler, HasCompilerVersion: true}
+	if DefaultDiagnosticSettings.checkerKey() != ported.checkerKey() {
+		t.Error("an explicit ported compiler differs from the default")
+	}
+	if DefaultDiagnosticSettings.checkerKey() == older.checkerKey() {
+		t.Error("an older compiler has the default key")
+	}
+	ab := &DiagnosticSettings{OptIn: []string{"a.A", "b.B"}}
+	ba := &DiagnosticSettings{OptIn: []string{"b.B", "a.A", "b.B"}}
+	if ab.checkerKey() != ba.checkerKey() {
+		t.Error("the order or repetition of -opt-in markers changes the key")
+	}
+	if ab.checkerKey() == (&DiagnosticSettings{OptIn: []string{"a.A"}}).checkerKey() || ab.checkerKey() == DefaultDiagnosticSettings.checkerKey() {
+		t.Error("different -opt-in sets share a key")
+	}
+}

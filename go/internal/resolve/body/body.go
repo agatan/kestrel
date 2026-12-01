@@ -21,6 +21,7 @@ package body
 
 import (
 	"fmt"
+	"slices"
 	"sync"
 	"sync/atomic"
 
@@ -101,9 +102,14 @@ type FileBodies struct {
 	// in recording order.
 	unreachableCode []sema.Source
 	cfa             CfaResults
-	// checkerDiagnostics is the output of the JVM checkers that no diagnostic setting
-	// influenced (checkers.CheckFileSettingsIndependent), shared by every consumer of the file.
-	checkerDiagnostics atomic.Pointer[[]resolver.Diagnostic]
+	// checkerDiagnostics is the recorded output of the JVM checkers with the settings it is
+	// valid for (checkers.CheckFileSettingsIndependent), shared by the consumers of the file.
+	checkerDiagnostics atomic.Pointer[recordedCheckerDiagnostics]
+}
+
+type recordedCheckerDiagnostics struct {
+	ds       []resolver.Diagnostic
+	validFor []string
 }
 
 // LocalCyclicTypeParameterBounds are the declared bounds of a local type parameter whose bounds
@@ -247,19 +253,20 @@ func (p *Phase) recordPropertyInitialization(file sema.FileId, owner Initializat
 	f.mu.Unlock()
 }
 
-// CheckerDiagnostics is the recorded settings-independent checker output of a file (false:
-// none). The slice is shared: callers copy it before changing it.
-func (p *Phase) CheckerDiagnostics(file sema.FileId) ([]resolver.Diagnostic, bool) {
-	if ds := p.fileBodies(file).checkerDiagnostics.Load(); ds != nil {
-		return *ds, true
+// CheckerDiagnostics is the recorded checker output of a file if it is valid for the settings
+// key (false: none, or recorded for other settings). The slice is shared: callers copy it
+// before changing it.
+func (p *Phase) CheckerDiagnostics(file sema.FileId, settings string) ([]resolver.Diagnostic, bool) {
+	if r := p.fileBodies(file).checkerDiagnostics.Load(); r != nil && slices.Contains(r.validFor, settings) {
+		return r.ds, true
 	}
 	return nil, false
 }
 
-// RecordCheckerDiagnostics records the settings-independent checker output of a file; the
-// first recording wins (every run computes the same diagnostics).
-func (p *Phase) RecordCheckerDiagnostics(file sema.FileId, ds []resolver.Diagnostic) {
-	p.fileBodies(file).checkerDiagnostics.CompareAndSwap(nil, &ds)
+// RecordCheckerDiagnostics records the checker output of a file, valid for the settings keys
+// validFor; the first recording wins.
+func (p *Phase) RecordCheckerDiagnostics(file sema.FileId, ds []resolver.Diagnostic, validFor ...string) {
+	p.fileBodies(file).checkerDiagnostics.CompareAndSwap(nil, &recordedCheckerDiagnostics{ds, validFor})
 }
 
 // CfaDiagnostics are the diagnostics of the control-flow analyses of a file.

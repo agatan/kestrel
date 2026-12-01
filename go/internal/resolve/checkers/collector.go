@@ -56,24 +56,30 @@ func CheckFile(in FileInput, checkers *Checkers) []resolver.Diagnostic {
 }
 
 // CheckFileSettingsIndependent is the JVM checkers' output for a file of phase (unfiltered,
-// see FinishFile). A run that took no settings-dependent branch computes what any settings
-// would, so it is recorded in the phase and reused (the lint semantic view checks with default
-// settings). The result is the caller's to change.
+// see FinishFile), recorded in the phase and reused by later runs of the file with settings it
+// is valid for: those of the recording run (the checkers read nothing else of them, see
+// checkerKey) and, when that run took no settings-dependent branch, the default settings too
+// (the lint semantic view checks with them after the type check). A run with the default
+// settings first is not reused by a type check with other settings. The result is the
+// caller's to change.
 func CheckFileSettingsIndependent(phase *body.Phase, in FileInput) []resolver.Diagnostic {
 	file := in.R.Session(in.Session).File(in.FileIdx).Id
-	if recorded, ok := phase.CheckerDiagnostics(file); ok {
-		return slices.Clone(recorded)
-	}
 	settings := in.Settings
 	if settings == nil {
 		settings = DefaultDiagnosticSettings
 	}
+	key := settings.checkerKey()
+	if recorded, ok := phase.CheckerDiagnostics(file, key); ok {
+		return slices.Clone(recorded)
+	}
 	dependent := false
 	in.Settings = settings.observingDependence(&dependent)
 	ds := CheckFile(in, JVM)
-	if !dependent {
-		phase.RecordCheckerDiagnostics(file, slices.Clone(ds))
+	validFor := []string{key}
+	if def := DefaultDiagnosticSettings.checkerKey(); !dependent && key != def {
+		validFor = append(validFor, def)
 	}
+	phase.RecordCheckerDiagnostics(file, slices.Clone(ds), validFor...)
 	return ds
 }
 
