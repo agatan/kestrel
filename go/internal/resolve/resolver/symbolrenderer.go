@@ -634,6 +634,16 @@ func UnresolvedReferenceArgs(name, operatorToken string, receiverType sema.TypeI
 // InvisibleReferenceArgs is toInvisibleReferenceDiagnostic: INVISIBLE_REFERENCE(symbol,
 // visibility, containing class).
 func InvisibleReferenceArgs(r *Resolver, session sema.SessionId, s Sym) []string {
+	return invisibleReferenceArgs(r, s, RenderSym(r, session, s))
+}
+
+// deferredInvisibleReferenceArgs is InvisibleReferenceArgs with the symbol rendered at
+// expansion (DeferredSymRendering): nothing of the symbol is rendered now.
+func deferredInvisibleReferenceArgs(r *Resolver, session sema.SessionId, s Sym) []string {
+	return invisibleReferenceArgs(r, s, DeferredSymRendering(session, s))
+}
+
+func invisibleReferenceArgs(r *Resolver, s Sym, rendered string) []string {
 	var visibility sema.Visibility
 	var containing sema.ClassId
 	switch {
@@ -645,13 +655,5 @@ func InvisibleReferenceArgs(r *Resolver, session sema.SessionId, s Sym) []string
 	default:
 		panic("resolver: INVISIBLE_REFERENCE of a type parameter")
 	}
-	return []string{RenderSym(r, session, s), RenderVisibility(visibility), NameOfDeclarationOrFile(containing)}
-}
-
-// deferredInvisibleReferenceArgs is InvisibleReferenceArgs with the symbol rendered at
-// expansion (DeferredSymRendering).
-func deferredInvisibleReferenceArgs(r *Resolver, session sema.SessionId, s Sym) []string {
-	args := InvisibleReferenceArgs(r, session, s)
-	args[0] = DeferredSymRendering(session, s)
-	return args
+	return []string{rendered, RenderVisibility(visibility), NameOfDeclarationOrFile(containing)}
 }
