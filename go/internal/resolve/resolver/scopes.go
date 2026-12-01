@@ -323,7 +323,7 @@ func LookupSuperClasses(r *Resolver, session sema.SessionId, klass sema.ClassSym
 		sub ScopeSubstitution
 	}
 	stack := []item{{c: klass}}
-	ctx := ts.NewContext(r.Env(session))
+	ctx := r.TypeContext(session)
 	for len(stack) > 0 {
 		it := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]

@@ -209,6 +209,7 @@ type ResolveSession struct {
 	Plugins *SessionPlugins
 
 	supertypesCache *ts.CorrespondingSupertypesCache
+	typeContext     atomic.Pointer[ts.Context]
 	classMemo       idMemo[sema.ClassId, sema.ClassSymbol]
 	packageMemo     idMemo[sema.FqName, uint32]
 	// callableMemo are the top-level callables by (package, name): the session's sources, Java
@@ -331,6 +332,18 @@ func (r *Resolver) HirFile(file sema.FileId) *hir.File {
 
 // Env is session.typeContext's view of the symbol layer for one session.
 func (r *Resolver) Env(session sema.SessionId) SessionEnv { return SessionEnv{r, session} }
+
+// TypeContext is ts.NewContext(r.Env(session)), made once per session (an environment boxed in
+// the context's interface is an allocation; type contexts are made in hot paths).
+func (r *Resolver) TypeContext(session sema.SessionId) ts.Context {
+	s := r.Session(session)
+	if c := s.typeContext.Load(); c != nil {
+		return *c
+	}
+	c := ts.NewContext(r.Env(session))
+	s.typeContext.CompareAndSwap(nil, &c)
+	return *s.typeContext.Load()
+}
 
 // ---------------------------------------------------------------- composite provider
 
@@ -649,7 +662,7 @@ func (r *Resolver) AliasExpansion(sym sema.ClassSymbol) (sema.TypeId, bool) {
 // recursive expansion with the abbreviation attribute, or t itself when its classifier is not
 // a type alias. expansion provides expandedConeType of an alias.
 func (r *Resolver) FullyExpandedType(session sema.SessionId, t sema.TypeId, expansion func(sema.ClassSymbol) (sema.TypeId, bool)) sema.TypeId {
-	ctx := ts.NewContext(r.Env(session))
+	ctx := r.TypeContext(session)
 	var seen []sema.ClassSymbol
 	return r.fullyExpandedRec(ctx, session, t, expansion, &seen)
 }

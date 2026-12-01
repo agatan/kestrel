@@ -158,11 +158,11 @@ func (h *testHost) ExplicitBackingFieldType(ExprRef) (sema.TypeId, bool) { retur
 func (h *testHost) EqualityBoundTypeOfParameterAccess(ExprRef) (sema.TypeId, bool) {
 	return 0, false
 }
-func (h *testHost) ReportSmartcastToTypeVariable(ExprRef)        {}
-func (h *testHost) ThisDelegationTarget(DeclKey) (DeclKey, bool) { return DeclKey{}, false }
-func (h *testHost) ReturnResult(ExprRef) (ExprRef, bool)         { return 0, false }
-func (h *testHost) ImplicitValues() []ImplicitValueInfo          { return nil }
-func (h *testHost) ImplicitUpdated(DfaSymbol, sema.TypeId)       {}
+func (h *testHost) ReportSmartcastToTypeVariable(ExprRef)                      {}
+func (h *testHost) ThisDelegationTarget(DeclKey) (DeclKey, bool)               { return DeclKey{}, false }
+func (h *testHost) ReturnResult(ExprRef) (ExprRef, bool)                       { return 0, false }
+func (h *testHost) ImplicitValues(buf []ImplicitValueInfo) []ImplicitValueInfo { return buf }
+func (h *testHost) ImplicitUpdated(DfaSymbol, sema.TypeId)                     {}
 func (h *testHost) AnonymousFunctionLastStatement(f DeclKey) LambdaLastStatement {
 	return h.lastStatement[f]
 }

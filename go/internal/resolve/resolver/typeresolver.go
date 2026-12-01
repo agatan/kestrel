@@ -903,7 +903,7 @@ func (t *TypeResolver) initExplicitTypeArguments(symbol sema.ClassSymbol, qualif
 func (t *TypeResolver) addImplicitTypeArguments(cfg *TypeResolutionConfiguration, symbol sema.ClassSymbol, sub *ScopeSubstitution, out []sema.Projection) ([]sema.Projection, ConeDiag) {
 	explicit := len(out)
 	var diag ConeDiag
-	ctx := ts.NewContext(t.R.Env(t.Session))
+	ctx := t.R.TypeContext(t.Session)
 	var last sema.ClassSymbol
 	if n := len(cfg.ContainingClasses); n > 0 {
 		last = cfg.ContainingClasses[n-1]

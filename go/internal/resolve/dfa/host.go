@@ -332,8 +332,8 @@ type Host interface {
 	// of.
 	LambdaArgumentParent(f DeclKey) (ExprRef, bool)
 
-	// ImplicitValues are receiverStack.implicitValues.
-	ImplicitValues() []ImplicitValueInfo
+	// ImplicitValues appends receiverStack.implicitValues to buf.
+	ImplicitValues(buf []ImplicitValueInfo) []ImplicitValueInfo
 	// ImplicitUpdated is replaceImplicitValueType(symbol, smartCastedType).
 	ImplicitUpdated(s DfaSymbol, t sema.TypeId)
 }

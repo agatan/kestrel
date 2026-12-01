@@ -225,7 +225,7 @@ func (c *Context) FileId() sema.FileId { return c.File.Id }
 func (c *Context) Env() resolver.SessionEnv { return c.R.Env(c.Session) }
 
 // Types is the type context of the use-site session.
-func (c *Context) Types() ts.Context { return ts.NewContext(c.Env()) }
+func (c *Context) Types() ts.Context { return c.R.TypeContext(c.Session) }
 
 func (c *Context) Language() *resolver.LanguageVersionSettings { return c.R.Language(c.Session) }
 

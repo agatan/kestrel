@@ -106,9 +106,17 @@ func mapArgumentsStage(h Host, c *Candidate, sink *CheckerSink) bool {
 		}
 		c.ExpectedContextParameterCountForInvoke = contextCount
 	}
-	// Atoms are re-created for each candidate (postponed sub atoms are per candidate).
+	// Atoms are re-created for each candidate (postponed sub atoms are per candidate); a plain
+	// leaf atom never changes, so the call's own is shared (as by makeFreshCopy).
+	if len(c.CallInfo.ArgumentAtoms) != len(c.CallInfo.Arguments) {
+		panic("calls: argument atoms out of step with the arguments")
+	}
 	for i := range c.CallInfo.Arguments {
-		arguments = append(arguments, createRawAtom(h, &c.CallInfo.Arguments[i]))
+		if a := c.CallInfo.ArgumentAtoms[i]; a.Kind == AtomSimpleLeaf && a.Wrapper == nil {
+			arguments = append(arguments, a)
+		} else {
+			arguments = append(arguments, createRawAtom(h, &c.CallInfo.Arguments[i]))
+		}
 	}
 	origin, ok := c.CallInfo.CallSite.FunctionCallOrigin()
 	operatorCall := ok && origin == hir.OriginOperator

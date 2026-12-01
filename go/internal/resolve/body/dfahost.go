@@ -813,13 +813,11 @@ func boundDfaSymbol(b towerdata.BoundSymbol) dfa.DfaSymbol {
 	return dfa.CallableSym(b.Parameter)
 }
 
-func (h dfaHost) ImplicitValues() []dfa.ImplicitValueInfo {
-	values := h.b.Ctx.TowerDataContext().Values.ImplicitValues()
-	out := make([]dfa.ImplicitValueInfo, len(values))
-	for i, v := range values {
-		out[i] = dfa.ImplicitValueInfo{Symbol: boundDfaSymbol(v.Bound), Type: v.OriginalType()}
+func (h dfaHost) ImplicitValues(buf []dfa.ImplicitValueInfo) []dfa.ImplicitValueInfo {
+	for _, v := range h.b.Ctx.TowerDataContext().Values.ImplicitValues() {
+		buf = append(buf, dfa.ImplicitValueInfo{Symbol: boundDfaSymbol(v.Bound), Type: v.OriginalType()})
 	}
-	return out
+	return buf
 }
 
 func (h dfaHost) ImplicitUpdated(symbol dfa.DfaSymbol, t sema.TypeId) {

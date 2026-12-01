@@ -40,6 +40,8 @@ type DataFlowAnalyzer struct {
 	assignmentCounter          int32
 	// currentSmartCastPosition: the flow type statements are taken from during resolution.
 	currentSmartCastPosition *PersistentFlow
+	// implicitValues is the buffer of updateImplicits (nil while in use).
+	implicitValues []ImplicitValueInfo
 	// positionIsBuilding: the current position is the flow being built by buildDefaultFlow
 	// (currentSmartCastPosition === mutableFlow).
 	positionIsBuilding bool
@@ -398,7 +400,11 @@ func sameStatement(a TypeStatement, hasA bool, b TypeStatement, hasB bool) bool 
 // updateImplicits reports the implicit receivers whose type statements differ between previous
 // and flow (nil for none).
 func (a *DataFlowAnalyzer) updateImplicits(h Host, previous, flow *Flow) {
-	for _, iv := range h.ImplicitValues() {
+	buf := a.implicitValues
+	a.implicitValues = nil
+	values := h.ImplicitValues(buf[:0])
+	defer func() { a.implicitValues = values }()
+	for _, iv := range values {
 		variable := RealDFV(ImplicitRealVariable(iv.Symbol, iv.Type))
 		s, has := statementOf(flow, variable)
 		old, hadOld := statementOf(previous, variable)

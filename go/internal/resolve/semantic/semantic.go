@@ -357,7 +357,7 @@ func (s *FileSemantic) arena(b uint32) *hir.Body { return &s.bodies[b].Arena }
 
 func (s *FileSemantic) env() resolver.SessionEnv { return s.phase.R.Env(s.session) }
 
-func (s *FileSemantic) types() typesystem.Context { return typesystem.NewContext(s.env()) }
+func (s *FileSemantic) types() typesystem.Context { return s.phase.R.TypeContext(s.session) }
 
 // unwrapCall looks through nodes that wrap the call FIR attaches the information to.
 func (s *FileSemantic) unwrapCall(b uint32, e sema.ExprId) sema.ExprId {

@@ -303,8 +303,16 @@ type ResolutionDiagnostic struct {
 	Callable sema.CallableSymbol
 }
 
-// Diagnostic is a diagnostic without fields.
-func Diagnostic(k DiagnosticKind) *ResolutionDiagnostic { return &ResolutionDiagnostic{Kind: k} }
+// Diagnostic is a diagnostic without fields, shared by all its uses (a diagnostic is never
+// changed once made).
+func Diagnostic(k DiagnosticKind) *ResolutionDiagnostic { return &plainDiagnostics[k] }
+
+var plainDiagnostics = func() (t [DUnsupportedCompanionBlockMemberCall + 1]ResolutionDiagnostic) {
+	for i := range t {
+		t[i].Kind = DiagnosticKind(i)
+	}
+	return t
+}()
 
 // OfInaccessibleReceiver is FirInaccessibleReceiverExpression.toInaccessibleReceiverDiagnostic()
 // of an implicit receiver that produces an inapplicable candidate.
@@ -446,6 +454,8 @@ type Candidate struct {
 
 	lowestApplicability inference.CandidateApplicability
 	diagnostics         []*ResolutionDiagnostic
+	// diagnosticsBuf backs diagnostics while it is short (most candidates get one or two).
+	diagnosticsBuf [2]*ResolutionDiagnostic
 
 	chosenExtensionReceiver *Atom
 	contextArguments        []*Atom
@@ -749,6 +759,9 @@ func (c *Candidate) Diagnostics() []*ResolutionDiagnostic { return c.diagnostics
 // AddDiagnostic is addDiagnostic.
 func (c *Candidate) AddDiagnostic(d *ResolutionDiagnostic) {
 	a := d.Applicability()
+	if c.diagnostics == nil {
+		c.diagnostics = c.diagnosticsBuf[:0]
+	}
 	c.diagnostics = append(c.diagnostics, d)
 	if a < c.lowestApplicability {
 		c.lowestApplicability = a
