@@ -2535,6 +2535,67 @@ exact pre-check that also accounts for the outer system), or a memory model with
 allocation for the resolution structures (candidates, constraint storages, tower levels in
 per-file arenas), both rewrites, not tuning.
 
+## "Faster than Rust", part 9 (Phase 13 part 9): allocation sites in bulk
+
+**Part 8 review fixes first:** the GC policy reads the process's cgroups from
+`/proc/self/cgroup`, maps them to directories through `/proc/self/mountinfo` (mounts of a
+sub-tree included) and takes the smallest finite limit of the cgroup and every ancestor, in the
+v2 (`memory.max`) and the v1 memory hierarchy. A finite 0 is a limit (the policy then keeps the
+defaults), a garbled v2 file no longer stops the v1 lookup, and the 64 TiB boundary is tested.
+
+**The allocation profiles were wrong.** A heap profile is as of the last completed GC; with
+the batch GC policy (6 cycles) that dropped the tail of the run, on the pilot the whole body
+phase, so earlier parts never saw the member scopes (22% of Exposed's objects) or the checkers
+(16%). `KTRS_MEMPROFILE` now runs a GC before writing, and `KTRS_MEMPROFILE_RATE=256` gives
+exact per-site counts. The complete profile is flat: the top 15 sites are 16% of the objects
+and the top 45 are 44%, so "the top 10-15 sites" cannot halve the count.
+
+**Adopted:**
+1. **Member scopes and class checkers without a closure per name.** The class checkers
+   (implementation mismatch, multiple defaults, property hides Java field) and the intersection
+   scope context handed a fresh closure over a fresh slice to the scope for every member name;
+   one collector (`memberscope.Callables`) per class now. Overridden walks use one walker
+   with a linear visited list instead of a map and a closure per level; single-scope
+   intersection results are allocated together with their member inline;
+   `checkConflictingMembers` stops at fewer than two candidates. Exposed 45.0M -> 41.3M
+   objects.
+2. **`internal/slab`** (chunks of about 8 KiB per type, slots never reused): checker
+   expression nodes, DFA flows, and a per-file **`calls.Arena`** (owned by the body
+   transformer, reached through `calls.Host`) for call infos, candidates, collectors, factories,
+   checker sinks and, in `inference.Arena`, systems, constraints, initial constraints and
+   variables (a system allocates its constraints in its arena; candidate, PCLA and delegate
+   systems share their parent's). Opt-in walks reuse one visited list per file. Exposed
+   41.3M -> 37.4M objects, wall 0.65 -> 0.63 s.
+
+**Measured, not adopted:** a regenerated `default.pgo` from merged pilot + Exposed + komga
+profiles (Exposed CPU +2.3%, pilot +1%, komga equal: worse, as in parts 3, 5 and 7). Darwin's
+SIGPROF profiles put 45-47% of the samples in `madvise` and page-fault zeroing (the same on the
+old binary), so they are a poor PGO input; Instruments profiles are the reliable breakdown.
+
+**Why halving the objects does not buy 15-25%:** 17% fewer objects gave 3% wall on Exposed.
+Allocation cost follows bytes as well as objects (4.25 GB per Exposed run, unchanged: a slab
+chunk costs the same bytes as its objects, and under GOGC=400 almost every byte is a freshly
+faulted page), and GC is 3-4.5% of CPU by `KTRS_MEMSTATS`. Instruments at 12 threads after
+this part: allocation 18.5%, GC 14.8% (marking a pointer-dense live heap), maps 7.8% (no
+caller above 0.4%), resolution work 58.9%. The largest remaining byte sites are the
+constraint systems (512 bytes each, 587K on Exposed, 0.34 GB: most of the `Storage` fields are
+unused by single-candidate systems), tower data snapshots (0.3 GB) and CFG nodes (0.14 GB).
+
+| Cold `ktrs check`, 10 interleaved rounds, medians (machine load 4-8) | Rust | Before (8680bcd8) | After (62f6793d) |
+|---|---|---|---|
+| pilot wall / CPU / RSS | 0.35 s / 3.36 s / 680 MB | 0.41 s / 4.05 s / 1,620 MB | **0.40 s / 4.00 s / 1,714 MB** |
+| pilot allocated / objects / GC cycles | | 2,593 MB / 25.0M / 6 | **2,655 MB / 21.4M / 6** |
+| Exposed wall / CPU / RSS | 0.49 s / 5.01 s / 889 MB | 0.65 s / 6.80 s / 3,067 MB | **0.62 s / 6.54 s / 2,792 MB** |
+| Exposed allocated / objects / GC cycles | | 4,256 MB / 45.0M / 6 | **4,248 MB / 37.4M / 6** |
+| komga wall / CPU / RSS | 0.42 s / 3.78 s / 694 MB | 0.43 s / 4.28 s / 1,830 MB | **0.42 s / 4.21 s / 1,790 MB** |
+| komga allocated / objects / GC cycles | | 3,206 MB / 26.0M / 7 | **3,299 MB / 23.5M / 5** |
+
+**Result:** objects -9 to -17%, wall -2 to -5%: komga 1.00x, pilot 1.14x, Exposed 1.27x Rust.
+`< 1.0x` is not reached. What would: fewer bytes rather than fewer objects (a compact system
+whose storage is allocated on first constraint, tower data without snapshot copies), and a
+less pointer-dense live heap for the GC (ids instead of pointers in the long-lived member
+scope and candidate tables).
+
 ## Phase 5 (next): name resolution, type checker, and R3
 
 1. Port the rest of `ktrs_resolve` and `ktrs_semantic` on the HIR: part 2 is the Java facade
