@@ -1,12 +1,12 @@
 package calls
 
 // Port of FirArgumentsToParametersMapper.kt and the MapArguments stage, via
-// crates/ktrs_resolve/src/calls/stages/arguments_mapper.rs. Dynamic scopes (JS) are not
-// supported. declaresDefaultValue uses ValueParam.HasDefault (filled with the inherited defaults
+// crates/ktrs_resolve/src/calls/stages/arguments_mapper.rs. declaresDefaultValue uses ValueParam.HasDefault (filled with the inherited defaults
 // of overrides by the symbol layer).
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/agatan/ktrs/go/internal/hir"
 	"github.com/agatan/ktrs/go/internal/resolve/memberscope"
@@ -113,6 +113,14 @@ func mapArgumentsStage(h Host, c *Candidate, sink *CheckerSink) bool {
 	origin, ok := c.CallInfo.CallSite.FunctionCallOrigin()
 	operatorCall := ok && origin == hir.OriginOperator
 	mapping := MapArguments(h, arguments, function, c.OriginScope, operatorCall, h.Session().Supports(ts.ExplicitContextArguments))
+	// unwrapNamedArgumentsForDynamicCall: a dynamic call's named arguments are their values.
+	if function.Data().Origin.IsDynamicScope() {
+		for i, a := range arguments {
+			if a.Wrapper != nil && a.Wrapper.Name != 0 {
+				arguments[i] = a.SubAtom
+			}
+		}
+	}
 	c.InitializeArgumentMapping(arguments, mapping.ToArgumentToParameterMapping())
 	c.NumDefaults = mapping.NumDefaults()
 	for _, d := range mapping.Diagnostics {
@@ -183,6 +191,9 @@ type argumentsMapper struct {
 	forbidden               ForbiddenNamedArgumentsTarget
 	hasForbidden            bool
 	forbiddenComputed       bool
+	// isDynamic: function.origin == FirDeclarationOrigin.DynamicScope.
+	isDynamic         bool
+	namedDynamicNames []sema.Name
 }
 
 // MapArguments is BodyResolveComponents.mapArguments(arguments, function, originScope,
@@ -195,7 +206,8 @@ func MapArguments(h Host, arguments []*Atom, function sema.CallableSymbol, origi
 	p := argumentsMapper{
 		function: function, signature: sig, originScope: originScope,
 		defaultValueScope:       defaultValueScope(h, function, originScope),
-		isIndexedSetOperator:    operatorCall && function.Kind() == sema.CallableFunction && isOperator(function) && function.Name() == sema.KnownSet,
+		isIndexedSetOperator:    operatorCall && function.Kind() == sema.CallableFunction && isOperator(function) && function.Name() == sema.KnownSet && !function.Data().Origin.IsDynamicScope(),
+		isDynamic:               function.Data().Origin.IsDynamicScope(),
 		lookInContextParameters: lookInContextParameters,
 		result:                  make([]ParameterArgument, 0, len(sig.ValueParameters)),
 	}
@@ -276,6 +288,16 @@ func (p *argumentsMapper) processNonLambdaArgument(a *Atom, isLast bool) {
 		p.processPositionArgument(a, isLast)
 		return
 	}
+	if p.isDynamic {
+		// A named argument of a dynamic call is positioned; a name may be used once.
+		p.processPositionArgument(a.SubAtom, isLast)
+		if slices.Contains(p.namedDynamicNames, a.Wrapper.Name) {
+			p.add(&ResolutionDiagnostic{Kind: DArgumentPassedTwice, Argument: a})
+		} else {
+			p.namedDynamicNames = append(p.namedDynamicNames, a.Wrapper.Name)
+		}
+		return
+	}
 	if p.state == stateVarargPosition {
 		p.completeVarargPositionArguments()
 	}
@@ -339,6 +361,18 @@ func (p *argumentsMapper) processExternalArgument(external *Atom) {
 		return
 	}
 	last := ParamRef{Index: uint32(n - 1)}
+	if p.isDynamic {
+		if existing := p.get(last); existing != nil {
+			arguments := existing.Varargs
+			if existing.Kind == ResolvedArgSimple {
+				arguments = []*Atom{existing.Simple}
+			}
+			*existing = ResolvedCallArgument{Kind: ResolvedArgVararg, Varargs: append(append([]*Atom(nil), arguments...), external)}
+		} else {
+			p.put(last, ResolvedCallArgument{Kind: ResolvedArgSimple, Simple: external})
+		}
+		return
+	}
 	if p.isVararg(n - 1) {
 		p.add(&ResolutionDiagnostic{Kind: DVarargArgumentOutsideParentheses, Argument: external, Parameter: last})
 		return

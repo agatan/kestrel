@@ -133,6 +133,14 @@ func (s *DiagnosticSettings) PositioningOverride(factory string) (resolver.Posit
 
 // Range is the range d is reported at by the project's compiler (PositioningOverride applied)
 // on the given view (ViewLightTree: where kotlinc's CLI reports; false: no valid range).
+// AdditionalRanges are the ranges past the first (resolver.Diagnostic.AdditionalRangesIn).
+func (s *DiagnosticSettings) AdditionalRanges(d resolver.Diagnostic, tree *syntax.Tree, view resolver.TreeView) [][2]uint32 {
+	if p, ok := s.PositioningOverride(d.Factory); ok {
+		d.Positioning = p
+	}
+	return d.AdditionalRangesIn(tree, view)
+}
+
 func (s *DiagnosticSettings) Range(d resolver.Diagnostic, tree *syntax.Tree, view resolver.TreeView) (uint32, uint32, bool) {
 	if p, ok := s.PositioningOverride(d.Factory); ok {
 		d.Positioning = p

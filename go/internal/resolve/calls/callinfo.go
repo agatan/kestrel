@@ -42,6 +42,9 @@ type CallSite struct {
 	Origin                     hir.CallOrigin
 	IsImplicitInvoke           bool
 	IsCallWithExplicitReceiver bool
+	// CalleeName is the name of the function call's callee (calleeReference.name), which the
+	// candidates of an implicit invoke (`invoke`) share with their call site (0: unknown).
+	CalleeName sema.Name
 }
 
 // FunctionCallOrigin is `callSite is FirFunctionCall && callSite.origin` (false: not a call).

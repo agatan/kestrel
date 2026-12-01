@@ -64,6 +64,30 @@ func markStrategy(tree *syntax.Tree, node syntax.NodeID, s Strategy, view TreeVi
 	return r.start, r.end, true
 }
 
+// AdditionalRangesIn are the text ranges of a diagnostic past the first (KtDiagnostic.textRanges):
+// the COMMAS strategy marks every comma of the element. The diagnostic tests render each range;
+// the CLI reports the first.
+func (d *Diagnostic) AdditionalRangesIn(tree *syntax.Tree, view TreeView) [][2]uint32 {
+	if d.Source.Src.IsNone() || d.Positioning.Kind != PositionStrategy || d.Positioning.Strategy != StrategyCommas {
+		return nil
+	}
+	p := pos{tree, view}
+	var out [][2]uint32
+	first := true
+	for _, c := range p.children(syntax.NodeID(d.Source.Src)) {
+		if p.kind(c) != syntax.COMMA {
+			continue
+		}
+		if first {
+			first = false
+			continue
+		}
+		r := p.el(c)
+		out = append(out, [2]uint32{r.start, r.end})
+	}
+	return out
+}
+
 // positionNameIdentifier is KtNamedDeclaration.nameIdentifier.
 func positionNameIdentifier(tree *syntax.Tree, n syntax.NodeID) (syntax.NodeID, bool) {
 	switch tree.Kind(n) {

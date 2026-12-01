@@ -891,6 +891,11 @@ func extractLambdaInfo(h Host, c *ArgumentContext, f *AnonymousFunction) *Postpo
 			parameters[i] = t
 			continue
 		}
+		// The parameters of a lambda passed to a dynamic call are dynamic.
+		if isDynamicScopeCandidate(c.Candidate) {
+			parameters[i] = memberscope.DynamicType()
+			continue
+		}
 		v := inference.NewTypeVariable(inference.TypeVariableNamePrefixForLambdaParameterType+strconv.Itoa(i), 0, sema.TypeVarLambdaParameterType)
 		cs.RegisterVariable(v)
 		parameters[i] = sema.TypeVariableType(v, false)

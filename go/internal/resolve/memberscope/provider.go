@@ -297,6 +297,8 @@ func (ss *ScopeSession) typeScopeImpl(t sema.TypeId) TypeScope {
 		}
 		// FirIntegerConstantOperatorScope is not ported yet.
 		return nil
+	case sema.KDynamic:
+		return ss.dynamicScope()
 	case sema.KCaptured:
 		sts := d.Constructor.Supertypes()
 		if len(sts) == 0 {
@@ -304,7 +306,7 @@ func (ss *ScopeSession) typeScopeImpl(t sema.TypeId) TypeScope {
 		}
 		return ss.typeScopeImpl(typeContext(ss.Env).IntersectTypes(sts))
 	}
-	// Error, dynamic, type variables and stub types.
+	// Error, type variables and stub types.
 	return nil
 }
 

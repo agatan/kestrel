@@ -544,9 +544,15 @@ func platformClassMappedToKotlinTypeRefChecker(_ *Context, t *TypeRefNode, r *Re
 	}
 }
 
-// platformClassMappedToKotlinImplicitTypeArgumentChecker checks the type arguments the
-// completion results writer adds to a call.
-func platformClassMappedToKotlinImplicitTypeArgumentChecker(_ *Context, e *ExprNode, r *Reporter) {
+// implicitTypeArgument is a type argument the completion results writer adds to a call (one that
+// was not written, or a placeholder), with the source of its resolved type ref.
+type implicitTypeArgument struct {
+	ty     sema.TypeId
+	source hir.Source
+}
+
+// implicitTypeArguments are the implicit type arguments of a call.
+func implicitTypeArguments(e *ExprNode) []implicitTypeArgument {
 	var callee *hir.Reference
 	var written []hir.TypeProjectionRef
 	var access *hir.ResolvedAccess
@@ -558,10 +564,10 @@ func platformClassMappedToKotlinImplicitTypeArgumentChecker(_ *Context, e *ExprN
 	case *hir.CallableReference:
 		callee, written, access = &k.Callee, k.TypeArguments, k.Resolved
 	default:
-		return
+		return nil
 	}
 	if access == nil {
-		return
+		return nil
 	}
 	var calleeSource hir.Source
 	switch callee.Kind {
@@ -569,12 +575,13 @@ func platformClassMappedToKotlinImplicitTypeArgumentChecker(_ *Context, e *ExprN
 		calleeSource = callee.Source
 	case hir.RefResolvedError:
 		if callee.ResolvedError == nil {
-			return
+			return nil
 		}
 		calleeSource = callee.ResolvedError.Source
 	default:
-		return
+		return nil
 	}
+	var out []implicitTypeArgument
 	for index, argument := range access.TypeArguments {
 		var source hir.Source
 		switch {
@@ -585,15 +592,20 @@ func platformClassMappedToKotlinImplicitTypeArgumentChecker(_ *Context, e *ExprN
 		default:
 			continue
 		}
-		t, ok := argument.TypeOrNone()
-		if !ok {
-			continue
+		if t, ok := argument.TypeOrNone(); ok && !source.Src.IsNone() {
+			out = append(out, implicitTypeArgument{t, source})
 		}
-		l := t.LowerBoundIfFlexible()
-		if l.Kind() != sema.KClass || source.Src.IsNone() {
-			continue
+	}
+	return out
+}
+
+// platformClassMappedToKotlinImplicitTypeArgumentChecker checks the type arguments the
+// completion results writer adds to a call.
+func platformClassMappedToKotlinImplicitTypeArgumentChecker(_ *Context, e *ExprNode, r *Reporter) {
+	for _, a := range implicitTypeArguments(e) {
+		if l := a.ty.LowerBoundIfFlexible(); l.Kind() == sema.KClass {
+			reportPlatformClassMapped(l.Data().Class, a.source, r)
 		}
-		reportPlatformClassMapped(l.Data().Class, source, r)
 	}
 }
 

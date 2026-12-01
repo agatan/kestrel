@@ -766,6 +766,35 @@ fun t(c: C) {
     f(1, <!TOO_MANY_ARGUMENTS!>c <!CAST_NEVER_SUCCEEDS!>as<!> I<!>)
 }
 `,
+		// R94: the type of a provideDelegate result that is a type variable equal to a bounded
+		// variable of the delegate expression is that variable's bound (no semi-fixation to
+		// another type variable), so getValue returns CharSequence.
+		"provideDelegateInnerVariable.kt": `import kotlin.reflect.KProperty
+fun <T: CharSequence> md(): Box<T> = TODO()
+operator fun <K> Box<K>.provideDelegate(receiver: Any?, property: KProperty<*>): K = TODO()
+operator fun <Q> Q.getValue(thisRef: Any?, property: KProperty<*>): Q = TODO()
+class Box<V>
+val test: String <!DELEGATE_SPECIAL_FUNCTION_RETURN_TYPE_MISMATCH!>by<!> md()
+`,
+		// R95: the member scope of dynamic (FirDynamicScope) and its call rules; dynamic
+		// receivers (FirDynamicReceiverChecker).
+		"dynamicScope.kt": `// DIAGNOSTICS: -UNUSED_VARIABLE
+fun <!DYNAMIC_RECEIVER_NOT_ALLOWED, UNSUPPORTED!>dynamic<!>.test() {
+    <!NONE_APPLICABLE!>foo<!>(a = 1, <!ARGUMENT_PASSED_TWICE!>a<!> = 2)
+    val x: Int = bar
+    hashCode()
+}
+`,
+		// R97: a type argument inferred to dynamic (the type ref the results writer adds).
+		"dynamicTypeArgument.kt": `fun <T> parse(): T = TODO()
+fun f(): <!UNSUPPORTED!>dynamic<!> = <!UNSUPPORTED!>parse<!>()
+`,
+		// R98: the COMMAS positioning marks every comma of the when entry.
+		"commaRanges.kt": `fun foo(x: Int, y: Int): Int = when {
+    x > 0<!COMMA_IN_WHEN_CONDITION_WITHOUT_ARGUMENT!>,<!> y > 0<!COMMA_IN_WHEN_CONDITION_WITHOUT_ARGUMENT!>,<!> x < 0 -> 1
+    else -> 0
+}
+`,
 	}
 	dir := t.TempDir()
 	var files []string

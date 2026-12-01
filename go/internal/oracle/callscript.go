@@ -159,7 +159,7 @@ func (h *callHost) apply(writes []calls.CompletionWrite) {
 
 // complete completes a call with a candidate and stores the result.
 func (h *callHost) complete(e calls.ExprRef, c *calls.Candidate, mode calls.Mode) {
-	result := calls.CompleteCall(h, c, &mode)
+	result := calls.CompleteCall(h, e, c, &mode)
 	h.nodes[e].ty = result.ResultType
 	h.nodes[e].callee = symbolPtr(c.Symbol())
 	if len(result.Writes) == 0 {

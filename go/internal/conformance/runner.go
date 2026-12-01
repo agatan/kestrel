@@ -771,8 +771,21 @@ func analyze(modules []resolver.MemoryModule, cp []string, settings *checkers.Di
 		if !psi && !lt {
 			continue
 		}
+		message := severity + ": " + resolver.RenderMessageOrRaw(d.Factory, d.Args)
 		actual = append(actual, actualDiag{file: fi, start: start, end: end, psi: psi, lt: lt, ltStart: ltStart, ltEnd: ltEnd,
-			factory: d.Factory, message: severity + ": " + resolver.RenderMessageOrRaw(d.Factory, d.Args)})
+			factory: d.Factory, message: message})
+		// The test data marks every text range of a diagnostic.
+		psiMore, ltMore := settings.AdditionalRanges(d, tree, resolver.ViewPsi), settings.AdditionalRanges(d, tree, resolver.ViewLightTree)
+		for i := range max(len(psiMore), len(ltMore)) {
+			a := actualDiag{file: fi, factory: d.Factory, message: message}
+			if i < len(psiMore) {
+				a.psi, a.start, a.end = true, psiMore[i][0], psiMore[i][1]
+			}
+			if i < len(ltMore) {
+				a.lt, a.ltStart, a.ltEnd = true, ltMore[i][0], ltMore[i][1]
+			}
+			actual = append(actual, a)
+		}
 	}
 	return actual, internalErrors, nil
 }

@@ -555,7 +555,7 @@ func (b *Transformer) ResolveCallAndSelectCandidate(id sema.ExprId, mode calls.M
 		invokeMode = calls.InvokeRegular
 	}
 	in := calls.CallInfoInit{
-		CallSite: calls.CallSite{Kind: calls.SiteFunctionCall, Expr: r, Origin: origin, IsImplicitInvoke: isImplicitInvoke, IsCallWithExplicitReceiver: isCallWithExplicitReceiver},
+		CallSite: calls.CallSite{Kind: calls.SiteFunctionCall, Expr: r, Origin: origin, IsImplicitInvoke: isImplicitInvoke, IsCallWithExplicitReceiver: isCallWithExplicitReceiver, CalleeName: name},
 		CallKind: calls.KindFunction, Name: name, ExplicitReceiver: explicitReceiver, Arguments: b.callArguments(id), TypeArguments: b.typeArgumentsOf(id),
 		ResolutionMode: mode, Origin: origin, ImplicitInvokeMode: invokeMode,
 	}
@@ -584,7 +584,7 @@ func (b *Transformer) CompleteCall(id sema.ExprId, mode calls.Mode, skipEvenPart
 	if _, ok := b.Kind(id).(*hir.Call); ok {
 		b.replaceLambdaArgumentEffects(id, candidate)
 	}
-	result := calls.CompleteCall(b.callHost(), candidate, &mode)
+	result := calls.CompleteCall(b.callHost(), r, candidate, &mode)
 	if len(result.Writes) == 0 {
 		// FirCallCompleter writes initialType even for an unsuccessful candidate.
 		b.SetTy(id, result.ResultType)

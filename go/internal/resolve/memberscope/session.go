@@ -64,6 +64,8 @@ type ScopeSession struct {
 	sams shardedMap[sema.ClassSymbol, samResult]
 	// java holds the scopes of the Java facade (JavaScopeProvider).
 	java javaScopeCaches
+	// dynamicFunctions and dynamicProperties are FirDynamicMembersStorage's caches by name.
+	dynamicFunctions, dynamicProperties shardedMap[sema.Name, sema.CallableSymbol]
 }
 
 // NewScopeSession creates the scope session of a use-site session; it lives as long as the

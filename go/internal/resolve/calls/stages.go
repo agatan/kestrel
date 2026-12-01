@@ -136,7 +136,9 @@ func runStage(stage Stage, h Host, c *Candidate, sink *CheckerSink) bool {
 		processDynamicExtensionAnnotation(h, c)
 		return true
 	case StageLowerPriorityIfDynamic:
-		if c.CallInfo.IsImplicitInvoke() {
+		if isDynamicScopeCandidate(c) {
+			c.AddDiagnostic(Diagnostic(DLowerPriorityForDynamic))
+		} else if c.CallInfo.IsImplicitInvoke() {
 			if r := c.CallInfo.ExplicitReceiver; r != nil && !r.IsStub && ts.IsDynamic(h.ResolvedType(r.Expr)) {
 				c.AddDiagnostic(Diagnostic(DLowerPriorityForDynamic))
 			}
@@ -293,7 +295,7 @@ func mapTypeArguments(h Host, c *Candidate, sink *CheckerSink) bool {
 		return true
 	}
 	desired := len(params)
-	if len(args) == desired || c.CallInfo.CallKind == KindDelegatingConstructorCall {
+	if len(args) == desired || c.CallInfo.CallKind == KindDelegatingConstructorCall || isDynamicScopeCandidate(c) {
 		c.TypeArgumentMapping = TypeArgumentMapping{IsMapped: true, Mapped: args}
 		return true
 	}
@@ -483,6 +485,9 @@ func checkCallModifiers(c *Candidate, sink *CheckerSink) {
 // processDynamicExtensionAnnotation is ProcessDynamicExtensionAnnotation: dynamic types only
 // exist on JS.
 func processDynamicExtensionAnnotation(h Host, c *Candidate) {
+	if isDynamicScopeCandidate(c) {
+		return
+	}
 	r := c.ChosenExtensionReceiver()
 	if r == nil {
 		return
@@ -612,4 +617,10 @@ func plainSubstitutor(m []ts.ParamSubstitution) ts.Substitutor {
 		return s
 	}
 	return memberscope.EmptySubstitutor
+}
+
+// isDynamicScopeCandidate: candidate.symbol.origin is FirDeclarationOrigin.DynamicScope.
+func isDynamicScopeCandidate(c *Candidate) bool {
+	s := c.Symbol()
+	return s.Kind == SymbolCallable && s.Callable.Data().Origin.IsDynamicScope()
 }

@@ -123,8 +123,10 @@ func InitialTypeOfCandidate(h Host, c *Candidate) sema.TypeId {
 	return ts.SubstituteOrSelf(s.BuildCurrentSubstitutor(), x, t)
 }
 
-// CompleteCall is FirCallCompleter.completeCall(call, resolutionMode).
-func CompleteCall(h Host, c *Candidate, mode *Mode) CompletionResult {
+// CompleteCall is FirCallCompleter.completeCall(call, resolutionMode): call is the expression
+// being completed (an implicit invoke receiver access shares its candidate's call site with the
+// invoke call).
+func CompleteCall(h Host, call ExprRef, c *Candidate, mode *Mode) CompletionResult {
 	initial := InitialTypeOfCandidate(h, c)
 	addConstraintFromExpectedType(h, c, initial, mode)
 	m := ComputeCompletionMode(h, c, mode, initial)
@@ -159,7 +161,7 @@ func CompleteCall(h Host, c *Candidate, mode *Mode) CompletionResult {
 	result := initial
 	switch {
 	case is != nil && is.Delegate != nil:
-		is.Delegate.ProcessPartiallyResolvedCall(c.CallInfo.CallSite.Expr, c)
+		is.Delegate.ProcessPartiallyResolvedCall(call, c)
 	case is != nil && is.PCLA != nil:
 		var bindings []inference.VarType
 		if mode.Kind == ModeReceiverResolution {
@@ -168,7 +170,7 @@ func CompleteCall(h Host, c *Candidate, mode *Mode) CompletionResult {
 			}
 		}
 		result = ts.SubstituteOrSelf(c.System().BuildCurrentSubstitutorWith(bindings), h.Session().Ctx, initial)
-		is.PCLA.ProcessPartiallyResolvedCall(c.CallInfo.CallSite.Expr, c, mode, m)
+		is.PCLA.ProcessPartiallyResolvedCall(call, c, mode, m)
 	}
 	return CompletionResult{Mode: m, ResultType: result}
 }

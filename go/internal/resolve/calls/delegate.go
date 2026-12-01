@@ -49,6 +49,11 @@ func isAnyOfDelegateOperators(site CallSite, name sema.Name) bool {
 	if site.Kind != SiteFunctionCall || site.Origin != hir.OriginOperator {
 		return false
 	}
+	// calleeReference.name of the call site: an implicit invoke of a delegate operator
+	// property (`getValue(...)` -> `getValue.invoke(...)`) is a delegate operator call too.
+	if site.CalleeName != 0 {
+		name = site.CalleeName
+	}
 	switch name.String() {
 	case "provideDelegate", "getValue", "setValue":
 		return true
@@ -144,7 +149,9 @@ func (d *DelegateSession) ProvideDelegateResultType(c *Candidate, t sema.TypeId)
 			}
 			var result sema.TypeId
 			found := false
-			s.WithTypeVariablesThatAreCountedAsProperTypes(counted, true, func() { result, found = s.FindResultTypeOrNull(v, inference.UnknownDirection) })
+			// allowSemiFixationToOtherTypeVariables = false (the default): K := T (an outer
+			// variable) is no result, so a variable equal to a bounded outer one takes its bound.
+			s.WithTypeVariablesThatAreCountedAsProperTypes(counted, false, func() { result, found = s.FindResultTypeOrNull(v, inference.UnknownDirection) })
 			if found {
 				s.AddEqualityConstraint(sema.TypeVariableType(v, false), result, inference.Position(inference.PosProvideDelegateFixation))
 				bindings = append(bindings, inference.VarType{Var: v, Type: result})
@@ -181,7 +188,22 @@ func (d *DelegateSession) CompleteSessionOrPostponeIfNonRoot(h Host) DelegateCom
 	sub := d.parent().BuildCurrentSubstitutor()
 	w := newResultsWriter(sub)
 	for _, c := range roots {
+		start := len(w.writes)
 		w.writeCall(h, c)
+		// Each partially resolved call is written to the expression it was completed as: the
+		// receiver access of an implicit invoke shares its call site with the invoke call.
+		for _, p := range d.partiallyResolvedCalls {
+			if p.candidate != c {
+				continue
+			}
+			for i := start; i < len(w.writes); i++ {
+				if wr := &w.writes[i]; wr.Kind == WriteCall && wr.Call.Candidate == c && wr.Call.Expr != p.expr {
+					call := *wr.Call
+					call.Expr = p.expr
+					wr.Call, wr.Expr = &call, p.expr
+				}
+			}
+		}
 	}
 	return DelegateCompletion{Writes: w.writes, Substitutor: sub}
 }

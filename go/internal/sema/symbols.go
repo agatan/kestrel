@@ -56,6 +56,8 @@ const (
 	// SynTypeAliasConstructor: a constructor copy of TypeAliasConstructorsSubstitutingScope.
 	SynTypeAliasConstructor
 	SynOther
+	// SynDynamicScope: a member of FirDynamicScope (FirDeclarationOrigin.DynamicScope).
+	SynDynamicScope
 )
 
 type Origin struct {
@@ -78,7 +80,12 @@ func (o Origin) HasSession() (SessionId, bool) {
 	return 0, false
 }
 
-func (o Origin) IsJava() bool   { return o.Kind == OriginJava || o.Kind == OriginJavaSource }
+func (o Origin) IsJava() bool { return o.Kind == OriginJava || o.Kind == OriginJavaSource }
+
+// IsDynamicScope reports FirDeclarationOrigin.DynamicScope.
+func (o Origin) IsDynamicScope() bool {
+	return o.Kind == OriginSynthetic && o.Synthetic == SynDynamicScope
+}
 func (o Origin) IsSource() bool { return o.Kind == OriginSource || o.Kind == OriginLocal }
 
 // Status is FirResolvedDeclarationStatus.
