@@ -33,6 +33,7 @@ type receiverValue struct {
 }
 
 func expressionReceiver(r ExplicitReceiver) *receiverValue { return &receiverValue{Explicit: r} }
+
 // implicitReceiver is the receiver value of v, made once (receiver values never change).
 func implicitReceiver(v *towerdata.ImplicitValue) *receiverValue {
 	return v.Memo(func() any { return &receiverValue{Implicit: v} }).(*receiverValue)
