@@ -6,6 +6,7 @@ package java
 
 import (
 	"strings"
+	"unsafe"
 
 	"github.com/agatan/ktrs/go/internal/sema"
 )
@@ -71,13 +72,29 @@ func (c *resolutionContext) mapInternalNameToClassId(internalName string) sema.C
 	return topLevelClassIdOfInternal(internalName)
 }
 
+// topLevelClassIds memoize topLevelClassIdOfInternal (by internal name, '/'-separated) and
+// topLevelClassId (by dotted name), for the whole process: class files name the same classes over
+// and over, and parsing a name interns every segment.
+var topLevelClassIds = sema.NewBytesInterner[sema.ClassId]()
+
 // topLevelClassIdOfInternal is ClassId.topLevel(FqName(internalName with '/' -> '.')).
 func topLevelClassIdOfInternal(internalName string) sema.ClassId {
-	return topLevelClassId(strings.ReplaceAll(internalName, "/", "."))
+	// Internal names contain '/' where dotted names contain '.', so the two share one table.
+	id := topLevelClassIds.Intern(unsafe.Slice(unsafe.StringData(internalName), len(internalName)), func() sema.ClassId {
+		return parseTopLevelClassId(strings.ReplaceAll(internalName, "/", "."))
+	})
+	return *topLevelClassIds.Get(id)
 }
 
 // topLevelClassId is ClassId.topLevel(FqName(dotted)).
 func topLevelClassId(dotted string) sema.ClassId {
+	id := topLevelClassIds.Intern(unsafe.Slice(unsafe.StringData(dotted), len(dotted)), func() sema.ClassId {
+		return parseTopLevelClassId(dotted)
+	})
+	return *topLevelClassIds.Get(id)
+}
+
+func parseTopLevelClassId(dotted string) sema.ClassId {
 	fq := sema.ParseFqName(dotted)
 	parent, ok := fq.Parent()
 	if !ok {

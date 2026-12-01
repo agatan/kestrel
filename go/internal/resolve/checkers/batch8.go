@@ -92,6 +92,8 @@ func functionalTypeParameterChecker(_ *Context, t *TypeRefNode, r *Reporter) {
 	}
 }
 
+var reflectionFactoryImplId = sema.ParseClassId("kotlin/reflect/jvm/internal/ReflectionFactoryImpl")
+
 // reflectionApiCallChecker is FirReflectionApiCallChecker.
 func reflectionApiCallChecker(ctx *Context, e *ExprNode, r *Reporter) {
 	callee, resolved, _, ok := calleeAndResolvedOf(e.Expr.Kind)
@@ -124,7 +126,7 @@ func reflectionApiCallChecker(ctx *Context, e *ExprNode, r *Reporter) {
 	if receiverType == 0 {
 		return
 	}
-	if _, ok := ctx.classLike(sema.ParseClassId("kotlin/reflect/jvm/internal/ReflectionFactoryImpl")); ok {
+	if _, ok := ctx.classLike(reflectionFactoryImplId); ok {
 		return
 	}
 	if pkg := ctx.File.Package.String(); pkg == "kotlin.reflect" || strings.HasPrefix(pkg, "kotlin.reflect.") {
