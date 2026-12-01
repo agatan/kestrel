@@ -324,8 +324,11 @@ func (s *ClassUseSiteMemberScope) ProcessCallablesByNameOnce(name sema.Name, p f
 	// ...) are not in the declared scope's names.
 	declared := false
 	if !cached {
-		s.declaredMemberScope.ProcessFunctionsByName(name, func(sema.CallableSymbol) { declared = true })
-		s.declaredMemberScope.ProcessPropertiesByName(name, func(sema.CallableSymbol) { declared = true })
+		hit := func(sema.CallableSymbol) { declared = true }
+		s.declaredMemberScope.ProcessFunctionsByName(name, hit)
+		if !declared {
+			s.declaredMemberScope.ProcessPropertiesByName(name, hit)
+		}
 	}
 	if cached || declared {
 		s.ProcessFunctionsByName(name, p)

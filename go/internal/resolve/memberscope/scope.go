@@ -207,35 +207,50 @@ type scopeSymbol struct {
 	s     sema.CallableSymbol
 }
 
-// doProcessAllOverridden is doProcessAllOverriddenCallables with a visited set of
-// (scope, symbol).
-func doProcessAllOverridden(scope TypeScope, kind OverriddenKind, s sema.CallableSymbol, processor func(sema.CallableSymbol, TypeScope) ProcessorAction,
-	visited map[scopeSymbol]struct{}) ProcessorAction {
-	k := scopeSymbol{scope, s}
-	if _, ok := visited[k]; ok {
-		return None
-	}
-	visited[k] = struct{}{}
-	return ProcessDirectOverriddenWithBaseScope(scope, kind, s, func(o sema.CallableSymbol, base TypeScope) ProcessorAction {
-		if processor(o, base).stop() {
+// overriddenWalk is doProcessAllOverriddenCallables with a visited set of (scope, symbol): one
+// object and one step closure for the whole walk instead of a map and a closure per level.
+// The visited sets are a handful of entries, so a list beats a map.
+type overriddenWalk struct {
+	kind      OverriddenKind
+	processor func(sema.CallableSymbol) ProcessorAction
+	visited   []scopeSymbol
+	step      func(sema.CallableSymbol, TypeScope) ProcessorAction
+}
+
+func newOverriddenWalk(kind OverriddenKind, processor func(sema.CallableSymbol) ProcessorAction) *overriddenWalk {
+	w := &overriddenWalk{kind: kind, processor: processor}
+	w.step = func(o sema.CallableSymbol, base TypeScope) ProcessorAction {
+		if w.processor(o).stop() {
 			return Stop
 		}
-		return doProcessAllOverridden(base, kind, o, processor, visited)
-	})
+		return w.walk(base, o)
+	}
+	return w
+}
+
+func (w *overriddenWalk) walk(scope TypeScope, s sema.CallableSymbol) ProcessorAction {
+	k := scopeSymbol{scope, s}
+	for _, v := range w.visited {
+		if v == k {
+			return None
+		}
+	}
+	w.visited = append(w.visited, k)
+	return ProcessDirectOverriddenWithBaseScope(scope, w.kind, s, w.step)
 }
 
 // ProcessAllOverridden is processOverriddenFunctions / processOverriddenProperties (requires
 // prewarm).
 func ProcessAllOverridden(scope TypeScope, kind OverriddenKind, s sema.CallableSymbol, processor func(sema.CallableSymbol) ProcessorAction) ProcessorAction {
-	return doProcessAllOverridden(scope, kind, s, func(x sema.CallableSymbol, _ TypeScope) ProcessorAction { return processor(x) }, map[scopeSymbol]struct{}{})
+	return newOverriddenWalk(kind, processor).walk(scope, s)
 }
 
 // ProcessAllOverriddenInScopes is List<FirTypeScope>.processOverriddenFunctions/Properties
 // (shared visited set).
 func ProcessAllOverriddenInScopes(scopes []TypeScope, kind OverriddenKind, s sema.CallableSymbol, processor func(sema.CallableSymbol) ProcessorAction) {
-	visited := map[scopeSymbol]struct{}{}
+	w := newOverriddenWalk(kind, processor)
 	for _, scope := range scopes {
-		if doProcessAllOverridden(scope, kind, s, func(x sema.CallableSymbol, _ TypeScope) ProcessorAction { return processor(x) }, visited).stop() {
+		if w.walk(scope, s).stop() {
 			return
 		}
 	}

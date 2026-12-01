@@ -55,16 +55,16 @@ func implementationMismatchChecker(ctx *Context, d *DeclNode, r *Reporter) {
 	}
 	scope := phase.ScopeSession(ctx.Session).UnsubstitutedScope(class)
 	out := &dedupDiagnostics{}
+	var functionsBuf, propertiesBuf memberscope.Callables
 	for _, name := range ctx.sortedCallableNames(scope) {
 		memberscope.Prewarm(scope, memberscope.OverriddenFunction, name)
 		memberscope.Prewarm(scope, memberscope.OverriddenProperty, name)
-		var functions, properties []sema.CallableSymbol
-		scope.ProcessFunctionsByName(name, func(f sema.CallableSymbol) { functions = append(functions, f) })
+		functions := functionsBuf.Functions(scope, name)
 		for _, f := range functions {
 			checkInheritanceClash(ctx, class, source, f, scope, out)
 			checkDifferentNamesForTheSameParameter(ctx, source, f, scope, out)
 		}
-		scope.ProcessPropertiesByName(name, func(p sema.CallableSymbol) { properties = append(properties, p) })
+		properties := propertiesBuf.Properties(scope, name)
 		for _, p := range properties {
 			checkInheritanceClash(ctx, class, source, p, scope, out)
 			checkValOverridesVar(ctx, source, p, scope, out)
@@ -303,6 +303,9 @@ func checkConflictingMembers(ctx *Context, d *DeclNode, class sema.ClassSymbol, 
 		if !memberscope.IsIntersectionOverride(p) {
 			all = append(all, p)
 		}
+	}
+	if len(all) < 2 {
+		return // a clash is two members of one group
 	}
 	type group struct {
 		key     signatureKey

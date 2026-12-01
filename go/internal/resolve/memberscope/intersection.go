@@ -23,6 +23,8 @@ type ResultOfIntersection struct {
 	mostSpecific       []MemberWithBaseScope
 	containsMultipleNS bool
 	once               sync.Once
+	// single backs OverriddenMembers of a result of one scope's member (no separate slice).
+	single [1]MemberWithBaseScope
 }
 
 // ChosenSymbol is chosenSymbol (the intersection override of a non-trivial result).
@@ -97,21 +99,24 @@ func (c *TypeIntersectionScopeContext) processClassifiersByNameWithSubstitution(
 
 // collectMembersGroupedByScope is collectMembersGroupedByScope.
 func (c *TypeIntersectionScopeContext) collectMembersGroupedByScope(name sema.Name, kind OverriddenKind) []scopeMembers {
+	// One buffer for all scopes; each group is a capped sub-slice of it (a later append that
+	// grows the buffer leaves earlier groups on the old array, unchanged).
 	var out []scopeMembers
-	for _, scope := range c.Scopes {
-		var ms []sema.CallableSymbol
-		add := func(s sema.CallableSymbol) {
-			if s.Kind() != sema.CallableConstructor {
-				ms = append(ms, s)
-			}
+	var ms []sema.CallableSymbol
+	add := func(s sema.CallableSymbol) {
+		if s.Kind() != sema.CallableConstructor {
+			ms = append(ms, s)
 		}
+	}
+	for _, scope := range c.Scopes {
+		start := len(ms)
 		if kind == OverriddenFunction {
 			scope.ProcessFunctionsByName(name, add)
 		} else {
 			scope.ProcessPropertiesByName(name, add)
 		}
-		if len(ms) > 0 {
-			out = append(out, scopeMembers{scope, ms})
+		if len(ms) > start {
+			out = append(out, scopeMembers{scope, ms[start:len(ms):len(ms)]})
 		}
 	}
 	return out
@@ -128,9 +133,16 @@ func (c *TypeIntersectionScopeContext) convertGroupedCallablesToIntersectionResu
 		return nil
 	}
 	if len(byScope) == 1 {
-		var out []*ResultOfIntersection
-		for _, m := range byScope[0].members {
-			out = append(out, &ResultOfIntersection{chosen: m, OverriddenMembers: []MemberWithBaseScope{{m, byScope[0].scope}}, ScopeOfChosen: byScope[0].scope})
+		// One allocation for all results, each with its member inline.
+		members, scope := byScope[0].members, byScope[0].scope
+		results := make([]ResultOfIntersection, len(members))
+		out := make([]*ResultOfIntersection, len(members))
+		for i, m := range members {
+			r := &results[i]
+			r.chosen, r.ScopeOfChosen = m, scope
+			r.single[0] = MemberWithBaseScope{m, scope}
+			r.OverriddenMembers = r.single[:]
+			out[i] = r
 		}
 		return out
 	}

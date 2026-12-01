@@ -135,16 +135,18 @@ func propertyHidesJavaFieldChecker(ctx *Context, d *DeclNode, r *Reporter) {
 		names = append(names, n)
 	}
 	sort.Slice(names, func(i, j int) bool { return names[i].String() < names[j].String() })
+	var properties, fields []sema.CallableSymbol
+	split := func(p sema.CallableSymbol) {
+		switch p.Kind() {
+		case sema.CallableProperty:
+			properties = append(properties, p)
+		case sema.CallableField:
+			fields = append(fields, p)
+		}
+	}
 	for _, name := range names {
-		var properties, fields []sema.CallableSymbol
-		scope.ProcessPropertiesByName(name, func(p sema.CallableSymbol) {
-			switch p.Kind() {
-			case sema.CallableProperty:
-				properties = append(properties, p)
-			case sema.CallableField:
-				fields = append(fields, p)
-			}
-		})
+		properties, fields = properties[:0], fields[:0]
+		scope.ProcessPropertiesByName(name, split)
 		for _, property := range properties {
 			if memberscope.ContainingClassLookupTag(property) != class.ClassId() || !property.Data().Origin.IsSource() {
 				continue
