@@ -34,6 +34,9 @@ type towerContext struct {
 	containingSet       bool
 	// freeCollector is the reusable callable collector of scope levels (nil while taken).
 	freeCollector *callableCollector
+	// freeClassifiers is the reusable classifier collector of constructor lookups (nil while
+	// taken).
+	freeClassifiers *classifierCollector
 }
 
 type implicitQualifier struct {
@@ -168,6 +171,9 @@ const (
 	// stepImplicitReceiverBlock is processCandidatesWithGivenImplicitReceiverAsValue (expanded when
 	// reached).
 	stepImplicitReceiverBlock
+	// stepImplicitReceiverRest: the remaining levels of an implicit receiver block from position
+	// next (value: the receiver as a value), generated one at a time like stepNoReceiverRest.
+	stepImplicitReceiverRest
 	// stepNoReceiverRest: the remaining steps of runResolverForNoReceiver from position next of its
 	// enumeration (generated one at a time: most calls stop at an early level).
 	stepNoReceiverRest
@@ -190,8 +196,9 @@ type step struct {
 	guard                guardKind
 	guardScope           scopeKey
 	guardDepth           uint32
-	// stepImplicitReceiverBlock.
+	// stepImplicitReceiverBlock and stepImplicitReceiverRest.
 	receiver *towerdata.ImplicitValue
+	value    *receiverValue
 	depth    int
 	// stepNoReceiverRest.
 	next           int
@@ -211,6 +218,7 @@ type towerTask struct {
 	interceptInvokeReceiver bool
 	onSuccessfulLevel       *invokeReceiverMode
 	steps                   []step
+	stepsBuf                *[]step // the stepStacks entry steps came from
 	running                 bool
 	names                   *towerDataElementsForName
 	emptyScopes             []scopeKey
@@ -322,8 +330,6 @@ type towerResolver struct {
 	// ends (call resolution builds them for every call: allocating them anew was a fifth of
 	// the bytes a `ktrs check` allocates).
 	tasks []*towerTask
-	// scratch is the buffer of implicitReceiverBlockSteps.
-	scratch []step
 }
 
 // stepStacks are reusable step stacks of tower tasks (empty, with capacity).
@@ -334,16 +340,12 @@ func (r *towerResolver) release() {
 	for _, t := range r.tasks {
 		steps := t.steps[:cap(t.steps)]
 		clear(steps)
-		buf := steps[:0]
+		*t.stepsBuf = steps[:0]
 		t.steps = nil
-		stepStacks.Put(&buf)
+		stepStacks.Put(t.stepsBuf)
+		t.stepsBuf = nil
 	}
 	r.tasks = nil
-	if r.scratch != nil {
-		buf := r.scratch[:0]
-		r.scratch = nil
-		stepStacks.Put(&buf)
-	}
 }
 
 func (r *towerResolver) shouldStopAt(g TowerGroup) bool { return r.collector.ShouldStopAtTheGroup(g) }
@@ -388,9 +390,15 @@ func (r *towerResolver) resume(t *towerTask, resumed bool) {
 				t.pushFront(next, rest)
 			}
 		case stepImplicitReceiverBlock:
-			r.scratch = implicitReceiverBlockSteps(r.scratch[:0], r.ctx.h, t.names, s.receiver, s.depth, s.group, s.info, s.skipSynthetics)
-			t.pushFront(r.scratch...)
-			clear(r.scratch)
+			rest := s
+			rest.kind, rest.value, rest.next = stepImplicitReceiverRest, implicitReceiver(s.receiver), 0
+			t.pushFront(rest)
+		case stepImplicitReceiverRest:
+			if next, after, ok := implicitReceiverBlockStep(r.ctx.h, t.names, &s); ok {
+				rest := s
+				rest.next = after
+				t.pushFront(next, rest)
+			}
 		case stepLevel:
 			pass := true
 			switch s.guard {
@@ -476,7 +484,8 @@ func (r *towerResolver) onSuccessfulLevel(t *towerTask, group TowerGroup) {
 
 func (r *towerResolver) newTask(collector *CandidateCollector, factory *CandidateFactory, name sema.Name) *towerTask {
 	t := &towerTask{collector: collector, factory: factory, names: newTowerDataElementsForName(name, r.ctx.h.TowerDataContext())}
-	t.steps = (*stepStacks.Get().(*[]step))[:0]
+	t.stepsBuf = stepStacks.Get().(*[]step)
+	t.steps = (*t.stepsBuf)[:0]
 	r.tasks = append(r.tasks, t)
 	return t
 }
@@ -814,40 +823,55 @@ func noReceiverStep(n *towerDataElementsForName, from int, info *CallInfo, skipS
 	}
 }
 
-// implicitReceiverBlockSteps is processCandidatesWithGivenImplicitReceiverAsValue.
-// The steps are appended to buf.
-func implicitReceiverBlockSteps(buf []step, h Host, n *towerDataElementsForName, receiver *towerdata.ImplicitValue, depth int, parent TowerGroup, info *CallInfo, skipSynthetics bool) []step {
-	steps := buf
-	value := implicitReceiver(receiver)
+// implicitReceiverBlockStep is the level of processCandidatesWithGivenImplicitReceiverAsValue at
+// position b.next of block b (receiver b.receiver as b.value at b.depth, parent group b.group),
+// and the position after it; false past the last. In order: the hides-members levels of the
+// imports, the receiver's members, the local scopes, then per non-local element its scope and its
+// implicit receiver. Most calls stop at an early level, so the levels are made when reached.
+func implicitReceiverBlockStep(h Host, n *towerDataElementsForName, b *step) (step, int, bool) {
+	info, parent, value, i := b.info, b.group, b.value, b.next
+	hides := 0
 	if info.CallKind == KindFunction && isHidesMembersName(info.Name) {
-		for i, scope := range h.FileImportsScope() {
-			steps = append(steps, levelStep(parent.TopPrioritized(i), hidesMembersLevel(scope, value), info, NoExplicitReceiver))
+		imports := h.FileImportsScope()
+		if i < len(imports) {
+			return levelStep(parent.TopPrioritized(i), hidesMembersLevel(imports[i], value), info, NoExplicitReceiver), i + 1, true
 		}
+		hides = len(imports)
 	}
-	s := levelStep(parent.Member(), memberLevel(value, nil, skipSynthetics), info, NoExplicitReceiver)
-	s.onEmpty, s.onEmptyDepth = onEmptyAddEmptyImplicitReceiver, uint32(depth)
-	steps = append(steps, s)
-	for i, l := range n.locals {
-		key := scopeKey{index: uint32(l.index)}
-		s := levelStep(parent.Local(l.index), scopeLevel(localLevelScope(i), value), info, NoExplicitReceiver)
+	p := i - hides
+	if p == 0 {
+		s := levelStep(parent.Member(), memberLevel(value, nil, b.skipSynthetics), info, NoExplicitReceiver)
+		s.onEmpty, s.onEmptyDepth = onEmptyAddEmptyImplicitReceiver, uint32(b.depth)
+		return s, i + 1, true
+	}
+	if l := p - 1; l < len(n.locals) {
+		key := scopeKey{index: uint32(n.locals[l].index)}
+		s := levelStep(parent.Local(n.locals[l].index), scopeLevel(localLevelScope(l), value), info, NoExplicitReceiver)
 		s.onEmpty, s.onEmptyScope, s.guard, s.guardScope = onEmptyAddEmptyScope, key, guardScopeNotEmpty, key
-		steps = append(steps, s)
+		return s, i + 1, true
 	}
-	for d := range len(n.nonLocalOuterFirst) {
-		lexical := n.nonLocal(d)
-		if !lexical.IsLocal && lexical.Scope.Kind != 0 {
-			key := scopeKey{nonLocal: true, index: uint32(d)}
-			s := levelStep(parent.NonLocal(d), scopeLevel(nonLocalLevelScope(d), value), info, NoExplicitReceiver)
-			s.onEmpty, s.onEmptyScope, s.guard, s.guardScope = onEmptyAddEmptyScope, key, guardScopeNotEmpty, key
-			steps = append(steps, s)
+	for {
+		j := p - 1 - len(n.locals)
+		d := j / 2
+		if d >= len(n.nonLocalOuterFirst) {
+			return step{}, 0, false
 		}
-		if r := lexical.ImplicitReceiver; r != nil {
+		lexical := n.nonLocal(d)
+		if j%2 == 0 {
+			if !lexical.IsLocal && lexical.Scope.Kind != 0 {
+				key := scopeKey{nonLocal: true, index: uint32(d)}
+				s := levelStep(parent.NonLocal(d), scopeLevel(nonLocalLevelScope(d), value), info, NoExplicitReceiver)
+				s.onEmpty, s.onEmptyScope, s.guard, s.guardScope = onEmptyAddEmptyScope, key, guardScopeNotEmpty, key
+				return s, i + 1, true
+			}
+		} else if r := lexical.ImplicitReceiver; r != nil {
 			s := levelStep(parent.Implicit(d), memberLevel(implicitReceiver(r), value, false), info, NoExplicitReceiver)
 			s.guard, s.guardDepth = guardImplicitReceiverNotEmpty, uint32(d)
-			steps = append(steps, s)
+			return s, i + 1, true
 		}
+		i++
+		p++
 	}
-	return steps
 }
 
 // runResolverForQualifierReceiver is runResolverForQualifierReceiver.
@@ -939,7 +963,7 @@ func RunResolver(h Host, info *CallInfo, collector *CandidateCollector, factory 
 	if factory == nil {
 		factory = NewCandidateFactory(h, info)
 	}
-	r := towerResolver{ctx: &towerContext{h: h}, collector: collector, scratch: (*stepStacks.Get().(*[]step))[:0]}
+	r := towerResolver{ctx: &towerContext{h: h}, collector: collector}
 	r.enqueueResolutionTasks(info, factory)
 	r.runTasks()
 	r.release()

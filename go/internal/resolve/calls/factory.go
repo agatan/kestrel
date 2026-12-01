@@ -153,25 +153,36 @@ func setSessionBase(h Host, f *CandidateFactory, c *Candidate, withPCLA bool) {
 	if f.baseSystem.CurrentStorage().UsesOuterCS {
 		return
 	}
-	c.SetSessionBase(func() *inference.Storage {
-		is := h.InferenceSession()
-		if is == nil {
+	if c.system != nil {
+		panic("calls: system already created")
+	}
+	c.sessionHost, c.sessionWithPCLA = h, withPCLA
+}
+
+// sessionBase is baseConstraintStorageForCandidate of the inference session current now (nil:
+// none, or no session base was set).
+func (c *Candidate) sessionBase() *inference.Storage {
+	h := c.sessionHost
+	if h == nil {
+		return nil
+	}
+	is := h.InferenceSession()
+	if is == nil {
+		return nil
+	}
+	switch {
+	case is.PCLA != nil:
+		if !c.sessionWithPCLA || is.PCLA.MightBeAnalyzedAndCompletedIndependently(h, c) {
 			return nil
 		}
-		switch {
-		case is.PCLA != nil:
-			if !withPCLA || is.PCLA.MightBeAnalyzedAndCompletedIndependently(h, c) {
-				return nil
-			}
-			return is.PCLA.CommonSystem().CurrentStorage()
-		case is.Delegate != nil:
-			if !is.Delegate.BaseForCandidate(c) {
-				return nil
-			}
-			return is.Delegate.CurrentStorage()
+		return is.PCLA.CommonSystem().CurrentStorage()
+	case is.Delegate != nil:
+		if !is.Delegate.BaseForCandidate(c) {
+			return nil
 		}
-		return nil
-	})
+		return is.Delegate.CurrentStorage()
+	}
+	return nil
 }
 
 // CreateErrorCandidate is createErrorCandidate(callInfo, diagnostic).

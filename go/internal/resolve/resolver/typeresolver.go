@@ -1113,6 +1113,12 @@ func (c *ClassCandidateCollector[T]) Process(r *Resolver, session sema.SessionId
 	c.candidates = append(c.candidates, classCandidate[T]{class, payload})
 }
 
+// Reset empties the collector for reuse (keeping its capacity).
+func (c *ClassCandidateCollector[T]) Reset() {
+	clear(c.candidates)
+	*c = ClassCandidateCollector[T]{candidates: c.candidates[:0]}
+}
+
 // Single is getResult().resolvedCandidateOrNull(): the single candidate of the best
 // applicability; false when there is none or they are ambiguous.
 func (c *ClassCandidateCollector[T]) Single() (sema.ClassSymbol, T, bool) {

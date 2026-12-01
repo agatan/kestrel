@@ -415,9 +415,11 @@ type Candidate struct {
 	ExplicitReceiverKind   ExplicitReceiverKind
 	baseSystem             *inference.System
 	system                 *inference.System
-	// sessionBase is baseConstraintStorageForCandidate of the inference session, evaluated
-	// when the system is created (nil: no session base).
-	sessionBase func() *inference.Storage
+	// sessionHost, when set, is the host whose inference session the system asks for
+	// baseConstraintStorageForCandidate when it is created (sessionBase); sessionWithPCLA: a
+	// PCLA session's common system may be that base.
+	sessionHost     Host
+	sessionWithPCLA bool
 	// CallInfo is shared with the other candidates of the call.
 	CallInfo                                *CallInfo
 	OriginScope                             OriginScope
@@ -500,11 +502,8 @@ func (c *Candidate) System() *inference.System {
 	if c.system == nil {
 		// The system is created on first use (the lazy Candidate.system): the inference session
 		// is asked for its base storage then.
-		var base *inference.Storage
-		if c.sessionBase != nil {
-			base = c.sessionBase()
-			c.sessionBase = nil
-		}
+		base := c.sessionBase()
+		c.sessionHost = nil
 		s := c.Session.Inference.NewSystem()
 		if base != nil {
 			s.SetBaseSystem(base)
@@ -515,15 +514,6 @@ func (c *Candidate) System() *inference.System {
 		c.system = s
 	}
 	return c.system
-}
-
-// SetSessionBase sets baseConstraintStorageForCandidate of the inference session (base
-// returns nil when the candidate does not use the session's system).
-func (c *Candidate) SetSessionBase(base func() *inference.Storage) {
-	if c.system != nil {
-		panic("calls: system already created")
-	}
-	c.sessionBase = base
 }
 
 // SystemInitialized is systemInitialized.

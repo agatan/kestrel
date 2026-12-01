@@ -381,24 +381,54 @@ func processClassifiersByName(t *towerContext, scope *towerdata.Scope, name sema
 	}
 }
 
+// classifierCollector collects the classifiers whose constructors a scope level offers
+// (FirTypeCandidateCollector); its processor is created once per context.
+type classifierCollector struct {
+	t          *towerContext
+	filter     constructorFilter
+	containing []sema.ClassSymbol
+	collector  resolver.ClassCandidateCollector[*memberscope.Substitutor]
+	process    func(memberscope.ClassifierSymbol, *memberscope.Substitutor)
+}
+
+// takeClassifierCollector takes the classifier collector of the context (a nested level gets its
+// own); give it back with releaseClassifierCollector.
+func (t *towerContext) takeClassifierCollector(filter constructorFilter) *classifierCollector {
+	cc := t.freeClassifiers
+	if cc == nil {
+		cc = &classifierCollector{t: t}
+		cc.process = func(c memberscope.ClassifierSymbol, sub *memberscope.Substitutor) {
+			ss := cc.t.h.Session()
+			if c.Class == 0 || !cc.filter.accepts(ss.Resolver.IsInner(c.Class)) {
+				return
+			}
+			cc.collector.Process(ss.Resolver, ss.SessionId, cc.t.h.File(), cc.containing, c.Class, sub)
+		}
+	}
+	t.freeClassifiers = nil
+	cc.filter, cc.containing = filter, t.containingClasses()
+	return cc
+}
+
+func (t *towerContext) releaseClassifierCollector(cc *classifierCollector) {
+	cc.collector.Reset()
+	cc.containing = nil
+	t.freeClassifiers = cc
+}
+
 // processConstructorsByName is processConstructorsByName: constructors of the matching
 // classifier, substituted by the substitutor the scope attaches to it. getFirstClassifierOrNull
 // (FirTypeCandidateCollector): the classifier of the best applicability; when two differ the
 // scope offers no constructor at all.
 func processConstructorsByName(t *towerContext, scope *towerdata.Scope, info *CallInfo, filter constructorFilter, f func(sema.CallableSymbol)) {
-	var collector resolver.ClassCandidateCollector[*memberscope.Substitutor]
-	ss := t.h.Session()
-	containing := t.containingClasses()
-	processClassifiersByName(t, scope, info.Name, func(c memberscope.ClassifierSymbol, sub *memberscope.Substitutor) {
-		if c.Class == 0 || !filter.accepts(ss.Resolver.IsInner(c.Class)) {
-			return
-		}
-		collector.Process(ss.Resolver, ss.SessionId, t.h.File(), containing, c.Class, sub)
-	})
-	matched, sub, ok := collector.Single()
+	cc := t.takeClassifierCollector(filter)
+	processClassifiersByName(t, scope, info.Name, cc.process)
+	matched, sub, ok := cc.collector.Single()
+	t.releaseClassifierCollector(cc)
 	if !ok {
 		return
 	}
+	ss := t.h.Session()
 	class, ok := fullyExpandedClass(t.h, matched)
 	if !ok || class.Data().Like.Tag != sema.LikeClass {
 		return
