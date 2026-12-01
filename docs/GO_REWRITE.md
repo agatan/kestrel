@@ -2304,6 +2304,57 @@ the idle header windows (overlap the untyped lint rules), the typed lint's re-ch
 settings-dependent files (3% of Exposed CPU, at the end of the run: rerun only the checkers that
 read a setting), and the TYPES-phase rendering race of item 2.
 
+## "Faster than Rust", part 4 (Phase 13 part 4): waiting workers and the tower
+
+**Review fixes of part 3 first** (separate commits). The type resolver's diagnostics
+(WRONG_NUMBER_OF_TYPE_ARGUMENTS, INVISIBLE_REFERENCE, OVERLOAD_RESOLUTION_AMBIGUITY) rendered
+their class, callable or type parameter when reported, so in the parallel TYPES phase the
+bounds of another file's type parameters showed only if that file's walk had run: they now
+carry deferred renderings (the R24 tokens extended to classes and type parameters), expanded
+when the sink's diagnostics are taken or a file's are collected, after every bound is published
+(as kotlinc renders at report time). The order then changes no text, so all header phases take
+the largest files first again. The argument pre-check skips `kotlin.NonError` parameters (the
+subtype checker accepts any non-error class there by a special rule), and the pre-check state
+(rejected candidates, supertype classes) is dropped when a resolution ends.
+
+**Idle cores: who waits.** `KTRS_TRACE=<file>` writes a Go execution trace; `go tool trace
+-pprof=sync` showed the header phases' idle workers blocked on single-flight loads of shared
+library data: a classpath's package index (147-245 ms of summed waiting), the parts of the
+default-import packages and other library class files (`onceMap`, 79-290 ms), roots being opened
+(85 ms on the pilot) and a module's Java source index (70 ms on komga, built sequentially inside
+its `sync.Once`). The single-thread scaling agreed: imports and supertypes stopped at about
+20 ms from 4 threads on. Now the library providers of each distinct classpath are created
+before the sources are parsed, and a background goroutine loads those indexes and default-import
+package parts into the process-wide caches while the parser runs (nothing is reported there; a
+load error is still reported by the access that needs it), the Java source index is built in the
+background as soon as its provider exists, and its scan reads and lexes the files in parallel
+(pure work, safe inside the `Once`) and merges them in file order. Imports phase pilot 19 -> 3
+ms, Exposed 35 -> 3 ms, komga 23 -> 6 ms; supertypes -30-50%.
+
+**The tower, measured.** Single-threaded on Exposed the tower without candidate processing is
+17% of the run, but the step machinery itself (task loop, step copies and their write barriers)
+is about 5%: the rest is first-time construction the tower triggers (use-site member scopes,
+library class loading, Java member building, default-import lookups), each 1.2-2x Rust. Running
+a level step from its stack slot instead of a copy changed nothing measurable (kept: it removes
+a 184-byte copy per level, with a guard against pushes meanwhile). Java member building is 11.5%
+of komga's CPU, mostly type interning; argument-less Java class types (three interned types per
+parameter) are memoized per class process-wide (about 1%).
+
+| Cold `ktrs check`, 5 interleaved rounds, medians (machine load 4-6) | Rust | Before (bbc7a75e) | After (67c9a764) | After, `GOGC=200` (reference) |
+|---|---|---|---|---|
+| pilot wall / CPU / RSS | 0.36 s / 3.39 s / 679 MB | 0.51 s / 5.02 s / 1,214 MB | **0.49 s / 5.01 s / 1,201 MB** | 0.45 s / 4.59 s / 1,402 MB |
+| pilot allocated / objects / GC cycles | | 2,704 MB / 27.2M / 17 | **2,721 MB / 27.2M / 17** | |
+| Exposed wall / CPU / RSS | 0.49 s / 5.00 s / 894 MB | 0.81 s / 8.48 s / 1,884 MB | **0.77 s / 8.51 s / 1,848 MB** | 0.73 s / 7.89 s / 2,248 MB |
+| Exposed allocated / objects / GC cycles | | 4,625 MB / 52.5M / 18 | **4,607 MB / 52.5M / 18** | |
+| komga wall / CPU / RSS | 0.42 s / 3.78 s / 682 MB | 0.54 s / 5.32 s / 1,293 MB | **0.51 s / 5.20 s / 1,240 MB** | 0.48 s / 4.83 s / 1,572 MB |
+| komga allocated / objects / GC cycles | | 3,468 MB / 28.7M / 19 | **3,375 MB / 28.3M / 20** | |
+
+Wall time -4% (pilot), -5% (Exposed), -6% (komga) at the same CPU: the gain is waiting removed,
+not work. Rust is still 1.36x / 1.57x / 1.21x faster (from part 3's 1.43x / 1.65x / 1.29x). What
+is left is CPU work, spread: body resolution 1.5x Rust single-threaded, the first-time
+construction of member scopes and library classes 1.2-2x, the implicit-types barrier (dips to
+3 cores for about 10 ms on komga), and the lint's re-check of settings-dependent files.
+
 ## Phase 5 (next): name resolution, type checker, and R3
 
 1. Port the rest of `ktrs_resolve` and `ktrs_semantic` on the HIR: part 2 is the Java facade
