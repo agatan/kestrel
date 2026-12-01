@@ -2080,6 +2080,66 @@ pointer-heavy data that every GC cycle marks (HIR expressions as interfaces, res
 CFG flows), and integer-keyed open-addressing tables for the hottest Go maps (member scope
 caches, the generic interners).
 
+## Phase 12, part 3 result: allocation structure of call resolution
+
+Part 2's review fixes first (a pooled injector is reset entirely, transaction order checked
+before any change, read-only contracts stated). Then the three levers the Instruments profile
+names (GC 20%, allocation 14%, Go maps 8% of a single-threaded check), measured with the new
+`KTRS_MEMSTATS=1` (exact allocated bytes, objects and GC cycles at exit; the sampled heap profile
+undercounts large chunk allocations by up to 25%):
+
+- Candidate systems: a constraint storage lives inside its system (one 512-byte object instead
+  of 160 + 448 bytes), and shrinks from 432 to 336 bytes (ordered sets without a values slice;
+  the built functional types of postponed arguments allocated on first use).
+- Candidates: the fields of callable references, error candidates, argument conversions and
+  PCLA move to extras allocated on first write; a candidate is 416 bytes (was 536, a 576-byte
+  object).
+- Java sessions keep their Java type context (boxing the env allocated on every call, 266k
+  times on the pilot).
+- Tower resolution: callable collectors (with bound processors) pooled across resolutions,
+  small empty-scope lists and traversal buffers inline, `FqName.Concat` without a segment slice.
+- `default.pgo` re-checked with this part's workloads: no gain (pilot equal, Exposed 0.89 vs
+  0.90 s), the Part 1 profile kept.
+
+Rust = release build; Go Part 1 = d687ddb4, Part 2 = 23ce1a63, Part 3 = this part (each built
+with the `KTRS_MEMSTATS` patch, which costs nothing when unset). Interleaved, 4 rounds, medians,
+JDK 21, Apple M6, 12 cores, machine load 4.6-6.7. Allocations: one run with `KTRS_MEMSTATS=1`.
+
+| Cold `ktrs check` | Rust | Go Part 1 | Go Part 2 | Go Part 3 |
+|---|---|---|---|---|
+| pilot wall / CPU / RSS | 0.35 s / 3.38 s / 676 MB | 0.65 s / 6.36 s / 1,216 MB | 0.61 s / 6.03 s / 1,216 MB | **0.60 s / 5.95 s / 1,232 MB** |
+| pilot allocated (objects, GC cycles) | | 3,400 MB (36.8M, 19) | 3,197 MB (34.4M, 19) | **3,085 MB (32.0M, 17)** |
+| Exposed wall / CPU / RSS | 0.49 s / 5.00 s / 895 MB | 0.94 s / 9.66 s / 1,844 MB | 0.91 s / 9.31 s / 1,832 MB | **0.89 s / 9.25 s / 1,806 MB** |
+| Exposed allocated | | 5,222 MB (64.8M, 20) | 4,919 MB (61.3M, 20) | **4,813 MB (57.8M, 20)** |
+| komga wall / CPU / RSS | 0.42 s / 3.80 s / 686 MB | 0.73 s / 7.41 s / 1,328 MB | 0.69 s / 6.86 s / 1,256 MB | **0.68 s / 6.87 s / 1,236 MB** |
+| komga allocated | | 4,223 MB (38.5M, 23) | 3,944 MB (35.7M, 21) | **3,830 MB (33.4M, 22)** |
+
+Since Part 1: cold wall -6 to -8%, allocated objects -11 to -13%, bytes -8 to -9%; Go is 1.7-1.8x
+Rust cold (1.6x on komga).
+
+**What parity would take.** No single structure dominates any of the three levers:
+
+- Allocation: the largest object sites are each 1-3% of 32M objects (argument atoms, systems,
+  initial constraints, flow snapshots, substitutors, data-flow variables, tasks, candidates), a
+  flat tail over calls, inference, DFA, the Java facade and the type system. Shrinking or
+  pooling one buys about 1% of CPU. Candidates and systems cannot be pooled: a transformer keeps
+  every candidate of its body (`CallState.Candidates`, referenced by id from the HIR) and
+  postponed atoms reach them, so their lifetime is the body's.
+- GC: the live heap at the end of a pilot check is ~585 MB, of which ~130 MB is already
+  pointer-free (type table, syntax trees, interner tables); the rest is spread over HIR (~60 MB),
+  Java members, library and Java models, retained candidates and systems, scope caches, each
+  a few percent. Mark work follows allocation volume (cycles) times this pointer-dense live heap.
+- Maps: the hottest are the generic interner, member scope caches, the body's per-expression
+  call state and library memos, each well under 1% of CPU; dense symbol-indexed tables would
+  cost one chunk directory per map and session (hundreds of MB on 69 sessions), and type-keyed
+  ones are sparse over ~2.9M types.
+
+Closing the remaining 1.7x is a change of memory model, not a set of fixes: index-based,
+pointer-free arenas per body for atoms, candidates, constraints and flows (as the Rust port's
+ownership gives for free), freed or reused when the body is published, with HIR and resolved
+bodies stored as flat arrays. That rewrite spans calls, inference, body and DFA (about 51,000
+lines) and is a project of its own.
+
 ## Phase 5 (next): name resolution, type checker, and R3
 
 1. Port the rest of `ktrs_resolve` and `ktrs_semantic` on the HIR: part 2 is the Java facade
