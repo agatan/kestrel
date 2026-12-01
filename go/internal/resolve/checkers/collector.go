@@ -225,7 +225,6 @@ type callLog struct {
 	dependent bool
 	// unattributed: a settings-dependent branch was taken outside a checker call.
 	unattributed bool
-	before       int
 	// diagnostics are the calls of the reported diagnostics, in order.
 	diagnostics   []int32
 	dependentRuns []int32
