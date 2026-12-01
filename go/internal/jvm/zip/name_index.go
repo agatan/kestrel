@@ -42,6 +42,13 @@ type rankedSlot struct {
 const MaxNameBytes = math.MaxUint32
 
 // AddFile adds a file; it fails when the names would exceed MaxNameBytes.
+// Grow reserves room for files more files whose names total nameBytes bytes.
+func (b *NameIndexBuilder) Grow(nameBytes, files int) {
+	b.names.Grow(nameBytes)
+	b.slots = slices.Grow(b.slots, files)
+}
+
+// AddFile adds a file; name is copied (it may be a view of the archive's bytes).
 func (b *NameIndexBuilder) AddFile(name string, payload, rank uint32) error {
 	if uint64(b.names.Len())+uint64(len(name)) > MaxNameBytes {
 		return errors.New("name index: names exceed 4 GiB")

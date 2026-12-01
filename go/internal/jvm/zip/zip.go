@@ -24,6 +24,7 @@ import (
 	"strings"
 	"syscall"
 	"unicode/utf8"
+	"unsafe"
 )
 
 // DefaultRelease is the JDK release multi-release jars are read for.
@@ -172,12 +173,18 @@ func FromBytes(path string, data []byte, release uint32) (*Archive, error) {
 		}
 	}
 	var b NameIndexBuilder
+	nameBytes := 0
+	for _, r := range names {
+		nameBytes += int(r.end - r.start)
+	}
+	b.Grow(nameBytes, len(names))
 	for i, r := range names {
-		name := string(data[r.start:r.end])
 		if r.isDir {
-			b.AddDir(name)
+			b.AddDir(string(data[r.start:r.end])) // kept: a copy
 			continue
 		}
+		// A view of the archive's bytes: AddFile copies it and nothing else keeps it.
+		name := unsafe.String(unsafe.SliceData(data[r.start:r.end]), r.end-r.start)
 		if err := b.AddFile(name, uint32(i), 0); err != nil {
 			return nil, a.malformed(err.Error())
 		}
