@@ -127,6 +127,16 @@ func LanguageVersionSettingsOf(s *project.LanguageSettings) (resolver.LanguageVe
 			return r, fmt.Errorf("unsupported return value checker mode %q", *s.ReturnValueChecker)
 		}
 	}
+	if s.JvmTarget != nil {
+		// The Gradle model gives JvmTarget enum names (JVM_1_8, JVM_21).
+		target := *s.JvmTarget
+		if rest, ok := strings.CutPrefix(target, "JVM_"); ok {
+			target = strings.ReplaceAll(rest, "_", ".")
+		}
+		if r.JvmTargetMajor, err = resolver.ParseJvmTarget(target); err != nil {
+			return r, err
+		}
+	}
 	if s.LanguageVersion != nil {
 		if r.LanguageVersion, err = resolver.ParseLanguageVersion(*s.LanguageVersion); err != nil {
 			return r, err

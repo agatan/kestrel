@@ -30,3 +30,31 @@ func TestReturnValueCheckerEnablesUnnamedLocalVariables(t *testing.T) {
 		}
 	}
 }
+
+// R109: the JVM target of a compilation, from the compiler value or the Gradle enum name; none
+// leaves it unknown (no INLINE_FROM_HIGHER_PLATFORM check).
+func TestJvmTargetOfProject(t *testing.T) {
+	for _, tc := range []struct {
+		target *string
+		want   uint16
+	}{
+		{nil, 0},
+		{ptr("1.8"), 52},
+		{ptr("JVM_1_8"), 52},
+		{ptr("17"), 61},
+		{ptr("JVM_21"), 65},
+	} {
+		s, err := LanguageVersionSettingsOf(&project.LanguageSettings{JvmTarget: tc.target})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s.JvmTargetMajor != tc.want {
+			t.Errorf("%v: %d, want %d", tc.target, s.JvmTargetMajor, tc.want)
+		}
+	}
+	if _, err := LanguageVersionSettingsOf(&project.LanguageSettings{JvmTarget: ptr("JVM_X")}); err == nil {
+		t.Errorf("JVM_X: no error")
+	}
+}
+
+func ptr(s string) *string { return &s }

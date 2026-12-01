@@ -130,6 +130,7 @@ byte for byte. Without the flag, the Go port behaves like kotlinc.
 | R106 | A Java member overriding a Kotlin member whose implicit return type is not computed yet is enhanced without it (stays flexible) | FirSignatureEnhancement defers the return type (DeferredCallableCopyReturnType, ReturnPossiblyDeferred): computed from the overridden return types through the CallableCopyTypeCalculator when needed (calls, override checks via tryCalculateReturnType, the synthetic property of a deferred getter); the return type enhanced for warnings of such a member is not recorded | `TestConformanceFixCases` (`javaOverrideOfImplicitType.kt`), `TestFixedConformanceLines` (`kjkImplicitReturnType.kt`) |
 | R107 | A call with arguments whose system already had a contradiction from CreateFreshTypeVariableSubstitutorStage stays applicable (the Rust port's `contradiction_is_already_reported`) | CheckArguments yields InapplicableCandidate whenever the system has a contradiction and the call has arguments: an explicit type argument against a declared bound (`Collections.max<Any>(l)`) is INAPPLICABLE_CANDIDATE with UPPER_BOUND_VIOLATED | `TestExplicitTypeArgumentBoundContradiction`, `TestConformanceFixCases` (`explicitTypeArgumentBoundContradiction.kt`) |
 | R108 | A redeclared nested class is found by its ClassId, so names and types resolve to the first declaration | FirNestedClassifierScopeImpl.classIndex keeps the last declaration of a name (ClassMembers.ClassifierSymbols), and the type resolver binds the resolved class to the type's lookup tag (bindSymbolToLookupTag; the BoundClass attribute, outside type equality) where it is not the provider's class of the ClassId: toSymbol of such a type (supertype checks, the delegating constructor call and its outer type) gives the redeclared class | `TestConformanceFixCases` (`redeclaredNestedClass.kt`), `TestRedeclaredNestedClassSuperCall`, `TestFixedConformanceLines` (`innerInsideNestedSealed.kt`) |
+| R109 | The dependency modules of multi-module tests are source dependencies | kotlinc's runner (DependencyKind.Binary) compiles them through the JVM backend: the harness compiles them with kotlinc 2.4.21 and javac (scripts/ci/build_kotlin_test_modules.sh, a cache keyed by sources, arguments and classpath) and gives each module its direct dependencies' classes (MemoryModule.Classpath; per-module JVM_TARGET). Binary dependencies need: INLINE_FROM_HIGHER_PLATFORM (FirJvmInlineTargetQualifiedAccessChecker; class file versions, the module's JVM target, also from the Gradle model), isDataClassCopy/primaryConstructorIfAny of deserialized classes, and the supertype loop check through classes of other sessions | `TestConformanceFixCases` (`binaryDataClassCopy.kt`, `binarySupertypeLoop.kt`, `binaryInlineTarget.kt`), `TestJvmTargetOfProject`, `TestFixedConformanceLines` (`wrongInlineTarget.kt`, `differentModulesWithKind.kt`, `missingTypeOfParameterInFakeOverride_2.kt`) |
 
 Upstream check: `TestPSITestData` compares the Go tree with kotlinc's dumps for every file of
 `compiler/psi/psi-impl/testData/psi`. Go matches **680/680** (R3 normalized). The Rust ktrs
@@ -1925,6 +1926,27 @@ UPPER_BOUND_VIOLATED, e.g. `Collections.max<Any?>(l)`); Go reports only UPPER_BO
 
 Speed: cold `ktrs check` of the pilot equals Part 8's binary side by side. Full `ktrs check`
 is identical to the Rust ktrs on 6/6 public projects.
+
+## Phase 11, part 10 result: FN 4 -> 2, missed-error tests 3 -> 0
+
+| | FP | FN | Missed-error tests |
+|---|---|---|---|
+| Part 9 | 3 | 4 | 3 |
+| After | 3 | 2 | 0 |
+
+Three kotlinc-following fixes (R107-R109, each with cases that fail without them): an explicit type
+argument against a declared bound makes a call with arguments inapplicable (the Rust port's
+`contradiction_is_already_reported` removed; `Collections.max<Any>(l)`), redeclared nested classes
+keep their own symbol (nested classifier scope and lookup tag binding; `innerInsideNestedSealed.kt`),
+and binary module dependencies as in kotlinc's runner (R109; the 252 tests with dependency modules
+now see them as compiled classes, all of which compile).
+
+What is left is the environment only: `securityProvider.kt` DEPRECATION FP (the JDK 8 of upstream's
+FULL_JDK) and the `invalidCode.kt` SYNTAX pair (FN + FP; the CLI placement). Every code-level FP
+and FN of the suite is gone.
+
+Speed: cold `ktrs check` of the pilot unchanged. Full `ktrs check` identical to the Rust ktrs on
+6/6 public projects.
 
 ## Phase 5 (next): name resolution, type checker, and R3
 

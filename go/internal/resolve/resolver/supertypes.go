@@ -386,12 +386,14 @@ func (st *loopState) check(r *Resolver, session sema.SessionId, decl sema.ClassS
 	if !ok {
 		return
 	}
+	// A class of another session (a binary dependency) is followed through its resolved
+	// supertypes (getResolvedSuperTypeRefsForOutOfSessionDeclaration), looked up in the use-site
+	// session: a library class whose supertype resolves to a source class can close a loop
+	// (classpathSubstitution/cyclicSupertype.kt).
 	if decl.Data().Origin.Kind == sema.OriginJavaSource {
 		if n := len(st.path); n > 0 && st.path[n-1] != st.root && st.path[n-1].Data().Origin.Kind != sema.OriginJavaSource {
 			return
 		}
-	} else if !decl.Data().Origin.IsSource() {
-		return
 	}
 	if st.visited[decl] {
 		if pos, ok := st.onPath[decl]; ok {

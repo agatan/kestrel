@@ -34,6 +34,9 @@ type MemoryModule struct {
 	Dependencies []int
 	Friends      []int
 	Language     LanguageVersionSettings
+	// Classpath are binary roots of this module only (compiled dependency modules), after the
+	// shared classpath.
+	Classpath []string
 }
 
 // MemoryProject is a built in-memory project: the syntax trees and names of its Kotlin files
@@ -132,7 +135,11 @@ func BuildMemoryProject(modules []MemoryModule, cp []string, o HarnessOptions) (
 		}
 		id := sema.SessionId(mi)
 		sources := NewSourceProvider(id, hirs)
-		lp := sharedLibraryProviders(cp, &m.Language, o)
+		moduleCp := cp
+		if len(m.Classpath) > 0 {
+			moduleCp = append(slices.Clone(cp), m.Classpath...)
+		}
+		lp := sharedLibraryProviders(moduleCp, &m.Language, o)
 		if len(javaFiles) > 0 {
 			kotlin := providers.Composite{sources}
 			for _, d := range m.Dependencies {
@@ -151,7 +158,7 @@ func BuildMemoryProject(modules []MemoryModule, cp []string, o HarnessOptions) (
 					visible[c] = append(visible[c], fs...)
 				}
 			}
-			lp.JavaSources = firjava.NewJavaSourceProvider(id, rootCache.Classpath(cp), javaFiles, kotlin, lib, firjava.NewLanguageSettings(m.Language.LanguageVersion), visible)
+			lp.JavaSources = firjava.NewJavaSourceProvider(id, rootCache.Classpath(moduleCp), javaFiles, kotlin, lib, firjava.NewLanguageSettings(m.Language.LanguageVersion), visible)
 		}
 		moduleSources = append(moduleSources, sources)
 		deps := make([]sema.SessionId, len(m.Dependencies))

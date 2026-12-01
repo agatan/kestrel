@@ -6,6 +6,7 @@ package checkers
 // FirDataClassConsistentDataCopyAnnotationChecker).
 
 import (
+	"github.com/agatan/ktrs/go/internal/resolve/library"
 	"slices"
 
 	"github.com/agatan/ktrs/go/internal/hir"
@@ -291,8 +292,33 @@ func isDataClassCopy(ctx *Context, copy sema.CallableSymbol, class sema.ClassSym
 	if o.Kind == sema.OriginSynthetic {
 		return o.Synthetic == sema.SynDataClassMember
 	}
-	decl := sourceOrLocalDecl(ctx, o)
-	return decl != nil && decl.Origin == hir.OriginDataClassMember
+	if o.IsSource() || o.Kind == sema.OriginLocal {
+		decl := sourceOrLocalDecl(ctx, o)
+		return decl != nil && decl.Origin == hir.OriginDataClassMember
+	}
+	// A deserialized copy: FirCallableSymbol.isDataClassCopy by its shape.
+	if k, ok := ctx.R.ClassKind(class); !ok || k != sema.KindClass {
+		return false
+	}
+	constructor := primaryConstructorOf(ctx, class)
+	if constructor == 0 || len(copy.Data().TypeParameters) != 0 {
+		return false
+	}
+	if t, ok := copy.Data().ReturnType.Get(); !ok || t.ClassId() != class.ClassId() {
+		return false
+	}
+	sig, ok1 := copy.Data().Signature.Get()
+	csig, ok2 := constructor.Data().Signature.Get()
+	if !ok1 || !ok2 || sig == nil || csig == nil || sig.Receiver != 0 || len(sig.ContextParameters) != 0 || len(sig.ValueParameters) != len(csig.ValueParameters) {
+		return false
+	}
+	for i, p := range sig.ValueParameters {
+		q := csig.ValueParameters[i]
+		if (p.VarargElement != 0) != (q.VarargElement != 0) || p.Type != q.Type {
+			return false
+		}
+	}
+	return true
 }
 
 // sourceOrLocalDecl is the declaration of a source symbol, or of a local one of this file (its
@@ -319,13 +345,16 @@ func isDataClassCopyOf(ctx *Context, symbol sema.CallableSymbol, class sema.Clas
 	return ok && k == sema.KindClass && isDataClassCopy(ctx, copy, class)
 }
 
-// primaryConstructorOf is the primary constructor of a source or local class.
+// primaryConstructorOf is the primary constructor of a class (primaryConstructorIfAny).
 func primaryConstructorOf(ctx *Context, class sema.ClassSymbol) sema.CallableSymbol {
 	members, ok := class.Data().Members.Get()
 	if !ok || members == nil {
 		return 0
 	}
 	for _, c := range members.Constructors {
+		if e := library.CallableExtrasOf(c); e != nil && e.IsPrimaryConstructor {
+			return c
+		}
 		// A constructor of a local class is declared in the resolved body.
 		decl := sourceOrLocalDecl(ctx, c.Data().Origin)
 		if decl == nil {

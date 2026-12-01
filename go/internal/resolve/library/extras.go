@@ -30,6 +30,8 @@ type ContainerSource struct {
 	// the compiler settings, decided by the checker).
 	IsPreRelease          bool
 	IsUnstableJvmIrBinary bool
+	// ClassVersion is FileBasedKotlinClass.classVersion: the major version of the class file.
+	ClassVersion uint16
 }
 
 // ValueClassKind tells the representation of a value class.

@@ -220,9 +220,12 @@ type caseResult struct {
 // Suite is a loaded checker suite.
 type Suite struct {
 	Repo, Root string
-	env        *Environment
-	features   map[string]upstreamFeature
-	scored     []string
+	// BuildModules compiles the dependency modules missing from the cache (else a missing one is
+	// an error).
+	BuildModules bool
+	env          *Environment
+	features     map[string]upstreamFeature
+	scored       []string
 }
 
 // NewSuite locates the test data and the environment (repo: the repository root).
@@ -615,9 +618,22 @@ func (s *Suite) runCase(path string) (res *caseResult, skip string, err error) {
 		return nil, "", err
 	}
 	modules := make([]resolver.MemoryModule, len(moduleNames))
+	perModule := moduleDirectives(text, moduleNames)
 	for i, n := range moduleNames {
 		modules[i] = resolver.MemoryModule{Name: n, Language: caseLang}
 		modules[i].Language.ExplicitFeatures = cloneFeatures(caseLang.ExplicitFeatures)
+		// JvmEnvironmentConfigurator: JVM_TARGET of the module, else JvmTarget.DEFAULT (1.8).
+		target := "1.8"
+		for _, d := range perModule[n] {
+			if d[0] == "JVM_TARGET" {
+				target = d[1]
+			}
+		}
+		major, err := resolver.ParseJvmTarget(target)
+		if err != nil {
+			return nil, "", fmt.Errorf("%s: %w", path, err)
+		}
+		modules[i].Language.JvmTargetMajor = major
 	}
 	// `// MODULE: name(dependencies)(friends)(dependsOn)`.
 	for _, line := range strings.Split(text, "\n") {
@@ -708,6 +724,16 @@ func (s *Suite) runCase(path string) (res *caseResult, skip string, err error) {
 	}
 	cp, err := s.env.Classpath(path, s.Root, c)
 	if err != nil {
+		return nil, "", err
+	}
+	bin, err := s.planBinaryModules(path, text, modules, cp)
+	if err != nil {
+		return nil, "", err
+	}
+	if err := s.ensureCompiled(bin); err != nil {
+		if errors.Is(err, errModuleNotCompilable) {
+			return nil, "dependency module does not compile", nil
+		}
 		return nil, "", err
 	}
 	settings := *checkers.DefaultDiagnosticSettings

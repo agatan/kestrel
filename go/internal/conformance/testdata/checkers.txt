@@ -1,8 +1,4 @@
 # FP/FN/CRASH/VERDICT lines of the Go checker suite (internal/conformance); `key xCOUNT`.
-FN ABSTRACT_CLASS_MEMBER_NOT_IMPLEMENTED compiler/testData/diagnostics/tests/j+k/missingTypeOfParameterInFakeOverride_2.kt:64 x1
 FN SYNTAX compiler/testData/diagnostics/tests/problems/invalidCode.kt:329 x2
 FP DEPRECATION compiler/testData/diagnostics/tests/j+k/specialBuiltIns/securityProvider.kt:90 x1
 FP SYNTAX compiler/testData/diagnostics/tests/problems/invalidCode.kt:330 x2
-VERDICT missed-error compiler/testData/diagnostics/tests/j+k/kt79138_javaClassAnnotatedWithMetadata/differentModulesWithKind.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/j+k/missingTypeOfParameterInFakeOverride_2.kt x1
-VERDICT missed-error compiler/testData/diagnostics/tests/jvm/inline/wrongInlineTarget.kt x1

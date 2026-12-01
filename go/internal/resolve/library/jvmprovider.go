@@ -131,8 +131,8 @@ func binaryAnnotations(root *classpath.Root, o Options, class *classfile.ClassFi
 	return readBinaryClassAnnotations(class, func(id sema.ClassId) (bool, error) { return isAnnotatedWithContainerMeta(root, o, id) })
 }
 
-func newContainerSource(root classpath.RootKey, internal, facade string, h *metadata.KotlinClassHeader, o Options) *ContainerSource {
-	return &ContainerSource{Root: root, InternalName: internal, FacadeInternalName: facade, MetadataVersion: h.MetadataVersion,
+func newContainerSource(root classpath.RootKey, internal, facade string, h *metadata.KotlinClassHeader, classVersion uint16, o Options) *ContainerSource {
+	return &ContainerSource{Root: root, InternalName: internal, FacadeInternalName: facade, MetadataVersion: h.MetadataVersion, ClassVersion: classVersion,
 		IsIncompatible: !o.Compiler.IsCompatible(h.MetadataVersion, o.metadataVersion()), IsPreRelease: h.IsPreRelease(),
 		IsUnstableJvmIrBinary: h.IsUnstableJvmIrBinary()}
 }
@@ -144,6 +144,7 @@ type kotlinClassData struct {
 	nameResolver *metadata.JvmNameResolver
 	class        *proto.Class
 	annotations  *binaryClassAnnotations
+	classVersion uint16
 }
 
 // parseClassFile reads a class file that must be a Kotlin CLASS with this id
@@ -174,7 +175,7 @@ func parseClassFile(root *classpath.Root, bytes []byte, id sema.ClassId, o Optio
 	if err != nil {
 		return 0, nil, err
 	}
-	return classFileKotlin, &kotlinClassData{header: h, nameResolver: md.NameResolver, class: md.Class, annotations: annotations}, nil
+	return classFileKotlin, &kotlinClassData{header: h, nameResolver: md.NameResolver, class: md.Class, annotations: annotations, classVersion: class.MajorVersion}, nil
 }
 
 // rootClassLoader deserializes the Kotlin classes of one root, nested classes included.
@@ -215,7 +216,7 @@ func (l *rootClassLoader) deserialize(internal string, id sema.ClassId, data *ko
 		annotationsInMetadata: l.options.annotationsInMetadata()}
 	src := &classSource{classID: id, proto: data.class, names: newNames(data.nameResolver), annotations: annotations,
 		consts: &jvmConstDeserializer{fields: data.annotations.fieldConstants}, isPlatformConst: true, flexible: flexibleJavaAware,
-		container: newContainerSource(l.rootKey, internal, "", data.header, l.options),
+		container: newContainerSource(l.rootKey, internal, "", data.header, data.classVersion, l.options),
 		// FirJvmDeserializationExtension.isMaybeFullValueClass: metadata >= 2.4.0.
 		maybeFullValueClass: data.header.MetadataVersion.Version.IsAtLeast(2, 4, 0)}
 	return deserializeClass(&l.env, src, parent, l)
@@ -353,7 +354,7 @@ func readPackagePart(root *classpath.Root, rootKey classpath.RootKey, internal s
 	part := &packagePart{rootKey: rootKey, pkg: pkg, nameResolver: md.NameResolver, proto: p, table: metadata.NewTypeTable(p.TypeTable),
 		annotations: &jvmBinaryAnnotationDeserializer{info: annotations, annotationsInMetadata: o.annotationsInMetadata()},
 		consts:      &jvmConstDeserializer{fields: fieldConstants},
-		container:   newContainerSource(rootKey, internal, facade, h, o),
+		container:   newContainerSource(rootKey, internal, facade, h, class.MajorVersion, o),
 		functions:   map[sema.Name]*lazyCallables{}, properties: map[sema.Name]*lazyCallables{}, typeAliases: map[sema.Name]*lazyTypeAlias{}}
 	nameOf := func(i int32) (sema.Name, error) {
 		s, err := md.NameResolver.String(i)

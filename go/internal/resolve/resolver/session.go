@@ -90,6 +90,29 @@ type LanguageVersionSettings struct {
 	ReturnValueChecker bool
 	// JvmDefaultMode is JvmAnalysisFlags.jvmDefaultMode (-jvm-default).
 	JvmDefaultMode JvmDefaultMode
+	// JvmTargetMajor is the class file major version of -jvm-target (JvmTarget.majorVersion; 0:
+	// not known, no check needs it).
+	JvmTargetMajor uint16
+}
+
+// ParseJvmTarget is JvmTarget.fromString: the major version of a -jvm-target value.
+func ParseJvmTarget(v string) (uint16, error) {
+	if v == "1.8" {
+		return 52, nil
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 9 || n > 30 {
+		return 0, fmt.Errorf("unknown JVM target %q", v)
+	}
+	return uint16(44 + n), nil
+}
+
+// JvmTargetDescription is JvmTarget.getDescription(majorVersion).
+func JvmTargetDescription(major uint16) string {
+	if major == 52 {
+		return "1.8"
+	}
+	return strconv.Itoa(int(major) - 44)
 }
 
 // DefaultLanguageVersionSettings: LanguageVersion.LATEST_STABLE of the ported compiler.

@@ -54,6 +54,9 @@ type Environment struct {
 	// Homebrew's openjdk@17/@21).
 	fullJdks           map[jdkKind]string
 	foreignAnnotations []string
+	// modulesCache holds the dependency modules of multi-module tests compiled by kotlinc
+	// (binarymodules.go).
+	modulesCache string
 }
 
 // gradleCacheJar is a jar of the local Gradle cache.
@@ -96,7 +99,7 @@ func LocateEnvironment(repo string) (*Environment, error) {
 	if javaHome == "" {
 		return nil, fmt.Errorf("JAVA_HOME must point at a JDK (its lib/modules is the FULL_JDK of the tests)")
 	}
-	e := &Environment{}
+	e := &Environment{modulesCache: filepath.Join(base, strings.TrimSpace(string(commit)), "modules")}
 	for _, x := range []struct {
 		dst      *string
 		artifact string

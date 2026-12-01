@@ -85,6 +85,28 @@ func readBaseline(t *testing.T, path string) map[string]int {
 // CRASH and VERDICT lines must be in testdata/checkers.txt (a ratchet: a new line fails, a gone
 // one is logged; KTRS_CONFORMANCE_BLESS=1 rewrites the baseline). KTRS_CONFORMANCE_FILTER keeps
 // the tests whose path contains it; KTRS_CONFORMANCE_OUT receives the lines with their text.
+// TestBuildBinaryModules compiles the dependency modules of the multi-module tests that are not
+// in the cache yet (scripts/ci/build_kotlin_test_modules.sh), running the suite once.
+func TestBuildBinaryModules(t *testing.T) {
+	if os.Getenv("KTRS_CONFORMANCE_BUILD_MODULES") != "1" {
+		t.Skip("KTRS_CONFORMANCE_BUILD_MODULES=1 compiles the dependency modules")
+	}
+	s, err := NewSuite(repoRoot(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.BuildModules = true
+	files, err := s.Files(os.Getenv("KTRS_CONFORMANCE_FILTER"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := s.Run(files, DefaultJobs())
+	t.Log("\n" + out.Summary())
+	if out.Failed > 0 {
+		t.Fatalf("%d tests failed", out.Failed)
+	}
+}
+
 func TestCheckersConformance(t *testing.T) {
 	if os.Getenv("KTRS_CONFORMANCE") != "1" {
 		t.Skip("KTRS_CONFORMANCE=1 runs the checker suite")
@@ -230,6 +252,8 @@ func TestFixedConformanceLines(t *testing.T) {
 // Test-data-style cases of the conformance fixes beyond the upstream tests: no FP and no FN.
 func TestConformanceFixCases(t *testing.T) {
 	s := newSuiteOrSkip(t)
+	// The dependency modules of the multi-module cases are compiled (and cached) on demand.
+	s.BuildModules = true
 	cases := map[string]string{
 		// The annotations of a local class member with an implicit type are resolved after its
 		// initializer; those of a local setter parameter in the setter's scope.
@@ -802,6 +826,50 @@ fun test(d: <!UNSUPPORTED!>dynamic<!>) {
     <!UNSUPPORTED!>run<!> <!UNSUPPORTED!>{
         d!!
     }<!>
+}
+`,
+		// R109: dependency modules are binary (kotlinc's runner): a deserialized data class copy
+		// and a loop through a library class's supertypes; INLINE_FROM_HIGHER_PLATFORM compares
+		// the class file version with the module's JVM target.
+		"binaryDataClassCopy.kt": `// RUN_PIPELINE_TILL: FRONTEND
+// WITH_STDLIB
+// MODULE: lib
+// FILE: lib.kt
+@ExposedCopyVisibility
+data class Foo private constructor(val x: Int) {
+    companion object {
+        fun new() = Foo(1)
+    }
+}
+
+// MODULE: main(lib)
+// PROGRESSIVE_MODE
+// FILE: main.kt
+fun main() {
+    Foo.new().<!DATA_CLASS_INVISIBLE_COPY_USAGE_ERROR!>copy<!>()
+}
+`,
+		"binarySupertypeLoop.kt": `// RUN_PIPELINE_TILL: FRONTEND
+// MODULE: lib
+// FILE: lib.kt
+interface ToSubstitute
+interface Intermediate : ToSubstitute
+
+// MODULE: main(lib)
+// FILE: main.kt
+interface ToSubstitute : <!CYCLIC_INHERITANCE_HIERARCHY!>Intermediate<!>
+`,
+		"binaryInlineTarget.kt": `// RUN_PIPELINE_TILL: FRONTEND
+// MODULE: lib
+// JVM_TARGET: 11
+// FILE: lib.kt
+package lib
+inline fun inlineFun(p: () -> Unit) { p() }
+
+// MODULE: main(lib)
+// FILE: main.kt
+fun main() {
+    lib.<!INLINE_FROM_HIGHER_PLATFORM!>inlineFun<!> {}
 }
 `,
 		// R108: the nested classifier scope keeps the last declaration of a name, and a type

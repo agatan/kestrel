@@ -60,7 +60,10 @@ agents) are the short form of "Rules" below.
   `scripts/ci/fetch_test_jars.sh --check` fails on a missing one: suites skip silently without
   their jars). The mock JDK of the conformance runners: run
   `scripts/ci/fetch_kotlin_test_env.sh` once per checkout (the minimal stdlib jar is vendored in
-  `third_party/kotlin_test_env/`, built by `scripts/build_minimal_stdlib.sh`).
+  `third_party/kotlin_test_env/`, built by `scripts/build_minimal_stdlib.sh`). The Go checker
+  suite reads the dependency modules of multi-module tests in binary form, as kotlinc's runner
+  does: run `scripts/ci/build_kotlin_test_modules.sh` once (kotlinc 2.4.21 and javac compile them
+  into the cache next to the mock JDK; a missing module is a CRASH line).
 - Gradle plugin: Gradle on `PATH` (no wrapper is included): `gradle -p gradle-plugin build`.
 - The reference worktree's build pins a released plugin; to export a model there with the plugin
   of this checkout run `./gradlew --include-build <ktrs>/gradle-plugin ktrsCheck -Pktrs.bin=<binary>`
