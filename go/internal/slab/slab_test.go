@@ -21,3 +21,21 @@ func TestNewIsZeroAndDistinct(t *testing.T) {
 		t.Fatal("nil slab must allocate a zero object")
 	}
 }
+
+// Chunks double from firstChunk up to the full size.
+func TestChunksGrowGeometrically(t *testing.T) {
+	var s Slab[[64]byte] // 128 per 8 KiB chunk
+	var sizes []int
+	for i := 0; i < 400; i++ {
+		if len(s.chunk) == 0 {
+			sizes = append(sizes, max(s.next, firstChunk))
+		}
+		s.New()
+	}
+	want := []int{4, 8, 16, 32, 64, 128, 128}
+	for i, w := range want {
+		if i >= len(sizes) || sizes[i] != w {
+			t.Fatalf("chunk sizes %v, want prefix %v", sizes, want)
+		}
+	}
+}
