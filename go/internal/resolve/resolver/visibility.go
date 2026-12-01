@@ -121,7 +121,7 @@ func isSpecificClassVisible(r *Resolver, useSession sema.SessionId, useFile sema
 			return true
 		}
 		for _, c := range containing {
-			if isSubclassOrUnknown(r, useSession, c, outer) {
+			if isSubclassOf(r, useSession, c, outer) {
 				return true
 			}
 		}
@@ -137,7 +137,7 @@ func isSpecificClassVisible(r *Resolver, useSession sema.SessionId, useFile sema
 			return true
 		}
 		for _, c := range containing {
-			if isSubclassOrUnknown(r, useSession, c, outer) {
+			if isSubclassOf(r, useSession, c, outer) {
 				return true
 			}
 		}
@@ -146,9 +146,9 @@ func isSpecificClassVisible(r *Resolver, useSession sema.SessionId, useFile sema
 	return true
 }
 
-// isSubclassOrUnknown: c is owner or a subclass of it; true when c's supertypes are not known
-// yet.
-func isSubclassOrUnknown(r *Resolver, session sema.SessionId, c sema.ClassSymbol, owner sema.ClassId) bool {
+// isSubclassOf: c is owner or a subclass of it. A class whose supertypes are not computed yet
+// counts as having none (SupertypeComputationSession.supertypesSupplier; R84).
+func isSubclassOf(r *Resolver, session sema.SessionId, c sema.ClassSymbol, owner sema.ClassId) bool {
 	stack := []sema.ClassSymbol{c}
 	var visited []sema.ClassSymbol
 	for len(stack) > 0 {
