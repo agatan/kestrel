@@ -91,16 +91,16 @@ type towerDataElementsForName struct {
 	locals []localScopeAt
 }
 
-func newTowerDataElementsForName(name sema.Name, c *towerdata.Context) *towerDataElementsForName {
+// fill sets n to the elements of c for name, reusing n's storage.
+func (n *towerDataElementsForName) fill(name sema.Name, c *towerdata.Context) {
 	base := c.LocalScopes()
-	n := &towerDataElementsForName{nonLocalOuterFirst: c.NonLocalElements()}
+	n.nonLocalOuterFirst, n.locals = c.NonLocalElements(), n.locals[:0]
 	last := len(base) - 1
 	for i := last; i >= 0; i-- {
 		if base[i].MayContainName(name) {
 			n.locals = append(n.locals, localScopeAt{last - i, towerdata.Scope{Kind: towerdata.LocalScopeKind, Local: &base[i]}})
 		}
 	}
-	return n
 }
 
 // nonLocal is nonLocalTowerDataElements.asReversed()[depth].
@@ -218,13 +218,14 @@ type towerTask struct {
 	interceptInvokeReceiver bool
 	onSuccessfulLevel       *invokeReceiverMode
 	steps                   []step
-	stepsBuf                *[]step // the stepStacks entry steps came from
 	// inLevel: a level step of the task runs from its slot (no step may be pushed).
 	inLevel bool
 	// used is the most steps the stack held (popped slots are cleared on release).
-	used                   int
-	running                bool
-	names                  *towerDataElementsForName
+	used    int
+	running bool
+	names   *towerDataElementsForName
+	// namesBuf backs names (tasks are pooled with their buffers, see release).
+	namesBuf               towerDataElementsForName
 	emptyScopes            []scopeKey
 	emptyImplicitReceivers []uint32
 	// emptyScopesBuf and emptyReceiversBuf back the two lists while they are short.
@@ -338,28 +339,31 @@ type towerResolver struct {
 	// collector is the main collector (shouldStopAtTheLevel of the manager).
 	collector *CandidateCollector
 	queue     taskQueue
-	// tasks are the tasks of this resolution: their step stacks go back to stepStacks when it
-	// ends (call resolution builds them for every call: allocating them anew was a fifth of
-	// the bytes a `ktrs check` allocates).
+	// tasks are the tasks of this resolution: they go back to taskPool with their step stacks
+	// when it ends (call resolution builds them for every call: allocating them anew was a
+	// fifth of the bytes a `ktrs check` allocates).
 	tasks []*towerTask
 }
-
-// stepStacks are reusable step stacks of tower tasks (empty, with capacity).
-var stepStacks = sync.Pool{New: func() any { return new([]step) }}
 
 // release returns the step stacks of the resolution's tasks (cleared: steps hold pointers).
 func (r *towerResolver) release() {
 	r.ctx.releaseCollectors()
 	for _, t := range r.tasks {
+		// Cleared (steps and scopes hold pointers) and kept with its buffers for the next
+		// resolution: nothing outside the resolution refers to a task.
 		steps := t.steps[:cap(t.steps)]
 		clear(steps[:t.used])
-		*t.stepsBuf = steps[:0]
-		t.steps = nil
-		stepStacks.Put(t.stepsBuf)
-		t.stepsBuf = nil
+		locals := t.namesBuf.locals[:cap(t.namesBuf.locals)]
+		clear(locals[:len(t.namesBuf.locals)])
+		*t = towerTask{steps: steps[:0], namesBuf: towerDataElementsForName{locals: locals[:0]}}
+		taskPool.Put(t)
 	}
-	r.tasks = nil
+	clear(r.tasks)
+	r.tasks = r.tasks[:0]
 }
+
+// taskPool are released tower tasks with their step stacks and name buffers.
+var taskPool = sync.Pool{New: func() any { return new(towerTask) }}
 
 func (r *towerResolver) shouldStopAt(g TowerGroup) bool { return r.collector.ShouldStopAtTheGroup(g) }
 
@@ -514,10 +518,11 @@ func (r *towerResolver) onSuccessfulLevel(t *towerTask, group TowerGroup) {
 // ------------------------------------------------------------------ task builders
 
 func (r *towerResolver) newTask(collector *CandidateCollector, factory *CandidateFactory, name sema.Name) *towerTask {
-	t := &towerTask{collector: collector, factory: factory, names: newTowerDataElementsForName(name, r.ctx.h.TowerDataContext())}
+	t := taskPool.Get().(*towerTask)
+	t.collector, t.factory = collector, factory
+	t.namesBuf.fill(name, r.ctx.h.TowerDataContext())
+	t.names = &t.namesBuf
 	t.emptyScopes, t.emptyImplicitReceivers = t.emptyScopesBuf[:0], t.emptyReceiversBuf[:0]
-	t.stepsBuf = stepStacks.Get().(*[]step)
-	t.steps = (*t.stepsBuf)[:0]
 	r.tasks = append(r.tasks, t)
 	return t
 }
