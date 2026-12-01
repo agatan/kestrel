@@ -60,23 +60,25 @@ func loadPinnedDiffs(t *testing.T, name string) []pinnedDiff {
 	return out
 }
 
+// blockLines are the lines of a dump block, header excluded.
+func blockLines(s string) []string {
+	var out []string
+	for _, l := range strings.Split(s, "\n") {
+		if l != "" && !strings.HasPrefix(l, "== ") {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
 // blockDifference is the multiset difference of the lines of two dump blocks (header excluded):
 // the lines only in a, and the lines only in b, each sorted.
 func blockDifference(a, b string) (onlyA, onlyB []string) {
 	count := map[string]int{}
-	lines := func(s string) []string {
-		var out []string
-		for _, l := range strings.Split(s, "\n") {
-			if l != "" && !strings.HasPrefix(l, "== ") {
-				out = append(out, l)
-			}
-		}
-		return out
-	}
-	for _, l := range lines(a) {
+	for _, l := range blockLines(a) {
 		count[l]++
 	}
-	for _, l := range lines(b) {
+	for _, l := range blockLines(b) {
 		count[l]--
 	}
 	for l, c := range count {
@@ -92,6 +94,25 @@ func blockDifference(a, b string) (onlyA, onlyB []string) {
 	return onlyA, onlyB
 }
 
+// withoutLines is block's lines in order minus one occurrence of each of remove (the last ones).
+func withoutLines(block string, remove []string) []string {
+	count := map[string]int{}
+	for _, l := range remove {
+		count[l]++
+	}
+	lines := blockLines(block)
+	out := make([]string, 0, len(lines))
+	for i := len(lines) - 1; i >= 0; i-- {
+		if count[lines[i]] > 0 {
+			count[lines[i]]--
+			continue
+		}
+		out = append(out, lines[i])
+	}
+	slices.Reverse(out)
+	return out
+}
+
 // applyPinnedDiffs removes from bad the blocks whose difference is exactly a pinned one, and
 // fails for the pins of compared files that are identical to Rust now (the deviation is gone:
 // update the pin file).
@@ -105,7 +126,10 @@ func applyPinnedDiffs(t *testing.T, pins []pinnedDiff, files []string, bad map[s
 				continue
 			}
 			differed[p.suffix] = true
-			if slices.Equal(goOnly, sortedCopy(p.goOnly)) && slices.Equal(rustOnly, sortedCopy(p.rustOnly)) {
+			// The shared lines must also be in the same order: a pin names extra lines, not a
+			// reordering.
+			if slices.Equal(goOnly, sortedCopy(p.goOnly)) && slices.Equal(rustOnly, sortedCopy(p.rustOnly)) &&
+				slices.Equal(withoutLines(blocks[0], goOnly), withoutLines(blocks[1], rustOnly)) {
 				t.Logf("difference from Rust %s: %s (%d Go-only, %d Rust-only lines, as pinned)", p.suffix, p.deviation, len(goOnly), len(rustOnly))
 				delete(bad, k)
 				break
@@ -144,5 +168,17 @@ func TestApplyPinnedDiffs(t *testing.T) {
 	applyPinnedDiffs(t, pins, []string{"/x/a.kt"}, bad)
 	if len(bad) != 1 {
 		t.Errorf("a difference beyond the pin was accepted")
+	}
+	// Same lines as pinned, but the shared ones in another order.
+	rust2 := "== /x/a.kt\nA 1 2 Error []\nC 3 4 Error []\n"
+	bad = map[string][2]string{"/x/a.kt": {"== /x/a.kt\nC 3 4 Error []\nB - - Error []\nA 1 2 Error []\n", rust2}}
+	applyPinnedDiffs(t, pins, []string{"/x/a.kt"}, bad)
+	if len(bad) != 1 {
+		t.Errorf("a reordering of the shared lines was accepted")
+	}
+	bad = map[string][2]string{"/x/a.kt": {"== /x/a.kt\nA 1 2 Error []\nB - - Error []\nC 3 4 Error []\n", rust2}}
+	applyPinnedDiffs(t, pins, []string{"/x/a.kt"}, bad)
+	if len(bad) != 0 {
+		t.Errorf("the pinned difference with the shared lines in order was not accepted")
 	}
 }
