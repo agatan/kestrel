@@ -38,10 +38,15 @@ var integerOperators struct {
 
 // originalForWrappedIntegerOperator (0: not a wrapper).
 func originalForWrappedIntegerOperator(s sema.CallableSymbol) sema.CallableSymbol {
-	integerOperators.mu.Lock()
-	defer integerOperators.mu.Unlock()
-	return integerOperators.wrapped[s].original
+	if w := wrappedOperators.Get(s); w != nil {
+		return w.original
+	}
+	return 0
 }
+
+// wrappedOperators is integerOperators.wrapped for lock-free reads (they happen for every
+// candidate), written under the mutex.
+var wrappedOperators sema.DenseTable[sema.CallableSymbol, wrappedOperator]
 
 // isWrappedIntegerOperator is isWrappedIntegerOperator().
 func isWrappedIntegerOperator(s sema.CallableSymbol) bool {
@@ -50,9 +55,8 @@ func isWrappedIntegerOperator(s sema.CallableSymbol) bool {
 
 // isWrappedIntegerOperatorForUnsignedType is isWrappedIntegerOperatorForUnsignedType().
 func isWrappedIntegerOperatorForUnsignedType(s sema.CallableSymbol) bool {
-	integerOperators.mu.Lock()
-	defer integerOperators.mu.Unlock()
-	return integerOperators.wrapped[s].isUnsigned
+	w := wrappedOperators.Get(s)
+	return w != nil && w.isUnsigned
 }
 
 // integerConstantOperatorScope is getOrBuildScopeForIntegerConstantOperatorType(session, type)
@@ -134,6 +138,7 @@ func (s *integerConstantOperatorScope_) wrapIntOperator(original sema.CallableSy
 		return existing
 	}
 	integerOperators.wrapped[w] = key
+	wrappedOperators.Set(w, &key)
 	integerOperators.wrappers[key] = w
 	return w
 }
