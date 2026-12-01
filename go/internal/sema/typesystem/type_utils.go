@@ -70,10 +70,18 @@ func IsRawFlexible(t TypeId) bool { return t.Kind() == KFlexible && IsRaw(t) }
 
 // IsTrivialFlexible is ConeFlexibleType.isTrivial (see the file comment).
 func IsTrivialFlexible(t TypeId) bool {
-	d := t.Data()
-	if d.Kind != KFlexible {
+	if t.Kind() != KFlexible {
 		return false
 	}
+	return trivialFlexible.Get(t, isTrivialFlexible)
+}
+
+// trivialFlexible memoizes isTrivialFlexible, which interns the nullable variants of the lower
+// bound to compare them.
+var trivialFlexible TypeBoolMemo
+
+func isTrivialFlexible(t TypeId) bool {
+	d := t.Data()
 	lower, upper := d.Lower, d.Upper
 	lk := lower.Kind()
 	return !IsRaw(t) && !lower.IsMarkedNullable() && lk != KIntersection && lk != KDefinitelyNotNull &&

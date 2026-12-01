@@ -501,7 +501,7 @@ func badInheritedJavaSignaturesChecker(ctx *Context, d *DeclNode, r *Reporter) {
 	functionN := func(t sema.TypeId) bool {
 		return ts.Contains(t, func(x sema.TypeId) bool { return x.ClassId() == functionNClassId })
 	}
-	for _, name := range sortedCallableNames(scope) {
+	for _, name := range ctx.sortedCallableNames(scope) {
 		memberscope.ProcessCallablesByNameOnce(scope, name, func(symbol sema.CallableSymbol) {
 			if !memberscope.UnwrapFakeOverrides(symbol).Data().Origin.IsJava() {
 				return

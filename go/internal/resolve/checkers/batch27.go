@@ -27,7 +27,7 @@ func multipleDefaultsInheritedFromSupertypesChecker(ctx *Context, d *DeclNode, r
 		return
 	}
 	scope := phase.ScopeSession(ctx.Session).UnsubstitutedScope(class)
-	for _, name := range sortedCallableNames(scope) {
+	for _, name := range ctx.sortedCallableNames(scope) {
 		memberscope.Prewarm(scope, memberscope.OverriddenFunction, name)
 		var functions []sema.CallableSymbol
 		scope.ProcessFunctionsByName(name, func(f sema.CallableSymbol) { functions = append(functions, f) })

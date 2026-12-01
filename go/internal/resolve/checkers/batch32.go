@@ -352,7 +352,7 @@ func notImplementedOverrideSimpleEnumEntryChecker(ctx *Context, d *DeclNode, r *
 	}
 	scope := phase.ScopeSession(ctx.Session).UnsubstitutedScope(class)
 	var notImplemented []sema.CallableSymbol
-	for _, name := range sortedCallableNames(scope) {
+	for _, name := range ctx.sortedCallableNames(scope) {
 		memberscope.ProcessCallablesByNameOnce(scope, name, func(s sema.CallableSymbol) {
 			if s.Kind() != sema.CallableConstructor && memberscope.Status(s).Modality == sema.Abstract {
 				notImplemented = append(notImplemented, s)

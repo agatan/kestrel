@@ -16,6 +16,7 @@ package checkers
 import (
 	"github.com/agatan/ktrs/go/internal/hir"
 	"github.com/agatan/ktrs/go/internal/resolve/body"
+	"github.com/agatan/ktrs/go/internal/resolve/memberscope"
 	"github.com/agatan/ktrs/go/internal/resolve/resolver"
 	"github.com/agatan/ktrs/go/internal/sema"
 	ts "github.com/agatan/ktrs/go/internal/sema/typesystem"
@@ -215,6 +216,8 @@ type Context struct {
 	approximator *ts.Approximator
 	// optIn memoizes the experimentalities of the callables the file references.
 	optIn map[optInKey][]experimentality
+	// sortedNames memoizes sortedCallableNames per member scope.
+	sortedNames map[memberscope.TypeScope][]sema.Name
 }
 
 func (c *Context) FileId() sema.FileId { return c.File.Id }

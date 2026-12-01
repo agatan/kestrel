@@ -55,7 +55,7 @@ func implementationMismatchChecker(ctx *Context, d *DeclNode, r *Reporter) {
 	}
 	scope := phase.ScopeSession(ctx.Session).UnsubstitutedScope(class)
 	out := &dedupDiagnostics{}
-	for _, name := range sortedCallableNames(scope) {
+	for _, name := range ctx.sortedCallableNames(scope) {
 		memberscope.Prewarm(scope, memberscope.OverriddenFunction, name)
 		memberscope.Prewarm(scope, memberscope.OverriddenProperty, name)
 		var functions, properties []sema.CallableSymbol

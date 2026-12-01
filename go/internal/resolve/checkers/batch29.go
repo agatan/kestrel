@@ -169,7 +169,7 @@ func notImplementedOverrideChecker(ctx *Context, d *DeclNode, r *Reporter) {
 		}
 		allDelegatesAreSelf = len(selfDelegated) == len(k.DelegateFields)
 	}
-	for _, name := range sortedCallableNames(scope) {
+	for _, name := range ctx.sortedCallableNames(scope) {
 		memberscope.ProcessCallablesByNameOnce(scope, name, func(s sema.CallableSymbol) {
 			if memberscope.IsDelegated(s) && !memberscope.IsIntersectionOverride(s) {
 				if memberscope.MultipleDelegatesWithTheSameSignature(s) {

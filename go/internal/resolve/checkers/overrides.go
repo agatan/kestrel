@@ -321,7 +321,7 @@ func checkIntersectionOverrides(ctx *Context, class sema.ClassSymbol, source hir
 		return o.Kind == sema.OriginSynthetic && o.Synthetic == sema.SynIntersectionOverride && memberscope.ContainingClassLookupTag(c) == classId
 	}
 	var members []sema.CallableSymbol
-	for _, name := range sortedCallableNames(scope) {
+	for _, name := range ctx.sortedCallableNames(scope) {
 		scope.ProcessPropertiesByName(name, func(c sema.CallableSymbol) {
 			if isOwn(c) {
 				members = append(members, c)

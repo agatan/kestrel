@@ -595,6 +595,20 @@ func classReachesItself(ctx *Context, class sema.ClassSymbol) bool {
 	return false
 }
 
+// sortedCallableNames are the callable names of scope in name order, computed once per scope and
+// file run (several class checkers walk the same member scope; shared, do not modify).
+func (ctx *Context) sortedCallableNames(scope memberscope.TypeScope) []sema.Name {
+	if names, ok := ctx.sortedNames[scope]; ok {
+		return names
+	}
+	names := sortedCallableNames(scope)
+	if ctx.sortedNames == nil {
+		ctx.sortedNames = map[memberscope.TypeScope][]sema.Name{}
+	}
+	ctx.sortedNames[scope] = names
+	return names
+}
+
 func sortedCallableNames(scope memberscope.TypeScope) []sema.Name {
 	names := make([]sema.Name, 0, len(scope.CallableNames()))
 	for n := range scope.CallableNames() {
@@ -644,7 +658,7 @@ func implementationByDelegationWithDifferentGenericSignatureChecker(ctx *Context
 	render := func(c sema.CallableSymbol) string {
 		return resolver.RenderSymbolWithContainingDeclaration(ctx.R, ctx.Session, resolver.CallableSym(c))
 	}
-	for _, name := range sortedCallableNames(scope) {
+	for _, name := range ctx.sortedCallableNames(scope) {
 		var delegated []sema.CallableSymbol
 		memberscope.ProcessCallablesByNameOnce(scope, name, func(s sema.CallableSymbol) {
 			if s.Kind() == sema.CallableFunction && memberscope.IsDelegated(s) && !memberscope.IsIntersectionOverride(s) {
