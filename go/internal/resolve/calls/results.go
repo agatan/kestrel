@@ -244,7 +244,7 @@ func (w *resultsWriter) writeCall(h Host, c *Candidate, target ExprRef) {
 	}
 	call := &ResolvedCallWrite{Expr: target, Candidate: c, Callee: callee, ResultType: resultType, TypeArguments: typeArguments,
 		DispatchReceiver: receiverWriteOf(c.DispatchReceiver()), ExtensionReceiver: receiverWriteOf(c.ChosenExtensionReceiver()), ArgumentMapping: mapping,
-		ArgumentExpectedTypes: expectedTypes, SamConversions: c.SamConversionInfosOfArguments, FunctionConversions: c.ArgumentsWithFunctionKindConversion}
+		ArgumentExpectedTypes: expectedTypes, SamConversions: c.SamConversionInfosOfArguments(), FunctionConversions: c.ArgumentsWithFunctionKindConversion()}
 	if cas, _ := c.ContextArguments(); len(cas) != 0 {
 		call.ContextArguments = make([]ReceiverWrite, len(cas))
 		for i, a := range cas {
@@ -265,10 +265,10 @@ func (w *resultsWriter) writeCall(h Host, c *Candidate, target ExprRef) {
 		w.writeAtom(h, a, expected)
 	}
 	// runPCLARelatedTasksForCandidate
-	for _, a := range c.PostponedPCLACalls {
+	for _, a := range c.PostponedPCLACalls() {
 		w.writeAtom(h, a, 0)
 	}
-	for _, l := range c.LambdasAnalyzedWithPCLA {
+	for _, l := range c.LambdasAnalyzedWithPCLA() {
 		w.writes = append(w.writes, CompletionWrite{Kind: WriteSubstituteAfterPCLA, Expr: l, Substitutor: w.substitutor})
 	}
 }

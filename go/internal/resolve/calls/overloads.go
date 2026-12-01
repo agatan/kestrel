@@ -435,7 +435,7 @@ func hasPostponedAtomWithAdaptation(c *Candidate) bool {
 			continue
 		}
 		// FirNamedReferenceWithCandidate, a FirErrorReferenceWithCandidate included.
-		if r := a.ResultingReference; (r.Kind == RefWithCandidate || r.Kind == RefError) && r.Candidate.CallableReferenceAdaptation != nil {
+		if r := a.ResultingReference; (r.Kind == RefWithCandidate || r.Kind == RefError) && r.Candidate.CallableReferenceAdaptation() != nil {
 			return true
 		}
 	}
@@ -692,7 +692,7 @@ func computeSignatureTypes(h Host, call *Candidate, called sema.CallableSymbol) 
 	if called.Kind() != sema.CallableConstructor && sig.Receiver != 0 {
 		result = append(result, signatureType{result: prepareSignatureType(h, call, sig.Receiver)})
 	}
-	if t := call.ResultingTypeForCallableReference; t != 0 {
+	if t := call.ResultingTypeForCallableReference(); t != 0 {
 		args := t.TypeArguments()
 		for _, a := range args[:max(len(args)-1, 0)] {
 			ty := ts.RemoveTypeVariableTypesToTypeParameters(h.Session().Ctx, prepareSignatureType(h, call, functionArgType(a)))
@@ -712,7 +712,7 @@ func computeSignatureTypes(h Host, call *Candidate, called sema.CallableSymbol) 
 		argumentType := prepareSignatureType(h, call, t)
 		var sam sema.TypeId
 		if ap.Argument.Expr.Kind == AtomExprBody {
-			for _, s := range call.SamConversionInfosOfArguments {
+			for _, s := range call.SamConversionInfosOfArguments() {
 				if s.Expr == ap.Argument.Expr.Expr {
 					sam = s.Info.FunctionType
 					break

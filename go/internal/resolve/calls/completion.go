@@ -96,17 +96,17 @@ func InitialTypeOfCandidate(h Host, c *Candidate) sema.TypeId {
 	var t sema.TypeId
 	switch s := c.Symbol(); s.Kind {
 	case SymbolCallable:
-		if c.ResultingTypeForCallableReference != 0 {
-			return c.ResultingTypeForCallableReference
+		if c.ResultingTypeForCallableReference() != 0 {
+			return c.ResultingTypeForCallableReference()
 		}
 		t = h.ReturnType(s.Callable)
 	case SymbolClass:
 		t = buildResolvedQualifierForClass(h, s.Class, sema.SourceNone, 0, false, nil).ResolvedType
 	case SymbolErrorFunction, SymbolErrorProperty:
-		if c.ErrorSymbolType == 0 {
+		if c.ErrorSymbolType() == 0 {
 			panic("calls: error candidates are made by createErrorCandidate")
 		}
-		return c.ErrorSymbolType
+		return c.ErrorSymbolType()
 	default:
 		return x.CreateErrorType("error candidate", 0)
 	}
@@ -481,12 +481,15 @@ type traversal struct {
 	visitedPostponed []*PostponedAtom
 	onCandidate      func(*Candidate)
 	onPostponed      func(*PostponedAtom)
+	// atomsBuf backs visitedAtoms for small calls (the traversal stays on the stack).
+	atomsBuf [16]*Atom
 }
 
 // processCandidatesAndPostponedAtoms is processCandidatesAndPostponedAtoms from a top-level
 // candidate.
 func processCandidatesAndPostponedAtoms(c *Candidate, onCandidate func(*Candidate), onPostponed func(*PostponedAtom)) {
 	t := traversal{onCandidate: onCandidate, onPostponed: onPostponed}
+	t.visitedAtoms = t.atomsBuf[:0]
 	t.candidate(c)
 }
 
@@ -500,7 +503,7 @@ func (t *traversal) candidate(c *Candidate) {
 	for _, a := range c.Arguments() {
 		t.atom(a)
 	}
-	for _, a := range c.PostponedPCLACalls {
+	for _, a := range c.PostponedPCLACalls() {
 		t.atom(a)
 	}
 }
@@ -860,7 +863,7 @@ func analyzeLambdaWith(h Host, c *Candidate, atom *PostponedAtom, mode lambdaAna
 	}
 	if mode.withPCLASession {
 		req.PCLASession = NewPclaSession(c)
-		c.LambdasAnalyzedWithPCLA = append(c.LambdasAnalyzedWithPCLA, f.Expr)
+		c.extra().lambdasAnalyzedWithPCLA = append(c.extra().lambdasAnalyzedWithPCLA, f.Expr)
 	}
 	var additional *inference.System
 	var result LambdaAnalysisResult

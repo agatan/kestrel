@@ -206,7 +206,7 @@ func nonPlainFunctionKind(x ts.Context, t sema.TypeId) (sema.FunctionTypeKind, b
 func errorFunctionResultingTypeAndAdaptation(h Host, receiver sema.TypeId, c *Candidate, forceReflection bool) (sema.TypeId, *CallableReferenceAdaptation) {
 	ss := h.Session()
 	x := ss.Ctx
-	returnType := c.ErrorSymbolType
+	returnType := c.ErrorSymbolType()
 	if returnType == 0 {
 		panic("calls: error candidate has no return type")
 	}

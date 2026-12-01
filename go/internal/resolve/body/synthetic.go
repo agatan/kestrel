@@ -310,7 +310,7 @@ func (b *Transformer) ResolveAnonymousFunctionExpressionWithSyntheticOuterCall(i
 			return id
 		}
 		var samType sema.TypeId
-		for _, s := range candidate.SamConversionInfosOfArguments {
+		for _, s := range candidate.SamConversionInfosOfArguments() {
 			if s.Expr == er {
 				samType = s.Info.SamType
 				break

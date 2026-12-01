@@ -384,7 +384,7 @@ func ResolveCallableReference(h Host, containing *Candidate, atom *PostponedAtom
 	// (CandidateFactory.createForCallableReferences): apply it back.
 	containing.System().ReplaceContentWith(chosen.System().CurrentStorage())
 	initializeResultingReference(atom, createResolvedNamedReference(h, reference.CalleeSource, info.Name, info, reduced, applicability, nil, false, nil, nil))
-	atom.ResultingTypeForCallableReference = chosen.ResultingTypeForCallableReference
+	atom.ResultingTypeForCallableReference = chosen.ResultingTypeForCallableReference()
 	return applicability, true
 }
 

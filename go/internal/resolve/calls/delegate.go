@@ -192,7 +192,7 @@ func (d *DelegateSession) CompleteSessionOrPostponeIfNonRoot(h Host) DelegateCom
 		for _, p := range d.partiallyResolvedCalls {
 			atoms = append(atoms, &Atom{Expr: AtomExpr{Kind: AtomExprBody, Expr: p.expr}, Kind: AtomWithCandidate, Candidate: p.candidate})
 		}
-		pcla.OuterCandidate.PostponedPCLACalls = append(pcla.OuterCandidate.PostponedPCLACalls, atoms...)
+		pcla.OuterCandidate.AddPostponedPCLACalls(atoms...)
 		pcla.CommonSystem().ReplaceContentWith(d.parent().CurrentStorage())
 		return DelegateCompletion{Postponed: true}
 	}

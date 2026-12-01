@@ -229,6 +229,6 @@ func (p *PclaSession) ProcessPartiallyResolvedCall(call ExprRef, c *Candidate, m
 	}
 	p.CommonSystem().ReplaceContentWith(c.System().CurrentStorage())
 	if completionMode == inference.CompletionPCLAPostponedCall {
-		p.OuterCandidate.PostponedPCLACalls = append(p.OuterCandidate.PostponedPCLACalls, &Atom{Expr: AtomExpr{Kind: AtomExprBody, Expr: call}, Kind: AtomWithCandidate, Candidate: c})
+		p.OuterCandidate.AddPostponedPCLACalls(&Atom{Expr: AtomExpr{Kind: AtomExprBody, Expr: call}, Kind: AtomWithCandidate, Candidate: c})
 	}
 }

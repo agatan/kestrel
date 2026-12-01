@@ -431,15 +431,9 @@ type Candidate struct {
 	substitutorSet bool
 	freshVariables []sema.TypeVarId
 
-	ResultingTypeForCallableReference sema.TypeId // 0: none
-	// ErrorSymbolType is the return type of the FirErrorFunction / FirErrorProperty of an error
-	// candidate (0: none).
-	ErrorSymbolType                     sema.TypeId
-	CallableReferenceAdaptation         *CallableReferenceAdaptation
-	callableReferenceAdaptationSet      bool
-	ArgumentsWithFunctionKindConversion []exprConversion
-	SamConversionInfosOfArguments       []exprSam
-	ArgumentsWithNumericClassConversion []exprType
+	// extras are the fields of callable references, error candidates, conversions and PCLA,
+	// allocated on first write (most candidates have none of them).
+	extras *candidateExtras
 
 	arguments                  []*Atom
 	argumentMapping            []ArgumentParam
@@ -449,10 +443,6 @@ type Candidate struct {
 	TypeArgumentMapping        TypeArgumentMapping
 
 	PostponedAtoms []*PostponedAtom
-	// PostponedPCLACalls are postponedPCLACalls.
-	PostponedPCLACalls []*Atom
-	// LambdasAnalyzedWithPCLA are lambdasAnalyzedWithPCLA.
-	LambdasAnalyzedWithPCLA []ExprRef
 
 	lowestApplicability inference.CandidateApplicability
 	diagnostics         []*ResolutionDiagnostic
@@ -556,58 +546,135 @@ func (c *Candidate) UpdateSubstitutor(s ts.Substitutor) { c.substitutor, c.subst
 
 // InitializeCallableReferenceAdaptation is initializeCallableReferenceAdaptation.
 func (c *Candidate) InitializeCallableReferenceAdaptation(a *CallableReferenceAdaptation, resultingType sema.TypeId) {
-	if c.callableReferenceAdaptationSet {
+	x := c.extra()
+	if x.callableReferenceAdaptationSet {
 		panic("calls: callableReferenceAdaptation already initialized")
 	}
-	c.callableReferenceAdaptationSet = true
+	x.callableReferenceAdaptationSet = true
 	if a != nil {
 		c.NumDefaults = a.Defaults
 	}
-	c.CallableReferenceAdaptation, c.ResultingTypeForCallableReference = a, resultingType
+	x.callableReferenceAdaptation, x.resultingTypeForCallableReference = a, resultingType
 }
 
 func (c *Candidate) AddFunctionKindConversionOfArgument(e ExprRef, d FunctionConversionDescription) {
-	for i := range c.ArgumentsWithFunctionKindConversion {
-		if c.ArgumentsWithFunctionKindConversion[i].Expr == e {
-			c.ArgumentsWithFunctionKindConversion[i].D = d
+	x := c.extra()
+	for i := range x.argumentsWithFunctionKindConversion {
+		if x.argumentsWithFunctionKindConversion[i].Expr == e {
+			x.argumentsWithFunctionKindConversion[i].D = d
 			return
 		}
 	}
-	c.ArgumentsWithFunctionKindConversion = append(c.ArgumentsWithFunctionKindConversion, exprConversion{e, d})
+	x.argumentsWithFunctionKindConversion = append(x.argumentsWithFunctionKindConversion, exprConversion{e, d})
 }
 
 func (c *Candidate) SetSamConversionOfArgument(e ExprRef, info SamConversionInfo) {
-	for i := range c.SamConversionInfosOfArguments {
-		if c.SamConversionInfosOfArguments[i].Expr == e {
-			c.SamConversionInfosOfArguments[i].Info = info
+	x := c.extra()
+	for i := range x.samConversionInfosOfArguments {
+		if x.samConversionInfosOfArguments[i].Expr == e {
+			x.samConversionInfosOfArguments[i].Info = info
 			return
 		}
 	}
-	c.SamConversionInfosOfArguments = append(c.SamConversionInfosOfArguments, exprSam{e, info})
+	x.samConversionInfosOfArguments = append(x.samConversionInfosOfArguments, exprSam{e, info})
 }
 
 func (c *Candidate) MarkUseOfNumericClassConversion(e ExprRef, expected sema.TypeId) {
-	for i := range c.ArgumentsWithNumericClassConversion {
-		if c.ArgumentsWithNumericClassConversion[i].Expr == e {
-			c.ArgumentsWithNumericClassConversion[i].Type = expected
+	x := c.extra()
+	for i := range x.argumentsWithNumericClassConversion {
+		if x.argumentsWithNumericClassConversion[i].Expr == e {
+			x.argumentsWithNumericClassConversion[i].Type = expected
 			return
 		}
 	}
-	c.ArgumentsWithNumericClassConversion = append(c.ArgumentsWithNumericClassConversion, exprType{e, expected})
+	x.argumentsWithNumericClassConversion = append(x.argumentsWithNumericClassConversion, exprType{e, expected})
 }
 
 // UsesSamConversion is usesSamConversion.
-func (c *Candidate) UsesSamConversion() bool { return len(c.SamConversionInfosOfArguments) != 0 }
+func (c *Candidate) UsesSamConversion() bool { return len(c.read().samConversionInfosOfArguments) != 0 }
 
 // UsesFunctionKindConversion is usesFunctionKindConversion.
 func (c *Candidate) UsesFunctionKindConversion() bool {
-	return len(c.ArgumentsWithFunctionKindConversion) != 0 || (c.CallableReferenceAdaptation != nil && c.CallableReferenceAdaptation.HasSuspendConversion)
+	x := c.read()
+	return len(x.argumentsWithFunctionKindConversion) != 0 || (x.callableReferenceAdaptation != nil && x.callableReferenceAdaptation.HasSuspendConversion)
 }
 
 // UsesNumericClassConversion is usesNumericClassConversion.
 func (c *Candidate) UsesNumericClassConversion() bool {
-	return len(c.ArgumentsWithNumericClassConversion) != 0
+	return len(c.read().argumentsWithNumericClassConversion) != 0
 }
+
+// candidateExtras are the rarely set fields of a candidate.
+type candidateExtras struct {
+	// resultingTypeForCallableReference: 0: none.
+	resultingTypeForCallableReference sema.TypeId
+	// errorSymbolType is the return type of the FirErrorFunction / FirErrorProperty of an
+	// error candidate (0: none).
+	errorSymbolType                     sema.TypeId
+	callableReferenceAdaptation         *CallableReferenceAdaptation
+	callableReferenceAdaptationSet      bool
+	argumentsWithFunctionKindConversion []exprConversion
+	samConversionInfosOfArguments       []exprSam
+	argumentsWithNumericClassConversion []exprType
+	// postponedPCLACalls are postponedPCLACalls.
+	postponedPCLACalls []*Atom
+	// lambdasAnalyzedWithPCLA are lambdasAnalyzedWithPCLA.
+	lambdasAnalyzedWithPCLA []ExprRef
+}
+
+// noExtras are the extras of a candidate that has none (read only).
+var noExtras candidateExtras
+
+// extra is the candidate's extras for writing (allocated on first use).
+func (c *Candidate) extra() *candidateExtras {
+	if c.extras == nil {
+		c.extras = &candidateExtras{}
+	}
+	return c.extras
+}
+
+// read is the candidate's extras for reading (never modify the result).
+func (c *Candidate) read() *candidateExtras {
+	if c.extras == nil {
+		return &noExtras
+	}
+	return c.extras
+}
+
+// ResultingTypeForCallableReference is resultingTypeForCallableReference (0: none).
+func (c *Candidate) ResultingTypeForCallableReference() sema.TypeId {
+	return c.read().resultingTypeForCallableReference
+}
+
+// ErrorSymbolType is the return type of an error candidate's error symbol (0: none).
+func (c *Candidate) ErrorSymbolType() sema.TypeId { return c.read().errorSymbolType }
+
+// CallableReferenceAdaptation is callableReferenceAdaptation (nil: none).
+func (c *Candidate) CallableReferenceAdaptation() *CallableReferenceAdaptation {
+	return c.read().callableReferenceAdaptation
+}
+
+// ArgumentsWithFunctionKindConversion are argumentsWithFunctionKindConversion (shared).
+func (c *Candidate) ArgumentsWithFunctionKindConversion() []exprConversion {
+	return c.read().argumentsWithFunctionKindConversion
+}
+
+// SamConversionInfosOfArguments are samConversionInfosOfArguments (shared).
+func (c *Candidate) SamConversionInfosOfArguments() []exprSam {
+	return c.read().samConversionInfosOfArguments
+}
+
+// PostponedPCLACalls are postponedPCLACalls (shared).
+func (c *Candidate) PostponedPCLACalls() []*Atom { return c.read().postponedPCLACalls }
+
+// AddPostponedPCLACalls appends to postponedPCLACalls.
+func (c *Candidate) AddPostponedPCLACalls(atoms ...*Atom) {
+	x := c.extra()
+	x.postponedPCLACalls = append(x.postponedPCLACalls, atoms...)
+}
+
+// LambdasAnalyzedWithPCLA are lambdasAnalyzedWithPCLA (shared).
+func (c *Candidate) LambdasAnalyzedWithPCLA() []ExprRef { return c.read().lambdasAnalyzedWithPCLA }
 
 // Arguments are arguments.
 func (c *Candidate) Arguments() []*Atom {

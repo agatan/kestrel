@@ -202,7 +202,7 @@ func (f *CandidateFactory) CreateErrorCandidate(h Host, info *CallInfo, d *ConeC
 	if d.IsUnresolvedName() {
 		kind.Tag = sema.ErrCannotBeResolved
 	}
-	c.ErrorSymbolType = sema.ErrorType(kind)
+	c.extra().errorSymbolType = sema.ErrorType(kind)
 	// Only the delegate session's base: error candidates joining the PCLA common system are not
 	// written back by the PCLA completion yet.
 	setSessionBase(h, f, c, false)
