@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"hash"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -48,11 +47,13 @@ func parseKey(s string) (Key, error) {
 	return k, nil
 }
 
-// hasher writes length-prefixed fields; n is the scratch of the prefixes (a local array would
-// escape through the hash.Hash interface on every write).
+// hasher writes length-prefixed fields; n is the scratch of the prefixes and buf the scratch of
+// strings (a local array, or io.WriteString on a digest that is no io.StringWriter, would allocate
+// through the hash.Hash interface on every write).
 type hasher struct {
-	h hash.Hash
-	n [8]byte
+	h   hash.Hash
+	n   [8]byte
+	buf []byte
 }
 
 func newHasher(domain string) *hasher {
@@ -67,10 +68,11 @@ func (h *hasher) bytes(b []byte) *hasher {
 	return h
 }
 
-// str is bytes of s without copying it (the SHA-256 digest is an io.StringWriter).
+// str is bytes of s, copied through the reused buf.
 func (h *hasher) str(s string) *hasher {
 	h.u64(uint64(len(s)))
-	io.WriteString(h.h, s)
+	h.buf = append(h.buf[:0], s...)
+	h.h.Write(h.buf)
 	return h
 }
 
