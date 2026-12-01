@@ -33,6 +33,7 @@ FN ERROR_SUPPRESSION compiler/testData/diagnostics/tests/suppressExposedProperty
 FN EXPRESSION_EXPECTED_PACKAGE_FOUND compiler/testData/diagnostics/testsWithStdLib/annotations/jvmPackageName/incorrectJvmPackageName.kt:21
 FN EXTERNAL_DECLARATION_CANNOT_HAVE_BODY compiler/testData/diagnostics/tests/contextParameters/diagnostics/anonymousFunctionsWithModifiers.kt:285
 FN EXTERNAL_DECLARATION_CANNOT_HAVE_BODY compiler/testData/diagnostics/tests/modifiers/anonymousFunctionWithModifiersInStatementPosition.kt:111
+FN FINAL_SUPERTYPE compiler/testData/diagnostics/tests/innerClasses/innerInsideNestedSealed.kt:117
 FN FINAL_UPPER_BOUND compiler/testData/diagnostics/tests/declarationChecks/localVariablesWithTypeParameters_1_4.kt:180
 FN FORBIDDEN_VARARG_PARAMETER_TYPE compiler/testData/diagnostics/tests/inlineClasses/varargsOnParametersOfInlineClassType.kt:352
 FN FUNCTION_CALL_EXPECTED compiler/testData/diagnostics/tests/ResolveToJava.kt:447

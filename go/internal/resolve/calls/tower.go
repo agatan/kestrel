@@ -953,7 +953,7 @@ func RunResolverForDelegatingConstructor(h Host, info *CallInfo, constructedType
 	if constructedType.Kind() != sema.KClass {
 		return collector
 	}
-	class, ok := ss.Resolver.ClassLike(ss.SessionId, constructedType.ClassId())
+	class, ok := ss.Resolver.ClassOfType(ss.SessionId, constructedType)
 	if !ok {
 		return collector
 	}

@@ -89,11 +89,12 @@ func projectionRelationChecker(ctx *Context, t *TypeRefNode, r *Reporter) {
 }
 
 func regularClassOf(ctx *Context, t sema.TypeId) (sema.ClassSymbol, bool) {
-	id := t.LowerBoundIfFlexible().ClassId()
+	l := t.LowerBoundIfFlexible()
+	id := l.ClassId()
 	if id == 0 {
 		return 0, false
 	}
-	s, ok := ctx.classLike(id)
+	s, ok := ctx.R.ClassOfType(ctx.Session, l)
 	if !ok || s.Data().Like.Tag != sema.LikeClass {
 		return 0, false
 	}

@@ -804,6 +804,16 @@ fun test(d: <!UNSUPPORTED!>dynamic<!>) {
     }<!>
 }
 `,
+		// R108: the nested classifier scope keeps the last declaration of a name, and a type
+		// resolved to a redeclared class keeps that class (its bound lookup tag).
+		"redeclaredNestedClass.kt": `class Graph {
+    sealed class <!REDECLARATION!>Node<!> {
+        inner class Start : <!FINAL_SUPERTYPE, INACCESSIBLE_OUTER_CLASS_RECEIVER!>Node<!>()
+    }
+
+    inner class <!REDECLARATION!>Node<!>
+}
+`,
 		// R107: CheckArguments yields InapplicableCandidate on a contradiction of the system also
 		// when CreateFreshTypeVariableSubstitutorStage reported it (explicit type argument against a
 		// declared bound), as long as the call has arguments.

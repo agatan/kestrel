@@ -251,6 +251,10 @@ type ClassMembers struct {
 	Constructors []CallableSymbol
 	Callables    map[Name][]CallableSymbol
 	Classifiers  map[Name]ClassId
+	// ClassifierSymbols are the nested classifiers of a source class by name, the last
+	// declaration of a name winning (FirNestedClassifierScopeImpl.classIndex): a redeclared
+	// ClassId has several symbols, and its provider's is the first (nil: look up Classifiers).
+	ClassifierSymbols map[Name]ClassSymbol
 	// EnumEntries in declaration order.
 	EnumEntries []CallableSymbol
 	// StaticCallables of Java classes (the FirJavaClass static scope).

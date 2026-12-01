@@ -49,11 +49,10 @@ func (b *Transformer) ReportUnresolvedAugmentedOperator(call sema.ExprId, source
 // outerType is FirOuterClassManager.outerType(type): the type of the outer instance of an inner
 // class type (false: none).
 func (b *Transformer) outerType(t sema.TypeId) (sema.TypeId, bool) {
-	id := t.ClassId()
-	if id == 0 {
+	if t.ClassId() == 0 {
 		return 0, false
 	}
-	class, ok := b.R.ClassLike(b.Session, id)
+	class, ok := b.R.ClassOfType(b.Session, t)
 	if !ok {
 		return 0, false
 	}
@@ -123,7 +122,7 @@ func (b *Transformer) ResolveDelegatedConstructorCall(id sema.ExprId) sema.ExprI
 	var typeArguments []calls.TypeArgument
 	if constructed != 0 {
 		own := 0
-		if c, ok := b.R.ClassLike(b.Session, constructed.ClassId()); ok && constructed.ClassId() != 0 {
+		if c, ok := b.R.ClassOfType(b.Session, constructed); ok && constructed.ClassId() != 0 {
 			own = b.R.OwnTypeParameterCount(c)
 		}
 		for i, a := range constructed.TypeArguments() {

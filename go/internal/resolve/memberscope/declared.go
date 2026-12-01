@@ -150,7 +150,10 @@ func newNestedClassifierScope(env Env, c sema.ClassSymbol) *NestedClassifierScop
 	slices.SortFunc(declaredNames, func(a, b sema.Name) int { return strings.Compare(a.String(), b.String()) })
 	for _, name := range declaredNames {
 		id := m.Classifiers[name]
-		s, ok := env.ClassSymbol(id)
+		s, ok := m.ClassifierSymbols[name]
+		if !ok {
+			s, ok = env.ClassSymbol(id)
+		}
 		if !ok {
 			panic(fmt.Sprintf("memberscope: nested classifier %v of %v has no symbol", id, c.ClassId()))
 		}

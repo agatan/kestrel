@@ -401,3 +401,20 @@ fun f(l: List<Any>) {
 		t.Errorf("INAPPLICABLE_CANDIDATE reported %d times, want 1 (kmax only)", n)
 	}
 }
+
+// R108: the super constructor call of a type resolved to a redeclared class calls that class's
+// constructor (the inner Node: INACCESSIBLE_OUTER_CLASS_RECEIVER).
+func TestRedeclaredNestedClassSuperCall(t *testing.T) {
+	p, phase := resolveSource(t, `
+class Graph {
+    sealed class Node {
+        inner class Start : Node()
+    }
+
+    inner class Node
+}
+`)
+	if n := countFactory(diagnosticFactories(p, phase), "INACCESSIBLE_OUTER_CLASS_RECEIVER"); n != 1 {
+		t.Errorf("INACCESSIBLE_OUTER_CLASS_RECEIVER reported %d times, want 1", n)
+	}
+}

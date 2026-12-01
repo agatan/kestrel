@@ -167,16 +167,17 @@ func (p *SourceProvider) registerClassifier(file *hir.File, d sema.DeclId, syms 
 		setOwner(own, sema.TypeParamOwner{Kind: sema.OwnerClass, Class: sym})
 		syms.DeclSymbols[d.Idx()] = DeclSymbol{Kind: DeclClass, Class: sym}
 		p.registerClassId(c.ClassId, sym)
-		members := &sema.ClassMembers{Callables: map[sema.Name][]sema.CallableSymbol{}, Classifiers: map[sema.Name]sema.ClassId{}}
+		members := &sema.ClassMembers{Callables: map[sema.Name][]sema.CallableSymbol{}, Classifiers: map[sema.Name]sema.ClassId{},
+			ClassifierSymbols: map[sema.Name]sema.ClassSymbol{}}
 		for _, m := range c.Declarations {
 			md := file.Arena.Decl(m)
 			switch k := md.Kind.(type) {
 			case *hir.ClassDecl:
-				p.registerClassifier(file, m, syms)
+				members.ClassifierSymbols[md.Name] = p.registerClassifier(file, m, syms)
 				members.Classifiers[md.Name] = k.ClassId
 			case *hir.TypeAliasDecl:
 				nested := c.ClassId.Nested(md.Name)
-				p.registerClassifierWithId(file, m, nested, syms)
+				members.ClassifierSymbols[md.Name] = p.registerClassifierWithId(file, m, nested, syms)
 				members.Classifiers[md.Name] = nested
 			case *hir.ConstructorDecl:
 				members.Constructors = append(members.Constructors, p.registerCallable(file, m, sema.MemberCallableId(c.ClassId, md.Name), syms))

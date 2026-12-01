@@ -321,6 +321,16 @@ func (r *Resolver) ClassLike(session sema.SessionId, id sema.ClassId) (sema.Clas
 	return c, c != 0
 }
 
+// ClassOfType is ConeClassLikeLookupTag.toSymbol(session) of a class type: the class its lookup
+// tag is bound to (a redeclared class the type resolver resolved), else the provider's class
+// of its ClassId.
+func (r *Resolver) ClassOfType(session sema.SessionId, t sema.TypeId) (sema.ClassSymbol, bool) {
+	if a := t.Attrs(); a != nil && a.BoundClass != 0 {
+		return a.BoundClass, true
+	}
+	return r.ClassLike(session, t.ClassId())
+}
+
 // TypeAlias is the type alias id names in session, if it names one.
 func (r *Resolver) TypeAlias(session sema.SessionId, id sema.ClassId) (sema.ClassSymbol, bool) {
 	c, ok := r.ClassLike(session, id)

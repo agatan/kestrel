@@ -861,6 +861,11 @@ func (t *TypeResolver) resolveUserType(cfg *TypeResolutionConfiguration, qualifi
 	}
 	attrs := t.computeTypeAttributes(cfg, annotations, isFunctionType)
 	if classifier.Class != 0 {
+		// bindSymbolToLookupTag: a redeclared class (not the provider's class of its ClassId)
+		// stays the class of the type.
+		if c, ok := t.R.ClassLike(t.Session, classifier.Class.ClassId()); ok && c != classifier.Class {
+			attrs.BoundClass = classifier.Class
+		}
 		return okType(sema.ClassTypeWithAttrs(classifier.Class.ClassId(), args, nullable, &attrs))
 	}
 	ty := sema.TypeParameterType(classifier.Param, nullable)

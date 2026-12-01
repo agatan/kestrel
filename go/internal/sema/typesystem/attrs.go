@@ -79,6 +79,10 @@ func AddAttrs(a, b *Attrs) Attrs {
 	if r.ParameterName == 0 {
 		r.ParameterName = b.ParameterName
 	}
+	r.BoundClass = a.BoundClass
+	if r.BoundClass == 0 {
+		r.BoundClass = b.BoundClass
+	}
 	// ExplicitTypeArgumentIfMadeFlexibleSyntheticallyTypeAttribute.add: other ?: this.
 	switch {
 	case b.ExplicitTypeArgument != 0:
@@ -144,7 +148,7 @@ func FilterNecessaryToKeep(a *Attrs) Attrs {
 func SplitCustom(a *Attrs) (custom, rest Attrs) {
 	const customFlags = AttrImplicitFlexible | AttrExplicitTypeArgumentFeature
 	custom = Attrs{Flags: a.Flags & customFlags, Abbreviation: a.Abbreviation, RefinedTypeForDataFlow: a.RefinedTypeForDataFlow, Source: a.Source,
-		ExplicitTypeArgument: a.ExplicitTypeArgument}
+		ExplicitTypeArgument: a.ExplicitTypeArgument, BoundClass: a.BoundClass}
 	rest = Attrs{Flags: a.Flags &^ customFlags, ContextFunctionTypeParams: a.ContextFunctionTypeParams, Annotations: a.Annotations, ParameterName: a.ParameterName}
 	return custom, rest
 }

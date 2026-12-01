@@ -226,6 +226,9 @@ func NestedClassifier(r *Resolver, session sema.SessionId, klass sema.ClassSymbo
 	if !ok {
 		return 0, false
 	}
+	if s, ok := members.ClassifierSymbols[name]; ok {
+		return s, true
+	}
 	if id, ok := members.Classifiers[name]; ok {
 		if s, _, ok := r.SourceClass(klass); ok {
 			return s.Sources.ClassLike(id)
