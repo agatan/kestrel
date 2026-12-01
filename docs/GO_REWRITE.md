@@ -2008,6 +2008,78 @@ Left for later parts: candidate and constraint-storage size (`inference.Storage`
 `calls.Candidate` 536 bytes per candidate are the largest allocation sites), interning of
 candidate-local type variable types, and the 64-byte `TypeData`.
 
+## Phase 12, part 2 result: goroutine key kept, cold check -3-5% more
+
+**Goroutine key (owner's decision B).** The `g`-pointer stubs of `internal/goroutine` stay
+(amd64/arm64; `-tags purego` keeps the `runtime.Stack` fallback), documented in the package. An
+explicit guard context was measured first: with `golang.org/x/tools` SSA call graphs, 777
+functions reach a goroutine-keyed guard through direct calls alone and some 5,600 with interface
+and closure edges (type algorithms reach `ensureSupertypes` through `typesystem.Env`, member
+scopes reach `firjava.EnsureMembers`), from shared cached objects that cannot carry a per-worker
+view. The `runtime.Stack` key makes a cold check 5x slower. So the explicit context would mean a
+guard parameter on 1,500-2,500 functions for no speed gain. The owner chose to keep the stubs and
+put the effort into cold speed.
+
+**Measuring.** Go's CPU profile on darwin is skewed (SIGPROF lands in syscalls: `madvise`, idle
+spinning). Instruments' Time Profiler samples in the kernel and unwinds Go's frame pointers:
+`scripts/perf/bench.sh` runs each binary under `KTRS_BENCH_WRAP` (a script around
+`xctrace record --launch --`), and the exported samples are aggregated per function, per package
+and per source line. Single-threaded, a cold check of the pilot plus Exposed spends: our code
+36%, GC 20% (background marking 10%, assists and write barriers), allocation 14%, Go maps 8%,
+memmove/compare 3%. The same profile of the Rust binary on Exposed gives a uniform Go/Rust ratio
+of 1.7-1.85 for every pipeline stage (call resolution, completion, lambda analysis, checkers,
+DFA). So the gap is the cost of allocation, GC and hashing spread over the whole resolver, not
+an algorithmic hot spot. Two real outliers were fixed (see below). The body phase is not
+limited by scheduling: per-file times sum to 3.39 s over 12 workers in a 296 ms phase (95%
+efficient); per-file work is 1.8x slower in parallel than single-threaded, as in Rust.
+
+**Changes** (each measured, compatibility unchanged):
+
+- Inference: one global pool of constraint injectors (most systems live for one candidate, so
+  the per-system pool allocated an injector each), and transaction counts on a per-system stack
+  instead of a map per transaction.
+- Tower resolver: the session base is the candidate's host and PCLA flag, not a closure;
+  pooled step stacks return through their own pointer; constructor lookups reuse a classifier
+  collector; the levels of an implicit receiver block are made when reached; the arguments
+  mapper no longer escapes (its rare overridden-member callbacks captured it).
+- Type system: `IsTrivialFlexible` (which interned two types to compare them) is memoized per
+  type in a lock-free two-bit table (`sema.TypeBoolMemo`).
+- Checkers: the sorted callable names of a member scope are computed once per file run (seven
+  class checkers sorted them again).
+- JDK: each module's `module-info.class` is parsed once (every JDK class lookup asked whether
+  its package is exported: 2% of a single-threaded Exposed check, the library part of the
+  profile 4.6x Rust before, 3.2x after).
+- Pilot cold check allocations: 2.46 GB -> 2.25 GB, 21.4M -> 18.3M objects.
+- `default.pgo` kept: a profile regenerated from this part's workloads was slower than the
+  Part 1 one (pilot 0.64 vs 0.61 s, Exposed 0.93 vs 0.91 s).
+
+Part 1 = d687ddb4, Part 2 = this part, Rust = the release build; interleaved, 4 rounds (body
+edit: 6 measured runs), medians, `JAVA_HOME` = JDK 21, Apple M6, 12 cores, machine load 4-6:
+
+| Workload (wall / CPU / max RSS) | Rust | Go Part 1 | Go Part 2 |
+|---|---|---|---|
+| pilot cold | 0.355 s / 3.38 s / 670 MB | 0.640 s / 6.36 s / 1,279 MB | **0.620 s / 6.04 s / 1,283 MB** |
+| Exposed cold | 0.490 s / 5.00 s / 891 MB | 0.935 s / 9.63 s / 1,859 MB | **0.905 s / 9.34 s / 1,842 MB** |
+| komga cold | 0.405 s / 3.73 s / 689 MB | 0.715 s / 7.30 s / 1,304 MB | **0.680 s / 6.90 s / 1,287 MB** |
+| pilot body edit | 0.06 s / 0.15 s / 191 MB | 0.07 s / 0.18 s / 134 MB | 0.07 s / 0.18 s / 134 MB |
+| typed lint phase, pilot | 27 ms | 33 ms | 36 ms |
+| typed lint phase, Exposed | 54 ms | 74 ms | 69 ms |
+
+The typed lint phases are within run-to-run noise of each other (25-45 ms on the pilot under
+this load).
+
+**GC pacing is a memory trade, not a fix** (pilot, 3 runs each): GOGC=150 0.61 s / 1.48 GB,
+GOGC=200 0.59 s / 1.62 GB, GOGC=300 0.58 s / 1.96 GB, against 0.62 s / 1.28 GB at the default.
+Left at the default.
+
+**Left.** Reaching Rust's cold time needs the resolver's per-operation allocation and hashing
+cut broadly, not one more hot spot. The next structural steps, by size: candidate-local
+inference storage and candidates (`inference.Storage` 432 bytes and `calls.Candidate` 536 bytes
+per candidate: 14% of the bytes allocated), a pointer-free representation of the long-lived
+pointer-heavy data that every GC cycle marks (HIR expressions as interfaces, resolved bodies,
+CFG flows), and integer-keyed open-addressing tables for the hottest Go maps (member scope
+caches, the generic interners).
+
 ## Phase 5 (next): name resolution, type checker, and R3
 
 1. Port the rest of `ktrs_resolve` and `ktrs_semantic` on the HIR: part 2 is the Java facade
