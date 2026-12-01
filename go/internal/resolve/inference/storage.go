@@ -122,11 +122,23 @@ func (v *VariableWithConstraints) constraintsWithSameTypeHashCode(c *Constraint)
 
 func (v *VariableWithConstraints) RawConstraintsCount() int { return len(v.mutable.Items) }
 
+// smallConstraintList is the most constraints addConstraint scans instead of grouping them.
+const smallConstraintList = 16
+
 // addConstraint is addConstraint(constraint): the new actual constraint if it is new, otherwise
 // the already existing not redundant constraint, and whether a constraint was added.
 func (v *VariableWithConstraints) addConstraint(constraint *Constraint) (*Constraint, bool) {
 	lowerFlexibleDnn := isLowerAndFlexibleTypeWithDefNotNullLowerBound(constraint)
-	for _, previous := range v.constraintsWithSameTypeHashCode(constraint) {
+	// The constraints with the type hash code of constraint, in order: a scan of the simplified
+	// constraints while they are few (the grouping map is their filter by hash code).
+	same, scan := v.Constraints().Items, true
+	if v.groupedByTypeHashCode != nil || len(same) > smallConstraintList {
+		same, scan = v.constraintsWithSameTypeHashCode(constraint), false
+	}
+	for _, previous := range same {
+		if scan && previous.TypeHashCode != constraint.TypeHashCode {
+			continue
+		}
 		if previous.Type == constraint.Type && previous.IsNullabilityConstraint == constraint.IsNullabilityConstraint && previous.IsNoInfer == constraint.IsNoInfer {
 			if newConstraintIsUseless(previous, constraint) {
 				return previous, false
