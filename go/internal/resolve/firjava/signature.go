@@ -597,6 +597,15 @@ func enhanceMember(session Session, member sema.CallableSymbol, info *MemberInfo
 		as, _ := ownParams[i].Data().Annotations.Get()
 		enhancedBounds[i] = enhanceBounds(ctx, r, as, context, second)
 	}
+	boundsOf := make(map[sema.TypeParamId][]sema.TypeId, len(enhancedBounds))
+	for i, b := range enhancedBounds {
+		boundsOf[ownParams[i]] = b
+	}
+	// The parts of the return type and value parameters see the enhanced bounds.
+	parts := func(p *signatureParts) *signatureParts {
+		p.enhancedBounds = boundsOf
+		return p
+	}
 
 	// The JVM descriptor of an intersection override (with the substituted types) is not
 	// computed; none of the predefined signatures is inherited without being declared.
@@ -622,7 +631,7 @@ func enhanceMember(session Session, member sema.CallableSymbol, info *MemberInfo
 		if predefined != nil {
 			pre = predefined.ReturnTypeInfo
 		}
-		newReturn, returnWarning = enhanceType(newParts(ctx, r, annotations, true, false, ApplicabilityMethodReturnType, defaults, false), returnType, overriddenReturns, pre)
+		newReturn, returnWarning = enhanceType(parts(newParts(ctx, r, annotations, true, false, ApplicabilityMethodReturnType, defaults, false)), returnType, overriddenReturns, pre)
 	}
 
 	// The shape (context parameters, receiver) of the representative overridden member: most
@@ -657,7 +666,7 @@ func enhanceMember(session Session, member sema.CallableSymbol, info *MemberInfo
 		if predefined != nil && index < len(predefined.ParametersInfo) {
 			pre = predefined.ParametersInfo[index]
 		}
-		t, w := enhanceType(newParts(ctx, r, pa, false, false, ApplicabilityValueParameter, pd, vp.VarargElement != 0), vp.Type, overriddenTypes, pre)
+		t, w := enhanceType(parts(newParts(ctx, r, pa, false, false, ApplicabilityValueParameter, pd, vp.VarargElement != 0)), vp.Type, overriddenTypes, pre)
 		enhancedParams[index] = enhancedParam{t, w}
 	}
 

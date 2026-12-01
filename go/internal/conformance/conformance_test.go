@@ -596,6 +596,92 @@ fun <T> assign() {
 }
 @<!NOT_AN_ANNOTATION_CLASS!>ArrayList<!><Int>(1, 1) fun b() {}
 `,
+		// R77: value parameters are enhanced with the enhanced bounds of the method's own type
+		// parameters (T bounded by @NotNull is T & Any).
+		"notNullBound.kt": `// LANGUAGE: -DontMakeExplicitNullableJavaTypeArgumentsFlexible -PreciseSimplificationToFlexibleLowerConstraint
+// FILE: JavaClass.java
+import org.jetbrains.annotations.NotNull;
+public class JavaClass {
+    public <T extends @NotNull Object> void foo7(T a) {}
+}
+// FILE: Test.kt
+fun test(x: JavaClass) {
+    x.<!CANNOT_INFER_PARAMETER_TYPE!>foo7<!>(<!NULL_FOR_NONNULL_TYPE!>null<!>)
+}
+`,
+		// R78: ENABLE_FOREIGN_ANNOTATIONS puts the java8-annotations (TYPE_USE @NotNull) first.
+		"foreignAnnotations.kt": `// FULL_JDK
+// WITH_STDLIB
+// ENABLE_FOREIGN_ANNOTATIONS
+// FILE: JavaClass.java
+import org.jetbrains.annotations.NotNull;
+public class JavaClass {
+    static JavaClass ofJetbrains(@NotNull String... args) {
+        return new JavaClass();
+    }
+}
+// FILE: main.kt
+fun main() {
+    JavaClass.ofJetbrains(<!NULL_FOR_NONNULL_TYPE!>null<!>)
+}
+`,
+		// R79: the annotation type ref of a file annotation keeps its type alias.
+		"annotationAlias.kt": `// LANGUAGE: +ForbidTypeAliasWithMissingDependencyType
+// MODULE: lib
+// FILE: some/my/Ann.kt
+package some.my
+annotation class Ann()
+// MODULE: alias(lib)
+// FILE: wrapper/KAnn.kt
+package wrapper
+import some.my.Ann
+public typealias KAnn = Ann
+// MODULE: app(alias)
+// FILE: test.kt
+import wrapper.<!UNRESOLVED_IMPORT!>KAnn<!>
+@<!MISSING_DEPENDENCY_CLASS, NOT_AN_ANNOTATION_CLASS!>KAnn<!>
+fun foo() {}
+`,
+		// R80: a local data class with a private constructor; R81: an iterator() call with an
+		// uninferred type parameter; R82: repeated annotations on an anonymous function's type.
+		"localDataAndIterator.kt": `// LANGUAGE: -DataClassCopyRespectsConstructorVisibility
+@Target(AnnotationTarget.TYPE)
+annotation class Ann
+class X
+operator fun <T> X.iterator(): Iterable<T> = TODO()
+fun local() {
+    data class Local <!DATA_CLASS_COPY_VISIBILITY_WILL_BE_CHANGED_WARNING!>private<!> constructor(val x: Int)
+    fun Local.foo() {
+        <!DATA_CLASS_INVISIBLE_COPY_USAGE_WARNING!>copy<!>()
+    }
+    for (i in <!CANNOT_INFER_PARAMETER_TYPE, ITERATOR_MISSING!>X()<!>) {
+    }
+    val f = fun(): @Ann <!REPEATED_ANNOTATION!>@Ann<!> String {
+        return ""
+    }
+}
+`,
+		// R83: the arguments of a file annotation whose constructor is invisible or unresolved are
+		// checked; R84: a protected nested class is no supertype outside the subclasses.
+		"fileAnnotationArguments.kt": `// WITH_STDLIB
+// DIAGNOSTICS: -INVISIBLE_MEMBER -INVISIBLE_REFERENCE
+// FILE: f.kt
+@file:JvmPackageName(<!EXPRESSION_EXPECTED_PACKAGE_FOUND!>f<!>)
+package f
+const val name = "f"
+// FILE: g.kt
+@file:<!UNRESOLVED_REFERENCE!>Unresolved<!>(<!EXPRESSION_EXPECTED_PACKAGE_FOUND!>g<!>)
+package g
+`,
+		"protectedSupertype.kt": `class A {
+    protected interface AProtectedI
+}
+interface E
+class Test4 : E, A.<!INVISIBLE_REFERENCE!>AProtectedI<!>
+class D : <!FINAL_SUPERTYPE, SUPERTYPE_NOT_INITIALIZED!>A<!> {
+    class Test1 : A.AProtectedI
+}
+`,
 		// R72: cyclic bounds of a local function; R73: bounds of local variable type parameters;
 		// R74: a vararg of an anonymous function; R75: an expression body returned into Unit.
 		"localDeclarations.kt": `// WITH_STDLIB
@@ -630,6 +716,23 @@ fun bar() {
 	}
 	if t.Failed() {
 		t.Log("\n" + out.Summary())
+	}
+}
+
+// A test with a .fail file beside it (an expected kotlinc exception upstream) has no verdict.
+func TestFailFileSkipsTest(t *testing.T) {
+	s := newSuiteOrSkip(t)
+	dir := t.TempDir()
+	test := filepath.Join(dir, "crashes.kt")
+	if err := os.WriteFile(test, []byte("fun f(): Int = <!TYPE_MISMATCH!>\"\"<!>\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "crashes.fail"), []byte("java.lang.IllegalStateException\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out := s.Run([]string{test}, 1)
+	if out.Run != 0 || out.Skipped["kotlinc internal error"] != 1 || len(out.Lines) != 0 {
+		t.Fatalf("run %d, skipped %v, lines %v", out.Run, out.Skipped, out.Lines)
 	}
 }
 

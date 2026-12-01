@@ -40,6 +40,8 @@ func TestMemberScopesMatchRust(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Logf("%d/%d blocks identical (%d queries)", n-len(bad), n, len(queries))
+	// Differences where Go follows kotlinc (docs/GO_REWRITE.md).
+	applyPinnedDiffs(t, loadPinnedDiffs(t, "pinned_member_scope_diffs.txt"), queries, bad)
 	reportBlocks(t, bad, "KTRS_MEMBER_SCOPE_DIFF")
 }
 

@@ -130,12 +130,14 @@ func LocateEnvironment(repo string) (*Environment, error) {
 			return nil, err
 		}
 	}
-	for _, a := range [][3]string{{"org.jspecify", "jspecify", "1.0.0"}, {"com.google.code.findbugs", "jsr305", "3.0.2"}} {
-		j, err := gradleCacheJar(a[0], a[1], a[2])
+	// ENABLE_FOREIGN_ANNOTATIONS (JvmForeignAnnotationsConfigurator): the default ANNOTATIONS_PATH,
+	// third-party/java8-annotations, and the jsr305 jar it is compiled against.
+	for _, j := range []string{"foreign-annotations-java8.jar", "jsr305.jar"} {
+		path, err := existing(filepath.Join(filepath.Dir(fetched), j), fetch)
 		if err != nil {
 			return nil, err
 		}
-		e.foreignAnnotations = append(e.foreignAnnotations, j)
+		e.foreignAnnotations = append(e.foreignAnnotations, path)
 	}
 	return e, nil
 }
@@ -207,15 +209,15 @@ func (e *Environment) Classpath(path, root string, c *TestCase) ([]string, error
 	if rt == runtimeStdlibAndReflect {
 		cp = append(cp, e.reflect)
 	}
+	if c.HasDirective("ENABLE_FOREIGN_ANNOTATIONS") {
+		cp = append(cp, e.foreignAnnotations...)
+	}
 	cp = append(cp, e.mockJdkAnnotations)
 	if c.HasDirective("STDLIB_JDK8") {
 		cp = append(cp, e.stdlibJdk8)
 	}
 	if c.HasDirective("WITH_KOTLIN_JVM_ANNOTATIONS") || c.HasDirective("ENABLE_FOREIGN_ANNOTATIONS") {
 		cp = append(cp, e.annotationsJvm)
-	}
-	if c.HasDirective("ENABLE_FOREIGN_ANNOTATIONS") {
-		cp = append(cp, e.foreignAnnotations...)
 	}
 	return cp, nil
 }

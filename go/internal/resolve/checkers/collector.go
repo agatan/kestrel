@@ -584,7 +584,14 @@ func (c *collector) visitExprInner(a Arena, id sema.ExprId) {
 		c.ctx.InlineFunction = 0
 		c.ctx.callsOrAssignments = append(c.ctx.callsOrAssignments, callOrAssignment{a.Body, id})
 		// annotationTypeRef (opt-in and deprecation of the annotation class).
-		c.visitTypeRef(a, call.TypeRef, AnnotationClass(c.ctx, a, id))
+		// The type of a type ref naming a type alias keeps the alias as its abbreviation.
+		headerType := AnnotationClass(c.ctx, a, id)
+		if a.IsFile() {
+			if t, ok := c.ctx.R.AliasedAnnotationType(c.ctx.Session, c.ctx.FileIdx, id); ok {
+				headerType = t
+			}
+		}
+		c.visitTypeRef(a, call.TypeRef, headerType)
 		var args Arena
 		hasArgs := false
 		if !a.IsFile() && a.Body == call.ArgumentsBody {
@@ -751,7 +758,9 @@ func annotationArguments(call *hir.Expr) []sema.ExprId {
 		return nil
 	}
 	var out []sema.ExprId
-	if k.Resolved != nil {
+	// argumentList: the resolved argument list when the arguments were mapped, else the
+	// original one (e.g. an invisible annotation constructor).
+	if k.Resolved != nil && (len(k.Resolved.ArgumentMapping) > 0 || len(k.Arguments) == 0) {
 		for _, m := range k.Resolved.ArgumentMapping {
 			out = append(out, m.Expr)
 		}

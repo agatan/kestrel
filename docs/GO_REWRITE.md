@@ -97,6 +97,15 @@ byte for byte. Without the flag, the Go port behaves like kotlinc.
 | R73 | Type parameters of local variables are not resolved | transformOtherChildren: symbols and bounds (enclosing scope) | `TestConformanceFixCases`; pinned (semantic dumps) |
 | R74 | A `vararg` of an anonymous function is not checked | checkVarargParameters with the parameter's own type for anonymous functions | `TestConformanceFixCases` |
 | R75 | An anonymous function's expression body returned into Unit is skipped | Only ImplicitReturn.FromLastStatement is skipped by FirFunctionReturnTypeMismatchChecker | `TestConformanceFixCases` |
+| R76 | Tests with a `.fail` file (an expected kotlinc exception upstream) are compared | The conformance runner skips them as kotlinc internal errors (`classLiteral/typealiases.kt` crashes kotlinc 2.4.21: "Expected some types") | `TestFailFileSkipsTest` |
+| R77 | Value parameters and return types of Java methods see the unenhanced bounds of the method's own type parameters | enhanceTypeParameterBounds replaces them before the signature is enhanced: a use of `T extends @NotNull Object` (or of a `@NullMarked` method's T) is `T & Any` | `TestConformanceFixCases`; pinned (Java symbol and member scope dumps) |
+| R78 | ENABLE_FOREIGN_ANNOTATIONS uses jspecify/jsr305 jars from Maven | JvmForeignAnnotationsConfigurator: upstream's third-party/java8-annotations (TYPE_USE jetbrains annotations) compiled against its jsr305, before the mock JDK annotations (fetched and built by `scripts/ci/fetch_kotlin_test_env.sh`) | `TestConformanceFixCases` |
+| R79 | The type ref of a file annotation naming a type alias loses the alias | The collector passes the aliased annotation type: MISSING_DEPENDENCY_CLASS through aliases | `TestConformanceFixCases` |
+| R80 | Local data classes have no copy-visibility diagnostics | The primary constructor and copy of a local class are found in its resolved body | `TestConformanceFixCases` |
+| R81 | An `iterator()` call with a contradiction is not reported | FirForLoopChecker: ITERATOR_MISSING for ConeConstraintSystemHasContradiction of `iterator` | `TestConformanceFixCases` |
+| R82 | Repeated type annotations of an anonymous function's return type are not checked | FirAnnotationChecker on anonymous functions too | `TestConformanceFixCases` |
+| R83 | The arguments of a file annotation with an invisible or unresolved class are not checked | The checkers visit the original argument list when no arguments were mapped; an unresolved annotation keeps its transformed arguments | `TestConformanceFixCases`; pinned (`javaAnnotationAndJavaClassWithIt.kt`) |
+| R84 | A protected nested class is visible in the supertypes of any class | SupertypeComputationSession.supertypesSupplier: a class whose supertypes are not computed yet has none, so it is no subclass (INVISIBLE_REFERENCE) | `TestConformanceFixCases` |
 
 Upstream check: `TestPSITestData` compares the Go tree with kotlinc's dumps for every file of
 `compiler/psi/psi-impl/testData/psi`. Go matches **680/680** (R3 normalized). The Rust ktrs
@@ -1722,6 +1731,35 @@ identical to the Rust ktrs on 6/6 public projects.
   local to an arena), not in a map shared by all bodies.
 - R65: cases for blocks and safe calls returned from lambdas analyzed with an expected return
   type (leaf atoms, as FirCallCompleter makes them).
+
+## Phase 11, part 6 result: FN 46 -> 31
+
+| | FP | FN | Missed-error tests |
+|---|---|---|---|
+| Part 5 (+ review fixes) | 6 | 46 | 4 |
+| After | 6 | 31 | 4 |
+
+Nine kotlinc-following fixes (R76-R84, with cases in `TestConformanceFixCases` that fail without
+them, and `TestFailFileSkipsTest`): tests kotlinc fails on (`.fail`), enhanced bounds of Java
+method type parameters, the foreign annotations of the upstream test infrastructure,
+annotation aliases, local data classes, `iterator()` contradictions, anonymous function return
+types, file annotation arguments, protected supertypes. The Java symbol and member scope oracles
+have pin files now (R77).
+
+Remaining FN (31): CANNOT_INFER_RECEIVER_PARAMETER_TYPE 4 (an explicit type argument with an
+unresolved extension receiver; PCLA x3), PLATFORM_CLASS_MAPPED_TO_KOTLIN 3 (the type ref of a
+class delegation field is shared with the supertype upstream and checked again; Go copies it),
+then 1-2 per factory. Known causes: Java overrides of implicitly typed Kotlin members are
+enhanced without their types (kotlinc defers the return type, `kjkImplicitReturnType.kt`);
+invoke-based delegates whose receiver holds delegate inference variables (`withInvokes.kt`);
+an anonymous function in an annotation argument (`incorrectDeprecation.kt`); the rendering and
+ClassId-identity limits of part 5.
+
+Missed-error tests (4): unchanged (three need binary module dependencies; whether kotlinc's
+diagnostic tests compile dependency modules was not settled), and the delegate inference case.
+
+Speed: cold `ktrs check` of the pilot, before / after: 0.80 / 0.79 s. Full `ktrs check`
+identical to the Rust ktrs on 6/6 public projects.
 
 ## Phase 5 (next): name resolution, type checker, and R3
 

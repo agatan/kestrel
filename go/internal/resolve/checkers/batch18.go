@@ -269,11 +269,17 @@ func dataClassNonPublicConstructorChecker(ctx *Context, d *DeclNode, r *Reporter
 			return
 		}
 	}
-	o := constructor.Data().Origin
-	if o.Kind != sema.OriginSource {
+	// primaryConstructor.source: the declaration in the class's own arena (also for a local class).
+	k, ok := d.Decl.Kind.(*hir.ClassDecl)
+	if !ok {
 		return
 	}
-	r.ReportDeprecation(ctx.R.HirFile(o.File).Arena.Decl(o.Decl).Source, "DATA_CLASS_COPY_VISIBILITY_WILL_BE_CHANGED", ctx.Language())
+	for _, m := range k.Declarations {
+		if c, ok := d.Arena.Decl(m).Kind.(*hir.ConstructorDecl); ok && c.IsPrimary {
+			r.ReportDeprecation(d.Arena.Decl(m).Source, "DATA_CLASS_COPY_VISIBILITY_WILL_BE_CHANGED", ctx.Language())
+			return
+		}
+	}
 }
 
 // isDataClassCopy: the generated copy of a data class.
@@ -282,13 +288,25 @@ func isDataClassCopy(ctx *Context, copy sema.CallableSymbol, class sema.ClassSym
 		return false
 	}
 	o := copy.Data().Origin
-	switch o.Kind {
-	case sema.OriginSynthetic:
+	if o.Kind == sema.OriginSynthetic {
 		return o.Synthetic == sema.SynDataClassMember
-	case sema.OriginSource:
-		return ctx.R.HirFile(o.File).Arena.Decl(o.Decl).Origin == hir.OriginDataClassMember
 	}
-	return false
+	decl := sourceOrLocalDecl(ctx, o)
+	return decl != nil && decl.Origin == hir.OriginDataClassMember
+}
+
+// sourceOrLocalDecl is the declaration of a source symbol, or of a local one of this file (its
+// resolved body); nil for others.
+func sourceOrLocalDecl(ctx *Context, o sema.Origin) *hir.Decl {
+	switch o.Kind {
+	case sema.OriginSource:
+		return ctx.R.HirFile(o.File).Arena.Decl(o.Decl)
+	case sema.OriginLocal:
+		if b, _, ok := ctx.Bodies.Resolved(o.Body); ok && o.File == ctx.File.Id {
+			return b.Decl(o.Decl)
+		}
+	}
+	return nil
 }
 
 // isDataClassCopyOf is FirCallableSymbol.isDataClassCopy(containingClass).
@@ -301,18 +319,19 @@ func isDataClassCopyOf(ctx *Context, symbol sema.CallableSymbol, class sema.Clas
 	return ok && k == sema.KindClass && isDataClassCopy(ctx, copy, class)
 }
 
-// primaryConstructorOf is the primary constructor of a source class.
+// primaryConstructorOf is the primary constructor of a source or local class.
 func primaryConstructorOf(ctx *Context, class sema.ClassSymbol) sema.CallableSymbol {
 	members, ok := class.Data().Members.Get()
 	if !ok || members == nil {
 		return 0
 	}
 	for _, c := range members.Constructors {
-		o := c.Data().Origin
-		if o.Kind != sema.OriginSource {
+		// A constructor of a local class is declared in the resolved body.
+		decl := sourceOrLocalDecl(ctx, c.Data().Origin)
+		if decl == nil {
 			continue
 		}
-		if k, ok := ctx.R.HirFile(o.File).Arena.Decl(o.Decl).Kind.(*hir.ConstructorDecl); ok && k.IsPrimary {
+		if k, ok := decl.Kind.(*hir.ConstructorDecl); ok && k.IsPrimary {
 			return c
 		}
 	}

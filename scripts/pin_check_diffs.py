@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Prints pin entries for go/internal/oracle/testdata/pinned_check_diffs.txt from KTRS_CHECKS_DIFF
-files of the Go `checks` oracle tests: for each differing block, the lines only Go prints (`+`)
+"""Prints pin entries for the pin files of go/internal/oracle/testdata from the diff files of the
+Go oracle tests (KTRS_CHECKS_DIFF, KTRS_BODIES_DIFF, KTRS_SEMANTIC_DIFF, KTRS_JAVA_SYMBOL_DIFF,
+KTRS_MEMBER_SCOPE_DIFF): for each differing block, the lines only Go prints (`+`)
 and only Rust prints (`-`). The deviation tag is given; review every entry before committing.
 Usage: scripts/pin_check_diffs.py <deviation> <diff file>... >> pinned_check_diffs.txt"""
 import collections, re, sys
@@ -10,6 +11,9 @@ def suffix(path):
         i = path.find(anchor)
         if i >= 0:
             return path[i + len(anchor):]
+    # Java symbol and member scope queries are keyed by the query itself (`class a/b/C`).
+    if path.startswith(('class ', 'scope ')) or ' ' in path:
+        return path
     sys.exit('no known root in ' + path)
 
 def lines(block):

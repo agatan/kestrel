@@ -11,6 +11,8 @@ FN CONFLICTING_OVERLOADS compiler/testData/diagnostics/tests/overload/Constructo
 FN CONFLICTING_OVERLOADS compiler/testData/diagnostics/tests/resolve/overloadConflicts/withVariance.kt:64
 FN CONFLICTING_OVERLOADS compiler/testData/diagnostics/tests/resolve/overloadConflicts/withVariance.kt:90
 FN CYCLIC_GENERIC_UPPER_BOUND compiler/testData/diagnostics/tests/regressions/itselfAsUpperBoundLocal.kt:52
+FN DATA_CLASS_COPY_VISIBILITY_WILL_BE_CHANGED_WARNING compiler/testData/diagnostics/tests/dataClassNonPublicConstructor/deprecationPhase1_warning.kt:767
+FN DATA_CLASS_INVISIBLE_COPY_USAGE_WARNING compiler/testData/diagnostics/tests/dataClassNonPublicConstructor/deprecationPhase1_warning.kt:830
 FN DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE compiler/testData/diagnostics/tests/delegatedProperty/inference/genericMethods.kt:123
 FN DEPRECATION compiler/testData/diagnostics/tests/testWithModifiedMockJdk/notConsideredMethod.kt:399
 FN DEPRECATION compiler/testData/diagnostics/tests/testsWithJava21/globalExtensionForHiddenInDeclaringMethod.kt:208
@@ -19,6 +21,7 @@ FN DEPRECATION_ERROR compiler/testData/diagnostics/testsWithStdLib/targetedBuilt
 FN DEPRECATION_ERROR compiler/testData/diagnostics/testsWithStdLib/targetedBuiltIns/blackListed.kt:503
 FN ERROR_SUPPRESSION compiler/testData/diagnostics/tests/suppressExposedPropertyTypeInConstructor.kt:121
 FN ERROR_SUPPRESSION compiler/testData/diagnostics/tests/suppressExposedPropertyTypeInPrivateConstructor.kt:129
+FN EXPRESSION_EXPECTED_PACKAGE_FOUND compiler/testData/diagnostics/testsWithStdLib/annotations/jvmPackageName/incorrectJvmPackageName.kt:21
 FN EXTERNAL_DECLARATION_CANNOT_HAVE_BODY compiler/testData/diagnostics/tests/contextParameters/diagnostics/anonymousFunctionsWithModifiers.kt:285
 FN EXTERNAL_DECLARATION_CANNOT_HAVE_BODY compiler/testData/diagnostics/tests/modifiers/anonymousFunctionWithModifiersInStatementPosition.kt:111
 FN FINAL_UPPER_BOUND compiler/testData/diagnostics/tests/declarationChecks/localVariablesWithTypeParameters_1_4.kt:180
@@ -43,17 +46,21 @@ FN INVISIBLE_REFERENCE compiler/testData/diagnostics/tests/javac/imports/Package
 FN INVISIBLE_REFERENCE compiler/testData/diagnostics/tests/javac/imports/PackagePrivateAndPublicNested.kt:163
 FN INVISIBLE_REFERENCE compiler/testData/diagnostics/tests/javac/imports/PackagePrivateAndPublicNested.kt:90
 FN INVISIBLE_REFERENCE compiler/testData/diagnostics/tests/typealias/privateInFile.kt:48
+FN INVISIBLE_REFERENCE compiler/testData/diagnostics/tests/visibility/exposedSupertype.kt:461
 FN INVISIBLE_REFERENCE compiler/testData/diagnostics/tests/visibility/privateDeclarationInAnotherFile.kt:46
 FN INVISIBLE_REFERENCE compiler/testData/diagnostics/tests/visibility/privateDeclarationInAnotherFile.kt:65
 FN INVISIBLE_SETTER compiler/testData/diagnostics/tests/scopes/protectedVisibility/withSmartcast.kt:892
 FN INVISIBLE_SETTER compiler/testData/diagnostics/tests/scopes/protectedVisibility/withSmartcast.kt:914
 FN INVISIBLE_SETTER compiler/testData/diagnostics/tests/scopes/protectedVisibility/withSmartcast.kt:928
+FN ITERATOR_MISSING compiler/testData/diagnostics/tests/inference/reportingImprovements/typeInferenceFailedOnIteratorCall.kt:120
 FN JVM_STATIC_NOT_IN_OBJECT_OR_COMPANION compiler/testData/diagnostics/testsWithStdLib/annotations/annotationApplicability/annotationPropertyGettersEnabled.kt:178
 FN JVM_STATIC_NOT_IN_OBJECT_OR_COMPANION compiler/testData/diagnostics/testsWithStdLib/annotations/annotationApplicability/annotationsOnUseSiteTargets.kt:52
 FN JVM_STATIC_NOT_IN_OBJECT_OR_COMPANION compiler/testData/diagnostics/testsWithStdLib/annotations/jvmStatic/property.kt:769
 FN JVM_STATIC_ON_EXTERNAL_IN_INTERFACE compiler/testData/diagnostics/testsWithStdLib/annotations/jvmStatic/interfaceCompanion.kt:961
 FN JVM_STATIC_ON_NON_PUBLIC_MEMBER compiler/testData/diagnostics/testsWithStdLib/annotations/jvmStatic/interfaceCompanion.kt:858
 FN LESS_VISIBLE_TYPE_IN_INLINE_ACCESSED_SIGNATURE_ERROR compiler/testData/diagnostics/tests/inline/exposingPackagePrivateTypeInInternal.kt:234
+FN MISSING_DEPENDENCY_CLASS compiler/testData/diagnostics/tests/typealias/aliasToNotKnownAnnotation.kt:23
+FN MISSING_DEPENDENCY_CLASS compiler/testData/diagnostics/tests/typealias/aliasToNotKnownJavaAnnotation.kt:23
 FN MUST_BE_INITIALIZED compiler/testData/diagnostics/tests/unnamedLocalVariables/unnamedLocalVariables_DisabledOld.kt:603
 FN MUST_BE_INITIALIZED compiler/testData/diagnostics/tests/unnamedLocalVariables/unnamedLocalVariables_DisabledOld.kt:613
 FN NOT_AN_ANNOTATION_CLASS compiler/testData/diagnostics/tests/annotations/AmbigiousAnnotationConstructor.kt:60
@@ -70,6 +77,9 @@ FN NULL_FOR_NONNULL_TYPE compiler/testData/diagnostics/tests/functionLiterals/re
 FN NULL_FOR_NONNULL_TYPE compiler/testData/diagnostics/tests/functionLiterals/return/kt66534.kt:2017
 FN NULL_FOR_NONNULL_TYPE compiler/testData/diagnostics/tests/functionLiterals/return/kt66534.kt:2399
 FN NULL_FOR_NONNULL_TYPE compiler/testData/diagnostics/tests/functionLiterals/return/kt66534.kt:745
+FN NULL_FOR_NONNULL_TYPE compiler/testData/diagnostics/tests/j+k/jSpecifyWithVarargs.kt:40
+FN NULL_FOR_NONNULL_TYPE compiler/testData/diagnostics/tests/j+k/typeFromGenericFunWithAnnotation.kt:1062
+FN NULL_FOR_NONNULL_TYPE compiler/testData/diagnostics/tests/j+k/typeFromGenericFunWithAnnotationWithoutWrtHack.kt:1062
 FN OPT_IN_USAGE compiler/testData/diagnostics/tests/unsignedTypes/conversions/signedToUnsignedConversionWithExpectedType.kt:702
 FN OPT_IN_USAGE_ERROR compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/errors/missingArgumentsInEffectDeclarations.kt:198
 FN OPT_IN_USAGE_ERROR compiler/testData/diagnostics/testsWithStdLib/contracts/dsl/errors/nestedConditionalEffects.kt:245
@@ -96,6 +106,7 @@ FN REPEATED_ANNOTATION compiler/testData/diagnostics/testsWithStdLib/annotations
 FN REPEATED_ANNOTATION compiler/testData/diagnostics/testsWithStdLib/annotations/annotationAllRepeatable.kt:474
 FN REPEATED_ANNOTATION compiler/testData/diagnostics/testsWithStdLib/annotations/annotationAllRepeatable.kt:518
 FN REPEATED_ANNOTATION compiler/testData/diagnostics/testsWithStdLib/annotations/annotationAllRepeatable.kt:612
+FN REPEATED_ANNOTATION compiler/testData/diagnostics/testsWithStdLib/repeatedAnnotations.kt:245
 FN REPEATED_MODIFIER compiler/testData/diagnostics/tests/modifiers/incompatibleVarianceModifiers.kt:350
 FN RETURN_TYPE_MISMATCH compiler/testData/diagnostics/tests/functionLiterals/return/kt66534.kt:1279
 FN RETURN_TYPE_MISMATCH compiler/testData/diagnostics/tests/functionLiterals/return/kt66534.kt:1585

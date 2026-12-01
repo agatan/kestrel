@@ -170,7 +170,9 @@ func isSubclassOrUnknown(r *Resolver, session sema.SessionId, c sema.ClassSymbol
 		visited = append(visited, cur)
 		sts, ok := r.PublishedSupertypes(cur)
 		if !ok {
-			return true
+			// SupertypeComputationSession.supertypesSupplier: a class whose supertypes are not
+			// computed yet (e.g. the class whose supertypes are being resolved) has none.
+			continue
 		}
 		for _, st := range sts {
 			if st.Kind() == sema.KClass {

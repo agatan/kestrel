@@ -556,6 +556,14 @@ func (s *Suite) runCase(path string) (res *caseResult, skip string, err error) {
 			return nil, "kotlinc internal error", nil
 		}
 	}
+	// A `.fail` file beside a test is the exception the upstream test infrastructure expects
+	// from kotlinc on it (e.g. classLiteral/typealiases.kt: "Expected some types", KT-79187):
+	// the markup is no output of kotlinc either.
+	if _, err := os.Stat(strings.TrimSuffix(strings.TrimSuffix(path, ".kt"), ".latestLV") + ".fail"); err == nil {
+		return nil, "kotlinc internal error", nil
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return nil, "", fmt.Errorf("checking for the .fail file of %s: %w", path, err)
+	}
 	c, perr := ParseTest(text, name)
 	if perr != nil {
 		return nil, "markup", nil

@@ -136,6 +136,8 @@ func annotationTargetChecker(ctx *Context, d *DeclNode, r *Reporter) {
 			typeRef, ty = k.ReturnType, callableType()
 		case *hir.AccessorDecl:
 			typeRef, ty = k.ReturnType, callableType()
+		case *hir.AnonymousFunctionDecl:
+			typeRef, ty = k.ReturnType, callableType()
 		case *hir.ValueParameterDecl:
 			typeRef, ty = k.TypeRef, callableType()
 		case *hir.TypeAliasDecl:

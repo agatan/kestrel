@@ -57,6 +57,9 @@ type signatureParts struct {
 	containerApplicabilityType     ApplicabilityType
 	containerDefaultTypeQualifiers *QualifiersByElementType
 	containerIsVarargParameter     bool
+	// enhancedBounds are the bounds of the member's own type parameters after
+	// enhanceTypeParameterBounds (which replaces them before the signature is enhanced).
+	enhancedBounds map[sema.TypeParamId][]sema.TypeId
 }
 
 // typeAnnotations are the type-use annotations of a type (by class id).
@@ -229,6 +232,9 @@ func (s *signatureParts) boundsNullability(p sema.TypeParamId) (NullabilityWithM
 		return NullabilityWithMigration{}, false
 	}
 	bounds := s.ctx.GetUpperBounds(p)
+	if b, ok := s.enhancedBounds[p]; ok {
+		bounds = b
+	}
 	allError := true
 	for _, b := range bounds {
 		if !b.IsError() {

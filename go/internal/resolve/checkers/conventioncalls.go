@@ -13,8 +13,8 @@ package checkers
 // is created (body.ConventionCallError: candidates do not outlive call resolution).
 //
 // Differences from upstream:
-//   - ConeConstraintSystemHasContradiction is not distinguished from
-//     ConeInapplicableCandidateError (a candidate that became inapplicable during completion).
+//   - ConeConstraintSystemHasContradiction is a ConvInapplicableCandidate with
+//     SystemHasContradiction (a candidate that became inapplicable during completion).
 //   - FirDestructuringDeclarationChecker runs per block over a destructuring declaration's
 //     container and entries; as in kotlinc 2.4.21 the reported type is the type of the
 //     destructured variable (the element type of a `for` loop). The name-based destructuring
@@ -416,6 +416,13 @@ func checkSpecialFunctionCall(ctx *Context, call ExprNode, source sema.Source, f
 			r.Report(source, factories.missing)
 		}
 	case body.ConvInapplicableCandidate:
+		// `is ConeConstraintSystemHasContradiction`: ITERATOR_MISSING for `iterator()` only.
+		if err.SystemHasContradiction {
+			if callee.Name.String() == "iterator" {
+				r.Report(source, factories.missing)
+			}
+			return true
+		}
 		for _, problem := range err.Problems {
 			if problem.UnsafeReceiver != 0 {
 				switch {

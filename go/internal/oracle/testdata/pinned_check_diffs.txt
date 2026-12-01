@@ -316,3 +316,7 @@
 +OPT_IN_USAGE_ERROR 682 686 Error [kotlin.ExperimentalStdlibApi|This declaration needs opt-in. Its usage must be marked with '@kotlin.ExperimentalStdlibApi' or '@OptIn(kotlin.ExperimentalStdlibApi::class)']
 === R65 compiler/testData/diagnostics/tests/when/kt4434.kt
 +ARGUMENT_TYPE_MISMATCH - - Error [() -> String|Int|false]
+=== R83 compiler/testData/diagnostics/tests/annotations/javaAnnotationAndJavaClassWithIt.kt
++EXPRESSION_EXPECTED - - Error []
++EXPRESSION_EXPECTED 125 162 Error []
++WRONG_MODIFIER_TARGET 130 136 Error [public|local class]

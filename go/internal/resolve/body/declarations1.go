@@ -119,7 +119,20 @@ func (b *Transformer) transformFileAnnotations(annotations []sema.ExprId) {
 				for i, x := range callKind.Arguments {
 					exprs[i] = x.Expr
 				}
-				b.TransformAnnotationCallArguments(exprs)
+				transformed := b.TransformAnnotationCallArguments(exprs)
+				// The checkers visit the transformed arguments (a qualifier replaces the raw
+				// access): an unresolved copy of the call holds them.
+				kind := callKind
+				kind.TypeRef = b.AllocTypeRef(typeRef)
+				kind.TypeArguments = nil
+				kind.Arguments = make([]hir.Argument, len(callKind.Arguments))
+				for i, x := range callKind.Arguments {
+					x.Expr = transformed[i]
+					kind.Arguments[i] = x
+				}
+				if len(kind.Arguments) > 0 {
+					resolved = b.Alloc(source, &kind, 0)
+				}
 			}
 			b.Ctx.IsInsideAnnotationContext = old
 			r := root
