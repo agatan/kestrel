@@ -1876,6 +1876,54 @@ Speed: cold `ktrs check` of the pilot is unchanged (Part 7 and Part 8 binaries s
 1.19-1.23 s each under a machine load of 5-7; 0.79 s on an idle machine in part 7). Full
 `ktrs check` identical to the Rust ktrs on 6/6 public projects.
 
+## Phase 11, part 9 result: FN 10 -> 4, FP 4 -> 3
+
+| | FP | FN | Missed-error tests |
+|---|---|---|---|
+| Part 8 | 4 | 10 | 3 |
+| After | 3 | 4 | 3 |
+
+Six kotlinc-following fixes (R101-R106, each with a case that fails without it):
+
+- R101: the original provideDelegate call of an implicit invoke stays without receivers, so the
+  `withInvokes.kt` FP is gone. kotlinc completes a copy of the call (copyAsImplicitInvokeCall).
+- R102: a lambda's returns come only from nested lambdas already analyzed
+  (`returnLabelForBuiltInSuspendAfter.kt`).
+- R103: ExplicitTypeArgumentIfMadeFlexibleSyntheticallyTypeAttribute (`wrongNullability.kt`).
+- R104: the position-keyed argument mapping of Java annotation calls
+  (`valueArrayAndOtherDefault.kt`).
+- R105: the property copy of a val/var parameter annotation is reported again when it is kept
+  (`RecursivelyIncorrectlyAnnotatedParameter.kt`).
+- R106: deferred return types of enhanced Java overrides of implicitly typed members
+  (`kjkImplicitReturnType.kt` x2).
+
+Remaining:
+
+- Environment limits (unchanged): `securityProvider.kt` DEPRECATION FP (JDK 8) and the
+  `invalidCode.kt` SYNTAX pair (FN + FP; kotlinc's CLI placement).
+- Binary module dependencies: 3 missed-error tests and 1 FN
+  (`missingTypeOfParameterInFakeOverride_2.kt`). Next part: kotlinc's runner compiles every
+  dependency module through FIR, Fir2Ir and the JVM backend (DependencyKind.Binary). The plan:
+  - per-module classpaths in the harness;
+  - a cache of library modules compiled by kotlinc 2.4.21 (plus javac for their Java files),
+    keyed by module sources and directives, like the test environment of R78;
+  - analyze the library modules from sources for their own diagnostics and feed their compiled
+    output to the dependent modules.
+
+  This covers the ~300 multi-module tests.
+- `innerInsideNestedSealed.kt` FINAL_SUPERTYPE: kotlinc's class symbols each own a lookup tag
+  that the type resolver binds to the resolved symbol. A type resolved to the second of two
+  redeclared classes therefore keeps that class in scopes, subtyping and checkers, while Go
+  types carry only the ClassId (the provider's first class). Next part: a symbol-bound class
+  type for redeclared ClassIds.
+
+Found on the way, outside the suite: an explicit type argument violating a Java type
+parameter's bound makes kotlinc's candidate inapplicable (INAPPLICABLE_CANDIDATE with
+UPPER_BOUND_VIOLATED, e.g. `Collections.max<Any?>(l)`); Go reports only UPPER_BOUND_VIOLATED.
+
+Speed: cold `ktrs check` of the pilot equals Part 8's binary side by side. Full `ktrs check`
+is identical to the Rust ktrs on 6/6 public projects.
+
 ## Phase 5 (next): name resolution, type checker, and R3
 
 1. Port the rest of `ktrs_resolve` and `ktrs_semantic` on the HIR: part 2 is the Java facade
