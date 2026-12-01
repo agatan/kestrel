@@ -2,14 +2,15 @@ package sema
 
 import "sync/atomic"
 
-// TypeBoolMemo memoizes a boolean property of interned types (computed once per type; types are
-// immutable): two bits per type in lazily allocated chunks, read and written without locks.
-// Racing computations of one type store the same value.
+// TypeBoolMemo memoizes a boolean property of interned types (types are immutable): two bits per
+// type (computed, value) in chunks of 4,096 words allocated on first use, behind a fixed
+// directory of 65,536 chunk pointers (512 KB per memo), read and written without locks.
 type TypeBoolMemo struct {
 	words store[atomic.Uint32]
 }
 
-// Get is the memoized property of t, computing it with f on first use.
+// Get is the memoized property of t, computing it with f on first use. Goroutines that race on
+// a type may each run f (it must be a pure function of t); they store the same bits.
 func (m *TypeBoolMemo) Get(t TypeId, f func(TypeId) bool) bool {
 	w := m.words.slot(uint32(t) / 16)
 	shift := (uint32(t) % 16) * 2

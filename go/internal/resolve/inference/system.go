@@ -222,6 +222,7 @@ func (s *System) PrepareTransaction() Transaction {
 
 // CloseTransaction is ConstraintSystemTransaction.closeTransaction().
 func (s *System) CloseTransaction(t Transaction) {
+	s.checkInnermostTransaction(t)
 	// The variables registered by a transaction nested in another one stay in the log: a
 	// rollback of the outer transaction removes them too.
 	if t.beforeState != stateTransaction {
@@ -237,16 +238,22 @@ type variableCount struct {
 	count int
 }
 
-// popTransactionCounts drops the counts of t, the innermost open transaction.
-func (s *System) popTransactionCounts(t Transaction) {
+// checkInnermostTransaction panics unless t is the innermost open transaction (before closing or
+// rolling back changes anything).
+func (s *System) checkInnermostTransaction(t Transaction) {
 	if len(s.transactionCounts) != t.countsTo {
 		panic("inference: transactions of a system closed out of order")
 	}
+}
+
+// popTransactionCounts drops the counts of t, the innermost open transaction.
+func (s *System) popTransactionCounts(t Transaction) {
 	s.transactionCounts = s.transactionCounts[:t.countsFrom]
 }
 
 // RollbackTransaction is ConstraintSystemTransaction.rollbackTransaction().
 func (s *System) RollbackTransaction(t Transaction) {
+	s.checkInnermostTransaction(t)
 	if added := s.typeVariablesTransaction[t.beforeTypeVariablesTransactionSize:]; len(added) != 0 {
 		for _, v := range added {
 			s.storage.AllTypeVariables.Remove(v)

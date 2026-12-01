@@ -430,7 +430,8 @@ func (im *Image) ModuleInfoBytes(mod string) ([]byte, bool, error) {
 }
 
 // ModuleDescriptor is the Module attribute of a module's module-info.class, parsed once per
-// module (every class lookup of the JDK asks whether its package is exported).
+// module (every class lookup of the JDK asks whether its package is exported). The attribute is
+// shared by all callers: read it, never modify it.
 func (im *Image) ModuleDescriptor(mod string) (*classfile.ModuleAttribute, error) {
 	m, ok := im.moduleByName[mod]
 	if !ok {

@@ -56,19 +56,19 @@ var injectors = sync.Pool{New: func() any {
 // newInjector is TypeCheckerStateForConstraintInjector(c, position) (release returns it).
 func newInjector(c *System, position IncorporationConstraintPosition) *injector {
 	h := injectors.Get().(*injector)
-	st, stacks, branches := h.st, h.forkPointStack[:0], h.forkPointBranchStack[:0]
-	*h = injector{st: st, forkPointStack: stacks, forkPointBranchStack: branches}
 	h.st.Ctx = c.Ctx()
 	h.c, h.position, h.baseLowerType, h.baseUpperType = c, position, position.Initial.A, position.Initial.B
 	return h
 }
 
-// release returns an injector to the pool; it holds no reference to its system afterwards.
+// release returns an injector to the pool. Everything but its reusable buffers (emptied) is
+// reset, so a pooled injector keeps no system, position or constraint chain alive.
 func (h *injector) release() {
-	h.possibleNewConstraints, h.forkPointsData, h.currentDerivedFromSet = nil, nil, nil
 	clear(h.forkPointStack[:cap(h.forkPointStack)])
 	clear(h.forkPointBranchStack[:cap(h.forkPointBranchStack)])
-	h.c, h.st.Ctx = nil, ts.Context{}
+	st, stacks, branches := h.st, h.forkPointStack[:0], h.forkPointBranchStack[:0]
+	*h = injector{st: st, forkPointStack: stacks, forkPointBranchStack: branches}
+	h.st.Ctx = ts.Context{}
 	injectors.Put(h)
 }
 
