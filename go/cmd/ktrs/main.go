@@ -34,6 +34,16 @@ func run() int {
 			}
 		}()
 	}
+	// KTRS_MEMSTATS=1 prints the run's allocation totals and GC cycles to stderr at exit (exact,
+	// unlike the sampled heap profile).
+	if os.Getenv("KTRS_MEMSTATS") != "" {
+		defer func() {
+			var m runtime.MemStats
+			runtime.ReadMemStats(&m)
+			fmt.Fprintf(os.Stderr, "memstats: allocated %.1f MB in %d objects, %d GC cycles, GC CPU %.1f%%\n",
+				float64(m.TotalAlloc)/1e6, m.Mallocs, m.NumGC, 100*m.GCCPUFraction)
+		}()
+	}
 	// KTRS_MUTEXPROFILE=<file> writes the mutex contention profile of the run.
 	if path := os.Getenv("KTRS_MUTEXPROFILE"); path != "" {
 		runtime.SetMutexProfileFraction(1)
