@@ -66,7 +66,7 @@ func AddAttrs(a, b *Attrs) Attrs {
 		return *b
 	}
 	r := Attrs{
-		Flags:                     a.Flags | b.Flags,
+		Flags:                     (a.Flags | b.Flags) &^ AttrExplicitTypeArgumentFeature,
 		Abbreviation:              orType(b.Abbreviation, a.Abbreviation),
 		ContextFunctionTypeParams: a.ContextFunctionTypeParams,
 		RefinedTypeForDataFlow:    orType(b.RefinedTypeForDataFlow, a.RefinedTypeForDataFlow),
@@ -79,9 +79,24 @@ func AddAttrs(a, b *Attrs) Attrs {
 	if r.ParameterName == 0 {
 		r.ParameterName = b.ParameterName
 	}
+	// ExplicitTypeArgumentIfMadeFlexibleSyntheticallyTypeAttribute.add: other ?: this.
+	switch {
+	case b.ExplicitTypeArgument != 0:
+		r.ExplicitTypeArgument, r.Flags = b.ExplicitTypeArgument, r.Flags|b.Flags&AttrExplicitTypeArgumentFeature
+	case a.ExplicitTypeArgument != 0:
+		r.ExplicitTypeArgument, r.Flags = a.ExplicitTypeArgument, r.Flags|a.Flags&AttrExplicitTypeArgumentFeature
+	}
 	if len(a.Annotations)+len(b.Annotations) > 0 {
 		r.Annotations = append(append(make([]ClassId, 0, len(a.Annotations)+len(b.Annotations)), a.Annotations...), b.Annotations...)
 	}
+	return r
+}
+
+// RemoveExplicitTypeArgument is attributes.remove(ExplicitTypeArgumentIfMadeFlexibleSyntheticallyTypeAttribute::class).
+func RemoveExplicitTypeArgument(a *Attrs) Attrs {
+	r := *a
+	r.ExplicitTypeArgument = 0
+	r.Flags &^= AttrExplicitTypeArgumentFeature
 	return r
 }
 
@@ -124,10 +139,12 @@ func FilterNecessaryToKeep(a *Attrs) Attrs {
 }
 
 // SplitCustom splits off the "custom" attributes (ConeInferenceContext.isCustomAttribute): of
-// our model, the abbreviation, the implicit-flexible marker and the refined type for data flow.
+// our model, the abbreviation, the implicit-flexible marker, the refined type for data flow and
+// the explicit type argument of a synthetically flexible type.
 func SplitCustom(a *Attrs) (custom, rest Attrs) {
-	const customFlags = AttrImplicitFlexible
-	custom = Attrs{Flags: a.Flags & customFlags, Abbreviation: a.Abbreviation, RefinedTypeForDataFlow: a.RefinedTypeForDataFlow, Source: a.Source}
+	const customFlags = AttrImplicitFlexible | AttrExplicitTypeArgumentFeature
+	custom = Attrs{Flags: a.Flags & customFlags, Abbreviation: a.Abbreviation, RefinedTypeForDataFlow: a.RefinedTypeForDataFlow, Source: a.Source,
+		ExplicitTypeArgument: a.ExplicitTypeArgument}
 	rest = Attrs{Flags: a.Flags &^ customFlags, ContextFunctionTypeParams: a.ContextFunctionTypeParams, Annotations: a.Annotations, ParameterName: a.ParameterName}
 	return custom, rest
 }

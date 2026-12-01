@@ -123,6 +123,9 @@ const (
 	AttrRaw
 	AttrParameterName
 	AttrImplicitFlexible
+	// AttrExplicitTypeArgumentFeature: the ExplicitTypeArgument attribute's relevantFeature is
+	// DontMakeExplicitNullableJavaTypeArgumentsFlexible.
+	AttrExplicitTypeArgumentFeature
 )
 
 // Attrs are the special attributes of a type (ConeAttributes).
@@ -141,19 +144,24 @@ type Attrs struct {
 	RefinedTypeForDataFlow TypeId
 	// Source is SourceAttribute (set by the upper bound checkers only).
 	Source *TypeArgumentSource
+	// ExplicitTypeArgument is ExplicitTypeArgumentIfMadeFlexibleSyntheticallyTypeAttribute: the
+	// written type argument a flexible type was made from (its relevantFeature is the
+	// AttrExplicitTypeArgumentFeature flag).
+	ExplicitTypeArgument TypeId
 }
 
 var noAttrs Attrs
 
 func (a *Attrs) IsEmpty() bool {
 	return a.Flags == 0 && a.Abbreviation == 0 && a.ContextFunctionTypeParams == 0 && len(a.Annotations) == 0 &&
-		a.ParameterName == 0 && a.RefinedTypeForDataFlow == 0 && a.Source == nil
+		a.ParameterName == 0 && a.RefinedTypeForDataFlow == 0 && a.Source == nil && a.ExplicitTypeArgument == 0
 }
 
 // Equal compares attribute sets.
 func (a *Attrs) Equal(b *Attrs) bool {
 	if a.Flags != b.Flags || a.Abbreviation != b.Abbreviation || a.ContextFunctionTypeParams != b.ContextFunctionTypeParams ||
-		a.ParameterName != b.ParameterName || a.RefinedTypeForDataFlow != b.RefinedTypeForDataFlow || len(a.Annotations) != len(b.Annotations) {
+		a.ParameterName != b.ParameterName || a.RefinedTypeForDataFlow != b.RefinedTypeForDataFlow || len(a.Annotations) != len(b.Annotations) ||
+		a.ExplicitTypeArgument != b.ExplicitTypeArgument {
 		return false
 	}
 	for i := range a.Annotations {
@@ -455,6 +463,7 @@ func (a *Attrs) key(b []byte) []byte {
 	u32(uint32(a.Abbreviation))
 	u32(uint32(a.ParameterName))
 	u32(uint32(a.RefinedTypeForDataFlow))
+	u32(uint32(a.ExplicitTypeArgument))
 	u32(uint32(len(a.Annotations)))
 	for _, c := range a.Annotations {
 		u32(uint32(c))

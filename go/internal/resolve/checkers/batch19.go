@@ -229,28 +229,94 @@ func recombineEnhanced(c ts.Context, t, w sema.TypeId) sema.TypeId {
 	return c.ConeFlexibleOrSimpleType(w, upper, false)
 }
 
+// explicitTypeArgumentReplacement is the explicit type argument a type was made flexible from
+// before 2.4 (ExplicitTypeArgumentIfMadeFlexibleSyntheticallyTypeAttribute with relevantFeature
+// DontMakeExplicitNullableJavaTypeArgumentsFlexible; 0: none).
+func explicitTypeArgumentReplacement(t sema.TypeId) sema.TypeId {
+	if a := t.Attrs(); a != nil && a.ExplicitTypeArgument != 0 && a.Flags&sema.AttrExplicitTypeArgumentFeature != 0 {
+		return a.ExplicitTypeArgument
+	}
+	return 0
+}
+
+// isExplicitTypeArgumentMadeFlexibleSynthetically is isExplicitTypeArgumentMadeFlexibleSynthetically.
+func isExplicitTypeArgumentMadeFlexibleSynthetically(t sema.TypeId) bool {
+	return explicitTypeArgumentReplacement(t.LowerBoundIfFlexible()) != 0
+}
+
+// explicitTypeArgumentSubstitutor is the part of EnhancedForWarningConeSubstitutor(
+// useExplicitTypeArgumentIfMadeFlexibleSyntheticallyWithFeature =
+// DontMakeExplicitNullableJavaTypeArgumentsFlexible) for explicit type arguments (the
+// enhancements of Java members are applied by recombineEnhanced).
+var explicitTypeArgumentSubstitutor = ts.NewFuncSubstitutor(func(self ts.Substitutor, c ts.Context, t sema.TypeId) (sema.TypeId, bool) {
+	if t.Kind() == sema.KFlexible {
+		d := t.Data()
+		if ts.IsTrivialFlexible(t) && explicitTypeArgumentReplacement(d.Lower) == 0 && explicitTypeArgumentReplacement(d.Upper) == 0 {
+			return 0, false
+		}
+		lower, lok := self.SubstituteOrNull(c, d.Lower)
+		upper, uok := self.SubstituteOrNull(c, d.Upper)
+		if !lok && !uok {
+			return 0, false
+		}
+		if !lok {
+			lower = d.Lower
+		}
+		if !uok {
+			upper = d.Upper
+		}
+		return c.ConeFlexibleOrSimpleType(lower, upper, false), true
+	}
+	if r := explicitTypeArgumentReplacement(t); r != 0 {
+		return ts.SubstituteOrSelf(self, c, r), true
+	}
+	return 0, false
+})
+
 // checkEnhancedTypeMismatch is checkExpressionForEnhancedTypeMismatch (0: none).
 func checkEnhancedTypeMismatch(ctx *Context, e ExprNode, expected, expectedEnhanced sema.TypeId, r *Reporter) {
 	actual := e.Expr.Ty
 	if expected == 0 || actual == 0 || actual.IsError() || expected.IsError() {
 		return
 	}
-	ea := enhancedActual(e)
-	if ea == 0 && expectedEnhanced == 0 {
-		return
-	}
 	c := ctx.Types()
+	// getEnhancedTypesForComparison: the types enhanced for warnings, or no check when neither
+	// side changes.
+	ea := enhancedActual(e)
 	a, x := actual, expected
+	changed := false
 	if ea != 0 {
-		a = recombineEnhanced(c, actual, ea)
+		a, changed = recombineEnhanced(c, actual, ea), true
 	}
 	if expectedEnhanced != 0 {
-		x = recombineEnhanced(c, expected, expectedEnhanced)
+		x, changed = recombineEnhanced(c, expected, expectedEnhanced), true
+	}
+	if t, ok := explicitTypeArgumentSubstitutor.SubstituteOrNull(c, a); ok {
+		a, changed = t, true
+	}
+	if t, ok := explicitTypeArgumentSubstitutor.SubstituteOrNull(c, x); ok {
+		x, changed = t, true
+	}
+	if !changed {
+		return
 	}
 	if !isSubtypeOf(ctx, a, x) && isSubtypeOf(ctx, actual, expected) {
+		factory := "TYPE_MISMATCH_BASED_ON_JAVA_ANNOTATIONS"
+		if isExplicitTypeArgumentMadeFlexibleSynthetically(actual) || isExplicitTypeArgumentMadeFlexibleSynthetically(expected) {
+			factory = "NULLABILITY_MISMATCH_BASED_ON_EXPLICIT_TYPE_ARGUMENTS_FOR_JAVA"
+		}
 		rr := resolver.NewTypeRenderer([]sema.TypeId{a, x})
-		r.Report(e.Expr.Source, "TYPE_MISMATCH_BASED_ON_JAVA_ANNOTATIONS", rr.Render(a), rr.Render(x), "")
+		r.Report(e.Expr.Source, factory, rr.Render(a), rr.Render(x), explicitTypeArgumentSuffix(actual, expected))
 	}
+}
+
+// explicitTypeArgumentSuffix is buildSuffix for the explicit type argument case (the
+// enhancement-for-warning deprecations are not modeled: "").
+func explicitTypeArgumentSuffix(actual, expected sema.TypeId) string {
+	if isExplicitTypeArgumentMadeFlexibleSynthetically(actual) || isExplicitTypeArgumentMadeFlexibleSynthetically(expected) {
+		return deprecationWarningSuffix(ts.DontMakeExplicitNullableJavaTypeArgumentsFlexible)
+	}
+	return ""
 }
 
 // qualifiedAccessJavaNullabilityWarningChecker is FirQualifiedAccessJavaNullabilityWarningChecker.

@@ -6,7 +6,6 @@ FN POSITIONED_VALUE_ARGUMENT_FOR_JAVA_ANNOTATION compiler/testData/diagnostics/t
 FN PROPERTY_TYPE_MISMATCH_ON_OVERRIDE compiler/testData/diagnostics/tests/j+k/kjkImplicitReturnType.kt:254 x1
 FN RETURN_TYPE_MISMATCH_ON_OVERRIDE compiler/testData/diagnostics/tests/j+k/kjkImplicitReturnType.kt:214 x1
 FN SYNTAX compiler/testData/diagnostics/tests/problems/invalidCode.kt:329 x2
-FN TYPE_MISMATCH_BASED_ON_JAVA_ANNOTATIONS compiler/testData/diagnostics/testsWithStdLib/streams/wrongNullability.kt:452 x1
 FP DEPRECATION compiler/testData/diagnostics/tests/j+k/specialBuiltIns/securityProvider.kt:90 x1
 FP SYNTAX compiler/testData/diagnostics/tests/problems/invalidCode.kt:330 x2
 VERDICT missed-error compiler/testData/diagnostics/tests/j+k/kt79138_javaClassAnnotatedWithMetadata/differentModulesWithKind.kt x1

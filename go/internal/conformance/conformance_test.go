@@ -804,6 +804,17 @@ fun test(d: <!UNSUPPORTED!>dynamic<!>) {
     }<!>
 }
 `,
+		// R103: before 2.4 a nullable explicit type argument of a Java call is made flexible and
+		// kept in ExplicitTypeArgumentIfMadeFlexibleSyntheticallyTypeAttribute for the warnings.
+		"explicitTypeArgumentMadeFlexible.kt": `// FULL_JDK
+// LANGUAGE: -DontMakeExplicitNullableJavaTypeArgumentsFlexible
+import java.util.Collections
+
+fun f(): List<String> {
+    val l: List<String> = <!TYPE_MISMATCH_BASED_ON_JAVA_ANNOTATIONS!>Collections.singletonList<String?>("")<!>
+    return <!TYPE_MISMATCH_BASED_ON_JAVA_ANNOTATIONS!>Collections.singletonList<String?>("")<!>
+}
+`,
 		// R102: a lambda still postponed when the outer lambda's returns are collected (the last
 		// statement) contributes no return@outer to its return type.
 		"postponedNestedLambdaReturn.kt": `fun bar() {

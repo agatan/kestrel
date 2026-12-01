@@ -253,8 +253,9 @@ func computeNullabilityAttrs(a *Attrs, nullable, preserveAttributes bool) Attrs 
 	if preserveAttributes {
 		return *a
 	}
-	// .remove(EnhancedNullability)
+	// .remove(EnhancedNullability).remove(ExplicitTypeArgumentIfMadeFlexibleSyntheticallyTypeAttribute)
 	without := RemoveFlags(a, AttrEnhancedNullability)
+	without = RemoveExplicitTypeArgument(&without)
 	if r, ok := TransformTypesWith(&without, func(x TypeId) (TypeId, bool) { return withNullabilitySimple(x, nullable, false), true }); ok {
 		return r
 	}
@@ -364,7 +365,8 @@ func WithAttributes(t TypeId, a Attrs) TypeId {
 }
 
 // ConeEquals is ConeKotlinType.equals: structural equality in which only the attributes that
-// implement equality upstream take part (@EnhancedNullability, @ParameterName).
+// implement equality upstream take part (@EnhancedNullability, @ParameterName, the explicit
+// type argument of a synthetically flexible type).
 func ConeEquals(a, b TypeId) bool {
 	if a == b {
 		return true
@@ -372,7 +374,8 @@ func ConeEquals(a, b TypeId) bool {
 	da, db := a.Data(), b.Data()
 	equalAttributes := func() bool {
 		x, y := da.Attrs(), db.Attrs()
-		return x.Flags&AttrEnhancedNullability == y.Flags&AttrEnhancedNullability && x.ParameterName == y.ParameterName
+		return x.Flags&AttrEnhancedNullability == y.Flags&AttrEnhancedNullability && x.ParameterName == y.ParameterName &&
+			x.ExplicitTypeArgument == y.ExplicitTypeArgument && x.Flags&AttrExplicitTypeArgumentFeature == y.Flags&AttrExplicitTypeArgumentFeature
 	}
 	if da.Kind != db.Kind {
 		return false

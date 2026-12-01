@@ -432,11 +432,21 @@ func typePreservingFlexibilityWrtTypeVariable(h Host, t sema.TypeId, p sema.Type
 	if !mayExplicitArgumentBeFlexible(h, p, nil) {
 		return t
 	}
+	var flexible sema.TypeId
 	if t.Kind() == sema.KFlexible {
 		d := t.Data()
-		return sema.FlexibleType(x.WithNullability(d.Lower, false), x.WithNullability(d.Upper, true))
+		flexible = sema.FlexibleType(x.WithNullability(d.Lower, false), x.WithNullability(d.Upper, true))
+	} else {
+		flexible = x.ToTrivialFlexibleType(x.WithNullability(t, false))
 	}
-	return x.ToTrivialFlexibleType(x.WithNullability(t, false))
+	// Before 2.4 a nullable explicit argument is made flexible too: the written type is kept in
+	// ExplicitTypeArgumentIfMadeFlexibleSyntheticallyTypeAttribute (TYPE_MISMATCH_BASED_ON_JAVA_ANNOTATIONS).
+	if h.Session().Supports(ts.DontMakeExplicitNullableJavaTypeArgumentsFlexible) || !t.IsMarkedNullable() {
+		return flexible
+	}
+	attrs := ts.Attributes(flexible)
+	attrs = ts.AddAttrs(&attrs, &sema.Attrs{ExplicitTypeArgument: t, Flags: sema.AttrExplicitTypeArgumentFeature})
+	return ts.WithAttributes(flexible, attrs)
 }
 
 func mayExplicitArgumentBeFlexible(h Host, p sema.TypeParamId, visited []sema.TypeParamId) bool {

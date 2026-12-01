@@ -146,6 +146,8 @@ func featureInfoOf(f ts.LanguageFeature) featureInfo {
 		return featureInfo{"NameBasedDestructuring", "2.5", "KT-19627"}
 	case ts.ExplicitContextArguments:
 		return featureInfo{"ExplicitContextArguments", "2.5", "KT-81684"}
+	case ts.DontMakeExplicitNullableJavaTypeArgumentsFlexible:
+		return featureInfo{"DontMakeExplicitNullableJavaTypeArgumentsFlexible", "2.4", "KTLC-284"}
 	}
 	panic(fmt.Sprintf("checkers: no renderer metadata for %v", f))
 }
