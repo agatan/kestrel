@@ -9,6 +9,7 @@ package calls
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 
 	"github.com/agatan/ktrs/go/internal/resolve/inference"
@@ -1033,4 +1034,144 @@ func checkLambdaAgainstTypeVariableContradiction(h Host, c *Candidate, sink *Che
 		}
 	}
 	return true
+}
+
+// allPlainArguments: every argument of info is a plain resolved expression (no lambda, callable
+// reference, nested call to complete or wrapper), so checking a candidate's arguments touches
+// nothing but the candidate.
+func allPlainArguments(info *CallInfo) bool {
+	for _, a := range info.ArgumentAtoms {
+		if a.Kind != AtomSimpleLeaf || a.Wrapper != nil || a.Expr.Kind != AtomExprBody {
+			return false
+		}
+	}
+	return true
+}
+
+// certainArgumentMismatch: an argument of c certainly does not fit its parameter, so
+// CheckArguments would make c inapplicable (an argument type mismatch). Only the plainest case
+// is decided: a plain argument expression (not a smart cast) of a class type, a non-vararg
+// parameter of a class type that no conversion applies to (no function or SAM type, not Any;
+// the argument not Nothing), and no supertype of the argument (all class types) has the
+// parameter's class (type arguments do not matter then). Anything else is left to
+// CheckArguments.
+func certainArgumentMismatch(h Host, c *Candidate) bool {
+	if c.ExpectedContextParameterCountForInvoke > 0 || c.CallInfo.Name == sema.KnownInvoke {
+		return false
+	}
+	sig := c.Signature()
+	if sig == nil {
+		return false
+	}
+	ss := h.Session()
+	x := ss.Ctx
+	for _, ap := range c.ArgumentMapping() {
+		a := ap.Argument
+		if a.Kind != AtomSimpleLeaf || a.Wrapper != nil || a.Expr.Kind != AtomExprBody {
+			continue
+		}
+		p := ap.Param.Get(sig)
+		if p.VarargElement != 0 {
+			continue
+		}
+		// A type fits a flexible parameter iff it fits its upper bound; a flexible argument fits
+		// iff its lower bound does (raw types aside).
+		expected := x.FullyExpandedType(p.Type)
+		if expected.Kind() == sema.KFlexible && !ts.IsRaw(expected) {
+			expected = x.FullyExpandedType(x.UpperBoundIfFlexible(expected))
+		}
+		if expected.Kind() != sema.KClass || x.IsSomeFunctionType(expected) || expected.ClassId() == sema.StandardClassIDs().Any {
+			continue
+		}
+		supers, ok := c.CallInfo.fastRejects.supertypeClasses(x, a.ResolvedType(h))
+		if !ok || slices.Contains(supers, expected.ClassId()) {
+			continue
+		}
+		if h.ExprKind(a.Expr.Expr).Tag == ExprSmartCast {
+			continue
+		}
+		if _, sam := ss.Scopes.SamInfoForPossibleSamType(expected); sam {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
+// fastRejects are the candidates of a resolution rejected by certainArgumentMismatch, with the
+// state to check them in full later.
+type fastRejects struct {
+	candidates []rejectedCandidate
+	// done: the tower run is over, no more candidates are rejected.
+	done bool
+	// supers are the classes of the supertypes of the arguments' types (ok false: not decided,
+	// see supertypeClasses), computed once per resolution (every candidate checks the same
+	// arguments).
+	supers []argumentSupertypes
+}
+
+type argumentSupertypes struct {
+	t       sema.TypeId
+	classes []sema.ClassId
+	ok      bool
+}
+
+// supertypeClasses are the classes of t and of all its supertypes, or false when t is not a
+// class type (after expansion and the lower bound of a non-raw flexible type), is a function
+// type or Nothing, or has a supertype that is not a class type (a decision is left to
+// CheckArguments then).
+func (r *fastRejects) supertypeClasses(x ts.Context, t sema.TypeId) ([]sema.ClassId, bool) {
+	for _, s := range r.supers {
+		if s.t == t {
+			return s.classes, s.ok
+		}
+	}
+	e := argumentSupertypes{t: t}
+	argument := x.FullyExpandedType(t)
+	if argument.Kind() == sema.KFlexible && !ts.IsRaw(argument) {
+		argument = x.FullyExpandedType(x.LowerBoundIfFlexible(argument))
+	}
+	if argument.Kind() == sema.KClass && !x.IsSomeFunctionType(argument) && argument.ClassId() != sema.StandardClassIDs().Nothing {
+		e.ok = true
+		x.AnySuperTypeConstructor(argument, func(s sema.TypeId) bool {
+			s = x.FullyExpandedType(s)
+			if s.Kind() != sema.KClass || x.IsSomeFunctionType(s) {
+				e.ok = false
+				return true
+			}
+			if !slices.Contains(e.classes, s.ClassId()) {
+				e.classes = append(e.classes, s.ClassId())
+			}
+			return false
+		})
+	}
+	r.supers = append(r.supers, e)
+	return e.classes, e.ok
+}
+
+type rejectedCandidate struct {
+	c           *Candidate
+	diagnostics int
+	lowest      inference.CandidateApplicability
+}
+
+// reject makes c inapplicable without checking its arguments (its stage StageCheckArguments was
+// just counted as passed).
+func (r *fastRejects) reject(c *Candidate, sink *CheckerSink) {
+	r.candidates = append(r.candidates, rejectedCandidate{c, len(c.diagnostics), c.lowestApplicability})
+	sink.YieldDiagnostic(Diagnostic(DInapplicableCandidate))
+}
+
+// checkInFull checks the arguments of the rejected candidates as ProcessCandidate would have:
+// they end inapplicable as when rejected (or the pre-check was wrong: an internal error).
+func (r *fastRejects) checkInFull(h Host) {
+	for _, x := range r.candidates {
+		c := x.c
+		clear(c.diagnostics[x.diagnostics:])
+		c.diagnostics, c.lowestApplicability = c.diagnostics[:x.diagnostics], x.lowest
+		c.PassedStages--
+		if a := ProcessCandidate(h, c, true, false); a != inference.Inapplicable {
+			panic(fmt.Sprintf("calls: the argument pre-check rejected a candidate of %v whose arguments check gives %v", c.CallInfo.Name, a))
+		}
+	}
 }

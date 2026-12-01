@@ -60,6 +60,10 @@ func ProcessCandidate(h Host, c *Candidate, stopOnFirstError, runAdditionalStage
 	for c.PassedStages < len(seq) {
 		stage := seq[c.PassedStages]
 		c.PassedStages++
+		if stage == StageCheckArguments && stopOnFirstError && c.CallInfo.fastRejects != nil && !c.CallInfo.fastRejects.done && certainArgumentMismatch(h, c) {
+			c.CallInfo.fastRejects.reject(c, sink)
+			break
+		}
 		if !runStage(stage, h, c, sink) {
 			break
 		}

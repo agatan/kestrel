@@ -205,6 +205,9 @@ type CallInfo struct {
 	// ArgumentAtoms are argumentAtoms.
 	ArgumentAtoms     []*Atom
 	CallableReference *CallableReferenceData
+	// fastRejects, when set, enables the argument pre-check of ProcessCandidate
+	// (certainArgumentMismatch) and records the candidates it rejected; derived infos share it.
+	fastRejects *fastRejects
 }
 
 // CallInfoInit are the parameters of NewCallInfo.
