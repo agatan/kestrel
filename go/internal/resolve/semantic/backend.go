@@ -1166,7 +1166,6 @@ func (s *FileSemantic) otherFile(file sema.FileId, tree *Tree) *FileSemantic {
 	}
 	o := New(s.phase, file, tree, nil)
 	o.sourceTrees = s.sourceTrees
-	o.checkerDiagnostics = s.checkerDiagnostics
 	o.others = s.others
 	s.others[file] = o
 	return o

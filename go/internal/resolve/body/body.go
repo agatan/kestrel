@@ -101,6 +101,9 @@ type FileBodies struct {
 	// in recording order.
 	unreachableCode []sema.Source
 	cfa             CfaResults
+	// checkerDiagnostics is the output of the JVM checkers that no diagnostic setting
+	// influenced (checkers.CheckFileSettingsIndependent), shared by every consumer of the file.
+	checkerDiagnostics atomic.Pointer[[]resolver.Diagnostic]
 }
 
 // LocalCyclicTypeParameterBounds are the declared bounds of a local type parameter whose bounds
@@ -242,6 +245,21 @@ func (p *Phase) recordPropertyInitialization(file sema.FileId, owner Initializat
 	f.mu.Lock()
 	f.cfa.recordInitialization(owner, facts)
 	f.mu.Unlock()
+}
+
+// CheckerDiagnostics is the recorded settings-independent checker output of a file (false:
+// none). The slice is shared: callers copy it before changing it.
+func (p *Phase) CheckerDiagnostics(file sema.FileId) ([]resolver.Diagnostic, bool) {
+	if ds := p.fileBodies(file).checkerDiagnostics.Load(); ds != nil {
+		return *ds, true
+	}
+	return nil, false
+}
+
+// RecordCheckerDiagnostics records the settings-independent checker output of a file; the
+// first recording wins (every run computes the same diagnostics).
+func (p *Phase) RecordCheckerDiagnostics(file sema.FileId, ds []resolver.Diagnostic) {
+	p.fileBodies(file).checkerDiagnostics.CompareAndSwap(nil, &ds)
 }
 
 // CfaDiagnostics are the diagnostics of the control-flow analyses of a file.

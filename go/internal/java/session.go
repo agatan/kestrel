@@ -119,7 +119,7 @@ type Session struct {
 	external  ExternalClassProvider
 	src       *sourceSet
 
-	mu            sync.RWMutex
+	mu sync.RWMutex
 	// binaryEntries and located are read without locks (a nil entry: absent).
 	binaryEntries sema.DenseTable[sema.ClassId, *binaryEntry]
 	classes       map[sema.ClassId]*Class

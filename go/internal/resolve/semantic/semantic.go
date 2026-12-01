@@ -60,21 +60,16 @@ func (m *nodeMap[V]) orInsert(n uint32, v V) {
 	}
 }
 
-// CheckerDiagnostics, when set, returns the checker stage's diagnostics of a file as the type
-// check computed them (CheckFile output), to avoid running the checkers twice.
-type CheckerDiagnostics func(file sema.FileId) ([]resolver.Diagnostic, bool)
-
 // FileSemantic is the semantic model of one file of a resolved body phase.
 type FileSemantic struct {
-	phase              *body.Phase
-	session            sema.SessionId
-	fileIdx            uint32
-	file               sema.FileId
-	tree               *Tree
-	sourceTrees        func(sema.FileId) *Tree
-	checkerDiagnostics CheckerDiagnostics
-	bodies             []*body.ResolvedBody
-	exprs              nodeMap[exprRef]
+	phase       *body.Phase
+	session     sema.SessionId
+	fileIdx     uint32
+	file        sema.FileId
+	tree        *Tree
+	sourceTrees func(sema.FileId) *Tree
+	bodies      []*body.ResolvedBody
+	exprs       nodeMap[exprRef]
 	// desugared is the outermost expression per node among those with a desugared source.
 	desugared         nodeMap[exprRef]
 	callees           nodeMap[exprRef]
@@ -355,12 +350,6 @@ func New(phase *body.Phase, file sema.FileId, tree *Tree, header []resolver.Diag
 // global FileId; the exact trees the project's HIR was built from).
 func (s *FileSemantic) WithSourceTrees(lookup func(sema.FileId) *Tree) *FileSemantic {
 	s.sourceTrees = lookup
-	return s
-}
-
-// WithCheckerDiagnostics reuses the checker stage's diagnostics of the type check.
-func (s *FileSemantic) WithCheckerDiagnostics(f CheckerDiagnostics) *FileSemantic {
-	s.checkerDiagnostics = f
 	return s
 }
 
@@ -836,16 +825,7 @@ func (s *FileSemantic) computeDiagnostics() []api.CompilerDiagnostic {
 		all = body.BodyDiagnostics(s.file, b, all)
 	}
 	input := checkers.FileInput{R: r, Session: s.session, FileIdx: s.fileIdx, Tree: s.tree, Bodies: checkers.PhaseBodies{P: s.phase, File: s.file}, Settings: checkers.DefaultDiagnosticSettings}
-	var checked []resolver.Diagnostic
-	if s.checkerDiagnostics != nil {
-		if d, ok := s.checkerDiagnostics(s.file); ok {
-			checked = d
-		}
-	}
-	if checked == nil {
-		checked = checkers.CheckFile(input, checkers.JVM)
-	}
-	all = append(all, checked...)
+	all = append(all, checkers.CheckFileSettingsIndependent(s.phase, input)...)
 	all = checkers.FinishFile(input, all)
 	out := make([]api.CompilerDiagnostic, 0, len(all))
 	for i := range all {

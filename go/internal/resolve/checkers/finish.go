@@ -131,7 +131,7 @@ func finishFiles(phase *body.Phase, tree func(sema.FileId) *syntax.Tree, files [
 					session, fileIdx := phase.R.FileLoc(f)
 					in := FileInput{R: phase.R, Session: session, FileIdx: fileIdx, Tree: tree(f), Bodies: PhaseBodies{phase, f}, Settings: settings(session)}
 					if runCheckers {
-						perFile[i] = append(perFile[i], CheckFile(in, JVM)...)
+						perFile[i] = append(perFile[i], CheckFileSettingsIndependent(phase, in)...)
 					}
 					perFile[i] = FinishFile(in, perFile[i])
 				}()

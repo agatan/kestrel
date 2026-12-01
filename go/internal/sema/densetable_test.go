@@ -31,7 +31,7 @@ func TestDenseTable(t *testing.T) {
 			t.Fatalf("Get(%d) = %v", i, p)
 		}
 	}
-	if tab.Get(1 << 30) != nil {
+	if tab.Get(1<<30) != nil {
 		t.Fatal("value beyond the directory")
 	}
 	one, two := 1, 2

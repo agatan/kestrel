@@ -41,12 +41,12 @@ func (t *DenseTable[K, V]) Get(k K) *V {
 
 // Set stores v for k.
 func (t *DenseTable[K, V]) Set(k K, v *V) {
-	t.chunk(uint32(k)>>denseChunkBits)[uint32(k)&denseChunkMask].Store(v)
+	t.chunk(uint32(k) >> denseChunkBits)[uint32(k)&denseChunkMask].Store(v)
 }
 
 // CompareAndSwap stores v for k when k has old (nil: none); it reports whether it did.
 func (t *DenseTable[K, V]) CompareAndSwap(k K, old, v *V) bool {
-	return t.chunk(uint32(k)>>denseChunkBits)[uint32(k)&denseChunkMask].CompareAndSwap(old, v)
+	return t.chunk(uint32(k) >> denseChunkBits)[uint32(k)&denseChunkMask].CompareAndSwap(old, v)
 }
 
 func (t *DenseTable[K, V]) chunk(c uint32) *denseChunk[V] {

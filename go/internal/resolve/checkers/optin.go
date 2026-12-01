@@ -319,7 +319,7 @@ func annotationsAccept(annotations []sema.AnnotationValue, marker sema.ClassId) 
 // isExperimentalityAcceptable is isExperimentalityAcceptableInContext.
 func isExperimentalityAcceptable(ctx *Context, arena *Arena, e experimentality) bool {
 	fq := e.marker.FqName().String()
-	if slices.Contains(ctx.Settings.OptIn, fq) {
+	if ctx.Settings.OptedIn(fq) {
 		return true
 	}
 	for i := range ctx.ContainingDeclarations {

@@ -55,6 +55,28 @@ func CheckFile(in FileInput, checkers *Checkers) []resolver.Diagnostic {
 	return out
 }
 
+// CheckFileSettingsIndependent is the JVM checkers' output for a file of phase (unfiltered,
+// see FinishFile). A run that took no settings-dependent branch computes what any settings
+// would, so it is recorded in the phase and reused (the lint semantic view checks with default
+// settings). The result is the caller's to change.
+func CheckFileSettingsIndependent(phase *body.Phase, in FileInput) []resolver.Diagnostic {
+	file := in.R.Session(in.Session).File(in.FileIdx).Id
+	if recorded, ok := phase.CheckerDiagnostics(file); ok {
+		return slices.Clone(recorded)
+	}
+	settings := in.Settings
+	if settings == nil {
+		settings = DefaultDiagnosticSettings
+	}
+	dependent := false
+	in.Settings = settings.observingDependence(&dependent)
+	ds := CheckFile(in, JVM)
+	if !dependent {
+		phase.RecordCheckerDiagnostics(file, slices.Clone(ds))
+	}
+	return ds
+}
+
 // CheckFileCheckersOnly is the output of the checkers alone.
 func CheckFileCheckersOnly(in FileInput, checkers *Checkers) []resolver.Diagnostic {
 	s := in.R.Session(in.Session)

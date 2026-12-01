@@ -78,6 +78,32 @@ type DiagnosticSettings struct {
 	// between releases without a language feature (HasCompilerVersion false: the ported one).
 	CompilerVersion    CompilerVersion
 	HasCompilerVersion bool
+	// dependent, when set, records that a checker run took a branch the default settings would
+	// not have taken (see observingDependence).
+	dependent *bool
+}
+
+// observingDependence is a copy of s for one checker run that records into dependent whether
+// the run took a settings-dependent branch (port of observe_settings_dependence).
+func (s *DiagnosticSettings) observingDependence(dependent *bool) *DiagnosticSettings {
+	c := *s
+	c.dependent = dependent
+	return &c
+}
+
+func (s *DiagnosticSettings) markDependent() {
+	if s.dependent != nil {
+		*s.dependent = true
+	}
+}
+
+// OptedIn: -opt-in names marker (the default settings opt in to nothing).
+func (s *DiagnosticSettings) OptedIn(marker string) bool {
+	if slices.Contains(s.OptIn, marker) {
+		s.markDependent()
+		return true
+	}
+	return false
 }
 
 // DefaultDiagnosticSettings are the settings without compiler arguments.
@@ -92,7 +118,12 @@ func (s *DiagnosticSettings) compiler() CompilerVersion {
 
 // CompilerBefore: the project's compiler is older than major.minor.patch.
 func (s *DiagnosticSettings) CompilerBefore(major, minor, patch uint32) bool {
-	return s.compiler().less(CompilerVersion{major, minor, patch})
+	release := CompilerVersion{major, minor, patch}
+	before := s.compiler().less(release)
+	if before != PortedCompiler.less(release) {
+		s.markDependent()
+	}
+	return before
 }
 
 // PositioningOverride is the positioning of factory in the project's compiler when it differs

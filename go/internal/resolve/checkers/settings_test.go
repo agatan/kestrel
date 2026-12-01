@@ -47,3 +47,28 @@ func TestWarningLevels(t *testing.T) {
 		t.Errorf("CheckSettings = %v, want %v", problems, want)
 	}
 }
+
+// A checker run is settings-dependent only when a setting changed a branch from what the
+// default settings take: its output is then not reusable by the default-settings lint view.
+func TestSettingsDependence(t *testing.T) {
+	cases := []struct {
+		name     string
+		settings DiagnosticSettings
+		run      func(*DiagnosticSettings)
+		want     bool
+	}{
+		{"ported compiler", DiagnosticSettings{}, func(s *DiagnosticSettings) { s.CompilerBefore(2, 4, 20) }, false},
+		{"same branch on an older compiler", DiagnosticSettings{CompilerVersion: CompilerVersion{2, 4, 0}, HasCompilerVersion: true}, func(s *DiagnosticSettings) { s.CompilerBefore(2, 3, 0) }, false},
+		{"other branch on an older compiler", DiagnosticSettings{CompilerVersion: CompilerVersion{2, 4, 0}, HasCompilerVersion: true}, func(s *DiagnosticSettings) { s.CompilerBefore(2, 4, 20) }, true},
+		{"marker not opted in", DiagnosticSettings{OptIn: []string{"a.B"}}, func(s *DiagnosticSettings) { s.OptedIn("a.C") }, false},
+		{"marker opted in", DiagnosticSettings{OptIn: []string{"a.B"}}, func(s *DiagnosticSettings) { s.OptedIn("a.B") }, true},
+	}
+	for _, c := range cases {
+		dependent := false
+		s := c.settings.observingDependence(&dependent)
+		c.run(s)
+		if dependent != c.want {
+			t.Errorf("%s: dependent = %v, want %v", c.name, dependent, c.want)
+		}
+	}
+}
