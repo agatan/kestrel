@@ -2596,6 +2596,61 @@ whose storage is allocated on first constraint, tower data without snapshot copi
 less pointer-dense live heap for the GC (ids instead of pointers in the long-lived member
 scope and candidate tables).
 
+## "Faster than Rust", part 10 (Phase 13 part 10): allocated bytes
+
+**Part 9 review fixes first:** cgroup paths are cleaned as absolute paths before they are
+joined to a mount (`/../sibling` cannot leave it), mountinfo's octal escapes are decoded, the
+mount whose root contains the cgroup with the shortest root is used (a cgroup outside every
+mounted root is unknown), an unreadable ancestor keeps the limits read below it, and when the
+cgroups cannot be determined on Linux (unreadable `/proc` files, no memory hierarchy, an
+unmounted one) the GC policy keeps the defaults instead of using the host's RAM.
+
+**Adopted** (`KTRS_MEMSTATS` bytes, Exposed unless noted):
+1. **Calls without argument subsystems share one empty base storage.** A candidate factory
+   built and froze a 512-byte system for its base even when no argument contributed a
+   subsystem (most calls); factories and candidates now keep the base storage and the arena,
+   and such calls use a shared read-only empty storage. 4,233 -> 4,062 MB (komga -143 MB).
+2. **Pooled candidate traversals.** The traversal of `processCandidatesAndPostponedAtoms`
+   pointed into itself, which escape analysis treats as an escape (golang.org/issue/35518): a
+   192-byte object per completion step.
+3. **Jar name indexes sized up front**, entry names read in place instead of copied twice.
+   With 2: 4,062 -> 3,926 MB, pilot 2,575 -> 2,501 MB.
+4. **Slab chunks start at 4 objects and double** to the 8 KiB size: the arenas of the
+   short-lived implicit-type transformers wasted most of their first chunks. 3,926 -> 3,881 MB,
+   pilot -41 MB, objects unchanged.
+
+**Analyzed, not adopted:**
+- **A compact `System`** (rare fields behind a pointer): the transaction state is used by
+  nearly every processed candidate, so most systems would allocate the side object anyway;
+  at most about 35 MB (0.9%).
+- **Tower data without copies:** the element arrays are copied when a context version that
+  is not the latest is extended or its last local scope replaced (190 MB, 80-byte elements).
+  Reusing the arrays in place needs to know that no older version (a lambda's or postponed
+  call's context) still reads them; `ReplaceTowerDataContext`'s per-update context object (58
+  MB) is shared by pointer and mutated in place (`ReplaceImplicitValueType`), so it cannot
+  simply become a value. Both need a tower-data redesign (versioned elements with an undo log).
+- **CFG nodes** (141 MB, about 240-byte nodes in pooled arrays): compacting them means moving
+  the rare fields (jump targets, lambdas, alternate flows, incoming-edge index) to side tables
+  across the DFA.
+- **The live heap** (about 700 MB at the end of an Exposed run) is spread over HIR clones,
+  interned types and member scope caches, no site above 6%; lowering its pointer density
+  means id-based representations across HIR and scopes.
+
+| Cold `ktrs check`, 10 interleaved rounds, medians (machine load 5-7) | Rust | Before (10b738b8) | After (e42c128c) |
+|---|---|---|---|
+| pilot wall / CPU / RSS | 0.35 s / 3.37 s / 684 MB | 0.41 s / 4.00 s / 1,634 MB | **0.40 s / 3.95 s / 1,504 MB** |
+| pilot allocated / objects / GC cycles | | 2,639 MB / 21.6M / 6 | **2,451 MB / 21.4M / 6** |
+| Exposed wall / CPU / RSS | 0.49 s / 5.02 s / 894 MB | 0.62 s / 6.47 s / 3,094 MB | **0.61 s / 6.37 s / 2,637 MB** |
+| Exposed allocated / objects / GC cycles | | 4,244 MB / 37.4M / 6 | **3,912 MB / 36.9M / 6** |
+| komga wall / CPU / RSS | 0.43 s / 3.79 s / 692 MB | 0.42 s / 4.26 s / 2,049 MB | **0.42 s / 4.21 s / 2,064 MB** |
+| komga allocated / objects / GC cycles | | 3,304 MB / 23.6M / 7 | **3,148 MB / 23.4M / 6** |
+
+**Result:** allocated bytes -5 to -8%, CPU -1 to -2%, wall within 0.01 s: komga at parity
+(0.42 vs 0.43 s in this run), pilot 1.14x, Exposed 1.24x Rust; `< 1.0x` is not reached. Like
+the object counts in part 9, the bytes are a long tail (the top 40 sites are 60% of them,
+none above 5%), and each 1% of bytes buys about 0.2% of CPU. The remaining large items are the
+redesigns listed above.
+
 ## Phase 5 (next): name resolution, type checker, and R3
 
 1. Port the rest of `ktrs_resolve` and `ktrs_semantic` on the HIR: part 2 is the Java facade
