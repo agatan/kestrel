@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"runtime/pprof"
 	"runtime/trace"
+	"strconv"
 
 	"github.com/agatan/ktrs/go/internal/cli"
 )
@@ -79,10 +80,23 @@ func run() int {
 		}()
 	}
 	// KTRS_MEMPROFILE=<file> writes the heap profile at the end of the run (alloc_space shows
-	// what the run allocated, inuse_space what it retains).
+	// what the run allocated, inuse_space what it retains). KTRS_MEMPROFILE_RATE=<bytes> sets
+	// the sampling rate (default 64 KiB; a few hundred bytes for exact per-site object counts).
 	if path := os.Getenv("KTRS_MEMPROFILE"); path != "" {
 		runtime.MemProfileRate = 64 << 10
+		if r := os.Getenv("KTRS_MEMPROFILE_RATE"); r != "" {
+			rate, err := strconv.Atoi(r)
+			if err != nil || rate <= 0 {
+				fmt.Fprintf(os.Stderr, "error: KTRS_MEMPROFILE_RATE=%q: want a positive byte count\n", r)
+				return 2
+			}
+			runtime.MemProfileRate = rate
+		}
 		defer func() {
+			// The profile is as of the last completed GC: without one here, everything
+			// allocated after it (with the batch GC policy, often the whole body phase) is
+			// missing.
+			runtime.GC()
 			f, err := os.Create(path)
 			if err == nil {
 				err = errors.Join(pprof.Lookup("heap").WriteTo(f, 0), f.Close())
