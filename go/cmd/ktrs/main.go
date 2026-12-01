@@ -7,6 +7,7 @@ import (
 	"os"
 	"runtime"
 	"runtime/pprof"
+	"runtime/trace"
 
 	"github.com/agatan/ktrs/go/internal/cli"
 )
@@ -31,6 +32,25 @@ func run() int {
 			pprof.StopCPUProfile()
 			if err := f.Close(); err != nil {
 				fmt.Fprintf(os.Stderr, "error: KTRS_CPUPROFILE: %v\n", err)
+			}
+		}()
+	}
+	// KTRS_TRACE=<file> writes an execution trace (go tool trace; -pprof=sync shows where
+	// goroutines wait).
+	if path := os.Getenv("KTRS_TRACE"); path != "" {
+		f, err := os.Create(path)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "error: KTRS_TRACE: %v\n", err)
+			return 2
+		}
+		if err := trace.Start(f); err != nil {
+			fmt.Fprintf(os.Stderr, "error: KTRS_TRACE: %v\n", err)
+			return 2
+		}
+		defer func() {
+			trace.Stop()
+			if err := f.Close(); err != nil {
+				fmt.Fprintf(os.Stderr, "error: KTRS_TRACE: %v\n", err)
 			}
 		}()
 	}

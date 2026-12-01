@@ -9,9 +9,11 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"unicode/utf8"
 
 	"github.com/agatan/ktrs/go/internal/java/syntax"
@@ -207,23 +209,47 @@ func (s *sourceSet) parse(i int) (*ParsedFile, error) {
 	return slot.file, slot.err
 }
 
-// index scans every file lexer-only (sequentially: it runs inside a sync.Once).
+// index scans every file lexer-only. The files are read and lexed in parallel (pure work that
+// waits for nothing, so it is safe inside the sync.Once) and merged in file order, as a
+// sequential scan would.
 func (s *sourceSet) index() (*sourceIndex, error) {
 	s.idxOnce.Do(func() {
+		type fileInfo struct {
+			text  string
+			pkg   sema.FqName
+			names []sema.Name
+			err   error
+		}
+		infos := make([]fileInfo, len(s.files))
+		var next atomic.Int64
+		var wg sync.WaitGroup
+		for range min(runtime.GOMAXPROCS(0), max(len(s.files), 1)) {
+			wg.Go(func() {
+				var tokens []syntax.Token
+				for {
+					i := int(next.Add(1) - 1)
+					if i >= len(s.files) {
+						return
+					}
+					x := &infos[i]
+					if x.text, x.err = s.text(i); x.err == nil {
+						x.pkg, x.names, tokens = lightweightFileInfo(x.text, tokens)
+					}
+				}
+			})
+		}
+		wg.Wait()
 		idx := &sourceIndex{classes: map[sema.FqName]map[sema.Name][]uint32{}, packages: map[sema.FqName]struct{}{}}
-		var tokens []syntax.Token
 		for i := range s.files {
-			t, err := s.text(i)
-			if err != nil {
-				s.idxErr = &IoError{Path: "<java sources>", Err: err}
+			x := &infos[i]
+			if x.err != nil {
+				s.idxErr = &IoError{Path: "<java sources>", Err: x.err}
 				return
 			}
 			if s.files[i].Text == nil {
-				s.parsed[i].text, s.parsed[i].hasText = t, true
+				s.parsed[i].text, s.parsed[i].hasText = x.text, true
 			}
-			var pkg sema.FqName
-			var names []sema.Name
-			pkg, names, tokens = lightweightFileInfo(t, tokens)
+			pkg, names := x.pkg, x.names
 			for p, ok := pkg, true; ok; p, ok = p.Parent() {
 				if _, seen := idx.packages[p]; seen {
 					break

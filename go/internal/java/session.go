@@ -322,6 +322,10 @@ func (s *Session) buildBinary(env BinaryEnv, e *binaryEntry) (*Class, error) {
 
 // HasPackage is JavaClassFinder.findPackage != nil: the package has Java sources (or is an
 // ancestor of one) or classpath entries.
+// PrefetchSourceIndex builds the index of the Java sources (an error is reported by the
+// queries that need the index, as without the prefetch).
+func (s *Session) PrefetchSourceIndex() { _, _ = s.src.index() }
+
 func (s *Session) HasPackage(fq sema.FqName) (bool, error) {
 	idx, err := s.src.index()
 	if err != nil {

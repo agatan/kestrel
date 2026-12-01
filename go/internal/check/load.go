@@ -162,6 +162,36 @@ type providersKey struct {
 func Load(p *project.Project, parsed map[string]*syntax.Tree, jdk string) (*Analysis, error) {
 	t0 := time.Now()
 	a := &Analysis{Project: p}
+	// The library providers of each distinct classpath exist before the sources are parsed, so
+	// that the shared library data every analysis reads first (the classpath's package index,
+	// the parts of the default-import packages) is loaded in the background meanwhile instead
+	// of by waiting resolution workers later.
+	cache := classpath.NewRootCache(classpath.DefaultOptions())
+	shared := map[providersKey]resolver.LibraryProviders{}
+	sessionKeys := make([]providersKey, len(p.Sessions))
+	var prefetch []*firjava.LibraryProviders
+	for i, s := range p.Sessions {
+		language, err := LanguageVersionSettingsOf(&s.Settings)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", s.Name, err)
+		}
+		cp := append([]string(nil), s.BinaryClasspath...)
+		if jdk != "" {
+			cp = append(cp, jdk)
+		}
+		key := providersKey{strings.Join(cp, "\x00"), [2]uint8{language.LanguageVersion.Major, language.LanguageVersion.Minor}}
+		sessionKeys[i] = key
+		if _, ok := shared[key]; !ok {
+			lib := firjava.NewLibraryProviders(cache.Classpath(cp), nil,
+				library.Options{LanguageVersion: [2]int32{int32(language.LanguageVersion.Major), int32(language.LanguageVersion.Minor)}, Compiler: metadata.Kotlinc2421},
+				firjava.NewLanguageSettings(language.LanguageVersion))
+			shared[key] = resolver.LibraryProviders{Library: lib.Library, Builtins: providers.Composite{lib.Builtins, lib.OptionalAnnotations}}
+			if len(s.KotlinSources) > 0 {
+				prefetch = append(prefetch, lib)
+			}
+		}
+	}
+	go prefetchLibraries(prefetch)
 	for si, s := range p.Sessions {
 		for _, path := range s.KotlinSources {
 			a.Files = append(a.Files, &SourceFile{Id: sema.FileIdOf(len(a.Files)), Session: si, Path: path, Tree: parsed[path]})
@@ -198,8 +228,6 @@ func Load(p *project.Project, parsed map[string]*syntax.Tree, jdk string) (*Anal
 	a.Index = time.Since(t1)
 	a.ParseAndBuild = t1.Sub(t0)
 
-	cache := classpath.NewRootCache(classpath.DefaultOptions())
-	shared := map[providersKey]resolver.LibraryProviders{}
 	var sessions []*resolver.ResolveSession
 	for i, s := range p.Sessions {
 		language, err := LanguageVersionSettingsOf(&s.Settings)
@@ -216,15 +244,7 @@ func Load(p *project.Project, parsed map[string]*syntax.Tree, jdk string) (*Anal
 				return nil, fmt.Errorf("%s: %s: Java modules (module-info.java) are not ported to Go yet", s.Name, j)
 			}
 		}
-		key := providersKey{strings.Join(cp, "\x00"), [2]uint8{language.LanguageVersion.Major, language.LanguageVersion.Minor}}
-		lp, ok := shared[key]
-		if !ok {
-			lib := firjava.NewLibraryProviders(cache.Classpath(cp), nil,
-				library.Options{LanguageVersion: [2]int32{int32(language.LanguageVersion.Major), int32(language.LanguageVersion.Minor)}, Compiler: metadata.Kotlinc2421},
-				firjava.NewLanguageSettings(language.LanguageVersion))
-			lp = resolver.LibraryProviders{Library: lib.Library, Builtins: providers.Composite{lib.Builtins, lib.OptionalAnnotations}}
-			shared[key] = lp
-		}
+		lp := shared[sessionKeys[i]]
 		lp.FriendRoots = nil
 		for _, f := range s.Compilation.FriendPaths {
 			for _, b := range s.BinaryClasspath {
@@ -260,7 +280,9 @@ func Load(p *project.Project, parsed map[string]*syntax.Tree, jdk string) (*Anal
 					facades[c] = append(facades[c], f.Id)
 				}
 			}
-			lp.JavaSources = firjava.NewJavaSourceProvider(sema.SessionId(i), cache.Classpath(cp), files, kotlin, lib, firjava.NewLanguageSettings(language.LanguageVersion), facades)
+			javaSources := firjava.NewJavaSourceProvider(sema.SessionId(i), cache.Classpath(cp), files, kotlin, lib, firjava.NewLanguageSettings(language.LanguageVersion), facades)
+			javaSources.Prefetch()
+			lp.JavaSources = javaSources
 		}
 		deps := make([]sema.SessionId, len(s.SourceDependencies))
 		for j, d := range s.SourceDependencies {
@@ -281,6 +303,21 @@ func Load(p *project.Project, parsed map[string]*syntax.Tree, jdk string) (*Anal
 	}
 	a.Resolver = resolver.NewResolver(sessions)
 	return a, nil
+}
+
+// prefetchLibraries loads the package index of each library classpath and the parts of the
+// default-import packages into the process-wide caches (load errors are reported by the
+// accesses that need the data, as without it).
+func prefetchLibraries(libs []*firjava.LibraryProviders) {
+	pkgs := make([]sema.FqName, len(resolver.DefaultStarImportsHigh))
+	for i, p := range resolver.DefaultStarImportsHigh {
+		pkgs[i] = sema.ParseFqName(p)
+	}
+	var wg sync.WaitGroup
+	for _, lib := range libs {
+		wg.Go(func() { lib.Library.Prefetch(pkgs) })
+	}
+	wg.Wait()
 }
 
 // parallelFor runs f(0..n-1) on GOMAXPROCS goroutines.

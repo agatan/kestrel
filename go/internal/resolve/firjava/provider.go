@@ -63,6 +63,9 @@ func NewSourceSymbolProvider(session sema.SessionId, cp *classpath.Classpath, so
 	return &SourceSymbolProvider{Facade: NewFacade(model, FacadeKind{Source: true, Session: session})}
 }
 
+// Prefetch builds the index of the Java sources in the background.
+func (p *SourceSymbolProvider) Prefetch() { go p.Facade.model.PrefetchSourceIndex() }
+
 // hasTopLevelClassOf is hasTopLevelClassOf.
 func (p *SourceSymbolProvider) hasTopLevelClassOf(id sema.ClassId) bool {
 	names, err := p.Facade.model.SourceClassNamesInPackage(id.Package())

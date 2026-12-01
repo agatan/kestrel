@@ -712,6 +712,27 @@ func (p *JvmLibraryProvider) packageParts(pkg sema.FqName) []*packagePart {
 	})
 }
 
+// Prefetch loads the package parts of pkgs into the process-wide cache (the parts a later
+// packageParts reads; nothing is reported or memoized per provider here: a load error is
+// reported by the access that needs the part, as without the prefetch).
+func (p *JvmLibraryProvider) Prefetch(pkgs []sema.FqName) {
+	for _, pkg := range pkgs {
+		for _, part := range p.FindPackageParts(pkg) {
+			root, key, ok := p.locate(part + ".class")
+			if !ok {
+				continue
+			}
+			packageParts.getOrInit(packagePartKey{rootPath{key, part, p.options}, pkg}, func() packagePartLoad {
+				pp, err := readPackagePart(root, key, part, pkg, p.options)
+				if err != nil {
+					return packagePartLoad{err: &Error{File: rootFile(key, part+".class"), Message: err.Error()}}
+				}
+				return packagePartLoad{part: pp}
+			})
+		}
+	}
+}
+
 // classFile loads the class file internal of the first root that has it (ok false: none, or
 // it could not be read).
 func (p *JvmLibraryProvider) classFile(internal string, id sema.ClassId) (*classFileLoad, bool) {
