@@ -210,7 +210,12 @@ func withComparisonState(ctx *Context, specific, general *flatSig, then func(les
 			return !ts.IsSubtypeOf(c.NewTypeCheckerState(true, false), s, g)
 		}
 		substituted := substitutor.SubstituteOrSelf(c, g)
-		cs.AddSubtypeConstraint(ts.PrepareType(c, s), substituted, position)
+		// captureFromArgument of ConeSimpleConstraintSystemImpl.
+		specific := ts.PrepareType(c, s)
+		if captured, ok := c.CaptureFromExpression(specific); ok {
+			specific = captured
+		}
+		cs.AddSubtypeConstraint(specific, substituted, position)
 		return cs.HasContradiction()
 	}
 	for i, s := range specific.valueParameterTypes {
@@ -591,18 +596,24 @@ func constructorsOf(ctx *Context, k sema.ClassSymbol) []conflictingWithRep {
 			class, _ = ctx.classLike(t.ClassId())
 		}
 	}
-	if class == 0 {
+	// fullyExpandedClass: a regular class (an alias to a type parameter expands to none).
+	if class == 0 || class.Data().Like.Tag != sema.LikeClass {
 		return nil
 	}
 	if kind, ok := ctx.R.ClassKind(class); ok && (kind == sema.KindObject || kind == sema.KindEnumEntry) {
 		return nil
 	}
-	members, ok := class.Data().Members.Get()
-	if !ok || members == nil {
-		return nil
+	var constructors []sema.CallableSymbol
+	if members, ok := class.Data().Members.Get(); ok && members != nil {
+		constructors = members.Constructors
+	} else if o := class.Data().Origin.Kind; (o == sema.OriginJava || o == sema.OriginJavaSource) && ctx.Bodies.Phase() != nil {
+		// The constructors of a Java class come from its (Java) member scope.
+		ctx.Bodies.Phase().ScopeSession(ctx.Session).UnsubstitutedScope(class).ProcessDeclaredConstructors(func(c sema.CallableSymbol) {
+			constructors = append(constructors, c)
+		})
 	}
 	var out []conflictingWithRep
-	for _, ctor := range members.Constructors {
+	for _, ctor := range constructors {
 		if hasErrorTypes(ctor) {
 			continue
 		}
@@ -768,6 +779,9 @@ func conflictsFileChecker(ctx *Context, r *Reporter) {
 		classId := sema.TopLevelClassId(file.Package, name)
 		var classifiers []sema.ClassSymbol
 		if k, ok := sources.ClassLike(classId); ok {
+			classifiers = append(classifiers, k)
+		} else if k, ok := ctx.classLike(classId); ok && k.Data().Origin.Kind == sema.OriginJavaSource && k.Data().Origin.Session == ctx.Session {
+			// The package member scope also sees the Java sources of the module.
 			classifiers = append(classifiers, k)
 		}
 		for _, k := range sources.ClassifierRedeclarations(classId) {

@@ -201,6 +201,9 @@ func isSubclassOptInApplicable(ctx *Context, class sema.ClassSymbol) bool {
 
 // callableExperimentalities is loadExperimentalities of a callable.
 func callableExperimentalities(ctx *Context, c sema.CallableSymbol, fromSetter bool, out *[]experimentality, visited *[]resolver.Sym) {
+	// The types are those of the (substitution override) symbol the reference resolved to: the
+	// return type of `Iterator<C>.next` is C. The rest is declared on the original.
+	typed := c
 	c = memberscope.OriginalOrSelf(c)
 	s := resolver.CallableSym(c)
 	if slices.Contains(*visited, s) {
@@ -208,7 +211,8 @@ func callableExperimentalities(ctx *Context, c sema.CallableSymbol, fromSetter b
 	}
 	*visited = append(*visited, s)
 	d := c.Data()
-	sig, hasSig := d.Signature.Get()
+	td := typed.Data()
+	sig, hasSig := td.Signature.Get()
 	if c.Kind() == sema.CallableConstructor {
 		owner := calls.TypeAliasOfConstructor(c)
 		if owner == 0 && d.DispatchClass != 0 {
@@ -218,7 +222,7 @@ func callableExperimentalities(ctx *Context, c sema.CallableSymbol, fromSetter b
 			classExperimentalities(ctx, owner, out, visited)
 		}
 	} else {
-		if t, ok := d.ReturnType.Get(); ok {
+		if t, ok := td.ReturnType.Get(); ok {
 			addFromType(ctx, t, out, visited)
 		}
 		if hasSig && sig != nil && sig.Receiver != 0 {
@@ -479,16 +483,21 @@ func optInUsageAccessChecker(ctx *Context, e *ExprNode, r *Reporter) {
 	case *hir.Assignment:
 		lvalue := e.at(k.LValue)
 		q, ok := lvalue.Expr.Kind.(*hir.QualifiedAccess)
-		if !ok || q.Callee.Kind != hir.RefResolvedNamed || q.Callee.ResolvedSymbol.Kind != hir.SymCallable {
+		if !ok {
 			return
 		}
-		reportExperimentalities(ctx, arena, referencedCallableExperimentalities(ctx, q.Callee.ResolvedSymbol.Callable, true), lvalue.Expr.Source, r)
+		s, ok := resolvedSymbolOf(&q.Callee)
+		if !ok || s.Kind != hir.SymCallable {
+			return
+		}
+		reportExperimentalities(ctx, arena, referencedCallableExperimentalities(ctx, s.Callable, true), lvalue.Expr.Source, r)
 		return
 	case *hir.DelegatedConstructorCall:
-		if k.Callee.Kind != hir.RefResolvedNamed || k.Callee.ResolvedSymbol.Kind != hir.SymCallable {
+		s, ok := resolvedSymbolOf(&k.Callee)
+		if !ok || s.Kind != hir.SymCallable {
 			return
 		}
-		c := k.Callee.ResolvedSymbol.Callable
+		c := s.Callable
 		var out []experimentality
 		fromEnum := false
 		if dc := c.Data().DispatchClass; dc != 0 {
@@ -507,7 +516,14 @@ func optInUsageAccessChecker(ctx *Context, e *ExprNode, r *Reporter) {
 	default:
 		return
 	}
-	if callee.Kind != hir.RefResolvedNamed {
+	if callee.Kind == hir.RefBoundThis {
+		// FirThisReceiverExpression (explicit or implicit): the class of the receiver
+		// parameter's type.
+		reportThisReceiverExperimentalities(ctx, e, callee, r)
+		return
+	}
+	symbol, ok := resolvedSymbolOf(callee)
+	if !ok {
 		return
 	}
 	var fromTypeArguments []experimentality
@@ -518,11 +534,16 @@ func optInUsageAccessChecker(ctx *Context, e *ExprNode, r *Reporter) {
 			}
 		}
 	}
-	switch s := callee.ResolvedSymbol; s.Kind {
+	switch s := symbol; s.Kind {
 	case hir.SymCallable:
 		out := slices.Clone(referencedCallableExperimentalities(ctx, s.Callable, false))
 		for _, x := range fromTypeArguments {
 			addExperimentality(&out, x)
+		}
+		if _, ok := e.Expr.Kind.(*hir.QualifiedAccess); ok {
+			if field := accessedExplicitField(ctx, callee); field != 0 {
+				callableExperimentalities(ctx, field, false, &out, &[]resolver.Sym{})
+			}
 		}
 		reportExperimentalities(ctx, arena, out, e.Expr.Source, r)
 	case hir.SymClass:
@@ -530,6 +551,23 @@ func optInUsageAccessChecker(ctx *Context, e *ExprNode, r *Reporter) {
 		classExperimentalities(ctx, s.Class, &out, &[]resolver.Sym{})
 		reportExperimentalities(ctx, arena, out, e.Expr.Source, r)
 	}
+}
+
+// accessedExplicitField is the field of loadExperimentalitiesFromExplicitField: the explicit backing
+// field a property access reads (tryAccessExplicitFieldSymbol).
+func accessedExplicitField(ctx *Context, callee *hir.Reference) sema.CallableSymbol {
+	if callee.Kind != hir.RefResolvedNamed || callee.ResolvedSymbol.Kind != hir.SymCallable ||
+		callee.ResolvedKind.Kind != hir.RefPropertyWithExplicitBackingField || !callee.ResolvedKind.HasVisibleBackingField {
+		return 0
+	}
+	if ctx.InlineFunction != 0 && !ctx.InlineBodySuppressed {
+		return 0
+	}
+	property := callee.ResolvedSymbol.Callable
+	if !isEffectivelyFinal(ctx, property, memberscope.Status(property).Modality) {
+		return 0
+	}
+	return memberscope.ExplicitBackingFieldOf(ctx.Bodies.Phase().ScopeSession(ctx.Session).Env, property)
 }
 
 // optInUsageQualifierChecker is FirOptInUsageQualifierChecker.
@@ -1044,4 +1082,34 @@ func optInAnnotationClassChecker(ctx *Context, d *DeclNode, r *Reporter) {
 			r.Report(d.Arena.Expr(a).Source, "OPT_IN_MARKER_WITH_WRONG_TARGET", strings.Join(wrong, ", "))
 		}
 	}
+}
+
+// reportThisReceiverExperimentalities is the FirThisReceiverExpression case of
+// FirOptInUsageAccessChecker: an implicit receiver is reported on the access it belongs to.
+func reportThisReceiverExperimentalities(ctx *Context, e *ExprNode, callee *hir.Reference, r *Reporter) {
+	if !callee.BoundThis.HasBound || e.Expr.Ty == 0 {
+		return
+	}
+	t := e.Expr.Ty.LowerBoundIfFlexible()
+	if t.Kind() != sema.KClass {
+		return
+	}
+	class, ok := ctx.classLike(t.ClassId())
+	if !ok {
+		return
+	}
+	var out []experimentality
+	classExperimentalities(ctx, class, &out, &[]resolver.Sym{})
+	if len(out) == 0 {
+		return
+	}
+	source := e.Expr.Source
+	if source.Src.IsNone() {
+		n := len(ctx.containingExprs)
+		if n < 2 {
+			return
+		}
+		source = e.Arena.Expr(ctx.containingExprs[n-2]).Source
+	}
+	reportExperimentalities(ctx, &e.Arena, out, source, r)
 }

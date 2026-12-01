@@ -426,6 +426,78 @@ fun foo(z: A, p: java.util.Comparator<in String>) {
 interface SyncVal { fun getVal(): Int = 1 }
 <!CONFLICTING_INHERITED_MEMBERS, MANY_INTERFACES_MEMBER_NOT_IMPLEMENTED!>class MixSuspend<!> : AsyncVal, SyncVal
 `,
+		// R56: a nested class of a private class of another file is invisible.
+		"privateOuter.kt": `// FILE: 1.kt
+private class Private {
+    class Public
+}
+// FILE: 2.kt
+import <!INVISIBLE_REFERENCE!>Private<!>.Public
+private fun test(y: <!INVISIBLE_REFERENCE!>Public<!>) {}
+`,
+		// R57: an implicit this receiver of an experimental class; R58: the substituted return
+		// type of a member (Iterator<C>.next() is C).
+		"optInReceivers.kt": `@RequiresOptIn
+annotation class A
+@A
+open class C {
+    fun member() {}
+}
+fun foo(f: <!OPT_IN_USAGE_ERROR!><!OPT_IN_USAGE_ERROR!>C<!>.() -> Unit<!>) {}
+fun test() {
+    <!OPT_IN_USAGE_ERROR!>foo<!> {
+        <!OPT_IN_USAGE_ERROR!>member<!>()
+    }
+}
+@OptIn(A::class)
+abstract class Container : Iterable<C>
+fun loop(a: Container) {
+    for (c in <!OPT_IN_USAGE_ERROR, OPT_IN_USAGE_ERROR, OPT_IN_USAGE_ERROR, OPT_IN_USAGE_ERROR!>a<!>) {}
+}
+`,
+		// R59: the candidate of an error reference; R60: the explicit backing field read.
+		"optInErrorReference.kt": `// WITH_STDLIB
+// LANGUAGE: +ExplicitBackingFields
+@RequiresOptIn
+annotation class A
+@A
+fun Int.op(s: String) {}
+fun test() {
+    "".<!OPT_IN_USAGE_ERROR, UNRESOLVED_REFERENCE_WRONG_RECEIVER!>op<!>("")
+}
+@Target(AnnotationTarget.FIELD)
+@RequiresOptIn
+annotation class F
+val numbers: List<Int>
+    <!OPT_IN_MARKER_ON_WRONG_TARGET!>@F<!>
+    field = mutableListOf()
+fun read() {
+    val b: MutableList<Int> = <!OPT_IN_USAGE_ERROR!>numbers<!>
+}
+`,
+		// R61: Inv<T> and Inv<out T> parameters conflict (the specific type is captured); R62: a
+		// function conflicts with the constructor of a Java class of the module.
+		"projectedOverloads.kt": `// FILE: p/J.java
+package p;
+public class J {
+    public J(String s) {}
+}
+// FILE: test.kt
+package p
+class Inv<T>
+<!CONFLICTING_OVERLOADS!>fun <T> test5(x: Inv<T>)<!> = x
+<!CONFLICTING_OVERLOADS!>fun <T> test5(x: Inv<out T>)<!> = x
+<!CONFLICTING_OVERLOADS!>fun J(s: String)<!> { }
+`,
+		// R63: a call without a callee; R64: a lambda parameter typed by a syntax error.
+		"syntaxReferences.kt": `// LANGUAGE: +ContextParameters
+infix fun Int.op(x: Any) {}
+fun main() {
+    val a = 1 op <!SYNTAX!><!SYNTAX!>><!>(1) {}<!>
+}
+val functionalType: (<!SYNTAX!><!>,) -> Unit = <!SYNTAX!>{ }<!>
+val contextual: context(<!SYNTAX!><!>, String) () -> Unit = <!SYNTAX!>{ }<!>
+`,
 	}
 	dir := t.TempDir()
 	var files []string

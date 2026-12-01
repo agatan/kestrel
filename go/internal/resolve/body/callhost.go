@@ -3,6 +3,7 @@ package body
 // calls_bridge.rs, end: smart cast application and the calls.Host implementation.
 
 import (
+	"slices"
 	"strconv"
 
 	"github.com/agatan/ktrs/go/internal/hir"
@@ -699,6 +700,10 @@ func (h callHost) AnalyzeLambda(request calls.LambdaAnalysisRequest) calls.Lambd
 		contexts := make([]LambdaContextParameter, len(request.ContextParameters))
 		for i, t := range request.ContextParameters {
 			contexts[i] = LambdaContextParameter{Symbol: b.createLambdaContextParameter(d, t), Type: t}
+			// visitErrorTypeRef on the type ref of the context parameter (the lambda's source).
+			if x, ok := syntaxErrorDiagnostic(b.File.Id, b.Arena.Decl(d).Source, t); ok && !slices.ContainsFunc(b.Diagnostics, func(y resolver.Diagnostic) bool { return y.Factory == x.Factory && y.Source == x.Source }) {
+				b.Diagnostics = append(b.Diagnostics, x)
+			}
 		}
 		b.LambdaContextParameters[declInBody{b.BodyId, d}] = contexts
 	}

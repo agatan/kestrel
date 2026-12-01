@@ -347,6 +347,9 @@ func (t *TypeResolver) resolveType(cfg *TypeResolutionConfiguration, id sema.Typ
 		if k.PartiallyResolved != 0 {
 			t.ResolveTypeRef(cfg, k.PartiallyResolved)
 		}
+		if k.Diagnostic.Kind == hir.DiagSyntax {
+			return ResolvedType{Type: sema.ErrorType(sema.ErrorKind{Tag: sema.ErrSyntax, Text: k.Diagnostic.Message}), Diagnostic: ConeDiag{Kind: ConeRawBuilder}}
+		}
 		return ResolvedType{Type: errorOther("raw builder error"), Diagnostic: ConeDiag{Kind: ConeRawBuilder}}
 	case *hir.DynamicTypeRef:
 		attrs := t.computeTypeAttributes(cfg, annotations, false)

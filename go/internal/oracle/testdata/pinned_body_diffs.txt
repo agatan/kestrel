@@ -111,3 +111,25 @@
 -NO_VALUE_FOR_PARAMETER 506:r Strategy(ReferencedNameByQualified) Error [x] @1228-1231
 -e QualifiedAccess 461:r kotlin.Unit err:Function:foo/boo:NO_VALUE_FOR_PARAMETER
 -e QualifiedAccess 506:r kotlin.Unit err:Function:foo/boo:NO_VALUE_FOR_PARAMETER
+=== R63 compiler/testData/diagnostics/foreignAnnotationsTests/java8Tests/jspecify/strictMode/NullUnmarkedTypeVariableInNonNullContext.kt
++SYNTAX 157:r SyntaxError Error [: Call has no callee] @340-343
++SYNTAX 214:r SyntaxError Error [: Call has no callee] @435-438
++SYNTAX 276:r SyntaxError Error [: Call has no callee] @549-552
++SYNTAX 341:r SyntaxError Error [: Call has no callee] @661-664
++SYNTAX 390:r SyntaxError Error [: Call has no callee] @738-741
+=== R63 compiler/testData/diagnostics/foreignAnnotationsTests/java8Tests/jspecify/warnMode/NullUnmarkedTypeParameterInNullableContext.kt
++SYNTAX 183:r SyntaxError Error [: Call has no callee] @434-437
++SYNTAX 249:r SyntaxError Error [: Call has no callee] @549-552
++SYNTAX 329:r SyntaxError Error [: Call has no callee] @693-696
++SYNTAX 409:r SyntaxError Error [: Call has no callee] @835-838
++SYNTAX 467:r SyntaxError Error [: Call has no callee] @932-935
+=== R64 compiler/testData/diagnostics/tests/inference/reportingImprovements/cannotInferParameterTypeWithInference.kt
++SYNTAX 184:r SyntaxError Error [: Incomplete code] @365-400
+=== R63 compiler/tests-spec/testData/diagnostics/linked/expressions/when-expression/p-2/neg/2.2.kt
++SYNTAX 193:r SyntaxError Error [: Call has no callee] @640-643
++SYNTAX 308:r SyntaxError Error [: Call has no callee] @809-812
+=== R63 compiler/tests-spec/testData/diagnostics/notLinked/contracts/analysis/smartcasts/neg/7.kt
++SYNTAX 5212:r SyntaxError Error [: Call has no callee] @8787-8790
++SYNTAX 5321:r SyntaxError Error [: Call has no callee] @8977-8980
++SYNTAX 5438:r SyntaxError Error [: Call has no callee] @9181-9184
++SYNTAX 5555:r SyntaxError Error [: Call has no callee] @9385-9388

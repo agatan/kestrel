@@ -91,6 +91,8 @@ const (
 	// ErrCannotBeResolved: an access whose diagnostic ends the resolution of its users.
 	ErrCannotBeResolved
 	ErrOther
+	// ErrSyntax is ConeSyntaxDiagnostic (Text: the reason) of a raw builder error type ref.
+	ErrSyntax
 )
 
 type ErrorKind struct {

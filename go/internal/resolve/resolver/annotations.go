@@ -115,6 +115,13 @@ func (w *annotationWalker) declaration(file *hir.File, d sema.DeclId) {
 				s.Callable.Data().Annotations.Set(v)
 			}
 		}
+		// The backing field: the raw builder put the property's @field: / @delegate: annotations
+		// on it.
+		if k.BackingField != 0 {
+			if s := w.symbol(k.BackingField); s.Kind == DeclCallable {
+				s.Callable.Data().Annotations.Set(w.values(file, file.Arena.Decl(k.BackingField).Annotations, acceptAll))
+			}
+		}
 		if ok && decl.Modifiers.Has(hir.ModConst) {
 			ConstValueOf(w.e.r, sym)
 		}

@@ -68,6 +68,29 @@ func internalVisible(r *Resolver, useSession sema.SessionId, o sema.Origin) bool
 // IsClassVisible is FirVisibilityChecker.isVisible for a classifier referenced from useFile
 // inside containing classes (outermost first).
 func IsClassVisible(r *Resolver, useSession sema.SessionId, useFile sema.FileId, containing []sema.ClassSymbol, target sema.ClassSymbol) bool {
+	if !isSpecificClassVisible(r, useSession, useFile, containing, target) {
+		return false
+	}
+	// isVisible: every containing class too (parentDeclarationSequence), e.g. the nested class
+	// of a private class of another file.
+	id := target.ClassId()
+	if id.IsLocal() {
+		return true
+	}
+	for outer, ok := id.Outer(); ok; outer, ok = outer.Outer() {
+		c, found := r.ClassLike(useSession, outer)
+		if !found {
+			return true
+		}
+		if !isSpecificClassVisible(r, useSession, useFile, containing, c) {
+			return false
+		}
+	}
+	return true
+}
+
+// isSpecificClassVisible is isSpecificDeclarationVisible of a class-like declaration.
+func isSpecificClassVisible(r *Resolver, useSession sema.SessionId, useFile sema.FileId, containing []sema.ClassSymbol, target sema.ClassSymbol) bool {
 	d := target.Data()
 	usePackage := func() sema.FqName { return r.HirFile(useFile).Package }
 	switch r.ClassStatus(target).Visibility {

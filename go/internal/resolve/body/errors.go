@@ -295,9 +295,19 @@ func BodyDiagnostics(file sema.FileId, b *ResolvedBody, out []resolver.Diagnosti
 					report(srcOr(r.Source, expr.Source), r.Diagnostic)
 				}
 			case hir.RefError:
-				// visitErrorNamedReference on the raw builder's error callee of super().
-				if callee.Diagnostic != nil && callee.Diagnostic.Kind == hir.DiagSuperNotAllowed {
+				// visitErrorNamedReference on the raw builder's error callees.
+				switch d := callee.Diagnostic; {
+				case d == nil:
+				case d.Kind == hir.DiagSuperNotAllowed:
 					out = append(out, errorAt(file, srcOr(callee.Source, expr.Source), "SUPER_IS_NOT_AN_EXPRESSION"))
+				case d.Kind == hir.DiagSyntax:
+					// ConeSyntaxDiagnostic: SYNTAX on the call of the reference
+					// (callOrAssignmentSource ?: source).
+					arg := ""
+					if d.Message != "" {
+						arg = ": " + d.Message
+					}
+					out = append(out, resolver.ErrorDiagnostic(file, expr.Source, resolver.Position(resolver.PositionSyntaxError), "SYNTAX", arg))
 				}
 			case hir.RefBoundThis:
 				if t := callee.BoundThis; t.Diagnostic != 0 {
@@ -433,6 +443,10 @@ func lambdaParameterTypes(file sema.FileId, b *ResolvedBody, lambda sema.DeclId,
 			continue
 		}
 		e := l.Data().Error()
+		if e.Tag == sema.ErrSyntax {
+			out = syntaxErrorOfType(file, parameter.Source, t, out)
+			continue
+		}
 		if e.Tag != sema.ErrCannotInferValueParameterType {
 			continue
 		}
@@ -453,6 +467,31 @@ func lambdaParameterTypes(file sema.FileId, b *ResolvedBody, lambda sema.DeclId,
 		}
 	}
 	return out
+}
+
+// syntaxErrorOfType is visitErrorTypeRef on the implicit type ref of a lambda parameter resolved to
+// an error type with a ConeSyntaxDiagnostic (toFirResolvedTypeRef keeps the diagnostic).
+func syntaxErrorOfType(file sema.FileId, source sema.Source, t sema.TypeId, out []resolver.Diagnostic) []resolver.Diagnostic {
+	if d, ok := syntaxErrorDiagnostic(file, source, t); ok {
+		return append(out, d)
+	}
+	return out
+}
+
+func syntaxErrorDiagnostic(file sema.FileId, source sema.Source, t sema.TypeId) (resolver.Diagnostic, bool) {
+	l := t.LowerBoundIfFlexible()
+	if l.Kind() != sema.KError {
+		return resolver.Diagnostic{}, false
+	}
+	e := l.Data().Error()
+	if e.Tag != sema.ErrSyntax {
+		return resolver.Diagnostic{}, false
+	}
+	arg := ""
+	if e.Text != "" {
+		arg = ": " + e.Text
+	}
+	return resolver.ErrorDiagnostic(file, source, resolver.Position(resolver.PositionSyntaxError), "SYNTAX", arg), true
 }
 
 // catchParameterType is visitErrorTypeRef on the type ref of a catch parameter without a type

@@ -77,6 +77,15 @@ byte for byte. Without the flag, the Go port behaves like kotlinc.
 | R53 | The first-statement `contract {}` call of a user-defined `contract` function is skipped by the inline checks | Only a call resolved to kotlin.contracts.contract stays a FirContractCallBlock; a dropped or error contract is an ordinary statement | `TestConformanceFixCases`, `TestFixedConformanceLines` |
 | R54 | A Kotlin class's override of a hidden JDK member (`override fun sort` of `MutableList`) is callable | isHiddenForThisCallSite applies to members of source classes (the check read DispatchReceiverType, which only callable copies have): the stdlib extension is chosen, with its DEPRECATION_ERROR | `TestConformanceFixCases` (fails without the fix) |
 | R55 | An intersection override of suspend and non-suspend members is not reported | checkMember (checkSuspend) runs on the class's own intersection overrides: CONFLICTING_INHERITED_MEMBERS on the class | `TestConformanceFixCases`; pinned (`mixedFunctionalTypesInSupertypes.kt`) |
+| R56 | A public nested class of a private class of another file is visible | FirVisibilityChecker.isVisible checks every outer class (parentDeclarationSequence): INVISIBLE_REFERENCE | `TestConformanceFixCases` |
+| R57 | The receiver class of an implicit or explicit `this` is not checked for opt-in | FirOptInUsageAccessChecker on FirThisReceiverExpression: the class of the receiver parameter's type (contract DSL calls get a second OPT_IN_USAGE_ERROR without the opt-in, as in `noOptIn.kt`) | `TestConformanceFixCases`; pinned |
+| R58 | Opt-in markers of the substituted signature are missed (`Iterator<C>.next()` returns C) | loadCallableSpecificExperimentalities reads the types of the substitution override the reference resolved to; annotations stay those of the original | `TestConformanceFixCases` |
+| R59 | Opt-in is not checked on error references | toResolvedBaseSymbol includes the candidate of a FirResolvedErrorReference (inapplicable calls, wrong receivers) | `TestConformanceFixCases`; pinned |
+| R60 | The opt-in markers of an explicit backing field are ignored, and the field symbol has no annotations | loadExperimentalitiesFromExplicitField (tryAccessExplicitFieldSymbol); the annotation phase stores the backing field's annotations (`@field:` ones included, where the raw builder put them) | `TestConformanceFixCases` |
+| R61 | `fun <T> f(x: Inv<T>)` and `fun <T> f(x: Inv<out T>)` do not conflict | The overloadability helper's simple constraint system captures the specific type from its arguments (captureFromArgument) | `TestConformanceFixCases` |
+| R62 | A top-level function does not conflict with the constructor of a Java class of the module | The package member scope sees the module's Java sources; their constructors come from the Java member scope (an alias to a type parameter expands to no class) | `TestConformanceFixCases` |
+| R63 | A call without a callee (`1 op >(1) {}`) has no SYNTAX on the call | visitErrorNamedReference reports a ConeSyntaxDiagnostic of an error reference on its call (only error expressions skip them) | `TestConformanceFixCases`; pinned |
+| R64 | A lambda typed by a broken function type (`(,) -> Unit = { }`) has no SYNTAX | The raw builder's syntax error survives into the error type (ErrSyntax); the implicit type refs of the lambda's value and context parameters report it (visitErrorTypeRef) | `TestConformanceFixCases`; pinned |
 
 Upstream check: `TestPSITestData` compares the Go tree with kotlinc's dumps for every file of
 `compiler/psi/psi-impl/testData/psi`. Go matches **680/680** (R3 normalized). The Rust ktrs
@@ -1620,6 +1629,37 @@ check (4), `PackagePrivateAndPublicNested.kt` Java imports (3), PCLA `exponentia
 
 Speed: cold `ktrs check`, 5 interleaved runs, part 2 vs part 3: pilot 0.87 / 0.80 s, Exposed
 1.06 / 1.06 s. Full `ktrs check` identical to the Rust ktrs on 6/6 public projects.
+
+## Phase 11, part 4 result: FN 92 -> 67
+
+| | FP | FN | Missed-error tests |
+|---|---|---|---|
+| Part 3 | 7 | 92 | 4 |
+| After | 7 | 67 | 4 |
+
+Nine kotlinc-following fixes (R56-R64, all with cases in `TestConformanceFixCases` that fail
+without them; the 147 lines removed in Phase 11 are in `testdata/fixed.txt`): outer classes in the
+visibility check (6), opt-in on `this` receivers (3), substituted signatures (1), error
+references (4) and explicit backing fields (1), captured types in the overload conflict check
+(3), Java constructors of the module (1), SYNTAX on callee-less calls (4) and on lambdas typed
+by broken function types (2). The OPT_IN_USAGE_ERROR, INVISIBLE_REFERENCE and SYNTAX clusters
+are gone apart from the pair below. New Rust-oracle differences are pinned under R57, R59, R63
+and R64.
+
+Remaining FP (7): JDK 8, `dynamic` x3 (out of scope), the `when`-lambda case, and the SYNTAX pair
+of `invalidCode.kt`. That pair is not a parser difference: kotlinc 2.4.21's CLI
+(`scripts/kotlinc.sh`) puts both EOF errors after the final newline, as Go does; the test data
+shows them before it.
+
+Remaining FN (67) by factory: INFERENCE_ERROR 4, CANNOT_INFER_RECEIVER_PARAMETER_TYPE 4,
+UNINITIALIZED_ENUM_COMPANION 4, PLATFORM_CLASS_MAPPED_TO_KOTLIN 3, NULL_FOR_NONNULL_TYPE 3,
+UNSUPPORTED 3, then 1-2 per factory (SYNTAX 2: the `invalidCode.kt` pair). Leads: delegate replay for the enum companion check, PCLA
+(`exponentialErrorsInCSInitial.kt`, `stubTypeReceiverRestriction.kt`), the implicit-type
+interdependency of `contractAndImplicitTypeInterdependency*.kt`, `classLiteral/typealiases.kt`
+(an upstream `.fail` test).
+
+Speed: cold `ktrs check` of the pilot, 5 interleaved runs, part 3 vs part 4: 0.78 / 0.79 s.
+Full `ktrs check` identical to the Rust ktrs on 6/6 public projects.
 
 ## Phase 5 (next): name resolution, type checker, and R3
 
