@@ -6,6 +6,7 @@ package library
 // (see the package documentation).
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -537,8 +538,14 @@ func (p *JvmLibraryProvider) Errors() []Error {
 		out = append(out, Error{File: p.classpath.RootPath(r.Root), Message: r.Err.Error()})
 	}
 	p.errorsMu.Lock()
-	defer p.errorsMu.Unlock()
-	return append(out, p.errors...)
+	reported := slices.Clone(p.errors)
+	p.errorsMu.Unlock()
+	// Errors are reported by whichever goroutine loads the data first (resolution workers, the
+	// background prefetch): sorted, the list does not depend on that order.
+	slices.SortStableFunc(reported, func(a, b Error) int {
+		return cmp.Or(strings.Compare(a.File, b.File), strings.Compare(a.Message, b.Message))
+	})
+	return append(out, reported...)
 }
 
 func (p *JvmLibraryProvider) report(e *Error) {

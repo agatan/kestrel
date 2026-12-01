@@ -191,7 +191,10 @@ func Load(p *project.Project, parsed map[string]*syntax.Tree, jdk string) (*Anal
 			}
 		}
 	}
-	go prefetchLibraries(prefetch)
+	// Every prefetch is joined before Load returns, on success or error.
+	var background sync.WaitGroup
+	defer background.Wait()
+	background.Go(func() { prefetchLibraries(prefetch) })
 	for si, s := range p.Sessions {
 		for _, path := range s.KotlinSources {
 			a.Files = append(a.Files, &SourceFile{Id: sema.FileIdOf(len(a.Files)), Session: si, Path: path, Tree: parsed[path]})
@@ -281,7 +284,7 @@ func Load(p *project.Project, parsed map[string]*syntax.Tree, jdk string) (*Anal
 				}
 			}
 			javaSources := firjava.NewJavaSourceProvider(sema.SessionId(i), cache.Classpath(cp), files, kotlin, lib, firjava.NewLanguageSettings(language.LanguageVersion), facades)
-			javaSources.Prefetch()
+			background.Go(javaSources.Prefetch)
 			lp.JavaSources = javaSources
 		}
 		deps := make([]sema.SessionId, len(s.SourceDependencies))
