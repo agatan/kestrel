@@ -1,5 +1,7 @@
 package inference
 
+import "slices"
+
 // orderedMap is an insertion ordered map (the upstream LinkedHashMap / IndexMap): inserting
 // an existing key keeps its position; Remove shifts the later entries (shift_remove). Small
 // maps (the common case) are searched linearly; the index map is built past smallMapLimit
@@ -93,18 +95,75 @@ func (m *orderedMap[K, V]) Keys() []K { return m.keys }
 // Values are the values in order (not to be mutated in length).
 func (m *orderedMap[K, V]) Values() []V { return m.values }
 
-// orderedSet is an insertion ordered set (IndexSet).
-type orderedSet[K comparable] struct{ m orderedMap[K, struct{}] }
+// orderedSet is an insertion ordered set (IndexSet): the keys of an orderedMap without values
+// (32 bytes instead of 56: a constraint storage has one per system).
+type orderedSet[K comparable] struct {
+	keys  []K
+	index map[K]int // built past smallMapLimit keys
+}
 
-func (s *orderedSet[K]) Len() int     { return s.m.Len() }
-func (s *orderedSet[K]) Has(k K) bool { return s.m.Has(k) }
-func (s *orderedSet[K]) Add(k K) bool { return s.m.Put(k, struct{}{}) }
-func (s *orderedSet[K]) Remove(k K)   { s.m.Remove(k) }
-func (s *orderedSet[K]) Items() []K   { return s.m.keys }
-func (s *orderedSet[K]) Clear()       { s.m.Clear() }
+func (s *orderedSet[K]) Len() int { return len(s.keys) }
+
+func (s *orderedSet[K]) find(k K) int {
+	if s.index != nil {
+		if i, ok := s.index[k]; ok {
+			return i
+		}
+		return -1
+	}
+	for i, x := range s.keys {
+		if x == k {
+			return i
+		}
+	}
+	return -1
+}
+
+func (s *orderedSet[K]) Has(k K) bool { return s.find(k) >= 0 }
+
+// Add inserts k unless present; whether it was new.
+func (s *orderedSet[K]) Add(k K) bool {
+	if s.find(k) >= 0 {
+		return false
+	}
+	s.keys = append(s.keys, k)
+	switch {
+	case s.index != nil:
+		s.index[k] = len(s.keys) - 1
+	case len(s.keys) > smallMapLimit:
+		s.index = make(map[K]int, 2*len(s.keys))
+		for i, x := range s.keys {
+			s.index[x] = i
+		}
+	}
+	return true
+}
+
+// Remove removes k keeping the order of the others (shift_remove).
+func (s *orderedSet[K]) Remove(k K) {
+	i := s.find(k)
+	if i < 0 {
+		return
+	}
+	s.keys = slices.Delete(s.keys, i, i+1)
+	if s.index != nil {
+		delete(s.index, k)
+		for j := i; j < len(s.keys); j++ {
+			s.index[s.keys[j]] = j
+		}
+	}
+}
+
+func (s *orderedSet[K]) Items() []K { return s.keys }
+
+func (s *orderedSet[K]) Clear() {
+	s.keys = s.keys[:0]
+	s.index = nil
+}
+
 func (s *orderedSet[K]) clone() *orderedSet[K] {
 	c := &orderedSet[K]{}
-	for _, k := range s.m.keys {
+	for _, k := range s.keys {
 		c.Add(k)
 	}
 	return c

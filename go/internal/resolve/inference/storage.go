@@ -309,9 +309,10 @@ type Storage struct {
 	Errors                             []*ConstraintSystemError
 	Fixed                              orderedMap[sema.TypeVarId, sema.TypeId]
 	PostponedTypeVariables             []sema.TypeVarId
-	builtByTopLevelTypeVariables       []builtFunctionalType
-	builtByExpectedTypeVariables       orderedMap[sema.TypeVarId, sema.TypeId]
-	ConstraintsFromAllForkPoints       []*ForkPointEntry
+	// built are the built functional expected types of postponed arguments (nil: none; few
+	// systems have any).
+	built                        *builtFunctionalTypes
+	ConstraintsFromAllForkPoints []*ForkPointEntry
 	// OuterSystemVariablesPrefixSize: the first variables of AllTypeVariables belong to the
 	// outer constraint system (PCLA, delegates).
 	OuterSystemVariablesPrefixSize int
@@ -325,8 +326,18 @@ type builtFunctionalType struct {
 	t   sema.TypeId
 }
 
-func newStorage() *Storage {
-	return &Storage{MaxTypeDepthFromInitialConstraints: 1}
+// builtFunctionalTypes are builtFunctionalExpectedTypeForPostponedArgument (byTopLevel: by
+// path) and ...ByTypeVariable (byExpected).
+type builtFunctionalTypes struct {
+	byTopLevel []builtFunctionalType
+	byExpected orderedMap[sema.TypeVarId, sema.TypeId]
+}
+
+func (s *Storage) builtTypes() *builtFunctionalTypes {
+	if s.built == nil {
+		s.built = &builtFunctionalTypes{}
+	}
+	return s.built
 }
 
 // HasContradiction is hasContradiction.

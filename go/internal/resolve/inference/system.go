@@ -25,6 +25,7 @@ const (
 type System struct {
 	Components                                      *Components
 	storage                                         *Storage
+	storageData                                     Storage // storage points here
 	state                                           systemState
 	typeVariablesTransaction                        []sema.TypeVarId
 	properTypesCache                                map[sema.TypeId]struct{}
@@ -69,7 +70,11 @@ type Transaction struct {
 
 func newSystem(c *Components) *System {
 	// The proper type caches are created on first use (most systems never ask).
-	return &System{Components: c, storage: newStorage(), hasContradictionInForks: -1}
+	// The storage lives in the system (one allocation per candidate system).
+	s := &System{Components: c, hasContradictionInForks: -1}
+	s.storageData.MaxTypeDepthFromInitialConstraints = 1
+	s.storage = &s.storageData
+	return s
 }
 
 func (s *System) Ctx() ts.Context { return s.Components.Ctx }
@@ -162,22 +167,26 @@ func (s *System) SubstituteFixedVariables(sub ts.Substitutor) {
 }
 
 func (s *System) PutBuiltFunctionalExpectedTypeForPostponedArgumentByPath(top sema.TypeVarId, path []PathElement, t sema.TypeId) {
-	for i := range s.storage.builtByTopLevelTypeVariables {
-		e := &s.storage.builtByTopLevelTypeVariables[i]
+	b := s.storage.builtTypes()
+	for i := range b.byTopLevel {
+		e := &b.byTopLevel[i]
 		if e.key.Var == top && pathEqual(e.key.Path, path) {
 			e.t = t
 			return
 		}
 	}
-	s.storage.builtByTopLevelTypeVariables = append(s.storage.builtByTopLevelTypeVariables, builtFunctionalType{builtFunctionalTypeKey{top, path}, t})
+	b.byTopLevel = append(b.byTopLevel, builtFunctionalType{builtFunctionalTypeKey{top, path}, t})
 }
 
 func (s *System) PutBuiltFunctionalExpectedTypeForPostponedArgument(v sema.TypeVarId, t sema.TypeId) {
-	s.storage.builtByExpectedTypeVariables.Put(v, t)
+	s.storage.builtTypes().byExpected.Put(v, t)
 }
 
 func (s *System) BuiltFunctionalExpectedTypeForPostponedArgumentByPath(top sema.TypeVarId, path []PathElement) (sema.TypeId, bool) {
-	for _, e := range s.storage.builtByTopLevelTypeVariables {
+	if s.storage.built == nil {
+		return 0, false
+	}
+	for _, e := range s.storage.built.byTopLevel {
 		if e.key.Var == top && pathEqual(e.key.Path, path) {
 			return e.t, true
 		}
@@ -186,7 +195,10 @@ func (s *System) BuiltFunctionalExpectedTypeForPostponedArgumentByPath(top sema.
 }
 
 func (s *System) BuiltFunctionalExpectedTypeForPostponedArgument(v sema.TypeVarId) (sema.TypeId, bool) {
-	return s.storage.builtByExpectedTypeVariables.Get(v)
+	if s.storage.built == nil {
+		return 0, false
+	}
+	return s.storage.built.byExpected.Get(v)
 }
 
 // AddSubtypeConstraint is addSubtypeConstraint(lowerType, upperType, position).
