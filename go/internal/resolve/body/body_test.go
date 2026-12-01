@@ -320,3 +320,66 @@ fun run2(g: () -> Unit) = g()`, []string{"CAPTURED_VAL_INITIALIZATION"}},
 		})
 	}
 }
+
+func countFactory(factories []string, name string) int {
+	n := 0
+	for _, f := range factories {
+		if f == name {
+			n++
+		}
+	}
+	return n
+}
+
+// R85: `this` bound to a receiver whose type is an error type reports the error type's
+// diagnostic (transformQualifiedAccessExpression: callee.replaceDiagnostic): the uninferred
+// receiver of `ap`'s lambda gives CANNOT_INFER_PARAMETER_TYPE on `ap`, the lambda and `this`.
+func TestThisOfUninferredLambdaReceiver(t *testing.T) {
+	p, phase := resolveSource(t, `
+fun <T> T.ap(block: T.() -> Unit): T = this
+fun test() {
+    val r = Missing(1).ap {
+        val s = this
+    }
+}
+`)
+	if n := countFactory(diagnosticFactories(p, phase), "CANNOT_INFER_PARAMETER_TYPE"); n != 3 {
+		t.Errorf("CANNOT_INFER_PARAMETER_TYPE reported %d times, want 3 (ap, the lambda, this)", n)
+	}
+}
+
+// R85, R86: in a PCLA lambda, `apply`'s receiver type is still a type variable when its lambda is
+// analyzed (CANNOT_INFER_RECEIVER_PARAMETER_TYPE on the lambda and `this`, not the uninferred
+// type parameter); the candidate system is created lazily, so `references[1]` on that type
+// variable is inapplicable (TypeVariablesInExplicitReceivers) and the yield argument mismatches.
+func TestPclaTypeVariableReceiver(t *testing.T) {
+	p, phase := resolveSource(t, `
+fun test(k: Int) {
+    sequence {
+        val references = Missing(k).apply { val s = this }
+        yield("")
+    }
+}
+fun test2(k: Int) {
+    sequence {
+        val references = Missing(k).apply { }
+        references[1]
+        yield("")
+    }
+}
+`)
+	fs := diagnosticFactories(p, phase)
+	for _, w := range []struct {
+		factory string
+		n       int
+	}{
+		{"CANNOT_INFER_RECEIVER_PARAMETER_TYPE", 3},
+		{"CANNOT_INFER_PARAMETER_TYPE", 3},
+		{"UNRESOLVED_REFERENCE_WRONG_RECEIVER", 1},
+		{"ARGUMENT_TYPE_MISMATCH", 2},
+	} {
+		if n := countFactory(fs, w.factory); n != w.n {
+			t.Errorf("%s reported %d times, want %d (%v)", w.factory, n, w.n, fs)
+		}
+	}
+}

@@ -216,6 +216,7 @@ func (b *Transformer) selectImplicitSuperclass(call sema.ExprId, constructedType
 	withoutArguments := b.E(call).Source.IsDesugared(sema.DDelegatingConstructorCall)
 	_, refs, _ := b.containingClassSuperTypeRefs()
 	var selected *sourceType
+	index := 0
 	for i := range refs {
 		t := refs[i].ty
 		if t.IsError() {
@@ -232,13 +233,14 @@ func (b *Transformer) selectImplicitSuperclass(call sema.ExprId, constructedType
 		}
 		isExternalWithoutArguments := withoutArguments && b.R.ClassStatus(class).Has(sema.StatusExternal)
 		if k, ok := b.R.ClassKind(class); ok && k == sema.KindClass && !isExternalWithoutArguments {
-			selected = &refs[i]
+			selected, index = &refs[i], i
 			break
 		}
 	}
 	tr := b.Arena.TypeRef(constructedType)
 	if selected != nil {
 		tr.Ty, tr.Source = selected.ty, selected.source
+		b.Kind(call).(*hir.DelegatedConstructorCall).SuperType = uint32(index + 1)
 		return
 	}
 	// session.builtinTypes.anyType (FirImplicitAnyTypeRef).

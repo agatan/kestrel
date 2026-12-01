@@ -5,7 +5,9 @@ package checkers
 
 import (
 	"cmp"
+	"fmt"
 	"runtime"
+	"runtime/debug"
 	"slices"
 	"sync"
 
@@ -118,7 +120,9 @@ func finishFiles(phase *body.Phase, tree func(sema.FileId) *syntax.Tree, files [
 						if v := recover(); v != nil {
 							mu.Lock()
 							if failure == nil {
-								failure = v
+								// The goroutine's stack is kept with the value (the re-raise
+								// happens on another stack).
+								failure = fmt.Sprintf("%v\n%s", v, debug.Stack())
 							}
 							mu.Unlock()
 						}

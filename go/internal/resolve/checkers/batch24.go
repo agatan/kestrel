@@ -55,7 +55,12 @@ func jvmFieldApplicabilityChecker(ctx *Context, d *DeclNode, r *Reporter) {
 	if !ok || p.IsLocal {
 		return
 	}
+	// backingField?.getAnnotationByClassId: the annotations without a use-site target moved to
+	// the backing field, and its @field: and @delegate: annotations.
 	annotation, ok := findAnnotation(ctx, d.Arena, d.Decl.Annotations, jvmFieldAnnotation, hir.TargetNone, hir.TargetField)
+	if !ok && p.BackingField != 0 {
+		annotation, ok = findAnnotation(ctx, d.Arena, d.Arena.Decl(p.BackingField).Annotations, jvmFieldAnnotation, hir.TargetField, hir.TargetPropertyDelegateField)
+	}
 	if !ok {
 		return
 	}

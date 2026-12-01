@@ -385,6 +385,9 @@ func (s *Suite) score(path string, out *Outcome) {
 	if err != nil {
 		out.Failed++
 		out.Lines = append(out.Lines, crashLine(path, err.Error()))
+		if os.Getenv("KTRS_CONFORMANCE_DUMP") != "" {
+			fmt.Fprintf(os.Stderr, "CRASH %s: %v\n", displayPath(path), err)
+		}
 		return
 	}
 	out.Run++

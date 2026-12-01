@@ -8,7 +8,8 @@ import (
 	"github.com/agatan/ktrs/go/internal/sema"
 )
 
-func isErrorReference(r *hir.Reference) bool {
+// IsErrorReference reports whether a call's callee is an error reference (calleeReference.isError).
+func IsErrorReference(r *hir.Reference) bool {
 	switch r.Kind {
 	case hir.RefResolvedError, hir.RefConeError:
 		return true
@@ -58,7 +59,7 @@ func ForEachChild(kind hir.ExprKind, f func(sema.ExprId)) {
 			}
 			// buildArgumentListForErrorCall: the argument list of an error call keeps the
 			// arguments mapped to no parameter (passed twice, too many).
-			if isErrorReference(&k.Callee) {
+			if IsErrorReference(&k.Callee) {
 				for _, x := range k.Arguments {
 					mapped := false
 					for _, m := range a.ArgumentMapping {
@@ -223,6 +224,12 @@ func WalkWithDeclarations(arena *hir.Body, root sema.ExprId, f func(sema.ExprId)
 		case *hir.Try:
 			for _, c := range k.Catches {
 				decls = append(decls, c.Parameter)
+			}
+			ForEachChild(k, push)
+		case *hir.ErrorExpr:
+			// nonExpressionElement: also a declaration (a named function in expression position).
+			if k.HasNonExpression && k.NonExpression.IsDecl {
+				decls = append(decls, k.NonExpression.Decl)
 			}
 			ForEachChild(k, push)
 		default:

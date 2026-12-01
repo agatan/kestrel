@@ -177,6 +177,8 @@ func (b *Transformer) transformLocalDeclarationAnnotations(d sema.DeclId) {
 		typeParameters = k.TypeParameters
 	case *hir.PropertyDecl:
 		typeParameters = k.TypeParameters
+	case *hir.TypeAliasDecl:
+		typeParameters = k.TypeParameters
 	}
 	for _, p := range append([]sema.DeclId(nil), typeParameters...) {
 		b.transformLocalAnnotations(p)
@@ -243,6 +245,9 @@ func (b *Transformer) transformLocalDeclaration(d sema.DeclId, _ calls.Mode) {
 			return
 		}
 	case *hir.TypeAliasDecl:
+		// transformTypeAlias: the annotations of the type alias, its type parameters and its
+		// expanded type ref (the alias itself is resolved by the local class-like phases).
+		b.transformDeclarationAnnotations(r)
 		return
 	case *hir.FunctionDecl:
 		b.transformNamedFunction(r)

@@ -697,6 +697,75 @@ fun bar() {
     val closeFB = fun(): Unit = <!RETURN_TYPE_MISMATCH, RETURN_TYPE_MISMATCH!>closeable?.close()<!>
 }
 `,
+		// R85: `this` of a lambda receiver that could not be inferred carries the error type's
+		// diagnostic; a PCLA lambda's receiver type ref keeps the type it was analyzed with
+		// (R86, the lazily created candidate system, is TestPclaTypeVariableReceiver).
+		"pclaLambdaReceiver.kt": `// WITH_STDLIB
+// DIAGNOSTICS: -UNUSED_VARIABLE -UNUSED_EXPRESSION
+fun test(k: Int) {
+    sequence {
+        val references = <!UNRESOLVED_REFERENCE!>Missing<!>(k).apply <!CANNOT_INFER_RECEIVER_PARAMETER_TYPE!>{ val s = <!CANNOT_INFER_RECEIVER_PARAMETER_TYPE!>this<!> }<!>
+        yield(<!ARGUMENT_TYPE_MISMATCH!>""<!>)
+    }
+}
+fun test2(k: Int) {
+    sequence {
+        val references = <!UNRESOLVED_REFERENCE!>Missing<!>(k).apply <!CANNOT_INFER_RECEIVER_PARAMETER_TYPE!>{ }<!>
+        <!UNRESOLVED_REFERENCE_WRONG_RECEIVER!>references[1]<!>
+        yield(<!ARGUMENT_TYPE_MISMATCH!>""<!>)
+    }
+}
+`,
+		// R87: the delegate field and an implicit super call share the super type ref; a lambda
+		// has resolved type refs for its receiver and its parameters without declared types.
+		"sharedSuperTypeRefs.kt": `@Deprecated("") interface I
+@Deprecated("") open class B
+class C(i: <!DEPRECATION!>I<!>) : <!DEPRECATION, DEPRECATION!>I<!> by i
+class D() : <!DEPRECATION, DEPRECATION, SUPERTYPE_NOT_INITIALIZED!>B<!>
+class E : <!DEPRECATION!>B<!>()
+fun <T> with2(t: T, f: T.() -> Unit) {}
+fun <T> run1(t: T, f: (T) -> Unit) {}
+fun test() {
+    <!PLATFORM_CLASS_MAPPED_TO_KOTLIN!>with2<!>(java.lang.<!PLATFORM_CLASS_MAPPED_TO_KOTLIN!>Object<!>()) <!PLATFORM_CLASS_MAPPED_TO_KOTLIN!>{}<!>
+    <!PLATFORM_CLASS_MAPPED_TO_KOTLIN!>run1<!>(java.lang.<!PLATFORM_CLASS_MAPPED_TO_KOTLIN!>Object<!>()) <!PLATFORM_CLASS_MAPPED_TO_KOTLIN!>{ }<!>
+    <!PLATFORM_CLASS_MAPPED_TO_KOTLIN!>run1<!>(java.lang.<!PLATFORM_CLASS_MAPPED_TO_KOTLIN!>Object<!>()) { <!PLATFORM_CLASS_MAPPED_TO_KOTLIN!>x<!> -> }
+}
+`,
+		// R88: the body of a named function in expression position (the nonExpressionElement of
+		// an error expression) is checked; R89: a reference resolved with an error
+		// (FUNCTION_CALL_EXPECTED) to a deprecated function reports DEPRECATION.
+		"namedFunctionExpression.kt": `// DIAGNOSTICS: -UNUSED_VARIABLE
+fun bar() {}
+@Deprecated("x") fun dep() {}
+fun t() {
+    val x = fun <!ANONYMOUS_FUNCTION_WITH_NAME!>box<!>() = <!FUNCTION_CALL_EXPECTED!>bar<!>
+    val y = fun() = <!DEPRECATION, FUNCTION_CALL_EXPECTED!>dep<!>
+}
+`,
+		// R90: @field: and @delegate: annotations are on the backing field, where
+		// FirJvmFieldApplicabilityChecker looks for @JvmField.
+		"jvmFieldOnBackingField.kt": `// WITH_STDLIB
+class G {
+    <!INAPPLICABLE_JVM_FIELD!>@delegate:JvmField<!>
+    val s: String by lazy { "s" }
+    <!INAPPLICABLE_JVM_FIELD!>@field:JvmField<!>
+    private val p = 1
+}
+`,
+		// R92: the annotations of a local type alias are resolved (transformTypeAlias).
+		"localTypeAliasAnnotations.kt": `annotation class Anno
+fun f() {
+    <!UNSUPPORTED_FEATURE!><!WRONG_ANNOTATION_TARGET!>@Anno<!> typealias B = Anno<!>
+}
+`,
+		// R93: the checkers visit the arguments of an error call mapped to no parameter.
+		"errorCallArguments.kt": `class C
+interface I
+fun f(x: Int) {}
+fun t(c: C) {
+    f(1, <!TOO_MANY_ARGUMENTS!>c <!CAST_NEVER_SUCCEEDS!>as<!> I<!>)
+}
+`,
 	}
 	dir := t.TempDir()
 	var files []string

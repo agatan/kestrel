@@ -11,6 +11,7 @@ package body
 
 import (
 	"github.com/agatan/ktrs/go/internal/hir"
+	"github.com/agatan/ktrs/go/internal/resolve/calls"
 	"github.com/agatan/ktrs/go/internal/resolve/resolver"
 	"github.com/agatan/ktrs/go/internal/sema"
 )
@@ -197,6 +198,16 @@ func coneToDiagnosticDefaultPositioning(file sema.FileId, source sema.Source, d 
 		return resolver.Diagnostic{File: file, Source: s, Positioning: c.Positioning, Factory: c.Factory, Args: append([]string(nil), c.Args...), Severity: c.Severity, Repeat: c.Repeat}, true
 	case ConeNoTypeArgumentsOnRhs:
 		return mk("NO_TYPE_ARGUMENTS_ON_RHS", []string{itoa(d.Expected), d.Reason}, resolver.SeverityError)
+	case ConeCannotInferValueParameterTypeKind:
+		// The only sources of these cone diagnostics are this references (THIS_EXPRESSION).
+		if d.TopLevelLambda {
+			return mk("VALUE_PARAMETER_WITHOUT_EXPLICIT_TYPE", nil, resolver.SeverityError)
+		}
+		return mk("CANNOT_INFER_RECEIVER_PARAMETER_TYPE", nil, resolver.SeverityError)
+	case ConeCannotInferReceiverParameterTypeKind:
+		return mk("CANNOT_INFER_RECEIVER_PARAMETER_TYPE", nil, resolver.SeverityError)
+	case ConeCannotInferTypeParameterTypeKind:
+		return mk("CANNOT_INFER_PARAMETER_TYPE", []string{d.Param.Name().String()}, resolver.SeverityError)
 	}
 	// ConeUnsupported created by ktrs for constructs whose resolution is not ported, and the
 	// diagnostics reported by checkers.
@@ -402,18 +413,6 @@ func lambdaParameterTypes(file sema.FileId, b *ResolvedBody, lambda sema.DeclId,
 	if !ok {
 		return out
 	}
-	// The receiver of a lambda is never declared; its type ref has the lambda's source. It is the
-	// receiver of the lambda's (extension) function type.
-	if f.IsLambda && f.Resolved != nil {
-		functionType := f.Resolved.FunctionType.LowerBoundIfFlexible()
-		if functionType.Attrs().Flags&sema.AttrExtensionFunctionType != 0 {
-			if args := functionType.TypeArguments(); len(args) > 0 && args[0].Kind != sema.ProjStar {
-				if name, ok := uninferredName(args[0].Type); ok {
-					out = append(out, errorAt(file, decl.Source, "CANNOT_INFER_PARAMETER_TYPE", name))
-				}
-			}
-		}
-	}
 	for _, p := range f.ValueParameters {
 		parameter := b.Arena.Decl(p)
 		vp, ok := parameter.Kind.(*hir.ValueParameterDecl)
@@ -467,6 +466,36 @@ func lambdaParameterTypes(file sema.FileId, b *ResolvedBody, lambda sema.DeclId,
 		}
 	}
 	return out
+}
+
+// lambdaReceiverTypeDiagnostic is visitErrorTypeRef on the implicit receiver type ref of a lambda
+// (its source is the lambda's): the receiver type the lambda was analyzed with, which the results
+// writer only substitutes (FirCallCompletionResultsWriterTransformer.transformAnonymousFunction),
+// so an error type stays the one of the analysis.
+func lambdaReceiverTypeDiagnostic(file sema.FileId, source sema.Source, t sema.TypeId) (resolver.Diagnostic, bool) {
+	if name, ok := uninferredName(t); ok {
+		return errorAt(file, source, "CANNOT_INFER_PARAMETER_TYPE", name), true
+	}
+	l := t.LowerBoundIfFlexible()
+	if l.Kind() != sema.KError {
+		return resolver.Diagnostic{}, false
+	}
+	switch e := l.Data().Error(); {
+	case e.Tag == sema.ErrOther && e.Text == calls.CannotInferReceiverParameterType:
+		return errorAt(file, source, "CANNOT_INFER_RECEIVER_PARAMETER_TYPE"), true
+	case e.Tag == sema.ErrCannotInferValueParameterType:
+		// ConeCannotInferValueParameterType of a receiver type variable fixed without
+		// information: the type ref has no value parameter.
+		switch {
+		case e.TopLevelLambda:
+			return errorAt(file, source, "VALUE_PARAMETER_WITHOUT_EXPLICIT_TYPE"), true
+		case e.Name == 0 || e.Name.IsSpecial():
+			return errorAt(file, source, "CANNOT_INFER_IT_PARAMETER_TYPE"), true
+		default:
+			return errorAt(file, source, "CANNOT_INFER_VALUE_PARAMETER_TYPE", e.Name.String()), true
+		}
+	}
+	return resolver.Diagnostic{}, false
 }
 
 // syntaxErrorOfType is visitErrorTypeRef on the implicit type ref of a lambda parameter resolved to

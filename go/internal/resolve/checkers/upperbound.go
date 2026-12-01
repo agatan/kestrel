@@ -143,6 +143,18 @@ func upperBoundViolatedQualifiedAccessChecker(ctx *Context, e *ExprNode, r *Repo
 			return
 		}
 	}
+	// computeTypeArguments: the type parameters past the written arguments (a wrong number of
+	// them) get the inferred types, with the callee as implicit source.
+	if len(typeArguments) > 0 && len(typeArguments) < len(params) && resolved != nil {
+		implicit := sema.TypeArgumentSource{Source: calleeSource, Implicit: true}
+		for i := len(typeArguments); i < len(params); i++ {
+			t, ok := inferredAt(i)
+			if !ok {
+				return
+			}
+			args = append(args, withTypeArgumentSource(sema.Projection{Kind: sema.ProjInvariant, Type: t}, implicit))
+		}
+	}
 	if len(args) != len(params) {
 		return
 	}

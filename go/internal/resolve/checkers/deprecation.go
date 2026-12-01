@@ -487,10 +487,17 @@ func deprecationChecker(ctx *Context, e *ExprNode, r *Reporter) {
 	default:
 		return
 	}
-	if callee.Kind != hir.RefResolvedNamed || callee.ResolvedSymbol.Kind != hir.SymCallable {
+	// calleeReference.resolved: a FirResolvedErrorReference is a FirResolvedNamedReference too.
+	var symbol sema.CallableSymbol
+	var source hir.Source
+	switch {
+	case callee.Kind == hir.RefResolvedNamed && callee.ResolvedSymbol.Kind == hir.SymCallable:
+		symbol, source = callee.ResolvedSymbol.Callable, callee.Source
+	case callee.Kind == hir.RefResolvedError && callee.ResolvedError != nil && callee.ResolvedError.Symbol.Kind == hir.SymCallable:
+		symbol, source = callee.ResolvedError.Symbol.Callable, callee.ResolvedError.Source
+	default:
 		return
 	}
-	symbol, source := callee.ResolvedSymbol.Callable, callee.Source
 	if isDelegatedPropertySelfAccess(ctx, e.Expr.Source, symbol) {
 		return
 	}

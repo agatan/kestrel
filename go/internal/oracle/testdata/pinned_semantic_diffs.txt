@@ -19,3 +19,8 @@
 +n 483 TYPE_PARAMETER: decl TypeParameter:<no name provided>
 +n 505 TYPE_PARAMETER: decl TypeParameter:<no name provided>
 +n 596 TYPE_PARAMETER: decl TypeParameter:<no name provided>
+=== R88 compiler/testData/diagnostics/tests/annotations/javaAnnotationAndJavaClassWithIt.kt
++d EXPRESSION_EXPECTED 125 162 @37 [] Only expressions are allowed here.
++d WRONG_MODIFIER_TARGET 130 136 @47 [public|local class] Modifier 'public' is not applicable to 'local class'.
++n 30 CLASS: ty ERROR CLASS: Other(_)|error|1|-|-; call Function Constructor:kotlin/Any.Any @30 recv=- disp=- ext=- args=[] targs=[] invoke=0 ret=kotlin.Unit implicit=-; ref Constructor:kotlin/Any.Any; decl Class:foo/<no name provided>
+-n 30 CLASS: ty ERROR CLASS: Other(_)|error|1|-|-; decl Class:foo/<no name provided>

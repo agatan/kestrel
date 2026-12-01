@@ -682,10 +682,14 @@ type CollectionLiteral struct{ Elements []ExprId }
 type DelegatedConstructorCall struct {
 	IsThis          bool
 	ConstructedType TypeRefId
-	Callee          Reference
-	CalleeSource    Source
-	Arguments       []Argument
-	Resolved        *ResolvedAccess
+	// SuperType is 1 + the index in the containing class's SuperTypes of the super type ref an
+	// implicit super call's constructedTypeRef was replaced with (transformDelegatedConstructorCall
+	// shares the class's FirResolvedTypeRef); 0: none.
+	SuperType    uint32
+	Callee       Reference
+	CalleeSource Source
+	Arguments    []Argument
+	Resolved     *ResolvedAccess
 }
 
 // MultiDelegatedConstructorCall is FirMultiDelegatedConstructorCall.

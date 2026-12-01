@@ -8,8 +8,11 @@ package checkers
 //
 
 import (
+	"slices"
+
 	"github.com/agatan/ktrs/go/internal/hir"
 	"github.com/agatan/ktrs/go/internal/resolve/body"
+	"github.com/agatan/ktrs/go/internal/resolve/calls"
 	"github.com/agatan/ktrs/go/internal/resolve/resolver"
 	"github.com/agatan/ktrs/go/internal/sema"
 	"github.com/agatan/ktrs/go/internal/syntax"
@@ -249,15 +252,15 @@ func (c *collector) visitDecl(a Arena, id sema.DeclId) {
 			}
 			c.visitTypeRef(a, k.Receiver.TypeRef, receiver())
 		}
-		c.visitParameters(a, k.ContextParameters, contextParameters(), signature != nil)
-		c.visitParameters(a, k.ValueParameters, valueParameters(), signature != nil)
+		c.visitParameters(a, k.ContextParameters, contextParameters(), signature != nil, false)
+		c.visitParameters(a, k.ValueParameters, valueParameters(), signature != nil, false)
 		c.visitTypeRef(a, k.ReturnType, returnType)
 		if k.Body != nil {
 			c.visitBody(a, *k.Body, contractCallBlock(c.ctx, a, symbol, k.Contract))
 		}
 	case *hir.ConstructorDecl:
-		c.visitParameters(a, k.ContextParameters, contextParameters(), signature != nil)
-		c.visitParameters(a, k.ValueParameters, valueParameters(), signature != nil)
+		c.visitParameters(a, k.ContextParameters, contextParameters(), signature != nil, false)
+		c.visitParameters(a, k.ValueParameters, valueParameters(), signature != nil, false)
 		if k.DelegatedCall != nil {
 			c.visitCode(a, *k.DelegatedCall)
 		}
@@ -274,7 +277,7 @@ func (c *collector) visitDecl(a Arena, id sema.DeclId) {
 			}
 			c.visitTypeRef(a, k.Receiver.TypeRef, receiver())
 		}
-		c.visitParameters(a, k.ContextParameters, contextParameters(), signature != nil)
+		c.visitParameters(a, k.ContextParameters, contextParameters(), signature != nil, false)
 		// A property from a constructor parameter shares the parameter's type ref, which the
 		// parameter visits.
 		if k.FromParameter == 0 {
@@ -292,7 +295,7 @@ func (c *collector) visitDecl(a Arena, id sema.DeclId) {
 			}
 		}
 	case *hir.AccessorDecl:
-		c.visitParameters(a, k.ValueParameters, valueParameters(), signature != nil)
+		c.visitParameters(a, k.ValueParameters, valueParameters(), signature != nil, false)
 		if !k.IsDefault {
 			c.visitTypeRef(a, k.ReturnType, returnType)
 		}
@@ -304,6 +307,16 @@ func (c *collector) visitDecl(a Arena, id sema.DeclId) {
 			c.visitCode(a, *k.Initializer)
 		}
 	case *hir.FieldDecl:
+		// The returnTypeRef of a delegate field is the super type ref it was built from.
+		if n := len(c.ctx.ContainingDeclarations); n > 1 {
+			if class, ok := c.ctx.ContainingDeclarations[n-2].Decl.Kind.(*hir.ClassDecl); ok {
+				for _, df := range class.DelegateFields {
+					if df.Field == id && int(df.Index) < len(class.SuperTypes) {
+						c.visitSharedSuperTypeRef(int(df.Index))
+					}
+				}
+			}
+		}
 		c.visitCode(a, k.Initializer)
 	case *hir.ValueParameterDecl:
 		if k.DefaultValue != nil {
@@ -343,10 +356,19 @@ func (c *collector) visitDecl(a Arena, id sema.DeclId) {
 			c.visitCode(a, *k.Body)
 		}
 	case *hir.AnonymousFunctionDecl:
+		implicitReceiver := k.Receiver == nil
 		if k.Receiver != nil {
+			_, implicitReceiver = a.TypeRef(k.Receiver.TypeRef).Kind.(*hir.ImplicitTypeRef)
 			c.visitTypeRef(a, k.Receiver.TypeRef, receiver())
 		}
-		c.visitParameters(a, k.ValueParameters, valueParameters(), signature != nil)
+		if implicitReceiver && k.IsLambda && k.Resolved != nil {
+			// The receiver parameter resolution gives a lambda with an extension function type:
+			// its resolved type ref has the lambda's source (LambdaReceiver).
+			if t, ok := calls.FunctionReceiverType(c.ctx.Types(), k.Resolved.FunctionType); ok && t != 0 {
+				c.visitResolvedTypeRef(a, &hir.TypeRef{Source: decl.Source.WithKind(sema.DLambdaReceiver), Kind: &hir.ResolvedTypeRef{Type: t}, Ty: t})
+			}
+		}
+		c.visitParameters(a, k.ValueParameters, valueParameters(), signature != nil, k.IsLambda)
 		c.visitTypeRef(a, k.ReturnType, returnType)
 		if k.Body != nil {
 			c.visitCode(a, *k.Body)
@@ -362,7 +384,7 @@ func (c *collector) visitDecl(a Arena, id sema.DeclId) {
 
 // visitParameters visits value parameters with their declared types from the owner's
 // signature (header parameters have no symbol of their own).
-func (c *collector) visitParameters(a Arena, params []sema.DeclId, signature []sema.ValueParam, hasSignature bool) {
+func (c *collector) visitParameters(a Arena, params []sema.DeclId, signature []sema.ValueParam, hasSignature, lambda bool) {
 	for i, p := range params {
 		c.visitDecl(a, p)
 		vp, ok := a.Decl(p).Kind.(*hir.ValueParameterDecl)
@@ -376,8 +398,23 @@ func (c *collector) visitParameters(a Arena, params []sema.DeclId, signature []s
 				ty = e
 			}
 		}
-		c.ctx.ContainingDeclarations = append(c.ctx.ContainingDeclarations, Containing{a, p, a.Decl(p), c.ctx.SymbolOf(a, p)})
+		symbol := c.ctx.SymbolOf(a, p)
+		c.ctx.ContainingDeclarations = append(c.ctx.ContainingDeclarations, Containing{a, p, a.Decl(p), symbol})
 		c.visitTypeRef(a, vp.TypeRef, ty)
+		// A lambda parameter without a declared type, and the `it` parameter resolution creates,
+		// get a resolved type ref with the parameter's source
+		// (ImplicitReturnTypeOfLambdaValueParameter).
+		tr := a.TypeRef(vp.TypeRef)
+		_, implicit := tr.Kind.(*hir.ImplicitTypeRef)
+		if _, created := tr.Kind.(*hir.ResolvedTypeRef); created && tr.Source.Src.IsNone() {
+			implicit = true
+		}
+		if implicit && lambda && symbol.Kind == resolver.DeclCallable {
+			if t, ok := symbol.Callable.Data().ReturnType.Get(); ok && t != 0 {
+				source := a.Decl(p).Source.WithKind(sema.DImplicitReturnTypeOfLambdaValueParameter)
+				c.visitResolvedTypeRef(a, &hir.TypeRef{Source: source, Kind: &hir.ResolvedTypeRef{Type: t}, Ty: t})
+			}
+		}
 		c.ctx.ContainingDeclarations = c.ctx.ContainingDeclarations[:len(c.ctx.ContainingDeclarations)-1]
 	}
 }
@@ -453,6 +490,15 @@ func (c *collector) visitTypeRefIn(a Arena, id sema.TypeRefId, headerType sema.T
 	}
 	for _, n := range nestedTypes(a, id, ty) {
 		c.visitTypeRefIn(a, n.id, n.ty, true, false)
+	}
+}
+
+// visitResolvedTypeRef visits a type ref resolution created outside of the arena (no id, no
+// annotations, no nested type refs).
+func (c *collector) visitResolvedTypeRef(a Arena, tr *hir.TypeRef) {
+	node := &TypeRefNode{Arena: a, TypeRef: tr, Ty: tr.Ty}
+	for _, t := range c.checkers.Types.TypeRef {
+		t(c.ctx, node, c.reporter)
 	}
 }
 
@@ -690,6 +736,13 @@ func (c *collector) visitChildren(a Arena, id sema.ExprId) {
 	case *hir.ResolvedQualifierExpr:
 		forEachChild(k, visit)
 		typeArgs(k.Q.TypeArgumentRefs)
+	case *hir.DelegatedConstructorCall:
+		forEachChild(k, visit)
+		// constructedTypeRef: the class's super type ref an implicit super call was given (an
+		// explicit call's copy has the ImplicitTypeRef kind, which is not checked).
+		if k.SuperType != 0 {
+			c.visitSharedSuperTypeRef(int(k.SuperType - 1))
+		}
 	case *hir.ErrorExpr:
 		forEachChild(k, visit)
 		// FirErrorExpression.acceptChildren visits nonExpressionElement too (R23: the Rust ktrs
@@ -705,6 +758,32 @@ func (c *collector) visitChildren(a Arena, id sema.ExprId) {
 	default:
 		forEachChild(k, visit)
 	}
+}
+
+// visitSharedSuperTypeRef visits again the super type ref of the innermost containing class at
+// index (a FirResolvedTypeRef shared by another element of the tree: a delegate field's
+// returnTypeRef, an implicit super call's constructedTypeRef).
+func (c *collector) visitSharedSuperTypeRef(index int) {
+	for i := len(c.ctx.ContainingDeclarations) - 1; i >= 0; i-- {
+		d := c.ctx.ContainingDeclarations[i]
+		k, ok := d.Decl.Kind.(*hir.ClassDecl)
+		if !ok {
+			continue
+		}
+		var ty sema.TypeId
+		if d.Symbol.Kind == resolver.DeclClass {
+			if s, ok := d.Symbol.Class.Data().Supertypes.Get(); ok && len(s) == len(k.SuperTypes) {
+				ty = s[index]
+			}
+		}
+		// The containing expressions are of another arena (the constructor's).
+		savedExprs, savedCalls := c.ctx.containingExprs, c.ctx.callsOrAssignments
+		c.ctx.containingExprs, c.ctx.callsOrAssignments = nil, nil
+		c.visitTypeRef(d.Arena, k.SuperTypes[index], ty)
+		c.ctx.containingExprs, c.ctx.callsOrAssignments = savedExprs, savedCalls
+		return
+	}
+	panic("checkers: implicit super call outside of a class")
 }
 
 // forEachChild is the acceptChildren order of the checkers: body.ForEachChild with the resolved
@@ -731,6 +810,15 @@ func forEachChild(kind hir.ExprKind, f func(sema.ExprId)) {
 		if a := k.Resolved; a != nil && a.HasArgumentMapping {
 			for _, m := range a.ArgumentMapping {
 				f(m.Expr)
+			}
+			// buildArgumentListForErrorCall: the argument list of an error call keeps the
+			// arguments mapped to no parameter (too many, passed twice).
+			if body.IsErrorReference(&k.Callee) {
+				for _, x := range k.Arguments {
+					if !slices.ContainsFunc(a.ArgumentMapping, func(m hir.MappedArgument) bool { return m.Expr == x.Expr }) {
+						f(x.Expr)
+					}
+				}
 			}
 		} else {
 			for _, x := range k.Arguments {

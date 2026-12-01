@@ -769,22 +769,12 @@ func (h callHost) AnalyzeLambda(request calls.LambdaAnalysisRequest) calls.Lambd
 			s.Callable.Data().ReturnType.Set(request.ContextParameters[i])
 		}
 	}
-	// ConeCannotInferReceiverParameterType: the receiver type was still a type variable when the
-	// lambda was analyzed (approximateLambdaInputType); the error type ref of the receiver
-	// parameter has the lambda's source.
-	if t := request.ReceiverType; t != 0 && t.Kind() == sema.KError {
-		if ek := t.Data().Error(); ek.Tag == sema.ErrOther && ek.Text == calls.CannotInferReceiverParameterType {
-			source := b.Arena.Decl(d).Source
-			dup := false
-			for _, x := range b.Diagnostics {
-				if x.Factory == "CANNOT_INFER_RECEIVER_PARAMETER_TYPE" && x.Source == source {
-					dup = true
-					break
-				}
-			}
-			if !dup {
-				b.Diagnostics = append(b.Diagnostics, resolver.ErrorDiagnostic(b.File.Id, source, resolver.Positioning{}, "CANNOT_INFER_RECEIVER_PARAMETER_TYPE"))
-			}
+	// The error type ref of the lambda's receiver parameter (its source is the lambda's), e.g.
+	// ConeCannotInferReceiverParameterType when the receiver type was still a type variable at
+	// analysis (approximateLambdaInputType).
+	if t := request.ReceiverType; t != 0 {
+		if x, ok := lambdaReceiverTypeDiagnostic(b.File.Id, b.Arena.Decl(d).Source, t); ok && !slices.ContainsFunc(b.Diagnostics, func(y resolver.Diagnostic) bool { return y.Factory == x.Factory && y.Source == x.Source }) {
+			b.Diagnostics = append(b.Diagnostics, x)
 		}
 	}
 	key := dfa.DeclKey{Body: b.BodyId, Decl: d}

@@ -142,19 +142,27 @@ func (f *CandidateFactory) CreateCandidate(h Host, info *CallInfo, symbol Candid
 			result.AddDiagnostic(OfInaccessibleReceiver(r.Value))
 		}
 	}
-	// baseConstraintStorageForCandidate of the inference session (evaluated here: all its inputs
-	// are known at creation).
+	// baseConstraintStorageForCandidate of the inference session, asked when the candidate's
+	// system is created.
 	if !f.baseSystem.CurrentStorage().UsesOuterCS {
 		if is := h.InferenceSession(); is != nil {
 			switch {
 			case is.PCLA != nil:
-				if !is.PCLA.MightBeAnalyzedAndCompletedIndependently(h, result) {
-					result.InitSystemWithSessionBase(is.PCLA.CommonSystem().CurrentStorage())
-				}
+				pcla := is.PCLA
+				result.SetSessionBase(func() *inference.Storage {
+					if pcla.MightBeAnalyzedAndCompletedIndependently(h, result) {
+						return nil
+					}
+					return pcla.CommonSystem().CurrentStorage()
+				})
 			case is.Delegate != nil:
-				if is.Delegate.BaseForCandidate(result) {
-					result.InitSystemWithSessionBase(is.Delegate.CurrentStorage())
-				}
+				delegate := is.Delegate
+				result.SetSessionBase(func() *inference.Storage {
+					if !delegate.BaseForCandidate(result) {
+						return nil
+					}
+					return delegate.CurrentStorage()
+				})
 			}
 		}
 	}
@@ -182,8 +190,14 @@ func (f *CandidateFactory) CreateErrorCandidate(h Host, info *CallInfo, d *ConeC
 	// Only the delegate session's base: error candidates joining the PCLA common system are not
 	// written back by the PCLA completion yet.
 	if is := h.InferenceSession(); is != nil && is.Delegate != nil {
-		if !f.baseSystem.CurrentStorage().UsesOuterCS && is.Delegate.BaseForCandidate(c) {
-			c.InitSystemWithSessionBase(is.Delegate.CurrentStorage())
+		if !f.baseSystem.CurrentStorage().UsesOuterCS {
+			delegate := is.Delegate
+			c.SetSessionBase(func() *inference.Storage {
+				if !delegate.BaseForCandidate(c) {
+					return nil
+				}
+				return delegate.CurrentStorage()
+			})
 		}
 	}
 	return c

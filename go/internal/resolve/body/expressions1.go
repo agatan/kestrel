@@ -320,6 +320,11 @@ func (b *Transformer) transformThisReference(id sema.ExprId, label sema.Name, so
 		diagnostic = &d
 	case implicitReceiver != nil:
 		resultType = implicitReceiver.OriginalType()
+		// (resultType as? ConeErrorType)?.diagnostic: e.g. the receiver of a lambda whose type
+		// could not be inferred (ConeCannotInferValueParameterType).
+		if d, ok := coneOfErrorType(resultType); ok {
+			diagnostic = &d
+		}
 	default:
 		var d ConeDiagnostic
 		if label != 0 {

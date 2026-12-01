@@ -415,6 +415,9 @@ type Candidate struct {
 	ExplicitReceiverKind   ExplicitReceiverKind
 	baseSystem             *inference.System
 	system                 *inference.System
+	// sessionBase is baseConstraintStorageForCandidate of the inference session, evaluated
+	// when the system is created (nil: no session base).
+	sessionBase func() *inference.Storage
 	// CallInfo is shared with the other candidates of the call.
 	CallInfo                                *CallInfo
 	OriginScope                             OriginScope
@@ -495,24 +498,32 @@ func (c *Candidate) UpdateSymbol(s CandidateSymbol) { c.symbol = s }
 // System is system (created lazily from the base system).
 func (c *Candidate) System() *inference.System {
 	if c.system == nil {
+		// The system is created on first use (the lazy Candidate.system): the inference session
+		// is asked for its base storage then.
+		var base *inference.Storage
+		if c.sessionBase != nil {
+			base = c.sessionBase()
+			c.sessionBase = nil
+		}
 		s := c.Session.Inference.NewSystem()
-		// Inference sessions (PCLA, delegates) do not provide a base system yet.
-		s.SetBaseSystem(c.baseSystem.CurrentStorage())
+		if base != nil {
+			s.SetBaseSystem(base)
+			s.AddOtherSystem(c.baseSystem.CurrentStorage())
+		} else {
+			s.SetBaseSystem(c.baseSystem.CurrentStorage())
+		}
 		c.system = s
 	}
 	return c.system
 }
 
-// InitSystemWithSessionBase creates the system with the storage of an inference session as
-// base: setBaseSystem(sessionBase) + addOtherSystem(baseSystem).
-func (c *Candidate) InitSystemWithSessionBase(base *inference.Storage) {
+// SetSessionBase sets baseConstraintStorageForCandidate of the inference session (base
+// returns nil when the candidate does not use the session's system).
+func (c *Candidate) SetSessionBase(base func() *inference.Storage) {
 	if c.system != nil {
 		panic("calls: system already created")
 	}
-	s := c.Session.Inference.NewSystem()
-	s.SetBaseSystem(base)
-	s.AddOtherSystem(c.baseSystem.CurrentStorage())
-	c.system = s
+	c.sessionBase = base
 }
 
 // SystemInitialized is systemInitialized.

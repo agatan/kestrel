@@ -9,6 +9,7 @@ import (
 	"fmt"
 
 	"github.com/agatan/ktrs/go/internal/hir"
+	"github.com/agatan/ktrs/go/internal/resolve/calls"
 	"github.com/agatan/ktrs/go/internal/resolve/resolver"
 	"github.com/agatan/ktrs/go/internal/sema"
 )
@@ -91,6 +92,11 @@ const (
 	ConeCallToDeprecatedOverrideOfHidden
 	ConeInvisibleSetter
 	ConeResolvedToCompanionObjectWasRecentlyFixed
+	// ConeCannotInferValueParameterType (Name: the parameter, 0 for none; TopLevelLambda).
+	ConeCannotInferValueParameterTypeKind
+	ConeCannotInferReceiverParameterTypeKind
+	// ConeCannotInferTypeParameterType (Param).
+	ConeCannotInferTypeParameterTypeKind
 	// ConeCall is a diagnostic of call resolution (Call).
 	ConeCall
 )
@@ -113,9 +119,27 @@ type ConeDiagnostic struct {
 	Expected         int
 	Types            []sema.TypeId
 	Call             *CallDiagnostic
+	TopLevelLambda   bool
 	// errorReferenceOriginal is the call diagnostic of an error reference with a candidate
 	// (FirErrorReferenceWithCandidate) this one was rendered from: completion keeps it.
 	errorReferenceOriginal *pendingErrorReferenceDiagnostic
+}
+
+// coneOfErrorType is the diagnostic of an error type for the cone diagnostics the Go port keeps
+// in sema.ErrorKind (false for the others).
+func coneOfErrorType(t sema.TypeId) (ConeDiagnostic, bool) {
+	if t.Kind() != sema.KError {
+		return ConeDiagnostic{}, false
+	}
+	switch e := t.Data().Error(); {
+	case (e.Tag == sema.ErrUninferred || e.Tag == sema.ErrCannotInferTypeParameterType) && e.Param != 0:
+		return ConeDiagnostic{Kind: ConeCannotInferTypeParameterTypeKind, Param: e.Param}, true
+	case e.Tag == sema.ErrCannotInferValueParameterType:
+		return ConeDiagnostic{Kind: ConeCannotInferValueParameterTypeKind, Name: e.Name, TopLevelLambda: e.TopLevelLambda}, true
+	case e.Tag == sema.ErrOther && e.Text == calls.CannotInferReceiverParameterType:
+		return ConeDiagnostic{Kind: ConeCannotInferReceiverParameterTypeKind}, true
+	}
+	return ConeDiagnostic{}, false
 }
 
 func simpleCone(reason string, kind DiagnosticKind) ConeDiagnostic {
@@ -278,6 +302,12 @@ func (d *ConeDiagnostic) ReasonText() string {
 		return "Invisible setter"
 	case ConeResolvedToCompanionObjectWasRecentlyFixed:
 		return "Resolved to companion object was recently fixed"
+	case ConeCannotInferValueParameterTypeKind:
+		return "Cannot infer type for parameter " + d.Name.String()
+	case ConeCannotInferReceiverParameterTypeKind:
+		return "Cannot infer type for receiver parameter"
+	case ConeCannotInferTypeParameterTypeKind:
+		return "Cannot infer type for type parameter " + d.Param.Name().String()
 	}
 	panic("body: unknown cone diagnostic")
 }

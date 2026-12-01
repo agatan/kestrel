@@ -8,9 +8,12 @@
 === R24 compiler/psi/psi-impl/testData/psi/FloatingPointLiteral.kt
 +INAPPLICABLE_CANDIDATE 35 40 Error [val array: ??? (error candidate)]
 -INAPPLICABLE_CANDIDATE 35 40 Error [val array:]
-=== R23+R24 compiler/psi/psi-impl/testData/psi/FunctionExpressions.kt
+=== R23+R24+R88 compiler/psi/psi-impl/testData/psi/FunctionExpressions.kt
 +NON_MEMBER_FUNCTION_NO_BODY 232 242 Error [name]
 +OVERLOAD_RESOLUTION_AMBIGUITY 379 380 Error [\nval a: () -> Unit\nval a: ??? (error expression)\nval a: ??? (error expression)\nval a: ??? (Unresolved qualified name: T).(??? (Unresolved qualified name: foo)) -> ??? (Unresolved qualified name: bar)\nval a: ??? (error expression)\nval a: T.(??? (Unresolved qualified name: foo)) -> ??? (Unresolved qualified name: bar)\nval a: () -> Unit]
++OVERLOAD_RESOLUTION_AMBIGUITY 402 403 Error [\nval a: () -> Unit\nval a: ??? (error expression)\nval a: ??? (error expression)\nval a: ??? (Unresolved qualified name: T).(??? (Unresolved qualified name: foo)) -> ??? (Unresolved qualified name: bar)\nval a: ??? (error expression)\nval a: T.(??? (Unresolved qualified name: foo)) -> ??? (Unresolved qualified name: bar)\nval a: () -> Unit]
++OVERLOAD_RESOLUTION_AMBIGUITY 825 826 Error [\nval a: () -> Unit\nval a: ??? (error expression)\nval a: ??? (error expression)\nval a: ??? (Unresolved qualified name: T).(??? (Unresolved qualified name: foo)) -> ??? (Unresolved qualified name: bar)\nval a: ??? (error expression)\nval a: T.(??? (Unresolved qualified name: foo)) -> ??? (Unresolved qualified name: bar)\nval a: () -> Unit]
++OVERLOAD_RESOLUTION_AMBIGUITY 854 855 Error [\nval a: () -> Unit\nval a: ??? (error expression)\nval a: ??? (error expression)\nval a: ??? (Unresolved qualified name: T).(??? (Unresolved qualified name: foo)) -> ??? (Unresolved qualified name: bar)\nval a: ??? (error expression)\nval a: T.(??? (Unresolved qualified name: foo)) -> ??? (Unresolved qualified name: bar)\nval a: () -> Unit]
 -OVERLOAD_RESOLUTION_AMBIGUITY 379 380 Error [\nval a: () -> Unit\nval a: ??? (error expression)\nval a: ??? (error expression)\nval a: ??? (Unresolved qualified name: T).(??? (Unresolved qualified name: foo)) -> ??? (Unresolved qualified name: bar)\nval a: ??? (error expression)\nval a: T.(??? (Unresolved qualified name: foo)) -> ??? (Unresolved qualified name: bar)\nval a:]
 === R23 compiler/psi/psi-impl/testData/psi/FunctionExpressions_ERR.kt
 +DEPRECATED_TYPE_PARAMETER_SYNTAX 115 117 Error []
@@ -320,3 +323,12 @@
 +EXPRESSION_EXPECTED - - Error []
 +EXPRESSION_EXPECTED 125 162 Error []
 +WRONG_MODIFIER_TARGET 130 136 Error [public|local class]
+=== R87 everyday/lambdas/it_in_lambda_with_receiver.kt
++MISSING_DEPENDENCY_CLASS 135 207 Error [StringBuilder]
+=== R93 compiler/testData/diagnostics/tests/collectionLiterals/multipleOverloads/nestedStdlibOverloads.kt
++MISSING_DEPENDENCY_SUPERCLASS - - Error [java.io.Serializable|kotlin.String]
++MISSING_DEPENDENCY_SUPERCLASS - - Error [java.io.Serializable|kotlin.String]
+=== R89 compiler/testData/diagnostics/tests/j+k/primitiveOverrides/specializedMap.kt
++DEPRECATION_ERROR 232 238 Error [fun <T> MutableList<T>.remove(index: Int): T| Use removeAt(index) instead.]
+=== R89 compiler/testData/diagnostics/tests/deprecated/kt82456/deprecatedError.kt
++DEPRECATION_ERROR 1202 1216 Error [constructor(): CompanionBlock| CompanionBlock.]

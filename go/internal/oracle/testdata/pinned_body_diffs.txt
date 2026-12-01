@@ -6,8 +6,29 @@
 === R24 compiler/psi/psi-impl/testData/psi/FloatingPointLiteral.kt
 +INAPPLICABLE_CANDIDATE 13:r Strategy(ReferenceByQualified) Error [val array: ??? (error candidate)] @35-40
 -INAPPLICABLE_CANDIDATE 13:r Strategy(ReferenceByQualified) Error [val array:] @35-40
-=== R24 compiler/psi/psi-impl/testData/psi/FunctionExpressions.kt
+=== R24+R88 compiler/psi/psi-impl/testData/psi/FunctionExpressions.kt
++OVERLOAD_RESOLUTION_AMBIGUITY 1001:ReferenceInAtomicQualifiedAccess Strategy(ReferenceByQualified) Error [\nval a: () -> Unit\nval a: ??? (error expression)\nval a: ??? (error expression)\nval a: ??? (Unresolved qualified name: T).(??? (Unresolved qualified name: foo)) -> ??? (Unresolved qualified name: bar)\nval a: ??? (error expression)\nval a: T.(??? (Unresolved qualified name: foo)) -> ??? (Unresolved qualified name: bar)\nval a: () -> Unit] @854-855
 +OVERLOAD_RESOLUTION_AMBIGUITY 442:ReferenceInAtomicQualifiedAccess Strategy(ReferenceByQualified) Error [\nval a: () -> Unit\nval a: ??? (error expression)\nval a: ??? (error expression)\nval a: ??? (Unresolved qualified name: T).(??? (Unresolved qualified name: foo)) -> ??? (Unresolved qualified name: bar)\nval a: ??? (error expression)\nval a: T.(??? (Unresolved qualified name: foo)) -> ??? (Unresolved qualified name: bar)\nval a: () -> Unit] @379-380
++OVERLOAD_RESOLUTION_AMBIGUITY 462:ReferenceInAtomicQualifiedAccess Strategy(ReferenceByQualified) Error [\nval a: () -> Unit\nval a: ??? (error expression)\nval a: ??? (error expression)\nval a: ??? (Unresolved qualified name: T).(??? (Unresolved qualified name: foo)) -> ??? (Unresolved qualified name: bar)\nval a: ??? (error expression)\nval a: T.(??? (Unresolved qualified name: foo)) -> ??? (Unresolved qualified name: bar)\nval a: () -> Unit] @402-403
++OVERLOAD_RESOLUTION_AMBIGUITY 969:ReferenceInAtomicQualifiedAccess Strategy(ReferenceByQualified) Error [\nval a: () -> Unit\nval a: ??? (error expression)\nval a: ??? (error expression)\nval a: ??? (Unresolved qualified name: T).(??? (Unresolved qualified name: foo)) -> ??? (Unresolved qualified name: bar)\nval a: ??? (error expression)\nval a: T.(??? (Unresolved qualified name: foo)) -> ??? (Unresolved qualified name: bar)\nval a: () -> Unit] @825-826
++d name ERROR CLASS: Other(_)
++d name ERROR CLASS: Other(_)
++d name ERROR CLASS: Other(_)
++d name kotlin.Unit
++d name kotlin.Unit
++d name kotlin.Unit
++e AnnotationCall 984:r ERROR CLASS: UnresolvedType("a") -
++e Block 1001:SingleExpressionBlock kotlin.Nothing -
++e Block 462:SingleExpressionBlock kotlin.Nothing -
++e Block 567:r kotlin.Unit -
++e Block 638:r kotlin.Unit -
++e Block 969:SingleExpressionBlock kotlin.Nothing -
++e QualifiedAccess 1001:r ERROR CLASS: Other(_) cone:a:OVERLOAD_RESOLUTION_AMBIGUITY
++e QualifiedAccess 462:r ERROR CLASS: Other(_) cone:a:OVERLOAD_RESOLUTION_AMBIGUITY
++e QualifiedAccess 969:r ERROR CLASS: Other(_) cone:a:OVERLOAD_RESOLUTION_AMBIGUITY
++e Return 1001:ImplicitReturnFromExpressionBody kotlin.Nothing -
++e Return 462:ImplicitReturnFromExpressionBody kotlin.Nothing -
++e Return 969:ImplicitReturnFromExpressionBody kotlin.Nothing -
 -OVERLOAD_RESOLUTION_AMBIGUITY 442:ReferenceInAtomicQualifiedAccess Strategy(ReferenceByQualified) Error [\nval a: () -> Unit\nval a: ??? (error expression)\nval a: ??? (error expression)\nval a: ??? (Unresolved qualified name: T).(??? (Unresolved qualified name: foo)) -> ??? (Unresolved qualified name: bar)\nval a: ??? (error expression)\nval a: T.(??? (Unresolved qualified name: foo)) -> ??? (Unresolved qualified name: bar)\nval a:] @379-380
 === R24 compiler/psi/psi-impl/testData/psi/IfWithPropery.kt
 +OVERLOAD_RESOLUTION_AMBIGUITY 30:ReferenceInAtomicQualifiedAccess Strategy(ReferenceByQualified) Error [\nval a: Nothing?\nval a: Nothing?] @46-47
@@ -158,3 +179,17 @@
 +ARGUMENT_TYPE_MISMATCH 90:r Strategy(Default) Error [() -> String|Int|false] @-
 +e When 47:r kotlin.Any err:Function:_synthetic/WHEN_CALL:ARGUMENT_TYPE_MISMATCH
 -e When 47:r kotlin.Any Function:_synthetic/WHEN_CALL
+=== R88 compiler/psi/psi-impl/testData/psi/WhenWithSubjectVariable_ERR.kt
++d foo kotlin.Unit
++e Block 109:r kotlin.Unit -
+=== R88 compiler/testData/diagnostics/tests/annotations/javaAnnotationAndJavaClassWithIt.kt
++d <init> foo.<no name provided>
++e DelegatedConstructorCall 30:DelegatingConstructorCall kotlin.Unit Constructor:kotlin/Any.Any
+=== R88 compiler/testData/diagnostics/tests/testsWithJava17/sealedClasses/javaSealedClassExhaustiveness.kt
++d <init> D
++e DelegatedConstructorCall 398:DelegatingConstructorCall kotlin.Unit Constructor:kotlin/Any.Any
+=== R88 compiler/testData/diagnostics/testsWithStdLib/annotations/subclassOptInRequired/JavaKotlinInterop.kt
++d <init> pcg.<no name provided>
++d <init> pcg.Foo
++e DelegatedConstructorCall 58:DelegatingConstructorCall kotlin.Unit Constructor:kotlin/Any.Any
++e DelegatedConstructorCall 66:DelegatingConstructorCall kotlin.Unit Constructor:kotlin/Any.Any

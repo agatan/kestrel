@@ -1,7 +1,12 @@
 FN ANNOTATION_ARGUMENT_MUST_BE_CONST compiler/testData/diagnostics/tests/annotations/cycleAnnotationOnPropertyFieldInsideLocalClass.kt:375
 FN ANNOTATION_ARGUMENT_MUST_BE_CONST compiler/testData/diagnostics/tests/annotations/cycleAnnotationOnPropertyInsideLocalClass.kt:257
+FN CANNOT_INFER_RECEIVER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/pcla/regresssions/exponentialErrorsInCSInitial.kt:372
+FN CANNOT_INFER_RECEIVER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/pcla/regresssions/exponentialErrorsInCSInitial.kt:414
+FN CANNOT_INFER_RECEIVER_PARAMETER_TYPE compiler/testData/diagnostics/tests/inference/pcla/stubTypes/stubTypeReceiverRestriction.kt:1124
+FN CANNOT_INFER_RECEIVER_PARAMETER_TYPE compiler/testData/diagnostics/tests/kt49438.kt:203
 FN CAPTURED_MEMBER_VAL_INITIALIZATION compiler/testData/diagnostics/tests/backingField/TopLevelPropertyInitialization.kt:1207
 FN CAPTURED_VAL_INITIALIZATION compiler/testData/diagnostics/tests/backingField/TopLevelPropertyInitialization.kt:2583
+FN CAST_NEVER_SUCCEEDS compiler/testData/diagnostics/testsWithStdLib/coroutines/suspendFunctions.kt:1081
 FN CONFLICTING_INHERITED_MEMBERS compiler/testData/diagnostics/tests/overrides/suspendMismatchOnOverride.kt:264
 FN CONFLICTING_INHERITED_MEMBERS compiler/testData/diagnostics/tests/overrides/suspendMismatchOnOverride.kt:408
 FN CONFLICTING_INHERITED_MEMBERS compiler/testData/diagnostics/testsWithStdLib/coroutines/mixingSuspendability.kt:129
@@ -17,6 +22,7 @@ FN DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE compiler/testData/diagnostics/tests
 FN DEPRECATION compiler/testData/diagnostics/tests/testWithModifiedMockJdk/notConsideredMethod.kt:399
 FN DEPRECATION compiler/testData/diagnostics/tests/testsWithJava21/globalExtensionForHiddenInDeclaringMethod.kt:208
 FN DEPRECATION compiler/testData/diagnostics/tests/testsWithJava21/memberExtensionForHiddenInDeclaringMethod.kt:264
+FN DEPRECATION compiler/testData/diagnostics/testsWithStdLib/incorrectDeprecation.kt:137
 FN DEPRECATION_ERROR compiler/testData/diagnostics/testsWithStdLib/targetedBuiltIns/blackListed.kt:327
 FN DEPRECATION_ERROR compiler/testData/diagnostics/testsWithStdLib/targetedBuiltIns/blackListed.kt:503
 FN ERROR_SUPPRESSION compiler/testData/diagnostics/tests/suppressExposedPropertyTypeInConstructor.kt:121
@@ -33,8 +39,10 @@ FN FUNCTION_CALL_EXPECTED compiler/testData/diagnostics/tests/problems/invalidCo
 FN FUNCTION_CALL_EXPECTED compiler/testData/diagnostics/tests/regressions/kt10843.kt:105
 FN FUNCTION_CALL_EXPECTED compiler/testData/diagnostics/tests/testsWithJava17/newListMethods.kt:456
 FN FUNCTION_CALL_EXPECTED compiler/testData/diagnostics/tests/testsWithJava17/newListMethods.kt:498
+FN FUNCTION_CALL_EXPECTED compiler/testData/diagnostics/testsWithStdLib/incorrectDeprecation.kt:137
 FN ILLEGAL_DECLARATION_IN_WHEN_SUBJECT compiler/testData/diagnostics/tests/destructuring/destructuringInWhenSubject.kt:114
 FN ILLEGAL_DECLARATION_IN_WHEN_SUBJECT compiler/testData/diagnostics/tests/destructuring/destructuringInWhenSubject.kt:276
+FN INAPPLICABLE_JVM_FIELD compiler/testData/diagnostics/testsWithStdLib/annotations/jvmField/jvmFieldApplicability_1_6.kt:1292
 FN INCORRECT_LEFT_COMPONENT_OF_INTERSECTION compiler/testData/diagnostics/tests/explicitDefinitelyNotNullableViaIntersection/notApplicable.kt:422
 FN INCORRECT_LEFT_COMPONENT_OF_INTERSECTION compiler/testData/diagnostics/tests/explicitDefinitelyNotNullableViaIntersection/notApplicable.kt:465
 FN INCORRECT_LEFT_COMPONENT_OF_INTERSECTION compiler/testData/diagnostics/tests/explicitDefinitelyNotNullableViaIntersection/notApplicable.kt:70
@@ -71,6 +79,8 @@ FN NO_CONSTRUCTOR compiler/testData/diagnostics/tests/diagnostics/supertypeIniti
 FN NO_CONSTRUCTOR compiler/testData/diagnostics/tests/traitWithRequired/traitSupertypeList.kt:159
 FN NO_ELSE_IN_WHEN compiler/testData/diagnostics/tests/sealed/sealedJavaClassEnabled.kt:123
 FN NO_ELSE_IN_WHEN compiler/testData/diagnostics/tests/sealed/sealedJavaClassEnabled.kt:44
+FN NO_SET_METHOD compiler/testData/diagnostics/tests/inference/pcla/regresssions/exponentialErrorsInCSInitial.kt:650
+FN NO_SET_METHOD compiler/testData/diagnostics/tests/inference/pcla/regresssions/exponentialErrorsInCSInitial.kt:696
 FN NO_TAIL_CALLS_FOUND compiler/testData/diagnostics/tests/contextParameters/diagnostics/anonymousFunctionsWithModifiers.kt:194
 FN NO_TAIL_CALLS_FOUND compiler/testData/diagnostics/tests/modifiers/anonymousFunctionWithModifiersInStatementPosition.kt:68
 FN NULL_FOR_NONNULL_TYPE compiler/testData/diagnostics/tests/functionLiterals/return/kt66534.kt:1456
@@ -93,6 +103,8 @@ FN OTHER_ERROR compiler/testData/diagnostics/tests/inference/underscoredTypeArgu
 FN OTHER_ERROR compiler/testData/diagnostics/tests/inference/underscoredTypeArgumentInErroneousCall.kt:149
 FN OTHER_ERROR compiler/testData/diagnostics/tests/innerClasses/inCallableReferenceLHS/genericWithUnderscoreArgument.kt:435
 FN OVERRIDE_CANNOT_BE_STATIC compiler/testData/diagnostics/testsWithStdLib/annotations/jvmStatic/property.kt:721
+FN PLATFORM_CLASS_MAPPED_TO_KOTLIN compiler/testData/diagnostics/tests/contextParameters/declarationAndUsages/parameterType.kt:966
+FN PLATFORM_CLASS_MAPPED_TO_KOTLIN compiler/testData/diagnostics/tests/delegation/DelegationToJavaIface.kt:136
 FN REDECLARATION compiler/testData/diagnostics/tests/contextParameters/declarationAndUsages/nameClashes.kt:273
 FN REDECLARATION compiler/testData/diagnostics/tests/contextParameters/declarationAndUsages/nameClashes.kt:284
 FN REDUNDANT_EXPLICIT_BACKING_FIELD compiler/testData/diagnostics/testsWithStdLib/properties/backingField/explicitFieldWithFunctionTypeWithReceiver.kt:128
@@ -152,10 +164,12 @@ FN UNSUPPORTED_CONTEXTUAL_DECLARATION_CALL compiler/testData/diagnostics/tests/c
 FN UNSUPPORTED_CONTEXTUAL_DECLARATION_CALL compiler/testData/diagnostics/tests/contextParameters/invokeWithReceiverAgainstContextFunctionTypeContextDisabled.kt:145
 FN UNSUPPORTED_CONTEXTUAL_DECLARATION_CALL compiler/testData/diagnostics/tests/contextParameters/invokeWithReceiverAgainstContextFunctionTypeContextDisabled.kt:201
 FN UNSUPPORTED_CONTEXTUAL_DECLARATION_CALL compiler/testData/diagnostics/tests/contextParameters/invokeWithReceiverAgainstContextFunctionTypeContextDisabled.kt:229
+FN UPPER_BOUND_VIOLATED_DEPRECATION_WARNING compiler/testData/diagnostics/tests/inference/pcla/issues/kt51148.kt:86
 FN USAGE_IS_NOT_INLINABLE compiler/testData/diagnostics/tests/contracts/pos/14UserDefined.kt:1277
 FN USAGE_IS_NOT_INLINABLE compiler/testData/diagnostics/tests/contracts/pos/14UserDefined.kt:1445
 FN VARIABLE_EXPECTED compiler/testData/diagnostics/tests/j+k/deprecations/javaWithHiddenDeprecation.kt:96
 FN VARIABLE_EXPECTED compiler/testData/diagnostics/tests/resolve/noCandidates/resolvedToClassifier.kt:376
+FN WRONG_ANNOTATION_TARGET compiler/testData/diagnostics/tests/incompleteCode/classesAndPropertiesAsExpressions.kt:155
 FP CONST_VAL_WITH_NON_CONST_INITIALIZER compiler/testData/diagnostics/tests/modifiers/const/kt57802.kt:153
 FP DEPRECATION compiler/testData/diagnostics/tests/testsWithJava17/newListMethods.kt:120
 FP DEPRECATION compiler/testData/diagnostics/tests/testsWithJava17/newListMethods.kt:160

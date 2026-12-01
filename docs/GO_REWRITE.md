@@ -106,6 +106,15 @@ byte for byte. Without the flag, the Go port behaves like kotlinc.
 | R82 | Repeated type annotations of an anonymous function's return type are not checked | FirAnnotationChecker on anonymous functions too | `TestConformanceFixCases` |
 | R83 | The arguments of a file annotation with an invisible or unresolved class are not checked | The checkers visit the original argument list when no arguments were mapped; an unresolved annotation keeps its transformed arguments | `TestConformanceFixCases`; pinned (`javaAnnotationAndJavaClassWithIt.kt`) |
 | R84 | A protected nested class is visible in the supertypes of any class | SupertypeComputationSession.supertypesSupplier: a class whose supertypes are not computed yet has none, so it is no subclass (INVISIBLE_REFERENCE) | `TestConformanceFixCases` |
+| R85 | `this` bound to a receiver whose type is an error type has no diagnostic; a lambda's receiver type ref is checked with the type of the final function type | transformQualifiedAccessExpression copies the error type's diagnostic to the this reference (CANNOT_INFER_RECEIVER_PARAMETER_TYPE / CANNOT_INFER_PARAMETER_TYPE on `this`); the receiver type ref keeps the type the lambda was analyzed with (only substituted by the results writer), so a PCLA lambda reports CANNOT_INFER_RECEIVER_PARAMETER_TYPE, not the later uninferred type parameter | `TestConformanceFixCases`, `TestThisOfUninferredLambdaReceiver`, `TestPclaTypeVariableReceiver`, `TestFixedConformanceLines` |
+| R86 | A candidate's constraint system is created with the candidate, so a PCLA candidate yields at argument mapping on the errors of the shared system | Candidate.system is lazy: the session's base storage is asked on first use, and isSuccessful ignores the system until then (a type-variable receiver reaches TypeVariablesInExplicitReceivers: UNRESOLVED_REFERENCE_WRONG_RECEIVER, NO_SET_METHOD) | `TestPclaTypeVariableReceiver`, `TestFixedConformanceLines` |
+| R87 | Type refs shared with the class's super type ref, and the resolved type refs of lambda receivers and untyped lambda parameters, are not checked | The type-ref checkers also visit a delegate field's returnTypeRef and an implicit super call's constructedTypeRef (both the super type ref) and the LambdaReceiver / ImplicitReturnTypeOfLambdaValueParameter type refs resolution creates | `TestConformanceFixCases`, `TestFixedConformanceLines`; pinned (`it_in_lambda_with_receiver.kt`) |
+| R88 | A named function in expression position (the nonExpressionElement of an error expression) is not walked for body diagnostics | Walk visits the declaration of an error expression like FirErrorExpression.acceptChildren | `TestConformanceFixCases`; pinned (`FunctionExpressions.kt` and 4 more) |
+| R89 | FirDeprecationChecker skips references resolved with an error | `calleeReference.resolved` includes FirResolvedErrorReference: DEPRECATION on FUNCTION_CALL_EXPECTED, INVISIBLE_REFERENCE, ... references | `TestConformanceFixCases`; pinned (`specializedMap.kt`, `deprecatedError.kt`) |
+| R90 | `@field:JvmField` and `@delegate:JvmField` are not checked by FirJvmFieldApplicabilityChecker | The checker reads the backing field's annotations, which hold the `@field:` and `@delegate:` ones | `TestConformanceFixCases` |
+| R91 | The call upper bound check skips a call with fewer type arguments than type parameters | computeTypeArguments: the parameters past the written arguments get the inferred types (implicit, on the callee) | `TestFixedConformanceLines` (`kt51148.kt`) |
+| R92 | The annotations of a local type alias are not resolved | transformTypeAlias resolves the annotations of a local type alias, its type parameters and expanded type | `TestConformanceFixCases` |
+| R93 | The checkers skip the arguments of an error call that are mapped to no parameter | FirResolvedArgumentListForErrorCall keeps them in `arguments` (CAST_NEVER_SUCCEEDS in a TOO_MANY_ARGUMENTS argument) | `TestConformanceFixCases`; pinned (`nestedStdlibOverloads.kt`) |
 
 Upstream check: `TestPSITestData` compares the Go tree with kotlinc's dumps for every file of
 `compiler/psi/psi-impl/testData/psi`. Go matches **680/680** (R3 normalized). The Rust ktrs
@@ -1760,6 +1769,54 @@ diagnostic tests compile dependency modules was not settled), and the delegate i
 
 Speed: cold `ktrs check` of the pilot, before / after: 0.80 / 0.79 s. Full `ktrs check`
 identical to the Rust ktrs on 6/6 public projects.
+
+## Phase 11, part 7 result: FN 31 -> 16
+
+| | FP | FN | Missed-error tests |
+|---|---|---|---|
+| Part 6 | 6 | 31 | 4 |
+| After | 6 | 16 | 4 |
+
+Nine kotlinc-following fixes (R85-R93; cases in `TestConformanceFixCases`, body tests for the
+factories the conformance suite does not score, and the fixed lines of `TestFixedConformanceLines`,
+each failing without its fix): error-typed `this` receivers, lazy candidate systems, type refs
+shared with super type refs and created for lambdas, named functions in expression position,
+deprecation on error references, `@field:`/`@delegate:` JvmField, wrong numbers of type
+arguments in the upper bound check, local type alias annotations, unmapped arguments of error
+calls. The `CANNOT_INFER_RECEIVER_PARAMETER_TYPE`, `PLATFORM_CLASS_MAPPED_TO_KOTLIN`,
+`NO_SET_METHOD` and `incorrectDeprecation.kt` items of part 6 are gone. The oracle pins name the
+fixes where Go now differs from the Rust ktrs. Conformance crash reasons are printed with
+`KTRS_CONFORMANCE_DUMP`, and checker panics keep the goroutine's stack.
+
+Remaining FN (16), each investigated: `dynamic` scope members (`withInvisibleSynthesized.kt`, with
+its 3 FP; no FirDynamicScope in the port), the delegate inference cases (`withInvokes.kt`: the
+getValue property's invoke under a provideDelegate; KT-61077, below), Java overrides of
+implicitly typed Kotlin members (`kjkImplicitReturnType.kt` x2: deferred enhancement), the
+ExplicitTypeArgumentIfMadeFlexibleSynthetically type attribute (`wrongNullability.kt`), the
+annotation copy of a val/var parameter kept on both parameter and property
+(`RecursivelyIncorrectlyAnnotatedParameter.kt`), a positional argument after named ones of a Java
+annotation (`valueArrayAndOtherDefault.kt`), a non-local return out of a statement-level
+`suspend {}` lambda (`returnLabelForBuiltInSuspendAfter.kt`), the SYNTAX placement at the end of
+`invalidCode.kt` (x2, with the 2 FP), the comma-range and ClassId-identity limits of part 5, the
+binary-module test below.
+
+Missed-error tests (4). Three need binary module dependencies, and that is settled now: the
+runner of the `.kt` files of `diagnostics/tests` is `AbstractPhasedJvmDiagnosticLightTreeTest` /
+`...PsiTest` (`TestGeneratorForFirAnalysisTests`), set up by
+`setupJvmPipelineStepsWithoutCompilationErrorHandlers`, whose global defaults are
+`dependencyKind = DependencyKind.Binary`: every dependency module is compiled through the JVM
+backend and read from class files. Only the latest-LV runners use `DependencyKind.Source`
+(`baseFirDiagnosticTestConfiguration`), hence the `.latestLV.kt` variants with
+`LATEST_LV_DIFFERENCE` (e.g. `missingTypeOfParameterInFakeOverride_2.latestLV.kt` expects no
+error). The Go harness gives all modules one classpath and source dependencies; reproducing the
+runner needs per-module classpaths and the library modules of the ~250 multi-module tests
+compiled by kotlinc 2.4.21 (a test-environment step like R78), so it is left as the next item.
+The fourth, `successfulProvideDelegateLeadsToRedGetValue.kt` (KT-61077): kotlinc's `getValue`
+candidate fails after a successful provideDelegate for any declared property type (`Int`,
+`String`), Go's only without one; not found yet.
+
+Speed: cold `ktrs check` of the pilot 0.79 s (unchanged). Full `ktrs check` identical to the Rust
+ktrs on 6/6 public projects.
 
 ## Phase 5 (next): name resolution, type checker, and R3
 
