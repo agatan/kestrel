@@ -10,6 +10,7 @@ import (
 	"github.com/agatan/ktrs/go/internal/resolve/towerdata"
 	"github.com/agatan/ktrs/go/internal/sema"
 	ts "github.com/agatan/ktrs/go/internal/sema/typesystem"
+	"slices"
 )
 
 func backingFieldOf(sym sema.CallableSymbol) sema.CallableSymbol {
@@ -519,11 +520,30 @@ func (b *Transformer) provideDelegateInSessionIfSuccessful(provideDelegateCall, 
 				panic("body: provideDelegate outside a delegate session")
 			}
 			b.SetTy(call, b.InferenceSession.Delegate.ProvideDelegateResultType(c, ty))
+			b.detachImplicitInvokeOfProvideDelegate(call, delegate)
 			return call
 		}
 	}
 	b.Diagnostics = b.Diagnostics[:diagnostics]
 	return 0
+}
+
+// detachImplicitInvokeOfProvideDelegate: resolveCallAndSelectCandidate turns a call resolved to
+// `receiver.invoke(...)` into a copy (copyAsImplicitInvokeCall), which the delegate session
+// completes, while getResolvedProvideDelegateIfSuccessful keeps the original provideDelegate
+// call: its explicit receiver stays the delegate, its callee the reference with the candidate,
+// and it gets no receivers (so no NOT_FUNCTION_AS_OPERATOR on a provideDelegate property).
+func (b *Transformer) detachImplicitInvokeOfProvideDelegate(call, delegate sema.ExprId) {
+	k, ok := b.Kind(call).(*hir.Call)
+	if !ok || !k.IsImplicitInvoke {
+		return
+	}
+	invoke := *k
+	invoke.Arguments = slices.Clone(k.Arguments)
+	detached := b.Alloc(b.E(call).Source, &invoke, b.Ty(call))
+	b.InferenceSession.Delegate.RetargetPartiallyResolvedCall(b.Xref(call), b.Xref(detached))
+	k.ExplicitReceiver = delegate
+	k.IsImplicitInvoke = false
 }
 
 // transformFileDelegatedProperty: file properties own several arenas; keep all of them private

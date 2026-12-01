@@ -193,6 +193,7 @@ FP INVISIBLE_REFERENCE compiler/testData/diagnostics/tests/dynamicTypes/withInvi
 FP LESS_VISIBLE_TYPE_ACCESS_IN_INLINE_ERROR compiler/testData/diagnostics/tests/inline/exposingPackagePrivateTypeInInternal.kt:225
 FP NAMED_ARGUMENTS_NOT_ALLOWED compiler/testData/diagnostics/tests/dynamicTypes/withInvisibleSynthesized.kt:123
 FP NAMED_ARGUMENTS_NOT_ALLOWED compiler/testData/diagnostics/tests/dynamicTypes/withInvisibleSynthesized.kt:98
+FP NOT_FUNCTION_AS_OPERATOR compiler/testData/diagnostics/tests/delegatedProperty/withInvokes.kt:396
 FP RETURN_TYPE_MISMATCH compiler/testData/diagnostics/tests/functionLiterals/return/kt66534.kt:1100
 FP RETURN_TYPE_MISMATCH compiler/testData/diagnostics/tests/functionLiterals/return/kt66534.kt:2138
 FP RETURN_TYPE_MISMATCH compiler/testData/diagnostics/tests/functionLiterals/return/kt66534.kt:2219

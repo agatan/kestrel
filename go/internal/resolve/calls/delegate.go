@@ -134,6 +134,18 @@ func (d *DelegateSession) ProcessPartiallyResolvedCall(call ExprRef, c *Candidat
 	d.current.ReplaceContentWith(c.System().CurrentStorage())
 }
 
+// RetargetPartiallyResolvedCall: the partially resolved call registered as from is completed as
+// to (the copy of an implicit invoke call; see FirCallResolver.resolveCallAndSelectCandidate).
+func (d *DelegateSession) RetargetPartiallyResolvedCall(from, to ExprRef) {
+	for i := range d.partiallyResolvedCalls {
+		if d.partiallyResolvedCalls[i].expr == from {
+			d.partiallyResolvedCalls[i].expr = to
+			return
+		}
+	}
+	panic("calls: no partially resolved call to retarget")
+}
+
 // ProvideDelegateResultType is getResolvedProvideDelegateIfSuccessful /
 // findResultTypeForInnerVariableIfNeeded: expose the result's member scope without fixing a
 // variable to a type that still contains outer variables.

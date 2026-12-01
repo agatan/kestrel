@@ -804,6 +804,25 @@ fun test(d: <!UNSUPPORTED!>dynamic<!>) {
     }<!>
 }
 `,
+		// R101: a provideDelegate resolved to `receiver.invoke` is completed as a copy; the
+		// original call kept as the delegate has no receivers (no NOT_FUNCTION_AS_OPERATOR).
+		"provideDelegateInvoke.kt": `import kotlin.reflect.KProperty
+interface A<T1>
+interface B<T2>
+class C<T3> { operator fun getValue(x: Any?, p: KProperty<*>): String = "" }
+
+val <X1> A<X1>.provideDelegate: B<X1> get() = TODO()
+operator fun <X2> B<X2>.invoke(x: Any?, y: Any?): C<X2> = TODO()
+
+class E { operator fun getValue(x: Any?, p: KProperty<*>): String = "" }
+val provideDelegate: E.(Any?, Any?) -> E = { _, _ -> this }
+fun foo(a: A<String>, e: E) {
+    val x1 by a
+    x1.length
+    val z by e
+    z.length
+}
+`,
 		// R96 review: a non-root delegate session (the delegate uses buildList's variable) writes
 		// the getValue property candidate to its receiver access, not over the invoke call.
 		"nonRootDelegateInvoke.kt": `// WITH_STDLIB
