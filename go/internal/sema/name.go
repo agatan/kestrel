@@ -253,10 +253,12 @@ func (f FqName) StartsWith(prefix FqName) bool {
 
 // Concat appends the segments of rel.
 func (f FqName) Concat(rel FqName) FqName {
-	for _, s := range rel.Segments() {
-		f = f.Child(s)
+	// Along rel's parent chain (no segment slice).
+	if rel.IsRoot() {
+		return f
 	}
-	return f
+	parent, _ := rel.Parent()
+	return f.Concat(parent).Child(rel.ShortName())
 }
 
 func (f FqName) String() string { return f.text(&fqNames.Get(uint32(f)).text, ".") }

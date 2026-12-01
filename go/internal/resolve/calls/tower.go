@@ -223,6 +223,9 @@ type towerTask struct {
 	names                   *towerDataElementsForName
 	emptyScopes             []scopeKey
 	emptyImplicitReceivers  []uint32
+	// emptyScopesBuf and emptyReceiversBuf back the two lists while they are short.
+	emptyScopesBuf    [4]scopeKey
+	emptyReceiversBuf [4]uint32
 	// started: the task ran before (it is queued again right before a level whose requestGroup
 	// already happened); a fresh task requests the group of its first level like any other.
 	started bool
@@ -337,6 +340,7 @@ var stepStacks = sync.Pool{New: func() any { return new([]step) }}
 
 // release returns the step stacks of the resolution's tasks (cleared: steps hold pointers).
 func (r *towerResolver) release() {
+	r.ctx.releaseCollectors()
 	for _, t := range r.tasks {
 		steps := t.steps[:cap(t.steps)]
 		clear(steps)
@@ -484,6 +488,7 @@ func (r *towerResolver) onSuccessfulLevel(t *towerTask, group TowerGroup) {
 
 func (r *towerResolver) newTask(collector *CandidateCollector, factory *CandidateFactory, name sema.Name) *towerTask {
 	t := &towerTask{collector: collector, factory: factory, names: newTowerDataElementsForName(name, r.ctx.h.TowerDataContext())}
+	t.emptyScopes, t.emptyImplicitReceivers = t.emptyScopesBuf[:0], t.emptyReceiversBuf[:0]
 	t.stepsBuf = stepStacks.Get().(*[]step)
 	t.steps = (*t.stepsBuf)[:0]
 	r.tasks = append(r.tasks, t)

@@ -6,6 +6,7 @@ package calls
 
 import (
 	"fmt"
+	"sync"
 
 	"github.com/agatan/ktrs/go/internal/hir"
 	"github.com/agatan/ktrs/go/internal/resolve/inference"
@@ -235,13 +236,20 @@ type importedCallable struct {
 }
 
 // callableCollector collects the callables of tower scopes; its processors are created once
-// per resolution (a func value passed to a scope escapes).
+// per collector (a func value passed to a scope escapes), and collectors are pooled.
 type callableCollector struct {
 	out       []importedCallable
 	functions bool
 	add       func(sema.CallableSymbol)
 	addFrom   func(sema.CallableSymbol, sema.ClassSymbol)
+	// owner, ownerSub: the first class (and its substitutor) found by findOwner.
+	owner     sema.ClassSymbol
+	ownerSub  *memberscope.Substitutor
+	findOwner func(memberscope.ClassifierSymbol, *memberscope.Substitutor)
 }
+
+// callableCollectors are the collectors of finished resolutions (towerResolver.release).
+var callableCollectors = sync.Pool{New: func() any { return newCallableCollector() }}
 
 func newCallableCollector() *callableCollector {
 	c := &callableCollector{}
@@ -249,6 +257,11 @@ func newCallableCollector() *callableCollector {
 	c.addFrom = func(s sema.CallableSymbol, from sema.ClassSymbol) {
 		if (c.functions && isFunctionSymbol(s)) || (!c.functions && isVariableSymbol(s)) {
 			c.out = append(c.out, importedCallable{s, from})
+		}
+	}
+	c.findOwner = func(cl memberscope.ClassifierSymbol, sub *memberscope.Substitutor) {
+		if c.owner == 0 && cl.Class != 0 {
+			c.owner, c.ownerSub = cl.Class, sub
 		}
 	}
 	return c
@@ -259,7 +272,7 @@ func newCallableCollector() *callableCollector {
 func (t *towerContext) collector(functions bool) *callableCollector {
 	c := t.freeCollector
 	if c == nil {
-		c = newCallableCollector()
+		c = callableCollectors.Get().(*callableCollector)
 	}
 	t.freeCollector = nil
 	c.out, c.functions = c.out[:0], functions
@@ -269,7 +282,20 @@ func (t *towerContext) collector(functions bool) *callableCollector {
 func (t *towerContext) releaseCollector(c *callableCollector) {
 	clear(c.out)
 	c.out = c.out[:0]
+	c.owner, c.ownerSub = 0, nil
+	if t.freeCollector != nil {
+		callableCollectors.Put(c)
+		return
+	}
 	t.freeCollector = c
+}
+
+// releaseCollectors returns the context's free collector to the pool (the resolution ended).
+func (t *towerContext) releaseCollectors() {
+	if t.freeCollector != nil {
+		callableCollectors.Put(t.freeCollector)
+		t.freeCollector = nil
+	}
 }
 
 // towerScopeCallables collects the callables of a tower scope (functions or properties) with the
@@ -570,13 +596,10 @@ func collectMembers(c *callableCollector, ss *memberscope.ScopeSession, scope me
 	if c.functions {
 		// processFunctionsAndConstructorsByName(info, ConstructorFilter.OnlyInner): inner class
 		// constructors through the member scope.
-		var owner sema.ClassSymbol
-		var ownerSub *memberscope.Substitutor
-		scope.ProcessClassifiersByNameWithSubstitution(name, func(cl memberscope.ClassifierSymbol, sub *memberscope.Substitutor) {
-			if owner == 0 && cl.Class != 0 {
-				owner, ownerSub = cl.Class, sub
-			}
-		})
+		c.owner, c.ownerSub = 0, nil
+		scope.ProcessClassifiersByNameWithSubstitution(name, c.findOwner)
+		owner, ownerSub := c.owner, c.ownerSub
+		c.owner, c.ownerSub = 0, nil
 		if owner != 0 && isInnerClass(owner) {
 			ss.ScopeForClass(owner, ownerSub, owner.ClassId()).ProcessDeclaredConstructors(c.add)
 		}
