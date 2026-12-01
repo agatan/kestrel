@@ -421,7 +421,8 @@ type Candidate struct {
 	// GivenExtensionReceiver (nil: none).
 	GivenExtensionReceiver *Atom
 	ExplicitReceiverKind   ExplicitReceiverKind
-	baseSystem             *inference.System
+	baseStorage            *inference.Storage
+	systemArena            *inference.Arena
 	system                 *inference.System
 	// sessionHost, when set, is the host whose inference session the system asks for
 	// baseConstraintStorageForCandidate when it is created (sessionBase); sessionWithPCLA: a
@@ -471,11 +472,14 @@ type Candidate struct {
 
 // CandidateInit are the constructor arguments of a Candidate.
 type CandidateInit struct {
-	Symbol                                  CandidateSymbol
-	DispatchReceiver                        *Atom
-	GivenExtensionReceiver                  *Atom
-	ExplicitReceiverKind                    ExplicitReceiverKind
-	BaseSystem                              *inference.System
+	Symbol                 CandidateSymbol
+	DispatchReceiver       *Atom
+	GivenExtensionReceiver *Atom
+	ExplicitReceiverKind   ExplicitReceiverKind
+	// BaseStorage is the frozen storage of the factory's base system; Arena is where the
+	// candidate's system is created.
+	BaseStorage                             *inference.Storage
+	Arena                                   *inference.Arena
 	CallInfo                                *CallInfo
 	OriginScope                             OriginScope
 	IsFromCompanionObjectTypeScope          bool
@@ -486,7 +490,7 @@ type CandidateInit struct {
 func NewCandidate(a *Arena, in CandidateInit) *Candidate {
 	c := a.candidate()
 	*c = Candidate{symbol: in.Symbol, dispatchReceiver: in.DispatchReceiver, GivenExtensionReceiver: in.GivenExtensionReceiver,
-		chosenExtensionReceiver: in.GivenExtensionReceiver, ExplicitReceiverKind: in.ExplicitReceiverKind, baseSystem: in.BaseSystem,
+		chosenExtensionReceiver: in.GivenExtensionReceiver, ExplicitReceiverKind: in.ExplicitReceiverKind, baseStorage: in.BaseStorage, systemArena: in.Arena,
 		CallInfo: in.CallInfo, OriginScope: in.OriginScope, IsFromCompanionObjectTypeScope: in.IsFromCompanionObjectTypeScope,
 		IsFromOriginalTypeInPresenceOfSmartCast: in.IsFromOriginalTypeInPresenceOfSmartCast, Session: in.Session,
 		lowestApplicability: inference.Resolved, ExpectedContextParameterCountForInvoke: -1}
@@ -506,16 +510,12 @@ func (c *Candidate) System() *inference.System {
 		// is asked for its base storage then.
 		base := c.sessionBase()
 		c.sessionHost = nil
-		var arena *inference.Arena
-		if c.baseSystem != nil {
-			arena = c.baseSystem.Arena()
-		}
-		s := c.Session.Inference.NewSystem(arena)
+		s := c.Session.Inference.NewSystem(c.systemArena)
 		if base != nil {
 			s.SetBaseSystem(base)
-			s.AddOtherSystem(c.baseSystem.CurrentStorage())
+			s.AddOtherSystem(c.baseStorage)
 		} else {
-			s.SetBaseSystem(c.baseSystem.CurrentStorage())
+			s.SetBaseSystem(c.baseStorage)
 		}
 		c.system = s
 	}

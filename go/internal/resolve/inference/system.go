@@ -581,6 +581,14 @@ func (s *System) OuterSystemVariablesPrefixSize() int {
 func (s *System) UsesOuterCS() bool        { return s.storage.UsesOuterCS }
 func (s *System) CurrentStorage() *Storage { return s.storage }
 
+// emptyStorage is the storage of a new, frozen system with nothing added: what the base system
+// of a call without argument subsystems would hold. Read-only (AddOtherSystem only reads the
+// other storage), so it is shared.
+var emptyStorage = Storage{MaxTypeDepthFromInitialConstraints: 1}
+
+// EmptyStorage is the storage of an empty frozen system; it must not be modified.
+func EmptyStorage() *Storage { return &emptyStorage }
+
 // outerTypeVariables is outerTypeVariables (VariableFixationFinder.Context; nil: none).
 func (s *System) outerTypeVariables() map[sema.TypeVarId]struct{} {
 	n := s.storage.OuterSystemVariablesPrefixSize

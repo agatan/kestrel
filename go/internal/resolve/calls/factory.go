@@ -11,41 +11,65 @@ import (
 )
 
 // CandidateFactory is CandidateFactory.
+// CandidateFactory holds the frozen storage of its base system and the arena its candidates'
+// systems are created in.
 type CandidateFactory struct {
-	baseSystem *inference.System
+	base  *inference.Storage
+	arena *inference.Arena
 }
 
 // addSubsystemFromAtom is addSubsystemFromAtom: adds the constraint system of a nested call
 // candidate.
 func addSubsystemFromAtom(s *inference.System, a *Atom) bool {
+	storage, ok := subsystemOfAtom(a)
+	if storage != nil {
+		s.AddOtherSystem(storage)
+	}
+	return ok
+}
+
+// subsystemOfAtom is the storage addSubsystemFromAtom adds (nil: none) and whether the atom is
+// a nested call candidate.
+func subsystemOfAtom(a *Atom) (*inference.Storage, bool) {
 	switch a.Kind {
 	case AtomWithCandidate:
 		storage := a.Candidate.System().AsReadOnlyStorage()
-		if !storage.UsesOuterCS {
-			s.AddOtherSystem(storage)
+		if storage.UsesOuterCS {
+			return nil, true
 		}
-		return true
+		return storage, true
 	case AtomWithSingleChild:
 		if a.SubAtom != nil {
-			return addSubsystemFromAtom(s, a.SubAtom)
+			return subsystemOfAtom(a.SubAtom)
 		}
 	}
-	return false
+	return nil, false
 }
 
 // NewCandidateFactory is CandidateFactory(context, callInfo): the base system contains the
-// systems of the not yet completed argument calls.
+// systems of the not yet completed argument calls. Most calls have none: their base is the
+// shared empty storage instead of a system of their own (freezing an empty system changes
+// nothing).
 func NewCandidateFactory(h Host, info *CallInfo) *CandidateFactory {
 	if info.ContainingCandidateForCollectionLiteral != nil {
 		return candidateFactoryForContainingCall(h, info.ContainingCandidateForCollectionLiteral, info)
 	}
-	s := h.Session().Inference.NewSystem(h.Arena().inference())
+	arena := h.Arena().inference()
+	var s *inference.System
 	for _, a := range info.ArgumentAtoms {
-		addSubsystemFromAtom(s, a)
+		if storage, _ := subsystemOfAtom(a); storage != nil {
+			if s == nil {
+				s = h.Session().Inference.NewSystem(arena)
+			}
+			s.AddOtherSystem(storage)
+		}
 	}
-	s.AsReadOnlyStorage()
+	base := inference.EmptyStorage()
+	if s != nil {
+		base = s.AsReadOnlyStorage()
+	}
 	f := h.Arena().factory()
-	f.baseSystem = s
+	f.base, f.arena = base, arena
 	return f
 }
 
@@ -62,9 +86,8 @@ func candidateFactoryForContainingCall(h Host, containing *Candidate, info *Call
 			addSubsystemFromAtom(s, a)
 		}
 	}
-	s.AsReadOnlyStorage()
 	f := h.Arena().factory()
-	f.baseSystem = s
+	f.base, f.arena = s.AsReadOnlyStorage(), s.Arena()
 	return f
 }
 
@@ -96,7 +119,7 @@ func (f *CandidateFactory) CreateCandidate(h Host, info *CallInfo, symbol Candid
 		fromCompanion = isCandidateFromCompanionObjectTypeScope(h, dispatchReceiver)
 	}
 	result := NewCandidate(h.Arena(), CandidateInit{Symbol: symbol, DispatchReceiver: atomOfExpr(h, dispatchReceiver), GivenExtensionReceiver: atomOfExpr(h, givenExtensionReceiver),
-		ExplicitReceiverKind: explicitReceiverKind, BaseSystem: f.baseSystem, CallInfo: info, OriginScope: scope, IsFromCompanionObjectTypeScope: fromCompanion,
+		ExplicitReceiverKind: explicitReceiverKind, BaseStorage: f.base, Arena: f.arena, CallInfo: info, OriginScope: scope, IsFromCompanionObjectTypeScope: fromCompanion,
 		IsFromOriginalTypeInPresenceOfSmartCast: isFromOriginalTypeInPresenceOfSmartCast, Session: session})
 	if info.CallSite.Kind == SiteCallableReference {
 		if symbol.Kind == SymbolCallable {
@@ -154,7 +177,7 @@ func (f *CandidateFactory) CreateCandidate(h Host, info *CallInfo, symbol Candid
 // baseConstraintStorageForCandidate of the inference session current when the system is created
 // (the lazy Candidate.system reads bodyResolveContext.inferenceSession then).
 func setSessionBase(h Host, f *CandidateFactory, c *Candidate, withPCLA bool) {
-	if f.baseSystem.CurrentStorage().UsesOuterCS {
+	if f.base.UsesOuterCS {
 		return
 	}
 	if c.system != nil {
@@ -201,7 +224,7 @@ func (f *CandidateFactory) CreateErrorCandidate(h Host, info *CallInfo, d *ConeC
 		panic("calls: error candidate for an unexpected call kind")
 	}
 	copied := *info
-	c := NewCandidate(h.Arena(), CandidateInit{Symbol: symbol, BaseSystem: f.baseSystem, CallInfo: &copied, Session: h.Session()})
+	c := NewCandidate(h.Arena(), CandidateInit{Symbol: symbol, BaseStorage: f.base, Arena: f.arena, CallInfo: &copied, Session: h.Session()})
 	kind := sema.ErrorKind{Tag: sema.ErrOther, Text: "error candidate"}
 	if d.IsUnresolvedName() {
 		kind.Tag = sema.ErrCannotBeResolved

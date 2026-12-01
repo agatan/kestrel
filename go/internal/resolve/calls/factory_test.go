@@ -24,7 +24,7 @@ func (h *sessionProbeHost) InferenceSession() *InferenceSession {
 // candidate is.
 func TestCandidateSessionBaseReadsCurrentSession(t *testing.T) {
 	h := &sessionProbeHost{}
-	f := &CandidateFactory{baseSystem: (&inference.Components{}).NewSystem(nil)}
+	f := &CandidateFactory{base: inference.EmptyStorage()}
 	for _, withPCLA := range []bool{true, false} {
 		h.asked = 0
 		c := &Candidate{}
