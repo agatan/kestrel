@@ -138,7 +138,7 @@ func dnnEqualToFlexible(ctx *Context) bool { return ts.Kotlin22.AtMost(ctx.Langu
 
 // returnTypeCompatible is the return type check of OverrideCheckerUtils.checkReturnType.
 func returnTypeCompatible(ctx *Context, member, o sema.CallableSymbol, own sema.TypeId) (bool, bool) {
-	base, ok := o.Data().ReturnType.Get()
+	base, ok := tryCalculateReturnType(ctx, o)
 	if !ok {
 		return true, false
 	}
@@ -149,6 +149,19 @@ func returnTypeCompatible(ctx *Context, member, o sema.CallableSymbol, own sema.
 		return ts.EqualTypes(state, own, base), true
 	}
 	return ts.IsSubtypeOf(state, own, base), true
+}
+
+// tryCalculateReturnType is returnTypeCalculator.tryCalculateReturnType: the return type, or
+// the deferred one of a copy or an enhanced Java member computed now.
+func tryCalculateReturnType(ctx *Context, s sema.CallableSymbol) (sema.TypeId, bool) {
+	if t, ok := s.Data().ReturnType.Get(); ok {
+		return t, true
+	}
+	phase := ctx.Bodies.Phase()
+	if phase == nil {
+		return 0, false
+	}
+	return memberscope.CalculateDeferredForceLazyResolution.ComputeReturnType(phase.ScopeSession(ctx.Session).Env, s)
 }
 
 // checkSuspendOverride is checkSuspend: a suspend mismatch with the overridden members.

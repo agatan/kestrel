@@ -10,9 +10,8 @@ package firjava
 //     they override in that session's use-site scope. The inputs are the unenhanced members'
 //     converted types, which facade.go computes with the conversion modes enhancement uses.
 //
-// Not ported (as in the Rust port): deferred return types of overrides with implicit types,
-// inheritedKtPrivateCls, the must-use status of @CheckReturnValue-like annotations and
-// setEqualityBoundTypeFromOverridden.
+// Not ported (as in the Rust port): inheritedKtPrivateCls, the must-use status of
+// @CheckReturnValue-like annotations and setEqualityBoundTypeFromOverridden.
 
 import (
 	"strings"
@@ -615,11 +614,12 @@ func enhanceMember(session Session, member sema.CallableSymbol, info *MemberInfo
 	}
 
 	isFunction := d.Kind == sema.CallableFunction
-	newReturn, returnWarning := returnType, sema.TypeId(0)
-	if isFunction {
+	// enhanceReturnType: the return type enhanced against the overridden return types get
+	// computes (TypeInSignature.Return / ReturnPossiblyDeferred).
+	enhanceReturnType := func(get func(sema.CallableSymbol) (sema.TypeId, bool)) (sema.TypeId, sema.TypeId) {
 		var overriddenReturns []overriddenType
 		for _, o := range overridden {
-			if t, ok := o.Data().ReturnType.Get(); ok {
+			if t, ok := get(o); ok {
 				var w sema.TypeId
 				if ow := overriddenWarnings(o); ow != nil {
 					w = ow.ReturnType
@@ -631,7 +631,22 @@ func enhanceMember(session Session, member sema.CallableSymbol, info *MemberInfo
 		if predefined != nil {
 			pre = predefined.ReturnTypeInfo
 		}
-		newReturn, returnWarning = enhanceType(parts(newParts(ctx, r, annotations, true, false, ApplicabilityMethodReturnType, defaults, false)), returnType, overriddenReturns, pre)
+		return enhanceType(parts(newParts(ctx, r, annotations, true, false, ApplicabilityMethodReturnType, defaults, false)), returnType, overriddenReturns, pre)
+	}
+	// An overridden member with an implicit (not yet computed) return type defers the return
+	// type (DeferredCallableCopyReturnType "Deferred for Enhancement (Overriddens with Implicit
+	// Types)").
+	deferred := false
+	if isFunction {
+		for _, o := range overridden {
+			if _, ok := o.Data().ReturnType.Get(); !ok {
+				deferred = true
+			}
+		}
+	}
+	newReturn, returnWarning := returnType, sema.TypeId(0)
+	if isFunction && !deferred {
+		newReturn, returnWarning = enhanceReturnType(func(o sema.CallableSymbol) (sema.TypeId, bool) { return o.Data().ReturnType.Get() })
 	}
 
 	// The shape (context parameters, receiver) of the representative overridden member: most
@@ -748,6 +763,10 @@ func enhanceMember(session Session, member sema.CallableSymbol, info *MemberInfo
 	tps = append(tps, newParams...)
 	finalReturn := subst(newReturn)
 	storage := &sema.CallableStorage{Signature: newSig, ReturnType: finalReturn, Annotations: annotations}
+	stored := sema.StoreSignature | sema.StoreReturnType | sema.StoreAnnotations | sema.StoreConstant
+	if deferred {
+		stored &^= sema.StoreReturnType
+	}
 	s := sema.AllocCallable(d.Kind, d.Id, d.Origin, func(nd *sema.CallableData) {
 		nd.DispatchClass = d.DispatchClass
 		nd.DispatchReceiverType = d.DispatchReceiverType
@@ -757,8 +776,21 @@ func enhanceMember(session Session, member sema.CallableSymbol, info *MemberInfo
 			nd.Intersections = append([]sema.CallableSymbol(nil), overridden...)
 		}
 		nd.TypeParameters = tps
-		storage.Bind(nd, sema.StoreSignature|sema.StoreReturnType|sema.StoreAnnotations|sema.StoreConstant)
+		storage.Bind(nd, stored)
 	})
+	if deferred {
+		var once sync.Once
+		var result sema.TypeId
+		deferredEnhancements.Store(s, DeferredEnhancedReturnType(func(get func(sema.CallableSymbol) (sema.TypeId, bool)) sema.TypeId {
+			// The return type enhanced for warnings is not recorded: the warnings are read
+			// without synchronization once the member is created.
+			once.Do(func() {
+				t, _ := enhanceReturnType(get)
+				result = subst(t)
+			})
+			return result
+		}))
+	}
 	for _, p := range newParams {
 		p.Data().Owner.Set(sema.TypeParamOwner{Kind: sema.OwnerCallable, Callable: s})
 	}
@@ -772,12 +804,32 @@ func enhanceMember(session Session, member sema.CallableSymbol, info *MemberInfo
 			}
 		}
 		// Java methods are never suspend: the status the check would read is not needed yet.
-		if operators.IsOperator(ctx, s, dispatch) {
+		isOperator := false
+		if deferred {
+			isOperator = operators.IsOperatorWithReturnType(ctx, s, dispatch, finalReturn)
+		} else {
+			isOperator = operators.IsOperator(ctx, s, dispatch)
+		}
+		if isOperator {
 			st.Flags |= sema.StatusOperator
 		}
 	}
 	s.Data().Status.Set(st)
 	return s, warningsOrNil(anyWarning, warnings), true
+}
+
+// DeferredEnhancedReturnType computes the deferred return type of an enhanced Java member from
+// the return types get computes for the members it overrides (forcing their implicit types).
+type DeferredEnhancedReturnType func(get func(sema.CallableSymbol) (sema.TypeId, bool)) sema.TypeId
+
+var deferredEnhancements sync.Map // sema.CallableSymbol -> DeferredEnhancedReturnType
+
+// DeferredReturnTypeOf is the deferred return type of an enhanced Java member (nil: none).
+func DeferredReturnTypeOf(s sema.CallableSymbol) DeferredEnhancedReturnType {
+	if f, ok := deferredEnhancements.Load(s); ok {
+		return f.(DeferredEnhancedReturnType)
+	}
+	return nil
 }
 
 func warningsOrNil(any bool, w *EnhancementWarnings) *EnhancementWarnings {

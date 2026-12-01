@@ -154,14 +154,21 @@ func isClass(ctx ts.Context, t sema.TypeId, id sema.ClassId) bool {
 // dispatchReceiver (0 for top-level, local and static functions). scope is nil where upstream
 // has no scope session. The diagnostic is set for IllegalSignature.
 func Check(ctx ts.Context, f sema.CallableSymbol, dispatchReceiver sema.TypeId, scope ClassScope) (Result, *Diagnostic) {
+	returnType, ok := f.Data().ReturnType.Get()
+	if !ok {
+		panic("operators: operator check of " + f.Data().Id.Name.String() + " before its return type is resolved")
+	}
+	return checkWithReturnType(ctx, f, dispatchReceiver, scope, returnType)
+}
+
+func checkWithReturnType(ctx ts.Context, f sema.CallableSymbol, dispatchReceiver sema.TypeId, scope ClassScope, returnType sema.TypeId) (Result, *Diagnostic) {
 	d := f.Data()
 	checks := checksFor(d.Id.Name.String())
 	if checks == nil {
 		return IllegalFunctionName, nil
 	}
-	sig, ok1 := d.Signature.Get()
-	returnType, ok2 := d.ReturnType.Get()
-	if !ok1 || !ok2 || sig == nil {
+	sig, ok := d.Signature.Get()
+	if !ok || sig == nil {
 		panic("operators: operator check of " + d.Id.Name.String() + " before its signature is resolved")
 	}
 	params := sig.ValueParameters
@@ -292,6 +299,16 @@ func Check(ctx ts.Context, f sema.CallableSymbol, dispatchReceiver sema.TypeId, 
 		}
 	}
 	return SuccessCheck, nil
+}
+
+// IsOperatorWithReturnType is IsOperator of a function whose return type is deferred, checked
+// with returnType (kotlinc's check reads the implicit type ref of such a function and throws).
+func IsOperatorWithReturnType(ctx ts.Context, f sema.CallableSymbol, dispatchReceiver, returnType sema.TypeId) bool {
+	if f.Kind() != sema.CallableFunction {
+		return false
+	}
+	r, _ := checkWithReturnType(ctx, f, dispatchReceiver, nil, returnType)
+	return r == SuccessCheck
 }
 
 // IsOperator is OperatorFunctionChecks.isOperator(function).isSuccess without scope session.

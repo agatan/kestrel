@@ -9,6 +9,7 @@ package memberscope
 // properties); concurrent calculations compute the same type and the first publication wins.
 
 import (
+	"github.com/agatan/ktrs/go/internal/resolve/firjava"
 	"github.com/agatan/ktrs/go/internal/sema"
 	ts "github.com/agatan/ktrs/go/internal/sema/typesystem"
 )
@@ -19,9 +20,17 @@ type DeferredReturnType struct {
 	Substitutor  *Substitutor
 	Base         sema.CallableSymbol
 	MostSpecific []sema.CallableSymbol
+	// JavaEnhancement is the deferred return type of an enhanced Java member whose overridden
+	// members had implicit types (FirSignatureEnhancement, ReturnPossiblyDeferred).
+	JavaEnhancement firjava.DeferredEnhancedReturnType
 }
 
 func (d *DeferredReturnType) compute(env Env, calc CallableCopyTypeCalculator) (sema.TypeId, bool) {
+	if d.JavaEnhancement != nil {
+		// calc.computeReturnType(member) of each overridden member (an error type when it cannot
+		// be computed: then it is not consulted).
+		return d.JavaEnhancement(func(o sema.CallableSymbol) (sema.TypeId, bool) { return calc.ComputeReturnType(env, o) }), true
+	}
 	if d.MostSpecific != nil {
 		return IntersectReturnTypes(env, d.MostSpecific, func(s sema.CallableSymbol) (sema.TypeId, bool) { return calc.ComputeReturnType(env, s) })
 	}
@@ -60,6 +69,12 @@ func IntersectReturnTypes(env Env, overrides []sema.CallableSymbol, getReturnTyp
 		return 0, false
 	}
 	return ts.IntersectTypes(ctx, substituted, 0), true
+}
+
+// HasDeferredReturnType: s has a deferred return type calculation (deferredCallableCopyReturnType).
+func HasDeferredReturnType(s sema.CallableSymbol) bool {
+	e := CopyExtrasOf(s)
+	return e != nil && e.DeferredReturnType != nil
 }
 
 // CallableCopyTypeCalculator is CallableCopyTypeCalculator.

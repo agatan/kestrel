@@ -1043,8 +1043,25 @@ func (s *JavaClassMembersEnhancementScope) enhance(original sema.CallableSymbol,
 	}
 	if enhanced != original {
 		s.enhancedToOriginal.insertIfAbsent(enhanced, original)
+		registerJavaDeferredReturnType(enhanced)
 	}
 	return enhanced
+}
+
+// registerJavaDeferredReturnType: an enhanced Java member (or the getter of an enhanced
+// synthetic property) whose return type waits for implicit types of overridden members gets its
+// deferredCallableCopyReturnType.
+func registerJavaDeferredReturnType(s sema.CallableSymbol) {
+	if f := firjava.DeferredReturnTypeOf(s); f != nil {
+		registerExtras(s, &DeferredReturnType{JavaEnhancement: f}, &CopySpec{})
+	}
+	if a, ok := SyntheticPropertyAccessors(s); ok && a.Getter != 0 {
+		if f := firjava.DeferredReturnTypeOf(a.Getter); f != nil {
+			registerExtras(a.Getter, &DeferredReturnType{JavaEnhancement: f}, &CopySpec{})
+			// The synthetic property's type is its getter's.
+			registerExtras(s, &DeferredReturnType{JavaEnhancement: f}, &CopySpec{})
+		}
+	}
 }
 
 // ownSyntheticPropertyAccessors are the accessors of a FirJavaOverriddenSyntheticPropertySymbol

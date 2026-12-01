@@ -111,6 +111,7 @@ FN OVERRIDE_CANNOT_BE_STATIC compiler/testData/diagnostics/testsWithStdLib/annot
 FN PLATFORM_CLASS_MAPPED_TO_KOTLIN compiler/testData/diagnostics/tests/contextParameters/declarationAndUsages/parameterType.kt:966
 FN PLATFORM_CLASS_MAPPED_TO_KOTLIN compiler/testData/diagnostics/tests/delegation/DelegationToJavaIface.kt:136
 FN POSITIONED_VALUE_ARGUMENT_FOR_JAVA_ANNOTATION compiler/testData/diagnostics/testsWithStdLib/annotations/annotationParameters/valueArrayAndOtherDefault.kt:398
+FN PROPERTY_TYPE_MISMATCH_ON_OVERRIDE compiler/testData/diagnostics/tests/j+k/kjkImplicitReturnType.kt:254
 FN REDECLARATION compiler/testData/diagnostics/tests/contextParameters/declarationAndUsages/nameClashes.kt:273
 FN REDECLARATION compiler/testData/diagnostics/tests/contextParameters/declarationAndUsages/nameClashes.kt:284
 FN REDUNDANT_EXPLICIT_BACKING_FIELD compiler/testData/diagnostics/testsWithStdLib/properties/backingField/explicitFieldWithFunctionTypeWithReceiver.kt:128
@@ -139,6 +140,7 @@ FN RETURN_TYPE_MISMATCH compiler/testData/diagnostics/tests/samConversions/samCo
 FN RETURN_TYPE_MISMATCH compiler/testData/diagnostics/tests/suspendConversion/suspendAnonymousAsNonSuspend.kt:128
 FN RETURN_TYPE_MISMATCH compiler/testData/diagnostics/testsWithStdLib/coroutines/returnLabelForBuiltInSuspendAfter.kt:600
 FN RETURN_TYPE_MISMATCH compiler/testData/diagnostics/testsWithStdLib/functionLiterals/nullableUnitLiteral.kt:180
+FN RETURN_TYPE_MISMATCH_ON_OVERRIDE compiler/testData/diagnostics/tests/j+k/kjkImplicitReturnType.kt:214
 FN SEALED_CLASS_CONSTRUCTOR_CALL compiler/testData/diagnostics/tests/sealed/sealedJavaClassEnabled.kt:795
 FN SYNTAX compiler/testData/diagnostics/tests/diagnostics/recursiveProblemWithSyntaxError.kt:59
 FN SYNTAX compiler/testData/diagnostics/tests/diagnostics/upperBoundViolated.kt:304

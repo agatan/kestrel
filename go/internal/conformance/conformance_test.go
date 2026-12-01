@@ -804,6 +804,29 @@ fun test(d: <!UNSUPPORTED!>dynamic<!>) {
     }<!>
 }
 `,
+		// R106: a Java member overriding a Kotlin member with an implicit return type is enhanced
+		// with a deferred return type, computed from the overridden types when needed.
+		"javaOverrideOfImplicitType.kt": `// FILE: Java1.java
+public class Java1 extends KotlinClass {
+    @Override
+    public String a() { return "2"; }
+    @Override
+    public String getB() { return "2"; }
+}
+
+// FILE: test.kt
+open class KotlinClass {
+    open fun a() = "1"
+    open val b = "1"
+}
+
+class B : Java1() {
+    override fun a(): <!RETURN_TYPE_MISMATCH_ON_OVERRIDE!>String?<!> = super.a()
+    override val b: <!PROPERTY_TYPE_MISMATCH_ON_OVERRIDE!>String?<!> = super.b
+}
+
+fun u(j: Java1): String = j.a() + j.b
+`,
 		// R105: the property copy of a val parameter annotation is resolved again when kept on
 		// the property (default targets), not when it applies to the parameter only.
 		"parameterPropertyAnnotationCopy.kt": `@Target(AnnotationTarget.VALUE_PARAMETER)

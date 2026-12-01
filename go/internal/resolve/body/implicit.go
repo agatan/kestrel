@@ -152,7 +152,7 @@ func ReturnType(p *Phase, symbol sema.CallableSymbol) sema.TypeId {
 		}
 	}
 	o := d.Origin
-	if memberscope.IsFromSupertypes(symbol) || memberscope.IsDelegated(symbol) {
+	if memberscope.IsFromSupertypes(symbol) || memberscope.IsDelegated(symbol) || memberscope.HasDeferredReturnType(symbol) {
 		session, _ := o.HasSession()
 		if t, ok := memberscope.CalculateDeferredForceLazyResolution.ComputeReturnType(p.ScopeSession(session).Env, symbol); ok {
 			return t
