@@ -82,6 +82,27 @@ type ImplicitValue struct {
 	// scope is the implicitScope of the original type (computed once).
 	scope       memberscope.TypeScope
 	scopeLoaded bool
+	// receiver and typed are the call resolver's values made from v (see Memo, TypedMemo).
+	receiver  any
+	typed     any
+	typedType sema.TypeId
+}
+
+// Memo is f(), made once per value (the call resolver's receiver value of v: v is used by one
+// goroutine at a time, as its implicit scope).
+func (v *ImplicitValue) Memo(f func() any) any {
+	if v.receiver == nil {
+		v.receiver = f()
+	}
+	return v.receiver
+}
+
+// TypedMemo is f(), made again only when the type of v changed (a smart cast).
+func (v *ImplicitValue) TypedMemo(f func() any) any {
+	if v.typed == nil || v.typedType != v.ty {
+		v.typed, v.typedType = f(), v.ty
+	}
+	return v.typed
 }
 
 func newValue(kind ValueKind, bound BoundSymbol, ty sema.TypeId, source sema.Source) *ImplicitValue {

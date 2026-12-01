@@ -33,15 +33,18 @@ type receiverValue struct {
 }
 
 func expressionReceiver(r ExplicitReceiver) *receiverValue { return &receiverValue{Explicit: r} }
+// implicitReceiver is the receiver value of v, made once (receiver values never change).
 func implicitReceiver(v *towerdata.ImplicitValue) *receiverValue {
-	return &receiverValue{Implicit: v}
+	return v.Memo(func() any { return &receiverValue{Implicit: v} }).(*receiverValue)
 }
 
 // atomExpr is receiverExpression.
 func (r *receiverValue) atomExpr() *AtomExpr {
 	switch {
 	case r.Implicit != nil:
-		return &AtomExpr{Kind: AtomExprImplicit, Value: r.Implicit, Type: r.Implicit.Type()}
+		// Shared while the value's type is the same (atoms never change).
+		v := r.Implicit
+		return v.TypedMemo(func() any { return &AtomExpr{Kind: AtomExprImplicit, Value: v, Type: v.Type()} }).(*AtomExpr)
 	case r.Explicit.IsStub:
 		return &AtomExpr{Kind: AtomExprStub, Type: r.Explicit.StubType, Source: r.Explicit.StubSource}
 	}
