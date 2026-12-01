@@ -415,7 +415,6 @@ func checkArguments(h Host, c *Candidate, sink *CheckerSink) bool {
 	mapping := c.ArgumentMapping()
 	arguments := c.Arguments()
 	invokeFromExtensionFunctionType := isInvokeFromExtensionFunctionType(h, c)
-	contradictionAlreadyReported := c.System().HasContradiction() && !AllSuccessful(c.Diagnostics())
 	contextOfInvoke := max(c.ExpectedContextParameterCountForInvoke, 0)
 	sig := c.Signature()
 	for i, a := range arguments {
@@ -439,9 +438,7 @@ func checkArguments(h Host, c *Candidate, sink *CheckerSink) bool {
 	}
 	switch {
 	case c.System().HasContradiction() && len(c.CallInfo.Arguments) != 0:
-		if !contradictionAlreadyReported {
-			return sink.YieldDiagnostic(Diagnostic(DInapplicableCandidate))
-		}
+		return sink.YieldDiagnostic(Diagnostic(DInapplicableCandidate))
 	case shouldHaveLowPriorityDueToSam(h, c):
 		if !h.Session().Supports(ts.DisableCompatibilityModeForNewInference) {
 			sink.ReportDiagnostic(Diagnostic(DLowerPriorityToPreserveCompatibility))

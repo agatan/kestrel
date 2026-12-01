@@ -383,3 +383,21 @@ fun test2(k: Int) {
 		}
 	}
 }
+
+// R107: a contradiction between an explicit type argument and a declared bound makes a call with
+// arguments inapplicable (CheckArguments), also after CreateFreshTypeVariableSubstitutorStage
+// reported it; a call without arguments stays applicable.
+func TestExplicitTypeArgumentBoundContradiction(t *testing.T) {
+	p, phase := resolveSource(t, `
+fun <T : Comparable<T>> kmax(l: Collection<T>): T = TODO()
+fun <T : Comparable<T>> kmax0(): T = TODO()
+
+fun f(l: List<Any>) {
+    kmax<Any>(l)
+    kmax0<Any>()
+}
+`)
+	if n := countFactory(diagnosticFactories(p, phase), "INAPPLICABLE_CANDIDATE"); n != 1 {
+		t.Errorf("INAPPLICABLE_CANDIDATE reported %d times, want 1 (kmax only)", n)
+	}
+}

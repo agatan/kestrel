@@ -804,6 +804,21 @@ fun test(d: <!UNSUPPORTED!>dynamic<!>) {
     }<!>
 }
 `,
+		// R107: CheckArguments yields InapplicableCandidate on a contradiction of the system also
+		// when CreateFreshTypeVariableSubstitutorStage reported it (explicit type argument against a
+		// declared bound), as long as the call has arguments.
+		"explicitTypeArgumentBoundContradiction.kt": `// FULL_JDK
+import java.util.Collections
+
+fun <T : Comparable<T>> kmax(l: Collection<T>): T = TODO()
+fun <T : Comparable<T>> kmax0(): T = TODO()
+
+fun f(l: List<Any>) {
+    <!INAPPLICABLE_CANDIDATE!>kmax<!><<!UPPER_BOUND_VIOLATED!>Any<!>>(l)
+    kmax0<<!UPPER_BOUND_VIOLATED!>Any<!>>()
+    Collections.<!INAPPLICABLE_CANDIDATE!>max<!><<!UPPER_BOUND_VIOLATED!>Any<!>>(l)
+}
+`,
 		// R106: a Java member overriding a Kotlin member with an implicit return type is enhanced
 		// with a deferred return type, computed from the overridden types when needed.
 		"javaOverrideOfImplicitType.kt": `// FILE: Java1.java
