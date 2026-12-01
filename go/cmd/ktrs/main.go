@@ -25,7 +25,7 @@ func run() int {
 			return 2
 		}
 		if err := pprof.StartCPUProfile(f); err != nil {
-			fmt.Fprintf(os.Stderr, "error: KTRS_CPUPROFILE: %v\n", err)
+			fmt.Fprintf(os.Stderr, "error: KTRS_CPUPROFILE: %v\n", errors.Join(err, f.Close()))
 			return 2
 		}
 		defer func() {
@@ -44,7 +44,7 @@ func run() int {
 			return 2
 		}
 		if err := trace.Start(f); err != nil {
-			fmt.Fprintf(os.Stderr, "error: KTRS_TRACE: %v\n", err)
+			fmt.Fprintf(os.Stderr, "error: KTRS_TRACE: %v\n", errors.Join(err, f.Close()))
 			return 2
 		}
 		defer func() {
