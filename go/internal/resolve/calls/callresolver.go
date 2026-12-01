@@ -144,6 +144,10 @@ func collectCandidates(h Host, in *CallInfoInit, force CallKind, hasForce bool) 
 	if len(rejects.candidates) != 0 && !collector.CurrentApplicability.IsSuccess() {
 		rejects.checkInFull(h, collector)
 	}
+	// The rejected candidates and the supertype classes are not needed past this point (the
+	// call info is kept with the results; derived infos keep only the done state).
+	rejects.candidates, rejects.supers = nil, nil
+	info.fastRejects = nil
 	candidates, applicability := reduceCandidates(h, collector)
 	if !h.Session().Supports(ts.EagerLambdaAnalysis) {
 		candidates = reduceCandidatesByLambdaReturnType(h, collector.BestCandidates(), candidates)
