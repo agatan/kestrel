@@ -804,6 +804,21 @@ fun test(d: <!UNSUPPORTED!>dynamic<!>) {
     }<!>
 }
 `,
+		// R96 review: a non-root delegate session (the delegate uses buildList's variable) writes
+		// the getValue property candidate to its receiver access, not over the invoke call.
+		"nonRootDelegateInvoke.kt": `// WITH_STDLIB
+interface C<T3>
+interface D<T4>
+val <X3> C<X3>.getValue: D<X3> get() = TODO()
+operator fun <X4> D<X4>.invoke(x: Any?, y: Any?): X4 = TODO()
+fun <E> mk(l: MutableList<E>): C<E> = TODO()
+
+fun foo() = buildList {
+    add("")
+    val y1 by <!NOT_FUNCTION_AS_OPERATOR!>mk(this)<!>
+    y1.length
+}
+`,
 	}
 	dir := t.TempDir()
 	var files []string

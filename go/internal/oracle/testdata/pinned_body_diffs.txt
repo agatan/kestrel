@@ -193,3 +193,10 @@
 +d <init> pcg.Foo
 +e DelegatedConstructorCall 58:DelegatingConstructorCall kotlin.Unit Constructor:kotlin/Any.Any
 +e DelegatedConstructorCall 66:DelegatingConstructorCall kotlin.Unit Constructor:kotlin/Any.Any
+=== R100 compiler/testData/diagnostics/tests/inference/pcla/fixationOnDemand/scopeNavigation/genericScopeOwner/GenericCallableReference.kt
++e QualifiedAccess 190:ImplicitInvokeCall kotlin.reflect.KFunction1<TypeArgument, kotlin.Unit> LocalVariable:/callable
++e QualifiedAccess 291:ImplicitInvokeCall kotlin.reflect.KFunction1<TypeArgument, ScopeOwner.InnerKlass<TypeArgument, Value>> LocalVariable:/callable
++e QualifiedAccess 87:ImplicitInvokeCall kotlin.reflect.KFunction1<TypeArgument, kotlin.Unit> LocalVariable:/callable
+-e QualifiedAccess 190:ImplicitInvokeCall kotlin.reflect.KFunction1<TypeArgument, kotlin.Unit> cand:callable
+-e QualifiedAccess 291:ImplicitInvokeCall kotlin.reflect.KFunction1<TypeArgument, ScopeOwner.InnerKlass<TypeArgument, Value>> cand:callable
+-e QualifiedAccess 87:ImplicitInvokeCall kotlin.reflect.KFunction1<TypeArgument, kotlin.Unit> cand:callable

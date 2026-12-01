@@ -170,8 +170,10 @@ func (w *resultsWriter) substituteCallResultType(h Host, c *Candidate, t sema.Ty
 	return w.substituteResultType(h, ts.SubstituteOrSelf(overrides, x, initial))
 }
 
-// writeCall writes a completed call and its argument tree.
-func (w *resultsWriter) writeCall(h Host, c *Candidate) {
+// writeCall writes a completed call and its argument tree to target: the expression the
+// candidate was completed as (the receiver access of an implicit invoke shares its call site
+// with the invoke call, so the call site is not always it).
+func (w *resultsWriter) writeCall(h Host, c *Candidate, target ExprRef) {
 	x := h.Session().Ctx
 	resultType := w.substituteCallResultType(h, c, InitialTypeOfCandidate(h, c))
 	// hasAdditionalResolutionErrors: an empty intersection inferred at completion turns the
@@ -240,7 +242,7 @@ func (w *resultsWriter) writeCall(h Host, c *Candidate) {
 		}
 		nested = c.Arguments()
 	}
-	call := &ResolvedCallWrite{Expr: c.CallInfo.CallSite.Expr, Candidate: c, Callee: callee, ResultType: resultType, TypeArguments: typeArguments,
+	call := &ResolvedCallWrite{Expr: target, Candidate: c, Callee: callee, ResultType: resultType, TypeArguments: typeArguments,
 		DispatchReceiver: receiverWriteOf(c.DispatchReceiver()), ExtensionReceiver: receiverWriteOf(c.ChosenExtensionReceiver()), ArgumentMapping: mapping,
 		ArgumentExpectedTypes: expectedTypes, SamConversions: c.SamConversionInfosOfArguments, FunctionConversions: c.ArgumentsWithFunctionKindConversion}
 	if cas, _ := c.ContextArguments(); len(cas) != 0 {
@@ -299,7 +301,11 @@ func (w *resultsWriter) computeTypeArguments(h Host, c *Candidate) []sema.TypeId
 func (w *resultsWriter) writeAtom(h Host, a *Atom, expected sema.TypeId) {
 	switch a.Kind {
 	case AtomWithCandidate:
-		w.writeCall(h, a.Candidate)
+		target := a.Candidate.CallInfo.CallSite.Expr
+		if e, ok := a.Expr.BodyExpr(); ok {
+			target = e
+		}
+		w.writeCall(h, a.Candidate, target)
 	case AtomWithSingleChild, AtomWithPostponedChild:
 		if a.SubAtom != nil {
 			w.writeAtom(h, a.SubAtom, expected)
@@ -416,7 +422,7 @@ func (w *resultsWriter) writePostponed(h Host, p *PostponedAtom) {
 		var call *ResolvedCallWrite
 		if r := p.ResultingReference; r != nil && r.Kind == RefWithCandidate {
 			before := len(w.writes)
-			w.writeCall(h, r.Candidate)
+			w.writeCall(h, r.Candidate, r.Candidate.CallInfo.CallSite.Expr)
 			if w.writes[before].Kind == WriteCall {
 				call = w.writes[before].Call
 			}

@@ -188,22 +188,15 @@ func (d *DelegateSession) CompleteSessionOrPostponeIfNonRoot(h Host) DelegateCom
 	sub := d.parent().BuildCurrentSubstitutor()
 	w := newResultsWriter(sub)
 	for _, c := range roots {
-		start := len(w.writes)
-		w.writeCall(h, c)
-		// Each partially resolved call is written to the expression it was completed as: the
-		// receiver access of an implicit invoke shares its call site with the invoke call.
+		// A partially resolved call is written to the expression it was completed as.
+		target := c.CallInfo.CallSite.Expr
 		for _, p := range d.partiallyResolvedCalls {
-			if p.candidate != c {
-				continue
-			}
-			for i := start; i < len(w.writes); i++ {
-				if wr := &w.writes[i]; wr.Kind == WriteCall && wr.Call.Candidate == c && wr.Call.Expr != p.expr {
-					call := *wr.Call
-					call.Expr = p.expr
-					wr.Call, wr.Expr = &call, p.expr
-				}
+			if p.candidate == c {
+				target = p.expr
+				break
 			}
 		}
+		w.writeCall(h, c, target)
 	}
 	return DelegateCompletion{Writes: w.writes, Substitutor: sub}
 }

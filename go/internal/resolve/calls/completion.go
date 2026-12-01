@@ -154,7 +154,7 @@ func CompleteCall(h Host, call ExprRef, c *Candidate, mode *Mode) CompletionResu
 			sub = s.BuildCurrentSubstitutor()
 		}
 		w := newResultsWriter(sub)
-		w.writeCall(h, c)
+		w.writeCall(h, c, c.CallInfo.CallSite.Expr)
 		return CompletionResult{Mode: m, ResultType: w.finalTypeOfCall(h, c, initial), Writes: w.writes}
 	}
 	// processPartiallyResolvedCall: the type with the current substitutor.
