@@ -94,7 +94,7 @@ func newTowerDataElementsForName(name sema.Name, c *towerdata.Context) *towerDat
 	last := len(base) - 1
 	for i := last; i >= 0; i-- {
 		if base[i].MayContainName(name) {
-			n.locals = append(n.locals, localScopeAt{last - i, towerdata.Scope{Kind: towerdata.LocalScopeKind, Local: base[i]}})
+			n.locals = append(n.locals, localScopeAt{last - i, towerdata.Scope{Kind: towerdata.LocalScopeKind, Local: &base[i]}})
 		}
 	}
 	return n

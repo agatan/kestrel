@@ -150,7 +150,8 @@ func (r *sigReader) parseParameterizedClassRefSignature(depth int) (rawType, err
 	if depth > maxSignatureDepth {
 		return rawType{}, r.error("nesting too deep")
 	}
-	var name strings.Builder
+	var buf [96]byte
+	name := buf[:0]
 	var groups [][]rawType
 	r.next()
 	for !r.done() && !r.is(';') {
@@ -170,7 +171,7 @@ func (r *sigReader) parseParameterizedClassRefSignature(depth int) (rawType, err
 			}
 			groups = append(groups, group)
 		} else if c != ' ' {
-			name.WriteByte(c)
+			name = append(name, c)
 		}
 		r.next()
 	}
@@ -178,7 +179,7 @@ func (r *sigReader) parseParameterizedClassRefSignature(depth int) (rawType, err
 		return rawType{}, r.error("unterminated class type")
 	}
 	r.next()
-	t := rawType{Kind: rawClass, Name: strings.ReplaceAll(name.String(), ".", "$")}
+	t := rawType{Kind: rawClass, Name: strings.ReplaceAll(string(name), ".", "$")}
 	for i := len(groups) - 1; i >= 0; i-- {
 		t.Args = append(t.Args, groups[i]...)
 	}

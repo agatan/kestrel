@@ -282,8 +282,9 @@ const (
 type Scope struct {
 	Kind       ScopeKind
 	Classifier *resolver.Scope
-	Local      LocalScope
-	Member     memberscope.NamesAwareScope
+	// Local is the local scope (immutable: a changed scope is a new value).
+	Local  *LocalScope
+	Member memberscope.NamesAwareScope
 }
 
 // ----------------------------------------------------------------------------- elements
@@ -366,7 +367,7 @@ func (t *ElementsForClass) HasStaticScopeOrOwnerSymbol() bool {
 
 // ValueStorage is ImplicitValueStorage.
 type ValueStorage struct {
-	receiverStack    []*ImplicitValue
+	receiverStack    pslice[*ImplicitValue]
 	receiversByLabel []named[*ImplicitValue]
 	// values are implicitValuesBySymbol (insertion order; a symbol re-added replaces its value
 	// in place).
@@ -374,7 +375,7 @@ type ValueStorage struct {
 }
 
 // ImplicitReceivers are implicitReceivers (outermost first).
-func (s *ValueStorage) ImplicitReceivers() []*ImplicitValue { return s.receiverStack }
+func (s *ValueStorage) ImplicitReceivers() []*ImplicitValue { return s.receiverStack.view() }
 
 // ImplicitValues are the receivers and context parameters, outermost first.
 func (s *ValueStorage) ImplicitValues() []*ImplicitValue { return s.values }
@@ -393,7 +394,7 @@ func putValue(values []*ImplicitValue, v *ImplicitValue) []*ImplicitValue {
 
 // AddImplicitReceiver is addImplicitReceiver(name, value) (name 0: none).
 func (s ValueStorage) AddImplicitReceiver(name sema.Name, v *ImplicitValue) ValueStorage {
-	r := ValueStorage{receiverStack: appended(s.receiverStack, v), receiversByLabel: s.receiversByLabel, values: putValue(s.values, v)}
+	r := ValueStorage{receiverStack: s.receiverStack.with(v), receiversByLabel: s.receiversByLabel, values: putValue(s.values, v)}
 	if name != 0 {
 		exists := false
 		for _, x := range s.receiversByLabel {
@@ -419,13 +420,13 @@ func (s ValueStorage) AddAllContexts(cs []*ImplicitValue) ValueStorage {
 // Get is get(name): the receivers of this@name (name 0: the last receiver).
 func (s *ValueStorage) Get(name sema.Name) []*ImplicitValue {
 	if name == 0 {
-		for i := len(s.receiverStack) - 1; i >= 0; i-- {
-			if !s.receiverStack[i].ProducesInapplicableCandidate() {
-				return []*ImplicitValue{s.receiverStack[i]}
+		for i := len(s.receiverStack.items) - 1; i >= 0; i-- {
+			if !s.receiverStack.items[i].ProducesInapplicableCandidate() {
+				return []*ImplicitValue{s.receiverStack.items[i]}
 			}
 		}
-		if n := len(s.receiverStack); n > 0 {
-			return []*ImplicitValue{s.receiverStack[n-1]}
+		if n := len(s.receiverStack.items); n > 0 {
+			return []*ImplicitValue{s.receiverStack.items[n-1]}
 		}
 		return nil
 	}
@@ -446,9 +447,9 @@ func (s *ValueStorage) Get(name sema.Name) []*ImplicitValue {
 
 // LastDispatchReceiver is lastDispatchReceiver().
 func (s *ValueStorage) LastDispatchReceiver() *ImplicitValue {
-	for i := len(s.receiverStack) - 1; i >= 0; i-- {
-		if s.receiverStack[i].Kind == DispatchReceiver {
-			return s.receiverStack[i]
+	for i := len(s.receiverStack.items) - 1; i >= 0; i-- {
+		if s.receiverStack.items[i].Kind == DispatchReceiver {
+			return s.receiverStack.items[i]
 		}
 	}
 	return nil
@@ -466,10 +467,10 @@ func (s *ValueStorage) ReplaceImplicitValueType(b BoundSymbol, ty sema.TypeId) {
 }
 
 func (s *ValueStorage) createSnapshot(keepMutable bool, m *valueMapper) ValueStorage {
-	r := ValueStorage{receiverStack: make([]*ImplicitValue, len(s.receiverStack)), receiversByLabel: make([]named[*ImplicitValue], len(s.receiversByLabel)),
+	r := ValueStorage{receiverStack: pslices(make([]*ImplicitValue, len(s.receiverStack.items))), receiversByLabel: make([]named[*ImplicitValue], len(s.receiversByLabel)),
 		values: make([]*ImplicitValue, len(s.values))}
-	for i, v := range s.receiverStack {
-		r.receiverStack[i] = m.mapValue(v, keepMutable)
+	for i, v := range s.receiverStack.items {
+		r.receiverStack.items[i] = m.mapValue(v, keepMutable)
 	}
 	for i, v := range s.receiversByLabel {
 		r.receiversByLabel[i] = named[*ImplicitValue]{v.Name, m.mapValue(v.Value, keepMutable)}
@@ -553,22 +554,22 @@ func (s *LocalVariableScopeStorage) GetScope(symbol sema.CallableSymbol, variabl
 
 // Context is FirTowerDataContext (a value; the zero value is the empty context).
 type Context struct {
-	elements                   []Element
+	elements                   pslice[Element]
 	Values                     ValueStorage
 	classesUnderInitialization []sema.ClassSymbol
-	localScopes                []LocalScope
-	nonLocalElements           []Element
+	localScopes                pslice[LocalScope]
+	nonLocalElements           pslice[Element]
 	LocalVariableScopes        LocalVariableScopeStorage
 }
 
 // Elements are towerDataElements (outermost first).
-func (c *Context) Elements() []Element { return c.elements }
+func (c *Context) Elements() []Element { return c.elements.view() }
 
 // NonLocalElements are nonLocalTowerDataElements.
-func (c *Context) NonLocalElements() []Element { return c.nonLocalElements }
+func (c *Context) NonLocalElements() []Element { return c.nonLocalElements.view() }
 
 // LocalScopes are localScopes.
-func (c *Context) LocalScopes() []LocalScope { return c.localScopes }
+func (c *Context) LocalScopes() []LocalScope { return c.localScopes.view() }
 
 // ClassesUnderInitialization are classesUnderInitialization.
 func (c *Context) ClassesUnderInitialization() []sema.ClassSymbol {
@@ -579,10 +580,11 @@ func (c *Context) ClassesUnderInitialization() []sema.ClassSymbol {
 func (c *Context) ImplicitReceivers() []*ImplicitValue { return c.Values.ImplicitReceivers() }
 
 func (c Context) replaceLastLocalScope(n LocalScope) Context {
-	old := c.localScopes[len(c.localScopes)-1]
+	locals := c.localScopes.items
+	old := locals[len(locals)-1]
 	index := -1
-	for i := len(c.elements) - 1; i >= 0; i-- {
-		if s := c.elements[i].Scope; s.Kind == LocalScopeKind && s.Local.same(old) {
+	for i := len(c.elements.items) - 1; i >= 0; i-- {
+		if s := c.elements.items[i].Scope; s.Kind == LocalScopeKind && s.Local.same(old) {
 			index = i
 			break
 		}
@@ -590,19 +592,18 @@ func (c Context) replaceLastLocalScope(n LocalScope) Context {
 	if index < 0 {
 		panic("towerdata: local scope not in the tower data elements")
 	}
-	c.elements = appended(c.elements)
-	c.elements[index] = OfScope(Scope{Kind: LocalScopeKind, Local: n}, true)
-	c.localScopes = appended(c.localScopes)
-	c.localScopes[len(c.localScopes)-1] = n
+	c.elements = c.elements.replaced(index, OfScope(Scope{Kind: LocalScopeKind, Local: &n}, true))
+	c.localScopes = c.localScopes.replaced(len(locals)-1, n)
 	return c
 }
 
 // AddLocalVariable is addLocalVariable(variable).
 func (c Context) AddLocalVariable(name sema.Name, symbol sema.CallableSymbol) Context {
-	if len(c.localScopes) == 0 {
+	locals := c.localScopes.items
+	if len(locals) == 0 {
 		return c
 	}
-	r := c.replaceLastLocalScope(c.localScopes[len(c.localScopes)-1].StoreVariable(name, symbol))
+	r := c.replaceLastLocalScope(locals[len(locals)-1].StoreVariable(name, symbol))
 	r.LocalVariableScopes = c.LocalVariableScopes.addLocalVariable(symbol)
 	return r
 }
@@ -623,25 +624,25 @@ func (c Context) AddNonLocalTowerDataElements(es []Element) Context {
 			storage = storage.AddAllContexts(e.ContextParameterGroup)
 		}
 	}
-	c.elements = appended(c.elements, es...)
+	c.elements = c.elements.with(es...)
 	c.Values = storage
-	c.nonLocalElements = appended(c.nonLocalElements, es...)
+	c.nonLocalElements = c.nonLocalElements.with(es...)
 	return c
 }
 
 // AddLocalScope is addLocalScope(localScope).
 func (c Context) AddLocalScope(s LocalScope) Context {
-	c.elements = appended(c.elements, OfScope(Scope{Kind: LocalScopeKind, Local: s}, true))
-	c.localScopes = appended(c.localScopes, s)
+	c.elements = c.elements.with(OfScope(Scope{Kind: LocalScopeKind, Local: &s}, true))
+	c.localScopes = c.localScopes.with(s)
 	return c
 }
 
 // AddReceiver is addReceiver(name, implicitReceiverValue) (name 0: none).
 func (c Context) AddReceiver(name sema.Name, r *ImplicitValue) Context {
 	e := OfReceiver(r)
-	c.elements = appended(c.elements, e)
+	c.elements = c.elements.with(e)
 	c.Values = c.Values.AddImplicitReceiver(name, r)
-	c.nonLocalElements = appended(c.nonLocalElements, e)
+	c.nonLocalElements = c.nonLocalElements.with(e)
 	return c
 }
 
@@ -660,8 +661,8 @@ func (c Context) AddContextGroups(group []*ImplicitValue) Context {
 	}
 	e := Element{ContextParameterGroup: group, IsAllowedAsCompanionExtensionReceiver: true}
 	c.Values = c.Values.AddAllContexts(group)
-	c.elements = appended(c.elements, e)
-	c.nonLocalElements = appended(c.nonLocalElements, e)
+	c.elements = c.elements.with(e)
+	c.nonLocalElements = c.nonLocalElements.with(e)
 	return c
 }
 
@@ -685,8 +686,8 @@ func (c Context) AddNonLocalScope(s Scope) Context {
 }
 
 func (c Context) addNonLocalScopeElements(es ...Element) Context {
-	c.elements = appended(c.elements, es...)
-	c.nonLocalElements = appended(c.nonLocalElements, es...)
+	c.elements = c.elements.with(es...)
+	c.nonLocalElements = c.nonLocalElements.with(es...)
 	return c
 }
 
@@ -708,20 +709,20 @@ func (c Context) AddCompanionAndStaticScopes(t *ElementsForClass) Context {
 func (c Context) CreateSnapshot(keepMutable bool) Context {
 	m := &valueMapper{map[*ImplicitValue]*ImplicitValue{}}
 	r := c
-	r.elements = make([]Element, len(c.elements))
-	for i, e := range c.elements {
-		r.elements[i] = e.createSnapshot(keepMutable, m)
+	r.elements = pslices(make([]Element, len(c.elements.items)))
+	for i, e := range c.elements.items {
+		r.elements.items[i] = e.createSnapshot(keepMutable, m)
 	}
 	r.Values = c.Values.createSnapshot(keepMutable, m)
-	r.nonLocalElements = make([]Element, len(c.nonLocalElements))
-	for i, e := range c.nonLocalElements {
-		r.nonLocalElements[i] = e.createSnapshot(keepMutable, m)
+	r.nonLocalElements = pslices(make([]Element, len(c.nonLocalElements.items)))
+	for i, e := range c.nonLocalElements.items {
+		r.nonLocalElements.items[i] = e.createSnapshot(keepMutable, m)
 	}
 	return r
 }
 
 // ReplaceTowerDataElements is replaceTowerDataElements(towerDataElements, nonLocalTowerDataElements).
 func (c Context) ReplaceTowerDataElements(elements, nonLocal []Element) Context {
-	c.elements, c.nonLocalElements = elements, nonLocal
+	c.elements, c.nonLocalElements = pslices(elements), pslices(nonLocal)
 	return c
 }

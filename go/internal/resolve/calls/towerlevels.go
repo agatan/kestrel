@@ -531,6 +531,43 @@ func atomExprType(h Host, e *AtomExpr) (sema.TypeId, bool) {
 	return e.Type, e.Type != 0
 }
 
+// collectMembers appends to c.out the members named name of scope (functions with the
+// constructors of an inner class of that name, or properties, after c.functions) whose
+// extension receiver presence is extension; the result is whether the scope had any member
+// of that name.
+func collectMembers(c *callableCollector, ss *memberscope.ScopeSession, scope memberscope.TypeScope, name sema.Name, extension bool) processResult {
+	from := len(c.out)
+	if c.functions {
+		// processFunctionsAndConstructorsByName(info, ConstructorFilter.OnlyInner): inner class
+		// constructors through the member scope.
+		var owner sema.ClassSymbol
+		var ownerSub *memberscope.Substitutor
+		scope.ProcessClassifiersByNameWithSubstitution(name, func(cl memberscope.ClassifierSymbol, sub *memberscope.Substitutor) {
+			if owner == 0 && cl.Class != 0 {
+				owner, ownerSub = cl.Class, sub
+			}
+		})
+		if owner != 0 && isInnerClass(owner) {
+			ss.ScopeForClass(owner, ownerSub, owner.ClassId()).ProcessDeclaredConstructors(c.add)
+		}
+		scope.ProcessFunctionsByName(name, c.add)
+	} else {
+		scope.ProcessPropertiesByName(name, c.add)
+	}
+	if len(c.out) == from {
+		return resultScopeEmpty
+	}
+	kept := c.out[:from]
+	for _, m := range c.out[from:] {
+		if hasExtensionReceiver(m.symbol) == extension {
+			kept = append(kept, m)
+		}
+	}
+	clear(c.out[len(kept):])
+	c.out = kept
+	return resultFound
+}
+
 // processMembers is DispatchReceiverMemberScopeTowerLevel.processMembers.
 func processMembers(t *towerContext, info *CallInfo, dispatch, given *receiverValue, skipSynthetics, functions bool, consumer levelConsumer) processResult {
 	scope := dispatch.memberScope(t.h)
@@ -538,33 +575,6 @@ func processMembers(t *towerContext, info *CallInfo, dispatch, given *receiverVa
 		return resultScopeEmpty
 	}
 	ss := t.h.Session().Scopes
-	collect := func(scope memberscope.TypeScope, out []sema.CallableSymbol) ([]sema.CallableSymbol, processResult) {
-		result := resultScopeEmpty
-		f := func(s sema.CallableSymbol) {
-			result = resultFound
-			if hasExtensionReceiver(s) == (given != nil) {
-				out = append(out, s)
-			}
-		}
-		if functions {
-			// processFunctionsAndConstructorsByName(info, ConstructorFilter.OnlyInner): inner class
-			// constructors through the member scope.
-			var owner sema.ClassSymbol
-			var ownerSub *memberscope.Substitutor
-			scope.ProcessClassifiersByNameWithSubstitution(info.Name, func(c memberscope.ClassifierSymbol, sub *memberscope.Substitutor) {
-				if owner == 0 && c.Class != 0 {
-					owner, ownerSub = c.Class, sub
-				}
-			})
-			if owner != 0 && isInnerClass(owner) {
-				ss.ScopeForClass(owner, ownerSub, owner.ClassId()).ProcessDeclaredConstructors(f)
-			}
-			scope.ProcessFunctionsByName(info.Name, f)
-		} else {
-			scope.ProcessPropertiesByName(info.Name, f)
-		}
-		return out, result
-	}
 	var givenAtom *AtomExpr
 	if given != nil {
 		givenAtom = given.atomExpr()
@@ -577,20 +587,26 @@ func processMembers(t *towerContext, info *CallInfo, dispatch, given *receiverVa
 		}
 	}
 	var result processResult
+	c := t.collector(functions)
+	defer t.releaseCollector(c)
 	if withoutSmartcast == nil {
-		var found []sema.CallableSymbol
-		found, result = collect(scope, nil)
-		for _, c := range found {
-			consumer(levelCandidate{Symbol: CandidateSymbol{Kind: SymbolCallable, Callable: c}, DispatchReceiver: dispatch.atomExpr(), GivenExtensionReceiver: givenAtom,
+		result = collectMembers(c, ss, scope, info.Name, given != nil)
+		for _, m := range c.out {
+			consumer(levelCandidate{Symbol: CandidateSymbol{Kind: SymbolCallable, Callable: m.symbol}, DispatchReceiver: dispatch.atomExpr(), GivenExtensionReceiver: givenAtom,
 				Scope: OriginScope{Kind: OriginTypeScope, Type: scope}})
 		}
 	} else {
 		var entries []memberEntry
-		fromOriginal, r1 := collect(withoutSmartcast, nil)
-		for _, c := range fromOriginal {
-			entries = append(entries, memberEntry{c, withoutSmartcast, useUnwrapSmartcast})
+		r1 := collectMembers(c, ss, withoutSmartcast, info.Name, given != nil)
+		for _, m := range c.out {
+			entries = append(entries, memberEntry{m.symbol, withoutSmartcast, useUnwrapSmartcast})
 		}
-		fromSmartcast, r2 := collect(scope, nil)
+		c.out = c.out[:0]
+		r2 := collectMembers(c, ss, scope, info.Name, given != nil)
+		fromSmartcast := make([]sema.CallableSymbol, len(c.out))
+		for i, m := range c.out {
+			fromSmartcast[i] = m.symbol
+		}
 		result = r1 || r2
 		receiverType := dispatch.typeOf(t.h)
 		originalType, ok := atomExprType(t.h, original)

@@ -494,12 +494,14 @@ func takeNodes() []CfgNode {
 }
 
 // releaseNodes recycles nodes: the edge lists (pointer-free) keep their capacity, everything
-// that references other memory is dropped so that the pool retains no flows or lambdas.
+// that references other memory is dropped so that the pool retains no flows or lambdas. Only
+// the used slots are reset: the node array only grows (newNode), so the slots past its length
+// are fresh or were reset when the array was released before (a pooled array of a large graph
+// is not walked whole for each small one).
 func releaseNodes(nodes []CfgNode) {
 	if cap(nodes) == 0 {
 		return
 	}
-	nodes = nodes[:cap(nodes)]
 	for i := range nodes {
 		n := &nodes[i]
 		*n = CfgNode{PreviousNodes: n.PreviousNodes[:0], FollowingNodes: n.FollowingNodes[:0], incomingEdges: n.incomingEdges[:0]}

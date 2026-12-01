@@ -148,8 +148,9 @@ func (sh *bytesShard) addKey(key []byte) (uint32, uint32) {
 		if len(keys) >= 1<<32-1 {
 			panic("sema: interner key arena overflow")
 		}
-		keys = append(keys, make([]byte, max(keyChunk, len(key))))
-		sh.keys.Store(&keys)
+		grown := append(keys, make([]byte, max(keyChunk, len(key))))
+		sh.keys.Store(&grown)
+		keys = grown
 		last++
 		sh.fill = 0
 	}
