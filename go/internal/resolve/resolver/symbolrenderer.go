@@ -69,6 +69,17 @@ func RenderTypeParameterOwner(s Sym) string {
 // RenderSymbolWithContainingDeclaration is FirDiagnosticRenderers.SYMBOL_WITH_CONTAINING_DECLARATION:
 // 'fun f(): Unit' defined in 'a.B' for members, the quoted symbol otherwise.
 func RenderSymbolWithContainingDeclaration(r *Resolver, session sema.SessionId, s Sym) string {
+	return symbolWithContainingDeclaration(s, RenderSym(r, session, s))
+}
+
+// DeferredSymbolWithContainingDeclaration is RenderSymbolWithContainingDeclaration with the
+// symbol rendered when the diagnostics are collected (DeferredSymRendering): the return type
+// of a callable may still be computed when a failed candidate is reported.
+func DeferredSymbolWithContainingDeclaration(session sema.SessionId, s Sym) string {
+	return symbolWithContainingDeclaration(s, DeferredSymRendering(session, s))
+}
+
+func symbolWithContainingDeclaration(s Sym, rendered string) string {
 	var containing sema.ClassId
 	switch {
 	case s.Callable != 0:
@@ -78,7 +89,6 @@ func RenderSymbolWithContainingDeclaration(r *Resolver, session sema.SessionId, 
 			containing = o.Class.ClassId()
 		}
 	}
-	rendered := RenderSym(r, session, s)
 	if containing != 0 {
 		return "'" + rendered + "' defined in " + NameOfDeclarationOrFile(containing)
 	}

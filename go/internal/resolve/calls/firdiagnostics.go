@@ -535,7 +535,7 @@ func mapInapplicableCandidateError(h Host, candidate *Candidate, source sema.Sou
 			produced = fd("INFIX_MODIFIER_REQUIRED", source, RenderSymbol(h, s)).of(s)
 		case DOperatorCallOfNonOperatorFunction:
 			s := CallableCandidate(root.Function)
-			produced = fd("OPERATOR_MODIFIER_REQUIRED", source, resolver.RenderSymbolWithContainingDeclaration(session.Resolver, session.SessionId, resolver.CallableSym(root.Function))).of(s)
+			produced = fd("OPERATOR_MODIFIER_REQUIRED", source, resolver.DeferredSymbolWithContainingDeclaration(session.SessionId, resolver.CallableSym(root.Function))).of(s)
 		case DOperatorCallOfConstructor:
 			produced = fd("OPERATOR_CALL_ON_CONSTRUCTOR", source, root.Function.Name().String())
 		case DUnstableSmartCast:

@@ -157,7 +157,7 @@ func (b *Transformer) conventionCallError(d *calls.ConeCallDiagnostic) *Conventi
 				break
 			}
 			if x.Kind == calls.DOperatorCallOfNonOperatorFunction {
-				problems = append(problems, InapplicableCandidateProblem{NonOperator: resolver.RenderSymbolWithContainingDeclaration(b.R, b.Session, resolver.CallableSym(x.Function))})
+				problems = append(problems, InapplicableCandidateProblem{NonOperator: resolver.DeferredSymbolWithContainingDeclaration(b.Session, resolver.CallableSym(x.Function))})
 			}
 		}
 		return &ConventionCallError{Kind: ConvInapplicableCandidate, Candidate: b.renderSymbolsOnNextLines([]calls.CandidateSymbol{d.Candidate.Symbol()}), Problems: problems,
