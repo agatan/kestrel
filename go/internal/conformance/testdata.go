@@ -6,6 +6,7 @@ package conformance
 
 import (
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 )
@@ -144,6 +145,11 @@ func ParseTest(source, defaultName string) (*TestCase, error) {
 				cur.Reset()
 			}
 			curName = strings.TrimSpace(rest)
+			// The name becomes a path when a module is compiled: it must stay below the
+			// module's source directory.
+			if !filepath.IsLocal(filepath.FromSlash(curName)) {
+				return nil, fmt.Errorf("// FILE: %q is not a relative path inside the test", curName)
+			}
 			seenFile = true
 			continue
 		}

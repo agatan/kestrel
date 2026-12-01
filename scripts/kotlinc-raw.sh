@@ -11,7 +11,8 @@ cache=${GRADLE_USER_HOME:-$HOME/.gradle}/caches/modules-2/files-2.1
 
 jar() { # group artifact [version]
     found=$(find "$cache/$1/$2${3:+/$3}" -name "$2-*.jar" ! -name '*-sources.jar' 2>/dev/null | sort | tail -1)
-    [ -n "$found" ] || { echo "$1:$2${3:+:$3} is not in $cache" >&2; exit 1; }
+    # Not 1: that is kotlinc's exit code for compilation errors.
+    [ -n "$found" ] || { echo "$1:$2${3:+:$3} is not in $cache" >&2; exit 125; }
     printf '%s' "$found"
 }
 

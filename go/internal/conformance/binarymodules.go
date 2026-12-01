@@ -42,9 +42,13 @@ type binaryModule struct {
 // classes is the output directory of the module in the cache.
 func (m *binaryModule) dir(cache string) string { return filepath.Join(cache, m.key) }
 
-func (m *binaryModule) computeKey() {
+// moduleRecipe names how compileModule compiles (fixed kotlinc arguments, javac invocation,
+// cache layout): change it with them, so that old cache entries are not reused.
+const moduleRecipe = "kotlinc-raw.sh -no-stdlib -no-reflect (-jdk-home|-no-jdk) -classpath -d; javac -nowarn -proc:none --release; v2"
+
+func (m *binaryModule) computeKey(javaHome string) {
 	h := sha256.New()
-	fmt.Fprintf(h, "kotlinc %s\njdk %s\nrelease %s\n", kotlincVersion, m.jdkHome, m.javaRelease)
+	fmt.Fprintf(h, "recipe %s\nkotlinc %s\njavac %s\njdk %s\nrelease %s\n", moduleRecipe, kotlincVersion, javaHome, m.jdkHome, m.javaRelease)
 	for _, a := range m.args {
 		fmt.Fprintf(h, "arg %s\n", a)
 	}
@@ -138,7 +142,10 @@ func compilerArguments(path, root string, directives [][2]string) (args []string
 		case "ALLOW_KOTLIN_PACKAGE":
 			args = append(args, "-Xallow-kotlin-package")
 		case "RETURN_VALUE_CHECKER_MODE":
-			args = append(args, "-Xreturn-value-checker="+strings.ToLower(map[string]string{"CHECKER": "check"}[d[1]]+map[string]string{"FULL": "full", "DISABLED": "disable"}[d[1]]))
+			// ReturnValueCheckerMode: CHECKER, FULL, DISABLED (-Xreturn-value-checker=check|full|disable).
+			if mode, ok := map[string]string{"CHECKER": "check", "FULL": "full", "DISABLED": "disable"}[d[1]]; ok {
+				args = append(args, "-Xreturn-value-checker="+mode)
+			}
 		}
 	}
 	switch {
@@ -173,11 +180,21 @@ func (s *Suite) planBinaryModules(path, text string, modules []resolver.MemoryMo
 		dependencies[i] = slices.Clone(m.Dependencies)
 	}
 	bin := make([]*binaryModule, len(modules))
+	building := make([]bool, len(modules))
+	var cycle error
 	var build func(i int) *binaryModule
 	build = func(i int) *binaryModule {
 		if bin[i] != nil {
 			return bin[i]
 		}
+		if building[i] {
+			if cycle == nil {
+				cycle = fmt.Errorf("%s: module %s depends on itself", path, modules[i].Name)
+			}
+			return &binaryModule{name: modules[i].Name}
+		}
+		building[i] = true
+		defer func() { building[i] = false }()
 		m := &binaryModule{name: modules[i].Name, files: modules[i].Files}
 		m.args, m.javaRelease = compilerArguments(path, s.Root, directives[m.name])
 		for _, c := range cp {
@@ -190,7 +207,7 @@ func (s *Suite) planBinaryModules(path, text string, modules []resolver.MemoryMo
 		for _, d := range dependencies[i] {
 			m.deps = append(m.deps, build(d))
 		}
-		m.computeKey()
+		m.computeKey(os.Getenv("JAVA_HOME"))
 		bin[i] = m
 		return m
 	}
@@ -210,10 +227,15 @@ func (s *Suite) planBinaryModules(path, text string, modules []resolver.MemoryMo
 		}
 		modules[mi].Dependencies = keep
 	}
+	if cycle != nil {
+		return nil, cycle
+	}
 	return out, nil
 }
 
-// errModuleNotCompilable is a dependency module kotlinc does not compile.
+// errModuleNotCompilable is a dependency module kotlinc or javac rejects with compilation
+// errors (cached in error.txt): the test cannot run as upstream runs it. Every other failure (a
+// missing tool, a crash, an I/O error) is an error of the run, never cached.
 var errModuleNotCompilable = errors.New("dependency module does not compile")
 
 // ensureCompiled checks (or, with BuildModules, creates) the cache entries of the modules.
@@ -228,6 +250,8 @@ func (s *Suite) ensureCompiled(ms []*binaryModule) error {
 
 var moduleLocks sync.Map // key -> *sync.Mutex
 
+// ensureModule: a cache entry is a directory published by an atomic rename with either `ok` and
+// `classes` or `error.txt`; an entry without either is not one.
 func (s *Suite) ensureModule(m *binaryModule) error {
 	for _, d := range m.deps {
 		if err := s.ensureModule(d); err != nil {
@@ -239,26 +263,75 @@ func (s *Suite) ensureModule(m *binaryModule) error {
 	mu.Lock()
 	defer mu.Unlock()
 	dir := m.dir(s.env.modulesCache)
-	if _, err := os.Stat(filepath.Join(dir, "ok")); err == nil {
+	switch published, err := publishedModule(dir); {
+	case err != nil:
+		return err
+	case published == moduleCompiled:
 		return nil
-	} else if !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	if _, err := os.Stat(filepath.Join(dir, "error.txt")); err == nil {
+	case published == moduleRejected:
 		return fmt.Errorf("%w: %s (see %s)", errModuleNotCompilable, m.name, filepath.Join(dir, "error.txt"))
-	} else if !errors.Is(err, fs.ErrNotExist) {
-		return err
 	}
 	if !s.BuildModules {
 		return fmt.Errorf("module %s is not compiled: run scripts/ci/build_kotlin_test_modules.sh", m.name)
 	}
-	return s.compileModule(m, dir)
+	if err := s.compileModule(m, dir); err != nil {
+		return err
+	}
+	published, err := publishedModule(dir)
+	if err != nil {
+		return err
+	}
+	if published == moduleRejected {
+		return fmt.Errorf("%w: %s (see %s)", errModuleNotCompilable, m.name, filepath.Join(dir, "error.txt"))
+	}
+	return nil
 }
 
-// compileModule runs kotlinc (and javac for the Java files) on the module into dir/classes; a
-// compilation failure is recorded in dir/error.txt.
+type moduleState uint8
+
+const (
+	moduleMissing moduleState = iota
+	moduleCompiled
+	moduleRejected
+)
+
+func publishedModule(dir string) (moduleState, error) {
+	for _, x := range []struct {
+		marker string
+		state  moduleState
+	}{{"ok", moduleCompiled}, {"error.txt", moduleRejected}} {
+		if _, err := os.Stat(filepath.Join(dir, x.marker)); err == nil {
+			return x.state, nil
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return 0, err
+		}
+	}
+	if _, err := os.Stat(dir); err == nil {
+		return 0, fmt.Errorf("%s is no complete module cache entry (no ok or error.txt): remove it", dir)
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return 0, err
+	}
+	return moduleMissing, nil
+}
+
+// compilationError: kotlinc exits with 1 (ExitCode.COMPILATION_ERROR) and javac with 1 on
+// compilation errors; other exit codes are internal or environment errors.
+func compilationError(err error) (bool, error) {
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 1 {
+		return true, nil
+	}
+	return false, err
+}
+
+// compileModule builds the module in a temporary directory beside dir and publishes it with an
+// atomic rename: classes and ok, or error.txt for compilation errors. An entry published by
+// another process meanwhile is kept.
 func (s *Suite) compileModule(m *binaryModule, dir string) error {
-	tmp, err := os.MkdirTemp("", "ktrs-module-")
+	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
+		return err
+	}
+	tmp, err := os.MkdirTemp(filepath.Dir(dir), m.key+".tmp-")
 	if err != nil {
 		return err
 	}
@@ -266,6 +339,9 @@ func (s *Suite) compileModule(m *binaryModule, dir string) error {
 	src, classes := filepath.Join(tmp, "src"), filepath.Join(tmp, "classes")
 	var kotlin, java []string
 	for _, f := range m.files {
+		if !filepath.IsLocal(filepath.FromSlash(f.Name)) {
+			return fmt.Errorf("module %s: file name %q leaves the source directory", m.name, f.Name)
+		}
 		p := filepath.Join(src, filepath.FromSlash(f.Name))
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 			return err
@@ -287,7 +363,7 @@ func (s *Suite) compileModule(m *binaryModule, dir string) error {
 		cp = append(cp, filepath.Join(d.dir(s.env.modulesCache), "classes"))
 	}
 	var log strings.Builder
-	failed := false
+	rejected := false
 	if len(kotlin) > 0 {
 		args := []string{kotlincVersion, "-no-stdlib", "-no-reflect"}
 		if m.jdkHome != "" {
@@ -299,18 +375,15 @@ func (s *Suite) compileModule(m *binaryModule, dir string) error {
 		args = append(args, m.args...)
 		args = append(args, kotlin...)
 		args = append(args, java...)
-		cmd := exec.Command(filepath.Join(s.Repo, "scripts/kotlinc-raw.sh"), args...)
-		out, err := cmd.CombinedOutput()
+		out, err := exec.Command(filepath.Join(s.Repo, "scripts/kotlinc-raw.sh"), args...).CombinedOutput()
 		log.Write(out)
 		if err != nil {
-			var exit *exec.ExitError
-			if !errors.As(err, &exit) {
-				return fmt.Errorf("running kotlinc on %s: %w", m.name, err)
+			if rejected, err = compilationError(err); err != nil {
+				return fmt.Errorf("running kotlinc on module %s: %w\n%s", m.name, err, out)
 			}
-			failed = true
 		}
 	}
-	if !failed && len(java) > 0 {
+	if !rejected && len(java) > 0 {
 		javaHome := os.Getenv("JAVA_HOME")
 		if javaHome == "" {
 			return errors.New("JAVA_HOME must point at a JDK to compile the Java files of a module")
@@ -321,27 +394,30 @@ func (s *Suite) compileModule(m *binaryModule, dir string) error {
 		out, err := exec.Command(filepath.Join(javaHome, "bin/javac"), args...).CombinedOutput()
 		log.Write(out)
 		if err != nil {
-			var exit *exec.ExitError
-			if !errors.As(err, &exit) {
-				return fmt.Errorf("running javac on %s: %w", m.name, err)
+			if rejected, err = compilationError(err); err != nil {
+				return fmt.Errorf("running javac on module %s: %w\n%s", m.name, err, out)
 			}
-			failed = true
 		}
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.RemoveAll(src); err != nil {
 		return err
 	}
-	if failed {
-		if err := os.WriteFile(filepath.Join(dir, "error.txt"), []byte(log.String()), 0o644); err != nil {
+	if rejected {
+		if err := os.RemoveAll(classes); err != nil {
 			return err
 		}
-		return fmt.Errorf("%w: %s (see %s)", errModuleNotCompilable, m.name, filepath.Join(dir, "error.txt"))
-	}
-	if err := os.RemoveAll(filepath.Join(dir, "classes")); err != nil {
+		if err := os.WriteFile(filepath.Join(tmp, "error.txt"), []byte(log.String()), 0o644); err != nil {
+			return err
+		}
+	} else if err := os.WriteFile(filepath.Join(tmp, "ok"), nil, 0o644); err != nil {
 		return err
 	}
-	if err := os.Rename(classes, filepath.Join(dir, "classes")); err != nil {
+	if err := os.Rename(tmp, dir); err != nil {
+		// Another process published the entry first: keep it.
+		if state, serr := publishedModule(dir); serr == nil && state != moduleMissing {
+			return nil
+		}
 		return err
 	}
-	return os.WriteFile(filepath.Join(dir, "ok"), nil, 0o644)
+	return nil
 }
