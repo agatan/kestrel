@@ -13,10 +13,12 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"unicode/utf8"
+	"unsafe"
 
 	"github.com/agatan/ktrs/go/internal/jvm/jimage"
 	"github.com/agatan/ktrs/go/internal/jvm/zip"
@@ -142,14 +144,41 @@ func (r *Root) readPayload(payload uint32, path string, buf *zip.Buffer) ([]byte
 	return os.ReadFile(filepath.Join(r.dir, filepath.FromSlash(path)))
 }
 
-// Read is the content of path (deflated jar entries are inflated into buf; see zip.Read).
+// Read is the content of path (deflated jar entries are inflated into buf; see zip.Read). The
+// data must not be changed (stored entries are the mapping itself, recent jar entries shared).
 func (r *Root) Read(path string, buf *zip.Buffer) (data []byte, ok bool, err error) {
 	p, found := r.index.Find(path)
 	if !found {
 		return nil, false, nil
 	}
+	if r.Kind != JarRoot {
+		data, err = r.readPayload(p, path, buf)
+		return data, true, err
+	}
+	slot := &recentEntries[(uintptr(unsafe.Pointer(r))>>4^uintptr(p)*0x9E3779B1)&(recentSlots-1)]
+	if e := slot.Load(); e != nil && e.root == r && e.payload == p {
+		return e.data, true, nil
+	}
 	data, err = r.readPayload(p, path, buf)
-	return data, true, err
+	if err != nil {
+		return nil, true, err
+	}
+	data = slices.Clone(data)
+	slot.Store(&recentEntry{root: r, payload: p, data: data})
+	return data, true, nil
+}
+
+// recentEntries are the jar entries read last, by root and entry (a class file is read by
+// the library provider to tell Kotlin from Java, then by the Java model for its header and its
+// members: inflated once).
+var recentEntries [recentSlots]atomic.Pointer[recentEntry]
+
+const recentSlots = 1024
+
+type recentEntry struct {
+	root    *Root
+	payload uint32
+	data    []byte
 }
 
 func (r *Root) HasPackage(pkg string) bool { return r.index.HasPackage(pkg) }
