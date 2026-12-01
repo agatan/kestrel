@@ -84,6 +84,27 @@ func (c typeConverter) toConeType(t *java.Type, mode conversionMode, additional 
 	return anyFlexible()
 }
 
+// plainClassTypes memoizes the flexible types of Java class types without type arguments,
+// annotations or rawness outside annotations: they depend on the class alone (the mapping to
+// Kotlin classes is fixed), and member signatures repeat them over and over.
+var plainClassTypes sema.DenseTable[sema.ClassId, sema.TypeId]
+
+func (c typeConverter) plainClassType(ct *java.ClassifierType, mode conversionMode) sema.TypeId {
+	id := ct.Classifier.Class
+	if t := plainClassTypes.Get(id); t != nil {
+		return *t
+	}
+	lower := c.forFlexibleBound(ct, mode, nil, 0)
+	var t sema.TypeId
+	if isTriviallyFlexible(ct.Classifier) {
+		t = c.ctx().ToTrivialFlexibleType(lower)
+	} else {
+		t = ts.NewFlexible(lower, c.forFlexibleBound(ct, mode, nil, lower))
+	}
+	plainClassTypes.CompareAndSwap(id, nil, &t)
+	return t
+}
+
 // toProjection is toConeTypeProjection.
 func (c typeConverter) toProjection(t *java.Type, parameterVariance sema.Variance, mode conversionMode, additional []java.Annotation) sema.Projection {
 	if t == nil {
@@ -93,6 +114,9 @@ func (c typeConverter) toProjection(t *java.Type, parameterVariance sema.Varianc
 	switch t.Kind {
 	case java.TypeClassifier:
 		ct := t.Classifier
+		if attrs == nil && !mode.insideAnnotation() && !ct.IsRaw && len(ct.TypeArguments) == 0 && ct.Classifier.Kind == java.ClassifierClass {
+			return sema.InvariantOf(c.plainClassType(ct, mode))
+		}
 		lower := c.forFlexibleBound(ct, mode, attrs, 0)
 		if mode.insideAnnotation() {
 			return sema.InvariantOf(lower)

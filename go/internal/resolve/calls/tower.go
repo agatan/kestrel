@@ -219,6 +219,8 @@ type towerTask struct {
 	onSuccessfulLevel       *invokeReceiverMode
 	steps                   []step
 	stepsBuf                *[]step // the stepStacks entry steps came from
+	// inLevel: a level step of the task runs from its slot (no step may be pushed).
+	inLevel bool
 	// used is the most steps the stack held (popped slots are cleared on release).
 	used                   int
 	running                bool
@@ -244,6 +246,9 @@ func (t *towerTask) push(s step) {
 
 // pushNext puts a step in front of the remaining ones of a running task.
 func (t *towerTask) pushNext(s step) {
+	if t.inLevel {
+		panic("calls: step pushed while a level of the task runs")
+	}
 	t.steps = append(t.steps, s)
 	t.used = max(t.used, len(t.steps))
 }
@@ -256,18 +261,6 @@ func (t *towerTask) start() {
 		t.running = true
 		slices.Reverse(t.steps)
 	}
-}
-
-func (t *towerTask) popFront() (step, bool) {
-	t.start()
-	n := len(t.steps)
-	if n == 0 {
-		return step{}, false
-	}
-	s := t.steps[n-1]
-	// The slot is not cleared: release clears the whole stack when the resolution ends.
-	t.steps = t.steps[:n-1]
-	return s, true
 }
 
 // top is the next step, changed in place by the steps that continue with a successor (its
@@ -461,17 +454,21 @@ func (r *towerResolver) resume(t *towerTask, resumed bool) {
 				return
 			}
 		}
-		// processLevel may push steps (moving the stack): the level runs from a copy.
-		s, _ := t.popFront()
+		// The level runs from its slot (processLevel queues other tasks, never steps of t), then
+		// leaves the stack.
 		resumed = false
-		if r.processLevel(t, &s, final) {
-			switch s.onEmpty {
+		t.inLevel = true
+		empty := r.processLevel(t, top, final)
+		t.inLevel = false
+		if empty {
+			switch top.onEmpty {
 			case onEmptyAddEmptyScope:
-				t.emptyScopes = append(t.emptyScopes, s.onEmptyScope)
+				t.emptyScopes = append(t.emptyScopes, top.onEmptyScope)
 			case onEmptyAddEmptyImplicitReceiver:
-				t.emptyImplicitReceivers = append(t.emptyImplicitReceivers, s.onEmptyDepth)
+				t.emptyImplicitReceivers = append(t.emptyImplicitReceivers, top.onEmptyDepth)
 			}
 		}
+		t.drop()
 	}
 }
 
