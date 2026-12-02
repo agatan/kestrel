@@ -110,7 +110,7 @@ const (
 	NExitValueParameter
 	NSplitPostponedLambdas       // Expr (call), Lambdas
 	NPostponedLambdaExit         // Expr, Decl
-	NMergePostponedLambdaExits   // Merge: the node the merge belongs to
+	NMergePostponedLambdaExits   // (the merge of the node it follows)
 	NAnonymousFunctionCapture    // Expr, Decl
 	NAnonymousFunctionExpression // Expr, Decl
 	NFileEnter                   // File
@@ -199,10 +199,7 @@ type Node struct {
 	Decl        DeclKey
 	File        sema.FileId
 	Loop        LoopRef
-	Target      JumpTarget
 	Left, Right NodeId
-	Lambdas     []DeclKey
-	Merge       *Node
 }
 
 func (n *Node) Branch() BranchRef { return BranchRef{n.Expr, n.Index} }
@@ -408,17 +405,10 @@ type CfgNode struct {
 	PreviousNodes  []NodeId
 	FollowingNodes []NodeId
 	incomingEdges  []incomingEdge
-	// incomingIndex maps a previous node to its position in incomingEdges once the node has
-	// many labeled incoming edges (nil: scan; a finally block entered by many jumps would make
-	// every edge lookup linear).
-	incomingIndex map[NodeId]int32
 	// hasIncomingMap is _incomingEdges != null.
 	hasIncomingMap bool
 	isDead         bool
 	flow           *PersistentFlow
-	alternateFlows []alternateFlow
-	// ExplicitReceiverExitNode of FunctionCallArgumentsExitNode (mutable upstream).
-	ExplicitReceiverExitNode NodeId
 }
 
 // ControlFlowGraph is ControlFlowGraph.
@@ -440,6 +430,48 @@ type Cfg struct {
 	GraphRefs map[DeclKey]GraphId
 	// explicitSubGraphs are CFGNodeWithExplicitSubgraphs.
 	explicitSubGraphs map[NodeId][]GraphId
+	// The fields only a few nodes have, out of CfgNode (a node was 240 bytes with them; every
+	// map is nil until its first entry):
+	// lambdas are the anonymous functions of NSplitPostponedLambdas nodes.
+	lambdas map[NodeId][]DeclKey
+	// jumpTargets are the targets of NJump nodes.
+	jumpTargets map[NodeId]JumpTarget
+	// alternateFlows are the alternate flows of flow owners (finally paths).
+	alternateFlows map[NodeId][]alternateFlow
+	// incomingIndex maps a previous node to its position in a node's incomingEdges once the
+	// node has many labeled incoming edges (absent: scan; a finally block entered by many jumps
+	// would make every edge lookup linear).
+	incomingIndex map[NodeId]map[NodeId]int32
+	// explicitReceiverExit is ExplicitReceiverExitNode of FunctionCallArgumentsExitNode
+	// (mutable upstream).
+	explicitReceiverExit map[NodeId]NodeId
+}
+
+func setSide[V any](m *map[NodeId]V, n NodeId, v V) {
+	if *m == nil {
+		*m = map[NodeId]V{}
+	}
+	(*m)[n] = v
+}
+
+// Lambdas are the anonymous functions of a NSplitPostponedLambdas node.
+func (c *Cfg) Lambdas(n NodeId) []DeclKey { return c.lambdas[n] }
+
+// JumpTarget is the target of a NJump node.
+func (c *Cfg) JumpTarget(n NodeId) JumpTarget { return c.jumpTargets[n] }
+
+// ExplicitReceiverExitNode is explicitReceiverExitNode of a FunctionCallArgumentsExitNode
+// (unset: none).
+func (c *Cfg) ExplicitReceiverExitNode(n NodeId) NodeId {
+	if r, ok := c.explicitReceiverExit[n]; ok {
+		return r
+	}
+	return unsetNode
+}
+
+// SetExplicitReceiverExitNode sets explicitReceiverExitNode of a FunctionCallArgumentsExitNode.
+func (c *Cfg) SetExplicitReceiverExitNode(n, receiverExit NodeId) {
+	setSide(&c.explicitReceiverExit, n, receiverExit)
 }
 
 func (c *Cfg) N(n NodeId) *CfgNode               { return &c.Nodes[n] }
@@ -467,7 +499,7 @@ func (c *Cfg) newNode(owner GraphId, kind Node, level uint32) NodeId {
 	graph.NodeCount++
 	n := NodeId(len(c.Nodes))
 	node := CfgNode{Node: kind, Owner: owner, Id: id, Level: level,
-		isDead: kind.Kind == NStub || kind.Kind == NFakeExpressionTerminal, ExplicitReceiverExitNode: unsetNode}
+		isDead: kind.Kind == NStub || kind.Kind == NFakeExpressionTerminal}
 	if len(c.Nodes) < cap(c.Nodes) {
 		// A slot of a recycled array: keep the capacity of its edge lists (see releaseNodes).
 		c.Nodes = c.Nodes[:n+1]
@@ -530,8 +562,8 @@ const incomingIndexThreshold = 16
 // none).
 func (c *Cfg) incomingEdgeIndex(to, from NodeId) int {
 	node := &c.Nodes[to]
-	if node.incomingIndex != nil {
-		if i, ok := node.incomingIndex[from]; ok {
+	if index := c.incomingIndex[to]; index != nil {
+		if i, ok := index[from]; ok {
 			return int(i)
 		}
 		return -1
@@ -552,14 +584,15 @@ func (c *Cfg) insertIncomingEdge(to, from NodeId, e Edge) {
 		return
 	}
 	node.incomingEdges = append(node.incomingEdges, incomingEdge{from, e})
-	switch {
-	case node.incomingIndex != nil:
-		node.incomingIndex[from] = int32(len(node.incomingEdges) - 1)
+	switch index := c.incomingIndex[to]; {
+	case index != nil:
+		index[from] = int32(len(node.incomingEdges) - 1)
 	case len(node.incomingEdges) > incomingIndexThreshold:
-		node.incomingIndex = make(map[NodeId]int32, 2*len(node.incomingEdges))
+		index = make(map[NodeId]int32, 2*len(node.incomingEdges))
 		for i, x := range node.incomingEdges {
-			node.incomingIndex[x.from] = int32(i)
+			index[x.from] = int32(i)
 		}
+		setSide(&c.incomingIndex, to, index)
 	}
 }
 
@@ -599,7 +632,7 @@ func (c *Cfg) removeAllOutgoingEdges(from NodeId) {
 			}
 		}
 		t.incomingEdges = out
-		t.incomingIndex = nil
+		delete(c.incomingIndex, to)
 	}
 }
 
@@ -611,7 +644,7 @@ func (c *Cfg) removeAllIncomingEdges(to NodeId) {
 		c.Nodes[from].FollowingNodes = removeFirst(c.Nodes[from].FollowingNodes, to)
 	}
 	c.Nodes[to].incomingEdges = c.Nodes[to].incomingEdges[:0]
-	c.Nodes[to].incomingIndex = nil
+	delete(c.incomingIndex, to)
 }
 
 // EdgeFrom is to.edgeFrom(from).
@@ -709,7 +742,7 @@ func (c *Cfg) setFlow(n NodeId, f *PersistentFlow) {
 
 // AlternateFlowPaths is alternateFlowPaths.
 func (c *Cfg) AlternateFlowPaths(n NodeId) []FlowPath {
-	flows := c.Nodes[c.flowOwner(n)].alternateFlows
+	flows := c.alternateFlows[c.flowOwner(n)]
 	out := make([]FlowPath, len(flows))
 	for i, f := range flows {
 		out[i] = f.path
@@ -719,7 +752,7 @@ func (c *Cfg) AlternateFlowPaths(n NodeId) []FlowPath {
 
 // AlternateFlow is getAlternateFlow.
 func (c *Cfg) AlternateFlow(n NodeId, path FlowPath) *PersistentFlow {
-	for _, f := range c.Nodes[c.flowOwner(n)].alternateFlows {
+	for _, f := range c.alternateFlows[c.flowOwner(n)] {
 		if f.path == path {
 			return f.flow
 		}
@@ -735,7 +768,7 @@ func (c *Cfg) addAlternateFlow(n NodeId, path FlowPath, f *PersistentFlow) {
 	if c.AlternateFlow(owner, path) != nil {
 		panic(fmt.Sprintf("dfa: reassigning %v flow", path))
 	}
-	c.Nodes[owner].alternateFlows = append(c.Nodes[owner].alternateFlows, alternateFlow{path, f})
+	setSide(&c.alternateFlows, owner, append(c.alternateFlows[owner], alternateFlow{path, f}))
 }
 
 // ------------------------------------------------------------------ graphs
@@ -774,7 +807,7 @@ func (c *Cfg) SubGraphs(n NodeId) []GraphId {
 		}
 	case NSplitPostponedLambdas:
 		var out []GraphId
-		for _, l := range node.Lambdas {
+		for _, l := range c.lambdas[n] {
 			if g, ok := c.GraphRefs[l]; ok {
 				out = append(out, g)
 			}

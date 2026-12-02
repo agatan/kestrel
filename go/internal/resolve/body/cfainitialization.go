@@ -285,7 +285,7 @@ func (c *initializationCheck) processImplicitInvoke(node dfa.NodeId, call dfa.Ex
 	if c.cfg.Kind(previous).Kind != dfa.NFunctionCallArgumentsExit {
 		return
 	}
-	receiverExit := c.cfg.N(previous).ExplicitReceiverExitNode
+	receiverExit := c.cfg.ExplicitReceiverExitNode(previous)
 	if receiverExit == unsetCfgNode {
 		return
 	}

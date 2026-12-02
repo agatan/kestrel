@@ -276,7 +276,7 @@ func (b *ControlFlowGraphBuilder) ReturnExpressionsOfAnonymousFunction(h Host, f
 			return AnonymousFunctionReturnExpressionInfo{Kind: ReturnedStub, ContainingStatement: block}, true
 		case NJump:
 			// lambda@{ return@lambda x } -> x
-			if node.Target.Kind == JumpReturn && node.Target.Function == function {
+			if target := b.Cfg.JumpTarget(n); target.Kind == JumpReturn && target.Function == function {
 				if r, ok := h.ReturnResult(node.Expr); ok {
 					return AnonymousFunctionReturnExpressionInfo{Kind: ReturnedExpr, Expr: r, IsExplicit: true, ContainingStatement: node.Expr}, true
 				}
@@ -573,8 +573,7 @@ func (b *ControlFlowGraphBuilder) mergeDataFlowFromPostponedLambdas(h Host, node
 	}
 	if !callCompleted && len(b.postponedLambdaExits) > 0 {
 		b.Cfg.updateDeadStatus(node)
-		fir := *b.Cfg.Kind(node)
-		merge := b.create(Node{Kind: NMergePostponedLambdaExits, Merge: &fir})
+		merge := b.create(Node{Kind: NMergePostponedLambdaExits})
 		b.addEdge(node, merge, true, false, Forward, labelNormal) // copy liveness from node
 		for _, e := range current.exits {
 			if e.kind.UsedInCfa() {
@@ -1121,7 +1120,8 @@ func (b *ControlFlowGraphBuilder) EnterJump(target JumpTarget) {
 }
 
 func (b *ControlFlowGraphBuilder) ExitJump(expr ExprRef, target JumpTarget) NodeId {
-	node := b.create(Node{Kind: NJump, Expr: expr, Target: target})
+	node := b.create(Node{Kind: NJump, Expr: expr})
+	setSide(&b.Cfg.jumpTargets, node, target)
 	b.addNonSuccessfullyTerminatingNode(node)
 	if target.Kind == JumpReturn && target.IsAnonymous {
 		b.jumpDataFlowFromPostponedLambdas(target.Function)
@@ -1578,7 +1578,8 @@ func (b *ControlFlowGraphBuilder) EnterCallArguments(call ExprRef, isFunctionCal
 	if len(anonymousFunctions) == 0 {
 		b.argumentListSplitNodes = append(b.argumentListSplitNodes, unsetNode)
 	} else {
-		split := b.create(Node{Kind: NSplitPostponedLambdas, Expr: call, Lambdas: slices.Clone(anonymousFunctions)})
+		split := b.create(Node{Kind: NSplitPostponedLambdas, Expr: call})
+		setSide(&b.Cfg.lambdas, split, slices.Clone(anonymousFunctions))
 		for _, f := range anonymousFunctions {
 			b.postponedAnonymousFunctionNodes[f] = postponedFunctionNodes{split, unsetNode}
 		}
@@ -1590,7 +1591,7 @@ func (b *ControlFlowGraphBuilder) EnterCallArguments(call ExprRef, isFunctionCal
 	}
 	enter := b.create(exprNode(NFunctionCallArgumentsEnter, call))
 	exit := b.create(exprNode(NFunctionCallArgumentsExit, call))
-	b.Cfg.N(exit).ExplicitReceiverExitNode = enter
+	b.Cfg.SetExplicitReceiverExitNode(exit, enter)
 	b.exitFunctionCallArgumentsNodes = append(b.exitFunctionCallArgumentsNodes, exit)
 	b.addNewSimpleNode(enter, false)
 	return enter
@@ -1615,7 +1616,7 @@ func (b *ControlFlowGraphBuilder) ExitCallArguments() (NodeId, NodeId) {
 // call arguments.
 func (b *ControlFlowGraphBuilder) ExitCallExplicitReceiver() {
 	if n := len(b.exitFunctionCallArgumentsNodes); n > 0 && b.exitFunctionCallArgumentsNodes[n-1] != unsetNode {
-		b.Cfg.N(b.exitFunctionCallArgumentsNodes[n-1]).ExplicitReceiverExitNode = b.LastNode()
+		b.Cfg.SetExplicitReceiverExitNode(b.exitFunctionCallArgumentsNodes[n-1], b.LastNode())
 	}
 }
 

@@ -826,7 +826,7 @@ func (a *DataFlowAnalyzer) ExitCallArguments(h Host) {
 		a.mergeIncomingFlow(h, exit, nil)
 		// Reset implicit receivers to their state before call arguments but after the explicit
 		// receiver.
-		receiverExit := a.Cfg().N(exit).ExplicitReceiverExitNode
+		receiverExit := a.Cfg().ExplicitReceiverExitNode(exit)
 		if receiverExit == unsetNode {
 			panic("dfa: explicit receiver exit node")
 		}
