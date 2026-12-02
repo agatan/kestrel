@@ -2651,6 +2651,55 @@ the object counts in part 9, the bytes are a long tail (the top 40 sites are 60%
 none above 5%), and each 1% of bytes buys about 0.2% of CPU. The remaining large items are the
 redesigns listed above.
 
+## "Faster than Rust", part 11 (Phase 13 part 11): tower data lists, compact CFG nodes
+
+First of the three redesigns of part 10 (the third, an id-based live heap, is part 12).
+
+**1. Tower data as persistent lists (87da8186).** The elements, non-local elements and local
+scopes of a tower data context were persistent slices: appending wrote in place only for the
+newest version, so sibling scopes (statements of a block, members of a class) and every local
+variable (which replaces the last local scope) copied whole arrays: on Exposed 311k appends,
+147k of them copying, plus 59k replacements, about 8 elements per copy. A mutable context with
+an undo log was ruled out: several versions are live at once (`WithScopesForClass` installs
+six), and tower levels and candidates keep pointers to elements and local scopes (`&e.Scope`,
+`&base[i]`), so a slot reused after an undo would change what a live candidate reads. The
+lists are immutable instead, stored innermost first (every consumer walks them that way): a
+push is one node, a replaced local scope relinks only the elements inside it, a snapshot keeps
+the outer nodes that carry no implicit value, and a local scope element points at the value in
+its list node instead of a separate copy. Nodes never change, so element pointers stay valid
+and contexts stay shareable between goroutines; the tower copies the non-local elements into
+its reused per-name buffer. Allocation profile: the tower data arrays went from 184 MB to
+20 MB of nodes plus 15 MB of snapshots.
+
+**2. Compact CFG nodes (538b2498).** A `CfgNode` was 240 bytes, mostly fields few nodes have:
+the lambdas of split nodes, jump targets, the alternate flows of finally paths, the index of
+nodes with many labeled incoming edges, the explicit receiver exit of call argument exits, and
+an unread `Merge` pointer. They live in `Cfg` side maps now (nil until the first entry; node
+ids are never reused within a `Cfg`), read through accessors. `Cfg.newNode` (the pooled node
+arrays growing): 141 -> 94 MB, with fewer pointers per node to scan.
+
+| Cold `ktrs check`, 10 interleaved rounds, medians (machine load 3.5-7) | Rust | Before (2245a27b) | + tower lists (87da8186) | + compact CFG (538b2498) |
+|---|---|---|---|---|
+| pilot wall / CPU / RSS | 0.36 s / 3.36 s / 676 MB | 0.41 s / 4.03 s / 1,588 MB | 0.40 s / 3.94 s / 1,468 MB | **0.40 s / 3.94 s / 1,458 MB** |
+| pilot allocated / objects | | 2,444 MB / 21.4M | 2,372 MB / 21.4M | **2,359 MB / 21.4M** |
+| Exposed wall / CPU / RSS | 0.49 s / 5.01 s / 897 MB | 0.61 s / 6.36 s / 2,569 MB | 0.60 s / 6.29 s / 2,420 MB | **0.60 s / 6.27 s / 2,447 MB** |
+| Exposed allocated / objects | | 3,908 MB / 36.8M | 3,651 MB / 36.9M | **3,632 MB / 36.9M** |
+| komga wall / CPU / RSS | 0.42 s / 3.80 s / 700 MB | 0.41 s / 4.11 s / 2,026 MB | 0.42 s / 4.10 s / 1,954 MB | **0.41 s / 4.08 s / 1,886 MB** |
+| komga allocated / objects | | 3,057 MB / 22.7M | 3,066 MB / 23.3M | **3,024 MB / 23.3M** |
+
+(komga's allocated bytes vary by +-60 MB between runs; in repeated runs the tower lists save
+about 110 MB there.)
+
+**Result:** Exposed -276 MB (-7%) allocated and -1.4% CPU, pilot -85 MB and -2.2% CPU; wall
+pilot 1.11x, Exposed 1.22x, komga 0.98x Rust (parity within noise).
+
+**Toward part 12 (id-based live heap):** the live heap at the end of an Exposed run is about
+700 MB with no site above 6%: cloned HIR expression kinds (interfaces), interned type stores,
+member scope caches (`ResultOfIntersection` pointers in per-name maps), raw-builder nodes and
+Java member data. `KTRS_MEMSTATS` puts GC at 3-4% of CPU, Instruments at 12 threads at about
+15% (mark work on all workers), so the bound of a less pointer-dense heap is that 15% at best,
+taken site by site: the member scope result maps and the HIR expression kinds first.
+
 ## Phase 5 (next): name resolution, type checker, and R3
 
 1. Port the rest of `ktrs_resolve` and `ktrs_semantic` on the HIR: part 2 is the Java facade
