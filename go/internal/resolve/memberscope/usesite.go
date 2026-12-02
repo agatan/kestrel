@@ -127,15 +127,15 @@ func singletonGroups(ms []MemberWithBaseScope) []scopeMembers {
 func (s *ClassUseSiteMemberScope) collectNonOverriddenDeclarations(r *ResultOfIntersection, explicitlyDeclared []sema.CallableSymbol, dst []sema.CallableSymbol) []sema.CallableSymbol {
 	if !r.IsIntersectionOverride() {
 		// isInvisible() is always false for Kotlin classes (isVisibleInCurrentClass).
-		if !s.overridden(r.chosen, explicitlyDeclared) {
-			dst = append(dst, r.chosen)
+		if !s.overridden(r.rawChosen(), explicitlyDeclared) {
+			dst = append(dst, r.rawChosen())
 		}
 		return dst
 	}
 	// Some of the intersected symbols can be overridden and some not.
 	var visibleNotOverridden []MemberWithBaseScope
 	overriddenOrInvisible := false
-	for _, m := range r.OverriddenMembers {
+	for _, m := range r.OverriddenMembers() {
 		if s.overridden(m.Member, explicitlyDeclared) {
 			overriddenOrInvisible = true
 		} else {
@@ -160,14 +160,14 @@ func (s *ClassUseSiteMemberScope) collectNonOverriddenDeclarations(r *ResultOfIn
 func (s *ClassUseSiteMemberScope) collectDirectOverriddenForDeclared(r *ResultOfIntersection, declared sema.CallableSymbol, out results,
 	isOverridden func(declared, base sema.CallableSymbol) bool) results {
 	if !r.IsIntersectionOverride() {
-		if isOverridden(declared, r.chosen) {
+		if isOverridden(declared, r.rawChosen()) {
 			out = append(out, r)
 		}
 		return out
 	}
 	var overridden []MemberWithBaseScope
 	nonOverridden := false
-	for _, m := range r.OverriddenMembers {
+	for _, m := range r.OverriddenMembers() {
 		if isOverridden(declared, m.Member) {
 			overridden = append(overridden, m)
 		} else {
@@ -282,7 +282,7 @@ func (s *ClassUseSiteMemberScope) processDirectOverridden(symbol sema.CallableSy
 		}
 	}
 	for _, r := range rs {
-		for _, m := range r.OverriddenMembers {
+		for _, m := range r.OverriddenMembers() {
 			if p(m.Member, m.BaseScope).stop() {
 				return Stop
 			}

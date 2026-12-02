@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"unsafe"
 
 	"github.com/agatan/ktrs/go/internal/sema"
 	ts "github.com/agatan/ktrs/go/internal/sema/typesystem"
@@ -15,30 +16,71 @@ import (
 // ResultOfIntersection is FirTypeIntersectionScopeContext.ResultOfIntersection: a single member
 // (context nil) or a non-trivial intersection whose chosen symbol (the intersection override)
 // is created lazily.
+//
+// Results stay in the member scope caches for the whole run and most of them are one member of
+// one scope, so the common case is 32 bytes: the chosen member with its scope, which is also
+// the only overridden member. The rest (several overridden members, an intersection override)
+// is in more.
 type ResultOfIntersection struct {
-	chosen             sema.CallableSymbol
-	OverriddenMembers  []MemberWithBaseScope
-	ScopeOfChosen      TypeScope
+	// first is the chosen symbol with ScopeOfChosen (zero for an intersection override).
+	first MemberWithBaseScope
+	more  *intersectionMore
+}
+
+type intersectionMore struct {
+	overridden         []MemberWithBaseScope
 	context            *TypeIntersectionScopeContext
 	mostSpecific       []MemberWithBaseScope
 	containsMultipleNS bool
 	once               sync.Once
-	// single backs OverriddenMembers of a result of one scope's member (no separate slice).
-	single [1]MemberWithBaseScope
+	// chosen is the intersection override once computed (ChosenSymbol).
+	chosen sema.CallableSymbol
+}
+
+// newResult is a result choosing chosen among overridden (overridden is [chosen]: no more).
+func newResult(chosen MemberWithBaseScope, overridden []MemberWithBaseScope) *ResultOfIntersection {
+	r := &ResultOfIntersection{first: chosen}
+	if len(overridden) != 1 || overridden[0] != chosen {
+		r.more = &intersectionMore{overridden: overridden}
+	}
+	return r
+}
+
+// OverriddenMembers are overriddenMembers (not to be modified).
+func (r *ResultOfIntersection) OverriddenMembers() []MemberWithBaseScope {
+	if r.more != nil {
+		return r.more.overridden
+	}
+	return unsafe.Slice(&r.first, 1)
+}
+
+// ScopeOfChosen is the scope of the chosen symbol (nil for an intersection override).
+func (r *ResultOfIntersection) ScopeOfChosen() TypeScope { return r.first.BaseScope }
+
+// rawChosen is the chosen symbol as stored: an intersection override's is 0 until
+// ChosenSymbol computed it.
+func (r *ResultOfIntersection) rawChosen() sema.CallableSymbol {
+	if r.more != nil && r.more.context != nil {
+		return r.more.chosen
+	}
+	return r.first.Member
 }
 
 // ChosenSymbol is chosenSymbol (the intersection override of a non-trivial result).
 func (r *ResultOfIntersection) ChosenSymbol() sema.CallableSymbol {
-	if r.context != nil {
-		r.once.Do(func() {
-			r.chosen = r.context.intersectionOverride(r.mostSpecific, r.OverriddenMembers, r.containsMultipleNS).Member
+	if m := r.more; m != nil && m.context != nil {
+		m.once.Do(func() {
+			m.chosen = m.context.intersectionOverride(m.mostSpecific, m.overridden, m.containsMultipleNS).Member
 		})
+		return m.chosen
 	}
-	return r.chosen
+	return r.first.Member
 }
 
 // IsIntersectionOverride is isIntersectionOverride().
-func (r *ResultOfIntersection) IsIntersectionOverride() bool { return r.context != nil }
+func (r *ResultOfIntersection) IsIntersectionOverride() bool {
+	return r.more != nil && r.more.context != nil
+}
 
 // TypeIntersectionScopeContext is FirTypeIntersectionScopeContext.
 type TypeIntersectionScopeContext struct {
@@ -138,11 +180,8 @@ func (c *TypeIntersectionScopeContext) convertGroupedCallablesToIntersectionResu
 		results := make([]ResultOfIntersection, len(members))
 		out := make([]*ResultOfIntersection, len(members))
 		for i, m := range members {
-			r := &results[i]
-			r.chosen, r.ScopeOfChosen = m, scope
-			r.single[0] = MemberWithBaseScope{m, scope}
-			r.OverriddenMembers = r.single[:]
-			out[i] = r
+			results[i].first = MemberWithBaseScope{m, scope}
+			out[i] = &results[i]
 		}
 		return out
 	}
@@ -192,15 +231,14 @@ func (c *TypeIntersectionScopeContext) convertGroupedCallablesToIntersectionResu
 			if c.forClassUseSiteScope {
 				src = group
 			}
-			result = append(result, &ResultOfIntersection{context: c, mostSpecific: mostSpecific, OverriddenMembers: group,
-				containsMultipleNS: len(GetNonSubsumedNonPhantomOverriddenSymbols(src)) > 1})
+			result = append(result, &ResultOfIntersection{more: &intersectionMore{context: c, mostSpecific: mostSpecific, overridden: group,
+				containsMultipleNS: len(GetNonSubsumedNonPhantomOverriddenSymbols(src)) > 1}})
 		} else {
-			first := mostSpecific[0]
-			result = append(result, &ResultOfIntersection{chosen: first.Member, OverriddenMembers: group, ScopeOfChosen: first.BaseScope})
+			result = append(result, newResult(mostSpecific[0], group))
 		}
 	}
 	if len(all) > 0 {
-		result = append(result, &ResultOfIntersection{chosen: all[0].Member, OverriddenMembers: all, ScopeOfChosen: all[0].BaseScope})
+		result = append(result, newResult(all[0], all))
 	}
 	return result
 }
@@ -690,7 +728,7 @@ func (s *TypeIntersectionScope) directOverriddenSymbols(sym sema.CallableSymbol,
 		if rs, ok := m.get(x.Name()); ok {
 			for _, r := range rs {
 				if r.ChosenSymbol() == x {
-					out = append(out, r.OverriddenMembers...)
+					out = append(out, r.OverriddenMembers()...)
 				}
 			}
 		}

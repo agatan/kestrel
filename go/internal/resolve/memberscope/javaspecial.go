@@ -517,7 +517,7 @@ func (s *JavaClassUseSiteMemberScope) shouldBeVisibleAsOverrideOfBuiltinWithEras
 	any := sema.StandardClassIDs().Any
 	var candidates []sema.CallableSymbol
 	for _, r := range s.context.collectIntersectionResultsForCallables(f.Name(), OverriddenFunction) {
-		for _, m := range r.OverriddenMembers {
+		for _, m := range r.OverriddenMembers() {
 			if sig, ok := m.Member.Data().Signature.Get(); ok && sig != nil {
 				allAny := true
 				for _, p := range sig.ValueParameters {
@@ -617,14 +617,14 @@ func (s *JavaClassUseSiteMemberScope) collectFunctions(name sema.Name) *javaMemb
 
 func (s *JavaClassUseSiteMemberScope) directOverriddenForDeclaredWithScopes(r *ResultOfIntersection, declared sema.CallableSymbol, out results) results {
 	if !r.IsIntersectionOverride() {
-		if s.isOverriddenFunctionInScope(declared, r.chosen, r.ScopeOfChosen) {
+		if s.isOverriddenFunctionInScope(declared, r.rawChosen(), r.ScopeOfChosen()) {
 			out = append(out, r)
 		}
 		return out
 	}
 	var overridden []MemberWithBaseScope
 	nonOverridden := false
-	for _, m := range r.OverriddenMembers {
+	for _, m := range r.OverriddenMembers() {
 		if s.isOverriddenFunctionInScope(declared, m.Member, m.BaseScope) {
 			overridden = append(overridden, m)
 		} else {
@@ -653,14 +653,14 @@ func (s *JavaClassUseSiteMemberScope) overriddenBy(base sema.CallableSymbol, dec
 // collectNonOverridden is collectNonOverriddenDeclarations with isInvisible.
 func (s *JavaClassUseSiteMemberScope) collectNonOverridden(r *ResultOfIntersection, declared, dst []sema.CallableSymbol) []sema.CallableSymbol {
 	if !r.IsIntersectionOverride() {
-		if !s.isInvisible(r.chosen) && !s.overriddenBy(r.chosen, declared) {
-			dst = append(dst, r.chosen)
+		if !s.isInvisible(r.rawChosen()) && !s.overriddenBy(r.rawChosen(), declared) {
+			dst = append(dst, r.rawChosen())
 		}
 		return dst
 	}
 	var visible []MemberWithBaseScope
 	other := false
-	for _, m := range r.OverriddenMembers {
+	for _, m := range r.OverriddenMembers() {
 		if !s.isInvisible(m.Member) && !s.overriddenBy(m.Member, declared) {
 			visible = append(visible, m)
 		} else {
@@ -681,9 +681,9 @@ func (s *JavaClassUseSiteMemberScope) collectNonOverridden(r *ResultOfIntersecti
 // someSymbolFromSupertype is extractSomeSymbolFromSuperType.
 func someSymbolFromSupertype(r *ResultOfIntersection) sema.CallableSymbol {
 	if r.IsIntersectionOverride() {
-		return r.mostSpecific[0].Member
+		return r.more.mostSpecific[0].Member
 	}
-	return r.chosen
+	return r.rawChosen()
 }
 
 func setOverrides(e *javaMembersEntry, symbol sema.CallableSymbol, overridden results) {
@@ -736,7 +736,7 @@ func (s *JavaClassUseSiteMemberScope) processSpecialFunctions(name sema.Name, gr
 // processOverridesForFunctionsWithErasedValueParameter.
 func (s *JavaClassUseSiteMemberScope) processOverridesForFunctionsWithErasedValueParameter(name sema.Name, e *javaMembersEntry, r *ResultOfIntersection, explicitly sema.CallableSymbol) bool {
 	var relevant sema.CallableSymbol
-	for _, m := range r.OverriddenMembers {
+	for _, m := range r.OverriddenMembers() {
 		if _, ok := s.overriddenBuiltinWithErasedValueParameters(m.Member, m.BaseScope); ok {
 			relevant = m.Member
 			break
@@ -821,7 +821,7 @@ func (s *JavaClassUseSiteMemberScope) processOverridesForFunctionsWithDifferentJ
 	naturalName sema.Name, r *ResultOfIntersection, e *javaMembersEntry, saved *results) bool {
 	var jvmName sema.Name
 	found := false
-	for _, m := range r.OverriddenMembers {
+	for _, m := range r.OverriddenMembers() {
 		if n, ok := s.jvmMethodNameIfSpecial(m.Member, m.BaseScope); ok {
 			jvmName, found = n, true
 			break
@@ -831,7 +831,7 @@ func (s *JavaClassUseSiteMemberScope) processOverridesForFunctionsWithDifferentJ
 		return false
 	}
 	var renamedBuiltin, nonBuiltin []MemberWithBaseScope
-	for _, m := range r.OverriddenMembers {
+	for _, m := range r.OverriddenMembers() {
 		if n, ok := s.jvmMethodNameIfSpecial(m.Member, m.BaseScope); ok && n == jvmName {
 			renamedBuiltin = append(renamedBuiltin, m)
 		} else {
@@ -856,7 +856,7 @@ func (s *JavaClassUseSiteMemberScope) processOverridesForFunctionsWithDifferentJ
 	switch {
 	case withJvm != nil:
 		byScope := singletonGroups(renamedBuiltin)
-		for _, m := range withJvm.OverriddenMembers {
+		for _, m := range withJvm.OverriddenMembers() {
 			byScope = append(byScope, scopeMembers{m.BaseScope, []sema.CallableSymbol{copyFunction(s.Class, m.Member, naturalName, false, 0, 0)}})
 		}
 		naturalOrRenamed = s.context.convertGroupedCallablesToIntersectionResults(byScope)

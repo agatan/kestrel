@@ -657,7 +657,7 @@ func (s *JavaClassUseSiteMemberScope) collect(name sema.Name, kind OverriddenKin
 	e := &javaMembersEntry{fromSupertypes: s.context.collectIntersectionResultsForCallables(name, kind)}
 	var fieldsFromSupertypes, fromSupertypes results
 	for _, r := range e.fromSupertypes {
-		if !r.IsIntersectionOverride() && r.chosen.Kind() == sema.CallableField {
+		if !r.IsIntersectionOverride() && r.rawChosen().Kind() == sema.CallableField {
 			fieldsFromSupertypes = append(fieldsFromSupertypes, r)
 		} else {
 			fromSupertypes = append(fromSupertypes, r)
@@ -698,7 +698,7 @@ func (s *JavaClassUseSiteMemberScope) collect(name sema.Name, kind OverriddenKin
 // syntheticPropertyFromOverride: a Kotlin property implemented by a Java getter (and setter) in
 // this class or another supertype becomes a synthetic property of the class.
 func (s *JavaClassUseSiteMemberScope) syntheticPropertyFromOverride(r *ResultOfIntersection) (sema.CallableSymbol, bool) {
-	for _, m := range r.OverriddenMembers {
+	for _, m := range r.OverriddenMembers() {
 		p := m.Member
 		if k := p.Kind(); k != sema.CallableProperty && k != sema.CallableSyntheticProperty {
 			continue
@@ -898,7 +898,7 @@ func (s *JavaClassUseSiteMemberScope) processDirectOverridden(symbol sema.Callab
 		}
 	}
 	for _, r := range rs {
-		for _, m := range r.OverriddenMembers {
+		for _, m := range r.OverriddenMembers() {
 			if p(m.Member, m.BaseScope).stop() {
 				return Stop
 			}
