@@ -2700,6 +2700,56 @@ Java member data. `KTRS_MEMSTATS` puts GC at 3-4% of CPU, Instruments at 12 thre
 15% (mark work on all workers), so the bound of a less pointer-dense heap is that 15% at best,
 taken site by site: the member scope result maps and the HIR expression kinds first.
 
+## "Faster than Rust", part 12 (Phase 13 part 12): the live heap and GC marking
+
+**What GC marking costs.** `GODEBUG=gctrace=1` on plain cold runs (`gcmark.sh`: the assist,
+background and idle mark CPU of every cycle, summed): pilot 145-165 ms, Exposed 145-200 ms,
+komga 90-200 ms of mark CPU per run, against 4.0 / 6.3 / 4.1 s of CPU, so **about 2.5% of the
+CPU**. Under the batch GC policy a run has 5-6 cycles, the last one at about 0.24 s with a
+1.5 GB heap; the heap then grows to its peak without another cycle, and all mark phases
+together last about 26 ms of wall clock. The "about 15% GC" of earlier parts came from
+Instruments profiles: under xctrace the mark workers show about 630 ms of samples, more than
+the mark phases of a plain run can hold (26 ms x 12 Ps), so traced runs collect differently
+and overstate it. A less pointer-dense live heap can save at most those 2.5%.
+
+**Adopted: 32-byte intersection results (94463ecf).** Member scope caches keep their
+`ResultOfIntersection` values for the whole run, and most are one member of one scope. A result
+is now that member with its scope (also its only overridden member) plus a pointer, nil unless
+the result has several overridden members or is an intersection override; those fields and the
+lazily computed override moved behind it (was about 120 bytes with several slices). Exposed live
+heap (`inuse_space` after the run's final GC) 722 -> 693 MB, peak RSS 2,451 -> 2,352 MB.
+
+**Measured, not adopted: HIR payloads from slabs.** `Body.Clone` (generated) allocates every
+cloned expression, declaration and type-ref payload separately (about 40 MB live on Exposed).
+Cloning them from per-type slabs (a `Cloner` in the generator, one per file transformer so that
+small bodies share chunks) cut live objects 5.31M -> 4.98M (-6%) but added 7 MB of partly used
+chunks, and neither the mark CPU nor wall or CPU moved: reverted. A tagged, pointer-free layout
+of the HIR kinds (the other large live site) is bounded by the same 2.5% and was not started.
+
+| Cold `ktrs check`, 10 interleaved rounds, medians (machine load 4-8) | Rust | Before (694d34cf) | 32-byte results (94463ecf) | + HIR slabs (reverted) |
+|---|---|---|---|---|
+| pilot wall / CPU / RSS | 0.35 s / 3.36 s / 670 MB | 0.40 s / 3.96 s / 1,491 MB | 0.41 s / 3.98 s / 1,538 MB | 0.40 s / 3.97 s / 1,514 MB |
+| pilot allocated / objects / mark CPU | | 2,351 MB / 21.4M / 163 ms | 2,322 MB / 21.3M / 144 ms | 2,339 MB / 21.1M / 149 ms |
+| Exposed wall / CPU / RSS | 0.49 s / 5.00 s / 896 MB | 0.60 s / 6.29 s / 2,451 MB | **0.60 s / 6.31 s / 2,352 MB** | 0.60 s / 6.31 s / 2,378 MB |
+| Exposed allocated / objects / mark CPU | | 3,627 MB / 36.8M / 170 ms | 3,602 MB / 36.9M / 145 ms | 3,584 MB / 36.5M / 159 ms |
+| Exposed live heap / live objects | | 722 MB / 5.31M | 693 MB / 5.31M | 703 MB / 4.98M |
+| komga wall / CPU / RSS | 0.43 s / 3.82 s / 690 MB | 0.41 s / 4.08 s / 1,932 MB | 0.41 s / 4.07 s / 1,814 MB | 0.41 s / 4.05 s / 1,994 MB |
+| komga allocated / objects / mark CPU | | 2,999 MB / 23.1M / 154 ms | 2,979 MB / 23.2M / 171 ms | 3,037 MB / 23.2M / 89 ms |
+
+(Mark CPU: median of three gctrace runs, which vary by +-30 ms; komga's by more.)
+
+**Result and the remaining gap.** Wall and CPU are unchanged within noise: komga at parity
+(0.41 vs 0.43 s), pilot 1.14x, Exposed 1.22x Rust; `< 1.0x` is not reached on pilot and
+Exposed. After parts 1-12 the gap is CPU in the type check (Exposed 6.3 vs 5.0 s, +26%) and it is
+not the collector: marking is about 2.5%, sweeping and scavenging about 1%. At 12 threads the
+time splits into allocation (about 17%: `mallocgc`, zeroing and first-touch page faults of the
+3.6 GB a run allocates; Rust allocates less and reuses memory without a 5x heap target) and the
+resolution work itself (about 70%, call resolution and inference spread over hundreds of
+functions at about 1.2-1.5x Rust per thread, no single site above 2%). Closing it needs
+resolution doing less work per call than Rust's port (fewer candidates and constraint systems
+per call) or allocation volume cut by half, which after parts 6-11 is a long tail of
+sites below 3% each.
+
 ## Phase 5 (next): name resolution, type checker, and R3
 
 1. Port the rest of `ktrs_resolve` and `ktrs_semantic` on the HIR: part 2 is the Java facade
