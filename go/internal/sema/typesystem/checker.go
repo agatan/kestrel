@@ -102,16 +102,24 @@ type TypeCheckerState struct {
 	IsDnnTypesEqualToFlexible bool
 	AllowedTypeVariable       bool
 	Hooks                     Hooks
-	argumentsDepth            int
-	supertypesDeque           []TypeId
-	supertypesSet             map[TypeId]struct{}
+	// plainHooks: Hooks is NoHooks; the hot calls then take its behavior without a dynamic call
+	// (and without the closures RunForEquality and RunForkingPoint take).
+	plainHooks      bool
+	argumentsDepth  int
+	supertypesDeque []TypeId
+	supertypesSet   map[TypeId]struct{}
 }
 
 // NewTypeCheckerState is ConeInferenceContext.newTypeCheckerState (FIR always allows type
 // variables).
 func NewTypeCheckerState(c Context, errorTypesEqualToAnything, stubTypesEqualToAnything, dnnTypesEqualToFlexible bool, hooks Hooks) *TypeCheckerState {
 	return &TypeCheckerState{Ctx: c, IsErrorTypeEqualsToAnything: errorTypesEqualToAnything, IsStubTypeEqualsToAnything: stubTypesEqualToAnything,
-		IsDnnTypesEqualToFlexible: dnnTypesEqualToFlexible, AllowedTypeVariable: true, Hooks: hooks}
+		IsDnnTypesEqualToFlexible: dnnTypesEqualToFlexible, AllowedTypeVariable: true, Hooks: hooks, plainHooks: isNoHooks(hooks)}
+}
+
+func isNoHooks(h Hooks) bool {
+	_, ok := h.(NoHooks)
+	return ok
 }
 
 // RefineType is refineType (AbstractTypeRefiner.Default: identity).
@@ -290,12 +298,12 @@ func acquireState(c Context, errorTypesEqualToAnything, stubTypesEqualToAnything
 	s := statePool.Get().(*TypeCheckerState)
 	deque, set := s.supertypesDeque, s.supertypesSet
 	*s = TypeCheckerState{Ctx: c, IsErrorTypeEqualsToAnything: errorTypesEqualToAnything, IsStubTypeEqualsToAnything: stubTypesEqualToAnything,
-		IsDnnTypesEqualToFlexible: dnnTypesEqualToFlexible, AllowedTypeVariable: true, Hooks: NoHooks{}, supertypesDeque: deque[:0], supertypesSet: set}
+		IsDnnTypesEqualToFlexible: dnnTypesEqualToFlexible, AllowedTypeVariable: true, Hooks: NoHooks{}, plainHooks: true, supertypesDeque: deque[:0], supertypesSet: set}
 	return s
 }
 
 func releaseState(s *TypeCheckerState) {
-	s.Ctx, s.Hooks = Context{}, nil
+	s.Ctx, s.Hooks, s.plainHooks = Context{}, nil, false
 	statePool.Put(s)
 }
 
@@ -323,8 +331,10 @@ func IsSubtypeOfFull(s *TypeCheckerState, sub, sup TypeId, isFromNullabilityCons
 	if sub == sup {
 		return true
 	}
-	if r, ok := s.Hooks.CustomIsSubtypeOf(s, sub, sup); ok {
-		return r
+	if !s.plainHooks {
+		if r, ok := s.Hooks.CustomIsSubtypeOf(s, sub, sup); ok {
+			return r
+		}
 	}
 	return completeIsSubTypeOf(s, sub, sup, isFromNullabilityConstraint)
 }
@@ -348,6 +358,9 @@ func EqualTypes(s *TypeCheckerState, a, b TypeId) bool {
 			return c.IsMarkedNullable(simpleA) == c.IsMarkedNullable(c.LowerBoundIfFlexible(rb))
 		}
 	}
+	if s.plainHooks {
+		return IsSubtypeOf(s, a, b) && IsSubtypeOf(s, b, a)
+	}
 	return s.Hooks.RunForEquality(s, a, b, func(s *TypeCheckerState) bool { return IsSubtypeOf(s, a, b) && IsSubtypeOf(s, b, a) })
 }
 
@@ -361,12 +374,16 @@ func completeIsSubTypeOf(s *TypeCheckerState, sub, sup TypeId, isFromNullability
 	}
 	// The prepared types are expanded already: their bounds need no further expansion.
 	if r, ok := checkSubtypeForSpecialCases(s, ps.LowerBoundIfFlexible(), pp.UpperBoundIfFlexible()); ok {
-		s.Hooks.AddSubtypeConstraint(s, ps, pp, isFromNullabilityConstraint)
+		if !s.plainHooks {
+			s.Hooks.AddSubtypeConstraint(s, ps, pp, isFromNullabilityConstraint)
+		}
 		return r
 	}
 	// Constraints are added with flexible types, else the system never answers a flexible type.
-	if r, ok := s.Hooks.AddSubtypeConstraint(s, ps, pp, isFromNullabilityConstraint); ok {
-		return r
+	if !s.plainHooks {
+		if r, ok := s.Hooks.AddSubtypeConstraint(s, ps, pp, isFromNullabilityConstraint); ok {
+			return r
+		}
 	}
 	return isSubtypeOfForSingleClassifierType(s, ps.LowerBoundIfFlexible(), pp.UpperBoundIfFlexible())
 }
@@ -441,7 +458,9 @@ func isSubtypeOfForSingleClassifierType(s *TypeCheckerState, sub, sup TypeId) bo
 		return false
 	}
 	if r, ok := checkSubtypeForIntegerLiteralType(s, sub, sup); ok {
-		s.Hooks.AddSubtypeConstraint(s, sub, sup, false)
+		if !s.plainHooks {
+			s.Hooks.AddSubtypeConstraint(s, sub, sup, false)
+		}
 		return r
 	}
 	superConstructor := c.TypeConstructorRigid(sup)
@@ -468,6 +487,14 @@ func isSubtypeOfForSingleClassifierType(s *TypeCheckerState, sub, sup TypeId) bo
 	if isSubtypeForSameConstructorWithIntersectedTypeArguments(s, sub, sup, superConstructor, same) {
 		return true
 	}
+	if s.plainHooks {
+		for i := range same {
+			if IsSubtypeForSameConstructor(s, same[i].TypeArguments(), sup) {
+				return true
+			}
+		}
+		return false
+	}
 	return s.Hooks.RunForkingPoint(s, len(same), func(s *TypeCheckerState, i int) bool {
 		return IsSubtypeForSameConstructor(s, same[i].TypeArguments(), sup)
 	})
@@ -491,11 +518,12 @@ func filterOutEquivalentSupertypesWithSameConstructor(s *TypeCheckerState, corre
 		return t
 	}
 	if len(corresponding) <= 1 {
-		out := make([]TypeId, len(corresponding))
-		for i, t := range corresponding {
-			out[i] = prepare(t)
+		if len(corresponding) == 1 {
+			if p := prepare(corresponding[0]); p != corresponding[0] {
+				return []TypeId{p}
+			}
 		}
-		return out
+		return corresponding[:len(corresponding):len(corresponding)] // unchanged (callers only read it)
 	}
 	// Filter out equivalent types to avoid unnecessary forking.
 	var without []TypeId
@@ -652,7 +680,11 @@ func checkSubtypeForSpecialCases(s *TypeCheckerState, sub, sup TypeId) (bool, bo
 				nullableLower = c.MakeDefinitelyNotNullOrNotNull(lower, false)
 			}
 			superCaptured := c.OriginalIfDefinitelyNotNullable(sup)
-			switch s.Hooks.GetLowerCapturedTypePolicy(s, sub, superCaptured) {
+			policy := CheckSubtypeAndLower
+			if !s.plainHooks {
+				policy = s.Hooks.GetLowerCapturedTypePolicy(s, sub, superCaptured)
+			}
+			switch policy {
 			case CheckOnlyLower:
 				return IsSubtypeOf(s, sub, nullableLower), true
 			case CheckSubtypeAndLower:
