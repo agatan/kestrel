@@ -2897,6 +2897,40 @@ No code change is committed. Go remains at 1.11x (pilot), 1.20x (Exposed) and pa
 against Rust (part 14 table). Every item measured in parts 13-15 is bounded by a few percent of
 the CPU, while pilot and Exposed need 11-20%.
 
+## "Faster than Rust", part 16 (Phase 13 part 16): plain hooks and scratch buffers
+
+An architecture audit proposed two structural gaps to Rust: dynamically dispatched type checker
+hooks with escaping closures (hypothesis: 3-7% of the wall time), and short-lived maps and slices
+where Rust uses `SmallVec` (hypothesis: 6-11%). Both were implemented as separate commits.
+
+**Pillar 2, scratch reuse (725b7991).** The largest short-lived allocations of call resolution
+(exact-sized `KTRS_MEMPROFILE_RATE=512` profile): tower resolvers with their context, task list
+and queue (pooled now), the candidate collector's list (two inline slots; dropping candidates
+moves to a fresh slice, so a view taken earlier is never overwritten), the atom of an
+expression receiver (made once), the injector's list of possible new constraints (its buffer
+reused, also across the pooled injector's lives).
+
+**Pillar 1, plain hooks (57a66fdd).** A `TypeCheckerState` records whether its hooks are
+`NoHooks`; the hot paths (`CustomIsSubtypeOf`, `AddSubtypeConstraint`, `RunForEquality`,
+`RunForkingPoint`, `GetLowerCapturedTypePolicy`) then take its behavior inline, without the
+dynamic call and the closures that escaped through it; a single corresponding supertype that
+preparing leaves unchanged is not copied. States of constraint systems keep their hooks.
+
+| Cold `ktrs check`, 10 interleaved rounds, medians (load 4-6) | Rust | Before (f89ac31c) | + scratch (725b7991) | + plain hooks (57a66fdd) |
+|---|---|---|---|---|
+| pilot wall / CPU | 0.36 s / 3.40 s | 0.41 s / 3.99 s | 0.40 s / 3.96 s | **0.41 s / 3.98 s** |
+| pilot allocated / objects | | 2,298 MB / 21.13M | 2,312 MB / 20.75M | **2,282 MB / 20.37M** |
+| Exposed wall / CPU | 0.51 s / 5.12 s | 0.61 s / 6.38 s | 0.61 s / 6.37 s | **0.61 s / 6.34 s** |
+| Exposed allocated / objects | | 3,564 MB / 36.86M | 3,537 MB / 35.37M | **3,525 MB / 35.14M** |
+| komga wall / CPU | 0.43 s / 3.83 s | 0.42 s / 4.13 s | 0.41 s / 4.08 s | **0.41 s / 4.09 s** |
+| komga allocated / objects | | 3,013 MB / 23.32M | 2,905 MB / 22.14M | **2,989 MB / 22.58M** |
+
+**Result:** objects -3.6 to -4.7%, wall and CPU unchanged within noise: pilot 1.14x, Exposed
+1.20x, komga 0.95x Rust. Neither hypothesis holds: allocation volume moved by 1% and object
+counts by 4% (part 9: 17% fewer objects bought 3% of the wall time), and the type checker's
+dynamic hook calls were a small part of its time (`typesystem` is about 6% of the CPU, the hooks
+a fraction of that). Both changes are exact and kept.
+
 ## Phase 5 (next): name resolution, type checker, and R3
 
 1. Port the rest of `ktrs_resolve` and `ktrs_semantic` on the HIR: part 2 is the Java facade
