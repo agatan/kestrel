@@ -1,9 +1,0 @@
-[package]
-name = "ktrs_semantic"
-version.workspace = true
-edition.workspace = true
-license.workspace = true
-description = "Rule-facing semantic model of a Kotlin file (resolved calls, types, symbols)"
-
-[dependencies]
-ktrs_syntax = { path = "../ktrs_syntax" }

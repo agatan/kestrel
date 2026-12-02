@@ -1,4 +1,7 @@
-target/
-*.profraw
+# Local builds (`go build ./cmd/ktrs`, `go build -o bin/ktrs ./cmd/ktrs`).
+/ktrs
+/bin/
 /.ktrs-cache/
 /.claude/
+# Build output of the former Rust implementation, in checkouts that still have it.
+/target/

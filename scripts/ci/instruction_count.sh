@@ -15,7 +15,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 rm -rf "$project/build/ktrs/cache"
 set +e
-RAYON_NUM_THREADS=1 valgrind --tool=cachegrind --cache-sim=no --cachegrind-out-file="$tmp/cg.out" \
+GOMAXPROCS=1 valgrind --tool=cachegrind --cache-sim=no --cachegrind-out-file="$tmp/cg.out" \
     "$ktrs" check "$project" > "$tmp/out" 2> "$tmp/err"
 rc=$?
 set -e

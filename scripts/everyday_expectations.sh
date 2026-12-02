@@ -1,6 +1,6 @@
 #!/bin/sh
 # Generates the kotlinc expectations of the everyday-error corpus
-# (crates/ktrs_resolve/tests/everyday, see its README.md):
+# (testdata/everyday, see its README.md):
 #   scripts/everyday_expectations.sh [kotlin version] [case filter]
 # Compiles every case with the released kotlinc of that version (default: the baseline 2.4.21;
 # kotlin-compiler-embeddable and kotlin-stdlib from the Gradle cache, as scripts/kotlinc.sh) in
@@ -32,4 +32,4 @@ classpath=$classpath:$(jar org.jetbrains annotations)
 classes=$(mktemp -d)
 trap 'rm -rf "$classes"' EXIT
 javac -d "$classes" -cp "$classpath" "$root/scripts/everyday/EverydayKotlinc.java"
-java -Xss8m -Xmx2g ${EVERYDAY_CLASSIFY:+-Deveryday.classify=true} -cp "$classpath:$classes" EverydayKotlinc "${EVERYDAY_ROOT:-$root/crates/ktrs_resolve/tests/everyday}" "$stdlib" "$version" "$baseline" "$filter"
+java -Xss8m -Xmx2g ${EVERYDAY_CLASSIFY:+-Deveryday.classify=true} -cp "$classpath:$classes" EverydayKotlinc "${EVERYDAY_ROOT:-$root/testdata/everyday}" "$stdlib" "$version" "$baseline" "$filter"

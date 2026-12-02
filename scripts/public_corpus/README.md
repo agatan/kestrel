@@ -4,7 +4,7 @@ Open-source JVM Gradle Kotlin projects on which `ktrs check` must report what ko
 no false error and no extra or missing warning (contract property C1 of `docs/STATUS.md`).
 
 ```sh
-scripts/heavy.sh cargo build --release -p ktrs
+go build -o bin/ktrs ./cmd/ktrs
 scripts/public_corpus/run.sh ~/repos/src/github.com/<owner>/<repo>    # logs in <repo>/build/ktrs-public-corpus
 STEPS="ktrs diff" scripts/public_corpus/run.sh <checkout>              # after a ktrs fix: kotlinc's log is reused
 ```
@@ -14,7 +14,7 @@ edited), exports the model with `gradlew ktrsModel`, runs every compile task of 
 `--rerun-tasks --continue` (kotlinc's `e:`/`w:` lines are the oracle), runs every detekt task of the
 model with checkstyle-format reports enabled (`detekt-reports.gradle`; the project's own detekt is
 the lint oracle, compared by `lint_diff.py` by file:line:col and rule into `lint_report.txt`), runs
-`target/release/ktrs check` under `scripts/heavy.sh`, and diffs the diagnostics by
+`bin/ktrs check` under `scripts/heavy.sh`, and diffs the diagnostics by
 `file:line:col`, severity and the first line of the message (`diff.py`). It exits 1 when they
 differ. `report.txt` ends with `RESULT: identical`, `same diagnostics, other messages` (a text that
 changed between kotlinc releases), `different`, or `untrustworthy run`: a compile task did not

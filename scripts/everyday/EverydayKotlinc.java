@@ -1,4 +1,4 @@
-// Generates the expectations of the everyday-error corpus (crates/ktrs_resolve/tests/everyday,
+// Generates the expectations of the everyday-error corpus (testdata/everyday,
 // see its README.md) with a released kotlinc; run through scripts/everyday_expectations.sh:
 //
 //   java EverydayKotlinc <corpus root> <kotlin-stdlib jar> <kotlin version> <baseline version> [filter]

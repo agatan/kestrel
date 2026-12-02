@@ -1,10 +1,9 @@
 #!/bin/sh
-# Regenerates crates/ktrs_project/data/kotlinc-<version>-language-features.tsv from a released
+# Regenerates internal/project/data/kotlinc-<version>-language-features.tsv from a released
 # kotlinc (kotlin-compiler-embeddable from the Gradle cache, as scripts/kotlinc.sh): every
 # LanguageFeature entry, LATEST_STABLE and the newest language version, and the features each
 # boolean -X flag (plus -progressive and -Xannotation-default-target=*) toggles at the default
-# language version. ktrs_project maps compiler flags with it; crates/ktrs_resolve/tests/language_features.rs
-# checks the feature tables of ktrs against it.
+# language version. internal/project maps compiler flags with it.
 #   scripts/language_features/dump.sh 2.4.21
 set -eu
 [ $# -eq 1 ] || { echo "usage: $0 <kotlin version>" >&2; exit 2; }
@@ -19,7 +18,7 @@ jar() { # group artifact version
 }
 
 classpath=$(jar org.jetbrains.kotlin kotlin-compiler-embeddable "$version"):$(jar org.jetbrains.kotlin kotlin-stdlib "$version")
-out=$root/crates/ktrs_project/data/kotlinc-$version-language-features.tsv
+out=$root/internal/project/data/kotlinc-$version-language-features.tsv
 mkdir -p "$(dirname "$out")"
 tmp=$(mktemp)
 trap 'rm -f "$tmp"' EXIT

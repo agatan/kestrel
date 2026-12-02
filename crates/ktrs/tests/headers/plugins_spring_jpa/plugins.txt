@@ -1,6 +1,0 @@
-jar kotlin-allopen-compiler-plugin-embeddable
-jar kotlin-noarg-compiler-plugin-embeddable
-option plugin:org.jetbrains.kotlin.allopen:preset=spring
-option plugin:org.jetbrains.kotlin.allopen:annotation=headers.pluginsspring.Component
-option plugin:org.jetbrains.kotlin.noarg:preset=jpa
-option plugin:org.jetbrains.kotlin.noarg:annotation=headers.pluginsspring.Entity

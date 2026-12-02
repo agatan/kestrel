@@ -9,7 +9,7 @@
 #            the classpath artifacts the model needs)
 #   kotlinc  every compile task of the model with `--rerun-tasks --continue`: kotlinc's e:/w: lines
 #   detekt   every detekt task of the model with `--continue` and XML reports: detekt's findings
-#   ktrs     `target/release/ktrs check` (under scripts/heavy.sh) on the exported model
+#   ktrs     `ktrs check` (bin/ktrs, under scripts/heavy.sh) on the exported model
 #   diff     diagnostics of both sides by file:line:col, severity and message (diff.py), and lint
 #            findings by file:line:col and rule when the detekt step ran (lint_diff.py)
 # Outputs in <out-dir> (default <project-dir>/build/ktrs-public-corpus): init.gradle, model.log,
@@ -26,7 +26,7 @@ out=${2:-$project/build/ktrs-public-corpus}
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
 steps=${STEPS:-model kotlinc detekt ktrs diff}
-ktrs=${KTRS_BIN:-$root/target/release/ktrs}
+ktrs=${KTRS_BIN:-$root/bin/ktrs}
 model=$project/build/ktrs/model.json
 [ -x "$project/gradlew" ] || { echo "$project has no gradlew" >&2; exit 2; }
 
@@ -79,7 +79,7 @@ for t in json.load(open(sys.argv[1])).get("detekt", []):
 fi
 
 if has_step ktrs; then
-    [ -x "$ktrs" ] || { echo "no ktrs binary at $ktrs (scripts/heavy.sh cargo build --release -p ktrs)" >&2; exit 2; }
+    [ -x "$ktrs" ] || { echo "no ktrs binary at $ktrs (go build -o bin/ktrs ./cmd/ktrs)" >&2; exit 2; }
     echo "ktrs: $ktrs check $project" >&2
     set +e
     "$root/scripts/heavy.sh" "$ktrs" check "$project" > "$out/ktrs.out" 2> "$out/ktrs.err"

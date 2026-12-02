@@ -43,10 +43,10 @@ publishing {
     }
 }
 
-// The experimental headers functional test runs a locally built ktrs (`cargo build --release -p ktrs`).
+// The experimental headers functional test runs a locally built ktrs (`go build -o bin/ktrs ./cmd/ktrs`).
 tasks.named('test') {
     systemProperty 'ktrs.testBinary', providers.gradleProperty('ktrs.testBinary')
-        .getOrElse(rootProject.file('../target/release/ktrs').absolutePath)
+        .getOrElse(rootProject.file('../bin/ktrs').absolutePath)
 }
 
 tasks.withType(GroovyCompile).configureEach { options.release = 17 }

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Compiles the dependency modules of the multi-module tests of the Go checker suite with kotlinc
-# (scripts/kotlinc-raw.sh, the version of go/internal/conformance/binarymodules.go) and javac into
+# (scripts/kotlinc-raw.sh, the version of internal/conformance/binarymodules.go) and javac into
 # ${KTRS_KOTLIN_TEST_ENV:-~/.cache/ktrs/kotlin-test-env}/<commit>/modules/<key>/: kotlinc's
 # runner of these tests depends on modules in binary form. Idempotent (keyed by the module's
 # sources, compiler arguments and classpath). Needs JAVA_HOME and the kotlin-compiler-embeddable
