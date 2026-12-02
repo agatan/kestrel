@@ -5,9 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
-	"unsafe"
 )
 
 // checkTree: every non-root node lies inside its parent and is one of its children, and the
@@ -158,8 +158,17 @@ func TestNestingLimit(t *testing.T) {
 
 // Sources longer than MaxSourceLen are rejected before anything reads them.
 func TestSourceTooLarge(t *testing.T) {
-	var b [1]byte
-	huge := unsafe.Slice(&b[0], MaxSourceLen+1) // never read: only its length is checked
+	// An untouched anonymous mapping: only its length is checked, so no page is ever committed
+	// (a slice over a smaller Go object trips checkptr under -race).
+	huge, err := syscall.Mmap(-1, 0, MaxSourceLen+1, syscall.PROT_READ, syscall.MAP_ANON|syscall.MAP_PRIVATE)
+	if err != nil {
+		t.Fatalf("mmap: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := syscall.Munmap(huge); err != nil {
+			t.Errorf("munmap: %v", err)
+		}
+	})
 	if _, err := Tokenize(huge); !errors.Is(err, ErrSourceTooLarge) {
 		t.Fatalf("Tokenize: %v", err)
 	}
