@@ -748,16 +748,14 @@ func resolveRootPartOfQualifier(h Host, name sema.Name, source sema.Source, type
 		return 0, 0, false
 	}
 	var scopes [][]sema.ClassSymbol
-	locals := context.LocalScopes()
-	for i := len(locals) - 1; i >= 0; i-- {
+	for l := range context.LocalScopesInnerFirst() {
 		var found []sema.ClassSymbol
-		locals[i].ProcessClassifiersByName(name, func(c sema.ClassSymbol) { found = append(found, c) })
+		l.ProcessClassifiersByName(name, func(c sema.ClassSymbol) { found = append(found, c) })
 		scopes = append(scopes, found)
 	}
-	nonLocal := context.NonLocalElements()
-	for i := len(nonLocal) - 1; i >= 0; i-- {
+	for e := range context.NonLocalInnerFirst() {
 		var found []sema.ClassSymbol
-		switch s := &nonLocal[i].Scope; s.Kind {
+		switch s := &e.Scope; s.Kind {
 		case towerdata.ClassifierScope:
 			s.Classifier.ProcessClassifiersByNameWithSubstitution(ss.Resolver, ss.SessionId, name, func(c resolver.ScopeClassifier, _ resolver.ScopeSubstitution) {
 				if c.Class != 0 {

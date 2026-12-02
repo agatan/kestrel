@@ -85,27 +85,30 @@ type localScopeAt struct {
 
 // towerDataElementsForName is TowerDataElementsForName.
 type towerDataElementsForName struct {
-	// nonLocalOuterFirst are nonLocalTowerDataElements (outermost first; see nonLocal).
-	nonLocalOuterFirst []towerdata.Element
+	// nonLocalInnerFirst are nonLocalTowerDataElements, innermost first (index: depth).
+	nonLocalInnerFirst []*towerdata.Element
 	// locals are reversedFilteredLocalScopes as (index, scope).
 	locals []localScopeAt
 }
 
 // fill sets n to the elements of c for name, reusing n's storage.
 func (n *towerDataElementsForName) fill(name sema.Name, c *towerdata.Context) {
-	base := c.LocalScopes()
-	n.nonLocalOuterFirst, n.locals = c.NonLocalElements(), n.locals[:0]
-	last := len(base) - 1
-	for i := last; i >= 0; i-- {
-		if base[i].MayContainName(name) {
-			n.locals = append(n.locals, localScopeAt{last - i, towerdata.Scope{Kind: towerdata.LocalScopeKind, Local: &base[i]}})
+	n.nonLocalInnerFirst, n.locals = n.nonLocalInnerFirst[:0], n.locals[:0]
+	for e := range c.NonLocalInnerFirst() {
+		n.nonLocalInnerFirst = append(n.nonLocalInnerFirst, e)
+	}
+	depth := 0
+	for l := range c.LocalScopesInnerFirst() {
+		if l.MayContainName(name) {
+			n.locals = append(n.locals, localScopeAt{depth, towerdata.Scope{Kind: towerdata.LocalScopeKind, Local: l}})
 		}
+		depth++
 	}
 }
 
 // nonLocal is nonLocalTowerDataElements.asReversed()[depth].
 func (n *towerDataElementsForName) nonLocal(depth int) *towerdata.Element {
-	return &n.nonLocalOuterFirst[len(n.nonLocalOuterFirst)-1-depth]
+	return n.nonLocalInnerFirst[depth]
 }
 
 func (n *towerDataElementsForName) scope(s *levelScope) *towerdata.Scope {
@@ -130,7 +133,7 @@ type depthReceiver struct {
 // implicitReceivers are implicitReceivers with their depth.
 func (n *towerDataElementsForName) implicitReceivers() []depthReceiver {
 	var out []depthReceiver
-	for d := range len(n.nonLocalOuterFirst) {
+	for d := range len(n.nonLocalInnerFirst) {
 		if r := n.nonLocal(d).ImplicitReceiver; r != nil {
 			out = append(out, depthReceiver{d, r})
 		}
@@ -355,7 +358,9 @@ func (r *towerResolver) release() {
 		clear(steps[:t.used])
 		locals := t.namesBuf.locals[:cap(t.namesBuf.locals)]
 		clear(locals[:len(t.namesBuf.locals)])
-		*t = towerTask{steps: steps[:0], namesBuf: towerDataElementsForName{locals: locals[:0]}}
+		nonLocal := t.namesBuf.nonLocalInnerFirst[:cap(t.namesBuf.nonLocalInnerFirst)]
+		clear(nonLocal[:len(t.namesBuf.nonLocalInnerFirst)])
+		*t = towerTask{steps: steps[:0], namesBuf: towerDataElementsForName{nonLocalInnerFirst: nonLocal[:0], locals: locals[:0]}}
 		taskPool.Put(t)
 	}
 	clear(r.tasks)
@@ -801,7 +806,7 @@ func expressionReceiverStep(h Host, n *towerDataElementsForName, from int, info 
 	i -= len(n.locals)
 	for ; ; i, from = i+1, from+1 {
 		d := i / 2
-		if d >= len(n.nonLocalOuterFirst) {
+		if d >= len(n.nonLocalInnerFirst) {
 			return step{}, 0, false
 		}
 		lexical := n.nonLocal(d)
@@ -834,7 +839,7 @@ func noReceiverStep(n *towerDataElementsForName, from int, info *CallInfo, skipS
 		s.onEmpty, s.onEmptyScope, s.guard, s.guardScope = onEmptyAddEmptyScope, key, guardVariableAccessOrScopeNotEmpty, key
 		return s, i + 1, true
 	}
-	total := len(n.nonLocalOuterFirst)
+	total := len(n.nonLocalInnerFirst)
 	for {
 		j := i - nLocals
 		depth := j / 2
@@ -890,7 +895,7 @@ func implicitReceiverBlockStep(h Host, n *towerDataElementsForName, b *step) (st
 	for {
 		j := p - 1 - len(n.locals)
 		d := j / 2
-		if d >= len(n.nonLocalOuterFirst) {
+		if d >= len(n.nonLocalInnerFirst) {
 			return step{}, 0, false
 		}
 		lexical := n.nonLocal(d)
@@ -963,7 +968,7 @@ func runResolverForInvoke(h Host, t *towerTask, info *CallInfo, invokeReceiver E
 	for i, l := range n.locals {
 		t.push(levelStep(withReceiver(EmptyRootGroup.Local(l.index)), scopeLevel(localLevelScope(i), value), info, ExtensionReceiverKind))
 	}
-	for d := range len(n.nonLocalOuterFirst) {
+	for d := range len(n.nonLocalInnerFirst) {
 		lexical := n.nonLocal(d)
 		if !lexical.IsLocal && lexical.Scope.Kind != 0 {
 			t.push(levelStep(withReceiver(EmptyRootGroup.NonLocal(d)), scopeLevel(nonLocalLevelScope(d), value), info, ExtensionReceiverKind))

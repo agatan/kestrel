@@ -181,11 +181,11 @@ func (c *Context) StoreVariable(name sema.Name, s sema.CallableSymbol) {
 }
 
 func (c *Context) updateLastScope(f func(towerdata.LocalScope) towerdata.LocalScope) {
-	scopes := c.TowerDataContext().LocalScopes()
-	if len(scopes) == 0 {
+	last, ok := c.TowerDataContext().LastLocalScope()
+	if !ok {
 		return
 	}
-	c.ReplaceTowerDataContext(c.TowerDataContext().SetLastLocalScope(f(scopes[len(scopes)-1])))
+	c.ReplaceTowerDataContext(c.TowerDataContext().SetLastLocalScope(f(*last)))
 }
 
 // StoreFunction is updateLastScope { storeFunction(...) }.
@@ -216,9 +216,7 @@ type nestedClassifierSubstitutionScope interface {
 // (createCurrentScopeList): the classifier scopes of the tower, innermost first.
 func (c *Context) CurrentClassifierScopes() []resolver.Scope {
 	var out []resolver.Scope
-	elements := c.TowerDataContext().Elements()
-	for i := len(elements) - 1; i >= 0; i-- {
-		e := &elements[i]
+	for e := range c.TowerDataContext().ElementsInnerFirst() {
 		switch e.Scope.Kind {
 		case towerdata.ClassifierScope:
 			out = append(out, *e.Scope.Classifier)
