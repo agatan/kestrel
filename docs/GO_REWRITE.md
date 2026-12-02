@@ -2816,6 +2816,54 @@ that reuses tower walks across calls of a context version: the extension-level w
 5.4 us of an explicit-receiver call) or results that are no longer kotlinc's, which this port
 does not trade.
 
+## "Faster than Rust", part 14 (Phase 13 part 14): the tower walk, taken apart
+
+Premise from part 13: of an explicit-receiver call's 10.5 us (single-threaded), 5.4 us are the
+tower walk, so reusing walks per context version should close the gap. Measured on Exposed
+(pilot alike); no change is committed (both prototypes below were within noise or worse).
+
+**What the 5.4 us are.** Counting levels (instrumented build): Exposed runs 192k call
+resolutions over 1.95M tower levels (10 per call; pilot 12), and only 194k levels yield a
+candidate (about one per call). By kind, Exposed: receiver member levels 688k (617k empty),
+static/companion member scopes 289k (276k empty), import and package scopes 174k (119k empty
+although the scope has the name: wrong kind or not applicable), local scopes 55k. But an empty
+level is cheap: the receiver's use-site member scope answers an absent name with one name-set
+lookup (`callableNames`, `classifierNames`), local scopes compare a few names, and import scopes
+do a few memoized package lookups. A single-threaded Instruments profile of the calls minus
+candidate processing (800 of 3,775 samples, about 4.2 us per call on average over implicit and
+explicit calls): level handling 58% (member lookups and first-time scope builds 26%, import
+and package lookups 18%, candidate creation 10%), the step machinery (generating steps,
+requestGroup, the queue) 24%, per-call setup (call info, task, per-name buffers, reducing the
+candidates) 12%. It is ten cheap levels and fixed per-call work, not repeated expensive work.
+
+**Prototypes, measured and not adopted.**
+- *Per-file cache of import and package scope lookups by (scope, name)* (exact: those scopes
+  do not change in the body phase; kept on the per-file calls arena, no locks): pilot 3.96 ->
+  3.93 s CPU, Exposed 6.26 -> 6.23 s, komga 4.03 -> 4.14 s (within noise, komga worse: a file
+  queries many distinct names once, so the fills cost what the lookups did).
+- *Skipping certainly empty scope levels* (exact by construction: skipped only when the level
+  would run at once, neither stopping nor suspending the task, with no invoke-receiver success
+  pending, and its import/package or local scope has neither callables nor classifiers with
+  the name; the empty-scope bookkeeping is replayed): 745k of the 1.95M levels on Exposed
+  skipped, no measurable change (6.29 s CPU before and after).
+
+**Bound of a walk-replay design.** Reusing whole walks per (tower context version, receiver
+type, name) would remove at most the step machinery, per-call setup and the lookups, about 60%
+of the walk, which is 21% of the CPU (about 12% CPU; Exposed needs 19-26%), and it has to
+replay the task interleaving, guards, empty-scope bookkeeping and stops exactly. With the
+measured hit rates (only 17% of calls repeat a key once the tower version is in it, part 13)
+the realistic gain is a few percent.
+
+| Cold `ktrs check`, 10 interleaved rounds, medians | Rust | Go (c167ec6c) |
+|---|---|---|
+| pilot wall / CPU | 0.36 s / 3.38 s | 0.40 s / 3.96 s (1.11x) |
+| Exposed wall / CPU | 0.49 s / 5.02 s | 0.59 s / 6.26 s (1.20x) |
+| komga wall / CPU | 0.43 s / 3.87 s | 0.41 s / 4.03 s (0.95x) |
+
+**Conclusion.** The walk is Rust's algorithm with Rust's level counts; Go spends about 1.25x the
+CPU per level and per candidate, spread over allocation, hash lookups and interface dispatch.
+Neither reusing walks nor skipping levels changes that per-operation cost.
+
 ## Phase 5 (next): name resolution, type checker, and R3
 
 1. Port the rest of `ktrs_resolve` and `ktrs_semantic` on the HIR: part 2 is the Java facade
