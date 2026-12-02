@@ -29,7 +29,7 @@ func checkModule(t *testing.T, source string, libraries, pluginJars, pluginOptio
 	requireJdk(t)
 	jars := harness.KotlinLibraryJars()
 	if len(jars) == 0 {
-		t.Skip("no kotlin-stdlib jar")
+		skipEnv(t, "no kotlin-stdlib jar")
 	}
 	dir := t.TempDir()
 	file := filepath.Join(dir, "src/A.kt")
@@ -136,7 +136,7 @@ val d = A.serializer().descriptor
 func TestSerialization(t *testing.T) {
 	jar := serializationJar()
 	if jar == "" {
-		t.Skip("no kotlinx-serialization-core jar in the Gradle cache")
+		skipEnv(t, "no kotlinx-serialization-core jar in the Gradle cache")
 	}
 	without := checkModule(t, serializationSource, []string{jar}, nil, nil)
 	if !strings.Contains(without, "Unresolved reference 'serializer'") {

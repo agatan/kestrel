@@ -15,6 +15,16 @@ import (
 
 // requireJdk sets JAVA_HOME to the default JDK of the oracle tests when it is unset, and skips
 // without a JDK.
+// skipEnv skips a test whose environment (JDK, jars) is missing; with KTRS_REQUIRE_ENV=1, as
+// CI runs the tests, it fails instead.
+func skipEnv(t *testing.T, missing string) {
+	t.Helper()
+	if os.Getenv("KTRS_REQUIRE_ENV") == "1" {
+		t.Fatalf("KTRS_REQUIRE_ENV=1: %s", missing)
+	}
+	t.Skip(missing)
+}
+
 func requireJdk(t *testing.T) {
 	t.Helper()
 	if os.Getenv("JAVA_HOME") == "" {
@@ -23,7 +33,7 @@ func requireJdk(t *testing.T) {
 		}
 	}
 	if JdkImage() == "" {
-		t.Skip("no JDK (JAVA_HOME)")
+		skipEnv(t, "no JDK (JAVA_HOME)")
 	}
 }
 
@@ -80,7 +90,7 @@ func writeProject(t *testing.T, libSource string) (dir, libFile string) {
 	t.Helper()
 	jars := harness.KotlinLibraryJars()
 	if len(jars) == 0 {
-		t.Skip("no kotlin-stdlib jar")
+		skipEnv(t, "no kotlin-stdlib jar")
 	}
 	dir = t.TempDir()
 	libFile = filepath.Join(dir, "lib/src/Lib.kt")

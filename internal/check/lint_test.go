@@ -22,7 +22,7 @@ func lintProject(t *testing.T, dir string) {
 	t.Helper()
 	jars := harness.KotlinLibraryJars()
 	if len(jars) == 0 {
-		t.Skip("no kotlin-stdlib jar")
+		skipEnv(t, "no kotlin-stdlib jar")
 	}
 	files := map[string]string{
 		"lib/src/Lib.kt": `package lib
@@ -235,7 +235,7 @@ func TestFixOfTwoGroupsKeepsBothCorrections(t *testing.T) {
 	requireJdk(t)
 	jars := harness.KotlinLibraryJars()
 	if len(jars) == 0 {
-		t.Skip("no kotlin-stdlib jar")
+		skipEnv(t, "no kotlin-stdlib jar")
 	}
 	dir := t.TempDir()
 	src := filepath.Join(dir, "lib/src/Lib.kt")
