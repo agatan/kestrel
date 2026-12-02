@@ -30,6 +30,8 @@ const (
 type receiverValue struct {
 	Explicit ExplicitReceiver
 	Implicit *towerdata.ImplicitValue
+	// atom is the expression receiver's atom, made once (atoms never change).
+	atom *AtomExpr
 }
 
 func expressionReceiver(r ExplicitReceiver) *receiverValue { return &receiverValue{Explicit: r} }
@@ -46,10 +48,14 @@ func (r *receiverValue) atomExpr() *AtomExpr {
 		// Shared while the value's type is the same (atoms never change).
 		v := r.Implicit
 		return v.TypedMemo(func() any { return &AtomExpr{Kind: AtomExprImplicit, Value: v, Type: v.Type()} }).(*AtomExpr)
+	case r.atom != nil:
+		return r.atom
 	case r.Explicit.IsStub:
-		return &AtomExpr{Kind: AtomExprStub, Type: r.Explicit.StubType, Source: r.Explicit.StubSource}
+		r.atom = &AtomExpr{Kind: AtomExprStub, Type: r.Explicit.StubType, Source: r.Explicit.StubSource}
+		return r.atom
 	}
-	return &AtomExpr{Kind: AtomExprBody, Expr: r.Explicit.Expr}
+	r.atom = &AtomExpr{Kind: AtomExprBody, Expr: r.Explicit.Expr}
+	return r.atom
 }
 
 // typeOf is type.

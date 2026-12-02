@@ -29,8 +29,11 @@ type injector struct {
 	position IncorporationConstraintPosition
 	// possibleNewConstraints (nil: null).
 	possibleNewConstraints []varConstraint
-	hasPossibleNew         bool
-	forkPointsData         []ForkPointData
+	// spareConstraints is a processed list's buffer, reused for the next possibleNewConstraints
+	// (kept when the injector is pooled).
+	spareConstraints []varConstraint
+	hasPossibleNew   bool
+	forkPointsData   []ForkPointData
 	// stackForConstraintsSetsFromCurrentForkPoint / stackForConstraintSetFromCurrentForkPointBranch.
 	forkPointStack                                  [][]ForkPointBranchDescription
 	forkPointBranchStack                            [][]varConstraint
@@ -67,7 +70,12 @@ func (h *injector) release() {
 	clear(h.forkPointStack[:cap(h.forkPointStack)])
 	clear(h.forkPointBranchStack[:cap(h.forkPointBranchStack)])
 	st, stacks, branches := h.st, h.forkPointStack[:0], h.forkPointBranchStack[:0]
-	*h = injector{st: st, forkPointStack: stacks, forkPointBranchStack: branches}
+	spare := h.spareConstraints
+	if pc := h.possibleNewConstraints; cap(pc) > cap(spare) {
+		clear(pc[:cap(pc)])
+		spare = pc[:0]
+	}
+	*h = injector{st: st, forkPointStack: stacks, forkPointBranchStack: branches, spareConstraints: spare}
 	h.st.Ctx = ts.Context{}
 	injectors.Put(h)
 }
@@ -164,6 +172,10 @@ func (h *injector) processConstraintsIgnoringForksData() {
 		cs := h.possibleNewConstraints
 		h.possibleNewConstraints, h.hasPossibleNew = nil, false
 		h.processGivenConstraints(cs)
+		clear(cs)
+		if cap(cs) > cap(h.spareConstraints) {
+			h.spareConstraints = cs[:0]
+		}
 	}
 }
 
@@ -235,6 +247,9 @@ func (h *injector) addPossibleNewConstraint(v sema.TypeVarId, constraint *Constr
 		i := len(h.forkPointBranchStack) - 1
 		h.forkPointBranchStack[i] = append(h.forkPointBranchStack[i], varConstraint{v, constraint})
 		return
+	}
+	if h.possibleNewConstraints == nil && h.spareConstraints != nil {
+		h.possibleNewConstraints, h.spareConstraints = h.spareConstraints, nil
 	}
 	h.possibleNewConstraints = append(h.possibleNewConstraints, varConstraint{v, constraint})
 	h.hasPossibleNew = true

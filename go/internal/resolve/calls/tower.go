@@ -339,6 +339,8 @@ func (q *taskQueue) poll() (queuedTask, bool) {
 // towerResolver is TowerResolveManager + FirTowerResolver state of one resolution.
 type towerResolver struct {
 	ctx *towerContext
+	// ownCtx backs ctx (pooled with the resolver).
+	ownCtx towerContext
 	// collector is the main collector (shouldStopAtTheLevel of the manager).
 	collector *CandidateCollector
 	queue     taskQueue
@@ -365,6 +367,35 @@ func (r *towerResolver) release() {
 	}
 	clear(r.tasks)
 	r.tasks = r.tasks[:0]
+}
+
+// resolvers are released tower resolvers with their contexts and buffers (a resolution runs
+// for every call; nested resolutions take their own).
+var resolvers = sync.Pool{New: func() any {
+	r := &towerResolver{}
+	r.ctx = &r.ownCtx
+	return r
+}}
+
+func takeResolver(h Host, collector *CandidateCollector) *towerResolver {
+	r := resolvers.Get().(*towerResolver)
+	r.ctx.h, r.collector = h, collector
+	return r
+}
+
+// putResolver returns a released resolver: nothing outside the resolution refers to it.
+func putResolver(r *towerResolver) {
+	heap := r.queue.heap[:cap(r.queue.heap)]
+	clear(heap)
+	tasks := r.tasks[:0]
+	quals := r.ctx.implicitQualifiers[:cap(r.ctx.implicitQualifiers)]
+	clear(quals)
+	classes := r.ctx.containingClassList[:0]
+	classifiers := r.ctx.freeClassifiers
+	r.ownCtx = towerContext{implicitQualifiers: quals[:0], containingClassList: classes, freeClassifiers: classifiers}
+	r.collector, r.queue = nil, taskQueue{heap: heap[:0]}
+	r.tasks = tasks
+	resolvers.Put(r)
 }
 
 // taskPool are released tower tasks with their step stacks and name buffers.
@@ -1005,10 +1036,11 @@ func RunResolver(h Host, info *CallInfo, collector *CandidateCollector, factory 
 	if factory == nil {
 		factory = NewCandidateFactory(h, info)
 	}
-	r := towerResolver{ctx: &towerContext{h: h}, collector: collector}
+	r := takeResolver(h, collector)
 	r.enqueueResolutionTasks(info, factory)
 	r.runTasks()
 	r.release()
+	putResolver(r)
 	return collector
 }
 

@@ -860,7 +860,10 @@ func (s *CheckerSink) YieldDiagnostic(d *ResolutionDiagnostic) bool {
 
 // CandidateCollector is CandidateCollector.
 type CandidateCollector struct {
-	candidates               []*Candidate
+	candidates []*Candidate
+	// candidatesBuf backs the first candidates (most calls collect one or two); dropping them
+	// moves to a fresh slice, so a view taken before is never overwritten.
+	candidatesBuf            [2]*Candidate
 	CurrentApplicability     inference.CandidateApplicability
 	bestGroup                TowerGroup
 	MetInapplicableCandidate bool
@@ -870,6 +873,7 @@ type CandidateCollector struct {
 func NewCandidateCollector(a *Arena) *CandidateCollector {
 	c := a.collector()
 	c.CurrentApplicability, c.bestGroup = inference.Hidden, LastTowerGroup()
+	c.candidates = c.candidatesBuf[:0]
 	return c
 }
 
