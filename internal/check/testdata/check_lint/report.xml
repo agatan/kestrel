@@ -1,0 +1,35 @@
+exit 1
+<?xml version="1.0" encoding="UTF-8"?>
+<checkstyle version="4.3">
+<file name="$DIR/lib/src/Lib.kt">
+	<error line="1" column="1" severity="error" message="The package declaration does not match the actual file location." source="detekt.InvalidPackageDeclaration" />
+	<error line="5" column="5" severity="error" message="answer can be a `const val`." source="detekt.MayBeConstant" />
+	<error line="8" column="9" severity="error" message="g is returning a constant. Prefer declaring a constant instead." source="detekt.FunctionOnlyReturningConstant" />
+	<error line="10" column="17" severity="error" message="use java.time instead of java.util.Date.Date" source="detekt.NoDate" />
+	<error line="14" column="4" severity="error" message="Single space expected after the fun keyword" source="detekt.FunKeywordSpacing" />
+	<error line="14" column="5" severity="error" message="Unnecessary long whitespace" source="detekt.NoMultipleSpaces" />
+	<error line="14" column="8" severity="error" message="Unexpected whitespace" source="detekt.ParameterListSpacing" />
+	<error line="14" column="8" severity="error" message="Unexpected spacing after &quot;(&quot;" source="detekt.SpacingAroundParens" />
+	<error line="14" column="9" severity="error" message="No whitespace expected between opening parenthesis and first parameter name" source="detekt.FunctionSignature" />
+	<error line="14" column="10" severity="error" message="Whitespace after &apos;:&apos; is missing" source="detekt.ParameterListSpacing" />
+	<error line="14" column="11" severity="error" message="Missing spacing after &quot;:&quot;" source="detekt.SpacingAroundColon" />
+	<error line="14" column="14" severity="error" message="No whitespace expected between last parameter and closing parenthesis" source="detekt.FunctionSignature" />
+	<error line="14" column="14" severity="error" message="Unexpected whitespace" source="detekt.ParameterListSpacing" />
+	<error line="14" column="14" severity="error" message="Unexpected spacing before &quot;)&quot;" source="detekt.SpacingAroundParens" />
+	<error line="14" column="20" severity="error" message="Missing spacing around &quot;+&quot;" source="detekt.SpacingAroundOperators" />
+	<error line="15" column="25" severity="error" message="x can be null" source="detekt.NoNullableToString" />
+	<error line="16" column="15" severity="error" message="Thread.sleep(100) blocks" source="detekt.NoThreadSleep" />
+	<error line="16" column="15" severity="error" message="Missing newline after &apos;{&apos;" source="detekt.StatementWrapping" />
+	<error line="16" column="28" severity="error" message="This expression contains a magic number. Consider defining it to a well named constant." source="detekt.MagicNumber" />
+	<error line="16" column="33" severity="error" message="Missing newline before &apos;}&apos;" source="detekt.StatementWrapping" />
+</file>
+<file name="$DIR/app/build.gradle.kts">
+	<error line="4" column="5" severity="error" message="Private property `x` is unused." source="detekt.UnusedPrivateProperty" />
+</file>
+<file name="$DIR/app/src/App.kt">
+	<error line="1" column="1" severity="error" message="The package declaration does not match the actual file location." source="detekt.InvalidPackageDeclaration" />
+	<error line="6" column="29" severity="error" message="This expression contains a magic number. Consider defining it to a well named constant." source="detekt.MagicNumber" />
+	<error line="7" column="29" severity="error" message="This expression contains a magic number. Consider defining it to a well named constant." source="detekt.MagicNumber" />
+	<error line="7" column="47" severity="error" message="This expression contains a magic number. Consider defining it to a well named constant." source="detekt.MagicNumber" />
+</file>
+</checkstyle>

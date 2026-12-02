@@ -3,12 +3,231 @@ package check
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/agatan/ktrs/internal/harness"
 )
+
+// lintProject writes a project whose detekt tasks use every lint feature of `ktrs check`: a
+// detekt 2 task with type resolution, a baseline, custom rules (patterns and a typed script)
+// next to its config, a detekt 1.x task with detekt-formatting, maxIssues and weights, a plain
+// task covered by the classpath tasks, a script outside the compilations, and ktrs.yml
+// (excludes and rule overrides).
+func lintProject(t *testing.T, dir string) {
+	t.Helper()
+	jars := harness.KotlinLibraryJars()
+	if len(jars) == 0 {
+		t.Skip("no kotlin-stdlib jar")
+	}
+	files := map[string]string{
+		"lib/src/Lib.kt": `package lib
+
+import java.util.Date
+
+val answer = 42
+
+class C {
+    fun g() = 7
+    fun h(x: Int?): Int = x?.let { it + 1 } ?: 0
+    fun now() = Date()
+    fun s(a: String?) = a!!.length
+}
+
+fun  f( a:Int ) = a+1
+fun nullable(x: Any?) = x.toString()
+fun sleep() { Thread.sleep(100) }
+`,
+		"lib/src/Excluded.kt": "package lib\n\nfun  excluded( ) = 1\n",
+		"app/src/App.kt": `package app
+
+fun main() {
+    val s: String = lib.answer.toString()
+    println(s)
+    val list = listOf(1, 2, 3)
+    println(list.map { it * 3 }.filter { it > 4 })
+    if (s == s) println("same")
+}
+`,
+		"app/build.gradle.kts": "plugins {\n    kotlin(\"jvm\")\n}\nval x = 5\n",
+		"config/detekt.yml": `style:
+  MagicNumber:
+    active: true
+    ignoreNumbers: ['0', '1']
+  WildcardImport:
+    active: false
+ktlint:
+  active: true
+  FunctionSignature:
+    active: true
+    autoCorrect: true
+  ParameterWrapping:
+    autoCorrect: true
+`,
+		"config/baseline.xml": `<?xml version="1.0" encoding="UTF-8"?>
+<SmellBaseline>
+  <ManuallySuppressedIssues>
+    <ID>MagicNumber:Lib.kt:42</ID>
+  </ManuallySuppressedIssues>
+  <CurrentIssues>
+    <ID>MagicNumber:Lib.kt:C$7</ID>
+  </CurrentIssues>
+</SmellBaseline>
+`,
+		"config/ktrs-rules.yml": `ruleSet: project
+scripts: ['*.js']
+rules:
+  - id: NoThreadSleep
+    message: "Thread.sleep($MS) blocks"
+    match: { pattern: Thread.sleep($MS) }
+  - id: NoNullableToString
+    message: "$R can be null"
+    match:
+      pattern: $R.toString()
+      call: { callee: kotlin.toString }
+`,
+		"config/dates.js": `export default {
+  id: "NoDate",
+  requiresTypes: true,
+  visit: {
+    CALL_EXPRESSION(node, ctx) {
+      const c = ctx.semantic.call(node);
+      if (c && c.fqName.startsWith("java.util.Date")) ctx.report(node, "use java.time instead of " + c.fqName);
+    },
+  },
+};
+`,
+		"config1/detekt.yml": `build:
+  maxIssues: 3
+  weights:
+    style: 0
+formatting:
+  android: true
+  NoMultipleSpaces:
+    autoCorrect: true
+complexity:
+  ComplexCondition:
+    threshold: 2
+`,
+		"ktrs.yml": "excludes: ['lib/src/Excluded.kt']\npotential-bugs:\n  UnsafeCallOnNullableType:\n    active: false\n",
+	}
+	for name, text := range files {
+		p := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	abs := func(name string) string { return filepath.Join(dir, name) }
+	libOut := abs("lib/build/classes/kotlin/main")
+	compilation := func(name string, sources, libraries []string, out string) map[string]any {
+		return map[string]any{"project": ":" + name, "projectDir": abs(name), "task": "compileKotlin", "sources": sources,
+			"libraries": libraries, "friendPaths": []string{}, "destination": out, "outputs": []string{out}}
+	}
+	libSources := []string{abs("lib/src/Lib.kt"), abs("lib/src/Excluded.kt")}
+	appSources := []string{abs("app/src/App.kt")}
+	model := map[string]any{"rootDir": dir, "gradleVersion": "9",
+		"compilations": []any{
+			compilation("lib", libSources, jars, libOut),
+			compilation("app", appSources, append([]string{libOut}, jars...), abs("app/build/classes/kotlin/main")),
+		},
+		"detekt": []any{
+			map[string]any{"project": ":lib", "task": "detekt", "sources": libSources, "config": []string{abs("config/detekt.yml")}, "baseline": abs("config/baseline.xml"),
+				"buildUponDefaultConfig": true, "autoCorrect": false, "basePath": dir, "classpath": []string{}},
+			map[string]any{"project": ":lib", "task": "detektMain", "sources": libSources, "config": []string{abs("config/detekt.yml")}, "baseline": abs("config/baseline.xml"),
+				"buildUponDefaultConfig": true, "autoCorrect": false, "basePath": dir, "classpath": jars},
+			map[string]any{"project": ":app", "task": "detektMain", "sources": append(appSources, abs("app/build.gradle.kts")), "config": []string{abs("config1/detekt.yml")},
+				"baseline": abs("config1/missing-baseline.xml"), "buildUponDefaultConfig": true, "basePath": dir, "classpath": jars,
+				"detektVersion": "1.23.8", "pluginClasspath": []string{abs("plugins/detekt-formatting-1.23.8.jar")}},
+		},
+	}
+	b, err := json.Marshal(model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(abs("build/ktrs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(abs("build/ktrs/model.json"), b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+var versionLine = regexp.MustCompile(`"version": "[^"]*"`)
+
+// checkLintGolden compares got with testdata/check_lint/<name> (KTRS_LINT_BLESS=1 rewrites it).
+func checkLintGolden(t *testing.T, name, got string) {
+	t.Helper()
+	path := filepath.Join("testdata", "check_lint", name)
+	if os.Getenv("KTRS_LINT_BLESS") == "1" {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(got), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	want, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(want) != got {
+		t.Errorf("%s differs (KTRS_LINT_BLESS=1 rewrites it after a deliberate change)\n--- want\n%s\n--- got\n%s", path, want, got)
+	}
+}
+
+// `ktrs check` with the lint on a project using every lint feature: the reports (text, JSON,
+// checkstyle) and exit codes, cold and cached, and the files --fix rewrites. Until the cutover
+// (2026-12-02) they were compared with the Rust ktrs; the golden files in testdata/check_lint
+// are those reports.
+func TestCheckLint(t *testing.T) {
+	requireJdk(t)
+	dir := t.TempDir()
+	lintProject(t, dir)
+	run := func(dir string, f Format, fix bool) string {
+		var out, errOut bytes.Buffer
+		code := Run(dir, Options{Format: f, Fix: fix, Version: "test"}, &out, &errOut)
+		if code == 2 {
+			t.Fatalf("ktrs check: exit 2\n%s", errOut.String())
+		}
+		return strings.ReplaceAll(fmt.Sprintf("exit %d\n%s", code, versionLine.ReplaceAllString(out.String(), "")), dir, "$DIR")
+	}
+	text := run(dir, FormatText, false)
+	if !strings.Contains(text, "[project:NoDate]") || strings.Contains(text, "UnsafeCallOnNullableType") || strings.Contains(text, "Excluded.kt") || strings.Contains(text, "Lib.kt:5:14") {
+		t.Errorf("custom script rule, ktrs.yml or baseline not applied:\n%s", text)
+	}
+	checkLintGolden(t, "report.txt", text)
+	checkLintGolden(t, "report.json", run(dir, FormatJSON, false))
+	checkLintGolden(t, "report.xml", run(dir, FormatCheckstyle, false))
+	if cached := run(dir, FormatText, false); cached != text {
+		t.Errorf("cached run differs from the cold one:\n--- cold\n%s\n--- cached\n%s", text, cached)
+	}
+	// --fix on a fresh copy of the project.
+	fixDir := filepath.Join(t.TempDir(), "p")
+	lintProject(t, fixDir)
+	var out, errOut bytes.Buffer
+	code := Run(fixDir, Options{Format: FormatText, Fix: true, Version: "test"}, &out, &errOut)
+	if !strings.Contains(errOut.String(), "files rewritten") || strings.Contains(errOut.String(), " 0 files rewritten") {
+		t.Errorf("--fix rewrote nothing:\n%s", errOut.String())
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "exit %d\n%s", code, strings.ReplaceAll(out.String(), fixDir, "$DIR"))
+	for _, f := range []string{"lib/src/Lib.kt", "lib/src/Excluded.kt", "app/src/App.kt", "app/build.gradle.kts"} {
+		text, err := os.ReadFile(filepath.Join(fixDir, f))
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Fprintf(&b, "==== %s ====\n%s", f, text)
+	}
+	checkLintGolden(t, "fix.txt", b.String())
+}
 
 // --fix with two task groups on the same file: the second group lints what the first wrote, so
 // both corrections end up in the file.

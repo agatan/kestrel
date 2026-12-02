@@ -1,0 +1,64 @@
+exit 1
+$DIR/lib/src/Lib.kt:1:1: The package declaration does not match the actual file location. [naming:InvalidPackageDeclaration]
+$DIR/lib/src/Lib.kt:5:5: answer can be a `const val`. [style:MayBeConstant]
+$DIR/lib/src/Lib.kt:8:9: g is returning a constant. Prefer declaring a constant instead. [style:FunctionOnlyReturningConstant]
+$DIR/lib/src/Lib.kt:10:17: use java.time instead of java.util.Date.Date [project:NoDate]
+$DIR/lib/src/Lib.kt:14:4: Single space expected after the fun keyword [ktlint:FunKeywordSpacing] (auto-corrected)
+$DIR/lib/src/Lib.kt:14:5: Unnecessary long whitespace [ktlint:NoMultipleSpaces]
+$DIR/lib/src/Lib.kt:14:8: Unexpected whitespace [ktlint:ParameterListSpacing] (auto-corrected)
+$DIR/lib/src/Lib.kt:14:8: Unexpected spacing after "(" [ktlint:SpacingAroundParens]
+$DIR/lib/src/Lib.kt:14:9: No whitespace expected between opening parenthesis and first parameter name [ktlint:FunctionSignature]
+$DIR/lib/src/Lib.kt:14:10: Whitespace after ':' is missing [ktlint:ParameterListSpacing] (auto-corrected)
+$DIR/lib/src/Lib.kt:14:11: Missing spacing after ":" [ktlint:SpacingAroundColon] (auto-corrected)
+$DIR/lib/src/Lib.kt:14:14: No whitespace expected between last parameter and closing parenthesis [ktlint:FunctionSignature] (auto-corrected)
+$DIR/lib/src/Lib.kt:14:14: Unexpected whitespace [ktlint:ParameterListSpacing]
+$DIR/lib/src/Lib.kt:14:14: Unexpected spacing before ")" [ktlint:SpacingAroundParens]
+$DIR/lib/src/Lib.kt:14:20: Missing spacing around "+" [ktlint:SpacingAroundOperators] (auto-corrected)
+$DIR/lib/src/Lib.kt:15:25: x can be null [project:NoNullableToString]
+$DIR/lib/src/Lib.kt:16:15: Thread.sleep(100) blocks [project:NoThreadSleep]
+$DIR/lib/src/Lib.kt:16:15: Missing newline after '{' [ktlint:StatementWrapping] (auto-corrected)
+$DIR/lib/src/Lib.kt:16:28: This expression contains a magic number. Consider defining it to a well named constant. [style:MagicNumber]
+$DIR/lib/src/Lib.kt:16:33: Missing newline before '}' [ktlint:StatementWrapping] (auto-corrected)
+$DIR/app/build.gradle.kts:4:5: Private property `x` is unused. [style:UnusedPrivateProperty]
+$DIR/app/src/App.kt:1:1: The package declaration does not match the actual file location. [naming:InvalidPackageDeclaration]
+$DIR/app/src/App.kt:6:29: This expression contains a magic number. Consider defining it to a well named constant. [style:MagicNumber]
+$DIR/app/src/App.kt:7:29: This expression contains a magic number. Consider defining it to a well named constant. [style:MagicNumber]
+$DIR/app/src/App.kt:7:47: This expression contains a magic number. Consider defining it to a well named constant. [style:MagicNumber]
+==== lib/src/Lib.kt ====
+package lib
+
+import java.util.Date
+
+val answer = 42
+
+class C {
+    fun g() = 7
+    fun h(x: Int?): Int = x?.let { it + 1 } ?: 0
+    fun now() = Date()
+    fun s(a: String?) = a!!.length
+}
+
+fun f(a:  Int) = a + 1
+fun nullable(x: Any?) = x.toString()
+fun sleep() {
+    Thread.sleep(100)
+}
+==== lib/src/Excluded.kt ====
+package lib
+
+fun  excluded( ) = 1
+==== app/src/App.kt ====
+package app
+
+fun main() {
+    val s: String = lib.answer.toString()
+    println(s)
+    val list = listOf(1, 2, 3)
+    println(list.map { it * 3 }.filter { it > 4 })
+    if (s == s) println("same")
+}
+==== app/build.gradle.kts ====
+plugins {
+    kotlin("jvm")
+}
+val x = 5
