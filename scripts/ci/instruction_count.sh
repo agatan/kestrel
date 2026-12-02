@@ -13,7 +13,7 @@ ktrs=$1
 project=$2
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-rm -rf "$project/build/ktrs/cache"
+rm -rf "$project/build/ktrs/go-cache"
 set +e
 GOMAXPROCS=1 valgrind --tool=cachegrind --cache-sim=no --cachegrind-out-file="$tmp/cg.out" \
     "$ktrs" check "$project" > "$tmp/out" 2> "$tmp/err"

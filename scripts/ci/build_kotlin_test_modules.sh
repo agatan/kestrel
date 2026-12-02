@@ -7,5 +7,5 @@
 # jar in the Gradle cache.
 set -eu
 root=$(cd "$(dirname "$0")/../.." && pwd)
-cd "$root/go"
+cd "$root"
 KTRS_CONFORMANCE_BUILD_MODULES=1 exec go test ./internal/conformance -run '^TestBuildBinaryModules$' -count=1 -timeout 7200s -v "$@"

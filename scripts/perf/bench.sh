@@ -14,7 +14,7 @@
 # KTRS_BENCH_WRAP=<command> runs each binary under that command (a profiler launcher such as a
 # script around `xctrace record --launch --`); the times then include the wrapper.
 # KTRS_CHECK_ARGS adds arguments to every `ktrs check` (e.g. --types-only for the type check
-# alone); the Go ktrs keeps its cache in build/ktrs/go-cache.
+# alone).
 # Usage: bench.sh <workload> <scenario> <rounds> <label>=<binary>... (summarize with stats.py)
 set -u
 w=$1; sc=$2; rounds=$3; shift 3
@@ -46,7 +46,7 @@ r=0
 while [ $r -lt "$rounds" ]; do
   for lb in "$@"; do
     label=${lb%%=*}; bin=${lb#*=}
-    rm -rf "$w/build/ktrs/cache" "$w/build/ktrs/go-cache"
+    rm -rf "$w/build/ktrs/go-cache"
     case $sc in
       cold) measure "$label" "$bin" ;;
       unchanged)

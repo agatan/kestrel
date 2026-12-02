@@ -21,6 +21,12 @@ class KtrsHeadersTest {
     @Test void kspReadsHeadersInsteadOfCompiledClasses() {
         def binary = new File(System.getProperty('ktrs.testBinary'))
         Assume.assumeTrue("ktrs binary not built: ${binary}".toString(), binary.canExecute())
+        // The Go ktrs has no `headers` command (an experiment of the former Rust implementation).
+        def probe = new ProcessBuilder(binary.path, 'headers').redirectErrorStream(true).start()
+        def probeOutput = probe.inputStream.text
+        probe.waitFor()
+        Assume.assumeFalse("ktrs binary without the headers command: ${binary}".toString(),
+            probeOutput.contains('is not available in this version'))
         new KspChainFixture(temporary.root).write(binary)
 
         // Every project configured up front: each project's tasks are created in its own context.

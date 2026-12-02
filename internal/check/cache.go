@@ -19,8 +19,8 @@ import (
 	"github.com/agatan/ktrs/internal/syntax"
 )
 
-// The persistent cache of the Go `ktrs check` (`<project>/build/ktrs/go-cache/`; the Rust
-// ktrs keeps its own in build/ktrs/cache). A session's type-check report is reused only when
+// The persistent cache of `ktrs check` (`<project>/build/ktrs/go-cache/`; the name kept the
+// caches of the former Rust ktrs, build/ktrs/cache, apart). A session's type-check report is reused only when
 // its fingerprint is unchanged: the fingerprint covers the ktrs executable, the JDK image, the
 // compilation's settings, the contents of its Kotlin and Java sources, the metadata of its
 // binary classpath, and the declaration-level text (abiKey; Java sources: their content) of
