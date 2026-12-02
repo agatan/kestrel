@@ -2864,6 +2864,39 @@ the realistic gain is a few percent.
 CPU per level and per candidate, spread over allocation, hash lookups and interface dispatch.
 Neither reusing walks nor skipping levels changes that per-operation cost.
 
+## "Faster than Rust", part 15 (Phase 13 part 15): member-first, local fast paths, the step machinery
+
+The proposals: resolve explicit-receiver members first and skip the tower, resolve plain local
+variable references directly, and replace the step machinery with a direct loop. Measured
+first by call category (instrumented build, single-threaded, Exposed; collection =
+`collectCandidates`, candidate processing included):
+
+| category | calls | collection | per call | levels per call |
+|---|---|---|---|---|
+| variable access resolved to a local or parameter | 52.8k | 31 ms | 0.6 us | 1.0 |
+| explicit receiver, decided by a member | 49.4k | 397 ms | 8.0 us | 6.3 |
+| everything else (extensions, implicit receivers, invoke, ...) | 90.0k | 788 ms | 8.8 us | 17.6 |
+
+(Pilot: 17.4k / 12 ms, 16.4k / 146 ms at 1.8 levels, 44.8k / 627 ms at 19.8 levels; the run's CPU
+is 3.35 s on Exposed and 1.96 s on the pilot.)
+
+- **Local variable fast path:** these resolutions cost 0.6 us each, 31 ms in all (0.9% of the
+  CPU); a direct path is bounded by that.
+- **Member-first:** member hits already stop the walk at their group (the steps are generated
+  lazily and `shouldStopAt` cuts the rest); the 6.3 levels are the invoke-receiver tasks that
+  kotlinc's tower runs at the same priorities (a property of the same name with `invoke`),
+  which a member-first shortcut must run as well to stay exact. Their 8 us are mostly the
+  candidates' argument checks.
+- **The step machinery:** part 14 skipped 745k empty levels without a measurable change, so an
+  empty level costs a few tens of ns; the levels that cost are those that find symbols. The one
+  per-level allocation left, the classifier list of `processObjectsByName` (about 0.6M objects
+  on Exposed), was moved to the pooled collector: objects 36.90M -> 36.32M, wall and CPU
+  unchanged (pilot 3.99 / 3.99 s, Exposed 6.29 / 6.35 s CPU), so it was not kept.
+
+No code change is committed. Go remains at 1.11x (pilot), 1.20x (Exposed) and parity (komga)
+against Rust (part 14 table). Every item measured in parts 13-15 is bounded by a few percent of
+the CPU, while pilot and Exposed need 11-20%.
+
 ## Phase 5 (next): name resolution, type checker, and R3
 
 1. Port the rest of `ktrs_resolve` and `ktrs_semantic` on the HIR: part 2 is the Java facade
