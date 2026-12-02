@@ -1,6 +1,6 @@
-# Custom rules without building Rust
+# Custom rules without a build
 
-Requirement: teams add project-specific, type-aware rules without a Rust toolchain or a
+Requirement: teams add project-specific, type-aware rules without a toolchain or a
 custom ktrs build, so CI stays "download one binary, run it".
 
 ## Prior art
@@ -65,7 +65,7 @@ rules:
 ```
 
 Worked examples (forbid `Any?.toString()`, forbid Exposed transactions inside `*Repository*`
-classes), tested by `crates/ktrs_lint/src/custom/tests.rs`: `docs/examples/ktrs-rules.yml`.
+classes), tested by `internal/harness/customlint_test.go`: `docs/examples/ktrs-rules.yml`.
 
 `detekt.yml` configures custom rules like built-in ones and wins over the rules file
 (`custom: { NoLocalDateNow: { active: false } }`, `severity`, `excludes`, ...). Findings are
@@ -79,7 +79,7 @@ A matcher is a mapping; all its keys must match the same node (AND).
 | Key | Matches | Needs types |
 |---|---|---|
 | `pattern: "<kotlin>"` | the code shape (see below) | no |
-| `kind: CALL_EXPRESSION` | node kind (Rust or PSI name: `FUN`/`FUNCTION`, `PROPERTY`, `CLASS`, `DOT_QUALIFIED_EXPRESSION`, ...) | no |
+| `kind: CALL_EXPRESSION` | node kind (ktrs or PSI name: `FUN`/`FUNCTION`, `PROPERTY`, `CLASS`, `DOT_QUALIFIED_EXPRESSION`, ...) | no |
 | `regex: "..."` | the node's text contains a match | no |
 | `name: "..."` | the declaration's name contains a match (`{ kind: CLASS, name: Repository }`) | no |
 | `modifier: suspend` | the declaration has the modifier keyword | no |
@@ -149,7 +149,7 @@ export default {
   requiresTypes: true,                  // needs ctx.semantic: runs only with type resolution
   // optional: active (default true), severity
   visit: {
-    // Called for each node of the kind (Rust or PSI kind names: CALL_EXPRESSION, FUN/FUNCTION, ...).
+    // Called for each node of the kind (ktrs or PSI kind names: CALL_EXPRESSION, FUN/FUNCTION, ...).
     CALL_EXPRESSION(node, ctx) {
       const call = ctx.semantic.call(node);
       if (!call || !call.symbol.containingClass?.startsWith("org.slf4j.")) return;
@@ -162,13 +162,13 @@ export default {
 };
 ```
 
-API (all handles are lazy: properties call into Rust when read):
+API (all handles are lazy: properties call into ktrs when read):
 
 - `node`: `kind`, `text`, `range` (`[start, end]` offsets), `parent`, `children` (without
   whitespace/comments), `name` (declarations), `callee` (calls), `receiver`/`selector`
   (qualified expressions), `arguments` (call argument expressions), `is(kind)`, `equals(other)`.
 - `ctx.report(node, message)`; `ctx.options`: the rule's detekt.yml entry as an object;
-  `ctx.semantic` (`null` unless `requiresTypes`), mirroring the Rust `ktrs_semantic` view:
+  `ctx.semantic` (`null` unless `requiresTypes`), mirroring the resolver's semantic view (`internal/resolve/semantic`):
   - `call(node)` → `{ kind: "function" | "variable" | "reference", fqName, symbol,
     dispatchReceiver, extensionReceiver, returnType, arguments: [{ node, parameter }],
     typeArguments, implicitInvoke }` or `null`;
@@ -190,23 +190,19 @@ code generation (`enum`, `namespace`, decorators) is rejected — compile such r
 
 Implementation notes:
 
-- Engine: QuickJS via rquickjs. Measured with a three-argument handler called 1M times (release):
-  rquickjs 0.9 152 ns/call, 0.4–0.8 ms to create a runtime, +1.4 MB binary; boa 0.19
-  1013 ns/call, 1.2 ms, +9 MB. Per-call cost dominates, so QuickJS.
-- Rust selects nodes from the kind index and calls JS once per subscribed kind and file with all
-  node ids; files without such nodes never enter JS. One engine per worker thread and script
-  set; scripts are compiled once per thread.
+- Engine: goja (pure Go). It has no ES modules, so a rule module is rewritten to a script that
+  evaluates to its default export. No engine exists unless scripts are configured. (The former
+  Rust implementation embedded QuickJS; the API is the same.)
+- ktrs selects nodes from the kind index and calls JS once per subscribed kind and file with all
+  node ids; files without such nodes never enter JS. Engines are pooled per script set (a goja
+  runtime is single-threaded); scripts are compiled once per engine, and every file sees fresh
+  module state.
 - `kind`, `parent`, `children`, `range` and `text` are read in JS from typed arrays of the file's
   tree (kinds, parents, subtree ends, byte and UTF-16 starts), handed to the engine once per
   file; the file text crosses once per file and `text` is a substring of it. Other properties
-  (`name`, `callee`, `receiver`, `selector`, `arguments`, `ctx.semantic`) call into Rust.
-  `KTRS_LINT_PROFILE=1` prints the lint phase's per-rule wall time (summed over threads).
-- Cost on the Kotlin compiler sources (16,051 files, 10.5M nodes, syntax-only, release, 10 cores):
-  lint 320–330 ms without scripts; 380–390 ms with three script rules subscribed to
-  `CALL_EXPRESSION`, `FUN` and `BINARY_EXPRESSION` (~1M handler calls, two to three handle
-  property reads each); parsing alone takes 41 ms. The cost is per visited node (≈0.4 µs CPU
-  including handle reads), so subscribe to the narrowest kind and prefer Tier 1 patterns
-  (which run in Rust) for simple shapes.
+  (`name`, `callee`, `receiver`, `selector`, `arguments`, `ctx.semantic`) call into ktrs.
+- The cost is per visited node, so subscribe to the narrowest kind and prefer Tier 1 patterns
+  (which run natively) for simple shapes.
 - Pattern that made a project's 38 script rules ~2x faster as a whole (lint phase 6.6 -> 3.4 s):
   handlers run in `visit` key order and `ctx` is per rule and file, so put `KT_FILE` first,
   check a necessary text condition of the file (e.g. the called name appears in the file text)
@@ -214,7 +210,8 @@ Implementation notes:
   (`CALL_EXPRESSION`, `PROPERTY`, ...) and return immediately when the gate failed. Do not
   walk the whole tree from `KT_FILE`.
 
-### Tier 3 — Rust rule crates (existing)
+### Tier 3 — compiled rules (removed)
 
-Still available for maximal performance or when shipping a rule set as part of a custom
-binary (`examples/custom-rules`), but never required.
+The former Rust implementation could link rule crates into a custom binary
+(`examples/custom-rules`). The Go implementation has no such API; Tiers 1 and 2 cover those rules
+([EXTENSIBILITY.md](EXTENSIBILITY.md)).

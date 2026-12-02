@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 jobs:
-  # The tag must name the version the workspace (Cargo.toml) declares.
+  # The tag must name the version ktrs declares (internal/cli Version).
   verify-version:
     runs-on: ubuntu-24.04
     steps:
@@ -22,11 +22,11 @@ jobs:
             echo "release.yml must run on a tag (Use workflow from: vX.Y.Z), not on $GITHUB_REF_TYPE $GITHUB_REF_NAME" >&2
             exit 1
           fi
-      - name: Tag matches the workspace version
+      - name: Tag matches the ktrs version
         run: |
-          version=$(python3 -I -c "import tomllib; print(tomllib.load(open('Cargo.toml', 'rb'))['workspace']['package']['version'])")
-          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
-            echo "tag $GITHUB_REF_NAME does not match [workspace.package] version $version in Cargo.toml" >&2
+          version=$(sed -nE 's/^const Version = "([^"]+)"$/\1/p' internal/cli/cli.go)
+          if [ -z "$version" ] || [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "tag $GITHUB_REF_NAME does not match Version \"$version\" in internal/cli/cli.go" >&2
             exit 1
           fi
 
@@ -50,17 +50,19 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v5
-      - name: Install Rust toolchain
-        run: rustup toolchain install  # the version pinned by rust-toolchain.toml
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      # Native runner per target; cmd/ktrs/default.pgo is applied (-pgo=auto).
       - name: Build
-        run: cargo build --release --locked -p ktrs  # native runner per target; release keeps unwinding (per-file panic isolation)
+        run: mkdir -p build && go build -trimpath -o build/ktrs ./cmd/ktrs
       - name: Package binary and checksum
         shell: bash
         env:
           TARGET: ${{ matrix.target }}
         run: |
           mkdir -p dist
-          COPYFILE_DISABLE=1 tar -czf "dist/ktrs-$TARGET.tar.gz" -C target/release ktrs
+          COPYFILE_DISABLE=1 tar -czf "dist/ktrs-$TARGET.tar.gz" -C build ktrs
           python3 - <<'PY'
           import hashlib
           import os

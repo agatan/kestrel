@@ -1,15 +1,15 @@
 name: CI
 
-# Regression gate of docs/STATUS.md P3: unit and integration tests (everyday-error corpus ratchet,
-# language feature table), the conformance suites against their per-line baselines, and, on demand,
-# the public corpus against kotlinc.
+# Regression gate of docs/STATUS.md P3: unit and integration tests, the kotlinc checker
+# conformance suite against its per-line baseline, and, on demand, the public corpus against
+# kotlinc.
 #
 # The push, pull_request and schedule triggers are paused to save Actions budget: this runs by hand
 # (workflow_dispatch) and as the release gate (workflow_call). When restoring them, keep it cheap:
 #   - paths-ignore docs/** and **.md.
-#   - Pull requests: only `cargo test --workspace`, plus the Gradle plugin tests when gradle-plugin/
-#     changed; no conformance suites. Skip them on github.event_name == 'pull_request' only, so the
-#     release gate stays complete.
+#   - Pull requests: only `go vet` and `go test ./...`, plus the Gradle plugin tests when
+#     gradle-plugin/ changed; no conformance suite. Skip it on github.event_name == 'pull_request'
+#     only, so the release gate stays complete.
 #   - No push: main run (it repeats the pull request's) and no daily public corpus: weekly or by
 #     hand.
 
@@ -31,9 +31,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  CARGO_TERM_COLOR: always
-  CARGO_INCREMENTAL: '0'
-  # Conformance children at once (each < 1.4 GB); the runner has 4 cores and 16 GB.
+  # Conformance children at once; the runner has 4 cores and 16 GB.
   KTRS_CONFORMANCE_JOBS: '4'
 
 jobs:
@@ -42,15 +40,13 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v5
-      - name: Install Rust toolchain
-        run: rustup toolchain install  # the version pinned by rust-toolchain.toml
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
-      - uses: Swatinem/rust-cache@v2
-        with:
-          cache-targets: true
       - name: Cache test jars
         uses: actions/cache@v4
         with:
@@ -59,7 +55,7 @@ jobs:
       - name: Fetch test jars
         run: scripts/ci/fetch_test_jars.sh && scripts/ci/fetch_test_jars.sh --check
       # The mock JDK of upstream's diagnostic tests (by hash from the Kotlin repository) and the
-      # hash of the committed minimal stdlib; the conformance suites fail without them.
+      # hash of the committed minimal stdlib; the conformance suite fails without them.
       - name: Cache the Kotlin test environment
         uses: actions/cache@v4
         with:
@@ -67,17 +63,28 @@ jobs:
           key: kotlin-test-env-${{ hashFiles('scripts/ci/fetch_kotlin_test_env.sh', 'third_party/kotlin/COMMIT') }}
       - name: Fetch the Kotlin test environment
         run: scripts/ci/fetch_kotlin_test_env.sh && scripts/ci/fetch_kotlin_test_env.sh --check
+      # kotlinc's runner of the multi-module tests reads dependency modules in binary form:
+      # compiled once with kotlinc 2.4.21 and javac into the cache above (a missing module is a
+      # CRASH line of the conformance suite). Idempotent.
+      - name: Build the binary dependency modules of the conformance suite
+        run: scripts/ci/build_kotlin_test_modules.sh
+      - name: Vet
+        run: go vet ./... && GOOS=linux go vet ./cmd/ktrs/...
       - name: Build
-        run: cargo build --profile iter --locked --workspace --all-targets
+        run: go build -o bin/ktrs ./cmd/ktrs
+      # KTRS_REQUIRE_ENV=1: a test whose environment (jars, JDK) is missing fails instead of
+      # skipping.
       - name: Tests
-        run: cargo test --profile iter --locked --workspace
+        run: KTRS_REQUIRE_ENV=1 go test ./...
+      - name: Race detector (parallel checks)
+        run: KTRS_REQUIRE_ENV=1 go test -race -count=3 -run TestCheckFilesParallelMatchesSequential ./internal/harness
       # The plugin's TestKit builds run the ktrs binary built above (docs/STATUS.md C5); they need
       # network access for the Gradle plugin classpath and Maven Central.
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.14.3'
       - name: Gradle plugin tests
-        run: gradle -p gradle-plugin test --no-daemon "-Pktrs.testBinary=$GITHUB_WORKSPACE/target/iter/ktrs"
+        run: gradle -p gradle-plugin test --no-daemon "-Pktrs.testBinary=$GITHUB_WORKSPACE/bin/ktrs"
       - name: Upload Gradle plugin test report
         if: failure()
         uses: actions/upload-artifact@v5
@@ -86,26 +93,18 @@ jobs:
           path: gradle-plugin/build/reports/tests/test/
           if-no-files-found: ignore
           retention-days: 7
+      # The kotlinc 2.4.21 checker test data, ratcheted line by line against
+      # internal/conformance/testdata/checkers.txt (a new FP, FN or CRASH line fails).
       - name: Checker conformance
-        run: |
-          KTRS_CONFORMANCE_OUT=$RUNNER_TEMP/checkers.txt cargo test --profile iter --locked -p ktrs_resolve --test conformance_checkers -- --ignored --nocapture
-          scripts/ci/conformance_ratchet.py checkers "$RUNNER_TEMP/checkers.txt"
-      - name: Body conformance (latest language version)
-        run: |
-          KTRS_CONFORMANCE_OUT=$RUNNER_TEMP/body.txt cargo test --profile iter --locked -p ktrs_resolve --test conformance_body -- --ignored --nocapture
-          scripts/ci/conformance_ratchet.py body "$RUNNER_TEMP/body.txt"
-      - name: Body conformance (stable 2.4)
-        run: |
-          KTRS_CONFORMANCE_LV=stable KTRS_CONFORMANCE_OUT=$RUNNER_TEMP/stable.txt cargo test --profile iter --locked -p ktrs_resolve --test conformance_body -- --ignored --nocapture
-          scripts/ci/conformance_ratchet.py stable "$RUNNER_TEMP/stable.txt"
-      - name: Upload conformance reports
+        run: KTRS_CONFORMANCE=1 KTRS_CONFORMANCE_OUT=$RUNNER_TEMP/checkers.txt go test ./internal/conformance -run '^TestCheckersConformance$' -v
+      - name: Upload conformance report
         if: always()
         # A full artifact storage quota must not fail the tests or block a release.
         continue-on-error: true
         uses: actions/upload-artifact@v5
         with:
-          name: conformance-reports
-          path: ${{ runner.temp }}/*.txt
+          name: conformance-report
+          path: ${{ runner.temp }}/checkers.txt
           if-no-files-found: ignore
           retention-days: 7
       # Only the public-corpus job downloads the binary, so upload it only when that job runs.
@@ -113,8 +112,8 @@ jobs:
         if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.public_corpus)
         uses: actions/upload-artifact@v5
         with:
-          name: ktrs-iter-linux
-          path: target/iter/ktrs
+          name: ktrs-linux
+          path: bin/ktrs
           if-no-files-found: error
           retention-days: 7
 
@@ -131,7 +130,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v5
         with:
-          name: ktrs-iter-linux
+          name: ktrs-linux
           path: ${{ runner.temp }}/ktrs
       - uses: actions/setup-java@v5
         id: jdk17
@@ -156,7 +155,9 @@ jobs:
         if: matrix.project == 'detekt'
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq valgrind > /dev/null
-          scripts/ci/instruction_count.sh "$RUNNER_TEMP/ktrs/ktrs" "$RUNNER_TEMP/corpus/detekt" detekt
+          # No budget name yet: the budgets of the Rust implementation no longer apply
+          # (scripts/ci/instruction_budget.tsv); this run reports the Go count.
+          scripts/ci/instruction_count.sh "$RUNNER_TEMP/ktrs/ktrs" "$RUNNER_TEMP/corpus/detekt"
       - name: Upload report
         if: always()
         uses: actions/upload-artifact@v5

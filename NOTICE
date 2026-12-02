@@ -4,9 +4,11 @@ Copyright 2026 ktrs contributors
 This product includes software derived from the Kotlin Programming Language
 (https://github.com/JetBrains/kotlin), Copyright 2010-2026 JetBrains s.r.o. and
 Kotlin Programming Language contributors, licensed under the Apache License 2.0.
-In particular, the lexer and parser in crates/ktrs_syntax are ports of
+In particular, the lexer and parser in internal/syntax are ports of
 compiler/psi/parser (Kotlin.flex, KotlinParsing.java, KotlinExpressionParsing.java,
-KotlinWhitespaceAndCommentsBinders.kt) and have been modified (translated to Rust).
+KotlinWhitespaceAndCommentsBinders.kt) and have been modified (translated to Rust, then to Go);
+the resolver in internal/resolve, internal/hir and internal/java ports parts of the compiler's
+FIR frontend (compiler/fir) and Java model and has been modified (translated).
 
 This product reads Kotlin metadata whose schema is defined in
 core/metadata/src/metadata.proto and core/metadata.jvm/src/jvm_metadata.proto
@@ -22,14 +24,14 @@ the Apache License 2.0; see third_party/kotlin/README.md, LICENSE.txt and NOTICE
 
 This product includes software derived from detekt (https://github.com/detekt/detekt),
 Copyright detekt contributors, licensed under the Apache License 2.0. In particular, the
-rules in crates/ktrs_lint/src/rules/detekt (and their tests) are ports of the detekt 2.0.0-alpha.6
-rule sets detekt-rules-{comments,complexity,coroutines,empty-blocks,exceptions,naming,
-performance,potential-bugs,style}, crates/ktrs_lint/src/psi.rs ports parts of
-detekt-psi-utils, and crates/ktrs_lint/src/default_config.yml is a copy of
-detekt-core/src/main/resources/default-detekt-config.yml; crates/ktrs_lint/src/detekt1/
-(default_config.yml, formatting_config.yml) are unmodified copies of the default configurations of
+rules in internal/lint (rules_*.go, and the test snippets in internal/harness/testdata/lint) are
+ports of the detekt 2.0.0-alpha.6 rule sets detekt-rules-{comments,complexity,coroutines,
+empty-blocks,exceptions,naming,performance,potential-bugs,style}, internal/lint/psi.go ports parts
+of detekt-psi-utils, and internal/lint/default_config.yml is a copy of
+detekt-core/src/main/resources/default-detekt-config.yml; internal/lint/detekt1_default_config.yml
+and detekt1_formatting_config.yml are unmodified copies of the default configurations of
 detekt 1.23.8 (detekt-core and detekt-formatting); the ports have been modified
-(translated to Rust).
+(translated to Rust, then to Go).
 
 This product includes software derived from ktlint (https://github.com/pinterest/ktlint),
 Copyright 2019-2026 Pinterest, Inc. and Copyright 2016-2019 Stanley Shyiko, licensed under
@@ -51,9 +53,10 @@ the MIT License:
   OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
   DEALINGS IN THE SOFTWARE.
 
-In particular, the rules in crates/ktrs_lint/src/rules/ktlint (and their tests) are ports of
-the ktlint 1.8.0 standard rule set (ktlint-ruleset-standard), and
-crates/ktrs_syntax/src/nav_ktlint.rs ports parts of ktlint-rule-engine-core
-(ASTNodeExtension.kt, IndentConfig.kt); they have been modified (translated to Rust). The way
+In particular, the rules in internal/lint/ktlint_*.go (and the test snippets in
+internal/harness/testdata/lint) are ports of the ktlint 1.8.0 standard rule set
+(ktlint-ruleset-standard), and internal/syntax/nav_ktlint.go ports parts of
+ktlint-rule-engine-core (ASTNodeExtension.kt, IndentConfig.kt); they have been modified
+(translated to Rust, then to Go). The way
 these rules are configured and reported follows detekt's detekt-rules-ktlint-wrapper
 (Apache License 2.0, see above).

@@ -1,6 +1,6 @@
 # ktrs architecture
 
-ktrs is a Rust reimplementation of the Kotlin K2 compiler frontend (parse → resolve →
+ktrs is a Go reimplementation of the Kotlin K2 compiler frontend (parse → resolve →
 diagnose) plus a lint engine, built to type-check and lint large Gradle projects in CI at a
 fraction of kotlinc's cost. Code generation stays with the real kotlinc.
 
@@ -34,38 +34,47 @@ Compatibility is measured continuously against upstream test data:
 
 The test data is vendored, unmodified, in `third_party/kotlin` (upstream paths, pinned commit in
 `third_party/kotlin/COMMIT`, refreshed by `scripts/sync_kotlin_testdata.sh`); the tests read it by
-default, and `KOTLIN_REPO` points them at another checkout. Scripts that read upstream compiler
-sources (e.g. `scripts/checker_coverage.py`) still need a full checkout at
-`~/repos/src/github.com/JetBrains/kotlin` or `KOTLIN_REPO`.
+default, and `KOTLIN_REPO` points them at another checkout.
 
-The diagnostic suites (`crates/ktrs_resolve/tests/conformance_{header,body,checkers}.rs`) run
-their cases in child processes (`ktrs_conformance::shard`: `KTRS_CONFORMANCE_CHUNK` cases per
-child, `KTRS_CONFORMANCE_JOBS` children at once), because resolved projects are leaked by
-design; the in-memory harness shares one library session per (classpath, language version)
-across the projects of a process, so binary dependencies are deserialized once per child.
+The checker suite (`internal/conformance`, `TestCheckersConformance`) runs every case in-process
+(`KTRS_CONFORMANCE_JOBS` cases at once) and compares the result line by line with the committed
+report `internal/conformance/testdata/checkers.txt`; the scored diagnostic factories are listed
+in `testdata/scored_factories.txt`. The harness shares one library session per (classpath,
+language version) across the cases, so binary dependencies are deserialized once.
 
-## Crates
+## Packages
 
-- `ktrs_syntax` — lexer (port of Kotlin.flex), PsiBuilder emulation and parser (port of
-  KotlinParsing/KotlinExpressionParsing). Output: lossless flat CST (`SyntaxTree`) whose node
-  kinds and shapes are identical to Kotlin PSI.
-- `ktrs_jvm` — classpath (mmap'd jars, directories), class file parser, Java generic
-  signatures, `@kotlin.Metadata` / `.kotlin_module` / `.kotlin_builtins` decoding.
-- `ktrs_sema` — semantic model: interned `Name`/`FqName`/`ClassId`, hash-consed types
-  (`TypeId`, mirroring `ConeKotlinType`), global symbol arenas, HIR (raw FIR equivalent).
-- `ktrs_hir_builder` — CST → HIR (port of PsiRawFirBuilder), with all raw FIR desugarings.
-- `ktrs_java` — Java structure model (port of `load.java.structure`): from class files
+One Go module, `github.com/agatan/ktrs`; `cmd/ktrs` is the executable, everything else is under
+`internal/`. (Until 2026-12 this was a Rust workspace; [GO_REWRITE.md](GO_REWRITE.md) maps the
+former crates to these packages.)
+
+- `internal/syntax` — lexer (port of Kotlin.flex), PsiBuilder emulation and parser (port of
+  KotlinParsing/KotlinExpressionParsing). Output: lossless flat CST whose node kinds
+  (`kinds.def`) and shapes are identical to Kotlin PSI; `syntax/ast` adds typed accessors.
+- `internal/jvm/...` — classpath (`classpath`, `zip`, `jimage`: jars, directories, the JDK image),
+  class file parser (`classfile`), `@kotlin.Metadata` / `.kotlin_module` / `.kotlin_builtins`
+  decoding (`metadata`).
+- `internal/sema` — semantic model: interned `Name`/`FqName`/`ClassId`, hash-consed types
+  (`TypeId`, mirroring `ConeKotlinType`), global symbol tables; `internal/hir` is the HIR (raw
+  FIR equivalent).
+- `internal/hir/rawbuilder` — CST → HIR (port of PsiRawFirBuilder), with all raw FIR desugarings.
+- `internal/java` — Java structure model (port of `load.java.structure`): from class files
   (BinaryJavaClass port) and from Java sources (own JLS parser + java-direct port).
-- `ktrs_resolve` — sessions, symbol providers (sources, Kotlin binaries via metadata, Java,
-  built-ins), scopes, header phases, inference, body resolution (ports of compiler/fir/*,
-  compiler/resolution.common). `driver.rs` runs the pipeline.
-- `ktrs_project` — Gradle model (`dev.ktrs` Gradle plugin export: Kotlin compile
-  tasks and detekt tasks) → sessions.
-- `ktrs_lint` — lint engine (detekt config/suppression/reporting semantics) and rule ports of
-  detekt rule sets and the ktlint wrapper.
-- `ktrs_conformance` — reader for upstream diagnostic test data; sharded conformance runs.
-- `ktrs` — CLI: `check [project-dir]` (type check + lint of the exported model), `lint <paths>`
-  (no project), `headers` (experimental). The model comes from the Gradle task `ktrsCheck`/`ktrsModel`.
+- `internal/resolve/...` — sessions, symbol providers (sources, Kotlin binaries via metadata,
+  Java, built-ins), scopes, header phases (`resolver`), call resolution (`calls`), inference
+  (`inference`), body resolution and its pipeline (`body`), data flow (`dfa`), checkers
+  (`checkers`), compiler plugins (`resolver/plugins*.go`); ports of compiler/fir/* and
+  compiler/resolution.common.
+- `internal/project` — Gradle model (`dev.ktrs` Gradle plugin export: Kotlin compile
+  tasks and detekt tasks) → sessions; the language feature table (`project/data`).
+- `internal/lint` — lint engine (detekt config/suppression/reporting semantics), rule ports of
+  detekt rule sets and the ktlint wrapper, custom YAML/JS rules.
+- `internal/conformance` — reader for upstream diagnostic test data and the conformance runner.
+- `internal/check`, `internal/cli` — `check [project-dir]` (type check + lint of the exported
+  model, incremental cache) and `lint <paths>` (no project). The model comes from the Gradle task
+  `ktrsCheck`/`ktrsModel`.
+- `internal/harness` — shared test harness (library jars, project setup) and the
+  integration tests, including the everyday-error corpus (`testdata/everyday`).
 
 ## Lint configuration (detekt 2 and detekt 1.x)
 
@@ -74,11 +83,11 @@ task's configuration is read in the dialect of the detekt version the task runs:
 exports `detektVersion` (the version of the `detekt-cli` jar on the task's `detektClasspath`;
 absent in older models, which keep the detekt 2 reading).
 
-- detekt 2 (`default_config.rs`): the 2.0.0-alpha.6 default config below the user config with
+- detekt 2 (`internal/lint/default_config.yml`): the 2.0.0-alpha.6 default config below the user config with
   `buildUponDefaultConfig`, the ktlint wrapper as rule set `ktlint`; the build fails on findings of
   severity `error`.
-- detekt 1.x (`detekt1.rs`): the default config of 1.23.8 (`detekt1/default_config.yml`), plus the
-  `formatting` rule set of `detekt1/formatting_config.yml` when `detekt-formatting` is on the
+- detekt 1.x (`detekt1.go`): the default config of 1.23.8 (`detekt1_default_config.yml`), plus the
+  `formatting` rule set of `detekt1_formatting_config.yml` when `detekt-formatting` is on the
   task's plugin classpath (without it no formatting rule runs, as in detekt 1.x). The ported rules
   run under their 1.x ids and rule sets (`formatting:ArgumentListWrapping`,
   `style:UnusedPrivateMember`, `style:UnnecessaryAbstractClass` for the two rules 2.0 split it
@@ -92,8 +101,8 @@ absent in older models, which keep the detekt 2 reading).
   `formatting:DiscouragedCommentLocation`) are not implemented: when active, `ktrs check` warns
   once and does not check them. Where a 1.23.8 rule (or ktlint 0.50 under `formatting`) behaves
   differently from the ported 2.0 rule and is deterministic about it, the port emulates 1.23.8
-  under a 1.x config: `detekt1::effective_config` puts the marker `ktrs-detekt1` in the config,
-  rules ask `detekt1::emulates_1x(config)` (NoNameShadowing with K1's NAME_SHADOWING,
+  under a 1.x config: `Detekt1EffectiveConfig` puts the marker `ktrs-detekt1` in the config,
+  rules ask `emulatesDetekt1(config)` (NoNameShadowing with K1's NAME_SHADOWING,
   UnsafeCallOnNullableType, MapGetWithNotNullAssertionOperator, DoubleMutabilityForCollection,
   UnnecessaryAbstractClass, the untyped UnusedPrivateProperty, ReturnFromFinally,
   ForbiddenClassName, formatting SpacingAroundColon / SpacingAroundParens). Not emulated: what
@@ -116,8 +125,8 @@ detekt 1.23 never reported these findings, and ktrs reads baselines but does not
 
 ## Global data model
 
-- Everything interned or allocated in global arenas lives for the whole process (batch tool);
-  handles are `u32` ids and data is reachable as `&'static`. This removes lifetime plumbing
+- Everything interned or allocated in global tables lives for the whole process (batch tool);
+  handles are `uint32` ids. This removes lifetime plumbing
   from ported algorithms (FIR shares immutable objects the same way).
 - Types are hash-consed (`TypeId` equality is structural equality incl. attributes, except
   error/captured types which carry a unique id, as FIR uses identity for them).
@@ -151,19 +160,19 @@ detekt 1.23 never reported these findings, and ktrs reads baselines but does not
 6. BODY_RESOLVE: parallel per file; tower resolution, inference, DFA/smart casts.
 7. Checkers + lint rules: parallel per file over resolved bodies.
 
-Parallelism uses rayon at file granularity. Results are deterministic: diagnostics are sorted
+Parallelism uses goroutines at file granularity. Results are deterministic: diagnostics are sorted
 by (file, offset, id) before output.
 
-`ktrs check` is incremental (`crates/ktrs/src/check.rs`, `cache.rs`; cache in
-`<project>/build/ktrs/cache/`): each session has a fingerprint (ktrs executable, JDK image,
+`ktrs check` is incremental (`internal/check`: `check.go`, `cache.go`; cache in
+`<project>/build/ktrs/go-cache/`): each session has a fingerprint (ktrs executable, JDK image,
 compilation settings, source contents, binary classpath metadata, and what it can see of the declarations of its dependencies and
 friends, transitively: members, classes, type aliases and imports by the names it mentions,
-`abi.rs`), and each linted file a key (task group settings incl.
+`abi.go`), and each linted file a key (task group settings incl.
 config and custom-rule file contents, file content, and in type-resolution groups the
 fingerprints of the sessions containing it). Only sessions without a cached report, or
 containing files without a cached lint result, are analyzed: the project is restricted to them
 and their dependencies, STATUS/IMPLICIT_TYPES run over all of it and BODY_RESOLVE + checkers
-only over the analyzed sessions (`body::pipeline::run_for`). Fresh and cached results are
+only over the analyzed sessions (`body.RunFor`). Fresh and cached results are
 merged in a full run's order, so the output is byte-identical to an uncached run. Source
 content hashes are reused while a file's metadata (inode, size, mtime, ctime) is unchanged and
 was older than 2 s when the file was read.
@@ -171,7 +180,7 @@ was older than 2 s when the file was read.
 ## Compiler plugins and generated sources
 
 Compiler plugins that change declarations at the FIR level are emulated in
-`ktrs_resolve::plugins` (a port of the FIR extension points they use: declaration generation,
+`internal/resolve/resolver` (`plugins*.go`, a port of the FIR extension points they use: declaration generation,
 status transformers, annotation predicates). A session registers them from the plugins found on
 its compilation's plugin classpath and their `plugin:<id>:<option>=<value>` options:
 kotlinx.serialization (generated companions, `serializer()`, `$serializer`), all-open with its
@@ -193,34 +202,11 @@ what KSP generates, re-run `ktrsCheck` (or the `ksp<SourceSet>Kotlin` task); `kt
 reads whatever generated files are on disk, and references to declarations that were never
 generated are reported as unresolved, as kotlinc would without KSP.
 
-## Experimental JVM declaration headers
+## Experimental JVM declaration headers (removed)
 
-`ktrs headers --compilation <input> [--task :module:compileKotlin] --out <dir>` is an explicit,
-experimental opt-in; `check` does not use it, and the Gradle plugin only with
-`experimentalHeaders` (`KtrsHeaders.groovy`: per-compilation `ktrsHeaders<compileTask>` tasks;
-KSP2 `libraries` are rewired to header directories, replacing the compile/jar task
-dependencies, so upstream compilations stay out of the task graph). `<input>` is an exported
-model plus a full task path, a single JSON `Compilation` (sources, libraries/classpath,
-friend paths, module name, language/API version, JVM target, opt-ins, free args), or a kotlinc
-argument file. Inputs are explicit (a per-compilation Gradle task passes upstream header
-directories on the classpath); unsupported compiler options and plugins fail before any output.
+The former Rust implementation had an experimental `ktrs headers` command that wrote JVM
+declaration headers (class files as kotlinc `-Xheader-mode` writes them) for the Gradle plugin's
+`experimentalHeaders` mode. The Go implementation does not have it: `ktrs headers` fails with an
+error. Its design and conformance numbers are in [HISTORY.md](HISTORY.md) and in git history
+before the cutover.
 
-Pipeline: parse, header phases, STATUS and implicit-type resolution (bodies only where they
-determine declaration types or delegates), then `ktrs_resolve::headers` converts symbols to
-class files (`headers.rs`; `headers_signature.rs` for generic signatures and wildcard modes,
-`headers_annotations.rs` for annotation routing/retention, `headers_bridges.rs` for bridges,
-inherited interface defaults and return-value status, `headers_value.rs` for value classes,
-`headers_inline.rs` for inline-class unboxing and `-<hash>` name mangling,
-`headers_enum_entries.rs` for `Enum$ENTRY` classes). Compiler plugins: all-open via the STATUS
-phase, no-arg as the emitted hidden constructor; any other plugin is rejected by the CLI.
-Concrete methods get throwing stubs. Byte-level writers live in `ktrs_jvm` beside the readers
-(`classfile::writer`, `metadata::writer`, the `.kotlin_module` writer). Metadata d2 order is
-kotlinc's: `metadata::intern_order` rebuilds the string table from the finished protobuf in
-FirElementSerializer's interning order, using the declaration order the emitter records
-(header mode serializes private members and Any fake overrides after declared ones).
-
-Output is staged and replaces the directory only on success; `.ktrs-headers.json` records
-ownership so stale classes are removed and unrelated files are never overwritten.
-
-`crates/ktrs/tests/headers_conformance.rs` is the ignored oracle against Kotlin 2.4.21
-`-Xheader-mode` (numbers and gaps: the headers sections of [HISTORY.md](HISTORY.md)).

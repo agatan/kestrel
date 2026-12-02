@@ -1,14 +1,14 @@
 # ktrs
 
-A Rust reimplementation of the Kotlin K2 frontend (diagnostics only, no code generation) plus a
+A Go reimplementation of the Kotlin K2 frontend (diagnostics only, no code generation) plus a
 detekt/ktlint-compatible linter with type resolution and custom rules. kotlinc still builds the
 artifacts; ktrs answers "does this change compile and lint cleanly?" in seconds, for the inner
 loop (people and coding agents) and for CI.
 
 - **Contract and current state:** [docs/STATUS.md](docs/STATUS.md)
 - **Design:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
-- **Custom lint rules** (YAML patterns, JS/TS scripts, no Rust build): [docs/CUSTOM_RULES.md](docs/CUSTOM_RULES.md),
-  [docs/EXTENSIBILITY.md](docs/EXTENSIBILITY.md) (Rust rule sets)
+- **Custom lint rules** (YAML patterns, JS/TS scripts, no build): [docs/CUSTOM_RULES.md](docs/CUSTOM_RULES.md),
+  [docs/EXTENSIBILITY.md](docs/EXTENSIBILITY.md)
 - **Working on ktrs itself:** [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)
 - **History of past passes:** [docs/HISTORY.md](docs/HISTORY.md)
 
@@ -23,7 +23,6 @@ diagnostics match kotlinc's; it is not yet a replacement for `compileKotlin` as 
 | `./gradlew ktrsCheck` | Gradle task of the `dev.ktrs` plugin: runs the source generators (KSP, ...), exports the project model to `build/ktrs/model.json`, runs `ktrs check` |
 | `ktrs check [project-dir]` | Type check (kotlinc's diagnostics) and lint (detekt + ktlint, with type resolution) of an exported model. Re-checks after edits in 0.3-0.7 s on a large project. `--fix` writes auto-corrections, `--checkstyle` prints checkstyle XML |
 | `ktrs lint <paths...>` | Lint files without a Gradle project (detekt's default config unless `--config`). `--format text\|checkstyle`, `--auto-correct`, `--rules ktrs-rules.yml`, `--detekt-version 1.23.8` |
-| `ktrs headers ...` | Experimental: JVM declaration headers (see ARCHITECTURE.md). Off by default |
 
 Exit codes: 0 clean, 1 findings, 2 ktrs could not give a verdict (internal error, missing build
 output, unchecked session). A ktrs failure is never a silent pass.
@@ -40,7 +39,7 @@ init script (the project is not edited; this is what `scripts/public_corpus/run.
 
 ```sh
 # in the ktrs checkout (Gradle on PATH; no wrapper is included)
-scripts/heavy.sh cargo build --release -p ktrs
+go build -o bin/ktrs ./cmd/ktrs
 gradle -p gradle-plugin jar            # gradle-plugin/build/libs/ktrs-gradle-plugin-*.jar
 
 cat > /tmp/ktrs-init.gradle <<'EOF'
@@ -50,8 +49,8 @@ EOF
 
 cd /path/to/your/project
 ./gradlew --init-script /tmp/ktrs-init.gradle ktrsModel      # only export the model
-./gradlew --init-script /tmp/ktrs-init.gradle ktrsCheck -Pktrs.bin=/path/to/ktrs/target/release/ktrs
-/path/to/ktrs/target/release/ktrs check .                    # re-check with the exported model
+./gradlew --init-script /tmp/ktrs-init.gradle ktrsCheck -Pktrs.bin=/path/to/ktrs/bin/ktrs
+/path/to/ktrs/bin/ktrs check .                               # re-check with the exported model
 ```
 
 ### 2. Add the Gradle plugin to a project
@@ -132,36 +131,29 @@ instructions.
   `detekt` task never ran can report existing violations. detekt 1.x configs are read as detekt
   1.23.8. Rules shipped in detekt plugin jars (JVM) do not run; `ktrs check` warns about their
   active rules, and they can be ported as custom rules.
-- **Incremental cache** (`build/ktrs/cache/`): output and exit code are byte-identical to an
+- **Incremental cache** (`build/ktrs/go-cache/`): output and exit code are byte-identical to an
   uncached run; a session is re-analyzed only when its sources or the declarations of a
   compilation it depends on change.
 - **Configuration cache.** `ktrsModelPart`, `ktrsModel`, `ktrsCheck` and the skipping of compiled
   outputs are compatible; opt in with `org.gradle.configuration-cache=true` or
   `--configuration-cache`. The consumer's own build logic must be compatible too.
 
-### Experimental headers (off by default)
+### Experimental headers
 
-```sh
-./gradlew ktrsCheck -Pktrs.experimentalHeaders=true   # or ktrs { experimentalHeaders = true }
-```
-
-Needs a binary with the `headers` command (set `ktrs { binary = ... }` until a release has it).
-Kotlin JVM compilations without handwritten Java get `ktrsHeaders<compileTask>` tasks, and KSP2
-tasks read those header directories instead of compiled classes, so upstream `compileKotlin` does
-not run. Limits: only `ktrsCheck` requested by its full name enables it; sources with handwritten
-Java, KSP1 and Android are not handled; unsupported compiler options or plugins fail the header
-task; it is not configuration-cache compatible. No further investment until shadow-run data asks
-for it (STATUS.md, Non-Goals).
+The `-Pktrs.experimentalHeaders` mode of the plugin needs a binary with the `headers` command, an
+experiment of the former Rust implementation that the Go implementation does not have (see
+STATUS.md, Non-Goals). Leave it off.
 
 ## Develop
 
-Rust toolchain, JDK and test-data setup, heavy-command rules and the conformance runners are in
+ktrs is a single Go module: `go build -o bin/ktrs ./cmd/ktrs`, `go test ./...`, `go vet ./...`.
+Go and JDK setup, test data, heavy-command rules and the conformance suite are in
 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md). Plugin tests: `gradle -p gradle-plugin test`
-(`KtrsHeadersTest` uses `target/release/ktrs` or `-Pktrs.testBinary=...`, downloads the Kotlin
+(`KtrsHeadersTest` uses `bin/ktrs` or `-Pktrs.testBinary=...`, downloads the Kotlin
 2.4.21 / KSP 2.3.12 / detekt Gradle plugins, and is skipped when the binary is missing). Local
 plugin: `gradle -p gradle-plugin publishToMavenLocal` (default version 0.1.0; override with
 `-Pversion=...`), then add `mavenLocal()` to the consumer's `pluginManagement` repositories and
-set `ktrs { binary = "/path/to/ktrs/target/release/ktrs" }`.
+set `ktrs { binary = "/path/to/ktrs/bin/ktrs" }`.
 
 ## License
 

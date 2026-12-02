@@ -1,5 +1,13 @@
 # Go rewrite of ktrs
 
+> **Cutover (2026-12-02): the port is complete and the Rust implementation is removed.** The Go
+> module moved from `go/` to the repository root (`go/internal/...` below is now `internal/...`,
+> `go/cmd/ktrs` is `cmd/ktrs`, the module path is `github.com/agatan/ktrs`). `crates/`,
+> `Cargo.toml`, the Rust oracle (`ktrs-oracle`) and the differential tests against it are gone;
+> the test fixtures they shared moved to `testdata/` (`testdata/everyday`, `testdata/jvm`), the
+> package `go/internal/oracle` became `internal/harness`. Everything below that mentions `crates/`,
+> the oracle or Rust-vs-Go parity is the historical record of the port.
+
 Owner's direction (2026-11-30): "Turn CI off once and start the port. Compatibility and performance
 are everything." Later the same day: "Aim to match upstream rather than the Rust version." This
 file is the plan, the design rules and the current state of the Go port.
