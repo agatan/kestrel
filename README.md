@@ -151,7 +151,7 @@ Go and JDK setup, test data, heavy-command rules and the conformance suite are i
 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md). Plugin tests: `gradle -p gradle-plugin test`
 (`KtrsHeadersTest` uses `bin/ktrs` or `-Pktrs.testBinary=...`, downloads the Kotlin
 2.4.21 / KSP 2.3.12 / detekt Gradle plugins, and is skipped when the binary is missing). Local
-plugin: `gradle -p gradle-plugin publishToMavenLocal` (default version 0.1.0; override with
+plugin: `gradle -p gradle-plugin publishToMavenLocal` (default version 0.2.0; override with
 `-Pversion=...`), then add `mavenLocal()` to the consumer's `pluginManagement` repositories and
 set `ktrs { binary = "/path/to/ktrs/bin/ktrs" }`.
 
