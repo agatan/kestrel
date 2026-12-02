@@ -250,6 +250,7 @@ export default {
 				t.Errorf("corpus.txt: new:     %s", l)
 			}
 		}
+		t.Errorf("corpus.txt differs from the digests of this run (lines above; none listed: same lines in another order or count)")
 		t.Log("KTRS_LINT_BLESS=1 rewrites testdata/lint/corpus.txt after a deliberate change")
 	}
 }
@@ -295,7 +296,7 @@ func TestTypedLintCorpus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	user, err := lint.ParseConfig(lintActivation(true))
+	user, err := lint.ParseConfig(typedLintActivation())
 	if err != nil {
 		t.Fatal(err)
 	}

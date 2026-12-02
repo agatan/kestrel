@@ -91,8 +91,15 @@ func writeSnippets(t *testing.T, dir string, names []string, files map[string]st
 }
 
 // lintActivation is a detekt config turning off the rules without an implementation; allPorted
-// also turns on every ported rule (detekt's inactive-by-default ones too).
-func lintActivation(allPorted bool) string {
+// also turns on every ported rule (detekt's inactive-by-default ones too). It lists the rules that
+// need types only with typed (type resolution on), so that the typed tests also run the typed
+// rules detekt leaves inactive by default (NamedArguments, ...).
+func lintActivation(allPorted bool) string { return activation(allPorted, false) }
+
+// typedLintActivation is lintActivation(true) including the rules that need types.
+func typedLintActivation() string { return activation(true, true) }
+
+func activation(allPorted, typed bool) string {
 	type entry struct {
 		id     string
 		active bool
@@ -100,7 +107,7 @@ func lintActivation(allPorted bool) string {
 	bySet := map[string][]entry{}
 	var sets []string
 	for _, p := range lint.Providers() {
-		if p.Meta.RequiresTypes || (p.Create != nil && !allPorted) {
+		if (p.Meta.RequiresTypes && !typed) || (p.Create != nil && !allPorted) {
 			continue
 		}
 		if _, ok := bySet[p.Meta.RuleSet]; !ok {
@@ -333,7 +340,7 @@ func TestTypedLintSnippets(t *testing.T) {
 			names = append(names, l)
 		}
 	}
-	user, err := lint.ParseConfig(lintActivation(true))
+	user, err := lint.ParseConfig(typedLintActivation())
 	if err != nil {
 		t.Fatal(err)
 	}
