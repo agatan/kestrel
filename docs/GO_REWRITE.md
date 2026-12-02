@@ -2750,6 +2750,72 @@ resolution doing less work per call than Rust's port (fewer candidates and const
 per call) or allocation volume cut by half, which after parts 6-11 is a long tail of
 sites below 3% each.
 
+## "Faster than Rust", part 13 (Phase 13 part 13): where the last 14-19% are
+
+Goal: pilot < 0.35 s, Exposed < 0.49 s, komga < 0.42 s. Starting point (c167ec6c): pilot 0.40 s,
+Exposed 0.60 s, komga 0.41 s. This part measured the full timeline and the four proposed ways
+to do less work than Rust; none of them reaches the target without giving up exactness, so
+no code change is committed. The numbers:
+
+**Step 1, the timeline (cold `ktrs check`, medians of 3; ms).** Go's `body` runs the checkers
+pipelined with the bodies and resolves implicit types on demand; Rust reports implicit types,
+bodies and diagnostics separately. "Outside" is wall minus the type resolution total: model,
+fingerprints, parsing, library and JDK setup, lint, output and exit (Go, instrumented: model
+3.5-5, fingerprints and parse 20-25, lint 29 on the pilot and 40 on Exposed).
+
+| ms | pilot Go | pilot Rust | Exposed Go | Exposed Rust |
+|---|---|---|---|---|
+| sessions + imports | 1.5 | 18 | 2.5 | 27 |
+| supertypes + sealed + types | 15 | 25 | 12 | 23 |
+| import checks + status | 42 | 35 | 15 | 12 |
+| implicit types | (in body) | 25 | (in body) | 30 |
+| body + checkers | 255 | 156 + 34 | 445 | 230 + 72 |
+| type resolution total | 345 | 300 | 510 | 405 |
+| outside (wall - total) | about 50 | about 48 | about 85 | about 90 |
+| wall | 0.40 s | 0.35 s | 0.60 s | 0.49 s |
+
+The header phases are already faster in Go and the serial stages outside type resolution are
+equal; the whole gap is the parallel body and checker stage (pilot +40 ms, Exposed +110 ms),
+which keeps all 12 cores busy to its end (no straggler, part 7). `GOMAXPROCS` 6/8/10/12 gives
+0.81/0.71/0.64/0.59 s on Exposed (CPU 4.5/5.3/5.7/6.3 s: the 6 efficiency cores of this machine
+inflate CPU time, not wall), so there is no serial section or tail to cut: the gap is CPU volume,
+1.26x Rust (Exposed 6.3 vs 5.0 s, pilot 4.0 vs 3.4 s).
+
+**Pillar 1, skipping checkers and trivial CFGs.** The largest checker site is
+`notImplementedOverrideChecker` at 4% of the CPU on Exposed, almost all of it filling the
+use-site member scope entries of every inherited name of each `Table` subclass; skipping it
+moves that cost to `implementationMismatchChecker`, which walks the same names, and proving that
+a class cannot report needs the superclass to be error-free (kotlinc reports an unimplemented
+member at every subclass). The data-flow analysis is about 3% of the CPU and trivial bodies
+already build tiny graphs. Not adopted.
+
+**Pillar 2, memoizing repeated calls.** Counted with a key of (file, receiver type, name, call
+kind, argument types) for calls with plain arguments: Exposed resolves 192k calls in 2.65 s of
+CPU (42% of it), 60% of them with a key seen before in the file (934 ms). But a call's result
+also depends on its tower: local scopes, implicit receivers and their smart-cast types, and the
+containing declarations for visibility. With the tower data context identity added to the key
+(the minimum for an exact memo; the persistent lists of part 11 make it one pointer), only 32k
+calls repeat (220 ms; pilot 5.6k, 64 ms), and a hit must still build and process the winner's
+candidate with fresh type variables: at most about 130 ms of CPU on Exposed (2%), 40 ms on the
+pilot. Not implemented. The same counters show where call time goes: an explicit-receiver call
+costs 10.5 us single-threaded (2.1 candidates at 2.5 us, 5.4 us walking member and extension
+levels), an implicit-receiver call 3.6 us; the algorithm is Rust's.
+
+**Pillar 3, serial sections.** None found (table above); lint runs after the type check in both.
+
+**Pillar 4, inlining.** The hottest non-runtime functions are 0.3-1.7% of the CPU each
+(`runTasks`, `sema.findIn`, `ExpandTypeAlias`, the id memos, `TypeId.TypeArguments`); splitting
+the memo hit path from its locked insertion did not make it inlinable (generic shape
+instantiations call through dictionaries), and the remaining candidates are bounded by their
+1-2% total. Not adopted.
+
+**What remains.** The type check does the same work as Rust's at 1.26x the CPU, spread over
+allocation (about 17% of the CPU at 12 threads), maps and interface dispatch, with no site above
+2%. Beating Rust by 14-19% needs either a different resolution architecture (a call resolver
+that reuses tower walks across calls of a context version: the extension-level walk is
+5.4 us of an explicit-receiver call) or results that are no longer kotlinc's, which this port
+does not trade.
+
 ## Phase 5 (next): name resolution, type checker, and R3
 
 1. Port the rest of `ktrs_resolve` and `ktrs_semantic` on the HIR: part 2 is the Java facade
