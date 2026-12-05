@@ -61,6 +61,25 @@ for w in "$@"; do
     c="$dr/fix-$side"
     rm -rf "$c"
     cp -cR "$w" "$c" 2> /dev/null || cp -R "$w" "$c" || { echo "COPY failed"; fail=1; continue; }
+    # First of all (before anything deletes or writes in the copy): no symbolic link in the
+    # copy may lead outside it, or removing the cache or rewriting the model could act there.
+    if ! python3 -I - "$c" <<'PY'
+import os, sys
+copy = os.path.realpath(sys.argv[1])
+bad = []
+for root, dirs, files in os.walk(copy):
+    for n in dirs + files:
+        p = os.path.join(root, n)
+        if os.path.islink(p):
+            r = os.path.realpath(p)
+            if r != copy and not r.startswith(copy + os.sep):
+                bad.append(p + ' -> ' + r)
+if bad:
+    sys.exit('links outside the copy:\n  ' + '\n  '.join(bad[:20]))
+PY
+    then
+      echo "FIX skipped ($side): the copy has links leading outside it"; fail=1; continue
+    fi
     rm -rf "$c/build/ktrs/go-cache"
     # The model names files by absolute path: point it at the copy (both spellings of the
     # workload's path), and never run --fix while it still names the original (that would
